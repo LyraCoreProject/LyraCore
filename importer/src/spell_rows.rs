@@ -71,6 +71,8 @@ pub(crate) struct GameSpell {
     pub(crate) target_aura_state: u32,
     pub(crate) max_target_level: u32,
     pub(crate) first_unit_target: u32,
+    pub(crate) cast_time_per_level_ms: i32,
+    pub(crate) min_cast_time_ms: u32,
 }
 
 impl GameSpell {
@@ -165,6 +167,11 @@ impl GameSpell {
             ("target_aura_state", FieldValue::U32(self.target_aura_state)),
             ("max_target_level", FieldValue::U32(self.max_target_level)),
             ("first_unit_target", FieldValue::U32(self.first_unit_target)),
+            (
+                "cast_time_per_level_ms",
+                FieldValue::I32(self.cast_time_per_level_ms),
+            ),
+            ("min_cast_time_ms", FieldValue::U32(self.min_cast_time_ms)),
         ]
     }
 }

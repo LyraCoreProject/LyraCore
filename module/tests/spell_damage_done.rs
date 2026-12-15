@@ -880,3 +880,108 @@ fn death_item_auras_grant_one_shard_and_a_separate_capture_item() {
         (before.0 + 1, before.1 + 1)
     );
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn lay_on_hands_uses_caster_health_and_only_percentage_healing_bonuses() {
+    use lyracore_shared::spell::taxonomy::{E_HEAL_MAX_HEALTH, T_TARGET_ANY};
+    let (shard, wolf) = stage();
+    const HANDS: u32 = 5_094_301;
+    self_aura(&shard, HANDS, "Lay on Hands", E_HEAL_MAX_HEALTH, 0);
+    shard.assert_sql(&format!("UPDATE game_spell SET damage_class = 1, range_yd = 40, cast_flags = {CAST_FLAG_CANNOT_CRIT} WHERE spell_id = {HANDS}"));
+    shard.assert_sql(&format!("UPDATE game_spell_effect SET target = {T_TARGET_ANY}, bonus_coefficient = 1 WHERE spell_id = {HANDS}"));
+    apply_flag(&shard, PLAYER, flag(&shard, 175, 0, 100));
+    apply_flag(&shard, PLAYER, flag(&shard, 136, 0, 25));
+    apply_flag(&shard, wolf, flag(&shard, 118, 0, -50));
+    shard.assert_sql("UPDATE game_world_entity SET health = 100, max_health = 400 WHERE guid = 1");
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET health = 100, max_health = 1000 WHERE guid = {wolf}"
+    ));
+    shard.assert_call(
+        "debug_force_cast_at",
+        &["1", &HANDS.to_string(), &wolf.to_string()],
+    );
+    assert_eq!(unit_health(&shard, wolf), 350);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn totem_periodic_spells_snapshot_owner_bonuses_but_keep_the_totem_as_caster() {
+    use lyracore_shared::spell::taxonomy::{A_PERIODIC_DAMAGE, A_PERIODIC_HEAL, TOTEM_TYPE};
+    let (shard, totem) = stage();
+    shard.assert_sql(&format!("UPDATE game_creature_template SET creature_type = {TOTEM_TYPE} WHERE entry = {TEST_WOLF_ENTRY}"));
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET owner_guid = 1 WHERE guid = {totem}"
+    ));
+    apply_flag(&shard, PLAYER, DAMAGE_DONE_BUFF);
+    apply_flag(&shard, PLAYER, flag(&shard, 136, 0, 25));
+    for (id, kind, expected) in [
+        (5_094_302, A_PERIODIC_HEAL, 125),
+        (5_094_303, A_PERIODIC_DAMAGE, 120),
+    ] {
+        self_aura(&shard, id, "Totem pulse", kind, 100);
+        shard.assert_sql(&format!(
+            "UPDATE game_spell SET damage_class = 1 WHERE spell_id = {id}"
+        ));
+        shard.assert_sql(&format!(
+            "UPDATE game_spell_effect SET period_ms = 10000 WHERE spell_id = {id}"
+        ));
+        apply_flag(&shard, totem, id);
+        let rows=shard.query_rows(&format!("SELECT caster_guid, amount FROM game_aura WHERE spell_id = {id} AND target_guid = {totem}"));
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0]["caster_guid"], totem.to_string());
+        assert_eq!(rows[0]["amount"], expected.to_string());
+    }
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn force_of_will_scales_only_the_matching_holy_nova_heal() {
+    use lyracore_shared::spell::taxonomy::{A_SPELLMOD_PCT, E_HEAL, P_SPELLMOD_OP};
+    let (shard, _) = stage();
+    let talent = 5_094_304;
+    self_aura(&shard, talent, "Force of Will", A_SPELLMOD_PCT, 5);
+    shard.assert_sql(&format!(
+        "UPDATE game_spell SET family_name = 6 WHERE spell_id = {talent}"
+    ));
+    shard.assert_sql(&format!("UPDATE game_spell_effect SET p_0 = 0, p_0_kind = {P_SPELLMOD_OP}, p_1 = 5775504 WHERE spell_id = {talent}"));
+    apply_flag(&shard, PLAYER, talent);
+    for (id, mask, expected) in [(5_094_305, 138412032, 205), (5_094_306, 134217728, 200)] {
+        self_aura(&shard, id, "Holy Nova", E_HEAL, 100);
+        shard.assert_sql(&format!("UPDATE game_spell SET damage_class = 1, family_name = 6, family_flags = {mask}, cast_flags = {CAST_FLAG_CANNOT_CRIT} WHERE spell_id = {id}"));
+        shard.assert_sql(
+            "UPDATE game_world_entity SET health = 100, max_health = 1000 WHERE guid = 1",
+        );
+        apply_flag(&shard, PLAYER, id);
+        assert_eq!(unit_health(&shard, PLAYER), expected);
+    }
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn priest_shields_take_healing_and_mage_wards_take_damage_power() {
+    use lyracore_shared::spell::taxonomy::{A_ABSORB, A_MOD_DAMAGE_DONE_FLAT, A_MOD_HEALING};
+    let (shard, _) = stage();
+    self_aura(&shard, 5094310, "Healing", A_MOD_HEALING, 200);
+    self_aura(&shard, 5094311, "Spell damage", A_MOD_DAMAGE_DONE_FLAT, 100);
+    shard.assert_sql("UPDATE game_spell SET equipped_item_class = -1 WHERE spell_id = 5094311");
+    apply_flag(&shard, PLAYER, 5094310);
+    apply_flag(&shard, PLAYER, 5094311);
+    for (id, family, mask, expected) in [(5094312, 6, 1, 120), (5094313, 3, 8, 110)] {
+        self_aura(&shard, id, "School absorb", A_ABSORB, 100);
+        shard.assert_sql(&format!(
+            "UPDATE game_spell SET family_name = {family}, family_flags = {mask} WHERE spell_id = {id}"
+        ));
+        shard.assert_sql(&format!(
+            "UPDATE game_spell_effect SET bonus_coefficient = 0.1 WHERE spell_id = {id}"
+        ));
+        apply_flag(&shard, PLAYER, id);
+        let rows = shard.query_rows(&format!(
+            "SELECT amount_remaining FROM game_aura WHERE target_guid = {PLAYER} AND spell_id = {id}"
+        ));
+        assert_eq!(
+            support::number::<i32>(&rows[0], "amount_remaining"),
+            expected
+        );
+    }
+}

@@ -293,7 +293,7 @@ fn resolve_in_pass(
             source.as_ref(),
         )
     });
-    let craft = take_reagents(ctx, &caster, spell_id, effects, &reagents, used_up_item)?;
+    let mut craft = take_reagents(ctx, &caster, spell_id, effects, &reagents, used_up_item)?;
     if phase == CastPhase::Start {
         start_global_cooldown(ctx, &caster, hdr, request.clock(ctx));
     }
@@ -301,7 +301,13 @@ fn resolve_in_pass(
         .as_ref()
         .is_some_and(|craft| craft.used_up_item.is_some());
     // The GO precedes the cost, dismount and effect packets, so the client releases its cast slot.
-    let mut launched = launch_cast(ctx, spell, request, CastOrigin::Direct(phase));
+    let mut launched = launch_cast(
+        ctx,
+        spell,
+        request,
+        CastOrigin::Direct(phase),
+        craft.as_mut().filter(|_| !reagents.items.is_empty()),
+    );
     if let Some(timer) = &recovery {
         launched.row.cooldown_ms = timer.client_ms();
     }
@@ -642,6 +648,7 @@ fn only_delayed_effects_can_reuse_the_spent_cast_item_slot() {
 
 /// A craft's storage plan, and the cast item it uses up through the plan or, if dropped, directly.
 struct Craft {
+    launch: Option<crate::native::spell::PreparedGo>,
     plan: crate::items::ItemStoragePlan,
     used_up_item: Option<u64>,
 }
@@ -1027,7 +1034,11 @@ fn take_reagents(
         .map_err(|refusal| reagents.missing(spell_id, refusal))?;
     plan.check_trade_offers(ctx).map_err(String::from)?;
     if crafts {
-        return Ok(Some(Craft { plan, used_up_item }));
+        return Ok(Some(Craft {
+            plan,
+            used_up_item,
+            launch: None,
+        }));
     }
     plan.commit(ctx).map_err(String::from)?;
     Ok(None)
@@ -1212,7 +1223,7 @@ fn answer_whole_refusals(
         targets.spell,
     );
     let hdr = &spell.header;
-    // The landed list combines effects, so a multi-effect fear raises one event per unit.
+    // The landed list combines effects, so a multi-effect spell raises one event per unit.
     let raise = |target, result| {
         if can_trigger {
             proc::run_no_damage_cast_pass(
@@ -1241,7 +1252,7 @@ fn answer_whole_refusals(
         if in_flight.contains(&t) {
             continue;
         }
-        raise(t, proc::PROC_EX_IMMUNE);
+        raise(t, proc::CastHit::Refused(proc::PROC_EX_IMMUNE));
         answer(t);
     }
     for &t in &targets.rolled {
@@ -1253,13 +1264,8 @@ fn answer_whole_refusals(
         }
     }
     for &(target, mask) in landed {
-        let raises_hit = if target == caster_guid {
-            crate::spell::sanctuary::is_vanish(hdr)
-        } else {
-            proc::non_damaging_fear(spell, mask)
-        };
-        if raises_hit && !in_flight.contains(&target) {
-            raise(target, proc::PROC_EX_NORMAL_HIT);
+        if !in_flight.contains(&target) {
+            raise(target, proc::CastHit::Landed(mask));
         }
     }
 }
@@ -1925,6 +1931,7 @@ fn launch_cast<'a>(
     spell: &'a LoadedSpell,
     request: &CastRequest,
     origin: CastOrigin,
+    craft: Option<&mut Craft>,
 ) -> Launched<'a> {
     let hdr = &spell.header;
     let mut targets = CastTargets::new(ctx, spell, request, origin);
@@ -1963,7 +1970,9 @@ fn launch_cast<'a>(
             targets.reflect_result,
             request.cast_item,
         );
-        if !batching && go_after_effects(hdr, &spell.effects) {
+        if let Some(craft) = craft {
+            craft.launch = go;
+        } else if !batching && go_after_effects(hdr, &spell.effects) {
             pending_go = go;
         } else if let Some(go) = go {
             go.send(ctx);
@@ -2644,16 +2653,26 @@ fn finish_item_creation(
     mut item_refused: bool,
     execute_entries: &[(u8, lyracore_protocol::codec::ExecuteLog)],
 ) {
-    if let Some(Craft { plan, used_up_item }) = craft {
+    if let Some(Craft {
+        plan,
+        used_up_item,
+        mut launch,
+    }) = craft
+    {
+        let mut send = || {
+            if let Some(go) = launch.take() {
+                go.send(ctx);
+            }
+        };
         if !item_refused {
-            if let Err(reason) = plan.commit_with_source(ctx, crate::items::ItemPush::SPELL_CREATED)
-            {
+            if let Err(reason) = plan.commit_craft(ctx, used_up_item, &mut send) {
                 log::info!("craft {spell_id} refused: {reason:?}");
                 item_refused = true;
             }
         }
         // A refused product drops the plan, but the cast went off and still uses up its item.
         if item_refused {
+            send();
             if let Some(item_guid) = used_up_item {
                 crate::items::use_up_one(ctx, item_guid);
             }
@@ -2881,7 +2900,7 @@ pub(super) fn answer_missed_impact(
                 spell,
                 harmful,
                 impact.secondary_target,
-                result,
+                proc::CastHit::Refused(result),
             );
         }
     } else if let Some(HitTable::Weapon { ranged }) = HitTable::of(&spell.header, &spell.effects) {
@@ -3286,7 +3305,7 @@ fn cast_triggered_with_item_entry(
         crate::mount::check_mount_cast(ctx, &caster, &spell.header, true)?;
     }
     take_triggered_reagents(ctx, &caster, request, origin)?;
-    let launched = launch_cast(ctx, spell, request, origin);
+    let launched = launch_cast(ctx, spell, request, origin, None);
     run_spell_effects(ctx, spell, request, origin, None, launched, cast_item_entry);
     Ok(())
 }
@@ -6039,7 +6058,7 @@ pub(crate) fn begin_loaded_cast(
         caster_guid,
         SPELLMOD_OP_CASTING_TIME,
         hdr,
-        hdr.cast_time_ms,
+        hdr.ranked_cast_time(ctx, &caster),
     );
 
     // InstantCastScript resets the timer for Big Bronze Bomb and Goblin Mortar on start.

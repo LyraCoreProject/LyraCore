@@ -52,7 +52,8 @@ pub(super) fn loads(
         .filter(|effect| {
             matches!(
                 effect.kind,
-                A_MOD_DAMAGE_DONE_FLAT
+                A_MOD_STAT
+                    | A_MOD_DAMAGE_DONE_FLAT
                     | A_MOD_DAMAGE_TAKEN_FLAT
                     | A_MOD_SCHOOL_CRIT
                     | A_MOD_DAMAGE_DONE_PCT

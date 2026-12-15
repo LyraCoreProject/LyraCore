@@ -789,7 +789,7 @@ fn taunt_lands(ctx: &ReducerContext, aura: &Aura) {
 
 /// vmangos `Unit::CanHaveThreatList`: a living creature that is no totem and that no Character owns
 /// or charms and whose template permits a threat list.
-fn can_have_threat_list(ctx: &ReducerContext, creature: &WorldEntity) -> bool {
+pub(crate) fn can_have_threat_list(ctx: &ReducerContext, creature: &WorldEntity) -> bool {
     !creature.is_player()
         && permits_threat(creature)
         && !creature.dead

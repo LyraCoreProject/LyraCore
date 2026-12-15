@@ -642,6 +642,31 @@ fn a_damaging_spell_hit_ends_the_auras_a_hostile_action_cancels_and_a_tick_does_
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_dot_and_its_refresh_each_trigger_one_spell_hit_before_the_first_tick() {
+    const HARMFUL_SPELL_HIT: u32 = 0x10000;
+    let (shard, wolf) = stage("periodic-application-hit");
+    dot(&shard);
+    shard.assert_sql(&format!(
+        "UPDATE game_spell SET damage_class = 1 WHERE spell_id = {DOT}"
+    ));
+    proc_aura(
+        &shard,
+        CHARACTER,
+        DEALT_PERIODIC_PROC,
+        HARMFUL_SPELL_HIT,
+        DEALT_PERIODIC_STACK,
+    );
+    let before = health(&shard, wolf);
+    for expected in 1..=2 {
+        shard.assert_call("debug_advance_virtual_clock", &["50000"]);
+        cast(&shard, CHARACTER, DOT, wolf);
+        assert_eq!(health(&shard, wolf), before);
+        assert_eq!(stacks(&shard, CHARACTER, DEALT_PERIODIC_STACK), expected);
+    }
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_periodic_damage_tick_raises_the_dealers_periodic_proc() {
     let (shard, wolf) = stage("periodic-proc-dealt");
     dot(&shard);

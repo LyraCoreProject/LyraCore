@@ -901,6 +901,77 @@ pub(crate) fn carries_flag(ctx: &ReducerContext, guid: u64) -> bool {
     auras_on(ctx, guid).any(|a| flag_effect(ctx, &a)) && !possessed(ctx, guid)
 }
 
+fn prevention_flags(source: i32) -> u32 {
+    use lyracore_shared::constants::unit_flags::{PACIFIED, SILENCED};
+    match source {
+        25 => PACIFIED,
+        27 => SILENCED,
+        60 => PACIFIED | SILENCED,
+        _ => 0,
+    }
+}
+
+pub(crate) fn aura_prevention_flags(ctx: &ReducerContext, guid: u64) -> u32 {
+    auras_on(ctx, guid)
+        .filter(|a| a.eff_kind == A_FLAG)
+        .fold(0, |bits, a| {
+            bits | prevention_flags(a.eff_p1 & SOURCE_AURA_MASK)
+        })
+}
+
+// HandleAuraModPacify changes only the flag. HandleAuraModSilence interrupts
+// by prevention type, without the interrupt effect's pushback check or lockout.
+fn prevention_changed(ctx: &ReducerContext, guid: u64, mask: u32, applied: bool) {
+    use lyracore_shared::constants::unit_flags::SILENCED;
+    let Some(mut unit) = ctx.db.game_world_entity().guid().find(guid) else {
+        return;
+    };
+    let flags = if applied {
+        unit.unit_flags | mask
+    } else {
+        let mut held = aura_prevention_flags(ctx, guid);
+        if !unit.is_player() {
+            held |= crate::creatures::presentation::base_prevention_flags(ctx, &unit);
+        }
+        unit.unit_flags & !(mask & !held)
+    };
+    if flags != unit.unit_flags {
+        unit.unit_flags = flags;
+        unit.update(ctx);
+    }
+    if applied && mask & SILENCED != 0 {
+        use crate::game_melee_attack;
+        let silenced = |id| {
+            ctx.db
+                .game_spell()
+                .spell_id()
+                .find(id)
+                .is_some_and(|s| s.silenceable())
+        };
+        let current = ctx
+            .db
+            .game_pending_cast()
+            .by_caster()
+            .filter(&guid)
+            .map(|cast| cast.spell_id);
+        let repeat = ctx
+            .db
+            .game_melee_attack()
+            .attacker_guid()
+            .find(guid)
+            .map(|attack| attack.ranged_spell_id)
+            .filter(|&id| id != 0);
+        let spells: std::collections::BTreeSet<_> = current
+            .chain(repeat)
+            .chain(channel_spell_ids(ctx, guid))
+            .filter(|&id| silenced(id))
+            .collect();
+        for id in spells {
+            super::interrupt_non_melee_spells(ctx, guid, id);
+        }
+    }
+}
+
 pub(super) fn flag_effect_changed(ctx: &ReducerContext, aura: &Aura, applied: bool) {
     if aura.eff_kind == A_FLAG {
         match aura.eff_p1 & SOURCE_AURA_MASK {
@@ -912,6 +983,9 @@ pub(super) fn flag_effect_changed(ctx: &ReducerContext, aura: &Aura, applied: bo
                     aura.target_guid
                 };
                 crate::aoi::bind_sight(ctx, aura.caster_guid, target, applied);
+            }
+            source @ (25 | 27 | 60) => {
+                prevention_changed(ctx, aura.target_guid, prevention_flags(source), applied)
             }
             76 => crate::aoi::long_sight(ctx, aura.caster_guid, aura.spell_id, applied),
             _ => {}

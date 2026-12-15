@@ -187,6 +187,17 @@ fn below_damage_threshold(
     (killer.map(DeathEntitlement::solo), false)
 }
 
+fn notify_killer(ctx: &ReducerContext, killer: u64, victim: u64) {
+    let Some(source) = ctx.db.game_world_entity().guid().find(killer) else {
+        return;
+    };
+    let Some(tap) = crate::pvp::affecting_character(ctx, &source) else {
+        return;
+    };
+    let group = crate::group::active_group_of(ctx, tap.guid).map(|member| member.group_id);
+    crate::native::combat::party_kill(ctx, tap.guid, victim, group);
+}
+
 fn kill_creature_with_attribution(
     ctx: &ReducerContext,
     target_guid: u64,
@@ -211,6 +222,9 @@ fn kill_creature_with_attribution(
         target = freed;
     }
     if target.owner_guid != 0 {
+        if let Some(source) = killer.filter(|&guid| guid != target_guid) {
+            notify_killer(ctx, source, target_guid);
+        }
         let guardian = crate::creatures::guardian::die(ctx, target_guid);
         if guardian {
             if let Some(entitlement) = creator_entitlement(ctx, &target) {
@@ -268,6 +282,11 @@ fn kill_creature_with_attribution(
             true,
         )
     };
+    if let Some(tap) = entitlement.as_ref() {
+        crate::native::combat::party_kill(ctx, tap.tagger_guid, target_guid, tap.group_id);
+    } else if let Some(source) = killer.filter(|&guid| guid != target_guid) {
+        notify_killer(ctx, source, target_guid);
+    }
     let kill_recipients = entitlement
         .as_ref()
         .map(|entitlement| entitlement.recipients.as_slice())
@@ -681,6 +700,10 @@ fn kill_character(
     if !finishing_spirit {
         if victim.redemption_killer.is_some() {
             return false;
+        }
+        // Spirit of Redemption defers the corpse, not the kill notification.
+        if killer_guid != 0 && killer_guid != victim_guid {
+            notify_killer(ctx, killer_guid, victim_guid);
         }
         if enter_redemption(ctx, &victim, killer_guid, durability_loss) {
             return true;

@@ -170,6 +170,10 @@ pub struct Spell {
     pub max_target_level: u32,
     #[default(0u32)]
     pub first_unit_target: u32,
+    #[default(0i32)]
+    pub cast_time_per_level_ms: i32,
+    #[default(0u32)]
+    pub min_cast_time_ms: u32,
 }
 
 impl Spell {
@@ -180,6 +184,39 @@ impl Spell {
             gcd_category: GCD_CATEGORY_GLOBAL,
             ..crate::world_rows::defaulted(spell_id)
         }
+    }
+
+    // SpellEntry::GetCastTime uses the first SkillLineAbility for a player,
+    // the unit level for a creature, and zero for a game object.
+    pub(crate) fn ranked_cast_time(&self, ctx: &ReducerContext, caster: &WorldEntity) -> u32 {
+        use crate::skilldata::game_skill_ability;
+        if self.cast_time_per_level_ms == 0 {
+            return self.cast_time_ms.max(self.min_cast_time_ms);
+        }
+        let rank = if caster.is_player() {
+            ctx.db
+                .game_skill_ability()
+                .by_spell()
+                .filter(self.spell_id)
+                .min_by_key(|ability| ability.id)
+                .map_or(0, |ability| {
+                    crate::skill::skill_value(ctx, caster.guid, ability.skill_line, false)
+                })
+        } else {
+            caster.level
+        };
+        self.cast_time_at_rank(rank)
+    }
+
+    pub(crate) fn cast_time_at_rank(&self, rank: u32) -> u32 {
+        let level = if self.max_level == 0 {
+            rank / 5
+        } else {
+            (rank / 5).min(u32::from(self.max_level))
+        };
+        let delta = i64::from(level) - i64::from(self.base_level);
+        (i64::from(self.cast_time_ms) + delta * i64::from(self.cast_time_per_level_ms))
+            .clamp(i64::from(self.min_cast_time_ms), i64::from(u32::MAX)) as u32
     }
 
     /// The importer keeps max(RecoveryTime, CategoryRecoveryTime) for reset eligibility.
@@ -2158,6 +2195,21 @@ mod pending_cast_tests {
     fn round_trip(request: CastRequest) -> CastRequest {
         let began_at = Timestamp::from_micros_since_unix_epoch(1_000_000);
         PendingCast::scheduled(&request, ScheduleAt::Time(began_at), 1500, began_at).request()
+    }
+
+    #[test]
+    fn cast_time_uses_whole_skill_steps_signed_base_level_and_a_rank_cap() {
+        let mut spell = super::Spell::blank(3947, "Craft");
+        spell.cast_time_ms = 5125;
+        spell.cast_time_per_level_ms = -125;
+        spell.min_cast_time_ms = 3000;
+        assert_eq!(spell.cast_time_at_rank(4), 5125);
+        assert_eq!(spell.cast_time_at_rank(5), 5000);
+        assert_eq!(spell.cast_time_at_rank(300), 3000);
+        spell.base_level = 2;
+        spell.max_level = 12;
+        assert_eq!(spell.cast_time_at_rank(0), 5375);
+        assert_eq!(spell.cast_time_at_rank(300), 3875);
     }
 
     #[test]

@@ -15,6 +15,7 @@ deliberate_deviations = [
   { id = "a_ground_area_keeps_its_last_tick", result = "A unit inside a Ground Area that is not channelled from cast to end takes every tick of the duration, the last one at the area's end: Consecration 8 of 8 and the burn of Flamestrike 4 of 4. vmangos gives a Character, or a creature in the grid cell of the DynamicObject, one tick less: 7 of 8 and 3 of 4.", reason = "vmangos DynamicObject::Update takes the time of each update from m_aliveDuration (DynamicObject.cpp 190) and deletes an object that is not channelled when none is left (194). The Aura of a unit starts at the first update of the object, and a Character or a creature of the cell updates before the DynamicObject (GridDefines.h 64), so the object is gone one update before the last tick is due and PersistentAreaAura::Update removes the Aura without that tick (SpellAuras.cpp 900-916). The vmangos comment at DynamicObject.cpp 185-187 names this lost tick and keeps the object only for a channelled spell. A burn that deals one tick less than its duration holds makes no sense, so the Module keeps every tick for both.", source = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/DynamicObject.cpp#L185-L195" },
 ]
 prerequisites = []
+
 [[known_gaps]]
 description = "The separate disenchant route does not report CANT_BE_DISENCHANTED for each invalid target. The imported create-item target cannot distinguish every target B override."
 path = "module/src/spell/cast/resolve.rs"
@@ -2077,6 +2078,16 @@ function = "initial_vmap_approval_requires_the_reviewed_active_set_and_a_finishe
 rung = "unit"
 
 [[tests]]
+path = "module/tests/spell_reagents.rs"
+function = "profession_skill_sets_the_start_timer_and_reagents_leave_before_success"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/spell_reagents.rs"
+function = "instant_spellbook_and_item_casts_destroy_reagents_before_success"
+rung = "durable_module"
+
+[[tests]]
 path = "module/tests/hunter_pet.rs"
 function = "direct_transfer_saves_the_pet_and_ends_movement_sensitive_owner_auras_before_export"
 rung = "durable_module"
@@ -2100,6 +2111,12 @@ rung = "unit"
 path = "module/src/spell/scheduler.rs"
 function = "publish_repair_defers_a_new_periodic_timer_until_login"
 rung = "unit"
+
+[[known_gaps]]
+description = "Auras 27 and 60. Silence does not interrupt silence-prevented casts or channels, block the next cast with SPELL_FAILED_SILENCED, or set UNIT_FLAG_SILENCED for observers. Includes Priest Silence and Improved Counterspell."
+path = "module/src/spell/cast/resolve.rs"
+symbol = "check_spell_ready"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellAuras.cpp"
 
 [[tests]]
 path = "module/src/spell/cast/resolve.rs"
@@ -2384,4 +2401,24 @@ rung = "durable_module"
 [[tests]]
 path = "module/tests/scripted_spell_effect.rs"
 function = "both_dragon_auras_trigger_both_marks_and_strip_bandage_and_stealth"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/interrupt_cast.rs"
+function = "silence_interrupts_a_priest_and_expires_without_a_school_lockout"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/interrupt_cast.rs"
+function = "pacify_and_silence_restrict_distinct_creature_spells_until_the_last_holder_ends"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/interrupt_cast.rs"
+function = "silence_ends_only_channels_with_silence_prevention"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/pet_spells.rs"
+function = "a_silenced_pet_reports_the_prevention_reason_without_paying_or_starting_cooldown"
 rung = "durable_module"

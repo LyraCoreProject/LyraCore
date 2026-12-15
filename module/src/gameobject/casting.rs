@@ -104,7 +104,12 @@ fn begin(
         return false;
     };
     let hdr = &rank.header;
-    let (start, ms) = timing(triggered, hdr.cast_time_ms, hdr.cost, hdr.cost_percentage);
+    let (start, ms) = timing(
+        triggered,
+        hdr.cast_time_at_rank(0),
+        hdr.cost,
+        hdr.cost_percentage,
+    );
     if start {
         crate::native::object::spell_start(ctx, object.guid, id, ms, user.guid);
     }

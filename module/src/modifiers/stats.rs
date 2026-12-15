@@ -84,8 +84,8 @@ fn flat_and_percent(
     gear: i32,
     auras: impl IntoIterator<Item = AuraAmount>,
     stat: u8,
-) -> (i128, i128) {
-    let (mut flat, mut pct) = (i128::from(gear), 0i128);
+) -> (i128, f32) {
+    let (mut flat, mut factor) = (i128::from(gear), 1.0_f32);
     // Recompute from all holders so a suppressed bonus returns when the winner ends.
     // Aura::CheckExclusiveWith compares misc value, item type and sign independently.
     let mut winners = std::collections::BTreeMap::new();
@@ -103,24 +103,31 @@ fn flat_and_percent(
                 }
             }
             A_MOD_STAT => flat += i128::from(aura.total()),
-            A_MOD_STAT_PCT => pct += i128::from(aura.total()),
+            A_MOD_STAT_PCT => factor *= super::percent_factor(aura.total()),
             _ => {}
         }
     }
     flat += winners.into_values().map(i128::from).sum::<i128>();
-    (flat, pct)
+    (flat, factor)
 }
 
 // vmangos `Unit::GetTotalStatValue`: percent stat auras scale the base, gear and flat aura sum.
 fn stat_value(base: u32, gear: i32, auras: impl IntoIterator<Item = AuraAmount>, stat: u8) -> u32 {
-    let (flat, pct) = flat_and_percent(gear, auras, stat);
-    ((i128::from(base) + flat) * (100 + pct) / 100).clamp(0, i128::from(u32::MAX)) as u32
+    let (flat, factor) = flat_and_percent(gear, auras, stat);
+    let total = i128::from(base) + flat;
+    if factor == 1.0 {
+        return total.clamp(0, i128::from(u32::MAX)) as u32;
+    }
+    (total as f32 * factor.max(0.0)) as u32
 }
 
 // vmangos `ApplyStatPercentBuffMod`: the sheet's bonus field scales the flat bonus, not the base.
 fn sheet_bonus(gear: i32, auras: impl IntoIterator<Item = AuraAmount>, stat: u8) -> i32 {
-    let (flat, pct) = flat_and_percent(gear, auras, stat);
-    (flat * (100 + pct) / 100).clamp(i128::from(i32::MIN), i128::from(i32::MAX)) as i32
+    let (flat, factor) = flat_and_percent(gear, auras, stat);
+    if factor == 1.0 {
+        return flat.clamp(i128::from(i32::MIN), i128::from(i32::MAX)) as i32;
+    }
+    (flat as f32 * factor) as i32
 }
 
 /// The gear and flat aura bonus the character sheet shows beside a stat.
@@ -177,6 +184,14 @@ mod tests {
     }
 
     #[test]
+    fn unscaled_spirit_keeps_integer_precision_past_the_float_mantissa() {
+        assert_eq!(stat_value(0, i32::MAX, [], STAT_SPI), i32::MAX as u32);
+        assert_eq!(stat_value(2, i32::MAX, [], STAT_SPI), 2_147_483_649);
+        assert_eq!(stat_value(u32::MAX, 1, [], STAT_SPI), u32::MAX);
+        assert_eq!(sheet_bonus(16_777_217, [], STAT_SPI), 16_777_217);
+    }
+
+    #[test]
     fn flat_stat_sums_base_aura_and_gear_and_clamps_at_zero() {
         assert_eq!(stat_value(23, 0, [], STAT_STR), 23);
         assert_eq!(
@@ -221,6 +236,17 @@ mod tests {
         for stat in SHEET_STATS {
             assert_eq!(stat_value(100, 0, kings, stat), 110);
         }
+    }
+
+    #[test]
+    fn kings_multiplies_divine_strength_and_spirit_tap() {
+        let kings = aura(A_MOD_STAT_PCT, STAT_ALL, 10);
+        let strength = aura(A_MOD_STAT_PCT, STAT_STR, 10);
+        let tap = aura(A_MOD_STAT_PCT, STAT_SPI, 100);
+        assert_eq!(stat_value(100, 0, [kings, strength], STAT_STR), 121);
+        assert_eq!(stat_value(60, 40, [kings, tap], STAT_SPI), 220);
+        assert_eq!(sheet_bonus(40, [tap, kings], STAT_SPI), 88);
+        assert_eq!(stat_value(100, 0, [kings, strength], STAT_SPI), 110);
     }
 
     #[test]

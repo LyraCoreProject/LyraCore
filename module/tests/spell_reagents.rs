@@ -453,3 +453,110 @@ fn health(shard: &Standalone) -> u32 {
         "health",
     )
 }
+
+fn assert_paid_before_success(connection: &mut ReducerConnection, reagent: u64) {
+    connection
+        .call("native_world_receive", json!([0x1dcu32, vec![0u8; 8]]))
+        .unwrap();
+    let packets = connection.drain_packets();
+    let order: Vec<_> = packets
+        .iter()
+        .filter_map(|packet| match packet.opcode? {
+            0xaa if packet.body.starts_with(&reagent.to_le_bytes()) => Some(0xaa),
+            op @ (0x130 | 0x132) => Some(op),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(order, [0xaa, 0x130, 0x132], "{packets:?}");
+}
+
+fn reagent_guid(shard: &Standalone, entry: u32) -> u64 {
+    number(
+        &shard.query_rows(&format!(
+            "SELECT guid FROM game_item_instance WHERE owner_guid = 1 AND entry = {entry}"
+        ))[0],
+        "guid",
+    )
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn profession_skill_sets_the_start_timer_and_reagents_leave_before_success() {
+    let shard = native_mage("skill-craft-order");
+    let mut wire = enter(&shard, PLAYER);
+    item(&shard, REAGENT, "Craft reagent", 0);
+    item(&shard, PRODUCT, "Product", 0);
+    for (id, line, base, step, minimum) in [
+        (3947u32, 202, 5125, -125, 3000u32),
+        (9970, 164, 60000, -500, 30000),
+    ] {
+        spell(&shard, id, base, 0);
+        effect(&shard, id, 0, (E_CREATE_ITEM, 1), PRODUCT as i32);
+        reagent(&shard, id, REAGENT, 1);
+        shard.assert_sql(&format!("UPDATE game_spell SET cast_time_per_level_ms = {step}, min_cast_time_ms = {minimum} WHERE spell_id = {id}"));
+        shard.insert_row(
+            "game_skill_ability",
+            &[("id", &id), ("spell_id", &id), ("skill_line", &line)],
+        );
+        shard.insert_row(
+            "game_player_skill",
+            &[
+                ("id", &id),
+                ("character_guid", &1),
+                ("owner_identity", &format!("0x{}", "00".repeat(32))),
+                ("skill_line", &line),
+                ("current", &300),
+                ("max_rank", &300),
+            ],
+        );
+        shard.assert_call("debug_learn_spell", &[PLAYER, &id.to_string()]);
+        grant(&shard, PLAYER, REAGENT, 1);
+        let material = reagent_guid(&shard, REAGENT);
+        wire.drain_packets();
+        cast(&mut wire, id).unwrap();
+        let launch = wire.drain_packets();
+        let start = launch.iter().find(|p| p.opcode == Some(0x131)).unwrap();
+        // Both packed GUIDs are player 1, followed by spell ID, flags and timer.
+        assert_eq!(&start.body[4..8], &id.to_le_bytes());
+        assert_eq!(&start.body[10..14], &minimum.to_le_bytes());
+        assert!(!launch
+            .iter()
+            .any(|p| matches!(p.opcode, Some(0x130 | 0x132))));
+        assert_eq!(stack(&shard, PLAYER, REAGENT), Some(1));
+        shard.assert_call(
+            "debug_advance_roll_batch",
+            &[&(minimum / 50 + 1).to_string()],
+        );
+        assert_paid_before_success(&mut wire, material);
+    }
+    assert_eq!(stack(&shard, PLAYER, PRODUCT), Some(2));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn instant_spellbook_and_item_casts_destroy_reagents_before_success() {
+    let shard = native_mage("instant-reagent-order");
+    mending(&shard, 0, 0);
+    let mut wire = enter(&shard, PLAYER);
+    shard.assert_call("debug_learn_spell", &[PLAYER, &MENDING.to_string()]);
+    grant(&shard, PLAYER, REAGENT, REAGENT_COUNT);
+    let material = reagent_guid(&shard, REAGENT);
+    wire.drain_packets();
+    cast(&mut wire, MENDING).unwrap();
+    assert_paid_before_success(&mut wire, material);
+    spell(&shard, PARENT, 0, 0);
+    effect(&shard, PARENT, 0, (E_HEAL, 100), 0);
+    reagent(&shard, PARENT, SELF_REAGENT_ITEM, REAGENT_COUNT);
+    item(&shard, SELF_REAGENT_ITEM, "Item reagent", PARENT);
+    let slot = grant(&shard, PLAYER, SELF_REAGENT_ITEM, REAGENT_COUNT + 1)
+        .parse::<u8>()
+        .unwrap();
+    let material = reagent_guid(&shard, SELF_REAGENT_ITEM);
+    wire.drain_packets();
+    wire.call(
+        "native_world_receive",
+        json!([0xabu32, [255, slot, 0, 0, 0]]),
+    )
+    .unwrap();
+    assert_paid_before_success(&mut wire, material);
+}

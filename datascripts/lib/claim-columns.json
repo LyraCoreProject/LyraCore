@@ -65,7 +65,9 @@
         {"column":"caster_aura_state","defaultValue":0,"type":"u32"},
         {"column":"target_aura_state","defaultValue":0,"type":"u32"},
         {"column":"max_target_level","defaultValue":0,"type":"u32"},
-        {"column":"first_unit_target","defaultValue":0,"type":"u32"}
+        {"column":"first_unit_target","defaultValue":0,"type":"u32"},
+        {"column":"cast_time_per_level_ms","defaultValue":0,"type":"i32"},
+        {"column":"min_cast_time_ms","defaultValue":0,"type":"u32"}
       ]
     },
     "game_spell_effect": {
