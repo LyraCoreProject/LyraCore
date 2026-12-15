@@ -10,6 +10,7 @@ scenarios = ["remote_camera"]
 deliberate_deviations = []
 prerequisites = []
 
+
 known_gaps = []
 
 [vmangos]
@@ -29,3 +30,13 @@ rung = "unit"
 path = "module/src/aoi.rs"
 function = "far_sight_switches_grids_without_forgetting_the_bound_target"
 rung = "unit"
+
+[[tests]]
+path = "module/tests/native_conformance.rs"
+function = "bind_sight_can_return_to_the_body_and_resume_the_same_unit"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/native_conformance.rs"
+function = "a_ground_far_sight_guid_resolves_as_a_dynamic_object"
+rung = "durable_module"

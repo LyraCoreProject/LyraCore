@@ -253,3 +253,91 @@ fn a_talent_rank_keeps_its_own_aura_through_world_entry() {
         "the talent places its rank's Aura; world entry casts no rank 1 copy over it"
     );
 }
+
+// The vanilla CMSG_LEARN_TALENT decoder requires a Talent enum member.
+const ACTIVE_TALENT: u32 = 158;
+
+fn offer_active_talent(shard: &Standalone) {
+    shard.assert_call("debug_set_level", &["1", "60"]);
+    seed_spell(shard, ACTIVE, 0, TALENT_POINTS);
+    shard.insert_row(
+        "game_talent_tab",
+        &[
+            ("tab_id", &81u32),
+            ("name", &"Warrior"),
+            ("class_mask", &1u32),
+            ("race_mask", &0u32),
+            ("order_index", &0u8),
+        ],
+    );
+    shard.insert_row(
+        "game_talent",
+        &[
+            ("talent_id", &ACTIVE_TALENT),
+            ("tab_id", &81u32),
+            ("name", &"Active talent fixture"),
+            ("max_rank", &1),
+            ("spell_id", &ACTIVE),
+        ],
+    );
+}
+
+fn knows(shard: &Standalone, spell: u32) -> bool {
+    let query = format!(
+        "SELECT spell_id FROM game_player_spell WHERE character_guid = 1 AND spell_id = {spell}"
+    );
+    !shard.query_rows(&query).is_empty()
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn learning_an_active_talent_and_entering_the_world_do_not_cast_it() {
+    let shard = stage("active-talent");
+    offer_active_talent(&shard);
+    shard.assert_call("debug_learn_talent", &["1", &ACTIVE_TALENT.to_string()]);
+    assert!(knows(&shard, ACTIVE));
+    assert_eq!(aura_count(&shard, ACTIVE), 0);
+    let _wire = enter_world(&shard);
+    assert_eq!(aura_count(&shard, ACTIVE), 0);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_paid_reset_removes_the_triggered_aura_but_keeps_its_independent_spell() {
+    use lyracore_package_delta::fixture_ids::PROFESSION_TRAINER_ENTRY;
+
+    let shard = fresh_shard("reset-talent-trigger");
+    shard.assert_call("debug_seed_scenario_fixtures", &[]);
+    shard.assert_call("debug_spawn_player_entity", &["1"]);
+    offer_active_talent(&shard);
+    shard.assert_call("debug_set_money", &["1", "1000000"]);
+    shard.assert_call(
+        "debug_spawn_at_feet",
+        &["1", &PROFESSION_TRAINER_ENTRY.to_string(), "2"],
+    );
+    let npc: u64 = shard.query_rows(&format!(
+        "SELECT guid FROM game_world_entity WHERE entry = {PROFESSION_TRAINER_ENTRY}"
+    ))[0]["guid"]
+        .parse()
+        .unwrap();
+    seed_spell(&shard, KEPT, SPELL_ATTR_PASSIVE, 0);
+    shard.assert_sql(&format!(
+        "UPDATE game_spell_effect SET trigger_spell = {KEPT} WHERE spell_id = {ACTIVE}"
+    ));
+    let mut wire = enter_world(&shard);
+    let request = [ACTIVE_TALENT.to_le_bytes(), 0u32.to_le_bytes()].concat();
+    wire.call("native_world_receive", json!([0x0251u16, request]))
+        .unwrap();
+    assert!(knows(&shard, ACTIVE));
+    assert_eq!(aura_count(&shard, ACTIVE), 0);
+    learn(&shard, KEPT);
+    assert_eq!(aura_count(&shard, KEPT), 1);
+    wire.call(
+        "native_world_receive",
+        json!([0x02AAu16, npc.to_le_bytes()]),
+    )
+    .unwrap();
+    assert_eq!(aura_count(&shard, KEPT), 0);
+    assert!(!knows(&shard, ACTIVE));
+    assert!(knows(&shard, KEPT));
+}

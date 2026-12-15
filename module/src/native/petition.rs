@@ -122,7 +122,14 @@ pub(super) fn receive(
         C::CMSG_PETITION_SHOWLIST(request) => {
             super::available_character(ctx, guid)?;
             let npc = request.guid.guid();
-            if fee::npc_serves(ctx, guid, npc, fee_kind::CHARTER) {
+            if crate::npc_interaction::gate(
+                ctx,
+                guid,
+                npc,
+                crate::npc_interaction::NpcService::PetitionList,
+            )
+            .is_ok()
+            {
                 super::send(
                     ctx,
                     id,

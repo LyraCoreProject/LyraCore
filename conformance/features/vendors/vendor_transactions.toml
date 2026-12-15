@@ -31,7 +31,7 @@ rung = "durable_module"
 
 [[tests]]
 path = "module/tests/conformance/buy_in_slot.rs"
-function = "buyback_ends_feign_death_only_after_vendor_validation_even_for_an_empty_slot"
+function = "buyback_checks_feign_death_before_the_empty_slot"
 rung = "durable_module"
 
 [[tests]]
@@ -127,7 +127,7 @@ rung = "durable_module"
 
 [[tests]]
 path = "module/tests/conformance/buy_in_slot.rs"
-function = "a_vendor_list_ends_a_feign_death_that_names_no_interrupt_flag"
+function = "a_vendor_refuses_the_list_and_preserves_feign_death"
 rung = "durable_module"
 
 [[tests]]
@@ -152,12 +152,12 @@ rung = "unit"
 
 [[tests]]
 path = "module/tests/conformance/buyback.rs"
-function = "sale_checks_the_vendor_before_item_lookup_and_ends_feign_death_on_a_miss"
+function = "sale_checks_feign_death_before_item_lookup"
 rung = "durable_module"
 
 [[tests]]
 path = "module/tests/conformance/buyback.rs"
-function = "a_valid_vendor_ends_feign_death_even_when_the_sale_count_is_refused"
+function = "a_valid_vendor_refuses_an_excessive_sale_count"
 rung = "durable_module"
 
 [[tests]]
@@ -178,3 +178,18 @@ id = "stock_zero_delay"
 result = "A computed flagged restock interval of zero is floored to one second."
 reason = "The maintainer agreed to preserve restock without reproducing the Reference Server's division by zero."
 source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Creature.cpp"
+
+[[tests]]
+path = "module/tests/conformance/buy_in_slot.rs"
+function = "browsing_a_missing_vendor_reports_the_sell_error_without_item_or_vendor"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/conformance/buy_in_slot.rs"
+function = "browsing_a_wandering_vendor_pauses_movement_unless_the_template_opts_out"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/conformance/repair.rs"
+function = "a_valid_armorer_interrupts_interaction_auras_before_looking_up_the_item"
+rung = "durable_module"
