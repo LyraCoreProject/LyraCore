@@ -1077,11 +1077,6 @@ pub const SWING_ERROR_NONE: u8 = 0;
 pub const SWING_ERROR_NOT_IN_RANGE: u8 = 1;
 pub const SWING_ERROR_BAD_FACING: u8 = 2;
 
-#[table(
-    accessor = game_combat_event,
-    public,
-    index(accessor = by_grid, btree(columns = [map_id, instance_id, grid_x, grid_y]))
-)]
 #[table(accessor = game_combat_event_live, public, event)]
 pub struct CombatEvent {
     #[primary_key]

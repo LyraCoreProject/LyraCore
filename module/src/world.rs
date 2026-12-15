@@ -530,27 +530,6 @@ impl WorldEntity {
     }
 }
 
-// Retired: nothing writes it; see docs/schema.md#retired-motion-tables.
-#[table(
-    accessor = game_entity_motion,
-    public,
-    index(accessor = by_grid, btree(columns = [map_id, instance_id, grid_x, grid_y])),
-    index(accessor = by_cell, btree(columns = [map_id, instance_id, cell]))
-)]
-pub struct EntityMotion {
-    #[primary_key]
-    pub guid: u64,
-    pub map_id: u32,
-    pub instance_id: u64,
-    pub grid_x: i32,
-    pub grid_y: i32,
-    pub opcode: u16,
-    pub movement_info: Vec<u8>,
-    pub seq: u32,
-    #[default(0i64)]
-    pub cell: i64,
-}
-
 #[table(accessor = game_movement_violation)]
 pub struct MovementViolation {
     #[primary_key]

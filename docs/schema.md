@@ -659,13 +659,6 @@ training balance, level and loyalty at the last adjustment. Migration preserves 
 balance. Older rows without a balance use the bar until the first adjustment. The `pets` family imports `game_pet_teach_spell` and `game_pet_owner_aura`
 (`catalogue.rs`).
 
-### Retired motion tables
-
-`game_entity_motion` (`world.rs`), `game_entity_motion_pending` and `game_motion_publish_schedule`
-(`motion.rs`) held the Module's 50 ms movement staging, and nothing writes them now. A schedule row
-left on a Shard fires `publish_motion` once, which deletes it, and `debug_repair_after_publish`
-empties all three. A later release deletes their declarations.
-
 ### Forms (`module/src/form/`)
 
 A Form is data composed from building blocks the Module defines in Rust. `game_form` holds one row

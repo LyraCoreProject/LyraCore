@@ -4,14 +4,8 @@ This page is the authority for the traps below and for schema migration rules. E
 real debugging time at least once. A change that crosses a line in §1 needs a human review before
 it ships, whoever wrote it.
 
-To deploy this revision, follow [the native operations guide](native-operations.md). It covers
-backup, publication, migration calls and verification for a Realm with one Native Host and one
-Shard. An existing multi-Shard Realm needs a reviewed data migration first; see
-[Multi-Shard Realms](migrating-to-native-host.md#multi-shard-realms).
-
-The migration notes below cover the oldest Module a Realm may still run, the build of commit
-859c7257 (2026-10-27) that `populated_old_module_upgrades_without_clearing` in
-`module/tests/additive_upgrade.rs` publishes HEAD over; move that baseline forward to retire notes.
+This release needs a fresh database and a World import. Use a new database name and
+keep the old database intact. The migration notes below record earlier releases.
 
 ## 1. Do-not-touch traps
 
@@ -505,11 +499,9 @@ active World Sessions.
 
 ### Split Realm preferences
 
-Upgrade every World and the Realm together before reopening login and Transfer. The Session
-envelope now carries the Realm's global sections and tutorial words. Older receivers cannot
-read it. Back up any preexisting World-only preferences before upgrading. The first entry
-replaces the World's cached values with the Realm's values, including empty sections.
-There is no automatic merge of conflicting World copies.
+The Realm owns global sections and tutorial words. On entry and Transfer, the receiving
+World replaces its cached preferences with the Session snapshot, including resets and
+removed sections. Character-specific sections stay with the Character.
 
 ### Account data migration
 
@@ -1964,12 +1956,7 @@ then. The table holds no Character rows, so a Transfer and a Character Migration
 ### Native Relay events
 
 Combat, spell cast, spell impact, Speech and emote notifications use SpacetimeDB event tables, each
-named with `_live` after its original table, such as `game_combat_event_live`. The original
-`game_combat_event`, `game_spell_cast_event` and `game_spell_impact_event` stay ordinary tables
-with their published schemas. Nothing writes or reads them, and the repair after publish empties
-them. The original `game_chat_event` and `game_emote_event` were removed. SpacetimeDB refuses a
-change to an existing table's event flag, so keep the old declarations and their indexes until
-[removal](#removing-a-table). Do not clear a Shard to make this migration apply.
+named with the `_live` suffix, such as `game_combat_event_live`.
 
 Event tables reach connected subscribers without initial replay, cached rows or update and delete
 callbacks, and events emitted during a Transport Loss are not replayed. Durable tests observe

@@ -25,7 +25,10 @@ pub struct NativeAdmissionLimits {
     pub peak_queued: u32,
 }
 
-#[table(accessor = game_native_admission)]
+#[table(accessor = game_native_admission,
+    index(accessor = by_queue, btree(columns = [admitted, ticket])),
+    index(accessor = by_entering, btree(columns = [entering_until_micros]))
+)]
 pub struct NativeAdmission {
     #[primary_key]
     #[auto_inc]
@@ -35,7 +38,7 @@ pub struct NativeAdmission {
     #[unique]
     pub account_id: u64,
     pub admitted: bool,
-    pub entering_until: Option<Timestamp>,
+    pub entering_until_micros: i64,
 }
 
 #[table(accessor = game_native_admission_tick, scheduled(native_admission_tick))]
@@ -108,7 +111,7 @@ pub(super) fn request(
         connection_id,
         account_id,
         admitted: false,
-        entering_until: None,
+        entering_until_micros: i64::MIN,
     });
     drain(ctx, Some(connection_id))
 }
@@ -145,7 +148,7 @@ pub(super) fn returned(ctx: &ReducerContext, connection_id: ConnectionId, accoun
         connection_id,
         account_id,
         admitted: true,
-        entering_until: None,
+        entering_until_micros: i64::MIN,
     });
     true
 }
@@ -157,7 +160,7 @@ pub(super) fn entered(ctx: &ReducerContext, connection_id: ConnectionId) {
         .connection_id()
         .find(connection_id)
     {
-        admission.entering_until = None;
+        admission.entering_until_micros = i64::MIN;
         ctx.db.game_native_admission().ticket().update(admission);
     }
 }
@@ -186,11 +189,39 @@ fn reply(
     )
 }
 
-/// The World Sessions that hold a capacity slot: one per Account admitted on this Shard, away on a
-/// World Shard or returning from one.
-fn held_sessions(accounts: impl IntoIterator<Item = u64>) -> u32 {
-    let accounts: HashSet<u64> = accounts.into_iter().collect();
-    u32::try_from(accounts.len()).unwrap_or(u32::MAX)
+// Both tables are unique by Account. Only a Handoff can overlap them:
+// the Realm has written the marker but the host has yet to detach.
+fn active_sessions(ctx: &ReducerContext, queued: usize) -> u32 {
+    use super::{handoff::game_native_handed_off, realm_shard::game_native_away};
+    let admissions = ctx.db.game_native_admission();
+    let away = ctx.db.game_native_away();
+    let admitted = |account| {
+        admissions
+            .account_id()
+            .find(account)
+            .is_some_and(|row| row.admitted)
+    };
+    let overlaps = ctx
+        .db
+        .game_native_handed_off()
+        .iter()
+        .filter_map(|marker| admissions.connection_id().find(marker.connection_id))
+        .filter(|row| row.admitted && away.account_id().find(row.account_id).is_some())
+        .count();
+    let returning = super::handoff::waiting_accounts(ctx)
+        .into_iter()
+        .filter(|&account| !admitted(account) && away.account_id().find(account).is_none())
+        .collect::<HashSet<_>>();
+    held_sessions(
+        admissions.count() - queued as u64,
+        away.count(),
+        overlaps,
+        returning.len(),
+    )
+}
+
+fn held_sessions(admitted: u64, away: u64, overlaps: usize, returning: usize) -> u32 {
+    u32::try_from(admitted + away - overlaps as u64 + returning as u64).unwrap_or(u32::MAX)
 }
 
 /// Whether a waiting ticket is admitted. A ticket whose Account still holds an earlier World
@@ -214,21 +245,14 @@ pub(crate) fn reset_statistics(ctx: &ReducerContext) {
 
 pub(super) fn statistics(ctx: &ReducerContext) -> (u32, u32, u32, u32, u64) {
     let state = limits(ctx);
-    let mut queued = 0;
-    let admissions = ctx.db.game_native_admission();
-    let admitted = admissions.iter().filter_map(|a| {
-        if a.admitted {
-            Some(a.account_id)
-        } else {
-            queued += 1;
-            None
-        }
-    });
-    let active = held_sessions(
-        admitted
-            .chain(super::realm_shard::away_accounts(ctx))
-            .chain(super::handoff::waiting_accounts(ctx)),
-    );
+    let queued = ctx
+        .db
+        .game_native_admission()
+        .by_queue()
+        .filter(false)
+        .count();
+    let active = active_sessions(ctx, queued);
+    let queued = u32::try_from(queued).unwrap_or(u32::MAX);
     let uptime = if state.started_secs == 0 {
         0
     } else {
@@ -256,24 +280,19 @@ fn drain(ctx: &ReducerContext, new_connection: Option<ConnectionId>) -> Result<(
     if limits.started_secs == 0 {
         limits.started_secs = crate::time::now_secs(ctx);
     }
-    let mut admitted = Vec::new();
-    let mut entering = 0;
-    let mut waiting = Vec::new();
-    for admission in ctx.db.game_native_admission().iter() {
-        if admission.admitted {
-            admitted.push(admission.account_id);
-            entering += u32::from(admission.entering_until.is_some_and(|until| until > now));
-        } else {
-            waiting.push(admission);
-        }
-    }
-    let mut active = held_sessions(
-        admitted
-            .into_iter()
-            .chain(super::realm_shard::away_accounts(ctx))
-            .chain(super::handoff::waiting_accounts(ctx)),
-    );
-    waiting.sort_unstable_by_key(|admission| admission.ticket);
+    let admissions = ctx.db.game_native_admission();
+    let waiting: Vec<_> = admissions.by_queue().filter(false).collect();
+    let mut active = active_sessions(ctx, waiting.len());
+    let mut entering = if limits.max_entering == 0 {
+        0
+    } else {
+        let now = now.to_micros_since_unix_epoch();
+        admissions
+            .by_entering()
+            .filter(now..)
+            .filter(|a| a.entering_until_micros > now)
+            .count() as u32
+    };
     let mut position = 0;
     for mut admission in waiting {
         let Some(mut connection) = ctx
@@ -295,7 +314,8 @@ fn drain(ctx: &ReducerContext, new_connection: Option<ConnectionId>) -> Result<(
             entering += 1;
             limits.admitted_in_window = limits.admitted_in_window.saturating_add(1);
             admission.admitted = true;
-            admission.entering_until = Some(now + TimeDuration::from_micros(20_000_000));
+            admission.entering_until_micros =
+                now.to_micros_since_unix_epoch().saturating_add(20_000_000);
             connection.state = NativeWorldState::CharacterSelection {
                 account_id: admission.account_id,
             };
@@ -362,9 +382,7 @@ mod tests {
 
     #[test]
     fn a_world_session_away_on_a_world_shard_holds_a_capacity_slot() {
-        let admitted = [1];
-        let away = [2];
-        let active = held_sessions(admitted.into_iter().chain(away));
+        let active = held_sessions(1, 1, 0, 0);
         assert_eq!(active, 2);
         assert!(!admits(&session_limit(2), active, 0, false));
         assert!(admits(&session_limit(3), active, 0, false));
@@ -372,7 +390,9 @@ mod tests {
 
     #[test]
     fn an_account_admitted_and_away_holds_one_slot() {
-        assert_eq!(held_sessions([7, 7, 7]), 1);
+        assert_eq!(held_sessions(1, 1, 1, 0), 1);
+        assert_eq!(held_sessions(0, 1, 0, 1), 2);
+        assert_eq!(held_sessions(1, 0, 0, 0), 1);
     }
 
     #[test]

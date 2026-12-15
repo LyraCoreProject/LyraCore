@@ -270,14 +270,6 @@ pub(crate) mod character_owned_tripwire {
         ),
         (
             &[
-                "game_combat_event",
-                "game_spell_cast_event",
-                "game_spell_impact_event",
-            ],
-            "retired Relay event tables that nothing writes",
-        ),
-        (
-            &[
                 "game_creature_ai_movement_intent",
                 "game_creature_ai_relay_arrival",
                 "game_creature_ai_relay_run",
@@ -371,10 +363,6 @@ pub(crate) mod character_owned_tripwire {
         (
             &["game_meeting_stone_seeker"],
             "Meeting Stone Queue; a solo Seeker ends at World Session end or with its Account Claim, a party Seeker with its party membership",
-        ),
-        (
-            &["game_entity_motion", "game_entity_motion_pending"],
-            "retired motion tables that nothing writes",
         ),
         (
             &["game_movement_violation"],
@@ -1697,10 +1685,6 @@ mod gc_reap_tripwire {
         "game_mail",
         // Keep source Intents until their Transfer completes.
         "game_bot_transfer_intent",
-        // Nothing writes these; each shares its row type with its `_live` event table.
-        "game_combat_event",
-        "game_spell_cast_event",
-        "game_spell_impact_event",
     ];
 
     // Sweep helpers that delete the table's rows in the owner's module.
