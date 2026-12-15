@@ -162,13 +162,32 @@ fn attack_power_damage(ap: f32, delay_ms: u32) -> u32 {
 
 /// vmangos Player::CalculateMinMaxDamage: natural attacks deal level-based damage at their own speed.
 pub(crate) fn natural_swing_range_ap(ap: f32, level: u32, attack_time_ms: u32) -> (u32, u32) {
+    let [min, max] = natural_sheet_range(ap, level, attack_time_ms);
+    (min as u32, max as u32)
+}
+
+pub(super) fn natural_sheet_range(ap: f32, level: u32, attack_time_ms: u32) -> [f32; 2] {
     let speed = attack_time_ms as f32 / 1000.0;
     let level = level.min(60) as f32;
     let bonus = ap / AP_PER_DPS as f32 * speed;
-    (
-        (level * 0.85 * speed + bonus) as u32,
-        (level * 1.25 * speed + bonus) as u32,
-    )
+    [level * 0.85 * speed + bonus, level * 1.25 * speed + bonus]
+}
+
+/// Player::CalculateMinMaxDamage keeps the fractional AP contribution on the character sheet.
+pub(super) fn weapon_sheet_range(
+    ap: f32,
+    weapon: Option<(u32, u32, u32)>,
+    unarmed_ms: u32,
+) -> [f32; 2] {
+    let (min, max, delay) = weapon.unwrap_or((UNARMED_BASE_MIN, UNARMED_BASE_MAX, unarmed_ms));
+    let bonus = ap / AP_PER_DPS as f32 * (delay as f32 / 1000.0);
+    [min as f32 + bonus, max as f32 + bonus]
+}
+
+#[test]
+fn strength_elixir_keeps_the_fractional_main_hand_damage() {
+    let range = weapon_sheet_range(37.0, Some((1, 3, 1900)), 2000);
+    assert_eq!(range.map(f32::to_bits), [1086369675, 1090541510]);
 }
 
 fn ranged_attack_power_for(class: u8, profile: CombatProfile, agility: u32, level: u32) -> i32 {

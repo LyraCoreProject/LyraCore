@@ -1803,6 +1803,7 @@ fn launch_cast<'a>(
             &targets.go_units(),
             triggered,
             targets.reflect_result,
+            request.cast_item,
         );
         if !batching && go_after_effects(hdr, &spell.effects) {
             pending_go = go;
@@ -5409,13 +5410,17 @@ pub(crate) fn begin_loaded_cast(
     ));
     start_global_cooldown(ctx, &caster, hdr, request.clock(ctx));
     crate::spell::control::break_auras_on_action(ctx, caster_guid, hdr);
-    crate::SpellCastEvent::insert(
+    crate::SpellCastEvent::insert_at(
         ctx,
         SpellCastEvent {
             target_guid,
             cast_time_ms: cast_ms,
             ..SpellCastEvent::signal(ctx, caster_guid, spell_id, SpellCastEventKind::Start)
         },
+        request.cast_item.map_or(
+            crate::native::spell::GoDelivery::Pending,
+            crate::native::spell::GoDelivery::ItemStart,
+        ),
     );
     Ok(CastStart::Started(CastHandle::from_row(ctx, cast)))
 }

@@ -441,6 +441,24 @@ pub(crate) fn default_ammo(ctx: &ReducerContext, player_guid: u64) -> Option<u32
     first
 }
 
+pub(crate) fn main_hand_sheet(ctx: &ReducerContext, unit: &WorldEntity) -> [f32; 2] {
+    let profile = crate::form::combat_profile(ctx, unit.guid);
+    let ap = melee_attack_power_in(ctx, unit, profile);
+    let range = if let Some(delay) = natural_attack_time(profile) {
+        super::tables::natural_sheet_range(ap, unit.level, delay)
+    } else {
+        let weapon = if crate::spell::is_disarmed(ctx, unit.guid) {
+            None
+        } else {
+            equipped_weapon_damage(ctx, unit.guid)
+        };
+        super::tables::weapon_sheet_range(ap, weapon, unit.base_attack_time_ms)
+    };
+    range.map(|base| {
+        crate::spell::bonuses::weapon_damage(ctx, unit, crate::items::equip_slot::MAINHAND, base)
+    })
+}
+
 pub(crate) fn swing_range_ctx(ctx: &ReducerContext, attacker: &WorldEntity) -> (u32, u32) {
     melee_range(ctx, attacker, false)
 }

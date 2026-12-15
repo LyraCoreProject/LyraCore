@@ -435,8 +435,8 @@ pub struct SheetStatsValues {
     pub ranged_ap_modifiers: u32,
     pub ap_multiplier: f32,
     pub ranged_ap_multiplier: f32,
-    pub dmg_min: u32,
-    pub dmg_max: u32,
+    pub dmg_min: f32,
+    pub dmg_max: f32,
     pub ranged_attack_power: i32,
     pub ranged_dmg_min: f32,
     pub ranged_dmg_max: f32,
@@ -470,8 +470,8 @@ pub fn set_sheet_stats(fields: &mut UpdateMaskValues, s: &SheetStatsValues) {
         .set_u32(idx::UNIT_ATTACK_POWER, s.attack_power as u32)
         .set_u32(idx::UNIT_ATTACK_POWER_MODS, s.ap_modifiers)
         .set_f32(idx::UNIT_ATTACK_POWER_MULTIPLIER, s.ap_multiplier)
-        .set_f32(idx::UNIT_MINDAMAGE, s.dmg_min as f32)
-        .set_f32(idx::UNIT_MAXDAMAGE, s.dmg_max as f32)
+        .set_f32(idx::UNIT_MINDAMAGE, s.dmg_min)
+        .set_f32(idx::UNIT_MAXDAMAGE, s.dmg_max)
         .set_u32(idx::UNIT_RANGED_ATTACK_POWER, s.ranged_attack_power as u32)
         .set_f32(
             idx::UNIT_RANGED_ATTACK_POWER_MULTIPLIER,
