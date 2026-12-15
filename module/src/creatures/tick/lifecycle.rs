@@ -174,7 +174,9 @@ pub(crate) fn corpse_remaining_ms(ctx: &ReducerContext, guid: u64) -> u32 {
 /// Every removal path calls this; `creature_teardown_architecture_test` names the rows it clears.
 pub(crate) fn despawn_creature_entity(ctx: &ReducerContext, guid: u64) {
     use crate::areatrigger::named::timed::game_murloc_wave;
+    use crate::encounter::dungeons::uldaman::game_uldaman_timer;
     ctx.db.game_murloc_wave().creature_guid().delete(guid);
+    ctx.db.game_uldaman_timer().actor().delete(guid);
     crate::creatures::aq_actors::corpse_removed(ctx, guid);
     // Timed expiry removes its schedule first and sends this packet itself.
     if super::super::eventai::mobility::totem_slot(ctx, guid).is_some() {
