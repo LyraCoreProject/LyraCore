@@ -7387,7 +7387,24 @@ fn place_loaded_auras(
                     target_guid,
                     target_guid,
                     level,
-                    i32::from(rank) * e.base_points,
+                    // Shapeshift boosts and learned passives use the caster's level,
+                    // just like cast auras. Keep explicit custom amounts above intact.
+                    effect_amount(
+                        i32::from(rank) * e.base_points,
+                        e.die_sides,
+                        e.per_level,
+                        u32::from(level),
+                        hdr.spell_level,
+                        hdr.max_level,
+                        if e.die_sides > 1 {
+                            crate::conformance_rolls::draw(
+                                ctx,
+                                crate::conformance_rolls::RollStream::Caster(caster),
+                            )
+                        } else {
+                            0
+                        },
+                    ),
                     0,
                 ),
             }

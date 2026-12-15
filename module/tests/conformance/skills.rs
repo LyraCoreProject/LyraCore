@@ -792,7 +792,7 @@ fn starting_class_general_and_racial_skills_follow_level_while_swords_need_pract
     let (shard, guid, _) = fixture("always-max-skills");
     racial_spells(&shard);
     starting_spell(&shard, 2382, 2382);
-    starting_spell(&shard, 78, 78);
+    starting_spell(&shard, 999_978, 78);
     for (id, line, spell, flags, race, class) in [
         (1401, 26, 78, 1040, 511, 1),
         (1441, 183, 2382, 1170, 511, 1535),
@@ -824,6 +824,7 @@ fn starting_class_general_and_racial_skills_follow_level_while_swords_need_pract
         assert_eq!(skill(&values, line), (5, 5, 0, 0));
     }
     shard.assert_call("debug_set_level", &[&guid.to_string(), "60"]);
+    shard.assert_call("debug_reseed_skills", &[&guid.to_string()]);
     for line in [26, 183, 754] {
         assert_eq!(stored_skill(&shard, guid, line), Some((300, 300)));
     }
