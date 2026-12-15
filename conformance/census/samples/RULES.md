@@ -18,3 +18,9 @@ Before scoring, bind each context to the pinned world rows and [vMaNGOS d9173eca
 Different legal rolls alone do not fail. Require correct consequences for each roll. Unprovable alternatives stay unresolved. Rate verification is independent of effect parity. Alongside every score give the number of passes with unchecked rates and list each such case, context and roll family. Do not infer probabilities from a single replay.
 
 Report passes, confirmed mismatches, setup failures, unrecorded and other unresolved separately. Give passes/100 with a 95% Wilson interval, the identification bounds [passes/100, (passes + unresolved)/100], and passes/(passes + confirmed mismatches) as a potentially biased completed-comparison rate. Publish separately for spells and creatures.
+
+## Creature reporting amendment after pilots 1 and 2
+
+The original strict result remains final. Report a second result for each creature using the same recordings and first valid replay. For that result alone, exclude SMSG_PARTYKILLLOG (501) attributable to the supplied spell 18761 at the death checkpoint. This is a harness-selected finisher shared by the sample. Preserve all other packets, including the kill log on any other action, the finisher's other effects, death, XP, loot and their causal order. Exclusion cannot turn incomplete evidence into a pass. Apply the same setup, repeat, roll and reporting requirements to both results, with separate denominators, intervals, identification bounds and unchecked-rate disclosures. Document the shared missing kill log once and link affected rows to it.
+
+Pilots 1 (Plaguehound Runt) and 2 (Squirrel) had already shown the missing 501 before this amendment. Pilot 3 (Thaurissan Firewalker) had a diagnostic replay without its AI spell list. That incomplete setup cannot establish a score. The amendment precedes the rest of the creature sample. Keep the recorded finisher and both original pilot results.
