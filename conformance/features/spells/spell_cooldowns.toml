@@ -43,3 +43,9 @@ description = "An interrupted school stays locked through an immediate logout an
 path = "module/src/character.rs"
 symbol = "finish_logout"
 evidence = "vmangos d9173eca SpellCaster.cpp:2527-2534 keeps school lockouts in m_lockoutMap. Player.cpp:3994 saves only m_cooldownMap."
+
+[[known_gaps]]
+description = "Login retains permanent cooldown holds that are absent from the saved cooldown map."
+path = "module/src/spell/cast/cooldown.rs"
+symbol = "aura_removed"
+evidence = "vmangos d9173eca Player.cpp:4007 skips permanent holds. SpellAuras.cpp:6905-6909 starts recovery on removal even without an old hold."
