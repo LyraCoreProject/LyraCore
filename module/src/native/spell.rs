@@ -407,6 +407,7 @@ impl PreparedGo {
 pub(crate) struct LaunchSelection {
     pub extras: Option<CastExtras>,
     pub item: Option<u64>,
+    pub clear_item_on_go: bool,
     pub explicit_self: bool,
     pub source: Option<(f32, f32, f32)>,
     pub minion: Option<(f32, f32, f32)>,
@@ -1200,7 +1201,8 @@ fn selected_launch(
     if let Some(point) = selection.minion {
         go.targets = codec::with_destination(go.targets, point);
     }
-    if let Some(item) = cast_item {
+    // Spell.cpp:4511,4545,5117 reads the item independently for START and GO.
+    if let Some(item) = cast_item.filter(|_| !selection.clear_item_on_go) {
         go.cast_item = Guid::new(item);
     }
     out.push((EventAudience::Everyone, go_packet(go, reflect_result)));
@@ -1239,9 +1241,6 @@ fn spell_go(
     go_targets: GoTargets,
 ) -> wow_world_messages::vanilla::SMSG_SPELL_GO {
     let (caster, spell) = (row.caster_guid, row.spell_id);
-    if lyracore_shared::guid::is_gameobject(row.target_guid) {
-        return codec::build_spell_go(caster, spell, row.target_guid, ammo);
-    }
     match go_targets {
         GoTargets::Area => codec::build_spell_go_units(caster, spell, 0, ammo, &[]),
         GoTargets::UnitArea(point) => {
@@ -1269,6 +1268,13 @@ fn spell_go(
         } => {
             let mut go =
                 codec::build_spell_go_units(caster, spell, row.target_guid, ammo, &results);
+            // WriteSpellGoTargets appends the selected GameObject after unit hits.
+            if lyracore_shared::guid::is_gameobject(row.target_guid)
+                && go.hits.len() < u8::MAX as usize
+                && !go.hits.contains(&Guid::new(row.target_guid))
+            {
+                go.hits.push(Guid::new(row.target_guid));
+            }
             if let Some(point) = ground_point {
                 go.targets = codec::with_destination(go.targets, point);
             }
@@ -1737,28 +1743,40 @@ mod tests {
     }
 
     #[test]
-    fn drawing_kit_hits_the_rune_even_when_the_unit_effect_targets_self() {
+    fn object_openers_keep_only_independent_unit_hits_before_the_object() {
         let mut row = event();
-        for spell in [12304, 13484, 17432] {
+        // World effect 59 targets the object alone. Profession spells also
+        // have effect 118, which selects the player independently.
+        for spell in [12304, 13484, 17432, 2366, 10248] {
             row.spell_id = spell;
             row.target_guid = 0xf110_0000_0000_0001;
+            let gathers = matches!(spell, 2366 | 10248);
             let packets = launch_messages(
                 &row,
                 None,
                 GoTargets::Units {
-                    results: vec![(row.caster_guid, None)],
+                    results: if gathers {
+                        vec![(row.caster_guid, None)]
+                    } else {
+                        vec![]
+                    },
                     reflect_result: 0,
                     ground_point: None,
                 },
                 false,
-                Some(0x4000_0000_0000_0021),
+                (!gathers).then_some(0x4000_0000_0000_0021),
             );
             let (_, go) = packets.last().unwrap();
-            let mut hit = vec![1];
+            let target = [0, 8, 0xc1, 1, 0x10, 0xf1];
+            let mut hit = vec![if gathers { 2 } else { 1 }];
+            if gathers {
+                hit.extend(row.caster_guid.to_le_bytes());
+            }
             hit.extend(row.target_guid.to_le_bytes());
-            hit.extend([0, 0, 8, 0xc1, 1, 0x10, 0xf1]);
+            hit.push(0);
+            hit.extend(target);
             assert!(go.body.ends_with(&hit));
-            assert!(packets[0].1.body.ends_with(&hit[10..]));
+            assert!(packets[0].1.body.ends_with(&target));
         }
     }
 

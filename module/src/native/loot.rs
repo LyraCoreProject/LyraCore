@@ -440,9 +440,7 @@ pub(crate) fn show_picked_chest(ctx: &ReducerContext, guid: u64, target: u64) {
     let loot_type = codec::LOOT_TYPE_PICKPOCKETING;
     let items = items(ctx, target, guid);
     let money = crate::loot::purse(ctx, target);
-    if !items.is_empty() || money != 0 {
-        show(ctx, connection, guid, target, loot_type, money, &items);
-    }
+    show(ctx, connection, guid, target, loot_type, money, &items);
 }
 
 fn looter_error(player_flags: u32, unit_bytes_1: u32, stunned: bool) -> Option<LootMethodError> {

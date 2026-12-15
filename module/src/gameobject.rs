@@ -3535,7 +3535,9 @@ fn use_resolved_gameobject(
             trigger_trap(ctx, &user, go, &tmpl, trap, spell);
         }
         go_type::CHEST => {
-            show_loot = use_chest(ctx, &user, go, &tmpl, settings.as_ref())?;
+            let opens_window = matches!(source, UseSource::Spell)
+                && crate::native::world_session(ctx, caster_guid).is_some();
+            show_loot = use_chest(ctx, &user, go, &tmpl, settings.as_ref(), opens_window)?;
         }
         go_type::GOOBER => {
             // PlayerCanUse checks keys for doors only. A direct client use of a
@@ -4002,6 +4004,7 @@ fn use_chest(
     mut chest: GameObject,
     template: &GameObjectTemplate,
     settings: Option<&GameObjectScriptStart>,
+    opens_window: bool,
 ) -> Result<bool, String> {
     let caster_guid = user.guid;
     let level = settings.map_or(0, |s| s.chest_level);
@@ -4030,7 +4033,10 @@ fn use_chest(
     }
     record_chest_opener(ctx, chest.guid, caster_guid);
     chest.state = 1;
-    if chest_holds_loot(ctx, chest.guid, caster_guid)
+    // Player::SendLoot opens even an empty roll. DoLootRelease decides
+    // whether to despawn it. Scripted uses may have no client to release it.
+    if opens_window
+        || chest_holds_loot(ctx, chest.guid, caster_guid)
         || chest::temporary_party_loot(ctx, &chest)
         || other_loot_window_open(ctx, chest.guid, caster_guid)
     {

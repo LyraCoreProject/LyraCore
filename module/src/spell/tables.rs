@@ -246,6 +246,12 @@ impl Spell {
         self.cast_flags & super::CAST_FLAG_CHANNELED != 0
     }
 
+    pub(crate) fn announces_chain_at_launch(&self) -> bool {
+        self.channelled()
+            && self.duration_ms != 0
+            && self.cast_flags & lyracore_shared::spell::taxonomy::CAST_FLAG_CHANNEL_TARGETS != 0
+    }
+
     /// vmangos `SpellCaster::IsNoMovementSpellCasted`: moving interrupts the spell's cast.
     pub(crate) fn cast_ends_on_movement(&self) -> bool {
         self.interrupt_flags & INTERRUPT_FLAG_MOVEMENT != 0
@@ -1364,6 +1370,7 @@ pub(super) enum Shed {
     Dispel,
     Death,
     BeforeProjection,
+    ReplacingTracker,
     EndingChannel,
     Expiry,
 }
@@ -1439,6 +1446,7 @@ fn shed_in_scope(ctx: &ReducerContext, auras: Vec<Aura>, cause: Shed) {
     }
     for (unit_guid, mut projections) in touched {
         projections.form &= cause != Shed::BeforeProjection;
+        projections.sheet &= cause != Shed::ReplacingTracker;
         projections.refresh(ctx, unit_guid);
     }
     // OnAfterApply runs after ModPossess has returned control to the player.

@@ -235,7 +235,7 @@ pub(crate) fn place(
     }
     .insert(ctx);
     // An earlier effect of the spell has already started the channel bar.
-    if hdr.channelled() && !channel_running {
+    if hdr.channelled() && !channel_running && !hdr.announces_chain_at_launch() {
         crate::native::aura::channel_started(ctx, caster_guid, e.spell_id, hdr.duration_ms);
     }
     if farsight {
