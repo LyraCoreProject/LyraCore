@@ -2808,6 +2808,7 @@ fn proc_damage_roll(
 }
 
 fn fire_proc_damage(ctx: &ReducerContext, row: &Aura, counterparty_guid: u64) -> bool {
+    let _delivery = crate::native::combat::damage_log(ctx);
     let entities = ctx.db.game_world_entity();
     let (Some(caster), Some(target), Ok(spell)) = (
         entities.guid().find(row.target_guid),
