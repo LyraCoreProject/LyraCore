@@ -243,21 +243,8 @@ pub(crate) fn faction_reaction(
         (Some(_), Some(_)) if rivals => return REP_HOSTILE,
         (Some(a), Some(b)) if crate::group::same_group(ctx, a.guid, b.guid) => return REP_FRIENDLY,
         (Some(character), None) => {
-            if let Some(template) = ctx.db.game_faction_template().id().find(to) {
-                if let Some(rank) = crate::reputation::ashbringer::forced_rank(
-                    ctx,
-                    character.guid,
-                    template.faction,
-                ) {
-                    return rank;
-                }
-                if let Some((_, at_war)) =
-                    crate::reputation::rank_and_war(ctx, character.guid, template.faction)
-                {
-                    return toward_reputation_faction(
-                        at_war || contested(ctx, character.guid, template.flags),
-                    );
-                }
+            if let Some(rank) = character_reaction(ctx, character.guid, to) {
+                return rank;
             }
         }
         (None, Some(character)) => {
@@ -285,6 +272,24 @@ pub(crate) fn faction_reaction(
         crate::faction::is_hostile(ctx, from, to),
         crate::faction::is_friendly(ctx, from, to) || crate::faction::is_friendly(ctx, to, from),
     )
+}
+
+/// WorldObject::GetReactionTo (d9173eca Object.cpp:3671-3692). Only this
+/// direction uses the controlling player's war flag instead of the faction masks.
+pub(super) fn character_reaction(
+    ctx: &ReducerContext,
+    character: u64,
+    other_template: u32,
+) -> Option<u8> {
+    let template = ctx.db.game_faction_template().id().find(other_template)?;
+    if let Some(rank) = crate::reputation::ashbringer::forced_rank(ctx, character, template.faction)
+    {
+        return Some(rank);
+    }
+    let (_, at_war) = crate::reputation::rank_and_war(ctx, character, template.faction)?;
+    Some(toward_reputation_faction(
+        at_war || contested(ctx, character, template.flags),
+    ))
 }
 
 fn contested(ctx: &ReducerContext, guid: u64, faction_flags: u32) -> bool {

@@ -842,7 +842,18 @@ pub(crate) fn relation(ctx: &ReducerContext, unit: &WorldEntity, other: &WorldEn
     if unit.guid == other.guid {
         return Relation::SelfUnit;
     }
-    if let Some(rank) = crate::reputation::ashbringer::reaction(ctx, unit, other) {
+    // Player orders and pet hits must agree with area selection. A creature
+    // initiating combat still uses its own reaction, which can start a temporary war.
+    let rank = if (unit.is_player() || unit.has_character_owner())
+        && !(other.is_player() || other.has_character_owner())
+    {
+        crate::pvp::affecting_character(ctx, unit).and_then(|controller| {
+            super::area_target::character_reaction(ctx, controller.guid, other.faction_template)
+        })
+    } else {
+        crate::reputation::ashbringer::reaction(ctx, unit, other)
+    };
+    if let Some(rank) = rank {
         return match rank {
             0..=1 => Relation::Hostile,
             2 | 3 => Relation::Neutral,
