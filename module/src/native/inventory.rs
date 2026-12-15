@@ -422,10 +422,11 @@ pub(crate) fn item_changed(
             }
         }
         (Some(old), None) => {
-            clear_slot(ctx, old, &mut packets);
+            // Player::DestroyItem destroys immediately. The slot is a later field update.
             packets.push(packet(ServerOpcodeMessage::SMSG_DESTROY_OBJECT(
                 codec::build_destroy_object(old.guid),
             )));
+            clear_slot(ctx, old, &mut packets);
         }
         (Some(old), Some(row)) => {
             let view = super::view::item(ctx, row);

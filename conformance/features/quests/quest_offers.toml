@@ -11,6 +11,7 @@ known_gaps = []
 prerequisites = []
 tests = [
     { path = "module/src/items/exchange.rs", function = "only_the_selected_starter_stack_releases_its_position", rung = "unit" },
+    # GitHub run 49515851282 passed.
     { path = "module/tests/conformance/quest_availability.rs", function = "source_item_requires_room_before_accept_then_reuses_the_starter_slot", rung = "durable_module" },
     { path = "crates/lyracore-protocol/src/codec/quest.rs", function = "quest_query_preserves_the_world_type_after_zone_or_sort", rung = "codec" },
     { path = "crates/lyracore-protocol/src/codec/quest.rs", function = "quest_query_preserves_the_auto_complete_method", rung = "codec" },

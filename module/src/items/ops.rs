@@ -682,7 +682,10 @@ impl ItemUseTarget {
             crate::spell::CastRequest::new(player.guid, id, player.level as u8, player.guid);
         request.cast_item = Some(item.guid);
         match self {
-            Self::Unit(guid) => request.target_guid = guid,
+            Self::Unit(guid) => {
+                request.target_guid = guid;
+                request.explicit_self = guid == player.guid;
+            }
             Self::Item(guid) => request.item_target = Some(guid),
             // Object spells use the non-unit slot for their gameobject.
             Self::GameObject(guid)

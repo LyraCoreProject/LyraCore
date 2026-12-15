@@ -53,7 +53,15 @@ pub(crate) fn summon(ctx: &ReducerContext, caster: u64, effect: &SpellEffect) ->
         .db
         .game_creature_template()
         .entry()
-        .find(effect.p0 as u32)?;
+        .find(effect.p0 as u32)
+        .or_else(|| {
+            spacetimedb::log::warn!(
+                "mini-pet spell {} missing creature template {}",
+                effect.spell_id,
+                effect.p0
+            );
+            None
+        })?;
     if let Some(old) = entities.guid().find(guid) {
         if old.owner_guid != caster {
             return None;

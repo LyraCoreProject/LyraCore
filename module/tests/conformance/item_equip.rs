@@ -287,6 +287,18 @@ fn equip_cooldown_packets_gate_zero_cooldown_use_and_preserve_longer_delays() {
     );
 }
 
+fn assert_removal_order(packets: &[(u16, Vec<u8>)], owner: u64, item: u64) {
+    let clear = lyracore_protocol::codec::build_inv_slot_values(owner, 23, 0).unwrap();
+    let destroy = packets
+        .iter()
+        .position(|(op, b)| *op == 170 && b.starts_with(&item.to_le_bytes()));
+    let cleared = packets.iter().position(|p| p == &clear);
+    assert!(
+        destroy.zip(cleared).is_some_and(|(d, c)| d < c),
+        "{packets:?}"
+    );
+}
+
 // Spell.cpp:4511,4545 at d9173eca writes the cast item, then the unit caster.
 fn assert_item_launch(packets: &[(u16, Vec<u8>)], item: u64, caster: u64, spell: u32) {
     use lyracore_protocol::codec::write_packed_guid_u64;
@@ -324,6 +336,7 @@ fn a_timed_recipe_names_the_consumed_book_before_its_reader_on_start_and_go() {
         !p.iter().any(|(op, _)| *op == 0x132)
     });
     assert_item_launch(&packets, book, guid, USE);
+    assert_removal_order(&packets, guid, book);
     assert!(shard
         .query_rows(&format!(
             "SELECT guid FROM game_item_instance WHERE guid = {book}"
@@ -349,6 +362,7 @@ fn an_item_cast_sends_its_spell_go_before_it_destroys_the_used_up_item() {
     ));
     assert_eq!(rows[0]["item_id"], FIXTURE_JERKY.to_string());
     assert_item_launch(&packets, jerky, guid, USE);
+    assert_removal_order(&packets, guid, jerky);
     let spell_go = packets.iter().position(|(opcode, _)| *opcode == 0x132);
     let destroy = packets
         .iter()
@@ -2117,4 +2131,141 @@ fn market_row_key_opens_the_button_and_names_the_postbox_on_both_packets() {
             "SELECT guid FROM game_item_instance WHERE guid = {item}"
         ))
         .is_empty());
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn crimson_snake_adds_the_minion_point_at_launch_and_logs_the_spawned_pet() {
+    use lyracore_protocol::codec::{build_execute_log, ExecuteLog};
+    use lyracore_shared::spell::taxonomy::{E_SUMMON_CRITTER, P_ENTRY, T_SELF};
+    let (shard, mut connection, guid, _) = fixture("item-crimson-snake");
+    let spell = 10717u32;
+    let entry = 7567u32;
+    shard.insert_row(
+        "game_creature_template",
+        &[
+            ("entry", &entry),
+            ("name", &"Crimson Snake"),
+            ("display_id", &1),
+            ("level", &1),
+            ("health", &10),
+            ("faction_template", &35),
+            ("creature_type", &8),
+            ("scale", &1),
+            ("base_attack_time_ms", &2000),
+            ("max_level", &1),
+            ("max_level_health", &10),
+        ],
+    );
+    shard.insert_row(
+        "game_spell",
+        &[
+            ("spell_id", &spell),
+            ("name", &"Summon Crimson Snake"),
+            ("first_unit_target", &32u32),
+            ("cast_time_ms", &100),
+        ],
+    );
+    shard.insert_row(
+        "game_spell_effect",
+        &[
+            (
+                "id",
+                &lyracore_package_delta::packed_spell_effect_id(spell, 0),
+            ),
+            ("spell_id", &spell),
+            ("kind", &E_SUMMON_CRITTER),
+            ("target", &T_SELF),
+            ("p_0_kind", &P_ENTRY),
+            ("p_0", &entry),
+        ],
+    );
+    shard.insert_row(
+        "game_item_template",
+        &[
+            ("entry", &10392),
+            ("name", &"Crimson Snake"),
+            ("max_stack", &1),
+            ("spellid_1", &spell),
+        ],
+    );
+    let item = grant(&shard, guid, 10392, 1, 23);
+    let at = &shard.query_rows(&format!(
+        "SELECT x,y,z FROM game_world_entity WHERE guid = {guid}"
+    ))[0];
+    let mut target = 64u16.to_le_bytes().to_vec();
+    for axis in ["x", "y", "z"] {
+        target.extend(at[axis].parse::<f32>().unwrap().to_le_bytes());
+    }
+    let start = request(&mut connection, 0xab, use_item_frame(23, 0));
+    assert!(
+        start
+            .iter()
+            .any(|(op, b)| *op == 305 && b.ends_with(&[0, 0])),
+        "{start:?}"
+    );
+    advance(&shard, 100);
+    let packets = super::buy_in_slot::delivered_while(&mut connection, start, |p| {
+        !p.iter().any(|(op, _)| *op == 588)
+    });
+    assert_item_launch(&packets, item, guid, spell);
+    assert!(
+        packets
+            .iter()
+            .any(|(op, b)| *op == 306 && b.ends_with(&target)),
+        "{packets:?}"
+    );
+    let pets = shard.query_rows(&format!(
+        "SELECT guid FROM game_world_entity WHERE owner_guid = {guid} AND entry = {entry}"
+    ));
+    assert_eq!(pets.len(), 1);
+    let pet = pets[0]["guid"].parse().unwrap();
+    assert!(
+        packets.contains(&(
+            588,
+            build_execute_log(
+                guid,
+                spell,
+                &[(
+                    0,
+                    ExecuteLog::Target {
+                        effect: 97,
+                        guid: pet
+                    }
+                )]
+            )
+        )),
+        "{packets:?}"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_explicit_self_target_survives_a_timed_cast() {
+    let (shard, mut connection, guid, _) = fixture("explicit-self");
+    shard.assert_sql(&format!(
+        "UPDATE game_spell SET cast_time_ms = 100 WHERE spell_id = {USE}"
+    ));
+    shard.assert_call("debug_learn_spell", &[&guid.to_string(), &USE.to_string()]);
+    let mut target = 2u16.to_le_bytes().to_vec();
+    lyracore_protocol::codec::write_packed_guid_u64(&mut target, guid);
+    let mut body = USE.to_le_bytes().to_vec();
+    body.extend_from_slice(&target);
+    let start = request(&mut connection, 0x12e, body);
+    assert!(
+        start
+            .iter()
+            .any(|(op, b)| *op == 305 && b.ends_with(&target)),
+        "{start:?}"
+    );
+    advance(&shard, 100);
+    let packets = super::buy_in_slot::delivered_while(&mut connection, start, |p| {
+        !p.iter().any(|(op, _)| *op == 306)
+    });
+    assert!(
+        packets
+            .iter()
+            .any(|(op, b)| *op == 306 && b.ends_with(&target)),
+        "{packets:?}"
+    );
 }

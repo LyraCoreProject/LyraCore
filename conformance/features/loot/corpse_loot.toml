@@ -11,6 +11,7 @@ deliberate_deviations = []
 prerequisites = ["Creature loot rows and item templates are imported."]
 tests = [
     { path = "module/src/professions.rs", function = "skinning_rolls_only_on_completion_below_cap_and_ties_succeed", rung = "unit" },
+    # GitHub run 49514747691 passed.
     { path = "module/tests/conformance/loot_refusals.rs", function = "skinning_cast_opens_collectible_private_loot_on_an_empty_corpse", rung = "durable_module" },
     { path = "importer/src/spell.rs", function = "all_skinning_ranks_keep_their_cast_time_interrupts_and_corpse_target", rung = "unit" },
     { path = "module/src/loot/tag.rs", function = "public_skinning_releases_a_tap_but_never_creates_one", rung = "unit" },
