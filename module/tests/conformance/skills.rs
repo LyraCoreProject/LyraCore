@@ -109,6 +109,10 @@ fn racial_spells(shard: &Standalone) {
     if import_spell_plan(shard, None) {
         return;
     }
+    seed_weapon_racials(shard);
+}
+
+pub(super) fn seed_weapon_racials(shard: &Standalone) {
     for (spell, name, lines) in [
         (20597, "Sword Specialization", [43, 55]),
         (20864, "Mace Specialization", [54, 160]),

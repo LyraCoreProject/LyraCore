@@ -179,7 +179,7 @@ pub(super) fn weapon_sheet_range(
     weapon: Option<(u32, u32, u32)>,
     unarmed_ms: u32,
 ) -> [f32; 2] {
-    let (min, max, delay) = weapon.unwrap_or((UNARMED_BASE_MIN, UNARMED_BASE_MAX, unarmed_ms));
+    let (min, max, delay) = weapon.unwrap_or((1, 2, unarmed_ms));
     let bonus = ap / AP_PER_DPS as f32 * (delay as f32 / 1000.0);
     [min as f32 + bonus, max as f32 + bonus]
 }
@@ -219,7 +219,10 @@ pub(crate) fn ranged_sheet_values(
 
     let base = ranged_attack_power_for(class, profile, agility, level);
     let Some((dmg_min, dmg_max, delay_ms, subclass)) = weapon else {
-        return (base, 0.0, 0.0);
+        // Unit initializes every attack to 1..2 over two seconds, including ranged.
+        let [min, max] =
+            weapon_sheet_range(total_attack_power(base, bonus, multiplier), None, 2000);
+        return (base, min, max);
     };
     if matches!(subclass, ws::BOW | ws::GUN | ws::CROSSBOW | ws::THROWN) {
         let attack_power = total_attack_power(base, bonus, multiplier);
@@ -781,8 +784,8 @@ mod tests {
         // vmangos UpdateAttackPowerAndDamage(true) checks no weapon: a Mage's base is Agility - 10.
         let none =
             |agility| ranged_sheet_values(CLASS_MAGE, WEAPON, agility, 10, None, 0, 0.0, 0.0);
-        assert_eq!(none(25), (15, 0.0, 0.0));
-        assert_eq!(none(5), (-5, 0.0, 0.0));
+        assert_eq!(none(25), (15, 1.0 + 15.0 / 7.0, 2.0 + 15.0 / 7.0));
+        assert_eq!(none(5), (-5, 1.0, 2.0));
     }
 
     #[test]
