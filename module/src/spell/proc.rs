@@ -2310,11 +2310,24 @@ fn shield_points(amount: u32) -> i32 {
     (u64::from(amount) * 15 / 100) as i32
 }
 
+fn trigger_hit_allowed(spell: u32, amount: u32, self_hit: bool) -> bool {
+    match spell {
+        // A non-damaging spell can report one point to CanProcFrom.
+        5118 | 13159 => amount > 1,
+        // Aftermath must not daze the Warlock casting Hellfire.
+        18119..=18123 => !self_hit,
+        _ => true,
+    }
+}
+
 fn fire_proc(ctx: &ReducerContext, row: &Aura, counterparty_guid: u64, hit: &ProcHit) -> bool {
     let raising_spell = hit.spell.map_or(0, |spell| spell.spell_id);
     let owner = row.target_guid;
     match row.eff_kind {
         A_PROC_TRIGGER => {
+            if !trigger_hit_allowed(row.spell_id, hit.amount, owner == counterparty_guid) {
+                return false;
+            }
             let trigger_spell = match row.spell_id {
                 // Deadly Swiftness has no trigger in the template. The reference
                 // selects the carrier without testing the victim's health.
@@ -2671,6 +2684,21 @@ fn remove_carrier_buff(ctx: &ReducerContext, carrier_guid: u64, spell_id: u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn aspects_need_damage_above_one_and_aftermath_excludes_the_caster() {
+        for spell in [5118, 13159] {
+            assert_eq!(
+                [0, 1, 2].map(|amount| trigger_hit_allowed(spell, amount, false)),
+                [false, false, true]
+            );
+        }
+        for spell in 18119..=18123 {
+            assert!(!trigger_hit_allowed(spell, 100, true));
+            assert!(trigger_hit_allowed(spell, 100, false));
+        }
+        assert!(trigger_hit_allowed(324, 1, false));
+    }
 
     #[test]
     fn thorium_shield_spike_rolls_again_on_each_block() {

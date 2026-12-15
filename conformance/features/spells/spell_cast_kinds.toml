@@ -3122,18 +3122,6 @@ path = "module/src/spell/cast/resolve.rs"
 symbol = "product_storage"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp"
 
-[[known_gaps]]
-description = "Permanent enchants on the caster's own gear charge exactly one Strange Dust regardless of the recipe and skip the cast timer. The ordinary item-use cast also skips effect 53."
-path = "module/src/native/cast.rs"
-symbol = "route_for"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/Spell.cpp"
-
-[[known_gaps]]
-description = "Disenchant rolls loot immediately on the client request instead of checking the item again and opening the loot window only on successful completion."
-path = "module/src/native/cast.rs"
-symbol = "route_for"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp"
-
 [[tests]]
 path = "module/src/items/exchange.rs"
 function = "spell_creation_keeps_only_the_roll_that_fits_one_stack_and_the_unique_limit"
@@ -3145,19 +3133,7 @@ function = "a_variable_craft_checks_the_rolled_quantity_before_spending_the_item
 rung = "durable_module"
 
 [[known_gaps]]
-description = "Effect 50 ignores non-portal objects including Basic Campfire, the Scrying Bowl and Ectoplasmic Distiller. A successful cast can consume its item without creating the object."
-path = "module/src/summoning_ritual.rs"
-symbol = "place"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp"
-
-[[known_gaps]]
-description = "Ritual of Doom 18540 cannot create its portal because the ritual code requires a player-summoning spell. The five participants must trigger the demon summon and one random participant must cast the sacrifice."
-path = "module/src/summoning_ritual.rs"
-symbol = "finish"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/GameObject.cpp"
-
-[[known_gaps]]
-description = "Disarm Trap removes the trap without flagging the rogue for PvP against a flagged owner. The disarm should mark the aggressor without starting combat."
+description = "The old Open Lock path silently rolled back trap removal and the PvP flag by trying to use the deleted trap as a chest. The disarm should mark the aggressor without starting combat."
 path = "module/src/hunter_trap.rs"
 symbol = "disarm"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp"
@@ -3284,8 +3260,68 @@ path = "module/src/spell/proc.rs"
 symbol = "fire_proc"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/UnitAuraProcHandler.cpp"
 
-[[known_gaps]]
-description = "Aspect of the Cheetah and Aspect of the Pack do not reject events of one damage or less, including the synthetic point for a successful harmful effect. Aftermath can try to daze its own Warlock on Hellfire damage."
+
+[[tests]]
 path = "module/src/spell/proc.rs"
-symbol = "fire_proc"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/UnitAuraProcHandler.cpp"
+function = "aspects_need_damage_above_one_and_aftermath_excludes_the_caster"
+rung = "unit"
+
+[[known_gaps]]
+description = "Screech stacks its attack power penalty with Demoralizing Shout. Independent melee and ranged attack power holders add even when only the strongest modifier of each sign should apply. The weaker holder should resume when the stronger one expires."
+path = "module/src/modifiers/mod.rs"
+symbol = "combat_field_bonus"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellAuras.cpp"
+
+[[known_gaps]]
+description = "Flat damage modifiers of the same school mask, item type and sign add on weapon swings and the character sheet. For example, Hex of Weakness and Curse of Weakness should apply only the stronger reduction while both holders last."
+path = "module/src/spell/bonuses.rs"
+symbol = "weapon_damage_mods"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellAuras.cpp"
+
+[[tests]]
+path = "importer/src/spell.rs"
+function = "combat_competition_preserves_battle_shout_and_threat_masks"
+rung = "unit"
+
+[[tests]]
+path = "module/src/modifiers/mod.rs"
+function = "exclusive_modifiers_compete_by_mask_item_type_and_sign_after_stacking"
+rung = "unit"
+
+[[tests]]
+path = "module/tests/white_melee.rs"
+function = "screech_resumes_when_the_stronger_demoralizing_shout_ends"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/white_melee.rs"
+function = "physical_damage_buffs_compete_on_the_weapon_sheet_and_resume_on_removal"
+rung = "durable_module"
+
+[[known_gaps]]
+description = "Accepting a trade with a permanent enchant guarantees an Enchanting point below the skill cap, even on grey recipes. The trade should use the same skill line and difficulty as enchanting the caster's own item."
+path = "module/src/spell/cast/resolve.rs"
+symbol = "trade_spell"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp"
+
+[[tests]]
+path = "module/tests/trade_bag_items.rs"
+function = "permanent_trade_enchants_train_once_by_recipe_difficulty"
+rung = "durable_module"
+
+[[tests]]
+path = "module/src/gameobject/fishing.rs"
+function = "fishing_rechecks_the_surface_and_compares_the_supporting_floor_to_zero"
+rung = "unit"
+
+[[known_gaps]]
+description = "Dispel Magic and Devour Magic import TARGET_UNIT as ally only. Resolve the unit's reaction at cast time so offensive dispels use hostile checks and can be reflected."
+path = "importer/src/spell.rs"
+symbol = "derive_spell_rows"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEntry.cpp"
+
+[[known_gaps]]
+description = "A reflected hostile dispel cleanses the caster's debuffs instead of stripping the caster's positive magic."
+path = "module/src/spell/dispel.rs"
+symbol = "dispel_target"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp"

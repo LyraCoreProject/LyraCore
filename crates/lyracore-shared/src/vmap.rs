@@ -175,7 +175,7 @@ fn nearest_hit<T: AsRef<[VmapTri]>>(
 }
 
 // A model supplies water only over its own supporting group, never through another floor.
-pub fn model_liquid(tris: &[VmapTri], x: f32, y: f32, z: f32) -> Option<(f32, bool)> {
+pub fn model_liquid(tris: &[VmapTri], x: f32, y: f32, z: f32) -> Option<(f32, f32, bool)> {
     if !tris
         .iter()
         .any(|t| matches!(t.class, TriClass::Liquid { .. }))
@@ -210,7 +210,7 @@ pub fn model_liquid(tris: &[VmapTri], x: f32, y: f32, z: f32) -> Option<(f32, bo
             return None;
         }
         let surface = height(t)?;
-        (surface > floor).then_some((surface, magma))
+        (surface > floor).then_some((surface, floor, magma))
     })
 }
 
@@ -416,7 +416,7 @@ mod tests {
             },
         );
         let tris = decode(&encode(&[floor, water])).unwrap();
-        assert_eq!(model_liquid(&tris, 0.1, 0.1, 4.0), Some((8.0, false)));
+        assert_eq!(model_liquid(&tris, 0.1, 0.1, 4.0), Some((8.0, 2.0, false)));
         assert_eq!(model_liquid(&tris, 0.1, 0.1, 0.0), None);
         assert_eq!(model_liquid(&tris[1..], 0.1, 0.1, 4.0), None);
         assert!(cast_ray(

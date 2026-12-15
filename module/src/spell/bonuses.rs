@@ -241,20 +241,24 @@ pub(crate) fn weapon_strike_bonus(
     bonus * weapon_damage_mods(ctx, unit, slot).1
 }
 
+// HandleModDamageDone updates the weapon and client fields only on apply.
+// SpellCaster::SpellBaseDamageBonusDone reads the full list of holders instead.
+fn weapon_modifiers(ctx: &ReducerContext, guid: u64) -> impl Iterator<Item = Aura> {
+    let auras = auras_on(ctx, guid).filter(|a| {
+        matches!(a.eff_kind, A_MOD_DAMAGE_DONE_FLAT | A_MOD_DAMAGE_DONE_PCT)
+            || (a.eff_kind == super::A_FLAG && a.eff_p1 == 122)
+    });
+    crate::modifiers::applied_modifiers(auras, |a| crate::modifiers::AuraAmount::from(a))
+}
+
 fn weapon_damage_mods(ctx: &ReducerContext, unit: &crate::WorldEntity, slot: u8) -> (i32, f32) {
     let mut flat = 0;
     let mut multiplier = 1.0;
-    for aura in auras_on(ctx, unit.guid) {
-        if aura.eff_kind == super::A_FLAG
-            && aura.eff_p1 == 122
-            && slot == crate::items::equip_slot::OFFHAND
-        {
-            multiplier *= (100.0 + amount(&aura) as f32) / 100.0;
-        }
-        if !matches!(
-            aura.eff_kind,
-            A_MOD_DAMAGE_DONE_FLAT | A_MOD_DAMAGE_DONE_PCT
-        ) {
+    for aura in weapon_modifiers(ctx, unit.guid) {
+        if aura.eff_kind == super::A_FLAG {
+            if slot == crate::items::equip_slot::OFFHAND {
+                multiplier *= (100.0 + amount(&aura) as f32) / 100.0;
+            }
             continue;
         }
         let Some(header) = ctx.db.game_spell().spell_id().find(aura.spell_id) else {
@@ -904,12 +908,7 @@ pub(crate) fn damage_fields(
     guid: u64,
 ) -> lyracore_protocol::codec::DamageBonusValues {
     let mut fields = lyracore_protocol::codec::DamageBonusValues::default();
-    for aura in auras_on(ctx, guid).filter(|aura| {
-        matches!(
-            aura.eff_kind,
-            A_MOD_DAMAGE_DONE_FLAT | A_MOD_DAMAGE_DONE_PCT
-        )
-    }) {
+    for aura in weapon_modifiers(ctx, guid).filter(|a| a.eff_kind != super::A_FLAG) {
         let Some(header) = ctx.db.game_spell().spell_id().find(aura.spell_id) else {
             continue;
         };
