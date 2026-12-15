@@ -1,0 +1,47 @@
+quest	checkpoint	rule	opcode	path	expected	actual
+7667	turn_in	list_shape	292	standings.1	"{""type"": ""object"", ""value"": {""index"": {""type"": ""unsigned"", ""value"": 14}, ""standing"": {""type"": ""signed"", ""value"": 37}}}"	null
+7667	turn_in	list_shape	292	standings.2	"{""type"": ""object"", ""value"": {""index"": {""type"": ""unsigned"", ""value"": 15}, ""standing"": {""type"": ""signed"", ""value"": 37}}}"	null
+7667	turn_in	list_shape	292	standings.3	"{""type"": ""object"", ""value"": {""index"": {""type"": ""unsigned"", ""value"": 16}, ""standing"": {""type"": ""signed"", ""value"": 37}}}"	null
+7667	turn_in	list_shape	292	standings.4	"{""type"": ""object"", ""value"": {""index"": {""type"": ""unsigned"", ""value"": 17}, ""standing"": {""type"": ""signed"", ""value"": 37}}}"	null
+7667	turn_in	extra_packet	169	objects.0.values.field_536	null	"{""type"": ""unsigned"", ""value"": 169}"
+7667	turn_in	extra_packet	169	objects.0.values.field_537	null	"{""type"": ""unsigned"", ""value"": 169}"
+7667	turn_in	missing_packet	169	objects.0.values.field_540	"{""type"": ""unsigned"", ""value"": 169}"	null
+7667	turn_in	missing_packet	169	objects.0.values.field_541	"{""type"": ""unsigned"", ""value"": 169}"	null
+1394	turn_in	list_shape	292	standings.1	"{""type"": ""object"", ""value"": {""index"": {""type"": ""unsigned"", ""value"": 14}, ""standing"": {""type"": ""signed"", ""value"": 50}}}"	null
+1394	turn_in	list_shape	292	standings.2	"{""type"": ""object"", ""value"": {""index"": {""type"": ""unsigned"", ""value"": 15}, ""standing"": {""type"": ""signed"", ""value"": 50}}}"	null
+1394	turn_in	list_shape	292	standings.3	"{""type"": ""object"", ""value"": {""index"": {""type"": ""unsigned"", ""value"": 16}, ""standing"": {""type"": ""signed"", ""value"": 50}}}"	null
+1394	turn_in	list_shape	292	standings.4	"{""type"": ""object"", ""value"": {""index"": {""type"": ""unsigned"", ""value"": 17}, ""standing"": {""type"": ""signed"", ""value"": 50}}}"	null
+8635	turn_in	list_shape	292	standings.1	"{""type"": ""object"", ""value"": {""index"": {""type"": ""unsigned"", ""value"": 14}, ""standing"": {""type"": ""signed"", ""value"": 13}}}"	null
+8635	turn_in	list_shape	292	standings.2	"{""type"": ""object"", ""value"": {""index"": {""type"": ""unsigned"", ""value"": 15}, ""standing"": {""type"": ""signed"", ""value"": 13}}}"	null
+8635	turn_in	list_shape	292	standings.3	"{""type"": ""object"", ""value"": {""index"": {""type"": ""unsigned"", ""value"": 16}, ""standing"": {""type"": ""signed"", ""value"": 13}}}"	null
+8635	turn_in	list_shape	292	standings.4	"{""type"": ""object"", ""value"": {""index"": {""type"": ""unsigned"", ""value"": 17}, ""standing"": {""type"": ""signed"", ""value"": 13}}}"	null
+8635	turn_in	list_shape	292	standings.1	"{""type"": ""object"", ""value"": {""index"": {""type"": ""unsigned"", ""value"": 18}, ""standing"": {""type"": ""signed"", ""value"": 13}}}"	null
+8635	turn_in	list_shape	292	standings.2	"{""type"": ""object"", ""value"": {""index"": {""type"": ""unsigned"", ""value"": 19}, ""standing"": {""type"": ""signed"", ""value"": 13}}}"	null
+8635	turn_in	list_shape	292	standings.3	"{""type"": ""object"", ""value"": {""index"": {""type"": ""unsigned"", ""value"": 20}, ""standing"": {""type"": ""signed"", ""value"": 13}}}"	null
+8635	turn_in	list_shape	292	standings.4	"{""type"": ""object"", ""value"": {""index"": {""type"": ""unsigned"", ""value"": 21}, ""standing"": {""type"": ""signed"", ""value"": 13}}}"	null
+8635	turn_in	missing_packet	259		"{""type"": ""unsigned"", ""value"": 259}"	null
+8635	turn_in	missing_packet	306		"{""type"": ""unsigned"", ""value"": 306}"	null
+8682	turn_in	list_shape	292	standings.1	"{""type"": ""object"", ""value"": {""index"": {""type"": ""unsigned"", ""value"": 14}, ""standing"": {""type"": ""signed"", ""value"": 13}}}"	null
+8682	turn_in	list_shape	292	standings.2	"{""type"": ""object"", ""value"": {""index"": {""type"": ""unsigned"", ""value"": 15}, ""standing"": {""type"": ""signed"", ""value"": 13}}}"	null
+8682	turn_in	list_shape	292	standings.3	"{""type"": ""object"", ""value"": {""index"": {""type"": ""unsigned"", ""value"": 16}, ""standing"": {""type"": ""signed"", ""value"": 13}}}"	null
+8682	turn_in	list_shape	292	standings.4	"{""type"": ""object"", ""value"": {""index"": {""type"": ""unsigned"", ""value"": 17}, ""standing"": {""type"": ""signed"", ""value"": 13}}}"	null
+8682	turn_in	list_shape	292	standings.1	"{""type"": ""object"", ""value"": {""index"": {""type"": ""unsigned"", ""value"": 18}, ""standing"": {""type"": ""signed"", ""value"": 13}}}"	null
+8682	turn_in	list_shape	292	standings.2	"{""type"": ""object"", ""value"": {""index"": {""type"": ""unsigned"", ""value"": 19}, ""standing"": {""type"": ""signed"", ""value"": 13}}}"	null
+8682	turn_in	list_shape	292	standings.3	"{""type"": ""object"", ""value"": {""index"": {""type"": ""unsigned"", ""value"": 20}, ""standing"": {""type"": ""signed"", ""value"": 13}}}"	null
+8682	turn_in	list_shape	292	standings.4	"{""type"": ""object"", ""value"": {""index"": {""type"": ""unsigned"", ""value"": 21}, ""standing"": {""type"": ""signed"", ""value"": 13}}}"	null
+8682	turn_in	missing_packet	259		"{""type"": ""unsigned"", ""value"": 259}"	null
+8682	turn_in	missing_packet	306		"{""type"": ""unsigned"", ""value"": 306}"	null
+5656	turn_in	missing_packet	299		"{""type"": ""unsigned"", ""value"": 299}"	null
+5656	turn_in	missing_packet	306		"{""type"": ""unsigned"", ""value"": 306}"	null
+5656	turn_in	missing_packet	169	objects.0.values.field_748	"{""type"": ""unsigned"", ""value"": 169}"	null
+5656	turn_in	missing_packet	169	objects.0.values.field_749	"{""type"": ""unsigned"", ""value"": 169}"	null
+8679	turn_in	list_shape	292	standings.1	"{""type"": ""object"", ""value"": {""index"": {""type"": ""unsigned"", ""value"": 14}, ""standing"": {""type"": ""signed"", ""value"": 13}}}"	null
+8679	turn_in	list_shape	292	standings.2	"{""type"": ""object"", ""value"": {""index"": {""type"": ""unsigned"", ""value"": 15}, ""standing"": {""type"": ""signed"", ""value"": 13}}}"	null
+8679	turn_in	list_shape	292	standings.3	"{""type"": ""object"", ""value"": {""index"": {""type"": ""unsigned"", ""value"": 16}, ""standing"": {""type"": ""signed"", ""value"": 13}}}"	null
+8679	turn_in	list_shape	292	standings.4	"{""type"": ""object"", ""value"": {""index"": {""type"": ""unsigned"", ""value"": 17}, ""standing"": {""type"": ""signed"", ""value"": 13}}}"	null
+8679	turn_in	list_shape	292	standings.1	"{""type"": ""object"", ""value"": {""index"": {""type"": ""unsigned"", ""value"": 18}, ""standing"": {""type"": ""signed"", ""value"": 13}}}"	null
+8679	turn_in	list_shape	292	standings.2	"{""type"": ""object"", ""value"": {""index"": {""type"": ""unsigned"", ""value"": 19}, ""standing"": {""type"": ""signed"", ""value"": 13}}}"	null
+8679	turn_in	list_shape	292	standings.3	"{""type"": ""object"", ""value"": {""index"": {""type"": ""unsigned"", ""value"": 20}, ""standing"": {""type"": ""signed"", ""value"": 13}}}"	null
+8679	turn_in	list_shape	292	standings.4	"{""type"": ""object"", ""value"": {""index"": {""type"": ""unsigned"", ""value"": 21}, ""standing"": {""type"": ""signed"", ""value"": 13}}}"	null
+8679	turn_in	missing_packet	259		"{""type"": ""unsigned"", ""value"": 259}"	null
+8679	turn_in	missing_packet	306		"{""type"": ""unsigned"", ""value"": 306}"	null

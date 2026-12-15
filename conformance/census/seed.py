@@ -16,9 +16,17 @@ def presentation(row):
     return f"INSERT INTO game_quest_presentation ({','.join(columns)}) VALUES ({','.join(map(str, values))})"
 
 
+def item_template(entry):
+    item = db.execute("SELECT * FROM item_template WHERE entry=? AND patch<=10 ORDER BY patch DESC LIMIT 1", (entry,)).fetchone()
+    if not item:
+        raise ValueError(f"missing quest item {entry}")
+    yield f"DELETE FROM game_item_template WHERE entry = {entry}"
+    yield f"INSERT INTO game_item_template (entry,class,subclass,name,display_id,quality,inventory_type,item_level,required_level,max_durability,buy_price,sell_price,max_stack,damage_min,damage_max,delay_ms,max_count) VALUES ({entry},{item['class']},{item['subclass']},'Item {entry}',{item['display_id']},{item['quality']},{item['inventory_type']},{item['item_level']},{item['required_level']},0,{item['buy_price']},{item['sell_price']},{max(1,item['stackable'])},0.0,0.0,0,{max(0,item['max_count'])})"
+
+
 def statements(path, packed=()):
     scenario = tomllib.loads(path.read_text())
-    quest = scenario["steps"][0]["send"]["entry"]
+    quest = next(step["send"]["entry"] for step in scenario["steps"] if "entry" in step["send"])
     db.row_factory = sqlite3.Row
     q = db.execute("SELECT * FROM quest_template WHERE entry=? AND patch<=10 ORDER BY patch DESC LIMIT 1", (quest,)).fetchone()
     level = scenario["fixtures"][0]["level"]
@@ -41,19 +49,24 @@ def statements(path, packed=()):
     yield "DELETE FROM game_spell_effect WHERE spell_id = 20599"
     yield "INSERT INTO game_spell (spell_id,name,power_type,cost,cast_time_ms,gcd_ms,cooldown_ms,range_yd,duration_ms,school_mask,dispel_type,mechanic,max_stacks,aura_interrupt,attributes,spell_level,max_level,is_negative) VALUES (20599,'Diplomacy',0,0,0,0,0,0,0,1,0,0,0,0,80,0,0,false)"
     yield "INSERT INTO game_spell_effect (id,spell_id,effect_index,kind,base_points,die_sides,per_level,period_ms,target,radius_yd,chain_targets,trigger_spell,effect_mechanic,p0,p0_kind,p1,script_id) VALUES (82396,20599,0,190,10,1,0.0,0,0,0.0,0,0,0,0,0,156,0)"
-    race = {"human": 1, "orc": 2}[scenario["fixtures"][0]["race"]]
-    if race == 2:
-        start = db.execute("SELECT map, zone, position_x, position_y, position_z, orientation FROM playercreateinfo WHERE race=2 AND class=1").fetchone()
-        yield "DELETE FROM game_start_position WHERE race_class = 513"
-        yield f"INSERT INTO game_start_position (race_class,race,class,map_id,zone_id,x,y,z,orientation,display_id) VALUES (513,2,1,{','.join(map(str, start))},51)"
-    if level > 1 or race == 2:
-        key = (race << 16) + 256 + level
-        stats = db.execute("SELECT str,agi,sta,inte,spi FROM player_levelstats WHERE race=? AND class=1 AND level=?", (race, level)).fetchone()
-        health = db.execute("SELECT basehp FROM player_classlevelstats WHERE class=1 AND level=?", (level,)).fetchone()[0]
+    player = scenario["fixtures"][0]
+    race = "human orc dwarf nightelf undead tauren gnome troll".split().index(player["race"]) + 1
+    job = "warrior paladin hunter rogue priest - shaman mage warlock - druid".split().index(player.get("class","warrior")) + 1
+    if (race,job) != (1,1):
+        start = db.execute("SELECT map, zone, position_x, position_y, position_z, orientation FROM playercreateinfo WHERE race=? AND class=?", (race,job)).fetchone()
+        key = (race << 8) + job
+        display = [49,51,53,55,57,59,1563,1478][race-1]
+        yield f"DELETE FROM game_start_position WHERE race_class = {key}"
+        yield f"INSERT INTO game_start_position (race_class,race,class,map_id,zone_id,x,y,z,orientation,display_id) VALUES ({key},{race},{job},{','.join(map(str, start))},{display})"
+    if level > 1 or (race,job) != (1,1):
+        class_level = (job << 8) + level
+        key = (race << 16) + class_level
+        stats = db.execute("SELECT str,agi,sta,inte,spi FROM player_levelstats WHERE race=? AND class=? AND level=?", (race,job,level)).fetchone()
+        health,mana = db.execute("SELECT basehp,basemana FROM player_classlevelstats WHERE class=? AND level=?", (job, level)).fetchone()
         yield f"DELETE FROM game_level_stats WHERE race_class_level = {key}"
-        yield f"INSERT INTO game_level_stats (race_class_level,race,class,level,strength,agility,stamina,intellect,spirit) VALUES ({key},{race},1,{level},{','.join(map(str, stats))})"
-        yield f"DELETE FROM game_class_level_stats WHERE class_level = {256+level}"
-        yield f"INSERT INTO game_class_level_stats (class_level,class,level,base_health,base_mana) VALUES ({256+level},1,{level},{health},0)"
+        yield f"INSERT INTO game_level_stats (race_class_level,race,class,level,strength,agility,stamina,intellect,spirit) VALUES ({key},{race},{job},{level},{','.join(map(str, stats))})"
+        yield f"DELETE FROM game_class_level_stats WHERE class_level = {class_level}"
+        yield f"INSERT INTO game_class_level_stats (class_level,class,level,base_health,base_mana) VALUES ({class_level},{job},{level},{health},{mana})"
     yield f"""INSERT INTO game_quest_template (entry,min_level,quest_level,title,reward_money,reward_xp,zone_or_sort,rew_rep_faction_1,rew_rep_value_1,rew_rep_faction_2,rew_rep_value_2,next_quest_id,reward_money_max_level,quest_type)
         VALUES ({quest},{q['MinLevel']},{max(q['QuestLevel'], 0)},'Quest {quest}',{max(q['RewOrReqMoney'],0)},{q['RewXP']},{q['ZoneOrSort']},{q['RewRepFaction1']},{q['RewRepValue1']},{q['RewRepFaction2']},{q['RewRepValue2']},{q['NextQuestInChain']},{q['RewMoneyMaxLevel']},{q['Type']})""".replace("\n", " ")
     yield f"INSERT INTO game_quest_flags (quest_entry,flags) VALUES ({quest},{q['QuestFlags']})"
@@ -70,11 +83,7 @@ def statements(path, packed=()):
                 if not entry:
                     continue
                 count = q[f"{prefix}Count{i}"]
-                item = db.execute("SELECT * FROM item_template WHERE entry=? AND patch<=10 ORDER BY patch DESC LIMIT 1", (entry,)).fetchone()
-                if not item:
-                    raise ValueError(f"missing quest item {entry}")
-                yield f"DELETE FROM game_item_template WHERE entry = {entry}"
-                yield f"INSERT INTO game_item_template (entry,class,subclass,name,display_id,quality,inventory_type,item_level,required_level,max_durability,buy_price,sell_price,max_stack,damage_min,damage_max,delay_ms,max_count) VALUES ({entry},{item['class']},{item['subclass']},'Item {entry}',{item['display_id']},{item['quality']},{item['inventory_type']},{item['item_level']},{item['required_level']},0,{item['buy_price']},{item['sell_price']},{max(1,item['stackable'])},0.0,0.0,0,{max(0,item['max_count'])})"
+                yield from item_template(entry)
                 if prefix == "ReqItem":
                     yield f"INSERT INTO game_quest_objective (id,quest_entry,obj_index,kind,target_entry,required_count) VALUES ({500+i},{quest},{i-1},1,{entry},{count})"
                 elif prefix == "RewItem":
@@ -88,7 +97,12 @@ def statements(path, packed=()):
         c = db.execute("SELECT * FROM creature_template WHERE entry=? AND patch<=10 ORDER BY patch DESC LIMIT 1", (entry,)).fetchone()
         yield f"DELETE FROM game_creature_template WHERE entry = {entry}"
         yield f"INSERT INTO game_creature_template (entry,name,subname,display_id,level,health,faction_template,npc_flags,unit_flags,creature_type,creature_family,type_flags,rank,scale,base_attack_time_ms,money_min,money_max,max_level,max_level_health,aggro_range,damage_min,damage_max,armor,pickpocket_loot_id,skin_loot_id,trainer_type,trainer_class) VALUES ({entry},'Giver','',{c['display_id1']},{c['level_min']},1,{c['faction']},{c['npc_flags']},0,{c['type']},0,0,0,1.0,1500,0,0,{c['level_min']},1,0,0,0,0,0,0,0,0)"
+    if "npc" not in npcs:
+        return
     for role, npc in enumerate((npcs["npc"], npcs.get("finish", npcs["npc"]))):
+        if path.stem.startswith("census_sample_") and (role == 0 and scenario["steps"][0]["id"] != "accept" or
+                role == 1 and any(f["verb"] == "gameobject" and f["id"] == "finish" for f in scenario["fixtures"])):
+            continue
         yield f"INSERT INTO game_creature_quest (id,creature_entry,quest_entry,role) VALUES ({9000+role},{npc},{quest},{role})"
     following = q["NextQuestInChain"]
     finish = npcs.get("finish", npcs["npc"])
