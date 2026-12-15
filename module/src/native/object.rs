@@ -108,6 +108,26 @@ pub(crate) fn refresh_quest_chests(ctx: &ReducerContext, viewer: u64) {
     }
 }
 
+// GameObject::Update forces GAMEOBJECT_DYN_FLAGS at both restock boundaries,
+// even if the viewer's activation bit has not changed.
+pub(crate) fn restock_changed(ctx: &ReducerContext, object: &GameObject) {
+    use crate::aoi::{game_aoi_grant, GAME_OBJECT};
+    let client = crate::gameobject::script::client_id(ctx, object);
+    for grant in ctx
+        .db
+        .game_aoi_grant()
+        .by_subject()
+        .filter((GAME_OBJECT, object.guid))
+    {
+        let (opcode, body) = codec::build_gameobject_activation_values(
+            client,
+            object.animation_progress,
+            grant.chest_active.unwrap_or(false),
+        );
+        super::send_raw_to_character(ctx, grant.viewer_guid, opcode, body);
+    }
+}
+
 pub(crate) fn page_text(ctx: &ReducerContext, player: u64, object: u64) {
     super::send_to_character(
         ctx,
