@@ -266,6 +266,20 @@ fn resolve_in_pass(
         .map(|item_guid| (item_guid, crate::items::cast_item_use_of(ctx, item_guid)));
     let used_up_item = cast_item
         .filter(|(_, item_use)| *item_use == crate::items::CastItemUse::UseUp)
+        // Spell::TakeCastItem runs after immediate products are stored. Only
+        // delayed effects can use a slot vacated at launch (Spell.cpp 3757, 3878).
+        .filter(|_| {
+            effects.iter().any(|e| e.kind == E_CREATE_ITEM)
+                && delayed_effects(
+                    hdr.speed_yps,
+                    super::impact::batches(
+                        ctx,
+                        spell,
+                        caster_guid,
+                        CastOrigin::Direct(phase).is_triggered_for_launch(),
+                    ),
+                )
+        })
         .map(|(item_guid, _)| item_guid);
     // Read the launch modifiers and casting item before effects or reagents can consume them.
     // A queued strike starts its cooldown at the swing.
@@ -612,6 +626,17 @@ fn remember_landed_effect(landed: &mut Vec<(u64, u8)>, guid: u64, effect_index: 
         Some((_, mask)) => *mask |= bit,
         None if guid != 0 => landed.push((guid, bit)),
         None => {}
+    }
+}
+
+fn delayed_effects(speed_yps: f32, batching: bool) -> bool {
+    batching || speed_yps > 0.0
+}
+
+#[test]
+fn only_delayed_effects_can_reuse_the_spent_cast_item_slot() {
+    for (speed, batch, expected) in [(0.0, false, false), (0.0, true, true), (12.0, false, true)] {
+        assert_eq!(delayed_effects(speed, batch), expected);
     }
 }
 
@@ -2052,7 +2077,7 @@ fn run_spell_effects(
     let aura_triggered = matches!(origin, CastOrigin::AuraTriggered { .. });
     let mut dr = crate::spell::stacking::DrHits::new(hdr, effects, aura_triggered);
     let queued = queues_next_swing(effects);
-    let delayed = batching || hdr.speed_yps > 0.0;
+    let delayed = delayed_effects(hdr.speed_yps, batching);
     let object = if ordinary_object(effects) {
         resolved_object(ctx, request).ok()
     } else {
