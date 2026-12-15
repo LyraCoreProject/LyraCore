@@ -1007,7 +1007,8 @@ fn deliver_item(
             leaving.dynflags.map(|flags| flags.given_by(giver)),
         );
     }
-    plan.commit(ctx).map_err(String::from)?;
+    // Player::MoveItemToInventory restores an existing item without a loot receipt.
+    plan.commit_restored(ctx).map_err(String::from)?;
     if !retained {
         return Ok(());
     }
@@ -1249,6 +1250,7 @@ fn run_trade_commit(
             }
             // Remove both outgoing offers first; their freed slots count toward space.
             for inst in acceptor_items.iter().chain(partner_items.iter()) {
+                crate::native::inventory::item_detached(ctx, inst);
                 if !crate::ItemInstance::delete(ctx, inst.guid) {
                     return Err(format!("trade commit: missing outgoing item {}", inst.guid));
                 }

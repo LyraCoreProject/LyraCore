@@ -258,6 +258,53 @@ fn busy_and_ignore_cancel_pending_and_open_trades_for_both_characters() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_trade_detaches_the_givers_item_and_restores_it_without_a_loot_receipt() {
+    use support::{actor, enter_viewer, enter_viewer_beside, object_updates, NativeAudience};
+
+    let f = fixture("trade-item-packets");
+    let shard = &f.shard;
+    let (giver, sender) = enter_viewer(shard, "Giver");
+    let (recipient, mut receiver) = enter_viewer_beside(shard, "Receiver", giver);
+    shard.assert_call(
+        "debug_grant_item",
+        &[&giver.to_string(), &FIXTURE_JERKY.to_string(), "5"],
+    );
+    let item = &shard.query_rows(&format!(
+        "SELECT guid, slot FROM game_item_instance WHERE owner_guid = {giver} AND entry = {FIXTURE_JERKY}"
+    ))[0];
+    let guid: u64 = number(item, "guid");
+    shard.assert_call(
+        "gw_initiate_trade",
+        &[&actor(giver), &recipient.to_string()],
+    );
+    shard.assert_call("gw_begin_trade", &[&actor(recipient)]);
+    shard.assert_call("gw_set_trade_item", &[&actor(giver), "0", &item["slot"]]);
+    support::expire_trade_delay(shard);
+    shard.assert_call("gw_accept_trade", &[&actor(giver)]);
+    let commit = receiver
+        .call(
+            "native_world_receive",
+            serde_json::json!([0x011a, 1u32.to_le_bytes()]),
+        )
+        .unwrap();
+    let packets = commit.packets();
+    let detached = object_updates(packets, sender.connection_id(), guid);
+    let restored = object_updates(packets, receiver.connection_id(), guid);
+    assert_eq!(detached.len(), 1);
+    assert_eq!(detached[0].0, 2);
+    assert_eq!(detached[0].1["field_6"], giver);
+    assert!(!detached[0].1.contains_key("field_8"));
+    assert_eq!(restored.len(), 1);
+    assert_eq!(restored[0].0, 2);
+    assert_eq!(restored[0].1["field_6"], recipient);
+    assert_eq!(restored[0].1["field_8"], recipient);
+    assert!(!packets.iter().any(|packet| matches!(packet.audience,
+        NativeAudience::Connection(id) if id == receiver.connection_id())
+        && packet.opcode == Some(0x0166)));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn an_item_from_a_bag_is_shown_to_the_partner_and_moves_to_them() {
     let f = fixture("trade-bag-item");
     f.equip_bag();

@@ -9,6 +9,7 @@ required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["direct_trade"]
 prerequisites = []
 tests = [
+    { path = "module/tests/trade_bag_items.rs", function = "a_trade_detaches_the_givers_item_and_restores_it_without_a_loot_receipt", rung = "durable_module" },
     { path = "module/src/native/inventory.rs", function = "trade_enchant_log_identifies_the_partner_as_caster", rung = "unit" },
     { path = "module/src/spell/cast/resolve.rs", function = "partner_enchants_check_binding_ownership_and_permanent_item_level", rung = "unit" },
     { path = "module/src/trade.rs", function = "a_trade_enchant_resolves_only_the_open_partners_nontransferred_slot", rung = "unit" },
@@ -48,12 +49,6 @@ symbol = "WorldSession::HandleInitiateTradeOpcode"
 
 [real_client]
 status = "unverified"
-
-[[known_gaps]]
-description = "Not yet compared field by field with direct_trade; the implementer measures it with tier 1."
-path = "module/src/native/trade.rs"
-symbol = "receive"
-evidence = "direct_trade step initiate; vmangos d9173eca src/game/Handlers/TradeHandler.cpp:567 HandleInitiateTradeOpcode (Opcodes.cpp:359)"
 
 [[deliberate_deviations]]
 id = "offered_item_stays_in_the_trade"
