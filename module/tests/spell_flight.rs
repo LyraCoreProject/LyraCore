@@ -30,6 +30,16 @@ fn a_travelling_spells_slow_lands_with_its_damage_not_at_launch() {
     let wolf = stage(&mut standalone);
 
     cast(&standalone, wolf);
+    let in_combat = |guid: u64| {
+        let rows = standalone.query_rows(&format!(
+            "SELECT unit_flags FROM game_world_entity WHERE guid = {guid}"
+        ));
+        rows[0]["unit_flags"].parse::<u32>().unwrap()
+            & lyracore_shared::constants::unit_flags::IN_COMBAT
+            != 0
+    };
+    assert!(in_combat(PLAYER), "the caster enters combat at launch");
+    assert!(!in_combat(wolf), "the missile has not reached its victim");
     assert_eq!(
         slow_stacks(&standalone, wolf),
         None,

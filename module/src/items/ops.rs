@@ -158,9 +158,12 @@ pub(crate) fn grant_starter_item(ctx: &ReducerContext, owner_guid: u64) -> Resul
             let mut granted = false;
             let mut remaining = count;
             while remaining > 0 {
-                let equip =
+                let equip = if tmpl.inventory_type == super::rules::invtype::BAG {
+                    super::inventory::starter_bag_slot(ctx, owner_guid, &tmpl)
+                } else {
                     resolve_equip_slot(tmpl.inventory_type, false, |s| occupied.contains(&s))
-                        .filter(|slot| !occupied.contains(slot));
+                        .filter(|slot| !occupied.contains(slot))
+                };
                 let Some(slot) = equip.or_else(|| free_slot_for(ctx, owner_guid, &tmpl)) else {
                     break;
                 };
@@ -176,6 +179,12 @@ pub(crate) fn grant_starter_item(ctx: &ReducerContext, owner_guid: u64) -> Resul
             if granted && tmpl.inventory_type == super::rules::invtype::AMMO {
                 crate::client_state::set_ammo(ctx, owner_guid, entry);
             }
+        }
+        if occupied
+            .into_iter()
+            .any(super::inventory::is_equipped_bag_slot)
+        {
+            super::inventory::repack_starter_items(ctx, owner_guid);
         }
         return Ok(());
     }

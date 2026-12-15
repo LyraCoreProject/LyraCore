@@ -353,3 +353,67 @@ fn the_repair_chooses_ammunition_for_a_character_that_only_toggled_an_action_bar
     ));
     assert_eq!(rows[0]["action_bars"], "2");
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn starting_quivers_and_pouches_take_the_matching_stack_and_leave_food_in_the_backpack() {
+    let shard = realm("starting-ammo-bags");
+    for (race, name, bag, ammo, subclass, family) in [
+        (2u8, "Bowhunter", 2101u32, 2512u32, 2u8, 1u32),
+        (3, "Gunhunter", 2102, 2516, 3, 2),
+    ] {
+        let key = packed_race_class_id(race, 3) as u16;
+        shard.insert_row(
+            "game_item_template",
+            &[
+                ("entry", &bag),
+                ("name", &"Ammo bag"),
+                ("class", &11),
+                ("subclass", &subclass),
+                ("inventory_type", &18),
+                ("container_slots", &6),
+                ("bag_family", &family),
+                ("max_stack", &1),
+            ],
+        );
+        template(&shard, ammo, 6, subclass, 24, 0);
+        shard.assert_sql(&format!(
+            "UPDATE game_item_template SET bag_family = {family} WHERE entry = {ammo}"
+        ));
+        let mut outfit = [(6948, 1), (ammo, 200), (52, 5), (bag, 1)];
+        if race == 3 {
+            outfit.swap(1, 3);
+        }
+        for (index, (entry, count)) in outfit.into_iter().enumerate() {
+            shard.insert_row(
+                "game_start_item",
+                &[
+                    ("id", &(u64::from(key) * 10 + index as u64)),
+                    ("race_class", &key),
+                    ("item_entry", &entry),
+                    ("count", &count),
+                ],
+            );
+        }
+        let owner = create(&shard, &account(&shard, name), name, race, 3);
+        assert_eq!(ammo_ids(&shard, owner), [ammo.to_string()]);
+        let rows = shard.query_rows(&format!(
+            "SELECT entry,slot,stack_count FROM game_item_instance WHERE owner_guid = {owner}"
+        ));
+        assert_eq!(rows.len(), 4);
+        let inside = lyracore_shared::item::bag_content_slot(19, 0).unwrap();
+        for (entry, slot, count) in [
+            (bag, 19, 1),
+            (ammo, inside, 200),
+            (6948, 23, 1),
+            (52, 24, 5),
+        ] {
+            let item = rows
+                .iter()
+                .find(|r| r["entry"] == entry.to_string())
+                .unwrap();
+            assert_eq!(item["slot"], slot.to_string(), "{entry}");
+            assert_eq!(item["stack_count"], count.to_string());
+        }
+    }
+}

@@ -441,7 +441,7 @@ mod tests {
 
     #[test]
     fn the_drawing_kit_opens_rune_chests_by_item_entry() {
-        for (spell, lock_id, key) in [(12304, 540, 10445), (17432, 1079, 13302)] {
+        for (spell, lock_id, key) in [(12304, 540, 10445), (17432, 1079, 13302), (6805, 98, 5868)] {
             let mut effect = SpellEffect::blank(spell, 0);
             effect.kind = E_OPEN_LOCK;
             effect.target = lyracore_shared::spell::taxonomy::T_GAMEOBJECT;
