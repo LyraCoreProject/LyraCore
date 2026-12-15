@@ -152,13 +152,7 @@ pub(super) fn delay_disconnect(ctx: &ReducerContext, connection_id: ConnectionId
     let Ok(entity) = crate::helpers::live_entity(ctx, player.character_guid) else {
         return false;
     };
-    crate::character::persist_entity(ctx, &entity, false);
-    // Saving closes the played-time span. The disconnected player remains in the world.
-    if let Some(mut character) = crate::helpers::character_by_guid(ctx, entity.guid) {
-        use crate::game_character;
-        character.session_start_micros = crate::time::now_micros(ctx);
-        ctx.db.game_character().guid().update(character);
-    }
+    crate::character::checkpoint_entity(ctx, &entity);
     super::world::detach(ctx, &player, CharacterDeparture::Logout);
     let due = crate::time::now(ctx).to_micros_since_unix_epoch() + 120_000_000;
     ctx.db
