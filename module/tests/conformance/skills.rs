@@ -839,3 +839,176 @@ fn starting_class_general_and_racial_skills_follow_level_while_swords_need_pract
     }
     assert_eq!(skill(&values, 43), (1, 300, 0, 5));
 }
+
+fn descriptors(values: &BTreeMap<String, Field>) -> Vec<(u32, u64)> {
+    (0..128)
+        .filter_map(
+            |slot| match values.get(&format!("field_{}", 718 + slot * 3)) {
+                Some(Field::Unsigned(line)) => Some((slot, *line)),
+                _ => None,
+            },
+        )
+        .collect()
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn orc_creation_saves_the_starter_spell_lines_before_first_login() {
+    let (shard, _, account) = fixture("orc-skill-creation");
+    // One playercreateinfo_spell link per line for race 2, class 1, build 5875.
+    for (line, spell, category, flags) in [
+        (26, 78, 7, 1040),
+        (43, 201, 6, 128),
+        (44, 196, 6, 128),
+        (95, 81, 6, 128),
+        (109, 669, 10, 128),
+        (125, 20572, 9, 1170),
+        (162, 203, 6, 128),
+        (172, 197, 6, 128),
+        (183, 2382, 12, 1170),
+        (413, 8737, 8, 128),
+        (414, 9077, 8, 128),
+        (415, 9078, 8, 128),
+        (433, 9116, 8, 128),
+    ] {
+        shard.insert_row(
+            "game_createinfo_spell",
+            &[
+                ("id", &spell),
+                ("race", &2),
+                ("class", &1),
+                ("spell_id", &spell),
+            ],
+        );
+        shard.insert_row(
+            "game_skill_line",
+            &[
+                ("skill_line", &line),
+                ("category", &category),
+                ("name", &"Starter"),
+            ],
+        );
+        shard.insert_row(
+            "game_skill_ability",
+            &[
+                ("id", &line),
+                ("spell_id", &spell),
+                ("skill_line", &line),
+                ("acquire_method", &2),
+            ],
+        );
+        shard.insert_row(
+            "game_skill_availability",
+            &[
+                ("id", &line),
+                ("skill_line", &line),
+                ("race_mask", &2),
+                ("class_mask", &1),
+                ("flags", &flags),
+            ],
+        );
+    }
+    shard.assert_call(
+        "create_character",
+        &[
+            &account,
+            r#""Orcskills""#,
+            "2",
+            "1",
+            "0",
+            "0",
+            "0",
+            "0",
+            "0",
+            "0",
+        ],
+    );
+    let guid = shard.query_rows("SELECT guid FROM game_character WHERE name = 'Orcskills'")[0]
+        ["guid"]
+        .parse()
+        .unwrap();
+    let lines = [
+        26u64, 43, 44, 95, 109, 125, 162, 172, 183, 413, 414, 415, 433,
+    ];
+    let expected = lines
+        .into_iter()
+        .enumerate()
+        .map(|(i, line)| (i as u32, line))
+        .collect::<Vec<_>>();
+    for line in lines {
+        let ranks = match line {
+            26 | 125 | 183 => (5, 5),
+            109 => (300, 300),
+            413 | 414 | 415 | 433 => (1, 1),
+            _ => (1, 5),
+        };
+        assert_eq!(
+            stored_skill(&shard, guid, line as u32),
+            Some(ranks),
+            "line {line}"
+        );
+    }
+    let mut connection = enter(&shard, guid);
+    let values = fields(&mut connection, guid);
+    assert_eq!(descriptors(&values), expected);
+    assert_eq!(skill(&values, 109), (300, 300, 0, 0));
+    assert_eq!(stored_skill(&shard, guid, 54), None);
+    assert_eq!(stored_skill(&shard, guid, 98), None);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn login_packs_saved_skills_and_reuses_only_the_vacant_descriptor_until_relogin() {
+    let (shard, guid, _) = fixture("saved-skill-slots");
+    shard.assert_sql(&format!(
+        "UPDATE game_character SET race = 2, first_login = false WHERE guid = {guid}"
+    ));
+    shard.insert_row(
+        "game_skill_line",
+        &[("skill_line", &109), ("category", &10), ("name", &"Orcish")],
+    );
+    shard.insert_row(
+        "game_skill_availability",
+        &[("id", &171), ("skill_line", &171), ("flags", &32)],
+    );
+    for (line, rank, cap) in [(356, 21, 75), (171, 24, 75), (109, 1, 1), (43, 3, 15)] {
+        shard.insert_row(
+            "game_player_skill",
+            &[
+                ("id", &(1000 - line)),
+                ("character_guid", &guid),
+                ("owner_identity", &format!("0x{}", "00".repeat(32))),
+                ("skill_line", &line),
+                ("current", &rank),
+                ("max_rank", &cap),
+            ],
+        );
+    }
+    let mut connection = enter(&shard, guid);
+    let values = fields(&mut connection, guid);
+    assert_eq!(
+        descriptors(&values),
+        [(0, 43), (1, 109), (2, 171), (3, 356)]
+    );
+    assert_eq!(skill(&values, 43), (3, 5, 0, 0));
+    assert_eq!(skill(&values, 109), (300, 300, 0, 0));
+    assert_eq!(skill(&values, 356), (21, 75, 0, 0));
+    connection
+        .call(
+            "native_world_receive",
+            serde_json::json!([0x202u32, 171u32.to_le_bytes().to_vec()]),
+        )
+        .unwrap();
+    let removed = fields(&mut connection, guid);
+    assert_eq!(descriptors(&removed), [(2, 0)]);
+    assert_eq!(removed.get("field_725"), Some(&Field::Unsigned(0)));
+    shard.assert_call("debug_learn_profession", &[&guid.to_string(), "129", "75"]);
+    assert_eq!(descriptors(&fields(&mut connection, guid)), [(2, 129)]);
+    shard.assert_call("debug_learn_profession", &[&guid.to_string(), "164", "75"]);
+    assert_eq!(descriptors(&fields(&mut connection, guid)), [(4, 164)]);
+    let mut reconnect = enter(&shard, guid);
+    assert_eq!(
+        descriptors(&fields(&mut reconnect, guid)),
+        [(0, 43), (1, 109), (2, 129), (3, 164), (4, 356)]
+    );
+}
