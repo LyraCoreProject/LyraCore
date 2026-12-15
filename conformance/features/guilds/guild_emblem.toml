@@ -21,12 +21,6 @@ date = "2026-12-14"
 checked_by = "benilla-re client reverse engineering"
 evidence = "benilla-re 1a97971 (WoW.exe 5875): no send site in tables/opcode_sends.tsv for CMSG_EMBLAZON_TABARD_OBSOLETE (https://samwhosung.github.io/benilla-re/op/0xd.html), CMSG_UNEMBLAZON_TABARD_OBSOLETE (https://samwhosung.github.io/benilla-re/op/0xe.html)."
 
-[[known_gaps]]
-description = "Not yet compared field by field with guild_emblem; the implementer measures it with tier 1."
-path = "module/src/native/petition.rs"
-symbol = "save_emblem"
-evidence = "guild_emblem step buy_emblem; vmangos d9173eca src/game/Handlers/GuildHandler.cpp:684 WorldSession::HandleSaveGuildEmblemOpcode"
-
 [[tests]]
 path = "module/tests/guild_fee.rs"
 function = "the_guild_leader_pays_ten_gold_and_every_refusal_keeps_the_copper"
@@ -35,4 +29,9 @@ rung = "durable_module"
 [[tests]]
 path = "module/tests/petition_reconcile.rs"
 function = "an_accepted_emblem_charges_once_and_applies_its_design"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/conformance/tier1.rs"
+function = "guild_emblem_matches_its_golden_trace"
 rung = "durable_module"

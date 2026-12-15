@@ -10,6 +10,7 @@ scenarios = ["mailbox"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/tests/conformance/tier1.rs", function = "mailbox_matches_its_golden_trace", rung = "durable_module" },
     { path = "module/src/mail.rs", function = "unknown_mailed_items_record_the_recipient_entry_and_entire_stack_for_recovery", rung = "unit" },
     { path = "module/src/mail_timer.rs", function = "the_shared_mail_sweep_waits_over_thirty_minutes_and_limits_oldest_first", rung = "unit" },
     { path = "module/tests/mail_delivery.rs", function = "mail_logs_gifts_at_send_and_cod_at_collection_without_extending_expiry", rung = "durable_module" },
@@ -30,9 +31,3 @@ symbol = "WorldSession::HandleGetMailList"
 
 [real_client]
 status = "unverified"
-
-[[known_gaps]]
-description = "Not yet compared field by field with mailbox; the implementer measures it with tier 1."
-path = "module/src/native/mail.rs"
-symbol = "receive"
-evidence = "mailbox step list_letter; vmangos d9173eca src/game/Handlers/MailHandler.cpp:720 HandleGetMailList (Opcodes.cpp:662)"
