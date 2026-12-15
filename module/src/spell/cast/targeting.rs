@@ -3798,6 +3798,14 @@ fn apply_delegating_effect(
     }
 }
 
+fn resurrection_hit(offered: bool, flat: bool, target: u64) -> EffectHit {
+    if offered {
+        EffectHit::target(if flat { 113 } else { 18 }, target)
+    } else {
+        EffectHit::none()
+    }
+}
+
 fn apply_character_effect(
     ctx: &ReducerContext,
     e: &SpellEffect,
@@ -3840,7 +3848,7 @@ fn apply_character_effect(
                                 orientation: at.orientation,
                             }
                         });
-                    ResurrectRequest {
+                    let offered = ResurrectRequest {
                         site,
                         health,
                         mana,
@@ -3852,10 +3860,7 @@ fn apply_character_effect(
                         created_at: crate::time::now(ctx),
                     }
                     .insert(ctx);
-                    return EffectHit::target(
-                        if e.p0_kind == P_FLAT_MANA { 113 } else { 18 },
-                        target_guid,
-                    );
+                    return resurrection_hit(offered, e.p0_kind == P_FLAT_MANA, target_guid);
                 }
             }
             EffectHit::none()
@@ -4551,6 +4556,17 @@ mod effect_handler_tests {
         assert!(!reset(&spell));
         for id in [23989, 12472] {
             assert!(super::cooldown_reset(&super::SpellEffect::blank(id, 1)).is_none());
+        }
+    }
+
+    #[test]
+    fn duplicate_resurrection_offers_log_no_effect_for_either_spell_kind() {
+        for (flat, effect) in [(false, 18), (true, 113)] {
+            assert!(super::resurrection_hit(false, flat, 7).execute.is_empty());
+            assert_eq!(
+                super::resurrection_hit(true, flat, 7).execute,
+                [super::ExecuteLog::Target { effect, guid: 7 }]
+            );
         }
     }
 
