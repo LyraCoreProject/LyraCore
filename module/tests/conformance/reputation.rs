@@ -270,3 +270,84 @@ fn a_hostile_faction_can_stay_at_peace_until_a_standing_change() {
     grant_reputation(&shard, guid, 5_120_813, 1);
     assert_eq!(war(), "true");
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn direct_harm_and_melee_require_war_with_a_neutral_reputation_faction() {
+    use lyracore_protocol::codec::{
+        build_cast_result_failed, build_cast_result_ok, write_packed_guid_u64,
+    };
+    use lyracore_shared::spell::taxonomy::{CAST_FLAG_ALWAYS_HIT, E_DAMAGE, T_TARGET_ENEMY};
+    let (shard, mut connection, guid, target) = stage("reputation-direct-harm");
+    set_race(&shard, guid, 1);
+    let cast = |spell: u32| {
+        let mut body = spell.to_le_bytes().to_vec();
+        body.extend(2u16.to_le_bytes());
+        write_packed_guid_u64(&mut body, target);
+        body
+    };
+    let attacks = || {
+        shard.query_rows(&format!(
+            "SELECT target_guid FROM game_melee_attack WHERE attacker_guid = {guid}"
+        ))
+    };
+    // Spell::CheckCast (d9173eca Spell.cpp:5604-5611) uses the same attack
+    // eligibility as a swing. Only the hostile target selection matters here.
+    for (template, faction, index, spell) in
+        [(474u32, 369u32, 54i32, 11707u32), (994, 609, 55, 11708)]
+    {
+        insert_faction(&shard, faction, index, [0, VISIBLE]);
+        shard.insert_row(
+            "game_faction_template",
+            &[("id", &template), ("faction", &faction)],
+        );
+        shard.assert_sql(&format!("UPDATE game_world_entity SET faction_template = {template}, unit_flags = 0, health = 10000, max_health = 10000 WHERE guid = {target}"));
+        shard.insert_row(
+            "game_spell",
+            &[
+                ("spell_id", &spell),
+                ("name", &"Harmful target"),
+                ("school_mask", &32),
+                ("is_negative", &true),
+                ("range_yd", &30),
+                ("cast_flags", &CAST_FLAG_ALWAYS_HIT),
+            ],
+        );
+        shard.insert_row(
+            "game_spell_effect",
+            &[
+                (
+                    "id",
+                    &lyracore_package_delta::packed_spell_effect_id(spell, 0),
+                ),
+                ("spell_id", &spell),
+                ("kind", &E_DAMAGE),
+                ("target", &T_TARGET_ENEMY),
+                ("base_points", &1),
+            ],
+        );
+        shard.assert_call(
+            "debug_learn_spell",
+            &[&guid.to_string(), &spell.to_string()],
+        );
+        assert_eq!(
+            request(&mut connection, 0x12e, cast(spell)),
+            [(304, build_cast_result_failed(spell, 10))]
+        );
+        let refused = request(&mut connection, 0x141, target.to_le_bytes().to_vec());
+        assert!(
+            refused.iter().any(|(opcode, _)| *opcode == 0x144),
+            "{refused:?}"
+        );
+        assert!(attacks().is_empty());
+    }
+    set_at_war(&mut connection, 55);
+    let accepted = request(&mut connection, 0x12e, cast(11708));
+    assert!(
+        accepted.contains(&(304, build_cast_result_ok(11708))),
+        "{accepted:?}"
+    );
+    assert!(accepted.iter().any(|(opcode, _)| *opcode == 306));
+    request(&mut connection, 0x141, target.to_le_bytes().to_vec());
+    assert_eq!(attacks()[0]["target_guid"], target.to_string());
+}

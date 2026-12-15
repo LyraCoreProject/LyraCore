@@ -941,3 +941,31 @@ fn health(shard: &Standalone, guid: u64) -> u32 {
         "health",
     )
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn direct_harm_preserves_unaffiliated_targets_and_creature_initiative() {
+    let (shard, wolf) = stage("direct-neutral-initiative");
+    set_faction(&shard, wolf, NEUTRAL_FACTION);
+    let guard = spawn_wolf(&shard, 2.0);
+    set_faction(&shard, guard, NEUTRAL_REPUTATION_FACTION);
+    let flags = CAST_FLAG_ALWAYS_HIT | CAST_FLAG_IGNORE_RESISTANCES;
+    shard.assert_sql(&format!(
+        "UPDATE game_spell SET cast_flags = {flags} WHERE spell_id = {SINGLE_BOLT}"
+    ));
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET health = 1000, max_health = 1000 WHERE guid = {CHARACTER}"
+    ));
+    for (caster, target) in [(CHARACTER, wolf), (guard, CHARACTER)] {
+        let before = health(&shard, target);
+        shard.assert_call(
+            "debug_force_cast_at",
+            &[
+                &caster.to_string(),
+                &SINGLE_BOLT.to_string(),
+                &target.to_string(),
+            ],
+        );
+        assert!(health(&shard, target) < before);
+    }
+}
