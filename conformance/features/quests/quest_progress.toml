@@ -507,3 +507,15 @@ rung = "unit"
 path = "module/src/quest.rs"
 function = "a_timed_quest_reloads_only_whole_seconds_left_at_logout"
 rung = "unit"
+
+[[known_gaps]]
+description = "Quest 957 direct goober use stops at a lock before credit. Object cast objectives outside goobers can also be lost at import and progress can carry a server-only GUID."
+path = "module/src/gameobject.rs"
+symbol = "use_resolved_gameobject"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/GameObject.cpp#L1590"
+
+[[known_gaps]]
+description = "Mist and other delayed quest scripts wait an entire relative second even when the next game second is much closer."
+path = "module/src/creatures/eventai/relay.rs"
+symbol = "advance_run"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Maps/Map.cpp#L2541"

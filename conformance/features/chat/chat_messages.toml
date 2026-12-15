@@ -78,3 +78,9 @@ status = "verified"
 date = "2026-12-14"
 checked_by = "benilla-re client reverse engineering"
 evidence = "benilla-re 1a97971 (WoW.exe 5875): CMSG_CHAT_FILTERED (https://samwhosung.github.io/benilla-re/op/0x331.html) has a client send site at 0x49ab87 that vmangos ignores, as LyraCore does."
+
+[[known_gaps]]
+description = "Creature whispers, text emotes and boss emotes serialize the speaker instead of the target in the only GUID field."
+path = "crates/lyracore-protocol/src/codec/social.rs"
+symbol = "build_chat_message_to"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Chat/Chat.cpp#L2555"
