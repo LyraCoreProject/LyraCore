@@ -3407,3 +3407,24 @@ description = "Food and drink visual kits are deduplicated across the active eff
 path = "module/src/spell/delayed_script.rs"
 symbol = "heartbeat"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellAuras.cpp"
+
+[[tests]]
+path = "importer/src/spell.rs"
+function = "intimidating_shout_keeps_its_source_and_fires_the_trigger_immediately"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/pet_training.rs"
+function = "felhunter_family_spells_share_the_bucket_of_devour_magic"
+rung = "unit"
+
+[[tests]]
+path = "module/tests/conformance/cast_rules.rs"
+function = "egg_nog_plays_one_food_visual_per_holder_effect_each_heartbeat"
+rung = "durable_module"
+
+[[known_gaps]]
+description = "Killing a totem revokes its viewers before the despawn animation can reach them."
+path = "module/src/combat/death.rs"
+symbol = "kill_creature_with_attribution"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Totem.cpp"
