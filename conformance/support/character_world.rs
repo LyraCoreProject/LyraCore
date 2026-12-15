@@ -1,3 +1,5 @@
+pub const DWARF_WARRIOR_START: &str = "INSERT INTO game_start_position (race_class,race,class,map_id,zone_id,x,y,z,orientation,display_id) VALUES (769,3,1,0,1,-6240.32,331.033,382.758,6.17716,53)";
+
 // See conformance/README.md#transaction-and-spell-data for provenance and scope.
 pub const STATEMENTS: &[&str] = &[
     "DELETE FROM game_start_position WHERE race_class = 257",
@@ -15,7 +17,7 @@ pub const STATEMENTS: &[&str] = &[
     "DELETE FROM game_class_level_stats WHERE class_level = 257",
     "INSERT INTO game_class_level_stats (class_level,class,level,base_health,base_mana) VALUES (257,1,1,20,0)",
     "DELETE FROM game_start_position WHERE race_class = 769",
-    "INSERT INTO game_start_position (race_class,race,class,map_id,zone_id,x,y,z,orientation,display_id) VALUES (769,3,1,0,1,-6240.32,331.033,382.758,6.17716,53)",
+    DWARF_WARRIOR_START,
     "DELETE FROM game_start_item WHERE race_class = 769",
     "INSERT INTO game_start_item (id,race_class,item_entry,count) VALUES (76900,769,38,1)",
     "INSERT INTO game_start_item (id,race_class,item_entry,count) VALUES (76901,769,39,1)",

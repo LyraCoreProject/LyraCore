@@ -1297,6 +1297,7 @@ fn seed_social_world(shard: &Standalone, scenario: &wire_client::scenario::Scena
 }
 
 fn seed_skill_world(shard: &Standalone, _: &wire_client::scenario::Scenario) -> Result<()> {
+    shard.assert_sql(super::character_world::DWARF_WARRIOR_START);
     seed_statements(shard, super::skill_world::STATEMENTS)
 }
 
