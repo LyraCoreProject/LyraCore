@@ -704,3 +704,9 @@ rung = "unit"
 path = "module/tests/bag_families.rs"
 function = "auto_equip_from_a_special_bank_bag_returns_displaced_gear_only_to_the_bank"
 rung = "durable_module"
+
+[[known_gaps]]
+description = "After a template durability reduction, login retains durability above the new maximum instead of clamping the saved item."
+path = "module/src/items/inventory.rs"
+symbol = "remove_unknown_items"
+evidence = "vmangos d9173eca Item.cpp Item::LoadFromDB 434-442"
