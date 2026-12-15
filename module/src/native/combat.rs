@@ -264,17 +264,6 @@ pub(crate) fn combat_event(ctx: &ReducerContext, event: &CombatEvent, swing: cod
             emit(ctx, event.target_guid, message, false);
         }
     }
-    if event.killing_blow && event.ranged_spell_id == 0 {
-        emit(
-            ctx,
-            event.attacker_guid,
-            ServerOpcodeMessage::SMSG_ATTACKSTOP(Box::new(codec::build_attack_stop(
-                event.attacker_guid,
-                event.target_guid,
-            ))),
-            false,
-        );
-    }
     if event.killing_blow && !lyracore_shared::guid::is_unit(event.attacker_guid) {
         emit(
             ctx,
@@ -293,6 +282,24 @@ pub(super) fn player_target(selection: u64, attack: Option<&MeleeAttack>) -> u64
     attack
         .filter(|attack| attack.ranged_spell_id == 0)
         .map_or(selection, |attack| attack.target_guid)
+}
+
+pub(crate) fn attack_stopped(ctx: &ReducerContext, attacker: u64, victim: u64) {
+    let mut stop = codec::build_attack_stop(attacker, victim);
+    // Unit::SendMeleeAttackStop reports the attacker's health, unlike a swing refusal.
+    stop.unknown1 = u32::from(
+        ctx.db
+            .game_world_entity()
+            .guid()
+            .find(attacker)
+            .is_some_and(|unit| unit.health == 0),
+    );
+    emit(
+        ctx,
+        attacker,
+        ServerOpcodeMessage::SMSG_ATTACKSTOP(Box::new(stop)),
+        false,
+    );
 }
 
 pub(crate) fn engagement_changed(
@@ -322,15 +329,7 @@ pub(crate) fn engagement_changed(
                     true,
                 );
             } else {
-                emit(
-                    ctx,
-                    old.attacker_guid,
-                    ServerOpcodeMessage::SMSG_ATTACKSTOP(Box::new(codec::build_attack_stop(
-                        old.attacker_guid,
-                        old.target_guid,
-                    ))),
-                    false,
-                );
+                attack_stopped(ctx, old.attacker_guid, old.target_guid);
             }
         }
         if let Some(row) = row.filter(|row| row.ranged_spell_id == 0) {
@@ -396,20 +395,19 @@ pub(crate) fn melee_toggled(ctx: &ReducerContext, attacker_guid: u64, enabled: b
     else {
         return;
     };
-    let message = if !enabled {
-        ServerOpcodeMessage::SMSG_ATTACKSTOP(Box::new(codec::build_attack_stop(
-            attacker_guid,
-            row.target_guid,
-        )))
+    if !enabled {
+        attack_stopped(ctx, attacker_guid, row.target_guid);
     } else if sends_attack_start(ctx, attacker_guid) {
-        ServerOpcodeMessage::SMSG_ATTACKSTART(Box::new(codec::build_attack_start(
+        emit(
+            ctx,
             attacker_guid,
-            row.target_guid,
-        )))
-    } else {
-        return;
-    };
-    emit(ctx, attacker_guid, message, false);
+            ServerOpcodeMessage::SMSG_ATTACKSTART(Box::new(codec::build_attack_start(
+                attacker_guid,
+                row.target_guid,
+            ))),
+            false,
+        );
+    }
 }
 
 /// vmangos `Attack(victim, meleeAttack = false)` sends no SMSG_ATTACKSTART.

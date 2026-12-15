@@ -715,6 +715,16 @@ pub(crate) fn apply_hit(
     target.health = crate::spell::damaged_value(target.health, dmg as i32);
     reward_taken_rage(ctx, &mut target, attacker_guid, before);
     target.update(ctx);
+    if !weapon
+        && !periodic
+        && !indirect
+        && attacker_guid != target_guid
+        && attacker
+            .as_ref()
+            .is_some_and(|unit| unit.is_player() && !unit.dead && unit.health > 0)
+    {
+        super::engage::remember_spell_victim(ctx, attacker_guid, target_guid);
+    }
     super::wear::wear_for_landed_damage(ctx, attacker.as_ref(), target_guid, target_is_player);
     if damage.lethal_prevented {
         commit_death_prevention(ctx, target_guid, attacker_guid);
