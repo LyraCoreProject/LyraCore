@@ -47,8 +47,8 @@
 +    }
 +
 +    fn observed_object(&self, id: &str) -> bool {
-+        matches!(self, Self::GameobjUse { .. })
-+            && matches!(id, "seen_portal" | "seen_bobber" | "seen_flag" | "seen_cannon" | "seen_lever")
++        matches!(self, Self::GameobjUse { .. } | Self::CastSpell { .. } | Self::UseItem { .. })
++            && matches!(id, "seen_binding" | "seen_demon" | "seen_portal" | "seen_bobber" | "seen_flag" | "seen_cannon" | "seen_lever")
      }
 
      fn validate_gameobject_target(&self, fixtures: &[FixtureVerb]) -> Result<()> {
@@ -57,7 +57,7 @@
          match self.target() {
              Some(Target::Spawn { entry, guid, .. }) => self.validate_spawn(*entry, *guid)?,
 +            Some(Target::Fixture(_))
-+                if matches!(self, Self::CastSpell { .. } | Self::UseItem { .. } | Self::QuestgiverAccept { .. }) =>
++                if matches!(self, Self::CastSpell { .. } | Self::UseItem { .. } | Self::QuestgiverAccept { .. } | Self::QuestgiverChooseReward { .. } | Self::QuestgiverComplete { .. } | Self::QuestgiverRequestReward { .. } | Self::GossipSelectOption { .. }) =>
 +            {
 +                ()
 +            }
@@ -125,11 +125,13 @@
                  append_spell_target(&mut body, item_target.as_deref())?;
 --- a/src/runner.rs
 +++ b/src/runner.rs
-@@ -373,6 +373,12 @@
+@@ -373,6 +373,14 @@
              let guid = transport.character_guid(actor)?;
              let mut fixtures = transport.fixture_guids(actor)?;
              reply_handles(&observations, actor, guid, &mut fixtures);
-+            if let ClientPacket::GameobjUse { target: crate::scenario::Target::Fixture(key) } = send {
++            if let ClientPacket::GameobjUse { target: crate::scenario::Target::Fixture(key) }
++                | ClientPacket::CastSpell { target: Some(crate::scenario::Target::Fixture(key)), .. }
++                | ClientPacket::UseItem { target: Some(crate::scenario::Target::Fixture(key)), .. } = send {
 +                if key.starts_with("seen_") {
 +                    let owner = if key == "seen_portal" { characters.get("caster").copied() } else { Some(guid) };
 +                    fixtures.insert(key.clone(), observed_object(&observations, actor, key, owner)?);
@@ -138,7 +140,7 @@
              if let Some(flag) = duel_flag(&observations, actor) {
                  fixtures.insert(DUEL_FLAG.into(), flag);
              }
-@@ -725,6 +731,57 @@
+@@ -725,6 +733,59 @@
      Ok(())
  }
 
@@ -152,6 +154,8 @@
 +        "seen_portal" => (176500, None),
 +        "seen_bobber" => (35591, None),
 +        "seen_cannon" => (113531, Some(16636)),
++        "seen_binding" => (141857, Some(42470)),
++        "seen_demon" => (177366, Some(32568)),
 +        "seen_lever" => (101812, Some(32443)),
 +        "seen_flag" => (179830, Some(90000)),
 +        _ => anyhow::bail!("unknown object binding {key}"),
@@ -196,7 +200,7 @@
  fn collect_multi(
      scenario: &Scenario,
      step: &crate::scenario::Step,
-@@ -736,6 +793,15 @@
+@@ -736,6 +797,15 @@
  ) -> Result<()> {
      let mut frames = 0;
      loop {
@@ -212,7 +216,7 @@
          if transport.now() >= deadline {
              break;
          }
-@@ -891,6 +957,25 @@
+@@ -891,6 +961,25 @@
      use super::*;
 
      #[test]
@@ -311,17 +315,30 @@
                          for rule in &rules.identities {
                              if rule
                                  .character
-@@ -2470,6 +2520,11 @@
+@@ -2470,10 +2520,22 @@
                  }
                  (id, 573)
              }
+-            // A use answers with the used object's update; vmangos sends no reply opcode.
 +            // The runner resolves these from the actor's CREATE before each use. A summoned
 +            // object has no opening fixture and its effects may update another subject.
+             Some(ClientPacket::GameobjUse {
+                 target: Target::Fixture(id),
+-            }) => (id, 169),
++            }) if id.starts_with("seen_") => continue,
++            // A gossip menu names its source. Concurrent aura updates name the player.
 +            Some(ClientPacket::GameobjUse {
 +                target: Target::Fixture(id),
-+            }) if id.starts_with("seen_") => continue,
-             // A use answers with the used object's update; vmangos sends no reply opcode.
-             Some(ClientPacket::GameobjUse {
++            }) => {
++                let menu = step
++                    .character
++                    .as_deref()
++                    .and_then(|actor| step.checkpoint.for_character(actor))
++                    .is_some_and(|capture| capture.replies.contains(&381));
++                (id, if menu { 381 } else { 169 })
++            }
+             // An accepted bind names the innkeeper in SMSG_PLAYERBOUND; a refused one is silent.
+             Some(ClientPacket::BinderActivate {
                  target: Target::Fixture(id),
 --- a/src/decode.rs
 +++ b/src/decode.rs
