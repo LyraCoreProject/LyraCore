@@ -320,6 +320,10 @@ fn a_judgement_under_seal_of_command_lands_its_judgement_of_command_and_ends_the
 
 fn land_stun(shard: &Standalone, wolf: u64) {
     shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
+    cast_stun(shard, wolf);
+}
+
+fn cast_stun(shard: &Standalone, wolf: u64) {
     shard.assert_call(
         "debug_cast_at",
         &["1", &STUN.to_string(), &wolf.to_string()],
@@ -734,9 +738,13 @@ fn frost_crit_requires_the_chill_stacks_or_a_frozen_shatter_target() {
         "debug_shed_spell_auras",
         &[&wolf.to_string(), &chill.to_string()],
     );
-    apply_flag(&shard, PLAYER, flag(&shard, 112, 913, 0));
+    // Start the clock before applying Shatter so its ten-minute duration spans the stun.
+    shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
+    let shatter = flag(&shard, 112, 913, 0);
+    apply_flag(&shard, PLAYER, shatter);
     assert_eq!(hit(), normal);
-    land_stun(&shard, wolf);
+    cast_stun(&shard, wolf);
+    assert_eq!(aura_count(&shard, PLAYER, shatter), 1);
     assert_eq!(hit(), 75);
 }
 
@@ -782,10 +790,10 @@ fn offhand_specialization_and_shield_block_value_scale_their_own_hand() {
     assert!((before * 2..=before * 2 + 1).contains(&off()));
     assert_eq!(main(), primary);
     shard.assert_sql(&format!("UPDATE game_item_template SET class = 4, subclass = 6, inventory_type = 14, block_value = 20 WHERE entry = {FIXTURE_BLADE}"));
-    shard.assert_sql("UPDATE game_world_entity SET unit_bytes_2 = 1 WHERE guid = 1");
+    shard.assert_sql("UPDATE game_world_entity SET unit_bytes_2 = 1, strength = 20 WHERE guid = 1");
     let block = || swing(wolf, PLAYER, "swing", "block_value");
     let value = block();
-    assert!(value >= 20);
+    assert_eq!(value, 20, "shield + strength / 20 - 1");
     apply_flag(&shard, PLAYER, flag(&shard, 150, 0, 50));
     assert_eq!(block(), value * 3 / 2);
 }

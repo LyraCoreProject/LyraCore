@@ -869,18 +869,7 @@ fn grounding_redirects_one_party_hit_and_withdraws_every_copy() {
     group(&shard, &[CHARACTER, member]);
     shard.assert_sql(&format!("UPDATE game_creature_template SET creature_type = {TOTEM_TYPE} WHERE entry = {TEST_WOLF_ENTRY}"));
     let totem = creature(&shard, TOTEM, CHARACTER, 3.0);
-    let enemy = creature(&shard, guid::compose(guid::UNIT, 13_743), 0, 6.0);
-    let hostile = CHARACTER_FACTION + 1;
-    shard.insert_row(
-        "game_faction_template",
-        &[
-            ("id", &hostile),
-            ("faction", &hostile),
-            ("faction_group", &2),
-            ("enemy_group", &1),
-        ],
-    );
-    set_faction(&shard, enemy, hostile);
+    let enemy = hostile_caster(&shard);
     shard.assert_sql(&format!("UPDATE game_world_entity SET health = 1000, max_health = 1000, level = 60 WHERE guid = {member}"));
     shard.assert_sql(&format!(
         "UPDATE game_spell SET proc_charges = 1 WHERE spell_id = {PARTY_AURA}"
@@ -937,13 +926,32 @@ fn soul_link_transfers_a_percentage_to_the_caster() {
     use lyracore_shared::spell::taxonomy::A_FLAG;
     let shard = stage("soul-link-transfer");
     let pet = creature(&shard, pet_guid(CHARACTER), CHARACTER, 3.0);
-    let enemy = creature(&shard, guid::compose(guid::UNIT, 13_743), 0, 6.0);
+    let enemy = hostile_caster(&shard);
     shard.assert_sql("UPDATE game_world_entity SET health = 1000, max_health = 1000, godmode = false WHERE guid = 1");
     shard.assert_sql(&format!("UPDATE game_spell_effect SET kind = {A_FLAG}, p_0 = 127, p_1 = 81, base_points = 30 WHERE spell_id = {PET_AURA}"));
     cast(&shard, pet, PET_AURA);
     pass(&shard);
     assert_eq!(auras(&shard, CHARACTER), vec![(PET_AURA, pet, 30)]);
     shard.assert_call("debug_apply_damage", &["1", "100", &enemy.to_string()]);
-    assert_eq!(health_of(&shard, CHARACTER), 930);
-    assert_eq!(health_of(&shard, pet), 70);
+    assert_eq!(
+        (health_of(&shard, CHARACTER), health_of(&shard, pet)),
+        (930, 70),
+        "master and pet health after the hostile hit"
+    );
+}
+
+fn hostile_caster(shard: &Standalone) -> u64 {
+    let enemy = creature(shard, guid::compose(guid::UNIT, 13_743), 0, 6.0);
+    let hostile = CHARACTER_FACTION + 1;
+    shard.insert_row(
+        "game_faction_template",
+        &[
+            ("id", &hostile),
+            ("faction", &hostile),
+            ("faction_group", &2),
+            ("enemy_group", &1),
+        ],
+    );
+    set_faction(shard, enemy, hostile);
+    enemy
 }
