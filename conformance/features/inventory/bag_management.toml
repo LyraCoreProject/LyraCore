@@ -699,3 +699,15 @@ rung = "unit"
 path = "module/src/spell/spell_modifier.rs"
 function = "critical_damage_modifies_only_the_bonus_after_halving_magic_damage"
 rung = "unit"
+
+[[known_gaps]]
+description = "Auto-equipping from a specialized bank bag puts rejected displaced gear into carried storage, even when a full bank should block the equip."
+path = "module/src/items/inventory.rs"
+symbol = "move_item_directed"
+evidence = "ItemHandler.cpp:178-200 at d9173eca retries CanBankItem for bank sources. The WrongBag fallback uses only free_slot_for, which searches carried storage."
+
+[[known_gaps]]
+description = "A refused automatic equipment return identifies only the incoming item. A GUID-directed equip also loses the swap refusal order and can select a bank bag socket."
+path = "module/src/native/inventory.rs"
+symbol = "receive"
+evidence = "ItemHandler.cpp:92-105,165-202 and Player.cpp:8432-8463 at d9173eca use GetItemByGuid and SwapItem for targeted equip, and identify displaced gear first on auto-equip return failure. Native equip loses the return direction and accepts socket GUIDs."
