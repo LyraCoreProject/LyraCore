@@ -137,6 +137,9 @@ pub(super) fn cast_result(reason: CastRefusalReason) -> u8 {
         R::NoPath => 50,
         R::TargetIsPlayer => 109,
         R::RequiresSpellFocus => 94,
+        R::CannotDisenchant => 12,
+        R::DamageImmune => 140,
+        R::ChestInUse => 21,
         R::TargetUnskinnable => code::TARGET_UNSKINNABLE,
         R::NotTradeable => code::NOT_TRADEABLE,
         R::OutOfRange => code::OUT_OF_RANGE,
@@ -552,8 +555,15 @@ pub(super) fn receive(
                 Ok(())
             }
             Route::Disenchant => {
-                let slot = item_slot(ctx, guid, request)?;
-                crate::professions::disenchant(ctx, guid, slot)?;
+                // CheckItems rejects missing, foreign, already rolled and prohibited items alike.
+                item_slot(ctx, guid, request)
+                    .and_then(|slot| crate::professions::disenchant(ctx, guid, slot))
+                    .map_err(|err| {
+                        CastGateRefusal::other(
+                            CastRefusalReason::CannotDisenchant,
+                            String::from(err),
+                        )
+                    })?;
                 crate::spell::cast::gain_recipe_skill(ctx, guid, spell);
                 Ok(())
             }
@@ -780,6 +790,9 @@ mod tests {
             (R::NoPath, 50),
             (R::TargetIsPlayer, 109),
             (R::RequiresSpellFocus, 94),
+            (R::CannotDisenchant, 12),
+            (R::DamageImmune, 140),
+            (R::ChestInUse, 21),
             (R::NotTradeable, 0x3F),
             (R::OutOfRange, 0x59),
             (R::TooClose, 0x76),

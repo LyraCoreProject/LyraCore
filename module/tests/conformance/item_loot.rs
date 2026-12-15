@@ -3299,3 +3299,59 @@ fn forced_reactions_retain_the_other_faction_when_a_disguise_ends() {
     let remaining = packet(&[1, 529, 4]);
     assert!(delivered_until(&mut stage.connection, &remaining).contains(&remaining));
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_in_use_chest_refuses_opening_without_giving_loot() {
+    let mut stage = stage("busy-opening");
+    let chest = stage.spawn_chest(
+        RESPAWNING_CHEST,
+        &[("data_0", &FIXTURE_JERKY), ("flags", &1)],
+    );
+    let packets = stage.open_chest(chest);
+    assert!(
+        packets.contains(&(
+            0x130,
+            lyracore_protocol::codec::build_cast_result_failed(OPENING, 21)
+        )),
+        "{packets:?}"
+    );
+    assert!(!packets.iter().any(|p| p.0 == SMSG_LOOT_RESPONSE));
+    assert_eq!(stage.loot_rows(chest), 0);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn prohibited_disenchant_reports_the_spell_failure_and_keeps_the_item() {
+    let (mut stage, item, spell) = disenchant_fixture("disenchant-prohibited");
+    stage.shard.assert_sql(&format!(
+        "UPDATE game_item_template SET item_flags = 32768 WHERE entry = {TRINKET}"
+    ));
+    let packets = stage.cast_target(
+        spell,
+        SpellCastTargets_SpellCastTargetFlags::new_item(
+            SpellCastTargets_SpellCastTargetFlags_Item::Item {
+                item: Guid::new(item),
+            },
+        ),
+    );
+    assert!(
+        packets.contains(&(
+            0x130,
+            lyracore_protocol::codec::build_cast_result_failed(spell, 12)
+        )),
+        "{packets:?}"
+    );
+    assert!(!packets
+        .iter()
+        .any(|p| matches!(p.0, 0x131 | 0x132 | SMSG_LOOT_RESPONSE)));
+    assert_eq!(
+        stage
+            .shard
+            .query_rows(&format!(
+                "SELECT guid FROM game_item_instance WHERE guid = {item}"
+            ))
+            .len(),
+        1
+    );
+}
