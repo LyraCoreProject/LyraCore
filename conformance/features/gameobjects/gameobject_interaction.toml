@@ -148,3 +148,15 @@ description = "GameObject casts discard per-unit damage results and send no SMSG
 path = "module/src/spell/cast/object.rs"
 symbol = "cast_on_unit"
 evidence = "vmangos d9173eca Spell.cpp:1370-1429. Eruption 17731."
+
+[[known_gaps]]
+description = "The repair bot schematic launches 22864 without the explicit player target."
+path = "module/src/gameobject/named_use.rs"
+symbol = "repair_bot"
+evidence = "vmangos d9173eca go_scripts.cpp GOHello_go_field_repair_bot_74A calls CastSpell(pPlayer, 22864, false)."
+
+[[known_gaps]]
+description = "Questgiver objects omit the per-viewer activation update when accepting their quest."
+path = "module/src/native/object.rs"
+symbol = "refresh_quest_chests"
+evidence = "vmangos d9173eca GameObject.cpp:1191-1214 and Object.cpp:673-687,919-934. Badge 21042, quest 1252."
