@@ -125,6 +125,32 @@ fn entity(shard: &Standalone) -> support::Row {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn entering_water_clears_both_the_mount_aura_and_its_display() {
+    use lyracore_package_delta::fixture_ids::FIXTURE_MOUNT_SPELL;
+    use lyracore_shared::spell_custom::BREAK_IN_WATER;
+
+    let shard = fixture("water-dismount");
+    shard.assert_sql(&format!(
+        "UPDATE game_spell SET custom_flags = {BREAK_IN_WATER} WHERE spell_id = {FIXTURE_MOUNT_SPELL}"
+    ));
+    shard.assert_call(
+        "debug_force_cast",
+        &[PLAYER, &FIXTURE_MOUNT_SPELL.to_string()],
+    );
+    assert_ne!(number::<u32>(&entity(&shard), "mount_display_id"), 0);
+    move_to(&shard, (SAFE_WATER.0, SAFE_WATER.1, -5.0), 1000);
+    assert!(shard
+        .query_rows(&format!(
+            "SELECT id FROM game_aura WHERE target_guid = 1 AND spell_id = {FIXTURE_MOUNT_SPELL}"
+        ))
+        .is_empty());
+    let rider = entity(&shard);
+    assert_eq!(number::<u32>(&rider, "mount_display_id"), 0);
+    assert_eq!(number::<u32>(&rider, "run_speed_mult_bp"), 10_000);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn deep_water_exhausts_a_motionless_character_and_safe_water_recovers_it() {
     let shard = fixture("fatigue-exhaustion");
     let mut wire = enter_world(&shard);

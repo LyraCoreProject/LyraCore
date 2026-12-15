@@ -10,6 +10,7 @@ scenarios = ["environmental_timers"]
 deliberate_deviations = []
 prerequisites = []
 
+known_gaps = []
 
 [vmangos]
 commit = "d9173eca3ea08dd985c52dabbcc826898d1d0b77"
@@ -69,20 +70,17 @@ path = "crates/lyracore-shared/src/vmap.rs"
 function = "model_water_requires_a_matching_floor_and_never_blocks_movement"
 rung = "unit"
 
-[[known_gaps]]
-description = "A lower magma tile uses the cell maximum for contact, starting lava damage above the sampled surface. Player::UpdateTerainEnvironmentFlags uses the local level."
+[[tests]]
 path = "module/src/terrain.rs"
-symbol = "liquid_at"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp"
+function = "magma_contact_uses_the_tile_surface_below_the_cell_maximum"
+rung = "unit"
 
-[[known_gaps]]
-description = "Form casts and water interrupts assume 1.5 yards for every display. Player::UpdateTerainEnvironmentFlags uses Unit::GetMinSwimDepth at three quarters of scaled collision height."
+[[tests]]
 path = "module/src/breath.rs"
-symbol = "swimming_depth"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp"
+function = "swim_depth_tracks_the_scaled_model_and_excludes_the_exact_threshold"
+rung = "unit"
 
-[[known_gaps]]
-description = "Water interrupts shed auras before the movement snapshot is written. The stale snapshot can restore the mount display and speed after Player::SetEnvironmentFlags would have removed the mount."
-path = "module/src/world.rs"
-symbol = "apply_movement"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp"
+[[tests]]
+path = "module/tests/fatigue.rs"
+function = "entering_water_clears_both_the_mount_aura_and_its_display"
+rung = "durable_module"
