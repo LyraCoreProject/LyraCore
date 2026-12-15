@@ -49,3 +49,28 @@ draw	quest	result	cause	opcode	field	expected	actual	reference_source	note
 48	287	mismatch	damage-order	592	death_0.order	before 501	after 501	Spells/Spell.cpp:1429,1456	Both references log damage before death. Core reports death first
 49	1718	pass	exact	-	-	-	-	-	Tier 1 and transaction checks agree
 50	4296	pass	exact	-	-	-	-	-	Tier 1 and transaction checks agree
+51	8150	pass	spell-focus	306	cast and replacement	24195 to 24104, object 180207	same at caster	Spells/SpellEffects.cpp:3782-3786	Corrected focus. Four unrelated casts of 11968 from a wandering creature have no hits. Player cast, summon, credit, money and item consumption agree
+52	8996	pass	item-identity	169	backpack GUID	consistent identity	same entry, slot and count	-	Only mapped item identifiers differed. Storage and receipt agree
+53	5092	mismatch	damage-order	592	death_0.order	before 501	after 501	Spells/Spell.cpp:1429,1456	Both references log damage before death. Core reports death first
+54	954	pass	fractional-reputation	292	standing	82 or 83	83	Objects/Player.cpp:6351	75 times 1.1 gives 82.5. Standing 21 only. Independent ambient movement. Rate unchecked
+55	1261	pass	exact	-	-	-	-	-	Tier 1 and transaction checks agree
+56	9063	pass	exact	-	-	-	-	-	Tier 1 and transaction checks agree
+57	2161	mismatch	energy-timing	169	field_26 tick time	offer +113 ms (repeat +125 ms)	complete +500 ms	Objects/Player.cpp:2283,2317	Energy arrives 113 ms early, beyond 100 ms
+58	1029	pass	fractional-reputation	292	standing	27 or 28	27	Objects/Player.cpp:6351	25 times 1.1 gives 27.5. Standing 21 only. Rate unchecked
+59	1016	pass	item-identity	169	backpack GUID	consistent identity	same entry, slot and count	-	Only mapped item identifiers differed. Storage and receipt agree
+60	3526	pass	exact	-	-	-	-	-	Tier 1 and transaction checks agree
+61	4224	mismatch	gossip-credit	408	finish_story.entry	4224	absent	Objects/Player.cpp:13846-13858	Gossip script 2064 command 7 has zero delay. No completion within 1600 ms. No XP or receipt
+62	7902	pass	item-identity	169	backpack GUID	consistent identity	same entry, slot and count	-	Only mapped item identifiers differed. Storage and receipt agree
+63	7063	pass	exact	-	-	-	-	-	Tier 1 and transaction checks agree
+64	2964	pass	exact	-	-	-	-	-	Tier 1 and transaction checks agree
+65	4730	pass	exact	-	-	-	-	-	Tier 1 and transaction checks agree
+66	1882	pass	item-identity	169	backpack GUID	consistent identity	same entry, slot and count	-	Only mapped item identifiers differed. Storage and receipt agree
+67	1243	pass	exact	-	-	-	-	-	Tier 1 and transaction checks agree
+68	5630	mismatch	reward-skill-slot	169	turn_in.skill 613	748 and 749	721 and 722	Objects/Player.cpp:5606,5615	Correct rank 50 in the wrong slot
+69	5845	pass	item-identity	169	backpack GUID	consistent identity	same entry, slot and count	-	Only mapped item identifiers differed. Storage and receipt agree
+70	5651	pass	exact	-	-	-	-	-	Tier 1 and transaction checks agree
+71	8947	pass	exact	-	-	-	-	-	Tier 1 and transaction checks agree
+72	7659	pass	item-identity	169	backpack GUID	consistent identity	same entry, slot and count	-	Only mapped item identifiers differed. Storage and receipt agree
+73	372	mismatch	damage-order	592	death_0.order	before 501	after 501	Spells/Spell.cpp:1429,1456	Both references log damage before death. Core reports death first
+74	6384	pass	exact	-	-	-	-	-	Tier 1 and transaction checks agree
+75	8852	pass	item-identity	169	backpack GUID	consistent identity	same entry, slot and count	-	Only mapped item identifiers differed. Storage and receipt agree
