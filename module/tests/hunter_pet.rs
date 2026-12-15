@@ -166,7 +166,8 @@ fn flat_resurrection_revives_hunter_pets_and_summons_on_their_original_guid() {
         let pet = support::live_pet_guid(&shard, 1).unwrap();
         shard.assert_call("debug_kill_creature", &[HUNTER, &pet.to_string()]);
         make_tame_dismiss_pet(&shard);
-        shard.assert_call("debug_force_cast", &[HUNTER, TAME]);
+        // Spell::CheckCast rejects Dismiss Pet before effect 102 can remove this corpse.
+        assert_cast_refused(&shard, "the caster's pet is dead");
         let body = pet_body(&shard, pet).expect("Dismiss Pet leaves a targetable corpse");
         assert_eq!(body["dead"], "true");
         assert_eq!(body["health"], "0");
