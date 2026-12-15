@@ -14,7 +14,6 @@ deliberate_deviations = [
   { id = "a_cancelled_channel_fails_once", result = "A cancelled channel sends one SMSG_SPELL_FAILED_OTHER after its MSG_CHANNEL_UPDATE 0. vmangos sends two for a single-target channel whose Aura is on a living unit, such as Drain Life or Evocation, and one for an area channel.", reason = "Spell::cancel removes the channel's Auras first, and Unit::RemoveSpellAuraHolder interrupts the still-current channel, so a nested cancel sends the failure before the outer cancel sends it again. The difference is on the wire: the vmangos client gets a second packet that repeats the first.", source = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/Spell.cpp#L3544-L3559" },
   { id = "a_ground_area_keeps_its_last_tick", result = "A unit inside a Ground Area that is not channelled from cast to end takes every tick of the duration, the last one at the area's end: Consecration 8 of 8 and the burn of Flamestrike 4 of 4. vmangos gives a Character, or a creature in the grid cell of the DynamicObject, one tick less: 7 of 8 and 3 of 4.", reason = "vmangos DynamicObject::Update takes the time of each update from m_aliveDuration (DynamicObject.cpp 190) and deletes an object that is not channelled when none is left (194). The Aura of a unit starts at the first update of the object, and a Character or a creature of the cell updates before the DynamicObject (GridDefines.h 64), so the object is gone one update before the last tick is due and PersistentAreaAura::Update removes the Aura without that tick (SpellAuras.cpp 900-916). The vmangos comment at DynamicObject.cpp 185-187 names this lost tick and keeps the object only for a channelled spell. A burn that deals one tick less than its duration holds makes no sense, so the Module keeps every tick for both.", source = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/DynamicObject.cpp#L185-L195" },
 ]
-known_gaps = []
 prerequisites = []
 
 # vmangos d9173eca SpellCaster.cpp:797-923,1742-1752,1805-1811,
@@ -2006,3 +2005,15 @@ rung = "unit"
 path = "module/src/spell/scheduler.rs"
 function = "publish_repair_defers_a_new_periodic_timer_until_login"
 rung = "unit"
+
+[[known_gaps]]
+description = "Auras 27 and 60. Silence does not interrupt silence-prevented casts or channels, block the next cast with SPELL_FAILED_SILENCED, or set UNIT_FLAG_SILENCED for observers. Includes Priest Silence and Improved Counterspell."
+path = "module/src/spell/cast/resolve.rs"
+symbol = "check_cooldown"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellAuras.cpp"
+
+[[known_gaps]]
+description = "Auras 25 and 60. Pacify is treated as polymorph, blocking all actions and movement instead of setting UNIT_FLAG_PACIFIED and refusing only abilities with pacify prevention."
+path = "module/src/spell/immunity_purge.rs"
+symbol = "pacification_blocks"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/Spell.cpp"
