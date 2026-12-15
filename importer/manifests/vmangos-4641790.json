@@ -184,7 +184,8 @@
           "max_players_per_team",
           "min_level",
           "min_players_per_team",
-          "patch"
+          "patch",
+          "player_loot_id"
         ]
       },
       "locked_rows": 10
@@ -307,6 +308,20 @@
         ]
       },
       "locked_rows": 46
+    },
+    "cinematic_waypoints": {
+      "columns": {
+        "integer": [
+          "cinematic",
+          "timer"
+        ],
+        "real": [
+          "position_x",
+          "position_y",
+          "position_z"
+        ]
+      },
+      "locked_rows": 47
     },
     "conditions": {
       "columns": {
@@ -762,11 +777,15 @@
         "integer": [
           "agility",
           "armor",
+          "attack_power",
+          "base_health",
+          "base_mana",
           "class",
           "health",
           "intellect",
           "level",
           "mana",
+          "ranged_attack_power",
           "spirit",
           "stamina",
           "strength"
@@ -779,7 +798,11 @@
     },
     "creature_display_info_addon": {
       "columns": {
-        "real": ["bounding_radius", "combat_reach"],
+        "real": [
+          "bounding_radius",
+          "combat_reach",
+          "speed_run"
+        ],
         "integer": [
           "build",
           "display_id",
@@ -1419,6 +1442,7 @@
     "creature_template": {
       "columns": {
         "integer": [
+          "arcane_res",
           "base_attack_time",
           "civilian",
           "damage_school",
@@ -1434,16 +1458,20 @@
           "entry",
           "equipment_id",
           "faction",
+          "fire_res",
           "flags_extra",
+          "frost_res",
           "gold_max",
           "gold_min",
           "gossip_menu_id",
           "immunity_flags",
+          "inhabit_type",
           "level_max",
           "level_min",
           "loot_id",
           "mechanic_immune_mask",
           "mount_display_id",
+          "nature_res",
           "npc_flags",
           "patch",
           "pet_family",
@@ -1452,6 +1480,7 @@
           "racial_leader",
           "rank",
           "school_immune_mask",
+          "shadow_res",
           "skinning_loot_id",
           "spawn_spell_id",
           "spell_list_id",
@@ -1461,6 +1490,7 @@
           "trainer_class",
           "trainer_id",
           "trainer_race",
+          "trainer_spell",
           "trainer_type",
           "type",
           "unit_class",
@@ -1468,14 +1498,18 @@
         ],
         "real": [
           "armor_multiplier",
+          "call_for_help_range",
           "damage_multiplier",
           "damage_variance",
+          "detection_range",
           "display_scale1",
           "display_scale2",
           "display_scale3",
           "display_scale4",
           "health_multiplier",
+          "leash_range",
           "mana_multiplier",
+          "speed_run",
           "xp_multiplier"
         ],
         "text": [
@@ -1500,11 +1534,15 @@
         "integer": [
           "condition_id",
           "entry",
+          "groupid",
           "item",
           "maxcount",
           "mincountOrRef",
           "patch_max",
           "patch_min"
+        ],
+        "real": [
+          "ChanceOrQuestChance"
         ]
       },
       "locked_rows": 81
@@ -2038,12 +2076,31 @@
         "integer": [
           "data0",
           "data1",
+          "data10",
+          "data11",
+          "data12",
+          "data13",
+          "data14",
+          "data15",
+          "data16",
+          "data17",
+          "data18",
+          "data19",
           "data2",
+          "data20",
+          "data21",
+          "data22",
+          "data23",
           "data3",
+          "data4",
           "data5",
           "data6",
+          "data7",
+          "data8",
+          "data9",
           "displayId",
           "entry",
+          "faction",
           "flags",
           "maxgold",
           "mingold",
@@ -2054,6 +2111,7 @@
           "size"
         ],
         "text": [
+          "icon",
           "name",
           "script_name"
         ]
@@ -2480,11 +2538,15 @@
         "integer": [
           "condition_id",
           "entry",
+          "groupid",
           "item",
           "maxcount",
           "mincountOrRef",
           "patch_max",
           "patch_min"
+        ],
+        "real": [
+          "ChanceOrQuestChance"
         ]
       },
       "locked_rows": 2677
@@ -2516,6 +2578,7 @@
           "class",
           "container_slots",
           "delay",
+          "disenchant_id",
           "display_id",
           "dmg_type1",
           "dmg_type2",
@@ -4178,6 +4241,7 @@
           "target_map"
         ],
         "real": [
+          "target_orientation",
           "target_position_x",
           "target_position_y",
           "target_position_z"

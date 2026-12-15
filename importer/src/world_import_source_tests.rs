@@ -457,3 +457,44 @@ fn a_reputation_spillover_template_naming_a_faction_faction_dbc_lacks_is_dropped
 pub(crate) fn sample_loads() -> Vec<TableLoad> {
     globals_loads(&globals_source(), None).unwrap()
 }
+
+/// Exercise the real family planners without a dump or client installation. In
+/// particular, a fixture's own SQLite schema must not authorize new source reads.
+#[test]
+fn world_builders_read_only_profiled_source_tables() -> Result<()> {
+    let profile: serde_json::Value =
+        serde_json::from_str(include_str!("../manifests/vmangos-4641790.json"))?;
+    let db = rusqlite::Connection::open_in_memory()?;
+    for (table, contract) in profile["tables"].as_object().unwrap() {
+        let columns = contract["columns"]
+            .as_object()
+            .unwrap()
+            .iter()
+            .flat_map(|(kind, names)| {
+                names
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(move |name| format!(r#""{}" {kind}"#, name.as_str().unwrap()))
+            })
+            .collect::<Vec<_>>()
+            .join(",");
+        db.execute(&format!(r#"CREATE TABLE "{table}" ({columns})"#), [])?;
+    }
+    let source = WorldSource::fixture(db);
+    let mut args =
+        crate::cli::world_import_args(["--dump", "empty.sqlite", "--world-profile", "full-world"]);
+    for &family in FAMILIES {
+        args.family = Some(family.into());
+        if family == "spellmeta" {
+            vmangos_spellmeta::plan_with_client(&source, None)?;
+        } else {
+            vmangos_family_plan(&source, &args).with_context(|| format!("planning {family}"))?;
+        }
+    }
+    // Empty spell_template skips the per-row overlay in WorldSource.
+    crate::vmangos_spell::SpellMods::load(&source)?;
+    crate::vmangos_spell::read(&source)?;
+    dbc::findings(&source)?;
+    Ok(())
+}
