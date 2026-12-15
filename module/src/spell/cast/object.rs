@@ -301,7 +301,7 @@ pub(crate) fn cast_on_unit(
                 level,
                 points,
                 Some((object.x, object.y, object.z)),
-                triggered,
+                (triggered, false),
                 &mut dr,
                 None,
                 None,

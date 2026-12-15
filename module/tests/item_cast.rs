@@ -231,6 +231,48 @@ fn an_item_naming_itself_as_its_target_is_refused_and_kept() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_item_heal_logs_overheal_but_only_a_spell_heal_triggers_the_brooch() {
+    use lyracore_shared::spell::taxonomy::{
+        A_ABSORB, A_PROC_TRIGGER, CAST_FLAG_CANNOT_CRIT, P_SCHOOL_MASK, T_TARGET_ALLY,
+    };
+    let shard = stage("item-heal-overheal");
+    let slot = charged_fixture(&shard, 1, -1);
+    shard.assert_sql(&format!("UPDATE game_spell SET cast_flags = {CAST_FLAG_CANNOT_CRIT}, gcd_ms = 0 WHERE spell_id = {INSTANT_SPELL}"));
+    // Scarab Brooch grants a shield for 15% of the roll, including overheal.
+    spell(&shard, 26467, "Persistent Shield", 0);
+    spell(&shard, 26470, "Persistent Shield effect", 0);
+    shard.assert_sql("UPDATE game_spell SET duration_ms = 30000, family_name = 3, proc_flags = 16384, proc_chance = 100 WHERE spell_id = 26467");
+    shard.assert_sql(
+        "UPDATE game_spell SET duration_ms = 8000, family_name = 3 WHERE spell_id = 26470",
+    );
+    effect(&shard, 26467, 0, (A_PROC_TRIGGER, 1), 0);
+    shard.assert_sql("UPDATE game_spell_effect SET trigger_spell = 13567 WHERE spell_id = 26467");
+    effect(&shard, 26470, 0, (A_ABSORB, 1), 127);
+    shard.assert_sql(&format!("UPDATE game_spell_effect SET target = {T_TARGET_ALLY}, p_0_kind = {P_SCHOOL_MASK} WHERE spell_id = 26470"));
+    shard.assert_call("debug_force_cast", &[PLAYER, "26467"]);
+    pass_global_cooldown(&shard);
+    shard.assert_sql(
+        "UPDATE game_world_entity SET health = 9990, max_health = 10000 WHERE guid = 1",
+    );
+    let casts = subscribe_casts(&shard, INSTANT_SPELL);
+    let shields = || {
+        shard.query_rows("SELECT amount FROM game_aura WHERE target_guid = 1 AND spell_id = 26470")
+    };
+    use_item(&shard, &slot);
+    assert_eq!(health(&shard), 10000);
+    assert!(cast_rows(&shard, &casts)
+        .iter()
+        .any(|row| row["healed"] == "100"));
+    assert!(shields().is_empty());
+    pass_global_cooldown(&shard);
+    shard.assert_call("debug_force_cast", &[PLAYER, &INSTANT_SPELL.to_string()]);
+    let shield = shields();
+    assert_eq!(shield.len(), 1);
+    assert_eq!(shield[0]["amount"], "15");
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn an_item_spell_without_charges_keeps_its_item() {
     let shard = stage("item-cast-no-charges");
     let slot = charged_fixture(&shard, 1, 0);

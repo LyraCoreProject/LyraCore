@@ -2392,7 +2392,7 @@ fn run_spell_effects(
                         level,
                         points,
                         dest,
-                        triggered,
+                        (triggered, can_trigger),
                         &mut dr,
                         crit,
                         request.item_target,
