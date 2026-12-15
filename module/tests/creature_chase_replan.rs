@@ -89,6 +89,15 @@ fn a_chasing_creature_starts_each_new_leg_where_the_client_draws_it() {
         moving >= 2,
         "the sidestep must make the chasing wolf plan a second leg: {legs:?}"
     );
+    let first = legs
+        .iter()
+        .find(|leg| number::<u32>(leg, "dur_ms") > 0)
+        .unwrap();
+    let (dx, dy, _) = point(first, ["dx", "dy", "dz"]);
+    assert!(
+        ((dx - x).hypot(dy - y) - 4.5).abs() < 0.01,
+        "the first run ends half a yard inside standing melee reach: {first:?}"
+    );
     for pair in legs.windows(2) {
         let (previous, next) = (&pair[0], &pair[1]);
         let expected = leg_point(previous, number(next, "start_micros"));

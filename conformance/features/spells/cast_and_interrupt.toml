@@ -2512,3 +2512,69 @@ rung = "durable_module"
 path = "module/tests/conformance/item_equip.rs"
 function = "a_consumable_rechecks_full_health_at_completion_and_keeps_its_last_charge"
 rung = "durable_module"
+
+[[tests]]
+path = "module/tests/conformance/item_equip.rs"
+function = "a_casting_reagent_names_the_item_on_start_and_the_player_on_go"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/conformance/item_loot.rs"
+function = "a_practice_lockbox_opens_an_empty_window_until_release"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/conformance/item_loot.rs"
+function = "gathering_lists_the_skill_recipient_before_the_opened_object"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/conformance/item_loot.rs"
+function = "a_geyser_reports_the_child_spells_required_area_before_applying_silithyst"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/conformance/item_loot.rs"
+function = "fissures_launch_at_the_object_and_report_the_damage_to_their_viewers"
+rung = "durable_module"
+
+# The GitHub run at fbd3897da passed the next six tests, including mount and food after the delivery wait fix.
+[[tests]]
+path = "module/tests/conformance/cast_rules.rs"
+function = "a_channel_starts_once_before_announcing_the_chain"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/conformance/cast_rules.rs"
+function = "ordinary_mount_auras_acknowledge_both_transitions_once"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/conformance/item_loot.rs"
+function = "picking_a_lockbox_opens_it_for_good_and_raises_lockpicking"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/conformance/cast_rules.rs"
+function = "food_installs_the_triggered_buff_before_its_own_seated_aura"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/forms.rs"
+function = "furor_and_enrage_children_take_their_slots_before_the_parent_holder"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/interrupt_cast.rs"
+function = "channel_pushback_does_not_skip_a_pulse_due_on_the_same_update"
+rung = "durable_module"
+
+[[tests]]
+path = "module/src/native/spell.rs"
+function = "automatic_rank_selection_changes_only_the_private_result_id"
+rung = "unit"
+
+[[tests]]
+path = "module/tests/conformance/cast_rules.rs"
+function = "a_downranked_buff_reports_the_requested_rank_on_cancel_and_success"
+rung = "durable_module"

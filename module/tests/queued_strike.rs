@@ -59,6 +59,7 @@ const DODGE_DRAW: u32 = 7000;
 fn a_queued_strike_fizzles_into_a_white_swing_when_the_rage_is_gone() {
     let mut standalone = Standalone::start("queued-strike-fizzle");
     standalone.publish_module();
+    standalone.assert_call("claim_operator", &[]);
     stage_on_next_swing_spell(
         &standalone,
         QueuedStrike::rage(HEROIC_STRIKE, "Heroic Strike", HEROIC_STRIKE_COST),
@@ -146,7 +147,11 @@ fn a_queued_strike_fizzles_into_a_white_swing_when_the_rage_is_gone() {
     stage_power(&standalone, CLEAVE_COST);
     cast(&standalone, CLEAVE, wolf);
     stage_power(&standalone, CLEAVE_COST - 1);
+    // Godmode prevents damage, but a dodge or parry still rewards the attacker
+    // for 75% of the avoided white damage (Unit::DealDamage). Force a normal hit.
+    standalone.assert_call("debug_script_swing_draws", &["1", "[9999]"]);
     let (casts, landed) = swing(&standalone);
+    assert_eq!(landed["hit_info"], "0", "{landed:?}");
 
     let after = player(&standalone);
     assert_eq!(

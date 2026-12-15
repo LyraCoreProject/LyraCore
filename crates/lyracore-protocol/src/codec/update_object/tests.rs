@@ -395,16 +395,32 @@ fn defence() -> DefenceView {
 // The generated 5875 packets describe a warrior with both combat tabs already
 // learned, in slots 1 and 2. Keep that input independent of new-character defaults.
 fn captured_warrior_skills(learned: &[SkillView]) -> Vec<SkillSlot> {
-    let mut slots = crate::codec::entity::skill_slot_layout(1, learned);
-    slots.splice(
-        1..1,
-        [256, 257].map(|line| SkillSlot {
-            line,
-            current: 1,
-            maximum: 1,
-            ..Default::default()
-        }),
-    );
+    let mut slots: Vec<_> = [
+        (26, 1, 1),
+        (256, 1, 1),
+        (257, 1, 1),
+        (95, 1, 5),
+        (162, 1, 5),
+        (43, 1, 5),
+        (54, 1, 5),
+        (44, 1, 5),
+        (98, 300, 300),
+    ]
+    .into_iter()
+    .map(|(line, current, maximum)| SkillSlot {
+        line,
+        current,
+        maximum,
+        ..Default::default()
+    })
+    .collect();
+    for slot in crate::codec::entity::skill_slot_layout(learned) {
+        if slot.line == 26 {
+            slots[0] = slot;
+        } else if slot.line != 0 {
+            slots.push(slot);
+        }
+    }
     slots
 }
 

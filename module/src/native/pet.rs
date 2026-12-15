@@ -803,14 +803,14 @@ impl PetReplay {
         connection: ConnectionId,
         viewer: u64,
         initial_sheet: bool,
-    ) -> Result<(), String> {
+    ) {
         if viewer != self.owner || self.protocol.is_none() {
             if let Some((opcode, body)) = &self.identity {
                 super::send_raw(ctx, connection, *opcode, body.clone(), false);
             }
         }
         if viewer != self.owner {
-            return Ok(());
+            return;
         }
         if let Some(pet) = self.protocol.as_ref().filter(|_| !initial_sheet) {
             let (opcode, body) = values(pet, true);
@@ -819,16 +819,16 @@ impl PetReplay {
         let (opcode, body) = self.owner_values(ctx);
         super::send_raw(ctx, connection, opcode, body, false);
         let Some(pet) = ctx.db.game_world_entity().guid().find(self.guid) else {
-            return Ok(());
+            return;
         };
         if let Some(charm) = crate::spell::charm::held(ctx, pet.guid).filter(|_| pet.is_player()) {
             charm_bar(ctx, &charm, &pet);
-            return Ok(());
+            return;
         }
         // A charmed creature has no Hunter pet sheet and no mounted-owner mode.
         if crate::spell::charm::is_character_charm(&pet) {
             send_bar(ctx, connection, pet_spells(ctx, &pet));
-            return Ok(());
+            return;
         }
         // The initial CREATE carries the sheet. pet_built sends the finished bar after
         // checking the saved spells. Replays of existing pets still send both here.
@@ -840,12 +840,11 @@ impl PetReplay {
                 .find(self.guid)
                 .is_none()
         {
-            return Ok(());
+            return;
         }
         let (opcode, body) = sheet(ctx, &pet);
         super::send_raw(ctx, connection, opcode, body, false);
         send_bar(ctx, connection, pet_spells(ctx, &pet));
-        Ok(())
     }
 }
 

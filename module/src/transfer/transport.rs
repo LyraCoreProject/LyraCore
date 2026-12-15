@@ -26,6 +26,7 @@ pub(crate) const HOT_TABLES: &[&str] = &[
 pub(crate) const MANIFEST_EXCLUDE: &[&str] = &[
     "game_transfer_out",
     "game_aoi_grant",
+    "game_aoi_create_failure",
     "game_aoi_viewer",
     "game_native_player",
     "game_native_member_stats",

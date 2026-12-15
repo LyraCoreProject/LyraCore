@@ -9,9 +9,16 @@ use crate::{game_world_entity, GameObject, SpellCastEvent, WorldEntity};
 use lyracore_protocol::codec::ExecuteLog;
 use spacetimedb::ReducerContext;
 
-fn launch(ctx: &ReducerContext, object: &GameObject, spell_id: u32, target: u64, visible: bool) {
+fn launch(
+    ctx: &ReducerContext,
+    object: &GameObject,
+    spell_id: u32,
+    target: u64,
+    visible: bool,
+    objects: &[u64],
+) {
     if visible {
-        crate::native::object::spell_go(ctx, object.guid, spell_id, target);
+        crate::native::object::spell_go(ctx, object.guid, spell_id, target, objects);
     }
     SpellCastEvent::insert_at(
         ctx,
@@ -81,7 +88,7 @@ pub(crate) fn summon(ctx: &ReducerContext, object: &GameObject, id: u32) {
     let visible = header
         .as_ref()
         .is_some_and(|h| CastOrigin::Triggered.sends_launch(h));
-    launch(ctx, object, id, object.guid, visible);
+    launch(ctx, object, id, object.guid, visible, &[]);
     match mobility::place_object_spell_summon(ctx, object, entry, location, id) {
         Ok(guid) if visible => crate::native::object::execute_log(
             ctx,
@@ -103,7 +110,7 @@ pub(crate) fn hatch(ctx: &ReducerContext, egg: &GameObject, target: u64) {
         return;
     };
     let visible = CastOrigin::Triggered.sends_launch(&header);
-    launch(ctx, egg, 17647, target, visible);
+    launch(ctx, egg, 17647, target, visible, &[]);
     let spawner = ObjectSummon {
         entry: 176510,
         seconds: if header.duration_ms == u32::MAX {
@@ -245,12 +252,32 @@ pub(crate) fn cast_on_unit(
     } else {
         CastOrigin::Direct(CastPhase::Start)
     };
+    let mut objects = Vec::new();
+    for e in &rank.effects {
+        if e.kind == lyracore_shared::spell::taxonomy::E_SCRIPTED
+            && e.p1 == 86
+            && super::targeting::area_mode(ctx, e) == 52
+        {
+            objects.extend(
+                super::targeting::activation_area(
+                    ctx,
+                    object.map_id,
+                    object.instance_id,
+                    e,
+                    (object.x, object.y, object.z),
+                )
+                .into_iter()
+                .map(|g| g.guid),
+            );
+        }
+    }
     launch(
         ctx,
         object,
         hdr.spell_id,
         target.guid,
         origin.sends_launch(hdr),
+        &objects,
     );
     let mut entries = Vec::new();
     let mut logs = super::resolve::UnitLogs::default();

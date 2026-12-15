@@ -709,6 +709,7 @@ impl ItemUseTarget {
         player: &crate::WorldEntity,
         item: &ItemInstance,
         spell: &crate::spell::LoadedSpell,
+        extras: Option<crate::native::spell::CastExtras>,
     ) -> crate::spell::CastRequest {
         let id = spell.header.spell_id;
         let mut request =
@@ -734,6 +735,18 @@ impl ItemUseTarget {
             Self::User | Self::GameObject(_) => {}
             Self::Trade(_) => unreachable!("trade spells wait for both accepts"),
         }
+        // EffectTransmitted uses the destination even with an implicit self target.
+        // A unit or item may also be present in the same target block.
+        if spell
+            .effects
+            .iter()
+            .any(|e| e.kind == lyracore_shared::spell::taxonomy::E_SUMMON_OBJECT)
+        {
+            if let Some(point) = extras.as_ref().and_then(|x| x.destination.as_ref()) {
+                request.dest = Some((point.x, point.y, point.z));
+            }
+        }
+        request.extras = extras;
         request
     }
 }
@@ -874,8 +887,12 @@ fn cast_item_spells(
             continue;
         };
         committed |= crate::spell::break_auras_on_item_use(ctx, player.guid, &spell.header);
-        let mut request = target.request(player, inst, &spell);
-        request.extras = mask.as_ref().and_then(|(_, extras)| extras.clone());
+        let request = target.request(
+            player,
+            inst,
+            &spell,
+            mask.as_ref().and_then(|(_, extras)| extras.clone()),
+        );
         if tmpl.class == ITEM_CLASS_CONSUMABLE {
             let unit = ctx.db.game_world_entity().guid().find(request.target_guid);
             if unit
@@ -949,8 +966,7 @@ fn cast_first_item_spell(
         )?;
         return Ok(ItemUseOutcome::Cast);
     }
-    let mut request = target.request(player, inst, first);
-    request.extras = mask.and_then(|(_, extras)| extras);
+    let mut request = target.request(player, inst, first, mask.and_then(|(_, extras)| extras));
     if tmpl.class == ITEM_CLASS_CONSUMABLE {
         // CheckItems checks every limited slot before considering a full target.
         if !super::charges_remain(tmpl, super::spent_charges(ctx, inst.guid)) {

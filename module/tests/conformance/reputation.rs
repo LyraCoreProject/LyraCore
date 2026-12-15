@@ -341,6 +341,42 @@ fn direct_harm_and_melee_require_war_with_a_neutral_reputation_faction() {
         );
         assert!(attacks().is_empty());
     }
+    // Patch 10 creature sample, grouped by FactionTemplate. Keep the imported unit
+    // flags, including immune-to-NPC, without manufacturing player immunity.
+    for (faction, index) in [(470, 56), (21, 57), (529, 58)] {
+        insert_faction(&shard, faction, index, [0, VISIBLE]);
+    }
+    for (template, faction) in [(69u32, 470u32), (120, 21), (794, 529), (814, 529)] {
+        shard.insert_row(
+            "game_faction_template",
+            &[
+                ("id", &template),
+                ("faction", &faction),
+                ("flags", &u32::from(template == 814)),
+            ],
+        );
+    }
+    for (entry, template, flags) in [
+        (3446, 69, 0),
+        (9316, 69, 0),
+        (7166, 69, 0),
+        (15677, 120, 0x1000),
+        (2778, 120, 0),
+        (12277, 474, 0),
+        (10302, 474, 0x200),
+        (11036, 794, 0x8200),
+        (12941, 794, 0x200),
+        (16435, 814, 0x200),
+        (11797, 994, 0x1000),
+        (15498, 994, 0),
+    ] {
+        shard.assert_sql(&format!("UPDATE game_world_entity SET faction_template = {template}, unit_flags = {flags} WHERE guid = {target}"));
+        assert_eq!(
+            request(&mut connection, 0x12e, cast(11708)),
+            [(304, build_cast_result_failed(11708, 10))],
+            "entry {entry}"
+        );
+    }
     set_at_war(&mut connection, 55);
     let accepted = request(&mut connection, 0x12e, cast(11708));
     assert!(
