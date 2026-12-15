@@ -7,3 +7,7 @@ An active start supplies the quest in the opening. An accept start takes the que
 [Setup attempts](attempts.tsv) indexes unsuccessful recording attempts by scenario digest and SHA-256 of the private log section following the scenario marker. A setup failure carries no score. Changing the recipe requires retaining the original attempt. Neither a repeat difference nor a Core outcome is a reason to rerecord a valid pair.
 
 The [invalid pairs](invalid-pairs.tsv) preserve both captures when packet assertions succeeded but the independent log check rejected the setup.
+
+Four prerequisite transactions keep the sampled quest in the second log slot. The check follows that slot through reward and verifies the prerequisite payout in the preceding steps. One pair marked `recovered-review` completed during a local connection outage. The original first and repeat captures were recovered from the recorder and both passed the independent checks. Its original comparison summary was unavailable.
+
+The escort uses movement through the World waypoints. Road enemies are ambient spawns with their own respawn timers and alternate templates. Cast only when the corresponding spawn is observed. Require the actual hit and attributed death for each cast. Require both attackers in each scripted ambush and the escort completion event. An absent scripted ambush, missing recipient or absent completion is an invalid reference setup.
