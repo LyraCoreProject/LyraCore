@@ -860,7 +860,7 @@ pub(super) fn apply_offline_master(
 }
 
 pub(crate) fn remember_reward_corpse(ctx: &ReducerContext, guid: u64) {
-    use crate::corpse::{corpse_guid_for, game_corpse, CORPSE_EXPIRY_MICROS};
+    use crate::corpse::{corpse_expires_at, corpse_guid_for, game_corpse};
     let memberships = ctx.db.game_party_membership();
     let Some(mut member) = memberships.guid().find(guid) else {
         return;
@@ -876,10 +876,7 @@ pub(crate) fn remember_reward_corpse(ctx: &ReducerContext, guid: u64) {
             instance: corpse.instance_id,
             x: corpse.x,
             y: corpse.y,
-            expires: corpse
-                .created_at
-                .to_micros_since_unix_epoch()
-                .saturating_add(CORPSE_EXPIRY_MICROS),
+            expires: corpse_expires_at(corpse.created_at),
         });
     memberships.guid().update(member);
 }

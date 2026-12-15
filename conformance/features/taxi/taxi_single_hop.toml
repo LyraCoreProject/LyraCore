@@ -226,8 +226,7 @@ path = "module/src/taxi.rs"
 function = "flight_master_checks_five_yards_between_model_edges"
 rung = "unit"
 
-[[known_gaps]]
-description = "A saved flight with a missing route or mount can leave the returning player in midair or reuse a stale mount instead of recovering at the source node or home bind."
+[[tests]]
 path = "module/src/taxi.rs"
-symbol = "resume_flight"
-evidence = "vmangos d9173eca PlayerTaxi.cpp 67-96 and Player.cpp 15008-15035,18118"
+function = "a_saved_taxi_needs_a_current_route_and_mount_or_recovers_on_the_ground"
+rung = "unit"

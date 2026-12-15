@@ -719,11 +719,26 @@ pub(crate) enum WorldEntry {
     WorldPort,
 }
 
+impl WorldEntry {
+    // A shard departure also stamps last_logout_micros, but a world port continues the session.
+    fn offline_since(self, last_logout_micros: u64) -> u64 {
+        match self {
+            Self::Login => last_logout_micros,
+            Self::WorldPort => 0,
+        }
+    }
+}
+
 fn valid_home(map_type: Option<u32>, x: f32, y: f32, z: f32) -> bool {
     map_type == Some(0) && lyracore_shared::movement_flags::valid_position(x, y, z, 0.0)
 }
 
-fn repair_home(ctx: &ReducerContext, character: &mut Character) -> Result<(), String> {
+// Player::_LoadHomeBind runs before _LoadBGData can select the bind as its exit.
+pub(crate) fn restore_home_and_battleground(
+    ctx: &ReducerContext,
+    character: &mut Character,
+    entry: WorldEntry,
+) -> Result<bool, String> {
     let map_type = ctx
         .db
         .game_map()
@@ -750,7 +765,7 @@ fn repair_home(ctx: &ReducerContext, character: &mut Character) -> Result<(), St
         character.home_y = start.y;
         character.home_z = start.z;
     }
-    Ok(())
+    Ok(entry == WorldEntry::Login && crate::battleground::restore_at_login(ctx, character))
 }
 
 /// A refused login is still loading. The destination must finish fresh-login
@@ -778,8 +793,7 @@ pub(crate) fn restore_reaped_instance(
     ctx: &ReducerContext,
     character: &mut Character,
     entry: WorldEntry,
-) -> Result<Option<crate::instance::EntryRefusal>, String> {
-    repair_home(ctx, character)?;
+) -> Option<crate::instance::EntryRefusal> {
     let reaped = character.pending_instance_id != 0
         && ctx
             .db
@@ -830,7 +844,7 @@ pub(crate) fn restore_reaped_instance(
             character.map_id
         );
     }
-    Ok(refused)
+    refused
 }
 
 fn first_login(entry: WorldEntry, played_total_secs: u32) -> bool {
@@ -915,35 +929,33 @@ pub(crate) fn apply_player_login(
         character = chars.guid().find(character_guid).unwrap_or(character);
     }
 
-    let mut removed =
-        entry == WorldEntry::Login && crate::items::remove_unknown_items(ctx, character_guid);
+    let mut items_changed =
+        entry == WorldEntry::Login && crate::items::reconcile_saved_items(ctx, character_guid);
     if entry == WorldEntry::Login && replaced.is_none() {
-        removed |=
+        items_changed |=
             crate::items::expire_conjured_items(ctx, character_guid, character.last_logout_micros);
         crate::spell::tables::resume_saved_auras(ctx, character_guid);
-        crate::items::resume_temporary_enchantments_after_offline(
-            ctx,
-            character_guid,
-            character.last_logout_micros,
-        );
     }
-    removed |= crate::items::lifetime::resume(ctx, character_guid);
-    if removed {
+    let offline_since = if replaced.is_some() {
+        0
+    } else {
+        entry.offline_since(character.last_logout_micros)
+    };
+    crate::items::temporary_enchantment::restore_on_entry(ctx, character_guid, offline_since);
+    items_changed |= crate::items::lifetime::resume(ctx, character_guid);
+    if items_changed {
         character = crate::helpers::character_by_guid(ctx, character_guid).unwrap_or(character);
     }
+    restore_home_and_battleground(ctx, &mut character, entry)?;
+    let refused = restore_reaped_instance(ctx, &mut character, entry);
     if entry == WorldEntry::Login {
-        crate::battleground::restore_at_login(ctx, &mut character);
-    }
-    let refused = restore_reaped_instance(ctx, &mut character, entry)?;
-    if entry == WorldEntry::Login {
+        crate::taxi::restore_at_login(ctx, &mut character);
         crate::transport::resume(ctx, &mut character);
     }
     if !crate::native::directory::owns_map(ctx, character.map_id) {
         return Err("World Shard does not own the Character map".into());
     }
-    if !character.pending_ghost {
-        crate::corpse::delete_resurrectable_corpse(ctx, character_guid);
-    }
+    crate::corpse::restore_body(ctx, &character, entry);
 
     if entry == WorldEntry::Login {
         character.drunk_value = crate::drunk::sobered_offline(
@@ -998,7 +1010,7 @@ pub(crate) fn apply_player_login(
 
     if entry == WorldEntry::Login {
         crate::items::check_saved_slots(ctx, character_guid)?;
-        crate::quest::recount_deliveries_at_login(ctx, character_guid);
+        crate::quest::restore_at_login(ctx, character_guid, offline_since);
     }
 
     crate::native::aura::relay_scope(ctx, || {
@@ -1019,9 +1031,9 @@ pub(crate) fn apply_player_login(
         character.pending_ghost = false;
     }
 
-    let (rested, consumed) = crate::xp::accrue_rested_on_login(
+    let (rested, _) = crate::xp::accrue_rested_on_login(
         crate::time::now(ctx).to_micros_since_unix_epoch(),
-        character.last_logout_micros,
+        offline_since,
         character.rested_xp,
         &mut character.rested_fraction,
         character.level as u32,
@@ -1038,9 +1050,7 @@ pub(crate) fn apply_player_login(
         character.rested_fraction,
         character.level,
     );
-    if consumed {
-        character.last_logout_micros = 0;
-    }
+    character.last_logout_micros = 0;
     if character.resting {
         character.rested_since_micros = crate::time::now(ctx).to_micros_since_unix_epoch() as u64;
     }
@@ -1477,6 +1487,25 @@ mod tests {
             persisted_gm_playtest(false, RUN_SPEED_BP_1X, false),
             (false, RUN_SPEED_BP_1X)
         );
+    }
+
+    #[test]
+    fn a_world_port_does_not_earn_offline_rest_during_handoff() {
+        use super::WorldEntry;
+        let logout = 1_000_000;
+        let now = 28_801_000_000;
+        let rest = |entry: WorldEntry| {
+            crate::xp::accrue_rested_on_login(
+                now,
+                entry.offline_since(logout),
+                3,
+                &mut 0.0,
+                1,
+                true,
+            )
+        };
+        assert_eq!(rest(WorldEntry::WorldPort), (3, false));
+        assert_eq!(rest(WorldEntry::Login), (13, true));
     }
 
     #[test]

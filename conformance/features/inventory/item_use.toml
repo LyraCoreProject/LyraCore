@@ -14,6 +14,8 @@ scenarios = [
 ]
 prerequisites = []
 tests = [
+    { path = "module/src/items/temporary_enchantment.rs", function = "a_parked_enchantment_expires_on_world_port_at_its_original_deadline", rung = "unit" },
+    { path = "module/src/transfer/transport.rs", function = "a_transferred_temporary_enchantment_keeps_its_charges_and_absolute_deadline", rung = "unit" },
     # Tier 1 run 48945810333 measured 15 differences. The codec check covers the named replies only.
     { path = "module/tests/conformance/wire_fields.rs", function = "lions_strength_drink_returns_the_recorded_success_and_spell", rung = "codec" },
     { path = "module/tests/conformance/tier1.rs", function = "item_use_matches_its_golden_trace", rung = "durable_module" },
@@ -129,15 +131,3 @@ id = "picked_item_without_loot_stays"
 result = "Picking a locked item that holds no loot (Practice Lock 6712, Lucius's Lockbox 7869, a wrapped Locked Gift 5046) unlocks it and keeps it. The Reference Server opens an empty Loot Window on it and destroys it at the release, with the Item inside a Locked Gift."
 reason = "Spell::EffectOpenLock calls SendLoot for every item target, and DoLootRelease destroys an item whose loot is empty. A player who picks a Locked Gift must not lose the present."
 source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp"
-
-[[known_gaps]]
-description = "A shard transfer carries the item but loses its temporary enchantment, remaining duration and charges."
-path = "module/src/transfer/transport.rs"
-symbol = "export_rows"
-evidence = "vmangos d9173eca Player.cpp Player::UpdateEnchantTime and _SaveInventory (11619, 16700)"
-
-[[known_gaps]]
-description = "An enchantment that expires while its owner is loading another map parks for a year and a world port never checks it again."
-path = "module/src/items/temporary_enchantment.rs"
-symbol = "expire_temporary_enchantment"
-evidence = "vmangos d9173eca Player.cpp 1304,11619 and Object.h UpdateRealTime 479"
