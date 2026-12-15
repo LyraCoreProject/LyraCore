@@ -2269,3 +2269,55 @@ fn an_explicit_self_target_survives_a_timed_cast() {
         "{packets:?}"
     );
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn agility_scroll_acknowledges_once_before_go_and_destroys_before_slot_clear() {
+    use lyracore_shared::spell::taxonomy::{A_MOD_STAT, P_STAT_ID, T_TARGET_ALLY};
+    let (shard, mut connection, guid, _) = fixture("scroll-ack");
+    let spell = 8117u32;
+    shard.insert_row(
+        "game_spell",
+        &[
+            ("spell_id", &spell),
+            ("name", &"Agility"),
+            ("duration_ms", &1800000u32),
+        ],
+    );
+    shard.insert_row(
+        "game_spell_effect",
+        &[
+            (
+                "id",
+                &lyracore_package_delta::packed_spell_effect_id(spell, 0),
+            ),
+            ("spell_id", &spell),
+            ("kind", &A_MOD_STAT),
+            ("target", &T_TARGET_ALLY),
+            ("base_points", &13),
+            ("p_0_kind", &P_STAT_ID),
+            ("p_0", &1),
+        ],
+    );
+    shard.insert_row(
+        "game_item_template",
+        &[
+            ("entry", &4425),
+            ("name", &"Scroll of Agility III"),
+            ("max_stack", &5),
+            ("spellid_1", &spell),
+            ("spellcharges_1", &-1),
+        ],
+    );
+    let item = grant(&shard, guid, 4425, 1, 23);
+    let packets = request(&mut connection, 0xab, use_item_frame(23, 0));
+    assert_item_launch(&packets, item, guid, spell);
+    let sequence: Vec<_> = packets
+        .iter()
+        .map(|p| p.0)
+        .filter(|op| matches!(op, 304..=306))
+        .collect();
+    assert_eq!(sequence, [305, 304, 306], "{packets:?}");
+    assert!(packets.contains(&(304, lyracore_protocol::codec::build_cast_result_ok(spell))));
+    assert_removal_order(&packets, guid, item);
+}
