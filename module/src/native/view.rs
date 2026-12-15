@@ -573,13 +573,13 @@ pub(super) fn offhand_damage(ctx: &ReducerContext, unit: &crate::WorldEntity) ->
     crate::combat::swing::offhand_damage(ctx, unit, weapon)
 }
 
-pub(super) fn base_health(ctx: &ReducerContext, unit: &WorldEntity) -> u32 {
+pub(super) fn base_pools(ctx: &ReducerContext, unit: &WorldEntity) -> (u32, u32) {
     use crate::game_class_level_stats;
     ctx.db
         .game_class_level_stats()
         .class_level()
         .find(crate::stats::class_level_key(unit.class(), unit.level))
-        .map_or(0, |base| base.base_health)
+        .map_or((0, 0), |base| (base.base_health, base.base_mana))
 }
 
 pub(super) fn sheet_stats(e: &WorldEntity) -> codec::SheetStatsValues {
