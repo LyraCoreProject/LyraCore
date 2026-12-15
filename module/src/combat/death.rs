@@ -353,6 +353,10 @@ fn kill_creature_with_attribution(
             .filter(|_| allows_loot && !devoured && !no_loot),
     );
     target.health = 0;
+    // From this update onward the kill recipient supplies the wire bits.
+    // Clearing the live tap after death callbacks must not emit another update.
+    use lyracore_shared::constants::unit_dynamic_flags::{TAPPED, TAPPED_BY_PLAYER};
+    target.dynamic_flags &= !(TAPPED | TAPPED_BY_PLAYER);
     target.dead = true;
     crate::creatures::arm_corpse(ctx, &target);
     // Unit::Kill stops attacks before exposing lootable corpse flags.

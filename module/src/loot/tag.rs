@@ -497,8 +497,8 @@ fn current_group_id(ctx: &ReducerContext, character_guid: u64) -> Option<u64> {
     crate::group::active_group_of(ctx, character_guid).map(|membership| membership.group_id)
 }
 
-pub(crate) fn tapped_by(ctx: &ReducerContext, creature: u64, player: u64) -> bool {
-    tagger(ctx, creature).is_some_and(|owner| {
+pub(crate) fn live_tap(ctx: &ReducerContext, creature: u64, player: u64) -> Option<bool> {
+    tagger(ctx, creature).map(|owner| {
         has_tag_rights(
             owner,
             player,
@@ -508,28 +508,19 @@ pub(crate) fn tapped_by(ctx: &ReducerContext, creature: u64, player: u64) -> boo
     })
 }
 
+pub(crate) fn tapped_by(ctx: &ReducerContext, creature: u64, player: u64) -> bool {
+    live_tap(ctx, creature, player) == Some(true)
+}
+
 pub(crate) fn live_loot_tag_eligibility(
     ctx: &ReducerContext,
     creature_guid: u64,
     character_guid: u64,
 ) -> LiveLootTagEligibility {
-    let Some(tag) = ctx
-        .db
-        .game_creature_quest_tap()
-        .creature_guid()
-        .find(creature_guid)
-    else {
-        return LiveLootTagEligibility::Available;
-    };
-    if has_tag_rights(
-        tag.character_guid,
-        character_guid,
-        living_tag_group(ctx, creature_guid),
-        current_group_id(ctx, character_guid),
-    ) {
-        LiveLootTagEligibility::Available
-    } else {
+    if live_tap(ctx, creature_guid, character_guid) == Some(false) {
         LiveLootTagEligibility::Foreign
+    } else {
+        LiveLootTagEligibility::Available
     }
 }
 
@@ -697,6 +688,25 @@ fn solo_skin_access(recipients: &[u64], actor: u64, public: bool) -> Result<(), 
     })
     .then_some(())
     .ok_or(LootRefusal::LootTagIneligible)
+}
+
+/// Creature::IsTappedBy follows the looter and its kill group even when
+/// the viewer cannot loot. A solo corpse has one recipient and no group row.
+pub(crate) fn corpse_tap(ctx: &ReducerContext, corpse: u64, viewer: u64) -> Option<bool> {
+    if let Some(kill) = ctx.db.game_corpse_kill_group().corpse_guid().find(corpse) {
+        return Some(has_tag_rights(
+            kill.looter_guid,
+            viewer,
+            Some(kill.group_id),
+            current_group_id(ctx, viewer),
+        ));
+    }
+    ctx.db
+        .game_corpse_loot_eligible()
+        .by_corpse()
+        .filter(&corpse)
+        .next()
+        .map(|recipient| recipient.eligible_guid == viewer)
 }
 
 /// Whether `actor_guid` was eligible for the corpse at the kill, whatever Group it is in now.

@@ -808,30 +808,28 @@ pub(super) fn dynamic_flags(ctx: &ReducerContext, entity: &crate::WorldEntity, v
 }
 
 fn loot_bits(ctx: &ReducerContext, entity: &crate::WorldEntity, viewer: u64) -> u32 {
-    use lyracore_shared::constants::unit_dynamic_flags::{LOOTABLE, TAPPED_BY_PLAYER};
-    if entity.dead {
-        if crate::loot::corpse_access(ctx, viewer, entity.guid).is_err() {
-            return entity.dynamic_flags & !LOOTABLE;
-        }
-    } else if !entity.is_player() {
-        use crate::loot::tag::{game_creature_quest_tap, LiveLootTagEligibility};
-        if ctx
-            .db
-            .game_creature_quest_tap()
-            .creature_guid()
-            .find(entity.guid)
-            .is_some()
-        {
-            return if crate::loot::tag::live_loot_tag_eligibility(ctx, entity.guid, viewer)
-                == LiveLootTagEligibility::Available
-            {
-                entity.dynamic_flags | TAPPED_BY_PLAYER
-            } else {
-                entity.dynamic_flags & !TAPPED_BY_PLAYER
-            };
-        }
+    use lyracore_shared::constants::unit_dynamic_flags::{LOOTABLE, TAPPED, TAPPED_BY_PLAYER};
+    let mut flags = entity.dynamic_flags;
+    if entity.dead && crate::loot::corpse_access(ctx, viewer, entity.guid).is_err() {
+        flags &= !LOOTABLE;
     }
-    entity.dynamic_flags
+    if entity.is_player() {
+        return flags;
+    }
+    // Object::BuildValuesUpdate derives both tap bits independently of
+    // LOOTABLE. Live taps are released after the synchronous kill hooks.
+    let tap = if entity.dead {
+        crate::loot::tag::corpse_tap(ctx, entity.guid, viewer)
+    } else {
+        crate::loot::tag::live_tap(ctx, entity.guid, viewer)
+    };
+    flags &= !(TAPPED | TAPPED_BY_PLAYER);
+    flags
+        | match tap {
+            Some(true) => TAPPED | TAPPED_BY_PLAYER,
+            Some(false) => TAPPED,
+            None => 0,
+        }
 }
 
 #[cfg(test)]
