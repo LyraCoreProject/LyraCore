@@ -1050,16 +1050,13 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
                     crate::loot::tag::count_damage(ctx, &target, Some(&caster), amount);
                     crate::honor::damaged(ctx, Some(&caster), &target, amount);
                     if !target.is_player() && caster.is_player() {
-                        crate::threat::add_threat(
+                        crate::threat::add_hit_threat(
                             ctx,
                             a.target_guid,
                             a.caster_guid,
-                            crate::threat::threat_from_damage(
-                                ctx,
-                                a.caster_guid,
-                                a.spell_id,
-                                amount,
-                            ),
+                            a.spell_id,
+                            amount as f32,
+                            false,
                         );
                     }
                 } else if absorbed > 0 && !target.godmode {

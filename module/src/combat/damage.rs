@@ -749,11 +749,13 @@ pub(crate) fn apply_hit(
         crate::creatures::tick::critter::hit(ctx, target_guid, attacker_guid);
     }
     if accrues_threat {
-        crate::threat::add_threat(
+        crate::threat::add_hit_threat(
             ctx,
             target_guid,
             attacker_guid,
-            crate::threat::hit_threat(ctx, attacker_guid, hit.spell_id, dmg, hit.crit),
+            hit.spell_id,
+            dmg as f32,
+            hit.crit,
         );
         if !weapon && !indirect {
             crate::spell::arm_spell_retaliation(ctx, attacker_guid, target_guid);
