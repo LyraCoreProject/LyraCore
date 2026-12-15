@@ -2395,23 +2395,41 @@ fn a_warrior_can_drink_great_rage_in_combat() {
             ("p_0_kind", &P_POWER_TYPE),
         ],
     );
+    // World 46417908, item_template 5633. The importer preserves -1 as all race bits.
     shard.insert_row(
         "game_item_template",
         &[
             ("entry", &5633),
             ("name", &"Great Rage Potion"),
+            ("class", &0),
+            ("subclass", &0),
+            ("display_id", &15791),
+            ("quality", &1),
+            ("inventory_type", &0),
+            ("item_level", &35),
+            ("buy_count", &1),
+            ("buy_price", &600),
+            ("sell_price", &150),
             ("max_stack", &5),
             ("required_level", &25),
             ("allowed_class", &1),
+            ("allowed_race", &u32::MAX),
+            ("required_skill", &0),
+            ("required_skill_rank", &0),
+            ("required_spell", &0),
+            ("required_honor_rank", &0),
+            ("required_reputation_faction", &0),
+            ("required_reputation_rank", &0),
+            ("spelltrigger_1", &0),
             ("spellid_1", &spell),
             ("spellcharges_1", &-1),
             ("spellcategory_1", &4),
         ],
     );
-    let item = grant(&shard, guid, 5633, 1, 23);
+    let item = grant(&shard, guid, 5633, 1, 25);
     let combat = lyracore_shared::constants::unit_flags::IN_COMBAT;
     shard.assert_sql(&format!("UPDATE game_world_entity SET level = 60, unit_flags = {combat}, power = 0, max_power = 1000 WHERE guid = {guid}"));
-    let packets = request(&mut connection, 0xab, use_item_frame(23, 0));
+    let packets = request(&mut connection, 0xab, use_item_frame(25, 0));
     assert!(!packets.iter().any(|p| p.0 == 274), "{packets:?}");
     assert_item_launch(&packets, item, guid, spell);
     let power = shard.query_rows(&format!(

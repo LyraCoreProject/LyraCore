@@ -2423,10 +2423,10 @@ function = "family_and_aura_target_refusals_leave_no_launch_or_aura"
 rung = "durable_module"
 
 [[known_gaps]]
-description = "On the frozen spell sample item 5633 returned an inventory error instead of casting Great Rage 6613. Verify with the item spell seeded and an active non-full rage pool."
+description = "Frozen 1263a9aef refused Great Rage 6613 from potion 5633 with inventory reason 10 because cast_first_item_spell required mana for all Energize effects. Verify the power-specific check from 86c654d2c with the World potion on a warrior in combat."
 path = "module/src/items/ops.rs"
-symbol = "cast_item_spells"
-evidence = "https://github.com/vmangos/core/blob/d9173eca/src/game/Handlers/SpellHandler.cpp#L84-L139"
+symbol = "cast_first_item_spell"
+evidence = "https://github.com/vmangos/core/blob/d9173eca/src/game/Spells/Spell.cpp#L7157-L7175"
 
 [[tests]]
 path = "module/tests/spell_flight.rs"
