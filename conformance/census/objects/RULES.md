@@ -1,0 +1,20 @@
+# First replay protocol
+
+Freeze these rules, frames, draw order and case files before scoring. This is an entry-weighted synthetic benchmark of two separate populations. It cannot estimate the share of player actions that match.
+
+For each draw keep exactly the first 100 distinct IDs in order. Never exchange, retry for a more favorable branch, or drop a blocked case. Use one frozen Core revision. Save each case digest, reference trace digest and first verdict before inspecting or fixing Core. Require two verified reference recordings, successful setup, the intended positive action and the first replay. Reject a query, a spawn alone, a matched refusal alone or a substituted action as evidence of success. Record unsupported setup, failed recording, incomplete observation and ambiguous reference evidence as unresolved with a reason. A crash on a valid action, missing effect, wrong refusal, illegal roll or missing required branch fails.
+
+Compare all affected units, target, causal order, multiplicity, costs, cooldowns and gameplay fields, including data-classified amounts. Allow consistent GUID renaming and field batching per object. Use 100 ms immediate tolerance and max(100 ms, 1% of duration) capped at 500 ms for timed effects. Preserve eligibility and order. Verify inventory, XP and persistent effects on relog when relevant. Require the cast and its actual hit or legal miss, all applicable ticks and aura removal on expiry, plus a separate refusal without payment. For indefinite auras check persistence. For creatures require attack, retaliation or a documented noncombat response, applicable abilities, death, loot contents or legitimate empty result, and XP or the documented zero-XP outcome. A supplied finisher tests death handling separately from ordinary damage.
+
+## Matches in effect, rates checked separately
+
+Before scoring, bind each context to the pinned world rows and [vMaNGOS d9173eca](https://github.com/vmangos/core/tree/d9173eca/src/game). Use only the alternatives below. Retain the actual draws, inputs, reference and replay consequences and source row or function for every adjudicated difference.
+
+* White swings use SpellCaster::RollMeleeOutcomeAgainst and Unit::CalculateDamage. Only nonempty bands in the actual facing, skill, equipment and level context are legal. Respect avoidance, glancing, critical, block, armor, health and death consequences.
+* Casts use SpellCaster::SpellHitResult and Spell::Effect processing. Permit only applicable miss, resistance, immunity or landed outcomes. Use spell_template effectBasePoints, dice and level terms, scaling, mitigation, crit eligibility and rounding. Check health, charges, threat, aura, tick and removal consequences for the realized branch. A miss cannot establish an unobserved required aura lifecycle.
+* Ability choices must satisfy the creature_spells or creature_ai_events rows, timers, conditions, targets and script actions. Only enabled chance gates can skip a branch. A deterministic eligible ability absent by deadline fails.
+* Use the active creature_loot_template and recursive reference_loot_template groups, quest conditions, exclusivity, chances, min/max counts and creature_template gold bounds. Require guaranteed drops. Check XP against actual levels, rank, rested state and credit. For crafted outputs check the exact spell effect and any allowed random property or extra output against its source rows.
+
+Different legal rolls alone do not fail. Require correct consequences for each roll. Unprovable alternatives stay unresolved. Rate verification is independent of effect parity. Alongside every score give the number of passes with unchecked rates and list each such case, context and roll family. Do not infer probabilities from a single replay.
+
+Report passes, confirmed mismatches, setup failures, unrecorded and other unresolved separately. Give passes/100 with a 95% Wilson interval, the identification bounds [passes/100, (passes + unresolved)/100], and passes/(passes + confirmed mismatches) as a potentially biased completed-comparison rate. Publish separately for spells and creatures.
