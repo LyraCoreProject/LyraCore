@@ -68,7 +68,9 @@ The first GUID in [spell start](https://github.com/vmangos/core/blob/d9173eca3ea
 | 82 | 26677 Cure Poison | SMSG_SPELL_START (305) and SMSG_SPELL_GO (306) cast_item expected item 4611686018427387963 (Core item 4611686018427387914), got caster 2. Spell.cpp:4511,4545. |
 | 84 | 26265 Create Elune Stone | SMSG_SPELL_START (305) and SMSG_SPELL_GO (306) cast_item expected item 4611686018427387927 (Core item 4611686018427387914), got caster 2. Spell.cpp:4511,4545. |
 | 85 | 1123 Ritual of Doom | SMSG_SPELL_START (305) and SMSG_SPELL_GO (306) cast_item expected item 4611686018427387948 (Core item 4611686018427387915), got caster 2. Spell.cpp:4511,4545. |
+| 87 | 23712 Pattern: Dawn Treaders | SMSG_SPELL_START (305) and SMSG_SPELL_GO (306) cast_item expected item 4611686018427387985 (Core item 4611686018427387914), got caster 2. Spell.cpp:4511,4545. |
 | 94 | 20431 Tainted Blood | SMSG_SPELL_START (305) and SMSG_SPELL_GO (306) cast_item expected item 4611686018427388016 (Core item 4611686018427387915), got caster 2. Spell.cpp:4511,4545. |
+| 96 | 23246 Purple Skeletal Warhorse | SMSG_SPELL_START (305) and SMSG_SPELL_GO (306) cast_item expected item 4611686018427387919 (Core item 4611686018427387914), got caster 2. Spell.cpp:4511,4545. |
 | 97 | 18497 Pattern: Runecloth Boots | SMSG_SPELL_START (305) and SMSG_SPELL_GO (306) cast_item expected item 4611686018427387935 (Core item 4611686018427387914), got caster 2. Spell.cpp:4511,4545. |
 | 98 | 7931 Heavy Silk Bandage | SMSG_SPELL_START (305) and SMSG_SPELL_GO (306) cast_item expected item 4611686018427387951 (Core item 4611686018427387914), got caster 2. Spell.cpp:4511,4545. |
 | 99 | 20709 Arcanite Skeleton Key | SMSG_SPELL_START (305) and SMSG_SPELL_GO (306) cast_item expected key 4611686018427387919 (Core item 4611686018427387914), got caster 2. Item target mask 16 becomes 0. Both references open the target box (352). Spell.cpp:4511,4545,4555. |
@@ -138,6 +140,7 @@ Both references agree on duration, destroyed reagent entries, output and refusal
 | 66 | 18809 Pyroblast | Pyroblast 18809 expected 169 player field_46 combat bit within 100 ms of 306 (3 ms twice), got it after 300 ms. Spell.cpp:3782 and Unit.cpp:5929. |
 | 70 | 2944 Devouring Plague | Victim 1813 casts 17052 during Devouring Plague. Expected 305 and 306 targets.flags 2 with its own GUID, got 0 and no unit. Spell.cpp:4520,4555. |
 | 72 | 10300 Retribution Aura | Retribution Aura expected 169 field_47 to replace 465 with 10300 and field_155 to return to 132. Core retains 465, adds 10300 to field_48 and omits armor removal. Unit.cpp:3218,3355. |
+| 80 | 9752 Rip | Cat Form before Rip, SMSG_UPDATE_OBJECT (169) field_166 attack power modifiers expected 120 in both references, got 40. SpellAuras.cpp:5445–5446 and StatSystem.cpp:335. All three streams have six Rip ticks. |
 | 81 | 8131 Mana Burn | Victim Bone Armor 16431 during Mana Burn expected 305 and 306 targets.flags 2 with its own GUID, got 0 without unit. Spell.cpp:4520,4555. |
 | 83 | 7651 Drain Life | Drain Life expected 169 player field_46 combat bit within 100 ms of 306 (5 and 4 ms), got it after 450 ms. Spell.cpp:1678 and Unit.cpp:5929. |
 | 95 | 18805 Recombobulate | Recombobulate 18805 expected 305, 304 success, 306 and 336 after equip cooldown. Core sends only 274 at cast. Skill 202 is 300 on both sides. SpellHandler.cpp:139. |
