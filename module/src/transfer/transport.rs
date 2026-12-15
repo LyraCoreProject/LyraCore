@@ -613,6 +613,7 @@ pub(crate) const TRANSFER_TABLES_OLD_BLOBS_MAY_LACK: &[&str] = &[
     "game_character_xp_rate",
     "game_drunk_sobering",
     "game_fatigue_state",
+    "game_global_cooldown",
     "game_gm_ticket",
     "game_gm_ticket_listener",
     "game_gm_ticket_review",
@@ -634,6 +635,7 @@ pub(crate) const TRANSFER_TABLES_OLD_BLOBS_MAY_LACK: &[&str] = &[
     "game_quest_share",
     "game_raid_lockout",
     "game_saved_passenger",
+    "game_school_lockout",
     "game_spell_cd",
 ];
 
