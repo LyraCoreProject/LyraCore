@@ -288,12 +288,8 @@ fn rename_requires_an_owned_flagged_character_and_swaps_the_folded_name() {
     create("cLARA");
 }
 
-#[test]
-#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn native_login_calls_nearby_pack_assistance() {
-    use lyracore_shared::constants::unit_flags;
-
-    let (shard, character, _) = fixture("native-login-assistance");
+fn login_near_pack(name: &str, played: u32) -> (Standalone, u64) {
+    let (shard, character, _) = fixture(name);
     shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
     shard.assert_call("debug_seed_scenario_fixtures", &[]);
     shard.assert_sql("DELETE FROM game_faction_template WHERE id = 1 OR id = 14");
@@ -319,7 +315,7 @@ fn native_login_calls_nearby_pack_assistance() {
     // Creature::CanBeTargetedByCallForHelp checks Unit::IsTargetableBy,
     // which excludes a player watching the first-login cinematic.
     shard.assert_sql(&format!(
-        "UPDATE game_character SET played_total_secs = 1, x = 0, y = 0, z = 0, orientation = 0, level = 1 WHERE guid = {character}"
+        "UPDATE game_character SET played_total_secs = {played}, x = 0, y = 0, z = 0, orientation = 0, level = 1 WHERE guid = {character}"
     ));
     shard.assert_call("debug_spawn_player_entity", &[&character.to_string()]);
     for distance in [15, 23] {
@@ -332,14 +328,50 @@ fn native_login_calls_nearby_pack_assistance() {
             ],
         );
     }
-    let creatures = shard.query_rows(&format!(
-        "SELECT guid FROM game_world_entity WHERE entry = {TEST_WOLF_ENTRY} AND (x = 15 OR x = 23)"
-    ));
-    assert_eq!(creatures.len(), 2);
     assert!(shard
         .query_rows("SELECT * FROM game_melee_attack")
         .is_empty());
 
+    (shard, character)
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_first_login_cinematic_prevents_aggro_until_it_ends() {
+    let (shard, character) = login_near_pack("native-login-cinematic-aggro", 0);
+    let mut connection = enter(&shard, character);
+    let attacks = || {
+        shard.query_rows(&format!(
+            "SELECT attacker_guid FROM game_melee_attack WHERE target_guid = {character}"
+        ))
+    };
+    assert!(attacks().is_empty(), "AddToWorld during the cinematic");
+    shard.assert_call("debug_advance_roll_batch", &["20"]);
+    assert!(
+        attacks().is_empty(),
+        "the next proximity check during the cinematic"
+    );
+    connection
+        .call("native_world_receive", json!([0xfcu32, []]))
+        .unwrap();
+    shard.assert_call("debug_advance_roll_batch", &["20"]);
+    assert_eq!(
+        attacks().len(),
+        1,
+        "the nearby wolf notices the viewer after the cinematic"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn native_login_calls_nearby_pack_assistance() {
+    use lyracore_shared::constants::unit_flags;
+
+    let (shard, character) = login_near_pack("native-login-assistance", 1);
+    let creatures = shard.query_rows(&format!(
+        "SELECT guid FROM game_world_entity WHERE entry = {TEST_WOLF_ENTRY} AND (x = 15 OR x = 23)"
+    ));
+    assert_eq!(creatures.len(), 2);
     let engaged = || {
         let mut engaged = shard
             .query_rows(&format!(

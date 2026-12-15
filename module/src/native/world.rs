@@ -259,8 +259,8 @@ fn send_login_sequence(
     entity: &codec::EntityView,
     entry: crate::character::WorldEntry,
     redirect: bool,
-    opening_race: Option<u8>,
-) -> Result<Option<u32>, String> {
+    cinematic: Option<u32>,
+) -> Result<(), String> {
     let guid = entity.guid;
     let learned = crate::spell::active_spells(ctx, guid);
     let reputations = crate::reputation::initial_factions(
@@ -301,14 +301,11 @@ fn send_login_sequence(
         }
         super::send(ctx, connection_id, message, false)?;
     }
-    let cinematic = opening_race
-        .filter(|_| !settings(ctx).skip_cinematics)
-        .and_then(codec::opening_cinematic);
     if let Some(sequence) = cinematic {
         let (opcode, body) = codec::build_trigger_cinematic(sequence);
         super::send_raw(ctx, connection_id, opcode, body, false);
     }
-    Ok(cinematic)
+    Ok(())
 }
 
 fn player_descriptor(
@@ -458,7 +455,15 @@ pub(super) fn enter_character(
     }
     super::instance_shard::arrived(ctx, guid, character.map_id, character.pending_instance_id);
     crate::aoi::enter_viewer(ctx, guid)?;
-    crate::creatures::cycle::character_arrived(ctx, guid);
+    // HandlePlayerLogin starts the cinematic before Map::Add. Unit::AddToWorld
+    // notifies nearby AI immediately, but IsTargetableBy excludes viewers.
+    let cinematic = opening
+        .then_some(character.race)
+        .filter(|_| !settings(ctx).skip_cinematics)
+        .and_then(codec::opening_cinematic);
+    if cinematic.is_none() {
+        crate::creatures::cycle::character_arrived(ctx, guid);
+    }
     let live = ctx
         .db
         .game_world_entity()
@@ -468,14 +473,14 @@ pub(super) fn enter_character(
     let mut entity = super::view::entity(ctx, &live);
     super::taxi::create_spline(ctx, guid, &mut entity);
     let items = super::view::items(ctx, guid);
-    let cinematic = send_login_sequence(
+    send_login_sequence(
         ctx,
         connection.connection_id,
         account_id,
         &entity,
         entry,
         redirect,
-        opening.then_some(character.race),
+        cinematic,
     )?;
     for item in &items {
         let packet = codec::build_item_create_object(item).packet();
