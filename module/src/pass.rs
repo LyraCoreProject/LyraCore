@@ -12,7 +12,9 @@ use crate::{game_aura, game_world_entity, Aura, WorldEntity};
 // Nested passes share the outermost maps; a trap replaces the instance, so no map outlives a call.
 pub(crate) struct Pass {
     pub(crate) following_pets: Vec<u64>,
-    pub(crate) chests: Vec<crate::native::object::Activation>,
+    pub(crate) object_credit:
+        std::collections::BTreeMap<u64, lyracore_protocol::codec::update_mask::UpdateMaskValues>,
+    pub(crate) activations: Vec<crate::native::object::Activation>,
     depth: u32,
     opened_at: Timestamp,
     pub(crate) equipped: HashMap<u64, Rc<EquippedSummary>>,
@@ -53,7 +55,8 @@ pub(crate) fn run<T>(ctx: &ReducerContext, body: impl FnOnce() -> T) -> T {
             _ => {
                 *pass = Some(Pass {
                     following_pets: Vec::new(),
-                    chests: Vec::new(),
+                    activations: Vec::new(),
+                    object_credit: Default::default(),
                     depth: 1,
                     opened_at: ctx.timestamp,
                     equipped: HashMap::new(),
@@ -69,13 +72,14 @@ pub(crate) fn run<T>(ctx: &ReducerContext, body: impl FnOnce() -> T) -> T {
         (pass.depth == 1).then(|| {
             (
                 std::mem::take(&mut pass.following_pets),
-                std::mem::take(&mut pass.chests),
+                std::mem::take(&mut pass.activations),
+                std::mem::take(&mut pass.object_credit),
             )
         })
     })
     .flatten();
     drop(exit);
-    if let Some((pets, chests)) = pending {
+    if let Some((pets, activations, object_credit)) = pending {
         for guid in pets {
             if let Some(pet) = ctx
                 .db
@@ -87,8 +91,11 @@ pub(crate) fn run<T>(ctx: &ReducerContext, body: impl FnOnce() -> T) -> T {
                 crate::native::pet::start_following(ctx, &pet);
             }
         }
-        for chest in chests {
-            chest.send(ctx);
+        for (owner, fields) in object_credit {
+            crate::native::quest::send_log_fields(ctx, owner, &fields);
+        }
+        for activation in activations {
+            activation.send(ctx);
         }
     }
     result
