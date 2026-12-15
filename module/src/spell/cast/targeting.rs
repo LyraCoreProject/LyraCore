@@ -4301,8 +4301,11 @@ fn apply_character_effect(
             }
             EffectHit::none()
         }
-        E_SUMMON_OBJECT => crate::summoning_ritual::place(ctx, caster_guid, hdr, e, dest)
-            .map_or_else(EffectHit::none, |guid| EffectHit::target(50, guid)),
+        E_SUMMON_OBJECT => {
+            super::scripted_effect::destination(ctx, e, caster_guid, target_guid, dest)
+                .and_then(|point| crate::summoning_ritual::place(ctx, caster_guid, hdr, e, point))
+                .map_or_else(EffectHit::none, |guid| EffectHit::target(50, guid))
+        }
         E_SUMMON_PLAYER => {
             crate::summoning_ritual::summon_to_caster(ctx, caster_guid, target_guid);
             EffectHit::none()

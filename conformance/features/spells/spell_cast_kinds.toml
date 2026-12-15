@@ -3171,3 +3171,23 @@ rung = "durable_module"
 path = "module/tests/conformance/item_loot.rs"
 function = "an_owned_permanent_enchant_requires_its_recipe_and_pays_at_completion"
 rung = "durable_module"
+
+[[tests]]
+path = "importer/src/spell.rs"
+function = "transmitted_objects_keep_the_placement_mode_even_when_the_unit_is_self"
+rung = "unit"
+
+[[tests]]
+path = "module/tests/summoning_ritual.rs"
+function = "ritual_of_doom_summons_at_the_portal_and_sacrifices_one_of_five_users"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/summoning_ritual.rs"
+function = "basic_campfire_creates_a_temporary_object_at_the_effect_destination"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/conformance/spell_fields.rs"
+function = "disarming_a_flagged_hunters_trap_flags_the_rogue_without_combat"
+rung = "durable_module"

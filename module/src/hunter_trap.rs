@@ -503,7 +503,12 @@ pub(crate) fn spring(
     }
 }
 
-pub(crate) fn disarm(ctx: &ReducerContext, object: GameObject) {
+pub(crate) fn disarm(ctx: &ReducerContext, caster: &crate::WorldEntity, object: GameObject) {
+    crate::pvp::disarmed_trap(
+        ctx,
+        caster,
+        crate::gameobject::script::creator(ctx, object.guid),
+    );
     if let Some(trap) = crate::gameobject::banded_local_id(HUNTER_TRAP_BAND, object.guid)
         .and_then(|id| ctx.db.game_hunter_trap().id().find(id))
         .filter(|row| row.go_guid == object.guid)
