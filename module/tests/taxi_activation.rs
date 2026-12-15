@@ -221,7 +221,8 @@ fn known_node_status(master: u64) -> Vec<u8> {
 }
 
 fn stun_the_character(shard: &Standalone) {
-    insert_self_spell(shard, STUN_SELF, 0, A_CONTROL, M_STUN);
+    const AURA_MOD_STUN: i32 = 12;
+    insert_self_spell(shard, STUN_SELF, 0, A_CONTROL, M_STUN, AURA_MOD_STUN);
     shard.assert_call("debug_force_cast", &["1", &STUN_SELF.to_string()]);
     assert_eq!(
         shard
@@ -1096,7 +1097,7 @@ fn each_refusal_vmangos_answers_gets_its_status() {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_casting_character_gets_status_7() {
     let (shard, mut wire, master) = stage("taxi-activation-casting", 1000);
-    insert_self_spell(&shard, SLOW_CAST, 60_000, A_INERT, 0);
+    insert_self_spell(&shard, SLOW_CAST, 60_000, A_INERT, 0, 0);
     shard.assert_call("debug_begin_cast", &["1", &SLOW_CAST.to_string(), "1"]);
     assert_eq!(
         shard
@@ -1708,6 +1709,7 @@ fn insert_self_spell(
     cast_time_ms: u32,
     kind: u8,
     mechanic: i32,
+    source_aura: i32,
 ) {
     shard.insert_row(
         "game_spell",
@@ -1732,6 +1734,7 @@ fn insert_self_spell(
             ("target", &T_SELF),
             ("p_0", &mechanic),
             ("p_0_kind", &P_MECHANIC),
+            ("p_1", &source_aura),
         ],
     );
 }

@@ -336,7 +336,9 @@ fn an_enemy_that_trains_detect_traps_sees_a_placed_trap() {
     let (trap, _) = placed_trap(&shard);
     assert!(!sees(&shard, enemy, trap), "the trap hides from the enemy");
 
-    // The seeded Profession Trainer stands 7 yd from the Character's start.
+    // Bring the seeded trainer within interaction distance without moving the viewer.
+    let trainer = lyracore_package_delta::packed_creature_spawn_guid(PROFESSION_TRAINER_ENTRY, 1);
+    move_unit(&shard, trainer, (x + 2.0, y));
     shard.assert_call(
         "debug_buy_trainer_spell",
         &[
