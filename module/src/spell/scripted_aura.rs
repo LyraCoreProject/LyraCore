@@ -478,6 +478,9 @@ fn undying_soul(ctx: &ReducerContext, guid: u64, cause: Shed) {
 }
 
 pub(super) fn removed(ctx: &ReducerContext, aura: &Aura, cause: Shed, cast_item: Option<u64>) {
+    if aura.eff_kind == A_FLAG && aura.eff_p1 == 192 && aura.eff_p0 > 0 {
+        clear(ctx, aura.target_guid, aura.eff_p0 as u32);
+    }
     if animal_link(aura) {
         if let Some(animal) = ctx
             .db

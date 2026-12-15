@@ -88,7 +88,9 @@ pub(crate) use wrapping::{check_wrapper, unwrap_gift, wrap_item};
 
 #[cfg(feature = "debug_reducers")]
 pub(crate) use rules::binds_on_equip;
-pub(crate) use rules::{binds_on_grant, is_conjured, is_quest_bonded, merge_amount, EquipStat};
+pub(crate) use rules::{
+    binds_on_grant, credit_money, is_conjured, is_quest_bonded, merge_amount, EquipStat, MAX_MONEY,
+};
 
 pub use rules::weapon_subclass;
 

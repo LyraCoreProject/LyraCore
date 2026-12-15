@@ -1,5 +1,8 @@
 #[path = "spell_groups.rs"]
 mod groups;
+#[cfg(test)]
+#[path = "spell_player_paths.rs"]
+mod player_paths;
 
 use std::collections::BTreeMap;
 
@@ -58,9 +61,9 @@ use lyracore_shared::spell::taxonomy::{
     COMBAT_HIT, COMBAT_PARRY, COMBAT_RANGED_ATTACK_POWER, COMBAT_RANGED_ATTACK_POWER_PCT,
     COMBAT_SPELL_CRIT, COMBAT_THREAT, E_ADD_COMBO, E_ADD_EXTRA_ATTACKS, E_ADD_HONOR, E_BLINK,
     E_CAST_FRIEND_OR_FOE, E_CHARGE, E_CONVERT_RESOURCE, E_CREATE_ITEM, E_DAMAGE, E_DISMISS_PET,
-    E_DISPEL, E_DISTRACT, E_DRAIN_HAPPINESS, E_DRAIN_MANA, E_DUEL, E_ENCHANT_ITEM,
-    E_ENCHANT_ITEM_TEMPORARY, E_ENERGIZE, E_FEED_PET, E_FINISHER_DAMAGE, E_FISH, E_HEAL,
-    E_HEAL_MAX_HEALTH, E_INEBRIATE, E_INTERRUPT, E_JUDGEMENT, E_KNOCK_BACK, E_LEARN_SPELL,
+    E_DISPEL, E_DISTRACT, E_DRAIN_HAPPINESS, E_DRAIN_MANA, E_DUEL, E_ENCHANT_HELD_ITEM,
+    E_ENCHANT_ITEM, E_ENCHANT_ITEM_TEMPORARY, E_ENERGIZE, E_FEED_PET, E_FINISHER_DAMAGE, E_FISH,
+    E_HEAL, E_HEAL_MAX_HEALTH, E_INEBRIATE, E_INTERRUPT, E_JUDGEMENT, E_KNOCK_BACK, E_LEARN_SPELL,
     E_NEXT_SWING, E_OPEN_LOCK, E_PERSISTENT_AREA, E_PICKPOCKET, E_PLACE_TRAP, E_POWER_BURN,
     E_QUEST_COMPLETE, E_RECALL_HOME, E_REPUTATION, E_RESURRECT, E_REVIVE_PET, E_SCRIPTED,
     E_SELF_RESURRECT, E_SEND_EVENT, E_SET_STANCE, E_SKILL, E_SUMMON_CRITTER, E_SUMMON_GUARDIANS,
@@ -587,7 +590,9 @@ fn resolve_instant_params(kind: u8, misc: u32, item_type: i32) -> (i32, u8) {
         | E_SUMMON_POSSESSED | E_SUMMON_HOSTILE => (misc as i32, P_ENTRY),
         E_DUEL | E_SUMMON_OBJECT | E_PLACE_TRAP => (misc as i32, P_GAMEOBJECT_ENTRY),
         E_SELF_RESURRECT => (misc as i32, P_FLAT_MANA),
-        E_ENCHANT_ITEM | E_ENCHANT_ITEM_TEMPORARY => (misc as i32, P_ENCHANT_ID),
+        E_ENCHANT_HELD_ITEM | E_ENCHANT_ITEM | E_ENCHANT_ITEM_TEMPORARY => {
+            (misc as i32, P_ENCHANT_ID)
+        }
         lyracore_shared::spell::taxonomy::E_DISMOUNT
         | E_SEND_EVENT
         | E_KNOCK_BACK
@@ -1759,7 +1764,10 @@ fn resolve_effect_kind(
         aura == AuraMod::ModPowerRegen && s.effect_misc_value[i] == u32::from(power_type::RAGE);
     let (kind, (p0, p0_kind)) = if is_aura_effect(effect_id) || s.effect_aura[i] != 0 {
         // Aura::HandleDummy installs a flat modifier on the mage's ward family.
-        let k = if aura == AuraMod::Dummy && ward_modifier_mask(s.id, i).is_some() {
+        let k = if s.effect_aura[i] == 192 && s.effect_trigger_spell[i] != 0 {
+            // vmangos adds AuraAuraSpell after the last client AuraMod.
+            A_FLAG
+        } else if aura == AuraMod::Dummy && ward_modifier_mask(s.id, i).is_some() {
             A_SPELLMOD_FLAT
         } else if aura == AuraMod::ModShapeshift
             && crate::spell_form::imports_shapeshift(s.effect_misc_value[i])
@@ -1772,7 +1780,7 @@ fn resolve_effect_kind(
         } else if aura == AuraMod::OverrideClassScripts
             && matches!(
                 s.effect_misc_value[i],
-                2388..=2390 | 3736 | 4086 | 4087 | 4235 | 4415 | 4418 | 4533 | 4537 | 4554 | 4555
+                849 | 910..=913 | 2388..=2390 | 3736 | 4086 | 4087 | 4235 | 4415 | 4418 | 4533 | 4537 | 4554 | 4555
             )
         {
             A_FLAG
@@ -1807,7 +1815,9 @@ fn resolve_effect_kind(
                 .entry(format!("{} ({aura:?})", s.effect_aura[i]))
                 .or_default() += 1;
         }
-        let params = if k == A_SPELLMOD_FLAT && aura == AuraMod::Dummy {
+        let params = if k == A_FLAG && s.effect_aura[i] == 192 {
+            (s.effect_trigger_spell[i] as i32, P_SPELL_ID)
+        } else if k == A_SPELLMOD_FLAT && aura == AuraMod::Dummy {
             (SPELLMOD_OP_RESIST_MISS_CHANCE, P_SPELLMOD_OP)
         } else {
             resolve_aura_params(k, aura, s.effect_misc_value[i])
@@ -2350,6 +2360,7 @@ fn kind_name(kind: u8) -> &'static str {
         E_INSTAKILL => "E_INSTAKILL",
         E_SUMMON_POSSESSED => "E_SUMMON_POSSESSED",
         E_ADD_FARSIGHT => "E_ADD_FARSIGHT",
+        E_ENCHANT_HELD_ITEM => "E_ENCHANT_HELD_ITEM",
         E_ENCHANT_ITEM => "E_ENCHANT_ITEM",
         E_ENCHANT_ITEM_TEMPORARY => "E_ENCHANT_ITEM_TEMPORARY",
         E_INEBRIATE => "E_INEBRIATE",
@@ -3255,6 +3266,30 @@ pub(crate) mod tests {
         assert_eq!(
             (effect.kind, effect.p0, effect.p0_kind, effect.target),
             (E_ENCHANT_ITEM, 1887, P_ENCHANT_ID, T_SELF)
+        );
+    }
+
+    #[test]
+    fn held_enchants_keep_the_party_or_self_recipient_and_enchantment() {
+        for (id, implicit, enchant, target) in
+            [(8514, 20, 1783, T_PARTY_AREA), (1054, 1, 1803, T_SELF)]
+        {
+            let e = temporary_enchantment_effect(&format!("UPDATE spell_template SET entry={id}, effect1=92, effectApplyAuraName1=0, effectMiscValue1={enchant}, effectImplicitTargetA1={implicit}, effectImplicitTargetB1=0, effectBasePoints1=-1, effect2=0"));
+            assert_eq!(
+                (e.kind, e.p0, e.p0_kind, e.base_points, e.target),
+                (E_ENCHANT_HELD_ITEM, enchant, P_ENCHANT_ID, 0, target)
+            );
+        }
+    }
+
+    #[test]
+    fn linked_auras_keep_the_child_and_split_damage_keeps_the_school_mask() {
+        let child = temporary_enchantment_effect("UPDATE spell_template SET entry=22812,effect1=6,effectApplyAuraName1=192,effectTriggerSpell1=22839,effectImplicitTargetA1=1,effect2=0");
+        assert_eq!((child.kind, child.p0, child.p1), (A_FLAG, 22839, 192));
+        let split = equip_review_effect(25228, 81, 29, 127, (119, 1, 0));
+        assert_eq!(
+            (split.kind, split.p0, split.p1, split.base_points),
+            (A_FLAG, 127, 81, 30)
         );
     }
 
@@ -5653,6 +5688,23 @@ pub(crate) mod tests {
             .iter()
             .find(|effect| effect.spell_id == spell_id)
             .unwrap()
+    }
+
+    #[test]
+    fn combat_and_spell_bonuses_keep_their_source_and_mask() {
+        for (aura, misc) in [
+            (28, 0),
+            (122, 0),
+            (150, 0),
+            (136, 126),
+            (174, 126),
+            (175, 0),
+            (179, 16),
+            (112, 913),
+        ] {
+            let e = equip_review_effect(11170, aura, 4, misc, (6, 1, 0));
+            assert_eq!((e.kind, e.p0, e.p1), (A_FLAG, misc as i32, aura as i32));
+        }
     }
 
     fn equip_review_effect(

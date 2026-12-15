@@ -18,6 +18,9 @@ fn rogue_beside_wolf(name: &str) -> (Standalone, u64) {
         "debug_spawn_at_feet",
         &["1", &TEST_WOLF_ENTRY.to_string(), "1"],
     );
+    shard.assert_sql(&format!(
+        "UPDATE game_creature_template SET pickpocket_loot_id = 1 WHERE entry = {TEST_WOLF_ENTRY}"
+    ));
     shard.insert_row(
         "game_spell",
         &[
@@ -128,5 +131,5 @@ fn a_pickpocket_keeps_a_quest_item_its_rogue_needs() {
     pickpocket(&shard, wolf);
 
     assert_eq!(loot_rows(&shard, wolf), 1);
-    assert!(lootable(&shard, wolf));
+    assert!(!lootable(&shard, wolf));
 }

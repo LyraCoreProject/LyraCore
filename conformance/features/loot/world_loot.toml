@@ -18,6 +18,9 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/tests/conformance/item_loot.rs", function = "pick_pocket_collects_once_in_stealth_then_leaves_the_body_loot_intact", rung = "durable_module" },
+    { path = "module/src/loot/mod.rs", function = "pockets_draw_up_to_half_each_level_in_silver_tenths", rung = "unit" },
+    { path = "module/src/spell/cast/resolve.rs", function = "pick_pocket_rolls_for_resist_without_a_damage_effect", rung = "unit" },
     { path = "module/src/loot/mod.rs", function = "shared_conditions_wait_for_the_viewer_but_personal_claims_snapshot_at_fill", rung = "unit" },
     { path = "module/tests/conditions.rs", function = "a_conditional_drop_keeps_its_condition_when_one_member_qualifies", rung = "durable_module" },
     { path = "module/tests/conditions.rs", function = "a_conditional_drop_keeps_its_condition_when_all_or_no_members_qualify", rung = "durable_module" },

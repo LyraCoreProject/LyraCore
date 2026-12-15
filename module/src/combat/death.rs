@@ -513,6 +513,10 @@ fn roll_corpse_loot(
     target_guid: u64,
     entitlement: Option<&crate::loot::tag::DeathEntitlement>,
 ) {
+    if target.pickpocketed {
+        crate::native::loot::close_source(ctx, target_guid);
+        target.pickpocketed = false;
+    }
     crate::loot::purge_corpse_residue(ctx, target_guid);
     let Some(entitlement) = entitlement
         .filter(|_| !crate::creatures::breen::unrewarded(ctx, target))

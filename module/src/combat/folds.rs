@@ -1137,13 +1137,14 @@ fn effective_block_value(shield: u32, strength: u32, bonus: i32) -> u32 {
 
 pub(crate) fn defender_block_value(ctx: &ReducerContext, target: &WorldEntity) -> u32 {
     if target.is_player() {
-        effective_block_value(
+        let value = effective_block_value(
             equipped_shield_block(ctx, target),
             crate::modifiers::effective_stat(ctx, target, crate::spell::STAT_STR),
             crate::modifiers::aura_total(ctx, target.guid, |a| {
                 a.eff_kind == crate::spell::A_FLAG && a.eff_p1 == 158
             }),
-        )
+        );
+        (value as f32 * crate::spell::bonuses::flag_multiplier(ctx, target.guid, 150)) as u32
     } else {
         target.level / 2
             + crate::modifiers::effective_stat(ctx, target, crate::spell::STAT_STR) / 20

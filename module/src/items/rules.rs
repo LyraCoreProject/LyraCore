@@ -23,6 +23,14 @@ pub(crate) fn meets_required_honor_rank(character_rank: u32, required_rank: u32)
     character_rank as u8 >= required_rank as u8
 }
 
+// Player::GetMaxMoney for ordinary accounts.
+pub(crate) const MAX_MONEY: u32 = 0x7fff_fffe;
+
+pub(crate) fn credit_money(balance: u32, amount: u32) -> u32 {
+    // Older sales and refunds could put a purse above the cap. A credit must never debit it.
+    balance + amount.min(MAX_MONEY.saturating_sub(balance))
+}
+
 pub(crate) fn sell_value(unit_price: u32, count: u32) -> u32 {
     unit_price.saturating_mul(count)
 }
@@ -322,6 +330,14 @@ pub(crate) fn resolve_equip_slot(
 pub(crate) mod tests {
     use super::*;
     use crate::items::tables::ItemTemplate;
+
+    #[test]
+    fn credits_fill_only_the_remaining_purse_space() {
+        assert_eq!(credit_money(100, 15), 115);
+        assert_eq!(credit_money(MAX_MONEY - 5, u32::MAX), MAX_MONEY);
+        assert_eq!(credit_money(MAX_MONEY, 1), MAX_MONEY);
+        assert_eq!(credit_money(u32::MAX, 1), u32::MAX);
+    }
 
     #[test]
     fn pickup_and_quest_bonding_bind_on_grant_and_quest_item1_binds_nothing() {
