@@ -674,6 +674,7 @@ fn open_world_session(
         cinematic_active,
         next_save_micros: super::save::first(ctx),
         invisibility_rank: None,
+        ack_due_micros: u64::MAX,
     });
 }
 

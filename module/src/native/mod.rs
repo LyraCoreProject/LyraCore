@@ -418,6 +418,7 @@ mod proof {
 }
 
 #[table(accessor = game_native_player,
+    index(accessor = by_ack, btree(columns = [ack_due_micros])),
     index(accessor = by_save, btree(columns = [next_save_micros])),
     index(accessor = by_open_loot, btree(columns = [open_loot])),
     index(accessor = by_zone, btree(columns = [zone_id]))
@@ -462,6 +463,9 @@ pub struct NativePlayer {
     pub next_save_micros: i64,
     #[default(None::<u8>)]
     pub invisibility_rank: Option<u8>,
+    // Recalculate pre-upgrade sessions on the first pass. Idle sessions use MAX.
+    #[default(0u64)]
+    pub ack_due_micros: u64,
 }
 
 pub(crate) fn group_event(
