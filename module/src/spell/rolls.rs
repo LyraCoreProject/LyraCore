@@ -221,6 +221,28 @@ mod tests {
     }
 
     #[test]
+    fn magic_miss_diverges_after_two_levels_and_caps_before_resistance() {
+        // SpellCaster.cpp:797-876, creature and player miss bands in basis points.
+        for (target, creature, player) in [
+            (1, 100, 100),
+            (27, 100, 100),
+            (28, 200, 200),
+            (30, 400, 400),
+            (31, 500, 500),
+            (32, 600, 600),
+            (33, 1700, 1300),
+            (38, 7200, 4800),
+            (39, 7800, 5500),
+            (42, 7800, 7600),
+            (43, 7800, 7800),
+        ] {
+            assert_eq!(magic_miss_bp(30, target, false, 0.0), creature);
+            assert_eq!(magic_miss_bp(30, target, true, 0.0), player);
+        }
+        assert_eq!(magic_miss_bp(30, 43, false, 0.5), 8900);
+    }
+
+    #[test]
     fn inclusive_magic_hit_rolls_have_the_source_interval_widths() {
         for (level, landed) in [(60, 9601), (63, 8301)] {
             let miss = magic_miss_bp(60, level, false, 0.0);
@@ -237,6 +259,28 @@ mod tests {
         assert_eq!(magic_miss_bp(60, 1, false, 0.0), 100);
         assert_eq!(magic_miss_bp(1, 60, false, 0.0), 7800);
         assert_eq!(magic_miss_bp(60, 63, false, 0.5), 5850);
+    }
+
+    #[test]
+    fn spell_crit_scales_with_caster_level_and_class_at_fixed_intellect() {
+        // Unit.cpp:2597-2641,5240-5250. Magic crit has no victim level adjustment.
+        for (class, low, high) in [
+            (1, 12.5, 0.208333),
+            (2, 11.806355, 6.024716),
+            (5, 14.490738, 5.080417),
+            (7, 13.694345, 5.640487),
+            (8, 11.806355, 6.024716),
+            (9, 13.493532, 5.246116),
+            (11, 12.799697, 5.419951),
+        ] {
+            for (level, expected) in [(1, low), (60, high)] {
+                let chance = intellect_crit_chance(Some(class), 125, level);
+                assert!(
+                    (chance - expected).abs() < 1e-6,
+                    "class {class}, level {level}"
+                );
+            }
+        }
     }
 
     #[test]
