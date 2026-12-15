@@ -188,6 +188,8 @@ pub struct PlayerFieldBytes {
     /// vmangos `Unit::SetPet` sets PLAYER_FIELD_BYTE_CONTROLLING_PET while a pet is out.
     pub controlling_pet: bool,
     pub track_stealthed: bool,
+    /// Visibility flags in byte 1 of PLAYER_FIELD_BYTES2, next to rank progress.
+    pub aura_flags: u8,
     pub release_timer: bool,
     pub logging_out: bool,
     pub combo_points: u8,

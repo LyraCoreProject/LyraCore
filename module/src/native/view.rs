@@ -101,10 +101,11 @@ pub(super) fn player_flags(ctx: &ReducerContext, unit: &WorldEntity) -> u32 {
             .and_then(|member| ctx.db.game_group().group_id().find(member.group_id))
             .is_some_and(|group| group.leader_guid == unit.guid)
     };
+    let flags = unit.player_flags | super::aura::fields::ghost(ctx, unit.guid);
     if leads {
-        unit.player_flags | GROUP_LEADER
+        flags | GROUP_LEADER
     } else {
-        unit.player_flags & !GROUP_LEADER
+        flags & !GROUP_LEADER
     }
 }
 
@@ -148,6 +149,13 @@ pub(super) fn entity(ctx: &ReducerContext, e: &WorldEntity) -> codec::EntityView
     // A CREATE carries where the unit is drawn; the spline Relay then sends the rest of its leg.
     let at = crate::world::position(ctx, e);
     let (charm_guid, charmer_guid, owner_guid) = crate::spell::charm::create_fields(ctx, e);
+    let rows = ctx
+        .db
+        .game_aura()
+        .by_target()
+        .filter(e.guid)
+        .collect::<Vec<_>>();
+    let fields = super::aura::fields::Fields::read(ctx, e, &rows);
     codec::EntityView {
         guid: e.guid,
         map_id: e.map_id,
@@ -179,10 +187,8 @@ pub(super) fn entity(ctx: &ReducerContext, e: &WorldEntity) -> codec::EntityView
         },
         type_mask: e.type_mask,
         entry: e.entry,
-        scale_x: e.scale_x,
-        cast_speed: Some(crate::modifiers::cast_speed_multiplier(
-            crate::modifiers::cast_speed_percents(ctx, e.guid),
-        )),
+        scale_x: e.scale_x * fields.scale,
+        cast_speed: Some(fields.speed),
         health: e.health,
         max_health: e.max_health,
         power: e.power,
@@ -202,12 +208,12 @@ pub(super) fn entity(ctx: &ReducerContext, e: &WorldEntity) -> codec::EntityView
         unit_bytes_0: e.unit_bytes_0,
         display_id: e.display_id,
         native_display_id: e.native_display_id,
-        unit_flags: e.unit_flags,
-        aura_state: e.aura_state,
+        unit_flags: e.unit_flags | fields.flags,
+        aura_state: e.aura_state | fields.state,
         mount_display_id: e.mount_display_id,
         base_attack_time_ms: main_hand_swing_ms,
         offhand_attack_time_ms: e.is_player().then_some(off_hand_swing_ms),
-        dynamic_flags: e.dynamic_flags,
+        dynamic_flags: e.dynamic_flags | super::aura::fields::dynamic(rows.iter().cloned(), e.guid),
         player_bytes: e.player_bytes,
         player_bytes_2: e.player_bytes_2,
         player_bytes_3: e.player_bytes_3,
@@ -216,7 +222,7 @@ pub(super) fn entity(ctx: &ReducerContext, e: &WorldEntity) -> codec::EntityView
         rested_xp: character.as_ref().map_or(0, |c| c.rested_xp),
         next_level_xp: e.next_level_xp,
         money: e.money,
-        unit_bytes_1: e.unit_bytes_1,
+        unit_bytes_1: e.unit_bytes_1 | fields.bytes,
         unit_bytes_2: e.unit_bytes_2,
         strength: e.strength,
         agility: e.agility,
@@ -245,13 +251,7 @@ pub(super) fn entity(ctx: &ReducerContext, e: &WorldEntity) -> codec::EntityView
         guild_id: guild.as_ref().map_or(0, |g| g.guild_id),
         guild_rank: guild.as_ref().map_or(0, |g| g.rank_id),
         spline: None,
-        auras: super::aura::client_slots(
-            &ctx.db
-                .game_aura()
-                .by_target()
-                .filter(e.guid)
-                .collect::<Vec<_>>(),
-        ),
+        auras: super::aura::client_slots(&rows),
         virtual_items: if e.is_player() {
             Default::default()
         } else {

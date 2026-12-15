@@ -218,7 +218,7 @@ pub(crate) fn landed(ctx: &ReducerContext, charm: &Charm, unit: &WorldEntity) {
         unit.guid,
         charmer_guid,
         unit.faction_template,
-        unit.unit_flags,
+        unit.unit_flags | super::aura::fields::held(ctx, unit).flags,
     );
     super::visibility::broadcast(ctx, unit.guid, opcode, body, false);
     let (opcode, body) = codec::build_charm_values(charmer_guid, unit.guid);
@@ -285,8 +285,12 @@ pub(crate) fn lifted(ctx: &ReducerContext, charm: &Charm, unit: Option<&WorldEnt
     let Some(unit) = unit else {
         return;
     };
-    let (opcode, body) =
-        codec::build_charmed_values(unit.guid, 0, unit.faction_template, unit.unit_flags);
+    let (opcode, body) = codec::build_charmed_values(
+        unit.guid,
+        0,
+        unit.faction_template,
+        unit.unit_flags | super::aura::fields::held(ctx, unit).flags,
+    );
     super::visibility::broadcast(ctx, unit.guid, opcode, body, false);
     if unit.is_player() {
         let steers = !crate::spell::is_fleeing_or_confused(ctx, unit.guid);

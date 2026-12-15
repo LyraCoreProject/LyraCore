@@ -15,7 +15,7 @@ mod scripted_effect;
 mod targeting;
 
 pub(crate) use impact::land_spell_impact;
-pub(crate) use judgement::refresh_on_melee_damage;
+pub(crate) use judgement::{is_seal, refresh_on_melee_damage};
 pub(crate) use resolve::resolve_cast;
 pub(crate) use resolve::{
     apply_item_auras, apply_spell_auras, apply_spell_auras_with_amount, begin_cast,

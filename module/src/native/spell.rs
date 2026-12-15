@@ -126,6 +126,11 @@ fn casting_selection(victim: u64, target: u64, effect: u8, flags: u32) -> u64 {
 /// casts. Keep the AI victim and spell recipients independent of this display.
 pub(super) fn visible_target(ctx: &ReducerContext, unit: &crate::WorldEntity) -> u64 {
     use crate::{game_creature_template, game_spell_effect};
+    if unit.unit_flags & lyracore_shared::constants::unit_flags::TAXI_FLIGHT == 0
+        && crate::spell::holds_stun_aura(ctx, unit.guid)
+    {
+        return 0;
+    }
     if unit.is_player() {
         use crate::game_melee_attack;
         let attack = ctx.db.game_melee_attack().attacker_guid().find(unit.guid);
