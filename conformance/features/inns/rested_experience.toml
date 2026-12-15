@@ -31,3 +31,9 @@ description = "Offline rest uses elapsed microseconds instead of subtracting the
 path = "module/src/xp.rs"
 symbol = "accrue_rested_on_login"
 evidence = "vmangos d9173eca Player.cpp 14685, 14884, 14960, 16451"
+
+[[known_gaps]]
+description = "A world port awards offline rest for time spent handing off an active session between shards."
+path = "module/src/character.rs"
+symbol = "WorldEntry::WorldPort"
+evidence = "vmangos d9173eca Player.cpp Player::LoadFromDB 14960 and Player::ComputeRest 8229"
