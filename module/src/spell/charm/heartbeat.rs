@@ -77,7 +77,7 @@ pub(super) fn at_landing(
     let target_level = crate::skill::level_for_opponent(ctx, unit, caster.level);
     let resistance = if spell.cast_flags & CAST_FLAG_BINARY != 0 {
         rolls::resistance_chance(
-            crate::modifiers::resistance_bonus(ctx, unit.guid, spell.school_mask),
+            crate::modifiers::resistance_bonus(ctx, unit, spell.school_mask),
             caster.level,
             caster_level,
             target_level,

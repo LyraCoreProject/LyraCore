@@ -111,7 +111,7 @@ pub(crate) fn spell_misses(
             crate::spell::resist::resistance_against(
                 ctx,
                 caster_guid,
-                target_guid,
+                target.as_ref(),
                 spell.school_mask,
             ),
             level,
