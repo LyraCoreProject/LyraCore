@@ -2884,18 +2884,6 @@ path = "module/tests/threat_victim_margin.rs"
 function = "direct_threat_does_not_restore_a_dead_caster_to_the_threat_list_at_impact"
 rung = "durable_module"
 
-[[known_gaps]]
-description = "Stealth hides a unit but omits the creep and owner stealth flags and leaves hostile casts preparing against it. Cancelling Rogue Stealth also leaves Vanish active."
-path = "module/src/spell/control.rs"
-symbol = "flag_effect_changed"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellAuras.cpp"
-
-[[known_gaps]]
-description = "Anger Management starts restoring rage at three seconds. ModPowerRegen waits five seconds before its first tick and then ticks every three seconds."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "first_tick_micros"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellAuras.cpp"
-
 [[tests]]
 path = "module/tests/spell_hit_stealth.rs"
 function = "stealth_interrupts_a_preparing_enemy_unless_that_enemy_has_marked_the_rogue"
@@ -2922,51 +2910,15 @@ path = "module/tests/spell_hit_stealth.rs"
 function = "prowl_qualifies_for_a_stealth_opener_and_ends_when_it_hits"
 rung = "durable_module"
 
-[[known_gaps]]
-description = "Blessing of Light and Greater Blessing of Light (four spells) store both dummy amounts but Holy Light and Flash of Light do not read them from the recipient."
-path = "module/src/spell/bonuses.rs"
-symbol = "healing_taken"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Entities/Unit.cpp"
-
-[[known_gaps]]
-description = "All six Flash of Light ranks collapse the heal from spell 19993 but keep the wrapper's zero coefficient, losing the benefit of healing power."
-path = "importer/src/spell.rs"
-symbol = "spell_bonus_coefficient"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp"
-
 [[tests]]
 path = "module/tests/spell_damage_done.rs"
 function = "blessing_of_light_selects_the_recipient_bonus_before_the_heal_coefficient"
 rung = "durable_module"
 
-[[known_gaps]]
-description = "All 112 player mount spells import aura 78's creature entry as a display ID. The 101 distinct entries all differ from the mount models. Brown Horse 458 should show model 2404 from creature 284."
-path = "module/src/mount.rs"
-symbol = "recompute_mount"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellAuras.cpp"
-
 [[tests]]
 path = "module/tests/mount.rs"
 function = "reins_resolve_the_mount_creature_to_its_model_on_cast_and_rebuild"
 rung = "durable_module"
-
-[[known_gaps]]
-description = "Transform always picks the first model for 13 player spells with weighted creature variants, including Polymorph, Discombobulate and disguises. Illusion 8324 has no creature template and misses the reference placeholder display."
-path = "module/src/spell/presentation.rs"
-symbol = "transform_model"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellAuras.cpp"
-
-[[known_gaps]]
-description = "The Charge name override converts the six boar Charge training spells from pet learn effects to movement toward an enemy."
-path = "importer/src/spell_overrides.rs"
-symbol = "NAMED_SPELLS"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp"
-
-[[known_gaps]]
-description = "Distract ignores hostile players and reports creatures that refused distraction as successful in the execute log."
-path = "module/src/creatures/distraction.rs"
-symbol = "distract"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp"
 
 [[tests]]
 path = "module/tests/ghost.rs"
