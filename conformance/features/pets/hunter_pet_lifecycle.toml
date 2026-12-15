@@ -260,3 +260,9 @@ description = "Logout loses the current permanent summoned pet."
 path = "module/src/character.rs"
 symbol = "finish_logout"
 evidence = "vmangos d9173eca WorldSession.cpp:782 saves the current pet and CharacterHandler.cpp:655 loads it. Pet.cpp:191-202 excludes temporary summons."
+
+[[known_gaps]]
+description = "A returning permanent summon loses its saved auras during a world port."
+path = "module/src/battleground/battle.rs"
+symbol = "port_pet"
+evidence = "vmangos d9173eca Pet.cpp:480-488,1691-1779 saves and restores auras for current summoned pets."
