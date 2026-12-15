@@ -2111,6 +2111,10 @@ fn resolve_effect_target(s: &Spell, i: usize, kind: u8, header: &SpellHeader) ->
     let channeled = header.channeled;
     let target_a = s.implicit_target_a[i];
     let target_b = s.implicit_target_b[i];
+    // CheckItems uses the caster as product recipient when implicit B names it.
+    if kind == E_CREATE_ITEM && target_b == 1 {
+        return T_SELF;
+    }
     // The next segment must fire once even when the preceding area hit no units.
     if kind == E_TRIGGER
         && i == 1
@@ -3409,6 +3413,12 @@ pub(crate) mod tests {
             let e = temporary_enchantment_effect(&format!("UPDATE spell_template SET entry={id}, effect1=63, effectImplicitTargetA1={a},effectImplicitTargetB1={b},effect2=0"));
             assert_eq!((e.kind, e.target), (E_THREAT, T_SCRIPTED));
         }
+    }
+
+    #[test]
+    fn create_item_uses_the_caster_when_target_b_names_it() {
+        let e=temporary_enchantment_effect("UPDATE spell_template SET effect1=24,effectItemType1=5184,effectImplicitTargetA1=21,effectImplicitTargetB1=1,effect2=0");
+        assert_eq!((e.kind, e.target), (E_CREATE_ITEM, T_SELF));
     }
 
     #[test]

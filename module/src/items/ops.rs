@@ -957,6 +957,9 @@ fn cast_first_item_spell(
             | R::NoPath
             | R::TargetIsPlayer
             | R::RequiresSpellFocus
+            | R::CannotDisenchant
+            | R::DamageImmune
+            | R::ChestInUse
             | R::AuraBounced
             | R::EquippedItem
             | R::EquippedItemClass
