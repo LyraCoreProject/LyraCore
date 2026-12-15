@@ -172,42 +172,119 @@ fn a_temporary_rockbiter_enchant_grants_both_effects_and_expires_without_removin
     let mut s = Standalone::start("rockbiter-enchant");
     let wolf = stage(&mut s);
     // Death's Embrace has one unmapped attack power effect and one flat dodge stat.
-    buff(&s,24153,0,1,&[(A_MOD_COMBAT,28,i32::from(COMBAT_ATTACK_POWER),P_COMBAT_FIELD),
-        (A_MOD_COMBAT,100,i32::from(COMBAT_DODGE),P_COMBAT_FIELD)]);
-    buff(&s,15567,0x14,1,&[(A_MOD_COMBAT,58,i32::from(COMBAT_ATTACK_POWER),P_COMBAT_FIELD),
-        (A_PROC_TRIGGER,0,0,P_NONE)]);
+    buff(
+        &s,
+        24153,
+        0,
+        1,
+        &[
+            (
+                A_MOD_COMBAT,
+                28,
+                i32::from(COMBAT_ATTACK_POWER),
+                P_COMBAT_FIELD,
+            ),
+            (A_MOD_COMBAT, 100, i32::from(COMBAT_DODGE), P_COMBAT_FIELD),
+        ],
+    );
+    buff(
+        &s,
+        15567,
+        0x14,
+        1,
+        &[
+            (
+                A_MOD_COMBAT,
+                58,
+                i32::from(COMBAT_ATTACK_POWER),
+                P_COMBAT_FIELD,
+            ),
+            (A_PROC_TRIGGER, 0, 0, P_NONE),
+        ],
+    );
     for (enchant, spell, kind, index, amount) in [
-        (2585u32,24153,UNKNOWN,0u8,28),(2585,24153,DODGE,8,100),
-        (6,15567,UNKNOWN,0,58),(6,15567,UNKNOWN,8,0)] {
-        s.insert_row("game_item_enchantment",&[
-            ("id",&((u64::from(enchant)<<8)+u64::from(index))),("enchant_id",&enchant),
-            ("effect_index",&index),("kind",&kind),("amount",&amount),("spell_id",&spell)]);
+        (2585u32, 24153, UNKNOWN, 0u8, 28),
+        (2585, 24153, DODGE, 8, 100),
+        (6, 15567, UNKNOWN, 0, 58),
+        (6, 15567, UNKNOWN, 8, 0),
+    ] {
+        s.insert_row(
+            "game_item_enchantment",
+            &[
+                ("id", &((u64::from(enchant) << 8) + u64::from(index))),
+                ("enchant_id", &enchant),
+                ("effect_index", &index),
+                ("kind", &kind),
+                ("amount", &amount),
+                ("spell_id", &spell),
+            ],
+        );
     }
-    for id in [15567,24153] {
-        set_spell(&s,id,"attributes = 128, duration_index = 21, family_name = 11");
-        s.assert_sql(&format!("UPDATE game_spell_effect SET equip_supported = true WHERE spell_id = {id}"));
+    for id in [15567, 24153] {
+        set_spell(
+            &s,
+            id,
+            "attributes = 128, duration_index = 21, family_name = 11",
+        );
+        s.assert_sql(&format!(
+            "UPDATE game_spell_effect SET equip_supported = true WHERE spell_id = {id}"
+        ));
     }
     s.assert_sql("UPDATE game_spell_effect SET trigger_spell = 20865 WHERE spell_id = 15567 AND effect_index = 1");
-    effect_spell(&s,20865,(E_SCRIPTED,T_TARGET_ENEMY,0,P_RAW),"family_name = 11, visual_id = 0");
+    effect_spell(
+        &s,
+        20865,
+        (E_SCRIPTED, T_TARGET_ENEMY, 0, P_RAW),
+        "family_name = 11, visual_id = 0",
+    );
     s.assert_sql("UPDATE game_spell_effect SET base_points = 10, p_1 = 77 WHERE spell_id = 20865");
-    effect_spell(&s,8017,(E_ENCHANT_HELD_ITEM,T_SELF,6,P_ENCHANT_ID),"school_mask = 8");
+    effect_spell(
+        &s,
+        8017,
+        (E_ENCHANT_HELD_ITEM, T_SELF, 6, P_ENCHANT_ID),
+        "school_mask = 8",
+    );
     s.assert_sql("UPDATE game_spell_effect SET base_points = 3 WHERE spell_id = 8017");
-    s.assert_sql(&format!("UPDATE game_item_template SET delay_ms = 2000 WHERE entry = {FIXTURE_BLADE}"));
+    if s.query_rows(&format!(
+        "SELECT entry FROM game_item_template WHERE entry = {FIXTURE_BLADE}"
+    ))
+    .is_empty()
+    {
+        s.insert_row(
+            "game_item_template",
+            &[
+                ("entry", &FIXTURE_BLADE),
+                ("name", &"Rockbiter fixture"),
+                ("class", &2u8),
+                ("delay_ms", &2000u32),
+            ],
+        );
+    } else {
+        s.assert_sql(&format!(
+            "UPDATE game_item_template SET delay_ms = 2000 WHERE entry = {FIXTURE_BLADE}"
+        ));
+    }
     s.assert_sql(&format!("UPDATE game_item_instance SET enchant_id = 2585 WHERE owner_guid = 1 AND entry = {FIXTURE_BLADE}"));
     strike(&s);
-    let auras=|id:u32| s.query_rows(&format!("SELECT amount,eff_p_1 FROM game_aura WHERE target_guid = 1 AND spell_id = {id}"));
-    cast(&s,8017,PLAYER);
+    let auras = |id: u32| {
+        s.query_rows(&format!(
+            "SELECT amount,eff_p1 FROM game_aura WHERE target_guid = 1 AND spell_id = {id}"
+        ))
+    };
+    cast(&s, 8017, PLAYER);
     let rows = auras(15567);
-    assert_eq!(rows.len(),2);
-    assert!(rows.iter().any(|row|row["amount"]=="58"));
-    assert!(rows.iter().any(|row|row["eff_p_1"]=="20865"));
-    assert_eq!(auras(24153).len(),1);
+    assert_eq!(rows.len(), 2);
+    assert!(rows.iter().any(|row| row["amount"] == "58"));
+    assert!(rows.iter().any(|row| row["eff_p1"] == "20865"));
+    assert_eq!(auras(24153).len(), 1);
     assert_eq!(auras(24153)[0]["amount"], "28");
-    cast(&s,COSTLY_BOLT,wolf);
-    let damage = WOLF_HEALTH-health(&s,wolf);
-    let threat=s.query_rows(&format!("SELECT threat FROM game_threat WHERE creature_guid = {wolf} AND source_guid = 1"));
-    assert_eq!(threat[0]["threat"],(damage+20).to_string());
-    s.assert_call("debug_advance_roll_batch",&["60"]);
+    cast(&s, COSTLY_BOLT, wolf);
+    let damage = WOLF_HEALTH - health(&s, wolf);
+    let threat = s.query_rows(&format!(
+        "SELECT threat FROM game_threat WHERE creature_guid = {wolf} AND source_guid = 1"
+    ));
+    assert_eq!(threat[0]["threat"], (damage + 20).to_string());
+    s.assert_call("debug_advance_roll_batch", &["60"]);
     assert!(auras(15567).is_empty());
-    assert_eq!(auras(24153).len(),1);
+    assert_eq!(auras(24153).len(), 1);
 }
