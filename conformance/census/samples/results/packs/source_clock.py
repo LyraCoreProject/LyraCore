@@ -1,7 +1,7 @@
 """Per-trace timing checks. Callers must bind actions and establish eligibility first."""
 
 
-def immediate(request, response, *, order_ok, eligible=None, skipped=False):
+def immediate(request, response, *, order_ok, eligible=None, update_ms=None, skipped=False):
     """All timestamps are milliseconds from the same clock.
 
     eligible is the first independently established processing opportunity.
@@ -9,10 +9,16 @@ def immediate(request, response, *, order_ok, eligible=None, skipped=False):
     """
     if response is None:
         return "missing"
+    if request is None:
+        return "unchecked anchor"
     if not order_ok or skipped or response < request:
         return "order"
     if eligible is None:
-        return "clear" if response - request <= 100 else "unchecked opportunity"
+        if response - request <= 100:
+            return "clear"
+        if update_ms is not None and response - request <= update_ms + 100:
+            return "clear"
+        return "unchecked opportunity"
     if not request <= eligible <= response:
         return "order"
     return "clear" if response - eligible <= 100 else "late"
@@ -45,6 +51,9 @@ def deadline(anchor, observed, duration, *, update_ms, credits_previous=False, f
 
 def controls():
     assert immediate(0, 201, order_ok=True) == "unchecked opportunity"
+    assert immediate(None, 1, order_ok=True) == "unchecked anchor"
+    assert immediate(0, 200, order_ok=True, update_ms=100) == "clear"
+    assert immediate(0, 201, order_ok=True, update_ms=100) == "unchecked opportunity"
     assert immediate(0, 201, order_ok=True, eligible=101) == "clear"
     assert immediate(0, 201, order_ok=True, eligible=100) == "late"
     assert immediate(0, 10, order_ok=False) == "order"
