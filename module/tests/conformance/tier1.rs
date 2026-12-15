@@ -307,6 +307,11 @@ fn run_multi_scenario(
                 super::taxi_route::seed_passenger_history(&shard, guid);
             }
         })?;
+    if id == "taxi_single_hop__late_observer" {
+        // The recorded client round trip spans 200 ms of server time between
+        // landing and the actor's ACK. Virtual time stands still during sends.
+        transport.teleport_ack_delay = Duration::from_millis(200);
+    }
     let now = virtual_start / 1_000;
     let observations = runner::run_multi_on(golden.scenario(), &mut transport)?;
     let comparison = compare::compare_multi_observations(

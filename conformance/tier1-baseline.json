@@ -1366,21 +1366,7 @@
       "behavior": "taxi_single_hop",
       "harness_revision": "dc846e1489e94487084000d8e893c35abc3118c4",
       "scenario_sha256": "8be2dd91517ff0a34ad814b1e68ba2ea548fa0bd224ef22bd211759a6dcb1473",
-      "rule": [
-        {
-          "rule": "viewer_teleport_clock",
-          "character": "viewer",
-          "checkpoint": "flight",
-          "stream": {
-            "kind": "broadcast",
-            "id": "teleport"
-          },
-          "opcode": 197,
-          "field_path": [
-            "timestamp"
-          ]
-        }
-      ],
+      "rule": [],
       "data": [
         {
           "rule": "zone_world_state_catalogue",
