@@ -56,6 +56,8 @@ pub struct ScriptObject {
     pub owner_group: u64,
     #[default(0u32)]
     pub created_by_spell: u32,
+    #[default(0u32)]
+    pub caster_level: u32,
 }
 
 #[table(accessor = game_script_object_flags)]
@@ -279,7 +281,17 @@ pub(crate) fn is_summon(guid: u64) -> bool {
     banded_local_id(SCRIPT_BAND, guid).is_some()
 }
 
-pub(crate) fn creator(ctx: &ReducerContext, guid: u64) -> u64 {
+/// The level is captured when the spell takes effect, including for a late viewer.
+pub(crate) fn spell_fields(ctx: &ReducerContext, guid: u64) -> (u64, u32) {
+    if let Some(id) = banded_local_id(super::RITUAL_BAND, guid) {
+        use crate::summoning_ritual::game_summoning_ritual;
+        return ctx
+            .db
+            .game_summoning_ritual()
+            .id()
+            .find(id)
+            .map_or((0, 0), |r| (r.owner_guid, r.caster_level));
+    }
     if let Some(id) = banded_local_id(super::HUNTER_TRAP_BAND, guid) {
         use crate::hunter_trap::game_hunter_trap;
         return ctx
@@ -287,19 +299,25 @@ pub(crate) fn creator(ctx: &ReducerContext, guid: u64) -> u64 {
             .game_hunter_trap()
             .id()
             .find(id)
-            .map_or(0, |trap| trap.owner_guid);
+            .map_or((0, 0), |r| (r.owner_guid, r.caster_level));
     }
     if !is_summon(guid) {
-        return 0;
+        return (0, 0);
     }
     ctx.db
         .game_script_object()
         .guid()
         .find(guid)
-        // An object summoner tracks its replacement for cleanup but cannot be
-        // the unit in GAMEOBJECT_CREATED_BY (WorldObject::SummonGameObject).
         .filter(|row| !is_gameobject_guid(row.owner_guid))
-        .map_or(0, |row| row.owner_guid)
+        .map_or((0, 0), |r| (r.owner_guid, r.caster_level))
+}
+
+pub(crate) fn creator(ctx: &ReducerContext, guid: u64) -> u64 {
+    // Ritual participation has its own ownership rules.
+    if banded_local_id(super::RITUAL_BAND, guid).is_some() {
+        return 0;
+    }
+    spell_fields(ctx, guid).0
 }
 
 fn party_access(
@@ -560,8 +578,27 @@ impl ObjectSummon {
         } else {
             0
         };
+        let caster_level = if owner_guid != 0
+            && (created_by_spell != 0
+                || ctx
+                    .db
+                    .game_gameobject_template()
+                    .entry()
+                    .find(self.entry)
+                    .is_some_and(|t| {
+                        matches!(t.type_id, go_type::FISHING_NODE | go_type::SPELLCASTER)
+                    })) {
+            ctx.db
+                .game_world_entity()
+                .guid()
+                .find(owner_guid)
+                .map_or(0, |owner| owner.level)
+        } else {
+            0
+        };
         let objects = ctx.db.game_script_object();
         let mut row = objects.insert(ScriptObject {
+            caster_level,
             owner_group,
             id: 0,
             created_by_spell,

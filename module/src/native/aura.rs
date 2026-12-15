@@ -1,3 +1,5 @@
+pub(super) mod fields;
+
 use lyracore_protocol::{
     codec,
     messages::vanilla::{
@@ -677,15 +679,15 @@ pub(super) fn tracks_hidden(aura: &Aura) -> bool {
 
 fn relay(ctx: &ReducerContext, unit_guid: u64, change: &UnitChange) {
     let auras: Vec<_> = ctx.db.game_aura().by_target().filter(unit_guid).collect();
+    let before = change.before(&auras);
+    fields::relay(ctx, unit_guid, &before, &auras, &change.rows);
     if change.visible {
-        if let Some(packet) = sync(unit_guid, &change.before(&auras), &auras) {
+        if let Some(packet) = sync(unit_guid, &before, &auras) {
             super::visibility::broadcast(ctx, unit_guid, packet.opcode, packet.body, false);
         }
     }
     let changed: Vec<&Aura> = change.rows.iter().collect();
-    crate::spell::charm::control_auras_changed(ctx, unit_guid, &auras, &changed, || {
-        change.before(&auras)
-    });
+    crate::spell::charm::control_auras_changed(ctx, unit_guid, &auras, &changed, || before.clone());
     // A player's observers learn changes from the acknowledgement. A fresh CREATE
     // still replays current speeds through seen().
     if lyracore_shared::guid::is_unit(unit_guid) {
@@ -713,7 +715,7 @@ fn relay(ctx: &ReducerContext, unit_guid: u64, change: &UnitChange) {
         return;
     }
     if changed.iter().any(|a| tracks_hidden(a))
-        && change.before(&auras).iter().any(tracks_hidden) != auras.iter().any(tracks_hidden)
+        && before.iter().any(tracks_hidden) != auras.iter().any(tracks_hidden)
     {
         super::logout::show_player_field_bytes(ctx, unit_guid);
     }
@@ -753,7 +755,7 @@ fn relay(ctx: &ReducerContext, unit_guid: u64, change: &UnitChange) {
         .iter()
         .any(|aura| crate::modifiers::moves_armor(aura, &auras))
     {
-        packets.extend(armor_change(ctx, unit_guid, &change.before(&auras), &auras));
+        packets.extend(armor_change(ctx, unit_guid, &before, &auras));
     }
     super::send_packets_to_character(ctx, unit_guid, packets);
 }
@@ -835,7 +837,7 @@ mod tests {
         }
     }
 
-    fn row(effect_id: u64, stacks: u8, proc_charges: u8) -> Aura {
+    pub(super) fn row(effect_id: u64, stacks: u8, proc_charges: u8) -> Aura {
         Aura {
             id: effect_id,
             target_guid: 42,

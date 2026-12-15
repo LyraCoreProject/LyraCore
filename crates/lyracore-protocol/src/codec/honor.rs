@@ -72,7 +72,13 @@ fn set_honor(fields: &mut UpdateMaskValues, honor: &HonorView, bytes: PlayerFiel
             honor.last_week_honor,
         )
         .set_u32(idx::PLAYER_FIELD_LAST_WEEK_RANK, honor.last_week_standing)
-        .set_bytes(idx::PLAYER_FIELD_BYTES2, honor.rank_progress, 0, 0, 0);
+        .set_bytes(
+            idx::PLAYER_FIELD_BYTES2,
+            honor.rank_progress,
+            bytes.aura_flags,
+            0,
+            0,
+        );
 }
 
 /// The owner-only honor fields share a word with the current flags and combo points.
@@ -202,5 +208,15 @@ mod tests {
         expected.push(127);
         assert_eq!(body.len(), 50);
         assert_eq!(body, expected);
+    }
+
+    #[test]
+    fn honor_updates_preserve_stealth_glow_and_detect_amore() {
+        let bytes = PlayerFieldBytes {
+            aura_flags: 0x61,
+            ..Default::default()
+        };
+        let update = sent_raw(&build_honor_values(9, &honor(), bytes));
+        assert_eq!(update.field(1260), Some(0x617f));
     }
 }

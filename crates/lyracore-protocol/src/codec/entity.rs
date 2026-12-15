@@ -464,6 +464,9 @@ fn build_unit_create_object(
         fields.set_u32(idx::UNIT_NPC_EMOTESTATE, entity.emote_state);
     }
     let object_kind = if is_player {
+        if entity.dynamic_flags != 0 {
+            fields.set_u32(idx::UNIT_DYNAMIC_FLAGS, entity.dynamic_flags);
+        }
         set_character_fields(&mut fields, entity, is_self, inventory, learned_skills);
         ObjectKind::Player
     } else {
@@ -697,6 +700,27 @@ pub(super) fn build_self_create_with_slots(
             .set_u32(field + 2, quest.timer);
     }
     Ok(create)
+}
+
+/// Build 5875 UF_FLAG_SPECIAL_INFO excludes the owner's buff breakdown.
+pub fn empathy_fields(main: [f32; 2], off: [f32; 2], defence: &DefenceView) -> UpdateMaskValues {
+    let mut fields = UpdateMaskValues::new();
+    fields
+        .set_f32(idx::UNIT_MINDAMAGE, main[0])
+        .set_f32(idx::UNIT_MAXDAMAGE, main[1])
+        .set_f32(idx::UNIT_MINOFFHANDDAMAGE, off[0])
+        .set_f32(idx::UNIT_MAXOFFHANDDAMAGE, off[1])
+        .set_u32(idx::UNIT_RESISTANCES, defence.armor);
+    for (offset, &resistance) in (1..).zip(&defence.magic_resistances) {
+        fields.set_u32(idx::UNIT_RESISTANCES + offset, resistance);
+    }
+    fields
+}
+
+pub fn set_create_empathy(create: &mut ObjectCreate, fields: &UpdateMaskValues) {
+    for (key, value) in fields.iter() {
+        create.fields_mut().set_u32(key, value);
+    }
 }
 
 pub fn set_summon_creator(create: &mut ObjectCreate, creator: u64, spell: u32) {
