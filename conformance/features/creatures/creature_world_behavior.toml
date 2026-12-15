@@ -3925,3 +3925,25 @@ rung = "unit"
 path = "module/tests/binding_quests.rs"
 function = "binding_items_require_the_circle_and_complete_both_quest_variants_without_replacing_a_pet"
 rung = "durable_module"
+
+[[known_gaps]]
+description = "First-login proximity aggro runs before the opening cinematic protects the Character. Draw 6 already sets both combat flags in the initial creates."
+path = "module/src/native/world.rs"
+symbol = "enter_character"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Unit.cpp"
+
+[[tests]]
+path = "module/tests/native_conformance.rs"
+function = "a_first_login_cinematic_prevents_aggro_until_it_ends"
+rung = "durable_module"
+
+[[known_gaps]]
+description = "Melee pursuit aims 1.278 yards from a standing victim and cuts the spline short at reach. Unit::GetRandomAttackPoint uses standing reach less half a yard, or default reach in motion."
+path = "module/src/creatures/cycle/mod.rs"
+symbol = "chase_result"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Unit.cpp"
+
+[[tests]]
+path = "module/tests/creature_chase_replan.rs"
+function = "a_chasing_creature_starts_each_new_leg_where_the_client_draws_it"
+rung = "durable_module"

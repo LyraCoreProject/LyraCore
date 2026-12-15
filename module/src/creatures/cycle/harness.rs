@@ -6992,7 +6992,9 @@ fn a_creature_that_pulls_is_in_combat_before_the_same_cycle_ends() {
 
 const SETTLED: u64 = 4_000_000;
 
-// Vanilla chase stop: two 0.389 yd bounding radii plus the 0.5 yd contact distance.
+const STANDING_YD: f32 = 4.5;
+const MOVING_YD: f32 = 1.5;
+// Backpedalling and closing without line of sight still use contact distance.
 const CONTACT_YD: f32 = 1.278;
 
 fn wolf_fighting(player_at: Point) -> Scenario {
@@ -7039,7 +7041,7 @@ fn a_creature_that_notices_a_player_closes_on_it_in_the_same_cycle() {
     assert_eq!(w.pulls(), [(WOLF, HUNTER, Pull::Noticed)]);
     assert_running_legs_to(
         &w,
-        &[p(15.0 - CONTACT_YD, 0.0, 10.0)],
+        &[p(15.0 - STANDING_YD, 0.0, 10.0)],
         "a pulling creature runs to its contact point in the same firing",
     );
 }
@@ -7169,7 +7171,7 @@ fn a_creature_whose_victim_kites_out_of_reach_keeps_chasing() {
 
     assert_running_legs_to(
         &w,
-        &[p(4.0 - CONTACT_YD, 0.0, 10.0)],
+        &[p(4.0 - MOVING_YD, 0.0, 10.0)],
         "a chaser keeps running to the contact point instead of planting",
     );
 }
@@ -7265,9 +7267,9 @@ fn a_kiter_inside_reach_is_chased_without_a_stop_between_firings() {
     assert_running_legs_to(
         &w,
         &[
-            p(4.0 - CONTACT_YD, 0.0, 10.0),
-            p(7.0 - CONTACT_YD, 0.0, 10.0),
-            p(10.0 - CONTACT_YD, 0.0, 10.0),
+            p(4.0 - MOVING_YD, 0.0, 10.0),
+            p(7.0 - MOVING_YD, 0.0, 10.0),
+            p(10.0 - MOVING_YD, 0.0, 10.0),
         ],
         "a moving victim is run down without stops, each leg ending at contact distance",
     );
@@ -7284,8 +7286,8 @@ fn a_victim_moving_inside_reach_is_never_run_into_or_past_from_any_approach() {
         run_cycle(&mut w, tick);
 
         let stop = p(
-            (3.0 - CONTACT_YD) * bearing.cos(),
-            (3.0 - CONTACT_YD) * bearing.sin(),
+            (3.0 - MOVING_YD) * bearing.cos(),
+            (3.0 - MOVING_YD) * bearing.sin(),
             10.0,
         );
         assert_running_legs_to(
@@ -7320,6 +7322,26 @@ fn a_victim_moving_inside_contact_distance_is_turned_to_not_chased() {
 // 0.3 yd is inside two 0.389 yd bounding radii; at SETTLED the wolf has stood still for 4 s.
 fn wolf_with_a_character_inside_it() -> Scenario {
     wolf_fighting(p(0.3, 0.0, 10.0)).attacking(WOLF, HUNTER)
+}
+
+#[test]
+fn two_pursuers_pick_distinct_attack_points_once() {
+    let mut w = wolf_fighting(p(20.0, 0.0, 10.0))
+        .creature(PACK_MATE, p(0.0, 0.0, 10.0))
+        .attacking(WOLF, HUNTER)
+        .attacking(PACK_MATE, HUNTER)
+        .rolls([0, u32::MAX]);
+    for _ in 0..2 {
+        let tick = w.tick(false, catch_all());
+        run_cycle(&mut w, tick);
+        w.advance_clock(500_000);
+    }
+    let legs = w.effects();
+    assert_eq!(legs.len(), 2);
+    assert!(legs[0].dest.y * legs[1].dest.y < 0.0);
+    for leg in legs.iter() {
+        assert!(((leg.dest.x - 20.0).hypot(leg.dest.y) - STANDING_YD).abs() < 0.001);
+    }
 }
 
 #[test]
@@ -7575,7 +7597,7 @@ fn a_chase_leg_is_stopped_where_it_renders_once_the_victim_stops() {
     );
     let (leg, stop) = (effects[0], effects[1]);
     assert!(
-        near(leg.dest, p(6.0 - CONTACT_YD, 0.0, 10.0), 1e-4) && !leg.facing,
+        near(leg.dest, p(6.0 - MOVING_YD, 0.0, 10.0), 1e-4) && !leg.facing,
         "the chase leg must end at the contact point in front of the running player: {leg:?}"
     );
     assert!(
@@ -7630,7 +7652,7 @@ fn a_movement_sensitive_cast_without_a_spell_list_stops_and_releases_a_chase() {
 #[test]
 fn watcher_jan_chases_at_the_template_run_rate() {
     // Golden Trace step_into_sight covers 30.5 yards in 3813 ms.
-    let mut w = wolf_fighting(p(30.5 + CONTACT_YD, 0.0, 10.0)).attacking(WOLF, HUNTER);
+    let mut w = wolf_fighting(p(30.5 + STANDING_YD, 0.0, 10.0)).attacking(WOLF, HUNTER);
     w.run_speeds
         .insert(WOLF, lyracore_shared::constants::speeds::RUN * 1.14286);
     let tick = w.tick(false, catch_all());
@@ -7642,7 +7664,7 @@ fn watcher_jan_chases_at_the_template_run_rate() {
 
 #[test]
 fn a_wounded_chaser_slows_only_its_run() {
-    let mut w = wolf_fighting(p(14.0 + CONTACT_YD, 0.0, 10.0))
+    let mut w = wolf_fighting(p(14.0 + STANDING_YD, 0.0, 10.0))
         .attacking(WOLF, HUNTER)
         .hurt(WOLF, 5);
     let tick = w.tick(false, catch_all());
@@ -7705,7 +7727,7 @@ fn a_chase_leg_is_replaced_when_the_victim_comes_back_toward_the_creature() {
     let replacement = legs[1];
     assert!(
         near(replacement.start, p(3.5, 0.0, 10.0), 0.01)
-            && near(replacement.dest, p(12.0 - CONTACT_YD, 0.0, 10.0), 1e-4),
+            && near(replacement.dest, p(12.0 - STANDING_YD, 0.0, 10.0), 1e-4),
         "the replacement runs from the rendered position to the contact point: {replacement:?}"
     );
     let travelled = ((replacement.dest.x - replacement.start.x).powi(2)
@@ -7727,16 +7749,16 @@ fn a_chase_leg_is_replaced_when_the_victim_comes_back_toward_the_creature() {
         let tick = w.tick(false, catch_all());
         run_cycle(&mut w, tick);
         assert!(
-            w.at(WOLF).at.x <= 12.0 - CONTACT_YD + 1e-4,
+            w.at(WOLF).at.x <= 12.0 - STANDING_YD + 1e-4,
             "the creature never passes the contact point, got x = {}",
             w.at(WOLF).at.x
         );
     }
-    let last = w.effects().last().copied().expect("at least one effect");
     assert!(
-        last.facing && last.dur_ms == 0 && last.start == last.dest && last.facing_angle == 0.0,
-        "the fight settles on one facing spline: {last:?}"
+        near(w.at(WOLF).at, p(12.0 - STANDING_YD, 0.0, 10.0), 1e-4),
+        "the replacement reaches its attack point without stopping at the edge of reach"
     );
+    assert_eq!(w.effects().iter().filter(|leg| !leg.facing).count(), 2);
 }
 
 #[test]
@@ -7757,7 +7779,7 @@ fn a_creature_victim_with_a_leg_in_flight_is_chased_like_a_kiting_player() {
 
     assert_running_legs_to(
         &w,
-        &[p(4.0 - CONTACT_YD, 0.0, 10.0)],
+        &[p(4.0 - MOVING_YD, 0.0, 10.0)],
         "a moving creature victim in melee reach is chased like a kiting player",
     );
 }
@@ -7772,7 +7794,7 @@ fn a_stopped_victim_outside_reach_with_no_leg_in_flight_still_gets_a_closing_leg
 
     assert_running_legs_to(
         &w,
-        &[p(15.0 - CONTACT_YD, 0.0, 10.0)],
+        &[p(15.0 - STANDING_YD, 0.0, 10.0)],
         "a standing victim out of reach without a leg in flight gets a closing leg",
     );
 }
@@ -8163,7 +8185,7 @@ fn a_creature_re_points_at_a_stronger_threat_and_chases_it_in_the_same_cycle() {
     );
     assert_running_legs_to(
         &w,
-        &[p(20.0 - CONTACT_YD, 0.0, 10.0)],
+        &[p(20.0 - STANDING_YD, 0.0, 10.0)],
         "the retarget lands before the movement decision",
     );
 }
@@ -8228,6 +8250,17 @@ fn a_large_creatures_threat_margin_counts_its_own_melee_reach() {
 
 #[test]
 fn a_large_creature_stops_its_chase_at_its_own_melee_reach() {
+    let mut large = wolf_fighting(p(28.0, 0.0, 10.0))
+        .combat_reach(WOLF, 2.625)
+        .attacking(WOLF, HUNTER);
+    let tick = large.tick(false, catch_all());
+    run_cycle(&mut large, tick);
+    assert_running_legs_to(
+        &large,
+        &[p(28.0 - 4.9583335, 0.0, 10.0)],
+        "both reaches set the attack point",
+    );
+
     let mut w = wolf_fighting(p(7.0, 0.0, 10.0))
         .combat_reach(WOLF, 5.0)
         .attacking(WOLF, HUNTER);
@@ -8243,7 +8276,7 @@ fn a_large_creature_stops_its_chase_at_its_own_melee_reach() {
     run_cycle(&mut w, tick);
     assert_running_legs_to(
         &w,
-        &[p(7.0 - CONTACT_YD, 0.0, 10.0)],
+        &[p(7.0 - STANDING_YD, 0.0, 10.0)],
         "a normal wolf closes from 7 yd",
     );
 }
@@ -8261,7 +8294,7 @@ fn corrupted_whelps_chase_the_hostile_target_without_casting() {
         assert!(w.casts().is_empty());
         assert_running_legs_to(
             &w,
-            &[p(7.0 - CONTACT_YD, 0.0, 10.0)],
+            &[p(7.0 - STANDING_YD, 0.0, 10.0)],
             "whelp closes to melee",
         );
     }
@@ -8983,7 +9016,7 @@ fn a_pet_takes_its_owners_foe_and_closes_on_it_in_the_same_cycle() {
     );
     assert_running_legs_to(
         &w,
-        &[p(20.0 - CONTACT_YD, 0.0, 10.0)],
+        &[p(20.0 - STANDING_YD, 0.0, 10.0)],
         "a newly armed pet closes in the same firing",
     );
 }

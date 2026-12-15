@@ -14,7 +14,7 @@ use super::tick::cadence::{
     TickCadence, TickScope, MOVE_TICK_MICROS, MOVE_TICK_SECS, SENSE_EVERY_N_TICKS,
 };
 use super::tick::TickSweep;
-use crate::combat::reach::{in_melee_reach, MeleeBody, MELEE_REACH_FLOOR_YD};
+use crate::combat::reach::{in_melee_reach, standing_reach_yd, MeleeBody, DEFAULT_COMBAT_REACH_YD};
 use crate::threat::{select_victim, Contender, SourceStanding};
 
 mod ctx;
@@ -2088,11 +2088,6 @@ const OVERLAP_YD: f32 = 2.0 * BOUNDING_RADIUS_YD;
 // CHASE_CLOSENESS_TIMER in cmangos ChaseMovementGenerator::Backpedal.
 const BACK_OFF_AFTER_STILL_MS: u32 = 2_000;
 
-const _: () = assert!(
-    CHASE_CONTACT_YD < MELEE_REACH_FLOOR_YD,
-    "a chaser must stop inside the reach its own swing needs"
-);
-
 const CASTER_HOLD_MARGIN: f32 = 0.9;
 
 const RANGED_HOLD_ARRIVED_SQ: f32 = 0.25;
@@ -2247,7 +2242,22 @@ fn chase_result<W: PursuitSink + MotionSink + IdleSink + EngageSink>(
         return ChaseResult::Clear;
     }
     let victim_moving = crate::combat::is_translating(c.victim_movement_flags);
-    let in_contact = gap_sq <= CHASE_CONTACT_YD * CHASE_CONTACT_YD;
+    // Unit::GetRandomAttackPoint reserves half a yard inside standing melee reach.
+    let stop = if victim_moving {
+        DEFAULT_COMBAT_REACH_YD
+    } else {
+        standing_reach_yd(c.combat_reach, c.victim_combat_reach) - 0.5
+    };
+    // Crossing swing range on the way to the attack point does not interrupt the spline.
+    if !victim_moving
+        && c.leg.as_ref().is_some_and(|leg| {
+            (dist_sq(leg.dest, c.victim_at).sqrt() - stop).abs() < 0.01
+                && in_reach_from(c, leg.dest)
+        })
+    {
+        return ChaseResult::Clear;
+    }
+    let in_contact = gap_sq <= stop * stop;
     if in_contact || (in_chase_reach(c) && !victim_moving) {
         if back_off_from == 0 && !back_off(w, now_ms, c, gap_sq) {
             stand_and_face(w, c);
@@ -2260,7 +2270,28 @@ fn chase_result<W: PursuitSink + MotionSink + IdleSink + EngageSink>(
             return ChaseResult::Clear;
         }
     }
-    match commit_chase_leg(w, c, c.victim_at, CHASE_CONTACT_YD) {
+    let (aim, offset) = if !victim_moving && c.leg.is_none() {
+        let others = w.spread_peers(c).1.saturating_sub(1);
+        if others > 0 {
+            // Unit::GetRandomAttackPoint spreads simultaneous attackers over an arc.
+            // Choose the angle once, then keep this leg until the victim moves.
+            let size = w.sensor_radius(c.guid) + w.sensor_radius(c.victim);
+            let size = if size < 0.1 { BOUNDING_RADIUS_YD } else { size };
+            let roll = w.roll() as f32 / u32::MAX as f32;
+            let turn = std::f32::consts::PI * (0.5 - roll) * others as f32 / size * 0.3;
+            let bearing = (c.at.y - c.victim_at.y).atan2(c.at.x - c.victim_at.x);
+            let scale = stop / gap_sq.sqrt();
+            let distance = (c.at.x - c.victim_at.x).hypot(c.at.y - c.victim_at.y) * scale;
+            let mut point = formation_slot(c.victim_at, bearing, distance, turn);
+            point.z += (c.at.z - c.victim_at.z) * scale;
+            (point, 0.0)
+        } else {
+            (c.victim_at, stop)
+        }
+    } else {
+        (c.victim_at, stop)
+    };
+    match commit_chase_leg(w, c, aim, offset) {
         ChaseResult::Unreachable
             if posture.is_some()
                 || (in_chase_reach(c) && w.line_of_sight(c.guid, Some(c.at), c.victim_at)) =>

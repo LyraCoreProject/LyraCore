@@ -1779,6 +1779,14 @@ pub(crate) fn launch_ranged_strike(
         .dist_sq(&crate::world::position(ctx, target))
         .sqrt();
     let travel_ms = crate::geometry::projectile_travel_ms(distance, spell.speed_yps);
+    if travel_ms > 0 && spell.allows_initial_threat() {
+        super::engage::launch_hostile_missile(
+            ctx,
+            attacker.guid,
+            target.guid,
+            u64::from(travel_ms),
+        );
+    }
     schedule_ranged_impact(
         ctx,
         attacker.guid,
@@ -1900,7 +1908,7 @@ pub fn ranged_impact(ctx: &ReducerContext, shot: RangedImpactSchedule) {
         return;
     }
     // An auto-repeat shot lands as a white hit; a Weapon Strike also keeps its spell.
-    let strike = ranged_spell.is_some_and(|spell| {
+    let strike = ranged_spell.as_ref().is_some_and(|spell| {
         spell.cast_flags & lyracore_shared::spell::taxonomy::CAST_FLAG_RANGED_AUTO_REPEAT == 0
     });
     // vmangos breaks a Weapon Strike's stealth on hit, not at launch.
@@ -1927,6 +1935,13 @@ pub fn ranged_impact(ctx: &ReducerContext, shot: RangedImpactSchedule) {
     .with_block(shot.blocked);
     let dealt = damage.amount();
     let outcome = damage.land(ctx, shot.attacker_guid, shot.target_guid, hit);
+    if strike
+        && attacker.is_player()
+        && !outcome.killed
+        && ranged_spell.is_some_and(|spell| spell.speed_yps > 0.0 && spell.allows_initial_threat())
+    {
+        crate::spell::arm_spell_retaliation(ctx, shot.attacker_guid, shot.target_guid);
+    }
     // Shoot bypasses spell resolution. Viscidus checks the equipped wand at impact.
     if !outcome.killed
         && target.entry == crate::creatures::viscidus::BOSS
