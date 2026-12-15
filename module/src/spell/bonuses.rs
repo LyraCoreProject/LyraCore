@@ -828,7 +828,7 @@ pub(crate) fn healing_taken(
         }
         (aura.eff_kind == super::A_FLAG && aura.eff_p1 == 118).then(|| amount(&aura))
     }));
-    if hdr.damage_class == 0 {
+    if hdr.damage_class == 0 || effect.kind == super::E_HEAL_MAX_HEALTH {
         return (healing * percent).max(0.);
     }
 

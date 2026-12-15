@@ -2769,3 +2769,8 @@ description = "Effect 67. Lay on Hands fills the recipient to maximum health ins
 path = "module/src/spell/cast/targeting.rs"
 symbol = "apply_restore_effect"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp"
+
+[[tests]]
+path = "module/tests/spell_damage_done.rs"
+function = "lay_on_hands_uses_caster_health_and_only_percentage_healing_bonuses"
+rung = "durable_module"

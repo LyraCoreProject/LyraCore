@@ -880,3 +880,26 @@ fn death_item_auras_grant_one_shard_and_a_separate_capture_item() {
         (before.0 + 1, before.1 + 1)
     );
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn lay_on_hands_uses_caster_health_and_only_percentage_healing_bonuses() {
+    use lyracore_shared::spell::taxonomy::{E_HEAL_MAX_HEALTH, T_TARGET_ANY};
+    let (shard, wolf) = stage();
+    const HANDS: u32 = 5_094_301;
+    self_aura(&shard, HANDS, "Lay on Hands", E_HEAL_MAX_HEALTH, 0);
+    shard.assert_sql(&format!("UPDATE game_spell SET damage_class = 1, range_yd = 40, cast_flags = {CAST_FLAG_CANNOT_CRIT} WHERE spell_id = {HANDS}"));
+    shard.assert_sql(&format!("UPDATE game_spell_effect SET target = {T_TARGET_ANY}, bonus_coefficient = 1 WHERE spell_id = {HANDS}"));
+    apply_flag(&shard, PLAYER, flag(&shard, 175, 0, 100));
+    apply_flag(&shard, PLAYER, flag(&shard, 136, 0, 25));
+    apply_flag(&shard, wolf, flag(&shard, 118, 0, -50));
+    shard.assert_sql("UPDATE game_world_entity SET health = 100, max_health = 400 WHERE guid = 1");
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET health = 100, max_health = 1000 WHERE guid = {wolf}"
+    ));
+    shard.assert_call(
+        "debug_force_cast_at",
+        &["1", &HANDS.to_string(), &wolf.to_string()],
+    );
+    assert_eq!(unit_health(&shard, wolf), 350);
+}

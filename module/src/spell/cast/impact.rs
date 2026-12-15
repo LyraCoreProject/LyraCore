@@ -142,7 +142,7 @@ impl<'a> SpellFlights<'a> {
                 *impact.points_mut(e.effect_index) = points;
             }
         } else {
-            if e.kind == E_HEAL {
+            if matches!(e.kind, E_HEAL | E_HEAL_MAX_HEALTH) {
                 impact.heal_crit = weapon_crit;
             }
             impact.effect_mask |= 1 << e.effect_index;
@@ -625,7 +625,7 @@ fn apply_impact_effects(
             &mut dr,
             match e.kind {
                 E_WEAPON_STRIKE | E_FINISHER_DAMAGE => Some(impact.is_crit),
-                E_HEAL => impact.heal_crit,
+                E_HEAL | E_HEAL_MAX_HEALTH => impact.heal_crit,
                 _ => None,
             },
             None,
