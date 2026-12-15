@@ -367,6 +367,18 @@ fn resolve_in_pass(
 
     let target_guid = launched.row.target_guid;
     let target_miss = launched.row.miss_info;
+    // DoSpellHitOnUnit gives the victim a chance to react before
+    // EffectInstaKill removes it. Delayed casts still react at impact.
+    let immediate_kill = player_cast
+        && !launched.batching
+        && hdr.speed_yps <= 0.0
+        && target_miss == crate::spell::CAST_MISS_NONE
+        && effects
+            .iter()
+            .any(|effect| effect.kind == lyracore_shared::spell::taxonomy::E_INSTAKILL);
+    if immediate_kill {
+        retaliate_on_arrival(ctx, spell, caster_guid, target_guid, target_miss);
+    }
     let missile_pending = run_spell_effects(
         ctx,
         spell,
@@ -394,7 +406,7 @@ fn resolve_in_pass(
     // Weapon strikes have their own ranged impact schedule. Misses use SpellFlights.
     let strike_pending =
         ranged_strike && hdr.speed_yps > 0.0 && target_miss == crate::spell::CAST_MISS_NONE;
-    if player_cast && !missile_pending && !strike_pending {
+    if player_cast && !immediate_kill && !missile_pending && !strike_pending {
         retaliate_on_arrival(ctx, spell, caster_guid, target_guid, target_miss);
     }
 
@@ -2110,7 +2122,12 @@ fn launch_cast<'a>(
         if let Some(craft) = craft {
             craft.launch = go;
         } else if !batching && go_after_effects(hdr, &spell.effects) {
-            pending_go = go;
+            // Spell::cast acknowledges success before handle_immediate,
+            // even when the effects must run before SendSpellGo.
+            pending_go = go.map(|mut go| {
+                go.acknowledge(ctx);
+                go
+            });
         } else if let Some(go) = go {
             go.send(ctx);
         }
@@ -2178,7 +2195,7 @@ fn run_spell_effects(
     launched: Launched<'_>,
     cast_item_entry: Option<u32>,
 ) -> bool {
-    let _delivery = crate::native::combat::damage_log(ctx);
+    let delivery = crate::native::combat::damage_log(ctx);
     let Launched {
         mut targets,
         row: launch,
@@ -2637,6 +2654,9 @@ fn run_spell_effects(
         return missile_pending;
     }
     if let Some(go) = pending_go {
+        // The instakill log is already on the wire. Finish the death
+        // sequence before the deferred GO, unlike aggregate damage logs.
+        drop(delivery);
         go.send(ctx);
     }
     let selected = unit_logs.take_for_launch(caster_guid, effect_caster, target_guid);

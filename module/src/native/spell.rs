@@ -414,10 +414,14 @@ pub(crate) struct PreparedGo {
 }
 
 impl PreparedGo {
-    pub(crate) fn send(self, ctx: &ReducerContext) {
-        if let Some(result) = self.result {
+    pub(crate) fn acknowledge(&mut self, ctx: &ReducerContext) {
+        if let Some(result) = self.result.take() {
             deliver(ctx, self.caster, EventAudience::Source, result);
         }
+    }
+
+    pub(crate) fn send(mut self, ctx: &ReducerContext) {
+        self.acknowledge(ctx);
         deliver(ctx, self.caster, EventAudience::Everyone, self.go);
     }
 }
