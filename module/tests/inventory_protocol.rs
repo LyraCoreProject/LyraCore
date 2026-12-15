@@ -130,6 +130,8 @@ fn inventory_changes_preserve_accepted_trade_items() {
         "UPDATE game_spell_reagent SET item_entry = {FIXTURE_REINS} WHERE id = 40721368"
     ));
     shard.clear_schedule("game_creature_move_schedule");
+    // The melee tick can decay 20 rage during the cast. Measure only the 10 rage craft cost.
+    shard.clear_schedule("game_melee_schedule");
     shard.assert_sql(
         "UPDATE game_world_entity SET simulation_indexed = false, power = 100 WHERE guid = 1",
     );
