@@ -115,6 +115,32 @@ fn clear_slot(ctx: &ReducerContext, item: &ItemInstance, packets: &mut Vec<Packe
     }
 }
 
+pub(crate) fn duration_changed(ctx: &ReducerContext, item: &ItemInstance, seconds: u32) {
+    let mut fields = codec::update_mask::UpdateMaskValues::new();
+    fields.set_u32(codec::update_mask::idx::ITEM_DURATION, seconds);
+    let (opcode, body) = codec::build_values_update_raw(item.guid, &fields);
+    super::send_raw_to_character(ctx, item.owner_guid, opcode, body);
+}
+
+pub(crate) fn exchange_receipts(
+    ctx: &ReducerContext,
+    owner: u64,
+    rewards: &[(ItemInstance, u32)],
+    push: ItemPush,
+) {
+    let packets = rewards
+        .iter()
+        .map(|(item, count)| receipt(item, *count, item.stack_count != *count, push));
+    super::send_packets_to_character(ctx, owner, packets);
+}
+
+pub(crate) fn exchange_progress(ctx: &ReducerContext, owner: u64, rewards: &[(ItemInstance, u32)]) {
+    let packets = rewards
+        .iter()
+        .flat_map(|(item, count)| quest_gains(ctx, item, *count));
+    super::send_packets_to_character(ctx, owner, packets);
+}
+
 fn receipt(row: &ItemInstance, count: u32, stack_add: bool, push: ItemPush) -> Packet {
     let (bag, position) = row.address().container().unwrap_or((255, row.slot));
     let mut receipt = codec::build_item_push_result(

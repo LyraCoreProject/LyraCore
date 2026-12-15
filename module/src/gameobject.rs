@@ -2446,7 +2446,11 @@ pub(crate) fn despawn_placement(ctx: &ReducerContext, object: GameObject) {
         .game_gameobject_template()
         .entry()
         .find(object.template_entry);
+    let guid = object.guid;
     finish_despawn(ctx, object, 0, template, false);
+    // DestroyForNearbyPlayers is explicit even when a zero delay leaves
+    // the original spawn eligible to appear on the next visibility pass.
+    crate::aoi::remove_subject(ctx, crate::aoi::GAME_OBJECT, guid);
 }
 
 fn finish_despawn(
@@ -2801,7 +2805,7 @@ fn interaction_radius(kind: u8) -> f32 {
     }
 }
 
-const SPELL_FOCUS: u8 = 8;
+pub(crate) const SPELL_FOCUS: u8 = 8;
 
 // GetSpellForLock stops at the first non-skill alternative. Its inner
 // effect loop indexes the lock's Index and Skill arrays by effect slot.
@@ -3787,6 +3791,11 @@ fn use_resolved_gameobject(
             use_door_or_button(ctx, go, &tmpl);
         }
         go_type::SPELLCASTER => {
+            // GameObject::Use sets GO_FLAG_LOCKED before testing party membership.
+            const LOCKED: u32 = 2;
+            if script::flags(ctx, go.guid, tmpl.flags) != LOCKED {
+                script::set_flags(ctx, &go, LOCKED);
+            }
             if settings.as_ref().is_some_and(|s| s.party_only)
                 && !script::party_member(ctx, &user, &go)
             {

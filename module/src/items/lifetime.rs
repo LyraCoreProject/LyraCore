@@ -3,7 +3,7 @@ use spacetimedb::{reducer, table, ReducerContext, ScheduleAt, Table, Timestamp};
 use crate::{game_item_instance, game_item_template, game_world_entity, ItemInstance};
 
 const REAL_DURATION: u32 = 0x0001_0000;
-const YEAR: i64 = 365 * 24 * 3600 * 1_000_000;
+const SECOND: i64 = 1_000_000;
 
 /// Keep the remaining duration through logout and transfer. Only the local wakeup is disposable.
 #[table(accessor = game_item_lifetime, index(accessor = by_owner, btree(columns = [owner_guid])))]
@@ -69,9 +69,10 @@ pub(super) fn forget(ctx: &ReducerContext, guid: u64) {
 fn save(ctx: &ReducerContext, row: ItemLifetime) {
     forget(ctx, row.item_guid);
     if !row.paused {
-        let due = row
-            .measured_at
-            .saturating_add(row.remaining_micros.min(YEAR));
+        // Wake on the next change of the displayed whole seconds. A late
+        // callback deducts actual elapsed time, never one tick per wake.
+        let until_change = (row.remaining_micros - 1).rem_euclid(SECOND) + 1;
+        let due = row.measured_at.saturating_add(until_change);
         ctx.db.game_item_expiry().insert(ItemExpiry {
             scheduled_id: 0,
             scheduled_at: crate::time::schedule_time(
@@ -237,6 +238,7 @@ pub(crate) fn expire_item(ctx: &ReducerContext, wake: ItemExpiry) {
         destroy(ctx, &item);
     } else {
         row.measured_at = now;
+        crate::native::inventory::duration_changed(ctx, &item, row.seconds(now));
         save(ctx, row);
     }
 }
