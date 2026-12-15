@@ -1572,6 +1572,8 @@ pub(crate) fn bank_access(ctx: &ReducerContext, player_guid: u64) -> Result<(), 
         .character_guid()
         .find(player_guid)
     {
+        // Only a successful CheckBanker can set the current banker to the caller.
+        Some(player) if player.current_banker_guid == player_guid => Ok(()),
         Some(player) => gate(ctx, player_guid, player.current_banker_guid, Banker).map(drop),
         // Operator reducers can act without a native world session.
         None => nearby(ctx, player_guid, Banker).map(drop),

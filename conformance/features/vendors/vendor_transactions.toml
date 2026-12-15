@@ -179,20 +179,17 @@ result = "A computed flagged restock interval of zero is floored to one second."
 reason = "The maintainer agreed to preserve restock without reproducing the Reference Server's division by zero."
 source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Creature.cpp"
 
-[[known_gaps]]
-description = "Browsing an unreachable vendor gives a living player no vendor error."
-path = "module/src/native/economy.rs"
-symbol = "vendor"
-evidence = "ItemHandler.cpp:693-709 at d9173eca sends SELL_ERR_CANT_FIND_VENDOR with two zero GUIDs. The native gate propagates a plain refusal."
+[[tests]]
+path = "module/tests/conformance/buy_in_slot.rs"
+function = "browsing_a_missing_vendor_reports_the_sell_error_without_item_or_vendor"
+rung = "durable_module"
 
-[[known_gaps]]
-description = "A roaming merchant can walk away during direct inventory browsing."
-path = "module/src/native/economy.rs"
-symbol = "vendor"
-evidence = "ItemHandler.cpp:713-719 at d9173eca pauses eligible movement. Only the gossip route pauses movement here."
+[[tests]]
+path = "module/tests/conformance/buy_in_slot.rs"
+function = "browsing_a_wandering_vendor_pauses_movement_unless_the_template_opts_out"
+rung = "durable_module"
 
-[[known_gaps]]
-description = "A repair request for a missing item skips interaction interrupts at a valid armorer."
-path = "module/src/native/economy.rs"
-symbol = "receive"
-evidence = "NPCHandler.cpp:1003-1023 at d9173eca interrupts on a valid NPC before item lookup. Native owned_slot fails before the interrupt."
+[[tests]]
+path = "module/tests/conformance/repair.rs"
+function = "a_valid_armorer_interrupts_interaction_auras_before_looking_up_the_item"
+rung = "durable_module"

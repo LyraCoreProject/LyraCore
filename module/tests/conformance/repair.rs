@@ -272,3 +272,27 @@ fn a_damaged_item_worth_less_than_its_repair_sells_for_one_copper() {
     assert!(inventory(&shard, guid).is_empty());
     assert_eq!(money(&shard, guid), "50001");
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_valid_armorer_interrupts_interaction_auras_before_looking_up_the_item() {
+    let (shard, mut connection, guid, vendor) = stage("repair-missing-item");
+    shard.assert_sql(&format!(
+        "UPDATE game_spell SET aura_interrupt = 128 WHERE spell_id = {FIXTURE_MOUNT_SPELL}"
+    ));
+    shard.assert_call(
+        "debug_force_cast",
+        &[&guid.to_string(), &FIXTURE_MOUNT_SPELL.to_string()],
+    );
+    let mounted = || {
+        !shard.query_rows(&format!(
+        "SELECT spell_id FROM game_aura WHERE target_guid = {guid} AND spell_id = {FIXTURE_MOUNT_SPELL}"
+    )).is_empty()
+    };
+    assert!(mounted());
+    assert_no_chat_or_refusal(&repair(&mut connection, guid, 123456));
+    assert!(mounted());
+    assert_no_chat_or_refusal(&repair(&mut connection, vendor, 123456));
+    assert!(!mounted());
+    assert_eq!(money(&shard, guid), "50000");
+}
