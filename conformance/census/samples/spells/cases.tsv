@@ -1,0 +1,21 @@
+order	entry	scenario	name	source	source_id	duration_ms	observation_ms	requirements
+1	20914	census_spell_001_20914	Blessing of Sanctuary	class	2	300000	302200	-
+2	8004	census_spell_002_8004	Lesser Healing Wave	class	7	0	3700	-
+3	14290	census_spell_003_14290	Multi-Shot	class	3	0	2200	-
+4	4987	census_spell_004_4987	Cleanse	class	2	0	2200	-
+5	24696	census_spell_005_24696	Summon Murky	item	20371	-1	3200	-
+6	15632	census_spell_006_15632	Distracting Shot	class	3	0	2200	-
+7	25974	census_spell_007_25974	Deadly Poison	item	21302	0	5200	-
+8	18234	census_spell_008_18234	Food	item	13934	27000	29200	-
+9	2555	census_spell_009_2555	Recipe: Cooked Crab Claw	item	2698	0	5200	verify skill 185 >= 85
+10	19882	census_spell_010_19882	Track Giants	class	3	-1	2200	-
+11	18397	census_spell_011_18397	Filling	item	14338	0	5200	-
+12	691	census_spell_012_691	Summon Felhunter	class	9	-1	12200	-
+13	16695	census_spell_013_16695	Plans: Runic Plate Shoulders	item	12706	0	5200	verify skill 164 >= 300
+14	24413	census_spell_014_24413	First Aid	item	20065	8000	10200	verify skill 129 >= 175
+15	14283	census_spell_015_14283	Arcane Shot	class	3	0	2200	-
+16	3947	census_spell_016_3947	Crafted Solid Shot	profession	202	0	7325	-
+17	15866	census_spell_017_15866	Recipe: Mystery Stew	item	12233	0	5200	verify skill 185 >= 175
+18	9970	census_spell_018_9970	Heavy Mithril Helm	profession	164	0	62200	-
+19	2553	census_spell_019_2553	Recipe: Goretusk Liver Pie	item	2697	0	5200	verify skill 185 >= 50
+20	15294	census_spell_020_15294	Dark Iron Sunderer	profession	164	0	47200	-
