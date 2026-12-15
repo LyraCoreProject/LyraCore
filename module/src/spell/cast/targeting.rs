@@ -2078,6 +2078,8 @@ pub(crate) fn frozen_eff_p1(e: &SpellEffect) -> i32 {
 fn immediate_periodic(spell_id: u32) -> bool {
     matches!(
         spell_id,
+        // SpellAuras.cpp:8086. All six periodic Stoneclaw holders (visual 0, icon 689).
+        5728 | 6397..=6399 | 10425 | 10426 |
         6474 | 8145 | 8167 | 8172 | 8179 | 8515 | 10609 | 10612 | 13797 | 14298
             ..=14301 | 23184 | 25041
     )
@@ -4894,6 +4896,14 @@ mod effect_handler_tests {
         };
         let hit = crate::combat::Hit::spell(crate::combat::HitSource::Spell, 133, true);
         assert_eq!(roll.attribute_damage(hit).original_spell_damage, 100);
+    }
+
+    #[test]
+    fn stoneclaw_is_due_on_the_first_update_in_every_rank() {
+        for id in [5728, 6397, 6398, 6399, 10425, 10426] {
+            assert_eq!(super::first_tick_micros(id, 5000, 2000), 5000);
+        }
+        assert_eq!(super::first_tick_micros(6393, 5000, 2000), 2_005_000);
     }
 
     #[test]

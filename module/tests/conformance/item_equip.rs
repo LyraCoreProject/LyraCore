@@ -2095,6 +2095,7 @@ fn check_key_opening(name: &str, spell: u32, entry: u32, lock: u32, key: u32, ki
             ("entry", &entry),
             ("type_id", &kind),
             ("name", &"Locked object"),
+            ("flags", &if entry == 20807 { 4u32 } else { 0 }),
             ("money_min", &1),
             ("money_max", &1),
             ("lock_id", &lock),
@@ -2356,4 +2357,67 @@ fn agility_scroll_acknowledges_once_before_go_and_destroys_before_slot_clear() {
     assert_eq!(sequence, [305, 304, 306], "{packets:?}");
     assert!(packets.contains(&(304, lyracore_protocol::codec::build_cast_result_ok(spell))));
     assert_removal_order(&packets, guid, item);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_filled_etched_phial_douses_the_ancient_brazier() {
+    check_key_opening("dousing-brazier", 6805, 20807, 98, 5868, 3);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_warrior_can_drink_great_rage_in_combat() {
+    use lyracore_shared::spell::taxonomy::{E_ENERGIZE, P_POWER_TYPE, T_SELF};
+    let (shard, mut connection, guid, _) = stage("great-rage");
+    let spell = 6613u32;
+    shard.insert_row(
+        "game_spell",
+        &[
+            ("spell_id", &spell),
+            ("name", &"Great Rage"),
+            ("attributes", &738197504u32),
+        ],
+    );
+    shard.insert_row(
+        "game_spell_effect",
+        &[
+            (
+                "id",
+                &lyracore_package_delta::packed_spell_effect_id(spell, 0),
+            ),
+            ("spell_id", &spell),
+            ("kind", &E_ENERGIZE),
+            ("target", &T_SELF),
+            ("base_points", &300),
+            ("die_sides", &301),
+            ("p_0", &1),
+            ("p_0_kind", &P_POWER_TYPE),
+        ],
+    );
+    shard.insert_row(
+        "game_item_template",
+        &[
+            ("entry", &5633),
+            ("name", &"Great Rage Potion"),
+            ("max_stack", &5),
+            ("required_level", &25),
+            ("allowed_class", &1),
+            ("spellid_1", &spell),
+            ("spellcharges_1", &-1),
+            ("spellcategory_1", &4),
+        ],
+    );
+    let item = grant(&shard, guid, 5633, 1, 23);
+    let combat = lyracore_shared::constants::unit_flags::IN_COMBAT;
+    shard.assert_sql(&format!("UPDATE game_world_entity SET level = 60, unit_flags = {combat}, power = 0, max_power = 1000 WHERE guid = {guid}"));
+    let packets = request(&mut connection, 0xab, use_item_frame(23, 0));
+    assert!(!packets.iter().any(|p| p.0 == 274), "{packets:?}");
+    assert_item_launch(&packets, item, guid, spell);
+    let power = shard.query_rows(&format!(
+        "SELECT power FROM game_world_entity WHERE guid = {guid}"
+    ))[0]["power"]
+        .parse::<u32>()
+        .unwrap();
+    assert!((300..=600).contains(&power), "{power}");
 }
