@@ -47,3 +47,9 @@ symbol = "WorldSession::HandleLootOpcode"
 
 [real_client]
 status = "unverified"
+
+[[known_gaps]]
+description = "After five seconds a creature killed without a loot recipient can be skinned by anyone. Eligible corpses also lack the skinnable unit flag."
+path = "module/src/loot/tag.rs"
+symbol = "skin_access"
+evidence = "World 46417908 Rabbit 721 and Young Wendigo 1134 have skinning tables. vmangos d9173eca Unit.cpp:1008 clears a disallowed tap, Creature.cpp:2274-2277 requires a recipient and populated table, Creature.h:308 relaxes only tap exclusivity, and SpellEffects.cpp:5382 clears the flag after skinning."
