@@ -1,18 +1,12 @@
 a0/inert	spell_disabled 21563	21563.0
-a112/inert	companion A_PROC_TRIGGER; no separate override script in Unit.cpp	11213.1 12574.1 12575.1 12576.1 12577.1 20210.1 20212.1 20213.1 20214.1 20215.1
+a112/inert	companion A_PROC_TRIGGER with no separate override script in Unit.cpp	11213.1 12574.1 12575.1 12576.1 12577.1 20210.1 20212.1 20213.1 20214.1 20215.1
 a112/inert	spell/leech.rs Improved Drain Mana	17864.0 18393.0
 a112/inert	spell/proc.rs ONE_CHARGE_MODIFIERS	22008.1
 a112/inert	spell/proc.rs class_script	11185.0 12487.0 12488.0 18094.0 18095.0
 a112/inert	spell/proc.rs pyroclasm	18073.0 18096.0
-a139/inert	Open in spell_cast_kinds. Disguises do not change the specified faction reaction.	6405.1 19690.0 19937.0 22736.2 23179.0
-a139/inert	reputation/ashbringer.rs forced_rank	28282.0
 a157/inert	SpellAuras.cpp HandleUnused	20782.0
-a169/inert	Open in spell_cast_kinds. Humanoid and Monster Slaying do not increase critical damage against the selected creatures.	19151.1 19152.1 19153.1 24293.1 24294.1 24295.1
-a183/inert	Open in spell_cast_kinds. Plagueheart does not adjust threat on critical hits.	28746.0
 a63/inert	retired World record	1941.0
-a86/inert	Open in spell_cast_kinds. Shadowburn and spirit captures do not give the death item. Drain Soul only awards a shard on the creature reward path.	1120.0 7914.0 8288.0 8289.0 11675.0 16627.0 16628.0 17877.0 18867.0 18868.0 18869.0 18870.0 18871.0
 e111/script	spell/cast/targeting.rs durability	22619.0
-e112/script	Open in spell_cast_kinds. Ritual of Doom and Curse of Doom do not summon a Doomguard.	18541.0 18662.0
 e112/script	spell/cast/scripted_effect/summon.rs Infernal	1122.0
 e116/script	native/cast.rs and battleground/opening.rs	22027.0
 e121/dropped	importer/spell.rs weapon strike fold	53.0 2589.0 2590.0 2591.0 8676.0 8721.0 8724.0 8725.0 11267.0 11268.0 11269.0 11279.0 11280.0 11281.0 25300.0
@@ -47,15 +41,11 @@ e3/script	spell/priest.rs touch_dummy	28598.0
 e3/script	spell/proc.rs 26467 casts 26470 directly	13567.0
 e3/script	spell/proc.rs resolves Judgement of Light and Wisdom by rank	1826.0 5373.0
 e3/script	spell/shaman.rs scripted_effect	8026.0 8028.0 8029.0 8248.0 8253.0 10445.0 10523.0 16343.0 16344.0 16389.0 18350.0
-e34/script	Open in spell_cast_kinds. The cast item is never replaced, including the Benediction and Anathema exchange.	21180.0 21181.0 23041.0 23042.0 25851.1 25855.1
 e36/script	trainer.rs teaches_the_pet and spell/cast/targeting.rs	1747.0 1748.0 1749.0 1750.0 1751.0 1853.0 2975.0 2976.0 2977.0 2980.0 2981.0 2982.0 3666.0 3667.0 4195.0 4196.0 4197.0 4198.0 4199.0 4200.0 4201.0 4202.0 4733.0 4734.0 4735.0 4815.0 4816.0 5048.0 5049.0 6577.0 6666.0 14922.0 14923.0 14924.0 14925.0 14926.0 14927.0 16698.0 17254.0 17262.0 17263.0 17264.0 17265.0 17266.0 17267.0 17268.0 20270.0 20312.0 20313.0 20314.0 20315.0 20316.0 20317.0 20318.0 20319.0 20320.0 20321.0 20322.0 20323.0 20324.0 20326.0 20327.0 20329.0 20377.0 20378.0 20379.0 20380.0 20381.0 20382.0 20383.0 20384.0 20385.0 20386.0 20387.0 20388.0 20389.0 20390.0 20391.0 20392.0 20393.0 20394.0 20395.0 20396.0 20397.0 20398.0 20399.0 20400.0 20401.0 20402.0 20403.0 20404.0 20405.0 20406.0 20407.0 20408.0 20426.0 20427.0 20428.0 20429.0 20430.0 20431.0 20432.0 20433.0 20434.0 20435.0 23100.0 23111.0 23112.0 23146.0 23149.0 23150.0 23163.0 23166.0 23167.0 24424.0 24440.0 24441.0 24451.0 24454.0 24455.0 24463.0 24464.0 24475.0 24476.0 24477.0 24478.0 24490.0 24494.0 24495.0 24508.0 24509.0 24510.0 24511.0 24512.0 24513.0 24514.0 24515.0 24516.0 24547.0 24556.0 24557.0 24558.0 24559.0 24560.0 24561.0 24562.0 24580.0 24581.0 24582.0 24584.0 24588.0 24589.0 24599.0 24607.0 24608.0 24609.0 24631.0 24632.0 24641.0 24845.0 25013.0 25014.0 25015.0 25016.0 25017.0 25077.0 26065.0 26094.0 26189.0 26190.0
 e37/script	EffectEmpty	522.0
 e39/script	chat.rs admit_player_line and shared chat speakable_language by race	668.0 669.0 670.0 671.0 672.0 813.0 814.0 815.0 816.0 817.0 7340.0 7341.0 17737.0
 e40/script	items/inventory.rs dual_wield	674.0
-e41/script	Open in spell_cast_kinds. Wild summons such as Field Repair Bot 74A do not spawn.	5161.0 11758.1 12699.0 16613.0 16630.0 16631.0 21355.1 21370.1 21371.1 21728.1 21729.1 21730.1 22700.0 23208.0 23209.0 23253.0 25823.0 27360.0
-e41/script	creatures/target_dummy.rs	4071.0 4072.0 19805.0
 e41/script	spell/cast/scripted_effect.rs and summon.rs	5166.1 5166.2 12766.1 16031.1 21544.0 21565.0
-e42/script	Open in spell_cast_kinds. Guardian summons such as Mechanical Dragonling do not spawn.	4073.0 4078.0 5666.0 6084.0 9515.0 12504.0 12749.0 12851.0 16602.0 17490.0 18307.0 18308.0 19363.0 22649.0 22792.0 23004.0 26066.0 26067.0 29305.0
 e42/script	retired World record	765.0 6148.0
 e42/script	spell/cast/scripted_effect/summon.rs child	11088.0
 e44/script	trainer.rs taught_profession follows the learned E_SKILL rank	1710.2 2020.1 2021.1 2154.1 2155.1 2275.1 2280.1 2372.1 2373.1 2551.1 2581.1 2582.1 3279.1 3280.1 3412.1 3465.1 3539.1 3568.1 3571.1 3812.1 3911.1 3912.1 3913.1 4039.1 4040.1 4041.1 6743.1 6744.1 6745.1 6746.1 7414.1 7415.1 7416.1 7733.1 7734.1 8615.1 8619.1 8620.1 9786.1 10249.1 10663.1 10769.1 10847.1 10863.1 10908.1 10921.1 11612.1 11994.1 12181.1 12657.1 13820.2 13921.1 18249.1 18261.1 18996.1 19886.1 19887.1 19889.1 19890.1 19902.1 19903.1 23160.2 23215.2 33389.1 33392.1
@@ -65,8 +55,6 @@ e5/script	retired World record	1073.0
 e58/dropped	importer/spell.rs weapon strike fold	5221.0 6785.0 6787.0 6800.0 8992.0 9829.0 9830.0 9866.0 9867.0
 e60/script	items/inventory.rs Proficiency::from_spellbook	196.1 197.1 198.1 199.1 200.1 201.1 202.1 227.1 264.1 266.1 750.0 1180.1 2382.1 2567.1 5009.1 5011.1 7738.1 8737.0 9077.0 9078.0 9116.0 9125.0 15590.0 27762.0 27763.0 27764.0
 e74/script	retired World record	5734.0 6376.0 6378.0
-e75/script	Open in spell_cast_kinds. Mechanical Patch Kit does not heal its mechanical target.	15057.0
-e76/script	Open in spell_cast_kinds. Object summons such as the Picnic Blanket and quest banners do not appear.	10772.0 12199.1 13563.0 17045.1 17045.2 20737.0 22905.0 25720.0 26298.0 26299.0 26846.0 27184.0 27190.0 27191.0 27201.0 27202.0 27203.0 30161.0
 e76/script	quest/smokey.rs	19250.1
 e76/script	spell/cast/scripted_effect.rs and summon.rs	14814.0 18987.0 27517.0
 e77/script	No separate server action in d9173eca EffectScriptEffect	20860.0 25677.1 29004.0
@@ -79,5 +67,3 @@ e77/script	spell/shaman.rs scripted_effect	20865.0 20866.0 20867.0 20868.0 20870
 e78/script	EffectUnused	6603.0
 e82/script	EffectNULL	6955.0 7022.0
 e84/script	spell/cast/scripted_effect.rs stuck	7355.0
-e86/script	Open in spell_cast_kinds. The object activation is lost, including firework launcher animations and quest objects.	7728.1 8202.2 8674.1 8712.1 8712.2 8898.2 8899.2 8900.2 9221.1 9222.1 9223.1 9224.1 11757.0 11792.1 15958.0 16447.1 16613.1 17016.1 21127.1 21885.0 21950.0 23208.1 24973.0 24973.1 26286.0 26291.1 26292.0 26293.0 26294.0 26295.0 26304.0 26325.0 26326.0 26327.0 26328.0 26329.0 26333.0 26334.0 26335.0 26336.0 26337.0 26338.0 26373.0 26488.0 26490.0 26516.0 26517.0 26518.0 26519.0 26521.0 27663.0 29437.0
-e95/script	Open in spell_cast_kinds. Casting Skinning does not open skinning loot. Only a separate loot request opens it.	8613.0 8617.0 8618.0 10768.0

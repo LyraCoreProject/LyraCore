@@ -282,8 +282,9 @@ fn send_login_sequence(
         crate::time::now_secs(ctx),
     )
     .map_err(|error| error.to_string())?;
-    if let Some(rank) = crate::reputation::ashbringer::rank(ctx, guid) {
-        messages.push(super::reputation::reaction_message(Some(rank)));
+    let ranks = crate::reputation::ashbringer::ranks(ctx, guid);
+    if !ranks.is_empty() {
+        messages.push(super::reputation::reaction_message(ranks));
     }
     for mut message in messages {
         if redirect && matches!(message, ServerOpcodeMessage::SMSG_LOGIN_VERIFY_WORLD(_)) {

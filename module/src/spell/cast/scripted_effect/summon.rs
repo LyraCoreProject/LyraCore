@@ -1,4 +1,4 @@
-//! Child spells whose imported scripted effect has no template entry or directional target.
+//! Spell summons and the encounter overrides for their placement.
 mod shredder;
 
 use std::f32::consts::FRAC_PI_4;
@@ -19,6 +19,37 @@ pub(super) enum Summon {
     Wild(u32, Option<i8>),
     Guardian(u32),
     Infernal,
+    Demon(u32),
+}
+
+pub(super) fn from_template(effect: &SpellEffect) -> Option<Summon> {
+    use lyracore_shared::spell::taxonomy::{P_ENTRY, P_GAMEOBJECT_ENTRY};
+    let entry = u32::try_from(effect.p0).ok().filter(|&id| id != 0)?;
+    match (effect.p1, effect.p0_kind) {
+        (41, P_ENTRY) => Some(Summon::Wild(entry, None)),
+        (42, P_ENTRY) => Some(Summon::Guardian(entry)),
+        (76, P_GAMEOBJECT_ENTRY) => Some(Summon::Object(entry)),
+        (112, P_ENTRY) => Some(Summon::Demon(entry)),
+        _ => None,
+    }
+}
+
+#[test]
+fn summoned_templates_distinguish_guards_wild_units_objects_and_demons() {
+    use lyracore_shared::spell::taxonomy::{P_ENTRY, P_GAMEOBJECT_ENTRY};
+    for (source, tag, expected) in [
+        (41, P_ENTRY, Summon::Wild(42, None)),
+        (42, P_ENTRY, Summon::Guardian(42)),
+        (76, P_GAMEOBJECT_ENTRY, Summon::Object(42)),
+        (112, P_ENTRY, Summon::Demon(42)),
+    ] {
+        let mut e = SpellEffect::blank(1, 0);
+        e.p1 = source;
+        e.p0_kind = tag;
+        assert_eq!(from_template(&e), None);
+        e.p0 = 42;
+        assert_eq!(from_template(&e), Some(expected));
+    }
 }
 
 // Build 5875 spell_template EffectMiscValue1 and EffectImplicitTargetA1.
@@ -226,7 +257,9 @@ pub(super) fn place(
     let result = match summon {
         Summon::Object(entry) => {
             let mut position = crate::world::position(ctx, &unit);
-            if let Some((x, y, z)) = dest.filter(|_| matches!(effect.spell_id, 16447 | 17647)) {
+            if let Some((x, y, z)) =
+                dest.filter(|_| effect.p1 == 76 || matches!(effect.spell_id, 16447 | 17647))
+            {
                 (position.x, position.y, position.z) = (x, y, z);
             }
             let object = ObjectSummon {
@@ -260,6 +293,9 @@ pub(super) fn place(
                 SummonDespawn::TimedDeath
             };
             let mut at = location(ctx, &unit, duration, rule);
+            if let Some((x, y, z)) = dest.filter(|_| turns.is_none() && effect.p1 == 41) {
+                (at.x, at.y, at.z) = (x, y, z);
+            }
             if let Some(turns) = turns {
                 offset(ctx, &unit, &mut at, turns, effect.radius_yd);
             }
@@ -389,11 +425,20 @@ pub(super) fn place(
                 }
             })
         }
-        Summon::Infernal => {
-            let lifetime = if duration == 0 { 3_600_000 } else { duration };
+        Summon::Infernal | Summon::Demon(_) => {
+            let lifetime = if matches!(duration, 0 | u32::MAX) {
+                3_600_000
+            } else {
+                duration
+            };
             let mut at = location(ctx, &unit, lifetime, SummonDespawn::TimedCombatOrDead);
             let inferno = matches!(effect.spell_id, 1122 | 24670);
-            let entry = if inferno {
+            let entry = if let Summon::Demon(entry) = summon {
+                if let Some((x, y, z)) = dest {
+                    (at.x, at.y, at.z) = (x, y, z);
+                }
+                entry
+            } else if inferno {
                 let Some((x, y, z)) = dest else { return };
                 (at.x, at.y, at.z) = (x, y, z);
                 effect.p0 as u32

@@ -209,7 +209,8 @@ fn script_targets(source: &impl TableRows, known: impl Fn(u32) -> bool) -> Resul
                     .with("spell_id", spell)
                     .with("target_type", kind)
                     .with("target_entry", entry)
-                    .with("inverse_effect_mask", mask),
+                    .with("inverse_effect_mask", mask)
+                    .with("condition_id", row.number::<u32>("conditionId")?),
             );
         }
     }
@@ -491,8 +492,8 @@ pub(crate) mod tests {
             INSERT INTO spell_enchant_charges VALUES (20,40);
             CREATE TABLE spell_threat (entry INTEGER,threat REAL,multiplier REAL,inverse_effect_mask INTEGER,build_min INTEGER,build_max INTEGER,PRIMARY KEY(entry,build_min,build_max));
             INSERT INTO spell_threat VALUES (10,20.5,2.25,2,0,5875),(20,99.0,1.0,0,0,5000);
-            CREATE TABLE spell_script_target (entry INTEGER,type INTEGER,targetEntry INTEGER,inverseEffectMask INTEGER,build_min INTEGER,build_max INTEGER,PRIMARY KEY(entry,type,targetEntry));
-            INSERT INTO spell_script_target VALUES (30,1,11054,2,0,5875),(30,2,6172,1,0,5000),(30,3,0,4,5875,6000);
+            CREATE TABLE spell_script_target (entry INTEGER,type INTEGER,targetEntry INTEGER,inverseEffectMask INTEGER,conditionId INTEGER,build_min INTEGER,build_max INTEGER,PRIMARY KEY(entry,type,targetEntry));
+            INSERT INTO spell_script_target VALUES (30,1,11054,2,122,0,5875),(30,2,6172,1,0,0,5000),(30,3,0,4,0,5875,6000);
             CREATE TABLE spell_target_position (id INTEGER,target_map INTEGER,target_position_x REAL,target_position_y REAL,target_position_z REAL,target_orientation REAL,build_min INTEGER,build_max INTEGER,PRIMARY KEY(id,target_map));
             INSERT INTO spell_target_position VALUES (30,249,-52.5,-277.75,-92.75,1.75,0,5875),(40,1,1.0,2.0,3.0,0.0,0,5000);
             CREATE TABLE spell_area (spell INTEGER,area INTEGER,quest_start INTEGER,quest_start_active INTEGER,quest_end INTEGER,aura_spell INTEGER,racemask INTEGER,gender INTEGER,autocast INTEGER,PRIMARY KEY(spell,area,quest_start,quest_start_active,aura_spell,racemask,gender));
@@ -531,8 +532,8 @@ pub(crate) mod tests {
         assert_eq!(
             crate::load::loaded_text(&plan.loads, "game_spell_script_target"),
             [
-                "id=1,spell_id=30,target_type=1,target_entry=11054,inverse_effect_mask=2",
-                "id=2,spell_id=30,target_type=3,target_entry=0,inverse_effect_mask=4",
+                "id=1,spell_id=30,target_type=1,target_entry=11054,inverse_effect_mask=2,condition_id=122",
+                "id=2,spell_id=30,target_type=3,target_entry=0,inverse_effect_mask=4,condition_id=0",
             ]
         );
     }

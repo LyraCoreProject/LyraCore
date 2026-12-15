@@ -2408,6 +2408,7 @@ pub(crate) fn remove_auras_on_death(ctx: &ReducerContext, unit_guid: u64) {
                 .unwrap_or(false)
         })
         .collect();
+    super::death_triggers::death_items(ctx, &shed);
     super::tables::shed(ctx, shed, super::tables::Shed::Death);
 }
 

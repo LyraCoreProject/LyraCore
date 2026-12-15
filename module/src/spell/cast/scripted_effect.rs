@@ -711,6 +711,35 @@ pub(in crate::spell) fn start_self(ctx: &ReducerContext, unit: &WorldEntity, id:
     }
 }
 
+pub(super) fn template_summon(
+    ctx: &ReducerContext,
+    e: &SpellEffect,
+    caster: u64,
+    original: u64,
+    points: i32,
+    dest: Option<(f32, f32, f32)>,
+    execute: &mut Vec<ExecuteLog>,
+) -> bool {
+    if e.kind != E_SCRIPTED || crate::quest::smokey::explosives(e) {
+        return false;
+    }
+    let Some(child) = summon::from_template(e) else {
+        return false;
+    };
+    let count = if matches!(
+        child,
+        summon::Summon::Guardian(_) | summon::Summon::Wild(..)
+    ) {
+        points.max(1)
+    } else {
+        1
+    };
+    for _ in 0..count {
+        summon::place(ctx, caster, original, e, child, dest, execute);
+    }
+    true
+}
+
 /// Returns whether the outcome replaces the base effect. Everlook still teleports on malfunction.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn apply(
