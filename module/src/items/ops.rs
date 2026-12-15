@@ -594,6 +594,28 @@ pub(crate) fn use_up_one(ctx: &ReducerContext, item_guid: u64) {
 
 // Spell::CheckItems accepts a rejuvenation potion if any direct effect can help.
 // Otherwise the last applicable effect determines the reported failure.
+pub(crate) fn check_consumable_completion(
+    template: &crate::ItemTemplate,
+    target: &crate::WorldEntity,
+    effects: &[crate::SpellEffect],
+) -> Result<(), crate::spell::CastGateRefusal> {
+    use crate::spell::{CastGateRefusal, CastRefusalReason};
+    if template.class != ITEM_CLASS_CONSUMABLE {
+        return Ok(());
+    }
+    match consumable_refusal(target, effects) {
+        Some(ItemUseOutcome::FullHealth(_)) => Err(CastGateRefusal::other(
+            CastRefusalReason::FullHealth,
+            "target is already at full health",
+        )),
+        Some(ItemUseOutcome::FullPower(_)) => Err(CastGateRefusal::other(
+            CastRefusalReason::FullPower,
+            "target is already at full power",
+        )),
+        _ => Ok(()),
+    }
+}
+
 fn consumable_refusal(
     target: &crate::WorldEntity,
     effects: &[crate::SpellEffect],

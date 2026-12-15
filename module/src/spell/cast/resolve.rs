@@ -935,7 +935,7 @@ pub(crate) fn trade_spell(
             ));
         }
         request.cooldown_category = Some(category);
-        check_cast_item(ctx, &request)?;
+        check_cast_item(ctx, &request, None)?;
     }
     let origin = CastOrigin::Triggered;
     if commit {
@@ -4224,7 +4224,17 @@ impl GateCheck<'_> {
                             && crate::creatures::presentation::has_weapon(ctx, caster.guid, false)
                     });
                 }
-                check_cast_item(ctx, request)?;
+                let completion = if self.run == GateRun::Resolve(CastPhase::Completion) {
+                    let unit = if target_guid == caster.guid {
+                        Some(caster)
+                    } else {
+                        self.target
+                    };
+                    unit.map(|target| (target, effects))
+                } else {
+                    None
+                };
+                check_cast_item(ctx, request, completion)?;
                 check_item_requirements(ctx, request, hdr, self.run.is_trigger_child())
             }
             CastGate::Reagents => self.check_reagents(),
@@ -5921,7 +5931,11 @@ fn caster_life_allows(is_player: bool, dead: bool, dead_callback: bool) -> bool 
 
 // Spell::CheckItems checks the selected instance for trade and charges, but
 // Player::HasItemCount accepts any carried, untraded copy of the same entry.
-fn check_cast_item(ctx: &ReducerContext, request: &CastRequest) -> Result<(), CastGateRefusal> {
+fn check_cast_item(
+    ctx: &ReducerContext,
+    request: &CastRequest,
+    completion: Option<(&WorldEntity, &[crate::SpellEffect])>,
+) -> Result<(), CastGateRefusal> {
     let Some(item_guid) = request.cast_item else {
         return Ok(());
     };
@@ -5952,7 +5966,11 @@ fn check_cast_item(ctx: &ReducerContext, request: &CastRequest) -> Result<(), Ca
     check_cast_charges(
         template.as_ref(),
         crate::items::spent_charges(ctx, item_guid),
-    )
+    )?;
+    if let (Some(template), Some((unit, effects))) = (template.as_ref(), completion) {
+        crate::items::check_consumable_completion(template, unit, effects)?;
+    }
+    Ok(())
 }
 
 fn check_cast_charges(
