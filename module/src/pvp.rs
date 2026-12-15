@@ -609,6 +609,30 @@ fn is_pvp_realm(ctx: &ReducerContext) -> bool {
     })
 }
 
+fn rivals(ctx: &ReducerContext, by: Combatant, of: Combatant) -> bool {
+    by.guid != of.guid && !by.both_ffa(of) && !crate::duel::active_opponents(ctx, by.guid, of.guid)
+}
+
+/// EffectOpenLock touches the trap owner without starting combat or refreshing the victim.
+pub(crate) fn disarmed_trap(ctx: &ReducerContext, caster: &WorldEntity, owner: u64) {
+    let Some(victim) = ctx
+        .db
+        .game_world_entity()
+        .guid()
+        .find(owner)
+        .filter(is_flagged)
+    else {
+        return;
+    };
+    let Some(by) = affecting_character(ctx, caster) else {
+        return;
+    };
+    let of = affecting_character(ctx, &victim);
+    if of.is_none_or(|of| rivals(ctx, by, of)) {
+        pulse(ctx, by.guid, false, of.is_some());
+    }
+}
+
 /// vmangos `Unit::TogglePlayerPvPFlagOnAttackVictim` and `Unit::SetInCombatWithAggressor`: harm
 /// to a flagged unit flags the attacker's Character, and harm from a flagged one keeps the victim's
 /// Character flagged. Neither counts between one Character's units, Duel opponents or two FFA PvP
@@ -616,19 +640,14 @@ fn is_pvp_realm(ctx: &ReducerContext) -> bool {
 pub(crate) fn harmed(ctx: &ReducerContext, attacker: &WorldEntity, victim: &WorldEntity) {
     let by = affecting_character(ctx, attacker);
     let of = affecting_character(ctx, victim);
-    let rivals = |by: Combatant, of: Combatant| {
-        by.guid != of.guid
-            && !by.both_ffa(of)
-            && !crate::duel::active_opponents(ctx, by.guid, of.guid)
-    };
     if let Some(by) = by {
         let victim_flagged = is_flagged(victim) || of.is_some_and(|of| of.flagged);
-        if victim_flagged && of.is_none_or(|of| rivals(by, of)) {
+        if victim_flagged && of.is_none_or(|of| rivals(ctx, by, of)) {
             pulse(ctx, by.guid, true, of.is_some());
         }
     }
     if let (Some(by), Some(of)) = (by, of) {
-        if (is_flagged(attacker) || by.flagged) && rivals(by, of) {
+        if (is_flagged(attacker) || by.flagged) && rivals(ctx, by, of) {
             pulse(ctx, of.guid, true, false);
         }
     }
