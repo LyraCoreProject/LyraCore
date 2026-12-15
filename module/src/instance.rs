@@ -1436,7 +1436,7 @@ fn unload_raid(ctx: &ReducerContext, run: &GameInstance) {
         blackwing_done: run.blackwing_done,
         molten_core_progress: run.molten_core_progress,
     });
-    teardown_instance_inner(ctx, instance_id, false);
+    teardown_instance_inner(ctx, run, false);
 }
 
 /// A permanent bind must never fall through to a new run. Recreate a missing
@@ -1845,10 +1845,11 @@ pub(crate) fn occupied_instances(ctx: &ReducerContext) -> HashSet<u64> {
 }
 
 fn occupied_by(ctx: &ReducerContext, counts: impl Fn(&crate::WorldEntity) -> bool) -> HashSet<u64> {
-    let mut occupied: HashSet<u64> = ctx
-        .db
-        .game_world_entity()
-        .iter()
+    let entities = ctx.db.game_world_entity();
+    let mut occupied: HashSet<u64> = entities
+        .by_entry()
+        .filter(0u32)
+        .chain(entities.by_owner_guid().filter(1u64..))
         .filter(|e| e.instance_id != 0 && counts(e))
         .map(|e| e.instance_id)
         .collect();
@@ -1908,18 +1909,20 @@ fn retire_instance(ctx: &ReducerContext, instance_id: u64, delete_row: bool) {
                 unload_raid(ctx, &run);
             }
         }
-        Retirement::Teardown => teardown_instance_inner(ctx, instance_id, delete_row),
+        Retirement::Teardown => teardown_instance_inner(ctx, &run, delete_row),
     }
 }
 
-pub(crate) fn teardown_instance_inner(ctx: &ReducerContext, instance_id: u64, delete_row: bool) {
+fn teardown_instance_inner(ctx: &ReducerContext, run: &GameInstance, delete_row: bool) {
+    let instance_id = run.instance_id;
     if instance_id == 0 {
         return;
     }
     let entities = ctx.db.game_world_entity();
     if entities
-        .iter()
-        .any(|e| e.instance_id == instance_id && e.is_player())
+        .by_cell()
+        .filter((run.map_id, instance_id))
+        .any(|e| e.is_player())
     {
         log::warn!("teardown_instance: instance {instance_id} has live players — refused");
         return;
@@ -1945,8 +1948,9 @@ pub(crate) fn teardown_instance_inner(ctx: &ReducerContext, instance_id: u64, de
     molten_core::ragnaros::clear_instance(ctx, instance_id);
     crate::encounter::dungeons::naxxramas::clear(ctx, instance_id);
     let doomed: Vec<u64> = entities
-        .iter()
-        .filter(|e| e.instance_id == instance_id && !e.is_player())
+        .by_cell()
+        .filter((run.map_id, instance_id))
+        .filter(|e| !e.is_player())
         .map(|e| e.guid)
         .collect();
     for guid in &doomed {
@@ -1967,8 +1971,8 @@ pub(crate) fn teardown_instance_inner(ctx: &ReducerContext, instance_id: u64, de
     // Player corpses outlive the Instance; see docs/instance-lifecycle.md before deleting them here.
     let gos = ctx.db.game_gameobject();
     let copies: Vec<u64> = gos
-        .iter()
-        .filter(|g| g.instance_id == instance_id)
+        .by_cell()
+        .filter((run.map_id, instance_id))
         .map(|g| g.guid)
         .collect();
     for guid in &copies {
