@@ -3,7 +3,10 @@ use spacetimedb::{table, ReducerContext, Table};
 use crate::xp::XpEvent;
 use crate::WorldEntity;
 
-#[table(accessor = game_character_explored, public, index(accessor = by_character, btree(columns = [character_guid])))]
+#[table(accessor = game_character_explored, public,
+    index(accessor = by_character, btree(columns = [character_guid])),
+    index(accessor = by_area_bit, btree(columns = [character_guid, area_bit]))
+)]
 pub struct CharacterExplored {
     #[primary_key]
     #[auto_inc]
@@ -41,9 +44,10 @@ pub(crate) fn check_area_exploration(
     let already = ctx
         .db
         .game_character_explored()
-        .by_character()
-        .filter(&mover.guid)
-        .any(|r| r.area_bit == area.area_bit);
+        .by_area_bit()
+        .filter((mover.guid, area.area_bit))
+        .next()
+        .is_some();
     if already {
         return;
     }
