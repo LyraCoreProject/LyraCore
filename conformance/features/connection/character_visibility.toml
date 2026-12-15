@@ -509,3 +509,9 @@ rung = "unit"
 path = "module/src/aoi.rs"
 function = "map_circles_reject_square_corners_and_keep_only_the_grey_margin"
 rung = "unit"
+
+[[known_gaps]]
+description = "Entering the world in the default Battle Stance omits its shared stance recovery from the initial spell book."
+path = "module/src/form/mod.rs"
+symbol = "enter_world"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp#L15350"

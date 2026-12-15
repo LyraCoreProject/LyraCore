@@ -3103,3 +3103,9 @@ description = "Retribution Aura can leave the same Paladin's Devotion Aura and i
 path = "module/src/spell/cast/targeting.rs"
 symbol = "place_aura_with_dr"
 evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Unit.cpp#L3502"
+
+[[known_gaps]]
+description = "Ranged spells with a negative base and floor such as Serpent Sting gain 500 ms because import clamps the signed time before the ranged adjustment."
+path = "importer/src/spell.rs"
+symbol = "ranged_slot_cast_time"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEntry.cpp#L511"

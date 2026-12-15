@@ -35,3 +35,9 @@ symbol = "Player::UpdateCombatSkills"
 
 [real_client]
 status = "unverified"
+
+[[known_gaps]]
+description = "Learning a racial or general ability misses its always-maximized level skill, including Human racial traits and General."
+path = "module/src/skill.rs"
+symbol = "grant_combat_skill_on_learn"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp#L5823"
