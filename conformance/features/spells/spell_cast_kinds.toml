@@ -3216,3 +3216,21 @@ rung = "durable_module"
 path = "importer/src/world_import_spellmeta.rs"
 function = "source_metadata_selects_builds_derives_missing_ranks_and_uses_the_active_proc_mask"
 rung = "unit"
+
+[[known_gaps]]
+description = "Restless Strength grants all 20 stacks but its dummy holder never spends one on a successful weapon attack."
+path = "module/src/spell/proc.rs"
+symbol = "takes_part"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/UnitAuraProcHandler.cpp#L692-L697"
+
+[[known_gaps]]
+description = "Unstable Power never spends its damage and healing stacks at the end of a qualifying cast."
+path = "module/src/spell/proc.rs"
+symbol = "cast_end"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/UnitAuraProcHandler.cpp#L1870-L1918"
+
+[[known_gaps]]
+description = "The fatal blow never raises the kill event on its dealer. Spinal Reaper cannot restore power on honor or experience targets."
+path = "module/src/combat/death.rs"
+symbol = "kill_creature_with_attribution"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Unit.cpp#L1102-L1104"
