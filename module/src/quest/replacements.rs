@@ -1,7 +1,7 @@
 //! Quest reward objects with the same location as the giver.
 use crate::{
     game_gameobject,
-    gameobject::{self, script::ObjectSummon},
+    gameobject::{self, game_gameobject_script_start, script::ObjectSummon},
     world::Position,
 };
 use spacetimedb::ReducerContext;
@@ -63,6 +63,16 @@ pub(super) fn reward(ctx: &ReducerContext, guid: u64, player: u64, quest: u32) -
         return false;
     };
     let Some(summon) = replacement(go.template_entry, quest, go.map_id, go.instance_id) else {
+        // PlantQuestRewarded despawns the giver even without a mapped partner.
+        if ctx
+            .db
+            .game_gameobject_script_start()
+            .entry()
+            .find(go.template_entry)
+            .is_some_and(|script| script.script_name == "go_corrupted_plant")
+        {
+            gameobject::despawn_placement(ctx, go);
+        }
         return false;
     };
     let trap = summon.entry == 179512;
@@ -75,7 +85,9 @@ pub(super) fn reward(ctx: &ReducerContext, guid: u64, player: u64, quest: u32) -
     let owner = if trap { player } else { guid };
     if let Err(error) = summon.place_at(ctx, (go.map_id, go.instance_id), at, owner, [0.; 4]) {
         spacetimedb::log::warn!("Quest {quest} replacement: {error}");
-        return false;
+        if trap {
+            return false;
+        }
     }
     if trap {
         crate::encounter::dungeons::dire_maul::trap_repaired(ctx, go.instance_id);
@@ -84,13 +96,13 @@ pub(super) fn reward(ctx: &ReducerContext, guid: u64, player: u64, quest: u32) -
     } else {
         // Zero selects the original spawn's random respawn delay. The C++ hook also
         // leaves the database reward script enabled.
-        gameobject::deactivate_from_script(ctx, go, 0);
+        gameobject::despawn_placement(ctx, go);
         false
     }
 }
 
 #[test]
-fn corrupted_plants_use_their_own_partner_and_leave_the_unmapped_songflower_alone() {
+fn corrupted_plants_use_their_own_partner_and_never_invent_a_partner() {
     let partners: Vec<_> = (164885..=174713).filter_map(cleansed).collect();
     assert_eq!(partners.len(), 29);
     assert_eq!(cleansed(174597), None);

@@ -2434,6 +2434,21 @@ pub(crate) fn deactivate_from_script(ctx: &ReducerContext, mut object: GameObjec
     finish_despawn(ctx, object, seconds, template, false);
 }
 
+/// GameObject::Despawn sends the animation even at zero animation progress.
+pub(crate) fn despawn_placement(ctx: &ReducerContext, object: GameObject) {
+    crate::native::object::despawn_anim(ctx, object.guid);
+    if script::is_summon(object.guid) {
+        let _ = despawn_from_relay(ctx, object.guid);
+        return;
+    }
+    let template = ctx
+        .db
+        .game_gameobject_template()
+        .entry()
+        .find(object.template_entry);
+    finish_despawn(ctx, object, 0, template, false);
+}
+
 fn finish_despawn(
     ctx: &ReducerContext,
     mut object: GameObject,
