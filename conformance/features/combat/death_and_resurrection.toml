@@ -69,3 +69,9 @@ date = "2026-12-14"
 checked_by = "benilla-re client reverse engineering"
 evidence = "benilla-re 1a97971 (WoW.exe 5875): no send site in tables/opcode_sends.tsv for CMSG_GHOST (https://samwhosung.github.io/benilla-re/op/0x1e5.html), MSG_DELAY_GHOST_TELEPORT (https://samwhosung.github.io/benilla-re/op/0x32e.html)."
 
+
+[[known_gaps]]
+description = "Death, release and resurrection leave nearby casts targeting the character running, including unfinished friendly resurrection casts."
+path = "module/src/ghost.rs"
+symbol = "do_repop"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp"
