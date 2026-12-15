@@ -1,0 +1,254 @@
+evidence	rule	count	practice draws
+observed contrast	588 activity	8	5,22,29,43,44,77,81,99
+observed contrast	169 creature delta 46	5	5,29,30,31,81
+observed contrast	781 activity	5	3,30,31,35,81
+observed contrast	782 activity	4	30,31,35,81
+observed contrast	169 player delta 46	2	32,35
+observed contrast	590 activity	2	23,59
+observed contrast	169 creature delta 155	1	35
+observed contrast	169 creature delta 22	1	81
+observed contrast	169 creature delta 24	1	81
+observed contrast	169 creature delta 28	1	81
+observed contrast	169 creature delta 34	1	81
+observed contrast	306 recipient set	1	32
+observed contrast	311 activity	1	32
+candidate	stable request outcomes	2	32,59
+candidate	creature spell critical	1	31
+packet	169 exact_field objects.0.values.field_0	42	3,5,11,12,16,18,20,21,26,27,28,29,30,31,33,34,36,37,39,42,46,47,49,50,52,53,60,65,67,69,73,74,76,84,88,89,90,91,92,94,95,100
+packet	169 exact_field objects.0.values.field_8	37	3,11,12,16,18,20,21,26,27,28,33,34,36,37,39,42,46,47,49,50,52,53,60,65,67,69,73,74,76,84,88,89,90,91,92,94,95
+packet	169 exact_field objects.0.values.field_6	35	3,11,16,18,20,21,26,27,28,33,34,35,36,37,39,42,46,47,50,52,53,60,65,67,69,73,74,76,84,88,89,90,91,92,95
+packet	169 exact_field objects.0.values.field_536	27	16,18,20,26,27,28,33,34,36,37,39,42,46,50,52,53,60,65,67,69,73,74,88,89,90,91,92
+packet	169 field_shape objects.0.values.field_10	21	18,20,26,27,33,34,36,39,42,46,50,53,60,65,69,74,88,89,90,91,92
+packet	169 field_shape objects.0.values.field_11	21	18,20,26,27,33,34,36,39,42,46,50,53,60,65,69,74,88,89,90,91,92
+packet	169 missing_packet objects.0.values.field_10	21	18,20,26,27,33,34,36,39,42,46,50,53,60,65,69,74,88,89,90,91,92
+packet	169 missing_packet objects.0.values.field_11	21	18,20,26,27,33,34,36,39,42,46,50,53,60,65,69,74,88,89,90,91,92
+packet	169 exact_field objects.0.values.field_22	13	30,31,35,45,48,51,59,66,70,79,80,83,86
+packet	169 exact_field objects.0.values.field_16	12	6,15,30,31,48,51,59,66,70,81,83,86
+packet	169 missing_packet objects.0.values.field_129	12	3,6,30,31,45,48,59,66,70,79,83,86
+packet	169 missing_packet objects.0.values.field_130	12	3,6,30,31,45,48,59,66,70,79,83,86
+packet	330 exact_field damage	12	30,31,35,45,48,59,66,70,79,80,83,86
+packet	330 exact_field subdamage	12	30,31,35,45,48,59,66,70,79,80,83,86
+packet	330 exact_field subdamage_float	12	30,31,35,45,48,59,66,70,79,80,83,86
+packet	221 exact_field spline_id	11	5,6,15,29,35,51,66,70,81,83,86
+packet	169 missing_packet objects.0.values.field_16	10	3,30,31,35,45,51,66,79,80,81
+packet	330 exact_field hit_info	10	30,31,35,45,48,59,66,70,80,83
+packet	169 missing_packet objects.0.values.field_17	9	3,30,31,45,51,66,79,80,81
+packet	169 missing_packet objects.0.values.field_22	9	3,30,31,35,66,70,80,83,86
+packet	221 exact_field destination.x	9	6,15,35,51,66,70,81,83,86
+packet	221 exact_field destination.y	9	6,15,35,51,66,70,81,83,86
+packet	221 exact_field position.x	9	6,15,35,51,66,70,81,83,86
+packet	221 exact_field position.y	9	6,15,35,51,66,70,81,83,86
+packet	592 exact_field damage	9	30,31,45,51,59,66,79,80,81
+packet	169 exact_field objects.0.movement.timestamp	8	5,12,29,30,31,49,94,100
+packet	169 exact_field objects.0.values.field_12	8	5,12,29,30,31,49,94,100
+packet	169 exact_field objects.0.values.field_14	8	5,12,29,30,31,49,94,100
+packet	169 extra_packet objects.0.values.field_101	8	15,30,31,35,45,59,86,100
+packet	169 extra_packet objects.0.values.field_47	8	15,30,31,35,45,59,86,100
+packet	169 extra_packet objects.0.values.field_95	8	15,30,31,35,45,59,86,100
+packet	169 missing_packet objects.0.values.field_28	8	3,31,35,66,70,80,83,86
+packet	221 time_tolerance duration	8	6,15,35,51,66,70,81,83
+packet	305 missing_packet 	8	3,6,30,31,45,59,70,86
+packet	306 missing_packet 	8	3,6,30,31,45,59,70,86
+packet	169 missing_packet objects.0.values.field_101	7	3,6,30,31,48,59,86
+packet	169 missing_packet objects.0.values.field_4	7	3,6,30,31,45,59,86
+packet	169 missing_packet objects.0.values.field_95	7	3,6,30,31,48,59,86
+packet	306 extra_packet 	7	15,30,31,32,45,59,81
+packet	588 packet_decode 	7	5,22,29,43,44,77,99
+packet	169 extra_packet objects.0.values.field_4	6	15,31,32,35,45,59
+packet	169 missing_packet objects.0.values.field_47	6	3,6,30,31,59,86
+packet	169 missing_packet objects.0.values.field_719	6	30,31,45,66,70,79
+packet	221 extra_packet 	6	30,31,66,70,81,83
+packet	259 extra_packet 	6	30,35,48,59,66,80
+packet	330 exact_field victim_state	6	30,35,45,66,80,83
+packet	169 exact_field objects.0.values.field_1	5	5,12,29,49,94
+packet	169 exact_field objects.0.values.field_4	5	30,31,59,70,86
+packet	169 extra_packet objects.0.values.field_22	5	30,31,45,78,83
+packet	169 extra_packet objects.0.values.field_28	5	30,31,45,78,83
+packet	169 extra_packet objects.0.values.field_46	5	30,31,32,35,81
+packet	259 missing_packet 	5	31,48,59,70,83
+packet	781 missing_packet 	5	3,30,31,35,81
+packet	169 exact_field objects.0.values.field_538	4	11,47,76,84
+packet	169 extra_packet objects.0.values.field_16	4	30,31,35,81
+packet	221 missing_packet 	4	3,70,81,83
+packet	305 extra_packet 	4	15,31,45,59
+packet	316 missing_packet 	4	3,30,31,81
+packet	592 exact_field resisted	4	30,31,51,66
+packet	782 missing_packet 	4	30,31,35,81
+packet	169 exact_field objects.0.movement.flags	3	30,31,100
+packet	169 exact_field objects.0.values.field_101	3	70,79,81
+packet	169 exact_field objects.0.values.field_9	3	12,49,94
+packet	169 extra_packet objects.0.values.field_134	3	12,49,94
+packet	169 extra_packet objects.0.values.field_135	3	12,49,94
+packet	169 extra_packet objects.0.values.field_149	3	12,49,94
+packet	169 extra_packet objects.0.values.field_150	3	12,49,94
+packet	169 extra_packet objects.0.values.field_151	3	12,49,94
+packet	169 extra_packet objects.0.values.field_152	3	12,49,94
+packet	169 extra_packet objects.0.values.field_153	3	12,49,94
+packet	169 extra_packet objects.0.values.field_154	3	12,49,94
+packet	169 extra_packet objects.0.values.field_155	3	12,49,94
+packet	169 extra_packet objects.0.values.field_165	3	12,49,94
+packet	169 extra_packet objects.0.values.field_166	3	12,49,94
+packet	169 extra_packet objects.0.values.field_167	3	12,49,94
+packet	169 extra_packet objects.0.values.field_17	3	30,31,81
+packet	169 extra_packet objects.0.values.field_719	3	3,15,80
+packet	169 extra_packet objects.0.values.field_722	3	30,31,45
+packet	169 extra_packet objects.0.values.field_725	3	35,66,79
+packet	169 field_shape objects.0.values.field_139	3	12,49,94
+packet	169 field_shape objects.0.values.field_140	3	12,49,94
+packet	169 field_shape objects.0.values.field_142	3	12,49,94
+packet	169 field_shape objects.0.values.field_157	3	12,49,94
+packet	169 field_shape objects.0.values.field_158	3	12,49,94
+packet	169 field_shape objects.0.values.field_159	3	12,49,94
+packet	169 field_shape objects.0.values.field_160	3	12,49,94
+packet	169 field_shape objects.0.values.field_161	3	12,49,94
+packet	169 field_shape objects.0.values.field_30	3	12,49,94
+packet	169 field_shape objects.0.values.field_32	3	12,49,94
+packet	169 missing_packet 	3	6,15,86
+packet	169 missing_packet objects.0.values.field_113	3	30,45,86
+packet	169 missing_packet objects.0.values.field_125	3	30,45,83
+packet	169 missing_packet objects.0.values.field_14	3	6,15,86
+packet	169 missing_packet objects.0.values.field_734	3	3,6,15
+packet	221 exact_field flags	3	5,29,35
+packet	221 unexpected_packet 	3	3,6,15
+packet	311 missing_packet 	3	35,48,86
+packet	330 missing_packet 	3	30,59,86
+packet	756 unexpected_packet 	3	71,78,93
+packet	169 exact_field objects.0.values.field_163	2	5,29
+packet	169 exact_field objects.0.values.field_171	2	59,80
+packet	169 exact_field objects.0.values.field_172	2	59,80
+packet	169 exact_field objects.0.values.field_20	2	35,83
+packet	169 exact_field objects.0.values.field_24	2	48,59
+packet	169 exact_field objects.0.values.field_46	2	5,29
+packet	169 exact_field objects.0.values.field_48	2	35,86
+packet	169 exact_field objects.0.values.field_510	2	21,95
+packet	169 exact_field objects.0.values.field_719	2	59,80
+packet	169 extra_packet objects.0.values.field_1109	2	59,80
+packet	169 extra_packet objects.0.values.field_23	2	80,81
+packet	169 extra_packet objects.0.values.field_24	2	59,81
+packet	169 field_shape objects.0.values.field_126	2	5,29
+packet	169 field_shape objects.0.values.field_127	2	5,29
+packet	169 missing_packet objects.0.values.field_143	2	3,31
+packet	169 missing_packet objects.0.values.field_23	2	80,81
+packet	169 missing_packet objects.0.values.field_46	2	35,81
+packet	226 exact_field counter	2	4,82
+packet	228 packet_decode 	2	4,82
+packet	230 exact_field counter	2	4,82
+packet	306 list_shape hits.0	2	3,32
+packet	311 extra_packet 	2	32,48
+packet	323 missing_packet 	2	3,81
+packet	330 extra_packet 	2	30,59
+packet	330 guid_bijection victim	2	30,31
+packet	336 exact_field amount	2	64,95
+packet	377 exact_field spells.0	2	49,94
+packet	377 exact_field spells.1	2	49,94
+packet	499 packet_decode 	2	8,75
+packet	590 exact_field damage	2	66,80
+packet	590 packet_decode 	2	23,59
+packet	635 packet_decode 	2	4,82
+packet	169 exact_field objects.0.values.field_10	1	35
+packet	169 exact_field objects.0.values.field_113	1	30
+packet	169 exact_field objects.0.values.field_125	1	45
+packet	169 exact_field objects.0.values.field_130	1	80
+packet	169 exact_field objects.0.values.field_19	1	77
+packet	169 exact_field objects.0.values.field_47	1	35
+packet	169 exact_field objects.0.values.field_714	1	80
+packet	169 extra_packet 	1	81
+packet	169 extra_packet objects.0.values.field_109	1	32
+packet	169 extra_packet objects.0.values.field_113	1	45
+packet	169 extra_packet objects.0.values.field_129	1	32
+packet	169 extra_packet objects.0.values.field_130	1	32
+packet	169 extra_packet objects.0.values.field_131	1	32
+packet	169 extra_packet objects.0.values.field_138	1	79
+packet	169 extra_packet objects.0.values.field_143	1	31
+packet	169 extra_packet objects.0.values.field_147	1	35
+packet	169 extra_packet objects.0.values.field_26	1	80
+packet	169 extra_packet objects.0.values.field_3	1	35
+packet	169 extra_packet objects.0.values.field_30	1	59
+packet	169 extra_packet objects.0.values.field_34	1	35
+packet	169 extra_packet objects.0.values.field_35	1	35
+packet	169 extra_packet objects.0.values.field_714	1	80
+packet	169 extra_packet objects.0.values.field_715	1	80
+packet	169 extra_packet objects.0.values.field_728	1	70
+packet	169 extra_packet objects.0.values.field_731	1	48
+packet	169 extra_packet objects.0.values.field_79	1	32
+packet	169 extra_packet objects.0.values.field_99	1	32
+packet	169 missing_packet objects.0.values.field_109	1	35
+packet	169 missing_packet objects.0.values.field_134	1	35
+packet	169 missing_packet objects.0.values.field_135	1	35
+packet	169 missing_packet objects.0.values.field_138	1	79
+packet	169 missing_packet objects.0.values.field_150	1	35
+packet	169 missing_packet objects.0.values.field_151	1	35
+packet	169 missing_packet objects.0.values.field_152	1	35
+packet	169 missing_packet objects.0.values.field_153	1	35
+packet	169 missing_packet objects.0.values.field_154	1	35
+packet	169 missing_packet objects.0.values.field_155	1	35
+packet	169 missing_packet objects.0.values.field_163	1	35
+packet	169 missing_packet objects.0.values.field_165	1	35
+packet	169 missing_packet objects.0.values.field_168	1	35
+packet	169 missing_packet objects.0.values.field_171	1	35
+packet	169 missing_packet objects.0.values.field_172	1	35
+packet	169 missing_packet objects.0.values.field_48	1	48
+packet	169 missing_packet objects.0.values.field_725	1	86
+packet	169 missing_packet objects.0.values.field_728	1	48
+packet	169 missing_packet objects.0.values.field_79	1	35
+packet	169 missing_packet objects.0.values.field_80	1	35
+packet	169 missing_packet objects.0.values.field_99	1	35
+packet	221 exact_field kind	1	35
+packet	221 field_shape facing_angle	1	35
+packet	306 exact_field targets.flags	1	59
+packet	306 field_shape targets.destination	1	59
+packet	306 list_shape misses.0	1	3
+packet	314 time_tolerance duration	1	83
+packet	316 extra_packet 	1	81
+packet	323 extra_packet 	1	81
+packet	337 exact_field amount	1	48
+packet	352 exact_field items.0.display	1	99
+packet	352 exact_field items.0.entry	1	99
+packet	352 exact_field items.0.random_property	1	99
+packet	377 exact_field spells.2	1	94
+packet	377 exact_field spells.3	1	94
+packet	377 exact_field spells.4	1	49
+packet	587 missing_packet 	1	31
+packet	588 extra_packet 	1	81
+packet	590 exact_field resisted	1	66
+packet	592 extra_packet 	1	31
+packet	592 missing_packet 	1	3
+packet	766 missing_packet 	1	30
+review	unchecked initial	6	30,31,45,48,59,79
+review	unchecked anchor	1	3
+review	unchecked delay	1	48
+strict	cross-stream sequence or batching	79	1,2,3,4,6,8,10,11,12,15,16,18,20,21,22,23,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,42,45,46,47,48,49,50,51,52,53,54,59,60,62,63,64,65,66,67,69,70,71,72,73,74,75,76,77,78,79,80,81,82,83,84,86,87,88,89,90,91,92,93,94,95,96,99,100
+strict	object identity and ownership	56	3,5,6,11,12,15,16,18,20,21,26,27,28,29,30,31,33,34,35,36,37,39,42,45,46,47,48,49,50,51,52,53,59,60,65,66,67,69,70,73,74,76,79,80,81,83,84,86,88,89,90,91,92,94,95,100
+strict	object fields	45	3,5,6,12,15,18,20,26,27,29,30,31,32,33,34,35,36,39,42,45,46,48,49,50,51,53,59,60,65,66,69,70,74,77,79,80,81,83,86,88,89,90,91,92,94
+strict	inventory placement	33	11,16,18,20,21,26,27,28,33,34,36,37,39,42,46,47,50,52,53,60,65,67,69,73,74,76,84,88,89,90,91,92,95
+strict	combat or spell rolls and consequences	17	3,30,31,35,45,48,51,59,64,66,70,79,80,81,83,86,95
+strict	aura and packed aura fields	16	3,6,15,30,31,32,35,45,48,59,70,79,81,83,86,100
+strict	health and resources	16	3,30,31,35,45,48,51,59,66,70,78,79,80,81,83,86
+strict	movement and creature state	14	3,5,6,15,29,30,31,35,51,66,70,81,83,86
+strict	cast sequence and outcomes	11	3,6,15,30,31,32,45,59,70,81,86
+strict	property client_view_consistency	9	5,12,29,30,31,49,80,94,100
+strict	movement and position	8	5,12,29,30,31,49,94,100
+strict	decoder 588	7	5,22,29,43,44,77,99
+strict	unit flags	7	5,29,30,31,32,35,81
+strict	opcode 259 extra_packet	6	30,35,48,59,66,80
+strict	opcode 259 missing_packet	5	31,48,59,70,83
+strict	opcode 316 missing_packet	4	3,30,31,81
+strict	incidental weather	3	71,78,93
+strict	opcode 311 missing_packet	3	35,48,86
+strict	decoder 228	2	4,82
+strict	decoder 499	2	8,75
+strict	decoder 590	2	23,59
+strict	decoder 635	2	4,82
+strict	opcode 226 exact_field	2	4,82
+strict	opcode 230 exact_field	2	4,82
+strict	opcode 311 extra_packet	2	32,48
+strict	opcode 323 missing_packet	2	3,81
+strict	opcode 377 exact_field	2	49,94
+strict	opcode 314 time_tolerance	1	83
+strict	opcode 316 extra_packet	1	81
+strict	opcode 323 extra_packet	1	81
+strict	opcode 337 exact_field	1	48
+strict	opcode 352 exact_field	1	99
+strict	opcode 587 missing_packet	1	31
+strict	opcode 588 extra_packet	1	81
+strict	target encoding	1	59
