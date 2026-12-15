@@ -118,3 +118,33 @@ date = "2026-12-14"
 checked_by = "benilla-re client reverse engineering"
 evidence = "benilla-re 1a97971 (WoW.exe 5875): no send site in tables/opcode_sends.tsv for CMSG_GAMEOBJ_CHAIR_USE_OBSOLETE (https://samwhosung.github.io/benilla-re/op/0xb2.html)."
 
+
+[[known_gaps]]
+description = "The object opener ignores type-only Lock.dbc entries, accepts unrelated spells against skill locks and omits the casting bonus."
+path = "module/src/gameobject.rs"
+symbol = "unlock_gameobject"
+evidence = "vmangos d9173eca Spell.cpp:5998,7869"
+
+[[known_gaps]]
+description = "Direct chest use rolls and opens loot instead of running only the use script and linked trap."
+path = "module/src/gameobject.rs"
+symbol = "use_resolved_gameobject"
+evidence = "vmangos d9173eca GameObject.cpp:1472 and SpellEffects.cpp:2065"
+
+[[known_gaps]]
+description = "An item key cannot open a chest and the item cast drops the result that should show the loot window."
+path = "module/src/items/lockpicking.rs"
+symbol = "unlock_item_target"
+evidence = "vmangos d9173eca SpellEffects.cpp:2065-2097"
+
+[[known_gaps]]
+description = "Questgiver locks lose their ID on import and opening never enters the questgiver menu."
+path = "module/src/gameobject.rs"
+symbol = "use_picked_chest"
+evidence = "vmangos d9173eca GameObjectDefines.h:565 and SpellEffects.cpp:2059"
+
+[[known_gaps]]
+description = "An interactive trap ignores direct use even though linked and scripted triggers can deliver its spell."
+path = "module/src/gameobject.rs"
+symbol = "use_resolved_gameobject"
+evidence = "vmangos d9173eca GameObject.cpp:1487-1514"
