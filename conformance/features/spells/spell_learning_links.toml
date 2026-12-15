@@ -43,8 +43,7 @@ path = "crates/lyracore-protocol/src/codec/entity/tests.rs"
 function = "feed_pet_adds_beast_mastery_after_the_hunters_starting_skills"
 rung = "unit"
 
-[[known_gaps]]
-description = "At linked_reward, the skill update (169) lacks fields 754 and 755."
+[[tests]]
 path = "module/tests/conformance/tier1.rs"
-symbol = "seed_spell_learning_world"
-evidence = "Tier 1 spell_learning_links at 1263a9aef, conformance/tier1-baseline.json against vMaNGOS d9173eca."
+function = "spell_learning_links_matches_its_golden_trace"
+rung = "durable_module"
