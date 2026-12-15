@@ -2538,14 +2538,12 @@ path = "module/tests/conformance/item_loot.rs"
 function = "fissures_launch_at_the_object_and_report_the_damage_to_their_viewers"
 rung = "durable_module"
 
-[[known_gaps]]
-description = "Channel targets reach the caster before the channel start."
-path = "module/src/spell/cast/resolve.rs"
-symbol = "run_spell_effects"
-evidence = "vmangos d9173eca Spell.cpp:4868-4900 and draws 35, 83."
+[[tests]]
+path = "module/tests/conformance/cast_rules.rs"
+function = "a_channel_starts_once_before_announcing_the_chain"
+rung = "durable_module"
 
-[[known_gaps]]
-description = "Mount aura transitions omit the private mount and dismount results."
-path = "module/src/mount.rs"
-symbol = "recompute_mount"
-evidence = "vmangos d9173eca Player.cpp:18196-18255 and draws 63, 96."
+[[tests]]
+path = "module/tests/conformance/cast_rules.rs"
+function = "ordinary_mount_auras_acknowledge_both_transitions_once"
+rung = "durable_module"

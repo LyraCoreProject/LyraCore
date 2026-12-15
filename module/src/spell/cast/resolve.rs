@@ -1,6 +1,6 @@
 use lyracore_shared::spell::taxonomy::{
-    CAST_FLAG_CHANNEL_TARGETS, CAST_FLAG_DISCOUNT_POWER_ON_MISS, CAST_FLAG_RANGED_AUTO_REPEAT,
-    E_DISENCHANT, E_DISMISS_PET, E_DISPEL, E_ENCHANT_ITEM, T_AREA_ENEMY_AT_CASTER, T_CONE_ENEMY,
+    CAST_FLAG_DISCOUNT_POWER_ON_MISS, CAST_FLAG_RANGED_AUTO_REPEAT, E_DISENCHANT, E_DISMISS_PET,
+    E_DISPEL, E_ENCHANT_ITEM, T_AREA_ENEMY_AT_CASTER, T_CONE_ENEMY,
 };
 use lyracore_shared::spell_custom as custom;
 use spacetimedb::{log, ReducerContext, Table, TimeDuration, Timestamp};
@@ -2168,7 +2168,11 @@ fn run_spell_effects(
     let mut landed = Vec::new();
     if hdr.channelled() {
         targets.fire_target_triggers();
-        if hdr.duration_ms != 0 && hdr.cast_flags & CAST_FLAG_CHANNEL_TARGETS != 0 {
+        // Spell::SendChannelStart sends the private bar before the public chain.
+        if hdr.announces_chain_at_launch() || direct_tame_channel(hdr, effects) {
+            crate::native::aura::channel_started(ctx, caster_guid, hdr.spell_id, hdr.duration_ms);
+        }
+        if hdr.announces_chain_at_launch() {
             // Only an item cast whose first effect targets the caster includes the caster.
             let include_caster = request.cast_item.is_some()
                 && matches!(
@@ -2182,11 +2186,6 @@ fn run_spell_effects(
                 &targets.units,
                 include_caster,
             );
-        }
-        // A direct EffectTameCreature finishes during the first effect pass. Unlike Tame
-        // Beast's periodic trigger it has no channel Aura to announce the channel.
-        if direct_tame_channel(hdr, effects) {
-            crate::native::aura::channel_started(ctx, caster_guid, hdr.spell_id, hdr.duration_ms);
         }
         crate::spell::record_channel_origin(
             ctx,
