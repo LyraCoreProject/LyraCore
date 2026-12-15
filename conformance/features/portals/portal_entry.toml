@@ -26,7 +26,6 @@ tests = [
     { path = "module/tests/conditions.rs", function = "an_area_trigger_teleports_only_a_character_its_condition_holds_for", rung = "durable_module" },
 ]
 
-known_gaps = []
 
 [vmangos]
 commit = "464179081673cfd240f7ffe7f0daf96bca0b5a70"
@@ -35,3 +34,9 @@ symbol = "WorldSession::HandleAreaTriggerOpcode"
 
 [real_client]
 status = "unverified"
+
+[[known_gaps]]
+description = "At enter, the short observer does not receive the expected departure packet (170)."
+path = "module/tests/conformance/tier1.rs"
+symbol = "seed_portal_world"
+evidence = "Tier 1 portal_entry at 1263a9aef, conformance/tier1-baseline.json against vMaNGOS d9173eca."

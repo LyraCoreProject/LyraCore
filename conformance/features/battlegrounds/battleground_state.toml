@@ -523,3 +523,9 @@ rung = "durable_module"
 path = "module/tests/conformance/wire_fields.rs"
 function = "warsong_scoreboard_and_empty_positions_match_both_entrants"
 rung = "codec"
+
+[[known_gaps]]
+description = "Both first players receive different aura duration packets (311) on arrival and return, with extra and missing object updates (169) on return."
+path = "module/tests/conformance/tier1.rs"
+symbol = "seed_battleground_world"
+evidence = "Tier 1 battleground_state at 1263a9aef, conformance/tier1-baseline.json against vMaNGOS d9173eca."

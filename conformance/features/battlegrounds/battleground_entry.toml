@@ -9,7 +9,6 @@ required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["battleground_entry"]
 prerequisites = ["The battlegrounds Import Family, with the creatures, gameobjects and dbc families it refers to."]
 
-known_gaps = []
 
 [vmangos]
 commit = "d9173eca3ea08dd985c52dabbcc826898d1d0b77"
@@ -331,3 +330,9 @@ rung = "codec"
 path = "conformance/support/properties/mod.rs"
 function = "warsong_world_port_discards_players_and_gates_only_for_the_recipient"
 rung = "unit"
+
+[[known_gaps]]
+description = "At arrive and back, aura duration packets (311) differ in count or timing. The return also has an extra and a missing object update (169)."
+path = "module/tests/conformance/tier1.rs"
+symbol = "seed_battleground_world"
+evidence = "Tier 1 battleground_entry at 1263a9aef, conformance/tier1-baseline.json against vMaNGOS d9173eca."
