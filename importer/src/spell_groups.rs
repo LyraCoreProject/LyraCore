@@ -61,13 +61,22 @@ pub(super) fn loads(
         })
         .map(|effect| effect.spell_id)
         .collect();
-    if selected.is_empty() {
+    // A stat scroll can bounce on a stronger member even when neither changes damage.
+    let auras: BTreeSet<_> = rows
+        .effects
+        .iter()
+        .filter(|effect| effect.kind & lyracore_shared::spell::taxonomy::KIND_AURA_BIT != 0)
+        .map(|effect| effect.spell_id)
+        .collect();
+    if auras.is_empty() && selected.is_empty() {
         return Ok(groups_written.loads());
     }
     let memberships = source.rows("spell_group")?;
     let mut groups = BTreeSet::new();
     for row in memberships.iter() {
-        if selected.contains(&row.number::<u32>("spell_id")?) {
+        if auras.contains(&row.number::<u32>("spell_id")?)
+            || selected.contains(&row.number::<u32>("spell_id")?)
+        {
             groups.insert(row.number::<u32>("group_id")?);
         }
     }
@@ -88,7 +97,9 @@ pub(super) fn loads(
                 rule = row.number::<u8>("stack_rule")?;
             }
         }
-        groups_written.add(group, rule, &members);
+        if rule == 3 || members.iter().any(|(spell, _)| selected.contains(spell)) {
+            groups_written.add(group, rule, &members);
+        }
     }
     let magic_taken: Vec<_> = spells
         .iter()
@@ -240,5 +251,29 @@ mod tests {
             crate::load::loaded_text(&loads, "game_spell_group_rule"),
             ["group_id=1007,rule=1,rank_is_comparable=false"]
         );
+    }
+
+    #[test]
+    fn a_strength_scroll_loads_stronger_peers_without_importing_their_spells() {
+        let source = crate::world_source::fixture_sql(
+            "CREATE TABLE spell_elixir(entry INTEGER PRIMARY KEY, mask INTEGER, build_min INTEGER, build_max INTEGER);
+             CREATE TABLE spell_group(group_id INTEGER, group_spell_id INTEGER, spell_id INTEGER, build_min INTEGER, build_max INTEGER, PRIMARY KEY (group_id, group_spell_id, spell_id));
+             INSERT INTO spell_group VALUES (1017,0,8118,0,5875),(1017,1,8119,0,5875);
+             CREATE TABLE spell_group_stack_rules(group_id INTEGER, build INTEGER, stack_rule INTEGER, PRIMARY KEY(group_id,build));
+             INSERT INTO spell_group_stack_rules VALUES(1017,0,3);"
+        );
+        let rows = SpellRows {
+            effects: vec![GameSpellEffect {
+                kind: lyracore_shared::spell::taxonomy::A_MOD_STAT,
+                ..blank_effect(8118, 0)
+            }],
+            ..Default::default()
+        };
+        let plan = loads(&source, &[], &rows).unwrap();
+        let members = crate::load::loaded_text(&plan, "game_spell_group");
+        assert_eq!(members.len(), 2);
+        assert!(members
+            .iter()
+            .any(|row| row.contains("spell_id=8119,power_rank=2")));
     }
 }

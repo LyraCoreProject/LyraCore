@@ -12,7 +12,7 @@ Spell.cpp@d9173eca	phase	result or delegated check	Core gate or review boundary
 5333	CheckCast	DONT_REPORT / NOT_READY	GlobalCooldown
 5339	CheckCast	DONT_REPORT	native::cast::refuse_before_start and items::ops
 5344	CheckCast	AFFECTING_COMBAT	NonCombat
-5347	CheckCast	BAD_TARGETS	gap:explicit mask
+5347	CheckCast	BAD_TARGETS	rules::valid_mask
 5351	CheckCast	shapeError	Form
 5354	CheckCast	ONLY_STEALTHED	Stealth
 5361	CheckCast	ONLY_ABOVEWATER	Water
@@ -21,14 +21,14 @@ Spell.cpp@d9173eca	phase	result or delegated check	Core gate or review boundary
 5374	CheckCast	ONLY_UNDERWATER	Water
 5384	CheckCast	ONLY_OUTDOORS	Mount and terrain_refusal
 5388	CheckCast	ONLY_INDOORS	Mount and terrain_refusal
-5393	CheckCast	CASTER_AURASTATE	ReactWindow / gap:caster state
+5393	CheckCast	CASTER_AURASTATE	ReactWindow and rules::caster_state
 5403	CheckCast	MOVING	Movement
 5423	CheckCast	FIZZLE	gap:Corrupted Mind
-5433	CheckCast	DONT_REPORT	check_pet_gates (gap:charm and precedence)
+5433	CheckCast	DONT_REPORT	hunter_pet::check_active_pet
 5443	CheckCast	AURA_BOUNCED	rules::aura_strength
 5447	CheckCast	BAD_TARGETS	AuraInterruptTarget
 5451	CheckCast	BAD_TARGETS	AuraInterruptTarget
-5456	CheckCast	TARGET_NOT_DEAD	gap:death-only explicit unit
+5456	CheckCast	TARGET_NOT_DEAD	rules::death_only
 5460	CheckCast	LOWLEVEL	TargetLevel
 5464	CheckCast	HIGHLEVEL	TargetLevel
 5470	CheckCast	TARGET_IN_COMBAT	excluded:pre-5875
@@ -47,8 +47,8 @@ Spell.cpp@d9173eca	phase	result or delegated check	Core gate or review boundary
 5566	CheckCast	TARGETS_DEAD	CasterPet
 5569	CheckCast	LINE_OF_SIGHT	CasterPet
 5573	CheckCast	BAD_TARGETS	CasterPet
-5583	CheckCast	TARGET_IS_PLAYER	HumanoidTarget / gap:creature type mask
-5585	CheckCast	BAD_TARGETS	HumanoidTarget / gap:creature type mask
+5583	CheckCast	TARGET_IS_PLAYER	HumanoidTarget and rules::creature_allowed
+5585	CheckCast	BAD_TARGETS	HumanoidTarget and rules::creature_allowed
 5600	CheckCast	BAD_TARGETS	TargetFaction
 5610	CheckCast	BAD_TARGETS	TargetFaction
 5624	CheckCast	BAD_TARGETS	TargetFaction
@@ -71,9 +71,9 @@ Spell.cpp@d9173eca	phase	result or delegated check	Core gate or review boundary
 5723	CheckCast	castResult	CheckPower
 5726	CheckCast	castResult = CheckCasterAuras()	CheckCasterAuras
 5728	CheckCast	castResult	CheckCasterAuras
-5733	CheckCast	NOT_READY	gap:possessed Enrage
-5742	CheckCast	BAD_IMPLICIT_TARGETS	gap:target aura state
-5745	CheckCast	BAD_TARGETS	gap:target aura state
+5733	CheckCast	NOT_READY	rules::possessed_enrage
+5742	CheckCast	BAD_IMPLICIT_TARGETS	rules::low_health_target
+5745	CheckCast	BAD_TARGETS	rules::low_health_target
 5752	CheckCast	BAD_TARGETS	Tame
 5758	CheckCast	DONT_REPORT	Tame
 5768	CheckCast	ALREADY_BEING_TAMED	Tame
@@ -99,11 +99,11 @@ Spell.cpp@d9173eca	phase	result or delegated check	Core gate or review boundary
 5879	CheckCast	WRONG_PET_FOOD	pet feeding
 5882	CheckCast	FOOD_LOWLEVEL	pet feeding
 5885	CheckCast	AFFECTING_COMBAT	pet feeding
-5896	CheckCast	BAD_TARGETS	gap:drain and burn pool
-5902	CheckCast	DONT_REPORT	gap:charge root and path
-5906	CheckCast	ROOTED	gap:charge root and path
-5931	CheckCast	NOPATH	gap:charge root and path
-5934	CheckCast	NOPATH	gap:charge root and path
+5896	CheckCast	BAD_TARGETS	rules::drain_pool
+5902	CheckCast	DONT_REPORT	rules::check_charge
+5906	CheckCast	ROOTED	rules::check_charge
+5931	CheckCast	NOPATH	rules::check_charge
+5934	CheckCast	NOPATH	rules::check_charge
 5943	CheckCast	BAD_TARGETS	professions::check_skinning
 5946	CheckCast	TARGET_UNSKINNABLE	professions::check_skinning
 5950	CheckCast	TARGET_NOT_LOOTED	professions::check_skinning
@@ -178,8 +178,8 @@ Spell.cpp@d9173eca	phase	result or delegated check	Core gate or review boundary
 6401	CheckCast	TARGET_FRIENDLY	ranged attack power
 6410	CheckCast	BAD_IMPLICIT_TARGETS	gap:mana leech pool
 6416	CheckCast	BAD_TARGETS	gap:mana leech pool
-6429	CheckCast	TARGET_NO_WEAPONS	check_unit_target (gap:single effect and player targets)
-6436	CheckCast	NOT_SHAPESHIFT	gap:class call
+6429	CheckCast	TARGET_NO_WEAPONS	rules::check_disarm
+6436	CheckCast	NOT_SHAPESHIFT	rules::restricted_form
 6442	CheckCast	BAD_IMPLICIT_TARGETS	gap:stalked
 6447	CheckCast	BAD_TARGETS	gap:stalked
 6459	CheckCast	NOT_TRADING	trade slot

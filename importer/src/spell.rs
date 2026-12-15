@@ -906,6 +906,7 @@ fn open_spell_tables(data_dir: &Path, spells: Vec<Spell>) -> Result<SpellTables>
                 id: row.id.id,
                 name: row.name.en_gb.clone(),
                 flags: row.flags,
+                creature_type: u8::try_from(row.creature_type).unwrap_or(0),
             })
             .collect(),
         cast_times,
@@ -1183,6 +1184,14 @@ fn push_spell_header_row(
         cost_percentage: s.cost_percentage,
         cost_per_second_per_level: s.cost_per_second_per_level,
         recovery_ms: s.recovery_time,
+        required_targets: s.targets,
+        allowed_targets: allowed_targets(s),
+        spell_focus: s.requires_spell_focus,
+        target_creature_type: s.target_creature_type,
+        caster_aura_state: s.caster_aura_state,
+        target_aura_state: s.target_aura_state,
+        max_target_level: s.max_target_level,
+        first_unit_target: s.implicit_target_a[0] as u32,
         min_range_yd,
     });
     if spell_overrides::binding_summon(
@@ -2911,7 +2920,9 @@ pub(crate) mod tests {
         archive.build(path.join("dbc.MPQ")).unwrap();
         let source = crate::vmangos_spell::fixture();
         let connection = source.fixture_connection();
-        connection.execute_batch("CREATE TABLE spell_elixir(entry INTEGER PRIMARY KEY, mask INTEGER, build_min INTEGER, build_max INTEGER);").unwrap();
+        connection.execute_batch("CREATE TABLE spell_elixir(entry INTEGER PRIMARY KEY, mask INTEGER, build_min INTEGER, build_max INTEGER);
+            CREATE TABLE spell_group(group_id INTEGER, group_spell_id INTEGER, spell_id INTEGER, build_min INTEGER, build_max INTEGER);
+            CREATE TABLE spell_group_stack_rules(group_id INTEGER, build INTEGER, stack_rule INTEGER);").unwrap();
         connection.execute_batch("DELETE FROM spell_template; INSERT INTO spell_template (entry,build,name,effect1,effectApplyAuraName1,effectBasePoints1,effectDieSides1,effectImplicitTargetA1,equippedItemClass) VALUES (7598,5875,'Critical fixture',6,52,1,1,1,-1),(15438,5875,'Thorns',6,15,2,1,1,-1),(18378,5875,'Mana regeneration fixture',6,85,7,1,1,-1); INSERT INTO spell_template (entry,build,name,effect3,effectApplyAuraName3,effectBasePoints3,effectDieSides3,effectImplicitTargetA3,equippedItemClass) VALUES (12956,5875,'Health regeneration fixture',6,161,2,1,1,-1)").unwrap();
         let plans = [
             world_plan(&source, path.to_str().unwrap()),
@@ -5678,6 +5689,7 @@ pub(crate) mod tests {
             id: 17,
             name: "Battle Stance".into(),
             flags: 0x7,
+            creature_type: 0,
         }];
         dbc.spells = vec![Spell {
             shapeshift_mask: 0x0001_0000,
@@ -5692,13 +5704,13 @@ pub(crate) mod tests {
                      default_for_class INTEGER, client_form INTEGER, natural_attack_ms INTEGER,
                      attack_power_from_agility BOOLEAN, clears_snares BOOLEAN,
                      entry_chance_spell INTEGER, blocks_mounting BOOLEAN,
-                     alliance_display_id INTEGER, horde_display_id INTEGER, display_scale REAL);
+                     alliance_display_id INTEGER, horde_display_id INTEGER, display_scale REAL, creature_type INTEGER);
                  CREATE TABLE game_form_spell (id INTEGER PRIMARY KEY, form_id INTEGER,
                      spell_id INTEGER, required_spell INTEGER, amount_spell INTEGER);
                  CREATE TABLE game_spell_form (id INTEGER PRIMARY KEY, spell_id INTEGER,
                      form_id INTEGER, excluded BOOLEAN);
-                 INSERT INTO game_form VALUES (17,'Old Battle Stance',2457,true,1,0,1,17,0,false,false,0,false,0,0,1.0),
-                     ({PACKAGE_FORM},'Kindled Aspect',{PACKAGE_SPELL},true,1,1,0,5,0,false,false,0,false,0,0,1.0);
+                 INSERT INTO game_form VALUES (17,'Old Battle Stance',2457,true,1,0,1,17,0,false,false,0,false,0,0,1.0,0),
+                     ({PACKAGE_FORM},'Kindled Aspect',{PACKAGE_SPELL},true,1,1,0,5,0,false,false,0,false,0,0,1.0,0);
                  INSERT INTO game_form_spell VALUES ({},{PACKAGE_FORM},{PACKAGE_SPELL},0,0);
                  INSERT INTO game_spell_form VALUES ({},78,18,false),({},78,40,false),
                      ({},78,{PACKAGE_FORM},false),({},{PACKAGE_SPELL},{PACKAGE_FORM},true);",
@@ -8992,4 +9004,55 @@ mod breadth_tests {
         assert_eq!(table.targets, targets, "{hint}");
         assert_eq!(table.named_spells, named, "{hint}");
     }
+}
+
+// SpellEntry.h 419-458 and SpellMgr.cpp 3449-3476, before target normalization.
+fn allowed_targets(s: &Spell) -> u32 {
+    let mut mask = s.targets;
+    for i in 0..3 {
+        if s.effect[i] == 0 {
+            continue;
+        }
+        for target in [s.implicit_target_a[i], s.implicit_target_b[i]] {
+            mask |= match target {
+                7 | 11 | 15 | 30 | 33 | 51 => 0x20,
+                8 | 16 | 28 | 29 | 31 | 34 | 52 => 0x40,
+                23 => 0x800,
+                26 => 0x4810,
+                6 | 53 => 0x82,
+                21 | 45 => 0x102,
+                35 => 10,
+                57 | 61 => 6,
+                25 | 63 => 2,
+                _ => 0,
+            };
+        }
+    }
+    if mask & (0x1058c | 0x8200) != 0 {
+        mask |= 2;
+    }
+    if mask & 0x4000 != 0 {
+        mask |= 0x810;
+    }
+    if mask & 0x10 != 0 {
+        mask |= 0x1000;
+    }
+    // Zero is reserved for old rows and synthetic fixtures with no mask metadata.
+    if mask == 0 {
+        u32::MAX
+    } else {
+        mask
+    }
+}
+
+#[test]
+fn both_implicit_targets_contribute_only_on_populated_effects() {
+    let mut s = Spell::default();
+    s.implicit_target_a = [26, 53, 51];
+    s.implicit_target_b = [8, 0, 0];
+    assert_eq!(allowed_targets(&s), u32::MAX);
+    s.effect[0] = 33;
+    assert_eq!(allowed_targets(&s), 0x5850);
+    s.effect[1] = 1;
+    assert_eq!(allowed_targets(&s), 0x58d2);
 }

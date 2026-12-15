@@ -63,6 +63,14 @@ pub(crate) struct GameSpell {
     pub(crate) cost_percentage: u32,
     pub(crate) cost_per_second_per_level: u32,
     pub(crate) recovery_ms: u32,
+    pub(crate) required_targets: u32,
+    pub(crate) allowed_targets: u32,
+    pub(crate) spell_focus: u32,
+    pub(crate) target_creature_type: u32,
+    pub(crate) caster_aura_state: u32,
+    pub(crate) target_aura_state: u32,
+    pub(crate) max_target_level: u32,
+    pub(crate) first_unit_target: u32,
 }
 
 impl GameSpell {
@@ -146,6 +154,17 @@ impl GameSpell {
                 FieldValue::U32(self.cost_per_second_per_level),
             ),
             ("recovery_ms", FieldValue::U32(self.recovery_ms)),
+            ("required_targets", FieldValue::U32(self.required_targets)),
+            ("allowed_targets", FieldValue::U32(self.allowed_targets)),
+            ("spell_focus", FieldValue::U32(self.spell_focus)),
+            (
+                "target_creature_type",
+                FieldValue::U32(self.target_creature_type),
+            ),
+            ("caster_aura_state", FieldValue::U32(self.caster_aura_state)),
+            ("target_aura_state", FieldValue::U32(self.target_aura_state)),
+            ("max_target_level", FieldValue::U32(self.max_target_level)),
+            ("first_unit_target", FieldValue::U32(self.first_unit_target)),
         ]
     }
 }

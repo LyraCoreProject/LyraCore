@@ -238,3 +238,431 @@ mod tests {
         assert!(needs_dismount(0));
     }
 }
+
+// Spell.cpp 5889-5896. Creature AI's "any usable effect" test is different.
+// Every direct player drain against another unit must match its displayed pool.
+fn drain_pool(effect: &crate::SpellEffect) -> Option<i32> {
+    use lyracore_shared::{packing::power_type, spell::taxonomy::*};
+    match effect.kind {
+        E_DRAIN_MANA => Some(i32::from(power_type::MANA)),
+        E_DRAIN_HAPPINESS => Some(i32::from(power_type::HAPPINESS)),
+        E_POWER_BURN => Some(effect.p0),
+        E_SCRIPTED if effect.p0_kind == P_POWER_TYPE => Some(effect.p0),
+        _ => None,
+    }
+}
+
+fn charge_path_refused(height: f32, incomplete: bool, length: f32, range: u32) -> bool {
+    (height.abs() < 1.6 && incomplete) || length > (range as f32 + 1.0) * 1.5
+}
+
+fn check_charge(
+    ctx: &ReducerContext,
+    caster: &WorldEntity,
+    target: Option<&WorldEntity>,
+    strict: bool,
+    range: u32,
+) -> Result<(), CastGateRefusal> {
+    if crate::spell::is_rooted(ctx, caster.guid)
+        || (caster.is_player() && crate::native::is_teleporting(ctx, caster.guid))
+    {
+        return Err(CastGateRefusal::other(
+            R::Rooted,
+            "cannot charge while rooted or teleporting",
+        ));
+    }
+    let Some(target) = target.filter(|_| strict && range > 0) else {
+        return Ok(());
+    };
+    let at = crate::world::position(ctx, caster);
+    if crate::terrain::liquid_at(ctx, caster.map_id, at).is_some_and(|liquid| at.z < liquid.level)
+        || crate::transport::passenger_frame(ctx, caster).is_some()
+    {
+        return Ok(());
+    }
+    let route = crate::nav::route_path(
+        ctx,
+        caster.map_id,
+        caster.instance_id,
+        at.point(),
+        crate::world::position(ctx, target).point(),
+        0.0,
+    );
+    let incomplete = matches!(
+        route.step.status,
+        crate::nav::RouteStatus::Partial | crate::nav::RouteStatus::Blocked
+    );
+    let ground = crate::terrain::snap_z(ctx, caster.map_id, caster.instance_id, at.x, at.y, at.z);
+    let mut last = at.point();
+    let mut length = 0.0;
+    for (x, y, z) in route.points {
+        length += ((x - last.0).powi(2) + (y - last.1).powi(2) + (z - last.2).powi(2)).sqrt();
+        last = (x, y, z);
+    }
+    if charge_path_refused(ground - at.z, incomplete, length, range) {
+        return Err(CastGateRefusal::other(
+            R::NoPath,
+            "charge path incomplete or too long",
+        ));
+    }
+    Ok(())
+}
+
+fn restricted_form(kind: u8, has_call: impl FnOnce() -> bool) -> bool {
+    kind == lyracore_shared::spell::taxonomy::A_SHAPESHIFT && has_call()
+}
+
+fn possessed_enrage(category: u32, possessed: impl FnOnce() -> bool) -> bool {
+    category == 21 && possessed()
+}
+
+pub(super) fn effect_checks(
+    ctx: &ReducerContext,
+    caster: &WorldEntity,
+    spell: &Spell,
+    effects: &[crate::SpellEffect],
+    other: Option<&WorldEntity>,
+    strict: bool,
+    triggered: bool,
+) -> Result<(), CastGateRefusal> {
+    check_disarm(ctx, effects, other)?;
+    use lyracore_shared::spell::taxonomy::E_CHARGE;
+    if !triggered
+        && possessed_enrage(spell.category, || {
+            crate::spell::charm::possessor_of(ctx, caster.guid).is_some()
+        })
+    {
+        return Err(CastGateRefusal::other(
+            R::NotReady,
+            "possessed units cannot enrage",
+        ));
+    }
+    for effect in effects {
+        if caster.is_player()
+            && other.is_some_and(|target| {
+                drain_pool(effect).is_some_and(|pool| pool != i32::from(target.power_type()))
+            })
+        {
+            return Err(CastGateRefusal::other(
+                R::BadTargets,
+                "drain requires the target's active power type",
+            ));
+        }
+        if effect.kind == E_CHARGE {
+            check_charge(ctx, caster, other, strict, spell.range_yd)?;
+        }
+        if restricted_form(effect.kind, || {
+            crate::spell::has_aura(ctx, caster.guid, 23397)
+        }) {
+            return Err(CastGateRefusal::other(
+                R::NotShapeshift,
+                "Warrior Class Call prevents shapeshifting",
+            ));
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod effect_tests {
+    use super::*;
+    use lyracore_shared::spell::taxonomy::*;
+    #[test]
+    fn power_burn_and_drain_read_the_source_pool_not_the_spell_cost() {
+        let mut e = crate::SpellEffect::blank(1, 0);
+        e.p0 = 3;
+        for (kind, pool) in [
+            (E_POWER_BURN, Some(3)),
+            (E_DRAIN_MANA, Some(0)),
+            (E_DRAIN_HAPPINESS, Some(4)),
+            (E_SCRIPTED, None),
+        ] {
+            e.kind = kind;
+            assert_eq!(drain_pool(&e), pool);
+        }
+        e.p0_kind = P_POWER_TYPE;
+        assert_eq!(drain_pool(&e), Some(3));
+    }
+    #[test]
+    fn a_ground_charge_requires_a_path_and_airborne_charge_still_has_a_length_limit() {
+        assert!(charge_path_refused(-1.59, true, 10.0, 25));
+        assert!(!charge_path_refused(1.6, true, 39.0, 25));
+        assert!(charge_path_refused(2.0, false, 39.01, 25));
+    }
+    #[test]
+    fn only_possessed_enrage_is_blocked() {
+        assert!(possessed_enrage(21, || true));
+        assert!(!possessed_enrage(21, || false));
+        assert!(!possessed_enrage(20, || true));
+    }
+    #[test]
+    fn warrior_class_call_blocks_only_form_changes() {
+        assert!(restricted_form(A_SHAPESHIFT, || true));
+        assert!(!restricted_form(A_SHAPESHIFT, || false));
+        assert!(!restricted_form(A_FLAG, || true));
+    }
+}
+
+// Spell.cpp 6685-6764. Expected flags are requirements, whereas implicit
+// targets merely permit the corresponding fields in the client packet.
+pub(crate) fn valid_mask(spell: &Spell, actual: u32) -> bool {
+    let allowed = spell.allowed_targets;
+    if allowed == 0 {
+        return true;
+    }
+    if allowed == u32::MAX {
+        return actual == 0;
+    }
+    const CHECKED: u32 = 0x9a72;
+    let required = spell.required_targets;
+    actual & CHECKED & !allowed == 0
+        && (required & 0x1058e == 0 || actual & 2 != 0)
+        && (required & 0x10 == 0 || actual & 0x1010 != 0)
+        && required & 0x860 & !actual == 0
+        && (required & 0x4000 == 0 || actual & 0x810 != 0)
+        && (required & 0x8200 == 0 || actual & 0x8202 != 0)
+}
+
+#[test]
+fn explicit_mask_accepts_unreleased_corpses_and_trade_items_but_not_trade_locks() {
+    let mut spell = Spell::blank(1, "Test");
+    for (required, allowed, actual, valid) in [
+        (0, 0, 2, true),
+        (0, u32::MAX, 1, false),
+        (0, u32::MAX, 0, true),
+        (0x200, 0x202, 2, true),
+        (0x200, 0x202, 0, false),
+        (0x200, 0x202, 0x8000, false),
+        (0x10, 0x1010, 0x1000, true),
+        (0x4000, 0x5810, 0x1000, false),
+        (0x4000, 0x5810, 0x800, true),
+        (0x80, 0x82, 0, false),
+        (0x80, 0x82, 2, true),
+        (0x40, 0x42, 2, false),
+        (0x40, 0x42, 0x42, true),
+    ] {
+        spell.required_targets = required;
+        spell.allowed_targets = allowed;
+        assert_eq!(
+            valid_mask(&spell, actual),
+            valid,
+            "{required:x} {allowed:x} {actual:x}"
+        );
+    }
+}
+
+fn below_twenty(health: u32, max: u32) -> bool {
+    (health as f32) < max as f32 * 0.20
+}
+
+pub(super) fn low_health_target(target: Option<&WorldEntity>) -> Result<(), CastGateRefusal> {
+    let Some(unit) = target else {
+        return Err(CastGateRefusal::other(
+            R::BadImplicitTargets,
+            "a low-health target is required",
+        ));
+    };
+    if below_twenty(unit.health, unit.max_health) {
+        Ok(())
+    } else {
+        Err(CastGateRefusal::other(
+            R::BadTargets,
+            "target must be below 20 percent health",
+        ))
+    }
+}
+
+pub(super) fn caster_state(
+    ctx: &ReducerContext,
+    caster: &WorldEntity,
+    state: u32,
+) -> Result<(), CastGateRefusal> {
+    use crate::game_spell;
+    let ready = match state {
+        0 => true,
+        1 => crate::combat::react_window_active(caster.revenge_until_ms, crate::time::now_ms(ctx)),
+        2 => below_twenty(caster.health, caster.max_health),
+        5 => crate::spell::auras_on(ctx, caster.guid).any(|a| {
+            ctx.db
+                .game_spell()
+                .spell_id()
+                .find(a.spell_id)
+                .as_ref()
+                .is_some_and(super::judgement::is_seal)
+        }),
+        7 => crate::combat::react_window_active(
+            caster.hunter_parry_until_ms,
+            crate::time::now_ms(ctx),
+        ),
+        _ => caster.aura_state & 1u32.checked_shl(state - 1).unwrap_or(0) != 0,
+    };
+    if ready {
+        Ok(())
+    } else {
+        Err(CastGateRefusal::other(
+            R::CasterAuraState,
+            "caster lacks the required aura state",
+        ))
+    }
+}
+
+fn mask_matches(mask: u32, kind: u8) -> bool {
+    mask == 0
+        || kind == 0
+        || 1u32
+            .checked_shl(u32::from(kind - 1))
+            .is_some_and(|bit| mask & bit != 0)
+}
+
+pub(super) fn creature_allowed(ctx: &ReducerContext, spell: &Spell, target: &WorldEntity) -> bool {
+    use crate::game_creature_template;
+    if matches!(spell.spell_id, 2641 | 23356)
+        || (spell.target_creature_type == 0 && spell.spell_id != 603)
+        || crate::spell::has_aura(ctx, target.guid, 8179)
+    {
+        return true;
+    }
+    let mask = if spell.spell_id == 603 {
+        if target.is_player() || crate::pvp::affecting_character(ctx, target).is_some() {
+            return false;
+        }
+        0x7ff
+    } else {
+        spell.target_creature_type
+    };
+    let kind = if target.is_player() {
+        crate::form::active_form(ctx, target.guid)
+            .map(|form| form.creature_type)
+            .filter(|kind| *kind != 0)
+            .unwrap_or(7)
+    } else {
+        ctx.db
+            .game_creature_template()
+            .entry()
+            .find(target.entry)
+            .map_or(0, |template| template.creature_type)
+    };
+    mask_matches(mask, kind)
+}
+
+#[test]
+fn creature_type_masks_use_one_based_types_and_spare_unknown_creatures() {
+    assert!(mask_matches(1, 1));
+    assert!(!mask_matches(1, 7));
+    assert!(mask_matches(64, 7));
+    assert!(mask_matches(64, 0));
+    assert!(!mask_matches(64, 33));
+}
+#[test]
+fn low_health_is_strict_even_when_the_pool_does_not_divide_evenly() {
+    assert!(!below_twenty(20, 100));
+    assert!(below_twenty(20, 101));
+    assert!(below_twenty(19, 100));
+}
+#[test]
+fn a_missing_low_health_target_is_not_an_unhealthy_unit() {
+    assert_eq!(
+        low_health_target(None).unwrap_err().reason,
+        R::BadImplicitTargets
+    );
+}
+
+pub(super) fn death_only(
+    spell: &Spell,
+    alive: bool,
+    triggered: bool,
+) -> Result<(), CastGateRefusal> {
+    let only_dead = spell.attributes_ex_3 & 0x1000 != 0
+        || spell.required_targets & 0x8600 != 0
+        || spell.spell_id == 2584;
+    if !triggered
+        && only_dead
+        && alive
+        && matches!(
+            spell.first_unit_target,
+            6 | 21 | 25 | 35 | 45 | 53 | 57 | 61
+        )
+    {
+        return Err(CastGateRefusal::other(
+            R::TargetNotDead,
+            "explicit target is alive",
+        ));
+    }
+    Ok(())
+}
+pub(super) fn maximum_level(max: u32, level: u32) -> Result<(), CastGateRefusal> {
+    if max != 0 && level > max {
+        return Err(CastGateRefusal::other(
+            R::TargetLevelTooHigh,
+            "target exceeds maximum level",
+        ));
+    }
+    Ok(())
+}
+pub(super) fn check_disarm(
+    ctx: &ReducerContext,
+    effects: &[crate::SpellEffect],
+    target: Option<&WorldEntity>,
+) -> Result<(), CastGateRefusal> {
+    use crate::game_item_template;
+    let Some(unit) = target.filter(|_| disarm_alone(effects)) else {
+        return Ok(());
+    };
+    let armed = if unit.is_player() {
+        crate::items::item_in_slot(ctx, unit.guid, crate::items::equip_slot::MAINHAND).is_some_and(
+            |item| {
+                ctx.db
+                    .game_item_template()
+                    .entry()
+                    .find(item.entry)
+                    .is_some_and(|template| {
+                        template.class == lyracore_shared::constants::starter_item::CLASS_WEAPON
+                            && !crate::items::item_is_broken(&template, &item)
+                    })
+            },
+        )
+    } else {
+        crate::creatures::presentation::has_weapon(ctx, unit.guid, false)
+    };
+    if !armed
+        || crate::spell::is_disarmed(ctx, unit.guid)
+        || crate::form::combat_profile(ctx, unit.guid).is_natural()
+    {
+        return Err(CastGateRefusal::other(
+            R::TargetNoWeapons,
+            "target has no usable weapon",
+        ));
+    }
+    Ok(())
+}
+fn disarm_alone(effects: &[crate::SpellEffect]) -> bool {
+    matches!(effects,[e] if e.kind==lyracore_shared::spell::taxonomy::A_DISARM)
+}
+#[test]
+fn a_disarming_strike_can_still_hit_an_unarmed_target() {
+    let mut e = crate::SpellEffect::blank(1, 0);
+    e.kind = lyracore_shared::spell::taxonomy::A_DISARM;
+    assert!(disarm_alone(std::slice::from_ref(&e)));
+    assert!(!disarm_alone(&[e, crate::SpellEffect::blank(1, 1)]));
+}
+#[test]
+fn maximum_target_level_is_inclusive_and_zero_removes_the_cap() {
+    assert!(maximum_level(0, 63).is_ok());
+    assert!(maximum_level(60, 60).is_ok());
+    assert_eq!(
+        maximum_level(60, 61).unwrap_err().reason,
+        R::TargetLevelTooHigh
+    );
+}
+#[test]
+fn explicit_death_only_spells_reject_a_living_target_before_level_checks() {
+    let mut spell = Spell::blank(1, "Death only");
+    spell.first_unit_target = 25;
+    spell.required_targets = 0x400;
+    assert_eq!(
+        death_only(&spell, true, false).unwrap_err().reason,
+        R::TargetNotDead
+    );
+    assert!(death_only(&spell, false, false).is_ok());
+    assert!(death_only(&spell, true, true).is_ok());
+}

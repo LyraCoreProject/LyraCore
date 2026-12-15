@@ -154,6 +154,22 @@ pub struct Spell {
     pub cost_per_second_per_level: u32,
     #[default(0u32)]
     pub recovery_ms: u32,
+    #[default(0u32)]
+    pub required_targets: u32,
+    #[default(0u32)]
+    pub allowed_targets: u32,
+    #[default(0u32)]
+    pub spell_focus: u32,
+    #[default(0u32)]
+    pub target_creature_type: u32,
+    #[default(0u32)]
+    pub caster_aura_state: u32,
+    #[default(0u32)]
+    pub target_aura_state: u32,
+    #[default(0u32)]
+    pub max_target_level: u32,
+    #[default(0u32)]
+    pub first_unit_target: u32,
 }
 
 impl Spell {
