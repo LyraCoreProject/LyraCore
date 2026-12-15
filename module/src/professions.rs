@@ -295,7 +295,7 @@ pub(crate) fn apply_disenchant(
     Ok(())
 }
 
-pub(crate) fn disenchant(ctx: &ReducerContext, guid: u64, slot: u8) -> Result<(), crate::Refusal> {
+fn disenchant(ctx: &ReducerContext, guid: u64, slot: u8) -> Result<(), crate::Refusal> {
     let player =
         crate::helpers::live_entity(ctx, guid).map_err(|_| "enchanter not in world".to_string())?;
     if player.dead {
@@ -321,7 +321,7 @@ pub(crate) fn apply_enchant_item(
     Ok(())
 }
 
-pub(crate) fn enchant_item(
+fn enchant_item(
     ctx: &ReducerContext,
     guid: u64,
     target_slot: u8,
@@ -335,7 +335,7 @@ pub(crate) fn enchant_item(
     if !crate::items::is_known_enchant(ctx, enchant_id) {
         return Err(format!("unknown enchant {enchant_id}").into());
     }
-    let mut inst = crate::items::item_in_slot(ctx, guid, target_slot)
+    let inst = crate::items::item_in_slot(ctx, guid, target_slot)
         .ok_or_else(|| format!("no item in slot {target_slot}"))?;
     if crate::trade::item_is_offered(ctx, guid, inst.guid) {
         return Err(crate::items::refused(lyracore_shared::item::ItemRefusal::NotRightNow).into());
@@ -344,13 +344,26 @@ pub(crate) fn enchant_item(
     const STRANGE_DUST: u32 = 10940;
     crate::items::remove_items(ctx, guid, STRANGE_DUST, 1)?;
 
-    inst.enchant_id = enchant_id;
-    inst.update(ctx);
-    if target_slot <= crate::items::equip_slot::END {
-        crate::spell::recompute_vitals(ctx, guid);
-        crate::spell::recompute_sheet(ctx, guid);
-    }
+    set_permanent_enchant(ctx, guid, inst, enchant_id);
     Ok(())
+}
+
+/// The caller has already paid the spell's reagents or the operator fixture's cost.
+pub(crate) fn set_permanent_enchant(
+    ctx: &ReducerContext,
+    caster: u64,
+    mut item: crate::ItemInstance,
+    enchant: u32,
+) {
+    if item.enchant_id != enchant {
+        crate::native::inventory::enchantment_log(ctx, caster, &item, item.enchant_id, enchant);
+    }
+    item.enchant_id = enchant;
+    let item = item.update(ctx);
+    if item.slot <= crate::items::equip_slot::END {
+        crate::spell::recompute_vitals(ctx, item.owner_guid);
+        crate::spell::recompute_sheet(ctx, item.owner_guid);
+    }
 }
 
 #[cfg(test)]

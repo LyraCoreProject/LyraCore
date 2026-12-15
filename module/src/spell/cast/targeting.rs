@@ -2970,11 +2970,9 @@ pub(crate) fn apply_effect(
             crate::drunk::inebriate(ctx, target_guid, points);
             EffectHit::none()
         }
-        EffectKind::EnchantItem
-        | EffectKind::Disenchant
-        | EffectKind::Fish
-        | EffectKind::OpenLock
-        | EffectKind::FeedPet => {
+        // Item targets are applied once in run_spell_effects, outside the unit loop.
+        EffectKind::EnchantItem | EffectKind::Disenchant => EffectHit::none(),
+        EffectKind::Fish | EffectKind::OpenLock | EffectKind::FeedPet => {
             log::info!(
                 "spell {} effect kind 0x{:02x} has no cast path (no-op)",
                 e.spell_id,
