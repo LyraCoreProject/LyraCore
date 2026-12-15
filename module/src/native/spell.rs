@@ -12,12 +12,16 @@ use wow_world_messages::Guid;
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum EventAudience {
     Everyone,
+    Around(u64),
     Source,
     Peers,
 }
 
 fn deliver(ctx: &ReducerContext, caster: u64, audience: EventAudience, packet: Packet) {
     match audience {
+        EventAudience::Around(unit) => {
+            super::visibility::broadcast(ctx, unit, packet.opcode, packet.body, false)
+        }
         EventAudience::Source => {
             super::send_raw_to_character(ctx, caster, packet.opcode, packet.body);
         }
@@ -312,7 +316,7 @@ pub(crate) fn cast_event(ctx: &ReducerContext, event: &SpellCastEvent, delivery:
         let source = super::object::client_id(ctx, event.caster_guid);
         for packet in damage_log(event, source)
             .into_iter()
-            .chain(heal_log(event, source))
+            .chain(heal_source(ctx, event).map(|_| heal_log(event, source)))
         {
             super::object::broadcast(ctx, event.caster_guid, (packet.opcode, packet.body));
         }
@@ -340,8 +344,10 @@ pub(crate) fn cast_event(ctx: &ReducerContext, event: &SpellCastEvent, delivery:
         GoDelivery::Strike { context, launched } => (launched, context),
     };
     let launch = (!launched).then(|| go_targets(ctx, event));
+    let healer = heal_source(ctx, event);
     for (audience, packet) in cast_event_messages(
         event,
+        healer,
         projectile(ctx, event),
         launch,
         context,
@@ -765,33 +771,42 @@ fn leech_damage_log(row: &SpellCastEvent) -> Packet {
     )))
 }
 
-/// vmangos `DealHeal(caster, ...)`: the row's unit is the caster, healer and victim alike.
-fn leech_heal_log(row: &SpellCastEvent) -> Packet {
+// SpellCaster::DealHeal logs player-involved heals. A totem's owner
+// sends the heal log, but the totem still casts the spell.
+fn heal_source(ctx: &ReducerContext, row: &SpellCastEvent) -> Option<u64> {
+    if row.healed == 0
+        || (row.kind != SpellCastEventKind::Go as u8
+            && row.kind != SpellCastEventKind::ProcLog as u8)
+    {
+        return None;
+    }
+    let units = ctx.db.game_world_entity();
+    let caster = units.guid().find(row.caster_guid);
+    if caster.as_ref().is_some_and(|unit| unit.is_player()) {
+        return Some(row.caster_guid);
+    }
+    let target = units.guid().find(row.target_guid)?;
+    if !target.is_player() {
+        return None;
+    }
+    Some(
+        caster
+            .filter(|unit| unit.owner_guid != 0 && crate::combat::is_totem(ctx, unit))
+            .map_or(row.caster_guid, |totem| totem.owner_guid),
+    )
+}
+
+fn heal_log(row: &SpellCastEvent, source: u64) -> Packet {
     use wow_world_messages::vanilla::SMSG_SPELLHEALLOG;
     message(ServerOpcodeMessage::SMSG_SPELLHEALLOG(Box::new(
         SMSG_SPELLHEALLOG {
             victim: Guid::new(row.target_guid),
-            caster: Guid::new(row.caster_guid),
+            caster: Guid::new(source),
             id: row.spell_id,
             damage: row.healed,
-            critical: false,
+            critical: row.is_crit,
         },
     )))
-}
-
-fn heal_log(row: &SpellCastEvent, source: u64) -> Option<Packet> {
-    use wow_world_messages::vanilla::SMSG_SPELLHEALLOG;
-    (row.healed > 0).then(|| {
-        message(ServerOpcodeMessage::SMSG_SPELLHEALLOG(Box::new(
-            SMSG_SPELLHEALLOG {
-                victim: Guid::new(row.target_guid),
-                caster: Guid::new(source),
-                id: row.spell_id,
-                damage: row.healed,
-                critical: row.is_crit,
-            },
-        )))
-    })
 }
 
 fn strike_swing(row: &SpellCastEvent, context: codec::SwingContext) -> Option<Packet> {
@@ -858,6 +873,7 @@ fn interruption_messages(
 /// A GO row's packets; `launch` is `None` when [`cast_launch`] already sent its launch packets.
 fn cast_event_messages(
     row: &SpellCastEvent,
+    healer: Option<u64>,
     ammo: Option<(u32, u32)>,
     launch: Option<GoTargets>,
     context: codec::SwingContext,
@@ -896,7 +912,7 @@ fn cast_event_messages(
         out.extend(
             damage_log(row, row.caster_guid).map(|packet| (EventAudience::Everyone, packet)),
         );
-        out.extend(heal_log(row, row.caster_guid).map(|packet| (EventAudience::Everyone, packet)));
+        out.extend(healer.map(|source| (EventAudience::Around(source), heal_log(row, source))));
         return out;
     }
     if matches!(
@@ -914,7 +930,7 @@ fn cast_event_messages(
         return out;
     }
     if kind == SpellCastEventKind::LeechHealLog {
-        out.push((EventAudience::Everyone, leech_heal_log(row)));
+        out.push((EventAudience::Everyone, heal_log(row, row.caster_guid)));
         return out;
     }
     if kind == SpellCastEventKind::Start {
@@ -930,7 +946,7 @@ fn cast_event_messages(
     // vmangos sends a queued strike's swing after its GO and before its damage log.
     out.extend(strike_swing(row, context).map(|packet| (EventAudience::Everyone, packet)));
     out.extend(damage_log(row, row.caster_guid).map(|packet| (EventAudience::Everyone, packet)));
-    out.extend(heal_log(row, row.caster_guid).map(|packet| (EventAudience::Everyone, packet)));
+    out.extend(healer.map(|source| (EventAudience::Around(source), heal_log(row, source))));
 
     if row.energized > 0 {
         out.push((
@@ -1349,7 +1365,14 @@ mod tests {
         launch: Option<GoTargets>,
         context: codec::SwingContext,
     ) -> Vec<(EventAudience, Packet)> {
-        cast_event_messages(row, ammo, launch, context, codec::build_cast_result_failed)
+        cast_event_messages(
+            row,
+            (row.healed > 0).then_some(row.caster_guid),
+            ammo,
+            launch,
+            context,
+            codec::build_cast_result_failed,
+        )
     }
 
     #[test]
@@ -1562,6 +1585,38 @@ mod tests {
         assert_eq!(packets.len(), 1, "a heal of 0 is logged too");
         assert_eq!(packets[0].1.opcode, 0x0150, "SMSG_SPELLHEALLOG");
         assert_eq!(&packets[0].1.body[..4], &[1, CASTER as u8, 1, CASTER as u8]);
+    }
+
+    #[test]
+    fn a_totem_heal_names_its_owner_without_changing_the_cast() {
+        let mut row = event();
+        row.caster_guid = lyracore_shared::guid::creature(1, 2);
+        row.target_guid = 7;
+        row.healed = 193;
+        row.is_crit = true;
+        let packets = cast_event_messages(
+            &row,
+            Some(9),
+            None,
+            None,
+            Default::default(),
+            codec::build_cast_result_failed,
+        );
+        let logs: Vec<_> = packets.iter().filter(|(_, p)| p.opcode == 336).collect();
+        assert_eq!(logs.len(), 1);
+        assert!(matches!(logs[0].0, EventAudience::Around(9)));
+        assert_eq!(&logs[0].1.body[..4], &[1, 7, 1, 9]);
+        assert_eq!(&logs[0].1.body[8..], &[193, 0, 0, 0, 1]);
+        assert!(cast_event_messages(
+            &row,
+            None,
+            None,
+            None,
+            Default::default(),
+            codec::build_cast_result_failed
+        )
+        .iter()
+        .all(|(_, p)| p.opcode != 336));
     }
 
     #[test]

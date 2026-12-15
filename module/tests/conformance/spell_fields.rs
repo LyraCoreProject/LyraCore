@@ -72,6 +72,45 @@ fn change(shard: &Standalone, guid: u64, apply: bool) {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn direct_heal_logs_the_whole_roll_on_partial_and_full_overheal() {
+    use lyracore_protocol::codec::write_packed_guid_u64;
+    let (shard, mut connection, guid, _) = stage("spell-fields-overheal");
+    seed(&shard, &[(E_HEAL, P_RAW, 0, 0)]);
+    shard.assert_sql(&format!("UPDATE game_spell SET gcd_ms = 0, cast_flags = {CAST_FLAG_CANNOT_CRIT} WHERE spell_id = {SPELL}"));
+    shard.assert_call(
+        "debug_learn_spell",
+        &[&guid.to_string(), &SPELL.to_string()],
+    );
+    let mut expected = Vec::new();
+    write_packed_guid_u64(&mut expected, guid);
+    write_packed_guid_u64(&mut expected, guid);
+    expected.extend(SPELL.to_le_bytes());
+    expected.extend(25u32.to_le_bytes());
+    expected.push(0);
+    for health in [60, 95, 100] {
+        shard.assert_sql(&format!(
+            "UPDATE game_world_entity SET health = {health}, max_health = 100 WHERE guid = {guid}"
+        ));
+        let mut cast = SPELL.to_le_bytes().to_vec();
+        cast.extend(0u16.to_le_bytes());
+        let packets = super::buy_in_slot::request(&mut connection, 0x12e, cast);
+        let logs: Vec<_> = packets
+            .iter()
+            .filter(|p| p.0 == 336)
+            .map(|p| &p.1)
+            .collect();
+        assert_eq!(logs, [&expected], "health {health}, packets {packets:?}");
+        assert_eq!(
+            shard.query_rows(&format!(
+                "SELECT health FROM game_world_entity WHERE guid = {guid}"
+            ))[0]["health"],
+            (health + 25).min(100).to_string()
+        );
+    }
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn frost_stun_sets_and_clears_unit_flags_and_frozen_state() {
     let (shard, mut connection, guid, _) = stage("spell-fields-stun");
     seed(&shard, &[(A_CONTROL, P_MECHANIC, M_STUN, 12)]);
