@@ -9,3 +9,7 @@ All 98 staged disclosed spells ran on 656c9bc641490ac5b1f329885faefb70acef9f20, 
 * Both reference runs agree on the keyed cast result and refusal fields checked across the 98 comparisons wherever all three paths are comparable. No additional mismatch follows from the broad sequence count alone. The 79 sequence contrasts include field batching and different legal histories. Movement, summons, auras, resource changes, triggers, property checks, missing timing anchors and packet decoding are reported separately. Identical aggregate counts cannot prove causal parity.
 
 Table rows overlap. Strict packet alignment, two-reference contrasts and source review leads are separate kinds of evidence. A row is not a waiver or a verdict.
+
+## Retrospective opening check
+
+The [opening reports](opening.tsv) recorded 44 cases of lost profession step 4 and two of lost step 2 while current skill, cap and bonus agreed. These findings were absent from the initial action summary. Player.cpp 5537 and 5778 retain the learned step. Core skill.rs learn_spell_skill used the step for the cap, but SkillSlot::words omitted it from the line word. Inventory slot differences need a separate check of character grants and placement before attributing them to a single cause. Counts overlap.
