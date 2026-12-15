@@ -112,7 +112,7 @@ pub(crate) fn reflect(ctx: &ReducerContext, attacker_guid: u64, bearer_guid: u64
             damage.amount,
             crate::spell::school_index(spell.school_mask),
         );
-        crate::spell::end_stealth_of_attacker(ctx, bearer_guid);
+        crate::spell::break_stealth(ctx, bearer_guid);
         super::apply_hit(
             ctx,
             bearer_guid,

@@ -2934,3 +2934,8 @@ description = "Stealth admission and removal check only Rogue Stealth. Nine othe
 path = "module/src/spell/tables.rs"
 symbol = "is_stealthed"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellAuras.cpp"
+
+[[tests]]
+path = "module/tests/spell_hit_stealth.rs"
+function = "prowl_qualifies_for_a_stealth_opener_and_ends_when_it_hits"
+rung = "durable_module"

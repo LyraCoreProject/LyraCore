@@ -420,3 +420,30 @@ fn stealth_interrupts_a_preparing_enemy_unless_that_enemy_has_marked_the_rogue()
         assert_eq!(pending().len(), usize::from(marked));
     }
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn prowl_qualifies_for_a_stealth_opener_and_ends_when_it_hits() {
+    let (shard, wolf) = stage("prowl-opener");
+    const PROWL: u32 = 5215;
+    insert_spell(
+        &shard,
+        PROWL,
+        &[("is_negative", &false), ("duration_ms", &AURA_MS)],
+        &[("kind", &A_FLAG), ("target", &T_SELF), ("p_1", &16)],
+    );
+    shard.assert_sql(&format!(
+        "UPDATE game_spell SET attributes = 131072 WHERE spell_id = {HOSTILE_MARK}"
+    ));
+    cast_on_self(&shard, CHARACTER, PROWL);
+    shard.assert_call(
+        "debug_begin_cast",
+        &[
+            &CHARACTER.to_string(),
+            &HOSTILE_MARK.to_string(),
+            &wolf.to_string(),
+        ],
+    );
+    assert_eq!(auras(&shard, wolf, HOSTILE_MARK).len(), 1);
+    assert!(auras(&shard, CHARACTER, PROWL).is_empty());
+}

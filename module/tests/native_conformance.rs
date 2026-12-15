@@ -3691,11 +3691,11 @@ fn a_taxi_passenger_can_share_a_quest_with_a_nearby_member() {
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn cancelling_stealth_clears_both_visibility_flags_and_the_vanish_buff() {
-    use lyracore_shared::spell::taxonomy::{A_INERT, A_STEALTH, SPELL_FAMILY_ROGUE, T_SELF};
+    use lyracore_shared::spell::taxonomy::{A_FLAG, A_STEALTH, SPELL_FAMILY_ROGUE, T_SELF};
     let (shard, guid, mut own) = relay_fixture("stealth-fields");
     for (spell, kind, name, flags) in [
-        (11327u32, A_INERT, "Vanish", 0x800u64),
-        (1784, A_STEALTH, "Stealth", 0x0040_0000),
+        (11327u32, A_FLAG, "Vanish", 0x800u64),
+        (1787, A_STEALTH, "Stealth", 0x0040_0000),
     ] {
         shard.insert_row(
             "game_spell",
@@ -3706,6 +3706,7 @@ fn cancelling_stealth_clears_both_visibility_flags_and_the_vanish_buff() {
                 ("family_flags", &flags),
                 ("duration_ms", &10000),
                 ("gcd_ms", &0),
+                ("attributes_ex", &0x20u32),
             ],
         );
         shard.insert_row(
@@ -3714,12 +3715,13 @@ fn cancelling_stealth_clears_both_visibility_flags_and_the_vanish_buff() {
                 ("id", &(u64::from(spell) * 4)),
                 ("spell_id", &spell),
                 ("kind", &kind),
+                ("p_1", &if kind == A_FLAG { 16 } else { 0 }),
                 ("target", &T_SELF),
             ],
         );
     }
-    force_cast(&mut own, guid, 11327);
-    let applied = fields(force_cast(&mut own, guid, 1784), guid);
+    let applied = fields(force_cast(&mut own, guid, 11327), guid);
+    force_cast(&mut own, guid, 1787);
     assert_ne!(applied[&138] & 0x0200_0000, 0);
     assert_ne!(applied[&1260] & 0x2000, 0);
     let vanish = || {
@@ -3732,7 +3734,7 @@ fn cancelling_stealth_clears_both_visibility_flags_and_the_vanish_buff() {
         relay_call(
             &mut own,
             "native_world_receive",
-            json!([0x0136, 1784u32.to_le_bytes()]),
+            json!([0x0136, 1787u32.to_le_bytes()]),
         ),
         guid,
     );
