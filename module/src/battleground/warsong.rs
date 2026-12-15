@@ -333,7 +333,7 @@ fn place_dropped(
         spawn_flags: 0,
         despawned: false,
     }
-    .insert(ctx);
+    .spawn(ctx)?;
     Some(guid)
 }
 

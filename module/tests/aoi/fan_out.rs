@@ -74,7 +74,10 @@ impl Scene {
             ("Stranger", 1, 1, 6),
             ("Witness", 1, 1, -3),
         ] {
-            scene.enter(name, race, class, x);
+            let packets = scene.enter(name, race, class, x);
+            if name == "Hunter" {
+                scene.hunter_entry = packets;
+            }
         }
         let (hunter, tagger) = (scene.guid("Hunter"), scene.guid("Tagger"));
         let shard = &scene.shard;
@@ -92,7 +95,7 @@ impl Scene {
         scene
     }
 
-    fn enter(&mut self, name: &'static str, race: u8, class: u8, x: i32) {
+    fn enter(&mut self, name: &'static str, race: u8, class: u8, x: i32) -> Vec<NativePacket> {
         let guid = character(&self.shard, name, race, class, x);
         let mut session = self
             .shard
@@ -101,14 +104,12 @@ impl Scene {
         let entry = session
             .call("debug_native_enter_world", json!([guid]))
             .unwrap();
-        if name == "Hunter" {
-            self.hunter_entry = sorted(entry.packets());
-        }
         self.viewers.push(Viewer {
             name,
             guid,
             session,
         });
+        sorted(entry.packets())
     }
 
     fn guid(&self, name: &str) -> u64 {
@@ -1041,89 +1042,153 @@ fn a_character_is_known_to_its_peers_and_replays_its_own_auras_to_itself() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn a_failed_create_ends_its_world_session_and_later_viewers_read_the_subject_again() {
+fn a_failed_creature_create_skips_one_viewer_and_preserves_the_attack_for_others() {
     let mut scene = Scene::start("fan-out-failed-create");
-    let [hunter, tagger, stranger, witness] = NAMES.map(|name| scene.guid(name));
-    assert!(hunter < tagger && tagger < stranger && stranger < witness);
+    let tagger = scene.guid("Tagger");
     let (wolf, _) = wolf(&mut scene);
     scene
         .shard
         .assert_call("debug_engage", &[&wolf.to_string(), &tagger.to_string()]);
     scene.settle();
 
-    // The fan-out goes in viewer GUID order: the Hunter, then the Tagger, whose CREATE fails.
-    let packets = scene.step("debug_regrant_unit", json!([wolf, false, tagger, 2]));
+    let packets = scene.step("debug_regrant_unit", json!([wolf, false, tagger, 1]));
     let fan = scene.fan(&packets, wolf);
-    fan.assert_sequence("Hunter", &[CREATED, Delivery::Packet(SMSG_ATTACKSTART)]);
-    let to_tagger = scene.received(&packets, "Tagger");
-    assert!(
-        to_tagger
-            .iter()
-            .all(|packet| !matches!(packet.audience, NativeAudience::Grant(_))),
-        "the Tagger gets no CREATE"
-    );
-    assert!(
-        to_tagger.iter().any(|packet| packet.close_after),
-        "the Host closes the Tagger's connection"
+    for name in ["Hunter", "Stranger", "Witness"] {
+        fan.assert_sequence(name, &[CREATED, Delivery::Packet(SMSG_ATTACKSTART)]);
+    }
+    assert_skipped(&scene, &packets, "Tagger", wolf);
+    // A subsequent successful CREATE must work and must not first revoke a phantom Grant.
+    let packets = scene.step("debug_regrant_unit", json!([wolf, false, 0, 1]));
+    let fan = scene.fan(&packets, wolf);
+    assert!(matches!(
+        fan.of("Tagger")[0].audience,
+        NativeAudience::Grant(_)
+    ));
+    // AttackReplay omits the attack start for its own target.
+    fan.assert_sequence("Tagger", &[CREATED]);
+}
+
+fn assert_skipped(scene: &Scene, packets: &[NativePacket], name: &str, subject: u64) {
+    let viewer = scene.guid(name);
+    assert!(scene.received(packets, name).iter().all(|p| {
+        !p.close_after
+            && !matches!(p.audience, NativeAudience::Grant(to) if to.entity_guid == subject)
+    }));
+    assert_eq!(
+        scene
+            .shard
+            .query_rows(&format!(
+                "SELECT character_guid FROM game_native_player WHERE character_guid = {viewer}"
+            ))
+            .len(),
+        1
     );
     assert!(scene
         .shard
         .query_rows(&format!(
-            "SELECT * FROM game_world_entity WHERE guid = {tagger}"
-        ))
+        "SELECT id FROM game_aoi_grant WHERE viewer_guid = {viewer} AND entity_guid = {subject}"
+    ))
         .is_empty());
-    for name in ["Stranger", "Witness"] {
-        let sequence = fan.sequence(name);
-        assert_eq!(sequence[0], CREATED);
-        assert!(
-            !sequence.contains(&Delivery::Packet(SMSG_ATTACKSTART)),
-            "{name} reads the wolf after the Tagger's Logout ended its attack: {sequence:?}"
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_failed_pet_create_keeps_the_owner_online_and_the_pet_visible_to_others() {
+    let mut scene = Scene::start("fan-out-subject-gone");
+    let hunter = scene.guid("Hunter");
+    let pet = hunter_pet(&scene);
+    scene.settle();
+    let packets = scene.step("debug_regrant_unit", json!([pet, false, hunter, 1]));
+    assert_skipped(&scene, &packets, "Hunter", pet);
+    let fan = scene.fan(&packets, pet);
+    for name in ["Tagger", "Stranger", "Witness"] {
+        assert_eq!(fan.sequence(name)[0], CREATED);
+    }
+}
+
+// Simulate an already resident placement whose template has gone missing.
+// The valid object sorts after it and must still be sent in the same pass.
+fn broken_placement(scene: &mut Scene) -> (u64, u64) {
+    let [broken, valid] = [509001u32, 509002].map(|entry| {
+        scene.step(
+            "debug_spawn_gameobject",
+            json!([entry, GO_TYPE_CHEST, 10, 0, 0, 300.0, 0.0, 0.0, 0, 0, 0, 0]),
         );
+        gameobject(&scene.shard, entry)
+    });
+    scene
+        .shard
+        .assert_sql("DELETE FROM game_gameobject_template WHERE entry = 509001");
+    (broken, valid)
+}
+
+fn check_skipped_placement(
+    scene: &mut Scene,
+    name: &str,
+    packets: &[NativePacket],
+    broken: u64,
+    valid: u64,
+) {
+    assert_skipped(scene, packets, name, broken);
+    assert!(scene.fan(packets, broken).of(name).is_empty());
+    assert_eq!(scene.fan(packets, valid).sequence(name)[0], CREATED);
+    let failures = format!("SELECT guid FROM game_aoi_create_failure WHERE guid = {broken}");
+    assert_eq!(scene.shard.query_rows(&failures).len(), 1);
+    let removed = scene.step("operator_delete_gameobject", json!([broken]));
+    assert!(scene.fan(&removed, broken).of(name).is_empty());
+    assert!(scene.shard.query_rows(&failures).is_empty());
+    assert_skipped(scene, &removed, name, broken);
+    let removed = scene.step("operator_delete_gameobject", json!([valid]));
+    assert!(scene
+        .fan(&removed, valid)
+        .of(name)
+        .iter()
+        .any(|p| p.opcode == Some(SMSG_DESTROY_OBJECT)));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn respawning_a_missing_template_near_players_neither_grants_nor_destroys_it() {
+    let mut scene = Scene::start("respawn-missing-template");
+    let (broken, _) = broken_placement(&mut scene);
+    // Move the hidden placement beside the viewers without going through spawn validation.
+    scene.shard.assert_sql(&format!(
+        "UPDATE game_gameobject SET x = 0, despawned = true WHERE guid = {broken}"
+    ));
+    let spawn = scene.step("debug_force_gameobject_respawn", json!([509001]));
+    assert_eq!(
+        scene.shard.query_rows(&format!(
+            "SELECT despawned FROM game_gameobject WHERE guid = {broken}"
+        ))[0]["despawned"],
+        "true"
+    );
+    let removed = scene.step("operator_delete_gameobject", json!([broken]));
+    for packets in [&spawn, &removed] {
+        let fan = scene.fan(packets, broken);
+        for name in NAMES {
+            assert!(fan.of(name).is_empty());
+            assert_skipped(&scene, packets, name, broken);
+        }
     }
 }
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn a_failed_create_whose_logout_removes_the_subject_ends_the_fan_out() {
-    let mut scene = Scene::start("fan-out-subject-gone");
-    let [hunter, tagger, stranger, witness] = NAMES.map(|name| scene.guid(name));
-    assert!(hunter < tagger && tagger < stranger && stranger < witness);
-    let pet = hunter_pet(&scene);
-    scene.settle();
+fn approaching_a_gameobject_without_a_template_keeps_the_session_and_skips_its_destroy() {
+    let mut scene = Scene::start("fan-out-missing-template");
+    let (broken, valid) = broken_placement(&mut scene);
+    let hunter = scene.guid("Hunter");
+    let packets = scene.step("debug_teleport", json!([hunter, 0, 300.0, 0.0, 0.0, 0.0]));
+    check_skipped_placement(&mut scene, "Hunter", &packets, broken, valid);
+}
 
-    // The Hunter's CREATE fails first, and its Logout takes its pet out of the world.
-    let packets = scene.step("debug_regrant_unit", json!([pet, false, hunter, 1]));
-    let gone = |table: &str, guid: u64| {
-        scene
-            .shard
-            .query_rows(&format!("SELECT * FROM {table} WHERE guid = {guid}"))
-            .is_empty()
-    };
-    assert!(gone("game_world_entity", hunter) && gone("game_world_entity", pet));
-    for name in ["Tagger", "Stranger", "Witness"] {
-        let received = scene.received(&packets, name);
-        assert!(
-            received.iter().all(|packet| !packet.close_after),
-            "{name} stays connected: {}",
-            describe(&received)
-        );
-        assert!(
-            !gone("game_world_entity", scene.guid(name)),
-            "{name} stays in the world"
-        );
-        assert!(
-            received.iter().all(|packet| !matches!(packet.audience,
-                NativeAudience::Grant(to) if to.entity_guid == pet)),
-            "{name} gains no Grant for the departed pet: {}",
-            describe(&received)
-        );
-    }
-    assert!(scene
-        .shard
-        .query_rows(&format!(
-            "SELECT * FROM game_aoi_grant WHERE entity_guid = {pet}"
-        ))
-        .is_empty());
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn logging_in_beside_a_gameobject_without_a_template_still_creates_other_objects() {
+    let mut scene = Scene::start("login-missing-template");
+    let (broken, valid) = broken_placement(&mut scene);
+    let packets = scene.enter("Visitor", 1, 1, 300);
+    check_skipped_placement(&mut scene, "Visitor", &packets, broken, valid);
 }
 
 #[test]
