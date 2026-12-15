@@ -484,10 +484,7 @@ pub fn debug_native_project(
                             if let Some(active) = active {
                                 codec::set_create_gameobject_activation(&mut create, active);
                             }
-                            Ok((
-                                create,
-                                Some(codec::build_gameobject_rotation_values(&view).1),
-                            ))
+                            Ok((create, None))
                         },
                     )?;
                     (body, extra, 5, 0)
