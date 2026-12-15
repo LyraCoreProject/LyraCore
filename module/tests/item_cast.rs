@@ -504,3 +504,21 @@ fn assert_item_gone(shard: &Standalone, casts: &TableSubscription) {
 fn pending_casts(shard: &Standalone) -> Vec<Row> {
     shard.query_rows("SELECT scheduled_id FROM game_pending_cast WHERE caster_guid = 1")
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_empty_consumable_reports_charges_before_full_health() {
+    let shard = stage("item-empty-before-full");
+    let slot = charged_fixture(&shard, 1, 1);
+    use_item(&shard, &slot);
+    pass_global_cooldown(&shard);
+    shard.assert_sql("UPDATE game_world_entity SET health = 10000 WHERE guid = 1");
+    let refused = shard.call("gw_use_item", &[&actor(PLAYER), &slot]);
+    let text = String::from_utf8_lossy(&refused.stderr);
+    assert!(
+        !refused.status.success()
+            && text.contains(ItemRefusal::NoChargesRemain(INSTANT_SPELL).as_tag()),
+        "{text}"
+    );
+    assert_eq!(spent_charges(&shard), ["1"]);
+}

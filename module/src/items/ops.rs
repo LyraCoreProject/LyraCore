@@ -755,6 +755,8 @@ pub(crate) fn apply_item_use_on(
     }
 }
 
+const ITEM_CLASS_CONSUMABLE: u8 = 0;
+
 fn cast_item_spells(
     ctx: &ReducerContext,
     player: &crate::WorldEntity,
@@ -781,6 +783,16 @@ fn cast_item_spells(
         };
         committed |= crate::spell::break_auras_on_item_use(ctx, player.guid, &spell.header);
         let request = target.request(player, inst, &spell);
+        if tmpl.class == ITEM_CLASS_CONSUMABLE {
+            let unit = ctx.db.game_world_entity().guid().find(request.target_guid);
+            if unit
+                .as_ref()
+                .and_then(|target| consumable_refusal(target, &spell.effects))
+                .is_some()
+            {
+                continue;
+            }
+        }
         match spell.trigger_item_use(ctx, &request, inst.entry) {
             Ok(()) => committed = true,
             Err(reason) => {
@@ -838,8 +850,11 @@ fn cast_first_item_spell(
         return Ok(ItemUseOutcome::Cast);
     }
     let mut request = target.request(player, inst, first);
-    const ITEM_CLASS_CONSUMABLE: u8 = 0;
     if tmpl.class == ITEM_CLASS_CONSUMABLE {
+        // CheckItems checks every limited slot before considering a full target.
+        if !super::charges_remain(tmpl, super::spent_charges(ctx, inst.guid)) {
+            return Err(ItemRefusal::NoChargesRemain(spell_id));
+        }
         let failure = if request.target_guid == player_guid {
             consumable_refusal(player, &first.effects)
         } else {
@@ -873,6 +888,15 @@ fn cast_first_item_spell(
             R::NoChargesRemain => ItemRefusal::NoChargesRemain(spell_id),
             // The client reports these failures against the spell on the item.
             R::ItemNotReady
+            | R::EquippedItem
+            | R::EquippedItemClass
+            | R::EquippedItemClassMainhand
+            | R::EquippedItemClassOffhand
+            | R::MainhandEmpty
+            | R::EnchantError
+            | R::Confused
+            | R::Fleeing
+            | R::Silenced
             | R::AlreadyOpen
             | R::LowCastLevel
             | R::MountIndoors
