@@ -3171,3 +3171,51 @@ rung = "durable_module"
 path = "module/tests/conformance/item_loot.rs"
 function = "an_owned_permanent_enchant_requires_its_recipe_and_pays_at_completion"
 rung = "durable_module"
+
+[[known_gaps]]
+description = "Direct heals skip generic Trigger Spell auras. Critical heals can miss Inspiration and Ancestral Healing, and Holy Shock's triggered heal never reaches the direct heal proc pass."
+path = "module/src/spell/proc.rs"
+symbol = "direct_heal"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/UnitAuraProcHandler.cpp"
+
+[[known_gaps]]
+description = "Illumination ranks 20210 and 20212–20215 have a dummy trigger. A critical heal must cast 20272 on the Paladin with the original spell's mana cost, including Holy Shock's parent cost."
+path = "module/src/spell/proc.rs"
+symbol = "fire_proc"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/UnitAuraProcHandler.cpp"
+
+[[known_gaps]]
+description = "Blessed Recovery 27811, 27815 and 27816 use Dummy Trigger instead of healing their holder over three ticks for a share of damage taken."
+path = "module/src/spell/proc.rs"
+symbol = "fire_proc"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/UnitAuraProcHandler.cpp"
+
+[[known_gaps]]
+description = "Shadowguard's six ranks all point at placeholder 28376. The Priest must retaliate against the attacker with the matching rank 28377–28382."
+path = "module/src/spell/proc.rs"
+symbol = "fire_proc"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/UnitAuraProcHandler.cpp"
+
+[[known_gaps]]
+description = "Magic Absorption ignores full spell resists instead of restoring the ranked percentage of maximum mana."
+path = "module/src/spell/proc.rs"
+symbol = "dummy_proc"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/UnitAuraProcHandler.cpp#L837"
+
+[[known_gaps]]
+description = "Master of Elements ignores qualifying critical spells instead of refunding a share of their original mana cost."
+path = "module/src/spell/proc.rs"
+symbol = "dummy_proc"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/UnitAuraProcHandler.cpp#L851"
+
+[[known_gaps]]
+description = "Eye for an Eye misses the critical magic hit retaliation and its half-health cap."
+path = "module/src/spell/proc.rs"
+symbol = "dummy_proc"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/UnitAuraProcHandler.cpp#L577"
+
+[[known_gaps]]
+description = "Blade Flurry grants haste but its World override dummy effect never copies the hit to a second enemy."
+path = "module/src/spell/proc.rs"
+symbol = "dummy_proc"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/UnitAuraProcHandler.cpp#L951"
