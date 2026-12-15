@@ -16,7 +16,7 @@ deliberate_deviations = [
 ]
 prerequisites = []
 [[known_gaps]]
-description = "CheckItems still lacks a generic RequiresSpellFocus lookup and the separate disenchant route does not report CANT_BE_DISENCHANTED for each invalid target. The imported create-item target cannot distinguish every target B override."
+description = "The separate disenchant route does not report CANT_BE_DISENCHANTED for each invalid target. The imported create-item target cannot distinguish every target B override."
 path = "module/src/spell/cast/resolve.rs"
 symbol = "check_spell_focus"
 evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/Spell.cpp#L7234-L7391"
@@ -2156,7 +2156,6 @@ path = "module/tests/conformance/cast_rules.rs"
 function = "preparation_strength_and_location_refusals_precede_launch_and_leave_the_first_cast_intact"
 rung = "durable_module"
 
-
 [[tests]]
 path = "module/src/creatures/pet_spell.rs"
 function = "a_peaceful_pet_spell_checks_combat_before_the_target"
@@ -2274,34 +2273,10 @@ symbol = "check_standing"
 evidence = "vmangos d9173eca Spell.cpp:5308-5309 and SpellEffects.cpp:1297-1317"
 
 [[known_gaps]]
-description = "Client casts do not check the full explicit target mask against every effect and the spell header."
-path = "module/src/spell/cast/resolve.rs"
-symbol = "check_cast_gates"
-evidence = "vmangos d9173eca Spell.cpp:5347,6685-6760 (NonCombat)"
-
-[[known_gaps]]
-description = "Reactive spell windows do not cover every imported caster aura state."
-path = "module/src/spell/cast/resolve.rs"
-symbol = "check_cast_gates"
-evidence = "vmangos d9173eca Spell.cpp:5393 (ReactWindow)"
-
-[[known_gaps]]
 description = "Corrupted Mind 4327 does not fizzle restricted heals, dispels and priest exceptions at admission."
 path = "module/src/spell/cast/resolve.rs"
 symbol = "check_cast_gates"
 evidence = "vmangos d9173eca Spell.cpp:5406-5423 (Movement)"
-
-[[known_gaps]]
-description = "The no-active-pets attribute is checked after targeting and ignores a charm without a pet."
-path = "module/src/spell/cast/resolve.rs"
-symbol = "check_cast_gates"
-evidence = "vmangos d9173eca Spell.cpp:5430-5433 (Tame)"
-
-[[known_gaps]]
-description = "An explicitly selected living unit can pass the generic death-only spell check."
-path = "module/src/spell/cast/resolve.rs"
-symbol = "check_cast_gates"
-evidence = "vmangos d9173eca Spell.cpp:5454-5456 (TargetLevel)"
 
 [[known_gaps]]
 description = "Self targeting omits the second-effect selection fallback and family exceptions for Fire Shield and Arcane Missiles."
@@ -2310,40 +2285,10 @@ symbol = "check_cast_gates"
 evidence = "vmangos d9173eca Spell.cpp:5513-5539 (TargetFaction)"
 
 [[known_gaps]]
-description = "The humanoid gate cannot enforce the full creature type mask or player-specific reason."
-path = "module/src/spell/cast/resolve.rs"
-symbol = "check_cast_gates"
-evidence = "vmangos d9173eca Spell.cpp:5579-5585,7577-7606 (HumanoidTarget)"
-
-[[known_gaps]]
 description = "Opening does not consistently refuse objects under immunity or busy chests before launch."
 path = "module/src/spell/cast/resolve.rs"
 symbol = "check_cast_gates"
 evidence = "vmangos d9173eca Spell.cpp:5657,6008-6016 (Location)"
-
-[[known_gaps]]
-description = "Possession does not prevent category 21 Enrage."
-path = "module/src/spell/cast/resolve.rs"
-symbol = "check_cast_gates"
-evidence = "vmangos d9173eca Spell.cpp:5733 (CasterControl)"
-
-[[known_gaps]]
-description = "The shared check for a target below 20 percent is absent beyond individual spell checks."
-path = "module/src/spell/cast/resolve.rs"
-symbol = "check_cast_gates"
-evidence = "vmangos d9173eca Spell.cpp:5742-5745 (EffectData)"
-
-[[known_gaps]]
-description = "Player power drains and burns can start on a different unit with the wrong active pool."
-path = "module/src/spell/cast/resolve.rs"
-symbol = "check_cast_gates"
-evidence = "vmangos d9173eca Spell.cpp:5896 (EffectData)"
-
-[[known_gaps]]
-description = "Charge can launch while rooted or when teleporting and lacks the strict path refusal."
-path = "module/src/spell/cast/resolve.rs"
-symbol = "check_cast_gates"
-evidence = "vmangos d9173eca Spell.cpp:5906-5934 (EffectData)"
 
 [[known_gaps]]
 description = "Ranged attack bonuses, periodic mana leech and stalked effects lack their final explicit target checks."
@@ -2351,26 +2296,82 @@ path = "module/src/spell/cast/resolve.rs"
 symbol = "check_cast_gates"
 evidence = "vmangos d9173eca Spell.cpp:6394-6416,6442-6447 (EffectData)"
 
-[[known_gaps]]
-description = "Disarm checks omit unarmed players and apply to multi-effect strikes."
-path = "module/src/spell/cast/resolve.rs"
-symbol = "check_cast_gates"
-evidence = "vmangos d9173eca Spell.cpp:6429 (TargetFaction)"
+[[tests]]
+path = "module/src/spell/cast/rules.rs"
+function = "only_possessed_enrage_is_blocked"
+rung = "unit"
 
-[[known_gaps]]
-description = "Warrior Class Call 23397 does not prevent shapeshifting."
-path = "module/src/spell/cast/resolve.rs"
-symbol = "check_cast_gates"
-evidence = "vmangos d9173eca Spell.cpp:6436 (EffectData)"
+[[tests]]
+path = "module/src/spell/cast/rules.rs"
+function = "power_burn_and_drain_read_the_source_pool_not_the_spell_cost"
+rung = "unit"
 
-[[known_gaps]]
-description = "Partial aura imports can omit stronger spell-chain peers such as Strength scrolls, bypassing AURA_BOUNCED."
+[[tests]]
+path = "module/src/spell/cast/rules.rs"
+function = "a_ground_charge_requires_a_path_and_airborne_charge_still_has_a_length_limit"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/cast/rules.rs"
+function = "warrior_class_call_blocks_only_form_changes"
+rung = "unit"
+
+[[tests]]
 path = "importer/src/spell_groups.rs"
-symbol = "loads"
-evidence = "vmangos d9173eca Spell.cpp:5443 and spell_group_stack_rules group 1017"
+function = "a_strength_scroll_loads_stronger_peers_without_importing_their_spells"
+rung = "unit"
 
-[[known_gaps]]
-description = "The spell header drops maxTargetLevel, allowing ordinary unit casts over the cap."
-path = "module/src/spell/cast/resolve.rs"
-symbol = "check_cast_gates"
-evidence = "vmangos d9173eca Spell.cpp:5462-5464"
+[[tests]]
+path = "module/tests/conformance/cast_rules.rs"
+function = "a_rooted_charge_is_refused_before_start_and_never_moves_the_player"
+rung = "durable_module"
+
+[[tests]]
+path = "importer/src/spell.rs"
+function = "both_implicit_targets_contribute_only_on_populated_effects"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/cast/rules.rs"
+function = "explicit_mask_accepts_unreleased_corpses_and_trade_items_but_not_trade_locks"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/cast/rules.rs"
+function = "creature_type_masks_use_one_based_types_and_spare_unknown_creatures"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/cast/rules.rs"
+function = "low_health_is_strict_even_when_the_pool_does_not_divide_evenly"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/cast/rules.rs"
+function = "a_missing_low_health_target_is_not_an_unhealthy_unit"
+rung = "unit"
+
+[[tests]]
+path = "module/tests/conformance/cast_rules.rs"
+function = "target_masks_and_focus_report_the_first_missing_requirement"
+rung = "durable_module"
+
+[[tests]]
+path = "module/src/creatures/hunter_pet.rs"
+function = "a_charm_alone_blocks_no_active_pet_spells"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/cast/rules.rs"
+function = "explicit_death_only_spells_reject_a_living_target_before_level_checks"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/cast/rules.rs"
+function = "a_disarming_strike_can_still_hit_an_unarmed_target"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/cast/rules.rs"
+function = "maximum_target_level_is_inclusive_and_zero_removes_the_cap"
+rung = "unit"

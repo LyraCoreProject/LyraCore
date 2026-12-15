@@ -618,7 +618,7 @@ pub(crate) fn apply_item_use(
     player_guid: u64,
     slot: u8,
 ) -> Result<(), ItemRefusal> {
-    apply_item_use_on(ctx, player_guid, slot, None, ItemUseTarget::User)?.into_result()
+    apply_item_use_on(ctx, player_guid, slot, None, None, ItemUseTarget::User)?.into_result()
 }
 
 /// Native use must commit a new binding, an ended Aura or a later slot's cast even when the first
@@ -722,6 +722,7 @@ pub(crate) fn apply_item_use_on(
     player_guid: u64,
     slot: impl Into<ItemSlot>,
     spell_index: Option<u8>,
+    mask: Option<u32>,
     target: ItemUseTarget,
 ) -> Result<ItemUseOutcome, ItemRefusal> {
     let entities = ctx.db.game_world_entity();
@@ -802,7 +803,7 @@ pub(crate) fn apply_item_use_on(
     {
         return Ok(ItemUseOutcome::Shapeshifted(requested()));
     }
-    match cast_item_spells(ctx, &player, &inst, &tmpl, target) {
+    match cast_item_spells(ctx, &player, &inst, &tmpl, target, mask) {
         Ok(outcome) => Ok(outcome),
         Err((reason, committed)) if binds || committed => Ok(ItemUseOutcome::BoundRefusal(reason)),
         Err((reason, _)) => Err(reason),
@@ -817,6 +818,7 @@ fn cast_item_spells(
     inst: &ItemInstance,
     tmpl: &ItemTemplate,
     target: ItemUseTarget,
+    mask: Option<u32>,
 ) -> Result<ItemUseOutcome, (ItemRefusal, bool)> {
     let mut spells = on_use_spells(tmpl);
     // CastItemUseSpell skips unknown spell entries without counting them as casts.
@@ -826,7 +828,7 @@ fn cast_item_spells(
     // Each slot is its own Spell in vmangos: a refused first cast does not stop the later slots.
     // The flag says the refusal must still commit what the use already did.
     let mut committed = crate::spell::break_auras_on_item_use(ctx, player.guid, &first.header);
-    let first_cast = cast_first_item_spell(ctx, player, inst, tmpl, target, &first);
+    let first_cast = cast_first_item_spell(ctx, player, inst, tmpl, target, &first, mask);
     if matches!(target, ItemUseTarget::Trade(_)) {
         // The trade stores one spell. Do not trigger secondary effects before payment.
         return first_cast.map_err(|reason| (reason, committed));
@@ -864,6 +866,7 @@ fn cast_first_item_spell(
     tmpl: &ItemTemplate,
     target: ItemUseTarget,
     first: &crate::spell::LoadedSpell,
+    mask: Option<u32>,
 ) -> Result<ItemUseOutcome, ItemRefusal> {
     let player_guid = player.guid;
     let spell_id = first.header.spell_id;
@@ -887,6 +890,9 @@ fn cast_first_item_spell(
             spell: spell_id,
             reason: crate::spell::CastRefusalReason::Unreported.failure_code(),
         });
+    }
+    if mask.is_some_and(|m| !crate::spell::cast::rules::valid_mask(&first.header, m)) {
+        return Ok(ItemUseOutcome::BadTargets(spell_id));
     }
     if matches!(target, ItemUseTarget::Item(guid) if guid == inst.guid) {
         return Err(refuse(
@@ -945,6 +951,10 @@ fn cast_first_item_spell(
             | R::CantCastOnTapped
             | R::OnlyBattlegrounds
             | R::NotOnTaxi
+            | R::Rooted
+            | R::NoPath
+            | R::TargetIsPlayer
+            | R::RequiresSpellFocus
             | R::AuraBounced
             | R::EquippedItem
             | R::EquippedItemClass

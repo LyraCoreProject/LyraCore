@@ -3877,8 +3877,14 @@ impl GateCheck<'_> {
                 Ok(())
             }
             CastGate::Mount => self.check_mount(),
-            CastGate::ReactWindow => check_react_window(ctx, caster, hdr),
-            CastGate::Movement => check_movement(caster, hdr),
+            CastGate::ReactWindow => {
+                super::rules::caster_state(ctx, caster, hdr.caster_aura_state)?;
+                check_react_window(ctx, caster, hdr)
+            }
+            CastGate::Movement => {
+                check_movement(caster, hdr)?;
+                crate::creatures::hunter_pet::check_active_pet(ctx, caster, hdr)
+            }
             CastGate::TargetPartition
                 if matches!(
                     spell_id,
@@ -3928,13 +3934,20 @@ impl GateCheck<'_> {
                 check_aura_interrupt_target(ctx, &spell.header, effects, caster.guid, target_guid)
             }
             CastGate::TargetLevel => {
+                if let Some(unit) = self
+                    .target
+                    .or_else(|| (target_guid == caster.guid).then_some(caster))
+                {
+                    super::rules::death_only(hdr, !unit.dead, self.run.is_trigger_child())?;
+                }
                 let level = if target_guid == caster.guid {
                     Some(caster.level)
                 } else {
                     self.target.map(|target| target.level)
                 };
                 level.map_or(Ok(()), |level| {
-                    crate::spell::source_behavior::check_target_level(hdr.min_target_level, level)
+                    crate::spell::source_behavior::check_target_level(hdr.min_target_level, level)?;
+                    super::rules::maximum_level(hdr.max_target_level, level)
                 })
             }
             CastGate::TaxiTarget => check_taxi_target(self.target, effects),
@@ -3981,6 +3994,16 @@ impl GateCheck<'_> {
             }
             CastGate::CasterPet => Ok(()),
             CastGate::HumanoidTarget => match self.target {
+                Some(target) if !super::rules::creature_allowed(ctx, hdr, target) => {
+                    Err(CastGateRefusal::other(
+                        if target.is_player() {
+                            CastRefusalReason::TargetIsPlayer
+                        } else {
+                            CastRefusalReason::BadTargets
+                        },
+                        "spell cannot affect this creature type",
+                    ))
+                }
                 Some(target)
                     if hdr.cast_flags & CAST_FLAG_INCAP_OPENER != 0
                         && !is_humanoid(ctx, target) =>
@@ -4082,6 +4105,21 @@ impl GateCheck<'_> {
             }
             // vmangos checks a tame and a charm in one switch of `Spell::CheckCast`.
             CastGate::Tame => {
+                if hdr.target_aura_state == 2 {
+                    let victim = self
+                        .target
+                        .or_else(|| (target_guid == caster.guid).then_some(caster));
+                    super::rules::low_health_target(victim)?;
+                }
+                super::rules::effect_checks(
+                    ctx,
+                    caster,
+                    hdr,
+                    effects,
+                    self.target,
+                    self.run.is_strict(),
+                    self.run.is_trigger_child(),
+                )?;
                 crate::creatures::check_pet_gates(ctx, caster, hdr, effects, target_guid).and_then(
                     |()| crate::spell::charm::check(ctx, caster, hdr, effects, target_guid),
                 )
@@ -4503,20 +4541,7 @@ fn check_unit_target(
         target_guid,
         hdr.spell_id,
     )?;
-    if effects
-        .iter()
-        .any(|effect| effect.kind == lyracore_shared::spell::taxonomy::A_DISARM)
-        && other.as_ref().is_some_and(|target| {
-            !target.is_player()
-                && (!crate::creatures::presentation::has_weapon(ctx, target.guid, false)
-                    || crate::spell::is_disarmed(ctx, target.guid))
-        })
-    {
-        return Err(CastGateRefusal::other(
-            CastRefusalReason::TargetNoWeapons,
-            "target has no usable weapon",
-        ));
-    }
+    super::rules::check_disarm(ctx, effects, other.as_ref())?;
     check_gouge(ctx, hdr, caster, other.as_ref())
 }
 
@@ -5143,6 +5168,14 @@ fn check_spell_focus(
     hdr: &Spell,
     effects: &[SpellEffect],
 ) -> Result<(), CastGateRefusal> {
+    if hdr.spell_focus != 0
+        && crate::creatures::spell_focus_near(ctx, caster, hdr.spell_focus, 10.0).is_none()
+    {
+        return Err(CastGateRefusal::other(
+            CastRefusalReason::RequiresSpellFocus,
+            "missing required spell focus",
+        ));
+    }
     effects
         .iter()
         .filter(|effect| effect.kind == E_SUMMON_HOSTILE)

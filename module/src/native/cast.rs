@@ -38,6 +38,7 @@ pub(super) const COOLDOWN_ON_EVENT: u32 = 0x0200_0000;
 pub(super) fn failure_body(ctx: &ReducerContext, guid: u64, spell: u32, code: u8) -> Vec<u8> {
     let header = ctx.db.game_spell().spell_id().find(spell);
     let argument = match code {
+        94 => header.as_ref().map(|spell| spell.spell_focus),
         codec::cast_failure::REQUIRES_AREA => Some(crate::mount::required_area(ctx, spell)),
         codec::cast_failure::NOT_READY
             if header
@@ -132,6 +133,10 @@ pub(super) fn cast_result(reason: CastRefusalReason) -> u8 {
         R::NotOnTaxi => code::NOT_ON_TAXI,
         R::TargetNotDead => code::TARGET_NOT_DEAD,
         R::TargetNotLooted => code::TARGET_NOT_LOOTED,
+        R::Rooted => 95,
+        R::NoPath => 50,
+        R::TargetIsPlayer => 109,
+        R::RequiresSpellFocus => 94,
         R::TargetUnskinnable => code::TARGET_UNSKINNABLE,
         R::NotTradeable => code::NOT_TRADEABLE,
         R::OutOfRange => code::OUT_OF_RANGE,
@@ -411,11 +416,9 @@ pub(super) fn receive(
     // bypass begin_loaded_cast. Refuse before even the instant START.
     if let Some(spell) = loaded.as_ref() {
         if known(ctx, guid, request.spell).is_ok() {
-            crate::spell::cast::rules::prepare(ctx, &caster, &spell.header).map_err(
-                |error| {
-                    Rollback::replies(vec![failure(ctx, guid, request.spell, error.reason)], error)
-                },
-            )?;
+            crate::spell::cast::rules::prepare(ctx, &caster, &spell.header).map_err(|error| {
+                Rollback::replies(vec![failure(ctx, guid, request.spell, error.reason)], error)
+            })?;
         }
     }
     refuse_before_start(
@@ -439,6 +442,20 @@ pub(super) fn receive(
         loaded = crate::spell::LoadedSpell::load(ctx, rank.spell_id).ok();
     }
     let header = loaded.as_ref().map(|spell| &spell.header);
+    if header.is_some_and(|spell| {
+        !crate::spell::cast::rules::valid_mask(spell, explicit_mask(&request.targets))
+            && known(ctx, guid, request.spell).is_ok()
+    }) {
+        return Err(Rollback::replies(
+            vec![failure(
+                ctx,
+                guid,
+                request.spell,
+                CastRefusalReason::BadTargets,
+            )],
+            "invalid spell target mask",
+        ));
+    }
     let spell = header.map_or(request.spell, |row| row.spell_id);
     let effects = loaded
         .as_ref()
@@ -756,6 +773,10 @@ mod tests {
             (R::TargetNotDead, 110),
             (R::TargetNotLooted, 112),
             (R::TargetUnskinnable, 116),
+            (R::Rooted, 95),
+            (R::NoPath, 50),
+            (R::TargetIsPlayer, 109),
+            (R::RequiresSpellFocus, 94),
             (R::NotTradeable, 0x3F),
             (R::OutOfRange, 0x59),
             (R::TooClose, 0x76),
@@ -941,5 +962,40 @@ mod tests {
             reported_failure(133, None, cast_result(CastRefusalReason::NoPower), None),
             [133, 0, 0, 0, 0x02, 0x4D]
         );
+    }
+}
+
+// Reconstruct the verifiable flags the decoder retains. Other flags still
+// distinguish a non-empty target from a spell that permits no target at all.
+pub(super) fn explicit_mask(targets: &SpellCastTargets) -> u32 {
+    use lyracore_protocol::messages::vanilla::SpellCastTargets_SpellCastTargetFlags_Corpse as Corpse;
+    let t = &targets.target_flags;
+    let mut mask = 0;
+    if t.get_unit().is_some() {
+        mask |= 2;
+    }
+    if t.get_source_location().is_some() {
+        mask |= 0x20;
+    }
+    if t.get_dest_location().is_some() {
+        mask |= 0x40;
+    }
+    if matches!(t.get_gameobject(), Some(GoTarget::Gameobject { .. })) {
+        mask |= 0x800;
+    }
+    mask |= match t.get_item() {
+        Some(ItemTarget::Item { .. }) => 0x10,
+        Some(ItemTarget::TradeItem { .. }) => 0x1000,
+        None => 0,
+    };
+    mask |= match t.get_corpse() {
+        Some(Corpse::Corpse { .. }) => 0x8000,
+        Some(Corpse::PvpCorpse { .. }) => 0x200,
+        None => 0,
+    };
+    if mask == 0 && !t.is_empty() {
+        1
+    } else {
+        mask
     }
 }

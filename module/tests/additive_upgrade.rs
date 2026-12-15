@@ -261,6 +261,14 @@ fn populated_old_module_upgrades_without_clearing() {
         "cost_percentage",
         "cost_per_second_per_level",
         "recovery_ms",
+        "required_targets",
+        "allowed_targets",
+        "spell_focus",
+        "target_creature_type",
+        "caster_aura_state",
+        "target_aura_state",
+        "max_target_level",
+        "first_unit_target",
     ] {
         assert!(
             !spell_before[0].contains_key(column),
@@ -350,6 +358,14 @@ fn populated_old_module_upgrades_without_clearing() {
         "cost_percentage",
         "cost_per_second_per_level",
         "recovery_ms",
+        "required_targets",
+        "allowed_targets",
+        "spell_focus",
+        "target_creature_type",
+        "caster_aura_state",
+        "target_aura_state",
+        "max_target_level",
+        "first_unit_target",
     ] {
         assert_eq!(
             spell_after[0].remove(column).as_deref(),

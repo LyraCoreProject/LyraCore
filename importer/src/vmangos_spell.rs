@@ -77,6 +77,9 @@ fn source_spell(row: &Row, script_name: &str) -> Result<Spell> {
         visual_id: row.number("spellVisual1")?,
         category: row.number("category")?,
         targets: row.number("targets")?,
+        target_creature_type: row.number("targetCreatureType")?,
+        caster_aura_state: row.number("casterAuraState")?,
+        target_aura_state: row.number("targetAuraState")?,
         requires_spell_focus: row.number("requiresSpellFocus")?,
         casting_time_index: row.number("castingTimeIndex")?,
         recovery_time: row.number("recoveryTime")?,
@@ -406,6 +409,9 @@ pub(crate) fn read(source: &impl TableRows) -> Result<(Vec<Spell>, serde_json::V
         "startRecoveryCategory",
         "startRecoveryTime",
         "targets",
+        "targetCreatureType",
+        "casterAuraState",
+        "targetAuraState",
         "totem1",
         "totem2",
     ];
@@ -451,7 +457,7 @@ pub(crate) fn read(source: &impl TableRows) -> Result<(Vec<Spell>, serde_json::V
 pub(crate) fn fixture() -> crate::world_source::WorldSource {
     let connection = rusqlite::Connection::open_in_memory().unwrap();
     create_mod_tables(&connection);
-    let mut columns = "customFlags minTargetLevel maxTargetLevel spellIconId activeIconId baseLevel spellVisual1 preventionType school dispel mechanic attributes attributesEx attributesEx2 attributesEx3 attributesEx4 dmgClass stances stancesNot category targets requiresSpellFocus castingTimeIndex recoveryTime categoryRecoveryTime startRecoveryCategory startRecoveryTime interruptFlags auraInterruptFlags channelInterruptFlags maxAffectedTargets speed procFlags procChance procCharges maxLevel spellLevel durationIndex powerType manaCost manCostPerLevel manaCostPercentage manaPerSecond manaPerSecondPerLevel rangeIndex stackAmount totem1 totem2 equippedItemClass equippedItemSubClassMask equippedItemInventoryTypeMask spellFamilyName spellFamilyFlags".split_whitespace().map(str::to_owned).collect::<Vec<_>>();
+    let mut columns = "customFlags minTargetLevel maxTargetLevel spellIconId activeIconId baseLevel spellVisual1 preventionType school dispel mechanic attributes attributesEx attributesEx2 attributesEx3 attributesEx4 dmgClass stances stancesNot category targets targetCreatureType casterAuraState targetAuraState requiresSpellFocus castingTimeIndex recoveryTime categoryRecoveryTime startRecoveryCategory startRecoveryTime interruptFlags auraInterruptFlags channelInterruptFlags maxAffectedTargets speed procFlags procChance procCharges maxLevel spellLevel durationIndex powerType manaCost manCostPerLevel manaCostPercentage manaPerSecond manaPerSecondPerLevel rangeIndex stackAmount totem1 totem2 equippedItemClass equippedItemSubClassMask equippedItemInventoryTypeMask spellFamilyName spellFamilyFlags".split_whitespace().map(str::to_owned).collect::<Vec<_>>();
     for prefix in [
         "effectBonusCoefficient",
         "effect",

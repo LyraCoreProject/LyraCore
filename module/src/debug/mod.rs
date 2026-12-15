@@ -542,6 +542,7 @@ pub fn debug_use_item_on_item(
         character_guid,
         slot,
         None,
+        None,
         crate::items::ItemUseTarget::Item(target.guid),
     )
     .and_then(crate::items::ItemUseOutcome::into_result)

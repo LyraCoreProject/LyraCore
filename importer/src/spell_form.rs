@@ -91,6 +91,7 @@ pub(crate) struct ShapeshiftFormEntry {
     pub(crate) id: u32,
     pub(crate) name: String,
     pub(crate) flags: i32,
+    pub(crate) creature_type: u8,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -111,6 +112,7 @@ pub(crate) struct FormRow {
     pub(crate) alliance_display_id: u32,
     pub(crate) horde_display_id: u32,
     pub(crate) display_scale: f32,
+    pub(crate) creature_type: u8,
 }
 
 impl FormRow {
@@ -132,6 +134,7 @@ impl FormRow {
             .with("alliance_display_id", self.alliance_display_id)
             .with("horde_display_id", self.horde_display_id)
             .with("display_scale", self.display_scale)
+            .with("creature_type", self.creature_type)
     }
 }
 
@@ -170,6 +173,7 @@ pub(crate) fn form_rows(dbc: &[ShapeshiftFormEntry]) -> FormRows {
             alliance_display_id: fact.alliance_display_id,
             horde_display_id: fact.horde_display_id,
             display_scale: fact.display_scale,
+            creature_type: entry.creature_type,
         });
         rows.passives
             .extend(fact.passives.iter().map(|&passive| (fact.form_id, passive)));
@@ -242,6 +246,7 @@ pub(crate) mod tests {
             id,
             name: name.to_string(),
             flags,
+            creature_type: 0,
         })
         .collect()
     }
@@ -264,6 +269,7 @@ pub(crate) mod tests {
             alliance_display_id: 0,
             horde_display_id: 0,
             display_scale: 1.0,
+            creature_type: 0,
         }
     }
 
@@ -323,6 +329,7 @@ pub(crate) mod tests {
             alliance_display_id: models.0,
             horde_display_id: models.1,
             display_scale: models.2,
+            creature_type: 0,
         };
         assert_eq!(
             rows_for(&rows, &[1, 5, 8]),
@@ -387,6 +394,7 @@ pub(crate) mod tests {
             alliance_display_id: models.0,
             horde_display_id: models.1,
             display_scale: models.2,
+            creature_type: 0,
         };
         let no_model = (0, 0, 1.0);
         assert_eq!(
@@ -467,6 +475,7 @@ pub(crate) mod tests {
             id: 32,
             name: "Spirit of Redemption".into(),
             flags: 0,
+            creature_type: 0,
         }]);
         let form = &rows.forms[0];
         assert_eq!(
@@ -533,7 +542,7 @@ pub(crate) mod tests {
         );
         assert_eq!(
             crate::load::loaded_text(&loads, "game_form"),
-            ["form_id=17,name='Battle Stance',spell_id=2457,acts_as_shapeshifted=false,power_type=1,power_on_entry=2,default_for_class=1,client_form=17,natural_attack_ms=0,attack_power_from_agility=false,clears_snares=false,entry_chance_spell=0,blocks_mounting=false,alliance_display_id=0,horde_display_id=0,display_scale=1"]
+            ["form_id=17,name='Battle Stance',spell_id=2457,acts_as_shapeshifted=false,power_type=1,power_on_entry=2,default_for_class=1,client_form=17,natural_attack_ms=0,attack_power_from_agility=false,clears_snares=false,entry_chance_spell=0,blocks_mounting=false,alliance_display_id=0,horde_display_id=0,display_scale=1,creature_type=0"]
         );
         assert_eq!(
             crate::load::loaded_text(&loads, "game_form_spell"),
