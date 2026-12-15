@@ -25,11 +25,13 @@ fn penetration(ctx: &ReducerContext, caster: u64, school: u8) -> i32 {
 pub(super) fn resistance_against(
     ctx: &ReducerContext,
     caster: u64,
-    target: u64,
+    target: Option<&crate::WorldEntity>,
     school: u8,
 ) -> i32 {
     penetrated(
-        crate::modifiers::resistance_bonus(ctx, target, school),
+        target.map_or(0, |unit| {
+            crate::modifiers::resistance_bonus(ctx, unit, school)
+        }),
         penetration(ctx, caster, school),
     )
 }
@@ -140,7 +142,7 @@ pub(super) fn resistance_roll(
     let (guid, level) = caster;
     let (caster_level, target_level) = opponent_levels(ctx, guid, level, target.as_ref());
     let chance = super::rolls::resistance_chance(
-        resistance_against(ctx, guid, target_guid, school_mask),
+        resistance_against(ctx, guid, target.as_ref(), school_mask),
         level,
         caster_level,
         target_level,
