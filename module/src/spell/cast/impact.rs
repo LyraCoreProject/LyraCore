@@ -151,6 +151,27 @@ impl<'a> SpellFlights<'a> {
         true
     }
 
+    // Spell.cpp:3768-3784. Use the actual selected unit before reflection.
+    pub(super) fn explicit_flight_ms(&self, ctx: &ReducerContext) -> Option<u64> {
+        let target = self.request.target_guid;
+        if self.hdr.speed_yps <= 0.
+            || target == self.request.caster_guid
+            || !self.hdr.allows_initial_threat()
+        {
+            return None;
+        }
+        let (_, impact) = self
+            .flights
+            .iter()
+            .find(|(selected, _)| *selected == target)?;
+        let ScheduleAt::Time(at) = impact.as_ref()?.scheduled_at else {
+            return None;
+        };
+        let due = crate::time::scheduled_time(ctx, at).to_micros_since_unix_epoch();
+        let delay = due - crate::time::now(ctx).to_micros_since_unix_epoch();
+        (delay > 0).then_some(delay as u64 / 1000)
+    }
+
     /// Schedules each impact, and returns the units they fly to and the scheduled impacts.
     pub(super) fn launch(
         mut self,

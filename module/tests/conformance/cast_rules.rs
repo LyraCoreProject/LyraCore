@@ -193,6 +193,7 @@ fn family_and_aura_target_refusals_leave_no_launch_or_aura() {
         (5414031, ARCANE_MISSILES, 10),
         (5414032, NEEDS_UNIT | RANGED_BONUS, 0x6b),
         (5414033, MANA_LEECH | NEEDS_UNIT, 10),
+        (20271, 0, 18), // Judgement without a seal
     ] {
         shard.insert_row(
             "game_spell",
@@ -200,6 +201,7 @@ fn family_and_aura_target_refusals_leave_no_launch_or_aura() {
                 ("spell_id", &id),
                 ("name", &"Admission fixture"),
                 ("admission_flags", &flags),
+                ("caster_aura_state", &if id == 20271 { 5u32 } else { 0 }),
                 ("duration_ms", &60000u32),
             ],
         );
@@ -349,4 +351,70 @@ fn releasing_a_held_spell_announces_the_original_category_owner_first() {
         .map(|p| u32::from_le_bytes(p.1[..4].try_into().unwrap()))
         .collect();
     assert_eq!(events, [owner, spell]);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn stoneclaw_names_the_summon_point_and_pulses_on_the_first_update() {
+    use lyracore_package_delta::fixture_ids::TEST_WOLF_ENTRY;
+    use lyracore_shared::spell::taxonomy::{
+        A_MOD_STAT, E_SUMMON_TOTEM, E_TRIGGER, P_ENTRY, TOTEM_TYPE,
+    };
+    let (shard, mut connection, guid, _) = stage("stoneclaw-first-pulse");
+    shard.assert_sql(&format!("UPDATE game_creature_template SET creature_type = {TOTEM_TYPE}, totem_spell_id = 6397 WHERE entry = {TEST_WOLF_ENTRY}"));
+    // Use a visible marker for the pulse so no enemy hit roll can hide its timing.
+    for (id, kind) in [
+        (6390u32, E_SUMMON_TOTEM),
+        (6397, E_TRIGGER),
+        (6393, A_MOD_STAT),
+    ] {
+        shard.insert_row(
+            "game_spell",
+            &[
+                ("spell_id", &id),
+                ("name", &"Stoneclaw fixture"),
+                ("school_mask", &8),
+                ("duration_ms", &15000),
+                ("max_duration_ms", &15000),
+                ("first_unit_target", &if id == 6390 { 41 } else { 1 }),
+            ],
+        );
+        shard.insert_row(
+            "game_spell_effect",
+            &[
+                ("id", &packed_spell_effect_id(id, 0)),
+                ("spell_id", &id),
+                ("kind", &kind),
+                ("target", &T_SELF),
+                ("base_points", &5),
+                ("die_sides", &1),
+                ("p_0", &if id == 6390 { TEST_WOLF_ENTRY } else { 0 }),
+                ("p_0_kind", &if id == 6390 { P_ENTRY } else { 0 }),
+                ("period_ms", &if id == 6397 { 2000 } else { 0 }),
+                ("trigger_spell", &if id == 6397 { 6393 } else { 0 }),
+            ],
+        );
+    }
+    shard.assert_call("debug_learn_spell", &[&guid.to_string(), "6390"]);
+    let at = &shard.query_rows(&format!(
+        "SELECT x,y,z FROM game_world_entity WHERE guid = {guid}"
+    ))[0];
+    let mut target = 64u16.to_le_bytes().to_vec();
+    for axis in ["x", "y", "z"] {
+        target.extend(at[axis].parse::<f32>().unwrap().to_le_bytes());
+    }
+    let mut body = 6390u32.to_le_bytes().to_vec();
+    body.extend(0u16.to_le_bytes());
+    let packets = request(&mut connection, 0x12e, body);
+    assert!(
+        packets
+            .iter()
+            .any(|(op, b)| *op == 306 && b.ends_with(&target)),
+        "{packets:?}"
+    );
+    shard.assert_call("debug_advance_roll_batch", &["2"]);
+    let totems=shard.query_rows(&format!("SELECT guid FROM game_world_entity WHERE entry = {TEST_WOLF_ENTRY} AND owner_guid = {guid}"));
+    assert_eq!(totems.len(), 1);
+    let totem = &totems[0]["guid"];
+    assert_eq!(shard.query_rows(&format!("SELECT id FROM game_aura WHERE spell_id = 6393 AND caster_guid = {totem} AND target_guid = {totem}")).len(),1);
 }

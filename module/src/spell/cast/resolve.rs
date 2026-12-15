@@ -1925,16 +1925,37 @@ fn grounding_accepts_magic_and_the_visual_exception_but_excludes_poison_and_abil
 }
 
 // Spell.cpp:2993-3023. A zero radius index places the point at the caster.
-fn minion_point([x, y, z, o]: [f32; 4], radius: f32) -> (f32, f32, f32) {
-    let (sin, cos) = (o + std::f32::consts::FRAC_PI_4).sin_cos();
+fn minion_point([x, y, z, o]: [f32; 4], radius: f32, target: u32) -> (f32, f32, f32) {
+    let eighths = match target {
+        41 => 7.,
+        42 => 5.,
+        43 => 3.,
+        32 | 44 => 1.,
+        _ => unreachable!(),
+    };
+    let (sin, cos) = (o + eighths * std::f32::consts::FRAC_PI_4).sin_cos();
     (x + radius * cos, y + radius * sin, z)
 }
 
 #[test]
 fn minion_target_32_uses_the_caster_for_radius_zero() {
-    assert_eq!(minion_point([5., -2., 1., 0.], 0.), (5., -2., 1.));
-    let (x, y, _) = minion_point([0.; 4], 2.);
+    assert_eq!(minion_point([5., -2., 1., 0.], 0., 32), (5., -2., 1.));
+    let (x, y, _) = minion_point([0.; 4], 2., 32);
     assert!(x > 1.4 && y > 1.4);
+}
+
+#[test]
+fn totem_launch_destinations_follow_the_four_caster_quadrants() {
+    for (target, front, left) in [
+        (41, true, false),
+        (42, false, false),
+        (43, false, true),
+        (44, true, true),
+    ] {
+        let (x, y, z) = minion_point([0., 0., 2., 0.], 2., target);
+        assert_eq!((x > 0., y > 0., z), (front, left, 2.));
+        assert_eq!(minion_point([1., 2., 3., 4.], 0., target), (1., 2., 3.));
+    }
 }
 
 /// Settles the cast's targets and sends its GO. Call it after the last Refusal.
@@ -1984,12 +2005,17 @@ fn launch_cast<'a>(
                 explicit_self: request.explicit_self,
                 extras: request.extras.clone(),
                 // SetTargetMap generates this point after START, before GO.
-                minion: if hdr.first_unit_target == 32 && request.dest.is_none() {
+                minion: if matches!(hdr.first_unit_target, 32 | 41..=44) && request.dest.is_none() {
                     crate::pass::unit(ctx, request.caster_guid).map(|unit| {
                         let [x, y, z, o] = crate::world::position(ctx, &unit).pose();
                         minion_point(
                             [x, y, z, o],
-                            spell.effects.first().map_or(0., |e| e.radius_yd),
+                            spell
+                                .effects
+                                .iter()
+                                .find(|e| e.effect_index == 0)
+                                .map_or(0., |e| e.radius_yd),
+                            hdr.first_unit_target,
                         )
                     })
                 } else {
@@ -2342,6 +2368,17 @@ fn run_spell_effects(
     });
     if hdr.channelled() {
         crate::spell::periodic_tick::start_visual(ctx, caster_guid, hdr);
+    }
+    if let Some(ms) = flights.explicit_flight_ms(ctx) {
+        if effects.iter().any(|e| {
+            targets
+                .selected
+                .get(&e.effect_index)
+                .is_some_and(|units| units.contains(&target_guid))
+                && crate::spell::effect_is_harmful(hdr, e)
+        }) {
+            crate::combat::engage::launch_hostile_missile(ctx, caster_guid, target_guid, ms);
+        }
     }
     let (in_flight, scheduled) = flights.launch(
         ctx,
