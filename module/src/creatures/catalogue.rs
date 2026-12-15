@@ -63,6 +63,8 @@ pub struct CreatureLevelStats {
     pub attack_power: u32,
     #[default(0u32)]
     pub ranged_attack_power: u32,
+    #[default(0u32)]
+    pub stamina: u32,
 }
 
 /// The spells a pet of this entry casts from its first tame or summon; zero ends the list.
@@ -307,6 +309,7 @@ pub(crate) fn level_stats(
         agility: imported.as_ref().map_or(0, |stats| stats.agility),
         base_health: imported.as_ref().map_or(0, |stats| stats.base_health),
         base_mana: imported.as_ref().map_or(0, |stats| stats.base_mana),
+        stamina: imported.as_ref().map_or(0, |stats| stats.stamina),
         strength: imported.as_ref().map_or(0, |stats| stats.strength),
         attack_power: imported.as_ref().map_or(0, |stats| stats.attack_power),
         ranged_attack_power: imported

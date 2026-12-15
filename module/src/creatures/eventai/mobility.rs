@@ -180,6 +180,9 @@ pub struct CreatureAiSummonOrigin {
     pub creator_guid: u64,
     #[default(0u32)]
     pub created_by_spell: u32,
+    /// Totem::Create selects the creature stats before taking the owner's level.
+    #[default(0u32)]
+    pub totem_level: u32,
 }
 
 #[table(
@@ -880,6 +883,7 @@ pub(crate) fn mark_summon_origin_for_debug(
             home: None,
             creator_guid: 0,
             created_by_spell: 0,
+            totem_level: 0,
         });
 }
 
@@ -1237,6 +1241,7 @@ fn place_summon_entity(
         guardian_seed.unwrap_or_else(|| ctx.random()),
         summoner.instance_id,
     );
+    let template_level = entity.level;
     if no_xp_summoner(entry).is_some_and(|expected| {
         ctx.db
             .game_world_entity()
@@ -1291,6 +1296,7 @@ fn place_summon_entity(
             }
             if let SummonKind::Totem { slot, health, .. } = kind {
                 entity.level = owner.level;
+                entity.unit_bytes_2 |= 0x1000; // UNIT_BYTE2_FLAG_AURAS
                 use lyracore_shared::constants::creature_traits;
                 entity.traits |= creature_traits::SESSILE | creature_traits::NO_MELEE;
                 if health != 0 {
@@ -1323,11 +1329,15 @@ fn place_summon_entity(
             home: Some(home),
             creator_guid,
             created_by_spell,
+            totem_level: if matches!(kind, SummonKind::Totem { .. }) {
+                template_level
+            } else {
+                0
+            },
         });
     crate::gameobject::endurance::prepare(&mut entity);
     if matches!(kind, SummonKind::Totem { .. }) {
         crate::creatures::spawn::insert_at_chosen_height(ctx, entity);
-        crate::native::object::spawn_anim(ctx, guid);
     } else {
         crate::creatures::insert_creature_entity(ctx, entity);
     }
