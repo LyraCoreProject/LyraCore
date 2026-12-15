@@ -909,28 +909,32 @@ fn strike_amount(
     (pre_mit * u64::from(100 - mit_pct.min(100)) / 100).min(u64::from(u32::MAX)) as u32
 }
 
-// vmangos TakeAmmo: a thrown stack loses one; an unstackable thrown weapon loses durability.
-pub(crate) fn spend_ranged_ammo(ctx: &ReducerContext, player_guid: u64) {
-    let Some(mut weapon) =
-        crate::items::item_in_slot(ctx, player_guid, crate::items::equip_slot::RANGED)
-    else {
-        return;
-    };
-    let Some(tmpl) = ctx.db.game_item_template().entry().find(weapon.entry) else {
-        return;
-    };
+// Spell::TakeAmmo runs before the launch packet. Keep only the last
+// thrown copy until the effects have read its weapon damage.
+pub(crate) fn spend_ranged_ammo(ctx: &ReducerContext, player_guid: u64) -> Option<u64> {
+    let mut weapon =
+        crate::items::item_in_slot(ctx, player_guid, crate::items::equip_slot::RANGED)?;
+    let tmpl = ctx.db.game_item_template().entry().find(weapon.entry)?;
+    if tmpl.class != lyracore_shared::item::item_class::WEAPON
+        || crate::items::item_is_broken(&tmpl, &weapon)
+        || tmpl.subclass == crate::items::weapon_subclass::WAND
+    {
+        return None;
+    }
     if tmpl.inventory_type == crate::items::invtype::THROWN {
         if tmpl.max_stack > 1 {
+            if weapon.stack_count == 1 {
+                return Some(weapon.guid);
+            }
             spend_one(ctx, weapon);
         } else if weapon.durability > 0 {
             weapon.durability -= 1;
             weapon.update(ctx);
         }
-    } else if tmpl.subclass != crate::items::weapon_subclass::WAND {
-        if let Some(ammo) = find_ammo(ctx, player_guid, tmpl.subclass) {
-            spend_one(ctx, ammo);
-        }
+    } else if let Some(ammo) = find_ammo(ctx, player_guid, tmpl.subclass) {
+        spend_one(ctx, ammo);
     }
+    None
 }
 
 pub(crate) fn spend_one(ctx: &ReducerContext, mut item: ItemInstance) {
