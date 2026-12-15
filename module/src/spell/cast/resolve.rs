@@ -293,7 +293,11 @@ fn resolve_in_pass(
 
     let untriggered = phase != CastPhase::Trigger;
     // Dismount after charging power so the stale caster cannot overwrite the Mount Projection.
-    if untriggered && !effects.iter().any(|e| e.kind == A_MOUNTED) {
+    if untriggered
+        && caster.is_player()
+        && super::rules::needs_dismount(hdr.attributes)
+        && !effects.iter().any(|e| e.kind == A_MOUNTED)
+    {
         crate::mount::dismount(ctx, caster_guid);
     }
 
@@ -3333,6 +3337,7 @@ enum CastGate {
     NonCombat,
     Form,
     Stealth,
+    Water,
     Mount,
     ReactWindow,
     Movement,
@@ -3343,6 +3348,7 @@ enum CastGate {
     LineOfSight,
     PeacefulTarget,
     BuffRank,
+    Tap,
     PlayerTarget,
     CasterPet,
     HumanoidTarget,
@@ -3350,6 +3356,7 @@ enum CastGate {
     TargetImmunity,
     Behind,
     GroundPointLineOfSight,
+    Location,
     Dagger,
     CastItem,
     SpellFocus,
@@ -3370,7 +3377,7 @@ enum CastGate {
 }
 
 /// vmangos `Spell::CheckCast` order, cut down to the Gates LyraCore has.
-const CHECK_CAST_ORDER: [CastGate; 42] = [
+const CHECK_CAST_ORDER: [CastGate; 45] = [
     CastGate::Standing,
     CastGate::SpellReady,
     CastGate::CasterAlive,
@@ -3379,6 +3386,7 @@ const CHECK_CAST_ORDER: [CastGate; 42] = [
     CastGate::NonCombat,
     CastGate::Form,
     CastGate::Stealth,
+    CastGate::Water,
     CastGate::Mount,
     CastGate::ReactWindow,
     CastGate::Movement,
@@ -3389,6 +3397,7 @@ const CHECK_CAST_ORDER: [CastGate; 42] = [
     CastGate::LineOfSight,
     CastGate::PeacefulTarget,
     CastGate::BuffRank,
+    CastGate::Tap,
     CastGate::PlayerTarget,
     CastGate::CasterPet,
     CastGate::HumanoidTarget,
@@ -3396,6 +3405,7 @@ const CHECK_CAST_ORDER: [CastGate; 42] = [
     CastGate::TargetImmunity,
     CastGate::Behind,
     CastGate::GroundPointLineOfSight,
+    CastGate::Location,
     CastGate::Dagger,
     CastGate::CastItem,
     CastGate::SpellFocus,
@@ -3427,9 +3437,11 @@ impl CastGate {
                 | Self::NonCombat
                 | Self::Form
                 | Self::Stealth
+                | Self::Water
                 | Self::LineOfSight
                 | Self::PeacefulTarget
                 | Self::BuffRank
+                | Self::Tap
                 | Self::PlayerTarget
                 | Self::ProductStorage
                 | Self::Range
@@ -3701,6 +3713,9 @@ impl GateCheck<'_> {
                         ),
                     ));
                 }
+                Ok(())
+            }
+            CastGate::Water => {
                 if hdr.custom_flags
                     & (lyracore_shared::spell_custom::BREAK_IN_WATER
                         | lyracore_shared::spell_custom::BREAK_ON_LAND)
@@ -3777,6 +3792,17 @@ impl GateCheck<'_> {
                 _ => Ok(()),
             },
             CastGate::AuraInterruptTarget => {
+                if !hdr.negative() && applies_aura(effects) && !is_area_effect(effects) {
+                    super::rules::aura_strength(
+                        ctx,
+                        if target_guid == 0 {
+                            caster.guid
+                        } else {
+                            target_guid
+                        },
+                        spell_id,
+                    )?;
+                }
                 check_aura_interrupt_target(ctx, &spell.header, effects, caster.guid, target_guid)
             }
             CastGate::TargetLevel => {
@@ -3809,6 +3835,10 @@ impl GateCheck<'_> {
                 }
                 Ok(())
             }
+            CastGate::Tap => match self.target {
+                Some(target) => super::rules::tap(ctx, caster, target, hdr),
+                None => Ok(()),
+            },
             CastGate::PlayerTarget => match self.target {
                 Some(target)
                     if hdr.attributes_ex_3 & SPELL_ATTR_EX3_ONLY_ON_PLAYER != 0
@@ -3852,6 +3882,22 @@ impl GateCheck<'_> {
                 check_ground_point_los(ctx, caster, request.dest)
             }
             CastGate::GroundPointLineOfSight => Ok(()),
+            CastGate::Location => {
+                if !effects.iter().any(|e| e.kind == A_MOUNTED) {
+                    super::rules::location(ctx, caster, hdr)?;
+                }
+                if !self.run.is_trigger_child()
+                    && caster.is_player()
+                    && caster.is_flying()
+                    && super::rules::needs_dismount(hdr.attributes)
+                {
+                    return Err(CastGateRefusal::other(
+                        CastRefusalReason::NotOnTaxi,
+                        "cannot cast in flight",
+                    ));
+                }
+                Ok(())
+            }
             CastGate::Dagger => check_dagger(ctx, caster.guid, hdr),
             CastGate::SpellFocus => check_spell_focus(ctx, caster, hdr, effects),
             CastGate::CastItem => check_cast_item(ctx, request),
@@ -5479,6 +5525,12 @@ pub(crate) fn begin_loaded_cast(
         return result.map(|_| CastStart::Resolved);
     }
 
+    if caster.is_player()
+        && super::rules::needs_dismount(hdr.attributes)
+        && !spell.effects.iter().any(|e| e.kind == A_MOUNTED)
+    {
+        crate::mount::dismount(ctx, caster_guid);
+    }
     let fire_at = crate::time::now(ctx)
         .checked_add(TimeDuration::from_micros((cast_ms as i64) * 1000))
         .unwrap_or(crate::time::now(ctx));
@@ -6202,6 +6254,17 @@ mod gate_order_tests {
             G::SummonTarget,
             &[G::SomethingToDispel, G::EffectData],
         );
+    }
+
+    #[test]
+    fn water_and_tap_repeat_at_completion_but_skip_triggered_casts() {
+        for gate in [G::Water, G::Tap] {
+            assert!(order(COMPLETION).contains(&gate));
+            assert!(!order(GateRun::Resolve(CastPhase::Trigger)).contains(&gate));
+        }
+        assert_before(START, G::BuffRank, &[G::Tap]);
+        assert_before(START, G::Tap, &[G::PlayerTarget, G::Location]);
+        assert_before(START, G::Location, &[G::CastItem]);
     }
 
     #[test]

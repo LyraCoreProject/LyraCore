@@ -167,6 +167,11 @@ pub mod cast_failure {
     pub const NOT_ON_TRANSPORT: u8 = 0x3B;
     pub const NOT_READY: u8 = 0x3C;
     pub const NOT_STANDING: u8 = 0x3E;
+    pub const SPELL_UNAVAILABLE: u8 = 0x63;
+    pub const CANT_CAST_ON_TAPPED: u8 = 0x0E;
+    pub const AURA_BOUNCED: u8 = 0x07;
+    pub const ONLY_BATTLEGROUNDS: u8 = 0x87;
+    pub const NOT_ON_TAXI: u8 = 0x3A;
     pub const NOT_TRADEABLE: u8 = 0x3F;
     pub const NOT_SHAPESHIFT: u8 = 0x3D;
     pub const NO_AMMO: u8 = 0x43;
