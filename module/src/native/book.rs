@@ -286,7 +286,18 @@ pub(crate) fn skill_changed(
         return;
     }
     for (slot, skill) in changed_slots(&before, &after) {
-        if let Some((opcode, body)) = codec::build_skill_values(row.character_guid, slot, skill) {
+        if before
+            .get(usize::from(slot))
+            .is_none_or(|old| old.line == 0)
+        {
+            // Player::SetSkill fills a vacant slot without dirtying its zero bonus word.
+            let mut fields = UpdateMaskValues::new();
+            codec::add_skill_change(&mut fields, slot, codec::SkillSlot::default(), skill);
+            let (opcode, body) = codec::build_values_update_raw(row.character_guid, &fields);
+            super::send_raw_to_character(ctx, row.character_guid, opcode, body);
+        } else if let Some((opcode, body)) =
+            codec::build_skill_values(row.character_guid, slot, skill)
+        {
             super::send_raw_to_character(ctx, row.character_guid, opcode, body);
         }
     }
