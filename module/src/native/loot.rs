@@ -494,40 +494,28 @@ pub(super) fn receive(
                 .guid()
                 .find(target)
                 .map_or(0, |row| row.money);
-            let skinning = crate::loot::corpse_is_looted(ctx, target, money);
-            let reached = if skinning {
-                crate::loot::reach_corpse_to_skin(ctx, guid, target).map(drop)
-            } else {
-                crate::loot::open_creature_corpse(ctx, guid, target)
-            };
-            reached.map_err(|reason| open_refusal(target, reason))?;
+            // HandleLootOpcode always requests LOOT_CORPSE. Only effect 95 rolls a skin.
+            crate::loot::open_creature_corpse(ctx, guid, target)
+                .map_err(|reason| open_refusal(target, reason))?;
             crate::spell::interrupt_non_melee_spells(ctx, guid, 0);
             crate::spell::break_auras_on_gameobject_use(ctx, guid);
             // Player::SendLoot releases even a window on this same corpse. This can
             // free the round-robin turn before we compute the new listing.
             close_window(ctx, guid);
-            let master_list = master_list(ctx, guid, target);
-            if skinning {
-                if let Err(reason) = crate::professions::open_skinning(ctx, guid, target) {
-                    let (opcode, body) =
-                        codec::build_loot_response_raw(target, codec::LOOT_TYPE_CORPSE, 0, &[]);
-                    let replies = master_list.into_iter().chain([Packet { opcode, body }]);
-                    return Err(Rollback::replies(replies.collect(), reason).into());
-                }
-            } else if let Some(list) = master_list {
+            if let Some(list) = master_list(ctx, guid, target) {
                 super::send_raw(ctx, connection, list.opcode, list.body, false);
             }
-            // vmangos sends LOOT_SKINNING as LOOT_PICKPOCKETING; the client has no skinning type.
-            let loot_type = if skinning {
-                codec::LOOT_TYPE_PICKPOCKETING
-            } else {
-                codec::LOOT_TYPE_CORPSE
-            };
             let items = items(ctx, target, guid);
-            show(ctx, connection, guid, target, loot_type, money, &items);
-            if !skinning {
-                set_looting(ctx, guid, true);
-            }
+            show(
+                ctx,
+                connection,
+                guid,
+                target,
+                codec::LOOT_TYPE_CORPSE,
+                money,
+                &items,
+            );
+            set_looting(ctx, guid, true);
             Ok(())
         }
         ClientOpcodeMessage::CMSG_GAMEOBJ_USE(c) => {

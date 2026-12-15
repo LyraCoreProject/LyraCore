@@ -172,6 +172,9 @@ pub mod cast_failure {
     pub const AURA_BOUNCED: u8 = 0x07;
     pub const ONLY_BATTLEGROUNDS: u8 = 0x87;
     pub const NOT_ON_TAXI: u8 = 0x3A;
+    pub const TARGET_NOT_DEAD: u8 = 110;
+    pub const TARGET_NOT_LOOTED: u8 = 112;
+    pub const TARGET_UNSKINNABLE: u8 = 116;
     pub const NOT_TRADEABLE: u8 = 0x3F;
     pub const NOT_SHAPESHIFT: u8 = 0x3D;
     pub const NO_AMMO: u8 = 0x43;

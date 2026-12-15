@@ -10,6 +10,9 @@ scenarios = ["corpse_loot", "loot_dig_rat"]
 deliberate_deviations = []
 prerequisites = ["Creature loot rows and item templates are imported."]
 tests = [
+    { path = "module/src/professions.rs", function = "skinning_rolls_only_on_completion_below_cap_and_ties_succeed", rung = "unit" },
+    { path = "module/tests/conformance/loot_refusals.rs", function = "skinning_cast_opens_collectible_private_loot_on_an_empty_corpse", rung = "durable_module" },
+    { path = "importer/src/spell.rs", function = "all_skinning_ranks_keep_their_cast_time_interrupts_and_corpse_target", rung = "unit" },
     { path = "module/src/loot/tag.rs", function = "public_skinning_releases_a_tap_but_never_creates_one", rung = "unit" },
     { path = "module/src/loot/wielded.rs", function = "corpse_money_uses_template_bounds_at_every_rank_and_wide_ranges_roll_in_steps", rung = "unit" },
     { path = "module/src/creatures/tick/lifecycle.rs", function = "skinning_opens_five_seconds_after_death_and_restarts_on_last_loot", rung = "unit" },
@@ -48,21 +51,3 @@ symbol = "WorldSession::HandleLootOpcode"
 
 [real_client]
 status = "unverified"
-
-[[known_gaps]]
-description = "An ordinary corpse loot request can skin an emptied corpse without casting or waiting."
-path = "module/src/native/loot.rs"
-symbol = "receive"
-evidence = "vmangos d9173eca LootHandler.cpp:341-380 always requests corpse loot. benilla-re 1a97971 systems/objectlayer/interaction.md 0x60c01f selects a skinning cast. systems/spell/cast.md and tables/opcode_sends.tsv show the player cast at 0x6e5840 and 0x6e5872."
-
-[[known_gaps]]
-description = "Skinning collapses target, skinnable flag, tap, skill and remaining loot failures into BAD_TARGETS."
-path = "module/src/professions.rs"
-symbol = "skinning_target"
-evidence = "vmangos d9173eca Spell.cpp:5940-5959 and Creature.h IsSkinnableBy."
-
-[[known_gaps]]
-description = "The timed Skinning cast skips the completion skill roll before opening personal loot."
-path = "module/src/spell/cast/resolve.rs"
-symbol = "check_cast_gates"
-evidence = "vmangos d9173eca Spell.cpp:5961-5965 and SpellEffects.cpp EffectSkinning."

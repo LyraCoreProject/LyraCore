@@ -7368,6 +7368,46 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn all_skinning_ranks_keep_their_cast_time_interrupts_and_corpse_target() {
+        let mut dbc = fixture_tables();
+        dbc.cast_times = authored_table(
+            4,
+            &[
+                &[5, 3000, 0, 3000],
+                &[20, 2000, 0, 2000],
+                &[14, 1500, 0, 1500],
+            ],
+        );
+        for (id, index, ms) in [
+            (8613, 5, 3000),
+            (8617, 20, 2000),
+            (8618, 14, 1500),
+            (10768, 14, 1500),
+        ] {
+            dbc.spells = vec![Spell {
+                id,
+                name: "Skinning".into(),
+                casting_time_index: index,
+                targets: 1026,
+                interrupt_flags: 31,
+                effect: [95, 0, 0],
+                implicit_target_a: [25, 0, 0],
+                ..Default::default()
+            }];
+            let (rows, _, _) = derive_spell_rows(&dbc, &[], &[]).unwrap();
+            let e = &rows.effects[0];
+            assert_eq!((e.kind, e.p1, e.target), (E_SCRIPTED, 95, T_TARGET_ANY));
+            assert_eq!(
+                (
+                    rows.headers[0].cast_time_ms,
+                    rows.headers[0].interrupt_flags
+                ),
+                (ms, 31)
+            );
+        }
+    }
+
+    #[test]
     fn home_bind_teleports_keep_the_cast_time_and_recall_once() {
         let mut dbc = fixture_tables();
         dbc.cast_times = authored_table(4, &[&[1, 10_000, 0, 10_000]]);
