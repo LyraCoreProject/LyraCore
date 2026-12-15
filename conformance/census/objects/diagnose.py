@@ -37,6 +37,41 @@ CAPTURE = """
 """
 
 
+# The reference completes its cinematic before the staged login. Map 449 has
+# no ADT tiles, so the returning player can only resolve its linked zone.
+CHAIR_LOGIN = """
+    let seed = core_root().join("census-input").join(format!("{id}.sql"));
+    let statements = std::fs::read_to_string(seed)?;
+    if let Some(map) = statements.lines().find_map(|line| line.strip_prefix("seat-map ")) {
+        let guid = transport.character_guid();
+        let bindings = transport.fixture_guids();
+        shard.assert_call("debug_logout_character", &[&guid.to_string()]);
+        drop(transport);
+        shard.assert_sql(&format!("UPDATE game_character SET played_total_secs = 1 WHERE guid = {guid}"));
+        shard.assert_sql(&format!("INSERT INTO game_character_explored (id,character_guid,area_bit,area_id,experience) VALUES (501,{guid},125,9,0)"));
+        shard.assert_sql("DELETE FROM game_map WHERE id = 449");
+        shard.assert_sql(map);
+        transport = OperatorTransport::connect(&shard, guid, bindings)?;
+        let players = shard.query_rows("SELECT cinematic_active FROM game_native_player");
+        ensure!(players.len() == 1 && players[0]["cinematic_active"] == "false", "active cinematic on reconnect");
+        let explored = shard.query_rows(&format!("SELECT area_bit FROM game_character_explored WHERE character_guid = {guid}"));
+        ensure!(explored.len() == 1 && explored[0]["area_bit"] == "125", "unexpected pre-seat exploration {explored:?}");
+    }
+"""
+
+
+def chair_pack(path):
+    seed = path.read_text()
+    if seed.splitlines().count("seat-terrain") != 1 or "(2918,449,0,989," not in seed:
+        raise ValueError(f"Unexpected chair seed in {path}")
+    row = (
+        "seat-map INSERT INTO game_map (id,internal_name,name,map_type,linked_zone,parent,"
+        "player_limit,reset_delay,ghost_entrance_map,ghost_entrance_x,ghost_entrance_y,script_name) "
+        "VALUES (449,'AlliancePVPBarracks','Champions'' Hall',0,2918,0,0,0,-1,0.0,0.0,'')"
+    )
+    path.write_text(seed.replace("seat-terrain", row))
+
+
 def inputs(run):
     for folder in ("cases", "traces"):
         (run / folder).mkdir()
@@ -112,12 +147,12 @@ def stage(run, sha):
     start = src.index('    if id == "census_object_21042" {')
     end = src.index("\n    }", start) + 6
     src = src[:start] + CAPTURE + src[end:]
-    # Cinematic completion explores the current cell. Install the seat terrain
-    # afterwards to preserve the discovery on sitting.
-    start = src.index('            let mut cells = BTreeSet::new();', src.index('statement == "seat-terrain"'))
-    end = src.index('        } else {', start)
-    terrain = src[start:end]
-    src = src[:start] + "            continue;\n" + src[end:]
+    for key in keys:
+        if measure.cases[int(key.split("_")[-1])]["recipe"] == "chair":
+            chair_pack(core / "census-input" / f"{key}.sql")
+    start = src.index('        } else if statement == "seat-terrain" {')
+    end = src.index("        } else {", start)
+    src = src[:start] + '        } else if statement.starts_with("seat-map ") {\n            continue;\n' + src[end:]
     verify = """
     let players = shard.query_rows("SELECT cinematic_active FROM game_native_player");
     ensure!(
@@ -131,10 +166,7 @@ def stage(run, sha):
     setup = """
     transport.send(0xfc, &[])?;
     let player_count = 1;
-""" + verify + """
-    let seed = core_root().join("census-input").join(format!("{id}.sql"));
-    if std::fs::read_to_string(seed)?.lines().any(|line| line == "seat-terrain") {
-""" + terrain + "    }\n"
+""" + verify + CHAIR_LOGIN
     group = """
     let actors = transport.character_guids();
     let player_count = actors.len();
