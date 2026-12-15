@@ -14,6 +14,8 @@ pub(crate) struct Pass {
     pub(crate) following_pets: Vec<u64>,
     pub(crate) object_hit_depth: usize,
     pub(crate) object_health: Vec<u64>,
+    pub(crate) object_credit:
+        std::collections::BTreeMap<u64, lyracore_protocol::codec::update_mask::UpdateMaskValues>,
     pub(crate) activations: Vec<crate::native::object::Activation>,
     depth: u32,
     opened_at: Timestamp,
@@ -57,6 +59,7 @@ pub(crate) fn run<T>(ctx: &ReducerContext, body: impl FnOnce() -> T) -> T {
                     following_pets: Vec::new(),
                     object_hit_depth: 0,
                     object_health: Vec::new(),
+                    object_credit: Default::default(),
                     activations: Vec::new(),
                     depth: 1,
                     opened_at: ctx.timestamp,
@@ -75,12 +78,13 @@ pub(crate) fn run<T>(ctx: &ReducerContext, body: impl FnOnce() -> T) -> T {
                 std::mem::take(&mut pass.following_pets),
                 std::mem::take(&mut pass.activations),
                 std::mem::take(&mut pass.object_health),
+                std::mem::take(&mut pass.object_credit),
             )
         })
     })
     .flatten();
     drop(exit);
-    if let Some((pets, activations, health)) = pending {
+    if let Some((pets, activations, health, object_credit)) = pending {
         for guid in pets {
             if let Some(pet) = ctx
                 .db
@@ -91,6 +95,9 @@ pub(crate) fn run<T>(ctx: &ReducerContext, body: impl FnOnce() -> T) -> T {
             {
                 crate::creatures::pet::finish_follow(ctx, pet);
             }
+        }
+        for (owner, fields) in object_credit {
+            crate::native::quest::send_log_fields(ctx, owner, &fields);
         }
         for activation in activations {
             activation.send(ctx);
