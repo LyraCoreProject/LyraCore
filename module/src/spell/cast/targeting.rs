@@ -1821,6 +1821,21 @@ fn aura_expiry(ctx: &ReducerContext, duration_ms: u32) -> Timestamp {
     }
 }
 
+fn garrote_damage(family: u8, mask: u64, points: i32, attack_power: impl FnOnce() -> f32) -> f32 {
+    if family == lyracore_shared::spell::taxonomy::SPELL_FAMILY_ROGUE && mask & 0x100 != 0 {
+        points as f32 + attack_power() * 0.03
+    } else {
+        points as f32
+    }
+}
+
+#[test]
+fn garrote_adds_three_percent_attack_power_without_changing_rupture() {
+    assert_eq!(garrote_damage(8, 0x100, 20, || 350.), 30.5);
+    assert_eq!(garrote_damage(8, 0x100000, 20, || 350.), 20.);
+    assert_eq!(garrote_damage(3, 0x100, 20, || 350.), 20.);
+}
+
 /// An Aura's amount after its source-specific scaling, before any duration or placement rule.
 pub(crate) fn aura_points(
     ctx: &ReducerContext,
@@ -1873,24 +1888,33 @@ pub(crate) fn aura_points(
     let percent_heal = e.kind == A_PERIODIC_HEAL
         && e.p1 == lyracore_shared::spell::taxonomy::PERIODIC_PERCENT_OF_MAX;
     match e.kind {
-        A_PERIODIC_DAMAGE => bonuses::spell_damage_done_float(
-            ctx,
-            hdr,
-            e,
-            caster_guid,
-            target_guid,
-            points as f32,
-            true,
-        ) as i32,
+        A_PERIODIC_DAMAGE => {
+            // Aura::CalculateDotDamage adds Garrote's attack power even at zero combo points.
+            let damage = garrote_damage(hdr.family_name, hdr.family_flags, points, || {
+                ctx.db
+                    .game_world_entity()
+                    .guid()
+                    .find(caster_guid)
+                    .map_or(0., |caster| crate::combat::melee_attack_power(ctx, &caster))
+            });
+            bonuses::spell_damage_done_float(ctx, hdr, e, caster_guid, target_guid, damage, true)
+                as i32
+        }
         A_PERIODIC_HEAL if !percent_heal => {
             bonuses::healing_done(ctx, hdr, e, caster_guid, points) as i32
         }
-        A_ABSORB => source_behavior::bonus_magnitude(
-            points,
-            spell_power(ctx, caster_guid, hdr.school_mask),
-            e.bonus_coefficient,
-            hdr.custom_flags,
-        ),
+        A_ABSORB if e.bonus_coefficient > 0.0 && hdr.custom_flags & custom::FIXED_DAMAGE == 0 => {
+            let power = if hdr.family_name == 6 && hdr.family_flags & 1 != 0 {
+                healing_power(ctx, caster_guid, hdr.school_mask)
+            } else {
+                spell_power(ctx, caster_guid, hdr.school_mask)
+            };
+            bonuses::round_damage(
+                ctx,
+                target_guid,
+                points as f32 + power as f32 * e.bonus_coefficient,
+            )
+        }
         _ => points,
     }
 }

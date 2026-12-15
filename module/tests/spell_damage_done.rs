@@ -956,3 +956,32 @@ fn force_of_will_scales_only_the_matching_holy_nova_heal() {
         assert_eq!(unit_health(&shard, PLAYER), expected);
     }
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn priest_shields_take_healing_and_mage_wards_take_damage_power() {
+    use lyracore_shared::spell::taxonomy::{A_ABSORB, A_MOD_DAMAGE_DONE_FLAT, A_MOD_HEALING};
+    let (shard, _) = stage();
+    self_aura(&shard, 5094310, "Healing", A_MOD_HEALING, 200);
+    self_aura(&shard, 5094311, "Spell damage", A_MOD_DAMAGE_DONE_FLAT, 100);
+    shard.assert_sql("UPDATE game_spell SET equipped_item_class = -1 WHERE spell_id = 5094311");
+    apply_flag(&shard, PLAYER, 5094310);
+    apply_flag(&shard, PLAYER, 5094311);
+    for (id, family, mask, expected) in [(5094312, 6, 1, 120), (5094313, 3, 8, 110)] {
+        self_aura(&shard, id, "School absorb", A_ABSORB, 100);
+        shard.assert_sql(&format!(
+            "UPDATE game_spell SET family_name = {family}, family_flags = {mask} WHERE spell_id = {id}"
+        ));
+        shard.assert_sql(&format!(
+            "UPDATE game_spell_effect SET bonus_coefficient = 0.1 WHERE spell_id = {id}"
+        ));
+        apply_flag(&shard, PLAYER, id);
+        let rows = shard.query_rows(&format!(
+            "SELECT amount_remaining FROM game_aura WHERE target_guid = {PLAYER} AND spell_id = {id}"
+        ));
+        assert_eq!(
+            support::number::<i32>(&rows[0], "amount_remaining"),
+            expected
+        );
+    }
+}

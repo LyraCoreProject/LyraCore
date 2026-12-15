@@ -1657,6 +1657,26 @@ fn push_spell_effect_rows(
 }
 
 fn spell_bonus_coefficient(s: &Spell, dbc: &SpellTables, index: usize, kind: u8) -> f32 {
+    let level_penalty = if (1..=20).contains(&s.spell_level) {
+        1.0 - (20 - s.spell_level) as f32 * 0.0375
+    } else {
+        1.0
+    };
+    // HandleSchoolAbsorb selects these families independently of the DBC
+    // coefficient. HandleManaShield adds no spell power in build 5875.
+    if kind == A_ABSORB {
+        let scales = match s.family_name {
+            6 => s.family_flags & 1 != 0,
+            3 => s.family_flags & (8 | 256) != 0,
+            5 => s.icon_id == 207 && s.category == 56,
+            _ => false,
+        };
+        return if s.effect_aura[index] == 69 && scales {
+            0.1 * level_penalty
+        } else {
+            0.0
+        };
+    }
     let explicit = s
         .bonus_coefficient
         .map_or(-1.0, |coefficients| coefficients[index]);
@@ -1744,11 +1764,6 @@ fn spell_bonus_coefficient(s: &Spell, dbc: &SpellTables, index: usize, kind: u8)
         } else {
             factor / ticks as f32
         }
-    } else {
-        1.0
-    };
-    let level_penalty = if (1..=20).contains(&s.spell_level) {
-        1.0 - (20 - s.spell_level) as f32 * 0.0375
     } else {
         1.0
     };
@@ -3017,6 +3032,31 @@ pub(crate) mod tests {
             );
             assert!(!effect.equip_supported);
         }
+    }
+
+    #[test]
+    fn absorb_scaling_uses_the_family_and_the_low_level_penalty() {
+        let dbc = fixture_tables();
+        let coefficient = |family_name, family_flags, aura, spell_level| {
+            let spell = Spell {
+                family_name,
+                family_flags,
+                spell_level,
+                effect_aura: [aura, 0, 0],
+                icon_id: 207,
+                category: 56,
+                bonus_coefficient: Some([1.0; 3]),
+                ..Default::default()
+            };
+            spell_bonus_coefficient(&spell, &dbc, 0, A_ABSORB)
+        };
+        assert!((coefficient(6, 1, 69, 6) - 0.0475).abs() < 1e-6);
+        for (family, mask) in [(6, 1), (3, 8), (3, 524544), (5, 0)] {
+            assert_eq!(coefficient(family, mask, 69, 60), 0.1);
+        }
+        assert_eq!(coefficient(3, 524288, 69, 60), 0.0);
+        assert_eq!(coefficient(3, 32768, 97, 60), 0.0);
+        assert_eq!(coefficient(0, 0, 69, 60), 0.0);
     }
 
     #[test]
