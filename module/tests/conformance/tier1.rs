@@ -268,6 +268,9 @@ pub(super) fn record_and_check(
     Ok(())
 }
 
+#[path = "battleground_peers.rs"]
+mod battleground_peers;
+
 fn run_multi_scenario(
     id: &str,
     setup: impl FnOnce(&Standalone, &wire_client::scenario::Scenario) -> Result<()>,
@@ -313,6 +316,9 @@ fn run_multi_scenario(
         now,
         &[],
     )?;
+    if matches!(id, "battleground_entry" | "battleground_state") {
+        battleground_peers::verify(&golden, &observations, &transport.character_guids(), now)?;
+    }
     let violations = properties::run(&transport.batches())?;
     record_and_check(id, &path, &golden, recorded_at, &comparison, &violations)
 }

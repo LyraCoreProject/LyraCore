@@ -1720,6 +1720,8 @@ fn a_world_port_into_a_battleground_and_back_plays_the_login_effect_without_a_ra
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_battleground_enforces_pvp_on_a_normal_realm() {
     let shard = warsong("battleground-pvp-flag", 1);
+    support::honorless_target_spell(&shard, shard.shard_name());
+    deserter_spell(&shard);
     shard.insert_row(
         "game_area",
         &[
@@ -1761,12 +1763,33 @@ fn a_battleground_enforces_pvp_on_a_normal_realm() {
             json!([CMSG_BATTLEFIELD_PORT, enter_request()]),
         )
         .unwrap();
-    connection
-        .call("native_world_receive", json!([MSG_MOVE_WORLDPORT_ACK, []]))
-        .unwrap();
-
+    let acknowledge = |connection: &mut ReducerConnection| {
+        const SMSG_UPDATE_AURA_DURATION: u16 = 0x0137;
+        let reply = connection
+            .call("native_world_receive", json!([MSG_MOVE_WORLDPORT_ACK, []]))
+            .unwrap();
+        let packets = reply.packets();
+        let mut timers = packets
+            .iter()
+            .filter(|packet| packet.opcode == Some(SMSG_UPDATE_AURA_DURATION));
+        let timer = timers.next().expect("landing grants Honorless Target");
+        assert_eq!(&timer.body[1..], &30_000u32.to_le_bytes());
+        assert!(timers.next().is_none(), "no old aura timers replayed");
+    };
+    acknowledge(&mut connection);
     assert_eq!(map_of(&shard, guid), WARSONG_GULCH);
     assert!(flagged(&shard), "the battleground flags its Character");
+
+    // Home has no AreaTable row, so UpdateZone leaves the last enforcement
+    // state in effect. Refresh Honorless Target without replaying Deserter.
+    connection
+        .call(
+            "native_world_receive",
+            json!([CMSG_LEAVE_BATTLEFIELD, WARSONG_GULCH.to_le_bytes()]),
+        )
+        .unwrap();
+    acknowledge(&mut connection);
+    assert_ne!(map_of(&shard, guid), WARSONG_GULCH);
 }
 
 fn deserter_spell(shard: &Standalone) {

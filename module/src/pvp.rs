@@ -172,6 +172,8 @@ pub struct PvpCountdownPause {
     #[primary_key]
     pub character_guid: u64,
     pub remaining_ms: u64,
+    #[default(false)]
+    pub in_enforced_zone: bool,
 }
 
 crate::outside_table_catalog!(game_pvp_flag_timer, game_pvp_countdown_pause);
@@ -450,8 +452,11 @@ pub(crate) fn enter_world(
     if saved.pvp_flagged {
         set_flag(ctx, character, true);
         if paused.is_some() || timers.character_guid().find(character.guid).is_none() {
-            let remaining = paused.map_or(PVP_FLAG_MS, |pause| pause.remaining_ms);
+            let remaining = paused
+                .as_ref()
+                .map_or(PVP_FLAG_MS, |pause| pause.remaining_ms);
             let held = Hold {
+                in_enforced_zone: paused.is_some_and(|pause| pause.in_enforced_zone),
                 carrier_remaining_ms: crate::spell::carries_flag(ctx, character.guid)
                     .then_some(remaining),
                 ..Hold::default()
@@ -459,8 +464,11 @@ pub(crate) fn enter_world(
             schedule(ctx, character.guid, remaining, held);
         }
     }
-    let zone = zone_at(ctx, character);
-    update_zone(ctx, character, zone.as_ref());
+    // Player::UpdateZone returns before touching the previous enforcement
+    // state if the destination has no AreaTable entry.
+    if let Some(zone) = zone_at(ctx, character) {
+        update_zone(ctx, character, Some(&zone));
+    }
     crate::honor::enter_world(ctx, character);
 }
 
@@ -483,6 +491,7 @@ pub(crate) fn pause_countdown(ctx: &ReducerContext, character_guid: u64) {
     pauses.insert(PvpCountdownPause {
         character_guid,
         remaining_ms,
+        in_enforced_zone: timer.in_enforced_zone,
     });
 }
 
@@ -494,7 +503,12 @@ pub(crate) fn landed(ctx: &ReducerContext, character_guid: u64) {
         return;
     };
     // vmangos `Unit::AddSpellAuraHolder` gives a dead unit no Aura.
-    if character.dead || !in_enforced_area(ctx, &character) {
+    if character.dead
+        || !zone_at(ctx, &character).map_or_else(
+            || hold(ctx, character_guid).in_enforced_zone,
+            |zone| in_enforced_zone(ctx, &character, &zone),
+        )
+    {
         return;
     }
     let level = character.level.min(u32::from(u8::MAX)) as u8;
