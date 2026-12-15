@@ -1,6 +1,7 @@
 """Packet-only pilot. Run with calibration.py on private sample 1 inputs."""
 import csv
 import json
+import math
 import sqlite3
 import sys
 import tomllib
@@ -34,7 +35,7 @@ def check_slot(times, anchor, initial, repeat, probability, end, blocking, evide
     gates_open = all(evidence.get(name) is True for name in GATES)
     for index, when in enumerate(times):
         low, high = initial if index == 0 else repeat
-        early, late = window(anchor, low, high, blocking)
+        early, late = window(anchor, low, high, [(a, b) for a, b in blocking if a < when])
         if when < early:
             return "early"
         if when > late:
@@ -64,7 +65,7 @@ def timeline(trace, case, clock=None):
         starts[step["id"]] = elapsed
         elapsed += step["checkpoint"]["window_ms"]
     if clock:
-        origin = clock["aggro"]
+        origin = clock.get("aggro", min(clock.values()))
         starts.update({name: ms - origin for name, ms in clock.items()})
         starts["opening"] = -origin
     packets = []
@@ -72,7 +73,41 @@ def timeline(trace, case, clock=None):
         phase, ms = packet["checkpoint"], packet["received_after_ms"]
         when = None if ms is None else starts[phase] + ms
         packets.append((when, phase, packet["opcode"], unpack(packet["fields"])))
+    if clock:
+        last = case["steps"][-1]
+        elapsed = starts[last["id"]] + last["checkpoint"]["window_ms"]
     return packets, starts.get("death", elapsed)
+
+
+def close_for_throw(case, clock, events, guid, end):
+    """Bound the whole remaining path, including an idle spline begun at login."""
+    moves = [step for step in case["steps"] if "movement" in step["send"]]
+    if not moves:
+        return None
+    final = moves[-1]
+    point = final["send"]["movement"]
+    since = clock[final["id"]] - clock["aggro"]
+    segments = [(ms, f) for ms, _, op, f in events if op == 221 and f.get("guid") == guid and ms < end]
+    if not segments or segments[0][0] > since:
+        return None
+    # In these flat, unmounted fixtures both combat reaches are at least
+    # 1.5 yards. Range 54's five-yard minimum uses distance minus both.
+    def inside(pos):
+        return math.dist([point[k] for k in "xyz"], [pos[k] for k in "xyz"]) < 8
+
+    for i, (start, f) in enumerate(segments):
+        if i + 1 < len(segments) and segments[i + 1][0] < since:
+            continue
+        if not inside(f["position"]):
+            return None
+        if f["kind"] != 1 and (f.get("offsets") != [] or not inside(f["destination"])):
+            return None
+    # Every point on a straight segment between two points in a ball
+    # stays inside. Confirm arrival by at least one actual melee swing.
+    if any(ms >= since and op == 330 and f["attacker"] == guid and not f.get("spell")
+           for ms, _, op, f in events):
+        return since
+    return None
 
 
 def timers(db, case, trace, clock=None):
@@ -95,15 +130,28 @@ def timers(db, case, trace, clock=None):
                    for obj in f.get("objects", []) if obj.get("guid") == guid]
         engaged = any(phase == "opening" and v.get("field_46", 0) & 0x80000
                       for _, phase, v in updates)
+        bracket = 0
         if clock:
             if not any(phase == "opening" for _, phase, _ in updates):
                 return ["unchecked visibility"]
-            start = min(clock.values()) - clock["aggro"]
+            start = min(clock.values()) - clock.get("aggro", min(clock.values()))
             if engaged or (signal is not None and signal < start):
                 return ["unchecked pre-pull"]
             if signal is None:
                 signal = next((t for t, _, op, f in events if op == 323
-                               and f["attacker"] == guid), None)
+                               and f["attacker"] == guid and
+                               f.get("victim") == trace["header"]["character_guid"]), None)
+                if signal is None:
+                    signal = next((t for t, _, v in updates if t >= start and
+                                   v.get("field_46", 0) & 0x80000), None)
+                if signal is None or signal < start:
+                    return ["unchecked acquisition"]
+                # Fallback bracket, from first possible contact through combat
+                # evidence. Only usable with a single initial timer.
+                if sum(bool(row[f"spellId_{i}"]) for i in range(1, 9)) != 1:
+                    return ["unchecked shared anchor"]
+                bracket = signal - start + TOLERANCE
+                signal = start
         elif engaged:
             # The first visible reaction can be a later target switch.
             signal = None
@@ -175,12 +223,39 @@ def timers(db, case, trace, clock=None):
                     continue
             # A normal slot is also occupied by its own previous cast.
             busy = [] if flags & 3 else [(t, finish) for t, finish, sid in casts if finish is not None]
+            if clock and spell == 10277:
+                closed = close_for_throw(case, clock, events, guid, end)
+                if closed is not None:
+                    if any(t > closed + UPDATE + TOLERANCE for t in starts):
+                        results.append("too close")
+                        continue
+                    busy.append((closed, end))
+            if clock and "approach1" not in clock and target == 1:
+                spell_range = db.execute("SELECT rangeIndex FROM spell_template WHERE entry=? "
+                                         "AND build<=5875 ORDER BY build DESC LIMIT 1", (spell,)).fetchone()
+                if spell_range and spell_range[0] == 2:
+                    # Standard-reach stationary player and humanoid, one
+                    # straight approach. Spell.cpp:6878-6902 and Unit.cpp:10374.
+                    at = case["fixtures"][0]["at"]
+                    for ms, _, op, f in events:
+                        if op != 221 or f.get("guid") != guid or f.get("offsets") != []:
+                            continue
+                        if "destination" not in f or ms < signal:
+                            continue
+                        def distance(point):
+                            return math.hypot(point["x"] - at["x"], point["y"] - at["y"])
+                        a, b = distance(f["position"]), distance(f["destination"])
+                        reach = 1.5 * 2 + 1.33333337 + 1
+                        if a > reach > b:
+                            busy.append((ms, ms + math.ceil(f["duration"] * (a - reach) / (a - b))))
+                            break
             # A packet-only absence beyond the deadline needs independent evidence
             # for every gate. Never assume gates open just because no denial was sent.
             if censored and not starts:
                 continue
             anchor = starts[0] if censored else signal
             initial = (0, 0) if censored else limits("Initial")
+            initial = (initial[0], initial[1] + bracket)
             results.append(check_slot(starts, anchor, initial, limits("Repeat"),
                                       row[f"probability_{i}"], end, busy, evidence={}))
     return results

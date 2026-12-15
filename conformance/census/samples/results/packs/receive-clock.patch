@@ -1,0 +1,48 @@
+--- a/adapters/mod.rs
++++ b/adapters/mod.rs
+@@ -446,6 +446,7 @@
+         );
+     }
+     let guid = character.guid.guid();
++    Observation::login_clock(true);
+     client.start_player_login(guid)?;
+     let mut opening = Vec::new();
+     loop {
+--- a/src/scenario.rs
++++ b/src/scenario.rs
+@@ -3644,11 +3644,24 @@
+         }
+     }
+
++    pub fn login_clock(reset: bool) -> u64 {
++        thread_local! {
++            static LOGIN: std::cell::Cell<std::time::Instant> =
++                std::cell::Cell::new(std::time::Instant::now());
++        }
++        LOGIN.with(|origin| {
++            if reset {
++                origin.set(std::time::Instant::now());
++            }
++            origin.get().elapsed().as_millis() as u64
++        })
++    }
++
+     /// Opening packets retain decoded fields where supported; unsupported bodies never reach disk.
+     pub fn opening(opcode: u16, body: &[u8]) -> Self {
+         Self {
+             character: None,
+-            received_after_ms: None,
++            received_after_ms: Some(Self::login_clock(false)),
+             checkpoint: "opening".into(),
+             stream: Stream::Opening,
+             packet: decode(opcode, body).unwrap_or(Packet {
+--- a/src/runner.rs
++++ b/src/runner.rs
+@@ -158,6 +158,7 @@
+         bind_pet(&observations, &mut fixtures);
+         let send = step.send.as_ref().context("step needs a packet")?;
+         let (opcode, mut body) = send.encode(transport.character_guid(), &fixtures)?;
++        eprintln!("[census-clock] {} {} {}", scenario.id, step.id, Observation::login_clock(false));
+         let sent_at = transport.now();
+         send.finish(
+             &mut body,
