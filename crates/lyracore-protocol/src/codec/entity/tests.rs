@@ -219,6 +219,7 @@ fn fresh_character_create_has_no_watched_faction() {
 #[test]
 fn character_create_reports_the_free_primary_profession_slots() {
     let skill = |line| SkillView {
+        step: 0,
         line,
         current: 1,
         maximum: 75,
@@ -675,6 +676,7 @@ fn warrior_create_carries_skills_and_serializes() {
     let tabs = |slot: u16| idx::PLAYER_SKILL_INFO_1_1 + slot * 3;
     assert!((0..128).all(|slot| create.field(tabs(slot)).unwrap_or_default() == 0));
     let fury = SkillView {
+        step: 0,
         line: 256,
         current: 1,
         maximum: 1,
@@ -728,8 +730,27 @@ fn player_create_seeds_inventory_slot_descriptor() {
 }
 
 #[test]
+fn learned_step_changes_the_skill_index_even_when_the_cap_is_unchanged() {
+    let raw = SkillView {
+        line: 186,
+        current: 225,
+        maximum: 300,
+        ..Default::default()
+    };
+    let trained = SkillView { step: 4, ..raw };
+    let field = idx::PLAYER_SKILL_INFO_1_1;
+    let create = |skill| self_sent(&warrior_entity(), &[], &[skill]).field(field);
+    assert_eq!(create(raw), Some(186));
+    assert_eq!(create(trained), Some(4 << 16 | 186));
+    let mut delta = crate::codec::update_mask::UpdateMaskValues::new();
+    crate::codec::add_skill_change(&mut delta, 0, raw.slot(), trained.slot());
+    assert_eq!(delta.iter().collect::<Vec<_>>(), [(field, 4 << 16 | 186)]);
+}
+
+#[test]
 fn skill_block_contains_only_supplied_rows() {
     let skill = |line, current| SkillView {
+        step: 0,
         line,
         current,
         maximum: 75,
@@ -764,6 +785,7 @@ fn skill_block_contains_only_supplied_rows() {
 fn feed_pet_adds_beast_mastery_after_the_hunters_starting_skills() {
     let line = Skill::BeastMastery.as_int();
     let learned = SkillView {
+        step: 0,
         line: u32::from(line),
         current: 60,
         maximum: 60,
@@ -788,6 +810,7 @@ fn feed_pet_adds_beast_mastery_after_the_hunters_starting_skills() {
 #[test]
 fn skill_values_carry_the_temporary_bonus_low_and_the_permanent_bonus_high() {
     let layout = skill_slot_layout(&[SkillView {
+        step: 0,
         line: 43,
         current: 1,
         maximum: 5,
@@ -1420,6 +1443,7 @@ fn self_create_preserves_non_quest_fields_and_movement() {
     let entity = warrior_entity();
     let inventory = [worn_item(23, 0x4000_0000_0000_0042, 25, 0)];
     let skills = [SkillView {
+        step: 0,
         line: 164,
         current: 37,
         maximum: 75,
@@ -1678,6 +1702,7 @@ fn bank_contents_never_replace_the_bag_or_write_buyback_fields() {
 #[test]
 fn battle_shout_adds_fury_in_warrior_slot_thirteen() {
     let fury = SkillView {
+        step: 0,
         line: 256,
         current: 1,
         maximum: 1,

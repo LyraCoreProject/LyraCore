@@ -174,6 +174,7 @@ fn create_spline(entity: &EntityView) -> Result<Option<SplineBlock>> {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct SkillView {
+    pub step: u16,
     pub line: u32,
     pub current: u16,
     pub maximum: u16,
@@ -184,6 +185,7 @@ pub struct SkillView {
 /// One Character skill slot as PLAYER_SKILL_INFO writes it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct SkillSlot {
+    pub step: u16,
     pub line: u16,
     pub current: u16,
     pub maximum: u16,
@@ -192,10 +194,10 @@ pub struct SkillSlot {
 }
 
 impl SkillSlot {
-    /// The line, current and maximum, then the temporary bonus low and the permanent bonus high.
+    /// The line and learned step, current and maximum, then the temporary bonus low and the permanent bonus high.
     pub(super) fn words(&self) -> [u32; 3] {
         [
-            u32::from(self.line),
+            u32::from(self.step) << 16 | u32::from(self.line),
             u32::from(self.maximum) << 16 | u32::from(self.current),
             u32::from(self.permanent_bonus as u16) << 16 | u32::from(self.temporary_bonus as u16),
         ]
@@ -208,6 +210,7 @@ impl SkillView {
             return SkillSlot::default();
         };
         SkillSlot {
+            step: self.step,
             line: skill.as_int(),
             current: self.current,
             maximum: self.maximum,
