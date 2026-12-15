@@ -21,3 +21,11 @@ The [evidence](evidence.tsv) binds the original and revised TOML, first and repe
 ## Reward packets
 
 The adapter decodes faction visibility (291) and records standings (292) separately from the required receipt (401). We check their actual indices, values and order. The solo transaction comparison allows fixture prose, GUID mapping and per-object update batching. Network arrival times include reference transport latency. Script durations and effect ordering are checked separately. Quests 8275 and 5925 both start at acceptance and include the follow-up offer.
+
+## Corpse loot and death packets
+
+The revised recipe kills the source creature with 18761, opens the corpse and uses the slot of the required entry in opcode 352. It checks acquisition (358), release and turn-in. The first and repeat slots were 0/2 for 17346, 0/1 for 11080, 3/4 for 12291, 0/2 for 18962 and 0/0 for 15767. Each Core character acquired its required item and reached receipt. Optional loot and gold were unnecessary to decide these failures. No rate or optional loot parity is inferred.
+
+The strict verdict includes [SMSG_PARTYKILLLOG](https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Unit.cpp#L1020) after the supplied finisher. The first reference GUIDs appear in the results. Both recordings link the killer to the character and the victim to the hit and instant kill. Core omitted 501. The secondary column removes only this packet from the same comparison. All five still fail. When the victim stops attacking the player, [GetHealth() == 0](https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Unit.cpp#L2347) sets [the last word in 324](https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Server/Packets/Combat.cpp#L80) to 1. Core sent 0.
+
+For 8333 all four sources of 20513 have static flag 32. The [Wind Stone script](https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/scripts/kalimdor/silithus/silithus.cpp#L131) removes immunity and assigns the loot recipient after eight seconds. The direct spawn, direct spell, channel, longer observation and Silithus location attempts did not establish that path. The blocked row preserves the original draw.
