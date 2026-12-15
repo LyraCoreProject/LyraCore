@@ -1,4 +1,4 @@
-mod casting;
+pub(crate) mod casting;
 mod chest;
 pub(crate) mod darrowshire;
 pub(crate) mod deadmines;
