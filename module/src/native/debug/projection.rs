@@ -218,6 +218,12 @@ fn entity_projection(
             native::book::unspent_talent_points(ctx, guid, entity.level),
         )
     });
+    let offhand = (viewer == guid).then(|| native::view::offhand_damage(ctx, &entity));
+    let duel = if entity.is_player() {
+        native::duel::player_fields(ctx, viewer, guid)
+    } else {
+        None
+    };
     let power_costs = (viewer == guid).then(|| crate::spell::power_cost_fields(ctx, guid));
     let ammo = (viewer == guid).then(|| crate::client_state::ammo(ctx, guid));
     let field_bytes = (viewer == guid).then(|| native::logout::held_player_field_bytes(ctx, guid));
@@ -240,7 +246,12 @@ fn entity_projection(
         guid,
         full,
         &(
-            (&view, &replayed),
+            (
+                &view,
+                &replayed,
+                duel,
+                offhand.map(|damage| damage.map(f32::to_bits)),
+            ),
             view.scale_x.to_bits(),
             &items,
             &buyback,
@@ -279,6 +290,12 @@ fn entity_projection(
             }
             if let Some(values) = &power_costs {
                 codec::set_create_power_costs(&mut create, values);
+            }
+            if let Some((flag, team)) = duel {
+                codec::set_create_duel(&mut create, flag, team);
+            }
+            if let Some(damage) = offhand {
+                codec::set_create_offhand_damage(&mut create, damage);
             }
             if let Some(ammo @ 1..) = ammo {
                 codec::set_create_ammo(&mut create, ammo);
@@ -404,6 +421,19 @@ pub fn debug_native_project(
         }
     }
     let table = ctx.db.game_native_conformance_projection();
+    // Duel flags are sent directly to the participants, outside the AOI grant table.
+    if let Some(duel) = crate::duel::duel_involving(ctx, viewer) {
+        if let Some(flag) = native::duel::flag_create(ctx, &duel) {
+            table.insert(NativeConformanceProjection {
+                guid: duel.client_flag_guid(ctx),
+                object_type: 5,
+                owner_guid: duel.initiator_guid,
+                same_raid: crate::group::same_group(ctx, viewer, duel.initiator_guid),
+                body_hex: hex(&flag.packet().body),
+                extra_hex: String::new(),
+            });
+        }
+    }
     for guid in guids {
         let grant = ctx
             .db

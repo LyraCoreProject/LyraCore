@@ -71,6 +71,8 @@ pub mod idx {
     pub const UNIT_MOUNTDISPLAYID: u16 = 133;
     pub const UNIT_MINDAMAGE: u16 = 134;
     pub const UNIT_MAXDAMAGE: u16 = 135;
+    pub const UNIT_MINOFFHANDDAMAGE: u16 = 136;
+    pub const UNIT_MAXOFFHANDDAMAGE: u16 = 137;
     /// Byte 3 carries the ghost visibility flag.
     pub const UNIT_BYTES_1: u16 = 138;
     pub const UNIT_PETNUMBER: u16 = 139;

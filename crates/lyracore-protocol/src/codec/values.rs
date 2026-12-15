@@ -689,6 +689,64 @@ pub fn build_visible_item_values(
     }))
 }
 
+pub fn build_visible_item_change_values(
+    guid: u64,
+    slot: u8,
+    before: &ItemInstanceView,
+    after: &ItemInstanceView,
+) -> Option<(u16, Vec<u8>)> {
+    let field = visible_item_field(slot)?;
+    let mask = |view| {
+        let mut fields = UpdateMaskValues::new();
+        set_visible_item(&mut fields, field, view);
+        fields
+    };
+    let changed = mask(after).changed_from(&mask(before));
+    (!changed.is_empty()).then(|| build_values_update_raw(guid, &changed))
+}
+
+#[test]
+fn storing_a_shield_clears_only_its_entry_and_replacing_it_clears_old_enchants() {
+    let empty = ItemInstanceView::default();
+    let shield = ItemInstanceView {
+        entry: 2362,
+        ..Default::default()
+    };
+    assert_eq!(
+        build_visible_item_change_values(4, 16, &shield, &empty),
+        Some(values(4, |m| {
+            m.set_u32(452, 0);
+        }))
+    );
+    assert_eq!(
+        build_visible_item_change_values(4, 16, &shield, &shield),
+        None
+    );
+    let enchanted = ItemInstanceView {
+        entry: 4560,
+        enchantment: 42,
+        ..Default::default()
+    };
+    assert_eq!(
+        build_visible_item_change_values(4, 16, &enchanted, &shield),
+        Some(values(4, |m| {
+            m.set_u32(452, 2362).set_u32(453, 0);
+        }))
+    );
+}
+
+pub fn write_offhand_damage(fields: &mut UpdateMaskValues, damage: [f32; 2]) {
+    fields
+        .set_f32(idx::UNIT_MINOFFHANDDAMAGE, damage[0])
+        .set_f32(idx::UNIT_MAXOFFHANDDAMAGE, damage[1]);
+}
+
+pub fn set_create_offhand_damage(create: &mut ObjectCreate, damage: [f32; 2]) {
+    if damage != [0.0; 2] {
+        write_offhand_damage(create.fields_mut(), damage);
+    }
+}
+
 pub fn visible_item_field(slot: u8) -> Option<u16> {
     let slot = u16::from(slot);
     (slot < idx::VISIBLE_ITEM_SLOTS)

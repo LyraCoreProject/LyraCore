@@ -348,6 +348,10 @@ fn player_descriptor(
         &crate::honor::view(ctx, guid),
         field_bytes,
     );
+    codec::set_create_offhand_damage(&mut self_create, super::view::offhand_damage(ctx, live));
+    if let Some((flag, team)) = super::duel::player_fields(ctx, guid, guid) {
+        codec::set_create_duel(&mut self_create, flag, team);
+    }
     let ammo = crate::client_state::ammo(ctx, guid);
     if ammo != 0 {
         codec::set_create_ammo(&mut self_create, ammo);

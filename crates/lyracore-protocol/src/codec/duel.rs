@@ -16,6 +16,17 @@ pub fn build_duel_flag(flag: &GameObjectView, faction: u32, level: u32) -> Objec
     create
 }
 
+pub fn set_create_duel(create: &mut ObjectCreate, arbiter: u64, team: u32) {
+    create
+        .fields_mut()
+        .set_u64(update_mask::idx::PLAYER_DUEL_ARBITER, arbiter);
+    if team != 0 {
+        create
+            .fields_mut()
+            .set_u32(update_mask::idx::PLAYER_DUEL_TEAM, team);
+    }
+}
+
 pub fn build_duel_player_values(
     guid: u64,
     arbiter: Option<u64>,
