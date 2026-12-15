@@ -30,6 +30,7 @@ const ONLY_PROC_ON_CASTER: u32 = 0x0800_0000;
 // Bit values match procFlags and procEx in vmangos SpellDefines.h.
 
 pub(super) const PROC_FLAG_HEARTBEAT: u32 = 1;
+const PROC_FLAG_KILL: u32 = 2;
 
 // Vanilla off-hand hits set this shared melee bit as well as the off-hand bit.
 pub(crate) const PROC_FLAG_SUCCESSFUL_MELEE_HIT: u32 = 0x0000_0004;
@@ -459,7 +460,7 @@ fn event_matches(profile: &ProcProfile, side: ProcSide, hit: &ProcHit) -> bool {
     if profile.flags & bits == 0 || (profile.proc_ex ^ hit.result) & PROC_EX_CAST_END != 0 {
         return false;
     }
-    if bits & PROC_FLAG_HEARTBEAT != 0 {
+    if bits & (PROC_FLAG_HEARTBEAT | PROC_FLAG_KILL) != 0 {
         return true;
     }
     if profile.family_flags != 0
@@ -614,6 +615,14 @@ pub(crate) fn frozen_profile(hdr: &Spell, overlay: Option<&SpellProcEvent>) -> P
 // SpellMgr::LoadSpellChains also reads Talent.dbc. These talents lack spell_chain links.
 fn talent_first_rank(id: u32) -> Option<u32> {
     match id {
+        15362 | 15363 => Some(14892), // Inspiration
+        16235 | 16240 => Some(16176), // Ancestral Healing
+        20212..=20215 => Some(20210), // Illumination
+        27815 | 27816 => Some(27811), // Blessed Recovery
+        29075 | 29076 => Some(29074), // Master of Elements
+        29444..=29447 => Some(29441), // Magic Absorption
+        25988 => Some(9799),          // Eye for an Eye
+        20235 => Some(20234),         // Improved Lay on Hands
         18073 => Some(18096),
         18095 => Some(18094),
         12487 | 12488 => Some(11185),
@@ -765,7 +774,7 @@ pub(crate) fn run_unlanded_proc_pass(
 }
 
 // Spell::prepareDataForTriggerSystem retries these families even for aura, item and object casts.
-fn trigger_exception(spell: &Spell) -> bool {
+pub(super) fn trigger_exception(spell: &Spell) -> bool {
     match spell.family_name {
         3 => spell.family_flags & 0x0020_0080 != 0, // Arcane Missiles, Blizzard
         5 => spell.family_flags & 0x60 != 0,        // Rain of Fire, Hellfire
@@ -880,6 +889,36 @@ fn landed_proc_amount(spell: &LoadedSpell, landed: u8) -> Option<u32> {
         }
     }
     Some(u32::from(active))
+}
+
+// Unit::DealDamage credits procs to the fatal blow, independently of the loot tag.
+// Player::IsHonorOrXPTarget excludes grey opponents, pets, totems and no-reward creatures.
+pub(crate) fn killing_blow(
+    ctx: &ReducerContext,
+    killer: u64,
+    victim: &WorldEntity,
+    eligible: bool,
+) {
+    if killer == 0 || killer == victim.guid {
+        return;
+    }
+    let Some(unit) = crate::pass::unit(ctx, killer) else {
+        return;
+    };
+    let earns_kill =
+        !unit.is_player() || (eligible && !crate::xp::is_grey_kill(unit.level, victim.level));
+    fire_procs_for_bits(
+        ctx,
+        (killer, victim.guid),
+        &Hit::weapon(HitSource::MainHand, false),
+        None,
+        (
+            if earns_kill { PROC_FLAG_KILL } else { 0 },
+            PROC_FLAG_HEARTBEAT,
+        ),
+        (0, 0),
+        Victim::Alive,
+    );
 }
 
 pub(super) fn heartbeat(ctx: &ReducerContext, guid: u64) {
@@ -1549,7 +1588,7 @@ fn starts_cooldown(holder: &[Aura], results: &[AuraProc]) -> bool {
         (is_proc_kind(row.eff_kind)
             || super::shaman::heal_proc(row)
             || set_bonus::handles(row)
-            || (row.eff_kind == A_FLAG && matches!(row.spell_id, 27539 | 28847)))
+            || dummy_trigger(row))
             && *result == AuraProc::Fired
     })
 }
@@ -1654,13 +1693,50 @@ fn aura_proc(
                 AuraProc::Failed
             }
         }
-        A_FLAG if SWEEPING_STRIKES.contains(&row.spell_id) => {
+        A_FLAG if matches!(row.spell_id, 24658 | 24661) => {
+            super::dispel::consume_stack(ctx, row.target_guid, row.spell_id + 1);
+            AuraProc::Fired
+        }
+        A_MOD_DAMAGE_DONE_FLAT if row.spell_id == 24659 => {
+            let Some(cast) = hit.spell else {
+                return AuraProc::Failed;
+            };
+            if row.eff_p0 & i32::from(cast.school_mask) == 0 || !uses_unstable_power(ctx, cast) {
+                return AuraProc::Failed;
+            }
+            super::dispel::consume_stack(ctx, row.target_guid, row.spell_id);
+            AuraProc::Fired
+        }
+        A_FLAG if SWEEPING_STRIKES.contains(&row.spell_id) || row.spell_id == 13877 => {
             sweeping_strikes(ctx, row, counterparty_guid, raising_spell, hit.amount)
         }
         A_FLAG => dummy_proc(ctx, row, charges, counterparty_guid, hit),
         A_RETALIATE => retaliation_proc(ctx, row, counterparty_guid),
         _ => effect_proc(row, spell, charges, hit),
     }
+}
+
+// Unit::HandleModDamageAuraProc. The four totem visual/icon pairs expand to
+// these build-5875 spells. Other summons and utility casts retain the stack.
+fn uses_unstable_power(ctx: &ReducerContext, cast: TriggeringSpell) -> bool {
+    use lyracore_shared::spell::taxonomy::{E_INSTAKILL, PERIODIC_PERCENT_OF_MAX};
+    (cast.family_name == 10 && cast.family_flags & 0xc000_0000 != 0)
+        || matches!(cast.spell_id, 1535 | 3599 | 5394 | 6363..=6365 | 6375 | 6377 | 8190
+            | 8498 | 8499 | 10437 | 10438 | 10462 | 10463 | 10585..=10587 | 11314 | 11315
+            | 15038 | 15787 | 15867 | 22047 | 23419 | 23422 | 27623)
+        || ctx
+            .db
+            .game_spell_effect()
+            .by_spell()
+            .filter(&cast.spell_id)
+            .any(|effect| match effect.kind {
+                E_INSTAKILL | E_DAMAGE | E_WEAPON_STRIKE | E_FINISHER_DAMAGE | E_POWER_BURN
+                | E_HEAL | E_HEAL_MAX_HEALTH => true,
+                A_PERIODIC_DAMAGE => effect.p1 >= 0, // Percent-of-health damage carries -1
+                A_PERIODIC_HEAL => effect.p1 != PERIODIC_PERCENT_OF_MAX,
+                E_SCRIPTED => effect.p1 == 7, // Environmental damage
+                _ => false,
+            })
 }
 
 const SPELL_FAMILY_PRIEST: u8 = 6;
@@ -1799,6 +1875,41 @@ fn armor_resistance(school_mask: u8) -> Option<u32> {
     }
 }
 
+// Dummy effects whose successful custom cast starts the holder cooldown.
+fn dummy_trigger(row: &Aura) -> bool {
+    row.eff_kind == A_FLAG
+        && matches!(
+            talent_first_rank(row.spell_id).unwrap_or(row.spell_id),
+            27539 | 28847 | 13877 | 9799 | 29074 | 29441
+        )
+}
+
+fn custom_proc(
+    ctx: &ReducerContext,
+    row: &Aura,
+    hit: &ProcHit,
+    child: u32,
+    target: u64,
+    points: u32,
+) -> bool {
+    // TriggerProccedSpell uses the ordinary spell base points when all overrides are zero.
+    let raising_spell = hit.spell.map_or(0, |spell| spell.spell_id);
+    if points == 0 {
+        return cast_proc(ctx, row, child, target, raising_spell);
+    }
+    let request = CastRequest::new(row.target_guid, child, row.level, target);
+    let origin = CastOrigin::AuraTriggered {
+        source_spell: row.spell_id,
+        raising_spell,
+        added_points: 0,
+    };
+    super::cast::resolve::custom_cast(ctx, request, origin, points as i32).is_ok()
+}
+
+fn percent(value: u32, amount: i32) -> u32 {
+    (u64::from(value) * amount.max(0) as u64 / 100).min(i32::MAX as u64) as u32
+}
+
 fn dummy_proc(
     ctx: &ReducerContext,
     row: &Aura,
@@ -1806,6 +1917,60 @@ fn dummy_proc(
     victim: u64,
     hit: &ProcHit,
 ) -> AuraProc {
+    let talent = talent_first_rank(row.spell_id).unwrap_or(row.spell_id);
+    if matches!(talent, 9799 | 29074 | 29441) {
+        let Some(owner) = ctx.db.game_world_entity().guid().find(row.target_guid) else {
+            return AuraProc::Failed;
+        };
+        // Unit::HandleDummyAuraProc uses original damage, original mana cost,
+        // and maximum mana respectively, before applying the talent percentage.
+        let (child, target, points) = match talent {
+            9799 => {
+                if !hit.crit()
+                    || !hit
+                        .spell
+                        .is_some_and(|s| s.damage_class == DAMAGE_CLASS_MAGIC)
+                {
+                    return AuraProc::Failed;
+                }
+                (
+                    25997,
+                    victim,
+                    percent(hit.original_spell_damage, row.amount).min(owner.max_health / 2),
+                )
+            }
+            29074 => {
+                let Some(spell) = hit.spell.and_then(|s| triggering_spell(ctx, s.spell_id)) else {
+                    return AuraProc::Failed;
+                };
+                let mut cost = spell.cost;
+                if spell.cost_percentage != 0 {
+                    let base = super::spell_modifier::percentage_pool(
+                        ctx,
+                        &owner,
+                        lyracore_shared::packing::power_type::MANA,
+                    );
+                    cost = cost.saturating_add(percent(base, spell.cost_percentage as i32));
+                }
+                let refund = percent(cost, row.amount);
+                if refund == 0 {
+                    return AuraProc::Failed;
+                }
+                (29077, owner.guid, refund)
+            }
+            _ => {
+                if owner.power_type() != lyracore_shared::packing::power_type::MANA {
+                    return AuraProc::Failed;
+                }
+                (29442, owner.guid, percent(owner.max_power, row.amount))
+            }
+        };
+        return if custom_proc(ctx, row, hit, child, target, points) {
+            AuraProc::Fired
+        } else {
+            AuraProc::Failed
+        };
+    }
     if matches!(row.spell_id, 27539 | 28847) {
         let Some(source) = hit.spell else {
             return AuraProc::Failed;
@@ -1888,29 +2053,29 @@ fn dummy_proc(
 // Unit::SelectRandomUnfriendlyTarget measures from the warrior, excluding the first victim.
 fn sweep_target(
     ctx: &ReducerContext,
-    warrior: &crate::WorldEntity,
+    attacker: &crate::WorldEntity,
     first: u64,
     radius: f32,
 ) -> Option<crate::WorldEntity> {
-    let at = crate::world::position(ctx, warrior);
-    let reach = radius + crate::combat::reach::bounding_radius(ctx, warrior);
+    let at = crate::world::position(ctx, attacker);
+    let reach = radius + crate::combat::reach::bounding_radius(ctx, attacker);
     // CanAttackWithoutEnablingPvP also protects flagged players from an unflagged sweep.
-    let unflagged = crate::pvp::affecting_character(ctx, warrior).filter(|by| !by.flagged);
+    let unflagged = crate::pvp::affecting_character(ctx, attacker).filter(|by| !by.flagged);
     let mut targets: Vec<_> = crate::helpers::area_candidates(
         ctx,
-        warrior.map_id,
-        warrior.instance_id,
+        attacker.map_id,
+        attacker.instance_id,
         at.x,
         at.y,
         reach,
     )
     .into_iter()
-    .filter(|unit| !unit.dead && unit.guid != first && unit.guid != warrior.guid)
+    .filter(|unit| !unit.dead && unit.guid != first && unit.guid != attacker.guid)
     .filter(|unit| {
         let other = crate::world::position(ctx, unit);
         at.dist_sq(&other) <= (reach + crate::combat::reach::bounding_radius(ctx, unit)).powi(2)
-            && crate::combat::flags_allow_harm(ctx, warrior, unit)
-            && crate::combat::may_harm(ctx, warrior, unit)
+            && crate::combat::flags_allow_harm(ctx, attacker, unit)
+            && crate::combat::may_harm(ctx, attacker, unit)
             && unflagged.is_none_or(|by| {
                 crate::pvp::affecting_character(ctx, unit).is_none_or(|other| {
                     by.both_ffa(other) || crate::duel::active_opponents(ctx, by.guid, other.guid)
@@ -1918,8 +2083,8 @@ fn sweep_target(
             })
             && crate::nav::has_los(
                 ctx,
-                warrior.map_id,
-                warrior.instance_id,
+                attacker.map_id,
+                attacker.instance_id,
                 at.point(),
                 other.point(),
             )
@@ -1927,11 +2092,11 @@ fn sweep_target(
     .collect();
     let last = targets.len().checked_sub(1)?;
     targets.sort_unstable_by_key(|unit| unit.guid);
-    let pick = super::rolls::integer_roll(ctx, warrior.guid, last as u32);
+    let pick = super::rolls::integer_roll(ctx, attacker.guid, last as u32);
     Some(targets.swap_remove(pick as usize))
 }
 
-// Unit::HandleDummyAuraProc cases 12292 and 18765. Undo the first target's armor before
+// Unit::HandleDummyAuraProc cases 12292, 18765 and 13877. Undo the first target's armor before
 // the triggered spell applies the second target's armor.
 fn sweeping_strikes(
     ctx: &ReducerContext,
@@ -1940,25 +2105,42 @@ fn sweeping_strikes(
     raising_spell: u32,
     amount: u32,
 ) -> AuraProc {
-    if amount <= 1 || matches!(raising_spell, 12723 | 26654) {
+    let blade_flurry = row.spell_id == 13877;
+    let recursive = if blade_flurry {
+        raising_spell == 22482
+    } else {
+        matches!(raising_spell, 12723 | 26654)
+    };
+    if recursive || (!blade_flurry && amount <= 1) {
         return AuraProc::Failed;
     }
     let units = ctx.db.game_world_entity();
-    let (Some(warrior), Some(first)) = (
+    let (Some(attacker), Some(first)) = (
         units.guid().find(row.target_guid),
         units.guid().find(victim),
     ) else {
         return AuraProc::Failed;
     };
-    let radius = if raising_spell == 1680 { 8.0 } else { 5.0 };
-    let Some(second) = sweep_target(ctx, &warrior, victim, radius) else {
+    let radius = if !blade_flurry && raising_spell == 1680 {
+        8.0
+    } else {
+        5.0
+    };
+    let Some(second) = sweep_target(ctx, &attacker, victim, radius) else {
         return AuraProc::Failed;
     };
     // Execute copies a normal weapon swing against a second victim above 20% health.
-    let weapon = raising_spell == 20647
+    let weapon = !blade_flurry
+        && raising_spell == 20647
         && first.health <= first.max_health / 5
         && second.health > second.max_health / 5;
-    let strike = if weapon { 26654 } else { 12723 };
+    let strike = if blade_flurry {
+        22482
+    } else if weapon {
+        26654
+    } else {
+        12723
+    };
     let Ok(mut spell) = super::cast::LoadedSpell::load(ctx, strike) else {
         return AuraProc::Failed;
     };
@@ -1968,13 +2150,13 @@ fn sweeping_strikes(
         };
         let reduced = crate::combat::armor_mitigated(
             100,
-            super::armor_against(ctx, warrior.guid, &first),
-            warrior.level,
+            super::armor_against(ctx, attacker.guid, &first),
+            attacker.level,
         );
         effect.base_points =
             (u64::from(amount) * 100 / u64::from(reduced)).min(i32::MAX as u64) as i32;
     }
-    let request = CastRequest::new(warrior.guid, strike, row.level, second.guid);
+    let request = CastRequest::new(attacker.guid, strike, row.level, second.guid);
     let origin = CastOrigin::AuraTriggered {
         source_spell: row.spell_id,
         raising_spell,
@@ -1982,7 +2164,7 @@ fn sweeping_strikes(
     };
     if let Err(err) = cast_triggered_with_origin(ctx, &request, &spell, origin) {
         log::info!(
-            "Sweeping Strikes {strike} could not strike {}: {err}",
+            "Cleave spell {strike} could not strike {}: {err}",
             second.guid
         );
     }
@@ -2108,7 +2290,9 @@ fn takes_part(holder: &[Aura]) -> bool {
             is_proc_kind(row.eff_kind)
                 || class_script(row).is_some()
                 || periodic_class_script(row).is_some()
-                || (row.eff_kind == A_FLAG && matches!(row.spell_id, 15286 | 27539 | 28847))
+                || dummy_trigger(row)
+                || (row.eff_kind == A_FLAG && matches!(row.spell_id, 15286 | 24658 | 24661))
+                || (row.eff_kind == A_MOD_DAMAGE_DONE_FLAT && row.spell_id == 24659)
                 || set_bonus::handles(row)
                 || super::shaman::heal_proc(row)
                 || (row.eff_kind == A_FLAG
@@ -2118,13 +2302,13 @@ fn takes_part(holder: &[Aura]) -> bool {
     }
 }
 
-// The direct E_HEAL path calls this before overheal is capped. Only opt in the
-// handlers that consume this event, including priest and item procs on non-shaman casts.
+// Direct heals run before overheal is capped. The generic trigger goes through
+// its frozen proc event, including the school, family mask and critical result.
 fn direct_heal_proc(row: &Aura, family: u8) -> bool {
     (family == 7 && row.eff_kind == A_FLAG && row.spell_id == 28847)
         || set_bonus::on_heal(row)
         || (family == super::shaman::SHAMAN && super::shaman::heal_proc(row))
-        || (row.eff_kind == A_PROC_TRIGGER && row.spell_id == 26467)
+        || (row.eff_kind == A_PROC_TRIGGER && !super::shaman::heal_proc(row))
         || class_script(row) == Some(ClassScript::CorruptedHealing)
 }
 
@@ -2329,6 +2513,41 @@ fn fire_proc(ctx: &ReducerContext, row: &Aura, counterparty_guid: u64, hit: &Pro
                 return false;
             }
             let trigger_spell = match row.spell_id {
+                // Unit::HandleProcTriggerSpellAuraProc replaces the DBC placeholders.
+                18137 => 28377,
+                19308..=19312 => 28378 + (row.spell_id - 19308),
+                27811 | 27815 | 27816 => {
+                    let child = if row.spell_id == 27811 {
+                        27813
+                    } else {
+                        row.spell_id + 2
+                    };
+                    return custom_proc(
+                        ctx,
+                        row,
+                        hit,
+                        child,
+                        owner,
+                        percent(hit.amount, row.amount) / 3,
+                    );
+                }
+                20210 | 20212..=20215 => {
+                    let original = match raising_spell {
+                        25914 => 20473,
+                        25913 => 20929,
+                        25903 => 20930,
+                        id => id,
+                    };
+                    return ctx
+                        .db
+                        .game_world_entity()
+                        .guid()
+                        .find(owner)
+                        .is_some_and(|unit| unit.is_player())
+                        && triggering_spell(ctx, original).is_some_and(|spell| {
+                            custom_proc(ctx, row, hit, 20272, owner, spell.cost)
+                        });
+                }
                 // Deadly Swiftness has no trigger in the template. The reference
                 // selects the carrier without testing the victim's health.
                 31255 => return cast_proc(ctx, row, 22588, owner, raising_spell),
@@ -2424,7 +2643,15 @@ fn fire_proc(ctx: &ReducerContext, row: &Aura, counterparty_guid: u64, hit: &Pro
                 );
                 return true;
             }
-            cast_proc(ctx, row, trigger_spell, counterparty_guid, raising_spell)
+            // A beneficial kill reward belongs to the dealer even before the victim dies.
+            let target = if hit.dealer_bits & PROC_FLAG_KILL != 0
+                && triggering_spell(ctx, trigger_spell).is_some_and(|s| !s.negative())
+            {
+                owner
+            } else {
+                counterparty_guid
+            };
+            cast_proc(ctx, row, trigger_spell, target, raising_spell)
         }
         A_PROC_DAMAGE => fire_proc_damage(ctx, row, counterparty_guid),
         _ => false,
@@ -2554,6 +2781,7 @@ fn placeholder(effects: &[SpellEffect], visual_id: impl FnOnce() -> u32) -> bool
     !effects.is_empty()
         && effects.iter().all(|e| {
             e.kind == E_SCRIPTED
+                && e.p1 == 0
                 && e.script_id == 0
                 && !super::priest::touch_dummy(e)
                 && e.trigger_spell == 0
@@ -3432,6 +3660,11 @@ mod tests {
             ..SpellEffect::blank(18350, effect_index)
         };
         assert!(placeholder(&[effect(0, 0)], || 0));
+        let script_effect = SpellEffect {
+            p1: 77,
+            ..effect(0, 0)
+        };
+        assert!(!placeholder(&[script_effect], || 0));
         let touch = SpellEffect {
             spell_id: 28598,
             ..effect(0, 0)

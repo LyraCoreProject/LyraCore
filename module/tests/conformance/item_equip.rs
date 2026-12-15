@@ -1155,6 +1155,8 @@ fn equip_review_7678_healing_respects_its_magic_school_mask() {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn equip_review_an_inert_cast_aura_keeps_its_visible_refreshable_dispellable_holder() {
     let (shard, mut connection, guid, vendor) = fixture("equip-review-inert-aura");
+    // The opening cinematic protects the player from the vendor's hostile dispel.
+    request(&mut connection, 0xfc, vec![]);
     review_spell(&shard, 467, &[(0xb9, 3, 0, 0)], false);
     shard.assert_sql("UPDATE game_spell SET name = 'Inert review aura', attributes = 65536, school_mask = 8, duration_ms = 600000, dispel_type = 1, cost = 35 WHERE spell_id = 467");
     let unit_bytes = shard.query_rows(&format!(

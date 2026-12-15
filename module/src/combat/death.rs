@@ -330,6 +330,11 @@ fn kill_creature_with_attribution(
                 && crate::honor::has_no_pvp_credit(ctx, target.guid),
         );
     }
+    if let Some(source) = killer {
+        let eligible =
+            !target.no_kill_reward && template.as_ref().is_none_or(|t| t.xp_multiplier != 0.0);
+        crate::spell::proc::killing_blow(ctx, source, &target, eligible);
+    }
     crate::raid_lockout::creature_died(ctx, &target, killer, kill_recipients);
     crate::creatures::onyxia::died(ctx, &target);
     crate::creatures::ouro::died(ctx, &target);
@@ -712,6 +717,7 @@ fn kill_character(
         // Spirit of Redemption defers the corpse, not the kill notification.
         if killer_guid != 0 && killer_guid != victim_guid {
             notify_killer(ctx, killer_guid, victim_guid);
+            crate::spell::proc::killing_blow(ctx, killer_guid, &victim, true);
         }
         if enter_redemption(ctx, &victim, killer_guid, durability_loss) {
             return true;

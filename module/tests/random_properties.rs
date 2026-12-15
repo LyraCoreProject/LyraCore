@@ -355,9 +355,10 @@ fn large_imported_spirit_contributions_do_not_overflow_equipping() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn one_create_effect_caps_an_unstackable_product_at_one_and_keeps_its_property() {
+fn secondary_creation_keeps_the_property_and_stores_at_most_one_stack() {
     let shard = fixture("property-create");
     create_spell(&shard);
+    shard.assert_call("debug_grant_item", &["1", ITEM, "15"]);
     let inventory = || {
         let mut items = shard.query_rows(
             "SELECT guid,stack_count,random_property_id FROM game_item_instance WHERE owner_guid = 1",
@@ -365,25 +366,36 @@ fn one_create_effect_caps_an_unstackable_product_at_one_and_keeps_its_property()
         items.sort_unstable();
         items
     };
-    shard.assert_call("debug_grant_item", &["1", ITEM, "15"]);
     let before = inventory();
     assert_eq!(before.len(), 15);
-    shard.assert_call("debug_cast_at", &["1", "5090100", "1"]);
+    // Spell::CheckItems checks only effect zero. For this second effect,
+    // DoCreateItem caps the roll of two at one stack and stores what fits.
+    let craft = || shard.assert_call("debug_cast_at", &["1", "5090100", "1"]);
+    craft();
     let full = inventory();
     assert_eq!(full.len(), 16);
     assert!(before.iter().all(|item| full.contains(item)));
-    let added = full.iter().find(|item| !before.contains(item)).unwrap();
-    assert_eq!(added["stack_count"], "1");
-    assert_eq!(added["random_property_id"], PROPERTY);
-    shard.assert_call("debug_cast_at", &["1", "5090100", "1"]);
+    assert!(full
+        .iter()
+        .all(|item| item["stack_count"] == "1" && item["random_property_id"] == PROPERTY));
+    craft();
     assert_eq!(inventory(), full);
 
-    // DoCreateItem caps each effect at one stack even when there is room for both copies.
     shard.assert_sql("DELETE FROM game_item_instance WHERE owner_guid = 1");
-    shard.assert_call("debug_cast_at", &["1", "5090100", "1"]);
+    craft();
+    let single = inventory();
+    assert_eq!(single.len(), 1);
+    assert_eq!(single[0]["stack_count"], "1");
+    assert_eq!(single[0]["random_property_id"], PROPERTY);
+
+    shard.assert_sql("DELETE FROM game_item_instance WHERE owner_guid = 1");
+    shard.assert_sql(&format!(
+        "UPDATE game_item_template SET max_stack = 2 WHERE entry = {ITEM}"
+    ));
+    craft();
     let created = inventory();
     assert_eq!(created.len(), 1);
-    assert_eq!(created[0]["stack_count"], "1");
+    assert_eq!(created[0]["stack_count"], "2");
     assert_eq!(created[0]["random_property_id"], PROPERTY);
     shard.assert_sql("DELETE FROM game_item_property_weight WHERE id = 5090100");
     let refused = shard.call("debug_grant_item", &["1", ITEM, "1"]);
@@ -548,4 +560,98 @@ fn cross_shard_transfer_imports_the_saved_item_property() {
             .query_rows("SELECT random_property_id FROM game_item_instance WHERE owner_guid = 1"),
         items
     );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_property_grants_both_attack_power_auras_only_while_worn_and_the_equip_category_starts_once() {
+    use lyracore_package_delta::packed_spell_effect_id;
+    use lyracore_shared::spell::taxonomy::{
+        A_MOD_COMBAT, A_MOD_STAT, COMBAT_ATTACK_POWER, COMBAT_RANGED_ATTACK_POWER, P_COMBAT_FIELD,
+        T_SELF,
+    };
+    let s = fixture("property-auras");
+    s.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
+    s.assert_sql(
+        "UPDATE game_item_random_property SET enchant_id_3 = 1563 WHERE property_id = 5090101",
+    );
+    for (index, field) in [COMBAT_ATTACK_POWER, COMBAT_RANGED_ATTACK_POWER]
+        .into_iter()
+        .enumerate()
+    {
+        let index = index as u8;
+        s.insert_row(
+            "game_item_enchantment",
+            &[
+                ("id", &((1563u64 << 8) + u64::from(index) * 8)),
+                ("enchant_id", &1563),
+                ("spell_id", &9136),
+                ("effect_index", &(index * 8)),
+                ("kind", &0),
+                ("amount", &2),
+            ],
+        );
+        s.insert_row(
+            "game_spell_effect",
+            &[
+                ("id", &packed_spell_effect_id(9136, index)),
+                ("spell_id", &9136),
+                ("effect_index", &index),
+                ("kind", &A_MOD_COMBAT),
+                ("p_0", &field),
+                ("p_0_kind", &P_COMBAT_FIELD),
+                ("target", &T_SELF),
+                ("base_points", &2),
+                ("equip_supported", &true),
+            ],
+        );
+    }
+    s.insert_row(
+        "game_spell",
+        &[
+            ("spell_id", &9136),
+            ("name", &"Attack Power 02"),
+            ("attributes", &192),
+            ("duration_index", &21),
+        ],
+    );
+    s.insert_row(
+        "game_spell",
+        &[
+            ("spell_id", &7363),
+            ("name", &"Fire's Glow"),
+            ("category", &99),
+            ("category_cooldown_ms", &1000),
+            ("duration_ms", &60000),
+        ],
+    );
+    s.insert_row(
+        "game_spell_effect",
+        &[
+            ("id", &packed_spell_effect_id(7363, 0)),
+            ("spell_id", &7363),
+            ("kind", &A_MOD_STAT),
+            ("target", &T_SELF),
+            ("base_points", &4),
+            ("equip_supported", &true),
+        ],
+    );
+    s.assert_sql(&format!(
+        "UPDATE game_item_template SET spellid_1 = 7363, spelltrigger_1 = 1 WHERE entry = {ITEM}"
+    ));
+    s.assert_call("debug_grant_item", &["1", ITEM, "1"]);
+    let count = || {
+        s.query_rows("SELECT amount FROM game_aura WHERE target_guid = 1 AND spell_id = 9136")
+            .len()
+    };
+    assert_eq!(count(), 0);
+    for _ in 0..2 {
+        s.assert_call("debug_equip_item", &["1", "23"]);
+        assert_eq!(count(), 2);
+        let timers=s.query_rows("SELECT category_ready_micros FROM game_spell_cd WHERE caster_guid = 1 AND spell_id = 7363");
+        assert_eq!(timers[0]["category_ready_micros"], "1800000001000000");
+        s.assert_call("debug_unequip_item", &["1", "15"]);
+        assert_eq!(count(), 0);
+        s.assert_call("debug_advance_roll_batch", &["4"]);
+    }
 }
