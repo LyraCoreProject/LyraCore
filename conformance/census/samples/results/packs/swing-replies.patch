@@ -1,0 +1,10 @@
+--- a/src/decode.rs
++++ b/src/decode.rs
+@@ -2025,6 +2025,7 @@
+             fields.insert("killer".into(), body.guid()?);
+             fields.insert("victim".into(), body.guid()?);
+         }
++        0x0145 | 0x0146 => {}
+         0x0143 => {
+             fields.insert(
+                 "attacker".into(),
