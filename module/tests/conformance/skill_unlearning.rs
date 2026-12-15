@@ -43,6 +43,7 @@ fn availability(shard: &Standalone, id: u32, class_mask: u32, flags: u32) {
 
 fn stage(name: &str) -> Stage {
     let (shard, character, _) = fixture(name);
+    shard.clear_schedule("game_creature_move_schedule");
     shard.assert_call("debug_spawn_player_entity", &[&character.to_string()]);
     for (id, spell) in [APPRENTICE_SPELL, JOURNEYMAN_SPELL].into_iter().enumerate() {
         shard.insert_row(

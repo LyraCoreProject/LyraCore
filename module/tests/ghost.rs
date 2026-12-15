@@ -1095,6 +1095,7 @@ fn release_interrupts_an_unfinished_resurrection_but_keeps_a_completed_offer() {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn the_first_resurrection_offer_survives_release_and_keeps_its_amounts() {
     let shard = fixture("ghost-offer", 4);
+    shard.clear_schedule("game_melee_schedule");
     shard.assert_call("debug_set_health", &["1", "0"]);
     set_resurrection_vitals(&shard, 100, 80);
     let first = offer_resurrection(&shard, "Healer", 5090002, (E_RESURRECT, 50, 0, P_NONE));
