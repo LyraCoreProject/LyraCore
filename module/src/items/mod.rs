@@ -44,7 +44,7 @@ pub(crate) use economy::apply_repair_item;
 pub(crate) use economy::vendor_price_modifier;
 pub(crate) use economy::{
     apply_buy_bank_slot, apply_buy_item, apply_buy_item_to, apply_buyback_item, apply_item_sell,
-    apply_item_sell_count, apply_player_repair, repair_all_free, vendor_offers,
+    apply_item_sell_count, apply_player_repair, check_banker, repair_all_free, vendor_offers,
     vendor_purchase_price, BankSlotRefusal, BuyRefusal, BuybackRefusal, SellRefusal,
     MAX_BANK_BAG_SLOTS,
 };

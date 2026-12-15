@@ -1272,6 +1272,47 @@ const SMSG_LIST_INVENTORY: u16 = 0x19f;
 const SMSG_BUY_ITEM: u16 = 0x1a4;
 const SMSG_BUY_FAILED: u16 = 0x1a5;
 
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn browsing_a_missing_vendor_reports_the_sell_error_without_item_or_vendor() {
+    let (_shard, mut connection, guid, _) = stage("vendor-missing-list");
+    let mut expected = vec![0; 16];
+    expected.push(3); // SELL_ERR_CANT_FIND_VENDOR
+    let packets = request(
+        &mut connection,
+        CMSG_LIST_INVENTORY,
+        guid.to_le_bytes().to_vec(),
+    );
+    assert!(packets.contains(&(0x1a1, expected)));
+    assert!(packets
+        .iter()
+        .all(|(opcode, _)| *opcode != SMSG_LIST_INVENTORY));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn browsing_a_wandering_vendor_pauses_movement_unless_the_template_opts_out() {
+    let (shard, mut connection, _, vendor) = stage("vendor-pause");
+    shard.assert_sql(&format!(
+        "UPDATE game_creature_spawn SET movement_type = 1 WHERE guid = {vendor}"
+    ));
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET leg_ends_ms = 0 WHERE guid = {vendor}"
+    ));
+    let deadline = || {
+        shard.query_rows(&format!(
+            "SELECT leg_ends_ms FROM game_world_entity WHERE guid = {vendor}"
+        ))[0]["leg_ends_ms"]
+            .parse::<u32>()
+            .unwrap()
+    };
+    for (flags, expected) in [(32, 0), (0, (1_800_000_000_000u64 as u32) + 180_000)] {
+        shard.assert_sql(&format!("UPDATE game_creature_template SET extra_flags = {flags} WHERE entry = {SCENARIO_VENDOR_ENTRY}"));
+        listed(&mut connection, vendor);
+        assert_eq!(deadline(), expected);
+    }
+}
+
 /// The item entries of the vendor's list, read from its 28-byte item records.
 fn listed(connection: &mut ReducerConnection, vendor: u64) -> Vec<u32> {
     let packets = request(
