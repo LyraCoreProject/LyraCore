@@ -1041,6 +1041,28 @@ fn selected_unit_radius(e: &SpellEffect, hdr: &Spell) -> f32 {
     }
 }
 
+// WorldObject::IsWithinDistInMap uses both bounding radii and a strict 3D limit.
+fn within_group_spell(
+    ctx: &ReducerContext,
+    center: &WorldEntity,
+    unit: &WorldEntity,
+    radius: f32,
+) -> bool {
+    use crate::combat::reach::bounding_radius;
+    crate::helpers::in_same_partition(unit, center.map_id, center.instance_id)
+        && group_spell_reaches(
+            crate::world::distance_sq(ctx, center, unit),
+            radius,
+            bounding_radius(ctx, center),
+            bounding_radius(ctx, unit),
+        )
+}
+
+fn group_spell_reaches(distance_sq: f32, radius: f32, center: f32, unit: f32) -> bool {
+    let limit = radius + (center + unit);
+    distance_sq < limit * limit
+}
+
 /// vmangos `SetTargetMap` target 37, `TARGET_UNIT_FRIEND_AND_PARTY`. An owned caster takes itself
 /// and its owner's Subgroup, measured from the owner. A Character takes the Subgroup of the
 /// Character it selected, or of its selected pet's owner, measured from that Character. Without
@@ -1066,10 +1088,8 @@ fn subgroup_targets(
         _ => None,
     };
     let center = center_guid.and_then(|guid| entities.guid().find(guid));
-    let within = |from: &WorldEntity, unit: &WorldEntity| {
-        crate::helpers::in_same_partition(unit, from.map_id, from.instance_id)
-            && crate::world::distance_sq(ctx, from, unit) <= area.radius * area.radius
-    };
+    let within =
+        |from: &WorldEntity, unit: &WorldEntity| within_group_spell(ctx, from, unit, area.radius);
     let helps = |unit: &WorldEntity| {
         !unit.dead && helps_by_check_target(ctx, caster, unit, area.selected, area.by_level, hdr)
     };
@@ -1176,8 +1196,7 @@ fn party_area_targets(
                 !area.raid
             } else {
                 !unit.dead
-                    && crate::helpers::in_same_partition(&unit, center.map_id, center.instance_id)
-                    && crate::world::distance_sq(ctx, center, &unit) <= area.radius * area.radius
+                    && within_group_spell(ctx, center, &unit, area.radius)
                     && helps_by_check_target(ctx, caster, &unit, area.selected, area.by_level, hdr)
             };
             if reached {
@@ -1277,8 +1296,7 @@ fn group_class_targets(
         .filter(|member| {
             !member.dead
                 && member.class() == selected.class()
-                && crate::helpers::in_same_partition(member, selected.map_id, selected.instance_id)
-                && crate::world::distance_sq(ctx, selected, member) <= radius * radius
+                && within_group_spell(ctx, selected, member, radius)
                 && crate::combat::relation(ctx, caster, member) != crate::combat::Relation::Hostile
         })
         .map(|member| member.guid)
@@ -4658,6 +4676,14 @@ mod effect_handler_tests {
         for mode in [16, 30, 36, 54] {
             assert_eq!(area_leeway(mode, true, FORWARD), 0.0);
         }
+    }
+
+    #[test]
+    fn group_spells_reach_across_both_unit_radii_but_exclude_the_boundary() {
+        let reaches = |distance: f32| super::group_spell_reaches(distance.powi(2), 30.0, 0.5, 1.5);
+        assert!(reaches(31.75));
+        assert!(!reaches(32.0));
+        assert!(!reaches(32.25));
     }
 
     #[test]
