@@ -1201,3 +1201,57 @@ fn a_delayed_quest_event_credits_at_the_next_game_second() {
     assert_eq!(completions(1), 1);
     assert_eq!(completions(20), 0);
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_scripted_departure_into_an_unloaded_grid_returns_the_actor_for_later_commands() {
+    let (shard, npc) = stage("quest-script-unloaded-grid");
+    let mut wire = scripted_quest_session(&shard);
+    shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
+    let position = format!("SELECT x, y, z FROM game_world_entity WHERE guid = {npc}");
+    let home = shard.query_rows(&position);
+    let x = home[0]["x"].parse::<f32>().unwrap() + 10000.0;
+    let (y, z) = (&home[0]["y"], &home[0]["z"]);
+    quest_scripts(&shard, ACCEPT_SCRIPT, 0);
+    // The same timed walk, turn and change of gait as Mist's success script 93801.
+    load_scripts(
+        &shard,
+        &[(
+            ScriptTable::QuestStart,
+            ACCEPT_SCRIPT,
+            format!(
+                "0,0,0,source>source,failure-policy:continue\
+            ~0,0,1,source>optional-selected,move-inform:0:walk:{x}:{y}:{z}:4.3:1082:straight\
+            ~2000,0,2,source>optional-selected,face-orientation:2.86234\
+            ~3000,0,3,source>optional-selected,set-run:1\
+            ~3000,1,4,source>optional-selected,set-run:1"
+            ),
+        )],
+    );
+    accept(&shard, npc);
+    let mut durations = Vec::new();
+    let mut runs = 0;
+    for ticks in [1, 20, 20, 20] {
+        wire.call("debug_advance_roll_batch", json!([ticks]))
+            .unwrap();
+        for packet in wire.drain_packets() {
+            match packet.opcode {
+                Some(221) => {
+                    let body = &packet.body;
+                    let kind = 1 + body[0].count_ones() as usize + 12 + 4;
+                    assert_eq!(body[kind], 4);
+                    let start = kind + 1 + 4 + 4;
+                    durations.push(u32::from_le_bytes(
+                        body[start..start + 4].try_into().unwrap(),
+                    ));
+                }
+                Some(170) => assert_ne!(packet.body, npc.to_le_bytes()),
+                Some(781) => runs += 1,
+                _ => {}
+            }
+        }
+    }
+    assert_eq!(durations, [1083, 1]);
+    assert_eq!(runs, 1);
+    assert_eq!(shard.query_rows(&position), home);
+}

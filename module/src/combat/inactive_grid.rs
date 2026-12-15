@@ -117,6 +117,11 @@ pub(crate) fn grid_activation_distance(map_id: u32) -> f32 {
     }
 }
 
+pub(crate) fn same_grid(a: (f32, f32), b: (f32, f32)) -> bool {
+    let grid = |v| coordinate(v, GRID_SIZE, 32);
+    grid(a.0) == grid(b.0) && grid(a.1) == grid(b.1)
+}
+
 pub(crate) fn grid_active_at(
     ctx: &ReducerContext,
     map: u32,
