@@ -1,0 +1,214 @@
+control	clock	event	ms	low	high	within_tolerance
+1	first	seat 669	42	0	100	True
+1	first	seat 199	42	0	100	True
+1	first	seat follow-up 504	99	0	200	True
+1	first	seat follow-up 169	200	0	200	True
+1	repeat	seat 669	49	0	100	True
+1	repeat	seat 199	49	0	100	True
+1	repeat	seat follow-up 504	100	0	200	True
+1	repeat	seat follow-up 169	101	0	200	True
+1	candidate	seat 669	0	0	100	True
+1	candidate	seat 199	0	0	100	True
+1	candidate	seat follow-up 504	0	0	200	True
+1	candidate	seat follow-up 169	0	0	200	True
+2	first	seat 669	64	0	100	True
+2	first	seat 199	64	0	100	True
+2	first	seat follow-up 504	199	0	200	True
+2	first	seat follow-up 169	199	0	200	True
+2	repeat	seat 669	66	0	100	True
+2	repeat	seat 199	67	0	100	True
+2	repeat	seat follow-up 504	101	0	200	True
+2	repeat	seat follow-up 169	101	0	200	True
+2	candidate	seat 669	0	0	100	True
+2	candidate	seat 199	0	0	100	True
+2	candidate	seat follow-up 504	0	0	200	True
+2	candidate	seat follow-up 169	0	0	200	True
+3	first	seat 669	15	0	100	True
+3	first	seat 199	15	0	100	True
+3	first	seat follow-up 504	100	0	200	True
+3	first	seat follow-up 169	101	0	200	True
+3	repeat	seat 669	20	0	100	True
+3	repeat	seat 199	21	0	100	True
+3	repeat	seat follow-up 504	100	0	200	True
+3	repeat	seat follow-up 169	100	0	200	True
+3	candidate	seat 669	0	0	100	True
+3	candidate	seat 199	0	0	100	True
+3	candidate	seat follow-up 504	0	0	200	True
+3	candidate	seat follow-up 169	0	0	200	True
+4	first	seat 669	36	0	100	True
+4	first	seat 199	36	0	100	True
+4	first	seat follow-up 504	100	0	200	True
+4	first	seat follow-up 169	100	0	200	True
+4	repeat	seat 669	43	0	100	True
+4	repeat	seat 199	43	0	100	True
+4	repeat	seat follow-up 504	199	0	200	True
+4	repeat	seat follow-up 169	199	0	200	True
+4	candidate	seat 669	0	0	100	True
+4	candidate	seat 199	0	0	100	True
+4	candidate	seat follow-up 504	0	0	200	True
+4	candidate	seat follow-up 169	0	0	200	True
+5	first	seat 669	31	0	100	True
+5	first	seat 199	31	0	100	True
+5	first	seat follow-up 504	103	0	200	True
+5	first	seat follow-up 169	103	0	200	True
+5	repeat	seat 669	71	0	100	True
+5	repeat	seat 199	71	0	100	True
+5	repeat	seat follow-up 504	101	0	200	True
+5	repeat	seat follow-up 169	101	0	200	True
+5	candidate	seat 669	0	0	100	True
+5	candidate	seat 199	0	0	100	True
+5	candidate	seat follow-up 504	0	0	200	True
+5	candidate	seat follow-up 169	0	0	200	True
+6	first	seat 669	19	0	100	True
+6	first	seat 199	20	0	100	True
+6	first	seat follow-up 504	100	0	200	True
+6	first	seat follow-up 169	100	0	200	True
+6	repeat	seat 669	20	0	100	True
+6	repeat	seat 199	20	0	100	True
+6	repeat	seat follow-up 504	99	0	200	True
+6	repeat	seat follow-up 169	99	0	200	True
+6	candidate	seat 669	0	0	100	True
+6	candidate	seat 199	0	0	100	True
+6	candidate	seat follow-up 504	0	0	200	True
+6	candidate	seat follow-up 169	0	0	200	True
+7	first	seat 669	37	0	100	True
+7	first	seat 199	38	0	100	True
+7	first	seat follow-up 504	100	0	200	True
+7	first	seat follow-up 169	100	0	200	True
+7	repeat	seat 669	45	0	100	True
+7	repeat	seat 199	45	0	100	True
+7	repeat	seat follow-up 504	100	0	200	True
+7	repeat	seat follow-up 169	100	0	200	True
+7	candidate	seat 669	0	0	100	True
+7	candidate	seat 199	0	0	100	True
+7	candidate	seat follow-up 504	0	0	200	True
+7	candidate	seat follow-up 169	0	0	200	True
+8	first	seat 669	63	0	100	True
+8	first	seat 199	63	0	100	True
+8	first	seat follow-up 504	101	0	200	True
+8	first	seat follow-up 169	101	0	200	True
+8	repeat	seat 669	37	0	100	True
+8	repeat	seat 199	37	0	100	True
+8	repeat	seat follow-up 504	101	0	200	True
+8	repeat	seat follow-up 169	101	0	200	True
+8	candidate	seat 669	0	0	100	True
+8	candidate	seat 199	0	0	100	True
+8	candidate	seat follow-up 504	0	0	200	True
+8	candidate	seat follow-up 169	0	0	200	True
+23	first	trap	2084	2000	2100	True
+23	repeat	trap	2082	2000	2100	True
+23	candidate	trap	2880	2000	2100	False
+28	first	activate	59	0	100	True
+28	first	activate update	0	0	100	True
+28	first	query	15	0	100	True
+28	first	door reset 533	3557	3000	4100	True
+28	first	door reset 169	3557	3000	4100	True
+28	repeat	activate	34	0	100	True
+28	repeat	activate update	0	0	100	True
+28	repeat	query	93	0	100	True
+28	repeat	door reset 533	3762	3000	4100	True
+28	repeat	door reset 169	3762	3000	4100	True
+28	candidate	activate	0	0	100	True
+28	candidate	activate update	0	0	100	True
+28	candidate	query	0	0	100	True
+28	candidate	door reset 533	4000	3000	4100	True
+28	candidate	door reset 169	4000	3000	4100	True
+29	first	activate	161	0	100	True
+29	first	activate update	0	0	100	True
+29	first	query	14	0	100	True
+29	first	door reset 533	3156	3000	4100	True
+29	first	door reset 169	3157	3000	4100	True
+29	repeat	activate	45	0	100	True
+29	repeat	activate update	0	0	100	True
+29	repeat	query	0	0	100	True
+29	repeat	door reset 533	3457	3000	4100	True
+29	repeat	door reset 169	3458	3000	4100	True
+29	candidate	activate	0	0	100	True
+29	candidate	activate update	0	0	100	True
+29	candidate	query	0	0	100	True
+29	candidate	door reset 533	4000	3000	4100	True
+29	candidate	door reset 169	4000	3000	4100	True
+30	first	activate	45	0	100	True
+30	first	activate update	0	0	100	True
+30	first	query	1	0	100	True
+30	first	door reset 533	3256	3000	4100	True
+30	first	door reset 169	3257	3000	4100	True
+30	repeat	activate	32	0	100	True
+30	repeat	activate update	0	0	100	True
+30	repeat	query	86	0	100	True
+30	repeat	door reset 533	3256	3000	4100	True
+30	repeat	door reset 169	3256	3000	4100	True
+30	candidate	activate	0	0	100	True
+30	candidate	activate update	0	0	100	True
+30	candidate	query	0	0	100	True
+30	candidate	door reset 533	4400	3000	4100	False
+30	candidate	door reset 169	4400	3000	4100	False
+44	first	activate	19	0	100	True
+44	first	despawn 533	3506	3000	4200	True
+44	first	despawn 170	3506	3000	4200	True
+44	repeat	activate	59	0	100	True
+44	repeat	despawn 533	3408	3000	4200	True
+44	repeat	despawn 170	3408	3000	4200	True
+44	candidate	activate	0	0	100	True
+44	candidate	despawn 533	4000	3000	4200	True
+44	candidate	despawn 170	4000	3000	4200	True
+48	first	cast start	48	0	100	True
+48	first	cast 306	4910	4900	5100	True
+48	first	cast 304	4910	4900	5100	True
+48	repeat	cast start	12	0	100	True
+48	repeat	cast 306	4909	4900	5100	True
+48	repeat	cast 304	4909	4900	5100	True
+48	candidate	cast start	0	0	100	True
+48	candidate	cast 306	5000	4900	5100	True
+48	candidate	cast 304	5000	4900	5100	True
+50	first	cast start	34	0	100	True
+50	first	cast 306	2406	2400	2600	True
+50	first	cast 304	2406	2400	2600	True
+50	repeat	cast start	41	0	100	True
+50	repeat	cast 306	2403	2400	2600	True
+50	repeat	cast 304	2403	2400	2600	True
+50	candidate	cast start	0	0	100	True
+50	candidate	cast 306	2500	2400	2600	True
+50	candidate	cast 304	2500	2400	2600	True
+86	first	queue join	138	0	1100	True
+86	first	queue leave	607	0	1100	True
+86	repeat	queue join	212	0	1100	True
+86	repeat	queue leave	680	0	1100	True
+86	candidate	queue join	0	0	1100	True
+86	candidate	queue leave	0	0	1100	True
+87	first	queue join	154	0	1100	True
+87	first	queue leave	621	0	1100	True
+87	repeat	queue join	274	0	1100	True
+87	repeat	queue leave	742	0	1100	True
+87	candidate	queue join	0	0	1100	True
+87	candidate	queue leave	0	0	1100	True
+88	first	queue join	963	0	1100	True
+88	first	queue leave	429	0	1100	True
+88	repeat	queue join	79	0	1100	True
+88	repeat	queue leave	546	0	1100	True
+88	candidate	queue join	0	0	1100	True
+88	candidate	queue leave	0	0	1100	True
+89	first	queue join	966	0	1100	True
+89	first	queue leave	427	0	1100	True
+89	repeat	queue join	969	0	1100	True
+89	repeat	queue leave	435	0	1100	True
+89	candidate	queue join	0	0	1100	True
+89	candidate	queue leave	0	0	1100	True
+90	first	queue join	772	0	1100	True
+90	first	queue leave	238	0	1100	True
+90	repeat	queue join	778	0	1100	True
+90	repeat	queue leave	244	0	1100	True
+90	candidate	queue join	0	0	1100	True
+90	candidate	queue leave	0	0	1100	True
+91	first	queue join	592	0	1100	True
+91	first	queue leave	59	0	1100	True
+91	repeat	queue join	715	0	1100	True
+91	repeat	queue leave	182	0	1100	True
+91	candidate	queue join	0	0	1100	True
+91	candidate	queue leave	0	0	1100	True
+92	first	queue join	1037	0	1100	True
+92	first	queue leave	535	0	1100	True
+92	repeat	queue join	170	0	1100	True
+92	repeat	queue leave	638	0	1100	True
+92	candidate	queue join	0	0	1100	True
+92	candidate	queue leave	0	0	1100	True

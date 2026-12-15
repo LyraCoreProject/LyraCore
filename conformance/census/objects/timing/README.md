@@ -1,0 +1,16 @@
+# Object timing controls
+
+These checks use disclosed traces only. The frozen scores stand. Run `source objects/env && python3 pub/conformance/census/objects/timing/controls.py` from the census host directory. Supply a practice results directory as the last argument to check its candidate packet files. The separate [control clocks](controls.tsv) and [66 earlier matches](practice.tsv) retain failures and missing evidence.
+
+Use packet identity, actor, checkpoint, order and effect checks before timing. Keep the old arrival deltas separately. For each local clock check the event against its own causal anchor. Both reference sessions must satisfy the same rule. Never select the closer reference. If the server update is in the trace, require the first eligible update. These old captures show receipt only. A bounded receipt is weaker evidence. A receipt outside the bound needs investigation and cannot establish a gameplay bug by itself.
+
+* For a direct reply, allow one 100 ms update and 100 ms of observation error. Check dependent field delivery relative to that reply. For a seat, check stand and teleport from use, then discovery and the final field delivery from teleport. Discovery and field flush can take successive updates.
+* For spell completion use the START duration on that clock. The event can consume the current update's elapsed time or wait for the next update. See d9173eca Map.cpp 895–935 and Spell.cpp 4098–4106. The 100 ms observation allowance remains separate.
+* For meeting stones, LFGQueue.cpp 222 sleeps for a second. Bound each join and leave by a queue cycle and an update.
+* For a door, add both complete checkpoint windows before the reset checkpoint. GameObjectDefines.h 654–668 truncates fixed-point seconds. GameObject.cpp 578 and 1370–1382 require the whole-second clock to pass the deadline strictly. A three-second timer becomes eligible between three and four seconds. Allow the next poll. For the goober, lines 582–587 and 1598–1606 require another state transition before destroy. Measure from activation in both cases.
+* For the walking trap, runner.rs 452–474 sends a position every 200 ms. GameObject.cpp 474–540, GridNotifiers.h 1231–1235 and Object.cpp 1621–1630, 1738–1751 use the radius and both bounding radii. At 4 yards/s from 10 yards away the first eligible sample is 2 s. Check the cast on the next update.
+* The shared cooldown probe tests refusal after the 1.5 s global cooldown but inside the 25 s category recovery. It cannot establish the exact expiry. A premature success, a delayed refusal or a missing response fails.
+
+Both references cleared 22/22 controls. COMBINED18 cleared 20/22 including both cast durations, two doors and the goober. The walking trap fired at 2,880 ms and one door reset at 4,400 ms. The check rejected all 13 altered traces across cooldown, trap, despawn and door reset. Those mutations change packet evidence, not server code.
+
+All 66 COMBINED16 reference traces met the bounds. None of those 66 candidate reports saved packets. The two saved packet streams were for mismatches. A report with zero comparator differences cannot recover event times. Recollect on the newest practice build and label that result separately.
