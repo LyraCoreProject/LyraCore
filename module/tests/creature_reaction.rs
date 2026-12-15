@@ -232,11 +232,8 @@ fn natural_escape_from_passive_combat_restores_mounting_and_logout() {
         .is_empty());
 }
 
-#[test]
-#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn a_resisted_hostile_spell_keeps_initial_threat_without_a_loot_tag() {
-    let shard = stage("passive-initial-threat");
-    let target = creature(&shard, 0);
+fn resist_fireball(shard: &Standalone) -> String {
+    let target = creature(shard, 0);
     shard.assert_sql(&format!(
         "UPDATE game_world_entity SET level = 60 WHERE guid = {target}"
     ));
@@ -249,6 +246,22 @@ fn a_resisted_hostile_spell_keeps_initial_threat_without_a_loot_tag() {
         ],
     );
     shard.assert_call("debug_cast_at", &["1", "133", &target]);
+    // Spell::DoAllEffectOnTarget adds initial threat on impact, even on
+    // resist. Fireball travels at 24 yd/s with a five-yard minimum (208 ms).
+    assert!(shard
+        .query_rows(&format!(
+            "SELECT threat FROM game_threat WHERE creature_guid = {target} AND source_guid = 1"
+        ))
+        .is_empty());
+    shard.assert_call("debug_advance_roll_batch", &["5"]);
+    target
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_resisted_hostile_spell_keeps_initial_threat_without_a_loot_tag() {
+    let shard = stage("passive-initial-threat");
+    let target = resist_fireball(&shard);
     let threats = shard.query_rows(&format!(
         "SELECT threat FROM game_threat WHERE creature_guid = {target} AND source_guid = 1"
     ));
@@ -432,19 +445,7 @@ fn passive_combat_suppresses_out_of_combat_timers_without_running_victim_events(
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn retained_passive_threat_retries_attack_start_after_becoming_defensive() {
     let shard = stage("passive-becomes-defensive");
-    let target = creature(&shard, 0);
-    shard.assert_sql(&format!(
-        "UPDATE game_world_entity SET level = 60 WHERE guid = {target}"
-    ));
-    shard.insert_row(
-        "game_conformance_spell_random",
-        &[
-            ("character_guid", &1),
-            ("target_guid", &target),
-            ("state", &1),
-        ],
-    );
-    shard.assert_call("debug_cast_at", &["1", "133", &target]);
+    let target = resist_fireball(&shard);
     assert_eq!(
         shard.query_rows(&format!(
             "SELECT threat FROM game_threat WHERE creature_guid = {target}"
@@ -601,6 +602,9 @@ fn an_arriving_character_is_noticed_by_a_creature_whose_leg_draws_it_in_range() 
         now - 5_000_000
     ));
 
+    // Exercise the arrival notifier itself. A first-login cinematic makes
+    // the Character untargetable until a later proximity check.
+    shard.assert_sql("UPDATE game_character SET played_total_secs = 1 WHERE guid = 1");
     let mut wire = shard.connect_reducers(&["SELECT * FROM game_native_packet"]);
     wire.call("native_world_open", json!([42])).unwrap();
     wire.call("debug_native_enter_world", json!([1])).unwrap();
