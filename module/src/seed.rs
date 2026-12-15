@@ -1468,7 +1468,7 @@ pub(crate) fn arm_interval_schedules(ctx: &ReducerContext) -> u64 {
     });
     armed += arm(ctx.db.game_melee_schedule(), Ensure, || MeleeSchedule {
         scheduled_id: 0,
-        scheduled_at: every(100_000),
+        scheduled_at: every((crate::combat::regeneration::PLAYER_UPDATE_MS * 1000) as i64),
     });
     armed += arm(ctx.db.game_pet_care_schedule(), Rearm, || PetCareSchedule {
         scheduled_id: 0,
