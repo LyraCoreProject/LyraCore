@@ -227,7 +227,7 @@ fn entity_projection(
     let power_costs = (viewer == guid).then(|| crate::spell::power_cost_fields(ctx, guid));
     let ammo = (viewer == guid).then(|| crate::client_state::ammo(ctx, guid));
     let field_bytes = (viewer == guid).then(|| native::logout::held_player_field_bytes(ctx, guid));
-    let base_health = (viewer == guid).then(|| native::view::base_health(ctx, &entity));
+    let base_pools = (viewer == guid).then(|| native::view::base_pools(ctx, &entity));
     let resistances = (viewer == guid).then(|| {
         let auras: Vec<_> = ctx.db.game_aura().by_target().filter(guid).collect();
         crate::modifiers::resistance_values(ctx, &entity, &auras)
@@ -260,7 +260,7 @@ fn entity_projection(
             &stats,
             &damage_bonuses,
             &power_costs,
-            (&owner, ammo, field_bytes, base_health),
+            (&owner, ammo, field_bytes, base_pools),
             stats.as_ref().map(|stats| stats.crit_pct.to_bits()),
             resistances.as_ref().map(|values| {
                 (
@@ -282,8 +282,8 @@ fn entity_projection(
                     pet.apply_initial_fields(ctx, &mut create);
                 }
             }
-            if let (Some(health), Some(values)) = (base_health, &resistances) {
-                codec::set_create_defence_details(&mut create, health, values);
+            if let (Some(pools), Some(values)) = (base_pools, &resistances) {
+                codec::set_create_defence_details(&mut create, pools, values);
             }
             if let Some(words) = &explored {
                 codec::set_create_explored_zones(&mut create, words);

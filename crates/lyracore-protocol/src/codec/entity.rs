@@ -627,12 +627,15 @@ pub fn set_create_totem_stats(create: &mut ObjectCreate, stats: [u32; 5], base_h
 
 pub fn set_create_defence_details(
     create: &mut ObjectCreate,
-    base_health: u32,
+    (base_health, base_mana): (u32, u32),
     resistances: &super::values::ResistanceValues,
 ) {
     create
         .fields_mut()
         .set_u32(idx::UNIT_BASE_HEALTH, base_health);
+    if base_mana != 0 {
+        create.fields_mut().set_u32(idx::UNIT_BASE_MANA, base_mana);
+    }
     super::values::set_resistance_buff_mods(create.fields_mut(), resistances);
 }
 

@@ -344,7 +344,7 @@ fn player_descriptor(
     let resistances = crate::modifiers::resistance_values(ctx, live, &auras);
     codec::set_create_defence_details(
         &mut self_create,
-        super::view::base_health(ctx, live),
+        super::view::base_pools(ctx, live),
         &resistances,
     );
     codec::set_create_sheet_stats(&mut self_create, &super::view::sheet_stats(live));
