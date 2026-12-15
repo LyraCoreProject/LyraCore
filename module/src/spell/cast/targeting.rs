@@ -2956,7 +2956,15 @@ pub(crate) fn apply_effect(
             );
             EffectHit::none()
         }
-        EffectKind::Dispel => apply_dispel(ctx, e, hdr, caster_guid, target_guid, level, points),
+        EffectKind::Dispel => apply_dispel(
+            ctx,
+            e,
+            hdr,
+            (caster_guid, target_guid),
+            level,
+            points,
+            reflected,
+        ),
         EffectKind::Sanctuary => {
             crate::spell::sanctuary::apply(ctx, hdr, target_guid);
             EffectHit::target(79, target_guid)
@@ -3514,12 +3522,13 @@ fn apply_dispel(
     ctx: &ReducerContext,
     e: &SpellEffect,
     hdr: &Spell,
-    caster_guid: u64,
-    target_guid: u64,
+    (caster_guid, target_guid): (u64, u64),
     level: u8,
     points: i32,
+    reflected: bool,
 ) -> EffectHit {
-    let (removed, failed) = dispel_target(ctx, caster_guid, target_guid, hdr, e.p0, points);
+    let (removed, failed) =
+        dispel_target(ctx, caster_guid, target_guid, hdr, e.p0, points, reflected);
     if removed > 0 && e.effect_index == 0 {
         crate::spell::warlock::successful_dispel(ctx, caster_guid, level, e.spell_id);
     }
