@@ -719,18 +719,18 @@ pub(super) fn open_chest(
     character: u64,
     chest: u64,
 ) -> Vec<(u16, Vec<u8>)> {
-    cast_opening(shard, connection, character, chest, OPENING, OPENING, 5)
+    teach_opening(shard, character, OPENING, OPENING, 5, 0);
+    cast_opening(connection, chest, OPENING)
 }
 
-fn cast_opening(
+fn teach_opening(
     shard: &Standalone,
-    connection: &mut ReducerConnection,
     character: u64,
-    chest: u64,
     spell: u32,
     lock: u32,
     property: i32,
-) -> Vec<(u16, Vec<u8>)> {
+    cast_ms: u32,
+) {
     if shard
         .query_rows(&format!(
             "SELECT spell_id FROM game_spell WHERE spell_id = {spell}"
@@ -741,6 +741,8 @@ fn cast_opening(
             "game_spell",
             &[
                 ("spell_id", &spell),
+                ("cast_time_ms", &cast_ms),
+                ("interrupt_flags", &31u32),
                 ("name", &"Opening"),
                 ("school_mask", &1u8),
                 ("spell_level", &1),
@@ -771,6 +773,9 @@ fn cast_opening(
             &[&character.to_string(), &spell.to_string()],
         );
     }
+}
+
+fn cast_opening(connection: &mut ReducerConnection, chest: u64, spell: u32) -> Vec<(u16, Vec<u8>)> {
     send_cast(
         connection,
         spell,
@@ -1125,6 +1130,9 @@ fn using_the_bashalaran_focus_credits_its_spawn_once() {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn only_a_successful_open_lock_cast_advances_the_gameobject_spell_objective() {
     let mut stage = stage("quest-open-lock");
+    stage
+        .shard
+        .assert_call("debug_start_virtual_clock", &["1800000000000000"]);
     let _ = stage.lockbox(60);
     let chest = stage.spawn_chest(QUEST_CHEST, &[("lock_id", &LOCKBOX_LOCK)]);
     let character = stage.character.to_string();
@@ -1166,9 +1174,18 @@ fn only_a_successful_open_lock_cast_advances_the_gameobject_spell_objective() {
                 gameobject: Guid::new(wire_guid(chest)),
             },
         ));
-        let progress: Vec<_> = packets
+        assert!(packets.iter().all(|(opcode, _)| *opcode != 409));
+        // Credit is delivered when the 200 ms Pick Lock cast completes.
+        stage
+            .connection
+            .call("debug_advance_roll_batch", serde_json::json!([4]))
+            .unwrap();
+        let progress: Vec<_> = stage
+            .connection
+            .drain_packets()
             .into_iter()
-            .filter(|(opcode, _)| *opcode == 409)
+            .filter(|packet| packet.opcode == Some(409))
+            .map(|packet| (409, packet.body))
             .collect();
         if success {
             assert_eq!(
@@ -1216,6 +1233,9 @@ fn picking_a_lockbox_opens_it_for_good_and_raises_lockpicking() {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn picking_a_chest_opens_its_loot_window_without_a_second_use() {
     let mut stage = stage("item-loot-pick-chest");
+    stage
+        .shard
+        .assert_call("debug_start_virtual_clock", &[VIRTUAL_START_MICROS]);
     stage.lockbox(90);
     let chest = stage.spawn_chest(
         COIN_CHEST,
@@ -1230,6 +1250,11 @@ fn picking_a_chest_opens_its_loot_window_without_a_second_use() {
             gameobject: Guid::new(wire_guid(chest)),
         },
     ));
+    // Pick Lock takes 200 ms. The fourth scheduler tick opens the window.
+    stage.shard.assert_call("debug_advance_roll_batch", &["3"]);
+    assert_eq!(stage.open_loot(), "0");
+    stage.shard.assert_call("debug_advance_roll_batch", &["1"]);
+    let packets = stage.until_window(packets, chest);
     let picked = window(&packets, chest);
     assert_eq!(picked[8], 2);
     assert_eq!(window_money(&picked), CHEST_COPPER);
@@ -1529,11 +1554,15 @@ fn a_scarlet_cannon_activates_its_own_temporary_ball_on_unlock() {
         },
     ));
     let balls = "SELECT guid, respawn_at_micros FROM game_gameobject WHERE template_entry = 176211";
+    stage.shard.assert_call("debug_advance_roll_batch", &["3"]);
+    assert!(stage.shard.query_rows(balls).is_empty());
+    stage.shard.assert_call("debug_advance_roll_batch", &["1"]);
+    let unlocked_at = VIRTUAL_START_MICROS.parse::<u64>().unwrap() + 200_000;
     let rows = stage.shard.query_rows(balls);
     assert_eq!(rows.len(), 1);
     assert_eq!(
         rows[0]["respawn_at_micros"].parse::<u64>().unwrap(),
-        VIRTUAL_START_MICROS.parse::<u64>().unwrap() + 1_000_000
+        unlocked_at + 1_000_000
     );
     assert_eq!(stage.shard.query_rows(&format!(
         "SELECT id FROM game_aura WHERE target_guid = {} AND spell_id = {PREVENT_FLEEING_SELF}", stage.character
@@ -1880,15 +1909,36 @@ fn opening_lock_43_with_spell_22810_succeeds_and_sends_type_two_loot() {
         RESPAWNING_CHEST,
         &[("data_0", &FIXTURE_JERKY), ("lock_id", &43)],
     );
-    let replies = cast_opening(
-        &stage.shard,
-        &mut stage.connection,
-        stage.character,
-        chest,
-        22810,
-        43,
-        13,
-    );
+    stage
+        .shard
+        .assert_call("debug_start_virtual_clock", &["1800000000000000"]);
+    let spell = 22810u32;
+    teach_opening(&stage.shard, stage.character, spell, 43, 13, 5000);
+    let unlocked = format!("SELECT go_guid FROM game_gameobject_unlocked WHERE go_guid = {chest}");
+    let first = cast_opening(&mut stage.connection, chest, spell);
+    assert!(first.iter().any(|p| p.0 == 305), "{first:?}");
+    request(&mut stage.connection, 0x12f, spell.to_le_bytes().to_vec());
+    stage
+        .shard
+        .assert_call("debug_advance_roll_batch", &["100"]);
+    assert!(stage.shard.query_rows(&unlocked).is_empty());
+    assert_eq!(stage.open_loot(), "0");
+
+    let start = cast_opening(&mut stage.connection, chest, spell);
+    stage.shard.assert_call("debug_advance_roll_batch", &["99"]);
+    assert!(stage.shard.query_rows(&unlocked).is_empty());
+    assert_eq!(stage.open_loot(), "0");
+    assert!(!start
+        .iter()
+        .any(|p| matches!(p.0, 304 | 306 | SMSG_LOOT_RESPONSE)));
+    stage.shard.assert_call("debug_advance_roll_batch", &["1"]);
+    let replies = stage.until_window(start, chest);
+    let order: Vec<_> = replies
+        .iter()
+        .map(|p| p.0)
+        .filter(|op| matches!(*op, 305 | 304 | 306 | SMSG_LOOT_RESPONSE))
+        .collect();
+    assert_eq!(order, [305, 304, 306, SMSG_LOOT_RESPONSE]);
     let body = |opcode: u16| replies.iter().find(|p| p.0 == opcode).unwrap().1.as_slice();
     assert_eq!(body(304), [0x1a, 0x59, 0, 0, 0]);
     assert_eq!(window(&replies, chest)[8], 2);
@@ -1900,7 +1950,9 @@ fn opening_lock_43_with_spell_22810_succeeds_and_sends_type_two_loot() {
             target.push(byte);
         }
     }
-    assert!(body(305).ends_with(&target));
+    let mut timer = 5000u32.to_le_bytes().to_vec();
+    timer.extend(&target);
+    assert!(body(305).ends_with(&timer), "{replies:?}");
     let mut hit = vec![1];
     hit.extend(guid);
     hit.push(0);

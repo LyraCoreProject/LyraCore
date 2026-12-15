@@ -3008,6 +3008,20 @@ fn opening_checks_looters_only_for_chests_and_in_use_for_every_object() {
     }
 }
 
+pub(crate) fn opening_target(
+    ctx: &ReducerContext,
+    caster_guid: u64,
+    go_guid: u64,
+) -> Result<(GameObject, GameObjectTemplate), CastGateRefusal> {
+    reachable_go(ctx, caster_guid, go_guid).map_err(|refusal| {
+        let reason = match refusal {
+            ReachRefusal::OtherMap | ReachRefusal::OutOfRange => CastRefusalReason::OutOfRange,
+            ReachRefusal::OtherInstance | ReachRefusal::Refused(_) => CastRefusalReason::Unreported,
+        };
+        CastGateRefusal::other(reason, crate::actor::ActionRefusal::from(refusal).detail)
+    })
+}
+
 /// Returns the object only when this action actually opens the lock.
 pub(crate) fn unlock_gameobject(
     ctx: &ReducerContext,
@@ -3015,13 +3029,7 @@ pub(crate) fn unlock_gameobject(
     go_guid: u64,
     cast: Option<(&crate::SpellEffect, Option<u32>)>,
 ) -> Result<Option<GameObject>, CastGateRefusal> {
-    let (go, tmpl) = reachable_go(ctx, caster_guid, go_guid).map_err(|refusal| {
-        let reason = match refusal {
-            ReachRefusal::OtherMap | ReachRefusal::OutOfRange => CastRefusalReason::OutOfRange,
-            ReachRefusal::OtherInstance | ReachRefusal::Refused(_) => CastRefusalReason::Unreported,
-        };
-        CastGateRefusal::other(reason, crate::actor::ActionRefusal::from(refusal).detail)
-    })?;
+    let (go, tmpl) = opening_target(ctx, caster_guid, go_guid)?;
     check_opening_state(ctx, caster_guid, &go, &tmpl, true)?;
     if tmpl.lock_id == 0 {
         return Err(CastGateRefusal::other(
@@ -3036,13 +3044,8 @@ pub(crate) fn unlock_gameobject(
             effect,
             tmpl.lock_id,
             item,
-            item.is_none()
-                && ctx
-                    .db
-                    .game_spell()
-                    .spell_id()
-                    .find(effect.spell_id)
-                    .is_some_and(|spell| spell.cast_time_ms > 0),
+            // CheckCast already rolled the attempt at completion.
+            false,
         )
         .map_err(|reason| CastGateRefusal::other(reason, "this spell cannot open the lock"))?
     } else {
