@@ -46,6 +46,18 @@ fn deadlines(now: u64, duration_ms: u32, choice: usize) -> (u64, u64) {
     ((start + 1) * SECOND, (start + 5) * SECOND)
 }
 
+// Spell::EffectTransmitted retries at the surface after a failed swim
+// check. Its final test uses the floor elevation, not the depth of water.
+fn fishing_surface(z: f32, sample: impl Fn(f32) -> Option<crate::terrain::Liquid>) -> Option<f32> {
+    let first = sample(z)?;
+    let water = if crate::terrain::swimmable(first.floor, first.level, Some(z)) {
+        first
+    } else {
+        sample(first.level).unwrap_or(first)
+    };
+    (water.floor.abs() >= 1.0 && water.level > water.floor).then_some(water.level)
+}
+
 /// A cast landing outside fishable water completes with no bobber.
 pub(crate) fn cast(
     ctx: &ReducerContext,
@@ -67,39 +79,30 @@ pub(crate) fn cast(
     }
     crate::spell::break_channel(ctx, owner);
     let at = crate::world::position(ctx, caster);
-    let max = spell.range_yd as f32;
-    let min = spell.min_range_yd;
-    let distance = min + ctx.random::<f32>() * (max - min);
-    let angle = at.orientation
-        + (ctx.random::<f32>() - 0.5) * (max - min)
-            / (max + crate::combat::reach::bounding_radius(ctx, caster));
-    let x = at.x + distance * angle.cos();
-    let y = at.y + distance * angle.sin();
+    let mut landing = crate::summoning_ritual::transmitted_position(ctx, caster, spell, 0.0, None);
     let map = caster.map_id;
-    let Some(z) = crate::terrain::liquid_level_at(ctx, map, x, y).filter(|&z| {
-        crate::terrain::ground_z(ctx, map, x, y).is_some_and(|floor| z > floor)
-            && crate::vmap::los_ray(
-                ctx,
-                map,
-                caster.instance_id,
-                [at.x, at.y, at.z + 2.0],
-                [x, y, z],
-            )
-            .is_none()
+    let Some(z) = fishing_surface(at.z + 1.0, |z| {
+        crate::terrain::liquid_at(ctx, map, crate::world::Position { z, ..landing })
     }) else {
         return Ok(None);
     };
+    if crate::vmap::los_ray(
+        ctx,
+        map,
+        caster.instance_id,
+        [at.x, at.y, at.z + 2.0],
+        [landing.x, landing.y, z],
+    )
+    .is_some()
+    {
+        return Ok(None);
+    }
+    landing.z = z;
     let (bite, expires) = deadlines(
         now_micros(ctx),
         spell.duration_ms,
         ctx.random::<usize>() % 4,
     );
-    let landing = crate::world::Position {
-        x,
-        y,
-        z,
-        orientation: at.orientation,
-    };
     let mut bobber = script::ObjectSummon {
         entry: BOBBER,
         seconds: 0,
@@ -345,6 +348,31 @@ fn hole_limit(words: &[i32], draw: u32) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fishing_rechecks_the_surface_and_compares_the_supporting_floor_to_zero() {
+        let water = |level, floor| {
+            Some(crate::terrain::Liquid {
+                level,
+                floor,
+                deep: false,
+                magma: false,
+            })
+        };
+        assert_eq!(fishing_surface(0.0, |_| water(5.0, -0.5)), None);
+        assert_eq!(fishing_surface(0.0, |_| water(5.0, -1.0)), Some(5.0));
+        assert_eq!(fishing_surface(5.0, |_| water(5.0, 4.5)), Some(5.0));
+        assert_eq!(
+            fishing_surface(9.0, |z| if z == 9.0 {
+                water(5.0, 4.0)
+            } else {
+                assert_eq!(z, 5.0);
+                water(5.0, 0.0)
+            }),
+            None
+        );
+        assert_eq!(fishing_surface(0.0, |_| None), None);
+    }
 
     #[test]
     fn bite_starts_after_the_strict_second_boundary_and_ends_at_expiry() {

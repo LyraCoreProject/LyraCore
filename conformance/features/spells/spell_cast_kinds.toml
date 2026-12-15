@@ -3259,13 +3259,12 @@ path = "module/src/spell/cast/resolve.rs"
 symbol = "trade_spell"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp"
 
-[[known_gaps]]
-description = "Fishing skips the transmitted object's wall setback, ignores liquid inside models and accepts a floor less than one yard from elevation zero. Check the adjusted landing point against its water surface, supporting floor and line of sight."
-path = "module/src/gameobject/fishing.rs"
-symbol = "cast"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp"
-
 [[tests]]
 path = "module/tests/trade_bag_items.rs"
 function = "permanent_trade_enchants_train_once_by_recipe_difficulty"
 rung = "durable_module"
+
+[[tests]]
+path = "module/src/gameobject/fishing.rs"
+function = "fishing_rechecks_the_surface_and_compares_the_supporting_floor_to_zero"
+rung = "unit"

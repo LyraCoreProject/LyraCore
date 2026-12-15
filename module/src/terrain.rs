@@ -20,6 +20,7 @@ fn has_liquid_at(level: f32, ground: f32, player_z: f32) -> bool {
 
 pub(crate) struct Liquid {
     pub level: f32,
+    pub floor: f32,
     pub deep: bool,
     pub magma: bool,
 }
@@ -249,11 +250,12 @@ pub(crate) fn liquid_at(
     at: crate::world::Position,
 ) -> Option<Liquid> {
     let (x, y, z) = at.point();
-    if let Some((level, magma)) =
+    if let Some((level, floor, magma)) =
         crate::vmap::model_liquid(ctx, map_id, x, y, z + LIQUID_SAMPLE_OFFSET)
     {
         return Some(Liquid {
             level,
+            floor,
             deep: false,
             magma: magma && ((level - (z + LIQUID_SAMPLE_OFFSET)) * 10.0) as i32 >= 0,
         });
@@ -284,6 +286,7 @@ fn terrain_liquid(
     }
     Some(Liquid {
         level,
+        floor: ground,
         magma: ((level - (z + LIQUID_SAMPLE_OFFSET)) * 10.0) as i32 >= 0
             && lyracore_shared::terrain::is_deep_water_at(cell.magma_tiles, cx, cy, x, y),
         deep: lyracore_shared::terrain::is_deep_water_at(tiles, cx, cy, x, y),
