@@ -16,6 +16,7 @@ deliberate_deviations = [
 ]
 prerequisites = []
 known_gaps = [
+  { description = "Partial resists use raw levels for innate resistance and binary resists scale positive resistance with effective caster level.", path = "module/src/spell/resist.rs", symbol = "resistance_roll", evidence = "d9173eca SpellCaster.cpp:70-82,909-917 uses opponent-relative levels for the difference and raw caster level for scaling. A level 30 caster faces a world boss as level 33." },
   { description = "Negative resistance scales with victim level instead of caster skill.", path = "module/src/spell/rolls.rs", symbol = "resistance_chance", evidence = "d9173eca SpellCaster.cpp:901 and SpellCaster.h:284 use the caster skill against the victim. At caster level 60 against level 1, -50 gives -1/6 instead of -1/2." },
 ]
 
