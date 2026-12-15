@@ -1,0 +1,31 @@
+draw	spell	name	differences	properties	interpretation
+1	20914	Blessing of Sanctuary	25	0	Seated cast accepted. Subsequent state is already different, so an independent standing cast is untested. Explicit self target missing from 305 and 306 (mask 2 becomes 0 and unit GUID vanishes). Extra payment affects mana and aura observations.
+2	8004	Lesser Healing Wave	11	0	Candidate packet export was unavailable. The saved comparison covers the run. Seated cast accepted. Subsequent state is already different, so an independent standing cast is untested. Explicit self target missing from 305 and 306 (mask 2 becomes 0 and unit GUID vanishes). Extra payment affects mana and aura observations.
+3	14290	Multi-Shot	59	0	Seated cast accepted. Subsequent state is already different, so an independent standing cast is untested. Victim spell list 18130 was absent from the seed. Enemy actions are excluded from Core attribution. Standing request refused on cooldown (304 reason 60). The hunter and enemy acted earlier. Later rolls cannot be paired.
+6	15632	Distracting Shot	54	0	Seated cast accepted. Subsequent state is already different, so an independent standing cast is untested. Victim spell list 18130 was absent from the seed. Enemy actions are excluded from Core attribution. Standing request refused on cooldown (304 reason 60). The hunter and enemy acted earlier. Later rolls cannot be paired.
+7	25974	Deadly Poison	6	0	Item GUID replaced by caster. Backpack update differs by the corrected one-slot offset. No additional causal failure inferred.
+9	2555	Recipe: Cooked Crab Claw	2	0	Only the shared cast_item mismatch in fields. Backpack update (169) and item destruction (170) arrive in reverse order.
+10	19882	Track Giants	6	0	Tracking mask absent. The prior aura remains and the new one occupies another slot, changing the packed aura flags and levels.
+13	16695	Plans: Runic Plate Shoulders	2	0	Only the shared cast_item mismatch in fields. Backpack update (169) and item destruction (170) arrive in reverse order.
+15	14283	Arcane Shot	43	0	Seated cast accepted. Subsequent state is already different, so an independent standing cast is untested. Victim spell list 18130 was absent from the seed. Enemy actions are excluded from Core attribution. Standing request refused on cooldown (304 reason 60). The hunter and enemy acted earlier. Later rolls cannot be paired.
+16	3947	Crafted Solid Shot	5	0	Craft duration differs. Check destruction versus success in the order ledger. Item identity or creator fields require consistent GUID mapping.
+17	15866	Recipe: Mystery Stew	2	0	Only the shared cast_item mismatch in fields. Backpack update (169) and item destruction (170) arrive in reverse order.
+18	9970	Heavy Mithril Helm	9	0	Craft duration differs. Check destruction versus success in the order ledger. Item identity or creator fields require consistent GUID mapping.
+19	2553	Recipe: Goretusk Liver Pie	2	0	Only the shared cast_item mismatch in fields. Backpack update (169) and item destruction (170) arrive in reverse order.
+22	17432	Opening Stratholme Postbox	12	0	Rejected at cast. The successful start, hit, object effect, item consumption and follow-up state cannot be assessed independently.
+25	19740	Blessing of Might	26	0	Seated cast accepted. Subsequent state is already different, so an independent standing cast is untested. Explicit self target missing from 305 and 306 (mask 2 becomes 0 and unit GUID vanishes). Extra payment affects mana and aura observations.
+26	2667	Runed Copper Breastplate	9	0	Craft duration differs. Check destruction versus success in the order ledger. Item identity or creator fields require consistent GUID mapping.
+27	18422	Cloak of Fire	9	0	Craft duration differs. Check destruction versus success in the order ledger. Item identity or creator fields require consistent GUID mapping.
+28	18560	Mooncloth	5	0	Craft duration differs. Check destruction versus success in the order ledger. Item identity or creator fields require consistent GUID mapping.
+29	10717	Summon Crimson Snake	8	0	Item GUID replaced by caster. Missing destination (306 mask 64 becomes 0). Creature 7567 was not seeded. Summon creation, movement and execution observations are excluded from Core attribution.
+33	10013	Ebon Shiv	9	0	Craft duration differs. Check destruction versus success in the order ledger. Item identity or creator fields require consistent GUID mapping.
+34	15296	Dark Iron Plate	9	0	Craft duration differs. Check destruction versus success in the order ledger. Item identity or creator fields require consistent GUID mapping.
+36	18441	Ghostweave Pants	9	0	Craft duration differs. Check destruction versus success in the order ledger. Item identity or creator fields require consistent GUID mapping.
+37	19669	Arcanite Skeleton Key	5	0	Craft duration differs. Check destruction versus success in the order ledger. Item identity or creator fields require consistent GUID mapping.
+38	8117	Agility	20	1	Item GUID replaced by caster. Missing cast success and armor update. Aura slot, packed updates and extra 756 events differ. The reference warrior already has Battle Stance in the opening.
+39	2394	Blue Linen Shirt	9	0	Craft duration differs. Check destruction versus success in the order ledger. Item identity or creator fields require consistent GUID mapping.
+40	3383	Recipe: Barbecued Buzzard Wing	2	0	Only the shared cast_item mismatch in fields. Backpack update (169) and item destruction (170) arrive in reverse order.
+41	15975	Plans: Searing Golden Blade	2	0	Only the shared cast_item mismatch in fields. Backpack update (169) and item destruction (170) arrive in reverse order.
+42	10630	Gauntlets of the Sea	9	0	Craft duration differs. Check destruction versus success in the order ledger. Item identity or creator fields require consistent GUID mapping.
+43	13484	Plant Gor'tesh Head	41	0	Item GUID replaced by caster. Gameobject target omitted from start and go. Hit identifies the player instead of the mound. Changes also affect object updates and 533.
+78	1244	Power Word: Fortitude	37	0	Seated cast accepted. Subsequent state is already different, so an independent standing cast is untested. Explicit self target missing from 305 and 306 (mask 2 becomes 0 and unit GUID vanishes). Extra payment affects mana and aura observations.
