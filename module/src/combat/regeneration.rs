@@ -10,6 +10,8 @@ use crate::{
     game_creature_template, game_spell, game_spell_effect, game_world_entity, WorldEntity,
 };
 
+pub(crate) const PLAYER_UPDATE_MS: u64 = 100;
+
 #[table(
     accessor = game_character_regeneration,
     index(accessor = by_next_tick, btree(columns = [next_tick_ms]))
@@ -131,19 +133,22 @@ pub(crate) fn defer_health(ctx: &ReducerContext, old: &WorldEntity, new: &WorldE
     // dirty when the player is back at the original full health.
     let restored =
         row.pending_full_health && new.health == old.max_health && old.max_health == new.max_health;
-    let object_hit = old.health == old.max_health
+    // A player parked at full health can resume on the next melee pass.
+    // Only a gain from full health starts a new recovery here. An injured
+    // player already owed an update must see SetMaxHealth immediately.
+    let due = new.regeneration_pending
+        && row.next_tick_ms <= now_ms(ctx).saturating_add(PLAYER_UPDATE_MS);
+    let object_hit = due
+        && old.health == old.max_health
         && old.max_health == new.max_health
         && new.health < old.health
         && !new.dead
-        && new.regeneration_pending
-        && row.next_tick_ms <= now_ms(ctx).saturating_add(100)
         && crate::pass::with_open(|pass| pass.object_hit_depth != 0) == Some(true);
     let defer = object_hit
-        || old.max_health != new.max_health
-            && old.health == new.health
-            && new.health < new.max_health
-            && new.regeneration_pending
-            && row.next_tick_ms <= now_ms(ctx);
+        || due
+            && old.health == old.max_health
+            && old.max_health < new.max_health
+            && old.health == new.health;
     if row.pending_health != defer || row.pending_full_health != object_hit {
         row.pending_full_health = object_hit;
         row.pending_health = defer;
