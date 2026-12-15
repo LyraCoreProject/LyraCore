@@ -15,8 +15,8 @@ pub(crate) mod critter;
 mod lifecycle;
 
 pub(crate) use lifecycle::{
-    game_creature_corpse_timer, load_creature, pass_decay, pass_gameobject_respawn, pass_respawn,
-    respawn_corpse, respawn_on_evade, restore_actor,
+    game_creature_corpse_timer, load_creature, pass_decay, pass_respawn, respawn_corpse,
+    respawn_on_evade, restore_actor,
 };
 
 pub(crate) use lifecycle::{
