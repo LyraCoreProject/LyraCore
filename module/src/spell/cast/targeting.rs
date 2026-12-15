@@ -50,7 +50,7 @@ pub(crate) struct EffectHit {
     pub absorbed: u32,
     pub blocked: u32,
     pub crit: bool,
-    pub healed: u32,
+    pub healed: Option<u32>,
     pub energized: u32,
     pub power_type: u8,
 }
@@ -4420,7 +4420,15 @@ fn apply_heal(
         hdr.cast_flags & CAST_FLAG_CANNOT_CRIT == 0
             && crate::spell::rolls::chance_succeeds(chance, draw)
     }) && !fixed;
-    let scaled = if crit {
+    // Ordinary heals enter DoAllEffectOnTarget only for nonzero m_healing.
+    // Mechanical repairs call DealHeal directly and truncate its argument.
+    let mechanical = e.kind == E_SCRIPTED;
+    if !mechanical && scaled <= 0.0 {
+        return EffectHit::none();
+    }
+    let scaled = if mechanical {
+        scaled as i32
+    } else if crit {
         let base = scaled as i32;
         let bonus = apply_spell_crit(base, true) - base;
         base + (bonus as f32
@@ -4436,7 +4444,7 @@ fn apply_heal(
     // only the health gained for threat, including zero on a full target.
     let gain = heal_unit(ctx, target_guid, scaled);
     // EffectHealMechanical calls DealHeal outside the normal spell hit pass.
-    if e.kind != E_SCRIPTED {
+    if !mechanical {
         crate::threat::add_spell_heal_threat(
             ctx,
             caster_guid,
@@ -4447,7 +4455,7 @@ fn apply_heal(
         );
     }
     EffectHit {
-        healed: scaled.max(0) as u32,
+        healed: Some(scaled.max(0) as u32),
         crit,
         ..EffectHit::default()
     }

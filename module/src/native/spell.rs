@@ -149,6 +149,8 @@ pub(crate) enum GoDelivery {
     },
     /// The launch path delivered it separately.
     Sent,
+    /// A landed heal or periodic heal tick, even when the roll rounded to zero.
+    Heal,
     Strike {
         context: codec::SwingContext,
         launched: bool,
@@ -309,6 +311,11 @@ pub(crate) fn cast_event(ctx: &ReducerContext, event: &SpellCastEvent, delivery:
     {
         refresh_cast_target(ctx, event.caster_guid);
     }
+    let healer = if matches!(delivery, GoDelivery::Heal) {
+        heal_source(ctx, event)
+    } else {
+        None
+    };
     // Proc logs use the casting object's audience and its client-visible GUID.
     if event.kind == SpellCastEventKind::ProcLog as u8
         && crate::gameobject::is_gameobject_guid(event.caster_guid)
@@ -316,7 +323,7 @@ pub(crate) fn cast_event(ctx: &ReducerContext, event: &SpellCastEvent, delivery:
         let source = super::object::client_id(ctx, event.caster_guid);
         for packet in damage_log(event, source)
             .into_iter()
-            .chain(heal_source(ctx, event).map(|_| heal_log(event, source)))
+            .chain(healer.map(|_| heal_log(event, source)))
         {
             super::object::broadcast(ctx, event.caster_guid, (packet.opcode, packet.body));
         }
@@ -340,11 +347,10 @@ pub(crate) fn cast_event(ctx: &ReducerContext, event: &SpellCastEvent, delivery:
             return deliver(ctx, event.caster_guid, EventAudience::Everyone, packet);
         }
         GoDelivery::Pending => (false, Default::default()),
-        GoDelivery::Sent => (true, Default::default()),
+        GoDelivery::Sent | GoDelivery::Heal => (true, Default::default()),
         GoDelivery::Strike { context, launched } => (launched, context),
     };
     let launch = (!launched).then(|| go_targets(ctx, event));
-    let healer = heal_source(ctx, event);
     for (audience, packet) in cast_event_messages(
         event,
         healer,
@@ -774,11 +780,10 @@ fn leech_damage_log(row: &SpellCastEvent) -> Packet {
 // SpellCaster::DealHeal logs player-involved heals. A totem's owner
 // sends the heal log, but the totem still casts the spell.
 fn heal_source(ctx: &ReducerContext, row: &SpellCastEvent) -> Option<u64> {
-    if row.healed == 0
-        || (row.kind != SpellCastEventKind::Go as u8
-            && row.kind != SpellCastEventKind::ProcLog as u8)
+    if row.kind == SpellCastEventKind::PeriodicLog as u8
+        || row.kind == SpellCastEventKind::PercentPeriodicLog as u8
     {
-        return None;
+        return Some(row.caster_guid);
     }
     let units = ctx.db.game_world_entity();
     let caster = units.guid().find(row.caster_guid);
@@ -921,7 +926,8 @@ fn cast_event_messages(
     ) {
         let percent_of_max = kind == SpellCastEventKind::PercentPeriodicLog;
         out.extend(
-            periodic_log_outbound(row, percent_of_max).map(|out| (EventAudience::Everyone, out)),
+            periodic_log_outbound(row, percent_of_max, healer.is_some())
+                .map(|out| (EventAudience::Everyone, out)),
         );
         return out;
     }
@@ -1327,8 +1333,8 @@ pub(crate) fn mana_leech(
     );
 }
 
-fn periodic_log_outbound(row: &SpellCastEvent, percent_of_max: bool) -> Option<Packet> {
-    let tick = if row.healed > 0 {
+fn periodic_log_outbound(row: &SpellCastEvent, percent_of_max: bool, heal: bool) -> Option<Packet> {
+    let tick = if heal {
         codec::PeriodicTick::Heal {
             amount: row.healed,
             percent_of_max,
@@ -1585,6 +1591,32 @@ mod tests {
         assert_eq!(packets.len(), 1, "a heal of 0 is logged too");
         assert_eq!(packets[0].1.opcode, 0x0150, "SMSG_SPELLHEALLOG");
         assert_eq!(&packets[0].1.body[..4], &[1, CASTER as u8, 1, CASTER as u8]);
+    }
+
+    #[test]
+    fn zero_rolls_keep_their_direct_and_periodic_heal_packets() {
+        let mut row = event();
+        for (kind, opcode) in [
+            (SpellCastEventKind::Go, 336),
+            (
+                SpellCastEventKind::PeriodicLog,
+                codec::SMSG_PERIODICAURALOG_OPCODE,
+            ),
+        ] {
+            row.kind = kind as u8;
+            let packets = cast_event_messages(
+                &row,
+                Some(row.caster_guid),
+                None,
+                None,
+                Default::default(),
+                codec::build_cast_result_failed,
+            );
+            assert_eq!(packets.len(), 1);
+            assert_eq!(packets[0].1.opcode, opcode);
+            assert!(packets[0].1.body.ends_with(&[0; 4]));
+            assert!(event_packets(&row, None, None, Default::default()).is_empty());
+        }
     }
 
     #[test]
