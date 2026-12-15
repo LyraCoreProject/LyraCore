@@ -824,14 +824,14 @@ fn escrowed_player_spell_gains_the_default_inactive() {
     let row = LegacyPlayerSpell {
         id: 1,
         character_guid: 2,
-        owner_identity: Identity::ZERO,
+        retired_identity: Identity::from_byte_array([3; 32]),
         spell_id: 4,
     };
     let rows: Vec<PlayerSpell> = arrive(entry("game_player_spell", vec![row]));
     let row = &rows[0];
     assert_eq!(row.id, 1);
     assert_eq!(row.character_guid, 2);
-    assert_eq!(row.owner_identity, Identity::ZERO);
+    assert_eq!(row.owner_identity, crate::tables::RETIRED_OWNER_IDENTITY);
     assert_eq!(row.spell_id, 4);
     assert!(!row.inactive);
 }

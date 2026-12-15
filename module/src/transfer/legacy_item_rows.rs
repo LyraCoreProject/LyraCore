@@ -148,7 +148,7 @@ where
 struct LegacyPlayerSpell {
     id: u64,
     character_guid: u64,
-    owner_identity: Identity,
+    retired_identity: Identity,
     spell_id: u32,
 }
 
@@ -157,7 +157,7 @@ impl From<LegacyPlayerSpell> for PlayerSpell {
         Self {
             id: row.id,
             character_guid: row.character_guid,
-            owner_identity: row.owner_identity,
+            owner_identity: crate::tables::RETIRED_OWNER_IDENTITY,
             spell_id: row.spell_id,
             inactive: false,
         }
