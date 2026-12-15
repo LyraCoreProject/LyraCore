@@ -10,6 +10,7 @@ scenarios = ["guild_petitions"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/tests/conformance/tier1.rs", function = "guild_petitions_matches_its_golden_trace", rung = "durable_module" },
     { path = "module/src/items/guids.rs", function = "a_new_guild_charter_create_uses_the_ordinary_item_high_word", rung = "unit" },
     { path = "module/src/guild/petition.rs", function = "offer_target_reports_standing_even_without_a_charter", rung = "unit" },
     { path = "module/src/native/debug/projection.rs", function = "fresh_charter_projection_replays_the_petition_number_on_the_charter_only", rung = "unit" },
@@ -26,9 +27,3 @@ status = "verified"
 date = "2026-12-14"
 checked_by = "benilla-re client reverse engineering"
 evidence = "benilla-re 1a97971 (WoW.exe 5875): no send site in tables/opcode_sends.tsv for MSG_DELETE_GUILD_CHARTER (https://samwhosung.github.io/benilla-re/op/0x2c0.html)."
-
-[[known_gaps]]
-description = "Not yet compared field by field with guild_petitions; the implementer measures it with tier 1."
-path = "module/src/native/petition.rs"
-symbol = "receive"
-evidence = "guild_petitions step turn_in; vmangos d9173eca src/game/Handlers/PetitionsHandler.cpp:400 WorldSession::HandleTurnInPetitionOpcode"
