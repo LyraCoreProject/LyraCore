@@ -17,6 +17,7 @@ os.chdir(ROOT)
 os.environ["TMPDIR"] = str(ROOT)
 sys.path[:0] = [str(SAMPLE), str(TOOLS), str(ROOT)]
 
+import pack_check
 import measure
 import adapter
 import limits
@@ -139,7 +140,7 @@ def stage(run, sha):
     build = build.replace('  if ! mkdir "$cache/$revision.attempt"; then',
                           '  if [[ ! -s $CENSUS_WASM ]] && ! mkdir "$cache/$revision.attempt"; then')
     (run / "transport.sh").write_text(
-        'export OBJECT_PACKETS="$out"\n' + build + "\n" + transport[transport.index("admit_comparison()"):]
+        'export OBJECT_PACKETS="$out" CENSUS_CAPTURE="$out"\n' + build + "\n" + transport[transport.index("admit_comparison()"):]
     )
     measure.prepare(keys)
     test = core / "module/tests/conformance/tier1.rs"
@@ -174,6 +175,7 @@ def stage(run, sha):
         wire_client::runner::MultiTransport::send(&mut transport, actor, 0xfc, &[])?;
     }
 """ + verify
+    src = pack_check.prepare(run, sha, keys, src)
     test.write_text(src.replace(single, setup + single).replace(multi, group + multi, 1))
     remote = run / "bin/argus-tier1.remote.sh"
     subprocess.run(["bash", "-n", remote], check=True)
@@ -222,6 +224,12 @@ def summarize(run, sha):
             result = run / "results" / (case.stem + ".json")
             if not result.exists():
                 missing.append(case.stem)
+                continue
+            check = run / "core/census-input" / f"{case.stem}.check"
+            readback = run / "results" / f"{case.stem}.readback"
+            expected = {t: len(ids) for t, (_, ids) in json.loads(check.read_bytes()).items()}
+            if not readback.exists() or dict(json.loads(readback.read_bytes())) != expected:
+                missing.append(readback.name)
                 continue
             data = json.loads(result.read_bytes())
             row, = data["scenarios"]
