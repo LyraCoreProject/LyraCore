@@ -89,7 +89,8 @@ pub(crate) use control::{
     is_non_melee_spell_casting, is_rooted, is_self_movement_suppressed, is_stunned,
     mechanic_resistance_bp, prevents_fleeing, prevents_fleeing_aura, prevents_fleeing_effect,
     pushback_on_damage, record_channel_origin, refuses_helpful_spell, release_generic_launch,
-    remove_auras_on_death, reveal_on_spell_hit, spell_control, spell_is_harmful, successful_feign,
+    remove_auras_on_death, remove_feign_death, reveal_on_spell_hit, spell_control,
+    spell_is_harmful, successful_feign,
 };
 pub(crate) use control::{
     breaks_on_damage, breaks_on_shapeshift, cannot_react_or_lost_control, holds_stun_aura,
