@@ -68,6 +68,22 @@ fn local_mesh(ctx: &ReducerContext, map: u32, center: Point, radius: f32) -> Opt
     None
 }
 
+/// PathInfo::calculate takes a shortcut without a mesh or either endpoint
+/// polygon. Older grid-only imports have no polygon index to consult, so
+/// keep their ordinary grid search whenever navigation data is loaded.
+pub(crate) fn point_path_available(ctx: &ReducerContext, map: u32, from: Point, to: Point) -> bool {
+    if !nav_enabled(ctx) {
+        return false;
+    }
+    let Some(start) = local_mesh(ctx, map, from, 0.0) else {
+        return geometry_generation::active(ctx, GeometryKind::Navigation, map).is_some()
+            || coverage_generation(ctx, map).is_some()
+            || ctx.db.game_nav_chunk().iter().any(|row| row.map_id == map);
+    };
+    nearest(&start, from).is_some()
+        && local_mesh(ctx, map, to, 0.0).is_some_and(|end| nearest(&end, to).is_some())
+}
+
 /// Map::GetWalkHitPosition casts from the leader's nearest polygon, then checks
 /// dynamic obstacles a yard above each crossing of the straight path.
 pub(crate) fn walk_hit(

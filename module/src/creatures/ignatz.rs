@@ -209,7 +209,16 @@ pub(crate) fn accept(ctx: &ReducerContext, actor: u64, player: u64, entry: u32, 
     let _ = apply_relay_npc_flags(ctx, actor, u32::MAX, RelayFlagOperation::Remove);
     escorts.insert(IgnatzEscort {
         scheduled_id: 0,
-        scheduled_at: schedule(ctx, if entry == tapoke::ENTRY { 750 } else { 1000 }),
+        scheduled_at: schedule(
+            ctx,
+            if volcor::running(entry, quest) {
+                1
+            } else if entry == tapoke::ENTRY {
+                750
+            } else {
+                1000
+            },
+        ),
         actor,
         life,
         player,
@@ -349,7 +358,14 @@ fn party_in_range(ctx: &ReducerContext, unit: &WorldEntity, player: u64) -> Opti
 }
 
 pub(super) fn disappear(ctx: &ReducerContext, actor: u64) {
-    super::despawn_creature_entity(ctx, actor);
+    // DisappearAndDie destroys the visible creature before removing its
+    // auras. Cleanup must not reintroduce a transformed creature.
+    crate::pass::run(ctx, || {
+        let previous = crate::pass::with_open(|pass| pass.disappearing.replace(actor)).flatten();
+        crate::aoi::remove_subject(ctx, crate::aoi::WORLD_ENTITY, actor);
+        super::despawn_creature_entity(ctx, actor);
+        crate::pass::with_open(|pass| pass.disappearing = previous);
+    });
     let spawns = ctx.db.game_creature_spawn();
     if let Some(mut spawn) = spawns.guid().find(actor) {
         spawn.respawn_at = crate::time::now(ctx)
@@ -614,6 +630,36 @@ fn end_escort(ctx: &ReducerContext, unit: &WorldEntity) {
     disappear(ctx, unit.guid);
 }
 
+fn escort_busy(ctx: &ReducerContext, unit: &WorldEntity) -> bool {
+    unit.in_combat()
+        || crate::combat::is_engaged(ctx, unit.guid)
+        || eventai::movement::returning_home(ctx, unit.guid)
+}
+
+fn update_escort(
+    ctx: &ReducerContext,
+    unit: &WorldEntity,
+    row: &mut IgnatzEscort,
+    path: Route,
+    delta: u64,
+    fighting: bool,
+) -> Option<u64> {
+    let pause = match unit.entry {
+        _ if row.quest == jail_break::QUEST => jail_break::pause(ctx, unit, row),
+        breen::ENTRY => breen::update(ctx, unit, row, delta),
+        melizza::ENTRY => melizza::pause(ctx, unit, row, delta),
+        volcor::ENTRY => volcor::pause(ctx, unit, row, delta),
+        tapoke::ENTRY => tapoke::pause(ctx, unit, row, delta),
+        _ => grark::pause(ctx, unit, row, delta),
+    };
+    Some(match pause {
+        grark::Pause::Finished => return None,
+        grark::Pause::Wait(delay) => delay,
+        grark::Pause::Walking if fighting => super::SLICED_TICK_MICROS as u64 / 1000,
+        grark::Pause::Walking => advance(ctx, unit, row, path, delta),
+    })
+}
+
 #[reducer]
 pub fn advance_ignatz(ctx: &ReducerContext, row: IgnatzEscort) {
     let escorts = ctx.db.game_ignatz_escort();
@@ -636,7 +682,7 @@ pub fn advance_ignatz(ctx: &ReducerContext, row: IgnatzEscort) {
     let now = crate::time::now_ms(ctx);
     let delta = now.saturating_sub(row.last_ms);
     row.last_ms = now;
-    let fighting = unit.in_combat() || eventai::movement::returning_home(ctx, row.actor);
+    let fighting = escort_busy(ctx, &unit);
     let check_range = !(fighting
         || unit.entry == YEHKINYA
         || matches!(unit.entry, jail_break::DUGHAL | jail_break::TOBIAS)
@@ -662,20 +708,30 @@ pub fn advance_ignatz(ctx: &ReducerContext, row: IgnatzEscort) {
     if unit.entry == daphne::ENTRY && unit.in_combat() {
         daphne::shoot(ctx, &unit);
     }
-    let pause = match unit.entry {
-        _ if row.quest == jail_break::QUEST => jail_break::pause(ctx, &unit, &mut row),
-        breen::ENTRY => breen::update(ctx, &unit, &mut row, delta),
-        melizza::ENTRY => melizza::pause(ctx, &unit, &mut row, delta),
-        volcor::ENTRY => volcor::pause(ctx, &unit, &mut row, delta),
-        tapoke::ENTRY => tapoke::pause(ctx, &unit, &mut row, delta),
-        _ => grark::pause(ctx, &unit, &mut row, delta),
+    let point = row.next;
+    let Some(mut delay) = update_escort(ctx, &unit, &mut row, path, delta, fighting) else {
+        return;
     };
-    let delay = match pause {
-        grark::Pause::Finished => return,
-        grark::Pause::Wait(delay) => delay,
-        grark::Pause::Walking if fighting => 1000,
-        grark::Pause::Walking => advance(ctx, &unit, &mut row, path, delta),
-    };
+    // Unit::Update delivers MovementInform before Creature::Update calls
+    // UpdateAI. A zero-wait waypoint sets a 1 ms timer consumed in this
+    // same update. Recheck combat and scripted pauses after the callback.
+    if row.next != point && delay == 1 && usize::from(row.next) < path.len() {
+        let Some(current) = ctx
+            .db
+            .game_world_entity()
+            .guid()
+            .find(row.actor)
+            .filter(|u| !u.dead)
+        else {
+            return;
+        };
+        let Some(next) =
+            update_escort(ctx, &current, &mut row, path, 1, escort_busy(ctx, &current))
+        else {
+            return;
+        };
+        delay = next;
+    }
     if finished(path, row.next, row.elapsed_ms) {
         end_escort(ctx, &unit);
         return;
