@@ -2232,7 +2232,10 @@ fn crimson_snake_adds_the_minion_point_at_launch_and_logs_the_spawned_pet() {
     ))[0];
     let mut target = 64u16.to_le_bytes().to_vec();
     for axis in ["x", "y", "z"] {
-        target.extend(at[axis].parse::<f32>().unwrap().to_le_bytes());
+        let value = at[axis].parse::<f32>().unwrap();
+        // No map geometry or display metadata in this fixture. The collision path
+        // ends one default collision height above the caster.
+        target.extend((if axis == "z" { value + 2.0 } else { value }).to_le_bytes());
     }
     let start = request(&mut connection, 0xab, use_item_frame(23, 0));
     assert!(
@@ -2243,7 +2246,7 @@ fn crimson_snake_adds_the_minion_point_at_launch_and_logs_the_spawned_pet() {
     );
     advance(&shard, 100);
     let packets = super::buy_in_slot::delivered_while(&mut connection, start, |p| {
-        !p.iter().any(|(op, _)| *op == 588)
+        !p.iter().any(|(op, _)| *op == 766)
     });
     assert_item_launch(&packets, item, guid, spell);
     assert!(
@@ -2257,6 +2260,20 @@ fn crimson_snake_adds_the_minion_point_at_launch_and_logs_the_spawned_pet() {
     ));
     assert_eq!(pets.len(), 1);
     let pet = pets[0]["guid"].parse().unwrap();
+    let position = &shard.query_rows(&format!(
+        "SELECT x,y FROM game_world_entity WHERE guid = {pet}"
+    ))[0];
+    let offset =
+        |key: &str| position[key].parse::<f32>().unwrap() - at[key].parse::<f32>().unwrap();
+    assert!(offset("x").hypot(offset("y")) > 2.0);
+    let order: Vec<_> = packets
+        .iter()
+        .filter(|p| matches!(p.0, 221 | 588 | 766))
+        .map(|p| p.0)
+        .collect();
+    assert_eq!(order, [221, 588, 766], "{packets:?}");
+    let speed = &packets.iter().find(|p| p.0 == 766).unwrap().1;
+    assert!(speed.ends_with(&7f32.to_le_bytes()));
     assert!(
         packets.contains(&(
             588,
