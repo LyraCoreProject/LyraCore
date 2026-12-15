@@ -2893,3 +2893,9 @@ description = "A stat change can leave derived values stale on the client. Agili
 path = "module/src/modifiers/stats.rs"
 symbol = "moves_sheet"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Entities/StatSystem.cpp"
+
+[[known_gaps]]
+description = "Target Dummy sets player control before its spawn spell, allowing the initial taunt to leave the in-combat flag set. The summon callback should set the final flags after AI initialization."
+path = "module/src/creatures/guardian_scripts.rs"
+symbol = "summoned"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp"
