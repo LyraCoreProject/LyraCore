@@ -194,7 +194,17 @@ fn apply_sessionless_group_action(ctx: &ReducerContext, actor_guid: u64, action:
         }
         return;
     }
-    let result = apply_action(ctx, Plane::Shard, actor_guid, action).and_then(|()| {
+    // A companion can consent after receiving the invitation. Retry only
+    // this inviter's pending request, never one sent by another player.
+    let pending = matches!(action, GroupAction::Invite(target) if ctx.db
+        .game_group_invite().by_target().filter(target)
+        .any(|invite| invite.inviter_guid == actor_guid));
+    let result = if pending {
+        Ok(())
+    } else {
+        apply_action(ctx, Plane::Shard, actor_guid, action)
+    }
+    .and_then(|()| {
         if let GroupAction::Invite(target_guid) = action {
             answer_sessionless_invite(ctx, target_guid)
         } else {
@@ -1475,6 +1485,9 @@ fn uninvite_on(
         return Err(GroupRefusal::NotLeader.into());
     }
     let Some(target) = memberships(ctx, target_guid).find(|row| row.group_id == m.group_id) else {
+        // A dangling membership is an invariant failure even on the
+        // pending-invitation path.
+        checked_group_membership(ctx, target_guid)?;
         let invites = ctx.db.game_group_invite();
         let invite = invites
             .by_target()
