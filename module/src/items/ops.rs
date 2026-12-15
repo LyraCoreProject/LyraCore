@@ -138,25 +138,31 @@ pub(crate) fn grant_starter_item(ctx: &ReducerContext, owner_guid: u64) -> Resul
         .find(owner_guid)
         .map(|c| packed_race_class_id(c.race, c.class) as u16)
         .unwrap_or(0);
-    // An outfit row carries no count, so a createinfo row for the same item supplies its stack.
-    let mut outfit: Vec<(u32, u32)> = Vec::new();
-    for row in ctx.db.game_start_item().by_race_class().filter(&race_class) {
-        match outfit
-            .iter_mut()
-            .find(|(entry, _)| *entry == row.item_entry)
-        {
-            Some((_, count)) => *count = (*count).max(row.count),
-            None => outfit.push((row.item_entry, row.count.max(1))),
-        }
+    // ObjectMgr appends playercreateinfo_item in query order. The importer
+    // numbers those rows consecutively. A DBC-only World has no SQL list.
+    use lyracore_package_delta::ids::CREATEINFO_START_ITEM_ID_FLOOR;
+    let mut outfit: Vec<_> = ctx
+        .db
+        .game_start_item()
+        .by_race_class()
+        .filter(race_class)
+        .collect();
+    if outfit
+        .iter()
+        .any(|row| row.id >= CREATEINFO_START_ITEM_ID_FLOOR)
+    {
+        outfit.retain(|row| row.id >= CREATEINFO_START_ITEM_ID_FLOOR);
     }
+    outfit.sort_unstable_by_key(|row| row.id);
     if !outfit.is_empty() {
         let mut occupied: std::collections::HashSet<u8> = std::collections::HashSet::new();
-        for (entry, count) in outfit {
+        for row in outfit {
+            let entry = row.item_entry;
             let Some(tmpl) = ctx.db.game_item_template().entry().find(entry) else {
                 continue;
             };
             let mut granted = false;
-            let mut remaining = count;
+            let mut remaining = row.count.max(1);
             while remaining > 0 {
                 let equip = if tmpl.inventory_type == super::rules::invtype::BAG {
                     super::inventory::starter_bag_slot(ctx, owner_guid, &tmpl)
