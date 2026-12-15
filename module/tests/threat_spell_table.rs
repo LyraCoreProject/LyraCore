@@ -336,6 +336,9 @@ fn a_paladins_heal_adds_a_quarter_threat_split_among_the_creatures_fighting_its_
     let healing = Healing::stage("threat-table-paladin-heal");
     let shard = &healing.shard;
     spell(shard, FIXTURE_HOLY_LIGHT, "Fixture Holy Light", false);
+    shard.assert_sql(&format!(
+        "UPDATE game_spell SET gcd_ms = 0 WHERE spell_id = {FIXTURE_HOLY_LIGHT}"
+    ));
     effect(
         shard,
         FIXTURE_HOLY_LIGHT,
@@ -349,6 +352,18 @@ fn a_paladins_heal_adds_a_quarter_threat_split_among_the_creatures_fighting_its_
     cast(shard, PALADIN_GUID, FIXTURE_HOLY_LIGHT, PLAYER);
     let quarter_each = i64::from(FIXTURE_HEAL_POINTS) / 4 / 2;
     assert_eq!(healing.paladin_threat(), [Some(quarter_each); 2]);
+
+    // A second roll of 400 restores only 80. A third restores nothing.
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET health = 920 WHERE guid = {PLAYER}"
+    ));
+    for _ in 0..2 {
+        cast(shard, PALADIN_GUID, FIXTURE_HOLY_LIGHT, PLAYER);
+        assert_eq!(
+            healing.paladin_threat(),
+            [Some(quarter_each + 80 / 4 / 2); 2]
+        );
+    }
 }
 
 #[test]

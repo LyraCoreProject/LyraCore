@@ -4432,17 +4432,19 @@ fn apply_heal(
     if !triggered {
         crate::spell::proc::direct_heal(ctx, caster_guid, target_guid, hdr, crit, scaled);
     }
-    let healed = heal_unit(ctx, target_guid, scaled);
+    // Spell::DoAllEffectOnTarget procs and logs the roll. DealHeal returns
+    // only the health gained for threat, including zero on a full target.
+    let gain = heal_unit(ctx, target_guid, scaled);
     crate::threat::add_spell_heal_threat(
         ctx,
         caster_guid,
         target_guid,
-        healed,
+        gain,
         hdr.spell_id,
         crate::threat::HealDelivery::Direct,
     );
     EffectHit {
-        healed,
+        healed: scaled.max(0) as u32,
         crit,
         ..EffectHit::default()
     }
