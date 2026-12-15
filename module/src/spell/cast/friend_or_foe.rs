@@ -6,7 +6,7 @@ use crate::combat::Relation;
 use crate::{game_world_entity, SpellEffect, WorldEntity};
 
 // vmangos IsFriendlyTo: the reaction between the two units is friendly or better.
-fn is_friend(reaction: Relation) -> bool {
+pub(super) fn is_friend(reaction: Relation) -> bool {
     matches!(reaction, Relation::SelfUnit | Relation::Friendly)
 }
 

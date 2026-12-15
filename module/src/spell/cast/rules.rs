@@ -688,7 +688,7 @@ pub(super) fn aura_target(
         };
     };
     if flags & RANGED_BONUS != 0
-        && crate::combat::relation(ctx, caster, unit) == crate::combat::Relation::Friendly
+        && super::friend_or_foe::is_friend(crate::combat::relation(ctx, caster, unit))
     {
         return Err(CastGateRefusal::other(
             R::TargetFriendly,
