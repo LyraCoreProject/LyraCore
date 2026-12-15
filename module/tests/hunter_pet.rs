@@ -1336,7 +1336,7 @@ fn direct_transfer_saves_the_pet_and_ends_movement_sensitive_owner_auras_before_
     assert!(live_pet(&shard).is_none());
     assert!(armor().is_empty());
     shard.assert_call("import_character", &["731"]);
-    shard.assert_call("finish_transfer", &["731", &actor(0)]);
+    shard.assert_call("finish_transfer", &["731", &actor(HUNTER)]);
     shard.assert_call("gw_player_world_port", &[HUNTER, &actor(HUNTER)]);
     assert!(pet_buff_expiry(&shard).is_some());
 }

@@ -221,6 +221,7 @@ fn event_recovery_waits_for_the_last_self_aura() {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn logout_discards_global_and_held_recovery_but_a_loaded_aura_starts_its_timer_on_removal() {
     let shard = fixture("event-recovery-logout", 0, 0, 0);
+    shard.assert_call("install_guid_range", &["0"]);
     stage_frost_armor(&shard, 1500, 133);
     shard.assert_sql(
         "UPDATE game_spell SET attributes = 33554432, cooldown_ms = 30000 WHERE spell_id = 168",
@@ -246,6 +247,9 @@ fn logout_discards_global_and_held_recovery_but_a_loaded_aura_starts_its_timer_o
         &["1", &key, r#"{"__identity__":"0x1"}"#],
     );
     shard.assert_call("gw_player_login", &["1", ACTOR]);
+    assert!(!shard
+        .query_rows("SELECT id FROM game_aura WHERE target_guid = 1 AND spell_id = 168")
+        .is_empty());
     assert!(timers().is_empty());
     shard.assert_call("gw_cancel_aura", &[ACTOR, FROST_ARMOR]);
     let active = shard
