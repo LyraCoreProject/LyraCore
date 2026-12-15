@@ -2050,9 +2050,7 @@ fn check_key_opening(name: &str, spell: u32, entry: u32, lock: u32, key: u32, ki
         "game_spell",
         &[
             ("spell_id", &spell),
-            ("name", &"Locked object"),
-            ("money_min", &1),
-            ("money_max", &1),
+            ("name", &"Opening"),
             ("cast_time_ms", &5000),
             ("required_targets", &0x4000u32),
             ("allowed_targets", &0x5810u32),

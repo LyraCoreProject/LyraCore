@@ -1137,6 +1137,9 @@ fn picking_a_lockbox_opens_it_for_good_and_raises_lockpicking() {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn picking_a_chest_opens_its_loot_window_without_a_second_use() {
     let mut stage = stage("item-loot-pick-chest");
+    stage
+        .shard
+        .assert_call("debug_start_virtual_clock", &[VIRTUAL_START_MICROS]);
     stage.lockbox(90);
     let chest = stage.spawn_chest(
         COIN_CHEST,
@@ -1151,6 +1154,11 @@ fn picking_a_chest_opens_its_loot_window_without_a_second_use() {
             gameobject: Guid::new(wire_guid(chest)),
         },
     ));
+    // Pick Lock takes 200 ms. The fourth scheduler tick opens the window.
+    stage.shard.assert_call("debug_advance_roll_batch", &["3"]);
+    assert_eq!(stage.open_loot(), "0");
+    stage.shard.assert_call("debug_advance_roll_batch", &["1"]);
+    let packets = stage.until_window(packets, chest);
     let picked = window(&packets, chest);
     assert_eq!(picked[8], 2);
     assert_eq!(window_money(&picked), CHEST_COPPER);
@@ -1450,11 +1458,15 @@ fn a_scarlet_cannon_activates_its_own_temporary_ball_on_unlock() {
         },
     ));
     let balls = "SELECT guid, respawn_at_micros FROM game_gameobject WHERE template_entry = 176211";
+    stage.shard.assert_call("debug_advance_roll_batch", &["3"]);
+    assert!(stage.shard.query_rows(balls).is_empty());
+    stage.shard.assert_call("debug_advance_roll_batch", &["1"]);
+    let unlocked_at = VIRTUAL_START_MICROS.parse::<u64>().unwrap() + 200_000;
     let rows = stage.shard.query_rows(balls);
     assert_eq!(rows.len(), 1);
     assert_eq!(
         rows[0]["respawn_at_micros"].parse::<u64>().unwrap(),
-        VIRTUAL_START_MICROS.parse::<u64>().unwrap() + 1_000_000
+        unlocked_at + 1_000_000
     );
     assert_eq!(stage.shard.query_rows(&format!(
         "SELECT id FROM game_aura WHERE target_guid = {} AND spell_id = {PREVENT_FLEEING_SELF}", stage.character
