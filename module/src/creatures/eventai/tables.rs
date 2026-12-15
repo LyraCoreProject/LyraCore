@@ -94,6 +94,9 @@ pub struct CreatureAiSpellMetadata {
     // batches triggered and creature casts (Spirit Heal).
     #[default(0u8)]
     pub effect_delay: u8,
+    // SetTargetMap may select a caster source after the explicit unit effect.
+    #[default(false)]
+    pub later_source: bool,
 }
 
 #[table(
