@@ -627,6 +627,67 @@ fn guild_note_errors_use_the_normalized_target_and_ignore_empty_names() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn bind_sight_can_return_to_the_body_and_resume_the_same_unit() {
+    let (shard, mut connection, guid, npc) = buy_in_slot::stage("camera-bound");
+    check_camera_switch(&shard, &mut connection, guid, npc);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_ground_far_sight_guid_resolves_as_a_dynamic_object() {
+    use lyracore_shared::guid::{compose, DYNAMIC_OBJECT};
+    let (shard, mut connection, guid, _) = buy_in_slot::stage("camera-ground");
+    let focus = compose(DYNAMIC_OBJECT, 71);
+    let body = &shard.query_rows(&format!(
+        "SELECT map_id, instance_id FROM game_world_entity WHERE guid = {guid}"
+    ))[0];
+    let map = body["map_id"].parse::<u32>().unwrap();
+    let instance = body["instance_id"].parse::<u64>().unwrap();
+    shard.insert_row(
+        "game_dynamic_object",
+        &[
+            ("guid", &focus),
+            ("caster_guid", &guid),
+            ("map_id", &map),
+            ("instance_id", &instance),
+            ("spell_id", &6196u32),
+            ("cell", &lyracore_shared::spatial::cell_id_at(0., 0.)),
+        ],
+    );
+    check_camera_switch(&shard, &mut connection, guid, focus);
+}
+
+fn check_camera_switch(
+    shard: &Standalone,
+    connection: &mut ReducerConnection,
+    guid: u64,
+    focus: u64,
+) {
+    shard.assert_sql(&format!(
+        "UPDATE game_aoi_viewer SET focus = {focus}, remote = true WHERE guid = {guid}"
+    ));
+    for operation in [0u8, 1] {
+        buy_in_slot::request(connection, 0x27a, vec![operation]);
+        let row = &shard.query_rows(&format!(
+            "SELECT focus, remote, cell FROM game_aoi_viewer WHERE guid = {guid}"
+        ))[0];
+        assert_eq!(row["focus"], focus.to_string());
+        assert_eq!(row["remote"], (operation == 1).to_string());
+        let (table, target) = if operation == 0 {
+            ("game_world_entity", guid)
+        } else if lyracore_shared::guid::high(focus) == lyracore_shared::guid::DYNAMIC_OBJECT {
+            ("game_dynamic_object", focus)
+        } else {
+            ("game_world_entity", focus)
+        };
+        let expected =
+            &shard.query_rows(&format!("SELECT cell FROM {table} WHERE guid = {target}"))[0];
+        assert_eq!(row["cell"], expected["cell"]);
+    }
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn guild_windows_require_a_nearby_vendor_out_of_combat() {
     use buy_in_slot::{request, stage};
     use lyracore_shared::constants::{npc_flags, unit_flags};
