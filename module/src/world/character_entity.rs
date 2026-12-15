@@ -145,9 +145,7 @@ pub(crate) fn restore_vitals(ctx: &ReducerContext, character: &Character) {
         entity = entity.update(ctx);
     }
     // vmangos regenerates on a Character's first update in the world.
-    if entity.regeneration_pending {
-        crate::combat::regenerate_at_once(ctx, &entity);
-    }
+    crate::combat::regenerate_at_once(ctx, &entity);
 }
 
 #[cfg(test)]

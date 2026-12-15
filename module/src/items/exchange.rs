@@ -24,6 +24,7 @@ pub(crate) fn exchange_items(
     for &(entry, count) in consumed {
         plan.consume_untraded(ctx, entry, count)?;
     }
+    let mut receipts = Vec::with_capacity(granted.len());
     for &(entry, count) in granted {
         let template = ctx
             .db
@@ -31,9 +32,31 @@ pub(crate) fn exchange_items(
             .entry()
             .find(entry)
             .ok_or_else(|| format!("no such item {entry}"))?;
-        plan.grant(ctx, &template, count.max(1), false, None)?;
+        let count = count.max(1);
+        let last = plan
+            .plan_grant(
+                &template,
+                count,
+                false,
+                None,
+                || select_property(ctx, &template),
+                |items, property| {
+                    placement_in(ctx, character_guid, items, &template, Some(property))
+                },
+            )?
+            .expect("a nonempty grant has a destination");
+        // SendNewItem describes the final destination of the whole grant,
+        // even if it filled several stacks or a later grant adds to it.
+        receipts.push((plan.items[last].clone(), count));
     }
-    plan.commit_planned(ctx, Some(push), false, None, before_write)
+    plan.commit_planned(ctx, None, false, None, || {
+        before_write();
+        if push.quest_toast {
+            crate::native::inventory::exchange_progress(ctx, character_guid, &receipts);
+        }
+    })?;
+    crate::native::inventory::exchange_receipts(ctx, character_guid, &receipts, push);
+    Ok(())
 }
 
 pub(super) fn consume_item_stacks(
@@ -228,6 +251,7 @@ impl ItemStoragePlan {
             || select_property(ctx, template),
             |items, property| placement_in(ctx, character_guid, items, template, Some(property)),
         )
+        .map(|_| ())
     }
 
     /// Spell::DoCreateItem rolls independently of CheckItems. Only the part of
@@ -288,6 +312,7 @@ impl ItemStoragePlan {
             || Ok(property),
             |_, _| placement,
         )
+        .map(|_| ())
     }
 
     /// vmangos `Player::CanStoreNewItem`: whether `count` new items fit, drawing no Random Property.
@@ -655,9 +680,9 @@ impl ItemStoragePlan {
         preselected_property: Option<u32>,
         mut property: impl FnMut() -> Result<u32, String>,
         placement: impl FnOnce(&[ItemInstance], u32) -> Placement,
-    ) -> Result<(), ActionRefusal> {
+    ) -> Result<Option<usize>, ActionRefusal> {
         if count == 0 {
-            return Ok(());
+            return Ok(None);
         }
         self.check_limit(template, count)?;
         let max_stack = template.max_stack.max(1);
@@ -695,7 +720,7 @@ impl ItemStoragePlan {
             count -= add;
             if count == 0 {
                 *self.merged.entry(index).or_default() += 1;
-                break;
+                return Ok(Some(index));
             }
         }
         for (slot, random_property_id) in slots.into_iter().zip(properties) {
@@ -703,7 +728,7 @@ impl ItemStoragePlan {
             self.add_stack(template, slot, take, random_property_id, soulbound);
             count -= take;
         }
-        Ok(())
+        Ok(self.items.len().checked_sub(1))
     }
 
     pub(crate) fn check_trade_offers(&self, ctx: &ReducerContext) -> Result<(), ActionRefusal> {
@@ -937,6 +962,7 @@ mod tests {
             || Ok(0),
             |items, property| no_bags(items, template, property),
         )
+        .map(|_| ())
     }
 
     fn no_bags(items: &[ItemInstance], template: &ItemTemplate, property: u32) -> Placement {

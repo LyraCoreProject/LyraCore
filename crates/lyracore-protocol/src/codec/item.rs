@@ -115,6 +115,7 @@ pub struct ItemInstanceView {
     pub slot: u8,
     pub bank_position: u8,
     pub stack_count: u32,
+    pub duration_secs: u32,
     pub durability: u32,
     pub max_durability: u32,
     pub container_slots: u8,
@@ -749,6 +750,9 @@ pub fn build_item_create_object(inst: &ItemInstanceView) -> ObjectCreate {
         .set_u32(idx::ITEM_SPELL_CHARGES, inst.spell_charges[0] as u32)
         .set_u32(idx::ITEM_TEXT_ID, inst.item_text_id)
         .set_u32(idx::ITEM_ENCHANTMENT, inst.enchantment);
+    if inst.duration_secs != 0 {
+        fields.set_u32(idx::ITEM_DURATION, inst.duration_secs);
+    }
     let contained = inst.contained_guid.unwrap_or(inst.owner_guid);
     if contained != 0 {
         fields.set_u64(idx::ITEM_CONTAINED, contained);

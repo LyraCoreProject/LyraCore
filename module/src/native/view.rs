@@ -142,6 +142,16 @@ impl VisiblePlayerFlags {
     }
 }
 
+// Player::InitStatsForLevel and GiveLevel publish the World XP row even
+// at level 60. Progression uses zero as its separate stop condition.
+pub(super) fn next_level_xp(e: &WorldEntity) -> u32 {
+    if e.is_player() && e.level == crate::xp::LEVEL_CAP {
+        217_400
+    } else {
+        e.next_level_xp
+    }
+}
+
 pub(super) fn entity(ctx: &ReducerContext, e: &WorldEntity) -> codec::EntityView {
     let character = crate::helpers::character_by_guid(ctx, e.guid);
     let (main_hand_swing_ms, off_hand_swing_ms) = crate::combat::visible_swing_times(ctx, e);
@@ -220,7 +230,7 @@ pub(super) fn entity(ctx: &ReducerContext, e: &WorldEntity) -> codec::EntityView
         player_flags: player_flags(ctx, e),
         xp: e.xp,
         rested_xp: character.as_ref().map_or(0, |c| c.rested_xp),
-        next_level_xp: e.next_level_xp,
+        next_level_xp: next_level_xp(e),
         money: e.money,
         unit_bytes_1: e.unit_bytes_1 | fields.bytes,
         unit_bytes_2: e.unit_bytes_2,
@@ -300,6 +310,7 @@ pub(super) fn item(ctx: &ReducerContext, item: &crate::ItemInstance) -> codec::I
         slot: item.slot,
         bank_position: item.bank_position,
         stack_count: item.stack_count,
+        duration_secs: crate::items::lifetime::seconds(ctx, item.guid).unwrap_or(0),
         durability: item.durability,
         random_property_id: item.random_property_id,
         item_text_id: item.item_text_id,

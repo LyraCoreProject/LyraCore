@@ -84,7 +84,6 @@ enum Subject {
         create: codec::ObjectCreate,
         always_known: bool,
         quest_object_entry: Option<u32>,
-        follow_up: Option<(u16, Vec<u8>)>,
     },
 }
 
@@ -184,7 +183,6 @@ impl Shown {
                         lyracore_shared::constants::go_type::ELEVATOR
                             | lyracore_shared::constants::go_type::MO_TRANSPORT
                     ),
-                    follow_up: Some(codec::build_gameobject_rotation_values(&view)),
                     create,
                 }
             }
@@ -218,7 +216,6 @@ impl Shown {
                 create: super::transport::create(ctx, guid)?,
                 always_known: true,
                 quest_object_entry: None,
-                follow_up: None,
             },
             _ => return Err("unknown AOI layer".into()),
         };
@@ -355,11 +352,7 @@ impl Shown {
                     super::quest::show_party_log(ctx, unit.entity.guid, viewer);
                 }
             }
-            Subject::Object { follow_up, .. } => {
-                if let Some((opcode, body)) = follow_up {
-                    super::send_raw(ctx, connection, *opcode, body.clone(), false);
-                }
-            }
+            Subject::Object { .. } => {}
         }
         Ok(())
     }
@@ -371,7 +364,6 @@ impl Subject {
             create,
             always_known: false,
             quest_object_entry: None,
-            follow_up: None,
         }
     }
 
@@ -829,11 +821,13 @@ pub(crate) fn entity_changed(ctx: &ReducerContext, old: &WorldEntity, new: &Worl
         }
         if super::has_world_session(ctx, new.guid) {
             let mut private = Vec::new();
-            if old.xp != new.xp || old.next_level_xp != new.next_level_xp {
+            let threshold = super::view::next_level_xp(new);
+            let changed = super::view::next_level_xp(old) != threshold;
+            if old.xp != new.xp || changed {
                 private.push(codec::build_player_xp_values(
                     new.guid,
                     (old.xp != new.xp).then_some(new.xp),
-                    (old.next_level_xp != new.next_level_xp).then_some(new.next_level_xp),
+                    changed.then_some(threshold),
                 ));
             }
             if old.money != new.money {
@@ -844,7 +838,7 @@ pub(crate) fn entity_changed(ctx: &ReducerContext, old: &WorldEntity, new: &Worl
                 });
             }
             for (opcode, body) in private {
-                super::send_raw_to_character(ctx, new.guid, opcode, body);
+                super::quest::player_values(ctx, new.guid, opcode, body);
             }
             if old.money != new.money {
                 super::quest::money_changed(ctx, new.guid, old.money, new.money);
