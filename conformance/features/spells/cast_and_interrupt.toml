@@ -2452,12 +2452,7 @@ path = "module/tests/conformance/cast_rules.rs"
 function = "family_and_aura_target_refusals_leave_no_launch_or_aura"
 rung = "durable_module"
 
-[[known_gaps]]
-description = "Frozen 1263a9aef refused Great Rage 6613 from potion 5633 with inventory reason 10 because cast_first_item_spell required mana for all Energize effects. Verify the power-specific check from 86c654d2c with the World potion on a warrior in combat."
-path = "module/src/items/ops.rs"
-symbol = "cast_first_item_spell"
-evidence = "https://github.com/vmangos/core/blob/d9173eca/src/game/Spells/Spell.cpp#L7157-L7175"
-
+# 7185c065c passed 114/114 including the World Great Rage potion fixture.
 [[tests]]
 path = "module/tests/spell_flight.rs"
 function = "a_travelling_spells_slow_lands_with_its_damage_not_at_launch"
@@ -2486,4 +2481,34 @@ rung = "durable_module"
 [[tests]]
 path = "module/tests/conformance/cast_rules.rs"
 function = "stoneclaw_names_the_summon_point_and_pulses_on_the_first_update"
+rung = "durable_module"
+
+[[tests]]
+path = "crates/lyracore-protocol/src/codec/combat.rs"
+function = "spell_log_miss_writes_one_full_count_and_keeps_each_targets_reason"
+rung = "codec"
+
+[[tests]]
+path = "module/src/native/spell.rs"
+function = "an_invisible_cast_reports_only_a_nonempty_list_of_pure_misses"
+rung = "unit"
+
+[[tests]]
+path = "module/tests/school_immunity.rs"
+function = "a_hidden_trigger_against_an_immune_wolf_reports_the_miss_to_its_caster"
+rung = "durable_module"
+
+[[tests]]
+path = "module/src/native/cast.rs"
+function = "equipment_arguments_follow_the_original_reason_even_for_passives"
+rung = "unit"
+
+[[tests]]
+path = "module/tests/conformance/cast_rules.rs"
+function = "missing_equipment_reports_the_class_and_subclass_for_each_hand"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/conformance/item_equip.rs"
+function = "a_consumable_rechecks_full_health_at_completion_and_keeps_its_last_charge"
 rung = "durable_module"

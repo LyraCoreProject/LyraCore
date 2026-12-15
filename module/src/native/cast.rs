@@ -72,7 +72,11 @@ fn reported_failure(
         code
     };
     let mut body = codec::build_cast_result_failed(spell, reason);
-    if let Some(value) = argument {
+    // Spell::SendCastResult selects arguments before substituting DONT_REPORT.
+    if let Some(h) = header.filter(|_| matches!(code, 0x19..=0x1b)) {
+        body.extend(h.equipped_item_class.to_le_bytes());
+        body.extend(h.equipped_item_subclass_mask.to_le_bytes());
+    } else if let Some(value) = argument {
         body.extend(value.to_le_bytes());
     }
     body
@@ -164,6 +168,8 @@ pub(super) fn cast_result(reason: CastRefusalReason) -> u8 {
         R::MainhandEmpty => 0x2D,
         R::EnchantError => 0x1C,
         R::TargetFriendly => 0x6B,
+        R::FullHealth => 1,
+        R::FullPower => 2,
         R::Pacified => code::PACIFIED,
         R::LevelTooLow => code::LEVEL_REQUIREMENT,
         R::TargetLevelTooLow => code::LOW_LEVEL,
@@ -774,6 +780,8 @@ mod tests {
             (R::MainhandEmpty, 0x2D),
             (R::EnchantError, 0x1C),
             (R::TargetFriendly, 0x6B),
+            (R::FullHealth, 1),
+            (R::FullPower, 2),
             (R::Pacified, 0x5A),
             (R::LevelTooLow, 0x29),
             (R::TargetLevelTooLow, 0x2b),
@@ -907,6 +915,29 @@ mod tests {
         };
         let go = short_go(1, 42, 0, &targets, None).unwrap();
         assert_eq!(&go.body[10..], &[0, 0, 16, 0, 0x81, 7, 0x40]);
+    }
+
+    #[test]
+    fn equipment_arguments_follow_the_original_reason_even_for_passives() {
+        let mut header = spell_with(0, false);
+        header.equipped_item_class = 2;
+        header.equipped_item_subclass_mask = 0;
+        assert_eq!(
+            reported_failure(133, Some(&header), 0x18, None),
+            [133, 0, 0, 0, 2, 0x18]
+        );
+        header.attributes |= crate::spell::SPELL_ATTR_PASSIVE;
+        for code in 0x19..=0x1b {
+            assert_eq!(
+                reported_failure(133, Some(&header), code, None),
+                [133, 0, 0, 0, 2, 0x17, 2, 0, 0, 0, 0, 0, 0, 0]
+            );
+        }
+        header.attributes_ex_2 |= 0x80;
+        assert_eq!(
+            reported_failure(133, Some(&header), 0x19, None),
+            [133, 0, 0, 0, 0]
+        );
     }
 
     #[test]

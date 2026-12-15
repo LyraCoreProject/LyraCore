@@ -2510,3 +2510,42 @@ fn an_equipped_minor_recombobulator_heals_the_user_after_equip_recovery() {
         "{packets:?}"
     );
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_consumable_rechecks_full_health_at_completion_and_keeps_its_last_charge() {
+    use lyracore_shared::spell::taxonomy::{E_HEAL, T_SELF};
+    let (shard, mut connection, guid, _) = fixture("item-full-at-completion");
+    // Sprouted Frond casts Lesser Heal. Hold the target below full until START.
+    shard.assert_sql(&format!("UPDATE game_item_template SET class = 0, max_stack = 1, spellid_1 = {USE}, spelltrigger_1 = 0, spellcharges_1 = -1, spellcategory_1 = 0 WHERE entry = {FIXTURE_JERKY}"));
+    shard.assert_sql(&format!(
+        "UPDATE game_spell SET cast_time_ms = 500 WHERE spell_id = {USE}"
+    ));
+    shard.assert_sql(&format!(
+        "UPDATE game_spell_effect SET kind = {E_HEAL}, target = {T_SELF} WHERE spell_id = {USE}"
+    ));
+    let item = grant(&shard, guid, FIXTURE_JERKY, 1, 23);
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET health = 10, max_health = 100 WHERE guid = {guid}"
+    ));
+    let start = request(&mut connection, 0xab, use_item_frame(23, 0));
+    assert!(start.iter().any(|(op, _)| *op == 305), "{start:?}");
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET health = 100 WHERE guid = {guid}"
+    ));
+    advance(&shard, 550);
+    let expected = (
+        304,
+        lyracore_protocol::codec::build_cast_result_failed(USE, 1),
+    );
+    let packets =
+        super::buy_in_slot::delivered_while(&mut connection, start, |p| !p.contains(&expected));
+    assert!(packets.contains(&expected), "{packets:?}");
+    assert!(!packets.iter().any(|(op, _)| *op == 306));
+    assert_eq!(
+        shard.query_rows(&format!(
+            "SELECT stack_count FROM game_item_instance WHERE guid = {item}"
+        ))[0]["stack_count"],
+        "1"
+    );
+}

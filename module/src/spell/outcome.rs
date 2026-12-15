@@ -162,6 +162,8 @@ cast_refusal_reasons! {
     MainhandEmpty = 117,
     EnchantError = 118,
     TargetFriendly = 119,
+    FullHealth = 120,
+    FullPower = 121,
 }
 
 impl CastRefusalReason {
