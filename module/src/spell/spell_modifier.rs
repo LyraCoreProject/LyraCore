@@ -123,14 +123,56 @@ pub(super) fn effect_points(
     e: &SpellEffect,
     points: i32,
 ) -> i32 {
-    let Some(owner) = owner_for_modifiers(ctx, caster, hdr) else {
-        return points;
-    };
-    let mut value = signed_modified_value(ctx, owner, 8, hdr, i64::from(points));
-    if let Some(op) = effect_operation(e.kind, e.p0) {
-        value = signed_modified_value(ctx, owner, op, hdr, value);
+    let mut value = i64::from(points);
+    if let Some(owner) = owner_for_modifiers(ctx, caster, hdr) {
+        value = signed_modified_value(ctx, owner, 8, hdr, value);
+        if let Some(op) = effect_operation(e.kind, e.p0) {
+            value = signed_modified_value(ctx, owner, op, hdr, value);
+        }
     }
-    value.clamp(i32::MIN as i64, i32::MAX as i64) as i32
+    let value = value.clamp(i32::MIN as i64, i32::MAX as i64) as i32;
+    // Keep fractional school damage through bonuses and the final damage roll.
+    if e.kind == super::E_DAMAGE {
+        return value;
+    }
+    scaled_effect(ctx, caster, hdr, e, value as f32) as i32
+}
+
+pub(super) fn scaled_effect(
+    ctx: &ReducerContext,
+    caster: u64,
+    hdr: &Spell,
+    e: &SpellEffect,
+    value: f32,
+) -> f32 {
+    use lyracore_shared::spell::taxonomy::{A_MOD_SPEED, E_KNOCK_BACK};
+    // SpellCaster.cpp:1215-1225. Weapon percentages live in p0, separate from points.
+    if hdr.attributes & SPELL_ATTR_SCALES_WITH_CREATURE_LEVEL != 0
+        && hdr.spell_level != 0
+        && e.kind != E_KNOCK_BACK
+        && !(e.kind == A_MOD_SPEED && e.p1 == 33)
+    {
+        if let Some(unit) = crate::pass::unit(ctx, caster) {
+            return scale_effect(value, unit.level, hdr.spell_level);
+        }
+    }
+    value
+}
+
+fn scale_effect(value: f32, level: u32, spell_level: u8) -> f32 {
+    // World 4641790 creature_classlevelstats.melee_damage for class 1, levels 1..63.
+    // ObjectMgr.cpp:2303-2317 caps the lookup at the last row.
+    const POWER: [f32; 63] = [
+        1.57945, 2.31493, 3.25816, 4.50155, 6.0127, 8.00805, 10.3671, 12.0481, 13.8113, 15.2392,
+        17.199, 19.6717, 21.4254, 23.6166, 25.7096, 27.1742, 29.1278, 30.5059, 32.3644, 34.2057,
+        35.4908, 37.1973, 38.4533, 40.1049, 41.657, 42.9703, 44.696, 45.9923, 47.6437, 49.3875,
+        50.6313, 52.1686, 53.4785, 55.0217, 56.5113, 57.8888, 59.7047, 61.252, 63.1787, 65.1712,
+        68.2851, 72.5719, 77.4149, 83.8275, 87.9851, 89.791, 92.043, 93.8584, 96.0594, 98.4032,
+        100.32, 102.77, 104.738, 107.125, 109.366, 111.526, 113.879, 116.063, 118.431, 120.906,
+        123.205, 125.504, 127.722,
+    ];
+    let power = |level: u32| POWER[level.clamp(1, POWER.len() as u32) as usize - 1];
+    value * (power(level) / power(u32::from(spell_level)))
 }
 
 fn owner_for_modifiers(ctx: &ReducerContext, caster: u64, hdr: &Spell) -> Option<u64> {
