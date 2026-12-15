@@ -3825,3 +3825,51 @@ fn cancelling_stealth_clears_both_visibility_flags_and_the_vanish_buff() {
     assert_eq!(cleared[&1260], applied[&1260] & !0x2000);
     assert!(vanish().is_empty());
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn retribution_replaces_devotion_in_the_same_slot_and_removes_its_armor() {
+    use lyracore_shared::spell::taxonomy::{
+        A_DAMAGE_SHIELD, A_MOD_RESISTANCE, CAST_FLAG_AREA_AURA, P_SCHOOL_MASK, RESIST_ARMOR, T_SELF,
+    };
+    let (shard, subject, mut own) = relay_fixture("paladin-aura-replacement");
+    for (id, name, kind, points) in [
+        (465u32, "Devotion Aura", A_MOD_RESISTANCE, 55),
+        (10300, "Retribution Aura", A_DAMAGE_SHIELD, 16),
+    ] {
+        shard.insert_row(
+            "game_spell",
+            &[
+                ("spell_id", &id),
+                ("name", &name),
+                ("family_name", &10),
+                ("cast_flags", &CAST_FLAG_AREA_AURA),
+                ("duration_ms", &600_000),
+                ("gcd_ms", &0),
+            ],
+        );
+        shard.insert_row(
+            "game_spell_effect",
+            &[
+                ("id", &(u64::from(id) * 4)),
+                ("spell_id", &id),
+                ("kind", &kind),
+                ("target", &T_SELF),
+                ("base_points", &points),
+                ("radius_yd", &30.0),
+                ("p_0", &RESIST_ARMOR),
+                ("p_0_kind", &P_SCHOOL_MASK),
+            ],
+        );
+    }
+    let devotion = fields(force_cast(&mut own, subject, 465), subject);
+    assert_eq!(devotion[&47], 465);
+    let retribution = fields(force_cast(&mut own, subject, 10300), subject);
+    assert_eq!(retribution[&47], 10300);
+    assert_eq!(retribution[&155] + 55, devotion[&155]);
+    assert!(shard
+        .query_rows(&format!(
+            "SELECT slot FROM game_aura WHERE target_guid = {subject} AND spell_id = 465"
+        ))
+        .is_empty());
+}
