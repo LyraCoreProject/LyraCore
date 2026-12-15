@@ -222,12 +222,7 @@ fn quest_gains(ctx: &ReducerContext, item: &ItemInstance, count: u32) -> Vec<Pac
     quest_item_packets(ctx, item.owner_guid, item.entry, count)
 }
 
-pub(super) fn quest_item_packets(
-    ctx: &ReducerContext,
-    guid: u64,
-    entry: u32,
-    count: u32,
-) -> Vec<Packet> {
+fn quest_item_packets(ctx: &ReducerContext, guid: u64, entry: u32, count: u32) -> Vec<Packet> {
     super::quest::item_gains(ctx, guid, entry, count)
         .into_iter()
         .map(|items_required| {
@@ -254,9 +249,7 @@ fn gain(
     }
     packets.push(receipt(row, count, stack_add, push));
     // This write has landed. The client adds each delta to its old bag count.
-    if push.quest_toast {
-        packets.splice(..0, quest_gains(ctx, row, count));
-    }
+    packets.splice(..0, quest_gains(ctx, row, count));
 }
 
 pub(crate) fn item_purchase_started(ctx: &ReducerContext, item: &ItemInstance, count: u32) {

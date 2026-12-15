@@ -548,18 +548,17 @@ pub(super) fn receive(
             if current == 0 {
                 return Ok(());
             }
-            // vmangos sends the quest toast, the loot removal, then the item push.
             crate::loot::take_item(ctx, guid, current, c.item_slot, |taken| {
-                let count = taken.count.max(1);
-                for toast in
-                    super::inventory::quest_item_packets(ctx, guid, taken.item_entry, count)
-                {
-                    super::send_raw(ctx, connection, toast.opcode, toast.body, false);
-                }
                 // A shared row leaves every open Loot Window; a reserved copy only its taker's.
                 if taken.quest_only && taken.reserved_for == 0 {
                     for viewer in ctx.db.game_native_player().by_open_loot().filter(current) {
-                        if let Some(slot) = taken.window_slot(ctx, viewer.character_guid) {
+                        // The pickup may have just satisfied the last quest objective.
+                        let slot = if viewer.character_guid == guid {
+                            Some(c.item_slot)
+                        } else {
+                            taken.window_slot(ctx, viewer.character_guid)
+                        };
+                        if let Some(slot) = slot {
                             let packet = loot_removed(slot);
                             super::send_raw(
                                 ctx,
@@ -576,7 +575,6 @@ pub(super) fn receive(
                     let packet = loot_removed(c.item_slot);
                     super::send_raw(ctx, connection, packet.opcode, packet.body, false);
                 }
-                crate::items::ItemPush::TAKEN_FROM_LOOT
             })
             .map_err(|reason| take_refusal(super::object::client_id(ctx, current), reason))?;
             Ok(())
