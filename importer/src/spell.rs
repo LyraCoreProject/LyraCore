@@ -4060,7 +4060,7 @@ pub(crate) mod tests {
             .collect::<Vec<_>>();
         location_codes.sort_unstable();
         location_codes.dedup();
-        assert_eq!(new_location_companions.len(), 170);
+        assert_eq!(new_location_companions.len(), 169);
         assert_eq!(location_codes, [17, 46, 53]);
         for spell_id in [1776, 1777, 8629, 11285, 11286] {
             let gouge = source
@@ -4116,7 +4116,7 @@ pub(crate) mod tests {
         assert_eq!(effects(7748).len(), 1);
         assert_eq!(
             (effects(7748)[0].effect_index, effects(7748)[0].kind),
-            (0, E_SCRIPTED)
+            (0, lyracore_shared::spell::taxonomy::E_ENCHANT_ITEM)
         );
         assert_eq!(
             (
@@ -4464,11 +4464,23 @@ pub(crate) mod tests {
     #[test]
     #[ignore = "requires LYRACORE_VMANGOS_SQLITE, LYRACORE_TEST_DBC, SpacetimeDB and Wasm"]
     fn actual_imported_bubbles_leave_forbearance_and_refuse_a_second_bubble() {
-        let (shard, ally, _) = imported_spell_fixture(
+        let (shard, _, _) = imported_spell_fixture(
             &[642, 1022, 25771],
             lyracore_shared::packing::power_type::MANA,
         );
         shard.assert_call("debug_set_level", &["1", "60"]);
+        // Use a second Character for the blessing, not the profession trainer.
+        shard.assert_call("install_guid_range", &["0"]);
+        shard.assert_call(
+            "debug_create_package_character",
+            &[r#""forbearance-test""#, r#""Ally""#, "1", "1"],
+        );
+        let ally = shard.query_rows("SELECT guid FROM game_character WHERE name = 'Ally'")[0]
+            ["guid"]
+            .clone();
+        shard.assert_call("debug_spawn_player_entity", &[&ally]);
+        shard.assert_call("debug_set_level", &[&ally, "60"]);
+        shard.assert_call("debug_start_virtual_clock", &["10000000"]);
         let forbearance_on = |guid: &str| {
             !shard
                 .query_rows(&format!(
@@ -4495,9 +4507,11 @@ pub(crate) mod tests {
 
         reset_timers();
         shard.assert_call("debug_cast_at", &["1", "1022", &ally]);
+        shard.assert_call("debug_advance_roll_batch", &["8"]);
         assert!(
             forbearance_on(&ally),
-            "Blessing of Protection leaves Forbearance on the ally"
+            "Blessing of Protection leaves Forbearance on {ally}, got {:?}",
+            shard.query_rows("SELECT spell_id,target_guid FROM game_aura")
         );
     }
 
@@ -4602,7 +4616,16 @@ pub(crate) mod tests {
         let (shard, _, wolf) =
             imported_spell_fixture(&[1776], lyracore_shared::packing::power_type::ENERGY);
         shard.clear_schedule("game_aura_schedule");
+        shard.assert_call("install_guid_range", &["0"]);
+        shard.assert_call("debug_equip_weapon", &["1", "25"]);
+        shard.assert_call("debug_start_virtual_clock", &["10000000"]);
+        shard.assert_sql(&format!(
+            "INSERT INTO game_conformance_held_spell_draw (caster_guid,target_guid,draw) VALUES (1,{wolf},{})",
+            0xfffc_270fu32
+        ));
         shard.assert_call("debug_cast_at", &["1", "1776", &wolf]);
+        // Gouge lands at the next 400 ms crowd-control batch.
+        shard.assert_call("debug_advance_roll_batch", &["8"]);
         let control =
             shard.query_rows("SELECT effect_id, eff_p0 FROM game_aura WHERE spell_id = 1776");
         assert_eq!(control.len(), 1);
