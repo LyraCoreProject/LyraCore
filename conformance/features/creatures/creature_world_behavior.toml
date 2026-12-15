@@ -1,5 +1,4 @@
 schema_version = 1
-known_gaps = []
 id = "creature_world_behavior"
 system = "creatures"
 scope = "A creature follows its source spawn, movement, cast and combat behavior."
@@ -3752,3 +3751,95 @@ rung = "unit"
 path = "module/src/creatures/u2_d.rs"
 function = "only_a_player_drawing_water_draws_three_toxicologists"
 rung = "unit"
+
+# World spell delivery from importer/src/world_spell_routes.txt. The scan includes dormant lists.
+
+[[known_gaps]]
+description = "Effect 5. Entangle and Consume apply other effects but omit the teleport. World IDs 22994, 25371."
+path = "module/src/spell/cast/targeting.rs"
+symbol = "apply_effect"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp"
+
+[[known_gaps]]
+description = "Effect 7. Environmental trap casts do not deal the fire damage to nearby players. World IDs 7897, 7902, 12796, 20533, 20676, 21650, 23485, 29115."
+path = "module/src/spell/cast/targeting.rs"
+symbol = "apply_effect"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp"
+
+[[known_gaps]]
+description = "Effect 28. Pet summons do not create the caster’s pet. World IDs 3612, 3621, 8813, 8857, 11939."
+path = "module/src/spell/cast/targeting.rs"
+symbol = "apply_effect"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp"
+
+[[known_gaps]]
+description = "Effect 29. Copy of Blink does not move the caster forward. World IDs 29207."
+path = "module/src/spell/cast/targeting.rs"
+symbol = "apply_effect"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp"
+
+[[known_gaps]]
+description = "Effect 41. Wild summons such as Eject Sneed and Summon Mana Bursts do not create the creatures through the spell. World IDs 3428, 3655, 3658, 5141, 5968, 6122, 6195, 6536, 6587, 6588, 6629, 7487, 7488, 7489, 7952, 8986, 9097, 9615, 10247, 10853, 10858, 10865, 10867, 10870, 11018, 11023, 11462, 11463, 11485, 11487, 12018, 12095, 12168, 12250, 12258, 14146, 14205, 14206, 15125, 15745, 15792, 15794, 16004, 16103, 16324, 16328, 16369, 16370, 16371, 16418, 16453, 16474, 16594, 16809, 16865, 17064, 17132, 17134, 17200, 17618, 17679, 17960, 18166, 18986, 19368, 19392, 19569, 19570, 21057, 21078, 21249, 21327, 21648, 21883, 22421, 22803, 22821, 22825, 22865, 22876, 22939, 23056, 23118, 23261, 23361, 24081, 24184, 24215, 24598, 24621, 24622, 24681, 24728, 24729, 27178, 27249, 27643, 27644, 27866, 27890, 28024, 28227, 28280, 28406, 28784, 28860, 29708, 33021, 33029."
+path = "module/src/spell/cast/targeting.rs"
+symbol = "apply_effect"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp"
+
+[[known_gaps]]
+description = "Effect 42. Guardian summons such as Eliza’s Guard do not create guardians through the spell. World IDs 3107, 3537, 3605, 3611, 3615, 3652, 3722, 3827, 4937, 4950, 5110, 6487, 6589, 6905, 7132, 7278, 7979, 7993, 8210, 8286, 8816, 9636, 10061, 10132, 10388, 10869, 11017, 11802, 12151, 12642, 12670, 12671, 12740, 12790, 13895, 15126, 15710, 15711, 16002, 16590, 17162, 17169, 17204, 17231, 17653, 17694, 18634, 18907, 19096, 19723, 20702, 22372, 22714, 22860, 22899, 24183, 27639, 27889, 28294, 28353."
+path = "module/src/spell/cast/targeting.rs"
+symbol = "apply_effect"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp"
+
+[[known_gaps]]
+description = "Effect 43. Summon Player and related casts do not move their targets to face the caster, including Patchwerk’s pull. World IDs 15734, 20477, 21727, 22951, 22995, 26229."
+path = "module/src/spell/cast/targeting.rs"
+symbol = "apply_effect"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp"
+
+[[known_gaps]]
+description = "Effect 74. Ward of Zanzil, Atal’ai Skeleton Totem and Superior Healing Ward do not place totems. World IDs 8832, 12506, 15869."
+path = "module/src/spell/cast/targeting.rs"
+symbol = "apply_effect"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp"
+
+[[known_gaps]]
+description = "Effect 76. Object summons such as Create Rookery Spawner do not place the object through the spell. World IDs 6464, 9010, 9056, 11462, 13487, 13965, 16027, 18661, 19031, 19127, 20746, 20818, 21883, 23363, 25007, 25791, 27627, 27628, 27630, 28355, 28784, 29114."
+path = "module/src/spell/cast/targeting.rs"
+symbol = "apply_effect"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp"
+
+[[known_gaps]]
+description = "Effect 86. Object activations such as Awaken Zul’Farrak Zombie do not reach the target object through the spell. World IDs 9735, 10731, 11195, 11440, 15746, 17731, 18655, 18804, 20038, 23361, 24731, 24871."
+path = "module/src/spell/cast/targeting.rs"
+symbol = "apply_effect"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp"
+
+[[known_gaps]]
+description = "Effect 96. Surge and Rampage do not move the attacking creature to the destination. World IDs 19196, 25744."
+path = "module/src/spell/cast/targeting.rs"
+symbol = "apply_effect"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/Spell.cpp"
+
+[[known_gaps]]
+description = "Effect 111. Melt Weapon does not damage the durability of the player’s main hand. World IDs 21388."
+path = "module/src/spell/cast/targeting.rs"
+symbol = "apply_effect"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp"
+
+[[known_gaps]]
+description = "Effect 112. Summon RC Tank checks for an existing pet but does not create the controlled unit. World IDs 24934."
+path = "module/src/spell/cast/targeting.rs"
+symbol = "apply_effect"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp"
+
+[[known_gaps]]
+description = "Effect 123. William Kielar’s gossip options cast Flight Path without starting a flight to the selected tower. World IDs 29931, 29934, 29994."
+path = "module/src/spell/cast/targeting.rs"
+symbol = "apply_effect"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp"
+
+[[known_gaps]]
+description = "Aura 139. Scarlet Illusion and King of the Gordok do not override the specified faction ranks. World IDs 17961, 22799."
+path = "module/src/spell/cast/targeting.rs"
+symbol = "apply_effect"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellAuras.cpp"
