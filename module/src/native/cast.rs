@@ -405,17 +405,18 @@ pub(super) fn receive(
         }
         match route {
             Route::Ranged => crate::actor::ranged_attack(ctx, guid, target, spell),
-            Route::Enchant(enchantment) => Ok(crate::professions::apply_enchant_item(
-                ctx,
-                guid,
-                item_slot(ctx, guid, request)?,
-                enchantment,
-            )?),
-            Route::Disenchant => Ok(crate::professions::apply_disenchant(
-                ctx,
-                guid,
-                item_slot(ctx, guid, request)?,
-            )?),
+            Route::Enchant(enchantment) => {
+                let slot = item_slot(ctx, guid, request)?;
+                crate::professions::enchant_item(ctx, guid, slot, enchantment)?;
+                crate::spell::cast::gain_recipe_skill(ctx, guid, spell);
+                Ok(())
+            }
+            Route::Disenchant => {
+                let slot = item_slot(ctx, guid, request)?;
+                crate::professions::disenchant(ctx, guid, slot)?;
+                crate::spell::cast::gain_recipe_skill(ctx, guid, spell);
+                Ok(())
+            }
             Route::Fish => {
                 let row = header.ok_or_else(|| {
                     CastGateRefusal::other(

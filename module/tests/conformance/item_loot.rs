@@ -582,9 +582,17 @@ impl Stage {
         &mut self,
         target_flags: SpellCastTargets_SpellCastTargetFlags,
     ) -> Vec<(u16, Vec<u8>)> {
+        self.cast_target(PICK_LOCK, target_flags)
+    }
+
+    fn cast_target(
+        &mut self,
+        spell: u32,
+        target_flags: SpellCastTargets_SpellCastTargetFlags,
+    ) -> Vec<(u16, Vec<u8>)> {
         let mut frame = Vec::new();
         CMSG_CAST_SPELL {
-            spell: PICK_LOCK,
+            spell,
             targets: SpellCastTargets { target_flags },
         }
         .write_unencrypted_client(&mut Cursor::new(&mut frame))
@@ -2651,4 +2659,79 @@ fn rockets_and_coffers_wait_for_respawn_but_a_putrid_mushroom_is_deleted() {
     stage.force_due(coffer);
     assert!(!stage.despawned(rocket));
     assert!(!stage.despawned(coffer));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn native_disenchant_opens_loot_without_training_a_grey_recipe() {
+    use lyracore_shared::spell::taxonomy::E_DISENCHANT;
+    const SPELL: u32 = 5_093_093;
+    let mut stage = stage("grey-disenchant");
+    stage.shard.insert_row(
+        "game_item_template",
+        &[
+            ("entry", &TRINKET),
+            ("class", &4),
+            ("quality", &3),
+            ("name", &"Fixture trinket"),
+            ("max_stack", &1),
+        ],
+    );
+    stage.shard.insert_row(
+        "game_item_disenchant",
+        &[("entry", &TRINKET), ("disenchant_id", &900_507)],
+    );
+    let character = stage.character.to_string();
+    stage
+        .shard
+        .assert_call("debug_set_level", &[&character, "20"]);
+    stage
+        .shard
+        .assert_call("debug_set_skill", &[&character, "333", "50"]);
+    stage.shard.insert_row(
+        "game_spell",
+        &[
+            ("spell_id", &SPELL),
+            ("name", &"Disenchant fixture"),
+            ("school_mask", &1u8),
+            ("spell_level", &1),
+        ],
+    );
+    stage.shard.insert_row(
+        "game_spell_effect",
+        &[
+            ("id", &packed_spell_effect_id(SPELL, 0)),
+            ("spell_id", &SPELL),
+            ("kind", &E_DISENCHANT),
+            ("target", &T_SCRIPTED),
+        ],
+    );
+    stage.shard.insert_row(
+        "game_skill_ability",
+        &[
+            ("id", &SPELL),
+            ("spell_id", &SPELL),
+            ("skill_line", &333),
+            ("green", &25),
+            ("gray", &50),
+        ],
+    );
+    stage
+        .shard
+        .assert_call("debug_learn_spell", &[&character, &SPELL.to_string()]);
+    let (item, _) = stage.grant(TRINKET);
+    stage.connection.drain_packets();
+    let packets = stage.cast_target(
+        SPELL,
+        SpellCastTargets_SpellCastTargetFlags::new_item(
+            SpellCastTargets_SpellCastTargetFlags_Item::Item {
+                item: Guid::new(item),
+            },
+        ),
+    );
+    assert_eq!(window(&stage.until_window(packets, item), item)[8], 4);
+    let rows = stage.shard.query_rows(&format!(
+        "SELECT * FROM game_player_skill WHERE character_guid = {character} AND skill_line = 333"
+    ));
+    assert_eq!(rows[0]["current"], "50");
 }
