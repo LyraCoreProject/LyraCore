@@ -8516,10 +8516,12 @@ fn a_script_flee_without_an_eventai_rule_cuts_the_last_leg_short_then_chases() {
 
 #[test]
 fn a_router_rides_its_committed_leg_and_re_rolls_only_once_it_ends() {
-    let mut w = wolf_cornered().routing(WOLF);
+    let mut w = wolf_cornered();
+    w.stamp_eventai_rout(WOLF, (SETTLED / 1000) as u32 + SCRIPT_FLEE_MS);
     let tick = w.tick(false, catch_all());
     run_cycle(&mut w, tick);
     let dur_ms = w.effects()[0].dur_ms;
+    assert!(dur_ms + 800 < SCRIPT_FLEE_MS);
 
     w.advance_clock(500_000);
     let tick = w.tick(false, catch_all());
@@ -8548,7 +8550,9 @@ fn a_creature_resumes_chasing_when_its_scripted_flee_expires() {
     run_cycle(&mut w, tick);
     let deadline = w.rout_ends_ms(WOLF);
 
-    w.advance_clock(SCRIPT_FLEE_MS as u64 * 1000 + 1_000_000);
+    let travel = w.effects()[0].dur_ms;
+    assert!(travel < SCRIPT_FLEE_MS && travel + 800 > SCRIPT_FLEE_MS);
+    w.advance_clock(u64::from(SCRIPT_FLEE_MS) * 1000);
     let tick = w.tick(false, catch_all());
     run_cycle(&mut w, tick);
 
