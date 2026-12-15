@@ -1,4 +1,5 @@
 # First replay of 100 spells
+See the [cinematic setup correction](../setup-messages.md). The spell impact review is in progress.
 
 Core `1263a9aefff4a01265a23b80bc06f78b8675cebc` against vMaNGOS `d9173eca3ea08dd985c52dabbcc826898d1d0b77`. See the [frozen rules](../../RULES.md) and [per-draw evidence](evidence.tsv).
 

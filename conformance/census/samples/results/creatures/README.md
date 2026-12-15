@@ -1,4 +1,5 @@
 # Creature comparisons in progress
+**All 21 preliminary creature comparisons are withdrawn pending replay.** See the [setup correction](../setup-messages.md).
 
 [Both verdicts by draw](scores.tsv) use the [same frozen rules and dated amendments](../../RULES.md). Draws 1 and 2 were inspected before introducing the second score. The [pilot notes](../creature-pilots.md) document the first three decisions. Missing rows are pending.
 
