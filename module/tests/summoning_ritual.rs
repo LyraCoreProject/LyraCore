@@ -515,5 +515,12 @@ fn basic_campfire_creates_a_temporary_object_at_the_effect_destination() {
         created[0]["guid"]
     ))[0];
     assert_eq!(fire["template_entry"], "29784");
-    assert!((distance(position(fire), ALTAR) - 3.0).abs() < 0.1);
+    // Mode 32 uses a horizontal radius. Without terrain or display metadata,
+    // the collision path ends one default collision height above the caster.
+    let (x, y, z) = position(fire);
+    assert!(
+        ((x - ALTAR.0).hypot(y - ALTAR.1) - 3.0).abs() < 0.01,
+        "{fire:?}"
+    );
+    assert!((z - (ALTAR.2 + 2.0)).abs() < 0.01, "{fire:?}");
 }
