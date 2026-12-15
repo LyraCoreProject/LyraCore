@@ -855,6 +855,7 @@ fn descriptors(values: &BTreeMap<String, Field>) -> Vec<(u32, u64)> {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn orc_creation_saves_the_starter_spell_lines_before_first_login() {
     let (shard, _, account) = fixture("orc-skill-creation");
+    shard.assert_sql(super::battleground_world::ORC_WARRIOR_START);
     // One playercreateinfo_spell link per line for race 2, class 1, build 5875.
     for (line, spell, category, flags) in [
         (26, 78, 7, 1040),
@@ -874,7 +875,7 @@ fn orc_creation_saves_the_starter_spell_lines_before_first_login() {
         shard.insert_row(
             "game_createinfo_spell",
             &[
-                ("id", &spell),
+                ("id", &(950_000 + line)),
                 ("race", &2),
                 ("class", &1),
                 ("spell_id", &spell),
@@ -960,6 +961,7 @@ fn orc_creation_saves_the_starter_spell_lines_before_first_login() {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn login_packs_saved_skills_and_reuses_only_the_vacant_descriptor_until_relogin() {
     let (shard, guid, _) = fixture("saved-skill-slots");
+    shard.assert_sql(super::battleground_world::ORC_WARRIOR_START);
     shard.assert_sql(&format!(
         "UPDATE game_character SET race = 2, first_login = false WHERE guid = {guid}"
     ));
