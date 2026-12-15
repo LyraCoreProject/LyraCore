@@ -27,3 +27,15 @@ symbol = "WorldSession::HandleBankerActivateOpcode"
 
 [real_client]
 status = "unverified"
+
+[[known_gaps]]
+description = "Direct banker activation leaves Feign Death active."
+path = "module/src/native/economy.rs"
+symbol = "bank"
+evidence = "NPCHandler.cpp:71-80 at d9173eca removes Feign Death after CheckBanker and before SendShowBank. Native activation only records the banker and sends the packet."
+
+[[known_gaps]]
+description = "Players with bank command access can buy slots from themselves but cannot open or use that bank session."
+path = "module/src/native/economy.rs"
+symbol = "bank"
+evidence = "ItemHandler.cpp:847-870 and Player.cpp:2408-2424 at d9173eca permit authorized self activation and subsequent transfers. Native activation and bank_access both require an NPC."
