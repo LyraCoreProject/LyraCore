@@ -756,3 +756,72 @@ fn instant_kill_logs_the_tap_once_for_solo_party_and_only_the_taps_raid_subgroup
         );
     }
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn lethal_spell_damage_precedes_the_kill_and_attack_stop() {
+    use lyracore_shared::spell::taxonomy::{
+        CAST_FLAG_ALWAYS_HIT, CAST_FLAG_IGNORE_RESISTANCES, E_DAMAGE, T_TARGET_ENEMY,
+    };
+    let mut shard = Standalone::start("lethal-log-order");
+    shard.publish_module();
+    shard.assert_call("claim_operator", &[]);
+    shard.assert_call("install_guid_range", &["0"]);
+    prepare_kill_target(&shard);
+    let (tap, mut wire) = support::enter_viewer(&shard, "Tapper");
+    shard.insert_row(
+        "game_spell",
+        &[
+            ("spell_id", &26667),
+            ("name", &"Lethal hit"),
+            ("range_yd", &40),
+            ("is_negative", &true),
+            ("school_mask", &1),
+            (
+                "cast_flags",
+                &(CAST_FLAG_ALWAYS_HIT | CAST_FLAG_IGNORE_RESISTANCES),
+            ),
+        ],
+    );
+    shard.insert_row(
+        "game_spell_effect",
+        &[
+            (
+                "id",
+                &lyracore_package_delta::packed_spell_effect_id(26667, 0),
+            ),
+            ("spell_id", &26667),
+            ("kind", &E_DAMAGE),
+            ("target", &T_TARGET_ENEMY),
+            ("base_points", &99170),
+        ],
+    );
+    let victim = tagged_wolf(&shard, tap);
+    shard.assert_call("debug_engage", &[&victim.to_string(), &tap.to_string()]);
+    wire.drain_packets();
+    shard.assert_call(
+        "debug_force_cast_at",
+        &[&tap.to_string(), "26667", &victim.to_string()],
+    );
+    wire.call(
+        "native_world_receive",
+        serde_json::json!([0x1dcu32, vec![0u8; 8]]),
+    )
+    .unwrap();
+    let opcodes: Vec<_> = wire
+        .drain_packets()
+        .iter()
+        .filter_map(|p| p.opcode)
+        .collect();
+    let index = |opcode| {
+        opcodes
+            .iter()
+            .position(|&op| op == opcode)
+            .unwrap_or_else(|| panic!("missing {opcode} in {opcodes:?}"))
+    };
+    assert_eq!(opcodes.iter().filter(|&&op| op == 592).count(), 1);
+    assert!(
+        index(592) < index(501) && index(501) < index(324),
+        "{opcodes:?}"
+    );
+}

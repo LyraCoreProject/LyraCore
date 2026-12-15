@@ -682,16 +682,18 @@ pub(crate) fn apply_hit(
         };
     }
     if result == DamageResult::Dies {
-        if target_is_player {
-            super::death::kill_player_by_hit(ctx, target_guid, attacker_guid, hit.spell_id);
-        } else {
-            super::death::kill_creature_by(
-                ctx,
-                target_guid,
-                attacker.as_ref().map(|_| attacker_guid),
-                reward_source,
-            );
-        }
+        crate::native::combat::during_death(|| {
+            if target_is_player {
+                super::death::kill_player_by_hit(ctx, target_guid, attacker_guid, hit.spell_id);
+            } else {
+                super::death::kill_creature_by(
+                    ctx,
+                    target_guid,
+                    attacker.as_ref().map(|_| attacker_guid),
+                    reward_source,
+                );
+            }
+        });
         crate::spell::proc::run_proc_pass(
             ctx,
             attacker_guid,

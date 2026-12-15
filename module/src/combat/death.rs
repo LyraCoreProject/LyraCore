@@ -355,7 +355,11 @@ fn kill_creature_with_attribution(
     target.health = 0;
     target.dead = true;
     crate::creatures::arm_corpse(ctx, &target);
-    target.update(ctx);
+    // Unit::Kill stops attacks before exposing lootable corpse flags.
+    let corpse = crate::native::combat::damage_log(ctx);
+    crate::native::combat::during_death(|| {
+        target.update(ctx);
+    });
     if devoured {
         let _ = crate::creatures::eventai::mobility::force_despawn(ctx, target_guid, 4000);
     }
@@ -369,6 +373,7 @@ fn kill_creature_with_attribution(
         .map(|t| (t.source_guid, t.threat))
         .collect();
     disengage(ctx, target_guid);
+    drop(corpse);
     crate::combo::forget(ctx, target_guid);
     crate::threat::clear_taunt_lock(ctx, target_guid);
     crate::spell::break_channel(ctx, target_guid);

@@ -545,7 +545,7 @@ fn send_raw(
     body: Vec<u8>,
     close_after: bool,
 ) {
-    send_raw_with_id(ctx, connection_id, opcode, body, close_after);
+    combat::deliver(ctx, direct_packet(connection_id, opcode, body, close_after));
 }
 
 fn send_raw_with_id(
@@ -557,16 +557,25 @@ fn send_raw_with_id(
 ) -> u64 {
     ctx.db
         .game_native_packet()
-        .insert(NativePacket {
-            id: 0,
-            audience: NativeAudience::Connection(connection_id),
-            opcode: Some(opcode),
-            body,
-            close_after,
-            not_before_micros: 0,
-            authentication_complete: false,
-        })
+        .insert(direct_packet(connection_id, opcode, body, close_after))
         .id
+}
+
+fn direct_packet(
+    connection_id: ConnectionId,
+    opcode: u16,
+    body: Vec<u8>,
+    close_after: bool,
+) -> NativePacket {
+    NativePacket {
+        id: 0,
+        audience: NativeAudience::Connection(connection_id),
+        opcode: Some(opcode),
+        body,
+        close_after,
+        not_before_micros: 0,
+        authentication_complete: false,
+    }
 }
 
 /// Encodes a server message whose size the Module bounds; a broken bound panics.
