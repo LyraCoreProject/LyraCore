@@ -3600,6 +3600,18 @@ fn check_cast_gates(
         target: target.as_ref(),
     };
     cast_gate_order(run).try_for_each(|gate| check.gate(gate))?;
+    if spell
+        .effects
+        .iter()
+        .any(|effect| effect.kind == E_SCRIPTED && effect.p1 == 95)
+    {
+        crate::professions::check_skinning(
+            ctx,
+            caster,
+            check.target,
+            run == GateRun::Resolve(CastPhase::Completion),
+        )?;
+    }
     check_hunter_reaction(
         caster,
         request.spell_id,
@@ -4631,14 +4643,6 @@ fn check_target_faction(
             CastRefusalReason::BadTargets,
             "expected a living mechanical target",
         ));
-    }
-    if effects
-        .iter()
-        .any(|effect| effect.kind == E_SCRIPTED && effect.p1 == 95)
-    {
-        crate::professions::skinning_target(ctx, caster.guid, target_guid).map_err(|_| {
-            CastGateRefusal::other(CastRefusalReason::BadTargets, "not a skinnable corpse")
-        })?;
     }
     if effects.iter().any(|effect| effect.kind == E_PICKPOCKET) {
         check_pickpocket(other, |entry| {

@@ -142,6 +142,9 @@ cast_refusal_reasons! {
     AuraBounced = 74,
     OnlyBattlegrounds = 75,
     NotOnTaxi = 76,
+    TargetNotDead = 77,
+    TargetNotLooted = 78,
+    TargetUnskinnable = 79,
 }
 
 impl CastRefusalReason {
