@@ -971,11 +971,12 @@ fn push_spell_header_row(
     let power_type = s.power_type as u8;
     let cost = s.mana_cost;
     let auto_repeat = is_ranged_auto_repeat(s.attributes_ex2, overrides);
-    let cast_time_ms = dbc
+    let cast_time = dbc
         .cast_times
-        .get(SpellCastTimesKey::new(s.casting_time_index))
-        .map(|r| r.base.max(0) as u32)
-        .unwrap_or(0);
+        .get(SpellCastTimesKey::new(s.casting_time_index));
+    let cast_time_ms = cast_time.map_or(0, |r| r.base.max(0) as u32);
+    let cast_time_per_level_ms = cast_time.map_or(0, |r| r.per_level_increase);
+    let min_cast_time_ms = cast_time.map_or(0, |r| r.minimum.max(0) as u32);
     let cast_time_ms = ranged_slot_cast_time(cast_time_ms, s.attributes, auto_repeat);
     // Either spell or category recovery can carry the real cooldown.
     let cooldown_ms = s.recovery_time.max(s.category_recovery_time);
@@ -1183,6 +1184,8 @@ fn push_spell_header_row(
         cost_percentage: s.cost_percentage,
         cost_per_second_per_level: s.cost_per_second_per_level,
         recovery_ms: s.recovery_time,
+        cast_time_per_level_ms,
+        min_cast_time_ms,
         min_range_yd,
     });
     if spell_overrides::binding_summon(
@@ -7405,6 +7408,27 @@ pub(crate) mod tests {
         let (rows, _, _) = derive_spell_rows(&dbc, &[], &[]).unwrap();
         assert_eq!(rows.effects[0].kind, E_TELEPORT_UNITS);
         assert_eq!(rows.effects[0].target, T_SELF);
+    }
+
+    #[test]
+    fn cast_time_rows_preserve_the_signed_rank_step_and_floor() {
+        let mut dbc = fixture_tables();
+        dbc.cast_times = authored_table(4, &[&[33, 5125, (-125i32) as u32, 3000]]);
+        dbc.spells = vec![Spell {
+            id: 3947,
+            casting_time_index: 33,
+            ..Default::default()
+        }];
+        let (rows, _, _) = derive_spell_rows(&dbc, &[], &[]).unwrap();
+        let spell = &rows.headers[0];
+        assert_eq!(
+            (
+                spell.cast_time_ms,
+                spell.cast_time_per_level_ms,
+                spell.min_cast_time_ms
+            ),
+            (5125, -125, 3000)
+        );
     }
 
     #[test]

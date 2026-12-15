@@ -63,6 +63,8 @@ pub(crate) struct GameSpell {
     pub(crate) cost_percentage: u32,
     pub(crate) cost_per_second_per_level: u32,
     pub(crate) recovery_ms: u32,
+    pub(crate) cast_time_per_level_ms: i32,
+    pub(crate) min_cast_time_ms: u32,
 }
 
 impl GameSpell {
@@ -146,6 +148,11 @@ impl GameSpell {
                 FieldValue::U32(self.cost_per_second_per_level),
             ),
             ("recovery_ms", FieldValue::U32(self.recovery_ms)),
+            (
+                "cast_time_per_level_ms",
+                FieldValue::I32(self.cast_time_per_level_ms),
+            ),
+            ("min_cast_time_ms", FieldValue::U32(self.min_cast_time_ms)),
         ]
     }
 }

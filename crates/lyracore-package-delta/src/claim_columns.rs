@@ -110,6 +110,8 @@ const GAME_SPELL: &[Column] = &[
     Column { name: "cost_percentage", ty: FieldType::U32, has_default: true },
     Column { name: "cost_per_second_per_level", ty: FieldType::U32, has_default: true },
     Column { name: "recovery_ms", ty: FieldType::U32, has_default: true },
+    Column { name: "cast_time_per_level_ms", ty: FieldType::I32, has_default: true },
+    Column { name: "min_cast_time_ms", ty: FieldType::U32, has_default: true },
 ];
 
 const GAME_SPELL_EFFECT: &[Column] = &[

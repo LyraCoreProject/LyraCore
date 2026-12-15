@@ -5528,7 +5528,7 @@ pub(crate) fn begin_loaded_cast(
         caster_guid,
         SPELLMOD_OP_CASTING_TIME,
         hdr,
-        hdr.cast_time_ms,
+        hdr.ranked_cast_time(ctx, &caster),
     );
 
     // InstantCastScript resets the timer for Big Bronze Bomb and Goblin Mortar on start.
