@@ -552,7 +552,7 @@ pub(super) fn enter_character(
         super::visibility::create(ctx, connection_id, &grant, false)?;
     }
     if entry == crate::character::WorldEntry::Login {
-        crate::taxi::resume_flight(ctx, guid)?;
+        crate::character::resume_login(ctx, guid)?;
     } else {
         // HandleMoveWorldportAckOpcode joins the raid before UpdateZone sends world states.
         super::battleground::enter(ctx, guid, entry);

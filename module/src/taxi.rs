@@ -1335,6 +1335,10 @@ fn land_flight(
         },
     );
     crate::native::taxi::landed(ctx, character_guid);
+    // LoadPet defers an active saved pet while its owner is flying. A pet
+    // explicitly dismissed at takeoff remains dismissed.
+    crate::creatures::restore_hunter_pet(ctx, character_guid);
+    crate::battleground::restore_port_pet(ctx, character_guid);
     crate::pvp::landed(ctx, character_guid);
 }
 

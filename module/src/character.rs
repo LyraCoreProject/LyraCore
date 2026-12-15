@@ -1076,13 +1076,27 @@ pub(crate) fn apply_player_login(
         }
     }
     crate::instance::reconcile_instance_removal(ctx, character_guid);
-    crate::creatures::restore_hunter_pet(ctx, character_guid);
-    crate::battleground::restore_port_pet(ctx, character_guid);
+    if entry == WorldEntry::WorldPort {
+        crate::creatures::restore_hunter_pet(ctx, character_guid);
+        crate::battleground::restore_port_pet(ctx, character_guid);
+    }
     if entry == WorldEntry::WorldPort || refused.is_some() {
         crate::pvp::landed(ctx, character_guid);
     }
     crate::hooks::fire_on_login(ctx, &crate::hooks::LoginPayload { character_guid });
     Ok(opening)
+}
+
+/// HandlePlayerLogin continues the taxi before LoadPet. Native login calls this
+/// after self CREATE and visibility replay, when a newly built pet can send its bar.
+/// An already live pet was replayed with its grant and must keep its world GUID.
+pub(crate) fn resume_login(ctx: &ReducerContext, guid: u64) -> Result<(), String> {
+    crate::taxi::resume_flight(ctx, guid)?;
+    if !crate::taxi::is_in_flight(ctx, guid) {
+        crate::creatures::restore_hunter_pet(ctx, guid);
+        crate::battleground::restore_port_pet(ctx, guid);
+    }
+    Ok(())
 }
 
 pub(crate) fn cascade_delete_character(ctx: &ReducerContext, character_guid: u64) {
