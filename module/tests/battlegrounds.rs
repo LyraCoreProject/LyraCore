@@ -2769,3 +2769,42 @@ fn uninvite_after_arrival(name: &str, leads_on_arrival: bool) {
         "its own Group keeps both members"
     );
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn raid_warnings_follow_the_battleground_raid_and_its_assistants() {
+    let shard = warsong("battle-raid-warning", 1);
+    let (mut leader, _) = invited_session(&shard);
+    let (mut member, guid) = named_session(&shard, "SENTINEL", "Sentinel");
+    member
+        .call(
+            "debug_queue_for_battleground",
+            json!([guid, WARSONG_GULCH, false]),
+        )
+        .unwrap();
+    for connection in [&mut leader, &mut member] {
+        receive(connection, CMSG_BATTLEFIELD_PORT, &enter_request());
+        receive(connection, MSG_MOVE_WORLDPORT_ACK, &[]);
+    }
+    let lines = |sender: &mut ReducerConnection, kind: u32| {
+        let mut body = kind.to_le_bytes().to_vec();
+        body.extend(7u32.to_le_bytes());
+        body.extend(b"Incoming!\0");
+        sender
+            .call("native_world_receive", json!([CMSG_MESSAGECHAT, body]))
+            .unwrap()
+            .packets()
+            .iter()
+            .filter(|packet| {
+                packet.opcode == Some(0x96) && packet.body.first() == Some(&(kind as u8))
+            })
+            .count()
+    };
+    assert_eq!(lines(&mut leader, 2), 0, "no original raid");
+    assert_eq!(lines(&mut leader, 88), 2);
+    assert_eq!(lines(&mut member, 88), 0);
+    shard.assert_sql(&format!(
+        "UPDATE game_battleground_player SET raid_slot = 128 WHERE character_guid = {guid}"
+    ));
+    assert_eq!(lines(&mut member, 88), 2);
+}

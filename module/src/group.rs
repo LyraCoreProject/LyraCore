@@ -1017,7 +1017,15 @@ pub(crate) fn raid_chat_audience(
     speaker_guid: u64,
     kind: RaidChatKind,
 ) -> Result<crate::realm_chat::ChatAudience, lyracore_shared::chat::ChatRefusal> {
-    let (member, group) = checked_group_membership(ctx, speaker_guid)
+    // Raid warnings address the current battleground raid. Ordinary raid chat
+    // continues to address the group the player entered with.
+    let membership = match kind {
+        RaidChatKind::RaidWarning => active_membership(ctx, speaker_guid),
+        RaidChatKind::Raid | RaidChatKind::RaidLeader => {
+            checked_group_membership(ctx, speaker_guid)
+        }
+    };
+    let (member, group) = membership
         .map_err(|error| {
             spacetimedb::log::error!(
                 "chat: {speaker_guid} group membership lookup broken: {error:?}"
