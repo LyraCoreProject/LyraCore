@@ -31,3 +31,61 @@ sample	quest	result	observation
 3	7928	P	Level 2 field 163 now 29. Crit and skill capacities agree by skill ID.
 3	995	M	Accept 781/259/382 versus 781/382/259. Extra speed 766 to 8.00002 before removal. Credit +20050 ms versus +15268/15135.
 3	1395	P	Raw 490 and field 15 grant 6091 for 3600 s. Countdown first tick at 1 s vs earlier second phases. Consumed at 1.5 s.
+1	8235	P	Raw 291 index 5.
+1	5236	M	1819/2359 at turn-in before 1849/2359 at +100 ms. Both references first send 1849/2359.
+1	1126	M	Legacy finisher. Missing rage 1000 then 980, extra health on release. Check fixture resource history separately.
+1	3824	M	Legacy finisher. Missing rage 1000 then 980, extra health on release.
+1	4642	M	Legacy finisher. Missing rage 1000 then 980. XP differs with level roll.
+1	7731	M	Legacy finisher. Missing rage 1000 then 980 and differing regeneration.
+1	6024	M	Legacy finisher. Missing rage and differing regeneration.
+1	245	U	Movement only. Spline destination versus facing, no comparable reference navigation coverage.
+1	7828	M	766/767/768 before 316/323 in both references, after 815 in Core. Navigation differences separate.
+1	5535	U	Additional 12544 casts around the finisher. Ambient initialization age unresolved.
+1	2980	U	Extra stops in references during group combat. Navigation and threat branch unresolved.
+1	498	P	Both 588 effects resolve with the two uses. Inventory matches by identity.
+1	957	P	Fractional spillover 83 versus 82.
+1	8930	P	No outstanding action difference.
+1	938	P	Timer uses absolute expiry. Matched creature legs apart from spline IDs.
+1	6002	M	Ritual 306 targets 66 versus 2. Movement not used for verdict.
+1	6085	M	Taming 311 order differs, durations 5000/6000 and slots 0/1 versus 6000/5000 and slots 32/0. Combat trajectory separate.
+1	8635	P	No outstanding action difference.
+1	8682	P	No outstanding action difference.
+1	5656	P	No outstanding action difference.
+1	8679	P	No outstanding action difference.
+1	483	M	On next chest, 533/170 precede 352/588 instead of following them.
+1	3449	M	On next chest, 533/170 precede 352/588 instead of following them.
+1	3741	P	Raw 588 effect 33 on chest.
+1	3761	M	Pickup 410/354/170/358 versus 410/170/354/358. World permits 1 to 4 of 11018.
+1	4681	P	Raw 588 effect 33 on chest.
+1	637	P	No outstanding action difference.
+1	123	P	No outstanding action difference.
+2	182	U	Damage 99170 versus 98530. Creature level and mitigation roll require verification. Movement separate.
+2	8981	M	Turn-in two 490 packets before both 358 instead of interleaving 490 and 358. Timer values verified.
+2	580	M	Merged pickup 354 before item 170.
+2	950	U	First reference has extra 150 kind 13 at +216 ms. Repeat and Core omit it. Source of ambient chat unresolved.
+2	8513	P	No outstanding action difference.
+2	4117	P	No outstanding action difference.
+2	2781	M	Extra player health, max health and rage updates at complete. Loot and reputation amounts vary separately.
+2	1795	U	Movement differs outside covered terrain. Additional PvP flag 4096 in reference needs matched realm configuration.
+2	5662	P	No outstanding action difference.
+2	4145	U	Damage amounts vary with creature roll. Movement separate and navigation coverage missing.
+2	5646	P	No outstanding action difference.
+2	336	P	Spline identifier only.
+2	9132	P	Inventory matches by identity.
+2	4483	P	Gossip option and timed map event permit reward. Receipt and clearance match.
+2	4904	U	Escort fails with 406 at follow_8_1 +37 ms. Reference continues beyond this leg. Missing reference navigation coverage.
+2	287	U	Combat checkpoints move between both references. Core lacks 150 seen in each at different deaths, speech branch unresolved.
+2	5092	U	Varying additional spell casts on death_10 and health updates around death_9. Combat branch unresolved.
+2	2161	P	No outstanding action difference.
+2	4224	P	Gossip dependencies staged. Receipt and clearance match.
+2	5630	P	No outstanding action difference.
+2	372	U	Extra 316/323/781 after victim stop. Both references differ in assistant engagement and speech branch.
+2	3421	P	No outstanding action difference.
+2	627	M	Merged pickup 410/354/170/358 versus 410/170/354/358.
+2	5631	P	No outstanding action difference.
+2	8900	P	No outstanding action difference.
+2	1688	M	Transient combat flag 524296 where reference has 8.
+2	1086	U	Missing movement packets outside available reference mesh. Quest receipt and inventory agree.
+2	1370	M	Merged pickup 410/354/170/358 versus 410/170/354/358.
+2	424	M	Extra player 22/24/28 at completion and transient combat state. Gold varies.
+2	6101	U	Taming combat branch differs across all three. Additional movement separate.
