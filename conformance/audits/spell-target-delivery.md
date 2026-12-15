@@ -1,0 +1,12 @@
+# Spell targeting and delivery at d9173eca
+
+| Stage | Reference and Core |
+| --- | --- |
+| Client selection | Spell.cpp 168–396, 4492–4527. native/cast.rs and native/inventory.rs decode self, unit, item, trade slot, object, source, destination, corpse and text. A zero mask uses the caster for execution. Explicit self uses mask 2. CastExtras carries the ancillary fields through preparation. |
+| START 305 | Spell.cpp 4511–4525. native/spell.rs selects the original item or caster GUID, unit caster, spell, flags, timer, requested targets and optional ammo. native/object.rs sends the object GUID with no unit caster. Generated locations wait until launch. |
+| Script search | Spell.cpp 445–616, 2846–2856, 3681–3692. A missing required scripted creature stops the triggered cast before its other effects. Cannon Fire 24731 requires 15218 in the first slot, independently of its object selector. The player receives result 2 reason 23. Aura effects cast by an object share a relay scope for one duration per slot. |
+| Coordinates | Spell.cpp 274–327, 2550–2556, 2981–3023, 3130–3140. Target 22 supplies source 0x20 unless the paired direction supersedes it. A direction in a later slot can supply destination 0x40. Target 32 excludes Duel. For non-self range effect 50 with caster destination, the random point is set before later directional defaults. Object.cpp 1991–2076 and Map.cpp 3332–3402 select a walk point up to five yards away. SpellEffects.cpp 5648–5671 uses that same point for placement. |
+| GO 306 | Spell.cpp 4529–4561, 4625–4651. Re-read cast item after reagent payment. Use the settled target block, independent unit hits and misses, then unique object hits. The selected object uses 0x800. A targetless event or activation cannot supply an artificial player hit. A separate player effect can. |
+| Object area casts | GameObject.cpp 533–537 and Spell.cpp 2318–2321, 2515–2528, 7999–8056. Owner casts use unit selection. Unowned area casts select around the object, applying faction, immunity, range, line of sight and caps before GO. The clicker remains in the target block even when other units are hit. All effects immune gives IMMUNE2. |
+
+Practice evidence covers item 12807, the two cannon preparation spells, directional ritual placements, explicit self, activation, gathering and fissures. Reimport spells for the new modes. Random coordinate distributions, water, flying casters, deck collision, conditional script selectors and multi-unit object hits need independent replay.
