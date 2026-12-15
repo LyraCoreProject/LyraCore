@@ -233,6 +233,41 @@ pub(crate) fn compute_friendly(a: &FactionTemplate, b: &FactionTemplate) -> bool
     relation_holds(&a.friends(), &a.enemies(), a.friend_group, b)
 }
 
+// Unit::IsHostileToPlayers excludes reputation factions even with FACTION_MASK_PLAYER.
+pub(crate) fn hostile_to_players(ctx: &ReducerContext, id: u32) -> bool {
+    ctx.db
+        .game_faction_template()
+        .id()
+        .find(id)
+        .is_some_and(|t| {
+            t.faction != 0
+                && t.enemy_group & 1 != 0
+                && ctx
+                    .db
+                    .game_faction()
+                    .faction_id()
+                    .find(t.faction)
+                    .is_none_or(|f| f.reputation_index < 0)
+        })
+}
+
+/// Creature sight and assistance need the current directional rank, including reputation.
+pub(crate) fn creature_reaction(
+    ctx: &ReducerContext,
+    creature: &crate::WorldEntity,
+    target: &crate::WorldEntity,
+) -> crate::combat::Relation {
+    creature_relation(crate::combat::reaction_to(ctx, creature, target))
+}
+
+fn creature_relation(rank: u8) -> crate::combat::Relation {
+    match rank {
+        0..=1 => crate::combat::Relation::Hostile,
+        2..=3 => crate::combat::Relation::Neutral,
+        _ => crate::combat::Relation::Friendly,
+    }
+}
+
 pub(crate) fn is_hostile(ctx: &ReducerContext, attacker_faction: u32, target_faction: u32) -> bool {
     let ft = ctx.db.game_faction_template();
     match (ft.id().find(attacker_faction), ft.id().find(target_faction)) {
@@ -282,6 +317,15 @@ mod tests {
             friend_3: fr[3],
             flags: 0,
         }
+    }
+
+    #[test]
+    fn unfriendly_rank_neither_starts_a_fight_nor_prevents_assistance() {
+        use crate::combat::Relation;
+        assert_eq!(super::creature_relation(1), Relation::Hostile);
+        assert_eq!(super::creature_relation(2), Relation::Neutral);
+        assert_eq!(super::creature_relation(3), Relation::Neutral);
+        assert_eq!(super::creature_relation(4), Relation::Friendly);
     }
 
     #[test]

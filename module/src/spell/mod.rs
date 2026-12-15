@@ -94,8 +94,8 @@ pub(crate) use control::{
     spell_is_harmful, successful_feign,
 };
 pub(crate) use control::{
-    breaks_on_damage, breaks_on_shapeshift, cannot_react_or_lost_control, holds_stun_aura,
-    is_taunt_aura, reveal_flag_user,
+    blocks_creature_assistance, breaks_on_damage, breaks_on_shapeshift,
+    cannot_react_or_lost_control, holds_stun_aura, is_taunt_aura, reveal_flag_user,
 };
 pub(crate) use control::{hidden_by_auras, hidden_without_detection};
 pub use control::{BuffStatus, BuffUnavailableReason, ControlReadError, UnitControl};

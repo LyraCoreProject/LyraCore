@@ -695,6 +695,10 @@ fn with_template_behavior(
     }
     let static_flags = row.number::<u32>("static_flags1")?;
     let mut loaded = loaded;
+    let leash = row.number::<f32>("leash_range")?;
+    if leash.is_finite() && leash > 0. {
+        loaded = loaded.with("leash_range", leash);
+    }
     if inhabit != 3 {
         loaded = loaded.with("inhabit_type", inhabit);
     }
@@ -2662,7 +2666,7 @@ pub(crate) mod tests {
             .map(|name| format!("{name} INTEGER DEFAULT 0"))
             .collect::<Vec<_>>()
             .join(",");
-        connection.execute_batch(&format!("CREATE TABLE creature_template ({columns}, speed_run REAL DEFAULT 1.14286, detection_range REAL DEFAULT 20, inhabit_type INTEGER DEFAULT 3, name TEXT DEFAULT '', subname TEXT DEFAULT '', script_name TEXT DEFAULT '', ai_name TEXT DEFAULT '', auras TEXT DEFAULT '', xp_multiplier REAL DEFAULT 1, PRIMARY KEY (entry,patch));
+        connection.execute_batch(&format!("CREATE TABLE creature_template ({columns}, speed_run REAL DEFAULT 1.14286, detection_range REAL DEFAULT 20, inhabit_type INTEGER DEFAULT 3, name TEXT DEFAULT '', subname TEXT DEFAULT '', script_name TEXT DEFAULT '', ai_name TEXT DEFAULT '', auras TEXT DEFAULT '', xp_multiplier REAL DEFAULT 1, leash_range REAL DEFAULT 0, PRIMARY KEY (entry,patch));
             INSERT INTO creature_template (entry,patch,unit_class,level_min,level_max,health_multiplier,damage_multiplier,armor_multiplier,display_id1,faction,rank,base_attack_time) VALUES (5090042,10,1,10,10,1,1,1,100,35,3,2000);
             CREATE TABLE creature_ai_events (creature_id INTEGER,action1_script INTEGER,action2_script INTEGER,action3_script INTEGER);
             CREATE TABLE creature_ai_scripts (id INTEGER,command INTEGER,datalong INTEGER,datalong2 INTEGER);
@@ -4235,6 +4239,30 @@ pub(crate) mod tests {
                 Value::Int(i128::from(traits))
             );
         }
+    }
+
+    #[test]
+    fn the_combat_leash_is_independent_of_the_call_for_help_range() {
+        let source = template_source();
+        source
+            .fixture_connection()
+            .execute_batch("UPDATE creature_template SET leash_range = 40, call_for_help_range = 5")
+            .unwrap();
+        let mut loads = Vec::new();
+        templates(
+            &source,
+            &HashSet::from([5090042]),
+            &HashSet::new(),
+            None,
+            &mut loads,
+            &mut Findings::new(),
+        )
+        .unwrap();
+        assert_eq!(template_value(&loads, "leash_range"), Value::from(40f32));
+        assert_eq!(
+            template_value(&loads, "call_for_help_range"),
+            Value::from(5f32)
+        );
     }
 
     #[test]

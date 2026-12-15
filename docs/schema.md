@@ -567,6 +567,8 @@ Reimport `creatures` to populate `game_creature_template.totem_spell_id` and sel
 Existing rows default to zero. A totem takes its spell when it spawns. A timed attack keeps
 its victim in `game_active_totem` until despawn. Passive spells use the Aura schedule.
 
+Reimport `creatures` to populate `game_creature_template.leash_range`. A positive range limits
+how far the creature can travel from combat start even in a dungeon. Zero disables this limit.
 Reimport `creatures` to populate `game_creature_template.xp_multiplier` (default 1) for kill
 experience and the creator-loot trait for wild summons.
 Reimport `creatures` to populate `game_creature_template.run_speed_rate` from `speed_run`.
