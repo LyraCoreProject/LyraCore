@@ -1,6 +1,11 @@
 rank	quest	title	recipe	verdict	without_501	detail
 13	8275	Taking Back Silithus	reward packets	pass	-	Visibility 291 index 36, standing 292 at 11, 2800 XP and receipt 401.
 31	5925	Heeding the Call	reward packets	pass	-	Visibility 291 index 36, standing 292 at 25, 85 XP and receipt 401.
+36	8235	Encoded Fragments	reward packets	Core mismatch	-	Opcode 169 field_14 for starter 2947 expected one stack of 100, got 1 equipped and 99 in backpack. Turn-in cleared item 20023 in fields 538/539 instead of 536/537 (Player.cpp:542,617–621).
+64	892	The Missing Shipment	reward packets	pass	-	Opcode 291 indices 1, 7, 28, 9 in order. Opcode 292 gives 11 at 9 and 5 each at 1, 7, 28. Receipt awards 100 XP.
+87	5236	Return to the Bulwark	reward packets	Core mismatch	-	After 23948 then 23947, opcode 311 duration 3600000 expected once, got twice. Opcode 169 field_1179 expected 54, ended at 43 (SpellAuras.cpp:7563–7574, Unit.cpp:3555–3561).
+59	286	Return the Statuette	reward packets	pass	-	Standing 292 at index 19 was 83 and 82 in the references and 83 in Core. Both are legal for 82.5. Receipt awards 1500 XP.
+92	8822	Ten Commendation Signets	reward packets	pass	-	Ten 21436 consumed. Standing 292 at index 19 was 82 in both references and Core, legal for 82.5. Receipt awards zero XP.
 54	1126	Hive in the Tower	corpse loot	Core mismatch	Core mismatch	death_0 after 18761, opcode 501 killer=3 victim=17379391185176797828 expected once, absent in Core (Unit.cpp:1020–1024,1082). death_0 opcode 324 dead for the killed attacker expected 1, got 0 (Unit.cpp:2347, Combat.cpp:80).
 23	3824	Gor'tesh the Brute Lord	corpse loot	Core mismatch	Core mismatch	death_0 after 18761, opcode 501 killer=6 victim=17379391115970781832 expected once, absent in Core (Unit.cpp:1020–1024,1082). death_0 opcode 324 dead for the killed attacker expected 1, got 0 (Unit.cpp:2347, Combat.cpp:80).
 66	4642	Melding of Influences	corpse loot	Core mismatch	Core mismatch	death_0 after 18761, opcode 501 killer=6 victim=17379391123436642950 expected once, absent in Core (Unit.cpp:1020–1024,1082). death_0 opcode 324 dead for the killed attacker expected 1, got 0 (Unit.cpp:2347, Combat.cpp:80).
