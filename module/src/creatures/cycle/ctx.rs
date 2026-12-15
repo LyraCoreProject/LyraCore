@@ -672,6 +672,7 @@ fn as_leg(s: CreatureSpline, mover_gone: bool) -> LegInFlight {
         run: s.run,
         mover_gone,
         back_off_from: s.back_off_from,
+        charge_victim: s.charge_victim,
         inform_point: s.inform_point,
         final_facing: s.facing.then_some(s.facing_angle),
         waypoints: s
@@ -797,6 +798,18 @@ impl MotionSink for CtxWorld<'_> {
             let heading = leg.drawn_heading(at, crate::time::now_micros(self.ctx));
             let placed = self.place(leg.guid, at, Some(moved_ms), heading);
             if landed {
+                // ChargeMovementGenerator::Finalize honors a changed player selection.
+                if leg.charge_victim != 0
+                    && placed.as_ref().is_some_and(|mover| {
+                        !mover.is_player() || mover.target_guid == leg.charge_victim
+                    })
+                {
+                    let _ = crate::combat::engage::start_melee_attack(
+                        self.ctx,
+                        leg.guid,
+                        leg.charge_victim,
+                    );
+                }
                 if let Some(pet) = placed.filter(crate::creatures::pet_power::is_character_pet) {
                     pet::arrived(self.ctx, &pet);
                 }

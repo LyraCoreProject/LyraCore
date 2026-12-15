@@ -336,9 +336,7 @@ fn restore_missing_seals(ctx: &ReducerContext) {
             effect.base_points,
             effect.die_sides,
             effect.per_level,
-            u32::from(aura.level),
-            header.spell_level,
-            header.max_level,
+            header.effect_level_delta(u32::from(aura.level)),
             0,
         );
         aura.amount_remaining = 0;
