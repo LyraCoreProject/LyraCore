@@ -3200,12 +3200,6 @@ evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52
 
 # Trigger Damage rerolls the effect after every successful hit. Verified by thorium_shield_spike_rolls_again_on_each_block.
 
-[[known_gaps]]
-description = "A direct second guardian cast on the scripted path stacks another guardian instead of dismissing the old one. Both paths should replace it only when the spell has a duration and category. The fifteen-guardian limit belongs to NPCs."
-path = "module/src/creatures/guardian.rs"
-symbol = "summon"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp"
-
 [[tests]]
 path = "module/tests/item_cast.rs"
 function = "engineering_trinkets_pass_their_item_to_both_guardian_paths"
@@ -3215,12 +3209,6 @@ rung = "durable_module"
 path = "module/src/spell/proc.rs"
 function = "thorium_shield_spike_rolls_again_on_each_block"
 rung = "unit"
-
-[[known_gaps]]
-description = "Focus-based wild summons use the anonymous temporary spawn path. The Plains Vision and Lunar Festival rockets lose UNIT_CREATED_BY_SPELL. Rockets also take the launcher's facing rather than their caster’s."
-path = "module/src/creatures/hostile_summon.rs"
-symbol = "summon_hostile"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp"
 
 [[tests]]
 path = "module/tests/inducing_vision.rs"

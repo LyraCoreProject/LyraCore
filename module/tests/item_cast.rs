@@ -633,6 +633,8 @@ fn engineering_trinkets_pass_their_item_to_both_guardian_paths() {
         let bag_slot = grant(&shard, item_id, 1);
         shard.assert_call("gw_equip_item", &[&actor(PLAYER), &bag_slot]);
         let slot = &items(&shard, item_id)[0]["slot"];
+        // Player::ApplyEquipCooldown puts on-use spells on cooldown for 30 seconds.
+        shard.assert_call("debug_advance_roll_batch", &["601"]);
         use_item(&shard, slot);
         let guardians = shard.query_rows(&format!(
             "SELECT level FROM game_world_entity WHERE owner_guid = 1 AND entry = {entry}"
