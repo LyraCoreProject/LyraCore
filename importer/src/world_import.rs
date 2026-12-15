@@ -1031,7 +1031,7 @@ fn build_quests(
                 obj_index += 1;
             } else if id < 0 {
                 let go_entry = id.unsigned_abs();
-                if goobers.contains(&go_entry) {
+                if spell_id != 0 || goobers.contains(&go_entry) {
                     objective_rows.push(objective(obj_id, entry, obj_index, 2, go_entry, count));
                     if spell_id != 0 {
                         cast_objective_rows.push(cast_objective(

@@ -1012,6 +1012,82 @@ fn opening_a_lockbox_that_needs_lockpicking_answers_item_locked() {
         .is_empty());
 }
 
+fn object_progress(quest: u32, entry: u32, object: u64, required: u32) -> (u16, Vec<u8>) {
+    let mut body = Vec::new();
+    for word in [quest, entry | 0x8000_0000, 1, required] {
+        body.extend(word.to_le_bytes());
+    }
+    body.extend(wire_guid(object).to_le_bytes());
+    (409, body)
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn using_the_bashalaran_focus_credits_its_spawn_once() {
+    const FOCUS: u32 = 16393;
+    const QUEST: u32 = 957;
+    let mut stage = stage("quest-goober-focus");
+    let object = stage.spawn_chest(FOCUS, &[("lock_id", &80)]);
+    let shard = &stage.shard;
+    shard.assert_sql(&format!(
+        "UPDATE game_gameobject_template SET type_id = 10, flags = 4 WHERE entry = {FOCUS}"
+    ));
+    shard.insert_row(
+        "game_lock",
+        &[
+            ("id", &9000640),
+            ("lock_id", &80),
+            ("kind", &1),
+            ("property", &5338),
+        ],
+    );
+    shard.insert_row(
+        "game_gameobject_script_start",
+        &[("entry", &FOCUS), ("quest_id", &QUEST)],
+    );
+    shard.insert_row(
+        "game_quest_template",
+        &[
+            ("entry", &QUEST),
+            ("quest_level", &1),
+            ("title", &"Bashal'Aran"),
+        ],
+    );
+    shard.insert_row(
+        "game_quest_objective",
+        &[
+            ("id", &QUEST),
+            ("quest_entry", &QUEST),
+            ("kind", &2),
+            ("target_entry", &FOCUS),
+            ("required_count", &1),
+        ],
+    );
+    let character = stage.character.to_string();
+    shard.insert_row("game_item_template", &[("entry", &5338), ("name", &"Seal")]);
+    shard.assert_call("debug_grant_item", &[&character, "5338", "1"]);
+    shard.assert_call("debug_grant_quest", &[&character, &QUEST.to_string()]);
+    let progress = |stage: &mut Stage| {
+        stage
+            .use_object(object)
+            .into_iter()
+            .filter(|(op, _)| *op == 409)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        progress(&mut stage),
+        [object_progress(QUEST, FOCUS, object, 1)]
+    );
+    assert!(progress(&mut stage).is_empty());
+    assert_eq!(
+        stage.shard.query_rows(&format!(
+            "SELECT counts FROM game_character_quest WHERE quest_entry = {QUEST}"
+        ))[0]["counts"],
+        "1"
+    );
+    assert_eq!(stage.held(5338), 1);
+}
+
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn only_a_successful_open_lock_cast_advances_the_gameobject_spell_objective() {
@@ -1051,24 +1127,36 @@ fn only_a_successful_open_lock_cast_advances_the_gameobject_spell_objective() {
     stage
         .shard
         .assert_call("debug_grant_quest", &[&character, &JERKY_QUEST.to_string()]);
-    let cast = |stage: &mut Stage| {
-        stage.pick_target(SpellCastTargets_SpellCastTargetFlags::new_gameobject(
+    let cast = |stage: &mut Stage, success: bool| {
+        let packets = stage.pick_target(SpellCastTargets_SpellCastTargetFlags::new_gameobject(
             SpellCastTargets_SpellCastTargetFlags_Gameobject::Gameobject {
                 gameobject: Guid::new(wire_guid(chest)),
             },
         ));
+        let progress: Vec<_> = packets
+            .into_iter()
+            .filter(|(opcode, _)| *opcode == 409)
+            .collect();
+        if success {
+            assert_eq!(
+                progress,
+                [object_progress(JERKY_QUEST, QUEST_CHEST, chest, 2)]
+            );
+        } else {
+            assert!(progress.is_empty());
+        }
         stage.shard.query_rows(&format!(
             "SELECT counts FROM game_character_quest WHERE quest_entry = {JERKY_QUEST}"
         ))[0]["counts"]
             .clone()
     };
-    assert_eq!(cast(&mut stage), "0", "Lockpicking is below 70");
+    assert_eq!(cast(&mut stage, false), "0", "Lockpicking is below 70");
     stage.shard.assert_call(
         "debug_set_skill",
         &[&character, &LOCKPICKING.to_string(), "90"],
     );
-    assert_eq!(cast(&mut stage), "1");
-    assert_eq!(cast(&mut stage), "1", "the lock is already open");
+    assert_eq!(cast(&mut stage, true), "1");
+    assert_eq!(cast(&mut stage, false), "1", "the lock is already open");
 }
 
 #[test]
