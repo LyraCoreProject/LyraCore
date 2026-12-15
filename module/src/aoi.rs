@@ -39,6 +39,28 @@ pub struct AoiGrant {
     pub chest_active: Option<bool>,
 }
 
+/// Sparse diagnostic state, one warning per subject until it leaves the world.
+/// Never use this as a visibility decision: the next viewer may succeed.
+#[table(accessor = game_aoi_create_failure)]
+pub struct AoiCreateFailure {
+    #[primary_key]
+    pub guid: u64,
+}
+
+/// No Grant reached the Host. In particular, a revoke here would destroy an
+/// object the client never saw.
+pub(crate) fn discard_unsent(ctx: &ReducerContext, grant: &AoiGrant) -> bool {
+    ctx.db.game_aoi_grant().id().delete(grant.id);
+    let failures = ctx.db.game_aoi_create_failure();
+    if failures.guid().find(grant.entity_guid).is_some() {
+        return false;
+    }
+    failures.insert(AoiCreateFailure {
+        guid: grant.entity_guid,
+    });
+    true
+}
+
 #[derive(Clone, PartialEq, Eq)]
 #[table(
     accessor = game_aoi_viewer,
@@ -59,7 +81,13 @@ pub struct AoiViewer {
     pub remote: bool,
 }
 
-crate::outside_table_catalog!(game_aoi_grant, game_aoi_viewer);
+crate::outside_table_catalog!(game_aoi_grant, game_aoi_viewer, game_aoi_create_failure);
+
+crate::character_owned!(delete, fn sweep_delete_game_aoi_create_failure(ctx, character_guid) {
+    ctx.db.game_aoi_create_failure().guid().delete(character_guid);
+});
+
+crate::character_owned!(not_transported, fn sweep_transfer_game_aoi_create_failure());
 
 crate::character_owned!(delete, fn sweep_delete_game_aoi_grant(ctx, character_guid) {
     remove_viewer_grants(ctx, character_guid);
@@ -426,11 +454,11 @@ pub(crate) fn flight_sight(
     ctx: &ReducerContext,
     flyer: &WorldEntity,
     passenger: Option<&AoiViewer>,
-) -> Option<Vec<FlightSight>> {
+) -> Vec<FlightSight> {
     let viewers = ctx.db.game_aoi_viewer();
     let mut boundaries = Vec::new();
     if viewers.count() <= u64::from(passenger.is_some()) {
-        return Some(boundaries);
+        return boundaries;
     }
     // Include the grey distance, both bounding radii and viewer cell jitter.
     for cell in cells_within(flyer.cell, KEEP_HALF_SPAN) {
@@ -454,27 +482,21 @@ pub(crate) fn flight_sight(
                     (Some(row), false) => revoke(ctx, &row),
                     (None, true) => {
                         if !viewer.sees_entity(ctx, subject, Concealment::of(ctx, subject)) {
-                            return true;
+                            return;
                         }
-                        if !grant(ctx, viewer.guid, WORLD_ENTITY, subject.guid, false) {
-                            return false;
-                        }
+                        grant(ctx, viewer.guid, WORLD_ENTITY, subject.guid, false);
                     }
                     _ => {}
                 }
                 boundaries.push(FlightSight::new(peer.x, peer.y, radii, flying, inside));
-                true
             };
-            // A failed CREATE disconnects its viewer.
-            if !reconcile(&observer, flyer, peer.is_flying()) {
-                continue;
-            }
-            if passenger.is_some_and(|viewer| !reconcile(viewer, &peer, true)) {
-                return None;
+            reconcile(&observer, flyer, peer.is_flying());
+            if let Some(viewer) = passenger {
+                reconcile(viewer, &peer, true);
             }
         }
     }
-    Some(boundaries)
+    boundaries
 }
 
 fn near_ghost_corpse(corpse: [f32; 3], subject: [f32; 3], radius: f32) -> bool {
@@ -1170,9 +1192,7 @@ fn refresh_viewer(ctx: &ReducerContext, viewer: &AoiViewer) {
         .into_iter()
         .partition(|(layer, _)| *layer == TRANSPORT);
     for (layer, entity_guid) in transports.into_iter().chain(others) {
-        if !grant(ctx, viewer.guid, layer, entity_guid, false) {
-            break;
-        }
+        grant(ctx, viewer.guid, layer, entity_guid, false);
     }
 }
 
@@ -1192,11 +1212,7 @@ fn replace_subject(
     }
     crate::native::visibility::with_shared_creates(|| {
         for viewer_guid in wanted {
-            if !grant(ctx, viewer_guid, layer, entity_guid, newly_added)
-                && !subject_exists(ctx, layer, entity_guid)
-            {
-                break;
-            }
+            grant(ctx, viewer_guid, layer, entity_guid, newly_added);
         }
     });
 }
@@ -1239,6 +1255,9 @@ pub(crate) fn entity_removed(ctx: &ReducerContext, guid: u64) {
 }
 
 pub(crate) fn remove_subject(ctx: &ReducerContext, layer: u8, guid: u64) {
+    if ctx.db.game_aoi_create_failure().count() != 0 {
+        ctx.db.game_aoi_create_failure().guid().delete(guid);
+    }
     let grants = ctx.db.game_aoi_grant();
     let rows: Vec<_> = grants.by_subject().filter((layer, guid)).collect();
     for grant in rows {
@@ -1254,14 +1273,8 @@ fn remove_viewer_grants(ctx: &ReducerContext, guid: u64) {
     }
 }
 
-/// Grants `viewer_guid` the subject and relays its CREATE; false when that CREATE failed.
-fn grant(
-    ctx: &ReducerContext,
-    viewer_guid: u64,
-    layer: u8,
-    entity_guid: u64,
-    newly_added: bool,
-) -> bool {
+/// Grants `viewer_guid` the subject and relays its CREATE.
+fn grant(ctx: &ReducerContext, viewer_guid: u64, layer: u8, entity_guid: u64, newly_added: bool) {
     let grant = ctx.db.game_aoi_grant().insert(AoiGrant {
         id: 0,
         viewer_guid,
@@ -1270,17 +1283,6 @@ fn grant(
         chest_active: None,
     });
     crate::native::visibility::grant_added(ctx, &grant, newly_added)
-}
-
-/// A failed CREATE logs its viewer out, and that Logout can remove the subject, such as its pet.
-fn subject_exists(ctx: &ReducerContext, layer: u8, guid: u64) -> bool {
-    match layer {
-        WORLD_ENTITY => ctx.db.game_world_entity().guid().find(guid).is_some(),
-        GAME_OBJECT => ctx.db.game_gameobject().guid().find(guid).is_some(),
-        CORPSE => ctx.db.game_corpse().guid().find(guid).is_some(),
-        DYNAMIC_OBJECT => ctx.db.game_dynamic_object().guid().find(guid).is_some(),
-        _ => crate::transport::find(ctx, guid).is_some(),
-    }
 }
 
 /// Revokes a Grant and relays its DESTROY.

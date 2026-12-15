@@ -523,16 +523,17 @@ pub(super) fn enter_character(
     });
     let movement = carrier.and_then(|_| super::transport::passenger_movement(ctx, &live));
     if let (Some(index), Some(movement)) = (carrier, movement) {
-        super::visibility::create(
+        if super::visibility::create(
             ctx,
             connection.connection_id,
             &grants.remove(index),
             false,
             Some(entry),
-        )?;
-        self_create
-            .set_passenger_movement(&movement)
-            .map_err(|error| error.to_string())?;
+        ) {
+            self_create
+                .set_passenger_movement(&movement)
+                .map_err(|error| error.to_string())?;
+        }
     }
     let packet = self_create.packet();
     super::send_raw(
@@ -573,7 +574,7 @@ pub(super) fn enter_character(
 
     // Relays find the Character through its `game_native_player` row, so they follow its insert.
     for grant in grants {
-        super::visibility::create(ctx, connection_id, &grant, false, Some(entry))?;
+        super::visibility::create(ctx, connection_id, &grant, false, Some(entry));
     }
     if entry == crate::character::WorldEntry::Login {
         crate::character::resume_login(ctx, guid)?;
@@ -1002,7 +1003,8 @@ pub(super) fn receive(
             entity.update(ctx);
         }
         if crate::transport::take_just_boarded(ctx, guid) {
-            return Ok(super::transport::refresh(ctx, guid, mover)?);
+            super::transport::refresh(ctx, guid, mover);
+            return Ok(());
         }
         let packet = super::bounded(ServerOpcodeMessage::MSG_MOVE_TIME_SKIPPED(Box::new(
             lyracore_protocol::messages::vanilla::MSG_MOVE_TIME_SKIPPED_Server {

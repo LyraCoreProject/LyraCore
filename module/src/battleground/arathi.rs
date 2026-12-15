@@ -340,7 +340,7 @@ fn make_buffs(ctx: &ReducerContext, battleground: &Battleground) {
             let guid = buff_guid(instance_id, slot);
             GameObject::delete(ctx, guid);
             let facing = at[3];
-            GameObject {
+            let buff = GameObject {
                 guid,
                 template_entry: *entry,
                 map_id: battleground.map_id,
@@ -365,7 +365,10 @@ fn make_buffs(ctx: &ReducerContext, battleground: &Battleground) {
                 spawn_flags: 0,
                 despawned: true,
             }
-            .insert(ctx);
+            .spawn(ctx);
+            if buff.is_none() {
+                continue;
+            }
             ctx.db
                 .game_battleground_object()
                 .insert(BattlegroundObject {
