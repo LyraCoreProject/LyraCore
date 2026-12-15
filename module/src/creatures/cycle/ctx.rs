@@ -620,7 +620,7 @@ impl<'a> CtxWorld<'a> {
     // Map::CreatureCellRelocation and CreatureRespawnRelocation. Core models loaded
     // grids by the visibility margin around players and active objects.
     fn unloaded_grid_home(&self, mover: &WorldEntity, at: Point) -> Option<crate::CreatureSpawn> {
-        use crate::combat::{grid_active_at, same_grid};
+        use crate::combat::{grid_loaded_at, same_grid};
         use crate::game_creature_spawn;
 
         if mover.is_player()
@@ -634,13 +634,13 @@ impl<'a> CtxWorld<'a> {
                 .creature_guid()
                 .find(mover.guid)
                 .is_some_and(|s| s.active_object)
-            || grid_active_at(self.ctx, mover.map_id, mover.instance_id, at.x, at.y)
+            || grid_loaded_at(self.ctx, mover.map_id, mover.instance_id, at.x, at.y)
         {
             return None;
         }
         let home = self.ctx.db.game_creature_spawn().guid().find(mover.guid)?;
         (same_grid((mover.x, mover.y), (home.x, home.y))
-            || grid_active_at(self.ctx, mover.map_id, mover.instance_id, home.x, home.y))
+            || grid_loaded_at(self.ctx, mover.map_id, mover.instance_id, home.x, home.y))
         .then_some(home)
     }
 
