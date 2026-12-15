@@ -12,7 +12,9 @@ use crate::{game_aura, game_world_entity, Aura, WorldEntity};
 // Nested passes share the outermost maps; a trap replaces the instance, so no map outlives a call.
 pub(crate) struct Pass {
     pub(crate) following_pets: Vec<u64>,
-    pub(crate) chests: Vec<crate::native::object::Activation>,
+    pub(crate) object_hit_depth: usize,
+    pub(crate) object_health: Vec<u64>,
+    pub(crate) activations: Vec<crate::native::object::Activation>,
     depth: u32,
     opened_at: Timestamp,
     pub(crate) equipped: HashMap<u64, Rc<EquippedSummary>>,
@@ -53,7 +55,9 @@ pub(crate) fn run<T>(ctx: &ReducerContext, body: impl FnOnce() -> T) -> T {
             _ => {
                 *pass = Some(Pass {
                     following_pets: Vec::new(),
-                    chests: Vec::new(),
+                    object_hit_depth: 0,
+                    object_health: Vec::new(),
+                    activations: Vec::new(),
                     depth: 1,
                     opened_at: ctx.timestamp,
                     equipped: HashMap::new(),
@@ -69,13 +73,14 @@ pub(crate) fn run<T>(ctx: &ReducerContext, body: impl FnOnce() -> T) -> T {
         (pass.depth == 1).then(|| {
             (
                 std::mem::take(&mut pass.following_pets),
-                std::mem::take(&mut pass.chests),
+                std::mem::take(&mut pass.activations),
+                std::mem::take(&mut pass.object_health),
             )
         })
     })
     .flatten();
     drop(exit);
-    if let Some((pets, chests)) = pending {
+    if let Some((pets, activations, health)) = pending {
         for guid in pets {
             if let Some(pet) = ctx
                 .db
@@ -87,8 +92,13 @@ pub(crate) fn run<T>(ctx: &ReducerContext, body: impl FnOnce() -> T) -> T {
                 crate::creatures::pet::finish_follow(ctx, pet);
             }
         }
-        for chest in chests {
-            chest.send(ctx);
+        for activation in activations {
+            activation.send(ctx);
+        }
+        for guid in health {
+            if let Some(unit) = ctx.db.game_world_entity().guid().find(guid) {
+                crate::native::health::send(ctx, &unit);
+            }
         }
     }
     result

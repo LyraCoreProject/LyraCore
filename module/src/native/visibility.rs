@@ -941,7 +941,19 @@ fn send_update(ctx: &ReducerContext, old: &WorldEntity, new: &WorldEntity, updat
             );
         }
         Update::Health => {
-            super::health::send(ctx, new);
+            // Object hit logs, interruptions and animations precede the map's VALUES flush.
+            let queued = crate::pass::with_open(|pass| {
+                if pass.object_hit_depth == 0 || new.dead {
+                    return false;
+                }
+                if !pass.object_health.contains(&new.guid) {
+                    pass.object_health.push(new.guid);
+                }
+                true
+            });
+            if queued != Some(true) {
+                super::health::send(ctx, new);
+            }
         }
         Update::ModelExtents => {
             let extents = crate::creatures::presentation::model_extents(ctx, new);
