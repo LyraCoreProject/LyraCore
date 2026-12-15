@@ -435,8 +435,8 @@ pub(crate) fn engage_passive_creature(ctx: &ReducerContext, creature_guid: u64, 
     }
 }
 
-// CreatureGroup::MemberAssist shares the leash timer only with members
-// that actually took the victim. Each keeps its own spatial anchor.
+// CreatureGroup::MemberAssist and AssistDelayEvent share the timer only with
+// helpers that actually took the victim. Each keeps its own spatial anchor.
 #[table(
     accessor = game_creature_group_pursuit,
     index(accessor = by_pursuit, btree(columns = [pursuit_id]))
@@ -449,6 +449,22 @@ pub struct CreatureGroupPursuit {
 }
 
 crate::outside_table_catalog!(game_creature_group_pursuit);
+
+pub(crate) fn link_delayed_assistant(ctx: &ReducerContext, caller: u64, helper: u64) {
+    // AttackStart callbacks can end either fight before delayed assistance returns.
+    let melee = ctx.db.game_melee_attack();
+    let (Some(leader), Some(mut member)) = (
+        melee.attacker_guid().find(caller),
+        melee.attacker_guid().find(helper),
+    ) else {
+        return;
+    };
+    if member.pursuit_ends_ms != leader.pursuit_ends_ms {
+        member.pursuit_ends_ms = leader.pursuit_ends_ms;
+        crate::MeleeAttack::update(ctx, member);
+    }
+    share_pursuit(ctx, caller, helper);
+}
 
 fn share_pursuit(ctx: &ReducerContext, caller: u64, helper: u64) {
     let pursuits = ctx.db.game_creature_group_pursuit();
