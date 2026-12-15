@@ -10,6 +10,7 @@ scenarios = ["gm_tickets"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/tests/conformance/tier1.rs", function = "gm_tickets_matches_its_golden_trace", rung = "durable_module" },
     { path = "module/tests/realm_fan_out.rs", function = "ticket_settings_and_operator_actions_reach_the_owning_world", rung = "durable_module" },
     { path = "module/src/native/ticket/queue.rs", function = "queue_uses_the_first_submissions_edit_time_and_latest_change_across_worlds", rung = "unit" },
     { path = "module/src/native/ticket/review.rs", function = "reloading_a_ticket_never_rewinds_the_queue_or_reuses_an_imported_number", rung = "unit" },
@@ -46,9 +47,3 @@ symbol = "WorldSession::HandleGMTicketCreateOpcode"
 
 [real_client]
 status = "unverified"
-
-[[known_gaps]]
-description = "Not yet compared field by field with gm_tickets; the implementer measures it with tier 1."
-path = "module/src/native/ticket.rs"
-symbol = "receive"
-evidence = "gm_tickets step create; vmangos d9173eca src/game/Handlers/GMTicketHandler.cpp:88 HandleGMTicketCreateOpcode (Opcodes.cpp:608)"

@@ -10,6 +10,7 @@ scenarios = ["guild_authority"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/tests/conformance/tier1.rs", function = "guild_authority_matches_its_golden_trace", rung = "durable_module" },
     { path = "module/tests/guild_membership.rs", function = "membership_moves_through_every_op_as_tokenless_actors", rung = "durable_module" },
     { path = "module/src/native/guild.rs", function = "guild_requests_normalize_names_before_lookup_and_refusal", rung = "unit" },
     { path = "module/tests/guild_settings.rs", function = "rank_edit_add_and_delete_respect_bounds_and_preserve_member_rank_ids", rung = "durable_module" },
@@ -22,9 +23,3 @@ symbol = "WorldSession::HandleGuildPromoteOpcode"
 
 [real_client]
 status = "unverified"
-
-[[known_gaps]]
-description = "Not yet compared field by field with guild_authority; the implementer measures it with tier 1."
-path = "module/src/native/guild.rs"
-symbol = "request"
-evidence = "guild_authority step promote_one; vmangos d9173eca src/game/Handlers/GuildHandler.cpp:267 WorldSession::HandleGuildPromoteOpcode"
