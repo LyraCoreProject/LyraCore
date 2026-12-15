@@ -33,3 +33,9 @@ description = "Friend and ignore lists follow contact storage order instead of t
 path = "module/src/native/social.rs"
 symbol = "friend_list"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/SocialMgr.h"
+
+[[known_gaps]]
+description = "Add Friend and Add Ignore silently miss mixed-case accented or Cyrillic names because local and projected lookups only fold ASCII and skip the player name normalization used by the reference handlers."
+path = "module/src/native/social.rs"
+symbol = "named"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/MiscHandler.cpp"
