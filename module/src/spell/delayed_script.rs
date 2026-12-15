@@ -13,6 +13,13 @@ pub enum SpellAction {
     VictimProc(super::proc::PendingVictimProc),
     RedemptionVisual,
     RedemptionDeath,
+    QuestReward(RewardCast),
+}
+
+#[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
+pub struct RewardCast {
+    pub spell_id: u32,
+    pub delay: u32,
 }
 
 #[table(accessor = game_delayed_spell_action, scheduled(run_spell_action))]
@@ -51,6 +58,7 @@ impl SpellAction {
         match self {
             Self::Dynamite(_) | Self::DetectAmore(_) => 1_000,
             Self::Forgiveness | Self::RedemptionVisual | Self::RedemptionDeath => 400_000, // Common.h BATCHING_INTERVAL
+            Self::QuestReward(RewardCast { delay, .. }) => i64::from(delay) * 1000,
             Self::Sleep => 500_000,
             // WorldObject::Heartbeat runs every thirteen batching intervals.
             Self::AuraHeartbeat => 13 * 400_000,
@@ -196,6 +204,23 @@ pub(crate) fn run_spell_action(ctx: &ReducerContext, event: DelayedSpellAction) 
         return;
     }
     match event.action {
+        SpellAction::QuestReward(RewardCast { spell_id, .. }) => {
+            if units.guid().find(event.target_guid).is_some_and(|target| {
+                crate::helpers::in_same_partition(&target, caster.map_id, caster.instance_id)
+            }) {
+                if let Err(reason) = super::cast_triggered(
+                    ctx,
+                    caster.guid,
+                    spell_id,
+                    caster.level as u8,
+                    event.target_guid,
+                ) {
+                    spacetimedb::log::info!(
+                        "delayed quest reward spell {spell_id} refused: {reason}"
+                    );
+                }
+            }
+        }
         SpellAction::AuraHeartbeat => heartbeat(ctx, caster.guid),
         SpellAction::VictimProc(proc) => proc.fire(ctx, &caster, event.target_guid),
         SpellAction::RedemptionVisual => {
