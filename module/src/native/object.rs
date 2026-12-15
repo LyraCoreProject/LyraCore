@@ -270,26 +270,12 @@ fn broadcast(ctx: &ReducerContext, guid: u64, (opcode, body): (u16, Vec<u8>)) {
 
 /// A GameObject casting a visual dummy spell on itself (Naga Beam).
 pub(crate) fn self_cast(ctx: &ReducerContext, guid: u64, spell: u32) {
-    let caster = client_id(ctx, guid);
-    broadcast_message(
-        ctx,
-        guid,
-        ServerOpcodeMessage::SMSG_SPELL_START(Box::new(codec::build_spell_start(
-            caster, spell, 0, caster, None,
-        ))),
-    );
-    broadcast_message(
-        ctx,
-        guid,
-        ServerOpcodeMessage::SMSG_SPELL_GO(Box::new(codec::build_spell_go(
-            caster, spell, caster, None,
-        ))),
-    );
+    spell_start(ctx, guid, spell, 0, client_id(ctx, guid));
+    spell_go(ctx, guid, spell, guid);
 }
 
 pub(crate) fn spell_start(ctx: &ReducerContext, guid: u64, spell: u32, ms: u32, target: u64) {
-    let mut start = codec::build_spell_start(client_id(ctx, guid), spell, ms, target, None);
-    start.caster = Guid::new(0);
+    let start = object_start(client_id(ctx, guid), spell, ms, target);
     broadcast_message(
         ctx,
         guid,
@@ -297,7 +283,18 @@ pub(crate) fn spell_start(ctx: &ReducerContext, guid: u64, spell: u32, ms: u32, 
     );
 }
 
-// Spell::SendSpellGo leaves unitCasterGuid empty for a GameObject.
+// Spell::SendSpellStart and SendSpellGo leave unitCasterGuid empty for a GameObject.
+fn object_start(
+    guid: u64,
+    spell: u32,
+    ms: u32,
+    target: u64,
+) -> lyracore_protocol::messages::vanilla::SMSG_SPELL_START {
+    let mut start = codec::build_spell_start(guid, spell, ms, target, None);
+    start.caster = Guid::new(0);
+    start
+}
+
 fn object_launch(
     guid: u64,
     spell: u32,
@@ -466,6 +463,16 @@ mod tests {
             let packet = lyracore_protocol::world::encode(&message).unwrap();
             assert_eq!(packet.opcode, 0x214);
             assert_eq!(packet.body, id.to_le_bytes());
+        }
+    }
+
+    #[test]
+    fn a_naga_beam_has_no_unit_caster_on_either_packet() {
+        let beam = crate::gameobject::gameobject_guid(17);
+        let start = object_start(beam, 19473, 0, beam);
+        let go = object_launch(beam, 19473, beam);
+        for (source, unit) in [(start.cast_item, start.caster), (go.cast_item, go.caster)] {
+            assert_eq!((source, unit), (Guid::new(beam), Guid::new(0)));
         }
     }
 

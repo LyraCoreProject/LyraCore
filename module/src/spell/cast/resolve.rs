@@ -161,14 +161,42 @@ pub(crate) fn resolve_trigger_cast(
     request: &CastRequest,
 ) -> Result<(), CastGateRefusal> {
     let spell = LoadedSpell::load(ctx, request.spell_id)?;
-    resolve_loaded_cast(
+    let result = resolve_loaded_cast(
         ctx,
         request,
         &spell,
         CastPhase::Trigger,
         crate::time::now(ctx),
-    )
-    .inspect_err(|refusal| report_missing_reagent(ctx, request, refusal))
+    );
+    if let Some((caster, spell, reason)) = trigger_child_failure(request, &result) {
+        crate::native::summon::cast_refused(ctx, caster, spell, reason);
+    }
+    result
+}
+
+// SendCastResult suppresses triggered success only. The child has no bar to interrupt.
+fn trigger_child_failure(
+    request: &CastRequest,
+    result: &Result<(), CastGateRefusal>,
+) -> Option<(u64, u32, CastRefusalReason)> {
+    let refusal = result.as_ref().err()?;
+    Some((request.caster_guid, request.spell_id, refusal.reason))
+}
+
+#[test]
+fn a_refused_trigger_reports_the_child_spell_to_its_caster_only() {
+    let child = CastRequest::new(7, 42, 60, 9);
+    assert_eq!(trigger_child_failure(&child, &Ok(())), None);
+    for reason in [
+        CastRefusalReason::BadTargets,
+        CastRefusalReason::MissingReagent,
+    ] {
+        let result = Err(CastGateRefusal::other(reason, "refused"));
+        assert_eq!(
+            trigger_child_failure(&child, &result),
+            Some((7, 42, reason))
+        );
+    }
 }
 
 fn report_missing_reagent(ctx: &ReducerContext, request: &CastRequest, refusal: &CastGateRefusal) {
@@ -1772,9 +1800,12 @@ fn cast_packet_target(ctx: &ReducerContext, request: &CastRequest) -> u64 {
     request
         .battleground_object
         .or(request.item_target)
-        .filter(|&id| crate::gameobject::is_gameobject_guid(id))
         .map_or(request.target_guid, |id| {
-            crate::native::object::client_id(ctx, id)
+            if crate::gameobject::is_gameobject_guid(id) {
+                crate::native::object::client_id(ctx, id)
+            } else {
+                id
+            }
         })
 }
 
@@ -5508,10 +5539,10 @@ pub(crate) fn begin_loaded_cast(
             cast_time_ms: cast_ms,
             ..SpellCastEvent::signal(ctx, caster_guid, spell_id, SpellCastEventKind::Start)
         },
-        request.cast_item.map_or(
-            crate::native::spell::GoDelivery::Pending,
-            crate::native::spell::GoDelivery::ItemStart,
-        ),
+        crate::native::spell::GoDelivery::Start {
+            item: request.cast_item,
+            destination: request.dest,
+        },
     );
     Ok(CastStart::Started(CastHandle::from_row(ctx, cast)))
 }

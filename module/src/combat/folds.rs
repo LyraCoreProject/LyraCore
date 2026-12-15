@@ -959,13 +959,14 @@ pub(crate) fn ranged_projectile(ctx: &ReducerContext, player_guid: u64) -> Optio
     if tmpl.inventory_type == crate::items::invtype::THROWN {
         return Some((tmpl.display_id, u32::from(tmpl.inventory_type)));
     }
-    if tmpl.subclass == crate::items::weapon_subclass::WAND {
-        return None;
-    }
-    let ammo = templates
-        .entry()
-        .find(find_ammo(ctx, player_guid, tmpl.subclass)?.entry)?;
-    Some((ammo.display_id, u32::from(ammo.inventory_type)))
+    // WriteAmmoToPacket reads PLAYER_AMMO_ID even when the last stack was spent.
+    let selected = crate::client_state::ammo(ctx, player_guid);
+    let ammo = (selected != 0)
+        .then(|| templates.entry().find(selected))
+        .flatten();
+    Some(ammo.map_or((0, u32::from(tmpl.inventory_type)), |ammo| {
+        (ammo.display_id, u32::from(ammo.inventory_type))
+    }))
 }
 
 pub(crate) struct SwingRoll {
