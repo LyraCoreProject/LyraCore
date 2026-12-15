@@ -507,3 +507,21 @@ rung = "unit"
 path = "module/src/quest.rs"
 function = "a_timed_quest_reloads_only_whole_seconds_left_at_logout"
 rung = "unit"
+
+[[known_gaps]]
+description = "The Fargodeep Mine (62) requires both triggers 88 and 197. Ten World quests have alternative exploration triggers, and visiting another can send a second completion event."
+path = "module/src/quest.rs"
+symbol = "objectives_satisfied"
+evidence = "vmangos d9173eca MiscHandler.cpp:652-659 and Player.cpp:13846-13865 give each quest one explored flag shared by its triggers and scripts."
+
+[[known_gaps]]
+description = "Exploring Frostmane Hold (287) before the fifth kill leaves the quest log state clear, including on login. Exploration sets the log bit even while turn-in still requires the kills."
+path = "module/src/native/view.rs"
+symbol = "quest_slot"
+evidence = "vmangos d9173eca Player.cpp:13846-13865,15776-15784 and Player.h:1110 set the exploration bit independently of completion."
+
+[[known_gaps]]
+description = "Gaining a stack of 200 Thorium Shells for A Fair Trade (7341) displays a saturated counter of 63 instead of the final batch of 11."
+path = "module/src/quest.rs"
+symbol = "QuestDelivery::credit"
+evidence = "vmangos d9173eca Player.cpp:14443-14466 writes the pre-gain count plus each batch of at most 63, with the last write retained."
