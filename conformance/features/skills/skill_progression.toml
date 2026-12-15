@@ -33,3 +33,15 @@ symbol = "Player::UpdateCombatSkills"
 
 [real_client]
 status = "unverified"
+
+[[known_gaps]]
+description = "Fresh realms halve skinning skill chances every 75 points. The shipped SkillChance.SkinningSteps is zero, which disables the reduction."
+path = "module/src/config.rs"
+symbol = "initial_server_config"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/mangosd/mangosd.conf.dist.in"
+
+[[known_gaps]]
+description = "Native permanent enchant and disenchant casts grant a guaranteed Enchanting point regardless of recipe difficulty. Disenchant also teaches an absent skill instead of rolling only a learned recipe line."
+path = "module/src/native/cast.rs"
+symbol = "receive"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp"
