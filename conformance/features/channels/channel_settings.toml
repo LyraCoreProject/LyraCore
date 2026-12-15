@@ -28,3 +28,8 @@ date = "2026-12-14"
 checked_by = "benilla-re client reverse engineering"
 evidence = "benilla-re 1a97971 (WoW.exe 5875): no send site in tables/opcode_sends.tsv for MSG_CHANNEL_START (https://samwhosung.github.io/benilla-re/op/0x139.html), MSG_CHANNEL_UPDATE (https://samwhosung.github.io/benilla-re/op/0x13a.html)."
 
+[[known_gaps]]
+description = "Only invites normalize player names. Moderation and ownership requests can miss a mixed-case accented target or echo a noncanonical name in the refusal. The pinned handlers normalize each named target before lookup."
+path = "module/src/native/channel.rs"
+symbol = "receive"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/ChannelHandler.cpp"
