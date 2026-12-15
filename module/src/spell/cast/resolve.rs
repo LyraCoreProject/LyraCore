@@ -314,6 +314,7 @@ fn resolve_in_pass(
         request,
         CastOrigin::Direct(phase),
         craft.as_mut().filter(|_| !reagents.items.is_empty()),
+        reagents.include_cast_item,
     );
     if let Some(timer) = &recovery {
         launched.row.cooldown_ms = timer.client_ms();
@@ -1958,6 +1959,7 @@ fn launch_cast<'a>(
     request: &CastRequest,
     origin: CastOrigin,
     craft: Option<&mut Craft>,
+    cast_item_is_reagent: bool,
 ) -> Launched<'a> {
     let hdr = &spell.header;
     let mut targets = CastTargets::new(ctx, spell, request, origin);
@@ -1997,6 +1999,10 @@ fn launch_cast<'a>(
                 targets.reflect_result,
                 crate::native::spell::LaunchSelection {
                     item: request.cast_item,
+                    // TakeReagents clears m_CastItem even when another copy remains
+                    // in the stack. A craft commits its reagent plan just before GO.
+                    clear_item_on_go: cast_item_is_reagent
+                        || (request.cast_item.is_some() && request.owned_cast_item(ctx).is_none()),
                     explicit_self: request.explicit_self,
                     extras: request.extras.clone(),
                     // SetTargetMap generates these points after START, before GO.
@@ -3430,7 +3436,7 @@ fn cast_triggered_with_item_entry(
         crate::mount::check_mount_cast(ctx, &caster, &spell.header, true)?;
     }
     take_triggered_reagents(ctx, &caster, request, origin)?;
-    let launched = launch_cast(ctx, spell, request, origin, None);
+    let launched = launch_cast(ctx, spell, request, origin, None, false);
     run_spell_effects(ctx, spell, request, origin, None, launched, cast_item_entry);
     Ok(())
 }

@@ -2148,6 +2148,54 @@ fn place_aura_with_dr(
     dr: Option<stacking::DrHit>,
     fresh_set_holder: bool,
 ) -> bool {
+    let place =
+        |ctx: &ReducerContext| insert_aura_with_dr(ctx, e, hdr, placement, dr, fresh_set_holder);
+    if !tracking_effect(e.kind, e.p1) || !selected_tracker(hdr) {
+        return place(ctx);
+    }
+    let target_guid = placement.target_guid;
+    let auras = ctx.db.game_aura();
+    let previous: std::collections::HashSet<_> = auras
+        .by_target()
+        .filter(&target_guid)
+        .filter(|a| a.spell_id != hdr.spell_id && tracking_effect(a.eff_kind, a.eff_p1))
+        .filter(|a| {
+            ctx.db
+                .game_spell()
+                .spell_id()
+                .find(a.spell_id)
+                .is_some_and(|spell| selected_tracker(&spell))
+        })
+        .map(|a| a.spell_id)
+        .collect();
+    if previous.is_empty() {
+        return place(ctx);
+    }
+    // Drop the entire holder, including Track Hidden's detection bonus. Project
+    // the tracking mask once the replacement owns its slot, never between holders.
+    let displaced = auras
+        .by_target()
+        .filter(&target_guid)
+        .filter(|a| previous.contains(&a.spell_id))
+        .collect();
+    crate::spell::tables::shed(ctx, displaced, crate::spell::tables::Shed::ReplacingTracker);
+    let applied = place(ctx);
+    // Creature/resource trackers refresh the sheet on application. Hidden
+    // tracking and a refused replacement still need to clear the old mask.
+    if !applied || e.p1 == 151 {
+        crate::spell::recompute_sheet(ctx, target_guid);
+    }
+    applied
+}
+
+fn insert_aura_with_dr(
+    ctx: &ReducerContext,
+    e: &SpellEffect,
+    hdr: &Spell,
+    placement: &AuraPlacement,
+    dr: Option<stacking::DrHit>,
+    fresh_set_holder: bool,
+) -> bool {
     let &AuraPlacement {
         caster_guid,
         target_guid,
@@ -2186,23 +2234,6 @@ fn place_aura_with_dr(
         crate::mount::dismount(ctx, target_guid);
     }
     let auras = ctx.db.game_aura();
-    if tracking_effect(e.kind, e.p1) && selected_tracker(hdr) {
-        let previous = auras
-            .by_target()
-            .filter(&target_guid)
-            .filter(|a| a.spell_id != hdr.spell_id && tracking_effect(a.eff_kind, a.eff_p1))
-            .filter(|a| {
-                ctx.db
-                    .game_spell()
-                    .spell_id()
-                    .find(a.spell_id)
-                    .is_some_and(|spell| selected_tracker(&spell))
-            })
-            .map(|a| a.spell_id)
-            .collect();
-        // Drop the entire holder, including Track Hidden's detection bonus.
-        displace_auras(ctx, target_guid, &previous);
-    }
     if super::judgement::is_seal(hdr) {
         let other_seal_spell_ids: std::collections::HashSet<u32> = auras
             .by_target()
