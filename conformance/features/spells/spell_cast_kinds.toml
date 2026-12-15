@@ -3384,3 +3384,8 @@ description = "An injured target's periodic heal that rounds to zero loses its S
 path = "module/src/native/spell.rs"
 symbol = "periodic_log_outbound"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellAuras.cpp"
+
+[[tests]]
+path = "module/src/native/spell.rs"
+function = "zero_rolls_keep_their_direct_and_periodic_heal_packets"
+rung = "unit"
