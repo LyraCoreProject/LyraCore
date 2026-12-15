@@ -3291,3 +3291,13 @@ description = "Chain Lightning, Chain Heal and chained Healing Wave keep the ful
 path = "module/src/spell/cast/resolve.rs"
 symbol = "run_spell_effects"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEntry.cpp"
+
+[[tests]]
+path = "module/tests/enemy_chain_spells.rs"
+function = "chain_lightning_reduces_the_spell_power_bonus_on_each_jump"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/selected_unit_spell_targets.rs"
+function = "chain_heal_halves_the_healing_bonus_with_each_jump"
+rung = "durable_module"

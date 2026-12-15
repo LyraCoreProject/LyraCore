@@ -2247,8 +2247,25 @@ fn run_spell_effects(
             } else {
                 1.0
             };
+            // SpellEntry::CalculateCustomCoefficient counts every target, even a
+            // miss. Spell::DoSpellHitOnUnit advances base points only on a hit.
+            let scale_bonus = step != 1.0
+                && hdr.family_name == crate::spell::shaman::SHAMAN
+                && hdr.family_flags & 0x142 != 0;
+            let mut coefficient = e.bonus_coefficient;
             let mut multiplier = 1.0;
             for t in targets.settled(e) {
+                let scaled;
+                let e = if scale_bonus {
+                    scaled = SpellEffect {
+                        bonus_coefficient: coefficient,
+                        ..*e
+                    };
+                    coefficient *= step;
+                    &scaled
+                } else {
+                    e
+                };
                 if !targets.may_reach(e, t) {
                     continue;
                 }
