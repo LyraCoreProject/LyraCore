@@ -859,7 +859,13 @@ fn learning_predatory_strikes_in_cat_form_raises_the_sheet_attack_power() {
     const RANK_1: u32 = 16_972;
 
     let shard = feral_druid("white-melee-predatory-strikes-talent");
-    predatory_strikes_fixture(&shard, RANK_1, 50, 600_000);
+    predatory_strikes_fixture(&shard, RANK_1, 50, u32::MAX);
+    // World 16972 has attributes 0x1d0. Player::IsNeedCastPassiveLikeSpellAtLearn
+    // requires the passive bit for this talent, which has no stance requirement.
+    shard.assert_sql(&format!(
+        "UPDATE game_spell SET attributes = {} WHERE spell_id = {RANK_1}",
+        lyracore_shared::spell::taxonomy::SPELL_ATTR_PASSIVE
+    ));
     shard.insert_row(
         "game_talent_tab",
         &[
