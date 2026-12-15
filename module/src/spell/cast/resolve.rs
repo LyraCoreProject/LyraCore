@@ -1673,7 +1673,8 @@ impl<'a> CastTargets<'a> {
     // hits. Object handlers borrow the caster for execution, not as a victim.
     fn launch_targets(&self, selected: u64, dest: Option<(f32, f32, f32)>) -> Vec<(u64, u8)> {
         use lyracore_shared::spell::taxonomy::{E_OPEN_LOCK, T_GAMEOBJECT};
-        let explicit = crate::gameobject::is_gameobject_guid(selected);
+        let explicit = crate::gameobject::is_gameobject_guid(selected)
+            || lyracore_shared::guid::is_item(selected);
         let activation = |e: &SpellEffect| e.kind == E_SCRIPTED && e.p1 == 86;
         let mut hits = self.go_units();
         if !explicit && !self.spell.effects.iter().any(activation) {
@@ -2218,7 +2219,16 @@ fn run_spell_effects(
                 crate::spell::control::break_auras_on_hostile_action(ctx, caster_guid, unit);
             }
         }
-        for e in effects {
+        // Spell::DoAllEffectOnTarget attaches the food holder after EffectTriggerSpell
+        // has installed its buff. Keep the original effect indices for admission and rolls.
+        let food = hdr.aura_interrupt & crate::spell::control::BREAK_ON_STANDING != 0;
+        let immediate =
+            |e: &&SpellEffect| food && e.kind == lyracore_shared::spell::taxonomy::E_TRIGGER;
+        let triggers = effects
+            .iter()
+            .take(if food { effects.len() } else { 0 })
+            .filter(immediate);
+        for e in triggers.chain(effects.iter().filter(|e| !immediate(e))) {
             // EffectKnockBack belongs to the swing and uses its actual victim and hit table.
             if queued && e.kind == lyracore_shared::spell::taxonomy::E_KNOCK_BACK {
                 continue;
