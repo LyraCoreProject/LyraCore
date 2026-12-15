@@ -779,7 +779,7 @@ pub(crate) fn build_creature_entity(
         entity.max_health = stats.health;
         entity.armor = stats.armor;
         entity.agility = stats.agility;
-        entity.init_creature_power(stats.mana);
+        entity.init_creature_power(stats.mana, false);
     }
     if !entity.dead {
         entity.health = starting_pool(entity.max_health, spawn.health_percent).max(1);
@@ -841,7 +841,7 @@ pub(crate) fn build_creature_from_template(
             [spawn.x, spawn.y, spawn.z, spawn.orientation],
         )
     };
-    entity.init_creature_power(mana);
+    entity.init_creature_power(mana, false);
     if spawn.spawn_flags & constants::creature_spawn_flags::DEAD != 0 {
         // A default corpse has no death event, loot roll or decay deadline.
         entity.dead = true;
@@ -961,7 +961,7 @@ mod tests {
     }
 
     #[test]
-    fn manaless_creatures_pay_from_an_empty_initial_rage_or_energy_pool() {
+    fn only_pets_keep_the_initial_rage_or_energy_maximum() {
         use lyracore_shared::packing::power_type::{ENERGY, MANA, RAGE};
         let spawn = crate::world_rows::defaulted(7);
         for (class, kind, max) in [(4, ENERGY, 100), (1, RAGE, 1000), (8, RAGE, 1000)] {
@@ -972,14 +972,19 @@ mod tests {
             let mut unit = super::build_creature_from_template(&spawn, &template, 0, 0);
             assert_eq!(
                 (unit.power_type(), unit.power, unit.max_power),
-                (kind, 0, max)
+                (kind, 0, 0)
             );
+            unit.gain_power(kind, 15);
+            assert_eq!(unit.power, 0);
+            assert!(!unit.pays_cost_in(kind));
+            unit.init_creature_power(0, true);
+            assert_eq!(unit.max_power, max);
             unit.gain_power(kind, 15);
             assert!(unit.pays_cost_in(kind));
             assert!(!unit.refuses_short_cost_in(kind));
             unit.spend_power(kind, 20);
             assert_eq!(unit.power, 0);
-            unit.init_creature_power(80);
+            unit.init_creature_power(80, false);
             assert_eq!(
                 (unit.power_type(), unit.power, unit.max_power),
                 (MANA, 80, 80)
