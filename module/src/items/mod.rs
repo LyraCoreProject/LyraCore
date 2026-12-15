@@ -62,7 +62,9 @@ pub(crate) use inventory::{
     is_unequipped_carried_slot, remove_unknown_items, validate_bag_dest_slot, BankTransfer,
 };
 pub(crate) use lifetime::{sweep_delete_game_item_lifetime, sweep_transfer_game_item_lifetime};
-pub(crate) use lockpicking::{check_item_lock, lock_log, pick_trade_lock, unlock_item_target};
+pub(crate) use lockpicking::{
+    check_item_lock, lock_log, object_opening, pick_trade_lock, unlock_item_target,
+};
 pub(crate) use ops::{
     apply_death_durability_loss, apply_item_use, apply_item_use_on,
     apply_spirit_healer_durability_loss, damage_durability, equipped_school_stat_bonus,

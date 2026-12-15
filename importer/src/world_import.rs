@@ -103,6 +103,7 @@ fn go_template_row(
     let (stored_data0, stored_data1, respawn_secs, lock_id) = match stored_type {
         GO_TRAP => (meta.trap_charges, meta.activation, 0, 0),
         GO_FISHINGHOLE => (data0, data1, chest_respawn_secs, 0),
+        GO_QUESTGIVER => (0, 0, 0, data0),
         GO_CHEST => (0, data1, chest_respawn_secs, data0),
         GO_GOOBER => (meta.auto_close, meta.activation, 0, data0),
         GO_DOOR | GO_BUTTON => (meta.auto_close, meta.activation, 0, data1),

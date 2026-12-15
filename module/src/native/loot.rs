@@ -416,13 +416,12 @@ pub(crate) fn refuse_chest(ctx: &ReducerContext, guid: u64, target: u64) {
     );
 }
 
-pub(super) fn show_chest(
-    ctx: &ReducerContext,
-    connection: ConnectionId,
-    guid: u64,
-    target: u64,
-    loot_type: u8,
-) {
+pub(crate) fn show_picked_chest(ctx: &ReducerContext, guid: u64, target: u64) {
+    let Some(player) = super::world_session(ctx, guid) else {
+        return;
+    };
+    let connection = player.connection_id;
+    let loot_type = codec::LOOT_TYPE_PICKPOCKETING;
     let items = items(ctx, target, guid);
     let money = crate::loot::purse(ctx, target);
     if !items.is_empty() || money != 0 {
@@ -518,9 +517,7 @@ pub(super) fn receive(
         ClientOpcodeMessage::CMSG_GAMEOBJ_USE(c) => {
             super::actor(ctx, guid)?;
             let target = super::object::server_id(ctx, c.guid.guid());
-            if crate::gameobject::request_use_gameobject(ctx, guid, target)? {
-                show_chest(ctx, connection, guid, target, codec::LOOT_TYPE_CORPSE);
-            }
+            crate::gameobject::request_use_gameobject(ctx, guid, target)?;
             Ok(())
         }
         ClientOpcodeMessage::CMSG_LOOT_MONEY => {
