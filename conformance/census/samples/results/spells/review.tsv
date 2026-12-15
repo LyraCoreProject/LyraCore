@@ -2,24 +2,35 @@ draw	spell	name	differences	properties	interpretation
 1	20914	Blessing of Sanctuary	25	0	Seated cast accepted. Subsequent state is already different, so an independent standing cast is untested. Explicit self target missing from 305 and 306 (mask 2 becomes 0 and unit GUID vanishes). Extra payment affects mana and aura observations.
 2	8004	Lesser Healing Wave	11	0	Candidate packet export was unavailable. The saved comparison covers the run. Seated cast accepted. Subsequent state is already different, so an independent standing cast is untested. Explicit self target missing from 305 and 306 (mask 2 becomes 0 and unit GUID vanishes). Extra payment affects mana and aura observations.
 3	14290	Multi-Shot	59	0	Seated cast accepted. Subsequent state is already different, so an independent standing cast is untested. Victim spell list 18130 was absent from the seed. Enemy actions are excluded from Core attribution. Standing request refused on cooldown (304 reason 60). The hunter and enemy acted earlier. Later rolls cannot be paired.
+4	4987	Cleanse	27	0	Seated request succeeds and removes the poison early. Standing request then returns 304 reason 78. The independent standing dispel is unknown.
+5	24696	Summon Murky	20	0	Shared cast_item. Go lacks destination (mask 64 becomes 0). Murky is created at the caster, rather than the offset in both references. Creation fields differ and 221 and 766 are absent. Core 588 failed decoding, so its effect payload is unknown. SpellEffects.cpp:5400–5441.
 6	15632	Distracting Shot	54	0	Seated cast accepted. Subsequent state is already different, so an independent standing cast is untested. Victim spell list 18130 was absent from the seed. Enemy actions are excluded from Core attribution. Standing request refused on cooldown (304 reason 60). The hunter and enemy acted earlier. Later rolls cannot be paired.
 7	25974	Deadly Poison	6	0	Item GUID replaced by caster. Backpack update differs by the corrected one-slot offset. No additional causal failure inferred.
+8	18234	Food	16	0	Shared cast_item and missing success 304. Food 18234 and 18191 occupy reversed slots and their durations are sent in reverse order. Both runs include five 499 messages. Core decoder could not read the payloads.
 9	2555	Recipe: Cooked Crab Claw	2	0	Only the shared cast_item mismatch in fields. Backpack update (169) and item destruction (170) arrive in reverse order.
 10	19882	Track Giants	6	0	Tracking mask absent. The prior aura remains and the new one occupies another slot, changing the packed aura flags and levels.
+11	18397	Filling	10	0	Shared cast_item and premature consumption. Both references create item 14339 in slot 26 (358) before destroying 14338. Core destroys it first and reuses slot 25. SpellEffects.cpp:1965 and Spell.cpp:3878. This also changes the backpack updates.
+12	691	Summon Felhunter	58	0	Seated summon starts and is interrupted when the standing cast begins. The standing summon succeeds. Go omits the destination and the pet position, spell list, 678 and 766 differ.
 13	16695	Plans: Runic Plate Shoulders	2	0	Only the shared cast_item mismatch in fields. Backpack update (169) and item destruction (170) arrive in reverse order.
 15	14283	Arcane Shot	43	0	Seated cast accepted. Subsequent state is already different, so an independent standing cast is untested. Victim spell list 18130 was absent from the seed. Enemy actions are excluded from Core attribution. Standing request refused on cooldown (304 reason 60). The hunter and enemy acted earlier. Later rolls cannot be paired.
 16	3947	Crafted Solid Shot	5	0	Craft duration differs. Check destruction versus success in the order ledger. Item identity or creator fields require consistent GUID mapping.
 17	15866	Recipe: Mystery Stew	2	0	Only the shared cast_item mismatch in fields. Backpack update (169) and item destruction (170) arrive in reverse order.
 18	9970	Heavy Mithril Helm	9	0	Craft duration differs. Check destruction versus success in the order ledger. Item identity or creator fields require consistent GUID mapping.
 19	2553	Recipe: Goretusk Liver Pie	2	0	Only the shared cast_item mismatch in fields. Backpack update (169) and item destruction (170) arrive in reverse order.
+20	15294	Dark Iron Sunderer	9	0	Craft duration differs. Check destruction versus success in the order ledger. Item identity or creator fields require consistent GUID mapping.
+21	24352	Devilsaur Fury	35	0	Starter quiver and arrows occupy two backpack slots. The equip request addresses 117 at slot 26. The trinket remains in 28. The subsequent refusal and use do not test an equipped trinket.
 22	17432	Opening Stratholme Postbox	12	0	Rejected at cast. The successful start, hit, object effect, item consumption and follow-up state cannot be assessed independently.
+23	23469	Minor Healthstone	11	0	Shared cast_item and missing success 304. Bloodrage trigger target and rage updates differ. Opcode 590 is undecoded on Core.
 25	19740	Blessing of Might	26	0	Seated cast accepted. Subsequent state is already different, so an independent standing cast is untested. Explicit self target missing from 305 and 306 (mask 2 becomes 0 and unit GUID vanishes). Extra payment affects mana and aura observations.
 26	2667	Runed Copper Breastplate	9	0	Craft duration differs. Check destruction versus success in the order ledger. Item identity or creator fields require consistent GUID mapping.
 27	18422	Cloak of Fire	9	0	Craft duration differs. Check destruction versus success in the order ledger. Item identity or creator fields require consistent GUID mapping.
 28	18560	Mooncloth	5	0	Craft duration differs. Check destruction versus success in the order ledger. Item identity or creator fields require consistent GUID mapping.
 29	10717	Summon Crimson Snake	8	0	Item GUID replaced by caster. Missing destination (306 mask 64 becomes 0). Creature 7567 was not seeded. Summon creation, movement and execution observations are excluded from Core attribution.
+30	6390	Stoneclaw Totem	198	3	Both controls agree. Destination omitted. Stoneclaw pulse 6393 first goes within 101 ms of the summon on both references, after 2000 ms on Core. Subsequent pulse counts, combat, movement and object fields differ. Enemy 17052 timing varies across repeats.
+31	6364	Searing Totem	310	3	Both controls agree. Destination omitted. Searing Totem has field_164 of 4097 and base health 545 on the reference, versus 1 and absent on Core. AI timings, combat and movement differ. Later rolls cannot be paired.
 33	10013	Ebon Shiv	9	0	Craft duration differs. Check destruction versus success in the order ledger. Item identity or creator fields require consistent GUID mapping.
 34	15296	Dark Iron Plate	9	0	Craft duration differs. Check destruction versus success in the order ledger. Item identity or creator fields require consistent GUID mapping.
+35	19699	Tame Nightsaber Stalker	160	0	Same hunter starting layout. Core casts food 433 at slot 26. The target spell, tame channel and its completion are untested.
 36	18441	Ghostweave Pants	9	0	Craft duration differs. Check destruction versus success in the order ledger. Item identity or creator fields require consistent GUID mapping.
 37	19669	Arcanite Skeleton Key	5	0	Craft duration differs. Check destruction versus success in the order ledger. Item identity or creator fields require consistent GUID mapping.
 38	8117	Agility	20	1	Item GUID replaced by caster. Missing cast success and armor update. Withdraw aura slot and packed updates because form 17 and Battle Stance 2457 were absent at login. SMSG_WEATHER (756) is incidental.
@@ -28,4 +39,36 @@ draw	spell	name	differences	properties	interpretation
 41	15975	Plans: Searing Golden Blade	2	0	Only the shared cast_item mismatch in fields. Backpack update (169) and item destruction (170) arrive in reverse order.
 42	10630	Gauntlets of the Sea	9	0	Craft duration differs. Check destruction versus success in the order ledger. Item identity or creator fields require consistent GUID mapping.
 43	13484	Plant Gor'tesh Head	41	0	Item GUID replaced by caster. Gameobject target omitted from start and go. Hit identifies the player instead of the mound. Withdraw object activation and 533 because script start 160840 for quest 3825 and event 3561 was absent. The importer emits zeros in both template data fields. Malformed 588 is a decoder observation.
+44	6805	Dousing	12	0	Object request refused with reason 10. No successful activation or consumption can be assessed.
+45	20282	Judgement of Righteousness	65	0	Missing refusal before the seal. Cooldown on the positive action prevents assessing damage or seal consumption.
+46	23679	Elementals Deck	9	0	Only start misidentifies the item. The deck consumes the card before go. The references identify the caster in 306. Check reagent order and created-item fields after GUID mapping.
+47	24245	String Together Heads	12	0	Shared cast_item and premature consumption. Product slot 26 becomes 25. Both destruction order and inventory updates differ.
+48	5246	Intimidating Shout	127	0	The required rage potion fails before the shout. The self refusal agrees. Positive fear behavior cannot be assessed independently.
+49	20427	Devour Magic	74	0	Shared cast_item on Devour Magic. Felhunter setup separately differs in destination, position, pet spell ordering, 766 and creation fields.
+50	3761	Fine Leather Tunic	9	0	Craft duration differs. Check destruction versus success in the order ledger. Item identity or creator fields require consistent GUID mapping.
+51	6780	Wrath	20	0	Combat flag arrives 450 ms after launch. The damage, resistance and crit rolls differ. Follow-up enemy spell and movement differ. The verdict uses only the player combat flag.
+52	3977	Crude Scope	5	0	Craft duration differs. Check destruction versus success in the order ledger. Item identity or creator fields require consistent GUID mapping.
+53	18439	Brightcloth Pants	9	0	Craft duration differs. Check destruction versus success in the order ledger. Item identity or creator fields require consistent GUID mapping.
+54	19878	Track Demons	6	0	Tracking field absent and prior tracking aura not replaced. Packed flags and levels follow the slot discrepancy.
+55	26439	Schematic: Large Green Rocket Cluster	2	0	Only the shared cast_item mismatch in fields. Backpack update (169) and item destruction (170) arrive in reverse order.
+56	19157	Pattern: Green Dragonscale Breastplate	2	0	Only the shared cast_item mismatch in fields. Backpack update (169) and item destruction (170) arrive in reverse order.
+57	19187	Pattern: Wicked Leather Headband	2	0	Only the shared cast_item mismatch in fields. Backpack update (169) and item destruction (170) arrive in reverse order.
+58	20069	Formula: Enchant Shield - Greater Stamina	2	0	Only the shared cast_item mismatch in fields. Backpack update (169) and item destruction (170) arrive in reverse order.
+59	8972	Maul	169	0	Maul lacks 305 despite matching terminal 306. Bear activation, Enrage, armor and queued attack updates differ. Core cannot decode 590. Melee rolls vary.
+60	18452	Mooncloth Circlet	9	0	Craft duration differs. Check destruction versus success in the order ledger. Item identity or creator fields require consistent GUID mapping.
+61	21944	Pattern: Gloves of the Greatfather	2	0	Only the shared cast_item mismatch in fields. Backpack update (169) and item destruction (170) arrive in reverse order.
+62	18563	Ritual: Mooncloth	2	0	Only the shared cast_item mismatch in fields. Backpack update (169) and item destruction (170) arrive in reverse order.
+64	9472	Flash Heal	11	0	Missing seated refusal. A cast starts seated and completes during the stand step. The standing heal is not independent.
+65	2169	Dark Leather Tunic	9	0	Craft duration differs. Check destruction versus success in the order ledger. Item identity or creator fields require consistent GUID mapping.
+66	18809	Pyroblast	97	0	Player combat flag is 300 ms late. The victim enters combat before impact. Impact rolls, periodic resistance, movement and hostile spell timings differ.
+67	15255	Mechanical Repair Kit	5	0	Craft duration differs. Check destruction versus success in the order ledger. Item identity or creator fields require consistent GUID mapping.
+68	9785	Blacksmithing	4	0	Seated cast accepted. Subsequent state is already different, so an independent standing cast is untested.
+69	26407	Festive Red Pant Suit	9	0	Craft duration differs. Check destruction versus success in the order ledger. Item identity or creator fields require consistent GUID mapping.
+70	2944	Devouring Plague	165	0	Both primary casts succeed. Victim spell 17052 loses the explicit self target in start and go. Movement, threat and swing sequences also differ. Rolls are not paired.
+71	11349	Armor	5	0	Shared cast_item and missing 304 success. Weather 756 is incidental.
+72	10300	Retribution Aura	6	0	Prior aura 465 remains alongside 10300. Missing armor removal, field_1187 and packed aura fields follow the slot difference.
+73	26427	Large Green Rocket Cluster	5	0	Craft duration differs. Check destruction versus success in the order ledger. Item identity or creator fields require consistent GUID mapping.
+74	9933	Heavy Mithril Pants	9	0	Craft duration differs. Check destruction versus success in the order ledger. Item identity or creator fields require consistent GUID mapping.
+75	21149	Egg Nog	9	0	Shared cast_item and missing 304 success. Three 499 messages cannot be decoded on Core. Their payloads are unknown.
+76	6129	Conjure Food	8	0	Seated cast starts and is interrupted by the successful standing cast. The standing request is not an independent control.
 78	1244	Power Word: Fortitude	37	0	Seated cast accepted. Subsequent state is already different, so an independent standing cast is untested. Explicit self target missing from 305 and 306 (mask 2 becomes 0 and unit GUID vanishes). Extra payment affects mana and aura observations.
