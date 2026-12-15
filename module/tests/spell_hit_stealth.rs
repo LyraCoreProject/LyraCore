@@ -383,3 +383,73 @@ fn auras(shard: &Standalone, unit: u64, spell_id: u32) -> Vec<Row> {
         "SELECT id FROM game_aura WHERE target_guid = {unit} AND spell_id = {spell_id}"
     ))
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn stealth_interrupts_a_preparing_enemy_unless_that_enemy_has_marked_the_rogue() {
+    for (name, marked) in [("stealth-interrupt", false), ("stealth-marked", true)] {
+        let (shard, wolf) = stage(name);
+        if marked {
+            insert_spell(
+                &shard,
+                1130,
+                &[("duration_ms", &AURA_MS)],
+                &[("kind", &A_FLAG), ("target", &T_TARGET_ENEMY), ("p_1", &68)],
+            );
+            cast(&shard, wolf, 1130, CHARACTER);
+        }
+        shard.assert_sql(&format!(
+            "UPDATE game_spell SET cast_time_ms = 3000 WHERE spell_id = {HOSTILE_MARK}"
+        ));
+        shard.assert_call(
+            "debug_begin_cast",
+            &[
+                &wolf.to_string(),
+                &HOSTILE_MARK.to_string(),
+                &CHARACTER.to_string(),
+            ],
+        );
+        shard.assert_call("debug_advance_virtual_clock", &["50000"]);
+        let pending = || {
+            shard.query_rows(&format!(
+                "SELECT spell_id FROM game_pending_cast WHERE caster_guid = {wolf}"
+            ))
+        };
+        assert_eq!(pending().len(), 1);
+        cast_on_self(&shard, CHARACTER, STEALTH_LIKE);
+        assert_eq!(pending().len(), usize::from(marked));
+    }
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn prowl_qualifies_for_a_stealth_opener_and_ends_when_it_hits() {
+    let (shard, wolf) = stage("prowl-opener");
+    const PROWL: u32 = 5215;
+    insert_spell(
+        &shard,
+        PROWL,
+        &[
+            ("is_negative", &false),
+            ("duration_ms", &AURA_MS),
+            // Prowl's World mask 0x3c07 includes ACTION_CANCELS, bit 8 after import.
+            ("aura_interrupt", &0xc781u16),
+            ("dispel_type", &5u8),
+        ],
+        &[("kind", &A_FLAG), ("target", &T_SELF), ("p_1", &16)],
+    );
+    shard.assert_sql(&format!(
+        "UPDATE game_spell SET attributes = 131072 WHERE spell_id = {HOSTILE_MARK}"
+    ));
+    cast_on_self(&shard, CHARACTER, PROWL);
+    shard.assert_call(
+        "debug_begin_cast",
+        &[
+            &CHARACTER.to_string(),
+            &HOSTILE_MARK.to_string(),
+            &wolf.to_string(),
+        ],
+    );
+    assert_eq!(auras(&shard, wolf, HOSTILE_MARK).len(), 1);
+    assert!(auras(&shard, CHARACTER, PROWL).is_empty());
+}

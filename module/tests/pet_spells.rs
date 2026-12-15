@@ -1479,11 +1479,14 @@ fn cancel_aura_reports_a_dead_pet_only_for_a_spell_entry_on_the_owners_map() {
     let mut hunter = owner("pet-dead-feedback");
     hunter.tame();
     let pet = hunter.pet();
-    hunter.shard.assert_sql(&format!(
-        "UPDATE game_world_entity SET dead = true, health = 0 WHERE guid = {pet}"
-    ));
+    hunter.shard.assert_call(
+        "debug_kill_creature",
+        &[&hunter.guid.to_string(), &pet.to_string()],
+    );
     let cancel = |hunter: &mut Owner, spell: u32| {
-        let body = hunter.pet_request(&spell.to_le_bytes());
+        // A corpse is absent from live_pet_guid. Use the actual GUID from before death.
+        let mut body = pet.to_le_bytes().to_vec();
+        body.extend_from_slice(&spell.to_le_bytes());
         let rows = hunter
             .connection
             .call("native_world_receive", json!([CMSG_PET_CANCEL_AURA, body]))
@@ -1884,14 +1887,29 @@ fn sacrificing_an_imp_grants_burning_wish_until_the_next_summon() {
         "UPDATE game_world_entity SET entry = 416 WHERE guid = {}",
         owner.pet()
     ));
+    let imp = owner.pet();
     owner.cast_on_self("18788");
-    assert!(owner.pet_rows("guid").is_empty());
+    // Demonic Sacrifice kills the pet normally. Its corpse remains until decay or replacement.
+    let body = || {
+        shard.query_rows(&format!(
+            "SELECT dead, health FROM game_world_entity WHERE guid = {imp}"
+        ))
+    };
+    let corpse = body();
+    assert_eq!(corpse.len(), 1);
+    assert_eq!(corpse[0]["dead"], "true");
+    assert_eq!(corpse[0]["health"], "0");
     let buff = format!(
         "SELECT id FROM game_aura WHERE target_guid = {} AND spell_id = 18789",
         owner.guid
     );
     assert_eq!(shard.query_rows(&buff).len(), 1);
     owner.cast_on_self(&SUMMON.to_string());
+    assert!(
+        body().is_empty(),
+        "the next summon replaces the sacrificed imp's corpse"
+    );
+    assert_ne!(owner.pet(), imp);
     assert_eq!(owner.pet_rows("guid").len(), 1);
     assert!(shard.query_rows(&buff).is_empty());
 }

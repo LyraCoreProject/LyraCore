@@ -365,6 +365,16 @@ pub(crate) fn do_cancel_aura(
     if cancelled.is_empty() {
         return Err(format!("no cancelable aura {spell_id} on the caller").into());
     }
+    // HandleModStealth: manually cancelling Rogue Stealth also ends Vanish.
+    if spell.family_name == lyracore_shared::spell::taxonomy::SPELL_FAMILY_ROGUE
+        && spell.family_flags & 0x0040_0000 != 0
+        && cancelled.iter().any(|a| a.eff_kind == A_STEALTH)
+    {
+        cancelled.extend(
+            auras_on(ctx, player_guid)
+                .filter(|a| matches!(a.spell_id, 11327 | 11329) && a.spell_id != spell_id),
+        );
+    }
     super::proc::cancel_combustion(ctx, player_guid, &mut cancelled);
     super::tables::shed(ctx, cancelled, super::tables::Shed::Cancel);
     Ok(())
@@ -1216,6 +1226,14 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
                     a.spell_id,
                     crate::threat::HealDelivery::Periodic,
                 );
+            }
+            A_PERIODIC_ENERGIZE if a.eff_p1 == super::control::AURA_MOD_POWER_REGEN => {
+                // ModifyPower affects only the active bar and emits no periodic spell log.
+                if i32::from(target.power_type()) == a.eff_p0 && !dying.contains_key(&a.target_guid)
+                {
+                    let power = pending_power.entry(a.target_guid).or_insert(target.power);
+                    *power = energized_value(*power, target.max_power, a.amount);
+                }
             }
             A_PERIODIC_ENERGIZE => {
                 use lyracore_shared::{

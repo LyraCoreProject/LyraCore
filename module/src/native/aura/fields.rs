@@ -13,12 +13,10 @@ use spacetimedb::ReducerContext;
 
 const CONFUSED: u32 = 0x0040_0000;
 const FLEEING: u32 = 0x0080_0000;
-const CREEP: u32 = 0x0200_0000;
 
 fn source(a: &Aura) -> i32 {
     match a.eff_kind {
         A_CONTROL | A_FLAG | A_IMMUNITY => a.eff_p1 & 0xff,
-        A_DISARM => 67,
         A_STEALTH => 16,
         // The importer stores Detect Amore's only spell as an inert aura.
         A_INERT if a.spell_id == 26802 => 170,
@@ -101,7 +99,7 @@ impl Fields {
             if spell.seal {
                 state |= 16;
             }
-            // Pacify and silence already live on the unit. Projecting them here
+            // Prevention flags and creep live on the unit. Projecting them here
             // would also change the previous snapshot and hide the flag change.
             match source(a) {
                 5 => flags |= CONFUSED,
@@ -114,13 +112,11 @@ impl Fields {
                         state |= 8;
                     }
                 }
-                16 => bytes |= CREEP,
                 39 if spell.purges => flags |= 0x8000_0000,
                 61 => {
                     scale *=
                         1.0 + crate::modifiers::stacked_amount(a.amount, a.stacks) as f32 / 100.0
                 }
-                67 => flags |= 0x0020_0000,
                 92 => fearless = true,
                 93 => flags |= 0x0001_0000,
                 95 => bytes |= unit_vis_flags::GHOST,
@@ -208,8 +204,22 @@ pub(super) fn relay(
         && !changed.iter().any(|a| {
             matches!(
                 source(a),
-                5 | 7 | 12 | 16 | 18 | 26 | 39 | 61 | 66
-                    ..=68 | 92 | 93 | 95 | 100 | 120 | 121 | 170
+                5 | 7
+                    | 12
+                    | 16
+                    | 18
+                    | 26
+                    | 39
+                    | 61
+                    | 66
+                    | 68
+                    | 92
+                    | 93
+                    | 95
+                    | 100
+                    | 120
+                    | 121
+                    | 170
             ) || (a.eff_kind == A_MOD_SPEED && a.eff_p0 == i32::from(SPEED_CAST))
                 || ctx
                     .db
@@ -311,11 +321,15 @@ mod tests {
     }
 
     #[test]
-    fn disarm_uses_the_dedicated_kind_and_clears_only_after_the_last_row() {
+    fn disarm_does_not_mask_the_stored_flag_change() {
         let rows = [aura(A_DISARM, 0), aura(A_DISARM, 0)];
-        assert_eq!(fields(&rows).flags, 0x200000);
-        assert_eq!(fields(&rows[1..]).flags, 0x200000);
-        assert_eq!(fields(&[]).flags, 0);
+        let mut unit = crate::helpers::tests::entity(1, 0, 0, 0, 0);
+        unit.unit_flags = 0;
+        fields(&rows).apply(&mut unit);
+        assert_eq!(unit.unit_flags, 0);
+        unit.unit_flags = unit_flags::DISARMED;
+        fields(&rows[1..]).apply(&mut unit);
+        assert_eq!(unit.unit_flags, unit_flags::DISARMED);
     }
 
     #[test]
@@ -354,7 +368,7 @@ mod tests {
     #[test]
     fn stealth_creep_is_public_while_glow_and_amore_share_the_private_byte() {
         let rows = [aura(A_STEALTH, 0), aura(A_FLAG, 18), aura(A_FLAG, 170)];
-        assert_eq!(fields(&rows).bytes, 0x02000000);
+        assert_eq!(fields(&rows).bytes, 0);
         assert_eq!(private_flags(rows.iter().cloned()), 0x61);
         assert_eq!(private_flags(rows.into_iter().skip(1)), 0x41);
     }
@@ -369,8 +383,12 @@ mod tests {
     #[test]
     fn untrackable_and_creep_clear_independently() {
         let rows = [aura(A_FLAG, 120), aura(A_FLAG, 16)];
-        assert_eq!(fields(&rows).bytes, 0x06000000);
-        assert_eq!(fields(&rows[1..]).bytes, 0x02000000);
+        let mut unit = crate::helpers::tests::entity(1, 0, 0, 0, 0);
+        unit.unit_bytes_1 = unit_vis_flags::CREEP;
+        assert_eq!(fields(&rows).mask(&unit).get(138), Some(0x06000000));
+        assert_eq!(fields(&rows[1..]).mask(&unit).get(138), Some(0x02000000));
+        unit.unit_bytes_1 = 0;
+        assert_eq!(fields(&rows).mask(&unit).get(138), Some(0x04000000));
     }
 
     #[test]

@@ -452,26 +452,24 @@ fn vendor_purchases_acknowledge_the_offer_before_the_npc_receipt() {
     }
 }
 
+fn fields(packets: Vec<NativePacket>, guid: u64) -> std::collections::BTreeMap<u16, u32> {
+    let mut fields = std::collections::BTreeMap::new();
+    for packet in packets {
+        let Some(opcode) = packet.opcode else {
+            continue;
+        };
+        for update in properties::updates(opcode, &packet.body).unwrap() {
+            if update.guid == guid {
+                fields.extend(update.fields);
+            }
+        }
+    }
+    fields
+}
+
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn quest_slots_survive_reconnect_and_reuse_only_the_abandoned_slot() {
-    use std::collections::BTreeMap;
-
-    fn fields(packets: Vec<NativePacket>, guid: u64) -> BTreeMap<u16, u32> {
-        let mut fields = BTreeMap::new();
-        for packet in packets {
-            let Some(opcode) = packet.opcode else {
-                continue;
-            };
-            for update in properties::updates(opcode, &packet.body).unwrap() {
-                if update.guid == guid {
-                    fields.extend(update.fields);
-                }
-            }
-        }
-        fields
-    }
-
     let (shard, guid, _) = fixture("quest-slot-reconnect");
     // Disconnect must put the Character offline before we advance the virtual clock.
     shard.assert_call(
@@ -1697,6 +1695,60 @@ fn ranged_launch_without_equipment_keeps_ammo_fields_for_every_viewer() {
         );
         assert_eq!(&body[offset + 4..offset + 6], &flags.to_le_bytes());
         assert_eq!(&body[body.len() - 8..], &[0; 8]);
+    }
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn agility_changes_and_expiry_send_the_stat_and_its_armor_together() {
+    use lyracore_shared::spell::taxonomy::{
+        A_MOD_STAT, A_MOD_STAT_PCT, P_STAT_ID, STAT_AGI, T_SELF,
+    };
+    let (shard, subject, mut own) = relay_fixture("agility-armor");
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET agility = 80 WHERE guid = {subject}"
+    ));
+    for (id, kind, points, expected) in [
+        (8117u32, A_MOD_STAT, 13, 93u32),
+        (5_146_901, A_MOD_STAT_PCT, 25, 100),
+        (5_146_902, A_MOD_STAT, -10, 70),
+    ] {
+        shard.insert_row(
+            "game_spell",
+            &[
+                ("spell_id", &id),
+                ("name", &"Agility"),
+                ("duration_ms", &1000),
+                ("gcd_ms", &0),
+            ],
+        );
+        shard.insert_row(
+            "game_spell_effect",
+            &[
+                ("id", &(u64::from(id) * 4)),
+                ("spell_id", &id),
+                ("kind", &kind),
+                ("target", &T_SELF),
+                ("base_points", &points),
+                ("p_0", &STAT_AGI),
+                ("p_0_kind", &P_STAT_ID),
+            ],
+        );
+        let applied = fields(force_cast(&mut own, subject, id), subject);
+        let mut expired = std::collections::BTreeMap::new();
+        for _ in 0..21 {
+            expired.extend(fields(
+                relay_call(&mut own, "debug_advance_virtual_clock", json!([50_000])),
+                subject,
+            ));
+        }
+        assert_eq!(applied.get(&151), Some(&expected), "spell {id}");
+        assert_eq!(expired.get(&151), Some(&80), "spell {id}");
+        assert_eq!(
+            applied[&155] + 160,
+            expired[&155] + 2 * expected,
+            "spell {id}"
+        );
     }
 }
 
@@ -3717,4 +3769,59 @@ fn a_taxi_passenger_can_share_a_quest_with_a_nearby_member() {
     assert_eq!(offers.len(), 1);
     assert_eq!(offers[0]["sharer_guid"], guid.to_string());
     assert_eq!(offers[0]["quest_entry"], QUEST.to_string());
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn cancelling_stealth_clears_both_visibility_flags_and_the_vanish_buff() {
+    use lyracore_shared::spell::taxonomy::{A_FLAG, A_STEALTH, SPELL_FAMILY_ROGUE, T_SELF};
+    let (shard, guid, mut own) = relay_fixture("stealth-fields");
+    for (spell, kind, name, flags) in [
+        (11327u32, A_FLAG, "Vanish", 0x800u64),
+        (1787, A_STEALTH, "Stealth", 0x0040_0000),
+    ] {
+        shard.insert_row(
+            "game_spell",
+            &[
+                ("spell_id", &spell),
+                ("name", &name),
+                ("family_name", &SPELL_FAMILY_ROGUE),
+                ("family_flags", &flags),
+                ("duration_ms", &10000),
+                ("gcd_ms", &0),
+                ("attributes_ex", &0x20u32),
+            ],
+        );
+        shard.insert_row(
+            "game_spell_effect",
+            &[
+                ("id", &(u64::from(spell) * 4)),
+                ("spell_id", &spell),
+                ("kind", &kind),
+                ("p_1", &if kind == A_FLAG { 16 } else { 0 }),
+                ("target", &T_SELF),
+            ],
+        );
+    }
+    let applied = fields(force_cast(&mut own, guid, 11327), guid);
+    force_cast(&mut own, guid, 1787);
+    assert_ne!(applied[&138] & 0x0200_0000, 0);
+    assert_ne!(applied[&1260] & 0x2000, 0);
+    let vanish = || {
+        shard.query_rows(&format!(
+            "SELECT id FROM game_aura WHERE target_guid = {guid} AND spell_id = 11327"
+        ))
+    };
+    assert_eq!(vanish().len(), 1);
+    let cleared = fields(
+        relay_call(
+            &mut own,
+            "native_world_receive",
+            json!([0x0136, 1787u32.to_le_bytes()]),
+        ),
+        guid,
+    );
+    assert_eq!(cleared[&138] & 0x0200_0000, 0);
+    assert_eq!(cleared[&1260], applied[&1260] & !0x2000);
+    assert!(vanish().is_empty());
 }

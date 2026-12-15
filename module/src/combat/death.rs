@@ -235,14 +235,18 @@ fn kill_creature_with_attribution(
             }
         }
         crate::creatures::begin_death_dispatch(ctx, target_guid, killer);
-        crate::creatures::on_pet_death(ctx, target_guid);
+        let pet_corpse = !guardian && crate::creatures::on_pet_death(ctx, target_guid);
         disengage(ctx, target_guid);
         if !guardian {
             crate::spell::break_channel(ctx, target_guid);
             crate::spell::remove_auras_on_death(ctx, target_guid);
-            crate::WorldEntity::delete(ctx, target_guid);
+            if !pet_corpse {
+                crate::WorldEntity::delete(ctx, target_guid);
+            }
         }
-        crate::creatures::clear_live_pet_kind(ctx, target_guid);
+        if !pet_corpse {
+            crate::creatures::clear_live_pet_kind(ctx, target_guid);
+        }
         crate::creatures::distraction::clear(ctx, target_guid);
         crate::hooks::fire_on_death(
             ctx,
@@ -253,7 +257,7 @@ fn kill_creature_with_attribution(
             },
         );
         crate::creatures::finish_death_dispatch(ctx, target_guid, killer);
-        if guardian {
+        if guardian || pet_corpse {
             crate::loot::tag::clear(ctx, target_guid);
         } else {
             // After the hooks: the teardown deletes the summon origin `OnSummonedDeath` reads.
@@ -735,6 +739,7 @@ fn kill_character(
     disengage(ctx, victim_guid);
     crate::combo::forget(ctx, victim_guid);
     crate::spell::break_channel(ctx, victim_guid);
+    crate::creatures::pet::dismiss_with_reagent_refund(ctx, victim_guid);
     crate::spell::charm::uncharm(ctx, victim_guid);
     crate::creatures::mini_pet::remove(ctx, victim_guid);
     if !finishing_spirit {

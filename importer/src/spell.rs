@@ -70,14 +70,14 @@ use lyracore_shared::spell::taxonomy::{
     E_SUMMON_HOSTILE, E_SUMMON_OBJECT, E_SUMMON_PET, E_SUMMON_PLAYER, E_SUMMON_TOTEM,
     E_TAME_CREATURE, E_TAUNT, E_TELEPORT_UNITS, E_THREAT, E_TRIGGER, E_WEAPON_STRIKE, M_CHARM,
     M_FEAR, M_POLY, M_ROOT, M_STUN, PERIODIC_PERCENT_OF_MAX, P_COMBAT_FIELD, P_COMBAT_PERCENT,
-    P_DISPLAY_ID, P_ENCHANT_ID, P_ENTRY, P_FLAG, P_FLAT_MANA, P_FORM, P_GAMEOBJECT_ENTRY,
-    P_ITEM_ENTRY, P_MANA_SHIELD_MASK, P_MECHANIC, P_NONE, P_POWER_TYPE, P_RAW, P_SCHOOL_MASK,
-    P_SKILL_LINE, P_SPEED_KIND, P_SPELLMOD_OP, P_SPELL_ID, P_STAT_ID, SPEED_AMMO_SWING,
-    SPEED_EVERY_SWING, SPEED_MOUNTED, SPEED_MOUNTED_ALWAYS, SPEED_MOUNTED_NOT_STACK, SPEED_MOVE,
-    SPEED_MOVE_ALWAYS, SPEED_MOVE_NOT_STACK, SPEED_RANGED_SWING, SPEED_SWIM, SPEED_SWING,
-    SPELL_ATTR_PASSIVE, SPELL_ATTR_USES_RANGED_SLOT, SPELL_FAMILY_DRUID, SPELL_FAMILY_ROGUE,
-    STAT_ALL, T_AREA_ALLY, T_AREA_ENEMY, T_AREA_ENEMY_AT_CASTER, T_AREA_NOT_HOSTILE, T_CASTER_PET,
-    T_CHAIN_ALLY, T_CHAIN_ENEMY, T_CONE_ENEMY, T_GROUND_AREA, T_GROUND_AREA_AT_CASTER,
+    P_ENCHANT_ID, P_ENTRY, P_FLAG, P_FLAT_MANA, P_FORM, P_GAMEOBJECT_ENTRY, P_ITEM_ENTRY,
+    P_MANA_SHIELD_MASK, P_MECHANIC, P_NONE, P_POWER_TYPE, P_RAW, P_SCHOOL_MASK, P_SKILL_LINE,
+    P_SPEED_KIND, P_SPELLMOD_OP, P_SPELL_ID, P_STAT_ID, SPEED_AMMO_SWING, SPEED_EVERY_SWING,
+    SPEED_MOUNTED, SPEED_MOUNTED_ALWAYS, SPEED_MOUNTED_NOT_STACK, SPEED_MOVE, SPEED_MOVE_ALWAYS,
+    SPEED_MOVE_NOT_STACK, SPEED_RANGED_SWING, SPEED_SWIM, SPEED_SWING, SPELL_ATTR_PASSIVE,
+    SPELL_ATTR_USES_RANGED_SLOT, SPELL_FAMILY_DRUID, SPELL_FAMILY_ROGUE, STAT_ALL, T_AREA_ALLY,
+    T_AREA_ENEMY, T_AREA_ENEMY_AT_CASTER, T_AREA_NOT_HOSTILE, T_CASTER_PET, T_CHAIN_ALLY,
+    T_CHAIN_ENEMY, T_CONE_ENEMY, T_GROUND_AREA, T_GROUND_AREA_AT_CASTER,
     T_GROUND_AREA_AT_TARGET_POSITION, T_PARTY_AREA, T_RAID_AREA, T_SCRIPTED, T_SELF, T_TARGET_ALLY,
     T_TARGET_ANY, T_TARGET_ENEMY, T_TARGET_GROUP_CLASS, T_TARGET_SUBGROUP,
 };
@@ -403,12 +403,11 @@ fn aura_interrupt_bits(raw: u32) -> u16 {
         })
 }
 
-// A modifier aimed at the collapsed child must match the effect the parent now carries.
-fn collapsed_child_family_flags(overrides: Option<&NamedSpell>, spells: &[Spell]) -> u64 {
+// The parent carries both the child heal's modifier mask and its coefficient.
+fn collapsed_child<'a>(overrides: Option<&NamedSpell>, spells: &'a [Spell]) -> Option<&'a Spell> {
     overrides
         .and_then(|spell| spell.collapsed_child)
         .and_then(|child| spells.iter().find(|spell| spell.id == child))
-        .map_or(0, |child| child.family_flags)
 }
 
 fn is_channeled(attributes_ex1: u32, overrides: Option<&NamedSpell>) -> bool {
@@ -585,10 +584,9 @@ fn resolve_aura_params(kind: u8, aura: AuraMod, misc: u32) -> (i32, u8) {
             };
             (kind_v, P_SPEED_KIND)
         }
-        A_MOUNTED => (misc as i32, P_DISPLAY_ID),
+        A_MOUNTED | A_TRANSFORM => (misc as i32, P_ENTRY),
         A_SHAPESHIFT => (misc as i32, P_FORM),
         A_FORM_POWER_RETAINED => (i32::from(power_type::RAGE), P_POWER_TYPE),
-        A_TRANSFORM => (misc as i32, P_ENTRY),
         A_PERIODIC_ENERGIZE | A_MOD_POWER_REGEN | A_MOD_POWER_REGEN_PCT => {
             ((misc & 0xFF) as i32, P_POWER_TYPE)
         }
@@ -1183,7 +1181,8 @@ fn push_spell_header_row(
         lyracore_shared::spell_custom::is_negative(s.custom_flags, spell_is_negative(s));
 
     let family_name = s.family_name as u8;
-    let family_flags = s.family_flags | collapsed_child_family_flags(overrides, &dbc.spells);
+    let family_flags = s.family_flags
+        | collapsed_child(overrides, &dbc.spells).map_or(0, |child| child.family_flags);
     let (proc_flags, proc_chance, proc_charges) =
         proc_header_fields(s.proc_flags, s.proc_chance, s.proc_charges);
     spell_rows.push(GameSpell {
@@ -1575,7 +1574,7 @@ fn push_spell_effect_rows(
             || (kind == A_PERIODIC_ENERGIZE
                 && matches!(
                     AuraMod::from_int(s.effect_aura[i]),
-                    Ok(AuraMod::PeriodicEnergize)
+                    Ok(AuraMod::PeriodicEnergize | AuraMod::ModPowerRegen)
                 ))
             || (kind == A_MOD_SPEED && s.effect_aura[i] == AuraMod::ModDecreaseSpeed as u32)
         {
@@ -1690,7 +1689,12 @@ fn push_spell_effect_rows(
             script_id,
             enters_combat,
             points_per_combo: s.effect_points_per_combo[i],
-            bonus_coefficient: spell_bonus_coefficient(s, dbc, i, kind),
+            bonus_coefficient: if effect_id == 77 && kind == E_HEAL {
+                let heal = collapsed_child(spell_overrides::named(name), &dbc.spells).unwrap_or(s);
+                spell_bonus_coefficient(heal, dbc, i, kind)
+            } else {
+                spell_bonus_coefficient(s, dbc, i, kind)
+            },
             modifier_mask_high,
             equip_supported: (effect_id == 6 || (effect_id == 35 && matches!(s.effect_aura[i], 4 | 13 | 29 | 57 | 85 | 135)))
                 && s.implicit_target_a[i] == 1
@@ -3589,6 +3593,16 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn boar_charge_training_teaches_the_pet_instead_of_charging_an_enemy() {
+        let charge = temporary_enchantment_effect("UPDATE spell_template SET name='Charge', effect1=36, effectApplyAuraName1=0, effectTriggerSpell1=7371, effectImplicitTargetA1=5, effectImplicitTargetB1=0, targets=0, spellFamilyName=0, effect2=0 WHERE build=5875");
+        assert!(lyracore_shared::trainer::teaches_pet(
+            charge.kind,
+            charge.target
+        ));
+        assert_eq!(charge.trigger_spell, 7371);
+    }
+
+    #[test]
     fn a_heal_aimed_at_the_caster_pet_imports_aimed_at_the_pet() {
         use lyracore_shared::spell::taxonomy::A_PERIODIC_HEAL;
         // vmangos Health Funnel (Rank 1) 755: effect 1 is SPELL_AURA_PERIODIC_HEAL at target 5.
@@ -5292,10 +5306,6 @@ pub(crate) mod tests {
             E_CONVERT_RESOURCE
         );
         assert_eq!(
-            correct_script_effect_kind("Charge", E_SCRIPTED, AuraMod::default()),
-            E_CHARGE
-        );
-        assert_eq!(
             correct_script_effect_kind("Feint", E_THREAT, AuraMod::default()),
             E_THREAT
         );
@@ -5540,6 +5550,8 @@ pub(crate) mod tests {
             paladin(20249, "Improved Flash of Light", 0, 6, 107, 7, 0x2000),
         ];
 
+        dbc.spells[1].bonus_coefficient = Some([0.0; 3]);
+        dbc.spells[2].bonus_coefficient = Some([0.429, 0.0, 0.0]);
         let (rows, _, _) = derive_spell_rows(&dbc, &[], &[]).unwrap();
         let family_flags = |id| {
             rows.headers
@@ -5551,6 +5563,7 @@ pub(crate) mod tests {
         let mask = |id| rows.effects.iter().find(|e| e.spell_id == id).unwrap().p1 as u32;
         assert_eq!(family_flags(635), 0x8000_0000);
         assert_eq!(family_flags(19750), 0x4000_2000);
+        assert_eq!(first_effect(&rows, 19750).bonus_coefficient, 0.429);
         assert_eq!(mask(20216), 0x8020_2000);
         assert_eq!(first_effect(&rows, 20216).modifier_mask_high, 0);
         assert_eq!(mask(20249), 0x2000);
@@ -7070,6 +7083,7 @@ pub(crate) mod tests {
 
         let (rows, _, _) = derive_spell_rows(&dbc, &[], &[]).unwrap();
         let rage = first_effect(&rows, 12296);
+        assert_eq!(rage.p1, AuraMod::ModPowerRegen as i32);
         assert_eq!(
             (
                 rage.kind,
@@ -8747,11 +8761,11 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn mounted_aura_maps_to_a_mounted_with_display_id_p0() {
+    fn mounted_aura_keeps_the_mount_creature_entry() {
         assert_eq!(aura_mod_to_kind(AuraMod::Mounted), A_MOUNTED);
         assert_eq!(
-            resolve_aura_params(A_MOUNTED, AuraMod::Mounted, 723),
-            (723, P_DISPLAY_ID)
+            resolve_aura_params(A_MOUNTED, AuraMod::Mounted, 284),
+            (284, P_ENTRY)
         );
     }
 

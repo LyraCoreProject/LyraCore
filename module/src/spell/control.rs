@@ -912,11 +912,13 @@ fn prevention_flags(source: i32) -> u32 {
 }
 
 pub(crate) fn aura_prevention_flags(ctx: &ReducerContext, guid: u64) -> u32 {
-    auras_on(ctx, guid)
-        .filter(|a| a.eff_kind == A_FLAG)
-        .fold(0, |bits, a| {
-            bits | prevention_flags(a.eff_p1 & SOURCE_AURA_MASK)
-        })
+    auras_on(ctx, guid).fold(0, |bits, a| {
+        bits | match a.eff_kind {
+            A_FLAG => prevention_flags(a.eff_p1 & SOURCE_AURA_MASK),
+            A_DISARM => lyracore_shared::constants::unit_flags::DISARMED,
+            _ => 0,
+        }
+    })
 }
 
 // HandleAuraModPacify changes only the flag. HandleAuraModSilence interrupts
@@ -973,7 +975,26 @@ fn prevention_changed(ctx: &ReducerContext, guid: u64, mask: u32, applied: bool)
 }
 
 pub(super) fn flag_effect_changed(ctx: &ReducerContext, aura: &Aura, applied: bool) {
-    if aura.eff_kind == A_FLAG {
+    if aura.grants_stealth() {
+        use lyracore_shared::constants::unit_vis_flags::CREEP;
+        if let Some(mut unit) = ctx.db.game_world_entity().guid().find(aura.target_guid) {
+            let stealth = applied || super::is_stealthed(ctx, unit.guid);
+            if (unit.unit_bytes_1 & CREEP != 0) != stealth {
+                unit.unit_bytes_1 ^= CREEP;
+                unit = unit.update(ctx);
+            }
+            if applied {
+                super::sanctuary::stealth_entered(ctx, &unit);
+            }
+        }
+    } else if aura.eff_kind == A_DISARM {
+        prevention_changed(
+            ctx,
+            aura.target_guid,
+            lyracore_shared::constants::unit_flags::DISARMED,
+            applied,
+        );
+    } else if aura.eff_kind == A_FLAG {
         match aura.eff_p1 & SOURCE_AURA_MASK {
             // Channelled flags are held on the caster and retain the selected unit separately.
             1 => {
@@ -1121,16 +1142,10 @@ pub(super) fn purge_for_vanish(ctx: &ReducerContext, target: u64) {
     shed_auras(ctx, purged);
 }
 
-/// vmangos `Unit::DealDamage` ends, at an attacker's damage that is not periodic, a miss or a 0
-/// included, every spell that holds a `SPELL_AURA_MOD_STEALTH` Aura on it: Stealth, Prowl,
-/// Shadowmeld and Vanish alike.
-pub(crate) fn end_stealth_of_attacker(ctx: &ReducerContext, attacker_guid: u64) {
-    shed_auras(
-        ctx,
-        auras_of_spells_holding(ctx, attacker_guid, |aura| {
-            source_aura(aura.eff_kind, aura.eff_p1) == Some(AURA_MOD_STEALTH)
-        }),
-    );
+impl Aura {
+    pub(super) fn grants_stealth(&self) -> bool {
+        source_aura(self.eff_kind, self.eff_p1) == Some(AURA_MOD_STEALTH)
+    }
 }
 
 // vmangos SPELL_ATTR_EX_ALLOW_WHILE_STEALTHED, kept in `attributes_ex`.
@@ -1578,10 +1593,11 @@ const AURA_MOD_TAUNT: i32 = 11;
 const AURA_MOD_STEALTH: i32 = 16;
 const AURA_MOD_INVISIBILITY: i32 = 18;
 const MOD_INVISIBILITY_DETECTION: i32 = 19;
-const MOD_STALKED: i32 = 68;
+pub(super) const MOD_STALKED: i32 = 68;
 const AURA_FEIGN_DEATH: i32 = 66;
 const AURA_MOD_UNATTACKABLE: i32 = 93;
 const AURA_PERIODIC_ENERGIZE: i32 = 24;
+pub(super) const AURA_MOD_POWER_REGEN: i32 = 85;
 const AURA_PERIODIC_LEECH: i32 = 53;
 const AURA_TRANSFORM: i32 = 56;
 
@@ -1609,7 +1625,9 @@ fn source_effect(kind: u8, p1: i32) -> Option<i32> {
 pub(super) fn source_aura(kind: u8, p1: i32) -> Option<i32> {
     match kind {
         A_CONTROL | A_FLAG | A_IMMUNITY => Some(p1 & SOURCE_AURA_MASK),
-        A_PERIODIC_ENERGIZE if p1 == AURA_PERIODIC_ENERGIZE => Some(p1),
+        A_PERIODIC_ENERGIZE if matches!(p1, AURA_PERIODIC_ENERGIZE | AURA_MOD_POWER_REGEN) => {
+            Some(p1)
+        }
         A_PERIODIC_HEAL if p1 == lyracore_shared::spell::taxonomy::PERIODIC_PERCENT_OF_MAX => {
             Some(AURA_OBS_MOD_HEALTH)
         }

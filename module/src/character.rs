@@ -877,6 +877,9 @@ fn world_entry_entity(
     }
     let mut entity = build_player_entity(ctx, character);
     entity.unit_flags |= crate::spell::aura_prevention_flags(ctx, character.guid);
+    if crate::spell::is_stealthed(ctx, character.guid) {
+        entity.unit_bytes_1 |= lyracore_shared::constants::unit_vis_flags::CREEP;
+    }
     if crate::transport::passenger_on_map(ctx, &entity).is_some() {
         entity.movement_flags |= lyracore_shared::movement_flags::ON_TRANSPORT;
     }

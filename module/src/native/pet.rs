@@ -342,13 +342,23 @@ pub(super) fn cancel_aura(
     spell: u32,
 ) -> Result<(), Rollback> {
     let actor = super::actor(ctx, owner)?;
-    let Some(unit) = commanded(ctx, &actor, pet) else {
-        return Ok(());
-    };
-    // HandlePetCancelAuraOpcode checks the spell entry before reporting a dead pet.
+    // HandlePetCancelAuraOpcode checks the spell before looking up the pet.
     if ctx.db.game_spell().spell_id().find(spell).is_none() {
         return Ok(());
     }
+    // Orders require a live pet. Cancellation also addresses the current corpse.
+    let Some(unit) = commanded(ctx, &actor, pet).or_else(|| {
+        if pet != last_pet_guid(ctx, owner) {
+            return None;
+        }
+        ctx.db.game_world_entity().guid().find(pet).filter(|body| {
+            body.dead
+                && body.owner_guid == owner
+                && crate::helpers::in_same_partition(body, actor.map_id, actor.instance_id)
+        })
+    }) else {
+        return Ok(());
+    };
     if unit.dead {
         super::send_to_character(
             ctx,

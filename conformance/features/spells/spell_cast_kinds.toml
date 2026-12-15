@@ -2852,7 +2852,7 @@ rung = "unit"
 
 [[tests]]
 path = "module/src/native/aura/fields.rs"
-function = "disarm_uses_the_dedicated_kind_and_clears_only_after_the_last_row"
+function = "disarm_does_not_mask_the_stored_flag_change"
 rung = "unit"
 
 [[tests]]
@@ -2990,18 +2990,6 @@ path = "importer/src/world_import_spellmeta.rs"
 function = "spellmeta_cannot_replace_talent_ranks_without_client_data"
 rung = "unit"
 
-[[known_gaps]]
-description = "Landed spells without direct damage or healing usually skip their hit proc event. Periodic applications and refreshes, school absorbs, Arcane Missiles and dispels should count as active before the first tick. Hostile dispels should raise harmful spell events."
-path = "module/src/spell/cast/resolve.rs"
-symbol = "answer_whole_refusals"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/Spell.cpp"
-
-[[known_gaps]]
-description = "Effect 63 can change threat and report success on player-owned pets and other units without a threat list, or after its caster dies."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "apply_threat_effect"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp"
-
 [[tests]]
 path = "module/src/spell/proc.rs"
 function = "active_casts_do_not_double_direct_damage_or_count_mana_shields"
@@ -3017,36 +3005,83 @@ path = "module/tests/threat_victim_margin.rs"
 function = "direct_threat_changes_a_wild_wolfs_threat_but_not_a_player_pets"
 rung = "durable_module"
 
-[[known_gaps]]
-description = "A weaker Power Word Fortitude (23947) replaces the stronger 23948 on quest 5236. Both casts should be visible, but only the stronger rank should apply and send its duration."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "apply_aura_effect"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Entities/Unit.cpp"
-
-[[known_gaps]]
-description = "A large flat gear contribution can round up or down when converted to float even with no percentage modifier. Equipping an imported spirit bonus of 2147483647 adds 2147483648."
-path = "module/src/modifiers/stats.rs"
-symbol = "stat_value"
-evidence = "module/tests/random_properties.rs"
-
 [[tests]]
 path = "module/src/modifiers/stats.rs"
 function = "unscaled_spirit_keeps_integer_precision_past_the_float_mantissa"
 rung = "unit"
 
-[[known_gaps]]
-description = "A stat change can leave derived values stale on the client. Agility 8117 changes field 151 but omits the armor update to field 155 on application and removal."
-path = "module/src/modifiers/stats.rs"
-symbol = "moves_sheet"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Entities/StatSystem.cpp"
-
-[[known_gaps]]
-description = "Target Dummy sets player control before its spawn spell, allowing the initial taunt to leave the in-combat flag set. The summon callback should set the final flags after AI initialization."
-path = "module/src/creatures/guardian_scripts.rs"
-symbol = "summoned"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp"
-
 [[tests]]
 path = "module/tests/native_conformance.rs"
 function = "fortitude_refuses_the_weaker_npc_rank_after_spell_go_without_a_second_duration"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/native_conformance.rs"
+function = "agility_changes_and_expiry_send_the_stat_and_its_armor_together"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/trained_passives.rs"
+function = "player_pool_auras_scale_the_flat_bonus_and_preserve_the_injured_fraction"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/threat_victim_margin.rs"
+function = "direct_threat_does_not_restore_a_dead_caster_to_the_threat_list_at_impact"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/spell_hit_stealth.rs"
+function = "stealth_interrupts_a_preparing_enemy_unless_that_enemy_has_marked_the_rogue"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/native_conformance.rs"
+function = "cancelling_stealth_clears_both_visibility_flags_and_the_vanish_buff"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/character_regeneration.rs"
+function = "anger_management_waits_five_seconds_then_ticks_every_three"
+rung = "durable_module"
+
+[[known_gaps]]
+description = "Stealth admission and removal check only Rogue Stealth. Nine other holders of aura 16, including Prowl, Shadowmeld and Vanish, also grant stealth and must keep the visible flags until the last holder ends."
+path = "module/src/spell/tables.rs"
+symbol = "is_stealthed"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellAuras.cpp"
+
+[[tests]]
+path = "module/tests/spell_hit_stealth.rs"
+function = "prowl_qualifies_for_a_stealth_opener_and_ends_when_it_hits"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/spell_damage_done.rs"
+function = "blessing_of_light_selects_the_recipient_bonus_before_the_heal_coefficient"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/mount.rs"
+function = "reins_resolve_the_mount_creature_to_its_model_on_cast_and_rebuild"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/ghost.rs"
+function = "transforms_use_weighted_models_and_the_missing_template_placeholder"
+rung = "durable_module"
+
+[[tests]]
+path = "importer/src/spell.rs"
+function = "boar_charge_training_teaches_the_pet_instead_of_charging_an_enemy"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/spell.rs"
+function = "mounted_aura_keeps_the_mount_creature_entry"
+rung = "unit"
+
+[[tests]]
+path = "module/tests/distract.rs"
+function = "distract_faces_a_player_without_installing_creature_movement"
 rung = "durable_module"
