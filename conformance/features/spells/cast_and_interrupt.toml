@@ -2266,3 +2266,9 @@ rung = "durable_module"
 path = "module/tests/ranged_impact.rs"
 function = "a_thrown_strike_requires_an_available_copy_of_the_weapon"
 rung = "durable_module"
+
+[[known_gaps]]
+description = "Seated cast refusals await the paid spell and item test plus the stand, emote and dragon mark reruns after correcting their caster setup."
+path = "module/src/spell/cast/resolve.rs"
+symbol = "check_standing"
+evidence = "vmangos d9173eca Spell.cpp:5308-5309 and SpellEffects.cpp:1297-1317"

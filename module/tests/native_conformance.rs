@@ -316,8 +316,10 @@ fn native_login_calls_nearby_pack_assistance() {
             ],
         ],
     );
+    // Creature::CanBeTargetedByCallForHelp checks Unit::IsTargetableBy,
+    // which excludes a player watching the first-login cinematic.
     shard.assert_sql(&format!(
-        "UPDATE game_character SET x = 0, y = 0, z = 0, orientation = 0, level = 1 WHERE guid = {character}"
+        "UPDATE game_character SET played_total_secs = 1, x = 0, y = 0, z = 0, orientation = 0, level = 1 WHERE guid = {character}"
     ));
     shard.assert_call("debug_spawn_player_entity", &[&character.to_string()]);
     for distance in [15, 23] {
