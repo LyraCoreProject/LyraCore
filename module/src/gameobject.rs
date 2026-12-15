@@ -5,6 +5,7 @@ pub(crate) mod deadmines;
 pub(crate) mod dreadsteed;
 pub(crate) mod endurance;
 mod environment;
+pub(crate) use environment::approach;
 pub(crate) mod fishing;
 pub(crate) mod foulweald;
 pub(crate) mod lifecycle;

@@ -378,6 +378,24 @@ fn lightning_after(animation: u32, draw: u32) -> (ObjectAction, u64) {
     )
 }
 
+// Indexed deadlines and movement-triggered checks run on the 100 ms clock.
+// Keep full-map object AI and stationary searches on the slower world pass.
+pub(crate) fn advance_deadlines(ctx: &ReducerContext) {
+    let now = crate::time::now_micros(ctx);
+    let due: Vec<_> = ctx
+        .db
+        .game_gameobject()
+        .by_respawn_at()
+        .filter(1..=now)
+        .map(|object| object.guid)
+        .collect();
+    for guid in due {
+        respawn_timer_elapsed(ctx, guid);
+    }
+    environment::check_approaches(ctx);
+    casting::advance(ctx, now);
+}
+
 pub(crate) fn advance(ctx: &ReducerContext, now: u64) -> usize {
     let pending = script::advance(ctx);
     let due: Vec<_> = ctx
@@ -386,7 +404,7 @@ pub(crate) fn advance(ctx: &ReducerContext, now: u64) -> usize {
         .by_due()
         .filter(..=now)
         .collect();
-    let count = pending + due.len() + environment::advance(ctx) + casting::advance(ctx, now);
+    let count = pending + due.len() + environment::advance(ctx);
     for timer in due {
         let guid = timer.go_guid;
         let action = timer.action.clone();
