@@ -65,6 +65,8 @@ def invoke(command, log, minimum=8192):
         gate.write(str(time.time()))
         gate.flush()
     with log.open("w") as stream:
+        if replay:
+            return subprocess.run(command, stdout=stream, stderr=subprocess.STDOUT, cwd=D).returncode
         process = subprocess.Popen(command, stdout=stream, stderr=subprocess.STDOUT, cwd=D)
         try:
             while process.poll() is None:
@@ -76,8 +78,7 @@ def invoke(command, log, minimum=8192):
                 if memory < 5120 and not queued:
                     print("Argus reserve reached at", memory, "MiB", flush=True)
                     return 75
-                if not replay:
-                    preserve_verified(output, process.pid, command[3:])
+                preserve_verified(output, process.pid, command[3:])
                 time.sleep(2)
         finally:
             if process.poll() is None:

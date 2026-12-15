@@ -158,12 +158,23 @@ def record(count, lanes, size, family):
             list(pool.map(worker, batches))
 
 
+def pinned_revision():
+    pin = D / "replay.revision"
+    if pin.exists() and time.time() - pin.stat().st_mtime < 3 * 3600:
+        revision = pin.read_text().strip()
+        if re.fullmatch(r"[0-9a-f]{40}", revision):
+            return revision
+    branch = "implementation/unified-gameplay"
+    ref = f"refs/remotes/origin/{branch}"
+    subprocess.run(["git", "fetch", "origin", f"+refs/heads/{branch}:{ref}"], cwd=CORE, check=True)
+    revision = subprocess.check_output(["git", "rev-parse", ref], cwd=CORE, text=True).strip()
+    pin.write_text(revision)
+    return revision
+
+
 def replay():
     with lock("replay"):
-        branch = "implementation/unified-gameplay"
-        ref = f"refs/remotes/origin/{branch}"
-        subprocess.run(["git", "fetch", "origin", f"+refs/heads/{branch}:{ref}"], cwd=CORE, check=True)
-        revision = subprocess.check_output(["git", "rev-parse", ref], cwd=CORE, text=True).strip()
+        revision = pinned_revision()
         subprocess.run(["git", "restore", "conformance/run", "module/tests/conformance/tier1.rs"], cwd=CORE, check=True)
         subprocess.run(["git", "switch", "--detach", revision], cwd=CORE, check=True)
         print("Pinned Core", revision, flush=True)
@@ -184,11 +195,7 @@ def replay():
         for start in range(0, len(ids), 24):
             batch = ids[start:start+24]
             log = run / f"replay-{time.time_ns()}.log"
-            while True:
-                rc = invoke([sys.executable, HERE / "replay.py", run, *batch], log)
-                if rc != 75:
-                    break
-                log = run / f"replay-{time.time_ns()}.log"
+            rc = invoke([sys.executable, HERE / "replay.py", run, *batch], log)
             report(run)
             if rc and not any((run / f"{name}.json").exists() for name in batch):
                 raise SystemExit("No completed comparisons. Check " + str(log))
