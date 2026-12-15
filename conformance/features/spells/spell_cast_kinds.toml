@@ -3109,3 +3109,9 @@ description = "Ranged spells with a negative base and floor such as Serpent Stin
 path = "importer/src/spell.rs"
 symbol = "ranged_slot_cast_time"
 evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEntry.cpp#L511"
+
+[[known_gaps]]
+description = "Directly granted passive auras ignore points per level, leaving Cat Form at 40 bonus attack power at level 60 and omitting both Bear forms' level gains."
+path = "module/src/spell/cast/resolve.rs"
+symbol = "place_loaded_auras"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/SpellCaster.cpp#L1154-L1169"
