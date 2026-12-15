@@ -38,9 +38,6 @@ pub struct NativeAdmission {
     #[unique]
     pub account_id: u64,
     pub admitted: bool,
-    // 2.14 cannot range-filter Option<Timestamp>. Keep the old column for upgrades.
-    pub entering_until: Option<Timestamp>,
-    #[default(i64::MIN)]
     pub entering_until_micros: i64,
 }
 
@@ -114,7 +111,6 @@ pub(super) fn request(
         connection_id,
         account_id,
         admitted: false,
-        entering_until: None,
         entering_until_micros: i64::MIN,
     });
     drain(ctx, Some(connection_id))
@@ -152,7 +148,6 @@ pub(super) fn returned(ctx: &ReducerContext, connection_id: ConnectionId, accoun
         connection_id,
         account_id,
         admitted: true,
-        entering_until: None,
         entering_until_micros: i64::MIN,
     });
     true
