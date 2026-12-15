@@ -582,6 +582,9 @@ pub(crate) fn apply_hit(
         }
         // vmangos `Unit::DealDamage` still breaks Auras and cancels casts under a hit absorbed whole.
         if damage.absorbed > 0 && !target.godmode {
+            if let Some(attacker) = &attacker {
+                crate::spell::proc::practice_attack(ctx, attacker, &target, &hit);
+            }
             if attacker.is_some() && !target.is_player() {
                 crate::creatures::tick::critter::hit(ctx, target_guid, attacker_guid);
             }
@@ -600,7 +603,6 @@ pub(crate) fn apply_hit(
         }
         return miss;
     }
-    let attacker_is_player = attacker.as_ref().map(|a| a.is_player()).unwrap_or(false);
     let reward_source = crate::loot::tag::controlling_character(ctx, attacker_guid);
     let target_is_player = target.is_player();
     if damage.lethal_prevented && dmg == 0 {
@@ -637,13 +639,9 @@ pub(crate) fn apply_hit(
     crate::honor::damaged(ctx, attacker.as_ref(), &target, dmg);
     reward_dealt_rage(dmg);
 
-    if weapon {
-        if let Some(a) = &attacker {
-            if attacker_is_player
-                && crate::loot::tag::controlling_character(ctx, target_guid).is_none()
-            {
-                crate::skill::gain_weapon_skill(ctx, a, hit.source);
-            }
+    if !target_is_player {
+        if let Some(attacker) = &attacker {
+            crate::spell::proc::practice_attack(ctx, attacker, &target, &hit);
         }
     }
 
@@ -708,9 +706,9 @@ pub(crate) fn apply_hit(
         };
     }
     let accrues_threat = !target_is_player && reward_source.is_some();
-    if weapon && target_is_player && reward_source.is_none() {
+    if target_is_player && reward_source.is_none() {
         if let Some(attacker) = &attacker {
-            crate::skill::gain_defense_skill(ctx, &target, attacker);
+            crate::spell::proc::practice_attack(ctx, attacker, &target, &hit);
         }
     }
     let before = target.health;
