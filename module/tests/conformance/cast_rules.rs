@@ -418,3 +418,41 @@ fn stoneclaw_names_the_summon_point_and_pulses_on_the_first_update() {
     let totem = &totems[0]["guid"];
     assert_eq!(shard.query_rows(&format!("SELECT id FROM game_aura WHERE spell_id = 6393 AND caster_guid = {totem} AND target_guid = {totem}")).len(),1);
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn missing_equipment_reports_the_class_and_subclass_for_each_hand() {
+    let (shard, mut connection, guid, _) = stage("cast-equipment-arguments");
+    let subclass = 1u32 << 18; // Crossbows
+    for (flags, code) in [(0u32, 0x19u8), (0x400, 0x1a), (0x0100_0000, 0x1b)] {
+        let id = 5_414_100u32 + u32::from(code);
+        shard.insert_row(
+            "game_spell",
+            &[
+                ("spell_id", &id),
+                ("name", &"Required equipment"),
+                ("attributes_ex_3", &flags),
+                ("equipped_item_class", &2),
+                ("equipped_item_subclass_mask", &subclass),
+            ],
+        );
+        shard.insert_row(
+            "game_spell_effect",
+            &[
+                ("id", &packed_spell_effect_id(id, 0)),
+                ("spell_id", &id),
+                ("kind", &A_FLAG),
+                ("target", &T_SELF),
+                ("p_0_kind", &P_FLAG),
+                ("p_1", &17),
+            ],
+        );
+        shard.assert_call("debug_learn_spell", &[&guid.to_string(), &id.to_string()]);
+        let mut cast = id.to_le_bytes().to_vec();
+        cast.extend(0u16.to_le_bytes());
+        let mut expected = lyracore_protocol::codec::build_cast_result_failed(id, code);
+        expected.extend(2u32.to_le_bytes());
+        expected.extend(subclass.to_le_bytes());
+        assert_eq!(request(&mut connection, 0x12e, cast), [(0x130, expected)]);
+    }
+}
