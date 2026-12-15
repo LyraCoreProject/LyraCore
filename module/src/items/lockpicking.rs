@@ -406,22 +406,24 @@ mod tests {
 
     #[test]
     fn the_drawing_kit_opens_rune_chests_by_item_entry() {
-        let mut effect = SpellEffect::blank(12304, 0);
-        effect.kind = E_OPEN_LOCK;
-        effect.target = lyracore_shared::spell::taxonomy::T_GAMEOBJECT;
-        effect.p1 = 59;
-        assert!(targets_object_lock(&[effect]));
-        let mut rune = entry(0, LOCK_KIND_ITEM, 10445, 0);
-        rune.lock_id = 540;
-        let lock = [rune];
-        assert_eq!(
-            lock_opening(&lock, 0, 0, Some(10445), |_| 0),
-            Ok(Opening::Key)
-        );
-        assert_eq!(
-            lock_opening(&lock, 0, 0, Some(10446), |_| 300),
-            Err(CastRefusalReason::BadTargets)
-        );
+        for (spell, lock_id, key) in [(12304, 540, 10445), (17432, 1079, 13302)] {
+            let mut effect = SpellEffect::blank(spell, 0);
+            effect.kind = E_OPEN_LOCK;
+            effect.target = lyracore_shared::spell::taxonomy::T_GAMEOBJECT;
+            effect.p1 = 59;
+            assert!(targets_object_lock(&[effect]));
+            let mut row = entry(0, LOCK_KIND_ITEM, key, 0);
+            row.lock_id = lock_id;
+            let lock = [row];
+            assert_eq!(
+                lock_opening(&lock, 0, 0, Some(key), |_| 0),
+                Ok(Opening::Key)
+            );
+            assert_eq!(
+                lock_opening(&lock, 0, 0, Some(key + 1), |_| 300),
+                Err(CastRefusalReason::BadTargets)
+            );
+        }
     }
 
     #[test]

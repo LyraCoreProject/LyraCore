@@ -14,6 +14,8 @@ scenarios = [
 ]
 prerequisites = []
 tests = [
+    { path = "module/tests/conformance/item_equip.rs", function = "an_immediate_product_needs_its_own_slot_before_the_last_charge_disappears", rung = "durable_module" },
+    { path = "module/src/spell/cast/resolve.rs", function = "only_delayed_effects_can_reuse_the_spent_cast_item_slot", rung = "unit" },
     { path = "module/tests/conformance/item_equip.rs", function = "a_timed_recipe_names_the_consumed_book_before_its_reader_on_start_and_go", rung = "durable_module" },
     { path = "module/src/items/ops.rs", function = "rejuvenation_accepts_either_deficit_and_skips_pet_and_periodic_effects", rung = "unit" },
     { path = "module/src/items/ops.rs", function = "rage_potion_and_thistle_tea_check_the_named_pool_instead_of_mana", rung = "unit" },
@@ -134,9 +136,3 @@ id = "picked_item_without_loot_stays"
 result = "Picking a locked item that holds no loot (Practice Lock 6712, Lucius's Lockbox 7869, a wrapped Locked Gift 5046) unlocks it and keeps it. The Reference Server opens an empty Loot Window on it and destroys it at the release, with the Item inside a Locked Gift."
 reason = "Spell::EffectOpenLock calls SendLoot for every item target, and DoLootRelease destroys an item whose loot is empty. A player who picks a Locked Gift must not lose the present."
 source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp"
-
-[[known_gaps]]
-description = "Immediate Create Item consumes a separate final-charge cast item while planning the product. The product wrongly reuses its slot and the caster sees destruction before the item push."
-path = "module/src/spell/cast/resolve.rs"
-symbol = "resolve_loaded_cast"
-evidence = "vmangos d9173eca Spell.cpp 3361, 3754-3757, 3876-3878, 7305-7320 and SpellEffects.cpp 1933-1950. Crystal Phial 5185 casts 4976 to create 5184."
