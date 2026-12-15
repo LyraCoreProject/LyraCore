@@ -1204,3 +1204,13 @@ fn static_and_pooled_objects_retain_active_and_respawn_flags() {
         .unwrap()
         .contains("gameobjects.spawn-flags"));
 }
+
+#[test]
+fn questgiver_opening_keeps_the_data_zero_lock() {
+    let source = gameobject_source();
+    edit_gameobject_source(
+        &source,
+        "UPDATE gameobject_template SET type=2,data0=42 WHERE entry=7",
+    );
+    assert!(loaded_tuples(&gameobject_plan(&source)).contains("(7,2,1,'Door',0,0,0,0,0,42,"));
+}

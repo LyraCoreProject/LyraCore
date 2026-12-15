@@ -734,11 +734,25 @@ fn lost_item(item: &ItemInstance) -> DeletedItem {
     }
 }
 
-pub(crate) fn remove_unknown_items(ctx: &ReducerContext, owner: u64) -> bool {
+// Item::LoadFromDB corrects stale durability when the template maximum has fallen.
+fn clamp_saved_durability(item: &mut ItemInstance, maximum: u32) -> bool {
+    if item.durability <= maximum {
+        return false;
+    }
+    item.durability = maximum;
+    true
+}
+
+pub(crate) fn reconcile_saved_items(ctx: &ReducerContext, owner: u64) -> bool {
     let templates = ctx.db.game_item_template();
     let mut changed = false;
-    for item in owned_items(ctx, owner) {
-        if templates.entry().find(item.entry).is_none() {
+    for mut item in owned_items(ctx, owner) {
+        if let Some(template) = templates.entry().find(item.entry) {
+            if clamp_saved_durability(&mut item, template.max_durability) {
+                item.update(ctx);
+                changed = true;
+            }
+        } else {
             ctx.db.game_deleted_item().insert(lost_item(&item));
             ItemInstance::delete(ctx, item.guid);
             crate::mail_text::drop_letter_text(ctx, item.item_text_id);
@@ -2157,6 +2171,19 @@ mod tests {
             bank_position: 0,
             item_text_id: 0,
         }
+    }
+
+    #[test]
+    fn saved_durability_respects_a_lower_maximum_without_repairing_wear() {
+        let mut gear = item(2, equip_slot::HEAD, 109);
+        assert!(!super::clamp_saved_durability(&mut gear, 75));
+        assert_eq!(gear.durability, 50);
+        assert!(super::clamp_saved_durability(&mut gear, 30));
+        assert_eq!(gear.durability, 30);
+        assert!(!super::clamp_saved_durability(&mut gear, 30));
+        assert!(super::clamp_saved_durability(&mut gear, 0));
+        assert!(!super::clamp_saved_durability(&mut gear, 50));
+        assert_eq!(gear.durability, 0);
     }
 
     #[test]

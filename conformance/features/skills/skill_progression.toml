@@ -10,6 +10,11 @@ scenarios = ["skill_enchant_bracer"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/src/skill.rs", function = "shipped_skinning_chances_do_not_halve_at_apprentice_cap", rung = "unit" },
+    { path = "module/tests/conformance/item_loot.rs", function = "native_disenchant_opens_loot_without_training_a_grey_recipe", rung = "durable_module" },
+    { path = "module/src/spell/proc.rs", function = "landed_weapon_abilities_practice_their_attack_type_only_with_a_weapon_requirement", rung = "unit" },
+    { path = "module/src/spell/proc.rs", function = "full_blocks_practice_once_and_absorbs_use_the_damage_path", rung = "unit" },
+    { path = "module/tests/goober_lock.rs", function = "a_grey_gameobject_lock_opens_without_raising_lockpicking", rung = "durable_module" },
     { path = "module/src/skill.rs", function = "trial_skill_limits_follow_profession_category_and_cover_fishing_without_metadata", rung = "unit" },
     { path = "module/src/spell/proc.rs", function = "avoided_attacks_practice_the_rolled_weapon_but_immunity_and_landed_hits_do_not", rung = "unit" },
     { path = "module/src/skill.rs", function = "skinning_scales_with_level_elite_rank_and_skill_steps", rung = "unit" },

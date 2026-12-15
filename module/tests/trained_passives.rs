@@ -315,11 +315,9 @@ fn a_paid_reset_removes_the_triggered_aura_but_keeps_its_independent_spell() {
         "debug_spawn_at_feet",
         &["1", &PROFESSION_TRAINER_ENTRY.to_string(), "2"],
     );
-    let npc: u64 = shard.query_rows(&format!(
-        "SELECT guid FROM game_world_entity WHERE entry = {PROFESSION_TRAINER_ENTRY}"
-    ))[0]["guid"]
-        .parse()
-        .unwrap();
+    // The seed already placed spawn 1 outside interaction range. The
+    // trainer created by debug_spawn_at_feet has the next low GUID.
+    let npc = lyracore_package_delta::packed_creature_spawn_guid(PROFESSION_TRAINER_ENTRY, 2);
     seed_spell(&shard, KEPT, SPELL_ATTR_PASSIVE, 0);
     shard.assert_sql(&format!(
         "UPDATE game_spell_effect SET trigger_spell = {KEPT} WHERE spell_id = {ACTIVE}"

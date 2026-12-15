@@ -751,7 +751,9 @@ fn interrupt_channel_and_auras(
     aura_bit: u16,
 ) {
     interrupt_channels(ctx, unit_guid, ends_channel);
-    break_flagged_auras(ctx, unit_guid, 0, |spell| {
+    // Unit::RemoveAurasWithInterruptFlags checks every matching holder.
+    // An earlier request can share this timestamp even on a separate interaction.
+    break_matching_auras(ctx, auras_on(ctx, unit_guid), 0, |spell| {
         spell.aura_interrupt & aura_bit != 0
     });
 }
@@ -786,10 +788,14 @@ pub(crate) fn break_auras_on_standing(ctx: &ReducerContext, unit_guid: u64) {
     });
 }
 
-/// The unit leaves its partition or the world.
-pub(crate) fn break_auras_on_leaving(ctx: &ReducerContext, unit_guid: u64) {
+fn breaks_on_departure(flags: u16, world_port: bool) -> bool {
+    flags & BREAK_ON_LEAVE_WORLD != 0 || (world_port && breaks_on_move(flags))
+}
+
+/// Player::TeleportTo counts a far port as movement. Logging out does not.
+pub(crate) fn break_auras_on_leaving(ctx: &ReducerContext, unit_guid: u64, world_port: bool) {
     break_matching_auras(ctx, auras_on(ctx, unit_guid), 0, |spell| {
-        spell.aura_interrupt & BREAK_ON_LEAVE_WORLD != 0
+        breaks_on_departure(spell.aura_interrupt, world_port)
     });
 }
 
@@ -2406,6 +2412,16 @@ mod tests {
         immunity_flag_of_dispel_type, immunity_names_mechanic, realigned_next_tick,
         SPELL_ATTR_PASSIVE,
     };
+
+    #[test]
+    fn only_a_world_port_adds_movement_to_leave_world_interrupts() {
+        assert!(super::breaks_on_departure(2, true));
+        assert!(!super::breaks_on_departure(2, false));
+        for port in [true, false] {
+            assert!(super::breaks_on_departure(0x10, port));
+            assert!(!super::breaks_on_departure(1, port));
+        }
+    }
 
     #[test]
     fn school_cooldowns_skip_other_schools_event_cooldowns_and_equal_or_later_deadlines() {

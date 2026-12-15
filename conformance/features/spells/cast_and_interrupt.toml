@@ -17,6 +17,43 @@ deliberate_deviations = [
 prerequisites = []
 known_gaps = []
 
+# vmangos d9173eca SpellCaster.cpp:797-923,1742-1752,1805-1811,
+# SpellEntry.cpp:619-635 and Unit.cpp:2597-2641,5240-5250.
+[[tests]]
+path = "importer/src/spell.rs"
+function = "downranking_penalizes_only_default_coefficients_below_twenty"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/rolls.rs"
+function = "spell_crit_scales_with_caster_level_and_class_at_fixed_intellect"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/rolls.rs"
+function = "magic_miss_diverges_after_two_levels_and_caps_before_resistance"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/rolls.rs"
+function = "resistance_scales_by_raw_level_but_compares_opponent_levels"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/rolls.rs"
+function = "vulnerability_uses_caster_skill_with_a_level_twenty_floor"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/area_aura.rs"
+function = "friendly_buffs_choose_the_highest_fitting_predecessor_or_refuse_below_rank_one"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/cast/targeting.rs"
+function = "group_spells_reach_across_both_unit_radii_but_exclude_the_boundary"
+rung = "unit"
+
 # vmangos d9173eca Spell.cpp:5390-5405, 5476-5488, 5638-5650 and 7607-7616,
 # SpellCaster.cpp:1917-1982. Build 5875 selects Food 433, Duel 7266 and Gouge 1776.
 # Spell.cpp:1162,1196-1208,1624-1625,1758-1808,1895-1898 checks hostile action
@@ -1913,7 +1950,7 @@ rung = "unit"
 
 [[tests]]
 path = "module/src/spell/scheduler.rs"
-function = "logout_preserves_duration_and_tick_unless_the_aura_expires_offline"
+function = "login_preserves_duration_and_restarts_the_periodic_timer"
 rung = "unit"
 
 [[tests]]
@@ -1933,4 +1970,29 @@ rung = "unit"
 [[tests]]
 path = "module/src/vmap.rs"
 function = "initial_vmap_approval_requires_the_reviewed_active_set_and_a_finished_import"
+rung = "unit"
+
+[[tests]]
+path = "module/tests/hunter_pet.rs"
+function = "direct_transfer_saves_the_pet_and_ends_movement_sensitive_owner_auras_before_export"
+rung = "durable_module"
+
+[[tests]]
+path = "module/src/spell/control.rs"
+function = "only_a_world_port_adds_movement_to_leave_world_interrupts"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/scheduler.rs"
+function = "real_time_auras_age_by_whole_clock_seconds_and_skip_expired_ticks"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/scheduler.rs"
+function = "a_permanent_periodic_aura_stops_waking_while_logged_out"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/scheduler.rs"
+function = "publish_repair_defers_a_new_periodic_timer_until_login"
 rung = "unit"

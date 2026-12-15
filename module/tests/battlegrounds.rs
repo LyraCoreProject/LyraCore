@@ -2808,3 +2808,48 @@ fn raid_warnings_follow_the_battleground_raid_and_its_assistants() {
     ));
     assert_eq!(lines(&mut member, 88), 2);
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_quest_push_reaches_the_active_battleground_raid_without_a_saved_party() {
+    let shard = warsong("battle-raid-quest", 1);
+    let (mut leader, sender) = invited_session(&shard);
+    let (mut member, guid) = named_session(&shard, "SENTINEL", "Sentinel");
+    member
+        .call(
+            "debug_queue_for_battleground",
+            json!([guid, WARSONG_GULCH, false]),
+        )
+        .unwrap();
+    for connection in [&mut leader, &mut member] {
+        receive(connection, CMSG_BATTLEFIELD_PORT, &enter_request());
+        receive(connection, MSG_MOVE_WORLDPORT_ACK, &[]);
+    }
+    let quest = 5_096_200u32;
+    shard.insert_row(
+        "game_quest_template",
+        &[
+            ("entry", &quest),
+            ("quest_level", &1),
+            ("title", &"Shared quest"),
+            ("zone_or_sort", &12),
+        ],
+    );
+    shard.insert_row(
+        "game_quest_flags",
+        &[
+            ("quest_entry", &quest),
+            ("flags", &lyracore_shared::quest::QUEST_FLAG_SHARABLE),
+        ],
+    );
+    shard.assert_call(
+        "debug_grant_quest",
+        &[&sender.to_string(), &quest.to_string()],
+    );
+    receive(&mut leader, 0x019d, &quest.to_le_bytes());
+    let offers = shard.query_rows(&format!(
+        "SELECT sharer_guid FROM game_quest_share WHERE receiver_guid = {guid} AND quest_entry = {quest}"
+    ));
+    assert_eq!(offers.len(), 1);
+    assert_eq!(offers[0]["sharer_guid"], sender.to_string());
+}

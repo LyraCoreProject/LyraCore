@@ -23,7 +23,7 @@ use crate::{
 
 // vmangos SpellDefines.h SpellModOp and SpellAttributesEx3.
 const SPELLMOD_OP_CHARGES: i32 = 4;
-const SPELLMOD_OP_CHANCE_OF_SUCCESS: i32 = 18;
+pub(super) const SPELLMOD_OP_CHANCE_OF_SUCCESS: i32 = 18;
 const NO_PROC_EQUIP_REQUIREMENT: u32 = 0x0000_0002;
 const ONLY_PROC_ON_CASTER: u32 = 0x0800_0000;
 
@@ -73,7 +73,7 @@ const PROC_EX_NO_DAMAGE: u32 = 0x0000_0FFC;
 pub(crate) const BASIS_POINTS: u32 = 10_000;
 
 // Vanilla chance_pct = ppm * attack_time_ms / 600.
-const PPM_DIVISOR_PCT: f32 = 600.0;
+pub(super) const PPM_DIVISOR_PCT: f32 = 600.0;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum ProcSide {
@@ -439,7 +439,10 @@ pub(crate) fn proc_chance_bp(profile: &ProcProfile, side: ProcSide, attack_time_
     } else {
         f32::from(profile.chance)
     };
-    let (flat, pct) = profile.chance_mod;
+    modified_chance_bp(base, profile.chance_mod)
+}
+
+pub(super) fn modified_chance_bp(base: f32, (flat, pct): (i32, i32)) -> u32 {
     let chance = base + flat as f32;
     let adjusted = if base == 0.0 {
         chance
@@ -670,56 +673,63 @@ pub(crate) fn run_proc_pass(
     );
 }
 
-// Unit::ProcSkillsAndReactives awards practice even when the weapon roll never
-// reaches DealDamage. Landed attacks already roll for skill in apply_hit.
-fn avoided_practice_hand(
-    hit: &Hit,
-    outcome: AttackOutcome,
-    header: Option<&Spell>,
-) -> Option<HitSource> {
-    if !matches!(
-        outcome,
-        AttackOutcome::Miss | AttackOutcome::Dodge | AttackOutcome::Parry | AttackOutcome::Resist
-    ) {
+// Unit::ProcSkillsAndReactives uses the attack type and the spell's equipment requirement.
+fn practice_hand(hit: &Hit, header: Option<&Spell>) -> Option<HitSource> {
+    if hit.periodic {
         return None;
     }
-    if hit.spell_id != 0 && header?.equipped_item_class != i32::from(item_class::WEAPON) {
+    if hit.spell_id == 0 {
+        return hit.source.is_weapon().then_some(hit.source);
+    }
+    let header = header?;
+    if header.equipped_item_class != i32::from(item_class::WEAPON) {
         return None;
     }
-    match hit.source {
-        HitSource::MeleeSpell => Some(HitSource::MainHand),
-        hand if hand.is_weapon() => Some(hand),
-        _ => None,
+    let (dealer, _) = spell_hit_bits(hit, header);
+    let dealer = secondary_target_dealer_bits(hit, dealer);
+    if dealer & (PROC_FLAG_SUCCESSFUL_RANGED_HIT | PROC_FLAG_DEAL_RANGED_ABILITY) != 0 {
+        Some(HitSource::Ranged)
+    } else if dealer & (PROC_FLAG_SUCCESSFUL_MELEE_HIT | PROC_FLAG_SUCCESSFUL_MELEE_SPELL_HIT) != 0
+    {
+        Some(if hit.source == HitSource::OffHand {
+            HitSource::OffHand
+        } else {
+            HitSource::MainHand
+        })
+    } else {
+        None
     }
 }
 
-fn practice_avoided_attack(
+pub(crate) fn practice_attack(
     ctx: &ReducerContext,
-    attacker_guid: u64,
-    target_guid: u64,
+    attacker: &WorldEntity,
+    target: &WorldEntity,
     hit: &Hit,
-    outcome: AttackOutcome,
 ) {
-    let header = (hit.spell_id != 0)
-        .then(|| ctx.db.game_spell().spell_id().find(hit.spell_id))
-        .flatten();
-    let Some(hand) = avoided_practice_hand(hit, outcome, header.as_ref()) else {
+    if !attacker.is_player() && !target.is_player() {
         return;
-    };
-    let units = ctx.db.game_world_entity();
-    let (Some(attacker), Some(target)) = (
-        units.guid().find(attacker_guid),
-        units.guid().find(target_guid),
-    ) else {
-        return;
-    };
-    if attacker.is_player() && crate::loot::tag::controlling_character(ctx, target_guid).is_none() {
-        crate::skill::gain_weapon_skill(ctx, &attacker, hand);
-    } else if target.is_player()
-        && crate::loot::tag::controlling_character(ctx, attacker_guid).is_none()
-    {
-        crate::skill::gain_defense_skill(ctx, &target, &attacker);
     }
+    let header = triggering_spell(ctx, hit.spell_id);
+    let Some(hand) = practice_hand(hit, header.as_ref()) else {
+        return;
+    };
+    if attacker.is_player() && crate::loot::tag::controlling_character(ctx, target.guid).is_none() {
+        crate::skill::gain_weapon_skill(ctx, attacker, hand);
+    } else if target.is_player()
+        && crate::loot::tag::controlling_character(ctx, attacker.guid).is_none()
+    {
+        crate::skill::gain_defense_skill(ctx, target, attacker);
+    }
+}
+
+// Damage and absorbs practice in apply_hit. A cast also reports its initial
+// weapon roll here, before its damage lands, so a normal roll alone is insufficient.
+fn practices_without_damage(result: u32, dealt: u32, absorbed: u32) -> bool {
+    dealt == 0
+        && absorbed == 0
+        && result & (PROC_EX_MISS | PROC_EX_DODGE | PROC_EX_PARRY | PROC_EX_RESIST | PROC_EX_BLOCK)
+            != 0
 }
 
 /// The proc pass of a weapon swing or ability that dealt no damage: missed, resisted, dodged, parried,
@@ -734,7 +744,15 @@ pub(crate) fn run_unlanded_proc_pass(
     (dealt, absorbed): (u32, u32),
 ) {
     if let Some(result) = unlanded_result(outcome, hit, dealt, absorbed) {
-        practice_avoided_attack(ctx, attacker_guid, target_guid, hit, outcome);
+        if practices_without_damage(result, dealt, absorbed) {
+            let units = ctx.db.game_world_entity();
+            if let (Some(attacker), Some(target)) = (
+                units.guid().find(attacker_guid),
+                units.guid().find(target_guid),
+            ) {
+                practice_attack(ctx, &attacker, &target, hit);
+            }
+        }
         fire_aura_procs(
             ctx,
             attacker_guid,
@@ -1898,11 +1916,11 @@ fn sweeping_strikes(
         let Some(effect) = spell.effects.iter_mut().find(|e| e.effect_index == 0) else {
             return AuraProc::Failed;
         };
-        let mitigation = crate::combat::armor_mitigation_pct(
+        let reduced = crate::combat::armor_mitigated(
+            100,
             super::armor_against(ctx, warrior.guid, &first),
             warrior.level,
         );
-        let reduced = crate::combat::armor_mitigated(100, mitigation);
         effect.base_points =
             (u64::from(amount) * 100 / u64::from(reduced)).min(i32::MAX as u64) as i32;
     }
@@ -2588,24 +2606,40 @@ mod tests {
 
     #[test]
     fn avoided_attacks_practice_the_rolled_weapon_but_immunity_and_landed_hits_do_not() {
-        use AttackOutcome::*;
-        for outcome in [Miss, Dodge, Parry, Resist] {
-            for hand in [HitSource::MainHand, HitSource::OffHand, HitSource::Ranged] {
-                assert!(avoided_practice_hand(&swing(hand), outcome, None) == Some(hand));
-            }
+        for result in [PROC_EX_MISS, PROC_EX_DODGE, PROC_EX_PARRY, PROC_EX_RESIST] {
+            assert!(practices_without_damage(result, 0, 0));
         }
-        for outcome in [Normal, Crit, Immune, Evade, Glancing, Crushing, Block] {
-            assert!(avoided_practice_hand(&swing(HitSource::MainHand), outcome, None).is_none());
+        for result in [PROC_EX_IMMUNE, PROC_EX_NORMAL_HIT, PROC_EX_CRITICAL_HIT] {
+            assert!(!practices_without_damage(result, 0, 0));
         }
+        for hand in [HitSource::MainHand, HitSource::OffHand, HitSource::Ranged] {
+            assert!(practice_hand(&swing(hand), None) == Some(hand));
+        }
+    }
+
+    #[test]
+    fn landed_weapon_abilities_practice_their_attack_type_only_with_a_weapon_requirement() {
         let mut hdr = proc_header();
         let hit = Hit::spell(HitSource::MeleeSpell, 123, false);
         hdr.equipped_item_class = -1;
-        assert!(avoided_practice_hand(&hit, Dodge, Some(&hdr)).is_none());
+        assert!(practice_hand(&hit, Some(&hdr)).is_none());
         hdr.equipped_item_class = i32::from(item_class::WEAPON);
-        assert!(matches!(
-            avoided_practice_hand(&hit, Dodge, Some(&hdr)),
-            Some(HitSource::MainHand)
-        ));
+        hdr.damage_class = DAMAGE_CLASS_MELEE;
+        assert!(practice_hand(&hit, Some(&hdr)) == Some(HitSource::MainHand));
+        assert!(practice_hand(&hit.as_secondary_target(), Some(&hdr)).is_none());
+        hdr.damage_class = DAMAGE_CLASS_RANGED;
+        assert!(practice_hand(&hit, Some(&hdr)) == Some(HitSource::Ranged));
+    }
+
+    #[test]
+    fn full_blocks_practice_once_and_absorbs_use_the_damage_path() {
+        let hit = swing(HitSource::MainHand).with_block(5);
+        let block = unlanded_result(AttackOutcome::Block, &hit, 0, 0).unwrap();
+        assert!(practices_without_damage(block, 0, 0));
+        assert!(!practices_without_damage(block, 1, 0));
+        let absorb = unlanded_result(AttackOutcome::Block, &hit, 0, 2).unwrap();
+        assert!(!practices_without_damage(absorb, 0, 2));
+        assert!(practice_hand(&hit, None) == Some(HitSource::MainHand));
     }
 
     #[test]

@@ -84,7 +84,7 @@ pub(super) fn glancing_multiplier(difference: i32, wand_user: bool, draw: u32) -
     low + (high - low) * (draw as f32 / u32::MAX as f32)
 }
 
-pub(super) fn sheet_crit_bp(
+pub(super) fn sheet_crit_percent(
     agility: u32,
     class: u8,
     level: u32,
@@ -92,16 +92,16 @@ pub(super) fn sheet_crit_bp(
     weapon: i32,
     maximum: i32,
     bonus: i32,
-) -> u32 {
+) -> f32 {
     let Some(rate) = rate.filter(|rate| rate.is_finite() && *rate > 0.0) else {
         let agility_bp = i64::from(agility) * 100 / (i64::from(level) + 4);
-        return (1000 + agility_bp + i64::from(bonus)).clamp(0, 10_000) as u32;
+        return (1000 + agility_bp + i64::from(bonus)).clamp(0, 10_000) as f32 / 100.0;
     };
-    let offset = agility_offset_bp(class);
-    let agility = agility as f32 / rate * 100.0;
+    let base = agility as f32 / rate + bonus as f32 / 100.0;
+    let offset = agility_offset_bp(class) as f32 / 100.0;
     // Player::UpdateCritPercentage only floors the displayed chance. A guaranteed
     // crit aura still exposes the character's skill and agility contribution.
-    (agility + (offset + bonus + (weapon - maximum) * 4) as f32).max(0.0) as u32
+    (base + offset + (weapon - maximum) as f32 * 0.04).max(0.0)
 }
 
 fn warrior_attack_power(strength: u32, level: u32) -> i32 {
@@ -358,20 +358,8 @@ pub(super) fn after_armor(damage: u32, reduction: f32) -> u32 {
     ((damage - damage * reduction) as u32).max(1)
 }
 
-pub(crate) fn armor_mitigation_pct(armor: u32, attacker_level: u32) -> u32 {
-    if armor == 0 {
-        return 0;
-    }
-    let denom = armor + 400 + 85 * attacker_level;
-    (armor * 100 / denom).min(75)
-}
-
-pub(crate) fn armor_mitigated(damage: u32, mitigation_pct: u32) -> u32 {
-    if damage == 0 {
-        0
-    } else {
-        (u64::from(damage) * u64::from(100 - mitigation_pct) / 100).max(1) as u32
-    }
+pub(crate) fn armor_mitigated(damage: u32, armor: u32, attacker_level: u32) -> u32 {
+    after_armor(damage, armor_reduction(armor, attacker_level))
 }
 
 #[cfg(feature = "debug_reducers")]
@@ -394,7 +382,7 @@ pub(crate) fn swing_profile(
     SwingProfile {
         base_min,
         base_max,
-        mitigation_pct: armor_mitigation_pct(target_armor, attacker_level),
+        mitigation_pct: (reduction * 100.0) as u32,
         final_min: after_armor(base_min, reduction),
         final_max: after_armor(base_max, reduction),
     }
@@ -910,6 +898,18 @@ mod tests {
         assert!(slow_lo > fast_lo);
     }
 
+    fn sheet_crit_bp(
+        agility: u32,
+        class: u8,
+        level: u32,
+        rate: Option<f32>,
+        weapon: i32,
+        maximum: i32,
+        bonus: i32,
+    ) -> u32 {
+        (sheet_crit_percent(agility, class, level, rate, weapon, maximum, bonus) * 100.0) as u32
+    }
+
     #[test]
     fn felstriker_preserves_weapon_skill_on_the_sheet_above_one_hundred_percent() {
         assert_eq!(sheet_crit_bp(20, 1, 1, Some(4.0), 6, 5, 10_000), 10504);
@@ -1355,19 +1355,20 @@ mod tests {
     }
 
     #[test]
-    fn armor_mitigation_follows_the_vanilla_curve() {
-        assert_eq!(armor_mitigation_pct(0, 1), 0);
-        assert_eq!(armor_mitigation_pct(42, 1), 7);
-        assert!(armor_mitigation_pct(42, 60) < armor_mitigation_pct(42, 1));
-        assert_eq!(armor_mitigation_pct(1_000_000, 1), 75);
-    }
-
-    #[test]
-    fn armor_mitigation_scales_the_hit_and_never_drops_below_one() {
-        assert_eq!(armor_mitigated(7, 0), 7);
-        assert_eq!(armor_mitigated(3, 7), 2);
-        assert_eq!(armor_mitigated(1, 7), 1);
-        assert_eq!(armor_mitigated(1000, 75), 250);
+    fn armor_keeps_fractional_reduction_until_damage_is_truncated() {
+        // SpellCaster.cpp:1121-1145. At level 60 the cap starts at 16,500 armor.
+        for (level, armor, damage, expected) in [
+            (1, 0, 7, 7),
+            (1, 42, 100, 92),
+            (60, 42, 100, 99),
+            (60, 5500, 100, 50),
+            (60, 16_499, 100_000, 25_001),
+            (60, 16_500, 100_000, 25_000),
+            (60, 16_501, 100_000, 25_000),
+            (60, 16_501, 1, 1),
+        ] {
+            assert_eq!(armor_mitigated(damage, armor, level), expected);
+        }
     }
 
     #[test]
@@ -1386,6 +1387,6 @@ mod tests {
 mod zero_damage_tests {
     #[test]
     fn a_flat_reduction_can_remove_all_physical_damage_before_armor() {
-        assert_eq!(super::armor_mitigated(0, 50), 0);
+        assert_eq!(super::after_armor(0, 0.5), 0);
     }
 }

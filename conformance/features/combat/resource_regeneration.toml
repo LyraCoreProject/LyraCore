@@ -10,6 +10,8 @@ scenarios = ["energy_recovery"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/tests/character_regeneration.rs", function = "arming_melee_out_of_reach_does_not_stop_rage_decay", rung = "durable_module" },
+    { path = "module/tests/character_regeneration.rs", function = "interrupt_regen_holds_expired_combat_until_the_aura_ends", rung = "durable_module" },
     { path = "module/src/combat/tables.rs", function = "rage_scales_with_level_and_berserker_only_boosts_damage_taken", rung = "unit" },
     { path = "module/src/combat/regeneration.rs", function = "player_power_ticks_decay_rage_only_when_uninterrupted_and_restore_energy_in_combat", rung = "unit" },
     { path = "module/src/combat/regeneration.rs", function = "a_mage_polymorph_restores_ten_percent_even_in_combat", rung = "unit" },

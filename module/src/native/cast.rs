@@ -17,7 +17,7 @@ use super::Rollback;
 use crate::spell::{CastGateRefusal, CastRefusalReason};
 use crate::Refusal;
 use crate::Spell;
-use crate::{game_item_instance, game_item_template};
+use crate::{game_item_instance, game_item_template, game_world_entity};
 
 enum Route {
     Ordinary,
@@ -236,11 +236,11 @@ fn object_target(ctx: &ReducerContext, targets: &SpellCastTargets) -> Result<u64
 fn open_lock(
     ctx: &ReducerContext,
     caster: &crate::WorldEntity,
-    spell: u32,
+    effect: &crate::SpellEffect,
     targets: &SpellCastTargets,
 ) -> Result<Option<u64>, CastGateRefusal> {
     let object = object_target(ctx, targets)?;
-    use crate::spell::tables::game_spell_effect;
+    let spell = effect.spell_id;
     if spell == 1842
         && caster.map_id == 469
         && caster.instance_id != 0
@@ -250,17 +250,7 @@ fn open_lock(
     {
         return Ok(Some(object));
     }
-    if ctx
-        .db
-        .game_spell_effect()
-        .by_spell()
-        .filter(spell)
-        .any(|e| {
-            e.kind == E_OPEN_LOCK
-                && e.target == lyracore_shared::spell::taxonomy::T_GAMEOBJECT
-                && e.p0 == 4
-        })
-    {
+    if effect.target == lyracore_shared::spell::taxonomy::T_GAMEOBJECT && effect.p0 == 4 {
         let (trap, template) = crate::gameobject::usable_go(ctx, caster.guid, object)
             .map_err(|error| CastGateRefusal::other(CastRefusalReason::OutOfRange, error.detail))?;
         if template.type_id != lyracore_shared::constants::go_type::TRAP
@@ -277,7 +267,12 @@ fn open_lock(
     match crate::battleground::start_opening(ctx, caster.guid, spell, caster.level as u8, object) {
         Some(started) => started.map(|()| None),
         None => {
-            if let Some(opened) = crate::gameobject::unlock_gameobject(ctx, caster.guid, object)? {
+            if let Some(opened) = crate::gameobject::unlock_gameobject(
+                ctx,
+                caster.guid,
+                object,
+                Some((effect, None)),
+            )? {
                 crate::quest::on_gameobject_cast(ctx, caster.guid, &opened, spell);
             }
             Ok(Some(object))
@@ -323,18 +318,37 @@ pub(super) fn receive(
             refusal,
         )
     })?;
-    let spell = request.spell;
-    let loaded = crate::spell::LoadedSpell::load(ctx, spell).ok();
-    let header = loaded.as_ref().map(|spell| &spell.header);
-    let effects = loaded
-        .as_ref()
-        .map_or(&[][..], |spell| spell.effects.as_slice());
     let target = request
         .targets
         .target_flags
         .get_unit()
         .map_or(0, |target| target.unit_target.guid());
-    refuse_before_start(ctx, guid, spell, header, &request.targets)?;
+    let mut loaded = crate::spell::LoadedSpell::load(ctx, request.spell).ok();
+    refuse_before_start(
+        ctx,
+        guid,
+        request.spell,
+        loaded.as_ref().map(|s| &s.header),
+        &request.targets,
+    )?;
+    // HandleCastSpellOpcode checks the requested spellbook rank. The selected
+    // rank supplies the cast's effects and cost, even if hidden in the book.
+    if let Some(rank) = loaded
+        .as_ref()
+        .filter(|s| target != 0 && target != guid && crate::spell::area_aura::selects_buff_rank(s))
+        .and_then(|buff| {
+            let unit = ctx.db.game_world_entity().guid().find(target)?;
+            crate::spell::area_aura::rank_for_level(ctx, &buff.header, unit.level)
+        })
+        .filter(|rank| rank.spell_id != request.spell)
+    {
+        loaded = crate::spell::LoadedSpell::load(ctx, rank.spell_id).ok();
+    }
+    let header = loaded.as_ref().map(|spell| &spell.header);
+    let spell = header.map_or(request.spell, |row| row.spell_id);
+    let effects = loaded
+        .as_ref()
+        .map_or(&[][..], |spell| spell.effects.as_slice());
     if let Some(ItemTarget::TradeItem { trade_item }) = request.targets.target_flags.get_item() {
         // CheckCast remembers the spell until both traders accept, without START or GO.
         return crate::trade::offer_spell(ctx, &caster, spell, trade_item.guid(), None)
@@ -366,7 +380,7 @@ pub(super) fn receive(
             matches!(route, Route::Ordinary) && !names_item && target != 0 && target != guid
         })
         .and_then(|loaded| loaded.position_refusal(ctx, &caster, target))
-        .filter(|_| known(ctx, guid, spell).is_ok())
+        .filter(|_| known(ctx, guid, request.spell).is_ok())
     {
         super::spell::position_interruption(ctx, guid, spell, reason);
         return Ok(());
@@ -386,7 +400,7 @@ pub(super) fn receive(
             packet(ServerOpcodeMessage::SMSG_SPELL_START(Box::new(start)))?,
             Packet {
                 opcode: codec::SMSG_CAST_RESULT_OPCODE,
-                body: codec::build_cast_result_ok(spell),
+                body: codec::build_cast_result_ok(request.spell),
             },
         ];
         // A resolved cast sends its GO after the hit roll; item-target spells and fishing have no cast event.
@@ -400,23 +414,24 @@ pub(super) fn receive(
         }
     }
     let result = (|| -> Result<(), CastGateRefusal> {
-        known(ctx, guid, spell)?;
+        known(ctx, guid, request.spell)?;
         if !matches!(route, Route::Ordinary) || feeds_pet {
             crate::spell::cast::resolve::check_spell_tools(ctx, guid, spell)?;
         }
         match route {
             Route::Ranged => crate::actor::ranged_attack(ctx, guid, target, spell),
-            Route::Enchant(enchantment) => Ok(crate::professions::apply_enchant_item(
-                ctx,
-                guid,
-                item_slot(ctx, guid, request)?,
-                enchantment,
-            )?),
-            Route::Disenchant => Ok(crate::professions::apply_disenchant(
-                ctx,
-                guid,
-                item_slot(ctx, guid, request)?,
-            )?),
+            Route::Enchant(enchantment) => {
+                let slot = item_slot(ctx, guid, request)?;
+                crate::professions::enchant_item(ctx, guid, slot, enchantment)?;
+                crate::spell::cast::gain_recipe_skill(ctx, guid, spell);
+                Ok(())
+            }
+            Route::Disenchant => {
+                let slot = item_slot(ctx, guid, request)?;
+                crate::professions::disenchant(ctx, guid, slot)?;
+                crate::spell::cast::gain_recipe_skill(ctx, guid, spell);
+                Ok(())
+            }
             Route::Fish => {
                 let row = header.ok_or_else(|| {
                     CastGateRefusal::other(
@@ -462,9 +477,16 @@ pub(super) fn receive(
                 };
                 crate::battleground::start_insignia(ctx, &caster, spell, victim)
             }
-            Route::OpenLock => {
-                open_lock(ctx, &caster, spell, &request.targets).map(|object| picked = object)
-            }
+            Route::OpenLock => open_lock(
+                ctx,
+                &caster,
+                effects
+                    .iter()
+                    .find(|e| e.kind == E_OPEN_LOCK)
+                    .expect("OpenLock route requires an opening effect"),
+                &request.targets,
+            )
+            .map(|object| picked = object),
             Route::Ordinary => {
                 let casts_on_object = crate::spell::cast::resolve::targets_object(effects);
                 if casts_on_item || casts_on_object {
@@ -502,6 +524,27 @@ pub(super) fn receive(
                         }
                     })?;
                     crate::creatures::apply_item_target_spell(ctx, guid, spell, slot)
+                } else if spell != request.spell {
+                    if dest
+                        .is_some_and(|(x, y, z)| !(x.is_finite() && y.is_finite() && z.is_finite()))
+                    {
+                        return Err("non-finite cast destination".to_string().into());
+                    }
+                    crate::spell::begin_cast(
+                        ctx,
+                        &crate::spell::CastRequest {
+                            client_initiated: true,
+                            dest,
+                            ..crate::spell::CastRequest::new(
+                                guid,
+                                spell,
+                                caster.level as u8,
+                                target,
+                            )
+                        },
+                        crate::spell::CreatureSpellCasterAdmission::Living,
+                    )
+                    .map(|_| ())
                 } else if let Some((x, y, z)) = dest {
                     crate::spell::apply_cast_spell_at(ctx, &caster, spell, target, x, y, z)
                 } else if effects.iter().any(|row| row.kind == E_DUEL) {
@@ -532,10 +575,10 @@ pub(super) fn receive(
         if refusal.reason == CastRefusalReason::RequiresArea {
             replies.push(Packet {
                 opcode: codec::SMSG_CAST_RESULT_OPCODE,
-                body: failure_body(ctx, spell, cast_result(refusal.reason)),
+                body: failure_body(ctx, request.spell, cast_result(refusal.reason)),
             });
         } else {
-            append_cast_failure(&mut replies, guid, spell, refusal.reason)?;
+            append_cast_failure(&mut replies, guid, request.spell, refusal.reason)?;
         }
         return Err(Rollback::replies(replies, refusal));
     }
@@ -586,15 +629,7 @@ pub(super) fn receive(
     }
     if let Some(object) = picked {
         let client_guid = super::object::client_id(ctx, object);
-        if crate::gameobject::use_picked_chest(ctx, guid, object)? {
-            super::loot::show_chest(
-                ctx,
-                connection,
-                guid,
-                object,
-                codec::LOOT_TYPE_PICKPOCKETING,
-            );
-        }
+        crate::gameobject::use_picked_chest(ctx, guid, object)?;
         if let Some(effect) = effects.iter().find(|e| e.kind == E_OPEN_LOCK) {
             super::spell::execute_log(
                 ctx,

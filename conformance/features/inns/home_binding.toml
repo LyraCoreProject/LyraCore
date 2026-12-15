@@ -40,3 +40,8 @@ rung = "codec"
 path = "module/src/native/spell.rs"
 function = "innkeeper_casts_bind_and_logs_the_hearthstone_effect"
 rung = "unit"
+
+[[tests]]
+path = "module/tests/ghost.rs"
+function = "battleground_recovery_repairs_the_home_bind_before_using_it_as_an_exit"
+rung = "durable_module"

@@ -58,6 +58,51 @@ pub(crate) fn dishonorable_kill_points(level: u32) -> f32 {
 mod tests {
     use super::*;
 
+    // Formulas.h:181-224 and Player.cpp:21847 at patch 1.12. Compare the integer
+    // points actually awarded, including the last paying kill and first non-grey level.
+    #[test]
+    fn level_brackets_and_party_size_bound_the_honor_award() {
+        for (level, even, ranked, last, first) in [
+            (19, 22, 57, 4, 21),
+            (20, 38, 98, 8, 37),
+            (29, 38, 98, 8, 37),
+            (30, 64, 163, 13, 56),
+            (39, 64, 163, 13, 56),
+            (40, 107, 272, 22, 87),
+            (49, 107, 272, 22, 80),
+            (50, 179, 454, 37, 126),
+            (59, 179, 454, 37, 118),
+            (60, 188, 476, 39, 116),
+        ] {
+            let award = |victim, rank, prior| {
+                lone_share(honorable_kill_points(level, victim, rank, prior), 100, 100)
+            };
+            let grey = crate::xp::grey_level(level);
+            assert_eq!(award(level, 0, 0), even);
+            assert_eq!(award(level + 4, 14, 0), ranked);
+            assert_eq!(award(level + 5, 14, 0), ranked);
+            assert_eq!(award(level, 14, 9), last);
+            assert_eq!(award(level, 14, 10), 0);
+            assert_eq!(award(grey, 14, 0), 0);
+            assert_eq!(award(grey + 1, 14, 0), first);
+        }
+        for (members, expected) in [
+            (1, 188),
+            (2, 94),
+            (3, 73),
+            (4, 61),
+            (5, 52),
+            (6, 21),
+            (10, 9),
+            (19, 0),
+            (20, 0),
+            (21, 0),
+            (40, 0),
+        ] {
+            assert_eq!(group_share(188.3, 100, 100, members), expected);
+        }
+    }
+
     #[test]
     fn an_even_kill_at_sixty_is_worth_the_base_honor() {
         assert_eq!(honorable_kill_points(60, 60, 0, 0) as u32, 188);
@@ -113,14 +158,23 @@ mod tests {
 
     #[test]
     fn a_dishonorable_kill_costs_more_with_level_up_to_a_hundred() {
-        assert_eq!(dishonorable_kill_points(1), 10.0);
-        assert_eq!(dishonorable_kill_points(29), 10.0);
-        assert_eq!(dishonorable_kill_points(30), 11.5);
-        assert_eq!(dishonorable_kill_points(35), 19.0);
-        assert_eq!(dishonorable_kill_points(36), 21.0);
-        assert_eq!(dishonorable_kill_points(41), 31.0);
-        assert_eq!(dishonorable_kill_points(46), 47.0);
-        assert_eq!(dishonorable_kill_points(51), 64.0);
-        assert_eq!(dishonorable_kill_points(60), 100.0);
+        // HonorMgr.cpp:1035, including the fractional segment and the cap.
+        for (level, cost) in [
+            (1, 10.0),
+            (29, 10.0),
+            (30, 11.5),
+            (35, 19.0),
+            (36, 21.0),
+            (41, 31.0),
+            (42, 34.2),
+            (46, 47.0),
+            (50, 59.8),
+            (51, 64.0),
+            (59, 96.0),
+            (60, 100.0),
+            (61, 100.0),
+        ] {
+            assert!((dishonorable_kill_points(level) - cost).abs() < 0.00001);
+        }
     }
 }

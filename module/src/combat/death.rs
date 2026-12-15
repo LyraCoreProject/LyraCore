@@ -738,7 +738,6 @@ fn kill_character(
         crate::spell::record_self_resurrect_option(ctx, victim_guid);
     }
     crate::spell::remove_auras_on_death(ctx, victim_guid);
-    crate::trade::cancel_trade_for(ctx, victim_guid);
     crate::native::loot::close_window(ctx, victim_guid);
     // vmangos `Unit::Kill` spares the gear of a Character that dies in a battleground.
     if durability_loss == DurabilityLoss::Applied
@@ -761,6 +760,7 @@ fn kill_character(
             victim_is_player: true,
         },
     );
+    crate::spell::interrupt_casts_on_life_change(ctx, &victim);
     crate::battleground::character_killed(ctx, victim_guid, killer);
     crate::creatures::finish_death_dispatch(ctx, victim_guid, killer);
     true

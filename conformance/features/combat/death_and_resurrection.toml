@@ -13,6 +13,10 @@ deliberate_deviations = [
 ]
 prerequisites = []
 tests = [
+    { path = "module/src/corpse.rs", function = "a_battleground_body_survives_a_live_port_but_not_a_fresh_login", rung = "unit" },
+    { path = "module/src/corpse.rs", function = "corpse_and_bones_survive_the_last_whole_second_of_their_lifetime", rung = "unit" },
+    { path = "module/src/spell/cast/targeting.rs", function = "duplicate_resurrection_offers_log_no_effect_for_either_spell_kind", rung = "unit" },
+    { path = "module/tests/ghost.rs", function = "release_interrupts_an_unfinished_resurrection_but_keeps_a_completed_offer", rung = "durable_module" },
     { path = "module/src/areatrigger.rs", function = "ghost_portals_follow_only_the_chain_to_the_corpse_map", rung = "unit" },
     { path = "module/src/corpse.rs", function = "a_dungeon_corpse_keeps_its_map_run_and_release_time_across_transfer", rung = "unit" },
     { path = "module/src/ghost.rs", function = "a_spirit_healer_returns_a_ghost_to_a_different_corpse_graveyard", rung = "unit" },
@@ -68,4 +72,3 @@ status = "verified"
 date = "2026-12-14"
 checked_by = "benilla-re client reverse engineering"
 evidence = "benilla-re 1a97971 (WoW.exe 5875): no send site in tables/opcode_sends.tsv for CMSG_GHOST (https://samwhosung.github.io/benilla-re/op/0x1e5.html), MSG_DELAY_GHOST_TELEPORT (https://samwhosung.github.io/benilla-re/op/0x32e.html)."
-

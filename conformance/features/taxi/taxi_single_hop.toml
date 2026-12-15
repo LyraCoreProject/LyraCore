@@ -241,3 +241,8 @@ rung = "unit"
 path = "module/src/taxi.rs"
 function = "flight_master_checks_five_yards_between_model_edges"
 rung = "unit"
+
+[[tests]]
+path = "module/src/taxi.rs"
+function = "a_saved_taxi_needs_a_current_route_and_mount_or_recovers_on_the_ground"
+rung = "unit"

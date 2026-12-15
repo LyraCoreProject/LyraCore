@@ -240,3 +240,40 @@ fn locked_goober_use_is_atomic_until_an_opener_unlocks_it() {
     assert_eq!(xp(&standalone), before_xp + 14);
     assert_eq!(goober_state(&standalone, LOCKLESS_GOOBER_ENTRY), 1);
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_grey_gameobject_lock_opens_without_raising_lockpicking() {
+    let mut shard = Standalone::start("grey-go-lock");
+    shard.publish_module();
+    shard.assert_call("claim_operator", &[]);
+    shard.assert_call("install_guid_range", &["0"]);
+    shard.assert_call("debug_seed_scenario_fixtures", &[]);
+    shard.assert_call("debug_spawn_player_entity", &["1"]);
+    shard.assert_call("debug_set_level", &["1", "30"]);
+    shard.assert_call("debug_set_skill", &["1", "633", "125"]);
+    shard.assert_sql("UPDATE game_world_entity SET x = 100, y = 100, z = 100 WHERE guid = 1");
+    spawn_goober(&shard, LOCKED_GOOBER_ENTRY);
+    shard.assert_sql(&format!(
+        "UPDATE game_gameobject_template SET lock_id = {LOCK_ID} WHERE entry = {LOCKED_GOOBER_ENTRY}"
+    ));
+    shard.insert_row(
+        "game_lock",
+        &[
+            ("id", &5093671),
+            ("lock_id", &LOCK_ID),
+            ("kind", &2),
+            ("property", &633),
+            ("required_skill", &25),
+        ],
+    );
+    shard.assert_call(
+        "debug_pick_lock_entry",
+        &["1", &LOCKED_GOOBER_ENTRY.to_string()],
+    );
+    assert_eq!(unlocked_count(&shard), 1);
+    let rows = shard.query_rows(
+        "SELECT * FROM game_player_skill WHERE character_guid = 1 AND skill_line = 633",
+    );
+    assert_eq!(rows[0]["current"], "125");
+}
