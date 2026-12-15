@@ -3127,3 +3127,15 @@ description = "Create Item checks the smallest possible yield before casting and
 path = "module/src/spell/cast/resolve.rs"
 symbol = "product_storage"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp"
+
+[[known_gaps]]
+description = "Permanent enchants on the caster's own gear charge exactly one Strange Dust regardless of the recipe and skip the cast timer. The ordinary item-use cast also skips effect 53."
+path = "module/src/native/cast.rs"
+symbol = "route_for"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/Spell.cpp"
+
+[[known_gaps]]
+description = "Disenchant rolls loot immediately on the client request instead of checking the item again and opening the loot window only on successful completion."
+path = "module/src/native/cast.rs"
+symbol = "route_for"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp"
