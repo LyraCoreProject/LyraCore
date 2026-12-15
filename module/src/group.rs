@@ -1787,6 +1787,15 @@ fn disband(ctx: &ReducerContext, group_id: u64, remaining: &[GroupMember], leave
     for r in remaining {
         if leaver.is_none() {
             crate::loot::tag::revoke_group_member(ctx, group_id, r.character_guid);
+            // ObjectMgr::LoadGroups uses Disband(), while RemoveMember
+            // calls Disband(true, guid) to clear both rosters silently.
+            push_event(
+                ctx,
+                r.character_guid,
+                group_event_kind::DISBANDED,
+                0,
+                String::new(),
+            );
         }
         push_event(
             ctx,
@@ -1828,13 +1837,7 @@ fn remove_slot(ctx: &ReducerContext, m: GroupMember, departure: Departure) {
     ctx.db.game_group_member().id().delete(m.id);
     crate::hunter_trap::reaction_changed(ctx, character_guid);
     let remaining = members_of(ctx, group_id);
-    if remaining.len() < 2 {
-        for guid in std::iter::once(character_guid)
-            .chain(remaining.iter().map(|member| member.character_guid))
-        {
-            push_event(ctx, guid, group_event_kind::DISBANDED, 0, String::new());
-        }
-    } else if departure == Departure::Kicked {
+    if departure == Departure::Kicked && remaining.len() >= 2 {
         push_event(
             ctx,
             character_guid,

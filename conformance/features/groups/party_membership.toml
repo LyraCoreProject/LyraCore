@@ -10,7 +10,7 @@ scenarios = ["party_membership"]
 prerequisites = []
 tests = [
     { path = "module/src/native/party.rs", function = "a_transfer_replays_only_a_changed_roster_or_a_disband", rung = "unit" },
-    { path = "module/tests/group_uninvite.rs", function = "disband_notifies_both_members_before_clearing_their_rosters", rung = "durable_module" },
+    { path = "module/tests/group_uninvite.rs", function = "kicking_the_last_member_clears_both_rosters_without_a_destroy_notification", rung = "durable_module" },
     { path = "module/tests/group_uninvite.rs", function = "a_member_kicked_from_a_surviving_group_hears_uninvite_before_destroyed", rung = "durable_module" },
     { path = "module/src/native/party.rs", function = "a_blocked_solo_inviter_gets_no_packet_but_a_competing_inviter_gets_a_refusal", rung = "unit" },
     { path = "module/tests/group_roster_revision.rs", function = "outstanding_invites_follow_the_party_when_leadership_changes", rung = "durable_module" },
