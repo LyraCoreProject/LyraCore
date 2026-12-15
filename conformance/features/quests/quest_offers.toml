@@ -7,7 +7,6 @@ replies = []
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["quest_area_condition", "quest_offers"]
-known_gaps = []
 prerequisites = []
 tests = [
     { path = "importer/src/world_import_locales.rs", function = "quest_two_and_greetings_keep_independent_translations", rung = "unit" },
@@ -63,3 +62,15 @@ id = "failed_quest_mark"
 result = "A quest giver shows its start mark for a failed quest the Character can take again. The Reference Server shows no start mark for a quest at QUEST_STATUS_FAILED."
 reason = "The mark follows the LyraCore failed-quest retry, which the maintainer kept, so the giver marks every quest it lets the Character take."
 source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/QuestHandler.cpp"
+
+[[known_gaps]]
+description = "Quest acceptance uses ten yards from the object center even when the questgiver's interaction bounds exclude or extend beyond that point."
+path = "module/src/quest.rs"
+symbol = "validate_giver"
+evidence = "vmangos d9173eca Player.cpp:2426,2540 and GameObject.cpp:2512 check IsAtInteractDistance again on acceptance."
+
+[[known_gaps]]
+description = "A player losing control after opening a quest object can still accept from the open dialog."
+path = "module/src/quest.rs"
+symbol = "validate_giver"
+evidence = "vmangos d9173eca Player.cpp:2545-2558 rechecks loss of control and the questgiver object type."
