@@ -891,11 +891,12 @@ pub(crate) fn entity_changed(ctx: &ReducerContext, old: &WorldEntity, new: &Worl
         let (mut previous, mut current) = (old.clone(), new.clone());
         fields.apply(&mut previous);
         fields.apply(&mut current);
-        if !new.is_player() && previous.unit_flags != current.unit_flags {
+        if previous.unit_flags != current.unit_flags {
             crate::pass::with_open(|pass| {
                 previous.unit_flags = combat_baseline(
                     &mut pass.combat_entries,
                     new.guid,
+                    new.is_player(),
                     previous.unit_flags,
                     current.unit_flags,
                 );
@@ -908,17 +909,18 @@ pub(crate) fn entity_changed(ctx: &ReducerContext, old: &WorldEntity, new: &Worl
 
 // Object::_SetUpdateBits compares against the last visible word. A creature
 // can enter combat and die in one hit without ever showing IN_COMBAT.
-fn combat_baseline(
-    pending: &mut std::collections::BTreeSet<u64>,
-    guid: u64,
-    old: u32,
-    new: u32,
-) -> u32 {
+fn combat_baseline(pending: &mut Vec<u64>, guid: u64, player: bool, old: u32, new: u32) -> u32 {
     use lyracore_shared::constants::unit_flags::IN_COMBAT;
+    // Spell::DoSpellHitOnUnit enters the victim before the caster. Keep that
+    // order when a player follows a pending creature, even for a lower GUID.
+    if player && pending.is_empty() {
+        return old;
+    }
     if new == old | IN_COMBAT && old != new {
-        pending.insert(guid);
+        pending.push(guid);
         new
-    } else if pending.remove(&guid) {
+    } else if let Some(index) = pending.iter().position(|&unit| unit == guid) {
+        pending.remove(index);
         old & !IN_COMBAT
     } else {
         old
