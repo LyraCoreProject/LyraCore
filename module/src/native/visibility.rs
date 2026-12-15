@@ -178,13 +178,7 @@ impl Shown {
                         .then(|| crate::transport::elevator_age(ctx, &object) as u32),
                 );
                 Subject::Object {
-                    quest_object_entry: matches!(
-                        view.type_id,
-                        lyracore_shared::constants::go_type::CHEST
-                            | lyracore_shared::constants::go_type::GOOBER
-                            | lyracore_shared::constants::go_type::QUESTGIVER
-                    )
-                    .then_some(view.template_entry),
+                    quest_object_entry: super::object::quest_activation_entry(&view),
                     always_known: matches!(
                         view.type_id,
                         lyracore_shared::constants::go_type::ELEVATOR
