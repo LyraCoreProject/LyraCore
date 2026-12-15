@@ -707,6 +707,78 @@ mod tests {
         assert_eq!(explore_xp(0, 10), 0);
     }
 
+    // d9173eca Formulas.h:36-98,156. Each row straddles a grey or zero-difference breakpoint.
+    #[test]
+    fn kill_xp_at_level_breakpoints_matches_the_reference_rounding() {
+        for (level, grey, first, below, above, capped) in [
+            (5, 0, 14, 56, 74, 84),
+            (6, 1, 15, 60, 79, 90),
+            (7, 2, 16, 64, 84, 96),
+            (8, 3, 28, 71, 89, 102),
+            (9, 4, 30, 75, 94, 108),
+            (10, 4, 27, 81, 100, 114),
+            (11, 5, 29, 86, 105, 120),
+            (12, 6, 39, 92, 110, 126),
+            (15, 9, 45, 105, 126, 144),
+            (16, 10, 56, 111, 131, 150),
+            (19, 13, 62, 124, 147, 168),
+            (20, 13, 66, 132, 152, 174),
+            (29, 22, 86, 173, 199, 228),
+            (30, 22, 81, 179, 205, 234),
+            (39, 31, 100, 220, 252, 288),
+            (40, 31, 94, 226, 257, 294),
+            (44, 35, 102, 245, 278, 318),
+            (45, 35, 96, 251, 284, 324),
+            (49, 39, 104, 269, 304, 348),
+            (50, 39, 98, 275, 310, 354),
+            (54, 43, 105, 294, 331, 378),
+            (55, 43, 100, 300, 336, 384),
+            (59, 47, 106, 319, 357, 408),
+            (60, 47, 101, 325, 362, 414),
+        ] {
+            assert_eq!(grey_level(level), grey);
+            for (victim, amount) in [
+                (grey, 0),
+                (grey + 1, first),
+                (level - 1, below),
+                (level + 1, above),
+                (level + 4, capped),
+                (level + 5, capped),
+            ] {
+                assert_eq!(
+                    kill_xp(level, &rules(victim, 0)),
+                    amount,
+                    "level {level} against {victim}"
+                );
+            }
+        }
+    }
+
+    // Group.cpp:2331-2345 splits the rounded award before Player.cpp:8216 spends rest.
+    #[test]
+    fn group_share_is_truncated_before_the_rest_bonus() {
+        for (members, share) in [
+            (1, 340),
+            (2, 170),
+            (3, 132),
+            (4, 110),
+            (5, 95),
+            (6, 39),
+            (10, 17),
+            (19, 0),
+            (20, 0),
+            (21, 0),
+            (40, 0),
+        ] {
+            let paid = paid_shares(&vec![59; members], &rules(59, 0));
+            assert_eq!(paid, vec![share; members]);
+            for pool in [0, share.saturating_sub(1), share, share + 1] {
+                let bonus = share.min(pool);
+                assert_eq!(rest_bonus(paid[0], pool), (share + bonus, bonus));
+            }
+        }
+    }
+
     #[test]
     fn kill_xp_scales_the_character_level_base_by_the_level_difference() {
         assert_eq!(xp_for_kill(1, 1), 50);
