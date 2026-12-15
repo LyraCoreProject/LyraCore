@@ -35,6 +35,22 @@ impl VisibleHealth {
 
 /// Sends `unit`'s health and maximum health to each viewer as `VisibleHealth::to` shows them.
 pub(crate) fn send(ctx: &ReducerContext, unit: &WorldEntity) {
+    send_fields(ctx, unit, codec::build_health_values);
+}
+
+pub(crate) fn send_maximum(ctx: &ReducerContext, unit: &WorldEntity) {
+    send_fields(ctx, unit, |guid, _, maximum| {
+        let mut fields = codec::update_mask::UpdateMaskValues::new();
+        fields.set_u32(codec::update_mask::idx::UNIT_MAXHEALTH, maximum);
+        codec::build_values_update_raw(guid, &fields)
+    });
+}
+
+fn send_fields(
+    ctx: &ReducerContext,
+    unit: &WorldEntity,
+    packet: impl Fn(u64, u32, u32) -> (u16, Vec<u8>),
+) {
     if ctx.db.game_native_player().count() == 0 {
         return;
     }
@@ -43,7 +59,7 @@ pub(crate) fn send(ctx: &ReducerContext, unit: &WorldEntity) {
         .and_then(|owner| super::world_session(ctx, owner))
         .map(|session| session.connection_id);
     let (health, max_health) = hidden_health(unit.health, unit.max_health);
-    let (opcode, body) = codec::build_health_values(unit.guid, health, max_health);
+    let (opcode, body) = packet(unit.guid, health, max_health);
     super::visibility::broadcast_aoi(
         ctx,
         super::NativeAoi {
@@ -58,7 +74,7 @@ pub(crate) fn send(ctx: &ReducerContext, unit: &WorldEntity) {
     if viewers.is_empty() {
         return;
     }
-    let (opcode, body) = codec::build_health_values(unit.guid, unit.health, unit.max_health);
+    let (opcode, body) = packet(unit.guid, unit.health, unit.max_health);
     // The raw packet follows the AOI percent, so a group member keeps the raw value.
     for viewer in viewers {
         let sees_unit = ctx
