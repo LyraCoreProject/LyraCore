@@ -1,5 +1,5 @@
 a0/inert	spell_disabled 21563	21563.0
-a112/inert	Companion A_PROC_TRIGGER handles the proc. Unit.cpp has no separate override.	11213.1 12574.1 12575.1 12576.1 12577.1 20210.1 20212.1 20213.1 20214.1 20215.1
+a112/inert	companion A_PROC_TRIGGER; no separate override script in Unit.cpp	11213.1 12574.1 12575.1 12576.1 12577.1 20210.1 20212.1 20213.1 20214.1 20215.1
 a112/inert	spell/leech.rs Improved Drain Mana	17864.0 18393.0
 a112/inert	spell/proc.rs ONE_CHARGE_MODIFIERS	22008.1
 a112/inert	spell/proc.rs class_script	11185.0 12487.0 12488.0 18094.0 18095.0
@@ -9,9 +9,7 @@ a139/inert	reputation/ashbringer.rs forced_rank	28282.0
 a157/inert	SpellAuras.cpp HandleUnused	20782.0
 a169/inert	Open in spell_cast_kinds. Humanoid and Monster Slaying do not increase critical damage against the selected creatures.	19151.1 19152.1 19153.1 24293.1 24294.1 24295.1
 a183/inert	Open in spell_cast_kinds. Plagueheart does not adjust threat on critical hits.	28746.0
-a192/inert	Open in spell_cast_kinds. Barkskin does not apply and remove its linked aura.	22812.1
 a63/inert	retired World record	1941.0
-a81/inert	Open in spell_cast_kinds. Soul Link leaves the full damage on the master instead of sharing it with the demon.	25228.1
 a86/inert	Open in spell_cast_kinds. Shadowburn and spirit captures do not give the death item. Drain Soul only awards a shard on the creature reward path.	1120.0 7914.0 8288.0 8289.0 11675.0 16627.0 16628.0 17877.0 18867.0 18868.0 18869.0 18870.0 18871.0
 e111/script	spell/cast/targeting.rs durability	22619.0
 e112/script	Open in spell_cast_kinds. Ritual of Doom and Curse of Doom do not summon a Doomguard.	18541.0 18662.0
