@@ -2103,6 +2103,7 @@ fn run_spell_effects(
     launched: Launched<'_>,
     cast_item_entry: Option<u32>,
 ) {
+    let _delivery = crate::native::combat::damage_log(ctx);
     let Launched {
         mut targets,
         row: launch,

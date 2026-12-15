@@ -691,15 +691,18 @@ pub(super) fn broadcast_aoi(
     opcode: u16,
     body: Vec<u8>,
 ) {
-    ctx.db.game_native_packet().insert(NativePacket {
-        id: 0,
-        audience: NativeAudience::Aoi(audience),
-        opcode: Some(opcode),
-        body,
-        close_after: false,
-        not_before_micros: 0,
-        authentication_complete: false,
-    });
+    super::combat::deliver(
+        ctx,
+        NativePacket {
+            id: 0,
+            audience: NativeAudience::Aoi(audience),
+            opcode: Some(opcode),
+            body,
+            close_after: false,
+            not_before_micros: 0,
+            authentication_complete: false,
+        },
+    );
 }
 
 pub(crate) fn motion(
