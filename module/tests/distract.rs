@@ -279,6 +279,9 @@ fn assert_faces(shard: &Standalone, guid: u64, angle: f32, when: &str) {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn distract_turns_only_the_idle_creatures_near_the_point_and_keeps_the_rogue_hidden() {
     let (shard, line) = shard("distract-cast");
+    // tick_melee also restores 20 energy on the player's two-second clock.
+    // Keep the exact cost observable through the intervening wolf queries.
+    shard.clear_schedule("game_melee_schedule");
     shard.clear_schedule("game_creature_move_schedule");
     shard.assert_call(
         "debug_set_power",
