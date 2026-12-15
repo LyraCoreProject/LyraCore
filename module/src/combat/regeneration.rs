@@ -21,6 +21,8 @@ pub struct CharacterRegeneration {
     pub next_tick_ms: u64,
     #[default(false)]
     pub pending_health: bool,
+    #[default(false)]
+    pub pending_full_health: bool,
 }
 
 crate::character_owned!(delete, fn sweep_delete_game_character_regeneration(ctx, character_guid) {
@@ -56,6 +58,7 @@ fn state(ctx: &ReducerContext, e: &WorldEntity) -> CharacterRegeneration {
             // Full pools still run Player::RegenerateAll on the first update.
             next_tick_ms: FIRST_UPDATE,
             pending_health: false,
+            pending_full_health: false,
         })
     })
 }
@@ -123,16 +126,33 @@ pub(crate) fn defer_health(ctx: &ReducerContext, old: &WorldEntity, new: &WorldE
     let Some(mut row) = rows.character_guid().find(new.guid) else {
         return false;
     };
-    let defer = old.max_health != new.max_health
-        && old.health == new.health
-        && new.health < new.max_health
+    // Map::Update flushes values after player updates. If an object hit and
+    // regeneration share that update, only SetHealth's forced maximum is
+    // dirty when the player is back at the original full health.
+    let restored =
+        row.pending_full_health && new.health == old.max_health && old.max_health == new.max_health;
+    let object_hit = old.health == old.max_health
+        && old.max_health == new.max_health
+        && new.health < old.health
+        && !new.dead
         && new.regeneration_pending
-        && row.next_tick_ms <= now_ms(ctx);
-    if row.pending_health != defer {
+        && row.next_tick_ms <= now_ms(ctx).saturating_add(100)
+        && crate::pass::with_open(|pass| pass.object_hit_depth != 0) == Some(true);
+    let defer = object_hit
+        || old.max_health != new.max_health
+            && old.health == new.health
+            && new.health < new.max_health
+            && new.regeneration_pending
+            && row.next_tick_ms <= now_ms(ctx);
+    if row.pending_health != defer || row.pending_full_health != object_hit {
+        row.pending_full_health = object_hit;
         row.pending_health = defer;
         rows.character_guid().update(row);
     }
-    defer
+    if restored {
+        crate::native::health::send_maximum(ctx, new);
+    }
+    defer || restored
 }
 
 fn interrupts_regeneration(aura: &crate::Aura) -> bool {
@@ -289,6 +309,7 @@ pub(super) fn regenerate_characters(ctx: &ReducerContext) {
             .find(row.character_guid)
             .filter(|e| e.is_player() && e.regeneration_pending);
         let Some(mut e) = recovering else {
+            row.pending_full_health = false;
             row.next_tick_ms = parked(if row.next_tick_ms == FIRST_UPDATE {
                 now
             } else {
@@ -339,6 +360,9 @@ pub(super) fn regenerate_characters(ctx: &ReducerContext) {
                 .health
                 .saturating_add((gain as i32).max(0) as u32)
                 .min(e.max_health);
+        }
+        if before.0 == e.health {
+            row.pending_full_health = false;
         }
         ctx.db
             .game_character_regeneration()
