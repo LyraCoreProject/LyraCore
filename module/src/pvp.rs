@@ -29,6 +29,8 @@ pub struct ContestedPvpTimer {
     pub character_guid: u64,
     pub scheduled_at: ScheduleAt,
     pub paused_ms: Option<u64>,
+    #[default(false)]
+    pub transient: bool,
 }
 
 crate::outside_table_catalog!(game_contested_pvp_timer);
@@ -45,6 +47,13 @@ pub(crate) fn forget_contested(ctx: &ReducerContext, guid: u64) {
 }
 
 fn arm_contested(ctx: &ReducerContext, guid: u64, remaining_ms: u64, paused: bool) {
+    schedule_contested(ctx, guid, Some(remaining_ms), paused);
+}
+
+// No combat timer means the bare flag clears on the next update. A real
+// timer resumed at zero still owes viewers a clear.
+fn schedule_contested(ctx: &ReducerContext, guid: u64, duration: Option<u64>, paused: bool) {
+    let remaining_ms = duration.unwrap_or_default();
     forget_contested(ctx, guid);
     // The host rejects the far-future sentinel used by unscheduled rows.
     // Combat exit resumes the exact remainder. Long fights renew this wakeup.
@@ -54,6 +63,7 @@ fn arm_contested(ctx: &ReducerContext, guid: u64, remaining_ms: u64, paused: boo
         character_guid: guid,
         scheduled_at: crate::time::schedule_time(ctx, due),
         paused_ms: paused.then_some(remaining_ms),
+        transient: duration.is_none(),
     });
 }
 
@@ -76,7 +86,6 @@ pub(crate) fn mark_contested(ctx: &ReducerContext, guid: u64) {
     };
     if player.player_flags & player_flags::CONTESTED_PVP == 0 {
         player.player_flags |= player_flags::CONTESTED_PVP;
-        player.update(ctx);
         if ctx
             .db
             .game_contested_pvp_timer()
@@ -84,9 +93,22 @@ pub(crate) fn mark_contested(ctx: &ReducerContext, guid: u64) {
             .find(guid)
             .is_none()
         {
-            arm_contested(ctx, guid, 0, false);
+            // SetPvPContested without a combat timer lasts until Player::Update,
+            // before the map flushes fields. Keep the server bit for guard AI.
+            schedule_contested(ctx, guid, None, false);
+            player.update_unshown(ctx);
+        } else {
+            player.update(ctx);
         }
     }
+}
+
+pub(crate) fn transient_contested(ctx: &ReducerContext, guid: u64) -> bool {
+    ctx.db
+        .game_contested_pvp_timer()
+        .character_guid()
+        .find(guid)
+        .is_some_and(|row| row.transient)
 }
 
 fn pause_contested(ctx: &ReducerContext, guid: u64) {
@@ -98,7 +120,7 @@ fn pause_contested(ctx: &ReducerContext, guid: u64) {
     else {
         return;
     };
-    if timer.paused_ms.is_none() {
+    if !timer.transient && timer.paused_ms.is_none() {
         let ScheduleAt::Time(at) = timer.scheduled_at else {
             return;
         };
@@ -144,7 +166,11 @@ pub fn expire_contested_pvp(ctx: &ReducerContext, timer: ContestedPvpTimer) {
     }
     if let Some(mut character) = ctx.db.game_world_entity().guid().find(timer.character_guid) {
         character.player_flags &= !player_flags::CONTESTED_PVP;
-        character.update(ctx);
+        if timer.transient {
+            character.update_unshown(ctx);
+        } else {
+            character.update(ctx);
+        }
     }
 }
 
@@ -801,6 +827,15 @@ fn pulse(ctx: &ReducerContext, character_guid: u64, pvp_combat: bool, contested:
     let Some(mut character) = ctx.db.game_world_entity().guid().find(character_guid) else {
         return;
     };
+    // A real attack during the transient mark must still publish the new flag.
+    if contested
+        && !character.dead
+        && !character.godmode
+        && transient_contested(ctx, character_guid)
+    {
+        character.player_flags &= !player_flags::CONTESTED_PVP;
+        character = character.update_unshown(ctx);
+    }
     let previous = (character.unit_flags, character.player_flags);
     let mut held = hold(ctx, character_guid);
     if pvp_combat {
