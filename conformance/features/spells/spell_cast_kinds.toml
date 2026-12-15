@@ -22,6 +22,7 @@ known_gaps = [
   { description = "Warlock demon charm omits the pet number, cache timestamp and zero-class fallback.", path = "module/src/native/charm.rs", symbol = "landed", evidence = "vmangos d9173eca SpellAuras.cpp:3287-3300,3362 compared with ecee6be98" },
   { description = "Untrackable omits the public visibility bit.", path = "module/src/native/aura.rs", symbol = "relay", evidence = "vmangos d9173eca SpellAuras.cpp:5620-5622 compared with ecee6be98" },
   { description = "Detect Magic omits AURAS_VISIBLE.", path = "module/src/native/aura.rs", symbol = "relay", evidence = "vmangos d9173eca SpellAuras.cpp:4583 compared with ecee6be98" },
+  { description = "Empathy grants raw health but omits its caster-only damage and resistance fields.", path = "module/src/native/health.rs", symbol = "raw_viewers", evidence = "vmangos d9173eca SpellAuras.cpp:5603-5612, Object.cpp:1065-1067, Player.cpp:2575-2579 and UpdateFields.h:79-82,99 compared with ecee6be98" },
 ]
 required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = [
