@@ -160,8 +160,22 @@ fn write_sheet(ctx: &ReducerContext, unit_guid: u64) {
         crate::modifiers::effective_stat(ctx, &e, lyracore_shared::spell::taxonomy::STAT_STR);
     let eff_agi =
         crate::modifiers::effective_stat(ctx, &e, lyracore_shared::spell::taxonomy::STAT_AGI);
-    let [str_bonus, agi_bonus, sta_bonus, int_bonus, spi_bonus] =
-        crate::modifiers::SHEET_STATS.map(|stat| crate::modifiers::sheet_stat_bonus(ctx, &e, stat));
+    let ([str_bonus, agi_bonus, sta_bonus, int_bonus, spi_bonus], penalties) =
+        crate::modifiers::sheet_stat_bonuses(ctx, &e);
+    let [strength_penalty, agility_penalty, stamina_penalty, intellect_penalty, spirit_penalty] =
+        penalties;
+    let [offhand_min, offhand_max] = crate::combat::equipped_offhand_weapon_damage(ctx, unit_guid)
+        .map(|weapon| crate::combat::swing::offhand_damage(ctx, &e, weapon))
+        .unwrap_or_default();
+    let details = Some(crate::world::SheetDetails {
+        strength_penalty,
+        agility_penalty,
+        stamina_penalty,
+        intellect_penalty,
+        spirit_penalty,
+        offhand_min,
+        offhand_max,
+    });
 
     let ap_base = crate::combat::base_melee_attack_power(ctx, &e, eff_str, eff_agi) as u32;
     let ap_mods = crate::modifiers::combat_field_bonus(ctx, unit_guid, COMBAT_ATTACK_POWER);
@@ -224,7 +238,8 @@ fn write_sheet(ctx: &ReducerContext, unit_guid: u64) {
     let swing_times = crate::combat::visible_swing_times(ctx, &e);
     let ranged_swing_time = crate::combat::visible_ranged_swing_time(ctx, &e);
 
-    if scaled_stats == e.sheet_scaled_stats
+    if details == e.sheet_details
+        && scaled_stats == e.sheet_scaled_stats
         && str_bonus == e.sheet_str_bonus
         && agi_bonus == e.sheet_agi_bonus
         && sta_bonus == e.sheet_sta_bonus
@@ -259,6 +274,7 @@ fn write_sheet(ctx: &ReducerContext, unit_guid: u64) {
     {
         return;
     }
+    e.sheet_details = details;
     e.sheet_scaled_stats = scaled_stats;
     e.sheet_str_bonus = str_bonus;
     e.sheet_agi_bonus = agi_bonus;

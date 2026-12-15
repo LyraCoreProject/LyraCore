@@ -603,6 +603,22 @@ pub(super) fn sheet_stats(e: &WorldEntity) -> codec::SheetStatsValues {
         sta_bonus: e.sheet_sta_bonus,
         int_bonus: e.sheet_int_bonus,
         spi_bonus: e.sheet_spi_bonus,
+        penalties: e
+            .sheet_details
+            .map(|d| {
+                [
+                    d.strength_penalty,
+                    d.agility_penalty,
+                    d.stamina_penalty,
+                    d.intellect_penalty,
+                    d.spirit_penalty,
+                ]
+            })
+            .unwrap_or_default(),
+        offhand: e
+            .sheet_details
+            .map(|d| [d.offhand_min, d.offhand_max])
+            .unwrap_or_default(),
         attack_power: e.sheet_ap_base as i32,
         ap_modifiers: e.sheet_ap_modifiers,
         ranged_ap_modifiers: e.sheet_ranged_ap_modifiers,
