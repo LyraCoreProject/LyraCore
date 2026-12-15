@@ -176,6 +176,7 @@ impl Shown {
                     quest_object_entry: matches!(
                         view.type_id,
                         lyracore_shared::constants::go_type::CHEST
+                            | lyracore_shared::constants::go_type::GOOBER
                             | lyracore_shared::constants::go_type::QUESTGIVER
                     )
                     .then_some(view.template_entry),

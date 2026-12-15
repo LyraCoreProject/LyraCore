@@ -194,6 +194,23 @@ pub fn build_door_state_values(go: &GameObjectView) -> (u16, Vec<u8>) {
     gameobject_update(go, fields)
 }
 
+/// Object::BuildValuesUpdate includes dynamic flags and animation even when unchanged.
+pub fn build_gameobject_state_delta(
+    previous: &GameObjectView,
+    go: &GameObjectView,
+    active: bool,
+) -> (u16, Vec<u8>) {
+    let mut fields = UpdateMaskValues::new();
+    if previous.flags != go.flags {
+        fields.set_u32(idx::GAMEOBJECT_FLAGS, go.flags);
+    }
+    if previous.state != go.state {
+        fields.set_u32(idx::GAMEOBJECT_STATE, u32::from(go.state));
+    }
+    fields.set_u32(idx::GAMEOBJECT_DYN_FLAGS, u32::from(active));
+    gameobject_update(go, fields)
+}
+
 pub fn build_gameobject_values(go: &GameObjectView) -> (u16, Vec<u8>) {
     let mut fields = UpdateMaskValues::new();
     fields

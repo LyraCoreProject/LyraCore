@@ -3746,3 +3746,61 @@ fn a_missing_grid_explores_zero_and_reports_the_linked_zone() {
     explore();
     assert!(rows().iter().any(|row| row["area_bit"] == "989"));
 }
+
+fn object_deltas(packets: &[(u16, Vec<u8>)], guid: u64) -> Vec<(usize, Vec<(u16, u32)>)> {
+    packets
+        .iter()
+        .enumerate()
+        .filter(|(_, p)| p.0 == 169)
+        .flat_map(|(i, p)| {
+            lyracore_protocol::codec::values_mask::parse_values_updates(&p.1)
+                .into_iter()
+                .map(move |update| (i, update))
+        })
+        .filter(|(_, update)| update.guid == wire_guid(guid))
+        .map(|(i, update)| (i, update.fields))
+        .collect()
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_chest_sends_only_activation_after_loot_and_the_execution_log() {
+    let mut stage = stage("loot-object-order");
+    let chest = stage.spawn_chest(
+        COIN_CHEST,
+        &[("money_min", &CHEST_COPPER), ("money_max", &CHEST_COPPER)],
+    );
+    let packets = stage.open_chest(chest);
+    let updates = object_deltas(&packets, chest);
+    assert_eq!(updates.len(), 1, "{packets:?}");
+    assert_eq!(updates[0].1, [(14, 0), (19, 0), (24, 100)]);
+    let loot = packets.iter().position(|p| p.0 == 352).unwrap();
+    let log = packets.iter().position(|p| p.0 == 588).unwrap();
+    assert!(loot < log && log < updates[0].0, "{packets:?}");
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn stationary_goobers_and_buttons_send_changed_fields_and_the_persistent_spawn_flag() {
+    let mut stage = stage("goober-spawn-flags");
+    stage
+        .shard
+        .assert_call("debug_start_virtual_clock", &[VIRTUAL_START_MICROS]);
+    use lyracore_shared::constants::go_activation::{CONSUMABLE, DESPAWN};
+    for (entry, kind, base, activation, flags) in [
+        (175788u32, 1, 0, 0, 33),
+        (17188, 10, 4, 0, 37),
+        (6907, 10, 4, 0, 37),
+        (181598, 10, 0, CONSUMABLE | DESPAWN, 1),
+        (5090905, 10, 4, DESPAWN, 5),
+    ] {
+        let object = stage.spawn_chest(entry, &[("lock_id", &0)]);
+        stage.shard.assert_sql(&format!(
+            "UPDATE game_gameobject_template SET type_id = {kind}, flags = {base}, data1 = {activation} WHERE entry = {entry}"
+        ));
+        let packets = stage.use_object(object);
+        let updates = object_deltas(&packets, object);
+        assert_eq!(updates.len(), 1, "{packets:?}");
+        assert_eq!(updates[0].1, [(9, flags), (14, 0), (19, 0), (24, 100)]);
+    }
+}
