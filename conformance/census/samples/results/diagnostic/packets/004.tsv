@@ -1,0 +1,12 @@
+draw	spell	checkpoint	opcode	ordinal	first index	first ms	first decoded	repeat index	repeat ms	repeat decoded	Core index	Core ms	Core decoded	supplemental Core bytes and decoded fields
+4	4987	refuse_seated	304	1	31	117	{"reason":62,"result":2,"spell":4987}	31	110	{"reason":62,"result":2,"spell":4987}	33	0	{"reason":62,"result":2,"spell":4987}	-
+4	4987	cast	226	1	-	-	-	-	-	-	42	0	{}	-
+4	4987	cast	228	1	-	-	-	-	-	-	43	0	{}	-
+4	4987	cast	230	1	-	-	-	-	-	-	44	0	{}	-
+4	4987	cast	304	1	35	75	{"result":0,"spell":4987}	35	67	{"result":0,"spell":4987}	37	0	{"result":0,"spell":4987}	-
+4	4987	cast	305	1	34	75	{"cast_item":3,"caster":3,"duration":0,"flags":2,"spell":4987,"targets":{"flags":2,"unit":3}}	34	67	{"cast_item":4,"caster":4,"duration":0,"flags":2,"spell":4987,"targets":{"flags":2,"unit":4}}	36	0	{"cast_item":2,"caster":2,"duration":0,"flags":2,"spell":4987,"targets":{"flags":2,"unit":2}}	-
+4	4987	cast	306	1	36	75	{"cast_item":3,"caster":3,"flags":256,"hits":[3],"misses":[],"spell":4987,"targets":{"flags":2,"unit":3}}	36	67	{"cast_item":4,"caster":4,"flags":256,"hits":[4],"misses":[],"spell":4987,"targets":{"flags":2,"unit":4}}	38	0	{"cast_item":2,"caster":2,"flags":256,"hits":[2],"misses":[],"spell":4987,"targets":{"flags":2,"unit":2}}	-
+4	4987	cast	635	1	40	75	{"caster":3,"dispelled":[{"spell":3409}],"target":3}	40	67	{"caster":4,"dispelled":[{"spell":3409}],"target":4}	40	0	{"decoder":"incomplete"}	0102010201000000510d0000 {"count":1,"first":2,"second":2,"spell":3409}
+4	4987	cast	766	1	37	75	{"guid":3,"speed":7.0}	37	67	{"guid":4,"speed":7.0}	-	-	-	-
+4	4987	cast	767	1	38	75	{"guid":3,"speed":4.5}	38	67	{"guid":4,"speed":4.5}	-	-	-	-
+4	4987	cast	768	1	39	75	{"guid":3,"speed":4.722221851348877}	39	67	{"guid":4,"speed":4.722221851348877}	-	-	-	-
