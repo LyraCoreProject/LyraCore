@@ -1025,7 +1025,7 @@ pub(crate) fn changed(
         objectives.sort_unstable_by_key(|obj| obj.1);
         let mut messages: Vec<_> = codec::kill_progress_add_kills(
             row.quest_entry,
-            target_guid,
+            super::object::client_id(ctx, target_guid),
             &old.counts,
             &row.counts,
             &objectives,

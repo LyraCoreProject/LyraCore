@@ -709,3 +709,8 @@ rung = "durable_module"
 path = "module/src/items/inventory.rs"
 function = "saved_durability_respects_a_lower_maximum_without_repairing_wear"
 rung = "unit"
+
+[[tests]]
+path = "module/tests/ammunition.rs"
+function = "a_rogue_equips_the_whole_starting_stack"
+rung = "durable_module"

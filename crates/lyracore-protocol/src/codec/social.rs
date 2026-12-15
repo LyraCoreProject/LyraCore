@@ -159,16 +159,17 @@ pub fn build_chat_message_to(
                 target: Guid::new(target_guid),
             }
         }
-        // MonsterEmote's sole guid names the speaker; it has no addressee field.
+        // ChatHandler::BuildChatPacket writes the target after the speaker name,
+        // even where the generated field is called monster.
         (broadcast_chat::CREATURE_WHISPER, Some(monster_name)) => {
             SMSG_MESSAGECHAT_ChatType::MonsterWhisper {
-                monster: sender,
+                monster: Guid::new(target_guid),
                 monster_name,
             }
         }
         (broadcast_chat::CREATURE_BOSS_EMOTE, Some(monster_name)) => {
             SMSG_MESSAGECHAT_ChatType::RaidBossEmote {
-                monster: sender,
+                monster: Guid::new(target_guid),
                 monster_name,
             }
         }
@@ -176,7 +177,7 @@ pub fn build_chat_message_to(
             broadcast_chat::CREATURE_TEXT_EMOTE | broadcast_chat::CREATURE_ZONE_EMOTE,
             Some(monster_name),
         ) => SMSG_MESSAGECHAT_ChatType::MonsterEmote {
-            monster: sender,
+            monster: Guid::new(target_guid),
             monster_name,
         },
         (1, None) => SMSG_MESSAGECHAT_ChatType::Yell {
@@ -184,7 +185,7 @@ pub fn build_chat_message_to(
             speech_bubble_credit: sender,
         },
         (broadcast_chat::CREATURE_TEXT_EMOTE, None) => SMSG_MESSAGECHAT_ChatType::MonsterEmote {
-            monster: sender,
+            monster: Guid::new(target_guid),
             monster_name: String::new(),
         },
         (broadcast_chat::EMOTE, None) => SMSG_MESSAGECHAT_ChatType::Emote { sender2: sender },
@@ -400,7 +401,7 @@ mod tests {
                 monster,
                 monster_name,
             } => {
-                assert_eq!(monster.guid(), 0xF130_0000_0000_000B);
+                assert_eq!(monster.guid(), 77);
                 assert_eq!(monster_name, "Defias Thug");
             }
             other => panic!("expected MonsterEmote, got {other:?}"),
@@ -429,13 +430,13 @@ mod tests {
         };
         let whisper = make(broadcast_chat::CREATURE_WHISPER);
         assert!(
-            matches!(whisper.chat_type, SMSG_MESSAGECHAT_ChatType::MonsterWhisper { monster, .. } if monster.guid() == 11)
+            matches!(whisper.chat_type, SMSG_MESSAGECHAT_ChatType::MonsterWhisper { monster, .. } if monster.guid() == 77)
         );
         assert_eq!(whisper.language, Language::Universal);
         let boss = make(broadcast_chat::CREATURE_BOSS_EMOTE);
         assert!(matches!(
             boss.chat_type,
-            SMSG_MESSAGECHAT_ChatType::RaidBossEmote { .. }
+            SMSG_MESSAGECHAT_ChatType::RaidBossEmote { monster, .. } if monster.guid() == 77
         ));
         assert_eq!(boss.language, Language::Universal);
         let yell = make(broadcast_chat::CREATURE_ZONE_YELL);
@@ -446,7 +447,7 @@ mod tests {
         let emote = make(broadcast_chat::CREATURE_ZONE_EMOTE);
         assert!(matches!(
             emote.chat_type,
-            SMSG_MESSAGECHAT_ChatType::MonsterEmote { .. }
+            SMSG_MESSAGECHAT_ChatType::MonsterEmote { monster, .. } if monster.guid() == 77
         ));
         assert_eq!(emote.language, Language::Common);
     }

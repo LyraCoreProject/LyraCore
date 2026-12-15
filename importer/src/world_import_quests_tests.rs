@@ -393,6 +393,34 @@ fn delivery_keeps_items_without_local_drops_but_skips_missing_templates() {
 }
 
 #[test]
+fn spell_objectives_on_chests_keep_the_target_and_spell() {
+    let source = source();
+    let connection = source.fixture_connection();
+    connection.pragma_update(None, "query_only", false).unwrap();
+    connection
+        .execute_batch("UPDATE quest_template SET ReqSpellCast2 = 701")
+        .unwrap();
+    connection.pragma_update(None, "query_only", true).unwrap();
+    let quests = build_quests(
+        &source,
+        &HashSet::from([200]),
+        &HashSet::from([300]),
+        &HashSet::new(),
+        &HashSet::from([900]),
+        None,
+    )
+    .unwrap();
+    assert_eq!(
+        crate::load::texts(&quests.objectives)[1],
+        "id=2,quest_entry=100,obj_index=1,kind=2,target_entry=300,required_count=1"
+    );
+    assert_eq!(
+        crate::load::texts(&quests.cast_objectives)[1],
+        "id=2,quest_entry=100,obj_index=1,spell_id=701"
+    );
+}
+
+#[test]
 fn named_quests_select_revisions_relations_mail_money_xp_flags_and_reward_spells() {
     let source = source();
     let quests = build_quests(

@@ -3423,7 +3423,11 @@ fn use_resolved_gameobject(
             show_loot = use_chest(ctx, &user, go, &tmpl, settings.as_ref())?;
         }
         go_type::GOOBER => {
-            if !scripted && locked_shut(ctx, go.guid, tmpl.lock_id) {
+            // PlayerCanUse checks keys for doors only. A direct client use of a
+            // goober goes straight to its quest gate. Explicit opens still check locks.
+            if matches!(source, UseSource::Operator | UseSource::Spell)
+                && locked_shut(ctx, go.guid, tmpl.lock_id)
+            {
                 return Err("it is locked".to_string());
             }
             if crate::instance::blackwing_lair::use_egg(ctx, &mut go, &user) {

@@ -215,6 +215,32 @@ fn set_ammo_refuses_what_the_character_does_not_carry_or_cannot_use_as_ammunitio
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_rogue_equips_the_whole_starting_stack() {
+    const KNIVES: u32 = 2947;
+    let shard = realm("rogue-starting-stack");
+    template(&shard, KNIVES, 2, 16, 25, 0);
+    shard.insert_row(
+        "game_start_item",
+        &[
+            ("id", &1u64),
+            ("race_class", &(packed_race_class_id(1, 4) as u16)),
+            ("item_entry", &KNIVES),
+            ("count", &100u32),
+        ],
+    );
+    let account = account(&shard, "Rogue");
+    let guid = create(&shard, &account, "Rogue", 1, 4);
+    let items = shard.query_rows(&format!(
+        "SELECT slot, stack_count FROM game_item_instance WHERE owner_guid = {guid} AND entry = {KNIVES}"
+    ));
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0]["slot"], "17");
+    assert_eq!(items[0]["stack_count"], "100");
+    assert!(ammo_ids(&shard, guid).iter().all(|id| id == "0"));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_new_hunters_starting_ammunition_is_its_chosen_ammunition() {
     const HUMAN: u8 = 1;
     const HUNTER: u8 = 3;
@@ -233,6 +259,12 @@ fn a_new_hunters_starting_ammunition_is_its_chosen_ammunition() {
     let guid = create(&shard, &account, "Hunter", HUMAN, HUNTER);
 
     assert_eq!(ammo_ids(&shard, guid), [ARROWS.to_string()]);
+    let items = shard.query_rows(&format!(
+        "SELECT slot, stack_count FROM game_item_instance WHERE owner_guid = {guid} AND entry = {ARROWS}"
+    ));
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0]["slot"], "23");
+    assert_eq!(items[0]["stack_count"], "100");
 }
 
 #[test]
