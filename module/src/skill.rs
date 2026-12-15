@@ -707,6 +707,29 @@ impl SkillOwner {
     }
 }
 
+/// First grant of each skill from the character's starting spellbook.
+pub(crate) fn starting_lines(ctx: &ReducerContext, entity: &WorldEntity) -> Vec<u32> {
+    use crate::spell::spellbook::{createinfo_row_matches, game_createinfo_spell};
+    let owner = SkillOwner::from(entity);
+    let mut spells: Vec<_> = ctx
+        .db
+        .game_createinfo_spell()
+        .iter()
+        .filter(|row| createinfo_row_matches(row.race, row.class, owner.race, owner.class))
+        .map(|row| row.spell_id)
+        .collect();
+    spells.sort_unstable();
+    let mut lines = Vec::new();
+    for spell in spells {
+        for ability in ctx.db.game_skill_ability().by_spell().filter(spell) {
+            if grants_race_or_class_skill(&ability, owner) && !lines.contains(&ability.skill_line) {
+                lines.push(ability.skill_line);
+            }
+        }
+    }
+    lines
+}
+
 pub(crate) fn create_skills(ctx: &ReducerContext, guid: u64, race: u8, class: u8, level: u8) {
     SkillOwner {
         guid,
