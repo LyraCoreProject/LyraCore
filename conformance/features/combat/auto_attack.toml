@@ -9,6 +9,7 @@ required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = [
   "inner_fire_ranged",
   "inner_fire_swing",
+  "rear_offhand_swing",
   "seal_swing",
   "white_melee_outcomes",
   "wisdom_strike",
