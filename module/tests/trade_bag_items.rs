@@ -612,6 +612,82 @@ fn a_lower_stack_cap_rolls_back_both_offers_without_losing_items() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn permanent_trade_enchants_train_once_by_recipe_difficulty() {
+    use lyracore_shared::spell::taxonomy::E_ENCHANT_ITEM;
+    const SPELL: u32 = 5091960;
+    const ENCHANT: u32 = 5091961;
+    let f = fixture("trade-enchant-skill");
+    let shard = &f.shard;
+    shard.assert_call("debug_set_level", &[&f.other, "20"]);
+    shard.assert_call("debug_set_skill", &[&f.other, "333", "50"]);
+    shard.insert_row(
+        "game_spell",
+        &[
+            ("spell_id", &SPELL),
+            ("name", &"Trade enchant"),
+            ("school_mask", &1),
+            ("spell_level", &1),
+            ("equipped_item_class", &-1),
+        ],
+    );
+    shard.insert_row(
+        "game_spell_effect",
+        &[
+            ("id", &packed_spell_effect_id(SPELL, 0)),
+            ("spell_id", &SPELL),
+            ("kind", &E_ENCHANT_ITEM),
+            ("target", &T_SELF),
+            ("p_0", &ENCHANT),
+            ("p_0_kind", &P_ENCHANT_ID),
+        ],
+    );
+    shard.insert_row(
+        "game_item_enchantment",
+        &[
+            ("id", &(u64::from(ENCHANT) << 8)),
+            ("enchant_id", &ENCHANT),
+            ("kind", &lyracore_shared::item_property::STAMINA),
+            ("amount", &3),
+        ],
+    );
+    shard.insert_row(
+        "game_skill_ability",
+        &[
+            ("id", &SPELL),
+            ("spell_id", &SPELL),
+            ("skill_line", &333),
+            ("green", &25),
+            ("gray", &50),
+        ],
+    );
+    shard.assert_call("debug_learn_spell", &[&f.other, &SPELL.to_string()]);
+    f.grant_at(FIXTURE_BLADE, 1, "23", false);
+    for expected in [50, 51] {
+        if expected == 51 {
+            shard.assert_sql(&format!(
+                "UPDATE game_skill_ability SET green = 75, gray = 100 WHERE spell_id = {SPELL}"
+            ));
+        }
+        f.open_trade();
+        shard.assert_call("gw_set_trade_item", &[ACTOR, "6", "23"]);
+        // Stage the pending spell. Both validation and commit run on accept.
+        shard.assert_sql(&format!(
+            "UPDATE game_trade_slot SET partner_spell = {SPELL} WHERE owner_guid = 1"
+        ));
+        f.accept_both();
+        assert!(f.offered_rows().is_empty());
+        assert_eq!(
+            shard.query_rows(
+                "SELECT enchant_id FROM game_item_instance WHERE owner_guid = 1 AND slot = 23"
+            )[0]["enchant_id"],
+            ENCHANT.to_string()
+        );
+        assert_eq!(shard.query_rows(&format!("SELECT current FROM game_player_skill WHERE character_guid = {} AND skill_line = 333", f.other))[0]["current"], expected.to_string());
+    }
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_soulbound_item_goes_in_the_will_not_be_traded_slot_only_and_stays_with_its_owner() {
     let f = fixture("trade-soulbound-untraded");
     f.grant_at(FIXTURE_REINS, 1, "23", true);

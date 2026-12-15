@@ -1181,25 +1181,7 @@ fn run_trade_commit(
                     ctx, caster, spell, &item, cast_item, true,
                 )
                 .map_err(String::from)?;
-                let train = cast_item.is_none()
-                    && matches!(
-                        effect,
-                        crate::spell::cast::resolve::TradeEnchant::Permanent(_)
-                    );
-                if matches!(effect, crate::spell::cast::resolve::TradeEnchant::Picked) {
-                    continue;
-                }
                 enchanted.push((item, spell, caster.guid, effect));
-                if !train {
-                    continue;
-                }
-                crate::skill::gain_profession_skill(
-                    ctx,
-                    caster.guid,
-                    crate::skill::skill_line::ENCHANTING,
-                    1,
-                    0,
-                );
             }
             let leaving = |items: &[crate::ItemInstance]| -> Vec<Leaving> {
                 items

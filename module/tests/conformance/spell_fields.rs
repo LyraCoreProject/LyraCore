@@ -278,6 +278,9 @@ fn disarming_a_flagged_hunters_trap_flags_the_rogue_without_combat() {
     let trap = traps()[0]["go_guid"].parse().unwrap();
     super::item_loot::teach_opening(&shard, guid, 1842, 1842, 4, 0);
     let packets = super::item_loot::cast_opening(&mut connection, trap, 1842);
+    let success = (0x130, lyracore_protocol::codec::build_cast_result_ok(1842));
+    let packets = delivered_while(&mut connection, packets, |batch| !batch.contains(&success));
+    assert!(packets.contains(&success), "{packets:?}");
     assert!(traps().is_empty(), "{packets:?}");
     let flags = shard.query_rows(&format!(
         "SELECT unit_flags FROM game_world_entity WHERE guid = {guid}"

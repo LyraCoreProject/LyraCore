@@ -131,7 +131,7 @@ fn before_wall(from: [f32; 3], hit: [f32; 3]) -> [f32; 3] {
     std::array::from_fn(|i| hit[i] - (hit[i] - from[i]) * 1.5 / distance)
 }
 
-fn portal_position(
+pub(crate) fn transmitted_position(
     ctx: &ReducerContext,
     caster: &WorldEntity,
     spell: &crate::Spell,
@@ -197,7 +197,7 @@ pub(crate) fn place(
     let at = if kind == go_type::SUMMONING_RITUAL && dest.is_none() {
         crate::world::position(ctx, &caster)
     } else {
-        portal_position(ctx, &caster, spell, effect.radius_yd, dest)
+        transmitted_position(ctx, &caster, spell, effect.radius_yd, dest)
     };
     if kind != go_type::SUMMONING_RITUAL {
         let portal = crate::gameobject::script::ObjectSummon {

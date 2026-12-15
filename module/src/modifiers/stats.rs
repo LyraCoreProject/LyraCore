@@ -100,28 +100,14 @@ fn flat_and_percent(
     stat: u8,
 ) -> (i128, f32) {
     let (mut flat, mut factor) = (i128::from(gear), 1.0_f32);
-    // Recompute from all holders so a suppressed bonus returns when the winner ends.
-    // Aura::CheckExclusiveWith compares misc value, item type and sign independently.
-    let mut winners = std::collections::BTreeMap::new();
-    for aura in auras {
-        if !names_stat(aura.parameter, stat) {
-            continue;
-        }
+    let modifiers = auras.into_iter().filter(|a| names_stat(a.parameter, stat));
+    for aura in super::applied_modifiers(modifiers, |a| *a) {
         match aura.kind {
-            A_MOD_STAT if aura.p1 != 0 => {
-                let amount = aura.total();
-                let key = (aura.parameter, aura.p1, amount > 0);
-                let winner = winners.entry(key).or_insert(0i32);
-                if amount.unsigned_abs() > winner.unsigned_abs() {
-                    *winner = amount;
-                }
-            }
             A_MOD_STAT => flat += i128::from(aura.total()),
             A_MOD_STAT_PCT => factor *= super::percent_factor(aura.total()),
             _ => {}
         }
     }
-    flat += winners.into_values().map(i128::from).sum::<i128>();
     (flat, factor)
 }
 

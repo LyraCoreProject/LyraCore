@@ -1215,7 +1215,7 @@ pub(crate) fn model_liquid(
     x: f32,
     y: f32,
     z: f32,
-) -> Option<(f32, bool)> {
+) -> Option<(f32, f32, bool)> {
     use lyracore_shared::terrain::cell_index;
     let (cx, cy) = (cell_index(x)?, cell_index(y)?);
     let generation_id = active_generation_id(ctx, map_id)?;
