@@ -10,6 +10,7 @@ scenarios = ["ammunition"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/tests/ammunition.rs", function = "starting_quivers_and_pouches_take_the_matching_stack_and_leave_food_in_the_backpack", rung = "durable_module" },
     { path = "module/tests/ranged_impact.rs", function = "changing_to_ordinary_arrows_stops_an_exotic_repeat_before_spending", rung = "durable_module" },
     { path = "module/tests/trade_offered_items.rs", function = "auto_repeat_refuses_ordinary_arrows_for_an_exotic_shot", rung = "durable_module" },
     { path = "module/src/native/cast.rs", function = "every_cast_refusal_reason_reports_its_1_12_1_cast_result", rung = "unit" },
@@ -35,9 +36,3 @@ symbol = "WorldSession::HandleSetAmmoOpcode"
 
 [real_client]
 status = "unverified"
-
-[[known_gaps]]
-description = "New characters leave their starting bags and ammunition in the backpack, displacing later items even when the outfit supplies a matching quiver or ammo pouch."
-path = "module/src/items/ops.rs"
-symbol = "grant_starter_item"
-evidence = "https://github.com/vmangos/core/blob/d9173eca/src/game/Objects/Player.cpp#L531-L575"
