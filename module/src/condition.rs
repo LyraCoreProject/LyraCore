@@ -844,7 +844,7 @@ impl ConditionFacts for Check<'_> {
                 let view = crate::native::object::view(ctx, object).ok()?;
                 Some(match field {
                     idx::GAMEOBJECT_FLAGS => view.flags,
-                    idx::GAMEOBJECT_FACTION => object_faction(ctx, object),
+                    idx::GAMEOBJECT_FACTION => view.faction,
                     index if (idx::GAMEOBJECT_ROTATION..idx::GAMEOBJECT_STATE).contains(&index) => {
                         [
                             view.rotation_0,

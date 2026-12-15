@@ -123,6 +123,14 @@ pub(crate) fn text_menu(ctx: &ReducerContext, player: u64, object: u64, text: u3
     );
 }
 
+pub(super) fn template_query(
+    ctx: &ReducerContext,
+    entry: u32,
+) -> Option<crate::gameobject::GameObjectQuery> {
+    use crate::gameobject::game_gameobject_query;
+    ctx.db.game_gameobject_query().entry().find(entry)
+}
+
 pub(crate) fn view(
     ctx: &ReducerContext,
     object: &GameObject,
@@ -133,6 +141,7 @@ pub(crate) fn view(
         .entry()
         .find(object.template_entry)
         .ok_or("GameObject has no template")?;
+    let query = template_query(ctx, object.template_entry);
     let flags = interaction_flags(
         crate::encounter::dungeons::razorfen::gopher::visible_flags(
             object.template_entry,
@@ -142,7 +151,7 @@ pub(crate) fn view(
                 crate::gameobject::script::flags(
                     ctx,
                     object.guid,
-                    crate::gameobject::spawn_flags(ctx, object, &template),
+                    crate::gameobject::spawn_flags(ctx, object, &template, query.as_ref()),
                 ),
             ),
         ),
@@ -163,9 +172,33 @@ pub(crate) fn view(
             _ => object.respawn_at_micros != 0,
         },
     );
+    // The gameplay template repacks data words. The query keeps the original
+    // faction and transport.pause/startOpen, even for runtime replacements.
+    let faction = lyracore_shared::battleground::alterac_beacon(object.template_entry)
+        .map_or_else(|| query.as_ref().map_or(0, |q| q.faction), |b| b.0);
+    let (creator_guid, caster_level) = crate::gameobject::script::spell_fields(ctx, object.guid);
+    let (state, flags, level) = if template.type_id == go_type::ELEVATOR {
+        let data = query.as_ref().map_or(&[][..], |q| q.data.as_slice());
+        let pause = data.first().map_or(template.data0, |&word| word as u32);
+        let start_open = data.get(1).map_or(template.data1 != 0, |&word| word != 0);
+        // GameObject::Create ORs GO_FLAG_TRANSPORT and GO_FLAG_NODESPAWN.
+        (
+            u8::from(!start_open),
+            flags | 0x08 | 0x20,
+            if caster_level != 0 {
+                caster_level
+            } else {
+                pause
+            },
+        )
+    } else {
+        (state, flags, caster_level)
+    };
     Ok(codec::GameObjectView {
         guid: crate::gameobject::script::client_id(ctx, object),
-        creator_guid: crate::gameobject::script::creator(ctx, object.guid),
+        creator_guid,
+        faction,
+        level,
         template_entry: object.template_entry,
         flags,
         x: object.x,

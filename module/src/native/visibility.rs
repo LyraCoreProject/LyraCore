@@ -165,13 +165,11 @@ impl Shown {
                     .find(guid)
                     .ok_or("AOI Grant refers to missing GameObject")?;
                 let view = super::object::view(ctx, &object)?;
-                let mut create = codec::build_gameobject_create_with_progress(
+                let create = codec::build_gameobject_create_with_progress(
                     &view,
                     (view.type_id == lyracore_shared::constants::go_type::ELEVATOR)
                         .then(|| crate::transport::elevator_age(ctx, &object) as u32),
                 );
-                let (creator, level) = crate::gameobject::script::spell_fields(ctx, guid);
-                codec::set_create_spell_object(&mut create, creator, level);
                 Subject::Object {
                     quest_object_entry: matches!(
                         view.type_id,

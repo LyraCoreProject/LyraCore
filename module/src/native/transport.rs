@@ -13,6 +13,7 @@ pub(crate) fn create(ctx: &ReducerContext, guid: u64) -> Result<codec::ObjectCre
         &codec::TransportView {
             guid,
             entry: transport.entry,
+            faction: super::object::template_query(ctx, transport.entry).map_or(0, |q| q.faction),
             display_id: transport.display_id,
             size: transport.size,
             flags: transport.flags,

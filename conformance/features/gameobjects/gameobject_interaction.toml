@@ -18,6 +18,9 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+  { path = "module/tests/conformance/quest_turn_in.rs", function = "a_cleansed_plant_create_uses_the_replacement_templates_faction_and_scale", rung = "durable_module" },
+  { path = "module/tests/aoi/fan_out.rs", function = "a_spawned_chest_is_new_and_a_spawned_elevator_is_known_to_every_viewer", rung = "durable_module" },
+  { path = "crates/lyracore-protocol/src/codec/gameobject.rs", function = "transport_create_flags_the_packet_and_ends_its_movement_block_with_path_progress", rung = "codec" },
     { path = "module/tests/conformance/item_loot.rs", function = "a_chest_sends_only_activation_after_loot_and_the_execution_log", rung = "durable_module" },
     { path = "module/tests/conformance/item_loot.rs", function = "stationary_goobers_and_buttons_send_changed_fields_and_the_persistent_spawn_flag", rung = "durable_module" },
     { path = "module/src/native/spell.rs", function = "roar_generates_its_source_only_on_launch", rung = "unit" },

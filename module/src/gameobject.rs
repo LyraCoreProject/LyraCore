@@ -3205,6 +3205,7 @@ pub(crate) fn spawn_flags(
     ctx: &ReducerContext,
     object: &GameObject,
     template: &GameObjectTemplate,
+    query: Option<&GameObjectQuery>,
 ) -> u32 {
     const GO_FLAG_NO_DESPAWN: u32 = 32;
     // The World importer packs both noDamageImmune and consumable into
@@ -3213,13 +3214,8 @@ pub(crate) fn spawn_flags(
         go_type::DOOR | go_type::BUTTON | go_type::GOOBER => {
             template.data1 & go_activation::DESPAWN == 0
         }
-        other => no_damage_immune_index(other).is_some_and(|index| {
-            ctx.db
-                .game_gameobject_query()
-                .entry()
-                .find(template.entry)
-                .is_some_and(|q| q.data.get(index) == Some(&0))
-        }),
+        other => no_damage_immune_index(other)
+            .is_some_and(|index| query.is_some_and(|q| q.data.get(index) == Some(&0))),
     };
     if persistent && !summoned_only(ctx, object) {
         template.flags | GO_FLAG_NO_DESPAWN

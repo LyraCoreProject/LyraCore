@@ -2292,3 +2292,79 @@ fn the_quest_log_sends_the_deadline_then_the_failed_state_and_timer() {
     assert_eq!(log_slot_state(&failed, guid), Some(QUEST_STATE_FAIL));
     assert_eq!(timer(&failed), Some(1));
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_cleansed_plant_create_uses_the_replacement_templates_faction_and_scale() {
+    use lyracore_protocol::codec::update_mask::idx;
+    let (shard, mut connection, guid, _) = stage("quest-cleansed-plant");
+    grant_quest(&shard, guid, QUEST);
+    let plant = 164888u32;
+    let cleansed = 164883u32;
+    for (entry, kind) in [(plant, 2), (cleansed, 10)] {
+        shard.insert_row(
+            "game_gameobject_template",
+            &[
+                ("entry", &entry),
+                ("type_id", &kind),
+                ("name", &"Felwood plant"),
+                ("display_id", &3255),
+                ("size", &2.0f32),
+            ],
+        );
+    }
+    let queries = [(plant, 7u32), (cleansed, 35u32)]
+        .map(|(entry, faction)| (entry, String::new(), vec![0i32; 24], faction));
+    shard.assert_load_rows(
+        "gameobjects",
+        "game_gameobject_query",
+        "insert",
+        &spacetimedb::sats::bsatn::to_vec(&queries.to_vec()).unwrap(),
+    );
+    shard.insert_row(
+        "game_gameobject_quest",
+        &[
+            ("id", &u64::from(plant)),
+            ("go_entry", &plant),
+            ("quest_entry", &QUEST),
+            ("role", &1),
+        ],
+    );
+    shard.assert_call(
+        "debug_spawn_gameobject_at_feet",
+        &[&guid.to_string(), &plant.to_string(), "2.0"],
+    );
+    let giver =
+        lyracore_package_delta::packed_gameobject_spawn_guid(plant) | (u64::from(plant) << 24);
+    let creates = |packets: &[(u16, Vec<u8>)], entry| {
+        packets
+            .iter()
+            .filter(|p| p.0 == SMSG_UPDATE_OBJECT)
+            .flat_map(|(op, body)| super::properties::updates(*op, body).unwrap())
+            .find(|u| matches!(u.kind, 2 | 3) && u.fields.get(&idx::OBJECT_ENTRY) == Some(&entry))
+            .map(|u| u.fields)
+    };
+    let initial = super::buy_in_slot::delivered_while(&mut connection, Vec::new(), |p| {
+        creates(p, plant).is_none()
+    });
+    assert_eq!(
+        creates(&initial, plant).unwrap()[&idx::GAMEOBJECT_FACTION],
+        7
+    );
+    let replies = choose_reward(&mut connection, giver);
+    assert!(
+        opcodes(&replies).contains(&SMSG_QUESTGIVER_QUEST_COMPLETE),
+        "{replies:?}"
+    );
+    let fields = creates(&replies, cleansed).expect("replacement plant CREATE");
+    for (field, value) in [
+        (idx::GAMEOBJECT_FACTION, 35),
+        (idx::GAMEOBJECT_TYPE_ID, 10),
+        (idx::GAMEOBJECT_DISPLAYID, 3255),
+        (idx::OBJECT_SCALE_X, 2.0f32.to_bits()),
+        (idx::GAMEOBJECT_ANIMPROGRESS, 100),
+    ] {
+        assert_eq!(fields.get(&field), Some(&value), "{fields:?}");
+    }
+    assert!(!fields.contains_key(&idx::GAMEOBJECT_LEVEL));
+}

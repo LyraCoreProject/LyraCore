@@ -814,10 +814,25 @@ fn a_spawned_chest_is_new_and_a_spawned_elevator_is_known_to_every_viewer() {
     }
     assert_creates_differ_only_in(&chest, &NAMES, &BTreeMap::new());
 
+    let mut data = vec![0i32; 24];
+    data[0] = 2500;
+    data[1] = 1;
+    let query = (5_090_423u32, String::new(), data, 35u32);
+    scene.shard.assert_load_rows(
+        "gameobjects",
+        "game_gameobject_query",
+        "insert",
+        &spacetimedb::sats::bsatn::to_vec(&vec![query]).unwrap(),
+    );
     let elevator = spawn_gameobject(&mut scene, 5_090_423, GO_TYPE_ELEVATOR);
     for name in NAMES {
         elevator.assert_sequence(name, &[CREATED, Delivery::Packet(SMSG_UPDATE_OBJECT)]);
-        assert_eq!(elevator.create(name).kind, CREATE_OBJECT);
+        let create = elevator.create(name);
+        assert_eq!(create.kind, CREATE_OBJECT);
+        assert_eq!(create.field(idx::GAMEOBJECT_FACTION), 35);
+        assert_eq!(create.field(idx::GAMEOBJECT_LEVEL), 2500);
+        assert_eq!(create.field(idx::GAMEOBJECT_FLAGS), 40);
+        assert_eq!(create.field(idx::GAMEOBJECT_STATE), 0);
     }
     assert_creates_differ_only_in(&elevator, &NAMES, &BTreeMap::new());
 }
