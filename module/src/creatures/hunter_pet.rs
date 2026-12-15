@@ -565,7 +565,7 @@ pub(crate) fn tame_creature(
         tame_spell,
     });
     let at = crate::world::position(ctx, &target).pose();
-    let live = super::pet::build_pet_entity(ctx, &caster, &template, at);
+    let live = super::pet::build_pet_entity(ctx, &caster, &template, at, hunter_pet.pet_id);
     materialize(ctx, &template, hunter_pet, live, None);
     if let Some(live) = super::pet_of(ctx, caster.guid) {
         super::pet_training::tamed(ctx, &live);
@@ -1053,7 +1053,7 @@ pub(super) fn materialize_beside(
         return;
     };
     let at = crate::world::position(ctx, owner);
-    let mut live = super::pet::build_pet_entity(ctx, owner, &template, at.pose());
+    let mut live = super::pet::build_pet_entity(ctx, owner, &template, at.pose(), pet.pet_id);
     // Pet::Create selects the close point after InitEntry, before applying family scale.
     let radius = crate::combat::reach::bounding_radius(ctx, owner);
     let pet_radius = crate::combat::reach::bounding_radius(ctx, &live);

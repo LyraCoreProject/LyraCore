@@ -3,8 +3,8 @@ mod support;
 use lyracore_package_delta::fixture_ids::SCENARIO_VENDOR_ENTRY;
 use lyracore_package_delta::packed_spell_effect_id;
 use lyracore_protocol::codec::values_mask::parse_values_updates;
+use lyracore_shared::constants::npc_flags;
 use lyracore_shared::spell::taxonomy::{A_MOD_HEALTH_REGEN_PCT, CAST_FLAG_CHANNELED, T_SELF};
-use lyracore_shared::{constants::npc_flags, guid};
 use serde_json::json;
 use support::{number, poll_until, ReducerConnection, Standalone, POLL_TIMEOUT};
 
@@ -443,7 +443,12 @@ fn stabling_a_dead_pet_retires_its_corpse_but_keeps_the_pet() {
     let corpse = format!("SELECT owner_guid FROM game_pet_command WHERE owner_guid = {owner}");
     stable.shard.assert_call(
         "debug_kill_creature",
-        &[&owner.to_string(), &guid::character_pet(owner).to_string()],
+        &[
+            &owner.to_string(),
+            &support::live_pet_guid(&stable.shard, owner)
+                .unwrap()
+                .to_string(),
+        ],
     );
     assert_eq!(stable.shard.query_rows(&corpse).len(), 1);
     assert_eq!(stable.results(CMSG_STABLE_PET, None), [SUCCESS_STABLE]);

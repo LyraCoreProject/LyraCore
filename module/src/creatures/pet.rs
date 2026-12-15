@@ -3,7 +3,8 @@ use lyracore_shared::guid;
 use spacetimedb::{reducer, table, ReducerContext, ScheduleAt, Table, TimeDuration};
 
 use crate::{
-    game_creature_template, game_melee_attack, game_world_entity, CreatureTemplate, WorldEntity,
+    game_creature_spawn, game_creature_template, game_melee_attack, game_world_entity,
+    CreatureTemplate, WorldEntity,
 };
 
 use super::hunter_pet::PetKind;
@@ -91,6 +92,8 @@ struct PetWorldGuid {
     #[unique]
     owner_guid: u64,
     initial: bool,
+    #[default(0u64)]
+    hunter_pet_id: u64,
 }
 
 crate::outside_table_catalog!(game_pet_world_guid);
@@ -101,6 +104,14 @@ crate::character_owned!(not_transported, fn sweep_transfer_game_pet_world_guid()
 
 impl PetWorldGuid {
     fn guid(&self) -> u64 {
+        if self.hunter_pet_id != 0 {
+            // Pet::Create passes the pet number in ObjectGuid's entry slot.
+            let mask = u64::from(guid::CREATURE_COMPONENT_MASK);
+            return guid::compose(
+                guid::PET,
+                ((self.hunter_pet_id & mask) << 24) | (self.serial & mask),
+            );
+        }
         if self.initial {
             return pet_guid_for(self.owner_guid);
         }
@@ -117,7 +128,7 @@ pub(crate) fn last_pet_guid(ctx: &ReducerContext, owner: u64) -> u64 {
         .map_or_else(|| pet_guid_for(owner), |row| row.guid())
 }
 
-fn enter_world(ctx: &ReducerContext, owner: &WorldEntity) -> u64 {
+fn enter_world(ctx: &ReducerContext, owner: &WorldEntity, hunter_pet_id: u64) -> u64 {
     if !owner.is_player() {
         return pet_guid_for(owner.guid);
     }
@@ -128,13 +139,31 @@ fn enter_world(ctx: &ReducerContext, owner: &WorldEntity) -> u64 {
         .map_or_else(|| pet_guid_for(owner.guid), PetWorldGuid::guid);
     let had_bar = super::pet_spell::retire_cooldowns(ctx, owner.guid, old);
     let initial = previous.is_none() && !had_bar && owner.guid < REBUILT;
-    keys.owner_guid().delete(owner.guid);
-    keys.insert(PetWorldGuid {
-        serial: 0,
-        owner_guid: owner.guid,
-        initial,
-    })
-    .guid()
+    loop {
+        keys.owner_guid().delete(owner.guid);
+        let key = keys
+            .insert(PetWorldGuid {
+                serial: 0,
+                owner_guid: owner.guid,
+                initial,
+                hunter_pet_id,
+            })
+            .guid();
+        if hunter_pet_id == 0 {
+            return key;
+        }
+        // A creature's summon inherits its spawn key. Skip that reservation,
+        // occupied counters after wrap, and the owner's mini-pet slot.
+        let creature = guid::compose(guid::UNIT, guid::low(key));
+        if guid::creature_spawn_id(key) != 0
+            && key != old
+            && !super::mini_pet::is_mini_pet(key, owner.guid)
+            && ctx.db.game_world_entity().guid().find(key).is_none()
+            && ctx.db.game_creature_spawn().guid().find(creature).is_none()
+        {
+            return key;
+        }
+    }
 }
 
 /// For an entity whose owner link is already known. Incoming commands must match
@@ -144,7 +173,7 @@ pub(crate) fn is_pet_guid(unit: u64, owner: u64) -> bool {
         || (owner != 0
             && guid::high(owner) == 0
             && guid::high(unit) == guid::PET
-            && guid::low(unit) >> 45 == 0b101)
+            && !super::mini_pet::is_mini_pet(unit, owner))
 }
 
 // DoSummonGuardian creates a Pet(GUARDIAN_PET). A totem or a charmed creature
@@ -1052,8 +1081,15 @@ pub(super) fn build_pet_entity(
     owner: &WorldEntity,
     tmpl: &CreatureTemplate,
     pose: [f32; 4],
+    hunter_pet_id: u64,
 ) -> WorldEntity {
-    let mut pet = build_owned_pet(ctx, owner, tmpl, enter_world(ctx, owner), pose);
+    let mut pet = build_owned_pet(
+        ctx,
+        owner,
+        tmpl,
+        enter_world(ctx, owner, hunter_pet_id),
+        pose,
+    );
     // vmangos `Pet::InitStatsForLevel`: a Character's pet is player-controlled, as its owner is.
     pet.unit_flags = super::hunter_pet::inherit_control(pet.unit_flags, owner.unit_flags);
     crate::pvp::inherit_flag(owner, &mut pet);
@@ -1120,7 +1156,7 @@ pub(crate) fn summon_pet(ctx: &ReducerContext, caster_guid: u64, entry: u32, spe
     match ctx.db.game_creature_template().entry().find(entry) {
         Some(tmpl) => {
             let at = crate::world::position(ctx, &caster).pose();
-            let mut pet = build_pet_entity(ctx, &caster, &tmpl, at);
+            let mut pet = build_pet_entity(ctx, &caster, &tmpl, at, 0);
             super::pet_stats::take_level(ctx, &mut pet, PetKind::Summoned, caster.level);
             let pet_guid = pet.guid;
             super::mark_summoned_pet(ctx, &pet, spell_id);
@@ -1496,12 +1532,30 @@ mod tests {
     }
 
     #[test]
+    fn hunter_guid_packs_the_pet_number_and_a_fresh_world_counter() {
+        let mut key = PetWorldGuid {
+            serial: 23,
+            owner_guid: 7,
+            initial: true,
+            hunter_pet_id: 21,
+        };
+        assert_eq!(key.guid(), 0xf140_0000_1500_0017);
+        assert!(is_pet_guid(key.guid(), 7));
+        key.initial = false;
+        key.serial += 1;
+        assert_eq!(key.guid(), 0xf140_0000_1500_0018);
+        key.hunter_pet_id = 0x1_0012_3456;
+        assert_eq!(key.guid(), 0xf140_1234_5600_0018);
+    }
+
+    #[test]
     fn a_retrieved_pet_has_a_new_world_guid_separate_from_the_mini_pet() {
         let key = |serial, initial| {
             PetWorldGuid {
                 serial,
                 owner_guid: 7,
                 initial,
+                hunter_pet_id: 0,
             }
             .guid()
         };
