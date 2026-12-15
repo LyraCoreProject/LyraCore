@@ -135,6 +135,13 @@ pub const STATEMENTS: &[&str] = &[
     "DELETE FROM game_spell_learn WHERE parent_spell = 5149",
     "INSERT INTO game_spell_learn (id,parent_spell,learn_spell) VALUES (900000,5149,1853)",
     "INSERT INTO game_spell_learn (id,parent_spell,learn_spell) VALUES (900001,5149,14922)",
+    // Feed Pet and Revive Pet both teach the Hunter's Beast Mastery tab.
+    "DELETE FROM game_skill_ability WHERE id = 7265",
+    "INSERT INTO game_skill_ability (id,spell_id,skill_line,race_mask,class_mask,min_skill,acquire_method,gray,green,training_points) VALUES (7265,982,50,0,4,1,0,0,0,0)",
+    "DELETE FROM game_skill_ability WHERE id = 7396",
+    "INSERT INTO game_skill_ability (id,spell_id,skill_line,race_mask,class_mask,min_skill,acquire_method,gray,green,training_points) VALUES (7396,6991,50,0,4,1,0,0,0,0)",
+    "DELETE FROM game_skill_availability WHERE id = 31",
+    "INSERT INTO game_skill_availability (id,skill_line,race_mask,class_mask,flags,min_level) VALUES (31,50,511,4,1040,0)",
     "DELETE FROM game_skill_ability WHERE id = 7281",
     "INSERT INTO game_skill_ability (id,spell_id,skill_line,race_mask,class_mask,min_skill,acquire_method,gray,green,training_points) VALUES (7281,1978,163,0,4,1,0,0,0,0)",
     "DELETE FROM game_skill_ability WHERE id = 7885",

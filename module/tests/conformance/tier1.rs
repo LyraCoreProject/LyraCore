@@ -1453,6 +1453,10 @@ fn seed_inventory_world(
     shard: &Standalone,
     scenario: &wire_client::scenario::Scenario,
 ) -> Result<()> {
+    if scenario.id == "item_use" {
+        // The warrior already has Battle Stance in its first positive aura slot.
+        shard.assert_call("debug_seed_warrior_forms", &[]);
+    }
     seed_transaction_world(shard, scenario)?;
     seed_statements(shard, super::inventory_world::STATEMENTS)
 }
@@ -1886,6 +1890,7 @@ fn seed_instance_world(shard: &Standalone, _: &wire_client::scenario::Scenario) 
 // Ragefire Chasm entrance in Orgrimmar, trigger 2230. Both actors are within the volume.
 fn seed_portal_world(shard: &Standalone, _: &wire_client::scenario::Scenario) -> Result<()> {
     shard.assert_sql(super::battleground_world::ORC_WARRIOR_START);
+    seed_start_outfits(shard, &BTreeSet::from([2]))?;
     for (id, kind, name) in [(1, 0, "Kalimdor"), (389, 1, "Ragefire Chasm")] {
         shard.insert_row(
             "game_map",
