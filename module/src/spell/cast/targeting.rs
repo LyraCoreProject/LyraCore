@@ -461,33 +461,46 @@ pub(super) fn script_match(
 
 // TARGET_ENUM_GAMEOBJECTS_SCRIPT_AOE_AT_DEST_LOC visits all matching objects.
 // Only the single-object lookup evaluates a script target condition.
-fn activation_targets(
+pub(super) fn activation_targets(
     ctx: &ReducerContext,
     caster: &WorldEntity,
     spell: &Spell,
     e: &SpellEffect,
     dest: Option<(f32, f32, f32)>,
 ) -> Vec<crate::GameObject> {
-    use crate::game_gameobject;
-    use crate::spell::tables::game_spell_script_target;
     if area_mode(ctx, e) != 52 {
         return activation_target(ctx, caster, spell, e)
             .into_iter()
             .collect();
     }
-    let (x, y, z) = dest.unwrap_or_else(|| crate::world::position(ctx, caster).point());
+    activation_area(
+        ctx,
+        caster.map_id,
+        caster.instance_id,
+        e,
+        dest.unwrap_or_else(|| crate::world::position(ctx, caster).point()),
+    )
+}
+
+pub(super) fn activation_area(
+    ctx: &ReducerContext,
+    map: u32,
+    instance: u64,
+    e: &SpellEffect,
+    (x, y, z): (f32, f32, f32),
+) -> Vec<crate::GameObject> {
+    use crate::game_gameobject;
+    use crate::spell::tables::game_spell_script_target;
     let objects = ctx.db.game_gameobject();
     ctx.db
         .game_spell_script_target()
         .by_spell()
-        .filter(spell.spell_id)
+        .filter(e.spell_id)
         .filter(|row| row.target_type == 0 && row.inverse_effect_mask & (1 << e.effect_index) == 0)
         .flat_map(|row| {
-            objects.by_template_scope().filter((
-                row.target_entry,
-                caster.map_id,
-                caster.instance_id,
-            ))
+            objects
+                .by_template_scope()
+                .filter((row.target_entry, map, instance))
         })
         .filter(|go| {
             !go.despawned
