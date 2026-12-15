@@ -30,11 +30,12 @@ const AURA_MOD_INVISIBILITY_DETECTION: i32 = 19;
 const DETECT_TRAP: i32 = 3;
 
 /// The trap a Hunter placed; vmangos `Unit::m_ObjectSlot[0]` holds one per caster.
-#[table(accessor = game_hunter_trap, index(accessor = by_owner, btree(columns = [owner_guid])))]
+#[table(accessor = game_hunter_trap)]
 pub struct HunterTrap {
     #[primary_key]
     #[auto_inc]
     pub id: u64,
+    #[index(btree)]
     pub owner_guid: u64,
     pub go_guid: u64,
     pub expires_at: Timestamp,
@@ -91,7 +92,7 @@ pub(crate) fn place(
         if let Some(earlier) = ctx
             .db
             .game_hunter_trap()
-            .by_owner()
+            .owner_guid()
             .filter(caster_guid)
             .find(|row| row.slot == slot)
         {
@@ -618,7 +619,7 @@ pub(crate) fn reaction_changed(ctx: &ReducerContext, character_guid: u64) {
     for object in ctx
         .db
         .game_hunter_trap()
-        .by_owner()
+        .owner_guid()
         .filter(character_guid)
         .filter_map(|trap| ctx.db.game_gameobject().guid().find(trap.go_guid))
     {
@@ -629,6 +630,17 @@ pub(crate) fn reaction_changed(ctx: &ReducerContext, character_guid: u64) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dropping_owner_uniqueness_keeps_the_published_index_accessor() {
+        use spacetimedb::table::TableInternal;
+
+        let index = game_hunter_trap__TableHandle::INDEXES
+            .iter()
+            .find(|index| index.source_name == "game_hunter_trap_owner_guid_idx_btree")
+            .unwrap();
+        assert_eq!(index.accessor_name, "owner_guid");
+    }
 
     #[test]
     fn the_old_freezing_trap_uses_its_visible_five_yard_template() {

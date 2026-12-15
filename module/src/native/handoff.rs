@@ -101,6 +101,19 @@ pub(super) fn abandon(ctx: &ReducerContext, connection_id: ConnectionId) {
         return;
     }
     handoffs.connection_id().delete(connection_id);
+    if handoff.character_guid.is_none() {
+        use super::admission::game_native_admission;
+        // A replacement admission already owns the Account's clock.
+        if ctx
+            .db
+            .game_native_admission()
+            .account_id()
+            .find(handoff.account_id)
+            .is_none()
+        {
+            super::play_time::leave(ctx, handoff.account_id);
+        }
+    }
     super::session_population::changed(ctx);
     super::preferences::forget_logout(ctx, connection_id);
     super::realm_shard::cancel_selection(ctx, connection_id);
