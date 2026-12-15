@@ -687,6 +687,7 @@ pub(crate) fn park_facing(ctx: &ReducerContext, mover: &WorldEntity, orientation
     CreatureSpline {
         facing: true,
         facing_angle: orientation,
+        run: mover.movement_flags & lyracore_shared::movement_flags::WALK_MODE == 0,
         ..Origin::of(mover).row(ctx, (mover.x, mover.y, mover.z), 0)
     }
     .replace(ctx);
