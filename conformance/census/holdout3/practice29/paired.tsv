@@ -1,0 +1,33 @@
+rank	quest	pack	world	pack_observation	world_observation
+1	5891	P	-	Text matches.	Outside reduced copy set.
+8	4116	M	M	Object removal and crit match. Core exposes 1661/1811 before 1708/1811 at +100 ms. References first show 1708/1811. Both reach 1756.	Same determining discrepancy.
+10	8495	P	-	Payment removal before push.	Outside reduced copy set.
+11	8527	P	-	Payment removal before push.	Outside reduced copy set.
+13	3639	P	-	Raw 490 maps to 10791 for 1209600 s. Fractional spillover 16/17.	Outside reduced copy set.
+15	1513	M	M	Hit list fixed. Summon 5677 enters run mode 150 ms after 316, after first 330. Both references send 781 before 330.	Same late 781 after 330. Different ambient removals.
+16	549	M	M	First 316/323 at impact but missing 781 before 592.	Same determining discrepancy.
+18	4975	P	-	Emote before credit.	Outside reduced copy set.
+20	1819	M	M	First 316/323 at impact but missing 781 before 592.	Same determining discrepancy.
+21	2381	P	-	Text matches.	Outside reduced copy set.
+23	3382	U	U	All waves, 18 kills and 408/397/401. Extra 8378 cast of 1006 at +1000 ms unresolved.	120 s limit after four kills, before second wave.
+24	8857	P	-	Raw 490 maps to 21534 for 7200 s. Raw 291 indices 7,9,28,1.	Outside reduced copy set.
+26	309	M	U	Wave and credit restored with mover confirmation. Credit +4167 ms vs +1621/1654 after final follow input.	120 s limit after two kills and before escort credit. No 406.
+27	5217	M	M	Core exposes 1799/2229 before 1829/2229 at +100 ms. References first show 1829/2229. Both reach 1859.	Same determining discrepancy.
+28	3621	P	-	Text matches.	Outside reduced copy set.
+29	3508	P	-	Text matches.	Outside reduced copy set.
+35	2975	M	M	First 316/323 at impact but missing 781 before 592.	Same determining discrepancy.
+47	29	U	M	Item countdown present. Opening ages differ and extra 170 for 1412 during item use needs attribution.	No 170 for 1412. Missing nearby 11799 GUID 42333 and its 259 emote 4. References and pack have both.
+64	2118	M	M	Credit and receipt restored with mover confirmation. Trap 306 destination Z 500 vs 502.031.	Same trap Z. Copy also cast 1604, credit at +950 vs +800 in pack.
+66	3502	P	-	Text matches.	Outside reduced copy set.
+68	1687	M	M	End relation restored. Summoned pet first spline flags 0 vs 256 and follow starts in explore instead of summon.	First 221 flags 0, owner Z 14.241 instead of terrain Z 10.959. No follow 221.
+71	3645	P	-	Both raw 490 packets map to distinct 10790 items for 1209600 s. Fractional spillover 16/17.	Outside reduced copy set.
+75	1439	P	-	Text matches.	Outside reduced copy set.
+78	8883	M	M	Crit matches, field 163 stays 20 after level up vs 29.	Same determining discrepancy.
+83	7929	M	M	Crit matches, field 163 stays 20 after level up vs 29.	Same determining discrepancy.
+85	8464	M	M	Victim 7439 missing 781 before 592.	Same determining discrepancy.
+87	2744	P	-	Text matches.	Outside reduced copy set.
+92	8303	M	M	Follow-up 392 details ends LF vs CRLF, 261 vs 262 bytes.	Same determining discrepancy.
+96	5096	M	M	306 for 16989 flags 0 vs 64 and destination (1879.24,-1332.82,68.42).	Still missing destination. No hunters or hounds at opening, no 17164 casts.
+98	7928	M	M	Crit matches, field 163 stays 20 after level up vs 29.	Same determining discrepancy.
+99	995	M	M	Speech and credit restored. Missing 781 and 766. 408 at 16200 vs 15268/15135 ms.	Still missing 781 and 766. Credit at +15150 rather than +16200 in pack.
+100	1395	P	-	Raw 490 and field 15 grant 6091 for 3600 s. Countdown first tick at 1 s vs earlier second phases. Consumed at 1.5 s.	Outside reduced copy set.
