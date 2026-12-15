@@ -3122,18 +3122,6 @@ path = "module/src/spell/cast/resolve.rs"
 symbol = "product_storage"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp"
 
-[[known_gaps]]
-description = "Permanent enchants on the caster's own gear charge exactly one Strange Dust regardless of the recipe and skip the cast timer. The ordinary item-use cast also skips effect 53."
-path = "module/src/native/cast.rs"
-symbol = "route_for"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/Spell.cpp"
-
-[[known_gaps]]
-description = "Disenchant rolls loot immediately on the client request instead of checking the item again and opening the loot window only on successful completion."
-path = "module/src/native/cast.rs"
-symbol = "route_for"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp"
-
 [[tests]]
 path = "module/src/items/exchange.rs"
 function = "spell_creation_keeps_only_the_roll_that_fits_one_stack_and_the_unique_limit"
@@ -3145,19 +3133,7 @@ function = "a_variable_craft_checks_the_rolled_quantity_before_spending_the_item
 rung = "durable_module"
 
 [[known_gaps]]
-description = "Effect 50 ignores non-portal objects including Basic Campfire, the Scrying Bowl and Ectoplasmic Distiller. A successful cast can consume its item without creating the object."
-path = "module/src/summoning_ritual.rs"
-symbol = "place"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp"
-
-[[known_gaps]]
-description = "Ritual of Doom 18540 cannot create its portal because the ritual code requires a player-summoning spell. The five participants must trigger the demon summon and one random participant must cast the sacrifice."
-path = "module/src/summoning_ritual.rs"
-symbol = "finish"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/GameObject.cpp"
-
-[[known_gaps]]
-description = "Disarm Trap removes the trap without flagging the rogue for PvP against a flagged owner. The disarm should mark the aggressor without starting combat."
+description = "The old Open Lock path silently rolled back trap removal and the PvP flag by trying to use the deleted trap as a chest. The disarm should mark the aggressor without starting combat."
 path = "module/src/hunter_trap.rs"
 symbol = "disarm"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp"
@@ -3239,8 +3215,8 @@ path = "module/src/spell/proc.rs"
 symbol = "fire_proc"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/UnitAuraProcHandler.cpp"
 
-[[known_gaps]]
-description = "Aspect of the Cheetah and Aspect of the Pack do not reject events of one damage or less, including the synthetic point for a successful harmful effect. Aftermath can try to daze its own Warlock on Hellfire damage."
+
+[[tests]]
 path = "module/src/spell/proc.rs"
-symbol = "fire_proc"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/UnitAuraProcHandler.cpp"
+function = "aspects_need_damage_above_one_and_aftermath_excludes_the_caster"
+rung = "unit"
