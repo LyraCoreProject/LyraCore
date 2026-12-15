@@ -567,8 +567,6 @@ fn check_entry(
     check_entry_as(ctx, character_guid, map_id, instance_id, alive)
 }
 
-/// vmangos `WorldSession::HandlePlayerLogin` adds a Character to the run it was saved in through
-/// `DungeonMap::CanEnter`, so a full run, or a raid whose encounter its Group fights, refuses it.
 // Player::LoadFromDB checks the saved instance against the personal bind
 // before consulting the group. A roster change can leave the old lease alive.
 fn login_matches_run(run: u64, personal: Option<u64>, group: impl FnOnce() -> Option<u64>) -> bool {
@@ -589,6 +587,8 @@ pub(crate) fn login_bound(ctx: &ReducerContext, guid: u64, map: u32, run: u64) -
     })
 }
 
+/// vmangos `WorldSession::HandlePlayerLogin` adds a Character to the run it was saved in through
+/// `DungeonMap::CanEnter`, so a full run, or a raid whose encounter its Group fights, refuses it.
 pub(crate) fn login_refusal(
     ctx: &ReducerContext,
     character: &crate::Character,
