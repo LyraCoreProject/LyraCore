@@ -286,7 +286,13 @@ fn run_multi_scenario(
     shard.assert_call("claim_operator", &[]);
     shard.assert_call("install_guid_range", &["0"]);
     setup(&shard, golden.scenario())?;
-    let virtual_start = VIRTUAL_START_MICROS;
+    // SMSG_GUILD_INFO reports the calendar date on which the guild was
+    // founded. Replay the founding on the same day as the reference run.
+    let virtual_start = if id == "guild_roster" {
+        golden.trace().header.recorded_at_unix_ms * 1_000
+    } else {
+        VIRTUAL_START_MICROS
+    };
     shard.assert_call("debug_start_virtual_clock", &[&virtual_start.to_string()]);
     let mut transport =
         MultiOperatorTransport::prepare(&shard, golden.scenario(), |actor, guid| {
