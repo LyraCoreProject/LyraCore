@@ -498,6 +498,8 @@ pub(super) fn enter_character(
             super::view::QuestProjection::Live
         },
         codec::PlayerFieldBytes {
+            track_stealthed: crate::spell::auras_on(ctx, guid)
+                .any(|a| super::aura::tracks_hidden(&a)),
             release_timer,
             ..Default::default()
         },

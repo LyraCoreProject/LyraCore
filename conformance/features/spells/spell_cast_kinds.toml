@@ -5,6 +5,7 @@ scope = "Cheat Death checks the health crossing on each damaging tick. Direct ma
 requests = []
 replies = []
 dependencies = []
+known_gaps = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = [
   "block_both_strikes",
@@ -2664,20 +2665,22 @@ path = "module/src/spell/resist.rs"
 function = "arcane_focus_and_avoidance_modify_creature_hit_before_binary_resistance"
 rung = "unit"
 
-[[known_gaps]]
-description = "Creature tracking auras never populate or clear the owner's PLAYER_TRACK_CREATURES mask on changes or login."
-path = "module/src/native/aura.rs"
-symbol = "relay"
-evidence = "SpellAuras.cpp:2918-2920 at d9173eca and the Track Giants recording expect field 1104 to change from 1 to 16."
-
-[[known_gaps]]
-description = "A tracker leaves another tracker and its sibling effects active instead of replacing the old holder and reusing the slot."
+[[tests]]
 path = "module/src/spell/cast/targeting.rs"
-symbol = "place_aura_with_dr"
-evidence = "SpellEntry.cpp GetSpellSpecific and SpellEntry.h:148 at d9173eca allow one SPELL_TRACKER per target."
+function = "only_selected_creature_resource_and_hidden_trackers_exclude_each_other"
+rung = "unit"
 
-[[known_gaps]]
-description = "Track Hidden does not set or clear bit 0x02 in the owner's PLAYER_FIELD_BYTES."
-path = "module/src/native/logout.rs"
-symbol = "player_field_bytes"
-evidence = "SpellAuras.cpp HandleAuraTrackStealthed and Player.h at d9173eca use PLAYER_FIELD_BYTE_TRACK_STEALTHED in byte 0."
+[[tests]]
+path = "crates/lyracore-protocol/src/codec/values/tests.rs"
+function = "equipment_sheet_changes_send_tracking_and_avoidance_and_clear_removed_bonuses"
+rung = "codec"
+
+[[tests]]
+path = "crates/lyracore-protocol/src/codec/values/tests.rs"
+function = "track_hidden_preserves_pet_logout_release_combo_bars_and_rank"
+rung = "codec"
+
+[[tests]]
+path = "module/tests/conformance/tracking.rs"
+function = "selected_tracking_reuses_the_slot_and_follows_relogin_cancellation_and_death"
+rung = "durable_module"

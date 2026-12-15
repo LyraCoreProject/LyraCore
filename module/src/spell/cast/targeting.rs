@@ -1612,6 +1612,35 @@ fn pick_aura_slot(
     range.find(|s| !existing.iter().any(|(es, _)| es == s))
 }
 
+// vmangos GetSpellSpecific and IsSingleFromSpellSpecificPerTarget.
+// Always-on item tracking (e.g. 4152) is not a selected tracker.
+fn selected_tracker(spell: &Spell) -> bool {
+    const ALLOW_WHILE_MOUNTED: u32 = 0x0100_0000;
+    const NO_AUTOCAST_AI: u32 = 0x0002_0000;
+    spell.attributes & ALLOW_WHILE_MOUNTED != 0 || spell.attributes_ex & NO_AUTOCAST_AI != 0
+}
+
+fn tracking_effect(kind: u8, source: i32) -> bool {
+    kind == crate::spell::A_FLAG && matches!(source, 44 | 45 | 151)
+}
+
+#[test]
+fn only_selected_creature_resource_and_hidden_trackers_exclude_each_other() {
+    let mut spell = Spell::blank(4152, "Detect Gems");
+    spell.attributes = 262208;
+    spell.attributes_ex = 268435456;
+    assert!(!selected_tracker(&spell));
+    spell.attributes = 151257104;
+    assert!(selected_tracker(&spell));
+    spell.attributes = 0;
+    spell.attributes_ex = 0x20000;
+    assert!(selected_tracker(&spell));
+    for source in [44, 45, 151] {
+        assert!(tracking_effect(crate::spell::A_FLAG, source));
+    }
+    assert!(!tracking_effect(crate::spell::A_FLAG, 17));
+}
+
 fn displace_auras(
     ctx: &ReducerContext,
     target_guid: u64,
@@ -1994,6 +2023,23 @@ fn place_aura_with_dr(
         crate::mount::dismount(ctx, target_guid);
     }
     let auras = ctx.db.game_aura();
+    if tracking_effect(e.kind, e.p1) && selected_tracker(hdr) {
+        let previous = auras
+            .by_target()
+            .filter(&target_guid)
+            .filter(|a| a.spell_id != hdr.spell_id && tracking_effect(a.eff_kind, a.eff_p1))
+            .filter(|a| {
+                ctx.db
+                    .game_spell()
+                    .spell_id()
+                    .find(a.spell_id)
+                    .is_some_and(|spell| selected_tracker(&spell))
+            })
+            .map(|a| a.spell_id)
+            .collect();
+        // Drop the entire holder, including Track Hidden's detection bonus.
+        displace_auras(ctx, target_guid, &previous);
+    }
     if super::judgement::is_seal(hdr) {
         let other_seal_spell_ids: std::collections::HashSet<u32> = auras
             .by_target()
