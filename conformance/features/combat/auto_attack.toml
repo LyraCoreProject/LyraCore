@@ -19,6 +19,9 @@ deliberate_deviations = [
   { id = "moving_character_reach_floor", result = "A moving Character that swings at a moving unit other than a Character reaches at least 9 yd. vmangos gives a normal pair 5 + 2.66 = 7.66 yd.", reason = "A creature's stored position moves to its rendered point once per 0.5 s movement tick, and swings run every 100 ms. A creature that flees at run speed is then up to 3.5 yd behind where the client draws it, so a Character at its rendered back needs 5 + 3.5 yd. A Character's position follows its own client movement, so two Characters keep 7.66 yd.", source = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Object.cpp#L1890" },
 ]
 prerequisites = []
+known_gaps = [
+  { description = "Weapon strikes, ranged attacks, physical spells and Sweeping Strikes discard fractional armor percentages.", path = "module/src/combat/folds.rs", symbol = "weapon_strike_spell_damage", evidence = "d9173eca SpellCaster.cpp:1121-1145,1284 keeps the fractional reduction. At level 60, 42 armor reduces 100 damage to 99 instead of 100." },
+]
 tests = [
     { path = "module/tests/chance_on_hit.rs", function = "a_weapon_skips_only_the_proc_sharing_the_strikes_global_cooldown", rung = "durable_module" },
     { path = "module/src/spell/chance_on_hit.rs", function = "enchantment_chance_modifiers_apply_after_rate_selection_before_the_cap", rung = "unit" },
