@@ -503,8 +503,7 @@ path = "module/src/creatures/u2_d.rs"
 function = "only_a_player_drawing_water_draws_three_toxicologists"
 rung = "unit"
 
-[[known_gaps]]
-description = "A timed quest keeps subsecond remaining time across logout and login, allowing extra time after a partial final second should have expired."
+[[tests]]
 path = "module/src/quest.rs"
-symbol = "quest_timer_pass"
-evidence = "vmangos d9173eca Player.cpp Player::_SaveQuestStatus 16821,16840 and _LoadQuestStatus 15743-15752"
+function = "a_timed_quest_reloads_only_whole_seconds_left_at_logout"
+rung = "unit"

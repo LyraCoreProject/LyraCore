@@ -41,8 +41,7 @@ path = "module/src/native/spell.rs"
 function = "innkeeper_casts_bind_and_logs_the_hearthstone_effect"
 rung = "unit"
 
-[[known_gaps]]
-description = "A saved battleground without a usable return point can send the player to an invalid bind because home repair happens after the exit is chosen."
-path = "module/src/character.rs"
-symbol = "repair_home"
-evidence = "vmangos d9173eca Player.cpp 14727,14763,14775-14786,14515-14523,16116-16129"
+[[tests]]
+path = "module/tests/ghost.rs"
+function = "battleground_recovery_repairs_the_home_bind_before_using_it_as_an_exit"
+rung = "durable_module"

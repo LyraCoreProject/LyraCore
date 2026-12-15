@@ -1133,12 +1133,10 @@ pub(super) fn return_from_reaped(
     };
     let mut character = character;
     // Resolve a saved battleground exit before choosing the destination World Shard.
-    if entry == crate::character::WorldEntry::Login
-        && crate::battleground::restore_at_login(ctx, &mut character)
-    {
+    if crate::character::restore_home_and_battleground(ctx, &mut character, entry)? {
         character = ctx.db.game_character().guid().update(character);
     }
-    if let Some(refusal) = crate::character::restore_reaped_instance(ctx, &mut character, entry)? {
+    if let Some(refusal) = crate::character::restore_reaped_instance(ctx, &mut character, entry) {
         let remote = directory::transfer_target(ctx, character.map_id).is_some();
         // Preserve the local refuge path below for a Character too large to move.
         if !remote || super::transfer::measure_transfer(ctx, guid).verdict.is_ok() {
@@ -1147,6 +1145,9 @@ pub(super) fn return_from_reaped(
         }
     }
     if entry == crate::character::WorldEntry::Login {
+        if crate::taxi::restore_at_login(ctx, &mut character) {
+            character = ctx.db.game_character().guid().update(character);
+        }
         let _ = crate::transport::restore(ctx, &mut character);
     }
     // An unbound dungeon visitor can already have an exit on another Shard saved at logout.

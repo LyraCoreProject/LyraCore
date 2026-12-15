@@ -312,6 +312,34 @@ fn bind_session(shard: &Standalone) {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn battleground_recovery_repairs_the_home_bind_before_using_it_as_an_exit() {
+    use lyracore_shared::constants::start_human_warrior as start;
+
+    let shard = fixture("ghost-battle-home", start::RACE);
+    bind_session(&shard);
+    release(&shard);
+    shard.assert_call("debug_logout_character", &["1"]);
+    // A restart left a saved ghost with no battleground seat or entry point.
+    shard.assert_sql(
+        "UPDATE game_character SET map_id = 489, home_map = 9999, home_x = 42 WHERE guid = 1",
+    );
+    shard.assert_sql("UPDATE game_corpse SET map_id = 489 WHERE owner_guid = 1");
+    bind_session(&shard);
+    shard.assert_call("gw_player_login", &["1", &actor("1")]);
+
+    let player = entity(&shard);
+    assert_eq!(number::<u32>(&player, "map_id"), start::MAP_ID);
+    assert_eq!(number::<f32>(&player, "x"), start::X);
+    assert_alive(&shard);
+    let maximum = number::<u32>(&player, "max_health");
+    assert!((maximum / 2..maximum).contains(&number::<u32>(&player, "health")));
+    assert!(shard
+        .query_rows("SELECT guid FROM game_corpse WHERE owner_guid = 1")
+        .is_empty());
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn wisp_and_corpse_survive_logout_and_world_entry() {
     let shard = fixture("ghost-relog", 4);
     bind_session(&shard);
