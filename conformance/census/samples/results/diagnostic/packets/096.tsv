@@ -1,0 +1,7 @@
+draw	spell	checkpoint	opcode	ordinal	first index	first ms	first decoded	repeat index	repeat ms	repeat decoded	Core index	Core ms	Core decoded	supplemental Core bytes and decoded fields
+96	23246	cast	226	1	-	-	-	-	-	-	33	3000	{}	-
+96	23246	cast	304	1	27	3019	{"result":0,"spell":23246}	27	2997	{"result":0,"spell":23246}	30	3000	{"result":0,"spell":23246}	-
+96	23246	cast	305	1	26	110	{"cast_item":4611686018427387919,"caster":3,"duration":3000,"flags":2,"spell":23246,"targets":{"flags":0}}	26	90	{"cast_item":4611686018427387927,"caster":4,"duration":3000,"flags":2,"spell":23246,"targets":{"flags":0}}	29	0	{"cast_item":4611686018427387914,"caster":2,"duration":3000,"flags":2,"spell":23246,"targets":{"flags":0}}	-
+96	23246	cast	306	1	28	3019	{"cast_item":4611686018427387919,"caster":3,"flags":256,"hits":[3],"misses":[],"spell":23246,"targets":{"flags":0}}	28	2997	{"cast_item":4611686018427387927,"caster":4,"flags":256,"hits":[4],"misses":[],"spell":23246,"targets":{"flags":0}}	31	3000	{"cast_item":4611686018427387914,"caster":2,"flags":256,"hits":[2],"misses":[],"spell":23246,"targets":{"flags":0}}	-
+96	23246	cast	366	1	29	3019	{"result":10}	29	2997	{"result":10}	-	-	-	-
+96	23246	cast	766	1	30	3019	{"guid":3,"speed":14.0}	30	2997	{"guid":4,"speed":14.0}	-	-	-	-

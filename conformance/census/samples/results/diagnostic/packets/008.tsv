@@ -1,0 +1,13 @@
+draw	spell	checkpoint	opcode	ordinal	first index	first ms	first decoded	repeat index	repeat ms	repeat decoded	Core index	Core ms	Core decoded	supplemental Core bytes and decoded fields
+8	18234	cast	169	1	35	108	[{"guid":8,"values":{"field_101":3947580,"field_48":18191,"field_49":18234,"field_95":2457}}]	35	104	[{"guid":9,"values":{"field_101":3947580,"field_48":18191,"field_49":18234,"field_95":2457}}]	37	0	[{"guid":2,"values":{"field_101":3947580,"field_48":18234,"field_49":18191,"field_95":2457}}]	-
+8	18234	cast	169	2	42	27052	[{"guid":8,"values":{"field_101":15420,"field_49":0,"field_95":153}}]	42	27060	[{"guid":9,"values":{"field_101":15420,"field_49":0,"field_95":153}}]	48	27000	[{"guid":2,"values":{"field_101":3932220,"field_48":0,"field_95":2313}}]	-
+8	18234	cast	304	1	29	105	{"result":0,"spell":18234}	29	100	{"result":0,"spell":18234}	32	0	{"result":0,"spell":18234}	-
+8	18234	cast	305	1	28	105	{"cast_item":4611686018427387942,"caster":8,"duration":0,"flags":2,"spell":18234,"targets":{"flags":0}}	28	100	{"cast_item":4611686018427387950,"caster":9,"duration":0,"flags":2,"spell":18234,"targets":{"flags":0}}	31	0	{"cast_item":4611686018427387914,"caster":2,"duration":0,"flags":2,"spell":18234,"targets":{"flags":0}}	-
+8	18234	cast	306	1	30	105	{"cast_item":4611686018427387942,"caster":8,"flags":256,"hits":[8],"misses":[],"spell":18234,"targets":{"flags":0}}	30	100	{"cast_item":4611686018427387950,"caster":9,"flags":256,"hits":[9],"misses":[],"spell":18234,"targets":{"flags":0}}	33	0	{"cast_item":4611686018427387914,"caster":2,"flags":256,"hits":[2],"misses":[],"spell":18234,"targets":{"flags":0}}	-
+8	18234	cast	311	1	31	105	{"duration":600000,"slot":1}	31	100	{"duration":600000,"slot":1}	38	0	{"duration":27000,"slot":1}	-
+8	18234	cast	311	2	33	105	{"duration":27000,"slot":2}	33	100	{"duration":27000,"slot":2}	39	0	{"duration":600000,"slot":2}	-
+8	18234	cast	499	1	37	2211	{"caster":8,"visual":406}	37	2208	{"caster":9,"visual":406}	43	2200	{"decoder":"incomplete"}	020000000000000096010000 {"caster":2,"visual":406}
+8	18234	cast	499	2	38	7421	{"caster":8,"visual":406}	38	7419	{"caster":9,"visual":406}	44	7400	{"decoder":"incomplete"}	020000000000000096010000 {"caster":2,"visual":406}
+8	18234	cast	499	3	39	12631	{"caster":8,"visual":406}	39	12628	{"caster":9,"visual":406}	45	12600	{"decoder":"incomplete"}	020000000000000096010000 {"caster":2,"visual":406}
+8	18234	cast	499	4	40	17838	{"caster":8,"visual":406}	40	17839	{"caster":9,"visual":406}	46	17800	{"decoder":"incomplete"}	020000000000000096010000 {"caster":2,"visual":406}
+8	18234	cast	499	5	41	23046	{"caster":8,"visual":406}	41	23049	{"caster":9,"visual":406}	47	23000	{"decoder":"incomplete"}	020000000000000096010000 {"caster":2,"visual":406}

@@ -1,0 +1,7 @@
+draw	spell	checkpoint	opcode	ordinal	first index	first ms	first decoded	repeat index	repeat ms	repeat decoded	Core index	Core ms	Core decoded	supplemental Core bytes and decoded fields
+63	23248	cast	226	1	-	-	-	-	-	-	31	3000	{}	-
+63	23248	cast	304	1	27	2947	{"result":0,"spell":23248}	27	3021	{"result":0,"spell":23248}	28	3000	{"result":0,"spell":23248}	-
+63	23248	cast	305	1	26	43	{"cast_item":4611686018427387917,"caster":3,"duration":3000,"flags":2,"spell":23248,"targets":{"flags":0}}	26	113	{"cast_item":4611686018427387923,"caster":4,"duration":3000,"flags":2,"spell":23248,"targets":{"flags":0}}	27	0	{"cast_item":4611686018427387912,"caster":2,"duration":3000,"flags":2,"spell":23248,"targets":{"flags":0}}	-
+63	23248	cast	306	1	28	2947	{"cast_item":4611686018427387917,"caster":3,"flags":256,"hits":[3],"misses":[],"spell":23248,"targets":{"flags":0}}	28	3021	{"cast_item":4611686018427387923,"caster":4,"flags":256,"hits":[4],"misses":[],"spell":23248,"targets":{"flags":0}}	29	3000	{"cast_item":4611686018427387912,"caster":2,"flags":256,"hits":[2],"misses":[],"spell":23248,"targets":{"flags":0}}	-
+63	23248	cast	366	1	29	2947	{"result":10}	29	3021	{"result":10}	-	-	-	-
+63	23248	cast	766	1	30	2947	{"guid":3,"speed":14.0}	30	3021	{"guid":4,"speed":14.0}	-	-	-	-

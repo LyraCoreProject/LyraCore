@@ -1,0 +1,11 @@
+draw	spell	checkpoint	opcode	ordinal	first index	first ms	first decoded	repeat index	repeat ms	repeat decoded	Core index	Core ms	Core decoded	supplemental Core bytes and decoded fields
+10	19882	start_global_cooldown	169	1	26	63	[{"guid":3,"values":{"field_1104":1}}]	26	70	[{"guid":4,"values":{"field_1104":1}}]	34	0	[{"guid":2,"values":{"field_1104":1}}]	-
+10	19882	start_global_cooldown	304	1	24	60	{"result":0,"spell":1494}	24	67	{"result":0,"spell":1494}	32	0	{"result":0,"spell":1494}	-
+10	19882	start_global_cooldown	305	1	23	60	{"cast_item":3,"caster":3,"duration":0,"flags":2,"spell":1494,"targets":{"flags":0}}	23	67	{"cast_item":4,"caster":4,"duration":0,"flags":2,"spell":1494,"targets":{"flags":0}}	31	0	{"cast_item":2,"caster":2,"duration":0,"flags":2,"spell":1494,"targets":{"flags":0}}	-
+10	19882	start_global_cooldown	306	1	25	60	{"cast_item":3,"caster":3,"flags":256,"hits":[3],"misses":[],"spell":1494,"targets":{"flags":0}}	25	67	{"cast_item":4,"caster":4,"flags":256,"hits":[4],"misses":[],"spell":1494,"targets":{"flags":0}}	33	0	{"cast_item":2,"caster":2,"flags":256,"hits":[2],"misses":[],"spell":1494,"targets":{"flags":0}}	-
+10	19882	refuse_during_cooldown	304	1	27	57	{"reason":60,"result":2,"spell":19882}	27	164	{"reason":60,"result":2,"spell":19882}	36	0	{"reason":60,"result":2,"spell":19882}	-
+10	19882	cast	169	1	31	98	[{"guid":3,"values":{"field_1104":16}}]	31	10	[{"guid":4,"values":{"field_1104":16}}]	40	0	[{"guid":2,"values":{"field_1104":0}}]	-
+10	19882	cast	169	2	-	-	-	-	-	-	41	0	[{"guid":2,"values":{"field_1104":16}}]	-
+10	19882	cast	304	1	29	95	{"result":0,"spell":19882}	29	3	{"result":0,"spell":19882}	38	0	{"result":0,"spell":19882}	-
+10	19882	cast	305	1	28	95	{"cast_item":3,"caster":3,"duration":0,"flags":2,"spell":19882,"targets":{"flags":0}}	28	3	{"cast_item":4,"caster":4,"duration":0,"flags":2,"spell":19882,"targets":{"flags":0}}	37	0	{"cast_item":2,"caster":2,"duration":0,"flags":2,"spell":19882,"targets":{"flags":0}}	-
+10	19882	cast	306	1	30	95	{"cast_item":3,"caster":3,"flags":256,"hits":[3],"misses":[],"spell":19882,"targets":{"flags":0}}	30	3	{"cast_item":4,"caster":4,"flags":256,"hits":[4],"misses":[],"spell":19882,"targets":{"flags":0}}	39	0	{"cast_item":2,"caster":2,"flags":256,"hits":[2],"misses":[],"spell":19882,"targets":{"flags":0}}	-
