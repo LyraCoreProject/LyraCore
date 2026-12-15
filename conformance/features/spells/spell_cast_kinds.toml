@@ -3428,3 +3428,13 @@ description = "Killing a totem revokes its viewers before the despawn animation 
 path = "module/src/combat/death.rs"
 symbol = "kill_creature_with_attribution"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Totem.cpp"
+
+[[tests]]
+path = "module/src/native/visibility.rs"
+function = "stoneclaw_preserves_the_template_stats_after_taking_its_owners_level"
+rung = "unit"
+
+[[tests]]
+path = "module/tests/conformance/cast_rules.rs"
+function = "intimidating_shout_names_the_source_and_fears_the_primary_before_the_next_batch"
+rung = "durable_module"
