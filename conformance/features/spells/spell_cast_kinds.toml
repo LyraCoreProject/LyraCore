@@ -3220,3 +3220,15 @@ evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52
 path = "module/src/spell/proc.rs"
 function = "aspects_need_damage_above_one_and_aftermath_excludes_the_caster"
 rung = "unit"
+
+[[known_gaps]]
+description = "Screech stacks its attack power penalty with Demoralizing Shout. Independent melee and ranged attack power holders add even when only the strongest modifier of each sign should apply. The weaker holder should resume when the stronger one expires."
+path = "module/src/modifiers/mod.rs"
+symbol = "combat_field_bonus"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellAuras.cpp"
+
+[[known_gaps]]
+description = "Flat damage modifiers of the same school mask, item type and sign add on weapon swings and the character sheet. For example, Hex of Weakness and Curse of Weakness should apply only the stronger reduction while both holders last."
+path = "module/src/spell/bonuses.rs"
+symbol = "weapon_damage_mods"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellAuras.cpp"
