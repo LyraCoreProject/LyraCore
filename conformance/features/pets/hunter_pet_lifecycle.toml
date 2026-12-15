@@ -272,3 +272,9 @@ description = "Restored pets inherit the previous periodic tick phase."
 path = "module/src/creatures/hunter_pet_aura.rs"
 symbol = "restored"
 evidence = "vmangos d9173eca Pet.cpp:1757-1766 reconstructs effects. SpellAuras.cpp:293,8112 and SpellAuras.h:484-491 restart the periodic timer."
+
+[[known_gaps]]
+description = "A rebuilt pet retains shared category lockouts and permanent cooldowns."
+path = "module/src/creatures/pet_spell.rs"
+symbol = "save_cooldowns"
+evidence = "vmangos d9173eca Pet.cpp:1524-1557,1580-1612 reloads a single nonpermanent spell deadline with category expiry as fallback."
