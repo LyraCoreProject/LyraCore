@@ -16,6 +16,7 @@ deliberate_deviations = [
 ]
 prerequisites = []
 known_gaps = [
+  { description = "An instant untriggered player launch without an item or a request prelude omits CAST_RESULT.", path = "module/src/native/spell.rs", symbol = "launch_messages", evidence = "vmangos d9173eca Spell.cpp:3720,4434-4446" },
   { description = "Natural channel removal sends zero immediately instead of waiting for the guarded one-second reset.", path = "module/src/native/aura.rs", symbol = "channel", evidence = "vmangos d9173eca Spell.cpp:4804-4824,8341-8357 and Unit.cpp:10747-10754" },
   { description = "Resolved casts retain a unit, item or object and destination but cannot reproduce every original target mask, including explicit self, source, corpse and string.", path = "module/src/spell/cast/resolve.rs", symbol = "CastRequest", evidence = "vmangos d9173eca SpellCastTargetsInfo.cpp:180-233" },
   { description = "Trigger child refusals report missing reagents only. The reference suppresses triggered success but can send other failures.", path = "module/src/spell/cast/resolve.rs", symbol = "resolve_trigger_cast", evidence = "vmangos d9173eca Spell.cpp:3406-3411,4434-4446" },
