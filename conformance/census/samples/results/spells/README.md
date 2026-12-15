@@ -1,5 +1,7 @@
 # First replay of 100 spells
-See the [cinematic setup correction](../setup-messages.md). The spell impact review is in progress.
+The [cinematic review](cinematic.tsv) gives the supported reason beside each original comparison. Of 97 mismatches, 77 rest on player actions or opening fields independent of the intro. The [shared setup correction](../setup-messages.md) was exercised on the same frozen commit for all 17 creature fixtures, both Riding fixtures and draw 2, whose opening was missing. All 20 reruns used the original first and repeat recordings with importer-backed seeds. See [all corrected comparator differences](corrected-differences.tsv).
+
+The result stays 0/97. Draw 51 still exceeds 100 ms, with a corrected combat flag delay of 200 ms. Withdraw the timing claims for draws 66 and 83. The corrected delay is 50 ms on both. Both now fail on creature spell 17052, where the reference sends the caster as the explicit unit and Core omits the unit. The original evidence, review and difference files describe the original runs. For affected rows the cinematic review supersedes those interpretations.
 
 Core `1263a9aefff4a01265a23b80bc06f78b8675cebc` against vMaNGOS `d9173eca3ea08dd985c52dabbcc826898d1d0b77`. See the [frozen rules](../../RULES.md) and [per-draw evidence](evidence.tsv).
 
