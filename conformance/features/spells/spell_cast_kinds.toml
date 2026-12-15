@@ -3367,3 +3367,9 @@ rung = "durable_module"
 path = "module/src/native/spell.rs"
 function = "a_totem_heal_names_its_owner_without_changing_the_cast"
 rung = "unit"
+
+[[known_gaps]]
+description = "Healing potions can trigger direct heal procs, while eligible triggered spells skip them. Carry Spell::prepareDataForTriggerSystem's decision to the heal on immediate and delayed hits. Mechanical repair uses DealHeal directly without ordinary healing procs or assist threat."
+path = "module/src/spell/cast/targeting.rs"
+symbol = "apply_heal"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/Spell.cpp"
