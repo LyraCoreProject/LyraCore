@@ -23,3 +23,21 @@ symbol = "ObjectMgr::LoadVendors"
 
 [real_client]
 status = "unverified"
+
+[[known_gaps]]
+description = "Vendor and other NPC requests proceed after a successful Feign Death or loss of control, and can strip the feign instead of refusing service."
+path = "module/src/npc_interaction.rs"
+symbol = "refusal"
+evidence = "vmangos d9173eca Player.cpp:2477 and UnitDefines.h UNIT_STATE_CAN_NOT_REACT_OR_LOST_CONTROL"
+
+[[known_gaps]]
+description = "A failed list request rolls back silently instead of returning the missing-vendor sell error."
+path = "module/src/native/economy.rs"
+symbol = "vendor"
+evidence = "vmangos d9173eca ItemHandler.cpp:701-710"
+
+[[known_gaps]]
+description = "A patrolling vendor walks away while a Character browses its offers."
+path = "module/src/native/economy.rs"
+symbol = "vendor"
+evidence = "vmangos d9173eca ItemHandler.cpp:716-718"
