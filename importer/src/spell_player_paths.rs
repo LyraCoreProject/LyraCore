@@ -201,7 +201,7 @@ fn check_routes(roots: fn(&Connection, &Path) -> BTreeSet<u32>, routes: &str) {
                 if row.kind == E_SCRIPTED && row.p1 == effect {
                     let handled = match effect {
                         34 => row.target == T_SELF && row.p0 > 0 && row.p0_kind == P_ITEM_ENTRY,
-                        41 | 42 | 112 => {
+                        28 | 41 | 42 | 112 => {
                             row.p0 > 0
                                 && row.p0_kind == P_ENTRY
                                 && matches!(row.target, T_SELF | T_TARGET_ENEMY)

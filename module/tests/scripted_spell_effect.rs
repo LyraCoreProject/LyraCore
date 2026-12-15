@@ -1035,3 +1035,44 @@ fn a_wild_object_is_removed_only_by_an_activation_whose_effect_mask_allows_it() 
     shard.assert_call("debug_force_cast", &["1", "5094001"]);
     assert_eq!(active(), 0);
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn creature_casts_keep_one_pet_and_place_wild_guardian_and_object_summons() {
+    use lyracore_shared::spell::taxonomy::{P_ENTRY, P_GAMEOBJECT_ENTRY};
+    let mut shard = Standalone::start("creature-template-summons");
+    shard.publish_module();
+    shard.assert_call("claim_operator", &[]);
+    shard.assert_call("install_guid_range", &["0"]);
+    shard.assert_call("debug_spawn_player_entity", &["1"]);
+    shard.clear_schedule("game_creature_move_schedule");
+    shard.clear_schedule("game_melee_schedule");
+    let owner = spawn_wolf(&shard);
+    let cast =
+        |id: u32| shard.assert_call("debug_force_cast", &[&owner.to_string(), &id.to_string()]);
+    let owned = || {
+        shard.query_rows(&format!("SELECT guid, level, faction_template FROM game_world_entity WHERE owner_guid = {owner}"))
+    };
+    world_effect(&shard, 3612, 28, TEST_WOLF_ENTRY, P_ENTRY);
+    cast(3612);
+    let first = owned();
+    assert_eq!(first.len(), 1);
+    let caster = entity(&shard, owner);
+    assert_eq!(first[0]["level"], caster["level"]);
+    assert_eq!(first[0]["faction_template"], caster["faction_template"]);
+    cast(3612);
+    assert_eq!(owned(), first);
+    world_effect(&shard, 3107, 42, TEST_WOLF_ENTRY, P_ENTRY);
+    cast(3107);
+    assert_eq!(owned().len(), 2);
+    let wild = || {
+        shard.query_rows(&format!("SELECT guid FROM game_world_entity WHERE entry = {TEST_WOLF_ENTRY} AND owner_guid = 0")).len()
+    };
+    let before = wild();
+    world_effect(&shard, 3428, 41, TEST_WOLF_ENTRY, P_ENTRY);
+    cast(3428);
+    assert_eq!(wild(), before + 1);
+    world_effect(&shard, 6464, 76, 181247, P_GAMEOBJECT_ENTRY);
+    cast(6464);
+    assert_eq!(shard.query_rows("SELECT guid FROM game_gameobject WHERE template_entry = 181247 AND despawned = false").len(),1);
+}
