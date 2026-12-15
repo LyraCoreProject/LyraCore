@@ -1,3 +1,6 @@
+#[cfg(test)]
+#[path = "spell_player_paths.rs"]
+mod player_paths;
 #[path = "spell_groups.rs"]
 mod groups;
 
