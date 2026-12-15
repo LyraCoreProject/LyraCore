@@ -723,7 +723,7 @@ pub(super) fn open_chest(
     cast_opening(connection, chest, OPENING)
 }
 
-fn teach_opening(
+pub(super) fn teach_opening(
     shard: &Standalone,
     character: u64,
     spell: u32,
@@ -775,7 +775,11 @@ fn teach_opening(
     }
 }
 
-fn cast_opening(connection: &mut ReducerConnection, chest: u64, spell: u32) -> Vec<(u16, Vec<u8>)> {
+pub(super) fn cast_opening(
+    connection: &mut ReducerConnection,
+    chest: u64,
+    spell: u32,
+) -> Vec<(u16, Vec<u8>)> {
     send_cast(
         connection,
         spell,

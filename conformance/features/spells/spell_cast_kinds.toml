@@ -3216,3 +3216,76 @@ rung = "durable_module"
 path = "module/tests/conformance/item_equip.rs"
 function = "an_equipped_minor_recombobulator_heals_the_user_after_equip_recovery"
 rung = "durable_module"
+
+[[tests]]
+path = "importer/src/spell.rs"
+function = "transmitted_objects_keep_the_placement_mode_even_when_the_unit_is_self"
+rung = "unit"
+
+[[tests]]
+path = "module/tests/summoning_ritual.rs"
+function = "ritual_of_doom_summons_at_the_portal_and_sacrifices_one_of_five_users"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/summoning_ritual.rs"
+function = "basic_campfire_creates_a_temporary_object_at_the_effect_destination"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/conformance/spell_fields.rs"
+function = "disarming_a_flagged_hunters_trap_flags_the_rogue_without_combat"
+rung = "durable_module"
+
+[[known_gaps]]
+description = "Engineering trinkets summon their dragonlings and Goblin Bomb at template level. Only Battle Chicken scales with Engineering, even when cast without an item. Both guardian paths should use the casting trinket's skill requirement."
+path = "module/src/creatures/eventai/mobility.rs"
+symbol = "place_summon_entity"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp"
+
+# Trigger Damage rerolls the effect after every successful hit. Verified by thorium_shield_spike_rolls_again_on_each_block.
+
+[[tests]]
+path = "module/tests/item_cast.rs"
+function = "engineering_trinkets_pass_their_item_to_both_guardian_paths"
+rung = "durable_module"
+
+[[tests]]
+path = "module/src/spell/proc.rs"
+function = "thorium_shield_spike_rolls_again_on_each_block"
+rung = "unit"
+
+[[tests]]
+path = "module/tests/inducing_vision.rs"
+function = "tribal_fire_allows_one_plains_vision_to_start_walking_from_the_caster"
+rung = "durable_module"
+
+[[known_gaps]]
+description = "Direct heals skip generic Trigger Spell auras. Critical heals can miss Inspiration and Ancestral Healing, and Holy Shock's triggered heal never reaches the direct heal proc pass."
+path = "module/src/spell/proc.rs"
+symbol = "direct_heal"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/UnitAuraProcHandler.cpp"
+
+[[known_gaps]]
+description = "Illumination ranks 20210 and 20212–20215 have a dummy trigger. A critical heal must cast 20272 on the Paladin with the original spell's mana cost, including Holy Shock's parent cost."
+path = "module/src/spell/proc.rs"
+symbol = "fire_proc"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/UnitAuraProcHandler.cpp"
+
+[[known_gaps]]
+description = "Blessed Recovery 27811, 27815 and 27816 use Dummy Trigger instead of healing their holder over three ticks for a share of damage taken."
+path = "module/src/spell/proc.rs"
+symbol = "fire_proc"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/UnitAuraProcHandler.cpp"
+
+[[known_gaps]]
+description = "Shadowguard's six ranks all point at placeholder 28376. The Priest must retaliate against the attacker with the matching rank 28377–28382."
+path = "module/src/spell/proc.rs"
+symbol = "fire_proc"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/UnitAuraProcHandler.cpp"
+
+[[known_gaps]]
+description = "Aspect of the Cheetah and Aspect of the Pack do not reject events of one damage or less, including the synthetic point for a successful harmful effect. Aftermath can try to daze its own Warlock on Hellfire damage."
+path = "module/src/spell/proc.rs"
+symbol = "fire_proc"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/UnitAuraProcHandler.cpp"

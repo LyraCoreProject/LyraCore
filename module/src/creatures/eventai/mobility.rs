@@ -1116,9 +1116,17 @@ fn summon_contact(
 enum SummonKind {
     Temporary,
     Wild(u32),
-    Guardian(u32, u32),
+    Guardian {
+        seed: u32,
+        spell: u32,
+        cast_item: Option<u64>,
+    },
     Scripted(u32),
-    Totem { slot: u8, health: u32, spell: u32 },
+    Totem {
+        slot: u8,
+        health: u32,
+        spell: u32,
+    },
 }
 
 fn place_at_contact(
@@ -1160,6 +1168,27 @@ fn no_xp_summoner(entry: u32) -> Option<u32> {
     }
 }
 
+// EffectSummonGuardian scales only guardians cast by Engineering trinkets.
+fn engineering_guardian_level(
+    ctx: &ReducerContext,
+    owner: &crate::WorldEntity,
+    item: u64,
+) -> Option<u32> {
+    use crate::{game_item_instance, game_item_template, skill::skill_line::ENGINEERING};
+    if !owner.is_player() {
+        return None;
+    }
+    let source = ctx.db.game_item_instance().guid().find(item)?;
+    let template = ctx.db.game_item_template().entry().find(source.entry)?;
+    if template.required_skill != ENGINEERING
+        || template.inventory_type != crate::items::invtype::TRINKET
+    {
+        return None;
+    }
+    let skill = crate::skill::skill_value(ctx, owner.guid, ENGINEERING, false);
+    (skill != 0).then_some(skill / crate::skill::SKILL_PER_LEVEL)
+}
+
 fn place_summon_entity(
     ctx: &ReducerContext,
     sequence: u64,
@@ -1170,7 +1199,7 @@ fn place_summon_entity(
     kind: SummonKind,
 ) {
     let guardian_seed = match kind {
-        SummonKind::Guardian(seed, _) => Some(seed),
+        SummonKind::Guardian { seed, .. } => Some(seed),
         _ => None,
     };
     let expiry_table = ctx.db.game_creature_ai_summon_expiry();
@@ -1247,15 +1276,13 @@ fn place_summon_entity(
                 use lyracore_shared::constants::creature_traits;
                 entity.traits |= creature_traits::SESSILE | creature_traits::NO_MELEE;
             }
-            if matches!(kind, SummonKind::Guardian(_, 13166)) && owner.is_player() {
-                let skill = crate::skill::skill_value(
-                    ctx,
-                    owner.guid,
-                    crate::skill::skill_line::ENGINEERING,
-                    false,
-                );
-                if skill != 0 {
-                    entity.level = skill / crate::skill::SKILL_PER_LEVEL;
+            if let SummonKind::Guardian {
+                cast_item: Some(item),
+                ..
+            } = kind
+            {
+                if let Some(level) = engineering_guardian_level(ctx, &owner, item) {
+                    entity.level = level;
                 }
             }
             // Corrupt Forces of Nature uses the caster level minus five.
@@ -1283,7 +1310,7 @@ fn place_summon_entity(
     }
     let (creator_guid, created_by_spell) = match kind {
         SummonKind::Wild(spell) => (0, spell),
-        SummonKind::Guardian(_, spell)
+        SummonKind::Guardian { spell, .. }
         | SummonKind::Scripted(spell)
         | SummonKind::Totem { spell, .. } => (summoner.guid, spell),
         _ => (0, 0),
@@ -1401,7 +1428,7 @@ pub(crate) fn place_guardian(
     location: SummonLocation,
     level_roll: u32,
 ) -> Result<u64, String> {
-    place_spell_guardian(ctx, caster, entry, location, level_roll, 0)
+    place_spell_guardian(ctx, caster, entry, location, level_roll, 0, None)
 }
 
 pub(crate) fn place_spell_guardian(
@@ -1411,13 +1438,18 @@ pub(crate) fn place_spell_guardian(
     location: SummonLocation,
     level_roll: u32,
     spell: u32,
+    cast_item: Option<u64>,
 ) -> Result<u64, String> {
     place_owned_summon(
         ctx,
         caster,
         entry,
         location,
-        SummonKind::Guardian(level_roll, spell),
+        SummonKind::Guardian {
+            seed: level_roll,
+            spell,
+            cast_item,
+        },
         None,
     )
 }

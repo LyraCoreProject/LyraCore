@@ -2549,15 +2549,24 @@ fn placeholder(effects: &[SpellEffect], visual_id: impl FnOnce() -> u32) -> bool
         && visual_id() == 0
 }
 
+// Unit::HandleProcTriggerDamageAuraProc calculates the effect for each hit,
+// using the aura holder as the caster after the hit check succeeds.
+fn proc_damage_roll(
+    spell: &Spell,
+    effect: &SpellEffect,
+    level: u32,
+    draw: impl FnOnce() -> u32,
+) -> i32 {
+    effect_amount(
+        effect.base_points,
+        effect.die_sides,
+        effect.per_level,
+        spell.effect_level_delta(level),
+        if effect.die_sides > 1 { draw() } else { 0 },
+    )
+}
+
 fn fire_proc_damage(ctx: &ReducerContext, row: &Aura, counterparty_guid: u64) -> bool {
-    if row.amount <= 0 {
-        log::info!(
-            "proc: spell {} on {} is a damage Proc with no amount — nothing fired",
-            row.spell_id,
-            row.target_guid
-        );
-        return false;
-    }
     let entities = ctx.db.game_world_entity();
     let (Some(caster), Some(target), Ok(spell)) = (
         entities.guid().find(row.target_guid),
@@ -2574,19 +2583,32 @@ fn fire_proc_damage(ctx: &ReducerContext, row: &Aura, counterparty_guid: u64) ->
         // A resisted proc still spends its charge.
         return true;
     }
-    let school_mask = row.eff_p0.clamp(0, u8::MAX as i32) as u8;
+    let school_mask = spell.header.school_mask;
     let points = spell
         .effects
         .iter()
         .find(|effect| effect.id == row.effect_id)
         .map_or(row.amount, |effect| {
+            let points = proc_damage_roll(&spell.header, effect, caster.level, || {
+                crate::conformance_rolls::draw(
+                    ctx,
+                    crate::conformance_rolls::RollStream::Caster(caster.guid),
+                )
+            });
+            let points = super::spell_modifier::effect_points(
+                ctx,
+                caster.guid,
+                &spell.header,
+                effect,
+                points,
+            );
             let damage = super::bonuses::spell_damage_done_float(
                 ctx,
                 &spell.header,
                 effect,
                 caster.guid,
                 target.guid,
-                row.amount as f32,
+                points as f32,
                 false,
             );
             let damage = super::bonuses::spell_damage_taken(
@@ -2649,6 +2671,18 @@ fn remove_carrier_buff(ctx: &ReducerContext, carrier_guid: u64, spell_id: u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn thorium_shield_spike_rolls_again_on_each_block() {
+        let spell = Spell::blank(16624, "Thorium Shield Spike");
+        let mut effect = SpellEffect::blank(16624, 0);
+        effect.base_points = 20;
+        effect.die_sides = 11;
+        let hits = [0, 10, 4].map(|draw| proc_damage_roll(&spell, &effect, 60, || draw));
+        assert_eq!(hits, [20, 30, 24]);
+        effect.die_sides = 1;
+        assert_eq!(proc_damage_roll(&spell, &effect, 60, || panic!()), 20);
+    }
 
     fn swing(source: HitSource) -> Hit {
         Hit::weapon(source, false)

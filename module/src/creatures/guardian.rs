@@ -84,6 +84,36 @@ pub(crate) fn has_guardian(ctx: &ReducerContext, owner_guid: u64, entry: u32) ->
     guardians_of(ctx, owner_guid, entry).any(|guardian| !guardian.dead)
 }
 
+#[derive(Clone, Copy)]
+pub(crate) struct GuardianCast {
+    pub triggered: bool,
+    pub item: Option<u64>,
+}
+
+// EffectSummonGuardian dismisses the player's existing guardians once per
+// direct cast. Triggered spells may add guardians without dismissing any.
+pub(crate) fn admit_player_cast(
+    ctx: &ReducerContext,
+    caster: &WorldEntity,
+    spell: &Spell,
+    entry: u32,
+    cast: GuardianCast,
+) -> bool {
+    if !caster.is_player() || cast.triggered {
+        return true;
+    }
+    let old: Vec<_> = guardians_of(ctx, caster.guid, entry)
+        .map(|g| g.guid)
+        .collect();
+    if old.is_empty() {
+        return true;
+    }
+    for guid in old {
+        super::despawn_creature_entity(ctx, guid);
+    }
+    spell.duration_ms != 0 && spell.category != 0
+}
+
 pub(crate) fn summon(
     ctx: &ReducerContext,
     caster_guid: u64,
@@ -91,7 +121,7 @@ pub(crate) fn summon(
     effect: &SpellEffect,
     points: i32,
     dest: Option<(f32, f32, f32)>,
-    triggered: bool,
+    cast: GuardianCast,
 ) -> Result<Vec<u64>, String> {
     let caster = crate::helpers::live_entity(ctx, caster_guid)?;
     check(ctx, &caster, effect)?;
@@ -102,20 +132,8 @@ pub(crate) fn summon(
     } else {
         None
     };
-    // A direct recast dismisses existing guardians. Dragon's Call has both
-    // duration and category, so it replaces the whelp in the same cast.
-    if caster.is_player() && !triggered {
-        let old: Vec<_> = guardians_of(ctx, caster_guid, entry)
-            .map(|g| g.guid)
-            .collect();
-        if !old.is_empty() {
-            for guid in old {
-                super::despawn_creature_entity(ctx, guid);
-            }
-            if spell.spell_id != 13049 {
-                return Ok(Vec::new());
-            }
-        }
+    if !admit_player_cast(ctx, &caster, spell, entry, cast) {
+        return Ok(Vec::new());
     }
     if let Some((x, y, z)) = placement {
         let guid = super::eventai::mobility::place_spell_guardian(
@@ -132,6 +150,7 @@ pub(crate) fn summon(
             },
             ctx.random(),
             spell.spell_id,
+            cast.item,
         )?;
         return Ok(vec![guid]);
     }
@@ -210,6 +229,7 @@ pub(crate) fn summon(
             },
             level_roll,
             spell.spell_id,
+            cast.item,
         )?;
         created.push(guid);
         super::guardian_scripts::summoned(ctx, &caster, spell.spell_id, entry, guid);

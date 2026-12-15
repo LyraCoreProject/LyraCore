@@ -1671,9 +1671,9 @@ fn push_spell_effect_rows(
             area_modes.push((spell_id, effect_index, s.implicit_target_b[i] as u8));
         } else if kind == E_SCRIPTED && effect_id == 86 && mode == 52 {
             area_modes.push((spell_id, effect_index, 52));
-        } else if kind == E_SCRIPTED
-            && matches!(effect_id, 28 | 41 | 42 | 76)
-            && matches!(mode, 17 | 32 | 41..=44 | 46..=50 | 53)
+        } else if ((kind == E_SCRIPTED && mode != 18 && matches!(effect_id, 28 | 41 | 42 | 76))
+            || (kind == E_SUMMON_OBJECT && effect_id == 50))
+            && matches!(mode, 17 | 18 | 32 | 41..=44 | 46..=50 | 53)
         {
             // A location selects the caster for dispatch but still directs placement.
             area_modes.push((spell_id, effect_index, mode as u8));
@@ -7771,6 +7771,24 @@ pub(crate) mod tests {
             ),
             (5125, -125, 3000)
         );
+    }
+
+    #[test]
+    fn transmitted_objects_keep_the_placement_mode_even_when_the_unit_is_self() {
+        for (a, b, mode) in [(32, 0, 32), (22, 47, 47), (18, 0, 18), (46, 0, 46)] {
+            let mut dbc = fixture_tables();
+            dbc.spells = vec![Spell {
+                id: 818,
+                effect: [50, 0, 0],
+                effect_misc_value: [29784, 0, 0],
+                implicit_target_a: [a, 0, 0],
+                implicit_target_b: [b, 0, 0],
+                ..Default::default()
+            }];
+            let (rows, _, _) = derive_spell_rows(&dbc, &[], &[]).unwrap();
+            assert_eq!(rows.area_modes, [(818, 0, mode)]);
+            assert_eq!(rows.effects[0].kind, E_SUMMON_OBJECT);
+        }
     }
 
     #[test]
