@@ -56,6 +56,12 @@ pub(super) fn stage_with_skin(name: &str, skin: bool) -> Stage {
     let (shard, character, corpse) = spawn_wolf(name);
     if skin {
         give_wolf_skinning_loot(&shard, 10000);
+        // Damage establishes the loot recipient at death. Adding eligibility
+        // after the kill cannot retroactively set UNIT_FLAG_SKINNABLE.
+        shard.assert_call(
+            "debug_apply_damage",
+            &[&corpse.to_string(), "1", &character.to_string()],
+        );
     }
     shard.assert_call(
         "debug_kill_creature",
@@ -64,14 +70,16 @@ pub(super) fn stage_with_skin(name: &str, skin: bool) -> Stage {
     shard.assert_sql(&format!(
         "DELETE FROM game_corpse_loot WHERE corpse_guid = {corpse}"
     ));
-    shard.insert_row(
-        "game_corpse_loot_eligible",
-        &[
-            ("id", &900_002),
-            ("corpse_guid", &corpse),
-            ("eligible_guid", &character),
-        ],
-    );
+    if !skin {
+        shard.insert_row(
+            "game_corpse_loot_eligible",
+            &[
+                ("id", &900_002),
+                ("corpse_guid", &corpse),
+                ("eligible_guid", &character),
+            ],
+        );
+    }
     shard.insert_row(
         "game_corpse_loot",
         &[
@@ -433,7 +441,15 @@ fn quest_drop_stage(name: &str, needs_jerky: bool) -> Stage {
 }
 
 fn quest_drop_stage_with_skin(name: &str, needs_jerky: bool, skin_chance: Option<u32>) -> Stage {
+    staged_drop(name, needs_jerky, skin_chance, false)
+}
+
+fn staged_drop(name: &str, needs_jerky: bool, skin_chance: Option<u32>, timed: bool) -> Stage {
     let (shard, character, corpse) = spawn_wolf(name);
+    if timed {
+        // Anchor the corpse and respawn deadlines to the same clock as the cast.
+        shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
+    }
     if let Some(chance) = skin_chance {
         give_wolf_skinning_loot(&shard, chance);
     }
@@ -1367,7 +1383,7 @@ fn opening_a_corpse_interrupts_casts_and_removes_looting_auras() {
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn skinning_cast_opens_collectible_private_loot_on_an_empty_corpse() {
-    let mut stage = quest_drop_stage_with_skin("skin-cast-window", false, Some(10000));
+    let mut stage = staged_drop("skin-cast-window", false, Some(10000), true);
     teach_skinning(&stage.shard, stage.character);
     let spell = 8613u32;
     let _ = request(
@@ -1377,9 +1393,6 @@ fn skinning_cast_opens_collectible_private_loot_on_an_empty_corpse() {
     );
     assert!(!is_skinned(&stage));
     stage.release(stage.corpse);
-    stage
-        .shard
-        .assert_call("debug_start_virtual_clock", &["1800000000000000"]);
     stage
         .shard
         .assert_sql("UPDATE game_spell SET cast_time_ms = 2000 WHERE spell_id = 8613");
