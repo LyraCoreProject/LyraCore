@@ -49,3 +49,53 @@ rank	quest	verdict	note
 48	980	P	Both gameplay traces match
 49	733	P	Bijection checked by creation, entry, owner, slot and history
 50	200	P	292 index 19 standing 83/83 to 82 for human base 75 x 1.1. Player.cpp:6351, rate unchecked
+51	1031	P	Bijection checked by creation, entry, owner, slot and history
+52	1880	P	Bijection checked by creation, entry, owner, slot and history
+53	874	P	292 index 16 standing 27 to 28. Human base 25 x 1.1. Player.cpp:6351, rate unchecked
+54	426	P	Bijection checked by creation, entry, owner, slot and history
+55	7942	P	Bijection checked by creation, entry, owner, slot and history
+56	8421	P	Both gameplay traces match
+57	8749	P	Bijection checked by creation, entry, owner, slot and history
+58	3506	P	Both gameplay traces match
+59	1079	P	Both gameplay traces match
+60	624	P	Both gameplay traces match
+61	5657	P	Both gameplay traces match
+62	8276	P	Both gameplay traces match
+63	1262	P	Both gameplay traces match
+64	2118	M	Linked trap never transforms 2164 to 11836, required 409 missing, no 401. GameObject.cpp:474-520, Player.cpp:13858. Both templates and trigger spell present
+65	686	P	Both gameplay traces match
+66	3502	M	395 request and 397 offer lose final newline (106 to 105 and 234 to 233 bytes). Server/Packets/Quest.cpp:514,432
+67	5206	P	Both gameplay traces match
+68	1687	M	Area trigger 408 and offer 397 then choose-reward refused, missing 292 and 401, no 3900 money. Ender relation absent in full import. QuestHandler.cpp:239-273
+69	1778	P	Both gameplay traces match
+70	1511	P	Both gameplay traces match
+71	3645	M	Both 490 updates at 1209600 but missing item 169 field 15 at creation and during countdown. Item.cpp:228,256
+72	121	P	Both gameplay traces match
+73	1001	P	Both gameplay traces match
+74	5022	P	Both gameplay traces match
+75	1439	M	397 offer loses trailing space (452 to 451 bytes). Server/Packets/Quest.cpp:432
+76	952	P	Ambient amendment. 632 once on each side from visible giver, sound 6528, OOC EventAI 361601 command 16 flag 2. 375 ms into complete, 908 ms into turn-in, 150 ms into offer, all within initial 100-5000 ms. AI/CreatureEventAI.cpp:132-138,505 and Maps/ScriptCommands.cpp:667, rate unchecked
+77	8591	P	Bijection checked by creation, entry, owner, slot and history
+78	8883	M	Level 1 to 2. 169 crit fields 1109/1110 expected 1083892239/1083388922 actual 1083892040/1083388723, skill slots also differ. StatSystem.cpp:540-560
+79	7890	P	Bijection checked by creation, entry, owner, slot and history
+80	1037	P	292 index 21 standing 27 to 28. Human base 25 x 1.1. Player.cpp:6351, rate unchecked
+81	8252	P	Both gameplay traces match
+82	866	P	Bijection checked by creation, entry, owner, slot and history
+83	7929	M	Level 1 to 2. 169 crit fields 1109/1110 expected 1083892239/1083388922 actual 1083892040/1083388723, skill slots also differ. StatSystem.cpp:540-560
+84	1578	P	Bijection checked by creation, entry, owner, slot and history
+85	8464	M	First lethal hit 316/323 on launch 200 ms before 592 instead of impact (same tick both references). Spell.cpp:1208,1673,1418
+86	821	P	Bijection checked by creation, entry, owner, slot and history
+87	2744	M	392 details and 397 offer lose trailing spaces (70 to 69 and 88 to 87 bytes). Server/Packets/Quest.cpp:343,432
+88	3022	P	Bijection checked by creation, entry, owner, slot and history
+89	5058	P	Both gameplay traces match
+90	8757	P	Bijection checked by creation, entry, owner, slot and history
+91	8748	P	Bijection checked by creation, entry, owner, slot and history
+92	8303	M	392 details loses CRLF (262 to 260 bytes). Server/Packets/Quest.cpp:343
+93	341	P	Bijection checked by creation, entry, owner, slot and history
+94	7625	P	Both gameplay traces match
+95	1123	P	292 index 36 standing 27/28 to 27. Human base 25 x 1.1. Player.cpp:6351, rate unchecked
+96	5096	M	Second item cast 306 targets flags 64 with destination in both references, Core 0 without destination. Spell.cpp:4554-4562
+97	460	P	Both gameplay traces match
+98	7928	M	Level 1 to 2. 169 crit fields 1109/1110 expected 1083892239/1083388922 actual 1083892040/1083388723. StatSystem.cpp:540-560
+99	995	M	34000 ms script interval missing speech 150 and credit 408 (15268 and 15135 ms in references), no 401. Player.cpp:13858,14326
+100	1395	M	490 duration 3600 but missing item 169 field 15 on grant and countdown. Item.cpp:228,256
