@@ -1,5 +1,4 @@
 schema_version = 1
-known_gaps = []
 id = "creature_world_behavior"
 system = "creatures"
 scope = "A creature follows its source spawn, movement, cast and combat behavior."
@@ -3752,3 +3751,39 @@ rung = "unit"
 path = "module/src/creatures/u2_d.rs"
 function = "only_a_player_drawing_water_draws_three_toxicologists"
 rung = "unit"
+
+[[known_gaps]]
+description = "The outdoor threat test uses center distances for both units. Creature::IsOutOfThreatArea includes each body radius independently, so a creature or victim just over 50 yards from combat start can still keep the fight alive."
+path = "module/src/combat/leash.rs"
+symbol = "beyond_threat_area"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Creature.cpp"
+
+[[known_gaps]]
+description = "The importer drops creature_template.leash_range. Creature::Update checks this separate three-second combat-start limit even inside dungeons and during pursuit extensions. Patch 10 sets it on entries 3057, 3516, 4949, 10440 and 10540."
+path = "module/src/combat/swing.rs"
+symbol = "leash_pass"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Creature.cpp"
+
+[[known_gaps]]
+description = "Periodic help uses the patrol return waypoint and center distance. Creature::Update checks whether the body is strictly more than ten yards from the respawn point, even after reaching another waypoint."
+path = "module/src/creatures/cycle/mod.rs"
+symbol = "call_for_help"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Creature.cpp"
+
+[[known_gaps]]
+description = "Callers can recruit spawning or invisible helpers, and responders can attack a Character outside visibility outdoors. Creature::CanBeTargetedByCallForHelp checks spawn, stun and invisibility, directional friendship and targetability. CanRespondToCallForHelpAgainst also checks outdoor visibility before joining."
+path = "module/src/creatures/assistance.rs"
+symbol = "called_by_state"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Creature.cpp"
+
+[[known_gaps]]
+description = "Ordinary proximity attacks, civilian guard calls and guard defense use template masks even when reputation changes a Character’s reaction. WorldObject::GetReactionTo uses current rank, war and contested status for these checks."
+path = "module/src/creatures/cycle/mod.rs"
+symbol = "nearest_noticed"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Object.cpp"
+
+[[known_gaps]]
+description = "Outdoor creatures stop noticing additional enemies after acquiring a victim even with NO_LEASH_EVADE. BasicAI::IsProximityAggroAllowedFor permits those enemies and Creature::EnterCombatWithTarget adds them without replacing the first victim. Patch 10 gives this flag to Anvilrage Overseer and Scourge Footsoldier."
+path = "module/src/creatures/cycle/ctx.rs"
+symbol = "sensing_creatures"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/AI/BasicAI.cpp"
