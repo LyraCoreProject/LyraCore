@@ -1,5 +1,5 @@
 use super::*;
-use crate::combat::reach::{leg_movement_flags, moving_without_walking};
+use crate::combat::reach::{leg_movement_flags, moving_without_walking, MELEE_REACH_FLOOR_YD};
 use crate::creatures::ai::SCRIPT_FLEE_MS;
 use crate::creatures::eventai::tables::CreatureAiEvent;
 use crate::creatures::eventai::{
@@ -8897,6 +8897,9 @@ fn warlock_and_imp(imp_at: Point) -> Scenario {
     Scenario::new(SETTLED)
         .player(HUNTER, p(0.0, 0.0, 10.0))
         .pet(IMP, HUNTER, imp_at)
+        // GetRandomAttackPoint rolls an angle when the owner is also attacking.
+        // The midpoint keeps the imp on the line to its victim.
+        .rolls([u32::MAX / 2])
 }
 
 #[test]
