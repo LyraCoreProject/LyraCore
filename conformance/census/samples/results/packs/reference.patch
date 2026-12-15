@@ -1,0 +1,68 @@
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -845,6 +845,17 @@
+     /// Resumes partial frames after timeouts; may alternate with `recv` at frame boundaries.
+     pub fn recv_raw(&mut self) -> Result<(u16, Vec<u8>)> {
+         let frame = read_frame(&mut self.stream, &mut self.dec, &mut self.frame_log)?;
++        if matches!(frame.opcode, 0x00a9 | 0x01f6) && self.self_guid != 0 {
++            use decode::Field;
++            let update = scenario::Observation::opening(frame.opcode, &frame.body);
++            if let Some(Field::List(objects)) = update.packet.fields.get("objects") {
++                if objects.iter().any(|o| matches!(o, Field::Object(fields)
++                    if matches!(fields.get("kind"), Some(Field::Unsigned(2 | 3)))
++                        && fields.get("guid") == Some(&Field::Guid(self.self_guid)))) {
++                    self.census_arrival()?;
++                }
++            }
++        }
+         Ok((frame.opcode, frame.body))
+     }
+
+@@ -893,6 +904,11 @@
+             ) {
+                 Ok(m) => {
+                     self.note_update(&m);
++                    if let WorldSmsg::SMSG_UPDATE_OBJECT(update) = &m {
++                        if update.objects.iter().any(|o| create_object_guid(o) == Some(self.self_guid)) {
++                            self.census_arrival()?;
++                        }
++                    }
+                     if matches!(m, WorldSmsg::SMSG_NEW_WORLD(_)) {
+                         self.send(&MSG_MOVE_WORLDPORT_ACK {})?;
+                     }
+@@ -2476,3 +2492,12 @@
+         cleanup_dumps_labeled(label);
+     }
+ }
++
++pub mod active_mover;
++
++impl WireClient {
++    fn census_arrival(&mut self) -> Result<()> {
++        let (opcode, body) = active_mover::active_mover(self.self_guid);
++        self.send_raw(u32::from(opcode), &body)
++    }
++}
+--- a/adapters/mod.rs
++++ b/adapters/mod.rs
+@@ -472,6 +472,20 @@
+                 }
+             }
+             opening.push(observed);
++            // Keep the login burst, including the self CREATE which triggers 618.
++            loop {
++                ensure!(opening.len() < 4096, "login never produced a self CREATE");
++                let (op, data) = client.recv_raw()?;
++                let next = Observation::opening(op, &data);
++                let arrived = matches!(next.packet.fields.get("objects"), Some(Field::List(os))
++                    if os.iter().any(|o| matches!(o, Field::Object(fs)
++                        if matches!(fs.get("kind"), Some(Field::Unsigned(2 | 3)))
++                            && fs.get("guid") == Some(&Field::Guid(guid)))));
++                opening.push(next);
++                if arrived {
++                    break;
++                }
++            }
+             break;
+         }
+         ensure!(opening.len() < 4096, "login exceeded 4096 frames");
