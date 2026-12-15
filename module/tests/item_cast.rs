@@ -529,3 +529,21 @@ fn changing_a_cast_item_preserves_slot_enchantment_and_fractional_wear() {
     assert_eq!(rows[0]["durability"], "30");
     assert_eq!(rows[0]["enchant_id"], "31");
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_empty_consumable_reports_charges_before_full_health() {
+    let shard = stage("item-empty-before-full");
+    let slot = charged_fixture(&shard, 1, 1);
+    use_item(&shard, &slot);
+    pass_global_cooldown(&shard);
+    shard.assert_sql("UPDATE game_world_entity SET health = 10000 WHERE guid = 1");
+    let refused = shard.call("gw_use_item", &[&actor(PLAYER), &slot]);
+    let text = String::from_utf8_lossy(&refused.stderr);
+    assert!(
+        !refused.status.success()
+            && text.contains(ItemRefusal::NoChargesRemain(INSTANT_SPELL).as_tag()),
+        "{text}"
+    );
+    assert_eq!(spent_charges(&shard), ["1"]);
+}
