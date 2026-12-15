@@ -1,4 +1,5 @@
 schema_version = 1
+known_gaps = []
 id = "creature_world_behavior"
 system = "creatures"
 scope = "A creature follows its source spawn, movement, cast and combat behavior."
@@ -3752,62 +3753,67 @@ path = "module/src/creatures/u2_d.rs"
 function = "only_a_player_drawing_water_draws_three_toxicologists"
 rung = "unit"
 
-[[known_gaps]]
-description = "The outdoor threat test uses center distances for both units. Creature::IsOutOfThreatArea includes each body radius independently, so a creature or victim just over 50 yards from combat start can still keep the fight alive."
+[[tests]]
+path = "importer/src/world_import_creatures.rs"
+function = "the_combat_leash_is_independent_of_the_call_for_help_range"
+rung = "unit"
+
+[[tests]]
 path = "module/src/combat/leash.rs"
-symbol = "beyond_threat_area"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Creature.cpp"
+function = "control_and_active_flight_extend_pursuit_until_they_end"
+rung = "unit"
 
-[[known_gaps]]
-description = "The importer drops creature_template.leash_range. Creature::Update checks this separate three-second combat-start limit even inside dungeons and during pursuit extensions. Patch 10 sets it on entries 3057, 3516, 4949, 10440 and 10540."
-path = "module/src/combat/swing.rs"
-symbol = "leash_pass"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Creature.cpp"
+[[tests]]
+path = "module/src/combat/leash.rs"
+function = "the_template_leash_uses_the_creature_body_at_the_exact_boundary"
+rung = "unit"
 
-[[known_gaps]]
-description = "Periodic help uses the patrol return waypoint and center distance. Creature::Update checks whether the body is strictly more than ten yards from the respawn point, even after reaching another waypoint."
-path = "module/src/creatures/cycle/mod.rs"
-symbol = "call_for_help"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Creature.cpp"
+[[tests]]
+path = "module/src/combat/leash.rs"
+function = "either_body_can_keep_the_fight_inside_the_threat_area"
+rung = "unit"
 
-[[known_gaps]]
-description = "Callers can recruit spawning or invisible helpers, and responders can attack a Character outside visibility outdoors. Creature::CanBeTargetedByCallForHelp checks spawn, stun and invisibility, directional friendship and targetability. CanRespondToCallForHelpAgainst also checks outdoor visibility before joining."
+[[tests]]
 path = "module/src/creatures/assistance.rs"
-symbol = "called_by_state"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Creature.cpp"
+function = "outdoor_assistance_requires_visibility_to_the_enemy_on_the_horizontal_plane"
+rung = "unit"
 
-[[known_gaps]]
-description = "Ordinary proximity attacks, civilian guard calls and guard defense use template masks even when reputation changes a Character’s reaction. WorldObject::GetReactionTo uses current rank, war and contested status for these checks."
-path = "module/src/creatures/cycle/mod.rs"
-symbol = "nearest_noticed"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Object.cpp"
-
-[[known_gaps]]
-description = "Outdoor creatures stop noticing additional enemies after acquiring a victim even with NO_LEASH_EVADE. BasicAI::IsProximityAggroAllowedFor permits those enemies and Creature::EnterCombatWithTarget adds them without replacing the first victim. Patch 10 gives this flag to Anvilrage Overseer and Scourge Footsoldier."
+[[tests]]
 path = "module/src/creatures/cycle/ctx.rs"
-symbol = "sensing_creatures"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/AI/BasicAI.cpp"
+function = "spawning_unselectable_and_feigning_creatures_cannot_initiate_an_attack"
+rung = "unit"
 
-[[known_gaps]]
-description = "Creature::Update refreshes the shared pursuit timer every three seconds during UNIT_STATE_NO_FREE_MOVE. The melee pass can expire outdoor pursuit while the creature is rooted, stunned, confused or fleeing."
-path = "module/src/combat/swing.rs"
-symbol = "leash_pass"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Creature.cpp"
+[[tests]]
+path = "module/src/creatures/cycle/harness.rs"
+function = "a_guard_protects_players_from_a_valid_enemy_outside_its_own_hostile_mask"
+rung = "unit"
 
-[[known_gaps]]
-description = "GuardAI and GuardEventAI check IsValidAttackTarget and also defend against creatures hostile to players. The NPC search discards every target outside the guard’s outgoing hostility mask, even when the target is hostile to the guard and to players."
-path = "module/src/creatures/cycle/ctx.rs"
-symbol = "npc_targets"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/AI/GuardAI.cpp"
+[[tests]]
+path = "module/src/creatures/cycle/harness.rs"
+function = "an_outdoor_creature_without_a_leash_adds_enemies_without_switching_victims"
+rung = "unit"
 
-[[known_gaps]]
-description = "Creature::CanInitiateAttack refuses spawning, unselectable and feigning creatures. The sight scan filters the victim’s flags but lets a creature in those states start a new attack."
-path = "module/src/creatures/cycle/ctx.rs"
-symbol = "sensing_creatures"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Creature.cpp"
+[[tests]]
+path = "module/src/creatures/cycle/harness.rs"
+function = "proximity_uses_each_characters_current_reputation_before_selecting_a_victim"
+rung = "unit"
 
-[[known_gaps]]
-description = "AssistDelayEvent::Execute links a successful delayed helper to the caller’s pursuit timer. The Module shares timers only for immediate group members, so a helper can evade while the caller is still taking hits."
-path = "module/src/creatures/assistance.rs"
-symbol = "answer_assistance_call"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Creature.cpp"
+[[tests]]
+path = "module/src/creatures/cycle/harness.rs"
+function = "help_starts_only_when_the_callers_body_is_over_ten_yards_from_spawn"
+rung = "unit"
+
+[[tests]]
+path = "module/src/faction.rs"
+function = "unfriendly_rank_neither_starts_a_fight_nor_prevents_assistance"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/control.rs"
+function = "stunned_or_invisible_helpers_ignore_a_call_but_stealth_does_not_block_it"
+rung = "unit"
+
+[[tests]]
+path = "module/tests/creature_assistance.rs"
+function = "a_spell_pull_brings_a_same_template_neighbour_within_ten_yards_after_one_and_a_half_seconds"
+rung = "durable_module"
