@@ -301,53 +301,56 @@ pub(crate) fn cast_on_unit(
             }
         })
         .collect();
-    for (effect, hits) in rank.effects.iter().zip(selections) {
-        for guid in hits {
-            let Some(recipient) = ctx.db.game_world_entity().guid().find(guid) else {
-                continue;
-            };
-            if !super::targeting::gm_allows_spell(ctx, &recipient, hdr)
-                || spell::is_immune_to_effect(ctx, caster, &recipient, hdr, effect)
-            {
-                continue;
+    // One spell holder can have three effect rows but only one visible duration.
+    crate::native::aura::relay_scope(ctx, || {
+        for (effect, hits) in rank.effects.iter().zip(selections) {
+            for guid in hits {
+                let Some(recipient) = ctx.db.game_world_entity().guid().find(guid) else {
+                    continue;
+                };
+                if !super::targeting::gm_allows_spell(ctx, &recipient, hdr)
+                    || spell::is_immune_to_effect(ctx, caster, &recipient, hdr, effect)
+                {
+                    continue;
+                }
+                let points = spell::effect_amount(
+                    effect.base_points,
+                    effect.die_sides,
+                    effect.per_level,
+                    hdr.effect_level_delta(u32::from(level)),
+                    ctx.random(),
+                );
+                let hit = spell::apply_effect(
+                    ctx,
+                    effect,
+                    hdr,
+                    (caster, caster),
+                    guid,
+                    target.guid,
+                    level,
+                    points,
+                    Some((object.x, object.y, object.z)),
+                    (triggered, false),
+                    &mut dr,
+                    None,
+                    None,
+                    None,
+                    false,
+                    false,
+                );
+                super::resolve::record_execution(
+                    &mut entries,
+                    origin,
+                    hdr,
+                    &rank.effects,
+                    effect,
+                    &hit,
+                );
+                logs.add(guid, &hit);
+                landed.insert(guid);
             }
-            let points = spell::effect_amount(
-                effect.base_points,
-                effect.die_sides,
-                effect.per_level,
-                hdr.effect_level_delta(u32::from(level)),
-                ctx.random(),
-            );
-            let hit = spell::apply_effect(
-                ctx,
-                effect,
-                hdr,
-                (caster, caster),
-                guid,
-                target.guid,
-                level,
-                points,
-                Some((object.x, object.y, object.z)),
-                (triggered, false),
-                &mut dr,
-                None,
-                None,
-                None,
-                false,
-                false,
-            );
-            super::resolve::record_execution(
-                &mut entries,
-                origin,
-                hdr,
-                &rank.effects,
-                effect,
-                &hit,
-            );
-            logs.add(guid, &hit);
-            landed.insert(guid);
         }
-    }
+    });
     logs.log_each(ctx, caster, hdr);
     for guid in landed {
         super::resolve::on_unit_hit(ctx, caster, guid, rank);
