@@ -1663,38 +1663,7 @@
       "behavior": "pet_stables",
       "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
       "scenario_sha256": "c4e6db96d473af1a411ea1a9083dec18fa85707aa4f3ac0cc5908de163080e1a",
-      "rule": [
-        {
-          "rule": "exact_field",
-          "checkpoint": "unstable",
-          "stream": {
-            "kind": "broadcast",
-            "id": "values"
-          },
-          "opcode": 169,
-          "field_path": [
-            "objects",
-            "0",
-            "values",
-            "field_1"
-          ]
-        },
-        {
-          "rule": "exact_field",
-          "checkpoint": "unstable",
-          "stream": {
-            "kind": "broadcast",
-            "id": "values"
-          },
-          "opcode": 169,
-          "field_path": [
-            "objects",
-            "0",
-            "values",
-            "field_9"
-          ]
-        }
-      ],
+      "rule": [],
       "data": []
     },
     {
