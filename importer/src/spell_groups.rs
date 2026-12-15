@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::Result;
 
@@ -64,6 +64,35 @@ pub(super) fn loads(
         .collect();
     if selected.is_empty() {
         return Ok(groups_written.loads());
+    }
+    // SpellMgr::IsNoStackSpellDueToSpell compares family and all three effect
+    // slots even when the icons differ (single and group buffs). Quest versions
+    // can be absent from spell_group. Explicit SQL power chains take priority.
+    let mut stat_buffs = BTreeMap::new();
+    for spell in spells {
+        if matches!(spell.family_name, 0 | 13)
+            || spell.attributes & 0xc0 != 0
+            || spell.effect != [6, 0, 0]
+            || spell.effect_aura != [29, 0, 0]
+            || spell_is_negative(spell)
+        {
+            continue;
+        }
+        let key = (
+            spell.family_name,
+            spell.effect_item_type,
+            spell.effect_misc_value,
+        );
+        stat_buffs.entry(key).or_insert_with(Vec::new).push(spell);
+    }
+    for peers in stat_buffs.values() {
+        if peers.iter().any(|s| selected.contains(&s.id))
+            && peers.iter().any(|s| s.icon_id != peers[0].icon_id)
+        {
+            let group = 0x5000_0000 | peers.iter().map(|s| s.id).min().unwrap();
+            let members: Vec<_> = peers.iter().map(|s| (s.id, 0)).collect();
+            groups_written.add(group, 1, &members);
+        }
     }
     let memberships = source.rows("spell_group")?;
     let mut groups = BTreeSet::new();
@@ -204,6 +233,40 @@ mod tests {
         }
         rows.effects[0].spell_id = 19307;
         assert!(loads(&source, &spells, &rows).unwrap().is_empty());
+    }
+
+    #[test]
+    fn quest_fortitude_excludes_prayer_even_without_a_sql_group() {
+        let source = crate::world_source::fixture_sql(
+            "CREATE TABLE spell_elixir(entry INTEGER PRIMARY KEY, mask INTEGER, build_min INTEGER, build_max INTEGER);
+             CREATE TABLE spell_group (group_id INTEGER, group_spell_id INTEGER, spell_id INTEGER,
+                 build_min INTEGER, build_max INTEGER, PRIMARY KEY (group_id, group_spell_id, spell_id));
+             CREATE TABLE spell_group_stack_rules (group_id INTEGER, build INTEGER, stack_rule INTEGER, PRIMARY KEY (group_id, build));");
+        let spells =
+            [(23948, 685, 2), (21562, 1669, 2), (14752, 187, 4)].map(|(id, icon_id, stat)| Spell {
+                id,
+                icon_id,
+                family_name: 6,
+                effect: [6, 0, 0],
+                effect_aura: [29, 0, 0],
+                effect_misc_value: [stat, 0, 0],
+                ..Default::default()
+            });
+        let rows = SpellRows {
+            effects: vec![GameSpellEffect {
+                kind: A_MOD_STAT,
+                ..blank_effect(23948, 0)
+            }],
+            ..Default::default()
+        };
+        let plan = loads(&source, &spells, &rows).unwrap();
+        let members = crate::load::loaded_text(&plan, "game_spell_group");
+        assert_eq!(members.len(), 2);
+        for id in [23948, 21562] {
+            assert!(members
+                .iter()
+                .any(|row| row.contains(&format!("spell_id={id},"))));
+        }
     }
 
     #[test]
