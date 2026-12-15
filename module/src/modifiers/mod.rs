@@ -76,20 +76,67 @@ pub(crate) fn aura_total(
         .sum()
 }
 
-pub(crate) fn combat_field_bonus(ctx: &ReducerContext, unit_guid: u64, field: u8) -> i32 {
-    aura_total(ctx, unit_guid, |a| {
-        a.eff_kind == A_MOD_COMBAT && a.eff_p0 == i32::from(field)
+// Aura::CheckExclusiveWith compares misc value, item type and sign within
+// one aura type. Keep all holders so removal exposes the next strongest.
+pub(crate) fn applied_modifiers<T>(
+    auras: impl Iterator<Item = T>,
+    describe: impl Fn(&T) -> AuraAmount,
+) -> impl Iterator<Item = T> {
+    use lyracore_shared::spell::taxonomy::{
+        A_MOD_DAMAGE_DONE_FLAT, A_MOD_STAT, COMBAT_ATTACK_POWER, COMBAT_ATTACK_POWER_PCT,
+        COMBAT_RANGED_ATTACK_POWER, COMBAT_RANGED_ATTACK_POWER_PCT,
+    };
+    let mut winners = std::collections::BTreeMap::new();
+    let mut auras = auras.fuse();
+    std::iter::from_fn(move || {
+        for holder in auras.by_ref() {
+            let aura = describe(&holder);
+            // Other aura types use p1 for unrelated values such as a school mask.
+            let competes = match aura.kind {
+                A_MOD_STAT | A_MOD_DAMAGE_DONE_FLAT => true,
+                A_MOD_COMBAT => [
+                    COMBAT_ATTACK_POWER,
+                    COMBAT_RANGED_ATTACK_POWER,
+                    COMBAT_ATTACK_POWER_PCT,
+                    COMBAT_RANGED_ATTACK_POWER_PCT,
+                ]
+                .into_iter()
+                .any(|field| i32::from(field) == aura.parameter),
+                _ => false,
+            };
+            if aura.p1 == 0 || !competes {
+                return Some(holder);
+            }
+            let amount = aura.total();
+            let key = (aura.kind, aura.parameter, aura.p1, amount > 0);
+            if winners
+                .get(&key)
+                .is_none_or(|(best, _)| amount.unsigned_abs() > *best)
+            {
+                winners.insert(key, (amount.unsigned_abs(), holder));
+            }
+        }
+        winners.pop_first().map(|(_, (_, holder))| holder)
     })
+}
+
+pub(crate) fn combat_amounts(
+    ctx: &ReducerContext,
+    unit_guid: u64,
+    field: u8,
+) -> impl Iterator<Item = i32> {
+    let modifiers = aura_amounts(ctx, unit_guid)
+        .filter(move |a| a.kind == A_MOD_COMBAT && a.parameter == i32::from(field));
+    applied_modifiers(modifiers, |a| *a).map(AuraAmount::total)
+}
+
+pub(crate) fn combat_field_bonus(ctx: &ReducerContext, unit_guid: u64, field: u8) -> i32 {
+    combat_amounts(ctx, unit_guid, field).sum()
 }
 
 /// vmangos AP_MOD_PCT minus 1: percent Auras multiply, as `power_regen_rate` compounds.
 pub(crate) fn attack_power_multiplier(ctx: &ReducerContext, unit_guid: u64, field: u8) -> f32 {
-    let product = compound_regen_rate(
-        auras_on(ctx, unit_guid)
-            .filter(|a| a.eff_kind == A_MOD_COMBAT && a.eff_p0 == i32::from(field))
-            .map(|a| AuraAmount::from(&a).total()),
-    );
-    product as f32 - 1.0
+    compound_regen_rate(combat_amounts(ctx, unit_guid, field)) as f32 - 1.0
 }
 
 pub(crate) fn combat_health_regen_pct(ctx: &ReducerContext, unit_guid: u64) -> i32 {
@@ -167,6 +214,48 @@ fn compound_regen_rate(amounts: impl Iterator<Item = i32>) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn exclusive_modifiers_compete_by_mask_item_type_and_sign_after_stacking() {
+        use lyracore_shared::spell::taxonomy::{A_MOD_DAMAGE_DONE_FLAT, COMBAT_ATTACK_POWER_PCT};
+        let damage = |parameter, p1, amount, stacks| AuraAmount {
+            kind: A_MOD_DAMAGE_DONE_FLAT,
+            parameter,
+            amount,
+            stacks,
+            p1,
+        };
+        let modifiers = [
+            damage(1, 1, -20, 1), // Hex of Weakness
+            damage(1, 1, -31, 1), // Curse of Weakness
+            damage(1, 1, 15, 3),
+            damage(1, 1, 40, 1),
+            damage(1, 0, 3, 1),
+            damage(1, 2, 2, 1),
+            damage(127, 1, 8, 1),
+        ];
+        let sum = |rows: &[AuraAmount]| {
+            applied_modifiers(rows.iter().copied(), |a| *a)
+                .map(AuraAmount::total)
+                .sum::<i32>()
+        };
+        assert_eq!(sum(&modifiers), -31 + 45 + 3 + 2 + 8);
+        assert_eq!(sum(&modifiers[..1]), -20);
+        let percent = |amount, p1| AuraAmount {
+            kind: A_MOD_COMBAT,
+            parameter: COMBAT_ATTACK_POWER_PCT.into(),
+            amount,
+            stacks: 1,
+            p1,
+        };
+        let bonuses = [percent(10, 1), percent(25, 1), percent(20, 0)];
+        assert_eq!(
+            compound_regen_rate(
+                applied_modifiers(bonuses.into_iter(), |a| *a).map(AuraAmount::total)
+            ),
+            1.5
+        );
+    }
 
     #[test]
     fn concealment_needs_a_stealth_aura_and_counts_stacked_skill_bonuses() {
