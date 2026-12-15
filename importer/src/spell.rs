@@ -1,8 +1,8 @@
+#[path = "spell_groups.rs"]
+mod groups;
 #[cfg(test)]
 #[path = "spell_player_paths.rs"]
 mod player_paths;
-#[path = "spell_groups.rs"]
-mod groups;
 
 use std::collections::BTreeMap;
 
@@ -1764,7 +1764,10 @@ fn resolve_effect_kind(
         aura == AuraMod::ModPowerRegen && s.effect_misc_value[i] == u32::from(power_type::RAGE);
     let (kind, (p0, p0_kind)) = if is_aura_effect(effect_id) || s.effect_aura[i] != 0 {
         // Aura::HandleDummy installs a flat modifier on the mage's ward family.
-        let k = if aura == AuraMod::Dummy && ward_modifier_mask(s.id, i).is_some() {
+        let k = if s.effect_aura[i] == 192 && s.effect_trigger_spell[i] != 0 {
+            // vmangos adds AuraAuraSpell after the last client AuraMod.
+            A_FLAG
+        } else if aura == AuraMod::Dummy && ward_modifier_mask(s.id, i).is_some() {
             A_SPELLMOD_FLAT
         } else if aura == AuraMod::ModShapeshift
             && crate::spell_form::imports_shapeshift(s.effect_misc_value[i])
@@ -1812,7 +1815,9 @@ fn resolve_effect_kind(
                 .entry(format!("{} ({aura:?})", s.effect_aura[i]))
                 .or_default() += 1;
         }
-        let params = if k == A_SPELLMOD_FLAT && aura == AuraMod::Dummy {
+        let params = if k == A_FLAG && s.effect_aura[i] == 192 {
+            (s.effect_trigger_spell[i] as i32, P_SPELL_ID)
+        } else if k == A_SPELLMOD_FLAT && aura == AuraMod::Dummy {
             (SPELLMOD_OP_RESIST_MISS_CHANCE, P_SPELLMOD_OP)
         } else {
             resolve_aura_params(k, aura, s.effect_misc_value[i])
@@ -3275,6 +3280,17 @@ pub(crate) mod tests {
                 (E_ENCHANT_HELD_ITEM, enchant, P_ENCHANT_ID, 0, target)
             );
         }
+    }
+
+    #[test]
+    fn linked_auras_keep_the_child_and_split_damage_keeps_the_school_mask() {
+        let child = temporary_enchantment_effect("UPDATE spell_template SET entry=22812,effect1=6,effectApplyAuraName1=192,effectTriggerSpell1=22839,effectImplicitTargetA1=1,effect2=0");
+        assert_eq!((child.kind, child.p0, child.p1), (A_FLAG, 22839, 192));
+        let split = equip_review_effect(25228, 81, 29, 127, (119, 1, 0));
+        assert_eq!(
+            (split.kind, split.p0, split.p1, split.base_points),
+            (A_FLAG, 127, 81, 30)
+        );
     }
 
     fn temporary_enchantment_effect(update: &str) -> GameSpellEffect {

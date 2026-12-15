@@ -2295,6 +2295,9 @@ fn place_aura_with_dr(
     }
     if e.kind == lyracore_shared::spell::taxonomy::A_FLAG {
         crate::spell::scripted_aura::applied(ctx, hdr.spell_id, caster_guid, target_guid);
+        if e.p1 == 192 && e.p0 > 0 && !crate::spell::has_aura(ctx, target_guid, e.p0 as u32) {
+            crate::spell::apply_spell_auras(ctx, e.p0 as u32, target_guid, level, 1);
+        }
     }
     if e.effect_index == 0 {
         crate::spell::scripted_aura::linked_on_land(ctx, hdr, e, caster_guid, target_guid, points);

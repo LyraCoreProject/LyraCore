@@ -179,6 +179,7 @@ pub fn aura_mod_to_kind(aura: AuraMod) -> u8 {
         | ModHealingDonePercent
         | ModAttackerSpellCritChance
         | ReflectSpells
+        | SplitDamagePct
         | SpellMagnet
         | Dummy
         | BindSight
