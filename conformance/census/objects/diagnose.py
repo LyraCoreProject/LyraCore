@@ -112,11 +112,37 @@ def stage(run, sha):
     start = src.index('    if id == "census_object_21042" {')
     end = src.index("\n    }", start) + 6
     src = src[:start] + CAPTURE + src[end:]
-    needle = "    let observations = runner::run_on(golden.scenario(), &mut transport)?;"
-    assert src.count(needle) == 1
-    chairs = [key for key in keys if measure.cases[int(key.split("_")[-1])]["recipe"] == "chair"]
-    pattern = " | ".join(map(json.dumps, chairs))
-    test.write_text(src.replace(needle, f"    if matches!(id, {pattern}) {{ transport.send(0xfc, &[])? }}\n" + needle))
+    # Cinematic completion explores the current cell. Install the seat terrain
+    # afterwards to preserve the discovery on sitting.
+    start = src.index('            let mut cells = BTreeSet::new();', src.index('statement == "seat-terrain"'))
+    end = src.index('        } else {', start)
+    terrain = src[start:end]
+    src = src[:start] + "            continue;\n" + src[end:]
+    verify = """
+    let players = shard.query_rows("SELECT cinematic_active FROM game_native_player");
+    ensure!(
+        players.len() == player_count && players.iter().all(|row| row["cinematic_active"] == "false"),
+        "cinematic setup failed for {id}: {players:?}"
+    );
+"""
+    single = "    let observations = runner::run_on(golden.scenario(), &mut transport)?;"
+    multi = "    let observations = runner::run_multi_on(golden.scenario(), &mut transport)?;"
+    assert src.count(single) == 1 and multi in src
+    setup = """
+    transport.send(0xfc, &[])?;
+    let player_count = 1;
+""" + verify + """
+    let seed = core_root().join("census-input").join(format!("{id}.sql"));
+    if std::fs::read_to_string(seed)?.lines().any(|line| line == "seat-terrain") {
+""" + terrain + "    }\n"
+    group = """
+    let actors = transport.character_guids();
+    let player_count = actors.len();
+    for actor in actors.keys() {
+        wire_client::runner::MultiTransport::send(&mut transport, actor, 0xfc, &[])?;
+    }
+""" + verify
+    test.write_text(src.replace(single, setup + single).replace(multi, group + multi, 1))
     remote = run / "bin/argus-tier1.remote.sh"
     subprocess.run(["bash", "-n", remote], check=True)
     assert remote.read_text().count("with-build-slot") >= 2
