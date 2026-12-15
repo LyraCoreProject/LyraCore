@@ -4,6 +4,8 @@ This replay uses commit `bc966a53a535e0057108069ecff39aed8a6cd3d0`, its importer
 
 ## Spells
 
+The [subsequent input audit](../packs/README.md) qualifies the diagnostic causes on 23, 30, 31, 45, 59 and 99. The [movement audit](../packs/opening.md) qualifies the speed protocol findings. These updates leave the observed comparator totals intact.
+
 **Report 22/98 as comparator clean.** The [audit of the other 35](review-35.md) separates frozen permissions from later judgments. The [packet excerpts](packets/README.md) cover all 41 other draws.
 
 The [98 staged draws](spells.tsv) exclude 14 and 24. Draw 32 remains ineligible for the party action. Counts below overlap.
