@@ -1340,26 +1340,30 @@ pub(crate) fn character_killed(ctx: &ReducerContext, victim_guid: u64, killer_gu
             body.update(ctx);
         }
     }
-    // Release dismisses a living pet. Remember its durable identity before that happens.
-    let pet_id = crate::creatures::hunter_pet_for_owner(ctx, victim_guid)
-        .filter(|pet| {
-            pet.presence == PetPresence::Out.code() || pet.presence == PetPresence::Dead.code()
-        })
-        .map_or(0, |pet| pet.pet_id);
-    let (entry, spell) = crate::creatures::pet_of(ctx, victim_guid)
-        .and_then(|pet| {
-            let kind = ctx.db.game_live_pet_kind().pet_guid().find(pet.guid)?;
-            (kind.hunter_pet_id == 0 && kind.creating_spell != 0)
-                .then_some((pet.entry, kind.creating_spell))
-        })
-        .unwrap_or_default();
+    if !redemption {
+        score(ctx, victim_guid, |row| row.deaths += 1);
+    }
+}
+
+/// Player::AutoReSummonPet needs the identity from before RemovePet(PET_SAVE_REAGENTS).
+/// An earlier manual dismissal must not be mistaken for dismissal on death.
+pub(crate) fn remember_spirit_heal_pet(ctx: &ReducerContext, victim_guid: u64) {
     score(ctx, victim_guid, |row| {
+        let pet_id = crate::creatures::hunter_pet_for_owner(ctx, victim_guid)
+            .filter(|pet| {
+                pet.presence == PetPresence::Out.code() || pet.presence == PetPresence::Dead.code()
+            })
+            .map_or(0, |pet| pet.pet_id);
+        let (entry, spell) = crate::creatures::pet_of(ctx, victim_guid)
+            .and_then(|pet| {
+                let kind = ctx.db.game_live_pet_kind().pet_guid().find(pet.guid)?;
+                (kind.hunter_pet_id == 0 && kind.creating_spell != 0)
+                    .then_some((pet.entry, kind.creating_spell))
+            })
+            .unwrap_or_default();
         row.spirit_heal_pet_id = pet_id;
         row.spirit_heal_entry = entry;
         row.spirit_heal_spell = spell;
-        if !redemption {
-            row.deaths += 1;
-        }
     });
 }
 
