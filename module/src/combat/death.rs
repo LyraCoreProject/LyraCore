@@ -757,6 +757,7 @@ fn kill_character(
             victim_is_player: true,
         },
     );
+    crate::spell::interrupt_casts_on_life_change(ctx, &victim);
     crate::battleground::character_killed(ctx, victim_guid, killer);
     crate::creatures::finish_death_dispatch(ctx, victim_guid, killer);
     true
