@@ -2786,3 +2786,27 @@ rung = "durable_module"
 path = "module/tests/party_area_auras.rs"
 function = "soul_link_transfers_a_percentage_to_the_caster"
 rung = "durable_module"
+
+[[known_gaps]]
+description = "Aura 81 (1 spell). The Argus fixture recorded no damage on the master. World IDs 25228."
+path = "module/src/spell/cast/targeting.rs"
+symbol = "apply_effect"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellAuras.cpp"
+
+[[known_gaps]]
+description = "Aura 112 (5 spells). The frozen target took a normal hit on Argus. World IDs 11170, 12982, 12983, 12984, 12985."
+path = "module/src/spell/cast/targeting.rs"
+symbol = "apply_effect"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellAuras.cpp"
+
+[[known_gaps]]
+description = "Aura 150 (8 spells). Argus failed the baseline shield value before applying this aura. World IDs 16253, 16298, 16299, 16300, 16301, 20148, 20149, 20150."
+path = "module/src/spell/cast/targeting.rs"
+symbol = "apply_effect"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellAuras.cpp"
+
+[[known_gaps]]
+description = "Aura 179 (1 spell). Both stack checks passed but the combined Frost critical strike test still fails on Argus. World IDs 12579."
+path = "module/src/spell/cast/targeting.rs"
+symbol = "apply_effect"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellAuras.cpp"
