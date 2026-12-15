@@ -551,6 +551,7 @@ fn operator_creature_fields(node: &Standalone) -> serde_json::Value {
                 "extra_flags",
                 "xp_multiplier",
                 "leash_range",
+                "movement_type",
             ]
             .contains(&column.as_str())
         })

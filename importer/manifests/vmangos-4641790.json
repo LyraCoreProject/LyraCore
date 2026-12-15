@@ -1471,6 +1471,7 @@
           "loot_id",
           "mechanic_immune_mask",
           "mount_display_id",
+          "movement_type",
           "nature_res",
           "npc_flags",
           "patch",

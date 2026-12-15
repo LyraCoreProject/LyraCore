@@ -701,6 +701,12 @@ fn with_template_behavior(
     }
     let static_flags = row.number::<u32>("static_flags1")?;
     let mut loaded = loaded;
+    if row.has_column("movement_type") {
+        let movement = row.number::<u8>("movement_type")?;
+        if (1..=3).contains(&movement) {
+            loaded = loaded.with("movement_type", movement);
+        }
+    }
     let leash = row.number::<f32>("leash_range")?;
     if leash.is_finite() && leash > 0. {
         loaded = loaded.with("leash_range", leash);

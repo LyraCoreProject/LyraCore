@@ -53,6 +53,7 @@ fn fields(shard: &Standalone) -> Value {
                     "extra_flags",
                     "xp_multiplier",
                     "leash_range",
+                    "movement_type",
                 ]
                 .contains(&key.as_str())
             })
