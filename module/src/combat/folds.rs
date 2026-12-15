@@ -1003,22 +1003,62 @@ pub(crate) fn roll_swing(
         ctx,
         attacker,
         target,
-        AttackType::Melee,
-        range,
+        MeleeRange::Main(range),
         strike,
         target_faces_attacker,
     )
 }
 
-pub(crate) fn roll_swing_with_range(
+#[derive(Clone, Copy)]
+pub(super) enum MeleeRange {
+    Main((u32, u32)),
+    Off([f32; 2]),
+}
+
+impl MeleeRange {
+    fn sample(self, weapon: u32, block: u32) -> u32 {
+        match self {
+            Self::Main((min, max)) => min + weapon % (max - min + 1),
+            Self::Off([a, b]) => {
+                // Unit.cpp:2288-2330,1364-1367: frand on the offhand sheet range,
+                // then rand_dither. White swings never use the partial-block draw.
+                let min = a.min(b).max(0.0);
+                let max = if a.max(b) <= 0.0 { 5.0 } else { a.max(b) };
+                let damage = min + (max - min) * (weapon as f32 / u32::MAX as f32);
+                (f64::from(damage) + f64::from(block) / 10_000.0).floor() as u32
+            }
+        }
+    }
+}
+
+#[test]
+fn offhand_rolls_keep_fractional_damage_until_the_hit() {
+    let range = MeleeRange::Off([3.25, 4.75]);
+    assert_eq!(range.sample(0, 0), 3);
+    assert_eq!(range.sample(u32::MAX, 9999), 5);
+    assert_eq!(range.sample(u32::MAX / 2, 0), 4);
+    for (draw, expected) in [(0, 32_500), (u32::MAX, 47_500)] {
+        assert_eq!(
+            (0..10_000)
+                .map(|round| range.sample(draw, round))
+                .sum::<u32>(),
+            expected
+        );
+    }
+}
+
+pub(super) fn roll_swing_with_range(
     ctx: &ReducerContext,
     attacker: &WorldEntity,
     target: &WorldEntity,
-    attack_type: AttackType,
-    range: (u32, u32),
+    range: MeleeRange,
     strike: Option<QueuedStrike>,
     target_faces_attacker: bool,
 ) -> SwingRoll {
+    let attack_type = match range {
+        MeleeRange::Main(_) => AttackType::Melee,
+        MeleeRange::Off(_) => AttackType::OffHand,
+    };
     // vmangos RollMeleeOutcomeAgainst and SpellHitResult answer evade before any other outcome.
     if crate::creatures::eventai::movement::evading(ctx, target.guid) {
         return SwingRoll::zero(AttackOutcome::Evade);
@@ -1127,11 +1167,11 @@ fn resolve_swing(
     outcome: AttackOutcome,
     partial_block_bp: u32,
     rolls: SwingRolls,
-    (min, max): (u32, u32),
+    range: MeleeRange,
     strike: Option<QueuedStrikeDamage>,
     defender: Defender,
 ) -> SwingRoll {
-    let weapon = min + rolls.weapon % (max - min + 1);
+    let weapon = range.sample(rolls.weapon, rolls.block);
     let base = strike.map_or_else(
         || defender.versus.apply(weapon),
         |strike| {
@@ -1523,7 +1563,7 @@ mod queued_strike_tests {
             outcome,
             partial_block_bp,
             rolls,
-            range,
+            super::MeleeRange::Main(range),
             strike,
             super::Defender {
                 versus: crate::spell::bonuses::CreatureBonus::NONE,
@@ -1561,7 +1601,7 @@ mod queued_strike_tests {
                     glancing: 1.0,
                     block: 0,
                 },
-                (100, 110),
+                super::MeleeRange::Main((100, 110)),
                 strike,
                 super::Defender {
                     versus: crate::spell::bonuses::CreatureBonus::NONE,
@@ -1608,7 +1648,7 @@ mod queued_strike_tests {
                 outcome,
                 0,
                 rolls(0),
-                (base, base),
+                super::MeleeRange::Main((base, base)),
                 strike,
                 super::Defender {
                     versus: crate::spell::bonuses::CreatureBonus::NONE,

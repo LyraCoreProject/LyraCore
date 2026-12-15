@@ -226,14 +226,13 @@ fn resolve_offhand_swing(
     let melee = ctx.db.game_melee_attack();
     crate::pvp::harmed(ctx, attacker, target);
 
-    let range = offhand_swing_range(ctx, attacker, weapon);
-    crate::conformance_rolls::observe_offhand_range(ctx, range);
-    let roll = roll_swing_with_range(
+    let range = offhand_damage(ctx, attacker, weapon);
+    crate::conformance_rolls::observe_offhand_range(ctx, integer_bounds(range));
+    let roll = super::folds::roll_swing_with_range(
         ctx,
         attacker,
         target,
-        AttackType::OffHand,
-        range,
+        super::folds::MeleeRange::Off(range),
         None,
         target_faces_attacker,
     );
@@ -347,26 +346,30 @@ fn resolve_offhand_swing(
     }
 }
 
+pub(crate) fn offhand_damage(
+    ctx: &ReducerContext,
+    attacker: &WorldEntity,
+    weapon: (u32, u32, u32),
+) -> [f32; 2] {
+    if !attacker.is_player() {
+        let (min, max) = swing_range_ctx(ctx, attacker);
+        return [min, max].map(|base| base as f32 * 0.5);
+    }
+    super::tables::offhand_range(weapon, melee_attack_power(ctx, attacker), |base| {
+        crate::spell::bonuses::weapon_damage(ctx, attacker, crate::items::equip_slot::OFFHAND, base)
+    })
+}
+
+fn integer_bounds([min, max]: [f32; 2]) -> (u32, u32) {
+    (min as u32, max.ceil() as u32)
+}
+
 pub(crate) fn offhand_swing_range(
     ctx: &ReducerContext,
     attacker: &WorldEntity,
-    (dmin, dmax, delay): (u32, u32, u32),
+    weapon: (u32, u32, u32),
 ) -> (u32, u32) {
-    if !attacker.is_player() {
-        let (min, max) = swing_range_ctx(ctx, attacker);
-        return apply_offhand_penalty(min, max);
-    }
-    let ap = melee_attack_power(ctx, attacker);
-    let (raw_min, raw_max) = weapon_swing_range_ap(ap, dmin, dmax, delay);
-    let apply = |base| {
-        crate::spell::bonuses::weapon_damage(
-            ctx,
-            attacker,
-            crate::items::equip_slot::OFFHAND,
-            base as f32,
-        ) as u32
-    };
-    apply_offhand_penalty(apply(raw_min), apply(raw_max))
+    integer_bounds(offhand_damage(ctx, attacker, weapon))
 }
 
 // The longest wait a swing check stores; a slower hand is checked again when it passes.

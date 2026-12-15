@@ -590,10 +590,10 @@ pub(super) fn character_owner_values(
         codec::resistance_fields(&crate::modifiers::resistance_values(ctx, unit, &auras));
     codec::set_sheet_stats(&mut sheet, &super::view::sheet_stats(unit));
     if let Some(weapon) = crate::combat::equipped_offhand_weapon_damage(ctx, unit.guid) {
-        let (min, max) = crate::combat::swing::offhand_swing_range(ctx, unit, weapon);
+        let [min, max] = crate::combat::swing::offhand_damage(ctx, unit, weapon);
         sheet
-            .set_f32(UNIT_MINOFFHANDDAMAGE, min as f32)
-            .set_f32(UNIT_MAXOFFHANDDAMAGE, max as f32);
+            .set_f32(UNIT_MINOFFHANDDAMAGE, min)
+            .set_f32(UNIT_MAXOFFHANDDAMAGE, max);
     }
     if let Some(base) = ctx
         .db
