@@ -1606,6 +1606,7 @@ const MOD_STALKED: i32 = 68;
 const AURA_FEIGN_DEATH: i32 = 66;
 const AURA_MOD_UNATTACKABLE: i32 = 93;
 const AURA_PERIODIC_ENERGIZE: i32 = 24;
+pub(super) const AURA_MOD_POWER_REGEN: i32 = 85;
 const AURA_PERIODIC_LEECH: i32 = 53;
 const AURA_TRANSFORM: i32 = 56;
 
@@ -1633,7 +1634,9 @@ fn source_effect(kind: u8, p1: i32) -> Option<i32> {
 pub(super) fn source_aura(kind: u8, p1: i32) -> Option<i32> {
     match kind {
         A_CONTROL | A_FLAG | A_IMMUNITY => Some(p1 & SOURCE_AURA_MASK),
-        A_PERIODIC_ENERGIZE if p1 == AURA_PERIODIC_ENERGIZE => Some(p1),
+        A_PERIODIC_ENERGIZE if matches!(p1, AURA_PERIODIC_ENERGIZE | AURA_MOD_POWER_REGEN) => {
+            Some(p1)
+        }
         A_PERIODIC_HEAL if p1 == lyracore_shared::spell::taxonomy::PERIODIC_PERCENT_OF_MAX => {
             Some(AURA_OBS_MOD_HEALTH)
         }

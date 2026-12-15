@@ -881,8 +881,13 @@ impl PausedAura {
         aura.expires_at = shifted(expiry);
         aura.applied_at = shifted(aura.applied_at.to_micros_since_unix_epoch());
         if self.next_tick_micros > 0 {
-            aura.next_tick_micros =
-                super::cast::first_tick_micros(aura.spell_id, login, aura.period_ms);
+            aura.next_tick_micros = super::cast::first_tick_micros(
+                aura.spell_id,
+                aura.eff_kind,
+                aura.eff_p1,
+                login,
+                aura.period_ms,
+            );
         }
         aura.expires_at > now
     }

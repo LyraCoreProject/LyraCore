@@ -347,8 +347,13 @@ fn restored(
         }
     }
     if aura.next_tick_micros != 0 {
-        aura.next_tick_micros =
-            crate::spell::cast::first_tick_micros(aura.spell_id, now, aura.period_ms);
+        aura.next_tick_micros = crate::spell::cast::first_tick_micros(
+            aura.spell_id,
+            aura.eff_kind,
+            aura.eff_p1,
+            now,
+            aura.period_ms,
+        );
     }
     if aura.caster_guid == aura.target_guid {
         aura.caster_guid = pet_guid;

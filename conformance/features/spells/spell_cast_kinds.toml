@@ -2923,3 +2923,8 @@ rung = "durable_module"
 path = "module/tests/native_conformance.rs"
 function = "cancelling_stealth_clears_both_visibility_flags_and_the_vanish_buff"
 rung = "durable_module"
+
+[[tests]]
+path = "module/tests/character_regeneration.rs"
+function = "anger_management_waits_five_seconds_then_ticks_every_three"
+rung = "durable_module"

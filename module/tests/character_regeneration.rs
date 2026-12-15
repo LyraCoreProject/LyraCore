@@ -259,3 +259,32 @@ fn interrupt_regen_holds_expired_combat_until_the_aura_ends() {
     shard.assert_call("debug_advance_roll_batch", &["80"]);
     assert!(!in_combat());
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn anger_management_waits_five_seconds_then_ticks_every_three() {
+    let shard = login("anger-management", 1, 100_000, 0);
+    self_aura(
+        &shard,
+        RAGE_REGEN,
+        A_PERIODIC_ENERGIZE,
+        9,
+        3000,
+        (1, P_POWER_TYPE),
+    );
+    shard.assert_sql(&format!(
+        "UPDATE game_spell_effect SET p_1 = 85 WHERE spell_id = {RAGE_REGEN}"
+    ));
+    cast(&shard, RAGE_REGEN);
+    let next = || {
+        shard.query_rows(&format!(
+            "SELECT next_tick_micros FROM game_aura WHERE spell_id = {RAGE_REGEN}"
+        ))[0]["next_tick_micros"]
+            .parse::<i64>()
+            .unwrap()
+    };
+    assert_eq!(next(), 1_800_000_005_000_000);
+    shard.assert_call("debug_advance_roll_batch", &["101"]);
+    assert_eq!(next(), 1_800_000_008_000_000);
+    assert_eq!(power(&shard), 9);
+}

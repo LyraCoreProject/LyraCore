@@ -183,6 +183,10 @@ pub(crate) fn repair_cast_auras(ctx: &ReducerContext) {
             (A_PERIODIC_DAMAGE, _) => super::scheduler::progressive_ticks(&header),
             _ => 0,
         };
+        aura.eff_kind = effect.kind;
+        aura.eff_p0 = effect.p0;
+        aura.eff_p0_kind = effect.p0_kind;
+        aura.eff_p1 = p1;
         if aura.period_ms != period_ms {
             let paused = ctx.db.game_paused_aura();
             let mut saved = paused.aura_id().find(aura.id);
@@ -191,10 +195,6 @@ pub(crate) fn repair_cast_auras(ctx: &ReducerContext) {
                 paused.aura_id().update(row);
             }
         }
-        aura.eff_kind = effect.kind;
-        aura.eff_p0 = effect.p0;
-        aura.eff_p0_kind = effect.p0_kind;
-        aura.eff_p1 = p1;
         aura.modifier_mask_high = effect.modifier_mask_high;
         aura.enters_combat = effect.enters_combat;
         let target = aura.target_guid;
@@ -214,8 +214,13 @@ pub(super) fn repair_tick(
     now: spacetimedb::Timestamp,
 ) {
     aura.period_ms = period_ms;
-    let tick =
-        super::cast::first_tick_micros(aura.spell_id, now.to_micros_since_unix_epoch(), period_ms);
+    let tick = super::cast::first_tick_micros(
+        aura.spell_id,
+        aura.eff_kind,
+        aura.eff_p1,
+        now.to_micros_since_unix_epoch(),
+        period_ms,
+    );
     if let Some(saved) = saved {
         saved.next_tick_micros = tick;
         aura.next_tick_micros = 0;

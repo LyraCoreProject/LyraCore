@@ -2083,9 +2083,12 @@ fn immediate_periodic(spell_id: u32) -> bool {
     )
 }
 
-pub(crate) fn first_tick_micros(spell_id: u32, now: i64, period_ms: u32) -> i64 {
+pub(crate) fn first_tick_micros(spell_id: u32, kind: u8, p1: i32, now: i64, period_ms: u32) -> i64 {
     if period_ms == 0 {
         0
+    } else if kind == A_PERIODIC_ENERGIZE && p1 == crate::spell::control::AURA_MOD_POWER_REGEN {
+        // HandleModPowerRegen sets this independently of the repeating period.
+        now.saturating_add(5_000_000)
     } else if immediate_periodic(spell_id) {
         now.max(1) // zero is reserved for auras without a timer
     } else {
@@ -2165,8 +2168,13 @@ fn place_aura_with_dr(
     } else {
         crate::spell::spell_modifier::activation_time(ctx, caster_guid, hdr, e.period_ms)
     };
-    let next_tick_micros =
-        first_tick_micros(hdr.spell_id, now.to_micros_since_unix_epoch(), period_ms);
+    let next_tick_micros = first_tick_micros(
+        hdr.spell_id,
+        e.kind,
+        e.p1,
+        now.to_micros_since_unix_epoch(),
+        period_ms,
+    );
 
     // Recasting the same mount must preserve sibling effects from this cast.
     if e.kind == A_MOUNTED
@@ -4889,10 +4897,10 @@ mod effect_handler_tests {
     #[test]
     fn immolation_trap_is_due_on_the_first_pass_in_every_rank() {
         for id in [13797, 14298, 14299, 14300, 14301] {
-            assert_eq!(super::first_tick_micros(id, 5000, 3000), 5000);
-            assert_eq!(super::first_tick_micros(id, 5000, 0), 0);
+            assert_eq!(super::first_tick_micros(id, 0, 0, 5000, 3000), 5000);
+            assert_eq!(super::first_tick_micros(id, 0, 0, 5000, 0), 0);
         }
-        assert_eq!(super::first_tick_micros(14302, 5000, 3000), 3_005_000);
+        assert_eq!(super::first_tick_micros(14302, 0, 0, 5000, 3000), 3_005_000);
     }
 
     #[test]
