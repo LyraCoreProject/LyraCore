@@ -1,6 +1,6 @@
 # First-comparison ledger
 
-The [protocol](../RULES.md) and draw order are frozen at `234716fdd`. The [spell score](spells/README.md) covers all 100 draws. Creature rows remain provisional until their table is complete.
+The [protocol](../RULES.md) and draw order are frozen at `234716fdd`. The [spell score](spells/README.md) covers all 100 draws. The [two creature scores](creatures/README.md) cover all 100 draws.
 
 The [mismatch list](../mismatches.md) groups confirmed differences by cause. The spell [evidence table](spells/evidence.tsv) preserves identifiers for private evidence without publishing packet captures. All digests use SHA-256.
 

@@ -25,11 +25,15 @@ The first diagnostic for draw 7 inherited the frozen Rogue slot override. The ne
 
 All [16 selected replays](creatures.tsv) agree with the reference on both the 18761 kill log (501) and the stopping attacker, direction, count and dead flag (324). Draw 2 has no stops on either side. Its second flight now begins 1,334 ms after arrival, above the source minimum of 800 ms.
 
-All 16 still show comparator differences. The 15 combat cases other than draw 2 report a decoder gap on 482. Combat rolls, XP, loot and movement can vary. The table retains the two spell sequences and XP amounts alongside the candidate. Two absent abilities deserve a targeted check.
+All 16 still show comparator differences. The 15 combat cases other than draw 2 report a decoder gap on 482. Combat rolls, XP, loot and movement can vary. The table retains the two spell sequences and XP amounts alongside the candidate.
 
-| Draw | Source | Reference | Diagnostic |
-| --- | --- | --- | --- |
-| 8, entry 3114 | List 31140, slot 1, 3248, 100%, initial 1–3 s, repeat 11–19 s | 306 at 280 and 1,478 ms from aggro checkpoint | Five melee swings, no 3248 |
-| 28, entry 2025 | EventAI 202501, 6016, 100%, range 0–5 yd, repeat 45–50 s | 306 and 330 at 730 and 758 ms | Five ordinary melee swings, no 6016 |
+### Opening correction
 
-Both fixtures start two yards away. Both diagnostic fights run ten seconds from aggro to finisher. Cinematic completion, visible player and zero undetectability deadline were verified. These packet observations do not distinguish a skipped ability from an internal cast refusal.
+The earlier report incorrectly called two abilities absent. The extractor skipped the opening. **Both creatures cast and swing before the first player request.** The [updated table](creatures.tsv) separates opening, later and complete spell sequences. The [opening audit](../creatures/opening.md) explains the time bounds.
+
+| Draw | Reference first and repeat | Combined build |
+| --- | --- | --- |
+| 8, entry 3114 | 3248 starts at +176 and +1377 ms, goes at +280 and +1478 ms. First swing at +776 and +775 ms. | 305 and 306 for 3248 at opening indices 29 and 30. Swing at index 32. |
+| 28, entry 2025 | 6016 starts during both openings. Go and swing at +730 and +758 ms. | Swing at opening index 29. 305 and 306 for 6016 at indices 33 and 34. |
+
+Both sides already show combat flags in the opening. The diagnostic events were delivered 0–950 ms before the aggro request. The opening decoder omitted their timestamps. Neither case proves a missing ability or a precise difference in the time combat began.
