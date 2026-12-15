@@ -99,7 +99,9 @@ pub(super) fn sheet_crit_bp(
     };
     let offset = agility_offset_bp(class);
     let agility = agility as f32 / rate * 100.0;
-    (agility + (offset + bonus + (weapon - maximum) * 4) as f32).clamp(0.0, 10_000.0) as u32
+    // Player::UpdateCritPercentage only floors the displayed chance. A guaranteed
+    // crit aura still exposes the character's skill and agility contribution.
+    (agility + (offset + bonus + (weapon - maximum) * 4) as f32).max(0.0) as u32
 }
 
 fn warrior_attack_power(strength: u32, level: u32) -> i32 {
@@ -871,6 +873,12 @@ mod tests {
         let (slow_lo, _) = weapon(23, 1, 8, 12, 2600);
         let (fast_lo, _) = weapon(23, 1, 8, 12, 1300);
         assert!(slow_lo > fast_lo);
+    }
+
+    #[test]
+    fn felstriker_preserves_weapon_skill_on_the_sheet_above_one_hundred_percent() {
+        assert_eq!(sheet_crit_bp(20, 1, 1, Some(4.0), 6, 5, 10_000), 10504);
+        assert_eq!(sheet_crit_bp(20, 1, 1, Some(4.0), 0, 5, 10_000), 10480);
     }
 
     #[test]

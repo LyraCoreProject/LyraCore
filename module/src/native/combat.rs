@@ -187,6 +187,32 @@ pub(crate) fn spell_or_damage_immune(ctx: &ReducerContext, caster: u64, target: 
     );
 }
 
+fn wound_emote(
+    target: u64,
+    outcome: u8,
+    damage: u32,
+    suppressed: impl FnOnce() -> bool,
+) -> Option<ServerOpcodeMessage> {
+    if outcome != crate::combat::AttackOutcome::Crit.wire() || damage == 0 || suppressed() {
+        return None;
+    }
+    codec::build_emote_anim(target, 34)
+        .map(|emote| ServerOpcodeMessage::SMSG_EMOTE(Box::new(emote)))
+}
+
+#[test]
+fn critical_wound_animates_the_victim_unless_suppressed() {
+    let packet = super::bounded(wound_emote(5, 1, 2, || false).unwrap());
+    assert_eq!(packet.opcode, 259);
+    assert_eq!(
+        packet.body,
+        [34u32.to_le_bytes().as_slice(), &5u64.to_le_bytes()].concat()
+    );
+    assert!(wound_emote(5, 1, 2, || true).is_none());
+    assert!(wound_emote(5, 1, 0, || false).is_none());
+    assert!(wound_emote(5, 0, 2, || false).is_none());
+}
+
 pub(crate) fn combat_event(ctx: &ReducerContext, event: &CombatEvent, swing: codec::WhiteSwing) {
     if event.ranged_spell_id != 0 {
         let ammo = (event.ammo_display_id != 0).then_some((event.ammo_display_id, 24));
@@ -218,6 +244,25 @@ pub(crate) fn combat_event(ctx: &ReducerContext, event: &CombatEvent, swing: cod
             },
         );
         super::visibility::broadcast(ctx, event.attacker_guid, packet.opcode, packet.body, false);
+        // Unit::DealMeleeDamage sends the critical wound after the attacker state.
+        let total = event
+            .damage
+            .saturating_add(swing.absorbed)
+            .saturating_add(event.resisted)
+            .saturating_add(event.blocked_amount);
+        if let Some(message) = wound_emote(event.target_guid, event.hit_info, total, || {
+            use crate::game_creature_template;
+            lyracore_shared::guid::is_unit(event.target_guid)
+                && ctx
+                    .db
+                    .game_world_entity()
+                    .guid()
+                    .find(event.target_guid)
+                    .and_then(|unit| ctx.db.game_creature_template().entry().find(unit.entry))
+                    .is_some_and(|template| template.type_flags & 8 != 0)
+        }) {
+            emit(ctx, event.target_guid, message, false);
+        }
     }
     if event.killing_blow && event.ranged_spell_id == 0 {
         emit(
@@ -243,6 +288,13 @@ pub(crate) fn combat_event(ctx: &ReducerContext, event: &CombatEvent, swing: cod
     }
 }
 
+// Keep the selected unit independent of the victim displayed during melee.
+pub(super) fn player_target(selection: u64, attack: Option<&MeleeAttack>) -> u64 {
+    attack
+        .filter(|attack| attack.ranged_spell_id == 0)
+        .map_or(selection, |attack| attack.target_guid)
+}
+
 pub(crate) fn engagement_changed(
     ctx: &ReducerContext,
     old: Option<&MeleeAttack>,
@@ -250,6 +302,17 @@ pub(crate) fn engagement_changed(
 ) {
     let stance = |row: &MeleeAttack| (row.target_guid, row.ranged_spell_id);
     if old.map(stance) != row.map(stance) {
+        if let Some(attacker) = row
+            .or(old)
+            .filter(|attack| !lyracore_shared::guid::is_unit(attack.attacker_guid))
+            .and_then(|attack| ctx.db.game_world_entity().guid().find(attack.attacker_guid))
+        {
+            let target = player_target(attacker.target_guid, row);
+            if player_target(attacker.target_guid, old) != target {
+                let (opcode, body) = codec::build_target_values(attacker.guid, target);
+                super::visibility::broadcast(ctx, attacker.guid, opcode, body, false);
+            }
+        }
         if let Some(old) = old {
             if old.ranged_spell_id != 0 {
                 emit(

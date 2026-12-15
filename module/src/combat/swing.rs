@@ -601,14 +601,14 @@ fn resolve_attack(
         }
     }
 
-    let main = clock.wait_ms(
+    let main = clock.remaining_ms(
         Hand::Main,
         atk.swing_stamp(),
         || effective_swing_time(ctx, &attacker),
         realm_ms,
     );
     let off = usable_offhand(ctx, &attacker).map(|weapon| {
-        let wait = clock.wait_ms(
+        let wait = clock.remaining_ms(
             Hand::Off,
             atk.offhand_stamp(),
             || melee_swing_interval(ctx, attacker.guid, weapon.2),
@@ -616,14 +616,15 @@ fn resolve_attack(
         );
         (weapon, wait)
     });
-    // Unit::UpdateMeleeAttackingState checks the main hand first and separates the animations.
+    // Resolve the earlier deadline first. Unit::UpdateMeleeAttackingState gives
+    // the main hand priority on ties and separates the two animations.
     const ATTACK_DISPLAY_DELAY: u32 = 200;
     let delay = HandStamp {
         last_ms: now_ms,
         interval_ms: ATTACK_DISPLAY_DELAY,
     };
-    if main == 0 {
-        if off.is_some_and(|(_, wait)| wait < ATTACK_DISPLAY_DELAY) {
+    if main <= 0 && off.is_none_or(|(_, wait)| main <= wait) {
+        if off.is_some_and(|(_, wait)| wait < i64::from(ATTACK_DISPLAY_DELAY)) {
             atk.stamp_offhand(delay);
             MeleeAttack::update(ctx, atk);
         }
@@ -635,8 +636,8 @@ fn resolve_attack(
             false,
             target_faces_attacker,
         );
-    } else if let Some((weapon, 0)) = off {
-        if main < ATTACK_DISPLAY_DELAY {
+    } else if let Some((weapon, _)) = off.filter(|(_, wait)| *wait <= 0) {
+        if main < i64::from(ATTACK_DISPLAY_DELAY) {
             atk.stamp_swing(delay);
             MeleeAttack::update(ctx, atk);
         }
@@ -733,15 +734,6 @@ fn swing_check_wait_ms(
         }
     }
     .min(MAX_SWING_CHECK_WAIT_MS)
-}
-
-/// The ms until a hand whose last swing was `last_ms` is due; 0 is a hand that never swung.
-pub(super) fn swing_wait_ms(now_ms: u32, last_ms: u32, interval_ms: u32) -> u32 {
-    if last_ms == 0 {
-        0
-    } else {
-        interval_ms.saturating_sub(now_ms.wrapping_sub(last_ms))
-    }
 }
 
 /// A Character that starts moving has its Auto Shot checked next tick; vmangos stops a wand at once.
@@ -1953,8 +1945,8 @@ pub fn ranged_impact(ctx: &ReducerContext, shot: RangedImpactSchedule) {
 #[cfg(test)]
 mod swing_check_tests {
     use super::{
-        swing_check_due, swing_check_wait_ms, swing_wait_ms, Hand, MeleeAttack, SwingClock,
-        SwingHands, MAX_SWING_CHECK_WAIT_MS,
+        swing_check_due, swing_check_wait_ms, Hand, MeleeAttack, SwingClock, SwingHands,
+        MAX_SWING_CHECK_WAIT_MS,
     };
 
     #[test]
@@ -1972,15 +1964,7 @@ mod swing_check_tests {
 
     // Each hand's interval is its delay; the main hand's is `main_ms`.
     fn wait_ms(atk: &MeleeAttack, hands: SwingHands, main_ms: u32) -> u32 {
-        let nothing_carried = SwingClock {
-            character_guid: 1,
-            main_hand_ms: 0,
-            off_hand_ms: 0,
-            ranged_ms: 0,
-            main_hand_interval_ms: 0,
-            off_hand_interval_ms: 0,
-            ranged_interval_ms: 0,
-        };
+        let nothing_carried = SwingClock::none(1);
         let interval_ms = |hand, delay_ms| match hand {
             Hand::Main => main_ms,
             Hand::Off | Hand::Ranged => delay_ms,
@@ -2090,6 +2074,18 @@ mod swing_check_tests {
 
     #[test]
     fn a_hand_waits_out_the_rest_of_its_interval_on_the_wrapping_swing_clock() {
+        let swing_wait_ms = |now_ms: u32, last_ms: u32, interval_ms: u32| {
+            let clock = SwingClock::none(1);
+            clock.wait_ms(
+                Hand::Main,
+                super::HandStamp {
+                    last_ms,
+                    interval_ms,
+                },
+                || interval_ms,
+                u64::from(now_ms) + (1u64 << 32),
+            )
+        };
         assert_eq!(swing_wait_ms(5_000, 0, 2_000), 0, "a hand that never swung");
         assert_eq!(swing_wait_ms(5_000, 4_500, 2_000), 1_500);
         assert_eq!(swing_wait_ms(5_000, 3_000, 2_000), 0);

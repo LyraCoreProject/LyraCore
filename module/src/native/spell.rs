@@ -125,7 +125,9 @@ fn casting_selection(victim: u64, target: u64, effect: u8, flags: u32) -> u64 {
 pub(super) fn visible_target(ctx: &ReducerContext, unit: &crate::WorldEntity) -> u64 {
     use crate::{game_creature_template, game_spell_effect};
     if unit.is_player() {
-        return unit.target_guid;
+        use crate::game_melee_attack;
+        let attack = ctx.db.game_melee_attack().attacker_guid().find(unit.guid);
+        return super::combat::player_target(unit.target_guid, attack.as_ref());
     }
     let current = crate::spell::pending_cast(ctx, unit.guid)
         .map(|cast| (cast.spell_id, cast.target_guid))
