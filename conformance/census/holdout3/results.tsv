@@ -1,0 +1,26 @@
+rank	quest	verdict	note
+1	5891	M	395 request text lost trailing space (483 to 482 bytes). World text, not fixture prose. Server/Packets/Quest.cpp:514
+2	1941	P	Bijection checked by creation, entry, owner, slot and history
+3	227	P	292 index 19 standing 27/27 to 28. Human 25 x 1.1 at level 28 vs 35, legal adjacent integer. Player.cpp:6351, rate unchecked
+4	4005	P	Both gameplay traces match
+5	3507	P	Bijection checked by creation, entry, owner, slot and history
+6	5929	P	Both gameplay traces match
+7	6364	P	Both gameplay traces match
+8	4116	M	Turn-in 533 then 170 for the quest object both absent. GameObject.cpp:656, Object.cpp:2359
+9	862	P	Bijection checked by creation, entry, owner, slot and history
+10	8495	M	Reward 358 interleaved with 170 removals. Both references 170 170 358 358 401, Core 170 358 170 358 401. Player.cpp:13088-13120
+11	8527	M	Reward 358 interleaved with 170 removals. Both references 170 170 358 358 401, Core 170 358 170 358 401. Player.cpp:13088-13120
+12	8256	P	Both gameplay traces match
+13	3639	M	490 duration 1209600 on both sides, item 169 field 15 expected 1209600 then ticks, absent. Item.cpp:228,256
+14	1421	P	Both gameplay traces match
+15	1513	M	Item cast 306 hits only the gameobject in both references, Core adds caster before object. Before random combat. Spell.cpp:4625-4649
+16	549	M	First lethal hit 316/323 sent at launch 200 ms before 592 instead of at impact (0 ms gap both references). Involved victim starts moving before impact. Spell.cpp:1208,1673,1418
+17	524	P	Both gameplay traces match
+18	4975	M	Script emote 259 before credit 408 reversed after 306. ScriptCommands.cpp:118, Player.cpp:13858
+19	8725	P	Bijection checked by creation, entry, owner, slot and history
+20	1819	M	Lethal hit 316/323 sent 200 ms before 592 instead of together, extra victim chase and stop 221 before death. Spell.cpp:1208,1673,1418
+21	2381	M	World text loses trailing space on 395 (81 to 80 bytes) and 397 (215 to 214 bytes). Server/Packets/Quest.cpp:432,514
+22	8238	P	292 index 51 adjacent 27/28 for human base 25 x 1.1. Player.cpp:6351, rate unchecked
+23	3382	M	After four kills 169 next five wave actors absent through full next wave checkpoint. Both references reach nine, Core stays at four, no credit or reward. ScriptCommands.cpp:404-449
+24	8857	M	490 duration 7200, item 169 field 15 expected 7200 and countdown, absent. Item.cpp:228,256
+25	2855	P	Bijection checked by creation, entry, owner, slot and history
