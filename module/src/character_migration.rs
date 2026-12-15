@@ -1387,6 +1387,7 @@ impl Arrival<'_> {
             PlayerSkill::insert(
                 self.ctx,
                 PlayerSkill {
+                    step: 0,
                     id: 0,
                     character_guid: self.guid,
                     owner_identity: crate::tables::RETIRED_OWNER_IDENTITY,
