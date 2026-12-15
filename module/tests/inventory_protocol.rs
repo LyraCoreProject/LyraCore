@@ -3,6 +3,7 @@ mod support;
 use lyracore_package_delta::fixture_ids::{
     FIXTURE_BLADE, FIXTURE_JERKY, FIXTURE_REINS, SCENARIO_QUESTGIVER_ENTRY,
 };
+use lyracore_shared::constants::unit_flags::IN_COMBAT;
 use lyracore_shared::trade::{decode_offer, event_kind};
 use support::{number, poll_until, Standalone};
 
@@ -354,7 +355,11 @@ fn armor_stays_on_in_combat_and_a_shield_comes_off() {
     shard.assert_call("debug_grant_item", &["1", &SHIELD.to_string(), "1"]);
     shard.assert_call("gw_move_item", &[ACTOR, "23", "4"]);
     shard.assert_call("gw_move_item", &[ACTOR, "24", "16"]);
-    shard.assert_sql("UPDATE game_world_entity SET combat_active = true WHERE guid = 1");
+    // Entity updates derive combat_active from the unit flags between calls.
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET unit_flags = {IN_COMBAT}, combat_active = true, \
+         combat_until_ms = 4000000000000 WHERE guid = 1"
+    ));
 
     assert_refused(
         &shard,
