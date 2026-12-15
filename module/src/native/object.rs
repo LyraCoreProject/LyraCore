@@ -28,6 +28,14 @@ pub(crate) fn client_id(ctx: &ReducerContext, guid: u64) -> u64 {
         .map_or(guid, |go| crate::gameobject::script::client_id(ctx, &go))
 }
 
+pub(super) fn quest_activation_entry(view: &codec::GameObjectView) -> Option<u32> {
+    matches!(
+        view.type_id,
+        go_type::CHEST | go_type::GOOBER | go_type::QUESTGIVER
+    )
+    .then_some(view.template_entry)
+}
+
 // LootTemplate::HasQuestDropForPlayer checks ordinary and grouped items too.
 // World import resolves reference rows into the chest's loot table.
 pub(super) fn quest_active(ctx: &ReducerContext, viewer: u64, entry: u32) -> bool {

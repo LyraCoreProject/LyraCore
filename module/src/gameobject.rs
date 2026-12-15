@@ -1797,6 +1797,7 @@ fn despawn_chest(ctx: &ReducerContext, mut chest: GameObject, template: &GameObj
         hide(ctx, chest);
         return;
     }
+    deactivation_visuals(ctx, &chest, template);
     crate::loot::reap_corpse_loot_family(ctx, chest.guid);
     close_loot_windows(ctx, chest.guid);
     let delay = placement_delay(
@@ -1976,10 +1977,41 @@ fn clear_activation(ctx: &ReducerContext, object: &mut GameObject, kind: u8) {
     }
 }
 
-fn reset_activation(ctx: &ReducerContext, mut object: GameObject, template: &GameObjectTemplate) {
-    if object.animation_progress != 0 || template.data1 & go_activation::CONSUMABLE != 0 {
-        crate::native::object::despawn_anim(ctx, object.guid);
+// GameObject::Update, GO_JUST_DEACTIVATED. NO_DESPAWN added at load is
+// not a template flag. Instances retain only the two mutable lock bits.
+fn deactivation_visuals(ctx: &ReducerContext, object: &GameObject, template: &GameObjectTemplate) {
+    if object.animation_progress == 0 {
+        let consumable = match template.type_id {
+            go_type::GOOBER => template.data1 & go_activation::CONSUMABLE != 0,
+            go_type::CHEST => ctx
+                .db
+                .game_gameobject_query()
+                .entry()
+                .find(template.entry)
+                .is_some_and(|q| q.data.get(3).is_some_and(|&word| word != 0)),
+            _ => false,
+        };
+        if !consumable {
+            return;
+        }
     }
+    crate::native::object::despawn_anim(ctx, object.guid);
+    if matches!(
+        template.type_id,
+        go_type::DOOR | go_type::BUTTON | go_type::GOOBER
+    ) {
+        let mut flags = template.flags;
+        if crate::instance::is_instanceable(ctx, object.map_id) {
+            const LOCK_OR_NO_INTERACT: u32 = 0x02 | 0x10;
+            let current = script::flags(ctx, object.guid, flags);
+            flags = (flags & !LOCK_OR_NO_INTERACT) | (current & LOCK_OR_NO_INTERACT);
+        }
+        script::store_flags(ctx, object.guid, flags);
+    }
+}
+
+fn reset_activation(ctx: &ReducerContext, mut object: GameObject, template: &GameObjectTemplate) {
+    deactivation_visuals(ctx, &object, template);
     clear_activation(ctx, &mut object, template.type_id);
     object.respawn_at_micros = 0;
     if summoned_only(ctx, &object) {
@@ -2394,12 +2426,9 @@ pub(crate) fn deactivate_from_script(ctx: &ReducerContext, mut object: GameObjec
         let _ = remove_from_script(ctx, &object);
         return;
     }
-    if object.animation_progress != 0
-        || template.as_ref().is_some_and(|t| {
-            matches!(t.type_id, go_type::DOOR | go_type::BUTTON | go_type::GOOBER)
-                && t.data1 & go_activation::DESPAWN != 0
-        })
-    {
+    if let Some(template) = &template {
+        deactivation_visuals(ctx, &object, template);
+    } else if object.animation_progress != 0 {
         crate::native::object::despawn_anim(ctx, object.guid);
     }
     finish_despawn(ctx, object, seconds, template, false);

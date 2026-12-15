@@ -332,13 +332,22 @@ pub(crate) fn close_source(ctx: &ReducerContext, source: u64) {
 fn release(ctx: &ReducerContext, connection: ConnectionId, guid: u64, current: u64) {
     open(ctx, connection, 0);
     let client = super::object::client_id(ctx, current);
-    release_source(ctx, guid, current);
-    super::send_to_character(
-        ctx,
-        guid,
-        release_response(client),
-        super::EncodeFailure::Panic,
-    );
+    // DoLootRelease acknowledges the window before the object deactivates.
+    let acknowledge = || {
+        super::send_to_character(
+            ctx,
+            guid,
+            release_response(client),
+            super::EncodeFailure::Panic,
+        )
+    };
+    if guid::is_gameobject(current) {
+        acknowledge();
+        release_source(ctx, guid, current);
+    } else {
+        release_source(ctx, guid, current);
+        acknowledge();
+    }
 }
 
 /// Closes `guid`'s open Loot Window and tells its client, as vmangos calls `DoLootRelease` when a
