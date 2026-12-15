@@ -84,6 +84,8 @@ pub(super) fn quest_detail_view(
         presentation,
         quest_id,
         quest_level: tmpl.quest_level,
+        auto_complete: is_auto_complete(ctx, quest_id),
+        quest_type: tmpl.quest_type,
         zone_or_sort: tmpl.zone_or_sort,
         reputation_objective,
         title: tmpl.title.clone(),
