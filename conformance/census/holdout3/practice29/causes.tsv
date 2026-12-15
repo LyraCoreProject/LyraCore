@@ -1,0 +1,12 @@
+classification	cause	owner	quests	cases	sole
+b	Escort wave and credit late	B	309	1	1
+b	Trap spell destination height	B	2118	1	1
+a	Follow-up details LF vs CRLF in source snapshot	World source	8303	1	1
+a	Directional item destination missing	C	5096	1	1
+b	Previous health exposed before first regeneration tick	quest	4116,5217	2	2
+b	Run mode follows first melee damage	B	1513	1	1
+b	Pet facing flags and delayed follow	C	1687	1	1
+b	Base health field unchanged on level up	quest	8883,7929,7928	3	3
+b	Escort run mode absent	B	995	1	0
+b	Escort speed absent and credit late	B	995	1	0
+c	Impact lacks run-mode packet before death	B	549,1819,2975,8464	4	4
