@@ -734,7 +734,6 @@ fn kill_character(
         crate::spell::record_self_resurrect_option(ctx, victim_guid);
     }
     crate::spell::remove_auras_on_death(ctx, victim_guid);
-    crate::trade::cancel_trade_for(ctx, victim_guid);
     crate::native::loot::close_window(ctx, victim_guid);
     // vmangos `Unit::Kill` spares the gear of a Character that dies in a battleground.
     if durability_loss == DurabilityLoss::Applied

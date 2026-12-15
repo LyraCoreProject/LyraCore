@@ -9,6 +9,7 @@ required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["direct_trade"]
 prerequisites = []
 tests = [
+    { path = "module/tests/trade_bag_items.rs", function = "death_keeps_an_open_trade_until_logout_clears_the_offer_and_notifies_the_partner", rung = "durable_module" },
     { path = "module/tests/conformance/tier1.rs", function = "direct_trade_matches_its_golden_trace", rung = "durable_module" },
     { path = "module/tests/trade_bag_items.rs", function = "a_trade_detaches_the_givers_item_and_restores_it_without_a_loot_receipt", rung = "durable_module" },
     { path = "module/src/native/inventory.rs", function = "trade_enchant_log_identifies_the_partner_as_caster", rung = "unit" },
@@ -56,12 +57,6 @@ id = "offered_item_stays_in_the_trade"
 result = "The Auction House, destroy, vendor sale, permanent enchanting and Feed Pet refuse an item offered in a Trade Session, and ranged ammo, quest hand-ins and spell reagents take from other stacks. Quest abandon and the Package API's remove_items take from other stacks first and then from an offered one, so the abandon always succeeds and the Package call refuses only for a shortage. An offered stack that loses items shrinks in the offer, and one that empties leaves it. A write that changes what the trade window shows of an offered item, or its soulbound state, resets both accepts and resends the offer. A Trade Commit whose offered item is gone or has another owner cancels the trade for both Characters. The Reference Server lets the Auction House, destroy, vendor sale and Feed Pet take an offered item, lets Spell::TakeAmmo and Player::DestroyItemCount take from an offered stack because Item::IsInTrade is set only while HandleAcceptTradeOpcode completes the trade, and lets a permanent enchant overwrite an offered item without resetting the accepts. Its HandleAcceptTradeOpcode then skips the slot, because TradeData::GetItem finds no item for it, so the partner pays for nothing. Leaving the quest log destroys every copy of a quest-bonded required item, offered or not, and an offered copy leaves the offer. The Reference Server destroys it too, because Item::IsInTrade is not set then, and its trade slot then dangles."
 reason = "The partner accepted a specific item. An offered item that leaves or changes must not let the trade complete without it."
 source = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/TradeHandler.cpp#L308-L338"
-
-[[known_gaps]]
-description = "Death cancels an existing trade and acceptance repeats the invitation life check. A nearby pair may keep an existing trade through death until cancellation or logout, while a new invitation still requires living traders."
-path = "module/src/trade.rs"
-symbol = "apply_accept_trade"
-evidence = "vmangos d9173eca Player.cpp:1507-1553,2216,4699-4716,11582-11598 and TradeHandler.cpp:245-280,567-613"
 
 [[known_gaps]]
 description = "Movement or a same-map teleport beyond five yards plus both bounding radii leaves the trade open, including when a dead trader releases to a distant graveyard."
