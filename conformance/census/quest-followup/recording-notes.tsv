@@ -1,0 +1,28 @@
+quest	reference_blocker	attempted_fixtures	attempted_steps
+8333	The Character did not hit the corpse fixture	item 14344,quest 8333,creature 15282,creature_corpse 15209,creature_corpse 15209,creature_corpse 15209	open_0,take_0,release_0,open_1,take_1,release_1,open_2,take_2,release_2,complete,offer,turn_in
+8930	Unable to spawn the quest giver	creature 16012,creature 16016	accept,complete,turn_in
+8275	Reference could not decode faction visibility (291)	creature 15187,creature 15191	accept,complete,turn_in
+498	Neither chain released its captive on object use	item 3467,item 3499,creature 2229,gameobject 1721,gameobject 1722	accept,use_0,use_1,complete,turn_in
+7828	Moving target failed spawn position check	spell 28524,quest 7828,creature 14741,creature 2926,creature 2926,creature 2926,creature 2926,creature 2926,creature 2926,creature 2926,creature 2926,creature 2926,creature 2926,creature 2926,creature 2926,creature 2926,creature 2926,creature 2926,creature 2925,creature 2925,creature 2925,creature 2925,creature 2925,creature 2925,creature 2925,creature 2925,creature 2925,creature 2925,creature 2925,creature 2925,creature 2925,creature 2925,creature 2925	cast_0,cast_1,complete,turn_in
+3824	Loot slot zero contained another item	quest 3824,creature 9177,creature_corpse 9176	open_0,take_0,release_0,complete,offer,turn_in
+4288	The pylon opened gossip without granting completion	quest 4288,creature 9117,gameobject 164956	use_0,complete,turn_in
+957	Reference earned credit but the harness checked a player update against the object GUID	quest 957,creature 3650,gameobject 16393	use_0,complete,turn_in
+5535	The casts did not complete the kill objectives	spell 28524,quest 5535,creature 11548,creature 6116,creature 6116,creature 6116,creature 6116,creature 6116,creature 6116,creature 6117,creature 6117,creature 6117,creature 6117,creature 6117,creature 6117	cast_0,cast_1,complete,turn_in
+5925	Reference could not decode faction visibility (291)	creature 3602,creature 4217	accept,complete,turn_in
+8235	Reference could not decode faction visibility (291)	item 20023,quest 8235,creature 8379	complete,offer,turn_in
+6002	Moonkin Stone ritual and scripted encounter		
+6085	Scripted taming sequence		
+6024	Harness rejects a gameobject target for quest turn-in	quest 6024,gameobject 177675,creature_corpse 12248	open_0,take_0,release_0,complete,offer,turn_in
+1126	The Character did not hit the corpse fixture	quest 1126,creature 13220,creature_corpse 13301	open_0,take_0,release_0,complete,offer,turn_in
+286	Reputation standing changed between reference captures (292)	quest 286,creature 1242	complete,offer,turn_in
+892	Four faction visibility packets failed the expected sequence	quest 892,creature 3391	complete,offer,turn_in
+1324	Scripted surrender encounter		
+4642	Character did not hit the corpse fixture	quest 4642,creature 10136,creature_corpse 9621	open_0,take_0,release_0,complete,offer,turn_in
+4770	Escort route outside the isolated fixture		
+95	Harness rejects a gameobject target for quest turn-in	creature 311,gameobject 59	accept,complete,turn_in
+7731	Character did not hit the corpse fixture	quest 7731,creature 7875,creature_corpse 14661	open_0,take_0,release_0,complete,offer,turn_in
+938	Escort route outside the isolated fixture		
+5236	Reference emitted undeclared visibility and cooldown packets	quest 5236,creature 11055	complete,offer,turn_in
+8822	Reputation standing changed between reference captures (292)	item 21436,creature 15766	accept,complete,offer,turn_in
+245	The two casts did not complete the spider kills	spell 28524,quest 245,creature 888,creature 539,creature 539,creature 539,creature 539,creature 539,creature 539,creature 539,creature 539,creature 539,creature 539,creature 539,creature 539,creature 539,creature 539,creature 539	cast_0,cast_1,complete,turn_in
+2980	Casts failed to earn kill credit	spell 28524,quest 2980,creature 7777,creature 5236,creature 5236,creature 5236,creature 5236,creature 5236,creature 5236,creature 5236,creature 5236,creature 5236,creature 5236,creature 5240,creature 5240,creature 5240,creature 5240,creature 5240,creature 5240,creature 5240,creature 5240,creature 5240,creature 5240,creature 5234,creature 5234,creature 5234,creature 5234,creature 5234	cast_0,cast_1,complete,turn_in
