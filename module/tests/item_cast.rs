@@ -575,3 +575,79 @@ fn an_empty_consumable_reports_charges_before_full_health() {
     );
     assert_eq!(spent_charges(&shard), ["1"]);
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn engineering_trinkets_pass_their_item_to_both_guardian_paths() {
+    use lyracore_shared::spell::taxonomy::{E_SCRIPTED, E_SUMMON_GUARDIANS, P_ENTRY};
+    let shard = stage("engineering-guardian-level");
+    shard.insert_row(
+        "game_player_skill",
+        &[
+            ("id", &5098330),
+            ("character_guid", &1),
+            ("owner_identity", &format!("0x{}", "00".repeat(32))),
+            ("skill_line", &202),
+            ("current", &275),
+            ("max_rank", &300),
+        ],
+    );
+    for (item_id, wrapper, child, kind, entry, source) in [
+        (16022, 23074, 19804, E_SUMMON_GUARDIANS, 12473, 0),
+        (4396, 23076, 4073, E_SCRIPTED, 2678, 42),
+    ] {
+        shard.insert_row(
+            "game_creature_template",
+            &[
+                ("entry", &entry),
+                ("name", &"Dragonling"),
+                ("level", &20),
+                ("max_level", &20),
+                ("health", &100),
+                ("max_level_health", &100),
+                ("scale", &1),
+                ("faction_template", &14),
+                ("base_attack_time_ms", &2000),
+            ],
+        );
+        spell(&shard, wrapper, "Use trinket", 0);
+        effect(&shard, wrapper, 0, (E_SCRIPTED, 1), 0);
+        spell(&shard, child, "Summon Dragonling", 0);
+        effect(&shard, child, 0, (kind, 1), entry);
+        shard.assert_sql(&format!("UPDATE game_spell_effect SET p_0_kind = {P_ENTRY}, p_1 = {source} WHERE spell_id = {child}"));
+        shard.assert_sql(&format!(
+            "UPDATE game_spell SET duration_ms = 60000 WHERE spell_id = {child}"
+        ));
+        shard.insert_row(
+            "game_item_template",
+            &[
+                ("entry", &item_id),
+                ("name", &"Engineering trinket"),
+                ("class", &4),
+                ("inventory_type", &12),
+                ("required_skill", &202),
+                ("max_stack", &1),
+                ("spellid_1", &wrapper),
+            ],
+        );
+        let bag_slot = grant(&shard, item_id, 1);
+        shard.assert_call("gw_equip_item", &[&actor(PLAYER), &bag_slot]);
+        let slot = &items(&shard, item_id)[0]["slot"];
+        use_item(&shard, slot);
+        let guardians = shard.query_rows(&format!(
+            "SELECT level FROM game_world_entity WHERE owner_guid = 1 AND entry = {entry}"
+        ));
+        assert_eq!(guardians.len(), 1, "trinket {item_id}");
+        assert_eq!(guardians[0]["level"], "55", "trinket {item_id}");
+        pass_global_cooldown(&shard);
+        shard.assert_call("debug_force_cast", &[PLAYER, &child.to_string()]);
+        assert!(
+            shard
+                .query_rows(&format!(
+                    "SELECT guid FROM game_world_entity WHERE owner_guid = 1 AND entry = {entry}"
+                ))
+                .is_empty(),
+            "direct recast must dismiss the guardian"
+        );
+    }
+}
