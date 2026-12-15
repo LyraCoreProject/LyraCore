@@ -1,3 +1,4 @@
+use super::reach::bounding_radius;
 use super::tables::PURSUIT_WINDOW_MS;
 use crate::creatures::tick::{game_creature_spline, CreaturePathPoint};
 use crate::{game_creature_ai_state, game_creature_template, world, WorldEntity};
@@ -33,10 +34,16 @@ pub(super) fn expired(now: u32, deadline: u32) -> bool {
     deadline != 0 && now.wrapping_sub(deadline) as i32 > 0
 }
 
-pub(super) fn outside(ctx: &ReducerContext, creature: &WorldEntity, victim: &WorldEntity) -> bool {
-    if crate::instance::dungeon_row(ctx, creature.map_id).is_some() {
-        return false;
-    }
+// Creature::Update samples UNIT_STATE_NO_FREE_MOVE on each three-second combat pulse.
+pub(super) fn refresh_under_control(
+    now: u32,
+    rout_ends: u32,
+    blocked: impl FnOnce() -> bool,
+) -> bool {
+    crate::creatures::rout_window_open(now, rout_ends) || blocked()
+}
+
+fn combat_origin(ctx: &ReducerContext, creature: &WorldEntity) -> Option<world::Position> {
     let Some(start) = ctx
         .db
         .game_creature_ai_state()
@@ -45,19 +52,58 @@ pub(super) fn outside(ctx: &ReducerContext, creature: &WorldEntity, victim: &Wor
         .and_then(|state| state.combat_start)
     else {
         remember_start(ctx, creature);
-        return false;
+        return None;
     };
-    let origin = world::Position {
+    Some(world::Position {
         x: start.x,
         y: start.y,
         z: start.z,
         orientation: 0.,
+    })
+}
+
+// Creature::Update checks this even in a dungeon, independently of pursuit extensions.
+pub(super) fn outside_template_leash(ctx: &ReducerContext, creature: &WorldEntity) -> bool {
+    let Some(template) = ctx
+        .db
+        .game_creature_template()
+        .entry()
+        .find(creature.entry)
+        .filter(|t| t.leash_range > 0.)
+    else {
+        return false;
+    };
+    combat_origin(ctx, creature).is_some_and(|origin| {
+        outside_body(
+            origin.dist_sq(&world::position(ctx, creature)),
+            template.leash_range,
+            bounding_radius(ctx, creature),
+        )
+    })
+}
+
+fn outside_body(distance_sq: f32, range: f32, radius: f32) -> bool {
+    distance_sq >= (range + radius).powi(2)
+}
+
+pub(super) fn outside(ctx: &ReducerContext, creature: &WorldEntity, victim: &WorldEntity) -> bool {
+    if crate::instance::dungeon_row(ctx, creature.map_id).is_some() {
+        return false;
+    }
+    let Some(origin) = combat_origin(ctx, creature) else {
+        return false;
     };
     beyond_threat_area(
         origin,
         world::position(ctx, creature),
         world::position(ctx, victim),
-        || attack_distance(ctx, creature, victim),
+        || {
+            (
+                attack_distance(ctx, creature, victim),
+                bounding_radius(ctx, creature),
+                bounding_radius(ctx, victim),
+            )
+        },
     )
 }
 
@@ -85,17 +131,53 @@ fn beyond_threat_area(
     origin: world::Position,
     creature: world::Position,
     victim: world::Position,
-    attack_distance: impl FnOnce() -> f32,
+    dimensions: impl FnOnce() -> (f32, f32, f32),
 ) -> bool {
-    // Either unit can keep the fight alive. Delay aura and template reads
-    // until both have left the configured minimum threat radius.
-    let closest = origin.dist_sq(&creature).min(origin.dist_sq(&victim));
-    closest >= 50. * 50. && closest >= (attack_distance() * 1.5).powi(2)
+    // Avoid template, aura and model reads while either center is inside the minimum.
+    let creature_sq = origin.dist_sq(&creature);
+    let victim_sq = origin.dist_sq(&victim);
+    if creature_sq.min(victim_sq) < 50. * 50. {
+        return false;
+    }
+    let (attack, creature_radius, victim_radius) = dimensions();
+    let range = (attack * 1.5).max(50.);
+    outside_body(creature_sq, range, creature_radius)
+        && outside_body(victim_sq, range, victim_radius)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn control_and_active_flight_extend_pursuit_until_they_end() {
+        let now = 12_001;
+        assert!(refresh_under_control(now, 0, || true));
+        assert!(refresh_under_control(now, now + 1, || panic!()));
+        assert!(!refresh_under_control(now, now, || false));
+        assert!(!refresh_under_control(now, 0, || false));
+        assert!(!expired(now + 12_000, pursuit_deadline_ms(now)));
+    }
+
+    #[test]
+    fn the_template_leash_uses_the_creature_body_at_the_exact_boundary() {
+        assert!(!outside_body(40.49f32.powi(2), 40., 0.5));
+        assert!(outside_body(40.5f32.powi(2), 40., 0.5));
+    }
+
+    #[test]
+    fn either_body_can_keep_the_fight_inside_the_threat_area() {
+        let at = |z| world::Position {
+            x: 0.,
+            y: 0.,
+            z,
+            orientation: 0.,
+        };
+        let outside = |a, b| beyond_threat_area(at(0.), at(a), at(b), || (20., 2., 0.5));
+        assert!(!outside(51.99, 60.));
+        assert!(!outside(60., 50.49));
+        assert!(outside(52., 50.5));
+    }
 
     #[test]
     fn the_threat_boundary_excludes_the_radius_itself_on_either_axis() {
@@ -110,16 +192,20 @@ mod tests {
             start,
             at(50., 0.),
             at(0., 49.999),
-            || 20.
+            || (20., 0., 0.)
         ));
-        assert!(beyond_threat_area(start, at(50., 0.), at(0., 50.), || 20.));
+        assert!(beyond_threat_area(start, at(50., 0.), at(0., 50.), || (
+            20., 0., 0.
+        )));
         assert!(!beyond_threat_area(
             start,
             at(59.999, 0.),
             at(0., 60.),
-            || 40.
+            || (40., 0., 0.)
         ));
-        assert!(beyond_threat_area(start, at(60., 0.), at(0., 60.), || 40.));
+        assert!(beyond_threat_area(start, at(60., 0.), at(0., 60.), || (
+            40., 0., 0.
+        )));
     }
 
     #[test]
@@ -133,9 +219,15 @@ mod tests {
         for (a, b) in [(49., 80.), (80., 49.)] {
             assert!(!beyond_threat_area(at(0.), at(a), at(b), || panic!()));
         }
-        assert!(beyond_threat_area(at(0.), at(51.), at(80.), || 20.));
-        assert!(!beyond_threat_area(at(0.), at(51.), at(80.), || 45.));
-        assert!(beyond_threat_area(at(0.), at(68.), at(80.), || 45.));
+        assert!(beyond_threat_area(at(0.), at(51.), at(80.), || (
+            20., 0., 0.
+        )));
+        assert!(!beyond_threat_area(at(0.), at(51.), at(80.), || (
+            45., 0., 0.
+        )));
+        assert!(beyond_threat_area(at(0.), at(68.), at(80.), || (
+            45., 0., 0.
+        )));
         let deadline = pursuit_deadline_ms(50_000);
         assert!(!expired(62_000, deadline));
         assert!(expired(62_001, deadline));

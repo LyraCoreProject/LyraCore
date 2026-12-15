@@ -146,6 +146,9 @@ pub struct CreatureTemplate {
     pub extra_flags: u32,
     #[default(1.0f32)]
     pub xp_multiplier: f32,
+    /// Independent combat-start leash in yards. Zero leaves only the normal threat area.
+    #[default(0.0f32)]
+    pub leash_range: f32,
 }
 
 impl CreatureTemplate {
