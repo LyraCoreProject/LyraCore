@@ -56,6 +56,7 @@ fn only_allowed_animations_interrupt_channels_and_auras() {
             &[
                 ("spell_id", &spell),
                 ("name", &format!("Emote fixture {spell}")),
+                ("attributes", &0x0800_0000u32), // The unrelated aura seats the player before the next cast.
                 ("duration_ms", &60_000),
                 ("range_yd", &30),
                 ("gcd_ms", &0),
