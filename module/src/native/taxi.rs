@@ -71,6 +71,22 @@ pub(crate) fn resumed(ctx: &ReducerContext, row: &TaxiPassengerSpline) -> Result
     Ok(())
 }
 
+// Player::Mount and Player::Unmount acknowledge ordinary aura changes as well as flights.
+pub(crate) fn mount_changed(ctx: &ReducerContext, guid: u64, mounted: bool) {
+    if mounted {
+        super::send_to_character(
+            ctx,
+            guid,
+            ServerOpcodeMessage::SMSG_MOUNTRESULT(SMSG_MOUNTRESULT {
+                result: MountResult::Ok,
+            }),
+            super::EncodeFailure::Panic,
+        );
+    } else {
+        dismount_result(ctx, guid, DismountResult::Ok);
+    }
+}
+
 fn dismount_result(
     ctx: &ReducerContext,
     character_guid: u64,

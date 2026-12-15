@@ -456,3 +456,96 @@ fn missing_equipment_reports_the_class_and_subclass_for_each_hand() {
         assert_eq!(request(&mut connection, 0x12e, cast), [(0x130, expected)]);
     }
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_channel_starts_once_before_announcing_the_chain() {
+    use lyracore_shared::spell::taxonomy::{
+        A_MOD_HEALTH_REGEN_PCT, CAST_FLAG_CHANNELED, CAST_FLAG_CHANNEL_TARGETS, T_TARGET_ANY,
+    };
+    let (shard, mut connection, guid, target) = stage("channel-chain-order");
+    let spell = 5414051u32;
+    shard.insert_row(
+        "game_spell",
+        &[
+            ("spell_id", &spell),
+            ("name", &"Channel chain"),
+            ("range_yd", &30),
+            ("visual_id", &1),
+            ("duration_ms", &2000u32),
+            (
+                "cast_flags",
+                &(CAST_FLAG_CHANNELED | CAST_FLAG_CHANNEL_TARGETS),
+            ),
+        ],
+    );
+    shard.insert_row(
+        "game_spell_effect",
+        &[
+            ("id", &packed_spell_effect_id(spell, 0)),
+            ("spell_id", &spell),
+            ("kind", &A_MOD_HEALTH_REGEN_PCT),
+            ("target", &T_TARGET_ANY),
+            ("period_ms", &1000),
+        ],
+    );
+    shard.assert_call(
+        "debug_learn_spell",
+        &[&guid.to_string(), &spell.to_string()],
+    );
+    let mut body = spell.to_le_bytes().to_vec();
+    body.extend(2u16.to_le_bytes());
+    lyracore_protocol::codec::write_packed_guid_u64(&mut body, target);
+    let packets = request(&mut connection, 0x12e, body);
+    assert_eq!(
+        packets
+            .iter()
+            .map(|p| p.0)
+            .filter(|op| matches!(*op, 306 | 313 | 816))
+            .collect::<Vec<_>>(),
+        [306, 313, 816],
+        "{packets:?}"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn ordinary_mount_auras_acknowledge_both_transitions_once() {
+    use lyracore_shared::spell::taxonomy::{A_MOUNTED, P_DISPLAY_ID};
+    let (shard, mut connection, guid, _) = stage("mount-result");
+    let spell = 5414052u32;
+    shard.insert_row(
+        "game_spell",
+        &[
+            ("spell_id", &spell),
+            ("name", &"Mount result"),
+            ("spell_level", &1),
+            ("duration_ms", &60000u32),
+        ],
+    );
+    shard.insert_row(
+        "game_spell_effect",
+        &[
+            ("id", &packed_spell_effect_id(spell, 0)),
+            ("spell_id", &spell),
+            ("kind", &A_MOUNTED),
+            ("target", &T_SELF),
+            ("p_0", &2404),
+            ("p_0_kind", &P_DISPLAY_ID),
+        ],
+    );
+    shard.assert_call("debug_force_cast", &[&guid.to_string(), &spell.to_string()]);
+    let mounted = super::buy_in_slot::delivered(&mut connection);
+    let removed = request(&mut connection, 0x136, spell.to_le_bytes().to_vec());
+    for (packets, expected) in [(mounted, 366), (removed, 367)] {
+        assert_eq!(
+            packets
+                .iter()
+                .map(|p| p.0)
+                .filter(|op| matches!(*op, 366 | 367))
+                .collect::<Vec<_>>(),
+            [expected],
+            "{packets:?}"
+        );
+    }
+}

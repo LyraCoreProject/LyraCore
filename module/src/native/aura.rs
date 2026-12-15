@@ -285,7 +285,11 @@ pub(super) fn channel_view(ctx: &ReducerContext, caster_guid: u64) -> Option<cod
 }
 
 fn channel(ctx: &ReducerContext, aura: &Aura, removed: bool) {
-    if !crate::spell::is_channel_aura(ctx, aura) {
+    use crate::game_spell;
+    let Some(header) = ctx.db.game_spell().spell_id().find(aura.spell_id) else {
+        return;
+    };
+    if !lyracore_shared::spell::is_channel_aura(aura.eff_kind, header.cast_flags) {
         return;
     }
     if !super::has_world_session(ctx, aura.caster_guid) {
@@ -306,17 +310,19 @@ fn channel(ctx: &ReducerContext, aura: &Aura, removed: bool) {
             aura.expires_at,
         );
     } else if change == Some(ChannelBar::Start) {
-        let duration = aura
-            .expires_at
-            .to_micros_since_unix_epoch()
-            .saturating_sub(crate::time::now(ctx).to_micros_since_unix_epoch())
-            / 1_000;
-        channel_started(
-            ctx,
-            aura.caster_guid,
-            aura.spell_id,
-            duration.clamp(0, u32::MAX as i64) as u32,
-        );
+        if !header.announces_chain_at_launch() {
+            let duration = aura
+                .expires_at
+                .to_micros_since_unix_epoch()
+                .saturating_sub(crate::time::now(ctx).to_micros_since_unix_epoch())
+                / 1_000;
+            channel_started(
+                ctx,
+                aura.caster_guid,
+                aura.spell_id,
+                duration.clamp(0, u32::MAX as i64) as u32,
+            );
+        }
         channel_values(ctx, aura.caster_guid, object, aura.spell_id);
     }
 }
