@@ -14,7 +14,8 @@ use spacetimedb::{rand::Rng, table, SpacetimeType};
 
 pub(crate) const ID: u32 = key(MAP, 3);
 const NEFARIUS: u32 = 10162;
-const REND: u32 = 10429;
+pub(crate) const REND: u32 = 10429;
+const SUMMON_REND: u32 = 16328;
 const GYTH: u32 = 10339;
 const ENTRY: u32 = 164726;
 const COMBAT: u32 = 175185;
@@ -159,7 +160,44 @@ fn depart(ctx: &ReducerContext, guid: u64) {
     let _ = crate::creatures::leg::move_to_point(ctx, guid, 165.74, -466.46, 116.80, true);
 }
 
+pub(crate) fn rider_summoned(ctx: &ReducerContext, summoner: u64, rider: u64) {
+    let Some(gyth) = ctx
+        .db
+        .game_world_entity()
+        .guid()
+        .find(summoner)
+        .filter(|unit| unit.map_id == MAP && unit.entry == GYTH)
+    else {
+        return;
+    };
+    let rows = ctx.db.game_stadium();
+    if let Some(mut arena) = rows.instance_id().find(gyth.instance_id) {
+        if arena.register_rider(summoner, rider) {
+            rows.instance_id().update(arena);
+        }
+    }
+}
+
 impl Stadium {
+    fn register_rider(&mut self, summoner: u64, rider: u64) -> bool {
+        if self.phase != StadiumPhase::Fighting
+            || !self.fighters.contains(&summoner)
+            || self.fighters.contains(&rider)
+        {
+            return false;
+        }
+        self.fighters.push(rider);
+        true
+    }
+
+    fn remove_fighter(&mut self, guid: u64) -> bool {
+        let Some(index) = self.fighters.iter().position(|&g| g == guid) else {
+            return false;
+        };
+        self.fighters.swap_remove(index);
+        true
+    }
+
     fn balcony(&mut self, ctx: &ReducerContext, actor: &WorldEntity) {
         face(ctx, self.rend, 1.61);
         approach_point(ctx, self.nefarius, (164.64, -443.30, 121.97), true, 0);
@@ -213,7 +251,9 @@ impl Stadium {
                 .game_creature_ai_summon_origin()
                 .creature_guid()
                 .find(guid)
-                .is_some_and(|row| row.summoner_guid == self.nefarius)
+                .is_some_and(|row| {
+                    row.summoner_guid == self.nefarius || row.created_by_spell == SUMMON_REND
+                })
             {
                 let _ = mobility::force_despawn(ctx, guid, 0);
             }
@@ -343,15 +383,35 @@ pub(crate) fn evade(ctx: &ReducerContext, unit: &WorldEntity) -> bool {
     let Some(arena) = ctx.db.game_stadium().instance_id().find(unit.instance_id) else {
         return false;
     };
-    if arena.phase == StadiumPhase::Departure {
+    if !arena.fighters.contains(&unit.guid) {
         return false;
     }
     arena.fail(ctx);
-    // Gyth summons his rider separately from the fighters owned by Nefarius.
-    if ctx.db.game_world_entity().guid().find(unit.guid).is_some() {
-        let _ = mobility::force_despawn(ctx, unit.guid, 0);
-    }
     true
+}
+
+#[test]
+fn only_the_current_gyths_rider_can_advance_or_reset_the_arena() {
+    let mut arena = Stadium {
+        instance_id: 1,
+        due_ms: u64::MAX,
+        phase: StadiumPhase::Fighting,
+        nefarius: 10,
+        rend: 11,
+        spectators: vec![],
+        fighters: vec![20],
+        bosses_left: 2,
+    };
+    assert!(!arena.register_rider(18, 19));
+    assert!(arena.register_rider(20, 21));
+    assert!(!arena.register_rider(20, 21));
+    assert!(!arena.remove_fighter(11));
+    assert!(!arena.remove_fighter(19));
+    assert!(arena.remove_fighter(20));
+    assert_eq!(arena.fighters, [21]);
+    assert!(arena.remove_fighter(21));
+    assert!(!arena.remove_fighter(21));
+    assert!(arena.fighters.is_empty());
 }
 
 #[test]
@@ -375,9 +435,7 @@ pub(crate) fn died(ctx: &ReducerContext, death: &crate::hooks::CreatureDeathPayl
     };
     let now = time::now_ms(ctx);
     let guid = death.creature_guid;
-    if let Some(i) = arena.fighters.iter().position(|&g| g == guid) {
-        arena.fighters.swap_remove(i);
-    } else if death.entry != REND || guid == arena.rend || arena.phase != StadiumPhase::Fighting {
+    if !arena.remove_fighter(guid) {
         return;
     }
     if matches!(death.entry, GYTH | REND) {

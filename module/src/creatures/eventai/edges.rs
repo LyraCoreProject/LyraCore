@@ -1542,6 +1542,10 @@ pub(crate) fn eventai_on_summoned(
     summon_guid: u64,
     summon_entry: u32,
 ) {
+    use crate::encounter::dungeons::blackrock_spire::stadium;
+    if summon_entry == stadium::REND {
+        stadium::rider_summoned(ctx, summoner_guid, summon_guid);
+    }
     crate::creatures::silithus_summons::on_summoned(ctx, summoner_guid, summon_guid, summon_entry);
     crate::creatures::sarilus::summoned(ctx, summoner_guid, summon_guid);
     if summon_entry == crate::creatures::ahnqiraj::MANA_FIEND {
