@@ -45,6 +45,64 @@ fn show_mark(child: &Spell, has_caster: bool) -> bool {
     (child.spell_id == 25040 || has_caster) && CastOrigin::Triggered.sends_launch(child)
 }
 
+// HandleChannelDeathItem pays the aura caster, who need not have dealt the killing blow.
+// A simultaneous Drain Soul and Shadowburn grant just one shard to that Warlock.
+pub(super) fn death_items(ctx: &ReducerContext, shed: &[Aura]) {
+    use crate::{combat::SOUL_SHARD_ENTRY, game_creature_template};
+    let mut shards = std::collections::BTreeSet::new();
+    for a in shed
+        .iter()
+        .filter(|a| a.eff_kind == super::A_FLAG && a.eff_p1 == 86 && a.amount > 0 && a.eff_p0 > 0)
+    {
+        let Some(caster) = ctx
+            .db
+            .game_world_entity()
+            .guid()
+            .find(a.caster_guid)
+            .filter(|c| c.is_player())
+        else {
+            continue;
+        };
+        let Some(victim) = ctx.db.game_world_entity().guid().find(a.target_guid) else {
+            continue;
+        };
+        if !in_same_partition(&caster, victim.map_id, victim.instance_id) {
+            continue;
+        }
+        let item = a.eff_p0 as u32;
+        if item == SOUL_SHARD_ENTRY {
+            if crate::xp::is_grey_kill(caster.level, victim.level) || !shards.insert(caster.guid) {
+                continue;
+            }
+            if !victim.is_player()
+                && (victim.owner_guid != 0
+                    || victim.no_kill_reward
+                    || !crate::loot::tag::tapped_by(ctx, victim.guid, caster.guid)
+                    || ctx
+                        .db
+                        .game_creature_template()
+                        .entry()
+                        .find(victim.entry)
+                        .is_some_and(|t| {
+                            !t.gives_kill_xp()
+                                || t.creature_type == lyracore_shared::spell::taxonomy::TOTEM_TYPE
+                        }))
+            {
+                continue;
+            }
+        }
+        if let Err(reason) =
+            crate::items::request_grant_item(ctx, caster.guid, item, a.amount as u32, None)
+        {
+            log::debug!(
+                "death item {item} for {} refused: {}",
+                caster.guid,
+                reason.detail
+            );
+        }
+    }
+}
+
 pub(super) fn removed(ctx: &ReducerContext, aura: &Aura, cause: Shed) {
     let Some(action) = trigger(aura.spell_id, (aura.effect_id & 3) as u8, cause) else {
         return;

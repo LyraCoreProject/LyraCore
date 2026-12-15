@@ -182,6 +182,44 @@ fn check_routes(roots: fn(&Connection, &Path) -> BTreeSet<u32>, routes: &str) {
                 continue;
             }
             let key = lyracore_package_delta::packed_spell_effect_id(spell.id, slot as u8);
+            // A generic scripted route needs the operand its handler consumes. Do not
+            // approve individual spell IDs for those source effects.
+            if let Some(row) = effects.get(&key) {
+                use lyracore_shared::spell::taxonomy::{
+                    A_FLAG, P_ENTRY, P_GAMEOBJECT_ENTRY, P_ITEM_ENTRY, T_SCRIPTED, T_SELF,
+                    T_TARGET_ANY, T_TARGET_ENEMY,
+                };
+                if row.kind == A_FLAG && row.p1 == 86 {
+                    assert!(
+                        row.p0 > 0
+                            && row.p0_kind == P_ITEM_ENTRY
+                            && matches!(row.target, T_TARGET_ENEMY | T_SCRIPTED),
+                        "death item {}.{slot}",
+                        spell.id
+                    );
+                }
+                if row.kind == E_SCRIPTED && row.p1 == effect {
+                    let handled = match effect {
+                        34 => row.target == T_SELF && row.p0 > 0 && row.p0_kind == P_ITEM_ENTRY,
+                        41 | 42 | 112 => {
+                            row.p0 > 0
+                                && row.p0_kind == P_ENTRY
+                                && matches!(row.target, T_SELF | T_TARGET_ENEMY)
+                        }
+                        75 => row.target == lyracore_shared::spell::taxonomy::T_TARGET_ALLY,
+                        76 => {
+                            row.target == T_SELF && row.p0 > 0 && row.p0_kind == P_GAMEOBJECT_ENTRY
+                        }
+                        86 => row.target == T_SELF && matches!(row.p0, 1..=5 | 8 | 15),
+                        95 => row.target == T_TARGET_ANY,
+                        _ => false,
+                    };
+                    let entry = format!("e{effect}/script {}.{slot}", spell.id);
+                    if handled && !approved.contains(&entry) {
+                        continue;
+                    }
+                }
+            }
             let route = match effects.get(&key).map(|row| row.kind) {
                 Some(A_INERT) => "inert",
                 Some(E_SCRIPTED) => "script",

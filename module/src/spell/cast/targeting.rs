@@ -444,6 +444,37 @@ fn script_match(
         })
 }
 
+pub(super) fn activation_target(
+    ctx: &ReducerContext,
+    caster: &WorldEntity,
+    spell: &Spell,
+    e: &SpellEffect,
+) -> Option<crate::gameobject::GameObject> {
+    use crate::condition::{Check, Party};
+    use crate::game_gameobject;
+    use crate::spell::tables::game_spell_script_target;
+    let at = crate::world::position(ctx, caster);
+    let rows = ctx.db.game_spell_script_target();
+    let objects = ctx.db.game_gameobject();
+    let candidates = rows
+        .by_spell()
+        .filter(spell.spell_id)
+        .filter(|row| row.target_type == 0 && row.inverse_effect_mask & (1 << e.effect_index) == 0)
+        .flat_map(|row| {
+            objects
+                .by_template_scope()
+                .filter((row.target_entry, caster.map_id, caster.instance_id))
+                .filter(move |go| {
+                    !go.despawned
+                        && Check::new(ctx)
+                            .target(Party::Object(go.guid))
+                            .source(Party::Unit(caster.guid))
+                            .holds(row.condition_id)
+                })
+        });
+    crate::gameobject::nearest_object(candidates, [at.x, at.y, at.z], spell.range_yd as f32)
+}
+
 pub(super) fn script_corpse(ctx: &ReducerContext, e: &SpellEffect, guid: u64) -> bool {
     use crate::spell::tables::game_spell_script_target;
     if !matches!(area_mode(ctx, e), 7 | 8) {
@@ -536,7 +567,12 @@ pub(crate) fn select_targets(
     if matches!(mode, 7 | 8) || (mode == 0 && legacy.is_some()) {
         use crate::spell::tables::game_spell_script_target;
         use lyracore_shared::spell::taxonomy::{E_SUMMON_HOSTILE, E_SUMMON_OBJECT};
-        if mode == 8 && matches!(e.kind, E_SUMMON_HOSTILE | E_SUMMON_OBJECT) {
+        if mode == 8
+            && (matches!(e.kind, E_SUMMON_HOSTILE | E_SUMMON_OBJECT)
+                || (e.kind == E_SCRIPTED
+                    && matches!(e.p1, 41 | 42 | 76 | 112)
+                    && e.target == T_SELF))
+        {
             return vec![caster_guid];
         }
         let Ok(caster) = crate::helpers::live_entity(ctx, caster_guid) else {
@@ -615,6 +651,22 @@ pub(crate) fn select_targets(
         .collect();
     }
     if e.target == lyracore_shared::spell::taxonomy::T_SCRIPTED {
+        if e.kind == A_FLAG && e.p1 == 86 {
+            use crate::spell::tables::game_spell_script_target;
+            let entries: Vec<_> = ctx
+                .db
+                .game_spell_script_target()
+                .by_spell()
+                .filter(e.spell_id)
+                .filter(|row| {
+                    row.target_type == 1 && row.inverse_effect_mask & (1 << e.effect_index) == 0
+                })
+                .map(|row| row.target_entry)
+                .collect();
+            return scripted_creature(ctx, caster_guid, explicit, &entries, hdr)
+                .into_iter()
+                .collect();
+        }
         if matches!(e.kind, E_THREAT | E_INSTAKILL) {
             // Build 5875 TARGET_UNIT_SCRIPT_NEAR_CASTER. An absent row
             // (including Dirk's poison) selects nothing.
@@ -2412,6 +2464,14 @@ pub(crate) fn apply_effect(
         points,
         dest,
         &mut scripted.execute,
+    ) || super::scripted_effect::template_summon(
+        ctx,
+        e,
+        immediate_caster,
+        caster_guid,
+        points,
+        dest,
+        &mut scripted.execute,
     ) {
         return scripted;
     }
@@ -2600,6 +2660,48 @@ pub(crate) fn apply_effect(
         }
         // Learning sets skills. The attack table reads Parry and Block from the active spellbook.
         EffectKind::SetStance | EffectKind::Skill | EffectKind::Parry | EffectKind::Block => {
+            EffectHit::none()
+        }
+        EffectKind::Scripted if e.p1 == 34 => {
+            if let Some(item) = cast_item.filter(|_| e.p0 > 0) {
+                crate::items::change_cast_item(ctx, caster_guid, item, e.p0 as u32);
+            }
+            EffectHit::none()
+        }
+        EffectKind::Scripted if e.p1 == 75 => apply_heal(
+            ctx,
+            hdr,
+            e,
+            (caster_guid, target_guid),
+            points,
+            triggered,
+            Some(false),
+        ),
+        EffectKind::Scripted if e.p1 == 95 => {
+            if crate::professions::open_skinning(ctx, caster_guid, target_guid).is_ok() {
+                crate::native::loot::show_private_window(ctx, caster_guid, target_guid);
+            }
+            EffectHit::none()
+        }
+        EffectKind::Scripted if e.p1 == 86 => {
+            if let Some(caster) = ctx.db.game_world_entity().guid().find(immediate_caster) {
+                if let Some(object) = activation_target(ctx, &caster, hdr, e) {
+                    match e.p0 {
+                        1..=4 => {
+                            crate::native::object::custom_anim(ctx, object.guid, (e.p0 - 1) as u32)
+                        }
+                        5 | 8 => {
+                            let _ = crate::gameobject::activate_from_relay(
+                                ctx,
+                                caster.guid,
+                                object.guid,
+                            );
+                        }
+                        15 => crate::gameobject::deactivate_from_script(ctx, object, 0),
+                        _ => {}
+                    }
+                }
+            }
             EffectHit::none()
         }
         EffectKind::Scripted if e.p1 == 111 => {
@@ -2976,6 +3078,7 @@ pub(in crate::spell) fn roll_spell_damage(
     let scaled = bonuses::scripted_melee_bonuses(ctx, hdr, e, caster_guid, target_guid, scaled);
     let crit_scaled = if is_crit {
         crate::spell::critical_damage(ctx, caster_guid, hdr, scaled as u32) as f32
+            * bonuses::CreatureBonus::of(ctx, caster_guid, target_guid).crit_multiplier
     } else {
         scaled
     };
@@ -4037,7 +4140,11 @@ fn apply_heal(
             && crate::spell::rolls::chance_succeeds(chance, draw)
     }) && !fixed;
     let scaled = if crit {
-        apply_spell_crit(scaled as i32, true)
+        let base = scaled as i32;
+        let bonus = apply_spell_crit(base, true) - base;
+        base + (bonus as f32
+            * bonuses::CreatureBonus::of(ctx, caster_guid, target_guid).crit_multiplier)
+            as i32
     } else {
         bonuses::round_damage(ctx, target_guid, scaled)
     };
@@ -4446,6 +4553,7 @@ mod effect_handler_tests {
                 target_type,
                 target_entry,
                 inverse_effect_mask,
+                condition_id: 0,
             }
         };
         let rows = [row(1, 7, 1), row(2, 7, 2), row(3, 0, 4), row(0, 8, 0)];

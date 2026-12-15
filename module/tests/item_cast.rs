@@ -507,3 +507,28 @@ fn assert_item_gone(shard: &Standalone, casts: &TableSubscription) {
 fn pending_casts(shard: &Standalone) -> Vec<Row> {
     shard.query_rows("SELECT scheduled_id FROM game_pending_cast WHERE caster_guid = 1")
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn changing_a_cast_item_preserves_slot_enchantment_and_fractional_wear() {
+    use lyracore_shared::spell::taxonomy::{E_SCRIPTED, P_ITEM_ENTRY};
+    let shard = stage("change-cast-item");
+    spell(&shard, INSTANT_SPELL, "Change item", 0);
+    effect(&shard, INSTANT_SPELL, 0, (E_SCRIPTED, 1), 5094050);
+    shard.assert_sql(&format!("UPDATE game_spell_effect SET p_0_kind = {P_ITEM_ENTRY}, p_1 = 34 WHERE spell_id = {INSTANT_SPELL}"));
+    charged_item(&shard, CHARGED_ITEM, "First form", INSTANT_SPELL, (1, 0));
+    charged_item(&shard, 5094050, "Second form", 0, (1, 0));
+    shard.assert_sql(&format!(
+        "UPDATE game_item_template SET max_durability = 20 WHERE entry = {CHARGED_ITEM}"
+    ));
+    shard.assert_sql("UPDATE game_item_template SET max_durability = 40 WHERE entry = 5094050");
+    let slot = grant(&shard, CHARGED_ITEM, 1);
+    shard.assert_sql(&format!("UPDATE game_item_instance SET durability = 15, enchant_id = 31 WHERE entry = {CHARGED_ITEM}"));
+    use_item(&shard, &slot);
+    assert_eq!(stack(&shard, CHARGED_ITEM), None);
+    let rows=shard.query_rows("SELECT slot,durability,enchant_id FROM game_item_instance WHERE owner_guid = 1 AND entry = 5094050");
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0]["slot"], slot);
+    assert_eq!(rows[0]["durability"], "30");
+    assert_eq!(rows[0]["enchant_id"], "31");
+}

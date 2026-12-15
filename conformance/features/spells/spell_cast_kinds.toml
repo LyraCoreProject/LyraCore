@@ -2654,74 +2654,129 @@ path = "module/tests/temporary_enchantment.rs"
 function = "held_enchants_refresh_the_main_hand_without_displacing_another_coating"
 rung = "durable_module"
 
+[[tests]]
+path = "importer/src/spell.rs"
+function = "item_summons_keep_the_entry_and_select_the_caster_for_placement"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/cast/scripted_effect/summon.rs"
+function = "summoned_templates_distinguish_guards_wild_units_objects_and_demons"
+rung = "unit"
+
+[[tests]]
+path = "module/tests/conformance/item_loot.rs"
+function = "forced_reactions_retain_the_other_faction_when_a_disguise_ends"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/conformance/loot_refusals.rs"
+function = "skinning_cast_opens_collectible_private_loot_on_an_empty_corpse"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/item_cast.rs"
+function = "changing_a_cast_item_preserves_slot_enchantment_and_fractional_wear"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/scripted_spell_effect.rs"
+function = "world_summons_spawn_wild_guardian_and_demon_with_distinct_ownership"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/scripted_spell_effect.rs"
+function = "a_wild_object_is_removed_only_by_an_activation_whose_effect_mask_allows_it"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/spell_damage_done.rs"
+function = "slaying_scales_matching_crits_and_critical_threat_uses_the_school_mask"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/spell_damage_done.rs"
+function = "mechanical_patch_heals_a_living_machine"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/spell_damage_done.rs"
+function = "death_item_auras_grant_one_shard_and_a_separate_capture_item"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/guardians.rs"
+function = "a_placed_dummy_keeps_its_passive_and_expires_as_a_guardian_corpse"
+rung = "durable_module"
+
 [[known_gaps]]
-description = "Aura 86 (13 spells). Shadowburn and spirit captures do not give the death item. Drain Soul only awards a shard on the creature reward path. World IDs 1120, 7914, 8288, 8289, 11675, 16627, 16628, 17877, 18867, 18868, 18869, 18870, 18871."
+description = "Aura 86 (13 spells). Awaiting Argus verification. Death-item rewards for Drain Soul, Shadowburn and spirit captures. World IDs 1120, 7914, 8288, 8289, 11675, 16627, 16628, 17877, 18867, 18868, 18869, 18870, 18871."
 path = "module/src/spell/cast/targeting.rs"
 symbol = "apply_effect"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellAuras.cpp"
 
 [[known_gaps]]
-description = "Aura 139 (5 spells). Disguises do not change the specified faction reaction. World IDs 6405, 19690, 19937, 22736, 23179."
+description = "Aura 139 (5 spells). Awaiting Argus verification. Faction reactions during overlapping disguises. World IDs 6405, 19690, 19937, 22736, 23179."
 path = "module/src/spell/cast/targeting.rs"
 symbol = "apply_effect"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellAuras.cpp"
 
 [[known_gaps]]
-description = "Aura 169 (6 spells). Humanoid and Monster Slaying do not increase critical damage against the selected creatures. World IDs 19151, 19152, 19153, 24293, 24294, 24295."
+description = "Aura 169 (6 spells). Awaiting Argus verification. Humanoid and Monster Slaying critical damage. World IDs 19151, 19152, 19153, 24293, 24294, 24295."
 path = "module/src/spell/cast/targeting.rs"
 symbol = "apply_effect"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellAuras.cpp"
 
 [[known_gaps]]
-description = "Aura 183 (1 spell). Plagueheart does not adjust threat on critical hits. World IDs 28746."
+description = "Aura 183 (1 spell). Awaiting Argus verification. Plagueheart critical threat. World IDs 28746."
 path = "module/src/spell/cast/targeting.rs"
 symbol = "apply_effect"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellAuras.cpp"
 
 [[known_gaps]]
-description = "Effect 34 (6 spells). The cast item is never replaced, including the Benediction and Anathema exchange. World IDs 21180, 21181, 23041, 23042, 25851, 25855."
+description = "Effect 34 (6 spells). Awaiting Argus verification. Cast-item exchange with preserved enchantment and wear. World IDs 21180, 21181, 23041, 23042, 25851, 25855."
 path = "module/src/spell/cast/targeting.rs"
 symbol = "apply_effect"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp"
 
 [[known_gaps]]
-description = "Effect 41 (18 spells). Wild summons such as Field Repair Bot 74A do not spawn. World IDs 5161, 11758, 12699, 16613, 16630, 16631, 21355, 21370, 21371, 21728, 21729, 21730, 22700, 23208, 23209, 23253, 25823, 27360."
+description = "Effect 41 (18 spells). Awaiting Argus verification. Wild summons including Field Repair Bot 74A. World IDs 5161, 11758, 12699, 16613, 16630, 16631, 21355, 21370, 21371, 21728, 21729, 21730, 22700, 23208, 23209, 23253, 25823, 27360."
 path = "module/src/spell/cast/targeting.rs"
 symbol = "apply_effect"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp"
 
 [[known_gaps]]
-description = "Effect 42 (19 spells). Guardian summons such as Mechanical Dragonling do not spawn. World IDs 4073, 4078, 5666, 6084, 9515, 12504, 12749, 12851, 16602, 17490, 18307, 18308, 19363, 22649, 22792, 23004, 26066, 26067, 29305."
+description = "Effect 42 (19 spells). Awaiting Argus verification. Guardian summons including Mechanical Dragonling. World IDs 4073, 4078, 5666, 6084, 9515, 12504, 12749, 12851, 16602, 17490, 18307, 18308, 19363, 22649, 22792, 23004, 26066, 26067, 29305."
 path = "module/src/spell/cast/targeting.rs"
 symbol = "apply_effect"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp"
 
 [[known_gaps]]
-description = "Effect 75 (1 spell). Mechanical Patch Kit does not heal its mechanical target. World IDs 15057."
+description = "Effect 75 (1 spell). Awaiting Argus verification. Mechanical Patch Kit healing. World IDs 15057."
 path = "module/src/spell/cast/targeting.rs"
 symbol = "apply_effect"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp"
 
 [[known_gaps]]
-description = "Effect 76 (17 spells). Object summons such as the Picnic Blanket and quest banners do not appear. World IDs 10772, 12199, 13563, 17045, 20737, 22905, 25720, 26298, 26299, 26846, 27184, 27190, 27191, 27201, 27202, 27203, 30161."
+description = "Effect 76 (17 spells). Awaiting Argus verification. Summoned objects including Picnic Blanket and banners. World IDs 10772, 12199, 13563, 17045, 20737, 22905, 25720, 26298, 26299, 26846, 27184, 27190, 27191, 27201, 27202, 27203, 30161."
 path = "module/src/spell/cast/targeting.rs"
 symbol = "apply_effect"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp"
 
 [[known_gaps]]
-description = "Effect 86 (50 spells). The object activation is lost, including firework launcher animations and quest objects. World IDs 7728, 8202, 8674, 8712, 8898, 8899, 8900, 9221, 9222, 9223, 9224, 11757, 11792, 15958, 16447, 16613, 17016, 21127, 21885, 21950, 23208, 24973, 26286, 26291, 26292, 26293, 26294, 26295, 26304, 26325, 26326, 26327, 26328, 26329, 26333, 26334, 26335, 26336, 26337, 26338, 26373, 26488, 26490, 26516, 26517, 26518, 26519, 26521, 27663, 29437."
+description = "Effect 86 (50 spells). Awaiting Argus verification. Firework and quest object activation. World IDs 7728, 8202, 8674, 8712, 8898, 8899, 8900, 9221, 9222, 9223, 9224, 11757, 11792, 15958, 16447, 16613, 17016, 21127, 21885, 21950, 23208, 24973, 26286, 26291, 26292, 26293, 26294, 26295, 26304, 26325, 26326, 26327, 26328, 26329, 26333, 26334, 26335, 26336, 26337, 26338, 26373, 26488, 26490, 26516, 26517, 26518, 26519, 26521, 27663, 29437."
 path = "module/src/spell/cast/targeting.rs"
 symbol = "apply_effect"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp"
 
 [[known_gaps]]
-description = "Effect 95 (4 spells). Casting Skinning does not open skinning loot. Only a separate loot request opens it. World IDs 8613, 8617, 8618, 10768."
+description = "Effect 95 (4 spells). Awaiting Argus verification. The Skinning cast and loot window. World IDs 8613, 8617, 8618, 10768."
 path = "module/src/spell/cast/targeting.rs"
 symbol = "apply_effect"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp"
 
 [[known_gaps]]
-description = "Effect 112 (2 spells). Ritual of Doom and Curse of Doom do not summon a Doomguard. World IDs 18541, 18662."
+description = "Effect 112 (2 spells). Awaiting Argus verification. Doomguard summoning. World IDs 18541, 18662."
 path = "module/src/spell/cast/targeting.rs"
 symbol = "apply_effect"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp"
@@ -2752,7 +2807,61 @@ function = "soul_link_splits_the_remainder_after_flat_transfers"
 rung = "unit"
 
 [[known_gaps]]
-description = "Target Dummy (3 spells). The World effect override changes the guardian summon to a wild summon. The importer requires effect 42 so the dummy never reaches its destination handler. World IDs 4071, 4072, 19805."
+description = "Target Dummy (3 spells). Awaiting Argus verification. The guardian route after the World effect override. World IDs 4071, 4072, 19805."
 path = "importer/src/vmangos_spell.rs"
 symbol = "guardian_entry"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/scripts/spells/spell_item.cpp"
+
+[[tests]]
+path = "module/tests/spell_damage_done.rs"
+function = "spirit_and_outgoing_healing_change_landed_damage_and_healing"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/spell_damage_done.rs"
+function = "frost_crit_requires_the_chill_stacks_or_a_frozen_shatter_target"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/spell_damage_done.rs"
+function = "universal_reflection_returns_the_hit_and_barkskin_removes_its_linked_aura"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/spell_damage_done.rs"
+function = "offhand_specialization_and_shield_block_value_scale_their_own_hand"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/party_area_auras.rs"
+function = "grounding_redirects_one_party_hit_and_withdraws_every_copy"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/party_area_auras.rs"
+function = "soul_link_transfers_a_percentage_to_the_caster"
+rung = "durable_module"
+
+[[known_gaps]]
+description = "Aura 81 (1 spell). The Argus fixture recorded no damage on the master. World IDs 25228."
+path = "module/src/spell/cast/targeting.rs"
+symbol = "apply_effect"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellAuras.cpp"
+
+[[known_gaps]]
+description = "Aura 112 (5 spells). The frozen target took a normal hit on Argus. World IDs 11170, 12982, 12983, 12984, 12985."
+path = "module/src/spell/cast/targeting.rs"
+symbol = "apply_effect"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellAuras.cpp"
+
+[[known_gaps]]
+description = "Aura 150 (8 spells). Argus failed the baseline shield value before applying this aura. World IDs 16253, 16298, 16299, 16300, 16301, 20148, 20149, 20150."
+path = "module/src/spell/cast/targeting.rs"
+symbol = "apply_effect"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellAuras.cpp"
+
+[[known_gaps]]
+description = "Aura 179 (1 spell). Both stack checks passed but the combined Frost critical strike test still fails on Argus. World IDs 12579."
+path = "module/src/spell/cast/targeting.rs"
+symbol = "apply_effect"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellAuras.cpp"

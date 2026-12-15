@@ -37,6 +37,60 @@ fn starter_copies_equip_one_at_a_time_then_fill_backpack_stacks() {
     assert_eq!(starter_stack(2, 0, false), 1);
 }
 
+// EffectSummonChangeItem replaces the casting instance. A fresh GUID keeps TakeCastItem
+// from applying the original item's charge policy to its replacement.
+pub(crate) fn change_cast_item(ctx: &ReducerContext, owner: u64, guid: u64, entry: u32) {
+    let Some(old) = ctx
+        .db
+        .game_item_instance()
+        .guid()
+        .find(guid)
+        .filter(|i| i.owner_guid == owner && i.stack_count == 1 && i.entry != entry)
+    else {
+        return;
+    };
+    let templates = ctx.db.game_item_template();
+    let (Some(from), Some(to)) = (
+        templates.entry().find(old.entry),
+        templates.entry().find(entry),
+    ) else {
+        return;
+    };
+    if (to.max_count != 0 && item_count(ctx, owner, entry) >= to.max_count)
+        || (super::equip::equipped(&old) && from.inventory_type != to.inventory_type)
+    {
+        return;
+    }
+    let Ok(new_guid) = next_item_guid(ctx) else {
+        return;
+    };
+    let durability = if from.max_durability == 0 {
+        to.max_durability
+    } else {
+        (u64::from(to.max_durability) * u64::from(old.durability.min(from.max_durability)))
+            .div_ceil(u64::from(from.max_durability)) as u32
+    };
+    let temporary = super::temporary_enchantment::pause(ctx, guid);
+    ItemInstance::delete_for_exchange(ctx, guid, true);
+    let replacement = ItemInstance::insert_as(
+        ctx,
+        ItemInstance {
+            guid: new_guid,
+            entry,
+            durability,
+            created_at: crate::time::now(ctx),
+            soulbound: old.soulbound || binds_on_grant(to.bonding),
+            random_property_id: 0,
+            item_text_id: 0,
+            ..old
+        },
+        Some(super::ItemPush::SPELL_CREATED),
+    );
+    if let Some(paused) = temporary {
+        super::temporary_enchantment::resume(ctx, &replacement, &paused);
+    }
+}
+
 pub(crate) fn grant_starter_item(ctx: &ReducerContext, owner_guid: u64) -> Result<(), String> {
     let instances = ctx.db.game_item_instance();
     if instances

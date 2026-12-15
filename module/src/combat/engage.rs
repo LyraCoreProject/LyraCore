@@ -348,7 +348,8 @@ fn start_creature_attack(ctx: &ReducerContext, creature_guid: u64, target_guid: 
                 || crate::pass::unit(ctx, creature_guid).is_some_and(|actor| {
                     (matches!(actor.entry, 10601 | 10602)
                         && crate::spell::has_aura(ctx, actor.guid, 16557))
-                        || crate::reputation::ashbringer::reaction(ctx, &actor, &target).is_some()
+                        || crate::reputation::ashbringer::reaction(ctx, &actor, &target)
+                            .is_some_and(|rank| rank >= 4)
                         || crate::creatures::naxx_hazards::blocks_pull(ctx, &actor, &target)
                         || crate::creatures::aq_actors::waiting(ctx, &actor)
                 })
@@ -753,8 +754,12 @@ pub(crate) fn relation(ctx: &ReducerContext, unit: &WorldEntity, other: &WorldEn
     if unit.guid == other.guid {
         return Relation::SelfUnit;
     }
-    if crate::reputation::ashbringer::reaction(ctx, unit, other).is_some() {
-        return Relation::Friendly;
+    if let Some(rank) = crate::reputation::ashbringer::reaction(ctx, unit, other) {
+        return match rank {
+            0..=1 => Relation::Hostile,
+            2 | 3 => Relation::Neutral,
+            _ => Relation::Friendly,
+        };
     }
     relation_from(
         crate::duel::active_opponents(ctx, unit.guid, other.guid)
