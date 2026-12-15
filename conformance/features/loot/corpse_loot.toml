@@ -10,6 +10,7 @@ scenarios = ["corpse_loot", "loot_dig_rat"]
 deliberate_deviations = []
 prerequisites = ["Creature loot rows and item templates are imported."]
 tests = [
+    { path = "module/src/loot/tag.rs", function = "public_skinning_releases_a_tap_but_never_creates_one", rung = "unit" },
     { path = "module/src/loot/wielded.rs", function = "corpse_money_uses_template_bounds_at_every_rank_and_wide_ranges_roll_in_steps", rung = "unit" },
     { path = "module/src/creatures/tick/lifecycle.rs", function = "skinning_opens_five_seconds_after_death_and_restarts_on_last_loot", rung = "unit" },
     { path = "module/tests/conformance/group_loot.rs", function = "a_departed_member_can_skin_only_after_the_timer_expires", rung = "durable_module" },
@@ -47,9 +48,3 @@ symbol = "WorldSession::HandleLootOpcode"
 
 [real_client]
 status = "unverified"
-
-[[known_gaps]]
-description = "After five seconds a creature killed without a loot recipient can be skinned by anyone. Eligible corpses also lack the skinnable unit flag."
-path = "module/src/loot/tag.rs"
-symbol = "skin_access"
-evidence = "World 46417908 Rabbit 721 and Young Wendigo 1134 have skinning tables. vmangos d9173eca Unit.cpp:1008 clears a disallowed tap, Creature.cpp:2274-2277 requires a recipient and populated table, Creature.h:308 relaxes only tap exclusivity, and SpellEffects.cpp:5382 clears the flag after skinning."
