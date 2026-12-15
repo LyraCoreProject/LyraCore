@@ -3197,3 +3197,9 @@ description = "Engineering trinkets summon their dragonlings and Goblin Bomb at 
 path = "module/src/creatures/eventai/mobility.rs"
 symbol = "place_summon_entity"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp"
+
+[[known_gaps]]
+description = "Trigger Damage (aura 43) reuses one damage roll for the entire aura. Iron, Mithril and Thorium Shield Spikes and Bonespike should roll their damage on each successful proc."
+path = "module/src/spell/proc.rs"
+symbol = "fire_proc_damage"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/UnitAuraProcHandler.cpp"
