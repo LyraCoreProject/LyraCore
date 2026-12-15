@@ -2065,3 +2065,38 @@ fn mount_flourish_includes_the_rider_and_observers_even_on_foot() {
         assert!(replies.next().is_none());
     }
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn flight_master_spell_starts_the_specified_free_route() {
+    let (shard, _wire, master) = stage("flight-path-spell", 100);
+    shard.assert_sql("UPDATE game_taxi_path SET fare = 0 WHERE id = 5090303");
+    use lyracore_shared::spell::taxonomy::{E_SCRIPTED, T_TARGET_ALLY};
+    shard.insert_row(
+        "game_spell",
+        &[
+            ("spell_id", &29931),
+            ("name", &"World cast"),
+            ("range_yd", &30),
+            ("gcd_ms", &0),
+        ],
+    );
+    shard.insert_row(
+        "game_spell_effect",
+        &[
+            (
+                "id",
+                &lyracore_package_delta::packed_spell_effect_id(29931, 0),
+            ),
+            ("spell_id", &29931),
+            ("kind", &E_SCRIPTED),
+            ("target", &T_TARGET_ALLY),
+            ("p_0", &5090303),
+            ("p_1", &123),
+            ("base_points", &1),
+            ("die_sides", &1),
+        ],
+    );
+    shard.assert_call("debug_force_cast_at", &[&master, "29931", "1"]);
+    assert_eq!((flights(&shard), money(&shard)), (1, 100));
+}

@@ -163,7 +163,7 @@ fn in_object_area(origin: (f32, f32, f32), at: (f32, f32, f32), radius: f32) -> 
         <= radius.powi(2)
 }
 
-fn friendly_area(
+fn object_area(
     ctx: &ReducerContext,
     object: &GameObject,
     header: &crate::Spell,
@@ -176,6 +176,7 @@ fn friendly_area(
         .entry()
         .find(object.template_entry)
         .map_or(0, |row| row.faction);
+    let fire = effect.kind == lyracore_shared::spell::taxonomy::E_SCRIPTED && effect.p1 == 7;
     let origin = (object.x, object.y, object.z);
     let radius = super::targeting::area_radius(effect);
     crate::helpers::area_candidates(
@@ -188,12 +189,18 @@ fn friendly_area(
     )
     .into_iter()
     .filter(|u| {
-        !u.dead && !crate::combat::immune_to_area(ctx, u) && crate::combat::object_may_help(u)
+        !u.dead
+            && !crate::combat::immune_to_area(ctx, u)
+            && if fire {
+                u.is_player()
+            } else {
+                crate::combat::object_may_help(u)
+            }
     })
     .filter(|u| {
         let at = crate::world::position(ctx, u).point();
         in_object_area(origin, at, super::targeting::area_reach(ctx, u, radius))
-            && friendly(ctx, faction, u)
+            && (friendly(ctx, faction, u) != fire)
             && (header.attributes_ex_2 & crate::spell::tables::SPELL_ATTR_EX2_IGNORE_LINE_OF_SIGHT
                 != 0
                 || crate::nav::has_los(ctx, object.map_id, object.instance_id, origin, at))
@@ -252,10 +259,12 @@ pub(crate) fn cast_on_unit(
         .effects
         .iter()
         .map(|effect| {
-            if super::targeting::area_mode(ctx, effect) != 30 {
+            if super::targeting::area_mode(ctx, effect) != 30
+                && !(effect.kind == lyracore_shared::spell::taxonomy::E_SCRIPTED && effect.p1 == 7)
+            {
                 return vec![target.guid];
             }
-            let hits = friendly_area(ctx, object, hdr, effect);
+            let hits = object_area(ctx, object, hdr, effect);
             match super::targeting::affected_target_cap(hdr.max_affected_targets, effect, || {
                 ctx.random()
             }) {

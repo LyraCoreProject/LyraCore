@@ -24,7 +24,10 @@ pub const fn companion_entry(spell: u32) -> Option<u32> {
 /// Effect 74 leaves all four elemental slots intact.
 pub const fn unslotted_totem(spell: u32) -> Option<u32> {
     Some(match spell {
+        8832 => 6386,
         11086 => 7785,
+        12506 => 8510,
+        15869 => 10218,
         23034 => 14465,
         23035 => 14466,
         23538 => 14751,

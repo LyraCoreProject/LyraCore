@@ -4,6 +4,7 @@ mod custom;
 mod exceptions_tests;
 mod holiday;
 mod summon;
+pub(super) use summon::destination;
 mod threat;
 
 use lyracore_protocol::codec::ExecuteLog;
@@ -714,8 +715,7 @@ pub(in crate::spell) fn start_self(ctx: &ReducerContext, unit: &WorldEntity, id:
 pub(super) fn template_summon(
     ctx: &ReducerContext,
     e: &SpellEffect,
-    caster: u64,
-    original: u64,
+    (caster, original, target): (u64, u64, u64),
     points: i32,
     dest: Option<(f32, f32, f32)>,
     execute: &mut Vec<ExecuteLog>,
@@ -725,6 +725,9 @@ pub(super) fn template_summon(
     }
     let Some(child) = summon::from_template(e) else {
         return false;
+    };
+    let Some(dest) = summon::destination(ctx, e, caster, target, dest) else {
+        return true;
     };
     let count = if matches!(
         child,

@@ -298,3 +298,43 @@ fn a_valid_armorer_interrupts_interaction_auras_before_looking_up_the_item() {
     assert!(!mounted());
     assert_eq!(money(&shard, guid), "50000");
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn melt_weapon_damages_only_the_equipped_main_hand() {
+    let (shard, _wire, guid, vendor) = stage("melt-weapon");
+    let blade = damaged_blade(&shard, guid, 15, 50);
+    let spare = damaged_blade(&shard, guid, 23, 50);
+    use lyracore_shared::spell::taxonomy::{E_SCRIPTED, T_TARGET_ANY};
+    shard.insert_row(
+        "game_spell",
+        &[
+            ("spell_id", &21388),
+            ("name", &"World cast"),
+            ("range_yd", &30),
+            ("gcd_ms", &0),
+        ],
+    );
+    shard.insert_row(
+        "game_spell_effect",
+        &[
+            (
+                "id",
+                &lyracore_package_delta::packed_spell_effect_id(21388, 0),
+            ),
+            ("spell_id", &21388),
+            ("kind", &E_SCRIPTED),
+            ("target", &T_TARGET_ANY),
+            ("p_0", &15),
+            ("p_1", &111),
+            ("base_points", &1),
+            ("die_sides", &1),
+        ],
+    );
+    shard.assert_call(
+        "debug_force_cast_at",
+        &[&vendor.to_string(), "21388", &guid.to_string()],
+    );
+    assert_eq!(durability(&shard, blade), "49");
+    assert_eq!(durability(&shard, spare), "50");
+}
