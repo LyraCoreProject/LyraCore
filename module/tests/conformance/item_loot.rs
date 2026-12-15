@@ -2837,12 +2837,10 @@ fn rockets_and_coffers_wait_for_respawn_but_a_putrid_mushroom_is_deleted() {
     assert!(!stage.despawned(coffer));
 }
 
-#[test]
-#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn native_disenchant_opens_loot_without_training_a_grey_recipe() {
+fn disenchant_fixture(name: &str) -> (Stage, u64, u32) {
     use lyracore_shared::spell::taxonomy::E_DISENCHANT;
     const SPELL: u32 = 5_093_093;
-    let mut stage = stage("grey-disenchant");
+    let mut stage = stage(name);
     stage.shard.insert_row(
         "game_item_template",
         &[
@@ -2897,8 +2895,67 @@ fn native_disenchant_opens_loot_without_training_a_grey_recipe() {
         .assert_call("debug_learn_spell", &[&character, &SPELL.to_string()]);
     let (item, _) = stage.grant(TRINKET);
     stage.connection.drain_packets();
+    (stage, item, SPELL)
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn disenchant_broadcasts_the_item_target_and_keeps_the_result_private() {
+    use lyracore_test_support::NativeAudience;
+    let (mut stage, item, spell) = disenchant_fixture("spell-packets-disenchant");
+    let mut frame = Vec::new();
+    CMSG_CAST_SPELL {
+        spell,
+        targets: SpellCastTargets {
+            target_flags: SpellCastTargets_SpellCastTargetFlags::new_item(
+                SpellCastTargets_SpellCastTargetFlags_Item::Item {
+                    item: Guid::new(item),
+                },
+            ),
+        },
+    }
+    .write_unencrypted_client(&mut Cursor::new(&mut frame))
+    .unwrap();
+    stage
+        .connection
+        .call(
+            "native_world_receive",
+            serde_json::json!([CMSG_CAST_SPELL_OPCODE, &frame[6..]]),
+        )
+        .unwrap();
+    let packets = stage.connection.drain_packets();
+    let launch: Vec<_> = packets
+        .iter()
+        .filter(|p| matches!(p.opcode, Some(0x130..=0x132)))
+        .collect();
+    let [start, result, go] = launch.as_slice() else {
+        panic!("unexpected launch {launch:?}")
+    };
+    assert_eq!(
+        [start.opcode, result.opcode, go.opcode],
+        [Some(0x131), Some(0x130), Some(0x132)]
+    );
+    assert_eq!(
+        result.audience,
+        NativeAudience::Connection(stage.connection.connection_id())
+    );
+    for packet in [start, go] {
+        assert!(
+            matches!(packet.audience, NativeAudience::Aoi {entity_guid, exclude_connection: None, ..} if entity_guid == stage.character)
+        );
+        assert!(packet.body.ends_with(&frame[10..]));
+    }
+    let end = go.body.len() - frame[10..].len();
+    assert_eq!(&go.body[end - 2..end], &[0, 0]);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn native_disenchant_opens_loot_without_training_a_grey_recipe() {
+    let (mut stage, item, spell) = disenchant_fixture("grey-disenchant");
+    let character = stage.character;
     let packets = stage.cast_target(
-        SPELL,
+        spell,
         SpellCastTargets_SpellCastTargetFlags::new_item(
             SpellCastTargets_SpellCastTargetFlags_Item::Item {
                 item: Guid::new(item),

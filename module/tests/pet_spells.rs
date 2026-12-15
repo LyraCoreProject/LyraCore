@@ -678,6 +678,42 @@ fn a_dispel_takes_one_stack_from_each_effect_of_the_same_aura_holder() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_suppressed_dispel_refusal_reports_ok_without_committing_the_cast() {
+    let mut hunter = owner("spell-packets-suppressed");
+    seed_spell(
+        &hunter.shard,
+        CLEANSE,
+        "Quiet dispel",
+        &[
+            ("attributes_ex_2", &0x80),
+            ("cast_flags", &CAST_FLAG_ALWAYS_HIT),
+        ],
+    );
+    seed_effect(
+        &hunter.shard,
+        CLEANSE,
+        &[
+            ("kind", &E_DISPEL),
+            ("target", &T_SELF),
+            ("p_0", &DISPEL_MAGIC),
+        ],
+    );
+    hunter.shard.assert_call(
+        "debug_learn_spell",
+        &[&hunter.guid.to_string(), &CLEANSE.to_string()],
+    );
+    let mut request = CLEANSE.to_le_bytes().to_vec();
+    request.extend([0, 0]);
+    let refused = hunter
+        .send(CMSG_CAST_SPELL, request)
+        .expect_err("nothing to dispel");
+    let mut result = CLEANSE.to_le_bytes().to_vec();
+    result.push(0);
+    assert_eq!(refused, [(SMSG_CAST_RESULT, result)]);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_dispel_a_character_casts_on_itself_without_a_target_checks_its_own_auras() {
     let mut hunter = owner("pet-spells-self-dispel");
     seed_spell(
