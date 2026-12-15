@@ -217,8 +217,10 @@ fn write_sheet(ctx: &ReducerContext, unit_guid: u64) {
         }
     });
     let [track_creatures, track_resources] = tracking;
-    let crit_bp = crate::combat::effective_crit_bp(ctx, &e);
-    let ranged_crit_bp = crate::combat::effective_ranged_crit_bp(ctx, &e);
+    let crit_pct = crate::combat::effective_crit_percent(ctx, &e);
+    let crit_bp = (crit_pct * 100.0) as u32;
+    let ranged_crit_pct = crate::combat::effective_ranged_crit_percent(ctx, &e);
+    let ranged_crit_bp = (ranged_crit_pct * 100.0) as u32;
     let swing_times = crate::combat::visible_swing_times(ctx, &e);
     let ranged_swing_time = crate::combat::visible_ranged_swing_time(ctx, &e);
 
@@ -241,7 +243,9 @@ fn write_sheet(ctx: &ReducerContext, unit_guid: u64) {
         && block_pct == e.sheet_block_pct
         && dodge_pct == e.sheet_dodge_pct
         && parry_pct == e.sheet_parry_pct
+        && crit_pct == e.sheet_crit_pct
         && crit_bp == e.sheet_crit_bp
+        && ranged_crit_pct == e.sheet_ranged_crit_pct
         && ranged_crit_bp == e.sheet_ranged_crit_bp
         && ranged_ap == e.sheet_ranged_ap
         && ap_multiplier == e.sheet_ap_multiplier
@@ -274,7 +278,9 @@ fn write_sheet(ctx: &ReducerContext, unit_guid: u64) {
     e.sheet_block_pct = block_pct;
     e.sheet_dodge_pct = dodge_pct;
     e.sheet_parry_pct = parry_pct;
+    e.sheet_crit_pct = crit_pct;
     e.sheet_crit_bp = crit_bp;
+    e.sheet_ranged_crit_pct = ranged_crit_pct;
     e.sheet_ranged_crit_bp = ranged_crit_bp;
     e.sheet_ranged_ap = ranged_ap;
     e.sheet_ap_multiplier = ap_multiplier;
