@@ -211,6 +211,31 @@ fn a_heal_over_time_aura_heals_the_tick_due_at_its_end_between_aura_passes() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_periodic_heal_logs_the_full_first_tick_then_skips_the_full_target() {
+    let (shard, _) = stage("periodic-overheal");
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET health = {} WHERE guid = {CHARACTER}",
+        HEALTH - 1
+    ));
+    periodic_spell(&shard, HOT, 0, A_PERIODIC_HEAL, T_SELF, &[]);
+    let logs = spell_events(&shard, HOT, PERIODIC_LOG);
+    cast(&shard, CHARACTER, HOT, CHARACTER);
+    shard.assert_call("debug_advance_roll_batch", &[PAST_FIRST_TICK]);
+    assert_eq!(health(&shard, CHARACTER), HEALTH);
+    assert_eq!(event_count(&shard, &logs), 1);
+    assert_eq!(
+        number::<u32>(
+            &event_rows(&logs, "game_spell_cast_event_live")[0],
+            "healed"
+        ),
+        TICK as u32
+    );
+    shard.assert_call("debug_advance_roll_batch", &[PAST_EXPIRY]);
+    assert_eq!(event_count(&shard, &logs), 1);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_food_aura_heals_a_percent_of_maximum_health_each_tick() {
     let (shard, _) = stage("periodic-percent-heal");
     shard.assert_sql(&format!(

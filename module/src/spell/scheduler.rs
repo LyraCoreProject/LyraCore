@@ -1193,7 +1193,7 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
                 let new_health = healed_value(cur, target.max_health, healing);
                 pending.insert(a.target_guid, new_health);
                 if cur < target.max_health {
-                    crate::SpellCastEvent::insert(
+                    crate::SpellCastEvent::insert_at(
                         ctx,
                         SpellCastEvent {
                             healed: healing.max(0) as u32,
@@ -1205,6 +1205,7 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
                                 periodic_log_kind(a),
                             )
                         },
+                        crate::native::spell::GoDelivery::Heal,
                     );
                 }
                 let was_full = cur == target.max_health;
