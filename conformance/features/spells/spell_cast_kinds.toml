@@ -2939,3 +2939,15 @@ evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52
 path = "module/tests/spell_hit_stealth.rs"
 function = "prowl_qualifies_for_a_stealth_opener_and_ends_when_it_hits"
 rung = "durable_module"
+
+[[known_gaps]]
+description = "Blessing of Light and Greater Blessing of Light (four spells) store both dummy amounts but Holy Light and Flash of Light do not read them from the recipient."
+path = "module/src/spell/bonuses.rs"
+symbol = "healing_taken"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Entities/Unit.cpp"
+
+[[known_gaps]]
+description = "All six Flash of Light ranks collapse the heal from spell 19993 but keep the wrapper's zero coefficient, losing the benefit of healing power."
+path = "importer/src/spell.rs"
+symbol = "spell_bonus_coefficient"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp"
