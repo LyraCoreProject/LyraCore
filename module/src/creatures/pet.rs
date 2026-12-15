@@ -1253,9 +1253,11 @@ fn create_pet(
                 place_beside(ctx, caster, &mut pet, std::f32::consts::FRAC_PI_2);
             }
             pet.unit_bytes_2 |= 0x3800;
-            super::pet_stats::take_level(ctx, &mut pet, PetKind::Summoned, caster.level);
+            let pools =
+                super::pet_stats::init_level(ctx, &mut pet, PetKind::Summoned, caster.level)
+                    .unwrap_or_else(|| super::pet_stats::template_pools(&pet));
             let pet_guid = pet.guid;
-            super::mark_summoned_pet(ctx, &pet, spell_id);
+            super::mark_summoned_pet(ctx, &pet, spell_id, pools);
             super::spawn::insert_creature_entity(ctx, pet);
             if caster.is_player() {
                 crate::spell::warlock::clear_sacrifice(ctx, caster_guid);

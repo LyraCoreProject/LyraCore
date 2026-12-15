@@ -9,7 +9,7 @@ fn slot(owner: u64) -> Option<u64> {
     (owner != 0 && owner < MINI).then(|| guid::character_pet(owner) | MINI)
 }
 
-pub(super) fn is_mini_pet(guid: u64, owner: u64) -> bool {
+pub(crate) fn is_mini_pet(guid: u64, owner: u64) -> bool {
     slot(owner) == Some(guid)
 }
 
@@ -85,6 +85,12 @@ pub(crate) fn summon(
     // Pet::Create makes mini-pets immune to both players and NPCs.
     pet.unit_flags |= 0x100 | 0x200;
     let level = pet.level as u8;
+    super::mark_summoned_pet(
+        ctx,
+        &pet,
+        effect.spell_id,
+        super::pet_stats::template_pools(&pet),
+    );
     super::spawn::insert_creature_entity(ctx, pet);
     if let Some(mut live) = entities.guid().find(guid) {
         let at = crate::world::position(ctx, &live);

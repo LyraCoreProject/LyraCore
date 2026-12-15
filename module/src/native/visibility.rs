@@ -74,6 +74,7 @@ struct Variant {
     duel: Option<(u64, u32)>,
     empathy: bool,
     owner_pet_sheet: bool,
+    owner_summon: bool,
     totem_level: u32,
 }
 
@@ -88,6 +89,7 @@ enum Subject {
 }
 
 struct Unit {
+    summon: Option<crate::creatures::hunter_pet::LivePetKind>,
     creator: Option<crate::creatures::eventai::mobility::CreatureAiSummonOrigin>,
     entity: WorldEntity,
     view: codec::EntityView,
@@ -134,7 +136,21 @@ impl Shown {
                         .find(guid)
                         .filter(|o| o.creator_guid != 0 || o.created_by_spell != 0)
                 };
+                let summon = if entity.owner_guid != 0
+                    && (crate::creatures::pet_power::is_character_pet(&entity)
+                        || crate::creatures::mini_pet::is_mini_pet(guid, entity.owner_guid))
+                {
+                    use crate::creatures::hunter_pet::game_live_pet_kind;
+                    ctx.db
+                        .game_live_pet_kind()
+                        .pet_guid()
+                        .find(guid)
+                        .filter(|row| row.hunter_pet_id == 0)
+                } else {
+                    None
+                };
                 Subject::Unit(Box::new(Unit {
+                    summon,
                     creator,
                     view,
                     items,
@@ -258,6 +274,7 @@ impl Shown {
                     .as_ref()
                     .filter(|o| o.creator_guid == viewer)
                     .map_or(0, |o| o.totem_level),
+                owner_summon: unit.entity.owner_guid == viewer && unit.summon.is_some(),
                 owner_pet_sheet: unit.entity.owner_guid == viewer
                     && crate::creatures::pet_power::is_character_pet(&unit.entity),
             },
@@ -288,6 +305,7 @@ impl Shown {
                 duel: None,
                 empathy: false,
                 owner_pet_sheet: false,
+                owner_summon: false,
                 totem_level: 0,
             },
         };
@@ -413,6 +431,16 @@ impl Subject {
                         origin.creator_guid,
                         origin.created_by_spell,
                     );
+                }
+                if let Some(pet) = &unit.summon {
+                    codec::set_summon_creator(&mut message, 0, pet.creating_spell);
+                    if variant.owner_summon {
+                        codec::set_create_pet_pools(
+                            &mut message,
+                            pet.create_health,
+                            pet.create_mana,
+                        );
+                    }
                 }
                 if variant.totem_level != 0 {
                     use crate::creatures::catalogue::game_creature_level_stats;
