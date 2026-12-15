@@ -36,7 +36,11 @@ pub(crate) fn swing_speed_percents(ctx: &ReducerContext, unit_guid: u64) -> Vec<
 }
 
 /// The percent of each ranged swing speed Aura, haste positive and slow negative.
-pub(crate) fn ranged_swing_speed_percents(ctx: &ReducerContext, unit_guid: u64) -> Vec<i32> {
+pub(crate) fn ranged_swing_speed_percents(
+    ctx: &ReducerContext,
+    unit_guid: u64,
+    before_equip_spells: bool,
+) -> Vec<i32> {
     // vmangos `Aura::HandleRangedAmmoHaste`: only a Character whose ranged weapon takes ammo.
     let takes_ammo =
         crate::combat::equipped_ranged_weapon(ctx, unit_guid).is_some_and(|(.., subclass)| {
@@ -47,7 +51,10 @@ pub(crate) fn ranged_swing_speed_percents(ctx: &ReducerContext, unit_guid: u64) 
     if takes_ammo {
         kinds.push(SPEED_AMMO_SWING);
     }
-    speed_percents(aura_amounts(ctx, unit_guid), &kinds)
+    let auras = crate::spell::auras_on(ctx, unit_guid)
+        .filter(|a| a.eff_kind == A_MOD_SPEED && (!before_equip_spells || a.item_guid(ctx) == 0))
+        .map(|a| AuraAmount::from(&a));
+    speed_percents(auras, &kinds)
 }
 
 fn speed_percents(auras: impl IntoIterator<Item = AuraAmount>, speed_kinds: &[u8]) -> Vec<i32> {

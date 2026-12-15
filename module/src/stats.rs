@@ -291,6 +291,11 @@ pub(crate) fn set_character_level(
     if let Some(mut c) = chars.guid().find(character_guid) {
         if u32::from(c.level) != level {
             c.level_played_start_secs = crate::character::played_total_now(ctx, &c);
+            if c.first_login && c.health != 0 {
+                let base = level_base(ctx, race, class, level);
+                c.health = base.health;
+                c.power = starting_power(power_type::for_class(class), base.power);
+            }
         }
         c.level = level as u8;
         c.xp = 0;
