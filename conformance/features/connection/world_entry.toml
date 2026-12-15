@@ -11,6 +11,7 @@ deliberate_deviations = []
 known_gaps = []
 prerequisites = []
 tests = [
+    { path = "crates/lyracore-protocol/src/codec/entity/tests.rs", function = "character_creates_include_all_class_power_maximums", rung = "unit" },
     { path = "module/tests/rest_world_port.rs", function = "first_login_credits_time_since_creation", rung = "durable_module" },
     { path = "module/src/native/name_policy.rs", function = "login_checks_stored_case_without_normalizing_again", rung = "unit" },
     { path = "crates/lyracore-protocol/src/codec/char.rs", function = "char_enum_preserves_rename_alongside_other_flags", rung = "unit" },
