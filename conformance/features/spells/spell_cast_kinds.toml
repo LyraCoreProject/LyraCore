@@ -2649,14 +2649,12 @@ path = "module/tests/conformance/tier1.rs"
 function = "both_spell_recordings_open_in_hillsbrad_with_pvp_set_before_combat"
 rung = "unit"
 
-[[known_gaps]]
-description = "Pick Pocket accepts player-owned creatures and creatures with no pickpocket loot ID."
+[[tests]]
 path = "module/src/spell/cast/resolve.rs"
-symbol = "check_cast_gates"
-evidence = "vmangos d9173eca Spell.cpp:6062-6071 refuses player-owned units as bad targets and a zero pickpocket_loot_id as no pockets. World 46417908 Lost Soul 1531 has zero while Uruson 14428 has 14428."
+function = "pickpocket_checks_ownership_before_the_template_loot_id"
+rung = "unit"
 
-[[known_gaps]]
-description = "Pick Pocket pays corpse money or a fixed level multiple instead of rolling separately for the creature and rogue."
+[[tests]]
 path = "module/src/spell/cast/targeting.rs"
-symbol = "apply_inventory_effect"
-evidence = "vmangos d9173eca Player.cpp:7833-7851 rolls from zero through half of each level and awards ten times their sum at the default rate. World 46417908 Uruson 14428 has a separate 1–13 corpse range."
+function = "pickpocket_rolls_each_half_level_inclusively_and_can_pay_zero"
+rung = "unit"

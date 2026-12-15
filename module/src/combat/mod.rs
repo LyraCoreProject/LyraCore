@@ -71,9 +71,9 @@ pub(crate) use folds::{
     effective_swing_time, equipped_offhand_weapon_damage, equipped_ranged_weapon, find_ammo,
     main_hand_sheet, melee_attack_power, melee_attack_power_multiplier, melee_swing_interval,
     ranged_attack_power_multiplier, ranged_projectile, ranged_swing_interval, ranged_values,
-    react_window_active, roll_money, roll_ranged_swing, roll_swing, seal_holy_on_swing,
-    spend_ranged_ammo, swing_range_ctx, visible_ranged_swing_time, visible_swing_times,
-    weapon_strike_spell_damage, ReactKind, WeaponStrike,
+    react_window_active, roll_ranged_swing, roll_swing, seal_holy_on_swing, spend_ranged_ammo,
+    swing_range_ctx, visible_ranged_swing_time, visible_swing_times, weapon_strike_spell_damage,
+    ReactKind, WeaponStrike,
 };
 
 pub(crate) use energy::regenerate_energy;

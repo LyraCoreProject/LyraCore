@@ -3483,6 +3483,19 @@ fn check_cast_gates(
         target: target.as_ref(),
     };
     cast_gate_order(run).try_for_each(|gate| check.gate(gate))?;
+    if spell
+        .effects
+        .iter()
+        .any(|effect| effect.kind == crate::spell::E_PICKPOCKET)
+    {
+        check_pickpocket(check.target, |entry| {
+            ctx.db
+                .game_creature_template()
+                .entry()
+                .find(entry)
+                .is_some_and(|row| row.pickpocket_loot_id != 0)
+        })?;
+    }
     check_hunter_reaction(
         caster,
         request.spell_id,
@@ -3504,6 +3517,27 @@ fn check_cast_gates(
             check.target
         };
         crate::spell::warlock::check_conflagrate(ctx, caster.guid, unit.map(|u| u.guid))?;
+    }
+    Ok(())
+}
+
+fn check_pickpocket(
+    target: Option<&WorldEntity>,
+    has_pockets: impl FnOnce(u32) -> bool,
+) -> Result<(), CastGateRefusal> {
+    let Some(creature) = target.filter(|unit| !unit.is_player() && !unit.has_character_owner())
+    else {
+        return Err(CastGateRefusal::new(
+            CastRefusalKind::BadTargets,
+            CastRefusalReason::BadTargets,
+            "Pick Pocket requires a creature without a player owner",
+        ));
+    };
+    if !has_pockets(creature.entry) {
+        return Err(CastGateRefusal::other(
+            CastRefusalReason::TargetNoPockets,
+            "target has no pockets",
+        ));
     }
     Ok(())
 }
@@ -5663,6 +5697,34 @@ mod ground_point_tests {
             || panic!(),
             |_| panic!()
         ));
+    }
+
+    #[test]
+    fn pickpocket_checks_ownership_before_the_template_loot_id() {
+        let mut target = WorldEntity::blank(123, 0, 0, [0.0; 4]);
+        target.entry = 14428;
+        assert!(check_pickpocket(Some(&target), |entry| entry == 14428).is_ok());
+        assert_eq!(
+            check_pickpocket(Some(&target), |_| false)
+                .unwrap_err()
+                .reason,
+            CastRefusalReason::TargetNoPockets
+        );
+        target.owner_guid = 1;
+        assert_eq!(
+            check_pickpocket(Some(&target), |_| panic!())
+                .unwrap_err()
+                .reason,
+            CastRefusalReason::BadTargets
+        );
+        target.owner_guid = 0;
+        target.type_mask = lyracore_shared::constants::type_mask::PLAYER_BIT;
+        for unit in [Some(&target), None] {
+            assert_eq!(
+                check_pickpocket(unit, |_| panic!()).unwrap_err().reason,
+                CastRefusalReason::BadTargets
+            );
+        }
     }
 
     #[test]
