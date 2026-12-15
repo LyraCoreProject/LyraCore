@@ -2606,6 +2606,17 @@ fn run_spell_effects(
     if (matches!(origin, CastOrigin::Direct(_)) || cast_item_entry.is_some())
         && request.item_target.is_some()
     {
+        let interruptible = !origin.is_triggered_for_launch()
+            && hdr.cast_damage_response() == crate::spell::tables::DamageResponse::Cancelled
+            && effects
+                .iter()
+                .any(|e| e.kind == lyracore_shared::spell::taxonomy::E_OPEN_LOCK);
+        if interruptible {
+            TriggerLink::set_opening(Some((
+                caster_guid,
+                request.extras.as_ref().and_then(|e| e.requested_spell),
+            )));
+        }
         let unlocked = crate::items::unlock_item_target(
             ctx,
             caster_guid,
@@ -2613,6 +2624,9 @@ fn run_spell_effects(
             request.item_target,
             cast_item_entry,
         );
+        if interruptible {
+            TriggerLink::set_opening(None);
+        }
         if logs_execution(origin, hdr, effects) {
             execute_entries.extend(unlocked);
         }
@@ -2775,6 +2789,16 @@ impl UnitLogs {
                 },
                 log.delivery(),
             );
+            // Spell.cpp:1429,1456 logs the hit before Unit.cpp:918-922 cancels the opener.
+            if crate::gameobject::is_gameobject_guid(caster_guid)
+                && (log.damage > 0 || log.absorbed > 0)
+                && hdr.attributes_ex_3 & crate::combat::damage::SPELL_ATTR_EX3_TREAT_AS_PERIODIC
+                    == 0
+            {
+                if let Some((id, requested)) = TriggerLink::interrupt_opening(ctx.timestamp, unit) {
+                    crate::spell::control::report_interruption(ctx, unit, id, requested);
+                }
+            }
         }
     }
 }
