@@ -55,7 +55,7 @@ scenarios = [
   "spell_whirlwind",
   "stun_effect_immunity",
 ]
-prerequisites = []
+prerequisites = ["Reimport spells for the school masks of threat modifiers and the temporary threat field used by Fade."]
 
 [[deliberate_deviations]]
 id = "resist_and_block_at_launch"
@@ -2799,12 +2799,6 @@ path = "module/tests/party_area_auras.rs"
 function = "soul_link_transfers_a_percentage_to_the_caster"
 rung = "durable_module"
 
-[[known_gaps]]
-description = "Effect 67. Lay on Hands fills the recipient to maximum health instead of healing for the caster’s maximum health modified by healing percentages. It also bypasses the direct heal log. World IDs 633, 2800, 10310."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "apply_restore_effect"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp"
-
 [[tests]]
 path = "module/src/native/aura/fields.rs"
 function = "fear_suppression_leaves_confusion_and_totems_show_neither"
@@ -3045,12 +3039,6 @@ path = "module/tests/character_regeneration.rs"
 function = "anger_management_waits_five_seconds_then_ticks_every_three"
 rung = "durable_module"
 
-[[known_gaps]]
-description = "Stealth admission and removal check only Rogue Stealth. Nine other holders of aura 16, including Prowl, Shadowmeld and Vanish, also grant stealth and must keep the visible flags until the last holder ends."
-path = "module/src/spell/tables.rs"
-symbol = "is_stealthed"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellAuras.cpp"
-
 [[tests]]
 path = "module/tests/spell_hit_stealth.rs"
 function = "prowl_qualifies_for_a_stealth_opener_and_ends_when_it_hits"
@@ -3084,4 +3072,74 @@ rung = "unit"
 [[tests]]
 path = "module/tests/distract.rs"
 function = "distract_faces_a_player_without_installing_creature_movement"
+rung = "durable_module"
+
+[[known_gaps]]
+description = "Aura 10 (40 spells) loses the school mask and adds percentages. Righteous Fury raises physical threat and Salvation stacks additively with stances instead of multiplying."
+path = "module/src/threat.rs"
+symbol = "school_threat"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellAuras.cpp"
+
+[[tests]]
+path = "module/tests/threat_spell_table.rs"
+function = "fade_temporarily_reduces_only_existing_references_and_preserves_new_threat"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/threat_spell_table.rs"
+function = "righteous_fury_multiplies_salvation_only_for_holy_threat"
+rung = "durable_module"
+
+[[known_gaps]]
+description = "Effect 96 (14 spells) moves on hit instead of launch, clamps a straight line three yards from every victim at 25 yd/s, omits both hand delays and never starts melee on arrival for a still-selected hostile target."
+path = "module/src/spell/cast/targeting.rs"
+symbol = "charge_to_target"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/Spell.cpp"
+
+[[tests]]
+path = "module/src/spell/tests.rs"
+function = "effect_amount_scales"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/spell.rs"
+function = "every_weapon_effect_of_an_instant_spell_folds_into_one_strike"
+rung = "unit"
+
+[[tests]]
+path = "module/tests/charge.rs"
+function = "a_charging_character_reports_no_swing_error_and_swings_once_it_lands"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/charge.rs"
+function = "a_hostile_charge_starts_melee_on_landing_only_if_the_victim_is_still_selected"
+rung = "durable_module"
+
+[[known_gaps]]
+description = "Create Item checks the smallest possible yield before casting and can discard the whole rolled batch at delivery. Variable recipes such as Coarse Dynamite and Iron Grenade should check a separate roll, then deliver up to one stack within the recipient's remaining space and unique limit."
+path = "module/src/spell/cast/resolve.rs"
+symbol = "product_storage"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp"
+
+[[known_gaps]]
+description = "Permanent enchants on the caster's own gear charge exactly one Strange Dust regardless of the recipe and skip the cast timer. The ordinary item-use cast also skips effect 53."
+path = "module/src/native/cast.rs"
+symbol = "route_for"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/Spell.cpp"
+
+[[known_gaps]]
+description = "Disenchant rolls loot immediately on the client request instead of checking the item again and opening the loot window only on successful completion."
+path = "module/src/native/cast.rs"
+symbol = "route_for"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp"
+
+[[tests]]
+path = "module/src/items/exchange.rs"
+function = "spell_creation_keeps_only_the_roll_that_fits_one_stack_and_the_unique_limit"
+rung = "unit"
+
+[[tests]]
+path = "module/tests/item_cast.rs"
+function = "a_variable_craft_checks_the_rolled_quantity_before_spending_the_item"
 rung = "durable_module"

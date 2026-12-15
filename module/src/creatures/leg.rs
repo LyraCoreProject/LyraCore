@@ -19,6 +19,7 @@ pub(crate) struct Course {
     flying: bool,
     ignore_ground: bool,
     scripted_point: bool,
+    pub(crate) charge_victim: u64,
     held_until_landed: bool,
     final_facing: Option<f32>,
 }
@@ -35,6 +36,7 @@ impl Course {
             flying: false,
             ignore_ground: false,
             scripted_point: false,
+            charge_victim: 0,
             held_until_landed: false,
             final_facing: None,
         }
@@ -180,6 +182,7 @@ pub(crate) fn begin(ctx: &ReducerContext, mover: &mut WorldEntity, course: Cours
         back_off_from: course.back_off_from,
         inform_point: course.inform_point,
         scripted_point: course.scripted_point,
+        charge_victim: course.charge_victim,
         ..Origin::of(mover).row(ctx, course.to, course.duration_ms.max(1))
     }
     .replace(ctx);
@@ -781,6 +784,7 @@ impl Origin {
             flying: false,
             ignore_ground: false,
             scripted_point: false,
+            charge_victim: 0,
         }
     }
 }

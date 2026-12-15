@@ -30,6 +30,34 @@ const ITEM_GONE: &str = "29";
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_variable_craft_checks_the_rolled_quantity_before_spending_the_item() {
+    let shard = stage("item-cast-rolled-quantity");
+    craft_fixture(&shard, 0);
+    shard.assert_sql(&format!(
+        "UPDATE game_item_template SET max_stack = 5, max_count = 2 WHERE entry = {PRODUCT}"
+    ));
+    shard.assert_sql(&format!("UPDATE game_spell_effect SET die_sides = 3 WHERE spell_id = {CRAFT_SPELL} AND effect_index = 0"));
+    let slot = grant(&shard, CRAFT_ITEM, 2);
+    shard.insert_row(
+        "game_conformance_held_spell_draw",
+        &[("caster_guid", &1), ("target_guid", &1), ("draw", &2)],
+    );
+    let refused = shard.call("gw_use_item", &[&actor(PLAYER), &slot]);
+    let text = String::from_utf8_lossy(&refused.stderr);
+    assert!(
+        !refused.status.success() && text.contains(ItemRefusal::CantCarryMore.as_tag()),
+        "{text}"
+    );
+    assert_eq!(stack(&shard, CRAFT_ITEM), Some(2));
+    assert_eq!(stack(&shard, PRODUCT), None);
+    shard.assert_sql("UPDATE game_conformance_held_spell_draw SET draw = 1 WHERE caster_guid = 1");
+    use_item(&shard, &slot);
+    assert_eq!(stack(&shard, PRODUCT), Some(2));
+    assert_eq!(stack(&shard, CRAFT_ITEM), Some(1));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_crafting_item_cast_uses_up_its_item_through_its_storage_plan() {
     let shard = stage("item-cast-craft");
     craft_fixture(&shard, CAST_TIME_MS);

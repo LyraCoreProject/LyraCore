@@ -2754,9 +2754,7 @@ fn lock_spell_range(
                 effect.base_points,
                 effect.die_sides,
                 effect.per_level,
-                player.level,
-                spell.spell_level,
-                spell.max_level,
+                spell.effect_level_delta(player.level),
                 if effect.die_sides > 1 {
                     ctx.random()
                 } else {

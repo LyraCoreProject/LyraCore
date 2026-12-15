@@ -79,6 +79,9 @@ pub struct CreatureSpline {
     /// A scripted point may have neither a route nor a movement inform ID.
     #[default(false)]
     pub scripted_point: bool,
+    /// Hostile Charge may start melee only if this leg reaches its destination.
+    #[default(0u64)]
+    pub charge_victim: u64,
 }
 
 impl CreatureSpline {

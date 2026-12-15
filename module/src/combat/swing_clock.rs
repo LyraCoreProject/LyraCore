@@ -160,6 +160,51 @@ fn parried_wait(wait: u32, delay: u32) -> u32 {
     }
 }
 
+// Spell::OnSpellLaunch adds the same delay to both remaining timers, even
+// when the character hasn't started attacking. The ranged timer is untouched.
+pub(crate) fn delay_charge(ctx: &ReducerContext, caster: &WorldEntity, distance: f32) {
+    let now = crate::time::now_ms(ctx);
+    let delay = (200.0 + 40.0 * distance.max(0.0)) as u32;
+    let mut melee = ctx
+        .db
+        .game_melee_attack()
+        .attacker_guid()
+        .find(caster.guid)
+        .filter(|attack| attack.ranged_spell_id == 0);
+    write(ctx, caster.guid, |clock| {
+        for hand in [Hand::Main, Hand::Off] {
+            let stamp = melee.as_ref().map_or_else(HandStamp::default, |a| {
+                if hand == Hand::Main {
+                    a.swing_stamp()
+                } else {
+                    a.offhand_stamp()
+                }
+            });
+            let remaining = clock.wait_ms(
+                hand,
+                stamp,
+                || super::folds::hand_interval(ctx, caster, hand),
+                now,
+            );
+            let interval = remaining.saturating_add(delay);
+            clock.carry(hand, now, interval);
+            // A swing on this same tick wins a tie with the stored clock.
+            if stamp.last_ms != 0 && stamp.last_ms == now as u32 {
+                if let Some(attack) = melee.as_mut() {
+                    if hand == Hand::Main {
+                        attack.swing_interval_ms = interval;
+                    } else {
+                        attack.offhand_swing_interval_ms = interval;
+                    }
+                }
+            }
+        }
+    });
+    if let Some(attack) = melee {
+        MeleeAttack::update(ctx, attack);
+    }
+}
+
 pub(super) fn parry_haste(ctx: &ReducerContext, defender: &WorldEntity) {
     let guid = defender.guid;
     let realm_ms = crate::time::now_ms(ctx);

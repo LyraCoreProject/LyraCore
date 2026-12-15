@@ -226,6 +226,66 @@ impl ItemStoragePlan {
         )
     }
 
+    /// Spell::DoCreateItem rolls independently of CheckItems. Only the part of
+    /// that roll that fits is stored, up to a single stack.
+    pub(crate) fn create_item(
+        &mut self,
+        ctx: &ReducerContext,
+        entry: u32,
+        points: i32,
+    ) -> Result<(), ActionRefusal> {
+        let template = ctx
+            .db
+            .game_item_template()
+            .entry()
+            .find(entry)
+            .ok_or_else(|| ActionRefusal::from(format!("no such item {entry}")))?;
+        let property = select_property(ctx, &template)?;
+        let placement = placement_in(
+            ctx,
+            self.character_guid,
+            &self.items,
+            &template,
+            Some(property),
+        );
+        self.plan_creation(&template, points.max(1) as u32, property, placement)
+    }
+
+    fn plan_creation(
+        &mut self,
+        template: &ItemTemplate,
+        count: u32,
+        property: u32,
+        placement: Placement,
+    ) -> Result<(), ActionRefusal> {
+        let stack = template.max_stack.max(1);
+        let mut count = count.min(stack);
+        if template.max_count != 0 {
+            let room = template
+                .max_count
+                .saturating_sub(self.owned_count(template.entry));
+            count = count.min(room);
+        }
+        if placement.empty.is_empty() {
+            let excess =
+                self.stacks_in(&placement.partial)
+                    .into_iter()
+                    .fold(count, |left, index| {
+                        left.saturating_sub(stack.saturating_sub(self.items[index].stack_count))
+                    });
+            count -= excess;
+        }
+        // Preserve the ordinary refusal when even one copy cannot fit.
+        self.plan_grant(
+            template,
+            count.max(1),
+            false,
+            Some(property),
+            || Ok(property),
+            |_, _| placement,
+        )
+    }
+
     /// vmangos `Player::CanStoreNewItem`: whether `count` new items fit, drawing no Random Property.
     pub(crate) fn can_store_new(
         mut self,
@@ -864,6 +924,36 @@ mod tests {
 
     fn no_bags(items: &[ItemInstance], template: &ItemTemplate, property: u32) -> Placement {
         placement_for(items, template, Some(property), 1, |_| None)
+    }
+
+    #[test]
+    fn spell_creation_keeps_only_the_roll_that_fits_one_stack_and_the_unique_limit() {
+        let mut template = crate::ItemTemplate::blank(1, "Dynamite");
+        template.max_stack = 5;
+        let mut full = plan(
+            (23..39)
+                .map(|slot| item(slot, 1, if slot == 23 { 4 } else { 5 }))
+                .collect(),
+        );
+        assert!(grant(&mut full, &template, 3).is_err());
+        let placement = no_bags(&full.items, &template, 0);
+        full.plan_creation(&template, 3, 0, placement).unwrap();
+        assert_eq!(full.owned_count(1), 80);
+        let mut bag = plan(vec![]);
+        let placement = no_bags(&bag.items, &template, 0);
+        bag.plan_creation(&template, 9, 0, placement).unwrap();
+        assert_eq!(bag.owned_count(1), 5);
+        template.max_count = 7;
+        let placement = no_bags(&bag.items, &template, 0);
+        bag.plan_creation(&template, 4, 0, placement).unwrap();
+        assert_eq!(bag.owned_count(1), 7);
+        let placement = no_bags(&bag.items, &template, 0);
+        assert_eq!(
+            bag.plan_creation(&template, 1, 0, placement)
+                .unwrap_err()
+                .kind,
+            ActionRefusalKind::DuplicateItem
+        );
     }
 
     #[test]

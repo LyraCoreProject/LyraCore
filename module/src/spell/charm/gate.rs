@@ -81,9 +81,7 @@ pub(in crate::spell) fn check(
             effect.base_points,
             effect.die_sides,
             effect.per_level,
-            caster.level,
-            spell.spell_level,
-            spell.max_level,
+            spell.effect_level_delta(caster.level),
             0,
         );
         if i64::from(target.level) > i64::from(level_cap) {
