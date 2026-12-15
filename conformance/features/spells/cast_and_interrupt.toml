@@ -2562,3 +2562,9 @@ rung = "durable_module"
 path = "module/tests/forms.rs"
 function = "furor_and_enrage_children_take_their_slots_before_the_parent_holder"
 rung = "durable_module"
+
+[[known_gaps]]
+description = "A swing on a channel tick boundary can advance the deadline before the due tick runs, losing a second pulse in addition to pushback."
+path = "module/src/spell/control.rs"
+symbol = "delay_channel"
+evidence = "vmangos d9173eca Map.cpp:977-980 updates players before creatures. Spell.cpp:4181 ticks the channel holder before the creature swing. Draw 83 lost the 2000 ms pulse."
