@@ -3502,6 +3502,16 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn boar_charge_training_teaches_the_pet_instead_of_charging_an_enemy() {
+        let charge = temporary_enchantment_effect("UPDATE spell_template SET name='Charge', effect1=36, effectApplyAuraName1=0, effectTriggerSpell1=7371, effectImplicitTargetA1=5, effectImplicitTargetB1=0, targets=0, spellFamilyName=0, effect2=0 WHERE build=5875");
+        assert!(lyracore_shared::trainer::teaches_pet(
+            charge.kind,
+            charge.target
+        ));
+        assert_eq!(charge.trigger_spell, 7371);
+    }
+
+    #[test]
     fn a_heal_aimed_at_the_caster_pet_imports_aimed_at_the_pet() {
         use lyracore_shared::spell::taxonomy::A_PERIODIC_HEAL;
         // vmangos Health Funnel (Rank 1) 755: effect 1 is SPELL_AURA_PERIODIC_HEAL at target 5.
@@ -5203,10 +5213,6 @@ pub(crate) mod tests {
         assert_eq!(
             correct_script_effect_kind("Life Tap", E_SCRIPTED, AuraMod::default()),
             E_CONVERT_RESOURCE
-        );
-        assert_eq!(
-            correct_script_effect_kind("Charge", E_SCRIPTED, AuraMod::default()),
-            E_CHARGE
         );
         assert_eq!(
             correct_script_effect_kind("Feint", E_THREAT, AuraMod::default()),

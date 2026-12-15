@@ -2972,3 +2972,13 @@ evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52
 path = "module/tests/ghost.rs"
 function = "transforms_use_weighted_models_and_the_missing_template_placeholder"
 rung = "durable_module"
+
+[[tests]]
+path = "importer/src/spell.rs"
+function = "boar_charge_training_teaches_the_pet_instead_of_charging_an_enemy"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/spell.rs"
+function = "mounted_aura_keeps_the_mount_creature_entry"
+rung = "unit"
