@@ -2326,13 +2326,13 @@ fn agility_scroll_acknowledges_once_before_go_and_destroys_before_slot_clear() {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn an_equipped_minor_recombobulator_heals_the_user_after_equip_recovery() {
     use lyracore_shared::spell::taxonomy::{
-        E_DISMOUNT, E_ENERGIZE, E_HEAL, P_POWER_TYPE, T_TARGET_ALLY,
+        E_DISMOUNT, E_ENERGIZE, E_HEAL, P_POWER_TYPE, P_RAW, T_TARGET_ALLY,
     };
     let (shard, mut connection, guid, _) = fixture("minor-recombobulator");
     const SPELL: u32 = 18805;
-    shard.assert_call("debug_set_skill", &[&guid.to_string(), "202", "300"]);
     shard.assert_sql(&format!("UPDATE game_world_entity SET level = 60, health = 100, max_health = 100 WHERE guid = {guid}"));
-    shard.assert_sql(&format!("UPDATE game_item_template SET class = 7, subclass = 3, inventory_type = 12, required_skill = 202, required_skill_rank = 140, spellid_1 = {SPELL}, spelltrigger_1 = 0, spellcharges_1 = -10, spellcategory_1 = 28, spellid_5 = 0 WHERE entry = {ITEM}"));
+    shard.assert_call("debug_set_skill", &[&guid.to_string(), "202", "300"]);
+    shard.assert_sql(&format!("UPDATE game_item_template SET class = 7, subclass = 3, inventory_type = 12, required_skill = 202, required_skill_rank = 140, spellid_1 = {SPELL}, spelltrigger_1 = 0, spellcharges_1 = -10, spellcategory_1 = 1153, spellid_5 = 0 WHERE entry = {ITEM}"));
     shard.insert_row(
         "game_spell",
         &[
@@ -2340,11 +2340,11 @@ fn an_equipped_minor_recombobulator_heals_the_user_after_equip_recovery() {
             ("name", &"Recombobulate"),
             ("range_yd", &30),
             ("gcd_ms", &0),
-            ("school_mask", &1),
+            ("school_mask", &64),
         ],
     );
     for (index, kind, points, param, param_kind) in [
-        (0u8, E_DISMOUNT, 1, 17, 0),
+        (0u8, E_DISMOUNT, 1, 17, P_RAW),
         (1, E_HEAL, 150, 0, 0),
         (2, E_ENERGIZE, 150, 0, P_POWER_TYPE),
     ] {
