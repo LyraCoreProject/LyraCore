@@ -5,7 +5,9 @@ pub(crate) mod deadmines;
 pub(crate) mod dreadsteed;
 pub(crate) mod endurance;
 mod environment;
-pub(crate) use environment::approach;
+pub(crate) use environment::{
+    approach, sweep_delete_game_trap_approach, sweep_transfer_game_trap_approach,
+};
 pub(crate) mod fishing;
 pub(crate) mod foulweald;
 pub(crate) mod lifecycle;

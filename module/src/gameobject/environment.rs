@@ -227,6 +227,12 @@ pub struct TrapApproach {
 }
 crate::outside_table_catalog!(game_trap_approach);
 
+// A queued proximity check belongs to this map, even if the player transfers.
+crate::character_owned!(delete, fn sweep_delete_game_trap_approach(ctx, character_guid) {
+    ctx.db.game_trap_approach().guid().delete(character_guid);
+});
+crate::character_owned!(not_transported, fn sweep_transfer_game_trap_approach());
+
 pub(crate) fn approach(ctx: &ReducerContext, player: &crate::WorldEntity) -> bool {
     let pending = ctx.db.game_trap_approach();
     if pending.guid().find(player.guid).is_some() {
