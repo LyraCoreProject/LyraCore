@@ -3000,7 +3000,7 @@ pub(crate) fn unlock_gameobject(
         .game_gameobject_unlocked()
         .insert(GameObjectUnlocked { go_guid });
     if let Some((line, required)) = climb {
-        crate::skill::gain_profession_skill(ctx, caster_guid, line, required, 0);
+        crate::skill::gain_lock_skill(ctx, caster_guid, line, required);
     }
     Ok(Some(go))
 }
