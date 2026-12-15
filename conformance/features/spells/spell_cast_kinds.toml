@@ -3366,3 +3366,38 @@ rung = "durable_module"
 path = "importer/src/world_import_spellmeta.rs"
 function = "source_metadata_selects_builds_derives_missing_ranks_and_uses_the_active_proc_mask"
 rung = "unit"
+
+[[tests]]
+path = "module/tests/aura_charges/item_procs.rs"
+function = "the_two_zandalarian_trinkets_spend_only_the_stack_for_the_qualifying_event"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/aura_charges/item_procs.rs"
+function = "a_scripted_trinket_proc_with_no_visual_still_consumes_a_stack"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/aura_charges/item_procs.rs"
+function = "spinal_reaper_rewards_only_eligible_fatal_blows_and_respects_its_cooldown"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/aura_charges/item_procs.rs"
+function = "a_temporary_rockbiter_enchant_grants_both_effects_and_expires_without_removing_other_bonuses"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/chance_on_hit.rs"
+function = "an_on_hit_spell_starts_the_item_category_once_without_blocking_another_proc"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/random_properties.rs"
+function = "a_property_grants_both_attack_power_auras_only_while_worn_and_the_equip_category_starts_once"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/random_properties.rs"
+function = "secondary_creation_keeps_the_property_and_stores_at_most_one_stack"
+rung = "durable_module"

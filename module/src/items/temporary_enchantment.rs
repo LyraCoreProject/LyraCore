@@ -207,7 +207,6 @@ pub(crate) fn spend_charge(ctx: &ReducerContext, item_guid: u64) {
     let Some(mut row) = temporary_enchantment(ctx, item_guid) else {
         return;
     };
-    let expired = (row.charges == 1).then_some(row.enchant_id);
     match row.charges {
         0 => return,
         1 => {
@@ -220,12 +219,14 @@ pub(crate) fn spend_charge(ctx: &ReducerContext, item_guid: u64) {
         _ => {
             row.charges -= 1;
             spend_one_of_several(ctx, row);
+            if let Some(item) = ctx.db.game_item_instance().guid().find(item_guid) {
+                crate::native::inventory::temporary_enchantment_changed(ctx, &item);
+            }
+            return;
         }
     }
     if let Some(item) = ctx.db.game_item_instance().guid().find(item_guid) {
-        if let Some(old) = expired {
-            super::properties::temporary_defense_changed(ctx, &item, old, 0);
-        }
+        super::properties::temporary_defense_changed(ctx, &item, row.enchant_id, 0);
         changed(ctx, &item);
     }
 }
@@ -346,7 +347,8 @@ pub(crate) fn expire_temporary_enchantment(ctx: &ReducerContext, row: TemporaryE
 
 fn changed(ctx: &ReducerContext, item: &ItemInstance) {
     crate::native::inventory::temporary_enchantment_changed(ctx, item);
-    if item.slot <= super::equip_slot::END {
+    if super::equip::equipped(item) {
+        super::equip::enchantment_changed(ctx, item);
         crate::spell::recompute_vitals(ctx, item.owner_guid);
         crate::spell::recompute_sheet(ctx, item.owner_guid);
     }
