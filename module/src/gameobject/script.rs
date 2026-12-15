@@ -572,7 +572,7 @@ impl ObjectSummon {
         rotation: [f32; 4],
         inherited_mask: Option<u32>,
     ) -> Result<GameObject, String> {
-        if inherited_mask.is_some() && self.entry > 0xff_ffff {
+        if self.entry > 0xff_ffff {
             return Err("gameobject entry exceeds the client GUID field".into());
         }
         let type_id = ctx
@@ -650,16 +650,14 @@ impl ObjectSummon {
             despawned: false,
         };
         // Insertion publishes the create to nearby viewers, including GAMEOBJECT_CREATED_BY.
-        if let Some(mask) = inherited_mask {
-            if reserve_client_id(ctx, guid, self.entry, row.id).is_none() {
-                objects.id().delete(row.id);
-                return Err("script object client guid range exhausted".into());
-            }
-            if mask != DEFAULT_WORLD {
-                ctx.db
-                    .game_world_object_mask()
-                    .insert(WorldObjectMask { guid, mask });
-            }
+        if reserve_client_id(ctx, guid, self.entry, row.id).is_none() {
+            objects.id().delete(row.id);
+            return Err("script object client guid range exhausted".into());
+        }
+        if let Some(mask) = inherited_mask.filter(|mask| *mask != DEFAULT_WORLD) {
+            ctx.db
+                .game_world_object_mask()
+                .insert(WorldObjectMask { guid, mask });
         }
         row.guid = guid;
         objects.id().update(row);
