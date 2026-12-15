@@ -1,0 +1,11 @@
+draw	quest	result	cause	opcode	field	expected	actual	reference_source	note
+1	7831	pass	exact	-	-	-	-	-	Three 20-count stacks paid in full
+2	182	mismatch	damage-order	592	death_0.order	before 501 and 409	after 501 and 409	Spells/Spell.cpp:1429,1456	All 14 deaths credited but the damage log follows death
+3	8485	pass	exact	-	-	-	-	-	Recorded reputation and source item restored
+4	8981	mismatch	energy-timing	169	field_26 tick time	turn_in +342 ms (repeat +170 ms)	offer +500 ms	Objects/Player.cpp:2283,2317	100 energy arrives 342 ms early, beyond 100 ms
+5	9026	blocked	energy-boundary	169	field_26	no tick in either window	80 at last millisecond	Objects/Player.cpp:2283,2317	Window ends on the tick. No evidence beyond it to resolve 100 ms tolerance
+6	1178	pass	fractional-reputation	292	standing	27 or 28	27	Objects/Player.cpp:6351	25 times 1.1 gives 27.5. Three half spillovers truncate to 13. Rate unchecked
+7	580	mismatch	stack-merge-destroy	170	take_1_entry_3900.guid	one temporary item destruction	absent	Objects/Object.cpp:501	Final stack merges in both. Both references destroy the temporary item
+8	499	blocked	script-deadline	305	turn_in.spell	25770	absent	Maps/Map.cpp:2540	End script delay 1 second on an integer clock. The 500 ms window cannot prove a missed deadline
+9	950	mismatch	extra-object-sound	632	offer.packet_count	0	1	Objects/Object.cpp:2891	Before the reward request finishes. Both references lack the sound. Later speech varies
+10	9032	pass	exact	-	-	-	-	-	Hidden giver revealed and transaction completed
