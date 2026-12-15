@@ -2942,6 +2942,45 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn downranking_penalizes_only_default_coefficients_below_twenty() {
+        // SpellCaster.cpp:1742-1752,1805-1811. Explicit coefficients already include the penalty.
+        let dbc = fixture_tables();
+        for (spell_level, penalty) in [
+            (0, 1.0),
+            (1, 0.2875),
+            (10, 0.625),
+            (19, 0.9625),
+            (20, 1.0),
+            (21, 1.0),
+            (60, 1.0),
+        ] {
+            let mut spell = Spell {
+                spell_level,
+                casting_time_index: 1,
+                effect: [2, 0, 0],
+                ..Default::default()
+            };
+            let direct = spell_bonus_coefficient(&spell, &dbc, 0, E_DAMAGE);
+            assert!((direct - 1500.0 / 3500.0 * penalty).abs() < 1e-6);
+
+            spell.effect[0] = 6;
+            spell.effect_aura[0] = 8;
+            spell.duration = 1;
+            spell.effect_amplitude[0] = 3000;
+            let tick = spell_bonus_coefficient(&spell, &dbc, 0, A_PERIODIC_HEAL);
+            assert!((tick - 0.2 * penalty).abs() < 1e-6);
+
+            for explicit in [0.0, 0.5] {
+                spell.bonus_coefficient = Some([explicit, -1.0, -1.0]);
+                assert_eq!(
+                    spell_bonus_coefficient(&spell, &dbc, 0, A_PERIODIC_HEAL),
+                    explicit
+                );
+            }
+        }
+    }
+
+    #[test]
     fn default_coefficient_penalises_stun_and_not_fear_effects() {
         let dbc = fixture_tables();
         let spell = |aura| Spell {
