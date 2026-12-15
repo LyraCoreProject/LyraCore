@@ -7549,9 +7549,7 @@ fn place_loaded_auras(
                         i32::from(rank) * e.base_points,
                         e.die_sides,
                         e.per_level,
-                        u32::from(level),
-                        hdr.spell_level,
-                        hdr.max_level,
+                        hdr.effect_level_delta(u32::from(level)),
                         if e.die_sides > 1 {
                             crate::conformance_rolls::draw(
                                 ctx,
