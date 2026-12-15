@@ -3085,3 +3085,21 @@ rung = "unit"
 path = "module/tests/distract.rs"
 function = "distract_faces_a_player_without_installing_creature_movement"
 rung = "durable_module"
+
+[[known_gaps]]
+description = "Maul and other queued strikes omit SPELL_START when queued, although SPELL_GO reaches the client at the swing."
+path = "module/src/native/cast.rs"
+symbol = "receive"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/Spell.cpp#L3490"
+
+[[known_gaps]]
+description = "Creature spell lists lose an explicit unit target when casting on themselves, including Decaying Horror spell 17052."
+path = "module/src/spell/cast/resolve.rs"
+symbol = "start_creature_cast"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/SpellCaster.cpp#L2264"
+
+[[known_gaps]]
+description = "Retribution Aura can leave the same Paladin's Devotion Aura and its armor in place."
+path = "module/src/spell/cast/targeting.rs"
+symbol = "place_aura_with_dr"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Unit.cpp#L3502"
