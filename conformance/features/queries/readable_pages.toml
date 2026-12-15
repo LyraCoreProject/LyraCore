@@ -10,6 +10,7 @@ scenarios = ["readable_pages"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/tests/conformance/tier1.rs", function = "readable_pages_matches_its_golden_trace", rung = "durable_module" },
     { path = "importer/src/world_import_locales.rs", function = "quest_two_and_greetings_keep_independent_translations", rung = "unit" },
     { path = "crates/lyracore-protocol/src/world.rs", function = "goober_page_is_word_seven_of_the_template_query", rung = "unit" },
     { path = "module/tests/page_text.rs", function = "a_page_query_answers_every_page_of_the_chain_in_order", rung = "durable_module" },
@@ -29,9 +30,3 @@ symbol = "WorldSession::HandlePageTextQueryOpcode"
 
 [real_client]
 status = "unverified"
-
-[[known_gaps]]
-description = "Not yet compared field by field with readable_pages; the implementer measures it with tier 1."
-path = "module/src/native/query.rs"
-symbol = "page_text"
-evidence = "readable_pages steps read, pages, missing_page, no_text; vmangos d9173eca src/game/Handlers/QueryHandler.cpp:263 HandlePageTextQueryOpcode; src/game/Handlers/ItemHandler.cpp:417 HandleReadItemOpcode"

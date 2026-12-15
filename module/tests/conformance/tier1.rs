@@ -1439,6 +1439,10 @@ golden_trace_tests! {
         run_scenario("minigame_requests", |_, _| Ok(()), None);
     fn pet_debug_controls_matches_its_golden_trace() =
         run_scenario("pet_debug_controls", |_, _| Ok(()), None);
+    fn guild_petitions_matches_its_golden_trace() =
+        run_multi_scenario("guild_petitions", seed_social_world);
+    fn readable_pages_matches_its_golden_trace() =
+        run_scenario("readable_pages", seed_social_world, None);
     fn raid_management_matches_its_golden_trace() =
         run_multi_scenario("raid_management", seed_social_world);
     fn mailbox_matches_its_golden_trace() =
