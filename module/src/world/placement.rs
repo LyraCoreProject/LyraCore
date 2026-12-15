@@ -1,4 +1,4 @@
-use lyracore_shared::spatial;
+use lyracore_shared::{spatial, terrain::cell_index};
 use spacetimedb::ReducerContext;
 
 use super::WorldEntity;
@@ -30,6 +30,9 @@ pub(crate) struct CellCrossing(bool);
 
 impl WorldEntity {
     pub(crate) fn place(&mut self, x: f32, y: f32, z: f32, clock: MoveClock) -> CellCrossing {
+        // Terrain cells are smaller than the visibility grid and have different boundaries.
+        let terrain_changed = self.is_player()
+            && (cell_index(self.x) != cell_index(x) || cell_index(self.y) != cell_index(y));
         let previous_grid = (self.grid_x, self.grid_y);
         let (grid_x, grid_y) = spatial::grid_cell(x, y);
         self.x = x;
@@ -41,7 +44,7 @@ impl WorldEntity {
         if let MoveClock::At(ms) = clock {
             self.last_move_ms = ms;
         }
-        CellCrossing((grid_x, grid_y) != previous_grid)
+        CellCrossing(terrain_changed || (grid_x, grid_y) != previous_grid)
     }
 
     pub(crate) fn turn(&mut self, orientation: f32) {
@@ -50,13 +53,19 @@ impl WorldEntity {
 }
 
 impl CellCrossing {
-    /// A living Character that entered a cell explores its area and moves into its zone.
+    pub(super) fn changed(self) -> bool {
+        self.0
+    }
+
+    /// Ghosts change zones, but only living Characters discover areas.
     pub(crate) fn explore(self, ctx: &ReducerContext, entity: &mut WorldEntity) {
-        if !self.0 || !entity.is_player() || entity.dead {
+        if !self.changed() || !entity.is_player() || entity.is_flying() {
             return;
         }
         if let Some(area) = crate::terrain::area_at(ctx, entity.map_id, entity.x, entity.y) {
-            crate::exploration::check_area_exploration(ctx, entity, &area);
+            if !entity.dead {
+                crate::exploration::check_area_exploration(ctx, entity, &area);
+            }
             super::apply_zone_transition(ctx, entity, Some(crate::terrain::zone_of(&area)));
         }
     }

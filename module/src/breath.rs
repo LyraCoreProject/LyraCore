@@ -35,10 +35,9 @@ fn water_breathing(aura: &Aura) -> bool {
     aura.eff_kind == lyracore_shared::spell::taxonomy::A_FLAG && aura.eff_p1 == 82
 }
 
-// Unit::GetMinSwimDepth uses 75% of collision height. Use the default
-// two-yard height until model collision heights are available.
-pub(crate) fn swimming_depth(depth: Option<f32>) -> bool {
-    depth.is_some_and(|yards| yards > 1.5)
+// Unit::GetMinSwimDepth uses the scaled model, just like the head immersion check.
+pub(crate) fn swimming_depth(z: f32, level: f32, height: f32) -> bool {
+    level > z + height * 0.75
 }
 
 fn capacity(multiplier: f32) -> i64 {
@@ -324,26 +323,20 @@ pub(crate) fn update_environment(ctx: &ReducerContext, mover: &WorldEntity) {
     }
     let at = crate::world::position(ctx, mover);
     let liquid = crate::terrain::liquid_at(ctx, mover.map_id, at);
-    crate::spell::interrupt_for_water(
-        ctx,
-        mover.guid,
-        swimming_depth(liquid.as_ref().map(|water| water.level - at.z)),
-    );
     let Some(liquid) = liquid else {
+        crate::spell::interrupt_for_water(ctx, mover.guid, false);
         clear(ctx, mover.guid);
         crate::fatigue::clear(ctx, mover.guid);
         return;
     };
+    let height = crate::combat::reach::collision_height(ctx, mover);
+    crate::spell::interrupt_for_water(ctx, mover.guid, swimming_depth(at.z, liquid.level, height));
     update_magma(ctx, mover.guid, liquid.magma && eligible(mover));
     if eligible(mover) {
         update_breath_edge(
             ctx,
             mover.guid,
-            crate::terrain::is_submerged(
-                at.z,
-                Some(liquid.level),
-                crate::combat::reach::collision_height(ctx, mover),
-            ),
+            crate::terrain::is_submerged(at.z, Some(liquid.level), height),
         );
     }
     let deep = liquid.deep
@@ -432,9 +425,17 @@ mod tests {
 
     #[test]
     fn swim_depth_excludes_shallow_liquid_and_dry_ground() {
-        assert!(!swimming_depth(None));
-        assert!(!swimming_depth(Some(1.5)));
-        assert!(swimming_depth(Some(1.51)));
+        assert!(!swimming_depth(1.0, 0.0, 2.0));
+        assert!(!swimming_depth(0.0, 1.5, 2.0));
+        assert!(swimming_depth(0.0, 1.51, 2.0));
+    }
+
+    #[test]
+    fn swim_depth_tracks_the_scaled_model_and_excludes_the_exact_threshold() {
+        assert!(!swimming_depth(8.5, 10.0, 2.0));
+        assert!(swimming_depth(8.49, 10.0, 2.0));
+        assert!(swimming_depth(9.0, 10.0, 1.0));
+        assert!(!swimming_depth(8.0, 10.0, 3.0));
     }
 
     #[test]

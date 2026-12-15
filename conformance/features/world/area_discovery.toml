@@ -14,6 +14,9 @@ tests = [
     { path = "module/src/spell/tests.rs", function = "only_passive_outdoor_spells_return_without_a_cast", rung = "unit" },
     { path = "module/tests/vmap_generation_removal.rs", function = "indoor_checks_strip_outdoor_auras_and_restore_only_eligible_passives", rung = "durable_module" },
     { path = "module/src/xp.rs", function = "explore_xp_scales_off_area_level_and_caps", rung = "unit" },
+    { path = "module/tests/zone_transition.rs", function = "a_short_heartbeat_discovers_a_zone_inside_one_visibility_cell", rung = "durable_module" },
+    { path = "module/tests/zone_transition.rs", function = "a_ghost_changes_zone_without_discovering_it", rung = "durable_module" },
+    { path = "module/tests/vmap_generation_removal.rs", function = "moving_indoors_in_the_same_clock_bucket_dismounts_the_rider", rung = "durable_module" },
 ]
 
 [vmangos]
@@ -23,21 +26,3 @@ symbol = "Player::CheckAreaExploreAndOutdoor"
 
 [real_client]
 status = "unverified"
-
-[[known_gaps]]
-description = "A terrain boundary inside a visibility grid cell skips discovery, XP and zone changes. Player::SetPosition checks changed positions independently of visibility cells."
-path = "module/src/world/placement.rs"
-symbol = "CellCrossing::explore"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp"
-
-[[known_gaps]]
-description = "A moving ghost skips server zone transitions along with discovery. Player::Update resolves the zone even when CheckAreaExploreAndOutdoor skips dead players."
-path = "module/src/world/placement.rs"
-symbol = "CellCrossing::explore"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp"
-
-[[known_gaps]]
-description = "Two positions reported in one 100 ms client clock bucket can leave outdoor auras active indoors. Player::SetPosition checks every changed position at default Movement.RelocationVmapsCheckDelay zero."
-path = "module/src/mount.rs"
-symbol = "place_check_is_due"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp"
