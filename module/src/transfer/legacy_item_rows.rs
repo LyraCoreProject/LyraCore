@@ -5,11 +5,22 @@ use spacetimedb::{Identity, SpacetimeType, Timestamp};
 use super::TableRows;
 use crate::creatures::pet_spell::{LegacyPetBar, PetBar};
 use crate::creatures::pet_training::{LegacyPetState, PetState};
+use crate::loot::LootMoney;
 use crate::mail::Mail;
 use crate::mail_escrow::MailEscrow;
+use crate::pvp::PvpCountdownPause;
+use crate::spell::spellbook::PlayerSpell;
+use crate::spell::tables::SpellCd;
 use crate::{BuybackEntry, HunterPet, ItemInstance};
 
 const FORMATS: &[(&str, &str)] = &[
+    ("game_player_spell", "game_player_spell@inactive-1"),
+    ("game_spell_cd", "game_spell_cd@item-id-1"),
+    ("game_loot_money", "game_loot_money@disenchant-1"),
+    (
+        "game_pvp_countdown_pause",
+        "game_pvp_countdown_pause@in-enforced-zone-1",
+    ),
     ("game_item_instance", "game_item_instance@bank-position-1"),
     ("game_item_dynflags", "game_item_dynflags@crafter-1"),
     ("game_mail_dynflags", "game_mail_dynflags@crafter-1"),
@@ -95,6 +106,12 @@ pub(super) fn prepare(payload: &[TableRows]) -> Result<Vec<TableRows>, String> {
                 "game_aura" => {
                     upgrade::<crate::spell::tables::LegacyAura, crate::Aura>(&entry.rows)
                 }
+                "game_player_spell" => upgrade::<LegacyPlayerSpell, PlayerSpell>(&entry.rows),
+                "game_spell_cd" => upgrade::<LegacySpellCd, SpellCd>(&entry.rows),
+                "game_loot_money" => upgrade::<LegacyLootMoney, LootMoney>(&entry.rows),
+                "game_pvp_countdown_pause" => {
+                    upgrade::<LegacyPvpCountdownPause, PvpCountdownPause>(&entry.rows)
+                }
                 _ => Ok(entry.rows),
             }
             .map_err(|error| format!("table {}: {error}", entry.table))?;
@@ -127,6 +144,84 @@ where
 }
 
 // These exact row shapes decode already persisted Escrow bytes.
+#[derive(SpacetimeType)]
+struct LegacyPlayerSpell {
+    id: u64,
+    character_guid: u64,
+    owner_identity: Identity,
+    spell_id: u32,
+}
+
+impl From<LegacyPlayerSpell> for PlayerSpell {
+    fn from(row: LegacyPlayerSpell) -> Self {
+        Self {
+            id: row.id,
+            character_guid: row.character_guid,
+            owner_identity: row.owner_identity,
+            spell_id: row.spell_id,
+            inactive: false,
+        }
+    }
+}
+
+#[derive(SpacetimeType)]
+struct LegacySpellCd {
+    id: u64,
+    caster_guid: u64,
+    spell_id: u32,
+    ready_at: Timestamp,
+    category: u32,
+    category_ready_micros: i64,
+}
+
+impl From<LegacySpellCd> for SpellCd {
+    fn from(row: LegacySpellCd) -> Self {
+        Self {
+            id: row.id,
+            caster_guid: row.caster_guid,
+            spell_id: row.spell_id,
+            ready_at: row.ready_at,
+            category: row.category,
+            category_ready_micros: row.category_ready_micros,
+            item_id: 0,
+        }
+    }
+}
+
+#[derive(SpacetimeType)]
+struct LegacyLootMoney {
+    source_guid: u64,
+    owner_guid: u64,
+    money: u32,
+}
+
+impl From<LegacyLootMoney> for LootMoney {
+    fn from(row: LegacyLootMoney) -> Self {
+        Self {
+            source_guid: row.source_guid,
+            owner_guid: row.owner_guid,
+            money: row.money,
+            disenchant: false,
+        }
+    }
+}
+
+#[derive(SpacetimeType)]
+struct LegacyPvpCountdownPause {
+    character_guid: u64,
+    remaining_ms: u64,
+}
+
+impl From<LegacyPvpCountdownPause> for PvpCountdownPause {
+    fn from(row: LegacyPvpCountdownPause) -> Self {
+        Self {
+            character_guid: row.character_guid,
+            remaining_ms: row.remaining_ms,
+            in_enforced_zone: false,
+        }
+    }
+}
+
 #[derive(SpacetimeType)]
 struct LegacyRaidLockout {
     id: u64,
