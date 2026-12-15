@@ -2846,3 +2846,52 @@ fn pick_pocket_collects_once_in_stealth_then_leaves_the_body_loot_intact() {
     stage.take_money_and_blade(wolf);
     assert_eq!(stage.money(), before + 77);
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn forced_reactions_retain_the_other_faction_when_a_disguise_ends() {
+    let mut stage = stage("forced-reaction-list");
+    let guid = stage.character.to_string();
+    for (id, faction) in [(5094150u32, 56), (5094151, 529)] {
+        stage.shard.insert_row(
+            "game_spell",
+            &[
+                ("spell_id", &id),
+                ("name", &format!("Disguise {id}")),
+                ("duration_ms", &60000),
+                ("gcd_ms", &0),
+            ],
+        );
+        stage.shard.insert_row(
+            "game_spell_effect",
+            &[
+                ("id", &packed_spell_effect_id(id, 0)),
+                ("spell_id", &id),
+                ("kind", &A_FLAG),
+                ("target", &T_SELF),
+                ("p_0", &faction),
+                ("p_1", &139),
+                ("base_points", &4),
+            ],
+        );
+        stage
+            .shard
+            .assert_call("debug_force_cast", &[&guid, &id.to_string()]);
+    }
+    let packet = |values: &[u32]| {
+        (
+            0x02a5u16,
+            values
+                .iter()
+                .flat_map(|x| x.to_le_bytes())
+                .collect::<Vec<_>>(),
+        )
+    };
+    let both = packet(&[2, 56, 4, 529, 4]);
+    assert!(delivered_until(&mut stage.connection, &both).contains(&both));
+    stage
+        .shard
+        .assert_call("debug_shed_spell_auras", &[&guid, "5094150"]);
+    let remaining = packet(&[1, 529, 4]);
+    assert!(delivered_until(&mut stage.connection, &remaining).contains(&remaining));
+}

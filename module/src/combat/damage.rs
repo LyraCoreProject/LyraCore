@@ -745,7 +745,7 @@ pub(crate) fn apply_hit(
             ctx,
             target_guid,
             attacker_guid,
-            crate::threat::threat_from_damage(ctx, attacker_guid, hit.spell_id, dmg),
+            crate::threat::hit_threat(ctx, attacker_guid, hit.spell_id, dmg, hit.crit),
         );
         if !weapon && !indirect {
             crate::spell::arm_spell_retaliation(ctx, attacker_guid, target_guid);

@@ -797,3 +797,86 @@ fn offhand_specialization_and_shield_block_value_scale_their_own_hand() {
     apply_flag(&shard, PLAYER, flag(&shard, 150, 0, 50));
     assert_eq!(block(), value * 3 / 2);
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn slaying_scales_matching_crits_and_critical_threat_uses_the_school_mask() {
+    let (shard, wolf) = stage();
+    let flags = CAST_FLAG_ALWAYS_HIT | CAST_FLAG_IGNORE_RESISTANCES;
+    shard.assert_sql(&format!(
+        "UPDATE game_spell SET cast_flags = {flags} WHERE spell_id = {RIGHTEOUSNESS}"
+    ));
+    shard.insert_row(
+        "game_conformance_held_spell_draw",
+        &[
+            ("caster_guid", &PLAYER),
+            ("target_guid", &wolf),
+            ("draw", &0u32),
+        ],
+    );
+    apply_flag(&shard, wolf, flag(&shard, 179, HOLY, 100));
+    apply_flag(&shard, PLAYER, flag(&shard, 169, 1, 20));
+    apply_flag(&shard, PLAYER, flag(&shard, 183, HOLY, -25));
+    let threat = || -> i64 {
+        shard
+            .query_rows(&format!(
+                "SELECT threat FROM game_threat WHERE creature_guid = {wolf} AND source_guid = 1"
+            ))
+            .first()
+            .map_or(0, |r| support::number(r, "threat"))
+    };
+    let before = threat();
+    assert_eq!(damage_from(&shard, wolf, RIGHTEOUSNESS), 90);
+    assert_eq!(threat() - before, 67);
+    shard.assert_sql(&format!(
+        "UPDATE game_creature_template SET creature_type = 7 WHERE entry = {TEST_WOLF_ENTRY}"
+    ));
+    assert_eq!(damage_from(&shard, wolf, RIGHTEOUSNESS), 75);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn mechanical_patch_heals_a_living_machine() {
+    use lyracore_shared::spell::taxonomy::{E_SCRIPTED, MECHANICAL_TYPE, T_TARGET_ALLY};
+    let (shard, wolf) = stage();
+    let faction = shard.query_rows("SELECT faction_template FROM game_world_entity WHERE guid = 1")
+        [0]["faction_template"]
+        .clone();
+    shard.assert_sql(&format!("UPDATE game_creature_template SET creature_type = {MECHANICAL_TYPE} WHERE entry = {TEST_WOLF_ENTRY}"));
+    shard.assert_sql(&format!("UPDATE game_world_entity SET faction_template = {faction}, health = 100, max_health = 1000 WHERE guid = {wolf}"));
+    self_aura(&shard, 15057, "Mechanical Patch Kit", E_SCRIPTED, 700);
+    shard.assert_sql("UPDATE game_spell SET range_yd = 10 WHERE spell_id = 15057");
+    shard.assert_sql(&format!(
+        "UPDATE game_spell_effect SET p_1 = 75, target = {T_TARGET_ALLY} WHERE spell_id = 15057"
+    ));
+    shard.assert_call("debug_cast_at", &["1", "15057", &wolf.to_string()]);
+    assert_eq!(unit_health(&shard, wolf), 800);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn death_item_auras_grant_one_shard_and_a_separate_capture_item() {
+    use lyracore_package_delta::fixture_ids::FIXTURE_JERKY;
+    use lyracore_shared::spell::taxonomy::A_FLAG;
+    let (shard, wolf) = stage();
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET level = 60 WHERE guid = {wolf}"
+    ));
+    for (id, item) in [(5094111, 6265), (5094112, 6265), (5094113, FIXTURE_JERKY)] {
+        self_aura(&shard, id, &format!("Death reward {id}"), A_FLAG, 1);
+        shard.assert_sql(&format!("UPDATE game_spell SET range_yd = 10, is_negative = true, cast_flags = {CAST_FLAG_ALWAYS_HIT} WHERE spell_id = {id}"));
+        shard.assert_sql(&format!("UPDATE game_spell_effect SET p_0 = {item}, p_1 = 86, target = {T_TARGET_ENEMY} WHERE spell_id = {id}"));
+        shard.assert_call("debug_cast_at", &["1", &id.to_string(), &wolf.to_string()]);
+        assert_eq!(aura_count(&shard, wolf, id), 1);
+    }
+    let held = |entry: u32| -> u32 {
+        shard.query_rows(&format!("SELECT stack_count FROM game_item_instance WHERE owner_guid = 1 AND entry = {entry}")).iter().map(|r|support::number::<u32>(r,"stack_count")).sum()
+    };
+    let before = (held(6265), held(FIXTURE_JERKY));
+    shard.assert_call("debug_apply_damage", &[&wolf.to_string(), "10", "1"]);
+    shard.assert_call("debug_kill_creature", &["1", &wolf.to_string()]);
+    assert_eq!(
+        (held(6265), held(FIXTURE_JERKY)),
+        (before.0 + 1, before.1 + 1)
+    );
+}

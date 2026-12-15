@@ -4499,6 +4499,33 @@ fn check_target_faction(
     target_guid: u64,
     spell_id: u32,
 ) -> Result<(), CastGateRefusal> {
+    if effects.iter().any(|e| e.kind == E_SCRIPTED && e.p1 == 75)
+        && !other.is_some_and(|u| {
+            !u.dead
+                && !u.is_player()
+                && ctx
+                    .db
+                    .game_creature_template()
+                    .entry()
+                    .find(u.entry)
+                    .is_some_and(|t| {
+                        t.creature_type == lyracore_shared::spell::taxonomy::MECHANICAL_TYPE
+                    })
+        })
+    {
+        return Err(CastGateRefusal::other(
+            CastRefusalReason::BadTargets,
+            "expected a living mechanical target",
+        ));
+    }
+    if effects
+        .iter()
+        .any(|effect| effect.kind == E_SCRIPTED && effect.p1 == 95)
+    {
+        crate::professions::skinning_target(ctx, caster.guid, target_guid).map_err(|_| {
+            CastGateRefusal::other(CastRefusalReason::BadTargets, "not a skinnable corpse")
+        })?;
+    }
     if effects.iter().any(|effect| effect.kind == E_PICKPOCKET) {
         let target = other
             .filter(|unit| {
@@ -4788,6 +4815,19 @@ fn check_effect_data(
     spell: &LoadedSpell,
 ) -> Result<(), CastGateRefusal> {
     let (spell_id, effects) = (spell.header.spell_id, spell.effects.as_slice());
+    // CheckScriptTargeting makes nearby object targets optional except for these quest spells.
+    if matches!(spell_id, 15958 | 16447 | 24973)
+        && effects.iter().any(|e| {
+            e.kind == E_SCRIPTED
+                && e.p1 == 86
+                && super::targeting::activation_target(ctx, caster, &spell.header, e).is_none()
+        })
+    {
+        return Err(CastGateRefusal::other(
+            CastRefusalReason::BadTargets,
+            "required spell object missing",
+        ));
+    }
     for effect in effects.iter().filter(|effect| effect.kind == E_BLINK) {
         if caster.is_player() && crate::battleground::blink_refused(ctx, caster.guid) {
             return Err(CastGateRefusal::other(

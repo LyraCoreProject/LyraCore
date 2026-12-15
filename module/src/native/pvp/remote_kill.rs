@@ -94,7 +94,6 @@ pub(in crate::native) fn apply(ctx: &ReducerContext, kill: SoloKill) -> Result<(
         &victim,
         template.as_ref(),
         &entitlement,
-        None,
         kill.share,
         kill.honorless,
     );
