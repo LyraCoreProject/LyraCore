@@ -19,10 +19,9 @@ fn fixture(name: &str) -> (Standalone, String) {
         "debug_spawn_at_feet",
         &["1", &PROFESSION_TRAINER_ENTRY.to_string(), "2"],
     );
-    let npc = shard.query_rows(&format!(
-        "SELECT guid FROM game_world_entity WHERE entry = {PROFESSION_TRAINER_ENTRY}"
-    ))[0]["guid"]
-        .clone();
+    // Spawn 1 is the seeded trainer outside interaction range.
+    let npc =
+        lyracore_package_delta::packed_creature_spawn_guid(PROFESSION_TRAINER_ENTRY, 2).to_string();
     (shard, npc)
 }
 

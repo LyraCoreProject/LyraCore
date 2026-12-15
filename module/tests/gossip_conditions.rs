@@ -622,7 +622,14 @@ fn authored_services_require_current_capability_before_the_hook() {
                 "UPDATE game_world_entity SET npc_flags = {} WHERE guid = {npc}",
                 npc_flags::GOSSIP
             ));
-            select_from(&shard, &npc, OPTION, source, action, SERVICE_GONE);
+            // Guild services check their own NPC flag before the menu option.
+            let refusal = match action {
+                gossip_option::PETITIONER | gossip_option::TABARDDESIGNER => {
+                    Err("target does not serve guild fees")
+                }
+                _ => SERVICE_GONE,
+            };
+            select_from(&shard, &npc, OPTION, source, action, refusal);
         }
     }
 
