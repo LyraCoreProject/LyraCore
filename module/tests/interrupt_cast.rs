@@ -1446,6 +1446,8 @@ fn improved_counterspell_uses_the_first_rank_mask_even_against_an_idle_target() 
         ],
     );
     shard.assert_call("debug_force_cast", &["1", &TALENT.to_string()]);
+    // A proc holder is ineligible at its application timestamp.
+    shard.assert_call("debug_advance_virtual_clock", &["50000"]);
     insert_spell(
         &shard,
         INTERRUPT,
