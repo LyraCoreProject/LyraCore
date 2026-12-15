@@ -223,6 +223,19 @@ def timers(db, case, trace, clock=None):
                     continue
             # A normal slot is also occupied by its own previous cast.
             busy = [] if flags & 3 else [(t, finish) for t, finish, sid in casts if finish is not None]
+            if clock and spell == 17052:
+                # 20511 is the primary-target stun applied by 5246. Require
+                # both aura and flag, and observe both clearing on that NPC.
+                stunned = None
+                for t, _, values in updates:
+                    if values.get("field_46", 0) & 0x40000 and values.get("field_79") == 20511:
+                        stunned = t
+                    elif (stunned is not None and "field_46" in values
+                          and not values["field_46"] & 0x40000 and values.get("field_79") == 0):
+                        if any(stunned + TOLERANCE < t0 < t - TOLERANCE for t0 in starts):
+                            results.append("cast during stun")
+                        busy.append((stunned, t))
+                        stunned = None
             if clock and spell == 10277:
                 closed = close_for_throw(case, clock, events, guid, end)
                 if closed is not None:

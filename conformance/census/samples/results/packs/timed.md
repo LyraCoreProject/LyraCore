@@ -16,3 +16,11 @@
 The revised duration rule already cleared 98. Direct timed pulls should restore the initial clock for 9, 16, 17, 19, 20, 24, 31, 43, 44, 47, 49, 53, 56, 59, 62, 64, 66, 71, 82, 83, 89 and 92. Use a timed approach for ranged 14, 22 and 73. These are predictions about the clock alone. Control effects may still interrupt the transaction. In particular 92 can fear the finisher.
 
 Three need more than a clock. Draw 12 needs facing evidence for Backstab, 15 needs a ranged Throw opportunity before closing, and hidden 33 requires evidence of reveal. No unseen initial timer can be classified from a later target switch.
+
+## Timed spells
+
+[Six of seven](timed-spells.tsv) now clear the original timing audit in both directions. Spell 32 remains unresolved. Its party-only use had empty target lists and needs a second player. The single-character clock cannot repair that. These are additional sample 1 trials, entirely separate from the frozen scores.
+
+Spells 30 and 31 now show engagement before the first attack and before subsequent target changes. Timed pulls also bound 45 and 79. On 48, both captures show primary-target stun 20511 from Intimidating Shout 5246. The stun flag 0x40000 and slot 79 appear together, then clear at cast +7,946 and +7,990 ms. Spell 17052 sends GO at +8,042 and +8,188 ms. UnitDefines.h:509 and Spell.cpp:6607–6610 account for the wait.
+
+On 59, the first approach crossed the attacker during its chase and the player faced away (326). Shorten the approach to two seven-yard steps. The first valid Maul then hit despite two earlier out-of-range swing errors (325). Preserve that run and the next in order. The old decoder rejected an empty body. Combat.cpp:20–22,65–67 establishes both are empty. The [decoder patch](swing-replies.patch) accepts each empty response without removing the event.
