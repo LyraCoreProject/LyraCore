@@ -113,17 +113,33 @@ fn begin(
     if start {
         crate::native::object::spell_start(ctx, object.guid, id, ms, user.guid);
     }
+    let pending = || GameObjectCast {
+        id: 0,
+        go_guid: object.guid,
+        target: user.guid,
+        owner: owner.map_or(0, |u| u.guid),
+        spell_id: id,
+        due_micros: now_micros(ctx) + u64::from(ms) * 1000,
+        triggered,
+        spent,
+    };
     if ms != 0 {
-        ctx.db.game_gameobject_cast().insert(GameObjectCast {
-            id: 0,
-            go_guid: object.guid,
-            target: user.guid,
-            owner: owner.map_or(0, |u| u.guid),
-            spell_id: id,
-            due_micros: now_micros(ctx) + u64::from(ms) * 1000,
-            triggered,
-            spent,
-        });
+        ctx.db.game_gameobject_cast().insert(pending());
+        return false;
+    }
+    // Spell::prepare only executes instant triggered spells inline.
+    // Finish ordinary instants after the opener's log but before map fields.
+    if !triggered
+        && crate::pass::with_open(|pass| {
+            if let Some(casts) = &mut pass.object_casts {
+                casts.push(pending());
+            } else {
+                // Already processing this pass's object events.
+                ctx.db.game_gameobject_cast().insert(pending());
+            }
+        })
+        .is_some()
+    {
         return false;
     }
     let removed = finish(ctx, object, user, &rank, owner, triggered);
@@ -175,32 +191,36 @@ pub(super) fn advance(ctx: &ReducerContext, now: u64) -> usize {
         if !casts.id().delete(cast.id) {
             continue;
         }
-        let Some(object) = ctx
-            .db
-            .game_gameobject()
-            .guid()
-            .find(cast.go_guid)
-            .filter(|go| !go.despawned)
-        else {
-            continue;
-        };
-        let owner = (cast.owner != 0)
-            .then(|| unit(ctx, &object, cast.owner))
-            .flatten();
-        if cast.owner != 0 && owner.is_none() {
-            continue;
-        }
-        if let (Some(target), Ok(rank)) = (
-            unit(ctx, &object, cast.target).filter(|target| !target.dead),
-            LoadedSpell::load(ctx, cast.spell_id),
-        ) {
-            finish(ctx, &object, &target, &rank, owner.as_ref(), cast.triggered);
-        }
-        if cast.spent {
-            deactivate(ctx, cast.go_guid);
-        }
+        complete(ctx, cast);
     }
     count
+}
+
+pub(crate) fn complete(ctx: &ReducerContext, cast: GameObjectCast) {
+    let Some(object) = ctx
+        .db
+        .game_gameobject()
+        .guid()
+        .find(cast.go_guid)
+        .filter(|go| !go.despawned)
+    else {
+        return;
+    };
+    let owner = (cast.owner != 0)
+        .then(|| unit(ctx, &object, cast.owner))
+        .flatten();
+    if cast.owner != 0 && owner.is_none() {
+        return;
+    }
+    if let (Some(target), Ok(rank)) = (
+        unit(ctx, &object, cast.target).filter(|target| !target.dead),
+        LoadedSpell::load(ctx, cast.spell_id),
+    ) {
+        finish(ctx, &object, &target, &rank, owner.as_ref(), cast.triggered);
+    }
+    if cast.spent {
+        deactivate(ctx, cast.go_guid);
+    }
 }
 
 #[test]

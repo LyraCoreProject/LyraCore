@@ -12,6 +12,7 @@ use crate::{game_aura, game_world_entity, Aura, WorldEntity};
 // Nested passes share the outermost maps; a trap replaces the instance, so no map outlives a call.
 pub(crate) struct Pass {
     pub(crate) following_pets: Vec<u64>,
+    pub(crate) object_casts: Option<Vec<crate::gameobject::casting::GameObjectCast>>,
     pub(crate) object_hit_depth: usize,
     pub(crate) object_health: Vec<u64>,
     pub(crate) object_credit:
@@ -57,6 +58,7 @@ pub(crate) fn run<T>(ctx: &ReducerContext, body: impl FnOnce() -> T) -> T {
             _ => {
                 *pass = Some(Pass {
                     following_pets: Vec::new(),
+                    object_casts: Some(Vec::new()),
                     object_hit_depth: 0,
                     object_health: Vec::new(),
                     object_credit: Default::default(),
@@ -72,6 +74,19 @@ pub(crate) fn run<T>(ctx: &ReducerContext, body: impl FnOnce() -> T) -> T {
     });
     let exit = Exit;
     let result = body();
+    if let Some(casts) = with_open(|pass| {
+        if pass.depth == 1 {
+            pass.object_casts.take()
+        } else {
+            None
+        }
+    })
+    .flatten()
+    {
+        for cast in casts {
+            crate::gameobject::casting::complete(ctx, cast);
+        }
+    }
     let pending = with_open(|pass| {
         (pass.depth == 1).then(|| {
             (
