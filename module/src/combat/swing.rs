@@ -27,6 +27,7 @@ pub fn tick_melee(ctx: &ReducerContext, _schedule: MeleeSchedule) {
 }
 
 fn melee_pass(ctx: &ReducerContext) {
+    crate::gameobject::lifecycle::advance_deadlines(ctx);
     super::inactive_grid::evade_inactive_grids(ctx);
     leash_pass(ctx);
     aggro_pass(ctx);

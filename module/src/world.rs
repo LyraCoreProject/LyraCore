@@ -1261,7 +1261,11 @@ fn apply_movement(
     }
 
     let in_void = mover.is_player() && z < -500.0 && !crate::auth::is_game_master(ctx, mover_guid);
+    // The heartbeat write threshold can exceed a trap's entire trigger radius.
+    let trap_nearby =
+        relocated && mover.is_player() && !mover.dead && crate::gameobject::approach(ctx, &mover);
     let mover = if spline_done
+        || trap_nearby
         || snapshot_needs_persist(
             opcode,
             crossing.changed() || progression != (mover.level, mover.xp),
