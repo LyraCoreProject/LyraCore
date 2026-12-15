@@ -2659,8 +2659,7 @@ path = "module/src/spell/cast/targeting.rs"
 function = "pickpocket_rolls_each_half_level_inclusively_and_can_pay_zero"
 rung = "unit"
 
-[[known_gaps]]
-description = "Initial magic hits against creatures omit spell family hit modifiers and victim school, area and dispel modifiers that the charm heartbeat already reads."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "spell_misses"
-evidence = "World 46417908 has Arcane Focus 11222 with flat operation 16 and Avoidance 23198 on creature 12208. importer/src/spell_kind.rs keeps both. vmangos d9173eca SpellCaster.cpp:832-877 applies these modifiers before binary resistance."
+[[tests]]
+path = "module/src/spell/resist.rs"
+function = "arcane_focus_and_avoidance_modify_creature_hit_before_binary_resistance"
+rung = "unit"
