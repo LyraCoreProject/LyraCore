@@ -4638,6 +4638,9 @@ pub(crate) mod tests {
                 .parse::<u32>()
                 .unwrap()
         };
+        // Damage at the impact timestamp spares a newly applied aura.
+        // The next hit must break it.
+        shard.assert_call("debug_advance_roll_batch", &["1"]);
         let before = health();
         shard.assert_call("debug_apply_damage", &[&wolf, "10", "1"]);
         assert_eq!(health(), before - 10);
