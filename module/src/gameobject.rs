@@ -3442,12 +3442,14 @@ fn use_resolved_gameobject(
             if at.dist_sq(&seat) > 3.0 * 3.0 {
                 return Err("chair out of range".into());
             }
-            crate::world::leap(ctx, caster_guid, go.map_id, go.instance_id, seat.pose())?;
             crate::world::sit_in_chair(
                 ctx,
-                crate::helpers::live_entity(ctx, caster_guid)?,
+                caster_guid,
+                go.map_id,
+                go.instance_id,
+                seat.pose(),
                 tmpl.data1,
-            );
+            )?;
         }
         go_type::CHEST if scripted && !player => return Ok(false),
         go_type::CHEST if name == "go_supply_crate" => {
