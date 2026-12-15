@@ -16,7 +16,7 @@ use lyracore_shared::spell_custom as custom;
 use spacetimedb::{log, ReducerContext, Table, TimeDuration, Timestamp};
 
 use crate::game_item_instance;
-use crate::{game_character, game_creature_template, game_world_entity, WorldEntity};
+use crate::{game_character, game_world_entity, WorldEntity};
 
 use crate::spell::tables::{
     game_spell_cone, game_spell_target_position, SPELL_ATTR_DO_NOT_DISPLAY,
@@ -103,15 +103,16 @@ pub(crate) fn spell_misses(
         return false;
     }
     let level = u32::from(caster_level);
+    let caster = ctx.db.game_world_entity().guid().find(caster_guid);
     let (caster_level, target_level) =
-        crate::spell::resist::opponent_levels(ctx, caster_guid, level, target.as_ref());
+        crate::spell::resist::opponent_levels(ctx, caster.as_ref(), level, target.as_ref());
     let target_is_character = target.as_ref().is_some_and(|target| target.is_player());
     let binary_resistance = if spell.cast_flags & CAST_FLAG_BINARY != 0 {
         crate::spell::rolls::resistance_chance(
             crate::spell::resist::resistance_against(
                 ctx,
                 caster_guid,
-                target_guid,
+                target.as_ref(),
                 spell.school_mask,
             ),
             level,
@@ -125,6 +126,20 @@ pub(crate) fn spell_misses(
     };
     let miss = if spell.cast_flags & CAST_FLAG_ALWAYS_HIT != 0 {
         0
+    } else if let Some((unit, caster)) = target
+        .as_ref()
+        .filter(|unit| !unit.is_player())
+        .zip(caster.as_ref())
+    {
+        crate::spell::resist::creature_magic_miss(
+            ctx,
+            caster,
+            unit,
+            spell,
+            caster_level,
+            target_level,
+            binary_resistance,
+        )
     } else {
         let mechanic = if spell.mechanic == 0 {
             0
@@ -3463,16 +3478,12 @@ fn apply_inventory_effect(
             let entities = ctx.db.game_world_entity();
             if let Some(mut target) = entities.guid().find(target_guid) {
                 if !target.is_player() && !target.dead && !target.pickpocketed {
-                    let copper = ctx
-                        .db
-                        .game_creature_template()
-                        .entry()
-                        .find(target.entry)
-                        .filter(|t| t.money_max > 0)
-                        .map(|t| crate::combat::roll_money(ctx, t.money_min, t.money_max))
-                        .unwrap_or_else(|| pickpocket_copper(target.level));
                     if let Some(mut rogue) = entities.guid().find(caster_guid) {
-                        rogue.money = rogue.money.saturating_add(copper);
+                        let copper = pickpocket_copper(target.level, rogue.level, |maximum| {
+                            integer_roll(ctx, target_guid, maximum)
+                        });
+                        rogue.money =
+                            crate::loot::credited_money(rogue.money, copper, rogue.player_flags);
                         rogue.update(ctx);
                     }
 
@@ -4353,8 +4364,13 @@ pub(crate) fn resurrection_percent(target: &WorldEntity, points: i32) -> (u32, u
     )
 }
 
-fn pickpocket_copper(level: u32) -> u32 {
-    level.saturating_mul(13).max(1)
+// Player::SendLoot rolls extra money once, independently of the corpse gold range.
+fn pickpocket_copper(
+    creature_level: u32,
+    rogue_level: u32,
+    mut roll: impl FnMut(u32) -> u32,
+) -> u32 {
+    10 * (roll(creature_level / 2) + roll(rogue_level / 2))
 }
 
 #[cfg(test)]
@@ -4568,9 +4584,15 @@ mod effect_handler_tests {
     }
 
     #[test]
-    fn pickpocket_copper_scales_with_level_and_is_never_zero() {
-        assert_eq!(super::pickpocket_copper(10), 130);
-        assert_eq!(super::pickpocket_copper(0), 1);
+    fn pickpocket_rolls_each_half_level_inclusively_and_can_pay_zero() {
+        assert_eq!(super::pickpocket_copper(11, 29, |_| 0), 0);
+        let mut bounds = Vec::new();
+        let copper = super::pickpocket_copper(11, 29, |maximum| {
+            bounds.push(maximum);
+            maximum
+        });
+        assert_eq!(bounds, [5, 14]);
+        assert_eq!(copper, 190);
     }
 
     #[test]

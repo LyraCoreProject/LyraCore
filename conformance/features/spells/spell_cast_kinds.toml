@@ -2649,3 +2649,18 @@ rung = "unit"
 path = "module/tests/conformance/tier1.rs"
 function = "both_spell_recordings_open_in_hillsbrad_with_pvp_set_before_combat"
 rung = "unit"
+
+[[tests]]
+path = "module/src/spell/cast/resolve.rs"
+function = "pickpocket_checks_ownership_before_the_template_loot_id"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/cast/targeting.rs"
+function = "pickpocket_rolls_each_half_level_inclusively_and_can_pay_zero"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/resist.rs"
+function = "arcane_focus_and_avoidance_modify_creature_hit_before_binary_resistance"
+rung = "unit"

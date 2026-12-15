@@ -653,26 +653,37 @@ pub(super) fn skin_access(
     corpse: u64,
 ) -> Result<(), LootRefusal> {
     use crate::creatures::tick::game_creature_corpse_timer;
-    if ctx
+    let public = ctx
         .db
         .game_creature_corpse_timer()
         .creature_guid()
         .find(corpse)
         .is_some_and(|timer| {
             crate::time::now(ctx).to_micros_since_unix_epoch() >= timer.public_skinning_micros
-        })
-    {
+        });
+    let Some(kill) = ctx.db.game_corpse_kill_group().corpse_guid().find(corpse) else {
+        return solo_skin_access(&corpse_eligible_recipients(ctx, corpse), actor, public);
+    };
+    if public {
         return Ok(());
     }
-    let Some(kill) = ctx.db.game_corpse_kill_group().corpse_guid().find(corpse) else {
-        return corpse_eligibility(ctx, actor, corpse);
-    };
     has_tag_rights(
         kill.looter_guid,
         actor,
         Some(kill.group_id),
         current_group_id(ctx, actor),
     )
+    .then_some(())
+    .ok_or(LootRefusal::LootTagIneligible)
+}
+
+// The timer releases an existing tap. A kill without a recipient never grants skinning.
+fn solo_skin_access(recipients: &[u64], actor: u64, public: bool) -> Result<(), LootRefusal> {
+    (if public {
+        !recipients.is_empty()
+    } else {
+        corpse_eligible_for_access(recipients, actor)
+    })
     .then_some(())
     .ok_or(LootRefusal::LootTagIneligible)
 }
@@ -1618,6 +1629,16 @@ mod tests {
     const TAGGER: u64 = 1;
     const OTHER: u64 = 2;
     const GROUP: u64 = 10;
+
+    #[test]
+    fn public_skinning_releases_a_tap_but_never_creates_one() {
+        use super::solo_skin_access;
+        for public in [false, true] {
+            assert!(solo_skin_access(&[], OTHER, public).is_err());
+            assert!(solo_skin_access(&[TAGGER], TAGGER, public).is_ok());
+            assert_eq!(solo_skin_access(&[TAGGER], OTHER, public).is_ok(), public);
+        }
+    }
 
     #[test]
     fn a_tagger_in_corpse_range_unlocks_credit_for_unreleased_members_only() {

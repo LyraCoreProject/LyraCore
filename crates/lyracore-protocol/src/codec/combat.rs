@@ -194,6 +194,7 @@ pub mod cast_failure {
     pub const TARGETS_DEAD: u8 = 0x65;
     pub const TARGET_DUELING: u8 = 0x68;
     pub const TARGET_IN_COMBAT: u8 = 0x6C;
+    pub const TARGET_NO_POCKETS: u8 = 0x72;
     pub const TARGET_NO_WEAPONS: u8 = 0x73;
     pub const TARGET_NOT_IN_INSTANCE: u8 = 0x7F;
     pub const TOO_CLOSE: u8 = 0x76;
