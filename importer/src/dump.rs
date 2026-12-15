@@ -159,7 +159,7 @@ pub(crate) mod it {
         column: &str,
     ) -> anyhow::Result<&'a str> {
         if column == NAME {
-            row.text(column).map(str::trim)
+            row.text(column)
         } else {
             row.numeric_text(column)
         }
