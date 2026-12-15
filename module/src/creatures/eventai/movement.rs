@@ -924,10 +924,13 @@ pub(crate) fn apply_relay_orientation(
 }
 
 pub(crate) fn relay_runs_by_default(ctx: &ReducerContext, creature_guid: u64) -> bool {
-    !matches!(
-        intent(ctx, creature_guid).map(|intent| intent.walking),
-        Some(AuthoredWalkingMode::WalkByDefault | AuthoredWalkingMode::WalkWhileChasing)
-    )
+    // MoveSplineInit inherits the current WALK_MODE, including the spawn
+    // default. A chase-only override is not a script movement order.
+    ctx.db
+        .game_world_entity()
+        .guid()
+        .find(creature_guid)
+        .is_some_and(|unit| unit.movement_flags & lyracore_shared::movement_flags::WALK_MODE == 0)
 }
 
 fn empty_intent(

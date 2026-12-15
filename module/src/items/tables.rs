@@ -291,10 +291,19 @@ impl ItemInstance {
 
     /// Inserts a stack split off the character's own, without the item push or quest toast.
     pub(crate) fn insert_split(ctx: &ReducerContext, row: Self) -> Self {
-        Self::insert_stack(ctx, row, None, None)
+        Self::insert_stack(ctx, row, None, None, &[])
     }
 
     pub(super) fn insert_as(ctx: &ReducerContext, row: Self, source: Option<ItemPush>) -> Self {
+        Self::insert_grant(ctx, row, source, &[])
+    }
+
+    pub(super) fn insert_grant(
+        ctx: &ReducerContext,
+        row: Self,
+        source: Option<ItemPush>,
+        merged: &[u64],
+    ) -> Self {
         if source.is_some_and(|push| matches!(push.creation_type, NewItemCreationType::Created))
             && ctx
                 .db
@@ -316,13 +325,13 @@ impl ItemInstance {
                 },
             );
         }
-        let row = Self::insert_stack(ctx, row, source, None);
+        let row = Self::insert_stack(ctx, row, source, None, merged);
         delivery_changed(ctx, &row, DeliveryChange::Added(row.stack_count));
         row
     }
 
     pub(super) fn split_from(ctx: &ReducerContext, row: Self, original: u64) {
-        Self::insert_stack(ctx, row, None, Some(original));
+        Self::insert_stack(ctx, row, None, Some(original), &[]);
     }
 
     fn insert_stack(
@@ -330,12 +339,13 @@ impl ItemInstance {
         row: Self,
         source: Option<ItemPush>,
         original: Option<u64>,
+        merged: &[u64],
     ) -> Self {
         let row = ctx.db.game_item_instance().insert(row);
         super::equipped::forget(row.owner_guid);
         crate::native::query::discovery::mark(ctx, row.entry);
         super::lifetime::inserted(ctx, &row, original.unwrap_or(row.guid));
-        crate::native::inventory::item_changed(ctx, None, Some(&row), source, None);
+        crate::native::inventory::item_changed(ctx, None, Some(&row), source, None, merged);
         written(ctx, None, Some(&row));
         row
     }
@@ -370,11 +380,20 @@ impl ItemInstance {
 
     /// A split or merge redistributes an existing stack without changing delivery credit.
     pub(crate) fn update_merged(self, ctx: &ReducerContext) -> Self {
-        self.update_stack(ctx, None).0
+        self.update_stack(ctx, None, &[]).0
     }
 
     pub(super) fn update_as(self, ctx: &ReducerContext, source: Option<ItemPush>) -> Self {
-        let (row, previous) = self.update_stack(ctx, source);
+        self.update_grant(ctx, source, &[])
+    }
+
+    pub(super) fn update_grant(
+        self,
+        ctx: &ReducerContext,
+        source: Option<ItemPush>,
+        merged: &[u64],
+    ) -> Self {
+        let (row, previous) = self.update_stack(ctx, source, merged);
         if let Some(old) = previous {
             if old.owner_guid != row.owner_guid || old.entry != row.entry {
                 delivery_changed(ctx, &old, DeliveryChange::Removed(old.stack_count));
@@ -396,7 +415,12 @@ impl ItemInstance {
         row
     }
 
-    fn update_stack(self, ctx: &ReducerContext, source: Option<ItemPush>) -> (Self, Option<Self>) {
+    fn update_stack(
+        self,
+        ctx: &ReducerContext,
+        source: Option<ItemPush>,
+        merged: &[u64],
+    ) -> (Self, Option<Self>) {
         let items = ctx.db.game_item_instance();
         let previous = items.guid().find(self.guid);
         let before = previous
@@ -407,7 +431,14 @@ impl ItemInstance {
         if let Some(old) = &previous {
             super::lifetime::changed(ctx, old, &row);
         }
-        crate::native::inventory::item_changed(ctx, previous.as_ref(), Some(&row), source, before);
+        crate::native::inventory::item_changed(
+            ctx,
+            previous.as_ref(),
+            Some(&row),
+            source,
+            before,
+            merged,
+        );
         written(ctx, previous.as_ref(), Some(&row));
         (row, previous)
     }
@@ -506,7 +537,7 @@ impl ItemInstance {
             if slot_reused {
                 crate::native::inventory::destroy_replaced_stack(ctx, row);
             } else {
-                crate::native::inventory::item_changed(ctx, Some(row), None, None, None);
+                crate::native::inventory::item_changed(ctx, Some(row), None, None, None, &[]);
             }
             written(ctx, Some(row), None);
         }

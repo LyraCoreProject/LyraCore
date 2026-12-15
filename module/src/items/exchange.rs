@@ -120,6 +120,9 @@ pub(crate) struct ItemStoragePlan {
     created_at: Timestamp,
     items: Vec<ItemInstance>,
     original_stacks: Vec<(u8, u32, bool)>,
+    // Player::_StoreItem destroys the original on a final merge. Earlier
+    // partial destinations take copies and never destroy the original.
+    merged: std::collections::BTreeMap<usize, usize>,
 }
 
 impl ItemStoragePlan {
@@ -146,6 +149,7 @@ impl ItemStoragePlan {
             created_at,
             items,
             original_stacks,
+            merged: Default::default(),
         }
     }
 
@@ -690,6 +694,7 @@ impl ItemStoragePlan {
             self.add_stack(template, item.slot, add, random_property_id, soulbound);
             count -= add;
             if count == 0 {
+                *self.merged.entry(index).or_default() += 1;
                 break;
             }
         }
@@ -809,7 +814,12 @@ impl ItemStoragePlan {
             .skip(self.original_stacks.len())
             .filter(|item| item.guid == 0)
             .count();
-        let mut guids = allocate_item_guids(ctx, new_guids)?.into_iter();
+        let merged_count = if restored {
+            0
+        } else {
+            self.merged.values().sum()
+        };
+        let mut guids = allocate_item_guids(ctx, new_guids + merged_count)?.into_iter();
         before_write();
         // A single exchange commits one final inventory image. Do not clear a
         // consumed backpack or bag position on the wire if a new stack takes it.
@@ -830,8 +840,14 @@ impl ItemStoragePlan {
                     .get(index)
                     .is_some_and(|&(_, count, _)| item.stack_count < count)
         };
-        let mut commit =
-            |index: usize, mut item: ItemInstance| match self.original_stacks.get(index) {
+        let mut commit = |index: usize, mut item: ItemInstance| {
+            let count = if restored {
+                0
+            } else {
+                self.merged.get(&index).copied().unwrap_or_default()
+            };
+            let merged: Vec<_> = guids.by_ref().take(count).collect();
+            match self.original_stacks.get(index) {
                 Some(&(slot, count, soulbound))
                     if (slot, count, soulbound)
                         != (item.slot, item.stack_count, item.soulbound) =>
@@ -842,7 +858,7 @@ impl ItemStoragePlan {
                     } else if restored {
                         item.update_restored(ctx);
                     } else {
-                        item.update_as(ctx, source);
+                        item.update_grant(ctx, source, &merged);
                     }
                 }
                 Some(_) => {}
@@ -853,10 +869,11 @@ impl ItemStoragePlan {
                     if restored {
                         item.insert_restored(ctx);
                     } else {
-                        crate::ItemInstance::insert_as(ctx, item, source);
+                        crate::ItemInstance::insert_grant(ctx, item, source, &merged);
                     }
                 }
-            };
+            }
+        };
         let items = self.items.into_iter().enumerate();
         if let Some((cast_item, launch)) = craft {
             let mut later = Vec::new();

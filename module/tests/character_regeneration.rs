@@ -288,3 +288,19 @@ fn anger_management_waits_five_seconds_then_ticks_every_three() {
     assert_eq!(next(), 1_800_000_008_000_000);
     assert_eq!(power(&shard), 9);
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn the_first_player_update_starts_the_two_second_energy_interval() {
+    let shard = login("regen-first-update", 4, 100_000, 0);
+    assert_eq!(power(&shard), 0);
+    shard.assert_call("debug_advance_roll_batch", &["2"]);
+    assert_eq!(power(&shard), 20);
+    // At login + 2000 ms only 1900 ms have elapsed since the first update.
+    shard.assert_call("debug_advance_roll_batch", &["38"]);
+    assert_eq!(power(&shard), 20);
+    shard.assert_call("debug_advance_roll_batch", &["2"]);
+    assert_eq!(power(&shard), 40);
+    shard.assert_call("debug_advance_roll_batch", &["40"]);
+    assert_eq!(power(&shard), 60);
+}

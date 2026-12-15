@@ -556,6 +556,11 @@ pub(super) fn route_to(
     use lyracore_shared::movement_path;
     let from = (mover.x, mover.y, mover.z);
     let clear = |a, b| crate::nav::route_segment_clear(ctx, mover.map_id, mover.instance_id, a, b);
+    // PathInfo uses a direct shortcut without a navigation mesh. A clear
+    // script move is one spline, even beyond the normal leg query budget.
+    if !crate::nav::nav_enabled(ctx) && clear(from, to) {
+        return finish_route(from, to, vec![to], options);
+    }
     let mut points = Vec::new();
     let mut start = from;
     // A navigation query is capped at the length of one normal walking leg.
