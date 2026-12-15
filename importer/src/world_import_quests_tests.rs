@@ -1060,7 +1060,11 @@ fn summoned_creatures_start_quests_and_the_lockbox_accepts_the_turn_in() {
     ] {
         sql.push_str(&format!("CREATE TABLE {table} (id INTEGER,quest INTEGER,patch_min INTEGER,patch_max INTEGER,PRIMARY KEY(id,quest));"));
     }
-    sql.push_str("INSERT INTO generic_scripts VALUES (1,10,5895);
+    sql.push_str("CREATE TABLE creature_template (entry INTEGER, patch INTEGER, PRIMARY KEY(entry,patch));
+        INSERT INTO creature_template VALUES (5895,0),(7750,0);
+        CREATE TABLE gameobject_template (entry INTEGER, patch INTEGER, PRIMARY KEY(entry,patch));
+        INSERT INTO gameobject_template VALUES (141980,0);
+        INSERT INTO generic_scripts VALUES (1,10,5895);
         INSERT INTO gossip_scripts VALUES (2,10,7750);
         INSERT INTO quest_start_scripts VALUES (2701,76,141980);
         INSERT INTO creature_questrelation VALUES (5895,96,0,10),(7750,2701,0,10);

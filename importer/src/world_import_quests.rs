@@ -376,6 +376,23 @@ fn include_summoned_givers(
     creatures: &mut HashSet<u64>,
     objects: &mut HashSet<u64>,
 ) -> Result<()> {
+    // ObjectMgr::LoadQuestRelationsHelper binds templates, not placements.
+    // Full World includes runtime transformations and native script summons
+    // that cannot be inferred from the placement and command tables.
+    if args
+        .world_profile
+        .is_some_and(|profile| profile.name() == "full-world")
+    {
+        let templates = |table| -> Result<HashSet<u64>> {
+            dump.columns(table, &["entry"])?
+                .iter()
+                .map(|row| row.number("entry"))
+                .collect()
+        };
+        creatures.extend(templates("creature_template")?);
+        objects.extend(templates("gameobject_template")?);
+        return Ok(());
+    }
     if args
         .world_profile
         .is_some_and(WorldImportProfile::imports_all_templates)
