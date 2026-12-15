@@ -412,7 +412,9 @@ pub(crate) fn accrue_rested_on_login(
     if last_logout_micros == 0 {
         return (pool, false);
     }
-    let offline = (now_micros as u64).saturating_sub(last_logout_micros);
+    // Player::LoadFromDB subtracts two time_t values before applying the rest rate.
+    let now_secs = now_micros.max(0) as u64 / 1_000_000;
+    let offline = now_secs.saturating_sub(last_logout_micros / 1_000_000) * 1_000_000;
     let effective = if was_resting { offline } else { offline / 4 };
     (rest_pool_after(pool, fraction, effective, level), true)
 }
@@ -1152,6 +1154,18 @@ mod tests {
             accrue_rested_on_login(now, (now as u64) + 999, 5, &mut 0.0, 1, true),
             (5, true)
         );
+    }
+
+    #[test]
+    fn offline_rest_counts_second_boundaries_before_applying_the_rate() {
+        for resting in [true, false] {
+            let mut fraction = 0.0;
+            accrue_rested_on_login(1_999_999, 1_000_001, 0, &mut fraction, 1, resting);
+            assert_eq!(fraction, 0.0);
+            accrue_rested_on_login(2_000_000, 1_999_999, 0, &mut fraction, 1, resting);
+            let seconds = if resting { 1.0 } else { 0.25 };
+            assert_eq!(fraction, seconds * (400.0 / 1_152_000.0));
+        }
     }
 
     #[test]
