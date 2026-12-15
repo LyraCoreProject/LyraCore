@@ -1274,50 +1274,43 @@ fn player_create_carries_each_worn_items_permanent_enchant_for_self_and_peer() {
 
 #[test]
 fn login_sequence_carries_both_proficiency_masks_with_the_initial_state() {
-    for (learned, plate_trained) in [(&[][..], false), (&[750u32][..], true)] {
-        let msgs = login_sequence_messages(
-            &warrior_entity(),
-            learned,
-            &[],
-            &[],
-            WorldEntry::FreshLogin,
-            1_781_524_800,
-        )
-        .unwrap();
-        let at = |wanted: fn(&ServerOpcodeMessage) -> bool| {
-            msgs.iter().position(wanted).expect("message in sequence")
-        };
-        let spells = at(|m| matches!(m, ServerOpcodeMessage::SMSG_INITIAL_SPELLS(_)));
-        let buttons = at(|m| matches!(m, ServerOpcodeMessage::SMSG_ACTION_BUTTONS(_)));
-        let first = at(|m| matches!(m, ServerOpcodeMessage::SMSG_SET_PROFICIENCY(_)));
-        assert!(
-            spells < first && first < buttons,
-            "both masks ride the initial-state batch, after the spellbook they derive from"
-        );
-
-        let masks: Vec<(u8, u32)> = msgs
-            .iter()
-            .filter(|m| matches!(m, ServerOpcodeMessage::SMSG_SET_PROFICIENCY(_)))
-            .map(|m| {
-                (
-                    proficiency(m).class.as_int(),
-                    proficiency(m).item_sub_class_mask,
-                )
-            })
-            .collect();
-        assert_eq!(masks.len(), 2, "one message per item class");
-        assert_eq!(masks[0].0, 2, "weapons first");
-        assert_eq!(masks[1].0, 4, "then armor");
-        assert!(
-            masks[1].1 & (1 << 3) != 0,
-            "a Warrior wears mail with nothing trained"
-        );
-        assert_eq!(
-            masks[1].1 & (1 << 4) != 0,
-            plate_trained,
-            "plate follows the passive in the spellbook"
-        );
-    }
+    let msgs = login_sequence_messages(
+        &warrior_entity(),
+        &[9116, 9078, 9077, 8737, 9125, 196, 198, 201, 2382, 196],
+        &[],
+        &[],
+        WorldEntry::FreshLogin,
+        1_781_524_800,
+    )
+    .unwrap();
+    let masks: Vec<_> = msgs
+        .iter()
+        .take_while(|m| matches!(m, ServerOpcodeMessage::SMSG_SET_PROFICIENCY(_)))
+        .map(|m| {
+            (
+                proficiency(m).class.as_int(),
+                proficiency(m).item_sub_class_mask,
+            )
+        })
+        .collect();
+    assert_eq!(
+        masks,
+        [
+            (2, 1),
+            (2, 17),
+            (2, 145),
+            (2, 16529),
+            (4, 8),
+            (4, 12),
+            (4, 14),
+            (4, 78),
+            (4, 79)
+        ]
+    );
+    assert!(matches!(
+        msgs[masks.len()],
+        ServerOpcodeMessage::SMSG_LOGIN_VERIFY_WORLD(_)
+    ));
 }
 
 #[test]

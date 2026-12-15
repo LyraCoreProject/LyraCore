@@ -115,6 +115,7 @@ pub struct ItemInstanceView {
     pub slot: u8,
     pub bank_position: u8,
     pub stack_count: u32,
+    pub duration_secs: u32,
     pub durability: u32,
     pub max_durability: u32,
     pub container_slots: u8,
@@ -749,6 +750,9 @@ pub fn build_item_create_object(inst: &ItemInstanceView) -> ObjectCreate {
         .set_u32(idx::ITEM_SPELL_CHARGES, inst.spell_charges[0] as u32)
         .set_u32(idx::ITEM_TEXT_ID, inst.item_text_id)
         .set_u32(idx::ITEM_ENCHANTMENT, inst.enchantment);
+    if inst.duration_secs != 0 {
+        fields.set_u32(idx::ITEM_DURATION, inst.duration_secs);
+    }
     let contained = inst.contained_guid.unwrap_or(inst.owner_guid);
     if contained != 0 {
         fields.set_u64(idx::ITEM_CONTAINED, contained);
@@ -803,6 +807,34 @@ pub fn build_item_push_result(
 
 pub fn learned_proficiency(player_class: u8, learned: &[u32]) -> Proficiency {
     Proficiency::from_spellbook(player_class, |spell_id| learned.contains(&spell_id))
+}
+
+/// Loading passive grants starts with two empty masks (Player.cpp:208-209).
+pub(super) fn login_proficiencies(learned: &[u32]) -> Vec<ServerOpcodeMessage> {
+    let mut spells = learned.to_vec();
+    spells.sort_unstable();
+    let (mut weapons, mut armor) = (0u32, 0u32);
+    let mut messages = Vec::new();
+    for spell in spells {
+        let Some((kind, grant)) = lyracore_shared::item::proficiency_grant(spell) else {
+            continue;
+        };
+        let (class, mask) = if kind == lyracore_shared::item::item_class::WEAPON {
+            (ItemClass::Weapon, &mut weapons)
+        } else {
+            (ItemClass::Armor, &mut armor)
+        };
+        if *mask & grant == 0 {
+            *mask |= grant;
+            messages.push(ServerOpcodeMessage::SMSG_SET_PROFICIENCY(
+                SMSG_SET_PROFICIENCY {
+                    class,
+                    item_sub_class_mask: *mask,
+                },
+            ));
+        }
+    }
+    messages
 }
 
 pub fn build_set_proficiency_msgs(player_class: u8, learned: &[u32]) -> [ServerOpcodeMessage; 2] {

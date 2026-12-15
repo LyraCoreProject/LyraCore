@@ -2949,9 +2949,7 @@ pub(crate) fn apply_effect(
             Some(false),
         ),
         EffectKind::Scripted if e.p1 == 95 => {
-            if crate::professions::open_skinning(ctx, caster_guid, target_guid).is_ok() {
-                crate::native::loot::show_private_window(ctx, caster_guid, target_guid);
-            }
+            let _ = crate::professions::open_skinning(ctx, caster_guid, target_guid);
             EffectHit::none()
         }
         EffectKind::Scripted if e.p1 == 86 => {

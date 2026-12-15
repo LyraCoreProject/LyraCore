@@ -282,6 +282,32 @@ const WEAPON_PROFICIENCY_SPELLS: [(u8, u32); 15] = {
     ]
 };
 
+/// Spell.dbc effect 60 including generic, fishing and relic proficiencies.
+pub fn proficiency_grant(spell: u32) -> Option<(u8, u32)> {
+    use item_class::{ARMOR, WEAPON};
+    Some(match spell {
+        2382 => (WEAPON, bit(weapon_subclass::MISC)),
+        3386 => (WEAPON, bit(17)),
+        7738 => (WEAPON, bit(weapon_subclass::FISHING_POLE)),
+        750 => (ARMOR, bit(armor_subclass::PLATE)),
+        8737 => (ARMOR, bit(armor_subclass::MAIL)),
+        9077 => (ARMOR, bit(armor_subclass::LEATHER)),
+        9078 => (ARMOR, bit(armor_subclass::CLOTH)),
+        9116 => (ARMOR, bit(armor_subclass::SHIELD)),
+        9124 => (ARMOR, bit(5)),
+        9125 => (ARMOR, bit(armor_subclass::MISC)),
+        27762 => (ARMOR, bit(7)),
+        27763 => (ARMOR, bit(9)),
+        27764 => (ARMOR, bit(8)),
+        _ => {
+            return WEAPON_PROFICIENCY_SPELLS
+                .iter()
+                .find(|(_, id)| *id == spell)
+                .map(|(subclass, _)| (WEAPON, bit(*subclass)))
+        }
+    })
+}
+
 pub fn is_weapon_proficiency_spell(spell_id: u32) -> bool {
     WEAPON_PROFICIENCY_SPELLS
         .iter()

@@ -795,22 +795,37 @@ fn confirm_accept(ctx: &ReducerContext, guid: u64, quest: u32) -> Vec<Packet> {
         .collect()
 }
 
-// Player::AddQuest refreshes quest objects before giving the source item.
-// Keep the storage transaction in its original order and defer only the
-// accepting player's packets until the new quest is visible to the objects.
+// AddQuest refreshes objects before the source item. RewardQuest sends
+// receipts and the follow-up offer before queued player field updates.
 #[derive(Default)]
-struct Acceptance {
+struct QuestPackets {
     player: u64,
+    reward: bool,
     items: Vec<Packet>,
-    log: Vec<Packet>,
+    values: Vec<Packet>,
 }
 
 thread_local! {
-    static ACCEPTANCE: std::cell::RefCell<Option<Acceptance>> = const { std::cell::RefCell::new(None) };
+    static QUEST_PACKETS: std::cell::RefCell<Option<QuestPackets>> = const { std::cell::RefCell::new(None) };
 }
 
-fn during_acceptance(guid: u64, add: impl FnOnce(&mut Acceptance)) {
-    ACCEPTANCE.with_borrow_mut(|open| {
+fn collect_packets<T>(player: u64, reward: bool, run: impl FnOnce() -> T) -> (T, QuestPackets) {
+    let previous = QUEST_PACKETS.replace(Some(QuestPackets {
+        player,
+        reward,
+        ..Default::default()
+    }));
+    let result = run();
+    (
+        result,
+        QUEST_PACKETS
+            .replace(previous)
+            .expect("active quest transaction"),
+    )
+}
+
+fn during_quest(guid: u64, add: impl FnOnce(&mut QuestPackets)) {
+    QUEST_PACKETS.with_borrow_mut(|open| {
         if let Some(batch) = open.as_mut().filter(|batch| batch.player == guid) {
             add(batch);
         }
@@ -818,9 +833,21 @@ fn during_acceptance(guid: u64, add: impl FnOnce(&mut Acceptance)) {
 }
 
 pub(super) fn send_items(ctx: &ReducerContext, guid: u64, mut packets: Vec<Packet>) {
-    during_acceptance(guid, |batch| batch.items.append(&mut packets));
+    during_quest(guid, |batch| {
+        if !batch.reward {
+            batch.items.append(&mut packets);
+        }
+    });
     if !packets.is_empty() {
         super::send_packets_to_character(ctx, guid, packets);
+    }
+}
+
+pub(super) fn player_values(ctx: &ReducerContext, guid: u64, opcode: u16, body: Vec<u8>) {
+    let mut packet = Some(Packet { opcode, body });
+    during_quest(guid, |batch| batch.values.extend(packet.take()));
+    if let Some(packet) = packet {
+        super::send_raw_to_character(ctx, guid, packet.opcode, packet.body);
     }
 }
 
@@ -903,19 +930,9 @@ pub(super) fn receive(
                     .and_then(|_| accept_offered_quest(ctx, guid, giver, q.quest_id))
             };
             let (accepted, batch) = if crate::gameobject::is_gameobject_guid(giver) {
-                let previous = ACCEPTANCE.replace(Some(Acceptance {
-                    player: guid,
-                    ..Default::default()
-                }));
-                let result = accept();
-                (
-                    result,
-                    ACCEPTANCE
-                        .replace(previous)
-                        .expect("object quest acceptance"),
-                )
+                collect_packets(guid, false, accept)
             } else {
-                (accept(), Acceptance::default())
+                (accept(), QuestPackets::default())
             };
             match accepted {
                 Ok(()) => {
@@ -928,7 +945,7 @@ pub(super) fn receive(
                         ServerOpcodeMessage::SMSG_GOSSIP_COMPLETE,
                         false,
                     )?;
-                    for log in batch.log {
+                    for log in batch.values {
                         super::send_raw(ctx, connection, log.opcode, log.body, false);
                     }
                     cast_start_spell(ctx, guid, q.quest_id);
@@ -962,14 +979,19 @@ pub(super) fn receive(
             if q.reward >= QUEST_REWARD_CHOICES_COUNT {
                 return Ok(());
             }
-            choose_reward(
-                ctx,
-                connection,
-                guid,
-                super::object::server_id(ctx, q.guid.guid()),
-                q.quest_id,
-                q.reward,
-            )?
+            let (result, batch) = collect_packets(guid, true, || {
+                choose_reward(
+                    ctx,
+                    connection,
+                    guid,
+                    super::object::server_id(ctx, q.guid.guid()),
+                    q.quest_id,
+                    q.reward,
+                )
+            });
+            let mut replies = result?;
+            replies.extend(batch.values);
+            replies
         }
         ClientOpcodeMessage::CMSG_QUESTLOG_SWAP_QUEST(q) => {
             super::settled_actor(ctx, guid)?;
@@ -1192,11 +1214,7 @@ fn send_log_changes(
     }
     if !changes.is_empty() {
         let (opcode, body) = codec::build_values_update_raw(guid, &changes);
-        let mut packet = Some(Packet { opcode, body });
-        during_acceptance(guid, |batch| batch.log.extend(packet.take()));
-        if let Some(packet) = packet {
-            super::send_raw_to_character(ctx, guid, packet.opcode, packet.body);
-        }
+        player_values(ctx, guid, opcode, body);
     }
     let ids: Vec<_> = (0..idx::QUEST_LOG_SLOTS)
         .filter_map(|slot| changes.get(quest_log_field(slot, 0)).map(|id| (slot, id)))

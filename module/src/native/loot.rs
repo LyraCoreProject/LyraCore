@@ -341,7 +341,7 @@ fn release(ctx: &ReducerContext, connection: ConnectionId, guid: u64, current: u
             super::EncodeFailure::Panic,
         )
     };
-    if guid::is_gameobject(current) {
+    if !guid::is_item(current) {
         acknowledge();
         release_source(ctx, guid, current);
     } else {
@@ -819,6 +819,8 @@ pub(super) fn dynamic_flags(ctx: &ReducerContext, entity: &crate::WorldEntity, v
 fn loot_bits(ctx: &ReducerContext, entity: &crate::WorldEntity, viewer: u64) -> u32 {
     use lyracore_shared::constants::unit_dynamic_flags::{LOOTABLE, TAPPED, TAPPED_BY_PLAYER};
     let mut flags = entity.dynamic_flags;
+    // Player::IsAllowedToLoot masks depleted loot immediately. The body
+    // remains until release shortens decay, including while skinning.
     if entity.dead && crate::loot::corpse_access(ctx, viewer, entity.guid).is_err() {
         flags &= !LOOTABLE;
     }
