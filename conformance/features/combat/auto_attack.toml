@@ -19,11 +19,9 @@ deliberate_deviations = [
   { id = "moving_character_reach_floor", result = "A moving Character that swings at a moving unit other than a Character reaches at least 9 yd. vmangos gives a normal pair 5 + 2.66 = 7.66 yd.", reason = "A creature's stored position moves to its rendered point once per 0.5 s movement tick, and swings run every 100 ms. A creature that flees at run speed is then up to 3.5 yd behind where the client draws it, so a Character at its rendered back needs 5 + 3.5 yd. A Character's position follows its own client movement, so two Characters keep 7.66 yd.", source = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Object.cpp#L1890" },
 ]
 prerequisites = []
-known_gaps = [
-    { description = "A weapon can trigger its item spell while that spell's global cooldown category is active.", path = "module/src/spell/chance_on_hit.rs", symbol = "roll_chance_on_hit", evidence = "At bcca16887 the item loop rolls immediately after the extra attack guard. vmangos d9173eca Player.cpp:7293 checks HasGCD before rolling because triggered casts skip this gate." },
-    { description = "Enchantments ignore the wielder's matching chance of success modifiers.", path = "module/src/spell/chance_on_hit.rs", symbol = "enchant_chance_bp", evidence = "At bcca16887 every enchantment rate uses an unmodified ProcProfile. vmangos d9173eca Player.cpp:7337 applies SPELLMOD_CHANCE_OF_SUCCESS to the selected rate before the roll." },
-]
 tests = [
+    { path = "module/tests/chance_on_hit.rs", function = "a_weapon_skips_only_the_proc_sharing_the_strikes_global_cooldown", rung = "durable_module" },
+    { path = "module/src/spell/chance_on_hit.rs", function = "enchantment_chance_modifiers_apply_after_rate_selection_before_the_cap", rung = "unit" },
     { path = "crates/lyracore-protocol/src/codec/combat.rs", function = "offhand_swings_identify_the_hand_even_when_avoided", rung = "unit" },
     { path = "module/src/combat/attack_table.rs", function = "skill_bonuses_change_hit_and_sheet_crit_but_leave_glancing_capped", rung = "unit" },
     { path = "module/src/combat/attack_table.rs", function = "bow_and_crossbow_roll_their_own_ranks_and_bonuses", rung = "unit" },
