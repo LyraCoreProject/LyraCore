@@ -191,13 +191,16 @@ fn a_known_gap_needs_a_real_client_only_when_marked_and_says_so_only_then() {
 }
 
 #[test]
-fn world_data_behavior_needs_a_gap_when_it_claims_no_opcode() {
+fn world_data_behavior_without_opcodes_requires_tests_or_a_gap() {
     let no_opcodes = EXAMPLE
         .replace("requests = [\"0x0189\", \"0x018E\"]", "requests = []")
         .replace("replies = [\"0x0191\"]", "replies = []");
-    assert!(load(&no_opcodes).is_err());
+    assert_eq!(load(&no_opcodes).unwrap().behaviors()[0].tests.len(), 1);
+    let (header, _) = no_opcodes.split_once("[[tests]]").unwrap();
+    let no_tests = format!("tests = []\n{header}");
+    assert!(format!("{:#}", load(&no_tests).unwrap_err()).contains("no opcodes"));
     let with_gap = format!(
-        "{no_opcodes}\n[[known_gaps]]\ndescription = \"Source gate is absent.\"\npath = \"module/src/quest.rs\"\nsymbol = \"quest_gate\"\nevidence = \"vmangos manifest quests.condition\"\n"
+        "{no_tests}\n[[known_gaps]]\ndescription = \"Source gate is absent.\"\npath = \"module/src/quest.rs\"\nsymbol = \"quest_gate\"\nevidence = \"vmangos manifest quests.condition\"\n"
     );
     assert_eq!(load(&with_gap).unwrap().behaviors()[0].known_gaps.len(), 1);
 }
