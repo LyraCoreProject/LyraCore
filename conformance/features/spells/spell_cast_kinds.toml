@@ -3240,3 +3240,9 @@ description = "The zero-visual dummy filter also skips scripted effects. Brittle
 path = "module/src/spell/proc.rs"
 symbol = "placeholder"
 evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp#L4548-L4560"
+
+[[known_gaps]]
+description = "Enchant equip spells lose effects outside the direct item stat columns. This drops 311 effects on 255 spells, including attack power, skill bonuses, haste, absorption and the Rockbiter proc. Mixed enchants must retain their flat stats exactly once."
+path = "module/src/items/equip.rs"
+symbol = "reconcile_item"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp#L11781-L11791"
