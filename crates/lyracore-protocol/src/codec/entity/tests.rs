@@ -1480,6 +1480,7 @@ fn a_pending_logout_preserves_the_other_three_bytes_in_create_and_values() {
             .unwrap();
     let bytes = crate::codec::PlayerFieldBytes {
         controlling_pet: false,
+        track_stealthed: false,
         logging_out: true,
         release_timer: true,
         combo_points: 2,

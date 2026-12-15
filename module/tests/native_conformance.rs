@@ -108,6 +108,8 @@ mod taxi_chain_route;
 mod taxi_route;
 #[path = "conformance/tier1.rs"]
 mod tier1;
+#[path = "conformance/tracking.rs"]
+mod tracking;
 #[path = "../../conformance/support/trainer_world.rs"]
 mod trainer_world;
 #[path = "../../conformance/support/transaction_world.rs"]
