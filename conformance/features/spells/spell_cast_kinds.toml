@@ -3268,3 +3268,15 @@ rung = "durable_module"
 path = "module/src/gameobject/fishing.rs"
 function = "fishing_rechecks_the_surface_and_compares_the_supporting_floor_to_zero"
 rung = "unit"
+
+[[known_gaps]]
+description = "Dispel Magic and Devour Magic import TARGET_UNIT as ally only. Resolve the unit's reaction at cast time so offensive dispels use hostile checks and can be reflected."
+path = "importer/src/spell.rs"
+symbol = "derive_spell_rows"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEntry.cpp"
+
+[[known_gaps]]
+description = "A reflected hostile dispel cleanses the caster's debuffs instead of stripping the caster's positive magic."
+path = "module/src/spell/dispel.rs"
+symbol = "dispel_target"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp"
