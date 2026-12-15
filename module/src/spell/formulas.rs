@@ -31,29 +31,34 @@ pub(crate) fn energized_value(power: u32, max_power: u32, basis: i32) -> u32 {
     power.saturating_add(gain).min(max_power)
 }
 
+impl crate::Spell {
+    /// SpellCaster::CalculateSpellEffectValue caps the caster first, then subtracts
+    /// the rank's level. A spell's base level need not be its rank level.
+    pub(crate) fn effect_level_delta(&self, level: u32) -> i32 {
+        let level = if self.max_level != 0 && level > u32::from(self.max_level) {
+            u32::from(self.max_level)
+        } else {
+            level.max(self.base_level)
+        };
+        level.min(i32::MAX as u32) as i32 - i32::from(self.spell_level)
+    }
+}
+
 pub(crate) fn effect_amount(
     base_points: i32,
     die_sides: i32,
     per_level: f32,
-    level: u32,
-    spell_level: u8,
-    max_level: u8,
+    level_delta: i32,
     roll: u32,
 ) -> i32 {
-    let floor = spell_level as u32;
-    let capped = if max_level == 0 {
-        level.max(floor)
-    } else {
-        level.clamp(floor, max_level as u32)
-    };
-    let levels_above = capped.saturating_sub(floor);
-    let scaled = base_points + (per_level * levels_above as f32) as i32;
-    let die = if die_sides > 0 {
+    let die = if die_sides > 1 {
         (roll % die_sides as u32) as i32
     } else {
         0
     };
-    scaled + die
+    base_points
+        .saturating_add((per_level * level_delta as f32) as i32)
+        .saturating_add(die)
 }
 
 pub(crate) fn apply_spell_crit(dmg: i32, is_crit: bool) -> i32 {

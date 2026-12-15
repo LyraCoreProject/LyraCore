@@ -93,11 +93,13 @@ pub(super) fn drain_power(
         let gain = ((drained as f32 * multiple) as u32).min(pool.max.saturating_sub(*balance));
         *balance += gain;
         if gain > 0 && !target.is_player() && caster.guid != target.guid {
-            crate::threat::add_threat(
+            crate::threat::add_hit_threat(
                 ctx,
                 target.guid,
                 caster.guid,
-                crate::threat::threat_from_damage(ctx, caster.guid, aura.spell_id, gain) / 2,
+                aura.spell_id,
+                gain as f32 / 2.0,
+                false,
             );
         }
     }

@@ -984,9 +984,7 @@ pub(crate) fn trade_spell(
             effect.base_points,
             effect.die_sides,
             effect.per_level,
-            caster.level,
-            hdr.spell_level,
-            hdr.max_level,
+            hdr.effect_level_delta(caster.level),
             draw,
         );
         Ok(TradeEnchant::Temporary {
@@ -1047,25 +1045,6 @@ fn take_reagents(
     }
     plan.commit(ctx).map_err(String::from)?;
     Ok(None)
-}
-
-fn grant_crafted_item(
-    ctx: &ReducerContext,
-    plan: &mut crate::items::ItemStoragePlan,
-    entry: u32,
-    hdr: &Spell,
-    points: i32,
-) -> super::targeting::EffectHit {
-    let result = ctx
-        .db
-        .game_item_template()
-        .entry()
-        .find(entry)
-        .ok_or_else(|| {
-            crate::actor::ActionRefusal::from("craft product has no item template".to_string())
-        })
-        .and_then(|template| plan.grant(ctx, &template, points.max(1) as u32, false, None));
-    crafted_item_hit(hdr.spell_id, result)
 }
 
 pub(super) fn crafted_item_hit(
@@ -1655,9 +1634,7 @@ impl<'a> CastTargets<'a> {
                     effect.base_points,
                     effect.die_sides,
                     effect.per_level,
-                    u32::from(self.level),
-                    source.spell_level,
-                    source.max_level,
+                    source.effect_level_delta(u32::from(self.level)),
                     draw,
                 );
                 let chance =
@@ -2012,6 +1989,13 @@ fn launch_cast<'a>(
             go.send(ctx);
         }
     }
+    if spell
+        .effects
+        .iter()
+        .any(|effect| effect.kind == crate::spell::E_CHARGE)
+    {
+        super::targeting::charge_to_target(ctx, request.caster_guid, target_guid, hdr);
+    }
     Launched {
         targets,
         row,
@@ -2175,9 +2159,7 @@ fn run_spell_effects(
                 e.base_points,
                 e.die_sides,
                 e.per_level,
-                level as u32,
-                hdr.spell_level,
-                hdr.max_level,
+                hdr.effect_level_delta(level as u32),
                 draw,
             ) + origin.added_points(e.effect_index);
             if ground {
@@ -2287,7 +2269,7 @@ fn run_spell_effects(
                     (e.kind, craft.as_mut().filter(|_| t == caster_guid))
                 {
                     let product = crate::spell::warlock::product(ctx, caster_guid, e);
-                    grant_crafted_item(ctx, &mut craft.plan, product, hdr, points)
+                    crafted_item_hit(hdr.spell_id, craft.plan.create_item(ctx, product, points))
                 } else {
                     if delayed && t != caster_guid && !aura_triggered {
                         crate::pvp::spell_targeted(ctx, caster_guid, t, hdr, e);
@@ -4284,18 +4266,23 @@ impl GateCheck<'_> {
 
     fn check_product_storage(&self) -> Result<(), CastGateRefusal> {
         let recipient = product_recipient(&self.spell.effects, self.caster, self.target)?;
-        product_storage(self.ctx, recipient, self.spell, self.request.level).map_err(|refusal| {
-            CastGateRefusal {
-                item_refusal: Some(refusal),
-                ..CastGateRefusal::other(
-                    CastRefusalReason::Unreported,
-                    format!(
-                        "spell {} product cannot be stored: {}",
-                        self.request.spell_id,
-                        refusal.as_tag()
-                    ),
-                )
-            }
+        product_storage(
+            self.ctx,
+            self.caster.guid,
+            recipient,
+            self.spell,
+            self.request.level,
+        )
+        .map_err(|refusal| CastGateRefusal {
+            item_refusal: Some(refusal),
+            ..CastGateRefusal::other(
+                CastRefusalReason::Unreported,
+                format!(
+                    "spell {} product cannot be stored: {}",
+                    self.request.spell_id,
+                    refusal.as_tag()
+                ),
+            )
         })
     }
 
@@ -5929,10 +5916,11 @@ fn product_recipient<'a>(
     Ok(caster)
 }
 
-/// vmangos `Spell::CheckItems`: effect 0's product must fit; its fewest count draws no roll.
+/// vmangos `Spell::CheckItems`: roll effect zero independently of the eventual creation.
 fn product_storage(
     ctx: &ReducerContext,
-    caster: &WorldEntity,
+    caster_guid: u64,
+    recipient: &WorldEntity,
     spell: &LoadedSpell,
     level: u8,
 ) -> Result<(), lyracore_shared::item::ItemRefusal> {
@@ -5940,28 +5928,33 @@ fn product_storage(
         .effects
         .iter()
         .find(|effect| effect.effect_index == 0 && effect.kind == E_CREATE_ITEM)
-        .filter(|_| caster.is_player())
+        .filter(|_| recipient.is_player())
     else {
         return Ok(());
     };
     let hdr = &spell.header;
-    let fewest = effect_amount(
+    let count = effect_amount(
         effect.base_points,
         effect.die_sides,
         effect.per_level,
-        u32::from(level),
-        hdr.spell_level,
-        hdr.max_level,
-        0,
+        hdr.effect_level_delta(u32::from(level)),
+        if effect.die_sides > 1 {
+            crate::conformance_rolls::draw(
+                ctx,
+                crate::conformance_rolls::RollStream::Caster(caster_guid),
+            )
+        } else {
+            0
+        },
     )
     .max(1) as u32;
     let product = ctx
         .db
         .game_item_template()
         .entry()
-        .find(crate::spell::warlock::product(ctx, caster.guid, effect))
+        .find(crate::spell::warlock::product(ctx, recipient.guid, effect))
         .ok_or(lyracore_shared::item::ItemRefusal::ItemNotFound)?;
-    crate::items::ItemStoragePlan::read(ctx, caster.guid).can_store_new(ctx, &product, fewest)
+    crate::items::ItemStoragePlan::read(ctx, recipient.guid).can_store_new(ctx, &product, count)
 }
 
 pub(crate) fn targets_object(effects: &[SpellEffect]) -> bool {
@@ -7424,9 +7417,7 @@ pub(crate) fn apply_item_auras(
                 effect.base_points,
                 effect.die_sides,
                 effect.per_level,
-                level as u32,
-                header.spell_level,
-                header.max_level,
+                header.effect_level_delta(level as u32),
                 ctx.random::<u32>(),
             );
             aura_apply(ctx, &effect, &header, guid, guid, guid, level, points, item);

@@ -16,7 +16,9 @@ use crate::spell::tables::{game_spell_threat, SpellThreat};
 use crate::{
     game_melee_attack, game_spell, game_spell_effect, game_world_entity, Aura, WorldEntity,
 };
-use lyracore_shared::spell::taxonomy::{A_CONTROL, M_FEAR, M_POLY};
+use lyracore_shared::spell::taxonomy::{
+    A_CONTROL, A_MOD_COMBAT, COMBAT_TEMPORARY_THREAT, M_FEAR, M_POLY,
+};
 
 #[table(
     accessor = game_threat,
@@ -102,50 +104,45 @@ fn scaled_threat(amount: u32, multiplier: f32) -> f32 {
     amount as f32 * multiplier
 }
 
-fn modified_spell_threat(ctx: &ReducerContext, caster: u64, spell_id: u32, base: f32) -> f32 {
-    if spell_id == 0 {
-        return base;
-    }
-    ctx.db
-        .game_spell()
-        .spell_id()
-        .find(spell_id)
-        .map_or(base, |spell| {
-            crate::spell::modified_threat(ctx, caster, &spell, base)
-        })
-}
-
-/// `spell_id` zero is a white swing or a source with no spell.
-pub(crate) fn threat_from_damage(
+// ThreatCalcHelper::CalcThreat applies spell modifiers before critical and school modifiers.
+fn spell_threat_amount(
     ctx: &ReducerContext,
     caster: u64,
     spell_id: u32,
-    damage: u32,
-) -> i64 {
-    hit_threat(ctx, caster, spell_id, damage, false)
-}
-
-pub(crate) fn hit_threat(
-    ctx: &ReducerContext,
-    caster: u64,
-    spell_id: u32,
-    damage: u32,
+    base: f32,
     crit: bool,
-) -> i64 {
-    let mut base = scaled_threat(damage, threat_multiplier(ctx, spell_id));
-    if crit && spell_id != 0 {
-        if let Some(spell) = ctx.db.game_spell().spell_id().find(spell_id) {
-            for aura in crate::spell::auras_on(ctx, caster).filter(|a| {
-                a.eff_kind == lyracore_shared::spell::taxonomy::A_FLAG
-                    && a.eff_p1 == 183
-                    && a.eff_p0 & i32::from(spell.school_mask) != 0
-            }) {
-                base *= (100.0 + crate::modifiers::stacked_amount(aura.amount, aura.stacks) as f32)
-                    / 100.0;
-            }
+) -> f32 {
+    if spell_id == 0 {
+        return school_threat(ctx, caster, 1, base);
+    }
+    let Some(spell) = ctx.db.game_spell().spell_id().find(spell_id) else {
+        return school_threat(ctx, caster, 1, base);
+    };
+    let mut amount = crate::spell::modified_threat(ctx, caster, &spell, base);
+    if crit {
+        for aura in crate::spell::auras_on(ctx, caster).filter(|a| {
+            a.eff_kind == lyracore_shared::spell::taxonomy::A_FLAG
+                && a.eff_p1 == 183
+                && a.eff_p0 & i32::from(spell.school_mask) != 0
+        }) {
+            amount *=
+                (100.0 + crate::modifiers::stacked_amount(aura.amount, aura.stacks) as f32) / 100.0;
         }
     }
-    modified_spell_threat(ctx, caster, spell_id, base) as i64
+    school_threat(ctx, caster, spell.school_mask, amount)
+}
+
+pub(crate) fn add_hit_threat(
+    ctx: &ReducerContext,
+    creature: u64,
+    caster: u64,
+    spell_id: u32,
+    damage: f32,
+    crit: bool,
+) {
+    let base = damage * threat_multiplier(ctx, spell_id);
+    let amount = spell_threat_amount(ctx, caster, spell_id, base, crit);
+    add_parts(ctx, creature, caster, threat_share(amount, 1));
 }
 
 fn heal_threat_per_point(healer_class: u8, delivery: HealDelivery) -> f32 {
@@ -162,13 +159,6 @@ fn threat_share(threat: f32, creatures: usize) -> i128 {
     (f64::from(threat) * PARTS as f64 / creatures as f64).round() as i128
 }
 
-pub(crate) fn threat_after_reduction(current: i64, amount: i64) -> i64 {
-    if amount <= 0 {
-        return current;
-    }
-    (current - amount).max(0)
-}
-
 const PARTS: i128 = 1_000_000;
 
 impl ThreatEntry {
@@ -183,6 +173,11 @@ impl ThreatEntry {
             .clamp(0, i128::from(i64::MAX) * PARTS);
         self.threat = (total / PARTS) as i64;
         self.millionths = (total % PARTS) as u32;
+    }
+
+    fn reset_temporary(&mut self) {
+        self.gain_parts(-i128::from(self.temporary_threat) * PARTS);
+        self.temporary_threat = 0;
     }
 
     pub(crate) fn scale(&mut self, percent: i32) {
@@ -217,7 +212,17 @@ fn forbids_threat(ctx: &ReducerContext, guid: u64) -> bool {
 }
 
 pub(crate) fn add_threat(ctx: &ReducerContext, creature_guid: u64, source_guid: u64, amount: i64) {
-    add_parts(ctx, creature_guid, source_guid, i128::from(amount) * PARTS);
+    let factor = if amount == 0 {
+        1.0
+    } else {
+        school_threat(ctx, source_guid, 1, 1.0)
+    };
+    let parts = if factor == 1.0 {
+        i128::from(amount) * PARTS
+    } else {
+        threat_share(amount as f32 * factor, 1)
+    };
+    add_parts(ctx, creature_guid, source_guid, parts);
 }
 
 fn add_parts(ctx: &ReducerContext, creature_guid: u64, source_guid: u64, amount: i128) {
@@ -228,7 +233,6 @@ fn add_parts(ctx: &ReducerContext, creature_guid: u64, source_guid: u64, amount:
         log::warn!("add_threat: negative amount {amount} for creature {creature_guid} source {source_guid} (upstream bug?)");
         return;
     }
-    let amount = amount.saturating_mul(i128::from(source_threat_pct(ctx, source_guid))) / 100;
     if amount > 0 {
         crate::loot::tag::record_first_threat(ctx, creature_guid, source_guid);
     }
@@ -243,7 +247,7 @@ pub(crate) fn add_charm_threat(
     amount: u32,
 ) {
     if !returning_home(ctx, creature_guid) {
-        let amount = i64::from(amount) * source_threat_pct(ctx, source_guid) / 100;
+        let amount = school_threat(ctx, source_guid, 1, amount as f32) as i64;
         credit_threat(ctx, creature_guid, source_guid, amount);
     }
 }
@@ -359,10 +363,28 @@ fn owner_listable(
         && (owner.map_id, owner.instance_id) == (creature.map_id, creature.instance_id)
 }
 
-fn source_threat_pct(ctx: &ReducerContext, source_guid: u64) -> i64 {
-    (100 + crate::modifiers::combat_field_bonus(ctx, source_guid, crate::spell::COMBAT_THREAT)
-        as i64)
-        .max(0)
+// Unit::ApplyTotalThreatModifier uses the first school in the mask. Debug stances
+// without an explicit mask apply to all schools.
+fn school_threat(ctx: &ReducerContext, source: u64, mask: u8, mut amount: f32) -> f32 {
+    if amount == 0.0 || mask == 0 || lyracore_shared::guid::high(source) != 0 {
+        return amount;
+    }
+    let school = i32::from(mask & mask.wrapping_neg());
+    for aura in crate::spell::auras_on(ctx, source).filter(|a| {
+        a.eff_kind == A_MOD_COMBAT
+            && a.eff_p0 == i32::from(crate::spell::COMBAT_THREAT)
+            && (a.eff_p1 == 0 || a.eff_p1 & school != 0)
+    }) {
+        let mut percent = aura.amount as f32 * f32::from(aura.stacks.max(1));
+        if matches!(aura.spell_id, 26400 | 28862) {
+            if let Some(unit) = crate::pass::unit(ctx, source) {
+                percent += unit.level.saturating_sub(60) as f32
+                    * if aura.spell_id == 26400 { 2.0 } else { 1.0 };
+            }
+        }
+        amount *= (100.0 + percent).max(0.0) / 100.0;
+    }
+    amount
 }
 
 /// vmangos `Spell::EffectThreat`: a negative `amount` lowers the source's threat, to no less than
@@ -372,7 +394,8 @@ pub(crate) fn add_effect_threat(
     ctx: &ReducerContext,
     creature_guid: u64,
     source_guid: u64,
-    amount: i64,
+    amount: f32,
+    school: u8,
     creates_entry: bool,
 ) {
     if returning_home(ctx, creature_guid) {
@@ -383,17 +406,14 @@ pub(crate) fn add_effect_threat(
         .by_creature()
         .filter(&creature_guid)
         .find(|r| r.source_guid == source_guid);
+    let parts = threat_share(school_threat(ctx, source_guid, school, amount), 1);
     match held {
         None if !creates_entry => {}
-        Some(mut row) if amount < 0 => {
-            let lowered = amount.saturating_neg() * source_threat_pct(ctx, source_guid) / 100;
-            if lowered > row.threat {
-                row.millionths = 0;
-            }
-            row.threat = threat_after_reduction(row.threat, lowered);
+        Some(mut row) if parts < 0 => {
+            row.gain_parts(parts);
             threats.id().update(row);
         }
-        _ => add_threat(ctx, creature_guid, source_guid, amount.max(0)),
+        _ => add_parts(ctx, creature_guid, source_guid, parts.max(0)),
     }
 }
 
@@ -718,7 +738,8 @@ pub(crate) fn taunt(ctx: &ReducerContext, creature_guid: u64, source_guid: u64) 
         ctx,
         creature_guid,
         source_guid,
-        target.saturating_sub(current),
+        target.saturating_sub(current) as f32,
+        1,
         true,
     );
     set_current_reference(ctx, creature_guid, Some(source_guid));
@@ -736,13 +757,51 @@ pub(crate) fn taunt(ctx: &ReducerContext, creature_guid: u64, source_guid: u64) 
     false
 }
 
-/// vmangos `Aura::HandleModTaunt` and `Unit::GetTauntTarget`: while a taunt Aura holds a creature,
-/// the creature attacks the caster of the latest one whose caster it can still reach.
-pub(crate) fn taunt_aura_changed(
-    ctx: &ReducerContext,
-    previous: Option<&Aura>,
-    current: Option<&Aura>,
-) {
+// Aura::HandleAuraModTotalThreat shares one temporary adjustment with Taunt.
+// Only references that exist when the aura lands receive the adjustment.
+fn temporary_threat(ctx: &ReducerContext, aura: &Aura, apply: bool) {
+    let entities = ctx.db.game_world_entity();
+    if !entities
+        .guid()
+        .find(aura.target_guid)
+        .is_some_and(|t| t.is_player() && !t.dead)
+        || !entities
+            .guid()
+            .find(aura.caster_guid)
+            .is_some_and(|c| !c.dead)
+    {
+        return;
+    }
+    let threats = ctx.db.game_threat();
+    for mut row in threats.by_source().filter(&aura.target_guid) {
+        if apply {
+            if row.temporary_threat != 0 {
+                continue;
+            }
+            row.temporary_threat = i64::from(aura.amount) * i64::from(aura.stacks.max(1));
+            row.gain_parts(i128::from(row.temporary_threat) * PARTS);
+        } else if row.temporary_threat != 0 {
+            row.reset_temporary();
+        } else {
+            continue;
+        }
+        threats.id().update(row);
+    }
+}
+
+pub(crate) fn aura_changed(ctx: &ReducerContext, previous: Option<&Aura>, current: Option<&Aura>) {
+    let temporary =
+        |a: &&Aura| a.eff_kind == A_MOD_COMBAT && a.eff_p0 == i32::from(COMBAT_TEMPORARY_THREAT);
+    let old = previous.filter(temporary);
+    let new = current.filter(temporary);
+    if old.map(|a| (a.amount, a.stacks)) != new.map(|a| (a.amount, a.stacks)) {
+        if let Some(a) = old {
+            temporary_threat(ctx, a, false);
+        }
+        if let Some(a) = new {
+            temporary_threat(ctx, a, true);
+        }
+    }
     let taunt = |aura: Option<&Aura>| {
         aura.filter(|aura| crate::spell::is_taunt_aura(aura.eff_kind, aura.eff_p1))
             .cloned()
@@ -804,10 +863,9 @@ fn taunt_ends(ctx: &ReducerContext, aura: &Aura) {
     if let Some(mut row) = threats
         .by_creature()
         .filter(&aura.target_guid)
-        .find(|r| r.source_guid == aura.caster_guid && r.temporary_threat > 0)
+        .find(|r| r.source_guid == aura.caster_guid && r.temporary_threat != 0)
     {
-        row.threat = threat_after_reduction(row.threat, row.temporary_threat);
-        row.temporary_threat = 0;
+        row.reset_temporary();
         threats.id().update(row);
     }
     let forced_onto_caster = ctx
@@ -940,7 +998,7 @@ pub(crate) fn add_spell_heal_threat(
         ctx,
         healer_guid,
         healed_guid,
-        modified_spell_threat(ctx, healer_guid, spell_id, threat),
+        spell_threat_amount(ctx, healer_guid, spell_id, threat, false),
     );
 }
 
@@ -1042,7 +1100,7 @@ pub(crate) fn add_table_threat(
         return;
     }
     let entities = ctx.db.game_world_entity();
-    let amount = crate::spell::modified_threat(ctx, caster_guid, &spell, f32::from(row.threat));
+    let amount = spell_threat_amount(ctx, caster_guid, spell_id, f32::from(row.threat), false);
     for &(target_guid, effect_mask) in landed {
         if (effect_mask & !row.inverse_effect_mask) == 0 {
             continue;
@@ -1055,7 +1113,7 @@ pub(crate) fn add_table_threat(
         } else if !target.is_player()
             && crate::loot::tag::controlling_character(ctx, caster_guid).is_some()
         {
-            add_threat(ctx, target_guid, caster_guid, amount as i64);
+            add_parts(ctx, target_guid, caster_guid, threat_share(amount, 1));
         }
     }
 }
@@ -1423,12 +1481,19 @@ mod tests {
 
     #[test]
     fn feint_reduction_subtracts_and_floors_at_zero() {
-        assert_eq!(threat_after_reduction(100, 30), 70);
-        assert_eq!(threat_after_reduction(20, 50), 0);
-        assert_eq!(threat_after_reduction(40, 40), 0);
-        assert_eq!(threat_after_reduction(100, 0), 100);
-        assert_eq!(threat_after_reduction(100, -10), 100);
-        assert!(threat_after_reduction(1000, 100) >= threat_after_reduction(1000, 200));
+        let mut row = ThreatEntry {
+            id: 0,
+            creature_guid: 1,
+            source_guid: 2,
+            threat: 100,
+            millionths: 500_000,
+            temporary_threat: 0,
+            current_victim: false,
+        };
+        row.gain_parts(-30 * PARTS);
+        assert_eq!((row.threat, row.millionths), (70, 500_000));
+        row.gain_parts(-71 * PARTS);
+        assert_eq!(row.exact(), 0);
     }
 
     #[test]

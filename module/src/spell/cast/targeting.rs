@@ -2340,9 +2340,7 @@ fn place_aura_with_dr(
                     e.base_points,
                     e.die_sides,
                     e.per_level,
-                    caster.level,
-                    hdr.spell_level,
-                    hdr.max_level,
+                    hdr.effect_level_delta(caster.level),
                     draw,
                 );
                 let amount = aura_points(ctx, e, hdr, caster.guid, target_guid, base);
@@ -3657,7 +3655,8 @@ fn apply_threat_effect(
                     ctx,
                     target_guid,
                     caster_guid,
-                    crate::spell::modified_threat(ctx, caster_guid, hdr, points as f32) as i64,
+                    crate::spell::modified_threat(ctx, caster_guid, hdr, points as f32),
+                    hdr.school_mask,
                     hdr.attributes_ex & crate::spell::tables::SPELL_ATTR_EX_NO_THREAT == 0,
                 );
                 return EffectHit::target(63, target_guid);
@@ -3696,10 +3695,8 @@ fn apply_reposition_effect(
             crate::spell::knock_back::knock_back(ctx, caster_guid, target_guid, e, points, dest);
             EffectHit::none()
         }
-        E_CHARGE => {
-            charge_to_target(ctx, caster_guid, target_guid);
-            EffectHit::none()
-        }
+        // Charge starts at launch even on a miss.
+        E_CHARGE => EffectHit::none(),
         E_BLINK => {
             if !crate::creatures::u2_e::noth::blink(ctx, caster_guid, e.spell_id, e.radius_yd) {
                 blink_forward(ctx, caster_guid, e.radius_yd);
@@ -3845,14 +3842,9 @@ fn apply_inventory_effect(
                     )
                 })
                 .and_then(|_| {
-                    crate::items::grant_item_as(
-                        ctx,
-                        target_guid,
-                        product,
-                        points.max(1) as u32,
-                        None,
-                        crate::items::ItemPush::SPELL_CREATED,
-                    )
+                    let mut plan = crate::items::ItemStoragePlan::read(ctx, target_guid);
+                    plan.create_item(ctx, product, points)?;
+                    plan.commit_with_source(ctx, crate::items::ItemPush::SPELL_CREATED)
                 });
             super::resolve::crafted_item_hit(e.spell_id, result)
         }
@@ -4626,13 +4618,27 @@ fn mana_burn_damage(drained: u32, ratio_bp: i32) -> u32 {
     (drained as u64 * ratio_bp as u64 / 100) as u32
 }
 
-fn charge_stop(cx: f32, cy: f32, tx: f32, ty: f32, stop_yd: f32) -> (f32, f32) {
-    let (dx, dy) = (cx - tx, cy - ty);
-    let dist = (dx * dx + dy * dy).sqrt();
-    if dist <= stop_yd {
-        (cx, cy)
-    } else {
-        (tx + dx / dist * stop_yd, ty + dy / dist * stop_yd)
+// PathInfo::UpdateForMelee cuts the first segment that reaches the victim.
+fn stop_at_reach(
+    start: (f32, f32, f32),
+    path: &mut Vec<(f32, f32, f32)>,
+    target: (f32, f32, f32),
+    reach: f32,
+) {
+    use lyracore_shared::movement_path::distance;
+    let mut previous = start;
+    for i in 0..path.len() {
+        if distance(path[i], target) < reach {
+            let scale = reach / distance(previous, target).max(reach);
+            path[i] = (
+                target.0 + (previous.0 - target.0) * scale,
+                target.1 + (previous.1 - target.1) * scale,
+                target.2 + (previous.2 - target.2) * scale,
+            );
+            path.truncate(i + 1);
+            return;
+        }
+        previous = path[i];
     }
 }
 
@@ -4682,68 +4688,63 @@ pub(crate) fn blink_forward(ctx: &ReducerContext, caster_guid: u64, dist_yd: f32
     }
 }
 
-fn charge_to_target(ctx: &ReducerContext, caster_guid: u64, target_guid: u64) {
+pub(super) fn charge_to_target(
+    ctx: &ReducerContext,
+    caster_guid: u64,
+    target_guid: u64,
+    spell: &Spell,
+) {
+    use crate::combat::reach::{self, MeleeBody};
+    use lyracore_shared::movement_path::{distance, length};
+    const CANCELS_AUTO_ATTACK_COMBAT: u32 = 0x0010_0000;
     let entities = ctx.db.game_world_entity();
-    let (Some(caster), Some(target)) = (
+    let (Some(mut caster), Some(target)) = (
         entities.guid().find(caster_guid),
         entities.guid().find(target_guid),
     ) else {
         return;
     };
-    // The charge leg starts where the client draws the caster and stops 3 yd short of the target.
-    let from = crate::world::position(ctx, &caster);
-    let to = crate::world::position(ctx, &target);
-    let (sx, sy) = charge_stop(from.x, from.y, to.x, to.y, 3.0);
-    let (nx, ny) = charge_clamp(ctx, caster.map_id, from.x, from.y, sx, sy);
-    let facing = (to.y - from.y).atan2(to.x - from.x);
-    let (ddx, ddy) = (nx - from.x, ny - from.y);
-    let dist = (ddx * ddx + ddy * ddy).sqrt();
-    if dist < 0.5 {
-        if let Some(mut c) = entities.guid().find(caster_guid) {
-            c.turn(facing);
-            c.update(ctx);
+    let from = crate::world::position(ctx, &caster).point();
+    let to = crate::world::position(ctx, &target).point();
+    if caster.is_player() {
+        let gap = distance(from, to)
+            - reach::bounding_radius(ctx, &caster)
+            - reach::bounding_radius(ctx, &target);
+        crate::combat::swing_clock::delay_charge(ctx, &caster, gap);
+    }
+    let attack = target_guid != caster_guid
+        && spell.negative()
+        && spell.attributes & CANCELS_AUTO_ATTACK_COMBAT == 0;
+    let a = MeleeBody::of(ctx, &caster);
+    let b = MeleeBody::of(ctx, &target);
+    if reach::in_melee_reach(&a, &b) {
+        if attack && (!caster.is_player() || caster.target_guid == target_guid) {
+            let _ = crate::combat::engage::start_melee_attack(ctx, caster_guid, target_guid);
         }
         return;
     }
-    let nz = crate::terrain::snap_z(ctx, caster.map_id, caster.instance_id, nx, ny, to.z);
-    let duration_ms = ((dist / lyracore_shared::constants::speeds::CHARGE) * 1000.0) as u32;
-    let course = crate::creatures::leg::Course::straight((nx, ny, nz), duration_ms, true);
-    let mut c = caster;
-    if !crate::creatures::leg::begin(ctx, &mut c, course) {
+    let mut route = crate::nav::route_path(ctx, caster.map_id, caster.instance_id, from, to, 0.0);
+    if route.points.is_empty() || route.step.status == crate::nav::RouteStatus::Blocked {
         return;
     }
-    c.turn(facing);
-    c.update(ctx);
-}
-
-// Vanilla Charge stops at obstructions instead of routing around them.
-fn charge_clamp(
-    ctx: &ReducerContext,
-    map_id: u32,
-    cx: f32,
-    cy: f32,
-    sx: f32,
-    sy: f32,
-) -> (f32, f32) {
-    if !crate::nav::nav_enabled(ctx) {
-        return (sx, sy);
+    let reach = reach::standing_reach_yd(a.combat_reach, b.combat_reach) - 0.5;
+    stop_at_reach(from, &mut route.points, to, reach);
+    let base = crate::modifiers::base_run_speed(ctx, caster_guid);
+    let speed = (4.0 * crate::modifiers::effective_move_speed(ctx, caster_guid, base)).min(24.0);
+    if speed <= 0.0 {
+        return;
     }
-    let (dx, dy) = (sx - cx, sy - cy);
-    let dist = (dx * dx + dy * dy).sqrt();
-    if dist < 1.0 {
-        return (sx, sy);
+    let duration = (length(from, &route.points) * 1000.0 / speed) as u32;
+    let mut course =
+        crate::creatures::leg::path_course(ctx, caster.map_id, &route.points, duration, true)
+            .held_until_landed(true);
+    if attack {
+        course.charge_victim = target_guid;
     }
-    let steps = dist.ceil() as i32;
-    let (mut lx, mut ly) = (cx, cy);
-    for i in 1..=steps {
-        let t = i as f32 / steps as f32;
-        let (px, py) = (cx + dx * t, cy + dy * t);
-        if crate::nav::walkable(ctx, map_id, px, py) == Some(false) {
-            return (lx, ly);
-        }
-        (lx, ly) = (px, py);
+    if crate::creatures::leg::begin(ctx, &mut caster, course) {
+        caster.turn((to.1 - from.1).atan2(to.0 - from.0));
+        caster.update(ctx);
     }
-    (sx, sy)
 }
 
 pub(crate) fn resurrection_percent(target: &WorldEntity, points: i32) -> (u32, u32) {
@@ -4995,9 +4996,9 @@ mod effect_handler_tests {
 
     #[test]
     fn charge_stops_short_of_the_target() {
-        let (x, y) = super::charge_stop(0.0, 0.0, 10.0, 0.0, 3.0);
-        assert!((x - 7.0).abs() < 0.01 && y.abs() < 0.01);
-        assert_eq!(super::charge_stop(9.0, 0.0, 10.0, 0.0, 3.0), (9.0, 0.0));
+        let mut path = vec![(0., 5., 0.), (8., 5., 0.), (10., 5., 0.)];
+        super::stop_at_reach((0., 0., 0.), &mut path, (10., 5., 0.), 4.5);
+        assert_eq!(path, [(0., 5., 0.), (5.5, 5., 0.)]);
     }
 
     #[test]

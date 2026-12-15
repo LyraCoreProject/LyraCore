@@ -1060,7 +1060,7 @@ impl Aura {
         crate::skill::aura_changed(ctx, None, Some(&aura));
         crate::combat::disarm_changed(ctx, None, Some(&aura));
         crate::native::aura::changed(ctx, None, Some(&aura));
-        crate::threat::taunt_aura_changed(ctx, None, Some(&aura));
+        crate::threat::aura_changed(ctx, None, Some(&aura));
         crate::creatures::owner_aura_changed(ctx, &aura, true);
         super::area_aura::record_source(ctx, &aura);
         if aura.releases_loot(ctx) {
@@ -1168,7 +1168,7 @@ impl Aura {
         crate::skill::aura_changed(ctx, previous.as_ref(), Some(&aura));
         crate::combat::disarm_changed(ctx, previous.as_ref(), Some(&aura));
         crate::native::aura::changed(ctx, previous.as_ref(), Some(&aura));
-        crate::threat::taunt_aura_changed(ctx, previous.as_ref(), Some(&aura));
+        crate::threat::aura_changed(ctx, previous.as_ref(), Some(&aura));
         aura
     }
 
@@ -1213,7 +1213,7 @@ impl Aura {
             crate::skill::aura_changed(ctx, Some(aura), None);
             crate::combat::disarm_changed(ctx, Some(aura), None);
             crate::native::aura::changed(ctx, Some(aura), None);
-            crate::threat::taunt_aura_changed(ctx, Some(aura), None);
+            crate::threat::aura_changed(ctx, Some(aura), None);
             crate::creatures::owner_aura_changed(ctx, aura, false);
             super::area_aura::deleted(ctx, aura);
             super::ground_area::aura_deleted(ctx, aura);

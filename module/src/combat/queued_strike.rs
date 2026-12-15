@@ -186,9 +186,7 @@ pub(super) fn knock_back<'a>(
                 effect.base_points,
                 effect.die_sides,
                 effect.per_level,
-                attacker.level,
-                spell.spell_level,
-                spell.max_level,
+                spell.effect_level_delta(attacker.level),
                 draw,
             );
             crate::spell::knock_back::knock_back(
@@ -225,9 +223,7 @@ fn bonus_points(effect: &SpellEffect, strike: &Spell, attacker_level: u32, roll:
         effect.base_points,
         effect.die_sides,
         effect.per_level,
-        attacker_level,
-        strike.spell_level,
-        strike.max_level,
+        strike.effect_level_delta(attacker_level),
         roll,
     )
     .max(0) as u32

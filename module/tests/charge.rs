@@ -10,8 +10,8 @@ const CHARGE: u32 = 5_140_001;
 const CHARGE_FROM_YD: f32 = 20.0;
 const VIRTUAL_START_MICROS: i64 = 1_800_000_000_000_000;
 const STEP_MICROS: i64 = 50_000;
-// Two 100 ms melee ticks: the first swing comes at the first melee tick after the landing.
-const PROMPT_MS: u32 = 200;
+// A 20 yd charge delays ready hands by 200 ms plus 40 ms per yard between hitboxes.
+const MAX_WAIT_MS: u32 = 200 + CHARGE_FROM_YD as u32 * 40;
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
@@ -32,7 +32,10 @@ fn a_charging_character_reports_no_swing_error_and_swings_once_it_lands() {
     let started: u64 = number(&leg, "start_micros");
     let duration_ms: u32 = number(&leg, "dur_ms");
     // The melee row keeps Realm Clock milliseconds as a wrapping u32.
-    let landed_ms = ((started / 1_000) as u32).wrapping_add(duration_ms);
+    assert!(
+        (640..=660).contains(&duration_ms),
+        "15.5 yards at 24 yd/s, got {duration_ms} ms"
+    );
 
     let mut swung_ms = None;
     for _ in 0..60 {
@@ -50,11 +53,10 @@ fn a_charging_character_reports_no_swing_error_and_swings_once_it_lands() {
         }
     }
     let swung_ms = swung_ms.expect("the Character swings once it has landed");
-    let after_landing_ms = swung_ms.wrapping_sub(landed_ms);
+    let elapsed = swung_ms.wrapping_sub((started / 1_000) as u32);
     assert!(
-        after_landing_ms < PROMPT_MS,
-        "the first swing comes {after_landing_ms} ms after the {duration_ms} ms leg lands; a swing \
-         before the landing wraps to a huge value"
+        elapsed >= duration_ms && elapsed > 850 && elapsed <= MAX_WAIT_MS + 200,
+        "the first swing follows the launch delay and the {duration_ms} ms leg, got {elapsed} ms"
     );
 }
 
@@ -244,4 +246,28 @@ fn attack(shard: &Standalone) -> Option<Row> {
             "SELECT swing_error, last_swing_ms FROM game_melee_attack WHERE attacker_guid = {PLAYER}"
         ))
         .pop()
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_hostile_charge_starts_melee_on_landing_only_if_the_victim_is_still_selected() {
+    for (name, keep) in [("charge-selected", true), ("charge-cleared", false)] {
+        let (shard, wolf) = stage(name, Advance::On);
+        shard.assert_sql(&format!(
+            "UPDATE game_world_entity SET target_guid = {wolf} WHERE guid = {PLAYER}"
+        ));
+        charge(&shard, wolf);
+        assert!(attack(&shard).is_none());
+        if !keep {
+            shard.assert_sql("UPDATE game_world_entity SET target_guid = 0 WHERE guid = 1");
+        }
+        for _ in 0..60 {
+            if !on_leg(&shard) {
+                break;
+            }
+            shard.assert_call("debug_advance_virtual_clock", &[&STEP_MICROS.to_string()]);
+        }
+        assert!(!on_leg(&shard));
+        assert_eq!(attack(&shard).is_some(), keep);
+    }
 }

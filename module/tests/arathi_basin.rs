@@ -1057,6 +1057,13 @@ fn spirit_heal_returns_the_same_hunter_pet_and_revives_it_if_dead() {
             shard.assert_call("debug_set_health", &[&pet.to_string(), "0"]);
         }
         shard.assert_call("debug_set_health", &[&owner, "0"]);
+        let saved = shard.query_rows(&format!(
+            "SELECT spirit_heal_pet_id FROM game_battleground_player WHERE character_guid = {ALLIANCE}"
+        ));
+        assert_eq!(
+            saved[0]["spirit_heal_pet_id"], original[0]["pet_id"],
+            "pet dead before owner = {dead}"
+        );
         shard.assert_call("debug_repop", &[&owner]);
         assert!(live().is_empty());
         advance(&shard, 30);

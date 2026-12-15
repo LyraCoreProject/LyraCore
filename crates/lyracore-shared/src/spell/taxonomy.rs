@@ -313,7 +313,9 @@ pub const COMBAT_PARRY: u8 = 6;
 pub const COMBAT_DODGE: u8 = 7;
 pub const COMBAT_BLOCK: u8 = 8;
 pub const COMBAT_DEFENSE: u8 = 9;
+// Aura 10 multiplies new threat for the schools in p1. Aura 103 changes existing references.
 pub const COMBAT_THREAT: u8 = 10;
+pub const COMBAT_TEMPORARY_THREAT: u8 = 16;
 pub const COMBAT_RANGED_ATTACK_POWER: u8 = 11;
 pub const COMBAT_SPELL_CRIT: u8 = 13;
 pub const COMBAT_ATTACK_POWER_PCT: u8 = 14;
