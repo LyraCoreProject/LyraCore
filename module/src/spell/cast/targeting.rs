@@ -103,8 +103,9 @@ pub(crate) fn spell_misses(
         return false;
     }
     let level = u32::from(caster_level);
+    let caster = ctx.db.game_world_entity().guid().find(caster_guid);
     let (caster_level, target_level) =
-        crate::spell::resist::opponent_levels(ctx, caster_guid, level, target.as_ref());
+        crate::spell::resist::opponent_levels(ctx, caster.as_ref(), level, target.as_ref());
     let target_is_character = target.as_ref().is_some_and(|target| target.is_player());
     let binary_resistance = if spell.cast_flags & CAST_FLAG_BINARY != 0 {
         crate::spell::rolls::resistance_chance(
@@ -125,6 +126,20 @@ pub(crate) fn spell_misses(
     };
     let miss = if spell.cast_flags & CAST_FLAG_ALWAYS_HIT != 0 {
         0
+    } else if let Some((unit, caster)) = target
+        .as_ref()
+        .filter(|unit| !unit.is_player())
+        .zip(caster.as_ref())
+    {
+        crate::spell::resist::creature_magic_miss(
+            ctx,
+            caster,
+            unit,
+            spell,
+            caster_level,
+            target_level,
+            binary_resistance,
+        )
     } else {
         let mechanic = if spell.mechanic == 0 {
             0
