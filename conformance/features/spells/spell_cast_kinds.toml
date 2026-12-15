@@ -3086,32 +3086,47 @@ path = "module/tests/distract.rs"
 function = "distract_faces_a_player_without_installing_creature_movement"
 rung = "durable_module"
 
-[[known_gaps]]
-description = "Maul and other queued strikes omit SPELL_START when queued, although SPELL_GO reaches the client at the swing."
-path = "module/src/native/cast.rs"
-symbol = "receive"
-evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/Spell.cpp#L3490"
+[[tests]]
+path = "module/tests/conformance/queued_strikes.rs"
+function = "a_queued_strike_starts_once_before_the_swing_sends_go"
+rung = "durable_module"
 
-[[known_gaps]]
-description = "Creature spell lists lose an explicit unit target when casting on themselves, including Decaying Horror spell 17052."
-path = "module/src/spell/cast/resolve.rs"
-symbol = "start_creature_cast"
-evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/SpellCaster.cpp#L2264"
+[[tests]]
+path = "module/tests/creature_spell_list.rs"
+function = "a_caster_slot_names_the_creature_as_a_unit_in_both_spell_packets"
+rung = "durable_module"
 
-[[known_gaps]]
-description = "Retribution Aura can leave the same Paladin's Devotion Aura and its armor in place."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "place_aura_with_dr"
-evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Unit.cpp#L3502"
+[[tests]]
+path = "module/tests/creature_spell_list.rs"
+function = "a_bone_armor_aggro_script_names_its_caster_in_both_spell_packets"
+rung = "durable_module"
 
-[[known_gaps]]
-description = "Ranged spells with a negative base and floor such as Serpent Sting gain 500 ms because import clamps the signed time before the ranged adjustment."
+[[tests]]
+path = "module/tests/native_conformance.rs"
+function = "retribution_replaces_devotion_in_the_same_slot_and_removes_its_armor"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/party_area_auras.rs"
+function = "switching_paladin_auras_removes_its_copies_and_keeps_the_other_paladins_aura"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/native_conformance.rs"
+function = "ranged_launch_without_equipment_keeps_ammo_fields_for_every_viewer"
+rung = "durable_module"
+
+[[tests]]
 path = "importer/src/spell.rs"
-symbol = "ranged_slot_cast_time"
-evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEntry.cpp#L511"
+function = "a_ranged_slot_spell_casts_for_half_a_second_more_unless_it_repeats"
+rung = "unit"
 
-[[known_gaps]]
-description = "Directly granted passive auras ignore points per level, leaving Cat Form at 40 bonus attack power at level 60 and omitting both Bear forms' level gains."
-path = "module/src/spell/cast/resolve.rs"
-symbol = "place_loaded_auras"
-evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/SpellCaster.cpp#L1154-L1169"
+[[tests]]
+path = "module/tests/forms.rs"
+function = "feral_passives_scale_attack_power_from_spell_level_up_to_their_own_cap"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/conformance/item_equip.rs"
+function = "an_equipped_minor_recombobulator_heals_the_user_after_equip_recovery"
+rung = "durable_module"
