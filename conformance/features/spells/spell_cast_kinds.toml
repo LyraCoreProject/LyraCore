@@ -2796,3 +2796,15 @@ rung = "durable_module"
 path = "module/tests/spell_damage_done.rs"
 function = "force_of_will_scales_only_the_matching_holy_nova_heal"
 rung = "durable_module"
+
+[[known_gaps]]
+description = "Aura 69. Power Word Shield receives no healing bonus. Fire Ward and Frost Ward receive no spell damage bonus. School absorbs use the generic coefficient instead of the family bonus and level penalty."
+path = "module/src/spell/cast/targeting.rs"
+symbol = "aura_points"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellAuras.cpp"
+
+[[known_gaps]]
+description = "Aura 3. Garrote lacks the per-tick bonus of three percent of melee attack power, independent of combo points. World IDs 703, 8631, 8632, 8633, 11289, 11290."
+path = "module/src/spell/cast/targeting.rs"
+symbol = "aura_points"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellAuras.cpp"
