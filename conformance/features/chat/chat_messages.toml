@@ -77,3 +77,9 @@ status = "verified"
 date = "2026-12-14"
 checked_by = "benilla-re client reverse engineering"
 evidence = "benilla-re 1a97971 (WoW.exe 5875): CMSG_CHAT_FILTERED (https://samwhosung.github.io/benilla-re/op/0x331.html) has a client send site at 0x49ab87 that vmangos ignores, as LyraCore does."
+
+[[known_gaps]]
+description = "Raid warnings use the original group even in battlegrounds. A battleground leader without an outside raid silently loses warnings, and an outside raid can receive warnings meant for the battleground team. The reference warning route uses GetGroup rather than GetOriginalGroup."
+path = "module/src/group.rs"
+symbol = "raid_chat_audience"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/ChatHandler.cpp"
