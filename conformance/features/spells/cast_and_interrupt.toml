@@ -1950,7 +1950,7 @@ rung = "unit"
 
 [[tests]]
 path = "module/src/spell/scheduler.rs"
-function = "logout_preserves_duration_and_tick_unless_the_aura_expires_offline"
+function = "login_preserves_duration_and_restarts_the_periodic_timer"
 rung = "unit"
 
 [[tests]]
@@ -1970,4 +1970,29 @@ rung = "unit"
 [[tests]]
 path = "module/src/vmap.rs"
 function = "initial_vmap_approval_requires_the_reviewed_active_set_and_a_finished_import"
+rung = "unit"
+
+[[tests]]
+path = "module/tests/hunter_pet.rs"
+function = "direct_transfer_saves_the_pet_and_ends_movement_sensitive_owner_auras_before_export"
+rung = "durable_module"
+
+[[tests]]
+path = "module/src/spell/control.rs"
+function = "only_a_world_port_adds_movement_to_leave_world_interrupts"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/scheduler.rs"
+function = "real_time_auras_age_by_whole_clock_seconds_and_skip_expired_ticks"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/scheduler.rs"
+function = "a_permanent_periodic_aura_stops_waking_while_logged_out"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/scheduler.rs"
+function = "publish_repair_defers_a_new_periodic_timer_until_login"
 rung = "unit"

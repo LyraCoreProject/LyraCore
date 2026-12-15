@@ -6,7 +6,7 @@ use spacetimedb::{table, ReducerContext, Table, Timestamp};
 
 use crate::{game_spell, Aura, Spell};
 
-/// An Aura a Hunter pet left the world with, kept for its next build as vmangos `pet_aura` is.
+/// An Aura a current pet left the world with, kept for its next build as vmangos `pet_aura` is.
 #[table(
     accessor = game_hunter_pet_aura,
     index(accessor = by_pet, btree(columns = [pet_id])),
@@ -16,6 +16,7 @@ struct HunterPetAura {
     #[primary_key]
     #[auto_inc]
     id: u64,
+    /// Zero identifies the owner's current permanent summon, as on PetBar.
     pet_id: u64,
     owner_guid: u64,
     saved_at: Timestamp,
@@ -44,8 +45,8 @@ crate::character_owned!(transfer, fn sweep_transfer_game_hunter_pet_aura(ctx, ch
 });
 
 /// vmangos `Pet::_SaveAuras`: replaces the pet's saved Auras with those it holds now.
-pub(super) fn save(ctx: &ReducerContext, pet_id: u64, live: &crate::WorldEntity, died: bool) {
-    forget(ctx, pet_id);
+pub(crate) fn save(ctx: &ReducerContext, pet_id: u64, live: &crate::WorldEntity, died: bool) {
+    take_saved(ctx, live.owner_guid, pet_id);
     let saved_at = crate::time::now(ctx);
     let held: Vec<Aura> = crate::spell::auras_on(ctx, live.guid).collect();
     let spells = ctx.db.game_spell();
@@ -212,15 +213,22 @@ fn decode_saved_aura(bytes: &[u8]) -> Option<(Aura, u64)> {
     rest.is_empty().then(|| (legacy.into(), 0))
 }
 
-/// vmangos `Pet::_LoadAuras`: gives the built pet `pet_guid` the Auras `pet_id` was saved with.
-pub(super) fn restore(ctx: &ReducerContext, pet_id: u64, pet_guid: u64) {
-    let saved: Vec<HunterPetAura> = ctx
-        .db
-        .game_hunter_pet_aura()
-        .by_pet()
-        .filter(&pet_id)
+fn take_saved(ctx: &ReducerContext, owner: u64, pet_id: u64) -> Vec<HunterPetAura> {
+    let table = ctx.db.game_hunter_pet_aura();
+    let saved: Vec<_> = table
+        .by_owner()
+        .filter(owner)
+        .filter(|row| row.pet_id == pet_id)
         .collect();
-    forget(ctx, pet_id);
+    for row in &saved {
+        table.id().delete(row.id);
+    }
+    saved
+}
+
+/// vmangos `Pet::_LoadAuras`: gives the built pet `pet_guid` the Auras `pet_id` was saved with.
+pub(crate) fn restore(ctx: &ReducerContext, owner: u64, pet_id: u64, pet_guid: u64) {
+    let saved = take_saved(ctx, owner, pet_id);
     let now = crate::time::now(ctx).to_micros_since_unix_epoch();
     crate::native::aura::relay_scope(ctx, || {
         for row in saved {
@@ -325,7 +333,6 @@ fn restored(
         if !never {
             aura.expires_at = at(shift(aura.expires_at.to_micros_since_unix_epoch()));
         }
-        aura.next_tick_micros = shift(aura.next_tick_micros);
         aura.proc_ready_micros = shift(aura.proc_ready_micros);
     } else {
         if !never {
@@ -338,7 +345,10 @@ fn restored(
             }
             aura.expires_at = at(now.saturating_add((left_ms - away_s * 1_000) * 1_000));
         }
-        aura.next_tick_micros = next_tick_after(aura.next_tick_micros, aura.period_ms, now);
+    }
+    if aura.next_tick_micros != 0 {
+        aura.next_tick_micros =
+            crate::spell::cast::first_tick_micros(aura.spell_id, now, aura.period_ms);
     }
     if aura.caster_guid == aura.target_guid {
         aura.caster_guid = pet_guid;
@@ -347,16 +357,6 @@ fn restored(
     aura.target_guid = pet_guid;
     aura.slot = slot;
     Some(aura)
-}
-
-/// The first tick of the Aura's own cadence after `now`; zero means no pending tick.
-fn next_tick_after(next_tick: i64, period_ms: u32, now: i64) -> i64 {
-    let period = i64::from(period_ms) * 1000;
-    if next_tick == 0 || next_tick > now || period == 0 {
-        return next_tick;
-    }
-    let missed = (now - next_tick) / period + 1;
-    next_tick.saturating_add(missed.saturating_mul(period))
 }
 
 fn at(micros: i64) -> Timestamp {
@@ -499,7 +499,7 @@ mod tests {
     #[test]
     fn a_positive_aura_keeps_the_time_it_had_left_while_the_pet_was_away() {
         let back = restored(
-            aura(PRIEST, 60_000_000, 0, 0),
+            aura(PRIEST, 60_000_000, 1_000_000, 3_000),
             PET,
             3,
             true,
@@ -507,6 +507,7 @@ mod tests {
             SAVED_AT + AWAY,
         )
         .expect("a buff with time left returns");
+        assert_eq!(back.next_tick_micros, SAVED_AT + AWAY + 3_000_000);
         assert_eq!(
             back.expires_at.to_micros_since_unix_epoch(),
             SAVED_AT + AWAY + 60_000_000
@@ -536,7 +537,7 @@ mod tests {
             back.expires_at.to_micros_since_unix_epoch(),
             SAVED_AT + 60_000_000
         );
-        assert_eq!(back.next_tick_micros, SAVED_AT + 32_000_000);
+        assert_eq!(back.next_tick_micros, SAVED_AT + 33_000_000);
     }
 
     #[test]

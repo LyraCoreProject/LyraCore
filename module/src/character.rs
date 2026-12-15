@@ -1429,7 +1429,7 @@ fn finish_logout(
 ) {
     crate::items::lifetime::pause_owner(ctx, guid);
     crate::gm::end_mode(ctx, guid);
-    crate::world::end_spells_before_leaving(ctx, guid);
+    crate::world::end_spells_before_leaving(ctx, guid, false);
     crate::combat::disengage(ctx, guid);
     crate::trade::cancel_trade_for(ctx, guid);
     if departure == CharacterDeparture::Logout {
@@ -1442,13 +1442,16 @@ fn finish_logout(
         crate::spell::clear_resurrect_request_and_option(ctx, guid);
     }
     crate::spell::break_stealth(ctx, guid);
-    crate::creatures::despawn_pets_on_departure(ctx, guid);
+    crate::battleground::port_pet(ctx, guid);
     if departure == CharacterDeparture::Logout {
         crate::honor::clear_damage_history(ctx, guid);
         crate::items::clear_buyback(ctx, guid);
         crate::spell::tables::pause_saved_auras(ctx, guid);
     }
     crate::WorldEntity::delete(ctx, guid);
+    if departure == CharacterDeparture::Logout {
+        crate::spell::cast::cooldown::save_on_logout(ctx, guid);
+    }
 }
 
 #[reducer(client_disconnected)]
