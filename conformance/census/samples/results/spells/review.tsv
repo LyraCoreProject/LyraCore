@@ -22,10 +22,10 @@ draw	spell	name	differences	properties	interpretation
 34	15296	Dark Iron Plate	9	0	Craft duration differs. Check destruction versus success in the order ledger. Item identity or creator fields require consistent GUID mapping.
 36	18441	Ghostweave Pants	9	0	Craft duration differs. Check destruction versus success in the order ledger. Item identity or creator fields require consistent GUID mapping.
 37	19669	Arcanite Skeleton Key	5	0	Craft duration differs. Check destruction versus success in the order ledger. Item identity or creator fields require consistent GUID mapping.
-38	8117	Agility	20	1	Item GUID replaced by caster. Missing cast success and armor update. Aura slot, packed updates and extra 756 events differ. The reference warrior already has Battle Stance in the opening.
+38	8117	Agility	20	1	Item GUID replaced by caster. Missing cast success and armor update. Withdraw aura slot and packed updates because form 17 and Battle Stance 2457 were absent at login. SMSG_WEATHER (756) is incidental.
 39	2394	Blue Linen Shirt	9	0	Craft duration differs. Check destruction versus success in the order ledger. Item identity or creator fields require consistent GUID mapping.
 40	3383	Recipe: Barbecued Buzzard Wing	2	0	Only the shared cast_item mismatch in fields. Backpack update (169) and item destruction (170) arrive in reverse order.
 41	15975	Plans: Searing Golden Blade	2	0	Only the shared cast_item mismatch in fields. Backpack update (169) and item destruction (170) arrive in reverse order.
 42	10630	Gauntlets of the Sea	9	0	Craft duration differs. Check destruction versus success in the order ledger. Item identity or creator fields require consistent GUID mapping.
-43	13484	Plant Gor'tesh Head	41	0	Item GUID replaced by caster. Gameobject target omitted from start and go. Hit identifies the player instead of the mound. Changes also affect object updates and 533.
+43	13484	Plant Gor'tesh Head	41	0	Item GUID replaced by caster. Gameobject target omitted from start and go. Hit identifies the player instead of the mound. Withdraw object activation and 533 because script start 160840 for quest 3825 was absent and both template data fields were zero. Malformed 588 is a decoder observation.
 78	1244	Power Word: Fortitude	37	0	Seated cast accepted. Subsequent state is already different, so an independent standing cast is untested. Explicit self target missing from 305 and 306 (mask 2 becomes 0 and unit GUID vanishes). Extra payment affects mana and aura observations.

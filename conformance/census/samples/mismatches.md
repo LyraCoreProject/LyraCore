@@ -77,6 +77,12 @@ Both references agree on duration, destroyed reagent entries, output and refusal
 
 Draw 38 (8117) also fails Core's client view consistency check. In both references SMSG_UPDATE_OBJECT (169) increases agility (field_151) from 80 to 93 and armor (field_155) from 167 to 193, then restores both when the effect ends. Core updates agility but sends no armor change. Its fresh projection contains 193 while the client still has 167. [Player::UpdateArmor](https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/StatSystem.cpp#L128-L145) adds two armor per point of agility. This is a second symptom for one draw and contributes no extra failure.
 
+### Opening and object seed corrections
+
+Draw 38 retains the incorrect cast item, absent SMSG_CAST_RESULT (304) success and missing armor change. The Warrior fixture lacked form 17 and Battle Stance 2457. Its first free aura slot differed at login. The slot and packed update differences are withdrawn. SMSG_WEATHER (756) is incidental random weather.
+
+Draw 43 retains the incorrect cast item and the target differences. [Spell.cpp lines 4510–4568](https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/Spell.cpp#L4510-L4568) serializes the target and spell results. SMSG_SPELL_START (305) and SMSG_SPELL_GO (306) each expected target mask 2048 and object GUID 17370386461219423156. Core sent mask 0 and omitted the object. The first hit on 306 was that same object in both references and player 2 in Core. The seed lacked the script start for object 160840 and quest 3825 and supplied zero for both template data fields. Object activation and opcode 533 differences are withdrawn. The malformed 588 is a decoder observation.
+
 ## Crimson Snake setup correction
 
 Draw 29 (10717) remains a mismatch. In both references SMSG_SPELL_GO (306) includes destination coordinates and target flags 64. Core omits the destination and writes 0. The item GUID error also stands. See [the target copy](https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/Spell.cpp#L4555).
