@@ -249,6 +249,48 @@ fn death_keeps_an_open_trade_until_logout_clears_the_offer_and_notifies_the_part
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn moving_or_teleporting_out_of_interaction_range_cancels_both_trade_windows() {
+    use lyracore_shared::opcodes::movement::MSG_MOVE_HEARTBEAT;
+
+    let f = fixture("trade-move-away");
+    let map = f
+        .shard
+        .query_rows("SELECT map_id FROM game_world_entity WHERE guid = 1")[0]["map_id"]
+        .clone();
+    let teleport = |x: &str| {
+        f.shard
+            .assert_call("debug_teleport", &["1", &map, x, "100", "100", "0"])
+    };
+    f.open_trade();
+    teleport("104");
+    assert!(f.events(&f.other, event_kind::TRADE_CANCELED).is_empty());
+    teleport("109");
+    // Nine yards still permits a fresh invitation.
+    f.open_trade();
+    f.shard.assert_call(
+        "gw_movement_update",
+        &[
+            &f.partner,
+            &MSG_MOVE_HEARTBEAT.to_string(),
+            "[]",
+            "99",
+            "100",
+            "100",
+            "0",
+            "1",
+        ],
+    );
+    for guid in ["1", f.other.as_str()] {
+        assert_eq!(f.events(guid, event_kind::TRADE_CANCELED).len(), 2);
+    }
+    assert!(f
+        .shard
+        .query_rows("SELECT * FROM game_trade_session")
+        .is_empty());
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn busy_and_ignore_cancel_pending_and_open_trades_for_both_characters() {
     let f = fixture("trade-busy-ignore");
     f.equip_bag();
