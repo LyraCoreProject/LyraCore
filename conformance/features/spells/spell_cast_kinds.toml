@@ -2750,3 +2750,9 @@ rung = "unit"
 path = "module/src/spell/effects.rs"
 function = "soul_link_splits_the_remainder_after_flat_transfers"
 rung = "unit"
+
+[[known_gaps]]
+description = "Target Dummy (3 spells). The World effect override changes the guardian summon to a wild summon. The importer requires effect 42 so the dummy never reaches its destination handler. World IDs 4071, 4072, 19805."
+path = "importer/src/vmangos_spell.rs"
+symbol = "guardian_entry"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/scripts/spells/spell_item.cpp"
