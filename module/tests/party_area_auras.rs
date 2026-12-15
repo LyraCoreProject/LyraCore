@@ -846,3 +846,109 @@ fn expiry(shard: &Standalone, target: u64, spell_id: u32) -> String {
         .remove(0)["expires_at"]
         .clone()
 }
+
+fn health_of(shard: &Standalone, unit: u64) -> u32 {
+    number(
+        &shard.query_rows(&format!(
+            "SELECT health FROM game_world_entity WHERE guid = {unit}"
+        ))[0],
+        "health",
+    )
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn grounding_redirects_one_party_hit_and_withdraws_every_copy() {
+    use lyracore_shared::spell::taxonomy::{
+        A_FLAG, CAST_FLAG_ALWAYS_HIT, CAST_FLAG_CANNOT_CRIT, CAST_FLAG_IGNORE_RESISTANCES,
+        E_DAMAGE, T_TARGET_ENEMY,
+    };
+    const BOLT: u32 = 5_137_411;
+    let shard = stage("party-grounding");
+    let member = character(&shard, "Member", 5.0);
+    group(&shard, &[CHARACTER, member]);
+    shard.assert_sql(&format!("UPDATE game_creature_template SET creature_type = {TOTEM_TYPE} WHERE entry = {TEST_WOLF_ENTRY}"));
+    let totem = creature(&shard, TOTEM, CHARACTER, 3.0);
+    let enemy = creature(&shard, guid::compose(guid::UNIT, 13_743), 0, 6.0);
+    let hostile = CHARACTER_FACTION + 1;
+    shard.insert_row(
+        "game_faction_template",
+        &[
+            ("id", &hostile),
+            ("faction", &hostile),
+            ("faction_group", &2),
+            ("enemy_group", &1),
+        ],
+    );
+    set_faction(&shard, enemy, hostile);
+    shard.assert_sql(&format!("UPDATE game_world_entity SET health = 1000, max_health = 1000, level = 60 WHERE guid = {member}"));
+    shard.assert_sql(&format!(
+        "UPDATE game_spell SET proc_charges = 1 WHERE spell_id = {PARTY_AURA}"
+    ));
+    shard.assert_sql(&format!("UPDATE game_spell_effect SET kind = {A_FLAG}, p_0 = 0, p_1 = 96 WHERE spell_id = {PARTY_AURA}"));
+    let flags = CAST_FLAG_ALWAYS_HIT | CAST_FLAG_CANNOT_CRIT | CAST_FLAG_IGNORE_RESISTANCES;
+    shard.insert_row(
+        "game_spell",
+        &[
+            ("spell_id", &BOLT),
+            ("name", &"Groundable bolt"),
+            ("range_yd", &30),
+            ("damage_class", &1),
+            ("school_mask", &4),
+            ("is_negative", &true),
+            ("cast_flags", &flags),
+            ("gcd_ms", &0),
+        ],
+    );
+    shard.insert_row(
+        "game_spell_effect",
+        &[
+            ("id", &packed_spell_effect_id(BOLT, 0)),
+            ("spell_id", &BOLT),
+            ("kind", &E_DAMAGE),
+            ("base_points", &20),
+            ("target", &T_TARGET_ENEMY),
+        ],
+    );
+    cast(&shard, totem, PARTY_AURA);
+    pass(&shard);
+    let bolt = || {
+        shard.assert_call(
+            "debug_cast_at",
+            &[&enemy.to_string(), &BOLT.to_string(), &member.to_string()],
+        )
+    };
+    for unit in [totem, CHARACTER, member] {
+        assert_eq!(auras(&shard, unit).len(), 1);
+    }
+    bolt();
+    assert_eq!(health_of(&shard, member), 1000);
+    assert_eq!(health_of(&shard, totem), 80);
+    for unit in [totem, CHARACTER, member] {
+        assert!(auras(&shard, unit).is_empty());
+    }
+    bolt();
+    assert_eq!(health_of(&shard, member), 980);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn soul_link_transfers_a_percentage_to_the_caster() {
+    use lyracore_shared::spell::taxonomy::A_FLAG;
+    let shard = stage("soul-link-transfer");
+    let pet = creature(&shard, pet_guid(CHARACTER), CHARACTER, 3.0);
+    let enemy = creature(&shard, guid::compose(guid::UNIT, 13_743), 0, 6.0);
+    shard.assert_sql("UPDATE game_world_entity SET health = 1000, max_health = 1000, godmode = false WHERE guid = 1");
+    shard.assert_sql(&format!(
+        "UPDATE game_spell SET range_yd = 30, cast_flags = 0 WHERE spell_id = {PARTY_AURA}"
+    ));
+    shard.assert_sql(&format!("UPDATE game_spell_effect SET kind = {A_FLAG}, target = {T_TARGET_ALLY}, p_0 = 127, p_1 = 81, base_points = 30 WHERE spell_id = {PARTY_AURA}"));
+    shard.assert_call(
+        "debug_cast_at",
+        &[&pet.to_string(), &PARTY_AURA.to_string(), "1"],
+    );
+    assert_eq!(auras(&shard, CHARACTER), vec![(PARTY_AURA, pet, 30)]);
+    shard.assert_call("debug_apply_damage", &["1", "100", &enemy.to_string()]);
+    assert_eq!(health_of(&shard, CHARACTER), 930);
+    assert_eq!(health_of(&shard, pet), 70);
+}
