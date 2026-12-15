@@ -2731,10 +2731,6 @@ pub(crate) fn turn_in_offered_quest(
         .guid()
         .find(player_guid)
         .expect("the exchange kept the Character in the world");
-    // Player::RewardQuest caps the level bonus before applying the quest reward or cost.
-    player.money = crate::items::credit_money(player.money, payout.money);
-    player.money = player.money.saturating_sub(tmpl.required_money);
-    player.money = crate::items::credit_money(player.money, tmpl.reward_money);
     // vmangos `GiveXP` gives a dead Character none.
     if let Some(xp) = payout.xp.filter(|&xp| xp > 0 && !player.dead) {
         crate::xp::grant_xp_with_notice(ctx, &mut player, xp, |granted| {
@@ -2750,6 +2746,10 @@ pub(crate) fn turn_in_offered_quest(
             );
         });
     }
+    // Player::RewardQuest caps the level bonus before applying the quest reward or cost.
+    player.money = crate::items::credit_money(player.money, payout.money);
+    player.money = player.money.saturating_sub(tmpl.required_money);
+    player.money = crate::items::credit_money(player.money, tmpl.reward_money);
     // SendQuestReward checks the level after GiveXP, even when this reward reached the cap.
     let completion_xp = payout.xp.filter(|_| player.level < crate::xp::LEVEL_CAP);
     player.update(ctx);
