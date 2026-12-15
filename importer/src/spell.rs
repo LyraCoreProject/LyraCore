@@ -1088,7 +1088,11 @@ fn push_spell_header_row(
     }
     let exclude_caster = excludes_eventai_caster(s.attributes_ex1);
     let effect_delay = effect_delay(s, channeled);
-    let later_source = (1..3).any(|i| s.effect[i] != 0 && s.implicit_target_a[i] == 22);
+    let later_source = (1..3).any(|i| {
+        s.effect[i] != 0
+            && s.implicit_target_a[i] == 22
+            && !matches!(s.implicit_target_b[i],32 | 41..=44 | 47..=50)
+    });
     if exclude_caster || s.effect_aura != [0; 3] || effect_delay != 0 || later_source {
         let [aura_1, aura_2, aura_3] = s.effect_aura;
         eventai_metadata_rows.push(AiMetadataRow {
@@ -1675,9 +1679,13 @@ fn push_spell_effect_rows(
             area_modes.push((spell_id, effect_index, s.implicit_target_b[i] as u8));
         } else if kind == E_SCRIPTED && effect_id == 86 && mode == 52 {
             area_modes.push((spell_id, effect_index, 52));
+        } else if matches!(mode,32 | 41..=44 | 47..=50) && !(mode == 32 && kind == E_DUEL) {
+            // Spell::SetTargetMap mutates one shared destination, even for
+            // a later Send Event rather than the effect doing the summoning.
+            area_modes.push((spell_id, effect_index, mode as u8));
         } else if ((kind == E_SCRIPTED && mode != 18 && matches!(effect_id, 28 | 41 | 42 | 76))
             || (kind == E_SUMMON_OBJECT && effect_id == 50))
-            && matches!(mode, 17 | 18 | 32 | 41..=44 | 46..=50 | 53)
+            && matches!(mode, 17 | 18 | 46 | 53)
         {
             // A location selects the caster for dispatch but still directs placement.
             area_modes.push((spell_id, effect_index, mode as u8));
