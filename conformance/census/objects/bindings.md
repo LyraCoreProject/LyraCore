@@ -18,3 +18,11 @@ The [first setup review](setup.md) describes the original driver. Each case belo
 The runner resolves objects from the acting client's CREATE packets, removes objects on departure and rejects missing or ambiguous bindings. It checks the creator's two GUID words for summons and the spawn number for fixed objects. The ordinary opening-fixture check cannot apply to a later CREATE. The runner checks the binding at send time instead. The existing decoder already reads 179 and sound 632. The fishing checkpoint ends at the bound bobber's splash. The private fixture grants the skill rank needed for the pole and for gathering, lockpicking or Engineering. The quest acceptance request can now name a GameObject fixture.
 
 The replay fixture checks template links before admission. Missing spawn scripts, loot references, linked traps, page text or spell dependencies halt that case. A verified pair can therefore remain outside the completed comparisons.
+
+## Follow-up checks
+
+The [private patch](driver.patch) applies to wire-harness dc846e148. The object target and quest item bindings include earlier private quest work. The page-text decoder reads a full GUID. The execute-log decoder accepts the additional target records used by summons. The crystal rule distinguishes the stack on item 11188 from field 14 on unrelated objects. Both the receipt and the stack after reconnect must agree with the loot roll.
+
+For 176912 and 176919, the driver checks Eruption 17731 on the actor. Its 1312 base plus a 1–375 roll must account for the health loss from 2609. The comparator adjusts subsequent health by the same roll difference so regeneration remains comparable. The original traces retain damage of 1424 and 1447. Each fixture includes both spells, 104 script target rows and all 52 referenced trap templates. Only the drawn trap is placed.
+
+The Human Rogue initially lacked a home. The corrected fixture uses the race and class start position. Item 5950 lacked bonding 4 in the first fixture for 21042. After correction the item matched and the missing badge refresh remained. See [the report review](review.md).
