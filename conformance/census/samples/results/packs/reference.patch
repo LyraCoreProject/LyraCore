@@ -1,6 +1,32 @@
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -845,6 +845,17 @@
+@@ -618,6 +618,7 @@
+     dec: DecrypterHalf,
+     /// The logged-in character's guid (set by [`WireClient::player_login`]).
+     pub self_guid: u64,
++    mover: movement::Mover,
+     /// guids seen in CREATE_OBJECT updates (mobs/peers), newest last.
+     pub seen_guids: Vec<u64>,
+     /// Latest health and ghost flag observed for the logged-in Character.
+@@ -745,6 +746,7 @@
+             enc,
+             dec,
+             self_guid: 0,
++            mover: Default::default(),
+             seen_guids: Vec::new(),
+             own_character_health: None,
+             own_character_ghost: None,
+@@ -821,6 +823,9 @@
+     /// hatch for opcodes gtker cannot ENCODE — the addon bridge's LANG_ADDON chat (184) is the
+     /// canonical user (`SendAddonMessage` on the real client; this fakes it byte-for-byte).
+     pub fn send_raw(&mut self, opcode: u32, body: &[u8]) -> Result<()> {
++        if !self.mover.outgoing(opcode, body)? {
++            return Ok(());
++        }
+         use std::io::Write;
+         let size = u16::try_from(
+             body.len()
+@@ -845,6 +850,18 @@
      /// Resumes partial frames after timeouts; may alternate with `recv` at frame boundaries.
      pub fn recv_raw(&mut self) -> Result<(u16, Vec<u8>)> {
          let frame = read_frame(&mut self.stream, &mut self.dec, &mut self.frame_log)?;
@@ -15,11 +41,37 @@
 +                }
 +            }
 +        }
++        self.answer_order(frame.opcode, &frame.body)?;
          Ok((frame.opcode, frame.body))
      }
 
-@@ -893,6 +904,11 @@
-             ) {
+@@ -868,11 +885,15 @@
+             let own_character_health = &mut self.own_character_health;
+             let own_character_ghost = &mut self.own_character_ghost;
+             let own_character_items = &mut self.own_character_items;
+-            match read_guarded_world_message(
++            let mut order = None;
++            let result = read_guarded_world_message(
+                 &mut self.stream,
+                 &mut self.dec,
+                 &mut self.frame_log,
+                 |opcode, body| {
++                    if movement::relevant(opcode) {
++                        order = Some((opcode, body.to_vec()));
++                    }
+                     if opcode != SMSG_UPDATE_OBJECT_OPCODE || self_guid == 0 {
+                         return;
+                     }
+@@ -890,9 +911,18 @@
+                         }
+                     }
+                 },
+-            ) {
++            );
++            if let Some((opcode, body)) = order {
++                self.answer_order(opcode, &body)?;
++            }
++            match result {
                  Ok(m) => {
                      self.note_update(&m);
 +                    if let WorldSmsg::SMSG_UPDATE_OBJECT(update) = &m {
@@ -30,14 +82,35 @@
                      if matches!(m, WorldSmsg::SMSG_NEW_WORLD(_)) {
                          self.send(&MSG_MOVE_WORLDPORT_ACK {})?;
                      }
-@@ -2476,3 +2492,12 @@
+@@ -1544,6 +1574,7 @@
+             enc,
+             dec,
+             self_guid: 0,
++            mover: Default::default(),
+             seen_guids: Vec::new(),
+             own_character_health: None,
+             own_character_ghost: None,
+@@ -2476,3 +2507,25 @@
          cleanup_dumps_labeled(label);
      }
  }
 +
 +pub mod active_mover;
++pub mod movement;
 +
 +impl WireClient {
++    fn answer_order(&mut self, opcode: u16, body: &[u8]) -> Result<()> {
++        static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
++        let now = START.get_or_init(std::time::Instant::now).elapsed().as_millis() as u32;
++        if let Some((reply, ack)) = self.mover.receive(self.self_guid, opcode, body, now)? {
++            self.send_raw(reply, &ack)?;
++            if std::env::var_os("CENSUS_REJECTED").is_some() {
++                eprintln!("[movement] {opcode} -> {reply}, counter {}", u32::from_le_bytes(ack[8..12].try_into()?));
++            }
++        }
++        Ok(())
++    }
++
 +    fn census_arrival(&mut self) -> Result<()> {
 +        let (opcode, body) = active_mover::active_mover(self.self_guid);
 +        self.send_raw(u32::from(opcode), &body)
