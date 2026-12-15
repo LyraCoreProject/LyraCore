@@ -2393,3 +2393,9 @@ rung = "durable_module"
 path = "module/tests/conformance/item_loot.rs"
 function = "prohibited_disenchant_reports_the_spell_failure_and_keeps_the_item"
 rung = "durable_module"
+
+[[known_gaps]]
+description = "A minion position generated during target selection is missing from GO for target 32."
+path = "module/src/spell/cast/resolve.rs"
+symbol = "launch_cast"
+evidence = "vmangos d9173eca Spell.cpp:2993-3023, spell 10717."
