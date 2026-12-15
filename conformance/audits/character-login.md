@@ -1,0 +1,14 @@
+# Character login at d9173eca, build 5875
+
+| Reference | Client result | Core path |
+| --- | --- | --- |
+| Player.cpp 208–209, 14963–14981, 19275–19291 and SpellEffects.cpp 2304–2320 | Each new proficiency bit sends 295 with its accumulated class mask during spell loading. | codec/item.rs login_proficiencies uses the 28 build spell grants. The captured warrior received nine packets. Their bodies were unavailable. |
+| CharacterHandler.cpp 520–574 | 566, 521, friends 103, ignores 107, MOTD 150, conditional guild and corpse notices | native/world.rs send_login_sequence and native/social.rs login_lists. Presence still needs an active session. Guild and corpse feature replay remains after entry. |
+| Player.cpp 19107–19194 and CharacterHandler.cpp 574–605 | 542, 341, 253, 298, 297, 290, 66, second 297, first-login cinematic if enabled, then map entry | codec/entity.rs login_sequence_messages. World ports skip login-only state. |
+| Player.cpp 4150–4186, 14637–14696, 15048–15071 | Equipment and inventory blocks before self in one update. Race, class, gender, appearance, faction, display, level, flags, health, powers and their maxima come from saved and recomputed state. | native/world.rs player_descriptor, native/view.rs entity and codec/entity.rs build_unit_create_object. Passenger transport precedes rider. |
+| Player.cpp 16858–16907, 20539–20619 and CharacterHandler.cpp 101 | Skill triplets follow saved traversal, with no SQL ordering guarantee. | native/book.rs uses creation grants and learned rows, modelling the captured libstdc++ layout. Both 13 and 14 line sequences reproduced. Other database plans may differ. |
+| Player.cpp 14963–15071, StatSystem.cpp 80–178, 309–663 | Apply passives and equipment before deriving five stats, resistances, attack power, damage ranges, avoidance and crit. | character.rs, spell/effects.rs and native/world.rs. The level 60 human fixture lacked 20598, which multiplies 45 Spirit by 1.05 before truncation. |
+| Player.cpp 6089–6174, 1487–1497 | Exploration uses the raw area flag even when linked zone supplies the name. | native/progression.rs sends saved words. The replay completed the cinematic on empty terrain after teleport, unlike the reference. Bit zero is valid. |
+| CharacterHandler.cpp 605–685 | Post-map world states, corpse recovery, ghost form when dead, pet restore and stand correction | native/world.rs replay_features and native/death.rs. The owner descriptor adds quest slots, XP, rest, money, inventory links, talents, professions, combat bonuses, costs, honor, duel, tracking, ammo and release state. |
+
+The packet observations cover living level 60 human warriors on first entry and return. Other race/class combinations, dead and ghost recovery, large inventories and redirected sessions still need replay. An absent field in a sparse CREATE represents zero.
