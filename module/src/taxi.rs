@@ -1064,34 +1064,94 @@ pub(crate) fn prepare_world_entry(ctx: &ReducerContext, character: &mut WorldEnt
     }
 }
 
-/// vmangos `SaveTaxiDestinationsToString` keeps only the current leg, so `ContinueTaxiFlight`
-/// flies that leg alone on its source node's mount and lands at its end; later legs go unpaid.
-fn keep_only_current_leg(
-    ctx: &ReducerContext,
-    flight: &mut ActiveTaxiFlight,
+// PlayerTaxi::LoadTaxiDestinationsFromString validates the route and resolves the
+// mount again. Player::LoadFromDB recovers at the source or, without one, at home.
+fn saved_flight_leg(
     race: u8,
-) -> Option<()> {
-    let legs = leg_paths(ctx, flight);
-    if legs.len() == 1 {
-        return Some(());
+    source: Option<&GameTaxiNode>,
+    path: Option<GameTaxiPath>,
+    home: LandingPosition,
+) -> Result<(GameTaxiPath, u32), LandingPosition> {
+    let source = source.ok_or(home)?;
+    let mount = faction_mount_display(race, source);
+    path.filter(|p| p.source_node_id == source.id && mount != 0)
+        .map(|path| (path, mount))
+        .ok_or_else(|| exact_landing(source, 0.0))
+}
+
+/// Resolve the saved leg before choosing a login Shard. A chain saves only the current
+/// pair of nodes. Later legs are discarded without charging their fares.
+pub(crate) fn restore_at_login(ctx: &ReducerContext, character: &mut crate::Character) -> bool {
+    let guid = character.guid;
+    let flights = ctx.db.game_active_taxi_flight();
+    let Some(mut flight) = flights.character_guid().find(guid) else {
+        return false;
+    };
+    let legs = leg_paths(ctx, &flight);
+    let current = flight.current_leg_index as usize;
+    let paths = ctx.db.game_taxi_path();
+    let path = if legs.len() == 1 {
+        paths
+            .by_route()
+            .filter((flight.source_node_id, flight.destination_node_id))
+            .next()
+    } else {
+        legs.get(current).and_then(|id| paths.id().find(*id))
+    };
+    let source_id = if current == 0 {
+        Some(flight.source_node_id)
+    } else {
+        path.as_ref().map(|p| p.source_node_id).or_else(|| {
+            legs.get(current - 1)
+                .and_then(|id| paths.id().find(*id))
+                .map(|p| p.destination_node_id)
+        })
+    };
+    let source = source_id.and_then(|id| ctx.db.game_taxi_node().id().find(id));
+    let home = LandingPosition {
+        map_id: character.home_map,
+        x: character.home_x,
+        y: character.home_y,
+        z: character.home_z,
+        orientation: 0.0,
+    };
+    match saved_flight_leg(character.race, source.as_ref(), path, home) {
+        Ok((path, mount)) => {
+            if legs.len() == 1
+                && flight.path_id == path.id
+                && flight.mount_display_id == mount
+                && current == 0
+            {
+                return false;
+            }
+            flight.mount_display_id = mount;
+            flight.path_id = path.id;
+            flight.source_node_id = path.source_node_id;
+            flight.destination_node_id = path.destination_node_id;
+            flight.fare = path.fare;
+            flight.current_leg_index = 0;
+            delete_onward_legs(ctx, guid);
+            flights.character_guid().update(flight);
+            false
+        }
+        Err(landing) => {
+            flights.character_guid().delete(guid);
+            clear_flight_motion(ctx, guid);
+            character.map_id = landing.map_id;
+            character.pending_instance_id = 0;
+            character.x = landing.x;
+            character.y = landing.y;
+            character.z = landing.z;
+            character.orientation = landing.orientation;
+            character.zone_id = if source.is_none() {
+                character.home_zone
+            } else {
+                crate::terrain::zone_id_at(ctx, landing.map_id, landing.x, landing.y)
+                    .unwrap_or_default()
+            };
+            true
+        }
     }
-    delete_onward_legs(ctx, flight.character_guid);
-    let path = ctx
-        .db
-        .game_taxi_path()
-        .id()
-        .find(*legs.get(flight.current_leg_index as usize)?)?;
-    let source = ctx.db.game_taxi_node().id().find(path.source_node_id)?;
-    let mount_display_id = faction_mount_display(race, &source);
-    if mount_display_id != 0 {
-        flight.mount_display_id = mount_display_id;
-    }
-    flight.path_id = path.id;
-    flight.source_node_id = path.source_node_id;
-    flight.destination_node_id = path.destination_node_id;
-    flight.fare = path.fare;
-    flight.current_leg_index = 0;
-    Some(())
 }
 
 #[expect(
@@ -1110,9 +1170,7 @@ pub(crate) fn resume_flight(ctx: &ReducerContext, character_guid: u64) -> Result
     let Some(character) = ctx.db.game_world_entity().guid().find(character_guid) else {
         return Ok(());
     };
-    let Some(route) = keep_only_current_leg(ctx, &mut flight, character.race())
-        .and_then(|()| FlightRoute::load(ctx, &flight, &character))
-    else {
+    let Some(route) = FlightRoute::load(ctx, &flight, &character) else {
         clear_flight(ctx, character);
         return Ok(());
     };
@@ -1276,6 +1334,10 @@ fn finish_flight(ctx: &ReducerContext, mut player: WorldEntity, plan: FlightEndP
             }
         }
     }
+    clear_flight_motion(ctx, character_guid);
+}
+
+fn clear_flight_motion(ctx: &ReducerContext, character_guid: u64) {
     delete_onward_legs(ctx, character_guid);
     ctx.db
         .game_taxi_passenger_spline()
@@ -2793,6 +2855,30 @@ mod tests {
             straight_route().next_due_micros(1_550_000, 0, next_cell, None, &[]),
             2_000_000
         );
+    }
+
+    #[test]
+    fn a_saved_taxi_needs_a_current_route_and_mount_or_recovers_on_the_ground() {
+        let mut source = node(2, 2, 0);
+        source.x = 17.0;
+        let home = exact_landing(&node(5, 5, 1), 0.0);
+        let start = exact_landing(&source, 0.0);
+        let path = || {
+            Some(GameTaxiPath {
+                id: 6,
+                source_node_id: 2,
+                destination_node_id: 4,
+                fare: 110,
+            })
+        };
+        let mount = |node: Option<&GameTaxiNode>, path| {
+            saved_flight_leg(1, node, path, home).map(|(_, mount)| mount)
+        };
+        assert_eq!(mount(None, path()), Err(home));
+        assert_eq!(mount(Some(&source), None), Err(start));
+        assert_eq!(mount(Some(&source), path()), Ok(2));
+        source.mount_display_alliance = 0;
+        assert_eq!(mount(Some(&source), path()), Err(start));
     }
 
     #[test]
