@@ -36,8 +36,7 @@ path = "module/tests/conformance/tier1.rs"
 function = "guild_emblem_matches_its_golden_trace"
 rung = "durable_module"
 
-[[known_gaps]]
-description = "Saving an emblem at a valid designer leaves Feign Death active even though vendor interaction ends it before guild and money checks."
-path = "module/src/native/petition.rs"
-symbol = "save_emblem"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/GuildHandler.cpp"
+[[tests]]
+path = "module/tests/native_conformance.rs"
+function = "a_refused_charter_or_emblem_purchase_still_ends_feign_death_at_a_valid_vendor"
+rung = "durable_module"

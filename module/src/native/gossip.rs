@@ -1301,14 +1301,7 @@ fn select(
         }
         gossip_option::PETITIONER => {
             complete(ctx, connection)?;
-            super::send(
-                ctx,
-                connection,
-                ServerOpcodeMessage::SMSG_PETITION_SHOWLIST(Box::new(
-                    codec::build_petition_showlist(npc),
-                )),
-                false,
-            )
+            super::petition::show_list(ctx, connection, guid, npc)
         }
         _ => complete(ctx, connection),
     }

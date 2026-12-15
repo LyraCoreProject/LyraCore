@@ -171,7 +171,7 @@ pub(super) fn receive(
     use ClientOpcodeMessage as C;
     match message {
         C::MSG_SAVE_GUILD_EMBLEM(request) => {
-            let (payment, copper) = fee::prepare(
+            let result = fee::prepare(
                 ctx,
                 guid,
                 GuildFeeRequest::Emblem(GuildEmblemPurchase {
@@ -184,29 +184,33 @@ pub(super) fn receive(
                         background_color: request.background_color,
                     },
                 }),
-            )
-            .map_err(|cause| {
-                wire::refused(cause, &|refusal| Some(wire::emblem_refusal(refusal)))
-            })?;
-            start(ctx, guid, Operation::Payment(payment), copper)?;
+            );
+            if let Some((payment, copper)) =
+                wire::fee_result(ctx, connection.connection_id, result, &|refusal| {
+                    Some(wire::emblem_refusal(refusal))
+                })?
+            {
+                start(ctx, guid, Operation::Payment(payment), copper)?;
+            }
         }
         C::CMSG_PETITION_BUY(request) => {
             let npc = request.npc.guid();
             let name = request.name;
-            let (payment, copper) = fee::prepare(
+            let result = fee::prepare(
                 ctx,
                 guid,
                 GuildFeeRequest::Charter(GuildCharterPurchase {
                     npc_guid: npc,
                     name: name.clone(),
                 }),
-            )
-            .map_err(|cause| {
-                wire::refused(cause, &|refusal| {
+            );
+            if let Some((payment, copper)) =
+                wire::fee_result(ctx, connection.connection_id, result, &|refusal| {
                     wire::purchase_refusal(refusal, npc, &name)
-                })
-            })?;
-            start(ctx, guid, Operation::Payment(payment), copper)?;
+                })?
+            {
+                start(ctx, guid, Operation::Payment(payment), copper)?;
+            }
         }
         C::CMSG_TURN_IN_PETITION(request) => {
             let charter = request.petition.guid();
