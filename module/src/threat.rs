@@ -122,12 +122,30 @@ pub(crate) fn threat_from_damage(
     spell_id: u32,
     damage: u32,
 ) -> i64 {
-    modified_spell_threat(
-        ctx,
-        caster,
-        spell_id,
-        scaled_threat(damage, threat_multiplier(ctx, spell_id)),
-    ) as i64
+    hit_threat(ctx, caster, spell_id, damage, false)
+}
+
+pub(crate) fn hit_threat(
+    ctx: &ReducerContext,
+    caster: u64,
+    spell_id: u32,
+    damage: u32,
+    crit: bool,
+) -> i64 {
+    let mut base = scaled_threat(damage, threat_multiplier(ctx, spell_id));
+    if crit && spell_id != 0 {
+        if let Some(spell) = ctx.db.game_spell().spell_id().find(spell_id) {
+            for aura in crate::spell::auras_on(ctx, caster).filter(|a| {
+                a.eff_kind == lyracore_shared::spell::taxonomy::A_FLAG
+                    && a.eff_p1 == 183
+                    && a.eff_p0 & i32::from(spell.school_mask) != 0
+            }) {
+                base *= (100.0 + crate::modifiers::stacked_amount(aura.amount, aura.stacks) as f32)
+                    / 100.0;
+            }
+        }
+    }
+    modified_spell_threat(ctx, caster, spell_id, base) as i64
 }
 
 fn heal_threat_per_point(healer_class: u8, delivery: HealDelivery) -> f32 {

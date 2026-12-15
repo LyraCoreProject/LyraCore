@@ -283,6 +283,14 @@ fn mana_shield_multiplier(ctx: &ReducerContext, shield: &Aura) -> f32 {
     base + ((base + flat) * pct as f32 / 100.0 + flat)
 }
 
+fn split_share(left: u32, amount: i32, percent: bool) -> u32 {
+    if percent {
+        (u64::from(left) * amount.clamp(0, 100) as u64 / 100) as u32
+    } else {
+        left.min(amount.max(0) as u32)
+    }
+}
+
 /// vmangos Unit::CalculateDamageAbsorbAndResist applies school and mana shields before
 /// splitting the remaining damage. The entire transfer counts as absorbed on the first victim.
 #[allow(clippy::too_many_arguments)]
@@ -307,8 +315,10 @@ pub(crate) fn absorb_incoming(
         }
         match aura.eff_kind {
             A_ABSORB => shields.push(aura),
-            A_SPLIT_DAMAGE_FLAT
-                if aura.caster_guid != target_guid && aura.expires_at > crate::time::now(ctx) =>
+            A_SPLIT_DAMAGE_FLAT | super::A_FLAG
+                if (aura.eff_kind == A_SPLIT_DAMAGE_FLAT || aura.eff_p1 == 81)
+                    && aura.caster_guid != target_guid
+                    && aura.expires_at > crate::time::now(ctx) =>
             {
                 splits.push(aura)
             }
@@ -326,7 +336,7 @@ pub(crate) fn absorb_incoming(
     ) else {
         return left;
     };
-    splits.sort_by_key(|a| a.id);
+    splits.sort_by_key(|a| (a.eff_kind != A_SPLIT_DAMAGE_FLAT, a.id));
     for aura in splits {
         let Some(caster) = split_caster(aura.caster_guid) else {
             continue;
@@ -335,17 +345,26 @@ pub(crate) fn absorb_incoming(
         {
             continue;
         }
-        let share =
-            left.min(crate::modifiers::stacked_amount(aura.amount, aura.stacks).max(0) as u32);
-        left -= share;
-        let (damage, absorbed) = mitigate_share(
-            ctx,
-            &caster,
-            (attacker_guid, attacker.level),
-            share,
-            school_mask,
-            spell_id,
+        let percent = aura.eff_kind != A_SPLIT_DAMAGE_FLAT;
+        let share = split_share(
+            left,
+            crate::modifiers::stacked_amount(aura.amount, aura.stacks),
+            percent,
         );
+        left -= share;
+        // Only flat transfers run a second shield and resistance pass.
+        let (damage, absorbed) = if percent {
+            (share, 0)
+        } else {
+            mitigate_share(
+                ctx,
+                &caster,
+                (attacker_guid, attacker.level),
+                share,
+                school_mask,
+                spell_id,
+            )
+        };
         crate::combat::damage::land_split_damage(
             ctx,
             attacker_guid,
@@ -464,6 +483,14 @@ fn absorb_with_shields(
 #[cfg(test)]
 mod tests {
     use super::endurance_health;
+
+    #[test]
+    fn soul_link_splits_the_remainder_after_flat_transfers() {
+        let remaining = 107 - super::split_share(107, 15, false);
+        assert_eq!(super::split_share(remaining, 30, true), 27);
+        assert_eq!(super::split_share(u32::MAX, 100, true), u32::MAX);
+        assert_eq!(super::split_share(0, 30, true), 0);
+    }
 
     #[test]
     fn endurance_preserves_full_and_injured_health_without_reviving() {

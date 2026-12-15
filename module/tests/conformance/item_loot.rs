@@ -2911,3 +2911,246 @@ fn native_disenchant_opens_loot_without_training_a_grey_recipe() {
     ));
     assert_eq!(rows[0]["current"], "50");
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn pick_pocket_collects_once_in_stealth_then_leaves_the_body_loot_intact() {
+    use super::strike_collector::cast_request;
+    use lyracore_package_delta::fixture_ids::TEST_WOLF_ENTRY;
+    use lyracore_shared::spell::taxonomy::{A_STEALTH, E_PICKPOCKET, T_TARGET_ENEMY};
+
+    const PICK: u32 = 921;
+    const STEALTH: u32 = 5_093_094;
+    let mut stage = stage("pick-pocket-native");
+    let guid = stage.character;
+    let shard = &stage.shard;
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET unit_bytes_0 = 1025, level = 10 WHERE guid = {guid}"
+    ));
+    shard.assert_sql(&format!("UPDATE game_creature_template SET pickpocket_loot_id = 1, money_min = 37, money_max = 37 WHERE entry = {TEST_WOLF_ENTRY}"));
+    shard.assert_call(
+        "debug_spawn_at_feet",
+        &[&guid.to_string(), &TEST_WOLF_ENTRY.to_string(), "2.0"],
+    );
+    let wolf = shard
+        .query_rows(&format!(
+            "SELECT guid FROM game_world_entity WHERE entry = {TEST_WOLF_ENTRY}"
+        ))
+        .iter()
+        .map(|row| row["guid"].parse::<u64>().unwrap())
+        .max()
+        .unwrap();
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET level = 10 WHERE guid = {wolf}"
+    ));
+    for (table, item) in [
+        ("game_pickpocket_loot", FIXTURE_JERKY),
+        ("game_creature_loot", FIXTURE_BLADE),
+    ] {
+        shard.assert_sql(&format!(
+            "DELETE FROM {table} WHERE creature_entry = {TEST_WOLF_ENTRY}"
+        ));
+        shard.insert_row(
+            table,
+            &[
+                ("id", &9_164_109),
+                ("creature_entry", &TEST_WOLF_ENTRY),
+                ("item_entry", &item),
+                ("chance_bp", &10_000),
+                ("count", &1),
+                ("group_id", &0),
+                ("quest_only", &false),
+            ],
+        );
+    }
+    shard.insert_row(
+        "game_spell",
+        &[
+            ("spell_id", &PICK),
+            ("name", &"Pick Pocket"),
+            ("school_mask", &1u8),
+            ("attributes", &0x30010u32),
+            ("attributes_ex", &0x221020u32),
+            ("damage_class", &1u8),
+            ("range_yd", &5),
+            ("gcd_ms", &0),
+            ("cooldown_ms", &0),
+            ("spell_level", &4),
+        ],
+    );
+    shard.insert_row(
+        "game_spell",
+        &[
+            ("spell_id", &STEALTH),
+            ("name", &"Stealth"),
+            ("duration_ms", &60000),
+            ("spell_level", &1),
+            ("gcd_ms", &0),
+        ],
+    );
+    for (spell, kind, target) in [
+        (PICK, E_PICKPOCKET, T_TARGET_ENEMY),
+        (STEALTH, A_STEALTH, T_SELF),
+    ] {
+        shard.insert_row(
+            "game_spell_effect",
+            &[
+                ("id", &packed_spell_effect_id(spell, 0)),
+                ("spell_id", &spell),
+                ("kind", &kind),
+                ("target", &target),
+            ],
+        );
+    }
+    shard.assert_call("debug_learn_spell", &[&guid.to_string(), &PICK.to_string()]);
+    shard.insert_row(
+        "game_conformance_held_spell_draw",
+        &[
+            ("caster_guid", &guid),
+            ("target_guid", &wolf),
+            ("draw", &5000u32),
+        ],
+    );
+    let cast = |stage: &mut Stage| {
+        request(
+            &mut stage.connection,
+            CMSG_CAST_SPELL_OPCODE,
+            cast_request(PICK, wolf),
+        )
+    };
+    let pick = |stage: &mut Stage| {
+        let packets = cast(stage);
+        window(&stage.until_window(packets, wolf), wolf)
+    };
+    let stealth = |stage: &Stage| {
+        !stage
+            .shard
+            .query_rows(&format!(
+                "SELECT id FROM game_aura WHERE target_guid = {guid} AND spell_id = {STEALTH}"
+            ))
+            .is_empty()
+    };
+    assert!(cast(&mut stage)
+        .iter()
+        .all(|(op, _)| *op != SMSG_LOOT_RESPONSE));
+    stage.shard.assert_call(
+        "debug_force_cast",
+        &[&guid.to_string(), &STEALTH.to_string()],
+    );
+    let before = stage.money();
+    let first = pick(&mut stage);
+    assert_eq!(first[8], 2);
+    assert_eq!(window_money(&first), 40);
+    assert_eq!(first[13], 1);
+    assert_eq!(
+        u32::from_le_bytes(first[15..19].try_into().unwrap()),
+        FIXTURE_JERKY
+    );
+    assert_eq!(stage.money(), before);
+    assert!(stealth(&stage));
+    stage.release(wolf);
+    assert_eq!(pick(&mut stage), first);
+    request(&mut stage.connection, CMSG_LOOT_MONEY, vec![]);
+    request(
+        &mut stage.connection,
+        CMSG_AUTOSTORE_LOOT_ITEM,
+        vec![first[14]],
+    );
+    assert_eq!(stage.money(), before + 40);
+    assert_eq!(stage.held(FIXTURE_JERKY), 1);
+    stage.release(wolf);
+    let empty = pick(&mut stage);
+    assert_eq!((window_money(&empty), empty[13]), (0, 0));
+    assert!(stealth(&stage));
+    stage.release(wolf);
+    stage.shard.assert_sql(&format!(
+        "UPDATE game_conformance_held_spell_draw SET draw = 0 WHERE caster_guid = {guid}"
+    ));
+    assert!(cast(&mut stage)
+        .iter()
+        .all(|(op, _)| *op != SMSG_LOOT_RESPONSE));
+    assert!(!stealth(&stage));
+    assert!(!stage
+        .shard
+        .query_rows(&format!(
+            "SELECT id FROM game_threat WHERE creature_guid = {wolf} AND source_guid = {guid}"
+        ))
+        .is_empty());
+    stage.shard.assert_call(
+        "debug_apply_damage",
+        &[&wolf.to_string(), "10", &guid.to_string()],
+    );
+    assert_eq!(
+        stage.shard.query_rows(&format!(
+            "SELECT character_guid FROM game_creature_quest_tap WHERE creature_guid = {wolf} AND character_guid = {guid}"
+        )).len(),
+        1,
+        "the Rogue's hit must tag the living target"
+    );
+    stage.shard.assert_call(
+        "debug_kill_creature",
+        &[&guid.to_string(), &wolf.to_string()],
+    );
+    assert_eq!(stage.open_loot(), "0");
+    assert_eq!(
+        stage.shard.query_rows(&format!(
+            "SELECT eligible_guid FROM game_corpse_loot_eligible WHERE corpse_guid = {wolf} AND eligible_guid = {guid}"
+        )).len(),
+        1,
+        "the Rogue must retain corpse loot rights after Pick Pocket"
+    );
+    let packets = request(&mut stage.connection, 0x15d, wolf.to_le_bytes().to_vec());
+    let body = window(&stage.until_window(packets, wolf), wolf);
+    assert_eq!((body[8], window_money(&body)), (LOOT_CORPSE, 37));
+    stage.take_money_and_blade(wolf);
+    assert_eq!(stage.money(), before + 77);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn forced_reactions_retain_the_other_faction_when_a_disguise_ends() {
+    let mut stage = stage("forced-reaction-list");
+    let guid = stage.character.to_string();
+    for (id, faction) in [(5094150u32, 56), (5094151, 529)] {
+        stage.shard.insert_row(
+            "game_spell",
+            &[
+                ("spell_id", &id),
+                ("name", &format!("Disguise {id}")),
+                ("duration_ms", &60000),
+                ("gcd_ms", &0),
+            ],
+        );
+        stage.shard.insert_row(
+            "game_spell_effect",
+            &[
+                ("id", &packed_spell_effect_id(id, 0)),
+                ("spell_id", &id),
+                ("kind", &A_FLAG),
+                ("target", &T_SELF),
+                ("p_0", &faction),
+                ("p_1", &139),
+                ("base_points", &4),
+            ],
+        );
+        stage
+            .shard
+            .assert_call("debug_force_cast", &[&guid, &id.to_string()]);
+    }
+    let packet = |values: &[u32]| {
+        (
+            0x02a5u16,
+            values
+                .iter()
+                .flat_map(|x| x.to_le_bytes())
+                .collect::<Vec<_>>(),
+        )
+    };
+    let both = packet(&[2, 56, 4, 529, 4]);
+    assert!(delivered_until(&mut stage.connection, &both).contains(&both));
+    stage
+        .shard
+        .assert_call("debug_shed_spell_auras", &[&guid, "5094150"]);
+    let remaining = packet(&[1, 529, 4]);
+    assert!(delivered_until(&mut stage.connection, &remaining).contains(&remaining));
+}

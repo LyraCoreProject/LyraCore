@@ -4158,6 +4158,7 @@
         "integer": [
           "build_max",
           "build_min",
+          "conditionId",
           "entry",
           "inverseEffectMask",
           "targetEntry",

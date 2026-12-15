@@ -2,7 +2,8 @@ mod support;
 
 use lyracore_shared::item_property::COMBAT_SPELL;
 use lyracore_shared::spell::taxonomy::{
-    E_DAMAGE, E_ENCHANT_ITEM_TEMPORARY, P_ENCHANT_ID, P_NONE, T_SELF, T_TARGET_ENEMY,
+    E_DAMAGE, E_ENCHANT_HELD_ITEM, E_ENCHANT_ITEM_TEMPORARY, P_ENCHANT_ID, P_NONE, T_SELF,
+    T_TARGET_ENEMY,
 };
 
 use std::collections::BTreeMap;
@@ -27,6 +28,48 @@ const THIRTY_MINUTES_S: i32 = 1800;
 const CERTAIN_PPM: f32 = 30.0;
 const WEAPON_DELAY_MS: u32 = 2000;
 const CAST_EVENTS: &str = "SELECT * FROM game_spell_cast_event_live WHERE caster_guid = 1";
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn held_enchants_refresh_the_main_hand_without_displacing_another_coating() {
+    let mut standalone = Standalone::start("held-enchantment");
+    stage(&mut standalone, THIRTY_MINUTES_S);
+    let blade = item_guid(&standalone, FIXTURE_BLADE);
+    stage_spell(
+        &standalone,
+        1054,
+        "Lesser Firestone Effect",
+        (E_ENCHANT_HELD_ITEM, T_SELF),
+        0,
+        (1803, P_ENCHANT_ID),
+    );
+    standalone.insert_row(
+        "game_item_enchantment",
+        &[
+            ("id", &(1803u64 << 8)),
+            ("enchant_id", &1803u32),
+            ("kind", &COMBAT_SPELL),
+            ("spell_id", &INSTANT_POISON_PROC),
+        ],
+    );
+    standalone.assert_call("debug_force_cast", &["1", "1054"]);
+    let first = coating(&standalone, blade).unwrap();
+    assert_eq!(first["enchant_id"], "1803");
+    assert_eq!(first["duration_ms"], "10000");
+    standalone.assert_call("debug_force_cast", &["1", "1054"]);
+    assert_ne!(
+        coating(&standalone, blade).unwrap()["scheduled_id"],
+        first["scheduled_id"]
+    );
+    standalone.assert_call(
+        "debug_use_item_on_item",
+        &["1", &item_slot(&standalone, FIXTURE_CONSUMABLE), MAINHAND],
+    );
+    let poison = coating(&standalone, blade).unwrap();
+    assert_eq!(poison["enchant_id"], INSTANT_POISON_ENCHANTMENT.to_string());
+    standalone.assert_call("debug_force_cast", &["1", "1054"]);
+    assert_eq!(coating(&standalone, blade).unwrap(), poison);
+}
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
@@ -286,7 +329,7 @@ fn item_slot(standalone: &Standalone, entry: u32) -> String {
 fn coating(standalone: &Standalone, item_guid: u64) -> Option<SqlRow> {
     standalone
         .query_rows(&format!(
-            "SELECT enchant_id, charges FROM game_temporary_enchantment \
+            "SELECT enchant_id, charges, duration_ms, scheduled_id FROM game_temporary_enchantment \
              WHERE item_guid = {item_guid}"
         ))
         .into_iter()

@@ -197,7 +197,7 @@ fn remove_insignia(
         .and_then(|(bg, _)| super::template(ctx, bg.kind))
         .map_or(0, |template| template.player_loot_id);
     crate::loot::stock_insignia(ctx, source, victim.level, loot_id);
-    crate::native::loot::show_insignia(ctx, caster_guid, source);
+    crate::native::loot::show_private_window(ctx, caster_guid, source);
     if let Some(effect) = ctx
         .db
         .game_spell_effect()

@@ -1303,3 +1303,53 @@ fn opening_a_corpse_interrupts_casts_and_removes_looting_auras() {
     assert!(stage.shard.query_rows(&aura).is_empty());
     assert!(stage.shard.query_rows(&cast).is_empty());
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn skinning_cast_opens_collectible_private_loot_on_an_empty_corpse() {
+    use lyracore_shared::spell::taxonomy::{E_SCRIPTED, T_TARGET_ANY};
+    let mut stage = quest_drop_stage("skin-cast-window", false);
+    teach_skinning(&stage.shard, stage.character);
+    give_wolf_skinning_loot(&stage.shard, 10000);
+    let spell = 8613u32;
+    stage.shard.insert_row(
+        "game_spell",
+        &[
+            ("spell_id", &spell),
+            ("name", &"Skinning"),
+            ("range_yd", &5),
+            ("gcd_ms", &0),
+        ],
+    );
+    stage.shard.insert_row(
+        "game_spell_effect",
+        &[
+            (
+                "id",
+                &lyracore_package_delta::packed_spell_effect_id(spell, 0),
+            ),
+            ("spell_id", &spell),
+            ("kind", &E_SCRIPTED),
+            ("target", &T_TARGET_ANY),
+            ("p_1", &95),
+        ],
+    );
+    stage.shard.assert_call(
+        "debug_learn_spell",
+        &[&stage.character.to_string(), &spell.to_string()],
+    );
+    let packets = request(
+        &mut stage.connection,
+        0x12e,
+        super::strike_collector::cast_request(spell, stage.corpse),
+    );
+    let window = &packets
+        .iter()
+        .find(|(opcode, body)| *opcode == SMSG_LOOT_RESPONSE && body[8] == 2)
+        .unwrap_or_else(|| panic!("no skinning window: {packets:?}"))
+        .1;
+    assert_eq!(window[13], 1);
+    assert!(is_skinned(&stage));
+    stage.take(window[14]);
+    assert_eq!(stage.carried(LIGHT_LEATHER), 1);
+}
