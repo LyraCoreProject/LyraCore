@@ -58,15 +58,19 @@ impl CellCrossing {
     }
 
     /// Ghosts change zones, but only living Characters discover areas.
-    pub(crate) fn explore(self, ctx: &ReducerContext, entity: &mut WorldEntity) {
-        if !self.changed() || !entity.is_player() || entity.is_flying() {
+    pub(crate) fn explore(self, ctx: &ReducerContext, entity: &mut WorldEntity, relocated: bool) {
+        // Player::SetPosition checks discovery on a position change even if
+        // the first move after login stays inside the same terrain cell.
+        if !(relocated || self.changed()) || !entity.is_player() || entity.is_flying() {
             return;
         }
         if let Some(area) = crate::terrain::area_at(ctx, entity.map_id, entity.x, entity.y) {
             if !entity.dead {
                 crate::exploration::check_area_exploration(ctx, entity, &area);
             }
-            super::apply_zone_transition(ctx, entity, Some(crate::terrain::zone_of(&area)));
+            if self.changed() {
+                super::apply_zone_transition(ctx, entity, Some(crate::terrain::zone_of(&area)));
+            }
         }
     }
 

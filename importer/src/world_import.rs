@@ -828,7 +828,7 @@ fn build_quests(
         }
         let text = |column| {
             row.optional_text(column)
-                .map(|text| text.unwrap_or_default().trim().to_owned())
+                .map(|text| text.unwrap_or_default().to_owned())
         };
         let mail_template: u32 = row.number(qt::REW_MAIL_TEMPLATE_ID)?;
         if mail_template != 0 {

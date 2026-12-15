@@ -44,6 +44,9 @@ pub(super) fn quest_active(ctx: &ReducerContext, viewer: u64, entry: u32) -> boo
     let Some(template) = ctx.db.game_gameobject_template().entry().find(entry) else {
         return false;
     };
+    if crate::quest::needs_gameobject(ctx, viewer, entry) {
+        return true;
+    }
     if template.type_id == go_type::QUESTGIVER {
         return crate::quest::object_offers_quest(ctx, viewer, entry);
     }
@@ -55,7 +58,7 @@ pub(super) fn quest_active(ctx: &ReducerContext, viewer: u64, entry: u32) -> boo
             .find(entry)
             .and_then(|q| q.data.get(1).copied())
         {
-            Some(-1) => true,
+            // ObjectMgr::LoadGameObjectForQuests only registers positive quest IDs.
             Some(id) if id > 0 => crate::quest::quest_is_incomplete(ctx, viewer, id as u32),
             _ => false,
         };
