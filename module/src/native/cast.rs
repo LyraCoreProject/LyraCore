@@ -666,6 +666,7 @@ pub(super) fn receive(
                         ctx,
                         &crate::spell::CastRequest {
                             client_initiated: true,
+                            explicit_self: target == guid,
                             dest,
                             ..crate::spell::CastRequest::new(
                                 guid,

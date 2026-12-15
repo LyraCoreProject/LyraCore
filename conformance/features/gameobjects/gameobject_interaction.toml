@@ -18,6 +18,7 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    # GitHub run 49517014767 passed.
     { path = "module/tests/conformance/item_equip.rs", function = "market_row_key_opens_the_button_and_names_the_postbox_on_both_packets", rung = "durable_module" },
     { path = "module/src/battleground/opening.rs", function = "opening_keeps_the_banner_separate_from_an_insignia_corpse", rung = "unit" },
     { path = "crates/lyracore-protocol/src/codec/combat.rs", function = "openings_name_the_packed_object_and_hit_it_instead_of_the_caster", rung = "codec" },

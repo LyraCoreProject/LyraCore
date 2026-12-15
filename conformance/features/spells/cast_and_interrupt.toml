@@ -34,7 +34,7 @@ symbol = "channel"
 evidence = "vmangos d9173eca Spell.cpp:4804-4824,8341-8357 and Unit.cpp:10747-10754"
 
 [[known_gaps]]
-description = "Resolved casts retain a unit, item or object and destination but cannot reproduce every original target mask, including explicit self, source, corpse and string."
+description = "Resolved casts retain a unit, item or object and destination but cannot reproduce every original target mask, including source, corpse and string."
 path = "module/src/spell/cast/resolve.rs"
 symbol = "CastRequest"
 evidence = "vmangos d9173eca SpellCastTargetsInfo.cpp:180-233"
@@ -2394,8 +2394,23 @@ path = "module/tests/conformance/item_loot.rs"
 function = "prohibited_disenchant_reports_the_spell_failure_and_keeps_the_item"
 rung = "durable_module"
 
-[[known_gaps]]
-description = "A minion position generated during target selection is missing from GO for target 32."
+# GitHub run 49514747691 verified cast rules, skinning, pet orders and Throw at 4b5d820ee.
+[[tests]]
+path = "module/src/native/spell.rs"
+function = "explicit_self_keeps_the_unit_bit_on_both_packets"
+rung = "unit"
+
+[[tests]]
 path = "module/src/spell/cast/resolve.rs"
-symbol = "launch_cast"
-evidence = "vmangos d9173eca Spell.cpp:2993-3023, spell 10717."
+function = "minion_target_32_uses_the_caster_for_radius_zero"
+rung = "unit"
+
+[[tests]]
+path = "module/tests/conformance/item_equip.rs"
+function = "an_explicit_self_target_survives_a_timed_cast"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/conformance/item_equip.rs"
+function = "crimson_snake_adds_the_minion_point_at_launch_and_logs_the_spawned_pet"
+rung = "durable_module"

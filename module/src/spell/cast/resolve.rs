@@ -54,6 +54,8 @@ pub(crate) struct CastRequest {
     pub level: u8,
     pub target_guid: u64,
     pub client_initiated: bool,
+    /// Distinguish TARGET_FLAG_UNIT naming oneself from an empty mask.
+    pub explicit_self: bool,
     pub dest: Option<(f32, f32, f32)>,
     pub item_target: Option<u64>,
     /// The battleground stores this separately and performs its own range and lock checks.
@@ -75,6 +77,7 @@ impl CastRequest {
             level,
             target_guid,
             client_initiated: false,
+            explicit_self: false,
             dest: None,
             item_target: None,
             battleground_object: None,
@@ -1919,6 +1922,19 @@ fn grounding_accepts_magic_and_the_visual_exception_but_excludes_poison_and_abil
     assert!(can_ground(&hdr));
 }
 
+// Spell.cpp:2993-3023. A zero radius index places the point at the caster.
+fn minion_point([x, y, z, o]: [f32; 4], radius: f32) -> (f32, f32, f32) {
+    let (sin, cos) = (o + std::f32::consts::FRAC_PI_4).sin_cos();
+    (x + radius * cos, y + radius * sin, z)
+}
+
+#[test]
+fn minion_target_32_uses_the_caster_for_radius_zero() {
+    assert_eq!(minion_point([5., -2., 1., 0.], 0.), (5., -2., 1.));
+    let (x, y, _) = minion_point([0.; 4], 2.);
+    assert!(x > 1.4 && y > 1.4);
+}
+
 /// Settles the cast's targets and sends its GO. Call it after the last Refusal.
 fn launch_cast<'a>(
     ctx: &'a ReducerContext,
@@ -1961,7 +1977,22 @@ fn launch_cast<'a>(
             &targets.go_units(),
             triggered,
             targets.reflect_result,
-            request.cast_item,
+            crate::native::spell::LaunchSelection {
+                item: request.cast_item,
+                explicit_self: request.explicit_self,
+                // SetTargetMap generates this point after START, before GO.
+                minion: if hdr.first_unit_target == 32 && request.dest.is_none() {
+                    crate::pass::unit(ctx, request.caster_guid).map(|unit| {
+                        let [x, y, z, o] = crate::world::position(ctx, &unit).pose();
+                        minion_point(
+                            [x, y, z, o],
+                            spell.effects.first().map_or(0., |e| e.radius_yd),
+                        )
+                    })
+                } else {
+                    None
+                },
+            },
         );
         if !batching && go_after_effects(hdr, &spell.effects) {
             pending_go = go;
@@ -6087,6 +6118,7 @@ pub(crate) fn begin_loaded_cast(
             ..SpellCastEvent::signal(ctx, caster_guid, spell_id, SpellCastEventKind::Start)
         },
         crate::native::spell::GoDelivery::Start {
+            explicit_self: request.explicit_self,
             item: request.cast_item,
             destination: request.dest,
         },

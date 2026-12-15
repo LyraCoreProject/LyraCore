@@ -40,6 +40,7 @@ pub(crate) enum GoDelivery {
     Pending,
     /// Timed casts need the item and destination before the launch.
     Start {
+        explicit_self: bool,
         item: Option<u64>,
         destination: Option<(f32, f32, f32)>,
     },
@@ -206,8 +207,18 @@ pub(crate) fn cast_event(ctx: &ReducerContext, event: &SpellCastEvent, delivery:
         refresh_cast_target(ctx, event.caster_guid);
     }
     let (launched, context) = match delivery {
-        GoDelivery::Start { item, destination } => {
-            let packet = spell_start(event, projectile(ctx, event), item, destination);
+        GoDelivery::Start {
+            item,
+            destination,
+            explicit_self,
+        } => {
+            let packet = spell_start(
+                event,
+                projectile(ctx, event),
+                item,
+                destination,
+                explicit_self,
+            );
             return deliver(ctx, event.caster_guid, EventAudience::Everyone, packet);
         }
         GoDelivery::Pending => (false, Default::default()),
@@ -244,7 +255,7 @@ pub(crate) fn cast_launch(
         units,
         triggered,
         reflect_result,
-        None,
+        LaunchSelection::default(),
     ) {
         go.send(ctx);
     }
@@ -259,6 +270,13 @@ impl PreparedGo {
     }
 }
 
+#[derive(Default, Clone, Copy)]
+pub(crate) struct LaunchSelection {
+    pub item: Option<u64>,
+    pub explicit_self: bool,
+    pub minion: Option<(f32, f32, f32)>,
+}
+
 pub(crate) fn prepare_launch(
     ctx: &ReducerContext,
     launch: &SpellCastEvent,
@@ -266,7 +284,7 @@ pub(crate) fn prepare_launch(
     units: &[(u64, u8)],
     triggered: bool,
     reflect_result: u8,
-    cast_item: Option<u64>,
+    selection: LaunchSelection,
 ) -> Option<PreparedGo> {
     if ctx.db.game_native_player().count() == 0 {
         return None;
@@ -294,7 +312,7 @@ pub(crate) fn prepare_launch(
         }
     };
     let ammo = projectile(ctx, launch);
-    let mut packets = launch_messages(launch, ammo, go_targets, triggered, cast_item);
+    let mut packets = selected_launch(launch, ammo, go_targets, triggered, selection);
     // START and CAST_RESULT always precede effects. GO is the last launch packet.
     let (_, go) = packets.pop()?;
     for (audience, packet) in packets {
@@ -747,7 +765,10 @@ fn cast_event_messages(
         return out;
     }
     if kind == SpellCastEventKind::Start {
-        out.push((EventAudience::Everyone, spell_start(row, ammo, None, None)));
+        out.push((
+            EventAudience::Everyone,
+            spell_start(row, ammo, None, None, false),
+        ));
         return out;
     }
     if let Some(go_targets) = launch {
@@ -850,6 +871,7 @@ fn spell_start(
     ammo: Option<(u32, u32)>,
     cast_item: Option<u64>,
     destination: Option<(f32, f32, f32)>,
+    explicit_self: bool,
 ) -> Packet {
     let mut start = codec::build_spell_start(
         row.caster_guid,
@@ -858,6 +880,9 @@ fn spell_start(
         row.target_guid,
         ammo,
     );
+    if explicit_self && row.target_guid == row.caster_guid {
+        start.targets = codec::explicit_unit_targets(row.caster_guid);
+    }
     if let Some(point) = destination {
         start.targets = codec::with_destination(start.targets, point);
     }
@@ -874,6 +899,26 @@ fn launch_messages(
     triggered: bool,
     cast_item: Option<u64>,
 ) -> Vec<(EventAudience, Packet)> {
+    selected_launch(
+        row,
+        ammo,
+        go_targets,
+        triggered,
+        LaunchSelection {
+            item: cast_item,
+            ..Default::default()
+        },
+    )
+}
+
+fn selected_launch(
+    row: &SpellCastEvent,
+    ammo: Option<(u32, u32)>,
+    go_targets: GoTargets,
+    triggered: bool,
+    selection: LaunchSelection,
+) -> Vec<(EventAudience, Packet)> {
+    let cast_item = selection.item;
     let mut out = Vec::new();
     // A client-initiated cast's own handler already sent its caster START and CAST_RESULT.
     let start_audience = if row.client_initiated {
@@ -888,7 +933,7 @@ fn launch_messages(
         };
         out.push((
             start_audience,
-            spell_start(row, ammo, cast_item, destination),
+            spell_start(row, ammo, cast_item, destination, selection.explicit_self),
         ));
     }
     // CMSG_CAST_SPELL sends its own instant result. Source delivery requires a player session.
@@ -907,7 +952,20 @@ fn launch_messages(
         _ => crate::spell::CAST_MISS_NONE,
     };
     // DuelHandler casts Beg on the loser with an explicit unit target.
+    let dest = match &go_targets {
+        GoTargets::Units { ground_point, .. } => *ground_point,
+        _ => None,
+    };
     let mut go = spell_go(row, ammo, go_targets);
+    if selection.explicit_self && row.target_guid == row.caster_guid {
+        go.targets = codec::explicit_unit_targets(row.caster_guid);
+        if let Some(point) = dest {
+            go.targets = codec::with_destination(go.targets, point);
+        }
+    }
+    if let Some(point) = selection.minion {
+        go.targets = codec::with_destination(go.targets, point);
+    }
     if let Some(item) = cast_item {
         go.cast_item = Guid::new(item);
     }
@@ -1381,24 +1439,51 @@ mod tests {
     #[test]
     fn drawing_kit_hits_the_rune_even_when_the_unit_effect_targets_self() {
         let mut row = event();
-        row.spell_id = 12304;
-        row.target_guid = 0xf110_0000_0000_0001;
-        let packets = launch_messages(
-            &row,
-            None,
-            GoTargets::Units {
-                results: vec![(row.caster_guid, None)],
-                reflect_result: 0,
-                ground_point: None,
-            },
-            false,
-            Some(0x4000_0000_0000_0021),
-        );
-        let (_, go) = packets.last().unwrap();
-        let mut hit = vec![1];
-        hit.extend(row.target_guid.to_le_bytes());
-        hit.extend([0, 0, 8, 0xc1, 1, 0x10, 0xf1]);
-        assert!(go.body.ends_with(&hit));
+        for spell in [12304, 13484, 17432] {
+            row.spell_id = spell;
+            row.target_guid = 0xf110_0000_0000_0001;
+            let packets = launch_messages(
+                &row,
+                None,
+                GoTargets::Units {
+                    results: vec![(row.caster_guid, None)],
+                    reflect_result: 0,
+                    ground_point: None,
+                },
+                false,
+                Some(0x4000_0000_0000_0021),
+            );
+            let (_, go) = packets.last().unwrap();
+            let mut hit = vec![1];
+            hit.extend(row.target_guid.to_le_bytes());
+            hit.extend([0, 0, 8, 0xc1, 1, 0x10, 0xf1]);
+            assert!(go.body.ends_with(&hit));
+            assert!(packets[0].1.body.ends_with(&hit[10..]));
+        }
+    }
+
+    #[test]
+    fn explicit_self_keeps_the_unit_bit_on_both_packets() {
+        let row = event();
+        for explicit_self in [true, false] {
+            let packets = selected_launch(
+                &row,
+                None,
+                GoTargets::Unit,
+                false,
+                LaunchSelection {
+                    explicit_self,
+                    ..Default::default()
+                },
+            );
+            let suffix: &[u8] = if explicit_self {
+                &[2, 0, 1, 1]
+            } else {
+                &[0, 0]
+            };
+            assert!(packets.first().unwrap().1.body.ends_with(suffix));
+            assert!(packets.last().unwrap().1.body.ends_with(suffix));
+        }
     }
 
     #[test]

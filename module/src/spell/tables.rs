@@ -1911,6 +1911,8 @@ pub struct PendingCast {
     // Unix microseconds the cast began; zero for a cast in flight when the column was added.
     #[default(0i64)]
     pub began_at_micros: i64,
+    #[default(false)]
+    pub explicit_self: bool,
 }
 
 impl PendingCast {
@@ -1941,6 +1943,7 @@ impl PendingCast {
             cast_item_guid: request.cast_item.unwrap_or(0),
             cast_time_ms,
             began_at_micros: began_at.to_micros_since_unix_epoch(),
+            explicit_self: request.explicit_self,
         }
     }
 
@@ -1955,6 +1958,7 @@ impl PendingCast {
             spell_id: self.spell_id,
             level: self.level,
             target_guid: self.target_guid,
+            explicit_self: self.explicit_self,
             client_initiated: false,
             dest: self
                 .has_dest
