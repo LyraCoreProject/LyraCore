@@ -556,13 +556,7 @@ pub(super) fn route_to(
     use lyracore_shared::movement_path;
     let from = (mover.x, mover.y, mover.z);
     let clear = |a, b| crate::nav::route_segment_clear(ctx, mover.map_id, mover.instance_id, a, b);
-    // Navigation can be enabled on a map without tiles. PathInfo uses a
-    // shortcut there. A clear long line needs only the absolute endpoint,
-    // so it need not fit the offset or point budgets of a walking leg.
-    if (!crate::nav::nav_enabled(ctx)
-        || movement_path::distance(from, to) > movement_path::MAX_DISTANCE)
-        && clear(from, to)
-    {
+    if !crate::nav::point_path_available(ctx, mover.map_id, from.into(), to.into()) {
         return finish_route(from, to, vec![to], options);
     }
     let mut points = Vec::new();
