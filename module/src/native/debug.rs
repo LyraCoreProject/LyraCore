@@ -56,6 +56,10 @@ pub(crate) fn record_birth(
         })
         .map(|viewer| viewer.guid)
         .collect();
+    record_birth_for(ctx, guid, viewers);
+}
+
+pub(crate) fn record_birth_for(ctx: &ReducerContext, guid: u64, viewers: Vec<u64>) {
     let births = ctx.db.game_native_conformance_birth();
     births.guid().delete(guid);
     births.insert(NativeConformanceBirth {

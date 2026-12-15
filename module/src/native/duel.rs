@@ -168,7 +168,17 @@ fn participant(
                 return;
             };
             let create = flag.packet();
-            super::send_raw(ctx, connection, create.opcode, create.body, false);
+            let _packet_id =
+                super::send_raw_with_id(ctx, connection, create.opcode, create.body, false);
+            #[cfg(feature = "conformance_test_fixture")]
+            super::debug::note_create(
+                ctx,
+                _packet_id,
+                duel.flag_guid,
+                row.recipient_guid,
+                crate::aoi::GAME_OBJECT,
+                flag.field_value(codec::update_mask::idx::GAMEOBJECT_TYPE_ID) as u8,
+            );
             values(row.initiator_guid, Some(row.flag_guid), None);
             values(row.challenged_guid, Some(row.flag_guid), None);
             send(ServerOpcodeMessage::SMSG_DUEL_REQUESTED(Box::new(

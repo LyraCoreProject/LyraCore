@@ -52,16 +52,24 @@ mod tests {
             guid: 0xf110_2000_0000_0063,
             creator_guid: 0x1_0000_002a,
             template_entry: 21680,
+            type_id: 16,
             orientation: 1.0,
             ..Default::default()
         };
-        let fields = build_duel_flag(&flag, 72, 45).sent_fields();
+        let create = build_duel_flag(&flag, 72, 45);
+        assert_eq!(
+            create.packet().body[5],
+            3,
+            "a newly placed flag uses CREATE_OBJECT2"
+        );
+        let fields = create.sent_fields();
         for field in [
             (6, 42),
             (7, 1),
             (12, 0.5f32.sin().to_bits()),
             (13, 0.5f32.cos().to_bits()),
             (20, 72),
+            (21, 16),
             (22, 46),
         ] {
             assert!(fields.contains(&field), "{field:?}");
