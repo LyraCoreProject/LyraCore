@@ -236,3 +236,8 @@ rung = "unit"
 path = "conformance/tests/test_audit.py"
 function = "test_reconnect_flight_starts_with_fine_weather_in_both_zones"
 rung = "unit"
+
+[[tests]]
+path = "module/src/taxi.rs"
+function = "flight_master_checks_five_yards_between_model_edges"
+rung = "unit"

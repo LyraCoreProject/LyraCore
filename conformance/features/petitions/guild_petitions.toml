@@ -10,6 +10,9 @@ scenarios = ["guild_petitions"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/tests/native_conformance.rs", function = "guild_windows_require_a_nearby_vendor_out_of_combat", rung = "durable_module" },
+    { path = "module/tests/native_conformance.rs", function = "feign_death_blocks_guild_purchases_before_debit", rung = "durable_module" },
+    { path = "module/tests/native_conformance.rs", function = "only_buying_a_charter_needs_a_petitioner_who_also_designs_tabards", rung = "durable_module" },
     { path = "module/tests/conformance/tier1.rs", function = "guild_petitions_matches_its_golden_trace", rung = "durable_module" },
     { path = "module/src/items/guids.rs", function = "a_new_guild_charter_create_uses_the_ordinary_item_high_word", rung = "unit" },
     { path = "module/src/guild/petition.rs", function = "offer_target_reports_standing_even_without_a_charter", rung = "unit" },

@@ -285,7 +285,7 @@ fn squared_distance(a: (f32, f32, f32), b: (f32, f32, f32)) -> f32 {
 fn flight_master_gate(
     player: &WorldEntity,
     npc: &WorldEntity,
-    distance_sq: f32,
+    in_range: bool,
 ) -> Result<(), TaxiGateDenied> {
     if npc.dead || npc.health == 0 {
         return Err(TaxiGateDenied::FlightMasterDead);
@@ -302,7 +302,7 @@ fn flight_master_gate(
     if npc.map_id != player.map_id || npc.instance_id != player.instance_id {
         return Err(TaxiGateDenied::DifferentPartition);
     }
-    if distance_sq > crate::npc_interaction::INTERACTION_RANGE_SQ {
+    if !in_range {
         return Err(TaxiGateDenied::OutOfRange);
     }
     Ok(())
@@ -341,9 +341,7 @@ fn interacting_flight_master(
     if player.dead || player.health == 0 {
         return Err(TaxiGateDenied::PlayerDead);
     }
-    if crate::spell::is_action_blocked(ctx, player.guid)
-        || crate::spell::feigns_death(ctx, player.guid)
-    {
+    if crate::npc_interaction::player_blocked(ctx, player.guid) {
         return Err(TaxiGateDenied::PlayerLostControl);
     }
     let npc = ctx
@@ -352,7 +350,16 @@ fn interacting_flight_master(
         .guid()
         .find(npc_guid)
         .ok_or(TaxiGateDenied::FlightMasterMissing)?;
-    flight_master_gate(&player, &npc, crate::world::distance_sq(ctx, &player, &npc))?;
+    flight_master_gate(
+        &player,
+        &npc,
+        crate::npc_interaction::in_range(ctx, &player, &npc),
+    )?;
+    if crate::spell::charm::is_charmed(ctx, npc.guid)
+        || crate::npc_interaction::invisible_to_living(ctx, &npc)
+    {
+        return Err(TaxiGateDenied::NotInteractable);
+    }
     if crate::reputation::npc_refuses_service(ctx, &npc, &player) {
         return Err(TaxiGateDenied::Hostile);
     }
@@ -2067,10 +2074,6 @@ mod tests {
         player
     }
 
-    fn stored_distance_sq(player: &WorldEntity, npc: &WorldEntity) -> f32 {
-        crate::world::Position::stored(player).dist_sq(&crate::world::Position::stored(npc))
-    }
-
     fn flight_master_and_player(npc_x: f32) -> (WorldEntity, WorldEntity) {
         let player = crate::helpers::tests::entity(1, 0, 0, 32, 32);
         let mut npc = crate::helpers::tests::entity(2, 0, 0, 32, 32);
@@ -2158,17 +2161,17 @@ mod tests {
     }
 
     #[test]
-    fn a_flight_master_is_in_range_up_to_exactly_ten_yards() {
-        let (player, npc) = flight_master_and_player(10.0);
-        assert_eq!(
-            flight_master_gate(&player, &npc, stored_distance_sq(&player, &npc)),
-            Ok(())
-        );
-        let (player, npc) = flight_master_and_player(10.01);
-        assert_eq!(
-            flight_master_gate(&player, &npc, stored_distance_sq(&player, &npc)),
-            Err(TaxiGateDenied::OutOfRange)
-        );
+    fn flight_master_checks_five_yards_between_model_edges() {
+        let (player, npc) = flight_master_and_player(6.0);
+        let check = |radius| {
+            flight_master_gate(
+                &player,
+                &npc,
+                crate::npc_interaction::within_interaction_distance(36.0, radius, 0.25),
+            )
+        };
+        assert_eq!(check(0.76), Ok(()));
+        assert_eq!(check(0.75), Err(TaxiGateDenied::OutOfRange));
     }
 
     #[test]
@@ -2176,7 +2179,7 @@ mod tests {
         let (player, mut npc) = flight_master_and_player(1.0);
         npc.unit_flags = 0x0200_0000;
         assert_eq!(
-            flight_master_gate(&player, &npc, stored_distance_sq(&player, &npc)),
+            flight_master_gate(&player, &npc, true),
             Err(TaxiGateDenied::NotInteractable)
         );
     }
@@ -2186,7 +2189,7 @@ mod tests {
         let (player, mut npc) = flight_master_and_player(1.0);
         npc.unit_flags = lyracore_shared::constants::unit_flags::IN_COMBAT;
         assert_eq!(
-            flight_master_gate(&player, &npc, stored_distance_sq(&player, &npc)),
+            flight_master_gate(&player, &npc, true),
             Err(TaxiGateDenied::FlightMasterInCombat)
         );
     }

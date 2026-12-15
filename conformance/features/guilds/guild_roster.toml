@@ -9,6 +9,7 @@ required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["guild_roster"]
 prerequisites = []
 tests = [
+    { path = "module/tests/native_conformance.rs", function = "guild_note_errors_use_the_normalized_target_and_ignore_empty_names", rung = "durable_module" },
     { path = "module/tests/conformance/tier1.rs", function = "guild_roster_matches_its_golden_trace", rung = "durable_module" },
     { path = "module/tests/native_conformance.rs", function = "guild_queries_at_selection_return_the_unbought_emblem_or_a_command_error", rung = "durable_module" },
     { path = "module/src/native/guild.rs", function = "founding_roster_matches_the_ten_member_trace", rung = "unit" },

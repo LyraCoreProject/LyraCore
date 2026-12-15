@@ -47,7 +47,7 @@ tests = [
     { path = "importer/src/world_import_quests_tests.rs", function = "breadcrumbs_import_target_rules_without_a_giver_and_clear_unknown_targets", rung = "unit" },
     { path = "module/tests/conformance/quest_turn_in.rs", function = "an_untaken_repeatable_auto_complete_quest_is_turned_in_again_and_again", rung = "durable_module" },
     { path = "importer/src/world_import_quests_tests.rs", function = "disabled_quests_keep_details_only_for_selected_item_starters", rung = "unit" },
-    { path = "module/tests/conformance/quest_turn_in.rs", function = "the_living_neither_see_nor_talk_to_a_ghost_giver_and_hello_ends_feign_death", rung = "durable_module" },
+    { path = "module/tests/conformance/quest_turn_in.rs", function = "quest_greeting_refuses_feigning_players_and_ghost_givers", rung = "durable_module" },
 ]
 
 [vmangos]
