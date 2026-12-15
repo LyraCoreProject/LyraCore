@@ -775,19 +775,20 @@ pub(crate) fn apply_accept_trade(
     }
     // The reference keeps the accept on range, cap and tradeability refusals.
     let partner = crate::helpers::acting_entity_by_guid(ctx, partner_guid);
-    if let Err(denied) = player_interaction_gate(
-        &actor,
-        partner.as_ref(),
-        |unit| crate::world::position(ctx, unit),
-        |unit| crate::taxi::is_in_flight(ctx, unit.guid),
-        |_| false,
-        |_| false,
-    ) {
+    // HandleAcceptTradeOpcode checks the existing partner's distance. Death
+    // prevents a new invitation but does not break an existing trade.
+    let Some(partner) = partner.filter(WorldEntity::is_player) else {
         touch_session(ctx, session);
-        push_trade_event(ctx, actor.guid, gate_refusal_kind(denied), partner_guid);
+        push_trade_event(ctx, actor.guid, event_kind::NO_TARGET, partner_guid);
+        return Ok(());
+    };
+    if !crate::helpers::in_same_partition(&partner, actor.map_id, actor.instance_id)
+        || crate::world::distance_sq(ctx, &actor, &partner) > TRADE_DISTANCE * TRADE_DISTANCE
+    {
+        touch_session(ctx, session);
+        push_trade_event(ctx, actor.guid, event_kind::TARGET_TO_FAR, partner_guid);
         return Ok(());
     }
-    let partner = partner.expect("gate passed, partner present");
     for (side, offered, other) in [(&actor, mine, partner.guid), (&partner, theirs, actor.guid)] {
         if offered > side.money {
             if side.guid == session.initiator_guid {
