@@ -30,6 +30,7 @@ path = "module/src/native/aura.rs"
 function = "natural_channel_end_delays_only_the_visual_reset"
 rung = "unit"
 
+# GitHub run 49527891164 passed on e93d627f2.
 [[tests]]
 path = "module/tests/conformance/cast_rules.rs"
 function = "an_expired_channel_resets_after_one_second_unless_recast"
@@ -2415,19 +2416,8 @@ path = "module/tests/conformance/item_equip.rs"
 function = "crimson_snake_adds_the_minion_point_at_launch_and_logs_the_spawned_pet"
 rung = "durable_module"
 
+# GitHub run 49527891164 passed on e93d627f2.
 [[tests]]
 path = "module/tests/conformance/cast_rules.rs"
 function = "family_and_aura_target_refusals_leave_no_launch_or_aura"
 rung = "durable_module"
-
-[[known_gaps]]
-description = "Run 49524061464 accepted a ranged attack power attacker bonus on the caster. Verify the friendly refusal and the following mana leech refusal in family_and_aura_target_refusals_leave_no_launch_or_aura."
-path = "module/src/spell/cast/rules.rs"
-symbol = "aura_target"
-evidence = "vmangos d9173eca Spell.cpp:6394-6416, Unit.cpp:4434-4437 and Object.cpp:3608-3612"
-
-[[known_gaps]]
-description = "Run 49524061464 stopped before proving the one-second natural channel reset and its cancellation on recast. Verify an_expired_channel_resets_after_one_second_unless_recast with bounded scheduler steps."
-path = "module/src/native/aura.rs"
-symbol = "finish_channel"
-evidence = "vmangos d9173eca Spell.cpp:4804-4824,8341-8357 and Unit.cpp:10747-10754"
