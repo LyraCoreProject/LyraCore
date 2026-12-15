@@ -1285,6 +1285,33 @@ fn run_trade_commit(
     }
 }
 
+// Player::SetPosition uses INTERACTION_DISTANCE, shorter than the invitation range.
+pub(crate) fn check_trade_distance(ctx: &ReducerContext, mover: &WorldEntity) {
+    if ctx.db.game_trade_session().count() == 0 {
+        return;
+    }
+    let Some(session) = session_involving(ctx, mover.guid) else {
+        return;
+    };
+    let other = if mover.guid == session.initiator_guid {
+        session.target_guid
+    } else {
+        session.initiator_guid
+    };
+    let nearby = ctx
+        .db
+        .game_world_entity()
+        .guid()
+        .find(other)
+        .is_some_and(|partner| {
+            crate::helpers::in_same_partition(&partner, mover.map_id, mover.instance_id)
+                && crate::npc_interaction::in_range(ctx, mover, &partner)
+        });
+    if !nearby {
+        cancel_trade_for(ctx, mover.guid);
+    }
+}
+
 pub(crate) fn cancel_trade_for(ctx: &ReducerContext, guid: u64) {
     cancel_trade_with_status(ctx, guid, event_kind::TRADE_CANCELED);
 }
