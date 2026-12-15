@@ -361,8 +361,8 @@ fn secondary_creation_keeps_the_property_and_stores_at_most_one_stack() {
     shard.assert_call("debug_grant_item", &["1", ITEM, "15"]);
     let inventory = || {
         shard.query_rows(
-        "SELECT guid,stack_count,random_property_id FROM game_item_instance WHERE owner_guid = 1",
-    )
+            "SELECT guid,stack_count,random_property_id FROM game_item_instance WHERE owner_guid = 1",
+        )
     };
     let before = inventory();
     assert_eq!(before.len(), 15);
