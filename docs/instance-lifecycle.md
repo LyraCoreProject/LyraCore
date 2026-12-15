@@ -96,8 +96,13 @@ dormant at instance zero. A battleground Instance copies every GameObject of its
 type; see [Battlegrounds](#battlegrounds).
 
 Dungeon exits and graveyard release use imported Area Trigger, area, and graveyard metadata.
-Missing exit metadata sends a reaped-instance login to the Character's home. The small fixture keeps
-its Deadmines bootstrap fallback. A run admits players up to its map's imported `player_limit`, as
+On login, the saved run must still match the Character's personal binding or, if none exists,
+the current Group's binding. This also covers a member removed while offline. A stale save uses
+the exit to the map's ghost entrance continent. Naxxramas has a fixed exit in the Eastern
+Plaguelands. Without an exit, the server tries the entrance and then the Character's home.
+The small fixture keeps its Deadmines bootstrap fallback.
+
+A run admits players up to its map's imported `player_limit`, as
 vmangos `DungeonMap::CanEnter` does; GMs enter a full run and do not count. A refused entry gets
 `SMSG_TRANSFER_ABORTED` with `TRANSFER_ABORT_MAX_PLAYERS`. Group size does not limit entry. A map
 whose imported `game_map.map_type` is 2 (raid) admits only a member of a Raid or a GM.
