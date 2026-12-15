@@ -446,26 +446,24 @@ fn vendor_purchases_acknowledge_the_offer_before_the_npc_receipt() {
     }
 }
 
+fn fields(packets: Vec<NativePacket>, guid: u64) -> std::collections::BTreeMap<u16, u32> {
+    let mut fields = std::collections::BTreeMap::new();
+    for packet in packets {
+        let Some(opcode) = packet.opcode else {
+            continue;
+        };
+        for update in properties::updates(opcode, &packet.body).unwrap() {
+            if update.guid == guid {
+                fields.extend(update.fields);
+            }
+        }
+    }
+    fields
+}
+
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn quest_slots_survive_reconnect_and_reuse_only_the_abandoned_slot() {
-    use std::collections::BTreeMap;
-
-    fn fields(packets: Vec<NativePacket>, guid: u64) -> BTreeMap<u16, u32> {
-        let mut fields = BTreeMap::new();
-        for packet in packets {
-            let Some(opcode) = packet.opcode else {
-                continue;
-            };
-            for update in properties::updates(opcode, &packet.body).unwrap() {
-                if update.guid == guid {
-                    fields.extend(update.fields);
-                }
-            }
-        }
-        fields
-    }
-
     let (shard, guid, _) = fixture("quest-slot-reconnect");
     // Disconnect must put the Character offline before we advance the virtual clock.
     shard.assert_call(
@@ -1654,6 +1652,60 @@ fn spawn_wolf(shard: &Standalone, subject: u64, offset: &str) -> u64 {
     ))[0]["guid"]
         .parse()
         .unwrap()
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn agility_changes_and_expiry_send_the_stat_and_its_armor_together() {
+    use lyracore_shared::spell::taxonomy::{
+        A_MOD_STAT, A_MOD_STAT_PCT, P_STAT_ID, STAT_AGI, T_SELF,
+    };
+    let (shard, subject, mut own) = relay_fixture("agility-armor");
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET agility = 80 WHERE guid = {subject}"
+    ));
+    for (id, kind, points, expected) in [
+        (8117u32, A_MOD_STAT, 13, 93u32),
+        (5_146_901, A_MOD_STAT_PCT, 25, 100),
+        (5_146_902, A_MOD_STAT, -10, 70),
+    ] {
+        shard.insert_row(
+            "game_spell",
+            &[
+                ("spell_id", &id),
+                ("name", &"Agility"),
+                ("duration_ms", &1000),
+                ("gcd_ms", &0),
+            ],
+        );
+        shard.insert_row(
+            "game_spell_effect",
+            &[
+                ("id", &(u64::from(id) * 4)),
+                ("spell_id", &id),
+                ("kind", &kind),
+                ("target", &T_SELF),
+                ("base_points", &points),
+                ("p_0", &STAT_AGI),
+                ("p_0_kind", &P_STAT_ID),
+            ],
+        );
+        let applied = fields(force_cast(&mut own, subject, id), subject);
+        let mut expired = std::collections::BTreeMap::new();
+        for _ in 0..21 {
+            expired.extend(fields(
+                relay_call(&mut own, "debug_advance_virtual_clock", json!([50_000])),
+                subject,
+            ));
+        }
+        assert_eq!(applied.get(&151), Some(&expected), "spell {id}");
+        assert_eq!(expired.get(&151), Some(&80), "spell {id}");
+        assert_eq!(
+            applied[&155] + 160,
+            expired[&155] + 2 * expected,
+            "spell {id}"
+        );
+    }
 }
 
 #[test]

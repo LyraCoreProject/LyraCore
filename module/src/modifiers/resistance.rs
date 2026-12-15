@@ -85,12 +85,10 @@ enum EntityArmor {
 }
 
 impl EntityArmor {
-    fn of(ctx: &ReducerContext, unit: &WorldEntity, school_mask: u8) -> Self {
+    fn of(unit: &WorldEntity, school_mask: u8, stat: impl Fn(u8) -> u32) -> Self {
         match (school_mask == RESIST_ARMOR, unit.is_player()) {
             (false, _) => Self::None,
-            (true, true) => Self::AgilityArmor(
-                super::effective_stat(ctx, unit, STAT_AGI).saturating_mul(AGILITY_ARMOR),
-            ),
+            (true, true) => Self::AgilityArmor(stat(STAT_AGI).saturating_mul(AGILITY_ARMOR)),
             (true, false) => {
                 let factor = if crate::creatures::pet_power::is_character_pet(unit) {
                     crate::creatures::pet_agility_armor(unit)
@@ -99,7 +97,7 @@ impl EntityArmor {
                 };
                 Self::CreatureArmor {
                     create: unit.armor,
-                    agility: super::effective_stat(ctx, unit, STAT_AGI).saturating_mul(factor),
+                    agility: stat(STAT_AGI).saturating_mul(factor),
                 }
             }
         }
@@ -241,7 +239,9 @@ fn creature_resistance(
 
 /// The signed school value used before spell penetration.
 pub(crate) fn resistance_bonus(ctx: &ReducerContext, unit: &WorldEntity, school_mask: u8) -> i32 {
-    resistance_with(ctx, unit, school_mask, aura_amounts(ctx, unit.guid))
+    resistance_with(ctx, unit, school_mask, aura_amounts(ctx, unit.guid), |id| {
+        super::effective_stat(ctx, unit, id)
+    })
 }
 
 /// Whether a change to `changed` moves the resistance a Character shows: a resistance Aura, an
@@ -274,6 +274,7 @@ fn resistance_with(
     unit: &WorldEntity,
     school_mask: u8,
     auras: impl IntoIterator<Item = AuraAmount>,
+    stat: impl Fn(u8) -> u32,
 ) -> i32 {
     if !unit.is_player() && school_mask != RESIST_ARMOR {
         if let Some(value) = scripted_resistance(ctx, unit.guid, school_mask) {
@@ -284,14 +285,14 @@ fn resistance_with(
     }
     let mut terms = unit_gear_terms(ctx, unit.guid, school_mask).with_auras(school_mask, auras);
     if terms.intellect_pct != 0 && school_mask == RESIST_ARMOR && unit.is_player() {
-        terms.intellect = super::effective_stat(ctx, unit, STAT_INT);
+        terms.intellect = stat(STAT_INT);
     }
-    terms.resolve_school(school_mask, EntityArmor::of(ctx, unit, school_mask))
+    terms.resolve_school(school_mask, EntityArmor::of(unit, school_mask, stat))
 }
 
 /// The resistance fields of a Character holding `auras`: each school's total, and the green buff
 /// and red malus that vmangos `ApplyResistanceBuffModsMod` records from the Auras. An intellect
-/// share of armor reads the unit's current intellect.
+/// share of armor and the agility contribution must use the same snapshot as the resistance auras.
 pub(crate) fn resistance_values(
     ctx: &ReducerContext,
     unit: &WorldEntity,
@@ -303,7 +304,10 @@ pub(crate) fn resistance_values(
     let mut values = lyracore_protocol::codec::ResistanceValues::default();
     for (index, school_mask) in SCHOOL_BITS.into_iter().enumerate() {
         values.total[index] =
-            resistance_with(ctx, unit, school_mask, in_order.iter().copied()).max(0) as u32;
+            resistance_with(ctx, unit, school_mask, in_order.iter().copied(), |id| {
+                super::stats::stat_with_auras(ctx, unit, id, in_order.iter().copied())
+            })
+            .max(0) as u32;
         let gear = unit_gear_terms(ctx, unit.guid, school_mask);
         (values.buff[index], values.malus[index]) =
             recorded_changes(&in_order, school_mask, |held| {

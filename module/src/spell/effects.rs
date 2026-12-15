@@ -179,7 +179,9 @@ fn write_sheet(ctx: &ReducerContext, unit_guid: u64) {
     let (ranged_dmg_min, ranged_dmg_max) = (ranged_dmg_min as u32, ranged_dmg_max as u32);
     let (dodge_pct, parry_pct, block_pct) = crate::combat::sheet_avoidance(ctx, &e, eff_agi);
     let mut tracking = [0u32; 2];
+    let mut scaled = false;
     for aura in super::auras_on(ctx, unit_guid) {
+        scaled |= aura.eff_kind == lyracore_shared::spell::taxonomy::A_MOD_STAT_PCT;
         if aura.eff_kind == super::A_FLAG
             && matches!(aura.eff_p1, 44 | 45)
             && (1..=32).contains(&aura.eff_p0)
@@ -187,13 +189,23 @@ fn write_sheet(ctx: &ReducerContext, unit_guid: u64) {
             tracking[(aura.eff_p1 - 44) as usize] |= 1u32 << (aura.eff_p0 - 1);
         }
     }
+    let scaled_stats = scaled.then(|| {
+        use lyracore_shared::spell::taxonomy::{STAT_INT, STAT_STA};
+        crate::world::ScaledStats {
+            strength: eff_str,
+            agility: eff_agi,
+            stamina: crate::modifiers::effective_stat(ctx, &e, STAT_STA),
+            intellect: crate::modifiers::effective_stat(ctx, &e, STAT_INT),
+        }
+    });
     let [track_creatures, track_resources] = tracking;
     let crit_bp = crate::combat::effective_crit_bp(ctx, &e);
     let ranged_crit_bp = crate::combat::effective_ranged_crit_bp(ctx, &e);
     let swing_times = crate::combat::visible_swing_times(ctx, &e);
     let ranged_swing_time = crate::combat::visible_ranged_swing_time(ctx, &e);
 
-    if str_bonus == e.sheet_str_bonus
+    if scaled_stats == e.sheet_scaled_stats
+        && str_bonus == e.sheet_str_bonus
         && agi_bonus == e.sheet_agi_bonus
         && sta_bonus == e.sheet_sta_bonus
         && int_bonus == e.sheet_int_bonus
@@ -225,6 +237,7 @@ fn write_sheet(ctx: &ReducerContext, unit_guid: u64) {
     {
         return;
     }
+    e.sheet_scaled_stats = scaled_stats;
     e.sheet_str_bonus = str_bonus;
     e.sheet_agi_bonus = agi_bonus;
     e.sheet_sta_bonus = sta_bonus;

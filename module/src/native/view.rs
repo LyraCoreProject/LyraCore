@@ -572,16 +572,20 @@ pub(super) fn base_health(ctx: &ReducerContext, unit: &WorldEntity) -> u32 {
 }
 
 pub(super) fn sheet_stats(e: &WorldEntity) -> codec::SheetStatsValues {
-    // Strength, agility, stamina and intellect are base values; spirit is already effective.
+    let total = |base: u32, bonus: i32| base.saturating_add_signed(bonus);
+    let stats = e
+        .sheet_scaled_stats
+        .unwrap_or_else(|| crate::world::ScaledStats {
+            strength: total(e.strength, e.sheet_str_bonus),
+            agility: total(e.agility, e.sheet_agi_bonus),
+            stamina: total(e.stamina, e.sheet_sta_bonus),
+            intellect: total(e.intellect, e.sheet_int_bonus),
+        });
     codec::SheetStatsValues {
-        strength: (i64::from(e.strength) + i64::from(e.sheet_str_bonus))
-            .clamp(0, i64::from(i32::MAX)) as u32,
-        agility: (i64::from(e.agility) + i64::from(e.sheet_agi_bonus)).clamp(0, i64::from(i32::MAX))
-            as u32,
-        stamina: (i64::from(e.stamina) + i64::from(e.sheet_sta_bonus)).clamp(0, i64::from(i32::MAX))
-            as u32,
-        intellect: (i64::from(e.intellect) + i64::from(e.sheet_int_bonus))
-            .clamp(0, i64::from(i32::MAX)) as u32,
+        strength: stats.strength.min(i32::MAX as u32),
+        agility: stats.agility.min(i32::MAX as u32),
+        stamina: stats.stamina.min(i32::MAX as u32),
+        intellect: stats.intellect.min(i32::MAX as u32),
         spirit: e.spirit,
         str_bonus: e.sheet_str_bonus,
         agi_bonus: e.sheet_agi_bonus,
