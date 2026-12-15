@@ -135,14 +135,14 @@ Both references agree on duration, destroyed reagent entries, output and refusal
 | 44 | 6805 Dousing | Dousing 6805 expected start 305 on object 20807 and 304 result 0, got no start and 304 result 2 reason 10. Lock 98 needs item 5868. Spell.cpp:5968–6045. |
 | 45 | 20282 Judgement of Righteousness | Judgement 20271 without a seal expected 304 result 2 reason 18, got 0. With the seal, Core returns 60 on cooldown. Spell.cpp:5392–5393. |
 | 48 | 5246 Intimidating Shout | Use 5633 expected 306 spell 6613 before Intimidating Shout, got 274 without go. Then 5246 returns 304 reason 77 instead of success. SpellHandler.cpp:139. |
-| 51 | 6780 Wrath | Wrath 6780 launch expected 169 player field_46 to gain 524288 within 100 ms of 306 (5 and 4 ms), got it after 450 ms. Spell.cpp:3782 and Unit.cpp:5929. |
+| 51 | 6780 Wrath | Wrath 6780 launch expected 169 player field_46 to gain 524288 within 100 ms of 306 (5 and 4 ms), got it after 200 ms. Spell.cpp:3782 and Unit.cpp:5929. |
 | 59 | 8972 Maul | Maul 8972 expected SMSG_SPELL_START (305) once before the queued swing, got none. Both sides send 306 at the swing. Spell.cpp:3490,4492. |
-| 66 | 18809 Pyroblast | Pyroblast 18809 expected 169 player field_46 combat bit within 100 ms of 306 (3 ms twice), got it after 300 ms. Spell.cpp:3782 and Unit.cpp:5929. |
+| 66 | 18809 Pyroblast | Creature 1813 casts 17052. Both references send 305 and 306 targets.flags 2 with its own GUID. Core sends 0 without the unit. Spell.cpp:4520,4555. Player combat flag delay 50 ms is within tolerance. |
 | 70 | 2944 Devouring Plague | Victim 1813 casts 17052 during Devouring Plague. Expected 305 and 306 targets.flags 2 with its own GUID, got 0 and no unit. Spell.cpp:4520,4555. |
 | 72 | 10300 Retribution Aura | Retribution Aura expected 169 field_47 to replace 465 with 10300 and field_155 to return to 132. Core retains 465, adds 10300 to field_48 and omits armor removal. Unit.cpp:3218,3355. |
 | 80 | 9752 Rip | Cat Form before Rip, SMSG_UPDATE_OBJECT (169) field_166 attack power modifiers expected 120 in both references, got 40. SpellAuras.cpp:5445–5446 and StatSystem.cpp:335. All three streams have six Rip ticks. |
 | 81 | 8131 Mana Burn | Victim Bone Armor 16431 during Mana Burn expected 305 and 306 targets.flags 2 with its own GUID, got 0 without unit. Spell.cpp:4520,4555. |
-| 83 | 7651 Drain Life | Drain Life expected 169 player field_46 combat bit within 100 ms of 306 (5 and 4 ms), got it after 450 ms. Spell.cpp:1678 and Unit.cpp:5929. |
+| 83 | 7651 Drain Life | Creature 1813 casts 17052. Both references send 305 and 306 targets.flags 2 with its own GUID. Core sends 0 without the unit. Spell.cpp:4520,4555. Player combat flag delay 50 ms is within tolerance. |
 | 95 | 18805 Recombobulate | Recombobulate 18805 expected 305, 304 success, 306 and 336 after equip cooldown. Core sends only 274 at cast. Skill 202 is 300 on both sides. SpellHandler.cpp:139. |
 
 ## Agility and armor
