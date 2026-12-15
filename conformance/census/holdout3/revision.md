@@ -1,0 +1,5 @@
+# Designated revision before Core observations
+
+The third quest sample uses COMBINED18 at `dda26dcc6ff354a39361929d909a061c19095f2c`. No earlier build received a hidden opening or action. The isolated World verification and scored sessions use one release binary throughout. Its SHA-256 is `ee4a646e973850f0dbf5c1420a57c36ae2d75f59ea83c644950fd4171eeb0164`. The GitHub build used no default features and enabled debug_reducers, package_test_fixture and conformance_test_fixture. It received only published source. The separately built Argus binary has a different digest and is outside this run.
+
+The shared JSONL was exported at `74b926179176086c62e9448385d4125e492641f8`. The importer and dependency manifest are unchanged. Rebind from that export, then verify against the complete World loaded by the designated revision's own importer and the selected binary. Retain the original pack hashes before corrections. The earlier rehearsal on COMBINED16 exposed incomplete secondary rows for spells and items added by dependency expansion. Repeat the linked-row selection after expansion and check multiplicities before admitting input.
