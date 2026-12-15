@@ -539,3 +539,35 @@ fn go_of(events: &TableSubscription, spell_id: u32) -> Option<SqlRow> {
 fn swings(events: &TableSubscription) -> usize {
     event_rows(events, "game_combat_event_live").len()
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_on_hit_spell_starts_the_item_category_once_without_blocking_another_proc() {
+    let mut s = Standalone::start("on-hit-recovery");
+    let wolf = stage(&mut s);
+    s.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
+    stage_sinister_strike(&s);
+    s.assert_sql(&format!(
+        "UPDATE game_spell SET category = 21, category_cooldown_ms = 10000 WHERE spell_id = {THUNDERFURY_PROC}"
+    ));
+    s.assert_sql(&format!(
+        "UPDATE game_item_template SET spellcategory_1 = 49 WHERE entry = {FIXTURE_BLADE}"
+    ));
+    let events = subscribe_with_fence(&s, &[CAST_EVENTS]);
+    for _ in 0..2 {
+        s.assert_call(
+            "debug_cast_at",
+            &["1", &SINISTER_STRIKE.to_string(), &wolf.to_string()],
+        );
+        s.assert_call("debug_advance_roll_batch", &["5"]);
+    }
+    fence_subscription(&s, &events);
+    assert_eq!(gos_of(&events, THUNDERFURY_PROC), 2);
+    let timers = s.query_rows(&format!(
+        "SELECT item_id,category,category_ready_micros FROM game_spell_cd WHERE caster_guid = 1 AND spell_id = {THUNDERFURY_PROC}"
+    ));
+    assert_eq!(timers.len(), 1);
+    assert_eq!(timers[0]["item_id"], FIXTURE_BLADE.to_string());
+    assert_eq!(timers[0]["category"], "49");
+    assert_eq!(timers[0]["category_ready_micros"], "1800000010000000");
+}

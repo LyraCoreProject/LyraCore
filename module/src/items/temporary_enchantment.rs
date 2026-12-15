@@ -220,6 +220,10 @@ pub(crate) fn spend_charge(ctx: &ReducerContext, item_guid: u64) {
         _ => {
             row.charges -= 1;
             spend_one_of_several(ctx, row);
+            if let Some(item) = ctx.db.game_item_instance().guid().find(item_guid) {
+                crate::native::inventory::temporary_enchantment_changed(ctx, &item);
+            }
+            return;
         }
     }
     if let Some(item) = ctx.db.game_item_instance().guid().find(item_guid) {

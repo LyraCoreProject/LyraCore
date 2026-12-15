@@ -6,7 +6,7 @@ use crate::spell::proc::{DAMAGE_CLASS_MELEE, DAMAGE_CLASS_RANGED};
 use crate::spell::tables::GCD_CATEGORY_GLOBAL;
 use crate::{
     game_global_cooldown, game_item_template, game_spell, game_spell_cd, game_world_entity, Aura,
-    GlobalCooldown, ItemInstance, Spell, SpellCd, WorldEntity,
+    GlobalCooldown, Spell, SpellCd, WorldEntity,
 };
 
 const SPELLMOD_COOLDOWN: i32 = 11;
@@ -121,6 +121,10 @@ impl Recovery {
             return;
         };
         self.item_id = entry;
+        let category = crate::items::equip::use_category(&template, spell_id);
+        if category != 0 {
+            self.category = category;
+        }
         if let Some(query) = ctx.db.game_item_query().entry().find(entry) {
             if let Some(ms) = query
                 .cooldowns
@@ -262,12 +266,31 @@ fn send_event(ctx: &ReducerContext, caster: u64, spell: &Spell, category: u32) {
     crate::native::spell::cooldown_event(ctx, caster, spell.spell_id);
 }
 
+// Spell::SendSpellCooldown also runs for triggered casts. Player::AddCooldown
+// leaves a running timer untouched even though the trigger bypasses CheckCast.
+pub(super) fn triggered_item(
+    ctx: &ReducerContext,
+    caster: &WorldEntity,
+    spell: &Spell,
+    entry: u32,
+) {
+    if !caster.is_player() || spell.attributes & crate::spell::SPELL_ATTR_PASSIVE != 0 {
+        return;
+    }
+    let timer = recovery(ctx, caster, spell, None, Some(entry));
+    if (timer.on_event || timer.own != 0 || timer.shared != 0)
+        && crate::items::equip::spell_ready(ctx, caster.guid, spell.spell_id, 0)
+    {
+        timer.start(ctx, caster.guid, spell.spell_id);
+    }
+}
+
 pub(super) fn recovery(
     ctx: &ReducerContext,
     caster: &WorldEntity,
     spell: &Spell,
     category: Option<u32>,
-    source: Option<&ItemInstance>,
+    source: Option<u32>,
 ) -> Recovery {
     if !caster.is_player() {
         if let Some(own) = crate::creatures::pet_spell::slot_recovery(ctx, caster, spell.spell_id) {
@@ -287,7 +310,7 @@ pub(super) fn recovery(
     }
     let mut recovery = Recovery::for_spell(spell);
     if let Some(item) = source {
-        recovery.apply_item(ctx, item.entry, spell.spell_id);
+        recovery.apply_item(ctx, item, spell.spell_id);
     }
     if let Some(category) = category.filter(|&category| category != 0) {
         recovery.category = category;
@@ -390,11 +413,6 @@ fn start_event_recovery(
         timer.apply_item(ctx, held.item_id, spell.spell_id);
         if held.category != 0 {
             timer.category = held.category;
-        } else if let Some(tmpl) = ctx.db.game_item_template().entry().find(held.item_id) {
-            let item_category = crate::items::equip::use_category(&tmpl, spell.spell_id);
-            if item_category != 0 {
-                timer.category = item_category;
-            }
         }
     }
     let category = timer.category;
