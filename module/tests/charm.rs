@@ -1924,3 +1924,41 @@ fn ffa_hostility_uses_the_charmers_flag_instead_of_the_charmed_players() {
     );
     priest.force_cast(fighter, CLAW, rival);
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn warlock_demon_charm_replays_pet_identity_and_clears_the_number() {
+    let mut warlock = charmer("charm-demon-fields");
+    let demon = warlock.boar(5, CHARM_LEVEL_CAP);
+    warlock.shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET unit_bytes_0 = 2305 WHERE guid = {}",
+        warlock.guid
+    ));
+    warlock.shard.assert_sql(&format!(
+        "UPDATE game_creature_template SET creature_type = 3 WHERE entry = {TEST_TAME_BOAR_ENTRY}"
+    ));
+    warlock.shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET unit_bytes_0 = 0 WHERE guid = {demon}"
+    ));
+    warlock.settled();
+    warlock.cast(CHARM, demon);
+    let connection = warlock.connection.connection_id();
+    let fields = |packets: &[NativePacket]| {
+        object_updates(packets, connection, demon)
+            .into_iter()
+            .filter(|(kind, _)| *kind == VALUES)
+            .flat_map(|(_, values)| values)
+            .collect::<BTreeMap<_, _>>()
+    };
+    let shown = fields(&warlock.settled());
+    assert_eq!(shown["field_36"] & 0xff00, 8 << 8);
+    assert_ne!(shown["field_139"], 0);
+    assert_ne!(shown["field_140"], 0);
+    let (_, mut viewer) = enter_viewer_beside(&warlock.shard, "Watcher", warlock.guid);
+    let created = creates(&mut viewer, &[demon]);
+    for key in ["field_139", "field_140"] {
+        assert_eq!(created[0][key], shown[key]);
+    }
+    warlock.end_aura(demon, CHARM);
+    assert_eq!(fields(&warlock.settled())["field_139"], 0);
+}

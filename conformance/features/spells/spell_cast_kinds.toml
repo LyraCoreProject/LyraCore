@@ -5,25 +5,7 @@ scope = "Cheat Death checks the health crossing on each damaging tick. Direct ma
 requests = []
 replies = []
 dependencies = []
-known_gaps = [
-  { description = "Confusion and unsuppressed fear are absent from UNIT_FIELD_FLAGS.", path = "module/src/native/aura.rs", symbol = "relay", evidence = "vmangos d9173eca Unit.cpp:9125-9147 compared with ecee6be98 native/view.rs and native/aura.rs" },
-  { description = "Stuns omit the visible stun bit and target suppression.", path = "module/src/native/aura.rs", symbol = "relay", evidence = "vmangos d9173eca SpellAuras.cpp:3568-3569,3620-3624 compared with ecee6be98 native/view.rs and native/aura.rs" },
-  { description = "Disarm omits the disarmed flag.", path = "module/src/native/aura.rs", symbol = "relay", evidence = "vmangos d9173eca SpellAuras.cpp:3526-3541 compared with ecee6be98 native/view.rs and native/aura.rs" },
-  { description = "Pacify, silence and their combined aura omit their unit flags.", path = "module/src/native/aura.rs", symbol = "relay", evidence = "vmangos d9173eca SpellAuras.cpp:3869-3883,5625-5636 compared with ecee6be98 native/view.rs and native/aura.rs" },
-  { description = "Unattackable and positive purging school immunity omit their unit flags.", path = "module/src/native/aura.rs", symbol = "relay", evidence = "vmangos d9173eca SpellAuras.cpp:4124-4154,5696 compared with ecee6be98 native/view.rs and native/aura.rs" },
-  { description = "Stealth, invisibility and Detect Amore omit visibility bytes and honor writes erase the flags.", path = "module/src/native/aura.rs", symbol = "relay", evidence = "vmangos d9173eca SpellAuras.cpp:3656-3750,3789 compared with ecee6be98 native/view.rs and native/aura.rs" },
-  { description = "Ghost aura fields depend on spirit release instead of the active aura.", path = "module/src/native/aura.rs", symbol = "relay", evidence = "vmangos d9173eca SpellAuras.cpp:5646-5654 compared with ecee6be98 native/view.rs and native/aura.rs" },
-  { description = "Stalked lacks caster-specific dynamic tracking and Empathy lacks special info.", path = "module/src/native/aura.rs", symbol = "relay", evidence = "vmangos d9173eca SpellAuras.cpp:4222-4226,5603 and Object.cpp:774-778 compared with ecee6be98 native/view.rs and native/aura.rs" },
-  { description = "Feign death lacks the dead appearance and player CREATE omits dynamic flags.", path = "module/src/native/aura.rs", symbol = "relay", evidence = "vmangos d9173eca Unit.cpp:9263-9274 compared with ecee6be98 native/view.rs and native/aura.rs" },
-  { description = "Cast speed changes reach CREATE only.", path = "module/src/native/aura.rs", symbol = "relay", evidence = "vmangos d9173eca SpellAuras.cpp:5089 and Unit.cpp:9729 compared with ecee6be98 native/view.rs and native/aura.rs" },
-  { description = "Scale auras do not project their percentage over model scale.", path = "module/src/native/aura.rs", symbol = "relay", evidence = "vmangos d9173eca SpellAuras.cpp:2950 compared with ecee6be98 native/view.rs and native/aura.rs" },
-  { description = "Frost stuns, frost roots and seals lack their aura state bits.", path = "module/src/native/aura.rs", symbol = "relay", evidence = "vmangos d9173eca SpellAuras.cpp:3565,3807,6817,6899 compared with ecee6be98 native/view.rs and native/aura.rs" },
-  { description = "Spell-created objects lack GAMEOBJECT_LEVEL outside duel flags.", path = "module/src/native/visibility.rs", symbol = "read", evidence = "vmangos d9173eca SpellEffects.cpp:5206,5774 compared with ecee6be98" },
-  { description = "Warlock demon charm omits the pet number, cache timestamp and zero-class fallback.", path = "module/src/native/charm.rs", symbol = "landed", evidence = "vmangos d9173eca SpellAuras.cpp:3287-3300,3362 compared with ecee6be98" },
-  { description = "Untrackable omits the public visibility bit.", path = "module/src/native/aura.rs", symbol = "relay", evidence = "vmangos d9173eca SpellAuras.cpp:5620-5622 compared with ecee6be98" },
-  { description = "Detect Magic omits AURAS_VISIBLE.", path = "module/src/native/aura.rs", symbol = "relay", evidence = "vmangos d9173eca SpellAuras.cpp:4583 compared with ecee6be98" },
-  { description = "Empathy grants raw health but omits its caster-only damage and resistance fields.", path = "module/src/native/health.rs", symbol = "raw_viewers", evidence = "vmangos d9173eca SpellAuras.cpp:5603-5612, Object.cpp:1065-1067, Player.cpp:2575-2579 and UpdateFields.h:79-82,99 compared with ecee6be98" },
-]
+known_gaps = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = [
   "block_both_strikes",
@@ -2701,4 +2683,134 @@ rung = "codec"
 [[tests]]
 path = "module/tests/conformance/tracking.rs"
 function = "selected_tracking_reuses_the_slot_and_follows_relogin_cancellation_and_death"
+rung = "durable_module"
+
+[[tests]]
+path = "module/src/native/aura/fields.rs"
+function = "fear_suppression_leaves_confusion_and_totems_show_neither"
+rung = "unit"
+
+[[tests]]
+path = "module/src/native/aura/fields.rs"
+function = "stun_ignores_taxi_and_preserves_logout_stun_on_removal"
+rung = "unit"
+
+[[tests]]
+path = "module/src/native/aura/fields.rs"
+function = "disarm_uses_the_dedicated_kind_and_clears_only_after_the_last_row"
+rung = "unit"
+
+[[tests]]
+path = "module/src/native/aura/fields.rs"
+function = "pacify_silence_and_combined_controls_share_bits"
+rung = "unit"
+
+[[tests]]
+path = "module/src/native/aura/fields.rs"
+function = "only_purging_school_immunity_adds_immune_beside_unattackable"
+rung = "unit"
+
+[[tests]]
+path = "module/src/native/aura/fields.rs"
+function = "stealth_creep_is_public_while_glow_and_amore_share_the_private_byte"
+rung = "unit"
+
+[[tests]]
+path = "module/src/native/aura/fields.rs"
+function = "detect_magic_sets_auras_visible_without_touching_visibility_bytes"
+rung = "unit"
+
+[[tests]]
+path = "module/src/native/aura/fields.rs"
+function = "untrackable_and_creep_clear_independently"
+rung = "unit"
+
+[[tests]]
+path = "module/src/native/aura/fields.rs"
+function = "ghost_removal_keeps_form_and_stand_state"
+rung = "unit"
+
+[[tests]]
+path = "module/src/native/aura/fields.rs"
+function = "stalked_is_caster_only_and_empathy_shows_special_info"
+rung = "unit"
+
+[[tests]]
+path = "module/src/native/aura/fields.rs"
+function = "resisted_feign_also_shows_dead_until_removal"
+rung = "unit"
+
+[[tests]]
+path = "module/src/native/aura/fields.rs"
+function = "cast_speed_delta_restores_one_after_haste"
+rung = "unit"
+
+[[tests]]
+path = "module/src/native/aura/fields.rs"
+function = "scale_multiplies_the_current_model_and_clears_to_its_base"
+rung = "unit"
+
+[[tests]]
+path = "module/src/native/aura/fields.rs"
+function = "frost_stuns_and_roots_share_frozen_beside_judgement"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/charm/mod.rs"
+function = "demon_charm_supplies_a_class_and_a_distinct_name_cache_key"
+rung = "unit"
+
+[[tests]]
+path = "crates/lyracore-protocol/src/codec/entity/tests.rs"
+function = "feigning_player_create_shows_dynamic_flags_to_owner_and_peer"
+rung = "codec"
+
+[[tests]]
+path = "crates/lyracore-protocol/src/codec/entity/tests.rs"
+function = "empathy_adds_only_the_two_damage_ranges_and_seven_resistances"
+rung = "codec"
+
+[[tests]]
+path = "crates/lyracore-protocol/src/codec/honor.rs"
+function = "honor_updates_preserve_stealth_glow_and_detect_amore"
+rung = "codec"
+
+[[tests]]
+path = "crates/lyracore-protocol/src/codec/gameobject.rs"
+function = "spell_object_create_shows_the_original_level_and_owner"
+rung = "codec"
+
+[[tests]]
+path = "module/tests/conformance/spell_fields.rs"
+function = "frost_stun_sets_and_clears_unit_flags_and_frozen_state"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/conformance/spell_fields.rs"
+function = "invisibility_glow_survives_owner_create_and_clears_on_removal"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/conformance/spell_fields.rs"
+function = "empathy_sets_and_clears_the_dynamic_special_info_bit"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/conformance/spell_fields.rs"
+function = "scale_and_cast_speed_restore_the_model_and_cast_multiplier"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/conformance/spell_fields.rs"
+function = "detect_magic_and_untrackable_change_separate_public_words"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/conformance/spell_fields.rs"
+function = "summoned_trap_create_carries_caster_level_and_owner"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/charm.rs"
+function = "warlock_demon_charm_replays_pet_identity_and_clears_the_number"
 rung = "durable_module"

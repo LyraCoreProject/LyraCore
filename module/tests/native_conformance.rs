@@ -86,6 +86,8 @@ mod skinning;
 mod social_world;
 #[path = "../../conformance/support/spell_cast_world.rs"]
 mod spell_cast_world;
+#[path = "conformance/spell_fields.rs"]
+mod spell_fields;
 #[path = "../../conformance/support/spell_learning_world.rs"]
 mod spell_learning_world;
 #[path = "conformance/spell_rolls.rs"]

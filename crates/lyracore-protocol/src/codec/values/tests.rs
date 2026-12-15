@@ -586,6 +586,7 @@ fn sheet_values_carry_the_private_ranged_attack_time_when_known() {
 fn track_hidden_preserves_pet_logout_release_combo_bars_and_rank() {
     let mut bytes = PlayerFieldBytes {
         controlling_pet: true,
+        aura_flags: 0,
         track_stealthed: true,
         logging_out: true,
         release_timer: true,

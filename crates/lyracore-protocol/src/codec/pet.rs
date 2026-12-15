@@ -39,6 +39,21 @@ pub fn build_hunter_pet_identity_values(pet: &HunterPetProtocolView) -> (u16, Ve
     build_values_update_raw(pet.live_pet_guid, &mask(&identity_fields(pet), None))
 }
 
+pub fn set_create_charm_identity(
+    create: &mut super::update_object::ObjectCreate,
+    number: u32,
+    timestamp: u32,
+) {
+    if number != 0 {
+        create.fields_mut().set_u32(idx::UNIT_PETNUMBER, number);
+    }
+    if timestamp != 0 {
+        create
+            .fields_mut()
+            .set_u32(idx::UNIT_PET_NAME_TIMESTAMP, timestamp);
+    }
+}
+
 pub fn build_summoned_pet_identity(guid: u64, number: u32, timestamp: u32) -> (u16, Vec<u8>) {
     let mut fields = UpdateMaskValues::new();
     fields.set_u32(idx::UNIT_PETNUMBER, number);
