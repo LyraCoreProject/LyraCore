@@ -2512,3 +2512,21 @@ rung = "durable_module"
 path = "module/tests/conformance/item_equip.rs"
 function = "a_consumable_rechecks_full_health_at_completion_and_keeps_its_last_charge"
 rung = "durable_module"
+
+[[known_gaps]]
+description = "SPELL_GO retains a consumed casting reagent as caster after TakeReagents."
+path = "module/src/native/spell.rs"
+symbol = "prepare_launch"
+evidence = "Elementals Deck 23679, vmangos d9173eca Spell.cpp:4511,4545,5117."
+
+[[known_gaps]]
+description = "A chest with no visible drops despawns before the opener receives the empty loot window."
+path = "module/src/gameobject.rs"
+symbol = "use_chest"
+evidence = "Dousing 6805 on 20807, vmangos d9173eca SpellEffects.cpp:2174 and Player::SendLoot."
+
+[[known_gaps]]
+description = "Replacing a selected tracker sends an intermediate zero before its new mask."
+path = "module/src/spell/cast/targeting.rs"
+symbol = "displace_auras"
+evidence = "Tracking replay field 1104, vmangos d9173eca SpellAuras.cpp:2918-2920."
