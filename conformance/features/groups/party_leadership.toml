@@ -9,7 +9,6 @@ required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["party_leadership"]
 deliberate_deviations = []
 prerequisites = []
-known_gaps = []
 tests = [
     { path = "module/src/battleground/battle.rs", function = "the_last_party_leader_to_arrive_keeps_the_raid_until_displaced_or_gone", rung = "unit" },
     { path = "module/src/group.rs", function = "an_absent_leader_keeps_the_party_for_five_minutes_and_until_someone_can_lead", rung = "unit" },
@@ -23,3 +22,21 @@ symbol = "WorldSession::HandleGroupSetLeaderOpcode"
 
 [real_client]
 status = "unverified"
+
+[[known_gaps]]
+description = "The offline leader sweep processes battleground raids even though their own departure logic controls leadership."
+path = "module/src/group.rs"
+symbol = "replace_absent_leaders"
+evidence = "vmangos d9173eca Group.cpp:1451-1456"
+
+[[known_gaps]]
+description = "A member currently in a battleground raid can take or block leadership of their outside group."
+path = "module/src/group.rs"
+symbol = "online_successor"
+evidence = "vmangos d9173eca Group.cpp:1657-1681"
+
+[[known_gaps]]
+description = "Leader absence starts on a later maintenance sweep and can survive a logout and relog between sweeps, shortening the next five-minute grace period."
+path = "module/src/group.rs"
+symbol = "replace_absent_leaders"
+evidence = "vmangos d9173eca Group.cpp:1433-1474"
