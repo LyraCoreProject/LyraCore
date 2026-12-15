@@ -306,7 +306,7 @@ fn sell(ctx: &ReducerContext, inst: ItemInstance, count: u32) -> Result<(), Sell
     // Removing the item updated the Character row, so read it again before paying.
     let mut player =
         crate::helpers::live_entity(ctx, player_guid).map_err(SellRefusal::Settlement)?;
-    player.money = player.money.saturating_add(earned);
+    player.money = super::credit_money(player.money, earned);
     player.update(ctx);
     Ok(())
 }

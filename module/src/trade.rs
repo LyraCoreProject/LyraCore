@@ -2,6 +2,7 @@ use spacetimedb::{table, Identity, ReducerContext, Table, Timestamp};
 
 use lyracore_shared::trade::event_kind;
 
+use crate::items::MAX_MONEY;
 use crate::world::Position;
 
 use crate::{
@@ -723,8 +724,6 @@ pub(crate) fn apply_ignore_trade(
     cancel_trade_with_status(ctx, actor.guid, event_kind::IGNORE_YOU);
     Ok(())
 }
-
-const MAX_MONEY: u32 = 0x7fff_fffe;
 
 fn gold_after(balance: u32, outgoing: u32, incoming: u32) -> Option<u32> {
     balance
