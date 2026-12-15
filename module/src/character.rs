@@ -565,6 +565,7 @@ fn insert_with_start(
         class,
         crate::skill::SkillStart::Starting,
     );
+    crate::skill::create_skills(ctx, next_guid, race, class, level);
     crate::action_bar::grant_createinfo_actions(ctx, next_guid, race, class);
 
     crate::items::grant_starter_item(ctx, next_guid)?;
@@ -1019,6 +1020,7 @@ pub(crate) fn apply_player_login(
         skill_start,
     );
 
+    crate::native::book::load_skill_slots(ctx, character_guid, entry == WorldEntry::Login);
     if entry == WorldEntry::Login {
         crate::items::check_saved_slots(ctx, character_guid)?;
         crate::quest::restore_at_login(ctx, character_guid, offline_since);

@@ -9,6 +9,7 @@ pub(crate) use aura::{
 };
 pub(crate) mod battleground;
 pub(crate) mod book;
+pub(crate) use book::{sweep_delete_game_skill_slots, sweep_transfer_game_skill_slots};
 mod cast;
 pub(crate) mod channel;
 mod character;

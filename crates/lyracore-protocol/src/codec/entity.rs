@@ -172,125 +172,7 @@ fn create_spline(entity: &EntityView) -> Result<Option<SplineBlock>> {
     }))
 }
 
-/// Skill descriptor slots must stay stable throughout the World Session.
-pub fn class_static_skills(class_b: u8) -> &'static [(Skill, u16, u16)] {
-    match class_b {
-        1 => &[
-            (Skill::Arms, 1, 1),
-            // Fury and Protection arrive with their first learned spell.
-            (Skill::Defense, 1, 5),
-            (Skill::Unarmed, 1, 5),
-            (Skill::Swords, 1, 5),
-            (Skill::Maces, 1, 5),
-            (Skill::Axes, 1, 5),
-            (Skill::LanguageCommon, 300, 300),
-        ],
-        8 => &[
-            (Skill::Fire, 1, 1),
-            (Skill::Frost, 1, 1),
-            (Skill::Arcane, 1, 1),
-            (Skill::Cloth, 1, 1),
-            (Skill::Staves, 1, 5),
-            (Skill::Daggers, 1, 5),
-            (Skill::Wands, 1, 5),
-            (Skill::Defense, 1, 5),
-            (Skill::LanguageCommon, 300, 300),
-        ],
-        5 => &[
-            (Skill::Holy, 1, 1),
-            (Skill::Discipline, 1, 1),
-            // Shadow arrives with its first learned spell. Generic and Unarmed
-            // are starting skills, even when a quest is the first trainer.
-            (Skill::GenericDnd, 1, 1),
-            (Skill::Unarmed, 1, 5),
-            (Skill::Cloth, 1, 1),
-            (Skill::Maces, 1, 5),
-            (Skill::Staves, 1, 5),
-            (Skill::Wands, 1, 5),
-            (Skill::Defense, 1, 5),
-            (Skill::LanguageCommon, 300, 300),
-        ],
-        9 => &[
-            (Skill::Affliction, 1, 1),
-            (Skill::Demonology, 1, 1),
-            (Skill::Destruction, 1, 1),
-            (Skill::Cloth, 1, 1),
-            (Skill::Daggers, 1, 5),
-            (Skill::Swords, 1, 5),
-            (Skill::Wands, 1, 5),
-            (Skill::Defense, 1, 5),
-            (Skill::LanguageCommon, 300, 300),
-        ],
-        11 => &[
-            (Skill::Balance, 1, 1),
-            (Skill::FeralCombat, 1, 1),
-            (Skill::Restoration, 1, 1),
-            (Skill::Leather, 1, 1),
-            (Skill::Staves, 1, 5),
-            (Skill::Maces, 1, 5),
-            (Skill::Unarmed, 1, 5),
-            (Skill::Defense, 1, 5),
-            (Skill::LanguageCommon, 300, 300),
-        ],
-        2 => &[
-            (Skill::Holy, 1, 1),
-            (Skill::Protection, 1, 1),
-            (Skill::Retribution, 1, 1),
-            (Skill::Defense, 1, 5),
-            (Skill::Maces, 1, 5),
-            (Skill::Swords, 1, 5),
-            (Skill::Mail, 1, 1),
-            (Skill::LanguageCommon, 300, 300),
-        ],
-        3 => &[
-            // Beast Mastery arrives with the first spell that teaches its skill line.
-            (Skill::Marksmanship, 1, 1),
-            (Skill::Survival, 1, 1),
-            (Skill::Defense, 1, 5),
-            (Skill::Bows, 1, 5),
-            (Skill::Guns, 1, 5),
-            (Skill::Daggers, 1, 5),
-            (Skill::Axes, 1, 5),
-            (Skill::Unarmed, 1, 5),
-            (Skill::GenericDnd, 1, 1),
-            (Skill::Leather, 1, 1),
-            (Skill::Cloth, 1, 1),
-            (Skill::LanguageCommon, 300, 300),
-        ],
-        4 => &[
-            (Skill::Assassination, 1, 1),
-            (Skill::Combat, 1, 1),
-            (Skill::Subtlety, 1, 1),
-            (Skill::Defense, 1, 5),
-            (Skill::Daggers, 1, 5),
-            (Skill::Swords, 1, 5),
-            (Skill::Maces, 1, 5),
-            (Skill::LanguageCommon, 300, 300),
-        ],
-        7 => &[
-            (Skill::ElementalCombat, 1, 1),
-            (Skill::Enhancement, 1, 1),
-            (Skill::Restoration, 1, 1),
-            (Skill::Defense, 1, 5),
-            (Skill::Maces, 1, 5),
-            (Skill::Staves, 1, 5),
-            (Skill::Mail, 1, 1),
-            (Skill::LanguageCommon, 300, 300),
-        ],
-        _ => &[
-            (Skill::Unarmed, 1, 5),
-            (Skill::Swords, 1, 5),
-            (Skill::Maces, 1, 5),
-            (Skill::Axes, 1, 5),
-            (Skill::Daggers, 1, 5),
-            (Skill::Staves, 1, 5),
-            (Skill::Defense, 1, 5),
-            (Skill::LanguageCommon, 300, 300),
-        ],
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct SkillView {
     pub line: u32,
     pub current: u16,
@@ -320,43 +202,28 @@ impl SkillSlot {
     }
 }
 
-pub fn skill_slot_layout(class_b: u8, learned: &[SkillView]) -> Vec<SkillSlot> {
-    let mut lines: Vec<_> = class_static_skills(class_b)
-        .iter()
-        .map(|&(skill, current, maximum)| SkillSlot {
-            line: skill.as_int(),
-            current,
-            maximum,
-            ..Default::default()
-        })
-        .collect();
-    // The 5875 Battle Shout purchase puts Fury in descriptor 13. Leave
-    // unrepresented starting lines empty and fill holes before appending.
-    const FURY_SLOT: usize = 13;
-    for row in learned {
-        let Ok(skill) = Skill::try_from(row.line) else {
-            continue;
+impl SkillView {
+    pub fn slot(self) -> SkillSlot {
+        let Ok(skill) = Skill::try_from(self.line) else {
+            return SkillSlot::default();
         };
-        let slot = SkillSlot {
+        SkillSlot {
             line: skill.as_int(),
-            current: row.current,
-            maximum: row.maximum,
-            temporary_bonus: row.temporary_bonus,
-            permanent_bonus: row.permanent_bonus,
-        };
-        match lines.iter().position(|entry| entry.line == slot.line) {
-            Some(index) => lines[index] = slot,
-            None if class_b == 1 && skill == Skill::Fury && lines.len() <= FURY_SLOT => {
-                lines.resize(FURY_SLOT, SkillSlot::default());
-                lines.push(slot);
-            }
-            None => match lines.iter_mut().find(|entry| entry.line == 0) {
-                Some(empty) => *empty = slot,
-                None => lines.push(slot),
-            },
+            current: self.current,
+            maximum: self.maximum,
+            temporary_bonus: self.temporary_bonus,
+            permanent_bonus: self.permanent_bonus,
         }
     }
-    lines
+}
+
+/// The Module supplies descriptor order, including vacancies left by SetSkill.
+pub fn skill_slot_layout(learned: &[SkillView]) -> Vec<SkillSlot> {
+    learned
+        .iter()
+        .take(usize::from(idx::SKILL_SLOTS))
+        .map(|row| row.slot())
+        .collect()
 }
 
 pub(crate) fn client_player_bytes_2(bytes: u32) -> u32 {
@@ -647,7 +514,7 @@ pub fn build_self_create_object(
     learned_skills: &[SkillView],
     quests: &[update_mask::QuestLogSlot],
 ) -> Result<ObjectCreate> {
-    let slots = skill_slot_layout((entity.unit_bytes_0 >> 8) as u8, learned_skills);
+    let slots = skill_slot_layout(learned_skills);
     build_self_create_with_slots(
         entity,
         defence,

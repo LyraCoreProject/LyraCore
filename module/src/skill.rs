@@ -53,6 +53,8 @@ pub mod skill_line {
     pub const ENCHANTING: u32 = 333;
     pub const FISHING: u32 = 356;
 
+    pub const POISONS: u32 = 40;
+    pub const SURVIVAL: u32 = 142;
     pub const LOCKPICKING: u32 = 633;
     pub const RIDING: u32 = lyracore_shared::trainer::RIDING_SKILL_LINE;
 }
@@ -554,17 +556,32 @@ const MONO_VALUE: i32 = 0x400;
 
 // Player::UpdateSpellTrainedSkills uses the first matching SkillRaceClassInfo row.
 // The exact flag pair denotes a class specialization with a level-based rank.
-fn skill_flags(ctx: &ReducerContext, entity: &WorldEntity, line: u32) -> Option<i32> {
+fn skill_flags(ctx: &ReducerContext, owner: SkillOwner, line: u32) -> Option<i32> {
     ctx.db
         .game_skill_availability()
         .by_skill_line()
         .filter(line)
         .filter(|row| {
-            mask_admits(row.race_mask, entity.race(), ZeroMask::AdmitsAll)
-                && mask_admits(row.class_mask, entity.class(), ZeroMask::AdmitsAll)
+            mask_admits(row.race_mask, owner.race, ZeroMask::AdmitsAll)
+                && mask_admits(row.class_mask, owner.class, ZeroMask::AdmitsAll)
         })
         .min_by_key(|row| row.id)
         .map(|row| row.flags)
+}
+
+pub(crate) fn can_load(ctx: &ReducerContext, entity: &WorldEntity, line: u32) -> bool {
+    // _LoadSkills skips unknown and forbidden rows. Operator fixtures may
+    // supply only the metadata for the skill under test.
+    lyracore_protocol::messages::vanilla::Skill::try_from(line).is_ok()
+        && (skill_flags(ctx, entity.into(), line).is_some()
+            || (cfg!(feature = "debug_reducers")
+                && ctx
+                    .db
+                    .game_skill_availability()
+                    .by_skill_line()
+                    .filter(line)
+                    .next()
+                    .is_none()))
 }
 
 // ObjectMgr::GetSkillRangeType excludes tiered skills. In build 5875 the only
@@ -592,55 +609,112 @@ impl SkillStart {
             Self::LevelCap
         }
     }
+}
 
-    fn value(self, ctx: &ReducerContext, entity: &WorldEntity, line: u32, cap: u16) -> u16 {
-        if self == Self::LevelCap
-            || skill_flags(ctx, entity, line)
-                .is_some_and(|flags| maximized_level_skill(line, flags))
-        {
-            cap
-        } else {
-            1
+fn grants_race_or_class_skill(ability: &SkillAbility, owner: SkillOwner) -> bool {
+    ability.acquire_method == ACQUIRED_WITH_RACE_OR_CLASS_SKILL
+        && mask_admits(ability.race_mask, owner.race, ZeroMask::AdmitsAll)
+        && mask_admits(ability.class_mask, owner.class, ZeroMask::AdmitsAll)
+}
+
+// Player::UpdateSpellTrainedSkills also runs during creation, before the
+// Character has a WorldEntity. Use the same spell links at all three entry points.
+#[derive(Clone, Copy)]
+struct SkillOwner {
+    guid: u64,
+    race: u8,
+    class: u8,
+    level: u32,
+}
+
+impl From<&WorldEntity> for SkillOwner {
+    fn from(entity: &WorldEntity) -> Self {
+        Self {
+            guid: entity.guid,
+            race: entity.race(),
+            class: entity.class(),
+            level: entity.level,
         }
     }
 }
 
-fn grants_race_or_class_skill(ability: &SkillAbility, entity: &WorldEntity) -> bool {
-    ability.acquire_method == ACQUIRED_WITH_RACE_OR_CLASS_SKILL
-        && mask_admits(ability.race_mask, entity.race(), ZeroMask::AdmitsAll)
-        && mask_admits(ability.class_mask, entity.class(), ZeroMask::AdmitsAll)
+const ARMOR_CATEGORY: u32 = 8;
+const LANGUAGE_CATEGORY: u32 = 10;
+
+fn fixed_rank(ctx: &ReducerContext, line: u32, flags: Option<i32>) -> Option<u16> {
+    match ctx.db.game_skill_line().skill_line().find(line)?.category {
+        ARMOR_CATEGORY => Some(1),
+        // Non-native languages have the unlearnable flag and skill tier 21.
+        LANGUAGE_CATEGORY if flags.is_none_or(|f| f & 0x20 == 0) => Some(300),
+        _ => None,
+    }
 }
 
-fn grant_level_skill(ctx: &ReducerContext, entity: &WorldEntity, line: u32, acquired: bool) {
-    // Class tabs open on any linked spell. General and racial lines need a
-    // race/class acquisition row, even when their flags also include 0x410.
-    let Some(flags) = skill_flags(ctx, entity, line) else {
-        return;
-    };
-    let granted = flags == (ALWAYS_MAX_VALUE | MONO_VALUE)
-        || (acquired && maximized_level_skill(line, flags));
-    if !granted
-        || ctx
-            .db
-            .game_player_skill()
-            .by_character()
-            .filter(entity.guid)
-            .any(|s| s.skill_line == line)
-    {
-        return;
+impl SkillOwner {
+    fn grant(self, ctx: &ReducerContext, line: u32, acquired: bool, start: SkillStart) {
+        let flags = skill_flags(ctx, self, line);
+        let combat = is_combat_skill_line(line);
+        let fixed = fixed_rank(ctx, line, flags);
+        let maximized = flags.is_some_and(|f| maximized_level_skill(line, f));
+        let granted = flags == Some(ALWAYS_MAX_VALUE | MONO_VALUE)
+            || (acquired && (combat || maximized || (flags.is_some() && fixed.is_some())));
+        if !granted
+            || ctx
+                .db
+                .game_player_skill()
+                .by_character()
+                .filter(self.guid)
+                .any(|row| row.skill_line == line)
+        {
+            return;
+        }
+        let max_rank = fixed.unwrap_or_else(|| skill_cap_for_level(self.level) as u16);
+        let current = if maximized || fixed.is_some() || start == SkillStart::LevelCap {
+            max_rank
+        } else {
+            1
+        };
+        PlayerSkill::insert(
+            ctx,
+            PlayerSkill {
+                id: 0,
+                character_guid: self.guid,
+                owner_identity: crate::tables::RETIRED_OWNER_IDENTITY,
+                skill_line: line,
+                current,
+                max_rank,
+            },
+        );
     }
-    let rank = skill_cap_for_level(entity.level) as u16;
-    PlayerSkill::insert(
-        ctx,
-        PlayerSkill {
-            id: 0,
-            character_guid: entity.guid,
-            owner_identity: crate::tables::RETIRED_OWNER_IDENTITY,
-            skill_line: line,
-            current: rank,
-            max_rank: rank,
-        },
-    );
+
+    fn grant_known(self, ctx: &ReducerContext, start: SkillStart) {
+        // A later ability on the same line can grant it even if the first does not.
+        let mut linked = std::collections::BTreeMap::<u32, bool>::new();
+        for spell in ctx.db.game_player_spell().by_character().filter(self.guid) {
+            for ability in ctx
+                .db
+                .game_skill_ability()
+                .by_spell()
+                .filter(spell.spell_id)
+            {
+                *linked.entry(ability.skill_line).or_default() |=
+                    grants_race_or_class_skill(&ability, self);
+            }
+        }
+        for (line, acquired) in linked {
+            self.grant(ctx, line, acquired, start);
+        }
+    }
+}
+
+pub(crate) fn create_skills(ctx: &ReducerContext, guid: u64, race: u8, class: u8, level: u8) {
+    SkillOwner {
+        guid,
+        race,
+        class,
+        level: level.into(),
+    }
+    .grant_known(ctx, SkillStart::Starting);
 }
 
 pub(crate) fn armor_skill(subclass: u8) -> Option<u32> {
@@ -705,33 +779,14 @@ pub(crate) fn grant_combat_skill_on_learn(
     if matches!(spell_id, MAIL_PASSIVE_SPELL_ID | PLATE_PASSIVE_SPELL_ID) {
         ensure_armor_skills(ctx, guid, entity.class());
     }
-    let cap = skill_cap_for_level(entity.level) as u16;
-    let skills = ctx.db.game_player_skill();
+    let owner = SkillOwner::from(&entity);
     for ability in ctx.db.game_skill_ability().by_spell().filter(spell_id) {
-        let line = ability.skill_line;
-        let granted = grants_race_or_class_skill(&ability, &entity);
-        if !is_combat_skill_line(line) {
-            grant_level_skill(ctx, &entity, line, granted);
-            continue;
-        }
-        if granted
-            && !skills
-                .by_character()
-                .filter(&guid)
-                .any(|skill| skill.skill_line == line)
-        {
-            PlayerSkill::insert(
-                ctx,
-                PlayerSkill {
-                    id: 0,
-                    character_guid: guid,
-                    owner_identity: crate::tables::RETIRED_OWNER_IDENTITY,
-                    skill_line: line,
-                    current: start.value(ctx, &entity, line, cap),
-                    max_rank: cap,
-                },
-            );
-        }
+        owner.grant(
+            ctx,
+            ability.skill_line,
+            grants_race_or_class_skill(&ability, owner),
+            start,
+        );
     }
 }
 
@@ -742,12 +797,15 @@ pub(crate) fn raise_combat_caps(ctx: &ReducerContext, guid: u64, new_level: u32)
     let cap = skill_cap_for_level(new_level) as u16;
     let skills = ctx.db.game_player_skill();
     for mut row in skills.by_character().filter(&guid).collect::<Vec<_>>() {
-        let always_max = skill_flags(ctx, &entity, row.skill_line)
+        let always_max = skill_flags(ctx, SkillOwner::from(&entity), row.skill_line)
             .is_some_and(|flags| maximized_level_skill(row.skill_line, flags));
-        let tracks_level =
-            is_combat_skill_line(row.skill_line) || row.skill_line == skill_line::LOCKPICKING;
+        let tracks_level = is_combat_skill_line(row.skill_line)
+            || matches!(
+                row.skill_line,
+                skill_line::LOCKPICKING | skill_line::POISONS | skill_line::SURVIVAL
+            );
         // Repair tabs saved with a mono rank by older Modules on login.
-        if !always_max && (!tracks_level || row.max_rank == 1) {
+        if !always_max && !tracks_level {
             continue;
         }
         if row.max_rank != cap || (always_max && row.current != cap) {
@@ -1227,18 +1285,28 @@ pub fn debug_learn_riding_from_trainer(
         .map_err(|refusal| refusal.as_tag().into())
 }
 
-pub(crate) fn class_starting_weapon_skill_lines(class: u8) -> &'static [u32] {
+// Operator fixtures can lack the starter spells. These are the build 5875
+// playercreateinfo_spell weapon lines, including the racial differences.
+fn starting_weapon_skill_lines(race: u8, class: u8) -> &'static [u32] {
     use skill_line::*;
-    match class {
-        1 => &[AXE_1H, MACE_1H, SWORD_1H],
-        2 => &[MACE_1H, MACE_2H],
-        3 => &[AXE_1H, DAGGER],
-        4 => &[DAGGER],
-        5 => &[MACE_1H],
-        7 => &[MACE_1H, STAFF],
-        8 => &[STAFF],
-        9 => &[DAGGER],
-        11 => &[DAGGER, MACE_1H, STAFF],
+    match (race, class) {
+        (1, 1) => &[AXE_1H, MACE_1H, SWORD_1H],
+        (2, 1) => &[AXE_1H, AXE_2H, SWORD_1H],
+        (3, 1) => &[AXE_1H, AXE_2H, MACE_1H],
+        (4 | 7, 1) => &[DAGGER, MACE_1H, SWORD_1H],
+        (5, 1) => &[DAGGER, SWORD_1H, SWORD_2H],
+        (6, 1) => &[AXE_1H, MACE_1H, MACE_2H],
+        (8, 1) => &[AXE_1H, DAGGER, THROWN],
+        (_, 2) => &[MACE_1H, MACE_2H],
+        (3 | 6, 3) => &[AXE_1H, GUN],
+        (4, 3) => &[DAGGER, BOW],
+        (_, 3) => &[AXE_1H, BOW],
+        (_, 4) => &[DAGGER, THROWN],
+        (_, 5) => &[MACE_1H, WAND],
+        (_, 7) | (6, 11) => &[MACE_1H, STAFF],
+        (_, 8) => &[STAFF, WAND],
+        (_, 9) => &[DAGGER, WAND],
+        (4, 11) => &[DAGGER, STAFF],
         _ => &[],
     }
 }
@@ -1275,72 +1343,44 @@ pub(crate) fn ensure_player_skills(
     let Some(entity) = ctx.db.game_world_entity().guid().find(guid) else {
         return;
     };
-    let cap = skill_cap_for_level(level) as u16;
-    ensure_armor_skills(ctx, guid, class);
-    let equipped_weapon = equipped_weapon_skill_line(ctx, guid);
-    let skills = ctx.db.game_player_skill();
-
-    let mut lines = std::collections::BTreeSet::new();
-    lines.insert(skill_line::DEFENSE);
-    lines.insert(skill_line::UNARMED);
-    lines.insert(equipped_weapon);
-    for &l in class_starting_weapon_skill_lines(class) {
-        lines.insert(l);
+    let owner = SkillOwner::from(&entity);
+    // Every race and class starts with Unarmed. Its absence distinguishes
+    // the sparse operator fixture from a World with starter proficiencies.
+    if cfg!(feature = "debug_reducers")
+        && start == SkillStart::Starting
+        && !crate::spell::knows_spell(ctx, guid, 203)
+    {
+        ensure_armor_skills(ctx, guid, class);
+        for line in [
+            skill_line::DEFENSE,
+            skill_line::UNARMED,
+            equipped_weapon_skill_line(ctx, guid),
+        ]
+        .into_iter()
+        .chain(
+            starting_weapon_skill_lines(owner.race, class)
+                .iter()
+                .copied(),
+        ) {
+            owner.grant(ctx, line, true, start);
+        }
     }
-
-    let known: std::collections::BTreeSet<_> = ctx
+    owner.grant_known(ctx, start);
+    for mut row in ctx
         .db
-        .game_player_spell()
+        .game_player_skill()
         .by_character()
         .filter(guid)
-        .map(|spell| spell.spell_id)
-        .collect();
-    for line in lyracore_shared::trainer::COMBAT_SKILL_LINES {
-        if ctx
-            .db
-            .game_skill_ability()
-            .by_skill_line()
-            .filter(line)
-            .any(|ability| {
-                known.contains(&ability.spell_id) && grants_race_or_class_skill(&ability, &entity)
-            })
+        .collect::<Vec<_>>()
+    {
+        if let Some(rank) = fixed_rank(ctx, row.skill_line, skill_flags(ctx, owner, row.skill_line))
         {
-            lines.insert(line);
-        }
-    }
-
-    for line in lines {
-        let present = skills
-            .by_character()
-            .filter(&guid)
-            .any(|s| s.skill_line == line);
-        if !present {
-            PlayerSkill::insert(
-                ctx,
-                PlayerSkill {
-                    id: 0,
-                    character_guid: guid,
-                    owner_identity: crate::tables::RETIRED_OWNER_IDENTITY,
-                    skill_line: line,
-                    current: start.value(ctx, &entity, line, cap),
-                    max_rank: cap,
-                },
-            );
-        }
-    }
-
-    // A later ability on the same line can grant it even if the first does not.
-    let mut linked = std::collections::BTreeMap::<u32, bool>::new();
-    for id in known {
-        for ability in ctx.db.game_skill_ability().by_spell().filter(id) {
-            if !is_combat_skill_line(ability.skill_line) {
-                *linked.entry(ability.skill_line).or_default() |=
-                    grants_race_or_class_skill(&ability, &entity);
+            if (row.current, row.max_rank) != (rank, rank) {
+                row.current = rank;
+                row.max_rank = rank;
+                row.update(ctx);
             }
         }
-    }
-    for (line, acquired) in linked {
-        grant_level_skill(ctx, &entity, line, acquired);
     }
     raise_combat_caps(ctx, guid, level);
 }
