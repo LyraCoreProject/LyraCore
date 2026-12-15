@@ -282,6 +282,7 @@ pub struct CharacterMigration {
     pub home: MigratedPosition,
     pub played_total_secs: u32,
     pub played_level_secs: u32,
+    pub hidden_energy: u32,
     pub rested_xp: u32,
     pub logout_resting: bool,
     pub last_logout_secs: u64,
@@ -1213,7 +1214,7 @@ fn insert_character(
         pvp_desired: migration.pvp_desired,
         form_power: 0,
         form_power_type: u8::MAX,
-        hidden_energy: 0,
+        hidden_energy: migration.hidden_energy.min(100),
         level_played_start_secs: migration
             .played_total_secs
             .saturating_sub(migration.played_level_secs),
