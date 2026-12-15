@@ -23,7 +23,7 @@ use crate::{
 
 // vmangos SpellDefines.h SpellModOp and SpellAttributesEx3.
 const SPELLMOD_OP_CHARGES: i32 = 4;
-const SPELLMOD_OP_CHANCE_OF_SUCCESS: i32 = 18;
+pub(super) const SPELLMOD_OP_CHANCE_OF_SUCCESS: i32 = 18;
 const NO_PROC_EQUIP_REQUIREMENT: u32 = 0x0000_0002;
 const ONLY_PROC_ON_CASTER: u32 = 0x0800_0000;
 
@@ -73,7 +73,7 @@ const PROC_EX_NO_DAMAGE: u32 = 0x0000_0FFC;
 pub(crate) const BASIS_POINTS: u32 = 10_000;
 
 // Vanilla chance_pct = ppm * attack_time_ms / 600.
-const PPM_DIVISOR_PCT: f32 = 600.0;
+pub(super) const PPM_DIVISOR_PCT: f32 = 600.0;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum ProcSide {
@@ -439,7 +439,10 @@ pub(crate) fn proc_chance_bp(profile: &ProcProfile, side: ProcSide, attack_time_
     } else {
         f32::from(profile.chance)
     };
-    let (flat, pct) = profile.chance_mod;
+    modified_chance_bp(base, profile.chance_mod)
+}
+
+pub(super) fn modified_chance_bp(base: f32, (flat, pct): (i32, i32)) -> u32 {
     let chance = base + flat as f32;
     let adjusted = if base == 0.0 {
         chance
