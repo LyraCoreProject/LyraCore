@@ -357,6 +357,10 @@ fn kill_creature_with_attribution(
     // Clearing the live tap after death callbacks must not emit another update.
     use lyracore_shared::constants::unit_dynamic_flags::{TAPPED, TAPPED_BY_PLAYER};
     target.dynamic_flags &= !(TAPPED | TAPPED_BY_PLAYER);
+    // Unit::SetDeathState calls CombatStop before marking the corpse.
+    // The deferred update below must already contain the final flags.
+    target.unit_flags &= !unit_flags::IN_COMBAT;
+    target.combat_until_ms = 0;
     target.dead = true;
     crate::creatures::arm_corpse(ctx, &target);
     // Unit::Kill stops attacks before exposing lootable corpse flags.
