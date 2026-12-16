@@ -575,14 +575,7 @@ pub(super) fn death_only(
     let only_dead = spell.attributes_ex_3 & 0x1000 != 0
         || spell.required_targets & 0x8600 != 0
         || spell.spell_id == 2584;
-    if !triggered
-        && only_dead
-        && alive
-        && matches!(
-            spell.first_unit_target,
-            6 | 21 | 25 | 35 | 45 | 53 | 57 | 61
-        )
-    {
+    if !triggered && only_dead && alive && spell.selects_unit() {
         return Err(CastGateRefusal::other(
             R::TargetNotDead,
             "explicit target is alive",

@@ -2092,6 +2092,7 @@ fn interrupt_cast_with_outcome(
         let requested_spell = cast.extras.and_then(|e| e.requested_spell);
         pending.scheduled_id().delete(id);
         clear_dead_callback_cast_admission(ctx, caster_guid, spell_id);
+        crate::native::spell::refresh_cast_target(ctx, caster_guid, spell_id, target_guid);
         report_interruption(ctx, caster_guid, spell_id, requested_spell);
         crate::hooks::fire_on_cast_finished(
             ctx,

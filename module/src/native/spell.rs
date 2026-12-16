@@ -219,34 +219,37 @@ pub(crate) fn knock_back(
     super::send_raw_to_character(ctx, controller, opcode, body);
 }
 
-fn casting_selection(victim: u64, target: u64, effect: u8, flags: u32) -> u64 {
-    use lyracore_shared::spell::taxonomy::{
-        T_CHAIN_ALLY, T_CHAIN_ENEMY, T_TARGET_ALLY, T_TARGET_ANY, T_TARGET_ENEMY,
-        T_TARGET_GROUP_CLASS, T_TARGET_SUBGROUP,
-    };
-    if flags & lyracore_shared::constants::creature_extra::NO_TARGET == 0
-        && target != 0
-        && matches!(
-            effect,
-            T_TARGET_ENEMY
-                | T_TARGET_ALLY
-                | T_TARGET_ANY
-                | T_CHAIN_ALLY
-                | T_CHAIN_ENEMY
-                | T_TARGET_SUBGROUP
-                | T_TARGET_GROUP_CLASS
-        )
-    {
-        target
-    } else {
-        victim
+fn casting_selection(victim: u64, target: u64, spell: &crate::Spell, flags: u32) -> Option<u64> {
+    (target != 0
+        && target != victim
+        && spell.selects_unit()
+        && flags & lyracore_shared::constants::creature_extra::NO_TARGET == 0)
+        .then_some(target)
+}
+
+fn cast_override(
+    ctx: &ReducerContext,
+    unit: &crate::WorldEntity,
+    spell: u32,
+    target: u64,
+) -> Option<u64> {
+    use crate::game_creature_template;
+    if target == 0 || target == unit.target_guid {
+        return None;
     }
+    let header = ctx.db.game_spell().spell_id().find(spell)?;
+    let flags = ctx
+        .db
+        .game_creature_template()
+        .entry()
+        .find(unit.entry)
+        .map_or(0, |t| t.extra_flags);
+    casting_selection(unit.target_guid, target, &header, flags)
 }
 
 /// Spell::prepare temporarily overrides UNIT_FIELD_TARGET for explicitly aimed
 /// casts. Keep the AI victim and spell recipients independent of this display.
 pub(super) fn visible_target(ctx: &ReducerContext, unit: &crate::WorldEntity) -> u64 {
-    use crate::{game_creature_template, game_spell_effect};
     if unit.unit_flags & lyracore_shared::constants::unit_flags::TAXI_FLIGHT == 0
         && crate::spell::holds_stun_aura(ctx, unit.guid)
     {
@@ -267,24 +270,19 @@ pub(super) fn visible_target(ctx: &ReducerContext, unit: &crate::WorldEntity) ->
     let Some((spell, target)) = current else {
         return unit.target_guid;
     };
-    let id = lyracore_package_delta::packed_spell_effect_id(spell, 0);
-    let Some(effect) = ctx.db.game_spell_effect().id().find(id) else {
-        return unit.target_guid;
-    };
-    let flags = ctx
-        .db
-        .game_creature_template()
-        .entry()
-        .find(unit.entry)
-        .map_or(0, |t| t.extra_flags);
-    casting_selection(unit.target_guid, target, effect.target, flags)
+    cast_override(ctx, unit, spell, target).unwrap_or(unit.target_guid)
 }
 
-pub(crate) fn refresh_cast_target(ctx: &ReducerContext, caster: u64) {
+// Creature::SetCastingTarget and ClearCastingTarget dirty both halves only
+// for an explicit cast that overrides the current victim.
+pub(crate) fn refresh_cast_target(ctx: &ReducerContext, caster: u64, spell: u32, target: u64) {
     if ctx.db.game_native_player().count() == 0 {
         return;
     }
     if let Some(unit) = crate::pass::unit(ctx, caster).filter(|u| !u.is_player()) {
+        if cast_override(ctx, &unit, spell, target).is_none() {
+            return;
+        }
         let (opcode, body) = codec::build_target_values(caster, visible_target(ctx, &unit));
         super::visibility::broadcast(ctx, caster, opcode, body, false);
     }
@@ -292,29 +290,30 @@ pub(crate) fn refresh_cast_target(ctx: &ReducerContext, caster: u64) {
 
 #[test]
 fn timed_cast_faces_the_explicit_target_then_returns_to_the_current_victim() {
-    use lyracore_shared::spell::taxonomy::T_TARGET_ENEMY;
-    assert_eq!(casting_selection(17, 42, T_TARGET_ENEMY, 0), 42);
-    assert_eq!(casting_selection(19, 0, T_TARGET_ENEMY, 0), 19);
-    assert_eq!(casting_selection(0, 0, T_TARGET_ENEMY, 0), 0);
+    let mut spell = crate::Spell::blank(1, "Enemy");
+    spell.first_unit_target = 6;
+    assert_eq!(casting_selection(17, 42, &spell, 0), Some(42));
+    assert_eq!(casting_selection(19, 0, &spell, 0), None);
+    assert_eq!(casting_selection(17, 17, &spell, 0), None);
 }
 
 #[test]
 fn no_target_suppresses_the_casting_override_without_changing_the_victim() {
-    use lyracore_shared::spell::taxonomy::{T_SELF, T_TARGET_ALLY};
-    assert_eq!(casting_selection(1, 2, T_TARGET_ALLY, 0), 2);
-    assert_eq!(casting_selection(1, 2, T_TARGET_ALLY, 0x20000), 1);
-    assert_eq!(casting_selection(0, 2, T_TARGET_ALLY, 0x20000), 0);
-    assert_eq!(casting_selection(1, 2, T_SELF, 0), 1);
+    let mut spell = crate::Spell::blank(1, "Friendly");
+    spell.first_unit_target = 21;
+    assert_eq!(casting_selection(1, 2, &spell, 0), Some(2));
+    assert_eq!(casting_selection(1, 2, &spell, 0x20000), None);
+    assert_eq!(casting_selection(0, 2, &spell, 0x20000), None);
+    spell.first_unit_target = 1;
+    assert_eq!(casting_selection(0, 2, &spell, 0), None);
 }
 
 pub(crate) fn cast_event(ctx: &ReducerContext, event: &SpellCastEvent, delivery: GoDelivery) {
     if ctx.db.game_native_player().count() == 0 {
         return;
     }
-    if event.kind == SpellCastEventKind::Start as u8 && event.cast_time_ms != 0
-        || event.kind == SpellCastEventKind::Interrupt as u8
-    {
-        refresh_cast_target(ctx, event.caster_guid);
+    if event.kind == SpellCastEventKind::Start as u8 && event.cast_time_ms != 0 {
+        refresh_cast_target(ctx, event.caster_guid, event.spell_id, event.target_guid);
     }
     // Spell.cpp:1340-1359 keeps the parent for procs but DealHeal names
     // the child. Only project the child here, without applying a second heal.

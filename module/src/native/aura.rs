@@ -302,7 +302,12 @@ fn channel(ctx: &ReducerContext, aura: &Aura, removed: bool) {
         return;
     }
     if !super::has_world_session(ctx, aura.caster_guid) {
-        super::spell::refresh_cast_target(ctx, aura.caster_guid);
+        super::spell::refresh_cast_target(
+            ctx,
+            aura.caster_guid,
+            aura.spell_id,
+            aura.channel_target,
+        );
         return;
     }
     let active = first_channel_aura(ctx, aura.caster_guid);
