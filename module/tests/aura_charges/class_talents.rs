@@ -222,6 +222,16 @@ fn blessed_recovery_heals_its_holder_over_three_ticks_at_the_talent_rank() {
     );
     cast(&s, CERTAIN_SPELL_CRIT, PLAYER);
     melee_special(&s, CAST_FLAG_ALWAYS_HIT);
+    // ALWAYS_HIT guarantees contact, not the critical outcome required by the proc.
+    // Hold the melee spell roll inside the crit band for all three ranks.
+    s.insert_row(
+        "game_conformance_held_spell_draw",
+        &[
+            ("caster_guid", &PLAYER),
+            ("target_guid", &wolf),
+            ("draw", &5050u32),
+        ],
+    );
     s.assert_sql(&format!(
         "UPDATE game_spell_effect SET base_points = 600 WHERE spell_id = {COSTLY_BOLT}"
     ));
@@ -246,6 +256,7 @@ fn blessed_recovery_heals_its_holder_over_three_ticks_at_the_talent_rank() {
         let before = health(&s, wolf);
         cast(&s, COSTLY_BOLT, wolf);
         let injured = health(&s, wolf);
+        assert!(before - injured > 600, "rank {id} requires a critical hit");
         let tick = (before - injured) * pct as u32 / 300;
         assert!(tick > 0);
         settle_victim_procs(&s);
