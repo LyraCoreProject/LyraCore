@@ -2853,6 +2853,10 @@ fn open_run(
 }
 
 fn advance_run(ctx: &ReducerContext, run_id: u64) -> Result<(), String> {
+    crate::native::quest::during_script(ctx, || run_due_steps(ctx, run_id))
+}
+
+fn run_due_steps(ctx: &ReducerContext, run_id: u64) -> Result<(), String> {
     let runs = ctx.db.game_creature_ai_relay_run();
     let Some(mut run) = runs.id().find(run_id) else {
         return Ok(());

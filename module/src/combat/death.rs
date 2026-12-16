@@ -392,8 +392,15 @@ fn kill_creature_with_attribution(
     if let Some(killer_guid) = killer {
         if !is_engaged(ctx, killer_guid) {
             if let Some(mut k) = entities.guid().find(killer_guid) {
-                k.combat_until_ms = crate::time::now_ms(ctx);
-                k.update(ctx);
+                if k.is_player() {
+                    if k.in_combat() {
+                        super::engage::check_after_kill(ctx, &mut k);
+                        k.update(ctx);
+                    }
+                } else {
+                    k.combat_until_ms = crate::time::now_ms(ctx);
+                    k.update(ctx);
+                }
             }
         }
     }
