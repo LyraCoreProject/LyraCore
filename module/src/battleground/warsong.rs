@@ -197,13 +197,25 @@ fn return_after_drop(ctx: &ReducerContext, battleground: &Battleground, owner: S
 }
 
 // EventPlayerClickedOnFlag casts before broadcasting the states only on a ground pickup.
-fn pickup_effects(from_ground: bool, apply_flag: impl FnOnce(), update_states: impl FnOnce()) {
+fn pickup_effects(
+    from_ground: bool,
+    cast_flag: impl FnOnce(),
+    update_states: impl FnOnce(),
+    announce: impl FnOnce(),
+    hide_base: impl FnOnce(),
+) {
     if from_ground {
-        apply_flag();
+        cast_flag();
         update_states();
     } else {
         update_states();
-        apply_flag();
+        cast_flag();
+    }
+    announce();
+    // SpawnBGObject queues the static stand on the map remove list. The
+    // dropped object's caller deletes it after EventPlayerClickedOnFlag.
+    if !from_ground {
+        hide_base();
     }
 }
 
@@ -220,7 +232,6 @@ fn pick_up(
     };
     let facts = data(owner);
     battle::play_sound(ctx, instance_id, facts.picked_up_sound);
-    battle::show_event(ctx, instance_id, facts.base_event, 0, false);
     let from_ground = taken.state == FlagState::OnGround.wire();
     taken.dropped = 0;
     taken.carrier = taker.character_guid;
@@ -236,13 +247,19 @@ fn pick_up(
                 .guid()
                 .find(taker.character_guid)
                 .map_or(1, |entity| entity.level.min(255) as u8);
-            crate::spell::apply_spell_auras(
+            if let Err(reason) = crate::spell::cast_triggered(
                 ctx,
-                facts.carrier_spell,
                 taker.character_guid,
+                facts.carrier_spell,
                 level,
-                1,
-            );
+                taker.character_guid,
+            ) {
+                spacetimedb::log::warn!(
+                    "Warsong flag spell {} failed for {}: {reason}",
+                    facts.carrier_spell,
+                    taker.character_guid
+                );
+            }
         },
         || {
             battle::set_world_state(
@@ -258,13 +275,16 @@ fn pick_up(
                 FlagState::OnPlayer.taken_state(),
             );
         },
-    );
-    battle::say(
-        ctx,
-        instance_id,
-        side_chat(owner.other()),
-        taker.character_guid,
-        facts.picked_up_text,
+        || {
+            battle::say(
+                ctx,
+                instance_id,
+                side_chat(owner.other()),
+                taker.character_guid,
+                facts.picked_up_text,
+            )
+        },
+        || battle::show_event(ctx, instance_id, facts.base_event, 0, false),
     );
 }
 
@@ -579,17 +599,22 @@ impl Rules for Warsong {
                 FlagState::OnBase
                     if side != owner && used_event == Some(data(owner).base_event) =>
                 {
-                    pick_up(ctx, battleground, owner, player);
+                    // The map sends the new aura fields after removing the stand.
+                    crate::native::aura::relay_scope(ctx, || {
+                        pick_up(ctx, battleground, owner, player)
+                    });
                 }
                 FlagState::OnGround if flag.dropped == object.guid => {
-                    if side == owner {
-                        return_flag(ctx, battleground, owner, player);
-                    } else {
-                        pick_up(ctx, battleground, owner, player);
-                    }
-                    // Spell::EffectDummy reveals the user and deletes the object after the click.
-                    crate::spell::reveal_flag_user(ctx, player.character_guid);
-                    GameObject::delete(ctx, object.guid);
+                    crate::native::aura::relay_scope(ctx, || {
+                        if side == owner {
+                            return_flag(ctx, battleground, owner, player);
+                        } else {
+                            pick_up(ctx, battleground, owner, player);
+                        }
+                        // Spell::EffectDummy reveals the user and deletes the object after the click.
+                        crate::spell::reveal_flag_user(ctx, player.character_guid);
+                        GameObject::delete(ctx, object.guid);
+                    })
                 }
                 _ => {}
             }
@@ -749,15 +774,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_a_ground_pickup_grants_the_aura_before_the_world_states() {
-        for from_ground in [false, true] {
-            let aura = std::cell::Cell::new(false);
+    fn pickup_casts_before_the_states_only_on_the_ground_and_announces_before_removal() {
+        for (from_ground, expected) in [
+            (false, &["states", "cast", "announce", "hide"][..]),
+            (true, &["cast", "states", "announce"][..]),
+        ] {
+            let events = std::cell::RefCell::new(Vec::new());
             pickup_effects(
                 from_ground,
-                || aura.set(true),
-                || assert_eq!(aura.get(), from_ground),
+                || events.borrow_mut().push("cast"),
+                || events.borrow_mut().push("states"),
+                || events.borrow_mut().push("announce"),
+                || events.borrow_mut().push("hide"),
             );
-            assert!(aura.get());
+            assert_eq!(events.into_inner(), expected);
         }
     }
 
