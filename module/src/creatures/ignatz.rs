@@ -358,14 +358,7 @@ fn party_in_range(ctx: &ReducerContext, unit: &WorldEntity, player: u64) -> Opti
 }
 
 pub(super) fn disappear(ctx: &ReducerContext, actor: u64) {
-    // DisappearAndDie destroys the visible creature before removing its
-    // auras. Cleanup must not reintroduce a transformed creature.
-    crate::pass::run(ctx, || {
-        let previous = crate::pass::with_open(|pass| pass.disappearing.replace(actor)).flatten();
-        crate::aoi::remove_subject(ctx, crate::aoi::WORLD_ENTITY, actor);
-        super::despawn_creature_entity(ctx, actor);
-        crate::pass::with_open(|pass| pass.disappearing = previous);
-    });
+    crate::aoi::disappear(ctx, actor, || super::despawn_creature_entity(ctx, actor));
     let spawns = ctx.db.game_creature_spawn();
     if let Some(mut spawn) = spawns.guid().find(actor) {
         spawn.respawn_at = crate::time::now(ctx)
