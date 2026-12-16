@@ -1,0 +1,3 @@
+# Mapped practice selection, 2026-12-16
+
+Take the first 20 of the 50 scored COMBINED30 creatures in original draw order. Keep gaps in the original numbering. Never substitute a later draw for a failed setup. Record both runs anew under the [ground rule](rule.md) with manifest bb3105c97d676fcbf1bf494519c1ef3a55e4ae816da4ddc00304cb5a7bc48860. Preserve all earlier captures. Use each indexed opening independently, including its observed level, position, orientation, movement and elapsed time. Never stage a combat result or a future random choice. Require matching geometry and collision. These are disclosed diagnostics only.
