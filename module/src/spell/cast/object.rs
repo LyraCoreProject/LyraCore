@@ -214,7 +214,13 @@ fn object_area(
             && (friendly(ctx, faction, u) != harmful)
             && (header.attributes_ex_2 & crate::spell::tables::SPELL_ATTR_EX2_IGNORE_LINE_OF_SIGHT
                 != 0
-                || crate::nav::has_los(ctx, object.map_id, object.instance_id, origin, at))
+                || crate::nav::object_to_unit_los(
+                    ctx,
+                    object.map_id,
+                    object.instance_id,
+                    origin,
+                    at,
+                ))
     })
     .map(|u| u.guid)
     .collect()

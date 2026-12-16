@@ -4057,24 +4057,8 @@ impl EngageSink for Scenario {
     fn forced_friendly(&self, creature: u64, target: u64) -> bool {
         self.forced_friendly.contains(&(creature, target))
     }
-    fn line_of_sight(&self, looker: u64, _eye: Option<Point>, at: Point) -> bool {
-        let seen = self
-            .creatures
-            .borrow()
-            .iter()
-            .find(|(guid, c)| {
-                let drawn = self.drawn_of(**guid, c);
-                (drawn.x, drawn.y) == (at.x, at.y)
-            })
-            .map(|(guid, _)| *guid)
-            .or_else(|| {
-                self.players
-                    .borrow()
-                    .iter()
-                    .find(|p| (p.at.x, p.at.y) == (at.x, at.y))
-                    .map(|p| p.guid)
-            });
-        seen.is_none_or(|seen| !self.blind.borrow().contains(&(looker, seen)))
+    fn line_of_sight(&self, looker: u64, _eye: Option<Point>, target: u64, _at: Point) -> bool {
+        !self.blind.borrow().contains(&(looker, target))
     }
     fn in_stoneform(&self, creature: u64) -> bool {
         self.auras.borrow().contains(&(creature, 29153))

@@ -1694,11 +1694,11 @@ pub(crate) fn apply_start_ranged_attack(
                 "target must be in front of you",
             ));
         }
-        if !crate::nav::has_los(
+        if !crate::nav::unit_los(
             ctx,
-            attacker.map_id,
-            attacker.instance_id,
+            &attacker,
             attacker_at.point(),
+            target.guid,
             target_at.point(),
         ) {
             return Err(CastGateRefusal::other(

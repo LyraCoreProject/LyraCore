@@ -572,6 +572,77 @@ fn fetch_cell(
     (merged_cell(terrain, coverage), matching)
 }
 
+// WorldObject::IsWithinLOSInMap aims at GetLosCheckPosition. Point
+// destinations instead use IsWithinLOS's default two-yard target height.
+fn sight_ray(
+    from: (f32, f32, f32),
+    to: (f32, f32, f32),
+    height: f32,
+    unit_target: bool,
+) -> ([f32; 3], [f32; 3]) {
+    (
+        [from.0, from.1, from.2 + height],
+        [to.0, to.1, to.2 + if unit_target { 1.0 } else { 2.0 }],
+    )
+}
+
+pub(crate) fn unit_los(
+    ctx: &ReducerContext,
+    source: &crate::WorldEntity,
+    from: (f32, f32, f32),
+    target: u64,
+    to: (f32, f32, f32),
+) -> bool {
+    use crate::combat::reach::{bounding_radius, collision_height};
+    let clear = raised_los(
+        ctx,
+        source.map_id,
+        source.instance_id,
+        from,
+        to,
+        || collision_height(ctx, source),
+        target != 0,
+    );
+    // Overlapping units see each other. Defer model reads until a ray
+    // actually fails, so clear sight doesn't require both bounding radii.
+    clear
+        || target != 0
+            && crate::pass::unit(ctx, target).is_some_and(|other| {
+                let radii = bounding_radius(ctx, source) + bounding_radius(ctx, &other);
+                (from.0 - to.0).powi(2) + (from.1 - to.1).powi(2) + (from.2 - to.2).powi(2)
+                    < radii * radii
+            })
+}
+
+/// Dynamic objects and game objects have a one-yard eye height.
+pub(crate) fn object_to_unit_los(
+    ctx: &ReducerContext,
+    map: u32,
+    instance: u64,
+    from: (f32, f32, f32),
+    to: (f32, f32, f32),
+) -> bool {
+    raised_los(ctx, map, instance, from, to, || 1.0, true)
+}
+
+fn raised_los(
+    ctx: &ReducerContext,
+    map: u32,
+    instance: u64,
+    from: (f32, f32, f32),
+    to: (f32, f32, f32),
+    height: impl FnOnce() -> f32,
+    unit_target: bool,
+) -> bool {
+    if crate::vmap::rays_enabled(ctx) {
+        let (a, b) = sight_ray(from, to, height(), unit_target);
+        if crate::vmap::los_ray(ctx, map, instance, a, b).is_some() {
+            return false;
+        }
+    }
+    grid_los(ctx, map, from, to)
+}
+
 pub(crate) fn has_los(
     ctx: &ReducerContext,
     map_id: u32,
@@ -582,6 +653,11 @@ pub(crate) fn has_los(
     if crate::vmap::los_ray(ctx, map_id, instance_id, [a.0, a.1, a.2], [b.0, b.1, b.2]).is_some() {
         return false;
     }
+    grid_los(ctx, map_id, a, b)
+}
+
+// The legacy grid adds its own eye height to ground coordinates.
+fn grid_los(ctx: &ReducerContext, map_id: u32, a: (f32, f32, f32), b: (f32, f32, f32)) -> bool {
     if crate::vmap::vmap_enabled(ctx, map_id) || !nav_enabled(ctx) {
         return true;
     }
@@ -1289,6 +1365,22 @@ pub(crate) fn debug_find_leg(
 mod tests {
     use super::*;
     use lyracore_shared::nav::{walk_get, walk_set, OBS_BYTES, OBS_NONE, WALK_BYTES};
+
+    #[test]
+    fn sight_clears_the_floor_but_still_hits_a_wall() {
+        use lyracore_shared::vmap::segment_tri_hit;
+        let floor = [[-1., -1., 0.], [4., -1., 0.], [-1., 4., 0.]];
+        let wall = [[1., -2., 0.], [1., 2., 0.], [1., 0., 3.]];
+        let from = (0., 0., -0.02);
+        let to = (2., 0., 0.06);
+        assert!(segment_tri_hit(from.into(), to.into(), floor).is_some());
+        let (eye, aim) = sight_ray(from, to, 1.5, true);
+        assert_eq!(eye[2], 1.48);
+        assert_eq!(aim[2], 1.06);
+        assert!(segment_tri_hit(eye, aim, floor).is_none());
+        assert!(segment_tri_hit(eye, aim, wall).is_some());
+        assert_eq!(sight_ray(from, to, 1.5, false).1[2], 2.06);
+    }
 
     #[test]
     fn walking_samples_climb_close_stairs_without_reducing_wall_clearance() {
