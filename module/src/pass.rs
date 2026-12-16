@@ -17,7 +17,7 @@ pub(crate) struct Pass {
     pub(crate) object_casts: Option<Vec<crate::gameobject::casting::GameObjectCast>>,
     pub(crate) object_hit_depth: usize,
     pub(crate) object_health: Vec<u64>,
-    pub(crate) object_credit:
+    pub(crate) object_owner_fields:
         std::collections::BTreeMap<u64, lyracore_protocol::codec::update_mask::UpdateMaskValues>,
     pub(crate) depleted_chests: Vec<u64>,
     pub(crate) activations: Vec<crate::native::object::Activation>,
@@ -66,7 +66,7 @@ pub(crate) fn run<T>(ctx: &ReducerContext, body: impl FnOnce() -> T) -> T {
                     object_casts: Some(Vec::new()),
                     object_hit_depth: 0,
                     object_health: Vec::new(),
-                    object_credit: Default::default(),
+                    object_owner_fields: Default::default(),
                     depleted_chests: Vec::new(),
                     activations: Vec::new(),
                     depth: 1,
@@ -101,13 +101,13 @@ pub(crate) fn run<T>(ctx: &ReducerContext, body: impl FnOnce() -> T) -> T {
                 std::mem::take(&mut pass.depleted_chests),
                 std::mem::take(&mut pass.activations),
                 std::mem::take(&mut pass.object_health),
-                std::mem::take(&mut pass.object_credit),
+                std::mem::take(&mut pass.object_owner_fields),
             )
         })
     })
     .flatten();
     drop(exit);
-    if let Some((combat_entries, pets, depleted_chests, activations, health, object_credit)) =
+    if let Some((combat_entries, pets, depleted_chests, activations, health, object_owner_fields)) =
         pending
     {
         for guid in combat_entries {
@@ -124,15 +124,10 @@ pub(crate) fn run<T>(ctx: &ReducerContext, body: impl FnOnce() -> T) -> T {
                 crate::creatures::pet::finish_follow(ctx, pet);
             }
         }
-        for (owner, fields) in object_credit {
-            crate::native::quest::send_log_fields(ctx, owner, &fields);
-        }
         for guid in depleted_chests {
             crate::gameobject::finish_depleted_chest(ctx, guid);
         }
-        for activation in activations {
-            activation.send(ctx);
-        }
+        crate::native::object::flush_activations(ctx, activations, object_owner_fields);
         for guid in health {
             if let Some(unit) = ctx.db.game_world_entity().guid().find(guid) {
                 crate::native::health::send(ctx, &unit);

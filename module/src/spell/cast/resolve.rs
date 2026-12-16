@@ -308,7 +308,8 @@ fn resolve_in_pass(
             source.as_ref().map(|item| item.entry),
         )
     });
-    let _item_values = crate::native::inventory::spell_values(ctx);
+    let _item_values =
+        crate::native::inventory::spell_values(ctx, request.caster_guid, request.item_target);
     let mut craft = take_reagents(ctx, &caster, spell_id, effects, &reagents, used_up_item)?;
     if phase == CastPhase::Start {
         start_global_cooldown(ctx, &caster, hdr, request.clock(ctx));
@@ -3721,7 +3722,8 @@ fn cast_triggered_with_item_entry(
             "no scripted target for triggered spell",
         ));
     }
-    let _item_values = crate::native::inventory::spell_values(ctx);
+    let _item_values =
+        crate::native::inventory::spell_values(ctx, request.caster_guid, request.item_target);
     take_triggered_reagents(ctx, &caster, request, origin)?;
     if let Some(entry) =
         cast_item_entry.or_else(|| request.owned_cast_item(ctx).map(|item| item.entry))

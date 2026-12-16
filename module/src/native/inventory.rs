@@ -61,9 +61,14 @@ fn slot(
     let slot = item.slot;
     if item.bank_position == 0 {
         if let Some(field) = codec::inventory_field(slot) {
-            if !super::quest::queue_fields(guid, |fields| {
+            let write = |fields: &mut codec::update_mask::UpdateMaskValues| {
                 fields.set_u64(field, view.guid);
-            }) {
+            };
+            if !super::quest::queue_fields(guid, write)
+                && crate::pass::with_open(|pass| pass.object_owner_fields.get_mut(&guid).map(write))
+                    .flatten()
+                    .is_none()
+            {
                 packets.extend(codec::build_inv_slot_values(guid, slot, view.guid).map(update));
             }
         }
@@ -130,7 +135,18 @@ thread_local! {
 
 pub(crate) struct SpellValues<'a>(&'a ReducerContext);
 
-pub(crate) fn spell_values(ctx: &ReducerContext) -> Option<SpellValues<'_>> {
+pub(crate) fn spell_values(
+    ctx: &ReducerContext,
+    caster: u64,
+    target: Option<u64>,
+) -> Option<SpellValues<'_>> {
+    // The cast can consume its source before the object grants credit.
+    // Reserve the owner's mask before either inventory write.
+    if target.is_some_and(crate::gameobject::is_gameobject_guid) {
+        crate::pass::with_open(|pass| {
+            pass.object_owner_fields.entry(caster).or_default();
+        });
+    }
     SPELL_VALUES.with_borrow_mut(|pending| {
         if pending.is_some() {
             return None;
