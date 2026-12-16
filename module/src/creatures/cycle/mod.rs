@@ -2245,9 +2245,11 @@ fn chase_result<W: PursuitSink + MotionSink + IdleSink + EngageSink>(
     // overlap above interrupts a running melee spline.
     if in_chase_reach(c)
         && (c.predicted.is_none() || can_reach(c, c.at, future, true))
-        && (c.chase_sample.is_some_and(|s| {
-            !s.changed((c.victim_at.x, c.victim_at.y, c.victim_at.z), victim_moving)
-        }) || w.line_of_sight(c.guid, Some(c.at), c.victim_at))
+        && ((!c.chase_failed
+            && c.chase_sample.is_some_and(|s| {
+                !s.changed((c.victim_at.x, c.victim_at.y, c.victim_at.z), victim_moving)
+            }))
+            || w.line_of_sight(c.guid, Some(c.at), c.victim_at))
     {
         if c.leg.is_none() && !back_off(w, now_ms, c, gap_sq) {
             stand_and_face(w, c);
@@ -2313,6 +2315,18 @@ fn hold_at_chase_distance<W: PursuitSink + MotionSink + IdleSink + EngageSink>(
         CHASE_CONTACT_YD
     };
     commit_chase_leg(w, c, c.victim_at, stop)
+}
+
+// Creature::Update keeps the generator's failed route distinct from
+// whether that failure counts towards evade this update.
+fn counts_toward_evade(
+    c: &Pursuit,
+    knocked_back: impl FnOnce() -> bool,
+    visible: impl FnOnce() -> bool,
+) -> bool {
+    c.chase_distance == 0.0
+        && !(c.victim_is_character && knocked_back())
+        && (!in_chase_reach(c) || !visible())
 }
 
 fn in_chase_reach(c: &Pursuit) -> bool {
@@ -3128,6 +3142,21 @@ mod facing_tests {
             stay: false,
             chase_distance: 0.0,
         }
+    }
+
+    #[test]
+    fn only_a_failed_chase_out_of_reach_or_sight_counts_toward_evade() {
+        let mut c = standing(0.0, None);
+        assert!(super::counts_toward_evade(&c, || false, || true));
+        assert!(!super::counts_toward_evade(&c, || true, || false));
+        c.chase_distance = 25.0;
+        assert!(!super::counts_toward_evade(&c, || false, || false));
+        c.chase_distance = 0.0;
+        c.victim_at.x = 2.0;
+        assert!(!super::counts_toward_evade(&c, || false, || true));
+        assert!(super::counts_toward_evade(&c, || false, || false));
+        c.victim_is_character = false;
+        assert!(super::counts_toward_evade(&c, || panic!(), || false));
     }
 
     #[test]

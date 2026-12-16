@@ -94,6 +94,7 @@ pub(crate) struct SentLiving {
 #[derive(Debug)]
 pub(crate) struct SentSpline {
     pub flags: u32,
+    pub facing: Option<f32>,
     pub time_passed_ms: u32,
     pub duration_ms: u32,
     pub id: u32,
@@ -166,11 +167,13 @@ pub(crate) fn sent(packet: &crate::world::Packet) -> SentUpdate {
             let speeds = std::array::from_fn(|_| r.f32());
             let spline = (flags & 0x0040_0000 != 0).then(|| {
                 let flags = r.u32();
-                assert_eq!(flags & 0x0007_0000, 0, "no final facing");
+                assert_eq!(flags & 0x0003_0000, 0, "no final point or target");
+                let facing = (flags & 0x0004_0000 != 0).then(|| r.f32());
                 let (time_passed_ms, duration_ms, id) = (r.u32(), r.u32(), r.u32());
                 let count = r.u32() as usize;
                 SentSpline {
                     flags,
+                    facing,
                     time_passed_ms,
                     duration_ms,
                     id,

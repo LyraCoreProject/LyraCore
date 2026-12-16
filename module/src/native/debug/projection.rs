@@ -208,6 +208,7 @@ fn entity_projection(
     view.orientation = 0.0;
     view.last_move_ms = 0;
     view.movement_flags = 0;
+    view.spline = None;
     view.run_speed = 7.0;
     let explored = (viewer == guid).then(|| native::progression::explored_words(ctx, guid));
     let stats = (viewer == guid).then(|| native::view::sheet_stats(&entity));

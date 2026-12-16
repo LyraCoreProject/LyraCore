@@ -99,7 +99,6 @@ struct Unit {
     pet: Option<super::pet::PetReplay>,
     attack: Option<super::combat::AttackReplay>,
     auras: Vec<Packet>,
-    spline: Option<Packet>,
 }
 
 impl Shown {
@@ -159,7 +158,6 @@ impl Shown {
                     pet: super::pet::replay_of(ctx, &entity),
                     attack: super::combat::replay_of(ctx, guid),
                     auras: super::aura::seen(ctx, guid),
-                    spline: super::creature::spline(ctx, guid),
                     entity,
                 }))
             }
@@ -345,7 +343,7 @@ impl Shown {
                 if let Some(attack) = &unit.attack {
                     attack.send(ctx, connection, viewer);
                 }
-                for packet in unit.auras.iter().chain(&unit.spline) {
+                for packet in &unit.auras {
                     super::send_raw(ctx, connection, packet.opcode, packet.body.clone(), false);
                 }
                 if unit.entity.is_player() {
@@ -625,9 +623,6 @@ pub(super) fn create(
     if grant.layer == WORLD_ENTITY && grant.viewer_guid == grant.entity_guid {
         recipient_packet(ctx, connection, grant, None, true);
         super::aura::replay(ctx, connection, grant.entity_guid, entry);
-        if let Some(packet) = super::creature::spline(ctx, grant.entity_guid) {
-            super::send_raw(ctx, connection, packet.opcode, packet.body, false);
-        }
         // World entry already included the points in the owner's CREATE.
         if entry.is_none() {
             if let Some(entity) = ctx.db.game_world_entity().guid().find(grant.entity_guid) {
