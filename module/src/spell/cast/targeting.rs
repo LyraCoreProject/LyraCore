@@ -717,6 +717,11 @@ pub(crate) fn select_targets(
         .collect();
     }
     if e.target == lyracore_shared::spell::taxonomy::T_SCRIPTED {
+        // Spell::SetTargetMap has no default unit for TRADE_SKILL (47).
+        // A companion SKILL (118) selects the caster independently.
+        if e.kind == E_SCRIPTED && e.p1 == 47 {
+            return Vec::new();
+        }
         if e.kind == A_FLAG && e.p1 == 86 {
             use crate::spell::tables::game_spell_script_target;
             let entries: Vec<_> = ctx
