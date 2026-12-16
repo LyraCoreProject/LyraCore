@@ -864,8 +864,27 @@ pub(crate) fn refresh_entity(ctx: &ReducerContext, guid: u64) {
     refresh_entity_with_freshness(ctx, guid, false);
 }
 
+thread_local! {
+    static DISAPPEARING: std::cell::RefCell<Vec<u64>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// DisappearAndDie revokes visibility before aura cleanup. A model change
+/// during cleanup must not grant the unit again, including nested removals.
+pub(crate) fn disappear(ctx: &ReducerContext, guid: u64, cleanup: impl FnOnce()) {
+    struct Removal;
+    impl Drop for Removal {
+        fn drop(&mut self) {
+            DISAPPEARING.with_borrow_mut(|stack| stack.pop());
+        }
+    }
+    DISAPPEARING.with_borrow_mut(|stack| stack.push(guid));
+    let _removal = Removal;
+    remove_subject(ctx, WORLD_ENTITY, guid);
+    cleanup();
+}
+
 pub(crate) fn refresh_entity_with_freshness(ctx: &ReducerContext, guid: u64, newly_added: bool) {
-    if crate::pass::with_open(|pass| pass.disappearing == Some(guid)) == Some(true) {
+    if DISAPPEARING.with_borrow(|stack| stack.contains(&guid)) {
         return;
     }
     if ctx.db.game_aoi_viewer().count() == 0 {
