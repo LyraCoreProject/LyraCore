@@ -364,13 +364,7 @@ fn feed_item(
         spell.range_yd,
         || {
             (actor.map_id, actor.instance_id) == (live.map_id, live.instance_id)
-                && crate::nav::has_los(
-                    ctx,
-                    actor.map_id,
-                    actor.instance_id,
-                    pet_pos.point(),
-                    owner_pos.point(),
-                )
+                && crate::nav::unit_los(ctx, &live, pet_pos.point(), actor.guid, owner_pos.point())
         },
     )?;
 

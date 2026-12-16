@@ -940,7 +940,7 @@ pub(crate) fn select_targets(
                 else {
                     return Vec::new();
                 };
-                return enemy_chain_targets(ctx, &caster, &first, &units, e, hdr);
+                return enemy_chain_targets(ctx, &first, &units, e, hdr);
             }
             let mut hits: Vec<u64> = units.iter().map(|c| c.guid).collect();
             // Missing faction data can make the caster appear unfriendly to itself.
@@ -1029,7 +1029,7 @@ fn caster_sees(
 ) -> bool {
     unit.guid == caster.guid
         || hdr.attributes_ex_2 & SPELL_ATTR_EX2_IGNORE_LINE_OF_SIGHT != 0
-        || crate::nav::has_los(ctx, caster.map_id, caster.instance_id, from, at.point())
+        || crate::nav::unit_los(ctx, caster, from, unit.guid, at.point())
 }
 
 /// The units past `victim` that a firing queued strike's target 6 chain reaches, in jump order.
@@ -1459,9 +1459,7 @@ fn friendly_chain_targets(
     .map(|c| link(&c))
     .collect();
     let checks_los = hdr.attributes_ex_2 & SPELL_ATTR_EX2_IGNORE_LINE_OF_SIGHT == 0;
-    let sees = |from: &ChainUnit, to: &ChainUnit| {
-        !checks_los || crate::nav::has_los(ctx, caster.map_id, caster.instance_id, from.at, to.at)
-    };
+    let sees = |from: &ChainUnit, to: &ChainUnit| !checks_los || from.sees(ctx, to);
     chain_jumps(link(selected), injured, count, sees, chain_healing_rank)
 }
 
@@ -1478,7 +1476,6 @@ fn enemy_chain_reach(e: &SpellEffect, hdr: &Spell) -> f32 {
 /// vmangos target 6: the selected unit, then the nearest units it and each link can see.
 fn enemy_chain_targets(
     ctx: &ReducerContext,
-    caster: &WorldEntity,
     first: &WorldEntity,
     units: &[WorldEntity],
     e: &SpellEffect,
@@ -1492,10 +1489,7 @@ fn enemy_chain_targets(
     let checks_los = hdr.attributes_ex_2 & SPELL_ATTR_EX2_IGNORE_LINE_OF_SIGHT == 0;
     let only_players = hdr.attributes_ex_3 & SPELL_ATTR_EX3_ONLY_ON_PLAYER != 0;
     let may_jump = |from: &ChainUnit, to: &ChainUnit| {
-        chain_may_jump(to, only_players, || {
-            !checks_los
-                || crate::nav::has_los(ctx, caster.map_id, caster.instance_id, from.at, to.at)
-        })
+        chain_may_jump(to, only_players, || !checks_los || from.sees(ctx, to))
     };
     chain_jumps(
         link(first),
@@ -1523,6 +1517,11 @@ struct ChainUnit {
 }
 
 impl ChainUnit {
+    fn sees(&self, ctx: &ReducerContext, to: &Self) -> bool {
+        crate::pass::unit(ctx, self.guid)
+            .is_some_and(|source| crate::nav::unit_los(ctx, &source, self.at, to.guid, to.at))
+    }
+
     fn at(guid: u64, at: (f32, f32, f32)) -> Self {
         Self {
             guid,

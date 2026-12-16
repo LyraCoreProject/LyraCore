@@ -2282,13 +2282,15 @@ impl EventAiWorld for DatabaseWorld<'_> {
     fn eventai_line_of_sight(&self, first: &EventAiUnit, second: &EventAiUnit) -> bool {
         first.map_id == second.map_id
             && first.instance_id == second.instance_id
-            && crate::nav::has_los(
-                self.ctx,
-                first.map_id,
-                first.instance_id,
-                (first.x, first.y, first.z),
-                (second.x, second.y, second.z),
-            )
+            && crate::pass::unit(self.ctx, first.guid).is_some_and(|source| {
+                crate::nav::unit_los(
+                    self.ctx,
+                    &source,
+                    (first.x, first.y, first.z),
+                    second.guid,
+                    (second.x, second.y, second.z),
+                )
+            })
     }
 
     fn eventai_spell_range(&self, spell_id: u32) -> Option<u32> {

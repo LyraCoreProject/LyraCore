@@ -744,7 +744,7 @@ fn admits(ctx: &ReducerContext, caster: &WorldEntity, unit: &WorldEntity, helpfu
 
 /// vmangos checks the line from the DynamicObject to the unit for a Character's area only.
 fn sees(ctx: &ReducerContext, area: &GroundArea, unit: &WorldEntity) -> bool {
-    crate::nav::has_los(
+    crate::nav::object_to_unit_los(
         ctx,
         area.map_id,
         area.instance_id,
