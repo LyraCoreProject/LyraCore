@@ -52,6 +52,12 @@ pub(super) fn plan_with_client(source: &impl TableRows, client: Option<&str>) ->
         }
     }
     let successors = book_successors(&links)?;
+    // SpellMgr::LoadSpellChains corrects Apprentice Herb Gathering and
+    // skips Seal of Righteousness only after reading the raw book links.
+    links.retain(|&(id, _)| !matches!(id, 2366 | 20154));
+    if abilities.contains(&2366) {
+        links.push((2366, 2368));
+    }
     // LoadSpellChains skips obsolete forward targets with no ability row of their own.
     // They still retire the old spell in the book (e.g. Scare Beast 1513 -> 1528).
     // LoadSpellChains ignores missing templates on either end. A book link alone
@@ -643,6 +649,35 @@ pub(crate) mod tests {
         assert!(rows
             .iter()
             .any(|r| r.ends_with("learn_spell=30,inactive=false")));
+    }
+
+    #[test]
+    fn herb_gathering_and_seal_override_only_the_rank_chain() {
+        let source = fixture();
+        source
+            .fixture_connection()
+            .execute_batch(
+                "INSERT INTO spell_template VALUES
+                (2366,5875,2,0,0,0,0,0),(2368,5875,2,0,0,0,0,0),
+                (20154,5875,2,0,0,0,0,0),(21084,5875,2,0,0,0,0,0);
+             INSERT INTO skill_line_ability VALUES
+                (3,5875,2366,0),(4,5875,2368,0),(5,5875,20154,21084),(6,5875,21084,0);",
+            )
+            .unwrap();
+        let plan = plan(&source).unwrap();
+        let rows = |table| crate::load::loaded_text(&plan.loads, table);
+        let chains = rows("game_spell_chain");
+        assert!(chains
+            .iter()
+            .any(|r| r == "spell_id=2368,prev_spell=2366,first_spell=2366,rank=2,req_spell=0"));
+        assert!(!chains.iter().any(|r| r.starts_with("spell_id=21084,")));
+        assert_eq!(
+            rows("game_spell_book_successor"),
+            [
+                "spell_id=30,successor_spell_id=40",
+                "spell_id=20154,successor_spell_id=21084",
+            ]
+        );
     }
 
     #[test]
