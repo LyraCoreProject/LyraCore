@@ -11,6 +11,7 @@ use crate::{game_aura, game_world_entity, Aura, WorldEntity};
 
 // Nested passes share the outermost maps; a trap replaces the instance, so no map outlives a call.
 pub(crate) struct Pass {
+    pub(crate) new_chases: Vec<(u64, u64)>,
     pub(crate) combat_entries: Vec<u64>,
     pub(crate) disappearing: Option<u64>,
     pub(crate) following_pets: Vec<u64>,
@@ -61,6 +62,7 @@ pub(crate) fn run<T>(ctx: &ReducerContext, body: impl FnOnce() -> T) -> T {
             Some(open) if open.opened_at == ctx.timestamp => open.depth += 1,
             _ => {
                 *pass = Some(Pass {
+                    new_chases: Vec::new(),
                     combat_entries: Default::default(),
                     disappearing: None,
                     following_pets: Vec::new(),
@@ -93,6 +95,15 @@ pub(crate) fn run<T>(ctx: &ReducerContext, body: impl FnOnce() -> T) -> T {
         for cast in casts {
             crate::gameobject::casting::complete(ctx, cast);
         }
+    }
+    // MotionMaster schedules the initial chase asynchronously. Resolve it once
+    // the hit has landed, while still in this pass, so a corpse cannot start a run.
+    if let Some(chases) =
+        with_open(|pass| (pass.depth == 1).then(|| std::mem::take(&mut pass.new_chases)))
+            .flatten()
+            .filter(|v| !v.is_empty())
+    {
+        crate::creatures::cycle::recheck_chases(ctx, crate::time::now_ms_u32(ctx), chases);
     }
     let pending = with_open(|pass| {
         (pass.depth == 1).then(|| {

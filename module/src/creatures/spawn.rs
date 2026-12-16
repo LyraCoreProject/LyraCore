@@ -771,6 +771,10 @@ pub(crate) fn build_creature_entity(
     instance_id: u64,
 ) -> WorldEntity {
     let mut entity = build_creature_from_template(spawn, tmpl, rand, instance_id);
+    // RandomMovementGenerator::Initialize waits one second before the first walk.
+    if spawn.movement_type == MOVEMENT_RANDOM {
+        entity.leg_ends_ms = crate::time::now_ms_u32(ctx).wrapping_add(1000);
+    }
     // Only the catalogue says which rest spells leave an Aura.
     entity.take_rest(spawn, tmpl, |spell_id| {
         super::rest::holds_aura(ctx, spell_id)
