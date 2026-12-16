@@ -5654,16 +5654,29 @@ fn a_ground_wanderer_rests_after_landing_then_takes_short_steps() {
     let effect = w.effects()[0];
     assert_eq!(
         (effect.dest, effect.run, effect.dur_ms),
-        (p(WANDER_RADIUS, 0.0, 10.0), false, 2400)
+        (p(WANDER_RADIUS, 0.0, 10.0), false, 2401)
     );
-    fire(&mut w, 6_399_000);
+    fire(&mut w, 6_400_000);
     assert_eq!(w.effects().len(), 1);
     fire(&mut w, 1000);
     assert_eq!(w.effects().len(), 2);
     assert_eq!(
         w.at(WOLF).leg_ends_ms,
-        (HALF_WAY / 1000) as u32 + 6400 + 2400 + 50
+        (HALF_WAY / 1000) as u32 + 6401 + 2401 + 50
     );
+}
+
+#[test]
+fn a_random_spawn_walks_at_one_second_without_waiting_for_sense() {
+    let mut w = idle_wolf(p(0.0, 0.0, 10.0), true)
+        .mid_leg(WOLF, (HALF_WAY / 1000) as u32 + 1000)
+        .rolls([0, u32::MAX, 0, 0]);
+    for ms in [500, 1000] {
+        w.advance_clock(500_000);
+        let tick = w.tick(false, catch_all());
+        run_cycle(&mut w, tick);
+        assert_eq!(w.effects().len(), usize::from(ms == 1000));
+    }
 }
 
 #[test]
