@@ -94,6 +94,37 @@ pub(crate) fn walk_hit(
     dest: Point,
 ) -> Option<Point> {
     let mesh = local_mesh(ctx, map, origin, squared(origin, dest).sqrt())?;
+    trace_walk_hit(ctx, map, instance, &mesh, origin, dest)
+}
+
+/// Unit::GetRandomAttackPoint casts from the target towards contact.
+/// A map without a mesh uses the ordinary route. A loaded mesh with no
+/// polygon near the target fails before PathInfo can take its shortcut.
+pub(crate) fn attack_point(
+    ctx: &ReducerContext,
+    map: u32,
+    instance: u64,
+    origin: Point,
+    dest: Point,
+    bypass_ground: impl FnOnce() -> bool,
+) -> Option<Point> {
+    let Some(mesh) = local_mesh(ctx, map, origin, squared(origin, dest).sqrt()) else {
+        return Some(dest);
+    };
+    if bypass_ground() {
+        return Some(dest);
+    }
+    trace_walk_hit(ctx, map, instance, &mesh, origin, dest)
+}
+
+fn trace_walk_hit(
+    ctx: &ReducerContext,
+    map: u32,
+    instance: u64,
+    mesh: &Mesh,
+    origin: Point,
+    dest: Point,
+) -> Option<Point> {
     let mut previous = origin;
     previous[2] += 1.;
     let mut crossing = |mut next: Point| {
@@ -106,8 +137,8 @@ pub(crate) fn walk_hit(
             lerp(hit, start, (0.1 / length).min(1.))
         })
     };
-    let (id, from) = nearest(&mesh, origin)?;
-    trace(&mesh, id, from, dest, Some(origin), &mut crossing)
+    let (id, from) = nearest(mesh, origin)?;
+    trace(mesh, id, from, dest, Some(origin), &mut crossing)
 }
 
 fn valid(p: Point) -> Option<Point> {
@@ -509,6 +540,15 @@ mod tests {
         }
         assert_eq!(cast(&mesh, 1, center, [4., 0., 2.]), Some([4., 0., 2.]));
         assert_eq!(nearest(&mesh, [0., 0., -2.]), None);
+    }
+
+    #[test]
+    fn walk_hit_needs_a_start_polygon_within_five_yards_on_the_targets_floor() {
+        let mesh = Mesh::from([(1, square(1, -1., 2.))]);
+        assert!(nearest(&Mesh::new(), [0., 0., 2.]).is_none());
+        assert!(nearest(&mesh, [6., 0., 2.]).is_some());
+        assert!(nearest(&mesh, [6.1, 0., 2.]).is_none());
+        assert!(nearest(&mesh, [0., 0., -1.1]).is_none());
     }
 
     #[test]

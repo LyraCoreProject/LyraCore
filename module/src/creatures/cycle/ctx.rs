@@ -3660,6 +3660,34 @@ fn unreachable_evade_requires_continuous_failure_and_is_independent_of_leash() {
 }
 
 impl PursuitSink for CtxWorld<'_> {
+    fn attack_point(&self, c: &Pursuit, origin: Point, contact: Point) -> Option<Point> {
+        use crate::creatures::habitat;
+        let actor = crate::pass::unit(self.ctx, c.guid)?;
+        if actor.movement_flags & lyracore_shared::movement_flags::ON_TRANSPORT != 0 {
+            return Some(contact);
+        }
+        let victim = c.victim_at;
+        let [x, y, z] = crate::nav::attack_point(
+            self.ctx,
+            actor.map_id,
+            actor.instance_id,
+            [origin.x, origin.y, origin.z],
+            [contact.x, contact.y, contact.z],
+            || {
+                self.can_fly(c.guid)
+                    || (habitat::swims(habitat::of(self.ctx, &actor))
+                        && crate::terrain::swimmable_at(
+                            self.ctx,
+                            actor.map_id,
+                            victim.x,
+                            victim.y,
+                            Some(victim.z),
+                        ) == Some(true))
+            },
+        )?;
+        Some(Point { x, y, z })
+    }
+
     fn start_running(&mut self, guid: u64) {
         set_chase_mode(self.ctx, guid, true);
     }

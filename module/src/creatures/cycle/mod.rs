@@ -711,6 +711,9 @@ pub(crate) struct Pursuit {
 }
 
 pub(crate) trait PursuitSink {
+    fn attack_point(&self, _c: &Pursuit, _origin: Point, contact: Point) -> Option<Point> {
+        Some(contact)
+    }
     fn remember_chase(&mut self, c: &Pursuit, sample: Option<crate::combat::engage::ChaseSample>);
     /// Other stationary creatures attacking this victim, and the total number of attackers.
     fn spread_peers(&self, c: &Pursuit) -> (Vec<(u64, Point)>, usize);
@@ -2281,6 +2284,12 @@ fn chase_result<W: PursuitSink + MotionSink + IdleSink + EngageSink>(
             * 0.3
     };
     let aim = chase_math::contact(c.at, c.victim_at, future, stop, turn);
+    if aim == c.at {
+        return ChaseResult::Clear;
+    }
+    let Some(aim) = w.attack_point(c, future, aim) else {
+        return ChaseResult::Unreachable;
+    };
     match commit_chase_leg(w, c, aim, 0.0) {
         ChaseResult::Unreachable
             if posture.is_some()
