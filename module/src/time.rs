@@ -1,5 +1,9 @@
 use spacetimedb::{ReducerContext, ScheduleAt, TimeDuration, Timestamp};
 
+/// World::GetDelayUntilNextSpellBatchingInterval uses the same boundary for
+/// spell impacts and a ready melee hand that could not swing.
+pub(crate) const SPELL_BATCH_MS: u64 = 400;
+
 pub(crate) fn now(ctx: &ReducerContext) -> Timestamp {
     #[cfg(feature = "conformance_test_fixture")]
     if let Some(clock) = ctx.db.game_conformance_clock().id().find(0) {

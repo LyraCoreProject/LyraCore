@@ -84,6 +84,15 @@ impl SwingClock {
         (*kept_ms, *kept_interval_ms) = (ms, interval_ms);
     }
 
+    fn delay_hands(&mut self, now: u64, delay: u32, main: bool, off: bool) {
+        if main {
+            self.carry(Hand::Main, now, delay);
+        }
+        if off {
+            self.carry(Hand::Off, now, delay);
+        }
+    }
+
     fn stamps(&self) -> [(u64, u32); 3] {
         [
             (self.main_hand_ms, self.main_hand_interval_ms),
@@ -203,6 +212,19 @@ pub(crate) fn delay_charge(ctx: &ReducerContext, caster: &WorldEntity, distance:
     if let Some(attack) = melee {
         MeleeAttack::update(ctx, attack);
     }
+}
+
+// A refused first swing must not count as a fired attack for retaliation
+// or combat entry. Keep Character retries on the carried hand clocks.
+pub(super) fn delay_ready_hands(
+    ctx: &ReducerContext,
+    guid: u64,
+    now: u64,
+    delay: u32,
+    main: bool,
+    off: bool,
+) {
+    write(ctx, guid, |clock| clock.delay_hands(now, delay, main, off));
 }
 
 pub(super) fn parry_haste(ctx: &ReducerContext, defender: &WorldEntity) {
@@ -373,6 +395,25 @@ pub(super) fn is_character(guid: u64) -> bool {
 #[cfg(test)]
 mod tests {
     use super::{parried_hand, parried_wait, realm_stamp, Hand, HandStamp, SwingClock};
+
+    #[test]
+    fn blocked_hands_keep_the_other_hands_deadline_and_ranged_clock() {
+        for (main, off) in [(true, false), (false, true), (true, true)] {
+            let mut clock = SwingClock::none(1);
+            clock.carry(Hand::Main, 100, 1500);
+            clock.carry(Hand::Off, 200, 1700);
+            clock.carry(Hand::Ranged, 300, 2000);
+            clock.delay_hands(1000, 200, main, off);
+            assert_eq!(
+                clock.stamps(),
+                [
+                    if main { (1000, 200) } else { (100, 1500) },
+                    if off { (1000, 200) } else { (200, 1700) },
+                    (300, 2000),
+                ]
+            );
+        }
+    }
 
     #[test]
     fn a_parry_hastens_only_the_earlier_hand_and_favors_main_on_a_tie() {

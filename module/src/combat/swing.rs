@@ -522,6 +522,10 @@ fn resolve_attack(
     if pacified_melee(attacker.unit_flags, atk.ranged_spell_id)
         || crate::spell::is_action_blocked(ctx, atk.attacker_guid)
     {
+        if atk.ranged_spell_id == 0 && !crate::spell::is_non_melee_spell_casting(ctx, attacker.guid)
+        {
+            delay_blocked_hands(ctx, &atk, &attacker, None, realm_ms);
+        }
         return Some(attacker);
     }
 
@@ -617,8 +621,8 @@ fn resolve_attack(
             crate::MeleeAttack::end_auto_repeat(ctx, atk.attacker_guid);
             return None;
         }
-        if ranged.is_none() && attacker.is_player() {
-            record_swing_error(ctx, &atk, &attacker, block.swing_error(), realm_ms);
+        if ranged.is_none() {
+            delay_blocked_hands(ctx, &atk, &attacker, Some(block.swing_error()), realm_ms);
         }
         return Some(attacker);
     }
@@ -928,15 +932,20 @@ fn swing_blocked(
     is_ranged: bool,
     dist_sq: f32,
 ) -> Option<SwingBlock> {
-    if is_ranged {
-        if dist_sq > RANGED_RANGE_SQ {
+    if !is_ranged {
+        if !in_melee_reach(&attacker_placed.body, &target_placed.body) {
             return Some(SwingBlock::OutOfRange);
         }
-        if dist_sq < MELEE_RANGE_SQ {
-            return Some(SwingBlock::TooClose);
-        }
-    } else if !in_melee_reach(&attacker_placed.body, &target_placed.body) {
+        let from = attacker_placed.at;
+        let to = target_placed.at;
+        return (!melee_facing(from.orientation, to.x - from.x, to.y - from.y))
+            .then_some(SwingBlock::BadFacing);
+    }
+    if dist_sq > RANGED_RANGE_SQ {
         return Some(SwingBlock::OutOfRange);
+    }
+    if dist_sq < MELEE_RANGE_SQ {
+        return Some(SwingBlock::TooClose);
     }
     if !crate::nav::unit_los(
         ctx,
@@ -980,29 +989,75 @@ impl SwingBlock {
     }
 }
 
-/// Writes only on a change, and only when a hand is due: vmangos reports a ready attack only.
-fn record_swing_error(
+// Unit::CanAutoAttackTarget checks the horizontal center distance and
+// the same 120-degree arc for creatures and Characters. Only ranged attacks
+// above require a sight ray.
+fn melee_facing(orientation: f32, dx: f32, dy: f32) -> bool {
+    dx * dx + dy * dy <= 1.4 * 1.4
+        || crate::geometry::in_arc(orientation, (dx, dy), std::f32::consts::TAU / 3.0)
+}
+
+fn retry_delay_ms(now: u64) -> u32 {
+    let interval = crate::time::SPELL_BATCH_MS;
+    (interval - now % interval).max(100) as u32
+}
+
+// Unit::DelayAutoAttacks delays only the hands that were ready. A cast
+// suspends the check itself, while pacification delays it without an error.
+fn delay_blocked_hands(
     ctx: &ReducerContext,
     atk: &MeleeAttack,
     attacker: &WorldEntity,
-    swing_error: u8,
+    error: Option<u8>,
     realm_ms: u64,
 ) {
     let clock = SwingClock::of(ctx, attacker.guid);
-    let main_ms = || effective_swing_time(ctx, attacker);
-    let due = clock.wait_ms(Hand::Main, atk.swing_stamp(), main_ms, realm_ms) == 0
-        || usable_offhand(ctx, attacker).is_some_and(|(_, _, delay)| {
-            let off_hand_ms = || melee_swing_interval(ctx, atk.attacker_guid, delay);
-            clock.wait_ms(Hand::Off, atk.offhand_stamp(), off_hand_ms, realm_ms) == 0
-        });
-    if !due || atk.swing_error == swing_error {
+    let main = clock.wait_ms(
+        Hand::Main,
+        atk.swing_stamp(),
+        || effective_swing_time(ctx, attacker),
+        realm_ms,
+    ) == 0;
+    let off = usable_offhand(ctx, attacker).is_some_and(|(_, _, delay)| {
+        clock.wait_ms(
+            Hand::Off,
+            atk.offhand_stamp(),
+            || melee_swing_interval(ctx, attacker.guid, delay),
+            realm_ms,
+        ) == 0
+    });
+    if !main && !off {
         return;
     }
-    let melee = ctx.db.game_melee_attack();
-    if let Some(mut fresh) = melee.attacker_guid().find(atk.attacker_guid) {
-        fresh.swing_error = swing_error;
-        crate::MeleeAttack::update(ctx, fresh);
+    let delay = retry_delay_ms(realm_ms);
+    let Some(mut fresh) = ctx
+        .db
+        .game_melee_attack()
+        .attacker_guid()
+        .find(attacker.guid)
+        .filter(|row| row.target_guid == atk.target_guid && row.ranged_spell_id == 0)
+    else {
+        return;
+    };
+    if attacker.is_player() {
+        super::swing_clock::delay_ready_hands(ctx, attacker.guid, realm_ms, delay, main, off);
+        let Some(error) = error.filter(|&code| code != fresh.swing_error) else {
+            return;
+        };
+        fresh.swing_error = error;
+    } else {
+        let retry = HandStamp {
+            last_ms: (realm_ms as u32).max(1),
+            interval_ms: delay,
+        };
+        if main {
+            fresh.stamp_swing(retry);
+        }
+        if off {
+            fresh.stamp_offhand(retry);
+        }
     }
+    MeleeAttack::update(ctx, fresh);
 }
 
 fn arms_revenge(hit_info: AttackOutcome, blocked: u32) -> bool {
@@ -2015,6 +2070,26 @@ mod swing_check_tests {
         swing_check_due, swing_check_wait_ms, Hand, MeleeAttack, SwingClock, SwingHands,
         MAX_SWING_CHECK_WAIT_MS,
     };
+
+    #[test]
+    fn melee_centers_within_one_point_four_yards_ignore_the_facing_arc() {
+        assert!(super::melee_facing(0.0, -1.4, 0.0));
+        assert!(!super::melee_facing(0.0, -1.41, 0.0));
+        for angle in [59.0_f32, -59.0, 61.0, -61.0] {
+            let (y, x) = angle.to_radians().sin_cos();
+            assert_eq!(
+                super::melee_facing(0.0, 2.0 * x, 2.0 * y),
+                angle.abs() < 60.0
+            );
+        }
+    }
+
+    #[test]
+    fn blocked_melee_retries_at_the_next_batch_with_a_hundred_ms_floor() {
+        for (now, delay) in [(800, 400), (900, 300), (1100, 100), (1199, 100)] {
+            assert_eq!(super::retry_delay_ms(now), delay);
+        }
+    }
 
     #[test]
     fn reckoning_banks_one_swing_per_proc_without_overwriting_a_full_stack() {
