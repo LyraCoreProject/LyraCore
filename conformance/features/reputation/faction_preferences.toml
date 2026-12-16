@@ -35,3 +35,27 @@ description = "An out-of-combat war toggle for an unknown faction slot returns a
 path = "module/src/reputation.rs"
 symbol = "apply_set_faction_at_war"
 evidence = "vmangos d9173eca src/game/Handlers/CharacterHandler.cpp:706-714 ignores the false return from ReputationMgr.cpp:315-320 SetAtWar. reputation.rs:805-821 returns an error that native/reputation.rs:65-73 sends in chat."
+
+[[known_gaps]]
+description = "An invalid war slot during combat produces a system chat error. vmangos ignores every war toggle during combat before looking up the slot."
+path = "module/src/reputation.rs"
+symbol = "apply_set_faction_at_war"
+evidence = "vmangos d9173eca src/game/Handlers/CharacterHandler.cpp:706-714 WorldSession::HandleSetFactionAtWarOpcode returns immediately in combat. At e5550d70a reputation.rs:805-830 checks slot validity before combat and native/reputation.rs:55-73 sends the error."
+
+[[known_gaps]]
+description = "Taxi flight blocks changes to the watched faction and otherwise valid out-of-combat war toggles. vmangos accepts both during flight."
+path = "module/src/native/reputation.rs"
+symbol = "receive"
+evidence = "vmangos d9173eca src/game/Handlers/CharacterHandler.cpp:706-714,742-745 WorldSession::HandleSetFactionAtWarOpcode and HandleSetWatchedFactionOpcode do not check flight. At e5550d70a native/reputation.rs:31-41,55-64 calls native/mod.rs:1048-1051 actor, which rejects flight in taxi.rs:1325-1334."
+
+[[known_gaps]]
+description = "Clearing war out of combat on a visible Hostile faction leaves the Character effectively at war on the next faction lookup. vmangos keeps the cleared flag until a later event such as login or a standing change declares war again."
+path = "module/src/reputation.rs"
+symbol = "faction_flags"
+evidence = "vmangos d9173eca src/game/ReputationMgr.cpp:315-347 SetAtWar clears the live bit. LoadFromDB and SetOneFactionReputation reassert it for Hostile standing. Core c16fa4b8f apply_set_faction_at_war stores false but rank_and_war calls CharacterFaction::flags, which reapplies the Hostile rule on each read."
+
+[[known_gaps]]
+description = "When a creature enters combat against a Character, LyraCore omits temporary war with its reputation faction and SMSG_SET_FACTION_ATWAR. vmangos tracks only a successful change to war and clears it on combat exit only if the rank is above Hostile, notifying the Character again on change."
+path = "module/src/combat/engage.rs"
+symbol = "enter_combat"
+evidence = "vmangos d9173eca src/game/Objects/Creature.cpp:3647-3685 OnEnterCombat calls ReputationMgr.cpp:315-346 SetAtWar on first engagement with a player. Objects/Unit.cpp:6103-6112 ClearInCombat calls Objects/Player.cpp:22736-22749 ClearTemporaryWarWithFactions. SendFactionAtWar at 17067 sends the slot and flag. LyraCore c16fa4b8f combat/engage.rs:59-86 updates combat flags and interrupts casts without a temporary faction set. reputation.rs:805-837 handles manual toggles and ignores them in combat."

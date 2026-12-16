@@ -6,7 +6,7 @@ requests = []
 replies = ["0x02F4"]
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
-scenarios = []
+scenarios = ["zone_weather"]
 deliberate_deviations = []
 prerequisites = []
 tests = []
@@ -18,3 +18,15 @@ symbol = "Weather::ReGenerate"
 
 [real_client]
 status = "unverified"
+
+[[known_gaps]]
+description = "A returning Character can find rain or snow already in progress after a restart or a long absence. LyraCore retains zone weather and rolls every configured zone even when empty. vmangos creates weather with clear skies and removes it when a changed forecast finds no players in the zone."
+path = "module/src/weather.rs"
+symbol = "tick_weather"
+evidence = "vmangos d9173eca src/game/Weather.cpp:55-84,370-400 Weather::Weather, Weather::Update and WeatherSystem::UpdateWeathers. tick_weather reads every game_weather row and current_state reads the saved game_zone_weather row. module/src/native/environment.rs enter_zone sends that state on arrival."
+
+[[known_gaps]]
+description = "Characters in different Instances on the same Shard with the same zone ID share weather and receive each other\u2019s weather changes. vmangos keeps a separate weather system per Map and broadcasts only within that Map."
+path = "module/src/native/environment.rs"
+symbol = "weather_changed"
+evidence = "vmangos d9173eca src/game/Maps/Map.cpp constructs a WeatherSystem for each Map. Weather.cpp:231-247 Weather::SendWeatherForPlayersInZone calls the owning Map. weather_changed selects recipients by zone_id alone and enter_zone reads the same zone key."

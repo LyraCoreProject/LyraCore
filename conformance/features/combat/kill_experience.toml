@@ -6,7 +6,7 @@ requests = []
 replies = ["0x01D0"]
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
-scenarios = []
+scenarios = ["kill_bogling"]
 deliberate_deviations = []
 prerequisites = []
 tests = []
@@ -18,3 +18,15 @@ symbol = "Player::RewardSinglePlayerAtKill"
 
 [real_client]
 status = "unverified"
+
+[[known_gaps]]
+description = "A Group killing a creature flagged NO_XP or with a zero XP multiplier gets no XP. When the kill is grey to the highest member but not to a lower member, vmangos still gives the eligible lower member one base XP."
+path = "module/src/combat/death.rs"
+symbol = "award_tag_rewards"
+evidence = "vmangos d9173eca src/game/Formulas.h:100 MaNGOS::XP::Gain returns zero. Group/Group.cpp:2365 Group::RewardGroupAtKill still calls :2298 RewardGroupAtKill_helper, whose mixed-grey branch computes uint32(xp * rate / 2 + 1). The Module skips award_kill_xp entirely when CreatureTemplate::gives_kill_xp is false."
+
+[[known_gaps]]
+description = "With the GM xprate set to double, a solo or grouped kill worth 50 XP with 50 rested points logs 100 XP and credits 200. vmangos credits the same total it reports, applying rate adjustments before spending rest."
+path = "module/src/xp.rs"
+symbol = "award_xp"
+evidence = "vmangos d9173eca src/game/Objects/Player.cpp:3008 Player::GiveXP passes the adjusted XP and rest bonus to SendLogXPGain and adds their sum to PLAYER_XP. The Module spends rest and sends XpEvent before grant_xp applies module/src/gm.rs xprate_bp to the sum."

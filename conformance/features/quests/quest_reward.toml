@@ -6,7 +6,15 @@ requests = ["0x0189", "0x018E"]
 replies = ["0x0112", "0x017E", "0x018D", "0x018F", "0x0166", "0x0124", "0x01D0", "0x0191", "0x0192"]
 dependencies = []
 required_rungs = ["durable_module", "tier1", "conformance_audit", "real_client"]
-scenarios = ["quest_item_payment", "quest_reward"]
+scenarios = [
+  "quest_aurora_book",
+  "quest_item_payment",
+  "quest_pamela_doll",
+  "quest_reward",
+  "quest_tammra_reload",
+  "quest_tammra_sapling",
+  "quest_zamek",
+]
 prerequisites = ["Quest templates, objectives, giver relations and reward item templates are imported."]
 
 [vmangos]
@@ -210,3 +218,45 @@ description = "Moving out of interaction range after opening a GameObject reward
 path = "module/src/quest.rs"
 symbol = "turn_in_offered_quest"
 evidence = "vmangos d9173eca src/game/Handlers/QuestHandler.cpp:239-276 HandleQuestgiverChooseRewardOpcode uses Objects/Player.cpp:21094-21113 GetObjectByTypeMask without a distance check. quest.rs:1776,843-858 calls validate_giver and checks range."
+
+[[known_gaps]]
+description = "Turning in quest 553 at Helcular’s Grave does not summon Helcular’s Remains when the grave has no active summon."
+path = "module/src/quest.rs"
+symbol = "turn_in_offered_quest"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/hillsbrad_foothills/hillsbrad_foothills.cpp:13-52 (go_helcular_s_grave). The grave tracks creature 2433 to prevent duplicates. Quest 553 at object 1767 has no reward spell or completion script and the Module lacks the grave callback."
+
+[[known_gaps]]
+description = "Turning in the Dusty Rug quest does not bring nearby captured farmers to the tainted keg, create smoke and kill the gathered farmers."
+path = "module/src/quest.rs"
+symbol = "start_giver_script"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/hillsbrad_foothills/hillsbrad_foothills.cpp:61-162 go_dusty_rug. LyraCore daa2fe6e9 RewardAftermath runs a generic hook and skips giver scripts for objects. No sequence links 1728, 1729, 1730 and 2284."
+
+[[known_gaps]]
+description = "Rewarding a mapped corrupted plant quest does not replace the plant with its cleansed counterpart and remove that counterpart when the original returns."
+path = "module/src/quest.rs"
+symbol = "start_giver_script"
+evidence = "vmangos d9173eca src/scripts/kalimdor/felwood/felwood.cpp:515-604 go_corrupted_plant. LyraCore daa2fe6e9 GameObject rewards skip giver scripts and lack the paired entries, such as 164885 to 164881. The source mapping omits 174597."
+
+[[known_gaps]]
+description = "Turning in A Broken Trap does not mark the repair complete and replace the broken trap with a fixed trap for twelve hours."
+path = "module/src/quest.rs"
+symbol = "start_giver_script"
+evidence = "vmangos d9173eca src/scripts/kalimdor/feralas/dire_maul/instance_dire_maul.cpp:798-816 go_broken_trap. LyraCore daa2fe6e9 Quest 1193 has no completion script ID. Object rewards lack the exchange of 179485 for 179512."
+
+[[known_gaps]]
+description = "Walking out of a creature quest giver’s interaction range before choosing a reward prevents turn-in. vmangos still pays an eligible living Character if the creature remains on the same map and ends the quest."
+path = "module/src/quest.rs"
+symbol = "turn_in_offered_quest"
+evidence = "vmangos d9173eca src/game/Handlers/QuestHandler.cpp:239-275 WorldSession::HandleQuestgiverChooseRewardOpcode resolves the creature via Objects/Player.cpp:21094-21116 Player::GetObjectByTypeMask. At e5550d70a quest.rs:1777,826-832 calls serving_npc and npc_interaction.rs:271-273 rejects the distance."
+
+[[known_gaps]]
+description = "With a double GM XP rate and a quest worth 100 XP before that rate, a living Character below the cap gains 200 XP but sees 100 in SMSG_LOG_XPGAIN. vmangos logs 200 with a double personal rate."
+path = "module/src/quest.rs"
+symbol = "turn_in_offered_quest"
+evidence = "vmangos d9173eca src/game/Objects/Player.cpp:13136-13139 Player::RewardQuest calls GiveXP, which applies GetPersonalXpRate before SendLogXPGain at 3008-3041. Core c16fa4b8f sends XpEvent with payout.xp before module/src/xp.rs grant_xp multiplies by gm::xprate_bp."
+
+[[known_gaps]]
+description = "Login leaves an eligible missing quest reward spell unlearned. vmangos checks rewarded quests for a RewSpellCast that teaches a missing spell and casts it again subject to profession rank and specialization checks."
+path = "module/src/character.rs"
+symbol = "apply_player_login"
+evidence = "LyraCore c16fa4b8f character.rs:604-630 rebuilds starting spells, skills, talents and passives without replaying rewarded quests. quest.rs:1653,1896-1936 casts the reward at turn-in. vmangos d9173eca src/game/Objects/Player.cpp:15793-15797 Player::_LoadQuestStatus and :19292-19361 Player::LearnQuestRewardedSpells."

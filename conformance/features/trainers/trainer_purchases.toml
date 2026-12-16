@@ -55,3 +55,21 @@ description = "A new warrior has the Fury (256) and Protection (257) skill lines
 path = "crates/lyracore-protocol/src/codec/entity.rs"
 symbol = "class_static_skills"
 evidence = "https://github.com/LyraCoreProject/wire-harness/pull/60"
+
+[[known_gaps]]
+description = "A Character can buy through an obstruction within interaction range. vmangos refuses a purchase without line of sight and replies TRAIN_FAIL_UNAVAILABLE."
+path = "module/src/trainer.rs"
+symbol = "apply_trainer_buy"
+evidence = "vmangos d9173eca src/game/Handlers/NPCHandler.cpp:268 WorldSession::HandleTrainerBuySpellOpcode checks IsWithinLOSInMap. validate_trainer_interaction uses module/src/npc_interaction.rs refusal, which tests distance but omits line of sight."
+
+[[known_gaps]]
+description = "After eligibility and money checks the Module charges and teaches a non-pet offer without checking whether its learning spell can be cast. vmangos replies TRAIN_FAIL_UNAVAILABLE and takes no money if spell preparation fails."
+path = "module/src/trainer.rs"
+symbol = "apply_trainer_buy"
+evidence = "vmangos d9173eca src/game/Handlers/NPCHandler.cpp:319–341 WorldSession::HandleTrainerBuySpellOpcode tests Spell::prepare before charging. cast_offer calls module/src/native/spell.rs instant_cast, which only sends START and GO."
+
+[[known_gaps]]
+description = "An otherwise eligible mounted buyer keeps the mount when a trainer’s pet-learning wrapper fails for lack of a pet. vmangos dismounts the buyer before attempting that cast."
+path = "module/src/trainer.rs"
+symbol = "apply_trainer_buy"
+evidence = "vmangos d9173eca src/game/Handlers/NPCHandler.cpp:318–341 WorldSession::HandleTrainerBuySpellOpcode removes SPELL_AURA_MOUNTED before Spell::prepare. Spells/Spell.cpp:5812–5815 Spell::CheckCast returns SPELL_FAILED_NO_PET. The Module returns Unavailable for is_pet_learn_wrapper before dismount."

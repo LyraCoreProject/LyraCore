@@ -61,3 +61,135 @@ description = "Sending only spaces while already DND turns DND off in the Module
 path = "module/src/away.rs"
 symbol = "next_away"
 evidence = "vmangos d9173eca src/game/Handlers/ChatHandler.cpp:221-243 and 632-646 HandleChatMessageOpcode skips normal chat sanitization for DND. Module chat.rs normalized_message trims the text."
+
+[[known_gaps]]
+description = "A rider cannot set AFK or DND during a taxi flight. vmangos accepts DND and permits AFK outside combat during flight."
+path = "module/src/native/chat.rs"
+symbol = "admit"
+evidence = "Static comparison at e5550d70a module/src/native/chat.rs:193 with vmangos d9173eca src/game/Handlers/ChatHandler.cpp:611-646."
+
+[[known_gaps]]
+description = "Activating AFK or DND with an empty message supplies Away from Keyboard or Do not Disturb as the whisper reply. vmangos stores the empty text and sends that empty string in the automatic reply."
+path = "module/src/away.rs"
+symbol = "next_away"
+evidence = "Static comparison at e5550d70a module/src/away.rs:43 with vmangos d9173eca src/game/Handlers/ChatHandler.cpp:616-640, src/game/Chat/MasterPlayerChat.cpp:58-69, src/game/Chat/Chat.cpp:2598-2600."
+
+[[known_gaps]]
+description = "A same-faction whisper to online staff goes through without checking whether the recipient accepts whispers. vmangos answers an ordinary sender with player-not-found when the staff recipient declines whispers from that sender."
+path = "module/src/native/chat.rs"
+symbol = "whisper"
+evidence = "Static comparison at e5550d70a module/src/native/chat.rs:290 with vmangos d9173eca src/game/Handlers/ChatHandler.cpp:408-415."
+
+[[known_gaps]]
+description = "An opposite-faction whisper always gets the wrong-faction response. vmangos applies that check only between ordinary players when two-side chat is disabled."
+path = "module/src/realm_chat.rs"
+symbol = "whisper_lines"
+evidence = "Static comparison at e5550d70a module/src/realm_chat.rs:213 with vmangos d9173eca src/game/Handlers/ChatHandler.cpp:430-436."
+
+[[known_gaps]]
+description = "A muted sender gets the wait notification before the whisper target is resolved. vmangos returns player-not-found for an offline target and exempts accepted whispers to staff from the ordinary recipient mute check."
+path = "module/src/native/chat_flood.rs"
+symbol = "judge"
+evidence = "Static comparison at e5550d70a module/src/native/chat_flood.rs:73 with vmangos d9173eca src/game/Handlers/ChatHandler.cpp:221-236, src/game/Handlers/ChatHandler.cpp:408-428."
+
+[[known_gaps]]
+description = "An ordinary player below the configured whisper level can whisper another ordinary player. vmangos responds with “You cannot whisper yet.” even when both are in the same zone."
+path = "module/src/native/chat.rs"
+symbol = "whisper"
+evidence = "Static comparison at e5550d70a module/src/native/chat.rs:290 with vmangos d9173eca src/game/Handlers/ChatHandler.cpp:430-441."
+
+[[known_gaps]]
+description = "A trial-restricted sender can whisper a same-faction player without being on the recipient’s allowed list. vmangos sends the friends-only notification and withholds the whisper for an ordinary trial sender and recipient."
+path = "module/src/native/chat.rs"
+symbol = "whisper"
+evidence = "Static comparison at e5550d70a module/src/native/chat.rs:290 with vmangos d9173eca src/game/Handlers/ChatHandler.cpp:444-458."
+
+[[known_gaps]]
+description = "An unmuted GM member without the moderator flag cannot speak in a moderated custom channel. vmangos permits the GM to speak."
+path = "module/src/channel.rs"
+symbol = "chat_audience"
+evidence = "Static comparison at e5550d70a module/src/channel.rs:644 with vmangos d9173eca src/game/Chat/Channel.cpp:648-662."
+
+[[known_gaps]]
+description = "The Module delivers public channel messages without checking trial restrictions or staff access. vmangos sends LANG_CANT_USE_PUBLIC_CHANNELS to restricted trial accounts and to staff when staff use of public channels is disabled."
+path = "module/src/channel.rs"
+symbol = "chat_audience"
+evidence = "Static comparison at e5550d70a module/src/channel.rs:644 with vmangos d9173eca src/game/Handlers/ChatHandler.cpp:271-285."
+
+[[known_gaps]]
+description = "The Module lets a low-level member speak in General without checking account level. vmangos rejects speech in level-restricted channels when both the Character and account fall below their respective thresholds."
+path = "module/src/channel.rs"
+symbol = "chat_audience"
+evidence = "Static comparison at e5550d70a module/src/channel.rs:644 with vmangos d9173eca src/game/Handlers/ChatHandler.cpp:261-269, src/game/Chat/Channel.cpp:29-42."
+
+[[known_gaps]]
+description = "The Module accepts a say or yell request in Universal. vmangos silently discards client-supplied Universal except for AFK and DND."
+path = "crates/lyracore-shared/src/chat.rs"
+symbol = "speakable_language"
+evidence = "Static comparison at e5550d70a crates/lyracore-shared/src/chat.rs:78 with vmangos d9173eca src/game/Handlers/ChatHandler.cpp:105-114, src/game/Handlers/ChatHandler.cpp:159-163."
+
+[[known_gaps]]
+description = "The Module converts a whisper in an unlearned racial language to Universal. vmangos sends the language-not-learned notification before looking up the recipient."
+path = "crates/lyracore-shared/src/chat.rs"
+symbol = "speakable_language"
+evidence = "Static comparison at e5550d70a crates/lyracore-shared/src/chat.rs:78 with vmangos d9173eca src/game/Handlers/ChatHandler.cpp:174-179, src/game/Handlers/ChatHandler.cpp:398-405."
+
+[[known_gaps]]
+description = "Player command routing differs before chat delivery. For example, !help in SAY and .help in YELL can reach nearby players as speech. A lone dot or doubled leading dot in SAY goes to the command handler. With PlayerCommands enabled by default, vmangos consumes commands beginning with a dot or exclamation mark before delivery and leaves single-character or doubled prefixes as chat."
+path = "module/src/native/chat.rs"
+symbol = "receive"
+evidence = "Core receive:72 checks only SAY starting with a dot. vmangos d9173eca src/game/Handlers/ChatHandler.cpp:66-75,239 processes commands before chat dispatch. src/game/Chat/Chat.cpp:2028-2052 checks prefixes and src/game/World.cpp:808 defaults PlayerCommands on."
+
+[[known_gaps]]
+description = "Ordinary players cannot list available commands, request help, see visible in-game GMs and their whisper status, or request server information and the current MOTD through chat."
+path = "module/src/gm.rs"
+symbol = "apply_gm_command"
+evidence = "Core module/src/native/chat.rs:72-84 routes these dot commands in SAY to apply_gm_command, which denies ordinary accounts before parsing (gm.rs:135-143,236-255). vmangos d9173eca src/game/Chat/Chat.cpp:388,991-993,1241,1252 registers player handlers in src/game/Commands/MiscCommands.cpp:37,53,228 and ServerCommands.cpp:302,318."
+
+[[known_gaps]]
+description = "An ordinary player cannot use .account to display their account level or .account cleardata to clear saved client settings for the account and its characters."
+path = "module/src/gm.rs"
+symbol = "apply_gm_command"
+evidence = "Core gm.rs:135-143,236-255 denies ordinary accounts before parsing. vmangos d9173eca src/game/Chat/Chat.cpp:148-155 registers player handlers in src/game/Commands/AccountCommands.cpp:33 HandleAccountCommand and :230 HandleAccountClearDataCommand, which deletes account_data and character_account_data for the caller."
+
+[[known_gaps]]
+description = "An ordinary player's .dismount command cannot remove the mount and mounted auras or report that the character is unmounted or on a taxi."
+path = "module/src/gm.rs"
+symbol = "apply_gm_command"
+evidence = "Core gm.rs:135-143,236-255 rejects ordinary callers. vmangos d9173eca src/game/Chat/Chat.cpp:1249 registers src/game/Commands/CharacterCommands.cpp:1217 HandleDismountCommand for players."
+
+[[known_gaps]]
+description = "An ordinary player's .save command gets no save acknowledgement. vmangos acknowledges every invocation and saves immediately only when the save interval is zero or exceeds 20 seconds and at least 20 seconds of it have elapsed."
+path = "module/src/gm.rs"
+symbol = "apply_gm_command"
+evidence = "Core gm.rs:135-143,236-255 rejects ordinary callers. vmangos d9173eca src/game/Chat/Chat.cpp:1260 registers src/game/Commands/CharacterCommands.cpp:1241 HandleSaveCommand for players."
+
+[[known_gaps]]
+description = "Players cannot set their own XP multiplier with .modify xprate within configured personal bounds. Core's GM .xprate sets a world value. Both personal bounds default to 1 in vmangos."
+path = "module/src/gm.rs"
+symbol = "apply_gm_command"
+evidence = "Core gm.rs:236-255,276-284 rejects ordinary callers and writes XpRate to game_world_config. vmangos d9173eca src/game/Chat/Chat.cpp:630,1795-1809,1884 resolves and checks the player command leaf. src/game/Commands/CharacterCommands.cpp:62 HandleModifyXpRateCommand sets the caller's rate. src/game/World.cpp:510-511 sets defaults."
+
+[[known_gaps]]
+description = "Players cannot query or change their whisper restriction with .wr. When the optional WhisperRestriction setting is enabled and the recipient opts in, vmangos withholds an ordinary stranger's whisper and sender echo while allowing self, friends, group and guild members. Core lacks this recipient preference."
+path = "module/src/realm_chat.rs"
+symbol = "whisper_lines"
+evidence = "Core WhisperTargetFacts:167 and whisper_lines:213-248 have no preference check, and module/src/gm.rs:236-255 rejects the player command. vmangos d9173eca src/game/Commands/CharacterCommands.cpp:1261 HandleWhisperRestrictionCommand sets the flag saved and restored in src/game/Objects/Player.cpp:16454,15149. See IsAllowedWhisperFrom:2904, src/game/Handlers/ChatHandler.cpp:445-458 and src/game/World.cpp:1036 (default off)."
+
+[[known_gaps]]
+description = "Players cannot invoke .start or .unstuck through chat. The former casts Stuck (7355) outside combat and taxi flight. The latter checks level, combat, battleground, taxi, cooldown and corpse state, casts Undying Soul for a living player, and gives a ghost resurrection sickness, a cooldown when the spell exists and a graveyard teleport with faction fallback."
+path = "module/src/gm.rs"
+symbol = "apply_gm_command"
+evidence = "Core gm.rs:135-143,236-255 rejects ordinary callers before parsing. vmangos d9173eca src/game/Chat/Chat.cpp:1267-1268 registers src/game/Commands/TeleportCommands.cpp:1039 HandleStartCommand and :1068 HandleUnstuckCommand. This concerns chat entry and recovery selection, separate from the Stuck spell effect."
+
+[[known_gaps]]
+description = "The Module silently drops ordinary addon messages sent to channels, raid leader, raid warning, battleground and battleground leader chat. With addon chat enabled, vmangos allows LANG_ADDON on all five routes for an otherwise authorized speaker."
+path = "module/src/native/world.rs"
+symbol = "receive"
+evidence = "Core c16fa4b8f module/src/native/world.rs:384-392 returns before chat dispatch for non-bridge addon traffic outside the four kinds in crates/lyracore-protocol/src/codec/addon.rs:47-52 typed_addon_chat_type. vmangos d9173eca src/game/Handlers/ChatHandler.cpp:84-103,159-171,313,537-606 IsLanguageAllowedForChatType and HandleChatMessageOpcode."
+
+[[known_gaps]]
+description = "A battleground teammate who ignores the speaker receives no team or team leader chat packet in the Module. vmangos sends the packet to every connected member of the battleground raid, including a teammate who ignores the speaker."
+path = "module/src/native/battleground.rs"
+symbol = "team_chat"
+evidence = "Core c16fa4b8f filters listeners with chat::ignores at 293-296. vmangos d9173eca src/game/Handlers/ChatHandler.cpp:579-607 HandleChatMessageOpcode calls BroadcastPacket with false on both routes. src/game/Group/Group.cpp:1485-1497 Group::BroadcastPacket sends to linked members without a social check."

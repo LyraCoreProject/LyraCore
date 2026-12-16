@@ -6,7 +6,7 @@ requests = ["0x005C", "0x0182", "0x0184", "0x0186", "0x0187", "0x0190"]
 replies = []
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
-scenarios = ["quest_offers"]
+scenarios = ["quest_area_condition", "quest_offers"]
 prerequisites = []
 tests = [
     { path = "importer/src/world_import_quests_tests.rs", function = "named_quests_select_revisions_relations_mail_money_xp_flags_and_reward_spells", rung = "unit" },
@@ -73,3 +73,21 @@ description = "Quest queries use the same text for every session. vmangos substi
 path = "module/src/native/quest.rs"
 symbol = "quest_detail_view"
 evidence = "vmangos d9173eca src/game/Handlers/QuestHandler.cpp:234 and src/game/Server/Packets/Quest.cpp:584-637 QuestQueryResponse::AppendBodyTo."
+
+[[known_gaps]]
+description = "Accepting another Beached quest requiring the same item does not grant a fresh copy when the player already owns one and has room."
+path = "module/src/quest.rs"
+symbol = "apply_accept_effects"
+evidence = "vmangos d9173eca src/scripts/kalimdor/darkshore/darkshore.cpp:944-968 go_beached_quest. vmangos Player.cpp:12884,12916 runs the callback before source-item top-up. LyraCore daa2fe6e9 request_missing_items only tops up to one for 12289, 12292 or 12242."
+
+[[known_gaps]]
+description = "A status query for a creature GUID that no longer resolves receives SMSG_QUESTGIVER_STATUS with no marker. vmangos sends no reply."
+path = "module/src/native/quest.rs"
+symbol = "receive"
+evidence = "vmangos d9173eca src/game/Handlers/QuestHandler.cpp:36-45 WorldSession::HandleQuestgiverStatusQueryOpcode returns when the giver is absent. At e5550d70a native/quest.rs:645-651 always builds the reply and quest.rs:745-753 returns no relations for a missing giver."
+
+[[known_gaps]]
+description = "Quest lists always say 'Greetings.' with no emote. vmangos sends the giver's localized greeting, emote and delay when configured, otherwise the supplied fallback. Creature 823 has a custom greeting and emote 1."
+path = "module/src/native/quest.rs"
+symbol = "menu"
+evidence = "vmangos d9173eca src/game/Server/Packets/Quest.cpp:254 QuestGiverQuestList::AppendBodyTo looks up quest_greeting by entry and giver type. module/src/native/quest.rs:343 menu passes a constant title and crates/lyracore-protocol/src/codec/quest.rs:264 build_quest_list writes both emote fields as zero."

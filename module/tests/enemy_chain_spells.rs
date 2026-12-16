@@ -85,7 +85,9 @@ fn a_chain_lightning_go_lists_its_hits_in_jump_order_and_the_unit_that_evaded() 
     wire.call("native_world_open", json!([42])).unwrap();
     wire.call("debug_native_enter_world", json!([CHARACTER]))
         .unwrap();
-    wire.drain_packets();
+    // Keep the visibility grants from login, but inspect only the subsequent cast.
+    let mut session = WorldSessionObserver::new(wire.connection_id());
+    session.received(&wire.drain_packets());
 
     wire.call(
         "debug_force_cast_at",
@@ -93,7 +95,6 @@ fn a_chain_lightning_go_lists_its_hits_in_jump_order_and_the_unit_that_evaded() 
     )
     .unwrap();
 
-    let mut session = WorldSessionObserver::new(wire.connection_id());
     let go = session
         .received(&wire.drain_packets())
         .into_iter()

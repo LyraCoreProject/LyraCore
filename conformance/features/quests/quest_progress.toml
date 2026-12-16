@@ -7,11 +7,19 @@ replies = []
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = [
+  "quest_alive_condition",
   "quest_cave_mushrooms_turn",
   "quest_creature_credit",
+  "quest_dalin_projection",
   "quest_demon_seed_hall",
+  "quest_keeshan",
+  "quest_keeshan_respawn",
   "quest_lore_event",
+  "quest_morrison",
   "quest_progress",
+  "quest_pyrewood",
+  "quest_ruul_door",
+  "quest_spectral_lockbox",
 ]
 prerequisites = []
 
@@ -321,3 +329,81 @@ description = "Picking up five items with only one still needed reports five to 
 path = "module/src/native/inventory.rs"
 symbol = "quest_gain"
 evidence = "vmangos d9173eca src/game/Objects/Player.cpp:13905-13938 Player::ItemAddedQuestCheck caps the delta at the remaining requirement. native/inventory.rs:94-103 sends the gain count and native/quest.rs:1074-1091 checks only for a matching objective."
+
+[[known_gaps]]
+description = "Fallen Sky Lords (7301 and 7302) lacks objective credit when a player comes within 10 horizontal yards of the corresponding Alterac Valley trigger 14026–14031."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca npc_av_trigger_for_quest, src/scripts/battlegrounds/battleground_alterac.cpp:4853-4870."
+
+[[known_gaps]]
+description = "Accepting Sunken Treasure (665) does not start Phizzlethorpe’s escort, summon two Vengeful Surges at waypoint 9 or award group credit at waypoint 20."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca npc_professor_phizzlethorpe, src/scripts/eastern_kingdoms/arathi_highlands/arathi_highlands.cpp:69-119."
+
+[[known_gaps]]
+description = "Death From Below (667) lacks Shakes O’Breen’s three waves of Daggerspine attackers and group credit once the last wave is clear."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca npc_shakes_o_breen, src/scripts/eastern_kingdoms/arathi_highlands/arathi_highlands.cpp:190-218, 272-307."
+
+[[known_gaps]]
+description = "Accepting Hints of a New Plague? (660) does not remove Kinelory’s NPC immunity and start her escort to group credit at waypoint 34."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca npc_kinelory, src/scripts/eastern_kingdoms/arathi_highlands/arathi_highlands.cpp:392-394, 440-450."
+
+[[known_gaps]]
+description = "Dughal Stormwing does not signal his escape at waypoint 1 to release Marshal Windsor from the Jail Break! pause at waypoint 7."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca npc_dughal_stormwing, src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/blackrock_depths.cpp:1785-1799, 2166-2179."
+
+[[known_gaps]]
+description = "Marshal Reginald Windsor’s second Jail Break! escort does not award group credit at waypoint 32 or fail the group quest on his death."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca npc_marshal_reginald_windsor, src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/blackrock_depths.cpp:1855-1859, 1934-1939, 1968-1973."
+
+[[known_gaps]]
+description = "Accepting Jail Break! (4322) does not start Marshal Windsor’s escort through the supply room and hand it over to the summoned Marshal Reginald Windsor."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca npc_marshal_windsor, src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/blackrock_depths.cpp:2095-2135, 2186-2205."
+
+[[known_gaps]]
+description = "Tobias Seecher does not signal his escape at waypoint 2 to resume Marshal Reginald Windsor’s Jail Break! escort."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca npc_tobias_seecher, src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/blackrock_depths.cpp:2041-2043, 2226-2240."
+
+[[known_gaps]]
+description = "Placing Smokey’s Explosives at a Mark of Detonation does not credit and kill the nearest living Scourge Structure within eight yards, light its mapped fires for three minutes and remove the mark."
+path = "module/src/spell/cast/targeting.rs"
+symbol = "apply_delegating_effect"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/eastern_plaguelands.cpp:1736-1785 (go_mark_of_detonation). Spell 19250 effect 0 targets 177668 and checks creature 12247. No spell_scripts row or bundled scripted effect implements the credit and fire sequence."
+
+[[known_gaps]]
+description = "Summon Karang's Banner (20737) lacks the Foulweald Totem Mound's start check. An idle mound sends two Enraged Foulweald (12921) to the mound in vmangos and refuses another start during the defense."
+path = "module/src/spell/send_event.rs"
+symbol = "send"
+evidence = "vmangos d9173eca src/scripts/kalimdor/ashenvale/ashenvale.cpp:479–501,684–692 event_king_of_the_foulweald. The handler overrides event_scripts 6721, whose timed summons omit 12921."
+
+[[known_gaps]]
+description = "Draw Water Sample (19565) does not summon the three Burning Blade Toxicologists (12319) that attack the caster in vmangos."
+path = "module/src/spell/send_event.rs"
+symbol = "send"
+evidence = "vmangos d9173eca src/scripts/kalimdor/the_barrens/the_barrens.cpp:730–774 event_the_principle_source. Event 5246 has no event_scripts rows at patch 10."
+
+[[known_gaps]]
+description = "When the Character accepts a delivery quest with all required items already in the bank and all other objectives met, the log shows it as incomplete. vmangos counts banked copies on acceptance and still requires carried copies for payment."
+path = "module/src/quest.rs"
+symbol = "quest_is_complete"
+evidence = "vmangos d9173eca src/game/Objects/Player.cpp:12918,13819-13832 Player::AdjustQuestReqItemCount includes bank storage. Handlers/QuestHandler.cpp:197-198 runs CanCompleteQuest using the stored counts at Player.cpp:12626-12633. At e5550d70a quest.rs:680-712 and native/view.rs:261-275 use items/ops.rs:408-417 item_count for carried copies only."
+
+[[known_gaps]]
+description = "A solo Character whose timed quest expires while logged out misses SMSG_QUESTUPDATE_FAILEDTIMER on return. vmangos restores an overdue active timer with one millisecond left so the next player update fails the quest and sends the notice."
+path = "module/src/quest.rs"
+symbol = "quest_timer_pass"
+evidence = "LyraCore c16fa4b8f quest.rs:2281-2294 fails even offline attempts outside transfer, and native/quest.rs:794-809,838-842 changed skips a sessionless solo Character. vmangos d9173eca src/game/Objects/Player.cpp:15743-15754 Player::_LoadQuestStatus, :1170-1180 Player::Update and :13272-13279 Player::FailQuest."

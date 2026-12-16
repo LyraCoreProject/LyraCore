@@ -54,3 +54,21 @@ description = "For a guild invitation to an unknown player the Module echoes the
 path = "module/src/native/guild.rs"
 symbol = "request"
 evidence = "vmangos d9173eca src/game/Handlers/GuildHandler.cpp:74-83 HandleGuildInviteOpcode"
+
+[[known_gaps]]
+description = "On a single shard an invitee can accept an unexpired guild invitation after logging out and back in. vmangos initializes the new Player with no invited guild, so acceptance does nothing."
+path = "module/src/guild/membership.rs"
+symbol = "accept"
+evidence = "vmangos d9173eca src/game/Objects/Player.cpp:110,170 Player::Player and Handlers/GuildHandler.cpp:133,200-210 WorldSession::HandleGuildInviteOpcode and WorldSession::HandleGuildAcceptOpcode."
+
+[[known_gaps]]
+description = "The Module sweeps unanswered guild invitations older than two minutes. An online invitee who stays unguilded can still accept the same invitation in vmangos after that interval."
+path = "module/src/guild/membership.rs"
+symbol = "sweep_expired"
+evidence = "module/src/lib.rs:301 INVITE_TTL_MICROS and module/src/gc.rs:47 reap_movement_events. vmangos d9173eca src/game/Handlers/GuildHandler.cpp:133,200-218 WorldSession::HandleGuildInviteOpcode and WorldSession::HandleGuildAcceptOpcode, Objects/Player.h:2481-2490 Player::GetGuildIdInvited."
+
+[[known_gaps]]
+description = "After a player declines an invitation and a different officer of the same guild invites them, the second decline goes to the current inviter in the Module. With both inviters online and both entries still in the guild log, vmangos notifies the first inviter again."
+path = "module/src/guild/membership.rs"
+symbol = "decline"
+evidence = "Core c16fa4b8f uses invite.inviter_guid. vmangos d9173eca src/game/Handlers/GuildHandler.cpp:133-135,221-240 logs each invite and calls GetGuildInviter on decline. src/game/Guild/Guild.cpp:961-991 LogGuildEvent appends and GetGuildInviter returns the first matching invitation in forward order."

@@ -6,7 +6,7 @@ requests = []
 replies = []
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
-scenarios = []
+scenarios = ["silithyst_competition"]
 deliberate_deviations = []
 prerequisites = ["The matching OutdoorPvP zone script is enabled at patch 1.12."]
 tests = []
@@ -36,3 +36,33 @@ description = "Mounting or entering stealth while carrying Silithyst in Silithus
 path = "module/src/spell/tables.rs"
 symbol = "delete_row"
 evidence = "LyraCore 9b976670f spell/tables.rs:771-800 dispatches flag removal to battleground/mod.rs:283-297 only. No 29519 or 29533 hook in module/src. vmangos d9173eca src/game/Objects/Unit.cpp:5802-5810 and Spells/SpellAuras.cpp:3635-3648 call OutdoorPvP/OutdoorPvPSI.cpp:263-272."
+
+[[known_gaps]]
+description = "Carrying Silithyst in Silithus does not apply the Alliance or Horde flag and speed limit Aura or remove it when the carrier loses Silithyst."
+path = "module/src/spell/cast/targeting.rs"
+symbol = "place_aura"
+evidence = "vmangos d9173eca src/scripts/spells/spell_special.cpp:334 spell_silithyst. Effect 1 of 29519 adds and removes 29894 or 29895 by team in zone 1377. The Module has no matching carrier Aura hook."
+
+[[known_gaps]]
+description = "Silithyst deliveries do not add visible dust bags for each 15 resources gathered or remove both factions’ bags on victory."
+path = "module/src/areatrigger.rs"
+symbol = "apply_enter_areatrigger"
+evidence = "LyraCore e5550d70a areatrigger.rs:384-424 has no collector spawn or reset action. vmangos d9173eca src/game/OutdoorPvP/OutdoorPvPSI.cpp:94-134 SpawnDustBags and ResetResourceCount, called at 186-199 and 221-234, OutdoorPvP/OutdoorPvPSI.h:49 identifies object 181962."
+
+[[known_gaps]]
+description = "The nearby faction announcer does not call out Silithyst progress at one quarter, half, three quarters and completion."
+path = "module/src/areatrigger.rs"
+symbol = "apply_enter_areatrigger"
+evidence = "LyraCore e5550d70a areatrigger.rs:384-424 has no collector announcement route. vmangos d9173eca src/game/OutdoorPvP/OutdoorPvPSI.cpp:136-158 DoSilithystYell finds 17079 or 17080, HandleAreaTrigger at 172-184 and 207-220 chooses the milestone text."
+
+[[known_gaps]]
+description = "A Character entering Silithus after its faction has won receives no Cenarion Favor from the event. vmangos casts 30754 on a new arrival whose faction last won."
+path = "module/src/pvp.rs"
+symbol = "update_zone"
+evidence = "LyraCore e5550d70a pvp.rs:217-248 has no check for the last controller on zone entry. vmangos d9173eca src/game/OutdoorPvP/OutdoorPvPSI.cpp:79-84 OutdoorPvPSI::OnPlayerEnter checks m_LastController, set at 186-191 and 221-226, OutdoorPvP/OutdoorPvPSI.h:31 identifies the spell."
+
+[[known_gaps]]
+description = "On entry to the active Silithyst event the client misses the two gathered amounts and the resource target. A normal zone exit also omits the three zero updates."
+path = "module/src/native/environment.rs"
+symbol = "enter_zone"
+evidence = "LyraCore e5550d70a native/environment.rs:27-51 requests only battleground/battle.rs:834-850 world states, empty on outdoor maps. vmangos d9173eca src/game/Objects/Player.cpp:8194-8198 dispatches to OutdoorPvP/OutdoorPvPSI.cpp:39-52 FillInitialWorldStates, Maps/ZoneScript.cpp:593-599 calls SendRemoveWorldStates outside logout."

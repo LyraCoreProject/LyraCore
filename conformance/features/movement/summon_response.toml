@@ -6,7 +6,7 @@ requests = ["0x02AC"]
 replies = []
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
-scenarios = []
+scenarios = ["summon_ritual_accept"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
@@ -23,10 +23,10 @@ symbol = "WorldSession::HandleSummonResponseOpcode"
 status = "unverified"
 
 [[known_gaps]]
-description = "No scenario: it needs a pending summon, from a Ritual of Summoning with two helpers or a GM summon in the middle of a scenario. A response with no pending summon is silent."
+description = "The summon recording covers acceptance. Declining a summon and responding with no pending summon remain unmeasured."
 path = "module/src/native/summon.rs"
 symbol = "receive"
-evidence = "vmangos d9173eca src/game/Handlers/MovementHandler.cpp HandleSummonResponseOpcode"
+evidence = "wire-harness 46d6173 summon_ritual_accept records acceptance. vmangos d9173eca src/game/Handlers/MovementHandler.cpp HandleSummonResponseOpcode"
 
 [[known_gaps]]
 description = "A Character who takes a taxi with a pending Summon Offer cannot accept it in flight. vmangos stops the flight, clears the route and teleports the Character."
@@ -39,3 +39,9 @@ description = "If a second Summon Offer replaces the first, a response naming th
 path = "module/src/summoning_ritual.rs"
 symbol = "accept"
 evidence = "Source reading at d9173eca. MovementHandler.cpp WorldSession::HandleSummonResponseOpcode ignores the packet fields and calls Player.cpp Player::SummonIfPossible(true). accept filters by offer.summoner_guid."
+
+[[known_gaps]]
+description = "When an eligible Character accepts a Summon Offer and the teleport fails, LyraCore rolls back the acceptance and leaves the offer open for another attempt. vmangos consumes the offer before trying the teleport."
+path = "module/src/native/summon.rs"
+symbol = "receive"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp#L19646-L19673"

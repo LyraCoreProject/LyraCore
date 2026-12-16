@@ -91,3 +91,27 @@ description = "CMSG_LEARN_TALENT ignores the requested rank and buys the next ra
 path = "module/src/native/trainer.rs"
 symbol = "receive"
 evidence = "vmangos d9173eca src/game/Handlers/SkillHandler.cpp:34 passes requested_rank to Objects/Player.cpp:20683 Player::LearnTalent. The Module passes only the talent ID to do_learn_talent."
+
+[[known_gaps]]
+description = "A successful talent reset leaves the Character’s active pet summoned. vmangos unsummons it after removing the talents."
+path = "module/src/talent.rs"
+symbol = "do_reset_talents"
+evidence = "vmangos d9173eca src/game/Objects/Player.cpp:4146 Player::ResetTalents calls RemovePet(PET_SAVE_REAGENTS), which calls Pet::Unsummon at Player.cpp:17265. The Module ends the reset after updating money, points and reset count."
+
+[[known_gaps]]
+description = "A direct talent wipe confirmation at a trainer that refuses the Character’s class or mount race fails here. vmangos requires an interactable trainer but does not check whether it teaches that Character."
+path = "module/src/talent.rs"
+symbol = "do_reset_talents"
+evidence = "vmangos d9173eca src/game/Handlers/SkillHandler.cpp:37 WorldSession::HandleTalentWipeConfirmOpcode calls GetNPCIfCanInteractWith and then ResetTalents without IsTrainerOf. do_reset_talents invokes validate_trainer_interaction including class and race admission."
+
+[[known_gaps]]
+description = "A Character on a taxi cannot spend talent points. vmangos processes the talent request during flight."
+path = "module/src/native/trainer.rs"
+symbol = "receive"
+evidence = "vmangos d9173eca src/game/Handlers/SkillHandler.cpp:32 WorldSession::HandleLearnTalentOpcode calls Objects/Player.cpp:20683 Player::LearnTalent without a flight restriction. receive requires native/mod.rs actor, which calls reject_action_while_in_flight."
+
+[[known_gaps]]
+description = "A Character who already knows a talent rank spell without the corresponding talent row can spend a point on that same rank again. vmangos rejects a rank whose spell is already known."
+path = "module/src/talent.rs"
+symbol = "admitted_talent_rank_with_points"
+evidence = "vmangos d9173eca src/game/Objects/Player.cpp:20707–20721,20788 Player::LearnTalent derives the highest rank from HasSpell and checks the selected spell again before learning. The Module derives current rank from CharacterTalent alone and do_learn_talent records the point before applying the spell."

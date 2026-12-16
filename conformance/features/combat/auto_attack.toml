@@ -6,7 +6,14 @@ requests = ["0x0141", "0x0142", "0x01E0", "0x013D", "0x013E", "0x0152"]
 replies = ["0x0143", "0x0144", "0x014A"]
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
-scenarios = ["inner_fire_ranged", "inner_fire_swing", "white_melee_outcomes"]
+scenarios = [
+  "inner_fire_ranged",
+  "inner_fire_swing",
+  "seal_swing",
+  "white_melee_outcomes",
+  "wisdom_strike",
+  "wyvern_break",
+]
 deliberate_deviations = [
   { id = "moving_character_reach_floor", result = "A moving Character that swings at a moving unit other than a Character reaches at least 9 yd. vmangos gives a normal pair 5 + 2.66 = 7.66 yd.", reason = "A creature's stored position moves to its rendered point once per 0.5 s movement tick, and swings run every 100 ms. A creature that flees at run speed is then up to 3.5 yd behind where the client draws it, so a Character at its rendered back needs 5 + 3.5 yd. A Character's position follows its own client movement, so two Characters keep 7.66 yd.", source = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Object.cpp#L1890" },
 ]
@@ -152,3 +159,27 @@ description = "A rage user gains no outgoing rage when a creature dodges or parr
 path = "module/src/combat/damage.rs"
 symbol = "apply_hit"
 evidence = "LyraCore 9b976670f combat/folds.rs:920-924 discards the damage and combat/damage.rs:437-453 returns before the rage award at 471-477. vmangos d9173eca Unit.cpp:1439-1462,1756-1758 carries the prevented damage to DealDamage, which calls RewardRage at 725-730."
+
+[[known_gaps]]
+description = "With no current victim, an attack request against an otherwise valid evading creature sends SMSG_ATTACKSTOP. vmangos silently refuses the attack."
+path = "module/src/native/combat.rs"
+symbol = "attack_rollback"
+evidence = "vmangos d9173eca src/game/Handlers/CombatHandler.cpp:32 WorldSession::HandleAttackSwingOpcode ends with Unit::Attack and ignores its return value. Objects/Unit.cpp:4473 Unit::Attack returns false for an evading creature. The Module maps Evading to a stop unless has_victim."
+
+[[known_gaps]]
+description = "A living hostile creature marked SPAWNING or NOT_SELECTABLE can be selected for a melee attack by GUID. vmangos sends SMSG_ATTACKSTOP naming that creature."
+path = "module/src/combat/engage.rs"
+symbol = "attack_target"
+evidence = "vmangos d9173eca src/game/Handlers/CombatHandler.cpp:46 WorldSession::HandleAttackSwingOpcode checks both flags. module/src/native/combat.rs attack calls start_melee_attack. The Module checks partition, death, may_harm and evade without testing either flag."
+
+[[known_gaps]]
+description = "An attack request against the Character itself gets no reply. vmangos sends SMSG_ATTACKSTOP naming the Character."
+path = "module/src/combat/engage.rs"
+symbol = "start_attack"
+evidence = "vmangos d9173eca src/game/Objects/Object.cpp:3608 WorldObject::GetReactionTo treats self as friendly. Handlers/CombatHandler.cpp:46 WorldSession::HandleAttackSwingOpcode stops a friendly attack. The Module refuses self before the friendly check and module/src/native/combat.rs attack_rollback silently handles that refusal."
+
+[[known_gaps]]
+description = "A viewer entering range of a unit already swinging misses the melee attack flag and packed victim GUID in the CREATE movement block. Core can replay an attack start separately."
+path = "crates/lyracore-protocol/src/codec/update_object.rs"
+symbol = "CreateMovement::write"
+evidence = "vmangos d9173eca src/game/Objects/Object.cpp:328-329,577-588 sets UPDATEFLAG_MELEE_ATTACKING and writes the packed victim when the unit is melee attacking with a victim. Core c16fa4b8f codec/update_object.rs:95-132 writes only position, living, all and optional self flags for living units. native/visibility.rs:269 and native/combat.rs:288-304 handle a separate attack replay."

@@ -441,7 +441,7 @@ status = "unverified"
 [[known_gaps]]
 description = "UNIT_FIELD_POWER4 differs because vmangos regenerates energy for every Character, so the reference value depends on time since the Character was saved. The data rule records it; no fixed value exists to match."
 path = "crates/lyracore-protocol/src/codec/entity.rs"
-symbol = "build_create_object"
+symbol = "set_character_fields"
 evidence = "Tier 1 two_character_visibility at harness 004d8d74: field_26 is 60 in the reference and 100 in core; the opposite-faction variant records 80. At d9173eca, Player.cpp Player::RegenerateAll regenerates POWER_ENERGY for all classes."
 
 [[known_gaps]]
@@ -467,3 +467,21 @@ description = "The Module's spatial visibility check hides a stealthed Character
 path = "module/src/aoi.rs"
 symbol = "AoiViewer::sees_entity"
 evidence = "Source comparison with vmangos d9173eca Objects/Unit.cpp:6415–6455 IsVisibleForOrDetect and 6582–6617 CanDetectStealthOf. Creature aggro uses a separate check."
+
+[[known_gaps]]
+description = "Nearby living Characters can see released ghosts outside their raid. A ghost can also see unrelated living Characters far from its corpse and hostile ghosts. vmangos checks raid membership, friendliness between ghosts and a 100-yard radius around the viewer’s corpse for living targets."
+path = "module/src/aoi.rs"
+symbol = "AoiViewer::sees_entity"
+evidence = "vmangos d9173eca src/game/Objects/Unit.cpp:6341-6349 IsVisibleForOrDetect calls Objects/Player.cpp:18709-18742 Player::IsVisibleInGridForPlayer. LyraCore e5550d70a module/src/aoi.rs:74-99,229-247,341-345 filters by cell and concealment. npc_interaction.rs:209-213 excludes players from invisible_to_living."
+
+[[known_gaps]]
+description = "When a viewer moves far enough to lose sight of another Character, the Module sends SMSG_DESTROY_OBJECT. The batched visibility pass in vmangos puts the departing GUID in an out-of-range block of the object update."
+path = "module/src/native/visibility.rs"
+symbol = "grant_removed"
+evidence = "vmangos d9173eca src/game/Objects/Player.cpp:18859-18878 Player::UpdateVisibilityOf<Player> calls Objects/Object.cpp:483 BuildOutOfRangeUpdateBlock. Objects/UpdateData.cpp:138-165 and Server/Packets/ObjectUpdate.cpp:37-52 send the packed GUID list. This differs from the separate direct destroy path in Player.cpp:18783. Core c16fa4b8f module/src/aoi.rs:509 calls native/visibility.rs:345-356 which builds a destroy packet for a connected viewer outside world port."
+
+[[known_gaps]]
+description = "An otherwise visible hostile Character with an Invisibility Aura remains visible to a nearby viewer without detection. Sharing an invisibility type, having sufficient detection or sobering below a type 6 target's invisibility level makes no difference to that visibility check."
+path = "module/src/aoi.rs"
+symbol = "AoiViewer::sees_entity"
+evidence = "At d9173eca, Objects/Unit.cpp:6401-6414,6502-6538 checks shared invisibility types or detection against Aura strength and uses the viewer's drunk value for type 6. Objects/Player.cpp:777-808 decreases that value while sobering. At c16fa4b8f, importer/src/spell_kind.rs maps ModInvisibility to A_FLAG. aoi.rs:68-99 checks stealth and concealment from living viewers, and spell/tables.rs is_stealthed reads only A_STEALTH."

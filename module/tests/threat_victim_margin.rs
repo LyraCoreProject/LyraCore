@@ -436,17 +436,36 @@ fn an_area_taunt_aura_turns_every_enemy_around_its_caster() {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_taunt_aura_leaves_a_characters_pet_on_its_own_target() {
     let fight = Fight::start("taunt-aura-pet", 3.0);
+    fight.make_wolves_hostile(&[&fight.wolf]);
+    // Hostile targeting uses the pet owner's FFA PvP flag.
+    for guid in [VICTIM, CHALLENGER] {
+        fight.shard.assert_sql(&format!(
+            "UPDATE game_world_entity SET player_flags = {} WHERE guid = {guid}",
+            lyracore_shared::constants::player_flags::FFA_PVP
+        ));
+    }
     let pet = spawn_defensive_wolf(&fight.shard);
     fight.shard.assert_sql(&format!(
-        "UPDATE game_world_entity SET owner_guid = {VICTIM} WHERE guid = {pet}"
+        "UPDATE game_world_entity SET owner_guid = {VICTIM}, faction_template = {CHARACTER_FACTION} \
+         WHERE guid = {pet}"
     ));
+    // A harmful Aura adds its caster at zero threat, enough to attract an idle wolf.
+    fight
+        .shard
+        .assert_call("debug_add_threat", &[&pet, &fight.wolf, "1000"]);
+    fight
+        .shard
+        .assert_call("debug_engage", &[VICTIM, &fight.wolf]);
+    // Pet assistance and threat selection run on four-second Sense ticks.
+    fight.settle();
+    assert_eq!(fight.victim_of(&pet), fight.wolf);
     fight.insert_taunt_aura(MOCKING_BLOW, T_TARGET_ENEMY);
 
     fight.shard.assert_call(
         "debug_cast_at",
         &[CHALLENGER, &MOCKING_BLOW.to_string(), &pet],
     );
-    fight.advance(ONE_SECOND);
+    fight.settle();
     assert!(
         !fight
             .row(&format!(
@@ -463,15 +482,7 @@ fn a_taunt_aura_leaves_a_characters_pet_on_its_own_target() {
             .is_empty(),
         "vmangos Unit::CanHaveThreatList: a Character's pet keeps no threat list to taunt"
     );
-    assert!(
-        fight
-            .row(&format!(
-                "SELECT target_guid FROM game_melee_attack \
-                 WHERE attacker_guid = {pet} AND target_guid = {CHALLENGER}"
-            ))
-            .is_empty(),
-        "the pet does not turn on the taunter"
-    );
+    assert_eq!(fight.victim_of(&pet), fight.wolf);
 }
 
 #[test]

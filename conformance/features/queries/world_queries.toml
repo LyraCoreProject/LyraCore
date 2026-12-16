@@ -115,3 +115,33 @@ description = "Every stored item template can be queried by an ordinary Account.
 path = "module/src/native/query.rs"
 symbol = "item"
 evidence = "vmangos d9173eca src/game/Handlers/ItemHandler.cpp:269-279 HandleItemQuerySingleOpcode and src/game/ObjectMgr.cpp:3938-3942 CONFIG_BOOL_PREVENT_ITEM_DATAMINING."
+
+[[known_gaps]]
+description = "CMSG_ITEM_NAME_QUERY returns the base item name even when a translation exists. vmangos uses the session locale for this name-only reply."
+path = "module/src/native/inventory.rs"
+symbol = "receive"
+evidence = "Static comparison at e5550d70a module/src/native/inventory.rs:436 with vmangos d9173eca src/game/Handlers/ItemHandler.cpp:1022-1045."
+
+[[known_gaps]]
+description = "For a missing NPC text ID the Module fills only slot zero with a probability-one greeting. vmangos fills both strings in all eight slots with Greetings $N at probability zero."
+path = "crates/lyracore-protocol/src/codec/npc.rs"
+symbol = "build_npc_text_update"
+evidence = "Static comparison at e5550d70a crates/lyracore-protocol/src/codec/npc.rs:146 with vmangos d9173eca src/game/Handlers/QueryHandler.cpp:203-217."
+
+[[known_gaps]]
+description = "NPC text replies leave language, emote IDs and delays at their defaults. vmangos sends the broadcast text language and all three delay and emote pairs."
+path = "crates/lyracore-protocol/src/codec/npc.rs"
+symbol = "build_npc_text_update"
+evidence = "Static comparison at e5550d70a crates/lyracore-protocol/src/codec/npc.rs:146 with vmangos d9173eca src/game/Handlers/QueryHandler.cpp:242-249."
+
+[[known_gaps]]
+description = "Unused slots of an existing NPC text record contain empty strings. vmangos fills both strings with Greetings $N at zero probability when a slot has no broadcast text."
+path = "crates/lyracore-protocol/src/codec/npc.rs"
+symbol = "build_npc_text_update"
+evidence = "Static comparison at e5550d70a crates/lyracore-protocol/src/codec/npc.rs:146 with vmangos d9173eca src/game/Handlers/QueryHandler.cpp:222-225, src/game/Handlers/QueryHandler.cpp:251-256."
+
+[[known_gaps]]
+description = "At Character selection the Module answers CMSG_QUERY_TIME. vmangos requires a Character in the world before sending the time."
+path = "module/src/native/mod.rs"
+symbol = "selection_reply"
+evidence = "vmangos d9173eca src/game/Server/Protocol/Opcodes.cpp:547 registers STATUS_LOGGEDIN. Server/WorldSession.cpp:567-579 executes only in world. Core c16fa4b8f native/mod.rs:822-849 routes this request during selection and builds SMSG_QUERY_TIME_RESPONSE."

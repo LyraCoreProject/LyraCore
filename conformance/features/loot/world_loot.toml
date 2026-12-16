@@ -6,7 +6,14 @@ requests = []
 replies = []
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
-scenarios = ["loot_muddy_churning_waters", "loot_plugger_spazzring", "world_loot"]
+scenarios = [
+  "loot_dragons_eye",
+  "loot_muddy_churning_waters",
+  "loot_plugger_spazzring",
+  "loot_weavil_control",
+  "loot_weavil_diary",
+  "world_loot",
+]
 deliberate_deviations = []
 prerequisites = []
 tests = [
@@ -84,3 +91,21 @@ description = "GameObject, item container, pickpocket and skinning loot cannot r
 path = "module/src/loot/mod.rs"
 symbol = "group_weights"
 evidence = "At b410486f4 the LootRow conversions for those four sources set equal_chance to false after the importer allocates initial shares. vmangos d9173eca src/game/LootMgr.cpp LootGroup::Roll selects from eligible equal-chance rows."
+
+[[known_gaps]]
+description = "An ordinary drop that starts a non-repeatable quest remains visible and takeable after the viewer accepts that quest. vmangos hides it unless the viewer needs the item for a quest or the item overrides the quest status check."
+path = "module/src/loot/mod.rs"
+symbol = "CorpseLoot::listed_for"
+evidence = "Static comparison at e5550d70a with vmangos d9173eca src/game/LootMgr.cpp:370-400 LootItem::AllowedForPlayer and src/game/Handlers/LootHandler.cpp:158. Both module/src/native/loot.rs:19 and module/src/loot/take.rs:25 use this listing."
+
+[[known_gaps]]
+description = "A non-quest drop marked ITEM_FLAG_PARTY_LOOT produces one shared row. After one member takes it the others get nothing. vmangos records a separate claim for each eligible member even when the drop is not quest-only."
+path = "module/src/loot/mod.rs"
+symbol = "reservations"
+evidence = "Static comparison at e5550d70a with vmangos d9173eca src/game/LootMgr.cpp:335-341 LootItem::LootItem and :570-594 Loot::FillFFALoot and src/game/Handlers/LootHandler.cpp:207-224 WorldSession::HandleAutostoreLootItemOpcode. The Module deletes the shared row in module/src/loot/take.rs:62."
+
+[[known_gaps]]
+description = "The Module assigns up to 256 slots across shared rows and personal copies and can list more than 16 items to one viewer. vmangos stores at most 16 ordinary drops and 32 quest candidates, adding quest items to each viewer’s list only until the combined count reaches 16."
+path = "module/src/loot/mod.rs"
+symbol = "insert_corpse_rows"
+evidence = "Static comparison at e5550d70a with vmangos d9173eca src/game/LootMgr.h:34-36 and src/game/LootMgr.cpp:458-475 Loot::AddItem, :596-622 Loot::FillQuestLoot. The Module packet limit is 255 in crates/lyracore-protocol/src/codec/loot.rs:32."

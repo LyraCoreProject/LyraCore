@@ -85,3 +85,9 @@ description = "On a single shard, attempting to buy a charter with an existing g
 path = "module/src/guild/fee.rs"
 symbol = "purchase"
 evidence = "vmangos d9173eca src/game/Handlers/PetitionsHandler.cpp:41-79 HandlePetitionBuyOpcode. Module native/petition.rs purchase_refusal forwards the name error from charter_gate."
+
+[[known_gaps]]
+description = "On a single shard, offering a missing charter to an online same-faction guild member silently fails. vmangos reports ERR_ALREADY_IN_GUILD_S before checking for the charter item."
+path = "module/src/native/petition.rs"
+symbol = "receive"
+evidence = "vmangos d9173eca src/game/Handlers/PetitionsHandler.cpp:340-372 WorldSession::HandleOfferPetitionOpcode."

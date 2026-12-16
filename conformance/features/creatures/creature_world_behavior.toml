@@ -4019,10 +4019,10 @@ symbol = "speed_of"
 evidence = "creature_world_behavior Golden Trace, step_into_sight, vmangos d9173eca. SMSG_MONSTER_MOVE covers 30.5 yards in 3813 ms. commit_chase_leg uses speed_of, which starts with constants::speeds::RUN."
 
 [[known_gaps]]
-description = "Only proximity aggro has a scenario: patrol and wander movement, casts, melee, leash and evade are not recorded."
+description = "The dedicated scenario covers proximity aggro. Other recordings show wander, patrols, casts and an evade. Cyclic spline patrol and the exact leash boundary remain unverified."
 path = "module/src/creatures/cycle/mod.rs"
 symbol = "wander_at_waypoint"
-evidence = "creature_world_behavior covers step step_into_sight only; vmangos d9173eca src/game/Objects/Creature.cpp Creature::Update"
+evidence = "wire-harness 46d6173 creature_world_behavior step step_into_sight, bank_slot_purchase, instance_reset, eventai_range_corruption and evade_return. See the creature movement measure in conformance/movement_breadth.py."
 
 [[tests]]
 path = "module/tests/creature_rest.rs"
@@ -4196,3 +4196,795 @@ description = "Time Lapse (23310 and 23312) does not lower a victim's selection 
 path = "module/src/threat.rs"
 symbol = "is_low_priority"
 evidence = "vmangos d9173eca Spells/SpellAuras.cpp:6710–6719, Objects/Unit.cpp:9644–9651 and Threat/ThreatManager.cpp:322–338. Both spell rows selected for build 5875 (build 5302) have Aura types 12 and 133 and no damage interrupt flag, so neither meets makes_low_priority."
+
+[[known_gaps]]
+description = "Stitches does not summon watchmen along his route into Darkshire at waypoints 31, 39 and 61."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/duskwood/duskwood.cpp:584-644 npc_stitches. LyraCore daa2fe6e9 records creatures.script without installing the callback."
+
+[[known_gaps]]
+description = "Turning in quest 401 to Sirra Von’Indi does not summon Stitches and start his escort when the cooldown permits it."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/duskwood/duskwood.cpp:402-418,701-748 npc_sirra_vonindi. Patch 10 quest_end_scripts 401 starts a map event and summons Watcher Cutford. Sirra’s callback summons creature 412 and starts its route."
+
+[[known_gaps]]
+description = "Accepting quest 7622 does not start Eris Havenfire’s rescue event, which grants credit at 50 survivors and fails at 15 deaths."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/eastern_plaguelands.cpp:303-365,489-490,591-600 npc_eris_havenfire. LyraCore daa2fe6e9 records creatures.script without installing the callback."
+
+[[known_gaps]]
+description = "Speaking to Joseph Redpath while quest 5721 is incomplete does not award credit for creature 10936 and start his reunion with Pamela."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/eastern_plaguelands.cpp:1582-1660,1716-1727 npc_joseph_redpath. Template 10936 supplies menu 3861. The gossip callback grants KilledMonsterCredit and calls BeginEvent."
+
+[[known_gaps]]
+description = "Demetria does not summon nine Scarlet Troopers at waypoint zero to move, fight and evade with her when no living trooper is nearby."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/eastern_plaguelands.cpp:760-790 npc_demetria. The two creature_ai_events for 12339 cover Dispel Magic and Psychic Scream only."
+
+[[known_gaps]]
+description = "When Guard Didier returns home after a caravan member dies, he does not switch to the mule-death gossip menu and schedule the survivors to despawn after 90 seconds."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/eastern_plaguelands.cpp:1822-1859 npc_guard_didier. LyraCore daa2fe6e9 records creatures.script without installing the callback."
+
+[[known_gaps]]
+description = "Widow’s Embrace does not remove Faerlina’s Enrage, set a 30-second minimum on the remaining Enrage timer and suppress Poison Bolt Volley while active."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/boss_faerlina.cpp:86-102,153-165,184-199 boss_faerlina. LyraCore daa2fe6e9 records creatures.script without installing the callback."
+
+[[known_gaps]]
+description = "The Four Horsemen do not repeat their individual Marks every 12 seconds after a successful cast and halve threat on each success."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/boss_four_horsemen.cpp:375-390,398,506,609,712 boss_lady_blaumeux, boss_highlord_mograine, boss_thane_korthazz, boss_sir_zeliek. The shared AI applies the threat change after Marks 28832–28835. The spirit EventAI rows only control movement and combat pulses."
+
+[[known_gaps]]
+description = "Gothik does not alternate sides until the gate opens below 30% health, when a side empties or after the fourth successful side switch."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/boss_gothik.cpp:515-542 boss_gothik. LyraCore daa2fe6e9 records creatures.script without installing the callback."
+
+[[known_gaps]]
+description = "Grobbulus does not summon a Fallout Slime at each player hit by Slime Spray and put it in combat with the zone."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/boss_grobbulus.cpp:151-160 boss_grobbulus. LyraCore daa2fe6e9 records creatures.script without installing the callback."
+
+[[known_gaps]]
+description = "Heigan does not trigger floor eruptions in three of four sections while moving the safe section back and forth across the room."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/boss_heigan.cpp:219-280 boss_heigan. LyraCore daa2fe6e9 records creatures.script without installing the callback."
+
+[[known_gaps]]
+description = "Soldiers of the Frozen Wastes and Soul Weavers do not switch to the nearest attacker in melee reach when their current victim is out of reach."
+path = "module/src/creatures/cycle/mod.rs"
+symbol = "choose_victim"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/boss_kelthuzad.cpp:890-955 soldier_frozen_wastes_ai, soul_weaver_ai. LyraCore daa2fe6e9 ranks threat and lowers unreachable targets for immobilized creatures without this nearest-attacker rule."
+
+[[known_gaps]]
+description = "Shackling a fourth Guardian of Icecrown does not break Shackle Undead on all guardians within 130 yards."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/boss_kelthuzad.cpp:980-1024 mob_guardian_icecrownAI. LyraCore daa2fe6e9 records creatures.script without installing the callback."
+
+[[known_gaps]]
+description = "Rotting and Diseased Maggots lack their 1.5-yard aggro radius and evade rule beyond 40 yards from where they entered combat."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/boss_loatheb.cpp:66-129,498-506 mob_rotting_maggot, mob_diseased_maggot. Patch 10 templates 16056 and 16057 specify detection range 20 and leash range zero. The shared AI overrides both."
+
+[[known_gaps]]
+description = "Maexxna does not launch up to three eligible players below the top threat slot toward the wall and spawn Web Wraps on them."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/boss_maexxna.cpp:234-297,313-347 boss_maexxna. LyraCore daa2fe6e9 records creatures.script without installing the callback."
+
+[[known_gaps]]
+description = "Destroying a Web Wrap does not release its living victim by removing both wrap auras, 28622 and 28627."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/boss_maexxna.cpp:96-124 mob_webwrap. LyraCore daa2fe6e9 records creatures.script without installing the callback."
+
+[[known_gaps]]
+description = "Noth does not cast Cripple before blinking to a random destination and resetting threat every 30 to 40 seconds during ground combat."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/boss_noth.cpp:158-165,184-196 boss_noth. LyraCore daa2fe6e9 records creatures.script without installing the callback."
+
+[[known_gaps]]
+description = "Patchwerk lacks Hateful Strike targeting that chooses the highest current health among the first four eligible melee players in threat order, using the main tank only as a fallback."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/boss_patchwerk.cpp:128-193 boss_patchwerk. LyraCore daa2fe6e9 records creatures.script without installing the callback."
+
+[[known_gaps]]
+description = "When Instructor Razuvious returns home after a wipe, he does not replace surviving summons with a fresh group of four Deathknight Understudies."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/boss_razuvious.cpp:160-197 boss_razuvious. LyraCore daa2fe6e9 records creatures.script without installing the callback."
+
+[[known_gaps]]
+description = "Deathknight Understudies lack their 30-yard call for help on aggro."
+path = "module/src/creatures/assistance.rs"
+symbol = "call_for_help_range"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/boss_razuvious.cpp:90-97 deathknight_understudy_ai. Patch 10 template 16803 supplies a five-yard range to the Module. Aggro explicitly calls CallForHelp(30.0f)."
+
+[[known_gaps]]
+description = "Sapphiron does not enter the flight sequence above 10% health that targets distinct players with Icebolt, casts Frost Breath and clears ice blocks on landing."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/boss_sapphiron.cpp:212-249,365-444 boss_sapphiron. LyraCore daa2fe6e9 records creatures.script without installing the callback."
+
+[[known_gaps]]
+description = "Sapphiron’s Blizzard does not move toward previously untargeted players at least 15 yards away while skipping the first threat slot."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/boss_sapphiron.cpp:525-598 npc_sapphiron_blizzard. Template 16474 supplies aura 28534. PickNewTarget chooses destinations from Sapphiron’s threat list and remembers past targets."
+
+[[known_gaps]]
+description = "Thaddius does not repeatedly cast Ball Lightning at his victim when the victim stays out of melee reach."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/boss_thaddius.cpp:929-953 boss_thaddius. LyraCore daa2fe6e9 records creatures.script without installing the callback."
+
+[[known_gaps]]
+description = "Stalagg and Feugen do not use Magnetic Pull to exchange their victims and swap the corresponding threat values."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/boss_thaddius.cpp:332-385,449-453,1016-1024 boss_stalagg, boss_feugen. LyraCore daa2fe6e9 records creatures.script without installing the callback."
+
+[[known_gaps]]
+description = "A Tesla Coil does not interrupt its chain and repeatedly shock the nearest player on its threat list when its linked add moves more than 60 yards away."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/boss_thaddius.cpp:185-233 npc_tesla_coil. LyraCore daa2fe6e9 records creatures.script without installing the callback."
+
+[[known_gaps]]
+description = "Celebras the Redeemed does not lead the quest 7046 escort, summon the tome and award event credit after resuming the ritual."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/kalimdor/desolace/maraudon/boss_celebras_the_cursed.cpp:207,242-275,311-318 (celebras_spirit)."
+
+[[known_gaps]]
+description = "Noxxion does not become unselectable for 15 seconds and send five creatures of entry 13456 against his victim."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/kalimdor/desolace/maraudon/boss_noxxion.cpp:58-78,106-119 (boss_noxxion)."
+
+[[known_gaps]]
+description = "Casting Awaken Peon (19938) on a sleeping Lazy Peon does not grant kill credit for quest 5441 or send the peon to work at a nearby lumber pile."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/kalimdor/durotar/durotar.cpp:76-86,108-144,175-183 (LazyPeons). Patch 10 quest 5441 requires five credits for 10556 with ReqSpellCast1 = 0."
+
+[[known_gaps]]
+description = "Stinky Ignatz does not start the escort for quest 1222 or 1270 and grant group credit at waypoint 24."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/kalimdor/dustwallow_marsh/dustwallow_marsh.cpp:487-516,584-593 (npc_stinky_ignatz)."
+
+[[known_gaps]]
+description = "The quest 5203 escort does not change Captured Arko’narin into her armed form, summon three legionnaires and Trey’s spirit, then grant group credit."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/kalimdor/felwood/felwood.cpp:214-260,299-306 (npc_captured_arkonarin)."
+
+[[known_gaps]]
+description = "Arei does not lead the quest 4261 escort through the Irontree ambush and grant group credit at the end."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/kalimdor/felwood/felwood.cpp:410-421,458-463,499-506 (npc_arei)."
+
+[[known_gaps]]
+description = "Mizzle the Crafty does not walk to his new home in Dire Maul North and enable gossip on arrival."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/kalimdor/feralas/dire_maul/instance_dire_maul.cpp:828-851 (npc_mizzle_the_crafty)."
+
+[[known_gaps]]
+description = "Turning in quest 5525 or 7429 does not remove Knot Thimblejack’s nearby ball and chain, disable his gossip and quest offers and start his escape."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/kalimdor/feralas/dire_maul/instance_dire_maul.cpp:987-1001 (npc_knot_thimblejack)."
+
+[[known_gaps]]
+description = "Shay Leafrunner does not follow the player for quest 2845, pause to wander and grant group credit within 20 yards of Rockbiter."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/kalimdor/feralas/feralas.cpp:87-104,141-178,217-225 (npc_shay_leafrunner)."
+
+[[known_gaps]]
+description = "Kindal Moonweaver does not track the rescue for quest 2969, granting group credit after six sprite darters escape or failing the leader’s quest after six die."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/kalimdor/feralas/feralas.cpp:840-896,918-938 (npc_kindal_moonweaver)."
+
+[[known_gaps]]
+description = "Captured Sprite Darters do not run their escape routes when the gate opens and report escapes or deaths to Kindal."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/kalimdor/feralas/feralas.cpp:721-815 (npc_captured_sprite_darter)."
+
+[[known_gaps]]
+description = "Keeper Remulos does not lead the quest 8736 escort through waves of Nightmare Phantasms and bring Eranikus into combat."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/kalimdor/moonglade/moonglade.cpp:420,470-548,908-921 (npc_keeper_remulos)."
+
+[[known_gaps]]
+description = "Eranikus does not summon Tyrande below 85% health and her priestesses below 83%, then enter evade below 20% to end the fight."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/kalimdor/moonglade/moonglade.cpp:997,1258-1303 (boss_eranikus)."
+
+[[known_gaps]]
+description = "The Plains Vision does not automatically start its 19-point walking route without an escorting player."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/kalimdor/mulgore/mulgore.cpp:28-48 (npc_plains_vision). Patch 10 template 2983 has movement_type 0 and 19 script_waypoint rows."
+
+[[known_gaps]]
+description = "Ayamiss does not paralyze a random attacker and summon a Hive’Zara Larva on a successful cast."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/ruins_of_ahnqiraj/boss_ayamiss.cpp:243-260 (boss_ayamiss)."
+
+[[known_gaps]]
+description = "Hive’Zara Larvae do not pursue a paralyzed player along the four scripted points and cast Feed (25721) at the last point while Paralyze is present."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/ruins_of_ahnqiraj/boss_ayamiss.cpp:347-405 (mob_zara_larva)."
+
+[[known_gaps]]
+description = "Damaging a Buru Egg does not engage Buru with the zone, and killing it does not trigger the explosion and summon a hostile Hive’Zara Hatchling."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/ruins_of_ahnqiraj/boss_buru.cpp:344-367 (mob_buru_egg)."
+
+[[known_gaps]]
+description = "Kurinnaxx does not repeat Summon Sand Trap (26524) eight seconds after a successful cast and clear an untriggered trap after five seconds."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/ruins_of_ahnqiraj/boss_kurinnaxx.cpp:81-95,120-130 (boss_kurinnaxx)."
+
+[[known_gaps]]
+description = "Moam does not summon Mana Fiends and stop attacking in Stone Form until mana fills or 90 seconds elapse."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/ruins_of_ahnqiraj/boss_moam.cpp:154-190 (boss_moam)."
+
+[[known_gaps]]
+description = "A weakness spell hitting Ossirian does not remove Strength of Ossirian (25176) and delay its return for 45 seconds."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/ruins_of_ahnqiraj/boss_ossirian.cpp:145-160,241-249 (boss_ossirian)."
+
+[[known_gaps]]
+description = "Anubisath Guardians do not randomly choose a reflection for combat and an enrage or explosion response to damage below 10% health."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/ruins_of_ahnqiraj/ruins_of_ahnqiraj.cpp:78-105,118-135 (mob_anubisath_guardian)."
+
+[[known_gaps]]
+description = "Flesh Hunter does not track the consumed victim and, on each successful Consume damage cast, clear that victim’s threat and subtract 10% of maximum health."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/ruins_of_ahnqiraj/ruins_of_ahnqiraj.cpp:318-350 (mob_flesh_hunter). src/game/AI/CreatureAISelector.cpp:43-52 selects scripted AI first. EventAI scripts 1533504-1533506 lack the per-tick threat and health changes."
+
+[[known_gaps]]
+description = "Qiraji Warriors do not switch to Captain Tuubid’s marked target and resume normal threat selection when their captain is gone."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/ruins_of_ahnqiraj/ruins_of_ahnqiraj.cpp:804-830 (mob_qiraji_warrior). src/game/AI/CreatureAISelector.cpp:43-52 selects scripted AI first. EventAI rows 1538701 and 1538703 only cover Uppercut and Enrage with an emote."
+
+[[known_gaps]]
+description = "The Colossi of Zora, Regal and Ashi lack the evade rule that clears auras and threat and leaves them idle in place without restoring health."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/silithus.cpp:531-538 (npc_colossus)."
+
+[[known_gaps]]
+description = "Rewarding The Calling (8315) does not temporarily disable Geologist Larksbane’s gossip and quest offers while she summons three Glyphed Crystals for the scene."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/silithus.cpp:644-655,850-863,893-901,2897-2900 (npc_Geologist_Larksbane)."
+
+[[known_gaps]]
+description = "Anachronos the Ancient does not stage the battle and sealing of the gate or grant group credit for quest 8519 at scene step 50."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/silithus.cpp:1379-1408,1859-1869,1975-1978 (npc_anachronos_the_ancient)."
+
+[[known_gaps]]
+description = "Nelson the Nice does not transform into Solenor for the hunter challenge, and Solenor does not summon the Cleaner and despawn when a second unit joins his threat list."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/silithus.cpp:251-281,312-336,350-372,402-405,431-434 (npc_solenor)."
+
+[[known_gaps]]
+description = "Damaging Creeping Doom does not add the attacker to its owner’s threat list and put the owner in combat with the attacker."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/silithus.cpp:447-465 (npc_creeping_doom)."
+
+[[known_gaps]]
+description = "Lord Kri does not cast Toxic Vapors (25786) on death."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/temple_of_ahnqiraj/boss_bug_trio.cpp:228-233 (boss_kri)."
+
+[[known_gaps]]
+description = "Princess Yauj does not summon ten Yauj Brood at random positions checked for line of sight on death."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/temple_of_ahnqiraj/boss_bug_trio.cpp:294-310 (boss_yauj)."
+
+[[known_gaps]]
+description = "Vem does not cast Vengeance (25790) to enrage the surviving bugs on death."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/temple_of_ahnqiraj/boss_bug_trio.cpp:384-389 (boss_vem)."
+
+[[known_gaps]]
+description = "The Eye of C’Thun does not interrupt its current cast, face a random attacker and trigger rotation (26137) for Dark Glare."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/temple_of_ahnqiraj/boss_cthun.cpp:1253-1272 (boss_eye_of_cthun)."
+
+[[known_gaps]]
+description = "Keeper Remulos does not lead the quest 8447 escort, summon Malfurion and grant group credit for Waking Legends."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/kalimdor/moonglade/moonglade.cpp:714,887,922-927 (npc_keeper_remulos)."
+
+[[known_gaps]]
+description = "At 70% health or less Ayamiss does not switch to chasing the victim and wipe player threat."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/ruins_of_ahnqiraj/boss_ayamiss.cpp:195-210 (boss_ayamiss)."
+
+[[known_gaps]]
+description = "Outside Stone Form Moam does not attempt Arcane Eruption (25672) as soon as he has at least 25,000 mana."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/ruins_of_ahnqiraj/boss_moam.cpp:171-177 (boss_moam)."
+
+[[known_gaps]]
+description = "When a member of the Bug Trio dies before the last kill, the Module does not clear the loot recipient, despawn the corpse after four seconds and send the survivors to devour it."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/temple_of_ahnqiraj/boss_bug_trio.cpp:89-108,125-136 (boss_kri, boss_yauj, boss_vem)."
+
+[[known_gaps]]
+description = "Giant Claw Tentacle (15728) lacks the separate Ground Tremor (6524) and Thrash (3391) timers that run while its claw AI is active."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/temple_of_ahnqiraj/boss_cthun.cpp:922-949 `mob_giant_claw_tentacle` (binding at 2006). LyraCore daa2fe6e9 records script_name as creatures.script without dispatching this behavior."
+
+[[known_gaps]]
+description = "Vekniss Hatchlings (15962) lack the 2.5-second engagement delay that ends early when attacked and otherwise leads to targeting the nearest enemy within 200 yards."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/temple_of_ahnqiraj/boss_fankriss.cpp:134-191 `creature_vekniss_hatchling` (binding at 568). LyraCore daa2fe6e9 records script_name as creatures.script without dispatching this behavior."
+
+[[known_gaps]]
+description = "Princess Huhuran (15509) does not switch from Wyvern Sting to maintaining Berserk (26068) below 31% health or after five minutes."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/temple_of_ahnqiraj/boss_huhuran.cpp:91-160 `boss_huhuran` (binding at 204). LyraCore daa2fe6e9 records script_name as creatures.script without dispatching this behavior."
+
+[[known_gaps]]
+description = "Ouro (15517) lacks the threat-clearing submerge that summons mounds and a trigger, then resurfaces at the trigger after 30 seconds and hits nearby threats with Ground Rupture."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/temple_of_ahnqiraj/boss_ouro.cpp:197-225,351-393 `boss_ouro` (binding at 627). LyraCore daa2fe6e9 records script_name as creatures.script without dispatching this behavior."
+
+[[known_gaps]]
+description = "Ouro Spawner (15957) does not summon Ouro once when a non-GM player comes within 25 yards, put him in combat with the zone and despawn."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/temple_of_ahnqiraj/boss_ouro.cpp:447-469 `npc_ouro_spawner` (binding at 632). LyraCore daa2fe6e9 records script_name as creatures.script without dispatching this behavior."
+
+[[known_gaps]]
+description = "Dirt Mounds (15712) lack the player pursuit that rechecks targets immediately on death or Nature immunity and switches to random movement without a queued player."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/temple_of_ahnqiraj/boss_ouro.cpp:504-535 `npc_dirt_mound` (binding at 637), src/game/AI/CreatureAISelector.cpp:43-46 selects scripted AI first. LyraCore daa2fe6e9 records script_name as creatures.script without dispatching this behavior."
+
+[[known_gaps]]
+description = "An idle Ouro Scarab (15718) lacks the one-in-six chance to attack a player on each line-of-sight check."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/temple_of_ahnqiraj/boss_ouro.cpp:560-582 `npc_ouro_scarab` (binding at 642), src/game/AI/CreatureAISelector.cpp:43-46 selects scripted AI first. LyraCore daa2fe6e9 records script_name as creatures.script without dispatching this behavior."
+
+[[known_gaps]]
+description = "Skeram (15263) does not summon two images below each of 75%, 50% and 25% health and blink with them to separate platforms."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/temple_of_ahnqiraj/boss_skeram.cpp:94,266-330 `boss_skeram` (binding at 378). LyraCore daa2fe6e9 records script_name as creatures.script without dispatching this behavior."
+
+[[known_gaps]]
+description = "The Twin Emperors (15275 and 15276) do not mirror damage and healing as a fraction of each twin’s maximum health."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/temple_of_ahnqiraj/boss_twinemperors.cpp:280-298,364-378 `boss_veknilash` (binding at 1063) and `boss_veklor` (binding at 1068). LyraCore daa2fe6e9 records script_name as creatures.script without dispatching this behavior."
+
+[[known_gaps]]
+description = "The Twin Emperors’ scarabs and scorpions (15316 and 15317) do not turn hostile and engage the zone on mutation or explosion, with mutation also restoring full health."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/temple_of_ahnqiraj/boss_twinemperors.cpp:145-165,534-542 `mob_twins_bug` (binding at 1073), src/game/AI/CreatureAISelector.cpp:43-46 selects scripted AI first. LyraCore daa2fe6e9 records script_name as creatures.script without dispatching this behavior."
+
+[[known_gaps]]
+description = "Viscidus (15299) does not count Frost hits to slow at 100, slow further at 150 and freeze at 200."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/temple_of_ahnqiraj/boss_viscidus.cpp:75-77,371-425 `boss_viscidus` (binding at 579). LyraCore daa2fe6e9 records script_name as creatures.script without dispatching this behavior."
+
+[[known_gaps]]
+description = "Globs of Viscidus (15667) do not cast their acceleration spell (26633) once after four seconds."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/temple_of_ahnqiraj/boss_viscidus.cpp:104-128 `mob_viscidus_glob` (binding at 585). LyraCore daa2fe6e9 records script_name as creatures.script without dispatching this behavior."
+
+[[known_gaps]]
+description = "Viscidus Trigger (15922) does not turn hostile and nonattackable after three seconds and cast Toxin Cloud (25989) and Toxin (26575) once."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/temple_of_ahnqiraj/boss_viscidus.cpp:146-175 `mob_viscidus_trigger` (binding at 590). LyraCore daa2fe6e9 records script_name as creatures.script without dispatching this behavior."
+
+[[known_gaps]]
+description = "A dying Anubisath Sentinel (15264) does not heal surviving pack members and pass its selected ability to them."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/temple_of_ahnqiraj/mob_anubisath_sentinel.cpp:282-300 `mob_anubisath_sentinel` (binding at 346). LyraCore daa2fe6e9 records script_name as creatures.script without dispatching this behavior."
+
+[[known_gaps]]
+description = "Accepting quest 1090 does not start Piznik’s three-wave defense, with group credit after three minutes of out-of-combat event time and failure on his death."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/kalimdor/stonetalon_mountains/stonetalon_mountains.cpp:64-69,94-150 `npc_piznik` (binding at 162). LyraCore daa2fe6e9 records script_name as creatures.script without dispatching this behavior."
+
+[[known_gaps]]
+description = "Turning in quest 8181 does not send Yeh’kinya (8579) along his departure route to transform at waypoint 1 and fly away."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/kalimdor/tanaris/tanaris.cpp:336-365,379-390 `npc_yehkinya` (binding at 399). LyraCore daa2fe6e9 records script_name as creatures.script without dispatching this behavior."
+
+[[known_gaps]]
+description = "Accepting quest 1560 does not make Tooga follow the player and award group credit when he reaches Torta (6015) out of combat."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/kalimdor/tanaris/tanaris.cpp:83-95,183-190 `npc_tooga` (binding at 405). LyraCore daa2fe6e9 records script_name as creatures.script without dispatching this behavior."
+
+[[known_gaps]]
+description = "Ward of Zum’rah (7785) lacks the five-second repeating self-cast of skeleton summon 11088 that runs even without a victim."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/kalimdor/tanaris/zulfarrak/zulfarrak.cpp:537-554 `ward_zumrah` (binding at 680), src/game/AI/CreatureAISelector.cpp:43-46 selects scripted AI first. LyraCore daa2fe6e9 records script_name as creatures.script without dispatching this behavior."
+
+[[known_gaps]]
+description = "Belnistrasz’s quest 3525 escort does not run the idol shutdown defense, extinguish the fires and grant group credit."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/kalimdor/the_barrens/razorfen_downs/razorfen_downs.cpp:130-170,190-244,287-295 `npc_belnistrasz` (binding at 322). LyraCore daa2fe6e9 records script_name as creatures.script without dispatching this behavior."
+
+[[known_gaps]]
+description = "Willix’s quest 1144 escort does not summon pairs of attacking boars at waypoints 14 and 44 and restore questgiver status with group credit at 45."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/kalimdor/the_barrens/razorfen_kraul/razorfen_kraul.cpp:99-141,152-160 `npc_willix_the_importer` (binding at 356). LyraCore daa2fe6e9 records script_name as creatures.script without dispatching this behavior."
+
+[[known_gaps]]
+description = "Command 8283 does not send the selected Snufflenose Gopher (4781) to the nearest eligible Blueleaf Tuber (20920) within 60 yards and unlock it on arrival."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/kalimdor/the_barrens/razorfen_kraul/razorfen_kraul.cpp:215-288,311-341 `npc_snufflenose_gopher` (binding at 362). LyraCore daa2fe6e9 records script_name as creatures.script without dispatching this behavior."
+
+[[known_gaps]]
+description = "Accepting quest 898 does not start Gilthares’s escort and award group credit at waypoint 53."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/kalimdor/the_barrens/the_barrens.cpp:110-136,175-186 `npc_gilthares` (binding at 783). LyraCore daa2fe6e9 records script_name as creatures.script without dispatching this behavior."
+
+[[known_gaps]]
+description = "Twiggy Flathead (6248) does not stage the Affray for quest 1719 by activating six challengers in sequence and then summoning Big Will."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/kalimdor/the_barrens/the_barrens.cpp:273-288,330-355,417-429 `npc_twiggy_flathead` (binding at 794). LyraCore daa2fe6e9 records script_name as creatures.script without dispatching this behavior."
+
+[[known_gaps]]
+description = "Wizzlecrank’s Shredder lacks the quest 863 escort with a mercenary ambush followed by group credit and the pilot’s appearance."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/kalimdor/the_barrens/the_barrens.cpp:490-498,530-557,575-584 `npc_wizzlecranks_shredder` (binding at 804). LyraCore daa2fe6e9 records script_name as creatures.script without dispatching this behavior."
+
+[[known_gaps]]
+description = "Evolving Ectoplasm (3640, 5776–5778) does not transform and gain ten seconds of matching immunity when first hit by Frost, Fire, Nature or Shadow."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/kalimdor/the_barrens/wailing_caverns/wailing_caverns.cpp:620-700 `npc_evolving_ectoplasm` (binding at 719). LyraCore daa2fe6e9 records script_name as creatures.script without dispatching this behavior."
+
+[[known_gaps]]
+description = "The Disciple of Naralex (3678) does not start the player-triggered escort when the instance marks it ready and summon Mutanus during the awakening ritual."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/kalimdor/the_barrens/wailing_caverns/wailing_caverns.cpp:416-417,471-516,597-611 `npc_disciple_of_naralex` (binding at 724). LyraCore daa2fe6e9 records script_name as creatures.script without dispatching this behavior."
+
+[[known_gaps]]
+description = "Lakota Windsong’s quest 4904 escort lacks the bandit ambushes at waypoints 8, 14 and 21 and group credit at 45."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/kalimdor/thousand_needles/thousand_needles.cpp:73-109,119-130 `npc_lakota_windsong` (binding at 520). LyraCore daa2fe6e9 records script_name as creatures.script without dispatching this behavior."
+
+[[known_gaps]]
+description = "Pao’ka Swiftmountain’s quest 4770 escort lacks the wyvern ambush at waypoint 15 and group credit at 27."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/kalimdor/thousand_needles/thousand_needles.cpp:164-193,202-213 `npc_paoka_swiftmountain` (binding at 526). LyraCore daa2fe6e9 records script_name as creatures.script without dispatching this behavior."
+
+[[known_gaps]]
+description = "Beckoning to Plucky Johnson (6626) during quest 1950 does not reveal his human form and unlock the phrase dialogue that grants quest credit."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/kalimdor/thousand_needles/thousand_needles.cpp:255-277,310-325 `npc_plucky_johnson` (binding at 532). LyraCore daa2fe6e9 records script_name as creatures.script without dispatching this behavior."
+
+[[known_gaps]]
+description = "Accepting quest 4245 does not start A-Me 01’s escort and award group credit at waypoint 37."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/kalimdor/ungoro_crater/ungoro_crater.cpp:61-75,105-115 `npc_ame01` (binding at 940). LyraCore daa2fe6e9 records script_name as creatures.script without dispatching this behavior."
+
+[[known_gaps]]
+description = "Ringo’s quest 4491 follow event lacks fainting pauses cleared by spell 15591 and group credit on reaching Spraggle (9997)."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/kalimdor/ungoro_crater/ungoro_crater.cpp:184-218,295-329 `npc_ringo` (binding at 946). LyraCore daa2fe6e9 records script_name as creatures.script without dispatching this behavior."
+
+[[known_gaps]]
+description = "Without a template override, a creature stops noticing Characters eight or more levels above it. vmangos still gives it a minimum attack distance of five yards at the default detection range and aggro rate."
+path = "module/src/creatures/ai.rs"
+symbol = "aggro_radius"
+evidence = "vmangos d9173eca src/game/Objects/Creature.cpp Creature::GetAttackDistance subtracts the level difference and floors the result at the smaller of five yards and detection range."
+
+[[known_gaps]]
+description = "A creature applies its own detection modifier after the distance floor and ignores the target’s detected-range modifier. A reduction can therefore suppress proximity aggro entirely. vmangos applies both modifiers before the minimum distance."
+path = "module/src/creatures/cycle/mod.rs"
+symbol = "nearest_noticed"
+evidence = "vmangos d9173eca src/game/Objects/Creature.cpp Creature::GetAttackDistance reads SPELL_AURA_MOD_DETECTED_RANGE from the target before enforcing minDistance."
+
+[[known_gaps]]
+description = "A ground creature can notice a Character on a different floor or ledge within its ordinary radius and line of sight. vmangos BasicAI also rejects a vertical gap greater than three yards after allowing for bounding radii."
+path = "module/src/creatures/cycle/mod.rs"
+symbol = "nearest_noticed"
+evidence = "vmangos d9173eca src/game/AI/BasicAI.cpp BasicAI::MoveInLineOfSight, src/game/Objects/CreatureDefines.h CREATURE_Z_ATTACK_RANGE and src/game/Objects/Object.cpp WorldObject::GetDistanceZ."
+
+[[known_gaps]]
+description = "The ordinary proximity scan considers only Characters. An enabled pet sent ahead of its owner cannot draw a creature by proximity alone. vmangos evaluates the pet using its owner’s level."
+path = "module/src/creatures/cycle/ctx.rs"
+symbol = "players"
+evidence = "vmangos d9173eca src/game/AI/BasicAI.cpp BasicAI::MoveInLineOfSight and src/game/Objects/Creature.cpp Creature::GetAttackDistance distinguish disabled pets and use GetCharmerOrOwnerPlayer. The Module’s character_arrived also supplies only the arriving Character."
+
+[[known_gaps]]
+description = "A creature with a melee attack row drops out of the proximity scan even in a dungeon. vmangos BasicAI allows it to engage additional nearby hostile units there while it already has a victim."
+path = "module/src/creatures/cycle/ctx.rs"
+symbol = "sensing_creatures"
+evidence = "vmangos d9173eca src/game/AI/BasicAI.cpp BasicAI::IsProximityAggroAllowedFor and BasicAI::MoveInLineOfSight admit another target on a dungeon map."
+
+[[known_gaps]]
+description = "A mobile humanoid with no authored flee action can flee once below 15 percent health for a ten-second window. vmangos BasicAI has no automatic low-health flight rule for humanoids."
+path = "module/src/creatures/cycle/mod.rs"
+symbol = "rout"
+evidence = "vmangos d9173eca src/game/AI/BasicAI.cpp BasicAI::UpdateAI selects a victim, updates spells and attacks. Module cycle/ctx.rs routers, tick/mod.rs wounded_to_flee and ai.rs rout_close_ms supply the fallback."
+
+[[known_gaps]]
+description = "Ordinary critters lack their escape and combat timer. In vmangos a surviving hit or a harmful non-direct-damage spell can send a critter fleeing and reset its 30-second combat timer. When that expires in combat it evades."
+path = "module/src/creatures/tick/mod.rs"
+symbol = "wounded_to_flee"
+evidence = "vmangos d9173eca src/game/AI/CritterAI.cpp CritterAI::DamageTaken, CritterAI::SpellHit and CritterAI::UpdateAI use ESCAPE_TIMER. Module ai.rs flee_eligible admits only humanoids to automatic flight."
+
+[[known_gaps]]
+description = "Training dummies using custom_npc_training_dummy lack the 15-second combat check that drops threat for attackers inactive for more than ten seconds since damage or a spell hit and evades when threat is empty."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/custom/custom_creatures.cpp:1117-1163 npc_training_dummyAI::DamageTaken, SpellHit and UpdateAI. ScriptLoader.cpp:255-256 calls AddSC_zero_scripts, which registers the custom scripts. The source template for 4957 uses this AI. LyraCore c16fa4b8f The importer records creatures.script for the named AI. No corresponding behavior was found in the Module or packages."
+
+[[known_gaps]]
+description = "Onyxia does not begin takeoff below 65% health, gain flight aura 17131 or reset threat and remove that aura on landing below 40% once movement and Deep Breath permit it."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/kalimdor/dustwallow_marsh/onyxias_lair/boss_onyxia.cpp:567-629,703-730 boss_onyxiaAI::PhaseTransition and UpdateAI (10184). LyraCore c16fa4b8f The importer records creatures.script for the named AI. No corresponding behavior was found in the Module or packages."
+
+[[known_gaps]]
+description = "King Gordok lacks the check every 2.5 seconds in combat that sends a living, idle Cho’Rush against the King’s current victim."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/kalimdor/feralas/dire_maul/boss_gordok_king.cpp:32-49,107-122 boss_king_gordokAI::UpdateAI (11501, patch 1.9 onward). instance_dire_maul.cpp:482-483 resolves Cho’Rush. LyraCore c16fa4b8f The importer records creatures.script for the named AI. No corresponding behavior was found in the Module or packages."
+
+[[known_gaps]]
+description = "Tendris Warpwood does not summon Ancient Equine Spirit (14566) at the killer’s position and orientation with a 60-second corpse timer."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/kalimdor/feralas/dire_maul/boss_tendris_warpwood.cpp:50-58 boss_tendris_warpwoodAI::JustDied (11489). LyraCore c16fa4b8f The importer records creatures.script for the named AI. No corresponding behavior was found in the Module or packages."
+
+[[known_gaps]]
+description = "Fireworks near the Omen cluster launcher do not attempt to summon Omen from twenty launches onward while absent and past the respawn deadline. Death should cast Omen’s Moonlight, set a 15-minute delay and schedule removal after five minutes."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/kalimdor/moonglade/boss_omen.cpp:68-117 boss_omenAI::JustDied and OnFireworkLaunch. src/scripts/world/npcs_special.cpp:1202-1203 calls the launch hook in interaction range. LyraCore c16fa4b8f The importer records creatures.script for the named AI. No corresponding behavior was found in the Module or packages."
+
+[[known_gaps]]
+description = "Battleguard Sartura lacks the 15-second Whirlwind phase that attempts to reset threat and give a random attacker in visible range 1,000–2,000 threat on entry and every one to two seconds."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/temple_of_ahnqiraj/boss_sartura.cpp:137-146,167-204 boss_sarturaAI::AssignRandomThreat and UpdateAI (15516). LyraCore c16fa4b8f The importer records creatures.script for the named AI. No corresponding behavior was found in the Module or packages."
+
+[[known_gaps]]
+description = "The four Nightmare Dragons lack the combat timer that triggers Summon Player (24776) on a victim out of melee reach or line of sight for more than six seconds. Regaining both or casting successfully resets the timer."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/world/dragons_of_nightmare/boss_dragon_of_nightmare.cpp:76-95,235-254 boss_dragon_of_nightmareAI::UpdateAI and GetAI_boss_dragon_of_nightmare. Entries 14887–14890 share this factory. LyraCore c16fa4b8f The importer records creatures.script for the named AI. No corresponding behavior was found in the Module or packages."
+
+[[known_gaps]]
+description = "Emeriss does not cast Corruption of the Earth (24910) and announce it below 75%, 50% and 25% health."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/world/dragons_of_nightmare/boss_emeriss.cpp:43-52 boss_emerissAI::DoSpecialAbility. boss_dragon_of_nightmare.cpp:34-39,74-75,235-254 selects the subclass and advances the threshold only on success. LyraCore c16fa4b8f The importer records creatures.script for the named AI. No corresponding behavior was found in the Module or packages."
+
+[[known_gaps]]
+description = "Lethon’s Draw Spirit hits on players do not summon a Spirit Shade at each player’s position with their appearance, Lethon’s GUID and a one-minute or death despawn."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/world/dragons_of_nightmare/boss_lethon.cpp:41-81 boss_lethonAI::SpellHitTarget and DoSpecialAbility. boss_dragon_of_nightmare.cpp:34-39,74-75,235-254 selects the subclass and advances the threshold only on success. LyraCore c16fa4b8f The importer records creatures.script for the named AI. No corresponding behavior was found in the Module or packages."
+
+[[known_gaps]]
+description = "Taerar does not stun himself, become unselectable and summon three shades at a health threshold. The third shade death clears the banishment and removes guardians. A two-minute timeout or evade also ends banishment."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/world/dragons_of_nightmare/boss_taerar.cpp:56-108 boss_taerarAI::DoSpecialAbility, SummonedCreatureJustDied and DoUnbanish. boss_dragon_of_nightmare.cpp:34-39,74-75,235-254 selects the subclass and advances the threshold only on success. LyraCore c16fa4b8f The importer records creatures.script for the named AI. No corresponding behavior was found in the Module or packages."
+
+[[known_gaps]]
+description = "Ysondre does not summon Druid Spirits at each health threshold according to the number of living non-GM players on her threat list. The count is 75% rounded down, with a minimum of three and maximum of fifteen. Each spirit is sent against a random eligible player when available."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/world/dragons_of_nightmare/boss_ysondre.cpp:45-79 boss_ysondreAI::JustSummoned and DoSpecialAbility. boss_dragon_of_nightmare.cpp:34-39,74-75,235-254 selects the subclass and advances the threshold only on success. LyraCore c16fa4b8f The importer records creatures.script for the named AI. No corresponding behavior was found in the Module or packages."
+
+[[known_gaps]]
+description = "A confused creature misses the short walks around its starting position. vmangos chooses another point within four yards on land after each completed walk while the creature can move."
+path = "module/src/creatures/cycle/ctx.rs"
+symbol = "panicked"
+evidence = "Source reading at c16fa4b8f. module/src/spell/control.rs confuses recognizes confusion separately from fear. CtxWorld::panicked selects only M_FEAR, and module/src/creatures/cycle/mod.rs fear issues running legs. vmangos d9173eca src/game/Movement/ConfusedMovementGenerator.cpp Initialize saves the origin and Update chooses a random point, limits the path to four yards and calls SetWalk(true)."
+
+[[known_gaps]]
+description = "A feared creature keeps running away from its caster on every step. After the initial flight vmangos chooses a fresh direction around the creature, which can take it back toward the caster."
+path = "module/src/creatures/ai.rs"
+symbol = "feared_flee_step"
+evidence = "Source reading at c16fa4b8f. module/src/creatures/cycle/mod.rs fear calls feared_flee_step each cycle with the source position and jitter limited to 60 degrees. vmangos d9173eca src/game/Movement/FearMovementGenerator.cpp _getPoint draws an angle over the full circle once i_initialFleeTime has passed."
+
+[[known_gaps]]
+description = "A feared creature can run straight through an obstruction. vmangos clips the route at a dynamic obstacle and retries later when there is no path."
+path = "module/src/creatures/cycle/mod.rs"
+symbol = "fear"
+evidence = "Source reading at c16fa4b8f. fear passes the chosen point directly to leg_toward. module/src/creatures/cycle/ctx.rs commit_leg uses module/src/creatures/leg.rs Course::on_ground, which snaps the destination height and makes a straight leg. vmangos d9173eca src/game/Movement/FearMovementGenerator.cpp _setTargetLocation calculates a path, calls src/game/Maps/PathFinder.cpp PathInfo::CutPathWithDynamicLoS and delays a PATHFIND_NOPATH retry by 1000 to 1500 ms."
+
+[[known_gaps]]
+description = "Distract turns a seated creature toward the destination without making it stand up."
+path = "module/src/creatures/distraction.rs"
+symbol = "distract"
+evidence = "Source reading at c16fa4b8f. distract calls module/src/creatures/leg.rs stop_facing and stores an expiry. Neither changes the stand state. vmangos d9173eca src/game/Movement/IdleMovementGenerator.cpp DistractMovementGenerator::Initialize calls SetStandState(UNIT_STAND_STATE_STAND) before setting the distracted state."
+
+[[known_gaps]]
+description = "Overlapping melee attackers can remain stacked beside a stationary victim. Eligible vmangos creatures try walking around the victim to separate from another stationary attacker while staying in melee reach."
+path = "module/src/creatures/cycle/mod.rs"
+symbol = "chase"
+evidence = "Source reading at c16fa4b8f. At contact chase calls back_off or stand_and_face. back_off tests the gap to the victim alone. vmangos d9173eca src/game/Movement/TargetedMovementGenerator.cpp ChaseMovementGenerator::Update periodically calls DoSpreadIfNeeded, which checks the other attackers and tests melee reach at the new point."
+
+[[known_gaps]]
+description = "A flying creature assigned random movement misses its circular flight at its starting altitude. The ordinary wander pass chooses individual ground destinations."
+path = "module/src/creatures/cycle/mod.rs"
+symbol = "loiter"
+evidence = "Source reading at c16fa4b8f. module/src/creatures/cycle/ctx.rs home_of selects MOVEMENT_RANDOM spawns and commit_leg uses Course::on_ground. loiter chooses one wander_point at a time. vmangos d9173eca src/game/Movement/RandomMovementGenerator.cpp _setRandomLocation builds a circle at i_startPosition.z and calls SetFly and MovebyPath for CanFly creatures. src/game/Objects/Creature.h CanFly checks non-pet INHABIT_AIR."
+
+[[known_gaps]]
+description = "A creature advertises the same NPC services to every viewer. vmangos hides the stable master flag from non-Hunters, the trainer flag from ineligible pupils and the flight master flag when the viewer can see a starting quest or receive a quest reward there."
+path = "module/src/native/visibility.rs"
+symbol = "creature_template_values"
+evidence = "vmangos d9173eca src/game/Objects/Object.cpp:702-750 Object::BuildValuesUpdate filters UNIT_NPC_FLAGS per recipient. Core c16fa4b8f native/view.rs:135 copies npc_flags unchanged. native/visibility.rs:212-234,297-305 varies only freshness, dynamic flags and health for unit CREATE, codec/entity.rs:448 writes the shared flags and native/visibility.rs:681-696 sends new.npc_flags on template changes."
+
+[[known_gaps]]
+description = "When a creature casts at a unit other than its melee victim, viewers miss the temporary UNIT_FIELD_TARGET change that makes it face the spell target and the restoration when the cast ends."
+path = "module/src/native/visibility.rs"
+symbol = "updates"
+evidence = "vmangos d9173eca src/game/Spells/Spell.cpp:3477-3478,4334 sets and clears the override for eligible explicit channels and non-triggered timed casts. Objects/Creature.h:426-442 forces both words and Objects/Object.cpp:866-891 substitutes the casting GUID. Core c16fa4b8f native/view.rs:101 copies the ordinary target and native/visibility.rs:750-752 emits target values only on a change to that stored GUID."
+
+[[known_gaps]]
+description = "Blackwing Lair groups 84519 and 84525 can roll multiple creatures of entry 12467 or none. vmangos limits each group to one and also constrains entries 12463, 12464 and 12465 to one or two each."
+path = "module/src/creatures/population.rs"
+symbol = "select"
+evidence = "vmangos d9173eca src/game/CreatureGroups.cpp:314 CreatureGroup::ChooseCreatureId accounts for spawned siblings and remaining slots using limits loaded at line 484. The snapshot has eight creature_groups_entry_limit rows. importer/src/creature_population.rs:308 vmangos_entry_choices collects id through id5, importer/src/world_import_creatures.rs:1360 plan only reports formations, and module/src/creatures/population.rs:323 select draws direct choices independently."
+
+[[known_gaps]]
+description = "A creature that gains threat against a pet can leave its owner off the threat list. vmangos also adds the targetable owner at zero threat whenever the pet gains nonnegative threat, so the owner can remain a target after the pet dies."
+path = "module/src/threat.rs"
+symbol = "add_threat"
+evidence = "Core c16fa4b8f module/src/combat/damage.rs:575-581 passes the attacker alone. add_threat:128-156 writes only that source. vmangos d9173eca src/game/Threat/ThreatManager.cpp:101-123 HostileReference::addThreat and :427-446 ThreatManager::addThreatDirectly also cover new entries."
+
+[[known_gaps]]
+description = "A player healing an ally gains the ordinary threat share even from a confused, fleeing or isolated enemy, or one stunned by a damage-breakable stun. vmangos divides the threat first and sets that enemy’s share to zero."
+path = "module/src/threat.rs"
+symbol = "add_assist_threat"
+evidence = "Core c16fa4b8f lines 609-644 pass the same amount to add_threat for each enemy without a control check. vmangos d9173eca src/game/Threat/HostileRefManager.cpp threatAssist passes the assist flag to src/game/Threat/ThreatManager.cpp:412-425 ThreatManager::addThreat."
+
+[[known_gaps]]
+description = "Repeated small heals can generate no threat. With one enemy and no modifiers, each point of effective direct healing by a non-Paladin produces 0.5 threat in vmangos. Core truncates each share to an integer before accumulating it."
+path = "module/src/threat.rs"
+symbol = "threat_share"
+evidence = "Core c16fa4b8f threat_share:108-112 and add_assist_threat:641-644. vmangos d9173eca src/game/Spells/Spell.cpp:1360-1366, src/game/Threat/HostileRefManager.cpp threatAssist and src/game/Threat/ThreatManager.h HostileReference::getThreat preserve float values."
+
+[[known_gaps]]
+description = "Guards lack the 30-yard minimum detection radius for a non-friendly player attacking a guard’s friend or a taxi passenger. vmangos also accepts that aggression as a reason to attack even when the guard does not ordinarily treat the player as hostile."
+path = "module/src/creatures/cycle/mod.rs"
+symbol = "nearest_noticed"
+evidence = "Core c16fa4b8f lines 1079-1102 use level, template and detection modifiers and require faction hostility. vmangos d9173eca src/game/AI/GuardAI.cpp:38-81 and GuardEventAI.cpp:34-82 IsAttackingPlayerOrFriendly and MoveInLineOfSight check the player’s victim."
+
+[[known_gaps]]
+description = "Civilian calls for guards lack the shared area budget and the outgoing response. vmangos starts with ten charges per configured area, spends one with a ten-second cooldown, recharges one per minute and can send a cry for help and summon a team-specific guard to attack. Unconfigured areas call the nearest guard."
+path = "module/src/creatures/cycle/mod.rs"
+symbol = "aggro_with_targets"
+evidence = "Core c16fa4b8f lines 1047-1077 only engage aggressive sensors. call_for_help:1425-1441 handles existing pursuits. vmangos d9173eca src/game/AI/BasicAI.cpp:50-88, src/game/GuardMgr.h:26-33 and GuardMgr.cpp:29-30,233-255,421-459 GuardMgr::Update and SummonGuard."
+
+[[known_gaps]]
+description = "A creature group cannot pull or evade together by its group options. vmangos asks living idle members and the original leader to assist on attack under flag 0x02 and sends the other living members and leader into evade on combat exit under 0x04."
+path = "importer/src/world_import_creatures.rs"
+symbol = "plan"
+evidence = "Core c16fa4b8f lines 1360-1366 report member GUIDs as formation findings without loading membership or options. vmangos d9173eca src/game/CreatureGroups.cpp:27-53,114-142,221-240 AddMember, OnMemberAttackStart, OnLeaveCombat and MemberAssist. The immutable dump includes 3204 rows with flags exactly 2 and 544 with flags exactly 6."
+
+[[known_gaps]]
+description = "A creature’s return cannot bring back the other members of its group early. vmangos can respawn eligible members together on respawn (0x08), on the original leader’s evade (0x10) or on any member’s evade (0x20)."
+path = "importer/src/world_import_creatures.rs"
+symbol = "plan"
+evidence = "Core c16fa4b8f lines 1360-1366 discard creature_groups options. vmangos d9173eca src/game/CreatureGroups.h:34-41 and CreatureGroups.cpp:114-219 OnLeaveCombat, OnRespawn, RespawnAll and Respawn check pending respawn time and battleground permission."
+
+[[known_gaps]]
+description = "An ordinary unlooted creature corpse with a long respawn delay and no open rolls disappears after one minute regardless of rank. vmangos gives normal, elite, rare, rare elite and world boss corpses 5, 10, 15, 20 and 60 minutes respectively, and removes a persistent non-pet corpse sooner if its respawn is due."
+path = "module/src/creatures/tick/lifecycle.rs"
+symbol = "corpse_decay_micros"
+evidence = "Core c16fa4b8f lifecycle.rs:10-17,63-117 and combat/death.rs:160-181 set despawn_at from a fixed 60 seconds except instant despawns, then arm respawn after decay. vmangos d9173eca src/game/Objects/Creature.cpp:1326-1343,2250-2259,901-915 selects the rank timer and checks both deadlines. src/mangosd/mangosd.conf.dist.in:1537-1541 supplies the five delays."
+
+[[known_gaps]]
+description = "A creature whose spawn depends on a master can return while that master is still awaiting respawn. For example, spawn 88079 on map 533 should stay absent while Noth (88100) has a pending respawn."
+path = "importer/src/world_import_creatures.rs"
+symbol = "plan"
+evidence = "vmangos d9173eca creature_linking (88079,88100,1024) sets FLAG_CANT_SPAWN_IF_BOSS_DEAD. src/game/Objects/Creature.cpp:818,1994 checks CanSpawn on respawn and load. src/game/Group/CreatureLinkingMgr.cpp:632-636,683-684 checks the master's persistent respawn time and its own spawn dependencies. Core c16fa4b8f plan:1336-1366 imports population and spawn rests but no creature_linking master GUID or flags. Neither spawn has a GUID override in module/src."
+
+[[known_gaps]]
+description = "Pulling one member of a linked pair does not propagate combat through the database link. In Shadowfang Keep, pulling spawn 16238 should engage 16239 and pulling 16239 should engage 16238, independently of ordinary assistance."
+path = "importer/src/world_import_creatures.rs"
+symbol = "plan"
+evidence = "vmangos d9173eca creature_linking (16239,16238,3) sets both aggro directions in src/game/Group/CreatureLinkingMgr.h:57-58. src/game/Objects/Unit.cpp:5955 dispatches aggro. CreatureLinkingMgr.cpp:421,468-472,524-540 enters combat on the master or starts the idle follower attacking. Core c16fa4b8f plan:1336-1366 reports creature_groups formations but imports no creature_linking edges. No GUID-specific handling for either spawn appears in module/src."
+
+[[known_gaps]]
+description = "A mobile creature returning to a fixed spawn can trigger reached-home effects while still 15 yards away. vmangos sends it to the spawn and waits for its home movement to finish."
+path = "module/src/creatures/cycle/mod.rs"
+symbol = "return_home"
+evidence = "Core c16fa4b8f module/src/creatures/ai.rs:149 sets RETURN_LEASH_SQ to 225. cycle/mod.rs:1761–1773 accepts that horizontal distance immediately, cycle/ctx.rs:697–700 calls eventai_on_reached_home and eventai/edges.rs:297–304 consumes the return row. vmangos d9173eca src/game/Movement/HomeMovementGenerator.h:35–47 and HomeMovementGenerator.cpp:45–88 select the respawn point without a generator reset point, launch or teleport, and gate Finalize on spline completion."
+
+[[known_gaps]]
+description = "A random wanderer returning from combat uses a fixed 15-yard arrival radius instead of its own wander radius. For example, 20 yards from spawn inside a 30-yard wander radius, LyraCore tries to move it back while vmangos accepts its current position."
+path = "module/src/creatures/patrol.rs"
+symbol = "return_point"
+evidence = "Core c16fa4b8f module/src/creatures/cycle/ctx.rs:598–604 uses patrol.rs:115–127, which falls back to spawn coordinates for a non-patroller. cycle/mod.rs:1761–1773 and ai.rs:149 use 225 squared yards. vmangos d9173eca src/game/Movement/MotionMaster.cpp:372–397,685–712 retains the default generator during home initialization. HomeMovementGenerator.cpp:51–56 asks it for a reset point. RandomMovementGenerator.h:29–38,49 and RandomMovementGenerator.cpp:131–143 choose the current position inside the wander radius."
+
+[[known_gaps]]
+description = "A moving stealthed Character just outside detection range misses the warning from an eligible hostile creature. The creature should send an alert, stop, face the Character and remain distracted for five seconds, with ten seconds between warnings."
+path = "module/src/creatures/cycle/mod.rs"
+symbol = "nearest_noticed"
+evidence = "LyraCore c16fa4b8f cycle/mod.rs:1065-1105 discards out-of-range stealth targets and only engages selected victims. native/combat.rs:229-239 emits the hostile reaction on attack start. Only spell/cast/targeting.rs:1629 calls distraction::distract. vmangos d9173eca src/game/Maps/GridNotifiersImpl.h:57-88 CallAIMoveLOS delivers the separate alert from Objects/Unit.cpp:6611-6615 to AI/CreatureAI.cpp:349-386 OnMoveInStealth, CanTriggerAlert and TriggerAlertDirect, including hostility, movement, combat and line-of-sight gates."

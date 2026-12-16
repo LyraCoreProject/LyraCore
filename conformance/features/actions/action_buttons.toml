@@ -60,3 +60,9 @@ description = "Assignments beyond the 120 action slots are stored in the Module 
 path = "module/src/action_bar.rs"
 symbol = "apply_set_action_button"
 evidence = "vmangos d9173eca src/game/Objects/Player.h:166 and Objects/Player.cpp:5900-5904. Module writes the button at action_bar.rs:85-113 and filters by array length only at codec/entity.rs:714-719."
+
+[[known_gaps]]
+description = "When a previously valid spell or item template disappears, login still sends its saved button assignment. vmangos revalidates saved rows on load, marks the stale assignment deleted and sends an empty slot."
+path = "module/src/native/world.rs"
+symbol = "enter_character"
+evidence = "vmangos d9173eca src/game/Chat/MasterPlayer.cpp:364-386 LoadActions, 339-349 addActionButton and 324-337 SendInitialActionButtons use Objects/Player.cpp:5900-5932 IsActionButtonDataValid. LyraCore e5550d70a module/src/native/world.rs:110-121 collects saved assignments directly and crates/lyracore-protocol/src/codec/entity.rs:714-720 checks only slot bounds."

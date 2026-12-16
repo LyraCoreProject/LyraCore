@@ -6,7 +6,7 @@ requests = ["0x027A"]
 replies = []
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
-scenarios = []
+scenarios = ["remote_camera"]
 deliberate_deviations = []
 prerequisites = []
 tests = []
@@ -26,7 +26,7 @@ symbol = "is_ignored"
 evidence = "Source reading, not measured. https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/MiscHandler.cpp WorldSession::HandleFarSightOpcode moves the camera between grids, and https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellAuras.cpp Aura::HandleBindSight calls Camera::SetView and Aura::HandleFarSight calls Player::SetLongSight; importer/src/spell_kind.rs imports both Auras as inert. Spell.dbc 1.12.1 build 5875."
 
 [[known_gaps]]
-description = "No scenario: no stable recording. Four recordings, none accepted; the last complete one failed on an unexpected SMSG_UPDATE_OBJECT in the step that takes the view again (probably regeneration; not confirmed). The recipe tried: a priest casts Mind Vision (2096) on a spawned totem (13838) 20 yd away, then CMSG_FAR_SIGHT 0 and 1."
-path = "module/src/native/unavailable.rs"
-symbol = "is_ignored"
-evidence = "vmangos d9173eca src/game/Handlers/MiscHandler.cpp HandleFarSightOpcode"
+description = "A possession that ends before its pending camera change takes effect still sends the possessed unit's PLAYER_FARSIGHT guid followed by a reset. vmangos replaces the pending guid with the reset before the client sees the switch."
+path = "module/src/native/charm.rs"
+symbol = "landed"
+evidence = "At d9173eca, Spells/SpellAuras.cpp:3025,3078 and Camera.cpp:88-95,105-108 route possession and release through Player::ScheduleCameraUpdate. Objects/Player.cpp:19012-19024,1158-1167 holds one pending guid for BATCHING_INTERVAL (400 ms in shared/Common.h:236). At c16fa4b8f, landed and lifted call far_sight directly at charm.rs:115,146."

@@ -6,7 +6,7 @@ requests = []
 replies = ["0x00A9", "0x02AF"]
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
-scenarios = []
+scenarios = ["hunter_pet_happiness"]
 deliberate_deviations = []
 prerequisites = []
 tests = []
@@ -84,3 +84,9 @@ description = "Changing Rate.Loyalty away from 1 scales positive care and kill b
 path = "module/src/creatures/pet_progression.rs"
 symbol = "loyalty_after_delta"
 evidence = "vmangos d9173eca src/game/World.cpp sets Rate.Loyalty to 1 by default and src/game/Objects/Pet.cpp Pet::ModifyLoyalty multiplies positive deltas by it. care_loyalty_delta and kill_loyalty_bonus feed their values directly to loyalty_after_delta."
+
+[[known_gaps]]
+description = "A Hunter pet keeps its native model scale as it levels. vmangos adjusts its size by family and level, then updates model data. Family 1 grows from scale 0.7 at level 1 to 1.0 at level 60."
+path = "module/src/creatures/pet_progression.rs"
+symbol = "refresh_live_level"
+evidence = "Static comparison at c16fa4b8f, importer/src/dbc.rs:1017-1033 omits scale endpoints, module/src/creatures/hunter_pet.rs:821-848 uses native scale and pet_progression.rs:156-189 does not update it. vmangos d9173eca src/game/Objects/Pet.cpp:1198-1209,1329-1343 GivePetLevel calls InitStatsForLevel. CreatureFamily.dbc row 1 columns 1-4 supply the endpoints."

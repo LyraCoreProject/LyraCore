@@ -75,3 +75,21 @@ description = "A zero-millisecond queue wait is recorded as 1 ms. When the tenth
 path = "crates/lyracore-shared/src/battleground.rs"
 symbol = "record_wait"
 evidence = "LyraCore 9b976670f battleground.rs:267-285 clamps each sample to at least 1. vmangos d9173eca src/game/Battlegrounds/BattleGroundMgr.cpp:261-292 stores the elapsed time and tests the last slot for zero, BattleGroundMgr.h:44 sets ten slots."
+
+[[known_gaps]]
+description = "After a full logout, a Character queued first for Arathi Basin and then for Warsong Gulch keeps Arathi in slot 0. vmangos rebuilds the slots in queue type order, putting Warsong first."
+path = "module/src/battleground/queue.rs"
+symbol = "session_began"
+evidence = "LyraCore e5550d70a queue.rs:749-765 preserves row.queue_slot, used at 185 and 194. vmangos d9173eca src/game/Objects/Player.cpp:199-203 clears the slots, Battlegrounds/BattleGroundMgr.cpp:1731-1744 PlayerLoggedIn iterates queue types, Battlegrounds/BattleGroundDefines.h:165-167 orders WS before AB and Objects/Player.h:2304-2315 takes the first free slot."
+
+[[known_gaps]]
+description = "An invitation that expires during a short logout immediately frees the offline Character’s place. In a continuing match vmangos can keep that place until login, then schedule removal one millisecond later if the deadline passed."
+path = "module/src/battleground/queue.rs"
+symbol = "tick"
+evidence = "LyraCore e5550d70a queue.rs:694-707 unseats every member at expiry even before the offline limit at 726-737. vmangos d9173eca src/game/Battlegrounds/BattleGroundMgr.cpp:938-964 BGQueueRemoveEvent::Execute skips offline players, 630-674 checks offline duration and match end, 1731-1754 PlayerLoggedIn restores the removal event."
+
+[[known_gaps]]
+description = "A Character offline when its Group is invited can log back in before the reminder and still receive the separate invitation reminder. vmangos restores only the removal event for that Character."
+path = "module/src/battleground/queue.rs"
+symbol = "tick"
+evidence = "LyraCore e5550d70a queue.rs:606-618 skips the offline notification, 749-765 clears the offline time and 709-724 sends the pending reminder. vmangos d9173eca src/game/Battlegrounds/BattleGroundMgr.cpp:412-435 InviteGroupToBG skips scheduling both events for an absent member and 1746-1754 PlayerLoggedIn schedules only BGQueueRemoveEvent."

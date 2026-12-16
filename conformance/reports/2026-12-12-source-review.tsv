@@ -1,0 +1,994 @@
+source	disposition	behavior	basis
+src/CMakeLists.txt	excluded	-	CMakeLists.txt — build, packaging or process wrapper
+src/framework/CMakeLists.txt	excluded	-	CMakeLists.txt — build, packaging or process wrapper
+src/framework/Dynamic/FactoryHolder.h	excluded	-	FactoryHolder.h — Dynamic infrastructure for types, containers or object lifetime
+src/framework/Dynamic/ObjectRegistry.h	excluded	-	ObjectRegistry.h — Dynamic infrastructure for types, containers or object lifetime
+src/framework/GameSystem/Grid.h	excluded	-	Grid.h — GameSystem infrastructure for types, containers or object lifetime
+src/framework/GameSystem/GridLoader.h	excluded	-	GridLoader.h — GameSystem infrastructure for types, containers or object lifetime
+src/framework/GameSystem/GridRefManager.h	excluded	-	GridRefManager.h — GameSystem infrastructure for types, containers or object lifetime
+src/framework/GameSystem/GridReference.h	excluded	-	GridReference.h — GameSystem infrastructure for types, containers or object lifetime
+src/framework/GameSystem/NGrid.h	unresolved	-	GridInfo::getUnloadLock combines active and explicit locks. No matching Core unload lifecycle established.
+src/framework/GameSystem/TypeContainer.h	excluded	-	TypeContainer.h — GameSystem infrastructure for types, containers or object lifetime
+src/framework/GameSystem/TypeContainerFunctions.h	excluded	-	TypeContainerFunctions.h — GameSystem infrastructure for types, containers or object lifetime
+src/framework/GameSystem/TypeContainerFunctionsPtr.h	excluded	-	TypeContainerFunctionsPtr.h — GameSystem infrastructure for types, containers or object lifetime
+src/framework/GameSystem/TypeContainerVisitor.h	excluded	-	TypeContainerVisitor.h — GameSystem infrastructure for types, containers or object lifetime
+src/framework/Platform/CompilerDefs.h	excluded	-	CompilerDefs.h — Platform infrastructure for types, containers or object lifetime
+src/framework/Platform/Define.h	excluded	-	Define.h — Platform infrastructure for types, containers or object lifetime
+src/framework/Policies/CreationPolicy.h	excluded	-	CreationPolicy.h — Policies infrastructure for types, containers or object lifetime
+src/framework/Policies/ObjectConstructorTraits.h	excluded	-	ObjectConstructorTraits.h — Policies infrastructure for types, containers or object lifetime
+src/framework/Policies/ObjectLifeTime.cpp	excluded	-	ObjectLifeTime.cpp — Policies infrastructure for types, containers or object lifetime
+src/framework/Policies/ObjectLifeTime.h	excluded	-	ObjectLifeTime.h — Policies infrastructure for types, containers or object lifetime
+src/framework/Policies/Singleton.h	excluded	-	Singleton.h — Policies infrastructure for types, containers or object lifetime
+src/framework/Policies/SingletonImp.h	excluded	-	SingletonImp.h — Policies infrastructure for types, containers or object lifetime
+src/framework/Policies/ThreadingModel.h	excluded	-	ThreadingModel.h — Policies infrastructure for types, containers or object lifetime
+src/framework/Utilities/ByteConverter.h	excluded	-	ByteConverter.h — Utilities infrastructure for types, containers or object lifetime
+src/framework/Utilities/EventMap.cpp	unresolved	creature_script_behavior	ExecuteEvent discards due events outside the active phase. No concrete unmatched script transition verified.
+src/framework/Utilities/EventMap.h	unresolved	creature_script_behavior	IsInPhase and AddPhase expose the scheduler phase mask. Consumer-specific phase handling remains unclear.
+src/framework/Utilities/EventProcessor.cpp	unresolved	-	Update aborts once and reschedules nondeletable events at CalculateTime(1). No observable consumer difference verified.
+src/framework/Utilities/EventProcessor.h	unresolved	-	BasicEvent::IsDeletable and ScheduleAbort separate abort from disposal. Matching lifetime depends on the consumer.
+src/framework/Utilities/LinkedList.h	excluded	-	LinkedList.h — Utilities infrastructure for types, containers or object lifetime
+src/framework/Utilities/LinkedReference/RefManager.h	excluded	-	RefManager.h — LinkedReference infrastructure for types, containers or object lifetime
+src/framework/Utilities/LinkedReference/Reference.h	excluded	-	Reference.h — LinkedReference infrastructure for types, containers or object lifetime
+src/framework/Utilities/TypeList.h	excluded	-	TypeList.h — Utilities infrastructure for types, containers or object lifetime
+src/game/AI/BasicAI.cpp	gap	creature_world_behavior	BasicAI::MoveInLineOfSight calls guards when the civilian cannot attack. Core proximity pulls only engage aggressive sensors.
+src/game/AI/BasicAI.h	gap	creature_world_behavior	BasicAI::SummonedCreatureDespawn rearms the civilian guard call via m_bCanSummonGuards.
+src/game/AI/CreatureAI.cpp	gap	creature_world_behavior	CreatureAI::UpdateSpellsList controls cast cadence, already tracked against the creature cycle.
+src/game/AI/CreatureAI.h	gap	creature_script_behavior	CreatureAI::SummonedCreatureDespawn defines the separate callback missing from EventKind.
+src/game/AI/CreatureAIImpl.h	excluded	-	CreatureAIFactory::Create and RAND are construction and selection helpers without an independent gameplay decision.
+src/game/AI/CreatureAIRegistry.cpp	excluded	-	AIRegistry::Initialize registers factories. Selection policy resides in CreatureAISelector.
+src/game/AI/CreatureAIRegistry.h	excluded	-	AIRegistry::Initialize declaration only.
+src/game/AI/CreatureAISelector.cpp	gap	creature_world_behavior	FactorySelector::selectMovementGenerator selects formation movement for followers, already tracked.
+src/game/AI/CreatureAISelector.h	excluded	-	FactorySelector::selectAI and selectMovementGenerator declarations only.
+src/game/AI/CreatureEventAI.cpp	gap	creature_script_behavior	CreatureEventAI::KilledUnit rejects nonplayers before parameter checks. Core accepts them for kill:0.
+src/game/AI/CreatureEventAI.h	gap	creature_script_behavior	EVENT_T_SUMMONED_JUST_DESPAWN is trigger 26, skipped by Event::compile.
+src/game/AI/CreatureEventAIMgr.cpp	gap	creature_script_behavior	LoadCreatureEventAI_Events validates summon entries for trigger 26. Core has no translation.
+src/game/AI/CreatureEventAIMgr.h	excluded	-	CreatureEventAIMgr::GetCreatureAIMap and ClearEventData expose the loader cache only.
+src/game/AI/CritterAI.cpp	gap	creature_world_behavior	CritterAI::DamageTaken and SpellHit start the known 30-second escape behavior.
+src/game/AI/CritterAI.h	gap	creature_world_behavior	CritterAI::UpdateAI tracks the missing combat timer.
+src/game/AI/GameObjectAI.h	gap	gameobject_world	SummonedCreatureJustDied:31 has a concrete Horgus death transition in eastern_plaguelands.cpp:1184-1197. Ledger gameobject_world:188-191 covers missing Darrowshire bundle death handling.
+src/game/AI/GuardAI.cpp	gap	creature_world_behavior	GuardAI::MoveInLineOfSight raises detection to at least 30 yards for aggression against friends.
+src/game/AI/GuardAI.h	gap	creature_world_behavior	GuardAI::IsAttackingPlayerOrFriendly supplies the extra aggression test absent from nearest_noticed.
+src/game/AI/GuardEventAI.cpp	gap	creature_world_behavior	GuardEventAI::MoveInLineOfSight applies the same special guard radius after out-of-combat events.
+src/game/AI/GuardEventAI.h	gap	creature_world_behavior	GuardEventAI::IsAttackingPlayerOrFriendly checks the victim and contested status.
+src/game/AI/NullCreatureAI.cpp	unresolved	creature_world_behavior	UpdateAI:36 still selects hostile targets for evade. CreatureAISelector.cpp:41,104 includes possession and fallback paths. Core cycle eligibility for this evade check remains unclear.
+src/game/AI/NullCreatureAI.h	unresolved	creature_world_behavior	AttackStart and AttackedBy:35-36 are inert. CreatureAIRegistry.cpp:42 registers NullAI but Core template-specific attack suppression remains unverified.
+src/game/AI/PetAI.cpp	gap	pet_commands	PetAI::SelectNextTarget considers attackers beyond the owner’s victim, tracked for Defensive pets.
+src/game/AI/PetAI.h	gap	pet_commands	PetAI::HandleReturnMovement covers the known Stay and follow destination differences.
+src/game/AI/PetEventAI.cpp	gap	pet_commands	PetEventAI::MoveInLineOfSight skips civilian targets on build 5875, covered by Aggressive pet gap.
+src/game/AI/PetEventAI.h	unresolved	pet_commands	FindTargetForAttack in PetEventAI.cpp:118 prioritizes taunt then threat or attackers. CreatureAISelector.cpp:56-65 separates these pets from PetAI covered at pet_commands:570. Core routing unclear.
+src/game/AI/PlayerAI.cpp	gap	charm	PlayerControlledAI::UpdateAI casts spells during charm, tracked against melee-only control.
+src/game/AI/PlayerAI.h	gap	charm	PlayerControlledAI::UpdateTarget is part of the tracked charm control loop.
+src/game/AI/ScriptedAI.cpp	gap	creature_world_behavior	ScriptedAI::EnterEvadeMode restores default spells and home state, general evade reset gap recorded.
+src/game/AI/ScriptedAI.h	unresolved	creature_script_behavior	Reset:48 runs on JustRespawned (ScriptedAI.cpp:56). boss_nefarian.cpp:417 resets root and avoidance. The tracked corrupted totem health roll concerns construction, leaving reset coverage unclear.
+src/game/AI/ScriptedEscortAI.cpp	gap	creature_script_behavior	npc_escortAI::UpdateAI checks group distance and invokes JustDied on loss. Core lacks the timer.
+src/game/AI/ScriptedEscortAI.h	gap	creature_script_behavior	npc_escortAI::IsPlayerOrGroupInRange defines the missing escort range check.
+src/game/AI/ScriptedFollowerAI.cpp	gap	creature_script_behavior	FollowerAI::GetLeaderForFollower replaces dead leaders and JustDied fails the group quest.
+src/game/AI/ScriptedFollowerAI.h	gap	creature_script_behavior	FollowerAI::JustDied and OnEscortFailed cover the missing quest failure callback.
+src/game/AI/ScriptedGameObject.h	excluded	-	ScriptedGameObject.h only includes GameObjectAI and GameObject headers.
+src/game/AI/ScriptedInstance.cpp	unresolved	instance_encounter_state	LoadSaveData:114 reads inclusive slots. instance_zulgurub.cpp:245-264 restores 12 and clears IN_PROGRESS. encounter.rs:25 binds Ohgan, but equivalent restoration of that encounter remains unverified.
+src/game/AI/ScriptedInstance.h	gap	creature_world_behavior	DialogueHelper::StartNextDialogueText:114 drives the Master's Eye intro in instance_temple_of_ahnqiraj.cpp:66-78,104,128-140. Ledger creature_world_behavior:3483 tracks 15963 speech and despawn/emote.
+src/game/AI/ScriptedPetAI.cpp	unresolved	pet_commands	UpdateAI:91-144 stops non-aggressive pets breaking control and seeks other attackers. npcs_special.cpp:697 calls this for Felhound minions. Core charm/react eligibility unverified.
+src/game/AI/ScriptedPetAI.h	excluded	-	OwnerKilledUnit is an empty callback in CreatureAI and ScriptedPetAI. No nonempty override found in vmangos src.
+src/game/AI/TotemAI.cpp	gap	creature_world_behavior	TotemAI constructor reads totem_spell_id on ordinary templates. Missing Earthgrab Totem 6066 casts already tracked.
+src/game/AI/TotemAI.h	gap	creature_world_behavior	AttackStart:39 is inert and UpdateAI:41 roots and casts in TotemAI.cpp. Ledger creature_world_behavior:1329-1332 names Earthgrab Totem 6066 and its missing TotemAI controls and casts.
+src/game/AccountData.h	handled	account_preferences	NewAccountData::GLOBAL_CACHE_MASK 0x15 matches codec/account_data.rs is_account_wide sections 0, 2, 4.
+src/game/AccountMgr.cpp	gap	failed_transfer	CheckInstanceCount exempts repeat IDs and checks account history absent in instance_full.
+src/game/AccountMgr.h	gap	failed_transfer	AddInstanceEnterTime declares account entry tracking for the known missing hourly cap.
+src/game/Anticheat/Anticheat.cpp	excluded	-	Anticheat.cpp in Anticheat is security infrastructure, excluded by scope without internal review.
+src/game/Anticheat/Anticheat.h	excluded	-	Anticheat.h in Anticheat is security infrastructure, excluded by scope without internal review.
+src/game/Anticheat/MovementAnticheat/MovementAnticheat.cpp	excluded	-	MovementAnticheat.cpp in MovementAnticheat is security infrastructure, excluded by scope without internal review.
+src/game/Anticheat/MovementAnticheat/MovementAnticheat.h	excluded	-	MovementAnticheat.h in MovementAnticheat is security infrastructure, excluded by scope without internal review.
+src/game/Anticheat/WardenAnticheat/Warden.cpp	excluded	-	Warden.cpp in WardenAnticheat is security infrastructure, excluded by scope without internal review.
+src/game/Anticheat/WardenAnticheat/Warden.hpp	excluded	-	Warden.hpp in WardenAnticheat is security infrastructure, excluded by scope without internal review.
+src/game/Anticheat/WardenAnticheat/WardenKeyGenerator.h	excluded	-	WardenKeyGenerator.h in WardenAnticheat is security infrastructure, excluded by scope without internal review.
+src/game/Anticheat/WardenAnticheat/WardenMac.cpp	excluded	-	WardenMac.cpp in WardenAnticheat is security infrastructure, excluded by scope without internal review.
+src/game/Anticheat/WardenAnticheat/WardenMac.hpp	excluded	-	WardenMac.hpp in WardenAnticheat is security infrastructure, excluded by scope without internal review.
+src/game/Anticheat/WardenAnticheat/WardenModule.cpp	excluded	-	WardenModule.cpp in WardenAnticheat is security infrastructure, excluded by scope without internal review.
+src/game/Anticheat/WardenAnticheat/WardenModule.hpp	excluded	-	WardenModule.hpp in WardenAnticheat is security infrastructure, excluded by scope without internal review.
+src/game/Anticheat/WardenAnticheat/WardenModuleMgr.cpp	excluded	-	WardenModuleMgr.cpp in WardenAnticheat is security infrastructure, excluded by scope without internal review.
+src/game/Anticheat/WardenAnticheat/WardenModuleMgr.hpp	excluded	-	WardenModuleMgr.hpp in WardenAnticheat is security infrastructure, excluded by scope without internal review.
+src/game/Anticheat/WardenAnticheat/WardenScan.cpp	excluded	-	WardenScan.cpp in WardenAnticheat is security infrastructure, excluded by scope without internal review.
+src/game/Anticheat/WardenAnticheat/WardenScan.hpp	excluded	-	WardenScan.hpp in WardenAnticheat is security infrastructure, excluded by scope without internal review.
+src/game/Anticheat/WardenAnticheat/WardenScanMgr.cpp	excluded	-	WardenScanMgr.cpp in WardenAnticheat is security infrastructure, excluded by scope without internal review.
+src/game/Anticheat/WardenAnticheat/WardenScanMgr.hpp	excluded	-	WardenScanMgr.hpp in WardenAnticheat is security infrastructure, excluded by scope without internal review.
+src/game/Anticheat/WardenAnticheat/WardenWin.cpp	excluded	-	WardenWin.cpp in WardenAnticheat is security infrastructure, excluded by scope without internal review.
+src/game/Anticheat/WardenAnticheat/WardenWin.hpp	excluded	-	WardenWin.hpp in WardenAnticheat is security infrastructure, excluded by scope without internal review.
+src/game/AuctionHouse/AuctionHouseBotMgr.cpp	gap	auction_house	Update:82 fills enabled house to target with ownerless stacks. expire_auction has no restock.
+src/game/AuctionHouse/AuctionHouseBotMgr.h	gap	auction_house	AuctionHouseBotConfig:20 sets house and population target for the missing bot refill.
+src/game/AuctionHouse/AuctionHouseMgr.cpp	gap	auction_house	AuctionHouseObject::Update:640 logs Bid on sold expiry. complete_expiry sends notices and mail without that record.
+src/game/AuctionHouse/AuctionHouseMgr.h	gap	auction_house	GetAccountAuctionCount:141 supplies the missing per-house account limit.
+src/game/AuraRemovalMgr.cpp	excluded	map_and_trigger_rules	LoadFromDB:28 and PlayerEnterMap:68 act only on enabled rows. Immutable instance_buff_removal contains zero rows, so no cancellation case in this snapshot.
+src/game/AuraRemovalMgr.h	excluded	map_and_trigger_rules	AuraRemovalFlags:25-29 filters per-row teams only. No instance_buff_removal rows exist in the immutable source for Map.cpp:447 to apply.
+src/game/AutoBroadCastMgr.cpp	gap	server_notices	Load and Update select a random string ID for SendWorldText. The Ledger covers the missing job in seed.rs arm_interval_schedules.
+src/game/AutoBroadCastMgr.h	gap	server_notices	_current and _constInterval drive the Update timer covered by the automatic announcement gap.
+src/game/Battlegrounds/BattleGround.cpp	gap	battleground_state	BattleGround::Update:339-352 compares actual countdown values for warnings. Core assumes a one-second prior tick.
+src/game/Battlegrounds/BattleGround.h	handled	battleground_state	GetStartTime:105 supplies match duration for the losing mark. battle.rs end includes preparation and requires more than ten minutes.
+src/game/Battlegrounds/BattleGroundAB.cpp	handled	battleground_state	Update:117-135 warns once above 1800 resources with faction sound. arathi.rs ticked uses the same shared threshold and latch.
+src/game/Battlegrounds/BattleGroundAB.h	handled	battleground_state	BG_AB_WARNING_NEAR_VICTORY_SCORE:107 matches shared arathi NEAR_VICTORY_RESOURCES at 1800.
+src/game/Battlegrounds/BattleGroundAV.cpp	gap	battleground_entry	HandleKillUnit:313-322 grants team quest credit and rewards on general kills. Alterac rules absent.
+src/game/Battlegrounds/BattleGroundAV.h	gap	battleground_entry	BG_AV_MINE_RECLAIM_TIMER:144 defines the 20-minute mine reclaim clock. Missing AV mine rules recorded.
+src/game/Battlegrounds/BattleGroundDefines.h	handled	battleground_queue	BattleGroundTimeIntervals:120-121 defines 60s reminder and 80s response window. queue.rs invite and tick use both.
+src/game/Battlegrounds/BattleGroundMgr.cpp	gap	battleground_queue	PlayerLoggedIn:1731-1755 restores an outstanding invite with WAIT_QUEUE first. Core immediately shows WAIT_JOIN.
+src/game/Battlegrounds/BattleGroundMgr.h	handled	battleground_queue	OFFLINE_BG_QUEUE_TIME:45 is 60 seconds despite the adjacent comment. queue.rs tick uses strict greater than 60 seconds.
+src/game/Battlegrounds/BattleGroundWS.cpp	gap	battleground_state	Reset:608-615 increases holiday capture reputation to 45. warsong.rs capture pays 35.
+src/game/Battlegrounds/BattleGroundWS.h	gap	battleground_state	BG_WS_FLAG_RESPAWN_TIME and DROP_TIME:28-29 define 23s and 10s. Exact expiry boundary already recorded.
+src/game/CMakeLists.txt	excluded	-	game_SRCS and precompiled header build selection only.
+src/game/Camera.cpp	gap	remote_camera	Camera::SetView and ViewPoint attachment change the camera source. Ledger covers missing remote Aura views.
+src/game/Camera.h	gap	remote_camera	Camera::SetView and ViewPoint attachment change the camera source. Ledger covers missing remote Aura views.
+src/game/Chat/AbstractPlayer.cpp	excluded	-	PlayerWrapper::GetSocial forwards an accessor without social policy.
+src/game/Chat/AbstractPlayer.h	excluded	-	AbstractPlayer::GetChatTag is an interface contract only.
+src/game/Chat/AsyncCommandHandlers.cpp	unresolved	-	Chat.cpp:1287 registers pinfo at SEC_TICKETMASTER. PInfoHandler::HandleAccountInfoResult rechecks session and redacts staff IP and login. No clear Ledger Behavior for staff inspection.
+src/game/Chat/AsyncCommandHandlers.h	excluded	-	PlayerSearchQueryHolder declares internal lookup plumbing.
+src/game/Chat/Channel.cpp	handled	chat_messages	Channel::Say exempts moderator lines from ignores. channel.rs chat_audience sets ignorable to !moderator.
+src/game/Chat/Channel.h	gap	channel_membership	Channel::SetSecurityLevel stores the already tracked staff channel restrictions.
+src/game/Chat/ChannelMgr.cpp	gap	channel_membership	ChannelMgr::CreateDefaultChannels reserves Warden and ChatSpam. Missing gates recorded.
+src/game/Chat/ChannelMgr.h	excluded	-	ChannelMgr declares faction managers. Creation policy lives in the implementation.
+src/game/Chat/Chat.cpp	handled	chat_messages	ChatHandler::BuildChatPacket writes uint32 language. codec/social.rs build_realm_chat_line preserves guild addon language.
+src/game/Chat/Chat.h	excluded	-	ChatCommand declares command metadata. Individual handlers own effects.
+src/game/Chat/MasterPlayer.cpp	gap	friends_and_ignores	MasterPlayer::IsVisibleGloballyFor compares staff invisibility rank. Presence visibility gap recorded.
+src/game/Chat/MasterPlayer.h	handled	friends_and_ignores	MasterPlayer::IsAFK and IsDND use tags 1 and 2 as in native/social.rs online for active local entities.
+src/game/Chat/MasterPlayerChat.cpp	gap	chat_messages	MasterPlayer::Whisper tags WHISPER_INFORM with recipient status. Missing tag recorded.
+src/game/Chat/MonsterChatBuilder.h	gap	creature_script_behavior	MonsterChatBuilder::operator():61 localizes EventAI broadcast 512. engine.rs:1363 selects only by gender for all listeners.
+src/game/ClientDefines.h	excluded	-	ClientOSType and ClientPlatformType are identifiers without dispatch.
+src/game/Commands/AccountCommands.cpp	gap	chat_messages	HandleAccountClearDataCommand:230 removes saved account and character data for the caller. Chat.cpp:148-155 also exposes account status, lock and password to players. Security internals excluded.
+src/game/Commands/CharacterCommands.cpp	gap	chat_messages	HandleDismountCommand:1217 removes mounted auras outside taxi flight. Also player save, wr and personal modify xprate at 1241,1261,62.
+src/game/Commands/CreatureCommands.cpp	excluded	-	Staff only by default. NPC inspection, HandleNpcInfoCommand requires moderator (Chat.cpp:701).
+src/game/Commands/DebugCommands.cpp	excluded	-	Staff only by default. Debug playback, HandleDebugPlaySoundCommand requires ticket staff (Chat.cpp:292).
+src/game/Commands/LookupCommands.cpp	excluded	-	Staff only by default. Item lookup, HandleLookupItemCommand requires ticket staff (Chat.cpp:565).
+src/game/Commands/MiscCommands.cpp	gap	chat_messages	HandleHelpCommand:37, HandleCommandsCommand:53 and HandleGMListIngameCommand:228 provide player-facing discovery and visible staff status.
+src/game/Commands/ObjectCommands.cpp	excluded	-	Staff only by default. Game object inspection, HandleGameObjectInfoCommand requires ticket staff (Chat.cpp:430).
+src/game/Commands/ServerCommands.cpp	gap	chat_messages	HandleServerInfoCommand:302 and HandleServerMotdCommand:318 return player-visible server statistics and current MOTD.
+src/game/Commands/TeleportCommands.cpp	gap	chat_messages	HandleStartCommand:1039 casts Stuck. HandleUnstuckCommand:1068 separately handles living and ghost recovery for players.
+src/game/Commands/TicketCommands.cpp	gap	gm_tickets	Staff ticket closure, HandleGMTicketCloseByIdCommand (Chat.cpp:1122). Ledger already covers missing ticket commands.
+src/game/Commands/UnitCommands.cpp	excluded	-	Staff only by default. Unit inspection, HandleUnitInfoCommand requires moderator (Chat.cpp:740).
+src/game/Conditions.cpp	gap	gossip_menu	ConditionEntry::Evaluate supports holiday and last waypoint comparisons missing from ConditionKind::from_code.
+src/game/Conditions.h	handled	gossip_conditions	ConditionFlags swap and reverse bits match shared condition.rs flag and row ordering.
+src/game/CreatureGroups.cpp	gap	creature_world_behavior	CreatureGroup::OnLeaveCombat coordinates evade and respawns by group flags dropped on import.
+src/game/CreatureGroups.h	gap	creature_world_behavior	OPTION_AGGRO_TOGETHER and OPTION_RESPAWN_TOGETHER control combat independently of formation movement.
+src/game/Database/CharacterDatabaseCache.cpp	handled	pet_stables	GetCharacterCurrentPet selects by owner and current slot as hunter_pet_for_owner does.
+src/game/Database/CharacterDatabaseCache.h	handled	pet_stables	GetCharacterCurrentPet owner lookup corresponds to hunter_pet_for_owner for hunter pets.
+src/game/Database/CharacterDatabaseCleaner.cpp	unresolved	restart_recovery	CleanDatabase runs flag-selected repairs then clears cleaning_flags. Which orphan rows can reach Core remains unclear.
+src/game/Database/CharacterDatabaseCleaner.h	unresolved	restart_recovery	CLEANING_FLAG_ITEMS selects CleanOrphanedItemData. Equivalent dangling item references after migration remain unverified.
+src/game/Database/DBCEnums.h	excluded	-	PLAYER_MAX_LEVEL constant alone does not apply a leveling rule.
+src/game/Database/DBCStores.cpp	gap	character_management	sNamesReservedStore indexes reserved names for the known missing name checks.
+src/game/Database/DBCStores.h	gap	character_management	GetCharSectionEntry and GetCharFacialHairEntry feed Player::ValidateAppearance at Player.cpp:326-357. The creation gap covers insert_new_character copying unchecked fields.
+src/game/Database/DBCStructure.h	excluded	-	AuctionHouseEntry record layout alone has no auction dispatch.
+src/game/Database/DBCfmt.h	excluded	-	ChatChannelsEntryfmt is DBC field layout metadata.
+src/game/Database/SQLStorages.cpp	excluded	-	sConditionStorage binds the conditions table. Runtime predicates assessed in Conditions.cpp.
+src/game/Database/SQLStorages.h	excluded	-	extern sConditionStorage declares the shared store without applying conditions.
+src/game/Formulas.h	handled	kill_experience	XP::xp_in_group_rate at 158 matches module/src/xp.rs group_xp_rate through five members and the larger-group floor.
+src/game/GMTicketMgr.cpp	handled	gm_tickets	GmTicket::FillPacket appends completion number and optional answer as native/ticket.rs displayed does.
+src/game/GMTicketMgr.h	handled	gm_tickets	TicketMgr::GetOldestOpenTicket excludes completed tickets as native/ticket.rs oldest_open does.
+src/game/GameEventMgr.cpp	gap	game_events	ApplyNewEvent:788-789 optionally announces starts and resumes globally. Core has no corresponding switch.
+src/game/GameEventMgr.h	gap	battleground_state	GameEventData:53 carries holiday_id used for weekend rewards. Core drops holiday identity.
+src/game/Geometry.h	excluded	-	GetDistance2D is a math helper without a specific gameplay caller here.
+src/game/GossipDef.cpp	gap	gossip_menu	PlayerMenu::SendGossipMenu carries coded prompts covered by the option-input gap.
+src/game/GossipDef.h	gap	gossip_menu	GossipMenu::MenuItemCoded exposes the already recorded coded option flag.
+src/game/Group/CreatureLinkingMgr.cpp	gap	creature_world_behavior	CanSpawn:683-684 checks master readiness for spawn 88079. world_import_creatures.rs:1336-1366 omits creature_linking. The Ledger's 8901 formation example does not cover spawn gating.
+src/game/Group/CreatureLinkingMgr.h	gap	creature_world_behavior	CreatureLinkingFlags:57-58 and DoCreatureLinkingEvent:421 implement bidirectional aggro for 16239/16238. world_import_creatures.rs:1336-1366 imports neither edge.
+src/game/Group/Group.cpp	gap	meeting_stone	Group::AddMember and CalculateLFGRoles rebuild partial queue state on a manual join, losing area and timer.
+src/game/Group/Group.h	gap	meeting_stone	Group::AddMember defaults to GROUP_JOIN. IsFull triggers skipped queue count calculation on the fifth join.
+src/game/Group/GroupRefManager.h	excluded	-	GroupRefManager::getFirst provides internal list traversal.
+src/game/Group/GroupReference.cpp	excluded	-	GroupReference::targetObjectDestroyLink maintains the internal reference list.
+src/game/Group/GroupReference.h	excluded	-	GroupReference::setSubGroup stores a link field. Group owns subgroup policy.
+src/game/GuardMgr.cpp	gap	creature_world_behavior	GuardMgr::SummonGuard spends shared charges and sends text or calls a nearby guard.
+src/game/GuardMgr.h	gap	creature_world_behavior	AreaGuardInfo declares the missing shared charge budget and team entries.
+src/game/Guild/Guild.cpp	gap	guild_membership	Guild::GetGuildInviter searches oldest retained invitation first. Core uses current inviter.
+src/game/Guild/Guild.h	handled	chat_messages	GuildRankRights separates officer and guild speak and listen rights as guild/chat.rs guild_chat_audience does.
+src/game/Guild/GuildMgr.cpp	handled	guild_petitions	Petition::GetSignatureForPlayer checks both account and character duplicates as guild/petition.rs sign_verdict does.
+src/game/Guild/GuildMgr.h	excluded	-	PetitionSignature declares signer identity. Duplicate checks live in the implementation.
+src/game/Handlers/AddonHandler.cpp	excluded	-	BuildAddonPacket belongs to the excluded addon negotiation path.
+src/game/Handlers/AddonHandler.h	excluded	-	BuildAddonPacket belongs to the excluded addon negotiation path.
+src/game/Handlers/AuctionHouseHandler.cpp	gap	auction_house	HandleAuctionSellItem:242 rejects inverted prices with HigherBid. result_two maps InvalidTerms to ErrDatabase.
+src/game/Handlers/BattleGroundHandler.cpp	gap	battleground_entry	HandleBattleFieldPortOpcode:361-510 permits changing battlegrounds on acceptance. Core refuses a second invitation inside.
+src/game/Handlers/ChannelHandler.cpp	gap	channel_membership	HandleJoinChannelOpcode sends invalid-name notice on empty input. Missing reply recorded.
+src/game/Handlers/CharacterHandler.cpp	gap	world_entry	HandlePlayerLogin at 404 sends cinematic before map addition. world_entry already records Core's later trigger.
+src/game/Handlers/ChatHandler.cpp	gap	chat_messages	IsLanguageAllowedForChatType accepts five addon routes dropped by Core. HandleChatMessageOpcode broadcasts battleground chat regardless of ignores.
+src/game/Handlers/CombatHandler.cpp	gap	auto_attack	HandleSetSheathedOpcode interrupts channels and auras, already tracked.
+src/game/Handlers/DuelHandler.cpp	gap	duel_response	HandleDuelCancelledOpcode casts Beg on forfeit, known extra start packet.
+src/game/Handlers/GMTicketHandler.cpp	handled	gm_tickets	HandleGMSurveySubmitOpcode keeps the first answer per question as native/ticket.rs submit_survey does.
+src/game/Handlers/GroupHandler.cpp	gap	party_status	HandleMinimapPingOpcode and HandleRandomRollOpcode broadcast valid repeats. Core applies deadlines, also for HandleRaidReadyCheckOpcode.
+src/game/Handlers/GuildHandler.cpp	gap	guild_membership	HandleGuildDeclineOpcode uses log lookup for recipient, differing after a second inviter.
+src/game/Handlers/ItemHandler.cpp	gap	bag_management	HandleDestroyItemOpcode:230 allows dead backpack destruction. apply_item_destroy rejects zero health.
+src/game/Handlers/LootHandler.cpp	gap	gameobject_world	DoLootRelease:422 preserves temporary party quest chests, already tracked.
+src/game/Handlers/MailHandler.cpp	gap	mail_delivery	HandleSendMailCallback:330 suppresses over-limit sends with success. send lacks sender history.
+src/game/Handlers/MiscHandler.cpp	gap	world_entry	HandleLogoutRequestOpcode:295 refuses Aura 9454, already recorded.
+src/game/Handlers/MovementHandler.cpp	gap	movement_receipts	HandleMoveSplineDoneOpcode relocates and broadcasts completion. Ledger records ignored completion.
+src/game/Handlers/NPCHandler.cpp	gap	gossip_menu	HandleGossipSelectOptionOpcode requires code on coded selection. Option-input gap recorded.
+src/game/Handlers/NPCHandler.h	gap	gossip_menu	NpcTextOption:59-67 references broadcast text in eight slots. QueryHandler.cpp:224 resolves it. gossip_menu.toml:294 already records missing emotes, language and fallback in npc_text.
+src/game/Handlers/PetHandler.cpp	gap	pet_commands	HandlePetAction replies with reaction or sound, tracked as missing pet feedback.
+src/game/Handlers/PetitionsHandler.cpp	gap	guild_petitions	HandlePetitionBuyOpcode calls SendNewItem with received set, known charter packet discrepancy.
+src/game/Handlers/QueryHandler.cpp	gap	readable_pages	HandlePageTextQueryOpcode:283 selects localized text, already recorded.
+src/game/Handlers/QuestHandler.cpp	handled	quest_sharing	HandleQuestConfirmAccept at 332 checks pending quest and party membership and skips duplicate giver script. module/src/quest/share.rs held_share and confirm_party_accept cover these gates.
+src/game/Handlers/SkillHandler.cpp	gap	talent_learning	HandleTalentWipeConfirmOpcode at 38 removes Feign Death and casts 14867 on success. Both omissions are tracked.
+src/game/Handlers/SpellHandler.cpp	gap	cast_and_interrupt	HandleCancelChanneling:446 protects triggered channels and other casts. Ledger records overbroad cancellation.
+src/game/Handlers/TaxiHandler.cpp	handled	taxi_single_hop	SendLearnNewTaxiNode discovers the nearest node. taxi.rs learn_nearest_node and discover store it.
+src/game/Handlers/TradeHandler.cpp	gap	direct_trade	HandleInitiateTradeOpcode:646 checks both trial statuses. apply_initiate_trade omits them.
+src/game/HardcodedEvents.cpp	gap	game_events	HandleDefendedZones:694-717 switches Scourge milestones at 50, 100 and 150 victories. No Core milestone transition.
+src/game/HardcodedEvents.h	gap	game_events	DragonsOfNightmare:71-83 binds event 66 to four dragons. Non-Faire scripted schedules already missing.
+src/game/HonorMgr.cpp	handled	pvp_flags_and_honor	MaximumRpAtLevel:600-615 applies piecewise level caps mirrored by standing.rs max_rank_points.
+src/game/HonorMgr.h	gap	pvp_flags_and_honor	HonorStanding::operator<:26 compares contribution only. Core settle adds a GUID tie-break.
+src/game/InstanceStatistics.cpp	excluded	-	IncrementWipeCounter and IncrementKillCounter:143-201 persist server statistics without an outgoing gameplay event in these methods.
+src/game/InstanceStatistics.h	excluded	-	InstanceStatisticsMgr:48 and killsBySpells:34 declare internal statistical counters outside the player event scope.
+src/game/ItemEnchantmentMgr.cpp	handled	world_loot	GetItemEnchantMod:96 selects relative to total weight as property_pick does for valid pools. Precision unverified.
+src/game/ItemEnchantmentMgr.h	handled	world_loot	GetItemEnchantMod declaration backs loot random properties via select_loot_property and select_property.
+src/game/LFG/LFGDefines.h	handled	meeting_stone	MeetingstoneFailedStatus values 1, 2 and 3 match shared meeting_stone.rs join_failure_for.
+src/game/LFG/LFGHandler.cpp	handled	meeting_stone	HandleMeetingStoneJoinOpcode checks leader, raid and capacity in the same order as party_join_gate.
+src/game/LFG/LFGMgr.cpp	gap	meeting_stone	LFGMgr::AddToQueue can select talent roles. UpdateGroup skips count calculation for a full group.
+src/game/LFG/LFGMgr.h	excluded	-	LFGMgr declares role calculators. Their selection occurs in AddToQueue.
+src/game/LFG/LFGQueue.cpp	gap	meeting_stone	LFGQueue::Update visits parties in group ID order. Core uses queue time first.
+src/game/LFG/LFGQueue.h	gap	meeting_stone	LFGGroupQueueInfo zero defaults overwrite area, team and timer on manual join. QueuedGroupsMap orders by ID.
+src/game/Language.h	gap	restart_recovery	LANG_RESTORED_ITEM 699 supplies letter text for the missing pending restoration path.
+src/game/LootMgr.cpp	gap	world_loot	AllowedForPlayer:389 filters nonrepeatable quest starters, already tracked.
+src/game/LootMgr.h	gap	world_loot	MAX_NR_LOOT_ITEMS:34 specifies the tracked 16 item cap.
+src/game/LoveIsInTheAir.h	gap	gossip_menu	GetLoveIsInTheAirGossipForCreature:28-41 selects gender-dependent temporary guard menus. Core lacks the Amorous override lifecycle.
+src/game/Mail/Mail.cpp	handled	mail_delivery	SendMailTo:318 gives ordinary COD letters three days from delivery as expires_at_secs does.
+src/game/Mail/Mail.h	handled	mail_delivery	MailCheckMask:67 marks COD payments with 0x08 as into_cod_payment does.
+src/game/Mail/MassMailMgr.cpp	gap	game_events	Update:85 drains a per-tick queue. Event mailing cadence and durability are recorded as a deviation.
+src/game/Mail/MassMailMgr.h	gap	game_events	MassMailMgr::AddMassMailTask:70 declares race-filtered queued sends covered by the event mailing deviation.
+src/game/Maps/Cell.h	gap	creature_world_behavior	VisitGridObjects:108 is the search in Creature.cpp:2552-2554 CallForHelp. GridNotifiers.h:988 checks object distance, versus assistance.rs:69 called_neighbours using centers, already recorded.
+src/game/Maps/CellImpl.h	gap	creature_world_behavior	VisitGridObjects:177-185 passes the caller to Visit:56-58, expanding by bounding radius for Creature.cpp:2554. assistance.rs:69 uses plain radius squared, the known help-range difference.
+src/game/Maps/GridDefines.h	gap	character_movement	IsValidMapCoord bounds coordinates. Ledger records the finite-only movement gate.
+src/game/Maps/GridMap.cpp	gap	environmental_timers	GridMap::getLiquidStatus samples local height and quantizes depth. Core uses a cell maximum and continuous threshold.
+src/game/Maps/GridMap.h	gap	environmental_timers	TerrainInfo::getLiquidStatus:160 includes the model-water query in GridMap.cpp. terrain.rs:191 liquid_level_at reads terrain cells only, a recorded breath gap. Other masks remain unclear.
+src/game/Maps/GridMapDefines.h	excluded	environmental_timers	GridMapLiquidHeader describes the extracted file layout. Binary layout alone has no timer behavior.
+src/game/Maps/GridNotifiers.cpp	unresolved	-	VisibleNotifier::Notify:40-81 rechecks passengers and active objects before removals. aoi.rs:105 keeps alone cannot establish the same exceptions.
+src/game/Maps/GridNotifiers.h	gap	creature_world_behavior	CallOfHelpCreatureInRangeDo:976-995 applies IsWithinDistInMap. assistance.rs:50-69 called_neighbours checks centers, already recorded.
+src/game/Maps/GridNotifiersImpl.h	gap	creature_world_behavior	CallAIMoveLOS:57-68 invokes CreatureAI.cpp:349-386 for a warning, facing and distraction. cycle/mod.rs:1093 drops the target. These reactions extend beyond the recorded range formula.
+src/game/Maps/GridSearchers.cpp	gap	map_and_trigger_rules	GetClosestCreatureWithEntry:22-30 searches living matches. the_barrens.cpp:421 uses it for Twiggy within 30 yards. areatrigger.rs:384-424 omits the known Affray start.
+src/game/Maps/GridSearchers.h	gap	map_and_trigger_rules	GetClosestCreatureWithEntry:41 supplies ungoro_crater.cpp:349 with the 25-yard mate check. areatrigger.rs:384-424 lacks the recorded scent summon.
+src/game/Maps/GridStates.cpp	unresolved	creature_world_behavior	ActiveState::Update:33-46 stops the grid before idle. tick/mod.rs:209-258 gathers awake and combat sets. Equivalent exit cleanup remains unclear.
+src/game/Maps/GridStates.h	unresolved	creature_world_behavior	RemovalState:55 delegates to GridStates.cpp:59-74 for lock and retry. instance.rs:1106 reaps whole instances, leaving individual grid effects unclear.
+src/game/Maps/InstanceData.cpp	gap	instance_encounter_state	InstanceData::SaveToDB and Save/Load hooks persist encounter state. Ledger records missing scripted progress.
+src/game/Maps/InstanceData.h	gap	instance_encounter_state	InstanceData::SaveToDB and Save/Load hooks persist encounter state. Ledger records missing scripted progress.
+src/game/Maps/Map.cpp	gap	map_and_trigger_rules	DungeonMap::CanEnter enforces capacity and combat checks. Ledger records admission differences.
+src/game/Maps/Map.h	unresolved	map_and_trigger_rules	CanUnload:336 counts down a map timer and GetUnloadLock:395 concerns a grid. instance.rs:1106 reap_instances does not settle grid lifetime.
+src/game/Maps/MapManager.cpp	unresolved	map_and_trigger_rules	CreateNewInstancesForPlayers:258-285 rechecks teleport, creates, loads grids and binds before SendNewWorld. instance.rs:684 resolves admission but deferred ordering remains unclear.
+src/game/Maps/MapManager.h	unresolved	map_and_trigger_rules	CancelInstanceCreationForPlayer:97 erases queued work. instance.rs:684 resolve_or_create_instance does not settle cancellation during a transfer.
+src/game/Maps/MapPersistentStateMgr.cpp	gap	map_and_trigger_rules	DungeonPersistentState retains saves across map unload. Ledger covers saved run retention and unsaved raid reaping.
+src/game/Maps/MapPersistentStateMgr.h	gap	map_and_trigger_rules	DungeonPersistentState retains saves across map unload. Ledger covers saved run retention and unsaved raid reaping.
+src/game/Maps/MapRefManager.h	excluded	-	MapRefManager iterates references. Intrusive container mechanics are implementation details.
+src/game/Maps/MapReference.cpp	excluded	-	MapReference link and unlink maintain the manager count. Reference storage alone is internal.
+src/game/Maps/MapReference.h	excluded	-	MapReference link and unlink maintain the manager count. Reference storage alone is internal.
+src/game/Maps/MoveMap.cpp	unresolved	creature_world_behavior	GetModelNavMeshQuery:441-463 serves transport display IDs in PathFinder.cpp:84. leg.rs:34 on_ground does not establish transport route coverage.
+src/game/Maps/MoveMap.h	unresolved	creature_world_behavior	GetModelNavMeshQuery:94 exposes model navigation used by PathFinder.cpp:1162. A matching Core transport movement consumer remains unclear.
+src/game/Maps/MoveMapSharedDefines.h	excluded	-	MmapTileHeader defines file metadata. Binary format compatibility is outside gameplay.
+src/game/Maps/Path.h	excluded	-	GetTotalLength:59-74 and GetPassedLength:76 are geometry helpers. Source-wide searches for both names found only this header, with no external gameplay call.
+src/game/Maps/PathFinder.cpp	gap	creature_world_behavior	PathInfo::CutPathWithDynamicLoS truncates at the first dynamic hit. Creature fear commits a straight leg.
+src/game/Maps/PathFinder.h	gap	creature_world_behavior	CutPathWithDynamicLoS:86 is used by FearMovementGenerator.cpp::_setTargetLocation. cycle/mod.rs:1899-1918 fear uses a straight leg, already recorded. Other consumers remain open.
+src/game/Maps/Pool/PoolManager.cpp	excluded	creature_world_behavior	PoolGroup::SpawnObject replacement timing is covered by deliberate deviation pool_replacement_comes_up_at_once.
+src/game/Maps/Pool/PoolManager.h	gap	creature_world_behavior	SpawnedPoolData:88-114 counts selected children for PoolManager.cpp:360. importer/src/creature_population.rs:87-97 restricts nested limits and world_import_creatures.rs:1338 reports the known unsupported pools.
+src/game/Maps/ScriptCommands.cpp	gap	creature_script_behavior	ScriptCommand_MoveTo dispatches scripted motion. Ledger records MOVE_TO translation differences.
+src/game/Maps/ScriptCommands.h	gap	creature_script_behavior	eScriptCommand includes START_WAYPOINTS. Ledger records command 60 refusal.
+src/game/Maps/ZoneScript.cpp	gap	plaguelands_towers	OPvPCapturePoint::Update:301-341,429-452 shows, advances and hides the slider inside one zone. native/battleground.rs:375 only receives battleground updates. Zone entry is already recorded separately.
+src/game/Maps/ZoneScript.h	gap	plaguelands_towers	OPvPCapturePoint:96-155 declares participant and phase state for OutdoorPvPEP.cpp:962-965 towers. pvp.rs:217 update_zone lacks the recorded control system.
+src/game/Maps/ZoneScriptMgr.cpp	gap	plaguelands_towers	HandlePlayerEnterZone:78 dispatches Player.cpp:6598 to OutdoorPvPEP.cpp:994-1024 OnPlayerEnter. pvp.rs:217-248 omits the known rank buff.
+src/game/Maps/ZoneScriptMgr.h	gap	plaguelands_towers	MapLoaded:56 called by MapManager.cpp:150,557 invokes ZoneScriptMgr.cpp:44 setup. Register.cpp enables OutdoorPvPEP.cpp:962-965 towers. pvp.rs:217 lacks the known controller.
+src/game/Movement/ConfusedMovementGenerator.cpp	gap	creature_world_behavior	ConfusedMovementGenerator::Update walks around the initial point. Core panicked selects fear alone.
+src/game/Movement/ConfusedMovementGenerator.h	gap	creature_world_behavior	SetStartPosition:36 stores the confusion origin used by ConfusedMovementGenerator.cpp:68–74. Ledger panicked records the absent creature walks, including origin selection.
+src/game/Movement/CyclicMovementGenerator.cpp	gap	character_movement	CyclicMovementGenerator::_setTargetLocation launches a looping path. Ledger covers omitted type 3 patrols.
+src/game/Movement/CyclicMovementGenerator.h	gap	character_movement	CyclicMovementGenerator::_setTargetLocation launches a looping path. Ledger covers omitted type 3 patrols.
+src/game/Movement/FearMovementGenerator.cpp	gap	creature_world_behavior	FearMovementGenerator::_getPoint randomizes later headings. Core continues moving away and skips path clipping.
+src/game/Movement/FearMovementGenerator.h	gap	creature_world_behavior	FearMovementGenerator i_initialFleeTime separates initial flight from random movement. Core has no phase change.
+src/game/Movement/FleeingMovementGenerator.cpp	gap	creature_world_behavior	TimedFleeingMovementGenerator::Update:215–233 expires the run requested by CritterAI.cpp:36,47 via MotionMaster.cpp:511–512. Ledger wounded_to_flee covers missing critter escape. Assistance resumption remains unclear.
+src/game/Movement/FleeingMovementGenerator.h	gap	creature_world_behavior	TimedFleeingMovementGenerator:52–59 stores the duration passed by CritterAI via MotionMaster.cpp:512. Ledger wounded_to_flee covers this missing critter timer only.
+src/game/Movement/FollowerRefManager.h	excluded	-	FollowerRefManager holds intrusive follower references. Storage alone is internal.
+src/game/Movement/FollowerReference.cpp	unresolved	transport_movement	sourceObjectDestroyLink:36–39 calls stopFollowing. Passenger transfer evidence does not establish target teardown ordering.
+src/game/Movement/FollowerReference.h	unresolved	transport_movement	FollowerReference:30–35 binds a Unit to a targeted generator. Core invalidation of both ends remains unclear.
+src/game/Movement/HomeMovementGenerator.cpp	handled	creature_world_behavior	HomeMovementGenerator::_setTargetLocation teleports on route failure. cycle::return_home teleports when walk_home fails.
+src/game/Movement/HomeMovementGenerator.h	gap	creature_world_behavior	HomeMovementGenerator:35–47 tracks arrival through Update and Finalize (cpp:80–88). Core cycle/mod.rs:1767 accepts a fixed spawn up to 15 yards away.
+src/game/Movement/IdleMovementGenerator.cpp	gap	creature_world_behavior	DistractMovementGenerator::Initialize makes the unit stand. Core distract changes facing without posture.
+src/game/Movement/IdleMovementGenerator.h	unresolved	creature_world_behavior	AssistanceDistractMovementGenerator:57–64 overrides Finalize to restart attacks (cpp:80–88). Interrupted restart remains unclear.
+src/game/Movement/MotionMaster.cpp	gap	creature_world_behavior	MotionMaster::MoveConfused dispatches the separate creature generator missing from panicked.
+src/game/Movement/MotionMaster.h	unresolved	creature_world_behavior	Clear and MovementExpired:111–124 defer cleanup during updates. Core cycle ordering under nested replacement remains unclear.
+src/game/Movement/MovementGenerator.cpp	unresolved	creature_world_behavior	IsActive:29–33 requires stack-top identity. Cycle priority alone cannot verify activity during callbacks.
+src/game/Movement/MovementGenerator.h	unresolved	creature_world_behavior	Interrupt and Reset:44–47 bracket loss and recovery of priority. Cross-generator restoration remains unclear.
+src/game/Movement/MovementGeneratorImpl.h	excluded	-	MovementGeneratorFactory::Create instantiates a template. Allocation is internal.
+src/game/Movement/MovementPacketSender.cpp	gap	movement_receipts	MovementPacketSender separates controller and observer changes. Ledger records speed ACK relay gaps.
+src/game/Movement/MovementPacketSender.h	gap	movement_receipts	MovementPacketSender separates controller and observer changes. Ledger records speed ACK relay gaps.
+src/game/Movement/PointMovementGenerator.cpp	unresolved	creature_world_behavior	MovementInform:115–136 forwards point completion to creature or gameobject summoners. Core callback coverage remains unclear.
+src/game/Movement/PointMovementGenerator.h	unresolved	creature_world_behavior	ChargeMovementGenerator:102–119 retains victim and trigger state. Selection-dependent attack and pending root on completion (cpp:253–265) remain unclear.
+src/game/Movement/RandomMovementGenerator.cpp	gap	creature_world_behavior	RandomMovementGenerator::_setRandomLocation gives flyers a level circular path. Core loiter commits individual ground legs.
+src/game/Movement/RandomMovementGenerator.h	gap	creature_world_behavior	GetResetPosition:49 uses the radius from lines 29–38 (cpp:131–143). Core patrol.rs:115–127 and cycle/mod.rs:1767 use spawn and a fixed threshold.
+src/game/Movement/TargetedMovementGenerator.cpp	gap	creature_world_behavior	ChaseMovementGenerator::DoSpreadIfNeeded checks nearby attackers. Core back_off considers only victim overlap.
+src/game/Movement/TargetedMovementGenerator.h	unresolved	creature_world_behavior	UnitSpeedChanged and IsFarEnoughToMoveStationaryFollower:60–62 request follower recalculation. Stationary thresholds remain unclear.
+src/game/Movement/WaypointManager.cpp	handled	creature_world_behavior	Load:93–98,211–216,321–326 skips points referencing missing scripts. importer/src/world_import_creatures.rs waypoint_paths:1075–1078 skips the same rows.
+src/game/Movement/WaypointManager.h	handled	creature_world_behavior	GetDefaultPath:77–92 prefers GUID over entry. importer/src/world_import_creatures.rs waypoints:1113–1118 uses own before template for waypoint spawns.
+src/game/Movement/WaypointMovementGenerator.cpp	handled	creature_world_behavior	WaypointMovementGenerator::StartMove gates facing on delay and orientation other than 100. patrol::waypoint matches.
+src/game/Movement/WaypointMovementGenerator.h	unresolved	taxi_chains	SetCurrentNodeAfterTeleport:148 resumes on the next map (cpp:430–444, Player.cpp:21949–21964). taxi.rs:567–575 rejects cross-map legs. No eligible vanilla itinerary verified.
+src/game/Movement/spline/MoveSpline.cpp	handled	taxi_chains	ComputePosition:61–90 interpolates active flight by segment time and tangent heading. module/src/taxi.rs position_on:810–824 does both. Falling remains unverified.
+src/game/Movement/spline/MoveSpline.h	handled	taxi_chains	timePassed and Duration:82,126 expose the two CREATE clocks used by packet_builder.cpp:169–170. taxi.rs current_create_spline:950–973 supplies elapsed and total milliseconds.
+src/game/Movement/spline/MoveSplineFlag.h	handled	taxi_chains	Flying:48 and Mask_CatmullRom:77 select smooth flight with bit 0x200. codec/movement.rs build_taxi_move_raw:333–340 includes it with run mode and absolute nodes. Facing combinations remain unclear.
+src/game/Movement/spline/MoveSplineInit.cpp	handled	taxi_chains	Launch:90–98 replaces the first vertex with the actual start. taxi.rs flight_route:638–656 substitutes the recorded departure. Transport-local launches remain unclear.
+src/game/Movement/spline/MoveSplineInit.h	handled	taxi_chains	SetFly and SetVelocity:104–108 configure the taxi spline in WaypointMovementGenerator.cpp:405–408. taxi.rs:577,697–719 uses 32 yards per second for ordinary flight and Catmull-Rom lengths.
+src/game/Movement/spline/MoveSplineInitArgs.h	unresolved	character_movement	Validate (MoveSpline.cpp:193–204) checks path size and positive velocity. Its bounds check is commented out. Core packed_offset rejects overflow but equivalent reachable inputs remain unclear.
+src/game/Movement/spline/packet_builder.cpp	handled	taxi_chains	WriteCreate:178–201 nudges repeated noncyclic nodes by alternating Z offsets and keeps the true endpoint. codec/entity.rs create_spline:157–168 matches for taxi observers.
+src/game/Movement/spline/packet_builder.h	handled	taxi_chains	WriteMonsterMove:34 dispatches open flight to WriteCatmullRomPath (cpp:113–118,135–141). codec/movement.rs build_taxi_move_raw:335–342 writes counted absolute points. Cyclic encoding remains unclear.
+src/game/Movement/spline/spline.cpp	gap	transport_routes	SegLengthCatmullRom:159–176 uses three chords per segment (spline.h:61). module/src/transport/timetable.rs segment_length:324–338 uses 20.
+src/game/Movement/spline/spline.h	gap	transport_routes	STEPS_PER_SEGMENT:61 sets three samples for transport distances (TransportMgr.cpp:198–205). timetable.rs:12 uses 20 for the same calculation.
+src/game/Movement/spline/spline.impl.h	gap	transport_routes	initLengths:79–89 accumulates SegLength for TransportMgr.cpp:199–205. timetable.rs:129–154 accumulates 20-chord distances instead of three. Normalized index ties remain unclear.
+src/game/Movement/spline/typedefs.h	excluded	-	Movement::counter assigns ids. Counter implementation alone is internal.
+src/game/Movement/spline/util.cpp	unresolved	character_movement	computeFallTime and computeFallElevation:34–97 supply terminal-speed fall curves. No corresponding authoritative falling spline confirmed.
+src/game/ObjectAccessor.cpp	gap	quest_sharing	FindPlayer:84-91 checks the global in-world player. Ledger quest_sharing:84-87 covers the party-accept starter crossing Shards. quest/share.rs:34 marks shares not_transported.
+src/game/ObjectAccessor.h	gap	quest_sharing	FindPlayer:103 is the global lookup used by HandleQuestConfirmAccept. quest_sharing:84-87 tracks loss on transfer, confirmed by quest/share.rs:34. No broader lifetime claim.
+src/game/ObjectGridLoader.cpp	unresolved	creature_world_behavior	ObjectGridStoper::Visit:369-388 evades, deletes threat and removes dynamic objects. tick/mod.rs:209 active_cell_creatures alone cannot establish resulting cleanup.
+src/game/ObjectGridLoader.h	unresolved	creature_world_behavior	MoveToRespawnN:66 invokes ObjectGridLoader.cpp:54-77 cross-grid relocation during unload. tick/mod.rs:209 selects active cells but equivalent relocation remains unclear.
+src/game/ObjectGuid.cpp	gap	world_entry	ClampPlayerGuid:206 and operator>>:180 clear player bits 32–47 on login. native/world.rs:37-65 and helpers.rs:18-19 look up all 64 bits on a single Shard.
+src/game/ObjectGuid.h	handled	character_visibility	PackedGuid::Set:276-277 calls ByteBuffer.h:462-477. codec/values.rs:159 write_packed_guid_u64 emits the same nonzero-byte mask and low-to-high bytes across all eight positions.
+src/game/ObjectMgr.cpp	gap	restart_recovery	RestoreDeletedItems turns pending rows into mailed items absent from read_character.
+src/game/ObjectMgr.h	gap	restart_recovery	RestoreDeletedItems declares the startup recovery pass missing for migration.
+src/game/ObjectPosSelector.cpp	gap	creature_world_behavior	NextAngle:94 searches alternate angles for Object.cpp:2811 GetNearPointAroundPosition. TargetedMovementGenerator.cpp:474 uses it for the Ledger’s missing attacker spread in chase.
+src/game/ObjectPosSelector.h	gap	creature_world_behavior	CheckOriginal:72 tests occupied angles on both sides in Object.cpp:2777. DoSpreadIfNeeded uses this near-point search, already covered by the stacked melee attackers gap.
+src/game/Objects/Bag.cpp	handled	bag_management	IsEmpty:173 scans occupied positions. bag_has_contents blocks destruction of filled bags.
+src/game/Objects/Bag.h	gap	bag_management	MAX_BAG_SIZE:31 permits 36 positions versus the recorded 32.
+src/game/Objects/Corpse.cpp	handled	death_and_resurrection	Corpse::LoadFromDB respects hidden helm and cloak. native/death.rs create projects both hide flags.
+src/game/Objects/Corpse.h	handled	death_and_resurrection	IsExpired:94 and Corpse.cpp:287-293 distinguish three-day bodies from bones. corpse.rs:58-62,304-325 converts bodies and deletes hour-old bones. Offline reaction remains unverified.
+src/game/Objects/Creature.cpp	gap	creature_world_behavior	Creature::SendZoneUnderAttackMessage sends the throttled opposing-team area alert missing from death dispatch.
+src/game/Objects/Creature.h	gap	creature_world_behavior	Creature::CanSummonGuards reads CALLS_GUARDS, already inventoried as a missing static flag.
+src/game/Objects/CreatureDefines.h	gap	creature_world_behavior	CREATURE_STATIC_FLAG_ONLY_ATTACK_PVP_ENABLING appears in the existing static flag census.
+src/game/Objects/DamageStructs.h	handled	auto_attack	SpellMissInfoToVictimState:85-109 maps dodge/parry/block/evade to 2/3/5/6. codec/combat.rs:618-628,667 emits these swing states. No claim for unused conversions.
+src/game/Objects/DynamicObject.cpp	handled	cast_and_interrupt	Delay:242-274 shortens the area and affected holder once. spell/control.rs:1218-1274 delay_channel shortens each matching area and aura row once. Ledger cast_and_interrupt:721 covers area pushback.
+src/game/Objects/DynamicObject.h	handled	cast_and_interrupt	NeedsRefresh:59 and DynamicObject.cpp:310-313 use unseen or >2000 ms per unit. spell/ground_area.rs:432-501 tracks area/unit visit times separately from crosses_refresh.
+src/game/Objects/GameObject.cpp	gap	gameobject_world	GameObject::Update lacks matching environmental trap scans, timed bobber notifications and slow-open reset in Core.
+src/game/Objects/GameObject.h	gap	gameobject_world	GameObject loot state and respawn interfaces support chest restocking. Ledger covers missing restock.
+src/game/Objects/GameObjectDefines.h	gap	gameobject_world	GameObjectInfo::trap supplies the activation radius. Core GameObjectTrap retains spell and cooldown only.
+src/game/Objects/Item.cpp	gap	bag_management	UpdateDuration:243 destroys expired items, already tracked.
+src/game/Objects/Item.h	handled	direct_trade	HasGeneratedLoot:131 bars opened items with remaining loot through tradeable and has_generated_loot.
+src/game/Objects/ItemDefines.h	handled	bag_management	EQUIP_ERR_CANT_DROP_SOULBOUND:64 maps to CantDropSoulbound for indestructible items.
+src/game/Objects/ItemPrototype.h	gap	bag_management	HasSignature:535 excludes Hearthstone from creator stamping. Missing crafted creator tracked.
+src/game/Objects/MirrorTimer.cpp	gap	environmental_timers	MirrorTimer::Update pulses once at expiry. advance_mirror_timer delays equality and batches late ticks.
+src/game/Objects/MirrorTimer.h	unresolved	environmental_timers	IsFrozen:50 exempts regeneration. Player.cpp:2634,2656 toggles freezing with GM mode. No equivalent mode transition confirmed for Core breath timers.
+src/game/Objects/MovementInfo.h	gap	character_movement	CorrectData:171 clears opposing turn flags in Object.cpp:153 before observer delivery. Registration::relay copies the original flags.
+src/game/Objects/Object.cpp	gap	creature_world_behavior	BuildValuesUpdate filters UNIT_NPC_FLAGS per viewer. Core creature_template_values writes shared flags.
+src/game/Objects/Object.h	gap	creature_world_behavior	BuildValuesUpdate filters UNIT_NPC_FLAGS per viewer. Core creature_template_values writes shared flags.
+src/game/Objects/ObjectDefines.h	gap	creature_script_behavior	TempSummonType selects the lifetime policy in TemporarySummon::Update. The Ledger describes exceptions for each mode.
+src/game/Objects/Pet.cpp	gap	pet_progression	Pet::SetDeathState exempts battleground deaths from happiness loss, already tracked.
+src/game/Objects/Pet.h	gap	pet_progression	Pet::SetDeathState declares the pet death override with the known happiness exception.
+src/game/Objects/Player.cpp	gap	character_leveling	GiveLevel at 3061 compares base health and mana across levels. module/src/xp.rs grant_xp subtracts old modified maxima. Additional skill, XP and discovery findings in fragments.
+src/game/Objects/Player.h	handled	quest_progress	Single timed quest constraint at 1083 maps to module/src/quest.rs on_timed_quest and crates/lyracore-shared/src/quest.rs acceptance.
+src/game/Objects/PlayerTaxi.cpp	handled	taxi_chains	PlayerTaxi::GetCurrentTaxiCost rounds discounted fare by adding 0.5 before truncation. reputation::discounted matches.
+src/game/Objects/PlayerTaxi.h	handled	taxi_single_hop	IsTaximaskNodeKnown tests node membership. taxi::is_known checks the Character node record.
+src/game/Objects/SpellCaster.cpp	gap	spell_cast_kinds	ProcDamageAndSpell:270-329 bypasses batching on kills. Shipped Spell.ProcDelay is 800 ms (mangosd.conf.dist.in:1353). Ledger spell_cast_kinds:2694 covers synchronous Core victim checks.
+src/game/Objects/SpellCaster.h	gap	spell_cast_kinds	ProcSystemArguments:247 and pending queue:397 retain victim identity for SpellCaster.cpp:295-304 relookup. Ledger spell_cast_kinds:2694 covers fire_procs_for_bits using current holders immediately.
+src/game/Objects/TemporarySummon.cpp	gap	creature_script_behavior	TemporarySummon::Update pauses during charm, explicitly covered by the summon lifetime gap.
+src/game/Objects/TemporarySummon.h	gap	creature_script_behavior	TemporarySummon::InformSummonerOfDespawn declares the notification missing for EventAI trigger 26.
+src/game/Objects/Totem.cpp	gap	creature_world_behavior	Create:37-63 loads the template addon. Ledger creature_world_behavior:207-210 explicitly covers five totem aura lists blocked by absent summons. Subgroup teardown not independently verified.
+src/game/Objects/Totem.h	gap	spell_cast_kinds	SetTypeBySummonSpell:46 is called by SpellEffects.cpp:4983 after creation. Slot effects 87-90 fall through importer/src/spell_kind.rs:42, tracked at spell_cast_kinds:1380-1401. No separate lifecycle claim.
+src/game/Objects/TradeData.cpp	gap	direct_trade	FillTransactionLog:48 captures both offers via the accept handler. run_trade_commit lacks that log.
+src/game/Objects/TradeData.h	handled	direct_trade	TradeSlots:26 reserves slot six. offer_to_commit skips WILL_NOT_BE_TRADED_SLOT.
+src/game/Objects/TransactionLog.h	excluded	-	PlayerTransactionData is an internal log payload without a client effect here.
+src/game/Objects/Unit.cpp	gap	creature_script_behavior	Unit::Kill calls victim JustDied before SummonedCreatureJustDied. Core reverses those events.
+src/game/Objects/Unit.h	excluded	-	OwnerKilledUnit is an empty callback in CreatureAI and ScriptedPetAI. No nonempty override found in vmangos src.
+src/game/Objects/UnitDefines.h	gap	auto_attack	MAX_SHEATH_STATE bounds valid sheathing, whose interruption side effects are already tracked.
+src/game/Objects/UpdateData.cpp	gap	character_visibility	UpdateData::Send emits a standalone out-of-range block for departures. grant_removed sends destroy.
+src/game/Objects/UpdateData.h	gap	auto_attack	UPDATEFLAG_MELEE_ATTACKING has no counterpart in CreateMovement::write.
+src/game/Objects/UpdateFields.cpp	handled	character_visibility	GetGuidFieldStartArray marks GUID pairs. ObjectCreate::sends uses guid_partner to retain both words.
+src/game/Objects/UpdateFields.h	handled	character_visibility	GetGuidFieldStartArray marks GUID pairs. ObjectCreate::sends uses guid_partner to retain both words.
+src/game/Objects/UpdateFields_1_10_2.cpp	excluded	-	OBJECT_FIELD_GUID metadata for 1.10.2 outside build 5875.
+src/game/Objects/UpdateFields_1_10_2.h	excluded	-	EObjectFields offsets for 1.10.2 outside build 5875.
+src/game/Objects/UpdateFields_1_11_2.cpp	excluded	-	OBJECT_FIELD_GUID metadata for 1.11.2 outside build 5875.
+src/game/Objects/UpdateFields_1_11_2.h	excluded	-	EObjectFields offsets for 1.11.2 outside build 5875.
+src/game/Objects/UpdateFields_1_12_1.cpp	gap	cast_and_interrupt	UNIT_MOD_CAST_SPEED is public field 0x91. build_unit_create_object fixes it at 1.0.
+src/game/Objects/UpdateFields_1_12_1.h	gap	cast_and_interrupt	UNIT_MOD_CAST_SPEED is public field 0x91. build_unit_create_object fixes it at 1.0.
+src/game/Objects/UpdateFields_1_2_4.cpp	excluded	-	OBJECT_FIELD_GUID metadata for 1.2.4 outside build 5875.
+src/game/Objects/UpdateFields_1_2_4.h	excluded	-	EObjectFields offsets for 1.2.4 outside build 5875.
+src/game/Objects/UpdateFields_1_3_1.cpp	excluded	-	OBJECT_FIELD_GUID metadata for 1.3.1 outside build 5875.
+src/game/Objects/UpdateFields_1_3_1.h	excluded	-	EObjectFields offsets for 1.3.1 outside build 5875.
+src/game/Objects/UpdateFields_1_4_2.cpp	excluded	-	OBJECT_FIELD_GUID metadata for 1.4.2 outside build 5875.
+src/game/Objects/UpdateFields_1_4_2.h	excluded	-	EObjectFields offsets for 1.4.2 outside build 5875.
+src/game/Objects/UpdateFields_1_5_1.cpp	excluded	-	OBJECT_FIELD_GUID metadata for 1.5.1 outside build 5875.
+src/game/Objects/UpdateFields_1_5_1.h	excluded	-	EObjectFields offsets for 1.5.1 outside build 5875.
+src/game/Objects/UpdateFields_1_6_1.cpp	excluded	-	OBJECT_FIELD_GUID metadata for 1.6.1 outside build 5875.
+src/game/Objects/UpdateFields_1_6_1.h	excluded	-	EObjectFields offsets for 1.6.1 outside build 5875.
+src/game/Objects/UpdateFields_1_7_1.cpp	excluded	-	OBJECT_FIELD_GUID metadata for 1.7.1 outside build 5875.
+src/game/Objects/UpdateFields_1_7_1.h	excluded	-	EObjectFields offsets for 1.7.1 outside build 5875.
+src/game/Objects/UpdateFields_1_8_4.cpp	excluded	-	OBJECT_FIELD_GUID metadata for 1.8.4 outside build 5875.
+src/game/Objects/UpdateFields_1_8_4.h	excluded	-	EObjectFields offsets for 1.8.4 outside build 5875.
+src/game/Objects/UpdateFields_1_9_4.cpp	excluded	-	OBJECT_FIELD_GUID metadata for 1.9.4 outside build 5875.
+src/game/Objects/UpdateFields_1_9_4.h	excluded	-	EObjectFields offsets for 1.9.4 outside build 5875.
+src/game/Objects/UpdateMask.h	handled	character_visibility	SetBit and GetBit use field indices in 32-bit blocks, mirrored in update_mask.rs write_mask.
+src/game/OutdoorPvP/OutdoorPvPEP.cpp	gap	plaguelands_towers	OPvPCapturePointEP_EWT::ChangeState:40-150 separates capture, warning and victory feedback. Core lacks these transitions.
+src/game/OutdoorPvP/OutdoorPvPEP.h	gap	plaguelands_towers	BroadCastTexts:30,35 defines Eastwall defense lines for each side. No corresponding capture broadcast.
+src/game/OutdoorPvP/OutdoorPvPSI.cpp	gap	silithyst_competition	HandleAreaTrigger:246-250 removes the carrier Aura and awards traces, honor and reputation. Turn-in gap recorded.
+src/game/OutdoorPvP/OutdoorPvPSI.h	gap	silithyst_competition	OutdoorPvPSISpells:26-36 names the missing turn-in honor spell 31420.
+src/game/OutdoorPvP/Register.cpp	gap	plaguelands_towers	RegisterZoneScripts gates tower and Silithyst controllers by build, patch and configuration. Ledger prerequisites cover enabled scripts.
+src/game/PacketBroadcast/ChatCommands.cpp	excluded	-	HandlePBCastStatsCommand reports worker diagnostics outside gameplay dispatch.
+src/game/PacketBroadcast/MovementBroadcaster.cpp	handled	character_movement	Work:64 and BroadcastPackets:110 periodically drain player queues. native-host/src/feed.rs:819-829 ticks flush_relays:292 for queued AOI delivery. Exact cadence unverified.
+src/game/PacketBroadcast/MovementBroadcaster.h	unresolved	character_movement	UpdateConfiguration:39 exposes live thread and frequency changes. native-host/src/feed.rs uses a fixed RELAY_FLUSH. No verified player-facing effect of reconfiguration.
+src/game/PacketBroadcast/PlayerBroadcaster.cpp	gap	character_movement	ProcessQueue sends each queued heartbeat to eligible listeners. Host heartbeat_stride thins distant traffic.
+src/game/PacketBroadcast/PlayerBroadcaster.h	gap	character_movement	CanSkipPacket protects heartbeats from replacement, unlike Host distance sampling.
+src/game/PacketProcessing.h	gap	guild_roster	PACKET_PROCESS_GUILD aliases WORLD, allowing authenticated guild queries that Core selection ignores.
+src/game/PlayerBots/BattleBotAI.cpp	excluded	-	OnEnterBattleGround:553 and OnLeaveBattleGround:598 manage optional bot participation.
+src/game/PlayerBots/BattleBotAI.h	excluded	-	BattleBotAI:36 declares optional battleground bot session and update hooks.
+src/game/PlayerBots/BattleBotWaypoints.cpp	excluded	-	StartNewPathToObjective:2026 selects routes for optional battleground bots.
+src/game/PlayerBots/BattleBotWaypoints.h	excluded	-	BattleBotWaypoint:50 defines optional bot route points and callbacks.
+src/game/PlayerBots/CombatBotBaseAI.cpp	excluded	-	AddAllSpellReagents:1827 supplies optional combat bots.
+src/game/PlayerBots/CombatBotBaseAI.h	excluded	-	CombatBotBaseAI:74 declares shared optional bot packet handling.
+src/game/PlayerBots/PartyBotAI.cpp	excluded	-	AddToPlayerGroup:516 joins a group for an administrator-created companion (Chat.cpp:96).
+src/game/PlayerBots/PartyBotAI.h	excluded	-	PartyBotAI:24 declares companion session hooks for staff-created bots (Chat.cpp:1221).
+src/game/PlayerBots/PlayerBotAI.cpp	excluded	-	UpdateAI:34 acknowledges teleports for optional simulated clients.
+src/game/PlayerBots/PlayerBotAI.h	excluded	-	PlayerCreatorAI:50 defines synthetic character creation for bots.
+src/game/PlayerBots/PlayerBotMgr.cpp	excluded	-	LoadConfig:51 defaults random bots and BattleBot.AutoJoin off. Update:305 can populate player queues when enabled. Party bot creation is administrative (Chat.cpp:96).
+src/game/PlayerBots/PlayerBotMgr.h	excluded	-	PlayerBotEntry:31 stores optional bot session state and AI.
+src/game/PlayerDump.cpp	excluded	-	PlayerDumpWriter::WriteDump:396 and PlayerDumpReader::LoadDump:412 support administrator pdump (Chat.cpp:1210).
+src/game/PlayerDump.h	excluded	-	PlayerDumpWriter:73 and PlayerDumpReader:93 declare administrator transfer helpers (Chat.cpp:1210).
+src/game/QuestDef.cpp	handled	quest_reward	Quest::XPValue at 180 applies level taper with upward rounding. crates/lyracore-shared/src/quest.rs quest_xp_for_level matches these bands.
+src/game/QuestDef.h	handled	quest_completion	Quest::IsAutoComplete at 274 uses zero QuestMethod. importer/src/world_import.rs:893 imports that test and module/src/quest.rs is_auto_complete reads it.
+src/game/ReputationMgr.cpp	gap	faction_preferences	SetAtWar at 328 clears war on a visible Hostile faction. module/src/reputation.rs faction_flags reasserts it on a fresh read.
+src/game/ReputationMgr.h	handled	reputation_gain	Reputation_Cap and Reputation_Bottom at 71-72 match module/src/reputation.rs clamped_standing bounds of -42000 and 42999.
+src/game/ScriptMgr.cpp	gap	creature_script_behavior	LoadScripts reads ordered command rows. Known compiler refusals discard whole scripts for unsupported commands.
+src/game/ScriptMgr.h	unresolved	creature_script_behavior	IsScriptScheduled blocks LoadScripts at ScriptMgr.cpp:78 while commands are pending. Equivalent runtime reload path unclear.
+src/game/ScriptedGossip.h	excluded	-	ADD_GOSSIP_ITEM wraps menu construction. Behavior depends on individual script callers.
+src/game/Server/Packet.h	gap	character_management	NullClientPacket:62 ignores trailing bytes and WorldSession.cpp:214 logs them. native/mod.rs:839-850 selection_reply uses the pinned decoder that rejects nonempty CMSG_CHAR_ENUM.
+src/game/Server/Packets/AuctionHouse.cpp	handled	auction_house	AuctionHello::ReadFromWorldPacket maps to auction.rs:66 request dispatch.
+src/game/Server/Packets/AuctionHouse.h	handled	auction_house	AuctionHello declaration maps to auction.rs:66 request dispatch.
+src/game/Server/Packets/Battleground.cpp	handled	battleground_entry	BattlefieldListRequest::ReadFromWorldPacket maps to battleground.rs:49 request dispatch.
+src/game/Server/Packets/Battleground.h	handled	battleground_entry	BattlefieldListRequest declaration maps to battleground.rs:49 request dispatch.
+src/game/Server/Packets/Channel.cpp	handled	channel_membership	JoinChannel::ReadFromWorldPacket maps to channel.rs:25 request dispatch.
+src/game/Server/Packets/Channel.h	handled	channel_membership	JoinChannel declaration maps to channel.rs:25 request dispatch.
+src/game/Server/Packets/Character.cpp	handled	character_management	CharCreate::ReadFromWorldPacket maps to mod.rs:861 request dispatch.
+src/game/Server/Packets/Character.h	handled	character_management	CharCreate declaration maps to mod.rs:861 request dispatch.
+src/game/Server/Packets/Chat.cpp	handled	chat_messages	ChatMessage::ReadFromWorldPacket maps to chat.rs:54 request dispatch.
+src/game/Server/Packets/Chat.h	handled	chat_messages	ChatMessage declaration maps to chat.rs:54 request dispatch.
+src/game/Server/Packets/Combat.cpp	handled	auto_attack	AttackSwing::ReadFromWorldPacket maps to world.rs:621 request dispatch.
+src/game/Server/Packets/Combat.h	handled	auto_attack	AttackSwing declaration maps to world.rs:621 request dispatch.
+src/game/Server/Packets/Duel.cpp	handled	duel_response	DuelAccepted::ReadFromWorldPacket maps to duel.rs:24 request dispatch.
+src/game/Server/Packets/Duel.h	handled	duel_response	DuelAccepted declaration maps to duel.rs:24 request dispatch.
+src/game/Server/Packets/GmTicket.cpp	handled	gm_tickets	GmTicketCreate::ReadFromWorldPacket maps to ticket.rs:104 request dispatch.
+src/game/Server/Packets/GmTicket.h	handled	gm_tickets	GmTicketCreate declaration maps to ticket.rs:104 request dispatch.
+src/game/Server/Packets/Group.cpp	handled	party_membership	GroupInvite::ReadFromWorldPacket maps to party.rs:123 request dispatch.
+src/game/Server/Packets/Group.h	handled	party_membership	GroupInvite declaration maps to party.rs:123 request dispatch.
+src/game/Server/Packets/Guild.cpp	gap	guild_roster	GuildQuery::ReadFromWorldPacket identifies the guild by ID. Core guild.rs:117 handles it in world but mod.rs:794 drops it at selection.
+src/game/Server/Packets/Guild.h	gap	guild_roster	GuildQuery declaration identifies the guild by ID. Core guild.rs:117 handles it in world but mod.rs:794 drops it at selection.
+src/game/Server/Packets/Instance.cpp	handled	instance_reset	InstanceReset::AppendBodyTo maps to instance_reset.rs:344 reply construction.
+src/game/Server/Packets/Instance.h	handled	instance_reset	InstanceReset declaration maps to instance_reset.rs:344 reply construction.
+src/game/Server/Packets/Item.cpp	handled	world_queries	QueryItem::ReadFromWorldPacket maps to world.rs:602 request dispatch.
+src/game/Server/Packets/Item.h	handled	world_queries	QueryItem declaration maps to world.rs:602 request dispatch.
+src/game/Server/Packets/Loot.cpp	handled	corpse_loot	AutoStoreLootItem::ReadFromWorldPacket maps to loot.rs:400 request dispatch.
+src/game/Server/Packets/Loot.h	handled	corpse_loot	AutoStoreLootItem declaration maps to loot.rs:400 request dispatch.
+src/game/Server/Packets/Mail.cpp	handled	mail_delivery	SendMail::ReadFromWorldPacket maps to mail.rs:115 request dispatch.
+src/game/Server/Packets/Mail.h	handled	mail_delivery	SendMail declaration maps to mail.rs:115 request dispatch.
+src/game/Server/Packets/Misc.cpp	handled	auto_attack	SetSelection::ReadFromWorldPacket maps to world.rs:714 request dispatch.
+src/game/Server/Packets/Misc.h	handled	auto_attack	SetSelection declaration maps to world.rs:714 request dispatch.
+src/game/Server/Packets/Movement.cpp	handled	character_movement	MovementPacket::ReadFromWorldPacket maps to native-host/src/feed.rs:442 movement relay.
+src/game/Server/Packets/Movement.h	handled	character_movement	MovementPacket declaration maps to native-host/src/feed.rs:442 movement relay.
+src/game/Server/Packets/Npc.cpp	handled	gossip_conditions	GossipHello::ReadFromWorldPacket maps to gossip.rs:404 request dispatch.
+src/game/Server/Packets/Npc.h	handled	gossip_conditions	GossipHello declaration maps to gossip.rs:404 request dispatch.
+src/game/Server/Packets/ObjectUpdate.cpp	gap	character_visibility	UpdateObject::AppendBodyTo carries outOfRangeGUIDs where visibility.rs:345 uses a standalone destroy on range loss.
+src/game/Server/Packets/ObjectUpdate.h	gap	character_visibility	UpdateObject declaration carries outOfRangeGUIDs where visibility.rs:345 uses a standalone destroy on range loss.
+src/game/Server/Packets/Pet.cpp	handled	hunter_pet_rename	QueryPetName::ReadFromWorldPacket maps to world.rs:608 request dispatch.
+src/game/Server/Packets/Pet.h	handled	hunter_pet_rename	QueryPetName declaration maps to world.rs:608 request dispatch.
+src/game/Server/Packets/Petition.cpp	handled	guild_petitions	PetitionShow::ReadFromWorldPacket maps to petition.rs:104 request dispatch.
+src/game/Server/Packets/Petition.h	handled	guild_petitions	PetitionShow declaration maps to petition.rs:104 request dispatch.
+src/game/Server/Packets/Query.cpp	gap	readable_pages	QueryPageText::ReadFromWorldPacket allows a page ID without a GUID, already tracked under readable_pages.
+src/game/Server/Packets/Query.h	gap	readable_pages	QueryPageText declaration allows a page ID without a GUID, already tracked under readable_pages.
+src/game/Server/Packets/Quest.cpp	handled	quest_offers	QueryQuest::ReadFromWorldPacket maps to quest.rs:700 request dispatch.
+src/game/Server/Packets/Quest.h	handled	quest_offers	QueryQuest declaration maps to quest.rs:700 request dispatch.
+src/game/Server/Packets/Skill.cpp	handled	talent_learning	LearnTalent::ReadFromWorldPacket maps to trainer.rs:87 request dispatch.
+src/game/Server/Packets/Skill.h	handled	talent_learning	LearnTalent declaration maps to trainer.rs:87 request dispatch.
+src/game/Server/Packets/Social.cpp	handled	friends_and_ignores	FriendList::AppendBodyTo maps to social.rs:180 reply construction.
+src/game/Server/Packets/Social.h	handled	friends_and_ignores	FriendList declaration maps to social.rs:180 reply construction.
+src/game/Server/Packets/Spell.cpp	handled	cast_and_interrupt	CastSpell::ReadFromWorldPacket maps to world.rs:574 request dispatch.
+src/game/Server/Packets/Spell.h	handled	cast_and_interrupt	CastSpell declaration maps to world.rs:574 request dispatch.
+src/game/Server/Packets/Taxi.cpp	handled	taxi_single_hop	TaxiNodeStatusQuery::ReadFromWorldPacket maps to taxi.rs:265 request dispatch.
+src/game/Server/Packets/Taxi.h	handled	taxi_single_hop	TaxiNodeStatusQuery declaration maps to taxi.rs:265 request dispatch.
+src/game/Server/Packets/Trade.cpp	handled	direct_trade	InitiateTrade::ReadFromWorldPacket maps to trade.rs:15 request dispatch.
+src/game/Server/Packets/Trade.h	handled	direct_trade	InitiateTrade declaration maps to trade.rs:15 request dispatch.
+src/game/Server/Packets/Warden.cpp	excluded	-	WardenData::ReadFromWorldPacket belongs to excluded security internals.
+src/game/Server/Packets/Warden.h	excluded	-	WardenData declaration belongs to excluded security internals.
+src/game/Server/Protocol/Opcodes.cpp	gap	world_queries	CMSG_QUERY_TIME:547 requires STATUS_LOGGEDIN. Core selection_reply answers before login.
+src/game/Server/Protocol/Opcodes.h	gap	world_queries	SessionStatus defines the logged-in gate bypassed by Core selection for time queries.
+src/game/Server/Protocol/Opcodes_1_10_2.h	excluded	-	OpcodesList for 1.10.2 outside build 5875.
+src/game/Server/Protocol/Opcodes_1_11_2.h	excluded	-	OpcodesList for 1.11.2 outside build 5875.
+src/game/Server/Protocol/Opcodes_1_12_1.h	handled	world_queries	CMSG_QUERY_TIME = 462 matches codec/opcodes.rs:21 (0x01CE).
+src/game/Server/Protocol/Opcodes_1_4_2.h	excluded	-	OpcodesList for 1.4.2 outside build 5875.
+src/game/Server/Protocol/Opcodes_1_5_1.h	excluded	-	OpcodesList for 1.5.1 outside build 5875.
+src/game/Server/Protocol/Opcodes_1_6_1.h	excluded	-	OpcodesList for 1.6.1 outside build 5875.
+src/game/Server/Protocol/Opcodes_1_7_1.h	excluded	-	OpcodesList for 1.7.1 outside build 5875.
+src/game/Server/Protocol/Opcodes_1_8_4.h	excluded	-	OpcodesList for 1.8.4 outside build 5875.
+src/game/Server/Protocol/Opcodes_1_9_4.h	excluded	-	OpcodesList for 1.9.4 outside build 5875.
+src/game/Server/Protocol/Opcodes_active.h	excluded	-	Build selector includes Opcodes_1_12_1.h for 5875, covered separately.
+src/game/Server/WorldPacket.h	handled	world_entry	Initialize:56-61 clears payload and sets opcode. native-host/src/wire.rs:71-92 read_client creates a fresh body and opcode per request, preserving frame separation.
+src/game/Server/WorldSession.cpp	gap	world_entry	ProcessPackets:567 skips logged-in requests during a world port. Core world.rs:373 admits logout.
+src/game/Server/WorldSession.h	gap	account_preferences	ProcessPackets admits late account data via STATUS_LOGGEDIN_OR_RECENTLY_LOGGEDOUT, already tracked.
+src/game/Server/WorldSocket.cpp	handled	world_entry	_HandlePing echoes the ping sequence as PONG, also in native/mod.rs selection_reply.
+src/game/Server/WorldSocket.h	handled	world_entry	_HandlePing echoes the ping sequence as PONG, also in native/mod.rs selection_reply.
+src/game/Server/WorldSocketMgr.cpp	excluded	-	StartWorldNetworking manages accept workers outside gameplay dispatch.
+src/game/Server/WorldSocketMgr.h	excluded	-	StartWorldNetworking manages accept workers outside gameplay dispatch.
+src/game/SharedDefines.h	excluded	-	Races and Classes provide shared enum values without enforcing eligibility.
+src/game/SniffFile.cpp	excluded	-	SniffFile::WritePacket:51 supports administrator packet recording (Chat.cpp:1311).
+src/game/SniffFile.h	excluded	-	SniffFile:36 declares administrator recording output (Chat.cpp:1311).
+src/game/SocialMgr.cpp	handled	friends_and_ignores	PlayerSocial::AddToSocialList counts friend and ignore limits separately as chat.rs insert_contact does.
+src/game/SocialMgr.h	handled	friends_and_ignores	SOCIALMGR_FRIEND_LIMIT and SOCIALMGR_IGNORE_LIMIT match chat.rs limits of 50 and 25.
+src/game/Spells/Spell.cpp	gap	pet_commands	CheckCast:6260-6271 checks poison level for three Anti-Venoms. Already recorded under pet_commands.
+src/game/Spells/Spell.h	gap	spell_cast_kinds	m_spellScript:531 stores cast callbacks. OnSummon for Inferno already tracked.
+src/game/Spells/SpellAuraDefines.h	gap	bag_management	Aura type 112:250 dispatches class scripts. Inventory tracks inert Druid set procs.
+src/game/Spells/SpellAuras.cpp	gap	spell_cast_kinds	HandleCastOnAuraRemoval:7202 distinguishes dispel from expiry. Core shed_in_scope omits both follow-ups.
+src/game/Spells/SpellAuras.h	gap	spell_cast_kinds	Holder removal hook:107 invoked in Unit.cpp:3841. Missing Wyvern Sting dispel retaliation.
+src/game/Spells/SpellCastTargetsInfo.cpp	gap	item_use	Update:131-135 resolves the other trader's slot. Ledger covers missing Open Lock trade target.
+src/game/Spells/SpellCastTargetsInfo.h	gap	item_use	setTradeItemTarget:74 declares trade slot targeting. Open Lock limitation already tracked.
+src/game/Spells/SpellClassMask.h	handled	spell_cast_kinds	CF_PRIEST_INNER_FIRE:133 bit 1 matches proc::effect_proc mask 0x2.
+src/game/Spells/SpellDefines.h	gap	item_use	TARGET_FLAG_TRADE_ITEM:139 names the Open Lock trade target missing in Core.
+src/game/Spells/SpellEffects.cpp	gap	spell_cast_kinds	EffectDummy:380 selects owner threat pool and starts an attack for 25680. Core leaves effect 3 scripted.
+src/game/Spells/SpellEntry.cpp	gap	diminishing_returns	GetDiminishingReturnsGroup:288 splits Kidney Shot. Core dr_category_for_effect groups stuns.
+src/game/Spells/SpellEntry.h	handled	spell_cast_kinds	IsFitToFamilyMask:698 tests intersection. spell_modifier::affecting does this for low bits.
+src/game/Spells/SpellMgr.cpp	handled	spell_cast_kinds	LoadSpellProcEvents:316 loads proc overlays. world_import_spellmeta::procs carries the common mask.
+src/game/Spells/SpellMgr.h	handled	spell_cast_kinds	SpellProcEventEntry:43 flags override base when nonzero per UnitAuraProcHandler.cpp:409 and proc::frozen_profile.
+src/game/Spells/SpellModMgr.cpp	gap	spell_cast_kinds	LoadSpellMods:275-287 overrides Flare and Seal trigger speeds. Missing overlays tracked.
+src/game/Spells/SpellModMgr.h	gap	spell_cast_kinds	LoadSpellMods:35 declares overlay loader called at World.cpp:1412. Import omissions tracked.
+src/game/Spells/SpellModifier.cpp	handled	spell_cast_kinds	IsAffectedOnSpell:34 requires matching families and overlapping masks as in spell_modifier::affecting for low bits.
+src/game/Spells/SpellModifier.h	gap	spell_cast_kinds	mask:46 takes uint64 EffectItemType via SpellMgr.h:394. Shadow Mastery 18271 build 5875 effect 2 has 4295492618. importer/src/spell.rs:1231 narrows it, tracked as spells.modifier-high-mask.
+src/game/StatSystem.cpp	handled	resource_regeneration	UpdateManaRegen at 642 caps the casting percentage at 100 and keeps flat MP5 outside it. module/src/combat/regeneration.rs Bonuses::read and mana_per_tick do both.
+src/game/Threat/HostileRefManager.cpp	gap	creature_world_behavior	HostileRefManager::threatAssist divides floating shares. Core truncates before accumulating.
+src/game/Threat/HostileRefManager.h	handled	creature_world_behavior	HostileRefManager::threatAssist ordinary multi-enemy split is present in add_assist_threat for integral player shares.
+src/game/Threat/ThreatManager.cpp	gap	creature_world_behavior	ThreatManager::addThreat suppresses assist gains under hard control and HostileReference::addThreat enrolls targetable owners.
+src/game/Threat/ThreatManager.h	gap	creature_world_behavior	HostileReference::getThreat preserves fractional threat. Core ThreatEntry stores integer amounts.
+src/game/Transports/Transport.cpp	gap	transport_routes	ShipTransport::TeleportTransport transfers passengers. Ledger covers missing resurrection on crossing.
+src/game/Transports/Transport.h	handled	transport_movement	GenericTransport::CalculatePassengerPosition transforms local offsets. timetable::Pose::carry rotates and translates offsets.
+src/game/Transports/TransportMgr.cpp	handled	transport_routes	TransportMgr::GenerateWaypoints builds timed stops. Timetable::build includes stop delays.
+src/game/Transports/TransportMgr.h	gap	transport_routes	GetTransportAnimInfo and GetPrevAnimNode/GetNextAnimNode drive ElevatorTransport::Update passenger relocation. Core passenger_moved resolves only MO_TRANSPORT routes.
+src/game/UnitAuraProcHandler.cpp	gap	spell_cast_kinds	HandleOverrideClassScriptAuraProc:1730 selects 23402 on direct heals. Core lacks script 3656.
+src/game/UnitEvents.h	excluded	-	ThreatRefStatusChangeEvent is a notification payload. Threat changes occur in consumers.
+src/game/Weather.cpp	gap	zone_weather	Update:67-84 and UpdateWeathers:384-399 evict an empty zone on a changed forecast. Core retains weather.
+src/game/Weather.h	gap	zone_weather	WeatherSystem:109 keeps map-local weather. Core shares state across Instances by zone.
+src/game/World.cpp	gap	mailbox	CharactersDatabaseWorkerThread schedules capped expiry passes unlike independent letter timers.
+src/game/World.h	gap	party_leadership	WUPDATE_GROUPS drives World::Update offline leader checks missing from Core.
+src/game/WorldStates.h	gap	game_events	WS_SI_*:98-111 defines thirteen Scourge world states absent from Core entry and update packets.
+src/game/pchdef.cpp	excluded	-	Commented pchdef.h include only.
+src/game/pchdef.h	excluded	-	Precompiled header include list only.
+src/game/vmap/BIH.cpp	excluded	-	BIH hierarchy construction, traversal and balancing are acceleration details. Ray behavior reviewed at query sites.
+src/game/vmap/BIH.h	excluded	-	BIH hierarchy construction, traversal and balancing are acceleration details. Ray behavior reviewed at query sites.
+src/game/vmap/BIHWrap.h	excluded	-	BIH hierarchy construction, traversal and balancing are acceleration details. Ray behavior reviewed at query sites.
+src/game/vmap/DynamicTree.cpp	handled	-	DynamicMapTree::isInLineOfSight tests dynamic blockers. vmap::ray combines static hits with go_collider::ray.
+src/game/vmap/DynamicTree.h	handled	-	getHeight:42 casts downward against dynamic objects in DynamicTree.cpp:296. Core walking_floor_z includes go_collider::floor_ray for registered models. Probe limits and full floor selection unverified.
+src/game/vmap/GameObjectModel.cpp	gap	gameobject_world	GameObjectModel::construct accepts eligible chest models. go_collider::register excludes chests.
+src/game/vmap/GameObjectModel.h	gap	gameobject_world	enable:62 gates model ray participation. The Ledger covers ready chest collision missing from go_collider::register, which admits only doors and buttons.
+src/game/vmap/IVMapManager.h	unresolved	-	isHeightCalcEnabled and isLineOfSightCalcEnabled independently gate VMapManager2.cpp:142,205. Core floor_z and los_ray share rays_enabled. Equivalent operator settings and Behavior unclear.
+src/game/vmap/MapTree.cpp	handled	-	StaticMapTree::isInLineOfSight tests static geometry. vmap::los_ray uses static cast_ray when enabled.
+src/game/vmap/MapTree.h	unresolved	-	LoadMapTile and UnloadMapTile track tile and spawn lifetime. Core stages map generations in module/src/vmap.rs. Missing-tile fallback equivalence remains unclear.
+src/game/vmap/ModelInstance.cpp	gap	environmental_timers	ModelInstance::GetLiquidLevel converts model water height to world space. Core breath uses terrain cells alone.
+src/game/vmap/ModelInstance.h	gap	environmental_timers	GetLiquidLevel:76 transforms model water to world height in ModelInstance.cpp:163. The Ledger covers apply_movement using only terrain water. No transform precision claim.
+src/game/vmap/RegularGrid.h	excluded	-	RegularGrid2D indexes model intersections. Spatial index design alone is internal.
+src/game/vmap/TileAssembler.cpp	excluded	-	TileAssembler::convertWorld2 converts offline files. Runtime liquid queries reviewed separately.
+src/game/vmap/TileAssembler.h	excluded	-	TileAssembler::convertWorld2 converts offline files. Runtime liquid queries reviewed separately.
+src/game/vmap/VMapDefinitions.h	excluded	-	VMapDefinitions readChunk is binary file plumbing.
+src/game/vmap/VMapFactory.cpp	excluded	-	VMapFactory::createOrGetVMapManager manages a singleton. Allocation is internal.
+src/game/vmap/VMapFactory.h	excluded	-	VMapFactory::createOrGetVMapManager manages a singleton. Allocation is internal.
+src/game/vmap/VMapManager2.cpp	gap	environmental_timers	VMapManager2::GetLiquidLevel resolves model water before terrain. Core lacks this breath input.
+src/game/vmap/VMapManager2.h	gap	environmental_timers	GetLiquidLevel:100 queries model floor and liquid type in VMapManager2.cpp:265. The Ledger covers missing model water in liquid_level_at, without resolving mask fallback.
+src/game/vmap/VMapTools.h	excluded	-	IntersectionCallBack and MyCollisionDetection are low-level ray helpers. No independent gameplay rule assessed.
+src/game/vmap/WorldModel.cpp	gap	environmental_timers	WmoLiquid::GetLiquidHeight supplies model water samples missing from Core breath detection.
+src/game/vmap/WorldModel.h	gap	environmental_timers	WmoLiquid::GetLiquidHeight:54 supplies GroupModel::GetLiquidLevel in WorldModel.cpp:396. The Ledger covers missing model water for breath, without claiming type-specific parity.
+src/mangosd/CMakeLists.txt	excluded	-	CMakeLists.txt — build, packaging or process wrapper
+src/mangosd/CliRunnable.cpp	excluded	-	CliRunnable.cpp — operator command transport, command rules live in handlers
+src/mangosd/CliRunnable.h	excluded	-	CliRunnable.h — operator command transport, command rules live in handlers
+src/mangosd/Main.cpp	gap	restart_recovery	main delegates to Master::Run at line 142. Master.cpp:152,495-511 resets battleground IDs on startup, covered by the restore_at_login gap.
+src/mangosd/Master.cpp	gap	restart_recovery	clearOnlineAccounts:502 resets BG instance IDs at startup and shutdown. Core restore_at_login misses the saved entry point.
+src/mangosd/Master.h	gap	restart_recovery	_StartDB calls clearOnlineAccounts at Master.cpp:495. The Ledger covers its battleground instance reset only here. Online status parity remains unclear.
+src/mangosd/WorldRunnable.cpp	gap	game_events	WorldRunnable::operator() targets 50 ms world updates. Event mail cadence covered by event_mail_queue_is_durable_and_per_pass.
+src/mangosd/WorldRunnable.h	gap	game_events	WorldRunnable::operator() targets 50 ms world updates. Event mail cadence covered by event_mail_queue_is_durable_and_per_pass.
+src/mangosd/mangosd.conf.dist.in	gap	character_management	CharactersPerRealm:1304 defaults to 10. Ledger covers lower configured limits.
+src/mangosd/mangosd.ico	excluded	-	mangosd.ico — build, packaging or process wrapper
+src/mangosd/mangosd.rc	excluded	-	mangosd.rc — build, packaging or process wrapper
+src/mangosd/monitor-mangosd	excluded	-	monitor-mangosd — build, packaging or process wrapper
+src/mangosd/remote/RemoteAccess/RASocket.cpp	excluded	-	RASocket.cpp — operator command transport, command rules live in handlers
+src/mangosd/remote/RemoteAccess/RASocket.h	excluded	-	RASocket.h — operator command transport, command rules live in handlers
+src/mangosd/remote/soap/MaNGOSsoap.cpp	excluded	-	MaNGOSsoap.cpp — operator command transport, command rules live in handlers
+src/mangosd/remote/soap/MaNGOSsoap.h	excluded	-	MaNGOSsoap.h — operator command transport, command rules live in handlers
+src/mangosd/run-mangosd	excluded	-	run-mangosd — build, packaging or process wrapper
+src/realmd/AuthCodes.h	excluded	-	AuthCodes.h — authentication, patch transport or security support outside gameplay scope
+src/realmd/AuthPackets.h	excluded	-	AuthPackets.h — authentication, patch transport or security support outside gameplay scope
+src/realmd/AuthSocket.cpp	gap	realm_list	LoadRealmlistAndWriteIntoBuffer:1050 uses per-realm counts and flags. native_logon_receive repeats one count and clears flags.
+src/realmd/AuthSocket.h	gap	realm_list	_HandleRealmList leads to the Classic reply at AuthSocket.cpp:1101-1105. Core encodes different entry and footer bytes. Client impact unknown.
+src/realmd/CMakeLists.txt	excluded	-	CMakeLists.txt — build, packaging or process wrapper
+src/realmd/ClientPatchCache.cpp	excluded	-	ClientPatchCache.cpp — authentication, patch transport or security support outside gameplay scope
+src/realmd/ClientPatchCache.h	excluded	-	ClientPatchCache.h — authentication, patch transport or security support outside gameplay scope
+src/realmd/LoginThrottle.cpp	excluded	-	LoginThrottle.cpp — authentication, patch transport or security support outside gameplay scope
+src/realmd/LoginThrottle.h	excluded	-	LoginThrottle.h — authentication, patch transport or security support outside gameplay scope
+src/realmd/Main.cpp	gap	realm_list	Line 193 configures the Realm list refresh window. native_logon_receive reads current rows for every request.
+src/realmd/RealmList.cpp	gap	realm_list	Realm::GetAddressForClient:290 selects a subnet-specific endpoint. native_logon_receive always sends realm.address.
+src/realmd/RealmList.h	gap	realm_list	RealmMap keys by name, so UpdateRealm replaces same-name entries. Core provision_realm keys by ID and the reply emits both. Address selection already recorded.
+src/realmd/realmd.conf.dist.in	gap	realm_list	RealmsStateUpdateDelay defaults to 20 seconds and zero disables refresh. Same refresh gap as Main.cpp, recorded once.
+src/realmd/realmd.ico	excluded	-	realmd.ico — build, packaging or process wrapper
+src/realmd/realmd.rc	excluded	-	realmd.rc — build, packaging or process wrapper
+src/scripts/CMakeLists.txt	excluded	-	CMake build manifest only
+src/scripts/PrecompiledHeaders/scriptPCH.cpp	excluded	-	scriptPCH precompiled header unit
+src/scripts/PrecompiledHeaders/scriptPCH.h	excluded	-	SC_PRECOMPILED_H shared includes
+src/scripts/ScriptLoader.cpp	excluded	-	AddScripts registration only, concrete callbacks reviewed separately
+src/scripts/ScriptLoader.h	excluded	-	AddScripts declaration only
+src/scripts/ScriptLoader_noscripts.cpp	excluded	-	AddScripts empty no-scripts stub
+src/scripts/battlegrounds/battleground.cpp	gap	creature_script_behavior	npc_etendardAI first update of battle standards
+src/scripts/battlegrounds/battleground_alterac.cpp	gap	battleground_state	AV_mineNpcAI mine guard faction upgrades
+src/scripts/custom/custom.cpp	excluded	-	AddSC_zero_scripts registration forwards to custom creatures
+src/scripts/custom/custom.h	excluded	-	AddSC_custom_creatures registration declarations
+src/scripts/custom/custom_creatures.cpp	gap	creature_world_behavior	npc_training_dummyAI SpellHit and DamageTaken refresh timed attacker eviction
+src/scripts/eastern_kingdoms/alterac_mountains/alterac_mountains.cpp	excluded	-	AddSC_alterac_mountains is an empty placeholder.
+src/scripts/eastern_kingdoms/arathi_highlands/arathi_highlands.cpp	gap	quest_progress	69-119 — Accepting Sunken Treasure (665) does not start Phizzlethorpe’s escort, summon two Vengeful Surges at waypoint 9 or award group credit at waypoint 20.
+src/scripts/eastern_kingdoms/blasted_lands/blasted_lands.cpp	gap	gameobject_interaction	29-52 — Using a Stone of Binding does not cast the spell for its associated servant.
+src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/arena_challenge_ai.cpp	gap	creature_script_behavior	73-99 — Theldren lacks his arena rotation of Charge against a player at least eight yards away, Mortal Strike and Intimidating Shout.
+src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/blackrock_depths.cpp	gap	instance_encounter_state	Grimstone waypoint 5:302–308 completes the challenge. SetData:893–907 grants map-wide credit and respawns Arena Spoils.
+src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/blackrock_depths.h	excluded	-	10 TYPE_RING_OF_LAW — shared declarations and state, no separate registered script.
+src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/boss_anubshiah.cpp	gap	creature_world_behavior	Creature 9031 Anub'shiah scripted casts, e.g. line 63 SPELL_SHADOWBOLT.
+src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/boss_emperor_dagran_thaurissan.cpp	gap	creature_script_behavior	68-82 boss_emperor_dagran_thaurissanAI::JustDied (9019) — When Emperor Dagran Thaurissan dies, the surviving princess does not turn friendly, evade and perform the shaken emote.
+src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/boss_general_angerforge.cpp	gap	creature_script_behavior	46-79,96-111 boss_general_angerforgeAI (9033) — Below 30% health, General Angerforge does not sound the alarm and summon eight reservists and two medics to follow him, with a three-minute cooldown that ticks only below that threshold.
+src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/boss_gorosh_the_dervish.cpp	gap	creature_world_behavior	Creature 9027 Gorosh the Dervish scripted casts, e.g. line 58 SPELL_WHIRLWIND.
+src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/boss_grizzle.cpp	gap	creature_world_behavior	Creature 9028 Grizzle scripted casts, e.g. line 56 SPELL_GROUNDTREMOR.
+src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/boss_high_interrogator_gerstahn.cpp	gap	creature_script_behavior	59-96 — High Interrogator Gerstahn does not cast Shadow Word: Pain and Mana Burn on random attackers, Psychic Scream on her victim and Shadow Shield on herself.
+src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/boss_magmus.cpp	gap	creature_script_behavior	78-96 — Magmus does not start casting War Stomp every eight seconds below 51% health.
+src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/boss_tomb_of_seven.cpp	gap	creature_world_behavior	Creature 9039 Doom'rel scripted casts, e.g. line 194 SPELL_SHADOWBOLTVOLLEY.
+src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/instance_blackrock_depths.cpp	gap	instance_encounter_state	ReplacePrincessIfPossible:721–744,831 checks every player’s faction-specific reward status before changing Moira’s entry.
+src/scripts/eastern_kingdoms/burning_steppes/blackrock_spire/blackrock_spire.h	excluded	-	14 TYPE_ROOM_EVENT — shared declarations and state, no separate registered script.
+src/scripts/eastern_kingdoms/burning_steppes/blackrock_spire/boss_halycon.cpp	gap	creature_world_behavior	Creature 10220 Halycon scripted casts, e.g. line 56 SPELL_CROWDPUMMEL.
+src/scripts/eastern_kingdoms/burning_steppes/blackrock_spire/boss_highlord_omokk.cpp	gap	creature_world_behavior	Creature 9196 Highlord Omokk scripted casts, e.g. line 69 SPELL_WARSTOMP.
+src/scripts/eastern_kingdoms/burning_steppes/blackrock_spire/boss_overlord_wyrmthalak.cpp	gap	creature_script_behavior	153-157 — Overlord Wyrmthalak does not summon a Spirestone Warlord and a Smolderthorn Berserker once below 51% health.
+src/scripts/eastern_kingdoms/burning_steppes/blackrock_spire/boss_shadow_hunter_voshgajin.cpp	gap	creature_world_behavior	Creature 9236 Shadow Hunter Vosh'gajin scripted casts, e.g. line 62 SPELL_CURSEOFBLOOD.
+src/scripts/eastern_kingdoms/burning_steppes/blackrock_spire/boss_the_beast.cpp	gap	creature_world_behavior	Creature 10430 The Beast scripted casts, e.g. line 65 SPELL_SUMMON_FINKLE.
+src/scripts/eastern_kingdoms/burning_steppes/blackrock_spire/boss_urok.cpp	gap	instance_encounter_state	27-190 — Challenge to Urok does not spawn six runes and waves of ogres, summon Urok Doomhowl on the eighth add death, or let players strike a nearby ogre every 30 seconds.
+src/scripts/eastern_kingdoms/burning_steppes/blackrock_spire/boss_warmaster_voone.cpp	gap	creature_world_behavior	Creature 9237 War Master Voone scripted casts, e.g. line 76 SPELL_UNARMED_PASSIVE.
+src/scripts/eastern_kingdoms/burning_steppes/blackrock_spire/instance_blackrock_spire.cpp	gap	instance_encounter_state	923-936 — Using Father Flame while Drakkisath lives does not start the five Rookery waves that lead to Solakar.
+src/scripts/eastern_kingdoms/burning_steppes/blackrock_spire/ubrs_trash.cpp	gap	creature_world_behavior	Creature 9819 Blackhand Veteran scripted casts, e.g. line 68 SPELL_CHARGE_BOUCLIER.
+src/scripts/eastern_kingdoms/burning_steppes/blackwing_lair/blackwing_lair.h	excluded	-	10 TYPE_RAZORGORE — shared declarations and state, no separate registered script.
+src/scripts/eastern_kingdoms/burning_steppes/blackwing_lair/boss_broodlord_lashlayer.cpp	gap	creature_script_behavior	103-106,190 — Broodlord Lashlayer does not cast Knock Away and halve the threat of each target it hits.
+src/scripts/eastern_kingdoms/burning_steppes/blackwing_lair/boss_chromaggus.cpp	gap	creature_script_behavior	318-341 — Chromaggus does not consume all five Brood Afflictions to mutate a player or kill an afflicted pet.
+src/scripts/eastern_kingdoms/burning_steppes/blackwing_lair/boss_ebonroc.cpp	gap	creature_script_behavior	69-78,97-99 — Ebonroc, Firemaw and Flamegor do not cast Wing Buffet and halve each affected player's threat.
+src/scripts/eastern_kingdoms/burning_steppes/blackwing_lair/boss_firemaw.cpp	gap	creature_script_behavior	69-78,97-99 — Ebonroc, Firemaw and Flamegor do not cast Wing Buffet and halve each affected player's threat.
+src/scripts/eastern_kingdoms/burning_steppes/blackwing_lair/boss_flamegor.cpp	gap	creature_script_behavior	69-78,97-99 — Ebonroc, Firemaw and Flamegor do not cast Wing Buffet and halve each affected player's threat.
+src/scripts/eastern_kingdoms/burning_steppes/blackwing_lair/boss_nefarian.cpp	gap	creature_script_behavior	HandleClassCall:181–254 and UpdateAI:348–368 filter by living non-GM class membership and prune absent classes without restarting the timer.
+src/scripts/eastern_kingdoms/burning_steppes/blackwing_lair/boss_razorgore.cpp	gap	creature_script_behavior	141-170 — Killing Razorgore before the egg phase ends does not trigger Explosion on every living player in the map, fail the attempt and respawn him.
+src/scripts/eastern_kingdoms/burning_steppes/blackwing_lair/boss_vaelastrasz.cpp	gap	creature_script_behavior	UpdateAI:346–380 selects separate mana and victim targets for Burning Adrenaline. QuestAccept_vaelastrasz:471–500 reserves the champion and binds players.
+src/scripts/eastern_kingdoms/burning_steppes/blackwing_lair/boss_victor_nefarius.cpp	gap	instance_encounter_state	HandleScepterRun:587–607 fails the five-hour run at expiry. SummonedCreatureJustDied:273–297 checks the champion’s quest on Nefarian’s death.
+src/scripts/eastern_kingdoms/burning_steppes/blackwing_lair/instance_blackwing_lair.cpp	gap	instance_encounter_state	1040-1096 — Blackwing Lair suppression devices do not pulse every five seconds or pause on use for 30–120 seconds before Broodlord Lashlayer dies and a week afterward.
+src/scripts/eastern_kingdoms/burning_steppes/burning_steppes.cpp	gap	creature_script_behavior	142-153,376-388 — Grark Lorkrub's escort does not pause at waypoint 12 and summon two Blackrock Ambushers and two Blackrock Raiders.
+src/scripts/eastern_kingdoms/burning_steppes/molten_core/boss_baron_geddon.cpp	gap	creature_script_behavior	91-104 — Baron Geddon does not interrupt his casts, stop combat movement and cast Armageddon once below 5% health.
+src/scripts/eastern_kingdoms/burning_steppes/molten_core/boss_garr.cpp	gap	creature_script_behavior	88-94,225-242 — A dying Firesworn does not trigger Enrage on a living Garr through spell 19515.
+src/scripts/eastern_kingdoms/burning_steppes/molten_core/boss_gehennas.cpp	gap	creature_script_behavior	82-110 — Gehennas does not run separate Shadow Bolt timers for a random attacker and his current victim.
+src/scripts/eastern_kingdoms/burning_steppes/molten_core/boss_golemagg.cpp	gap	creature_script_behavior	137-147,195 — Golemagg does not schedule Earthquake five seconds after successfully casting Attract Rager below 10% health.
+src/scripts/eastern_kingdoms/burning_steppes/molten_core/boss_lucifron.cpp	gap	creature_script_behavior	73-80 — Lucifron does not repeat Impending Doom every 20 seconds after a successful cast or retry a failed cast after 100 milliseconds.
+src/scripts/eastern_kingdoms/burning_steppes/molten_core/boss_majordomo_executus.cpp	gap	creature_script_behavior	148-181 — Majordomo Executus does not grant Immunity to surviving guards when a guard dies and four or fewer remain.
+src/scripts/eastern_kingdoms/burning_steppes/molten_core/boss_ragnaros.cpp	gap	creature_script_behavior	146,200-207,402-416 — Ragnaros does not submerge after three minutes of combat and summon Sons of Flame.
+src/scripts/eastern_kingdoms/burning_steppes/molten_core/boss_shazzrah.cpp	gap	creature_script_behavior	114-129 — After a successful Gate cast, Shazzrah does not clear threat, teleport to a random attacking player and attack that player.
+src/scripts/eastern_kingdoms/burning_steppes/molten_core/boss_sulfuron_harbinger.cpp	gap	creature_script_behavior	92-110 — Sulfuron Harbinger does not choose a random friendly creature missing Inspire within 45 yards to buff before casting Inspire on himself.
+src/scripts/eastern_kingdoms/burning_steppes/molten_core/instance_molten_core.cpp	gap	instance_encounter_state	718-835 — Dousing the seven Molten Core runes does not unlock Majordomo Executus. Each rune requires its own boss kill, and the last successful use should summon Majordomo once while Ragnaros remains undefeated.
+src/scripts/eastern_kingdoms/burning_steppes/molten_core/molten_core.cpp	gap	creature_script_behavior	57-63,76-84 — The Firewalker lacks its six-second opening Fire Blossom cast and twelve-second repeat after success.
+src/scripts/eastern_kingdoms/burning_steppes/molten_core/molten_core.h	excluded	-	21 TYPE_SULFURON — shared declarations and state, no separate registered script.
+src/scripts/eastern_kingdoms/dun_morogh/dun_morogh.cpp	gap	creature_script_behavior	23-54 — Narm Faulk does not rise from apparent death on the first hit from spell 8593 and reset after two minutes standing.
+src/scripts/eastern_kingdoms/dun_morogh/gnomeregan/boss_thermaplugg.cpp	gap	creature_script_behavior	182-215 — Thermaplugg does not spawn Walking Bombs on individual activated face timers while the nearby bomb count is below the face limit.
+src/scripts/eastern_kingdoms/dun_morogh/gnomeregan/gnomeregan.cpp	gap	creature_script_behavior	780-799,857-890 — Kernobee does not follow the quest taker and award group credit for A Fine Mess after reaching the two exit checkpoints in order.
+src/scripts/eastern_kingdoms/dun_morogh/gnomeregan/gnomeregan.h	excluded	-	13 TYPE_GRUBBIS — shared declarations and state, no separate registered script.
+src/scripts/eastern_kingdoms/dun_morogh/gnomeregan/instance_gnomeregan.cpp	gap	instance_encounter_state	183-213 — In Gnomeregan, ending the Thermaplugg fight in victory or failure does not reopen the final chamber and deactivate all remaining bomb faces.
+src/scripts/eastern_kingdoms/duskwood/duskwood.cpp	gap	map_and_trigger_rules	30–60 — Entering Twilight Grove during The Nightmare’s Corruption (8735) does not summon the Twilight Corrupter if absent or send its personalized whisper.
+src/scripts/eastern_kingdoms/eastern_plaguelands/eastern_plaguelands.cpp	gap	creature_world_behavior	1582-1660,1716-1727 — Speaking to Joseph Redpath while quest 5721 is incomplete does not award credit for creature 10936 and start his reunion with Pamela.
+src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/boss_anubrekhan.cpp	gap	gameobject_interaction	552-585 — The first use of Anub’Rekhan’s door does not trigger his greeting or taunt while alive and disable further interaction.
+src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/boss_faerlina.cpp	gap	creature_world_behavior	86-102,153-165,184-199 — Widow’s Embrace does not remove Faerlina’s Enrage, set a 30-second minimum on the remaining Enrage timer and suppress Poison Bolt Volley while active.
+src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/boss_four_horsemen.cpp	gap	creature_world_behavior	375-390,398,506,609,712 — The Four Horsemen do not repeat their individual Marks every 12 seconds after a successful cast and halve threat on each success.
+src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/boss_gluth.cpp	gap	spell_cast_kinds	379 — Gluth’s Decimate (28375) uses ordinary spell points instead of the target’s current health above 5% of maximum health, floored at zero damage.
+src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/boss_gothik.cpp	gap	creature_world_behavior	515-542 — Gothik does not alternate sides until the gate opens below 30% health, when a side empties or after the fourth successful side switch.
+src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/boss_grobbulus.cpp	gap	creature_world_behavior	151-160 — Grobbulus does not summon a Fallout Slime at each player hit by Slime Spray and put it in combat with the zone.
+src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/boss_heigan.cpp	gap	creature_world_behavior	219-280 — Heigan does not trigger floor eruptions in three of four sections while moving the safe section back and forth across the room.
+src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/boss_kelthuzad.cpp	gap	creature_world_behavior	980-1024 — Shackling a fourth Guardian of Icecrown does not break Shackle Undead on all guardians within 130 yards.
+src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/boss_loatheb.cpp	gap	spell_cast_kinds	515 — Loatheb’s Corrupted Mind (29201) lacks the class check that casts 29194 on priests and druids, 29196 on paladins and 29198 on shamans, skipping other classes.
+src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/boss_maexxna.cpp	gap	creature_world_behavior	234-297,313-347 — Maexxna does not launch up to three eligible players below the top threat slot toward the wall and spawn Web Wraps on them.
+src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/boss_noth.cpp	gap	creature_world_behavior	158-165,184-196 — Noth does not cast Cripple before blinking to a random destination and resetting threat every 30 to 40 seconds during ground combat.
+src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/boss_patchwerk.cpp	gap	creature_world_behavior	128-193 — Patchwerk lacks Hateful Strike targeting that chooses the highest current health among the first four eligible melee players in threat order, using the main tank only as a fallback.
+src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/boss_razuvious.cpp	gap	creature_world_behavior	160-197 — When Instructor Razuvious returns home after a wipe, he does not replace surviving summons with a fresh group of four Deathknight Understudies.
+src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/boss_sapphiron.cpp	gap	creature_world_behavior	212-249,365-444 — Sapphiron does not enter the flight sequence above 10% health that targets distinct players with Icebolt, casts Frost Breath and clears ice blocks on landing.
+src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/boss_thaddius.cpp	gap	creature_world_behavior	929-953 — Thaddius does not repeatedly cast Ball Lightning at his victim when the victim stays out of melee reach.
+src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/instance_naxxramas.cpp	gap	instance_encounter_state	940-953 — Defeating Sapphiron does not start the timed exchange between Kel’Thuzad and the Lich King that opens the inner door after the final line.
+src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/naxxramas.h	excluded	-	11 enum NAXX_ENCOUNTERS_TYPES — shared declarations and state, no separate registered script.
+src/scripts/eastern_kingdoms/eastern_plaguelands/stratholme/boss_baroness_anastari.cpp	gap	creature_script_behavior	116-137,200-221 — Baroness Anastari lacks the possession cycle that makes her untargetable and restores a surviving player’s saved health percentage when health drops below 25% or possession ends.
+src/scripts/eastern_kingdoms/eastern_plaguelands/stratholme/boss_cannon_master_willey.cpp	gap	creature_script_behavior	144-157,183-236 — Cannon Master Willey does not summon three Crimson Riflemen per wave, engage them in combat and despawn nearby riflemen on evade.
+src/scripts/eastern_kingdoms/eastern_plaguelands/stratholme/boss_dathrohan_balnazzar.cpp	gap	creature_script_behavior	144-145,218-245 boss_dathrohan_balnazzarAI (10812) — Below 40% health Dathrohan does not interrupt casting, attempt spell 17288, change to Balnazzar (10813) and wait four seconds before speaking. Reset should restore Dathrohan.
+src/scripts/eastern_kingdoms/eastern_plaguelands/stratholme/boss_magistrate_barthilas.cpp	gap	creature_world_behavior	Creature 10435 Magistrate Barthilas scripted casts, e.g. line 68 SPELL_FURIOUS_ANGER.
+src/scripts/eastern_kingdoms/eastern_plaguelands/stratholme/boss_maleki_the_pallid.cpp	gap	creature_script_behavior	79-94,106-119 — Maleki does not clear his victim’s threat on Ice Tomb and add the saved threat back when the player loses the aura.
+src/scripts/eastern_kingdoms/eastern_plaguelands/stratholme/boss_nerubenkan.cpp	gap	creature_world_behavior	Creature 10437 Nerub'enkan scripted casts, e.g. line 126 SPELL_ENCASINGWEBS.
+src/scripts/eastern_kingdoms/eastern_plaguelands/stratholme/boss_order_of_silver_hand.cpp	excluded	-	JustDied:107-108 grants 17915, but AddSC_boss_order_of_silver_hand:148 has no call in ScriptLoader.cpp:367-375 or elsewhere. Offline creature_template has neither entries 17910-17914 nor the script binding.
+src/scripts/eastern_kingdoms/eastern_plaguelands/stratholme/boss_postmaster_malown.cpp	gap	creature_world_behavior	Creature 11143 Postmaster Malown scripted casts, e.g. line 88 SPELL_WAILINGDEAD.
+src/scripts/eastern_kingdoms/eastern_plaguelands/stratholme/boss_ramstein_the_gorger.cpp	gap	creature_world_behavior	Creature 10439 Ramstein the Gorger scripted casts, e.g. line 78 SPELL_TRAMPLE.
+src/scripts/eastern_kingdoms/eastern_plaguelands/stratholme/boss_timmy_the_cruel.cpp	gap	creature_world_behavior	Creature 10808 Timmy the Cruel scripted casts, e.g. line 57 SPELL_RAVENOUSCLAW.
+src/scripts/eastern_kingdoms/eastern_plaguelands/stratholme/instance_stratholme.cpp	gap	instance_encounter_state	525-553 — Defeating Baron Rivendare during the rescue window does not clear the Ultimatum auras or award Ysida credit to each player in the Instance with Dead Man’s Plea incomplete.
+src/scripts/eastern_kingdoms/eastern_plaguelands/stratholme/stratholme.cpp	gap	creature_script_behavior	115-158 — Hitting a Restless Soul with Egan’s Blaster during quest 5282 does not award delayed kill credit to the first eligible caster and release a Freed Soul that follows them.
+src/scripts/eastern_kingdoms/eastern_plaguelands/stratholme/stratholme.h	excluded	-	6 TYPE_BARON_RUN — shared declarations and state, no separate registered script.
+src/scripts/eastern_kingdoms/elwynn_forest/elwynn_forest.cpp	gap	creature_script_behavior	45-76 — Spell 8593 does not bring Henze Faulk out of his apparent death for two minutes before he resets.
+src/scripts/eastern_kingdoms/hillsbrad_foothills/hillsbrad_foothills.cpp	gap	quest_reward	13-52 — Turning in quest 553 at Helcular’s Grave does not summon Helcular’s Remains when the grave has no active summon.
+src/scripts/eastern_kingdoms/hinterlands/hinterlands.cpp	gap	creature_script_behavior	145-160,207-220 — Accepting quest 2742 does not open Rin’ji’s cage and start the escort with ambushes at waypoints 7 and 13 and group credit at waypoint 17.
+src/scripts/eastern_kingdoms/loch_modan/loch_modan.cpp	gap	creature_script_behavior	70-81,95-114 — Accepting quest 309 does not start Miran’s escort with two Dark Iron Raiders at waypoint 19 and group credit at waypoint 23.
+src/scripts/eastern_kingdoms/searing_gorge/searing_gorge.cpp	gap	creature_script_behavior	198-219 — Accepting quest 3566 from the Dying Archaeologist does not start the nearby idle Obsidion event and register the player and group.
+src/scripts/eastern_kingdoms/silverpine_forest/shadowfang_keep/instance_shadowfang_keep.cpp	gap	spell_cast_kinds	354 — Haunting Phantoms (16336) and Haunting Spirits (7057) lack the 5% summon roll every five seconds. Phantoms chooses equally between 16334 and 16335, while Spirits casts 7067.
+src/scripts/eastern_kingdoms/silverpine_forest/silverpine_forest.cpp	gap	creature_script_behavior	108-115,164-173 — Accepting quest 435 does not start Deathstalker Erland’s escort and award group credit at waypoint 13.
+src/scripts/eastern_kingdoms/stormwind_city/quest_stormwind_rendezvous.cpp	gap	creature_script_behavior	897-937,958-1003 — Squire Rowe lacks the quest-gated readiness option that launches a flare and summons mounted Windsor for the requesting player.
+src/scripts/eastern_kingdoms/stormwind_city/quest_stormwind_rendezvous.h	excluded	-	87 NPC_REGINALD_WINDSOR — shared declarations and state, no separate registered script.
+src/scripts/eastern_kingdoms/stormwind_city/stormwind_city.cpp	gap	creature_script_behavior	66-95 — Bartleby does not start the quest 1640 duel and yield to a hit that would leave him below 15% health, sparing him and crediting the attacking player.
+src/scripts/eastern_kingdoms/stranglethorn_vale/stranglethorn_vale.cpp	gap	creature_script_behavior	51-81 — Yenniku’s Release (3607) during quest 592 does not stop combat, clear threat and switch Yenniku to faction 83 for one minute.
+src/scripts/eastern_kingdoms/stranglethorn_vale/zulgurub/boss_arlokk.cpp	gap	creature_script_behavior	172-196,229-250,301-307 — Arlokk does not transfer her mark between players and summon pairs of Zulian Prowlers to attack the marked player.
+src/scripts/eastern_kingdoms/stranglethorn_vale/zulgurub/boss_gahzranka.cpp	gap	creature_world_behavior	Creature 15114 Gahz'ranka scripted casts, e.g. line 119 SPELL_FROSTBREATH.
+src/scripts/eastern_kingdoms/stranglethorn_vale/zulgurub/boss_hakkar.cpp	gap	creature_script_behavior	227-285 — Hakkar lacks the five timed Aspect casts that each stop when the corresponding high priest encounter is complete.
+src/scripts/eastern_kingdoms/stranglethorn_vale/zulgurub/boss_jeklik.cpp	gap	creature_script_behavior	519-527 — Gurubashi Bat Riders lack the one-time fear immunity and explosion sequence below 40% health.
+src/scripts/eastern_kingdoms/stranglethorn_vale/zulgurub/boss_jindo.cpp	gap	creature_script_behavior	387-414 — Jin’do’s Brain Wash Totem does not check for a second attacker on Jin’do’s threat list and select from that list while excluding Hexed and already controlled players.
+src/scripts/eastern_kingdoms/stranglethorn_vale/zulgurub/boss_mandokir.cpp	gap	creature_script_behavior	199-207,665-671 — Bloodlord Mandokir does not gain a level and queue the victim for revival when he or his nearby fighting raptor Ohgan kills a player.
+src/scripts/eastern_kingdoms/stranglethorn_vale/zulgurub/boss_marli.cpp	gap	creature_script_behavior	131-150 — Mar’li does not activate up to four eggs on the opening pull and summon a spider at each egg.
+src/scripts/eastern_kingdoms/stranglethorn_vale/zulgurub/boss_renataki.cpp	gap	creature_script_behavior	87-119 — Renataki does not periodically vanish and emerge with Ambush against a random attacker.
+src/scripts/eastern_kingdoms/stranglethorn_vale/zulgurub/boss_venoxis.cpp	gap	creature_script_behavior	184-195,243-278 — Venoxis does not reset threat and switch to snake form below half health, with poison attacks and serpent summons.
+src/scripts/eastern_kingdoms/stranglethorn_vale/zulgurub/instance_zulgurub.cpp	gap	instance_encounter_state	UpdateHakkarPowerStacks:46–84 reconciles aura 24692 with the number of unfinished high priest encounters.
+src/scripts/eastern_kingdoms/stranglethorn_vale/zulgurub/zulgurub.h	excluded	-	16 NPC_LORKHAN — shared declarations and state, no separate registered script.
+src/scripts/eastern_kingdoms/stranglethorn_vale/zulgurub/zulgurub_trash.cpp	gap	creature_script_behavior	148-152 — Gurubashi Berserkers lack their one-time Enrage below half health.
+src/scripts/eastern_kingdoms/swamp_of_sorrows/sunken_temple/instance_sunken_temple.cpp	gap	instance_encounter_state	375-406 — Defeating the last protector in the Sunken Temple does not open the barrier or remove player immunity from Jammalan and Ogom.
+src/scripts/eastern_kingdoms/swamp_of_sorrows/sunken_temple/sunken_temple.cpp	gap	creature_script_behavior	57-138 — In Sunken Temple, Malfurion (15362) lacks the timed appearance and speech sequence that withholds gossip and quests until he finishes speaking.
+src/scripts/eastern_kingdoms/swamp_of_sorrows/sunken_temple/sunken_temple.h	excluded	-	29 TYPE_ATALARION_OBSOLET — shared declarations and state, no separate registered script.
+src/scripts/eastern_kingdoms/swamp_of_sorrows/swamp_of_sorrows.cpp	gap	creature_script_behavior	97-151 — The escorts for Galen Goodward (1393), Therylune (945) and Dalinda Malem (1440) do not grant group credit at waypoints 20, 17 and 18 respectively.
+src/scripts/eastern_kingdoms/tirisfal_glades/scarlet_monastery/boss_arcanist_doan.cpp	gap	creature_script_behavior	65-116 — Arcanist Doan (6487) lacks the one-time Arcane Bubble at or below half health followed by Detonation and a pause in normal attacks while shielded.
+src/scripts/eastern_kingdoms/tirisfal_glades/scarlet_monastery/boss_herod.cpp	gap	creature_script_behavior	259-365 — Scarlet Trainees (6575) lack the staggered approach along two routes that converge in Herod’s room.
+src/scripts/eastern_kingdoms/tirisfal_glades/scarlet_monastery/boss_high_inquisitor_fairbanks.cpp	gap	creature_world_behavior	Creature 4542 High Inquisitor Fairbanks scripted casts, e.g. line 69 28443.
+src/scripts/eastern_kingdoms/tirisfal_glades/scarlet_monastery/boss_houndmaster_loksey.cpp	gap	creature_world_behavior	Creature 3974 Houndmaster Loksey scripted casts, e.g. line 50 SPELL_SUMMONSCARLETHOUND.
+src/scripts/eastern_kingdoms/tirisfal_glades/scarlet_monastery/boss_interrogator_vishas.cpp	gap	creature_world_behavior	Creature 3983 Interrogator Vishas scripted casts, e.g. line 100 SPELL_SHADOWWORDPAIN.
+src/scripts/eastern_kingdoms/tirisfal_glades/scarlet_monastery/instance_scarlet_monastery.cpp	gap	map_and_trigger_rules	508–525 — Entering the Scarlet Monastery cathedral with the Ashbringer aura does not start the Ashbringer event or prompt Mograine to address the player.
+src/scripts/eastern_kingdoms/tirisfal_glades/scarlet_monastery/scarlet_monastery.h	excluded	-	12 TYPE_MOGRAINE_AND_WHITE_EVENT — shared declarations and state, no separate registered script.
+src/scripts/eastern_kingdoms/uldaman/boss_archaedas.cpp	gap	creature_world_behavior	Earthen Guardian 7076, mob_archaedas_minionsAI::UpdateAI:327–342 casts Stone Dwarf Awaken during the encounter.
+src/scripts/eastern_kingdoms/uldaman/boss_ironaya.cpp	gap	creature_world_behavior	Creature 7228 Ironaya scripted casts, e.g. line 80 SPELL_KNOCKAWAY.
+src/scripts/eastern_kingdoms/uldaman/instance_uldaman.cpp	gap	instance_encounter_state	367-384,460-488 — Defeating Archaedas in Uldaman does not reopen the entrance, open the Ancient Vault and summon Ancient Treasure. A wipe should reopen only the entrance.
+src/scripts/eastern_kingdoms/uldaman/uldaman.cpp	gap	gameobject_interaction	35-52 — Using the Uldaman Keystone does not record the player as Ironaya's first target and start the seal door sequence.
+src/scripts/eastern_kingdoms/uldaman/uldaman.h	excluded	-	26 ULDAMAN_ENCOUNTER_IRONAYA_DOOR — shared declarations and state, no separate registered script.
+src/scripts/eastern_kingdoms/undercity/undercity.cpp	gap	creature_script_behavior	70-136 — Sylvanas (10181) lacks the Fade sequence that follows her victim at 30 yards, resets her shot timers and pauses combat updates for five seconds.
+src/scripts/eastern_kingdoms/western_plaguelands/scholomance/boss_doctor_theolen_krastinov.cpp	gap	creature_world_behavior	Creature 11261 Doctor Theolen Krastinov scripted casts, e.g. line 68 SPELL_REND.
+src/scripts/eastern_kingdoms/western_plaguelands/scholomance/boss_illucia_barov.cpp	gap	creature_world_behavior	Creature 10502 Lady Illucia Barov scripted casts, e.g. line 66 SPELL_CURSEOFAGONY.
+src/scripts/eastern_kingdoms/western_plaguelands/scholomance/boss_instructor_malicia.cpp	gap	creature_world_behavior	Creature 10505 Instructor Malicia scripted casts, e.g. line 73 SPELL_CALLOFGRAVES.
+src/scripts/eastern_kingdoms/western_plaguelands/scholomance/boss_jandice_barov.cpp	gap	creature_script_behavior	UpdateAI:145–169 hides Jandice, reduces threat and summons illusions. DamageTaken and JustDied:89–110 clear them, with a patch-gated journal on death.
+src/scripts/eastern_kingdoms/western_plaguelands/scholomance/boss_lord_alexei_barov.cpp	gap	creature_world_behavior	Creature 10504 Lord Alexei Barov scripted casts, e.g. line 64 SPELL_IMMOLATE.
+src/scripts/eastern_kingdoms/western_plaguelands/scholomance/boss_lorekeeper_polkelt.cpp	gap	creature_world_behavior	Creature 10901 Lorekeeper Polkelt scripted casts, e.g. line 53 SPELL_DARKPLAGUE_AURA.
+src/scripts/eastern_kingdoms/western_plaguelands/scholomance/boss_ras_frostwhisper.cpp	gap	creature_world_behavior	Creature 10508 Ras Frostwhisper scripted casts, e.g. line 56 SPELL_ICEARMOR.
+src/scripts/eastern_kingdoms/western_plaguelands/scholomance/boss_the_ravenian.cpp	gap	creature_world_behavior	Creature 10507 The Ravenian scripted casts, e.g. line 68 SPELL_TRAMPLE.
+src/scripts/eastern_kingdoms/western_plaguelands/scholomance/boss_vectus.cpp	gap	creature_script_behavior	247-290 — Attacking a Scholomance Student (10475) does not turn nearby students, Marduk and Vectus hostile or unlink the bosses when the last student dies transformed.
+src/scripts/eastern_kingdoms/western_plaguelands/scholomance/instance_scholomance.cpp	gap	instance_encounter_state	117-122 — Completing all six required Scholomance encounters does not summon Darkmaster Gandling. Loading a run with those six complete and Gandling still unstarted also misses the summon.
+src/scripts/eastern_kingdoms/western_plaguelands/scholomance/scholo_trash.cpp	gap	creature_world_behavior	Creature 10480 Unstable Corpse scripted casts, e.g. line 30 SPELL_DARK_PLAGUE_AURA.
+src/scripts/eastern_kingdoms/western_plaguelands/scholomance/scholomance.h	excluded	-	10 GO_GATE_KIRTONOS — shared declarations and state, no separate registered script.
+src/scripts/eastern_kingdoms/western_plaguelands/western_plaguelands.cpp	gap	creature_script_behavior	19-85 — The Scourge Cauldron (11152) does not summon the farm-specific lord on sight of an eligible quester and then die with a minimum ten-minute respawn delay.
+src/scripts/eastern_kingdoms/westfall/deadmines/boss_mr_smite.cpp	gap	creature_script_behavior	140-206,239-293 — Mr. Smite (646) lacks the combat pauses after Stomp below 66% and 33% health to visit chest 144111, change equipment and resume attacking the highest-threat target.
+src/scripts/eastern_kingdoms/westfall/deadmines/deadmines.cpp	gap	gameobject_interaction	39-51 — Using the Defias Cannon does not start the one-time breach of the Iron Clad Door and its three-second follow-up timer.
+src/scripts/eastern_kingdoms/westfall/deadmines/deadmines.h	excluded	-	12 TYPE_DEFIAS_ENDDOOR — shared declarations and state, no separate registered script.
+src/scripts/eastern_kingdoms/westfall/deadmines/instance_deadmines.cpp	gap	instance_encounter_state	85-125,185-247 — The Deadmines patrols do not stay hidden and neutral until 60 seconds after Rhahk’Zor dies and 30 seconds after Gilnid dies, respectively.
+src/scripts/eastern_kingdoms/westfall/westfall.cpp	gap	creature_script_behavior	83-128 — Daphne Stilwell’s escort for quest 1651 lacks the waves of three, four and five Defias Raiders followed by group credit at waypoint 17.
+src/scripts/eastern_kingdoms/wetlands/wetlands.cpp	gap	creature_script_behavior	310-342,380-410 — During quest 1249, Tapoke (4962) does not surrender on a hit below 20% health or damage exceeding remaining health, stop fighting and grant group credit after dialogue.
+src/scripts/kalimdor/ashenvale/ashenvale.cpp	gap	creature_script_behavior	npc_ruul_snowhoofAI escort ambushes at 13 and 19, group credit at 25
+src/scripts/kalimdor/ashenvale/blackfathom_deeps/blackfathom_deeps.h	excluded	-	DEF_BFD_H encounter constants used by instance
+src/scripts/kalimdor/ashenvale/blackfathom_deeps/instance_blackfathom_deeps.cpp	gap	instance_encounter_state	instance_blackfathom_deeps SetData gates door on Kelris and shrine waves
+src/scripts/kalimdor/azshara/azshara.cpp	gap	creature_script_behavior	mob_mawsAI damage refreshes combat timeout
+src/scripts/kalimdor/darkshore/darkshore.cpp	gap	creature_script_behavior	npc_prospector_remtravelAI ambushes and waypoint 48 credit
+src/scripts/kalimdor/desolace/desolace.cpp	gap	creature_script_behavior	npc_melizza_brimbuzzleAI ambushes and paused dialogue for group credit
+src/scripts/kalimdor/desolace/maraudon/boss_celebras_the_cursed.cpp	gap	creature_world_behavior	celebrasSpiritAI quest 7046 escort and tome ritual
+src/scripts/kalimdor/desolace/maraudon/boss_landslide.cpp	gap	creature_world_behavior	boss_landslideAI Knock Away cast at line 56 within missing cast category
+src/scripts/kalimdor/desolace/maraudon/boss_noxxion.cpp	gap	creature_world_behavior	boss_noxxionAI 15-second unselectable phase and five summons
+src/scripts/kalimdor/desolace/maraudon/instance_maraudon.cpp	gap	instance_encounter_state	instance_maraudon SetData reveals redeemed Celebras
+src/scripts/kalimdor/desolace/maraudon/maraudon.h	excluded	-	MARAUDON_H encounter identifiers
+src/scripts/kalimdor/durotar/durotar.cpp	gap	creature_world_behavior	LazyPeonAI spell 19938 wake, kill credit and lumber work
+src/scripts/kalimdor/dustwallow_marsh/dustwallow_marsh.cpp	gap	creature_world_behavior	npc_stinky_ignatzAI waypoint 24 group credit
+src/scripts/kalimdor/dustwallow_marsh/onyxias_lair/boss_onyxia.cpp	gap	creature_world_behavior	boss_onyxiaAI PhaseTransition flight and landing threat reset
+src/scripts/kalimdor/dustwallow_marsh/onyxias_lair/instance_onyxia_lair.cpp	gap	instance_encounter_state	OnObjectCreate whelp spawner 176510 casts Summon Whelp
+src/scripts/kalimdor/dustwallow_marsh/onyxias_lair/instance_onyxia_lair.h	excluded	-	DATA_ONYXIA_EVENT constant only
+src/scripts/kalimdor/felwood/felwood.cpp	gap	creature_world_behavior	npc_captured_arkonarinAI armed form and escort summons
+src/scripts/kalimdor/feralas/dire_maul/boss_gordok_king.cpp	gap	creature_world_behavior	boss_king_gordokAI timed Cho’Rush combat linkage
+src/scripts/kalimdor/feralas/dire_maul/boss_immol_thar.cpp	gap	instance_encounter_state	boss_immol_tharAI JustDied makes Tortheldrin attackable
+src/scripts/kalimdor/feralas/dire_maul/boss_tendris_warpwood.cpp	gap	creature_world_behavior	boss_tendris_warpwoodAI JustDied summons spirit at killer
+src/scripts/kalimdor/feralas/dire_maul/boss_zevrim.cpp	gap	creature_world_behavior	boss_zevrimAI Sacrifice cast at line 58 within missing cast category
+src/scripts/kalimdor/feralas/dire_maul/dire_maul.h	excluded	-	instance_dire_maul declarations and encounter identifiers
+src/scripts/kalimdor/feralas/dire_maul/dreadsteed_ritual.cpp	gap	gameobject_interaction	go_pedestal_of_immol_tharAI ritual object reactivation and aura refresh
+src/scripts/kalimdor/feralas/dire_maul/instance_dire_maul.cpp	gap	instance_encounter_state	OnPlayerEnter key destruction and OnPlayerLeave aura cleanup
+src/scripts/kalimdor/feralas/feralas.cpp	gap	creature_world_behavior	npc_shay_leafrunnerAI quest 2845 wandering follow
+src/scripts/kalimdor/moonglade/boss_omen.cpp	gap	creature_world_behavior	boss_omenAI OnFireworkLaunch twenty-launch threshold and death cooldown
+src/scripts/kalimdor/moonglade/boss_omen.h	excluded	-	OmenDataStruct state declaration used by boss_omen
+src/scripts/kalimdor/moonglade/moonglade.cpp	gap	creature_world_behavior	npc_keeper_remulosAI nightmare waves in quest 8736
+src/scripts/kalimdor/mulgore/mulgore.cpp	gap	creature_world_behavior	plainVisionAI UpdateEscortAI automatically starts walking
+src/scripts/kalimdor/silithus/ruins_of_ahnqiraj/boss_ayamiss.cpp	gap	creature_world_behavior	boss_ayamissAI paralysis and larva summon
+src/scripts/kalimdor/silithus/ruins_of_ahnqiraj/boss_buru.cpp	gap	creature_world_behavior	mob_buru_eggAI damage engages Buru
+src/scripts/kalimdor/silithus/ruins_of_ahnqiraj/boss_kurinnaxx.cpp	gap	creature_world_behavior	KurinnaxxSandTrap and boss trap recast timer
+src/scripts/kalimdor/silithus/ruins_of_ahnqiraj/boss_moam.cpp	gap	creature_world_behavior	boss_moamAI Mana Fiends and Stone Form
+src/scripts/kalimdor/silithus/ruins_of_ahnqiraj/boss_ossirian.cpp	gap	creature_world_behavior	boss_ossirianAI weakness removes Strength
+src/scripts/kalimdor/silithus/ruins_of_ahnqiraj/instance_ruins_of_ahnqiraj.cpp	gap	reputation_gain	GiveRepAfterRajaxxDeath surviving helper rewards and group eligibility
+src/scripts/kalimdor/silithus/ruins_of_ahnqiraj/ruins_of_ahnqiraj.cpp	gap	creature_world_behavior	mob_anubisath_guardianAI randomized reflection
+src/scripts/kalimdor/silithus/ruins_of_ahnqiraj/ruins_of_ahnqiraj.h	excluded	-	instance_ruins_of_ahnqiraj declarations and respawn constants
+src/scripts/kalimdor/silithus/silithus.cpp	gap	creature_world_behavior	npc_colossusAI evade cleanup
+src/scripts/kalimdor/silithus/temple_of_ahnqiraj/boss_bug_trio.cpp	gap	instance_encounter_state	boss_bug_trioAI LeashEncounter resets all three members
+src/scripts/kalimdor/silithus/temple_of_ahnqiraj/boss_cthun.cpp	gap	instance_encounter_state	UpdateStomachGrab delayed teleport and acid application
+src/scripts/kalimdor/silithus/temple_of_ahnqiraj/boss_fankriss.cpp	gap	creature_world_behavior	creature_vekniss_hatchlingAI delayed engagement
+src/scripts/kalimdor/silithus/temple_of_ahnqiraj/boss_huhuran.cpp	gap	instance_encounter_state	boss_huhuranAI JustDied opens Twins entrance
+src/scripts/kalimdor/silithus/temple_of_ahnqiraj/boss_ouro.cpp	gap	creature_world_behavior	boss_ouroAI submerge and mound summons
+src/scripts/kalimdor/silithus/temple_of_ahnqiraj/boss_sartura.cpp	gap	creature_world_behavior	boss_sarturaAI AssignRandomThreat during Whirlwind
+src/scripts/kalimdor/silithus/temple_of_ahnqiraj/boss_skeram.cpp	gap	instance_encounter_state	boss_skeramAI JustDied opens gate and suppresses later spawns
+src/scripts/kalimdor/silithus/temple_of_ahnqiraj/boss_twinemperors.cpp	gap	creature_world_behavior	boss_twinemperorsAI linked fractional damage and healing
+src/scripts/kalimdor/silithus/temple_of_ahnqiraj/boss_viscidus.cpp	gap	creature_world_behavior	boss_viscidusAI Frost hit counter thresholds
+src/scripts/kalimdor/silithus/temple_of_ahnqiraj/instance_temple_of_ahnqiraj.cpp	gap	instance_encounter_state	OnCreatureRespawn removes trash after Skeram, UpdateStomachOfCthun refreshes acid
+src/scripts/kalimdor/silithus/temple_of_ahnqiraj/mob_anubisath_sentinel.cpp	gap	creature_world_behavior	aqsentinelAI dying member transfers abilities
+src/scripts/kalimdor/silithus/temple_of_ahnqiraj/temple_of_ahnqiraj.h	excluded	-	StomachTimers declares acid interval used by instance implementation
+src/scripts/kalimdor/stonetalon_mountains/stonetalon_mountains.cpp	gap	creature_world_behavior	npc_piznikAI three-wave defense
+src/scripts/kalimdor/tanaris/tanaris.cpp	gap	creature_world_behavior	QuestRewarded_npc_yehkinya quest 8181 departure
+src/scripts/kalimdor/tanaris/zulfarrak/instance_zulfarrak.cpp	gap	instance_encounter_state	instance_zulfarrak death-gated pyramid waves
+src/scripts/kalimdor/tanaris/zulfarrak/zulfarrak.cpp	gap	creature_world_behavior	ward_zumrahAI repeating skeleton summon
+src/scripts/kalimdor/tanaris/zulfarrak/zulfarrak.h	excluded	-	zfPyramidPhases enum only
+src/scripts/kalimdor/the_barrens/razorfen_downs/instance_razorfen_downs.cpp	gap	instance_encounter_state	instance_razorfen_downs SetData gong lock and wave thresholds
+src/scripts/kalimdor/the_barrens/razorfen_downs/razorfen_downs.cpp	gap	creature_world_behavior	npc_belnistraszAI idol shutdown and group credit
+src/scripts/kalimdor/the_barrens/razorfen_downs/razorfen_downs.h	excluded	-	eData and eGameObject identifiers
+src/scripts/kalimdor/the_barrens/razorfen_kraul/instance_razorfen_kraul.cpp	gap	instance_encounter_state	instance_razorfen_kraul last Ward Keeper opens ward
+src/scripts/kalimdor/the_barrens/razorfen_kraul/razorfen_kraul.cpp	gap	creature_world_behavior	npc_willix_the_importerAI ambushes and questgiver restoration
+src/scripts/kalimdor/the_barrens/razorfen_kraul/razorfen_kraul.h	excluded	-	instance_razorfen_kraul declarations
+src/scripts/kalimdor/the_barrens/the_barrens.cpp	gap	creature_world_behavior	npc_giltharesAI waypoint 53 group credit
+src/scripts/kalimdor/the_barrens/wailing_caverns/def_wailing_caverns.h	excluded	-	DEF_WAILING_CAVERNS_H encounter constants
+src/scripts/kalimdor/the_barrens/wailing_caverns/instance_wailing_caverns.cpp	gap	instance_encounter_state	SetData TYPE_MUTANUS cleanup preserves loot-bearing corpses
+src/scripts/kalimdor/the_barrens/wailing_caverns/wailing_caverns.cpp	gap	creature_world_behavior	npc_disciple_of_naralexAI ritual summons Mutanus
+src/scripts/kalimdor/thousand_needles/thousand_needles.cpp	gap	creature_world_behavior	npc_lakota_windsongAI escort ambushes and waypoint 45 credit
+src/scripts/kalimdor/ungoro_crater/ungoro_crater.cpp	gap	creature_world_behavior	npc_ame01AI quest 4245 waypoint 37 credit
+src/scripts/kalimdor/winterspring/winterspring.cpp	gap	creature_script_behavior	npc_artoriusAI Serpent Sting triggers Stinging Trauma
+src/scripts/spells/spell_druid.cpp	gap	combo_points	DruidFerociousBiteScript residual energy damage and drain
+src/scripts/spells/spell_hunter.cpp	gap	spell_cooldowns	HunterReadinessScript cooldown reset
+src/scripts/spells/spell_item.cpp	gap	spell_cast_kinds	HeavyArmorKitScript item level refusal
+src/scripts/spells/spell_mage.cpp	gap	spell_cooldowns	MageColdSnapScript Frost cooldown reset
+src/scripts/spells/spell_paladin.cpp	gap	spell_cast_kinds	PaladinHammerOfWrathScript direct damage bonus
+src/scripts/spells/spell_priest.cpp	gap	spell_cast_kinds	PriestTouchOfWeaknessScript retaliation trigger
+src/scripts/spells/spell_rogue.cpp	handled	combo_points	RogueEviscerateScript 3% attack power per combo point in module/src/combo.rs attack_power_pct and effect_points
+src/scripts/spells/spell_shaman.cpp	gap	spell_cast_kinds	ShamanFlametongueProcDummyScript weapon speed scaling
+src/scripts/spells/spell_special.cpp	gap	silithyst_competition	SilithystAuraScript faction flag and speed limit
+src/scripts/spells/spell_warlock.cpp	gap	cast_and_interrupt	WarlockRitualOfSummoningScript selected player validation
+src/scripts/spells/spell_warrior.cpp	gap	spell_cast_kinds	WarriorIntimidatingShoutScript secondary target exclusion
+src/scripts/world/areatrigger_scripts.cpp	gap	map_and_trigger_rules	at_ravenholdt quest 6681 credit
+src/scripts/world/dragons_of_nightmare/boss_dragon_of_nightmare.cpp	gap	creature_world_behavior	boss_dragon_of_nightmareAI unreachable victim summon timer
+src/scripts/world/dragons_of_nightmare/boss_dragon_of_nightmare.h	excluded	-	boss_dragon_of_nightmareAI subclass declarations and spell constants
+src/scripts/world/dragons_of_nightmare/boss_emeriss.cpp	gap	creature_world_behavior	boss_emerissAI DoSpecialAbility Corruption casts
+src/scripts/world/dragons_of_nightmare/boss_lethon.cpp	gap	creature_world_behavior	boss_lethonAI SpellHitTarget copies player appearance to shade
+src/scripts/world/dragons_of_nightmare/boss_taerar.cpp	gap	creature_world_behavior	boss_taerarAI third shade death and timeout release banishment
+src/scripts/world/dragons_of_nightmare/boss_ysondre.cpp	gap	creature_world_behavior	boss_ysondreAI DoSpecialAbility scales spirit count by threat list
+src/scripts/world/elemental_invasions.cpp	gap	gameobject_world	elemental_invasion_riftAI zone-dependent replenishment
+src/scripts/world/fireworks_show.cpp	gap	gameobject_world	go_cheer_speakerAI timed cheer and launch
+src/scripts/world/go_scripts.cpp	gap	gameobject_interaction	GOHello_go_field_repair_bot_74A engineering plan cast
+src/scripts/world/love_is_in_the_air.h	excluded	-	LoveIsInTheAirSpells identifiers
+src/scripts/world/midsummer.h	excluded	-	MidsummerSpells and MidsummerNPC identifiers
+src/scripts/world/npc_j_eevee.cpp	gap	creature_script_behavior	npc_j_eevee map-specific casts and credit
+src/scripts/world/npc_j_eevee.h	excluded	-	npc_j_eevee_dreadsteedAI and Scholomance declarations
+src/scripts/world/npcs_special.cpp	gap	creature_script_behavior	npc_chicken_cluckAI timed friendly questgiver window
+src/scripts/world/scourge_invasion.cpp	gap	creature_script_behavior	NecropolisAI proxy message communication recovery
+src/scripts/world/scourge_invasion.h	excluded	-	ScourgeInvasionNPCEvents and related identifiers
+src/scripts/world/totems.cpp	gap	creature_script_behavior	TotemGlebeAI SpellHit clears incoming and grounding auras
+src/scripts/world/world_event_wareffort.cpp	gap	gossip_menu	GossipHello_npc_AQwar_collector stock update, text and bow
+src/scripts/world/world_event_wareffort.h	excluded	-	WarEffortGameEvents and objective data declarations
+src/shared/ArgparserForServer.cpp	excluded	-	ArgparserForServer.cpp — configuration plumbing, values interpreted by consumers
+src/shared/ArgparserForServer.h	excluded	-	ArgparserForServer.h — configuration plumbing, values interpreted by consumers
+src/shared/Auth/AuthCrypt.cpp	excluded	-	AuthCrypt.cpp — authentication, patch transport or security support outside gameplay scope
+src/shared/Auth/AuthCrypt.h	excluded	-	AuthCrypt.h — authentication, patch transport or security support outside gameplay scope
+src/shared/ByteBuffer.cpp	excluded	-	ByteBuffer.cpp — generic byte serialization or compression
+src/shared/ByteBuffer.h	excluded	-	ByteBuffer.h — generic byte serialization or compression
+src/shared/CMakeLists.txt	excluded	-	CMakeLists.txt — build, packaging or process wrapper
+src/shared/Common.cpp	unresolved	-	GetDbcLocaleFromDbLocale falls back to enUS for ruRU. No equivalent translated DBC consumer verified.
+src/shared/Common.h	unresolved	-	LocaleConstant and DBLocaleConstant use distinct indices. Consumer-specific translation remains unclear.
+src/shared/Compression/ZLib.cpp	excluded	-	ZLib.cpp — generic byte serialization or compression
+src/shared/Compression/ZLib.h	excluded	-	ZLib.h — generic byte serialization or compression
+src/shared/Config/Config.cpp	excluded	-	Config.cpp — configuration plumbing, values interpreted by consumers
+src/shared/Config/Config.h	excluded	-	Config.h — configuration plumbing, values interpreted by consumers
+src/shared/Config/ConfigEnv.h	excluded	-	ConfigEnv.h — configuration plumbing, values interpreted by consumers
+src/shared/Crypto/Authentication/SRP6.cpp	excluded	-	SRP6.cpp — authentication, patch transport or security support outside gameplay scope
+src/shared/Crypto/Authentication/SRP6.h	excluded	-	SRP6.h — authentication, patch transport or security support outside gameplay scope
+src/shared/Crypto/BigNumber.cpp	excluded	-	BigNumber.cpp — authentication, patch transport or security support outside gameplay scope
+src/shared/Crypto/BigNumber.h	excluded	-	BigNumber.h — authentication, patch transport or security support outside gameplay scope
+src/shared/Crypto/CryptoUtils.cpp	excluded	-	CryptoUtils.cpp — authentication, patch transport or security support outside gameplay scope
+src/shared/Crypto/CryptoUtils.h	excluded	-	CryptoUtils.h — authentication, patch transport or security support outside gameplay scope
+src/shared/Crypto/Encoding/Base32.cpp	excluded	-	Base32.cpp — authentication, patch transport or security support outside gameplay scope
+src/shared/Crypto/Encoding/Base32.h	excluded	-	Base32.h — authentication, patch transport or security support outside gameplay scope
+src/shared/Crypto/Encryption/RC4.cpp	excluded	-	RC4.cpp — authentication, patch transport or security support outside gameplay scope
+src/shared/Crypto/Encryption/RC4.h	excluded	-	RC4.h — authentication, patch transport or security support outside gameplay scope
+src/shared/Crypto/Hash/HMACSHA1.cpp	excluded	-	HMACSHA1.cpp — authentication, patch transport or security support outside gameplay scope
+src/shared/Crypto/Hash/HMACSHA1.h	excluded	-	HMACSHA1.h — authentication, patch transport or security support outside gameplay scope
+src/shared/Crypto/Hash/MD5.cpp	excluded	-	MD5.cpp — authentication, patch transport or security support outside gameplay scope
+src/shared/Crypto/Hash/MD5.h	excluded	-	MD5.h — authentication, patch transport or security support outside gameplay scope
+src/shared/Crypto/Hash/SHA1.cpp	excluded	-	SHA1.cpp — authentication, patch transport or security support outside gameplay scope
+src/shared/Crypto/Hash/SHA1.h	excluded	-	SHA1.h — authentication, patch transport or security support outside gameplay scope
+src/shared/Crypto/InitializeCrypto.cpp	excluded	-	InitializeCrypto.cpp — authentication, patch transport or security support outside gameplay scope
+src/shared/Crypto/InitializeCrypto.h	excluded	-	InitializeCrypto.h — authentication, patch transport or security support outside gameplay scope
+src/shared/Database/DBCFileLoader.cpp	unresolved	-	AutoProduceStrings fills only absent or empty slots. No matched Core locale overlay and affected reply established.
+src/shared/Database/DBCFileLoader.h	unresolved	-	AutoProduceStrings declares the string overlay used by DBCStorage. No specific gameplay discrepancy verified.
+src/shared/Database/DBCStore.h	unresolved	-	LoadStringsFrom overlays another locale on loaded data. Core import and runtime fallback equivalence unclear.
+src/shared/Database/Database.cpp	excluded	-	Database.cpp — generic SQL execution, connection or result support, rules belong to callers
+src/shared/Database/Database.h	excluded	-	Database.h — generic SQL execution, connection or result support, rules belong to callers
+src/shared/Database/DatabaseCallback.h	excluded	-	DatabaseCallback.h — generic SQL execution, connection or result support, rules belong to callers
+src/shared/Database/DatabaseEnv.h	excluded	-	DatabaseEnv.h — generic SQL execution, connection or result support, rules belong to callers
+src/shared/Database/DatabaseImpl.h	excluded	-	DatabaseImpl.h — generic SQL execution, connection or result support, rules belong to callers
+src/shared/Database/DatabaseMysql.cpp	excluded	-	DatabaseMysql.cpp — generic SQL execution, connection or result support, rules belong to callers
+src/shared/Database/DatabaseMysql.h	excluded	-	DatabaseMysql.h — generic SQL execution, connection or result support, rules belong to callers
+src/shared/Database/Field.cpp	excluded	-	Field.cpp — generic SQL execution, connection or result support, rules belong to callers
+src/shared/Database/Field.h	excluded	-	Field.h — generic SQL execution, connection or result support, rules belong to callers
+src/shared/Database/MySQLDelayThread.h	excluded	-	MySQLDelayThread.h — generic SQL execution, connection or result support, rules belong to callers
+src/shared/Database/QueryResult.h	excluded	-	QueryResult.h — generic SQL execution, connection or result support, rules belong to callers
+src/shared/Database/QueryResultMysql.cpp	excluded	-	QueryResultMysql.cpp — generic SQL execution, connection or result support, rules belong to callers
+src/shared/Database/QueryResultMysql.h	excluded	-	QueryResultMysql.h — generic SQL execution, connection or result support, rules belong to callers
+src/shared/Database/SQLStorage.cpp	handled	creature_world_behavior	LoadProgressive (SQLStorageImpl.h:383), Progression.h build 5875. importer source_selection::select picks latest eligible creature_display_info_addon per display.
+src/shared/Database/SQLStorage.h	handled	creature_world_behavior	LoadProgressive (SQLStorageImpl.h:383), Progression.h build 5875. importer source_selection::select picks latest eligible creature_display_info_addon per display.
+src/shared/Database/SQLStorageImpl.h	handled	creature_world_behavior	LoadProgressive (SQLStorageImpl.h:383), Progression.h build 5875. importer source_selection::select picks latest eligible creature_display_info_addon per display.
+src/shared/Database/SqlDelayThread.cpp	excluded	-	SqlDelayThread.cpp — generic SQL execution, connection or result support, rules belong to callers
+src/shared/Database/SqlDelayThread.h	excluded	-	SqlDelayThread.h — generic SQL execution, connection or result support, rules belong to callers
+src/shared/Database/SqlOperations.cpp	excluded	-	SqlOperations.cpp — generic SQL execution, connection or result support, rules belong to callers
+src/shared/Database/SqlOperations.h	excluded	-	SqlOperations.h — generic SQL execution, connection or result support, rules belong to callers
+src/shared/Database/SqlPreparedStatement.cpp	excluded	-	SqlPreparedStatement.cpp — generic SQL execution, connection or result support, rules belong to callers
+src/shared/Database/SqlPreparedStatement.h	excluded	-	SqlPreparedStatement.h — generic SQL execution, connection or result support, rules belong to callers
+src/shared/Duration.h	excluded	-	Duration.h — shared platform, threading or type utility without gameplay policy
+src/shared/EnumFlag.h	excluded	-	EnumFlag.h — shared platform, threading or type utility without gameplay policy
+src/shared/Errors.cpp	excluded	-	Errors.cpp — diagnostics and reporting
+src/shared/Errors.h	excluded	-	Errors.h — diagnostics and reporting
+src/shared/IO/Context/AsyncIoOperation.h	excluded	-	AsyncIoOperation.h — platform I/O primitive in Context, no independent gameplay policy
+src/shared/IO/Context/IoContext.h	excluded	-	IoContext.h — platform I/O primitive in Context, no independent gameplay policy
+src/shared/IO/Context/IoContext_bsd.cpp	excluded	-	IoContext_bsd.cpp — platform I/O primitive in Context, no independent gameplay policy
+src/shared/IO/Context/IoContext_linux.cpp	excluded	-	IoContext_linux.cpp — platform I/O primitive in Context, no independent gameplay policy
+src/shared/IO/Context/IoContext_windows.cpp	excluded	-	IoContext_windows.cpp — platform I/O primitive in Context, no independent gameplay policy
+src/shared/IO/Filesystem/FileHandle.h	excluded	-	FileHandle.h — platform I/O primitive in Filesystem, no independent gameplay policy
+src/shared/IO/Filesystem/FileSystem.h	excluded	-	FileSystem.h — platform I/O primitive in Filesystem, no independent gameplay policy
+src/shared/IO/Filesystem/impl/unix/FileHandle.cpp	excluded	-	FileHandle.cpp — platform I/O primitive in unix, no independent gameplay policy
+src/shared/IO/Filesystem/impl/unix/FileSystem.cpp	excluded	-	FileSystem.cpp — platform I/O primitive in unix, no independent gameplay policy
+src/shared/IO/Filesystem/impl/windows/FileHandle.cpp	excluded	-	FileHandle.cpp — platform I/O primitive in windows, no independent gameplay policy
+src/shared/IO/Filesystem/impl/windows/FileSystem.cpp	excluded	-	FileSystem.cpp — platform I/O primitive in windows, no independent gameplay policy
+src/shared/IO/Multithreading/CreateThread.cpp	excluded	-	CreateThread.cpp — platform I/O primitive in Multithreading, no independent gameplay policy
+src/shared/IO/Multithreading/CreateThread.h	excluded	-	CreateThread.h — platform I/O primitive in Multithreading, no independent gameplay policy
+src/shared/IO/NativeAliases.h	excluded	-	NativeAliases.h — platform I/O primitive in IO, no independent gameplay policy
+src/shared/IO/Networking/AsyncSocket.cpp	excluded	-	AsyncSocket.cpp — platform I/O primitive in Networking, no independent gameplay policy
+src/shared/IO/Networking/AsyncSocket.h	excluded	-	AsyncSocket.h — platform I/O primitive in Networking, no independent gameplay policy
+src/shared/IO/Networking/AsyncSocketAcceptor.h	excluded	-	AsyncSocketAcceptor.h — platform I/O primitive in Networking, no independent gameplay policy
+src/shared/IO/Networking/AsyncSocketAcceptor_posix.cpp	excluded	-	AsyncSocketAcceptor_posix.cpp — platform I/O primitive in Networking, no independent gameplay policy
+src/shared/IO/Networking/AsyncSocketAcceptor_windows.cpp	excluded	-	AsyncSocketAcceptor_windows.cpp — platform I/O primitive in Networking, no independent gameplay policy
+src/shared/IO/Networking/AsyncSocket_posix.cpp	excluded	-	AsyncSocket_posix.cpp — platform I/O primitive in Networking, no independent gameplay policy
+src/shared/IO/Networking/AsyncSocket_windows.cpp	excluded	-	AsyncSocket_windows.cpp — platform I/O primitive in Networking, no independent gameplay policy
+src/shared/IO/Networking/DNS.cpp	excluded	-	DNS.cpp — platform I/O primitive in Networking, no independent gameplay policy
+src/shared/IO/Networking/DNS.h	excluded	-	DNS.h — platform I/O primitive in Networking, no independent gameplay policy
+src/shared/IO/Networking/Internal.cpp	excluded	-	Internal.cpp — platform I/O primitive in Networking, no independent gameplay policy
+src/shared/IO/Networking/Internal.h	excluded	-	Internal.h — platform I/O primitive in Networking, no independent gameplay policy
+src/shared/IO/Networking/IpAddress.cpp	excluded	-	IpAddress.cpp — platform I/O primitive in Networking, no independent gameplay policy
+src/shared/IO/Networking/IpAddress.h	excluded	-	IpAddress.h — platform I/O primitive in Networking, no independent gameplay policy
+src/shared/IO/Networking/NetworkError.cpp	excluded	-	NetworkError.cpp — platform I/O primitive in Networking, no independent gameplay policy
+src/shared/IO/Networking/NetworkError.h	excluded	-	NetworkError.h — platform I/O primitive in Networking, no independent gameplay policy
+src/shared/IO/Networking/SocketConnector.cpp	excluded	-	SocketConnector.cpp — platform I/O primitive in Networking, no independent gameplay policy
+src/shared/IO/Networking/SocketConnector.h	excluded	-	SocketConnector.h — platform I/O primitive in Networking, no independent gameplay policy
+src/shared/IO/Networking/SocketDescriptor.cpp	excluded	-	SocketDescriptor.cpp — platform I/O primitive in Networking, no independent gameplay policy
+src/shared/IO/Networking/SocketDescriptor.h	excluded	-	SocketDescriptor.h — platform I/O primitive in Networking, no independent gameplay policy
+src/shared/IO/Networking/Utils.cpp	excluded	-	Utils.cpp — platform I/O primitive in Networking, no independent gameplay policy
+src/shared/IO/Networking/Utils.h	excluded	-	Utils.h — platform I/O primitive in Networking, no independent gameplay policy
+src/shared/IO/README.md	excluded	-	README.md — platform I/O primitive in IO, no independent gameplay policy
+src/shared/IO/ReadableBuffer.h	excluded	-	ReadableBuffer.h — platform I/O primitive in IO, no independent gameplay policy
+src/shared/IO/SystemErrorToString.cpp	excluded	-	SystemErrorToString.cpp — platform I/O primitive in IO, no independent gameplay policy
+src/shared/IO/SystemErrorToString.h	excluded	-	SystemErrorToString.h — platform I/O primitive in IO, no independent gameplay policy
+src/shared/IO/Timer/AsyncSystemTimer.h	excluded	-	AsyncSystemTimer.h — platform I/O primitive in Timer, no independent gameplay policy
+src/shared/IO/Timer/TimerHandle.h	excluded	-	TimerHandle.h — platform I/O primitive in Timer, no independent gameplay policy
+src/shared/IO/Timer/impl/unix/AsyncSystemTimer.cpp	excluded	-	AsyncSystemTimer.cpp — platform I/O primitive in unix, no independent gameplay policy
+src/shared/IO/Timer/impl/unix/TimerHandle.cpp	excluded	-	TimerHandle.cpp — platform I/O primitive in unix, no independent gameplay policy
+src/shared/IO/Timer/impl/windows/AsyncSystemTimer.cpp	excluded	-	AsyncSystemTimer.cpp — platform I/O primitive in windows, no independent gameplay policy
+src/shared/IO/Timer/impl/windows/TimerHandle.cpp	excluded	-	TimerHandle.cpp — platform I/O primitive in windows, no independent gameplay policy
+src/shared/IO/Utils.cpp	excluded	-	Utils.cpp — platform I/O primitive in IO, no independent gameplay policy
+src/shared/IO/Utils.h	excluded	-	Utils.h — platform I/O primitive in IO, no independent gameplay policy
+src/shared/IO/Utils_Unix.h	excluded	-	Utils_Unix.h — platform I/O primitive in IO, no independent gameplay policy
+src/shared/LockedQueue.h	excluded	-	LockedQueue.h — shared platform, threading or type utility without gameplay policy
+src/shared/Log.cpp	excluded	-	Log.cpp — diagnostics and reporting
+src/shared/Log.h	excluded	-	Log.h — diagnostics and reporting
+src/shared/MailerService.cpp	excluded	-	MailerService.cpp — external email transport, separate from in-game mail
+src/shared/MailerService.h	excluded	-	MailerService.h — external email transport, separate from in-game mail
+src/shared/Memory/ArrayDeleter.h	excluded	-	ArrayDeleter.h — shared platform, threading or type utility without gameplay policy
+src/shared/Memory/NoDeleter.h	excluded	-	NoDeleter.h — shared platform, threading or type utility without gameplay policy
+src/shared/Multithreading/Messager.cpp	excluded	-	Messager.cpp — shared platform, threading or type utility without gameplay policy
+src/shared/Multithreading/Messager.h	excluded	-	Messager.h — shared platform, threading or type utility without gameplay policy
+src/shared/PosixDaemon.cpp	excluded	-	PosixDaemon.cpp — shared platform, threading or type utility without gameplay policy
+src/shared/PosixDaemon.h	excluded	-	PosixDaemon.h — shared platform, threading or type utility without gameplay policy
+src/shared/ProgressBar.cpp	excluded	-	ProgressBar.cpp — diagnostics and reporting
+src/shared/ProgressBar.h	excluded	-	ProgressBar.h — diagnostics and reporting
+src/shared/Progression.h	handled	creature_world_behavior	LoadProgressive (SQLStorageImpl.h:383), Progression.h build 5875. importer source_selection::select picks latest eligible creature_display_info_addon per display.
+src/shared/ProxyProtocol/ProxyV2Reader.cpp	excluded	-	ProxyV2Reader.cpp — authentication, patch transport or security support outside gameplay scope
+src/shared/ProxyProtocol/ProxyV2Reader.h	excluded	-	ProxyV2Reader.h — authentication, patch transport or security support outside gameplay scope
+src/shared/RealmZone.h	gap	realm_list	RealmZone German=9 maps to Classic category 2 in RealmList.cpp:70-88. native_logon_receive always uses Default.
+src/shared/SendgridMail.cpp	excluded	-	SendgridMail.cpp — external email transport, separate from in-game mail
+src/shared/SendgridMail.h	excluded	-	SendgridMail.h — external email transport, separate from in-game mail
+src/shared/ServiceWin32.cpp	excluded	-	ServiceWin32.cpp — shared platform, threading or type utility without gameplay policy
+src/shared/ServiceWin32.h	excluded	-	ServiceWin32.h — shared platform, threading or type utility without gameplay policy
+src/shared/SystemConfig.h	excluded	-	SystemConfig.h — configuration plumbing, values interpreted by consumers
+src/shared/ThreadPool.cpp	excluded	-	ThreadPool.cpp — shared platform, threading or type utility without gameplay policy
+src/shared/ThreadPool.h	excluded	-	ThreadPool.h — shared platform, threading or type utility without gameplay policy
+src/shared/ThreadSpecificPtr.cpp	excluded	-	ThreadSpecificPtr.cpp — shared platform, threading or type utility without gameplay policy
+src/shared/ThreadSpecificPtr.h	excluded	-	ThreadSpecificPtr.h — shared platform, threading or type utility without gameplay policy
+src/shared/TimePeriod.cpp	excluded	-	TimePeriod.cpp — shared platform, threading or type utility without gameplay policy
+src/shared/TimePeriod.h	excluded	-	TimePeriod.h — shared platform, threading or type utility without gameplay policy
+src/shared/Timer.h	unresolved	-	WorldTimer::getMSTimeDiff takes the smaller of two differences for reversed timestamps. Gameplay impact unverified.
+src/shared/Util.cpp	unresolved	-	WorldTimer::tick returns elapsed time via getMSTimeDiff. No equivalent gameplay caller established.
+src/shared/Util.h	excluded	-	TimeStringToSecs is called only by Commands/AccountCommands.cpp:603 in the source tree. Account administration is outside this gameplay review.
+src/shared/Utilities/Random.cpp	unresolved	-	urand includes both endpoints. No specific gameplay probability discrepancy established.
+src/shared/Utilities/Random.h	unresolved	-	roll_chance_u compares chance against urand(0, 99). Consumer-specific probability equivalence unclear.
+src/shared/nonstd/expected.hpp	excluded	-	expected.hpp — compatibility library
+src/shared/nonstd/nodiscard.hpp	excluded	-	nodiscard.hpp — compatibility library
+src/shared/nonstd/optional.hpp	excluded	-	optional.hpp — compatibility library
+src/shared/nonstd/saturating_cast.hpp	excluded	-	saturating_cast.hpp — compatibility library

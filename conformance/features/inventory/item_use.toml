@@ -168,3 +168,33 @@ description = "Imported permanent enchant spells do not apply their enchantment.
 path = "importer/src/spell_kind.rs"
 symbol = "instant_effect_to_kind"
 evidence = "vmangos d9173eca Spell::EffectEnchantItemPerm writes PERM_ENCHANTMENT_SLOT for effect 53. The importer maps 54 to E_ENCHANT_ITEM_TEMPORARY and leaves 53 on the scripted fallback, so the native permanent enchant route does not receive it."
+
+[[known_gaps]]
+description = "An equippable item can start its on-use spell from the backpack. vmangos requires the item to be equipped when its inventory type is nonzero and otherwise returns EQUIP_ERR_ITEM_NOT_FOUND."
+path = "module/src/items/ops.rs"
+symbol = "apply_item_use_on"
+evidence = "Static comparison at e5550d70a with vmangos d9173eca src/game/Handlers/SpellHandler.cpp:66-72 WorldSession::HandleUseItemOpcode. The later check_cast_item in module/src/spell/cast/resolve.rs:3387 checks carriage, trade and charges."
+
+[[known_gaps]]
+description = "A bind-on-use item that survives use stays unbound. vmangos binds the item before checking the spell target, even when that check then fails."
+path = "module/src/items/ops.rs"
+symbol = "apply_item_use_on"
+evidence = "Static comparison at e5550d70a with vmangos d9173eca src/game/Handlers/SpellHandler.cpp:102-117 WorldSession::HandleUseItemOpcode. The Module binds on grant or equip in module/src/items/rules.rs:98-107."
+
+[[known_gaps]]
+description = "A shapeshifted Character can start a bag item’s spell if the spell itself allows the form. At build 5875 vmangos refuses bag item use with SPELL_FAILED_NO_ITEMS_WHILE_SHAPESHIFTED and exempts equipped items."
+path = "module/src/items/ops.rs"
+symbol = "apply_item_use_on"
+evidence = "Static comparison at e5550d70a with vmangos d9173eca src/game/Handlers/SpellHandler.cpp:114-136 WorldSession::HandleUseItemOpcode."
+
+[[known_gaps]]
+description = "A temporary enchantment on a held item loses time while its owner is logged out and can expire before login. vmangos saves the remaining duration and decrements it during player updates."
+path = "module/src/items/temporary_enchantment.rs"
+symbol = "expire_temporary_enchantment"
+evidence = "Static comparison at e5550d70a with vmangos d9173eca src/game/Objects/Player.cpp:1304, :11619-11652 Player::UpdateEnchantTime and Player::AddEnchantmentDurations, :16698-16700. The Module schedules an absolute expiry in module/src/items/temporary_enchantment.rs:99-110."
+
+[[known_gaps]]
+description = "Applying a temporary enchantment such as a sharpening stone omits SMSG_ENCHANTMENTLOG. vmangos sends an owner message and a separate nearby broadcast with affiliation shown. Replacing an existing enchantment also sends the owner a fade message first."
+path = "module/src/native/inventory.rs"
+symbol = "temporary_enchantment_changed"
+evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp:3100 passes the caster GUID to Objects/Item.cpp:1028-1045 SetEnchantment. For changed inspected slots with a caster, Objects/Player.cpp:11885-11908 SendEnchantmentLog sends the empty-caster fade only to the owner and broadcasts the new enchant excluding self. LyraCore c16fa4b8f native/inventory.rs:417-434 sends the owner values and duration only. The d9173eca item_sharpening_stone golden trace records opcode 471 at checkpoint enchant."

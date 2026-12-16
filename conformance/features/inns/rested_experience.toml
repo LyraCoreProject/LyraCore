@@ -6,7 +6,7 @@ requests = []
 replies = ["0x00A9", "0x01D0"]
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
-scenarios = []
+scenarios = ["inn_rest_kill"]
 deliberate_deviations = []
 prerequisites = []
 tests = []
@@ -24,3 +24,21 @@ description = "LyraCore discards fractional rested XP when it adds whole points 
 path = "module/src/xp.rs"
 symbol = "rest_pool_after"
 evidence = "vmangos d9173eca Player.cpp ComputeRest, SetRestBonus and lines 14957 and 16450 load and save a float. LyraCore 9b976670f stores rested_xp as u32 and rest.rs rested_accrue_pass resets elapsed time when the balance grows."
+
+[[known_gaps]]
+description = "While a Character stays in an inn, the Module checks for new rested XP on shared 30-second boundaries. vmangos updates after ten seconds of rest, so a kill before the next shared boundary can spend bonus XP only in vmangos."
+path = "module/src/rest.rs"
+symbol = "rested_accrue_pass"
+evidence = "vmangos d9173eca src/game/Objects/Player.cpp:1194 Player::Update calls ComputeRest and resets the inn timer after at least ten seconds. The Module checks a 500 ms window every 30 seconds. module/src/xp.rs award_xp consumes only the stored pool."
+
+[[known_gaps]]
+description = "The Character receives the rested or normal state byte without the numeric PLAYER_REST_STATE_EXPERIENCE balance. vmangos updates the private balance even when the state byte stays the same."
+path = "module/src/rest.rs"
+symbol = "set_rest_state_byte"
+evidence = "vmangos d9173eca src/game/Objects/Player.cpp:17808 Player::SetRestBonus writes both PLAYER_BYTES_2 and PLAYER_REST_STATE_EXPERIENCE. The Module keeps rested_xp on Character. module/src/world/character_entity.rs build_player_entity projects only the state byte and rested_accrue_pass updates the entity only on a state change."
+
+[[known_gaps]]
+description = "Time spent at the rested XP cap can refill points immediately after a kill spends them. vmangos advances the inn timer even while the pool is capped, so those earlier hours cannot replenish the bonus."
+path = "module/src/rest.rs"
+symbol = "rested_accrue_pass"
+evidence = "vmangos d9173eca src/game/Objects/Player.cpp:1194 Player::Update calls UpdateInnerTime even when Player::SetRestBonus at :17808 clamps the pool. The Module advances rested_since_micros only if grown exceeds rested_xp. module/src/xp.rs award_xp reduces the pool without advancing that timestamp."

@@ -105,3 +105,45 @@ description = "An otherwise tradeable, non-conjured item with a remaining lifeti
 path = "module/src/mail.rs"
 symbol = "detach_item"
 evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/MailHandler.cpp#L301-L311"
+
+[[known_gaps]]
+description = "Taking money again from a delivered letter already emptied returns MAIL_ERR_INTERNAL_ERROR. vmangos replies MAIL_OK for a zero balance on the letter."
+path = "module/src/mail.rs"
+symbol = "apply_take_money"
+evidence = "Static comparison at e5550d70a against vmangos d9173eca. Lines 643-656 return NOTHING_TO_TAKE for zero. native/mail.rs receive maps this to a failed money result. MailHandler.cpp 679-708 WorldSession::HandleMailTakeMoney accepts zero after delivery and cap checks."
+
+[[known_gaps]]
+description = "Collecting one copper at the normal vmangos money cap clears the letter and credits the Character above that cap. vmangos refuses and preserves the money in the letter."
+path = "module/src/mail.rs"
+symbol = "apply_take_money"
+evidence = "Static comparison at e5550d70a against vmangos d9173eca. Lines 655-660 use saturating_add and clear_mail_money. MailHandler.cpp 695-705 WorldSession::HandleMailTakeMoney checks GetMaxMoney before success. Player.cpp 14201-14207 and Player.h 656 give 2147483646 copper for ordinary accounts."
+
+[[known_gaps]]
+description = "Taking money or an attachment or returning a letter at a missing mailbox produces a failed Mail result. vmangos silently drops each request."
+path = "module/src/native/mail.rs"
+symbol = "receive"
+evidence = "Static comparison at e5550d70a against vmangos d9173eca. Lines 68-116 convert at_mailbox failures into replies. MailHandler.cpp 65-74 WorldSession::CheckMailBox returns false and HandleMailReturnToSender, HandleMailTakeItem and HandleMailTakeMoney return immediately at 502, 555 and 681."
+
+[[known_gaps]]
+description = "Ordinary Characters can send otherwise valid Mail without either Account passing a trial restriction check. vmangos returns MAIL_ERR_DISABLED_FOR_TRIAL_ACC for a restricted sender or recipient, including an offline recipient."
+path = "module/src/native/mail.rs"
+symbol = "send_letter"
+evidence = "Static comparison at c16fa4b8f against vmangos d9173eca. 201-261 selects by name and team and calls apply_send without trial status. Handlers/MailHandler.cpp:137-141,215-220,315-319 checks the sender, online receiver and offline receiver respectively. AccountMgr.cpp:216-225 checks unverified Accounts when configured."
+
+[[known_gaps]]
+description = "Cash on delivery Mail keeps the original subject regardless of Account level. With Mails.COD.ForceTag.MaxLevel enabled, vmangos prepends “(COD) ” when the highest level on the sending Account is below the threshold."
+path = "module/src/native/mail.rs"
+symbol = "send_letter"
+evidence = "Static comparison at c16fa4b8f against vmangos d9173eca. 249-260 passes request.subject unchanged to module/src/mail.rs:594-609. Handlers/MailHandler.cpp:168-170 WorldSession::HandleSendMail prefixes the subject after the size check. World.cpp:1071 defaults this option to zero."
+
+[[known_gaps]]
+description = "A sender can reach a third new Account within a configured two-recipient MailSpam window. vmangos acknowledges success, reports the limit to staff and drops that letter before taking postage. Repeated recipients are exempt."
+path = "module/src/mail.rs"
+symbol = "send"
+evidence = "Static comparison at c16fa4b8f against vmangos d9173eca. 576-610 checks recipient mailbox capacity and trade state then debits postage and inserts the letter without sender history. Handlers/MailHandler.cpp:330-353 returns MAIL_OK early on CanMail failure. AccountMgr.cpp:512-530 tracks distinct recipient Accounts using MailSpam.ExpireSecs and MailSpam.MaxMails."
+
+[[known_gaps]]
+description = "Mail transfers lack the optional two-party transaction records. vmangos logs non-COD money or items on send and logs a COD attachment with its price when collected."
+path = "module/src/mail.rs"
+symbol = "apply_take_item"
+evidence = "Static comparison at c16fa4b8f against vmangos d9173eca. 570-610 and 662-704 debit, grant and insert letters without recording the transferred item GUID in a transaction log. Handlers/MailHandler.cpp:356-370,603-620 emits Mail and MailCOD through World.cpp:3151-3178 World::LogTransaction when LogsDB.Transactions is enabled."

@@ -48,3 +48,39 @@ description = "A custom channel created as nIgHt retains that spelling in the Mo
 path = "module/src/channel.rs"
 symbol = "create"
 evidence = "vmangos d9173eca src/game/Chat/Channel.cpp:57-63 Channel::Channel and 513-515 Channel::List. crates/lyracore-shared/src/channel.rs:178-195 ChannelName::normalize preserves the display case."
+
+[[known_gaps]]
+description = "An ordinary player can create or join Warden and ChatSpam as custom channels. vmangos reserves Warden for GMs and ChatSpam for moderators or higher and replies with the wrong-password notice below those ranks."
+path = "module/src/channel.rs"
+symbol = "join"
+evidence = "Static comparison at e5550d70a module/src/channel.rs:181 with vmangos d9173eca src/game/Chat/ChannelMgr.h:38-41, src/game/Chat/ChannelMgr.cpp:114-128, src/game/Chat/Channel.cpp:109-116."
+
+[[known_gaps]]
+description = "Staff join and leave only their own faction’s channel. With opposite-faction GM joins enabled, vmangos also joins staff to the other faction’s unrestricted channel and handles departures on both sides."
+path = "module/src/channel.rs"
+symbol = "apply_op"
+evidence = "Static comparison at e5550d70a module/src/channel.rs:134 with vmangos d9173eca src/game/Handlers/ChannelHandler.cpp:39-50, src/game/Handlers/ChannelHandler.cpp:58-70."
+
+[[known_gaps]]
+description = "An announcing channel reports GM arrivals and departures like any other member’s. vmangos suppresses both announcements when silent GM joins are enabled."
+path = "module/src/channel.rs"
+symbol = "join"
+evidence = "Static comparison at e5550d70a module/src/channel.rs:181 with vmangos d9173eca src/game/Chat/Channel.cpp:126-133, src/game/Chat/Channel.cpp:179-185."
+
+[[known_gaps]]
+description = "A GM in the channel without moderator status gets NotModerator when unbanning a player. vmangos lets the GM remove the ban on an online target."
+path = "module/src/channel.rs"
+symbol = "unban"
+evidence = "Static comparison at e5550d70a module/src/channel.rs:388 with vmangos d9173eca src/game/Chat/Channel.cpp:268-315."
+
+[[known_gaps]]
+description = "The Module always refuses an invite to a player on the opposite faction. vmangos permits the invite when two-side channel interaction is enabled."
+path = "module/src/channel.rs"
+symbol = "invite"
+evidence = "Static comparison at e5550d70a module/src/channel.rs:427 with vmangos d9173eca src/game/Chat/Channel.cpp:716-738."
+
+[[known_gaps]]
+description = "An invite to an offline player echoes the typed name in the player-not-found notice. vmangos normalizes the name before lookup and returns the normalized spelling."
+path = "module/src/native/channel.rs"
+symbol = "receive"
+evidence = "Static comparison at e5550d70a module/src/native/channel.rs:18 with vmangos d9173eca src/game/Handlers/ChannelHandler.cpp:170-182, src/game/Chat/Channel.cpp:690-696."

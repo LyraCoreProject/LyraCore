@@ -8,11 +8,37 @@ dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = [
   "creature_script_behavior",
+  "evade_return",
   "eventai_aggro_talk",
+  "eventai_allistarj_net",
+  "eventai_bowman",
+  "eventai_death_pyron",
+  "eventai_distance_condition",
+  "eventai_emote_taruc",
+  "eventai_flee_zalazane",
+  "eventai_hit_gelk",
   "eventai_hp_rejuvenation",
+  "eventai_jarad_salute",
+  "eventai_keever",
+  "eventai_los_dreamscythe",
+  "eventai_mekkatorque_sound",
+  "eventai_nearby_object",
+  "eventai_nullifier",
   "eventai_ooc_talk",
+  "eventai_phase_lasher",
+  "eventai_player_condition",
   "eventai_range_corruption",
+  "eventai_reflection",
+  "eventai_rend_winter_veil",
+  "eventai_root_dispel",
+  "eventai_sethir",
+  "eventai_soul_drain",
+  "eventai_spawn_condition",
+  "eventai_spawn_dorius",
+  "eventai_spawn_zumrah",
   "eventai_timer_cat",
+  "eventai_totem_evade",
+  "gossip_mathredis",
 ]
 deliberate_deviations = []
 prerequisites = []
@@ -535,3 +561,879 @@ description = "The area-trigger and spell script tables have no Relay import or 
 path = "importer/src/eventai_vmangos_scripts.rs"
 symbol = "Scripts::compile"
 evidence = "World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70 by query. vmangos d9173eca ScriptMgr::LoadAreaTriggerScripts, ScriptMgr::LoadSpellScripts and Spell::EffectScriptEffect."
+
+[[known_gaps]]
+description = "Battle standards 14465, 14466, 14751 and 14752 lack their first-update initialization that grants NPC immunity, stops movement and casts both the spawn effect 23235 and the faction buff from totem_spell_id."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca npc_etendard, src/scripts/battlegrounds/battleground.cpp:151-175."
+
+[[known_gaps]]
+description = "Theldren lacks his arena rotation of Charge against a player at least eight yards away, Mortal Strike and Intimidating Shout."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca npc_theldren, src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/arena_challenge_ai.cpp:73-99."
+
+[[known_gaps]]
+description = "Va’jashni does not select the lowest-health friendly unit within 40 yards for Flash Heal, Shield and Renew in the arena."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca npc_va_jashni, src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/arena_challenge_ai.cpp:131-160."
+
+[[known_gaps]]
+description = "Korv does not Frost Shock a random attacker or deploy Earthbind and Fire Nova Totems in the arena."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca npc_korv, src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/arena_challenge_ai.cpp:198-221."
+
+[[known_gaps]]
+description = "Lefty does not cast Five Fat Fingers (27673) on his current arena victim."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca npc_lefty, src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/arena_challenge_ai.cpp:248-260."
+
+[[known_gaps]]
+description = "Snokh Blackspine lacks Pyroblast and Scorch on his victim and Flamestrike and Polymorph on random arena attackers."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca npc_snokh_blackspine, src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/arena_challenge_ai.cpp:293-327."
+
+[[known_gaps]]
+description = "Volida does not cast Blizzard on a random attacker and Cone of Cold on her current arena victim."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca npc_volida, src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/arena_challenge_ai.cpp:359-376."
+
+[[known_gaps]]
+description = "Phalanx lacks his Thunder Clap and Mighty Blow rotation and the Fireball Volley timer that runs below 51% health."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca mob_phalanx, src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/blackrock_depths.cpp:659-683."
+
+[[known_gaps]]
+description = "Pick Pocket (921) on Plugger Spazzring does not trigger his delayed switch to the Dark Iron faction after five seconds out of combat."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca boss_plugger_spazzring, src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/blackrock_depths.cpp:1576-1582, 1662-1675."
+
+[[known_gaps]]
+description = "Plugger Spazzring lacks his combat rotation of Banish outside the top threat slot, Immolate and Shadow Bolt on his victim, and Curse of Tongues on a random mana user."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca boss_plugger_spazzring, src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/blackrock_depths.cpp:1604-1644."
+
+[[known_gaps]]
+description = "High Interrogator Gerstahn does not cast Shadow Word: Pain and Mana Burn on random attackers, Psychic Scream on her victim and Shadow Shield on herself."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca boss_high_interrogator_gerstahn, src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/boss_high_interrogator_gerstahn.cpp:59-96."
+
+[[known_gaps]]
+description = "Magmus does not start casting War Stomp every eight seconds below 51% health."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca boss_magmus src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/boss_magmus.cpp:78-96. Patch 10 creature_template 9938. No EventAI rows or creature spell list for these templates. LyraCore daa2fe6e9 template_findings records creatures.script without dispatching the AI."
+
+[[known_gaps]]
+description = "Overlord Wyrmthalak does not summon a Spirestone Warlord and a Smolderthorn Berserker once below 51% health."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca boss_overlord_wyrmthalak src/scripts/eastern_kingdoms/burning_steppes/blackrock_spire/boss_overlord_wyrmthalak.cpp:153-157. Patch 10 creature_template 9568. No EventAI rows or creature spell list for these templates. LyraCore daa2fe6e9 template_findings records creatures.script without dispatching the AI."
+
+[[known_gaps]]
+description = "Broodlord Lashlayer does not cast Knock Away and halve the threat of each target it hits."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca boss_broodlord src/scripts/eastern_kingdoms/burning_steppes/blackwing_lair/boss_broodlord_lashlayer.cpp:103-106,190. Patch 10 creature_template 12017. No EventAI rows or creature spell list for these templates. LyraCore daa2fe6e9 template_findings records creatures.script without dispatching the AI."
+
+[[known_gaps]]
+description = "Chromaggus does not consume all five Brood Afflictions to mutate a player or kill an afflicted pet."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca boss_chromaggus src/scripts/eastern_kingdoms/burning_steppes/blackwing_lair/boss_chromaggus.cpp:318-341. Patch 10 creature_template 14020. No EventAI rows or creature spell list for these templates. LyraCore daa2fe6e9 template_findings records creatures.script without dispatching the AI."
+
+[[known_gaps]]
+description = "Ebonroc, Firemaw and Flamegor do not cast Wing Buffet and halve each affected player's threat."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca boss_ebonroc src/scripts/eastern_kingdoms/burning_steppes/blackwing_lair/boss_ebonroc.cpp:69-78,97-99, boss_firemaw src/scripts/eastern_kingdoms/burning_steppes/blackwing_lair/boss_firemaw.cpp:69-78,97-99, boss_flamegor src/scripts/eastern_kingdoms/burning_steppes/blackwing_lair/boss_flamegor.cpp:69-78,97-99. Patch 10 creature_template 14601,11983,11981. No EventAI rows or creature spell list for these templates. LyraCore daa2fe6e9 template_findings records creatures.script without dispatching the AI."
+
+[[known_gaps]]
+description = "Nefarian's corrupted totems do not roll their maximum and starting health together between 200 and 2,000 on creation."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca npc_corrupted_totem src/scripts/eastern_kingdoms/burning_steppes/blackwing_lair/boss_nefarian.cpp:398-408. Patch 10 creature_template 14662,14663,14664,14666. No EventAI rows or creature spell list for these templates. LyraCore daa2fe6e9 template_findings records creatures.script without dispatching the AI."
+
+[[known_gaps]]
+description = "Killing Razorgore before the egg phase ends does not trigger Explosion on every living player in the map, fail the attempt and respawn him."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca boss_razorgore src/scripts/eastern_kingdoms/burning_steppes/blackwing_lair/boss_razorgore.cpp:141-170. Patch 10 creature_template 12435. No EventAI rows or creature spell list for these templates. LyraCore daa2fe6e9 template_findings records creatures.script without dispatching the AI."
+
+[[known_gaps]]
+description = "When the eggs are gone, the Orb of Command trigger does not reset Razorgore's threat and give the recorded controller one million threat if present."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca trigger_orb_of_command src/scripts/eastern_kingdoms/burning_steppes/blackwing_lair/boss_razorgore.cpp:363-404,580-586. Patch 10 creature_template 14453. No EventAI rows or creature spell list for these templates. LyraCore daa2fe6e9 template_findings records creatures.script without dispatching the AI."
+
+[[known_gaps]]
+description = "Victor Nefarius does not disappear and summon Nefarian when his slain add count reaches 40."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca boss_victor_nefarius src/scripts/eastern_kingdoms/burning_steppes/blackwing_lair/boss_victor_nefarius.cpp:42,300,413-441. Patch 10 creature_template 10162. No EventAI rows or creature spell list for these templates. LyraCore daa2fe6e9 template_findings records creatures.script without dispatching the AI."
+
+[[known_gaps]]
+description = "Grark Lorkrub's escort does not pause at waypoint 12 and summon two Blackrock Ambushers and two Blackrock Raiders."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca npc_grark_lorkrub src/scripts/eastern_kingdoms/burning_steppes/burning_steppes.cpp:142-153,376-388. Patch 10 creature_template 9520. The two EventAI rows change hostility and evade state. LyraCore daa2fe6e9 template_findings records creatures.script without dispatching the AI."
+
+[[known_gaps]]
+description = "Hitting Klinfran with rank 4 Scorpid Sting (14277) does not remove Demonic Frenzy and trigger Entropic Sting."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca npc_klinfran src/scripts/eastern_kingdoms/burning_steppes/burning_steppes.cpp:561-568. Patch 10 creature_template 14529,14534. No EventAI rows or creature spell list for these templates. LyraCore daa2fe6e9 template_findings records creatures.script without dispatching the AI."
+
+[[known_gaps]]
+description = "Baron Geddon does not interrupt his casts, stop combat movement and cast Armageddon once below 5% health."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca boss_baron_geddon src/scripts/eastern_kingdoms/burning_steppes/molten_core/boss_baron_geddon.cpp:91-104. Patch 10 creature_template 12056. No EventAI rows or creature spell list for these templates. LyraCore daa2fe6e9 template_findings records creatures.script without dispatching the AI."
+
+[[known_gaps]]
+description = "A dying Firesworn does not trigger Enrage on a living Garr through spell 19515."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca boss_garr src/scripts/eastern_kingdoms/burning_steppes/molten_core/boss_garr.cpp:88-94,225-242, mob_firesworn src/scripts/eastern_kingdoms/burning_steppes/molten_core/boss_garr.cpp:88-94,225-242. Patch 10 creature_template 12057,12099. No EventAI rows or creature spell list for these templates. LyraCore daa2fe6e9 template_findings records creatures.script without dispatching the AI."
+
+[[known_gaps]]
+description = "Gehennas does not run separate Shadow Bolt timers for a random attacker and his current victim."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca boss_gehennas src/scripts/eastern_kingdoms/burning_steppes/molten_core/boss_gehennas.cpp:82-110. Patch 10 creature_template 12259. No EventAI rows or creature spell list for these templates. LyraCore daa2fe6e9 template_findings records creatures.script without dispatching the AI."
+
+[[known_gaps]]
+description = "Golemagg does not schedule Earthquake five seconds after successfully casting Attract Rager below 10% health."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca boss_golemagg src/scripts/eastern_kingdoms/burning_steppes/molten_core/boss_golemagg.cpp:137-147,195. Patch 10 creature_template 11988. No EventAI rows or creature spell list for these templates. LyraCore daa2fe6e9 template_findings records creatures.script without dispatching the AI."
+
+[[known_gaps]]
+description = "Until Golemagg is defeated, a Core Rager does not cancel damage that would drop it below half health and attempt Full Heal, restoring maximum health directly if the cast fails."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca mob_core_rager src/scripts/eastern_kingdoms/burning_steppes/molten_core/boss_golemagg.cpp:263-285. Patch 10 creature_template 11672. No EventAI rows or creature spell list for these templates. LyraCore daa2fe6e9 template_findings records creatures.script without dispatching the AI."
+
+[[known_gaps]]
+description = "Lucifron does not repeat Impending Doom every 20 seconds after a successful cast or retry a failed cast after 100 milliseconds."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca boss_lucifron src/scripts/eastern_kingdoms/burning_steppes/molten_core/boss_lucifron.cpp:73-80. Patch 10 creature_template 12118. No EventAI rows or creature spell list for these templates. LyraCore daa2fe6e9 template_findings records creatures.script without dispatching the AI."
+
+[[known_gaps]]
+description = "Majordomo Executus does not grant Immunity to surviving guards when a guard dies and four or fewer remain."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca boss_majordomo src/scripts/eastern_kingdoms/burning_steppes/molten_core/boss_majordomo_executus.cpp:148-181. Patch 10 creature_template 12018. No EventAI rows or creature spell list for these templates. LyraCore daa2fe6e9 template_findings records creatures.script without dispatching the AI."
+
+[[known_gaps]]
+description = "Ragnaros does not submerge after three minutes of combat and summon Sons of Flame."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca boss_ragnaros src/scripts/eastern_kingdoms/burning_steppes/molten_core/boss_ragnaros.cpp:146,200-207,402-416. Patch 10 creature_template 11502. No EventAI rows or creature spell list for these templates. LyraCore daa2fe6e9 template_findings records creatures.script without dispatching the AI."
+
+[[known_gaps]]
+description = "After a successful Gate cast, Shazzrah does not clear threat, teleport to a random attacking player and attack that player."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca boss_shazzrah src/scripts/eastern_kingdoms/burning_steppes/molten_core/boss_shazzrah.cpp:114-129. Patch 10 creature_template 12264. No EventAI rows or creature spell list for these templates. LyraCore daa2fe6e9 template_findings records creatures.script without dispatching the AI."
+
+[[known_gaps]]
+description = "Sulfuron Harbinger does not choose a random friendly creature missing Inspire within 45 yards to buff before casting Inspire on himself."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca boss_sulfuron src/scripts/eastern_kingdoms/burning_steppes/molten_core/boss_sulfuron_harbinger.cpp:92-110. Patch 10 creature_template 12098. No EventAI rows or creature spell list for these templates. LyraCore daa2fe6e9 template_findings records creatures.script without dispatching the AI."
+
+[[known_gaps]]
+description = "The Firewalker lacks its six-second opening Fire Blossom cast and twelve-second repeat after success."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca mob_firewalker src/scripts/eastern_kingdoms/burning_steppes/molten_core/molten_core.cpp:57-63,76-84. Patch 10 creature_template 11666. Spell list 116660 schedules 19636 at 14–18 then 11–19 seconds. EventAI 1166602 reacts to that aura. CreatureAISelector.cpp:43-46 prioritizes the named AI. LyraCore daa2fe6e9 template_findings records creatures.script without dispatching the AI."
+
+[[known_gaps]]
+description = "Narm Faulk does not rise from apparent death on the first hit from spell 8593 and reset after two minutes standing."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca npc_narm_faulk src/scripts/eastern_kingdoms/dun_morogh/dun_morogh.cpp:23-54. Patch 10 creature_template 6177. No EventAI rows or creature spell list for these templates. LyraCore daa2fe6e9 template_findings records creatures.script without dispatching the AI."
+
+[[known_gaps]]
+description = "Thermaplugg does not spawn Walking Bombs on individual activated face timers while the nearby bomb count is below the face limit."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca boss_thermaplugg src/scripts/eastern_kingdoms/dun_morogh/gnomeregan/boss_thermaplugg.cpp:182-215. Patch 10 creature_template 7800. The six EventAI rows have no per-face state. LyraCore daa2fe6e9 template_findings records creatures.script without dispatching the AI."
+
+[[known_gaps]]
+description = "Blastmaster Emi Shortfuse's gossip does not start or restart the Grubbis encounter with waves of enemies and explosive charges."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca npc_blastmaster_emi_shortfuse src/scripts/eastern_kingdoms/dun_morogh/gnomeregan/gnomeregan.cpp:165-174,265-270,411-463,630-645. Patch 10 creature_template 7998. No EventAI rows or creature spell list for these templates. LyraCore daa2fe6e9 template_findings records creatures.script without dispatching the AI."
+
+[[known_gaps]]
+description = "Kernobee does not follow the quest taker and award group credit for A Fine Mess after reaching the two exit checkpoints in order."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca npc_kernobee src/scripts/eastern_kingdoms/dun_morogh/gnomeregan/gnomeregan.cpp:780-799,857-890. Patch 10 creature_template 7850. No EventAI rows or creature spell list for these templates. LyraCore daa2fe6e9 template_findings records creatures.script without dispatching the AI."
+
+[[known_gaps]]
+description = "Watcher Selkin does not start running his escort route when summoned during the Stitches event."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca watcher_selkin src/scripts/eastern_kingdoms/duskwood/duskwood.cpp:298-311,572-575. Patch 10 creature_template 1100. The importer has no script_waypoint reader for entry 1100. LyraCore daa2fe6e9 template_findings records creatures.script without dispatching the AI."
+
+[[known_gaps]]
+description = "Watcher Blomberg does not mobilize Dodds and Paige for the Stitches event, temporarily removing Dodds's NPC services and immunity to NPCs."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca watcher_blomberg src/scripts/eastern_kingdoms/duskwood/duskwood.cpp:234-280. Patch 10 creature_template 1000. No EventAI rows or creature spell list for these templates. LyraCore daa2fe6e9 template_findings records creatures.script without dispatching the AI."
+
+[[known_gaps]]
+description = "A Dark Touched Warrior below half health does not try once to flee to the nearest living 16067 within 100 yards."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/instance_naxxramas.cpp:1760-1793 dark_touched_warriorAI (16156). EventAI 1615601 only clears threat. LyraCore daa2fe6e9 template_findings reports creatures.script without importing this callback."
+
+[[known_gaps]]
+description = "Omarion’s gossip does not teach unknown frost resistance recipes according to profession skill 300 and Argent Dawn rank (Revered or Exalted)."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/instance_naxxramas.cpp:1865-1887,1967-2037 mob_craftsman_omarion (16365). For example, 28212 teaches 28205. LyraCore daa2fe6e9 template_findings reports creatures.script without importing this callback."
+
+[[known_gaps]]
+description = "Baroness Anastari lacks the possession cycle that makes her untargetable and restores a surviving player’s saved health percentage when health drops below 25% or possession ends."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/stratholme/boss_baroness_anastari.cpp:116-137,200-221 boss_baroness_anastari (10436). Possess 17244. LyraCore daa2fe6e9 template_findings reports creatures.script without importing this callback."
+
+[[known_gaps]]
+description = "Cannon Master Willey does not summon three Crimson Riflemen per wave, engage them in combat and despawn nearby riflemen on evade."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/stratholme/boss_cannon_master_willey.cpp:144-157,183-236 boss_cannon_master_willey (10997). LyraCore daa2fe6e9 template_findings reports creatures.script without importing this callback."
+
+[[known_gaps]]
+description = "Maleki does not clear his victim’s threat on Ice Tomb and add the saved threat back when the player loses the aura."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/stratholme/boss_maleki_the_pallid.cpp:79-94,106-119 boss_maleki_the_pallid (10438). Ice Tomb 16869. LyraCore daa2fe6e9 template_findings reports creatures.script without importing this callback."
+
+[[known_gaps]]
+description = "Hitting a Restless Soul with Egan’s Blaster during quest 5282 does not award delayed kill credit to the first eligible caster and release a Freed Soul that follows them."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/stratholme/stratholme.cpp:115-158 mob_restless_soul (11122). Spell 17368 tags the soul for five seconds. LyraCore daa2fe6e9 template_findings reports creatures.script without importing this callback."
+
+[[known_gaps]]
+description = "Spectral and Ghostly Citizens hit by Egan’s Blaster do not die after five seconds and spawn one to four Restless Souls."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/stratholme/stratholme.cpp:196-226 mobs_spectral_ghostly_citizen (10384/10385). Spell 17368 marks the citizen. LyraCore daa2fe6e9 template_findings reports creatures.script without importing this callback."
+
+[[known_gaps]]
+description = "Ash’ari Crystals do not destroy themselves once all tracked nearby acolytes are dead and report the destruction to the Stratholme instance."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/stratholme/stratholme.cpp:297-340 mobs_cristal_zuggurat (10415). The scan tracks entry 10399 within 50 yards. LyraCore daa2fe6e9 template_findings reports creatures.script without importing this callback."
+
+[[known_gaps]]
+description = "Spell 8593 does not bring Henze Faulk out of his apparent death for two minutes before he resets."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/elwynn_forest/elwynn_forest.cpp:45-76 npc_henze_faulk (6172). LyraCore daa2fe6e9 template_findings reports creatures.script without importing this callback."
+
+[[known_gaps]]
+description = "Accepting quest 2742 does not open Rin’ji’s cage and start the escort with ambushes at waypoints 7 and 13 and group credit at waypoint 17."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/hinterlands/hinterlands.cpp:145-160,207-220 npc_rinji (7780). LyraCore daa2fe6e9 template_findings reports creatures.script without importing this callback."
+
+[[known_gaps]]
+description = "Accepting quest 309 does not start Miran’s escort with two Dark Iron Raiders at waypoint 19 and group credit at waypoint 23."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/loch_modan/loch_modan.cpp:70-81,95-114 npc_miran (1379). LyraCore daa2fe6e9 template_findings reports creatures.script without importing this callback."
+
+[[known_gaps]]
+description = "Accepting quest 3566 from the Dying Archaeologist does not start the nearby idle Obsidion event and register the player and group."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/searing_gorge/searing_gorge.cpp:198-219 npc_dying_archaeologist (8417). LyraCore daa2fe6e9 template_findings reports creatures.script without importing this callback."
+
+[[known_gaps]]
+description = "Accepting quest 435 does not start Deathstalker Erland’s escort and award group credit at waypoint 13."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/silverpine_forest/silverpine_forest.cpp:108-115,164-173 npc_deathstalker_erland (1978). LyraCore daa2fe6e9 template_findings reports creatures.script without importing this callback."
+
+[[known_gaps]]
+description = "Squire Rowe lacks the quest-gated readiness option that launches a flare and summons mounted Windsor for the requesting player."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/stormwind_city/quest_stormwind_rendezvous.cpp:897-937,958-1003 npc_squire_rowe (17804). The menu checks quests 6402 and 6403 and whether Windsor is already present. LyraCore daa2fe6e9 template_findings reports creatures.script without importing this callback."
+
+[[known_gaps]]
+description = "Windsor does not stage the confrontation with Onyxia and complete The Great Masquerade (6403) for eligible participants at scene step 77."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/stormwind_city/quest_stormwind_rendezvous.cpp:83-100,595-655,733-741,801-846 npc_reginald_windsor (12580). LyraCore daa2fe6e9 template_findings reports creatures.script without importing this callback."
+
+[[known_gaps]]
+description = "Bartleby does not start the quest 1640 duel and yield to a hit that would leave him below 15% health, sparing him and crediting the attacking player."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/stormwind_city/stormwind_city.cpp:66-95 npc_bartleby (6090). LyraCore daa2fe6e9 template_findings reports creatures.script without importing this callback."
+
+[[known_gaps]]
+description = "Quest 1447 lacks Dashel’s fight with two Old Town Thugs, his surrender and the subsequent group credit."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/stormwind_city/stormwind_city.cpp:213-247,339-350,425-464 npc_dashel_stonefist (4961). LyraCore daa2fe6e9 template_findings reports creatures.script without importing this callback."
+
+[[known_gaps]]
+description = "Yenniku’s Release (3607) during quest 592 does not stop combat, clear threat and switch Yenniku to faction 83 for one minute."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/stranglethorn_vale/stranglethorn_vale.cpp:51-81 mob_yenniku (2530). LyraCore daa2fe6e9 template_findings reports creatures.script without importing this callback."
+
+[[known_gaps]]
+description = "Turning in quest 349 does not start Unbagwa’s three gorilla waves with Konda in the second and Mokk the Savage in the third."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/stranglethorn_vale/stranglethorn_vale.cpp:277-328,342-351 npc_witch_doctor_unbagwa (1449). LyraCore daa2fe6e9 template_findings reports creatures.script without importing this callback."
+
+[[known_gaps]]
+description = "Arlokk does not transfer her mark between players and summon pairs of Zulian Prowlers to attack the marked player."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/stranglethorn_vale/zulgurub/boss_arlokk.cpp:172-196,229-250,301-307 boss_arlokk (14515). Mark 24210. LyraCore daa2fe6e9 template_findings reports creatures.script without importing this callback."
+
+[[known_gaps]]
+description = "Zulian Prowlers do not drop current victim threat and check Arlokk’s mark every two seconds to redirect attacks, or disappear when they lose Arlokk."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/stranglethorn_vale/zulgurub/boss_arlokk.cpp:391-438 mob_prowler (15101). LyraCore daa2fe6e9 template_findings reports creatures.script without importing this callback."
+
+[[known_gaps]]
+description = "Hakkar lacks the five timed Aspect casts that each stop when the corresponding high priest encounter is complete."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/stranglethorn_vale/zulgurub/boss_hakkar.cpp:227-285 boss_hakkar (14834). Spells 24686 through 24690. LyraCore daa2fe6e9 template_findings reports creatures.script without importing this callback."
+
+[[known_gaps]]
+description = "Gurubashi Bat Riders lack the one-time fear immunity and explosion sequence below 40% health."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/stranglethorn_vale/zulgurub/boss_jeklik.cpp:519-527 npc_guru_bat_rider (14750). EventAI 1475005 instead triggers 24024 and 23968 at 50% without granting fear immunity. LyraCore daa2fe6e9 template_findings reports creatures.script without importing this callback."
+
+[[known_gaps]]
+description = "Jin’do’s Brain Wash Totem does not check for a second attacker on Jin’do’s threat list and select from that list while excluding Hexed and already controlled players."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/stranglethorn_vale/zulgurub/boss_jindo.cpp:387-414 mob_brain_wash (15112). EventAI 1511202 casts 24261 without those checks. LyraCore daa2fe6e9 template_findings reports creatures.script without importing this callback."
+
+[[known_gaps]]
+description = "Bloodlord Mandokir does not gain a level and queue the victim for revival when he or his nearby fighting raptor Ohgan kills a player."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/stranglethorn_vale/zulgurub/boss_mandokir.cpp:199-207,665-671 boss_mandokir and mob_ohgan (11382/14988). Ohgan forwards the kill to Mandokir within 100 yards. LyraCore daa2fe6e9 template_findings reports creatures.script without importing this callback."
+
+[[known_gaps]]
+description = "Chained Spirits do not walk to Mandokir’s assigned victim and attempt Revive 2.5 seconds after arrival if the corpse has no pending resurrection request."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/stranglethorn_vale/zulgurub/boss_mandokir.cpp:416-448,754-788 mob_chained_spirit (15117). Revive 24341. LyraCore daa2fe6e9 template_findings reports creatures.script without importing this callback."
+
+[[known_gaps]]
+description = "Mar’li does not activate up to four eggs on the opening pull and summon a spider at each egg."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/stranglethorn_vale/zulgurub/boss_marli.cpp:131-150 boss_marli (14510). LyraCore daa2fe6e9 template_findings reports creatures.script without importing this callback."
+
+[[known_gaps]]
+description = "Renataki does not periodically vanish and emerge with Ambush against a random attacker."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/stranglethorn_vale/zulgurub/boss_renataki.cpp:87-119 boss_renataki (15084). Ambush 24337. LyraCore daa2fe6e9 template_findings reports creatures.script without importing this callback."
+
+[[known_gaps]]
+description = "Venoxis does not reset threat and switch to snake form below half health, with poison attacks and serpent summons."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/stranglethorn_vale/zulgurub/boss_venoxis.cpp:184-195,243-278 boss_venoxis (14507). Snake Form 23849. LyraCore daa2fe6e9 template_findings reports creatures.script without importing this callback."
+
+[[known_gaps]]
+description = "Gurubashi Berserkers lack their one-time Enrage below half health."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/stranglethorn_vale/zulgurub/zulgurub_trash.cpp:148-152 npc_gurubashi_berserker (11352). EventAI 1135204 uses a repeatable 30% threshold for 8269. LyraCore daa2fe6e9 template_findings reports creatures.script without importing this callback."
+
+[[known_gaps]]
+description = "Voodoo Spirit (15009) does not make its victim self-cast 24050 within five yards and then disappear."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca npc_esprit_vaudou src/scripts/eastern_kingdoms/stranglethorn_vale/zulgurub/zulgurub_trash.cpp:266-291."
+
+[[known_gaps]]
+description = "In Sunken Temple, Malfurion (15362) lacks the timed appearance and speech sequence that withholds gossip and quests until he finishes speaking."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca npc_malfurion_stormrage src/scripts/eastern_kingdoms/swamp_of_sorrows/sunken_temple/sunken_temple.cpp:57-138."
+
+[[known_gaps]]
+description = "The escorts for Galen Goodward (1393), Therylune (945) and Dalinda Malem (1440) do not grant group credit at waypoints 20, 17 and 18 respectively."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca npc_galen_goodward src/scripts/eastern_kingdoms/swamp_of_sorrows/swamp_of_sorrows.cpp:97-151, npc_therylune src/scripts/kalimdor/darkshore/darkshore.cpp:452-485, npc_dalinda_malem src/scripts/kalimdor/desolace/desolace.cpp:272-298. The importer reads creature_movement paths but omits script_waypoint for 5391, 3584 and 5644."
+
+[[known_gaps]]
+description = "Arcanist Doan (6487) lacks the one-time Arcane Bubble at or below half health followed by Detonation and a pause in normal attacks while shielded."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca boss_arcanist_doan src/scripts/eastern_kingdoms/tirisfal_glades/scarlet_monastery/boss_arcanist_doan.cpp:65-116. UpdateAI uses 9438 then 9435."
+
+[[known_gaps]]
+description = "Scarlet Trainees (6575) lack the staggered approach along two routes that converge in Herod’s room."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca mob_scarlet_trainee src/scripts/eastern_kingdoms/tirisfal_glades/scarlet_monastery/boss_herod.cpp:259-365."
+
+[[known_gaps]]
+description = "Annora (11073) does not stay hidden until no living scorpion (7078) remains within 30 yards and then walk into position."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca mob_annora src/scripts/eastern_kingdoms/uldaman/uldaman.cpp:169-212."
+
+[[known_gaps]]
+description = "Jadespine Basilisks (4863) lack the threat wipe on their current victim and switch to another attacker after attempting Crystalline Slumber."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca mob_jadespine_basilisk src/scripts/eastern_kingdoms/uldaman/uldaman.cpp:132-157. Spell list 48630 includes 3636 but does not perform the threat change in UpdateAI."
+
+[[known_gaps]]
+description = "Sylvanas (10181) lacks the Fade sequence that follows her victim at 30 yards, resets her shot timers and pauses combat updates for five seconds."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca npc_lady_sylvanas_windrunner src/scripts/eastern_kingdoms/undercity/undercity.cpp:70-136. UpdateAI handles successful spell 20672."
+
+[[known_gaps]]
+description = "Attacking a Scholomance Student (10475) does not turn nearby students, Marduk and Vectus hostile or unlink the bosses when the last student dies transformed."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca npc_scholomance_student src/scripts/eastern_kingdoms/western_plaguelands/scholomance/boss_vectus.cpp:247-290."
+
+[[known_gaps]]
+description = "The Scourge Cauldron (11152) does not summon the farm-specific lord on sight of an eligible quester and then die with a minimum ten-minute respawn delay."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca npc_the_scourge_cauldron src/scripts/eastern_kingdoms/western_plaguelands/western_plaguelands.cpp:19-85. MoveInLineOfSight selects 11075, 11077, 11078 or 11076 in areas 199-202."
+
+[[known_gaps]]
+description = "Andorhal towers (10902 through 10905) do not grant sight-based objective credit when a Beacon Torch (176093) is within 20 yards."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca npc_andorhal_tower src/scripts/eastern_kingdoms/western_plaguelands/western_plaguelands.cpp:97-117."
+
+[[known_gaps]]
+description = "Mr. Smite (646) lacks the combat pauses after Stomp below 66% and 33% health to visit chest 144111, change equipment and resume attacking the highest-threat target."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca boss_mr_smite src/scripts/eastern_kingdoms/westfall/deadmines/boss_mr_smite.cpp:140-206,239-293. EventAI 64605 and 64606 include Stomp but omit the chest sequence."
+
+[[known_gaps]]
+description = "Daphne Stilwell’s escort for quest 1651 lacks the waves of three, four and five Defias Raiders followed by group credit at waypoint 17."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca npc_daphne_stilwell src/scripts/eastern_kingdoms/westfall/westfall.cpp:83-128. script_waypoint 6182 supplies the route only."
+
+[[known_gaps]]
+description = "During quest 1249, Tapoke (4962) does not surrender on a hit below 20% health or damage exceeding remaining health, stop fighting and grant group credit after dialogue."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca npc_tapoke_slim_jahn src/scripts/eastern_kingdoms/wetlands/wetlands.cpp:310-342,380-410."
+
+[[known_gaps]]
+description = "Accepting quest 1249 from Mikhail (4963) does not clear Tapoke’s previous helper and start the nearby Tapoke escort for that player."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca npc_mikhail src/scripts/eastern_kingdoms/wetlands/wetlands.cpp:426-455."
+
+[[known_gaps]]
+description = "Ruul’s escort for quest 6482 lacks the three-attacker ambushes at waypoints 13 and 19 and group credit at 25."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca npc_ruul_snowhoof src/scripts/kalimdor/ashenvale/ashenvale.cpp:59-100. quest_start_scripts 6482 opens a door but supplies no escort callbacks."
+
+[[known_gaps]]
+description = "Torek’s escort for quest 6544 does not summon Duriel and two Silverwing defenders at waypoint 19 or grant group credit at 20."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca npc_torek src/scripts/kalimdor/ashenvale/ashenvale.cpp:158-182."
+
+[[known_gaps]]
+description = "Feero Ironhand’s escort for quest 976 lacks the assassin, scout and elite ambushes at waypoints 14, 20 and 29 before group credit at 30."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca npc_feero_ironhand src/scripts/kalimdor/ashenvale/ashenvale.cpp:322-350."
+
+[[known_gaps]]
+description = "Idle Enraged Foulweald (12921) do not approach Karang’s Banner to attack it or end the mound event when hit by 20783."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca npc_enraged_foulweald src/scripts/kalimdor/ashenvale/ashenvale.cpp:596-676. EventAI 1292102 casts 20786 on spell hit 20746 but omits the approach and mound callback."
+
+[[known_gaps]]
+description = "Maws (15571) lacks the 30-second combat timeout that incoming damage refreshes and that restores patrol and clears threat on expiry."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca mob_maws src/scripts/kalimdor/azshara/azshara.cpp:118-136,177-205. EventAI 1557101-1557107 cover combat phases and spells without this reset."
+
+[[known_gaps]]
+description = "Kerlonian (11218) lacks the follow pauses for sleep, awakening by spell 17536 and group credit for quest 5321 on reaching Liladris."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca npc_kerlonian src/scripts/kalimdor/darkshore/darkshore.cpp:82-179."
+
+[[known_gaps]]
+description = "Prospector Remtravel’s escort for quest 731 lacks the scripted ambushes and group credit at waypoint 48."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca npc_prospector_remtravel src/scripts/kalimdor/darkshore/darkshore.cpp:243-300."
+
+[[known_gaps]]
+description = "For quest 2078, inserting the key through gossip does not start the Threshwackonator following the player and turning on them within ten yards of Gelkak."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca npc_threshwackonator src/scripts/kalimdor/darkshore/darkshore.cpp:368-420."
+
+[[known_gaps]]
+description = "Volcor lacks the separate escort routes granting group credit at point 5 for stealth (995) and waypoint 15 for force (994)."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca npc_volcor src/scripts/kalimdor/darkshore/darkshore.cpp:610-688,801-819."
+
+[[known_gaps]]
+description = "Trapped Bear (9439) effect zero does not convert a Rabid Thistle Bear (2164) to entry 11836, grant capture credit and start it following the caster."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca npc_rabid_thistle_bear src/scripts/kalimdor/darkshore/darkshore.cpp:878-899."
+
+[[known_gaps]]
+description = "Turning in quest 994 or 995 to Terenthis does not summon Sentinel Selarin when absent or suppress the follow-up script when she is already within 40 yards."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca npc_terenthis src/scripts/kalimdor/darkshore/darkshore.cpp:910-937. Quest end script 994 references 3694 but relies on the reward hook to summon her."
+
+[[known_gaps]]
+description = "Melizza’s escort for quest 6132 lacks the Maraudine ambushes at waypoints 4 and 9 and the paused dialogue that grants group credit."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca npc_melizza_brimbuzzle src/scripts/kalimdor/desolace/desolace.cpp:120-159,196-205."
+
+[[known_gaps]]
+description = "Magrami Spectres (11560) lack the approach to the Ghost Magnet and the change from blue to hostile green on arrival."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca npc_magrami_spetre src/scripts/kalimdor/desolace/desolace.cpp:413-435,455-483. Spell list 115600 supplies the curse but omits the movement and faction transition."
+
+[[known_gaps]]
+description = "Accepting Cork’s quest 5821 or Rigger’s quest 5943 does not resume Cork’s caravan for the player, trigger the route’s ambushes and award group credit within 100 yards at completion."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca npc_cork_gizelton src/scripts/kalimdor/desolace/desolace.cpp:879-933,1022-1032, npc_rigger_gizelton src/scripts/kalimdor/desolace/desolace.cpp:1033-1045."
+
+[[known_gaps]]
+description = "Simone the Seductress does not silence herself with 23207 when hit by rank 3 Viper Sting (14280)."
+path = "module/src/creatures/eventai/edges.rs"
+symbol = "eventai_on_spell_hit"
+evidence = "vmangos d9173eca npc_simone_seductress at src/scripts/kalimdor/ungoro_crater/ungoro_crater.cpp:688-696. No matching patch 10 creature_ai_events. template_findings records creatures.script without importing the handler."
+
+[[known_gaps]]
+description = "Simone the Inconspicuous lacks the gossip option for incomplete quest 7636 that reveals the demon and transforms nearby Precious."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca npc_simone_the_inconspicuous at src/scripts/kalimdor/ungoro_crater/ungoro_crater.cpp:808-851,893-909. No matching patch 10 creature_ai_events. template_findings records creatures.script without importing the handler."
+
+[[known_gaps]]
+description = "Pulling Precious the Devourer does not draw Simone into combat, and damaging him does not extend her leash."
+path = "module/src/creatures/eventai/edges.rs"
+symbol = "creature_ai_on_aggro"
+evidence = "vmangos d9173eca npc_precious_the_devourer at src/scripts/kalimdor/ungoro_crater/ungoro_crater.cpp:453-482. No matching patch 10 creature_ai_events. template_findings records creatures.script without importing the handler."
+
+[[known_gaps]]
+description = "Artorius does not cast Stinging Trauma (23299) on himself when struck by Serpent Sting 13555 or 25295."
+path = "module/src/creatures/eventai/edges.rs"
+symbol = "eventai_on_spell_hit"
+evidence = "vmangos d9173eca npc_artorius at src/scripts/kalimdor/winterspring/winterspring.cpp:183-190. No matching patch 10 creature_ai_events. template_findings records creatures.script without importing the handler."
+
+[[known_gaps]]
+description = "Umi’s yeti does not stop moving and despawn one second after spell 17163 hits it."
+path = "module/src/creatures/eventai/edges.rs"
+symbol = "eventai_on_spell_hit"
+evidence = "vmangos d9173eca npc_umi_yeti at src/scripts/kalimdor/winterspring/winterspring.cpp:293-299. No matching patch 10 creature_ai_events. template_findings records creatures.script without importing the handler."
+
+[[known_gaps]]
+description = "Lethon’s Spirit Shades lack the delayed reveal and distance check that casts Dark Offering (24804) within five yards or follows Lethon from farther away."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca npc_spirit_shade at src/scripts/world/dragons_of_nightmare/boss_lethon.cpp:94-128. No matching patch 10 creature_ai_events. template_findings records creatures.script without importing the handler."
+
+[[known_gaps]]
+description = "J’eevee lacks the map-specific route that casts 23140 at three Dire Maul stops or grants the summoner credit for 14500 in Scholomance."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca npc_j_eevee at src/scripts/world/npc_j_eevee.cpp:57-70,218-225,263-267. No matching patch 10 creature_ai_events. template_findings records creatures.script without importing the handler."
+
+[[known_gaps]]
+description = "Chickens lack the 20-second friendly questgiver window for quest 3861, triggered by a one-in-thirty /chicken roll before acceptance or /cheer at completion."
+path = "module/src/creatures/eventai/edges.rs"
+symbol = "eventai_on_receive_emote"
+evidence = "vmangos d9173eca npc_chicken_cluck at src/scripts/world/npcs_special.cpp:75-120. No matching patch 10 creature_ai_events. template_findings records creatures.script without importing the handler."
+
+[[known_gaps]]
+description = "Accepting Triage (6622 or 6624) does not start the bleeding patient waves that succeed after the accepting player saves 15 with spell 20804 or fail after six deaths."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca npc_injured_patient, npc_doctor at src/scripts/world/npcs_special.cpp:261-349,375-423,449-514. No matching patch 10 creature_ai_events. template_findings records creatures.script without importing the handler."
+
+[[known_gaps]]
+description = "Tonk mortars lack the 1.5-second fuse for explosion 27745 and the subsequent despawn timer."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca npc_tonk_mortar at src/scripts/world/npcs_special.cpp:581-613. No matching patch 10 creature_ai_events. template_findings records creatures.script without importing the handler."
+
+[[known_gaps]]
+description = "Felhound minions do not check for a mana-using victim and cast Mana Burn (15980) after 1–2.5 seconds and every 9.8–15.2 seconds thereafter."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca npc_felhound_minion at src/scripts/world/npcs_special.cpp:664-696. No matching patch 10 creature_ai_events. template_findings records creatures.script without importing the handler."
+
+[[known_gaps]]
+description = "Arcanite Dragonlings lack the separate Flame Buffet (9658) and Flame Breath (8873) timers, with repeat intervals of 22.5 seconds and 10–60 seconds respectively."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca npc_arcanite_dragonling at src/scripts/world/npcs_special.cpp:796-839. No matching patch 10 creature_ai_events. template_findings records creatures.script without importing the handler."
+
+[[known_gaps]]
+description = "The Cleaner lacks immunity spell 29230 on reset and does not despawn on evade or when its threat list is empty after the initial three seconds."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca npc_the_cleaner at src/scripts/world/npcs_special.cpp:941-980. No matching patch 10 creature_ai_events. template_findings records creatures.script without importing the handler."
+
+[[known_gaps]]
+description = "When a possessed Eye of Kilrogg or Dream Vision dies, charm cleanup does not remove the creating spell’s aura from the player controlling it."
+path = "module/src/spell/charm/mod.rs"
+symbol = "release_dying"
+evidence = "vmangos d9173eca npc_summon_possessed at src/scripts/world/npcs_special.cpp:1226-1241. release_dying calls release_quietly, which strips charm auras on the dying unit. The spell effect 73 gap covers creation."
+
+[[known_gaps]]
+description = "Riggle Bassbait does not restrict questgiver availability to tournament event 15 before a winner or record the first reward of Master Angler (8193) to close entries."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca npc_riggle_bassbait at src/scripts/world/npcs_special.cpp:1280-1352. No matching patch 10 creature_ai_events. template_findings records creatures.script without importing the handler."
+
+[[known_gaps]]
+description = "Shahram lacks the sequence of a random debuff with a victim within ten yards, then a random buff, before unsummoning."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca npc_shahram at src/scripts/world/npcs_special.cpp:1469-1586. No matching patch 10 creature_ai_events. template_findings records creatures.script without importing the handler."
+
+[[known_gaps]]
+description = "Goblin Bomb Dispenser summons lack the passive 13260 on reset and the one-minute fallback explosion 13259."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca npc_goblin_bomb_dispenser at src/scripts/world/npcs_special.cpp:1819-1876. No matching patch 10 creature_ai_events. template_findings records creatures.script without importing the handler."
+
+[[known_gaps]]
+description = "A necropolis receiving a proxy message does not restore its missing periodic communication aura 28395."
+path = "module/src/creatures/eventai/edges.rs"
+symbol = "eventai_on_spell_hit"
+evidence = "vmangos d9173eca scourge_invasion_necropolis at src/scripts/world/scourge_invasion.cpp:369-376. No matching patch 10 creature_ai_events. template_findings records creatures.script without importing the handler."
+
+[[known_gaps]]
+description = "The Mouth of Kel’Thuzad does not start and stop the invaded zone’s local event and storm in response to attack signals."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca scourge_invasion_mouth at src/scripts/world/scourge_invasion.cpp:308-326. No matching patch 10 creature_ai_events. template_findings records creatures.script without importing the handler."
+
+[[known_gaps]]
+description = "Necropolis Health does not turn camp death signals into zaps, kill itself on the third zap and decrement the zone’s remaining count."
+path = "module/src/creatures/eventai/edges.rs"
+symbol = "eventai_on_spell_hit"
+evidence = "vmangos d9173eca scourge_invasion_necropolis_health at src/scripts/world/scourge_invasion.cpp:400-446. No matching patch 10 creature_ai_events. template_findings records creatures.script without importing the handler."
+
+[[known_gaps]]
+description = "Necropolis relays and proxies do not forward camp death signals to the nearest next link within 200 yards and remove themselves after delivery."
+path = "module/src/creatures/eventai/edges.rs"
+symbol = "eventai_on_spell_hit"
+evidence = "vmangos d9173eca scourge_invasion_necropolis_relay, scourge_invasion_necropolis_proxy at src/scripts/world/scourge_invasion.cpp:482-505,530-553. No matching patch 10 creature_ai_events. template_findings records creatures.script without importing the handler."
+
+[[known_gaps]]
+description = "Destroying a Necrotic Shard does not spawn its damaged form, whose destruction should cast Soul Revival and signal the nearest relay."
+path = "module/src/creatures/eventai/edges.rs"
+symbol = "creature_ai_on_creature_death"
+evidence = "vmangos d9173eca scourge_invasion_necrotic_shard at src/scripts/world/scourge_invasion.cpp:668-695. No matching patch 10 creature_ai_events. template_findings records creatures.script without importing the handler."
+
+[[known_gaps]]
+description = "Invasion spawners do not choose a normal or uncommon minion from the ghost, ghoul or skeleton pair assigned to each camp."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca scourge_invasion_minion_spawner at src/scripts/world/scourge_invasion.cpp:805-827. No matching patch 10 creature_ai_events. template_findings records creatures.script without importing the handler."
+
+[[known_gaps]]
+description = "Cultist engineer event 7166 does not summon a Shadow of Doom for the invoking player and consume eight Necrotic Runes on successful summon."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca scourge_invasion_cultist_engineer at src/scripts/world/scourge_invasion.cpp:894-909. No matching patch 10 creature_ai_events. template_findings records creatures.script without importing the handler."
+
+[[known_gaps]]
+description = "Invasion minion deaths lack Zap Crystal Corpse for Shadows of Doom and Flameshocker’s Revenge for Flameshockers."
+path = "module/src/creatures/eventai/edges.rs"
+symbol = "creature_ai_on_creature_death"
+evidence = "vmangos d9173eca scourge_invasion_minion at src/scripts/world/scourge_invasion.cpp:972-984. No matching patch 10 creature_ai_events. template_findings records creatures.script without importing the handler."
+
+[[known_gaps]]
+description = "Argent Emissaries lack zone reports that use each zone’s remaining invasion count to distinguish an active attack from a cleared zone."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca npc_argent_emissary at src/scripts/world/scourge_invasion.cpp:1140-1191. No matching patch 10 creature_ai_events. template_findings records creatures.script without importing the handler."
+
+[[known_gaps]]
+description = "Grounding Totem hits other than 8178 and 8179 do not clear both the incoming spell’s aura and the totem’s 8178 aura."
+path = "module/src/creatures/eventai/edges.rs"
+symbol = "eventai_on_spell_hit"
+evidence = "vmangos d9173eca TotemGlebe at src/scripts/world/totems.cpp:13-19. No matching patch 10 creature_ai_events. template_findings records creatures.script without importing the handler."
+
+[[known_gaps]]
+description = "War Effort turn-ins do not add the first required item count to saved stock, split shared objectives by faction and disable the collector’s questgiver flag at the goal."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca npc_AQwar_collector at src/scripts/world/world_event_wareffort.cpp:599-635. No matching patch 10 creature_ai_events. template_findings records creatures.script without importing the handler."
+
+[[known_gaps]]
+description = "An Orgrimmar rifleman’s death within 30 yards of Saurfang does not trigger Vengeance when Saurfang is fighting without that aura."
+path = "module/src/creatures/eventai/edges.rs"
+symbol = "creature_ai_on_creature_death"
+evidence = "vmangos d9173eca npc_orgrimmar_rifleman at src/scripts/world/world_event_wareffort.cpp:895-905,1108-1117. No matching patch 10 creature_ai_events. template_findings records creatures.script without importing the handler."
+
+[[known_gaps]]
+description = "An EventAI range check measures between centres and includes its upper endpoint. vmangos adds both bounding radii to a positive minimum and to the maximum, and excludes the upper endpoint."
+path = "module/src/creatures/eventai/combat.rs"
+symbol = "condition"
+evidence = "vmangos d9173eca src/game/AI/CreatureEventAI.cpp CreatureEventAI::UpdateEventsOn_UpdateAI EVENT_T_RANGE calls src/game/Objects/Object.cpp WorldObject::IsInRange with the default SizeFactor::BoundingRadius in src/game/Objects/Object.h."
+
+[[known_gaps]]
+description = "EventAI checks target mana on the creature cycle. vmangos has a handler for event 18 but leaves it out of the periodic dispatch, so a change in the victim’s mana alone does not trigger that event there."
+path = "module/src/creatures/eventai/combat.rs"
+symbol = "condition"
+evidence = "vmangos d9173eca src/game/AI/CreatureEventAI.cpp CreatureEventAI::ProcessEvent handles EVENT_T_TARGET_MANA but CreatureEventAI::UpdateEventsOn_UpdateAI omits it. Module CYCLE_KINDS includes TargetPower and importer/src/eventai_vmangos.rs maps 18 to target-power."
+
+[[known_gaps]]
+description = "An EventAI friendly-health event can heal a creature fighting a different enemy. It picks the greatest qualifying deficit among nearby engaged friends. With a victim, vmangos takes the first qualifying friend on that victim’s hostile reference list."
+path = "module/src/creatures/eventai/combat.rs"
+symbol = "wounded_friendly"
+evidence = "vmangos d9173eca src/game/AI/CreatureEventAI.cpp CreatureEventAI::ProcessEvent EVENT_T_FRIENDLY_HP calls src/game/Objects/Unit.cpp Unit::FindLowestHpFriendlyUnit. This is the EventAI trigger, separate from Spell List slots 17 and 18."
+
+[[known_gaps]]
+description = "An out-of-combat sight event picks the nearest qualifying unit on a cycle. vmangos evaluates the event for each unit presented to MoveInLineOfSight, so a nearer unit need not receive the first invocation."
+path = "module/src/creatures/eventai/combat.rs"
+symbol = "condition"
+evidence = "vmangos d9173eca src/game/AI/CreatureEventAI.cpp CreatureEventAI::MoveInLineOfSight and CreatureEventAI::UpdateEventsOn_MoveInLineOfSight pass pWho to ProcessEvent. Module OutOfCombatSight uses min_by."
+
+[[known_gaps]]
+description = "An EventAI timer paused in an excluded phase keeps even its last fraction of an update. In vmangos a timer with no more than the accumulated update time remaining expires even in an excluded phase, so it can fire as soon as the phase permits."
+path = "module/src/creatures/eventai/engine.rs"
+symbol = "evaluate_rule"
+evidence = "vmangos d9173eca src/game/AI/CreatureEventAI.cpp CreatureEventAI::UpdateEventsOn_UpdateAI checks the inverse phase mask only when i.Time exceeds m_EventDiff. Module evaluate_rule shifts the deadline by the full pause."
+
+[[known_gaps]]
+description = "EventAI chooses the lowest GUID among qualifying friends for crowd control and missing-buff events. vmangos takes the first match in grid traversal order, so the chosen friend can differ."
+path = "module/src/creatures/eventai/combat.rs"
+symbol = "friendly_candidate"
+evidence = "vmangos d9173eca src/game/Objects/Unit.cpp Unit::FindFriendlyUnitCC uses UnitSearcher and Unit::FindFriendlyUnitMissingBuff returns the first list entry after VisitGridObjects. src/game/AI/CreatureEventAI.cpp CreatureEventAI::ProcessEvent calls both."
+
+[[known_gaps]]
+description = "When Emperor Dagran Thaurissan dies, the surviving princess does not turn friendly, evade and perform the shaken emote."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/boss_emperor_dagran_thaurissan.cpp:68-82 boss_emperor_dagran_thaurissanAI::JustDied (9019). At LyraCore c16fa4b8f the importer reports creatures.script for this template and has no translation of this callback. The source template has no creature_ai_events rows."
+
+[[known_gaps]]
+description = "Below 30% health, General Angerforge does not sound the alarm and summon eight reservists and two medics to follow him, with a three-minute cooldown that ticks only below that threshold."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/boss_general_angerforge.cpp:46-79,96-111 boss_general_angerforgeAI (9033). At LyraCore c16fa4b8f the importer reports creatures.script for this template and has no translation of this callback. The source template has no creature_ai_events rows."
+
+[[known_gaps]]
+description = "Nefarian lacks the random class call that affects every living non-GM player of the chosen class on the map. A match triggers the class yell and resets the timer to 25–35 seconds. An absent class leaves the pool until reset without restarting the timer."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/burning_steppes/blackwing_lair/boss_nefarian.cpp:109-128,181-254,348-368 boss_nefarianAI::HandleClassCall and UpdateAI (11583). At LyraCore c16fa4b8f the importer reports creatures.script for this template and has no translation of this callback. The source template has no creature_ai_events rows."
+
+[[known_gaps]]
+description = "Vaelastrasz lacks two Burning Adrenaline self-cast timers (23620). Every 15 seconds he picks a random living mana user on his threat list without the effect. The separate 45-second timer resets only when his living victim lacks the aura and attempts the cast."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/burning_steppes/blackwing_lair/boss_vaelastrasz.cpp:111-112,346-380 boss_vaelAI::UpdateAI (13020). At LyraCore c16fa4b8f the importer reports creatures.script for this template and has no translation of this callback. The source template has no creature_ai_events rows."
+
+[[known_gaps]]
+description = "Below 40% health Dathrohan does not interrupt casting, attempt spell 17288, change to Balnazzar (10813) and wait four seconds before speaking. Reset should restore Dathrohan."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/stratholme/boss_dathrohan_balnazzar.cpp:144-145,218-245 boss_dathrohan_balnazzarAI (10812). At LyraCore c16fa4b8f the importer reports creatures.script for this template and has no translation of this callback. The source template has no creature_ai_events rows."
+
+[[known_gaps]]
+description = "Jandice Barov does not hide for three seconds, cut her victim’s threat by 99% and attempt ten illusion summons against random attackers. After reappearing she should dismiss the illusions once accumulated damage exceeds 500, and also clear them on death."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/western_plaguelands/scholomance/boss_jandice_barov.cpp:55-127,145-169 boss_jandicebarovAI (10503). At LyraCore c16fa4b8f the importer reports creatures.script for this template and has no translation of this callback. The source template has no creature_ai_events rows."
+
+[[known_gaps]]
+description = "From patch 1.9 onward Jandice Barov does not trigger Drop Journal (26096) on death."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/western_plaguelands/scholomance/boss_jandice_barov.cpp:31,89-97 boss_jandicebarovAI::JustDied (10503). At LyraCore c16fa4b8f the importer reports creatures.script for this template and has no translation of this callback. The source template has no creature_ai_events rows."
+
+[[known_gaps]]
+description = "An EventAI kill rule with playerOnly set to zero can fire on a creature or pet kill. vmangos rejects every non-player victim before testing the rule. Seven of the 29 kill rules in the source dump set this parameter to zero."
+path = "module/src/creatures/eventai/combat.rs"
+symbol = "condition"
+evidence = "Core c16fa4b8f importer/src/eventai_vmangos.rs:1079 keeps parameter 3, module/src/creatures/eventai/edges.rs:118-137 forwards victim_is_player and combat.rs:288-297 accepts false for unrestricted rules. vmangos d9173eca src/game/AI/CreatureEventAI.cpp:577-587 CreatureEventAI::KilledUnit. Immutable creature_ai_events event_type 5 grouped by event_param3, including rule 397608. Count is before import filtering."
+
+[[known_gaps]]
+description = "When a temporary summon dies, Core dispatches the summoner’s EventAI death notification before the dying creature’s own death event. vmangos calls the victim’s JustDied first and then notifies the summoner."
+path = "module/src/combat/death.rs"
+symbol = "kill_creature_with_attribution"
+evidence = "Core c16fa4b8f lines 192-210 fire on_death before on_creature_death. module/src/creatures/eventai/edges.rs:104-162 dispatches OnSummonedDeath from the former and OnDeath from the latter. vmangos d9173eca src/game/Objects/Unit.cpp:1223-1248 Unit::Kill. No matching pair of event types 25 and 6 on the named summon in the immutable dump, so the difference is in dispatch order only."
+
+[[known_gaps]]
+description = "EventAI trigger 26 (EVENT_T_SUMMONED_JUST_DESPAWN) has no translation or dispatch. A summon that expires alive cannot run its summoner’s despawn rule. The source dump contains no type 26 rows."
+path = "importer/src/eventai_vmangos.rs"
+symbol = "Event::compile"
+evidence = "Core c16fa4b8f lines 1097-1101 skip from 25 to 27. module/src/creatures/eventai/mobility.rs:923 despawn_temporary_summon removes the entity and model.rs EventKind has no despawn event. vmangos d9173eca src/game/Objects/TemporarySummon.cpp InformSummonerOfDespawn and src/game/AI/CreatureEventAI.cpp:613-625 SummonedCreatureDespawn."
+
+[[known_gaps]]
+description = "A quest escort lacks the periodic group distance check. When out of combat and not returning, an escort with a distance limit that loses the entire group should reset and, if the quest taker is available, fail the incomplete quest for the group regardless of distance."
+path = "module/src/creatures/cycle/mod.rs"
+symbol = "run_cycle"
+evidence = "Core c16fa4b8f run_cycle and patrol have no quest escort distance timer. module/src/quest.rs apply_script_event checks distance upon scripted credit only. vmangos d9173eca src/game/AI/ScriptedEscortAI.cpp:133-143,180-206,265-285 npc_escortAI::JustDied, IsPlayerOrGroupInRange and UpdateAI and src/game/Objects/Player.cpp:13888-13903 GroupEventFailHappens."
+
+[[known_gaps]]
+description = "A scripted quest follower cannot transfer leadership after its leader dies. vmangos chooses a living group member within 100 yards on the same map and remembers the replacement. If the follower dies during the quest with a resolvable leader, group members with the quest incomplete fail it."
+path = "module/src/creatures/cycle/mod.rs"
+symbol = "follow_authored"
+evidence = "Core c16fa4b8f lines 1732-1758 move toward a supplied point without a quest leader or replacement. module/src/creatures/eventai/edges.rs creature_ai_on_creature_death handles EventAI without a follower quest. vmangos d9173eca src/game/AI/ScriptedFollowerAI.cpp:18,101-128,337-361 FollowerAI::JustDied and GetLeaderForFollower."
+
+[[known_gaps]]
+description = "EventAI speech uses one base string for every listener. On aggro, a Dark Iron Raider (2149) says 'Get him!' even to a German client, which should receive 'Schnappt ihn!'"
+path = "module/src/creatures/eventai/engine.rs"
+symbol = "eventai_broadcast"
+evidence = "vmangos d9173eca creature_ai_events and creature_ai_scripts 214901 select broadcast 512 with male_text_loc3 in locales_broadcast_text. src/game/Objects/Object.cpp:3475-3480 uses LocalizedPacketDo. src/game/Chat/MonsterChatBuilder.h:61 and src/game/ObjectMgr.cpp:10060-10078 select by locale and gender. Core c16fa4b8f importer/src/eventai_vmangos.rs:151-152 stores base variants. engine.rs:1363-1378,1569-1588 selects by display gender and passes one resolved message to apply_send_chat_to without the broadcast ID."

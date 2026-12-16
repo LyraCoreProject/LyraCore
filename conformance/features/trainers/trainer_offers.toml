@@ -99,3 +99,39 @@ description = "Uncovered: pet trainers, mount and profession trainers, race-name
 path = "module/src/trainer.rs"
 symbol = "open_to_learner"
 evidence = "https://github.com/LyraCoreProject/wire-harness/pull/60"
+
+[[known_gaps]]
+description = "Every trainer list uses the same English greeting. vmangos selects the trainer’s localized greeting, falling back to its default text or the server greeting."
+path = "module/src/native/trainer.rs"
+symbol = "list"
+evidence = "vmangos d9173eca src/game/Handlers/NPCHandler.cpp:174 WorldSession::SendTrainerList reads GetTrainerGreetingLocale and GetMangosString. list passes a fixed string to build_trainer_list."
+
+[[known_gaps]]
+description = "A trainer with no offers can send an empty trainer list and interrupt interaction-sensitive effects. vmangos refuses the interaction before either happens when both source lists are empty."
+path = "module/src/native/trainer.rs"
+symbol = "list"
+evidence = "vmangos d9173eca src/game/Objects/Creature.cpp:1359 Creature::IsTrainerOf checks both spell lists before admission. Handlers/NPCHandler.cpp WorldSession::SendTrainerList returns on refusal. list interrupts before collecting any rows."
+
+[[known_gaps]]
+description = "A profession trainer cannot require the learner to know its trainer_spell before browsing or buying. vmangos refuses a learner missing that spell and shows gossip text 11031."
+path = "module/src/trainer.rs"
+symbol = "validate_trainer_interaction"
+evidence = "vmangos d9173eca src/game/Objects/Creature.cpp:1473 Creature::IsTrainerOf checks TRAINER_TYPE_TRADESKILLS. The Module checks class and mount race only and turn_away_text has no profession refusal."
+
+[[known_gaps]]
+description = "A class trainer configured with trainer_class zero serves every class. vmangos refuses all player classes for that configuration."
+path = "module/src/trainer.rs"
+symbol = "validate_trainer_interaction"
+evidence = "vmangos d9173eca src/game/Objects/Creature.cpp:1378 Creature::IsTrainerOf compares trainer_class directly with GetClass. The Module calls crates/lyracore-shared/src/trainer.rs serves, which treats zero as unrestricted."
+
+[[known_gaps]]
+description = "A Character who has only the previous Riding skill tier can buy the next tier without knowing the previous spell. vmangos requires the previous spell whenever the taught spell has a previous rank."
+path = "module/src/trainer.rs"
+symbol = "assess"
+evidence = "vmangos d9173eca src/game/Objects/Player.cpp:4234 Player::GetTrainerSpellState checks HasSpell on spell_chain->prev. assess bypasses the missing spell for riding_step_held, as exercised by module/tests/trainer_professions.rs."
+
+[[known_gaps]]
+description = "Skill-granting offers can appear already known from a skill row alone, or remain available when the taught spell is known but the skill is absent. vmangos marks the offer gray by the taught spell alone."
+path = "module/src/trainer.rs"
+symbol = "assess"
+evidence = "vmangos d9173eca src/game/Objects/Player.cpp:4234 Player::GetTrainerSpellState checks HasSpell(TriggerSpell->Id). assess calls offering_known in crates/lyracore-shared/src/trainer.rs:203, which ignores knows_spell for a nonzero skill line."

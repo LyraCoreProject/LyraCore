@@ -48,3 +48,15 @@ description = "A Hunter starts with Beast Mastery at 1/1, so learning Feed Pet g
 path = "crates/lyracore-protocol/src/codec/entity.rs"
 symbol = "class_static_skills"
 evidence = "spell_learning_links step linked_reward is missing PLAYER_SKILL_INFO fields 754 and 755 in saved Tier 1 run 48766479094 on the parked learning fix. vmangos d9173eca Player::UpdateSpellTrainedSkills (Player.cpp:5770). https://github.com/LyraCoreProject/LyraCore/actions/runs/48766479094"
+
+[[known_gaps]]
+description = "Learning a spell follows only one level of learn links. If an active dependent itself teaches another spell through a non-automatic link, the Character misses that further spell."
+path = "module/src/spell/spellbook.rs"
+symbol = "learn_spell_with_dependents"
+evidence = "vmangos d9173eca src/game/Objects/Player.cpp:3728–3775 Player::AddSpell calls LearnSpell for active non-autoLearned links, reentering AddSpell. The Module calls learn_spell for each immediate dependent without following its links."
+
+[[known_gaps]]
+description = "Granting a higher non-talent rank directly leaves missing lower ranks unknown. vmangos recursively teaches the preceding ranks first."
+path = "module/src/spell/spellbook.rs"
+symbol = "record"
+evidence = "vmangos d9173eca src/game/Objects/Player.cpp:3622 Player::AddSpell calls LearnSpell or AddSpell on GetPrevSpellInChain. record inserts just the requested spell and book_change only determines which rank to display."

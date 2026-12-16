@@ -6,7 +6,7 @@ requests = []
 replies = ["0x00A9"]
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
-scenarios = []
+scenarios = ["skill_enchant_bracer"]
 deliberate_deviations = []
 prerequisites = []
 tests = []
@@ -42,3 +42,27 @@ description = "Skinning always grants a point below the cap. vmangos adjusts the
 path = "module/src/professions.rs"
 symbol = "skin_corpse"
 evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp:5384–5389 Spell::EffectSkinning, Objects/Player.cpp:5269–5273 Player::UpdateGatherSkill. The Module passes 1 and 0 to gain_profession_skill."
+
+[[known_gaps]]
+description = "A feral Druid’s damaging white swings can advance the equipped weapon skill or Unarmed. vmangos suppresses weapon practice while shapeshifted."
+path = "module/src/skill.rs"
+symbol = "gain_weapon_skill"
+evidence = "vmangos d9173eca src/game/Objects/Player.cpp:5341 Player::UpdateCombatSkills returns for !defence and IsShapeShifted(). module/src/combat/damage.rs apply_hit passes main-hand hits to gain_weapon_skill, which picks the equipped line without testing Form."
+
+[[known_gaps]]
+description = "A miss, dodge or parry gives no weapon or defense practice. vmangos lets these outcomes roll for skill gains against eligible opponents."
+path = "module/src/combat/damage.rs"
+symbol = "apply_hit"
+evidence = "vmangos d9173eca src/game/Objects/Unit.cpp:8834 Unit::ProcSkillsAndReactives includes PROC_EX_MISS, PROC_EX_DODGE and PROC_EX_PARRY in the UpdateCombatSkills mask. Both Module gain calls are in apply_hit after the zero-damage return."
+
+[[known_gaps]]
+description = "A damaging main-hand swing with a usable fishing pole against an uncontrolled creature can raise Unarmed. vmangos skips weapon practice for that pole."
+path = "module/src/skill.rs"
+symbol = "gain_weapon_skill"
+evidence = "vmangos d9173eca src/game/Objects/Player.cpp:5419-5431 Player::UpdateCombatSkills excludes ITEM_SUBCLASS_WEAPON_FISHING_POLE. Core c16fa4b8f module/src/combat/damage.rs calls gain_weapon_skill for damaging white swings. equipped_weapon_skill_line_at maps a working pole through weapon_subclass_to_skill_line, where subclass 20 falls through to UNARMED."
+
+[[known_gaps]]
+description = "Crafting can raise a primary profession past 100 or a secondary skill past 150 on an unverified ordinary account. With RestrictUnverifiedAccounts enabled, vmangos blocks these gains even when the trained cap is higher."
+path = "module/src/skill.rs"
+symbol = "gain_profession_skill"
+evidence = "vmangos d9173eca src/game/Objects/Player.cpp:5214-5245 Player::UpdateCraftSkill checks HasTrialRestrictions and the two limits in src/game/SharedDefines.h:1114-1115. Core c16fa4b8f gain_profession_skill passes recipe thresholds to roll_skill_point and raise_skill checks the trained cap without account status."
