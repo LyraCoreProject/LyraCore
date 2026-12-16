@@ -579,7 +579,7 @@ pub(super) fn route_to(
     // A navigation query is capped at the length of one normal walking leg.
     // Continue at the last vertex while the route advances toward the goal.
     loop {
-        let route = crate::nav::route_path(ctx, mover.map_id, mover.instance_id, start, to, 0.0);
+        let route = crate::nav::scripted_path(ctx, mover.map_id, mover.instance_id, start, to);
         let Some(&last) = route.points.last() else {
             break;
         };
@@ -614,13 +614,22 @@ pub(super) fn route_to(
     if options & 0x08 != 0 {
         return Some(path);
     }
-    movement_path::wire_points(&path).or_else(|| {
-        if options & 0x40 != 0 {
-            None
-        } else {
-            Some(vec![path[0]])
+    // MoveSpline computes segment times before WriteLinearPath packs
+    // offsets. Still discard any vertices unsafe for the client.
+    let (&destination, intermediate) = path.split_last()?;
+    match movement_path::wire_points(&path) {
+        Some(wire)
+            if wire.len() == path.len()
+                && intermediate
+                    .iter()
+                    .all(|&p| movement_path::distance(destination, p).powi(2) >= 0.5) =>
+        {
+            Some(path)
         }
-    })
+        Some(wire) => Some(wire),
+        None if options & 0x40 != 0 => None,
+        None => Some(vec![path[0]]),
+    }
 }
 
 fn arrives(points: &[(f32, f32, f32)], to: (f32, f32, f32)) -> bool {
