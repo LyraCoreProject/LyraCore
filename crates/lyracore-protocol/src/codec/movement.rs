@@ -385,6 +385,18 @@ pub fn build_move_water_walk(guid: u64, water_walk: bool, counter: u32) -> Serve
     }
 }
 
+/// MoveSplineInit::Launch ends a stop at the move type, without a path header.
+pub fn build_monster_move_stop_raw(guid: u64, at: Vector3d, spline_id: u32) -> (u16, Vec<u8>) {
+    let mut body = Vec::with_capacity(26);
+    super::values::write_packed_guid_u64(&mut body, guid);
+    for value in [at.x, at.y, at.z] {
+        body.extend_from_slice(&value.to_le_bytes());
+    }
+    body.extend_from_slice(&spline_id.to_le_bytes());
+    body.push(1);
+    (0x00DD, body)
+}
+
 pub fn build_monster_move(
     mover_guid: u64,
     start: Vector3d,
