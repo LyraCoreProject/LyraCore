@@ -158,20 +158,17 @@ pub fn create_character(
         hair_color,
         facial_hair,
     };
-    // Operator fixtures start with one spawn point and no imported race data.
-    // Never substitute this position for a client or package creation request.
-    insert_with_start(ctx, account_id, name, race, class, appearance, |key| {
-        let positions = ctx.db.game_start_position();
-        positions.race_class().find(key).or_else(|| {
-            if cfg!(feature = "debug_reducers") && ctx.db.game_char_base_info().count() == 0 {
-                positions
-                    .race_class()
-                    .find(packed_race_class_id(1, 1) as u16)
-            } else {
-                None
-            }
-        })
-    })
+    let sparse_fixture =
+        cfg!(feature = "debug_reducers") && ctx.db.game_char_base_info().count() == 0;
+    insert_with_start(
+        ctx,
+        account_id,
+        name,
+        race,
+        class,
+        appearance,
+        sparse_fixture,
+    )
     .map(|_| ())
     .map_err(String::from)
 }
@@ -430,9 +427,7 @@ pub(crate) fn insert_new_character(
     class: u8,
     appearance: Appearance,
 ) -> Result<u64, CreateCharacterRefusal> {
-    insert_with_start(ctx, account_id, name, race, class, appearance, |key| {
-        ctx.db.game_start_position().race_class().find(key)
-    })
+    insert_with_start(ctx, account_id, name, race, class, appearance, false)
 }
 
 fn insert_with_start(
@@ -442,7 +437,7 @@ fn insert_with_start(
     race: u8,
     class: u8,
     appearance: Appearance,
-    lookup: impl FnOnce(u16) -> Option<crate::StartPosition>,
+    sparse_fixture: bool,
 ) -> Result<u64, CreateCharacterRefusal> {
     check_new_character(ctx, &name, race, class)?;
     if !account_has_room(ctx, account_id) {
@@ -465,7 +460,19 @@ fn insert_with_start(
             .map(|c| c.race);
         check_creation_team(ctx, account_id, race, first)?;
     }
-    let sp = starting_position(race, class, lookup)?;
+    // Only sparse operator fixtures can fall back to the single seeded spawn.
+    let sp = starting_position(race, class, |key| {
+        let positions = ctx.db.game_start_position();
+        positions.race_class().find(key).or_else(|| {
+            if sparse_fixture {
+                positions
+                    .race_class()
+                    .find(packed_race_class_id(1, 1) as u16)
+            } else {
+                None
+            }
+        })
+    })?;
 
     if !crate::native::directory::owns_map(ctx, sp.map_id) {
         return Err("World Shard does not own the start map".to_string().into());
@@ -543,7 +550,8 @@ fn insert_with_start(
         form_power: 0,
         form_power_type: u8::MAX,
         // Player::SaveNewPlayer stores only the active pool. Hidden energy fills on ticks.
-        hidden_energy: 0,
+        // Sparse fixtures skip the played time before a returning character is saved.
+        hidden_energy: if sparse_fixture { 100 } else { 0 },
         level_played_start_secs: 0,
     };
 
