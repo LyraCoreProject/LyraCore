@@ -570,7 +570,7 @@ pub(crate) trait EngageSink {
     /// Identity, faction and NPC flags of the unit under attack.
     fn attack_victim(&self, attacker: u64) -> Option<(u64, u32, u32)>;
     /// `eye` is where the looker is, when the caller already knows it.
-    fn line_of_sight(&self, looker: u64, eye: Option<Point>, at: Point) -> bool;
+    fn line_of_sight(&self, looker: u64, eye: Option<Point>, target: u64, at: Point) -> bool;
     fn sensor_radius(&self, creature: u64) -> f32;
     fn in_stoneform(&self, creature: u64) -> bool;
     fn feigns_death(&self, _player: u64) -> bool {
@@ -1483,7 +1483,7 @@ fn guard_enemy<W: EngageSink>(
                 && w.sight_reaction(s, p.guid, p.faction_template)
                     == crate::combat::Relation::Hostile
                 && w.accessible(s, p.at)
-                && w.line_of_sight(s.guid, Some(s.at), p.at)
+                && w.line_of_sight(s.guid, Some(s.at), p.guid, p.at)
         })
         .map(|p| p.guid)
 }
@@ -1637,7 +1637,7 @@ fn nearest_noticed<W: EngageSink>(
                         == crate::combat::Relation::Hostile
                     || s.guard && w.hostile_to_players(p))
                 || !w.accessible(s, p.at)
-                || !w.line_of_sight(s.guid, Some(s.at), p.at)
+                || !w.line_of_sight(s.guid, Some(s.at), p.guid, p.at)
             {
                 return None;
             }
@@ -1908,7 +1908,7 @@ fn cast<W: CastSink + EngageSink>(
         if candidates.iter().any(|&(_, t)| t != c.guid) {
             let blocked = c
                 .victim_at
-                .is_some_and(|at| !w.line_of_sight(c.guid, None, at));
+                .is_some_and(|at| !w.line_of_sight(c.guid, None, c.victim, at));
             if blocked {
                 candidates.retain(|&(_, t)| t == c.guid);
             }
@@ -2208,7 +2208,7 @@ fn chase_result<W: PursuitSink + MotionSink + IdleSink + EngageSink>(
     }
     let posture = w.authored_ranged_posture(c.guid);
     if let Some(aim) = posture.and_then(|(distance, angle)| {
-        (distance > 0.0 && w.line_of_sight(c.guid, Some(c.at), c.victim_at))
+        (distance > 0.0 && w.line_of_sight(c.guid, Some(c.at), c.victim, c.victim_at))
             .then(|| ranged_hold_point(c, distance, angle))
     }) {
         if dist_sq(c.at, aim) <= RANGED_HOLD_ARRIVED_SQ {
@@ -2221,7 +2221,10 @@ fn chase_result<W: PursuitSink + MotionSink + IdleSink + EngageSink>(
     let victim_moving = crate::combat::is_translating(c.victim_movement_flags);
     if c.leg.is_some() && posture.is_none() {
         let hold = w.caster_hold_range(c.guid) * CASTER_HOLD_MARGIN;
-        if hold > 0.0 && gap_sq <= hold * hold && w.line_of_sight(c.guid, Some(c.at), c.victim_at) {
+        if hold > 0.0
+            && gap_sq <= hold * hold
+            && w.line_of_sight(c.guid, Some(c.at), c.victim, c.victim_at)
+        {
             stand_and_face(w, c);
             return ChaseResult::Clear;
         }
@@ -2255,7 +2258,7 @@ fn chase_result<W: PursuitSink + MotionSink + IdleSink + EngageSink>(
             && c.chase_sample.is_some_and(|s| {
                 !s.changed((c.victim_at.x, c.victim_at.y, c.victim_at.z), victim_moving)
             }))
-            || w.line_of_sight(c.guid, Some(c.at), c.victim_at))
+            || w.line_of_sight(c.guid, Some(c.at), c.victim, c.victim_at))
     {
         if c.leg.is_none() && !back_off(w, now_ms, c, gap_sq) {
             stand_and_face(w, c);
@@ -2264,7 +2267,10 @@ fn chase_result<W: PursuitSink + MotionSink + IdleSink + EngageSink>(
     }
     if c.leg.is_none() && posture.is_none() {
         let hold = w.caster_hold_range(c.guid) * CASTER_HOLD_MARGIN;
-        if hold > 0.0 && gap_sq <= hold * hold && w.line_of_sight(c.guid, Some(c.at), c.victim_at) {
+        if hold > 0.0
+            && gap_sq <= hold * hold
+            && w.line_of_sight(c.guid, Some(c.at), c.victim, c.victim_at)
+        {
             return ChaseResult::Clear;
         }
     }
@@ -2296,7 +2302,8 @@ fn chase_result<W: PursuitSink + MotionSink + IdleSink + EngageSink>(
     match commit_chase_leg(w, c, aim, 0.0) {
         ChaseResult::Unreachable
             if posture.is_some()
-                || (in_chase_reach(c) && w.line_of_sight(c.guid, Some(c.at), c.victim_at)) =>
+                || (in_chase_reach(c)
+                    && w.line_of_sight(c.guid, Some(c.at), c.victim, c.victim_at)) =>
         {
             ChaseResult::Clear
         }
@@ -2316,7 +2323,9 @@ fn hold_at_chase_distance<W: PursuitSink + MotionSink + IdleSink + EngageSink>(
     } else {
         hold + c.combat_reach + c.victim_combat_reach
     };
-    if gap_sq <= stand_within * stand_within && w.line_of_sight(c.guid, Some(c.at), c.victim_at) {
+    if gap_sq <= stand_within * stand_within
+        && w.line_of_sight(c.guid, Some(c.at), c.victim, c.victim_at)
+    {
         stand_and_face(w, c);
         return ChaseResult::Clear;
     }

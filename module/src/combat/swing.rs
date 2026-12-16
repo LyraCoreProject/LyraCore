@@ -602,6 +602,7 @@ fn resolve_attack(
         ctx,
         &attacker,
         &attacker_placed,
+        target.guid,
         &target_placed,
         ranged.is_some(),
         dist_sq,
@@ -917,6 +918,7 @@ fn swing_blocked(
     ctx: &ReducerContext,
     attacker: &WorldEntity,
     attacker_placed: &Placed,
+    target_guid: u64,
     target_placed: &Placed,
     is_ranged: bool,
     dist_sq: f32,
@@ -931,11 +933,11 @@ fn swing_blocked(
     } else if !in_melee_reach(&attacker_placed.body, &target_placed.body) {
         return Some(SwingBlock::OutOfRange);
     }
-    if !crate::nav::has_los(
+    if !crate::nav::unit_los(
         ctx,
-        attacker.map_id,
-        attacker.instance_id,
+        attacker,
         attacker_placed.at.point(),
+        target_guid,
         target_placed.at.point(),
     ) {
         return Some(SwingBlock::NoLineOfSight);

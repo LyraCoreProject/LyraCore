@@ -308,7 +308,7 @@ pub(super) fn notice<W: EngageSink + IdleSink>(
                     super::cycle::dist_sq(p.at, s.at),
                     radius + p.bounding_radius,
                 )
-                && w.line_of_sight(s.guid, Some(s.at), p.at)
+                && w.line_of_sight(s.guid, Some(s.at), p.guid, p.at)
                 && match s.entry {
                     SCARAB => attacks(w.roll()),
                     MOUND => true,
