@@ -39,11 +39,23 @@ fn local_mesh(ctx: &ReducerContext, map: u32, center: Point, radius: f32) -> Opt
         let cells = ctx.db.game_navigation_cell().by_generation_cell();
         // Mesh availability is map-wide. A missing tile on a loaded map
         // fails FindWalkPoly rather than drawing an unrestricted direction.
-        if cells
-            .filter(generation)
-            .next()
-            .is_some_and(|row| row.polygons.is_some())
-        {
+        let has_polygons = || {
+            cells
+                .filter(generation)
+                .next()
+                .is_some_and(|row| row.polygons.is_some())
+        };
+        let loaded = CELL_CACHE.with(|cache| {
+            let mut cache = cache.borrow_mut();
+            match cache.as_mut() {
+                Some(cache) => *cache
+                    .polygons
+                    .entry(generation)
+                    .or_insert_with(has_polygons),
+                None => has_polygons(),
+            }
+        });
+        if loaded {
             let mut mesh = Mesh::new();
             for x in range(center[0]) {
                 let keys = cell_key(map, x, *ys.start())..=cell_key(map, x, *ys.end());

@@ -434,11 +434,11 @@ use crate::vmap::game_vmap_nav_coverage;
 use lyracore_shared::nav::NavCellData;
 
 pub(crate) fn nav_enabled(ctx: &ReducerContext) -> bool {
-    crate::config::server_config(ctx).nav_enabled
+    settings(ctx).nav_enabled
 }
 
 pub(crate) fn nav_coverage_enabled(ctx: &ReducerContext) -> bool {
-    crate::config::server_config(ctx).nav_coverage_enabled
+    settings(ctx).nav_coverage_enabled
 }
 
 pub(crate) fn coverage_generation(ctx: &ReducerContext, map_id: u32) -> Option<u64> {
@@ -458,28 +458,62 @@ fn merged_cell(terrain: Option<NavCellData>, coverage: Option<NavCellData>) -> O
 
 fn fetcher(ctx: &ReducerContext, map_id: u32) -> impl FnMut(u16, u16) -> Option<NavCellData> + '_ {
     let generation = coverage_generation(ctx, map_id);
-    move |cx, cy| cached_cell(ctx, map_id, generation, cx, cy)
+    move |cx, cy| cached_cell(ctx, map_id, generation, cx, cy).0
 }
 
 type CellKey = (u32, Option<u64>, u16, u16);
 
 const CELL_CACHE_CELLS: usize = 4_096;
 
+#[derive(Clone, Copy)]
+pub(crate) struct Settings {
+    nav_enabled: bool,
+    nav_coverage_enabled: bool,
+    pub vmap_enabled: bool,
+}
+
+#[derive(Default)]
+struct CellCache {
+    settings: Option<Settings>,
+    cells: HashMap<CellKey, (Option<NavCellData>, bool)>,
+    polygons: HashMap<u64, bool>,
+}
+
+// A route samples the floor, collision and walkability at each step.
+// These switches cannot change during the query, even on maps without data.
+pub(crate) fn settings(ctx: &ReducerContext) -> Settings {
+    let load = || {
+        let config = crate::config::server_config(ctx);
+        Settings {
+            nav_enabled: config.nav_enabled,
+            nav_coverage_enabled: config.nav_coverage_enabled,
+            vmap_enabled: config.vmap_enabled,
+        }
+    };
+    CELL_CACHE.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        match cache.as_mut() {
+            Some(cache) => *cache.settings.get_or_insert_with(load),
+            None => load(),
+        }
+    })
+}
+
 thread_local! {
-    static CELL_CACHE: RefCell<Option<HashMap<CellKey, Option<NavCellData>>>> =
+    static CELL_CACHE: RefCell<Option<CellCache>> =
         const { RefCell::new(None) };
 }
 
 // Only another reducer writes navigation cells or coverage or changes the active generation, so a
 // cell or an active generation read once stays valid for the scope.
 pub(crate) fn with_cell_cache<T>(query: impl FnOnce() -> T) -> T {
-    struct RestoreCache(Option<HashMap<CellKey, Option<NavCellData>>>);
+    struct RestoreCache(Option<CellCache>);
     impl Drop for RestoreCache {
         fn drop(&mut self) {
             CELL_CACHE.with(|cache| *cache.borrow_mut() = self.0.take());
         }
     }
-    let _restore = RestoreCache(CELL_CACHE.with(|cache| cache.replace(Some(HashMap::new()))));
+    let _restore = RestoreCache(CELL_CACHE.with(|cache| cache.replace(Some(CellCache::default()))));
     crate::geometry_generation::with_active_generations(query)
 }
 
@@ -489,14 +523,15 @@ fn cached_cell(
     generation: Option<u64>,
     cx: u16,
     cy: u16,
-) -> Option<NavCellData> {
+) -> (Option<NavCellData>, bool) {
     let key = (map_id, generation, cx, cy);
-    if let Some(hit) = CELL_CACHE.with(|cache| cache.borrow().as_ref()?.get(&key).cloned()) {
+    if let Some(hit) = CELL_CACHE.with(|cache| cache.borrow().as_ref()?.cells.get(&key).cloned()) {
         return hit;
     }
-    let cell = fetch_cell(ctx, map_id, generation, cx, cy).0;
+    let cell = fetch_cell(ctx, map_id, generation, cx, cy);
     CELL_CACHE.with(|cache| {
-        if let Some(cells) = cache.borrow_mut().as_mut() {
+        if let Some(cache) = cache.borrow_mut().as_mut() {
+            let cells = &mut cache.cells;
             if cells.len() == CELL_CACHE_CELLS {
                 cells.clear();
             }
@@ -671,7 +706,7 @@ impl<'a> RouteCells<'a> {
     }
 
     fn fetch(&mut self, cx: u16, cy: u16) -> Option<NavCellData> {
-        let (cell, covered) = fetch_cell(self.ctx, self.map_id, self.generation, cx, cy);
+        let (cell, covered) = cached_cell(self.ctx, self.map_id, self.generation, cx, cy);
         self.checked.insert((cx, cy));
         self.all_covered &= covered;
         cell
