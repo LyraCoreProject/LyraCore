@@ -1221,11 +1221,7 @@ pub(crate) fn changed(
     super::object::refresh_quest_chests(ctx, row.character_guid);
 }
 
-pub(crate) fn send_log_fields(
-    ctx: &ReducerContext,
-    guid: u64,
-    fields: &codec::update_mask::UpdateMaskValues,
-) {
+fn send_log_fields(ctx: &ReducerContext, guid: u64, fields: &codec::update_mask::UpdateMaskValues) {
     let (opcode, body) = codec::build_values_update_raw(guid, fields);
     super::send_raw_to_character(ctx, guid, opcode, body);
 }
@@ -1256,7 +1252,7 @@ fn send_log_changes(
         // until Spell::SendLogExecute, including casts opened by an item.
         let held = object_credit
             && crate::pass::with_open(|pass| {
-                merge(pass.object_credit.entry(guid).or_default());
+                merge(pass.object_owner_fields.entry(guid).or_default());
             })
             .is_some();
         if !held {

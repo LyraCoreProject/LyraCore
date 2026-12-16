@@ -198,11 +198,11 @@ pub fn build_door_state_values(go: &GameObjectView) -> (u16, Vec<u8>) {
 }
 
 /// Object::BuildValuesUpdate includes dynamic flags and animation even when unchanged.
-pub fn build_gameobject_state_delta(
+pub fn gameobject_state_fields(
     previous: &GameObjectView,
     go: &GameObjectView,
     active: bool,
-) -> (u16, Vec<u8>) {
+) -> UpdateMaskValues {
     let mut fields = UpdateMaskValues::new();
     if previous.flags != go.flags {
         fields.set_u32(idx::GAMEOBJECT_FLAGS, go.flags);
@@ -211,7 +211,7 @@ pub fn build_gameobject_state_delta(
         fields.set_u32(idx::GAMEOBJECT_STATE, u32::from(go.state));
     }
     fields.set_u32(idx::GAMEOBJECT_DYN_FLAGS, u32::from(active));
-    gameobject_update(go, fields)
+    gameobject_fields(go, fields)
 }
 
 pub fn build_gameobject_values(go: &GameObjectView) -> (u16, Vec<u8>) {
@@ -255,7 +255,11 @@ fn set_gameobject_rotation(fields: &mut UpdateMaskValues, go: &GameObjectView) {
 }
 
 // vmangos Object::BuildValuesUpdate forces dynamic flags and animation progress on non-transport VALUES.
-fn gameobject_update(go: &GameObjectView, mut fields: UpdateMaskValues) -> (u16, Vec<u8>) {
+fn gameobject_update(go: &GameObjectView, fields: UpdateMaskValues) -> (u16, Vec<u8>) {
+    build_values_update_raw(go.guid, &gameobject_fields(go, fields))
+}
+
+fn gameobject_fields(go: &GameObjectView, mut fields: UpdateMaskValues) -> UpdateMaskValues {
     use lyracore_shared::constants::go_type::{ELEVATOR, MO_TRANSPORT};
     let transport = matches!(go.type_id, ELEVATOR | MO_TRANSPORT);
     if !transport && fields.get(idx::GAMEOBJECT_DYN_FLAGS).is_none() {
@@ -264,7 +268,7 @@ fn gameobject_update(go: &GameObjectView, mut fields: UpdateMaskValues) -> (u16,
     if let Some(progress) = go.animation_progress.filter(|_| !transport) {
         fields.set_u32(idx::GAMEOBJECT_ANIMPROGRESS, progress);
     }
-    build_values_update_raw(go.guid, &fields)
+    fields
 }
 
 pub fn build_gameobject_query_response(
