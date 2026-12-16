@@ -2019,6 +2019,9 @@ mod derive_tests {
         for i in 0..9 {
             for j in 0..9 {
                 heights[i * 17 + j] = GROUND_Z + i as f32;
+                if i < 8 && j < 8 {
+                    heights[i * 17 + 9 + j] = GROUND_Z + i as f32 + 0.5;
+                }
             }
         }
         let cell = derive_cell(
