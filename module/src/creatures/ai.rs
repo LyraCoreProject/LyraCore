@@ -160,8 +160,6 @@ pub(crate) fn feared_flee_step(
 
 pub(crate) const CHASE_LEASH_SQ: f32 = combat_active_radius(0.0) * combat_active_radius(0.0);
 
-pub(crate) const CHASE_REPATH_COS: f32 = 0.9;
-
 pub(crate) const FLEE_LEG_YD: f32 = 28.0;
 
 pub(crate) fn spline_t(now_us: u64, start_micros: u64, dur_ms: u32) -> f32 {

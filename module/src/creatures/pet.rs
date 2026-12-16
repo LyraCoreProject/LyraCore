@@ -1482,6 +1482,7 @@ pub(crate) fn take_victim(ctx: &ReducerContext, guid: u64, victim: u64) {
                     offhand_swing_interval_ms: 0,
                     unreachable_since_ms: 0,
                     chase_failed: false,
+                    chase_sample: None,
                 },
             );
         }

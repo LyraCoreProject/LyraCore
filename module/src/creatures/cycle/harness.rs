@@ -180,6 +180,8 @@ enum ScenarioFacing {
 
 #[derive(Default)]
 struct Scenario {
+    radii: std::collections::HashMap<u64, f32>,
+    samples: std::collections::HashMap<(u64, u64), crate::combat::engage::ChaseSample>,
     npc_targets: Vec<AggroTarget>,
     can_assist: HashSet<u64>,
     escort_assists: Vec<(u64, Vec<u64>)>,
@@ -4090,8 +4092,8 @@ impl EngageSink for Scenario {
         self.ouro_spawns.push(spawner);
         self.creatures.borrow_mut().remove(&spawner);
     }
-    fn sensor_radius(&self, _creature: u64) -> f32 {
-        0.5
+    fn sensor_radius(&self, creature: u64) -> f32 {
+        self.radii.get(&creature).copied().unwrap_or(0.5)
     }
     fn alert(&mut self, creature: u64, invoker: u64, target: Point) {
         self.alerts.push((creature, target));
@@ -4465,6 +4467,13 @@ impl ThreatSink for Scenario {
 }
 
 impl PursuitSink for Scenario {
+    fn remember_chase(&mut self, c: &Pursuit, sample: Option<crate::combat::engage::ChaseSample>) {
+        if let Some(sample) = sample {
+            self.samples.insert((c.guid, c.victim), sample);
+        } else {
+            self.samples.remove(&(c.guid, c.victim));
+        }
+    }
     fn start_running(&mut self, guid: u64) {
         self.run_toggles.push(guid);
     }
@@ -4496,6 +4505,26 @@ impl PursuitSink for Scenario {
                 let (victim_at, victim_movement_flags) = self.unit(f.victim)?;
                 scope.covers(c.instance_id).then_some(Pursuit {
                     chase_failed: false,
+                    chase_sample: self.samples.get(&(f.attacker, f.victim)).copied(),
+                    victim_spline_until_ms: 0,
+                    predicted: legs
+                        .iter()
+                        .find(|l| l.guid == f.victim)
+                        .map(|l| l.rendered_at(self.now_micros.get() + 200_000).0)
+                        .or_else(|| {
+                            crate::combat::is_translating(victim_movement_flags).then(|| {
+                                chase_math::projection(
+                                    victim_at,
+                                    0.0,
+                                    victim_movement_flags,
+                                    self.speed_of(f.victim, Gait::Run),
+                                    0.0,
+                                    None,
+                                    0.2,
+                                )
+                                .0
+                            })
+                        }),
                     walking: !self.run_toggles.contains(&f.attacker),
                     guid: f.attacker,
                     victim: f.victim,
@@ -4513,7 +4542,6 @@ impl PursuitSink for Scenario {
                         || self.pet_owners.borrow().contains_key(&f.attacker),
                     combat_reach: self.reach_of(f.attacker),
                     victim_combat_reach: self.reach_of(f.victim),
-                    last_move_ms: c.last_move_ms,
                     routing: self.is_routing(f.attacker),
                     leg: legs.iter().find(|l| l.guid == f.attacker).cloned(),
                     sessile: self.sessile.borrow().contains(&f.attacker),
@@ -4616,6 +4644,9 @@ impl PursuitSink for Scenario {
                 committed.back_off_from = victim;
             }
         }
+    }
+    fn turn(&mut self, guid: u64, at: Point, orientation: f32) {
+        self.place(guid, at, None, Some(orientation));
     }
     fn face(&mut self, guid: u64, at: Point, orientation: f32) {
         let Some(c) = self.place(guid, at, None, Some(orientation)) else {
@@ -5623,16 +5654,29 @@ fn a_ground_wanderer_rests_after_landing_then_takes_short_steps() {
     let effect = w.effects()[0];
     assert_eq!(
         (effect.dest, effect.run, effect.dur_ms),
-        (p(WANDER_RADIUS, 0.0, 10.0), false, 2400)
+        (p(WANDER_RADIUS, 0.0, 10.0), false, 2401)
     );
-    fire(&mut w, 6_399_000);
+    fire(&mut w, 6_400_000);
     assert_eq!(w.effects().len(), 1);
     fire(&mut w, 1000);
     assert_eq!(w.effects().len(), 2);
     assert_eq!(
         w.at(WOLF).leg_ends_ms,
-        (HALF_WAY / 1000) as u32 + 6400 + 2400 + 50
+        (HALF_WAY / 1000) as u32 + 6401 + 2401 + 50
     );
+}
+
+#[test]
+fn a_random_spawn_walks_at_one_second_without_waiting_for_sense() {
+    let mut w = idle_wolf(p(0.0, 0.0, 10.0), true)
+        .mid_leg(WOLF, (HALF_WAY / 1000) as u32 + 1000)
+        .rolls([0, u32::MAX, 0, 0]);
+    for ms in [500, 1000] {
+        w.advance_clock(500_000);
+        let tick = w.tick(false, catch_all());
+        run_cycle(&mut w, tick);
+        assert_eq!(w.effects().len(), usize::from(ms == 1000));
+    }
 }
 
 #[test]
@@ -7091,7 +7135,7 @@ fn a_chase_switches_to_run_mode_once_even_when_its_destination_changes() {
 }
 
 #[test]
-fn a_chaser_rides_one_committed_leg_until_its_victim_veers() {
+fn a_chaser_replans_for_both_straight_running_and_a_sharp_turn() {
     let mut w = wolf_fighting(p(20.0, 0.0, 10.0))
         .kiting(HUNTER, p(20.0, 0.0, 10.0))
         .attacking(WOLF, HUNTER);
@@ -7104,8 +7148,8 @@ fn a_chaser_rides_one_committed_leg_until_its_victim_veers() {
     run_cycle(&mut w, tick);
     assert_eq!(
         w.effects().len(),
-        1,
-        "a chaser rides its committed leg while the kiter holds heading"
+        2,
+        "the target moved along the same heading"
     );
 
     w.advance_clock(500_000);
@@ -7113,7 +7157,8 @@ fn a_chaser_rides_one_committed_leg_until_its_victim_veers() {
     let tick = w.tick(false, catch_all());
     run_cycle(&mut w, tick);
     let legs = w.effects();
-    assert_eq!(legs.len(), 2, "a chaser re-aims once the victim veers");
+    assert_eq!(legs.len(), 3, "a chaser re-aims once the victim veers");
+    assert!(legs[2].spline_id > legs[1].spline_id && legs[2].dest.y > 15.0);
     assert!(
         legs[1].spline_id > legs[0].spline_id,
         "the replacement leg carries a newer spline id"
@@ -7121,9 +7166,28 @@ fn a_chaser_rides_one_committed_leg_until_its_victim_veers() {
 }
 
 #[test]
-fn a_creature_that_reaches_a_standing_victim_stops_and_faces_it() {
+fn a_large_hitbox_interrupts_at_the_sum_of_both_radii_not_the_swing_range() {
+    for (radius, expected) in [(0.5, 0), (1.5, 0), (2.0, 1)] {
+        let mut w = wolf_fighting(p(7.0, 0.0, 10.0))
+            .attacking(WOLF, HUNTER)
+            .flying(
+                WOLF,
+                p(0.0, 0.0, 10.0),
+                p(10.0, 0.0, 10.0),
+                SETTLED - 500_000,
+                LEG_MS,
+            );
+        w.radii.insert(WOLF, radius);
+        let tick = w.tick(false, catch_all());
+        chase(&mut w, &tick);
+        assert_eq!(w.effects().len(), expected, "owner radius {radius}");
+    }
+}
+
+#[test]
+fn an_active_chaser_interrupts_only_when_the_models_overlap() {
     let launched = SETTLED - 500_000;
-    let mut w = wolf_fighting(p(7.0, 0.0, 10.0))
+    let mut w = wolf_fighting(p(5.75, 0.0, 10.0))
         .facing(WOLF, std::f32::consts::PI)
         .attacking(WOLF, HUNTER)
         .flying(
@@ -7171,7 +7235,7 @@ fn a_creature_whose_victim_kites_out_of_reach_keeps_chasing() {
 
     assert_running_legs_to(
         &w,
-        &[p(4.0 - MOVING_YD, 0.0, 10.0)],
+        &[p(5.4 - MOVING_YD, 0.0, 10.0)],
         "a chaser keeps running to the contact point instead of planting",
     );
 }
@@ -7197,15 +7261,13 @@ fn a_standing_victim_inside_reach_is_turned_to_from_every_approach() {
         let tick = w.tick(false, catch_all());
         run_cycle(&mut w, tick);
 
-        let effects = w.effects();
-        assert!(
-            effects.iter().all(|e| e.facing),
-            "a creature already in reach does not move ({bearing} rad)"
-        );
-        assert!(
-            effects.len() <= 1 && w.at(WOLF).at == p(0.0, 0.0, 10.0),
-            "a creature in reach turns at most once and stays put ({bearing} rad)"
-        );
+        let sample = w.samples[&(WOLF, HUNTER)];
+        w.advance_clock(500_000);
+        let tick = w.tick(false, catch_all());
+        run_cycle(&mut w, tick);
+        assert_eq!(w.samples[&(WOLF, HUNTER)], sample);
+        assert!(w.effects().is_empty());
+        assert!(angle_diff(w.at(WOLF).orientation, bearing).abs() < 0.005);
     }
 }
 
@@ -7223,14 +7285,11 @@ fn a_player_who_just_released_the_movement_key_is_standing_at_once() {
     let tick = w.tick(false, catch_all());
     run_cycle(&mut w, tick);
 
-    assert_eq!(
-        w.effects()
-            .iter()
-            .map(|e| (e.facing, e.dur_ms))
-            .collect::<Vec<_>>(),
-        [(true, 0)],
-        "a creature turns to a victim that stopped in reach"
+    assert!(
+        w.effects().is_empty(),
+        "SetInFront turns without a facing spline"
     );
+    assert_eq!(w.at(WOLF).orientation, 0.0);
 }
 
 #[test]
@@ -7242,37 +7301,25 @@ fn a_player_turning_in_place_is_not_translating() {
     let tick = w.tick(false, catch_all());
     run_cycle(&mut w, tick);
 
-    assert_eq!(
-        w.effects()
-            .iter()
-            .map(|e| (e.facing, e.dur_ms))
-            .collect::<Vec<_>>(),
-        [(true, 0)],
-        "a creature squares up to a player who only turns"
+    assert!(
+        w.effects().is_empty(),
+        "SetInFront turns without a facing spline"
     );
+    assert_eq!(w.at(WOLF).orientation, 0.0);
 }
 
 #[test]
-fn a_kiter_inside_reach_is_chased_without_a_stop_between_firings() {
-    let mut w = wolf_fighting(p(4.0, 0.0, 10.0))
-        .kiting(HUNTER, p(4.0, 0.0, 10.0))
-        .attacking(WOLF, HUNTER);
-    for step in 0..3 {
+fn a_chaser_does_not_replan_until_500ms_after_a_launch() {
+    let mut w = wolf_fighting(p(20.0, 0.0, 10.0)).attacking(WOLF, HUNTER);
+    let tick = w.tick(false, catch_all());
+    chase(&mut w, &tick);
+    for step in 1..=5 {
+        w.advance_clock(100_000);
+        w = w.kiting(HUNTER, p(20.0 + step as f32, 0.0, 10.0));
         let tick = w.tick(false, catch_all());
-        run_cycle(&mut w, tick);
-        w.advance_clock(500_000);
-        w = w.kiting(HUNTER, p(7.0 + 3.0 * step as f32, 0.0, 10.0));
+        chase(&mut w, &tick);
+        assert_eq!(w.effects().len(), if step == 5 { 2 } else { 1 });
     }
-
-    assert_running_legs_to(
-        &w,
-        &[
-            p(4.0 - MOVING_YD, 0.0, 10.0),
-            p(7.0 - MOVING_YD, 0.0, 10.0),
-            p(10.0 - MOVING_YD, 0.0, 10.0),
-        ],
-        "a moving victim is run down without stops, each leg ending at contact distance",
-    );
 }
 
 #[test]
@@ -7285,17 +7332,9 @@ fn a_victim_moving_inside_reach_is_never_run_into_or_past_from_any_approach() {
         let tick = w.tick(false, catch_all());
         run_cycle(&mut w, tick);
 
-        let stop = p(
-            (3.0 - MOVING_YD) * bearing.cos(),
-            (3.0 - MOVING_YD) * bearing.sin(),
-            10.0,
-        );
-        assert_running_legs_to(
-            &w,
-            &[stop],
-            &format!(
-                "a leg at a player moving in melee ends on the creature's side ({bearing} rad)"
-            ),
+        assert!(
+            w.effects().is_empty(),
+            "current and predicted target both in reach at {bearing}"
         );
     }
 }
@@ -7309,14 +7348,11 @@ fn a_victim_moving_inside_contact_distance_is_turned_to_not_chased() {
     let tick = w.tick(false, catch_all());
     run_cycle(&mut w, tick);
 
-    assert_eq!(
-        w.effects()
-            .iter()
-            .map(|e| (e.dest, e.dur_ms, e.facing, e.facing_angle))
-            .collect::<Vec<_>>(),
-        [(p(0.0, 0.0, 10.0), 0, true, 0.0)],
-        "a creature in contact with a moving player holds and turns"
+    assert!(
+        w.effects().is_empty(),
+        "SetInFront turns without a facing spline"
     );
+    assert_eq!(w.at(WOLF).orientation, 0.0);
 }
 
 // 0.3 yd is inside two 0.389 yd bounding radii; at SETTLED the wolf has stood still for 4 s.
@@ -7386,23 +7422,19 @@ fn a_creature_walks_back_out_of_a_character_standing_inside_it() {
             && !legs[0].run
             && !legs[0].facing
             && legs[0].dur_ms > 0
-            && near(legs[0].dest, p(0.3 - CONTACT_YD, 0.0, 10.0), 1e-4),
-        "a creature inside a Character walks straight back to contact distance: {legs:?}"
+            && near(legs[0].dest, p(2.8, 0.0, 10.0), 1e-4),
+        "a creature inside a Character walks to the point beyond both models: {legs:?}"
     );
 }
 
 #[test]
-fn a_creature_that_moved_within_two_seconds_holds_its_ground() {
-    let mut w = wolf_with_a_character_inside_it().tweak(WOLF, |c| {
-        c.last_move_ms = (SETTLED / 1000) as u32 - 1_999;
-    });
+fn the_first_backing_check_does_not_wait_for_two_seconds_of_idle_time() {
+    let mut w = wolf_with_a_character_inside_it()
+        .tweak(WOLF, |c| c.last_move_ms = (SETTLED / 1000) as u32 - 1);
     let tick = w.tick(false, catch_all());
-    run_cycle(&mut w, tick);
-
-    assert!(
-        w.effects().iter().all(|e| e.facing),
-        "a creature steps back only after standing still for 2 s"
-    );
+    chase(&mut w, &tick);
+    assert_eq!(w.effects().len(), 1);
+    assert!(!w.effects()[0].run);
 }
 
 #[test]
@@ -7411,17 +7443,12 @@ fn a_creature_that_walked_back_out_of_a_character_turns_to_face_them_again() {
     let tick = w.tick(false, catch_all());
     run_cycle(&mut w, tick);
 
-    w.advance_clock(500_000);
+    w.advance_clock(1_500_000);
     let tick = w.tick(false, catch_all());
     run_cycle(&mut w, tick);
-    let effects = w.effects();
-    assert!(
-        effects.len() == 2
-            && effects[1].facing
-            && effects[1].facing_angle == 0.0
-            && near(effects[1].dest, p(0.3 - CONTACT_YD, 0.0, 10.0), 1e-4),
-        "after the walk back the next firing turns the creature to the Character: {effects:?}"
-    );
+    assert_eq!(w.effects().len(), 1);
+    assert!(near(w.at(WOLF).at, p(2.8, 0.0, 10.0), 0.001));
+    assert!((w.at(WOLF).orientation.abs() - std::f32::consts::PI).abs() < 0.001);
 }
 
 #[test]
@@ -7435,11 +7462,8 @@ fn a_creature_that_only_turned_still_walks_back_out_of_a_character() {
     w.advance_clock(1_500_000);
     let tick = w.tick(false, catch_all());
     run_cycle(&mut w, tick);
-    let effects = w.effects();
-    assert!(
-        effects.len() == 2 && effects[0].facing && !effects[1].facing && effects[1].dur_ms > 0,
-        "turning in place is standing still; a turn must not restart the 2 s wait: {effects:?}"
-    );
+    assert_eq!(w.effects().len(), 1);
+    assert!(!w.effects()[0].facing);
 }
 
 #[test]
@@ -7470,7 +7494,7 @@ fn a_casting_creature_does_not_walk_back_out_of_a_character() {
 }
 
 #[test]
-fn a_creature_does_not_walk_back_out_of_another_creature() {
+fn a_creature_can_back_away_from_another_creature() {
     let mut w = Scenario::new(SETTLED)
         .creature(WOLF, p(0.0, 0.0, 10.0))
         .creature(PACK_MATE, p(0.3, 0.0, 10.0))
@@ -7478,10 +7502,8 @@ fn a_creature_does_not_walk_back_out_of_another_creature() {
     let tick = w.tick(false, catch_all());
     run_cycle(&mut w, tick);
 
-    assert!(
-        w.effects().iter().all(|e| e.facing),
-        "creatures back off only from Characters"
-    );
+    assert_eq!(w.effects().len(), 1);
+    assert!(!w.effects()[0].run);
 }
 
 #[test]
@@ -7503,13 +7525,13 @@ fn a_walk_back_rides_out_a_firing_that_comes_early() {
     );
 
     let tick = w.firing(
-        SETTLED + 500_000,
+        SETTLED + 1_500_000,
         crate::creatures::MOVE_TICK_MICROS,
         catch_all(),
     );
     run_cycle(&mut w, tick);
     assert!(
-        near(w.at(WOLF).at, p(0.3 - CONTACT_YD, 0.0, 10.0), 1e-4),
+        near(w.at(WOLF).at, p(2.8, 0.0, 10.0), 1e-4),
         "the walk back must reach the contact point: {:?}",
         w.at(WOLF).at
     );
@@ -7576,7 +7598,7 @@ fn a_creature_that_switches_victim_stops_walking_back() {
 }
 
 #[test]
-fn a_chase_leg_is_stopped_where_it_renders_once_the_victim_stops() {
+fn a_target_stopping_in_reach_does_not_cut_the_active_spline() {
     let mut w = wolf_fighting(p(6.0, 0.0, 10.0))
         .kiting(HUNTER, p(6.0, 0.0, 10.0))
         .facing(WOLF, std::f32::consts::PI)
@@ -7589,42 +7611,9 @@ fn a_chase_leg_is_stopped_where_it_renders_once_the_victim_stops() {
     let tick = w.tick(false, catch_all());
     run_cycle(&mut w, tick);
 
-    let effects = w.effects();
-    assert_eq!(
-        effects.len(),
-        2,
-        "one chase leg, then one stop: {effects:?}"
-    );
-    let (leg, stop) = (effects[0], effects[1]);
-    assert!(
-        near(leg.dest, p(6.0 - MOVING_YD, 0.0, 10.0), 1e-4) && !leg.facing,
-        "the chase leg must end at the contact point in front of the running player: {leg:?}"
-    );
-    assert!(
-        stop.facing
-            && stop.dur_ms == 0
-            && stop.start == stop.dest
-            && near(stop.dest, p(3.5, 0.0, 10.0), 0.01),
-        "the chase leg stops where the client renders the creature: {stop:?}"
-    );
-    assert!(
-        stop.spline_id > leg.spline_id,
-        "the stop carries a newer spline id than the chase leg"
-    );
-    assert_eq!(
-        (w.at(WOLF).at, w.at(WOLF).orientation),
-        (stop.dest, 0.0),
-        "server and client must agree on where the creature stopped and which way it now looks"
-    );
-
-    w.advance_clock(500_000);
-    let tick = w.tick(false, catch_all());
-    run_cycle(&mut w, tick);
-    assert_eq!(
-        w.effects().len(),
-        2,
-        "the firing after the stop sends nothing"
-    );
+    assert_eq!(w.effects().len(), 1);
+    assert!(near(w.effects()[0].dest, p(5.9, 0.0, 10.0), 0.001));
+    assert!(w.has_leg(WOLF));
 }
 
 #[test]
@@ -7779,7 +7768,7 @@ fn a_creature_victim_with_a_leg_in_flight_is_chased_like_a_kiting_player() {
 
     assert_running_legs_to(
         &w,
-        &[p(4.0 - MOVING_YD, 0.0, 10.0)],
+        &[p(4.0 - MOVING_YD, 4.0, 10.0)],
         "a moving creature victim in melee reach is chased like a kiting player",
     );
 }
@@ -7936,15 +7925,11 @@ fn a_creature_that_stands_still_turns_to_its_victim_and_throws_no_chase_leg() {
     let tick = w.tick(false, catch_all());
     run_cycle(&mut w, tick);
 
-    let origin = p(0.0, 0.0, 10.0);
-    assert_eq!(
-        w.effects()
-            .iter()
-            .map(|e| (e.start, e.dest, e.dur_ms, e.facing, e.facing_angle))
-            .collect::<Vec<_>>(),
-        [(origin, origin, 0, true, 0.0)]
+    assert!(
+        w.effects().is_empty(),
+        "SetInFront turns without a facing spline"
     );
-    assert_eq!((w.at(WOLF).at, w.at(WOLF).orientation), (origin, 0.0));
+    assert_eq!(w.at(WOLF).orientation, 0.0);
 }
 
 #[test]
@@ -9126,7 +9111,7 @@ fn pet_follow_leads_straight_movement_but_never_projects_a_deck_position() {
     use lyracore_shared::movement_flags as mv;
 
     let at = p(1.0, 2.0, 3.0);
-    let project = |flags| follow_projection(at, 0.0, flags, 7.0, 0.0, None).0;
+    let project = |flags| chase_math::projection(at, 0.0, flags, 7.0, 0.0, None, 0.5).0;
     assert_eq!(project(mv::FORWARD), p(4.5, 2.0, 3.0));
     assert!(dist_sq(project(mv::STRAFE_RIGHT), p(1.0, -1.5, 3.0)) < 0.0001);
     let diagonal = project(mv::FORWARD | mv::STRAFE_LEFT);
@@ -9141,13 +9126,21 @@ fn pet_follow_leads_straight_movement_but_never_projects_a_deck_position() {
 fn pet_follow_turns_the_offset_and_leads_a_jump_from_its_velocity() {
     use lyracore_shared::movement_flags as mv;
     let at = p(1.0, 2.0, 3.0);
-    let turn = |flag| follow_projection(at, 0.0, mv::FORWARD | flag, 7.0, 0.0, None);
+    let turn = |flag| chase_math::projection(at, 0.0, mv::FORWARD | flag, 7.0, 0.0, None, 0.5);
     let (left, a) = turn(mv::TURN_LEFT);
     let (right, b) = turn(mv::TURN_RIGHT);
     assert!(left.x > at.x && left.y > at.y && right.y < at.y);
     assert_eq!(left.x, right.x);
     assert!(a > 0.0 && a == -b);
-    let (jump, _) = follow_projection(at, 0.0, mv::JUMPING, 0.0, 0.0, Some([0.0, 1.0, 6.0, 8.0]));
+    let (jump, _) = chase_math::projection(
+        at,
+        0.0,
+        mv::JUMPING,
+        0.0,
+        0.0,
+        Some([0.0, 1.0, 6.0, 8.0]),
+        0.5,
+    );
     assert_eq!((jump.x, jump.y), (1.0, 5.0));
     assert!((jump.z - 4.5886).abs() < 0.001);
 }
