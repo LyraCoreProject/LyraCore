@@ -1,5 +1,3 @@
-use std::collections::BTreeSet;
-
 use lyracore_protocol::codec::{self, member_status, MemberStatsPacket};
 use spacetimedb::{
     log, reducer, table, ConnectionId, ReducerContext, ScheduleAt, SpacetimeType, Table,
@@ -143,6 +141,7 @@ pub struct NativeMemberStats {
     pub connection_id: ConnectionId,
     #[unique]
     pub owner_guid: u64,
+    // The owner's last heartbeat and the last reports for non-local mates.
     pub snapshots: Vec<MemberSnapshot>,
 }
 
@@ -155,12 +154,21 @@ crate::character_owned!(delete, fn sweep_delete_game_native_member_stats(ctx, ch
 // Member snapshots describe packets sent on one native connection.
 crate::character_owned!(not_transported, fn sweep_transfer_game_native_member_stats());
 
+fn next_heartbeat(ctx: &ReducerContext, guid: u64) -> ScheduleAt {
+    use crate::spell::delayed_script::{next_unit_update, HEARTBEAT_MICROS};
+    let now = crate::time::now(ctx);
+    let micros = now.to_micros_since_unix_epoch();
+    let entered = crate::pass::unit(ctx, guid).map_or(micros, |unit| unit.world_entry_micros);
+    let delay = next_unit_update(entered, micros, HEARTBEAT_MICROS);
+    crate::time::schedule_time(ctx, now + TimeDuration::from_micros(delay))
+}
+
 pub(super) fn start(ctx: &ReducerContext, connection_id: ConnectionId, owner_guid: u64) {
     let records = ctx.db.game_native_member_stats();
     if records.connection_id().find(connection_id).is_none() {
         records.insert(NativeMemberStats {
             id: 0,
-            scheduled_at: crate::time::schedule_interval(ctx, TimeDuration::from_micros(5_000_000)),
+            scheduled_at: next_heartbeat(ctx, owner_guid),
             connection_id,
             owner_guid,
             snapshots: Vec::new(),
@@ -384,7 +392,9 @@ pub(super) fn request(
         .find(connection)
     {
         let count = record.snapshots.len();
-        record.snapshots.retain(|snapshot| snapshot.guid != target);
+        record
+            .snapshots
+            .retain(|snapshot| snapshot.guid == guid || snapshot.guid != target);
         if record.snapshots.len() != count {
             ctx.db.game_native_member_stats().id().update(record);
         }
@@ -411,38 +421,56 @@ pub fn tick_native_member_stats(ctx: &ReducerContext, record: NativeMemberStats)
         stop(ctx, record.connection_id);
         return;
     };
-    if owner.teleport.is_some() {
-        return;
+    let records = ctx.db.game_native_member_stats();
+    records.id().delete(record.id);
+    if owner.teleport.is_none()
+        && ctx
+            .db
+            .game_world_entity()
+            .guid()
+            .find(owner.character_guid)
+            .is_some()
+    {
+        match mates(ctx, owner.character_guid) {
+            Ok(group) if group.is_empty() => return,
+            Ok(group) => heartbeat(ctx, &mut record, &group),
+            Err(cause) => log::error!("{cause}"),
+        }
     }
-    let mates = match mates(ctx, owner.character_guid) {
-        Ok(mates) if !mates.is_empty() => mates,
-        Ok(_) => {
-            stop(ctx, record.connection_id);
-            return;
-        }
-        Err(cause) => {
-            log::error!("{cause}");
-            return;
-        }
-    };
-    super::realm_party::presence(ctx, owner.character_guid, true);
-    let visible: BTreeSet<_> = ctx
-        .db
+    record.id = 0;
+    record.scheduled_at = next_heartbeat(ctx, record.owner_guid);
+    records.insert(record);
+}
+
+fn visible(ctx: &ReducerContext, viewer: u64, subject: u64) -> bool {
+    ctx.db
         .game_aoi_grant()
         .by_viewer()
-        .filter(owner.character_guid)
-        .filter(|grant| grant.layer == crate::aoi::WORLD_ENTITY)
-        .map(|grant| grant.entity_guid)
-        .collect();
-    let count = record.snapshots.len();
+        .filter((viewer, crate::aoi::WORLD_ENTITY, subject))
+        .next()
+        .is_some()
+}
+
+// Group::UpdatePlayerOutOfRange builds one delta on the subject's heartbeat.
+// Remote characters and offline members have no local heartbeat to send it.
+fn heartbeat(ctx: &ReducerContext, record: &mut NativeMemberStats, mates: &[u64]) {
+    let owner = record.owner_guid;
+    super::realm_party::presence(ctx, owner, true);
+    let mut viewers = Vec::new();
+    let mut sources = vec![owner];
+    for &mate in mates {
+        if let Some(viewer) = super::world_session(ctx, mate) {
+            if viewer.teleport.is_none() {
+                viewers.push((mate, viewer.connection_id));
+            }
+        } else if !visible(ctx, owner, mate) {
+            sources.push(mate);
+        }
+    }
     record
         .snapshots
-        .retain(|snapshot| mates.contains(&snapshot.guid) && !visible.contains(&snapshot.guid));
-    let mut changed = count != record.snapshots.len();
-    for guid in mates {
-        if visible.contains(&guid) {
-            continue;
-        }
+        .retain(|snapshot| sources.contains(&snapshot.guid));
+    for guid in sources {
         let previous = record
             .snapshots
             .iter()
@@ -481,14 +509,18 @@ pub fn tick_native_member_stats(ctx: &ReducerContext, record: NativeMemberStats)
             }
         };
         if let Some((opcode, body)) = packet {
-            super::send_raw(ctx, record.connection_id, opcode, body, false);
+            if guid == owner {
+                for &(mate, connection) in &viewers {
+                    if !visible(ctx, mate, owner) && crate::group::same_group(ctx, owner, mate) {
+                        super::send_raw(ctx, connection, opcode, body.clone(), false);
+                    }
+                }
+            } else {
+                super::send_raw(ctx, record.connection_id, opcode, body, false);
+            }
             record.snapshots.retain(|snapshot| snapshot.guid != guid);
             record.snapshots.push(MemberSnapshot { guid, entity });
-            changed = true;
         }
-    }
-    if changed {
-        ctx.db.game_native_member_stats().id().update(record);
     }
 }
 
