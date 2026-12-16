@@ -1578,6 +1578,7 @@ fn push_spell_effect_rows(
                         | 42
                         | 43
                         | 46
+                        | 47
                         | 50
                         | 75
                         | 76
