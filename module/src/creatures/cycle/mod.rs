@@ -2582,6 +2582,10 @@ fn idle_movement<W: IdleSink + MotionSink + PursuitSink>(
         }
         if tick.cadence.sense() {
             w.reached_home(c.guid);
+        }
+        // RandomMovementGenerator has its own initial delay and pauses.
+        // Waiting for a four-second sense pass can skip the entire first walk.
+        if tick.cadence.sense() || c.leg_ends_ms != 0 {
             loiter(w, tick, &c, home);
         }
     }
@@ -2800,9 +2804,11 @@ fn loiter<W: IdleSink>(w: &mut W, tick: &TickContext, c: &IdleCreature, home: Ho
     let gait = w.idle_gait(c.guid, Gait::Walk);
     let speed = w.speed_of(c.guid, gait);
     let step = w.navigate(c.guid, (hx, hy), speed * WANDER_HOP_SECS, 0.0);
-    let Some((x, y, dur_ms)) = leg_toward((c.at.x, c.at.y), step, speed) else {
+    let (x, y) = step;
+    if (x - c.at.x).hypot(y - c.at.y) < 0.01 {
         return;
-    };
+    }
+    let dur_ms = chase_math::duration(c.at, &[(x, y, c.at.z)], speed);
     let leg = Leg {
         to: (x, y),
         z_fallback: home.at.z,
