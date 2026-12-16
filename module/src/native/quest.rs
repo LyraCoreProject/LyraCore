@@ -803,10 +803,21 @@ struct QuestPackets {
     reward: bool,
     items: Vec<Packet>,
     fields: codec::update_mask::UpdateMaskValues,
+    sheet_before: Option<codec::SheetStatsValues>,
 }
 
 impl QuestPackets {
-    fn values(&self) -> Option<Packet> {
+    fn values(&mut self, ctx: &ReducerContext) -> Option<Packet> {
+        // GiveLevel reapplies passives after writing base stats. Compare
+        // against the original visible sheet, as Object::_SetUpdateBits does.
+        if let Some(before) = self.sheet_before.take() {
+            if let Some(unit) = ctx.db.game_world_entity().guid().find(self.player) {
+                let after = super::view::sheet_stats(&unit);
+                for (index, value) in codec::sheet_change_fields(&before, &after, None).iter() {
+                    self.fields.set_u32(index, value);
+                }
+            }
+        }
         if self.fields.is_empty() {
             return None;
         }
@@ -840,6 +851,24 @@ fn during_quest(guid: u64, add: impl FnOnce(&mut QuestPackets)) {
             add(batch);
         }
     });
+}
+
+pub(super) fn queue_reward_sheet(old: &crate::WorldEntity, ammo: Option<u32>) -> bool {
+    let mut queued = false;
+    during_quest(old.guid, |batch| {
+        if batch.reward {
+            batch
+                .sheet_before
+                .get_or_insert_with(|| super::view::sheet_stats(old));
+            if let Some(entry) = ammo {
+                batch
+                    .fields
+                    .set_u32(codec::update_mask::idx::PLAYER_AMMO_ID, entry);
+            }
+            queued = true;
+        }
+    });
+    queued
 }
 
 pub(super) fn send_items(ctx: &ReducerContext, guid: u64, mut packets: Vec<Packet>) {
@@ -945,14 +974,14 @@ pub(super) fn receive(
                     .map_err(|refusal| AcceptQuestRefusal::from(String::from(refusal)))
                     .and_then(|_| accept_offered_quest(ctx, guid, giver, q.quest_id))
             };
-            let (accepted, batch) = if crate::gameobject::is_gameobject_guid(giver) {
+            let (accepted, mut batch) = if crate::gameobject::is_gameobject_guid(giver) {
                 collect_packets(guid, false, accept)
             } else {
                 (accept(), QuestPackets::default())
             };
             match accepted {
                 Ok(()) => {
-                    let values = batch.values();
+                    let values = batch.values(ctx);
                     for item in batch.items {
                         super::send_raw(ctx, connection, item.opcode, item.body, false);
                     }
@@ -996,7 +1025,7 @@ pub(super) fn receive(
             if q.reward >= QUEST_REWARD_CHOICES_COUNT {
                 return Ok(());
             }
-            let (result, batch) = collect_packets(guid, true, || {
+            let (result, mut batch) = collect_packets(guid, true, || {
                 choose_reward(
                     ctx,
                     connection,
@@ -1007,7 +1036,7 @@ pub(super) fn receive(
                 )
             });
             let mut replies = result?;
-            replies.extend(batch.values());
+            replies.extend(batch.values(ctx));
             replies
         }
         ClientOpcodeMessage::CMSG_QUESTLOG_SWAP_QUEST(q) => {

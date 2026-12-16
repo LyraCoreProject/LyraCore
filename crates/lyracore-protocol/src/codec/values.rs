@@ -299,6 +299,10 @@ pub fn build_power_values(
     unit_bytes_0: Option<u32>,
     pools: &[PowerFields],
 ) -> (u16, Vec<u8>) {
+    build_values_update_raw(guid, &power_fields(unit_bytes_0, pools))
+}
+
+pub fn power_fields(unit_bytes_0: Option<u32>, pools: &[PowerFields]) -> UpdateMaskValues {
     let mut mask = UpdateMaskValues::new();
     if let Some(bytes) = unit_bytes_0 {
         mask.set_u32(idx::UNIT_BYTES_0, bytes);
@@ -312,7 +316,7 @@ pub fn build_power_values(
             mask.set_u32(idx::UNIT_MAXPOWER1 + offset, max);
         }
     }
-    build_values_update_raw(guid, &mask)
+    mask
 }
 
 /// vmangos d9173eca marks both attack time fields public; the private ranged one rides the sheet.
@@ -525,6 +529,15 @@ pub fn build_sheet_change_values(
     new: &SheetStatsValues,
     ammo_entry: Option<u32>,
 ) -> Option<(u16, Vec<u8>)> {
+    let changed = sheet_change_fields(old, new, ammo_entry);
+    (!changed.is_empty()).then(|| build_values_update_raw(guid, &changed))
+}
+
+pub fn sheet_change_fields(
+    old: &SheetStatsValues,
+    new: &SheetStatsValues,
+    ammo_entry: Option<u32>,
+) -> UpdateMaskValues {
     let mut before = UpdateMaskValues::new();
     set_sheet_stats(&mut before, old);
     let mut changed = UpdateMaskValues::new();
@@ -539,7 +552,7 @@ pub fn build_sheet_change_values(
     if let Some(ammo_entry) = ammo_entry {
         changed.set_u32(idx::PLAYER_AMMO_ID, ammo_entry);
     }
-    (!changed.is_empty()).then(|| build_values_update_raw(guid, &changed))
+    changed
 }
 
 pub fn build_coinage_values(guid: u64, money: u32) -> (u16, Vec<u8>) {

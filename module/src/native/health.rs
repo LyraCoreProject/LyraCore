@@ -35,11 +35,11 @@ impl VisibleHealth {
 
 /// Sends `unit`'s health and maximum health to each viewer as `VisibleHealth::to` shows them.
 pub(crate) fn send(ctx: &ReducerContext, unit: &WorldEntity) {
-    send_fields(ctx, unit, codec::build_health_values);
+    send_fields(ctx, unit, false, codec::build_health_values);
 }
 
 pub(crate) fn send_maximum(ctx: &ReducerContext, unit: &WorldEntity) {
-    send_fields(ctx, unit, |guid, _, maximum| {
+    send_fields(ctx, unit, true, |guid, _, maximum| {
         let mut fields = codec::update_mask::UpdateMaskValues::new();
         fields.set_u32(codec::update_mask::idx::UNIT_MAXHEALTH, maximum);
         codec::build_values_update_raw(guid, &fields)
@@ -49,6 +49,7 @@ pub(crate) fn send_maximum(ctx: &ReducerContext, unit: &WorldEntity) {
 fn send_fields(
     ctx: &ReducerContext,
     unit: &WorldEntity,
+    maximum_only: bool,
     packet: impl Fn(u64, u32, u32) -> (u16, Vec<u8>),
 ) {
     if ctx.db.game_native_player().count() == 0 {
@@ -85,6 +86,17 @@ fn send_fields(
             .next()
             .is_some();
         if sees_unit && !super::is_world_porting(ctx, viewer) {
+            if viewer == unit.guid
+                && super::quest::queue_fields(viewer, |fields| {
+                    use codec::update_mask::idx;
+                    if !maximum_only {
+                        fields.set_u32(idx::UNIT_HEALTH, unit.health);
+                    }
+                    fields.set_u32(idx::UNIT_MAXHEALTH, unit.max_health);
+                })
+            {
+                continue;
+            }
             super::send_raw_to_character(ctx, viewer, opcode, body.clone());
         }
     }
