@@ -3822,7 +3822,13 @@ impl PursuitSink for CtxWorld<'_> {
         let Some(since) = unreachable_timer(
             attack.unreachable_since_ms,
             now,
-            failed && !actor.has_character_owner(),
+            failed
+                && !actor.has_character_owner()
+                && super::counts_toward_evade(
+                    c,
+                    || crate::spell::knock_back::in_flight(self.ctx, c.victim),
+                    || self.line_of_sight(c.guid, Some(c.at), c.victim_at),
+                ),
             flags,
         ) else {
             crate::combat::swing::evade(self.ctx, c.guid);
