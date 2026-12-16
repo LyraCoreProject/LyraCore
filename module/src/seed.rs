@@ -289,7 +289,12 @@ fn seed_production_core(ctx: &ReducerContext) {
         pvp_desired: false,
         form_power: 0,
         form_power_type: u8::MAX,
-        hidden_energy: 0,
+        // Tester is already staged for play, like sparse operator fixtures.
+        hidden_energy: if cfg!(feature = "debug_reducers") {
+            100
+        } else {
+            0
+        },
         level_played_start_secs: 0,
     });
     crate::character::index_character_name(ctx, tester.guid, &tester.name);
