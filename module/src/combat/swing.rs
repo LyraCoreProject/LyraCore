@@ -36,7 +36,6 @@ fn melee_pass(ctx: &ReducerContext) {
 
 fn leash_pass(ctx: &ReducerContext) {
     let melee = ctx.db.game_melee_attack();
-    let entities = ctx.db.game_world_entity();
     let now_ms = crate::time::now_ms_u32(ctx);
 
     // Refresh the shared clock before testing any peer, independent of melee row order.
@@ -69,7 +68,7 @@ fn leash_pass(ctx: &ReducerContext) {
         {
             continue;
         }
-        let Some(attacker) = entities.guid().find(atk.attacker_guid) else {
+        let Some(attacker) = crate::pass::unit(ctx, atk.attacker_guid) else {
             continue;
         };
         if attacker.is_player() {
@@ -80,7 +79,7 @@ fn leash_pass(ctx: &ReducerContext) {
             evaders.push(attacker.guid);
             continue;
         }
-        let Some(target) = entities.guid().find(atk.target_guid) else {
+        let Some(target) = crate::pass::unit(ctx, atk.target_guid) else {
             continue;
         };
         // Reuse the leash pass. A stationary victim never schedules a faster
