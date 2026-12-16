@@ -163,11 +163,12 @@ pub(crate) fn snap_z(
     y: f32,
     fallback: f32,
 ) -> f32 {
-    let base = ground_z(ctx, map_id, x, y).unwrap_or(fallback);
-    match crate::vmap::floor_z(ctx, map_id, instance_id, x, y, fallback) {
-        Some(floor) => base.max(floor),
-        None => base,
-    }
+    supported_height(
+        ground_z(ctx, map_id, x, y),
+        crate::vmap::floor_z(ctx, map_id, instance_id, x, y, fallback),
+        fallback,
+        fallback,
+    )
 }
 
 pub(crate) fn walking_z(
@@ -179,11 +180,20 @@ pub(crate) fn walking_z(
     previous_z: f32,
     fallback: f32,
 ) -> f32 {
-    match (
+    supported_height(
         ground_z(ctx, map_id, x, y),
         crate::vmap::walking_floor_z(ctx, map_id, instance_id, x, y, previous_z),
-    ) {
-        (Some(ground), Some(floor)) => ground.max(floor),
+        previous_z,
+        fallback,
+    )
+}
+
+// TerrainInfo::GetHeightStatic keeps the model floor when the mover is
+// below the outdoor terrain. A higher model can also be a bridge.
+fn supported_height(ground: Option<f32>, floor: Option<f32>, z: f32, fallback: f32) -> f32 {
+    match (ground, floor) {
+        (Some(ground), Some(floor)) if z + 1.0 < ground || floor > ground => floor,
+        (Some(ground), Some(_)) => ground,
         (Some(z), None) | (None, Some(z)) => z,
         (None, None) => fallback,
     }
@@ -626,6 +636,15 @@ mod tests {
         };
         assert!(!contact(4.0));
         assert!(contact(3.0));
+    }
+
+    #[test]
+    fn model_floor_wins_below_terrain_or_on_a_bridge() {
+        let height = |z, floor| super::supported_height(Some(12.0), floor, z, z);
+        assert_eq!(height(5.0, Some(5.2)), 5.2);
+        assert_eq!(height(11.0, Some(5.2)), 12.0);
+        assert_eq!(height(14.0, Some(14.5)), 14.5);
+        assert_eq!(height(5.0, None), 12.0);
     }
 
     #[test]
