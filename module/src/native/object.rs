@@ -336,10 +336,12 @@ pub(crate) fn changed(ctx: &ReducerContext, old: &GameObject, object: &GameObjec
     }
     if old.template_entry == object.template_entry && projected(old).3 == projected(object).3 {
         match view.type_id {
-            go_type::DOOR | go_type::BUTTON => {
-                return broadcast(ctx, object.guid, codec::build_door_state_values(&view))
-            }
-            go_type::CHEST | go_type::GOOBER | go_type::TRAP | go_type::FISHING_NODE => {
+            go_type::DOOR
+            | go_type::BUTTON
+            | go_type::CHEST
+            | go_type::GOOBER
+            | go_type::TRAP
+            | go_type::FISHING_NODE => {
                 let Ok(previous) = self::view(ctx, old) else {
                     return;
                 };
@@ -350,8 +352,20 @@ pub(crate) fn changed(ctx: &ReducerContext, old: &GameObject, object: &GameObjec
                 };
                 // Spell execution sends the loot window and execution log before
                 // the map flushes changed object fields.
-                if matches!(delta.view.type_id, go_type::CHEST | go_type::GOOBER)
-                    && object.state == 1
+                let door = matches!(delta.view.type_id, go_type::DOOR | go_type::BUTTON);
+                if door
+                    && !crate::pass::with_open(|pass| !pass.object_owner_fields.is_empty())
+                        .unwrap_or(false)
+                {
+                    return broadcast(
+                        ctx,
+                        object.guid,
+                        codec::build_door_state_values(&delta.view),
+                    );
+                }
+                if door
+                    || (matches!(delta.view.type_id, go_type::CHEST | go_type::GOOBER)
+                        && object.state == 1)
                 {
                     let mut pending = Some(delta);
                     crate::pass::with_open(|pass| pass.activations.extend(pending.take()));
