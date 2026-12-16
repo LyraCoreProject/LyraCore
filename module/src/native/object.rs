@@ -381,21 +381,49 @@ pub(crate) struct Activation {
 }
 
 impl Activation {
-    pub(crate) fn send(self, ctx: &ReducerContext) {
-        use crate::aoi::{game_aoi_grant, GAME_OBJECT};
+    fn send(self, ctx: &ReducerContext) {
+        flush_activations(ctx, vec![self], Default::default());
+    }
+}
+
+/// Map::SendObjectUpdates builds one UpdateData per viewer. Keep the
+/// viewer-dependent object flags separate from private player fields.
+pub(crate) fn flush_activations(
+    ctx: &ReducerContext,
+    activations: Vec<Activation>,
+    owners: std::collections::BTreeMap<u64, codec::update_mask::UpdateMaskValues>,
+) {
+    use crate::aoi::{game_aoi_grant, GAME_OBJECT};
+    let mut updates = std::collections::BTreeMap::<u64, codec::UpdateObject>::new();
+    for activation in activations {
         for grant in ctx
             .db
             .game_aoi_grant()
             .by_subject()
-            .filter((GAME_OBJECT, self.guid))
+            .filter((GAME_OBJECT, activation.guid))
         {
-            let (opcode, body) = codec::build_gameobject_state_delta(
-                &self.previous,
-                &self.view,
+            let fields = codec::gameobject_state_fields(
+                &activation.previous,
+                &activation.view,
                 grant.chest_active.unwrap_or(false),
             );
-            super::send_raw_to_character(ctx, grant.viewer_guid, opcode, body);
+            updates
+                .entry(grant.viewer_guid)
+                .or_default()
+                .push_values(activation.view.guid, &fields);
         }
+    }
+    for (owner, fields) in owners {
+        if !fields.is_empty() {
+            updates
+                .entry(owner)
+                .or_default()
+                .push_values(owner, &fields);
+        }
+    }
+    for (viewer, update) in updates {
+        let packet = update.packet();
+        super::send_raw_to_character(ctx, viewer, packet.opcode, packet.body);
     }
 }
 

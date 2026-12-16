@@ -367,8 +367,13 @@ impl UpdateObject {
         self
     }
 
-    /// Partial VALUES must not carry OBJECT_FIELD_TYPE; build 5875 crashes at null+0x110.
     pub fn values(mut self, guid: u64, fields: &UpdateMaskValues) -> Self {
+        self.push_values(guid, fields);
+        self
+    }
+
+    /// Partial VALUES must not carry OBJECT_FIELD_TYPE; build 5875 crashes at null+0x110.
+    pub fn push_values(&mut self, guid: u64, fields: &UpdateMaskValues) {
         debug_assert!(
             fields.get(idx::OBJECT_TYPE).is_none(),
             "VALUES must not set OBJECT_FIELD_TYPE"
@@ -377,7 +382,6 @@ impl UpdateObject {
         write_packed_guid_u64(&mut self.body, guid);
         write_mask(&mut self.body, fields.iter());
         self.blocks += 1;
-        self
     }
 
     pub fn packet(mut self) -> Packet {
