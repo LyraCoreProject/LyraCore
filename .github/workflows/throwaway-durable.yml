@@ -1,0 +1,91 @@
+name: Throwaway durable run
+on:
+  push:
+    branches: ["ci-run/**"]
+permissions:
+  contents: read
+jobs:
+  durable:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        job: [0]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6
+        with:
+          save-if: false
+      - uses: ./.github/actions/setup-spacetime
+      - name: Build the Module
+        run: cargo build --release --target wasm32-unknown-unknown -p lyracore-module --features=debug_reducers,package_test_fixture,conformance_test_fixture
+      - name: Run
+        env:
+          SUITES: "creature_chase_replan,swing_clock"
+          JOB: ${{ matrix.job }}
+          JOBS: "1"
+        run: |
+          cat > "$RUNNER_TEMP/run.py" <<'RUN'
+          import json, os, pathlib, subprocess, sys
+          job, jobs, suites = int(os.environ["JOB"]), int(os.environ["JOBS"]), os.environ["SUITES"]
+          seconds = json.loads(pathlib.Path(".github/durable-test-seconds.json").read_text())["target_seconds"]
+          if suites == "unit":
+              failed = []
+              for args in (["fmt", "--all", "--", "--check"],
+                           ["test", "--locked", "-p", "lyracore-protocol", "--lib"],
+                           ["test", "--locked", "-p", "lyracore-shared", "--lib"],
+                           ["test", "--locked", "-p", "lyracore-module", "--lib"],
+                           ["test", "--locked", "-p", "lyracore-importer", "--bin", "lyracore-importer"]):
+                  print("===", " ".join(args), flush=True)
+                  if subprocess.run(["cargo"] + args).returncode: failed.append(" ".join(args))
+              print("=== done; failed:", ", ".join(failed) or "none")
+              sys.exit(bool(failed))
+          names = sorted(p.stem for p in pathlib.Path("module/tests").glob("*.rs"))
+          want = {}
+          for item in (names if suites == "full" else suites.split(",")):
+              suite, _, text = item.partition(":")
+              if suite not in names:
+                  sys.exit(f"no suite {suite}")
+              if not text:
+                  want[suite] = None
+              elif want.setdefault(suite, []) is not None:
+                  want[suite].append(text)
+          # One suite holds a quarter of the tests, so a full run splits it into parts.
+          parts = {"native_conformance": min(jobs, 6)} if jobs > 1 and want.get("native_conformance", 0) is None else {}
+          slow = ("white_melee_outcomes_matches", "spell_direct_damage_outcomes_matches")
+          work = [(s, i, seconds.get(s, 20) / parts.get(s, 1)) for s in want for i in range(parts.get(s, 1))]
+          loads, mine, part = [0] * jobs, [], {}
+          for suite, i, cost in sorted(work, key=lambda w: (-w[2], w[0], w[1])):
+              k = loads.index(min(loads))
+              loads[k] += cost
+              if k == job:
+                  part.setdefault(suite, []).append(i)
+                  if suite not in mine: mine.append(suite)
+          # These replace the fixture Wasm, so they run last.
+          last = ("native_debug_gate", "table_removal")
+          mine.sort(key=lambda s: (s in last, s))
+          cargo = ["cargo", "test", "-p", "lyracore-module"]
+          subprocess.run(cargo + [a for s in mine for a in ("--test", s)] + ["--no-run"], check=True)
+          failed = []
+          for suite in mine:
+              args = ["--ignored", f"--test-threads={os.cpu_count()}", "--skip", "deadmines", "--skip",
+                      "populated_old_module_upgrades_without_clearing"] + (want[suite] or [])
+              if not want[suite]: args += [a for s in slow for a in ("--skip", s)]
+              if suite in parts:
+                  listed = subprocess.run(cargo + ["--test", suite, "--", "--ignored", "--list"], check=True,
+                                          capture_output=True, text=True).stdout
+                  names = [l[:-6] for l in listed.splitlines() if l.endswith(": test") and "deadmines" not in l
+                           and "populated_old_module_upgrades_without_clearing" not in l and not any(x in l for x in slow)]
+                  picked = [n for i in part[suite] for n in names[i::parts[suite]]]
+                  print(f"{len(picked)} of {len(names)} tests, parts {part[suite]}", flush=True)
+                  args = ["--ignored", f"--test-threads={os.cpu_count()}", "--exact"] + picked
+              print(f"=== {suite}", flush=True)
+              if subprocess.run(cargo + ["--test", suite, "--"] + args).returncode: failed.append(suite)
+          print("=== done; failed:", ", ".join(failed) or "none")
+          sys.exit(bool(failed))
+          RUN
+          python3 "$RUNNER_TEMP/run.py"
+
