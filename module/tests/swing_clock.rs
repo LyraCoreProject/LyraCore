@@ -1204,6 +1204,12 @@ impl Fight {
     }
 
     fn equip_wand(&self, delay_ms: u32) {
+        // AttackStart can close the wand's minimum range even with the creature tick off.
+        self.shard.assert_sql(&format!(
+            "UPDATE game_world_entity SET traits = {} WHERE guid = {}",
+            lyracore_shared::constants::creature_traits::SESSILE,
+            self.far
+        ));
         self.shard.insert_row(
             "game_item_template",
             &[

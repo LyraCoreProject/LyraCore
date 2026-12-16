@@ -430,7 +430,8 @@ pub(crate) trait IdleSink {
     fn navigate(&self, guid: u64, to: (f32, f32), max_step: f32, stop_dist: f32) -> (f32, f32);
     /// The complete route, or None when this tick's search budget is spent.
     fn chase_path(&self, guid: u64, from: Point, to: Point) -> Option<Vec<(f32, f32, f32)>> {
-        let (x, y) = self.navigate(guid, (to.x, to.y), dist_sq(from, to).sqrt(), 0.0);
+        // A detour can be longer than the straight line to contact.
+        let (x, y) = self.navigate(guid, (to.x, to.y), f32::MAX, 0.0);
         Some(if (x, y) == (from.x, from.y) {
             Vec::new()
         } else {

@@ -13,10 +13,8 @@ const WOLF_AHEAD_YD: f32 = 25.0;
 const SIDESTEP_YD: f32 = 12.0;
 const CHASED_BEFORE_SIDESTEP: Duration = Duration::from_millis(900);
 const CHASED_AFTER_SIDESTEP: Duration = Duration::from_millis(2_500);
-// Longer than the 2 s a creature stands still before it backs out of a Character.
 const WALKED_BEFORE_REPLAN: Duration = Duration::from_millis(2_500);
 const WALKED_AFTER_REPLAN: Duration = Duration::from_millis(500);
-const BACK_OFF_AFTER_STILL_MICROS: u64 = 2_000_000;
 
 fn point(row: &Row, axes: [&str; 3]) -> (f32, f32, f32) {
     let [x, y, z] = axes.map(|axis| number::<f32>(row, axis));
@@ -114,7 +112,7 @@ fn a_chasing_creature_starts_each_new_leg_where_the_client_draws_it() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn a_creature_stopped_on_a_replanned_leg_stands_still_2_s_before_it_backs_out_of_a_character() {
+fn a_new_chase_backs_out_of_a_character_from_the_replanned_stop() {
     let mut shard = Standalone::start("creature-back-off-wait");
     shard.publish_module();
     shard.assert_call("claim_operator", &[]);
@@ -190,11 +188,13 @@ fn a_creature_stopped_on_a_replanned_leg_stands_still_2_s_before_it_backs_out_of
         poll_until(Duration::from_secs(5), || back_off().is_some()),
         "the wolf never backed out of the Character standing inside it"
     );
-    let backed_off_micros: u64 = number(&back_off().unwrap(), "start_micros");
-    assert!(
-        backed_off_micros >= stopped_micros + BACK_OFF_AFTER_STILL_MICROS - 1_000,
-        "the stop ended a leg in flight, so the wolf must stand still 2 s from it before backing \
-         off, but it backed off {} ms after the stop",
-        (backed_off_micros - stopped_micros) / 1_000
+    // The spread timer starts at zero. Only subsequent checks wait 2.5–3.5 s.
+    let leg = back_off().unwrap();
+    let backed_off_micros: u64 = number(&leg, "start_micros");
+    assert!((stopped_micros..stopped_micros + 2_500_000).contains(&backed_off_micros));
+    assert_eq!(
+        point(&leg, ["sx", "sy", "sz"]),
+        point(&stopped, ["x", "y", "z"])
     );
+    assert_eq!(leg["run"], "false", "DoBackMovement walks");
 }

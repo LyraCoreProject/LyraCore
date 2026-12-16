@@ -131,6 +131,11 @@ fn stage(name: &str, advance: Advance) -> (Standalone, u64) {
     );
     if advance == Advance::Off {
         shard.clear_schedule("game_creature_move_schedule");
+        // Keep the target fixed through landing. AttackStart launches a chase immediately.
+        shard.assert_sql(&format!(
+            "UPDATE game_world_entity SET traits = {} WHERE guid = {wolf}",
+            lyracore_shared::constants::creature_traits::SESSILE
+        ));
     }
     (shard, wolf)
 }
