@@ -826,8 +826,25 @@ impl QuestPackets {
     }
 }
 
+type ScriptLogFields = std::collections::BTreeMap<u64, codec::update_mask::UpdateMaskValues>;
+
 thread_local! {
+    static SCRIPT_LOG_FIELDS: std::cell::RefCell<Option<ScriptLogFields>> = const { std::cell::RefCell::new(None) };
     static QUEST_PACKETS: std::cell::RefCell<Option<QuestPackets>> = const { std::cell::RefCell::new(None) };
+}
+
+// Map::ScriptsProcess sends speech, emotes and credit immediately. Dirty
+// quest fields wait for object delivery, including credit from nested relays.
+pub(crate) fn during_script<T>(ctx: &ReducerContext, run: impl FnOnce() -> T) -> T {
+    if SCRIPT_LOG_FIELDS.with_borrow(Option::is_some) {
+        return run();
+    }
+    SCRIPT_LOG_FIELDS.replace(Some(ScriptLogFields::new()));
+    let result = run();
+    for (guid, fields) in SCRIPT_LOG_FIELDS.take().unwrap_or_default() {
+        send_log_fields(ctx, guid, &fields);
+    }
+    result
 }
 
 fn collect_packets<T>(player: u64, reward: bool, run: impl FnOnce() -> T) -> (T, QuestPackets) {
@@ -1285,7 +1302,14 @@ fn send_log_changes(
             })
             .is_some();
         if !held {
-            send_log_fields(ctx, guid, &changes);
+            let pending = SCRIPT_LOG_FIELDS.with_borrow_mut(|batch| {
+                batch
+                    .as_mut()
+                    .map(|fields| merge(fields.entry(guid).or_default()))
+            });
+            if pending.is_none() {
+                send_log_fields(ctx, guid, &changes);
+            }
         }
     }
     let ids: Vec<_> = (0..idx::QUEST_LOG_SLOTS)
