@@ -816,9 +816,6 @@ pub(crate) fn entity_changed(ctx: &ReducerContext, old: &WorldEntity, new: &Worl
         {
             super::realm_party::presence(ctx, new.guid, true);
         }
-        if old.level != new.level {
-            super::book::talent_points(ctx, new.guid, new.level);
-        }
         if super::has_world_session(ctx, new.guid) {
             use codec::update_mask::{idx, UpdateMaskValues};
             let threshold = super::view::next_level_xp(new);
@@ -827,6 +824,10 @@ pub(crate) fn entity_changed(ctx: &ReducerContext, old: &WorldEntity, new: &Worl
                 let write = |fields: &mut UpdateMaskValues| {
                     if old.level != new.level {
                         base_pool_changes(ctx, old, new, fields);
+                        let points = super::book::unspent_talent_points(ctx, new.guid, new.level);
+                        if points != super::book::unspent_talent_points(ctx, old.guid, old.level) {
+                            fields.set_u32(idx::PLAYER_CHARACTER_POINTS1, points);
+                        }
                     }
                     if old.xp != new.xp {
                         fields.set_u32(idx::PLAYER_XP, new.xp);
@@ -856,21 +857,37 @@ pub(crate) fn entity_changed(ctx: &ReducerContext, old: &WorldEntity, new: &Worl
                 super::quest::money_changed(ctx, new.guid, old.money, new.money);
             }
         }
+        let ammo = super::preferences::take_sheet_ammo(new.guid);
+        let queued = super::quest::queue_reward_sheet(old, ammo);
         if (old.agility != new.agility || old.intellect != new.intellect)
             && super::has_world_session(ctx, new.guid)
         {
             let current: Vec<_> = crate::spell::auras_on(ctx, new.guid).collect();
-            if let Some(packet) = super::aura::armor(ctx, new.guid, &current) {
+            if queued {
+                let armor = |unit| {
+                    codec::resistance_fields(&crate::modifiers::resistance_values(
+                        ctx, unit, &current,
+                    ))
+                };
+                let changed = armor(new).changed_from(&armor(old));
+                super::quest::queue_fields(new.guid, |fields| {
+                    for (index, value) in changed.iter() {
+                        fields.set_u32(index, value);
+                    }
+                });
+            } else if let Some(packet) = super::aura::armor(ctx, new.guid, &current) {
                 super::send_raw_to_character(ctx, new.guid, packet.opcode, packet.body);
             }
         }
-        if let Some((opcode, body)) = codec::build_sheet_change_values(
-            new.guid,
-            &super::view::sheet_stats(old),
-            &super::view::sheet_stats(new),
-            super::preferences::take_sheet_ammo(new.guid),
-        ) {
-            super::send_raw_to_character(ctx, new.guid, opcode, body);
+        if !queued {
+            if let Some((opcode, body)) = codec::build_sheet_change_values(
+                new.guid,
+                &super::view::sheet_stats(old),
+                &super::view::sheet_stats(new),
+                ammo,
+            ) {
+                super::send_raw_to_character(ctx, new.guid, opcode, body);
+            }
         }
     }
     if old.dynamic_flags != new.dynamic_flags || old.dead != new.dead {
@@ -1077,9 +1094,25 @@ enum Update {
     ModelExtents,
 }
 
+fn public_fields(guid: u64, fields: codec::update_mask::UpdateMaskValues) -> Update {
+    // The owner's pending reward already carries these public fields.
+    // Other observers still get the ordinary visibility broadcast.
+    let exclude_self = super::quest::queue_fields(guid, |owner| {
+        for (index, value) in fields.iter() {
+            owner.set_u32(index, value);
+        }
+    });
+    let (opcode, body) = codec::build_values_update_raw(guid, &fields);
+    Update::Values {
+        opcode,
+        body,
+        exclude_self,
+    }
+}
+
 /// The power type and every pool, shown or reserved, that changed. A pool that appears sends its
 /// current value, as vmangos `Unit::SetPowerType` sets it, and a pool that ended reads zero.
-fn power_values(old: &WorldEntity, new: &WorldEntity) -> Option<(u16, Vec<u8>)> {
+fn power_values(old: &WorldEntity, new: &WorldEntity) -> Option<Update> {
     use lyracore_shared::packing::power_type;
     let pools: Vec<_> = (power_type::MANA..=power_type::HAPPINESS)
         .filter_map(|power_type| {
@@ -1101,7 +1134,7 @@ fn power_values(old: &WorldEntity, new: &WorldEntity) -> Option<(u16, Vec<u8>)> 
         .collect();
     let unit_bytes_0 = (old.unit_bytes_0 != new.unit_bytes_0).then_some(new.unit_bytes_0);
     (unit_bytes_0.is_some() || !pools.is_empty())
-        .then(|| codec::build_power_values(new.guid, unit_bytes_0, &pools))
+        .then(|| public_fields(new.guid, codec::power_fields(unit_bytes_0, &pools)))
 }
 
 /// The main-hand and off-hand swing times that changed.
@@ -1229,8 +1262,9 @@ fn updates(old: &WorldEntity, new: &WorldEntity) -> Vec<Update> {
         out.push(values(m));
     }
     if is_player && old.level != new.level {
-        let m = codec::build_level_values(new.guid, new.level);
-        out.push(values(m));
+        let mut fields = codec::update_mask::UpdateMaskValues::new();
+        fields.set_u32(codec::update_mask::idx::UNIT_LEVEL, new.level);
+        out.push(public_fields(new.guid, fields));
     }
     if old.health != new.health || old.max_health != new.max_health {
         out.push(Update::Health);
@@ -1238,15 +1272,12 @@ fn updates(old: &WorldEntity, new: &WorldEntity) -> Vec<Update> {
     if old.target_guid != new.target_guid {
         out.push(Update::Target);
     }
+    out.extend(power_values(old, new));
     out.extend(
-        [
-            power_values(old, new),
-            swing_time_values(old, new),
-            player_model_values(old, new),
-        ]
-        .into_iter()
-        .flatten()
-        .map(values),
+        [swing_time_values(old, new), player_model_values(old, new)]
+            .into_iter()
+            .flatten()
+            .map(values),
     );
     if old.charm_pet_number != new.charm_pet_number {
         out.push(values(codec::build_summoned_pet_identity(
@@ -1368,12 +1399,10 @@ mod tests {
     }
 
     fn power_fields(old: &WorldEntity, new: &WorldEntity) -> Vec<(u16, u32)> {
-        let Some((_, body)) = power_values(old, new) else {
-            return Vec::new();
-        };
-        lyracore_protocol::codec::values_mask::parse_values_updates(&body)
-            .remove(0)
-            .fields
+        power_values(old, new)
+            .as_ref()
+            .map(sent_fields)
+            .unwrap_or_default()
     }
 
     fn druid() -> WorldEntity {
