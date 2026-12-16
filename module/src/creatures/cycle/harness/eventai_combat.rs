@@ -2650,11 +2650,13 @@ fn an_accepted_eventai_cast_replaces_template_casting_for_its_lifecycle() {
         "an accepted EventAI cast removes the template hold range for this lifecycle"
     );
 
+    scenario.advance_clock(500_000);
     scenario.casts.borrow_mut().clear();
     fire(&mut scenario);
 
     assert!(scenario.casts().is_empty());
 
+    scenario.advance_clock(500_000);
     scenario.eventai_rule_state.borrow_mut().remove(&CREATURE);
     scenario
         .eventai_creature_state
