@@ -4411,8 +4411,7 @@ impl CreatureWorld for CtxWorld<'_> {
             ("respawn*", tick::pass_respawn(self.ctx) as u64),
             (
                 "go_ai*",
-                crate::gameobject::lifecycle::advance(self.ctx, crate::time::now_micros(self.ctx))
-                    as u64,
+                crate::gameobject::lifecycle::advance(self.ctx) as u64,
             ),
         ]
     }
