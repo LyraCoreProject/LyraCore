@@ -7,6 +7,7 @@ const CMSG_PING: u32 = 0x01DC;
 const CMSG_READ_ITEM: u32 = 0x00AD;
 const CMSG_PAGE_TEXT_QUERY: u32 = 0x005A;
 const SMSG_PAGE_TEXT_QUERY_RESPONSE: u16 = 0x005B;
+const SMSG_UPDATE_OBJECT: u16 = 0x00A9;
 const SMSG_READ_ITEM_OK: u16 = 0x00AE;
 const SMSG_READ_ITEM_FAILED: u16 = 0x00AF;
 const SMSG_INVENTORY_CHANGE_FAILURE: u16 = 0x0112;
@@ -81,6 +82,8 @@ fn request(connection: &mut ReducerConnection, opcode: u32, body: Vec<u8>) -> Ve
     connection
         .drain_packets()
         .into_iter()
+        // A regeneration tick can arrive during either request, independently of the book.
+        .filter(|packet| packet.opcode != Some(SMSG_UPDATE_OBJECT))
         .filter_map(|packet| packet.opcode.map(|opcode| (opcode, packet.body)))
         .collect()
 }
