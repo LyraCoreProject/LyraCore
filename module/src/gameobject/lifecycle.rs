@@ -394,17 +394,15 @@ pub(crate) fn advance_deadlines(ctx: &ReducerContext) {
     }
     environment::check_approaches(ctx);
     casting::advance(ctx, now);
-}
 
-pub(crate) fn advance(ctx: &ReducerContext, now: u64) -> usize {
-    let pending = script::advance(ctx);
+    // Timed object events (including Cannon Prep) have absolute deadlines.
+    // Drain only due rows here, independently of the creature movement slice.
     let due: Vec<_> = ctx
         .db
         .game_gameobject_ai_timer()
         .by_due()
         .filter(..=now)
         .collect();
-    let count = pending + due.len() + environment::advance(ctx);
     for timer in due {
         let guid = timer.go_guid;
         let action = timer.action.clone();
@@ -519,7 +517,10 @@ pub(crate) fn advance(ctx: &ReducerContext, now: u64) -> usize {
             }
         }
     }
-    count
+}
+
+pub(crate) fn advance(ctx: &ReducerContext) -> usize {
+    script::advance(ctx) + environment::advance(ctx)
 }
 
 #[cfg(test)]
