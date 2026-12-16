@@ -5,7 +5,7 @@ use spacetimedb::log;
 use super::ai::{
     aggro_radius, feared_flee_step, finite_point, flee_step, hp_pct_below, is_aggro_candidate,
     leg_in_flight, leg_toward, nearest_waypoint_idx, next_waypoint_idx, spline_t, stealth_response,
-    wander_point, StealthResponse, CHASE_LEASH_SQ, CHASE_REPATH_COS, FLEE_LEG_YD, WANDER_RADIUS,
+    wander_point, StealthResponse, CHASE_LEASH_SQ, FLEE_LEG_YD, WANDER_RADIUS,
 };
 use super::cast_condition;
 use super::eventai::{EventAiRequest, MovementInform};
@@ -17,6 +17,7 @@ use super::tick::TickSweep;
 use crate::combat::reach::{in_melee_reach, standing_reach_yd, MeleeBody, DEFAULT_COMBAT_REACH_YD};
 use crate::threat::{select_victim, Contender, SourceStanding};
 
+mod chase_math;
 mod ctx;
 #[cfg(test)]
 mod harness;
@@ -31,8 +32,8 @@ pub(in crate::creatures) use ctx::instance_target::{lookup as instance_target, s
 pub(in crate::creatures) use ctx::wake_list;
 pub(crate) use ctx::{
     character_arrived, direct_attack, home_of, initialize_chase, leg_position, pet_lost_victim,
-    refresh_follow, reselect_victim, run, start_follow, start_pet_chase, stealth_relocated,
-    stop_on_stored_leg, unforced_cast_refused, visit_autocaster,
+    recheck_chases, refresh_follow, reselect_victim, run, start_follow, start_pet_chase,
+    stealth_relocated, stop_on_stored_leg, unforced_cast_refused, visit_autocaster,
 };
 pub(in crate::creatures) use ctx::{selectable_for_attack, set_chase_mode};
 pub(crate) use pet_autocast::PetAutocastSink;
@@ -427,15 +428,14 @@ pub(crate) trait IdleSink {
     fn engaged(&self, guid: u64) -> bool;
     fn speed_of(&self, guid: u64, gait: Gait) -> f32;
     fn navigate(&self, guid: u64, to: (f32, f32), max_step: f32, stop_dist: f32) -> (f32, f32);
-    /// A chase step, or None when this tick's path-search budget is spent.
-    fn chase_navigate(
-        &self,
-        guid: u64,
-        to: (f32, f32),
-        max_step: f32,
-        stop_dist: f32,
-    ) -> Option<(f32, f32)> {
-        Some(self.navigate(guid, to, max_step, stop_dist))
+    /// The complete route, or None when this tick's search budget is spent.
+    fn chase_path(&self, guid: u64, from: Point, to: Point) -> Option<Vec<(f32, f32, f32)>> {
+        let (x, y) = self.navigate(guid, (to.x, to.y), dist_sq(from, to).sqrt(), 0.0);
+        Some(if (x, y) == (from.x, from.y) {
+            Vec::new()
+        } else {
+            vec![(x, y, to.z)]
+        })
     }
     fn roll(&self) -> u32;
     // FleeingMovementGenerator::_setTargetLocation measures the pause from
@@ -684,6 +684,9 @@ pub(crate) trait ThreatSink {
 #[derive(Clone, PartialEq, Debug)]
 pub(crate) struct Pursuit {
     pub chase_failed: bool,
+    pub chase_sample: Option<crate::combat::engage::ChaseSample>,
+    pub victim_spline_until_ms: u32,
+    pub predicted: Option<Point>,
     pub walking: bool,
     pub guid: u64,
     pub victim: u64,
@@ -696,7 +699,6 @@ pub(crate) struct Pursuit {
     pub no_backing: bool,
     pub combat_reach: f32,
     pub victim_combat_reach: f32,
-    pub last_move_ms: u32,
     pub routing: bool,
     pub leg: Option<LegInFlight>,
     /// The template's SESSILE static flag: it neither turns to its victim nor moves to it.
@@ -708,6 +710,7 @@ pub(crate) struct Pursuit {
 }
 
 pub(crate) trait PursuitSink {
+    fn remember_chase(&mut self, c: &Pursuit, sample: Option<crate::combat::engage::ChaseSample>);
     /// Other stationary creatures attacking this victim, and the total number of attackers.
     fn spread_peers(&self, c: &Pursuit) -> (Vec<(u64, Point)>, usize);
     fn note_spread(&mut self, c: &Pursuit);
@@ -728,6 +731,7 @@ pub(crate) trait PursuitSink {
     fn caster_hold_range(&self, guid: u64) -> f32;
     fn casting(&self, guid: u64) -> bool;
     fn commit_back_off(&mut self, guid: u64, victim: u64, to: (f32, f32), dur_ms: u32);
+    fn turn(&mut self, guid: u64, at: Point, orientation: f32);
     fn face(&mut self, guid: u64, at: Point, orientation: f32);
     fn call_for_help(&mut self, _guid: u64, _victim: u64) {}
 }
@@ -1810,77 +1814,6 @@ pub(super) fn pet_follow_point(
     (x - distance * sin, y + distance * cos)
 }
 
-/// Unit::ExtrapolateMovement leads the owner by half a second and rotates
-/// the follow offset with the predicted heading.
-fn follow_projection(
-    mut at: Point,
-    facing: f32,
-    flags: u32,
-    speed: f32,
-    pitch: f32,
-    jump: Option<[f32; 4]>,
-) -> (Point, f32) {
-    use lyracore_shared::movement_flags as mv;
-    use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, PI};
-    let origin = (at, facing);
-    if flags & (mv::ROOT | mv::ON_TRANSPORT | mv::FALLING_FAR | mv::PITCH_UP | mv::PITCH_DOWN) != 0
-    {
-        return origin;
-    }
-    let mut heading = facing;
-    let strafe = if flags & mv::FORWARD != 0 {
-        FRAC_PI_4
-    } else {
-        FRAC_PI_2
-    };
-    let angle = if flags & mv::BACKWARD != 0 {
-        PI
-    } else if flags & mv::STRAFE_LEFT != 0 {
-        strafe
-    } else if flags & mv::STRAFE_RIGHT != 0 {
-        -strafe
-    } else {
-        0.0
-    };
-    let direction = facing + angle;
-    let t = 0.5;
-    if flags & mv::JUMPING != 0 {
-        let Some([cos, sin, xy, vertical]) = jump else {
-            return origin;
-        };
-        if xy.abs() > 60.15 || vertical.abs() > 60.15 || cos.abs() > 1.0 || sin.abs() > 1.0 {
-            return origin;
-        }
-        at.x += cos * xy * t;
-        at.y += sin * xy * t;
-        at.z += t * (vertical - 0.5 * 19.291_105 * t);
-    } else if flags & mv::STEERING != 0 {
-        let (rise, horizontal) = pitch.sin_cos();
-        at.z += t * speed * rise;
-        if flags & (mv::TURN_LEFT | mv::TURN_RIGHT) != 0 {
-            let sign = if flags & mv::TURN_LEFT != 0 {
-                1.0
-            } else {
-                -1.0
-            };
-            let turn = sign * 0.75 * lyracore_shared::constants::speeds::TURN_RATE * t;
-            let radius = sign * 1.295 * speed / PI * horizontal;
-            heading += turn;
-            at.x += radius * ((direction + turn).sin() - direction.sin());
-            at.y += radius * (direction.cos() - (direction + turn).cos());
-        } else {
-            let (sin, cos) = direction.sin_cos();
-            at.x += t * speed * horizontal * cos;
-            at.y += t * speed * horizontal * sin;
-        }
-    }
-    if mv::valid_position(at.x, at.y, at.z, heading) {
-        (at, heading)
-    } else {
-        origin
-    }
-}
-
 fn follow<W: IdleSink>(w: &W, sense_secs: f32, pet: &Pet, owner: &PetOwner) -> Option<PetAction> {
     if pet.map_id != owner.map_id || pet.instance_id != owner.instance_id {
         return Some(PetAction::Restage {
@@ -2083,16 +2016,11 @@ const BOUNDING_RADIUS_YD: f32 = 0.389;
 // Two default bounding radii plus the 0.5 yd vanilla contact distance.
 const CHASE_CONTACT_YD: f32 = 2.0 * BOUNDING_RADIUS_YD + 0.5;
 
-const OVERLAP_YD: f32 = 2.0 * BOUNDING_RADIUS_YD;
-
-// CHASE_CLOSENESS_TIMER in cmangos ChaseMovementGenerator::Backpedal.
-const BACK_OFF_AFTER_STILL_MS: u32 = 2_000;
-
 const CASTER_HOLD_MARGIN: f32 = 0.9;
 
 const RANGED_HOLD_ARRIVED_SQ: f32 = 0.25;
 
-const FACING_EPSILON_RAD: f32 = 0.3;
+const FACING_EPSILON_RAD: f32 = 0.005;
 
 fn angle_diff(from: f32, to: f32) -> f32 {
     let two_pi = std::f32::consts::TAU;
@@ -2146,14 +2074,57 @@ fn chase_one<W: PursuitSink + MotionSink + IdleSink + EngageSink>(
     now_ms: u32,
     c: Pursuit,
 ) {
-    match chase_result(w, now_ms, &c) {
+    let moving = crate::combat::is_translating(c.victim_movement_flags);
+    let at = c.victim_at;
+    let changed = c
+        .chase_sample
+        .is_none_or(|s| s.changed((at.x, at.y, at.z), moving));
+    if changed && c.chase_sample.is_some_and(|s| !s.due(now_ms)) && !must_stand(w, &c) {
+        return;
+    }
+    if !chase_allowed(w, &c) {
+        if c.chase_sample.is_some() {
+            w.remember_chase(&c, None);
+        }
+        if c.chase_failed {
+            w.chase_reachability(&c, false);
+        }
+        return;
+    }
+    let result = chase_result(w, now_ms, &c);
+    if !matches!(result, ChaseResult::Deferred)
+        && (changed
+            || matches!(result, ChaseResult::Launched)
+            || c.chase_sample
+                .is_some_and(|s| s.spline_until_ms != c.victim_spline_until_ms))
+    {
+        w.remember_chase(
+            &c,
+            Some(crate::combat::engage::ChaseSample {
+                x: at.x,
+                y: at.y,
+                z: at.z,
+                moving,
+                spline_until_ms: c.victim_spline_until_ms,
+                recheck_ms: now_ms.wrapping_add(if matches!(result, ChaseResult::Launched) {
+                    500
+                } else {
+                    100
+                }),
+            }),
+        );
+    }
+    match result {
         ChaseResult::Unreachable => w.chase_reachability(&c, true),
-        ChaseResult::Clear if c.chase_failed => w.chase_reachability(&c, false),
+        ChaseResult::Clear | ChaseResult::Launched if c.chase_failed => {
+            w.chase_reachability(&c, false)
+        }
         _ => {}
     }
 }
 
 enum ChaseResult {
+    Launched,
     Clear,
     Unreachable,
     // No navigation budget left. Keep the previous timer.
@@ -2165,10 +2136,9 @@ fn chase_allowed<W: PursuitSink + MotionSink>(w: &W, c: &Pursuit) -> bool {
         && !w.movement_suppressed(c.guid)
         && w.combat_movement_enabled(c.guid)
         && !c.sessile
-        && !c
-            .leg
-            .as_ref()
-            .is_some_and(|leg| leg.distancing() || leg.inform_point.is_some())
+        && !c.leg.as_ref().is_some_and(|leg| {
+            leg.distancing() || leg.charge_victim != 0 || leg.inform_point.is_some()
+        })
 }
 
 fn must_stand<W: PursuitSink>(w: &W, c: &Pursuit) -> bool {
@@ -2180,9 +2150,6 @@ fn chase_result<W: PursuitSink + MotionSink + IdleSink + EngageSink>(
     now_ms: u32,
     c: &Pursuit,
 ) -> ChaseResult {
-    if !chase_allowed(w, c) {
-        return ChaseResult::Clear;
-    }
     if must_stand(w, c) {
         stand_and_face(w, c);
         return ChaseResult::Clear;
@@ -2215,7 +2182,7 @@ fn chase_result<W: PursuitSink + MotionSink + IdleSink + EngageSink>(
                 offset,
                 angle,
             ) {
-                commit_chase_leg(
+                return commit_chase_leg(
                     w,
                     c,
                     Point {
@@ -2230,8 +2197,7 @@ fn chase_result<W: PursuitSink + MotionSink + IdleSink + EngageSink>(
         }
     }
     if c.chase_distance > 0.0 {
-        hold_at_chase_distance(w, c, gap_sq);
-        return ChaseResult::Clear;
+        return hold_at_chase_distance(w, c, gap_sq);
     }
     let posture = w.authored_ranged_posture(c.guid);
     if let Some(aim) = posture.and_then(|(distance, angle)| {
@@ -2241,61 +2207,78 @@ fn chase_result<W: PursuitSink + MotionSink + IdleSink + EngageSink>(
         if dist_sq(c.at, aim) <= RANGED_HOLD_ARRIVED_SQ {
             stand_and_face(w, c);
         } else {
-            commit_chase_leg(w, c, aim, 0.0);
+            return commit_chase_leg(w, c, aim, 0.0);
         }
         return ChaseResult::Clear;
     }
     let victim_moving = crate::combat::is_translating(c.victim_movement_flags);
-    // Unit::GetRandomAttackPoint reserves half a yard inside standing melee reach.
-    let stop = if victim_moving {
-        DEFAULT_COMBAT_REACH_YD
-    } else {
-        standing_reach_yd(c.combat_reach, c.victim_combat_reach) - 0.5
-    };
-    // Crossing swing range on the way to the attack point does not interrupt the spline.
-    if !victim_moving
-        && c.leg.as_ref().is_some_and(|leg| {
-            (dist_sq(leg.dest, c.victim_at).sqrt() - stop).abs() < 0.01
-                && in_reach_from(c, leg.dest)
-        })
-    {
-        return ChaseResult::Clear;
+    if c.leg.is_some() && posture.is_none() {
+        let hold = w.caster_hold_range(c.guid) * CASTER_HOLD_MARGIN;
+        if hold > 0.0 && gap_sq <= hold * hold && w.line_of_sight(c.guid, Some(c.at), c.victim_at) {
+            stand_and_face(w, c);
+            return ChaseResult::Clear;
+        }
     }
-    let in_contact = gap_sq <= stop * stop;
-    if in_contact || (in_chase_reach(c) && !victim_moving) {
-        if back_off_from == 0 && !back_off(w, now_ms, c, gap_sq) {
+    let future = c.predicted.unwrap_or(c.victim_at);
+    if c.leg.is_some() {
+        if back_off_from != 0 {
+            if !in_chase_reach(c) {
+                stand_and_face(w, c);
+            }
+            return ChaseResult::Clear;
+        }
+        if c.chase_sample.is_some_and(|s| !s.due(now_ms)) {
+            return ChaseResult::Clear;
+        }
+        if gap_sq < (w.sensor_radius(c.guid) + w.sensor_radius(c.victim)).powi(2) {
+            stand_and_face(w, c);
+            return ChaseResult::Clear;
+        }
+        if c.chase_sample.is_some_and(|s| {
+            !s.changed((c.victim_at.x, c.victim_at.y, c.victim_at.z), victim_moving)
+        }) {
+            return ChaseResult::Clear;
+        }
+    }
+    // _setTargetLocation skips the launch in reach. Only an actual
+    // overlap above interrupts a running melee spline.
+    if in_chase_reach(c)
+        && (c.predicted.is_none() || can_reach(c, c.at, future, true))
+        && (c.chase_sample.is_some_and(|s| {
+            !s.changed((c.victim_at.x, c.victim_at.y, c.victim_at.z), victim_moving)
+        }) || w.line_of_sight(c.guid, Some(c.at), c.victim_at))
+    {
+        if c.leg.is_none() && !back_off(w, now_ms, c, gap_sq) {
             stand_and_face(w, c);
         }
         return ChaseResult::Clear;
     }
-    if posture.is_none() {
+    if c.leg.is_none() && posture.is_none() {
         let hold = w.caster_hold_range(c.guid) * CASTER_HOLD_MARGIN;
         if hold > 0.0 && gap_sq <= hold * hold && w.line_of_sight(c.guid, Some(c.at), c.victim_at) {
             return ChaseResult::Clear;
         }
     }
-    let (aim, offset) = if !victim_moving && c.leg.is_none() {
-        let others = w.spread_peers(c).1.saturating_sub(1);
-        if others > 0 {
-            // Unit::GetRandomAttackPoint spreads simultaneous attackers over an arc.
-            // Choose the angle once, then keep this leg until the victim moves.
-            let size = w.sensor_radius(c.guid) + w.sensor_radius(c.victim);
-            let size = if size < 0.1 { BOUNDING_RADIUS_YD } else { size };
-            let roll = w.roll() as f32 / u32::MAX as f32;
-            let turn = std::f32::consts::PI * (0.5 - roll) * others as f32 / size * 0.3;
-            let bearing = (c.at.y - c.victim_at.y).atan2(c.at.x - c.victim_at.x);
-            let scale = stop / gap_sq.sqrt();
-            let distance = (c.at.x - c.victim_at.x).hypot(c.at.y - c.victim_at.y) * scale;
-            let mut point = formation_slot(c.victim_at, bearing, distance, turn);
-            point.z += (c.at.z - c.victim_at.z) * scale;
-            (point, 0.0)
-        } else {
-            (c.victim_at, stop)
-        }
+    let stop = if victim_moving {
+        DEFAULT_COMBAT_REACH_YD
     } else {
-        (c.victim_at, stop)
+        standing_reach_yd(c.combat_reach, c.victim_combat_reach) - 0.5
     };
-    match commit_chase_leg(w, c, aim, offset) {
+    let others = if victim_moving && c.victim_is_character {
+        0
+    } else {
+        w.spread_peers(c).1.saturating_sub(1)
+    };
+    let turn = if others == 0 {
+        0.0
+    } else {
+        let size = w.sensor_radius(c.guid) + w.sensor_radius(c.victim);
+        let size = if size < 0.1 { BOUNDING_RADIUS_YD } else { size };
+        std::f32::consts::PI * (0.5 - w.roll() as f32 / u32::MAX as f32) * others as f32 / size
+            * 0.3
+    };
+    let aim = chase_math::contact(c.at, c.victim_at, future, stop, turn);
+    match commit_chase_leg(w, c, aim, 0.0) {
         ChaseResult::Unreachable
             if posture.is_some()
                 || (in_chase_reach(c) && w.line_of_sight(c.guid, Some(c.at), c.victim_at)) =>
@@ -2311,7 +2294,7 @@ fn hold_at_chase_distance<W: PursuitSink + MotionSink + IdleSink + EngageSink>(
     w: &mut W,
     c: &Pursuit,
     gap_sq: f32,
-) {
+) -> ChaseResult {
     let hold = c.chase_distance;
     let stand_within = if c.leg.is_some() {
         hold
@@ -2320,7 +2303,7 @@ fn hold_at_chase_distance<W: PursuitSink + MotionSink + IdleSink + EngageSink>(
     };
     if gap_sq <= stand_within * stand_within && w.line_of_sight(c.guid, Some(c.at), c.victim_at) {
         stand_and_face(w, c);
-        return;
+        return ChaseResult::Clear;
     }
     // Without sight of its victim, it closes until it has it.
     let stop = if gap_sq > hold * hold {
@@ -2328,27 +2311,39 @@ fn hold_at_chase_distance<W: PursuitSink + MotionSink + IdleSink + EngageSink>(
     } else {
         CHASE_CONTACT_YD
     };
-    commit_chase_leg(w, c, c.victim_at, stop);
+    commit_chase_leg(w, c, c.victim_at, stop)
 }
 
-// vmangos stops on `CanReachWithMeleeAutoAttack`; this stop needs a standing victim, so no leeway.
 fn in_chase_reach(c: &Pursuit) -> bool {
-    in_reach_from(c, c.at)
+    can_reach(c, c.at, c.victim_at, false)
 }
 
 fn in_reach_from(c: &Pursuit, at: Point) -> bool {
-    let still = |at: Point, combat_reach, is_character| MeleeBody {
+    can_reach(c, at, c.victim_at, false)
+}
+
+fn can_reach(c: &Pursuit, at: Point, target: Point, future: bool) -> bool {
+    let owner = MeleeBody {
         x: at.x,
         y: at.y,
         z: at.z,
-        combat_reach,
-        is_character,
-        moving: false,
+        combat_reach: c.combat_reach,
+        is_character: false,
+        moving: c.leg.as_ref().is_some_and(|l| l.run),
     };
-    in_melee_reach(
-        &still(at, c.combat_reach, false),
-        &still(c.victim_at, c.victim_combat_reach, c.victim_is_character),
-    )
+    let victim = MeleeBody {
+        x: target.x,
+        y: target.y,
+        z: target.z,
+        combat_reach: c.victim_combat_reach,
+        is_character: c.victim_is_character,
+        moving: crate::combat::reach::moving_without_walking(c.victim_movement_flags),
+    };
+    if future {
+        in_melee_reach(&victim, &owner)
+    } else {
+        in_melee_reach(&owner, &victim)
+    }
 }
 
 fn commit_chase_leg<W: MotionSink + IdleSink + PursuitSink>(
@@ -2361,52 +2356,40 @@ fn commit_chase_leg<W: MotionSink + IdleSink + PursuitSink>(
     if gap <= stop_dist {
         return ChaseResult::Clear;
     }
-    let dir = ((target.x - c.at.x) / gap, (target.y - c.at.y) / gap);
-    let stop_at = (target.x - dir.0 * stop_dist, target.y - dir.1 * stop_dist);
-    // Path search dominates the tick, so a leg that still leads to the victim is kept unsearched.
-    if !needs_new_leg(c.leg.as_ref(), dir, stop_at) {
-        return ChaseResult::Clear;
-    }
-    if w.flies_home(c.guid) {
-        // Preserve the vertical component of the caster chase offset.
-        let z = target.z - (target.z - c.at.z) * stop_dist / gap;
-        let duration = ((gap - stop_dist) * 1000.0 / w.speed_of(c.guid, Gait::Run)).ceil() as u32;
-        w.commit_leg(
-            c.guid,
-            Leg {
-                to: stop_at,
-                z_fallback: z,
-                dur_ms: duration,
-                gait: Gait::Run,
-                hold_until_landed: false,
-            },
-        );
-        return ChaseResult::Clear;
-    }
-    // Out of budget, the creature keeps its current leg until a later tick.
-    let Some(step) = w.chase_navigate(c.guid, (target.x, target.y), gap, stop_dist) else {
-        return ChaseResult::Deferred;
+    let to = if stop_dist == 0.0 {
+        target
+    } else {
+        chase_math::contact(c.at, target, target, stop_dist, 0.0)
     };
-    if step == (c.at.x, c.at.y) {
-        w.target_not_reachable(c.guid);
-        return ChaseResult::Unreachable;
+    if c.leg.as_ref().is_some_and(|l| dist_sq(l.dest, to) < 0.0001) {
+        return ChaseResult::Clear;
     }
     let gait = w.chase_gait(c.guid);
     let speed = w.speed_of(c.guid, gait);
-    let Some((x, y, dur_ms)) = leg_toward((c.at.x, c.at.y), step, speed) else {
-        return ChaseResult::Clear;
-    };
-    w.commit_leg(
-        c.guid,
-        Leg {
-            to: (x, y),
-            z_fallback: target.z,
-            dur_ms,
-            gait,
-            hold_until_landed: false,
-        },
-    );
-    ChaseResult::Clear
+    if w.flies_home(c.guid) {
+        let dur_ms = chase_math::duration(c.at, &[(to.x, to.y, to.z)], speed);
+        w.commit_leg(
+            c.guid,
+            Leg {
+                to: (to.x, to.y),
+                z_fallback: to.z,
+                dur_ms,
+                gait,
+                hold_until_landed: false,
+            },
+        );
+    } else {
+        let Some(points) = w.chase_path(c.guid, c.at, to) else {
+            return ChaseResult::Deferred;
+        };
+        if points.is_empty() {
+            w.target_not_reachable(c.guid);
+            return ChaseResult::Unreachable;
+        }
+        let dur_ms = chase_math::duration(c.at, &points, speed);
+        w.commit_path(c.guid, &points, dur_ms, gait, false);
+    }
+    ChaseResult::Launched
 }
 
 // ChaseMovementGenerator::DoSpreadIfNeeded. Compare squared separation with
@@ -2450,27 +2433,26 @@ fn back_off<W: IdleSink + PursuitSink + EngageSink>(
     c: &Pursuit,
     gap_sq: f32,
 ) -> bool {
-    let still_ms = now_ms.wrapping_sub(c.last_move_ms);
     if c.no_backing
         || crate::combat::is_translating(c.victim_movement_flags)
         || c.leg.is_some()
-        || still_ms < BACK_OFF_AFTER_STILL_MS
+        || c.chase_sample.is_some_and(|s| !s.due(now_ms))
         || w.casting(c.guid)
     {
         return false;
     }
-    let backing = c.victim_is_character && gap_sq < OVERLAP_YD * OVERLAP_YD;
+    // TargetDeepInBounds compares squared distance with half the smaller
+    // radius. GetNearPoint then adds the target's own radius once more.
+    let owner = w.sensor_radius(c.guid);
+    let target = w.sensor_radius(c.victim);
+    let backing = gap_sq < owner.min(target) * 0.5
+        && c.chase_sample
+            .is_none_or(|s| s.changed((c.victim_at.x, c.victim_at.y, c.victim_at.z), false));
     let to = if backing {
-        let (dx, dy) = (c.at.x - c.victim_at.x, c.at.y - c.victim_at.y);
-        let len = (dx * dx + dy * dy).sqrt();
-        let away = if len > 0.0 {
-            (dx / len, dy / len)
-        } else {
-            (-c.orientation.cos(), -c.orientation.sin())
-        };
+        let distance = 1.0 + owner + 2.0 * target;
         (
-            c.victim_at.x + CHASE_CONTACT_YD * away.0,
-            c.victim_at.y + CHASE_CONTACT_YD * away.1,
+            c.victim_at.x + distance * c.victim_orientation.cos(),
+            c.victim_at.y + distance * c.victim_orientation.sin(),
         )
     } else if let Some(to) = spread_point(w, c) {
         to
@@ -2490,12 +2472,12 @@ fn back_off<W: IdleSink + PursuitSink + EngageSink>(
         return false;
     }
     let speed = w.speed_of(c.guid, Gait::Walk);
-    let Some((x, y, dur_ms)) = leg_toward((c.at.x, c.at.y), step, speed) else {
+    let (x, y) = step;
+    if step == (c.at.x, c.at.y) {
         return false;
-    };
-    if !backing {
-        w.note_spread(c);
     }
+    let dur_ms = chase_math::duration(c.at, &[(x, y, c.at.z)], speed);
+    w.note_spread(c);
     w.commit_back_off(c.guid, c.victim, (x, y), dur_ms);
     true
 }
@@ -2513,21 +2495,13 @@ fn ranged_hold_point(pursuit: &Pursuit, distance: f32, angle: f32) -> Point {
     }
 }
 
-fn needs_new_leg(leg: Option<&LegInFlight>, dir: (f32, f32), stop_at: (f32, f32)) -> bool {
-    let Some(leg) = leg else {
-        return true;
-    };
-    if (leg.dest.x - stop_at.0) * dir.0 + (leg.dest.y - stop_at.1) * dir.1 > 0.0 {
-        return true;
-    }
-    let (lx, ly) = (leg.dest.x - leg.start.x, leg.dest.y - leg.start.y);
-    let len = (lx * lx + ly * ly).sqrt();
-    len <= 0.001 || (lx / len) * dir.0 + (ly / len) * dir.1 < CHASE_REPATH_COS
-}
-
 fn stand_and_face<W: PursuitSink>(w: &mut W, c: &Pursuit) {
     if let Some(bearing) = stand_and_face_bearing(c) {
-        w.face(c.guid, c.at, bearing);
+        if c.leg.is_some() {
+            w.face(c.guid, c.at, bearing);
+        } else {
+            w.turn(c.guid, c.at, bearing);
+        }
     }
 }
 
@@ -3118,6 +3092,9 @@ mod facing_tests {
     fn standing(orientation: f32, leg: Option<LegInFlight>) -> Pursuit {
         Pursuit {
             chase_failed: false,
+            chase_sample: None,
+            victim_spline_until_ms: 0,
+            predicted: None,
             walking: false,
             guid: 1,
             victim: 2,
@@ -3138,7 +3115,6 @@ mod facing_tests {
             no_backing: false,
             combat_reach: 1.5,
             victim_combat_reach: 1.5,
-            last_move_ms: 0,
             routing: false,
             leg,
             sessile: false,
@@ -3149,8 +3125,8 @@ mod facing_tests {
 
     #[test]
     fn a_standing_creature_turns_only_past_the_epsilon_or_to_stop_a_leg() {
-        assert_eq!(stand_and_face_bearing(&standing(0.29, None)), None);
-        assert_eq!(stand_and_face_bearing(&standing(-0.29, None)), None);
+        assert_eq!(stand_and_face_bearing(&standing(0.004, None)), None);
+        assert_eq!(stand_and_face_bearing(&standing(-0.004, None)), None);
         assert_eq!(stand_and_face_bearing(&standing(0.31, None)), Some(0.0));
         assert_eq!(stand_and_face_bearing(&standing(-0.31, None)), Some(0.0));
         let leg = super::chase_leg_tests::leg_to(10.0);
@@ -3161,9 +3137,6 @@ mod facing_tests {
 #[cfg(test)]
 mod chase_leg_tests {
     use super::*;
-
-    const DIR: (f32, f32) = (1.0, 0.0);
-    const STOP_AT: (f32, f32) = (19.0, 0.0);
 
     pub(super) fn leg_to(dest_x: f32) -> LegInFlight {
         LegInFlight {
@@ -3190,30 +3163,5 @@ mod chase_leg_tests {
             mover_gone: false,
             waypoints: Vec::new(),
         }
-    }
-
-    #[test]
-    fn no_leg_in_flight_always_needs_one() {
-        assert!(needs_new_leg(None, DIR, STOP_AT));
-    }
-
-    #[test]
-    fn a_leg_that_lands_short_of_the_stop_point_is_kept() {
-        assert!(!needs_new_leg(Some(&leg_to(10.0)), DIR, STOP_AT));
-    }
-
-    #[test]
-    fn a_leg_landing_exactly_on_the_stop_point_is_kept() {
-        assert!(!needs_new_leg(Some(&leg_to(19.0)), DIR, STOP_AT));
-    }
-
-    #[test]
-    fn a_leg_that_would_overshoot_the_stop_point_is_replaced() {
-        assert!(needs_new_leg(Some(&leg_to(28.0)), DIR, STOP_AT));
-    }
-
-    #[test]
-    fn a_veered_heading_forces_a_new_leg() {
-        assert!(needs_new_leg(Some(&leg_to(19.0)), (0.0, 1.0), STOP_AT));
     }
 }

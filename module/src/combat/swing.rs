@@ -60,6 +60,7 @@ fn leash_pass(ctx: &ReducerContext) {
         }
     }
     let mut evaders: Vec<u64> = Vec::new();
+    let mut chasers = Vec::new();
     let mut seeds = Vec::new();
     for atk in melee.iter() {
         // A Character's attack has no leash; its guid says so before any read.
@@ -79,13 +80,25 @@ fn leash_pass(ctx: &ReducerContext) {
             evaders.push(attacker.guid);
             continue;
         }
+        let Some(target) = entities.guid().find(atk.target_guid) else {
+            continue;
+        };
+        // Reuse the leash pass. A stationary victim never schedules a faster
+        // update merely because the clock has passed a deadline.
+        if atk.chase_sample.is_some_and(|last| {
+            last.due(now_ms)
+                && (last.spline_until_ms != 0
+                    || last.changed(
+                        (target.x, target.y, target.z),
+                        super::is_translating(target.movement_flags),
+                    ))
+        }) {
+            chasers.push((attacker.instance_id, attacker.guid));
+        }
         // vmangos `Creature::IsOutOfThreatArea` is false for NO_LEASH_EVADE.
         if attacker.has_trait(lyracore_shared::constants::creature_traits::NO_LEASH_EVADE) {
             continue;
         }
-        let Some(target) = entities.guid().find(atk.target_guid) else {
-            continue;
-        };
         if atk.pursuit_ends_ms == 0 {
             seeds.push(atk.attacker_guid);
             continue;
@@ -104,6 +117,9 @@ fn leash_pass(ctx: &ReducerContext) {
     }
     for creature in evaders {
         evade(ctx, creature);
+    }
+    if !chasers.is_empty() {
+        crate::creatures::cycle::recheck_chases(ctx, now_ms, chasers);
     }
 }
 
@@ -2035,6 +2051,7 @@ mod swing_check_tests {
             offhand_swing_interval_ms: 0,
             unreachable_since_ms: 0,
             chase_failed: false,
+            chase_sample: None,
         }
     }
 
