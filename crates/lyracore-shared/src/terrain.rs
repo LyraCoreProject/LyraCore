@@ -29,14 +29,27 @@ pub fn interpolate(heights: &[f32], cell_x: u16, cell_y: u16, x: f32, y: f32) ->
     if cell_index(x) != Some(cell_x) || cell_index(y) != Some(cell_y) {
         return None;
     }
-    let lx = ((MAP_COORD_MAX - x) - cell_x as f32 * CELL_SIZE) / QUAD;
-    let ly = ((MAP_COORD_MAX - y) - cell_y as f32 * CELL_SIZE) / QUAD;
+    // GridMap::getHeightFromFloat uses the four triangles meeting at
+    // the V8 center, with V9 samples along the quad edges.
+    let local = |coord: f32, cell: u16| {
+        (128.0 * (32.0 - coord / ADT_SIZE) - 8.0 * f32::from(cell)).clamp(0.0, 8.0)
+    };
+    let (lx, ly) = (local(x, cell_x), local(y, cell_y));
     let (ix, iy) = ((lx as usize).min(7), (ly as usize).min(7));
     let (fx, fy) = (lx - ix as f32, ly - iy as f32);
-    let corner = |i: usize, j: usize| heights[i * 17 + j];
-    let top = corner(ix, iy) * (1.0 - fy) + corner(ix, iy + 1) * fy;
-    let bot = corner(ix + 1, iy) * (1.0 - fy) + corner(ix + 1, iy + 1) * fy;
-    Some(top * (1.0 - fx) + bot * fx)
+    let base = ix * 17 + iy;
+    let h1 = heights[base];
+    let h2 = heights[base + 17];
+    let h3 = heights[base + 1];
+    let h4 = heights[base + 18];
+    let h5 = 2.0 * heights[base + 9];
+    let (a, b, c) = match (fx + fy < 1.0, fx > fy) {
+        (true, true) => (h2 - h1, h5 - h1 - h2, h1),
+        (true, false) => (h5 - h1 - h3, h3 - h1, h1),
+        (false, true) => (h2 + h4 - h5, h4 - h2, h5 - h4),
+        (false, false) => (h4 - h3, h3 + h4 - h5, h5 - h4),
+    };
+    Some(a * fx + b * fy + c)
 }
 
 // MCLQ tile flag bit 0x80 marks deep water; a low nibble of 0x0F marks a tile without liquid.
@@ -91,11 +104,14 @@ mod tests {
     }
 
     #[test]
-    fn bilinear_recovers_a_sloped_plane() {
+    fn triangles_recover_a_sloped_plane() {
         let mut h = vec![0.0f32; 145];
         for i in 0..9 {
             for j in 0..9 {
                 h[i * 17 + j] = i as f32;
+                if i < 8 && j < 8 {
+                    h[i * 17 + 9 + j] = i as f32 + 0.5;
+                }
             }
         }
         let (x0, y0) = (-8949.95f32, -132.493f32);
@@ -110,6 +126,22 @@ mod tests {
             corner_y - CELL_SIZE / 4.0,
         );
         assert!((z.unwrap() - 4.0).abs() < 1e-3);
+    }
+
+    #[test]
+    fn every_triangle_meets_the_inner_height() {
+        let mut heights = [0.0; 145];
+        heights[9] = 8.0;
+        for (x, y, expected) in [
+            (0.5, 0.5, 8.0),
+            (0.5, 0.25, 4.0),
+            (0.25, 0.5, 4.0),
+            (0.75, 0.5, 4.0),
+            (0.5, 0.75, 4.0),
+        ] {
+            let z = interpolate(&heights, 512, 512, -x * QUAD, -y * QUAD).unwrap();
+            assert_eq!(z, expected);
+        }
     }
 
     #[test]
