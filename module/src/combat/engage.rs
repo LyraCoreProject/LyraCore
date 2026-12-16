@@ -31,6 +31,34 @@ crate::character_owned!(delete, fn sweep_delete_game_combat_check_schedule(ctx, 
 // Combat checks belong to the live entity and do not survive Transfer.
 crate::character_owned!(not_transported, fn sweep_transfer_game_combat_check_schedule());
 
+fn schedule_check(ctx: &ReducerContext, character: &mut WorldEntity, due: Timestamp) {
+    let guid = character.guid;
+    character.combat_until_ms = due.to_micros_since_unix_epoch().max(0) as u64 / 1000;
+    ctx.db
+        .game_combat_check_schedule()
+        .character_guid()
+        .delete(guid);
+    ctx.db
+        .game_combat_check_schedule()
+        .insert(CombatCheckSchedule {
+            scheduled_id: 0,
+            character_guid: guid,
+            scheduled_at: crate::time::schedule_time(ctx, due),
+        });
+}
+
+// Unit::AddToWorld aligns the PvE check to the realm clock. A lethal
+// first hit can leave the caster in combat without creating a threat row.
+pub(super) fn check_after_kill(ctx: &ReducerContext, character: &mut WorldEntity) {
+    let now = crate::time::now(ctx).to_micros_since_unix_epoch();
+    let wait = COMBAT_CHECK_MICROS - now.rem_euclid(COMBAT_CHECK_MICROS);
+    schedule_check(
+        ctx,
+        character,
+        Timestamp::from_micros_since_unix_epoch(now.saturating_add(wait)),
+    );
+}
+
 #[spacetimedb::reducer]
 pub fn check_combat(ctx: &ReducerContext, schedule: CombatCheckSchedule) {
     if !crate::time::scheduler_authorized(ctx) {
@@ -49,8 +77,12 @@ pub fn check_combat(ctx: &ReducerContext, schedule: CombatCheckSchedule) {
         return;
     };
     let now_ms = crate::time::now_ms(ctx);
-    if now_ms >= character.combat_until_ms
+    if character.in_combat()
+        && now_ms >= character.combat_until_ms
         && !is_engaged(ctx, character.guid)
+        && !crate::creatures::pet_of(ctx, character.guid).is_some_and(|pet| {
+            is_engaged(ctx, pet.guid) && !crate::spell::feigns_death(ctx, character.guid)
+        })
         && !super::regeneration::holds_combat(ctx, &character)
     {
         release_spell_victim(ctx, character.guid, None);
@@ -706,18 +738,7 @@ fn disengage_with_combat_check(
                             .to_micros_since_unix_epoch()
                             .saturating_add(COMBAT_CHECK_MICROS),
                     );
-                    e.combat_until_ms = due.to_micros_since_unix_epoch().max(0) as u64 / 1000;
-                    ctx.db
-                        .game_combat_check_schedule()
-                        .character_guid()
-                        .delete(guid);
-                    ctx.db
-                        .game_combat_check_schedule()
-                        .insert(CombatCheckSchedule {
-                            scheduled_id: 0,
-                            character_guid: guid,
-                            scheduled_at: crate::time::schedule_time(ctx, due),
-                        });
+                    schedule_check(ctx, &mut e, due);
                 } else {
                     e.unit_flags &= !lyracore_shared::constants::unit_flags::IN_COMBAT;
                     e.combat_until_ms = 0;
