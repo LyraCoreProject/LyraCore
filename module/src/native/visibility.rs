@@ -839,7 +839,7 @@ pub(crate) fn entity_changed(ctx: &ReducerContext, old: &WorldEntity, new: &Worl
                         fields.set_u32(idx::PLAYER_FIELD_COINAGE, new.money);
                     }
                 };
-                if !super::quest::queue_fields(new.guid, write) {
+                if !super::owner::queue_fields(new.guid, write) {
                     let mut fields = UpdateMaskValues::new();
                     write(&mut fields);
                     if !fields.is_empty() {
@@ -858,7 +858,7 @@ pub(crate) fn entity_changed(ctx: &ReducerContext, old: &WorldEntity, new: &Worl
             }
         }
         let ammo = super::preferences::take_sheet_ammo(new.guid);
-        let queued = super::quest::queue_reward_sheet(old, ammo);
+        let queued = super::owner::queue_sheet(old, ammo);
         if (old.agility != new.agility || old.intellect != new.intellect)
             && super::has_world_session(ctx, new.guid)
         {
@@ -870,7 +870,7 @@ pub(crate) fn entity_changed(ctx: &ReducerContext, old: &WorldEntity, new: &Worl
                     ))
                 };
                 let changed = armor(new).changed_from(&armor(old));
-                super::quest::queue_fields(new.guid, |fields| {
+                super::owner::queue_fields(new.guid, |fields| {
                     for (index, value) in changed.iter() {
                         fields.set_u32(index, value);
                     }
@@ -1103,7 +1103,7 @@ enum Update {
 fn public_fields(guid: u64, fields: codec::update_mask::UpdateMaskValues) -> Update {
     // The owner's pending reward already carries these public fields.
     // Other observers still get the ordinary visibility broadcast.
-    let exclude_self = super::quest::queue_fields(guid, |owner| {
+    let exclude_self = super::owner::queue_fields(guid, |owner| {
         for (index, value) in fields.iter() {
             owner.set_u32(index, value);
         }

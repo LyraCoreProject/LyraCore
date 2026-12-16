@@ -741,6 +741,15 @@ pub fn build_visible_item_change_values(
     before: &ItemInstanceView,
     after: &ItemInstanceView,
 ) -> Option<(u16, Vec<u8>)> {
+    let changed = visible_item_changes(slot, before, after)?;
+    Some(build_values_update_raw(guid, &changed))
+}
+
+pub fn visible_item_changes(
+    slot: u8,
+    before: &ItemInstanceView,
+    after: &ItemInstanceView,
+) -> Option<UpdateMaskValues> {
     let field = visible_item_field(slot)?;
     let mask = |view| {
         let mut fields = UpdateMaskValues::new();
@@ -748,7 +757,7 @@ pub fn build_visible_item_change_values(
         fields
     };
     let changed = mask(after).changed_from(&mask(before));
-    (!changed.is_empty()).then(|| build_values_update_raw(guid, &changed))
+    (!changed.is_empty()).then_some(changed)
 }
 
 #[test]
