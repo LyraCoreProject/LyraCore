@@ -29,7 +29,12 @@ pub(crate) fn fire_pending_cast(ctx: &ReducerContext, sched: PendingCast) {
             complete_cast(ctx, &request, sched.began_at())
         });
     clear_dead_callback_cast_admission(ctx, sched.caster_guid, sched.spell_id);
-    crate::native::spell::refresh_cast_target(ctx, sched.caster_guid);
+    crate::native::spell::refresh_cast_target(
+        ctx,
+        sched.caster_guid,
+        sched.spell_id,
+        sched.target_guid,
+    );
     if let Err(e) = &result {
         log::info!(
             "pending cast {} (spell {}, caster {}) did not resolve: {}",

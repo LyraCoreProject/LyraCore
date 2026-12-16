@@ -572,6 +572,77 @@ fn fetch_cell(
     (merged_cell(terrain, coverage), matching)
 }
 
+// WorldObject::IsWithinLOSInMap aims at GetLosCheckPosition. Point
+// destinations instead use IsWithinLOS's default two-yard target height.
+fn sight_ray(
+    from: (f32, f32, f32),
+    to: (f32, f32, f32),
+    height: f32,
+    unit_target: bool,
+) -> ([f32; 3], [f32; 3]) {
+    (
+        [from.0, from.1, from.2 + height],
+        [to.0, to.1, to.2 + if unit_target { 1.0 } else { 2.0 }],
+    )
+}
+
+pub(crate) fn unit_los(
+    ctx: &ReducerContext,
+    source: &crate::WorldEntity,
+    from: (f32, f32, f32),
+    target: u64,
+    to: (f32, f32, f32),
+) -> bool {
+    use crate::combat::reach::{bounding_radius, collision_height};
+    let clear = raised_los(
+        ctx,
+        source.map_id,
+        source.instance_id,
+        from,
+        to,
+        || collision_height(ctx, source),
+        target != 0,
+    );
+    // Overlapping units see each other. Defer model reads until a ray
+    // actually fails, so clear sight doesn't require both bounding radii.
+    clear
+        || target != 0
+            && crate::pass::unit(ctx, target).is_some_and(|other| {
+                let radii = bounding_radius(ctx, source) + bounding_radius(ctx, &other);
+                (from.0 - to.0).powi(2) + (from.1 - to.1).powi(2) + (from.2 - to.2).powi(2)
+                    < radii * radii
+            })
+}
+
+/// Dynamic objects and game objects have a one-yard eye height.
+pub(crate) fn object_to_unit_los(
+    ctx: &ReducerContext,
+    map: u32,
+    instance: u64,
+    from: (f32, f32, f32),
+    to: (f32, f32, f32),
+) -> bool {
+    raised_los(ctx, map, instance, from, to, || 1.0, true)
+}
+
+fn raised_los(
+    ctx: &ReducerContext,
+    map: u32,
+    instance: u64,
+    from: (f32, f32, f32),
+    to: (f32, f32, f32),
+    height: impl FnOnce() -> f32,
+    unit_target: bool,
+) -> bool {
+    if crate::vmap::rays_enabled(ctx) {
+        let (a, b) = sight_ray(from, to, height(), unit_target);
+        if crate::vmap::los_ray(ctx, map, instance, a, b).is_some() {
+            return false;
+        }
+    }
+    grid_los(ctx, map, from, to)
+}
+
 pub(crate) fn has_los(
     ctx: &ReducerContext,
     map_id: u32,
@@ -582,6 +653,11 @@ pub(crate) fn has_los(
     if crate::vmap::los_ray(ctx, map_id, instance_id, [a.0, a.1, a.2], [b.0, b.1, b.2]).is_some() {
         return false;
     }
+    grid_los(ctx, map_id, a, b)
+}
+
+// The legacy grid adds its own eye height to ground coordinates.
+fn grid_los(ctx: &ReducerContext, map_id: u32, a: (f32, f32, f32), b: (f32, f32, f32)) -> bool {
     if crate::vmap::vmap_enabled(ctx, map_id) || !nav_enabled(ctx) {
         return true;
     }
@@ -786,6 +862,77 @@ pub(crate) fn route_path_with_budget(
     stop_dist: f32,
     max_expansions: u32,
 ) -> RoutePath {
+    sample_route(
+        ctx,
+        map_id,
+        instance_id,
+        start,
+        destination,
+        stop_dist,
+        Sampling::Walk(max_expansions),
+    )
+}
+
+enum Sampling {
+    Walk(u32),
+    Scripted,
+}
+
+pub(crate) fn scripted_path(
+    ctx: &ReducerContext,
+    map_id: u32,
+    instance_id: u64,
+    start: (f32, f32, f32),
+    destination: (f32, f32, f32),
+) -> RoutePath {
+    sample_route(
+        ctx,
+        map_id,
+        instance_id,
+        start,
+        destination,
+        0.0,
+        Sampling::Scripted,
+    )
+}
+
+// PathFinder::getSteerTarget keeps the current Z for the steering vector.
+// findSmoothPath advances four two-yard steps at distance, one near the
+// corner, and snaps to the end inside SMOOTH_PATH_SLOP.
+fn script_step(distance: f32) -> f32 {
+    let step = if distance < 8.0 { 2.0 } else { 8.0 };
+    if distance - step < 0.4 {
+        distance
+    } else {
+        step
+    }
+}
+
+#[test]
+fn point_paths_keep_unpacked_vertices_until_the_packet_is_written() {
+    assert_eq!(script_step(14.35), 8.0);
+    assert_eq!(script_step(6.35), 2.0);
+    assert_eq!(script_step(2.35), 2.35);
+    let raw = [(1.1, 1.1, 0.0), (3.0, 0.0, 0.0)];
+    let from = (0.0, 0.0, 0.0);
+    let fitted = fit_wire_path(from, &raw, true, |_, _| true).unwrap();
+    assert_eq!(fitted, raw);
+    assert_ne!(fit_wire_path(from, &raw, false, |_, _| true).unwrap(), raw);
+}
+
+fn sample_route(
+    ctx: &ReducerContext,
+    map_id: u32,
+    instance_id: u64,
+    start: (f32, f32, f32),
+    destination: (f32, f32, f32),
+    stop_dist: f32,
+    sampling: Sampling,
+) -> RoutePath {
+    let max_expansions = match sampling {
+        Sampling::Walk(budget) => budget,
+        Sampling::Scripted => LEG_MAX_EXPANSIONS,
+    };
     use lyracore_shared::movement_path::{self, MAX_DISTANCE, MAX_POINTS};
     let cur = (start.0, start.1);
     let dest = (destination.0, destination.1);
@@ -824,11 +971,12 @@ pub(crate) fn route_path_with_budget(
             if result.points.len() == MAX_POINTS || remaining < 0.01 {
                 break 'route;
             }
-            let sample = sample_walking_step(
-                (from.0, from.1),
-                point,
-                remaining.min(lyracore_shared::terrain::QUAD),
-                |stepped| {
+            let spacing = match sampling {
+                Sampling::Walk(_) => lyracore_shared::terrain::QUAD,
+                Sampling::Scripted => script_step((point.0 - from.0).hypot(point.1 - from.1)),
+            };
+            let sample =
+                sample_walking_step((from.0, from.1), point, remaining.min(spacing), |stepped| {
                     let attempted_z = crate::terrain::walking_z(
                         ctx,
                         map_id,
@@ -846,8 +994,7 @@ pub(crate) fn route_path_with_budget(
                         endpoint,
                         clipping,
                     }
-                },
-            );
+                });
             let stepped = (sample.attempted.0, sample.attempted.1);
             let attempted_z = sample.attempted.2;
             let endpoint = sample.endpoint;
@@ -876,9 +1023,14 @@ pub(crate) fn route_path_with_budget(
             }
         }
     }
-    if let Some(points) = fit_wire_path(start, &result.points, |from, to| {
-        segment_clear_with_fetch(ctx, map_id, instance_id, from, to, enabled, &mut fetch)
-    }) {
+    if let Some(points) = fit_wire_path(
+        start,
+        &result.points,
+        matches!(sampling, Sampling::Scripted),
+        |from, to| {
+            segment_clear_with_fetch(ctx, map_id, instance_id, from, to, enabled, &mut fetch)
+        },
+    ) {
         result.points = points;
     } else {
         result.points.truncate(1);
@@ -946,11 +1098,12 @@ fn sample_walking_step(
 )]
 fn fit_wire_path(
     start: (f32, f32, f32),
-    points: &[(f32, f32, f32)],
+    raw: &[(f32, f32, f32)],
+    keep_vertices: bool,
     mut clear: impl FnMut((f32, f32, f32), (f32, f32, f32)) -> bool,
 ) -> Option<Vec<(f32, f32, f32)>> {
     use lyracore_shared::movement_path;
-    let points = movement_path::wire_points(points)?;
+    let points = movement_path::wire_points(raw)?;
     let destination = *points.last()?;
     let mut checks = 0;
     let mut gate = |from, to| {
@@ -963,7 +1116,13 @@ fn fit_wire_path(
         from = to;
         accepted
     }) {
-        return Some(points);
+        // MoveSpline times the original vertices when their packed copy
+        // clears collision checks without needing a different route.
+        return Some(if keep_vertices && raw.len() == points.len() {
+            raw.to_vec()
+        } else {
+            points
+        });
     }
     let offsets = [
         (0.0, 0.0),
@@ -1291,6 +1450,22 @@ mod tests {
     use lyracore_shared::nav::{walk_get, walk_set, OBS_BYTES, OBS_NONE, WALK_BYTES};
 
     #[test]
+    fn sight_clears_the_floor_but_still_hits_a_wall() {
+        use lyracore_shared::vmap::segment_tri_hit;
+        let floor = [[-1., -1., 0.], [4., -1., 0.], [-1., 4., 0.]];
+        let wall = [[1., -2., 0.], [1., 2., 0.], [1., 0., 3.]];
+        let from = (0., 0., -0.02);
+        let to = (2., 0., 0.06);
+        assert!(segment_tri_hit(from.into(), to.into(), floor).is_some());
+        let (eye, aim) = sight_ray(from, to, 1.5, true);
+        assert_eq!(eye[2], 1.48);
+        assert_eq!(aim[2], 1.06);
+        assert!(segment_tri_hit(eye, aim, floor).is_none());
+        assert!(segment_tri_hit(eye, aim, wall).is_some());
+        assert_eq!(sight_ray(from, to, 1.5, false).1[2], 2.06);
+    }
+
+    #[test]
     fn walking_samples_climb_close_stairs_without_reducing_wall_clearance() {
         use lyracore_shared::vmap::{cast_ray, RayFlavor, TriClass, VmapTri};
         let from = (1200.0, 1200.0, 50.0);
@@ -1595,8 +1770,13 @@ fn wire_rounding_keeps_clearance_at_a_tight_corner() {
         let t = (1.125 - from.0) / (to.0 - from.0);
         !(0.0..=1.0).contains(&t) || from.1 + (to.1 - from.1) * t > 1.05
     };
-    let points =
-        fit_wire_path((0.0, 0.0, 0.0), &[(1.1, 1.1, 0.0), (3.0, 0.0, 0.0)], clear).unwrap();
+    let points = fit_wire_path(
+        (0.0, 0.0, 0.0),
+        &[(1.1, 1.1, 0.0), (3.0, 0.0, 0.0)],
+        false,
+        clear,
+    )
+    .unwrap();
     assert_eq!(points, vec![(1.0, 1.25, 0.0), (3.0, 0.0, 0.0)]);
     assert_eq!(
         lyracore_shared::movement_path::wire_points(&points),
@@ -1614,6 +1794,7 @@ fn wire_fitting_can_move_a_later_point_before_checking_its_predecessor() {
     let points = fit_wire_path(
         (0.0, 0.0, 0.0),
         &[(1.0, 0.0, 0.0), (2.1, 0.1, 0.0), (4.0, 0.0, 0.0)],
+        false,
         clear,
     )
     .unwrap();

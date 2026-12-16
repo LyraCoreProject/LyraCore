@@ -179,6 +179,12 @@ pub struct Spell {
 }
 
 impl Spell {
+    // SpellEntry::IsExplicitlySelectedUnitTarget uses EffectImplicitTargetA[0],
+    // before the importer resolves area and secondary selectors.
+    pub(crate) fn selects_unit(&self) -> bool {
+        matches!(self.first_unit_target, 6 | 21 | 25 | 35 | 45 | 53 | 57 | 61)
+    }
+
     pub(crate) fn blank(spell_id: u32, name: &str) -> Self {
         Self {
             name: name.to_string(),

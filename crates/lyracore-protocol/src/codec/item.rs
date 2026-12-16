@@ -725,7 +725,7 @@ pub fn build_buy_bank_slot_result(result: BuyBankSlotResult) -> SMSG_BUY_BANK_SL
     SMSG_BUY_BANK_SLOT_RESULT { result }
 }
 
-fn item_dynamic_flags(inst: &ItemInstanceView) -> u32 {
+pub fn item_dynamic_flags(inst: &ItemInstanceView) -> u32 {
     // vmangos ITEM_DYNFLAG_BINDED, _UNLOCKED and _WRAPPED.
     u32::from(inst.soulbound) | u32::from(inst.unlocked) << 2 | u32::from(inst.wrapped) << 3
 }

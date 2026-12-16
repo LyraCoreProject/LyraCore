@@ -87,7 +87,7 @@ fn send_fields(
             .is_some();
         if sees_unit && !super::is_world_porting(ctx, viewer) {
             if viewer == unit.guid
-                && super::quest::queue_fields(viewer, |fields| {
+                && super::owner::queue_fields(viewer, |fields| {
                     use codec::update_mask::idx;
                     if !maximum_only {
                         fields.set_u32(idx::UNIT_HEALTH, unit.health);

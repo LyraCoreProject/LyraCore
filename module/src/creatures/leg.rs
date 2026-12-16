@@ -344,6 +344,19 @@ impl ScriptedMove {
         facing: Option<f32>,
         options: u32,
     ) -> Result<(), String> {
+        // Encounter code can supply travel_ms calculated from a desired
+        // centre-to-centre speed. Only SQL MoveTo uses GetDistance.
+        self.start_with_radius(ctx, creature_guid, facing, options, 0.0)
+    }
+
+    pub(super) fn start_with_radius(
+        &self,
+        ctx: &ReducerContext,
+        creature_guid: u64,
+        facing: Option<f32>,
+        options: u32,
+        radius: f32,
+    ) -> Result<(), String> {
         use lyracore_shared::movement_path;
         let (x, y, z) = self.to;
         let Some(PointMover { mover, speed, flat }) =
@@ -365,7 +378,9 @@ impl ScriptedMove {
             return Ok(());
         }
         let from = (mover.x, mover.y, mover.z);
-        let distance = movement_path::distance(from, self.to);
+        // ScriptCommand_MoveTo derives speed from the distance to the
+        // surface, but MoveSpline times the entire centre path.
+        let distance = (movement_path::distance(from, self.to) - radius).max(0.0);
         let route = (self.pathfinding && flat > f32::EPSILON)
             .then(|| route_to(ctx, &mover, self.to, options))
             .flatten();
@@ -500,7 +515,7 @@ pub(super) fn scripted_duration_ms(
     mut from: (f32, f32, f32),
     points: &[(f32, f32, f32)],
 ) -> u32 {
-    let velocity = if travel_ms == 0 || distance <= f32::EPSILON {
+    let velocity = if travel_ms == 0 || distance <= 0.0 {
         speed
     } else {
         distance / (travel_ms as f32 * 0.001)
@@ -564,7 +579,7 @@ pub(super) fn route_to(
     // A navigation query is capped at the length of one normal walking leg.
     // Continue at the last vertex while the route advances toward the goal.
     loop {
-        let route = crate::nav::route_path(ctx, mover.map_id, mover.instance_id, start, to, 0.0);
+        let route = crate::nav::scripted_path(ctx, mover.map_id, mover.instance_id, start, to);
         let Some(&last) = route.points.last() else {
             break;
         };
@@ -599,13 +614,22 @@ pub(super) fn route_to(
     if options & 0x08 != 0 {
         return Some(path);
     }
-    movement_path::wire_points(&path).or_else(|| {
-        if options & 0x40 != 0 {
-            None
-        } else {
-            Some(vec![path[0]])
+    // MoveSpline computes segment times before WriteLinearPath packs
+    // offsets. Still discard any vertices unsafe for the client.
+    let (&destination, intermediate) = path.split_last()?;
+    match movement_path::wire_points(&path) {
+        Some(wire)
+            if wire.len() == path.len()
+                && intermediate
+                    .iter()
+                    .all(|&p| movement_path::distance(destination, p).powi(2) >= 0.5) =>
+        {
+            Some(path)
         }
-    })
+        Some(wire) => Some(wire),
+        None if options & 0x40 != 0 => None,
+        None => Some(vec![path[0]]),
+    }
 }
 
 fn arrives(points: &[(f32, f32, f32)], to: (f32, f32, f32)) -> bool {
@@ -881,6 +905,11 @@ mod tests {
         assert_eq!(scripted_duration_ms(4_000, 7.0, 10.0, from, &route), 6_001);
         assert_eq!(scripted_duration_ms(0, 2.5, 10.0, from, &[to]), 4_001);
         assert_eq!(scripted_duration_ms(0, 2.5, 10.0, from, &route), 6_001);
+        // An eight-yard surface distance over four seconds moves the
+        // centre ten yards at two yards per second. Inside the radius,
+        // MonsterMoveWithSpeed uses the mover's speed.
+        assert_eq!(scripted_duration_ms(4_000, 7.0, 8.0, from, &[to]), 5_001);
+        assert_eq!(scripted_duration_ms(4_000, 2.5, 0.0, from, &[to]), 4_001);
         // Two 1.5 ms segments each contribute only one whole millisecond.
         assert_eq!(
             scripted_duration_ms(0, 1000.0, 3.0, from, &[(1.5, 0.0, 0.0), (3.0, 0.0, 0.0)]),

@@ -499,7 +499,7 @@ impl<'a> CtxWorld<'a> {
                     at.z,
                 );
             }
-            (future != at && self.line_of_sight(target, Some(at), future)).then_some(future)
+            (future != at && self.line_of_sight(target, Some(at), 0, future)).then_some(future)
         } else {
             None
         };
@@ -2015,14 +2015,14 @@ impl EngageSink for CtxWorld<'_> {
                     .is_some_and(|rank| rank >= 4)
             })
     }
-    fn line_of_sight(&self, looker: u64, eye: Option<Point>, at: Point) -> bool {
+    fn line_of_sight(&self, looker: u64, eye: Option<Point>, target: u64, at: Point) -> bool {
         crate::pass::unit(self.ctx, looker).is_none_or(|c| {
             let eye = eye.unwrap_or_else(|| self.point_of(&c));
-            crate::nav::has_los(
+            crate::nav::unit_los(
                 self.ctx,
-                c.map_id,
-                c.instance_id,
+                &c,
                 (eye.x, eye.y, eye.z),
+                target,
                 (at.x, at.y, at.z),
             )
         })
@@ -2986,7 +2986,9 @@ impl SpellListSink for CtxWorld<'_> {
             .game_world_entity()
             .guid()
             .find(target)
-            .is_some_and(|target| self.line_of_sight(caster, None, self.point_of(&target)))
+            .is_some_and(|target| {
+                self.line_of_sight(caster, None, target.guid, self.point_of(&target))
+            })
     }
     fn list_unit_has_aura(&self, guid: u64, spell_id: u32) -> bool {
         crate::spell::has_aura(self.ctx, guid, spell_id)
@@ -3870,7 +3872,7 @@ impl PursuitSink for CtxWorld<'_> {
                 && super::counts_toward_evade(
                     c,
                     || crate::spell::knock_back::in_flight(self.ctx, c.victim),
-                    || self.line_of_sight(c.guid, Some(c.at), c.victim_at),
+                    || self.line_of_sight(c.guid, Some(c.at), c.victim, c.victim_at),
                 ),
             flags,
         ) else {

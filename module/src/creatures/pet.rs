@@ -591,7 +591,7 @@ fn nearest_hostile_near(
                 }
             }
             if !super::pet_spell::can_attack(ctx, pet, owner, &target)
-                || !crate::nav::has_los(ctx, pet.map_id, pet.instance_id, at.point(), there.point())
+                || !crate::nav::unit_los(ctx, pet, at.point(), target.guid, there.point())
             {
                 continue;
             }
@@ -982,11 +982,11 @@ pub(crate) fn check_caster_pet(
     let pet = caster_pet(ctx, caster);
     if let Some(pet) = pet.as_ref().filter(|pet| !pet.dead) {
         let sees_caster = ignores_line_of_sight
-            || crate::nav::has_los(
+            || crate::nav::unit_los(
                 ctx,
-                caster.map_id,
-                caster.instance_id,
+                pet,
                 crate::world::position(ctx, pet).point(),
+                caster.guid,
                 crate::world::position(ctx, caster).point(),
             );
         return if sees_caster {

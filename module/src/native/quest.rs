@@ -1,3 +1,4 @@
+use super::owner::{collect_packets, queue_fields, Action, OwnerPackets};
 pub(crate) mod remote;
 use super::locale;
 use crate::actor::{ActionRefusal, ActionRefusalKind};
@@ -795,42 +796,11 @@ fn confirm_accept(ctx: &ReducerContext, guid: u64, quest: u32) -> Vec<Packet> {
         .collect()
 }
 
-// AddQuest refreshes objects before the source item. RewardQuest sends
-// receipts and the follow-up offer before queued player field updates.
-#[derive(Default)]
-struct QuestPackets {
-    player: u64,
-    reward: bool,
-    items: Vec<Packet>,
-    fields: codec::update_mask::UpdateMaskValues,
-    sheet_before: Option<codec::SheetStatsValues>,
-}
-
-impl QuestPackets {
-    fn values(&mut self, ctx: &ReducerContext) -> Option<Packet> {
-        // GiveLevel reapplies passives after writing base stats. Compare
-        // against the original visible sheet, as Object::_SetUpdateBits does.
-        if let Some(before) = self.sheet_before.take() {
-            if let Some(unit) = ctx.db.game_world_entity().guid().find(self.player) {
-                let after = super::view::sheet_stats(&unit);
-                for (index, value) in codec::sheet_change_fields(&before, &after, None).iter() {
-                    self.fields.set_u32(index, value);
-                }
-            }
-        }
-        if self.fields.is_empty() {
-            return None;
-        }
-        let (opcode, body) = codec::build_values_update_raw(self.player, &self.fields);
-        Some(Packet { opcode, body })
-    }
-}
-
 type ScriptLogFields = std::collections::BTreeMap<u64, codec::update_mask::UpdateMaskValues>;
 
 thread_local! {
     static SCRIPT_LOG_FIELDS: std::cell::RefCell<Option<ScriptLogFields>> = const { std::cell::RefCell::new(None) };
-    static QUEST_PACKETS: std::cell::RefCell<Option<QuestPackets>> = const { std::cell::RefCell::new(None) };
+
 }
 
 // Map::ScriptsProcess sends speech, emotes and credit immediately. Dirty
@@ -845,72 +815,6 @@ pub(crate) fn during_script<T>(ctx: &ReducerContext, run: impl FnOnce() -> T) ->
         send_log_fields(ctx, guid, &fields);
     }
     result
-}
-
-fn collect_packets<T>(player: u64, reward: bool, run: impl FnOnce() -> T) -> (T, QuestPackets) {
-    let previous = QUEST_PACKETS.replace(Some(QuestPackets {
-        player,
-        reward,
-        ..Default::default()
-    }));
-    let result = run();
-    (
-        result,
-        QUEST_PACKETS
-            .replace(previous)
-            .expect("active quest transaction"),
-    )
-}
-
-fn during_quest(guid: u64, add: impl FnOnce(&mut QuestPackets)) {
-    QUEST_PACKETS.with_borrow_mut(|open| {
-        if let Some(batch) = open.as_mut().filter(|batch| batch.player == guid) {
-            add(batch);
-        }
-    });
-}
-
-pub(super) fn queue_reward_sheet(old: &crate::WorldEntity, ammo: Option<u32>) -> bool {
-    let mut queued = false;
-    during_quest(old.guid, |batch| {
-        if batch.reward {
-            batch
-                .sheet_before
-                .get_or_insert_with(|| super::view::sheet_stats(old));
-            if let Some(entry) = ammo {
-                batch
-                    .fields
-                    .set_u32(codec::update_mask::idx::PLAYER_AMMO_ID, entry);
-            }
-            queued = true;
-        }
-    });
-    queued
-}
-
-pub(super) fn send_items(ctx: &ReducerContext, guid: u64, mut packets: Vec<Packet>) {
-    during_quest(guid, |batch| {
-        if !batch.reward {
-            batch.items.append(&mut packets);
-        }
-    });
-    if !packets.is_empty() {
-        super::send_packets_to_character(ctx, guid, packets);
-    }
-}
-
-// The player has one dirty field mask, including inventory GUIDs. Keep
-// CREATE, push receipts and the quest result ahead of that owner update.
-pub(super) fn queue_fields(
-    guid: u64,
-    write: impl FnOnce(&mut codec::update_mask::UpdateMaskValues),
-) -> bool {
-    let mut queued = false;
-    during_quest(guid, |batch| {
-        write(&mut batch.fields);
-        queued = true;
-    });
-    queued
 }
 
 pub(super) fn receive(
@@ -992,9 +896,9 @@ pub(super) fn receive(
                     .and_then(|_| accept_offered_quest(ctx, guid, giver, q.quest_id))
             };
             let (accepted, mut batch) = if crate::gameobject::is_gameobject_guid(giver) {
-                collect_packets(guid, false, accept)
+                collect_packets(guid, Action::Accept, accept)
             } else {
-                (accept(), QuestPackets::default())
+                (accept(), OwnerPackets::default())
             };
             match accepted {
                 Ok(()) => {
@@ -1042,7 +946,7 @@ pub(super) fn receive(
             if q.reward >= QUEST_REWARD_CHOICES_COUNT {
                 return Ok(());
             }
-            let (result, mut batch) = collect_packets(guid, true, || {
+            let (result, mut batch) = collect_packets(guid, Action::Reward, || {
                 choose_reward(
                     ctx,
                     connection,
@@ -1124,8 +1028,7 @@ fn refresh_states(ctx: &ReducerContext, guid: u64, quests: &[u32]) {
         }
     }
     if !changes.is_empty() {
-        let (opcode, body) = codec::build_values_update_raw(guid, &changes);
-        super::send_raw_to_character(ctx, guid, opcode, body);
+        send_log_fields(ctx, guid, &changes);
     }
 }
 
@@ -1268,6 +1171,19 @@ pub(crate) fn changed(
 }
 
 fn send_log_fields(ctx: &ReducerContext, guid: u64, fields: &codec::update_mask::UpdateMaskValues) {
+    // Event credit refreshes just the packed state word. It must wait for
+    // the same script boundary as a full log diff, even across nested relays.
+    let queued = SCRIPT_LOG_FIELDS.with_borrow_mut(|batch| {
+        let Some(batch) = batch else { return false };
+        let pending = batch.entry(guid).or_default();
+        for (field, value) in fields.iter() {
+            pending.set_u32(field, value);
+        }
+        true
+    });
+    if queued {
+        return;
+    }
     let (opcode, body) = codec::build_values_update_raw(guid, fields);
     super::send_raw_to_character(ctx, guid, opcode, body);
 }
@@ -1302,14 +1218,7 @@ fn send_log_changes(
             })
             .is_some();
         if !held {
-            let pending = SCRIPT_LOG_FIELDS.with_borrow_mut(|batch| {
-                batch
-                    .as_mut()
-                    .map(|fields| merge(fields.entry(guid).or_default()))
-            });
-            if pending.is_none() {
-                send_log_fields(ctx, guid, &changes);
-            }
+            send_log_fields(ctx, guid, &changes);
         }
     }
     let ids: Vec<_> = (0..idx::QUEST_LOG_SLOTS)

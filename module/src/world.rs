@@ -386,6 +386,10 @@ pub struct WorldEntity {
     pub mana_regen_channel: u32,
     #[default(None::<SheetDetails>)]
     pub sheet_details: Option<SheetDetails>,
+    // Unit starts with 1–2. Removing a weapon zeros those base values
+    // until another weapon supplies damage or a new Unit is constructed.
+    #[default(false)]
+    pub main_hand_base_cleared: bool,
 }
 
 impl WorldEntity {
@@ -482,6 +486,7 @@ impl WorldEntity {
             sheet_ranged_crit_pct: 0.0,
             mana_regen_channel: 0,
             sheet_details: None,
+            main_hand_base_cleared: false,
             sheet_track_resources: 0,
             sheet_block_pct: 0.0,
             sheet_dodge_pct: 0.0,

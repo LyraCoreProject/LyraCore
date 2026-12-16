@@ -64,7 +64,7 @@ fn slot(
             let write = |fields: &mut codec::update_mask::UpdateMaskValues| {
                 fields.set_u64(field, view.guid);
             };
-            if !super::quest::queue_fields(guid, write)
+            if !super::owner::queue_fields(guid, write)
                 && crate::pass::with_open(|pass| pass.object_owner_fields.get_mut(&guid).map(write))
                     .flatten()
                     .is_none()
@@ -159,7 +159,7 @@ pub(crate) fn spell_values(
 impl Drop for SpellValues<'_> {
     fn drop(&mut self) {
         for (owner, packet) in SPELL_VALUES.take().unwrap_or_default() {
-            super::quest::send_items(self.0, owner, vec![packet]);
+            super::owner::send_items(self.0, owner, vec![packet]);
         }
     }
 }
@@ -183,7 +183,7 @@ pub(crate) fn item_signed(ctx: &ReducerContext, item: &ItemInstance) {
         update(codec::build_values_update_raw(item.guid, &fields)),
         &mut packets,
     );
-    super::quest::send_items(ctx, item.owner_guid, packets);
+    super::owner::send_items(ctx, item.owner_guid, packets);
 }
 
 pub(crate) fn duration_changed(ctx: &ReducerContext, item: &ItemInstance, seconds: u32) {
@@ -459,12 +459,108 @@ pub(crate) fn before_move(
     })
 }
 
+// ItemHandler.cpp:157–223. A swap removes destination then source silently,
+// places the source first and finally handles the off-hand as a normal move.
+// Map::SendObjectUpdates publishes the resulting slots and sheet together.
+fn finish_equip(
+    ctx: &ReducerContext,
+    owner: u64,
+    source: u64,
+    mut batch: super::owner::OwnerPackets,
+) {
+    use codec::update_mask::{idx, UpdateMaskValues};
+    let Some((_, _, first)) = batch.moves.first() else {
+        if let Some(packet) = batch.values(ctx) {
+            super::send_packets_to_character(ctx, owner, [packet]);
+        }
+        return;
+    };
+    if let Some(now) = equipment_fields(ctx, owner) {
+        for (field, value) in now.changed_from(&first.fields).iter() {
+            batch.fields.set_u32(field, value);
+        }
+    }
+    batch.finish_sheet(ctx);
+    let mut public = UpdateMaskValues::new();
+    let mut bags = std::collections::BTreeMap::<u64, UpdateMaskValues>::new();
+    let mut slots = Vec::new();
+    for (old, new, _) in &batch.moves {
+        for address in [old.address(), new.address()] {
+            if !slots.contains(&address) {
+                slots.push(address);
+            }
+        }
+    }
+    for address in slots {
+        let before = batch
+            .moves
+            .iter()
+            .find(|(old, _, _)| old.address() == address)
+            .map(|(old, _, _)| super::view::item(ctx, old))
+            .unwrap_or_default();
+        let after = item_in_slot(ctx, owner, address)
+            .map(|row| super::view::item(ctx, &row))
+            .unwrap_or_default();
+        if let Some((slot, position)) = address.container() {
+            if let Some(bag) = item_in_slot(ctx, owner, slot) {
+                bags.entry(bag.guid).or_default().set_u64(
+                    idx::CONTAINER_FIELD_SLOT_1 + u16::from(position) * 2,
+                    after.guid,
+                );
+            }
+        } else if let Some(field) = codec::inventory_field(address.slot) {
+            batch.fields.set_u64(field, after.guid);
+            if let Some(changes) = codec::visible_item_changes(address.slot, &before, &after) {
+                for (index, value) in changes.iter() {
+                    public.set_u32(index, value);
+                    batch.fields.set_u32(index, value);
+                }
+            }
+        }
+    }
+    let mut packets = Vec::new();
+    let mut updates = codec::UpdateObject::default().values(owner, &batch.fields);
+    let mut placements: Vec<_> = batch.moves.iter().collect();
+    let swap = placements.len() >= 2
+        && placements[1].1.guid == source
+        && placements[0].0.address() == placements[1].1.address();
+    if swap {
+        placements.swap(0, 1);
+    }
+    for (index, (_, row, _)) in placements.into_iter().enumerate() {
+        let view = super::view::item(ctx, row);
+        if !swap || index >= 2 {
+            create_detached_item(view.clone(), &mut packets);
+        }
+        create_item(&view, &mut packets);
+    }
+    // Dirty objects are traversed in reverse order of first removal.
+    for (old, row, _) in batch.moves.iter().rev() {
+        let view = super::view::item(ctx, row);
+        let mut fields = UpdateMaskValues::new();
+        fields.set_u64(idx::ITEM_CONTAINED, view.contained_guid.unwrap_or(owner));
+        if old.soulbound != row.soulbound {
+            fields.set_u32(idx::ITEM_FLAGS, codec::item_dynamic_flags(&view));
+        }
+        updates.push_values(row.guid, &fields);
+    }
+    for (guid, fields) in bags {
+        updates.push_values(guid, &fields);
+    }
+    packets.push(updates.packet());
+    super::send_packets_to_character(ctx, owner, packets);
+    if !public.is_empty() {
+        let (opcode, body) = codec::build_values_update_raw(owner, &public);
+        super::visibility::broadcast(ctx, owner, opcode, body, true);
+    }
+}
+
 pub(crate) fn item_changed(
     ctx: &ReducerContext,
     previous: Option<&ItemInstance>,
     current: Option<&ItemInstance>,
     push: Option<ItemPush>,
-    before: Option<EquipmentBefore>,
+    mut before: Option<EquipmentBefore>,
     merged: &[u64],
 ) {
     if ctx.db.game_native_player().count() == 0 {
@@ -497,6 +593,11 @@ pub(crate) fn item_changed(
     if !super::has_world_session(ctx, row.owner_guid) {
         relay_loading_equipment(ctx, row.owner_guid, previous, current);
         return;
+    }
+    if let (Some(old), Some(new)) = (previous, current) {
+        if before.is_some() && super::owner::queue_move(old, new, &mut before) {
+            return;
+        }
     }
     let destroy_merged = |packets: &mut Vec<Packet>| {
         for &guid in merged {
@@ -628,7 +729,7 @@ pub(crate) fn item_changed(
     } else if affects_resistances {
         armor_and_resistances(ctx, row.owner_guid, &mut packets);
     }
-    super::quest::send_items(ctx, row.owner_guid, packets);
+    super::owner::send_items(ctx, row.owner_guid, packets);
 }
 
 /// The item-use refusals vmangos answers with SMSG_CAST_RESULT: the spell and its failure code.
@@ -1056,7 +1157,12 @@ pub(super) fn receive(
                 slots[1].ok_or(ItemRefusal::WrongSlot)?,
             ),
             ClientOpcodeMessage::CMSG_AUTOEQUIP_ITEM(_) => {
-                crate::items::auto_equip(ctx, guid, source, &mut displaced)?;
+                let (result, batch) =
+                    super::owner::collect_packets(guid, super::owner::Action::Equip, || {
+                        crate::items::auto_equip(ctx, guid, source, &mut displaced)
+                    });
+                result?;
+                finish_equip(ctx, guid, item_guids[0], batch);
                 if ctx
                     .db
                     .game_item_instance()

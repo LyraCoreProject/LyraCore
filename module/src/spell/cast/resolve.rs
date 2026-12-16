@@ -5895,11 +5895,11 @@ fn check_targeted_los(
     if (caster.map_id, caster.instance_id) != (target.map_id, target.instance_id) {
         return Ok(());
     }
-    if !crate::nav::has_los(
+    if !crate::nav::unit_los(
         ctx,
-        caster.map_id,
-        caster.instance_id,
+        caster,
         crate::world::position(ctx, caster).point(),
+        target.guid,
         crate::world::position(ctx, &target).point(),
     ) {
         return Err(CastGateRefusal::new(
@@ -6027,7 +6027,7 @@ fn check_ground_point_los(
 ) -> Result<(), CastGateRefusal> {
     let point = ground_point(dest)?;
     let caster_at = crate::world::position(ctx, caster).point();
-    if !crate::nav::has_los(ctx, caster.map_id, caster.instance_id, caster_at, point) {
+    if !crate::nav::unit_los(ctx, caster, caster_at, 0, point) {
         return Err(CastGateRefusal::new(
             CastRefusalKind::NoLineOfSight,
             CastRefusalReason::NoLineOfSight,
