@@ -99,3 +99,61 @@ sample	quest	original_action	action	including_login	geometry	observation
 3	7928	M	M	M	-	Additional level-up VALUES include 154 at 20 then 21 and resistance modifiers at zero.
 3	995	M	M	M	bb3105c9	Matched navigation. First 221 flags 0 vs Core 256. Next leg ends at Z 69.515 in 301 ms vs 92.271 in 2296 ms. Last leg starts about 4.4 s late.
 3	1395	M	P	P	-	Source item 6091 created at 3600 seconds, 490 mapped by item identity, consumed at hand-in. Countdown differs by first tick phase.
+1	8235	M	P	P	-	
+1	5236	M	P	P	-	
+1	1126	M	M	M	-	Both refs rage 1000 then 980 during death, absent on Core. Opening HP and skill already differ. Check hostile setup age before attribution.
+1	3824	M	M	M	-	Opening state and death-phase rage or combat flag updates differ. Pre-login combat setup under review.
+1	4642	M	M	M	-	Different rolled XP and health. Both references send rage changes during death and Core does not. Opening already diverges.
+1	7731	M	M	M	-	Both references show earlier combat, player health and rage updates. Different opening skill and aura values on Core.
+1	6024	M	M	M	-	Opening health, aura and skill differences precede nonmatching health and rage updates on the kill.
+1	245	M	U	U	-	Different participant motion and combat flags across branches. Reward verified.
+1	7828	M	U	U	-	Different combat branches and opening creature population. Receipt matches.
+1	5535	M	U	U	-	Different cast, combat and participant movement branches. Receipt matches.
+1	2980	M	U	U	-	Different opening rolls and participant motion, multiple combat branches. Receipt matches.
+1	498	M	P	P	-	Both 588 packets agree on caster, spell, effect and target identity after decoding.
+1	957	M	P	P	-	
+1	8930	M	P	P	-	
+1	938	M	M	M	-	Both references have 397 then 781 at complete. Core has only 397. Absolute quest deadline differs by clock origin.
+1	6002	M	U	U	bb3105c9	Unbound movement and cast destination. Receipt and item state match.
+1	6085	M	M	M	-	Diverging opening health and auras. Extra speech and spell updates during tame.
+1	8635	M	P	P	-	
+1	8682	M	P	P	-	
+1	5656	M	P	P	-	
+1	8679	M	P	P	-	
+1	483	M	P	P	-	Four 588 packets agree on caster, spell, effect and target identity after decoding.
+1	3449	M	P	P	-	Four 588 packets agree on caster, spell, effect and target identity after decoding.
+1	3741	M	P	P	-	The 588 body matches both references after decoding.
+1	3761	M	U	U	-	Item 11018 rolls 3 on both references vs 1 on Core, legal range 1 through 4. The smaller pickup consumes the entire stack. Starting state still differs.
+1	4681	M	P	P	-	The 588 body matches both references after decoding.
+1	637	M	P	P	-	
+1	123	M	P	P	-	
+2	182	M	U	U	-	Participant movement and combat lifetimes differ. The original pad has no terrain.
+2	8981	M	M	M	-	Giver NPC flags 1 on both references vs 3. Three total 490 messages on Core vs four in each reference, including the source timer. Reward receipt matches.
+2	580	M	P	P	-	One decoded 588 and five raw 291 records match, including spell, target and index sequence.
+2	950	M	M	M	-	Extra sound 632 and missing speech. Reaction timing may depend on AI phase. Standing differs by one.
+2	8513	M	P	P	-	
+2	4117	M	P	P	-	
+2	2781	M	M	M	-	Core changes health, cap and rage during complete, absent on both references. Opening differs before the kill.
+2	1795	M	U	U	bb3105c9	Object discovery and unbound movement differ. Both rewards match.
+2	5662	M	P	P	-	
+2	4145	M	U	U	-	Participant motion varies, along with kill damage. No terrain on the original pad.
+2	5646	M	P	P	-	
+2	336	M	U	U	-	The only decoded difference is a movement spline ID. The motion role and timing require a supported pad.
+2	9132	M	P	P	-	
+2	4483	M	P	M	-	Target object 160845 opening field 19 differs, 0 on both references vs 1 on Core. Reward now completes.
+2	4904	M	M	M	bb3105c9	Core emits 406, no bandits at the first expected ambush, and no reward. Matched navigation, collision coverage unverified.
+2	287	M	U	U	bb3105c9	Extra casts and attacks during combat. Opening rolls differ.
+2	5092	M	U	U	-	Combat, spell effects and participant movement diverge on a pad without terrain.
+2	2161	M	P	P	-	
+2	4224	M	P	P	-	
+2	5630	M	P	P	-	
+2	372	M	U	U	-	Missing speech and extra engagement or movement. Different combat branches on the original unsupported pad.
+2	3421	M	P	P	-	
+2	627	M	P	M	-	Opening object 2653 field 19 is 0 vs 1. Raw effect and reputation list match. Standing 16 vs 17 on a fractional gain.
+2	5631	M	P	P	-	
+2	8900	M	P	P	-	
+2	1688	M	U	U	-	Different player combat flag lifetime and branch. Gold roll alone does not decide this case.
+2	1086	M	U	U	bb3105c9	Motion and starting aura differences. Attribution requires matching terrain and actor timing.
+2	1370	M	P	P	-	One decoded effect log agrees with both references.
+2	424	M	M	M	-	Core changes health, cap and rage at complete. Opening health and combat state already differ.
+2	6101	M	M	M	-	Opening attack time 2300 vs 2090 and defense skill 1 vs 2. Extra movement and speech during tame.
