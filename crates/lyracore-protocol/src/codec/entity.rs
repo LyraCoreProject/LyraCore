@@ -130,6 +130,8 @@ pub struct PowerPoolView {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct CreateSpline {
+    /// Taxi flights have a fixed flying run mode. Other units use their live leg.
+    pub leg: Option<super::movement::CreaturePathMode>,
     pub nodes: Vec<Vector3d>,
     pub time_passed_ms: u32,
     pub duration_ms: u32,
@@ -149,6 +151,10 @@ fn create_spline(entity: &EntityView) -> Result<Option<SplineBlock>> {
     };
     anyhow::ensure!(
         spline.nodes.len() >= 4
+            && spline
+                .leg
+                .and_then(|leg| leg.facing)
+                .is_none_or(f32::is_finite)
             && spline.duration_ms > 0
             && spline.time_passed_ms < spline.duration_ms
             && spline
@@ -164,6 +170,7 @@ fn create_spline(entity: &EntityView) -> Result<Option<SplineBlock>> {
         }
     }
     Ok(Some(SplineBlock {
+        leg: spline.leg,
         time_passed_ms: spline.time_passed_ms,
         duration_ms: spline.duration_ms,
         id: spline.id,

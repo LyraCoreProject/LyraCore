@@ -439,6 +439,7 @@ pub fn build_ground_path_raw(
     )
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CreaturePathMode {
     pub run: bool,
     pub flying: bool,

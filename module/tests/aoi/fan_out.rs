@@ -740,15 +740,12 @@ fn the_loot_tag_party_sees_the_tap_and_the_victim_gets_no_attack_start() {
     let tagged = scene.regrant(wolf, false);
     for name in NAMES {
         let replays: &[Delivery] = if name == "Tagger" {
-            &[CREATED, Delivery::Packet(SMSG_MONSTER_MOVE)]
+            &[CREATED]
         } else {
-            &[
-                CREATED,
-                Delivery::Packet(SMSG_ATTACKSTART),
-                Delivery::Packet(SMSG_MONSTER_MOVE),
-            ]
+            &[CREATED, Delivery::Packet(SMSG_ATTACKSTART)]
         };
         tagged.assert_sequence(name, replays);
+        assert!(tagged.create(name).movement.contains_key("spline_id"));
         assert_eq!(tagged.create(name).kind, CREATE_OBJECT, "a known creature");
         let flags = tagged.create(name).field(idx::UNIT_DYNAMIC_FLAGS);
         assert_eq!(
