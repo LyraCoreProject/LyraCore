@@ -342,16 +342,8 @@ fn a_creature_standing_on_its_authored_hold_point_turns_to_its_victim() {
     EngageSink::engage(&mut scenario, CREATURE, TARGET, Pull::Noticed);
     fire(&mut scenario, false);
 
-    let effects = scenario.effects();
-    assert_eq!(
-        effects
-            .iter()
-            .map(|effect| (effect.dur_ms, effect.facing))
-            .collect::<Vec<_>>(),
-        [(0, true)],
-        "a creature arriving at its hold point faces its target"
-    );
-    assert!((effects[0].facing_angle + std::f32::consts::FRAC_PI_2).abs() < 0.01);
+    assert!(scenario.effects().is_empty(), "SetInFront sends no spline");
+    assert!((scenario.at(CREATURE).orientation + std::f32::consts::FRAC_PI_2).abs() < 0.01);
     assert_eq!(
         scenario.at(CREATURE).at,
         point(20.0, 10.0),

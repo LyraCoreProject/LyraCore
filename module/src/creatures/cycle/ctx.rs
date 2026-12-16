@@ -3709,7 +3709,7 @@ impl PursuitSink for CtxWorld<'_> {
             .filter(|row| row.target_guid == c.victim && row.chase_sample != sample)
         {
             row.chase_sample = sample;
-            key.attacker_guid().update(row);
+            crate::MeleeAttack::update(self.ctx, row);
             self.combat_rows.forget();
         }
     }
