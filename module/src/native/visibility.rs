@@ -1023,12 +1023,18 @@ fn send_update(ctx: &ReducerContext, old: &WorldEntity, new: &WorldEntity, updat
             }
             // Object hit logs, interruptions and animations precede the map's VALUES flush.
             let queued = crate::pass::with_open(|pass| {
+                if let Some(index) = pass.object_health.iter().position(|hit| hit.0 == new.guid) {
+                    if new.dead {
+                        pass.object_health.remove(index);
+                        return false;
+                    }
+                    return true;
+                }
                 if pass.object_hit_depth == 0 || new.dead {
                     return false;
                 }
-                if !pass.object_health.contains(&new.guid) {
-                    pass.object_health.push(new.guid);
-                }
+                pass.object_health
+                    .push((new.guid, old.health, old.max_health));
                 true
             });
             if queued != Some(true) {

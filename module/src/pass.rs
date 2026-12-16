@@ -16,7 +16,8 @@ pub(crate) struct Pass {
     pub(crate) following_pets: Vec<u64>,
     pub(crate) object_casts: Option<Vec<crate::gameobject::casting::GameObjectCast>>,
     pub(crate) object_hit_depth: usize,
-    pub(crate) object_health: Vec<u64>,
+    // First health and maximum before an object hit, in hit order.
+    pub(crate) object_health: Vec<(u64, u32, u32)>,
     pub(crate) object_owner_fields:
         std::collections::BTreeMap<u64, lyracore_protocol::codec::update_mask::UpdateMaskValues>,
     pub(crate) depleted_chests: Vec<u64>,
@@ -128,9 +129,19 @@ pub(crate) fn run<T>(ctx: &ReducerContext, body: impl FnOnce() -> T) -> T {
             crate::gameobject::finish_depleted_chest(ctx, guid);
         }
         crate::native::object::flush_activations(ctx, activations, object_owner_fields);
-        for guid in health {
+        for (guid, initial, maximum) in health {
             if let Some(unit) = ctx.db.game_world_entity().guid().find(guid) {
-                crate::native::health::send(ctx, &unit);
+                // Map::SendObjectUpdates ends this pass. Only a heal within it
+                // can cancel the damage field. SetHealth still forces the maximum.
+                if unit.is_player()
+                    && initial == maximum
+                    && unit.health == initial
+                    && unit.max_health == maximum
+                {
+                    crate::native::health::send_maximum(ctx, &unit);
+                } else {
+                    crate::native::health::send(ctx, &unit);
+                }
             }
         }
     }
