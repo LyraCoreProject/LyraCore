@@ -185,21 +185,26 @@ fn aggro_pass(ctx: &ReducerContext) {
     let melee = ctx.db.game_melee_attack();
     let entities = ctx.db.game_world_entity();
 
-    let mut new_aggro: Vec<(u64, u64)> = Vec::new();
+    // Retaliation is decided against the same snapshot for every attacker.
+    // Index the rows already scanned instead of seeking once per fired hand.
+    let mut engaged = std::collections::HashSet::new();
+    let mut candidates = Vec::new();
     for atk in melee.iter() {
-        // Retaliation requires a fired attack, from either hand; entering attack stance is none.
-        let is_ranged = atk.ranged_spell_id != 0;
+        engaged.insert(atk.attacker_guid);
+        let ranged = atk.ranged_spell_id != 0;
         let fired = atk.last_swing_ms != 0 || atk.last_offhand_swing_ms != 0;
-        if (!is_ranged && !fired)
-            || melee.attacker_guid().find(atk.target_guid).is_some()
-            || new_aggro.iter().any(|(c, _)| *c == atk.target_guid)
-        {
+        if (ranged || fired) && super::swing_clock::is_character(atk.attacker_guid) {
+            candidates.push((atk.attacker_guid, atk.target_guid, ranged, fired));
+        }
+    }
+    let mut new_aggro = Vec::new();
+    for (source, victim, is_ranged, fired) in candidates {
+        if engaged.contains(&victim) {
             continue;
         }
-        let (Some(attacker), Some(target)) = (
-            entities.guid().find(atk.attacker_guid),
-            entities.guid().find(atk.target_guid),
-        ) else {
+        let (Some(attacker), Some(target)) =
+            (entities.guid().find(source), entities.guid().find(victim))
+        else {
             continue;
         };
         if attacker.is_player()
@@ -209,6 +214,7 @@ fn aggro_pass(ctx: &ReducerContext) {
                 && target.unit_flags & lyracore_shared::constants::unit_flags::IN_COMBAT != 0)
                 || (fired && within_moving_reach(ctx, &attacker, &target)))
         {
+            engaged.insert(target.guid);
             new_aggro.push((target.guid, attacker.guid));
         }
     }
@@ -707,7 +713,7 @@ fn schedule_swing_check(
     realm_ms: u64,
 ) {
     let melee = ctx.db.game_melee_attack();
-    let Some(mut atk) = melee.attacker_guid().find(attacker_guid) else {
+    let Some(atk) = melee.attacker_guid().find(attacker_guid) else {
         return;
     };
     let hands = if has_extra_attacks(ctx, attacker_guid) {
@@ -733,8 +739,7 @@ fn schedule_swing_check(
     if wait_ms == 0 {
         return;
     }
-    atk.swing_check_ms = realm_ms.saturating_add(u64::from(wait_ms));
-    crate::MeleeAttack::update(ctx, atk);
+    atk.schedule_check(ctx, realm_ms.saturating_add(u64::from(wait_ms)));
 }
 
 /// What an attack's next swing check waits on, read when the check is stamped.

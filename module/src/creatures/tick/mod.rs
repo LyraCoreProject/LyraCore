@@ -119,9 +119,20 @@ impl CreatureSpline {
         ctx.db.game_creature_spline().guid().update(self);
     }
 
+    #[cfg(feature = "debug_reducers")]
     pub(crate) fn replace(self, ctx: &ReducerContext) {
+        let replacing = ctx
+            .db
+            .game_creature_spline()
+            .guid()
+            .find(self.guid)
+            .is_some();
+        self.store(ctx, replacing);
+    }
+
+    pub(super) fn store(self, ctx: &ReducerContext, replacing: bool) {
         let table = ctx.db.game_creature_spline();
-        let row = if table.guid().find(self.guid).is_some() {
+        let row = if replacing {
             table.guid().update(self)
         } else {
             table.insert(self)
