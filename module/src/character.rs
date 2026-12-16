@@ -906,13 +906,17 @@ fn world_entry_entity(
     entity
 }
 
-/// Returns whether this login qualifies for the opening cinematic.
+pub(crate) struct LoginState {
+    pub opening: bool,
+    pub loaded_durations: Vec<(u64, u32)>,
+}
+
 pub(crate) fn apply_player_login(
     ctx: &ReducerContext,
     account: &crate::Account,
     character_guid: u64,
     entry: WorldEntry,
-) -> Result<bool, String> {
+) -> Result<LoginState, String> {
     let chars = ctx.db.game_character();
     let mut character = chars
         .guid()
@@ -958,7 +962,8 @@ pub(crate) fn apply_player_login(
         entry.offline_since(character.last_logout_micros)
     };
     crate::items::temporary_enchantment::restore_on_entry(ctx, character_guid, offline_since);
-    items_changed |= crate::items::lifetime::resume(ctx, character_guid);
+    let (expired, loaded_durations) = crate::items::lifetime::resume(ctx, character_guid);
+    items_changed |= expired;
     if items_changed {
         character = crate::helpers::character_by_guid(ctx, character_guid).unwrap_or(character);
     }
@@ -1122,7 +1127,10 @@ pub(crate) fn apply_player_login(
         crate::pvp::landed(ctx, character_guid);
     }
     crate::hooks::fire_on_login(ctx, &crate::hooks::LoginPayload { character_guid });
-    Ok(opening)
+    Ok(LoginState {
+        opening,
+        loaded_durations,
+    })
 }
 
 /// HandlePlayerLogin continues the taxi before LoadPet. Native login calls this

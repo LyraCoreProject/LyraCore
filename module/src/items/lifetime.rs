@@ -177,7 +177,8 @@ fn destroy(ctx: &ReducerContext, item: &ItemInstance) {
 
 /// Older saves only have creation time. For a play-only item the first known budget is
 /// the template duration. For a real-time item its age is already known.
-pub(crate) fn resume(ctx: &ReducerContext, owner: u64) -> bool {
+pub(crate) fn resume(ctx: &ReducerContext, owner: u64) -> (bool, Vec<(u64, u32)>) {
+    let mut loaded = Vec::new();
     let now = crate::time::now(ctx).to_micros_since_unix_epoch();
     let mut removed = false;
     for item in ctx
@@ -204,6 +205,20 @@ pub(crate) fn resume(ctx: &ReducerContext, owner: u64) -> bool {
             measured_at: item.created_at.to_micros_since_unix_epoch(),
             paused: true,
         });
+        // Player::_LoadInventory registers durations before UpdateItemDuration
+        // charges offline time. CharacterHandler loads rows by bag GUID and slot.
+        let seconds = row.seconds(now);
+        if seconds != 0 {
+            let position = item
+                .address()
+                .container()
+                .map_or((0, item.slot), |(slot, pos)| {
+                    let bag =
+                        crate::items::item_in_slot(ctx, owner, slot).map_or(0, |bag| bag.guid);
+                    (bag, pos)
+                });
+            loaded.push((position, (item.guid, seconds)));
+        }
         row.remaining_micros = row.remaining(now, template.item_flags);
         if row.remaining_micros == 0 {
             destroy(ctx, &item);
@@ -214,7 +229,8 @@ pub(crate) fn resume(ctx: &ReducerContext, owner: u64) -> bool {
             save(ctx, row);
         }
     }
-    removed
+    loaded.sort_unstable_by_key(|&(position, _)| position);
+    (removed, loaded.into_iter().map(|(_, item)| item).collect())
 }
 
 #[reducer]

@@ -259,7 +259,7 @@ fn send_login_sequence(
     entity: &codec::EntityView,
     entry: crate::character::WorldEntry,
     redirect: bool,
-    cinematic: Option<u32>,
+    loaded_durations: &[(u64, u32)],
 ) -> Result<(), String> {
     let account_id = character.account_id;
     let guid = entity.guid;
@@ -291,8 +291,15 @@ fn send_login_sequence(
         messages.push(super::reputation::reaction_message(ranks));
     }
     for mut message in messages {
-        if redirect && matches!(message, ServerOpcodeMessage::SMSG_LOGIN_VERIFY_WORLD(_)) {
-            continue;
+        if matches!(message, ServerOpcodeMessage::SMSG_LOGIN_VERIFY_WORLD(_)) {
+            // AddItemDurations sends during inventory load, after proficiency
+            // grants. SendItemDurations repeats surviving timers after map entry.
+            for &(item, seconds) in loaded_durations {
+                super::send(ctx, connection_id, duration_message(item, seconds), false)?;
+            }
+            if redirect {
+                continue;
+            }
         }
         if let ServerOpcodeMessage::SMSG_INITIAL_SPELLS(book) = &mut message {
             book.cooldowns = super::book::cooldowns(ctx, guid);
@@ -314,10 +321,6 @@ fn send_login_sequence(
             super::guild::presence(ctx, guid, Some(connection_id));
             super::death::login_delay(ctx, connection_id, guid);
         }
-    }
-    if let Some(sequence) = cinematic {
-        let (opcode, body) = codec::build_trigger_cinematic(sequence);
-        super::send_raw(ctx, connection_id, opcode, body, false);
     }
     Ok(())
 }
@@ -465,7 +468,7 @@ pub(super) fn enter_character(
     if let Some(previous) = ctx.db.game_native_player().account_id().find(account_id) {
         super::disconnect(ctx, previous.connection_id);
     }
-    let opening = crate::character::apply_player_login(ctx, &account, guid, entry)?;
+    let login = crate::character::apply_player_login(ctx, &account, guid, entry)?;
     if redirect {
         crate::pvp::landed(ctx, guid);
     }
@@ -473,7 +476,8 @@ pub(super) fn enter_character(
     crate::aoi::enter_viewer(ctx, guid)?;
     // HandlePlayerLogin starts the cinematic before Map::Add. Unit::AddToWorld
     // notifies nearby AI immediately, but IsTargetableBy excludes viewers.
-    let cinematic = opening
+    let cinematic = login
+        .opening
         .then_some(character.race)
         .filter(|_| !settings(ctx).skip_cinematics)
         .and_then(codec::opening_cinematic);
@@ -496,8 +500,12 @@ pub(super) fn enter_character(
         &entity,
         entry,
         redirect,
-        cinematic,
+        &login.loaded_durations,
     )?;
+    if let Some(sequence) = cinematic {
+        let (opcode, body) = codec::build_trigger_cinematic(sequence);
+        super::send_raw(ctx, connection.connection_id, opcode, body, false);
+    }
     // A ghost may have crossed maps on release. Use the corpse's map on login.
     let release_timer = live.dead
         && crate::corpse::resurrectable_corpse_map(ctx, guid).map_or_else(
@@ -762,14 +770,15 @@ fn replay_features(
 }
 
 pub(super) fn item_time_update(ctx: &ReducerContext, guid: u64) -> Option<ServerOpcodeMessage> {
+    crate::items::lifetime::seconds(ctx, guid).map(|duration| duration_message(guid, duration))
+}
+
+fn duration_message(guid: u64, duration: u32) -> ServerOpcodeMessage {
     use lyracore_protocol::messages::{vanilla::SMSG_ITEM_TIME_UPDATE, Guid};
-    let duration = crate::items::lifetime::seconds(ctx, guid)?;
-    Some(ServerOpcodeMessage::SMSG_ITEM_TIME_UPDATE(Box::new(
-        SMSG_ITEM_TIME_UPDATE {
-            guid: Guid::new(guid),
-            duration,
-        },
-    )))
+    ServerOpcodeMessage::SMSG_ITEM_TIME_UPDATE(Box::new(SMSG_ITEM_TIME_UPDATE {
+        guid: Guid::new(guid),
+        duration,
+    }))
 }
 
 fn replay_item_details(
@@ -797,10 +806,29 @@ fn replay_item_details(
             false,
         )?;
     }
+    let mut timers: Vec<_> = items
+        .iter()
+        .filter(|item| item.duration_secs != 0)
+        .collect();
+    timers.sort_unstable_by_key(|item| {
+        let address = lyracore_shared::item::ItemSlot {
+            slot: item.slot,
+            bank_position: item.bank_position,
+        };
+        (
+            item.contained_guid.unwrap_or(0),
+            address.container().map_or(item.slot, |(_, pos)| pos),
+        )
+    });
+    for item in timers {
+        super::send(
+            ctx,
+            connection_id,
+            duration_message(item.guid, item.duration_secs),
+            false,
+        )?;
+    }
     for item in items {
-        if let Some(message) = item_time_update(ctx, item.guid) {
-            super::send(ctx, connection_id, message, false)?;
-        }
         let address = lyracore_shared::item::ItemSlot {
             slot: item.slot,
             bank_position: item.bank_position,
