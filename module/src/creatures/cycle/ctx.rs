@@ -328,21 +328,23 @@ pub(crate) fn recheck_chases(ctx: &ReducerContext, now_ms: u32, mut chasers: Vec
     chasers.sort_unstable();
     chasers.dedup();
     crate::nav::with_cell_cache(|| {
-        for (instance, guid) in chasers {
-            let Some(row) = ctx.db.game_melee_attack().attacker_guid().find(guid) else {
-                continue;
-            };
-            if row.chase_sample.is_some_and(|s| !s.due(now_ms)) {
-                continue;
+        eventai::with_definition_cache(|| {
+            for (instance, guid) in chasers {
+                let Some(row) = ctx.db.game_melee_attack().attacker_guid().find(guid) else {
+                    continue;
+                };
+                if row.chase_sample.is_some_and(|s| !s.due(now_ms)) {
+                    continue;
+                }
+                let Some(mut c) = world.pursuit(&TickScope::Only(instance), guid, row.target_guid)
+                else {
+                    continue;
+                };
+                c.chase_sample = row.chase_sample;
+                c.chase_failed = row.chase_failed || row.unreachable_since_ms != 0;
+                super::chase_one(&mut world, now_ms, c);
             }
-            let Some(mut c) = world.pursuit(&TickScope::Only(instance), guid, row.target_guid)
-            else {
-                continue;
-            };
-            c.chase_sample = row.chase_sample;
-            c.chase_failed = row.chase_failed || row.unreachable_since_ms != 0;
-            super::chase_one(&mut world, now_ms, c);
-        }
+        })
     });
 }
 
@@ -420,7 +422,7 @@ impl<'a> CtxWorld<'a> {
         {
             return None;
         }
-        let victim = self.ctx.db.game_world_entity().guid().find(target)?;
+        let victim = crate::pass::unit(self.ctx, target)?;
         if victim.dead {
             return None;
         }
@@ -1510,7 +1512,7 @@ impl IdleSink for CtxWorld<'_> {
         if left == 0 {
             return None;
         }
-        let c = self.ctx.db.game_world_entity().guid().find(guid)?;
+        let c = crate::pass::unit(self.ctx, guid)?;
         if c.movement_flags & lyracore_shared::movement_flags::ON_TRANSPORT != 0 {
             return Some(vec![(to.x, to.y, to.z)]);
         }
@@ -1525,11 +1527,9 @@ impl IdleSink for CtxWorld<'_> {
         );
         self.chase_expansions
             .set(left.saturating_sub(path.step.expansions));
-        let mut prev = (from.x, from.y);
+        let mask = crate::creatures::habitat::of(self.ctx, &c);
         if let Some(blocked) = path.points.iter().position(|&(x, y, _)| {
-            let step = crate::creatures::habitat::step(self.ctx, &c, prev, (x, y));
-            prev = (x, y);
-            step != prev
+            !crate::creatures::habitat::accessible(self.ctx, c.map_id, mask, x, y, None)
         }) {
             path.points.truncate(blocked);
         }
@@ -1578,6 +1578,26 @@ impl IdleSink for CtxWorld<'_> {
             e.wp_target = waypoint_id;
             e.update(self.ctx);
         }
+    }
+    fn wander_between_senses(&self, guid: u64) -> bool {
+        use crate::aoi::{game_aoi_grant, WORLD_ENTITY};
+        use crate::creatures::patrol::game_creature_patrol;
+        // Keep the initial spawn delay even before the first viewer arrives.
+        // Only observed walks need the short pause between successive steps.
+        self.ctx
+            .db
+            .game_creature_patrol()
+            .creature_guid()
+            .find(guid)
+            .is_none()
+            || self
+                .ctx
+                .db
+                .game_aoi_grant()
+                .by_subject()
+                .filter((WORLD_ENTITY, guid))
+                .next()
+                .is_some()
     }
     fn patrol_progress(&self, guid: u64) -> PatrolProgress {
         crate::creatures::patrol::progress(self.ctx, guid)
@@ -1630,7 +1650,7 @@ impl IdleSink for CtxWorld<'_> {
         gait: Gait,
         held: bool,
     ) {
-        if let Some(e) = self.ctx.db.game_world_entity().guid().find(guid) {
+        if let Some(e) = crate::pass::unit(self.ctx, guid) {
             let course = if e.movement_flags & lyracore_shared::movement_flags::ON_TRANSPORT != 0
                 && points.len() == 1
             {
@@ -1639,7 +1659,7 @@ impl IdleSink for CtxWorld<'_> {
                 leg::path_course(self.ctx, e.map_id, points, dur_ms, gait == Gait::Run)
             }
             .held_until_landed(held);
-            leg::start(self.ctx, e, course);
+            leg::start(self.ctx, (*e).clone(), course);
         }
     }
     fn commit_oriented_leg(&mut self, guid: u64, planned: Leg, final_facing: Option<f32>) {
@@ -1996,21 +2016,16 @@ impl EngageSink for CtxWorld<'_> {
             })
     }
     fn line_of_sight(&self, looker: u64, eye: Option<Point>, at: Point) -> bool {
-        self.ctx
-            .db
-            .game_world_entity()
-            .guid()
-            .find(looker)
-            .is_none_or(|c| {
-                let eye = eye.unwrap_or_else(|| self.point_of(&c));
-                crate::nav::has_los(
-                    self.ctx,
-                    c.map_id,
-                    c.instance_id,
-                    (eye.x, eye.y, eye.z),
-                    (at.x, at.y, at.z),
-                )
-            })
+        crate::pass::unit(self.ctx, looker).is_none_or(|c| {
+            let eye = eye.unwrap_or_else(|| self.point_of(&c));
+            crate::nav::has_los(
+                self.ctx,
+                c.map_id,
+                c.instance_id,
+                (eye.x, eye.y, eye.z),
+                (at.x, at.y, at.z),
+            )
+        })
     }
     fn in_stoneform(&self, creature: u64) -> bool {
         super::gargoyle::in_stoneform(self.ctx, creature)
@@ -3892,12 +3907,7 @@ impl PursuitSink for CtxWorld<'_> {
         if eventai::authored_combat(self.ctx, guid).casting {
             return 0.0;
         }
-        self.ctx
-            .db
-            .game_world_entity()
-            .guid()
-            .find(guid)
-            .map_or(0.0, |c| caster_hold_range_yd(self.ctx, c.entry))
+        crate::pass::unit(self.ctx, guid).map_or(0.0, |c| caster_hold_range_yd(self.ctx, c.entry))
     }
     fn casting(&self, guid: u64) -> bool {
         crate::spell::is_non_melee_spell_casting(self.ctx, guid)

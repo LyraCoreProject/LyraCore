@@ -446,6 +446,9 @@ pub(crate) trait IdleSink {
     }
     fn aim_at_waypoint(&mut self, guid: u64, waypoint_id: u64);
     fn patrol_progress(&self, guid: u64) -> PatrolProgress;
+    fn wander_between_senses(&self, _guid: u64) -> bool {
+        true
+    }
     fn patrol_step(&mut self, guid: u64, step: PatrolStep);
     fn reached_home(&mut self, guid: u64);
     fn teleport(&mut self, guid: u64, at: Point) {
@@ -2609,7 +2612,9 @@ fn idle_movement<W: IdleSink + MotionSink + PursuitSink>(
         }
         // RandomMovementGenerator has its own initial delay and pauses.
         // Waiting for a four-second sense pass can skip the entire first walk.
-        if tick.cadence.sense() || c.leg_ends_ms != 0 {
+        if tick.cadence.sense()
+            || (home.wanders && !held && c.leg_ends_ms != 0 && w.wander_between_senses(c.guid))
+        {
             loiter(w, tick, &c, home);
         }
     }
