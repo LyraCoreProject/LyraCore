@@ -1,0 +1,6 @@
+quest	first	corrected	omission	first_raw_sha256
+5891	M	P	Saved energy omitted at the cap, resulting in extra regeneration.	046c5b4fb7959023f2febd87bf8040ba06669510c314f972a04cc526c211e01f
+2855	M	P	Missing predecessor rank left 3104 visible.	f6247344df422e95aeddd3200697357f1899ba615c11534f65d168d19f11953c
+5884	M	M	Extra 3570 from incomplete predecessor chain. Missing 2366 remains.	ca3aa5272a3a96fb2b0ba19a104207f37b8adef5e9fadd628f442cdb63f9f0d4
+29	M	U	Debug teleport supplied 2479 before login. Restoring expired transfer status removes the login difference. Motion unresolved.	ef2ff6707fac5c8d48973880d6d566f257339a3522a0cc283c4b623e8cb695b2
+8749	M	M	Missing starting reputation prevented the reward. Packet ordering still differs.	34c57dcac5e1116654aba4d6dd28a60fbd82f9d1cbc707e7d4f938467df316f6

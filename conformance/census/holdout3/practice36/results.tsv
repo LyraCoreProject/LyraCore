@@ -1,0 +1,101 @@
+sample	quest	original_action	action	including_login	geometry	observation
+3	5891	M	P	P	-	
+3	1941	P	P	P	-	
+3	227	P	P	P	-	
+3	4005	P	P	P	-	
+3	3507	P	P	P	-	
+3	5929	P	P	P	-	
+3	6364	P	P	P	-	
+3	4116	M	P	P	-	
+3	862	P	P	P	-	
+3	8495	M	P	P	-	
+3	8527	M	P	P	-	
+3	8256	P	P	P	-	
+3	3639	M	P	P	-	
+3	1421	P	P	P	-	
+3	1513	M	U	U	bb3105c9	Different combat damage and despawn sequence on the two references. Participant stop agrees in location, ambient actor roles and hit path are unresolved.
+3	549	M	U	U	-	Combat, chase and position differences on random spawns. Participants moved before lethal damage. The compared paths do not establish a common combat branch.
+3	524	P	P	P	-	
+3	4975	M	M	M	-	Tied commands differ in order with an intervening update. Reference 150,259,408. Core 259,408,169,150. No adjacent permutation across 169.
+3	8725	P	P	P	-	
+3	1819	M	M	M	-	Player field 46 remains 524296 into turn-in. First reference clears it to 8 at 781 ms in death_0, repeat stays clear, Core clears at turn_in +1200 ms.
+3	2381	M	P	P	-	
+3	8238	P	P	P	-	Human Diplomacy gives 27.5 from 25. Both observed integer standings are legal under Player.cpp 6351.
+3	3382	M	M	M	bb3105c9	Wave one first 12205 movement to the same XY takes 2681 ms on both references vs 2600 on Core. Subsequent participants cross checkpoint boundaries. All waves reach credit.
+3	8857	M	P	P	-	
+3	2855	P	P	P	-	
+3	309	M	M	M	bb3105c9	Matched navigation. First escort leg ends at Z 301.743 after 5998 ms on both references vs 301.865 after 5979 ms. Later path and timing diverge. Receipt matches.
+3	5217	M	P	P	-	
+3	3621	M	P	P	-	
+3	3508	M	P	P	-	
+3	3119	P	P	P	-	
+3	4902	P	P	P	-	
+3	8902	P	P	P	-	
+3	1321	P	P	P	-	
+3	8569	P	P	P	-	
+3	2975	M	U	U	-	Different participant movement and combat branches. Equal final outcome does not establish exact intermediate requirements.
+3	8723	P	P	P	-	
+3	8552	P	P	P	-	
+3	554	P	P	P	-	
+3	5727	P	P	P	-	
+3	5884	P	P	M	-	Returning spellbook lacks 2366 with 11993 in both references. Restoring the missing rank 3570 removed a separate extra spell.
+3	1707	P	P	P	-	
+3	8415	P	P	P	-	
+3	1492	P	P	P	-	
+3	3370	P	P	P	-	
+3	4964	P	M	M	-	Tied commands differ in order with an intervening update. Reference 150,408,259. Core 259,408,169,150. No adjacent permutation across 169.
+3	162	P	P	P	-	
+3	29	M	U	U	bb3105c9	Unbound ambient motion, quest deadline origin and countdown phase differ. Both prior and final rewards arrive. Transfer aura checked separately.
+3	980	P	P	P	-	
+3	733	P	P	P	-	
+3	200	P	P	P	-	
+3	1031	P	P	P	-	
+3	1880	P	P	P	-	
+3	874	P	P	P	-	
+3	426	P	P	P	-	
+3	7942	P	P	P	-	
+3	8421	P	P	P	-	
+3	8749	P	M	M	-	Preceding 8748 reward has 410 before 170 instead of 170 before 410. Receipt and inventory now match.
+3	3506	P	P	P	-	
+3	1079	P	P	P	-	
+3	624	P	P	P	-	
+3	5657	P	P	P	-	
+3	8276	P	P	P	-	Template 15191 rolled level 55 and 5013 mana on Core, 57 and 5340 on both references. Both are exact endpoints in the import.
+3	1262	P	P	P	-	
+3	2118	M	U	U	-	The bear reached the trap and quest credit on Core, with different opening movement, attack timing and chase. Motion equivalence unresolved.
+3	686	P	P	P	-	
+3	3502	M	P	P	-	
+3	5206	P	P	P	-	
+3	1687	M	U	U	bb3105c9	Turn-in target wanders in different windows on both references and Core. Pet height and lifetime also vary slightly. Strict participant equivalence unproven.
+3	1778	P	P	P	-	
+3	1511	P	P	P	-	
+3	3645	M	P	P	-	
+3	121	P	P	P	-	Human Diplomacy on base 25. Core 27 vs reference 28 on a 27.5 gain, Player.cpp 6351.
+3	1001	P	P	P	-	
+3	5022	P	P	P	-	
+3	1439	M	P	P	-	
+3	952	P	P	P	-	
+3	8591	P	P	P	-	
+3	8883	M	M	M	-	Extra level-up VALUES include field 1102 and resistance modifiers at zero and 154 at 20 then 21.
+3	7890	P	P	P	-	
+3	1037	P	P	P	-	
+3	8252	P	P	P	-	
+3	866	P	P	M	-	Returning spellbook lacks 2366 with 11993. The original importer lacked the 2366 to 2368 chain correction. SpellMgr.h 563–575.
+3	7929	M	M	M	-	Additional level-up VALUES include 154 at 20 then 21 and resistance modifiers at zero.
+3	1578	P	P	P	-	
+3	8464	M	U	U	-	Combat movement, timing and player flag lifetimes diverge with random spawn levels. Same target totals and receipt.
+3	821	P	P	P	-	
+3	2744	M	P	P	-	
+3	3022	P	P	P	-	
+3	5058	P	P	P	-	
+3	8757	P	P	P	-	
+3	8748	P	P	P	-	
+3	8303	M	P	P	-	
+3	341	P	P	P	-	
+3	7625	P	P	P	-	
+3	1123	P	P	P	-	Human Diplomacy on base 25. Core 28 vs reference 27 on a 27.5 gain, Player.cpp 6351.
+3	5096	M	U	U	bb3105c9	The two reference openings already include summoned hounds. Cold Core spawns cast 17164 in the use window. Unmatched initialization and ambient motion prevent attribution.
+3	460	P	P	P	-	
+3	7928	M	M	M	-	Additional level-up VALUES include 154 at 20 then 21 and resistance modifiers at zero.
+3	995	M	M	M	bb3105c9	Matched navigation. First 221 flags 0 vs Core 256. Next leg ends at Z 69.515 in 301 ms vs 92.271 in 2296 ms. Last leg starts about 4.4 s late.
+3	1395	M	P	P	-	Source item 6091 created at 3600 seconds, 490 mapped by item identity, consumed at hand-in. Countdown differs by first tick phase.
