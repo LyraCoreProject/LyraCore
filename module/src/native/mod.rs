@@ -53,6 +53,7 @@ mod spline;
 pub(crate) use name_policy::pet_name_allowed;
 pub(crate) mod notices;
 pub(crate) mod object;
+mod owner;
 mod package_actor;
 pub(crate) mod package_creation;
 pub(crate) mod package_guild;

@@ -454,7 +454,7 @@ pub(crate) fn skill_changed(
         write(fields);
         true
     });
-    if training || super::quest::queue_fields(row.character_guid, write) {
+    if training || super::owner::queue_fields(row.character_guid, write) {
         return;
     }
     let mut fields = UpdateMaskValues::new();
