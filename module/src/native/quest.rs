@@ -1124,8 +1124,7 @@ fn refresh_states(ctx: &ReducerContext, guid: u64, quests: &[u32]) {
         }
     }
     if !changes.is_empty() {
-        let (opcode, body) = codec::build_values_update_raw(guid, &changes);
-        super::send_raw_to_character(ctx, guid, opcode, body);
+        send_log_fields(ctx, guid, &changes);
     }
 }
 
@@ -1268,6 +1267,19 @@ pub(crate) fn changed(
 }
 
 fn send_log_fields(ctx: &ReducerContext, guid: u64, fields: &codec::update_mask::UpdateMaskValues) {
+    // Event credit refreshes just the packed state word. It must wait for
+    // the same script boundary as a full log diff, even across nested relays.
+    let queued = SCRIPT_LOG_FIELDS.with_borrow_mut(|batch| {
+        let Some(batch) = batch else { return false };
+        let pending = batch.entry(guid).or_default();
+        for (field, value) in fields.iter() {
+            pending.set_u32(field, value);
+        }
+        true
+    });
+    if queued {
+        return;
+    }
     let (opcode, body) = codec::build_values_update_raw(guid, fields);
     super::send_raw_to_character(ctx, guid, opcode, body);
 }
@@ -1302,14 +1314,7 @@ fn send_log_changes(
             })
             .is_some();
         if !held {
-            let pending = SCRIPT_LOG_FIELDS.with_borrow_mut(|batch| {
-                batch
-                    .as_mut()
-                    .map(|fields| merge(fields.entry(guid).or_default()))
-            });
-            if pending.is_none() {
-                send_log_fields(ctx, guid, &changes);
-            }
+            send_log_fields(ctx, guid, &changes);
         }
     }
     let ids: Vec<_> = (0..idx::QUEST_LOG_SLOTS)
