@@ -36,7 +36,8 @@ fn a_due_swing_records_out_of_range_and_bad_facing_and_a_landed_swing_clears_it(
         "an out-of-range swing must not land"
     );
 
-    place(&standalone, wolf, x + 1.0, y);
+    // Beyond the 1.4-yard facing exemption and still in melee reach.
+    place(&standalone, wolf, x + 2.0, y);
     standalone.force_melee_swing(PLAYER);
     assert!(
         poll_until(POLL_TIMEOUT, || !own_swings(&events).is_empty()),
