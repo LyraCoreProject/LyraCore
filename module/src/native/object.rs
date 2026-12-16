@@ -58,24 +58,29 @@ pub(super) fn quest_active(ctx: &ReducerContext, viewer: u64, entry: u32) -> boo
         go_type::CHEST => 8,
         _ => return false,
     };
-    if ctx
+    let id = ctx
         .db
         .game_gameobject_query()
         .entry()
         .find(entry)
         .and_then(|q| q.data.get(word).copied())
-        .is_some_and(|id| id > 0 && crate::quest::quest_is_incomplete(ctx, viewer, id as u32))
-    {
+        .unwrap_or_default();
+    if id > 0 && crate::quest::quest_is_incomplete(ctx, viewer, id as u32) {
         return true;
     }
-    template.type_id == go_type::CHEST
-        && template.data1 != 0
-        && ctx
-            .db
-            .game_gameobject_loot()
-            .by_loot()
-            .filter(template.data1)
-            .any(|drop| crate::loot::killer_needs_item(ctx, Some(viewer), drop.item_entry))
+    if template.type_id != go_type::CHEST || template.data1 == 0 {
+        return false;
+    }
+    // ObjectMgr::LoadGameObjectForQuests admits the whole chest before
+    // ActivateToQuest checks any of its items against this viewer's log.
+    let loot = ctx.db.game_gameobject_loot();
+    let index = loot.by_loot();
+    if id == 0 && !index.filter(template.data1).any(|drop| drop.quest_only) {
+        return false;
+    }
+    index
+        .filter(template.data1)
+        .any(|drop| crate::loot::killer_needs_item(ctx, Some(viewer), drop.item_entry))
 }
 
 pub(crate) fn refresh_quest_chests(ctx: &ReducerContext, viewer: u64) {
