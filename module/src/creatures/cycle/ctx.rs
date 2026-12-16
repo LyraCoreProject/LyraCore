@@ -220,26 +220,34 @@ fn notice_character(
 }
 
 // ChaseMovementGenerator::Initialize sets run mode during AttackStart.
-// Only path selection waits for the next movement update.
+// Path selection follows the hit in the same pass.
 pub(crate) fn initialize_chase(
     ctx: &ReducerContext,
     creature: &mut WorldEntity,
     target: u64,
-) -> bool {
-    if creature.movement_flags & lyracore_shared::movement_flags::WALK_MODE == 0 {
-        return false;
-    }
+) -> (bool, bool) {
     let world = CtxWorld::between_ticks(ctx);
     let Some(chase) = world.pursuit(
         &TickScope::Only(creature.instance_id),
         creature.guid,
         target,
     ) else {
-        return false;
+        return (false, false);
     };
-    super::chase_allowed(&world, &chase)
-        && !super::must_stand(&world, &chase)
-        && crate::spell::charm::set_walk(&mut creature.movement_flags, false)
+    if !super::chase_allowed(&world, &chase) || super::must_stand(&world, &chase) {
+        return (false, false);
+    }
+    // MotionMaster::MoveChase interrupts the previous generator before
+    // ChaseMovementGenerator::Initialize switches gait.
+    let stopped = chase.leg.is_some();
+    if stopped {
+        leg::stop(ctx, creature);
+        creature.leg_ends_ms = 0;
+    }
+    (
+        crate::spell::charm::set_walk(&mut creature.movement_flags, false),
+        stopped,
+    )
 }
 
 /// Picks a creature's victim now, as the threat pass of the next Sense tick would. vmangos
@@ -312,6 +320,30 @@ pub(crate) fn pet_lost_victim(ctx: &ReducerContext, guid: u64, victim: u64) {
         }
     }
     start_follow(ctx, guid, unit.instance_id);
+}
+
+pub(crate) fn recheck_chases(ctx: &ReducerContext, now_ms: u32, mut chasers: Vec<(u64, u64)>) {
+    let mut world = CtxWorld::between_ticks(ctx);
+    world.chase_expansions.set(CHASE_TICK_EXPANSIONS / 5);
+    chasers.sort_unstable();
+    chasers.dedup();
+    crate::nav::with_cell_cache(|| {
+        for (instance, guid) in chasers {
+            let Some(row) = ctx.db.game_melee_attack().attacker_guid().find(guid) else {
+                continue;
+            };
+            if row.chase_sample.is_some_and(|s| !s.due(now_ms)) {
+                continue;
+            }
+            let Some(mut c) = world.pursuit(&TickScope::Only(instance), guid, row.target_guid)
+            else {
+                continue;
+            };
+            c.chase_sample = row.chase_sample;
+            c.chase_failed = row.chase_failed || row.unreachable_since_ms != 0;
+            super::chase_one(&mut world, now_ms, c);
+        }
+    });
 }
 
 /// Unit::HandlePetCommand starts pursuit before the next movement tick.
@@ -389,6 +421,9 @@ impl<'a> CtxWorld<'a> {
             return None;
         }
         let victim = self.ctx.db.game_world_entity().guid().find(target)?;
+        if victim.dead {
+            return None;
+        }
         if (c.movement_flags | victim.movement_flags)
             & lyracore_shared::movement_flags::ON_TRANSPORT
             != 0
@@ -421,8 +456,58 @@ impl<'a> CtxWorld<'a> {
         let victim_leg = self.leg_of(&victim);
         let at = crate::world::position_on_leg(&c, leg.as_ref(), now_micros);
         let victim_at = crate::world::position_on_leg(&victim, victim_leg.as_ref(), now_micros);
+        let victim_leg =
+            victim_leg.filter(|s| crate::world::leg_in_flight(&victim, Some(s), now_micros));
+        let predicted = if victim_leg.is_some() {
+            let p = crate::world::position_on_leg(
+                &victim,
+                victim_leg.as_ref(),
+                now_micros.saturating_add(200_000),
+            );
+            Some(Point {
+                x: p.x,
+                y: p.y,
+                z: p.z,
+            })
+        } else if victim.is_player()
+            && victim.last_move_ms != 0
+            && crate::combat::is_translating(victim.movement_flags)
+        {
+            let at = Point {
+                x: victim.x,
+                y: victim.y,
+                z: victim.z,
+            };
+            let mut future = self
+                .project_movement(&victim, at, victim.orientation, 0.2)
+                .0;
+            if future != at
+                && victim.movement_flags
+                    & (lyracore_shared::movement_flags::SWIMMING
+                        | lyracore_shared::movement_flags::JUMPING)
+                    == 0
+            {
+                future.z = crate::terrain::walking_z(
+                    self.ctx,
+                    victim.map_id,
+                    victim.instance_id,
+                    future.x,
+                    future.y,
+                    at.z,
+                    at.z,
+                );
+            }
+            (future != at && self.line_of_sight(target, Some(at), future)).then_some(future)
+        } else {
+            None
+        };
         Some(Pursuit {
+            predicted,
+            victim_spline_until_ms: victim_leg.as_ref().map_or(0, |s| {
+                ((s.start_micros / 1000) as u32).wrapping_add(s.dur_ms)
+            }),
             chase_failed: false,
+            chase_sample: None,
             walking: c.movement_flags & lyracore_shared::movement_flags::WALK_MODE != 0,
             guid: c.guid,
             victim: target,
@@ -446,9 +531,10 @@ impl<'a> CtxWorld<'a> {
                 }),
             combat_reach: combat_reach(self.ctx, &c),
             victim_combat_reach: combat_reach(self.ctx, &victim),
-            last_move_ms: c.last_move_ms,
             routing: tick::creature_is_routing(self.ctx, &c),
-            leg: leg.map(|s| as_leg(s, false)),
+            leg: leg
+                .filter(|s| crate::world::leg_in_flight(&c, Some(s), now_micros))
+                .map(|s| as_leg(s, false)),
             sessile: ((c.has_trait(constants::creature_traits::SESSILE)
                 && !self
                     .ctx
@@ -566,17 +652,23 @@ impl<'a> CtxWorld<'a> {
         )
     }
 
-    fn project_follow(&self, o: &WorldEntity, at: Point, orientation: f32) -> (Point, f32) {
+    fn project_movement(
+        &self,
+        o: &WorldEntity,
+        at: Point,
+        orientation: f32,
+        seconds: f32,
+    ) -> (Point, f32) {
         use lyracore_shared::movement_flags as mv;
         let flags = o.movement_flags;
-        let speed = if flags & mv::WALK_MODE != 0 {
-            self.speed_of(o.guid, Gait::Walk)
-        } else if flags & mv::SWIMMING != 0 {
+        let speed = if flags & mv::SWIMMING != 0 {
             if flags & mv::BACKWARD != 0 {
                 constants::speeds::SWIM_BACK
             } else {
                 constants::speeds::SWIM
             }
+        } else if flags & mv::WALK_MODE != 0 {
+            self.speed_of(o.guid, Gait::Walk)
         } else if flags & mv::BACKWARD != 0 {
             constants::speeds::RUN_BACK
         } else {
@@ -595,7 +687,8 @@ impl<'a> CtxWorld<'a> {
             .as_ref()
             .and_then(|i| i.flags.get_jumping())
             .map(|j| [j.cos_angle, j.sin_angle, j.xy_speed, j.z_speed]);
-        let (lead, heading) = super::follow_projection(at, orientation, flags, speed, pitch, jump);
+        let (lead, heading) =
+            super::chase_math::projection(at, orientation, flags, speed, pitch, jump, seconds);
         if lead != at
             && crate::vmap::los_ray(
                 self.ctx,
@@ -1412,44 +1505,43 @@ impl IdleSink for CtxWorld<'_> {
             ),
         }
     }
-    fn chase_navigate(
-        &self,
-        guid: u64,
-        to: (f32, f32),
-        max_step: f32,
-        stop_dist: f32,
-    ) -> Option<(f32, f32)> {
+    fn chase_path(&self, guid: u64, from: Point, to: Point) -> Option<Vec<(f32, f32, f32)>> {
         let left = self.chase_expansions.get();
         if left == 0 {
             return None;
         }
-        let Some(c) = self.ctx.db.game_world_entity().guid().find(guid) else {
-            return Some(to);
-        };
-        // The step starts a leg, and a leg starts where the client draws its mover.
-        let from = self.position_of(&c);
+        let c = self.ctx.db.game_world_entity().guid().find(guid)?;
         if c.movement_flags & lyracore_shared::movement_flags::ON_TRANSPORT != 0 {
-            return Some(lyracore_shared::movement_path::chase_step(
-                from.x, from.y, to.0, to.1, max_step, stop_dist,
-            ));
+            return Some(vec![(to.x, to.y, to.z)]);
         }
-        let (step, spent) = crate::nav::nav_step_within(
+        let mut path = crate::nav::route_path_with_budget(
             self.ctx,
             c.map_id,
             c.instance_id,
-            (from.x, from.y),
-            to,
-            (max_step, stop_dist),
-            from.z,
-            CHASE_SEARCH_EXPANSIONS,
+            (from.x, from.y, from.z),
+            (to.x, to.y, to.z),
+            0.0,
+            left.min(CHASE_SEARCH_EXPANSIONS),
         );
-        self.chase_expansions.set(left.saturating_sub(spent));
-        Some(crate::creatures::habitat::step(
-            self.ctx,
-            &c,
-            (from.x, from.y),
-            step,
-        ))
+        self.chase_expansions
+            .set(left.saturating_sub(path.step.expansions));
+        let mut prev = (from.x, from.y);
+        if let Some(blocked) = path.points.iter().position(|&(x, y, _)| {
+            let step = crate::creatures::habitat::step(self.ctx, &c, prev, (x, y));
+            prev = (x, y);
+            step != prev
+        }) {
+            path.points.truncate(blocked);
+        }
+        let start = (from.x, from.y, from.z);
+        if path.points.len() > 1 && super::chase_math::straight(start, &path.points) {
+            let end = path.points[path.points.len() - 1];
+            if crate::nav::route_segment_clear(self.ctx, c.map_id, c.instance_id, start, end) {
+                path.points.clear();
+                path.points.push(end);
+            }
+        }
+        Some(path.points)
     }
     fn navigate(&self, guid: u64, to: (f32, f32), max_step: f32, stop_dist: f32) -> (f32, f32) {
         self.ctx
@@ -3609,6 +3701,18 @@ impl PursuitSink for CtxWorld<'_> {
         peers.sort_unstable_by_key(|&(guid, _)| guid);
         (peers, count)
     }
+    fn remember_chase(&mut self, c: &Pursuit, sample: Option<crate::combat::engage::ChaseSample>) {
+        let key = self.ctx.db.game_melee_attack();
+        if let Some(mut row) = key
+            .attacker_guid()
+            .find(c.guid)
+            .filter(|row| row.target_guid == c.victim && row.chase_sample != sample)
+        {
+            row.chase_sample = sample;
+            key.attacker_guid().update(row);
+            self.combat_rows.forget();
+        }
+    }
     fn note_spread(&mut self, c: &Pursuit) {
         let spreads = self.ctx.db.game_creature_spread();
         let previous = spreads.creature_guid().find(c.guid);
@@ -3654,6 +3758,7 @@ impl PursuitSink for CtxWorld<'_> {
             .iter()
             .filter_map(|row| {
                 let mut pursuit = self.pursuit(scope, row.attacker_guid, row.target_guid)?;
+                pursuit.chase_sample = row.chase_sample;
                 pursuit.chase_failed = row.chase_failed || row.unreachable_since_ms != 0;
                 Some(pursuit)
             })
@@ -3770,6 +3875,9 @@ impl PursuitSink for CtxWorld<'_> {
                 .backing_off_from(victim);
             leg::start(self.ctx, e, course);
         }
+    }
+    fn turn(&mut self, guid: u64, at: Point, orientation: f32) {
+        self.place(guid, at, None, Some(orientation));
     }
     fn face(&mut self, guid: u64, at: Point, orientation: f32) {
         if let Some(mut e) = self.place(guid, at, None, Some(orientation)) {
@@ -4112,7 +4220,7 @@ impl PetSink for CtxWorld<'_> {
                                 .then(|| crate::combat::reach::bounding_radius(self.ctx, &o));
                             let (follow_at, orientation) =
                                 if player_pet && moving && o.last_move_ms != 0 {
-                                    self.project_follow(&o, at, orientation)
+                                    self.project_movement(&o, at, orientation, 0.5)
                                 } else {
                                     (at, orientation)
                                 };

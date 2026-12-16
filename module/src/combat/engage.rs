@@ -410,17 +410,28 @@ fn start_creature_attack(ctx: &ReducerContext, creature_guid: u64, target_guid: 
             offhand_swing_interval_ms: 0,
             unreachable_since_ms: 0,
             chase_failed: false,
+            chase_sample: None,
         },
     );
     let entities = ctx.db.game_world_entity();
     if let Some(mut creature) = entities.guid().find(creature_guid) {
-        let running = crate::creatures::cycle::initialize_chase(ctx, &mut creature, target_guid);
-        if running || creature.target_guid != target_guid {
+        let instance = creature.instance_id;
+        let (running, stopped) =
+            crate::creatures::cycle::initialize_chase(ctx, &mut creature, target_guid);
+        if running || stopped || creature.target_guid != target_guid {
             creature.target_guid = target_guid;
             creature.update(ctx);
         }
         if running {
             crate::native::charm::walk_mode(ctx, creature_guid, false);
+        }
+        if crate::pass::with_open(|pass| pass.new_chases.push((instance, creature_guid))).is_none()
+        {
+            crate::creatures::cycle::recheck_chases(
+                ctx,
+                crate::time::now_ms_u32(ctx),
+                vec![(instance, creature_guid)],
+            );
         }
     }
     true
@@ -978,6 +989,48 @@ pub struct MeleeAttack {
     pub chase_failed: bool,
     #[default(0u64)]
     pub rout_resume_ms: u64,
+    #[default(None::<ChaseSample>)]
+    pub chase_sample: Option<ChaseSample>,
+}
+
+/// The target position used by the last chase decision. Kept on the attack so
+/// changing victims and leaving combat discard it without a separate sweep.
+#[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, PartialEq)]
+pub struct ChaseSample {
+    pub x: f32,
+    pub y: f32,
+    pub z: f32,
+    pub moving: bool,
+    pub spline_until_ms: u32,
+    pub recheck_ms: u32,
+}
+
+impl ChaseSample {
+    pub(crate) fn due(self, now: u32) -> bool {
+        now.wrapping_sub(self.recheck_ms) < 1 << 31
+    }
+
+    pub(crate) fn changed(self, at: (f32, f32, f32), moving: bool) -> bool {
+        (self.x, self.y, self.z) != at || self.moving != moving
+    }
+}
+
+#[test]
+fn chase_recheck_requires_a_changed_target_after_the_deadline() {
+    let sample = ChaseSample {
+        x: 1.0,
+        y: 2.0,
+        z: 3.0,
+        moving: true,
+        spline_until_ms: 0,
+        recheck_ms: 100,
+    };
+    assert!(!sample.due(99));
+    assert!(sample.due(100));
+    assert!(!sample.changed((1.0, 2.0, 3.0), true));
+    assert!(sample.changed((1.1, 2.0, 3.0), true));
+    assert!(sample.changed((1.0, 2.0, 3.1), true));
+    assert!(sample.changed((1.0, 2.0, 3.0), false));
 }
 
 // SpellShapeshiftForm.dbc 1.12 SHAPESHIFT_FLAG_DONT_USE_WEAPON (0x10).
@@ -1090,6 +1143,7 @@ impl MeleeAttack {
             if old.target_guid != row.target_guid {
                 row.unreachable_since_ms = 0;
                 row.chase_failed = false;
+                row.chase_sample = None;
                 crate::creatures::pet_spell::victim_taken(ctx, row.attacker_guid);
             }
             if old.swing_inputs_differ(&row) {
@@ -1528,6 +1582,7 @@ fn start_attack(
         offhand_swing_interval_ms: 0,
         unreachable_since_ms: 0,
         chase_failed: false,
+        chase_sample: None,
     };
     if ctx
         .db
@@ -1667,6 +1722,7 @@ pub(crate) fn apply_start_ranged_attack(
         offhand_swing_interval_ms: 0,
         unreachable_since_ms: 0,
         chase_failed: false,
+        chase_sample: None,
     };
     if current.is_some() {
         crate::MeleeAttack::update(ctx, row);
@@ -1737,6 +1793,7 @@ mod swing_input_tests {
             offhand_swing_interval_ms: 0,
             unreachable_since_ms: 0,
             chase_failed: false,
+            chase_sample: None,
         }
     }
 

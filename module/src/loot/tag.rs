@@ -1070,6 +1070,7 @@ pub fn debug_verify_loot_tag_fixture(ctx: &ReducerContext) -> Result<(), String>
             offhand_swing_interval_ms: 0,
             unreachable_since_ms: 0,
             chase_failed: false,
+            chase_sample: None,
         },
     );
     crate::combat::kill_player(
