@@ -89,7 +89,7 @@ pub(super) fn cannons(ctx: &ReducerContext, scope: &super::TickScope) {
             if cannon_arc(at.orientation, to.x - at.x, to.y - at.y)
                 && world::distance_sq(ctx, &gun, &target) <= 1600.
                 && crate::combat::valid_attack_target(ctx, &gun, &target)
-                && crate::nav::has_los(ctx, gun.map_id, gun.instance_id, at.point(), to.point())
+                && crate::nav::unit_los(ctx, &gun, at.point(), target.guid, to.point())
             {
                 targets.push(target.guid);
             }

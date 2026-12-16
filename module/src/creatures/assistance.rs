@@ -91,15 +91,7 @@ fn called_neighbours(
             || within_call(distance_sq, radius, caller_radius, bounding_radius(ctx, n))
     })
     .filter(|(_, n)| called_by_state(ctx, n, caller, victim, kin))
-    .filter(|(at, _)| {
-        crate::nav::has_los(
-            ctx,
-            caller.map_id,
-            caller.instance_id,
-            caller_at.point(),
-            at.point(),
-        )
-    })
+    .filter(|(at, n)| crate::nav::unit_los(ctx, caller, caller_at.point(), n.guid, at.point()))
     .map(|(_, n)| n)
     .collect()
 }
@@ -596,13 +588,7 @@ pub(super) fn escort_enemies(
             || crate::combat::area_may_help(ctx, &actor, &enemy)
             || crate::spell::is_stealthed(ctx, enemy.guid)
             || crate::npc_interaction::invisible_to_living(ctx, &enemy)
-            || !crate::nav::has_los(
-                ctx,
-                actor.map_id,
-                actor.instance_id,
-                at.point(),
-                pos.point(),
-            )
+            || !crate::nav::unit_los(ctx, &actor, at.point(), enemy.guid, pos.point())
         {
             continue;
         }

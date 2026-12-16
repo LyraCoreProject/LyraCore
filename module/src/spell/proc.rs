@@ -2081,13 +2081,7 @@ fn sweep_target(
                     by.both_ffa(other) || crate::duel::active_opponents(ctx, by.guid, other.guid)
                 })
             })
-            && crate::nav::has_los(
-                ctx,
-                attacker.map_id,
-                attacker.instance_id,
-                at.point(),
-                other.point(),
-            )
+            && crate::nav::unit_los(ctx, attacker, at.point(), unit.guid, other.point())
     })
     .collect();
     let last = targets.len().checked_sub(1)?;

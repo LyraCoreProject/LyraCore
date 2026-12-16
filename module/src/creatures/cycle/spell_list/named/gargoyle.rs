@@ -74,7 +74,7 @@ pub(in crate::creatures::cycle) fn notice(
             let d2 = dist_sq(s.at, p.at);
             (d2 < (reach + p.bounding_radius).powi(2)
                 && w.can_wake_gargoyle(p.guid)
-                && w.line_of_sight(s.guid, Some(s.at), p.at))
+                && w.line_of_sight(s.guid, Some(s.at), p.guid, p.at))
             .then_some((d2, p.guid))
         })
         .min_by(|a, b| a.0.total_cmp(&b.0))

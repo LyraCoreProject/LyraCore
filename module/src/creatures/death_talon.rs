@@ -165,7 +165,7 @@ pub(super) fn notice(w: &impl EngageSink, s: &Sensor, targets: &[AggroTarget]) -
                 && in_sight(s.at.x - p.at.x, s.at.y - p.at.y, radius + p.bounding_radius)
                 && combat::targetable_by((s.unit_flags, false), (p.unit_flags, true))
                 && !w.forced_friendly(s.guid, p.guid)
-                && w.line_of_sight(s.guid, Some(s.at), p.at)
+                && w.line_of_sight(s.guid, Some(s.at), p.guid, p.at)
         })
         .map(|p| p.guid)
 }
