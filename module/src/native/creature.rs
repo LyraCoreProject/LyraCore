@@ -68,6 +68,13 @@ fn packet(row: &CreatureSpline, replay_at: Option<u64>) -> Option<Packet> {
         }
         duration_ms = (duration - elapsed).div_ceil(1000) as u32;
     }
+    let stop = || {
+        let (opcode, body) = codec::build_monster_move_stop_raw(row.guid, start, row.spline_id);
+        Some(Packet { opcode, body })
+    };
+    if duration_ms == 0 {
+        return stop();
+    }
     if row.flying && points.is_none() {
         points = Some(vec![(row.dx, row.dy, row.dz)]);
     }
@@ -86,8 +93,7 @@ fn packet(row: &CreatureSpline, replay_at: Option<u64>) -> Option<Packet> {
         ) {
             return Some(Packet { opcode, body });
         }
-        duration_ms = 0;
-        start
+        return stop();
     } else {
         Vector3d {
             x: row.dx,
@@ -114,7 +120,7 @@ fn packet(row: &CreatureSpline, replay_at: Option<u64>) -> Option<Packet> {
         destination,
         duration_ms,
         row.spline_id,
-        row.run && duration_ms != 0,
+        row.run,
     );
     if row.facing {
         movement.move_type =
@@ -454,9 +460,10 @@ mod tests {
             ..leg()
         };
         let stop = packet(&row, None).unwrap();
-        assert_eq!(word(&stop.body, 19), 0);
-        assert_eq!(word(&stop.body, 23), 0);
-        assert_eq!(point(&stop.body, 31), [0.0, 0.0, 0.0]);
+        assert_eq!(stop.opcode, 221);
+        assert_eq!(point(&stop.body, 2), [0.0, 0.0, 0.0]);
+        assert_eq!(word(&stop.body, 14), row.spline_id);
+        assert_eq!(&stop.body[18..], &[1]);
         assert!(packet(&row, Some(row.start_micros)).is_none());
     }
 
@@ -496,8 +503,8 @@ mod tests {
         let mut row = curved_leg();
         row.path.as_mut().unwrap().points[0].x = 1000.0;
         let stop = packet(&row, None).unwrap();
-        assert_eq!(word(&stop.body, 23), 0);
-        assert_eq!(point(&stop.body, 31), [0.0, 0.0, 0.0]);
+        assert_eq!(point(&stop.body, 2), [0.0, 0.0, 0.0]);
+        assert_eq!(&stop.body[18..], &[1]);
     }
 
     #[test]
