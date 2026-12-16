@@ -55,3 +55,39 @@ description = "Five solo players can form a party while a lower-GUID solo player
 path = "module/src/meeting_stone/mod.rs"
 symbol = "match_bucket"
 evidence = "vmangos d9173eca src/game/LFG/LFGQueue.cpp:167-184 Update and 282-292 FindInArea, LFG/LFGQueue.h:78 QueuedPlayersMap. Module read_bucket filters by area and team before choosing a leader."
+
+[[known_gaps]]
+description = "Converting a queued party to a raid cancels the meeting stone queue and sends LEAVE_QUEUE to the party. vmangos converts the group without cancelling its queue."
+path = "module/src/group.rs"
+symbol = "raid_convert_on"
+evidence = "vmangos d9173eca src/game/Handlers/GroupHandler.cpp:460-477 WorldSession::HandleGroupRaidConvertOpcode and Group/Group.cpp:236-257 Group::ConvertToRaid."
+
+[[known_gaps]]
+description = "When the leader removes an online nonleader from a queued party of at least three, the Module cancels the party queue and queues the removed member solo. vmangos treats the removal as a leave, clears the departing member’s status and keeps the party queued."
+path = "module/src/meeting_stone/mod.rs"
+symbol = "party_left"
+evidence = "vmangos d9173eca src/game/Handlers/GroupHandler.cpp:239-242 WorldSession::HandleGroupUninviteGuidOpcode, Objects/Player.cpp:2967-2973 Player::RemoveFromGroup, Group/Group.h:78-79 and Group/Group.cpp:449-492,517-518 Group::RemoveMember."
+
+[[known_gaps]]
+description = "When two queued parties in the same area and faction can each use the only available solo player, the Module fills the party queued first. vmangos visits the lower group ID first, even if that party queued later."
+path = "module/src/meeting_stone/mod.rs"
+symbol = "read_bucket"
+evidence = "Core c16fa4b8f match_bucket and read_bucket at 424-483 sort by queued_at then group_id. vmangos d9173eca src/game/LFG/LFGQueue.h:81-82 defines QueuedGroupsMap as std::map keyed by group ID. src/game/LFG/LFGQueue.cpp:100-143 Update starts at begin() and FindRoleToGroup removes the chosen solo at 370."
+
+[[known_gaps]]
+description = "With LFG.Matchmaking enabled, a solo priest specialized in Shadow can fill a healer vacancy immediately in the Module. vmangos initially assigns the priest only damage and restores class roles after the configured wait. The Module also uses class alone for online premade members."
+path = "module/src/meeting_stone/matching.rs"
+symbol = "next_stone_add"
+evidence = "Core c16fa4b8f next_stone_add and open_roles use class alone. vmangos d9173eca src/game/LFG/LFGMgr.cpp:74-77,227-239 AddToQueue and CalculateTalentRoles, src/game/LFG/LFGQueue.cpp:88-94 Update, src/game/Group/Group.cpp:660-669 CalculateLFGRoles. src/game/World.cpp:825-826 defaults matchmaking off."
+
+[[known_gaps]]
+description = "When a queued two-person party manually invites a third member who accepts, the Module preserves the party's area, faction and reminder deadline. vmangos replaces the queue entry with zero area, team and timer. The next queue update sends an immediate in-progress reminder and the party can no longer match solos in its original nonzero area."
+path = "module/src/meeting_stone/mod.rs"
+symbol = "party_joined"
+evidence = "Core c16fa4b8f party_joined at 615-647 reuses the stored bucket. vmangos d9173eca src/game/Group/Group.cpp:418-424,645-688 AddMember calls LFGMgr::UpdateGroup for manual joins. src/game/LFG/LFGMgr.cpp:275-284 creates a fresh LFGGroupQueueInfo with defaults in src/game/LFG/LFGQueue.h:46-54. src/game/LFG/LFGQueue.cpp:236-249 UpdateGroup replaces the changed count entry and Update at 114-159 uses area, team and timer."
+
+[[known_gaps]]
+description = "When an invited fifth member manually fills a queued party, the Module sends completion and clears the queue. vmangos leaves the party queued because the fresh update for a full group has player count zero and misses the five-player completion check."
+path = "module/src/meeting_stone/mod.rs"
+symbol = "party_joined"
+evidence = "Core c16fa4b8f party_joined calls complete_party at the member limit. vmangos d9173eca src/game/Group/Group.cpp:418-424 AddMember, src/game/LFG/LFGMgr.cpp:275-284 UpdateGroup skips CalculateLFGRoles when full, src/game/LFG/LFGQueue.h:53 initializes playerCount to zero and src/game/LFG/LFGQueue.cpp:236-249 UpdateGroup removes only at five."

@@ -1,7 +1,7 @@
 schema_version = 1
 id = "bug_reports"
 system = "world"
-scope = "A Character can submit bug reports and post-support surveys."
+scope = "vmangos discards bug reports and suggestions without a reply. It accepts post-support surveys from logged-in Characters."
 requests = ["0x01CA", "0x032A"]
 replies = []
 dependencies = []

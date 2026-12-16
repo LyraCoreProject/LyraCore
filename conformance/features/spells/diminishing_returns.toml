@@ -6,7 +6,7 @@ requests = []
 replies = ["0x0137"]
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
-scenarios = []
+scenarios = ["repeated_tidal_stun"]
 deliberate_deviations = []
 prerequisites = []
 tests = []
@@ -54,3 +54,15 @@ description = "Frost Shock does not advance the controlled root counter against 
 path = "module/src/spell/stacking.rs"
 symbol = "dr_category_for_effect"
 evidence = "vmangos d9173eca src/game/Spells/SpellEntry.cpp:281 SpellEntry::GetDiminishingReturnsGroup and SpellEntry.h:52 GetDiminishingReturnsGroupType. The Module requires an A_CONTROL mechanic and has no Frost Shock family override."
+
+[[known_gaps]]
+description = "Diminishing returns advance only after an Aura is placed. A control hit whose holder loses a stacking conflict misses the increment that vmangos makes before trying to add the holder."
+path = "module/src/spell/cast/targeting.rs"
+symbol = "aura_apply_amount"
+evidence = "vmangos d9173eca src/game/Spells/Spell.cpp:1733–1744,1807 Spell::DoSpellHitOnUnit calls IncrDiminishing before AddSpellAuraHolder. aura_apply_amount returns before bump_dr_level when place_aura rejects apply_group_conflict."
+
+[[known_gaps]]
+description = "A spell hit with multiple control effects can advance a counter more than once or use separate counters for its effects. vmangos chooses one group and one diminishing level for the entire hit."
+path = "module/src/spell/cast/targeting.rs"
+symbol = "aura_apply_amount"
+evidence = "vmangos d9173eca src/game/Spells/Spell.cpp:1733–1744 Spell::DoSpellHitOnUnit increments once per target hit and scales the holder at line 1783. aura_apply_amount selects and advances the group separately for each successfully placed control effect."

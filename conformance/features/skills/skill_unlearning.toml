@@ -42,3 +42,9 @@ description = "Unlearning a profession walks its ability rows in storage order, 
 path = "module/src/skill/unlearn.rs"
 symbol = "drop_skill"
 evidence = "PR #1678 source comparison; vmangos d9173eca Player::UpdateSkillTrainedSpells. The skill_unlearning Mining trace expects spell ids 2580, 2575, 2656 and 2657 in that order."
+
+[[known_gaps]]
+description = "A request to forget a skill that the Character cannot unlearn produces only a server warning. vmangos also requests a report to game masters."
+path = "module/src/skill/unlearn.rs"
+symbol = "unlearn_skill"
+evidence = "vmangos d9173eca src/game/Handlers/SkillHandler.cpp:59 WorldSession::HandleUnlearnSkillOpcode calls ProcessAnticheatAction with CHEAT_ACTION_LOG and CHEAT_ACTION_REPORT_GMS. unlearn_skill logs and returns."

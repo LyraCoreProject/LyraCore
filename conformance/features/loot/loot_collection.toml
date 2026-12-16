@@ -115,3 +115,27 @@ description = "When the highest loot rolls tie, the Module rerolls everyone in t
 path = "module/src/loot/rolls.rs"
 symbol = "resolve_roll"
 evidence = "vmangos d9173eca src/game/Group/Group.cpp:1153 and 1206 CountTheRoll replaces the Need or Greed winner only when the next roll strictly exceeds the current maximum."
+
+[[known_gaps]]
+description = "Reopening the same corpse skips the release of its current Loot Window. vmangos calls DoLootRelease even for the same GUID and sends a release response before reopening."
+path = "module/src/native/loot.rs"
+symbol = "release_other"
+evidence = "Static comparison at e5550d70a with vmangos d9173eca src/game/Objects/Player.cpp:7631-7632 Player::SendLoot and src/game/Handlers/LootHandler.cpp:390-402 WorldSession::DoLootRelease."
+
+[[known_gaps]]
+description = "A master cannot assign a row with a retained condition to an original eligible Group member who fails that condition. vmangos checks the target against the original looter list and storage limits without calling LootItem::AllowedForPlayer for the give."
+path = "module/src/loot/rolls.rs"
+symbol = "apply_master_give"
+evidence = "Static comparison at e5550d70a with vmangos d9173eca src/game/Handlers/LootHandler.cpp:709-736 WorldSession::HandleLootMasterGiveOpcode and src/game/LootMgr.cpp:539-547 Loot::IsAllowedLooter."
+
+[[known_gaps]]
+description = "Under Group Loot with one eligible member in reach, an ordinary item at or above the threshold waits in the window for manual pickup. vmangos awards the sole roller a Need win of 100 immediately and reserves the item for that winner if storage fails."
+path = "module/src/loot/rolls.rs"
+symbol = "apply_group_loot_rules"
+evidence = "Static comparison at e5550d70a with vmangos d9173eca src/game/Group/Group.cpp:852-874 Group::GroupLoot, :1011-1030 Group::StartLootRoll and :1093-1125 Group::CountSingleLooterRoll."
+
+[[known_gaps]]
+description = "A voter who reconnects before voting receives no refreshed roll countdown. When SendLootRollUponReconnect is enabled and the Character is still online, vmangos resends each pending roll with the time remaining on the creature. The option defaults to off."
+path = "module/src/loot/rolls.rs"
+symbol = "start_roll"
+evidence = "Static comparison at e5550d70a with vmangos d9173eca src/game/World.cpp:761, src/game/Handlers/CharacterHandler.cpp:701-703 WorldSession::HandlePlayerLogin and src/game/Group/Group.cpp:1043-1076 Group::SendLootStartRollsForPlayer. The Module emits ROLL_START only at roll creation."

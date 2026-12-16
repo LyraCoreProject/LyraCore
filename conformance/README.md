@@ -495,6 +495,10 @@ captures remain unverified.
 
 ## Source and Behavior coverage
 
+The [source-first review](reports/2026-12-12-source-review.md) starts from the pinned vmangos
+tree. It records the review scope, remaining uncertainties and the difference between a
+source finding and a measured result.
+
 The [source inventory](reports/source-coverage.md) checks the request list against the pinned
 vmangos dispatcher and indexes literal script registrations, World Source bindings and C++
 file references. The optional TSV lists individual rows for follow-up. A missing name can
@@ -561,10 +565,11 @@ gap) and every dimension covers at least 95% of its weight.
   or ability followed by Quick Shots (6150) on the shooter. Auto Shot and Arcane Shot
   exercise different trigger kinds. [The proc measure](proc_breadth.py) requires an observed
   trigger. Learning the talent or casting Quick Shots directly gives no credit.
-- **Loot rules.** In the patch-10 snapshot, Dig Rat (3444) uses reference 30119.
-  [The loot rule measure](loot_rule_breadth.py) can identify either equal-share drop.
-  A recording must preserve the item and display together. Item 5051 uses display 7107
-  and item 5052 uses 6705. Independent ranges would also permit the two incorrect pairings.
+- **Loot rules.** At harness revision `46d61732c`, `loot_dig_rat` records a drop from
+  reference 30119 and checks the item and display together. It accepts item 5051 with
+  display 7107 or item 5052 with display 6705. This establishes an equal-share drop
+  without measuring its frequency. [The loot rule measure](loot_rule_breadth.py)
+  still needs a drop attributable to a reference that selects a specific group.
 
 ## Trainable spells
 

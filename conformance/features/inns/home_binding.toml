@@ -49,3 +49,9 @@ description = "SMSG_PLAYERBOUND reports the Character's zone where vmangos repor
 path = "module/src/native/gossip.rs"
 symbol = "receive"
 evidence = "home_binding, bind, 0x0158 area. The survey at af56e35f5 with local changes reports 12 at the offshore fixture where the Golden Trace at harness 050b2854 reports 0. See vmangos d9173eca SpellEffects.cpp:5876 EffectBind and LyraCore 867dc2487 CMSG_BINDER_ACTIVATE."
+
+[[known_gaps]]
+description = "An accessible innkeeper on an instanceable map can set a Character’s home there. vmangos refuses to bind on any instanceable map and leaves gossip open."
+path = "module/src/character.rs"
+symbol = "set_home"
+evidence = "vmangos d9173eca src/game/Handlers/NPCHandler.cpp:496 WorldSession::SendBindPoint returns before casting or closing gossip on an instanceable map. module/src/native/gossip.rs receive calls set_home after the Innkeeper gate, which checks the shared partition but does not exclude instanceable maps."

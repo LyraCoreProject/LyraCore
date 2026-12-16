@@ -87,3 +87,21 @@ description = "Ticket ages include fractional seconds. A read half a second afte
 path = "module/src/native/ticket.rs"
 symbol = "ticket_packet"
 evidence = "vmangos d9173eca src/game/GMTicketMgr.cpp:33,138-145 GetAge and GmTicket::FillPacket, src/game/GMTicketMgr.h SetMessage and UpdateLastChange. The Module divides elapsed microseconds by MICROS_PER_DAY."
+
+[[known_gaps]]
+description = "When a GM answers an online player, the immediate ticket reply reports a queue-change age of zero. vmangos reports the time since the preceding queue change, then resets the clock."
+path = "module/src/native/ticket.rs"
+symbol = "complete_gm_ticket"
+evidence = "vmangos d9173eca src/game/Commands/TicketCommands.cpp:188–199 sends the response before UpdateLastChange. GmTicket::FillPacket in src/game/GMTicketMgr.cpp:145 reads GetLastChange. The Module calls record_change before ticket_packet."
+
+[[known_gaps]]
+description = "The answered-ticket notification and the refusal to edit a completed ticket always use English, even for sessions with a translated message."
+path = "module/src/native/ticket.rs"
+symbol = "update_text"
+evidence = "vmangos d9173eca src/game/Handlers/GMTicketHandler.cpp:54 and src/game/GMTicketMgr.cpp:153 use session-localized messages through ChatHandler::SendSysMessage and WorldSession::GetMangosString. World Source 46417908 mangos_string rows 2047 and 2048 include French and German translations. The Module uses fixed READ_ONLY and ANSWERED text."
+
+[[known_gaps]]
+description = "After a server restart with open tickets, the reported queue-change age can include time before the restart. vmangos initializes that clock at startup."
+path = "module/src/native/ticket.rs"
+symbol = "system"
+evidence = "vmangos d9173eca src/game/GMTicketMgr.cpp initializes _lastChange with time(nullptr) and GmTicket::FillPacket reads that clock. The Module reads last_change_micros from the stored game_gm_ticket_system row when building the reply."

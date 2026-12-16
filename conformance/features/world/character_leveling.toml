@@ -6,7 +6,7 @@ requests = []
 replies = ["0x01D4", "0x00A9"]
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
-scenarios = []
+scenarios = ["level_sarkoth"]
 deliberate_deviations = []
 prerequisites = []
 tests = []
@@ -30,3 +30,21 @@ description = "When a quest grants more XP than needed to reach level 60, LyraCo
 path = "module/src/xp.rs"
 symbol = "progression_after_award"
 evidence = "vmangos d9173eca src/game/Objects/Player.cpp Player::GiveXP writes newXP after the level loop. progression_after_award returns zero XP as soon as the Character reaches the cap."
+
+[[known_gaps]]
+description = "A Character wearing gear that raises maximum health can receive an understated or zero health gain in SMSG_LEVELUP_INFO. The same error affects maximum mana. vmangos compares the two levels without equipment bonuses."
+path = "module/src/xp.rs"
+symbol = "grant_xp"
+evidence = "vmangos d9173eca src/game/Objects/Player.cpp:3162-3183 Player::GiveLevel uses class and creation stats at both levels. In Core c16fa4b8f module/src/spell/effects.rs write_vitals includes gear, module/src/stats.rs apply_level_stats snapshots those maxima then writes base maxima. grant_xp subtracts the former from the latter with saturation and module/src/native/progression.rs levelup sends the result."
+
+[[known_gaps]]
+description = "A level 20 Character on an unverified ordinary account can still gain XP. With RestrictUnverifiedAccounts enabled, vmangos refuses XP awards starting at level 20."
+path = "module/src/xp.rs"
+symbol = "grant_xp"
+evidence = "vmangos d9173eca src/game/Objects/Player.cpp:3033 Player::GiveXP checks TRIAL_MAX_LEVEL (src/game/Database/DBCEnums.h:41) and src/game/Server/WorldSession.cpp:372 HasTrialRestrictions. Core c16fa4b8f grant_xp checks the common level cap and amount without an account restriction."
+
+[[known_gaps]]
+description = "Consecutive play time never reduces XP. With play time limits enabled, vmangos halves XP at three hours and stops awarding it at five hours."
+path = "module/src/xp.rs"
+symbol = "grant_xp"
+evidence = "vmangos d9173eca src/game/Server/WorldSession.cpp:377-418,516-518 CheckPlayedTimeLimit sets partial and no-play flags at the thresholds in WorldSession.h:139-142. src/game/Objects/Player.cpp:3008 Player::GiveXP applies them before personal rates. Core c16fa4b8f grant_xp applies the GM rate without a play time check."

@@ -44,3 +44,21 @@ description = "A deposit into a full bank and a withdrawal into full bags both r
 path = "module/src/native/economy.rs"
 symbol = "auto_bank"
 evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/ItemHandler.cpp#L923-L930 https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/ItemHandler.cpp#L956-L965 https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp#L10023 https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp#L9413"
+
+[[known_gaps]]
+description = "Buying a bank slot with the Character’s own GUID fails even for an operator with bank command access. vmangos accepts that GUID when the Character has access to the bank command."
+path = "module/src/items/economy.rs"
+symbol = "apply_buy_bank_slot"
+evidence = "Static comparison at e5550d70a with vmangos d9173eca src/game/Handlers/ItemHandler.cpp:847-880 WorldSession::CheckBanker and WorldSession::HandleBuyBankSlotOpcode. The Module rejects a player as the banker in module/src/npc_interaction.rs:252."
+
+[[known_gaps]]
+description = "The fifth and sixth bank bag slots each cost 25 gold. vmangos charges 50 and 100 gold respectively, so a Character with only 25 gold can buy either slot in the Module when vmangos would refuse the purchase."
+path = "module/src/items/economy.rs"
+symbol = "apply_buy_bank_slot"
+evidence = "Static comparison at c16fa4b8f, BANK_SLOT_PRICES at line 18 and purchase at 54-74. vmangos d9173eca src/game/Database/DBCStores.cpp:199 and Handlers/ItemHandler.cpp:872-909 look up the next slot and deduct its price. BankBagSlotPrices.dbc rows 5 and 6 contain 500000 and 1000000 copper."
+
+[[known_gaps]]
+description = "After six bank bag slots the Module always returns the too-many-slots refusal. On a request for a seventh, vmangos finds a price of 999999999 copper and returns insufficient funds if the Character has less."
+path = "module/src/items/economy.rs"
+symbol = "apply_buy_bank_slot"
+evidence = "Static request handling only, stock client reachability unverified. At c16fa4b8f the six-entry BANK_SLOT_PRICES lookup returns AlreadyMaxed. vmangos d9173eca src/game/Handlers/ItemHandler.cpp:882-907 tests for a missing row first, then funds. BankBagSlotPrices.dbc has row 7."

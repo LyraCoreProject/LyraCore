@@ -43,3 +43,15 @@ description = "A shared random roll sorts reversed bounds and caps both at 10,00
 path = "module/src/group.rs"
 symbol = "normalized_roll_range"
 evidence = "vmangos d9173eca src/game/Handlers/GroupHandler.cpp:403–419 HandleRandomRollOpcode. The party_status recording rolls from 1 to 100."
+
+[[known_gaps]]
+description = "Outside a battleground, asking for one’s own party member stats returns offline status in the Module. vmangos accepts the requester’s own GUID and returns full stats even when solo."
+path = "module/src/native/member_stats.rs"
+symbol = "request"
+evidence = "vmangos d9173eca src/game/Handlers/GroupHandler.cpp:778-804 WorldSession::HandleRequestPartyMemberStatsOpcode and Objects/Player.h:2452 Player::IsInSameRaidWith. See also module/src/native/member_stats.rs:113-130 mates."
+
+[[known_gaps]]
+description = "Two valid minimap pings from one party member within a second produce only one ping for the other members. The same limit applies independently to shared random rolls. vmangos broadcasts both requests of each kind."
+path = "module/src/native/party.rs"
+symbol = "admit"
+evidence = "Core c16fa4b8f receive at 171-195 checks separate one-second deadlines before routing. vmangos d9173eca src/game/Handlers/GroupHandler.cpp:391-432 HandleMinimapPingOpcode and HandleRandomRollOpcode broadcast each valid request, excluding the sender only for pings."

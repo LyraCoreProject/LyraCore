@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 
 use lyracore_package_delta::fixture_ids::RECRUITS_TUNIC;
 use lyracore_package_delta::{packed_form_spell_id, packed_spell_form_id};
+use lyracore_protocol::codec::update_mask::{idx, UpdateMaskValues};
 use lyracore_shared::spell::taxonomy::*;
 use serde_json::json;
 use support::{actor, number, ReducerConnection, Row, Standalone};
@@ -1731,31 +1732,33 @@ fn resistance_auras_show_as_each_schools_buff_and_malus_in_the_client_fields() {
             school_mask,
         );
     }
-    for spell in [ARMOR_BUFF, FROST_BUFF, ARMOR_MALUS] {
+    let positive = idx::PLAYER_FIELD_RESISTANCEBUFFMODSPOSITIVE;
+    let negative = idx::PLAYER_FIELD_RESISTANCEBUFFMODSNEGATIVE;
+    for (spell, school, total, modifier, amount) in [
+        (ARMOR_BUFF, 0, 40 + 50, positive, 50),
+        (FROST_BUFF, 4, 30, positive, 30),
+        (ARMOR_MALUS, 0, 40 + 50 - 10, negative, -10),
+    ] {
         cast(&shard, spell);
+        let mut fields = UpdateMaskValues::new();
+        fields.set_u32(idx::UNIT_RESISTANCES + school, total);
+        fields.set_u32(modifier + school, amount as u32);
+        let (opcode, body) = lyracore_protocol::codec::build_values_update_raw(1, &fields);
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            let packets = wire.wait_for_packets(Duration::from_secs(1)).unwrap();
+            if packets
+                .iter()
+                .any(|packet| packet.opcode == Some(opcode) && packet.body == body)
+            {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "missing resistance update for spell {spell}"
+            );
+        }
     }
-
-    let mut values = lyracore_protocol::codec::ResistanceValues::default();
-    values.total[0] = 40 + 50 - 10;
-    values.total[4] = 30;
-    values.buff[0] = 50.0;
-    values.buff[4] = 30.0;
-    values.malus[0] = -10.0;
-    let (opcode, body) = lyracore_protocol::codec::build_player_resistance_values(1, &values);
-    let deadline = Instant::now() + Duration::from_secs(10);
-    let mut packets = wire.wait_for_packets(Duration::from_secs(1)).unwrap();
-    let carries_fields = |packets: &[lyracore_test_support::NativePacket]| {
-        packets
-            .iter()
-            .any(|packet| packet.opcode == Some(opcode) && packet.body == body)
-    };
-    while !carries_fields(&packets) && Instant::now() < deadline {
-        packets.extend(wire.wait_for_packets(Duration::from_secs(1)).unwrap());
-    }
-    assert!(
-        carries_fields(&packets),
-        "the Character's VALUES update carries each school's total, buff and malus"
-    );
 }
 
 #[test]

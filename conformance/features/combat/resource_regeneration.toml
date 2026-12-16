@@ -6,7 +6,7 @@ requests = []
 replies = ["0x00A9"]
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
-scenarios = []
+scenarios = ["energy_recovery"]
 deliberate_deviations = []
 prerequisites = []
 tests = []
@@ -24,3 +24,21 @@ description = "White swings grant a fixed amount of rage per point of damage dea
 path = "module/src/combat/tables.rs"
 symbol = "rage_from_damage"
 evidence = "vmangos d9173eca src/game/Objects/Player.cpp Player::RewardRage. module/src/combat/damage.rs apply_hit and reward_taken_rage pass only damage and direction."
+
+[[known_gaps]]
+description = "Out of combat at normal rates, a Character loses 50 internal rage units every four seconds. vmangos removes 20 every two seconds, leaving 60 of an initial 100 after two ticks where LyraCore leaves 50 after one."
+path = "module/src/combat/tables.rs"
+symbol = "regen_entity_power"
+evidence = "vmangos d9173eca src/game/Objects/Player.cpp:2269 Player::RegenerateAll and :2289 Player::Regenerate use REGEN_TIME_PLAYER_FULL of 2000 ms and a loss of 20. module/src/creatures/cycle/mod.rs run_cycle calls regenerate on global sense ticks, every eight 500 ms ticks in module/src/creatures/tick/cadence.rs. RAGE_DECAY_PER_TICK is 50."
+
+[[known_gaps]]
+description = "Out-of-combat rage continues to decay under an interrupt-regeneration Aura. vmangos suspends the loss while Aura type 94 is present."
+path = "module/src/combat/tables.rs"
+symbol = "regen_entity_power"
+evidence = "vmangos d9173eca src/game/Objects/Player.cpp:2269 Player::RegenerateAll checks SPELL_AURA_INTERRUPT_REGEN before regenerating rage. importer/src/spell_kind.rs aura_mod_to_kind maps InterruptRegen to A_FLAG. module/src/creatures/cycle/ctx.rs powered_to passes only combat state and the percentage modifier from power_regen_rate. Spells/SpellAuras.cpp:8147 Aura::HandleInterruptRegen also enters combat on application."
+
+[[known_gaps]]
+description = "Energy ticks follow a shared clock, so a newly logged-in rogue below maximum energy can wait until the next shared boundary. vmangos starts the Character’s own regeneration timer at zero and restores energy on the first living update."
+path = "module/src/combat/energy.rs"
+symbol = "regenerate_energy"
+evidence = "vmangos d9173eca src/game/Objects/Player.cpp:144 initializes m_regenTimer to zero. Player::Update at :1242 calls Player::RegenerateAll at :2269, which includes energy. The Module uses CLOCK_ID 0 for all energy users and module/src/combat/tables.rs energy_ticks_between counts shared two-second boundaries. module/src/world/character_entity.rs restore_vitals calls regenerate_at_once, which advances only the health and mana timer."

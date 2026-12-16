@@ -407,3 +407,39 @@ description = "Crafted items omit the creator GUID. vmangos records the crafter 
 path = "module/src/items/exchange.rs"
 symbol = "new_stack"
 evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp:1960 Spell::DoCreateItem and Objects/ItemPrototype.h:535 HasSignature. Build-5875 profession CREATE_ITEM spells reference 766 distinct signature-eligible products in patch 10 (World Source 46417908)."
+
+[[known_gaps]]
+description = "Splitting into a compatible partial stack fails with WrongSlot even when the whole split fits. vmangos merges the split into that stack."
+path = "module/src/items/inventory.rs"
+symbol = "apply_item_split"
+evidence = "Static comparison at e5550d70a with vmangos d9173eca src/game/Objects/Player.cpp:11018-11038 Player::SplitItem, :9088 Player::_CanStoreItem and :8864-8884 Player::_CanStoreItem_InSpecificSlot."
+
+[[known_gaps]]
+description = "A dead Character can move worn gear to an empty backpack slot. vmangos allows a dead Character to swap only between inventory positions and returns EQUIP_ERR_YOU_ARE_DEAD for a swap involving equipment."
+path = "module/src/items/inventory.rs"
+symbol = "apply_item_move"
+evidence = "Static comparison at e5550d70a with vmangos d9173eca src/game/Objects/Player.cpp:11083-11103 Player::SwapItem."
+
+[[known_gaps]]
+description = "CMSG_DESTROYITEM can destroy worn armor during combat or the main-hand item while disarmed. vmangos checks CanUnequipItem before destroying even part of an equipped stack."
+path = "module/src/items/inventory.rs"
+symbol = "apply_item_destroy"
+evidence = "Static comparison at e5550d70a with vmangos d9173eca src/game/Handlers/ItemHandler.cpp:230-244 WorldSession::HandleDestroyItemOpcode and src/game/Objects/Player.cpp:9791-9825 Player::CanUnequipItem."
+
+[[known_gaps]]
+description = "A dead Character cannot destroy a normal disposable item in the backpack. vmangos accepts a full-stack destroy request for that item while dead."
+path = "module/src/items/inventory.rs"
+symbol = "apply_item_destroy"
+evidence = "Static comparison at c16fa4b8f against vmangos d9173eca. 27-38 refuses zero health before slot lookup. Server/Protocol/Opcodes.cpp:354 dispatches CMSG_DESTROYITEM for logged-in players. Handlers/ItemHandler.cpp:230-267 checks unequipping only for worn and bag positions and calls Objects/Player.cpp:10587 Player::DestroyItem for count zero without a life check."
+
+[[known_gaps]]
+description = "If a saved inventory item has lost its template, login keeps the item and includes it in the owner’s item list. vmangos removes the inventory and item records and records the lost entry and count for recovery."
+path = "module/src/native/view.rs"
+symbol = "items"
+evidence = "LyraCore c16fa4b8f module/src/items/ops.rs:24-34 grant_starter_item accepts existing rows and native/view.rs:174-208,227-234 maps them with an optional template. vmangos d9173eca src/game/Objects/Player.cpp:15468-15479 Player::_LoadInventory writes character_deleted_items."
+
+[[known_gaps]]
+description = "An item that can no longer be equipped in its saved slot stays there on login. vmangos checks the slot again and mails the item back to its owner if the equip check fails."
+path = "module/src/character.rs"
+symbol = "apply_player_login"
+evidence = "LyraCore c16fa4b8f character.rs:604-630 and items/ops.rs:24-34 reuse the saved inventory, and native/view.rs:194,227-234 retains its slots. vmangos d9173eca src/game/Objects/Player.cpp:15562-15571,15619-15661 Player::_LoadInventory removes rejected placements and sends the items by mail."

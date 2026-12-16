@@ -183,3 +183,141 @@ description = "When the hourly bells event activates, world bells do not play th
 path = "importer/src/world_import.rs"
 symbol = "collect_gameobject_spawns"
 evidence = "vmangos d9173eca src/scripts/world/go_scripts.cpp:138-255 go_bells constructor and UpdateAI. LyraCore 9b976670f has no named bell AI for the area-specific sound choice and scheduled rings."
+
+[[known_gaps]]
+description = "The Relic Bundle does not stage the Battle of Darrowshire, from the first defenders through Horgus and Redpath’s corruption to Joseph Redpath’s appearance."
+path = "module/src/gameobject.rs"
+symbol = "GameObjectTemplate"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/eastern_plaguelands.cpp:1004-1535 (go_darrowshire_trigger). Spell 18987 creates 177526. The Module has no update or summoned-death handler for the bundle, and importer/src/world_import.rs gameobject_template_rows carries no such AI."
+
+[[known_gaps]]
+description = "The Transpolyporters lack the proximity trigger that casts 11362 or 11409 only for a player carrying item 9173."
+path = "module/src/gameobject.rs"
+symbol = "activate_trap_from_relay"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/stranglethorn_vale/stranglethorn_vale.cpp:140-153 go_transpolyporter. vmangos GameObject.cpp:524-537 checks OnUse before the environmental trap cast. LyraCore daa2fe6e9 importer/src/world_import.rs:1916-1925 keeps trap spell and cooldown, but relay activation has no item check and spring_hunter_traps only scans placed Hunter Traps."
+
+[[known_gaps]]
+description = "The Bay of Storms lightning object does not cycle custom animations 0, 1 and 2 after one second and then every three to eight seconds."
+path = "module/src/gameobject.rs"
+symbol = "respawn_timer_elapsed"
+evidence = "vmangos d9173eca src/scripts/kalimdor/azshara/azshara.cpp:215-241 go_bay_of_storms. LyraCore daa2fe6e9 Event 9542 names 180670. Object timers handle lifetime changes without a recurring custom animation sequence."
+
+[[known_gaps]]
+description = "A Ghost Magnet with no active magnet aura within 30 yards does not create the two-minute aura, summon eight Magrami Spectres and replace slain spectres while active."
+path = "module/src/gameobject.rs"
+symbol = "respawn_timer_elapsed"
+evidence = "vmangos d9173eca src/scripts/kalimdor/desolace/desolace.cpp:317-386 go_ghost_magnet. LyraCore daa2fe6e9 Spell 19588 names 177746. Object timers have no aura exclusion or timed and death-triggered summons of 11560."
+
+[[known_gaps]]
+description = "The Unforged and Forged Seals of Ascension lack their three-minute deletion timers. The Unforged Seal also lacks immediate deletion on use."
+path = "module/src/gameobject.rs"
+symbol = "respawn_timer_elapsed"
+evidence = "vmangos d9173eca src/scripts/kalimdor/dustwallow_marsh/dustwallow_marsh.cpp:693-743 go_unforged_seal, go_forged_seal. LyraCore daa2fe6e9 Spells 16057 and 16054 name 175321 and 175322. Neither object timers nor the spell-focus use path implement these deletion rules."
+
+[[known_gaps]]
+description = "The Fixed Trap does not stop Guard Slip’kik within two yards, clear his threat, make him immune to players and NPCs, apply Ice Lock and delete itself."
+path = "importer/src/world_import.rs"
+symbol = "collect_gameobject_spawns"
+evidence = "vmangos d9173eca src/scripts/kalimdor/feralas/dire_maul/instance_dire_maul.cpp:1287-1313 go_fixed_trap. LyraCore daa2fe6e9 imports no proximity check for 179512 and the Module has no guard-specific cast of 22856."
+
+[[known_gaps]]
+description = "The Putrid Mushroom lacks its 121-second deletion timer."
+path = "importer/src/world_import.rs"
+symbol = "collect_gameobject_spawns"
+evidence = "vmangos d9173eca src/scripts/world/dragons_of_nightmare/boss_dragon_of_nightmare.cpp:196-207 go_putrid_shroom. LyraCore daa2fe6e9 imports no object AI timer for trap 180517."
+
+[[known_gaps]]
+description = "During an active elemental invasion, rifts in the matching zone do not replenish three to six wandering invaders every 70 seconds or advance the spawn stage after 50 kills or an elapsed hour."
+path = "importer/src/world_import.rs"
+symbol = "collect_gameobject_spawns"
+evidence = "vmangos d9173eca src/scripts/world/elemental_invasions.cpp:33-148 go_elemental_invasion_rift_fire, go_elemental_invasion_rift_water, go_elemental_invasion_rift_earth, go_elemental_invasion_rift_air. LyraCore daa2fe6e9 imports no stage or population controller for 179664 through 179667."
+
+[[known_gaps]]
+description = "During the Fireworks event, Cheer Speakers do not play cheers and launch fireworks at zone-specific positions during the first ten minutes of the hour."
+path = "importer/src/world_import.rs"
+symbol = "collect_gameobject_spawns"
+evidence = "vmangos d9173eca src/scripts/world/fireworks_show.cpp:624-743 go_cheer_speaker. LyraCore daa2fe6e9 has no clock-driven show for speaker 180749 even when the event is active."
+
+[[known_gaps]]
+description = "The Darkmoon Faire Music Doodad does not play track 8440 after one second and every five seconds thereafter while event 4 or 5 is active."
+path = "importer/src/world_import.rs"
+symbol = "collect_gameobject_spawns"
+evidence = "vmangos d9173eca src/scripts/world/go_scripts.cpp:273-309 go_darkmoon_faire_music. LyraCore daa2fe6e9 imports no event-gated music timer for 180335."
+
+[[known_gaps]]
+description = "Lunar Festival firecrackers do not schedule despawn zero to two seconds after use. Entries 180763 and 180764 also lack their automatic 30 to 60 second timer."
+path = "importer/src/world_import.rs"
+symbol = "collect_gameobject_spawns"
+evidence = "vmangos d9173eca src/scripts/world/go_scripts.cpp:375-409 go_lunar_festival_firecracker. LyraCore daa2fe6e9 has no firecracker despawn schedule on creation or use."
+
+[[known_gaps]]
+description = "Spawned Firework Rockets lack the immediate despawn scheduled for their first AI update."
+path = "importer/src/world_import.rs"
+symbol = "collect_gameobject_spawns"
+evidence = "vmangos d9173eca src/scripts/world/go_scripts.cpp:328-351 go_firework_rocket. LyraCore daa2fe6e9 imports no zero-delay despawn for the rocket templates including 180851 and 180854."
+
+[[known_gaps]]
+description = "Creating a Scourge Invasion Circle does not immediately cast 28344 on itself to spawn a Necrotic Shard."
+path = "importer/src/world_import.rs"
+symbol = "collect_gameobject_spawns"
+evidence = "vmangos d9173eca src/scripts/world/scourge_invasion.cpp:261-268 scourge_invasion_go_circle. LyraCore daa2fe6e9 has no creation cast for 181136. Its trap spell alone does not implement the constructor."
+
+[[known_gaps]]
+description = "Scourge Invasion necropolises lack the scripted active state and 3000-yard visibility override set on creation."
+path = "importer/src/world_import.rs"
+symbol = "collect_gameobject_spawns"
+evidence = "vmangos d9173eca src/scripts/world/scourge_invasion.cpp:278-286 scourge_invasion_go_necropolis. LyraCore daa2fe6e9 imports no constructor override for the five necropolis templates including 181154."
+
+[[known_gaps]]
+description = "An emptied mineral vein represented as a chest always despawns. For minSuccessOpens above zero and maxSuccessOpens greater than the minimum, vmangos counts uses, guarantees reopening below the scaled minimum and rolls for another use below the maximum with a Mining skill bonus."
+path = "module/src/gameobject.rs"
+symbol = "chest_emptied"
+evidence = "Static comparison at e5550d70a with vmangos d9173eca src/game/Handlers/LootHandler.cpp:438-486 WorldSession::DoLootRelease."
+
+[[known_gaps]]
+description = "A non-consumable chest with chestRestockTime follows the ordinary despawn path when emptied. vmangos keeps it in place, marks it unavailable and restores it to ready after the configured restock interval."
+path = "module/src/gameobject.rs"
+symbol = "chest_emptied"
+evidence = "Static comparison at e5550d70a with vmangos d9173eca src/game/Objects/GameObject.cpp:381-395 and :629-639 GameObject::Update."
+
+[[known_gaps]]
+description = "A temporarily spawned chest can disappear after the first looter takes its only party-wide quest item. vmangos returns such a chest to ready on release so another quester can use it."
+path = "module/src/gameobject.rs"
+symbol = "chest_loot_released"
+evidence = "Static comparison at e5550d70a with vmangos d9173eca src/game/Handlers/LootHandler.cpp:421-426 WorldSession::DoLootRelease and src/game/LootMgr.cpp:465-466 Loot::AddItem. The Module rolls with no recipients in module/src/gameobject.rs:1992-1999 and hides the emptied summon at :1204-1208."
+
+[[known_gaps]]
+description = "Reopening a partially looted world chest and keeping its Loot Window open prevents expiry at the five-minute deadline. vmangos deactivates the chest when the cooldown set on partial release expires, even if a window is open."
+path = "module/src/gameobject.rs"
+symbol = "respawn_timer_elapsed"
+evidence = "Static comparison at e5550d70a with vmangos d9173eca src/game/Handlers/LootHandler.cpp:505-513 WorldSession::DoLootRelease and src/game/Objects/GameObject.cpp:590-596 GameObject::Update."
+
+[[known_gaps]]
+description = "An ordinary environmental trap such as Campfire (2061) does not cast its spell when a player comes within its trigger radius. vmangos searches for a nearby player while the trap is ready and starts a cooldown after triggering."
+path = "module/src/gameobject.rs"
+symbol = "GameObjectTrap"
+evidence = "Source reading at c16fa4b8f. GameObjectTrap stores spell and cooldown but no radius. activate_trap_from_relay needs a script, module/src/hunter_trap.rs run_pass scans HunterTrap rows and module/src/battleground/battle.rs take_buffs handles battleground buffs. vmangos d9173eca src/game/Objects/GameObject.cpp GameObject::Update GO_READY uses AnyPlayerInObjectRangeCheck for environmental traps. The immutable patch-10 gameobject_template and gameobject dump has a placed entry 2061 with data2 2, data3 7897 and data4 0."
+
+[[known_gaps]]
+description = "A fishing bobber lacks its timed bite and missed-catch notifications. vmangos activates the bobber, plays sound 3355 and sends its animation. If it expires unused, the owner’s channel ends and the owner receives SMSG_FISH_NOT_HOOKED."
+path = "module/src/gameobject.rs"
+symbol = "respawn_timer_elapsed"
+evidence = "Source reading at c16fa4b8f. respawn_timer_elapsed handles spawn visibility, temporary objects, chests and respawn without a fishing timer or owner notification. vmangos d9173eca src/game/Objects/GameObject.cpp GameObject::Update lines 359–382 and 414–426 handle GAMEOBJECT_TYPE_FISHINGNODE before any use request."
+
+[[known_gaps]]
+description = "Observers miss SMSG_GAMEOBJECT_RESET_STATE when a default spawn with a slow-open lock returns."
+path = "module/src/gameobject.rs"
+symbol = "respawn"
+evidence = "Source reading at c16fa4b8f. respawn clears loot and unlock state and updates the object with no lock-specific packet. vmangos d9173eca src/game/Objects/GameObject.cpp GameObject::Update lines 448–453 adds the object with a temporary spawn animation delay and calls SendGameObjectReset when lock Index[1] is LOCKTYPE_SLOW_OPEN. SendGameObjectReset broadcasts the guid."
+
+[[known_gaps]]
+description = "A ready chest with a collision model cannot block a line of sight ray. vmangos enables the model while the chest is ready and disables it as its loot state changes."
+path = "module/src/go_collider.rs"
+symbol = "register"
+evidence = "Source reading at c16fa4b8f. register accepts only doors and buttons for the dynamic ray query in module/src/vmap.rs ray. vmangos d9173eca src/game/vmap/GameObjectModel.cpp GameObjectModel::construct admits eligible chest displays with valid bounds and models. src/game/Objects/GameObject.cpp AddToWorld inserts the model and UpdateCollisionState tests GO_READY for chests."
+
+[[known_gaps]]
+description = "A quest chest that has loot for the viewer lacks the activation flag on CREATE. A change in quest eligibility also fails to refresh that flag while the chest stays in view."
+path = "crates/lyracore-protocol/src/codec/update_object.rs"
+symbol = "sent_fields"
+evidence = "vmangos d9173eca src/game/Objects/GameObject.cpp:1180-1231 GameObject::ActivateToQuest checks quest loot. Objects/Object.cpp:645-687,910-935 writes GO_DYNFLAG_LO_ACTIVATE and Objects/Player.cpp:19608-19634 refreshes visible objects when eligibility changes. Core c16fa4b8f codec/gameobject.rs:60-96,131-142 supplies no quest flag, codec/update_object.rs:245-255 inserts zero and native/visibility.rs:221-231,310-313 clones a shared object CREATE."

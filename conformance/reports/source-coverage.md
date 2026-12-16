@@ -24,12 +24,12 @@ A single import gap can cover a family without naming its members. Examples incl
 
 | Source | Names | With registration | Mentioned |
 |---|---:|---:|---:|
-| `areatrigger_template` | 24 | 24 | 0 |
-| `creature_template` | 440 | 440 | 185 |
-| `gameobject_template` | 81 | 81 | 0 |
-| `map_template` | 24 | 24 | 8 |
-| `scripted_event_id` | 7 | 7 | 0 |
-| `spell_template` | 149 | 149 | 0 |
+| `areatrigger_template` | 24 | 24 | 21 |
+| `creature_template` | 440 | 440 | 434 |
+| `gameobject_template` | 81 | 81 | 73 |
+| `map_template` | 24 | 24 | 24 |
+| `scripted_event_id` | 7 | 7 | 6 |
+| `spell_template` | 149 | 149 | 114 |
 
 8 registered names have no binding in those six tables.
 Other entry points and hardcoded dispatch can still invoke scripts.
@@ -41,102 +41,102 @@ repository path in a Behavior TOML. This includes optional code and server inter
 
 | Directory | Files | Mentioned |
 |---|---:|---:|
-| `game` | 31 | 11 |
-| `game/AI` | 19 | 6 |
+| `game` | 31 | 18 |
+| `game/AI` | 19 | 11 |
 | `game/Anticheat` | 1 | 0 |
 | `game/Anticheat/MovementAnticheat` | 1 | 0 |
 | `game/Anticheat/WardenAnticheat` | 7 | 0 |
-| `game/AuctionHouse` | 2 | 0 |
+| `game/AuctionHouse` | 2 | 1 |
 | `game/Battlegrounds` | 5 | 5 |
-| `game/Chat` | 7 | 3 |
-| `game/Commands` | 11 | 1 |
-| `game/Database` | 4 | 0 |
-| `game/Group` | 3 | 1 |
+| `game/Chat` | 7 | 5 |
+| `game/Commands` | 11 | 5 |
+| `game/Database` | 4 | 1 |
+| `game/Group` | 3 | 2 |
 | `game/Guild` | 2 | 1 |
 | `game/Handlers` | 25 | 24 |
-| `game/LFG` | 3 | 2 |
+| `game/LFG` | 3 | 3 |
 | `game/Mail` | 2 | 2 |
-| `game/Maps` | 14 | 4 |
+| `game/Maps` | 14 | 7 |
 | `game/Maps/Pool` | 1 | 1 |
-| `game/Movement` | 15 | 4 |
+| `game/Movement` | 15 | 8 |
 | `game/Movement/spline` | 5 | 0 |
-| `game/Objects` | 29 | 9 |
+| `game/Objects` | 29 | 11 |
 | `game/OutdoorPvP` | 3 | 3 |
 | `game/PacketBroadcast` | 3 | 0 |
 | `game/PlayerBots` | 6 | 0 |
 | `game/Server` | 3 | 1 |
-| `game/Server/Packets` | 28 | 2 |
+| `game/Server/Packets` | 28 | 3 |
 | `game/Server/Protocol` | 1 | 1 |
 | `game/Spells` | 8 | 6 |
-| `game/Threat` | 2 | 1 |
-| `game/Transports` | 2 | 1 |
-| `game/vmap` | 9 | 0 |
-| `realmd` | 5 | 0 |
+| `game/Threat` | 2 | 2 |
+| `game/Transports` | 2 | 2 |
+| `game/vmap` | 9 | 2 |
+| `realmd` | 5 | 3 |
 | `scripts` | 2 | 0 |
 | `scripts/PrecompiledHeaders` | 1 | 0 |
-| `scripts/battlegrounds` | 2 | 1 |
-| `scripts/custom` | 2 | 0 |
+| `scripts/battlegrounds` | 2 | 2 |
+| `scripts/custom` | 2 | 1 |
 | `scripts/eastern_kingdoms/alterac_mountains` | 1 | 0 |
-| `scripts/eastern_kingdoms/arathi_highlands` | 1 | 0 |
-| `scripts/eastern_kingdoms/blasted_lands` | 1 | 0 |
-| `scripts/eastern_kingdoms/burning_steppes` | 1 | 0 |
-| `scripts/eastern_kingdoms/burning_steppes/blackrock_depths` | 11 | 8 |
-| `scripts/eastern_kingdoms/burning_steppes/blackrock_spire` | 9 | 7 |
-| `scripts/eastern_kingdoms/burning_steppes/blackwing_lair` | 10 | 3 |
-| `scripts/eastern_kingdoms/burning_steppes/molten_core` | 11 | 1 |
-| `scripts/eastern_kingdoms/dun_morogh` | 1 | 0 |
-| `scripts/eastern_kingdoms/dun_morogh/gnomeregan` | 3 | 0 |
+| `scripts/eastern_kingdoms/arathi_highlands` | 1 | 1 |
+| `scripts/eastern_kingdoms/blasted_lands` | 1 | 1 |
+| `scripts/eastern_kingdoms/burning_steppes` | 1 | 1 |
+| `scripts/eastern_kingdoms/burning_steppes/blackrock_depths` | 11 | 11 |
+| `scripts/eastern_kingdoms/burning_steppes/blackrock_spire` | 9 | 9 |
+| `scripts/eastern_kingdoms/burning_steppes/blackwing_lair` | 10 | 10 |
+| `scripts/eastern_kingdoms/burning_steppes/molten_core` | 11 | 11 |
+| `scripts/eastern_kingdoms/dun_morogh` | 1 | 1 |
+| `scripts/eastern_kingdoms/dun_morogh/gnomeregan` | 3 | 3 |
 | `scripts/eastern_kingdoms/duskwood` | 1 | 1 |
 | `scripts/eastern_kingdoms/eastern_plaguelands` | 1 | 1 |
-| `scripts/eastern_kingdoms/eastern_plaguelands/naxxramas` | 16 | 5 |
-| `scripts/eastern_kingdoms/eastern_plaguelands/stratholme` | 12 | 7 |
-| `scripts/eastern_kingdoms/elwynn_forest` | 1 | 0 |
-| `scripts/eastern_kingdoms/hillsbrad_foothills` | 1 | 0 |
-| `scripts/eastern_kingdoms/hinterlands` | 1 | 0 |
+| `scripts/eastern_kingdoms/eastern_plaguelands/naxxramas` | 16 | 16 |
+| `scripts/eastern_kingdoms/eastern_plaguelands/stratholme` | 12 | 11 |
+| `scripts/eastern_kingdoms/elwynn_forest` | 1 | 1 |
+| `scripts/eastern_kingdoms/hillsbrad_foothills` | 1 | 1 |
+| `scripts/eastern_kingdoms/hinterlands` | 1 | 1 |
 | `scripts/eastern_kingdoms/loch_modan` | 1 | 1 |
 | `scripts/eastern_kingdoms/searing_gorge` | 1 | 1 |
-| `scripts/eastern_kingdoms/silverpine_forest` | 1 | 0 |
+| `scripts/eastern_kingdoms/silverpine_forest` | 1 | 1 |
 | `scripts/eastern_kingdoms/silverpine_forest/shadowfang_keep` | 1 | 1 |
-| `scripts/eastern_kingdoms/stormwind_city` | 2 | 0 |
+| `scripts/eastern_kingdoms/stormwind_city` | 2 | 2 |
 | `scripts/eastern_kingdoms/stranglethorn_vale` | 1 | 1 |
-| `scripts/eastern_kingdoms/stranglethorn_vale/zulgurub` | 11 | 4 |
-| `scripts/eastern_kingdoms/swamp_of_sorrows` | 1 | 0 |
-| `scripts/eastern_kingdoms/swamp_of_sorrows/sunken_temple` | 2 | 0 |
-| `scripts/eastern_kingdoms/tirisfal_glades/scarlet_monastery` | 6 | 4 |
-| `scripts/eastern_kingdoms/uldaman` | 4 | 3 |
-| `scripts/eastern_kingdoms/undercity` | 1 | 0 |
+| `scripts/eastern_kingdoms/stranglethorn_vale/zulgurub` | 11 | 11 |
+| `scripts/eastern_kingdoms/swamp_of_sorrows` | 1 | 1 |
+| `scripts/eastern_kingdoms/swamp_of_sorrows/sunken_temple` | 2 | 2 |
+| `scripts/eastern_kingdoms/tirisfal_glades/scarlet_monastery` | 6 | 6 |
+| `scripts/eastern_kingdoms/uldaman` | 4 | 4 |
+| `scripts/eastern_kingdoms/undercity` | 1 | 1 |
 | `scripts/eastern_kingdoms/western_plaguelands` | 1 | 1 |
-| `scripts/eastern_kingdoms/western_plaguelands/scholomance` | 11 | 10 |
-| `scripts/eastern_kingdoms/westfall` | 1 | 0 |
-| `scripts/eastern_kingdoms/westfall/deadmines` | 3 | 0 |
+| `scripts/eastern_kingdoms/western_plaguelands/scholomance` | 11 | 11 |
+| `scripts/eastern_kingdoms/westfall` | 1 | 1 |
+| `scripts/eastern_kingdoms/westfall/deadmines` | 3 | 3 |
 | `scripts/eastern_kingdoms/wetlands` | 1 | 1 |
 | `scripts/kalimdor/ashenvale` | 1 | 1 |
-| `scripts/kalimdor/ashenvale/blackfathom_deeps` | 1 | 0 |
-| `scripts/kalimdor/azshara` | 1 | 0 |
+| `scripts/kalimdor/ashenvale/blackfathom_deeps` | 1 | 1 |
+| `scripts/kalimdor/azshara` | 1 | 1 |
 | `scripts/kalimdor/darkshore` | 1 | 1 |
-| `scripts/kalimdor/desolace` | 1 | 0 |
-| `scripts/kalimdor/desolace/maraudon` | 4 | 2 |
-| `scripts/kalimdor/durotar` | 1 | 0 |
+| `scripts/kalimdor/desolace` | 1 | 1 |
+| `scripts/kalimdor/desolace/maraudon` | 4 | 4 |
+| `scripts/kalimdor/durotar` | 1 | 1 |
 | `scripts/kalimdor/dustwallow_marsh` | 1 | 1 |
-| `scripts/kalimdor/dustwallow_marsh/onyxias_lair` | 2 | 1 |
+| `scripts/kalimdor/dustwallow_marsh/onyxias_lair` | 2 | 2 |
 | `scripts/kalimdor/felwood` | 1 | 1 |
 | `scripts/kalimdor/feralas` | 1 | 1 |
 | `scripts/kalimdor/feralas/dire_maul` | 6 | 6 |
-| `scripts/kalimdor/moonglade` | 2 | 1 |
-| `scripts/kalimdor/mulgore` | 1 | 0 |
+| `scripts/kalimdor/moonglade` | 2 | 2 |
+| `scripts/kalimdor/mulgore` | 1 | 1 |
 | `scripts/kalimdor/silithus` | 1 | 1 |
-| `scripts/kalimdor/silithus/ruins_of_ahnqiraj` | 7 | 2 |
-| `scripts/kalimdor/silithus/temple_of_ahnqiraj` | 11 | 4 |
-| `scripts/kalimdor/stonetalon_mountains` | 1 | 0 |
-| `scripts/kalimdor/tanaris` | 1 | 0 |
-| `scripts/kalimdor/tanaris/zulfarrak` | 2 | 1 |
+| `scripts/kalimdor/silithus/ruins_of_ahnqiraj` | 7 | 7 |
+| `scripts/kalimdor/silithus/temple_of_ahnqiraj` | 11 | 11 |
+| `scripts/kalimdor/stonetalon_mountains` | 1 | 1 |
+| `scripts/kalimdor/tanaris` | 1 | 1 |
+| `scripts/kalimdor/tanaris/zulfarrak` | 2 | 2 |
 | `scripts/kalimdor/the_barrens` | 1 | 1 |
-| `scripts/kalimdor/the_barrens/razorfen_downs` | 2 | 0 |
-| `scripts/kalimdor/the_barrens/razorfen_kraul` | 2 | 0 |
-| `scripts/kalimdor/the_barrens/wailing_caverns` | 2 | 1 |
+| `scripts/kalimdor/the_barrens/razorfen_downs` | 2 | 2 |
+| `scripts/kalimdor/the_barrens/razorfen_kraul` | 2 | 2 |
+| `scripts/kalimdor/the_barrens/wailing_caverns` | 2 | 2 |
 | `scripts/kalimdor/thousand_needles` | 1 | 1 |
 | `scripts/kalimdor/ungoro_crater` | 1 | 1 |
-| `scripts/kalimdor/winterspring` | 1 | 0 |
-| `scripts/spells` | 11 | 2 |
-| `scripts/world` | 9 | 4 |
-| `scripts/world/dragons_of_nightmare` | 5 | 1 |
+| `scripts/kalimdor/winterspring` | 1 | 1 |
+| `scripts/spells` | 11 | 11 |
+| `scripts/world` | 9 | 9 |
+| `scripts/world/dragons_of_nightmare` | 5 | 5 |

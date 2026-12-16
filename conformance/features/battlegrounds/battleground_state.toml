@@ -314,3 +314,105 @@ description = "Arathi Basin grants resources at the exact tick interval and catc
 path = "crates/lyracore-shared/src/battleground.rs"
 symbol = "advance"
 evidence = "LyraCore 9b976670f battleground.rs:628-650 loops on >= from module/src/battleground/arathi.rs:295-311. vmangos d9173eca src/game/Battlegrounds/BattleGroundAB.cpp:100-106 uses one strict > check."
+
+[[known_gaps]]
+description = "Alterac Valley mine layers and explosives experts do not lay mines with 22498 in combat, throw bombs at their victim or target players in weaponless shapeshift forms or pets within 35 yards with Flash Bomb."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca AV_landmine, src/scripts/battlegrounds/battleground_alterac.cpp:4599-4666."
+
+[[known_gaps]]
+description = "Alterac Valley mine guards do not switch templates on respawn and during updates as their faction upgrades ground troops. For example, 13089 should become 13534, 13535 or 13536."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca AV_mines, src/scripts/battlegrounds/battleground_alterac.cpp:4692-4708, 4832-4849."
+
+[[known_gaps]]
+description = "Druids of the Grove in Alterac Valley do not remember and interrupt invocation 11206 on entering combat, then resume it on reset."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca npc_druid_of_the_grove, src/scripts/battlegrounds/battleground_alterac.cpp:4446-4468."
+
+[[known_gaps]]
+description = "Alterac Valley ground assault leaders do not stop and set their new home at the end of the advance, waypoint 48 for Teravaine and 53 for Garrick."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca npc_AV_troops_chief, src/scripts/battlegrounds/battleground_alterac.cpp:3159-3194."
+
+[[known_gaps]]
+description = "Alterac Valley bowmen lack their stationary defense that acquires visible enemies under 80 yards away and fires Shoot 22121 outside melee reach."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca npc_AlteracBowman, src/scripts/battlegrounds/battleground_alterac.cpp:1163-1226."
+
+[[known_gaps]]
+description = "Alterac Valley wolf and ram riders do not disappear ten minutes after detecting their dead commander within 200 yards."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca npc_cavalry, src/scripts/battlegrounds/battleground_alterac.cpp:1374-1416."
+
+[[known_gaps]]
+description = "Korrak the Bloodrager lacks the initial disappearance and two-hour respawn delay in Alterac Valley."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca npc_korrak_the_bloodrager, src/scripts/battlegrounds/battleground_alterac.cpp:1430-1456."
+
+[[known_gaps]]
+description = "Alterac Valley beacons do not summon a faction flyer after 60 seconds or let a completed channel cancel the summon."
+path = "module/src/battleground/rules.rs"
+symbol = "of"
+evidence = "vmangos d9173eca src/scripts/battlegrounds/battleground_alterac.cpp:3809-3868 (go_av_beacon). AV_BeaconInvocationObjectAI removes the beacon on use or after summoning 13161 or 13178. Event 7218 has no SQL actions and the Module has no Alterac Valley rules."
+
+[[known_gaps]]
+description = "Alterac Valley lacks the landmine trigger that ignores friendlies, damages a hostile player and despawns the mine."
+path = "module/src/battleground/rules.rs"
+symbol = "of"
+evidence = "vmangos d9173eca src/scripts/battlegrounds/battleground_alterac.cpp:3870-3917 (go_av_landmine). go_av_landmineAI::OnUse gates spell 22498 on hostility for 179324 and 179325. importer/src/world_import_battlegrounds.rs excludes landmines from buff traps and the Module has no mine trigger."
+
+[[known_gaps]]
+description = "When a Warsong flag returns, a carrier more than two but at most five yards outside the home trigger can score automatically. vmangos allows only two extra yards for this check."
+path = "module/src/battleground/warsong.rs"
+symbol = "capture_if_standing"
+evidence = "LyraCore e5550d70a warsong.rs:149-175,197,270 uses areatrigger.rs:92-95 with five yards of tolerance. vmangos d9173eca src/game/Battlegrounds/BattleGroundWS.cpp:180-190 ForceFlagAreaTrigger passes 2.0f to ObjectMgr.cpp:7046-7057 and is also called at BattleGroundWS.cpp:417,452."
+
+[[known_gaps]]
+description = "A Warsong Gulch flag capture during its holiday grants the usual 35 base reputation to teammates. vmangos grants 45 on patch 1.12."
+path = "module/src/battleground/warsong.rs"
+symbol = "capture"
+evidence = "LyraCore e5550d70a warsong.rs:423-430 always uses crates/lyracore-shared/src/battleground.rs:298. vmangos d9173eca src/game/Battlegrounds/BattleGroundWS.cpp:589-614 BattleGroundWS::Reset selects 45 or 35 and 212-227 EventPlayerCapturedFlag pays the selected amount."
+
+[[known_gaps]]
+description = "At exactly ten seconds on the ground or 23 seconds after capture, Warsong flags can already respawn. vmangos keeps the flag unavailable at the exact boundary until a later update takes the timer below zero."
+path = "module/src/battleground/warsong.rs"
+symbol = "tick"
+evidence = "LyraCore e5550d70a warsong.rs:501-513 uses >= for both deadlines, crates/lyracore-shared/src/battleground.rs:292-293 defines the intervals. vmangos d9173eca src/game/Battlegrounds/BattleGroundWS.cpp:49-95 BattleGroundWS::Update tests each timer for < 0, Battlegrounds/BattleGroundWS.h:28-29 defines the intervals."
+
+[[known_gaps]]
+description = "A ghost far from a battleground kill misses the scoreboard honorable kill even when its corpse lies beside the victim. vmangos credits the teammate through the corpse as well."
+path = "module/src/battleground/battle.rs"
+symbol = "character_killed"
+evidence = "LyraCore e5550d70a battle.rs:991-1007 checks only the teammate entity against the victim. vmangos d9173eca src/game/Battlegrounds/BattleGround.cpp:1772-1780 BattleGround::HandleKillPlayer calls Objects/Player.cpp:20033-20049 Player::IsAtGroupRewardDistance, which retries with the corpse."
+
+[[known_gaps]]
+description = "A premature finish can suppress the deciding Arathi Basin resource tick. When both are due in one update, vmangos awards resources and checks for 2000 before deciding whether to end for too few players."
+path = "module/src/battleground/battle.rs"
+symbol = "tick"
+evidence = "LyraCore e5550d70a battle.rs:1438-1441 returns before 1487-1490 dispatches arathi.rs:423-435 and 295-329. vmangos d9173eca src/game/Battlegrounds/BattleGroundAB.cpp:97-148 BattleGroundAB::Update processes resources and victory before Battlegrounds/BattleGround.cpp:318-335 checks for a premature finish."
+
+[[known_gaps]]
+description = "At exactly five minutes short of players the Module ends the match. With the default timer vmangos still allows the sides to refill until an update exceeds the remaining time."
+path = "module/src/battleground/battle.rs"
+symbol = "check_short_handed"
+evidence = "LyraCore e5550d70a battle.rs:1343-1347 uses >= against crates/lyracore-shared/src/battleground.rs:155. vmangos d9173eca src/game/Battlegrounds/BattleGround.cpp:318-352 BattleGround::Update requires remaining time < diff, World.cpp:788 sets five minutes."
+
+[[known_gaps]]
+description = "A living participant can finish a non-melee spell begun before the battleground ends. vmangos interrupts ongoing non-melee casts on the player and controlled pets, guardians and charms at match end."
+path = "module/src/battleground/battle.rs"
+symbol = "end"
+evidence = "LyraCore e5550d70a battle.rs:892-904 calls combat/engage.rs:279-281,301-389 without cancelling casts. native/cast.rs:148-156 gates new requests, while spell/scheduler.rs:15-27 sends a pending cast to spell/cast/resolve.rs:157-166. vmangos d9173eca src/game/Battlegrounds/BattleGround.cpp:691-713 BattleGround::EndBattleGround calls CombatStopWithPets(true), Objects/Unit.cpp:4663-4667,4627-4630 interrupts non-melee spells."
+
+[[known_gaps]]
+description = "A delayed battleground update can skip a warning that too few players remain. If the countdown goes from 61 to 58 seconds in one update, vmangos announces 61 seconds while LyraCore sends no warning."
+path = "module/src/battleground/battle.rs"
+symbol = "announce_short_handed"
+evidence = "vmangos d9173eca src/game/Battlegrounds/BattleGround.cpp:339-352 BattleGround::Update compares the previous timer with its value after subtracting diff, crossing a 15-second boundary here. LyraCore c16fa4b8f check_short_handed uses elapsed time but announce_short_handed reconstructs the previous value as left_ms plus one fixed tick (tables.rs:376), comparing 59 with 58."

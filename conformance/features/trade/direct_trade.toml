@@ -147,3 +147,45 @@ description = "When the invited Character answers Busy or Ignore, only the initi
 path = "module/src/trade.rs"
 symbol = "decline_proposal"
 evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/TradeHandler.cpp#L44-L52 https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp#L11582-L11599"
+
+[[known_gaps]]
+description = "When a recipient has no room for a nonstackable item, LyraCore removes the Trade Session and offers. vmangos clears both accepts and leaves the offers available for another attempt."
+path = "module/src/trade.rs"
+symbol = "run_trade_commit"
+evidence = "Static comparison at e5550d70a against vmangos d9173eca. Lines 830-840 call remove_session on InventoryFull. TradeHandler.cpp 425-459 WorldSession::HandleAcceptTradeOpcode resets both accepts and returns before moving items."
+
+[[known_gaps]]
+description = "If an offerer spends the promised money before the second acceptance, LyraCore closes the trade for both Characters. vmangos tells the short Character and clears only that Character's acceptance, leaving the trade open."
+path = "module/src/trade.rs"
+symbol = "run_trade_commit"
+evidence = "Static comparison at e5550d70a against vmangos d9173eca. Lines 841-851 remove the session on GoldShort. TradeHandler.cpp 278-292 WorldSession::HandleAcceptTradeOpcode calls SetAccepted(false, true) only on the short side. TradeData.cpp 129-140 sends BACK_TO_TRADE to its partner."
+
+[[known_gaps]]
+description = "Clearing an already empty valid trade slot leaves the partner's acceptance intact. vmangos clears that acceptance and sends the partner BACK_TO_TRADE even when the slot was empty."
+path = "module/src/trade.rs"
+symbol = "apply_clear_trade_item"
+evidence = "Static comparison at e5550d70a against vmangos d9173eca. Lines 456-480 return when no row was removed. TradeHandler.cpp 729-746 WorldSession::HandleClearTradeItemOpcode calls his_trade->SetAccepted(false) before TradeData.cpp 69-75 SetItem checks for an unchanged slot."
+
+[[known_gaps]]
+description = "Repeating an unchanged affordable gold offer leaves the partner accepted. vmangos clears the partner's acceptance and refreshes both modification times before checking whether the amount changed."
+path = "module/src/trade.rs"
+symbol = "apply_set_trade_gold"
+evidence = "Static comparison at e5550d70a against vmangos d9173eca. Lines 484-501 return on current == copper. TradeHandler.cpp 666-682 WorldSession::HandleSetTradeGoldOpcode resets his_trade before TradeData.cpp 110-111 SetMoney returns."
+
+[[known_gaps]]
+description = "A trade that raises a normal Character's balance from 2147483646 to 2147483647 copper passes the money check. vmangos sends TRADE_CANCELED to the acceptor and stops before transfer."
+path = "module/src/trade.rs"
+symbol = "gold_after"
+evidence = "Static comparison at e5550d70a against vmangos d9173eca. Lines 595-612 accept any final u32 balance. TradeHandler.cpp 294-301 WorldSession::HandleAcceptTradeOpcode checks both GetMaxMoney values. Player.cpp 14201-14207 and Player.h 656 set the ordinary cap to 0x7FFFFFFF minus one."
+
+[[known_gaps]]
+description = "A trade invitation can open between otherwise eligible Characters when either Account would be trial-restricted. vmangos answers the inviter with TRADE_STATUS_TRIAL_ACCOUNT."
+path = "module/src/trade.rs"
+symbol = "apply_initiate_trade"
+evidence = "Static comparison at c16fa4b8f against vmangos d9173eca. 194-248 checks interaction, ignore, faction and busy state without trial status. Handlers/TradeHandler.cpp:646-654 WorldSession::HandleInitiateTradeOpcode checks both sessions before allocating trade data."
+
+[[known_gaps]]
+description = "A mutually accepted Trade leaves no dedicated two-party transaction log with the offered item GUIDs, counts, spells and money. With LogsDB.Transactions enabled, vmangos records the offers even before the final spell and bag checks."
+path = "module/src/trade.rs"
+symbol = "run_trade_commit"
+evidence = "Static comparison at c16fa4b8f against vmangos d9173eca. 623-651 and 786-918 commit or refuse and publish trade events without an offer audit record. Handlers/TradeHandler.cpp:330-345 calls Objects/TradeData.cpp:48-62 FillTransactionLog for both sides. World.cpp:3151-3178 World::LogTransaction writes logs_transactions when configured."

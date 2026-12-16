@@ -1586,3 +1586,75 @@ description = "A Character can cancel a displayed positive party area Aura suppl
 path = "module/src/spell/scheduler.rs"
 symbol = "do_cancel_aura"
 evidence = "vmangos d9173eca src/game/Handlers/SpellHandler.cpp:398 HandleCancelAuraOpcode checks HasAreaAuraEffect and caster GUID. The Module checks ownership only for channels."
+
+[[known_gaps]]
+description = "Mongoose Bite and Counterattack lack the cast check restricting the target to the Hunter’s reactive defense or reactive parry target respectively."
+path = "module/src/spell/cast/resolve.rs"
+symbol = "check_cast_gates"
+evidence = "vmangos d9173eca spell_hunter_mongoose_bite src/scripts/spells/spell_hunter.cpp:106, spell_hunter_counterattack src/scripts/spells/spell_hunter.cpp:122. Both scripts return SPELL_FAILED_BAD_TARGETS for a mismatched GUID. The cast gates do not compare either reactive target."
+
+[[known_gaps]]
+description = "Ritual of Summoning can place a portal without first checking that the selected player is a different group member outside combat, in the same dungeon instance when applicable, or that the caster is outside battlegrounds."
+path = "module/src/spell/cast/resolve.rs"
+symbol = "check_summon_target"
+evidence = "vmangos d9173eca src/scripts/spells/spell_warlock.cpp:371 spell_warlock_ritual_of_summoning. OnCheckCast validates the selection for 698. The summon gate checks E_SUMMON_PLAYER only, while 698 imports as E_SUMMON_OBJECT and place stores caster.target_guid."
+
+[[known_gaps]]
+description = "Non-mount spells ignore indoor-only and outdoor-only cast restrictions. With indoor and line-of-sight checks enabled, vmangos refuses a non-GM Character in the wrong environment with ONLY_INDOORS or ONLY_OUTDOORS."
+path = "module/src/spell/cast/resolve.rs"
+symbol = "check_cast_gates"
+evidence = "vmangos d9173eca src/game/Spells/Spell.cpp:5378 Spell::CheckCast tests both attributes against terrain. The Module delegates location checks to mount.rs check_mount_cast, which exits for spells without A_MOUNTED."
+
+[[known_gaps]]
+description = "A unit under a casting speed Aura appears with the normal 1.0 casting speed in CREATE. vmangos sends the modified speed to viewers."
+path = "crates/lyracore-protocol/src/codec/entity.rs"
+symbol = "build_unit_create_object"
+evidence = "vmangos d9173eca src/game/Objects/Unit.cpp:9702-9731 Unit::UpdateCastSpeed combines applied casting speed modifiers. Objects/UpdateFields_1_12_1.cpp:85 makes UNIT_MOD_CAST_SPEED public and Objects/Object.cpp:892-900 serializes the multiplier with a near-zero cutoff. Core c16fa4b8f codec/entity.rs:422 always inserts 1.0."
+
+[[known_gaps]]
+description = "The ordinary spell range check accepts a unit inside the minimum range. vmangos returns SPELL_FAILED_TOO_CLOSE for a different unit below the minimum combat distance and also checks the minimum for a destination-only cast with nonzero coordinates."
+path = "module/src/spell/cast/resolve.rs"
+symbol = "check_cast_range"
+evidence = "At c16fa4b8f importer/src/spell.rs:864-868 keeps only range_max. resolve.rs:2432,2503-2510,3287-3300 checks the upper bound for points and units. vmangos d9173eca src/game/Spells/Spell.cpp:6910-6952 Spell::CheckRange uses both bounds. Ten static SpellRange.dbc rows have positive minima, including row 114 at 8 to 35 yards."
+
+[[known_gaps]]
+description = "A mount cast checks active Forms but omits the transformed display check. With no blocking Form, vmangos still returns SPELL_FAILED_NOT_SHAPESHIFT for a changed display with no extended display record, or when both the model and race disallow mounting."
+path = "module/src/mount.rs"
+symbol = "check_mount_cast"
+evidence = "At c16fa4b8f mount.rs:178-225 and form/mod.rs:107-109 check the active Form without consulting display, model or race flags. vmangos d9173eca src/game/Spells/Spell.cpp:6389 and Objects/Unit.cpp:5870-5895 Unit::IsInDisallowedMountForm look up CreatureDisplayInfo, CreatureDisplayInfoExtra, CreatureModelData and ChrRaces when the display differs from the native one."
+
+[[known_gaps]]
+description = "A Character can let Feign Death run out and survive. vmangos ties a mirror timer to the Aura and deals the Character its current health in damage when the timer expires."
+path = "module/src/spell/scheduler.rs"
+symbol = "tick_auras_in_scope"
+evidence = "At d9173eca, Objects/Player.cpp:942-977,1039-1042,1065-1081,1117-1121 updates the timer from the longest Feign Death Aura before Unit::Update and calls DealDamage on expiry. At c16fa4b8f, spell/control.rs feigns_death checks Aura 66 and spell/scheduler.rs:407-418 sends expired Auras to spell/tables.rs shed_in_scope with no such damage. breath.rs tick_breath runs no Feign Death timer."
+
+[[known_gaps]]
+description = "A timed Character Aura can expire while the Character is logged out even when the spell lacks SPELL_ATTR_EX4_AURA_EXPIRES_OFFLINE. vmangos preserves the remaining duration of such saved Auras until login."
+path = "module/src/spell/scheduler.rs"
+symbol = "tick_auras_in_scope"
+evidence = "LyraCore c16fa4b8f character.rs:904-925 and world.rs:733-754 leave ordinary timed buffs on their original deadlines. spell/scheduler.rs:393-419 expires rows without an online check. vmangos d9173eca src/game/Objects/Player.cpp:16617-16658 Player::SaveAura, :15356-15374 Player::LoadAura and Spells/SpellEntry.h:1092 HasRealTimeDuration."
+
+[[known_gaps]]
+description = "With all 16 visible debuff slots occupied, a new distinct debuff that has no stacking conflict is refused. vmangos can remove an existing debuff to keep the new one, choosing the least important eligible holder and preferring a newer application at equal priority."
+path = "module/src/spell/cast/targeting.rs"
+symbol = "pick_aura_slot"
+evidence = "Core c16fa4b8f targeting.rs:1039-1058,1454-1500,3232-3245 reuses a matching slot or searches for a free one and drops the spell on overflow. vmangos d9173eca src/game/World.cpp:999-1007 resolves DebuffLimit 0 to 16 at patch 10. src/game/Objects/Unit.cpp:3298-3347 RemoveAuraDueToVisibleSlotLimit skips in-use holders and compares same-sign candidates via src/game/Spells/SpellAuras.cpp:396-403 IsMoreImportantVisualAuraThan."
+
+[[known_gaps]]
+description = "Core sums surviving flat stat bonuses even when only the strongest should apply. Elixir of the Mongoose 17538 competes on its Agility effect alone. A weaker matching bonus should resume when the winner ends."
+path = "module/src/modifiers/stats.rs"
+symbol = "flat_and_percent"
+evidence = "vmangos d9173eca src/game/Spells/SpellAuras.cpp:8247-8248. Lines 8177-8246 exempt 54 other IDs. Lines 8337-8430 compare nonpassive exclusive effects by aura type, misc value, item type and sign and restore suppressed effects. At build 5875, 17538 and 8115 both have aura 29, misc 1 and item type 0 in effect zero. 17538 has no active spell_group membership. Core c16fa4b8f spell/stacking.rs:389-462 resolves whole group conflicts and stats.rs:79-98 adds both amounts."
+
+[[known_gaps]]
+description = "All five Immolation Trap Effect ranks wait three seconds for their first periodic damage instead of ticking on the first eligible update."
+path = "module/src/spell/cast/targeting.rs"
+symbol = "place_aura"
+evidence = "vmangos d9173eca src/game/Spells/SpellAuras.cpp:8100-8104. Lines 264,557-566 and 8053-8110 leave the initial timer at zero for 13797 and 14298 through 14301. Each has aura 3 and amplitude 3000 at build 5875. Core c16fa4b8f targeting.rs:1332-1339 schedules now plus the period."
+
+[[known_gaps]]
+description = "At the positive Aura limit Core refuses each new distinct visible buff. vmangos can evict a lower-priority buff, scoring permanent buffs above externally cast buffs, self-cast item buffs and other self buffs in that order."
+path = "module/src/spell/cast/targeting.rs"
+symbol = "pick_aura_slot"
+evidence = "vmangos d9173eca src/game/Spells/SpellAuras.cpp:294-303,396-402,7582-7594 and Objects/Unit.cpp:3284-3295,3326-3347. Equal scores favor newer applications. Core c16fa4b8f targeting.rs:1039-1058,1454-1501 only reuses matching slots or takes a free slot."

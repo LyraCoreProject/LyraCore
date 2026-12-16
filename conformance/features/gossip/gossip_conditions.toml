@@ -11,7 +11,12 @@ scenarios = [
   "gossip_conditions",
   "gossip_event_conditions",
   "gossip_greeting_conditions",
+  "gossip_nearby_condition",
+  "gossip_option_conditions",
   "gossip_quest_item",
+  "gossip_skill_condition",
+  "gossip_state_conditions",
+  "gossip_world_conditions",
 ]
 deliberate_deviations = []
 prerequisites = ["Gossip options and their referenced conditions are imported."]
@@ -33,3 +38,15 @@ rung = "durable_module"
 path = "module/tests/gossip_conditions.rs"
 function = "a_menu_switch_refuses_colliding_rows_and_synthesized_options_before_the_hook"
 rung = "durable_module"
+
+[[known_gaps]]
+description = "If an option requires an Aura and it expires while the menu is open, selecting the displayed option closes the window without performing its action. The default vmangos handler uses the stored option without testing its condition again."
+path = "module/src/gossip.rs"
+symbol = "select_gate"
+evidence = "vmangos d9173eca src/game/Objects/Player.cpp:11986-11996 Player::PrepareGossipMenu tests conditions, then Player::OnGossipSelect at 12180-12222 reads the displayed item and action. At e5550d70a gossip.rs:324,355-367,526-533 checks again and native/gossip.rs:407-411 returns SMSG_GOSSIP_COMPLETE on refusal."
+
+[[known_gaps]]
+description = "A Game Master cannot see an otherwise valid gossip option whose condition is false. vmangos shows it with a localized GM marker."
+path = "module/src/gossip.rs"
+symbol = "condition_gate"
+evidence = "vmangos d9173eca src/game/Objects/Player.cpp:11986-11996,12118-12125 Player::PrepareGossipMenu bypasses failed conditions for IsGameMaster. At e5550d70a native/gossip.rs:137-154 filters through gossip.rs:324,355-367, which rejects every false result."

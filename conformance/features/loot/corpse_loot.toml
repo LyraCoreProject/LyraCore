@@ -6,7 +6,7 @@ requests = ["0x015D", "0x015E", "0x0108"]
 replies = ["0x0160"]
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
-scenarios = ["corpse_loot"]
+scenarios = ["corpse_loot", "loot_dig_rat"]
 deliberate_deviations = []
 prerequisites = ["Creature loot rows and item templates are imported."]
 tests = [
@@ -63,3 +63,39 @@ description = "The Module requires 10 × (target level − 1) Skinning skill. vm
 path = "module/src/professions.rs"
 symbol = "required_skinning"
 evidence = "vmangos d9173eca src/game/Spells/Spell.cpp:5952–5956 Spell::CheckCast, SPELL_EFFECT_SKINNING."
+
+[[known_gaps]]
+description = "A seated or stunned Character can open an otherwise eligible corpse. vmangos refuses CMSG_LOOT with LOOT_ERROR_NOTSTANDING or LOOT_ERROR_STUNNED before opening the window."
+path = "module/src/native/loot.rs"
+symbol = "receive"
+evidence = "Static comparison at e5550d70a with vmangos d9173eca src/game/Handlers/LootHandler.cpp:365-376 WorldSession::HandleLootOpcode. The Module checks death, reach and access in module/src/loot/mod.rs:960-1056."
+
+[[known_gaps]]
+description = "Opening a corpse leaves an ongoing non-melee cast and auras cancelled by looting in place. vmangos interrupts the cast and removes auras marked AURA_INTERRUPT_LOOTING_CANCELS."
+path = "module/src/native/loot.rs"
+symbol = "receive"
+evidence = "Static comparison at e5550d70a with vmangos d9173eca src/game/Handlers/LootHandler.cpp:377-380 WorldSession::HandleLootOpcode and src/game/Objects/Player.cpp:7638-7641 Player::SendLoot."
+
+[[known_gaps]]
+description = "A loot payment can raise a normal Character’s purse above 2,147,483,646 copper. The Module saturates at the u32 limit while vmangos clamps each payment to GetMaxMoney."
+path = "module/src/loot/mod.rs"
+symbol = "pay_money"
+evidence = "Static comparison at e5550d70a with vmangos d9173eca src/game/Objects/Player.cpp:21790-21807 Player::LootMoney, :14186-14206 Player::LogModifyMoney and Player::GetMaxMoney, src/game/Objects/Player.h:656 and :1025-1030 Player::ModifyMoney."
+
+[[known_gaps]]
+description = "Every nearby recipient gets the full calculated share of loot money. vmangos skips payment to a recipient flagged PLAYER_FLAGS_NO_PLAY_TIME and halves it for PLAYER_FLAGS_PARTIAL_PLAY_TIME."
+path = "module/src/loot/mod.rs"
+symbol = "pay_money"
+evidence = "Static comparison at e5550d70a with vmangos d9173eca src/game/Handlers/LootHandler.cpp:318-332 WorldSession::HandleLootMoneyOpcode and src/game/Objects/Player.cpp:21790-21807 Player::LootMoney."
+
+[[known_gaps]]
+description = "An otherwise eligible Character flagged PLAYER_FLAGS_NO_PLAY_TIME can open a corpse. vmangos refuses CMSG_LOOT with LOOT_ERROR_PLAY_TIME_EXCEEDED."
+path = "module/src/native/loot.rs"
+symbol = "receive"
+evidence = "Static comparison at e5550d70a with vmangos d9173eca src/game/Handlers/LootHandler.cpp:357-363 WorldSession::HandleLootOpcode. The Module checks death, reach and access in module/src/loot/mod.rs:960-1056."
+
+[[known_gaps]]
+description = "Closing a fully looted, non-skinnable creature corpse leaves its removal deadline unchanged. With the shipped looted decay rate of zero, vmangos uses one third of the respawn delay after looting. It caps this by the remaining corpse timer for short respawns and can extend the timer for long respawns."
+path = "module/src/native/loot.rs"
+symbol = "release_source"
+evidence = "Core c16fa4b8f module/src/native/loot.rs:301-310 calls loot/rolls.rs:687 release_designated_rows for creatures without revising the despawn_at set in combat/death.rs:178. vmangos d9173eca src/game/Handlers/LootHandler.cpp:577-585 calls Creature::AllLootRemovedFromCorpse in src/game/Objects/Creature.cpp:3355-3390 when the body is empty. src/mangosd/mangosd.conf.dist.in:1542 selects the respawn-based branch."

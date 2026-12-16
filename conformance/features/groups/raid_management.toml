@@ -40,3 +40,15 @@ description = "A raid leader can promote or demote an offline member as an assis
 path = "module/src/group.rs"
 symbol = "set_assistant_on"
 evidence = "vmangos d9173eca src/game/Handlers/GroupHandler.cpp:541–558 HandleGroupAssistantLeaderOpcode. The Module checks target availability for SetLeader but uses checked_group_membership for SetAssistant."
+
+[[known_gaps]]
+description = "A second raid conversion by the leader returns success without refreshing the roster. vmangos sends success and broadcasts the roster again."
+path = "module/src/group.rs"
+symbol = "raid_convert_on"
+evidence = "vmangos d9173eca src/game/Handlers/GroupHandler.cpp:460-477 WorldSession::HandleGroupRaidConvertOpcode and Group/Group.cpp:236-244 Group::ConvertToRaid."
+
+[[known_gaps]]
+description = "If the raid leader starts another ready check within one second, the Module silently drops the second request. vmangos broadcasts both checks."
+path = "module/src/native/party.rs"
+symbol = "admit"
+evidence = "Core c16fa4b8f receive at 171-195 applies ready_until_micros to starts. vmangos d9173eca src/game/Handlers/GroupHandler.cpp:562-580 HandleRaidReadyCheckOpcode checks membership and leader or assistant status and broadcasts each start."

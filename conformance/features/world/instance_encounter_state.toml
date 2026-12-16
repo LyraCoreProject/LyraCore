@@ -84,3 +84,285 @@ description = "The Zul’Gurub fishing event does not respawn Gahz’ranka and m
 path = "module/src/encounter.rs"
 symbol = "EncounterBinding"
 evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/stranglethorn_vale/zulgurub/instance_zulgurub.cpp:442-468 ProcessEventId_event_summon_gahzranka. LyraCore 9b976670f binds only Ohgan for Zul’Gurub and provides no Gahz’ranka event handler."
+
+[[known_gaps]]
+description = "Grimstone does not replace the normal Ring of Law boss with Theldren, one random healer and three random damage dealers when the arena challenge is active and the challenger is present."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca npc_grimstone, src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/blackrock_depths.cpp:196-266."
+
+[[known_gaps]]
+description = "Phalanx does not turn hostile and move to guard the bar door on activation or call the patrol after ten seconds when Plugger’s event is underway."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca mob_phalanx, src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/blackrock_depths.cpp:614-654."
+
+[[known_gaps]]
+description = "The third Rocknot’s Ale (4295) turn-in does not send Rocknot to break the keg, open the bar’s back door and activate Phalanx."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca npc_rocknot, src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/blackrock_depths.cpp:1006-1080, 1094-1119 and instance_blackrock_depths.cpp:1023-1025."
+
+[[known_gaps]]
+description = "Rewarding The Love Potion (4201) or choosing Nagmara’s subsequent gossip option does not start her alternate route with Rocknot that opens the bar’s back door."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca npc_mistress_nagmara, src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/blackrock_depths.cpp:735-751, 817-857, 956-974."
+
+[[known_gaps]]
+description = "Killing Plugger Spazzring does not turn the bar patrons hostile and activate a surviving Phalanx."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca boss_plugger_spazzring, src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/blackrock_depths.cpp:1560-1574."
+
+[[known_gaps]]
+description = "Using the second Shadowforge Brazier does not complete the Lyceum and open both golem room doors."
+path = "module/src/encounter.rs"
+symbol = "EncounterBinding"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/blackrock_depths.cpp:47-57 (go_shadowforge_brazier). instance_blackrock_depths.cpp:797-815 handles TYPE_LYCEUM. Buttons 174744 and 174745 only toggle locally."
+
+[[known_gaps]]
+description = "The Dark Keeper Portrait does not choose one of six keepers once per vault and summon that keeper and the matching portrait object."
+path = "module/src/encounter.rs"
+symbol = "EncounterBinding"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/blackrock_depths.cpp:1144-1190 (go_dark_keeper_portrait). Button 164819 has no spawn script or TYPE_VAULT handler in the Module."
+
+[[known_gaps]]
+description = "The third Thunderbrew Lager Keg use does not bring Hurley Blackbreath and four cronies into the bar."
+path = "module/src/encounter.rs"
+symbol = "EncounterBinding"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/blackrock_depths.cpp:1200-1238 (go_thunderbrew_laguer_keg). instance_blackrock_depths.cpp:836-843 counts uses of 164911. The Module has no TYPE_THUNDERBREW counter or summon for 9537."
+
+[[known_gaps]]
+description = "Opening the twelfth Relic Coffer Door does not summon Watchman Doomgrip to attack the opener."
+path = "module/src/encounter.rs"
+symbol = "EncounterBinding"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/blackrock_depths.cpp:1249-1273 (go_relic_coffer_door). instance_blackrock_depths.cpp:844-851 counts the doors. The Module toggles them without the shared counter or summon of 9476."
+
+[[known_gaps]]
+description = "Stealing Dark Iron Ale Mugs does not provoke Plugger’s warnings and his attack on the third theft."
+path = "module/src/encounter.rs"
+symbol = "EncounterBinding"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/blackrock_depths.cpp:1696-1719 (go_bar_ale_mug). instance_blackrock_depths.cpp:915-925 counts thefts. Chest use for 165738 and 165739 has no Plugger response."
+
+[[known_gaps]]
+description = "Opening the Blackrock Depths cell doors does not signal the Jail Break escort to resume or start the corresponding prisoner encounter."
+path = "module/src/encounter.rs"
+symbol = "EncounterBinding"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/blackrock_depths.cpp:2271-2294 (go_cell_door). blackrock_depths.cpp:1987-2029 and 2167-2170 read the door flags set in instance_blackrock_depths.cpp:939-944. The Module only toggles door state."
+
+[[known_gaps]]
+description = "Challenge to Urok does not spawn six runes and waves of ogres, summon Urok Doomhowl on the eighth add death, or let players strike a nearby ogre every 30 seconds."
+path = "module/src/encounter.rs"
+symbol = "EncounterBinding"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/burning_steppes/blackrock_spire/boss_urok.cpp:27-190 (go_urok_challenge). The Module has no event for 175584, death counter for 10601 and 10602, or button cast of 16452."
+
+[[known_gaps]]
+description = "Using Father Flame while Drakkisath lives does not start the five Rookery waves that lead to Solakar."
+path = "module/src/encounter.rs"
+symbol = "EncounterBinding"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/burning_steppes/blackrock_spire/instance_blackrock_spire.cpp:923-936 (go_father_flame). The same file at 715-758 advances TYPE_SOLAKAR. The Module handles 175245 as a chest without this encounter."
+
+[[known_gaps]]
+description = "Blackwing Lair suppression devices do not pulse every five seconds or pause on use for 30–120 seconds before Broodlord Lashlayer dies and a week afterward."
+path = "module/src/encounter.rs"
+symbol = "EncounterBinding"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/burning_steppes/blackwing_lair/instance_blackwing_lair.cpp:1040-1096 (go_suppression). Template 179784 supplies spell 22247. module/src/gameobject.rs activate_trap_from_relay has no periodic cast or boss-dependent reset."
+
+[[known_gaps]]
+description = "A living non-GM player triggering Sapphiron Birth before the encounter does not start the 22-second summon delay when Sapphiron is absent."
+path = "module/src/encounter.rs"
+symbol = "EncounterBinding"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/boss_sapphiron.cpp:626-656 (go_sapphiron_birth). instance_naxxramas.cpp:945-948 and 1374-1381 schedule and summon the boss, with SPAWN_ANIM_TIMER in naxxramas.h. Trap 181356 has no spell or Module encounter handler."
+
+[[known_gaps]]
+description = "Opening Stratholme postboxes does not summon three Undead Postmen per opening through the third box or summon Postmaster Malown on that third opening."
+path = "module/src/encounter.rs"
+symbol = "EncounterBinding"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/stratholme/stratholme.cpp:39-65 (go_stratholme_postbox). instance_stratholme.cpp:612-622 counts openings. The six gameobject_scripts rows only respawn parcels and the Module lacks the 11142 summons and spell 24627."
+
+[[known_gaps]]
+description = "Destroy Spear (16558) does not end an active Challenge to Urok. vmangos clears the challenge, removes its runes and despawns the challenge object even when the underling has to find the object itself."
+path = "module/src/spell/send_event.rs"
+symbol = "send"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/burning_steppes/blackrock_spire/boss_urok.cpp:160–167,235–241,323–344 event_banner_destroyed. Event 4777 has no event_scripts rows at patch 10."
+
+[[known_gaps]]
+description = "Summon Xorothian Dreadsteed (23152) lacks the ritual phase check. vmangos advances only a nearby pedestal in phase 3 to phase 4, resets the ritual circle and refreshes the portal."
+path = "module/src/spell/send_event.rs"
+symbol = "send"
+evidence = "vmangos d9173eca src/scripts/kalimdor/feralas/dire_maul/dreadsteed_ritual.cpp:144–164,800–810 event_dreadsteed_ritual_second_part. The handler overrides the two phase-independent event_scripts rows for event 8428."
+
+[[known_gaps]]
+description = "Completing the Tomb of the Seven in Blackrock Depths does not respawn the chest and open both tomb doors. A failed attempt should reopen the entrance only if the fight was in progress."
+path = "module/src/encounter.rs"
+symbol = "notify_from_eventai"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/instance_blackrock_depths.cpp:779-795 instance_blackrock_depths. The Tomb of Seven binding forwards signals to an optional Package. Core ships no handler for the chest or doors."
+
+[[known_gaps]]
+description = "The Iron Hall encounter does not close both golem doors on engagement, reopen them after a wipe or open the throne room on victory."
+path = "module/src/encounter.rs"
+symbol = "EncounterBinding"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/instance_blackrock_depths.cpp:816-835 instance_blackrock_depths. The Blackrock Depths binding covers the Tomb of the Seven only."
+
+[[known_gaps]]
+description = "An evading summoned stadium opponent in Upper Blackrock Spire does not fail the event, dismiss the spectators and bosses or reset the wave counters and timer."
+path = "module/src/encounter.rs"
+symbol = "EncounterBinding"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/burning_steppes/blackrock_spire/instance_blackrock_spire.cpp:379-409,500-515 instance_blackrock_spire. The Module has no Blackrock Spire stadium state. vmangos excludes permanent spawns from the evade check."
+
+[[known_gaps]]
+description = "In Gnomeregan, ending the Thermaplugg fight in victory or failure does not reopen the final chamber and deactivate all remaining bomb faces."
+path = "module/src/encounter.rs"
+symbol = "EncounterBinding"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/dun_morogh/gnomeregan/instance_gnomeregan.cpp:183-213 instance_gnomeregan. The Module has no Gnomeregan encounter cleanup binding."
+
+[[known_gaps]]
+description = "Defeating the last protector in the Sunken Temple does not open the barrier or remove player immunity from Jammalan and Ogom."
+path = "module/src/encounter.rs"
+symbol = "EncounterBinding"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/swamp_of_sorrows/sunken_temple/instance_sunken_temple.cpp:375-406 instance_sunken_temple. The Sunken Temple binding covers the Avatar event only. The barrier is GameObject 149431."
+
+[[known_gaps]]
+description = "Defeating Archaedas in Uldaman does not reopen the entrance, open the Ancient Vault and summon Ancient Treasure. A wipe should reopen only the entrance."
+path = "module/src/encounter.rs"
+symbol = "EncounterBinding"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/uldaman/instance_uldaman.cpp:367-384,460-488 instance_uldaman. The Module has no Uldaman encounter binding for the vault door 124369 or treasure 141979."
+
+[[known_gaps]]
+description = "The Deadmines patrols do not stay hidden and neutral until 60 seconds after Rhahk’Zor dies and 30 seconds after Gilnid dies, respectively."
+path = "module/src/encounter.rs"
+symbol = "EncounterBinding"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/westfall/deadmines/instance_deadmines.cpp:85-125,185-247 instance_deadmines. World Source 46417908 has four map 36 spawns with delay 43199 and three with delay 43201 in these patrols. Core has no handler that reveals them and sets faction 17."
+
+[[known_gaps]]
+description = "Blackfathom Deeps lacks the rule that opens the main door once Kelris is defeated and all four shrine waves are complete. The shrine event should finish only after all four fires are lit and no summoned attacker remains alive."
+path = "module/src/encounter.rs"
+symbol = "notify_from_eventai"
+evidence = "vmangos d9173eca src/scripts/kalimdor/ashenvale/blackfathom_deeps/instance_blackfathom_deeps.cpp:168-192,324-364 instance_blackfathom_deeps. The Kelris signal in importer/src/eventai_vmangos.rs:730 has no bundled handler that combines the two encounter states."
+
+[[known_gaps]]
+description = "Maraudon does not hide Celebras the Redeemed until the Celebras encounter is complete, then reveal him to the party."
+path = "module/src/encounter.rs"
+symbol = "EncounterBinding"
+evidence = "vmangos d9173eca src/scripts/kalimdor/desolace/maraudon/instance_maraudon.cpp:42-47,134-140 instance_maraudon. The Module has no Maraudon encounter binding for creature 13716."
+
+[[known_gaps]]
+description = "The Ruins of Ahn’Qiraj encounter does not disable General Andorov’s vendor service during the battle or switch him to his completed menu and supply sales after Rajaxx falls."
+path = "module/src/encounter.rs"
+symbol = "notify_from_eventai"
+evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/ruins_of_ahnqiraj/instance_ruins_of_ahnqiraj.cpp:353-390 instance_ruins_of_ahnqiraj. The Rajaxx signal in importer/src/eventai_vmangos.rs:744 has no bundled handler for Andorov 15471. The vendor flag applies from patch 1.10."
+
+[[known_gaps]]
+description = "At the Zul’Farrak pyramid, the party does not face three successive waves gated by the previous wave’s deaths. The surviving prisoners should move to the foot of the stairs for the third wave and to their final positions after it."
+path = "module/src/encounter.rs"
+symbol = "EncounterBinding"
+evidence = "vmangos d9173eca src/scripts/kalimdor/tanaris/zulfarrak/instance_zulfarrak.cpp:260-337,358-379 instance_zulfarrak. The Module has no Zul’Farrak wave state or prisoner movement binding."
+
+[[known_gaps]]
+description = "The Razorfen Downs gong does not lock during a wave and become usable again at wave counts 9 and 14."
+path = "module/src/encounter.rs"
+symbol = "EncounterBinding"
+evidence = "vmangos d9173eca src/scripts/kalimdor/the_barrens/razorfen_downs/instance_razorfen_downs.cpp:96-139 instance_razorfen_downs. The Module has no Razorfen Downs handler for the interaction flag on gong 148917. This check follows the initial gong use."
+
+[[known_gaps]]
+description = "Killing the last Ward Keeper in Razorfen Kraul does not open Agathelos’s ward and start his running waypoint path."
+path = "module/src/encounter.rs"
+symbol = "notify_from_eventai"
+evidence = "vmangos d9173eca src/scripts/kalimdor/the_barrens/razorfen_kraul/instance_razorfen_kraul.cpp:51-81 instance_razorfen_kraul. The Ward Keeper signal in importer/src/eventai_vmangos.rs:733 has no bundled handler counting keepers and releasing creature 4422 through ward 21099."
+
+[[known_gaps]]
+description = "When Grimstone reaches waypoint 5 with Theldren’s challenge in progress, the instance does not grant kill credit 16166 to every player present or respawn Arena Spoils."
+path = "module/src/encounter.rs"
+symbol = "EncounterBinding"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/blackrock_depths.cpp:302-308 npc_grimstoneAI::WaypointReached and instance_blackrock_depths.cpp:893-907 SetData. LyraCore c16fa4b8f binds only the Tomb of the Seven in Blackrock Depths."
+
+[[known_gaps]]
+description = "Iron Hall victory does not replace Moira with High Priestess 10076 when the instance has players and every Alliance player has been rewarded for quest 4362 and every Horde player for 4003."
+path = "module/src/encounter.rs"
+symbol = "EncounterBinding"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/instance_blackrock_depths.cpp:721-744,816-835 ReplacePrincessIfPossible and SetData, blackrock_depths.h:72,172-173. LyraCore c16fa4b8f binds only the Tomb of the Seven in Blackrock Depths."
+
+[[known_gaps]]
+description = "Quest 8730 acceptance does not reserve the first player as champion, bind players who accept during preparation to the raid or fail the quest for players who accept after preparation ends."
+path = "module/src/encounter.rs"
+symbol = "EncounterBinding"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/burning_steppes/blackwing_lair/boss_vaelastrasz.cpp:471-500,731 QuestAccept_vaelastrasz and blackwing_lair.h:93. LyraCore c16fa4b8f has no Blackwing Lair binding."
+
+[[known_gaps]]
+description = "Victor Nefarius does not start the five-hour Scepter run from the prepared state or announce failure at expiry. Nefarian’s death should mark success only during an active run with the recorded champion on the map and quest 8730 still incomplete."
+path = "module/src/encounter.rs"
+symbol = "EncounterBinding"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/burning_steppes/blackwing_lair/boss_victor_nefarius.cpp:65-66,219-227,273-297,338-356,587-607 boss_victor_nefariusAI::HandleScepterRun and SummonedCreatureJustDied. LyraCore c16fa4b8f has no Blackwing Lair binding."
+
+[[known_gaps]]
+description = "Hakkar’s creation and the Hakkar power update do not set aura 24692 on a living Hakkar to one stack per unfinished high priest encounter or remove it when all five are done."
+path = "module/src/encounter.rs"
+symbol = "EncounterBinding"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/stranglethorn_vale/zulgurub/instance_zulgurub.cpp:46-84,104-130,159-188 UpdateHakkarPowerStacks, OnCreatureCreate and SetData, zulgurub.h:13. LyraCore c16fa4b8f binds only Ohgan in Zul’Gurub."
+
+[[known_gaps]]
+description = "Killing Immol’thar does not remove Prince Tortheldrin’s player immunity and set him to hostile faction 14 until respawn."
+path = "module/src/encounter.rs"
+symbol = "EncounterBinding"
+evidence = "vmangos d9173eca src/scripts/kalimdor/feralas/dire_maul/boss_immol_thar.cpp:46-49 boss_immol_tharAI::JustDied and instance_dire_maul.cpp:289-303 instance_dire_maul::SetData. Only Alzzin has a Dire Maul binding. LyraCore c16fa4b8f The Module has no binding for this encounter transition."
+
+[[known_gaps]]
+description = "Entering Dire Maul before Guard Moldar is defeated does not destroy one carried Gordok Inner Door Key (18268)."
+path = "module/src/encounter.rs"
+symbol = "EncounterBinding"
+evidence = "vmangos d9173eca src/scripts/kalimdor/feralas/dire_maul/instance_dire_maul.cpp:56-66,160-163 instance_dire_maul::OnPlayerEnter and OnCreatureDeath. Moldar’s death sets TYPE_MOLDAR to DONE. LyraCore c16fa4b8f The Module has no binding for this encounter transition."
+
+[[known_gaps]]
+description = "Leaving Dire Maul does not clear King of the Gordok (22799) through the instance leave hook."
+path = "module/src/encounter.rs"
+symbol = "EncounterBinding"
+evidence = "vmangos d9173eca src/scripts/kalimdor/feralas/dire_maul/instance_dire_maul.cpp:79-84 instance_dire_maul::OnPlayerLeave and dire_maul.h:77 SPELL_KING_OF_GORDOK. LyraCore c16fa4b8f The Module has no binding for this encounter transition."
+
+[[known_gaps]]
+description = "When King Gordok dies, Dire Maul does not summon Mizzle the Crafty or make a surviving Cho’Rush friendly and schedule his line five seconds later."
+path = "module/src/encounter.rs"
+symbol = "EncounterBinding"
+evidence = "vmangos d9173eca src/scripts/kalimdor/feralas/dire_maul/instance_dire_maul.cpp:172-184 instance_dire_maul::OnCreatureDeath. LyraCore c16fa4b8f The Module has no binding for this encounter transition."
+
+[[known_gaps]]
+description = "Andorov and his Kaldorei Elites lack the death rule that sets a four-day respawn before Kurinnaxx falls or during the Rajaxx fight and fifteen minutes otherwise. Andorov also loses gossip on death."
+path = "module/src/encounter.rs"
+symbol = "notify_from_eventai"
+evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/ruins_of_ahnqiraj/instance_ruins_of_ahnqiraj.cpp:305-314 instance_ruins_of_ahnqiraj::OnCreatureDeath. LyraCore c16fa4b8f The Rajaxx notification has no installed package handler for the squad respawn timers."
+
+[[known_gaps]]
+description = "The Bug Trio lacks the room check every 2.5 seconds that respawns dead members and sends surviving members into evade when a fighting member crosses the leash boundary."
+path = "module/src/encounter.rs"
+symbol = "EncounterBinding"
+evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/temple_of_ahnqiraj/boss_bug_trio.cpp:139-163,197-205 boss_bug_trioAI::LeashEncounter and UpdateAI check Y below 2060 and X above -8600. LyraCore c16fa4b8f The Module has no binding for this encounter transition."
+
+[[known_gaps]]
+description = "C’Thun lacks the stomach grab that interrupts a random eligible player, applies Mouth Tentacle (26332) and after 3.25 seconds teleports the player, clears the tentacle and applies Digestive Acid (26476). Acid repeats on a five-second timer while inside."
+path = "module/src/encounter.rs"
+symbol = "EncounterBinding"
+evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/temple_of_ahnqiraj/boss_cthun.cpp:303-310,1828-1865 UpdateStomachGrab, instance_temple_of_ahnqiraj.cpp:563-568,763-771 AddPlayerToStomach and UpdateStomachOfCthun, temple_of_ahnqiraj.h:198-204 StomachTimers. LyraCore c16fa4b8f The Module has no binding for this encounter transition."
+
+[[known_gaps]]
+description = "During the invulnerable and weakened phases, when C’Thun finds no eligible living player outside the stomach, the encounter does not deal lethal damage to remaining living occupants and remove Digestive Acid. The source skips players with an invincibility threshold."
+path = "module/src/encounter.rs"
+symbol = "EncounterBinding"
+evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/temple_of_ahnqiraj/boss_cthun.cpp:1602-1610,1713-1716 CheckIfAllDead and instance_temple_of_ahnqiraj.cpp:661-682 KillPlayersInStomach. LyraCore c16fa4b8f The Module has no binding for this encounter transition."
+
+[[known_gaps]]
+description = "Defeating Princess Huhuran does not open the Twin Emperors’ entrance door."
+path = "module/src/encounter.rs"
+symbol = "EncounterBinding"
+evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/temple_of_ahnqiraj/boss_huhuran.cpp:85-88 boss_huhuranAI::JustDied and instance_temple_of_ahnqiraj.cpp:351-358 SetData(TYPE_HUHURAN, DONE). LyraCore c16fa4b8f The Module has no binding for this encounter transition."
+
+[[known_gaps]]
+description = "Defeating the Prophet Skeram does not open his gate or suppress Anubisath Sentinels and Obsidian Eradicators on subsequent creation or respawn."
+path = "module/src/encounter.rs"
+symbol = "EncounterBinding"
+evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/temple_of_ahnqiraj/boss_skeram.cpp:142-158 boss_skeramAI::JustDied and instance_temple_of_ahnqiraj.cpp:219-227,319-331 OnCreatureRespawn, OnCreatureCreate and SetData. LyraCore c16fa4b8f The Module has no binding for this encounter transition."
+
+[[known_gaps]]
+description = "Mutanus’s defeat does not despawn tracked Wailing Caverns creatures that are alive or have empty loot. Corpses with loot remain, and the tracking list excludes critters, faction 35 and Kresh (3653)."
+path = "module/src/encounter.rs"
+symbol = "notify_from_eventai"
+evidence = "vmangos d9173eca src/scripts/kalimdor/the_barrens/wailing_caverns/instance_wailing_caverns.cpp:85-88,140-155 instance_wailing_caverns::OnCreatureCreate and SetData. EventAI death event 1720976 for 3654 supplies the completion signal. LyraCore c16fa4b8f The Mutanus notification has no installed package handler to perform the cleanup."

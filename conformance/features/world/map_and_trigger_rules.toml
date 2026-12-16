@@ -6,7 +6,7 @@ requests = []
 replies = []
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
-scenarios = ["map_and_trigger_rules"]
+scenarios = ["map_and_trigger_rules", "portal_rank_condition"]
 prerequisites = []
 
 [vmangos]
@@ -214,3 +214,141 @@ description = "Crossing the stomach air trigger in the Temple of Ahn’Qiraj doe
 path = "module/src/areatrigger.rs"
 symbol = "apply_enter_areatrigger"
 evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/temple_of_ahnqiraj/instance_temple_of_ahnqiraj.cpp:580-596 TeleportPlayerToCThun, 624-657 HandleStomachTriggers and 731-746 UpdateStomachOfCthun. LyraCore 9b976670f routes battleground, quest, tavern and portal triggers at lines 384-442 without a C’Thun handler."
+
+[[known_gaps]]
+description = "Crossing Shadowforge Bridge does not summon the two Anvilrage guards or mark the encounter complete. In vmangos the lead guard calls out and approaches the first living non-GM entrant with the other guard following."
+path = "module/src/areatrigger.rs"
+symbol = "apply_enter_areatrigger"
+evidence = "vmangos d9173eca at_shadowforge_bridge src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/blackrock_depths.cpp:1463."
+
+[[known_gaps]]
+description = "Entering Upper Blackrock Spire at trigger 2046 with the Seal of Ascension (12344) does not start the door opening timer."
+path = "module/src/areatrigger.rs"
+symbol = "apply_enter_areatrigger"
+evidence = "vmangos d9173eca at_blackrock_spire src/scripts/eastern_kingdoms/burning_steppes/blackrock_spire/instance_blackrock_spire.cpp:893–900, 414–417."
+
+[[known_gaps]]
+description = "Crossing stadium trigger 2026 does not start the Upper Blackrock Spire arena event or respawn Nefarius and Rend if dead."
+path = "module/src/areatrigger.rs"
+symbol = "apply_enter_areatrigger"
+evidence = "vmangos d9173eca at_blackrock_spire src/scripts/eastern_kingdoms/burning_steppes/blackrock_spire/instance_blackrock_spire.cpp:902–919."
+
+[[known_gaps]]
+description = "Trigger 2066 does not make an idle, living Beast attack the living entrant in Upper Blackrock Spire."
+path = "module/src/areatrigger.rs"
+symbol = "apply_enter_areatrigger"
+evidence = "vmangos d9173eca at_ubrs_the_beast src/scripts/eastern_kingdoms/burning_steppes/blackrock_spire/instance_blackrock_spire.cpp:943."
+
+[[known_gaps]]
+description = "Entering Vaelastrasz’s room does not send the Blackwing Technicians running away on the first non-GM visit."
+path = "module/src/areatrigger.rs"
+symbol = "apply_enter_areatrigger"
+evidence = "vmangos d9173eca at_enter_vael_room src/scripts/eastern_kingdoms/burning_steppes/blackwing_lair/instance_blackwing_lair.cpp:1133–1144, 770–786."
+
+[[known_gaps]]
+description = "Entering Twilight Grove during The Nightmare’s Corruption (8735) does not summon the Twilight Corrupter if absent or send its personalized whisper."
+path = "module/src/areatrigger.rs"
+symbol = "apply_enter_areatrigger"
+evidence = "vmangos d9173eca at_twilight_grove src/scripts/eastern_kingdoms/duskwood/duskwood.cpp:30–60."
+
+[[known_gaps]]
+description = "Naxxramas hub trigger 4156 does not teleport a living player to the Frostwyrm wing after all wings are cleared."
+path = "module/src/areatrigger.rs"
+symbol = "apply_enter_areatrigger"
+evidence = "vmangos d9173eca at_naxxramas src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/instance_naxxramas.cpp:1391–1400."
+
+[[known_gaps]]
+description = "Crossing trigger 4112 does not start the Kel’Thuzad encounter when its state is NOT_STARTED."
+path = "module/src/areatrigger.rs"
+symbol = "apply_enter_areatrigger"
+evidence = "vmangos d9173eca at_naxxramas src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/instance_naxxramas.cpp:1401–1403 and boss_kelthuzad.cpp:1109–1120."
+
+[[known_gaps]]
+description = "Trigger 171 does not complete Resupplying the Excavation (273) or send quest credit before checking whether the nearby NPCs can stage the ambush."
+path = "module/src/areatrigger.rs"
+symbol = "apply_enter_areatrigger"
+evidence = "vmangos d9173eca at_huldar_miran src/scripts/eastern_kingdoms/loch_modan/loch_modan.cpp:146–205."
+
+[[known_gaps]]
+description = "Trigger 4016 does not summon Malfurion when the player has turned in The Charge of the Dragonflights, has yet to take Eranikus, Tyrant of Dreams and has no Malfurion nearby."
+path = "module/src/areatrigger.rs"
+symbol = "apply_enter_areatrigger"
+evidence = "vmangos d9173eca at_shade_of_eranikus src/scripts/eastern_kingdoms/swamp_of_sorrows/sunken_temple/sunken_temple.cpp:146–166."
+
+[[known_gaps]]
+description = "Entering the Scarlet Monastery cathedral with the Ashbringer aura does not start the Ashbringer event or prompt Mograine to address the player."
+path = "module/src/areatrigger.rs"
+symbol = "apply_enter_areatrigger"
+evidence = "vmangos d9173eca at_cathedral_entrance src/scripts/eastern_kingdoms/tirisfal_glades/scarlet_monastery/instance_scarlet_monastery.cpp:508–525."
+
+[[known_gaps]]
+description = "The Deadmines and Wailing Caverns lack the quest check that reveals a nearby Darkmoon chest when the corresponding Your Fortune Awaits You... quest (7938 or 7944) is complete."
+path = "module/src/areatrigger.rs"
+symbol = "apply_enter_areatrigger"
+evidence = "vmangos d9173eca at_dmf_chest_dm src/scripts/eastern_kingdoms/westfall/deadmines/instance_deadmines.cpp:295–303 and at_dmf_chest_wc src/scripts/kalimdor/the_barrens/wailing_caverns/instance_wailing_caverns.cpp:246–253."
+
+[[known_gaps]]
+description = "Entering the Darkshore murloc camp with WANTED: Murkdeep! (4740) incomplete does not summon Murkdeep and start his event when no living Murkdeep is nearby."
+path = "module/src/areatrigger.rs"
+symbol = "apply_enter_areatrigger"
+evidence = "vmangos d9173eca at_murloc_camp src/scripts/kalimdor/darkshore/darkshore.cpp:1211–1238."
+
+[[known_gaps]]
+description = "Reaching Sentry Point during The Missing Diplomat (1265) does not complete that stage and arrange Archmage Tervosh’s arrival."
+path = "module/src/areatrigger.rs"
+symbol = "apply_enter_areatrigger"
+evidence = "vmangos d9173eca at_sentry_point src/scripts/kalimdor/dustwallow_marsh/dustwallow_marsh.cpp:206–248."
+
+[[known_gaps]]
+description = "A Hunter with The Ancient Leaf (7632) complete cannot summon the three Ancients at Irontree Wood by entering trigger 3587 when Hastat is absent."
+path = "module/src/areatrigger.rs"
+symbol = "apply_enter_areatrigger"
+evidence = "vmangos d9173eca at_irontree_wood src/scripts/kalimdor/felwood/felwood.cpp:622–636."
+
+[[known_gaps]]
+description = "Entering trigger 4052 in the Temple of Ahn’Qiraj does not put Battleguard Sartura in combat with the zone on the initial attempt or after a failed attempt."
+path = "module/src/areatrigger.rs"
+symbol = "apply_enter_areatrigger"
+evidence = "vmangos d9173eca at_temple_ahnqiraj src/scripts/kalimdor/silithus/temple_of_ahnqiraj/instance_temple_of_ahnqiraj.cpp:173–190, 547–558."
+
+[[known_gaps]]
+description = "Approaching the Twin Emperors at trigger 4047 does not start their introductory dialogue on the first visit."
+path = "module/src/areatrigger.rs"
+symbol = "apply_enter_areatrigger"
+evidence = "vmangos d9173eca at_temple_ahnqiraj src/scripts/kalimdor/silithus/temple_of_ahnqiraj/instance_temple_of_ahnqiraj.cpp:173–181, 547–558."
+
+[[known_gaps]]
+description = "Trigger 962 does not remove Witch Doctor Zum’rah’s immunity to players, change his faction to hostile and start the encounter."
+path = "module/src/areatrigger.rs"
+symbol = "apply_enter_areatrigger"
+evidence = "vmangos d9173eca at_zumrah src/scripts/kalimdor/tanaris/zulfarrak/zulfarrak.cpp:576–595."
+
+[[known_gaps]]
+description = "Trigger 1447 does not start Antu’sul’s encounter and summon the four Sul’lithuz broodlings that enter combat with the zone at patch 10."
+path = "module/src/areatrigger.rs"
+symbol = "apply_enter_areatrigger"
+evidence = "vmangos d9173eca at_antusul src/scripts/kalimdor/tanaris/zulfarrak/zulfarrak.cpp:607–652."
+
+[[known_gaps]]
+description = "The exploration objective for trigger 522 does not start the Affray challenge with Twiggy Flathead or assign the player to his event."
+path = "module/src/areatrigger.rs"
+symbol = "apply_enter_areatrigger"
+evidence = "vmangos d9173eca at_twiggy_flathead src/scripts/kalimdor/the_barrens/the_barrens.cpp:417–431, 259–266."
+
+[[known_gaps]]
+description = "The sixteen scent triggers for quest 4291 do not summon a Lar’korwi Mate when none is within 25 yards. vmangos gives each trigger its own one-minute cooldown."
+path = "module/src/areatrigger.rs"
+symbol = "apply_enter_areatrigger"
+evidence = "vmangos d9173eca at_scent_larkorwi src/scripts/kalimdor/ungoro_crater/ungoro_crater.cpp:345–361."
+
+[[known_gaps]]
+description = "Entering Ravenholdt Manor with quest 6681 incomplete does not grant kill credit for creature 13936."
+path = "module/src/areatrigger.rs"
+symbol = "apply_enter_areatrigger"
+evidence = "vmangos d9173eca at_ravenholdt src/scripts/world/areatrigger_scripts.cpp:68–74."
+
+[[known_gaps]]
+description = "The six Children’s Week sightseeing triggers do not grant the matching quest credit when the required orphan companion (14305 or 14444) is present."
+path = "module/src/areatrigger.rs"
+symbol = "apply_enter_areatrigger"
+evidence = "vmangos d9173eca at_childrens_week_spot src/scripts/world/areatrigger_scripts.cpp:34–55."

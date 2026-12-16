@@ -13,6 +13,20 @@ scenarios = [
   "game_event_8_stop",
   "game_event_ai_39_start",
   "game_event_ai_39_stop",
+  "game_event_amorous_8_start",
+  "game_event_amorous_8_stop",
+  "game_event_calendar_envoys",
+  "game_event_darkmoon_elwynn",
+  "game_event_gandling_2_start",
+  "game_event_gandling_2_stop",
+  "game_event_guard_34_start",
+  "game_event_guard_34_stop",
+  "game_event_status_27_start",
+  "game_event_status_27_stop",
+  "game_event_status_8_start",
+  "game_event_status_8_stop",
+  "game_event_switch_27_start",
+  "game_event_switch_27_stop",
   "game_events",
 ]
 prerequisites = []
@@ -155,8 +169,8 @@ source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52da
 
 [[deliberate_deviations]]
 id = "event_mail_queue_is_durable_and_per_pass"
-result = "A Game Event start queues one mailing per mail row in a table and each minute pass sends at most 500 letters of the queue, oldest mailing first, to the recipients in guid order. The mailing copies its mail row's values, so a restart, a publish or an import of new mail rows leaves it as it was, and a recipient's race and quest reward are read when its letter's turn comes. The Reference Server's MassMailMgr sends MASS_MAILER_SEND_PER_TICK letters every world tick from a list in memory that a restart loses, and reads its recipients when the event starts. Both close the recipients at the start (a Character created later gets no letter) and let a stop leave the queued letters to go out."
-reason = "A start on a large Realm must not write every letter in one reducer; a queue in a table finishes after a restart instead of dropping the rest of the letters. The Reference Server's default MassMailer.SendPerTick is 10 letters per 50 ms tick, about 12,000 a minute, 24 times 500: 10,000 recipients take about 50 seconds there and about 20 minutes here."
+result = "A Game Event start queues one mailing per mail row in a table and each minute pass sends at most 500 letters of the queue, oldest mailing first, to the recipients in guid order. The mailing copies its mail row's values, so a restart, a publish or an import of new mail rows leaves it as it was, and a recipient's race and quest reward are read when its letter's turn comes. The Reference Server's MassMailMgr sends MASS_MAILER_SEND_PER_TICK letters every world tick from a list in memory and reads its recipients when the event starts. On orderly shutdown, Master::Run (src/mangosd/Master.cpp) calls MassMailMgr::Update(true) to drain queued recipients. An abrupt stop can lose pending work. Both close the recipients at the start (a Character created later gets no letter) and let a stop leave the queued letters to go out."
+reason = "A start on a large Realm must not write every letter in one reducer; a queue in a table can resume delivery even after an abrupt stop. The Reference Server's default MassMailer.SendPerTick is 10 letters per 50 ms tick, about 12,000 a minute, 24 times 500: 10,000 recipients take about 50 seconds there and about 20 minutes here."
 source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Mail/MassMailMgr.cpp"
 
 [[known_gaps]]
@@ -236,3 +250,33 @@ description = "During Children's Week, greeting creature 14450 opens quest 1468 
 path = "module/src/native/quest.rs"
 symbol = "menu"
 evidence = "game_events running_event_offer at harness 050b2854 expects SMSG_GOSSIP_MESSAGE (381). Tier 1 on 6d170d8be sent SMSG_QUESTGIVER_QUEST_DETAILS (392). Both event status checks matched. See vmangos d9173eca src/game/Handlers/QuestHandler.cpp HandleQuestgiverHelloOpcode."
+
+[[known_gaps]]
+description = "An Operator start or stop of a scheduled Game Event survives restart and continues to override the calendar until cleared. vmangos reevaluates the configured schedule on startup, so a forced start outside the scheduled window can lapse at restart."
+path = "module/src/game_events.rs"
+symbol = "hold"
+evidence = "vmangos d9173eca src/game/GameEventMgr.cpp:72-113,673-695,725-745 GameEventMgr::StartEvent and StopEvent adjust in-memory dates. Initialize and Update use the prior active list for resume only after CheckOneGameEvent succeeds. hold stores game_event_override and Calendar::load passes it to event_state ahead of the calendar."
+
+[[known_gaps]]
+description = "During War Effort transport, zone entry omits world state 2113 for days remaining. The highest active transport day from one through five maps to five through one days remaining."
+path = "module/src/native/environment.rs"
+symbol = "enter_zone"
+evidence = "vmangos d9173eca src/game/Objects/Player.cpp:8209-8213 SendInitWorldStates, src/scripts/world/world_event_wareffort.cpp:50-73,256-274 BuildWarEffortWorldStates and GetActiveTransportEvent, src/game/WorldStates.h:94. This conditional state follows the 55 objective entries covered by war_effort_world_states. LyraCore c16fa4b8f enter_zone adds only battleground states to the defaults."
+
+[[known_gaps]]
+description = "Operators cannot enable a world announcement of the event description when a Game Event starts or resumes. vmangos offers Event.Announce, off by default, and announces even a resumed event whose mail it suppresses."
+path = "module/src/game_events.rs"
+symbol = "reconcile_within"
+evidence = "vmangos d9173eca src/game/World.cpp:738 and src/game/GameEventMgr.cpp:783-805 GameEventMgr::ApplyNewEvent gates SendWorldText on Event.Announce independently of resume. LyraCore c16fa4b8f reconcile_within follows mail, advances links, pools and creature data and saves statuses without a world announcement."
+
+[[known_gaps]]
+description = "Defending zones during the Scourge Invasion does not switch milestone events at 50 and 100 victories or end the invasion and activate both completion events at 150."
+path = "module/src/game_events.rs"
+symbol = "event_state"
+evidence = "vmangos d9173eca src/game/HardcodedEvents.cpp:694-717,789 ScourgeInvasionEvent::HandleDefendedZones reads VARIABLE_SI_ATTACK_COUNT, replaces the 50 event at 100 and stops the invasion at 150 while starting INVASIONS_DONE and 150_INVASIONS. LyraCore c16fa4b8f event_state consults overrides, dates and the Darkmoon schedule with no victory counter or milestone transitions."
+
+[[known_gaps]]
+description = "Even with the Scourge Invasion started by an Operator, Characters miss six invasion map icons, six remaining necropolis counts and the battles won total on entry. Changes to these counts also lack the world-wide update to players already in game."
+path = "module/src/native/environment.rs"
+symbol = "enter_zone"
+evidence = "vmangos d9173eca src/game/WorldStates.h:98-111 defines 2259-2264, 2279-2284 and 2219. src/game/Objects/Player.cpp:8167-8191 initializes them and src/game/HardcodedEvents.cpp:1215-1269 ScourgeInvasionEvent::UpdateWorldState sends all thirteen on a count change. LyraCore c16fa4b8f enter_zone adds only battleground states to codec/char.rs DEFAULT_WORLD_STATES, which contains none of these IDs. game_events.rs reconcile_within emits no invasion updates."

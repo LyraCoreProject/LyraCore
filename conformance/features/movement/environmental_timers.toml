@@ -6,7 +6,7 @@ requests = []
 replies = []
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
-scenarios = []
+scenarios = ["environmental_timers"]
 deliberate_deviations = []
 prerequisites = []
 tests = []
@@ -72,3 +72,39 @@ description = "A Character arriving underwater after a map transfer can remain s
 path = "module/src/world.rs"
 symbol = "apply_movement"
 evidence = "Source reading at d9173eca. MovementHandler.cpp WorldSession::HandleMoveWorldportAck calls Player::UpdateTerainEnvironmentFlags. WorldEntity::delete clears breath and only apply_movement calls update_breath_edge, on a change of client clock second."
+
+[[known_gaps]]
+description = "At 2.05 yards below a water surface a swimming Character can start losing breath too early. A deeply submerged Character without the swimming flag instead misses the breath timer."
+path = "module/src/terrain.rs"
+symbol = "is_submerged"
+evidence = "Source reading at c16fa4b8f. module/src/world.rs apply_movement passes is_submerged to update_breath_edge. It requires SWIMMING and depth greater than two yards. vmangos d9173eca src/game/Maps/GridMap.cpp GridMap::getLiquidStatus and TerrainInfo::getLiquidStatus require truncated depth in tenths above 20. src/game/Objects/Player.cpp Player::UpdateTerainEnvironmentFlags samples z + 0.01 and also checks collision height, independently of SWIMMING."
+
+[[known_gaps]]
+description = "Water supplied only by a world model cannot start the breath timer. vmangos checks the liquid surface and floor at the Character’s position in that model before falling back to terrain water."
+path = "module/src/terrain.rs"
+symbol = "liquid_level_at"
+evidence = "Source reading at c16fa4b8f. module/src/world.rs apply_movement gets breath water from liquid_level_at, which reads only the terrain cell populated from MCNK liquid by importer/src/terrain.rs collect_cells. vmangos d9173eca src/game/Maps/GridMap.cpp TerrainInfo::getLiquidStatus queries src/game/vmap/VMapManager2.cpp GetLiquidLevel through ModelInstance::GetLiquidLevel and WmoLiquid::GetLiquidHeight."
+
+[[known_gaps]]
+description = "A swimming Character can lose breath over a shallow part of a cell where another part has a higher water surface. LyraCore uses one maximum liquid level throughout the cell."
+path = "importer/src/terrain.rs"
+symbol = "collect_cells"
+evidence = "Source reading at c16fa4b8f. collect_cells writes MCLQ max_height and module/src/terrain.rs liquid_level_at returns that scalar across the cell. vmangos d9173eca src/game/Maps/GridMap.cpp GridMap::getLiquidStatus lines 590–610 checks the liquid rectangle and samples m_liquid_map at the local coordinates when present."
+
+[[known_gaps]]
+description = "When one update drains exactly the remaining air, LyraCore delays the first drowning hit. A long overdue update can instead apply up to five hits at once. vmangos pulses on reaching zero and at most once per timer update."
+path = "module/src/breath.rs"
+symbol = "advance_mirror_timer"
+evidence = "Source reading at c16fa4b8f. remaining >= elapsed yields zero expired ticks and tick_breath loops over up to MAX_CATCHUP_TICKS. vmangos d9173eca src/game/Objects/MirrorTimer.cpp MirrorTimer::Update uses ShortIntervalTimer::Passed (src/shared/Timer.h, current >= interval) and returns one boolean to src/game/Objects/Player.cpp lines 965–966 for OnMirrorTimerExpirationPulse."
+
+[[known_gaps]]
+description = "An empty breath or fatigue bar can cost a living Character another hit after one second. vmangos waits two seconds between repeat hits. A late Module update can also deliver up to five hits at once."
+path = "module/src/breath.rs"
+symbol = "advance_mirror_timer"
+evidence = "At d9173eca, Objects/MirrorTimer.cpp:37-48,105-135 starts a two-second pulse and returns one expiration on crossing zero, then at most one per update. Objects/Player.cpp:965-966,1021-1034 applies it. At c16fa4b8f, breath.rs:31-63 counts whole seconds up to five, consumed by tick_breath and fatigue.rs exhaust."
+
+[[known_gaps]]
+description = "Continued movement underwater can prevent drowning even after air runs out. A submerged movement sample between each pair of scheduled checks can leave every check with less than one second of elapsed time."
+path = "module/src/breath.rs"
+symbol = "update_breath_edge"
+evidence = "At c16fa4b8f, world.rs:1013-1018 calls update_breath_edge on a change of movement second. Even with no change of depth, breath.rs:128-151 discards expired_ticks and advances last_evaluated. At zero air tick_breath needs a whole second since that timestamp. At d9173eca, Objects/Player.cpp:831-835,942-966 leaves unchanged flags alone and Objects/MirrorTimer.cpp:105-135 accumulates pulse time across updates."

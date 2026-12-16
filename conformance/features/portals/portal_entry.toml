@@ -63,3 +63,21 @@ description = "When a portal succeeds with corpse loot open, LyraCore clears the
 path = "module/src/native/teleport.rs"
 symbol = "begin"
 evidence = "Source reading at d9173eca. Player.cpp Player::TeleportTo calls LootHandler.cpp WorldSession::DoLootRelease, which calls SendLootRelease for non-items. begin calls release_source and clears open_loot without the release_response sent by native::loot::release."
+
+[[known_gaps]]
+description = "A duelist refused by a full local dungeon keeps the Duel in LyraCore. vmangos treats the duelist as having fled when the Duel flag is present and the portal changes maps, before checking admission."
+path = "module/src/areatrigger.rs"
+symbol = "apply_enter_areatrigger"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp#L1876-L1892"
+
+[[known_gaps]]
+description = "A full local dungeon refuses portal entry without interrupting an ongoing channel in LyraCore. vmangos interrupts channels cancelled by movement or turning before checking admission."
+path = "module/src/areatrigger.rs"
+symbol = "apply_enter_areatrigger"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp#L1884-L1894"
+
+[[known_gaps]]
+description = "On a split Realm, logging out before acknowledging a portal transfer to another Shard restores the departure position. vmangos finishes pending far teleports during logout, so a successful transfer places the Character at the destination on login."
+path = "module/src/native/teleport.rs"
+symbol = "restore_origin"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Server/WorldSession.cpp#L727-L734"

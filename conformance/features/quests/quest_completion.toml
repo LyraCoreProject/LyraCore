@@ -47,3 +47,15 @@ rung = "durable_module"
 path = "module/tests/conformance/quest_turn_in.rs"
 function = "an_unpaid_auto_complete_cost_is_announced_on_hello_and_on_complete"
 rung = "durable_module"
+
+[[known_gaps]]
+description = "For a complete delivery quest with request text, naming a giver that does not end the quest disables completion in the request window. vmangos uses the supplied GUID for the window and checks the quest independently of that giver."
+path = "module/src/native/quest.rs"
+symbol = "complete_quest_screen"
+evidence = "vmangos d9173eca src/game/Handlers/QuestHandler.cpp:383-396 WorldSession::HandleQuestgiverCompleteQuest calls CanRewardQuest without a giver check. At e5550d70a native/quest.rs:392-396,406-424,464-475 ender_check returns None and turn_in_window passes false."
+
+[[known_gaps]]
+description = "Requesting a reward for an untaken auto-complete quest with all acceptance gates satisfied but missing delivery items yields no offer. vmangos marks it complete and shows the offer, then checks the items when the Character chooses a reward."
+path = "module/src/native/quest.rs"
+symbol = "request_reward_screen"
+evidence = "vmangos d9173eca src/game/Handlers/QuestHandler.cpp:286-311 WorldSession::HandleQuestgiverRequestRewardOpcode uses completion status. Objects/Player.cpp:12616-12618,12707-12719 separates CanCompleteQuest from CanRewardQuest. At e5550d70a native/quest.rs:374-395,477-497 requires rewardable_auto_complete in quest.rs:1687-1726 to succeed."

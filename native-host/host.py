@@ -220,6 +220,11 @@ class Host:
     def rows(self, query, database=None):
         return self.sql(query, database)[0]['rows']
 
+    def rest_for_logout(self, guid, database=None):
+        """Set only RESTING on the live Character so logout completes immediately."""
+        [[flags]] = self.rows(f'SELECT player_flags FROM game_world_entity WHERE guid = {guid}', database)
+        self.sql(f'UPDATE game_world_entity SET player_flags = {flags | 0x20} WHERE guid = {guid}', database)
+
     def refused_reports(self, database=None, peer=None):
         """Whether a Peer Report of `database` to `peer` waits to be built again after a failed send."""
         where = f" WHERE peer = {self.identity(peer)['__identity__']}" if peer else ''

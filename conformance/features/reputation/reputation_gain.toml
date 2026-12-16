@@ -157,3 +157,15 @@ description = "The Module ignores configured faction rates for quests, kills and
 path = "module/src/reputation.rs"
 symbol = "GainModifiers"
 evidence = "vmangos d9173eca src/game/Objects/Player.cpp:6325-6351 Player::CalculateReputationGain applies the source rate loaded in ObjectMgr.cpp:8832. reputation.rs:492-539 reads only level and Aura modifiers."
+
+[[known_gaps]]
+description = "A grey kill always uses a 20% reputation multiplier. Changing Rate.Reputation.LowLevel.Kill in vmangos changes that multiplier. This difference requires a nondefault setting."
+path = "module/src/reputation.rs"
+symbol = "level_percent"
+evidence = "vmangos d9173eca src/game/Objects/Player.cpp:6283-6287 Player::CalculateReputationGain uses CONFIG_FLOAT_RATE_REPUTATION_LOWLEVEL_KILL from World.cpp:513. At e5550d70a reputation.rs:474-477 returns a fixed 20."
+
+[[known_gaps]]
+description = "General Rajaxx’s death lacks the scripted Cenarion Circle reward for the loot recipient and other in-world group members. From patch 1.10 each gets three gains of 50 plus 45 for each living Kaldorei Elite within 400 yards and another 45 if Andorov lives."
+path = "module/src/reputation.rs"
+symbol = "reward_kill"
+evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/ruins_of_ahnqiraj/instance_ruins_of_ahnqiraj.cpp:283-289,591-661 instance_ruins_of_ahnqiraj::GiveRepAfterRajaxxDeath. The group loop applies no proximity check. LyraCore c16fa4b8f The Module pays creature_onkill_reputation by entry and death entitlement. The row for 15341 names 910, and the Rajaxx encounter notification has no installed handler for faction 609."

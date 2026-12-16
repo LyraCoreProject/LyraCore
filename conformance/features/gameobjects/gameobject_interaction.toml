@@ -59,10 +59,10 @@ symbol = "use_resolved_gameobject"
 evidence = "https://github.com/LyraCoreProject/wire-harness/blob/0a1119e1c59563e56a82f200ba03a2089d9fa46f/scenarios/gameobject_interaction.toml"
 
 [[known_gaps]]
-description = "Uncovered: no scenario sends CMSG_GAMEOBJ_CHAIR_USE_OBSOLETE (0x00B2), which vmangos marks unhandled; it needs the silent scenario form. Chairs, goobers, chests, buttons with linked traps, quest gameobjects and auto-close are not compared either."
+description = "The recordings show a seated Character, a goober activation, a quest offer and a spell that despawns a chest. Opening a chest for loot, buttons with linked traps, automatic closing and the silent response to CMSG_GAMEOBJ_CHAIR_USE_OBSOLETE remain unverified."
 path = "module/src/native/mod.rs"
 symbol = "receive"
-evidence = "https://github.com/LyraCoreProject/wire-harness/pull/61"
+evidence = "wire-harness 46d6173 gameobject_chair, gameobject_goober, gameobject_questgiver and gameobject_chest. See also https://github.com/LyraCoreProject/wire-harness/pull/61"
 
 [[known_gaps]]
 description = "A door use sends LyraCore's whole gameobject value set (entry, scale, display, flags, position, facing and type) in more than one values update, and the first one still carries GAMEOBJECT_STATE 1; vmangos sends one update with GAMEOBJECT_FLAGS 33, GAMEOBJECT_STATE 0, GAMEOBJECT_DYN_FLAGS 0 and GAMEOBJECT_ANIMPROGRESS 100."
@@ -177,3 +177,219 @@ description = "Using an eligible goober does not cast its configured spell after
 path = "module/src/gameobject.rs"
 symbol = "use_resolved_gameobject"
 evidence = "vmangos d9173eca src/game/Objects/GameObject.cpp:1591-1611 and 1987-2012 GameObject::Use. LyraCore 9b976670f credits the quest at lines 1803-1808 without scheduling a cast. importer/src/world_import.rs:124,1952-1963 keeps the lock, quest and event but drops the spell."
+
+[[known_gaps]]
+description = "Using a Stone of Binding does not cast the spell for its associated servant."
+path = "module/src/gameobject.rs"
+symbol = "use_resolved_gameobject"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/blasted_lands/blasted_lands.cpp:29-52 (go_stone_of_binding). Entries 141812, 141857, 141858 and 141859 cast 10805, 10834, 10836 and 10835 respectively. Their data10 is zero and the goober quest hook supplies no cast."
+
+[[known_gaps]]
+description = "Each of Thermaplugg’s six buttons fails to shut off its matching active bomb face and stop its bomb timer."
+path = "module/src/gameobject.rs"
+symbol = "use_resolved_gameobject"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/dun_morogh/gnomeregan/boss_thermaplugg.cpp:245-276 (go_gnomeface_button). instance_gnomeregan.cpp:297-307 clears the activation flag and timer. The Module only toggles buttons 142214–142219."
+
+[[known_gaps]]
+description = "The first use of Anub’Rekhan’s door does not trigger his greeting or taunt while alive and disable further interaction."
+path = "module/src/gameobject.rs"
+symbol = "use_resolved_gameobject"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/boss_anubrekhan.cpp:552-585 (go_anub_door). Door 181126 toggles without the one-time intro or GO_FLAG_NO_INTERACT change."
+
+[[known_gaps]]
+description = "Using either Scarlet Cannon does not summon and immediately activate the Cannonball trap during Willey’s encounter."
+path = "module/src/gameobject.rs"
+symbol = "use_resolved_gameobject"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/stratholme/boss_cannon_master_willey.cpp:288-296 (go_scarlet_cannon). Goobers 176216 and 176217 have no configured spell. The script creates 176211 with trap spell 17278, which the Module never activates from these cannons."
+
+[[known_gaps]]
+description = "Using a Stratholme Supply Crate does not summon one to four plagued rats, insects or maggots near the user."
+path = "module/src/gameobject.rs"
+symbol = "use_resolved_gameobject"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/stratholme/stratholme.cpp:615-651 (go_supply_crate). The chest path for 176307–176309 has no random summon of 10441, 10461 or 10536. This roll is separate from linked trap 175536."
+
+[[known_gaps]]
+description = "Using Lard's Picnic Basket does not summon three Vilebranch kidnappers at the player and prevent another ambush for five minutes."
+path = "module/src/gameobject.rs"
+symbol = "use_resolved_gameobject"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/hinterlands/hinterlands.cpp:237-296 go_lards_picnic_basket. LyraCore daa2fe6e9 Goober 179910 has no summon handler for 14748 and event 8605 has no event_scripts rows."
+
+[[known_gaps]]
+description = "The Gong of Bethekk does not mark Arlokk in progress or suppress repeat event starts while the encounter is active or complete."
+path = "module/src/gameobject.rs"
+symbol = "use_resolved_gameobject"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/stranglethorn_vale/zulgurub/boss_arlokk.cpp:28-39 go_gong_of_bethekk. LyraCore daa2fe6e9 use_script selects event 9066 for 180526 without an encounter check. The database summon of 14515 does not provide that guard."
+
+[[known_gaps]]
+description = "Herod's lever cannot reset the nearby armory door when it is already activated."
+path = "module/src/gameobject.rs"
+symbol = "use_resolved_gameobject"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/tirisfal_glades/scarlet_monastery/boss_herod.cpp:377-396 go_herod_lever. LyraCore daa2fe6e9 Spawn 32260 has an open-door command for 32250, but open_door_from_relay rejects an open door and the button branch toggles only the lever."
+
+[[known_gaps]]
+description = "Using the Uldaman Keystone does not record the player as Ironaya's first target and start the seal door sequence."
+path = "module/src/gameobject.rs"
+symbol = "use_resolved_gameobject"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/uldaman/uldaman.cpp:35-52 go_keystone_chamber. LyraCore daa2fe6e9 The door branch toggles 124371 without setting the instance state consumed by instance_uldaman.cpp:271-277."
+
+[[known_gaps]]
+description = "Opening the Scholomance Viewing Room Door does not record completion so the door reopens when the instance recreates it."
+path = "module/src/gameobject.rs"
+symbol = "use_resolved_gameobject"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/western_plaguelands/scholomance/instance_scholomance.cpp:278-289 go_viewing_room_door. LyraCore daa2fe6e9 The door branch updates the object without the encounter record read by instance_scholomance.cpp:108-111."
+
+[[known_gaps]]
+description = "Using the Defias Cannon does not start the one-time breach of the Iron Clad Door and its three-second follow-up timer."
+path = "module/src/gameobject.rs"
+symbol = "use_resolved_gameobject"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/westfall/deadmines/deadmines.cpp:39-51 go_defias_cannon. LyraCore daa2fe6e9 Goober 16398 has no event ID or handler equivalent to instance_deadmines.cpp:148-163."
+
+[[known_gaps]]
+description = "The first use of Defias Gunpowder in an instance does not summon a Defias Overseer and route it through two points to its new home."
+path = "module/src/gameobject.rs"
+symbol = "use_resolved_gameobject"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/westfall/deadmines/deadmines.cpp:53-87 go_defias_gunpowder. LyraCore daa2fe6e9 The chest path for 17155 lacks the instance latch and movement sequence for creature 634."
+
+[[known_gaps]]
+description = "The Deadmines lever still switches state when the Iron Clad Door is missing or no longer ready."
+path = "module/src/gameobject.rs"
+symbol = "use_resolved_gameobject"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/westfall/deadmines/deadmines.cpp:27-37 go_door_lever_dm. LyraCore daa2fe6e9 The button branch toggles 101833 before its relay runs. The open-door check for spawn 30534 cannot suppress that toggle."
+
+[[known_gaps]]
+description = "The Foulweald Totem Mound does not replace each Enraged Foulweald killed during the first 170 seconds of the defense."
+path = "module/src/spell/send_event.rs"
+symbol = "send"
+evidence = "vmangos d9173eca src/scripts/kalimdor/ashenvale/ashenvale.cpp:479-573,684-692 go_foulweald_totem_mound. LyraCore daa2fe6e9 Spell 20737 dispatches event 6721 to database scripts. Their fixed summons include 3743, 3749, 3750 and 12918, without the death-driven replacements of 12921."
+
+[[known_gaps]]
+description = "After Kelris dies, lighting a Fire of Aku'mai does not disable that fire and schedule the next shrine wave three seconds later."
+path = "module/src/gameobject.rs"
+symbol = "use_resolved_gameobject"
+evidence = "vmangos d9173eca src/scripts/kalimdor/ashenvale/blackfathom_deeps/instance_blackfathom_deeps.cpp:178-192,378-397 go_fire_of_akumai. LyraCore daa2fe6e9 Buttons 21118-21121 toggle independently without a shared count or wave timer."
+
+[[known_gaps]]
+description = "Using the Hand of Iruxos Crystal does not summon Demon Spirit 11876 and direct it to attack the user."
+path = "module/src/gameobject.rs"
+symbol = "use_resolved_gameobject"
+evidence = "vmangos d9173eca src/scripts/kalimdor/desolace/desolace.cpp:42-51 go_hand_of_iruxos_crystal. LyraCore daa2fe6e9 Goober 176581 has quest 5381 but no event ID. Quest credit does not start the attack."
+
+[[known_gaps]]
+description = "Using the Incantation of Celebras during incomplete quest 7046 does not make the player speak, remove the book and notify nearby Celebras spirits to continue."
+path = "module/src/gameobject.rs"
+symbol = "use_resolved_gameobject"
+evidence = "vmangos d9173eca src/scripts/kalimdor/desolace/maraudon/boss_celebras_the_cursed.cpp:292-309 go_book_celebras. LyraCore daa2fe6e9 Button 178965 toggles without a BookRead signal to spirits within 40 yards."
+
+[[known_gaps]]
+description = "Reactivating a Dreadsteed ritual wheel, candle or bell does not notify the pedestal and refresh its aura on the ritual player every five seconds while active."
+path = "module/src/gameobject.rs"
+symbol = "use_resolved_gameobject"
+evidence = "vmangos d9173eca src/scripts/kalimdor/feralas/dire_maul/dreadsteed_ritual.cpp:729-798 go_ritual_wheel, go_ritual_candle, go_ritual_bell. LyraCore daa2fe6e9 The button path has no NodeUpped callback or repeating casts of 23120, 23226 and 23117 for 179672-179674."
+
+[[known_gaps]]
+description = "Releasing J'eevee at the pedestal does not register the ritual player, summon J'eevee and begin the staged Dreadsteed ritual."
+path = "module/src/spell/send_event.rs"
+symbol = "send"
+evidence = "vmangos d9173eca src/scripts/kalimdor/feralas/dire_maul/dreadsteed_ritual.cpp:129-143,719-727 go_pedestal_of_immol_thar and event_dreadsteed_ritual_start. In LyraCore daa2fe6e9 spell 23136 targets focus 1263 with event 8420. The database dispatch has no event_scripts rows for 8420 and no pedestal controller."
+
+[[known_gaps]]
+description = "Using a trapped Warpwood Pod does not make the user self-cast the linked spell and immediately deactivate the pod in place of ordinary chest use."
+path = "module/src/gameobject.rs"
+symbol = "use_resolved_gameobject"
+evidence = "vmangos d9173eca src/scripts/kalimdor/feralas/dire_maul/instance_dire_maul.cpp:2232-2255 go_warpwood_pod. LyraCore daa2fe6e9 routes 179526, 179532 and 179533 to use_chest without the override for 22800, 22821 or 22803."
+
+[[known_gaps]]
+description = "Using an unused Ossirian Crystal does not spawn replacement crystals or summon an eight-second trigger to cast a random weakness on Ossirian when he is fighting within 300 yards."
+path = "module/src/gameobject.rs"
+symbol = "use_resolved_gameobject"
+evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/ruins_of_ahnqiraj/boss_ossirian.cpp:345-390 ossirian_crystal. LyraCore daa2fe6e9 has no trigger 15590 proximity guard or encounter action for goober 180619."
+
+[[known_gaps]]
+description = "Spell activation of a Wind Stone does not summon the specified or random Templar, Duke or Royal, despawn the stone and have the summon attack the caster after eight seconds."
+path = "module/src/gameobject.rs"
+symbol = "use_resolved_gameobject"
+evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/silithus.cpp:67-160 go_wind_stone. LyraCore daa2fe6e9 has no Wind Stone activation handler mapping spells such as 24734, 24763 and 24784 to the three summon pools."
+
+[[known_gaps]]
+description = "Accepting A Pawn on the Eternal Board at the Crystalline Tear does not summon Anachronos the Ancient and start the scene for the accepting Character when no controller is within 180 yards."
+path = "module/src/quest.rs"
+symbol = "start_giver_script"
+evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/silithus.cpp:2023-2045 go_crystalline_tear. LyraCore daa2fe6e9 skips GameObject givers and has no 8519 acceptance hook for 15381. The quest has no StartScript."
+
+[[known_gaps]]
+description = "Rewarding Bang a Gong! does not increment the persistent gong count or start the Ahn’Qiraj opening event for the first recipient."
+path = "module/src/quest.rs"
+symbol = "start_giver_script"
+evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/silithus.cpp:2213-2233 go_scarab_gong. LyraCore daa2fe6e9 skips GameObject givers and has no 8743 reward hook. The quest has no CompleteScript."
+
+[[known_gaps]]
+description = "The Sandworm Base does not play its custom animation on first use and delete itself without respawning on second use."
+path = "module/src/gameobject.rs"
+symbol = "use_resolved_gameobject"
+evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/temple_of_ahnqiraj/boss_ouro.cpp:591-615 go_sandworm_base. LyraCore daa2fe6e9 has no two-use state for goober 180795."
+
+[[known_gaps]]
+description = "Using the available Inconspicuous Landmark with quest 2882 incomplete does not summon five pirates to attack the user or lock the event for ten minutes."
+path = "module/src/gameobject.rs"
+symbol = "use_resolved_gameobject"
+evidence = "vmangos d9173eca src/scripts/kalimdor/tanaris/tanaris.cpp:206-296 go_inconspicuous_landmark. LyraCore daa2fe6e9 has no ambush or event timer for 142189."
+
+[[known_gaps]]
+description = "The first opening of a Shallow Grave does not roll for a zombie or dead hero that disappears on death or after 30 seconds."
+path = "module/src/gameobject.rs"
+symbol = "use_resolved_gameobject"
+evidence = "vmangos d9173eca src/scripts/kalimdor/tanaris/zulfarrak/zulfarrak.cpp:495-508 go_shallow_grave. LyraCore daa2fe6e9 opens chest 128308 without a first-use summon roll."
+
+[[known_gaps]]
+description = "Opening a Troll Cage does not advance the pyramid event to cages open, change the faction of Bly and his crew and move them to the stairs."
+path = "module/src/gameobject.rs"
+symbol = "use_resolved_gameobject"
+evidence = "vmangos d9173eca src/scripts/kalimdor/tanaris/zulfarrak/zulfarrak.cpp:193-221 go_troll_cage. LyraCore daa2fe6e9 toggles doors 141070 through 141074 without updating the instance or crew."
+
+[[known_gaps]]
+description = "Using the Tablet of Theka does not grant event credit for incomplete quest 2936 and show gossip text 1653."
+path = "module/src/gameobject.rs"
+symbol = "use_resolved_gameobject"
+evidence = "vmangos d9173eca src/scripts/kalimdor/tanaris/zulfarrak/zulfarrak.cpp:514-522 go_table_theka. LyraCore daa2fe6e9 has no quest credit callback for questgiver 142715."
+
+[[known_gaps]]
+description = "Ringing the Razorfen Downs Gong does not advance the instance wave counter to start the Tomb Fiend, Tomb Reaver and Tuten Kash encounters."
+path = "module/src/gameobject.rs"
+symbol = "use_resolved_gameobject"
+evidence = "vmangos d9173eca src/scripts/kalimdor/the_barrens/razorfen_downs/razorfen_downs.cpp:305-315 go_gong. LyraCore daa2fe6e9 can select event 3130 for 148917 but event_scripts has no such rows. See instance_razorfen_downs.cpp:98-143 for DATA_GONG_WAVES."
+
+[[known_gaps]]
+description = "Opening the Panther Cage with quest 5151 incomplete does not clear the spawning and player immunity flags on a living Enraged Panther within five yards and make it attack the user."
+path = "module/src/gameobject.rs"
+symbol = "use_resolved_gameobject"
+evidence = "vmangos d9173eca src/scripts/kalimdor/thousand_needles/thousand_needles.cpp:344-359 go_panther_cage. LyraCore daa2fe6e9 toggles door 176195 without targeting creature 10992."
+
+[[known_gaps]]
+description = "Picking up a Silithyst Mound does not grant Aura 29519 and remove the mound while leaving it untouched for an existing carrier."
+path = "module/src/gameobject.rs"
+symbol = "use_resolved_gameobject"
+evidence = "vmangos d9173eca src/scripts/world/go_scripts.cpp:66-88 go_silithyste. LyraCore daa2fe6e9 has no carrier check or pickup action for 181597. Its configured goober spell is 29518."
+
+[[known_gaps]]
+description = "Using Harpy Foodstuffs (20447) for Test of Endurance does not start the harpy waves. vmangos summons Grenka Bloodscreech (4490) to direct the attacks at the player unless Grenka is already within 100 yards."
+path = "module/src/gameobject.rs"
+symbol = "use_script"
+evidence = "vmangos d9173eca src/scripts/kalimdor/thousand_needles/thousand_needles.cpp:387–448,488–513 event_test_of_endurance. Event 747 has no event_scripts rows at patch 10."
+
+[[known_gaps]]
+description = "An ordinary Character can use a spawn despite its gameobject_requirement when the required creature is still alive or the required object is present but inactive. vmangos checks both kinds of prerequisite before use."
+path = "module/src/gameobject.rs"
+symbol = "request_use_gameobject"
+evidence = "Static comparison at e5550d70a with vmangos d9173eca src/game/ObjectMgr.cpp:8402 and src/game/Objects/GameObject.cpp:2168-2187 GameObject::IsUseRequirementMet, :2241 GameObject::PlayerCanUse."
+
+[[known_gaps]]
+description = "A Character can open an otherwise accessible chest more than ten levels above their own level. vmangos releases the chest without generating loot when chest.level exceeds the opener’s level by more than ten."
+path = "module/src/gameobject.rs"
+symbol = "use_chest"
+evidence = "Static comparison at e5550d70a with vmangos d9173eca src/game/Objects/Player.cpp:7656-7666 Player::SendLoot."
+
+[[known_gaps]]
+description = "A grouped opener always rolls chest loot without a team or Group. For a chest with groupLootRules, vmangos sets the Group team, fills non-personal loot and advances the Group’s round-robin turn."
+path = "module/src/gameobject.rs"
+symbol = "roll_chest_loot"
+evidence = "Static comparison at e5550d70a with vmangos d9173eca src/game/Objects/Player.cpp:7679-7700 Player::SendLoot."

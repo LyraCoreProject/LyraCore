@@ -307,7 +307,18 @@ fn logout_destroys_buyback_and_relogin_starts_an_empty_ring() {
     let (shard, mut connection, guid, vendor) = stage("buyback-logout");
     let item = grant(&shard, guid, FIXTURE_BLADE, 1);
     sell(&mut connection, vendor, item, 0);
-    request(&mut connection, 0x4b, Vec::new());
+    assert_eq!(sold_rows(&shard, guid).len(), 1);
+    // A resting Character completes logout without a countdown.
+    let player = shard.query_rows(&format!(
+        "SELECT player_flags FROM game_world_entity WHERE guid = {guid}"
+    ));
+    let flags = player[0]["player_flags"].parse::<u32>().unwrap()
+        | lyracore_shared::constants::player_flags::RESTING;
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET player_flags = {flags} WHERE guid = {guid}"
+    ));
+    let logout = request(&mut connection, 0x4b, Vec::new());
+    assert!(logout.contains(&(0x4d, Vec::new())), "{logout:?}");
     assert!(sold_rows(&shard, guid).is_empty());
     assert!(shard
         .query_rows(&format!(

@@ -111,3 +111,21 @@ description = "Nearby observers miss the environmental damage log when a Charact
 path = "module/src/native/environment.rs"
 symbol = "fall_damage"
 evidence = "Source reading at d9173eca. Player.cpp Player::EnvironmentalDamage calls Unit.cpp Unit::SendEnvironmentalDamageLog, which uses SendMessageToSet including self. fall_damage uses send_to_character."
+
+[[known_gaps]]
+description = "LyraCore discards CMSG_MOVE_FALL_RESET when a jump hits an obstacle overhead. vmangos updates fall information and relocates the mover before suppressing the observer relay."
+path = "module/src/native/unavailable.rs"
+symbol = "is_obsolete"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/MovementHandler.cpp#L338-L373"
+
+[[known_gaps]]
+description = "Distant viewers receive fewer ordinary movement heartbeats. With known positions the Native Host relays every second one beyond 40 yards and every fourth beyond 80 yards, while vmangos sends each queued heartbeat to all eligible listeners."
+path = "native-host/src/feed.rs"
+symbol = "heartbeat_stride"
+evidence = "vmangos d9173eca src/game/Handlers/MovementHandler.cpp:394-404 forwards movement through Objects/Object.cpp:2319-2332. With broadcasting enabled PacketBroadcast/PlayerBroadcaster.h:37-42 excludes heartbeats from skipping and PlayerBroadcaster.cpp:52-103 sends to each listener except the excluded GUID. Core c16fa4b8f feed.rs:123-127,266-277,305-316,476-502 samples by distance except for significant heading or flag changes."
+
+[[known_gaps]]
+description = "Nearby observers can receive both turn directions in the same on-foot movement update. vmangos clears both flags before sending the update."
+path = "native-host/src/feed.rs"
+symbol = "Registration::relay"
+evidence = "Source reading at c16fa4b8f. native-host/src/motion.rs pose checks length, transport status and finite coordinates but accepts simultaneous TURN_LEFT and TURN_RIGHT. native-host/src/mod.rs:330 passes the original body to Registration::relay, which copies it after the mover guid. At vmangos d9173eca src/game/Handlers/MovementHandler.cpp:347,401,1067 HandleMoverRelocation calls MovementInfo::CorrectData before HandleMovementOpcodes writes the packet. src/game/Objects/Object.cpp:153 clears the pair defined in MovementInfo.h:34-35."

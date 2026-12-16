@@ -48,3 +48,27 @@ description = "During a taxi flight the Module refuses to add or remove friends 
 path = "module/src/native/social.rs"
 symbol = "add"
 evidence = "vmangos d9173eca src/game/Handlers/MiscHandler.cpp:464–565 handles all four requests through MasterPlayer. Both add and remove in module/src/native/social.rs call reject_action_while_in_flight."
+
+[[known_gaps]]
+description = "Adding an opposite-faction friend always returns FRIEND_ENEMY. vmangos allows the addition for moderators and higher ranks, or for everyone when two-side friend additions are enabled."
+path = "module/src/chat.rs"
+symbol = "insert_contact"
+evidence = "Static comparison at e5550d70a module/src/chat.rs:362 with vmangos d9173eca src/game/Handlers/MiscHandler.cpp:481-500."
+
+[[known_gaps]]
+description = "Adding a globally invisible same-faction player with an active session reports FRIEND_ADDED_ONLINE. vmangos adds that friend as FRIEND_ADDED_OFFLINE."
+path = "module/src/native/social.rs"
+symbol = "add"
+evidence = "Static comparison at e5550d70a module/src/native/social.rs:262 with vmangos d9173eca src/game/Handlers/MiscHandler.cpp:494-500."
+
+[[known_gaps]]
+description = "The friend list shows online details for same-faction staff above the configured visibility limit. vmangos reports those friends as offline to ordinary players and omits their zone, level and class."
+path = "module/src/native/social.rs"
+symbol = "lists"
+evidence = "Static comparison at e5550d70a module/src/native/social.rs:180 with vmangos d9173eca src/game/SocialMgr.cpp:118-134, src/game/SocialMgr.cpp:211-233."
+
+[[known_gaps]]
+description = "Same-faction friend watchers receive presence updates without a visibility check. vmangos withholds broadcasts when the subject is globally invisible to the watcher or exceeds the ordinary watcher’s staff visibility limit."
+path = "module/src/native/social.rs"
+symbol = "notify_presence"
+evidence = "Static comparison at e5550d70a module/src/native/social.rs:356 with vmangos d9173eca src/game/SocialMgr.cpp:280-303."

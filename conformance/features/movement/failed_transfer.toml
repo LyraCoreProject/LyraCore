@@ -6,7 +6,7 @@ requests = ["0x00DC"]
 replies = ["0x0040"]
 dependencies = []
 required_rungs = ["codec", "tier1", "conformance_audit", "real_client"]
-scenarios = []
+scenarios = ["failed_transfer"]
 deliberate_deviations = []
 prerequisites = ["An active Character and a pending Transfer that cannot select its destination."]
 
@@ -25,10 +25,10 @@ symbol = "instance_full"
 evidence = "vmangos d9173eca src/game/Maps/MapManager.cpp:180 CanPlayerEnter (TOO_MANY_INSTANCES at 212)"
 
 [[known_gaps]]
-description = "No scenario: it needs either a rule that lets one Account enter five instances in an hour before each recording sample without carrying into the next sample, or a full five-player Group inside a dungeon."
+description = "The full dungeon recording covers the sixth Character’s refused entry. The hourly instance limit remains unmeasured."
 path = "module/src/instance.rs"
 symbol = "instance_full"
-evidence = "vmangos d9173eca src/game/Maps/MapManager.cpp:180 CanPlayerEnter"
+evidence = "wire-harness 46d6173 failed_transfer records SMSG_TRANSFER_ABORTED reason 1. vmangos d9173eca MapManager.cpp CanPlayerEnter distinguishes TOO_MANY_INSTANCES."
 
 [[tests]]
 path = "crates/lyracore-protocol/src/codec/movement.rs"
