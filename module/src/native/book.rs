@@ -438,6 +438,12 @@ pub(crate) fn skill_changed(
                 .count(),
         )
     };
+    let write = |fields: &mut UpdateMaskValues| {
+        codec::add_skill_change(fields, slot, before, after);
+        if profession_changed {
+            fields.set_u32(idx::PLAYER_CHARACTER_POINTS2, free_primary_professions());
+        }
+    };
     let training = TRAINING.with_borrow_mut(|pending| {
         let Some((_, fields)) = pending
             .as_mut()
@@ -445,13 +451,10 @@ pub(crate) fn skill_changed(
         else {
             return false;
         };
-        codec::add_skill_change(fields, slot, before, after);
-        if profession_changed {
-            fields.set_u32(idx::PLAYER_CHARACTER_POINTS2, free_primary_professions());
-        }
+        write(fields);
         true
     });
-    if training {
+    if training || super::quest::queue_fields(row.character_guid, write) {
         return;
     }
     let mut fields = UpdateMaskValues::new();

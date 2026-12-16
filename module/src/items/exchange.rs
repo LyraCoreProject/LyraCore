@@ -49,10 +49,11 @@ pub(crate) fn exchange_items(
         // even if it filled several stacks or a later grant adds to it.
         receipts.push((plan.items[last].clone(), count));
     }
-    plan.commit_planned(ctx, None, false, None, || {
-        before_write();
-        crate::native::inventory::exchange_progress(ctx, character_guid, &receipts);
-    })?;
+    // RewardQuest destroys the payment before StoreNewItem checks whether
+    // any other quest needs the reward. The payment can free its destination.
+    let mut progress =
+        || crate::native::inventory::exchange_progress(ctx, character_guid, &receipts);
+    plan.commit_planned(ctx, None, false, Some((None, &mut progress)), before_write)?;
     crate::native::inventory::exchange_receipts(ctx, character_guid, &receipts, push);
     Ok(())
 }
@@ -834,7 +835,7 @@ impl ItemStoragePlan {
         ctx: &ReducerContext,
         source: Option<ItemPush>,
         restored: bool,
-        craft: Option<(Option<u64>, &mut dyn FnMut())>,
+        after_consumption: Option<(Option<u64>, &mut dyn FnMut())>,
         before_write: impl FnOnce(),
     ) -> Result<(), ActionRefusal> {
         self.check_trade_offers(ctx)?;
@@ -932,7 +933,7 @@ impl ItemStoragePlan {
             }
         };
         let items = self.items.into_iter().enumerate();
-        if let Some((cast_item, launch)) = craft {
+        if let Some((cast_item, notify)) = after_consumption {
             let mut later = Vec::new();
             for (index, item) in items {
                 if is_reagent(index, &item, cast_item) {
@@ -941,7 +942,7 @@ impl ItemStoragePlan {
                     later.push((index, item));
                 }
             }
-            launch();
+            notify();
             for (index, item) in later {
                 commit(index, item);
             }

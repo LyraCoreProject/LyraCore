@@ -13,7 +13,6 @@ use crate::{game_aura, game_world_entity, Aura, WorldEntity};
 pub(crate) struct Pass {
     pub(crate) new_chases: Vec<(u64, u64)>,
     pub(crate) combat_entries: Vec<u64>,
-    pub(crate) disappearing: Option<u64>,
     pub(crate) following_pets: Vec<u64>,
     pub(crate) object_casts: Option<Vec<crate::gameobject::casting::GameObjectCast>>,
     pub(crate) object_hit_depth: usize,
@@ -64,7 +63,6 @@ pub(crate) fn run<T>(ctx: &ReducerContext, body: impl FnOnce() -> T) -> T {
                 *pass = Some(Pass {
                     new_chases: Vec::new(),
                     combat_entries: Default::default(),
-                    disappearing: None,
                     following_pets: Vec::new(),
                     object_casts: Some(Vec::new()),
                     object_hit_depth: 0,
