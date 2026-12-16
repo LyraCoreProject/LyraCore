@@ -589,8 +589,8 @@ fn living_mover(ctx: &ReducerContext, guid: u64, scope: &TickScope) -> Option<Wo
     if !scope.slice().owns(guid) {
         return None;
     }
-    let c = ctx.db.game_world_entity().guid().find(guid)?;
-    (!c.dead && scope.covers(c.instance_id)).then_some(c)
+    let c = crate::pass::unit(ctx, guid)?;
+    (!c.dead && scope.covers(c.instance_id)).then(|| (*c).clone())
 }
 
 // A delayed script can open a flee window on a healthy creature with no EventAI rule.

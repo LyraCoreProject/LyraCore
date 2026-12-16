@@ -15,6 +15,7 @@ const QUERY_CACHE_CELLS: usize = 128;
 
 #[derive(Default)]
 struct QueryCache {
+    generations: BTreeMap<u32, Option<u64>>,
     cells: BTreeMap<(u64, u64), Option<Rc<[VmapTri]>>>,
     bytes: usize,
 }
@@ -972,12 +973,21 @@ pub(crate) fn active_vmap_nav_coverage_manifest(
 }
 
 pub(crate) fn active_generation_id(ctx: &ReducerContext, map_id: u32) -> Option<u64> {
-    ctx.db
-        .game_vmap_generation()
-        .by_map_state()
-        .filter((map_id, ACTIVE))
-        .next()
-        .map(|generation| generation.id)
+    let load = || {
+        ctx.db
+            .game_vmap_generation()
+            .by_map_state()
+            .filter((map_id, ACTIVE))
+            .next()
+            .map(|generation| generation.id)
+    };
+    QUERY_CACHE.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        match cache.as_mut() {
+            Some(cache) => *cache.generations.entry(map_id).or_insert_with(load),
+            None => load(),
+        }
+    })
 }
 
 pub(crate) fn vmap_enabled(ctx: &ReducerContext, map_id: u32) -> bool {
@@ -1004,7 +1014,7 @@ pub(crate) fn has_collision_cell(ctx: &ReducerContext, map_id: u32, x: f32, y: f
 }
 
 pub(crate) fn rays_enabled(ctx: &ReducerContext) -> bool {
-    crate::config::server_config(ctx).vmap_enabled
+    crate::nav::settings(ctx).vmap_enabled
 }
 
 enum CellTriangles {
