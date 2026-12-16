@@ -74,6 +74,7 @@ fn auras() -> Vec<AuraSlot> {
 
 fn spline() -> CreateSpline {
     CreateSpline {
+        leg: None,
         nodes: vec![
             Vector3d {
                 x: 1.0,
@@ -1129,6 +1130,40 @@ fn a_passenger_create_carries_its_transport_movement_in_place_of_the_initial_pos
     assert!(corpse
         .set_passenger_movement(&passenger_movement())
         .is_err());
+}
+
+#[test]
+fn walking_create_keeps_the_leg_clock_and_final_angle_on_land_and_on_deck() {
+    let mut entity = character();
+    entity.movement_flags = 0x101;
+    entity.spline = Some(CreateSpline {
+        leg: Some(crate::codec::CreaturePathMode {
+            run: false,
+            flying: false,
+            facing: Some(1.25),
+        }),
+        time_passed_ms: 1225,
+        duration_ms: 1776,
+        ..spline()
+    });
+    let mut create = build_peer_create_object(&entity, &[]).unwrap();
+    for aboard in [false, true] {
+        if aboard {
+            create
+                .set_passenger_movement(&passenger_movement())
+                .unwrap();
+        }
+        let living = sent(&create.packet()).living.unwrap();
+        let flags = u32::from_le_bytes(living.movement_info[..4].try_into().unwrap());
+        assert_eq!(flags, 0x0040_0101 | if aboard { 0x0200_0000 } else { 0 });
+        let path = living.spline.unwrap();
+        assert_eq!(path.flags, 0x0004_0000);
+        assert_eq!(path.facing, Some(1.25));
+        assert_eq!(
+            (path.time_passed_ms, path.duration_ms, path.id),
+            (1225, 1776, 77)
+        );
+    }
 }
 
 #[test]

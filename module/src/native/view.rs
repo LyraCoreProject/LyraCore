@@ -160,8 +160,22 @@ pub(super) fn entity(ctx: &ReducerContext, e: &WorldEntity) -> codec::EntityView
     let character = crate::helpers::character_by_guid(ctx, e.guid);
     let (main_hand_swing_ms, off_hand_swing_ms) = crate::combat::visible_swing_times(ctx, e);
     let guild = ctx.db.game_guild_member().character_guid().find(e.guid);
-    // A CREATE carries where the unit is drawn; the spline Relay then sends the rest of its leg.
-    let at = crate::world::position(ctx, e);
+    use crate::game_creature_spline;
+    let now = crate::time::now_micros(ctx);
+    let leg = ctx.db.game_creature_spline().guid().find(e.guid);
+    let at = crate::world::position_on_leg(e, leg.as_ref(), now);
+    let mut movement_flags = e.movement_flags;
+    let spline = leg
+        .filter(|row| crate::world::leg_in_flight(e, Some(row), now))
+        .and_then(|mut row| {
+            if let Some((_, deck)) = crate::transport::creature_deck(ctx, e.guid, e.map_id) {
+                row.relative_to(deck);
+            }
+            let spline = super::creature::create_spline(&row, now)?;
+            movement_flags &= !lyracore_shared::movement_flags::WALK_MODE;
+            movement_flags |= crate::combat::reach::leg_movement_flags(row.dur_ms, row.run);
+            Some(spline)
+        });
     let (charm_guid, charmer_guid, owner_guid) = crate::spell::charm::create_fields(ctx, e);
     let rows = ctx
         .db
@@ -185,7 +199,7 @@ pub(super) fn entity(ctx: &ReducerContext, e: &WorldEntity) -> codec::EntityView
         z: at.z,
         orientation: at.orientation,
         last_move_ms: e.last_move_ms,
-        movement_flags: e.movement_flags,
+        movement_flags,
         run_speed: if e.is_player() {
             super::movement_orders::confirmed(ctx, e.guid, codec::ObservedSpeed::Run)
                 .unwrap_or_else(|| {
@@ -264,7 +278,7 @@ pub(super) fn entity(ctx: &ReducerContext, e: &WorldEntity) -> codec::EntityView
         home_z: character.as_ref().map_or(0.0, |c| c.home_z),
         guild_id: guild.as_ref().map_or(0, |g| g.guild_id),
         guild_rank: guild.as_ref().map_or(0, |g| g.rank_id),
-        spline: None,
+        spline,
         auras: super::aura::client_slots(&rows),
         virtual_items: if e.is_player() {
             Default::default()

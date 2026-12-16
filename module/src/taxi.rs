@@ -996,6 +996,7 @@ pub(crate) fn current_create_spline(
     nodes.push(*nodes.last()?);
     Some((
         lyracore_protocol::codec::CreateSpline {
+            leg: None,
             nodes,
             time_passed_ms: (elapsed / 1_000).clamp(0, i64::from(duration_ms - 1)) as u32,
             duration_ms,

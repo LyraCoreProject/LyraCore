@@ -12,8 +12,54 @@ use crate::{
     CreatureSpline,
 };
 
-fn packet(row: &CreatureSpline, replay_at: Option<u64>) -> Option<Packet> {
-    let mut start = Vector3d {
+// SplineBase uses the Catmull-Rom control array even for a linear path.
+// Preserve the original time base and all vertices, including passed corners.
+pub(super) fn create_spline(row: &CreatureSpline, now: u64) -> Option<codec::CreateSpline> {
+    let elapsed = now.saturating_sub(row.start_micros) / 1000;
+    if elapsed >= u64::from(row.dur_ms) {
+        return None;
+    }
+    let start = Vector3d {
+        x: row.sx,
+        y: row.sy,
+        z: row.sz,
+    };
+    let mut nodes = vec![start, start];
+    if let Some(path) = &row.path {
+        nodes.extend(path.points.iter().map(|p| Vector3d {
+            x: p.x,
+            y: p.y,
+            z: p.z,
+        }));
+    } else {
+        nodes.push(Vector3d {
+            x: row.dx,
+            y: row.dy,
+            z: row.dz,
+        });
+    }
+    let next = nodes.get(2)?;
+    let [x, y, z] = lyracore_shared::movement_path::extrapolated_start(
+        [start.x, start.y, start.z],
+        [next.x, next.y, next.z],
+    );
+    nodes[0] = Vector3d { x, y, z };
+    nodes.push(*nodes.last()?);
+    Some(codec::CreateSpline {
+        leg: Some(codec::CreaturePathMode {
+            run: row.run,
+            flying: row.flying,
+            facing: row.facing.then_some(row.facing_angle),
+        }),
+        nodes,
+        time_passed_ms: elapsed as u32,
+        duration_ms: row.dur_ms,
+        id: row.spline_id,
+    })
+}
+
+fn packet(row: &CreatureSpline) -> Option<Packet> {
+    let start = Vector3d {
         x: row.sx,
         y: row.sy,
         z: row.sz,
@@ -36,38 +82,13 @@ fn packet(row: &CreatureSpline, replay_at: Option<u64>) -> Option<Packet> {
         ))
         .ok();
     }
-    let mut duration_ms = row.dur_ms;
+    let duration_ms = row.dur_ms;
     let mut points = row.path.as_ref().map(|path| {
         path.points
             .iter()
             .map(|point| (point.x, point.y, point.z))
             .collect::<Vec<_>>()
     });
-    if let Some(now) = replay_at {
-        let duration = u64::from(row.dur_ms) * 1000;
-        let elapsed = now.saturating_sub(row.start_micros);
-        if duration == 0 || elapsed >= duration {
-            return None;
-        }
-        let fraction = elapsed as f64 / duration as f64;
-        if let Some(points) = &mut points {
-            let (at, next) = lyracore_shared::movement_path::sample(
-                (row.sx, row.sy, row.sz),
-                points,
-                fraction as f32,
-            );
-            (start.x, start.y, start.z) = at;
-            points.drain(..next);
-        } else {
-            start.x =
-                (f64::from(row.sx) + (f64::from(row.dx) - f64::from(row.sx)) * fraction) as f32;
-            start.y =
-                (f64::from(row.sy) + (f64::from(row.dy) - f64::from(row.sy)) * fraction) as f32;
-            start.z =
-                (f64::from(row.sz) + (f64::from(row.dz) - f64::from(row.sz)) * fraction) as f32;
-        }
-        duration_ms = (duration - elapsed).div_ceil(1000) as u32;
-    }
     let stop = || {
         let (opcode, body) = codec::build_monster_move_stop_raw(row.guid, start, row.spline_id);
         Some(Packet { opcode, body })
@@ -134,13 +155,12 @@ fn packet(row: &CreatureSpline, replay_at: Option<u64>) -> Option<Packet> {
 
 fn deck_packet(
     row: &CreatureSpline,
-    replay_at: Option<u64>,
     carrier: u64,
     deck: crate::transport::timetable::Pose,
 ) -> Option<Packet> {
     let mut relative = row.clone();
     relative.relative_to(deck);
-    let mut movement = packet(&relative, replay_at)?;
+    let mut movement = packet(&relative)?;
     let after_mover = 1 + movement.body.first()?.count_ones() as usize;
     let mut guid = Vec::with_capacity(9);
     codec::write_packed_guid_u64(&mut guid, carrier);
@@ -149,15 +169,11 @@ fn deck_packet(
     Some(movement)
 }
 
-fn movement_packet(
-    ctx: &ReducerContext,
-    row: &CreatureSpline,
-    replay_at: Option<u64>,
-) -> Option<Packet> {
+fn movement_packet(ctx: &ReducerContext, row: &CreatureSpline) -> Option<Packet> {
     if let Some((carrier, deck)) = crate::transport::creature_deck(ctx, row.guid, row.map_id) {
-        deck_packet(row, replay_at, carrier, deck)
+        deck_packet(row, carrier, deck)
     } else {
-        packet(row, replay_at)
+        packet(row)
     }
 }
 
@@ -182,7 +198,7 @@ pub(crate) fn spline_changed(ctx: &ReducerContext, row: &CreatureSpline) {
     {
         return;
     }
-    if let Some(packet) = movement_packet(ctx, row, None) {
+    if let Some(packet) = movement_packet(ctx, row) {
         let controller = if lyracore_shared::guid::is_unit(row.guid) {
             crate::spell::charm::possessor_of(ctx, row.guid)
         } else {
@@ -205,17 +221,6 @@ pub(crate) fn spline_changed(ctx: &ReducerContext, row: &CreatureSpline) {
             row.spline_id
         );
     }
-}
-
-/// The rest of the spline a creature is on, which a viewer receives after its CREATE.
-pub(super) fn spline(ctx: &ReducerContext, guid: u64) -> Option<Packet> {
-    let now = crate::time::now(ctx).to_micros_since_unix_epoch().max(0) as u64;
-    ctx.db
-        .game_creature_spline()
-        .guid()
-        .find(guid)
-        .filter(|row| current(ctx, row))
-        .and_then(|row| movement_packet(ctx, &row, Some(now)))
 }
 
 fn equipment_is_current(ctx: &ReducerContext, row: &crate::EncounterEquip) -> bool {
@@ -377,35 +382,43 @@ mod tests {
             orientation: std::f32::consts::FRAC_PI_2,
         };
         let carrier = crate::transport::guid(42);
-        for (now, y) in [(None, 0.0), (Some(1_500_000), -2.5)] {
-            let sent = deck_packet(&leg(), now, carrier, deck).unwrap();
-            assert_eq!(sent.opcode, 0x02AE);
-            assert_eq!(&sent.body[..6], &[1, 1, 0xC1, 42, 0xC0, 0x1F]);
-            let close = |a: [f32; 3], b: [f32; 3]| {
-                a.into_iter().zip(b).all(|(a, b)| (a - b).abs() < 0.00001)
-            };
-            assert!(close(point(&sent.body, 6), [2.0, y, -5.0]));
-            assert_eq!(word(&sent.body, 18), 7);
-            assert!(close(point(&sent.body, 35), [2.0, -10.0, -5.0]));
-        }
+        let sent = deck_packet(&leg(), carrier, deck).unwrap();
+        assert_eq!(sent.opcode, 0x02AE);
+        assert_eq!(&sent.body[..6], &[1, 1, 0xC1, 42, 0xC0, 0x1F]);
+        let close =
+            |a: [f32; 3], b: [f32; 3]| a.into_iter().zip(b).all(|(a, b)| (a - b).abs() < 0.00001);
+        assert!(close(point(&sent.body, 6), [2.0, 0.0, -5.0]));
+        assert_eq!(word(&sent.body, 18), 7);
+        assert!(close(point(&sent.body, 35), [2.0, -10.0, -5.0]));
+        let mut relative = leg();
+        relative.relative_to(deck);
+        let spline = create_spline(&relative, 1_500_000).unwrap();
+        let end = spline.nodes[2];
+        assert!(close([end.x, end.y, end.z], [2.0, -10.0, -5.0]));
     }
 
     #[test]
-    fn late_viewer_resumes_a_straight_leg_with_its_original_id() {
-        let packet = packet(&leg(), Some(1_500_000)).unwrap();
-        assert_eq!(packet.opcode, 0xdd);
-        assert_eq!(&packet.body[..2], &[1, 1]);
-        assert_eq!(point(&packet.body, 2), [2.5, 0.0, 0.0]);
-        assert_eq!(word(&packet.body, 14), 7);
-        assert_eq!(word(&packet.body, 19), 0x100);
-        assert_eq!(word(&packet.body, 23), 1500);
-        assert_eq!(word(&packet.body, 27), 1);
-        assert_eq!(point(&packet.body, 31), [10.0, 0.0, 0.0]);
+    fn a_walker_is_created_with_the_original_leg_and_elapsed_time() {
+        let row = CreatureSpline {
+            run: false,
+            dur_ms: 1776,
+            ..leg()
+        };
+        let spline = create_spline(&row, 2_225_000).unwrap();
+        assert_eq!(
+            (spline.id, spline.time_passed_ms, spline.duration_ms),
+            (7, 1225, 1776)
+        );
+        assert!(!spline.leg.unwrap().run);
+        assert_eq!(
+            spline.nodes.iter().map(|p| p.x).collect::<Vec<_>>(),
+            [-10., 0., 10., 10.]
+        );
     }
 
     #[test]
     fn live_curved_leg_encodes_the_corner_before_the_destination() {
-        let packet = packet(&curved_leg(), None).unwrap();
+        let packet = packet(&curved_leg()).unwrap();
         assert_eq!(word(&packet.body, 23), 7000);
         assert_eq!(word(&packet.body, 27), 2);
         assert_eq!(point(&packet.body, 31), [3.0, 4.0, 0.0]);
@@ -421,7 +434,7 @@ mod tests {
             facing_angle: 1.25,
             ..curved_leg()
         };
-        let body = packet(&row, None).unwrap().body;
+        let body = packet(&row).unwrap().body;
         assert_eq!(body[18], 4);
         assert_eq!(word(&body, 19), 1.25f32.to_bits());
         assert_eq!(word(&body, 23), 0x300);
@@ -430,26 +443,20 @@ mod tests {
     }
 
     #[test]
-    fn late_viewer_continues_after_a_passed_corner() {
-        let packet = packet(&curved_leg(), Some(4_500_000)).unwrap();
-        assert_eq!(point(&packet.body, 2), [3.0, 0.5, 0.0]);
-        assert_eq!(word(&packet.body, 14), 7);
-        assert_eq!(word(&packet.body, 23), 3500);
-        assert_eq!(word(&packet.body, 27), 1);
-        assert_eq!(point(&packet.body, 31), [3.0, 4.0, 0.0]);
-        assert_eq!(packet.body.len(), 43);
+    fn late_viewer_keeps_passed_corners_in_the_create() {
+        let spline = create_spline(&curved_leg(), 4_500_000).unwrap();
+        assert_eq!((spline.time_passed_ms, spline.duration_ms), (3500, 7000));
+        assert_eq!(spline.nodes.len(), 5);
+        assert_eq!((spline.nodes[2].x, spline.nodes[2].y), (3., 0.));
     }
 
     #[test]
-    fn replay_clamps_before_start_and_rounds_remaining_milliseconds_up() {
+    fn create_clamps_before_start_and_excludes_finished_legs() {
         let row = leg();
-        let future = packet(&row, Some(500_000)).unwrap();
-        assert_eq!(point(&future.body, 2), [0.0, 0.0, 0.0]);
-        assert_eq!(word(&future.body, 23), 2000);
-        let last = packet(&row, Some(2_999_999)).unwrap();
-        assert_eq!(word(&last.body, 23), 1);
-        assert!(packet(&row, Some(3_000_000)).is_none());
-        assert!(packet(&row, Some(u64::MAX)).is_none());
+        assert_eq!(create_spline(&row, 500_000).unwrap().time_passed_ms, 0);
+        assert_eq!(create_spline(&row, 2_999_999).unwrap().time_passed_ms, 1999);
+        assert!(create_spline(&row, 3_000_000).is_none());
+        assert!(create_spline(&row, u64::MAX).is_none());
     }
 
     #[test]
@@ -459,12 +466,12 @@ mod tests {
             dx: 0.0,
             ..leg()
         };
-        let stop = packet(&row, None).unwrap();
+        let stop = packet(&row).unwrap();
         assert_eq!(stop.opcode, 221);
         assert_eq!(point(&stop.body, 2), [0.0, 0.0, 0.0]);
         assert_eq!(word(&stop.body, 14), row.spline_id);
         assert_eq!(&stop.body[18..], &[1]);
-        assert!(packet(&row, Some(row.start_micros)).is_none());
+        assert!(create_spline(&row, row.start_micros).is_none());
     }
 
     #[test]
@@ -474,65 +481,55 @@ mod tests {
             facing_angle: 1.5,
             ..leg()
         };
-        for (now, duration) in [(None, 2000), (Some(row.start_micros + 500_000), 1500)] {
-            let packet = packet(&row, now).unwrap();
-            assert_eq!(packet.body[18], 4);
-            assert_eq!(f32::from_bits(word(&packet.body, 19)), 1.5);
-            assert_eq!(word(&packet.body, 27), duration);
-            assert_eq!(point(&packet.body, 35), [10.0, 0.0, 0.0]);
-        }
+        let live = packet(&row).unwrap();
+        assert_eq!(live.body[18], 4);
+        assert_eq!(word(&live.body, 27), 2000);
+        let spline = create_spline(&row, row.start_micros + 500_000).unwrap();
+        assert_eq!(spline.leg.unwrap().facing, Some(1.5));
+        assert_eq!(spline.time_passed_ms, 500);
+        assert_eq!(spline.nodes[2].x, 10.);
     }
 
     #[test]
-    fn stationary_facing_survives_late_entry() {
+    fn stationary_facing_is_only_sent_live() {
         let row = CreatureSpline {
             facing: true,
             facing_angle: 1.5,
             dur_ms: 0,
             ..leg()
         };
-        let live = packet(&row, None).unwrap();
-        let replay = packet(&row, Some(u64::MAX)).unwrap();
-        assert_eq!(live.body, replay.body);
-        assert_eq!(replay.body[18], 4);
-        assert_eq!(f32::from_bits(word(&replay.body, 19)), 1.5);
+        let live = packet(&row).unwrap();
+        assert_eq!(live.body[18], 4);
+        assert_eq!(f32::from_bits(word(&live.body, 19)), 1.5);
+        assert!(create_spline(&row, row.start_micros).is_none());
     }
 
     #[test]
     fn unrepresentable_curve_stops_at_the_start() {
         let mut row = curved_leg();
         row.path.as_mut().unwrap().points[0].x = 1000.0;
-        let stop = packet(&row, None).unwrap();
+        let stop = packet(&row).unwrap();
         assert_eq!(point(&stop.body, 2), [0.0, 0.0, 0.0]);
         assert_eq!(&stop.body[18..], &[1]);
     }
 
     #[test]
     fn nonfinite_positions_and_facing_never_reach_the_client() {
-        assert!(packet(
-            &CreatureSpline {
-                sx: f32::NAN,
-                ..leg()
-            },
-            None
-        )
+        assert!(packet(&CreatureSpline {
+            sx: f32::NAN,
+            ..leg()
+        })
         .is_none());
-        assert!(packet(
-            &CreatureSpline {
-                dx: f32::INFINITY,
-                ..leg()
-            },
-            None
-        )
+        assert!(packet(&CreatureSpline {
+            dx: f32::INFINITY,
+            ..leg()
+        })
         .is_none());
-        assert!(packet(
-            &CreatureSpline {
-                facing: true,
-                facing_angle: f32::NAN,
-                ..leg()
-            },
-            None
-        )
+        assert!(packet(&CreatureSpline {
+            facing: true,
+            facing_angle: f32::NAN,
+            ..leg()
+        })
         .is_none());
     }
 }

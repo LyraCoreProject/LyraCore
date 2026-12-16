@@ -570,6 +570,7 @@ fn flying_create_carries_full_spline_and_elapsed_time_on_the_wire() {
     entity.x = 75.0;
     entity.y = 150.0;
     entity.spline = Some(CreateSpline {
+        leg: None,
         nodes: nodes.map(|(x, y, z)| Vector3d { x, y, z }).to_vec(),
         time_passed_ms: 12_500,
         duration_ms: 60_000,
@@ -600,6 +601,7 @@ fn flying_create_offsets_consecutive_identical_controls_but_not_the_destination(
         (2.0, 2.0, 2.0),
     ];
     entity.spline = Some(CreateSpline {
+        leg: None,
         nodes: nodes.map(|(x, y, z)| Vector3d { x, y, z }).to_vec(),
         time_passed_ms: 1,
         duration_ms: 100,

@@ -23,7 +23,6 @@ const UPDATEFLAG_LIVING: u8 = 0x20;
 const UPDATEFLAG_HAS_POSITION: u8 = 0x40;
 
 pub(crate) const MOVEFLAG_SPLINE_ENABLED: u32 = 0x0040_0000;
-const SPLINE_FLAGS: u32 = 0x0000_0300;
 
 const GAMEOBJECT_TYPE_TRANSPORT: u32 = 11;
 const GAMEOBJECT_TYPE_MO_TRANSPORT: u32 = 15;
@@ -38,6 +37,7 @@ pub enum CreateFreshness {
 /// A spline a unit is part way along as it is created.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct SplineBlock {
+    pub leg: Option<super::movement::CreaturePathMode>,
     pub time_passed_ms: u32,
     pub duration_ms: u32,
     pub id: u32,
@@ -131,8 +131,19 @@ impl CreateMovement {
                     out.extend_from_slice(&speed.to_le_bytes());
                 }
                 if let Some(spline) = spline {
+                    let mode = spline.leg.unwrap_or(super::movement::CreaturePathMode {
+                        run: true,
+                        flying: true,
+                        facing: None,
+                    });
+                    let flags = (u32::from(mode.run) << 8)
+                        | (u32::from(mode.flying) << 9)
+                        | (u32::from(mode.facing.is_some()) << 18);
+                    out.extend_from_slice(&flags.to_le_bytes());
+                    if let Some(angle) = mode.facing {
+                        out.extend_from_slice(&angle.to_le_bytes());
+                    }
                     for word in [
-                        SPLINE_FLAGS,
                         spline.time_passed_ms,
                         spline.duration_ms,
                         spline.id,
@@ -236,15 +247,26 @@ impl ObjectCreate {
     /// Replaces a unit's initial movement with a Passenger's build-5875 MovementInfo.
     pub fn set_passenger_movement(&mut self, movement: &[u8]) -> Result<()> {
         bytes_to_movement_info(movement)?;
-        let CreateMovement::Living { movement_info, .. } = &mut self.movement else {
+        let CreateMovement::Living {
+            movement_info,
+            spline,
+            ..
+        } = &mut self.movement
+        else {
             bail!("expected a living CREATE");
         };
         let flags = u32::from_le_bytes(movement_info[..4].try_into()?);
+        let deck_leg = spline.as_ref().is_some_and(|s| s.leg.is_some());
         ensure!(
-            flags & !SIMPLE_MOVE_MASK == 0,
+            flags & !SIMPLE_MOVE_MASK == 0 || deck_leg,
             "initial CREATE already has conditional movement"
         );
         *movement_info = movement.to_vec();
+        if deck_leg {
+            let passenger = u32::from_le_bytes(movement[..4].try_into()?);
+            movement_info[..4]
+                .copy_from_slice(&((passenger & !SIMPLE_MOVE_MASK) | flags).to_le_bytes());
+        }
         Ok(())
     }
 
