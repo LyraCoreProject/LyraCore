@@ -46,10 +46,12 @@ crate::character_owned!(delete, fn sweep_delete_game_delayed_spell_action(ctx, c
 // Events queued on a unit belong to its current world.
 crate::character_owned!(not_transported, fn sweep_transfer_game_delayed_spell_action());
 
+// WorldObject::Heartbeat runs every thirteen batching intervals.
+pub(crate) const HEARTBEAT_MICROS: i64 = 13 * 400_000;
 pub(super) const PROC_INTERVAL: i64 = 800_000;
 
 // Arm only when a unit needs a callback, but keep the same phase across gaps.
-pub(super) fn next_unit_update(entered: i64, now: i64, interval: i64) -> i64 {
+pub(crate) fn next_unit_update(entered: i64, now: i64, interval: i64) -> i64 {
     interval - now.saturating_sub(entered).rem_euclid(interval)
 }
 
@@ -60,8 +62,7 @@ impl SpellAction {
             Self::Forgiveness | Self::RedemptionVisual | Self::RedemptionDeath => 400_000, // Common.h BATCHING_INTERVAL
             Self::QuestReward(RewardCast { delay, .. }) => i64::from(delay) * 1000,
             Self::Sleep => 500_000,
-            // WorldObject::Heartbeat runs every thirteen batching intervals.
-            Self::AuraHeartbeat => 13 * 400_000,
+            Self::AuraHeartbeat => HEARTBEAT_MICROS,
             Self::VictimProc(_) => PROC_INTERVAL,
         }
     }
