@@ -445,17 +445,53 @@ pub(crate) fn default_ammo(ctx: &ReducerContext, player_guid: u64) -> Option<u32
     first
 }
 
+fn main_hand_range(
+    unit: &WorldEntity,
+    disarmed: bool,
+    weapon: impl FnOnce() -> Option<(u32, u32, u32)>,
+) -> Option<(u32, u32, u32)> {
+    // StatSystem.cpp:434 uses the default range while disarmed, even
+    // when the base range was cleared earlier in this session.
+    if disarmed {
+        return None;
+    }
+    weapon().or_else(|| {
+        unit.main_hand_base_cleared
+            .then_some((0, 0, unit.base_attack_time_ms))
+    })
+}
+
+#[test]
+fn removing_a_weapon_clears_base_damage_but_disarm_uses_the_default() {
+    let mut unit = WorldEntity::blank(1, 0, 0, [0.0; 4]);
+    unit.base_attack_time_ms = 2000;
+    let sheet = |unit: &WorldEntity, disarmed, weapon| {
+        super::tables::weapon_sheet_range(
+            400.0,
+            main_hand_range(unit, disarmed, || weapon),
+            unit.base_attack_time_ms,
+        )
+    };
+    let bonus = 400.0_f32 / 14.0 * 2.0;
+    assert_eq!(sheet(&unit, false, None), [bonus + 1.0, bonus + 2.0]);
+    unit.main_hand_base_cleared = true;
+    assert_eq!(sheet(&unit, false, None), [bonus, bonus]);
+    assert_eq!(sheet(&unit, true, None), [bonus + 1.0, bonus + 2.0]);
+    assert_eq!(
+        sheet(&unit, false, Some((5, 9, 2000))),
+        [bonus + 5.0, bonus + 9.0]
+    );
+}
+
 pub(crate) fn main_hand_sheet(ctx: &ReducerContext, unit: &WorldEntity) -> [f32; 2] {
     let profile = crate::form::combat_profile(ctx, unit.guid);
     let ap = melee_attack_power_in(ctx, unit, profile);
     let range = if let Some(delay) = natural_attack_time(profile) {
         super::tables::natural_sheet_range(ap, unit.level, delay)
     } else {
-        let weapon = if crate::spell::is_disarmed(ctx, unit.guid) {
-            None
-        } else {
+        let weapon = main_hand_range(unit, crate::spell::is_disarmed(ctx, unit.guid), || {
             equipped_weapon_damage(ctx, unit.guid)
-        };
+        });
         super::tables::weapon_sheet_range(ap, weapon, unit.base_attack_time_ms)
     };
     range.map(|base| {
@@ -580,10 +616,14 @@ fn base_melee_range(ctx: &ReducerContext, attacker: &WorldEntity, normalized: bo
             delay
         }
     };
-    if !disarmed {
-        if let Some((dmin, dmax, delay)) = equipped_weapon_damage(ctx, attacker.guid) {
-            return weapon_swing_range_ap(ap, dmin, dmax, speed(delay));
+    if let Some((dmin, dmax, delay)) = main_hand_range(attacker, disarmed, || {
+        equipped_weapon_damage(ctx, attacker.guid)
+    }) {
+        // Unit::CalculateDamage uses 0–5 when even the AP contribution is zero.
+        if dmax == 0 && ap == 0.0 {
+            return (0, 5);
         }
+        return weapon_swing_range_ap(ap, dmin, dmax, speed(delay));
     }
     player_swing_range_ap(ap, speed(attacker.base_attack_time_ms))
 }

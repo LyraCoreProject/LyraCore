@@ -73,6 +73,41 @@ fn usable_weapon(ctx: &ReducerContext, item: &ItemInstance) -> bool {
         })
 }
 
+// Player::_ApplyItemBonuses(false) clears each active damage range.
+// A non-weapon replacement does not write a new one. Keep this on the
+// live Unit, not on the saved character or the replacement item.
+fn remove_main_hand_damage(
+    ctx: &ReducerContext,
+    old: &ItemInstance,
+    current: Option<&ItemInstance>,
+) {
+    let Some(template) = ctx.db.game_item_template().entry().find(old.entry) else {
+        return;
+    };
+    if template.class != lyracore_shared::constants::starter_item::CLASS_WEAPON
+        || template.damage_max == 0.0
+        || super::item_is_broken(&template, old)
+        || current.is_some_and(|new| {
+            new.owner_guid == old.owner_guid
+                && new.slot == old.slot
+                && new.entry == old.entry
+                && !super::item_is_broken(&template, new)
+        })
+    {
+        return;
+    }
+    if let Some(mut unit) = ctx
+        .db
+        .game_world_entity()
+        .guid()
+        .find(old.owner_guid)
+        .filter(|u| !u.main_hand_base_cleared)
+    {
+        unit.main_hand_base_cleared = true;
+        unit.update_unshown(ctx);
+    }
+}
+
 // Equipment slots and the four bag slots, whose Items carry equip spells.
 pub(super) const LAST_EQUIPPED_SLOT: u8 = 22;
 
@@ -94,6 +129,11 @@ pub(super) fn changed(
             && (old.durability == 0) == (new.durability == 0)
     }) {
         return;
+    }
+    if let Some(old) =
+        previous.filter(|old| old.slot == super::equip_slot::MAINHAND && equipped(old))
+    {
+        remove_main_hand_damage(ctx, old, current);
     }
     crate::native::aura::relay_scope(ctx, || {
         if let Some(previous) = previous.filter(|item| equipped(item)) {
