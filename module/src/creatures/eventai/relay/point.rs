@@ -319,6 +319,12 @@ impl RelayMove {
                     .ok_or("missing point move target on this map")?,
             };
         }
+        let radius = if self.travel_ms == 0 {
+            0.0
+        } else {
+            let actor = crate::helpers::live_entity(ctx, guid)?;
+            crate::combat::reach::bounding_radius(ctx, &actor)
+        };
         crate::creatures::leg::ScriptedMove {
             to,
             run: relay_runs(ctx, guid, self.movement),
@@ -326,7 +332,7 @@ impl RelayMove {
             pathfinding: self.pathfinding,
             inform_point,
         }
-        .start_with_options(ctx, guid, self.facing, self.route_options)
+        .start_with_radius(ctx, guid, self.facing, self.route_options, radius)
     }
 
     fn destination(
