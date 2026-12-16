@@ -3747,14 +3747,7 @@ impl PursuitSink for CtxWorld<'_> {
         (peers, count)
     }
     fn remember_chase(&mut self, c: &Pursuit, sample: Option<crate::combat::engage::ChaseSample>) {
-        let key = self.ctx.db.game_melee_attack();
-        if let Some(mut row) = key
-            .attacker_guid()
-            .find(c.guid)
-            .filter(|row| row.target_guid == c.victim && row.chase_sample != sample)
-        {
-            row.chase_sample = sample;
-            crate::MeleeAttack::update(self.ctx, row);
+        if MeleeAttack::remember_chase(self.ctx, c.guid, c.victim, sample) {
             self.combat_rows.forget();
         }
     }
