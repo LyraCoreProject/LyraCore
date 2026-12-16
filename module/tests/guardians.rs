@@ -11,6 +11,9 @@ fn stage(duration_ms: u32) -> (Standalone, String) {
     let mut shard = Standalone::start("spell-guardians");
     shard.publish_module();
     shard.assert_call("claim_operator", &[]);
+    if duration_ms != 0 {
+        shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
+    }
     shard.assert_call("debug_spawn_player_entity", &["1"]);
     shard.assert_call("debug_set_level", &["1", "60"]);
     for (id, faction, group, friends, enemies) in [(1, 1, 3, 2, 12), (14, 16, 8, 0, 1)] {
@@ -93,18 +96,20 @@ fn guardians_attack_players_survive_owner_death_and_expire_in_combat() {
         "SELECT guid,faction_template,level,npc_flags FROM game_world_entity WHERE owner_guid = {owner}"
     ));
     assert_eq!(rows.len(), 2);
+    // Owned guardians choose targets on the four-second pet sense cycle.
+    // Advance all 32 slices before querying either guardian, including the last slice.
+    shard.assert_call("debug_advance_roll_batch", &["80"]);
     for row in &rows {
         assert_eq!(row["faction_template"], "14");
         assert!(matches!(row["level"].as_str(), "19" | "20"));
         assert_eq!(row["level"], rows[0]["level"]);
         assert_eq!(row["npc_flags"], "3");
-        assert!(poll_until(Duration::from_secs(4), || {
-            !shard.query_rows(&format!(
-            "SELECT attacker_guid FROM game_melee_attack WHERE attacker_guid = {} AND target_guid = 1", row["guid"]
-        )).is_empty()
-        }));
-    }
-    for row in &rows {
+        let attack = shard.query_rows(&format!(
+            "SELECT target_guid FROM game_melee_attack WHERE attacker_guid = {}",
+            row["guid"]
+        ));
+        assert_eq!(attack.len(), 1, "guardian {} did not engage", row["guid"]);
+        assert_eq!(attack[0]["target_guid"], "1");
         assert_eq!(
             shard.query_rows(&format!(
                 "SELECT phase FROM game_creature_ai_state WHERE creature_guid = {}",
@@ -114,7 +119,7 @@ fn guardians_attack_players_survive_owner_death_and_expire_in_combat() {
         );
     }
     shard.assert_call("debug_kill_creature", &["1", &owner]);
-    std::thread::sleep(Duration::from_secs(1));
+    shard.assert_call("debug_advance_roll_batch", &["20"]);
     assert_eq!(
         shard
             .query_rows(&format!(
@@ -123,11 +128,13 @@ fn guardians_attack_players_survive_owner_death_and_expire_in_combat() {
             .len(),
         2
     );
-    assert!(poll_until(Duration::from_secs(15), || shard
+    // The original twelve-second lifetime continues after owner death.
+    shard.assert_call("debug_advance_roll_batch", &["140"]);
+    assert!(shard
         .query_rows(&format!(
             "SELECT guid FROM game_world_entity WHERE owner_guid = {owner}"
         ))
-        .is_empty()));
+        .is_empty());
 }
 
 #[test]
