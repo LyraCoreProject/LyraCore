@@ -9,6 +9,8 @@ from pathlib import Path
 
 # scripted_effect.rs, scripted_effect/custom.rs and shaman.rs
 CHILDREN = {
+    # spell/warlock.rs life_tap issues a custom cast even at full mana.
+    **{rank: (31818,) for rank in (1454, 1455, 1456, 11687, 11688, 11689)},
     5229: (25503,), 20572: (23230, 23234), 12162: (12721,), 12850: (12721,),
     12868: (12721,), 12975: (12976,), 23725: (23782,), 19593: (5255,),
     20554: (26635,), 26296: (26635,), 26297: (26635,), 324: (26364,),
@@ -41,7 +43,7 @@ def observed(paths):
     """Collect spell IDs across login and all actions on both reference runs."""
     for path in paths:
         for packet in json.loads(Path(path).read_bytes())["packets"]:
-            if packet["opcode"] in (304, 305, 306, 377, 499, 588, 590, 591, 592, 635):
+            if packet["opcode"] in (304, 305, 306, 336, 337, 377, 499, 588, 590, 591, 592, 635):
                 value = packet["fields"].get("spell")
                 if isinstance(value, dict):
                     value = value.get("value")
