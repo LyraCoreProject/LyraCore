@@ -3358,6 +3358,7 @@ mod combat_rows_forget_tripwire {
         "start_running", // Only changes WALK_MODE and broadcasts the gait.
         "store_list_timers",
         "teleport_facing",
+        "turn", // Only changes orientation, like face without a spline.
         "watch_autocast",
     ];
 
