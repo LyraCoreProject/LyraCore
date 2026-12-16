@@ -148,6 +148,10 @@ pub(crate) fn accept(ctx: &ReducerContext, actor: u64, player: u64, entry: u32, 
     if quest == jail_break::QUEST && !jail_break::start(ctx, &unit) {
         return;
     }
+    // Volcor turns to the player before Start sets the escort's gait.
+    if entry == volcor::ENTRY {
+        volcor::start(ctx, actor, player, quest);
+    }
     // npc_escortAI::Start gives the escort control of movement. Otherwise
     // idle ticks between points send it back to the spawn after 15 yards.
     let _ = eventai::movement::apply_relay_idle(
@@ -184,8 +188,6 @@ pub(crate) fn accept(ctx: &ReducerContext, actor: u64, player: u64, entry: u32, 
         remtravel::start(ctx, actor, player);
     } else if entry == tapoke::ENTRY {
         tapoke::start(ctx, &unit);
-    } else if entry == volcor::ENTRY {
-        volcor::start(ctx, actor, player, quest);
     } else if entry == torek::ENTRY {
         torek::start(ctx, &unit, player);
     } else if matches!(entry, arathi_escorts::KINELORY | arathi_escorts::PROFESSOR) {
