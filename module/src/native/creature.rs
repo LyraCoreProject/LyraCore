@@ -450,6 +450,27 @@ mod tests {
     }
 
     #[test]
+    fn a_wander_packs_only_the_move_and_keeps_the_full_corner_for_late_viewers() {
+        let mut row = curved_leg();
+        row.run = false;
+        row.dur_ms = 2924;
+        row.path.as_mut().unwrap().points[0] = CreaturePathPoint {
+            x: 2.969,
+            y: -0.035,
+            z: 1.034,
+        };
+        let body = packet(&row).unwrap().body;
+        assert_eq!(word(&body, 19), 0);
+        assert_eq!((word(&body, 23), word(&body, 27)), (2924, 2));
+        assert_eq!(point(&body, 31), [3., 4., 0.]);
+        assert_eq!(word(&body, 43), (16 << 11) | (1020 << 22));
+        let spline = create_spline(&row, 2_500_000).unwrap();
+        assert_eq!((spline.time_passed_ms, spline.duration_ms), (1500, 2924));
+        let corner = spline.nodes[2];
+        assert_eq!([corner.x, corner.y, corner.z], [2.969, -0.035, 1.034]);
+    }
+
+    #[test]
     fn flying_script_path_sends_absolute_vertices_and_final_heading() {
         let row = CreatureSpline {
             flying: true,
