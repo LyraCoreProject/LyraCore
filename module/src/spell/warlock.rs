@@ -201,8 +201,10 @@ pub(super) fn life_tap(
         return;
     }
     let level = unit.level as u8;
+    // spell_warlock.cpp:145–159 pays before casting 31818. Its energize
+    // log precedes the map's health update, even when mana is already full.
     unit.health -= paid as u32;
-    unit.update(ctx);
+    crate::pass::defer_health_updates(|| unit.update(ctx));
     // Improved Life Tap ranks carry the Warlock dummy aura with icon 208.
     let bonuses = auras_on(ctx, caster)
         .filter(|a| matches!(a.spell_id, 18182 | 18183))

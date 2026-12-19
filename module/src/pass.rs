@@ -15,9 +15,9 @@ pub(crate) struct Pass {
     pub(crate) combat_entries: Vec<u64>,
     pub(crate) following_pets: Vec<u64>,
     pub(crate) object_casts: Option<Vec<crate::gameobject::casting::GameObjectCast>>,
-    pub(crate) object_hit_depth: usize,
-    // First health and maximum before an object hit, in hit order.
-    pub(crate) object_health: Vec<(u64, u32, u32)>,
+    pub(crate) health_defer_depth: usize,
+    // First health and maximum before a deferred change, in change order.
+    pub(crate) pending_health: Vec<(u64, u32, u32)>,
     pub(crate) object_owner_fields:
         std::collections::BTreeMap<u64, lyracore_protocol::codec::update_mask::UpdateMaskValues>,
     pub(crate) depleted_chests: Vec<u64>,
@@ -65,8 +65,8 @@ pub(crate) fn run<T>(ctx: &ReducerContext, body: impl FnOnce() -> T) -> T {
                     combat_entries: Default::default(),
                     following_pets: Vec::new(),
                     object_casts: Some(Vec::new()),
-                    object_hit_depth: 0,
-                    object_health: Vec::new(),
+                    health_defer_depth: 0,
+                    pending_health: Vec::new(),
                     object_owner_fields: Default::default(),
                     depleted_chests: Vec::new(),
                     activations: Vec::new(),
@@ -110,7 +110,7 @@ pub(crate) fn run<T>(ctx: &ReducerContext, body: impl FnOnce() -> T) -> T {
                 std::mem::take(&mut pass.following_pets),
                 std::mem::take(&mut pass.depleted_chests),
                 std::mem::take(&mut pass.activations),
-                std::mem::take(&mut pass.object_health),
+                std::mem::take(&mut pass.pending_health),
                 std::mem::take(&mut pass.object_owner_fields),
             )
         })
@@ -154,6 +154,15 @@ pub(crate) fn run<T>(ctx: &ReducerContext, body: impl FnOnce() -> T) -> T {
             }
         }
     }
+    result
+}
+
+/// Keep health changes visible to spell logic immediately, but send the
+/// resulting fields after spell logs at the end of the current pass.
+pub(crate) fn defer_health_updates<T>(apply: impl FnOnce() -> T) -> T {
+    with_open(|pass| pass.health_defer_depth += 1);
+    let result = apply();
+    with_open(|pass| pass.health_defer_depth -= 1);
     result
 }
 

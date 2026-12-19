@@ -1033,19 +1033,19 @@ fn send_update(ctx: &ReducerContext, old: &WorldEntity, new: &WorldEntity, updat
             if new.is_player() && crate::combat::regeneration::defer_health(ctx, old, new) {
                 return;
             }
-            // Object hit logs, interruptions and animations precede the map's VALUES flush.
+            // Spell logs, interruptions and animations precede the map's VALUES flush.
             let queued = crate::pass::with_open(|pass| {
-                if let Some(index) = pass.object_health.iter().position(|hit| hit.0 == new.guid) {
+                if let Some(index) = pass.pending_health.iter().position(|hit| hit.0 == new.guid) {
                     if new.dead {
-                        pass.object_health.remove(index);
+                        pass.pending_health.remove(index);
                         return false;
                     }
                     return true;
                 }
-                if pass.object_hit_depth == 0 || new.dead {
+                if pass.health_defer_depth == 0 || new.dead {
                     return false;
                 }
-                pass.object_health
+                pass.pending_health
                     .push((new.guid, old.health, old.max_health));
                 true
             });

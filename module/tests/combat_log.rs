@@ -120,6 +120,64 @@ fn logs(events: &TableSubscription) -> Vec<Row> {
     event_rows(events, "game_spell_cast_event_live")
 }
 
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn life_tap_logs_the_triggered_energize_before_sending_health_at_full_mana() {
+    use lyracore_protocol::codec;
+    use lyracore_shared::spell::taxonomy::E_CONVERT_RESOURCE;
+    use serde_json::json;
+
+    let mut shard = Standalone::start("life-tap-log");
+    shard.publish_module();
+    shard.assert_call("claim_operator", &[]);
+    shard.assert_call("install_guid_range", &["0"]);
+    shard.assert_call("debug_spawn_player_entity", &["1"]);
+    shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
+    let mut wire = shard.connect_reducers(&["SELECT * FROM game_native_packet"]);
+    wire.call("native_world_open", json!([42])).unwrap();
+    wire.call("debug_native_enter_world", json!([CHARACTER]))
+        .unwrap();
+    shard.assert_sql("UPDATE game_world_entity SET unit_bytes_0 = 2305, health = 1884, max_health = 1884, power = 2743, max_power = 2743 WHERE guid = 1");
+    for (spell, kind) in [(1456_u32, E_CONVERT_RESOURCE), (31818, E_ENERGIZE)] {
+        shard.insert_row(
+            "game_spell",
+            &[
+                ("spell_id", &spell),
+                ("name", &"Life Tap"),
+                ("school_mask", &32),
+            ],
+        );
+        shard.insert_row(
+            "game_spell_effect",
+            &[
+                ("id", &packed_spell_effect_id(spell, 0)),
+                ("spell_id", &spell),
+                ("kind", &kind),
+                ("target", &T_SELF),
+                ("base_points", &140),
+            ],
+        );
+    }
+    let cast = wire
+        .call("debug_cast_at", json!([CHARACTER, 1456, CHARACTER]))
+        .unwrap();
+    let grant = codec::build_spell_energize_log(CHARACTER, CHARACTER, 31818, 0, 140);
+    let health = codec::build_health_values(CHARACTER, 1744, 1884);
+    let order: Vec<_> = cast
+        .packets()
+        .iter()
+        .filter_map(|packet| match packet.opcode? {
+            codec::SMSG_SPELLENERGIZELOG_OPCODE => {
+                assert_eq!(packet.body, grant);
+                Some("energize")
+            }
+            op if op == health.0 && packet.body == health.1 => Some("health"),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(order, ["energize", "health"]);
+}
+
 const SELF_ENERGIZE: u32 = 509_0101;
 
 #[test]
