@@ -16,6 +16,8 @@ impl WorldEntity {
             crate::ghost::cancel_release(ctx, guid);
             super::clear_fall(ctx, guid);
             super::clear_safe_position(ctx, guid);
+        } else if lyracore_shared::guid::is_unit(guid) {
+            crate::combat::sweep_delete_game_swing_clock(ctx, guid);
         }
         let removed = ctx.db.game_world_entity().guid().delete(guid);
         crate::pass::forget_unit(guid);
