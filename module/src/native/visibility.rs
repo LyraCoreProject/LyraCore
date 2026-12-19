@@ -1096,7 +1096,7 @@ enum Update {
 }
 
 fn public_fields(guid: u64, fields: codec::update_mask::UpdateMaskValues) -> Update {
-    // The owner's pending reward already carries these public fields.
+    // The owner's pending action already carries these public fields.
     // Other observers still get the ordinary visibility broadcast.
     let exclude_self = super::owner::queue_fields(guid, |owner| {
         for (index, value) in fields.iter() {
@@ -1139,12 +1139,12 @@ fn power_values(old: &WorldEntity, new: &WorldEntity) -> Option<Update> {
 }
 
 /// The main-hand and off-hand swing times that changed.
-fn swing_time_values(old: &WorldEntity, new: &WorldEntity) -> Option<(u16, Vec<u8>)> {
+fn swing_time_values(old: &WorldEntity, new: &WorldEntity) -> Option<Update> {
     let main_hand = (old.swing_time_ms != new.swing_time_ms).then_some(new.swing_time_ms);
     let off_hand = (old.off_hand_swing_time_ms != new.off_hand_swing_time_ms)
         .then_some(new.off_hand_swing_time_ms);
     (main_hand.is_some() || off_hand.is_some())
-        .then(|| codec::build_swing_time_values(new.guid, main_hand, off_hand))
+        .then(|| public_fields(new.guid, codec::swing_time_fields(main_hand, off_hand)))
 }
 
 fn service_flags(mut flags: u32, hunter: bool, pupil: bool, has_quest: bool) -> u32 {
@@ -1274,12 +1274,8 @@ fn updates(old: &WorldEntity, new: &WorldEntity) -> Vec<Update> {
         out.push(Update::Target);
     }
     out.extend(power_values(old, new));
-    out.extend(
-        [swing_time_values(old, new), player_model_values(old, new)]
-            .into_iter()
-            .flatten()
-            .map(values),
-    );
+    out.extend(swing_time_values(old, new));
+    out.extend(player_model_values(old, new).map(values));
     if old.charm_pet_number != new.charm_pet_number {
         out.push(values(codec::build_summoned_pet_identity(
             new.guid,
@@ -1446,17 +1442,39 @@ mod tests {
         let mut new = druid();
         assert!(swing_time_values(&old, &new).is_none());
         new.swing_time_ms = 2846;
-        let (_, body) = swing_time_values(&old, &new).expect("a changed main hand is sent");
-        let fields = codec::values_mask::parse_values_updates(&body)
-            .remove(0)
-            .fields;
-        assert_eq!(fields, [(126, 2846)]);
+        let main = swing_time_values(&old, &new).expect("a changed main hand is sent");
+        assert_eq!(sent_fields(&main), [(126, 2846)]);
+        assert!(matches!(
+            main,
+            Update::Values {
+                exclude_self: false,
+                ..
+            }
+        ));
         new.off_hand_swing_time_ms = 1538;
-        let (_, body) = swing_time_values(&old, &new).expect("both hands are sent");
-        let fields = codec::values_mask::parse_values_updates(&body)
-            .remove(0)
-            .fields;
-        assert_eq!(fields, [(126, 2846), (127, 1538)]);
+        let both = swing_time_values(&old, &new).expect("both hands are sent");
+        assert_eq!(sent_fields(&both), [(126, 2846), (127, 1538)]);
+    }
+
+    #[test]
+    fn equipping_batches_swing_times_for_the_owner_and_keeps_the_public_broadcast() {
+        use crate::native::owner::{collect_packets, Action};
+        let mut old = druid();
+        old.swing_time_ms = 1900;
+        let mut new = druid();
+        new.swing_time_ms = 2000;
+        let (broadcast, batch) = collect_packets(old.guid, Action::Equip, || {
+            swing_time_values(&old, &new).unwrap()
+        });
+        assert_eq!(sent_fields(&broadcast), [(126, 2000)]);
+        assert!(matches!(
+            broadcast,
+            Update::Values {
+                exclude_self: true,
+                ..
+            }
+        ));
+        assert_eq!(batch.fields.iter().collect::<Vec<_>>(), [(126, 2000)]);
     }
 
     // Build 5875: POWER1 23, POWER2 24, MAXPOWER1 29, MAXPOWER2 30, UNIT_FIELD_BYTES_0 36.
