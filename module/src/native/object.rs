@@ -226,7 +226,11 @@ pub(crate) fn view(
         (state, flags, caster_level)
     };
     Ok(codec::GameObjectView {
-        guid: crate::gameobject::script::client_id(ctx, object),
+        guid: crate::gameobject::script::client_id_for_type(
+            ctx,
+            object,
+            template.type_id == go_type::ELEVATOR,
+        ),
         creator_guid,
         faction,
         level,

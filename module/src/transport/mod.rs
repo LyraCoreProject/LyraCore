@@ -704,7 +704,9 @@ pub(crate) fn passenger_moved(
     if !mover.is_player() {
         return None;
     }
-    if let Some(tail) = transport.filter(|t| lyracore_shared::guid::is_gameobject(t.guid.guid())) {
+    if let Some(tail) = transport
+        .filter(|t| lyracore_shared::guid::high(t.guid.guid()) == lyracore_shared::guid::ELEVATOR)
+    {
         return board_elevator(ctx, mover, tail, reported);
     }
     ctx.db

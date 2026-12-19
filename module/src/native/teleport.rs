@@ -116,10 +116,29 @@ pub(super) fn restore_origin(
     ctx.db.game_character().guid().update(character);
 }
 
-pub(crate) fn begin(ctx: &ReducerContext, guid: u64, cross_map: bool) -> Option<u32> {
-    begin_move(ctx, guid, cross_map, |counter| NativeTeleport::Near {
+pub(crate) struct DepartureView {
+    counter: Option<u32>,
+    transports: Vec<u64>,
+}
+
+pub(crate) fn begin(ctx: &ReducerContext, guid: u64, cross_map: bool) -> DepartureView {
+    use crate::aoi::{game_aoi_grant, TRANSPORT};
+    let counter = begin_move(ctx, guid, cross_map, |counter| NativeTeleport::Near {
         counter,
-    })
+    });
+    // WorldEntity::delete drops the viewer's grants before NEW_WORLD.
+    let mut transports = Vec::new();
+    if cross_map && counter.is_some() {
+        for grant in ctx.db.game_aoi_grant().by_viewer().filter(guid) {
+            if grant.layer == TRANSPORT || grant.elevator {
+                transports.push(super::object::client_id(ctx, grant.entity_guid));
+            }
+        }
+    }
+    DepartureView {
+        counter,
+        transports,
+    }
 }
 
 pub(super) fn begin_landing(ctx: &ReducerContext, guid: u64) -> Option<u32> {
@@ -173,13 +192,13 @@ fn begin_move(
 pub(crate) fn changed(
     ctx: &ReducerContext,
     event: &TeleportEvent,
-    counter: Option<u32>,
+    mut departure: DepartureView,
     aboard: Option<&crate::transport::Aboard>,
 ) {
     let Some(player) = super::world_session(ctx, event.mover_guid) else {
         return;
     };
-    if counter != Some(player.teleport_counter) {
+    if departure.counter != Some(player.teleport_counter) {
         return;
     }
     let messages = if let Some(aboard) = aboard {
@@ -222,7 +241,24 @@ pub(crate) fn changed(
     let result = messages
         .map_err(|error| error.to_string())
         .and_then(|messages| {
+            // Map::SendRemoveTransports runs after TRANSFER_PENDING, before NEW_WORLD.
+            if let Some(crossing) = aboard {
+                let carrier = crate::transport::guid(crossing.passenger.transport_entry);
+                departure.transports.retain(|&guid| guid != carrier);
+            }
             for message in teleport_messages(far, messages) {
+                if matches!(message, ServerOpcodeMessage::SMSG_NEW_WORLD(_)) {
+                    for batch in departure.transports.chunks(3000) {
+                        let packet = codec::UpdateObject::new().remove_transports(batch).packet();
+                        super::send_raw(
+                            ctx,
+                            player.connection_id,
+                            packet.opcode,
+                            packet.body,
+                            false,
+                        );
+                    }
+                }
                 super::send(ctx, player.connection_id, message, false)?;
             }
             if far {

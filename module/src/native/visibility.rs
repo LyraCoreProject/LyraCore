@@ -1376,6 +1376,7 @@ mod tests {
         let mut grant = AoiGrant {
             id: 1,
             chest_active: None,
+            elevator: false,
             viewer_guid: 1,
             layer: WORLD_ENTITY,
             entity_guid: 2,
