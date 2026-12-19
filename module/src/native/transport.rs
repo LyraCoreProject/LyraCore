@@ -7,8 +7,9 @@ pub(crate) fn create(ctx: &ReducerContext, guid: u64) -> Result<codec::ObjectCre
     let transport =
         crate::transport::find(ctx, guid).ok_or("AOI Grant refers to missing Transport")?;
     let now_ms = crate::time::now_ms(ctx);
-    let pose = crate::transport::pose(ctx, &transport, now_ms);
-    let [x, y, z] = pose.map_or([0.0; 3], |pose| pose.position);
+    // ShipTransport::Create relocates the server object but leaves its
+    // stationary pose and GAMEOBJECT_POS fields at zero. The client follows
+    // the taxi path from progress, including on a boarding refresh.
     Ok(codec::build_transport_create_object(
         &codec::TransportView {
             guid,
@@ -17,11 +18,8 @@ pub(crate) fn create(ctx: &ReducerContext, guid: u64) -> Result<codec::ObjectCre
             display_id: transport.display_id,
             size: transport.size,
             flags: transport.flags,
-            x,
-            y,
-            z,
-            orientation: pose.map_or(0.0, |pose| pose.orientation),
             path_progress_ms: crate::transport::path_progress_ms(&transport, now_ms),
+            ..Default::default()
         },
     ))
 }
