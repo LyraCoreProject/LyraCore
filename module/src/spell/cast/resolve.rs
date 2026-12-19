@@ -119,6 +119,14 @@ pub(crate) enum CastPhase {
     Trigger,
 }
 
+fn resets_melee(phase: CastPhase, interrupt_flags: u32, attributes_ex_2: u32) -> bool {
+    // Spell::IsMeleeAttackResetSpell tests the interrupt bit even for instant spells.
+    const INTERRUPT_COMBAT: u32 = 0x08;
+    phase != CastPhase::Trigger
+        && interrupt_flags & INTERRUPT_COMBAT != 0
+        && attributes_ex_2 & super::cooldown::DO_NOT_RESET_COMBAT_TIMERS == 0
+}
+
 /// A `Spell` row and its effects in cast order.
 pub(crate) struct LoadedSpell {
     pub header: Spell,
@@ -432,6 +440,11 @@ fn resolve_in_pass(
     // A cooldown reset must leave its own newly started timer intact.
     if let Some(recovery) = recovery {
         recovery.start(ctx, caster_guid, spell_id);
+    }
+
+    // Spell::cast restarts the hands after immediate effects, before projectile impact.
+    if resets_melee(phase, hdr.interrupt_flags, hdr.attributes_ex_2) {
+        crate::combat::swing_clock::reset_after_cast(ctx, caster_guid);
     }
 
     crate::hooks::fire_on_cast_resolved(
@@ -7271,6 +7284,15 @@ mod ground_point_tests {
 mod gate_order_tests {
     use super::*;
     use CastGate as G;
+
+    #[test]
+    fn only_direct_combat_interrupt_spells_restart_melee_at_launch() {
+        assert!(resets_melee(CastPhase::Start, 0x08, 0));
+        assert!(resets_melee(CastPhase::Completion, 0x0f, 0x10000));
+        assert!(!resets_melee(CastPhase::Trigger, 0x08, 0));
+        assert!(!resets_melee(CastPhase::Completion, 0x07, 0));
+        assert!(!resets_melee(CastPhase::Start, 0x08, 0x20000));
+    }
 
     const LIVING: CreatureSpellCasterAdmission = CreatureSpellCasterAdmission::Living;
     const START: GateRun = GateRun::Start(LIVING);

@@ -1144,6 +1144,8 @@ impl MeleeAttack {
         row.swing_check_ms = 0;
         if !lyracore_shared::guid::is_unit(row.attacker_guid) {
             release_spell_victim(ctx, row.attacker_guid, Some(row.target_guid));
+        } else if row.ranged_spell_id == 0 {
+            super::swing_clock::take_creature_reset(ctx, &mut row);
         }
         let row = ctx.db.game_melee_attack().insert(row);
         crate::creatures::pet_spell::victim_taken(ctx, row.attacker_guid);
