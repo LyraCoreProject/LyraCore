@@ -796,7 +796,7 @@ pub(crate) fn stop_on_stored_leg(ctx: &ReducerContext, leg: CreatureSpline) -> O
 pub(crate) fn leg_position(leg: &CreatureSpline, now_micros: u64) -> (Point, Option<f32>) {
     let leg = as_leg(leg.clone(), false);
     let (at, _) = leg.rendered_at(now_micros);
-    (at, leg.drawn_heading(at, now_micros))
+    (at, leg.drawn_heading(now_micros))
 }
 
 fn as_leg(s: CreatureSpline, mover_gone: bool) -> LegInFlight {
@@ -952,7 +952,7 @@ impl MotionSink for CtxWorld<'_> {
                 mover.update(self.ctx);
                 return false;
             }
-            let heading = leg.drawn_heading(at, crate::time::now_micros(self.ctx));
+            let heading = leg.drawn_heading(crate::time::now_micros(self.ctx));
             let placed = self.place(leg.guid, at, Some(moved_ms), heading);
             if landed {
                 // ChargeMovementGenerator::Finalize honors a changed player selection.
@@ -975,7 +975,7 @@ impl MotionSink for CtxWorld<'_> {
         true
     }
     fn halt(&mut self, leg: &LegInFlight, at: Point) {
-        let heading = leg.drawn_heading(at, crate::time::now_micros(self.ctx));
+        let heading = leg.drawn_heading(crate::time::now_micros(self.ctx));
         let stopped_ms = crate::time::now_ms_u32(self.ctx);
         if let Some(e) = self.place(leg.guid, at, Some(stopped_ms), heading) {
             leg::halt(self.ctx, &e);
