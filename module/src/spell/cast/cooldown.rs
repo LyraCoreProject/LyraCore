@@ -13,7 +13,7 @@ const SPELLMOD_COOLDOWN: i32 = 11;
 const SPELLMOD_GLOBAL_COOLDOWN: i32 = 21;
 pub(in crate::spell) const COOLDOWN_ON_EVENT: u32 = 0x0200_0000;
 const IS_ABILITY: u32 = 0x10;
-const DO_NOT_RESET_COMBAT_TIMERS: u32 = 0x20000;
+pub(super) const DO_NOT_RESET_COMBAT_TIMERS: u32 = 0x20000;
 // SpellCategory.dbc, build 5875: SCF_COOLDOWN_IS_GLOBAL.
 const WAND_CATEGORY: u32 = 351;
 
