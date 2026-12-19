@@ -349,8 +349,7 @@ pub(crate) fn cast_on_unit(
         &immune,
     );
     // One spell holder can have three effect rows but only one visible duration.
-    crate::pass::with_open(|pass| pass.object_hit_depth += 1);
-    crate::native::aura::relay_scope(ctx, || {
+    let apply_hits = || {
         for (effect, hits) in rank.effects.iter().zip(selections) {
             for guid in hits {
                 let Some(unit) = ctx.db.game_world_entity().guid().find(guid) else {
@@ -400,8 +399,8 @@ pub(crate) fn cast_on_unit(
                 landed.insert(guid);
             }
         }
-    });
-    crate::pass::with_open(|pass| pass.object_hit_depth -= 1);
+    };
+    crate::pass::defer_health_updates(|| crate::native::aura::relay_scope(ctx, apply_hits));
     logs.log_each(ctx, caster, hdr);
     for guid in landed {
         super::resolve::on_unit_hit(ctx, caster, guid, rank);
