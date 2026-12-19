@@ -794,27 +794,28 @@ pub(crate) fn drop_finished(ctx: &ReducerContext, mover: &WorldEntity) {
 }
 
 /// Moves the mover to where the client draws it on its current leg, and stamps its move time when
-/// that leg is still in flight; false when it has no leg row.
+/// that leg is still in flight. Only a travel leg needs a stop packet.
+/// A stored facing, park or halt already stands at the stored position.
 pub(crate) fn place_where_rendered(ctx: &ReducerContext, mover: &mut WorldEntity) -> bool {
     let Some(leg) = ctx.db.game_creature_spline().guid().find(mover.guid) else {
         return false;
     };
-    place_on_leg(ctx, mover, leg);
-    true
+    place_on_leg(ctx, mover, leg)
 }
 
-fn place_on_leg(ctx: &ReducerContext, mover: &mut WorldEntity, leg: CreatureSpline) {
-    if crate::world::moving_leg(mover, Some(&leg)).is_some() {
-        let clock = if crate::world::leg_in_flight(mover, Some(&leg), crate::time::now_micros(ctx))
-        {
-            MoveClock::realm(ctx, mover, crate::time::now_ms_u32(ctx))
-        } else {
-            MoveClock::Unchanged
-        };
-        if let Some(stop) = super::cycle::stop_on_stored_leg(ctx, leg) {
-            place_stopped(mover, stop, clock);
-        }
+fn place_on_leg(ctx: &ReducerContext, mover: &mut WorldEntity, leg: CreatureSpline) -> bool {
+    if crate::world::moving_leg(mover, Some(&leg)).is_none() {
+        return false;
     }
+    let clock = if crate::world::leg_in_flight(mover, Some(&leg), crate::time::now_micros(ctx)) {
+        MoveClock::realm(ctx, mover, crate::time::now_ms_u32(ctx))
+    } else {
+        MoveClock::Unchanged
+    };
+    if let Some(stop) = super::cycle::stop_on_stored_leg(ctx, leg) {
+        place_stopped(mover, stop, clock);
+    }
+    true
 }
 
 pub(crate) fn place_stopped(mover: &mut WorldEntity, stop: super::cycle::Stop, clock: MoveClock) {
