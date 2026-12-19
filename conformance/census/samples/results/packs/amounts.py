@@ -34,14 +34,30 @@ def amounts(db, case, trace):
     errors, counts = [], Counter()
     shadowhorn = False
     buffet = Counter()
+    # The triggered Flash of Light carries a custom base value. Bind one
+    # parent launch to its own target, never infer a rank from the heal.
+    auras = {}
+    flash = {}
     for p in trace["packets"]:
         op = p["opcode"]
         if op == 169:
             for obj in unpack(p["fields"]).get("objects", []):
+                if obj.get("guid") == player:
+                    for key, value in obj.get("values", {}).items():
+                        if key.startswith("field_") and 47 <= int(key[6:]) < 95:
+                            auras[key] = value
                 if "field_34" in obj.get("values", {}):
                     levels[obj["guid"]] = obj["values"]["field_34"]
         if op == 306:
             cast = unpack(p["fields"])
+            if cast.get("caster") == player:
+                # SpellEffects.cpp:4485–4501, d9173eca. Snapshot the
+                # librams at launch before the triggered spell runs.
+                if cast["spell"] in (19750, 19939, 19940, 19941, 19942, 19943):
+                    bonus = 53 * (28853 in auras.values()) + 83 * (28851 in auras.values())
+                    flash = {target: (cast["spell"], bonus) for target in cast["hits"]}
+                elif cast["spell"] != 19993:
+                    flash.clear()
             if cast.get("spell") == 6922 and player in cast.get("hits", []):
                 shadowhorn = True
         if op not in (336, 592):
@@ -61,7 +77,20 @@ def amounts(db, case, trace):
         if index is None or (f["caster"] != player and row["school"] == 0):
             counts["special"] += 1
             continue
-        allowed = dice(row, level, index)
+        if healing and sid == 19993:
+            if f["caster"] != player or f["target"] not in flash:
+                counts["unbound"] += 1
+                continue
+            parent, bonus = flash.pop(f["target"])
+            rank = db.execute("SELECT * FROM spell_template WHERE entry=? AND build<=5875 "
+                              "ORDER BY build DESC LIMIT 1", (parent,)).fetchone()
+            if not rank or rank["spellIconID"] != 242 or rank["effect1"] != 77:
+                counts["unbound"] += 1
+                continue
+            allowed = {rounded + bonus for x in dice(rank, level, 1)
+                       for rounded in (math.floor(x), math.ceil(x))}
+        else:
+            allowed = dice(row, level, index)
         if row["attributes"] & 0x80000 and row["spellLevel"]:
             def power(at):
                 return db.execute("SELECT melee_damage FROM creature_classlevelstats "

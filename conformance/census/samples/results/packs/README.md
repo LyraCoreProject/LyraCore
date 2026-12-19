@@ -48,3 +48,22 @@ Creature 92 is a refusal diagnostic only. In both independent captures, fear 739
 ### Practice opening review
 
 Before deciding a practice gate, run `python3 opening_review.py OUTPUT_DIR opening.tsv EXPECTED_COUNT` on each disclosed population's saved pre-action reports. Require one report per draw. Review even a clean action comparator for login differences. The tool groups each changed field or mechanism once per draw and stops for review above 20 of the full 100. A subset cannot establish the absence of other widespread findings in the last full table. Bind both references to the same actor and input, separate setup mistakes from product defects, and keep checking the action after each opening difference.
+
+### Disclosed C39 spell field checks
+
+[The amount check](amounts.py) binds Flash of Light 19993 to its preceding
+player rank and target. SpellCaster.cpp 1154–1191 and SpellEffects.cpp
+4485–4501 at d9173eca use the parent rank's level-scaled dice and stochastic
+rounding, followed by the active libram bonus. An unbound child remains
+unchecked. In both histories on both sides, all 12 observed heals across
+the three amount-only leads were legal. For 19942 the two reference values
+were 306 and 288, and Core produced 293 and 310.
+
+[The supplementary decoder](wire_fields.py) reads retained server frames.
+The 1.12 speed changes use a packed GUID, counter and float. Pushback and
+visuals use a full GUID and one unsigned word. It consumed 175 pushbacks
+(482), six visuals (499) and 35 each of 226, 228 and 230 on C39. For each
+body the decoder rejected both a missing final byte and an extra byte.
+A visual payload of `0200000000000000b6010000` identifies caster 2 and kit
+438. Decoding alone does not establish field equality, timing, multiplicity
+or a pass. The original strict comparison remains intact.
