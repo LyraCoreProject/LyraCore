@@ -366,6 +366,29 @@ mod tests {
         }
     }
 
+    #[test]
+    fn create_preserves_off_grid_and_close_vertices_on_a_partly_travelled_leg() {
+        let mut row = curved_leg();
+        let points = &mut row.path.as_mut().unwrap().points;
+        points[0].x = 1.137;
+        points.insert(
+            1,
+            CreaturePathPoint {
+                x: 2.991,
+                y: 3.987,
+                z: 0.062,
+            },
+        );
+        let spline = create_spline(&row, 2_225_000).unwrap();
+        assert_eq!((spline.time_passed_ms, spline.duration_ms), (1225, 7000));
+        assert_eq!(spline.nodes.len(), 6);
+        assert_eq!(spline.nodes[2].x, 1.137);
+        assert_eq!(
+            (spline.nodes[3].x, spline.nodes[3].y, spline.nodes[3].z),
+            (2.991, 3.987, 0.062)
+        );
+    }
+
     fn word(body: &[u8], offset: usize) -> u32 {
         u32::from_le_bytes(body[offset..offset + 4].try_into().unwrap())
     }

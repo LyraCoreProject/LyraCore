@@ -208,6 +208,49 @@ fn begin_over(
     true
 }
 
+#[cfg(feature = "conformance_test_fixture")]
+pub(crate) fn stage_raw_path(
+    ctx: &ReducerContext,
+    mut mover: WorldEntity,
+    points: Vec<CreaturePathPoint>,
+    run: bool,
+    dur_ms: u32,
+    elapsed_ms: u32,
+) -> Result<(), String> {
+    if points.len() > lyracore_shared::movement_path::MAX_POINTS
+        || points
+            .iter()
+            .any(|p| !super::ai::finite_point(p.x, p.y, p.z))
+    {
+        return Err("invalid creature spline points".into());
+    }
+    let end = points.last().ok_or("empty creature spline")?;
+    if elapsed_ms >= dur_ms {
+        return Err("expected an active creature spline".into());
+    }
+    let previous = ctx.db.game_creature_spline().guid().find(mover.guid);
+    let mut row = Origin::of(&mover).row(
+        ctx,
+        (end.x, end.y, end.z),
+        dur_ms,
+        previous.as_ref().map(|s| s.spline_id),
+    );
+    row.start_micros = row
+        .start_micros
+        .checked_sub(u64::from(elapsed_ms) * 1000)
+        .ok_or("creature spline predates the realm clock")?;
+    row.path = Some(CreaturePath {
+        points,
+        navigation: crate::nav::inputs(ctx, mover.map_id),
+    });
+    row.run = run;
+    row.store(ctx, previous.is_some());
+    crate::spell::charm::set_walk(&mut mover.movement_flags, !run);
+    mover.leg_ends_ms = crate::time::now_ms_u32(ctx).wrapping_add(dur_ms - elapsed_ms);
+    mover.update(ctx);
+    Ok(())
+}
+
 /// Sends the mover along a Route Path from where the client draws it and writes the mover.
 #[cfg_attr(not(has_packages), allow(dead_code))]
 pub(crate) fn start_path(
