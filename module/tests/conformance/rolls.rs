@@ -361,7 +361,13 @@ fn verified_counts(
     for character in characters {
         ensure!(
             character.started && character.stopped && character.damage > 0,
-            "missing gameplay witness"
+            "missing gameplay witness on {shard_name}: attacker {} target {} swings {} started {} stopped {} damage {}",
+            character.guid,
+            character.target,
+            character.counts.total(),
+            character.started,
+            character.stopped,
+            character.damage
         );
         for category in 0..7 {
             counts.0[category] += character.counts.0[category];
