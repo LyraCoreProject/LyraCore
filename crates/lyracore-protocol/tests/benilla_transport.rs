@@ -25,9 +25,6 @@ fn benilla_reads_the_transport_path_progress_anchor() {
         display_id: 3015,
         size: 1.0,
         flags: 40,
-        x: 8533.7,
-        y: 1025.1,
-        z: 0.0,
         orientation: 2.0,
         path_progress_ms: 4_000_000_000,
     });
