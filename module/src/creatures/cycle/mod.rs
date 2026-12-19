@@ -446,6 +446,9 @@ pub(crate) trait IdleSink {
     }
     fn aim_at_waypoint(&mut self, guid: u64, waypoint_id: u64);
     fn patrol_progress(&self, guid: u64) -> PatrolProgress;
+    fn ground_wander_path(&self, _c: &IdleCreature, _home: Home) -> Option<Vec<(f32, f32, f32)>> {
+        None
+    }
     fn wander_between_senses(&self, _guid: u64) -> bool {
         true
     }
@@ -2825,6 +2828,46 @@ fn flight_arc(at: Point, home: Home) -> Vec<(f32, f32, f32)> {
     movement_path::wire_points(&points).unwrap_or_default()
 }
 
+// MOVE_EXCLUDE_STEEP_SLOPES. Reject an unsafe route rather than shortcutting
+// across a blocked segment. A packed leg must also clear the client's last vertex.
+fn wander_duration(from: Point, points: &[(f32, f32, f32)], speed: f32) -> Option<u32> {
+    let (&end, interior) = points.split_last()?;
+    let mut previous = (from.x, from.y, from.z);
+    for &(x, y, z) in points {
+        if (z - previous.2).abs() > (x - previous.0).hypot(y - previous.1) {
+            return None;
+        }
+        previous = (x, y, z);
+    }
+    if speed <= 0.0
+        || interior
+            .iter()
+            .any(|&p| lyracore_shared::movement_path::distance(end, p).powi(2) < 0.5)
+    {
+        return None;
+    }
+    let ms = chase_math::duration(from, points, speed);
+    (ms > 1).then_some(ms)
+}
+
+#[test]
+fn ground_wander_times_the_unpacked_route_and_rejects_unusable_paths() {
+    let start = Point {
+        x: 0.0,
+        y: 0.0,
+        z: 0.0,
+    };
+    let route = [(2.969, -0.035, 1.034), (3.0, 4.0, 0.0)];
+    assert_eq!(wander_duration(start, &route, 2.5), Some(2924));
+    assert_eq!(wander_duration(start, &[], 2.5), None);
+    assert_eq!(wander_duration(start, &[(0., 0., 0.)], 2.5), None);
+    assert_eq!(wander_duration(start, &[(1., 0., 2.)], 2.5), None);
+    assert_eq!(
+        wander_duration(start, &[(2.9, 4., 0.), route[1]], 2.5),
+        None
+    );
+}
+
 fn loiter<W: IdleSink>(w: &mut W, tick: &TickContext, c: &IdleCreature, home: Home) {
     if !home.wanders || leg_in_flight(tick.now_ms, c.leg_ends_ms) {
         return;
@@ -2838,25 +2881,35 @@ fn loiter<W: IdleSink>(w: &mut W, tick: &TickContext, c: &IdleCreature, home: Ho
         }
         return;
     }
-    let (hx, hy) = wander_point(home.at.x, home.at.y, w.roll(), w.roll(), home.wander_yd);
     let gait = w.idle_gait(c.guid, Gait::Walk);
     let speed = w.speed_of(c.guid, gait);
-    let step = w.navigate(c.guid, (hx, hy), speed * WANDER_HOP_SECS, 0.0);
-    let (x, y) = step;
-    if (x - c.at.x).hypot(y - c.at.y) < 0.01 {
-        return;
-    }
-    let dur_ms = chase_math::duration(c.at, &[(x, y, c.at.z)], speed);
-    let leg = Leg {
-        to: (x, y),
-        z_fallback: home.at.z,
-        dur_ms,
-        gait,
-        hold_until_landed: true,
+    let dur_ms = if let Some(points) = w.ground_wander_path(c, home) {
+        let Some(duration) = wander_duration(c.at, &points, speed) else {
+            return;
+        };
+        w.commit_path(c.guid, &points, duration, gait, true);
+        duration
+    } else {
+        let to = wander_point(home.at.x, home.at.y, w.roll(), w.roll(), home.wander_yd);
+        let (x, y) = w.navigate(c.guid, to, speed * WANDER_HOP_SECS, 0.0);
+        if (x - c.at.x).hypot(y - c.at.y) < 0.01 {
+            return;
+        }
+        let dur_ms = chase_math::duration(c.at, &[(x, y, c.at.z)], speed);
+        w.commit_leg(
+            c.guid,
+            Leg {
+                to: (x, y),
+                z_fallback: home.at.z,
+                dur_ms,
+                gait,
+                hold_until_landed: true,
+            },
+        );
+        dur_ms
     };
     let mut progress = w.patrol_progress(c.guid);
     let pause = wander_pause_ms(w, &mut progress, home.wander_yd);
-    w.commit_leg(c.guid, leg);
     w.patrol_step(
         c.guid,
         PatrolStep {
