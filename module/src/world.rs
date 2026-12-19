@@ -966,7 +966,7 @@ fn relocate(
         crate::summoning_ritual::character_left(ctx, player_guid);
     }
     clear_fall(ctx, player_guid);
-    let teleport_counter = crate::native::teleport::begin(ctx, player_guid, cross_map);
+    let departure = crate::native::teleport::begin(ctx, player_guid, cross_map);
     let was_aboard = crate::transport::passenger(ctx, player_guid).is_some();
     crate::transport::leave(ctx, player_guid);
 
@@ -1067,7 +1067,7 @@ fn relocate(
         created_micros: crate::time::now(ctx).to_micros_since_unix_epoch() as u64,
         cross_map,
     });
-    crate::native::teleport::changed(ctx, &event, teleport_counter, aboard.as_ref());
+    crate::native::teleport::changed(ctx, &event, departure, aboard.as_ref());
     if let (Relocation::Chair(_), Some(area)) = (mode, destination_area) {
         if let Some(mut seated) = entities.guid().find(player_guid) {
             if !seated.dead && !seated.is_flying() {

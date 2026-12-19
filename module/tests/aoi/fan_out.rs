@@ -168,6 +168,10 @@ impl Scene {
         } else {
             subject
         };
+        self.fan_on_wire(packets, subject, wire_guid)
+    }
+
+    fn fan_on_wire(&self, packets: &[NativePacket], subject: u64, wire_guid: u64) -> Fan {
         let mut by_viewer = BTreeMap::new();
         for viewer in &self.viewers {
             let received: Vec<_> = self
@@ -524,6 +528,13 @@ fn spawn_gameobject(scene: &mut Scene, entry: u32, type_id: u8) -> Fan {
         json!([entry, type_id, 10, 0, 0, 2.0, 2.0, 0.0, 0, 0, 0, 0]),
     );
     let guid = gameobject(&scene.shard, entry);
+    if type_id == GO_TYPE_ELEVATOR {
+        let wire = lyracore_shared::guid::compose(
+            lyracore_shared::guid::ELEVATOR,
+            (u64::from(entry) << 24) | lyracore_shared::guid::low(guid),
+        );
+        return scene.fan_on_wire(&packets, guid, wire);
+    }
     scene.fan(&packets, guid)
 }
 const NAMES: [&str; 4] = ["Hunter", "Tagger", "Stranger", "Witness"];

@@ -375,6 +375,13 @@ impl UpdateObject {
         self.out_of_range_guids(&[guid])
     }
 
+    pub fn remove_transports(mut self, guids: &[u64]) -> Self {
+        if !guids.is_empty() {
+            self.body[4] = 1;
+        }
+        self.out_of_range_guids(guids)
+    }
+
     pub fn out_of_range_guids(mut self, guids: &[u64]) -> Self {
         if guids.is_empty() {
             return self;
