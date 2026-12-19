@@ -4,15 +4,23 @@ use super::Point;
 /// MoveSpline::CommonInitializer starts at one millisecond and truncates
 /// each segment independently, including the vertical distance.
 pub(super) fn duration(start: Point, points: &[(f32, f32, f32)], speed: f32) -> u32 {
+    deadlines(start, points, speed).last().unwrap_or(1)
+}
+
+pub(super) fn deadlines(
+    start: Point,
+    points: &[(f32, f32, f32)],
+    speed: f32,
+) -> impl Iterator<Item = u32> + '_ {
+    let scale = 1000.0 / speed;
     let mut from = start;
     let mut ms = 1u32;
-    let scale = 1000.0 / speed;
-    for &(x, y, z) in points {
+    points.iter().map(move |&(x, y, z)| {
         let to = Point { x, y, z };
         ms = ms.saturating_add((super::dist_sq(from, to).sqrt() * scale) as u32);
         from = to;
-    }
-    ms
+        ms
+    })
 }
 
 /// Unit::ExtrapolateMovement leads a chase by 200 ms and a follow by 500 ms.

@@ -1287,7 +1287,7 @@ impl MotionSink for Scenario {
                 at,
                 Some(moved_ms),
                 leg.final_facing
-                    .and_then(|_| leg.drawn_heading(at, self.now_micros.get())),
+                    .and_then(|_| leg.drawn_heading(self.now_micros.get())),
             );
         }
         true
@@ -1363,7 +1363,7 @@ impl Scenario {
             let at = self.drawn(leader);
             let heading = slot
                 .leader
-                .and_then(|leg| leg.drawn_heading(at, self.now_micros.get()))
+                .and_then(|leg| leg.drawn_heading(self.now_micros.get()))
                 .unwrap_or(unit.orientation);
             Some(formation_slot(at, heading, slot.distance, slot.angle))
         });

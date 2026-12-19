@@ -70,14 +70,57 @@ impl LegInFlight {
         self.run && self.back_off_from != 0
     }
 
+    fn sample_path(&self, now: u64) -> (lyracore_shared::movement_path::Point, usize) {
+        use lyracore_shared::{constants::speeds::WALK, movement_path};
+        let start = (self.start.x, self.start.y, self.start.z);
+        let fraction = spline_t(now, self.started_micros, self.dur_ms);
+        if fraction >= 1.0 {
+            return (
+                self.waypoints.last().copied().unwrap_or(start),
+                self.waypoints.len(),
+            );
+        }
+        // MoveSpline::ComputePosition interpolates within the current integer
+        // time interval. Only use walk deadlines when they reproduce the leg's
+        // duration. Scripted speeds and modified run speeds are not stored.
+        if !self.run && self.waypoints.len() > 1 {
+            let elapsed = (now.saturating_sub(self.started_micros) / 1000) as u32;
+            let mut previous = 0;
+            let mut active = None;
+            for (i, end) in chase_math::deadlines(self.start, &self.waypoints, WALK).enumerate() {
+                if previous <= elapsed && elapsed < end {
+                    active = Some((i, (elapsed - previous) as f32 / (end - previous) as f32));
+                }
+                previous = end;
+            }
+            if let Some((i, t)) = active.filter(|_| previous == self.dur_ms) {
+                let a = self.segment_start(i);
+                let b = self.waypoints[i];
+                return (
+                    (
+                        a.0 + (b.0 - a.0) * t,
+                        a.1 + (b.1 - a.1) * t,
+                        a.2 + (b.2 - a.2) * t,
+                    ),
+                    i,
+                );
+            }
+        }
+        movement_path::sample(start, &self.waypoints, fraction)
+    }
+
+    fn segment_start(&self, i: usize) -> (f32, f32, f32) {
+        if i == 0 {
+            (self.start.x, self.start.y, self.start.z)
+        } else {
+            self.waypoints[i - 1]
+        }
+    }
+
     fn rendered_at(&self, now_micros: u64) -> (Point, bool) {
         let t = spline_t(now_micros, self.started_micros, self.dur_ms);
         if !self.waypoints.is_empty() {
-            let (at, _) = lyracore_shared::movement_path::sample(
-                (self.start.x, self.start.y, self.start.z),
-                &self.waypoints,
-                t,
-            );
+            let (at, _) = self.sample_path(now_micros);
             return (
                 Point {
                     x: at.0,
@@ -100,39 +143,29 @@ impl LegInFlight {
     }
 
     /// The client follows the direction of travel until a final facing takes effect at landing.
-    fn drawn_heading(&self, at: Point, now_micros: u64) -> Option<f32> {
-        if let Some(angle) = self.final_facing.filter(|_| self.rendered_at(now_micros).1) {
+    fn drawn_heading(&self, now_micros: u64) -> Option<f32> {
+        if let Some(angle) = self
+            .final_facing
+            .filter(|_| spline_t(now_micros, self.started_micros, self.dur_ms) >= 1.0)
+        {
             return Some(angle);
         }
-        self.travel_heading(at, now_micros)
+        self.travel_heading(now_micros)
     }
 
-    fn travel_heading(&self, at: Point, now_micros: u64) -> Option<f32> {
-        if self.waypoints.is_empty() {
-            let (dx, dy) = (self.dest.x - self.start.x, self.dest.y - self.start.y);
-            return (dx != 0.0 || dy != 0.0).then(|| dy.atan2(dx));
-        }
-        let (_, landed) = self.rendered_at(now_micros);
-        if !landed {
-            return self.heading_on_path(at, now_micros);
-        }
-        let (&last, before) = self.waypoints.split_last()?;
-        let from = before
-            .last()
-            .copied()
-            .unwrap_or((self.start.x, self.start.y, self.start.z));
-        (from != last).then(|| (last.1 - from.1).atan2(last.0 - from.0))
-    }
-
-    fn heading_on_path(&self, at: Point, now_micros: u64) -> Option<f32> {
-        let (_, next) = lyracore_shared::movement_path::sample(
-            (self.start.x, self.start.y, self.start.z),
-            &self.waypoints,
-            spline_t(now_micros, self.started_micros, self.dur_ms),
-        );
-        self.waypoints
-            .get(next)
-            .map(|p| (p.1 - at.y).atan2(p.0 - at.x))
+    fn travel_heading(&self, now_micros: u64) -> Option<f32> {
+        // SplineBase::EvaluateDerivativeLinear uses the two vertices. Subtracting
+        // the rounded world position instead loses precision near the next node.
+        let (dx, dy) = if self.waypoints.is_empty() {
+            (self.dest.x - self.start.x, self.dest.y - self.start.y)
+        } else {
+            let (_, next) = self.sample_path(now_micros);
+            let i = next.min(self.waypoints.len() - 1);
+            let a = self.segment_start(i);
+            let b = self.waypoints[i];
+            (b.0 - a.0, b.1 - a.1)
+        };
+        (dx != 0.0 || dy != 0.0).then(|| dy.atan2(dx))
     }
 }
 
@@ -155,17 +188,8 @@ impl LegInFlight {
         clear: impl Fn((f32, f32, f32), (f32, f32, f32)) -> bool,
     ) -> Option<Point> {
         let since_micros = now_micros.saturating_sub(OBSTRUCTION_LOOKBACK_MICROS);
-        let start = (self.start.x, self.start.y, self.start.z);
-        let (mut from, first) = lyracore_shared::movement_path::sample(
-            start,
-            &self.waypoints,
-            spline_t(since_micros, self.started_micros, self.dur_ms),
-        );
-        let (at, last) = lyracore_shared::movement_path::sample(
-            start,
-            &self.waypoints,
-            spline_t(now_micros, self.started_micros, self.dur_ms),
-        );
+        let (mut from, first) = self.sample_path(since_micros);
+        let (at, last) = self.sample_path(now_micros);
         for to in self.waypoints[first.min(last)..last]
             .iter()
             .copied()
@@ -194,7 +218,7 @@ pub(crate) fn stop_on_leg(w: &impl MotionSink, leg: &LegInFlight, now_micros: u6
     }
     finite_point(at.x, at.y, at.z).then(|| Stop {
         at,
-        heading: leg.drawn_heading(at, now_micros),
+        heading: leg.drawn_heading(now_micros),
     })
 }
 
@@ -2652,10 +2676,10 @@ fn follow_formation<W: IdleSink + MotionSink>(
     // DEFAULT_VISIBILITY_DISTANCE measures center to center, including height.
     let (at, _) = leader.rendered_at(tick.now_micros);
     if dist_sq(c.at, at) >= 100.0 * 100.0 {
-        w.teleport_facing(c.guid, at, leader.drawn_heading(at, tick.now_micros));
+        w.teleport_facing(c.guid, at, leader.drawn_heading(tick.now_micros));
         return;
     }
-    let Some(heading) = leader.travel_heading(leader.dest, end) else {
+    let Some(heading) = leader.travel_heading(end) else {
         return;
     };
     let dest = formation_slot(leader.dest, heading, slot.distance, slot.angle);
@@ -3130,12 +3154,32 @@ mod drawn_heading_tests {
     }
 
     #[test]
+    fn walk_pose_uses_segment_deadlines_and_the_unrounded_tangent() {
+        let z = 480.62598;
+        let mut leg = path_leg(vec![(-4825.371, 1485.2987, z), (-4825.7563, 1487.3391, z)]);
+        leg.start = Point {
+            x: -4825.0,
+            y: 1483.3334,
+            z,
+        };
+        leg.dur_ms = 1631;
+        leg.dest = Point {
+            x: -4825.7563,
+            y: 1487.3391,
+            z,
+        };
+        let (at, landed) = leg.rendered_at(301_000);
+        assert!(!landed);
+        assert_eq!((at.x, at.y, at.z), (-4825.1396, 1484.0719, z));
+        assert!((leg.drawn_heading(301_000).unwrap() - 1.757419).abs() < 0.000001);
+    }
+
+    #[test]
     fn a_landed_path_faces_along_its_last_segment() {
         // East to (10, 0), then north to (10, 10): the client ends facing north.
         let leg = path_leg(vec![(10.0, 0.0, 0.0), (10.0, 10.0, 0.0)]);
-        let (at, _) = leg.rendered_at(2_000_000);
         let heading = leg
-            .drawn_heading(at, 2_000_000)
+            .drawn_heading(2_000_000)
             .expect("a landed path has a heading");
         assert!(
             (heading - std::f32::consts::FRAC_PI_2).abs() < 1e-5,
@@ -3146,9 +3190,8 @@ mod drawn_heading_tests {
     #[test]
     fn a_path_in_flight_faces_its_next_point() {
         let leg = path_leg(vec![(10.0, 0.0, 0.0), (10.0, 10.0, 0.0)]);
-        let (at, _) = leg.rendered_at(250_000);
         let heading = leg
-            .drawn_heading(at, 250_000)
+            .drawn_heading(250_000)
             .expect("a path in flight has a heading");
         assert!(heading.abs() < 1e-5, "east toward (10, 0): {heading}");
     }
