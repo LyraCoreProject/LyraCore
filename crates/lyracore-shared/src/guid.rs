@@ -4,6 +4,7 @@ pub const MO_TRANSPORT: u64 = 0x1FC0;
 pub const DYNAMIC_OBJECT: u64 = 0xF100;
 pub const CORPSE: u64 = 0xF101;
 pub const GAMEOBJECT: u64 = 0xF110;
+pub const ELEVATOR: u64 = 0xF120;
 pub const UNIT: u64 = 0xF130;
 pub const PET: u64 = 0xF140;
 

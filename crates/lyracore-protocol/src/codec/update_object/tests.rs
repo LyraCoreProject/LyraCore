@@ -1209,3 +1209,17 @@ fn a_melee_create_appends_the_packed_victim_after_the_all_word() {
     create.movement.write(&mut stopped);
     assert_eq!(stopped, idle);
 }
+
+#[test]
+fn transport_removals_share_one_block_with_the_transport_header() {
+    let guids = [0xf120_0254_2600_02dc, 0x1fc0_0000_0000_0001];
+    let packet = super::UpdateObject::new()
+        .remove_transports(&guids)
+        .packet();
+    assert_eq!(&packet.body[..10], &[1, 0, 0, 0, 1, 4, 2, 0, 0, 0]);
+    let ordinary = super::UpdateObject::new()
+        .out_of_range_guids(&guids)
+        .packet();
+    assert_eq!(ordinary.body[4], 0);
+    assert_eq!(&ordinary.body[5..], &packet.body[5..]);
+}
