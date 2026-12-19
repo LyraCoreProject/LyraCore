@@ -138,6 +138,20 @@ pub(super) fn effect_points(
     scaled_effect(ctx, caster, hdr, e, value as f32) as i32
 }
 
+// SpellCaster.cpp:1195–1225 keeps fractional points through SPELLMOD_ALL_EFFECTS.
+pub(super) fn scripted_heal_value(
+    ctx: &ReducerContext,
+    caster: u64,
+    hdr: &Spell,
+    effect: &SpellEffect,
+    points: f32,
+) -> f32 {
+    let modified = owner_for_modifiers(ctx, caster, hdr).map_or(points, |owner| {
+        modified_float(points, spell_mod(ctx, owner, 8, hdr))
+    });
+    scaled_effect(ctx, caster, hdr, effect, modified)
+}
+
 pub(super) fn scaled_effect(
     ctx: &ReducerContext,
     caster: u64,

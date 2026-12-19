@@ -2573,12 +2573,33 @@ fn run_spell_effects(
                 }
                 let alive = is_alive(ctx, t);
                 let points = crate::combo::effect_points(ctx, hdr, e, caster_guid, t, points);
-                let points =
-                    crate::spell::spell_modifier::effect_points(ctx, caster_guid, hdr, e, points);
-                let points = if multiplier == 1.0 {
-                    points
+                let points = if e.kind == crate::spell::E_HEAL
+                    && crate::spell::bonuses::scripted_heal_child(hdr).is_some()
+                {
+                    // EffectScriptEffect rounds the parent once before casting 19993.
+                    // effect_amount already included the whole part of the level bonus.
+                    let growth = e.per_level * hdr.effect_level_delta(level as u32) as f32;
+                    let value = crate::spell::spell_modifier::scripted_heal_value(
+                        ctx,
+                        caster_guid,
+                        hdr,
+                        e,
+                        points as f32 + growth.fract(),
+                    );
+                    crate::spell::bonuses::round_damage(ctx, t, value * multiplier)
                 } else {
-                    (points as f32 * multiplier) as i32
+                    let points = crate::spell::spell_modifier::effect_points(
+                        ctx,
+                        caster_guid,
+                        hdr,
+                        e,
+                        points,
+                    );
+                    if multiplier == 1.0 {
+                        points
+                    } else {
+                        (points as f32 * multiplier) as i32
+                    }
                 };
                 multiplier *= step;
                 // Damage is rolled and combined at launch. Other deferred effects
