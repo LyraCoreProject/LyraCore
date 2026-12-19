@@ -50,7 +50,7 @@ pub(crate) fn can_gather(learned: u32, required: u32) -> Result<(), String> {
     Ok(())
 }
 
-#[table(accessor = game_gameobject_template, public)]
+#[table(accessor = game_gameobject_template, public, index(accessor = by_type, btree(columns = [type_id])))]
 pub struct GameObjectTemplate {
     #[primary_key]
     pub entry: u32,

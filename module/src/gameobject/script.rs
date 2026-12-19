@@ -126,7 +126,29 @@ pub(crate) fn reserve_client_id(
     Some(client_id)
 }
 
+pub(crate) fn is_elevator(ctx: &ReducerContext, entry: u32) -> bool {
+    ctx.db
+        .game_gameobject_template()
+        .entry()
+        .find(entry)
+        .is_some_and(|t| t.type_id == go_type::ELEVATOR)
+}
+
 pub(crate) fn client_id(ctx: &ReducerContext, object: &GameObject) -> u64 {
+    client_id_for_type(ctx, object, is_elevator(ctx, object.template_entry))
+}
+
+pub(crate) fn client_id_for_type(ctx: &ReducerContext, object: &GameObject, elevator: bool) -> u64 {
+    use lyracore_shared::guid;
+    let id = ordinary_client_id(ctx, object);
+    if elevator {
+        guid::compose(guid::ELEVATOR, guid::low(id))
+    } else {
+        id
+    }
+}
+
+fn ordinary_client_id(ctx: &ReducerContext, object: &GameObject) -> u64 {
     let counter = lyracore_shared::guid::low(object.guid);
     if counter < FIRST_TEMP && object.template_entry <= 0xff_ffff {
         packed(object.template_entry, counter)
@@ -143,7 +165,9 @@ pub(crate) fn client_id(ctx: &ReducerContext, object: &GameObject) -> u64 {
 
 // Validate the whole packed value before translating a client-supplied counter.
 pub(crate) fn server_id(ctx: &ReducerContext, guid: u64) -> u64 {
-    if !is_gameobject_guid(guid) {
+    use lyracore_shared::guid as ids;
+    let elevator = ids::high(guid) == ids::ELEVATOR;
+    if !is_gameobject_guid(guid) && !elevator {
         return guid;
     }
     let counter = guid & 0xff_ffff;
@@ -158,8 +182,23 @@ pub(crate) fn server_id(ctx: &ReducerContext, guid: u64) -> u64 {
         {
             return spawn;
         }
-    } else if let Some(row) = ctx.db.game_script_object_client().client_id().find(guid) {
-        return row.go_guid;
+    } else {
+        let key = gameobject_guid(ids::low(guid));
+        let server = ctx
+            .db
+            .game_script_object_client()
+            .client_id()
+            .find(key)
+            .map_or(key, |r| r.go_guid);
+        if ctx
+            .db
+            .game_gameobject()
+            .guid()
+            .find(server)
+            .is_some_and(|go| client_id(ctx, &go) == guid)
+        {
+            return server;
+        }
     }
     guid
 }

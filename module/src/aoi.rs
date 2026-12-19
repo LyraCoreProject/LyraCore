@@ -37,6 +37,8 @@ pub struct AoiGrant {
     /// The last GO_DYNFLAG_LO_ACTIVATE sent for a chest in this viewer's sight.
     #[default(None::<bool>)]
     pub chest_active: Option<bool>,
+    #[default(false)]
+    pub elevator: bool,
 }
 
 /// Sparse diagnostic state, one warning per subject until it leaves the world.
@@ -804,7 +806,11 @@ pub(crate) fn entity_changed(
                         || o.is_flying() != entity.is_flying()
                 })
             {
-                refresh_viewer(ctx, &viewer);
+                refresh_viewer_scope(
+                    ctx,
+                    &viewer,
+                    (previous.map_id, previous.instance_id) != (viewer.map_id, viewer.instance_id),
+                );
             }
         } else {
             viewers.guid().delete(entity.guid);
@@ -856,7 +862,7 @@ pub(crate) fn enter_viewer(ctx: &ReducerContext, guid: u64) -> Result<(), String
     } else {
         viewers.insert(viewer.clone());
     }
-    refresh_viewer(ctx, &viewer);
+    refresh_viewer_scope(ctx, &viewer, true);
     Ok(())
 }
 
@@ -923,6 +929,13 @@ fn map_visibility(map: u32) -> f32 {
 pub(crate) fn gameobject_changed(ctx: &ReducerContext, object: &GameObject, newly_added: bool) {
     if ctx.db.game_aoi_viewer().count() == 0 {
         return;
+    }
+    if crate::gameobject::script::is_elevator(ctx, object.template_entry) {
+        let wanted = map_viewers(ctx, object.map_id, object.instance_id)
+            .filter(|v| sees_object(ctx, v.guid, object))
+            .map(|v| v.guid)
+            .collect();
+        return replace_subject(ctx, GAME_OBJECT, object.guid, wanted, newly_added);
     }
     let distance = sight(ctx, object).map_or(0., |s| s.distance_yd);
     let span = sight_span(object.map_id).max((distance / GRID_CELL_SIZE).ceil() as i32 + 1);
@@ -1111,6 +1124,10 @@ pub(crate) fn leg_crosses_sight(ctx: &ReducerContext, entity: &WorldEntity) -> b
 }
 
 fn refresh_viewer(ctx: &ReducerContext, viewer: &AoiViewer) {
+    refresh_viewer_scope(ctx, viewer, false);
+}
+
+fn refresh_viewer_scope(ctx: &ReducerContext, viewer: &AoiViewer, entering: bool) {
     let Some(view) = Sight::new(ctx, viewer) else {
         return;
     };
@@ -1197,6 +1214,33 @@ fn refresh_viewer(ctx: &ReducerContext, viewer: &AoiViewer) {
                 wanted.insert((GAME_OBJECT, object.guid));
             }
         }
+    }
+    // Map::SendInitTransports includes elevators across the entire map copy.
+    // Only enumerate templates on entry. Spawn/despawn updates maintain the grants.
+    if entering {
+        use crate::gameobject::game_gameobject_template;
+        for template in ctx
+            .db
+            .game_gameobject_template()
+            .by_type()
+            .filter(lyracore_shared::constants::go_type::ELEVATOR)
+        {
+            for object in ctx.db.game_gameobject().by_template_scope().filter((
+                template.entry,
+                viewer.map_id,
+                viewer.instance_id,
+            )) {
+                if sees_object(ctx, viewer.guid, &object) {
+                    wanted.insert((GAME_OBJECT, object.guid));
+                }
+            }
+        }
+    } else {
+        wanted.extend(
+            existing
+                .iter()
+                .filter_map(|(&subject, grant)| grant.elevator.then_some(subject)),
+        );
     }
     for transport in crate::transport::visible_on(ctx, viewer.map_id, viewer.instance_id) {
         wanted.insert((TRANSPORT, transport));
@@ -1303,6 +1347,13 @@ fn grant(ctx: &ReducerContext, viewer_guid: u64, layer: u8, entity_guid: u64, ne
         layer,
         entity_guid,
         chest_active: None,
+        elevator: layer == GAME_OBJECT
+            && ctx
+                .db
+                .game_gameobject()
+                .guid()
+                .find(entity_guid)
+                .is_some_and(|go| crate::gameobject::script::is_elevator(ctx, go.template_entry)),
     });
     crate::native::visibility::grant_added(ctx, &grant, newly_added)
 }
