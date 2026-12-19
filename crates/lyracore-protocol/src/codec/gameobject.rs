@@ -133,9 +133,6 @@ pub struct TransportView {
     pub display_id: u32,
     pub size: f32,
     pub flags: u32,
-    pub x: f32,
-    pub y: f32,
-    pub z: f32,
     pub orientation: f32,
     pub path_progress_ms: u32,
 }
@@ -155,22 +152,18 @@ pub fn build_transport_create_object(transport: &TransportView) -> ObjectCreate 
         .set_u32(idx::GAMEOBJECT_STATE, GO_STATE_READY)
         .set_u32(idx::GAMEOBJECT_TYPE_ID, GAMEOBJECT_TYPE_MO_TRANSPORT)
         .set_u32(idx::GAMEOBJECT_ANIMPROGRESS, 100);
-    set_gameobject_pose(
-        &mut fields,
-        transport.x,
-        transport.y,
-        transport.z,
-        transport.orientation,
-    );
+    // GameObject.h:234-237. Ships use the taxi path origin, with the
+    // current heading only in movement. ShipTransport::Create never sets
+    // the stationary position or facing value fields.
     ObjectCreate::new(
         transport.guid,
         ObjectKind::GameObject,
         CreateFreshness::New,
         CreateMovement::Position {
             position: Vector3d {
-                x: transport.x,
-                y: transport.y,
-                z: transport.z,
+                x: 0.0,
+                y: 0.0,
+                z: 0.0,
             },
             orientation: transport.orientation,
             transport_progress_ms: Some(transport.path_progress_ms),
@@ -611,9 +604,6 @@ mod tests {
             display_id: 3015,
             size: 1.0,
             flags: 40,
-            x: 8533.7,
-            y: 1025.1,
-            z: 0.0,
             orientation: 2.0,
             path_progress_ms: 123_456,
         };
@@ -630,11 +620,35 @@ mod tests {
         let movement = 6 + 6 + 1;
         assert_eq!(packet.body[movement - 1], 5, "GameObject object type");
         assert_eq!(packet.body[movement], 0x02 | 0x10 | 0x40);
+        assert_eq!(&packet.body[movement + 1..movement + 13], &[0; 12]);
+        assert_eq!(
+            &packet.body[movement + 13..movement + 17],
+            &2.0_f32.to_le_bytes()
+        );
+        for field in idx::GAMEOBJECT_POS_X..=idx::GAMEOBJECT_FACING {
+            assert_eq!(create.field(field), None);
+        }
         let progress = movement + 1 + 16 + 4;
         assert_eq!(
             u32::from_le_bytes(packet.body[progress..progress + 4].try_into().unwrap()),
             123_456
         );
+        let later = build_transport_create_object(&TransportView {
+            orientation: 1.5,
+            path_progress_ms: 124_456,
+            ..transport
+        })
+        .packet();
+        assert_eq!(&later.body[..movement + 13], &packet.body[..movement + 13]);
+        assert_eq!(
+            &later.body[movement + 13..movement + 17],
+            &1.5_f32.to_le_bytes()
+        );
+        assert_eq!(
+            &later.body[progress..progress + 4],
+            &124_456_u32.to_le_bytes()
+        );
+        assert_eq!(&later.body[progress + 4..], &packet.body[progress + 4..]);
     }
 
     #[test]
