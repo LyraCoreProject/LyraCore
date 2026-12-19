@@ -325,14 +325,18 @@ pub fn build_swing_time_values(
     main_hand_ms: Option<u32>,
     off_hand_ms: Option<u32>,
 ) -> (u16, Vec<u8>) {
-    values(guid, |fields| {
-        if let Some(delay) = main_hand_ms {
-            fields.set_u32(idx::UNIT_BASEATTACKTIME, delay);
-        }
-        if let Some(delay) = off_hand_ms {
-            fields.set_u32(idx::UNIT_OFFHANDATTACKTIME, delay);
-        }
-    })
+    build_values_update_raw(guid, &swing_time_fields(main_hand_ms, off_hand_ms))
+}
+
+pub fn swing_time_fields(main_hand_ms: Option<u32>, off_hand_ms: Option<u32>) -> UpdateMaskValues {
+    let mut fields = UpdateMaskValues::new();
+    if let Some(delay) = main_hand_ms {
+        fields.set_u32(idx::UNIT_BASEATTACKTIME, delay);
+    }
+    if let Some(delay) = off_hand_ms {
+        fields.set_u32(idx::UNIT_OFFHANDATTACKTIME, delay);
+    }
+    fields
 }
 
 pub fn build_target_values(guid: u64, target: u64) -> (u16, Vec<u8>) {
