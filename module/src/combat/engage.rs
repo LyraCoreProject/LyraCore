@@ -1144,6 +1144,8 @@ impl MeleeAttack {
         row.swing_check_ms = 0;
         if !lyracore_shared::guid::is_unit(row.attacker_guid) {
             release_spell_victim(ctx, row.attacker_guid, Some(row.target_guid));
+        } else if row.ranged_spell_id == 0 {
+            super::swing_clock::take_creature_reset(ctx, &mut row);
         }
         let row = ctx.db.game_melee_attack().insert(row);
         crate::creatures::pet_spell::victim_taken(ctx, row.attacker_guid);
@@ -1174,6 +1176,35 @@ impl MeleeAttack {
         let row = table.attacker_guid().update(row);
         crate::native::combat::engagement_changed(ctx, old.as_ref(), Some(&row));
         row
+    }
+
+    // The swing pass has already read this row after all attack callbacks.
+    // Moving its check changes no swing inputs or client-visible state.
+    pub(super) fn schedule_check(mut self, ctx: &ReducerContext, due: u64) {
+        if self.swing_check_ms != due {
+            self.swing_check_ms = due;
+            ctx.db.game_melee_attack().attacker_guid().update(self);
+        }
+    }
+
+    // A sample changes neither the stance nor either hand. Check the current
+    // victim once in case a chase callback switched targets or ended combat.
+    pub(crate) fn remember_chase(
+        ctx: &ReducerContext,
+        guid: u64,
+        victim: u64,
+        sample: Option<ChaseSample>,
+    ) -> bool {
+        let table = ctx.db.game_melee_attack();
+        let Some(mut row) = table.attacker_guid().find(guid) else {
+            return false;
+        };
+        if row.target_guid != victim || row.chase_sample == sample {
+            return false;
+        }
+        row.chase_sample = sample;
+        table.attacker_guid().update(row);
+        true
     }
 
     fn swing_inputs_differ(&self, other: &Self) -> bool {

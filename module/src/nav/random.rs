@@ -26,6 +26,30 @@ pub(crate) fn ground_point(
     ])
 }
 
+/// RandomMovementGenerator uses the same point path as MoveSplineInit::MoveTo.
+/// None means there is no polygon mesh. An empty mapped path must not fall
+/// back to a straight walk when FindWalkPoly or the route search fails.
+pub(crate) fn mapped_wander(
+    ctx: &ReducerContext,
+    map: u32,
+    instance: u64,
+    from: Point,
+    center: Point,
+    radius: f32,
+) -> Option<Vec<(f32, f32, f32)>> {
+    let mesh = local_mesh(ctx, map, center, radius)?;
+    let to = if radius < 0.1 {
+        center
+    } else {
+        let distance = radius * ctx.random::<f32>();
+        let Some(to) = sample(&mesh, center, radius, distance, &mut || ctx.random::<f32>()) else {
+            return Some(Vec::new());
+        };
+        to
+    };
+    Some(scripted_path(ctx, map, instance, from.into(), to.into()).points)
+}
+
 fn local_mesh(ctx: &ReducerContext, map: u32, center: Point, radius: f32) -> Option<Mesh> {
     if let Some(generation) =
         geometry_generation::active(ctx, GeometryKind::Navigation, map).filter(|_| nav_enabled(ctx))

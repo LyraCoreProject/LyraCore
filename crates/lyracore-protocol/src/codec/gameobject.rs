@@ -204,7 +204,12 @@ pub fn gameobject_state_fields(
     active: bool,
 ) -> UpdateMaskValues {
     let mut fields = UpdateMaskValues::new();
-    if previous.flags != go.flags {
+    // SwitchDoorOrButton changes IN_USE alongside the pose. Both snapshots
+    // read the same live activation row when an update is deferred.
+    use lyracore_shared::constants::go_type::{BUTTON, DOOR};
+    if previous.flags != go.flags
+        || (previous.state != go.state && matches!(go.type_id, BUTTON | DOOR))
+    {
         fields.set_u32(idx::GAMEOBJECT_FLAGS, go.flags);
     }
     if previous.state != go.state {
@@ -351,6 +356,31 @@ mod tests {
     use crate::codec::test_fixtures::{sent, sent_raw};
     use crate::codec::values::write_packed_guid_u64;
     use std::f32::consts::FRAC_1_SQRT_2;
+
+    #[test]
+    fn deferred_switches_include_in_use_even_when_both_views_read_the_new_flags() {
+        use lyracore_shared::constants::go_type::{BUTTON, CHEST, DOOR};
+        for (state, flags) in [(0, 33), (1, 32)] {
+            for type_id in [BUTTON, DOOR, CHEST] {
+                let go = GameObjectView {
+                    type_id,
+                    state,
+                    flags,
+                    ..Default::default()
+                };
+                let old = GameObjectView {
+                    state: 1 - state,
+                    ..go.clone()
+                };
+                let fields = gameobject_state_fields(&old, &go, false);
+                assert_eq!(
+                    fields.get(idx::GAMEOBJECT_FLAGS),
+                    (type_id != CHEST).then_some(flags)
+                );
+                assert_eq!(fields.get(idx::GAMEOBJECT_STATE), Some(u32::from(state)));
+            }
+        }
+    }
 
     #[test]
     fn gate_changes_preserve_template_flags_and_send_only_the_activation_fields() {

@@ -1579,6 +1579,47 @@ impl IdleSink for CtxWorld<'_> {
             e.update(self.ctx);
         }
     }
+    fn ground_wander_path(&self, c: &IdleCreature, home: Home) -> Option<Vec<(f32, f32, f32)>> {
+        use crate::creatures::habitat;
+        if !crate::nav::nav_enabled(self.ctx) {
+            return None;
+        }
+        let unit = crate::pass::unit(self.ctx, c.guid)?;
+        const USE_SWIM_ANIMATION: u32 = 0x8000;
+        if unit.movement_flags & lyracore_shared::movement_flags::ON_TRANSPORT != 0 {
+            return None;
+        }
+        // WorldObject::GetRandomPoint takes the swimming branch only in water.
+        if unit.unit_flags & USE_SWIM_ANIMATION != 0
+            && crate::terrain::swimmable_at(
+                self.ctx,
+                unit.map_id,
+                home.at.x,
+                home.at.y,
+                Some(home.at.z),
+            ) == Some(true)
+        {
+            return None;
+        }
+        let mut points = crate::nav::mapped_wander(
+            self.ctx,
+            unit.map_id,
+            unit.instance_id,
+            [c.at.x, c.at.y, c.at.z],
+            [home.at.x, home.at.y, home.at.z],
+            home.wander_yd,
+        )?;
+        if !points.is_empty() {
+            let mask = habitat::of(self.ctx, &unit);
+            if !points
+                .iter()
+                .all(|&(x, y, z)| habitat::accessible(self.ctx, unit.map_id, mask, x, y, Some(z)))
+            {
+                points.clear();
+            }
+        }
+        Some(points)
+    }
     fn wander_between_senses(&self, guid: u64) -> bool {
         use crate::aoi::{game_aoi_grant, WORLD_ENTITY};
         use crate::creatures::patrol::game_creature_patrol;
@@ -3747,14 +3788,7 @@ impl PursuitSink for CtxWorld<'_> {
         (peers, count)
     }
     fn remember_chase(&mut self, c: &Pursuit, sample: Option<crate::combat::engage::ChaseSample>) {
-        let key = self.ctx.db.game_melee_attack();
-        if let Some(mut row) = key
-            .attacker_guid()
-            .find(c.guid)
-            .filter(|row| row.target_guid == c.victim && row.chase_sample != sample)
-        {
-            row.chase_sample = sample;
-            crate::MeleeAttack::update(self.ctx, row);
+        if MeleeAttack::remember_chase(self.ctx, c.guid, c.victim, sample) {
             self.combat_rows.forget();
         }
     }

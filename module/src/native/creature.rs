@@ -366,6 +366,29 @@ mod tests {
         }
     }
 
+    #[test]
+    fn create_preserves_off_grid_and_close_vertices_on_a_partly_travelled_leg() {
+        let mut row = curved_leg();
+        let points = &mut row.path.as_mut().unwrap().points;
+        points[0].x = 1.137;
+        points.insert(
+            1,
+            CreaturePathPoint {
+                x: 2.991,
+                y: 3.987,
+                z: 0.062,
+            },
+        );
+        let spline = create_spline(&row, 2_225_000).unwrap();
+        assert_eq!((spline.time_passed_ms, spline.duration_ms), (1225, 7000));
+        assert_eq!(spline.nodes.len(), 6);
+        assert_eq!(spline.nodes[2].x, 1.137);
+        assert_eq!(
+            (spline.nodes[3].x, spline.nodes[3].y, spline.nodes[3].z),
+            (2.991, 3.987, 0.062)
+        );
+    }
+
     fn word(body: &[u8], offset: usize) -> u32 {
         u32::from_le_bytes(body[offset..offset + 4].try_into().unwrap())
     }
@@ -424,6 +447,27 @@ mod tests {
         assert_eq!(point(&packet.body, 31), [3.0, 4.0, 0.0]);
         assert_eq!(word(&packet.body, 43), 16 << 11);
         assert_eq!(packet.body.len(), 47);
+    }
+
+    #[test]
+    fn a_wander_packs_only_the_move_and_keeps_the_full_corner_for_late_viewers() {
+        let mut row = curved_leg();
+        row.run = false;
+        row.dur_ms = 2924;
+        row.path.as_mut().unwrap().points[0] = CreaturePathPoint {
+            x: 2.969,
+            y: -0.035,
+            z: 1.034,
+        };
+        let body = packet(&row).unwrap().body;
+        assert_eq!(word(&body, 19), 0);
+        assert_eq!((word(&body, 23), word(&body, 27)), (2924, 2));
+        assert_eq!(point(&body, 31), [3., 4., 0.]);
+        assert_eq!(word(&body, 43), (16 << 11) | (1020 << 22));
+        let spline = create_spline(&row, 2_500_000).unwrap();
+        assert_eq!((spline.time_passed_ms, spline.duration_ms), (1500, 2924));
+        let corner = spline.nodes[2];
+        assert_eq!([corner.x, corner.y, corner.z], [2.969, -0.035, 1.034]);
     }
 
     #[test]

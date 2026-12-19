@@ -112,15 +112,10 @@ impl Course {
 /// mover is a creature that replaces a leg in flight and only its pose and move time change, in its
 /// stored cell.
 pub(crate) fn start(ctx: &ReducerContext, mut mover: WorldEntity, course: Course) {
-    let now_micros = crate::time::now_micros(ctx);
+    let previous = ctx.db.game_creature_spline().guid().find(mover.guid);
     let replans = !mover.is_player()
-        && ctx
-            .db
-            .game_creature_spline()
-            .guid()
-            .find(mover.guid)
-            .is_some_and(|leg| crate::world::leg_in_flight(&mover, Some(&leg), now_micros));
-    if !begin(ctx, &mut mover, course) {
+        && crate::world::leg_in_flight(&mover, previous.as_ref(), crate::time::now_micros(ctx));
+    if !begin_over(ctx, &mut mover, course, previous) {
         return;
     }
     let unchanged = replans
@@ -152,6 +147,17 @@ fn only_drawn_pose_changed(mut stored: WorldEntity, moved: &WorldEntity) -> bool
 /// the caller writes the mover. A course with a non-finite destination is refused: false, and the
 /// mover is unchanged.
 pub(crate) fn begin(ctx: &ReducerContext, mover: &mut WorldEntity, course: Course) -> bool {
+    let previous = ctx.db.game_creature_spline().guid().find(mover.guid);
+    begin_over(ctx, mover, course, previous)
+}
+
+// One snapshot gives the rendered origin, next spline id and insert/update decision.
+fn begin_over(
+    ctx: &ReducerContext,
+    mover: &mut WorldEntity,
+    course: Course,
+    previous: Option<CreatureSpline>,
+) -> bool {
     let (x, y, z) = course.to;
     if !super::ai::finite_point(x, y, z) {
         spacetimedb::log::error!(
@@ -161,7 +167,10 @@ pub(crate) fn begin(ctx: &ReducerContext, mover: &mut WorldEntity, course: Cours
         );
         return false;
     }
-    place_where_rendered(ctx, mover);
+    let previous_id = previous.as_ref().map(|leg| leg.spline_id);
+    if let Some(leg) = previous {
+        place_on_leg(ctx, mover, leg);
+    }
     let now_ms = crate::time::now_ms_u32(ctx);
     // MoveSplineInit::Launch keeps this gait after the spline finishes.
     if !mover.is_player() {
@@ -183,9 +192,9 @@ pub(crate) fn begin(ctx: &ReducerContext, mover: &mut WorldEntity, course: Cours
         inform_point: course.inform_point,
         scripted_point: course.scripted_point,
         charge_victim: course.charge_victim,
-        ..Origin::of(mover).row(ctx, course.to, course.duration_ms.max(1))
+        ..Origin::of(mover).row(ctx, course.to, course.duration_ms.max(1), previous_id)
     }
-    .replace(ctx);
+    .store(ctx, previous_id.is_some());
     // A normal spline leaves the client facing along the leg.
     if facing_point != (mover.x, mover.y) {
         mover.orientation = (facing_point.1 - mover.y).atan2(facing_point.0 - mover.x);
@@ -197,6 +206,49 @@ pub(crate) fn begin(ctx: &ReducerContext, mover: &mut WorldEntity, course: Cours
         mover.leg_ends_ms = now_ms.wrapping_add(course.duration_ms);
     }
     true
+}
+
+#[cfg(feature = "conformance_test_fixture")]
+pub(crate) fn stage_raw_path(
+    ctx: &ReducerContext,
+    mut mover: WorldEntity,
+    points: Vec<CreaturePathPoint>,
+    run: bool,
+    dur_ms: u32,
+    elapsed_ms: u32,
+) -> Result<(), String> {
+    if points.len() > lyracore_shared::movement_path::MAX_POINTS
+        || points
+            .iter()
+            .any(|p| !super::ai::finite_point(p.x, p.y, p.z))
+    {
+        return Err("invalid creature spline points".into());
+    }
+    let end = points.last().ok_or("empty creature spline")?;
+    if elapsed_ms >= dur_ms {
+        return Err("expected an active creature spline".into());
+    }
+    let previous = ctx.db.game_creature_spline().guid().find(mover.guid);
+    let mut row = Origin::of(&mover).row(
+        ctx,
+        (end.x, end.y, end.z),
+        dur_ms,
+        previous.as_ref().map(|s| s.spline_id),
+    );
+    row.start_micros = row
+        .start_micros
+        .checked_sub(u64::from(elapsed_ms) * 1000)
+        .ok_or("creature spline predates the realm clock")?;
+    row.path = Some(CreaturePath {
+        points,
+        navigation: crate::nav::inputs(ctx, mover.map_id),
+    });
+    row.run = run;
+    row.store(ctx, previous.is_some());
+    crate::spell::charm::set_walk(&mut mover.movement_flags, !run);
+    mover.leg_ends_ms = crate::time::now_ms_u32(ctx).wrapping_add(dur_ms - elapsed_ms);
+    mover.update(ctx);
+    Ok(())
 }
 
 /// Sends the mover along a Route Path from where the client draws it and writes the mover.
@@ -657,7 +709,15 @@ pub(crate) fn stop_facing(ctx: &ReducerContext, mover: &mut WorldEntity, point: 
 /// Writes a zero-length spline at the mover's stored position, which tells observers where it is.
 pub(crate) fn park(ctx: &ReducerContext, mover: &WorldEntity) {
     let at = (mover.x, mover.y, mover.z);
-    Origin::of(mover).row(ctx, at, 0).replace(ctx);
+    let previous = ctx
+        .db
+        .game_creature_spline()
+        .guid()
+        .find(mover.guid)
+        .map(|s| s.spline_id);
+    Origin::of(mover)
+        .row(ctx, at, 0, previous)
+        .store(ctx, previous.is_some());
 }
 
 /// Replaces a leg the mover has with a zero-length spline at its stored position.
@@ -680,7 +740,7 @@ pub(crate) fn halt_at(
     instance_id: u64,
     at: (f32, f32, f32),
 ) {
-    if ctx.db.game_creature_spline().guid().find(guid).is_some() {
+    if let Some(previous) = ctx.db.game_creature_spline().guid().find(guid) {
         let origin = Origin {
             guid,
             map_id,
@@ -688,7 +748,9 @@ pub(crate) fn halt_at(
             at,
             grid: lyracore_shared::spatial::grid_cell(at.0, at.1),
         };
-        origin.row(ctx, at, 0).replace(ctx);
+        origin
+            .row(ctx, at, 0, Some(previous.spline_id))
+            .store(ctx, true);
     }
 }
 
@@ -702,13 +764,19 @@ pub(crate) fn face(ctx: &ReducerContext, mover: &mut WorldEntity, orientation: f
 
 /// A formation catch-up parks at the new position without sampling the replaced leg.
 pub(crate) fn park_facing(ctx: &ReducerContext, mover: &WorldEntity, orientation: f32) {
+    let previous = ctx
+        .db
+        .game_creature_spline()
+        .guid()
+        .find(mover.guid)
+        .map(|s| s.spline_id);
     CreatureSpline {
         facing: true,
         facing_angle: orientation,
         run: mover.movement_flags & lyracore_shared::movement_flags::WALK_MODE == 0,
-        ..Origin::of(mover).row(ctx, (mover.x, mover.y, mover.z), 0)
+        ..Origin::of(mover).row(ctx, (mover.x, mover.y, mover.z), 0, previous)
     }
-    .replace(ctx);
+    .store(ctx, previous.is_some());
 }
 
 /// Drops the mover's leg row once it no longer moves the mover, so that a position its client
@@ -726,21 +794,26 @@ pub(crate) fn drop_finished(ctx: &ReducerContext, mover: &WorldEntity) {
 }
 
 /// Moves the mover to where the client draws it on its current leg, and stamps its move time when
-/// that leg is still in flight; false when it has no leg row.
+/// that leg is still in flight. Only a travel leg needs a stop packet.
+/// A stored facing, park or halt already stands at the stored position.
 pub(crate) fn place_where_rendered(ctx: &ReducerContext, mover: &mut WorldEntity) -> bool {
     let Some(leg) = ctx.db.game_creature_spline().guid().find(mover.guid) else {
         return false;
     };
-    if crate::world::moving_leg(mover, Some(&leg)).is_some() {
-        let clock = if crate::world::leg_in_flight(mover, Some(&leg), crate::time::now_micros(ctx))
-        {
-            MoveClock::realm(ctx, mover, crate::time::now_ms_u32(ctx))
-        } else {
-            MoveClock::Unchanged
-        };
-        if let Some(stop) = super::cycle::stop_on_stored_leg(ctx, leg) {
-            place_stopped(mover, stop, clock);
-        }
+    place_on_leg(ctx, mover, leg)
+}
+
+fn place_on_leg(ctx: &ReducerContext, mover: &mut WorldEntity, leg: CreatureSpline) -> bool {
+    if crate::world::moving_leg(mover, Some(&leg)).is_none() {
+        return false;
+    }
+    let clock = if crate::world::leg_in_flight(mover, Some(&leg), crate::time::now_micros(ctx)) {
+        MoveClock::realm(ctx, mover, crate::time::now_ms_u32(ctx))
+    } else {
+        MoveClock::Unchanged
+    };
+    if let Some(stop) = super::cycle::stop_on_stored_leg(ctx, leg) {
+        place_stopped(mover, stop, clock);
     }
     true
 }
@@ -778,16 +851,15 @@ impl Origin {
         }
     }
 
-    fn row(&self, ctx: &ReducerContext, to: (f32, f32, f32), dur_ms: u32) -> CreatureSpline {
+    fn row(
+        &self,
+        ctx: &ReducerContext,
+        to: (f32, f32, f32),
+        dur_ms: u32,
+        previous: Option<u32>,
+    ) -> CreatureSpline {
         let now_ms = crate::time::now_ms_u32(ctx);
-        let spline_id = ctx
-            .db
-            .game_creature_spline()
-            .guid()
-            .find(self.guid)
-            .map_or(now_ms, |previous| {
-                next_spline_id(now_ms, previous.spline_id)
-            });
+        let spline_id = previous.map_or(now_ms, |id| next_spline_id(now_ms, id));
         CreatureSpline {
             guid: self.guid,
             start_micros: crate::time::now(ctx).to_micros_since_unix_epoch() as u64,

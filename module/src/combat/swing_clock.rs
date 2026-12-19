@@ -2,7 +2,7 @@ use spacetimedb::{table, ReducerContext, Table};
 
 use crate::{game_melee_attack, game_world_entity, MeleeAttack, WorldEntity};
 
-/// A Character's Swing Clock as its attacks leave it; see `CONTEXT.md` (Swing Clock).
+/// A Character's Swing Clock, or a creature's spell reset before it takes a victim.
 /// Each hand holds the Realm Clock ms it last swung or restarted, 0 for never, and the interval it
 /// then began, 0 for the current one.
 #[table(accessor = game_swing_clock)]
@@ -36,7 +36,7 @@ pub(crate) enum Hand {
 }
 
 impl SwingClock {
-    /// The attacker's carried Swing Clock; a unit other than a Character carries none.
+    /// Active creatures keep both timers on the attack itself.
     pub(crate) fn of(ctx: &ReducerContext, attacker_guid: u64) -> Self {
         let carried = is_character(attacker_guid).then(|| {
             ctx.db
@@ -82,6 +82,22 @@ impl SwingClock {
             Hand::Ranged => (&mut self.ranged_ms, &mut self.ranged_interval_ms),
         };
         (*kept_ms, *kept_interval_ms) = (ms, interval_ms);
+    }
+
+    fn reset_melee(&mut self, now: u64, main: u32, off: Option<u32>) {
+        self.carry(Hand::Main, now, main);
+        if let Some(interval) = off {
+            self.carry(Hand::Off, now, interval);
+        }
+    }
+
+    fn delay_hands(&mut self, now: u64, delay: u32, main: bool, off: bool) {
+        if main {
+            self.carry(Hand::Main, now, delay);
+        }
+        if off {
+            self.carry(Hand::Off, now, delay);
+        }
     }
 
     fn stamps(&self) -> [(u64, u32); 3] {
@@ -205,6 +221,19 @@ pub(crate) fn delay_charge(ctx: &ReducerContext, caster: &WorldEntity, distance:
     }
 }
 
+// A refused first swing must not count as a fired attack for retaliation
+// or combat entry. Keep Character retries on the carried hand clocks.
+pub(super) fn delay_ready_hands(
+    ctx: &ReducerContext,
+    guid: u64,
+    now: u64,
+    delay: u32,
+    main: bool,
+    off: bool,
+) {
+    write(ctx, guid, |clock| clock.delay_hands(now, delay, main, off));
+}
+
 pub(super) fn parry_haste(ctx: &ReducerContext, defender: &WorldEntity) {
     let guid = defender.guid;
     let realm_ms = crate::time::now_ms(ctx);
@@ -285,6 +314,70 @@ pub(crate) fn park(ctx: &ReducerContext, attack: &MeleeAttack) {
             }
         }
     });
+}
+
+/// Spell::cast restarts equipped melee hands at their current hasted intervals.
+/// A player reset must not count as a fired swing for retaliation.
+pub(crate) fn reset_after_cast(ctx: &ReducerContext, guid: u64) {
+    let Some(unit) = ctx
+        .db
+        .game_world_entity()
+        .guid()
+        .find(guid)
+        .filter(|u| !u.dead)
+    else {
+        return;
+    };
+    let now = crate::time::now_ms(ctx);
+    let main = super::folds::effective_swing_time(ctx, &unit);
+    let off = super::swing::usable_offhand(ctx, &unit)
+        .map(|(_, _, delay)| super::folds::melee_swing_interval(ctx, guid, delay));
+    if !unit.is_player() {
+        if let Some(mut attack) = ctx
+            .db
+            .game_melee_attack()
+            .attacker_guid()
+            .find(guid)
+            .filter(|a| a.ranged_spell_id == 0)
+        {
+            let stamp = |interval_ms| HandStamp {
+                last_ms: (now as u32).max(1),
+                interval_ms,
+            };
+            attack.stamp_swing(stamp(main));
+            if let Some(interval) = off {
+                attack.stamp_offhand(stamp(interval));
+            }
+            MeleeAttack::update(ctx, attack);
+            return;
+        }
+    }
+    write(ctx, guid, |clock| clock.reset_melee(now, main, off));
+    MeleeAttack::wake(ctx, guid);
+}
+
+// Consume a pre-combat reset once, keeping the creature swing pass free of clock lookups.
+pub(super) fn take_creature_reset(ctx: &ReducerContext, attack: &mut MeleeAttack) {
+    let clocks = ctx.db.game_swing_clock();
+    let Some(clock) = clocks.character_guid().find(attack.attacker_guid) else {
+        return;
+    };
+    clocks.character_guid().delete(attack.attacker_guid);
+    let now = crate::time::now_ms(ctx);
+    for hand in [Hand::Main, Hand::Off] {
+        let (ms, interval_ms) = clock.carried(hand, now);
+        if ms != 0 && now - ms < u64::from(interval_ms) {
+            let stamp = HandStamp {
+                last_ms: (ms as u32).max(1),
+                interval_ms,
+            };
+            if hand == Hand::Main {
+                attack.stamp_swing(stamp);
+            } else {
+                attack.stamp_offhand(stamp);
+            }
+        }
+    }
 }
 
 /// Restarts `hand`'s swing now at its current interval, as vmangos `Unit::ResetAttackTimer` does,
@@ -373,6 +466,34 @@ pub(super) fn is_character(guid: u64) -> bool {
 #[cfg(test)]
 mod tests {
     use super::{parried_hand, parried_wait, realm_stamp, Hand, HandStamp, SwingClock};
+
+    #[test]
+    fn spell_reset_uses_each_equipped_hands_delay_and_preserves_auto_shot() {
+        let mut clock = SwingClock::none(1);
+        clock.carry(Hand::Ranged, 500, 3000);
+        clock.reset_melee(1000, 2200, Some(1300));
+        clock.reset_melee(1200, 1900, None);
+        assert_eq!(clock.stamps(), [(1200, 1900), (1000, 1300), (500, 3000)]);
+    }
+
+    #[test]
+    fn blocked_hands_keep_the_other_hands_deadline_and_ranged_clock() {
+        for (main, off) in [(true, false), (false, true), (true, true)] {
+            let mut clock = SwingClock::none(1);
+            clock.carry(Hand::Main, 100, 1500);
+            clock.carry(Hand::Off, 200, 1700);
+            clock.carry(Hand::Ranged, 300, 2000);
+            clock.delay_hands(1000, 200, main, off);
+            assert_eq!(
+                clock.stamps(),
+                [
+                    if main { (1000, 200) } else { (100, 1500) },
+                    if off { (1000, 200) } else { (200, 1700) },
+                    (300, 2000),
+                ]
+            );
+        }
+    }
 
     #[test]
     fn a_parry_hastens_only_the_earlier_hand_and_favors_main_on_a_tie() {

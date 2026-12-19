@@ -1406,6 +1406,25 @@ pub fn debug_creature_waypoints(
     Ok(())
 }
 
+// Prelogin only. CREATE carries full vertices, unlike a packed movement packet.
+#[cfg(feature = "conformance_test_fixture")]
+#[reducer]
+pub fn debug_creature_raw_waypoints(
+    ctx: &ReducerContext,
+    guid: u64,
+    points: Vec<crate::creatures::tick::CreaturePathPoint>,
+    run: bool,
+    dur_ms: u32,
+    elapsed_ms: u32,
+) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
+    let mover = crate::helpers::live_entity(ctx, guid)?;
+    if lyracore_shared::guid::high(guid) != lyracore_shared::guid::UNIT || mover.dead {
+        return Err("expected a living creature".into());
+    }
+    crate::creatures::leg::stage_raw_path(ctx, mover, points, run, dur_ms, elapsed_ms)
+}
+
 #[reducer]
 pub fn debug_creature_face(ctx: &ReducerContext, guid: u64, x: f32, y: f32) -> Result<(), String> {
     crate::helpers::require_operator(ctx)?;
