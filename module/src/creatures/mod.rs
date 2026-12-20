@@ -153,7 +153,8 @@ pub(crate) mod viscidus;
 mod wyrmthalak;
 
 pub(crate) use ai::{
-    aggro_radius, combat_active_radius, rout_window_open, wounded_slow_factor, ROUT_SPENT_MS,
+    aggro_radius, combat_active_radius, rout_close_ms, rout_window_open, wounded_slow_factor,
+    ROUT_SPENT_MS,
 };
 pub(crate) use ashenvale_escorts::feero_attacked;
 pub(crate) use assistance::{

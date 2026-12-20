@@ -47,7 +47,8 @@ fn leash_pass(ctx: &ReducerContext) {
             .filter(|row| {
                 super::leash::refresh_under_control(now_ms, row.rout_ends_ms, || {
                     let guid = row.attacker_guid;
-                    crate::spell::is_rooted(ctx, guid)
+                    row.rout_remaining_ms.is_some_and(|ms| ms != 0)
+                        || crate::spell::is_rooted(ctx, guid)
                         || crate::spell::holds_stun_aura(ctx, guid)
                         || crate::spell::is_fleeing_or_confused(ctx, guid)
                 })
@@ -61,6 +62,7 @@ fn leash_pass(ctx: &ReducerContext) {
     let mut evaders: Vec<u64> = Vec::new();
     let mut chasers = Vec::new();
     let mut seeds = Vec::new();
+    let mut routs = Vec::new();
     for atk in melee.iter() {
         // A Character's attack has no leash; its guid says so before any read.
         if super::swing_clock::is_character(atk.attacker_guid)
@@ -82,6 +84,9 @@ fn leash_pass(ctx: &ReducerContext) {
         let Some(target) = crate::pass::unit(ctx, atk.target_guid) else {
             continue;
         };
+        if atk.rout_ends_ms > crate::creatures::ROUT_SPENT_MS {
+            routs.push((atk.attacker_guid, atk.target_guid, atk.rout_ends_ms));
+        }
         // Reuse the leash pass. A stationary victim never schedules a faster
         // update merely because the clock has passed a deadline.
         if atk.chase_sample.is_some_and(|last| {
@@ -117,9 +122,45 @@ fn leash_pass(ctx: &ReducerContext) {
     for creature in evaders {
         evade(ctx, creature);
     }
+    for (guid, victim, deadline) in routs {
+        if let Some(attack) = melee
+            .attacker_guid()
+            .find(guid)
+            .filter(|a| a.target_guid == victim && a.rout_ends_ms == deadline)
+        {
+            update_rout(ctx, attack, now_ms);
+        }
+    }
     if !chasers.is_empty() {
         crate::creatures::cycle::recheck_chases(ctx, now_ms, chasers);
     }
+}
+
+// FleeingMovementGenerator.cpp:200–232. Only active time consumes the
+// timer. An old build could leave an expired deadline on a live attack
+// forever, so only finalize a timer observed running on this build.
+pub(crate) fn update_rout(ctx: &ReducerContext, mut attack: MeleeAttack, now: u32) {
+    let guid = attack.attacker_guid;
+    let paused = attack.rout_remaining_ms.unwrap_or(0);
+    if !attack.routing(now) {
+        super::engage::finish_rout(ctx, attack);
+        return;
+    }
+    if crate::spell::is_self_movement_suppressed(ctx, guid) || crate::spell::feigns_death(ctx, guid)
+    {
+        if paused != 0 {
+            return;
+        }
+        attack.rout_remaining_ms = Some(attack.rout_ends_ms.wrapping_sub(now));
+    } else if paused != 0 {
+        attack.rout_ends_ms = crate::creatures::rout_close_ms(now, paused);
+        attack.rout_remaining_ms = Some(0);
+    } else if attack.rout_remaining_ms.is_none() {
+        attack.rout_remaining_ms = Some(0);
+    } else {
+        return;
+    }
+    MeleeAttack::update(ctx, attack);
 }
 
 pub(crate) fn evade(ctx: &ReducerContext, creature: u64) {
@@ -554,7 +595,8 @@ fn resolve_attack(
     {
         return Some(attacker);
     }
-    if pacified_melee(attacker.unit_flags, atk.ranged_spell_id)
+    if (!attacker.is_player() && atk.routing(now_ms))
+        || pacified_melee(attacker.unit_flags, atk.ranged_spell_id)
         || crate::spell::is_action_blocked(ctx, atk.attacker_guid)
     {
         if ordinary
@@ -564,10 +606,6 @@ fn resolve_attack(
         {
             delay_blocked_hands(ctx, &atk, &attacker, None, realm_ms);
         }
-        return Some(attacker);
-    }
-
-    if !attacker.is_player() && crate::creatures::tick::creature_is_routing(ctx, &attacker) {
         return Some(attacker);
     }
 
@@ -2221,6 +2259,7 @@ mod swing_check_tests {
             ranged_spell_id: 0,
             last_offhand_swing_ms,
             rout_ends_ms: 0,
+            rout_remaining_ms: None,
             rout_resume_ms: 0,
             pursuit_ends_ms: 0,
             leash_x: 0.0,

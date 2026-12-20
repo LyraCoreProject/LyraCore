@@ -2414,7 +2414,16 @@ impl EventAiWorld for DatabaseWorld<'_> {
                     && crate::spell::charm::possessor_of(self.ctx, creature_guid).is_none()
                     && !crate::creatures::distraction::active(self.ctx, creature_guid)
             })
-            .map(|fight| fight.rout_ends_ms)
+            .map(|fight| match fight.rout_remaining_ms {
+                Some(ms) if ms != 0 => {
+                    crate::creatures::rout_close_ms(self.eventai_now_ms() as u32, ms)
+                }
+                // Do not overwrite a due Finalize before the melee pass.
+                Some(0) if !fight.routing(self.eventai_now_ms() as u32) => {
+                    crate::creatures::rout_close_ms(self.eventai_now_ms() as u32, 1)
+                }
+                _ => fight.rout_ends_ms,
+            })
     }
 
     fn eventai_broadcast(&self, id: u32, speaker_guid: u64) -> Option<BroadcastLine> {
@@ -2725,20 +2734,57 @@ impl EventAiWorld for DatabaseWorld<'_> {
     }
 
     fn stamp_eventai_rout(&mut self, creature_guid: u64, ends_ms: u32) {
-        if crate::spell::is_casting_a_spell_movement_ends(self.ctx, creature_guid) {
-            crate::spell::interrupt_cast(self.ctx, creature_guid);
-        }
         let melee = self.ctx.db.game_melee_attack();
-        if let Some(mut fight) = melee.attacker_guid().find(creature_guid) {
-            // A chase already in flight must not consume the timed flee.
-            if !crate::spell::is_self_movement_suppressed(self.ctx, creature_guid) {
-                if let Some(mut actor) = self.ctx.db.game_world_entity().guid().find(creature_guid)
-                {
-                    crate::creatures::leg::stop(self.ctx, &mut actor);
-                    actor.update(self.ctx);
-                }
-            }
+        let Some(old) = melee.attacker_guid().find(creature_guid) else {
+            return;
+        };
+        let now = self.eventai_now_ms() as u32;
+        if !crate::creatures::rout_window_open(now, ends_ms)
+            || crate::pass::unit(self.ctx, creature_guid)
+                .is_none_or(|unit| crate::combat::is_totem(self.ctx, &unit))
+        {
+            return;
+        }
+        // Creature::DoFlee passes the victim as caster. Unit::ModConfuseSpell
+        // interrupts all non-melee slots, not just movement-sensitive casts.
+        if old.target_guid != creature_guid {
+            crate::spell::interrupt_non_melee_spells(self.ctx, creature_guid, 0);
+        }
+        let Some(mut actor) = self
+            .ctx
+            .db
+            .game_world_entity()
+            .guid()
+            .find(creature_guid)
+            .filter(|actor| !actor.dead && actor.health != 0)
+        else {
+            return;
+        };
+        let still_current = |fight: &crate::MeleeAttack| {
+            fight.target_guid == old.target_guid
+                && fight.rout_ends_ms == old.rout_ends_ms
+                && fight.rout_remaining_ms == old.rout_remaining_ms
+        };
+        if !melee
+            .attacker_guid()
+            .find(creature_guid)
+            .is_some_and(|fight| still_current(&fight))
+        {
+            return;
+        }
+        let paused = crate::spell::is_self_movement_suppressed(self.ctx, creature_guid);
+        if !paused {
+            crate::creatures::leg::stop(self.ctx, &mut actor);
+        }
+        actor.target_guid = 0;
+        actor.update(self.ctx);
+        if let Some(mut fight) = melee
+            .attacker_guid()
+            .find(creature_guid)
+            .filter(still_current)
+        {
             fight.rout_ends_ms = ends_ms;
+            fight.rout_remaining_ms = Some(if paused { ends_ms.wrapping_sub(now) } else { 0 });
             fight.rout_resume_ms = 0;
             crate::MeleeAttack::update(self.ctx, fight);
         }

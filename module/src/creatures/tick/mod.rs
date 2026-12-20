@@ -618,26 +618,34 @@ pub(crate) fn creature_is_routing(ctx: &ReducerContext, c: &WorldEntity) -> bool
 }
 
 pub(crate) fn attack_is_routing(ctx: &ReducerContext, row: &crate::MeleeAttack) -> bool {
-    rout_window_open(crate::time::now_ms_u32(ctx), row.rout_ends_ms)
+    row.rout_remaining_ms.unwrap_or(0) == 0
+        && rout_window_open(crate::time::now_ms_u32(ctx), row.rout_ends_ms)
         && !crate::spell::is_self_movement_suppressed(ctx, row.attacker_guid)
         && !crate::spell::prevents_fleeing(ctx, row.attacker_guid)
 }
 
 /// vmangos `Aura::HandlePreventFleeing`: a flee in progress ends for good when the Aura lands.
 pub(crate) fn end_rout_on_landing(ctx: &ReducerContext, effect: &crate::SpellEffect, guid: u64) {
-    if !crate::spell::prevents_fleeing_effect(effect.kind, effect.p1) {
+    let prevent = crate::spell::prevents_fleeing_effect(effect.kind, effect.p1);
+    if prevent {
+        critter::cancel_flight(ctx, guid);
+    } else if effect.kind != crate::spell::A_CONTROL || !lyracore_shared::guid::is_unit(guid) {
         return;
     }
-    critter::cancel_flight(ctx, guid);
     let fights = ctx.db.game_melee_attack();
-    let Some(mut fight) = fights.attacker_guid().find(guid) else {
+    let Some(fight) = fights.attacker_guid().find(guid) else {
         return;
     };
-    if !rout_window_open(crate::time::now_ms_u32(ctx), fight.rout_ends_ms) {
+    let now = crate::time::now_ms_u32(ctx);
+    if !fight.routing(now) {
         return;
     }
-    fight.rout_ends_ms = ROUT_SPENT_MS;
-    crate::MeleeAttack::update(ctx, fight);
+    if prevent {
+        crate::combat::engage::finish_rout(ctx, fight);
+    } else if fight.rout_remaining_ms.unwrap_or(0) == 0 {
+        // Latch control even if the old deadline precedes the next melee pass.
+        crate::combat::swing::update_rout(ctx, fight, now);
+    }
 }
 
 fn active_object_center(

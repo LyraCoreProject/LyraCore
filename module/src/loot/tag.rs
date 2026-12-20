@@ -1078,6 +1078,7 @@ pub fn debug_verify_loot_tag_fixture(ctx: &ReducerContext) -> Result<(), String>
             ranged_spell_id: 0,
             last_offhand_swing_ms: 0,
             rout_ends_ms: 0,
+            rout_remaining_ms: None,
             rout_resume_ms: 0,
             pursuit_ends_ms: 0,
             leash_x: 0.0,
