@@ -279,13 +279,16 @@ impl Stage {
     }
 
     fn loot_row_ids(&self, source: u64) -> Vec<String> {
-        self.shard
+        let mut ids = self
+            .shard
             .query_rows(&format!(
                 "SELECT id FROM game_corpse_loot WHERE corpse_guid = {source}"
             ))
             .into_iter()
             .map(|row| row["id"].clone())
-            .collect()
+            .collect::<Vec<_>>();
+        ids.sort_unstable();
+        ids
     }
 
     fn position(&self) -> std::collections::BTreeMap<String, String> {
@@ -2802,6 +2805,10 @@ fn a_later_chest_opener_keeps_the_original_offset_and_a_personal_quest_claim() {
     stage.shard.assert_sql(&format!(
         "UPDATE game_item_template SET item_flags = 2048 WHERE entry = {FIXTURE_JERKY}"
     ));
+    // The blade is ordinary personal loot, the jerky is quest personal loot.
+    stage.shard.assert_sql(&format!(
+        "UPDATE game_item_template SET item_flags = 2048 WHERE entry = {FIXTURE_BLADE}"
+    ));
     let other = stage.second_character();
     stage.grant_jerky_quest(stage.character);
     stage.grant_jerky_quest(other);
@@ -2811,8 +2818,21 @@ fn a_later_chest_opener_keeps_the_original_offset_and_a_personal_quest_claim() {
     stage.use_as(other, QUEST_CHEST);
     stage.shard.assert_call(
         "debug_take_loot",
+        &[&other.to_string(), &chest.to_string(), "0"],
+    );
+    stage.shard.assert_call(
+        "debug_take_loot",
         &[&other.to_string(), &chest.to_string(), "1"],
     );
+    // Reopening while the first viewer still has a claim cannot replace
+    // either personal copy consumed by the second viewer.
+    stage.use_as(other, QUEST_CHEST);
+    assert!(stage
+        .shard
+        .query_rows(&format!(
+        "SELECT id FROM game_corpse_loot WHERE corpse_guid = {chest} AND reserved_for = {other}"
+    ))
+        .is_empty());
     request(&mut stage.connection, CMSG_AUTOSTORE_LOOT_ITEM, vec![1]);
     assert_eq!(stage.held(FIXTURE_JERKY), 1);
     stage.release(chest);
@@ -2828,8 +2848,16 @@ fn a_chest_emptied_for_its_releaser_stays_while_an_earlier_opener_needs_its_ques
         .assert_call("debug_start_virtual_clock", &[VIRTUAL_START_MICROS]);
     let chest = stage.spawn_quest_chest();
     let needer = stage.second_character();
+    // An empty first list can be filled later on this same roll.
+    stage.use_as(needer, QUEST_CHEST);
+    let original = stage.loot_row_ids(chest);
     stage.grant_jerky_quest(needer);
     stage.use_as(needer, QUEST_CHEST);
+    assert_eq!(
+        stage.loot_row_ids(chest),
+        original,
+        "assign without rerolling"
+    );
     window(&stage.open_chest(chest), chest);
 
     stage.take_money_and_blade(chest);

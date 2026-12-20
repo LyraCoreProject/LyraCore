@@ -313,7 +313,10 @@ fn open(ctx: &ReducerContext, owner: u64, guid: u64, rows: Vec<crate::loot::Loot
 }
 
 fn show(ctx: &ReducerContext, owner: u64, guid: u64) {
-    record_chest_opener(ctx, guid, owner);
+    let (_, first) = record_loot_opener(ctx, guid, owner);
+    if first {
+        crate::loot::fill_chest_quest_slots(ctx, guid, owner);
+    }
     if !crate::native::loot::show_fishing(ctx, owner, guid) {
         chest_loot_released(ctx, owner, guid);
     }
