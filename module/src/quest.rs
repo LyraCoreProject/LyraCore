@@ -1300,16 +1300,17 @@ pub(crate) fn quest_is_taken(ctx: &ReducerContext, character_guid: u64, quest_en
 
 /// vmangos `Player::AreaExploredOrEventHappens`: a taken quest's event objective is met.
 pub(crate) fn event_happened(ctx: &ReducerContext, character_guid: u64, quest_entry: u32) {
-    let Some(quest) = character_quest_row(ctx, character_guid, quest_entry) else {
-        return;
-    };
-    credit_event(ctx, quest);
+    if let Some(quest) = character_quest_row(ctx, character_guid, quest_entry) {
+        if !quest.is_active() {
+            return;
+        }
+        credit_event(ctx, quest);
+    }
+    // AreaExploredOrEventHappens checks completion outside the log-slot guard.
+    reward_flag_quest(ctx, character_guid, quest_entry);
 }
 
 fn credit_event(ctx: &ReducerContext, quest: CharacterQuest) {
-    if !quest.is_active() {
-        return;
-    }
     if QuestObjectives::read(ctx, &quest).explored {
         recheck_recounted_quest(ctx, quest, 0);
         return;
@@ -1359,6 +1360,7 @@ pub(crate) fn quest_is_incomplete(
 }
 
 enum GiverKind {
+    Automatic,
     Creature(u32),
     GameObject(u32),
     Item { entry: u32, text_id: u32 },
@@ -1536,6 +1538,7 @@ fn giver_has_quest_role(
     role: u8,
 ) -> bool {
     match *giver {
+        GiverKind::Automatic => false,
         GiverKind::Creature(entry) => {
             creature_relations(ctx, entry).contains(&QuestRelation { quest_entry, role })
         }
@@ -2151,6 +2154,7 @@ pub(crate) fn accept_offered_quest(
         crate::creatures::felwood::accept(ctx, giver_guid, player_guid, quest_entry);
     }
     share::offer_to_party(ctx, player_guid, &tmpl);
+    reward_flag_quest(ctx, player_guid, quest_entry);
     Ok(())
 }
 
@@ -2214,7 +2218,10 @@ fn start_giver_script(
     quest_entry: u32,
     table: ScriptTable,
 ) {
-    if !matches!(giver, GiverKind::Creature(_) | GiverKind::GameObject(_)) {
+    if !matches!(
+        giver,
+        GiverKind::Creature(_) | GiverKind::GameObject(_) | GiverKind::Automatic
+    ) {
         return;
     }
     if table == ScriptTable::QuestStart && matches!(giver, GiverKind::GameObject(_)) {
@@ -2791,8 +2798,70 @@ pub(crate) fn turn_in_offered_quest(
         .entry()
         .find(quest_entry)
         .ok_or_else(|| format!("no such quest {quest_entry}"))?;
-    let mut cq = rewardable_attempt(ctx, &player, &tmpl)?;
+    let cq = rewardable_attempt(ctx, &player, &tmpl)?;
+    grant_reward(ctx, &player, giver_guid, giver, tmpl, cq, reward_index)
+}
 
+// Player::CanCompleteQuest uses only these five requirements for flag
+// quests. CompleteQuest rewards choice zero with the player as ender and
+// no turn-in popup. This is independent of Method=0 auto-complete quests.
+fn reward_flag_quest(ctx: &ReducerContext, guid: u64, entry: u32) {
+    const AUTO_REWARDED: u32 = 0x400;
+    if quest_flags(ctx, entry) & AUTO_REWARDED == 0 {
+        return;
+    }
+    let Some(player) = ctx
+        .db
+        .game_world_entity()
+        .guid()
+        .find(guid)
+        .filter(|p| p.is_player())
+    else {
+        return;
+    };
+    let Some(tmpl) = ctx.db.game_quest_template().entry().find(entry) else {
+        return;
+    };
+    let inputs = acceptance_inputs(ctx, &player, &tmpl);
+    if inputs.existing.as_ref().is_some_and(|q| !q.is_active()) {
+        return;
+    }
+    let requirements = lyracore_shared::quest::AcceptanceRequirements {
+        min_level: tmpl.min_level,
+        required_races: tmpl.required_races,
+        required_classes: tmpl.required_classes,
+        prerequisites: inputs.requirements.prerequisites,
+        required_skill: inputs.requirements.required_skill,
+        ..Default::default()
+    };
+    if lyracore_shared::quest::acceptance(&requirements, inputs.applicant, None, &inputs.history)
+        .is_err()
+    {
+        return;
+    }
+    let attempt = inputs
+        .existing
+        .unwrap_or_else(|| new_attempt(guid, entry, Vec::new(), 0));
+    match grant_reward(ctx, &player, guid, GiverKind::Automatic, tmpl, attempt, 0) {
+        Ok(after) => after.run(ctx),
+        Err(reason) => spacetimedb::log::warn!(
+            "Cannot reward flag quest {entry}: {}",
+            String::from(ActionRefusal::from(reason))
+        ),
+    }
+}
+
+fn grant_reward(
+    ctx: &ReducerContext,
+    player: &crate::WorldEntity,
+    giver_guid: u64,
+    giver: GiverKind,
+    tmpl: QuestTemplate,
+    mut cq: CharacterQuest,
+    reward_index: u32,
+) -> Result<RewardAftermath, TurnInRefusal> {
+    let player_guid = player.guid;
+    let quest_entry = tmpl.entry;
     let mut objectives: Vec<_> = ctx
         .db
         .game_quest_objective()
@@ -2851,7 +2920,9 @@ pub(crate) fn turn_in_offered_quest(
     )?;
     grant_reputation_rewards(ctx, player_guid, &tmpl);
     // Consuming worn items updated the Character row, so read it again before paying.
-    let mut player = entities
+    let mut player = ctx
+        .db
+        .game_world_entity()
         .guid()
         .find(player_guid)
         .expect("the exchange kept the Character in the world");
@@ -3546,11 +3617,6 @@ pub(crate) fn apply_script_event(
         let Some(recipient) = entities.guid().find(guid) else {
             continue;
         };
-        let Some(quest) =
-            character_quest_row(ctx, guid, request.quest_entry).filter(|quest| quest.is_active())
-        else {
-            continue;
-        };
         let in_range = source.is_none_or(|(map, instance, position, radius)| {
             crate::helpers::in_same_partition(&recipient, map, instance)
                 && position.dist_sq(&crate::world::position(ctx, &recipient))
@@ -3558,8 +3624,10 @@ pub(crate) fn apply_script_event(
                         .powi(2)
         });
         if in_range {
-            credit_event(ctx, quest);
-        } else {
+            event_happened(ctx, guid, request.quest_entry);
+        } else if let Some(quest) =
+            character_quest_row(ctx, guid, request.quest_entry).filter(|q| q.is_active())
+        {
             fail_quest(ctx, quest);
         }
     }
