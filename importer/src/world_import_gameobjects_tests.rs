@@ -861,6 +861,23 @@ fn pooled_placements_import_as_pool_members_instead_of_static_spawns() {
         "INSERT INTO pool_template VALUES (900,1,0,0,10);
          INSERT INTO pool_gameobject VALUES (5090050,900,60,0,0,10),(5090051,900,0,0,0,10),(5090052,900,0,0,0,10)",
     );
+    edit_gameobject_source(
+        &source,
+        "CREATE TABLE gameobject_scripts (id INTEGER);
+        INSERT INTO gameobject_scripts VALUES (5090050),(5090050),(5090040),(99999999)",
+    );
+    let scope =
+        WorldImportScope::canonical(WorldImportProfile::parse("full-world").unwrap()).unwrap();
+    let spawns = collect_gameobject_spawns(&source, &scope).unwrap();
+    let mut roots = gameobject_script_roots(&source, &spawns).unwrap();
+    roots.sort_unstable();
+    assert_eq!(
+        roots,
+        [
+            (ScriptTable::GameObject, 5_090_040),
+            (ScriptTable::GameObject, 5_090_050)
+        ]
+    );
     let plan = gameobject_plan(&source);
 
     assert_eq!(

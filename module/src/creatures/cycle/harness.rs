@@ -181,6 +181,7 @@ enum ScenarioFacing {
 #[derive(Default)]
 struct Scenario {
     radii: std::collections::HashMap<u64, f32>,
+    last_reachability_failure: Option<bool>,
     samples: std::collections::HashMap<(u64, u64), crate::combat::engage::ChaseSample>,
     npc_targets: Vec<AggroTarget>,
     can_assist: HashSet<u64>,
@@ -4472,6 +4473,9 @@ impl ThreatSink for Scenario {
 }
 
 impl PursuitSink for Scenario {
+    fn chase_reachability(&mut self, _c: &Pursuit, failed: bool) {
+        self.last_reachability_failure = Some(failed);
+    }
     fn remember_chase(&mut self, c: &Pursuit, sample: Option<crate::combat::engage::ChaseSample>) {
         if let Some(sample) = sample {
             self.samples.insert((c.guid, c.victim), sample);
@@ -4509,6 +4513,7 @@ impl PursuitSink for Scenario {
                 let c = creatures.get(&f.attacker)?;
                 let (victim_at, victim_movement_flags) = self.unit(f.victim)?;
                 scope.covers(c.instance_id).then_some(Pursuit {
+                    different_transports: self.different_transports(f.attacker, f.victim),
                     chase_failed: false,
                     chase_sample: self.samples.get(&(f.attacker, f.victim)).copied(),
                     victim_spline_until_ms: 0,
@@ -7200,6 +7205,14 @@ fn a_chaser_replans_for_both_straight_running_and_a_sharp_turn() {
         legs[1].spline_id > legs[0].spline_id,
         "the replacement leg carries a newer spline id"
     );
+
+    let mut chase = w.pursuits(&catch_all()).pop().unwrap();
+    assert!(chase.chase_sample.is_some());
+    chase.different_transports = true;
+    chase_one(&mut w, 1_001, chase);
+    assert_eq!(w.last_reachability_failure, Some(true));
+    assert!(!w.samples.contains_key(&(WOLF, HUNTER)));
+    assert_eq!(w.effects().len(), 3, "no route between transports");
 }
 
 #[test]

@@ -3919,18 +3919,6 @@ path = "module/tests/creature_chase_replan.rs"
 function = "a_chasing_creature_starts_each_new_leg_where_the_client_draws_it"
 rung = "durable_module"
 
-[[known_gaps]]
-description = "An attacker on a different transport from its victim drops out of pursuit before the unreachable timer advances. Combat can remain active across the transport boundary."
-path = "module/src/creatures/cycle/ctx.rs"
-symbol = "pursuit_pair"
-evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Movement/TargetedMovementGenerator.cpp#L103-L110"
-
-[[known_gaps]]
-description = "When a chase has already failed, repeated path budget deferrals skip the reachability update. The creature can remain in combat past its evade deadline. A first deferral alone should not start that timer."
-path = "module/src/creatures/cycle/mod.rs"
-symbol = "chase_one"
-evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Creature.cpp#L1013-L1043"
-
 [[tests]]
 path = "crates/lyracore-protocol/src/codec/movement.rs"
 function = "short_ground_segments_keep_their_offset_and_never_send_zero"

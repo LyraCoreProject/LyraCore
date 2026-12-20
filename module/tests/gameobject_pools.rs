@@ -376,14 +376,20 @@ fn a_new_instance_rolls_its_own_pool_objects() {
 
     // Ordinary and script-hidden traps both need a local placement. The
     // latter also matches the summoned-spawn predicate, but is copied once.
-    let traps = [(5_288_007u32, false), (5_288_008u32, true)];
-    for (entry, hidden) in traps {
+    use lyracore_shared::constants::go_type;
+    let placements = [
+        (5_288_007u32, go_type::TRAP, false),
+        (5_288_008, go_type::TRAP, true),
+        (5_288_009, go_type::QUESTGIVER, false),
+        (5_288_010, 8, false), // Spell focus
+    ];
+    for (entry, kind, hidden) in placements {
         shard.insert_row(
             "game_gameobject_template",
             &[
                 ("entry", &entry),
-                ("type_id", &lyracore_shared::constants::go_type::TRAP),
-                ("name", &"Instance trap"),
+                ("type_id", &kind),
+                ("name", &"Instance object"),
             ],
         );
         shard.assert_call(
@@ -408,7 +414,7 @@ fn a_new_instance_rolls_its_own_pool_objects() {
         "instance_id",
     );
     assert_ne!(run, 0);
-    for (entry, hidden) in traps {
+    for (entry, _, hidden) in placements {
         let rows = objects(&shard, entry);
         assert_eq!(rows.len(), 2);
         for instance in [0, run] {

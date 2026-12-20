@@ -562,13 +562,6 @@ impl<'a> CtxWorld<'a> {
         if victim.dead {
             return None;
         }
-        if (c.movement_flags | victim.movement_flags)
-            & lyracore_shared::movement_flags::ON_TRANSPORT
-            != 0
-            && self.different_transports(guid, target)
-        {
-            return None;
-        }
         let leg = self.leg_of(&c);
         if distraction::active(self.ctx, c.guid)
             || leg.as_ref().is_some_and(|s| {
@@ -725,6 +718,10 @@ impl<'a> CtxWorld<'a> {
         let projected = project(&victim);
         let victim_at = projected.at;
         Some(Pursuit {
+            different_transports: (c.movement_flags | victim.movement_flags)
+                & lyracore_shared::movement_flags::ON_TRANSPORT
+                != 0
+                && self.different_transports(guid, target),
             predicted: projected.predicted,
             victim_spline_until_ms: projected.spline_until_ms,
             chase_failed: false,

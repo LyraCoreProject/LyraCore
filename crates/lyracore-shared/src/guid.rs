@@ -81,6 +81,22 @@ pub const fn is_gameobject(guid: u64) -> bool {
     high(guid) == GAMEOBJECT
 }
 
+const IMPORTED_POINT_BAND: u64 = 1 << 40;
+
+/// Imported pool points reserve bit 40 above the database spawn ID.
+/// Locally allocated pool members have no database spawn ID.
+#[must_use]
+pub const fn imported_gameobject_point_id(db_guid: u32) -> u64 {
+    IMPORTED_POINT_BAND | db_guid as u64
+}
+
+#[must_use]
+pub fn imported_gameobject_spawn_id(point: u64) -> Option<u32> {
+    u32::try_from(point ^ IMPORTED_POINT_BAND)
+        .ok()
+        .filter(|id| *id != 0)
+}
+
 /// The guid of an open-world GameObject pool point's object; bit 46 marks Instance copies.
 #[must_use]
 pub const fn gameobject_pool_point(point_id: u64) -> u64 {
