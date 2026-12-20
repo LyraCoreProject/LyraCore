@@ -159,7 +159,13 @@ pub(in crate::creatures) fn temporary_arrived(ctx: &ReducerContext, summoner: u6
     }
     let mut world = CtxWorld::between_ticks(ctx);
     let target = aggro_target(ctx, &unit, world.position_of(&unit));
-    super::notice_summon(&mut world, summoner, target);
+    // Creature::OnEnterCombat calls AttackedBy even before JustSummoned.
+    // Passive AI and creatures with a victim reject the second AttackStart.
+    if super::notice_summon(&mut world, summoner, target)
+        && !crate::spell::is_fleeing_or_confused(ctx, guid)
+    {
+        crate::combat::arm_creature_engagement(ctx, guid, summoner, false);
+    }
 }
 
 pub(crate) fn character_arrived(ctx: &ReducerContext, guid: u64) {
