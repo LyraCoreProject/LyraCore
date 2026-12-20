@@ -548,7 +548,7 @@ pub(super) fn receive(
             if current == 0 {
                 return Ok(());
             }
-            crate::loot::take_item(ctx, guid, current, c.item_slot, |taken| {
+            let notify_removed = |taken: &crate::loot::CorpseLoot| {
                 // A shared row leaves every open Loot Window; a reserved copy only its taker's.
                 if taken.quest_only && taken.reserved_for == 0 {
                     for viewer in ctx.db.game_native_player().by_open_loot().filter(current) {
@@ -575,8 +575,18 @@ pub(super) fn receive(
                     let packet = loot_removed(c.item_slot);
                     super::send_raw(ctx, connection, packet.opcode, packet.body, false);
                 }
-            })
-            .map_err(|reason| take_refusal(super::object::client_id(ctx, current), reason))?;
+            };
+            // LootHandler.cpp:191–230 stores the item, removes the slot and sends
+            // the receipt before the player's dirty inventory and quest fields.
+            let (result, mut batch) =
+                super::owner::collect_packets(guid, super::owner::Action::Loot, || {
+                    crate::loot::take_item(ctx, guid, current, c.item_slot, notify_removed)
+                });
+            result
+                .map_err(|reason| take_refusal(super::object::client_id(ctx, current), reason))?;
+            if let Some(packet) = batch.values(ctx) {
+                super::send_raw(ctx, connection, packet.opcode, packet.body, false);
+            }
             Ok(())
         }
         ClientOpcodeMessage::CMSG_LOOT_RELEASE(_) => {

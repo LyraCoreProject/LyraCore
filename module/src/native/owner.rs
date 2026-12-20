@@ -8,6 +8,7 @@ pub(super) enum Action {
     #[default]
     Accept,
     Reward,
+    Loot,
     Equip,
 }
 
