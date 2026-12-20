@@ -117,12 +117,14 @@ fn authored_auto_attack_switch_controls_real_scheduled_swings() {
     };
     stage(false);
     let state_query = format!(
-        "SELECT melee_enabled FROM game_creature_ai_state WHERE creature_guid = {CREATURE}"
+        "SELECT melee_enabled, melee_explicit FROM game_creature_ai_state WHERE creature_guid = {CREATURE}"
     );
     assert!(poll_until(POLL_TIMEOUT, || shard
         .query_rows(&state_query)
         .first()
-        .is_some_and(|row| row["melee_enabled"] == "false")));
+        .is_some_and(
+            |row| row["melee_enabled"] == "true" && row["melee_explicit"] == "(some = false)"
+        )));
     let swing_query =
         format!("SELECT last_swing_ms FROM game_melee_attack WHERE attacker_guid = {CREATURE}");
     let last_swing = shard.query_rows(&swing_query).remove(0)["last_swing_ms"].clone();
@@ -140,10 +142,34 @@ fn authored_auto_attack_switch_controls_real_scheduled_swings() {
         ))
         .remove(0);
     assert_eq!(creature["unit_bytes_2"].parse::<u32>().unwrap() & 0xff, 2);
+    // NO_MELEE supplies the initial posture. An authored enable can
+    // override it for one fight without changing the template.
+    let no_melee = lyracore_shared::constants::creature_traits::NO_MELEE;
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET traits = {no_melee} WHERE guid = {CREATURE}"
+    ));
     stage(true);
     assert!(poll_until(POLL_TIMEOUT, || shard.query_rows(&swing_query)
         [0]["last_swing_ms"]
         != "0"));
+    assert_eq!(
+        shard.query_rows(&state_query)[0]["melee_explicit"],
+        "(some = true)"
+    );
+    // Exercise the actual leave-combat hook, not just a definition reset.
+    let stop = packed_definition(
+        "900002,health:0:100,100,4294967295,once,all,ordinary,any-posture,auto-attack:1+combat-stop:self",
+    );
+    shard.assert_call(
+        "debug_stage_eventai_revision_fixture",
+        &[&CREATURE.to_string(), "1", &stop],
+    );
+    assert!(poll_until(POLL_TIMEOUT, || shard
+        .query_rows(&swing_query)
+        .is_empty()
+        && shard.query_rows(&state_query).first().is_some_and(
+            |row| row["melee_explicit"] == "(none = ())" && row["melee_enabled"] == "true"
+        )));
 }
 
 #[test]

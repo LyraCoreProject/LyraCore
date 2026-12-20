@@ -304,7 +304,7 @@ fn clear_heigan(ctx: &ReducerContext, instance: u64) {
 
 fn suspend_attacks(ctx: &ReducerContext, guid: u64, suspended: bool) {
     mobility::change_state(ctx, guid, |s| {
-        s.melee_enabled = !suspended;
+        s.set_encounter_melee(!suspended);
         s.react_state = if suspended { 0 } else { 2 };
     });
     eventai::movement::apply(

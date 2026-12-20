@@ -81,7 +81,7 @@ pub(super) fn reset(ctx: &ReducerContext, unit: &WorldEntity) {
 }
 
 fn resume(ctx: &ReducerContext, guid: u64) {
-    mobility::change_state(ctx, guid, |state| state.melee_enabled = true);
+    mobility::change_state(ctx, guid, |state| state.set_encounter_melee(true));
     // Drop the temporary list override so the current template supplies its default.
     spell_list::end_engagement(ctx, guid);
 }
@@ -168,7 +168,7 @@ pub(super) fn update(ctx: &ReducerContext, scope: &TickScope) {
         }
         // UpdateEntry installs list 108130. Neither casts nor swings run until the yell.
         spell_list::set_list(ctx, guid, 0);
-        mobility::change_state(ctx, guid, |state| state.melee_enabled = false);
+        mobility::change_state(ctx, guid, |state| state.set_encounter_melee(false));
         row.start_delay(now);
         rows.creature_guid().update(row);
     }

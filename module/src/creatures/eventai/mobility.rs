@@ -474,6 +474,7 @@ pub(super) fn initial_state(creature_guid: u64, lifecycle_id: u64) -> CreatureAi
         active_object: false,
         react_state: 2,
         melee_enabled: true,
+        melee_explicit: None,
         original_ai_entry: 0,
         guardian_stay: false,
         camp_finders: 0,
@@ -2183,11 +2184,30 @@ fn despawn_temporary_summon(ctx: &ReducerContext, creature_guid: u64) {
 }
 
 pub(crate) fn melee_enabled(ctx: &ReducerContext, creature_guid: u64) -> bool {
-    ctx.db
+    crate::pass::unit(ctx, creature_guid).is_some_and(|unit| melee_enabled_for(ctx, &unit))
+}
+
+pub(crate) fn melee_enabled_for(ctx: &ReducerContext, unit: &crate::WorldEntity) -> bool {
+    // CreatureAI.cpp:40,250–268,320. NO_MELEE initializes the switch,
+    // whereas a passive encounter role can block attacks throughout a phase.
+    let state = ctx
+        .db
         .game_creature_ai_state()
         .creature_guid()
-        .find(creature_guid)
-        .is_none_or(|state| state.melee_enabled)
+        .find(unit.guid);
+    if state.as_ref().is_some_and(|s| !s.melee_enabled) {
+        return false;
+    }
+    state.and_then(|s| s.melee_explicit).unwrap_or_else(|| {
+        if crate::creatures::pet_power::is_character_pet(unit)
+            || crate::spell::charm::runs_pet_ai(ctx, unit)
+        {
+            // PetAI.cpp:48 sets the switch independently of the template.
+            unit.entry != 416
+        } else {
+            !unit.has_trait(lyracore_shared::constants::creature_traits::NO_MELEE)
+        }
+    })
 }
 
 pub(in crate::creatures) fn set_auto_attack(
@@ -2195,24 +2215,28 @@ pub(in crate::creatures) fn set_auto_attack(
     creature_guid: u64,
     enabled: bool,
 ) -> bool {
-    if !ctx
+    let Some(unit) = ctx
         .db
         .game_world_entity()
         .guid()
         .find(creature_guid)
-        .is_some_and(|entity| !entity.is_player() && !entity.dead)
-    {
+        .filter(|entity| !entity.is_player() && !entity.dead)
+    else {
         return false;
-    }
+    };
     let table = ctx.db.game_creature_ai_state();
     let existing = table.creature_guid().find(creature_guid);
-    let was_enabled = crate::creatures::spell_list::melee_enabled(ctx, creature_guid);
+    let update = existing.is_some();
     let mut state = existing.unwrap_or_else(|| default_state(ctx, creature_guid));
+    if !state.melee_enabled {
+        return true;
+    }
+    let was_enabled = crate::creatures::spell_list::melee_enabled(ctx, &unit);
     if enabled {
         crate::creatures::spell_list::release_melee(ctx, creature_guid);
     }
-    state.melee_enabled = enabled;
-    if table.creature_guid().find(creature_guid).is_some() {
+    state.melee_explicit = Some(enabled);
+    if update {
         table.creature_guid().update(state);
     } else {
         table.insert(state);

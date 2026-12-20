@@ -143,6 +143,19 @@ pub struct CreatureAiState {
     pub interrupted_route: bool,
     #[default(0u32)]
     pub arcing_remaining_ms: u32,
+    /// SetMeleeAttack overrides the template for this combat only. Existing
+    /// rows keep the template default and their encounter's melee gate.
+    #[default(None::<bool>)]
+    pub melee_explicit: Option<bool>,
+}
+
+impl CreatureAiState {
+    /// A scripted phase can suspend attacks independently of the creature
+    /// template (e.g. NullCreatureAI.h:34–38 has no AttackStart at all).
+    pub(crate) fn set_encounter_melee(&mut self, enabled: bool) {
+        self.melee_enabled = enabled;
+        self.melee_explicit = None;
+    }
 }
 
 #[table(

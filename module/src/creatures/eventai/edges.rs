@@ -1120,6 +1120,14 @@ pub(crate) fn on_combat_stop(ctx: &ReducerContext, guid: u64) {
     crate::creatures::chicken::reset(ctx, &unit);
     crate::instance::molten_core::ragnaros::reset(ctx, &unit);
     if unit.in_combat() && runs_eventai(ctx, &unit) {
+        // CreatureEventAI::OnCombatStop resets the base switch before leave
+        // actions run. A leave action can then set it for the next pull.
+        let states = ctx.db.game_creature_ai_state();
+        if let Some(mut state) = states.creature_guid().find(guid) {
+            if state.melee_explicit.take().is_some() {
+                states.creature_guid().update(state);
+            }
+        }
         evaluate_edge(ctx, EventKind::OnLeaveCombat, guid, None, None, None, false);
     }
 }

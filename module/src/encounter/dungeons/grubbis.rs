@@ -340,7 +340,7 @@ fn prepare(ctx: &ReducerContext, guid: u64, active: bool) {
     emote(ctx, guid, if active { 69 } else { 0 });
     mobility::change_state(ctx, guid, |state| {
         state.react_state = if active { 0 } else { 2 };
-        state.melee_enabled = !active;
+        state.set_encounter_melee(!active);
     });
 }
 

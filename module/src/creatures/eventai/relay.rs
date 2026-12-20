@@ -4089,7 +4089,7 @@ fn summon_creature(
         // autonomous combat and Weavil's normal creature spell list for this life.
         super::mobility::change_state(ctx, guid, |state| {
             state.react_state = 0;
-            state.melee_enabled = false;
+            state.set_encounter_melee(false);
         });
         super::movement::apply(
             ctx,

@@ -232,7 +232,7 @@ pub(super) fn reset(ctx: &ReducerContext, unit: &WorldEntity) {
             forget(ctx, guid);
             mobility::change_state(ctx, guid, |state| {
                 state.react_state = 0;
-                state.melee_enabled = false;
+                state.set_encounter_melee(false);
             });
             // Strict timer < diff for the fissure. Toxic Gas checks immediately.
             let delay = if unit.entry == FISSURE { 3001 } else { 0 };

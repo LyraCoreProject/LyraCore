@@ -286,7 +286,7 @@ fn movement(ctx: &ReducerContext, actor: u64, op: MovementOperation) {
 }
 
 fn casting(ctx: &ReducerContext, actor: u64, enabled: bool) {
-    mobility::change_state(ctx, actor, |s| s.melee_enabled = !enabled);
+    mobility::change_state(ctx, actor, |s| s.set_encounter_melee(!enabled));
     movement(
         ctx,
         actor,
