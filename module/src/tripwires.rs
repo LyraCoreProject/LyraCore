@@ -2257,7 +2257,7 @@ pub(crate) mod grid_address_writes {
         ("module/src/corpse.rs", "update"),
         ("module/src/spell/tables.rs", "insert"),
         ("module/src/spell/tables.rs", "repair_cell"),
-        ("module/src/creatures/tick/mod.rs", "repair_cell"),
+        ("module/src/creatures/tick/mod.rs", "stamp_cell"),
         ("module/src/gameobject.rs", "stamp_cell"),
         ("module/src/debug/instance.rs", "debug_backfill_go_grid"),
         ("module/src/debug/mod.rs", "debug_backfill_cell_ids"),
