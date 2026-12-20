@@ -11,15 +11,8 @@ use crate::load::{Row, TableLoad};
 use crate::nav::Tri;
 use crate::world_import::{GO_BUTTON, GO_CHEST, GO_DOOR, GO_GOOBER};
 
-// Shuffle Y-up placement coordinates to Z-up world axes before rotation and scale.
-fn shuffle(v: [f32; 3]) -> [f32; 3] {
-    [-v[2], -v[0], v[1]]
-}
-
-fn shuffle_tri(t: Tri) -> Tri {
-    [shuffle(t[0]), shuffle(t[1]), shuffle(t[2])]
-}
-
+// The model row carries the box-centred radius. The runtime independently
+// bounds vertices about the placement origin before applying object scale.
 fn bounding_radius(tris: &[Tri]) -> f32 {
     let (mut lo, mut hi) = ([f32::MAX; 3], [f32::MIN; 3]);
     for t in tris {
@@ -50,8 +43,11 @@ const MAX_ROW_TRI_BYTES: usize = 20_000;
 fn encode_capped(entry: u64, model_name: &str, tris: &[Tri]) -> Result<Vec<u8>> {
     let packed: Vec<VmapTri> = tris
         .iter()
-        .map(|&verts| VmapTri {
-            verts,
+        // GameObjectModel::initialize uses model-local XYZ, then yaw and
+        // scale. The MDDF placement transform belongs to static scenery.
+        // VMO keeps the M2 vertices and reverses the triangle winding.
+        .map(|&[a, b, c]| VmapTri {
+            verts: [a, c, b],
             class: TriClass::M2,
         })
         .collect();
@@ -141,13 +137,12 @@ pub(crate) fn model_rows(
             skipped_empty += 1;
             continue;
         }
-        let shuffled: Vec<Tri> = local_tris.into_iter().map(shuffle_tri).collect();
-        let radius = bounding_radius(&shuffled);
-        let blob = encode_capped(t.entry, model_name, &shuffled)?;
+        let radius = bounding_radius(&local_tris);
+        let blob = encode_capped(t.entry, model_name, &local_tris)?;
         eprintln!(
             "go-models: entry {} model {model_name}, {} tri(s), radius {radius:.2}",
             t.entry,
-            shuffled.len()
+            local_tris.len()
         );
         rows.push(
             Row::new()
@@ -298,27 +293,27 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn shuffle_applies_the_mddf_axis_convention() {
-        assert_eq!(shuffle([1.0, 2.0, 3.0]), [-3.0, -1.0, 2.0]);
-        assert_eq!(shuffle([0.0, 0.0, 0.0]), [0.0, 0.0, 0.0]);
-    }
-
-    #[test]
     fn bounding_radius_reaches_the_farthest_vertex_from_the_box_centre() {
-        let square: Vec<Tri> = cube(2.0, 5.0).into_iter().map(shuffle_tri).collect();
-        assert!((bounding_radius(&square) - 8f32.sqrt()).abs() < 1e-6);
-        let right_triangle = shuffle_tri([[0.0, 0.0, 0.0], [6.0, 0.0, 0.0], [0.0, 0.0, 8.0]]);
+        assert!((bounding_radius(&cube(2.0, 5.0)) - 8f32.sqrt()).abs() < 1e-6);
+        let right_triangle = [[0.0, 0.0, 0.0], [6.0, 0.0, 0.0], [0.0, 0.0, 8.0]];
         assert_eq!(bounding_radius(&[right_triangle]), 5.0);
     }
 
     #[test]
-    fn encode_capped_round_trips_through_the_vmap_codec() {
-        let tris = cube(1.0, 0.0);
-        let blob = encode_capped(1, "test.m2", &tris).unwrap();
-        let decoded = lyracore_shared::vmap::decode(&blob).expect("round trip");
-        assert_eq!(decoded.len(), tris.len());
-        for (d, t) in decoded.iter().zip(&tris) {
-            assert_eq!(d.verts, *t);
+    fn dynamic_m2_preserves_local_xyz_and_uses_vmo_winding() {
+        use lyracore_shared::vmap::{decode, segment_tri_hit, supports_walking};
+        let face = [[0.25, -0.3, 0.0], [0.25, 0.3, 0.0], [0.25, 0.0, 2.4]];
+        let floor = [[0., 0., 2.], [1., 0., 2.], [0., 1., 2.]];
+        let blob = encode_capped(1, "test.m2", &[face, floor]).unwrap();
+        let decoded = decode(&blob).unwrap();
+        assert_eq!(decoded.len(), 2);
+        for (tri, [a, b, c]) in decoded.iter().zip([face, floor]) {
+            assert_eq!(tri.verts, [a, c, b]);
+        }
+        let hit = segment_tri_hit([-1., 0., 1.], [1., 0., 1.], decoded[0].verts).unwrap();
+        assert!((hit - 0.625).abs() < 0.00001);
+        for normal in [[0., 0., 1.], [0., 0., -1.]] {
+            assert!(supports_walking(normal, [0., 0., 1.]));
         }
     }
 

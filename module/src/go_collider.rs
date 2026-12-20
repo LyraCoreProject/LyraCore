@@ -49,7 +49,6 @@ pub(crate) fn register(ctx: &ReducerContext, go: &GameObject) {
     let Some(model) = ctx.db.game_go_model().entry().find(go.template_entry) else {
         return;
     };
-    // Derive an origin bound from vertices; the imported AABB radius lacks its off-center origin.
     let tris = match decode(&model.blob) {
         Ok(tris) => tris,
         Err(err) => {
@@ -57,12 +56,7 @@ pub(crate) fn register(ctx: &ReducerContext, go: &GameObject) {
             return;
         }
     };
-    let radius_world = tris
-        .iter()
-        .flat_map(|t| t.verts)
-        .map(|v| dot(v, v).sqrt())
-        .fold(0.0_f32, f32::max)
-        * model.scale;
+    let radius_world = origin_radius(&tris, model.scale);
     if !radius_world.is_finite()
         || model.scale <= 0.0
         || radius_world < 0.0
@@ -107,6 +101,17 @@ pub fn rebuild_go_colliders(ctx: &ReducerContext) -> Result<(), String> {
         register(ctx, &go);
     }
     Ok(())
+}
+
+// The broad phase uses the placement origin. The imported box-centred
+// radius can discard a hit when the whole mesh is offset from that origin.
+fn origin_radius(tris: &[lyracore_shared::vmap::VmapTri], scale: f32) -> f32 {
+    tris.iter()
+        .flat_map(|t| t.verts)
+        .map(|v| dot(v, v))
+        .fold(0.0_f32, f32::max)
+        .sqrt()
+        * scale
 }
 
 fn dot(a: [f32; 3], b: [f32; 3]) -> f32 {
@@ -395,6 +400,30 @@ mod tests {
         .unwrap();
         let tri = [[0.0, -1.0, -1.0], [0.0, 1.0, -1.0], [0.0, 0.0, 1.0]];
         assert!((segment_tri_hit(a, b, tri).unwrap() - 0.5).abs() < 0.0001);
+    }
+
+    #[test]
+    fn an_off_centre_face_survives_scaled_yaw_and_the_origin_bound() {
+        // This wall sits four local yards off the origin. Its box radius
+        // alone would discard the ray before the narrow phase sees it.
+        let wall = [[4., -1., 0.], [4., 0., 2.], [4., 1., 0.]];
+        let origin = [10., 20., 30.];
+        let a = [10., 27., 32.];
+        let b = [10., 29., 32.];
+        let scale = 2.;
+        use lyracore_shared::vmap::{TriClass, VmapTri};
+        let radius = origin_radius(
+            &[VmapTri {
+                verts: wall,
+                class: TriClass::M2,
+            }],
+            scale,
+        );
+        assert!(!overlaps_sphere(a, b, origin, 2f32.sqrt() * scale));
+        assert!(overlaps_sphere(a, b, origin, radius));
+        let local =
+            |p| local_point(p, origin, [0.; 4], std::f32::consts::FRAC_PI_2, scale).unwrap();
+        assert!((segment_tri_hit(local(a), local(b), wall).unwrap() - 0.5).abs() < 0.0001);
     }
 
     #[test]
