@@ -23,15 +23,64 @@ pub(crate) fn create(ctx: &ReducerContext, guid: u64) -> Result<codec::ObjectCre
     ))
 }
 
+pub(super) struct PassengerMovement {
+    pub(super) elevator: Option<u64>,
+    pub(super) bytes: Vec<u8>,
+}
+
+impl PassengerMovement {
+    pub(super) fn visible_to(&self, ctx: &ReducerContext, viewer: u64) -> bool {
+        use crate::aoi::{game_aoi_grant, GAME_OBJECT};
+        self.elevator.is_none_or(|id| {
+            ctx.db
+                .game_aoi_grant()
+                .by_viewer()
+                .filter((viewer, GAME_OBJECT, id))
+                .any(|grant| grant.elevator)
+        })
+    }
+}
+
+pub(super) fn create_movement(
+    ctx: &ReducerContext,
+    entity: &WorldEntity,
+) -> Option<PassengerMovement> {
+    let (elevator, wire, offset) = if let Some(ship) =
+        crate::transport::passenger_on_map(ctx, entity)
+    {
+        (
+            None,
+            crate::transport::guid(ship.transport_entry),
+            [ship.x, ship.y, ship.z, ship.orientation],
+        )
+    } else {
+        if !entity.is_player()
+            || entity.movement_flags & lyracore_shared::movement_flags::ON_TRANSPORT == 0
+        {
+            return None;
+        }
+        let (rider, object) =
+            crate::transport::elevator_on_map(ctx, entity.guid, entity.map_id, entity.instance_id)?;
+        (
+            Some(rider.elevator),
+            crate::gameobject::script::client_id_for_type(ctx, &object, true),
+            rider.offset(),
+        )
+    };
+    Some(PassengerMovement {
+        elevator,
+        bytes: codec::passenger_movement_bytes(
+            entity.movement_flags,
+            entity.last_move_ms,
+            crate::world::Position::stored(entity).pose(),
+            wire,
+            offset,
+        ),
+    })
+}
+
 pub(super) fn passenger_movement(ctx: &ReducerContext, entity: &WorldEntity) -> Option<Vec<u8>> {
-    let passenger = crate::transport::passenger_on_map(ctx, entity)?;
-    Some(codec::passenger_movement_bytes(
-        entity.movement_flags,
-        entity.last_move_ms,
-        crate::world::Position::stored(entity).pose(),
-        crate::transport::guid(passenger.transport_entry),
-        [passenger.x, passenger.y, passenger.z, passenger.orientation],
-    ))
+    create_movement(ctx, entity).map(|m| m.bytes)
 }
 
 /// Refresh only the rider's client. The AOI grant remains in force throughout.

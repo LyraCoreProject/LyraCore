@@ -291,7 +291,7 @@ fn send_login_sequence(
         messages.push(super::reputation::reaction_message(ranks));
     }
     for mut message in messages {
-        if matches!(message, ServerOpcodeMessage::SMSG_LOGIN_VERIFY_WORLD(_)) {
+        if let ServerOpcodeMessage::SMSG_LOGIN_VERIFY_WORLD(verify) = &mut message {
             // AddItemDurations sends during inventory load, after proficiency
             // grants. SendItemDurations repeats surviving timers after map entry.
             for &(item, seconds) in loaded_durations {
@@ -299,6 +299,18 @@ fn send_login_sequence(
             }
             if redirect {
                 continue;
+            }
+            // CharacterHandler::HandlePlayerLoginOpcode verifies deck-relative
+            // coordinates. The living CREATE still carries both coordinate frames.
+            if entity.movement_flags & lyracore_shared::movement_flags::ON_TRANSPORT != 0 {
+                if let Some((rider, _)) =
+                    crate::transport::elevator_on_map(ctx, guid, entity.map_id, entity.instance_id)
+                {
+                    verify.position.x = rider.x;
+                    verify.position.y = rider.y;
+                    verify.position.z = rider.z;
+                    verify.orientation = rider.orientation;
+                }
             }
         }
         if let ServerOpcodeMessage::SMSG_INITIAL_SPELLS(book) = &mut message {
@@ -577,14 +589,17 @@ pub(super) fn enter_character(
     for grant in transports {
         super::visibility::create(ctx, connection.connection_id, &grant, false, Some(entry));
     }
-    if let Some(grant) = &carrier {
-        if super::visibility::create(ctx, connection.connection_id, grant, false, Some(entry)) {
-            if let Some(movement) = super::transport::passenger_movement(ctx, &live) {
-                self_create
-                    .set_passenger_movement(&movement)
-                    .map_err(|error| error.to_string())?;
-            }
+    let carrier_sent = carrier.as_ref().is_some_and(|grant| {
+        super::visibility::create(ctx, connection.connection_id, grant, false, Some(entry))
+    });
+    if carrier_sent {
+        if let Some(movement) = super::transport::passenger_movement(ctx, &live) {
+            self_create
+                .set_passenger_movement(&movement)
+                .map_err(|error| error.to_string())?;
         }
+    } else if matches!(riding, Some((GAME_OBJECT, _))) {
+        crate::transport::dismount_elevator(ctx, guid);
     }
     // Player::BuildCreateUpdateBlockForPlayer builds the inventory and owner together.
     // Put a bag's contents next to its slot, independent of item allocation order.

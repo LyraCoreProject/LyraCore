@@ -449,8 +449,13 @@ that crosses maps. Its one-shot schedule fires at the next map change and arms t
 `game_transport_passenger` is private and holds one row per Passenger with its offset on the
 Transport. Leaving the Transport, a teleport other than its Transport's map crossing, or leaving
 the world deletes the row.
-`game_saved_passenger` holds a living rider's ship and relative pose from logout until login.
-It travels with the Character if the ship moved to a different Shard while the rider was offline.
+`game_saved_passenger` holds a living rider's transport entry and relative pose from logout until login.
+For a static elevator, `elevator_guid` identifies the specific spawn on the character's saved map
+and instance. Zero preserves the existing ship lookup. An unavailable or changed saved lift sends
+the rider home. Temporary lifts have no durable identity and do not resume after logout.
+The row travels with the Character if the ship moved to a different Shard while the rider was offline.
+The appended spawn GUID defaults to zero for old rows. Drain pending transfers and update all
+Shards together because a serialized passenger row also carries this new field.
 `game_transport_just_boarded` marks a rider until the first skipped-time refresh, subsequent
 onboard movement or departure. Both tables are private and keyed by Character guid.
 `game_transport_carry_schedule` has one 500 ms schedule per Transport with Passengers; it deletes
