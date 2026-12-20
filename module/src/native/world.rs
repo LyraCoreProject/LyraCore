@@ -571,7 +571,7 @@ pub(super) fn enter_character(
     });
     let mut update = codec::UpdateObject::new();
     for item in ordered {
-        update = update.create(&codec::build_item_create_object(item));
+        update = update.create(&codec::build_inventory_item_create(item, &items));
     }
     let packet = update.create(&self_create).packet();
     super::send_raw(
@@ -827,22 +827,6 @@ fn replay_item_details(
             duration_message(item.guid, item.duration_secs),
             false,
         )?;
-    }
-    for item in items {
-        let address = lyracore_shared::item::ItemSlot {
-            slot: item.slot,
-            bank_position: item.bank_position,
-        };
-        if let Some((bag_slot, position)) = address.container() {
-            if let Some(bag) = items
-                .iter()
-                .find(|bag| bag.slot == bag_slot && bag.bank_position == 0)
-            {
-                let (opcode, body) =
-                    codec::build_container_slot_values(bag.guid, position, item.guid);
-                super::send_raw(ctx, connection_id, opcode, body, false);
-            }
-        }
     }
     Ok(())
 }
