@@ -784,7 +784,7 @@ fn object_option_uses_the_object_for_range_and_the_player_for_conjured_items() {
     let script = format!(
         "{},2177;0,0,0,source>source,failure-policy:continue\
          ~0,0,1,selected>source,creature-control:script-quest-event:4285:50:0\
-         ~0,0,3,selected>source,creature-control:script-quest-event:4287:1:0\
+         ~0,0,3,source>optional-selected,creature-control:script-quest-event:4287:1:0\
          ~0,0,5,source>optional-selected,cast-options:9977:1:0:0:0:0\
          ~0,0,7,source>optional-selected,cast-options:9949:1:0:0:0:0",
         ScriptTable::Gossip as u8

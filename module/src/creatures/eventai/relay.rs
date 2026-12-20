@@ -3540,19 +3540,23 @@ fn apply_leaf_for_pair(
             super::mobility::change_state(ctx, guid, |state| state.phase = phase);
             Ok(())
         }
-        RelayInstruction::CreatureControl(RelayCreatureControl::ScriptQuestEvent(request))
-            if crate::gameobject::is_gameobject_guid(guid) =>
-        {
-            let object = live_gameobject_in_run(ctx, run, guid)?;
-            let player = live_unit_in_run(ctx, run, target_guid)?;
-            (crate::quest::apply_script_event(
-                ctx,
-                *request,
-                crate::quest::ScriptQuestOrigin::Object(&object),
-                Some(player.guid),
-            ) == crate::quest::QuestCreditOutcome::Applied)
+        RelayInstruction::CreatureControl(RelayCreatureControl::ScriptQuestEvent(request)) => {
+            let target = (target_guid != 0).then_some(target_guid);
+            (crate::quest::apply_script_event(ctx, *request, guid, target)
+                == crate::quest::QuestCreditOutcome::Applied)
                 .then_some(())
-                .ok_or_else(|| "object quest credit refused".into())
+                .ok_or_else(|| "quest exploration requires a player".into())
+        }
+        RelayInstruction::CreatureControl(
+            control @ (RelayCreatureControl::KillCredit(entry)
+            | RelayCreatureControl::GroupKillCredit(entry)),
+        ) => {
+            let group = matches!(control, RelayCreatureControl::GroupKillCredit(_));
+            let target = (target_guid != 0).then_some(target_guid);
+            (crate::quest::script_kill_credit(ctx, *entry, group, guid, target)
+                == crate::quest::QuestCreditOutcome::Applied)
+                .then_some(())
+                .ok_or_else(|| "script kill credit refused".into())
         }
         RelayInstruction::CreatureControl(RelayCreatureControl::TalkCredit) => {
             let (player, other) = talk_pair(guid, target_guid, |id| {
@@ -3570,14 +3574,7 @@ fn apply_leaf_for_pair(
         }
         RelayInstruction::CreatureControl(control) => {
             let source = script_unit_in_run(ctx, run, guid)?;
-            if source.is_player()
-                && !matches!(
-                    control,
-                    RelayCreatureControl::KillCredit(_)
-                        | RelayCreatureControl::GroupKillCredit(_)
-                        | RelayCreatureControl::RemoveAura(_)
-                )
-            {
+            if source.is_player() && !matches!(control, RelayCreatureControl::RemoveAura(_)) {
                 return Err("script control source must be a creature".into());
             }
             let context = super::EventContext {
