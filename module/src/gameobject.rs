@@ -2334,7 +2334,14 @@ pub(crate) fn respawn_timer_elapsed(ctx: &ReducerContext, go_guid: u64) {
         respawn_linked_trap(ctx, &object);
     }
     if summoned_only(ctx, &object) {
-        if !loot_window_open(ctx, go_guid) {
+        if loot_window_open(ctx, go_guid) {
+            return;
+        }
+        // Temporary objects expire through GameObject::Delete. A permanent
+        // placement with a negative spawn time only goes dormant.
+        if script::is_summon(go_guid) {
+            let _ = remove_from_script(ctx, &object);
+        } else {
             hide(ctx, object);
         }
         return;
@@ -4456,6 +4463,20 @@ fn trigger_trap(
     }
 }
 
+// The importer stores a trap row only for a nonzero spell. The query
+// still contains the original cooldown. Never infer a spell-less trap
+// from missing data or from a missing definition for a real spell.
+fn trap_without_spell(query: &GameObjectQuery) -> Option<GameObjectTrap> {
+    if *query.data.get(3)? != 0 {
+        return None;
+    }
+    Some(GameObjectTrap {
+        entry: query.entry,
+        spell_id: 0,
+        cooldown_secs: *query.data.get(5)? as u32,
+    })
+}
+
 fn use_trap_after_ai(
     ctx: &ReducerContext,
     user: &crate::WorldEntity,
@@ -4465,6 +4486,16 @@ fn use_trap_after_ai(
     spell: Option<crate::Spell>,
 ) {
     // GameObject::Use applies only explicit cooldowns, before attempting the cast.
+    let trap = trap.or_else(|| {
+        if template.type_id != go_type::TRAP {
+            return None;
+        }
+        ctx.db
+            .game_gameobject_query()
+            .entry()
+            .find(template.entry)
+            .and_then(|query| trap_without_spell(&query))
+    });
     if let Some(trap) = trap.filter(|t| t.cooldown_secs != 0) {
         if use_cooling_down(ctx, object.guid) {
             return;
@@ -4633,7 +4664,11 @@ fn roll_chest_loot(
 }
 
 pub(crate) fn remove_from_script(ctx: &ReducerContext, object: &GameObject) -> Result<(), String> {
-    deletion_animation(ctx, object);
+    // A script can already have sent the animation and queued deletion
+    // before the lifetime expires on the faster deadline clock.
+    if !script::removing(ctx, object.guid) {
+        deletion_animation(ctx, object);
+    }
     despawn_from_relay(ctx, object.guid)
 }
 

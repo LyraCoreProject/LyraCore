@@ -317,18 +317,51 @@ fn mine_veto(name: &str, hostile: impl FnOnce() -> bool) -> Option<bool> {
     (name == "go_av_landmine").then(|| !hostile())
 }
 
+struct ProximityTrap {
+    settings: GameObjectTrap,
+    radius: i32,
+    charges: u32,
+    faction: u32,
+    custom_anim: bool,
+}
+
+// Use the template as the first and only lookup for non-traps. Only
+// trap candidates need their raw query words and optional spell metadata.
+fn proximity_trap(ctx: &ReducerContext, entry: u32) -> Option<ProximityTrap> {
+    let template = ctx.db.game_gameobject_template().entry().find(entry)?;
+    if template.type_id != go_type::TRAP {
+        return None;
+    }
+    let query = ctx.db.game_gameobject_query().entry().find(entry)?;
+    let settings = ctx
+        .db
+        .game_gameobject_trap()
+        .entry()
+        .find(entry)
+        .or_else(|| trap_without_spell(&query))?;
+    Some(ProximityTrap {
+        settings,
+        radius: *query.data.get(2)?,
+        charges: query.data.get(4).copied().unwrap_or(0).max(0) as u32,
+        faction: query.faction,
+        custom_anim: template.data1 & go_activation::CUSTOM_ANIM != 0,
+    })
+}
+
 fn activate(
     ctx: &ReducerContext,
     object: GameObject,
-    trap: &GameObjectTrap,
-    data: &GameObjectQuery,
+    data: &ProximityTrap,
     owner: Option<&crate::WorldEntity>,
     target: &crate::WorldEntity,
 ) {
+    let trap = &data.settings;
     if alterac_mine(object.template_entry) && owner.is_none() {
         trigger_mine(ctx, target, object.guid, data.faction, || {
             start_use_cooldown(ctx, &object, trap_cooldown_secs(trap.cooldown_secs));
-            casting::trap(ctx, target, &object, trap.spell_id);
+            if trap.spell_id != 0 {
+                casting::trap(ctx, target, &object, trap.spell_id);
+            }
         });
         return;
     }
@@ -352,22 +385,15 @@ fn activate(
     start_use_cooldown(ctx, &object, trap_cooldown_secs(trap.cooldown_secs));
     if object.map_id == 249 && object.template_entry == 176511 && trap.spell_id == 17647 {
         crate::spell::cast::object::hatch(ctx, &object, target.guid);
-    } else if casting::trap(ctx, target, &object, trap.spell_id) {
+    } else if trap.spell_id != 0 && casting::trap(ctx, target, &object, trap.spell_id) {
         return;
     }
     // Proximity activation sends the same display animation as direct
     // use, after the cast and before charge exhaustion hides the trap.
-    if ctx
-        .db
-        .game_gameobject_template()
-        .entry()
-        .find(object.template_entry)
-        .is_some_and(|template| template.data1 & go_activation::CUSTOM_ANIM != 0)
-    {
+    if data.custom_anim {
         crate::native::object::custom_anim(ctx, object.guid, 0);
     }
-    let charges = data.data.get(4).copied().unwrap_or(0).max(0) as u32;
-    if mine.is_some() || spend_use(ctx, object.guid, charges) {
+    if mine.is_some() || spend_use(ctx, object.guid, data.charges) {
         deactivate_from_script(ctx, object, 0);
     }
 }
@@ -389,23 +415,10 @@ fn owned_traps(ctx: &ReducerContext, now_secs: u64, visited: &mut HashSet<u64>) 
             continue;
         };
         let entry = object.template_entry;
-        let Some(trap) = ctx
-            .db
-            .game_gameobject_trap()
-            .entry()
-            .find(entry)
-            .filter(|t| t.spell_id != 0)
-        else {
+        let Some(data) = proximity_trap(ctx, entry) else {
             continue;
         };
-        let Some(data) = ctx.db.game_gameobject_query().entry().find(entry) else {
-            continue;
-        };
-        let Some(radius) = owned_radius(
-            entry,
-            data.data.get(2).copied().unwrap_or(0),
-            data.data.get(4).copied().unwrap_or(0).max(0) as u32,
-        ) else {
+        let Some(radius) = owned_radius(entry, data.radius, data.charges) else {
             continue;
         };
         let Some(owner) = ctx
@@ -422,7 +435,7 @@ fn owned_traps(ctx: &ReducerContext, now_secs: u64, visited: &mut HashSet<u64>) 
             if let Some(target) =
                 crate::hunter_trap::nearest_enemy(ctx, &owner, &object, radius, false)
             {
-                activate(ctx, object, &trap, &data, Some(&owner), &target);
+                activate(ctx, object, &data, Some(&owner), &target);
             }
         }
     }
@@ -532,17 +545,11 @@ fn search(
                     continue;
                 }
                 let entry = object.template_entry;
-                let Some(trap) = ctx.db.game_gameobject_trap().entry().find(entry) else {
+                let Some(data) = proximity_trap(ctx, entry) else {
                     continue;
                 };
-                let Some(data) = ctx.db.game_gameobject_query().entry().find(entry) else {
-                    continue;
-                };
-                let radius = proximity_radius(entry, data.data.get(2).copied().unwrap_or(0));
-                if trap.spell_id == 0
-                    || !within_radius(delta, radius, padding)
-                    || !ready(ctx, object.guid, now_secs)
-                {
+                let radius = proximity_radius(entry, data.radius);
+                if !within_radius(delta, radius, padding) || !ready(ctx, object.guid, now_secs) {
                     continue;
                 }
                 if probing {
@@ -557,7 +564,7 @@ fn search(
                     .filter(|u| {
                         crate::helpers::in_same_partition(u, object.map_id, object.instance_id)
                     });
-                activate(ctx, object, &trap, &data, owner.as_ref(), player);
+                activate(ctx, object, &data, owner.as_ref(), player);
                 // A teleport or lethal spell invalidates the original search position.
                 if crate::native::is_world_porting(ctx, guid)
                     || crate::helpers::live_entity(ctx, guid)

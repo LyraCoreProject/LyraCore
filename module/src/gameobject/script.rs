@@ -257,7 +257,18 @@ pub(crate) fn queue_deactivation(ctx: &ReducerContext, guid: u64, seconds: u32) 
     }
 }
 
+pub(super) fn removing(ctx: &ReducerContext, guid: u64) -> bool {
+    ctx.db
+        .game_script_object_pending()
+        .go_guid()
+        .find(guid)
+        .is_some_and(|row| row.respawn_secs.is_none())
+}
+
 pub(crate) fn queue_removal(ctx: &ReducerContext, object: &GameObject) {
+    if removing(ctx, object.guid) {
+        return;
+    }
     let pending = ctx.db.game_script_object_pending();
     pending.go_guid().delete(object.guid);
     pending.insert(PendingObject {
@@ -701,7 +712,9 @@ impl ObjectSummon {
             } else if beacon {
                 0
             } else {
-                self.deadline(now_micros(ctx))
+                // SetRespawnTime starts the parent and any linked trap at
+                // time(nullptr), independent of the subsecond cast time.
+                self.deadline(crate::time::now_secs(ctx) * 1_000_000)
             },
             grid_x: 0,
             grid_y: 0,
