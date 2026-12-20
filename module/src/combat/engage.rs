@@ -663,11 +663,16 @@ fn release_spell_victim(ctx: &ReducerContext, guid: u64, next: Option<u64>) -> b
     true
 }
 
-fn attackers_of(ctx: &ReducerContext, guid: u64) -> Vec<u64> {
+fn attackers_of(
+    ctx: &ReducerContext,
+    guid: u64,
+    mut observe: impl FnMut(&MeleeAttack),
+) -> Vec<u64> {
     ctx.db
         .game_melee_attack()
         .by_target()
         .filter(guid)
+        .inspect(|a| observe(a))
         .map(|a| a.attacker_guid)
         .chain(
             ctx.db
@@ -686,7 +691,14 @@ fn disengage_with_combat_check(
     keeps_own_tag: bool,
     guards: &[u64],
 ) {
-    let mut attackers_of_guid = attackers_of(ctx, guid);
+    // Deletion loses the movement generator. Only CHASE lets an escort
+    // leave combat with attackers still present (Unit::SelectHostileTarget).
+    let mut chasers = Vec::new();
+    let mut attackers_of_guid = attackers_of(ctx, guid, |attack| {
+        if attack.chase_sample.is_some() {
+            chasers.push(attack.attacker_guid);
+        }
+    });
     attackers_of_guid.retain(|a| !guards.contains(a));
     for a in std::iter::once(guid).chain(attackers_of_guid.iter().copied()) {
         crate::MeleeAttack::delete(ctx, a);
@@ -709,6 +721,20 @@ fn disengage_with_combat_check(
     for a in &attackers_of_guid {
         clear_target(ctx, *a);
         crate::creatures::cycle::pet_lost_victim(ctx, *a, guid);
+    }
+    if !chasers.is_empty()
+        && ctx
+            .db
+            .game_world_entity()
+            .guid()
+            .find(guid)
+            .is_some_and(|u| u.dead)
+    {
+        for actor in chasers {
+            if !guards.contains(&actor) {
+                crate::creatures::ignatz::lost_chase(ctx, actor);
+            }
+        }
     }
     let mut freed = attackers_of_guid;
     freed.extend(threat_members);
@@ -819,7 +845,7 @@ pub(crate) fn script_combat_stop(ctx: &ReducerContext, unit: &WorldEntity) {
 /// vmangos `Unit::CombatStop(true)`.
 pub(crate) fn stop_combat(ctx: &ReducerContext, guid: u64) {
     crate::spell::break_channel(ctx, guid);
-    let attackers = attackers_of(ctx, guid);
+    let attackers = attackers_of(ctx, guid, |_| {});
     for attacker_guid in std::iter::once(guid).chain(attackers) {
         crate::MeleeAttack::delete(ctx, attacker_guid);
         clear_target(ctx, attacker_guid);
