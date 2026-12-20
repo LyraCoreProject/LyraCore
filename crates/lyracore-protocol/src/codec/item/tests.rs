@@ -903,6 +903,39 @@ fn a_gifts_create_block_names_its_wrapper_and_an_unlocked_item_keeps_its_flags()
 }
 
 #[test]
+fn owner_create_links_only_occupied_slots_in_their_actual_bag() {
+    for (slot, child_slot, bank_position) in [(19, 120, 0), (63, 63, 1)] {
+        let bag = ItemInstanceView {
+            guid: 0x4000_0000_0000_0007,
+            owner_guid: 1,
+            slot,
+            container_slots: 8,
+            ..Default::default()
+        };
+        let child = ItemInstanceView {
+            guid: 0x4000_0000_0000_0099,
+            owner_guid: 1,
+            contained_guid: Some(bag.guid),
+            slot: child_slot,
+            bank_position,
+            ..Default::default()
+        };
+        let other = ItemInstanceView {
+            guid: 42,
+            owner_guid: 1,
+            contained_guid: Some(bag.guid + 1),
+            slot: child_slot,
+            bank_position,
+            ..Default::default()
+        };
+        let create = sent(&build_inventory_item_create(&bag, &[child, other]).packet());
+        assert_eq!(create.field(50), Some(0x99));
+        assert_eq!(create.field(51), Some(0x4000_0000));
+        assert_eq!(create.field(52), None);
+    }
+}
+
+#[test]
 fn item_create_object_bag_slots_build_a_container_with_num_slots() {
     let inst = ItemInstanceView {
         guid: lyracore_shared::guid::compose(lyracore_shared::guid::ITEM, (1 << 8) | 19),

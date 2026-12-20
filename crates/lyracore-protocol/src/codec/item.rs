@@ -737,6 +737,14 @@ pub fn build_item_flags_values(inst: &ItemInstanceView) -> (u16, Vec<u8>) {
 }
 
 pub fn build_item_create_object(inst: &ItemInstanceView) -> ObjectCreate {
+    build_inventory_item_create(inst, &[])
+}
+
+/// Bag::StoreItem sets the occupied slot GUIDs before the owner sees the bag.
+pub fn build_inventory_item_create(
+    inst: &ItemInstanceView,
+    inventory: &[ItemInstanceView],
+) -> ObjectCreate {
     let mut fields = UpdateMaskValues::new();
     fields
         .set_u32(idx::OBJECT_ENTRY, inst.entry)
@@ -765,6 +773,21 @@ pub fn build_item_create_object(inst: &ItemInstanceView) -> ObjectCreate {
     }
     let kind = if inst.container_slots > 0 {
         fields.set_u32(idx::CONTAINER_NUM_SLOTS, u32::from(inst.container_slots));
+        for child in inventory.iter().filter(|item| {
+            item.contained_guid == Some(inst.guid) && item.owner_guid == inst.owner_guid
+        }) {
+            let address = lyracore_shared::item::ItemSlot {
+                slot: child.slot,
+                bank_position: child.bank_position,
+            };
+            if let Some((bag, position)) = address.container() {
+                let pos = u16::from(position);
+                if bag == inst.slot && position < inst.container_slots && pos < idx::CONTAINER_SLOTS
+                {
+                    fields.set_u64(idx::CONTAINER_FIELD_SLOT_1 + 2 * pos, child.guid);
+                }
+            }
+        }
         ObjectKind::Container
     } else {
         ObjectKind::Item
