@@ -14,6 +14,8 @@ deliberate_deviations = [
 known_gaps = []
 prerequisites = []
 tests = [
+    { path = "module/tests/loot_tag.rs", function = "lethal_spell_damage_precedes_the_kill_and_attack_stop", rung = "durable_module" },
+    { path = "module/tests/swing_clock.rs", function = "instant_kill_rewards_the_warrior_for_remaining_health_only", rung = "durable_module" },
     { path = "module/tests/hunter_pet.rs", function = "owner_death_retires_live_and_dead_summons_and_refunds_once_before_release", rung = "durable_module" },
     { path = "module/tests/hunter_pet.rs", function = "flat_resurrection_revives_hunter_pets_and_summons_on_their_original_guid", rung = "durable_module" },
     { path = "module/tests/loot_tag.rs", function = "instant_kill_logs_the_tap_once_for_solo_party_and_only_the_taps_raid_subgroup", rung = "durable_module" },

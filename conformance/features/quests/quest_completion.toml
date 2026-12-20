@@ -67,3 +67,8 @@ rung = "durable_module"
 path = "module/tests/conformance/quest_turn_in.rs"
 function = "a_gameobject_can_pay_at_a_distance_only_on_the_same_map"
 rung = "durable_module"
+
+[[tests]]
+path = "module/tests/conformance/quest_turn_in.rs"
+function = "the_quest_log_slot_follows_the_money_when_it_crosses_a_quest_cost"
+rung = "durable_module"

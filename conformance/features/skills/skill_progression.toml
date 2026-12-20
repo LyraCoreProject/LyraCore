@@ -10,6 +10,7 @@ scenarios = ["skill_enchant_bracer"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "crates/lyracore-protocol/src/codec/entity/tests.rs", function = "learned_step_changes_the_skill_index_even_when_the_cap_is_unchanged", rung = "codec" },
     { path = "module/tests/conformance/skills.rs", function = "orc_creation_saves_the_starter_spell_lines_before_first_login", rung = "durable_module" },
     { path = "module/tests/conformance/skills.rs", function = "login_packs_saved_skills_and_reuses_only_the_vacant_descriptor_until_relogin", rung = "durable_module" },
     { path = "module/tests/conformance/skills.rs", function = "starting_class_general_and_racial_skills_follow_level_while_swords_need_practice", rung = "durable_module" },
@@ -38,9 +39,3 @@ symbol = "Player::UpdateCombatSkills"
 
 [real_client]
 status = "unverified"
-
-[[known_gaps]]
-description = "Login invents class skills, creation misses native languages and grants weapons of other races, and unlearning shifts later skill descriptors. Verify saved skill order, fixed ranges and first vacant slot reuse against Player::_LoadSkills and Player::SetSkill."
-path = "module/src/native/book.rs"
-symbol = "skills"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp"

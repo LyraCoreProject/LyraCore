@@ -18,7 +18,7 @@ tests = [
     { path = "conformance/support/properties/mod.rs", function = "portal_transfer_drops_both_characters_and_only_the_peers_equipment", rung = "unit" },
     { path = "module/src/native/teleport.rs", function = "closing_before_worldport_ack_starts_the_pending_transfer_only", rung = "unit" },
     { path = "module/tests/ghost_instance_entry.rs", function = "a_full_dungeon_interrupts_a_turn_sensitive_channel_but_spares_an_animation_channel", rung = "durable_module" },
-    { path = "importer/src/world_import_source_tests.rs", function = "areatrigger_teleports_trim_the_name_and_keep_the_target", rung = "unit" },
+    { path = "importer/src/world_import_source_tests.rs", function = "areatrigger_teleports_preserve_the_name_and_keep_the_target", rung = "unit" },
     { path = "module/tests/ghost_instance_entry.rs", function = "portal_requirements_refuse_before_revival_and_send_the_selected_message", rung = "durable_module" },
     { path = "module/tests/duel_killing_blow.rs", function = "a_full_dungeon_still_ends_the_cross_map_duel_before_refusing_entry", rung = "durable_module" },
     { path = "module/src/spell/tables.rs", function = "teleport_interrupts_only_channels_cancelled_by_movement_or_turning", rung = "unit" },

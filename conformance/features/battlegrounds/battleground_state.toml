@@ -67,7 +67,7 @@ rung = "unit"
 
 [[tests]]
 path = "module/src/battleground/warsong.rs"
-function = "only_a_ground_pickup_grants_the_aura_before_the_world_states"
+function = "pickup_casts_before_the_states_only_on_the_ground_and_announces_before_removal"
 rung = "unit"
 
 # BattleGroundWS.cpp:525 HandleAreaTrigger consumes six buff triggers and sends the default warning through WorldSession::SendAreaTriggerMessage.

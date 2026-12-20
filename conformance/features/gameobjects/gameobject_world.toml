@@ -8,8 +8,10 @@ dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["gameobject_world"]
 prerequisites = []
-known_gaps = []
 tests = [
+    { path = "importer/src/go_model.rs", function = "dynamic_m2_preserves_local_xyz_and_uses_vmo_winding", rung = "unit" },
+    { path = "module/src/go_collider.rs", function = "an_off_centre_face_survives_scaled_yaw_and_the_origin_bound", rung = "unit" },
+    { path = "module/tests/raid_lockout.rs", function = "a_saved_raid_unloads_its_copies_and_rebuilds_them_on_the_next_visit", rung = "durable_module" },
     { path = "importer/src/world_import_gameobjects_tests.rs", function = "named_lifecycle_scripts_do_not_count_as_unsupported", rung = "unit" },
     { path = "importer/src/world_import_gameobjects_tests.rs", function = "static_and_pooled_objects_retain_active_and_respawn_flags", rung = "unit" },
     { path = "module/src/gameobject.rs", function = "random_respawn_rolls_before_scaling_above_realm_population", rung = "unit" },
@@ -24,7 +26,7 @@ tests = [
     { path = "module/src/gameobject/environment.rs", function = "charged_summons_search_units_and_only_hostile_players_spring_mines", rung = "unit" },
     { path = "module/src/spell/cast/object.rs", function = "the_invasion_circle_spell_summons_one_shard_at_the_casting_object", rung = "unit" },
     { path = "crates/lyracore-protocol/src/codec/gameobject.rs", function = "quest_chest_activation_is_private_to_each_create_and_can_be_cleared_in_view", rung = "unit" },
-    { path = "importer/src/go_model.rs", function = "chest_models_join_doors_and_buttons_but_fishing_holes_do_not", rung = "unit" },
+    { path = "importer/src/go_model.rs", function = "chest_and_goober_models_join_doors_and_buttons_but_fishing_holes_do_not", rung = "unit" },
     { path = "module/src/go_collider.rs", function = "short_rays_include_overlapping_cells_and_the_oversized_model_bucket", rung = "unit" },
     { path = "module/tests/go_collision.rs", function = "closed_doors_block_only_their_own_instance", rung = "durable_module" },
     { path = "module/tests/world_scripts.rs", function = "a_bell_already_in_view_rings_once_for_a_mid_hour_start", rung = "durable_module" },
@@ -60,7 +62,6 @@ tests = [
     { path = "module/tests/hunter_traps.rs", function = "a_distant_spawn_enters_and_leaves_sight_inside_one_cell", rung = "durable_module" },
     { path = "module/src/gameobject/lifecycle.rs", function = "faire_music_rechecks_both_open_events_even_after_a_silent_pulse", rung = "unit" },
     { path = "module/src/gameobject/fishing.rs", function = "bite_starts_after_the_strict_second_boundary_and_ends_at_expiry", rung = "unit" },
-    { path = "importer/src/world_import_gameobjects_tests.rs", function = "vmangos_gameobjects_select_versions_and_ranges_skip_disabled_and_translate_states", rung = "unit" },
     { path = "module/src/native/query.rs", function = "gameobject_query_restores_gathering_chests_and_sanitizes_invalid_types", rung = "unit" },
     { path = "module/tests/conformance/item_loot.rs", function = "a_vein_guarantees_its_minimum_and_never_exceeds_its_maximum", rung = "durable_module" },
     { path = "module/tests/conformance/item_loot.rs", function = "a_restocking_chest_stays_visible_and_refuses_use_until_ready", rung = "durable_module" },
@@ -125,6 +126,18 @@ status = "unverified"
 
 [[deliberate_deviations]]
 id = "chest_without_respawn_time"
-result = "A looted chest whose spawn and template have no positive respawn time, or that stands in an Instance, stays despawned until the Instance or the World Source reloads. The Reference Server keeps a world chest with a zero respawn delay in place and lets it be opened again at once, and respawns an Instance chest after its respawn delay."
-reason = "A zero-delay chest that refills the moment it is looted hands out unlimited loot. Instance chests keep the rule they had before chests respawned: their loot comes back with the next Instance."
+result = "A fully looted, normally spawned chest without a restock timer respawns after its positive delay, including inside instances. At zero delay it stays gone. A saved raid keeps that depletion and the pool slot until reset, even across unloads."
+reason = "The reference allows immediate reuse at zero delay. Recording the last successful claim prevents repeat looting by reopening the chest or leaving and reloading the same raid. Partial loot and empty rolls do not establish a saved claim."
 source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/GameObject.cpp"
+
+[[known_gaps]]
+description = "Ordinary dungeon copies omit static quest givers and spell focuses unless another copy rule selects them. A local quest or spell lookup then has no object to find."
+path = "module/src/instance.rs"
+symbol = "populate_instance"
+evidence = "GO_COPY_TYPES and the source filter in populate_instance. Compare GameObject::LoadFromDB in https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/GameObject.cpp#L959-L1018"
+
+[[known_gaps]]
+description = "The importer excludes pool members before collecting gameobject_scripts roots. A script used only by a pooled spawn can be missing even when the pool selects that point."
+path = "importer/src/world_import.rs"
+symbol = "script_world"
+evidence = "The placed filter excludes pools before scripted_spawns is intersected with placed. See gameobject_pools::point_guid and module/src/gameobject.rs::use_script."

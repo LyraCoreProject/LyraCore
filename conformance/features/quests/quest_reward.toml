@@ -281,3 +281,13 @@ rung = "unit"
 path = "module/tests/conformance/quest_reward_spell.rs"
 function = "a_timed_triggered_reward_waits_for_its_cast_timer"
 rung = "durable_module"
+
+[[tests]]
+path = "module/src/items/exchange.rs"
+function = "repeated_payments_and_refills_keep_each_change_even_when_the_total_is_unchanged"
+rung = "unit"
+
+[[tests]]
+path = "module/tests/taming_rod_quests.rs"
+function = "a_flag_quest_effect_rewards_once_without_an_accepted_quest"
+rung = "durable_module"

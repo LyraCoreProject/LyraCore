@@ -47,3 +47,8 @@ rung = "unit"
 path = "module/tests/conformance/tier1.rs"
 function = "spell_learning_links_matches_its_golden_trace"
 rung = "durable_module"
+
+[[tests]]
+path = "importer/src/world_import_spellmeta.rs"
+function = "herb_gathering_and_seal_override_only_the_rank_chain"
+rung = "unit"

@@ -694,3 +694,8 @@ rung = "unit"
 path = "module/src/nav/random.rs"
 function = "a_deck_route_crosses_only_connected_model_polygons"
 rung = "unit"
+
+[[tests]]
+path = "module/tests/guardians.rs"
+function = "guardians_attack_players_survive_owner_death_and_expire_in_combat"
+rung = "durable_module"

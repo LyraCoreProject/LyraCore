@@ -70,7 +70,7 @@ rung = "unit"
 
 [[tests]]
 path = "importer/src/world_import_gossip_tests.rs"
-function = "jail_prisoners_keep_the_escape_script_before_windsor_enables_gossip"
+function = "scripted_speakers_keep_options_before_their_ai_enables_gossip"
 rung = "unit"
 
 [[tests]]
@@ -475,7 +475,7 @@ rung = "unit"
 
 [[tests]]
 path = "module/src/gameobject/environment.rs"
-function = "moonlight_traps_use_player_proximity_while_other_script_summons_stay_excluded"
+function = "only_charged_traps_with_an_owner_search_for_hostile_units"
 rung = "unit"
 
 [[tests]]
@@ -561,4 +561,9 @@ rung = "unit"
 [[tests]]
 path = "module/src/native/quest.rs"
 function = "sharpbeaks_cage_and_the_disruption_ends_keep_their_source_slots"
+rung = "unit"
+
+[[tests]]
+path = "module/src/quest/replacements.rs"
+function = "corrupted_plants_use_their_own_partner_and_never_invent_a_partner"
 rung = "unit"

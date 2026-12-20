@@ -42,3 +42,13 @@ rung = "unit"
 path = "module/src/native/creature.rs"
 function = "a_chase_aboard_packs_the_ship_and_replays_in_deck_coordinates"
 rung = "unit"
+
+[[tests]]
+path = "crates/lyracore-protocol/src/codec/update_object/tests.rs"
+function = "transport_removals_share_one_block_with_the_transport_header"
+rung = "codec"
+
+[[tests]]
+path = "module/src/native/world.rs"
+function = "entry_separates_only_the_present_carrier_from_map_transports"
+rung = "unit"
