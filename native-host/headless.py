@@ -220,6 +220,11 @@ def teleport_ack(body):
     return struct.pack('<QII', packed_guid(body), counter, 0)
 
 
+def gameobject_guid(entry, spawn):
+    """Static game objects include their template entry on the wire."""
+    return (0xf110 << 48) | (entry << 24) | (spawn & 0xffffff)
+
+
 def packed_guid(body):
     mask, body = body[0], iter(body[1:])
     return int.from_bytes(bytes(next(body) if mask & (1 << index) else 0 for index in range(8)), 'little')

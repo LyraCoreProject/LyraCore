@@ -16,6 +16,7 @@ def check(host):
     worlds = (eastern, western)
     for shard in worlds:
         host.call('debug_seed_scenario_fixtures', database=shard)
+        host.ensure_home_map(shard)
         host.sql('DELETE FROM game_character WHERE guid = 1', shard)
         host.call('operator_add_peer_shard', [host.identity(shard), shard])
         host.call('operator_add_peer_shard', [host.identity(), 'realm'], database=shard)
