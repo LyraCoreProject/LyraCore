@@ -421,7 +421,9 @@ fn spawn_at_actor<W: EventAiWorld>(
         lifetime_ms,
         despawn,
     };
-    world.eventai_place_summon(sequence, guid, creature_entry, &location, &summoner, true);
+    if !world.eventai_place_summon(sequence, guid, creature_entry, &location, &summoner, true) {
+        return ActionResult::Refused;
+    }
     if target != InstructionTarget::SelfActor {
         if let Some(target_guid) = selected_target {
             world.eventai_engage_summon(guid, target_guid);
@@ -979,7 +981,9 @@ fn summon<W: EventAiWorld>(
         world.eventai_release_summon_sequence(sequence);
         return ActionResult::Refused;
     }
-    world.eventai_place_summon(sequence, guid, creature_entry, &location, &summoner, false);
+    if !world.eventai_place_summon(sequence, guid, creature_entry, &location, &summoner, false) {
+        return ActionResult::Refused;
+    }
     if let Some((script, run_by_default)) = script {
         if run_by_default {
             world.apply_eventai_movement(
@@ -1061,7 +1065,7 @@ pub(super) fn place_summon(
     location: &SummonLocation,
     summoner: &EventAiUnit,
     at_contact: bool,
-) {
+) -> bool {
     // CreatureCreatePos measures CONTACT_DISTANCE between the two models.
     let contact = at_contact.then(|| {
         let radius = crate::pass::unit(ctx, summoner.guid).map_or(0.389, |unit| {
@@ -1072,7 +1076,7 @@ pub(super) fn place_summon(
             radius,
         }
     });
-    place_summon_entity(
+    if !place_summon_entity(
         ctx,
         sequence,
         guid,
@@ -1086,7 +1090,21 @@ pub(super) fn place_summon(
             contact,
         },
         SummonKind::Temporary,
-    );
+    ) {
+        return false;
+    }
+    notify_summoner(ctx, summoner.guid, guid, entry).is_ok()
+}
+
+fn notify_summoner(ctx: &ReducerContext, owner: u64, guid: u64, entry: u32) -> Result<u64, String> {
+    super::edges::eventai_on_summoned(ctx, owner, guid, entry);
+    // JustSummoned itself can run a script which removes the new creature.
+    ctx.db
+        .game_world_entity()
+        .guid()
+        .find(guid)
+        .map(|_| guid)
+        .ok_or_else(|| format!("summon {guid} removed by its summoner"))
 }
 
 struct Summoner {
@@ -1201,7 +1219,7 @@ fn place_summon_entity(
     location: &SummonLocation,
     summoner: Summoner,
     kind: SummonKind,
-) {
+) -> bool {
     let guardian_seed = match kind {
         SummonKind::Guardian { seed, .. } => Some(seed),
         _ => None,
@@ -1218,9 +1236,12 @@ fn place_summon_entity(
         expiry.home_orientation = location.orientation;
         expiry.despawn = location.despawn;
         expiry_table.scheduled_id().update(expiry);
+    } else {
+        return false;
     }
     let Some(template) = ctx.db.game_creature_template().entry().find(entry) else {
-        return;
+        release_summon_sequence(ctx, sequence);
+        return false;
     };
 
     let spawn = crate::CreatureSpawn {
@@ -1336,18 +1357,36 @@ fn place_summon_entity(
             },
         });
     crate::gameobject::endurance::prepare(&mut entity);
-    if matches!(kind, SummonKind::Totem { .. }) {
-        crate::creatures::spawn::insert_at_chosen_height(ctx, entity);
+    let placed = if matches!(kind, SummonKind::Totem { .. }) {
+        crate::creatures::spawn::insert_at_chosen_height(ctx, entity)
     } else if matches!(kind, SummonKind::Temporary)
         && lyracore_shared::guid::is_creature(summoner.guid)
     {
-        crate::creatures::spawn::insert_temporary(ctx, entity, summoner.guid);
+        crate::creatures::spawn::insert_temporary(ctx, entity, summoner.guid)
     } else {
-        crate::creatures::insert_creature_entity(ctx, entity);
+        crate::creatures::spawn::try_insert_creature_entity(ctx, entity)
+    };
+    // Notice and OnSpawn can synchronously despawn the actor. Normal despawn
+    // already claimed its expiry. Only unwind an unplaced life we still own,
+    // never a queued respawn or another life reusing the same GUID.
+    if !placed || ctx.db.game_world_entity().guid().find(guid).is_none() {
+        if let Some(expiry) = expiry_table
+            .creature_guid()
+            .find(guid)
+            .filter(|row| row.life_seq == sequence && row.waiting.is_none())
+        {
+            ctx.db
+                .game_creature_ai_summon_origin()
+                .creature_guid()
+                .delete(guid);
+            release_summon_sequence(ctx, expiry.scheduled_id);
+        }
+        return false;
     }
     if template.creator_loot && created_by_spell != 0 && creator_guid != 0 {
         crate::loot::tag::tag_for_creator(ctx, guid, creator_guid);
     }
+    true
 }
 
 pub(super) fn engage_summon(ctx: &ReducerContext, creature_guid: u64, target_guid: u64) {
@@ -1422,8 +1461,7 @@ pub(crate) fn place_delayed_summon(
         contact: None,
     };
     let guid = create_summon(ctx, summoner, entry, location, SummonKind::Temporary)?;
-    super::edges::eventai_on_summoned(ctx, summoner_guid, guid, entry);
-    Ok(guid)
+    notify_summoner(ctx, summoner_guid, guid, entry)
 }
 
 pub(crate) fn place_temporary_summon(
@@ -1598,8 +1636,7 @@ fn place_owned_summon(
         contact,
     };
     let guid = create_summon(ctx, summoner, entry, location, kind)?;
-    super::edges::eventai_on_summoned(ctx, caster.guid, guid, entry);
-    Ok(guid)
+    notify_summoner(ctx, caster.guid, guid, entry)
 }
 
 /// GameObjects have no Unit AI or pet ownership. Origin and expiry belong to
@@ -1680,8 +1717,9 @@ fn create_summon(
         release_summon_sequence(ctx, sequence);
         return Err(format!("summon guid {guid} is already live"));
     }
-    place_summon_entity(ctx, sequence, guid, entry, &location, summoner, kind);
-    Ok(guid)
+    place_summon_entity(ctx, sequence, guid, entry, &location, summoner, kind)
+        .then_some(guid)
+        .ok_or_else(|| format!("summon {guid} did not survive placement"))
 }
 
 fn summon_guid(entry: u32, scheduled_id: u64) -> Option<u64> {
@@ -2097,7 +2135,7 @@ pub(crate) fn verify_summon_expiry_boundaries_for_debug(
     let replacement_sequence = claim_summon_sequence(ctx, 60_000);
     let replacement_location = location(60_000);
     let summoner = super::engine::unit_of(ctx, caster);
-    place_summon(
+    if !place_summon(
         ctx,
         replacement_sequence,
         replaced_guid,
@@ -2105,8 +2143,9 @@ pub(crate) fn verify_summon_expiry_boundaries_for_debug(
         &replacement_location,
         &summoner,
         false,
-    );
-    super::edges::eventai_on_summoned(ctx, caster.guid, replaced_guid, entry);
+    ) {
+        return Err("replacement summon was removed during placement".to_string());
+    }
     let replacement = ctx
         .db
         .game_creature_ai_summon_expiry()

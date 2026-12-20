@@ -1532,6 +1532,55 @@ fn every_random_emote_choice_reaches_the_player() {
 }
 
 #[test]
+fn a_summon_removed_on_spawn_neither_notifies_its_owner_nor_starts_its_relay() {
+    let child = CreatureInstruction::ScriptedSummon(RunningSummon {
+        summon: RuledSummonInstruction {
+            creature_entry: GUARDIAN_ENTRY,
+            summon_location_id: 7,
+            target: InstructionTarget::SelfActor,
+            despawn: crate::creatures::eventai::mobility::SummonDespawn::TimedOrDead,
+        },
+        relay_id: 45205,
+        catalogue_version: 42,
+    });
+    let despawn = CreatureInstruction::ForceDespawn(ForceDespawnInstruction { delay_ms: 0 });
+    let mut actor = definition(
+        EventAiSubject::Entry(ENTRY),
+        1,
+        InstructionSelection::All,
+        vec![child],
+    );
+    let mut on_summoned = actor.rules[0].clone();
+    on_summoned.source_rule_id = 2;
+    on_summoned.event = EventCondition::OnSummoned(CreatureEntryCondition {
+        creature_entry: GUARDIAN_ENTRY,
+    });
+    on_summoned.instructions = vec![despawn.clone()];
+    actor.rules.push(on_summoned);
+    actor.revision = normalized_revision(actor.subject, &actor.rules);
+
+    let mut spawn = definition(
+        EventAiSubject::Entry(GUARDIAN_ENTRY),
+        3,
+        InstructionSelection::All,
+        vec![despawn],
+    );
+    spawn.rules[0].event = EventCondition::OnSpawn(SpawnCondition::Always);
+    spawn.revision = normalized_revision(spawn.subject, &spawn.rules);
+    let mut scenario = world()
+        .eventai_template(GUARDIAN_ENTRY)
+        .eventai_summon(7, point(2.), 0., 240_000)
+        .rolls([0, 0, 0])
+        .eventai_native_definition(actor)
+        .eventai_native_definition(spawn);
+    dispatch(&mut scenario, CREATURE);
+    assert_eq!(scenario.eventai_forced_despawns.borrow().len(), 1);
+    assert!(scenario.creatures.borrow().contains_key(&CREATURE));
+    assert!(scenario.eventai_summoned_guids().is_empty());
+    assert!(scenario.eventai_relay_starts.borrow().is_empty());
+}
+
+#[test]
 fn a_councilman_starts_the_map_event_script_without_forcing_a_run() {
     let child = CreatureInstruction::ScriptedSummon(RunningSummon {
         summon: RuledSummonInstruction {

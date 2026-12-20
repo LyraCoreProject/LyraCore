@@ -682,8 +682,8 @@ pub(super) fn insert_at_chosen_height(ctx: &ReducerContext, entity: WorldEntity)
     insert_spawn(ctx, entity, false, None)
 }
 
-pub(super) fn insert_temporary(ctx: &ReducerContext, entity: WorldEntity, summoner: u64) {
-    insert_spawn(ctx, entity, true, Some(summoner));
+pub(super) fn insert_temporary(ctx: &ReducerContext, entity: WorldEntity, summoner: u64) -> bool {
+    insert_spawn(ctx, entity, true, Some(summoner))
 }
 
 #[expect(
