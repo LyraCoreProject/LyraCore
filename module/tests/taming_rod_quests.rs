@@ -561,6 +561,45 @@ fn a_quest_complete_effect_meets_no_event_without_the_quest_or_for_a_failed_ques
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_flag_quest_effect_rewards_once_without_an_accepted_quest() {
+    let mut hunter = hunter("quest-event-flag");
+    let me = hunter.guid;
+    let money = |hunter: &Hunter| {
+        number::<u32>(
+            &hunter.shard.query_rows(&format!(
+                "SELECT money FROM game_world_entity WHERE guid = {me}"
+            ))[0],
+            "money",
+        )
+    };
+    hunter.shard.insert_row(
+        "game_quest_flags",
+        &[("quest_entry", &QUEST), ("flags", &0x400u32)],
+    );
+    hunter.shard.assert_sql(&format!(
+        "UPDATE game_quest_template SET min_level = 11, reward_money = 17 WHERE entry = {QUEST}"
+    ));
+    let before = money(&hunter);
+    hunter.cast_at(QUEST_EVENT, me);
+    assert_eq!(money(&hunter), before, "minimum level still applies");
+
+    hunter.shard.assert_sql(&format!(
+        "UPDATE game_quest_template SET min_level = 10 WHERE entry = {QUEST}"
+    ));
+    hunter.cast_at(QUEST_EVENT, me);
+    assert_eq!(money(&hunter), before + 17);
+    assert!(!hunter.has_quest_event(), "no log objective was credited");
+    let rows = hunter.shard.query_rows(&format!(
+        "SELECT rewarded FROM game_character_quest WHERE character_guid = {me} AND quest_entry = {QUEST}"
+    ));
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0]["rewarded"], "true");
+    hunter.cast_at(QUEST_EVENT, me);
+    assert_eq!(money(&hunter), before + 17, "a second effect cannot repay");
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_quest_complete_effect_needs_its_spell_focus_in_reach() {
     let mut hunter = hunter("taming-rod-quest-focus");
     let me = hunter.guid;
