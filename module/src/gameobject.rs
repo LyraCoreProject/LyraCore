@@ -607,7 +607,8 @@ impl GameObject {
                     }
                     casting::cancel(ctx, object.guid);
                     lifecycle::cancel(ctx, object.guid);
-                    script::clear_flags(ctx, object.guid);
+                    // Hidden placements retain the flags chosen by deactivation.
+                    // Only removal discards their script state.
                     chest::clear(ctx, object.guid);
                 } else {
                     lifecycle::shown(ctx, &object, old.respawn_at_micros != 0);
@@ -1726,7 +1727,7 @@ fn loot_state_distinguishes_waiting_bobbers_restock_and_queued_deactivation() {
     assert_eq!(loot_state_for(DOOR, 0, true, false, || true), 3);
 }
 
-/// Where a chest stands in its use, read from its row.
+/// The loot lifecycle of a chest, independent of its visible pose.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ChestPhase {
     /// Closed, with no loot rolled.
@@ -1737,6 +1738,7 @@ pub(crate) enum ChestPhase {
     Despawned,
 }
 
+// Legacy publish repair predates opener records and must infer use from the placement.
 pub(crate) fn chest_phase(state: u8, respawn_at_micros: u64, despawned: bool) -> ChestPhase {
     if despawned {
         ChestPhase::Despawned
@@ -1913,7 +1915,7 @@ pub(crate) fn chest_loot_released(ctx: &ReducerContext, looter_guid: u64, go_gui
     }
     if template.type_id != go_type::CHEST
         || chest::restocking(ctx, go_guid)
-        || chest_phase(chest.state, chest.respawn_at_micros, chest.despawned) != ChestPhase::Opened
+        || opened_phase(ctx, &chest) != ChestPhase::Opened
     {
         return;
     }
@@ -1930,7 +1932,7 @@ pub(crate) fn chest_loot_released(ctx: &ReducerContext, looter_guid: u64, go_gui
 fn chest_emptied(
     ctx: &ReducerContext,
     looter_guid: u64,
-    chest: GameObject,
+    mut chest: GameObject,
     template: &GameObjectTemplate,
 ) {
     let event_id = ctx
@@ -1939,7 +1941,35 @@ fn chest_emptied(
         .entry()
         .find(template.entry)
         .map_or(0, |start| start.event_id);
-    crate::creatures::start_script(ctx, ScriptTable::Event, event_id, looter_guid, chest.guid);
+    if event_id != 0 {
+        // An opener ID belongs to one roll even when the placement GUID is reused.
+        let openers = ctx.db.game_corpse_loot_eligible();
+        let Some(opener) = openers.by_corpse().filter(chest.guid).next() else {
+            return;
+        };
+        if let Some(looter) = ctx.db.game_world_entity().guid().find(looter_guid) {
+            crate::spell::send_event::dispatch(ctx, &looter, event_id, chest.guid);
+        } else {
+            crate::creatures::start_script(
+                ctx,
+                ScriptTable::Event,
+                event_id,
+                looter_guid,
+                chest.guid,
+            );
+        }
+        // The event can retire this roll or remove its placement synchronously.
+        if openers.id().find(opener.id).is_none() {
+            return;
+        }
+        let Some(current) = ctx.db.game_gameobject().guid().find(chest.guid) else {
+            return;
+        };
+        if current.despawned || current.template_entry != template.entry {
+            return;
+        }
+        chest = current;
+    }
     chest::emptied(ctx, looter_guid, chest, template);
 }
 
@@ -2066,16 +2096,19 @@ fn deactivation_visuals(ctx: &ReducerContext, object: &GameObject, template: &Ga
         }
     }
     crate::native::object::despawn_anim(ctx, object.guid);
-    if matches!(
-        template.type_id,
-        go_type::DOOR | go_type::BUTTON | go_type::GOOBER
-    ) {
-        let mut flags = template.flags;
-        if crate::instance::is_instanceable(ctx, object.map_id) {
-            const LOCK_OR_NO_INTERACT: u32 = 0x02 | 0x10;
-            let current = script::flags(ctx, object.guid, flags);
-            flags = (flags & !LOCK_OR_NO_INTERACT) | (current & LOCK_OR_NO_INTERACT);
-        }
+    let mut flags = template.flags;
+    if crate::instance::is_instanceable(ctx, object.map_id) {
+        const LOCK_OR_NO_INTERACT: u32 = 0x02 | 0x10;
+        let current = script::flags(ctx, object.guid, flags);
+        flags = (flags & !LOCK_OR_NO_INTERACT) | (current & LOCK_OR_NO_INTERACT);
+    }
+    // Only persist an override when reading the placement would yield
+    // different flags (including NO_DESPAWN added at load).
+    let query = no_damage_immune_index(template.type_id)
+        .and_then(|_| ctx.db.game_gameobject_query().entry().find(template.entry));
+    if flags == spawn_flags(ctx, object, template, query.as_ref()) {
+        script::clear_flags(ctx, object.guid);
+    } else {
         script::store_flags(ctx, object.guid, flags);
     }
 }
@@ -2119,7 +2152,7 @@ pub(crate) fn respawn_timer_elapsed(ctx: &ReducerContext, go_guid: u64) {
         return;
     }
     if !crate::game_events::spawn_shows(ctx, spawn_guid_of(ctx, &object)) {
-        hide(ctx, object);
+        unload(ctx, object);
         return;
     }
     let template = ctx
@@ -2201,8 +2234,13 @@ pub(crate) fn show_for_events(ctx: &ReducerContext, guid: u64, shows: bool) -> b
     match (shows, hidden) {
         (true, true) if starts_hidden(ctx, spawn_guid_of(ctx, &object)) => return false,
         (true, true) => return reveal_for_events(ctx, object),
-        (false, false) => hide(ctx, object),
-        _ => return false,
+        (false, false) => unload(ctx, object),
+        (false, true) => {
+            // Event removal also unloads a temporarily hidden placement.
+            script::clear_flags(ctx, guid);
+            return false;
+        }
+        (true, false) => return false,
     }
     true
 }
@@ -2266,6 +2304,13 @@ fn reveal_for_events(ctx: &ReducerContext, mut object: GameObject) -> bool {
         object.update(ctx);
     }
     true
+}
+
+// Event removal and script deletion take the placement out of the map.
+// Unlike temporary deactivation, reloading starts with its original flags.
+fn unload(ctx: &ReducerContext, object: GameObject) {
+    script::clear_flags(ctx, object.guid);
+    hide(ctx, object);
 }
 
 /// Hides the object with no respawn time: until its Game Events show it or a script summons it.
@@ -2614,8 +2659,10 @@ pub(crate) fn summon_from_relay(
             )
         })?
         .type_id;
-    if type_id == go_type::DOOR {
-        return Err(format!("relay gameobject {spawn_guid} is a door"));
+    if matches!(type_id, go_type::DOOR | go_type::FISHING_NODE) {
+        return Err(format!(
+            "relay gameobject {spawn_guid} cannot be respawned by script"
+        ));
     }
     cancel_depletion(guid);
     discard_loot(ctx, guid);
@@ -2625,7 +2672,9 @@ pub(crate) fn summon_from_relay(
         object.state = 0;
     }
     object.despawned = false;
-    object.respawn_at_micros = now_micros(ctx) + u64::from(secs) * 1_000_000;
+    // ScriptCommand_RespawnGameObject sets a minimum five-second lifetime.
+    // SetRespawnTime uses whole seconds and Update expires at equality.
+    object.respawn_at_micros = (crate::time::now_secs(ctx) + u64::from(secs.max(5))) * 1_000_000;
     object.update(ctx);
     Ok(())
 }
@@ -3686,7 +3735,9 @@ fn use_resolved_gameobject(
                 orientation: go.orientation,
             };
             let seat = closest_chair_slot(center, tmpl.data0, tmpl.size, at);
-            if at.dist_sq(&seat) > 3.0 * 3.0 {
+            // PlayerCanUse enforces the seat distance on client requests.
+            // ScriptCommand_ActivateGameObject calls Use directly after resolving the actors.
+            if !scripted && at.dist_sq(&seat) > 3.0 * 3.0 {
                 return Err("chair out of range".into());
             }
             crate::world::sit_in_chair(
@@ -4247,18 +4298,16 @@ fn use_script(
         .map(|spawn| (ScriptTable::GameObject, spawn))
 }
 
-/// A summoned chest's timer counts down to its hiding, so only an opener shows it was opened.
+/// SetGoState can move the lid without changing loot. SendLoot records an
+/// opener even for an empty window, and partial release keeps the opener.
 pub(crate) fn opened_phase(ctx: &ReducerContext, chest: &GameObject) -> ChestPhase {
-    let phase = chest_phase(chest.state, chest.respawn_at_micros, chest.despawned);
-    if phase == ChestPhase::Opened
-        && chest.state == 0
-        && !chest::restocking(ctx, chest.guid)
-        && summoned_only(ctx, chest)
-        && !has_loot_openers(ctx, chest.guid)
-    {
-        return ChestPhase::Ready;
+    if chest.despawned {
+        ChestPhase::Despawned
+    } else if has_loot_openers(ctx, chest.guid) || chest::restocking(ctx, chest.guid) {
+        ChestPhase::Opened
+    } else {
+        ChestPhase::Ready
     }
-    phase
 }
 
 fn can_loot_chest(opener_level: u32, chest_level: u32) -> bool {
