@@ -247,7 +247,7 @@ fn platforms(ctx: &ReducerContext, boss: &WorldEntity) {
         };
         eventai::mobility::change_state(ctx, guid, |s| {
             s.react_state = 0;
-            s.melee_enabled = false;
+            s.set_encounter_melee(false);
         });
         eventai::movement::apply(
             ctx,

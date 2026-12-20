@@ -2520,7 +2520,7 @@ impl EventAiWorld for DatabaseWorld<'_> {
         let row = match self.state_row(creature_guid) {
             Some(mut row) => {
                 row.phase = 0;
-                row.melee_enabled = true;
+                row.set_encounter_melee(true);
                 row.ranged_distance = 0.0;
                 row.ranged_angle = 0.0;
                 row.ranged_posture_active = false;

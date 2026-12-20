@@ -300,13 +300,13 @@ pub(crate) fn is_casting(ctx: &ReducerContext, creature_guid: u64, spell_id: u32
 }
 
 /// vmangos `CreatureAI::SetMeleeAttack`: a script or a held main ranged spell stops the swings.
-pub(crate) fn melee_enabled(ctx: &ReducerContext, creature_guid: u64) -> bool {
-    super::eventai::melee_enabled(ctx, creature_guid)
+pub(crate) fn melee_enabled(ctx: &ReducerContext, unit: &crate::WorldEntity) -> bool {
+    super::eventai::mobility::melee_enabled_for(ctx, unit)
         && !ctx
             .db
             .game_creature_spell_list_state()
             .creature_guid()
-            .find(creature_guid)
+            .find(unit.guid)
             .is_some_and(|state| state.holds_melee)
 }
 

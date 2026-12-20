@@ -87,7 +87,7 @@ impl Sylvanas {
 fn posture(ctx: &ReducerContext, guid: u64, distance: Option<f32>, angle: f32) {
     crate::actor::stop_movement(ctx, guid);
     mobility::change_state(ctx, guid, |state| {
-        state.melee_enabled = distance.is_none();
+        state.set_encounter_melee(distance.is_none());
         state.ranged_posture_active = distance.is_some();
         state.ranged_distance = distance.unwrap_or_default();
         state.ranged_angle = angle;

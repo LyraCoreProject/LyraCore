@@ -103,7 +103,7 @@ pub(super) fn aggro(ctx: &ReducerContext, boss: &WorldEntity, target: u64) {
             )?;
             mobility::change_state(ctx, guid, |state| {
                 state.react_state = 0;
-                state.melee_enabled = false;
+                state.set_encounter_melee(false);
             });
             Some(guid)
         })

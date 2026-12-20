@@ -62,7 +62,7 @@ pub(super) fn created(ctx: &ReducerContext, unit: &WorldEntity) {
     // Neither summon implements AttackStart or MoveInLineOfSight.
     mobility::change_state(ctx, unit.guid, |state| {
         state.react_state = 0;
-        state.melee_enabled = false;
+        state.set_encounter_melee(false);
     });
     ctx.db.game_viscidus().insert(Viscidus {
         creature_guid: unit.guid,
@@ -289,7 +289,7 @@ fn explode(ctx: &ReducerContext, unit: WorldEntity) {
     let unit = unit.update(ctx);
     mobility::change_state(ctx, guid, |state| {
         state.react_state = 0;
-        state.melee_enabled = false;
+        state.set_encounter_melee(false);
     });
     forget(ctx, guid);
     rows.insert(Viscidus {
@@ -367,7 +367,7 @@ fn restore(ctx: &ReducerContext, guid: u64, hidden: bool) {
     }
     mobility::change_state(ctx, guid, |state| {
         state.react_state = 2;
-        state.melee_enabled = true;
+        state.set_encounter_melee(true);
     });
     crate::aoi::refresh_entity(ctx, guid);
 }

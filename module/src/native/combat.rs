@@ -448,16 +448,8 @@ fn sends_attack_start(ctx: &ReducerContext, attacker_guid: u64) -> bool {
     }
     // CreatureAI.cpp:250–268 changes melee state without dropping the
     // victim. Object.cpp:328,357 also checks this state for late viewers.
-    crate::creatures::melee_enabled(ctx, attacker_guid)
-        && !ctx
-            .db
-            .game_world_entity()
-            .guid()
-            .find(attacker_guid)
-            .is_some_and(|attacker| {
-                attacker.has_trait(lyracore_shared::constants::creature_traits::NO_MELEE)
-                    && !crate::spell::charm::runs_pet_ai(ctx, &attacker)
-            })
+    crate::pass::unit(ctx, attacker_guid)
+        .is_some_and(|unit| crate::creatures::melee_enabled(ctx, &unit))
 }
 
 /// A melee attacker's SMSG_ATTACKSTART, which every viewer but its victim receives after the

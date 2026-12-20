@@ -154,7 +154,7 @@ pub(crate) fn combat(ctx: &ReducerContext, unit: &WorldEntity, engaged: bool) {
             row.due_ms = u64::MAX;
             row.adds.clear();
             rows.instance_id().update(row);
-            mobility::change_state(ctx, unit.guid, |s| s.melee_enabled = true);
+            mobility::change_state(ctx, unit.guid, |s| s.set_encounter_melee(true));
             crate::aoi::refresh_entity(ctx, unit.guid);
         }
         return;
@@ -301,7 +301,7 @@ pub(super) fn update(ctx: &ReducerContext, scope: &TickScope, now: u64) {
         }
         spell::interrupt_non_melee_spells(ctx, boss.guid, 0);
         cast(ctx, &boss, 17507);
-        mobility::change_state(ctx, boss.guid, |s| s.melee_enabled = false);
+        mobility::change_state(ctx, boss.guid, |s| s.set_encounter_melee(false));
         rows.instance_id().update(row);
         crate::aoi::refresh_entity(ctx, boss.guid);
         if let Some(guid) = summon(

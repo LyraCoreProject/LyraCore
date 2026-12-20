@@ -518,9 +518,31 @@ fn resolve_attack(
         return None;
     }
 
+    // Unit.cpp:290–316 handles extra attacks independently of the AI's
+    // auto-attack switch. Neither they nor a scripted bite bypass a phase hold.
+    let extra = atk.ranged_spell_id == 0
+        && has_extra_attacks(ctx, attacker.guid)
+        && (attacker.is_player() || attacker.in_combat());
+    let bite = !attacker.is_player()
+        && attacker.map_id == 409
+        && attacker.entry == 11673
+        && !crate::spell::charm::runs_pet_ai(ctx, &attacker);
+    let ordinary = attacker.is_player() || crate::creatures::melee_enabled(ctx, &attacker);
+    if !ordinary {
+        use crate::game_creature_ai_state;
+        if !(extra || bite)
+            || ctx
+                .db
+                .game_creature_ai_state()
+                .creature_guid()
+                .find(attacker.guid)
+                .is_some_and(|state| !state.melee_enabled)
+        {
+            return Some(attacker);
+        }
+    }
     if !attacker.is_player()
-        && (!crate::creatures::melee_enabled(ctx, attacker.guid)
-            || crate::creatures::obsidion::holds_attacks(ctx, &attacker)
+        && (crate::creatures::obsidion::holds_attacks(ctx, &attacker)
             || crate::creatures::doan::holds_attacks(ctx, &attacker)
             || crate::creatures::smite::holds_attacks(ctx, &attacker)
             || crate::creatures::regional_ai::holds_attacks(ctx, &attacker)
@@ -535,7 +557,10 @@ fn resolve_attack(
     if pacified_melee(attacker.unit_flags, atk.ranged_spell_id)
         || crate::spell::is_action_blocked(ctx, atk.attacker_guid)
     {
-        if atk.ranged_spell_id == 0 && !crate::spell::is_non_melee_spell_casting(ctx, attacker.guid)
+        if ordinary
+            && !bite
+            && atk.ranged_spell_id == 0
+            && !crate::spell::is_non_melee_spell_casting(ctx, attacker.guid)
         {
             delay_blocked_hands(ctx, &atk, &attacker, None, realm_ms);
         }
@@ -594,8 +619,11 @@ fn resolve_attack(
     }
 
     // Unit::UpdateMeleeAttackingState holds normal swings through casts and channels.
-    let extra = ranged.is_none() && has_extra_attacks(ctx, attacker.guid);
-    if ranged.is_none() && !extra && crate::spell::is_non_melee_spell_casting(ctx, attacker.guid) {
+    if ranged.is_none()
+        && !extra
+        && !bite
+        && crate::spell::is_non_melee_spell_casting(ctx, attacker.guid)
+    {
         return Some(attacker);
     }
     let attacker_placed = placed(ctx, &attacker);
@@ -621,7 +649,7 @@ fn resolve_attack(
             in_melee_reach(&attacker_placed.body, &target_placed.body),
         );
     }
-    if let Some(block) = swing_blocked(
+    let block = swing_blocked(
         ctx,
         &attacker,
         &attacker_placed,
@@ -629,12 +657,36 @@ fn resolve_attack(
         &target_placed,
         ranged.is_some(),
         dist_sq,
-    ) {
+    );
+    // molten_core.cpp:239–246 checks only readiness and reach for Vicious
+    // Bite. A held extra attack still requires facing and spends the hand first.
+    if bite && (!extra || block.is_some()) {
+        if in_melee_reach(&attacker_placed.body, &target_placed.body)
+            && clock.wait_ms(
+                Hand::Main,
+                atk.swing_stamp(),
+                || effective_swing_time(ctx, &attacker),
+                realm_ms,
+            ) == 0
+        {
+            let _ = crate::spell::cast_triggered(
+                ctx,
+                attacker.guid,
+                19319,
+                attacker.level as u8,
+                target.guid,
+            );
+            stamp_main_hand(ctx, &attacker, now_ms);
+            super::engage::enter_hit_combat(ctx, attacker.guid, target.guid);
+        }
+        return Some(attacker);
+    }
+    if let Some(block) = block {
         if ranged_due {
             crate::MeleeAttack::end_auto_repeat(ctx, atk.attacker_guid);
             return None;
         }
-        if ranged.is_none() {
+        if ordinary && ranged.is_none() {
             delay_blocked_hands(ctx, &atk, &attacker, Some(block.swing_error()), realm_ms);
         }
         return Some(attacker);
@@ -665,6 +717,10 @@ fn resolve_attack(
             attacker = entities.guid().find(attacker.guid)?;
             if attacker.dead {
                 return None;
+            }
+            // A proc can change posture, too. Do not leak an off-hand swing.
+            if bite || !crate::creatures::melee_enabled(ctx, &attacker) {
+                return Some(attacker);
             }
         }
         target = entities.guid().find(target.guid)?;
@@ -1165,32 +1221,6 @@ fn fire_melee_swing(
 ) {
     let attacker_guid = attacker.guid;
     let target_guid = target.guid;
-    let melee = ctx.db.game_melee_attack();
-    // An Ancient Core Hound spends its ready main-hand swing on Vicious Bite.
-    let bite = !extra && attacker.map_id == 409 && attacker.entry == 11673;
-    if (bite || attacker.has_trait(lyracore_shared::constants::creature_traits::NO_MELEE))
-        && !crate::spell::charm::runs_pet_ai(ctx, attacker)
-    {
-        if bite {
-            let _ = crate::spell::cast_triggered(
-                ctx,
-                attacker_guid,
-                19319,
-                attacker.level as u8,
-                target_guid,
-            );
-        }
-        // It keeps the clock and the fight of a swing it never makes.
-        if let Some(mut fresh) = melee.attacker_guid().find(attacker_guid) {
-            fresh.stamp_swing(HandStamp {
-                last_ms: now_ms,
-                interval_ms: effective_swing_time(ctx, attacker),
-            });
-            crate::MeleeAttack::update(ctx, fresh);
-        }
-        super::engage::enter_hit_combat(ctx, attacker_guid, target_guid);
-        return;
-    }
     // vmangos UpdateMeleeAttackingState flags a Character's swing, landed or not; DealDamage flags
     // a pet's owner.
     crate::pvp::harmed(ctx, attacker, target);

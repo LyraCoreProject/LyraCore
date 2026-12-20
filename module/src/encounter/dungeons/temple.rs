@@ -255,7 +255,7 @@ pub(super) fn combat(ctx: &ReducerContext, unit: &WorldEntity, engaged: bool) {
         return;
     }
     let (phase, delay) = if unit.entry == EYE {
-        mobility::change_state(ctx, guid, |s| s.melee_enabled = false);
+        mobility::change_state(ctx, guid, |s| s.set_encounter_melee(false));
         eventai::movement::apply(
             ctx,
             guid,
