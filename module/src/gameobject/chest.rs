@@ -1,6 +1,169 @@
 //! vmangos DoLootRelease and the chest branches of GameObject::Update.
 use super::*;
 
+/// A final claim survives unloading the raid. The low 64 bits identify the
+/// original spawn or tagged pool point, never the transient copy. The upper
+/// bits bind its template so a different placement reusing the ID is unaffected.
+#[table(
+    accessor = game_depleted_raid_chest,
+    index(accessor = by_instance_key, btree(columns = [instance_id, key]))
+)]
+pub struct DepletedRaidChest {
+    #[primary_key]
+    #[auto_inc]
+    pub id: u64,
+    pub instance_id: u64,
+    pub key: u128,
+}
+
+crate::outside_table_catalog!(game_depleted_raid_chest);
+
+fn placement_key(source: u64, entry: u32) -> u128 {
+    (u128::from(entry) << 64) | u128::from(source)
+}
+
+pub(crate) fn depleted_chests(ctx: &ReducerContext, instance_id: u64) -> Vec<u128> {
+    ctx.db
+        .game_depleted_raid_chest()
+        .by_instance_key()
+        .filter(instance_id)
+        .map(|row| row.key)
+        .collect()
+}
+
+pub(super) fn clear_instance(ctx: &ReducerContext, instance_id: u64) {
+    ctx.db
+        .game_depleted_raid_chest()
+        .by_instance_key()
+        .delete(instance_id);
+}
+
+pub(crate) fn restore_depleted_chests(ctx: &ReducerContext, instance_id: u64, keys: &[u128]) {
+    let rows = ctx.db.game_depleted_raid_chest();
+    for &key in keys {
+        if rows
+            .by_instance_key()
+            .filter((instance_id, key))
+            .next()
+            .is_none()
+        {
+            rows.insert(DepletedRaidChest {
+                id: 0,
+                instance_id,
+                key,
+            });
+        }
+    }
+}
+
+pub(crate) fn raid_chest_depleted(
+    ctx: &ReducerContext,
+    instance_id: u64,
+    source: u64,
+    entry: u32,
+) -> bool {
+    instance_id != 0
+        && ctx
+            .db
+            .game_depleted_raid_chest()
+            .by_instance_key()
+            .filter((instance_id, placement_key(source, entry)))
+            .next()
+            .is_some()
+}
+
+pub(super) fn depleted(ctx: &ReducerContext, object: &GameObject) -> bool {
+    object.instance_id != 0
+        && placement_guid(ctx, object).is_some_and(|source| {
+            raid_chest_depleted(ctx, object.instance_id, source, object.template_entry)
+        })
+}
+
+/// Called only after a successful take, before release can run scripts or a
+/// disconnect can discard the roll. Unclaimed personal rows still count.
+pub(crate) fn record_chest_claim(ctx: &ReducerContext, source_guid: u64) {
+    if !is_gameobject_guid(source_guid) || script::is_summon(source_guid) {
+        return;
+    }
+    let Some(object) = ctx.db.game_gameobject().guid().find(source_guid) else {
+        return;
+    };
+    if object.instance_id == 0
+        || object.despawned
+        || !crate::loot::corpse_is_looted(ctx, source_guid, crate::loot::purse(ctx, source_guid))
+        || ctx
+            .db
+            .game_map()
+            .id()
+            .find(object.map_id)
+            .is_none_or(|map| map.map_type != crate::instance::MAP_TYPE_RAID)
+    {
+        return;
+    }
+    let Some(source) = placement_guid(ctx, &object) else {
+        return;
+    };
+    if source == source_guid || summoned_only_spawn(ctx, source) {
+        return;
+    }
+    let Some(template) = ctx
+        .db
+        .game_gameobject_template()
+        .entry()
+        .find(object.template_entry)
+    else {
+        return;
+    };
+    if template.type_id != go_type::CHEST || base_delay(ctx, &object, Some(&template)) != 0 {
+        return;
+    }
+    let config = settings(ctx, template.entry);
+    if config.restock_secs != 0 || (config.min != 0 && config.max > config.min) {
+        return;
+    }
+    restore_depleted_chests(
+        ctx,
+        object.instance_id,
+        &[placement_key(source, template.entry)],
+    );
+}
+
+/// Reserve the selected branch at each level, even across an event unload
+/// which removes all the physical copies and child selection rows.
+pub(super) fn reserved_pools(ctx: &ReducerContext, scope: PoolScope) -> HashSet<u32> {
+    let mut reserved = HashSet::new();
+    let PoolScope::Instance {
+        instance_id,
+        map_id,
+    } = scope
+    else {
+        return reserved;
+    };
+    for key in depleted_chests(ctx, instance_id) {
+        let source = key as u64;
+        let Some(point) = pool_point_id_of(source) else {
+            continue;
+        };
+        let Some(member) = ctx.db.game_gameobject_pool_member().point_id().find(point) else {
+            continue;
+        };
+        if member.map_id != map_id || placement_key(source, member.template_entry) != key {
+            continue;
+        }
+        let mut pool = member.pool_id;
+        for _ in 0..=MAX_POOL_DEPTH {
+            if pool == 0 || !reserved.insert(pool) {
+                break;
+            }
+            let Some(link) = ctx.db.game_gameobject_pool_link().pool_id().find(pool) else {
+                break;
+            };
+            pool = link.parent_pool_id;
+        }
+    }
+    reserved
+}
+
 /// The indexed object deadline wakes both kinds of cooldown. Keep a summon’s
 /// own end here while a shorter cooldown occupies the deadline.
 #[table(accessor = game_chest_cooldown)]

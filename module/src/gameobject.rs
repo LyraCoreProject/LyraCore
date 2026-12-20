@@ -1,5 +1,8 @@
 pub(crate) mod casting;
 mod chest;
+pub(crate) use chest::{
+    depleted_chests, raid_chest_depleted, record_chest_claim, restore_depleted_chests,
+};
 pub(crate) mod darrowshire;
 pub(crate) mod deadmines;
 pub(crate) mod dreadsteed;
@@ -1322,6 +1325,17 @@ fn activate_point(
     object.insert(ctx);
 }
 
+// A spent point still occupies its slot, even when no copy survived unload.
+fn spent_point(ctx: &ReducerContext, scope: PoolScope, member: &GameObjectPoolMember) -> bool {
+    scope.admits_map(member.map_id)
+        && raid_chest_depleted(
+            ctx,
+            scope.instance_id(),
+            pool_point_guid(member.point_id),
+            member.template_entry,
+        )
+}
+
 fn active_points(
     ctx: &ReducerContext,
     scope: PoolScope,
@@ -1329,7 +1343,7 @@ fn active_points(
 ) -> HashSet<u64> {
     members
         .iter()
-        .filter(|m| scope.active_guid(ctx, m.point_id).is_some())
+        .filter(|m| scope.active_guid(ctx, m.point_id).is_some() || spent_point(ctx, scope, m))
         .map(|m| m.point_id)
         .collect()
 }
@@ -1365,6 +1379,8 @@ fn fill_members(
     // Child pools and members share the limit, as vmangos `mSpawnedPools` counts both.
     let children_up = active_child_pools(ctx, scope, &child_pools(ctx, pool_id), None, depth).len();
     let held = taken.len() + children_up;
+    let restore_timers = matches!(timing, PoolTiming::Restore(_))
+        && (held == 0 || chest::reserved_pools(ctx, scope).contains(&pool_id));
     let mut brought_up = 0;
     // Only an all-explicit, one-place group has an unclaimed tail. Its weights
     // are already in basis points, so the tail belongs on the same roll.
@@ -1383,7 +1399,7 @@ fn fill_members(
         });
         // PoolGroup::SpawnObject restores timed points before rolling remaining
         // places in a fresh group. Child group selection is still a new roll.
-        let saved = if held == 0 && matches!(timing, PoolTiming::Restore(_)) {
+        let saved = if restore_timers {
             candidates
                 .iter()
                 .find(|m| timing.saved(ctx, m.point_id).is_some())
@@ -1438,12 +1454,20 @@ fn fill_children(
     let limit = pool_limit(ctx, pool_id);
     let members_up = active_points(ctx, scope, &pool_members(ctx, pool_id)).len();
     let mut active = active_child_pools(ctx, scope, &children, left_out, depth);
+    // Recreate actual selections before rolling the other slots. Merely counting a
+    // depleted descendant as active in pool_is_active would skip its unspent siblings.
+    let reserved = chest::reserved_pools(ctx, scope);
     let mut brought_up = false;
     while active.len() + members_up < limit as usize {
         let eligible = |child: &GameObjectPoolLink| {
             Some(child.pool_id) != left_out && !active.contains(&child.pool_id)
         };
-        let chosen = if children.iter().any(|child| child.chance_bp != 0) {
+        let chosen = if let Some(child) = children
+            .iter()
+            .find(|child| eligible(child) && reserved.contains(&child.pool_id))
+        {
+            Some(child)
+        } else if children.iter().any(|child| child.chance_bp != 0) {
             crate::pool::roll_one(
                 limit,
                 &children,
@@ -1518,6 +1542,9 @@ fn update_pool(
     else {
         return fill_members(ctx, scope, pool_id, timing, fence, 0) > 0;
     };
+    if chest::reserved_pools(ctx, scope).contains(&pool_id) {
+        return spawn_pool(ctx, scope, pool_id, timing, fence, 0);
+    }
     let moved = fill_children(ctx, scope, parent, timing, fence, Some(pool_id), 0);
     if moved {
         despawn_pool(ctx, scope, pool_id, 0);
@@ -1698,6 +1725,7 @@ pub(crate) fn arm_instance_pools(
 
 /// Forgets an Instance's pool objects; the caller deletes the objects themselves.
 pub(crate) fn forget_instance_pools(ctx: &ReducerContext, instance_id: u64) {
+    chest::clear_instance(ctx, instance_id);
     let selections = ctx.db.game_gameobject_pool_selection();
     for id in selections
         .by_instance()
@@ -2523,6 +2551,13 @@ fn show_pool_point_for_events(ctx: &ReducerContext, point_id: u64, shows: bool) 
     };
     let mut changed = false;
     for scope in event_scopes(ctx, Some(member.map_id)) {
+        if spent_point(ctx, scope, &member) {
+            if !shows && scope.active_guid(ctx, point_id).is_some() {
+                despawn_point(ctx, scope, point_id);
+                changed = true;
+            }
+            continue;
+        }
         if !shows {
             if let Some(guid) = scope.active_guid(ctx, point_id) {
                 changed |= pool_member_used_up(ctx, guid);
@@ -2549,6 +2584,9 @@ fn show_pool_point_for_events(ctx: &ReducerContext, point_id: u64, shows: bool) 
 }
 
 fn reload_placement(ctx: &ReducerContext, mut object: GameObject) -> bool {
+    if chest::depleted(ctx, &object) {
+        return false;
+    }
     let Some(template) = ctx
         .db
         .game_gameobject_template()
@@ -2629,6 +2667,9 @@ fn hide(ctx: &ReducerContext, mut object: GameObject) {
 
 /// Shows the object again, preserving the resting pose of doors and buttons.
 pub(crate) fn respawn(ctx: &ReducerContext, mut object: GameObject) {
+    if chest::depleted(ctx, &object) {
+        return;
+    }
     chest::clear(ctx, object.guid);
     ctx.db.game_gameobject_uses().guid().delete(object.guid);
     cancel_depletion(object.guid);
@@ -2777,6 +2818,9 @@ pub(crate) fn load_placement(
         .find(local)
         .filter(|go| (go.map_id, go.instance_id) == scope);
     if let Some(object) = resident {
+        if chest::depleted(ctx, &object) {
+            return Ok(());
+        }
         if needs_load(
             object.despawned,
             object.respawn_at_micros,
@@ -2804,6 +2848,9 @@ pub(crate) fn load_placement(
         .find(spawn)
         .filter(|go| scope.1 != 0 && go.instance_id == 0 && go.map_id == scope.0)
         .ok_or("missing gameobject placement on this map")?;
+    if raid_chest_depleted(ctx, scope.1, spawn, copy.template_entry) {
+        return Ok(());
+    }
     if !crate::combat::grid_active_at(ctx, scope.0, scope.1, copy.x, copy.y) {
         return Err("cannot load a gameobject outside an active grid".into());
     }
@@ -2917,7 +2964,7 @@ fn finish_despawn(
     template: Option<GameObjectTemplate>,
     reason: DespawnReason,
 ) {
-    if summoned_only(ctx, &object) {
+    if summoned_only(ctx, &object) || chest::depleted(ctx, &object) {
         hide(ctx, object);
         return;
     }
@@ -4823,6 +4870,9 @@ fn use_chest(
     opens_window: bool,
 ) -> Result<bool, String> {
     let caster_guid = user.guid;
+    if chest::depleted(ctx, &chest) {
+        return Err("chest already looted".to_string());
+    }
     let level = settings.map_or(0, |s| s.chest_level);
     if locked_shut(ctx, chest.guid, template.lock_id) {
         return Err("it is locked".to_string());

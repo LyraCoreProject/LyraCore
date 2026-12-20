@@ -84,7 +84,7 @@ pub(super) fn store_row(
             };
             refuse(refusal, &cause.detail)
         })?;
-    row.remove(ctx);
+    row.finish_claim(ctx);
     if source_is_corpse {
         super::refresh_lootable(ctx, source_guid);
     }
