@@ -13,8 +13,9 @@ cargo run -p lyracore-protocol --example benilla_inventory
 ```
 
 The first command checks every ledger file and its scenario references. The second checks retained
-Rust evidence declarations. The inventory command reads these same files
-and adds source-presence facts. It never runs the named evidence tests.
+Rust tests, including Tier 1 macro declarations, and plain Python `unittest.TestCase` methods.
+The inventory uses Python 3 to parse Python source without importing it. It records source
+presence and never runs the named evidence tests.
 
 The [20 December ledger review](reports/2026-12-20-ledger.md) lists open findings,
 changes awaiting comparison and evidence counts by system.
