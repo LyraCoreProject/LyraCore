@@ -53,6 +53,7 @@ struct Compiled {
     templates: BTreeSet<u64>,
     quests: BTreeSet<u32>,
     relays: BTreeSet<u32>,
+    objects: BTreeSet<u32>,
 }
 
 pub(crate) struct Source {
@@ -84,6 +85,7 @@ pub(crate) struct ScriptWorld {
     pub(crate) gossip: GossipScripts,
     pub(crate) quests: QuestScripts,
     pub(crate) roots: BTreeSet<(ScriptTable, u32)>,
+    pub(crate) object_events: ObjectEvents,
     /// Each imported creature spawn's source guid and the entry its Shard guid packs.
     pub(crate) creature_spawns: BTreeMap<u32, u32>,
     /// The source guids of the imported GameObject spawns that keep their own Shard guid.
@@ -96,6 +98,89 @@ pub(crate) struct ScriptWorld {
     pub(crate) gameobject_templates: BTreeSet<u32>,
     /// Template entry to object type and trap spell, for scripted uses.
     pub(crate) object_types: BTreeMap<u32, (u8, u32)>,
+}
+
+/// Template availability alone does not start an event in a bounded import.
+#[derive(Default)]
+pub(crate) struct ObjectEvents {
+    pub(crate) placed: BTreeSet<u32>,
+    pub(crate) events: BTreeMap<u32, BTreeSet<u32>>,
+    pub(crate) casts: BTreeMap<u32, BTreeSet<u32>>,
+    summons: BTreeMap<u32, BTreeSet<u32>>,
+}
+
+impl ObjectEvents {
+    fn collect_summons(&self, command: &Command, objects: &mut BTreeSet<u32>) {
+        if self.events.is_empty() {
+            return;
+        }
+        let id = command.longs[0];
+        match command.kind {
+            76 => {
+                objects.insert(id);
+            }
+            15 => objects.extend(self.summons.get(&id).into_iter().flatten()),
+            _ => {}
+        }
+    }
+}
+
+impl ScriptWorld {
+    fn include_scripts(
+        &self,
+        scripts: &delayed::Scripts,
+        plan: &mut EventAiPlan,
+        used_relays: &mut BTreeSet<u32>,
+        mut objects: BTreeSet<u32>,
+    ) {
+        let events = &self.object_events;
+        // Only committed EventAI rules and accepted relay closures contribute
+        // summons. A summoned object's event can itself create the same object.
+        for relay in used_relays.iter() {
+            objects.extend(&scripts.definitions[relay].objects);
+        }
+        let mut roots = self.roots.clone();
+        let mut visited = BTreeSet::new();
+        let mut visited_objects = BTreeSet::new();
+        loop {
+            while let Some(entry) = objects.pop_first() {
+                if !visited_objects.insert(entry) {
+                    continue;
+                }
+                if let Some(ids) = events.events.get(&entry) {
+                    roots.extend(ids.iter().map(|&id| (ScriptTable::Event, id)));
+                }
+                for spell in events.casts.get(&entry).into_iter().flatten() {
+                    objects.extend(events.summons.get(spell).into_iter().flatten());
+                }
+            }
+            let Some((table, id)) = roots.pop_first() else {
+                break;
+            };
+            if !visited.insert((table, id)) {
+                continue;
+            }
+            let Some(relay_id) = table.relay_id(id) else {
+                continue;
+            };
+            let Ok(closure) = scripts.closure([relay_id]) else {
+                continue;
+            };
+            if table == ScriptTable::Spell {
+                objects.extend(events.summons.get(&id).into_iter().flatten());
+            }
+            for relay in closure {
+                let script = &scripts.definitions[&relay];
+                for &quest in &script.quests {
+                    plan.script_credit.insert((table, id, quest));
+                }
+                if used_relays.insert(relay) {
+                    objects.extend(&script.objects);
+                }
+            }
+            plan.scripts.insert((table, id));
+        }
+    }
 }
 
 #[derive(Default)]
@@ -704,6 +789,20 @@ impl Source {
                 // ScriptMgr::LoadSpellScripts (vMaNGOS d9173eca) keys effect 77 by spell ID.
                 if effect == 77 {
                     world.roots.insert((ScriptTable::Spell, spell));
+                } else if !world.object_events.events.is_empty()
+                    && matches!(effect, 50 | 76 | 104 | 105)
+                {
+                    // EffectTransmitted, EffectSummonObjectWild and the two slot
+                    // effects supported by spell_kind. Index only, never root a cast here.
+                    let entry = row.number::<i64>(&format!("effectMiscValue{slot}"))?;
+                    if let Ok(entry @ 1..) = u32::try_from(entry) {
+                        world
+                            .object_events
+                            .summons
+                            .entry(spell)
+                            .or_default()
+                            .insert(entry);
+                    }
                 } else if effect == 61 {
                     let event = row.number::<i64>(&format!("effectMiscValue{slot}"))?;
                     if let Ok(event @ 1..) = u32::try_from(event) {
@@ -1135,22 +1234,7 @@ impl Source {
         let mut excluded = 0;
         let scripts = delayed::Scripts::compile(self, entries);
         let mut used_relays = BTreeSet::new();
-        for (table, id) in &self.world.roots {
-            if scripts.refusal(*table, *id).is_none() {
-                let relay_id = table.relay_id(*id).expect("an accepted script has an id");
-                let closure = scripts
-                    .closure([relay_id])
-                    .expect("an accepted script has a closure");
-                for quest in closure
-                    .iter()
-                    .flat_map(|relay| &scripts.definitions[relay].quests)
-                {
-                    plan.script_credit.insert((*table, *id, *quest));
-                }
-                used_relays.extend(closure);
-                plan.scripts.insert((*table, *id));
-            }
-        }
+        let mut objects = self.world.object_events.placed.clone();
         let mut used_commands = BTreeSet::new();
         for event in &self.events {
             if !entries.contains(&u64::from(event.entry))
@@ -1172,6 +1256,7 @@ impl Source {
                     summons.extend(compiled.summons);
                     plan.forced_template_entries.extend(compiled.templates);
                     plan.quest_event_entries.extend(compiled.quests);
+                    objects.extend(compiled.objects);
                     used_relays.extend(compiled.relays);
                     emitted += 1;
                 }
@@ -1183,6 +1268,8 @@ impl Source {
                 }
             }
         }
+        self.world
+            .include_scripts(&scripts, &mut plan, &mut used_relays, objects);
         for id in &used_relays {
             let script = &scripts.definitions[id];
             used_texts.extend(&script.texts);
@@ -1386,6 +1473,9 @@ impl Source {
                 if original.flags & 8 != 0 {
                     compiled.aborts.push(compiled.instructions.len() as u32);
                 }
+                self.world
+                    .object_events
+                    .collect_summons(command, &mut compiled.objects);
                 compiled.instructions.push(format!("{prefix}{instruction}"));
             }
             if compiled.instructions.len() != before {
