@@ -40,6 +40,7 @@ pub fn debug_repair_after_publish(ctx: &ReducerContext) -> Result<(), String> {
     let proc_profiles = refreeze_proc_profiles(ctx);
     let opened_chests = crate::gameobject::stamp_opened_chests(ctx);
     let summoned_copies = crate::gameobject::link_summoned_copies(ctx);
+    crate::gameobject::rebuild_wide_traps(ctx);
     let area_aura_sources = crate::spell::area_aura::record_existing_sources(ctx);
     let ground_area_effects = crate::spell::ground_area::repair_persistent_area_effects(ctx);
     let client_state = crate::client_state::backfill(ctx);

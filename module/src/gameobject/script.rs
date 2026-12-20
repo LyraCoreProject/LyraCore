@@ -257,6 +257,12 @@ pub(crate) fn queue_deactivation(ctx: &ReducerContext, guid: u64, seconds: u32) 
     }
 }
 
+pub(super) fn cancel_deactivation(ctx: &ReducerContext, guid: u64) {
+    if deactivating(ctx, guid) {
+        ctx.db.game_script_object_pending().go_guid().delete(guid);
+    }
+}
+
 pub(super) fn removing(ctx: &ReducerContext, guid: u64) -> bool {
     ctx.db
         .game_script_object_pending()
@@ -319,11 +325,6 @@ pub(super) fn advance(ctx: &ReducerContext) -> usize {
                 let _ = despawn_from_relay(ctx, guid);
             } else {
                 super::unload(ctx, object);
-                super::clear_lock(ctx, guid);
-                ctx.db
-                    .game_gameobject_trap_cooldown()
-                    .go_guid()
-                    .delete(guid);
                 ctx.db
                     .game_script_object_unloaded()
                     .insert(UnloadedObject { go_guid: guid });

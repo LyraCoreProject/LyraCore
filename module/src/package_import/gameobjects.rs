@@ -168,6 +168,7 @@ fn clear_package_range(ctx: &ReducerContext) {
         .collect();
     for entry in package_entries {
         templates.entry().delete(entry);
+        crate::gameobject::refresh_wide_traps(ctx, entry);
     }
 }
 
@@ -180,11 +181,13 @@ fn write_row(ctx: &ReducerContext, row: &TracedRow) -> Result<(), String> {
         (ClaimTable::GameobjectTemplate, Operation::Insert) => {
             let entry = row.row_id() as u32;
             insert_claimed(&ctx.db.game_gameobject_template(), row, &defaulted(entry))?;
+            crate::gameobject::refresh_wide_traps(ctx, entry);
         }
         (ClaimTable::GameobjectTemplate, Operation::Update) => {
             let templates = ctx.db.game_gameobject_template();
             let stored = templates.entry().find(row.row_id() as u32);
             templates.entry().update(updated(row, stored)?);
+            crate::gameobject::refresh_wide_traps(ctx, row.row_id() as u32);
         }
         (ClaimTable::GameobjectTrap, Operation::Insert) => {
             let entry = row.row_id() as u32;
