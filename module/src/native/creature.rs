@@ -24,7 +24,7 @@ pub(super) fn create_pose(
         && crate::world::moving_leg(unit, leg)
             .is_some_and(|row| now.saturating_sub(row.start_micros) < 1000)
     {
-        at.orientation = unit.orientation;
+        at.orientation = crate::world::Position::stored(unit).orientation;
     }
     at
 }

@@ -104,7 +104,10 @@ pub(super) fn missing_child(ctx: &ReducerContext, aura: &Aura, mut unit: WorldEn
             return;
         }
         26009 | 26136 => {
-            let angle = rotated(unit.orientation, aura.spell_id == 26136);
+            let angle = rotated(
+                crate::world::position(ctx, &unit).orientation,
+                aura.spell_id == 26136,
+            );
             if unit.is_player() {
                 unit.turn(angle);
             } else {

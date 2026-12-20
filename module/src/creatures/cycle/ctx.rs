@@ -88,7 +88,7 @@ pub(crate) fn charge_projection(
     let (lead, _) = CtxWorld::between_ticks(ctx).project_movement(
         victim,
         Point { x, y, z },
-        victim.orientation,
+        Position::stored(victim).orientation,
         lead_seconds(age, delay_ms, 1500),
     );
     (lead.x, lead.y, lead.z)
@@ -659,12 +659,13 @@ impl<'a> CtxWorld<'a> {
             && victim.last_move_ms != 0
             && crate::combat::is_translating(victim.movement_flags)
         {
+            let pose = Position::stored(victim);
             let at = Point {
-                x: victim.x,
-                y: victim.y,
-                z: victim.z,
+                x: pose.x,
+                y: pose.y,
+                z: pose.z,
             };
-            let mut future = self.project_movement(victim, at, victim.orientation, 0.2).0;
+            let mut future = self.project_movement(victim, at, pose.orientation, 0.2).0;
             if future != at
                 && victim.movement_flags
                     & (lyracore_shared::movement_flags::SWIMMING
@@ -1009,9 +1010,10 @@ impl<'a> CtxWorld<'a> {
         use crate::combat::{grid_loaded_at, same_grid};
         use crate::game_creature_spawn;
 
+        let origin = Position::stored(mover);
         if mover.is_player()
             || mover.owner_guid != 0
-            || same_grid((mover.x, mover.y), (at.x, at.y))
+            || same_grid((origin.x, origin.y), (at.x, at.y))
             || !self.leg_of(mover).is_some_and(|s| s.scripted_point)
             || self
                 .ctx
@@ -1025,7 +1027,7 @@ impl<'a> CtxWorld<'a> {
             return None;
         }
         let home = self.ctx.db.game_creature_spawn().guid().find(mover.guid)?;
-        (same_grid((mover.x, mover.y), (home.x, home.y))
+        (same_grid((origin.x, origin.y), (home.x, home.y))
             || grid_loaded_at(self.ctx, mover.map_id, mover.instance_id, home.x, home.y))
         .then_some(home)
     }
@@ -1070,7 +1072,9 @@ impl LegInFlight {
             x: at.x,
             y: at.y,
             z: at.z,
-            orientation: self.sample_heading(sample).unwrap_or(unit.orientation),
+            orientation: self
+                .sample_heading(sample)
+                .unwrap_or_else(|| Position::stored(unit).orientation),
         }
     }
 }
@@ -4120,10 +4124,11 @@ impl PursuitSink for CtxWorld<'_> {
             }
             // Only stationary peers can overlap. Reject distant stored poses
             // before seeking a spline, since a moving peer never qualifies.
+            let pose = Position::stored(&peer);
             let at = Point {
-                x: peer.x,
-                y: peer.y,
-                z: peer.z,
+                x: pose.x,
+                y: pose.y,
+                z: pose.z,
             };
             if super::dist_sq(c.at, at) < 0.25
                 && self

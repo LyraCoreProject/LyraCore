@@ -100,12 +100,12 @@ pub(in crate::creatures::eventai) fn created(ctx: &ReducerContext, unit: &WorldE
     schedule(ctx, unit.guid, delay, false);
 }
 
-fn hour(unit: &WorldEntity) -> SummonLocation {
+fn hour(pose: crate::world::Position) -> SummonLocation {
     SummonLocation {
-        x: unit.x,
-        y: unit.y,
-        z: unit.z,
-        orientation: unit.orientation,
+        x: pose.x,
+        y: pose.y,
+        z: pose.z,
+        orientation: pose.orientation,
         lifetime_ms: 3_600_000,
         despawn: mobility::SummonDespawn::TimedOrDead,
     }
@@ -126,8 +126,9 @@ pub(in crate::creatures::eventai) fn disrupt(
     if crate::items::item_count(ctx, player.guid, RUNE) < 8 {
         return;
     }
-    let mut location = hour(unit);
-    location.orientation = (player.y - unit.y).atan2(player.x - unit.x);
+    let mut location = hour(crate::world::position(ctx, unit));
+    let pose = crate::world::position(ctx, &player);
+    location.orientation = (pose.y - location.y).atan2(pose.x - location.x);
     if let Ok(guid) = mobility::place_temporary_summon(ctx, &player, SHADOW, location) {
         if crate::items::remove_items(ctx, player.guid, RUNE, 8).is_err() {
             crate::creatures::despawn_creature_entity(ctx, guid);
@@ -211,13 +212,14 @@ fn within(ctx: &ReducerContext, unit: &WorldEntity, other: &WorldEntity, range: 
 
 fn spawn_minion(ctx: &ReducerContext, unit: &WorldEntity) {
     // UncommonMinionspawner counts corpses as well as living rares.
+    let pose = crate::world::position(ctx, unit);
     let rare = ctx.rng().gen_range(1..=217) == 1
         && !crate::helpers::area_candidates(
             ctx,
             unit.map_id,
             unit.instance_id,
-            unit.x,
-            unit.y,
+            pose.x,
+            pose.y,
             100. + lyracore_shared::spatial::GRID_CELL_SIZE,
         )
         .into_iter()
@@ -226,7 +228,7 @@ fn spawn_minion(ctx: &ReducerContext, unit: &WorldEntity) {
         });
     if let Some(pair) = minion_pair(unit.entry, rare) {
         let entry = pair[ctx.rng().gen_range(0..2)];
-        if let Ok(guid) = mobility::place_temporary_summon(ctx, unit, entry, hour(unit)) {
+        if let Ok(guid) = mobility::place_temporary_summon(ctx, unit, entry, hour(pose)) {
             eventai::movement::apply(
                 ctx,
                 guid,
@@ -272,7 +274,8 @@ fn cultists(ctx: &ReducerContext, mut unit: WorldEntity) {
             y,
             z,
             orientation: angle - std::f32::consts::PI,
-            ..hour(&unit)
+            lifetime_ms: 3_600_000,
+            despawn: mobility::SummonDespawn::TimedOrDead,
         };
         if let Ok(guid) = mobility::place_temporary_summon(ctx, &unit, CULTIST, location) {
             for id in [28132, 28234] {
@@ -317,12 +320,13 @@ pub fn scourge_action(ctx: &ReducerContext, row: ScourgeAction) {
 
 pub(super) fn start(ctx: &ReducerContext, unit: &WorldEntity) {
     // GetFindersAmount counts dead finders too.
+    let pose = crate::world::position(ctx, unit);
     let finders = crate::helpers::area_candidates(
         ctx,
         unit.map_id,
         unit.instance_id,
-        unit.x,
-        unit.y,
+        pose.x,
+        pose.y,
         60. + lyracore_shared::spatial::GRID_CELL_SIZE,
     )
     .into_iter()
@@ -354,8 +358,9 @@ fn finders(ctx: &ReducerContext, unit: &WorldEntity) {
     let mut left = ctx.rng().gen_range(1..=3);
     // Gather the occupied positions once per camp instead of searching the same
     // cells for each of up to 28 finder placements.
+    let pose = crate::world::position(ctx, unit);
     let minions: Vec<_> =
-        crate::helpers::area_candidates(ctx, unit.map_id, unit.instance_id, unit.x, unit.y, 70.)
+        crate::helpers::area_candidates(ctx, unit.map_id, unit.instance_id, pose.x, pose.y, 70.)
             .into_iter()
             .filter(living_minion)
             .collect();
@@ -402,12 +407,13 @@ pub(super) fn found(ctx: &ReducerContext, shard: &WorldEntity, caster: u64) {
         return;
     };
     // HasMinion ignores its range argument and always uses ATTACK_DISTANCE.
+    let pose = crate::world::position(ctx, shard);
     let count = crate::helpers::area_candidates(
         ctx,
         shard.map_id,
         shard.instance_id,
-        shard.x,
-        shard.y,
+        pose.x,
+        pose.y,
         5. + lyracore_shared::spatial::GRID_CELL_SIZE,
     )
     .into_iter()
