@@ -582,13 +582,9 @@ fn a_full_run_refuses_entry_with_instance_is_full_except_to_a_gm() {
     );
 }
 
-#[test]
-#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn blackwing_progress_survives_restart_until_raid_reset() {
-    let mut shard = setup(Standalone::start_persistent("blackwing-progress"));
-    let raider = create_character(&shard, "1", "Raider");
-    join(&shard, 1, raider);
-    group_op(&shard, RAID_CONVERT, 1, 0, 0);
+const BLACKWING_DOORS: [u32; 6] = [176965, 179364, 179365, 179116, 179117, 176966];
+
+fn place_blackwing_objects(shard: &Standalone) {
     shard.assert_call(
         "debug_spawn_gameobject",
         &[
@@ -607,18 +603,8 @@ fn blackwing_progress_survives_restart_until_raid_reset() {
             )
         })
         .collect();
-    support::load_placements(&shard, "insert", &placements);
-    let eggs = |shard: &Standalone, run: u64| -> Vec<u64> {
-        let rows = shard.query_rows(&format!(
-            "SELECT guid, despawned FROM game_gameobject WHERE template_entry = 177807 AND instance_id = {run}"
-        ));
-        rows.iter()
-            .filter(|row| row["despawned"] == "false")
-            .map(|row| number(row, "guid"))
-            .collect()
-    };
-    let doors = [176965, 179364, 179365, 179116, 179117, 176966];
-    for entry in doors.into_iter().chain([176964]) {
+    support::load_placements(shard, "insert", &placements);
+    for entry in BLACKWING_DOORS.into_iter().chain([176964]) {
         shard.assert_call(
             "debug_spawn_gameobject",
             &[
@@ -637,33 +623,55 @@ fn blackwing_progress_survives_restart_until_raid_reset() {
             ],
         );
     }
+}
+
+fn blackwing_eggs(shard: &Standalone, run: u64) -> Vec<u64> {
+    let rows = shard.query_rows(&format!(
+            "SELECT guid, despawned FROM game_gameobject WHERE template_entry = 177807 AND instance_id = {run}"
+        ));
+    rows.iter()
+        .filter(|row| row["despawned"] == "false")
+        .map(|row| number(row, "guid"))
+        .collect()
+}
+
+fn blackwing_states(shard: &Standalone, run: u64) -> [u8; 6] {
+    let rows = shard.query_rows(&format!(
+            "SELECT template_entry, state FROM game_gameobject WHERE map_id = 469 AND instance_id = {run}"
+        ));
+    BLACKWING_DOORS.map(|entry| {
+        let row = rows
+            .iter()
+            .find(|row| number::<u32>(row, "template_entry") == entry)
+            .unwrap();
+        number(row, "state")
+    })
+}
+
+fn blackwing_done(shard: &Standalone, run: u64) -> u8 {
+    number(
+        &shard.query_rows(&format!(
+            "SELECT blackwing_done FROM game_instance WHERE instance_id = {run}"
+        ))[0],
+        "blackwing_done",
+    )
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn blackwing_progress_survives_restart_until_raid_reset() {
+    let mut shard = setup(Standalone::start_persistent("blackwing-progress"));
+    let raider = create_character(&shard, "1", "Raider");
+    join(&shard, 1, raider);
+    group_op(&shard, RAID_CONVERT, 1, 0, 0);
+    place_blackwing_objects(&shard);
     let start = RESET - 62 * SECOND;
     shard.assert_call("debug_start_virtual_clock", &[&start.to_string()]);
 
-    let states = |shard: &Standalone, run: u64| -> [u8; 6] {
-        let rows = shard.query_rows(&format!(
-            "SELECT template_entry, state FROM game_gameobject WHERE map_id = 469 AND instance_id = {run}"
-        ));
-        doors.map(|entry| {
-            let row = rows
-                .iter()
-                .find(|row| number::<u32>(row, "template_entry") == entry)
-                .unwrap();
-            number(row, "state")
-        })
-    };
-    let done = |shard: &Standalone, run: u64| -> u8 {
-        number(
-            &shard.query_rows(&format!(
-                "SELECT blackwing_done FROM game_instance WHERE instance_id = {run}"
-            ))[0],
-            "blackwing_done",
-        )
-    };
     enter(&shard, 1, TO_BLACKWING_LAIR);
     let (map, run) = standing(&shard, 1);
     assert_eq!(map, BLACKWING_LAIR);
-    assert_eq!(states(&shard, run), [0; 6]);
+    assert_eq!(blackwing_states(&shard, run), [0; 6]);
     let leader = create_character(&shard, "1", "Leader");
     let ally = create_character(&shard, "1", "Ally");
     join(&shard, leader, ally);
@@ -700,7 +708,7 @@ fn blackwing_progress_survives_restart_until_raid_reset() {
             ("p_1", &159),
         ],
     );
-    let attempt = eggs(&shard, run);
+    let attempt = blackwing_eggs(&shard, run);
     assert_eq!(attempt.len(), 30);
     let mut wire = shard.connect_reducers(&[]);
     for egg in &attempt[..29] {
@@ -712,7 +720,7 @@ fn blackwing_progress_survives_restart_until_raid_reset() {
         &["1", &attempt[0].to_string()],
         "no such gameobject",
     );
-    assert_eq!(eggs(&shard, run).len(), 1);
+    assert_eq!(blackwing_eggs(&shard, run).len(), 1);
     shard.assert_call("debug_spawn_corpse_at_feet", &["1", "12435", "2"]);
     let explosions =
         shard.query_rows("SELECT caster_guid, target_guid FROM game_aura WHERE spell_id = 20038");
@@ -725,23 +733,23 @@ fn blackwing_progress_survives_restart_until_raid_reset() {
     assert_eq!(bosses.len(), 1);
     assert_eq!(bosses[0]["dead"], "false");
     let razorgore = &bosses[0]["guid"];
-    assert_eq!(done(&shard, run), 0);
-    assert_eq!(states(&shard, run), [0; 6]);
+    assert_eq!(blackwing_done(&shard, run), 0);
+    assert_eq!(blackwing_states(&shard, run), [0; 6]);
     let entrance = shard.query_rows(&format!(
         "SELECT state FROM game_gameobject WHERE template_entry = 176964 AND instance_id = {run}"
     ));
     assert_eq!(entrance[0]["state"], "1");
-    let retry = eggs(&shard, run);
+    let retry = blackwing_eggs(&shard, run);
     assert_eq!(retry.len(), 30);
     for egg in retry {
         wire.call("debug_use_gameobject", json!([1, egg])).unwrap();
     }
     drop(wire);
-    assert!(eggs(&shard, run).is_empty());
-    assert_eq!(eggs(&shard, other).len(), 30);
-    assert_eq!(eggs(&shard, 0).len(), 30);
-    assert_eq!(done(&shard, run), 0);
-    assert_eq!(states(&shard, run), [0; 6]);
+    assert!(blackwing_eggs(&shard, run).is_empty());
+    assert_eq!(blackwing_eggs(&shard, other).len(), 30);
+    assert_eq!(blackwing_eggs(&shard, 0).len(), 30);
+    assert_eq!(blackwing_done(&shard, run), 0);
+    assert_eq!(blackwing_states(&shard, run), [0; 6]);
     shard.assert_call("debug_kill_creature", &["1", razorgore]);
     assert_eq!(
         shard.query_rows(&format!(
@@ -749,8 +757,8 @@ fn blackwing_progress_survives_restart_until_raid_reset() {
         ))[0]["dead"],
         "true"
     );
-    assert_eq!(done(&shard, run), 1);
-    assert_eq!(states(&shard, run), [1, 0, 0, 0, 0, 0]);
+    assert_eq!(blackwing_done(&shard, run), 1);
+    assert_eq!(blackwing_states(&shard, run), [1, 0, 0, 0, 0, 0]);
 
     // Evict an empty, saved map for one second with an hour left on the run.
     // Only the loaded map consumes the champion's remaining time.
@@ -806,20 +814,20 @@ fn blackwing_progress_survives_restart_until_raid_reset() {
             "debug_spawn_corpse_at_feet",
             &["1", &entry.to_string(), "2"],
         );
-        assert_eq!(done(&shard, run), mask);
-        assert_eq!(states(&shard, run), expected);
+        assert_eq!(blackwing_done(&shard, run), mask);
+        assert_eq!(blackwing_states(&shard, run), expected);
     }
-    assert_eq!(states(&shard, 0), [0; 6]);
-    assert_eq!(states(&shard, other), [0; 6]);
-    assert_eq!(done(&shard, other), 0);
+    assert_eq!(blackwing_states(&shard, 0), [0; 6]);
+    assert_eq!(blackwing_states(&shard, other), [0; 6]);
+    assert_eq!(blackwing_done(&shard, other), 0);
     walk_out(&shard, 1);
 
     shard.restart_persistent();
     shard.assert_call("debug_spawn_player_entity", &["1"]);
     enter(&shard, 1, TO_BLACKWING_LAIR);
     assert_eq!(standing(&shard, 1), (BLACKWING_LAIR, run));
-    assert_eq!(done(&shard, run), 199);
-    assert_eq!(states(&shard, run), [1, 1, 1, 0, 1, 1]);
+    assert_eq!(blackwing_done(&shard, run), 199);
+    assert_eq!(blackwing_states(&shard, run), [1, 1, 1, 0, 1, 1]);
 
     shard.assert_call("debug_advance_roll_batch", &["20"]);
     assert!(shard
@@ -830,14 +838,14 @@ fn blackwing_progress_survives_restart_until_raid_reset() {
     let (map, fresh) = standing(&shard, 1);
     assert_eq!(map, BLACKWING_LAIR);
     assert_ne!(fresh, run);
-    assert_eq!(done(&shard, fresh), 0);
+    assert_eq!(blackwing_done(&shard, fresh), 0);
     assert!(shard
         .query_rows(&format!(
             "SELECT instance_id FROM game_scepter_run WHERE instance_id = {fresh}"
         ))
         .is_empty());
-    assert_eq!(eggs(&shard, fresh).len(), 30);
-    assert_eq!(states(&shard, fresh), [0; 6]);
+    assert_eq!(blackwing_eggs(&shard, fresh).len(), 30);
+    assert_eq!(blackwing_states(&shard, fresh), [0; 6]);
 }
 
 #[test]

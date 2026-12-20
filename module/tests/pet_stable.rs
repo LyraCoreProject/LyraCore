@@ -77,7 +77,7 @@ fn controlling_pet(owner: u64, packets: &[(u16, Vec<u8>)]) -> Option<bool> {
         .flat_map(|update| update.fields)
         .filter(|(field, _)| *field == PLAYER_FIELD_BYTES)
         .map(|(_, value)| value & 0x01 != 0)
-        .last()
+        .next_back()
 }
 
 fn has_pet_sheet(packets: &[(u16, Vec<u8>)], pet: u64) -> bool {
