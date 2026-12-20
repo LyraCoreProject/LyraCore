@@ -34,12 +34,17 @@ fn fires(guid: u64) -> impl Iterator<Item = u64> {
     .map(packed_gameobject_spawn_guid)
 }
 
-fn nearest(units: Vec<WorldEntity>, at: [f32; 3]) -> Option<u64> {
+fn nearest(
+    units: Vec<WorldEntity>,
+    at: [f32; 3],
+    position: impl Fn(&WorldEntity) -> crate::world::Position,
+) -> Option<u64> {
     units
         .into_iter()
         .filter(|unit| unit.entry == STRUCTURE && !unit.dead && !unit.is_player())
         .filter_map(|unit| {
-            let d = (unit.x - at[0]).powi(2) + (unit.y - at[1]).powi(2) + (unit.z - at[2]).powi(2);
+            let (x, y, z) = position(&unit).point();
+            let d = (x - at[0]).powi(2) + (y - at[1]).powi(2) + (z - at[2]).powi(2);
             (d <= RANGE * RANGE).then_some((d, unit.guid))
         })
         .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)))
@@ -59,7 +64,9 @@ pub(crate) fn detonate(ctx: &ReducerContext, caster: u64) {
     };
     let map = (object.map_id, object.instance_id);
     let units = crate::helpers::entities_near(ctx, map.0, map.1, object.x, object.y, RANGE);
-    if let Some(guid) = nearest(units, [object.x, object.y, object.z]) {
+    if let Some(guid) = nearest(units, [object.x, object.y, object.z], |unit| {
+        crate::world::position(ctx, unit)
+    }) {
         super::credit_kill(ctx, caster, STRUCTURE, guid);
         crate::combat::force_creature_death(ctx, guid);
         for fire in fires(guid) {
@@ -93,6 +100,7 @@ mod tests {
                 structure(92262, 7., false),
             ],
             [0.; 3],
+            crate::world::Position::stored,
         )
         .unwrap();
         assert_eq!(
@@ -101,7 +109,14 @@ mod tests {
                 .map(packed_gameobject_spawn_guid)
                 .collect::<Vec<_>>()
         );
-        assert_eq!(nearest(vec![structure(53157, 8.1, false)], [0.; 3]), None);
+        assert_eq!(
+            nearest(
+                vec![structure(53157, 8.1, false)],
+                [0.; 3],
+                crate::world::Position::stored
+            ),
+            None
+        );
         assert_eq!(fires(0).count(), 0);
     }
 }

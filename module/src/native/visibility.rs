@@ -154,7 +154,7 @@ pub(super) fn send_turn_creates(
         let Subject::Unit(unit) = &mut subject else {
             unreachable!("WORLD_ENTITY has a unit projection");
         };
-        unit.view.orientation = pet.orientation;
+        unit.view.orientation = crate::world::Position::stored(pet).orientation;
         let variant = unit.variant(ctx, viewer, codec::CreateFreshness::Known);
         let packet = subject.create(ctx, variant)?;
         super::send_raw(ctx, connection, packet.opcode, packet.body, false);

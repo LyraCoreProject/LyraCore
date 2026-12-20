@@ -48,7 +48,7 @@ pub(super) fn reset(ctx: &ReducerContext, unit: &WorldEntity, created: bool) {
         creature_guid: unit.guid,
         instance_id: unit.instance_id,
         due_ms,
-        heading: unit.orientation,
+        heading: crate::world::position(ctx, unit).orientation,
         troopers: Vec::new(),
     });
     eventai::movement::apply(
@@ -109,15 +109,16 @@ pub(super) fn arrived(ctx: &ReducerContext, unit: &WorldEntity, point: u32) -> b
         super::despawn_creature_entity(ctx, unit.guid);
         return true;
     }
-    row.heading = unit.orientation;
+    let pose = crate::world::position(ctx, unit);
+    row.heading = pose.orientation;
     row.troopers = Vec::with_capacity(COUNT);
     for index in 0..COUNT {
         let (sin, cos) = bearing(index).sin_cos();
         let location = SummonLocation {
-            x: unit.x + RADIUS * cos,
-            y: unit.y + RADIUS * sin,
-            z: unit.z,
-            orientation: unit.orientation,
+            x: pose.x + RADIUS * cos,
+            y: pose.y + RADIUS * sin,
+            z: pose.z,
+            orientation: pose.orientation,
             lifetime_ms: 0,
             despawn: SummonDespawn::Manual,
         };
@@ -211,14 +212,15 @@ fn revive(ctx: &ReducerContext, mut unit: WorldEntity, leader: u64) {
         .delete(guid);
     stand(&mut unit);
     let unit = unit.update(ctx);
+    let pose = crate::world::position(ctx, &unit);
     crate::hooks::fire_on_creature_spawn(
         ctx,
         &crate::hooks::CreatureSpawnPayload {
             guid,
             entry: TROOPER,
-            x: unit.x,
-            y: unit.y,
-            z: unit.z,
+            x: pose.x,
+            y: pose.y,
+            z: pose.z,
         },
     );
     crate::native::spell::send_spell_go(ctx, guid, 20770, guid);

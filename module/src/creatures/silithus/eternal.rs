@@ -139,6 +139,7 @@ fn gate(ctx: &ReducerContext, id: u64, open: bool, hidden: bool) {
 
 impl SilithusScene {
     fn open_gate(&mut self, ctx: &ReducerContext, unit: &WorldEntity) {
+        let pose = crate::world::position(ctx, unit);
         for entry in GATES {
             let object = gameobject::nearest_object(
                 ctx.db.game_gameobject().by_template_scope().filter((
@@ -146,7 +147,7 @@ impl SilithusScene {
                     unit.map_id,
                     unit.instance_id,
                 )),
-                [unit.x, unit.y, unit.z],
+                [pose.x, pose.y, pose.z],
                 200.,
             );
             self.objects.push(object.map_or(0, |go| {
@@ -282,7 +283,7 @@ impl SilithusScene {
             move_to(
                 ctx,
                 dragon,
-                (trigger.x, trigger.y, trigger.z),
+                crate::world::position(ctx, &trigger).point(),
                 true,
                 Some(0),
                 false,
@@ -297,7 +298,7 @@ impl SilithusScene {
         match self.stage {
             0 => {
                 self.fandral = summon(ctx, unit, 15382, (-8029.301, 1534.612, 2.609), 3.121);
-                self.blue = summon(ctx, unit, 15380, (-8034.227, 1536.580, 2.609), 6.161);
+                self.blue = summon(ctx, unit, 15380, (-8034.227, 1536.58, 2.609), 6.161);
                 self.red = summon(ctx, unit, 15379, (-8031.935, 1532.658, 2.609), 1.012);
                 self.green = summon(ctx, unit, 15378, (-8034.106, 1534.224, 2.609), 0.290);
                 for id in [self.green, self.blue, self.red] {
