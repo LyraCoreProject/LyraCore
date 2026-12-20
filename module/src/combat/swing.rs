@@ -1325,8 +1325,9 @@ fn fire_melee_swing(
 
     // vmangos reports a queued strike before the damage lands, so a killing blow follows it.
     if swing_is_spell {
-        let cooldown_ms = queued_header.as_ref().map_or(0, |h| h.cooldown_ms);
-        crate::spell::start_spell_cooldown(ctx, attacker_guid, queued_spell, cooldown_ms);
+        let cooldown_ms = queued_header.as_ref().map_or(0, |header| {
+            crate::spell::cast::cooldown::start_strike_recovery(ctx, attacker, header)
+        });
         send_strike_go(
             ctx,
             SpellCastEvent {

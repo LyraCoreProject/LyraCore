@@ -154,6 +154,10 @@ impl Recovery {
         {
             self.own = self.own.saturating_add(ranged_ms());
         }
+        self.modify_recovery(modifier);
+    }
+
+    fn modify_recovery(&mut self, modifier: impl FnOnce(u32) -> u32) {
         if self.own != 0 {
             self.own = modifier(self.own);
         } else if self.category != 0 && self.shared != 0 {
@@ -293,20 +297,24 @@ pub(super) fn recovery(
     source: Option<u32>,
 ) -> Recovery {
     if !caster.is_player() {
-        if let Some(own) = crate::creatures::pet_spell::slot_recovery(ctx, caster, spell.spell_id) {
-            return Recovery {
-                own,
-                category: spell.category,
-                shared: spell.category_cooldown_ms,
-                charmer: crate::spell::charm::is_character_charm(caster)
-                    .then_some(caster.owner_guid),
-                ..Default::default()
-            };
-        }
-        return Recovery {
-            own: spell.cooldown_ms,
+        // Creature::AddCooldown (Creature.cpp:3280–3301). Charm slots
+        // override only RecoveryTime. The category still paces sibling spells.
+        let mut timer = Recovery {
+            own: crate::creatures::pet_spell::slot_recovery(ctx, caster, spell.spell_id)
+                .unwrap_or_else(|| spell.spell_recovery_ms()),
+            category: spell.category,
+            shared: spell.category_cooldown_ms,
+            charmer: crate::spell::charm::is_character_charm(caster).then_some(caster.owner_guid),
             ..Default::default()
         };
+        if timer.own != 0 || timer.shared != 0 {
+            if let Some(owner) = crate::spell::spell_modifier::modifier_owner(ctx, caster) {
+                timer.modify_recovery(|ms| {
+                    crate::spell::spell_modified_value(ctx, owner, SPELLMOD_COOLDOWN, spell, ms)
+                });
+            }
+        }
+        return timer;
     }
     let mut recovery = Recovery::for_spell(spell);
     if let Some(item) = source {
@@ -643,6 +651,23 @@ pub(crate) fn start_default_form_recovery(
     spell: &Spell,
 ) {
     recovery(ctx, caster, spell, None, None).start(ctx, caster.guid, spell.spell_id);
+}
+
+/// A plain weapon strike bypasses the ordinary effect resolver. Start its
+/// recovery once, on the paid swing, using the same slot draw for the client.
+pub(crate) fn start_strike_recovery(
+    ctx: &ReducerContext,
+    caster: &WorldEntity,
+    spell: &Spell,
+) -> u32 {
+    if caster.is_player() {
+        start_spell_cooldown(ctx, caster.guid, spell.spell_id, spell.cooldown_ms);
+        return spell.cooldown_ms;
+    }
+    let timer = recovery(ctx, caster, spell, None, None);
+    let duration = timer.client_ms();
+    timer.start(ctx, caster.guid, spell.spell_id);
+    duration
 }
 
 pub(crate) fn start_spell_cooldown(
