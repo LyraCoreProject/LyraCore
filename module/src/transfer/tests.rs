@@ -138,20 +138,28 @@ fn hot_marks_name_only_real_manifest_tables() {
 
 #[test]
 fn world_ports_carry_global_and_school_deadlines_without_starting_them_again() {
-    use crate::spell::tables::{GlobalCooldown, SchoolLockout};
+    use crate::spell::tables::{SchoolLockout, TransferredGlobalCooldown};
     for table in ["game_global_cooldown", "game_school_lockout"] {
         assert!(manifest().iter().any(|entry| entry.table == table));
         assert!(crate::CHARACTER_OWNED_TRANSFER_NAMES.contains(&table));
         assert!(!crate::CHARACTER_OWNED_NOT_TRANSPORTED.contains(&table));
     }
     let end = Timestamp::from_micros_since_unix_epoch(1_500_000);
-    let global = encode_rows(vec![GlobalCooldown {
+    let global = encode_rows(vec![TransferredGlobalCooldown {
         id: 1,
         caster_guid: 7,
         category: 133,
         ready_at: end,
     }])
     .unwrap();
+    // Existing character ports encode a vector length followed by the
+    // original id, caster, category and absolute deadline in microseconds.
+    let mut legacy = 1u32.to_le_bytes().to_vec();
+    legacy.extend(1u64.to_le_bytes());
+    legacy.extend(7u64.to_le_bytes());
+    legacy.extend(133u32.to_le_bytes());
+    legacy.extend(1_500_000i64.to_le_bytes());
+    assert_eq!(global, legacy);
     let school = encode_rows(vec![SchoolLockout {
         id: 2,
         caster_guid: 7,
@@ -160,7 +168,7 @@ fn world_ports_carry_global_and_school_deadlines_without_starting_them_again() {
     }])
     .unwrap();
     let mut result = Ok(());
-    let gcd = decode_rows::<GlobalCooldown>(&global, &mut result);
+    let gcd = decode_rows::<TransferredGlobalCooldown>(&global, &mut result);
     let locks = decode_rows::<SchoolLockout>(&school, &mut result);
     result.unwrap();
     assert_eq!((gcd[0].category, gcd[0].ready_at), (133, end));

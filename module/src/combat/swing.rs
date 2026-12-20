@@ -692,14 +692,15 @@ fn resolve_attack(
         );
         (weapon, wait)
     });
-    // Resolve the earlier deadline first. Unit::UpdateMeleeAttackingState gives
-    // the main hand priority on ties and separates the two animations.
+    // Unit.cpp:309–316,435–451 clamps expired timers to zero. After a cast
+    // holds both hands, the main hand fires first even if the off hand was due
+    // earlier. Keep the existing signed-deadline ordering for player swings.
     const ATTACK_DISPLAY_DELAY: u32 = 200;
     let delay = HandStamp {
         last_ms: now_ms,
         interval_ms: ATTACK_DISPLAY_DELAY,
     };
-    if main <= 0 && off.is_none_or(|(_, wait)| main <= wait) {
+    if main <= 0 && (!attacker.is_player() || off.is_none_or(|(_, wait)| main <= wait)) {
         if off.is_some_and(|(_, wait)| wait < i64::from(ATTACK_DISPLAY_DELAY)) {
             atk.stamp_offhand(delay);
             MeleeAttack::update(ctx, atk);
@@ -1199,7 +1200,11 @@ fn fire_melee_swing(
         // Preserve the physical strike fold (including Cleave chains). Other
         // spells need their actual effects, with one hit roll for the whole cast.
         match crate::spell::LoadedSpell::load(ctx, queued_spell) {
-            Ok(spell) if spell.uses_strike_damage() => {}
+            Ok(spell) if spell.uses_strike_damage() => {
+                // Retire the slot before modifier and damage callbacks. They
+                // can interrupt combat or install the next strike themselves.
+                super::queued_strike::clear(ctx, attacker_guid);
+            }
             Ok(spell) if spell.creature_melee_spell(attacker_guid) => {
                 // Consume before callbacks can grant extra attacks or queue another spell.
                 super::queued_strike::clear(ctx, attacker_guid);
@@ -1307,7 +1312,7 @@ fn fire_melee_swing(
         rolled = landed;
     }
 
-    if !extra {
+    if !extra && attacker.is_player() {
         super::queued_strike::clear(ctx, attacker_guid);
     }
 

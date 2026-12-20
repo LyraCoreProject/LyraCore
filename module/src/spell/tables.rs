@@ -1785,15 +1785,45 @@ pub struct GlobalCooldown {
     pub caster_guid: u64,
     pub category: u32,
     pub ready_at: Timestamp,
+    /// Only a preparing NPC or pet strike may cancel this deadline.
+    #[default(0u32)]
+    pub queued_melee_spell: u32,
+}
+
+// Keep the original four-field BSATN shape for in-flight character ports.
+// The melee slot belongs to nonplayers and never travels with a character.
+#[derive(spacetimedb::SpacetimeType)]
+pub(crate) struct TransferredGlobalCooldown {
+    pub id: u64,
+    pub caster_guid: u64,
+    pub category: u32,
+    pub ready_at: Timestamp,
 }
 
 crate::character_owned!(delete, fn sweep_delete_game_global_cooldown(ctx, character_guid) {
     ctx.db.game_global_cooldown().by_caster_category().delete(character_guid);
 });
 crate::character_owned!(transfer, fn sweep_transfer_game_global_cooldown(ctx, character_guid, io) {
-    table = game_global_cooldown,
-    by = by_caster_category,
-    remint = id,
+    crate::transfer::move_rows(
+        ctx,
+        io,
+        || ctx.db.game_global_cooldown().by_caster_category().filter(&character_guid)
+            .map(|row| TransferredGlobalCooldown {
+                id: row.id,
+                caster_guid: row.caster_guid,
+                category: row.category,
+                ready_at: row.ready_at,
+            }).collect(),
+        |ctx, row| {
+            ctx.db.game_global_cooldown().insert(GlobalCooldown {
+                id: 0,
+                caster_guid: row.caster_guid,
+                category: row.category,
+                ready_at: row.ready_at,
+                queued_melee_spell: 0,
+            });
+        },
+    );
 });
 
 #[table(accessor = game_spell_cd, public, index(accessor = by_caster, btree(columns = [caster_guid])))]
