@@ -4365,8 +4365,13 @@ impl SpellListSink for Scenario {
     fn list_roll(&self) -> u32 {
         0
     }
-    fn list_slot_allows(&self, _caster: &ListCaster, _slot: &ListSlot, _target: u64) -> bool {
-        false
+    fn check_list_slot(
+        &self,
+        _caster: &ListCaster,
+        _slot: &ListSlot,
+        _target: u64,
+    ) -> Result<(), super::spell_list::SlotRefusal> {
+        Err(super::spell_list::SlotRefusal::Refused)
     }
     fn interrupt_list_caster(&mut self, _guid: u64) {}
     fn list_gates_pass(

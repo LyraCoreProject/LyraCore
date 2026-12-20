@@ -9,6 +9,7 @@ use lyracore_shared::creature_spell_list::{cast_flag, SlotTarget};
 use lyracore_shared::spell::taxonomy::E_SUMMON_GUARDIANS;
 use spacetimedb::{ReducerContext, Table};
 
+use super::spell_list::SlotRefusal;
 use super::{
     run_cycle, AggroTarget, CastSink, CastWhen, Caster, Combatant, CreatureWorld, CycleOutcome,
     EngageSink, Engagement, FearSink, Fighter, Gait, Home, IdleCreature, IdleSink, Leg,
@@ -2832,6 +2833,15 @@ pub(crate) fn unforced_cast_refused(
     target: &WorldEntity,
     spell_id: u32,
 ) -> bool {
+    check_unforced_cast(ctx, caster, target, spell_id).is_err()
+}
+
+fn check_unforced_cast(
+    ctx: &ReducerContext,
+    caster: &WorldEntity,
+    target: &WorldEntity,
+    spell_id: u32,
+) -> Result<(), SlotRefusal> {
     if ctx
         .db
         .game_creature_spline()
@@ -2840,10 +2850,10 @@ pub(crate) fn unforced_cast_refused(
         .is_some_and(|leg| leg.run && leg.back_off_from != 0)
         && !crate::spell::is_movement_blocked(ctx, caster.guid)
     {
-        return true;
+        return Err(SlotRefusal::Distancing);
     }
     let Ok(spell) = crate::spell::LoadedSpell::load(ctx, spell_id) else {
-        return false;
+        return Ok(());
     };
     let (hdr, effects) = (&spell.header, spell.effects.as_slice());
     let immune = target.guid != caster.guid
@@ -2852,7 +2862,7 @@ pub(crate) fn unforced_cast_refused(
     // A charm would take the only unit the caster fights.
     let charms_its_only_enemy = effects.iter().any(crate::spell::charm::is_charm_effect)
         && crate::threat::threat_list_len(ctx, caster.guid) == 1;
-    immune
+    if immune
         || (!crate::spell::cast::is_area_effect(effects)
             && !target_power_type_valid(effects, target.power_type()))
         || (target.mount_display_id == 0 && effects.iter().any(dismounts))
@@ -2863,6 +2873,11 @@ pub(crate) fn unforced_cast_refused(
                     crate::creatures::guardian::has_guardian(ctx, caster.guid, entry)
                 })
         })
+    {
+        Err(SlotRefusal::Refused)
+    } else {
+        Ok(())
+    }
 }
 
 fn missing_health_pct(health: u32, max_health: u32) -> u32 {
@@ -3486,14 +3501,19 @@ impl SpellListSink for CtxWorld<'_> {
     fn list_roll(&self) -> u32 {
         self.ctx.random()
     }
-    fn list_slot_allows(&self, caster: &ListCaster, slot: &ListSlot, target: u64) -> bool {
+    fn check_list_slot(
+        &self,
+        caster: &ListCaster,
+        slot: &ListSlot,
+        target: u64,
+    ) -> Result<(), SlotRefusal> {
         let ctx = self.ctx;
         let entities = ctx.db.game_world_entity();
         let (Some(unit), Some(aimed_at)) = (
             entities.guid().find(caster.guid),
             entities.guid().find(target),
         ) else {
-            return false;
+            return Err(SlotRefusal::Refused);
         };
         if caster.named.is_some()
             && matches!(unit.entry, 11380 | 14834)
@@ -3503,7 +3523,7 @@ impl SpellListSink for CtxWorld<'_> {
                 slot.spell_id,
             )
         {
-            return false;
+            return Err(SlotRefusal::Refused);
         }
         // Lava Surger measures horizontal surface distance only after picking the farthest player.
         if unit.entry == 12101 && slot.spell_id == 19196 && caster.named.is_some() {
@@ -3515,7 +3535,7 @@ impl SpellListSink for CtxWorld<'_> {
                 .dist_2d_sq(&self.position_of(&aimed_at))
                 <= minimum * minimum
             {
-                return false;
+                return Err(SlotRefusal::Refused);
             }
         }
         let has = |flag: u16| slot.cast_flags & flag != 0;
@@ -3523,7 +3543,7 @@ impl SpellListSink for CtxWorld<'_> {
             || (has(cast_flag::TARGET_CASTING)
                 && !crate::spell::is_non_melee_spell_casting(ctx, target))
         {
-            return false;
+            return Err(SlotRefusal::Refused);
         }
         if has(cast_flag::ONLY_IN_MELEE | cast_flag::NOT_IN_MELEE | cast_flag::TARGET_UNREACHABLE) {
             let in_reach = in_melee_reach(&self.melee_body(&unit), &self.melee_body(&aimed_at));
@@ -3532,10 +3552,14 @@ impl SpellListSink for CtxWorld<'_> {
                 || (has(cast_flag::TARGET_UNREACHABLE)
                     && (in_reach || !self.chase_cannot_reach(unit.guid)))
             {
-                return false;
+                return Err(SlotRefusal::Refused);
             }
         }
-        has(cast_flag::FORCE_CAST) || !unforced_cast_refused(ctx, &unit, &aimed_at, slot.spell_id)
+        if has(cast_flag::FORCE_CAST) {
+            Ok(())
+        } else {
+            check_unforced_cast(ctx, &unit, &aimed_at, slot.spell_id)
+        }
     }
     fn interrupt_list_caster(&mut self, guid: u64) {
         self.combat_rows.forget();

@@ -89,6 +89,11 @@ pub(crate) struct ListUnit {
     pub fights_victim: bool,
 }
 
+pub(crate) enum SlotRefusal {
+    Distancing,
+    Refused,
+}
+
 pub(crate) trait SpellListSink {
     fn arcing_remaining(&self, _guid: u64) -> u32 {
         0
@@ -198,7 +203,15 @@ pub(crate) trait SpellListSink {
     fn list_spell_range_yd(&self, spell_id: u32) -> u32;
     fn list_roll(&self) -> u32;
     /// vmangos `Creature::TryToCast`: the slot's cast flags and the checks a forced cast skips.
-    fn list_slot_allows(&self, caster: &ListCaster, slot: &ListSlot, target: u64) -> bool;
+    fn check_list_slot(
+        &self,
+        caster: &ListCaster,
+        slot: &ListSlot,
+        target: u64,
+    ) -> Result<(), SlotRefusal>;
+    fn list_slot_allows(&self, caster: &ListCaster, slot: &ListSlot, target: u64) -> bool {
+        self.check_list_slot(caster, slot, target).is_ok()
+    }
     /// Ends the caster's cast or channel, and the global cooldown of the cast it ends.
     fn interrupt_list_caster(&mut self, guid: u64);
     /// Every cast Gate, with `pass_ms` as the clock of the cooldown and lockout Gates.
@@ -311,6 +324,7 @@ enum Attempt {
     Started { busy_ms: u32 },
     ChanceFailed,
     NoTarget,
+    Distancing,
     Refused,
 }
 
@@ -342,8 +356,10 @@ fn run_pass<W: SpellListSink>(
             continue;
         }
         let main_ranged = slot.cast_flags & cast_flag::MAIN_RANGED_SPELL != 0;
-        timers.main_attempted |= main_ranged;
         match attempt(w, caster, slot, timers, pass_ms) {
+            // CreatureAI.cpp:169–175 leaves both switches and the slot cooldown
+            // alone on SPELL_FAILED_FLEEING, including a distancing run.
+            Attempt::Distancing => continue,
             Attempt::Started { busy_ms } => {
                 cast_this_pass = slot.cast_flags & cast_flag::TRIGGERED == 0;
                 timers.ready_ms[index] = pass_ms + rolled(w, slot.repeat_ms);
@@ -359,6 +375,7 @@ fn run_pass<W: SpellListSink>(
             }
             Attempt::NoTarget | Attempt::Refused => timers.holds_position &= !main_ranged,
         }
+        timers.main_attempted |= main_ranged;
     }
 }
 
@@ -373,8 +390,11 @@ fn attempt<W: SpellListSink>(
     let Some(target) = slot_target(w, caster, slot) else {
         return Attempt::NoTarget;
     };
-    if !w.list_slot_allows(caster, slot, target) {
-        return Attempt::Refused;
+    if let Err(reason) = w.check_list_slot(caster, slot, target) {
+        return match reason {
+            SlotRefusal::Distancing => Attempt::Distancing,
+            SlotRefusal::Refused => Attempt::Refused,
+        };
     }
     if slot.cast_flags & cast_flag::INTERRUPT_PREVIOUS != 0 && w.list_caster_is_casting(caster.guid)
     {
@@ -950,9 +970,16 @@ mod tests {
         fn list_roll(&self) -> u32 {
             self.rolls.borrow_mut().pop_front().unwrap_or(0)
         }
-        fn list_slot_allows(&self, _caster: &ListCaster, slot: &ListSlot, target: u64) -> bool {
-            slot.cast_flags & cast_flag::AURA_NOT_PRESENT == 0
-                || !self.list_unit_has_aura(target, slot.spell_id)
+        fn check_list_slot(
+            &self,
+            _caster: &ListCaster,
+            slot: &ListSlot,
+            target: u64,
+        ) -> Result<(), SlotRefusal> {
+            (slot.cast_flags & cast_flag::AURA_NOT_PRESENT == 0
+                || !self.list_unit_has_aura(target, slot.spell_id))
+            .then_some(())
+            .ok_or(SlotRefusal::Refused)
         }
         fn interrupt_list_caster(&mut self, guid: u64) {
             self.steps.borrow_mut().push(Step::Interrupt);
