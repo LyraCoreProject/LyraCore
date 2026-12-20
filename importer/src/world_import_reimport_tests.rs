@@ -5,7 +5,7 @@ use lyracore_package_delta::ids::{
 };
 use lyracore_package_delta::packed_spell_effect_id;
 use lyracore_shared::spell::taxonomy::{CAST_FLAG_IGNORE_RESISTANCES, E_DAMAGE, T_TARGET_ENEMY};
-use lyracore_test_support::Standalone;
+use lyracore_test_support::{Field, Standalone};
 
 use super::vmangos_creatures::tests::unkillable_template;
 use super::world_sample_loads;
@@ -92,11 +92,20 @@ fn keys(node: &Standalone, bound: &Bound) -> Vec<String> {
 }
 
 fn seed(node: &Standalone, bound: &Bound, key: u64, value: u64) {
-    if bound.column == bound.key {
-        node.insert_row(bound.table, &[(bound.key, &value)]);
-    } else {
-        node.insert_row(bound.table, &[(bound.key, &key), (bound.column, &value)]);
+    let mut fields: Vec<Field<'_>> = vec![(bound.column, &value)];
+    if bound.column != bound.key {
+        fields.push((bound.key, &key));
     }
+    match bound.table {
+        "game_quest_source_requirement" => fields.push(("item_entry", &1)),
+        "game_spell_area" => {
+            fields.push(("spell_id", &1));
+            fields.push(("area_id", &1));
+        }
+        "game_spell_script_target" => fields.push(("spell_id", &1)),
+        _ => {}
+    }
+    node.insert_row(bound.table, &fields);
 }
 
 fn int(value: &Value) -> String {
@@ -265,7 +274,10 @@ fn a_quests_reimport_replaces_every_quest_row_package_quests_included() {
             over("game_quest_flags", "quest_entry", 8_000_001),
             over("game_quest_emote", "quest_entry", 8_000_001),
             over("game_quest_objective", "id", 8_000_001),
-            over("game_quest_source_requirement", "id", 8_000_001),
+            Bound {
+                column: "quest_entry",
+                ..over("game_quest_source_requirement", "id", 8_000_001)
+            },
             over("game_quest_cast_objective", "id", 8_000_001),
             over("game_quest_reward_item", "id", 8_000_001),
             over("game_quest_reward_choice", "id", 8_000_001),
