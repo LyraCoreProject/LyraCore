@@ -574,14 +574,17 @@ impl<'a> CtxWorld<'a> {
         // Both samples use the same waypoint list. A completed leg can still
         // supply the current endpoint but must not predict further movement.
         let path = crate::world::moving_leg(victim, victim_leg.as_ref()).map(|s| as_leg(s, false));
-        let victim_at = path.as_ref().map_or_else(
-            || Position::stored(victim),
-            |leg| leg.position(victim, now_micros),
+        let victim_at = Position::projected(
+            victim,
+            path.as_ref().map(|leg| leg.position(victim, now_micros)),
         );
         let victim_leg =
             victim_leg.filter(|s| crate::world::leg_in_flight(victim, Some(s), now_micros));
         let predicted = if let Some(leg) = path.filter(|_| victim_leg.is_some()) {
-            let p = leg.position(victim, now_micros.saturating_add(200_000));
+            let p = Position::projected(
+                victim,
+                Some(leg.position(victim, now_micros.saturating_add(200_000))),
+            );
             Some(Point {
                 x: p.x,
                 y: p.y,
@@ -976,9 +979,6 @@ impl LegInFlight {
     fn position(&self, unit: &WorldEntity, now_micros: u64) -> Position {
         let sample = self.rendered_segment(now_micros);
         let at = sample.at;
-        if !(at.x.is_finite() && at.y.is_finite() && at.z.is_finite()) {
-            return Position::stored(unit);
-        }
         Position {
             x: at.x,
             y: at.y,

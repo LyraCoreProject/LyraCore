@@ -56,6 +56,14 @@ impl Position {
         cast(unit)
     }
 
+    /// Both live and predictive sampling fall back only for an absent or
+    /// invalid projection. An elapsed leg can still supply its endpoint.
+    pub(crate) fn projected(unit: &WorldEntity, sample: Option<Self>) -> Self {
+        sample
+            .filter(|p| p.x.is_finite() && p.y.is_finite() && p.z.is_finite())
+            .unwrap_or_else(|| Position::stored(unit))
+    }
+
     /// The unit's stored position, which is where it is when it is not on a leg.
     pub(crate) fn stored(unit: &WorldEntity) -> Self {
         Self {
@@ -128,8 +136,9 @@ pub(crate) fn position_on_leg(
     leg: Option<&CreatureSpline>,
     now_micros: u64,
 ) -> Position {
-    moving_leg(unit, leg).map_or_else(
-        || Position::stored(unit),
-        |leg| crate::creatures::cycle::leg_position(unit, leg, now_micros),
+    Position::projected(
+        unit,
+        moving_leg(unit, leg)
+            .map(|leg| crate::creatures::cycle::leg_position(unit, leg, now_micros)),
     )
 }
