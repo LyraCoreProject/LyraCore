@@ -287,6 +287,8 @@ fn spawn_at_feet(
     );
     // Give fixture corpses a minute for loot before their spawn is due again.
     spawn.respawn_secs = 60;
+    // This reducer inserts the first life directly, bypassing start_new_life.
+    spawn.life_seq = 1;
     let entity = build_creature_entity(ctx, &spawn, &tmpl, 0, player.instance_id);
     ctx.db.game_creature_spawn().insert(spawn);
     crate::creatures::insert_creature_entity(ctx, entity);

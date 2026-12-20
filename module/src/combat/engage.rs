@@ -1160,7 +1160,9 @@ impl MeleeAttack {
         let table = ctx.db.game_melee_attack();
         let old = table.attacker_guid().find(row.attacker_guid);
         if let Some(old) = &old {
-            if (old.target_guid, old.ranged_spell_id) != (row.target_guid, row.ranged_spell_id) {
+            if super::swing_clock::is_character(row.attacker_guid)
+                && (old.target_guid, old.ranged_spell_id) != (row.target_guid, row.ranged_spell_id)
+            {
                 super::swing_clock::park(ctx, old);
             }
             if old.target_guid != row.target_guid {
