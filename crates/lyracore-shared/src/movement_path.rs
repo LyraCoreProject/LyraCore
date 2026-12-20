@@ -61,11 +61,16 @@ pub fn progress_2d(start: Point, points: &[Point], position: (f32, f32)) -> Opti
 
 // Intermediate spline points are relative to the final destination.
 pub fn packed_offset(destination: Point, point: Point) -> Option<u32> {
-    let values = [
-        (destination.0 - point.0) * 4.0,
-        (destination.1 - point.1) * 4.0,
-        (destination.2 - point.2) * 4.0,
-    ];
+    let x = destination.0 - point.0;
+    let y = destination.1 - point.1;
+    let mut z = destination.2 - point.2;
+    // WriteLinearPath (d9173eca packet_builder.cpp:97–107) prevents
+    // a zero offset freezing the client. Bias only the wire Z before
+    // rounding. A short segment can still have a valid nonzero offset.
+    if x.abs() < 0.25 && y.abs() < 0.25 && z.abs() < 0.25 {
+        z += if z < 0.0 { 0.51 } else { 0.26 };
+    }
+    let values = [x * 4.0, y * 4.0, z * 4.0];
     let limits = [(-1024.0, 1023.0), (-1024.0, 1023.0), (-512.0, 511.0)];
     if values
         .iter()
@@ -100,8 +105,7 @@ pub fn wire_points(points: &[Point]) -> Option<Vec<Point>> {
     let mut result = Vec::with_capacity(points.len());
     for &point in &points[..points.len() - 1] {
         let point = unpacked_point(destination, packed_offset(destination, point)?);
-        // The vanilla client can stall on an intermediate point too close to the destination.
-        if distance(point, destination).powi(2) >= 0.5 && result.last() != Some(&point) {
+        if result.last() != Some(&point) {
             result.push(point);
         }
     }
@@ -201,6 +205,23 @@ mod tests {
         assert_eq!(packed_offset(destination, point), Some(expected));
         assert_eq!(unpacked_point(destination, expected), point);
         assert_eq!(packed_offset(destination, (300.0, 20.0, 30.0)), None);
+    }
+
+    #[test]
+    fn normalized_close_offsets_are_nonzero_and_repack_identically() {
+        let end = (0., 0., 0.);
+        for (point, expected) in [
+            (end, (0., 0., -0.25)),
+            ((0., 0., 0.1), (0., 0., -0.5)),
+            ((0.2, 0., -0.2), (0.25, 0., -0.5)),
+            ((0., 0., 0.25), (0., 0., 0.25)),
+            ((-0.25, 0.5, 0.), (-0.25, 0.5, 0.)),
+        ] {
+            let wire = wire_points(&[point, end]).unwrap();
+            assert_eq!(wire, [expected, end]);
+            assert_eq!(wire_points(&wire).unwrap(), wire);
+            assert_ne!(packed_offset(end, point).unwrap(), 0);
+        }
     }
 
     #[test]

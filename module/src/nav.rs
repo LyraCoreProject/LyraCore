@@ -1176,7 +1176,7 @@ fn fit_wire_path(
         let mut next_routes = Vec::new();
         for (x, y) in offsets {
             let candidate = (point.0 + x, point.1 + y, point.2);
-            if movement_path::distance(candidate, destination).powi(2) < 0.5
+            if candidate == destination
                 || movement_path::packed_offset(destination, candidate).is_none()
             {
                 continue;
@@ -1798,6 +1798,17 @@ mod tests {
 
         assert!(merged_cell(None, None).is_none());
     }
+}
+
+#[test]
+fn a_short_final_stride_keeps_its_clock_only_after_checking_the_wire_height() {
+    let end = (0., 0., 0.);
+    let raw = [(0.01, 0., 0.1), end];
+    let start = (1., 0., 0.);
+    assert_eq!(fit_wire_path(start, &raw, true, |_, _| true).unwrap(), raw);
+    // The near-zero wire offset places the intermediate point below
+    // the destination. No lateral adjustment clears this floor.
+    assert!(fit_wire_path(start, &raw, true, |_, p| p.2 >= 0.).is_none());
 }
 
 #[test]
