@@ -1169,6 +1169,13 @@ pub(crate) fn changed(
     let before: Vec<_> = in_slot(old).into_iter().collect();
     let after: Vec<_> = in_slot(new)
         .map(|mut log| {
+            // FailQuest sets the FAIL bit on the live slot without clearing
+            // COMPLETE. A later login reconstructs state from saved status.
+            if row.failed && old.is_some_and(CharacterQuest::is_active) {
+                if let Some(previous) = before.first() {
+                    log.state |= previous.state;
+                }
+            }
             // AddQuest initializes the log before AdjustQuestReqItemCount. Existing
             // items can complete the quest without firing SendQuestUpdateAddItem.
             if !old.is_some_and(CharacterQuest::is_active) && row.is_active() {

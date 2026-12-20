@@ -1586,7 +1586,7 @@ impl LootRewardReach {
         )
     }
 
-    fn includes_corpse_of(&self, ctx: &ReducerContext, character_guid: u64) -> bool {
+    pub(crate) fn includes_corpse_of(&self, ctx: &ReducerContext, character_guid: u64) -> bool {
         ctx.db
             .game_corpse()
             .guid()

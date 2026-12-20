@@ -2463,6 +2463,33 @@ fn the_quest_log_sends_the_deadline_then_the_failed_state_and_timer() {
     let failed = delivered(&mut connection);
     assert_eq!(log_slot_state(&failed, guid), Some(QUEST_STATE_FAIL));
     assert_eq!(timer(&failed), Some(1));
+
+    // FailQuest adds FAIL to the live slot even if the player was ready to
+    // turn in. Let the actual timer pass expire a completed second quest.
+    request(&mut connection, CMSG_QUESTLOG_REMOVE_QUEST, vec![0]);
+    shard.assert_sql(&format!(
+        "UPDATE game_quest_template SET limit_time = 1 WHERE entry = {QUEST}"
+    ));
+    shard.assert_sql(&format!(
+        "UPDATE game_creature_quest SET role = 0 WHERE quest_entry = {QUEST}"
+    ));
+    let accepted = quest_request(
+        &mut connection,
+        CMSG_QUESTGIVER_ACCEPT_QUEST,
+        giver,
+        QUEST,
+        None,
+    );
+    assert_eq!(log_slot_state(&accepted, guid), Some(QUEST_STATE_COMPLETE));
+    connection
+        .call("debug_advance_roll_batch", json!([40]))
+        .unwrap();
+    let expired = delivered(&mut connection);
+    assert_eq!(
+        log_slot_state(&expired, guid),
+        Some(QUEST_STATE_COMPLETE | QUEST_STATE_FAIL)
+    );
+    assert_eq!(timer(&expired), Some(1));
 }
 
 #[test]
