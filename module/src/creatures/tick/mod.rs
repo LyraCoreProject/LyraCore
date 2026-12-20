@@ -115,9 +115,13 @@ impl CreatureSpline {
         self.repair_cell(ctx);
     }
 
-    pub(crate) fn repair_cell(mut self, ctx: &ReducerContext) {
+    fn stamp_cell(&mut self) {
         (self.grid_x, self.grid_y) = spatial::grid_cell(self.sx, self.sy);
         self.cell = spatial::grid_cell_id(self.grid_x, self.grid_y);
+    }
+
+    pub(crate) fn repair_cell(mut self, ctx: &ReducerContext) {
+        self.stamp_cell();
         // Repairing an index must not restart the client's current spline.
         ctx.db.game_creature_spline().guid().update(self);
     }
@@ -197,8 +201,7 @@ impl CreatureSpline {
         self.dur_ms -= elapsed as u32;
         self.spline_id = super::leg::next_spline_id((now / 1000) as u32, self.spline_id);
         (self.sx, self.sy, self.sz) = at;
-        (self.grid_x, self.grid_y) = spatial::grid_cell(self.sx, self.sy);
-        self.cell = spatial::grid_cell_id(self.grid_x, self.grid_y);
+        self.stamp_cell();
         Some(self)
     }
 }
@@ -273,6 +276,9 @@ fn noncompressible_paths_retain_the_tail_after_the_packet_boundary() {
         assert_eq!(packet.facing, count <= 81);
         if count > 81 {
             let mut tail = row.rebase(7_900_000, (79.0, 1.0, 0.0), 79).unwrap();
+            let (gx, gy) = spatial::grid_cell(79.0, 1.0);
+            assert_eq!((tail.grid_x, tail.grid_y), (gx, gy));
+            assert_eq!(tail.cell, spatial::grid_cell_id(gx, gy));
             tail.limit_packet();
             assert_eq!(
                 tail.start_micros + u64::from(tail.dur_ms) * 1000,
