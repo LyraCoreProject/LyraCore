@@ -210,6 +210,48 @@ impl Fight {
     }
 }
 
+// Unit::Attack delays OFF_ATTACK only when the target actually changes.
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_dual_wielding_creature_restarts_only_the_off_hand_on_a_threat_switch() {
+    use lyracore_package_delta::fixture_ids::FIXTURE_BLADE;
+    let fight = Fight::start("threat-switch-hands", 3.0);
+    let wolf = &fight.wolf;
+    let guid = wolf.parse::<u64>().unwrap();
+    fight.shard.assert_sql(&format!(
+        "DELETE FROM game_encounter_equip WHERE creature_guid = {wolf}"
+    ));
+    fight.shard.insert_row(
+        "game_encounter_equip",
+        &[
+            ("creature_guid", &guid),
+            ("main_hand_item", &FIXTURE_BLADE),
+            ("off_hand_item", &FIXTURE_BLADE),
+        ],
+    );
+    // Keep both deadlines beyond the three settlement windows.
+    let start = 1_800_000_005_000u64 as u32;
+    fight.shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET base_attack_time_ms = 30000 WHERE guid = {wolf}"
+    ));
+    fight.shard.assert_sql(&format!("UPDATE game_melee_attack SET last_swing_ms = {start}, last_offhand_swing_ms = {start}, swing_interval_ms = 30000, offhand_swing_interval_ms = 30000 WHERE attacker_guid = {wolf}"));
+    let hands = || {
+        let rows = fight.shard.query_rows(&format!("SELECT last_swing_ms, last_offhand_swing_ms, swing_interval_ms, offhand_swing_interval_ms FROM game_melee_attack WHERE attacker_guid = {wolf}"));
+        let row = &rows[0];
+        assert_eq!(row["swing_interval_ms"], "30000");
+        assert_eq!(row["offhand_swing_interval_ms"], "30000");
+        assert_eq!(number::<u32>(row, "last_swing_ms"), start);
+        number::<u32>(row, "last_offhand_swing_ms")
+    };
+    assert_eq!(fight.challenge(1090), VICTIM);
+    assert_eq!(hands(), start);
+    assert_eq!(fight.challenge(1110), CHALLENGER);
+    let switched = hands();
+    assert!((5000..=10000).contains(&switched.wrapping_sub(start)));
+    fight.settle();
+    assert_eq!(hands(), switched);
+}
+
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_challenger_in_melee_reach_needs_more_than_110_percent_of_the_victims_threat() {

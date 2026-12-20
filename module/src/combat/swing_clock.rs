@@ -422,11 +422,20 @@ pub(super) fn take_creature_reset(ctx: &ReducerContext, attack: &mut MeleeAttack
             attack.stamp_swing(stamp);
         }
     }
-    // Unit::Attack restarts only the equipped off hand.
-    if let Some((_, _, delay)) = super::swing::usable_offhand(ctx, &unit) {
+    restart_creature_offhand(ctx, attack, &unit);
+}
+
+// Unit::Attack returns early for the same victim. On a real switch
+// AttackStop(true) leaves the main hand running, then OFF_ATTACK resets.
+pub(super) fn restart_creature_offhand(
+    ctx: &ReducerContext,
+    attack: &mut MeleeAttack,
+    unit: &WorldEntity,
+) {
+    if let Some((_, _, delay)) = super::swing::usable_offhand(ctx, unit) {
         attack.stamp_offhand(HandStamp {
-            last_ms: (now as u32).max(1),
-            interval_ms: super::folds::melee_swing_interval(ctx, guid, delay),
+            last_ms: crate::time::now_ms_u32(ctx).max(1),
+            interval_ms: super::folds::melee_swing_interval(ctx, unit.guid, delay),
         });
     }
 }
