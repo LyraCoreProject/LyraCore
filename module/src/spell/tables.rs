@@ -1666,14 +1666,23 @@ pub const CAST_MISS_IMMUNE2: u8 = 8;
 pub const CAST_MISS_REFLECT: u8 = 11;
 
 impl SpellImpactEvent {
+    fn publish(ctx: &ReducerContext, row: Self) -> Self {
+        let event = ctx.db.game_spell_impact_event_live().insert(row);
+        #[cfg(feature = "debug_reducers")]
+        for observe in crate::GAME_HOOKS_ON_FIXTURE_SPELL_IMPACT {
+            observe(ctx, &event);
+        }
+        event
+    }
+
     pub(crate) fn insert(ctx: &ReducerContext, row: Self) -> Self {
         crate::native::spell::spell_impact(ctx, &row, None);
-        ctx.db.game_spell_impact_event_live().insert(row)
+        Self::publish(ctx, row)
     }
 
     pub(crate) fn insert_split(ctx: &ReducerContext, periodic: bool, row: Self) -> Self {
         crate::native::spell::spell_impact(ctx, &row, Some(periodic));
-        ctx.db.game_spell_impact_event_live().insert(row)
+        Self::publish(ctx, row)
     }
 }
 
@@ -1689,7 +1698,12 @@ impl SpellCastEvent {
         delivery: crate::native::spell::GoDelivery,
     ) -> Self {
         crate::native::spell::cast_event(ctx, &row, delivery);
-        ctx.db.game_spell_cast_event_live().insert(row)
+        let event = ctx.db.game_spell_cast_event_live().insert(row);
+        #[cfg(feature = "debug_reducers")]
+        for observe in crate::GAME_HOOKS_ON_FIXTURE_SPELL_CAST {
+            observe(ctx, &event);
+        }
+        event
     }
 
     pub(crate) fn signal(
