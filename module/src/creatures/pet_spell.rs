@@ -1294,21 +1294,37 @@ fn pet_target_allowed(
 }
 
 /// Where `target` stands, when the pet does not face it.
-fn turn_point(ctx: &ReducerContext, pet: &WorldEntity, target: &WorldEntity) -> Option<(f32, f32)> {
+fn turn_point(
+    ctx: &ReducerContext,
+    pet: &WorldEntity,
+    target: &WorldEntity,
+    by_button: bool,
+) -> Option<(f32, f32)> {
     let (at, target_at) = (
         crate::world::position(ctx, pet),
         crate::world::position(ctx, target),
     );
-    (!crate::geometry::is_facing(at.x, at.y, at.orientation, target_at.x, target_at.y))
-        .then_some((target_at.x, target_at.y))
+    let delta = (target_at.x - at.x, target_at.y - at.y);
+    let facing = if by_button {
+        crate::spell::cast::resolve::creature_faces_target(at.orientation, delta.0, delta.1)
+    } else {
+        // PetAI.cpp:320 calls HasInArc directly even at point-blank range.
+        crate::geometry::in_arc(at.orientation, delta, std::f32::consts::PI)
+    };
+    (!facing).then_some((target_at.x, target_at.y))
 }
 
 /// Turns the pet toward `target` when it is not facing it; returns the pet as it now stands.
-fn face(ctx: &ReducerContext, mut pet: WorldEntity, target: &WorldEntity) -> WorldEntity {
+fn face(
+    ctx: &ReducerContext,
+    mut pet: WorldEntity,
+    target: &WorldEntity,
+    by_button: bool,
+) -> WorldEntity {
     if target.guid == pet.guid || crate::spell::is_action_blocked(ctx, pet.guid) {
         return pet;
     }
-    match turn_point(ctx, &pet, target) {
+    match turn_point(ctx, &pet, target, by_button) {
         Some(point) => {
             super::leg::stop_facing(ctx, &mut pet, point);
             pet.update(ctx)
@@ -1357,7 +1373,7 @@ pub(crate) fn cast_by_command(
         .flatten()
         .filter(|unit| crate::helpers::in_same_partition(unit, pet.map_id, pet.instance_id));
     use lyracore_shared::spell::taxonomy::admission::*;
-    let raw = !by_button && hdr.admission_flags & PET_TARGETS_KNOWN != 0;
+    let raw = hdr.admission_flags & PET_TARGETS_KNOWN != 0;
     let selects_unit = if raw {
         hdr.admission_flags & PET_EXPLICIT != 0
     } else {
@@ -1443,7 +1459,15 @@ pub(crate) fn cast_by_command(
     }
     let target = target.filter(|_| selects_unit || !by_button);
     let pet = match &target {
-        Some(unit) if hdr.custom_flags & FACE_TARGET != 0 => face(ctx, pet, unit),
+        // PetHandler.cpp:152–159,508–514. Only the action button turns
+        // before casting. A direct pet spell must pass CheckPetCast as is.
+        Some(unit)
+            if by_button
+                && (hdr.custom_flags & FACE_TARGET != 0
+                    || hdr.admission_flags & COMBAT_RANGE != 0) =>
+        {
+            face(ctx, pet, unit, true)
+        }
         _ => pet,
     };
     // HandlePetCastSpellOpcode reacts before prepare. A failed begin_cast rolls back
@@ -1924,7 +1948,7 @@ pub(crate) fn start_autocast(
     let entities = ctx.db.game_world_entity();
     let pet = entities.guid().find(pet_guid)?;
     let pet = match entities.guid().find(target_guid) {
-        Some(target) => face(ctx, pet, &target),
+        Some(target) => face(ctx, pet, &target, false),
         None => pet,
     };
     // PetAI.cpp:326–340. Learning and the owner's reaction precede prepare.

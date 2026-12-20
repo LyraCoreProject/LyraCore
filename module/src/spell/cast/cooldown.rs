@@ -395,7 +395,11 @@ pub(super) fn recovery(
 
 impl Recovery {
     pub(super) fn start(self, ctx: &ReducerContext, caster: u64, spell_id: u32) {
-        if !self.on_event && self.category == WAND_CATEGORY && self.own != 0 {
+        if !self.on_event
+            && self.category == WAND_CATEGORY
+            && self.own != 0
+            && !lyracore_shared::guid::is_unit(caster)
+        {
             record_global(
                 ctx,
                 caster,
@@ -722,6 +726,17 @@ pub(crate) fn start_strike_recovery(
     if caster.is_player() {
         start_spell_cooldown(ctx, caster.guid, spell.spell_id, spell.cooldown_ms);
         return spell.cooldown_ms;
+    }
+    start_creature_recovery(ctx, caster, spell)
+}
+
+pub(super) fn start_creature_recovery(
+    ctx: &ReducerContext,
+    caster: &WorldEntity,
+    spell: &Spell,
+) -> u32 {
+    if spell.attributes & crate::spell::SPELL_ATTR_PASSIVE != 0 {
+        return 0;
     }
     let timer = recovery(ctx, caster, spell, None, None);
     let duration = timer.client_ms();
