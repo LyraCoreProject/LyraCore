@@ -542,15 +542,17 @@ impl<'a> CtxWorld<'a> {
 
     fn pursuit_target(&self, victim: &WorldEntity, now_micros: u64) -> PursuitTarget {
         let victim_leg = self.leg_of(victim);
-        let victim_at = crate::world::position_on_leg(victim, victim_leg.as_ref(), now_micros);
+        // Both samples use the same waypoint list. A completed leg can still
+        // supply the current endpoint but must not predict further movement.
+        let path = crate::world::moving_leg(victim, victim_leg.as_ref()).map(|s| as_leg(s, false));
+        let victim_at = path.as_ref().map_or_else(
+            || Position::stored(victim),
+            |leg| leg.position(victim, now_micros),
+        );
         let victim_leg =
             victim_leg.filter(|s| crate::world::leg_in_flight(victim, Some(s), now_micros));
-        let predicted = if victim_leg.is_some() {
-            let p = crate::world::position_on_leg(
-                victim,
-                victim_leg.as_ref(),
-                now_micros.saturating_add(200_000),
-            );
+        let predicted = if let Some(leg) = path.filter(|_| victim_leg.is_some()) {
+            let p = leg.position(victim, now_micros.saturating_add(200_000));
             Some(Point {
                 x: p.x,
                 y: p.y,
@@ -926,11 +928,24 @@ pub(crate) fn stop_on_stored_leg(ctx: &ReducerContext, leg: CreatureSpline) -> O
 }
 
 /// Where the client draws the mover of `leg` at `now_micros`, and its heading when on a path.
-pub(crate) fn leg_position(leg: &CreatureSpline, now_micros: u64) -> (Point, Option<f32>) {
-    let leg = as_leg(leg, false);
-    // Walk deadlines and segment selection are identical for position and tangent.
-    let sample = leg.rendered_segment(now_micros);
-    (sample.at, leg.sample_heading(sample))
+pub(crate) fn leg_position(unit: &WorldEntity, leg: &CreatureSpline, now_micros: u64) -> Position {
+    as_leg(leg, false).position(unit, now_micros)
+}
+
+impl LegInFlight {
+    fn position(&self, unit: &WorldEntity, now_micros: u64) -> Position {
+        let sample = self.rendered_segment(now_micros);
+        let at = sample.at;
+        if !(at.x.is_finite() && at.y.is_finite() && at.z.is_finite()) {
+            return Position::stored(unit);
+        }
+        Position {
+            x: at.x,
+            y: at.y,
+            z: at.z,
+            orientation: self.sample_heading(sample).unwrap_or(unit.orientation),
+        }
+    }
 }
 
 fn as_leg(s: &CreatureSpline, mover_gone: bool) -> LegInFlight {
@@ -3937,27 +3952,25 @@ impl PursuitSink for CtxWorld<'_> {
             let Some(peer) = crate::pass::unit(self.ctx, attack.attacker_guid) else {
                 continue;
             };
-            if peer.is_player()
-                || peer.dead
-                || crate::combat::is_translating(peer.movement_flags)
-                || self
-                    .ctx
-                    .db
-                    .game_creature_spline()
-                    .guid()
-                    .find(peer.guid)
-                    .is_some_and(|leg| leg.dur_ms > 0)
-            {
+            if peer.is_player() || peer.dead || crate::combat::is_translating(peer.movement_flags) {
                 continue;
             }
-            // Positive-duration splines were excluded above. Halt and
-            // facing rows use the stored pose, so no second seek is needed.
+            // Only stationary peers can overlap. Reject distant stored poses
+            // before seeking a spline, since a moving peer never qualifies.
             let at = Point {
                 x: peer.x,
                 y: peer.y,
                 z: peer.z,
             };
-            if super::dist_sq(c.at, at) < 0.25 {
+            if super::dist_sq(c.at, at) < 0.25
+                && self
+                    .ctx
+                    .db
+                    .game_creature_spline()
+                    .guid()
+                    .find(peer.guid)
+                    .is_none_or(|leg| leg.dur_ms == 0)
+            {
                 peers.push((peer.guid, at));
             }
         }
