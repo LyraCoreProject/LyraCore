@@ -248,6 +248,29 @@ pub(crate) fn attack_started(ctx: &ReducerContext, owner: u64, pet: u64, summone
     action_started(ctx, owner, pet, summoned, PetTalkReason::Attack);
 }
 
+/// PetAI.cpp:320–327 sends to the player target, then the player owner.
+/// Both sends apply when the owner is also the target. Never grant visibility here.
+pub(crate) fn turned_for_autocast(
+    ctx: &ReducerContext,
+    pet: &crate::WorldEntity,
+    target: &crate::WorldEntity,
+) {
+    let recipients = [target.guid, pet.owner_guid]
+        .into_iter()
+        .filter_map(|viewer| {
+            let session = super::world_session(ctx, viewer)?;
+            ctx.db
+                .game_aoi_grant()
+                .by_viewer()
+                .filter((viewer, WORLD_ENTITY, pet.guid))
+                .next()?;
+            Some((viewer, session.connection_id))
+        });
+    if let Err(error) = super::visibility::send_turn_creates(ctx, pet, recipients) {
+        spacetimedb::log::error!("pet {} turn CREATE: {error}", pet.guid);
+    }
+}
+
 pub(crate) fn spell_started(ctx: &ReducerContext, owner: u64, pet: u64, summoned: bool) {
     action_started(ctx, owner, pet, summoned, PetTalkReason::SpecialSpell);
 }

@@ -1,3 +1,5 @@
+use std::cell::Cell;
+
 use spacetimedb::ReducerContext;
 
 use super::WorldEntity;
@@ -12,7 +14,48 @@ pub(crate) struct Position {
     pub orientation: f32,
 }
 
+thread_local! {
+    // Unit::SetInFront turns the unit until its next spline update. Only cast
+    // checks and target selection need this synchronous view of the current leg.
+    static CAST_TURN: Cell<Option<(u64, u32)>> = const { Cell::new(None) };
+}
+
 impl Position {
+    pub(crate) fn for_cast(ctx: &ReducerContext, unit: &WorldEntity) -> Self {
+        let leg = ctx.db.game_creature_spline().guid().find(unit.guid);
+        let mut at = position_on_leg(unit, leg.as_ref(), crate::time::now_micros(ctx));
+        if let Some(row) = moving_leg(unit, leg.as_ref()) {
+            if CAST_TURN.get() == Some((unit.guid, row.spline_id)) {
+                at.orientation = unit.orientation;
+            }
+        }
+        at
+    }
+
+    /// Preserve the leg and its time base. Nested casts restore the outer turn
+    /// on every return. A replacement leg immediately uses its own tangent.
+    pub(crate) fn with_cast_turn<R>(
+        ctx: &ReducerContext,
+        mut unit: WorldEntity,
+        angle: f32,
+        cast: impl FnOnce(WorldEntity) -> R,
+    ) -> R {
+        struct Restore(Option<(u64, u32)>);
+        impl Drop for Restore {
+            fn drop(&mut self) {
+                CAST_TURN.set(self.0);
+            }
+        }
+        let leg = ctx.db.game_creature_spline().guid().find(unit.guid);
+        let _restore = moving_leg(&unit, leg.as_ref())
+            .map(|row| Restore(CAST_TURN.replace(Some((unit.guid, row.spline_id)))));
+        if unit.orientation != angle {
+            unit.turn(angle);
+            unit = unit.update(ctx);
+        }
+        cast(unit)
+    }
+
     /// The unit's stored position, which is where it is when it is not on a leg.
     pub(crate) fn stored(unit: &WorldEntity) -> Self {
         Self {

@@ -103,6 +103,65 @@ struct Unit {
     auras: Vec<Packet>,
 }
 
+impl Unit {
+    fn variant(&self, ctx: &ReducerContext, viewer: u64, fresh: codec::CreateFreshness) -> Variant {
+        Variant {
+            aboard: self
+                .passenger_movement
+                .as_ref()
+                .is_some_and(|m| m.visible_to(ctx, viewer)),
+            freshness: if self.entity.is_player() {
+                codec::CreateFreshness::Known
+            } else {
+                fresh
+            },
+            dynamic_flags: super::loot::dynamic_flags(ctx, &self.entity, viewer),
+            npc_flags: visible_services(ctx, &self.entity, viewer),
+            health: self.health.to(viewer),
+            player_flags: self.flags.to(viewer),
+            duel: if self.entity.is_player() {
+                super::duel::player_fields(ctx, viewer, self.entity.guid)
+            } else {
+                None
+            },
+            empathy: crate::spell::auras_on(ctx, self.entity.guid)
+                .any(|a| a.caster_guid == viewer && super::health::is_empathy(&a)),
+            totem_level: self
+                .creator
+                .as_ref()
+                .filter(|o| o.creator_guid == viewer)
+                .map_or(0, |o| o.totem_level),
+            owner_summon: self.entity.owner_guid == viewer && self.summon.is_some(),
+            owner_pet_sheet: self.entity.owner_guid == viewer
+                && crate::creatures::pet_power::is_character_pet(&self.entity),
+        }
+    }
+}
+
+/// Object.cpp:378–385 sends one CREATE. Regranting would also replay
+/// attacks, auras and the pet bar. Keep the original leg and elapsed time.
+pub(super) fn send_turn_creates(
+    ctx: &ReducerContext,
+    pet: &WorldEntity,
+    recipients: impl Iterator<Item = (u64, ConnectionId)>,
+) -> Result<(), String> {
+    let mut recipients = recipients.peekable();
+    if recipients.peek().is_none() {
+        return Ok(());
+    }
+    let mut subject = Shown::read(ctx, WORLD_ENTITY, pet.guid)?.subject;
+    for (viewer, connection) in recipients {
+        let Subject::Unit(unit) = &mut subject else {
+            unreachable!("WORLD_ENTITY has a unit projection");
+        };
+        unit.view.orientation = pet.orientation;
+        let variant = unit.variant(ctx, viewer, codec::CreateFreshness::Known);
+        let packet = subject.create(ctx, variant)?;
+        super::send_raw(ctx, connection, packet.opcode, packet.body, false);
+    }
+    Ok(())
+}
+
 fn replay_attack(newly_added: bool, summoner: Option<u64>, victim: u64) -> bool {
     !newly_added || summoner != Some(victim)
 }
@@ -256,36 +315,7 @@ impl Shown {
             codec::CreateFreshness::Known
         };
         let variant = match &self.subject {
-            Subject::Unit(unit) => Variant {
-                aboard: unit
-                    .passenger_movement
-                    .as_ref()
-                    .is_some_and(|m| m.visible_to(ctx, viewer)),
-                freshness: if unit.entity.is_player() {
-                    codec::CreateFreshness::Known
-                } else {
-                    fresh
-                },
-                dynamic_flags: super::loot::dynamic_flags(ctx, &unit.entity, viewer),
-                npc_flags: visible_services(ctx, &unit.entity, viewer),
-                health: unit.health.to(viewer),
-                player_flags: unit.flags.to(viewer),
-                duel: if unit.entity.is_player() {
-                    super::duel::player_fields(ctx, viewer, unit.entity.guid)
-                } else {
-                    None
-                },
-                empathy: crate::spell::auras_on(ctx, unit.entity.guid)
-                    .any(|a| a.caster_guid == viewer && super::health::is_empathy(&a)),
-                totem_level: unit
-                    .creator
-                    .as_ref()
-                    .filter(|o| o.creator_guid == viewer)
-                    .map_or(0, |o| o.totem_level),
-                owner_summon: unit.entity.owner_guid == viewer && unit.summon.is_some(),
-                owner_pet_sheet: unit.entity.owner_guid == viewer
-                    && crate::creatures::pet_power::is_character_pet(&unit.entity),
-            },
+            Subject::Unit(unit) => unit.variant(ctx, viewer, fresh),
             Subject::Object {
                 always_known,
                 quest_object_entry,

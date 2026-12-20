@@ -290,7 +290,7 @@ pub(crate) fn complete_cast(
     scheduled_id: u64,
 ) -> Result<(), CastGateRefusal> {
     // A caster gone at completion refuses with the live-entity message, before the spell lookup.
-    let mut caster = crate::helpers::live_entity(ctx, request.caster_guid)?;
+    let caster = crate::helpers::live_entity(ctx, request.caster_guid)?;
     let spell = LoadedSpell::load(ctx, request.spell_id)?;
     // Spell.cpp:3619–3629. Only a lost unit pointer cancels before CheckPower.
     // A corpse still on the map proceeds through the normal completion gates.
@@ -326,10 +326,9 @@ pub(crate) fn complete_cast(
         let angle = (to.y - from.y)
             .atan2(to.x - from.x)
             .rem_euclid(std::f32::consts::TAU);
-        if from.orientation != angle {
-            caster.turn(angle);
-            caster.update(ctx);
-        }
+        return crate::world::Position::with_cast_turn(ctx, caster, angle, |_| {
+            resolve_loaded_cast(ctx, request, &spell, CastPhase::Completion, began_at)
+        });
     }
     resolve_loaded_cast(ctx, request, &spell, CastPhase::Completion, began_at)
 }
@@ -5150,7 +5149,7 @@ impl GateCheck<'_> {
     }
 
     fn faces(&self, target: &WorldEntity) -> bool {
-        let caster_at = crate::world::position(self.ctx, self.caster);
+        let caster_at = crate::world::Position::for_cast(self.ctx, self.caster);
         let target_at = crate::world::position(self.ctx, target);
         if !self.caster.is_player() {
             return creature_faces_target(

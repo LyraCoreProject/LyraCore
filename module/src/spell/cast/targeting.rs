@@ -996,7 +996,7 @@ fn enemies_around_caster(
     let Some(caster) = ctx.db.game_world_entity().guid().find(caster_guid) else {
         return Vec::new();
     };
-    let from = crate::world::position(ctx, &caster);
+    let from = crate::world::Position::for_cast(ctx, &caster);
     let radius = modified_area(ctx, &caster, e, hdr, mode);
     let cone = (e.target == T_CONE_ENEMY).then(|| {
         ctx.db
