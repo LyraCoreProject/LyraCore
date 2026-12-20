@@ -1146,19 +1146,26 @@ fn fit_wire_path(
         checks += 1;
         checks <= 512 && clear(from, to)
     };
+    // Raw vertices go straight to the encoder. A normalized or fitted
+    // route must instead clear the position produced by re-encoding.
+    let keep_raw = keep_vertices && raw.len() == points.len();
     let mut from = start;
-    if points.iter().all(|&to| {
+    if points.iter().enumerate().all(|(i, &to)| {
+        let to = if keep_raw && i + 1 < raw.len() {
+            let Some(decoded) = movement_path::decoded_point(destination, raw[i]) else {
+                return false;
+            };
+            decoded
+        } else {
+            to
+        };
         let accepted = gate(from, to);
         from = to;
         accepted
     }) {
         // MoveSpline times the original vertices when their packed copy
         // clears collision checks without needing a different route.
-        return Some(if keep_vertices && raw.len() == points.len() {
-            raw.to_vec()
-        } else {
-            points
-        });
+        return Some(if keep_raw { raw.to_vec() } else { points });
     }
     let offsets = [
         (0.0, 0.0),
@@ -1176,11 +1183,12 @@ fn fit_wire_path(
         let mut next_routes = Vec::new();
         for (x, y) in offsets {
             let candidate = (point.0 + x, point.1 + y, point.2);
-            if candidate == destination
-                || movement_path::packed_offset(destination, candidate).is_none()
-            {
+            if candidate == destination {
                 continue;
             }
+            let Some(candidate) = movement_path::wire_point(destination, candidate) else {
+                continue;
+            };
             if let Some((route, cost)) = routes.iter().find(|(route, _)| {
                 gate(
                     *route.last().expect("a fitted route includes its start"),
@@ -1798,6 +1806,22 @@ mod tests {
 
         assert!(merged_cell(None, None).is_none());
     }
+}
+
+#[test]
+fn clearance_follows_the_final_encoder_at_a_nonzero_origin() {
+    let start = (1., 0., 0.);
+    let end = (0.001, 0., 0.);
+    let raw = [(0.301, 0., 0.), end];
+    let above = |_: (f32, f32, f32), p: (f32, f32, f32)| p.2 >= 0.;
+    assert_eq!(fit_wire_path(start, &raw, true, above).unwrap(), raw);
+    assert!(fit_wire_path(start, &raw, false, above).is_none());
+    // The only lateral detour allowed is the unstable quarter-yard point.
+    let detour = [(0.501, 0., 0.), end];
+    assert!(fit_wire_path(start, &detour, false, |_, p| {
+        p.1 == 0. && p.0 < 0.3 && p.2 >= 0.
+    })
+    .is_none());
 }
 
 #[test]
