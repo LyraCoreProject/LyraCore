@@ -410,79 +410,30 @@ fn inventory_refusal(
     bag_type_subclass: u8,
 ) -> SMSG_INVENTORY_CHANGE_FAILURE {
     let (item1, item2) = (Guid::new(item1), Guid::new(item2));
-    match refusal {
-        ItemRefusal::Indestructible => SMSG_INVENTORY_CHANGE_FAILURE::CantDropSoulbound {
-            item1,
-            item2,
-            bag_type_subclass,
-        },
-        ItemRefusal::BagInBag => SMSG_INVENTORY_CHANGE_FAILURE::NonemptyBagOverOtherBag {
-            item1,
-            item2,
-            bag_type_subclass,
-        },
-        ItemRefusal::CantSwap => SMSG_INVENTORY_CHANGE_FAILURE::ItemsCantBeSwapped {
-            item1,
-            item2,
-            bag_type_subclass,
-        },
-        ItemRefusal::BagNotEmpty => SMSG_INVENTORY_CHANGE_FAILURE::CanOnlyDoWithEmptyBags {
-            item1,
-            item2,
-            bag_type_subclass,
-        },
-        ItemRefusal::ItemNotFound => SMSG_INVENTORY_CHANGE_FAILURE::ItemNotFound {
-            item1,
-            item2,
-            bag_type_subclass,
-        },
-        ItemRefusal::InventoryFull => SMSG_INVENTORY_CHANGE_FAILURE::InventoryFull {
-            item1,
-            item2,
-            bag_type_subclass,
-        },
-        ItemRefusal::CantCarryMore => SMSG_INVENTORY_CHANGE_FAILURE::CantCarryMoreOfThis {
-            item1,
-            item2,
-            bag_type_subclass,
-        },
-        ItemRefusal::WrongSlot => SMSG_INVENTORY_CHANGE_FAILURE::ItemDoesntGoToSlot {
-            item1,
-            item2,
-            bag_type_subclass,
-        },
-        ItemRefusal::CannotEquip => SMSG_INVENTORY_CHANGE_FAILURE::ItemCantBeEquipped {
-            item1,
-            item2,
-            bag_type_subclass,
-        },
-        ItemRefusal::TwoHandedWeaponEquipped => {
-            SMSG_INVENTORY_CHANGE_FAILURE::CantEquipWithTwohanded {
+    macro_rules! failure {
+        ($kind:ident) => {
+            SMSG_INVENTORY_CHANGE_FAILURE::$kind {
                 item1,
                 item2,
                 bag_type_subclass,
             }
-        }
-        ItemRefusal::NoProficiency => SMSG_INVENTORY_CHANGE_FAILURE::NoRequiredProficiency {
-            item1,
-            item2,
-            bag_type_subclass,
-        },
-        ItemRefusal::RequiredSkill => SMSG_INVENTORY_CHANGE_FAILURE::CantEquipSkill {
-            item1,
-            item2,
-            bag_type_subclass,
-        },
-        ItemRefusal::RequiredReputation => SMSG_INVENTORY_CHANGE_FAILURE::CantEquipReputation {
-            item1,
-            item2,
-            bag_type_subclass,
-        },
-        ItemRefusal::CantEquipRank => SMSG_INVENTORY_CHANGE_FAILURE::CantEquipRank {
-            item1,
-            item2,
-            bag_type_subclass,
-        },
+        };
+    }
+    match refusal {
+        ItemRefusal::Indestructible => failure!(CantDropSoulbound),
+        ItemRefusal::BagInBag => failure!(NonemptyBagOverOtherBag),
+        ItemRefusal::CantSwap => failure!(ItemsCantBeSwapped),
+        ItemRefusal::BagNotEmpty => failure!(CanOnlyDoWithEmptyBags),
+        ItemRefusal::ItemNotFound => failure!(ItemNotFound),
+        ItemRefusal::InventoryFull => failure!(InventoryFull),
+        ItemRefusal::CantCarryMore => failure!(CantCarryMoreOfThis),
+        ItemRefusal::WrongSlot => failure!(ItemDoesntGoToSlot),
+        ItemRefusal::CannotEquip => failure!(ItemCantBeEquipped),
+        ItemRefusal::TwoHandedWeaponEquipped => failure!(CantEquipWithTwohanded),
+        ItemRefusal::NoProficiency => failure!(NoRequiredProficiency),
+        ItemRefusal::RequiredSkill => failure!(CantEquipSkill),
+        ItemRefusal::RequiredReputation => failure!(CantEquipReputation),
+        ItemRefusal::CantEquipRank => failure!(CantEquipRank),
         ItemRefusal::CantEquipLevel(required_level) => {
             SMSG_INVENTORY_CHANGE_FAILURE::CantEquipLevelI {
                 item1,
@@ -491,139 +442,33 @@ fn inventory_refusal(
                 required_level: Level::new(required_level),
             }
         }
-        ItemRefusal::PlayerDead => SMSG_INVENTORY_CHANGE_FAILURE::YouAreDead {
-            item1,
-            item2,
-            bag_type_subclass,
-        },
-        ItemRefusal::MustPurchaseThatBagSlot => {
-            SMSG_INVENTORY_CHANGE_FAILURE::MustPurchaseThatBagSlot {
-                item1,
-                item2,
-                bag_type_subclass,
-            }
-        }
-        ItemRefusal::BankFull => SMSG_INVENTORY_CHANGE_FAILURE::BankFull {
-            item1,
-            item2,
-            bag_type_subclass,
-        },
-        ItemRefusal::BankUnavailable => SMSG_INVENTORY_CHANGE_FAILURE::TooFarAwayFromBank {
-            item1,
-            item2,
-            bag_type_subclass,
-        },
-        ItemRefusal::ItemNotUsable => SMSG_INVENTORY_CHANGE_FAILURE::YouCanNeverUseThatItem {
-            item1,
-            item2,
-            bag_type_subclass,
-        },
-        ItemRefusal::NotInCombat => SMSG_INVENTORY_CHANGE_FAILURE::NotInCombat {
-            item1,
-            item2,
-            bag_type_subclass,
-        },
+        ItemRefusal::PlayerDead => failure!(YouAreDead),
+        ItemRefusal::MustPurchaseThatBagSlot => failure!(MustPurchaseThatBagSlot),
+        ItemRefusal::BankFull => failure!(BankFull),
+        ItemRefusal::BankUnavailable => failure!(TooFarAwayFromBank),
+        ItemRefusal::ItemNotUsable => failure!(YouCanNeverUseThatItem),
+        ItemRefusal::NotInCombat => failure!(NotInCombat),
         ItemRefusal::NotRightNow
         | ItemRefusal::SpellCooldown(_)
         | ItemRefusal::NoChargesRemain(_)
-        | ItemRefusal::CastRefused { .. } => SMSG_INVENTORY_CHANGE_FAILURE::CantDoRightNow {
-            item1,
-            item2,
-            bag_type_subclass,
-        },
-        ItemRefusal::NotWhileDisarmed => SMSG_INVENTORY_CHANGE_FAILURE::NotWhileDisarmed {
-            item1,
-            item2,
-            bag_type_subclass,
-        },
-        ItemRefusal::ItemCantStack => SMSG_INVENTORY_CHANGE_FAILURE::ItemCantStack {
-            item1,
-            item2,
-            bag_type_subclass,
-        },
-        ItemRefusal::TriedToSplitMoreThanCount => {
-            SMSG_INVENTORY_CHANGE_FAILURE::TriedToSplitMoreThanCount {
-                item1,
-                item2,
-                bag_type_subclass,
-            }
-        }
-        ItemRefusal::CouldntSplitItems => SMSG_INVENTORY_CHANGE_FAILURE::CouldntSplitItems {
-            item1,
-            item2,
-            bag_type_subclass,
-        },
-        ItemRefusal::AlreadyLooted => SMSG_INVENTORY_CHANGE_FAILURE::AlreadyLooted {
-            item1,
-            item2,
-            bag_type_subclass,
-        },
-        ItemRefusal::WrongBag => SMSG_INVENTORY_CHANGE_FAILURE::ItemDoesntGoIntoBag2 {
-            item1,
-            item2,
-            bag_type_subclass,
-        },
-        ItemRefusal::OnlyAmmoGoesHere => SMSG_INVENTORY_CHANGE_FAILURE::OnlyAmmoCanGoHere {
-            item1,
-            item2,
-            bag_type_subclass,
-        },
-        ItemRefusal::EquippedCantBeWrapped => {
-            SMSG_INVENTORY_CHANGE_FAILURE::EquippedCantBeWrapped {
-                item1,
-                item2,
-                bag_type_subclass,
-            }
-        }
-        ItemRefusal::WrappedCantBeWrapped => SMSG_INVENTORY_CHANGE_FAILURE::WrappedCantBeWrapped {
-            item1,
-            item2,
-            bag_type_subclass,
-        },
-        ItemRefusal::BagsCantBeWrapped => SMSG_INVENTORY_CHANGE_FAILURE::BagsCantBeWrapped {
-            item1,
-            item2,
-            bag_type_subclass,
-        },
-        ItemRefusal::BoundCantBeWrapped => SMSG_INVENTORY_CHANGE_FAILURE::BoundCantBeWrapped {
-            item1,
-            item2,
-            bag_type_subclass,
-        },
-        ItemRefusal::StackableCantBeWrapped => {
-            SMSG_INVENTORY_CHANGE_FAILURE::StackableCantBeWrapped {
-                item1,
-                item2,
-                bag_type_subclass,
-            }
-        }
-        ItemRefusal::UniqueCantBeWrapped => SMSG_INVENTORY_CHANGE_FAILURE::UniqueCantBeWrapped {
-            item1,
-            item2,
-            bag_type_subclass,
-        },
-        ItemRefusal::Internal => SMSG_INVENTORY_CHANGE_FAILURE::IntBagError {
-            item1,
-            item2,
-            bag_type_subclass,
-        },
-        ItemRefusal::CanEquipOnlyOneQuiver => SMSG_INVENTORY_CHANGE_FAILURE::CanEquipOnly1Quiver {
-            item1,
-            item2,
-            bag_type_subclass,
-        },
-        ItemRefusal::CanEquipOnlyOneAmmoPouch => {
-            SMSG_INVENTORY_CHANGE_FAILURE::CanEquipOnly1Ammopouch {
-                item1,
-                item2,
-                bag_type_subclass,
-            }
-        }
-        ItemRefusal::YouAreStunned => SMSG_INVENTORY_CHANGE_FAILURE::YouAreStunned {
-            item1,
-            item2,
-            bag_type_subclass,
-        },
+        | ItemRefusal::CastRefused { .. } => failure!(CantDoRightNow),
+        ItemRefusal::NotWhileDisarmed => failure!(NotWhileDisarmed),
+        ItemRefusal::ItemCantStack => failure!(ItemCantStack),
+        ItemRefusal::TriedToSplitMoreThanCount => failure!(TriedToSplitMoreThanCount),
+        ItemRefusal::CouldntSplitItems => failure!(CouldntSplitItems),
+        ItemRefusal::AlreadyLooted => failure!(AlreadyLooted),
+        ItemRefusal::WrongBag => failure!(ItemDoesntGoIntoBag2),
+        ItemRefusal::OnlyAmmoGoesHere => failure!(OnlyAmmoCanGoHere),
+        ItemRefusal::EquippedCantBeWrapped => failure!(EquippedCantBeWrapped),
+        ItemRefusal::WrappedCantBeWrapped => failure!(WrappedCantBeWrapped),
+        ItemRefusal::BagsCantBeWrapped => failure!(BagsCantBeWrapped),
+        ItemRefusal::BoundCantBeWrapped => failure!(BoundCantBeWrapped),
+        ItemRefusal::StackableCantBeWrapped => failure!(StackableCantBeWrapped),
+        ItemRefusal::UniqueCantBeWrapped => failure!(UniqueCantBeWrapped),
+        ItemRefusal::Internal => failure!(IntBagError),
+        ItemRefusal::CanEquipOnlyOneQuiver => failure!(CanEquipOnly1Quiver),
+        ItemRefusal::CanEquipOnlyOneAmmoPouch => failure!(CanEquipOnly1Ammopouch),
+        ItemRefusal::YouAreStunned => failure!(YouAreStunned),
     }
 }
 
