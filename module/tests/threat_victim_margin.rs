@@ -251,6 +251,7 @@ fn a_dual_wielding_creature_restarts_only_the_off_hand_on_a_threat_switch() {
     assert!((5000..=10000).contains(&switched.wrapping_sub(start)));
     fight.settle();
     assert_eq!(hands(), switched);
+    assert_eq!(fight.victim(), CHALLENGER, "settled attack");
 
     // Unit::SelectHostileTarget still ranks challengers under a stun. It
     // cannot switch until the stun ends, even if a root remains.
@@ -292,6 +293,7 @@ fn a_dual_wielding_creature_restarts_only_the_off_hand_on_a_threat_switch() {
             "debug_force_cast_at",
             &[CHALLENGER, &id.to_string(), &fight.wolf],
         );
+        assert_eq!(fight.victim(), CHALLENGER, "after {name}");
     }
     let active = |id: u32| {
         fight
@@ -302,10 +304,25 @@ fn a_dual_wielding_creature_restarts_only_the_off_hand_on_a_threat_switch() {
             .len()
     };
     fight.set_threat(VICTIM, 4000);
+    assert_eq!(fight.victim(), CHALLENGER, "before threat selection");
     fight.settle();
     assert_eq!(active(STUN), 1);
     assert_eq!(active(ROOT), 1);
-    assert_eq!(fight.victim(), CHALLENGER);
+    assert_eq!(
+        fight.victim(),
+        CHALLENGER,
+        "stunned attack {:?}, auras {:?}, threat {:?}",
+        fight.row(&format!(
+            "SELECT * FROM game_melee_attack WHERE attacker_guid = {wolf}"
+        )),
+        fight.row(&format!(
+            "SELECT * FROM game_aura WHERE target_guid = {wolf}"
+        )),
+        fight.row(&format!(
+            "SELECT * FROM game_threat WHERE creature_guid = {wolf}"
+        ))
+    );
+
     fight
         .shard
         .assert_call("debug_shed_spell_auras", &[&fight.wolf, &STUN.to_string()]);
