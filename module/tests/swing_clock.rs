@@ -1089,11 +1089,15 @@ impl Fight {
             "SELECT x, y FROM game_world_entity WHERE guid = {warrior}"
         ))[0];
         let (x, y): (f32, f32) = (number(at, "x"), number(at, "y"));
-        for (wolf, (ahead, side)) in wolves.iter().zip([(1.5, -0.5), (1.5, 0.5), (15.0, 0.0)]) {
+        // Movement is frozen here, so no movement tick can turn a
+        // retaliating wolf toward the warrior before its first swing.
+        let offsets = [(1.5_f32, -0.5_f32), (1.5, 0.5), (15.0, 0.0)];
+        for (wolf, (ahead, side)) in wolves.iter().zip(offsets) {
             shard.assert_sql(&format!(
-                "UPDATE game_world_entity SET x = {}, y = {} WHERE guid = {wolf}",
+                "UPDATE game_world_entity SET x = {}, y = {}, orientation = {} WHERE guid = {wolf}",
                 x + ahead,
                 y + side,
+                (-side).atan2(-ahead).rem_euclid(std::f32::consts::TAU),
             ));
         }
         // Face +x, toward the wolves.
