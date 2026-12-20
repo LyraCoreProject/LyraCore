@@ -978,7 +978,7 @@ impl GameObjectCommand {
                     .entry()
                     .find(object.template_entry)
                     .ok_or("missing object template")?;
-                let current = crate::gameobject::script::flags(ctx, object.guid, template.flags);
+                let current = crate::gameobject::runtime_flags(ctx, &object, &template);
                 let flags = crate::creatures::presentation::apply_relay_flags(
                     current,
                     change.flags,
