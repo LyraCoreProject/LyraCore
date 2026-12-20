@@ -3796,6 +3796,25 @@ fn fissures_launch_at_the_object_and_report_the_damage_to_their_viewers() {
                 ],
             );
         }
+        // The first eruption cannot use the trap again without a unit caster.
+        // The second can animate it, once even with duplicate script rows.
+        let animate = entry == 176919;
+        if animate {
+            stage.shard.assert_sql(&format!(
+                "UPDATE game_spell_effect SET p_0 = 2 WHERE id = {}",
+                packed_spell_effect_id(spell, 1)
+            ));
+            stage.shard.insert_row(
+                "game_spell_script_target",
+                &[
+                    ("id", &u64::from(spell).wrapping_add(1_000_000)),
+                    ("spell_id", &spell),
+                    ("target_type", &0),
+                    ("target_entry", &entry),
+                    ("inverse_effect_mask", &1),
+                ],
+            );
+        }
         let at = stage.position();
         let packets = send_cast(&mut stage.connection, roar, Default::default());
         let mut roar_suffix = vec![1];
@@ -3837,6 +3856,15 @@ fn fissures_launch_at_the_object_and_report_the_damage_to_their_viewers() {
             ))
             .unwrap();
         assert!(packets[go + 1..].contains(&(592, log.body)), "{packets:?}");
+        let mut animation = wire_guid(trap).to_le_bytes().to_vec();
+        animation.extend(1_u32.to_le_bytes());
+        assert_eq!(
+            packets[go + 1..]
+                .iter()
+                .filter(|(op, body)| *op == 179 && *body == animation)
+                .count(),
+            usize::from(animate)
+        );
         health -= 1313;
         assert_eq!(
             stage.shard.query_rows(&format!(

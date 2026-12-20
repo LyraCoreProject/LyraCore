@@ -477,6 +477,7 @@ pub(super) fn activation_targets(
         ctx,
         caster.map_id,
         caster.instance_id,
+        spell.max_affected_targets,
         e,
         dest.unwrap_or_else(|| crate::world::position(ctx, caster).point()),
     )
@@ -486,13 +487,15 @@ pub(super) fn activation_area(
     ctx: &ReducerContext,
     map: u32,
     instance: u64,
+    limit: u32,
     e: &SpellEffect,
     (x, y, z): (f32, f32, f32),
 ) -> Vec<crate::GameObject> {
     use crate::game_gameobject;
     use crate::spell::tables::game_spell_script_target;
     let objects = ctx.db.game_gameobject();
-    ctx.db
+    let candidates = ctx
+        .db
         .game_spell_script_target()
         .by_spell()
         .filter(e.spell_id)
@@ -506,8 +509,25 @@ pub(super) fn activation_area(
             !go.despawned
                 && (go.x - x).powi(2) + (go.y - y).powi(2) + (go.z - z).powi(2)
                     <= e.radius_yd.powi(2)
+        });
+    unique_objects(candidates, limit, |go| go.guid).collect()
+}
+
+// Spell::AddGOTarget counts each GUID once per effect in encounter order.
+// Object targets do not use the random unit-target cap.
+fn unique_objects<T>(
+    objects: impl Iterator<Item = T>,
+    limit: u32,
+    guid: impl Fn(&T) -> u64,
+) -> impl Iterator<Item = T> {
+    let mut seen = std::collections::HashSet::new();
+    objects
+        .filter(move |go| seen.insert(guid(go)))
+        .take(if limit == 0 {
+            usize::MAX
+        } else {
+            limit as usize
         })
-        .collect()
 }
 
 pub(super) fn activation_target(
@@ -2959,33 +2979,7 @@ pub(crate) fn apply_effect(
         EffectKind::Scripted if e.p1 == 86 => {
             if let Some(caster) = ctx.db.game_world_entity().guid().find(immediate_caster) {
                 for object in activation_targets(ctx, &caster, hdr, e, dest) {
-                    match e.p0 {
-                        1..=4 => {
-                            crate::native::object::custom_anim(ctx, object.guid, (e.p0 - 1) as u32)
-                        }
-                        5 | 8 => {
-                            let _ = crate::gameobject::activate_from_relay(
-                                ctx,
-                                caster.guid,
-                                object.guid,
-                            );
-                        }
-                        12 => {
-                            use crate::game_gameobject_template;
-                            if let Some(template) = ctx
-                                .db
-                                .game_gameobject_template()
-                                .entry()
-                                .find(object.template_entry)
-                            {
-                                crate::gameobject::use_alternative_door_or_button(
-                                    ctx, object, &template,
-                                );
-                            }
-                        }
-                        15 => crate::gameobject::deactivate_from_script(ctx, object, 0),
-                        _ => {}
-                    }
+                    crate::gameobject::activate_by_spell(ctx, caster.guid, &object, e.p0);
                 }
             }
             EffectHit::none()
@@ -5496,6 +5490,11 @@ mod effect_handler_tests {
 
     #[test]
     fn an_area_within_its_cap_keeps_every_unit_in_order() {
+        let objects = |cap| {
+            super::unique_objects([9, 9, 3, 5].into_iter(), cap, |id| *id).collect::<Vec<_>>()
+        };
+        assert_eq!(objects(0), [9, 3, 5]);
+        assert_eq!(objects(2), [9, 3]);
         let hits = vec![9, 3, 5];
         assert_eq!(super::keep_affected_targets(hits.clone(), 3, 5, 1), hits);
     }

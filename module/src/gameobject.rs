@@ -2207,31 +2207,60 @@ fn switch_door_or_button(
     template: &GameObjectTemplate,
     alternative: bool,
 ) {
-    if activate_door_or_button(ctx, &mut object) {
-        if alternative && object.state == 1 {
-            object.state = 2;
-        }
-        object.respawn_at_micros = reset_deadline(
-            now_micros(ctx),
-            template.type_id,
-            template.data0,
-            object.respawn_at_micros,
-        );
+    if begin_door_use(ctx, &mut object, template, alternative) {
         object.update(ctx);
     }
+}
+
+fn begin_door_use(
+    ctx: &ReducerContext,
+    object: &mut GameObject,
+    template: &GameObjectTemplate,
+    alternative: bool,
+) -> bool {
+    if !activate_door_or_button(ctx, object) {
+        return false;
+    }
+    if alternative && object.state == 1 {
+        object.state = 2;
+    }
+    object.respawn_at_micros = reset_deadline(
+        now_micros(ctx),
+        template.type_id,
+        template.data0,
+        object.respawn_at_micros,
+    );
+    true
+}
+
+fn end_door_use(ctx: &ReducerContext, object: &mut GameObject) -> bool {
+    if !ctx
+        .db
+        .game_active_door_or_button()
+        .guid()
+        .delete(object.guid)
+    {
+        return false;
+    }
+    object.state = switched_state(object.state);
+    true
+}
+
+// ResetDoorOrButton switches the pose now. Until the next Update processes
+// GO_JUST_DEACTIVATED even another script cannot reopen it.
+fn reset_door_or_button(ctx: &ReducerContext, object: &mut GameObject) -> bool {
+    if script::deactivating(ctx, object.guid) || !end_door_use(ctx, object) {
+        return false;
+    }
+    object.respawn_at_micros = 0;
+    script::queue_deactivation(ctx, object.guid, 0);
+    true
 }
 
 fn clear_activation(ctx: &ReducerContext, object: &mut GameObject, kind: u8) {
     match kind {
         go_type::DOOR | go_type::BUTTON => {
-            if ctx
-                .db
-                .game_active_door_or_button()
-                .guid()
-                .delete(object.guid)
-            {
-                object.state = switched_state(object.state);
-            }
+            end_door_use(ctx, object);
         }
         go_type::GOOBER => {
             object.state = 0;
@@ -2282,12 +2311,7 @@ fn deactivation_visuals(ctx: &ReducerContext, object: &GameObject, template: &Ga
 
 fn reset_activation(ctx: &ReducerContext, mut object: GameObject, template: &GameObjectTemplate) {
     if matches!(template.type_id, go_type::DOOR | go_type::BUTTON) {
-        // ResetDoorOrButton switches the pose now. Until the next Update
-        // processes GO_JUST_DEACTIVATED even another script cannot reopen it.
-        if !script::deactivating(ctx, object.guid) {
-            clear_activation(ctx, &mut object, template.type_id);
-            object.respawn_at_micros = 0;
-            script::queue_deactivation(ctx, object.guid, 0);
+        if reset_door_or_button(ctx, &mut object) {
             object.update(ctx);
         }
         return;
@@ -3122,6 +3146,10 @@ fn has_door_keys(locks: impl Iterator<Item = GameLock>, has_key: impl Fn(u32) ->
     found_key
 }
 
+fn door_refuses_user(ctx: &ReducerContext, guid: u64, lock: u32, user: u64) -> bool {
+    locked_shut(ctx, guid, lock) && !carries_door_keys(ctx, user, lock)
+}
+
 fn carries_door_keys(ctx: &ReducerContext, user: u64, lock_id: u32) -> bool {
     has_door_keys(ctx.db.game_lock().by_lock().filter(&lock_id), |key| {
         ctx.db
@@ -3533,8 +3561,19 @@ pub(crate) fn opening_target(
     })
 }
 
+/// Spell::EffectOpenLock. Only the first opening supplies an object for quest credit.
+pub(crate) fn unlock_by_spell(
+    ctx: &ReducerContext,
+    caster_guid: u64,
+    go_guid: u64,
+    effect: &crate::SpellEffect,
+    cast_item_entry: Option<u32>,
+) -> Result<Option<GameObject>, CastGateRefusal> {
+    unlock_gameobject(ctx, caster_guid, go_guid, Some((effect, cast_item_entry)))
+}
+
 /// Returns the object only when this action actually opens the lock.
-pub(crate) fn unlock_gameobject(
+fn unlock_gameobject(
     ctx: &ReducerContext,
     caster_guid: u64,
     go_guid: u64,
@@ -3590,6 +3629,11 @@ pub(crate) fn unlock_gameobject(
     if first {
         locks.insert(GameObjectUnlocked { go_guid });
     }
+    // SendLoot and the open callbacks precede UpdateGatherSkill. The
+    // operator's pick-lock action only unlocks, without using the object.
+    if cast.is_some() {
+        use_picked_chest(ctx, caster_guid, go_guid).map_err(|refusal| refusal.detail)?;
+    }
     if let Some((line, required)) = climb {
         let gains = ctx.db.game_gameobject_skillups();
         let mut lock = gains
@@ -3601,7 +3645,14 @@ pub(crate) fn unlock_gameobject(
             });
         if lock.try_skill(caster_guid, || {
             crate::skill::gain_lock_skill(ctx, caster_guid, line, required)
-        }) {
+        }) && ctx
+            .db
+            .game_gameobject()
+            .guid()
+            .find(go_guid)
+            .is_some_and(|row| row.template_entry == go.template_entry)
+        {
+            // A script may have removed the placement while opening it.
             if lock.skilled_players.len() == 1 {
                 gains.insert(lock);
             } else {
@@ -3682,6 +3733,20 @@ pub(crate) fn use_picked_chest(
         crate::native::loot::show_picked_chest(ctx, guid, target);
     }
     Ok(())
+}
+
+fn chair_slot(
+    go: &GameObject,
+    template: &GameObjectTemplate,
+    at: crate::world::Position,
+) -> crate::world::Position {
+    let center = crate::world::Position {
+        x: go.x,
+        y: go.y,
+        z: go.z,
+        orientation: go.orientation,
+    };
+    closest_chair_slot(center, template.data0, template.size, at)
 }
 
 // Project onto the row of slots perpendicular to the chair's facing. Numbering
@@ -3817,7 +3882,22 @@ fn use_resolved_gameobject(
     if !scripted && tmpl.type_id == go_type::GENERIC && go.template_entry != urok::BANNER {
         return Err("generic gameobjects cannot be used".to_string());
     }
+    // WorldSession::HandleGameObjectUseOpcode runs PlayerCanUse before
+    // interrupting auras or entering GameObject::Use and its AI hooks.
+    // A scripted activation calls Use directly.
     if matches!(source, UseSource::Request | UseSource::Operator) {
+        if tmpl.type_id == go_type::DOOR
+            && door_refuses_user(ctx, go.guid, tmpl.lock_id, caster_guid)
+        {
+            return Err("it is locked".into());
+        }
+        if tmpl.type_id == go_type::CHAIR {
+            let user = crate::helpers::live_entity(ctx, caster_guid)?;
+            let at = crate::world::position(ctx, &user);
+            if at.dist_sq(&chair_slot(&go, &tmpl, at)) > 3.0 * 3.0 {
+                return Err("chair out of range".into());
+            }
+        }
         crate::spell::break_auras_on_gameobject_use(ctx, caster_guid);
     }
     let settings = ctx
@@ -3990,18 +4070,7 @@ fn use_resolved_gameobject(
                 return Ok(false);
             }
             let at = crate::world::position(ctx, &user);
-            let center = crate::world::Position {
-                x: go.x,
-                y: go.y,
-                z: go.z,
-                orientation: go.orientation,
-            };
-            let seat = closest_chair_slot(center, tmpl.data0, tmpl.size, at);
-            // PlayerCanUse enforces the seat distance on client requests.
-            // ScriptCommand_ActivateGameObject calls Use directly after resolving the actors.
-            if !scripted && at.dist_sq(&seat) > 3.0 * 3.0 {
-                return Err("chair out of range".into());
-            }
+            let seat = chair_slot(&go, &tmpl, at);
             crate::world::sit_in_chair(
                 ctx,
                 caster_guid,
@@ -4201,9 +4270,11 @@ fn use_resolved_gameobject(
         go_type::DOOR | go_type::BUTTON => {
             if crate::encounter::dungeons::locked(ctx, &go)
                 || (!scripted
-                    && locked_shut(ctx, go.guid, tmpl.lock_id)
-                    && (tmpl.type_id != go_type::DOOR
-                        || !carries_door_keys(ctx, caster_guid, tmpl.lock_id)))
+                    && tmpl.type_id == go_type::BUTTON
+                    && locked_shut(ctx, go.guid, tmpl.lock_id))
+                || (matches!(source, UseSource::Spell)
+                    && tmpl.type_id == go_type::DOOR
+                    && door_refuses_user(ctx, go.guid, tmpl.lock_id, caster_guid))
             {
                 return Err("it is locked".to_string());
             }
@@ -4756,6 +4827,87 @@ pub(crate) fn despawn_from_relay(ctx: &ReducerContext, go_guid: u64) -> Result<(
     }
     GameObject::delete(ctx, go_guid);
     Ok(())
+}
+
+/// Spell::EffectActivateObject (86). Open uses the object, whereas the
+/// compound door actions only change its activation and runtime flags.
+pub(crate) fn activate_by_spell(
+    ctx: &ReducerContext,
+    caster_guid: u64,
+    target: &GameObject,
+    action: i32,
+) {
+    const LOCKED: u32 = 0x02;
+    const NO_INTERACT: u32 = 0x10;
+    // Area targets are collected together. A preceding action can remove,
+    // hide or replace a placement before its turn.
+    let guid = target.guid;
+    let Ok((mut object, template)) = relay_object(ctx, (target.map_id, target.instance_id), guid)
+    else {
+        return;
+    };
+    if object.template_entry != target.template_entry {
+        return;
+    }
+    let flag = match action {
+        1..=4 => return crate::native::object::custom_anim(ctx, guid, (action - 1) as u32),
+        5 | 8 => {
+            if !is_gameobject_guid(caster_guid) {
+                let _ = activate_from_relay(ctx, caster_guid, guid);
+            }
+            return;
+        }
+        6 | 9 => Some((LOCKED, false)),
+        7 | 18 => Some((LOCKED, true)),
+        10 | 12 | 13 => None,
+        15 => {
+            let entry = object.template_entry;
+            despawn_placement(ctx, object);
+            // A zero-delay placement can remain live. Never enqueue a
+            // second despawn for a deleted summon or a hidden placement.
+            if ctx
+                .db
+                .game_gameobject()
+                .guid()
+                .find(guid)
+                .is_some_and(|go| !go.despawned && go.template_entry == entry)
+            {
+                script::queue_deactivation(ctx, guid, 0);
+            }
+            return;
+        }
+        16 => Some((NO_INTERACT, true)),
+        17 => Some((NO_INTERACT, false)),
+        _ => return,
+    };
+    let switched = match action {
+        9 | 12 => begin_door_use(ctx, &mut object, &template, action == 12),
+        10 | 13 | 18 => reset_door_or_button(ctx, &mut object),
+        _ => false,
+    };
+
+    // A door can already be in the requested pose and still need the flag
+    // change. Publish both together when it does switch.
+    if let Some((bit, set)) = flag {
+        let query = no_damage_immune_index(template.type_id)
+            .and_then(|_| ctx.db.game_gameobject_query().entry().find(template.entry));
+        let base = spawn_flags(ctx, &object, &template, query.as_ref());
+        let current = script::flags(ctx, guid, base);
+        let next = if set { current | bit } else { current & !bit };
+        if next != current {
+            if next == base {
+                script::clear_flags(ctx, guid);
+            } else {
+                script::store_flags(ctx, guid, next);
+            }
+            if !switched {
+                crate::native::object::flags_changed(ctx, &object);
+            }
+        }
+    }
+    if switched {
+        object.update(ctx);
+    }
 }
 
 pub(crate) fn activate_from_relay(
