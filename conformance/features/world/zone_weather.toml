@@ -10,7 +10,11 @@ scenarios = ["zone_weather"]
 deliberate_deviations = []
 prerequisites = []
 
-known_gaps = []
+[[known_gaps]]
+description = "The default climate seed supplies two zones instead of the 33 in the pinned World. Zone 12 has 40% spring rain instead of 20%. Zone 40 has no reference climate row."
+path = "module/src/weather.rs"
+symbol = "seed_weather_weights"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Weather.cpp#L445-L478"
 
 [vmangos]
 commit = "d9173eca3ea08dd985c52dabbcc826898d1d0b77"
