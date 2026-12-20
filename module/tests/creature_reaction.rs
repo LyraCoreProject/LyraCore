@@ -583,6 +583,24 @@ fn arrival_aggro_turns_a_stationary_creature_only_on_its_movement_update() {
     assert_eq!(facing(), 0.0);
     shard.assert_call("debug_advance_roll_batch", &["20"]);
     assert!((facing().abs() - std::f32::consts::PI).abs() < 0.001);
+
+    // The same target crosses behind the wolf while its hand becomes ready.
+    // The melee pass must recheck facing before it resolves this swing.
+    set_pose(
+        &shard,
+        "1",
+        (number::<f32>(&player, "x") + 5.0, number(&player, "y")),
+    );
+    shard.assert_sql(&format!(
+        "UPDATE game_melee_attack SET last_swing_ms = 0, swing_interval_ms = 0, swing_check_ms = 0 WHERE attacker_guid = {wolf}"
+    ));
+    shard.assert_call("debug_advance_roll_batch", &["2"]);
+    assert!(facing().abs() < 0.001);
+    let attack = shard.query_rows(&format!(
+        "SELECT last_swing_ms, swing_error FROM game_melee_attack WHERE attacker_guid = {wolf}"
+    ));
+    assert_ne!(attack[0]["last_swing_ms"], "0");
+    assert_eq!(attack[0]["swing_error"], "0");
 }
 
 #[test]

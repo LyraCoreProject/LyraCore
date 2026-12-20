@@ -60,7 +60,7 @@ pub(crate) fn run(ctx: &ReducerContext, tick: TickContext) -> CycleOutcome {
     let mut world = CtxWorld {
         ctx,
         regen_window,
-        movement_update: true,
+        defer_initial_turn: false,
         profile: tick.now_micros % PROFILE_PERIOD_MICROS < PROFILE_WINDOW_MICROS,
         chase_expansions: std::cell::Cell::new(CHASE_TICK_EXPANSIONS / tick.scope.slice().count),
         combat_rows: CombatRows::default(),
@@ -77,7 +77,7 @@ struct CtxWorld<'a> {
     ctx: &'a ReducerContext,
     regen_window: crate::combat::RegenWindow,
     profile: bool,
-    movement_update: bool,
+    defer_initial_turn: bool,
     chase_expansions: std::cell::Cell<u32>,
     combat_rows: CombatRows,
     legs: RefCell<Option<LegsInScope>>,
@@ -342,6 +342,9 @@ pub(crate) fn recheck_chases(ctx: &ReducerContext, now_ms: u32, mut chasers: Vec
                 else {
                     continue;
                 };
+                // A later melee recheck follows an existing target before
+                // resolving the ready swing, even between movement ticks.
+                world.defer_initial_turn = row.chase_sample.is_none();
                 c.chase_sample = row.chase_sample;
                 c.chase_failed = row.chase_failed || row.unreachable_since_ms != 0;
                 super::chase_one(&mut world, now_ms, c);
@@ -568,7 +571,7 @@ impl<'a> CtxWorld<'a> {
             ctx,
             regen_window: crate::combat::RegenWindow::new(crate::time::now_ms(ctx), 0),
             profile: false,
-            movement_update: false,
+            defer_initial_turn: false,
             chase_expansions: std::cell::Cell::new(0),
             combat_rows: CombatRows::default(),
             legs: RefCell::new(None),
@@ -3963,7 +3966,7 @@ impl PursuitSink for CtxWorld<'_> {
         // TargetedMovementGenerator.cpp:115–133,349–351. A path request
         // already in reach returns without turning. SetInFront belongs to
         // the movement update, after the initial visibility snapshot.
-        if self.movement_update {
+        if !self.defer_initial_turn {
             self.place(guid, at, None, Some(orientation));
         }
     }
