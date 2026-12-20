@@ -1,6 +1,6 @@
 //! Detour's polygon search and string pulling for a bounded point movement.
 //! Portal endpoints are in world XY, so positive area means left.
-use super::{area, lerp, local_mesh, nearest, portals, squared, Mesh, Point};
+use super::{area, closest, lerp, local_mesh, nearest, portals, squared, Mesh, Point};
 use spacetimedb::ReducerContext;
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BinaryHeap};
@@ -28,7 +28,7 @@ pub(in crate::nav) fn corners(
         return None;
     }
     let mesh = local_mesh(ctx, map, lerp(from, to, 0.5), radius + 8.0)?;
-    let path = search(&mesh, from, to)?;
+    let path = search(&mesh, from, to, 512)?;
     Some(pull(from, &path))
 }
 
@@ -38,7 +38,7 @@ fn distance(a: Point, b: Point) -> f32 {
 
 // dtNavMeshQuery::findPath measures the cost between portal midpoints,
 // including the final distance from the last portal to the destination.
-fn search(mesh: &Mesh, from: Point, to: Point) -> Option<Vec<Portal>> {
+fn search(mesh: &Mesh, from: Point, to: Point, limit: usize) -> Option<Vec<Portal>> {
     let (start, _) = nearest(mesh, from)?;
     let (goal, _) = nearest(mesh, to)?;
     let mut visits = BTreeMap::from([(
@@ -52,6 +52,8 @@ fn search(mesh: &Mesh, from: Point, to: Point) -> Option<Vec<Portal>> {
             },
         },
     )]);
+    let mut best = start;
+    let mut remaining = distance(from, to);
     let mut open = BinaryHeap::from([Reverse((0u32, start, 0u32))]);
     while let Some(Reverse((_, id, stamp))) = open.pop() {
         let visit = &visits[&id];
@@ -60,30 +62,25 @@ fn search(mesh: &Mesh, from: Point, to: Point) -> Option<Vec<Portal>> {
             continue;
         }
         if id == goal {
-            let mut path = vec![Portal {
-                left: to,
-                right: to,
-            }];
-            let mut current = goal;
-            while current != start {
-                let step = &visits[&current];
-                path.push(step.via);
-                current = step.parent;
-            }
-            path.reverse();
-            return Some(path);
+            best = goal;
+            break;
         }
         let at = lerp(visit.via.left, visit.via.right, 0.5);
+        let gap = distance(at, to);
+        if gap < remaining {
+            remaining = gap;
+            best = id;
+        }
         let poly = &mesh[&id];
         for i in 0..poly.vertices.len() {
             for (next, a, b) in portals(mesh, poly, i) {
                 let mid = lerp(a, b, 0.5);
-                let candidate = cost + distance(at, mid);
-                if visits.get(&next).is_some_and(|v| v.cost <= candidate) {
-                    continue;
-                }
-                if visits.len() >= 512 {
-                    return None;
+                let tail = distance(mid, to);
+                let candidate = cost + distance(at, mid) + if next == goal { tail } else { 0. };
+                match visits.get(&next) {
+                    Some(v) if v.cost <= candidate => continue,
+                    None if visits.len() >= limit => continue,
+                    _ => {}
                 }
                 // External portals can be clipped in either edge direction.
                 let via = if squared(poly.vertices[i], a) <= squared(poly.vertices[i], b) {
@@ -99,12 +96,31 @@ fn search(mesh: &Mesh, from: Point, to: Point) -> Option<Vec<Portal>> {
                         via,
                     },
                 );
-                let score = candidate + distance(mid, to) * if next == goal { 1.0 } else { 0.999 };
+                let score = candidate + if next == goal { 0. } else { tail * 0.999 };
                 open.push(Reverse((score.to_bits(), next, candidate.to_bits())));
             }
         }
     }
-    None
+    // PathFinder.cpp:390–395,884–887 at d9173eca. An incomplete
+    // corridor ends on its last reachable polygon. This includes detours
+    // that leave our bounded mesh or exhaust the node pool. Neither is
+    // evidence that a direct segment across the gap is walkable.
+    let end = if best == goal {
+        to
+    } else {
+        closest(&mesh[&best], to).0
+    };
+    let mut path = vec![Portal {
+        left: end,
+        right: end,
+    }];
+    while best != start {
+        let step = &visits[&best];
+        path.push(step.via);
+        best = step.parent;
+    }
+    path.reverse();
+    Some(path)
 }
 
 // Tighten both sides until the next portal crosses one of them. That
@@ -153,13 +169,14 @@ fn pull(mut apex: Point, path: &[Portal]) -> Vec<(f32, f32)> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::tests::square;
     use super::*;
 
     #[test]
     fn point_path_turns_at_the_inner_corner_and_skips_open_portals() {
-        let mut first = super::super::tests::square(1, 0., 2.);
-        let mut second = super::super::tests::square(2, 2., 2.);
-        let mut third = super::super::tests::square(3, 2., 2.);
+        let mut first = square(1, 0., 2.);
+        let mut second = square(2, 2., 2.);
+        let mut third = square(3, 2., 2.);
         for p in &mut third.vertices {
             p[1] += 2.;
         }
@@ -169,21 +186,47 @@ mod tests {
         let from = [0.5, 0., 2.];
         let to = [2.5, 2.5, 2.];
         assert_eq!(
-            pull(from, &search(&mesh, from, to).unwrap()),
+            pull(from, &search(&mesh, from, to, 512).unwrap()),
             [(2., 1.), (2.5, 2.5)]
         );
         let straight = [3.5, 0., 2.];
         assert_eq!(
-            pull(from, &search(&mesh, from, straight).unwrap()),
+            pull(from, &search(&mesh, from, straight, 512).unwrap()),
             [(3.5, 0.)]
         );
         // A leg beginning exactly at the shared vertex must move past it.
         let vertex = [2., 1., 2.];
         assert_eq!(
-            pull(vertex, &search(&mesh, vertex, to).unwrap()),
+            pull(vertex, &search(&mesh, vertex, to, 512).unwrap()),
             [(2.5, 2.5)]
         );
         mesh.remove(&2);
-        assert!(search(&mesh, from, to).is_none());
+        let partial = search(&mesh, from, to, 512).unwrap();
+        assert_eq!(pull(from, &partial), [(2., 1.)]);
+        mesh.remove(&3);
+        assert!(search(&mesh, from, [20., 0., 2.], 512).is_none());
+    }
+
+    #[test]
+    fn cheaper_total_route_can_replace_an_entrance_even_with_a_full_node_pool() {
+        // Two openings on the north edge. The east one is cheaper to
+        // enter from x=6, but the west one ends much closer to x=2.5.
+        let mut start = square(1, 0., 10.);
+        start.vertices.insert(3, [5., 1., 2.]);
+        start.neighbours = vec![0, 0, 2, 2, 0];
+        start.triangles = vec![[0, 1, 2, 5], [0, 2, 3, 4], [0, 3, 4, 20]];
+        let mut end = square(2, 0., 10.);
+        for p in &mut end.vertices {
+            p[1] += 2.;
+        }
+        let mesh = Mesh::from([(1, start), (2, end)]);
+        let from = [6., 0., 2.];
+        let to = [2.5, 2., 2.];
+        let path = search(&mesh, from, to, 2).unwrap();
+        assert_eq!(path[0].left[0], 0.);
+        assert_eq!(path[0].right[0], 5.);
+        assert_eq!(path.last().unwrap().left, to);
+        let limited = search(&mesh, from, to, 1).unwrap();
+        assert_eq!(limited.last().unwrap().left, [2.5, 1., 2.]);
     }
 }

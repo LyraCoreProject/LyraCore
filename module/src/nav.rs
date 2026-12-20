@@ -966,10 +966,20 @@ fn sample_route(
         )]
     };
     // A clear coarse grid can still cross a hole in the polygon mesh.
-    // Keep grid detours, clipping, collision and wire checks intact.
+    // Grid-only imports and long legs outside the polygon query budget
+    // keep their grid route. Missing endpoint tiles already take the
+    // PathFinder.cpp:99–105 shortcut in creatures::leg::route_to.
     let planned =
         if enabled && matches!(sampling, Sampling::Scripted) && planned.as_slice() == [dest] {
-            random::corners(ctx, map_id, start.into(), destination.into()).unwrap_or(planned)
+            match random::corners(ctx, map_id, start.into(), destination.into()) {
+                Some(points) => {
+                    if points.last() != Some(&dest) {
+                        result.step.status = RouteStatus::Partial;
+                    }
+                    points
+                }
+                None => planned,
+            }
         } else {
             planned
         };
