@@ -54,6 +54,7 @@ pub(crate) fn run(ctx: &ReducerContext, tick: TickContext) -> CycleOutcome {
             rows_visited: Vec::new(),
         };
     }
+    distraction::finish_assistance(ctx, &tick.scope);
     let regen_window = crate::combat::RegenWindow::new(
         tick.now_micros / 1_000,
         (f64::from(tick.sense_secs) * 1_000.0).round() as u64,

@@ -829,6 +829,11 @@ fn resolve_attack(
             now_ms,
             target_faces_attacker,
         );
+    } else {
+        return Some(attacker);
+    }
+    if attacker.entry == 11583 && !attacker.is_player() {
+        crate::creatures::nefarian::after_melee(ctx, &attacker);
     }
     Some(attacker)
 }

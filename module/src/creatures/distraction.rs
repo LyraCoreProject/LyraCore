@@ -3,11 +3,16 @@ use spacetimedb::{table, ReducerContext, Table};
 
 use crate::{game_creature_spawn, game_world_entity};
 
-#[table(accessor = game_creature_distraction)]
+#[table(
+    accessor = game_creature_distraction,
+    index(accessor = by_assistance_end, btree(columns = [assistance, ends_ms]))
+)]
 pub struct CreatureDistraction {
     #[primary_key]
     pub creature_guid: u64,
     pub ends_ms: u64,
+    #[default(false)]
+    pub assistance: bool,
 }
 
 // An alert outlives its distraction, including when combat cuts the distraction short.
@@ -111,6 +116,7 @@ pub(crate) fn distract(
     let row = CreatureDistraction {
         creature_guid,
         ends_ms: crate::time::now_ms(ctx) + length_ms,
+        assistance: false,
     };
     let table = ctx.db.game_creature_distraction();
     if table.creature_guid().find(creature_guid).is_some() {
@@ -121,20 +127,51 @@ pub(crate) fn distract(
     true
 }
 
-fn ends_ms(ctx: &ReducerContext, guid: u64) -> Option<u64> {
+// AssistanceDistractMovementGenerator::Finalize runs even in combat, where
+// ordinary idle facing never runs. Consume the wait before any attack callback.
+pub(super) fn finish_assistance(ctx: &ReducerContext, scope: &super::TickScope) {
+    use crate::game_melee_attack;
+    let table = ctx.db.game_creature_distraction();
+    let now = crate::time::now_ms(ctx);
+    let due: Vec<_> = table
+        .by_assistance_end()
+        // DistractMovementGenerator::Update expires strictly past the deadline.
+        .filter((true, 0u64..now))
+        .filter(|wait| scope.slice().owns(wait.creature_guid))
+        .collect();
+    for wait in due {
+        let guid = wait.creature_guid;
+        if crate::pass::unit(ctx, guid).is_some_and(|unit| !scope.covers(unit.instance_id)) {
+            continue;
+        }
+        if !table
+            .creature_guid()
+            .find(guid)
+            .is_some_and(|row| row.assistance && row.ends_ms == wait.ends_ms)
+        {
+            continue;
+        }
+        clear(ctx, guid);
+        if let Some(attack) = ctx.db.game_melee_attack().attacker_guid().find(guid) {
+            crate::combat::engage::restart_creature_attack(ctx, &attack);
+        }
+    }
+}
+
+pub(crate) fn active(ctx: &ReducerContext, guid: u64) -> bool {
     ctx.db
         .game_creature_distraction()
         .creature_guid()
         .find(guid)
-        .map(|row| row.ends_ms)
-}
-
-pub(crate) fn active(ctx: &ReducerContext, guid: u64) -> bool {
-    ends_ms(ctx, guid).is_some_and(|ends| crate::time::now_ms(ctx) < ends)
+        .is_some_and(|row| row.assistance || crate::time::now_ms(ctx) < row.ends_ms)
 }
 
 fn expired(ctx: &ReducerContext, guid: u64) -> bool {
-    ends_ms(ctx, guid).is_some_and(|ends| crate::time::now_ms(ctx) >= ends)
+    ctx.db
+        .game_creature_distraction()
+        .creature_guid()
+        .find(guid)
+        .is_some_and(|row| !row.assistance && crate::time::now_ms(ctx) >= row.ends_ms)
 }
 
 pub(crate) fn expired_facing(ctx: &ReducerContext, guid: u64) -> Option<f32> {

@@ -330,7 +330,9 @@ crate::game_hook!(on_creature_spawn, fn creature_ai_on_creature_spawn(ctx, paylo
     crate::creatures::maleki::reset(ctx, &creature);
     crate::creatures::dark_touched::reset(ctx, &creature);
     crate::creatures::wyrmthalak::reset(ctx, &creature);
-crate::creatures::death_talon::reset(ctx,&creature);
+    crate::creatures::death_talon::reset(ctx, &creature);
+    crate::creatures::mandokir::reset(ctx, &creature);
+    crate::creatures::brood_afflictions::reset_totem(ctx, &creature);
     crate::creatures::bat_rider::reset(ctx, &creature);
     crate::creatures::smite::reset(ctx, &creature);
     crate::creatures::students::reset(ctx, &creature);
@@ -528,6 +530,7 @@ crate::creatures::naxx_hazards::died(ctx,payload);
     crate::creatures::regional_ai::forget(ctx, payload.creature_guid);
     crate::creatures::renataki::died(ctx, payload);
     crate::creatures::mandokir::died(ctx, payload);
+    crate::creatures::brood_afflictions::totem_died(ctx, payload);
     crate::creatures::arlokk::died(ctx, payload);
     crate::creatures::venoxis::died(ctx, payload);
     crate::creatures::vaelastrasz::died(ctx, payload);
@@ -1211,6 +1214,7 @@ pub(crate) fn eventai_on_evade(ctx: &ReducerContext, creature_guid: u64) -> Opti
         );
     }
     crate::creatures::brood_afflictions::reset(ctx, &creature);
+    crate::creatures::brood_afflictions::reset_totem(ctx, &creature);
     crate::creatures::nefarian::reset(ctx, &creature);
     crate::creatures::doan::reset(ctx, &creature);
     crate::creatures::willey::evade(ctx, &creature);

@@ -548,6 +548,58 @@ fn slaughter(ctx: &ReducerContext, instance: u64, action: InstanceAction) -> Res
     Ok(())
 }
 
+// boss_victor_nefarius.cpp::LoadScepterRun resumes the remaining clock.
+// An unloaded map does not tick or replay taunts on the next visit.
+#[derive(SpacetimeType)]
+pub struct SavedScepter {
+    champion_guid: u64,
+    state: u32,
+    remaining_micros: i64,
+}
+
+pub(crate) fn save_scepter(ctx: &ReducerContext, instance: u64) -> Option<SavedScepter> {
+    let run = ctx.db.game_scepter_run().instance_id().find(instance)?;
+    let now = crate::time::now(ctx).to_micros_since_unix_epoch();
+    let remaining_micros = if run.state == ACTIVE {
+        run.deadline_micros.saturating_sub(now).clamp(0, DURATION)
+    } else {
+        0
+    };
+    Some(SavedScepter {
+        champion_guid: run.champion_guid,
+        state: if run.state == ACTIVE && remaining_micros == 0 {
+            FAILED
+        } else {
+            run.state
+        },
+        remaining_micros,
+    })
+}
+
+impl SavedScepter {
+    pub(crate) fn restore(self, ctx: &ReducerContext, instance: u64) {
+        let deadline_micros = if self.state == ACTIVE {
+            crate::time::now(ctx).to_micros_since_unix_epoch() + self.remaining_micros
+        } else {
+            0
+        };
+        ctx.db.game_scepter_run().insert(ScepterRun {
+            instance_id: instance,
+            champion_guid: self.champion_guid,
+            state: self.state,
+            deadline_micros,
+        });
+        let next = match self.state {
+            PREPARED => Some((0, 1)),
+            ACTIVE => next_scepter_step(self.remaining_micros),
+            _ => None,
+        };
+        if let Some((step, delay_ms)) = next {
+            arm(ctx, instance, InstanceAction::Scepter(step), delay_ms);
+        }
+    }
+}
+
 pub(crate) fn scepter_state(ctx: &ReducerContext, instance: u64) -> u32 {
     ctx.db
         .game_scepter_run()
@@ -695,7 +747,7 @@ fn scepter(ctx: &ReducerContext, instance: u64, step: u8) {
     let Some(mut run) = rows.instance_id().find(instance) else {
         return;
     };
-    if !matches!(run.state, 1 | 4) {
+    if !matches!(run.state, ACTIVE | PREPARED) {
         return;
     }
     let speaker = members(ctx, instance, 10162).next();
@@ -717,7 +769,7 @@ fn scepter(ctx: &ReducerContext, instance: u64, step: u8) {
             }
         }
         _ => {
-            run.state = 2;
+            run.state = FAILED;
             say(11219);
             say(11231);
             rows.instance_id().update(run);
@@ -725,17 +777,33 @@ fn scepter(ctx: &ReducerContext, instance: u64, step: u8) {
         }
     }
     rows.instance_id().update(run);
-    let minutes = match step {
-        0 => 25,
-        5 => 75,
-        _ => 50,
-    };
     arm(
         ctx,
         instance,
         InstanceAction::Scepter(step + 1),
-        minutes * 60000,
+        SCEPTER_INTERVALS[usize::from(step)] / 1000,
     );
+}
+
+// Five taunts at 25, 75, 125, 175 and 225 minutes, then failure at five hours.
+const SCEPTER_INTERVALS: [i64; 6] = [
+    25 * MINUTE,
+    50 * MINUTE,
+    50 * MINUTE,
+    50 * MINUTE,
+    50 * MINUTE,
+    75 * MINUTE,
+];
+
+fn next_scepter_step(remaining_micros: i64) -> Option<(u8, i64)> {
+    let mut elapsed = DURATION - remaining_micros;
+    for (index, interval) in SCEPTER_INTERVALS.into_iter().enumerate() {
+        if elapsed < interval {
+            return Some((index as u8 + 1, (interval - elapsed + 999) / 1000));
+        }
+        elapsed -= interval;
+    }
+    None
 }
 
 #[reducer]
@@ -820,6 +888,11 @@ fn nefarian_requires_the_eligible_champion_before_five_hours() {
     assert_eq!(outcome(ACTIVE, 0, || true), FAILED);
     assert_eq!(outcome(ACTIVE, 1, || false), FAILED);
     assert_eq!(outcome(ACTIVE, 1, || true), WON);
+    assert_eq!(next_scepter_step(DURATION), Some((1, 25 * 60_000)));
+    assert_eq!(next_scepter_step(275 * MINUTE), Some((2, 50 * 60_000)));
+    assert_eq!(next_scepter_step(75 * MINUTE), Some((6, 75 * 60_000)));
+    assert_eq!(next_scepter_step(1), Some((6, 1)));
+    assert_eq!(next_scepter_step(0), None);
 }
 
 #[test]

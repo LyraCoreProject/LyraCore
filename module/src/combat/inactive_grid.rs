@@ -177,6 +177,17 @@ fn objects_cover_grid(ctx: &ReducerContext, grid: Grid, loading: bool) -> bool {
     let center_x = (grid_x as f32 - 32.0 + 0.5) * GRID_SIZE;
     let center_y = (grid_y as f32 - 32.0 + 0.5) * GRID_SIZE;
     let radius = GRID_SIZE / 2.0 + (margin + 1) as f32 * CELL_SIZE;
+    let covers = |x: f32, y: f32| {
+        if loading {
+            return loads_axis(x, visibility, grid_x) && loads_axis(y, visibility, grid_y);
+        }
+        let inside = |at, grid| {
+            let first = grid * CELLS_PER_GRID;
+            (first - margin..=first + CELLS_PER_GRID + margin)
+                .contains(&coordinate(at, CELL_SIZE, 512))
+        };
+        inside(x, grid_x) && inside(y, grid_y)
+    };
     crate::helpers::entities_near(ctx, map_id, instance_id, center_x, center_y, radius)
         .into_iter()
         .any(|e| {
@@ -191,18 +202,16 @@ fn objects_cover_grid(ctx: &ReducerContext, grid: Grid, loading: bool) -> bool {
                 return false;
             }
             let at = crate::world::position(ctx, &e);
-            if loading {
-                return loads_axis(at.x, visibility, grid_x)
-                    && loads_axis(at.y, visibility, grid_y);
-            }
-            let x = coordinate(at.x, CELL_SIZE, 512);
-            let y = coordinate(at.y, CELL_SIZE, 512);
-            (grid_x * CELLS_PER_GRID - margin..=grid_x * CELLS_PER_GRID + CELLS_PER_GRID + margin)
-                .contains(&x)
-                && (grid_y * CELLS_PER_GRID - margin
-                    ..=grid_y * CELLS_PER_GRID + CELLS_PER_GRID + margin)
-                    .contains(&y)
+            covers(at.x, at.y)
         })
+        || crate::gameobject::active_placement_in(
+            ctx,
+            map_id,
+            instance_id,
+            (center_x, center_y),
+            radius,
+            covers,
+        )
 }
 
 #[test]

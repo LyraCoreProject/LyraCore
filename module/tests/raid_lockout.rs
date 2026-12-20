@@ -637,10 +637,8 @@ fn blackwing_progress_survives_restart_until_raid_reset() {
             ],
         );
     }
-    shard.assert_call(
-        "debug_start_virtual_clock",
-        &[&(RESET - 61 * SECOND).to_string()],
-    );
+    let start = RESET - 62 * SECOND;
+    shard.assert_call("debug_start_virtual_clock", &[&start.to_string()]);
 
     let states = |shard: &Standalone, run: u64| -> [u8; 6] {
         let rows = shard.query_rows(&format!(
@@ -754,6 +752,45 @@ fn blackwing_progress_survives_restart_until_raid_reset() {
     assert_eq!(done(&shard, run), 1);
     assert_eq!(states(&shard, run), [1, 0, 0, 0, 0, 0]);
 
+    // Evict an empty, saved map for one second with an hour left on the run.
+    // Only the loaded map consumes the champion's remaining time.
+    let deadline = start + 3600 * SECOND;
+    shard.insert_row(
+        "game_scepter_run",
+        &[
+            ("instance_id", &run),
+            ("champion_guid", &1u64),
+            ("state", &1u32),
+            ("deadline_micros", &deadline),
+        ],
+    );
+    let scepter = |shard: &Standalone| {
+        shard.query_rows(&format!(
+            "SELECT champion_guid, state, deadline_micros FROM game_scepter_run WHERE instance_id = {run}"
+        ))
+    };
+    walk_out(&shard, 1);
+    shard.assert_call("debug_reap_instance", &[&run.to_string()]);
+    assert!(scepter(&shard).is_empty());
+    shard.assert_call("debug_advance_roll_batch", &["20"]);
+    enter(&shard, 1, TO_BLACKWING_LAIR);
+    assert_eq!(standing(&shard, 1), (BLACKWING_LAIR, run));
+    let restored = scepter(&shard).remove(0);
+    assert_eq!(restored["champion_guid"], "1");
+    assert_eq!(restored["state"], "1");
+    assert_eq!(
+        number::<i64>(&restored, "deadline_micros"),
+        deadline + SECOND
+    );
+    assert_eq!(
+        shard
+            .query_rows(&format!(
+                "SELECT scheduled_id FROM game_instance_action WHERE instance_id = {run}"
+            ))
+            .len(),
+        1
+    );
+
     let mut template = 12435;
     for (entry, mask, expected) in [
         (13020, 3, [1, 1, 0, 0, 0, 0]),
@@ -794,6 +831,11 @@ fn blackwing_progress_survives_restart_until_raid_reset() {
     assert_eq!(map, BLACKWING_LAIR);
     assert_ne!(fresh, run);
     assert_eq!(done(&shard, fresh), 0);
+    assert!(shard
+        .query_rows(&format!(
+            "SELECT instance_id FROM game_scepter_run WHERE instance_id = {fresh}"
+        ))
+        .is_empty());
     assert_eq!(eggs(&shard, fresh).len(), 30);
     assert_eq!(states(&shard, fresh), [0; 6]);
 }

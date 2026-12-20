@@ -604,6 +604,44 @@ fn an_active_object_keeps_passive_combat_until_its_grid_can_deactivate() {
     shard.assert_sql(&format!(
         "UPDATE game_creature_ai_state SET active_object = false WHERE creature_guid = {target}"
     ));
+    let at = shard
+        .query_rows(&format!(
+            "SELECT map_id, x, y, z FROM game_world_entity WHERE guid = {target}"
+        ))
+        .remove(0);
+    shard.assert_call(
+        "debug_spawn_gameobject",
+        &[
+            "5289001",
+            "5",
+            "0",
+            "0",
+            &at["map_id"],
+            &at["x"],
+            &at["y"],
+            &at["z"],
+            "0",
+            "0",
+            "0",
+            "0",
+        ],
+    );
+    shard.assert_sql(&format!(
+        "UPDATE game_gameobject SET spawn_flags = {} WHERE template_entry = 5289001",
+        lyracore_shared::constants::creature_spawn_flags::ACTIVE
+    ));
+    shard.assert_call("debug_advance_roll_batch", &["700"]);
+    assert!(
+        !shard
+            .query_rows(&format!(
+                "SELECT id FROM game_threat WHERE creature_guid = {target}"
+            ))
+            .is_empty(),
+        "a resident active GameObject keeps the same grid awake on its own"
+    );
+    shard.assert_sql(
+        "UPDATE game_gameobject SET despawned = true, respawn_at_micros = 0 WHERE template_entry = 5289001"
+    );
     shard.assert_call("debug_advance_roll_batch", &["700"]);
     assert!(shard
         .query_rows(&format!(

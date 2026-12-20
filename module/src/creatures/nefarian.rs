@@ -46,6 +46,26 @@ fn boss(unit: &WorldEntity) -> bool {
     unit.entry == NEFARIAN && unit.map_id == MAP && unit.instance_id != 0 && !unit.is_player()
 }
 
+// boss_nefarian.cpp:378–381 rolls once after a ready attack, even on a miss.
+pub(crate) fn after_melee(ctx: &ReducerContext, unit: &WorldEntity) {
+    let guid = unit.guid;
+    if boss(unit)
+        && spell::has_aura(ctx, guid, 10612)
+        && !spell::has_aura(ctx, guid, 10610)
+        && ctx.rng().gen_range(0..5) == 0
+    {
+        if let Some(current) = ctx
+            .db
+            .game_world_entity()
+            .guid()
+            .find(guid)
+            .filter(|u| boss(u) && u.instance_id == unit.instance_id && !u.dead)
+        {
+            let _ = spell::cast_triggered(ctx, guid, 10610, current.level as u8, guid);
+        }
+    }
+}
+
 fn deadline(ctx: &ReducerContext, now: u64) -> u64 {
     now + ctx.rng().gen_range(25_000..=35_000u64)
 }

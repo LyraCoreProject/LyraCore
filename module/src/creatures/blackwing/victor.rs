@@ -54,6 +54,13 @@ impl Victor {
         }
     }
 
+    fn idle(instance: u64, colors: u8) -> Self {
+        Self {
+            due_ms: u64::MAX,
+            ..Self::new(instance, 0, colors, 0, 0)
+        }
+    }
+
     fn slain(&mut self, guid: u64) -> bool {
         let Some(i) = self.adds.iter().position(|&id| id == guid) else {
             return false;
@@ -73,6 +80,20 @@ impl Victor {
         };
         transition
     }
+}
+
+pub(crate) fn colors(ctx: &ReducerContext, instance: u64) -> Option<u8> {
+    ctx.db
+        .game_blackwing_victor()
+        .instance_id()
+        .find(instance)
+        .map(|row| row.colors)
+}
+
+pub(crate) fn restore_colors(ctx: &ReducerContext, instance: u64, colors: u8) {
+    ctx.db
+        .game_blackwing_victor()
+        .insert(Victor::idle(instance, colors));
 }
 
 pub(crate) fn clear(ctx: &ReducerContext, instance: u64) {
@@ -336,4 +357,10 @@ fn victor_hides_and_summons_once_at_forty_and_stops_waves_at_forty_two() {
         assert_eq!(row.phase_two, id >= 139);
         assert_eq!(row.due_ms == u64::MAX, id == 141);
     }
+    let restored = Victor::idle(row.instance_id, row.colors);
+    assert_eq!(restored.colors, 3);
+    assert_eq!(restored.due_ms, u64::MAX);
+    assert_eq!((restored.boss, restored.dragon, restored.killed), (0, 0, 0));
+    assert!(!restored.phase_two);
+    assert!(restored.adds.is_empty());
 }

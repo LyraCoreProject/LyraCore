@@ -440,6 +440,7 @@ pub(crate) fn arrived(ctx: &ReducerContext, mut caller: WorldEntity) {
         .game_creature_distraction()
         .insert(CreatureDistraction {
             creature_guid: guid,
+            assistance: true,
             ends_ms: crate::time::now_ms(ctx) + (ASSISTANCE_DELAY_MICROS / 1000) as u64,
         });
 }
