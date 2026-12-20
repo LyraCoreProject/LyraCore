@@ -1425,7 +1425,7 @@ fn unload_raid(ctx: &ReducerContext, run: &GameInstance) {
             object.despawned && object.respawn_at_micros > crate::time::now_micros(ctx)
         })
         .map(|object| RaidRespawn {
-            source: crate::gameobject::spawn_guid_of(ctx, &object),
+            source: crate::gameobject::raid_respawn_key(ctx, &object),
             at: Timestamp::from_micros_since_unix_epoch(object.respawn_at_micros as i64),
         })
         .collect();
@@ -1691,7 +1691,7 @@ fn populate_instance(
         crate::gameobject::link_copy(ctx, &copy, src.guid);
         copied += 1;
     }
-    crate::gameobject::arm_instance_pools(ctx, map_id, instance_id);
+    crate::gameobject::arm_instance_pools(ctx, map_id, instance_id, deadlines);
 
     log::info!(
         "populate_instance: instance {instance_id} map {map_id} — {spawned} creatures, {copied} GO copies"

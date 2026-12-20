@@ -1006,6 +1006,53 @@ fn two_live_groups_can_enter_the_same_save_through_their_locked_leaders() {
     }
 }
 
+const RAID_CHEST: u32 = 5_288_803;
+const CHEST_DUE: i64 = RESET - 3600 * SECOND;
+
+fn raid_chest_pool(shard: &Standalone) {
+    let pool = 5_288_801u32;
+    shard.insert_row(
+        "game_gameobject_template",
+        &[
+            ("entry", &RAID_CHEST),
+            ("type_id", &3),
+            ("name", &"Raid chest"),
+        ],
+    );
+    shard.insert_row(
+        "game_gameobject_pool",
+        &[("pool_id", &pool), ("max_active", &1)],
+    );
+    shard.insert_row(
+        "game_gameobject_pool_link",
+        &[
+            ("pool_id", &pool),
+            ("parent_pool_id", &0),
+            ("weight", &1),
+            ("map_id", &MOLTEN_CORE),
+        ],
+    );
+    shard.insert_row(
+        "game_gameobject_pool_member",
+        &[
+            ("point_id", &5_288_802u64),
+            ("pool_id", &pool),
+            ("template_entry", &RAID_CHEST),
+            ("map_id", &MOLTEN_CORE),
+            ("x", &10.0),
+            ("y", &20.0),
+            ("z", &30.0),
+            ("weight", &1),
+            ("respawn_min_secs", &3600),
+            ("respawn_max_secs", &3600),
+        ],
+    );
+}
+
+fn raid_chests(shard: &Standalone, run: u64) -> Vec<support::Row> {
+    shard.query_rows(&format!("SELECT guid, despawned, respawn_at_micros FROM game_gameobject WHERE instance_id = {run} AND template_entry = {RAID_CHEST}"))
+}
+
 fn empty_raid_with_dead_spawn(name: &str, saves: bool) -> (Standalone, u64, u64) {
     let shard = realm(name);
     let raider = create_character(&shard, "1", "Raider");
@@ -1031,8 +1078,18 @@ fn empty_raid_with_dead_spawn(name: &str, saves: bool) -> (Standalone, u64, u64)
             3600,
         )],
     );
+    if saves {
+        raid_chest_pool(&shard);
+    }
     enter(&shard, 1, TO_MOLTEN_CORE);
     let (_, run) = standing(&shard, 1);
+    if saves {
+        let chest = raid_chests(&shard, run).remove(0);
+        assert_eq!(chest["despawned"], "false");
+        shard.assert_sql(&format!(
+            "UPDATE game_gameobject SET despawned = true, state = 1, respawn_at_micros = {CHEST_DUE} WHERE guid = {}", chest["guid"]
+        ));
+    }
     let copy = raid_copy(&shard, run, source);
     shard.assert_call("debug_kill_creature", &["1", &copy.to_string()]);
     assert_eq!(!locked(&shard).is_empty(), saves);
@@ -1064,8 +1121,16 @@ fn a_saved_raid_unloads_its_copies_and_rebuilds_them_on_the_next_visit() {
         ))
         .is_empty());
     assert_eq!(locked(&shard), [(1, run)]);
+    assert!(raid_chests(&shard, run).is_empty());
     enter(&shard, 1, TO_MOLTEN_CORE);
     assert_eq!(standing(&shard, 1), (MOLTEN_CORE, run));
+    let chests = raid_chests(&shard, run);
+    assert_eq!(chests.len(), 1);
+    assert_eq!(chests[0]["despawned"], "true");
+    assert_eq!(
+        number::<u64>(&chests[0], "respawn_at_micros"),
+        CHEST_DUE as u64
+    );
     let copy = raid_copy(&shard, run, source);
     assert!(shard
         .query_rows(&format!(
