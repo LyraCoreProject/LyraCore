@@ -9,7 +9,7 @@ use wire_client::decode::decode;
 use wire_client::rolls::{self, Counts, PUBLIC_SEEDS};
 use wire_client::scenario::FixtureVerb;
 
-use super::transport::{prepare_character, roll_packets, Delivery};
+use super::transport::{prepare_combat_character, roll_packets, Delivery};
 
 struct Character {
     connection: ReducerConnection,
@@ -120,7 +120,7 @@ fn prepare(
             level: 60,
             at,
         };
-        let guid = prepare_character(shard, shard_name, &format!("ROLL{index}"), &fixture)?;
+        let guid = prepare_combat_character(shard, shard_name, &format!("ROLL{index}"), &fixture)?;
         shard.assert_call_database(
             shard_name,
             "debug_spawn_at_feet",

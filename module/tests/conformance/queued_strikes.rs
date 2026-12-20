@@ -11,7 +11,7 @@ use wire_client::scenario::{FixtureVerb, Scenario};
 use super::queued_strike_spec::{self as spec, Counts};
 use super::strike_collector::{cast_request, Measurement, Preparation, Sample, CMSG_CAST_SPELL};
 use super::strike_rolls::{SAMPLES_PER_LEVEL, TARGET_LEVELS};
-use super::transport::{prepare_character, Delivery};
+use super::transport::{prepare_combat_character, Delivery};
 
 const SMSG_SPELL_GO: u16 = 0x132;
 const SMSG_ATTACKERSTATEUPDATE: u16 = 0x14a;
@@ -183,7 +183,8 @@ fn prepare(
             level: 60,
             at,
         };
-        let guid = prepare_character(shard, shard_name, &format!("STRIKE{index}"), &fixture)?;
+        let guid =
+            prepare_combat_character(shard, shard_name, &format!("STRIKE{index}"), &fixture)?;
         shard.assert_call_database(
             shard_name,
             "debug_spawn_at_feet",
