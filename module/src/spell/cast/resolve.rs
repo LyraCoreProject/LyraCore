@@ -290,7 +290,7 @@ pub(crate) fn complete_cast(
     scheduled_id: u64,
 ) -> Result<(), CastGateRefusal> {
     // A caster gone at completion refuses with the live-entity message, before the spell lookup.
-    let caster = crate::helpers::live_entity(ctx, request.caster_guid)?;
+    let mut caster = crate::helpers::live_entity(ctx, request.caster_guid)?;
     let spell = LoadedSpell::load(ctx, request.spell_id)?;
     // Spell.cpp:3619–3629. Only a lost unit pointer cancels before CheckPower.
     // A corpse still on the map proceeds through the normal completion gates.
@@ -303,20 +303,33 @@ pub(crate) fn complete_cast(
         && (guid::high(target) == 0 || guid::is_unit(target))
         && request.item_target.is_none()
         && request.battleground_object.is_none()
-        && ctx
+    {
+        let Some(unit) = ctx
             .db
             .game_world_entity()
             .guid()
             .find(target)
-            .is_none_or(|unit| {
-                !crate::helpers::in_same_partition(&unit, caster.map_id, caster.instance_id)
+            .filter(|unit| {
+                crate::helpers::in_same_partition(unit, caster.map_id, caster.instance_id)
             })
-    {
-        crate::spell::control::cancel_preparation_global(ctx, caster.guid, scheduled_id);
-        return Err(CastGateRefusal::other(
-            CastRefusalReason::Interrupted,
-            "the cast lost its unit target",
-        ));
+        else {
+            crate::spell::control::cancel_preparation_global(ctx, caster.guid, scheduled_id);
+            return Err(CastGateRefusal::other(
+                CastRefusalReason::Interrupted,
+                "the cast lost its unit target",
+            ));
+        };
+        // Spell.cpp:3631–3641 and Unit.cpp:2780. SetInFront changes only
+        // orientation. Do not stop a spline or switch the AI's melee victim.
+        let from = crate::world::position(ctx, &caster);
+        let to = crate::world::position(ctx, &unit);
+        let angle = (to.y - from.y)
+            .atan2(to.x - from.x)
+            .rem_euclid(std::f32::consts::TAU);
+        if from.orientation != angle {
+            caster.turn(angle);
+            caster.update(ctx);
+        }
     }
     resolve_loaded_cast(ctx, request, &spell, CastPhase::Completion, began_at)
 }
@@ -384,7 +397,7 @@ fn resolve_in_pass(
     // Read the launch modifiers and casting item before effects or reagents can consume them.
     // A queued strike starts its cooldown at the swing.
     let source = request.owned_cast_item(ctx);
-    let recovery = (!queued).then(|| {
+    let recovery = (caster.is_player() && !queued).then(|| {
         super::cooldown::recovery(
             ctx,
             &caster,
@@ -414,6 +427,7 @@ fn resolve_in_pass(
     // The GO precedes the cost, dismount and effect packets, so the client releases its cast slot.
     let mut launched = launch_cast(
         ctx,
+        &caster,
         spell,
         request,
         CastOrigin::Direct(phase),
@@ -2150,6 +2164,7 @@ fn totem_launch_destinations_follow_the_four_caster_quadrants() {
 /// Settles the cast's targets and sends its GO. Call it after the last Refusal.
 fn launch_cast<'a>(
     ctx: &'a ReducerContext,
+    caster: &WorldEntity,
     spell: &'a LoadedSpell,
     request: &CastRequest,
     origin: CastOrigin,
@@ -2201,11 +2216,18 @@ fn launch_cast<'a>(
         })
     };
     targets.settle(target_guid, dest, magnet.is_some());
+    // Spell.cpp:3695,3987–3998. A creature's timer is visible to its
+    // immediate effects, including casts triggered by another spell.
+    let cooldown_ms = if !caster.is_player() && !spell.uses_strike_damage() {
+        super::cooldown::start_creature_recovery(ctx, caster, hdr)
+    } else {
+        hdr.cooldown_ms
+    };
     let row = SpellCastEvent {
         target_guid: magnet.unwrap_or_else(|| cast_packet_target(ctx, request)),
         is_completion: origin.is_completion(),
         miss_info: targets.miss_info(target_guid),
-        cooldown_ms: hdr.cooldown_ms,
+        cooldown_ms,
         client_initiated: request.client_initiated,
         ..SpellCastEvent::signal(
             ctx,
@@ -3894,7 +3916,7 @@ fn cast_triggered_with_item_entry(
     {
         super::cooldown::triggered_item(ctx, &caster, &spell.header, entry);
     }
-    let launched = launch_cast(ctx, spell, request, origin, None, false);
+    let launched = launch_cast(ctx, &caster, spell, request, origin, None, false);
     run_spell_effects(ctx, spell, request, origin, None, launched, cast_item_entry);
     Ok(())
 }
@@ -4419,6 +4441,13 @@ fn terrain_refusal(attributes: u32, indoors: impl FnOnce() -> bool) -> Option<Ca
         false if attributes & SPELL_ATTR_ONLY_INDOORS != 0 => Some(CastRefusalReason::OnlyIndoors),
         _ => None,
     }
+}
+
+// Object.cpp:1986 and UnitDefines.h:59. Facing is waived strictly inside
+// 1.4 yards, measured between the centers rather than the hitboxes.
+pub(crate) fn creature_faces_target(orientation: f32, dx: f32, dy: f32) -> bool {
+    dx * dx + dy * dy < 1.4 * 1.4
+        || crate::geometry::in_arc(orientation, (dx, dy), std::f32::consts::PI)
 }
 
 struct GateCheck<'a> {
@@ -5123,6 +5152,13 @@ impl GateCheck<'_> {
     fn faces(&self, target: &WorldEntity) -> bool {
         let caster_at = crate::world::position(self.ctx, self.caster);
         let target_at = crate::world::position(self.ctx, target);
+        if !self.caster.is_player() {
+            return creature_faces_target(
+                caster_at.orientation,
+                target_at.x - caster_at.x,
+                target_at.y - caster_at.y,
+            );
+        }
         is_facing(
             caster_at.x,
             caster_at.y,
