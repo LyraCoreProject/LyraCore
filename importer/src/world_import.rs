@@ -1988,6 +1988,10 @@ fn spawn_load(
 const SPAWNS_PER_CALL: usize = 5_000;
 const PLACEMENTS_PER_CALL: usize = 2_000;
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "Placement filtering and script roots must use the same selected rows"
+)]
 fn collect_gameobject_spawns(
     dump: &(impl crate::dump::TableRows + ?Sized),
     scope: &WorldImportScope,

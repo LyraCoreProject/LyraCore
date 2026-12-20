@@ -876,6 +876,12 @@ fn values(cases: &mut Vec<(String, Packet)>) {
             &creature().virtual_items,
         )),
     );
+    stat_and_container_values(cases);
+}
+
+fn stat_and_container_values(cases: &mut Vec<(String, Packet)>) {
+    let mut add = |name: &str, packet: Packet| cases.push((name.into(), packet));
+    let g = CHARACTER;
     add(
         "resistances",
         raw(build_player_resistance_values(

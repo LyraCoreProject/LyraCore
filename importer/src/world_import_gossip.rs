@@ -513,6 +513,10 @@ pub(super) fn plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<Dump
 }
 
 /// `accepted` holds the scripts whose Relay Definitions the creature-ai catalogue carries.
+#[expect(
+    clippy::too_many_lines,
+    reason = "Keep menu, option and script dependency selection in one pass"
+)]
 fn plan_with_scripts(
     dump: &impl TableRows,
     args: &WorldImportArgs,

@@ -3,6 +3,10 @@ use crate::standalone_support;
 use crate::world_source::{sqlite_fixture, FixtureTable};
 use rusqlite::types::Value::{Integer as N, Text};
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "Keep the related fixture tables together in a single source snapshot"
+)]
 fn gameobject_source() -> WorldSource {
     let template_columns = &[
         ("entry", "INTEGER"),

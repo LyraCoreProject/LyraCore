@@ -1246,6 +1246,10 @@ struct SpawnAppearance {
     scales: HashMap<u32, f32>,
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "The template projection emits related level, defense and display rows together"
+)]
 fn templates(
     dump: &impl TableRows,
     entries: &HashSet<u64>,
@@ -2324,7 +2328,7 @@ pub(super) fn include_summoned_speakers(entries: &mut HashSet<u64>) {
 }
 
 /// Include summoned creatures even when they have no world spawn in the slice.
-fn include_summon_templates(dump: &impl TableRows, entries: &mut HashSet<u64>) -> Result<()> {
+fn include_scripted_summons(entries: &mut HashSet<u64>) {
     if entries.contains(&10363) {
         entries.extend([10601, 10602, 10584]); // Challenge to Urok.
         entries.extend([10258, 10683, 10264]); // Father Flame waves and Solakar.
@@ -2487,6 +2491,10 @@ fn include_summon_templates(dump: &impl TableRows, entries: &mut HashSet<u64>) -
     if entries.contains(&7271) || entries.contains(&7785) {
         entries.extend([7785, 7786]);
     }
+}
+
+fn include_summon_templates(dump: &impl TableRows, entries: &mut HashSet<u64>) -> Result<()> {
+    include_scripted_summons(entries);
     let columns = [
         "effect1",
         "effect2",

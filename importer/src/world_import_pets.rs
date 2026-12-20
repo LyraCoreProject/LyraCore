@@ -486,6 +486,10 @@ pub(crate) mod tests {
         ]
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "Keep the related fixture tables together in a single source snapshot"
+    )]
     fn pet_source() -> crate::world_source::WorldSource {
         let template = |entry, list| {
             [

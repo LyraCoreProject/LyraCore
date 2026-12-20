@@ -853,6 +853,10 @@ impl Source {
         Ok(())
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "Keep EventAI dependency resolution and the ordered output passes together"
+    )]
     pub(crate) fn assemble(
         &self,
         entries: &HashSet<u64>,
@@ -1887,6 +1891,10 @@ impl Source {
         .into())
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "One dispatch table maps EventAI command IDs to instructions"
+    )]
     fn compile_command(
         &self,
         command: &Command,

@@ -86,6 +86,10 @@ fn source() -> WorldSource {
     source_with_method(0)
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "Keep the related fixture tables together in a single source snapshot"
+)]
 fn source_with_method(method: i64) -> WorldSource {
     let mut names = "entry patch ZoneOrSort MinLevel QuestLevel Type RequiredClasses RequiredRaces LimitTime QuestFlags SpecialFlags PrevQuestId NextQuestInChain SrcItemId SrcItemCount RewRepFaction1 RewRepValue1 RewRepFaction2 RewRepValue2 RewOrReqMoney RewSpell RewSpellCast RewMoneyMaxLevel RewMailTemplateId RewMailDelaySecs RewMailMoney RewXP IncompleteEmote CompleteEmote NextQuestId ExclusiveGroup MaxLevel BreadcrumbForQuestId RewRepSpilloverMask Method SrcSpell RequiredSkill RequiredSkillValue RepObjectiveFaction RepObjectiveValue RequiredMinRepFaction RequiredMinRepValue RequiredMaxRepFaction RequiredMaxRepValue RewRepFaction3 RewRepValue3 RewRepFaction4 RewRepValue4 RewRepFaction5 RewRepValue5 RequiredCondition".split_whitespace().map(str::to_string).collect::<Vec<_>>();
     for slot in 1..=4 {

@@ -1029,6 +1029,10 @@ struct ResolvedEffect {
     period_ms: u32,
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "The header projection follows the spell column order"
+)]
 fn push_spell_header_row(
     s: &Spell,
     dbc: &SpellTables,
@@ -1240,7 +1244,7 @@ fn push_spell_header_row(
                 {
                     dbc.visuals
                         .get(SpellVisualKey::new(s.visual_id))
-                        .map_or(0, |visual| visual.state_done_kit.id as u32)
+                        .map_or(0, |visual| visual.state_done_kit.id)
                 } else {
                     0
                 },
@@ -1443,6 +1447,10 @@ fn modifier_exclusion_group(s: &Spell, i: usize) -> i32 {
         .unwrap_or(0)
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "Keep effect translation beside the corresponding output columns"
+)]
 fn push_spell_effect_rows(
     s: &Spell,
     header: &SpellHeader,
@@ -1910,6 +1918,10 @@ fn ward_modifier_mask(spell: u32, index: usize) -> Option<u64> {
     }
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "One dispatch table maps source effects to supported kinds"
+)]
 fn resolve_effect_kind(
     s: &Spell,
     i: usize,
@@ -9494,9 +9506,11 @@ fn allowed_targets(s: &Spell) -> u32 {
 
 #[test]
 fn both_implicit_targets_contribute_only_on_populated_effects() {
-    let mut s = Spell::default();
-    s.implicit_target_a = [26, 53, 51];
-    s.implicit_target_b = [8, 0, 0];
+    let mut s = Spell {
+        implicit_target_a: [26, 53, 51],
+        implicit_target_b: [8, 0, 0],
+        ..Spell::default()
+    };
     assert_eq!(allowed_targets(&s), u32::MAX);
     s.effect[0] = 33;
     assert_eq!(allowed_targets(&s), 0x5850);
