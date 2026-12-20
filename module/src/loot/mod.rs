@@ -387,11 +387,19 @@ fn group_loot_listing(
 }
 
 impl CorpseLoot {
-    fn remove(&self, ctx: &ReducerContext) {
+    fn remove(&self, ctx: &ReducerContext) -> bool {
         if self.quest_only {
             ctx.db.game_loot_quest_slots().loot_id().delete(self.id);
         }
-        ctx.db.game_corpse_loot().id().delete(self.id);
+        ctx.db.game_corpse_loot().id().delete(self.id)
+    }
+
+    // A successful inventory grant can run callbacks. Only the original row
+    // can establish a claim, never cleanup or removal of a replacement roll.
+    fn finish_claim(&self, ctx: &ReducerContext) {
+        if self.remove(ctx) && lyracore_shared::guid::is_gameobject(self.corpse_guid) {
+            crate::gameobject::record_chest_claim(ctx, self.corpse_guid);
+        }
     }
 
     /// LootItemInSlot and WriteLoot use the same position in the viewer's saved quest list.
@@ -1393,6 +1401,9 @@ pub(crate) fn claim_money(
         ),
         LootSource::Item | LootSource::Pocket(_) => (take_purse(ctx, source_guid)?, Vec::new()),
     };
+    if lyracore_shared::guid::is_gameobject(source_guid) {
+        crate::gameobject::record_chest_claim(ctx, source_guid);
+    }
     // HandleLootMoneyOpcode clears every open window before sending any share.
     crate::native::loot::clear_money(ctx, source_guid);
     pay_money(ctx, looter, amount, &recipients);

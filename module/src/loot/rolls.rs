@@ -350,7 +350,7 @@ fn award_single_roller(ctx: &ReducerContext, mut row: CorpseLoot, winner: u64) {
     crate::group::push_event(ctx, winner, roll_event_kind::ROLL_WON, winner, payload);
     let loot = ctx.db.game_corpse_loot();
     if grant_roll_item(ctx, winner, &row) {
-        loot.id().delete(row.id);
+        row.finish_claim(ctx);
     } else {
         row.reserved_for = winner;
         loot.id().update(row);
@@ -634,7 +634,7 @@ pub(crate) fn settle_roll_grant(
         .find(winner_guid)
         .is_some();
     if in_world && grant_roll_item(ctx, winner_guid, &row) {
-        loot.id().delete(row.id);
+        row.finish_claim(ctx);
         super::refresh_lootable(ctx, corpse_guid);
         crate::native::loot::remove_from_windows(ctx, corpse_guid, slot);
         return;
@@ -1040,7 +1040,7 @@ pub(crate) fn apply_master_give(
         ActionRefusalKind::DuplicateItem => LootRefusal::UniqueItemHeld,
         _ => LootRefusal::StorageRefused,
     })?;
-    loot.id().delete(row.id);
+    row.finish_claim(ctx);
     if !is_object {
         super::refresh_lootable(ctx, corpse_guid);
     }

@@ -1679,7 +1679,11 @@ in its scope even when it has no object. Reloading a root or removing an Instanc
 A replacement appears after its own delay, immediately if zero. In both the open world and an
 Instance, a normally spawned chest with a positive placement delay rotates its pool on depletion
 or respawns in place outside a pool. Scaling keeps at least one second. A depleted chest with a
-zero base delay stays gone in place and does not rotate its pool. Publish repair starts a fresh
+zero base delay stays gone in place and does not rotate its pool. In a saved raid, taking the
+last item or copper from such a chest reserves that placement until raid reset, including
+across unloads. The save identifies the placement and template so a different chest cannot
+inherit the claim. Empty rolls, partial claims, timeouts and hidden objects alone do not
+establish depletion. Older saves have no recorded claims. Publish repair starts a fresh
 wait for legacy depleted instance chests missing a positive timer. Summons and dedicated
 restock timers follow their own rules.
 

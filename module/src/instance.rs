@@ -1382,6 +1382,9 @@ pub struct UnloadedRaid {
     pub blackwing_done: u8,
     #[default(0u32)]
     pub molten_core_progress: u32,
+    /// Explicit final claims only. Older saves have no proof of depletion.
+    #[default(None::<Vec<u128>>)]
+    pub depleted_chests: Option<Vec<u128>>,
 }
 
 crate::outside_table_catalog!(game_unloaded_raid);
@@ -1430,7 +1433,9 @@ fn unload_raid(ctx: &ReducerContext, run: &GameInstance) {
             at: Timestamp::from_micros_since_unix_epoch(object.respawn_at_micros as i64),
         })
         .collect();
+    let depleted = crate::gameobject::depleted_chests(ctx, instance_id);
     ctx.db.game_unloaded_raid().insert(UnloadedRaid {
+        depleted_chests: (!depleted.is_empty()).then_some(depleted),
         instance_id,
         creatures,
         objects,
@@ -1481,7 +1486,13 @@ pub(crate) fn load_raid(ctx: &ReducerContext, map: u32, instance: u64) -> Result
         .filter(|row| row.at > crate::time::now(ctx))
         .map(|row| (row.source, row.at))
         .collect();
-    populate_instance(ctx, instance, map, &deadlines)?;
+    populate_instance(
+        ctx,
+        instance,
+        map,
+        &deadlines,
+        snapshot.depleted_chests.as_deref().unwrap_or_default(),
+    )?;
     unloaded.instance_id().delete(instance);
     ctx.db.game_instance().instance_id().update(GameInstance {
         last_empty_at_micros: 0,
@@ -1519,7 +1530,7 @@ pub(crate) fn create_instance(
         return Ok(instance_id);
     }
 
-    populate_instance(ctx, instance_id, map_id, &HashMap::new())?;
+    populate_instance(ctx, instance_id, map_id, &HashMap::new(), &[])?;
     Ok(instance_id)
 }
 
@@ -1528,7 +1539,12 @@ fn populate_instance(
     instance_id: u64,
     map_id: u32,
     deadlines: &HashMap<u64, Timestamp>,
+    depleted_chests: &[u128],
 ) -> Result<(), String> {
+    // Restore reservations before the first selection or visibility update.
+    if !depleted_chests.is_empty() {
+        crate::gameobject::restore_depleted_chests(ctx, instance_id, depleted_chests);
+    }
     let entities = ctx.db.game_world_entity();
     let mut max_band_low: HashMap<u32, u64> = HashMap::new();
     for e in entities.iter() {
@@ -1656,6 +1672,13 @@ fn populate_instance(
         .collect();
     let mut copied = 0u32;
     for (next_go_seq, src) in (first_go_seq..).zip(&sources) {
+        let depleted = !depleted_chests.is_empty()
+            && crate::gameobject::raid_chest_depleted(
+                ctx,
+                instance_id,
+                src.guid,
+                src.template_entry,
+            );
         let copy = crate::gameobject::GameObject {
             guid: crate::gameobject::gameobject_guid(GO_COPY_BAND | next_go_seq),
             template_entry: src.template_entry,
@@ -1668,6 +1691,7 @@ fn populate_instance(
             created_at: crate::time::now(ctx),
             respawn_at_micros: deadlines
                 .get(&src.guid)
+                .filter(|_| !depleted)
                 .map_or(0, |at| at.to_micros_since_unix_epoch() as u64),
             instance_id,
             grid_x: 0,
@@ -1682,7 +1706,8 @@ fn populate_instance(
             respawn_max_secs: src.respawn_max_secs,
             spawn_flags: src.spawn_flags,
             // A copy its Game Events hide waits hidden, so a later start shows it in this run.
-            despawned: deadlines.contains_key(&src.guid)
+            despawned: depleted
+                || deadlines.contains_key(&src.guid)
                 || crate::gameobject::starts_hidden(ctx, src.guid)
                 || crate::areatrigger::darkmoon_chest(map_id, src.template_entry)
                 || !crate::game_events::spawn_shows(ctx, src.guid),

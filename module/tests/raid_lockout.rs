@@ -2,7 +2,7 @@
 // Player::SendRaidInfo and DungeonMap::CanEnter.
 mod support;
 
-use lyracore_package_delta::fixture_ids::TEST_WOLF_ENTRY;
+use lyracore_package_delta::fixture_ids::{FIXTURE_JERKY, TEST_WOLF_ENTRY};
 use lyracore_shared::constants::creature_traits;
 use serde_json::json;
 use support::{group_op, number, refused, NativePacket, ReducerConnection, Standalone};
@@ -499,9 +499,11 @@ fn the_raid_reset_frees_the_locked_sends_the_raid_home_and_a_fresh_run_follows()
         "debug_start_virtual_clock",
         &[&(RESET - 61 * SECOND).to_string()],
     );
+    zero_delay_chests(&shard);
     enter(&shard, 1, TO_MOLTEN_CORE);
     enter(&shard, raider, TO_MOLTEN_CORE);
     let (_, run) = standing(&shard, 1);
+    claim_chests(&shard, run);
     kill_boss(&shard, 1);
     assert_eq!(lockouts(&shard).len(), 2);
 
@@ -532,6 +534,7 @@ fn the_raid_reset_frees_the_locked_sends_the_raid_home_and_a_fresh_run_follows()
     let (map, fresh) = standing(&shard, 1);
     assert_eq!(map, MOLTEN_CORE);
     assert_ne!(fresh, run, "a fresh run follows the reset");
+    check_chests(&shard, fresh, false);
 }
 
 #[test]
@@ -1009,12 +1012,18 @@ fn two_live_groups_can_enter_the_same_save_through_their_locked_leaders() {
 const RAID_CHEST: u32 = 5_288_803;
 const CHEST_DUE: i64 = RESET - 3600 * SECOND;
 
-fn raid_chest_pool(shard: &Standalone) {
-    let pool = 5_288_801u32;
+const STATIC_CHEST: u32 = 5_288_804;
+const PARTIAL_CHEST: u32 = 5_288_805;
+const ZERO_POOL_CHEST: u32 = 5_288_806;
+const EMPTY_CHEST: u32 = 5_288_807;
+
+fn raid_chest_pool(shard: &Standalone, entry: u32, delay: u32, points: u32) {
+    let pool = entry;
     shard.insert_row(
         "game_gameobject_template",
         &[
-            ("entry", &RAID_CHEST),
+            ("entry", &entry),
+            ("data_0", &FIXTURE_JERKY),
             ("type_id", &3),
             ("name", &"Raid chest"),
         ],
@@ -1032,25 +1041,99 @@ fn raid_chest_pool(shard: &Standalone) {
             ("map_id", &MOLTEN_CORE),
         ],
     );
-    shard.insert_row(
-        "game_gameobject_pool_member",
-        &[
-            ("point_id", &5_288_802u64),
-            ("pool_id", &pool),
-            ("template_entry", &RAID_CHEST),
-            ("map_id", &MOLTEN_CORE),
-            ("x", &10.0),
-            ("y", &20.0),
-            ("z", &30.0),
-            ("weight", &1),
-            ("respawn_min_secs", &3600),
-            ("respawn_max_secs", &3600),
-        ],
-    );
+    for index in 0..points {
+        shard.insert_row(
+            "game_gameobject_pool_member",
+            &[
+                ("point_id", &u64::from(entry * 10 + index)),
+                ("pool_id", &pool),
+                ("template_entry", &entry),
+                ("map_id", &MOLTEN_CORE),
+                ("x", &(10.0 + index as f32)),
+                ("y", &20.0),
+                ("z", &30.0),
+                ("weight", &1),
+                ("respawn_min_secs", &delay),
+                ("respawn_max_secs", &delay),
+            ],
+        );
+    }
+}
+
+fn zero_delay_chests(shard: &Standalone) {
+    for entry in [STATIC_CHEST, PARTIAL_CHEST, EMPTY_CHEST] {
+        let item = if entry == EMPTY_CHEST {
+            0
+        } else {
+            FIXTURE_JERKY
+        };
+        shard.assert_call(
+            "debug_spawn_gameobject",
+            &[
+                &entry.to_string(),
+                "3",
+                "0",
+                &item.to_string(),
+                &MOLTEN_CORE.to_string(),
+                "10",
+                "20",
+                "30",
+                "0",
+                "0",
+                "0",
+                "0",
+            ],
+        );
+    }
+    shard.assert_sql(&format!("UPDATE game_gameobject_template SET money_min = 10, money_max = 10 WHERE entry = {PARTIAL_CHEST}"));
+    // A reroll could otherwise substitute the second point after unloading.
+    raid_chest_pool(shard, ZERO_POOL_CHEST, 0, 2);
+}
+
+fn chest_rows(shard: &Standalone, run: u64, entry: u32) -> Vec<support::Row> {
+    shard.query_rows(&format!("SELECT guid, despawned, respawn_at_micros FROM game_gameobject WHERE instance_id = {run} AND template_entry = {entry}"))
+}
+
+fn check_chests(shard: &Standalone, run: u64, depleted: bool) {
+    for entry in [STATIC_CHEST, PARTIAL_CHEST, ZERO_POOL_CHEST, EMPTY_CHEST] {
+        let rows = chest_rows(shard, run, entry);
+        if depleted && entry == ZERO_POOL_CHEST {
+            assert!(rows.is_empty(), "the spent point still occupies the pool");
+            continue;
+        }
+        assert_eq!(rows.len(), 1);
+        assert_eq!(
+            rows[0]["despawned"],
+            (depleted && entry == STATIC_CHEST).to_string()
+        );
+        assert_eq!(rows[0]["respawn_at_micros"], "0");
+    }
+}
+
+fn claim_chests(shard: &Standalone, run: u64) {
+    check_chests(shard, run, false);
+    // This use hides an empty roll without a claim. It must not survive reload.
+    let empty = chest_rows(shard, run, EMPTY_CHEST);
+    shard.assert_call("debug_use_gameobject", &["1", &empty[0]["guid"]]);
+    assert_eq!(chest_rows(shard, run, EMPTY_CHEST)[0]["despawned"], "true");
+    for entry in [STATIC_CHEST, ZERO_POOL_CHEST, PARTIAL_CHEST] {
+        let rows = chest_rows(shard, run, entry);
+        let guid = &rows[0]["guid"];
+        shard.assert_call("debug_use_gameobject", &["1", guid]);
+        shard.assert_call("debug_take_loot", &["1", guid, "0"]);
+        if entry == PARTIAL_CHEST {
+            assert_eq!(
+                shard.query_rows(&format!(
+                    "SELECT money FROM game_loot_money WHERE source_guid = {guid}"
+                ))[0]["money"],
+                "10"
+            );
+        }
+    }
 }
 
 fn raid_chests(shard: &Standalone, run: u64) -> Vec<support::Row> {
-    shard.query_rows(&format!("SELECT guid, despawned, respawn_at_micros FROM game_gameobject WHERE instance_id = {run} AND template_entry = {RAID_CHEST}"))
+    chest_rows(shard, run, RAID_CHEST)
 }
 
 fn empty_raid_with_dead_spawn(name: &str, saves: bool) -> (Standalone, u64, u64) {
@@ -1079,11 +1162,13 @@ fn empty_raid_with_dead_spawn(name: &str, saves: bool) -> (Standalone, u64, u64)
         )],
     );
     if saves {
-        raid_chest_pool(&shard);
+        raid_chest_pool(&shard, RAID_CHEST, 3600, 1);
+        zero_delay_chests(&shard);
     }
     enter(&shard, 1, TO_MOLTEN_CORE);
     let (_, run) = standing(&shard, 1);
     if saves {
+        claim_chests(&shard, run);
         let chest = raid_chests(&shard, run).remove(0);
         assert_eq!(chest["despawned"], "false");
         shard.assert_sql(&format!(
@@ -1124,6 +1209,17 @@ fn a_saved_raid_unloads_its_copies_and_rebuilds_them_on_the_next_visit() {
     assert!(raid_chests(&shard, run).is_empty());
     enter(&shard, 1, TO_MOLTEN_CORE);
     assert_eq!(standing(&shard, 1), (MOLTEN_CORE, run));
+    check_chests(&shard, run, true);
+    walk_out(&shard, 1);
+    shard.assert_sql(&format!(
+        "UPDATE game_instance SET last_empty_at_micros = {} WHERE instance_id = {run}",
+        RESET - 9000 * SECOND
+    ));
+    shard.assert_call("debug_advance_roll_batch", &["1220"]);
+    assert!(raid_chests(&shard, run).is_empty());
+    enter(&shard, 1, TO_MOLTEN_CORE);
+    assert_eq!(standing(&shard, 1), (MOLTEN_CORE, run));
+    check_chests(&shard, run, true);
     let chests = raid_chests(&shard, run);
     assert_eq!(chests.len(), 1);
     assert_eq!(chests[0]["despawned"], "true");
