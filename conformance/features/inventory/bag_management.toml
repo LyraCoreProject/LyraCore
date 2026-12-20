@@ -729,3 +729,13 @@ rung = "durable_module"
 path = "module/tests/conformance/item_loot.rs"
 function = "opening_a_clam_gives_its_item_and_money_and_destroys_the_emptied_clam"
 rung = "durable_module"
+
+[[tests]]
+path = "crates/lyracore-protocol/src/codec/item/tests.rs"
+function = "owner_create_links_only_occupied_slots_in_their_actual_bag"
+rung = "codec"
+
+[[tests]]
+path = "module/tests/loot_tag.rs"
+function = "a_full_stack_merge_destroys_only_the_temporary_item"
+rung = "durable_module"

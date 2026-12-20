@@ -12,11 +12,6 @@ deliberate_deviations = []
 prerequisites = ["Two human warrior Characters on separate Accounts at the scenario positions", "Bundled Stormwind area row and terrain cell under both Characters", "Bundled human warrior starting outfit and item templates for entries 38, 39, 40 and 2362"]
 
 [[tests]]
-path = "module/src/aoi.rs"
-function = "ghosts_see_living_players_within_a_hundred_yards_of_the_corpse_in_three_dimensions"
-rung = "unit"
-
-[[tests]]
 path = "module/tests/native_conformance.rs"
 function = "character_health_reaches_strangers_as_a_percent_and_the_party_in_full"
 rung = "durable_module"
@@ -508,4 +503,9 @@ rung = "unit"
 [[tests]]
 path = "module/src/aoi.rs"
 function = "map_circles_reject_square_corners_and_keep_only_the_grey_margin"
+rung = "unit"
+
+[[tests]]
+path = "module/src/native/visibility.rs"
+function = "only_the_birth_grant_skips_a_summons_immediate_counterattack"
 rung = "unit"

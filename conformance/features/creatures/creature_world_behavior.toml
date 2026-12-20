@@ -1108,11 +1108,6 @@ rung = "unit"
 
 [[tests]]
 path = "module/src/creatures/naxx_hazards.rs"
-function = "shade_opens_a_timed_portal_at_its_current_position"
-rung = "unit"
-
-[[tests]]
-path = "module/src/creatures/naxx_hazards.rs"
 function = "only_gluths_decimate_in_the_same_run_turns_chow"
 rung = "unit"
 
@@ -1999,7 +1994,7 @@ rung = "unit"
 
 [[tests]]
 path = "module/src/spell/cast/resolve.rs"
-function = "only_target_dummy_guardians_require_a_ground_point"
+function = "mines_and_target_dummies_require_a_ground_point"
 rung = "unit"
 
 [[tests]]
@@ -2419,7 +2414,7 @@ rung = "unit"
 
 [[tests]]
 path = "importer/src/world_import_creatures.rs"
-function = "creature_defense_flags_survive_import"
+function = "creature_defense_flags_and_signed_school_resistances_survive_import"
 rung = "unit"
 
 [[tests]]
@@ -3799,18 +3794,6 @@ path = "module/tests/charm.rs"
 function = "rc_tank_control_possesses_the_summoned_tonk"
 rung = "durable_module"
 
-[[known_gaps]]
-description = "Fleeing restarts on the next movement tick. The Squirrel replay waits 334 ms after arrival instead of the reference 800–1500 ms pause."
-path = "module/src/creatures/cycle/mod.rs"
-symbol = "rout"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Movement/FleeingMovementGenerator.cpp"
-
-[[known_gaps]]
-description = "Ground wanderers roll a 35 percent chance each sense tick instead of resting 4–10 seconds after the first leg and 50 ms between steps of a walking sequence."
-path = "module/src/creatures/cycle/mod.rs"
-symbol = "loiter"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Movement/RandomMovementGenerator.cpp"
-
 [[tests]]
 path = "importer/src/world_import_creatures.rs"
 function = "the_combat_leash_is_independent_of_the_call_for_help_range"
@@ -3935,3 +3918,310 @@ rung = "durable_module"
 path = "module/tests/creature_chase_replan.rs"
 function = "a_chasing_creature_starts_each_new_leg_where_the_client_draws_it"
 rung = "durable_module"
+
+[[known_gaps]]
+description = "An attacker on a different transport from its victim drops out of pursuit before the unreachable timer advances. Combat can remain active across the transport boundary."
+path = "module/src/creatures/cycle/ctx.rs"
+symbol = "pursuit_pair"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Movement/TargetedMovementGenerator.cpp#L103-L110"
+
+[[known_gaps]]
+description = "When a chase has already failed, repeated path budget deferrals skip the reachability update. The creature can remain in combat past its evade deadline. A first deferral alone should not start that timer."
+path = "module/src/creatures/cycle/mod.rs"
+symbol = "chase_one"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Creature.cpp#L1013-L1043"
+
+[[tests]]
+path = "crates/lyracore-protocol/src/codec/movement.rs"
+function = "short_ground_segments_keep_their_offset_and_never_send_zero"
+rung = "codec"
+
+[[tests]]
+path = "crates/lyracore-protocol/src/codec/update_object/tests.rs"
+function = "a_creature_create_writes_walk_and_run_speeds_independently"
+rung = "codec"
+
+[[tests]]
+path = "crates/lyracore-protocol/src/codec/update_object/tests.rs"
+function = "walking_create_keeps_the_leg_clock_and_final_angle_on_land_and_on_deck"
+rung = "codec"
+
+[[tests]]
+path = "crates/lyracore-shared/src/movement_path.rs"
+function = "normalized_close_offsets_are_nonzero_and_repack_identically"
+rung = "unit"
+
+[[tests]]
+path = "crates/lyracore-shared/src/movement_path.rs"
+function = "quarter_yard_roundoff_is_resolved_before_repacking"
+rung = "unit"
+
+[[tests]]
+path = "crates/lyracore-shared/src/nav/polygon.rs"
+function = "legacy_cells_and_steep_sections_are_unambiguous"
+rung = "unit"
+
+[[tests]]
+path = "crates/lyracore-shared/src/terrain.rs"
+function = "every_triangle_meets_the_inner_height"
+rung = "unit"
+
+[[tests]]
+path = "crates/lyracore-shared/src/terrain.rs"
+function = "triangles_recover_a_sloped_plane"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/geometry_generation.rs"
+function = "a_single_cell_must_fit_alongside_the_batch_count"
+rung = "unit"
+
+[[tests]]
+path = "module/src/combat/engage.rs"
+function = "chase_recheck_requires_a_changed_target_after_the_deadline"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/chase_math.rs"
+function = "chase_duration_includes_the_initial_millisecond_and_truncates_each_segment"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/chase_math.rs"
+function = "ground_samples_on_a_line_are_not_extra_spline_segments"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/chase_math.rs"
+function = "steady_run_and_sharp_turn_lead_by_two_tenths_along_the_new_heading"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/harness.rs"
+function = "a_chaser_does_not_replan_until_500ms_after_a_launch"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/harness.rs"
+function = "a_chaser_replans_for_both_straight_running_and_a_sharp_turn"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/harness.rs"
+function = "a_creature_can_back_away_from_another_creature"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/harness.rs"
+function = "a_large_hitbox_interrupts_at_the_sum_of_both_radii_not_the_swing_range"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/harness.rs"
+function = "a_random_spawn_walks_at_one_second_without_waiting_for_sense"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/harness.rs"
+function = "a_resident_notices_the_first_visible_hostile_summon_before_its_attack_order"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/harness.rs"
+function = "a_target_stopping_in_reach_does_not_cut_the_active_spline"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/harness.rs"
+function = "an_active_chaser_interrupts_only_when_the_models_overlap"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/harness.rs"
+function = "the_first_backing_check_does_not_wait_for_two_seconds_of_idle_time"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/mod.rs"
+function = "ground_wander_times_the_unpacked_route_and_rejects_unusable_paths"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/mod.rs"
+function = "only_a_failed_chase_out_of_reach_or_sight_counts_toward_evade"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/mod.rs"
+function = "walk_deadlines_follow_the_rate_at_launch"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/mod.rs"
+function = "walk_pose_uses_segment_deadlines_and_the_unrounded_tangent"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/spawn.rs"
+function = "creature_aura_flag_survives_each_spawn_sheath"
+rung = "unit"
+
+[[tests]]
+path = "module/src/native/creature.rs"
+function = "a_new_walk_keeps_the_stored_heading_until_the_first_elapsed_millisecond"
+rung = "unit"
+
+[[tests]]
+path = "module/src/native/creature.rs"
+function = "a_walker_is_created_with_the_original_leg_and_elapsed_time"
+rung = "unit"
+
+[[tests]]
+path = "module/src/native/creature.rs"
+function = "a_wander_packs_only_the_move_and_keeps_the_full_corner_for_late_viewers"
+rung = "unit"
+
+[[tests]]
+path = "module/src/native/creature.rs"
+function = "create_clamps_before_start_and_excludes_finished_legs"
+rung = "unit"
+
+[[tests]]
+path = "module/src/native/creature.rs"
+function = "create_preserves_off_grid_and_close_vertices_on_a_partly_travelled_leg"
+rung = "unit"
+
+[[tests]]
+path = "module/src/native/creature.rs"
+function = "late_viewer_keeps_passed_corners_in_the_create"
+rung = "unit"
+
+[[tests]]
+path = "module/src/native/creature.rs"
+function = "stationary_facing_is_only_sent_live"
+rung = "unit"
+
+[[tests]]
+path = "module/src/nav.rs"
+function = "a_short_final_stride_keeps_its_clock_only_after_checking_the_wire_height"
+rung = "unit"
+
+[[tests]]
+path = "module/src/nav.rs"
+function = "clearance_follows_the_final_encoder_at_a_nonzero_origin"
+rung = "unit"
+
+[[tests]]
+path = "module/src/nav.rs"
+function = "point_paths_keep_unpacked_vertices_until_the_packet_is_written"
+rung = "unit"
+
+[[tests]]
+path = "module/src/nav.rs"
+function = "sight_clears_the_floor_but_still_hits_a_wall"
+rung = "unit"
+
+[[tests]]
+path = "module/src/nav/random.rs"
+function = "walk_hit_needs_a_start_polygon_within_five_yards_on_the_targets_floor"
+rung = "unit"
+
+[[tests]]
+path = "module/src/nav/random/corridor.rs"
+function = "a_second_parent_does_not_move_the_search_node_or_force_a_short_final_turn"
+rung = "unit"
+
+[[tests]]
+path = "module/src/nav/random/corridor.rs"
+function = "a_turn_cannot_extend_through_a_wall_to_a_later_polygon"
+rung = "unit"
+
+[[tests]]
+path = "module/src/nav/random/corridor.rs"
+function = "cheaper_total_route_can_replace_an_entrance_even_with_a_full_node_pool"
+rung = "unit"
+
+[[tests]]
+path = "module/src/nav/random/corridor.rs"
+function = "disconnected_upper_deck_keeps_the_lower_floor_at_the_requested_xy"
+rung = "unit"
+
+[[tests]]
+path = "module/src/nav/random/corridor.rs"
+function = "only_paths_allowing_steep_ground_can_cross_a_steep_connector"
+rung = "unit"
+
+[[tests]]
+path = "module/src/nav/random/corridor.rs"
+function = "point_path_turns_at_the_inner_corner_and_skips_open_portals"
+rung = "unit"
+
+[[tests]]
+path = "module/src/terrain.rs"
+function = "model_floor_wins_below_terrain_or_on_a_bridge"
+rung = "unit"
+
+[[tests]]
+path = "module/tests/creature_chase_replan.rs"
+function = "a_new_chase_backs_out_of_a_character_from_the_replanned_stop"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/creature_reaction.rs"
+function = "arrival_aggro_turns_a_stationary_creature_only_on_its_movement_update"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/creature_reaction.rs"
+function = "scheduled_retaliation_turns_an_away_facing_defender_and_swings"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/creature_reaction.rs"
+function = "the_creature_hand_runs_from_creation_across_contacts_but_not_from_same_entry_respawn"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/creature_reaction.rs"
+function = "a_resisted_hostile_spell_keeps_initial_threat_without_a_loot_tag"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/creature_reaction.rs"
+function = "an_arriving_character_is_noticed_by_a_creature_whose_leg_draws_it_in_range"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/creature_reaction.rs"
+function = "damage_adds_threat_but_only_nonpassive_creatures_retaliate"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/creature_reaction.rs"
+function = "natural_escape_from_passive_combat_restores_mounting_and_logout"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/creature_reaction.rs"
+function = "retained_passive_threat_retries_attack_start_after_becoming_defensive"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/threat_victim_margin.rs"
+function = "a_taunt_aura_forces_the_creature_onto_its_caster_until_it_fades"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/paladin_judgements.rs"
+function = "judgement_of_justice_ends_the_flee_of_a_fleeing_creature_for_good"
+rung = "durable_module"
+
+[[tests]]
+path = "module/src/creatures/cycle/harness.rs"
+function = "a_ground_wanderer_rests_after_landing_then_takes_short_steps"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/harness.rs"
+function = "a_router_rides_its_committed_leg_and_re_rolls_only_once_it_ends"
+rung = "unit"

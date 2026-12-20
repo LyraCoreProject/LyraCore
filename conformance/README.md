@@ -16,6 +16,9 @@ The first command checks every ledger file and its scenario references. The seco
 Rust evidence declarations. The inventory command reads these same files
 and adds source-presence facts. It never runs the named evidence tests.
 
+The [20 December ledger review](reports/2026-12-20-ledger.md) lists open findings,
+changes awaiting comparison and evidence counts by system.
+
 ## Schema version 1
 
 The fields are the serde structs in `conformance/src/schema.rs`; they refuse unknown fields. Only

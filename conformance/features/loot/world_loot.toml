@@ -17,6 +17,10 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/src/loot/mod.rs", function = "hidden_party_drop_still_counts_toward_ordinary_and_quest_slots", rung = "unit" },
+    { path = "module/tests/random_properties.rs", function = "a_missing_property_pool_leaves_a_plain_lootable_item", rung = "durable_module" },
+    { path = "module/tests/random_properties.rs", function = "a_missing_property_pool_preserves_chest_drops_and_fallback_items", rung = "durable_module" },
+    { path = "module/tests/random_properties.rs", function = "a_plain_creature_drop_keeps_its_slot_before_other_loot", rung = "durable_module" },
     { path = "module/tests/conformance/item_loot.rs", function = "pick_pocket_collects_once_in_stealth_then_leaves_the_body_loot_intact", rung = "durable_module" },
     { path = "module/src/loot/mod.rs", function = "pockets_draw_up_to_half_each_level_in_silver_tenths", rung = "unit" },
     { path = "module/src/spell/cast/resolve.rs", function = "pick_pocket_rolls_for_resist_without_a_damage_effect", rung = "unit" },
@@ -50,9 +54,6 @@ tests = [
     { path = "module/src/loot/item.rs", function = "only_uncommon_through_epic_gear_without_the_prohibition_can_be_disenchanted", rung = "unit" },
     { path = "module/tests/conformance/item_loot.rs", function = "dragons_eye_opens_one_disenchant_window_and_auto_stores_the_shard_on_release", rung = "durable_module" },
     { path = "module/tests/conformance/item_loot.rs", function = "a_chest_with_a_fixed_money_range_shows_that_money", rung = "durable_module" },
-    { path = "module/tests/conditions.rs", function = "a_conditional_drop_is_reserved_for_the_one_party_member_it_holds_for", rung = "durable_module" },
-    { path = "module/tests/conditions.rs", function = "a_conditional_drop_is_shared_when_it_holds_for_every_party_member_and_absent_when_for_none", rung = "durable_module" },
-    { path = "module/tests/conditions.rs", function = "an_ungrouped_drop_under_a_looter_aura_drops_only_while_the_looter_has_the_aura", rung = "durable_module" },
     { path = "module/tests/conditions.rs", function = "a_chest_shows_each_opener_only_the_rows_its_team_condition_allows", rung = "durable_module" },
 ]
 

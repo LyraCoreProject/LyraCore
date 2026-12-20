@@ -10,6 +10,7 @@ scenarios = ["quest_log"]
 prerequisites = []
 known_gaps = []
 tests = [
+    { path = "module/src/quest.rs", function = "quest_slots_preserve_swaps_and_fill_only_free_positions", rung = "unit" },
     { path = "module/tests/conformance/quest_availability.rs", function = "abandoning_replaces_a_different_source_item_with_the_consumed_starter", rung = "durable_module" },
     { path = "module/tests/conformance/quest_availability.rs", function = "a_flying_character_can_move_and_abandon_a_quest", rung = "durable_module" },
     { path = "module/tests/conformance/quest_availability.rs", function = "abandoning_keeps_the_starter_when_it_is_the_source_item", rung = "durable_module" },

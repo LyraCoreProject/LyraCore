@@ -14,6 +14,8 @@ deliberate_deviations = [
 ]
 prerequisites = []
 tests = [
+    { path = "module/tests/conformance/loot_refusals.rs", function = "a_quest_item_its_killer_needs_at_the_kill_stays_on_the_corpse", rung = "durable_module" },
+    { path = "module/tests/conformance/item_loot.rs", function = "a_chest_emptied_for_its_releaser_stays_while_an_earlier_opener_needs_its_quest_item", rung = "durable_module" },
     { path = "module/src/loot/rolls.rs", function = "corpse_turns_follow_join_order_and_keep_the_next_nearby_member", rung = "unit" },
     { path = "module/src/loot/mod.rs", function = "a_transferred_ghost_counts_at_the_original_body_in_its_own_run", rung = "unit" },
     { path = "module/src/skill.rs", function = "armor_proficiencies_use_the_prototype_skill_lines", rung = "unit" },

@@ -15,9 +15,14 @@ scenarios = [
   "gameobject_questgiver",
   "gameobject_spell_focus",
 ]
-deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "crates/lyracore-protocol/src/codec/gameobject.rs", function = "deferred_switches_include_in_use_even_when_both_views_read_the_new_flags", rung = "codec" },
+    { path = "module/src/gameobject.rs", function = "a_spent_fishing_hole_still_respawns_only_in_the_world", rung = "unit" },
+    { path = "module/src/gameobject.rs", function = "only_a_zero_base_leaves_a_depleted_chest_gone", rung = "unit" },
+    { path = "module/src/gameobject/environment.rs", function = "only_charged_traps_with_an_owner_search_for_hostile_units", rung = "unit" },
+    { path = "module/tests/conformance/item_loot.rs", function = "a_later_chest_opener_keeps_the_original_offset_and_a_personal_quest_claim", rung = "durable_module" },
+    { path = "module/src/gameobject.rs", function = "direct_door_use_requires_every_nonzero_key_even_with_a_skill_alternative", rung = "unit" },
   { path = "module/tests/conformance/quest_turn_in.rs", function = "a_cleansed_plant_create_uses_the_replacement_templates_faction_and_scale", rung = "durable_module" },
   { path = "module/tests/aoi/fan_out.rs", function = "a_spawned_chest_is_new_and_a_spawned_elevator_is_known_to_every_viewer", rung = "durable_module" },
   { path = "crates/lyracore-protocol/src/codec/gameobject.rs", function = "transport_create_flags_the_packet_and_ends_its_movement_block_with_path_progress", rung = "codec" },
@@ -64,7 +69,6 @@ tests = [
     { path = "module/src/instance/blackwing_lair.rs", function = "the_orb_requires_a_free_fighting_boss_and_successful_exhaustion_before_possession", rung = "unit" },
     { path = "module/src/gameobject/chest.rs", function = "group_chests_skip_absent_turns_and_leave_master_and_free_loot_alone", rung = "unit" },
     { path = "module/src/spell/send_event.rs", function = "object_events_offer_each_slot_to_named_handlers_before_database_fallback", rung = "unit" },
-    { path = "importer/src/world_import_gameobjects_tests.rs", function = "use_requirements_pack_creatures_and_objects_and_skip_disabled_placements", rung = "unit" },
     { path = "module/tests/world_scripts.rs", function = "a_button_checks_the_required_objects_pose_and_the_guard_life_before_use", rung = "durable_module" },
     { path = "module/src/creatures/silithus_summons.rs", function = "every_wind_stone_choice_stays_in_its_rank_and_uses_the_source_element_order", rung = "unit" },
     { path = "module/src/creatures/silithus_summons.rs", function = "only_dukes_use_fixed_wind_stone_positions", rung = "unit" },
@@ -146,20 +150,14 @@ date = "2026-12-14"
 checked_by = "benilla-re client reverse engineering"
 evidence = "benilla-re 1a97971 (WoW.exe 5875): no send site in tables/opcode_sends.tsv for CMSG_GAMEOBJ_CHAIR_USE_OBSOLETE (https://samwhosung.github.io/benilla-re/op/0xb2.html)."
 
-[[known_gaps]]
-description = "Ordinary, pooled and summoned GameObjects omit template faction on CREATE, including replacement plant 164883 in quest draw 17. Moving transports omit it too."
-path = "crates/lyracore-protocol/src/codec/gameobject.rs"
-symbol = "build_gameobject_create_with_progress"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/GameObject.cpp"
+[[deliberate_deviations]]
+id = "direct_use_requires_unlock"
+result = "A direct click cannot open a skill-only locked door or activate a locked button until the player unlocks it. Both servers check the required item keys on doors."
+reason = "GameObject::PlayerCanUse checks item keys on doors and skips button locks. Requiring the unlock keeps a click from bypassing the skill or key requirement."
+source = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/GameObject.cpp#L2189-L2241"
 
 [[known_gaps]]
-description = "Elevator CREATE omits the pause in GAMEOBJECT_LEVEL, initial startOpen state and transport and no-despawn flags."
-path = "module/src/native/object.rs"
-symbol = "view"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/GameObject.cpp"
-
-[[known_gaps]]
-description = "Duel flag CREATE forces unit scale instead of the template size."
-path = "module/src/native/duel.rs"
-symbol = "flag_create"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/GameObject.cpp"
+description = "Use scripts and spawn conditions need the original database ID. A tagged pool point or its instance copy cannot supply that ID through the ordinary spawn lookup."
+path = "module/src/gameobject.rs"
+symbol = "use_script"
+evidence = "Compare placement_guid with spawn_guid_of and module/src/condition.rs::gameobject_spawn_guid. Both consumers narrow a tagged identifier to u32."

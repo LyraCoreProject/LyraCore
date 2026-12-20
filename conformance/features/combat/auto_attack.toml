@@ -20,6 +20,15 @@ deliberate_deviations = [
 ]
 prerequisites = []
 tests = [
+    { path = "module/src/combat/folds.rs", function = "removing_a_weapon_clears_base_damage_but_disarm_uses_the_default", rung = "unit" },
+    { path = "module/src/combat/swing.rs", function = "blocked_melee_retries_at_the_next_batch_with_a_hundred_ms_floor", rung = "unit" },
+    { path = "module/src/combat/swing.rs", function = "melee_centers_within_one_point_four_yards_ignore_the_facing_arc", rung = "unit" },
+    { path = "module/src/combat/swing_clock.rs", function = "blocked_hands_keep_the_other_hands_deadline_and_ranged_clock", rung = "unit" },
+    { path = "module/src/combat/swing_clock.rs", function = "first_contact_spends_only_the_unelapsed_creation_interval", rung = "unit" },
+    { path = "module/src/combat/swing_clock.rs", function = "spell_reset_uses_each_equipped_hands_delay_and_preserves_auto_shot", rung = "unit" },
+    { path = "module/src/spell/cast/resolve.rs", function = "only_direct_combat_interrupt_spells_restart_melee_at_launch", rung = "unit" },
+    { path = "module/tests/threat_victim_margin.rs", function = "a_dual_wielding_creature_restarts_only_the_off_hand_on_a_threat_switch", rung = "durable_module" },
+    { path = "module/tests/swing_error.rs", function = "a_due_swing_records_out_of_range_and_bad_facing_and_a_landed_swing_clears_it", rung = "durable_module" },
     { path = "module/src/combat/attack_table.rs", function = "weapon_spell_school_crit_survives_the_defense_floor", rung = "unit" },
     { path = "module/src/combat/attack_table.rs", function = "melee_crit_applies_defense_in_percent_before_truncating", rung = "unit" },
     { path = "module/src/combat/attack_table.rs", function = "melee_miss_truncates_after_level_scaling_and_hit_suppression", rung = "unit" },

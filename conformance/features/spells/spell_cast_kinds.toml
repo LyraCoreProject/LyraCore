@@ -2971,7 +2971,7 @@ rung = "durable_module"
 
 [[tests]]
 path = "importer/src/world_import_spellmeta.rs"
-function = "higher_interrupt_talents_share_the_first_rank_mask_without_book_supersession"
+function = "higher_interrupt_talents_share_the_first_ranks_proc_mask_without_book_supersession"
 rung = "unit"
 
 [[tests]]

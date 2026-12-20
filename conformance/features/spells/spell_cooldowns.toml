@@ -11,6 +11,7 @@ deliberate_deviations = []
 prerequisites = []
 known_gaps = []
 tests = [
+    { path = "module/tests/cast_global_cooldown.rs", function = "cancelling_a_timed_cast_releases_its_global_cooldown", rung = "durable_module" },
     # GitHub run 49524061464 verified shared category ownership on 4125715ce.
     { path = "module/tests/conformance/cast_rules.rs", function = "releasing_a_held_spell_announces_the_original_category_owner_first", rung = "durable_module" },
     { path = "module/src/spell/cast/cooldown.rs", function = "competing_event_holds_activate_the_original_category_owner", rung = "unit" },

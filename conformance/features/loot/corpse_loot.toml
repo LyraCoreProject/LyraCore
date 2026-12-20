@@ -10,6 +10,7 @@ scenarios = ["corpse_loot", "loot_dig_rat"]
 deliberate_deviations = []
 prerequisites = ["Creature loot rows and item templates are imported."]
 tests = [
+    { path = "module/tests/aoi/fan_out.rs", function = "the_loot_tag_party_sees_the_tap_and_the_victim_gets_no_attack_start", rung = "durable_module" },
     { path = "module/src/professions.rs", function = "skinning_rolls_only_on_completion_below_cap_and_ties_succeed", rung = "unit" },
     # GitHub run 49514747691 passed.
     { path = "module/tests/conformance/loot_refusals.rs", function = "skinning_cast_opens_collectible_private_loot_on_an_empty_corpse", rung = "durable_module" },
