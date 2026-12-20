@@ -1293,44 +1293,24 @@ fn pet_target_allowed(
     }) || attackable()
 }
 
-/// Where `target` stands, when the pet does not face it.
-fn turn_point(
-    ctx: &ReducerContext,
-    pet: &WorldEntity,
-    target: &WorldEntity,
-    by_button: bool,
-) -> Option<(f32, f32)> {
-    let (at, target_at) = (
-        crate::world::position(ctx, pet),
-        crate::world::position(ctx, target),
-    );
-    let delta = (target_at.x - at.x, target_at.y - at.y);
-    let facing = if by_button {
-        crate::spell::cast::resolve::creature_faces_target(at.orientation, delta.0, delta.1)
-    } else {
-        // PetAI.cpp:320 calls HasInArc directly even at point-blank range.
-        crate::geometry::in_arc(at.orientation, delta, std::f32::consts::PI)
-    };
-    (!facing).then_some((target_at.x, target_at.y))
-}
-
-/// Turns the pet toward `target` when it is not facing it; returns the pet as it now stands.
-fn face(
+/// The action button uses SetFacingTo, which replaces movement with a
+/// facing spline. Autocast below uses SetInFront and keeps moving.
+fn face_for_button(
     ctx: &ReducerContext,
     mut pet: WorldEntity,
     target: &WorldEntity,
-    by_button: bool,
 ) -> WorldEntity {
     if target.guid == pet.guid || crate::spell::is_action_blocked(ctx, pet.guid) {
         return pet;
     }
-    match turn_point(ctx, &pet, target, by_button) {
-        Some(point) => {
-            super::leg::stop_facing(ctx, &mut pet, point);
-            pet.update(ctx)
-        }
-        None => pet,
+    let at = crate::world::position(ctx, &pet);
+    let to = crate::world::position(ctx, target);
+    if !crate::spell::cast::resolve::creature_faces_target(at.orientation, to.x - at.x, to.y - at.y)
+    {
+        super::leg::stop_facing(ctx, &mut pet, (to.x, to.y));
+        return pet.update(ctx);
     }
+    pet
 }
 
 /// A commanded pet cast: vmangos's pet handler checks, then the cast path with the pet as caster.
@@ -1466,7 +1446,7 @@ pub(crate) fn cast_by_command(
                 && (hdr.custom_flags & FACE_TARGET != 0
                     || hdr.admission_flags & COMBAT_RANGE != 0) =>
         {
-            face(ctx, pet, unit, true)
+            face_for_button(ctx, pet, unit)
         }
         _ => pet,
     };
@@ -1947,14 +1927,34 @@ pub(crate) fn start_autocast(
 ) -> Option<u64> {
     let entities = ctx.db.game_world_entity();
     let pet = entities.guid().find(pet_guid)?;
-    let pet = match entities.guid().find(target_guid) {
-        Some(target) => face(ctx, pet, &target, false),
-        None => pet,
-    };
+    // PetAI.cpp:320–327 uses HasInArc even at point-blank range.
+    if target_guid != pet_guid && !crate::spell::is_action_blocked(ctx, pet_guid) {
+        let target = entities.guid().find(target_guid)?;
+        let at = crate::world::position(ctx, &pet);
+        let to = crate::world::position(ctx, &target);
+        let delta = (to.x - at.x, to.y - at.y);
+        if !crate::geometry::in_arc(at.orientation, delta, std::f32::consts::PI) {
+            let angle = delta.1.atan2(delta.0).rem_euclid(std::f32::consts::TAU);
+            return crate::world::Position::with_cast_turn(ctx, pet, angle, |pet| {
+                crate::native::pet::turned_for_autocast(ctx, &pet, &target);
+                prepare_autocast(ctx, &pet, spell_id, target_guid)
+            });
+        }
+    }
+    prepare_autocast(ctx, &pet, spell_id, target_guid)
+}
+
+fn prepare_autocast(
+    ctx: &ReducerContext,
+    pet: &WorldEntity,
+    spell_id: u32,
+    target_guid: u64,
+) -> Option<u64> {
+    let pet_guid = pet.guid;
     // PetAI.cpp:326–340. Learning and the owner's reaction precede prepare.
     // Self buffs still cause a reaction but never roll the special attack sound.
-    if super::pet_power::is_character_pet(&pet) {
-        super::pet_training::pet_cast(ctx, &pet, spell_id);
+    if super::pet_power::is_character_pet(pet) {
+        super::pet_training::pet_cast(ctx, pet, spell_id);
         let talk =
             target_guid != pet.guid && super::live_pet_kind(ctx, pet.guid) == PetKind::Summoned;
         crate::native::pet::spell_started(ctx, pet.owner_guid, pet.guid, talk);
