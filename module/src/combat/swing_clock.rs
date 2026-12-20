@@ -2,7 +2,7 @@ use spacetimedb::{table, ReducerContext, Table};
 
 use crate::{game_melee_attack, game_world_entity, MeleeAttack, WorldEntity};
 
-/// A Character's Swing Clock, or a creature's spell reset before it takes a victim.
+/// A Character's Swing Clock, or a creature's unfinished timer between attacks.
 /// Each hand holds the Realm Clock ms it last swung or restarted, 0 for never, and the interval it
 /// then began, 0 for the current one.
 #[table(accessor = game_swing_clock)]
@@ -286,13 +286,25 @@ pub(super) fn parry_haste(ctx: &ReducerContext, defender: &WorldEntity) {
     }
 }
 
-/// Keeps a Character's hand stamps when its attack ends or gives way to another target, or to
-/// Auto Shot and back, as vmangos keeps the attack timers on the unit.
+/// Unit::AttackStop leaves unfinished hand timers on the unit.
 pub(crate) fn park(ctx: &ReducerContext, attack: &MeleeAttack) {
+    let realm_ms = crate::time::now_ms(ctx);
     if !is_character(attack.attacker_guid) {
+        // Only the main hand carries across a fresh Unit::Attack. No
+        // clock row for a dead, removed or already-ready creature.
+        let stamp = attack.swing_stamp();
+        let last = realm_stamp(realm_ms, stamp.last_ms);
+        if attack.ranged_spell_id == 0
+            && last != 0
+            && realm_ms - last < u64::from(stamp.interval_ms)
+            && crate::pass::unit(ctx, attack.attacker_guid).is_some_and(|u| !u.dead)
+        {
+            write(ctx, attack.attacker_guid, |clock| {
+                clock.carry(Hand::Main, last, stamp.interval_ms)
+            });
+        }
         return;
     }
-    let realm_ms = crate::time::now_ms(ctx);
     let stamps = if attack.ranged_spell_id != 0 {
         [(Hand::Ranged, attack.swing_stamp())].to_vec()
     } else {
@@ -356,27 +368,66 @@ pub(crate) fn reset_after_cast(ctx: &ReducerContext, guid: u64) {
     MeleeAttack::wake(ctx, guid);
 }
 
-// Consume a pre-combat reset once, keeping the creature swing pass free of clock lookups.
+// Creature::UpdateEntry and Pet::InitStatsForLevel call SetAttackTime,
+// which starts the hand timer at creation. Recover it lazily so idle
+// populations need neither a clock row nor a countdown pass.
+fn initial_main(
+    entered_ms: u64,
+    delay: u32,
+    now: u64,
+    same_entry_respawn: impl FnOnce() -> bool,
+) -> Option<HandStamp> {
+    if entered_ms == 0 || now.checked_sub(entered_ms)? >= u64::from(delay) || same_entry_respawn() {
+        return None;
+    }
+    Some(HandStamp {
+        last_ms: (entered_ms as u32).max(1),
+        interval_ms: delay,
+    })
+}
+
 pub(super) fn take_creature_reset(ctx: &ReducerContext, attack: &mut MeleeAttack) {
+    let guid = attack.attacker_guid;
     let clocks = ctx.db.game_swing_clock();
-    let Some(clock) = clocks.character_guid().find(attack.attacker_guid) else {
+    let now = crate::time::now_ms(ctx);
+    let carried = clocks.character_guid().find(guid);
+    if carried.is_some() {
+        clocks.character_guid().delete(guid);
+    }
+    let Some(unit) = crate::pass::unit(ctx, guid) else {
         return;
     };
-    clocks.character_guid().delete(attack.attacker_guid);
-    let now = crate::time::now_ms(ctx);
-    for hand in [Hand::Main, Hand::Off] {
-        let (ms, interval_ms) = clock.carried(hand, now);
+    if let Some(clock) = carried {
+        // A later cast, swing or parry replaces the initial deadline,
+        // even if the replacement timer has already expired.
+        let (ms, interval_ms) = clock.carried(Hand::Main, now);
         if ms != 0 && now - ms < u64::from(interval_ms) {
-            let stamp = HandStamp {
+            attack.stamp_swing(HandStamp {
                 last_ms: (ms as u32).max(1),
                 interval_ms,
-            };
-            if hand == Hand::Main {
-                attack.stamp_swing(stamp);
-            } else {
-                attack.stamp_offhand(stamp);
-            }
+            });
         }
+    } else if attack.last_swing_ms == 0 {
+        let entered = unit.world_entry_micros.max(0) as u64 / 1000;
+        if let Some(stamp) = initial_main(entered, unit.base_attack_time_ms, now, || {
+            // Creature::Update reloads equipment, not UpdateEntry, on
+            // same-template respawn. A different entry has its own GUID.
+            use crate::game_creature_spawn;
+            ctx.db
+                .game_creature_spawn()
+                .guid()
+                .find(guid)
+                .is_some_and(|s| s.life_seq > 1)
+        }) {
+            attack.stamp_swing(stamp);
+        }
+    }
+    // Unit::Attack restarts only the equipped off hand.
+    if let Some((_, _, delay)) = super::swing::usable_offhand(ctx, &unit) {
+        attack.stamp_offhand(HandStamp {
+            last_ms: (now as u32).max(1),
+            interval_ms: super::folds::melee_swing_interval(ctx, guid, delay),
+        });
     }
 }
 
@@ -466,6 +517,21 @@ pub(super) fn is_character(guid: u64) -> bool {
 #[cfg(test)]
 mod tests {
     use super::{parried_hand, parried_wait, realm_stamp, Hand, HandStamp, SwingClock};
+
+    #[test]
+    fn first_contact_spends_only_the_unelapsed_creation_interval() {
+        let clock = SwingClock::none(1);
+        for age in [0, 1000, 1408, 1999, 2000, 9000] {
+            let now = 5000 + age;
+            let stamp = super::initial_main(5000, 2000, now, || false).unwrap_or_default();
+            assert_eq!(
+                clock.wait_ms(Hand::Main, stamp, || 2000, now),
+                2000u32.saturating_sub(age as u32)
+            );
+        }
+        assert!(super::initial_main(5000, 2000, 5001, || true).is_none());
+        assert!(super::initial_main(5000, 2000, 4999, || false).is_none());
+    }
 
     #[test]
     fn spell_reset_uses_each_equipped_hands_delay_and_preserves_auto_shot() {

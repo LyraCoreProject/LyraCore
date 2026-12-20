@@ -93,6 +93,10 @@ fn scheduled_retaliation_turns_an_away_facing_defender_and_swings() {
     // scheduled, unlike the frozen movement fixtures in swing_clock.
     shard.assert_sql("UPDATE game_world_entity SET orientation = 0 WHERE guid = 1");
     let wolf = creature(&shard, 1);
+    // This check needs an already-ready hand, independent of the turn.
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET world_entry_micros = 1799999997000000 WHERE guid = {wolf}"
+    ));
     shard.assert_call(
         "debug_stage_virtual_spell_impact",
         &["1", &wolf, "10", "50000"],
@@ -105,11 +109,85 @@ fn scheduled_retaliation_turns_an_away_facing_defender_and_swings() {
         (number::<f32>(&position[0], "orientation").abs() - std::f32::consts::PI).abs() < 0.001
     );
     let attack = shard.query_rows(&format!(
-        "SELECT target_guid, swing_interval_ms FROM game_melee_attack WHERE attacker_guid = {wolf}"
+        "SELECT target_guid, last_swing_ms, swing_interval_ms FROM game_melee_attack WHERE attacker_guid = {wolf}"
     ));
     assert_eq!(attack[0]["target_guid"], "1");
+    let elapsed =
+        number::<u32>(&attack[0], "last_swing_ms").wrapping_sub(1_800_000_000_000u64 as u32);
+    assert!((1..=1500).contains(&elapsed));
     // A blocked hand stamps only a retry (at most one 400 ms batch).
     assert_eq!(attack[0]["swing_interval_ms"], "2000");
+}
+
+// Creature::UpdateEntry starts the hand at creation. AttackStop does
+// not rewind it, and a same-entry respawn skips UpdateEntry.
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn the_creature_hand_runs_from_creation_across_contacts_but_not_from_same_entry_respawn() {
+    let shard = stage("creature-initial-hand");
+    shard.assert_sql("UPDATE game_world_entity SET orientation = 0 WHERE guid = 1");
+    let wolf = creature(&shard, 1);
+    let hit = || {
+        shard.assert_call(
+            "debug_stage_virtual_spell_impact",
+            &["1", &wolf, "10", "50000"],
+        )
+    };
+    let advance = |ticks: u32| shard.assert_call("debug_advance_roll_batch", &[&ticks.to_string()]);
+    let attack = || {
+        shard.query_rows(&format!("SELECT last_swing_ms, swing_interval_ms FROM game_melee_attack WHERE attacker_guid = {wolf}"))
+    };
+    let stamp = || {
+        let rows = attack();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0]["swing_interval_ms"], "2000");
+        number::<u32>(&rows[0], "last_swing_ms").wrapping_sub(1_800_000_000_000u64 as u32)
+    };
+    advance(5);
+    hit();
+    advance(25);
+    assert_eq!(
+        stamp(),
+        0,
+        "a newly created defender still waits at 1500 ms"
+    );
+    advance(15);
+    let first = stamp();
+    assert!((2000..=2250).contains(&first), "first swing at {first}");
+
+    shard.assert_call("debug_logout_character", &["1"]);
+    assert!(attack().is_empty());
+    shard.assert_call("debug_spawn_player_entity", &["1"]);
+    shard.assert_sql("UPDATE game_world_entity SET godmode = true WHERE guid = 1");
+    hit();
+    advance(10);
+    assert_eq!(
+        stamp(),
+        first,
+        "the next contact keeps the remaining interval"
+    );
+    advance(36);
+    assert!((first + 2000..=first + 2250).contains(&stamp()));
+
+    // The corpse outlasts the old hand. Hit inside the first two seconds
+    // of its second life to distinguish respawn from a fresh creation.
+    shard.assert_sql(&format!(
+        "UPDATE game_creature_spawn SET respawn_secs = 3 WHERE guid = {wolf}"
+    ));
+    shard.assert_call("debug_kill_creature", &["1", &wolf]);
+    advance(80);
+    assert_eq!(
+        shard.query_rows(&format!(
+            "SELECT life_seq FROM game_creature_spawn WHERE guid = {wolf}"
+        ))[0]["life_seq"],
+        "2"
+    );
+    hit();
+    advance(16);
+    assert!(
+        (8550..=9350).contains(&stamp()),
+        "same entry skips the creation reset"
+    );
 }
 
 #[test]
