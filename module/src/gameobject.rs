@@ -3836,14 +3836,16 @@ pub(crate) fn request_use_gameobject(
     ctx: &ReducerContext,
     caster_guid: u64,
     go_guid: u64,
-) -> Result<bool, crate::actor::ActionRefusal> {
+) -> Result<(), crate::actor::ActionRefusal> {
     // Delete queues removal until the next map update, but the client
     // may no longer use the object during that interval.
     if script::removing(ctx, go_guid) {
-        return Ok(false);
+        return Ok(());
     }
     let (go, tmpl) = usable_go(ctx, caster_guid, go_guid)?;
-    use_resolved_gameobject(ctx, caster_guid, go, tmpl, UseSource::Request).map_err(Into::into)
+    use_resolved_gameobject(ctx, caster_guid, go, tmpl, UseSource::Request)
+        .map(drop)
+        .map_err(Into::into)
 }
 
 pub(crate) fn apply_use_gameobject(
