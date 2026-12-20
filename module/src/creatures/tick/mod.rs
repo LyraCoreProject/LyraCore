@@ -610,14 +610,17 @@ fn living_mover(ctx: &ReducerContext, guid: u64, scope: &TickScope) -> Option<Wo
 // A delayed script can open a flee window on a healthy creature with no EventAI rule.
 // Eligibility is checked when the window opens.
 pub(crate) fn creature_is_routing(ctx: &ReducerContext, c: &WorldEntity) -> bool {
-    let now_ms = crate::time::now_ms_u32(ctx);
     ctx.db
         .game_melee_attack()
         .attacker_guid()
         .find(c.guid)
-        .is_some_and(|row| rout_window_open(now_ms, row.rout_ends_ms))
-        && !crate::spell::is_self_movement_suppressed(ctx, c.guid)
-        && !crate::spell::prevents_fleeing(ctx, c.guid)
+        .is_some_and(|row| attack_is_routing(ctx, &row))
+}
+
+pub(crate) fn attack_is_routing(ctx: &ReducerContext, row: &crate::MeleeAttack) -> bool {
+    rout_window_open(crate::time::now_ms_u32(ctx), row.rout_ends_ms)
+        && !crate::spell::is_self_movement_suppressed(ctx, row.attacker_guid)
+        && !crate::spell::prevents_fleeing(ctx, row.attacker_guid)
 }
 
 /// vmangos `Aura::HandlePreventFleeing`: a flee in progress ends for good when the Aura lands.

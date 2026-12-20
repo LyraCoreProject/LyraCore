@@ -5,10 +5,16 @@ use lyracore_shared::spatial::{covering_cell_box, grid_cell_id};
 
 const OBJECT_RADIUS: f32 = 0.388_888_9;
 
-// Wild summons carry no creator. The player entering the light is the caster
-// of both the blessing and the quest credit spell.
-fn environmental(entry: u32, summoned: bool) -> bool {
-    !summoned || matches!(entry, 180876 | 180877)
+// GameObject::Update chooses the hostile-unit search only for charged
+// traps with a unit owner in this map. A summon can be ownerless too.
+fn environmental(has_owner: bool, charges: u32) -> bool {
+    !has_owner || charges == 0
+}
+
+// Sapphiron and Dire Maul have dedicated searches. The repaired guard
+// trap is a player-owned summon, so both search paths must defer to them.
+fn dedicated(map: u32, entry: u32) -> bool {
+    matches!((map, entry), (533, 181356) | (429, 179512))
 }
 
 fn in_range(delta: [f32; 3], radius: i32, padding: f32) -> bool {
@@ -409,7 +415,7 @@ fn owned_traps(ctx: &ReducerContext, now_secs: u64, visited: &mut HashSet<u64>) 
             .game_gameobject()
             .guid()
             .find(row.guid)
-            .filter(|o| !o.despawned)
+            .filter(|o| !o.despawned && !dedicated(o.map_id, o.template_entry))
         else {
             continue;
         };
@@ -538,13 +544,8 @@ fn search(
         });
     let far = wide::candidates(ctx, player, at.x, at.y, padding);
     for (object, nearby) in near.map(|go| (go, true)).chain(far.map(|go| (go, false))) {
-        // Sapphiron and the Dire Maul guard trap have dedicated searches.
         if object.despawned
-            || matches!(
-                (object.map_id, object.template_entry),
-                (533, 181356) | (429, 179512)
-            )
-            || !environmental(object.template_entry, script::is_summon(object.guid))
+            || dedicated(object.map_id, object.template_entry)
             || banded_local_id(HUNTER_TRAP_BAND, object.guid).is_some()
             || visited.contains(&object.guid)
         {
@@ -564,16 +565,20 @@ fn search(
         if !within_radius(delta, radius, padding) || !ready(ctx, object.guid, now_secs) {
             continue;
         }
-        if probing {
-            return true;
-        }
-        // PlayerSearcher selects a player before AI::OnUse can veto the cast.
-        visited.insert(object.guid);
         let creator = script::creator(ctx, object.guid);
         let owner = (creator != 0)
             .then(|| ctx.db.game_world_entity().guid().find(creator))
             .flatten()
             .filter(|u| crate::helpers::in_same_partition(u, object.map_id, object.instance_id));
+        // Fast movement probes run independently of the owned-trap pass.
+        if !environmental(owner.is_some(), data.charges) {
+            continue;
+        }
+        if probing {
+            return true;
+        }
+        // PlayerSearcher selects a player before AI::OnUse can veto the cast.
+        visited.insert(object.guid);
         activate(ctx, object, &data, owner.as_ref(), player);
         // A teleport or lethal spell invalidates the original search position.
         if crate::native::is_world_porting(ctx, guid)
@@ -620,11 +625,14 @@ mod tests {
         assert_eq!(mine_veto("", || unreachable!()), None);
     }
     #[test]
-    fn moonlight_traps_use_player_proximity_while_other_script_summons_stay_excluded() {
-        assert!(environmental(180876, true));
-        assert!(environmental(180877, true));
-        assert!(!environmental(36727, true));
-        assert!(environmental(36727, false));
+    fn only_charged_traps_with_an_owner_search_for_hostile_units() {
+        assert!(environmental(false, 1));
+        assert!(environmental(false, 0));
+        assert!(environmental(true, 0));
+        assert!(!environmental(true, 1));
+        assert!(dedicated(429, 179512));
+        assert!(dedicated(533, 181356));
+        assert!(!dedicated(249, 176511));
     }
 
     #[test]
