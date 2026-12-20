@@ -130,7 +130,7 @@ fn activate(
     }) {
         return;
     }
-    start_trap_cooldown(ctx, &object, trap_cooldown_secs(trap.cooldown_secs));
+    start_use_cooldown(ctx, &object, trap_cooldown_secs(trap.cooldown_secs));
     if object.map_id == 249 && object.template_entry == 176511 && trap.spell_id == 17647 {
         crate::spell::cast::object::hatch(ctx, &object, target.guid);
     } else if casting::trap(ctx, target, &object, trap.spell_id) {

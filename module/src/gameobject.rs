@@ -2014,7 +2014,13 @@ fn clear_activation(ctx: &ReducerContext, object: &mut GameObject, kind: u8) {
                 object.state = switched_state(object.state);
             }
         }
-        go_type::GOOBER => object.state = 0,
+        go_type::GOOBER => {
+            object.state = 0;
+            ctx.db
+                .game_gameobject_trap_cooldown()
+                .go_guid()
+                .delete(object.guid);
+        }
         _ => {}
     }
 }
@@ -2125,6 +2131,16 @@ pub(crate) fn respawn_timer_elapsed(ctx: &ReducerContext, go_guid: u64) {
     {
         chest::elapsed(ctx, object, template);
         return;
+    }
+    // GameObject::Update (GO_READY) wakes a linked trap on spawn timer
+    // expiry, not on a door's auto-close or a chest's restock.
+    if template.as_ref().is_some_and(|t| {
+        matches!(
+            t.type_id,
+            go_type::BUTTON | go_type::CHEST | SPELL_FOCUS | go_type::GOOBER
+        )
+    }) {
+        respawn_linked_trap(ctx, &object);
     }
     if summoned_only(ctx, &object) {
         if !loot_window_open(ctx, go_guid) {
@@ -3703,27 +3719,71 @@ fn use_resolved_gameobject(
                     "go_resonite_cask" => named_use::resonite_cask(ctx, &go)?,
                     _ => {}
                 }
+            }
+            // GameObjectInfo::GetCooldown uses goober.data6. A refused
+            // quest still consumes this timer. Activation replaces it below.
+            let cooldown = ctx
+                .db
+                .game_gameobject_query()
+                .entry()
+                .find(tmpl.entry)
+                .and_then(|q| q.data.get(6).copied())
+                .unwrap_or(0) as u32;
+            if cooldown != 0 {
+                if use_cooling_down(ctx, go.guid) {
+                    return Ok(false);
+                }
+                start_use_cooldown(ctx, &go, cooldown);
+            }
+            if player {
                 if settings.as_ref().is_some_and(|start| start.page_id != 0) {
                     crate::native::object::page_text(ctx, caster_guid, go.guid);
                 } else {
                     crate::native::gossip::open_object(ctx, &user, &go, tmpl.type_id)?;
                 }
-                if let Some(start) = settings.as_ref() {
-                    if start.quest_id != 0
-                        && !crate::quest::quest_is_incomplete(ctx, caster_guid, start.quest_id)
-                    {
-                        return Ok(false);
+                // A synchronous event can change the quest before credit.
+                use crate::quest::game_quest_template;
+                let quest = settings.as_ref().map(|start| start.quest_id).filter(|&id| {
+                    id != 0 && ctx.db.game_quest_template().entry().find(id).is_some()
+                });
+                let eligible = || {
+                    quest.is_none_or(|id| crate::quest::quest_is_incomplete(ctx, caster_guid, id))
+                };
+                if !eligible() {
+                    return Ok(false);
+                }
+                match settings.as_ref().map_or(0, |start| start.event_id) {
+                    0 => {
+                        if let Some((table, id)) = script {
+                            crate::creatures::start_script(ctx, table, id, caster_guid, go.guid);
+                        }
                     }
-                    if start.event_id == 747 {
-                        crate::creatures::regional_ai::endurance(ctx, &go, caster_guid)?;
-                    } else if start.event_id != 0 {
-                        script = Some((ScriptTable::Event, start.event_id));
-                    }
+                    747 => crate::creatures::regional_ai::endurance(ctx, &go, caster_guid)?,
+                    event => crate::spell::send_event::dispatch(ctx, &user, event, go.guid),
+                }
+                if !eligible() {
+                    return Ok(false);
                 }
                 crate::quest::on_gameobject_cast(ctx, caster_guid, &go, 0);
-            } else {
-                // Creature users skip the player script and quest credit.
-                script = None;
+            }
+            // Creature users skip player events and credit but still trigger the trap.
+            script = None;
+            if linked_trap != 0 {
+                trigger_linked_trap(ctx, &user, linked_trap, origin);
+            }
+            // The event or trap may have replaced or removed this placement.
+            let Some(current) = ctx
+                .db
+                .game_gameobject()
+                .guid()
+                .find(go.guid)
+                .filter(|row| !row.despawned && row.template_entry == go.template_entry)
+            else {
+                return Ok(false);
+            };
+            go = current;
+            if cooldown != 0 {
+                start_use_cooldown(ctx, &go, tmpl.data0 >> 16);
             }
             use_spell = settings.as_ref().map_or(0, |s| s.goober_spell);
             if tmpl.data1 & go_activation::CUSTOM_ANIM != 0 {
@@ -3889,7 +3949,7 @@ fn use_resolved_gameobject(
         }
         None => {}
     }
-    if linked_trap != 0 {
+    if linked_trap != 0 && tmpl.type_id != go_type::GOOBER {
         trigger_linked_trap(ctx, &user, linked_trap, origin);
     }
     if use_spell != 0 || spent {
@@ -3911,6 +3971,14 @@ fn use_resolved_gameobject(
 /// when it is hidden. A spent trap does not redirect its link to a more distant one.
 pub(crate) fn nearest_object(
     objects: impl Iterator<Item = GameObject>,
+    center: [f32; 3],
+    radius: f32,
+) -> Option<GameObject> {
+    nearest_placement(objects, center, radius).filter(|object| !object.despawned)
+}
+
+fn nearest_placement(
+    objects: impl Iterator<Item = GameObject>,
     [x, y, z]: [f32; 3],
     radius: f32,
 ) -> Option<GameObject> {
@@ -3924,7 +3992,45 @@ pub(crate) fn nearest_object(
         })
         .min_by(|(a, left), (b, right)| a.total_cmp(b).then_with(|| left.guid.cmp(&right.guid)))
         .map(|(_, object)| object)
-        .filter(|object| !object.despawned)
+}
+
+// RespawnLinkedGameObject uses a fixed search radius, unlike the spell
+// range used to trigger the trap. Select the neighbour before testing state.
+fn respawn_linked_trap(ctx: &ReducerContext, parent: &GameObject) {
+    let Some(entry) = ctx
+        .db
+        .game_gameobject_script_start()
+        .entry()
+        .find(parent.template_entry)
+        .map(|settings| settings.linked_trap)
+        .filter(|&entry| entry != 0)
+    else {
+        return;
+    };
+    if ctx
+        .db
+        .game_gameobject_template()
+        .entry()
+        .find(entry)
+        .is_none_or(|template| template.type_id != go_type::TRAP)
+    {
+        return;
+    }
+    let candidates = ctx.db.game_gameobject().by_template_scope().filter((
+        entry,
+        parent.map_id,
+        parent.instance_id,
+    ));
+    let Some(mut trap) = nearest_placement(candidates, [parent.x, parent.y, parent.z], 0.5) else {
+        return;
+    };
+    // Respawn only advances an outstanding timer on a default spawn.
+    // Let the normal deadline pass enforce event visibility and reset uses.
+    let now = now_micros(ctx);
+    if trap.despawned && trap.respawn_at_micros > now && !summoned_only(ctx, &trap) {
+        trap.respawn_at_micros = now;
+        trap.update(ctx);
+    }
 }
 
 fn trigger_linked_trap(
@@ -4052,10 +4158,10 @@ fn trigger_trap(
     }
     // GameObject::Use applies only explicit cooldowns, before attempting the cast.
     if let Some(trap) = trap.filter(|t| t.cooldown_secs != 0) {
-        if trap_cooling_down(ctx, object.guid) {
+        if use_cooling_down(ctx, object.guid) {
             return;
         }
-        start_trap_cooldown(ctx, &object, trap.cooldown_secs);
+        start_use_cooldown(ctx, &object, trap.cooldown_secs);
     }
     let deactivated = spell.is_some_and(|spell| casting::trap(ctx, user, &object, spell.spell_id));
     if template.data1 & go_activation::CUSTOM_ANIM != 0 {
@@ -4288,15 +4394,20 @@ pub(crate) fn activate_from_relay(
     Ok(())
 }
 
-fn trap_cooling_down(ctx: &ReducerContext, go_guid: u64) -> bool {
+fn use_cooling_down(ctx: &ReducerContext, go_guid: u64) -> bool {
     ctx.db
         .game_gameobject_trap_cooldown()
         .go_guid()
         .find(go_guid)
-        .is_some_and(|cooldown| cooldown.ready_at > crate::time::now(ctx))
+        // Direct Use permits the deadline second. Proximity detection
+        // waits until the following second (GameObject.cpp:467,1424).
+        .is_some_and(|cooldown| {
+            cooldown.ready_at.to_micros_since_unix_epoch() / 1_000_000
+                > crate::time::now(ctx).to_micros_since_unix_epoch() / 1_000_000
+        })
 }
 
-fn start_trap_cooldown(ctx: &ReducerContext, object: &GameObject, cooldown_secs: u32) {
+fn start_use_cooldown(ctx: &ReducerContext, object: &GameObject, cooldown_secs: u32) {
     let go_guid = object.guid;
     let ready_at = crate::time::now(ctx)
         .checked_add(TimeDuration::from_micros(
