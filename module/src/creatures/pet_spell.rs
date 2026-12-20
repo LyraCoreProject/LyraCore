@@ -1667,15 +1667,21 @@ fn can_autocast(
     if heals && target.health >= target.max_health {
         return false;
     }
-    reaches(ctx, pet, spell, target)
-        && crate::spell::check_cast_start_gates(
-            ctx,
-            pet,
-            spell,
-            target.guid,
-            CreatureSpellCasterAdmission::Living,
-        )
-        .is_ok()
+    if !reaches(ctx, pet, spell, target) {
+        return false;
+    }
+    // Spell::CanAutoCast accepts UNIT_NOT_INFRONT. Only the chosen spell
+    // turns the pet, then prepare checks the whole cast again.
+    match crate::spell::check_cast_start_gates(
+        ctx,
+        pet,
+        spell,
+        target.guid,
+        CreatureSpellCasterAdmission::Living,
+    ) {
+        Ok(()) => true,
+        Err(refusal) => refusal.reason == CastRefusalReason::NotInFront,
+    }
 }
 
 const ALLY_REFRESH_MICROS: u64 = 10_000_000;
@@ -1912,11 +1918,16 @@ pub(crate) fn start_autocast(
         Some(target) => face(ctx, pet, &target),
         None => pet,
     };
+    // PetAI.cpp:326–340. Learning and the owner's reaction precede prepare.
+    // Self buffs still cause a reaction but never roll the special attack sound.
+    if super::pet_power::is_character_pet(&pet) {
+        super::pet_training::pet_cast(ctx, &pet, spell_id);
+        let talk =
+            target_guid != pet.guid && super::live_pet_kind(ctx, pet.guid) == PetKind::Summoned;
+        crate::native::pet::spell_started(ctx, pet.owner_guid, pet.guid, talk);
+    }
     let cast = CastRequest::new(pet.guid, spell_id, pet.level as u8, target_guid);
     let started = crate::spell::begin_cast(ctx, &cast, CreatureSpellCasterAdmission::Living);
-    if started.is_ok() {
-        super::pet_training::pet_cast(ctx, &pet, spell_id);
-    }
     match started {
         Ok(crate::spell::CastStart::Started(cast)) => u64::try_from(cast.due_micros).ok(),
         Ok(_) => Some(crate::time::now_micros(ctx)),
