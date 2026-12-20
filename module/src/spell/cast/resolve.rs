@@ -6808,7 +6808,7 @@ pub(crate) fn begin_loaded_cast(
         cast_ms,
         crate::time::now(ctx),
     ));
-    start_global_cooldown(ctx, &caster, hdr, request.clock(ctx));
+    super::cooldown::start_cast_global(ctx, &caster, hdr, request.clock(ctx), cast.scheduled_id);
     announce_start(ctx, request, hdr, cast_ms);
     Ok(CastStart::Started(CastHandle::from_row(ctx, cast)))
 }

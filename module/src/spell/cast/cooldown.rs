@@ -40,6 +40,16 @@ pub(crate) fn start_global_cooldown(
     spell: &Spell,
     now: Timestamp,
 ) {
+    start_cast_global(ctx, caster, spell, now, 0);
+}
+
+pub(super) fn start_cast_global(
+    ctx: &ReducerContext,
+    caster: &WorldEntity,
+    spell: &Spell,
+    now: Timestamp,
+    pending_cast_id: u64,
+) {
     if spell.gcd_ms == 0 && spell.gcd_category == 0 {
         return;
     }
@@ -56,7 +66,14 @@ pub(crate) fn start_global_cooldown(
         ms = global_duration(spell, ms, haste);
     }
     if ms != 0 {
-        record_global(ctx, caster.guid, spell.gcd_category, now, ms, 0);
+        record_global(
+            ctx,
+            caster.guid,
+            spell.gcd_category,
+            now,
+            ms,
+            GlobalSource::Cast(pending_cast_id),
+        );
     }
 }
 
@@ -73,7 +90,7 @@ pub(super) fn start_queued_global(
             spell.gcd_category,
             now,
             spell.gcd_ms,
-            spell.spell_id,
+            GlobalSource::Queued(spell.spell_id),
         );
     }
 }
@@ -83,14 +100,23 @@ fn deadline(now: Timestamp, ms: u32) -> Timestamp {
         .unwrap_or(now)
 }
 
+enum GlobalSource {
+    Cast(u64),
+    Queued(u32),
+}
+
 fn record_global(
     ctx: &ReducerContext,
     caster_guid: u64,
     category: u32,
     now: Timestamp,
     ms: u32,
-    queued_melee_spell: u32,
+    source: GlobalSource,
 ) {
+    let (pending_cast_id, queued_melee_spell) = match source {
+        GlobalSource::Cast(id) => (id, 0),
+        GlobalSource::Queued(spell) => (0, spell),
+    };
     let cooldowns = ctx.db.game_global_cooldown();
     let ready_at = deadline(now, ms);
     match cooldowns
@@ -103,6 +129,7 @@ fn record_global(
             cooldowns.id().update(GlobalCooldown {
                 ready_at,
                 queued_melee_spell,
+                pending_cast_id,
                 ..row
             });
         }
@@ -113,6 +140,7 @@ fn record_global(
                 category,
                 ready_at,
                 queued_melee_spell,
+                pending_cast_id,
             });
         }
     }
@@ -374,7 +402,7 @@ impl Recovery {
                 GCD_CATEGORY_GLOBAL,
                 crate::time::now(ctx),
                 self.own,
-                0,
+                GlobalSource::Cast(0),
             );
         }
         if let Some(owner) = self.charmer {

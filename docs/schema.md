@@ -1979,10 +1979,11 @@ category 133 cooldown. Cancelling a timed cast clears only its category.
 public and transient: a row lingers after `ready_at` and is overwritten by the next cooldown in its
 category. Packages claim `gcd_category`; a Package Delta without it gives a new spell category 0.
 
-The appended `queued_melee_spell` identifies the preparing NPC or pet strike that can cancel its
-own cooldown. Existing rows default to zero and keep their deadlines. Consuming a strike clears
-the marker and keeps the cooldown. Character transfers retain the four original fields and
-restore the marker as zero.
+`queued_melee_spell` identifies a preparing NPC or pet strike. For a timed cast, `pending_cast_id`
+records its local scheduled ID instead. Cancellation can release only the matching preparation's
+cooldown. Replacing a deadline replaces both markers. Consuming a strike clears its marker and
+keeps the cooldown. Existing rows keep their deadlines and default missing markers to zero.
+Character transfers retain the four original fields and restore both markers as zero.
 
 ### Aura interrupt bits
 
