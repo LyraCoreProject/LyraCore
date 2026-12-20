@@ -5,6 +5,7 @@ use support::{number, refused, Row, Standalone};
 
 const CHARACTER: u64 = 1;
 const VIRTUAL_START_MICROS: u64 = 1_800_000_000_000_000;
+const RESPAWN_PASS_TICKS: u64 = 1000;
 const MINING: u32 = 186;
 
 const CHEST_A: u32 = 5_288_001;
@@ -156,7 +157,10 @@ fn make_due(shard: &Standalone, entry: u32) {
     shard.assert_sql(&format!(
         "UPDATE game_gameobject SET respawn_at_micros = 1 WHERE template_entry = {entry}"
     ));
-    shard.assert_call("debug_advance_roll_batch", &["1000"]);
+    shard.assert_call(
+        "debug_advance_roll_batch",
+        &[&RESPAWN_PASS_TICKS.to_string()],
+    );
 }
 
 /// A mother pool showing one of two child pools, each holding one chest at the Character.
@@ -247,10 +251,10 @@ fn a_looted_pooled_chest_moves_its_pool_to_another_place_shown_after_its_delay()
     let (shard, at) = realm("gameobject-pool-nested-loot");
     nested_chests(&shard, &at);
     shard.assert_call("arm_all_pools", &[]);
-    let (used, other, other_delay_secs) = if objects(&shard, CHEST_A).is_empty() {
-        (CHEST_B, CHEST_A, 120)
+    let (used, other, used_delay_secs, other_delay_secs) = if objects(&shard, CHEST_A).is_empty() {
+        (CHEST_B, CHEST_A, 240, 120)
     } else {
-        (CHEST_A, CHEST_B, 240)
+        (CHEST_A, CHEST_B, 120, 240)
     };
     assert_eq!(objects(&shard, used).len(), 1);
     assert!(objects(&shard, other).is_empty(), "one child pool is up");
@@ -270,6 +274,44 @@ fn a_looted_pooled_chest_moves_its_pool_to_another_place_shown_after_its_delay()
 
     assert!(shown(&objects(&shard, other)[0]));
     assert!(objects(&shard, used).is_empty());
+
+    // The next replacement samples once, before insertion. The timer and
+    // the loaded placement must use the same roll, even after it reappears.
+    let roll = |guid: &str| {
+        shard.query_rows(&format!(
+            "SELECT seconds FROM game_object_respawn_delay WHERE go_guid = {guid}"
+        ))
+    };
+    assert!(roll(&replacement[0]["guid"]).is_empty());
+    shard.assert_sql(&format!(
+        "UPDATE game_gameobject_pool_member SET respawn_min_secs = 10 WHERE template_entry = {used}"
+    ));
+    use_entry(&shard, other);
+    let waiting = &objects(&shard, used)[0];
+    let guid = &waiting["guid"];
+    let seconds = number::<u64>(&roll(guid)[0], "seconds");
+    assert!((10..=used_delay_secs).contains(&seconds));
+    assert_eq!(
+        shows_at(waiting),
+        VIRTUAL_START_MICROS + RESPAWN_PASS_TICKS * 50_000 + seconds * 1_000_000
+    );
+    make_due(&shard, used);
+    assert_eq!(number::<u64>(&roll(guid)[0], "seconds"), seconds);
+
+    // A newly selected chest with no delay is available immediately.
+    for field in ["respawn_min_secs", "respawn_max_secs"] {
+        shard.assert_sql(&format!(
+            "UPDATE game_gameobject_pool_member SET {field} = 0 WHERE template_entry = {other}"
+        ));
+    }
+    shard.assert_sql(&format!(
+        "UPDATE game_gameobject_template SET respawn_secs = 0 WHERE entry = {other}"
+    ));
+    use_entry(&shard, used);
+    assert!(roll(guid).is_empty());
+    let instant = &objects(&shard, other)[0];
+    assert!(shown(instant));
+    assert_eq!(shows_at(instant), 0);
 }
 
 #[test]

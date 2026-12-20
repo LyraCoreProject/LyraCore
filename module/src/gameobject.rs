@@ -499,6 +499,9 @@ impl GameObject {
         }
         crate::creatures::magrami::created(ctx, &object);
         crate::creatures::onyxia::created(ctx, &object);
+        if !object.despawned || object.respawn_at_micros != 0 {
+            load_delay(ctx, &object, &template);
+        }
         if (template.type_id == go_type::TRAP || environment::active_spawn(&object))
             && (!object.despawned
                 || object.respawn_at_micros != 0
@@ -567,6 +570,20 @@ impl GameObject {
             other => other,
         };
         let object = ctx.db.game_gameobject().guid().update(self);
+        if old.as_ref().is_some_and(|old| {
+            old.template_entry != object.template_entry
+                || old.respawn_min_secs != object.respawn_min_secs
+                || old.respawn_max_secs != object.respawn_max_secs
+        }) {
+            // A package edit can replace the definition without deleting the GUID.
+            forget_delay(ctx, object.guid);
+            // A queued override from the old placement must not be reapplied
+            // by script::advance after the edit.
+            script::clear_delay_override(ctx, object.guid);
+            if !object.despawned || object.respawn_at_micros != 0 {
+                load_resident_delay(ctx, &object);
+            }
+        }
         if old.as_ref().is_none_or(|old| {
             (
                 old.template_entry,
@@ -643,6 +660,7 @@ impl GameObject {
             fishing::finish(ctx, guid);
         }
         crate::aoi::remove_subject(ctx, crate::aoi::GAME_OBJECT, guid);
+        forget_delay(ctx, guid);
         environment::cancel_arming(ctx, guid);
         script::forget(ctx, guid);
         ctx.db.game_gameobject_uses().guid().delete(guid);
@@ -822,6 +840,7 @@ pub struct GameObjectCopy {
 
 crate::outside_table_catalog!(
     game_active_door_or_button,
+    game_object_respawn_delay,
     game_gameobject_uses,
     game_gameobject_copy,
     game_gameobject_pool_selection,
@@ -1171,33 +1190,29 @@ fn despawn_pool(ctx: &ReducerContext, scope: PoolScope, pool_id: u32, depth: u32
     }
 }
 
-/// When a rolled member shows; 0, never, for a chest without a respawn time.
-fn replacement_respawn_at(
-    ctx: &ReducerContext,
-    member: &GameObjectPoolMember,
-    instance_id: u64,
-) -> u64 {
+// PoolGroup<GameObject>::Spawn1Object calls SetRespawnTime on a newly
+// selected member, even in an instance. A zero delay leaves it spawned.
+fn replacement_respawn_at(ctx: &ReducerContext, object: &GameObject) -> u64 {
     let template = ctx
         .db
         .game_gameobject_template()
         .entry()
-        .find(member.template_entry);
-    let delay = placement_delay(
+        .find(object.template_entry);
+    // PoolManager preserves the unscaled LoadFromDB roll. The subsequent
+    // insert sees the same retained base even when this wait is randomized.
+    let delay = compute_respawn_delay(
         ctx,
-        member.spawn_flags,
-        member.respawn_min_secs,
-        member.respawn_max_secs,
-        template
-            .as_ref()
-            .map_or(0, |template| template.respawn_secs),
+        object.spawn_flags,
+        base_delay(ctx, object, template.as_ref()),
     );
-    let now = now_micros(ctx);
-    if template
-        .is_some_and(|template| template.type_id == go_type::CHEST || template.is_fishing_hole())
-    {
-        chest_respawn_at(now, delay, instance_id).unwrap_or(0)
+    respawn_deadline(ctx, delay)
+}
+
+fn respawn_deadline(ctx: &ReducerContext, delay: u32) -> u64 {
+    if delay == 0 {
+        0
     } else {
-        now + respawn_window_micros(delay)
+        (crate::time::now_secs(ctx) + u64::from(delay)) * 1_000_000
     }
 }
 
@@ -1221,12 +1236,7 @@ fn activate_point(
                 .copy_id,
         ),
     };
-    // A replacement waits hidden and used, as a despawned object does.
-    let hidden_until = match timing {
-        PoolTiming::Now => None,
-        PoolTiming::AfterRespawnDelay => Some(replacement_respawn_at(ctx, member, instance_id)),
-    };
-    GameObject {
+    let mut object = GameObject {
         guid,
         template_entry: member.template_entry,
         map_id: member.map_id,
@@ -1234,9 +1244,9 @@ fn activate_point(
         y: member.y,
         z: member.z,
         orientation: member.orientation,
-        state: u8::from(hidden_until.is_some()),
+        state: 0,
         created_at: crate::time::now(ctx),
-        respawn_at_micros: hidden_until.unwrap_or(0),
+        respawn_at_micros: 0,
         instance_id,
         grid_x: 0,
         grid_y: 0,
@@ -1249,9 +1259,14 @@ fn activate_point(
         respawn_min_secs: member.respawn_min_secs,
         respawn_max_secs: member.respawn_max_secs,
         spawn_flags: member.spawn_flags,
-        despawned: hidden_until.is_some(),
+        despawned: false,
+    };
+    if matches!(timing, PoolTiming::AfterRespawnDelay) {
+        object.respawn_at_micros = replacement_respawn_at(ctx, &object);
+        object.despawned = object.respawn_at_micros != 0;
+        object.state = u8::from(object.despawned);
     }
-    .insert(ctx);
+    object.insert(ctx);
 }
 
 fn active_points(
@@ -1410,7 +1425,7 @@ fn spawn_pool(
     children || members
 }
 
-/// Takes a used object out of its pool and rolls a hidden replacement; `false` outside a pool.
+/// Takes a used object out of its pool and rolls a replacement; `false` outside a pool.
 /// docs/schema.md#gameobject-pools gives the rule.
 pub(crate) fn pool_member_used_up(ctx: &ReducerContext, guid: u64) -> bool {
     let Some((member, scope)) = pool_point_of(ctx, guid) else {
@@ -1647,9 +1662,113 @@ fn now_micros(ctx: &ReducerContext) -> u64 {
     crate::time::now(ctx).to_micros_since_unix_epoch() as u64
 }
 
-fn placement_delay(ctx: &ReducerContext, flags: u32, min: u32, max: u32, fallback: u32) -> u32 {
-    let base = spawn_respawn_secs(min, max, fallback, ctx.random());
-    compute_respawn_delay(ctx, flags, base)
+// LoadFromDB samples a placement range once per loaded lifetime. Keep the
+// authored range intact for instance copies, operator edits and later loads.
+// Fixed ranges and live template fallbacks need no row unless overridden.
+#[table(accessor = game_object_respawn_delay)]
+pub struct ObjectRespawnDelay {
+    #[primary_key]
+    pub go_guid: u64,
+    pub seconds: u32,
+}
+
+fn forget_delay(ctx: &ReducerContext, guid: u64) {
+    ctx.db.game_object_respawn_delay().go_guid().delete(guid);
+}
+
+fn set_delay(ctx: &ReducerContext, go_guid: u64, seconds: u32) {
+    let delays = ctx.db.game_object_respawn_delay();
+    let row = ObjectRespawnDelay { go_guid, seconds };
+    if let Some(old) = delays.go_guid().find(go_guid) {
+        if old.seconds != seconds {
+            delays.go_guid().update(row);
+        }
+    } else {
+        delays.insert(row);
+    }
+}
+
+fn variable_delay(object: &GameObject) -> bool {
+    object.respawn_min_secs.max(1) < object.respawn_max_secs
+}
+
+fn load_delay(ctx: &ReducerContext, object: &GameObject, template: &GameObjectTemplate) {
+    if variable_delay(object) {
+        base_delay(ctx, object, Some(template));
+    }
+}
+
+fn load_resident_delay(ctx: &ReducerContext, object: &GameObject) {
+    if !variable_delay(object) {
+        return;
+    }
+    if let Some(template) = ctx
+        .db
+        .game_gameobject_template()
+        .entry()
+        .find(object.template_entry)
+    {
+        base_delay(ctx, object, Some(&template));
+    }
+}
+
+fn configured_delay(ctx: &ReducerContext, object: &GameObject, fallback: u32) -> u32 {
+    let draw = if variable_delay(object) {
+        ctx.random()
+    } else {
+        0
+    };
+    spawn_respawn_secs(
+        object.respawn_min_secs,
+        object.respawn_max_secs,
+        fallback,
+        draw,
+    )
+}
+
+fn base_delay(
+    ctx: &ReducerContext,
+    object: &GameObject,
+    template: Option<&GameObjectTemplate>,
+) -> u32 {
+    if let Some(row) = ctx
+        .db
+        .game_object_respawn_delay()
+        .go_guid()
+        .find(object.guid)
+    {
+        return row.seconds;
+    }
+    if let Some(t) = template {
+        let query = match t.type_id {
+            go_type::QUESTGIVER | go_type::FLAG_STAND | go_type::FLAG_DROP => {
+                ctx.db.game_gameobject_query().entry().find(t.entry)
+            }
+            _ => None,
+        };
+        if persistent_placement(t, query.as_ref()) {
+            return 0;
+        }
+    }
+    // Placements resident across publish have no historical roll. Sample
+    // them at first use and retain that value just as on a fresh load.
+    let seconds = configured_delay(ctx, object, template.map_or(0, |t| t.respawn_secs));
+    if variable_delay(object) {
+        set_delay(ctx, object.guid, seconds);
+    }
+    seconds
+}
+
+fn placement_delay(
+    ctx: &ReducerContext,
+    object: &GameObject,
+    template: &GameObjectTemplate,
+) -> u32 {
+    compute_respawn_delay(
+        ctx,
+        object.spawn_flags,
+        base_delay(ctx, object, Some(template)),
+    )
 }
 
 fn compute_respawn_delay(ctx: &ReducerContext, flags: u32, base: u32) -> u32 {
@@ -1881,14 +2000,12 @@ fn hide_depleted_chest(ctx: &ReducerContext, mut chest: GameObject, template: &G
         return;
     }
     deactivation_visuals(ctx, &chest, template);
-    let delay = placement_delay(
-        ctx,
-        chest.spawn_flags,
-        chest.respawn_min_secs,
-        chest.respawn_max_secs,
-        template.respawn_secs,
+    let delay = placement_delay(ctx, &chest, template);
+    let respawn_at = chest_respawn_at(
+        crate::time::now_secs(ctx) * 1_000_000,
+        delay,
+        chest.instance_id,
     );
-    let respawn_at = chest_respawn_at(now_micros(ctx), delay, chest.instance_id);
     if respawn_at.is_some() && pool_member_used_up(ctx, chest.guid) {
         return;
     }
@@ -2140,21 +2257,13 @@ fn reset_activation(ctx: &ReducerContext, mut object: GameObject, template: &Gam
     if object.instance_id == 0 {
         clear_lock(ctx, object.guid);
     }
-    if template.data1 & go_activation::DESPAWN != 0 {
-        let delay = placement_delay(
-            ctx,
-            object.spawn_flags,
-            object.respawn_min_secs,
-            object.respawn_max_secs,
-            0,
-        );
-        if delay != 0 {
-            if pool_member_used_up(ctx, object.guid) {
-                return;
-            }
-            object.despawned = true;
-            object.respawn_at_micros = (crate::time::now_secs(ctx) + u64::from(delay)) * 1_000_000;
+    let delay = placement_delay(ctx, &object, template);
+    if delay != 0 {
+        if pool_member_used_up(ctx, object.guid) {
+            return;
         }
+        object.despawned = true;
+        object.respawn_at_micros = respawn_deadline(ctx, delay);
     }
     object.update(ctx);
 }
@@ -2232,6 +2341,11 @@ pub(crate) fn respawn_timer_elapsed(ctx: &ReducerContext, go_guid: u64) {
         return;
     }
     if object.despawned || object.state == 1 {
+        // GO_READY expiry explicitly clears the slow-open banner's delay
+        // after its spawn animation. Script loads are not timer expiry.
+        if template.is_some_and(|t| has_slow_open_lock(ctx, t.lock_id)) {
+            set_delay(ctx, object.guid, 0);
+        }
         respawn(ctx, object);
     }
 }
@@ -2260,6 +2374,7 @@ pub(crate) fn show_for_events(ctx: &ReducerContext, guid: u64, shows: bool) -> b
         (false, false) => unload(ctx, object),
         (false, true) => {
             // Event removal also unloads a temporarily hidden placement.
+            forget_delay(ctx, guid);
             environment::forget_trap(ctx, &object);
             script::clear_flags(ctx, guid);
             return false;
@@ -2321,6 +2436,7 @@ fn reveal_for_events(ctx: &ReducerContext, mut object: GameObject) -> bool {
         );
         return false;
     };
+    load_delay(ctx, &object, &template);
     environment::loaded(ctx, &object, template.type_id);
     if matches!(template.type_id, go_type::CHEST | go_type::GATHER) {
         respawn(ctx, object);
@@ -2334,6 +2450,7 @@ fn reveal_for_events(ctx: &ReducerContext, mut object: GameObject) -> bool {
 // Event removal and script deletion take the placement out of the map.
 // Unlike temporary deactivation, reloading starts with its original flags.
 fn unload(ctx: &ReducerContext, object: GameObject) {
+    forget_delay(ctx, object.guid);
     environment::forget_trap(ctx, &object);
     script::clear_flags(ctx, object.guid);
     hide(ctx, object);
@@ -2524,6 +2641,7 @@ pub(crate) fn load_placement(
                 return Err("cannot load a gameobject outside an active grid".into());
             }
             if crate::game_events::spawn_shows(ctx, spawn) {
+                load_resident_delay(ctx, &object);
                 environment::placement_loaded(ctx, &object);
                 respawn(ctx, object);
             }
@@ -2565,6 +2683,9 @@ pub(crate) fn load_placement(
 /// Command 81 deactivates a live placement. A nonzero delay overrides the spawn
 /// range in seconds. A summoned object goes back to waiting for its next summon.
 pub(crate) fn deactivate_from_script(ctx: &ReducerContext, mut object: GameObject, seconds: u32) {
+    if seconds != 0 {
+        set_delay(ctx, object.guid, seconds);
+    }
     let template = ctx
         .db
         .game_gameobject_template()
@@ -2591,7 +2712,7 @@ pub(crate) fn deactivate_from_script(ctx: &ReducerContext, mut object: GameObjec
     } else if object.animation_progress != 0 {
         crate::native::object::despawn_anim(ctx, object.guid);
     }
-    finish_despawn(ctx, object, template, DespawnReason::Deactivate(seconds));
+    finish_despawn(ctx, object, template, DespawnReason::Deactivate);
 }
 
 /// GameObject::Despawn sends the animation even at zero animation progress.
@@ -2614,7 +2735,7 @@ pub(crate) fn despawn_placement(ctx: &ReducerContext, object: GameObject) {
 }
 
 enum DespawnReason {
-    Deactivate(u32),
+    Deactivate,
     Direct,
     Firecracker,
 }
@@ -2629,35 +2750,23 @@ fn finish_despawn(
         hide(ctx, object);
         return;
     }
-    // The placement stores a range, not a sampled per-load delay. Draw on
-    // despawn until a loaded placement can retain its roll across cycles.
-    let placement = || {
-        spawn_respawn_secs(
-            object.respawn_min_secs,
-            object.respawn_max_secs,
-            template.as_ref().map_or(0, |t| t.respawn_secs),
-            ctx.random(),
-        )
-    };
+    let base = base_delay(ctx, &object, template.as_ref());
     let delay = match reason {
-        // GameObject::Despawn uses SetRespawnTime directly, even for a
-        // persistent door. Only GO_JUST_DEACTIVATED scales the delay.
-        DespawnReason::Direct | DespawnReason::Firecracker => placement(),
-        DespawnReason::Deactivate(seconds) => {
-            let base = if seconds != 0 {
-                // ScriptCommand_DespawnGameObject overrides the base delay.
-                seconds
-            } else if template.as_ref().is_some_and(|t| {
-                let query = no_damage_immune_index(t.type_id)
-                    .and_then(|_| ctx.db.game_gameobject_query().entry().find(t.entry));
-                persistent_placement(t, query.as_ref())
-            }) {
-                0
-            } else {
-                placement()
-            };
-            compute_respawn_delay(ctx, object.spawn_flags, base)
+        DespawnReason::Deactivate => compute_respawn_delay(ctx, object.spawn_flags, base),
+        // Despawn falls back to the authored range even for a persistent
+        // door. SetRespawnTime makes this fallback the new base delay.
+        DespawnReason::Direct | DespawnReason::Firecracker if base == 0 => {
+            let seconds = configured_delay(
+                ctx,
+                &object,
+                template.as_ref().map_or(0, |t| t.respawn_secs),
+            );
+            if seconds != 0 {
+                set_delay(ctx, object.guid, seconds);
+            }
+            seconds
         }
+        DespawnReason::Direct | DespawnReason::Firecracker => base,
     };
     discard_loot(ctx, object.guid);
     if delay != 0 && pool_member_used_up(ctx, object.guid) {
@@ -2671,11 +2780,7 @@ fn finish_despawn(
         activate_door_or_button(ctx, &mut object);
     }
     object.despawned = delay != 0;
-    object.respawn_at_micros = if delay == 0 {
-        0
-    } else {
-        (crate::time::now_secs(ctx) + u64::from(delay)) * 1_000_000
-    };
+    object.respawn_at_micros = respawn_deadline(ctx, delay);
     object.update(ctx);
 }
 
@@ -3996,16 +4101,11 @@ fn use_resolved_gameobject(
                 tmpl.gather_gray,
             );
             if !pool_member_used_up(ctx, go.guid) {
-                let delay = placement_delay(
-                    ctx,
-                    go.spawn_flags,
-                    go.respawn_min_secs,
-                    go.respawn_max_secs,
-                    tmpl.respawn_secs,
-                );
+                let delay = placement_delay(ctx, &go, &tmpl);
                 go.state = 1;
                 go.despawned = true;
-                go.respawn_at_micros = now_micros(ctx) + respawn_window_micros(delay);
+                go.respawn_at_micros =
+                    crate::time::now_secs(ctx) * 1_000_000 + respawn_window_micros(delay);
                 go.update(ctx);
             }
         }
