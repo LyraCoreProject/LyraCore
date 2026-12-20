@@ -157,7 +157,7 @@ pub(super) fn consume_item_stacks_sparing(
 }
 
 // vmangos Player::DestroyItemCount, d9173eca: backpack, keyring and bag contents before equipment.
-fn consumption_order(slot: u8) -> (u8, u8, u8) {
+pub(crate) fn consumption_order(slot: u8) -> (u8, u8, u8) {
     match slot {
         23..=38 => (0, 0, slot),
         81..=112 => (1, 0, slot),

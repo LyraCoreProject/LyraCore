@@ -51,7 +51,7 @@ pub(crate) use economy::{
 pub(crate) use equipped::{
     equipped_in_slot, forget as forget_equipped_summary, stat_penalties, EquippedSummary,
 };
-pub(crate) use exchange::{exchange_items, ItemStoragePlan};
+pub(crate) use exchange::{consumption_order, exchange_items, ItemStoragePlan};
 pub(crate) use guids::{allocate_item_guids, item_guid_exists, next_item_guid};
 #[cfg(feature = "conformance_test_fixture")]
 pub(crate) use inventory::bag_contents;

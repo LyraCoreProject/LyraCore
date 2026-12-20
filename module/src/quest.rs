@@ -3750,33 +3750,48 @@ pub(crate) fn apply_abandon_quest(
 
 // vmangos Player::RemoveQuestAtSlot (1.12.1): leaving the log destroys quest-bonded required items.
 fn destroy_quest_bonded_required_items(ctx: &ReducerContext, player_guid: u64, quest_entry: u32) {
-    let quest_bonded: Vec<u32> = ctx
+    let quest_bonded: Vec<_> = ctx
         .db
         .game_quest_objective()
         .by_quest()
         .filter(&quest_entry)
         .filter(|o| o.kind == objective_kind::COLLECT_ITEM)
-        .map(|o| o.target_entry)
-        .filter(|&entry| {
+        .filter(|o| {
             ctx.db
                 .game_item_template()
                 .entry()
-                .find(entry)
+                .find(o.target_entry)
                 .is_some_and(|tmpl| crate::items::is_quest_bonded(tmpl.bonding))
         })
+        .map(|o| (o.obj_index, o.target_entry))
         .collect();
     if quest_bonded.is_empty() {
         return;
     }
-    let copies: Vec<u64> = ctx
+    let mut copies: Vec<_> = ctx
         .db
         .game_item_instance()
         .by_owner_guid()
         .filter(player_guid)
-        .filter(|item| quest_bonded.contains(&item.entry) && quest_item_position(item))
-        .map(|item| item.guid)
+        .filter(quest_item_position)
+        .filter_map(|item| {
+            let index = quest_bonded
+                .iter()
+                .filter(|(_, entry)| *entry == item.entry)
+                .map(|&(index, _)| index)
+                .min()?;
+            // DestroyItemCount(check_bank) visits the bank after equipment,
+            // then each bank bag in socket and position order.
+            let order = if crate::items::is_bank_slot(item.slot) {
+                (4, item.slot, item.bank_position)
+            } else {
+                crate::items::consumption_order(item.slot)
+            };
+            Some((index, order, item.guid))
+        })
         .collect();
-    for guid in copies {
+    copies.sort_unstable();
+    for (_, _, guid) in copies {
         crate::ItemInstance::delete(ctx, guid);
     }
 }

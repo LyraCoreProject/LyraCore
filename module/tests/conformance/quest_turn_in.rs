@@ -1882,9 +1882,10 @@ fn abandoning_a_quest_destroys_its_quest_bonded_required_items_in_bags_and_bank(
     shard.assert_sql(&format!(
         "UPDATE game_item_template SET bonding = 0, max_stack = 1 WHERE entry = {FIXTURE_JERKY}"
     ));
-    grant(&shard, guid, FIXTURE_REINS, 1, 23);
-    grant(&shard, guid, FIXTURE_REINS, 1, 24);
-    super::buy_in_slot::grant_in_bank_bag(&shard, guid, FIXTURE_REINS, 1);
+    // Insert both pairs in reverse destruction order.
+    let second = grant(&shard, guid, FIXTURE_REINS, 1, 24);
+    let first = grant(&shard, guid, FIXTURE_REINS, 1, 23);
+    let (_, nested) = super::buy_in_slot::grant_in_bank_bag(&shard, guid, FIXTURE_REINS, 1);
     let bag = super::buy_in_slot::BANK_BAG;
     shard.assert_sql(&format!(
         "UPDATE game_item_template SET bonding = 4 WHERE entry = {bag}"
@@ -1900,12 +1901,18 @@ fn abandoning_a_quest_destroys_its_quest_bonded_required_items_in_bags_and_bank(
             ("required_count", &1),
         ],
     );
-    grant(&shard, guid, FIXTURE_REINS, 1, 39);
+    let bank = grant(&shard, guid, FIXTURE_REINS, 1, 39);
     grant(&shard, guid, FIXTURE_JERKY, 1, 25);
     grant(&shard, guid, FIXTURE_JERKY, 1, 40);
     grant_quest(&shard, guid, ABANDON_QUEST);
 
-    request(&mut connection, CMSG_QUESTLOG_REMOVE_QUEST, vec![0]);
+    let replies = request(&mut connection, CMSG_QUESTLOG_REMOVE_QUEST, vec![0]);
+    let removed: Vec<_> = replies
+        .iter()
+        .filter(|(opcode, _)| *opcode == 0xaa)
+        .map(|(_, body)| u64::from_le_bytes(body[..8].try_into().unwrap()))
+        .collect();
+    assert_eq!(removed, [first, second, bank, nested]);
 
     assert!(
         item_slots(&shard, guid, FIXTURE_REINS).is_empty(),
