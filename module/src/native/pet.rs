@@ -577,6 +577,12 @@ pub(crate) fn restored_cooldowns(ctx: &ReducerContext, pet: &crate::WorldEntity)
     }
 }
 
+// Spell.cpp CooldownCheat::AppendBodyTo writes the full, unpacked GUID.
+pub(crate) fn clear_all_cooldowns(ctx: &ReducerContext, owner: u64, pet: u64) {
+    const SMSG_COOLDOWN_CHEAT: u16 = 0x01E1;
+    super::send_raw_to_character(ctx, owner, SMSG_COOLDOWN_CHEAT, pet.to_le_bytes().to_vec());
+}
+
 /// Creature::AddCooldown sends the charmer a cooldown naming the creature.
 pub(crate) fn charm_cooldown(ctx: &ReducerContext, charmer: u64, unit: u64, spell: u32, ms: u32) {
     super::send_to_character(

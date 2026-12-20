@@ -594,7 +594,7 @@ pub(crate) fn script_cooldown(
     let player = unit.is_player();
     let cds = ctx.db.game_spell_cd();
     if id == 0 {
-        clear_script_cooldowns(ctx, caster, player);
+        clear_script_cooldowns(ctx, &unit);
         return Ok(());
     }
     let spell = ctx
@@ -664,10 +664,12 @@ fn can_replace(cd: &SpellCd, now: Timestamp) -> bool {
         || (cd.ready_at <= now && cd.category_ready_micros <= now.to_micros_since_unix_epoch())
 }
 
-fn clear_script_cooldowns(ctx: &ReducerContext, caster: u64, player: bool) {
+fn clear_script_cooldowns(ctx: &ReducerContext, unit: &WorldEntity) {
     use crate::game_school_lockout;
     use crate::spell::spellbook::game_player_spell;
 
+    let caster = unit.guid;
+    let player = unit.is_player();
     let mut cleared = std::collections::BTreeSet::new();
     let cds = ctx.db.game_spell_cd();
     for row in cds.by_caster().filter(caster).collect::<Vec<_>>() {
@@ -687,6 +689,15 @@ fn clear_script_cooldowns(ctx: &ReducerContext, caster: u64, player: bool) {
             .game_global_cooldown()
             .by_caster_category()
             .delete(caster);
+        // Pet::RemoveAllCooldowns also refreshes the owner's client when
+        // no individual spell timer remains. Charmed creatures are not pets.
+        if lyracore_shared::guid::high(unit.owner_guid) == 0
+            && crate::creatures::pet::is_pet(caster, unit.owner_guid, || {
+                crate::creatures::guardian::is_guardian(ctx, caster)
+            })
+        {
+            crate::native::pet::clear_all_cooldowns(ctx, unit.owner_guid, caster);
+        }
         return;
     }
     if mask != 0 {
