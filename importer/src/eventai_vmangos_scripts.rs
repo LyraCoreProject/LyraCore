@@ -730,6 +730,8 @@ fn gameobject_command(source: &Source, command: &Command) -> Result<String, Stri
         }
     }
     match command.kind {
+        // Zero selects a participant at execution, not a static spawn.
+        9 if value == 0 => Ok(format!("respawn-gameobject:0:{}", seconds.max(5))),
         9 if source.world.summoned_gameobjects.contains(&value) => Ok(format!(
             "respawn-gameobject:{}:{}",
             crate::world_import::go_guid(value),
@@ -5357,6 +5359,10 @@ mod tests {
         }
         let spawn = crate::world_import::go_guid(900);
         let door = crate::world_import::go_guid(901);
+        assert_eq!(
+            compiled_for(&source, ScriptTable::GameObject, step(9, [0, 1, 0, 0])),
+            Ok("source>optional-selected,respawn-gameobject:0:5".into())
+        );
         assert_eq!(
             compiled_for(&source, ScriptTable::GameObject, step(9, [900, 0, 0, 0])),
             Ok(format!(
