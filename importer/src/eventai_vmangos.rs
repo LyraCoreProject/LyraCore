@@ -53,7 +53,7 @@ struct Compiled {
     templates: BTreeSet<u64>,
     quests: BTreeSet<u32>,
     relays: BTreeSet<u32>,
-    objects: BTreeSet<u32>,
+    starts: BTreeSet<Start>,
 }
 
 pub(crate) struct Source {
@@ -104,22 +104,52 @@ pub(crate) struct ScriptWorld {
 #[derive(Default)]
 pub(crate) struct ObjectEvents {
     pub(crate) placed: BTreeSet<u32>,
+    pub(crate) actors: BTreeSet<u32>,
     pub(crate) events: BTreeMap<u32, BTreeSet<u32>>,
     pub(crate) casts: BTreeMap<u32, BTreeSet<u32>>,
     summons: BTreeMap<u32, BTreeSet<u32>>,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Start {
+    Creature(u32),
+    Object(u32),
+    Script(ScriptTable, u32),
+}
+
 impl ObjectEvents {
-    fn collect_summons(&self, command: &Command, objects: &mut BTreeSet<u32>) {
-        if self.events.is_empty() {
+    fn summoned_by(&self, spell: u32) -> impl Iterator<Item = Start> + '_ {
+        self.summons
+            .get(&spell)
+            .into_iter()
+            .flatten()
+            .copied()
+            .map(Start::Object)
+    }
+}
+
+impl Source {
+    fn collect_starts(&self, command: &Command, starts: &mut BTreeSet<Start>) {
+        let events = &self.world.object_events;
+        if events.events.is_empty() {
             return;
         }
         let id = command.longs[0];
         match command.kind {
             76 => {
-                objects.insert(id);
+                starts.insert(Start::Object(id));
             }
-            15 => objects.extend(self.summons.get(&id).into_iter().flatten()),
+            15 => {
+                starts.extend(events.summoned_by(id));
+                if let Some(&entry) = self.guardian_entries.get(&id) {
+                    starts.insert(Start::Creature(entry));
+                }
+            }
+            // NULL_AI suppresses EventAI. Appearance and UpdateEntry commands
+            // (23/24/27) also never start the replacement template's AI.
+            10 if command.ints[0] & 0x10 == 0 => {
+                starts.insert(Start::Creature(id));
+            }
             _ => {}
         }
     }
@@ -131,35 +161,39 @@ impl ScriptWorld {
         scripts: &delayed::Scripts,
         plan: &mut EventAiPlan,
         used_relays: &mut BTreeSet<u32>,
-        mut objects: BTreeSet<u32>,
+        mut ai: BTreeMap<u32, BTreeSet<Start>>,
     ) {
         let events = &self.object_events;
-        // Only committed EventAI rules and accepted relay closures contribute
-        // summons. A summoned object's event can itself create the same object.
-        for relay in used_relays.iter() {
-            objects.extend(&scripts.definitions[relay].objects);
-        }
-        let mut roots = self.roots.clone();
+        let mut pending: BTreeSet<_> = self
+            .roots
+            .iter()
+            .map(|&(table, id)| Start::Script(table, id))
+            .collect();
+        pending.extend(events.placed.iter().copied().map(Start::Object));
+        pending.extend(events.actors.iter().copied().map(Start::Creature));
         let mut visited = BTreeSet::new();
-        let mut visited_objects = BTreeSet::new();
-        loop {
-            while let Some(entry) = objects.pop_first() {
-                if !visited_objects.insert(entry) {
-                    continue;
-                }
-                if let Some(ids) = events.events.get(&entry) {
-                    roots.extend(ids.iter().map(|&id| (ScriptTable::Event, id)));
-                }
-                for spell in events.casts.get(&entry).into_iter().flatten() {
-                    objects.extend(events.summons.get(spell).into_iter().flatten());
-                }
-            }
-            let Some((table, id)) = roots.pop_first() else {
-                break;
-            };
-            if !visited.insert((table, id)) {
+        while let Some(start) = pending.pop_first() {
+            if !visited.insert(start) {
                 continue;
             }
+            let (table, id) = match start {
+                Start::Creature(entry) => {
+                    if let Some(children) = ai.remove(&entry) {
+                        pending.extend(children);
+                    }
+                    continue;
+                }
+                Start::Object(entry) => {
+                    if let Some(ids) = events.events.get(&entry) {
+                        pending.extend(ids.iter().map(|&id| Start::Script(ScriptTable::Event, id)));
+                    }
+                    for &spell in events.casts.get(&entry).into_iter().flatten() {
+                        pending.extend(events.summoned_by(spell));
+                    }
+                    continue;
+                }
+                Start::Script(table, id) => (table, id),
+            };
             let Some(relay_id) = table.relay_id(id) else {
                 continue;
             };
@@ -167,16 +201,15 @@ impl ScriptWorld {
                 continue;
             };
             if table == ScriptTable::Spell {
-                objects.extend(events.summons.get(&id).into_iter().flatten());
+                pending.extend(events.summoned_by(id));
             }
             for relay in closure {
                 let script = &scripts.definitions[&relay];
                 for &quest in &script.quests {
                     plan.script_credit.insert((table, id, quest));
                 }
-                if used_relays.insert(relay) {
-                    objects.extend(&script.objects);
-                }
+                used_relays.insert(relay);
+                pending.extend(&script.starts);
             }
             plan.scripts.insert((table, id));
         }
@@ -393,10 +426,7 @@ fn commands(
     Ok(commands)
 }
 
-pub(crate) fn include_required_templates(
-    source: &impl TableRows,
-    entries: &mut HashSet<u64>,
-) -> Result<()> {
+pub(crate) fn include_native_summons(entries: &mut HashSet<u64>) {
     for (actor, summons) in [
         (4490u64, &[4100u64][..]),
         (4968, &[10955]),
@@ -415,6 +445,13 @@ pub(crate) fn include_required_templates(
     if entries.contains(&4274) {
         entries.insert(4627);
     }
+}
+
+pub(crate) fn include_required_templates(
+    source: &impl TableRows,
+    entries: &mut HashSet<u64>,
+) -> Result<()> {
+    include_native_summons(entries);
     // Delayed scripts can run for any scoped actor. Include their display and replacement templates
     // before walking EventAI dependencies, just as for an explicitly requested entry.
     let mut requested = HashSet::new();
@@ -1234,7 +1271,7 @@ impl Source {
         let mut excluded = 0;
         let scripts = delayed::Scripts::compile(self, entries);
         let mut used_relays = BTreeSet::new();
-        let mut objects = self.world.object_events.placed.clone();
+        let mut ai = BTreeMap::<u32, BTreeSet<Start>>::new();
         let mut used_commands = BTreeSet::new();
         for event in &self.events {
             if !entries.contains(&u64::from(event.entry))
@@ -1256,7 +1293,13 @@ impl Source {
                     summons.extend(compiled.summons);
                     plan.forced_template_entries.extend(compiled.templates);
                     plan.quest_event_entries.extend(compiled.quests);
-                    objects.extend(compiled.objects);
+                    if !self.world.object_events.events.is_empty() {
+                        let starts = ai.entry(event.entry).or_default();
+                        starts.extend(compiled.starts);
+                        for id in &compiled.relays {
+                            starts.extend(&scripts.definitions[id].starts);
+                        }
+                    }
                     used_relays.extend(compiled.relays);
                     emitted += 1;
                 }
@@ -1269,7 +1312,7 @@ impl Source {
             }
         }
         self.world
-            .include_scripts(&scripts, &mut plan, &mut used_relays, objects);
+            .include_scripts(&scripts, &mut plan, &mut used_relays, ai);
         for id in &used_relays {
             let script = &scripts.definitions[id];
             used_texts.extend(&script.texts);
@@ -1473,9 +1516,7 @@ impl Source {
                 if original.flags & 8 != 0 {
                     compiled.aborts.push(compiled.instructions.len() as u32);
                 }
-                self.world
-                    .object_events
-                    .collect_summons(command, &mut compiled.objects);
+                self.collect_starts(command, &mut compiled.starts);
                 compiled.instructions.push(format!("{prefix}{instruction}"));
             }
             if compiled.instructions.len() != before {

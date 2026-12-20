@@ -80,7 +80,7 @@ pub(super) struct Script {
     map_events: lyracore_shared::eventai::MapEventDependencies,
     pub(super) texts: BTreeSet<u32>,
     pub(super) quests: BTreeSet<u32>,
-    pub(super) objects: BTreeSet<u32>,
+    pub(super) starts: BTreeSet<super::Start>,
     scheduled: usize,
 }
 
@@ -984,10 +984,7 @@ fn compile_with_roles(
             }
             _ => compiling.instruction(&mut script)?,
         };
-        source
-            .world
-            .object_events
-            .collect_summons(command, &mut script.objects);
+        source.collect_starts(command, &mut script.starts);
         script
             .steps
             .push(format!("{},{pair},{instruction}", header(order * 2 + 1)));
@@ -3156,6 +3153,17 @@ mod tests {
                 (ScriptTable::Event, 181)
             ])
         );
+
+        // Having a template and a valid rule doesn't mean its creature
+        // actually enters the bounded import.
+        source.events.push(event([10, 0, 0]));
+        source.scripts.insert(10, vec![step(76, [183, 300, 0, 0])]);
+        let (unplaced, _) = source.assemble(&entries, &entries);
+        assert_eq!(unplaced.scripts, plan.scripts);
+        source.world.object_events.actors.insert(100);
+        let (placed, _) = source.assemble(&entries, &entries);
+        assert!(placed.scripts.contains(&(ScriptTable::Event, 183)));
+        assert!(!placed.scripts.contains(&(ScriptTable::Event, 182)));
     }
 
     #[test]
