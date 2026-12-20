@@ -1,0 +1,79 @@
+sample	quest	C36_including_login	action	including_login	geometry	observation
+3	1513	U	M	M	bb3105c9+69be3d57	Matching summon position, but no melee swings after engagement. Spell 26667 fails with line-of-sight error 42 instead of killing the summon. No turn-in.
+3	549	U	U	U	bb3105c9+69be3d57	Multi-leg opening could not be represented exactly. The separate quantized diagnostic reaches receipt but does not match either combat branch.
+3	4975	M	M	M	-	Same NPC target writes and premature player 199 as 4964. A tie cannot excuse intervening packets.
+3	1819	M	P	P	bb3105c9+69be3d57	Both combat signatures and packet sequences agree, including login and player fields.
+3	3382	M	M	M	bb3105c9+69be3d57	Scripted wave reaches credit. First 12205 and 12204 legs last 2597 ms each versus 2681 and 2737 in both references.
+3	309	M	M	M	bb3105c9+69be3d57	First escort leg ends at the right height but takes 6019 ms versus 5998 in both references. Intermediate point spacing differs.
+3	2975	U	U	U	bb3105c9+69be3d57	Multi-leg opening could not be represented exactly. The separate quantized diagnostic reaches receipt but does not match either combat branch.
+3	5884	M	P	P	-	Gathering ranks restored.
+3	4964	M	M	M	-	Spell 16633 writes NPC fields 16 and 17 before and after the cast. Player field 199 interrupts the tied group instead of following all three commands.
+3	29	U	M	M	bb3105c9+69be3d57	Both reference logins send item duration twice for 15877 at 296 seconds, before 566 and after 756. Core only sends the latter. Additional despawn during item use.
+3	8749	M	P	P	-	Prior hand-in ordering matches.
+3	2118	U	U	U	bb3105c9+69be3d57	Both reference sessions and Core reach reward, but the reference branches have one swing each at different checkpoints and Core has three. No matching hit and movement branch.
+3	1687	U	U	U	bb3105c9+69be3d57	Target movement differs between references and the active participants cannot all be bound to the same phase.
+3	8883	M	P	P	-	Level-up updates match.
+3	866	M	P	P	-	Login now includes the expected gathering ranks.
+3	7929	M	P	P	-	Level-up updates match.
+3	8464	U	U	U	bb3105c9+69be3d57	Multi-leg opening could not be represented exactly. The separate quantized diagnostic reaches receipt but does not match either combat branch.
+3	5096	U	U	U	bb3105c9+69be3d57	Cold world casters start 13 casts of 17164 in the action window. The references already have hounds at login. Initialization age and ambient spawn rolls are unbound.
+3	7928	M	P	P	-	Level-up updates match.
+3	995	M	M	M	bb3105c9+69be3d57	Extra stop after the facing spline. Both references send seven escort movement packets and Core sends eight. Height now matches.
+1	8235	P	P	P	-	Matched including raw faction visibility.
+1	5236	P	P	P	-	Matched including raw faction visibility.
+1	1126	M	M	M	bb3105c9+69be3d57	Opening adds swing 330 for 304 damage after spell 836. Both references take no damage before input. Rage after the kill is 17 versus 980. Swing phase unverified.
+1	3824	M	M	M	bb3105c9+69be3d57	Opening adds swing 330 for 493 damage after spell 836. Both references take no damage before input. Rage after the kill is 48 versus 980. Swing phase unverified.
+1	4642	M	M	M	bb3105c9+69be3d57	Opening adds swing 330 for 159 damage after spell 836. Both references take no damage before input. Extra aura and emote field changes at the kill. Swing phase unverified.
+1	7731	M	M	M	bb3105c9+69be3d57	Extra opening swing for 121 damage between 836 and 5416. Neither reference takes damage before input. Swing phase unverified.
+1	6024	M	M	M	bb3105c9+69be3d57	Extra opening swing for 168 damage after 836. Spell 18270 in both reference openings is absent at that point. Swing phase unverified.
+1	245	U	U	U	bb3105c9+69be3d57	Exact prelogin route unavailable. The diagnostic changes both active paths. A first reference attempt split two 815 replies across adjacent checkpoints and was retained.
+1	7828	U	U	U	bb3105c9+69be3d57	Fifteen participants first appear after input at death_0, outside prelogin path binding. Other opening paths require unrounded nodes.
+1	5535	U	U	U	bb3105c9+69be3d57	Exact setup stopped before login. Quantized diagnostic differs on one active path in nodes, pose and facing.
+1	2980	U	U	U	bb3105c9+69be3d57	Quantized multi-leg diagnostic only. Reference creature paths cannot be represented exactly by this build.
+1	498	P	P	P	-	Both opcode 588 effects match after binding caster and object identities.
+1	957	P	P	P	-	Human reputation 82 versus 83 is the source's integer dither of 82.5 (Player.cpp 6351).
+1	8930	P	P	P	-	Matched.
+1	938	M	U	U	bb3105c9+69be3d57	Participant motion goes to fixed coordinates on a relocated pad. All four endpoint and duration pairs agree, but the route and timed deadline cannot be certified from this setup.
+1	6002	U	U	U	bb3105c9+69be3d57	Destination and nearby movement have no fully bound reference branch. Reward and items agree.
+1	6085	M	M	M	bb3105c9+69be3d57	Extra 15-damage opening swing. Ten swings during taming on each side, but Core also emits two movement packets there. Turn-in succeeds.
+1	8635	P	P	P	-	Matched.
+1	8682	P	P	P	-	Matched.
+1	5656	P	P	P	-	Matched.
+1	8679	P	P	P	-	Matched.
+1	483	P	P	P	-	Four 588 bodies match after binding the caster and targets.
+1	3449	P	P	P	-	Four 588 bodies match after binding the caster and targets.
+1	3741	P	P	P	-	One 588 body matches both references.
+1	3761	U	U	U	-	Two instances of 5769 at login in both references and one in Core. Pickup count is a separate legal loot roll. No matching population.
+1	4681	P	P	P	-	The opcode 588 body matches both references.
+1	637	P	P	P	-	Matched.
+1	123	P	P	P	-	Matched.
+2	182	U	U	U	bb3105c9+69be3d57	Quantized multi-leg diagnostic only. Reward observed but original paths cannot be staged exactly.
+2	8981	M	P	M	-	Giver flags 1 versus 3. The source item has two 490s at login versus one. Both reward 490s match at 864000 seconds.
+2	580	P	P	P	-	One 588 and five 291 bodies match the spell, target and index sequence.
+2	950	M	U	U	-	Delayed speech at 216 ms in one reference only. The 500 ms capture ends before the nominal one-second script delay. Standing 82 and 83 are legal.
+2	8513	P	P	P	-	Matched.
+2	4117	P	P	P	-	Matched.
+2	2781	M	M	M	bb3105c9+69be3d57	Core adds a 158-damage opening swing. Neither reference takes damage before input. Swing phase unverified.
+2	1795	U	M	M	bb3105c9+69be3d57	Spell 26667 fails with line-of-sight error 42 against the summoned target instead of killing it. Missing reward.
+2	5662	P	P	P	-	Matched.
+2	4145	U	U	U	bb3105c9+69be3d57	Quantized multi-leg diagnostic only. Receipt observed amid different starts and trajectories.
+2	5646	P	P	P	-	Matched.
+2	336	U	U	U	bb3105c9+69be3d57	Core emits a second 170 during the turn-in. All sides use an absolute destination far outside the relocated pad so the disappearance is not attributable.
+2	9132	P	P	P	-	Matched.
+2	4483	M	P	M	-	Object 160845 field 19 is 1 instead of 0 in both opening states. Spell effect and reward match.
+2	4904	M	M	M	bb3105c9+69be3d57	Both ambushes and the 1440 reward now complete, but escort movement differs.
+2	287	U	M	M	bb3105c9+69be3d57	Line-of-sight rejection 42 blocks progress and the expected receipt.
+2	5092	U	U	U	reference only	Mapped recording stopped at 19 of 20 deaths. Spell 26667 had miss reason 6. No Core input.
+2	2161	P	P	P	-	Matched.
+2	4224	P	P	P	-	Matched.
+2	5630	P	P	P	-	Matched.
+2	372	U	U	U	bb3105c9+69be3d57	Engagement and chase shift across checkpoints in the two references. The hit/death sequence matches but an exact movement branch has not been established.
+2	3421	P	P	P	-	Matched.
+2	627	M	P	M	-	Object 2653 field 19 is 1 instead of 0. Both item effect and faction packet bodies match.
+2	5631	P	P	P	-	Matched.
+2	8900	P	P	P	-	Matched.
+2	1688	U	M	M	bb3105c9+69be3d57	Combat flag remains at loot open (529416 then 5128). Both references clear it to 4104 before open and set 5128 on open. Login 324 and 306 are reversed.
+2	1086	U	U	U	bb3105c9+69be3d57	Removing the stale transfer aura restores login. Unbound ambient motion and effect target still need evidence.
+2	1370	P	P	P	-	Spell effect body and target match both references.
+2	424	M	M	M	bb3105c9+69be3d57	Extra opening swing for 36 damage, absent in both references. Aura and combat updates differ on the kill.
+2	6101	M	M	M	bb3105c9+69be3d57	Extra opening swing for 7 damage, absent in both references. Extra movement and emote during tame.
