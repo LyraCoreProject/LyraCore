@@ -215,6 +215,10 @@ fn reloading_a_ticket_never_rewinds_the_queue_or_reuses_an_imported_number() {
     assert_eq!((queue.take_number(), queue.last_change_micros), (9, 90));
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "Keep ticket subcommand parsing and dispatch in one command table"
+)]
 pub(in crate::native) fn command(ctx: &ReducerContext, gm: u64, level: u8, args: &str) -> String {
     if level < 2 {
         return "This command is not available to you.".into();

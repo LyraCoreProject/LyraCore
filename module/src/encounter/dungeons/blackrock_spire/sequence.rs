@@ -47,8 +47,6 @@ pub fn advance_spire(ctx: &ReducerContext, timer: SpireTimer) {
         .scheduled_id()
         .delete(timer.scheduled_id);
     if crate::instance::run_is_live(ctx, timer.instance, MAP) {
-        match timer.step {
-            step => urok::advance(ctx, timer.instance, step),
-        }
+        urok::advance(ctx, timer.instance, timer.step)
     }
 }

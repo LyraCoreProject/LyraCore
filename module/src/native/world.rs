@@ -455,6 +455,10 @@ fn entry_grants(grants: impl Iterator<Item = AoiGrant>, riding: Option<(u8, u64)
     entry
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "Keep the character entry packet sequence in delivery order"
+)]
 pub(super) fn enter_character(
     ctx: &ReducerContext,
     connection: NativeWorldConnection,

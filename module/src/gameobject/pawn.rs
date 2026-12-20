@@ -32,7 +32,7 @@ const CONQUEROR: u32 = 15424;
 const PROTECTED: u32 = SPAWNING | IMMUNE_TO_NPC | NOT_SELECTABLE;
 const CAST: [(u32, [f32; 4]); 4] = [
     (15382, [-8029.301, 1534.612, 2.609, 3.121]),
-    (15380, [-8034.227, 1536.580, 2.609, 6.161]),
+    (15380, [-8034.227, 1536.58, 2.609, 6.161]),
     (15379, [-8031.935, 1532.658, 2.609, 1.012]),
     (15378, [-8034.106, 1534.224, 2.609, 0.290]),
 ];
@@ -506,13 +506,7 @@ impl PawnScene {
             }
             Arrival::Scepter => {
                 self.arrival = Arrival::Epilogue;
-                return travel(
-                    ctx,
-                    self.fandral,
-                    (-8100.921, 1527.740, 2.871),
-                    false,
-                    false,
-                );
+                return travel(ctx, self.fandral, (-8100.921, 1527.74, 2.871), false, false);
             }
             Arrival::Epilogue => {
                 face(ctx, self.fandral, self.controller);
@@ -649,14 +643,14 @@ impl PawnScene {
                 return travel(ctx, f, (-8110.313, 1522.049, 2.618), false, false);
             }
             46 => {
-                let duration = travel(ctx, f, (-7997.790, 1548.664, 3.738), false, false)?;
+                let duration = travel(ctx, f, (-7997.79, 1548.664, 3.738), false, false)?;
                 let _ = mobility::force_despawn(ctx, f, duration.min(15_000) as u32);
                 4000
             }
             47 => line(a, 10933, 1000),
             48 => {
                 self.arrival = Arrival::Fragment;
-                return travel(ctx, a, (-8115.270, 1515.926, 3.305), false, false);
+                return travel(ctx, a, (-8115.27, 1515.926, 3.305), false, false);
             }
             49 => {
                 let _ = presentation::apply_relay_stand_state(ctx, a, 0);

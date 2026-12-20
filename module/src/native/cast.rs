@@ -343,6 +343,10 @@ fn short_go(
     packet(ServerOpcodeMessage::SMSG_SPELL_GO(Box::new(go)))
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "Keep cast opcode dispatch together with its refusal responses"
+)]
 pub(super) fn receive(
     ctx: &ReducerContext,
     connection: ConnectionId,
@@ -727,6 +731,41 @@ pub(super) fn receive(
     Ok(())
 }
 
+// Reconstruct the verifiable flags the decoder retains. Other flags still
+// distinguish a non-empty target from a spell that permits no target at all.
+pub(super) fn explicit_mask(targets: &SpellCastTargets) -> u32 {
+    use lyracore_protocol::messages::vanilla::SpellCastTargets_SpellCastTargetFlags_Corpse as Corpse;
+    let t = &targets.target_flags;
+    let mut mask = 0;
+    if t.get_unit().is_some() {
+        mask |= 2;
+    }
+    if t.get_source_location().is_some() {
+        mask |= 0x20;
+    }
+    if t.get_dest_location().is_some() {
+        mask |= 0x40;
+    }
+    if matches!(t.get_gameobject(), Some(GoTarget::Gameobject { .. })) {
+        mask |= 0x800;
+    }
+    mask |= match t.get_item() {
+        Some(ItemTarget::Item { .. }) => 0x10,
+        Some(ItemTarget::TradeItem { .. }) => 0x1000,
+        None => 0,
+    };
+    mask |= match t.get_corpse() {
+        Some(Corpse::Corpse { .. }) => 0x8000,
+        Some(Corpse::PvpCorpse { .. }) => 0x200,
+        None => 0,
+    };
+    if mask == 0 && !t.is_empty() {
+        1
+    } else {
+        mask
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -976,40 +1015,5 @@ mod tests {
             reported_failure(133, None, cast_result(CastRefusalReason::NoPower), None),
             [133, 0, 0, 0, 0x02, 0x4D]
         );
-    }
-}
-
-// Reconstruct the verifiable flags the decoder retains. Other flags still
-// distinguish a non-empty target from a spell that permits no target at all.
-pub(super) fn explicit_mask(targets: &SpellCastTargets) -> u32 {
-    use lyracore_protocol::messages::vanilla::SpellCastTargets_SpellCastTargetFlags_Corpse as Corpse;
-    let t = &targets.target_flags;
-    let mut mask = 0;
-    if t.get_unit().is_some() {
-        mask |= 2;
-    }
-    if t.get_source_location().is_some() {
-        mask |= 0x20;
-    }
-    if t.get_dest_location().is_some() {
-        mask |= 0x40;
-    }
-    if matches!(t.get_gameobject(), Some(GoTarget::Gameobject { .. })) {
-        mask |= 0x800;
-    }
-    mask |= match t.get_item() {
-        Some(ItemTarget::Item { .. }) => 0x10,
-        Some(ItemTarget::TradeItem { .. }) => 0x1000,
-        None => 0,
-    };
-    mask |= match t.get_corpse() {
-        Some(Corpse::Corpse { .. }) => 0x8000,
-        Some(Corpse::PvpCorpse { .. }) => 0x200,
-        None => 0,
-    };
-    if mask == 0 && !t.is_empty() {
-        1
-    } else {
-        mask
     }
 }

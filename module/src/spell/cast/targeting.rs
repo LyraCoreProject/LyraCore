@@ -631,6 +631,10 @@ fn cannon_destination(
 
 /// `sight_from_dest` checks an area's line of sight from `dest`, as vmangos does from the trap
 /// that casts a Hunter Trap's spell.
+#[expect(
+    clippy::too_many_lines,
+    reason = "Keep implicit target selection together by target mode"
+)]
 pub(crate) fn select_targets(
     ctx: &ReducerContext,
     caster_guid: u64,
@@ -2246,6 +2250,10 @@ fn place_aura_with_dr(
     applied
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "Keep diminishing returns and aura replacement callbacks in application order"
+)]
 fn insert_aura_with_dr(
     ctx: &ReducerContext,
     e: &SpellEffect,
@@ -2701,6 +2709,10 @@ fn insert_aura_with_dr(
 }
 
 #[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_lines,
+    reason = "Keep effect dispatch together with shared hit state"
+)]
 pub(crate) fn apply_effect(
     ctx: &ReducerContext,
     e: &SpellEffect,

@@ -36,7 +36,6 @@ pub(crate) fn ribbly(ctx: &ReducerContext, instance: u64) -> Result<(), String> 
 }
 
 /// SetData(TYPE_PLUGGER, SPECIAL): the next state and count, and whether Plugger attacks.
-
 fn theft(state: u8, stolen: u32) -> Option<(u8, u32, bool)> {
     if matches!(state, ENCOUNTER_IN_PROGRESS | ENCOUNTER_DONE) {
         return None;
@@ -50,7 +49,6 @@ fn theft(state: u8, stolen: u32) -> Option<(u8, u32, bool)> {
 }
 
 /// GOHello of a Dark Iron Ale Mug or Grim Guzzler Boar. The chest still opens.
-
 pub(crate) fn stolen(ctx: &ReducerContext, thief: &WorldEntity) {
     let instance = thief.instance_id;
     if !thief.is_player()
@@ -104,7 +102,6 @@ pub(crate) fn stolen(ctx: &ReducerContext, thief: &WorldEntity) {
 }
 
 /// JustDied sets the event in progress even though Plugger is gone.
-
 pub(crate) fn plugger_died(ctx: &ReducerContext, plugger: &crate::hooks::CreatureDeathPayload) {
     let instance = plugger.instance_id;
     if plugger.entry != PLUGGER

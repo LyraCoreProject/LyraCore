@@ -935,14 +935,14 @@ pub(crate) struct LoginState {
     pub loaded_durations: Vec<(u64, u32)>,
 }
 
-pub(crate) fn apply_player_login(
+fn login_character(
     ctx: &ReducerContext,
     account: &crate::Account,
     character_guid: u64,
-    entry: WorldEntry,
-) -> Result<LoginState, String> {
-    let chars = ctx.db.game_character();
-    let mut character = chars
+) -> Result<crate::Character, String> {
+    let character = ctx
+        .db
+        .game_character()
         .guid()
         .find(character_guid)
         .ok_or_else(|| format!("no such character: {character_guid}"))?;
@@ -956,6 +956,17 @@ pub(crate) fn apply_player_login(
         ));
     }
 
+    Ok(character)
+}
+
+pub(crate) fn apply_player_login(
+    ctx: &ReducerContext,
+    account: &crate::Account,
+    character_guid: u64,
+    entry: WorldEntry,
+) -> Result<LoginState, String> {
+    let chars = ctx.db.game_character();
+    let mut character = login_character(ctx, account, character_guid)?;
     if entry == WorldEntry::Login {
         crate::group::restore_membership(ctx, character_guid);
         crate::spell::upgrade_action_buttons(ctx, character_guid);

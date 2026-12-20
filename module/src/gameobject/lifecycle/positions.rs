@@ -3,6 +3,10 @@
 
 // Preserve the source decimal literals, including its rounded orientations.
 #[allow(clippy::excessive_precision, clippy::approx_constant)]
+#[expect(
+    clippy::too_many_lines,
+    reason = "One static coordinate table indexed by zone"
+)]
 pub(super) fn positions(zone: u32) -> &'static [[f32; 4]] {
     match zone {
         33 => &[

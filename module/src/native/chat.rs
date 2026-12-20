@@ -303,10 +303,7 @@ fn sanitize(text: &mut String, collapse_spaces: bool, severity: u32) -> bool {
         match bytes.next() {
             Some(b'|') => (),
             Some(c @ (b'c' | b'H' | b'h' | b'r'))
-                if severity == 1 || sequence.next() == Some(c) =>
-            {
-                ()
-            }
+                if severity == 1 || sequence.next() == Some(c) => {}
             _ => return false,
         }
     }
@@ -323,6 +320,10 @@ fn enabled_by_default(ctx: &ReducerContext, key: &str) -> bool {
         .is_none_or(|row| row.value != "0" && !row.value.eq_ignore_ascii_case("false"))
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "Keep chat routing together with common sender and channel validation"
+)]
 pub(super) fn receive(
     ctx: &ReducerContext,
     connection: &NativeWorldConnection,

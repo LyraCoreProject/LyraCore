@@ -2471,6 +2471,10 @@ pub(super) fn retaliate_on_arrival(
 }
 
 /// Returns whether an impact is pending for the explicit target.
+#[expect(
+    clippy::too_many_lines,
+    reason = "Keep spell effect execution in target and callback order"
+)]
 fn run_spell_effects(
     ctx: &ReducerContext,
     spell: &LoadedSpell,
@@ -4545,6 +4549,10 @@ struct GateCheck<'a> {
 }
 
 impl GateCheck<'_> {
+    #[expect(
+        clippy::too_many_lines,
+        reason = "Keep cast gate dispatch exhaustive and aligned with the gate order"
+    )]
     fn gate(&self, gate: CastGate) -> Result<(), CastGateRefusal> {
         let (ctx, caster, spell, request) = (self.ctx, self.caster, self.spell, self.request);
         let (hdr, effects) = (&spell.header, spell.effects.as_slice());

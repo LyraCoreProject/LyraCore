@@ -524,12 +524,11 @@ mod tests {
 
     #[test]
     fn eastern_one_shots_distinguish_attempts_from_successful_casts() {
-        for (action, threshold, reset) in [(rotation(16573)[0], None, Reset::OnSuccess)] {
-            assert_eq!(action.slot.target, Caster);
-            assert_eq!(action.below_pct, threshold);
-            assert_eq!(action.reset, reset);
-            assert_eq!(action.slot.repeat_ms, (0, 0));
-        }
+        let action = rotation(16573)[0];
+        assert_eq!(action.slot.target, Caster);
+        assert_eq!(action.below_pct, None);
+        assert_eq!(action.reset, Reset::OnSuccess);
+        assert_eq!(action.slot.repeat_ms, (0, 0));
         let summon = rotation(9039)[4];
         assert_eq!(summon.slot.cast_flags, TRIGGERED);
         assert_eq!(summon.reset, Reset::OnAttempt);

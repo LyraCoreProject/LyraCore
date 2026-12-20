@@ -998,6 +998,10 @@ fn swap_item(
         })
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "Keep inventory opcode dispatch together with the shared refusal mapping"
+)]
 pub(super) fn receive(
     ctx: &ReducerContext,
     connection: ConnectionId,
