@@ -1,6 +1,8 @@
 //! Map::GetWalkRandomPosition, DetourNavMeshQuery and DetourCommon at
 //! vmangos d9173eca. Coordinates here are world XYZ (Detour uses YZX).
+mod corridor;
 use super::*;
+pub(super) use corridor::corners;
 use lyracore_shared::nav::polygon::{Point, Polygon};
 use std::collections::BTreeMap;
 
@@ -47,7 +49,18 @@ pub(crate) fn mapped_wander(
         };
         to
     };
-    Some(scripted_path(ctx, map, instance, from.into(), to.into()).points)
+    Some(
+        sample_route(
+            ctx,
+            map,
+            instance,
+            from.into(),
+            to.into(),
+            0.0,
+            Sampling::Wander,
+        )
+        .points,
+    )
 }
 
 fn local_mesh(ctx: &ReducerContext, map: u32, center: Point, radius: f32) -> Option<Mesh> {
@@ -516,7 +529,7 @@ fn sample(
 mod tests {
     use super::*;
 
-    fn square(id: u32, x: f32, width: f32) -> Polygon {
+    pub(super) fn square(id: u32, x: f32, width: f32) -> Polygon {
         Polygon {
             id,
             climb: 1.0,
