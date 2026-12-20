@@ -1884,10 +1884,15 @@ pub(crate) fn chest_phase(state: u8, respawn_at_micros: u64, despawned: bool) ->
     }
 }
 
-/// When a chest that despawns at `now` respawns. `None` for a chest that never respawns: one in an
-/// Instance, or one whose respawn delay is 0 (vmangos `spawntimesecsmin` of 0 or less).
-pub(crate) fn chest_respawn_at(now: u64, respawn_secs: u32, instance_id: u64) -> Option<u64> {
-    (instance_id == 0 && respawn_secs != 0).then(|| now + u64::from(respawn_secs) * 1_000_000)
+// A configured zero leaves a depleted chest gone. Random or population
+// scaling must not turn a timed placement into a permanent depletion.
+fn depletion_delay(kind: u8, instance_id: u64, base: u32, scaled: u32) -> u32 {
+    match kind {
+        go_type::CHEST if base == 0 => 0,
+        go_type::CHEST => scaled.max(1),
+        go_type::FISHING_HOLE if instance_id != 0 => 0,
+        _ => scaled,
+    }
 }
 
 /// Records a Character the chest showed its loot to; the quest rows it needs keep the chest.
@@ -2000,17 +2005,14 @@ fn hide_depleted_chest(ctx: &ReducerContext, mut chest: GameObject, template: &G
         return;
     }
     deactivation_visuals(ctx, &chest, template);
-    let delay = placement_delay(ctx, &chest, template);
-    let respawn_at = chest_respawn_at(
-        crate::time::now_secs(ctx) * 1_000_000,
-        delay,
-        chest.instance_id,
-    );
-    if respawn_at.is_some() && pool_member_used_up(ctx, chest.guid) {
+    let base = base_delay(ctx, &chest, Some(template));
+    let scaled = compute_respawn_delay(ctx, chest.spawn_flags, base);
+    let delay = depletion_delay(template.type_id, chest.instance_id, base, scaled);
+    if delay != 0 && pool_member_used_up(ctx, chest.guid) {
         return;
     }
     chest.despawned = true;
-    chest.respawn_at_micros = respawn_at.unwrap_or(0);
+    chest.respawn_at_micros = respawn_deadline(ctx, delay);
     chest.update(ctx);
 }
 
@@ -2994,36 +2996,51 @@ pub(crate) fn link_summoned_copies(ctx: &ReducerContext) -> u64 {
     linked
 }
 
-/// Stamps an opened or despawned world chest that has no respawn time, so the respawn pass can
-/// reach it. Returns the number stamped. Idempotent: a stamped chest no longer matches.
+/// Recover legacy opened or depleted chests missing a timer in any map copy.
+/// A placement can override its template delay in either direction.
 pub(crate) fn stamp_opened_chests(ctx: &ReducerContext) -> u64 {
-    let chest_entries: Vec<u32> = ctx
+    let templates: Vec<_> = ctx
         .db
         .game_gameobject_template()
         .iter()
-        .filter(|template| template.type_id == go_type::CHEST && template.respawn_secs != 0)
-        .map(|template| template.entry)
+        .filter(|template| template.type_id == go_type::CHEST)
         .collect();
     let now = now_micros(ctx);
     let mut stamped = 0;
-    for entry in chest_entries {
+    for template in templates {
         let opened: Vec<GameObject> = ctx
             .db
             .game_gameobject()
             .by_template_scope()
-            .filter(entry)
+            .filter(template.entry)
             .filter(|chest| {
                 chest.respawn_at_micros == 0
-                    && chest.instance_id == 0
                     && chest_phase(chest.state, chest.respawn_at_micros, chest.despawned)
                         != ChestPhase::Ready
                     && !loot_window_open(ctx, chest.guid)
-                    && crate::game_events::spawn_shows(ctx, chest.guid)
-                    && !summoned_only(ctx, chest)
+                    && !script::is_summon(chest.guid)
+                    && !script::unloaded(ctx, chest.guid)
+                    && !crate::areatrigger::darkmoon_chest(chest.map_id, chest.template_entry)
+                    && placement_guid(ctx, chest).is_some_and(|source| !rests_hidden(ctx, source))
             })
             .collect();
         for mut chest in opened {
-            chest.respawn_at_micros = now;
+            let base = base_delay(ctx, &chest, Some(&template));
+            if base == 0 {
+                continue;
+            }
+            // Old instance depletions have no timestamp. Start a fresh wait
+            // rather than giving a free refill on publish. Open rolls and
+            // legacy world chests still enter the next maintenance pass.
+            chest.respawn_at_micros = if chest.despawned && chest.instance_id != 0 {
+                let scaled = compute_respawn_delay(ctx, chest.spawn_flags, base);
+                respawn_deadline(
+                    ctx,
+                    depletion_delay(template.type_id, chest.instance_id, base, scaled),
+                )
+            } else {
+                now
+            };
             chest.update(ctx);
             stamped += 1;
         }
@@ -5317,18 +5334,21 @@ mod tests {
     }
 
     #[test]
-    fn a_despawned_chest_respawns_its_delay_later() {
-        assert_eq!(chest_respawn_at(1_000, 600, 0), Some(600_001_000));
+    fn only_a_zero_base_leaves_a_depleted_chest_gone() {
+        for instance in [0, 7] {
+            assert_eq!(depletion_delay(go_type::CHEST, instance, 600, 540), 540);
+            assert_eq!(depletion_delay(go_type::CHEST, instance, 0, 0), 0);
+            for scaled in [adjusted_respawn(1, 90, 0), adjusted_respawn(1, 100, 5000)] {
+                assert_eq!(scaled, 0);
+                assert_eq!(depletion_delay(go_type::CHEST, instance, 1, scaled), 1);
+            }
+        }
     }
 
     #[test]
-    fn a_chest_without_a_respawn_time_never_respawns() {
-        assert_eq!(chest_respawn_at(1_000, 0, 0), None);
-    }
-
-    #[test]
-    fn a_chest_in_an_instance_never_respawns() {
-        assert_eq!(chest_respawn_at(1_000, 600, 7), None);
+    fn a_spent_fishing_hole_still_respawns_only_in_the_world() {
+        assert_eq!(depletion_delay(go_type::FISHING_HOLE, 0, 600, 540), 540);
+        assert_eq!(depletion_delay(go_type::FISHING_HOLE, 7, 600, 540), 0);
     }
 
     #[test]

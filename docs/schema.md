@@ -1672,12 +1672,16 @@ The importer rolls the open-world pools through `arm_pools`, grouped so one call
 An open-world member that is up has an object at guid `POOL_TAG | point`. In an Instance it has an
 object at `POOL_TAG | GO_COPY_BAND | copy_id` and a `game_gameobject_pool_copy` row naming its
 Instance and point. `create_instance` rolls the top-level pools of its map and teardown forgets
-their copy rows. A looted chest or gathered node in a pool leaves its pool: a top-level pool rolls
-a replacement, and a child pool hands its place to another child pool of its parent, leaving the used
+their copy rows. When a gathered node or timed chest leaves its pool, a top-level pool rolls
+a replacement and a child pool hands its place to another child pool of its parent, leaving the used
 place empty when no sibling wins. A `game_gameobject_pool_selection` row holds each selected child
 in its scope even when it has no object. Reloading a root or removing an Instance clears its selections.
-The replacement stays hidden until its own respawn delay passes. A pooled chest in an Instance,
-or one without a respawn time, despawns in place like any chest.
+A replacement appears after its own delay, immediately if zero. In both the open world and an
+Instance, a normally spawned chest with a positive placement delay rotates its pool on depletion
+or respawns in place outside a pool. Scaling keeps at least one second. A depleted chest with a
+zero base delay stays gone in place and does not rotate its pool. Publish repair starts a fresh
+wait for legacy depleted instance chests missing a positive timer. Summons and dedicated
+restock timers follow their own rules.
 
 ### Summoned GameObject spawns
 
