@@ -366,6 +366,17 @@ fn another_pull_does_not_extend_a_buttons_auto_close_timer() {
     ));
     assert!(poll_until(Duration::from_secs(10), || state() == (0, 0)));
 
+    // The pose resets on the deadline pass. Reuse becomes possible
+    // only when the following object update finishes deactivation.
+    let button = &shard.query_rows(&format!(
+        "SELECT guid FROM game_gameobject WHERE template_entry = {BUTTON_ENTRY}"
+    ))[0]["guid"];
+    assert!(poll_until(Duration::from_secs(10), || shard
+        .query_rows(&format!(
+            "SELECT go_guid FROM game_script_object_pending WHERE go_guid = {button}"
+        ))
+        .is_empty()));
+
     // An initially open button activates closed. Command 80 can then change its
     // pose without granting a new use or preventing the scheduled reset.
     shard.assert_sql(&format!(

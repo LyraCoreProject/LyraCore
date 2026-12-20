@@ -2141,7 +2141,7 @@ fn switched_state(state: u8) -> u8 {
 }
 
 fn activate_door_or_button(ctx: &ReducerContext, object: &mut GameObject) -> bool {
-    if door_or_button_active(ctx, object.guid) {
+    if door_or_button_active(ctx, object.guid) || script::deactivating(ctx, object.guid) {
         return false;
     }
     ctx.db
@@ -2247,6 +2247,17 @@ fn deactivation_visuals(ctx: &ReducerContext, object: &GameObject, template: &Ga
 }
 
 fn reset_activation(ctx: &ReducerContext, mut object: GameObject, template: &GameObjectTemplate) {
+    if matches!(template.type_id, go_type::DOOR | go_type::BUTTON) {
+        // ResetDoorOrButton switches the pose now. Until the next Update
+        // processes GO_JUST_DEACTIVATED even another script cannot reopen it.
+        if !script::deactivating(ctx, object.guid) {
+            clear_activation(ctx, &mut object, template.type_id);
+            object.respawn_at_micros = 0;
+            script::queue_deactivation(ctx, object.guid, 0);
+            object.update(ctx);
+        }
+        return;
+    }
     deactivation_visuals(ctx, &object, template);
     clear_activation(ctx, &mut object, template.type_id);
     object.respawn_at_micros = 0;
@@ -2708,6 +2719,12 @@ pub(crate) fn deactivate_from_script(ctx: &ReducerContext, mut object: GameObjec
         return;
     }
     if let Some(template) = &template {
+        if object.instance_id == 0
+            && matches!(template.type_id, go_type::DOOR | go_type::BUTTON)
+            && !summoned_only(ctx, &object)
+        {
+            clear_lock(ctx, object.guid);
+        }
         deactivation_visuals(ctx, &object, template);
     } else if object.animation_progress != 0 {
         crate::native::object::despawn_anim(ctx, object.guid);
@@ -4144,6 +4161,7 @@ fn use_resolved_gameobject(
             if player
                 && matches!(name, "go_shadowforge_brazier" | "go_relic_coffer_door")
                 && !door_or_button_active(ctx, go.guid)
+                && !script::deactivating(ctx, go.guid)
             {
                 crate::encounter::blackrock_depths::object_used(ctx, &user, &go, name);
             }
@@ -4230,6 +4248,16 @@ fn use_resolved_gameobject(
     Ok(show_loot)
 }
 
+// A grid visit includes spent traps and inactive script summons, but
+// not placements that were never loaded or were removed from the map.
+fn resident_placement(ctx: &ReducerContext, object: &GameObject) -> bool {
+    !object.despawned
+        || object.respawn_at_micros != 0
+        || (summoned_only(ctx, object)
+            && !script::unloaded(ctx, object.guid)
+            && crate::game_events::spawn_shows(ctx, spawn_guid_of(ctx, object)))
+}
+
 /// GameObject::TriggerLinkedGameObject checks the nearest matching placement, even
 /// when it is hidden. A spent trap does not redirect its link to a more distant one.
 pub(crate) fn nearest_object(
@@ -4237,13 +4265,14 @@ pub(crate) fn nearest_object(
     center: [f32; 3],
     radius: f32,
 ) -> Option<GameObject> {
-    nearest_placement(objects, center, radius).filter(|object| !object.despawned)
+    nearest_placement(objects, center, radius, |_| true).filter(|object| !object.despawned)
 }
 
 fn nearest_placement(
     objects: impl Iterator<Item = GameObject>,
     [x, y, z]: [f32; 3],
     radius: f32,
+    include: impl Fn(&GameObject) -> bool,
 ) -> Option<GameObject> {
     // IsWithinDistInMap adds both GameObjects' bounding radii.
     let range = radius + 2.0 * 0.389;
@@ -4251,7 +4280,7 @@ fn nearest_placement(
         .filter_map(|object| {
             let (dx, dy, dz) = (object.x - x, object.y - y, object.z - z);
             let distance = dx * dx + dy * dy + dz * dz;
-            (distance < range * range).then_some((distance, object))
+            (distance < range * range && include(&object)).then_some((distance, object))
         })
         .min_by(|(a, left), (b, right)| a.total_cmp(b).then_with(|| left.guid.cmp(&right.guid)))
         .map(|(_, object)| object)
@@ -4284,7 +4313,9 @@ fn respawn_linked_trap(ctx: &ReducerContext, parent: &GameObject) {
         parent.map_id,
         parent.instance_id,
     ));
-    let Some(mut trap) = nearest_placement(candidates, [parent.x, parent.y, parent.z], 0.5) else {
+    let Some(mut trap) = nearest_placement(candidates, [parent.x, parent.y, parent.z], 0.5, |go| {
+        resident_placement(ctx, go)
+    }) else {
         return;
     };
     // Respawn only advances an outstanding timer on a default spawn.
@@ -4321,7 +4352,10 @@ fn trigger_linked_trap(
         .game_gameobject()
         .by_template_scope()
         .filter((entry, map, instance));
-    let Some(object) = nearest_object(candidates, center, range) else {
+    let Some(object) =
+        nearest_placement(candidates, center, range, |go| resident_placement(ctx, go))
+            .filter(|go| !go.despawned)
+    else {
         return;
     };
     trigger_trap(ctx, user, object, &template, trap, spell);
