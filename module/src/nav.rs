@@ -877,6 +877,7 @@ pub(crate) fn route_path_with_budget(
 
 enum Sampling {
     Walk(u32),
+    Wander,
     Scripted,
 }
 
@@ -933,7 +934,7 @@ fn sample_route(
 ) -> RoutePath {
     let max_expansions = match sampling {
         Sampling::Walk(budget) => budget,
-        Sampling::Scripted => LEG_MAX_EXPANSIONS,
+        Sampling::Scripted | Sampling::Wander => LEG_MAX_EXPANSIONS,
     };
     use lyracore_shared::movement_path::{self, MAX_DISTANCE, MAX_POINTS};
     let cur = (start.0, start.1);
@@ -964,6 +965,14 @@ fn sample_route(
             stop_dist,
         )]
     };
+    // A clear coarse grid can still cross a hole in the polygon mesh.
+    // Keep grid detours, clipping, collision and wire checks intact.
+    let planned =
+        if enabled && matches!(sampling, Sampling::Scripted) && planned.as_slice() == [dest] {
+            random::corners(ctx, map_id, start.into(), destination.into()).unwrap_or(planned)
+        } else {
+            planned
+        };
     result.step.first_waypoint = planned.first().copied().map(RoutePoint::from);
     let mut fetch = |cx, cy| cells.fetch(cx, cy);
     let mut from = start;
@@ -975,7 +984,9 @@ fn sample_route(
             }
             let spacing = match sampling {
                 Sampling::Walk(_) => lyracore_shared::terrain::QUAD,
-                Sampling::Scripted => script_step((point.0 - from.0).hypot(point.1 - from.1)),
+                Sampling::Scripted | Sampling::Wander => {
+                    script_step((point.0 - from.0).hypot(point.1 - from.1))
+                }
             };
             let sample =
                 sample_walking_step((from.0, from.1), point, remaining.min(spacing), |stepped| {
@@ -1028,7 +1039,7 @@ fn sample_route(
     if let Some(points) = fit_wire_path(
         start,
         &result.points,
-        matches!(sampling, Sampling::Scripted),
+        matches!(sampling, Sampling::Scripted | Sampling::Wander),
         |from, to| {
             segment_clear_with_fetch(ctx, map_id, instance_id, from, to, enabled, &mut fetch)
         },
