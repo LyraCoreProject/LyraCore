@@ -10,6 +10,7 @@ scenarios = ["chat_messages"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "crates/lyracore-protocol/src/codec/social.rs", function = "boss_whisper_writes_speaker_name_then_recipient_guid", rung = "codec" },
     { path = "module/tests/quest_gossip_scripts.rs", function = "a_quest_emote_names_its_creature_and_addresses_the_character", rung = "durable_module" },
     { path = "module/tests/battlegrounds.rs", function = "raid_warnings_follow_the_battleground_raid_and_its_assistants", rung = "durable_module" },
     { path = "module/tests/conformance/chat_emotes.rs", function = "help_override_and_grant_change_only_the_requesting_accounts_listing", rung = "durable_module" },

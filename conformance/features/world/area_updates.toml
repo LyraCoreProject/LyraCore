@@ -29,3 +29,8 @@ status = "unverified"
 path = "module/src/native/world.rs"
 function = "mac_zone_update_resets_only_the_passenger_camera_with_the_current_pose"
 rung = "unit"
+
+[[tests]]
+path = "crates/lyracore-shared/src/vmap.rs"
+function = "area_probe_distinguishes_stacked_groups_and_legacy_floors"
+rung = "unit"

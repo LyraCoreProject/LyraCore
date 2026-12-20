@@ -3422,3 +3422,38 @@ rung = "unit"
 path = "module/tests/conformance/cast_rules.rs"
 function = "intimidating_shout_names_the_source_and_fears_the_primary_before_the_next_batch"
 rung = "durable_module"
+
+[[tests]]
+path = "module/src/spell/cast/targeting.rs"
+function = "shadow_storm_keeps_the_boundary_and_outer_ring"
+rung = "unit"
+
+[[tests]]
+path = "module/src/native/spell.rs"
+function = "periodic_logs_follow_the_aura_target_for_observers"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/scheduler.rs"
+function = "consecration_recalculates_each_tick_independently_of_entry_damage"
+rung = "unit"
+
+[[tests]]
+path = "module/src/threat.rs"
+function = "periodic_power_shares_only_the_effective_gain"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/cast/object.rs"
+function = "reflected_object_spells_skip_every_effect_without_rerolling"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/proc.rs"
+function = "reflection_charges_require_a_matching_spell_school"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/cast/resolve.rs"
+function = "only_eligible_harmful_magic_can_reflect"
+rung = "unit"

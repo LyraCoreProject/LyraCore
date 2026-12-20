@@ -9,6 +9,7 @@ required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["direct_trade"]
 prerequisites = []
 tests = [
+    { path = "module/src/native/cast.rs", function = "every_cast_refusal_reason_reports_its_1_12_1_cast_result", rung = "unit" },
     { path = "module/tests/trade_bag_items.rs", function = "moving_or_teleporting_out_of_interaction_range_cancels_both_trade_windows", rung = "durable_module" },
     { path = "module/tests/trade_bag_items.rs", function = "death_keeps_an_open_trade_until_logout_clears_the_offer_and_notifies_the_partner", rung = "durable_module" },
     { path = "module/tests/conformance/tier1.rs", function = "direct_trade_matches_its_golden_trace", rung = "durable_module" },
