@@ -36,7 +36,7 @@ crate::character_owned!(delete, fn sweep_delete_game_fatigue_state(ctx, characte
 });
 crate::character_owned!(not_transported, fn sweep_transfer_game_fatigue_state());
 
-const FULL_FATIGUE_MS: u32 = (FULL_FATIGUE_MICROS / 1000) as u32;
+pub(crate) const FULL_FATIGUE_MS: u32 = (FULL_FATIGUE_MICROS / 1000) as u32;
 
 pub(crate) fn feels_fatigue(entity: &WorldEntity) -> bool {
     entity.is_player()
@@ -69,8 +69,11 @@ pub(crate) fn update_fatigue_edge(ctx: &ReducerContext, mover: &WorldEntity, in_
     if state.in_deep_water == in_deep_water {
         return;
     }
-    let elapsed =
-        now.to_micros_since_unix_epoch() - state.last_evaluated.to_micros_since_unix_epoch();
+    let elapsed = if state.in_deep_water && crate::gm::in_mode(ctx, mover.guid) {
+        0
+    } else {
+        now.to_micros_since_unix_epoch() - state.last_evaluated.to_micros_since_unix_epoch()
+    };
     state.remaining_micros =
         advance_fatigue(state.remaining_micros, state.in_deep_water, elapsed).remaining_micros;
     state.last_evaluated = now;
@@ -102,6 +105,9 @@ pub(crate) fn tick_fatigue(ctx: &ReducerContext) {
         let draining = state.in_deep_water && !crate::taxi::is_in_flight(ctx, guid);
         let elapsed =
             now.to_micros_since_unix_epoch() - state.last_evaluated.to_micros_since_unix_epoch();
+        if draining && crate::gm::in_mode(ctx, guid) {
+            continue;
+        }
         let advanced = advance_fatigue(state.remaining_micros, draining, elapsed);
         state.remaining_micros = advanced.remaining_micros;
         state.last_evaluated = advanced.evaluated_at(now);

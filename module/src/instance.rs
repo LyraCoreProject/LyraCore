@@ -1387,6 +1387,8 @@ pub struct UnloadedRaid {
     /// Explicit final claims only. Older saves have no proof of depletion.
     #[default(None::<Vec<u128>>)]
     pub depleted_chests: Option<Vec<u128>>,
+    #[default(None::<blackwing_lair::BlackwingSave>)]
+    pub blackwing: Option<blackwing_lair::BlackwingSave>,
 }
 
 crate::outside_table_catalog!(game_unloaded_raid);
@@ -1438,6 +1440,7 @@ fn unload_raid(ctx: &ReducerContext, run: &GameInstance) {
     let depleted = crate::gameobject::depleted_chests(ctx, instance_id);
     ctx.db.game_unloaded_raid().insert(UnloadedRaid {
         depleted_chests: (!depleted.is_empty()).then_some(depleted),
+        blackwing: blackwing_lair::snapshot(ctx, run.map_id, instance_id),
         instance_id,
         creatures,
         objects,
@@ -1495,6 +1498,9 @@ pub(crate) fn load_raid(ctx: &ReducerContext, map: u32, instance: u64) -> Result
         &deadlines,
         snapshot.depleted_chests.as_deref().unwrap_or_default(),
     )?;
+    if let Some(blackwing) = snapshot.blackwing {
+        blackwing.restore(ctx, instance);
+    }
     unloaded.instance_id().delete(instance);
     ctx.db.game_instance().instance_id().update(GameInstance {
         last_empty_at_micros: 0,

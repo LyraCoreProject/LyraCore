@@ -105,7 +105,7 @@ pub(crate) fn weather_changed(ctx: &ReducerContext, row: &ZoneWeather, scope: Op
 }
 
 pub(crate) fn breath_event(ctx: &ReducerContext, row: &BreathRelayEvent) {
-    let message = match row.kind {
+    let mut message = match row.kind {
         crate::breath_relay::KIND_START | crate::breath_relay::KIND_BREATH_RECOVER => {
             codec::build_breath_timer_start(
                 row.kind == crate::breath_relay::KIND_START,
@@ -129,6 +129,13 @@ pub(crate) fn breath_event(ctx: &ReducerContext, row: &BreathRelayEvent) {
         }
         _ => return,
     };
+    if let ServerOpcodeMessage::SMSG_START_MIRROR_TIMER(timer) = &mut message {
+        // Player::SendMirrorTimers resends the full timer on a freeze change.
+        timer.is_frozen = matches!(
+            row.kind,
+            crate::breath_relay::KIND_START | crate::breath_relay::KIND_FATIGUE_DRAIN
+        ) && crate::gm::in_mode(ctx, row.character_guid);
+    }
     if matches!(
         message,
         ServerOpcodeMessage::SMSG_ENVIRONMENTAL_DAMAGE_LOG(_)

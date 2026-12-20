@@ -264,8 +264,9 @@ fn enter_for(ctx: &ReducerContext, guid: u64, opponent: u64, duration_ms: u64) {
             crate::creatures::tick::critter::enter_combat(ctx, guid);
         }
         interrupt_non_combat_cast(ctx, guid);
+        // Renewing combat during an assistance wait must not discard its restart.
+        crate::creatures::distraction::clear(ctx, guid);
     }
-    crate::creatures::distraction::clear(ctx, guid);
 }
 
 /// Ports the timed non-combat cast interrupt of vmangos `Unit::SetInCombatState`.
@@ -392,13 +393,20 @@ fn join_fight(ctx: &ReducerContext, creature_guid: u64, target_guid: u64) {
 // TimedFleeingMovementGenerator::Finalize restarts Attack, not combat.
 // Do not fire another aggro hook or displace a callback's new victim.
 pub(crate) fn finish_rout(ctx: &ReducerContext, mut attack: MeleeAttack) {
-    let guid = attack.attacker_guid;
-    let victim = attack.target_guid;
     let armed = attack.rout_remaining_ms.take().is_some();
-    let pursuit = attack.pursuit_ends_ms;
     attack.rout_ends_ms = crate::creatures::ROUT_SPENT_MS;
     attack.rout_resume_ms = 0;
-    MeleeAttack::update(ctx, attack);
+    let attack = MeleeAttack::update(ctx, attack);
+    if armed {
+        restart_creature_attack(ctx, &attack);
+    }
+}
+
+// Both timed flight and the assistance pause finish with AttackStop(true)
+// and AttackStart on the current victim (IdleMovementGenerator.cpp:80–88).
+pub(crate) fn restart_creature_attack(ctx: &ReducerContext, attack: &MeleeAttack) {
+    let guid = attack.attacker_guid;
+    let victim = attack.target_guid;
     let can_restart = || {
         crate::pass::unit(ctx, guid).is_some_and(|unit| {
             !unit.dead
@@ -409,8 +417,7 @@ pub(crate) fn finish_rout(ctx: &ReducerContext, mut attack: MeleeAttack) {
             && crate::pass::unit(ctx, victim)
                 .is_some_and(|target| !target.dead && target.health != 0)
     };
-    if !armed
-        || !can_restart()
+    if !can_restart()
         || !MeleeAttack::stop_attack(ctx, guid, AttackEnd::Restart)
         || ctx
             .db
@@ -422,7 +429,7 @@ pub(crate) fn finish_rout(ctx: &ReducerContext, mut attack: MeleeAttack) {
         return;
     }
     clear_target(ctx, guid);
-    if can_restart() && begin_creature_attack(ctx, guid, victim, Some(pursuit)) {
+    if can_restart() && begin_creature_attack(ctx, guid, victim, Some(attack)) {
         return;
     }
     // No attack to carry the shared timer. Do not detach a replacement.
@@ -452,7 +459,7 @@ fn begin_creature_attack(
     ctx: &ReducerContext,
     creature_guid: u64,
     target_guid: u64,
-    resumed_pursuit: Option<u32>,
+    resumed: Option<&MeleeAttack>,
 ) -> bool {
     // Scripts and queued retaliation can bypass the player attack checks.
     // Validate both participants before even a passive reaction can add threat.
@@ -497,10 +504,10 @@ fn begin_creature_attack(
             last_swing_ms: 0,
             ranged_spell_id: 0,
             last_offhand_swing_ms: 0,
-            rout_ends_ms: resumed_pursuit.map_or(0, |_| crate::creatures::ROUT_SPENT_MS),
-            rout_remaining_ms: None,
-            rout_resume_ms: 0,
-            pursuit_ends_ms: resumed_pursuit.unwrap_or(0),
+            rout_ends_ms: resumed.map_or(0, |a| a.rout_ends_ms),
+            rout_remaining_ms: resumed.and_then(|a| a.rout_remaining_ms),
+            rout_resume_ms: resumed.map_or(0, |a| a.rout_resume_ms),
+            pursuit_ends_ms: resumed.map_or(0, |a| a.pursuit_ends_ms),
             leash_x: 0.0,
             leash_y: 0.0,
             swing_error: 0,

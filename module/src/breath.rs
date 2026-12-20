@@ -1,6 +1,7 @@
 use spacetimedb::{reducer, table, ReducerContext, ScheduleAt, Table, Timestamp};
 
 use crate::combat::EnvironmentalHit;
+use crate::fatigue::game_fatigue_state;
 use crate::{game_world_entity, world::WorldEntity, Aura};
 
 const FULL_AIR_MICROS: i64 = 60_000_000;
@@ -105,6 +106,70 @@ fn send_timer(ctx: &ReducerContext, state: &BreathState, full: i64) {
         (state.remaining_air_micros / 1000) as u32,
         (full / 1000) as u32,
     );
+}
+
+// Account for time before the freeze once. An already-empty bar can have
+// a fraction of its two-second damage pulse left. Shift its clock on resume.
+fn change_clock(remaining: &mut i64, last: &mut Timestamp, now: Timestamp, since: Option<i64>) {
+    let at = now.to_micros_since_unix_epoch();
+    let previous = last.to_micros_since_unix_epoch();
+    match since {
+        Some(start) => {
+            let carry = if start > 0 {
+                start.saturating_sub(previous).max(0)
+            } else {
+                0
+            };
+            *last = Timestamp::from_micros_since_unix_epoch(at.saturating_sub(carry));
+        }
+        None if *remaining > 0 => {
+            let spent = at.saturating_sub(previous).clamp(0, *remaining);
+            *remaining -= spent;
+            *last = Timestamp::from_micros_since_unix_epoch(previous + spent);
+        }
+        None => {}
+    }
+}
+
+pub(crate) fn mode_changed(ctx: &ReducerContext, guid: u64, now: Timestamp, since: Option<i64>) {
+    let air = ctx.db.game_breath_state();
+    if let Some(mut row) = air.entity_guid().find(guid).filter(|r| r.draining) {
+        change_clock(
+            &mut row.remaining_air_micros,
+            &mut row.last_evaluated,
+            now,
+            since,
+        );
+        let row = air.entity_guid().update(row);
+        send_timer(ctx, &row, full_air(ctx, guid));
+    }
+    let magma = ctx.db.game_magma_state();
+    if let Some(mut row) = magma.entity_guid().find(guid) {
+        change_clock(
+            &mut row.remaining_micros,
+            &mut row.last_evaluated,
+            now,
+            since,
+        );
+        magma.entity_guid().update(row);
+    }
+    let fatigue = ctx.db.game_fatigue_state();
+    if let Some(mut row) = fatigue.entity_guid().find(guid).filter(|r| r.in_deep_water) {
+        change_clock(
+            &mut row.remaining_micros,
+            &mut row.last_evaluated,
+            now,
+            since,
+        );
+        let row = fatigue.entity_guid().update(row);
+        crate::breath_relay::fatigue(
+            ctx,
+            guid,
+            true,
+            (row.remaining_micros / 1000) as u32,
+            crate::fatigue::FULL_FATIGUE_MS,
+        );
+    }
 }
 
 pub(crate) fn advance_mirror_timer(
@@ -258,6 +323,9 @@ fn tick_magma(ctx: &ReducerContext, now: Timestamp) {
             states.entity_guid().delete(guid);
             continue;
         };
+        if crate::gm::in_mode(ctx, guid) {
+            continue;
+        }
         let pulse = state.tick(now);
         states.entity_guid().update(state);
         if pulse {
@@ -379,6 +447,9 @@ fn update_breath_edge(ctx: &ReducerContext, guid: u64, submerged: bool) {
             draining: true,
         }),
         Some(mut state) => {
+            if state.draining && !submerged && crate::gm::in_mode(ctx, guid) {
+                state.last_evaluated = now;
+            }
             if !state.change_submersion(submerged, now, full) {
                 return;
             }
@@ -411,6 +482,9 @@ pub fn tick_breath(ctx: &ReducerContext, _schedule: BreathSchedule) {
         };
         if !eligible(&entity) {
             clear(ctx, entity_guid);
+            continue;
+        }
+        if state.draining && crate::gm::in_mode(ctx, entity_guid) {
             continue;
         }
         let full = full_air(ctx, entity_guid);
@@ -486,6 +560,17 @@ mod tests {
 
     #[test]
     fn empty_bar_accumulates_short_updates_and_preserves_late_time() {
+        let at = Timestamp::from_micros_since_unix_epoch;
+        let mut last = at(0);
+        let mut air = 1_000_000;
+        change_clock(&mut air, &mut last, at(400_000), None);
+        change_clock(&mut air, &mut last, at(60_400_000), Some(400_000));
+        assert_eq!((air, last), (600_000, at(60_400_000)));
+        air = 0;
+        change_clock(&mut air, &mut last, at(61_400_000), None);
+        change_clock(&mut air, &mut last, at(91_400_000), Some(61_400_000));
+        assert_eq!(last, at(90_400_000));
+
         let mut last = 0;
         for (now, expected) in [
             (500_000, false),

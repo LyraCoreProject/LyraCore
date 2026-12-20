@@ -16,6 +16,8 @@ pub struct GmWorldConfig {
 pub struct GmMode {
     #[primary_key]
     pub character_guid: u64,
+    #[default(0i64)]
+    pub frozen_since_micros: i64,
 }
 
 crate::outside_table_catalog!(game_gm_mode);
@@ -31,6 +33,29 @@ pub(crate) fn end_mode(ctx: &ReducerContext, guid: u64) {
 pub(crate) fn in_mode(ctx: &ReducerContext, guid: u64) -> bool {
     ctx.db.game_gm_mode().character_guid().find(guid).is_some()
         && crate::auth::is_game_master(ctx, guid)
+}
+
+// Player::SetGameMaster freezes non-spell mirror timers. Damage immunity
+// alone is independent, even though the two commands share a display flag.
+fn set_mode(ctx: &ReducerContext, guid: u64, enabled: bool) -> bool {
+    let modes = ctx.db.game_gm_mode();
+    let previous = modes.character_guid().find(guid);
+    if enabled == previous.is_some() {
+        return false;
+    }
+    let now = crate::time::now(ctx);
+    let since = if let Some(mode) = previous {
+        modes.character_guid().delete(guid);
+        Some(mode.frozen_since_micros)
+    } else {
+        modes.insert(GmMode {
+            character_guid: guid,
+            frozen_since_micros: now.to_micros_since_unix_epoch(),
+        });
+        None
+    };
+    crate::breath::mode_changed(ctx, guid, now, since);
+    true
 }
 
 fn set_mode_flag(flags: &mut u32, enabled: bool) {
@@ -272,7 +297,7 @@ pub fn set_gm_level(ctx: &ReducerContext, character_name: String, level: u8) -> 
     accounts.id().update(account);
     for character in ctx.db.game_character().by_account().filter(account_id) {
         let guid = character.guid;
-        if level == 0 && ctx.db.game_gm_mode().character_guid().delete(guid) {
+        if level == 0 && set_mode(ctx, guid, false) {
             if let Some(mut unit) = ctx.db.game_world_entity().guid().find(guid) {
                 set_mode_flag(&mut unit.player_flags, false);
                 unit.update(ctx);
@@ -320,12 +345,7 @@ pub(crate) fn apply_gm_command(
             caller.update(ctx);
         }
         GmCommand::Mode(enabled) => {
-            end_mode(ctx, caller.guid);
-            if enabled {
-                ctx.db.game_gm_mode().insert(GmMode {
-                    character_guid: caller.guid,
-                });
-            }
+            set_mode(ctx, caller.guid, enabled);
             set_mode_flag(&mut caller.player_flags, enabled);
             let guid = caller.guid;
             caller.update(ctx);

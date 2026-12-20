@@ -593,9 +593,55 @@ fn a_fleeing_caller_runs_to_the_nearest_helper_then_waits_for_the_call() {
     let due = wait[0]["ends_ms"].parse::<i64>().unwrap() * 1000 - START_MICROS;
     assert!((arrival - 1000..=arrival + MOVEMENT_PASS_MICROS)
         .contains(&(due - ASSISTANCE_DELAY_MICROS)));
+    // AssistanceDistractMovementGenerator::Finalize restarts Attack on the
+    // same victim. A fresh attack carries the main hand but resets the off hand.
+    use lyracore_package_delta::fixture_ids::FIXTURE_BLADE;
+    let guid = caller.parse::<u64>().unwrap();
+    shard.assert_sql(&format!(
+        "DELETE FROM game_encounter_equip WHERE creature_guid = {caller}"
+    ));
+    shard.insert_row(
+        "game_encounter_equip",
+        &[
+            ("creature_guid", &guid),
+            ("main_hand_item", &FIXTURE_BLADE),
+            ("off_hand_item", &FIXTURE_BLADE),
+        ],
+    );
+    let start = ((START_MICROS + clock.elapsed) / 1000) as u32;
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET base_attack_time_ms = 30000 WHERE guid = {caller}"
+    ));
+    shard.assert_sql(&format!(
+        "UPDATE game_melee_attack SET last_swing_ms = {start}, last_offhand_swing_ms = {start}, \
+         swing_interval_ms = 30000, offhand_swing_interval_ms = 30000 WHERE attacker_guid = {caller}"
+    ));
+    let attack = || {
+        shard
+            .query_rows(&format!(
+                "SELECT last_swing_ms, last_offhand_swing_ms, rout_ends_ms \
+                 FROM game_melee_attack WHERE attacker_guid = {caller}"
+            ))
+            .remove(0)
+    };
+    let before = attack();
     clock.advance(due - clock.elapsed - WINDOW_MICROS);
     assert_eq!(victim_of(&shard, &helper), None);
     clock.advance(WINDOW_MICROS + 1000); // ends_ms truncates the scheduler time.
     assert_eq!(victim_of(&shard, &helper).as_deref(), Some("1"));
     assert_eq!(victim_of(&shard, &farther), None);
+    clock.advance(MOVEMENT_PASS_MICROS + WINDOW_MICROS);
+    assert!(shard
+        .query_rows(&format!(
+            "SELECT ends_ms FROM game_creature_distraction WHERE creature_guid = {caller}"
+        ))
+        .is_empty());
+    assert_eq!(victim_of(&shard, &caller).as_deref(), Some("1"));
+    let after = attack();
+    assert_eq!(after["rout_ends_ms"], before["rout_ends_ms"]);
+    assert_eq!(after["last_swing_ms"], start.to_string());
+    let offhand = after["last_offhand_swing_ms"].parse::<u32>().unwrap();
+    let deadline = ((START_MICROS + due) / 1000) as u32;
+    let elapsed = ((clock.elapsed - due) / 1000) as u32;
+    assert!((1..=elapsed).contains(&offhand.wrapping_sub(deadline)));
 }

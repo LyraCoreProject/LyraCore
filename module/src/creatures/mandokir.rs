@@ -1,6 +1,6 @@
 //! Zul'Gurub, vmangos boss_mandokir.cpp. One pending kill per boss, one trip per spirit.
 use super::{
-    ahnqiraj::cast,
+    ahnqiraj::{cast, direct},
     eventai::{
         self,
         mobility::{self, game_creature_ai_summon_origin, SummonDespawn},
@@ -12,7 +12,7 @@ use super::{
 };
 use crate::{
     combat::{self, reach::bounding_radius},
-    encounter::dungeons::dialogue,
+    encounter::{self, dungeons::dialogue, EncounterBinding::ZulGurubOhgan, EncounterSignal},
     game_melee_attack, game_resurrect_request, game_world_entity,
     spell::{self, CreatureSpellStartMode::Triggered},
     time, world, WorldEntity,
@@ -26,6 +26,8 @@ const OHGAN: u32 = 14988;
 const SPIRIT: u32 = 15117;
 const JINDO: u32 = 11380;
 const LEVEL_UP: u32 = 24312;
+const ENRAGE: u32 = 24318;
+const MOUNT: u32 = 23243;
 const REVIVE: u32 = 24341;
 const SPIRITS: [(f32, f32, f32, f32); 19] = [
     (-12150.9, -1956.24, 133.407, 2.57835),
@@ -58,6 +60,8 @@ pub struct Mandokir {
     pub victim: u64,
     pub ohgan: Option<u64>,
     pub spirits: Vec<u64>,
+    #[default(false)]
+    pub enrage_pending: bool,
 }
 
 #[table(accessor = game_chained_spirit, index(accessor = by_due, btree(columns = [due_ms])))]
@@ -85,6 +89,7 @@ pub(super) fn aggro(ctx: &ReducerContext, boss: &WorldEntity, target: u64) {
     if rows.creature_guid().find(boss.guid).is_some() {
         return;
     }
+    spell::strip_spell_auras(ctx, boss.guid, &[MOUNT]);
     let spirits = SPIRITS
         .into_iter()
         .filter_map(|(x, y, z, orientation)| {
@@ -129,6 +134,7 @@ pub(super) fn aggro(ctx: &ReducerContext, boss: &WorldEntity, target: u64) {
         victim: 0,
         ohgan,
         spirits,
+        enrage_pending: false,
     });
     dialogue::say_by_guid(ctx, boss.guid, 10446);
     eventai::start_zone_combat(ctx, boss.guid);
@@ -151,18 +157,42 @@ pub(super) fn forget(ctx: &ReducerContext, guid: u64) {
 pub(super) fn died(ctx: &ReducerContext, death: &crate::hooks::CreatureDeathPayload) {
     if matches!(death.entry, BOSS | SPIRIT) {
         forget(ctx, death.creature_guid);
+    } else if death.entry == OHGAN && death.instance_id != 0 {
+        let rows = ctx.db.game_mandokir();
+        let Some(mut row) = ctx
+            .db
+            .game_world_entity()
+            .by_entry()
+            .filter(BOSS)
+            .filter(|u| u.map_id == MAP && u.instance_id == death.instance_id && !u.dead)
+            .filter_map(|u| rows.creature_guid().find(u.guid))
+            .find(|r| r.ohgan == Some(death.creature_guid))
+        else {
+            return;
+        };
+        row.enrage_pending = true;
+        row.due_ms = time::now_ms(ctx);
+        rows.creature_guid().update(row);
+        let _ = encounter::notify_from_eventai(
+            ctx,
+            death.creature_guid,
+            ZulGurubOhgan,
+            EncounterSignal::Complete,
+        );
     }
 }
 
 pub(super) fn reset(ctx: &ReducerContext, unit: &WorldEntity) {
-    if unit.entry != BOSS || unit.map_id != MAP || unit.dead {
+    if unit.entry != BOSS || unit.map_id != MAP || unit.instance_id == 0 || unit.dead {
         return;
     }
     forget(ctx, unit.guid);
-    spell::strip_spell_auras(ctx, unit.guid, &[LEVEL_UP]);
+    let _ = encounter::notify_from_eventai(ctx, unit.guid, ZulGurubOhgan, EncounterSignal::Reset);
+    spell::strip_spell_auras(ctx, unit.guid, &[LEVEL_UP, ENRAGE]);
     if let Some(mut boss) = ctx.db.game_world_entity().guid().find(unit.guid) {
         boss.level = 63;
-        boss.update(ctx);
+        let boss = boss.update(ctx);
+        let _ = direct(ctx, &boss, MOUNT, unit.guid);
     }
 }
 
@@ -184,6 +214,14 @@ fn nearest<T>(
 }
 
 impl Mandokir {
+    fn take_victim(&mut self) -> Option<u64> {
+        if !self.enrage_pending {
+            self.due_ms = u64::MAX;
+        }
+        let victim = std::mem::take(&mut self.victim);
+        (victim != 0).then_some(victim)
+    }
+
     fn killed(&mut self, boss: &mut WorldEntity, victim: u64, now: u64) {
         boss.level += 1;
         self.victim = victim;
@@ -278,8 +316,8 @@ fn corpse(ctx: &ReducerContext, guid: u64, instance: u64) -> Option<WorldEntity>
     .then_some(unit)
 }
 
-fn assign(ctx: &ReducerContext, row: &Mandokir) {
-    let Some(player) = corpse(ctx, row.victim, row.instance_id) else {
+fn assign(ctx: &ReducerContext, row: &Mandokir, victim: u64) {
+    let Some(player) = corpse(ctx, victim, row.instance_id) else {
         return;
     };
     let trips = ctx.db.game_chained_spirit();
@@ -377,10 +415,35 @@ pub(super) fn update(ctx: &ReducerContext, scope: &TickScope) {
         {
             continue;
         }
-        assign(ctx, &row);
-        row.victim = 0;
-        row.due_ms = u64::MAX;
-        bosses.creature_guid().update(row);
+        let guid = row.creature_guid;
+        if row.enrage_pending {
+            let Some(boss) = ctx.db.game_world_entity().guid().find(guid).filter(|u| {
+                !u.dead && u.entry == BOSS && u.map_id == MAP && u.instance_id == row.instance_id
+            }) else {
+                continue;
+            };
+            let enraged = direct(ctx, &boss, ENRAGE, guid);
+            // A cast can run callbacks. Never put back an old pull or overwrite a new kill.
+            let Some(current) = bosses
+                .creature_guid()
+                .find(guid)
+                .filter(|r| r.ohgan == row.ohgan && r.instance_id == row.instance_id)
+            else {
+                continue;
+            };
+            row = current;
+            if enraged {
+                row.enrage_pending = false;
+                dialogue::say_by_guid(ctx, guid, 10545);
+            }
+        }
+        let victim = row.take_victim();
+        if victim.is_some() || !row.enrage_pending {
+            let current = bosses.creature_guid().update(row);
+            if let Some(victim) = victim {
+                assign(ctx, &current, victim);
+            }
+        }
     }
     let trips = ctx.db.game_chained_spirit();
     let due: Vec<_> = trips
@@ -435,10 +498,16 @@ mod tests {
             victim: 0,
             ohgan: None,
             spirits: vec![],
+            enrage_pending: true,
         };
         row.killed(&mut boss, 7, 100);
         row.killed(&mut boss, 8, 102);
         assert_eq!((boss.level, row.victim, row.due_ms), (65, 8, 102));
+        assert_eq!(row.take_victim(), Some(8));
+        assert_eq!(row.due_ms, 102); // A refused Enrage stays due without repeating the revive.
+        row.enrage_pending = false;
+        assert_eq!(row.take_victim(), None);
+        assert_eq!(row.due_ms, u64::MAX);
     }
 
     #[test]

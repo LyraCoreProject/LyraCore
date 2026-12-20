@@ -3,7 +3,8 @@
 
 use spacetimedb::ReducerContext;
 
-use crate::creatures::blackwing::{self, game_blackwing_wave};
+use crate::creatures::blackwing::{self, game_blackwing_wave, victor};
+use crate::encounter::dungeons::notifications;
 
 use super::{game_gameobject, game_instance, live_instance_for};
 use crate::encounter::{
@@ -26,6 +27,36 @@ const FLAMEGOR: u8 = 1 << 5;
 const CHROMAGGUS: u8 = 1 << 6;
 const NEFARIAN: u8 = 1 << 7;
 const DRAKES: u8 = FIREMAW | EBONROC | FLAMEGOR;
+
+// instance_blackwing_lair.cpp::Save/Load retains the roll, never a live pull.
+#[derive(spacetimedb::SpacetimeType)]
+pub struct BlackwingSave {
+    drake_colors: Option<u8>,
+    scepter: Option<notifications::SavedScepter>,
+}
+
+pub(super) fn snapshot(ctx: &ReducerContext, map: u32, instance: u64) -> Option<BlackwingSave> {
+    if map != MAP {
+        return None;
+    }
+    let drake_colors = victor::colors(ctx, instance);
+    let scepter = notifications::save_scepter(ctx, instance);
+    (drake_colors.is_some() || scepter.is_some()).then_some(BlackwingSave {
+        drake_colors,
+        scepter,
+    })
+}
+
+impl BlackwingSave {
+    pub(super) fn restore(self, ctx: &ReducerContext, instance: u64) {
+        if let Some(colors) = self.drake_colors {
+            victor::restore_colors(ctx, instance, colors);
+        }
+        if let Some(scepter) = self.scepter {
+            scepter.restore(ctx, instance);
+        }
+    }
+}
 
 // SetData(DONE) reopens fight entrances too. OnObjectCreate only restores
 // progression doors, including Chromaggus's already opened side door.
@@ -357,7 +388,7 @@ pub(crate) fn evade(ctx: &ReducerContext, unit: &WorldEntity) {
         && live_instance_for(ctx, unit.instance_id, MAP)
             .is_some_and(|run| run.blackwing_done & NEFARIAN == 0)
     {
-        blackwing::victor::evade(ctx, unit.instance_id);
+        victor::evade(ctx, unit.instance_id);
         record(ctx, unit.instance_id, unit.entry, ENCOUNTER_FAILED);
         set_doors(ctx, unit.instance_id, &[176966], true);
     }
@@ -392,15 +423,15 @@ pub(crate) fn combat(ctx: &ReducerContext, unit: &WorldEntity, engaged: bool) {
     };
     if live_instance_for(ctx, unit.instance_id, MAP)
         .is_none_or(|run| run.blackwing_done & boss(entry) != 0)
-        || (unit.entry == 10162 && !blackwing::victor::permanent(ctx, unit))
+        || (unit.entry == 10162 && !victor::permanent(ctx, unit))
     {
         return;
     }
     if unit.entry == 13020 && engaged {
-        crate::encounter::dungeons::notifications::vael_engaged(ctx, unit.instance_id);
+        notifications::vael_engaged(ctx, unit.instance_id);
     }
     if unit.entry == 10162 {
-        blackwing::victor::combat(ctx, unit, engaged);
+        victor::combat(ctx, unit, engaged);
     }
     if !engaged && entry == 12435 {
         fail_razorgore(ctx, unit);
@@ -464,7 +495,7 @@ pub(crate) fn creature_died(ctx: &ReducerContext, map: u32, instance: u64, entry
         return;
     }
     if killed == NEFARIAN {
-        crate::encounter::dungeons::notifications::nefarian_died(ctx, instance);
+        notifications::nefarian_died(ctx, instance);
     }
     record(ctx, instance, entry, ENCOUNTER_DONE);
     run.blackwing_done |= killed;

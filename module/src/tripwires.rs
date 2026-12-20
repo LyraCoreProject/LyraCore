@@ -2963,6 +2963,10 @@ mod creature_teardown_architecture_test {
             &[("module/src/creatures/brood_afflictions.rs", "forget")],
         ),
         (
+            "game_corrupted_totem",
+            &[("module/src/creatures/brood_afflictions.rs", "forget")],
+        ),
+        (
             "game_unbagwa_event",
             &[("module/src/creatures/unbagwa.rs", "forget")],
         ),

@@ -9,7 +9,8 @@ pub(crate) mod dreadsteed;
 pub(crate) mod endurance;
 mod environment;
 pub(crate) use environment::{
-    approach, sweep_delete_game_trap_approach, sweep_transfer_game_trap_approach,
+    active_placement_in, approach, sweep_delete_game_trap_approach,
+    sweep_transfer_game_trap_approach,
 };
 pub(crate) mod fishing;
 pub(crate) mod foulweald;
@@ -467,7 +468,7 @@ pub struct GameObject {
     pub despawned: bool,
     #[default(100u32)]
     pub animation_progress: u32,
-    // Active (1) is implicit here. All loaded objects stay resident and tick without viewers.
+    // Active placements also keep nearby grids awake without viewers.
     #[default(0u32)]
     pub spawn_flags: u32,
 }
@@ -803,7 +804,7 @@ pub struct GameObjectPoolMember {
     pub respawn_max_secs: u32,
     #[default(100u32)]
     pub animation_progress: u32,
-    // Active (1) is implicit here. All loaded objects stay resident and tick without viewers.
+    // Active placements also keep nearby grids awake without viewers.
     #[default(0u32)]
     pub spawn_flags: u32,
 }

@@ -248,20 +248,34 @@ fn arm(ctx: &ReducerContext, row: TrapArming) {
 fn active_placement_near(ctx: &ReducerContext, row: &TrapArming, trap: &GameObject) -> bool {
     let radius = crate::combat::grid_activation_distance(row.map_id);
     let cells = |v: f32| activation_cell(v - radius)..=activation_cell(v + radius);
-    let (x0, x1, y0, y1) =
-        covering_cell_box(trap.x, trap.y, radius + lyracore_shared::terrain::CELL_SIZE);
+    active_placement_in(
+        ctx,
+        row.map_id,
+        row.instance_id,
+        (trap.x, trap.y),
+        radius + lyracore_shared::terrain::CELL_SIZE,
+        |x, y| cells(x).contains(&row.cell_x) && cells(y).contains(&row.cell_y),
+    )
+}
+
+// Map::ActiveObjectsNearGrid includes active GameObjects. Query only the
+// scoped AOI strips and check residency live, including scripted unloads.
+pub(crate) fn active_placement_in(
+    ctx: &ReducerContext,
+    map: u32,
+    instance: u64,
+    center: (f32, f32),
+    radius: f32,
+    covers: impl Fn(f32, f32) -> bool,
+) -> bool {
+    let (x0, x1, y0, y1) = covering_cell_box(center.0, center.1, radius);
     let objects = ctx.db.game_gameobject();
     (x0..=x1).any(|x| {
         let strip = grid_cell_id(x, y0.max(0))..=grid_cell_id(x, y1.max(0));
         objects
             .by_cell()
-            .filter((row.map_id, row.instance_id, strip))
-            .any(|go| {
-                active_spawn(&go)
-                    && cells(go.x).contains(&row.cell_x)
-                    && cells(go.y).contains(&row.cell_y)
-                    && resident_placement(ctx, &go)
-            })
+            .filter((map, instance, strip))
+            .any(|go| active_spawn(&go) && covers(go.x, go.y) && resident_placement(ctx, &go))
     })
 }
 

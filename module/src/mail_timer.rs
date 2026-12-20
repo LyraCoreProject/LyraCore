@@ -169,6 +169,24 @@ fn expiry_batch(
 }
 
 pub(crate) fn return_old_mail(ctx: &ReducerContext, offset: u32, limit: u32) -> u32 {
+    expire_batch(ctx, Some((offset, limit)))
+}
+
+// World.cpp:1740 and ObjectMgr.cpp:7029–7043 process the entire backlog
+// before login. Session rows from a previous runtime cannot defer delivery.
+pub(crate) fn recover_on_startup(ctx: &ReducerContext) {
+    expire_batch(ctx, None);
+    let sweeps = ctx.db.game_mail_sweep();
+    sweeps.id().delete(0);
+    sweeps.insert(MailSweep {
+        id: 0,
+        last_check: crate::time::now_secs(ctx),
+        skipped: 0,
+    });
+}
+
+fn expire_batch(ctx: &ReducerContext, periodic: Option<(u32, u32)>) -> u32 {
+    let (offset, limit) = periodic.unwrap_or((0, u32::MAX));
     let now = crate::time::now(ctx);
     let mails = ctx.db.game_mail();
     let base = now.to_micros_since_unix_epoch().div_euclid(MICROS_PER_SEC);
@@ -186,7 +204,7 @@ pub(crate) fn return_old_mail(ctx: &ReducerContext, offset: u32, limit: u32) -> 
         .collect();
     let (ids, skipped) = expiry_batch(expired, offset, limit, |id| {
         let mail = mails.id().find(id).expect("selected mail");
-        crate::native::has_world_session(ctx, mail.recipient_guid)
+        (periodic.is_some() && crate::native::has_world_session(ctx, mail.recipient_guid))
             || crate::transfer::is_in_transit(ctx, mail.recipient_guid)
     });
     for id in ids {
