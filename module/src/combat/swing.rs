@@ -464,7 +464,7 @@ fn pacified_melee(unit_flags: u32, ranged_spell_id: u32) -> bool {
     ranged_spell_id == 0 && unit_flags & lyracore_shared::constants::unit_flags::PACIFIED != 0
 }
 
-// Returns the attacker while its row may remain, for the next swing check.
+// Returns the attacker only when the caller still needs to schedule its next check.
 fn resolve_attack(
     ctx: &ReducerContext,
     mut atk: MeleeAttack,
@@ -524,7 +524,7 @@ fn resolve_attack(
     {
         if atk.ranged_spell_id == 0 && !crate::spell::is_non_melee_spell_casting(ctx, attacker.guid)
         {
-            delay_blocked_hands(ctx, &atk, &attacker, None, realm_ms);
+            return delay_blocked_hands(ctx, &atk, attacker, None, realm_ms);
         }
         return Some(attacker);
     }
@@ -622,7 +622,7 @@ fn resolve_attack(
             return None;
         }
         if ranged.is_none() {
-            delay_blocked_hands(ctx, &atk, &attacker, Some(block.swing_error()), realm_ms);
+            return delay_blocked_hands(ctx, &atk, attacker, Some(block.swing_error()), realm_ms);
         }
         return Some(attacker);
     }
@@ -731,19 +731,29 @@ fn schedule_swing_check(
             off_hand_delay_ms: usable_offhand(ctx, attacker).map(|(_, _, delay)| delay),
         }
     };
+    let clock = SwingClock::of(ctx, attacker_guid);
+    // A held swing retries each tick without a write.
+    if let Some(due) = swing_deadline(ctx, attacker, realm_ms, &atk, hands, &clock) {
+        atk.schedule_check(ctx, due);
+    }
+}
+
+fn swing_deadline(
+    ctx: &ReducerContext,
+    attacker: &WorldEntity,
+    realm_ms: u64,
+    atk: &MeleeAttack,
+    hands: SwingHands,
+    clock: &SwingClock,
+) -> Option<u64> {
     // Folded only for a hand whose deciding stamp carries no interval.
     let interval_ms = |hand, delay_ms| match hand {
         Hand::Main => effective_swing_time(ctx, attacker),
-        Hand::Off => melee_swing_interval(ctx, attacker_guid, delay_ms),
-        Hand::Ranged => ranged_swing_interval(ctx, attacker_guid, delay_ms),
+        Hand::Off => melee_swing_interval(ctx, attacker.guid, delay_ms),
+        Hand::Ranged => ranged_swing_interval(ctx, attacker.guid, delay_ms),
     };
-    let clock = SwingClock::of(ctx, attacker_guid);
-    let wait_ms = swing_check_wait_ms(realm_ms, &atk, hands, &clock, interval_ms);
-    // A due hand keeps the row's past check, so a held swing retries each tick without a write.
-    if wait_ms == 0 {
-        return;
-    }
-    atk.schedule_check(ctx, realm_ms.saturating_add(u64::from(wait_ms)));
+    let wait_ms = swing_check_wait_ms(realm_ms, atk, hands, clock, interval_ms);
+    (wait_ms != 0).then(|| realm_ms.saturating_add(u64::from(wait_ms)))
 }
 
 /// What an attack's next swing check waits on, read when the check is stamped.
@@ -1007,18 +1017,19 @@ fn retry_delay_ms(now: u64) -> u32 {
 fn delay_blocked_hands(
     ctx: &ReducerContext,
     atk: &MeleeAttack,
-    attacker: &WorldEntity,
+    attacker: WorldEntity,
     error: Option<u8>,
     realm_ms: u64,
-) {
+) -> Option<WorldEntity> {
     let clock = SwingClock::of(ctx, attacker.guid);
     let main = clock.wait_ms(
         Hand::Main,
         atk.swing_stamp(),
-        || effective_swing_time(ctx, attacker),
+        || effective_swing_time(ctx, &attacker),
         realm_ms,
     ) == 0;
-    let off = usable_offhand(ctx, attacker).is_some_and(|(_, _, delay)| {
+    let off_hand_delay_ms = usable_offhand(ctx, &attacker).map(|weapon| weapon.2);
+    let off = off_hand_delay_ms.is_some_and(|delay| {
         clock.wait_ms(
             Hand::Off,
             atk.offhand_stamp(),
@@ -1027,9 +1038,8 @@ fn delay_blocked_hands(
         ) == 0
     });
     if !main && !off {
-        return;
+        return Some(attacker);
     }
-    let delay = retry_delay_ms(realm_ms);
     let Some(mut fresh) = ctx
         .db
         .game_melee_attack()
@@ -1037,27 +1047,49 @@ fn delay_blocked_hands(
         .find(attacker.guid)
         .filter(|row| row.target_guid == atk.target_guid && row.ranged_spell_id == 0)
     else {
-        return;
+        return Some(attacker);
     };
     if attacker.is_player() {
-        super::swing_clock::delay_ready_hands(ctx, attacker.guid, realm_ms, delay, main, off);
+        super::swing_clock::delay_ready_hands(
+            ctx,
+            attacker.guid,
+            realm_ms,
+            retry_delay_ms(realm_ms),
+            main,
+            off,
+        );
         let Some(error) = error.filter(|&code| code != fresh.swing_error) else {
-            return;
+            return Some(attacker);
         };
         fresh.swing_error = error;
-    } else {
-        let retry = HandStamp {
-            last_ms: (realm_ms as u32).max(1),
-            interval_ms: delay,
-        };
-        if main {
-            fresh.stamp_swing(retry);
-        }
-        if off {
-            fresh.stamp_offhand(retry);
-        }
+        MeleeAttack::update(ctx, fresh);
+        return Some(attacker);
     }
-    MeleeAttack::update(ctx, fresh);
+
+    // No damage or proc runs between these stamps and the next deadline.
+    // Use the same fresh row for both, even when an extra attack keeps it due.
+    let hands = if has_extra_attacks(ctx, attacker.guid) {
+        SwingHands::HeldExtraAttack
+    } else {
+        SwingHands::Melee { off_hand_delay_ms }
+    };
+    stamp_creature_retry(&mut fresh, realm_ms, main, off);
+    let due = swing_deadline(ctx, &attacker, realm_ms, &fresh, hands, &clock);
+    fresh.store_swing_clock(ctx, due.unwrap_or(0));
+    None
+}
+
+fn stamp_creature_retry(row: &mut MeleeAttack, now: u64, main: bool, off: bool) {
+    let retry = HandStamp {
+        last_ms: (now as u32).max(1),
+        interval_ms: retry_delay_ms(now),
+    };
+    if main {
+        row.stamp_swing(retry);
+    }
+    if off {
+        row.stamp_offhand(retry);
+    }
 }
 
 fn arms_revenge(hit_info: AttackOutcome, blocked: u32) -> bool {
@@ -2183,6 +2215,40 @@ mod swing_check_tests {
             swing_check_due(realm_ms + longest_ms + 1, realm_ms),
             "a 2 s check after the clock stepped back by just over 3 s"
         );
+    }
+
+    #[test]
+    fn blocked_creature_stamps_and_check_match_separate_scheduling() {
+        let now = u64::from(NOW_MS);
+        let dual = SwingHands::Melee {
+            off_hand_delay_ms: Some(2_000),
+        };
+        for (main, off, hands, expected) in [
+            (true, false, dual, 50),
+            (false, true, dual, 50),
+            (true, true, dual, 400),
+            (
+                true,
+                false,
+                SwingHands::Melee {
+                    off_hand_delay_ms: None,
+                },
+                400,
+            ),
+            (true, false, SwingHands::HeldExtraAttack, 0),
+        ] {
+            let mut row = attack(
+                if main { 0 } else { NOW_MS - 1950 },
+                if off { 0 } else { NOW_MS - 1950 },
+            );
+            super::stamp_creature_retry(&mut row, now, main, off);
+            assert_eq!(row.last_swing_ms, if main { NOW_MS } else { NOW_MS - 1950 });
+            assert_eq!(
+                row.last_offhand_swing_ms,
+                if off { NOW_MS } else { NOW_MS - 1950 }
+            );
+            assert_eq!(wait_ms(&row, hands, 2000), expected);
+        }
     }
 
     #[test]
