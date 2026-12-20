@@ -897,16 +897,10 @@ impl GameObjectCommand {
             ["set-go-state", "0"] => Ok(Self::SetState(1)),
             ["set-go-state", "1"] => Ok(Self::SetState(0)),
             ["set-go-state", "2"] => Ok(Self::SetState(2)),
-            ["respawn-gameobject", spawn, seconds] => {
-                let guid = parse_u64(spawn)?;
-                if guid == 0 {
-                    return Err("respawn-gameobject needs a spawn".into());
-                }
-                Ok(Self::Respawn(RelayObjectTimer {
-                    gameobject_guid: guid,
-                    secs: parse_u32(seconds)?.max(5),
-                }))
-            }
+            ["respawn-gameobject", spawn, seconds] => Ok(Self::Respawn(RelayObjectTimer {
+                gameobject_guid: parse_u64(spawn)?,
+                secs: parse_u32(seconds)?.max(5),
+            })),
             ["despawn-go", spawn, seconds] => Ok(Self::Despawn(RelayObjectTimer {
                 gameobject_guid: parse_u64(spawn)?,
                 secs: parse_u32(seconds)?,
@@ -925,8 +919,9 @@ impl GameObjectCommand {
     fn named_spawn(self) -> Option<u64> {
         match self {
             Self::Load(guid) => Some(guid),
-            Self::Respawn(timer) => Some(timer.gameobject_guid),
-            Self::Despawn(timer) if timer.gameobject_guid != 0 => Some(timer.gameobject_guid),
+            Self::Respawn(timer) | Self::Despawn(timer) if timer.gameobject_guid != 0 => {
+                Some(timer.gameobject_guid)
+            }
             _ => None,
         }
     }
@@ -939,8 +934,17 @@ impl GameObjectCommand {
         target: u64,
     ) -> Result<(), String> {
         let objects = ctx.db.game_gameobject();
-        if let Self::Load(spawn) = self {
-            return crate::gameobject::load_placement(ctx, scope, spawn);
+        match self {
+            Self::Load(spawn) => return crate::gameobject::load_placement(ctx, scope, spawn),
+            Self::Respawn(timer) if timer.gameobject_guid != 0 => {
+                return crate::gameobject::summon_from_relay(
+                    ctx,
+                    scope,
+                    timer.gameobject_guid,
+                    timer.secs,
+                );
+            }
+            _ => {}
         }
         let object = match self.named_spawn() {
             Some(spawn) => crate::gameobject::placed_object(ctx, spawn, scope.0, scope.1),
@@ -957,7 +961,7 @@ impl GameObjectCommand {
                 return crate::gameobject::summon_from_relay(
                     ctx,
                     scope,
-                    timer.gameobject_guid,
+                    crate::gameobject::spawn_guid_of(ctx, &object),
                     timer.secs,
                 )
             }
@@ -3142,7 +3146,40 @@ fn apply_leaf(
     {
         return super::mobility::respawn(ctx, run.map_id, run.instance_id, guid, *even_alive);
     }
-    let pairs = resolve_participants(ctx, run, participants)?;
+    // Respawn alone may name a hidden placement via either participant.
+    // Keep ordinary searches live-only, including nearby object searches.
+    let pairs = match instruction {
+        RelayInstruction::RespawnGameObject(timer)
+        | RelayInstruction::GameObject(GameObjectCommand::Respawn(timer))
+            if timer.gameobject_guid == 0 =>
+        {
+            resolve_pair(participants, |subject| {
+                let guid = match subject {
+                    RelaySubject::GameObjectGuid(spawn) => {
+                        crate::gameobject::spawn_in(ctx, spawn, run.instance_id)
+                    }
+                    RelaySubject::Source => run.source_guid,
+                    RelaySubject::Selected | RelaySubject::OptionalSelected => run.selected_guid,
+                    _ => return resolve_subject(ctx, run, subject),
+                };
+                if crate::gameobject::is_gameobject_guid(guid)
+                    && ctx
+                        .db
+                        .game_gameobject()
+                        .guid()
+                        .find(guid)
+                        .is_some_and(|go| {
+                            go.map_id == run.map_id && go.instance_id == run.instance_id
+                        })
+                {
+                    Ok(vec![guid])
+                } else {
+                    resolve_subject(ctx, run, subject)
+                }
+            })
+        }
+        _ => resolve_participants(ctx, run, participants),
+    }?;
     for (guid, target_guid) in pairs {
         apply_leaf_for_pair(ctx, run, guid, target_guid, instruction)?;
     }
@@ -3896,11 +3933,11 @@ fn apply_leaf_for_pair(
         RelayInstruction::DespawnGameObject(_) => {
             crate::gameobject::despawn_from_relay(ctx, target_guid)
         }
-        RelayInstruction::RespawnGameObject(timer) => crate::gameobject::summon_from_relay(
+        RelayInstruction::RespawnGameObject(timer) => GameObjectCommand::Respawn(*timer).apply(
             ctx,
             (run.map_id, run.instance_id),
-            timer.gameobject_guid,
-            timer.secs,
+            guid,
+            target_guid,
         ),
         RelayInstruction::RecordThekalDeathTime => crate::encounter::notify_from_eventai(
             ctx,
@@ -4621,11 +4658,18 @@ fn resolve_participants(
     run: &RelayRun,
     participants: RelayParticipants,
 ) -> Result<Vec<(u64, u64)>, String> {
-    let sources = resolve_subject(ctx, run, participants.source)?;
+    resolve_pair(participants, |subject| resolve_subject(ctx, run, subject))
+}
+
+fn resolve_pair(
+    participants: RelayParticipants,
+    resolve: impl Fn(RelaySubject) -> Result<Vec<u64>, String>,
+) -> Result<Vec<(u64, u64)>, String> {
+    let sources = resolve(participants.source)?;
     if participants.source == participants.target && sources.len() == 1 {
         return Ok(vec![(sources[0], sources[0])]);
     }
-    let targets = resolve_subject(ctx, run, participants.target)?;
+    let targets = resolve(participants.target)?;
     if targets.len() != 1 {
         return Err("relay target resolved to more than one participant".to_string());
     }
@@ -6640,6 +6684,16 @@ mod tests {
             })
         );
         assert!(EventAiGameObject::parse("source>respawn-gameobject:0:60").is_err());
+        let selected =
+            EventAiGameObject::parse("gameobject-guid:55>respawn-gameobject:0:1").unwrap();
+        assert_eq!(selected.command.named_spawn(), None);
+        assert_eq!(
+            selected.command,
+            GameObjectCommand::Respawn(RelayObjectTimer {
+                gameobject_guid: 0,
+                secs: 5,
+            })
+        );
     }
 
     #[test]

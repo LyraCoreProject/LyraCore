@@ -405,18 +405,26 @@ fn using_a_button_starts_its_spawn_script_which_shows_a_summoned_spawn_for_its_t
         "UPDATE game_world_entity SET map_id = 0, x = 100, y = 100, z = 100 WHERE guid = {CHARACTER}"
     ));
     spawn_gameobject(&shard, BUTTON_ENTRY, BUTTON, 100.0);
-    spawn_gameobject(&shard, SUMMONED_ENTRY, GOOBER, 104.0);
-    let summoned = packed_gameobject_spawn_guid(SUMMONED_ENTRY);
-    shard.insert_row("game_gameobject_summoned_spawn", &[("guid", &summoned)]);
-    shard.assert_sql(&format!(
-        "UPDATE game_gameobject SET despawned = true WHERE guid = {summoned}"
-    ));
+    let hidden = |entry, x| {
+        spawn_gameobject(&shard, entry, GOOBER, x);
+        let guid = packed_gameobject_spawn_guid(entry);
+        shard.insert_row("game_gameobject_summoned_spawn", &[("guid", &guid)]);
+        shard.assert_sql(&format!(
+            "UPDATE game_gameobject SET despawned = true WHERE guid = {guid}"
+        ));
+        guid
+    };
+    let summoned = hidden(SUMMONED_ENTRY, 104.0);
+    let selected = hidden(SUMMONED_ENTRY + 1, 105.0);
+    let source = hidden(SUMMONED_ENTRY + 2, 106.0);
     // vmangos keys `gameobject_scripts` by the spawn's guid, which is the template entry here.
     // The Character who uses the button is the script's source, so it summons the wolf.
     let steps = format!(
         "0,0,0,source>source,failure-policy:continue\
          ~0,0,1,source>optional-selected,respawn-gameobject:{summoned}:5\
-         ~0,0,2,source>optional-selected,summon:{TEST_WOLF_ENTRY}:60000:0:0:102:100:100:0:\
+         ~0,0,2,gameobject-guid:{source}>gameobject-guid:{selected},respawn-gameobject:0:1\
+         ~0,0,3,gameobject-guid:{source}>source,respawn-gameobject:0:1\
+         ~0,0,4,source>optional-selected,summon:{TEST_WOLF_ENTRY}:60000:0:0:102:100:100:0:\
          timed:0:0:0:0:0:0"
     );
     let packed = format!("{},{BUTTON_ENTRY};{steps}", ScriptTable::GameObject as u8);
@@ -429,6 +437,14 @@ fn using_a_button_starts_its_spawn_script_which_shows_a_summoned_spawn_for_its_t
     assert!(
         poll_until(Duration::from_secs(10), || shown(&shard, summoned)),
         "the button's script shows the summoned spawn"
+    );
+    assert!(
+        shown(&shard, selected),
+        "command 9 prefers the target object"
+    );
+    assert!(
+        shown(&shard, source),
+        "a unit target leaves the source object"
     );
     assert!(
         poll_until(Duration::from_secs(10), || !shard
