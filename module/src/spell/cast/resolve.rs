@@ -133,6 +133,11 @@ pub(crate) struct LoadedSpell {
     pub effects: Vec<SpellEffect>,
 }
 
+pub(crate) enum MeleeLaunch {
+    WeaponStrike,
+    Resolved,
+}
+
 impl LoadedSpell {
     // SpellEntry.h:887. The importer retains aura and mixed effect rows.
     pub(crate) fn creature_melee_spell(&self, guid: u64) -> bool {
@@ -150,20 +155,33 @@ impl LoadedSpell {
         ctx: &ReducerContext,
         caster: &WorldEntity,
         victim: u64,
-    ) -> Result<(), CastGateRefusal> {
+    ) -> Result<MeleeLaunch, CastGateRefusal> {
         let request = CastRequest::new(
             caster.guid,
             self.header.spell_id,
             caster.level as u8,
             victim,
         );
+        if self.uses_strike_damage() {
+            // Spell.cpp:3647–3672. Even weapon strikes recheck the current
+            // victim and caster at launch. The swing owns payment and damage.
+            check_cast_gates(
+                ctx,
+                caster,
+                self,
+                &request,
+                GateRun::Resolve(CastPhase::Completion),
+            )?;
+            return Ok(MeleeLaunch::WeaponStrike);
+        }
         resolve_loaded_cast(
             ctx,
             &request,
             self,
             CastPhase::Completion,
             crate::time::now(ctx),
-        )
+        )?;
+        Ok(MeleeLaunch::Resolved)
     }
 
     fn dummy_adds_destination(&self) -> bool {
@@ -353,6 +371,15 @@ fn resolve_in_pass(
     let mut craft = take_reagents(ctx, &caster, spell_id, effects, &reagents, used_up_item)?;
     if phase == CastPhase::Start {
         start_global_cooldown(ctx, &caster, hdr, request.clock(ctx));
+    }
+    // SpellCaster::MoveChannelledSpellWithCastTime replaces an existing
+    // channel of this spell only after successful completion checks.
+    if phase == CastPhase::Completion
+        && hdr.channelled()
+        && lyracore_shared::guid::is_unit(caster_guid)
+        && crate::spell::control::channel_spell_ids(ctx, caster_guid).contains(&spell_id)
+    {
+        crate::spell::control::end_channel(ctx, caster_guid, spell_id);
     }
     let plan_takes_cast_item = craft
         .as_ref()
@@ -6743,26 +6770,41 @@ pub(crate) fn begin_loaded_cast(
     TriggerLink::check(ctx.timestamp, spell_id)?;
     crate::spell::charm::dismiss_before_cast(ctx, &caster, hdr, &spell.effects);
 
+    let cast_time = || {
+        crate::spell::spell_modified_value(
+            ctx,
+            caster_guid,
+            SPELLMOD_OP_CASTING_TIME,
+            hdr,
+            hdr.ranked_cast_time(ctx, &caster),
+        )
+    };
+
+    // Spell.cpp:3432–3441,7613. A direct creature channel with a windup
+    // first occupies the generic slot. Recasting the same channel leaves
+    // the old one ticking until the new preparation succeeds.
+    let channel_cast = (hdr.channelled()
+        && admission == CreatureSpellCasterAdmission::Living
+        && lyracore_shared::guid::is_unit(caster_guid))
+    .then(cast_time);
     // SpellCaster::SetCurrentCastedSpell leaves the channel running when
     // a strike takes the separate CURRENT_MELEE_SPELL slot.
     let melee = admission == CreatureSpellCasterAdmission::Living
         && spell.creature_melee_spell(caster_guid);
     if !melee && !spell.uses_strike_damage() {
-        break_channel(ctx, caster_guid);
+        if channel_cast.is_some_and(|ms| ms != 0)
+            && crate::spell::control::channel_spell_ids(ctx, caster_guid).contains(&spell_id)
+        {
+            crate::spell::control::interrupt_cast(ctx, caster_guid);
+        } else {
+            break_channel(ctx, caster_guid);
+        }
     }
     if admission == CreatureSpellCasterAdmission::DeadCreatureCallback {
         put_dead_callback_cast_admission(ctx, caster_guid, spell_id);
     }
 
-    // Channels resolve immediately even when their imported cast time is nonzero.
-    let cast_ms = crate::spell::spell_modified_value(
-        ctx,
-        caster_guid,
-        SPELLMOD_OP_CASTING_TIME,
-        hdr,
-        hdr.ranked_cast_time(ctx, &caster),
-    );
-
+    let cast_ms = channel_cast.unwrap_or_else(cast_time);
     if melee {
         // SpellCaster.cpp:1917 and Spell.cpp:3482–3494,4104. Direct AI casts,
         // pet commands and autocasts share the melee slot. No generic wake.
@@ -6775,7 +6817,7 @@ pub(crate) fn begin_loaded_cast(
 
     // InstantCastScript resets the timer for Big Bronze Bomb and Goblin Mortar on start.
     let instant = cast_ms == 0 || matches!(spell_id, 4067 | 13237);
-    if instant || hdr.channelled() {
+    if instant || (hdr.channelled() && channel_cast.is_none()) {
         let result =
             resolve_loaded_cast(ctx, request, spell, CastPhase::Start, crate::time::now(ctx));
         clear_dead_callback_cast_admission(ctx, caster_guid, spell_id);
@@ -6813,10 +6855,41 @@ pub(crate) fn begin_loaded_cast(
     Ok(CastStart::Started(CastHandle::from_row(ctx, cast)))
 }
 
+// Spell.cpp:3472 and Unit.cpp:9077–9100. Stop only an active pet spline.
+// Scripted points store MOVE_FORCE_DESTINATION (0x40) in ignore_ground.
+fn stop_channeling_pet(ctx: &ReducerContext, guid: u64) {
+    use crate::creatures::tick::game_creature_spline;
+
+    let Some(mut pet) = ctx.db.game_world_entity().guid().find(guid) else {
+        return;
+    };
+    if pet.dead
+        || !crate::creatures::pet::is_pet(guid, pet.owner_guid, || {
+            crate::creatures::guardian::is_guardian(ctx, guid)
+        })
+    {
+        return;
+    }
+    let Some(leg) = ctx.db.game_creature_spline().guid().find(guid) else {
+        return;
+    };
+    if (leg.scripted_point && leg.ignore_ground)
+        || !crate::world::leg_in_flight(&pet, Some(&leg), crate::time::now_micros(ctx))
+    {
+        return;
+    }
+    crate::creatures::leg::stop(ctx, &mut pet);
+    pet.leg_ends_ms = 0;
+    pet.update(ctx);
+}
+
 fn announce_start(ctx: &ReducerContext, request: &CastRequest, hdr: &Spell, cast_ms: u32) {
     let caster_guid = request.caster_guid;
     let spell_id = request.spell_id;
     crate::spell::control::break_auras_on_action(ctx, caster_guid, hdr);
+    if cast_ms != 0 && hdr.channelled() && lyracore_shared::guid::is_unit(caster_guid) {
+        stop_channeling_pet(ctx, caster_guid);
+    }
     crate::SpellCastEvent::insert_at(
         ctx,
         SpellCastEvent {

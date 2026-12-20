@@ -2400,11 +2400,16 @@ pub(crate) fn interrupt_cast_and_lock(
     }
 
     // Lock before cancellation hooks can start another spell in the same school.
-    let lock_if_interruptible = |spell_id: u32| {
+    let lock_if_interruptible = |spell_id: u32, preparing: bool| {
         let Some(spell) = ctx.db.game_spell().spell_id().find(spell_id) else {
             return false;
         };
-        if !spell.yields_to_interrupt_effect() {
+        let interruptible = if preparing {
+            spell.interruptible_preparation()
+        } else {
+            spell.yields_to_interrupt_effect()
+        };
+        if !interruptible {
             return false;
         }
         if lockout_ms != 0 && !template_names_mechanic(ctx, target_guid, MECHANIC_SILENCE) {
@@ -2417,13 +2422,13 @@ pub(crate) fn interrupt_cast_and_lock(
         .game_pending_cast()
         .by_caster()
         .filter(&target_guid)
-        .find(|cast| lock_if_interruptible(cast.spell_id))
+        .find(|cast| lock_if_interruptible(cast.spell_id, true))
     {
         interrupted.push(cast.spell_id);
         interrupt_cast(ctx, target_guid);
     }
     for spell_id in channel_spell_ids(ctx, target_guid) {
-        if lock_if_interruptible(spell_id) {
+        if lock_if_interruptible(spell_id, false) {
             interrupted.push(spell_id);
             end_channel(ctx, target_guid, spell_id);
         }

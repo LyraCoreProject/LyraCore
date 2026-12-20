@@ -1663,7 +1663,16 @@ fn can_autocast(
             return false;
         }
     }
-    let heals = spell.effects.iter().any(|effect| effect.kind == E_HEAL);
+    // Spell.cpp:6820 and SpellMgr.cpp:3197–3229. The pet checks the
+    // entire spell, including periodic heals.
+    use lyracore_shared::spell::taxonomy::{
+        A_PERIODIC_HEAL, E_HEAL_MAX_HEALTH, PERIODIC_PERCENT_OF_MAX,
+    };
+    let heals = (hdr.family_name == 10 && hdr.family_flags & 0xc000_0000 != 0)
+        || spell.effects.iter().any(|effect| {
+            matches!(effect.kind, E_HEAL | E_HEAL_MAX_HEALTH)
+                || (effect.kind == A_PERIODIC_HEAL && effect.p1 != PERIODIC_PERCENT_OF_MAX)
+        });
     if heals && target.health >= target.max_health {
         return false;
     }
@@ -1905,7 +1914,7 @@ pub(crate) fn autocasts(ctx: &ReducerContext, pet_guid: u64) -> Autocasts {
     Autocasts::of(ready, first_cooldown_end, spell_waits)
 }
 
-/// The Unix microsecond the started cast time ends: the present for an instant or a channel.
+/// The Unix microsecond the started cast time ends: the present if no preparation is needed.
 pub(crate) fn start_autocast(
     ctx: &ReducerContext,
     pet_guid: u64,

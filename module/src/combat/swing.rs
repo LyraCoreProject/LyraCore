@@ -1199,17 +1199,16 @@ fn fire_melee_swing(
     if queued_spell != 0 && !attacker.is_player() {
         // Preserve the physical strike fold (including Cleave chains). Other
         // spells need their actual effects, with one hit roll for the whole cast.
+        use crate::spell::cast::resolve::MeleeLaunch;
         match crate::spell::LoadedSpell::load(ctx, queued_spell) {
-            Ok(spell) if spell.uses_strike_damage() => {
-                // Retire the slot before modifier and damage callbacks. They
-                // can interrupt combat or install the next strike themselves.
-                super::queued_strike::clear(ctx, attacker_guid);
-            }
-            Ok(spell) if spell.creature_melee_spell(attacker_guid) => {
+            Ok(spell)
+                if spell.uses_strike_damage() || spell.creature_melee_spell(attacker_guid) =>
+            {
                 // Consume before callbacks can grant extra attacks or queue another spell.
                 super::queued_strike::clear(ctx, attacker_guid);
                 match spell.finish_melee_spell(ctx, attacker, target_guid) {
-                    Ok(()) => {
+                    Ok(MeleeLaunch::WeaponStrike) => {}
+                    Ok(MeleeLaunch::Resolved) => {
                         stamp_main_hand(ctx, attacker, now_ms);
                         return;
                     }
