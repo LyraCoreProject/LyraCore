@@ -5,9 +5,9 @@ world table	exploration_basexp	game/ObjectMgr.cpp:8486	module/src/xp.rs:325	mapp
 world table	game_tele	game/ObjectMgr.cpp:10477	module/src/gm.rs	outside	GM teleport destinations are operator tools.
 world table	game_weather	game/Weather.cpp:451	module/src/weather.rs:444	gap	Seed covers two zones. Reference loads 33. Zone 12 spring rain is 40 versus 20 percent. Zone 40 has no reference row.
 world table	instance_buff_removal	game/AuraRemovalMgr.cpp:34	module/src/instance.rs	empty	No removal rows. Instance entry alone cannot establish rule support.
-world table	item_display_info	World 464179081673cfd240f7ffe7f0daf96bca0b5a70 (schema only)	module/src/items/tables.rs	open	No exact reference loader found. Trace display IDs from item templates before inferring use.
-world table	locales_faction	game/ObjectMgr.cpp:8730	module/src/reputation.rs	open	Faction identity does not establish server-side translated names.
-world table	locales_taxi_node	game/ObjectMgr.cpp:9336	module/src/taxi.rs	open	Route selection does not establish localized node labels.
+world table	item_display_info	game/Handlers/ItemHandler.cpp:305,767	importer/src/world_import.rs:1508, crates/lyracore-protocol/src/codec/item.rs:316	mapped	Both queries use template display ID. No separate SQL reader found.
+world table	locales_faction	game/ObjectMgr.cpp:8727, Commands/LookupCommands.cpp:1383	module/src/native/reputation.rs:62	staff	Localized staff lookup. Player reputation carries numeric IDs.
+world table	locales_taxi_node	game/ObjectMgr.cpp:9325, Commands/LookupCommands.cpp:875	module/src/native/taxi.rs:203	staff	Localized staff search. Player node status is numeric.
 world table	map_loot_disabled	game/ObjectMgr.cpp:378	module/src/loot/mod.rs:322	empty	No map loot exclusions to apply.
 world table	player_factionchange_items	game/ObjectMgr.cpp:11711	module/src/native/character.rs:61	outside	Character creation does not demonstrate a faction conversion service. Service migration is outside the gameplay pass.
 world table	player_factionchange_mounts	game/ObjectMgr.cpp:11795	module/src/native/character.rs:61	outside	Character creation does not demonstrate a faction conversion service. Service migration is outside the gameplay pass.
@@ -24,29 +24,29 @@ world table	scripted_event_id	game/ScriptMgr.cpp:1710	module/src/spell/send_even
 world table	spell_disabled	game/ObjectMgr.cpp:337	module/src/spell/cast/rules.rs:11	mapped	The only disabled ID 21563 is refused in preparation.
 world table	variables	game/ObjectMgr.cpp:647	module/src/game_events.rs	empty	No variable rows. Persistence of custom variables remains untested.
 world table	warden_scans	game/Anticheat/WardenAnticheat/WardenScanMgr.cpp:86	-	outside	Security internals excluded.
-client table	ChatChannels.dbc	DBCStores.cpp:201	module/src/channel.rs:135	open	Channel operations located. Verify built-in flags and names.
-client table	ChrClasses.dbc	DBCStores.cpp:215	importer/src/dbc.rs:506	open	Class masks are consumed. Class record field use remains open.
-client table	CinematicSequences.dbc	DBCStores.cpp:217	module/src/native/environment.rs:21	open	Sequence ID sent to client. Check camera selection separately.
-client table	CreatureType.dbc	DBCStores.cpp:222	module/src/creatures/spawn.rs:624	open	Creature templates supply types. DBC validation remains open.
-client table	Emotes.dbc	DBCStores.cpp:225	module/src/native/chat.rs:624	open	Emote handling located. Invalid animation rejection remains open.
-client table	ItemBagFamily.dbc	DBCStores.cpp:229	module/src/items/inventory.rs:1603	open	Bag family checked using item fields. Other family restrictions need review.
+client table	ChatChannels.dbc	game/Database/DBCStores.cpp:531-552	crates/lyracore-shared/src/channel.rs:156	gap	C01 Compare localized patterns and embedded English matches.
+client table	ChrClasses.dbc	game/Handlers/CharacterHandler.cpp:218, Objects/Player.cpp:415	module/src/character.rs:335, crates/lyracore-shared/src/packing.rs:44	mapped	Default classes and rage, energy and mana mapping. Custom classes excluded.
+client table	CinematicSequences.dbc	game/Commands/DebugCommands.cpp:471, Handlers/CharacterHandler.cpp:577, Objects/GameObject.cpp:1625	module/src/native/world.rs:512, module/src/gameobject.rs:4549	mapped	Direct validation for debug. Race and camera drive gameplay triggers. Playback needs a client.
+client table	CreatureType.dbc	game/ObjectMgr.cpp:1529	importer/src/world_import_creatures.rs:1412	data	Invalid nonzero types fall back to humanoid only in reference. None in 10381 selected creatures.
+client table	Emotes.dbc	game/Objects/Unit.cpp:1860-1872, ScriptMgr.cpp:187	module/src/creatures/rest.rs:324, crates/lyracore-shared/src/constants.rs:233	gap	C03 Compare 25 fixed states and invalid ID rejection with DBC types.
+client table	ItemBagFamily.dbc	game/ObjectMgr.cpp:4173, Objects/Item.cpp:145	importer/src/world_import.rs:1557, module/src/items/inventory.rs:1952	data	Core preserves invalid IDs. None in 17707 items. Five special bag rules and nested container check mapped.
 client table	MailTemplate.dbc	DBCStores.cpp:185	importer/src/dbc.rs:403	mapped	Typed DBC reader imports template rows and checks duplicate IDs.
-client table	QuestSort.dbc	DBCStores.cpp:279	module/src/quest.rs	open	Quest handling located. Sort validation and class routing remain open.
-client table	SkillTiers.dbc	DBCStores.cpp:282	module/src/skill.rs:218	open	Offered cap changes located. Tier indexing remains open.
-client table	SpellFocusObject.dbc	DBCStores.cpp:319	module/src/spell/send_event.rs:34	open	Focus lookup located. DBC validity checks remain open.
-client table	WMOAreaTable.dbc	DBCStores.cpp:411	module/src/terrain.rs:335	open	Area lookup located. Interior overrides remain open.
-client table	WorldMapArea.dbc	DBCStores.cpp:410	module/src/terrain.rs:331	open	Zone lookup alone cannot establish map coordinate transforms.
-configuration	terrain	mangosd.conf.dist.in:407-415	module/src/vmap.rs:479	open	Trace height and indoor decisions alongside LOS.
-configuration	map-update	mangosd.conf.dist.in:425-451	module/src/creatures/tick/cadence.rs:24	open	Cycle cadence is separate from grid updates. Compare active cell intervals.
-configuration	movement	mangosd.conf.dist.in:453-456	module/src/creatures/cycle/ctx.rs:451	open	Pet chase located. Charge and pet extrapolation remain open.
-configuration	restart	mangosd.conf.dist.in:1317-1317	module/src/honor/mod.rs:200	open	Weekly rank boundaries do not establish automatic process restart.
-configuration	items	mangosd.conf.dist.in:1328-1329	module/src/items/wrapping.rs:61	open	Reducer writes differ from SQL save thresholds. Other inventory paths remain open.
-configuration	quests	mangosd.conf.dist.in:1330-1332	module/src/native/quest.rs:410	open	Compare both visibility cutoffs at the quest giver.
-configuration	guild	mangosd.conf.dist.in:1334-1334	module/src/guild/mod.rs:517	open	Transient event delivery cannot establish the 100-record history limit.
-configuration	commands	mangosd.conf.dist.in:1349-1349	module/src/native/chat.rs:229	open	Player command dispatcher located. Check per-command access.
-configuration	creature-rates	mangosd.conf.dist.in:1544-1558	module/src/creatures/spawn.rs:624	open	Neutral shipped multipliers. Base health and damage scaling remain separate checks.
-configuration	drops	mangosd.conf.dist.in:2800-2808	module/src/loot/mod.rs:322	open	Neutral item and money multipliers. Roll distribution unverified.
-configuration	resets	mangosd.conf.dist.in:2833-2833	module/src/raid_lockout.rs:174	open	Reset calculation located. Check daily boundaries with the neutral multiplier.
-configuration	build-other	MiscHandler.cpp:212,1002	module/src/native/character.rs:61	open	Mixed client version gates. No single equivalent across all 396 lines.
+client table	QuestSort.dbc	game/ObjectMgr.cpp:5641	importer/src/world_import.rs:925, crates/lyracore-shared/src/quest.rs:374	mapped	Sort errors are diagnostics. All 997 negative sorts resolve. Required classes checked separately.
+client table	SkillTiers.dbc	game/Database/DBCStores.cpp:589, Objects/Player.cpp:5825	module/src/skill.rs:659,843,1182	gap	S01 All 148 indexed rows match cap categories (93 level, 6 armor, 8 native language, 41 rank). First Poisons grant differs.
+client table	SpellFocusObject.dbc	game/Spells/Spell.cpp:7234	module/src/spell/cast/resolve.rs:5935	mapped	Nearby focus gate present. Nonzero references across 2313 focus templates resolve.
+client table	WMOAreaTable.dbc	game/Maps/GridMap.cpp:914-948	module/src/terrain.rs:335	gap	W01 5115 nonzero links to 283 area IDs. Number of affected playable locations unknown.
+client table	WorldMapArea.dbc	game/Commands/UnitCommands.cpp:85, Commands/TeleportCommands.cpp:951	module/src/gm.rs:83	staff	Staff coordinate conversion versus named teleport. No player path established.
+configuration	terrain	game/World.cpp:943-981, Maps/MapManager.cpp:70	module/src/terrain.rs:153, module/src/vmap.rs:1069,1327, module/src/nav.rs:664	review	Generated data supports height, LOS, indoor checks and route queries. Check tile coverage and W01.
+configuration	map-update	game/Maps/Map.cpp:845,900,913,1056	module/src/seed.rs:1508, module/src/creatures/tick/cadence.rs:74	review	100 ms reference map interval and four 125 ms ordinary creature slices have different scopes. Compare event latency and update order under load.
+configuration	movement	game/Movement/PointMovementGenerator.cpp:289, Movement/TargetedMovementGenerator.cpp:166, Movement/spline/packet_builder.cpp:79	module/src/spell/cast/targeting.rs:4846, module/src/creatures/cycle/ctx.rs:4630, module/src/creatures/leg.rs:655	gap	M01 M02 Prediction differs. Compare 80 point packet split and 64 point route bound separately. Immediate relocation checks at world.rs:1255.
+configuration	restart	game/HonorMgr.cpp:618-631	module/src/honor/mod.rs:897,1060	intentional	Online honor rollover instead of scheduled process restart. See pvp_flags_and_honor.
+configuration	items	game/Objects/Player.cpp:21920, Handlers/ItemHandler.cpp:272, World.cpp:1063	module/src/items/tables.rs:339, module/src/native/query/discovery.rs:45	gap	Q01 Discovery default differs. Check crash recovery of artifact saves with reducer writes.
+configuration	quests	game/Handlers/QuestHandler.cpp:556, Objects/Player.cpp:12556, QuestDef.cpp:228	crates/lyracore-shared/src/quest.rs:76,412,459, module/src/quest.rs:1344	mapped	Low and high visibility boundaries 4 and 7 and default raid exceptions traced.
+configuration	guild	game/Guild/Guild.cpp:971,982, Chat/Chat.cpp:454, Commands/MiscCommands.cpp:523	module/src/guild/membership.rs:156,479,530	staff	Inviter lookup retains 100 slots including intervening events. Full historical display is a GM command.
+configuration	commands	game/Chat/Chat.cpp:145,2025, Commands/AccountCommands.cpp:342,374	module/src/native/chat.rs:58,229,477,1892	gap	C04 Bare and doubled prefixes ignored. Account lock and password missing from player dispatch. Review permissions and refusal privacy.
+configuration	creature-rates	game/Objects/Creature.cpp:1802,1856, Objects/SpellCaster.cpp:1359	module/src/creatures/spawn.rs:624, module/src/combat/folds.rs:538, module/src/spell/bonuses.rs:433	mapped	All 15 reference multipliers are one. Verify base rounding separately.
+configuration	drops	game/LootMgr.cpp:35,256,735	module/src/loot/mod.rs:322,1857, importer/src/world_import_loot.rs:112	review	Nine unit rates and money threshold 32700 mapped. Check rejected fractional repeated references against shipped data.
+configuration	resets	game/Maps/MapPersistentStateMgr.cpp:491	module/src/raid_lockout.rs:174,208	intentional	Epoch phase versus first-start schedule. See map_and_trigger_rules.
+configuration	build-other	game/World.cpp:379, ScriptMgr.cpp:350, Spells/Spell.cpp:2323,5974, Handlers/GroupHandler.cpp:380	module/src/native/admission.rs:342, importer/src/eventai_vmangos_scripts.rs:734, module/src/spell/cast/targeting.rs:617, module/src/loot/rolls.rs:535	gap	396 directives grouped by behavior. See 0.1 ledger for N01 G01 S02 L01 L02 C02 and remaining branches.
 persistence	save/other-fast	ItemHandler.cpp:1133	module/src/items/wrapping.rs:61	mapped	Wrapping changes item state and consumes wrapping paper in the same reducer. Crash recovery untested.
 aura	Nonexclusive IDs	SpellAuras.cpp:8189,8190,8191,8192,8193,8194,8195,8196,8197,8198,8199,8201,8202,8203,8204,8205,8206,8207,8208,8209,8210,8211,8212,8213,8214,8215,8216,8217,8218,8219,8220,8221,8222,8223,8224,8225,8226,8227,8228,8229,8230,8231,8232,8233,8234,8235,8236,8237,8239,8240,8241,8242,8243,8244	importer/src/spell.rs:1430	mapped	All 54 cited case labels occur in the exclusivity exception match. Effect outcomes unverified.

@@ -32,6 +32,12 @@ tests = [
     { path = "module/src/skill.rs", function = "next_skill_steps_one_and_caps", rung = "unit" },
 ]
 
+[[known_gaps]]
+description = "S01 Learning Poisons (2842) lacks the explicit first grant for skill 40 with zero ability maximum. Level updates only raise an existing skill."
+path = "module/src/skill.rs"
+symbol = "grant"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp#L5825-L5842"
+
 [vmangos]
 commit = "d9173eca3ea08dd985c52dabbcc826898d1d0b77"
 path = "src/game/Objects/Player.cpp"
