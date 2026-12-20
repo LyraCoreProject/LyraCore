@@ -768,6 +768,8 @@ fn a_pooled_lantern_its_event_hides_stays_out_of_its_pools_rolls() {
                 ("y", &at.y),
                 ("z", &at.z),
                 ("weight", &1),
+                ("respawn_min_secs", &180u32),
+                ("respawn_max_secs", &180u32),
             ],
         );
     };
