@@ -436,6 +436,13 @@ speed and acceleration, and `transports.period` gives the client's cycle in mill
 is the map of the path's first node. A missing template, a different GameObject type, a path
 without imported points, or a zero speed, acceleration or period is omitted with a warning.
 
+Stop play and disembark riders before replacing routes. A full World apply calls
+`reconcile_world_transports` after loading the routes and taxi path nodes. It keeps unchanged
+crossing deadlines, replaces stale ones and removes crossings for retired routes. If the reducer
+refuses an occupied route or unusable timetable, keep play stopped. Earlier import batches are
+already committed. Correct the input or passenger state and repeat the import before reopening.
+For separate catalogue loads, call the reducer as Operator after both tables are complete.
+
 Existing catalogues need the standalone DBC pass again with the same client and full dump. Updating
 the binary alone does not repair stored displays. With flights stopped, an Operator can rebuild
 them on the Shard with explicit targets:

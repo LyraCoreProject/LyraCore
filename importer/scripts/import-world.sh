@@ -227,7 +227,11 @@ run_checked_step "curated class spells into $DB" "import applied|error|abort" 1 
   env DB="$DB" SPACETIME_SERVER="$SPACETIME_SERVER" \
   importer/scripts/import-class-spells.sh "$DBC" || exit 1
 echo "[world] repair (re-arm creature tick + re-seed fixtures/schedules)"
-call_q debug_repair_after_publish >/dev/null 2>&1
+run_checked_step "debug_repair_after_publish against '$DB' at $SPACETIME_SERVER" \
+  "repair|schedule" 2 call_q debug_repair_after_publish || {
+    echo "        Skipping verification because repair failed. A failed query is not the same as zero rows." >&2
+    exit 1
+  }
 # Restore map-0 fixtures only when this shard owns map 0.
 if [ "$MAP" = 0 ]; then
   echo "[world] restore taxi fixture"

@@ -524,24 +524,113 @@ pub(crate) fn arm_crossings(ctx: &ReducerContext) {
     }
 }
 
+/// Compute without arming a timer. In particular, scheduling a virtual timestamp
+/// has side effects even when the caller discards the row.
+fn crossing_plan(
+    now: Timestamp,
+    transport: &Transport,
+    timetable: &Timetable,
+) -> Option<(u32, Timestamp)> {
+    let us = now.to_micros_since_unix_epoch();
+    let progress = path_progress_ms(transport, us.max(0) as u64 / 1000);
+    let (wait, _) = timetable.next_map_change(progress)?;
+    Some((
+        timetable.pose(progress).map_id,
+        Timestamp::from_micros_since_unix_epoch(us + i64::from(wait) * 1000),
+    ))
+}
+
+fn crossing_row(
+    ctx: &ReducerContext,
+    entry: u32,
+    (map_id, due): (u32, Timestamp),
+) -> TransportCrossing {
+    TransportCrossing {
+        scheduled_id: 0,
+        scheduled_at: crate::time::schedule_time(ctx, due),
+        transport_entry: entry,
+        map_id,
+    }
+}
+
 fn next_crossing(
     ctx: &ReducerContext,
     transport: &Transport,
     timetable: &Timetable,
 ) -> Option<TransportCrossing> {
-    let progress_ms = path_progress_ms(transport, crate::time::now_ms(ctx));
-    let (wait_ms, _) = timetable.next_map_change(progress_ms)?;
-    Some(TransportCrossing {
-        scheduled_id: 0,
-        scheduled_at: crate::time::schedule_time(
-            ctx,
-            Timestamp::from_micros_since_unix_epoch(
-                crate::time::now(ctx).to_micros_since_unix_epoch() + i64::from(wait_ms) * 1000,
-            ),
-        ),
-        transport_entry: transport.entry,
-        map_id: timetable.pose(progress_ms).map_id,
-    })
+    crossing_plan(crate::time::now(ctx), transport, timetable)
+        .map(|plan| crossing_row(ctx, transport.entry, plan))
+}
+
+fn crossing_key((map, due): (u32, Timestamp)) -> (u32, i64) {
+    // The timetable runs in whole milliseconds. The reducer's sub-ms phase
+    // survives in the stored deadline and must not churn an unchanged timer.
+    (map, due.to_micros_since_unix_epoch() / 1000)
+}
+
+/// Only after all routes and their taxi nodes have been replaced, with play
+/// stopped. Live map changes belong to cross_transport_map, which carries riders.
+pub(crate) fn reconcile_crossings(ctx: &ReducerContext) -> Result<(), String> {
+    let crossings = ctx.db.game_transport_crossing();
+    let mut pending: std::collections::BTreeMap<_, _> = crossings
+        .iter()
+        .map(|row| (row.transport_entry, row))
+        .collect();
+    let now = crate::time::now(ctx);
+    let require_empty = |entry: u32| {
+        if ctx
+            .db
+            .game_transport_passenger()
+            .by_transport()
+            .filter(entry)
+            .next()
+            .is_some()
+        {
+            return Err(format!("transport {entry} still has passengers; stop play and disembark riders before replacing routes"));
+        }
+        Ok(())
+    };
+    for route in ctx.db.game_transport().iter() {
+        let entry = route.entry;
+        let timetable = timetable(ctx, &route).ok_or_else(|| {
+            format!(
+                "transport {entry} has no usable timetable for taxi path {}",
+                route.taxi_path_id
+            )
+        })?;
+        let plan = crossing_plan(now, &route, &timetable);
+        let old = pending.remove(&entry);
+        let unchanged = match (&old, plan) {
+            (None, None) => true,
+            (Some(row), Some(expected)) => match row.scheduled_at {
+                ScheduleAt::Time(at) => {
+                    crossing_key((row.map_id, crate::time::scheduled_time(ctx, at)))
+                        == crossing_key(expected)
+                }
+                ScheduleAt::Interval(_) => false,
+            },
+            _ => false,
+        };
+        if unchanged {
+            continue;
+        }
+        require_empty(entry)?;
+        if let Some(row) = old {
+            crossings.scheduled_id().delete(row.scheduled_id);
+        }
+        let map = if let Some(next) = plan {
+            crossings.insert(crossing_row(ctx, entry, next)).map_id
+        } else {
+            route.map_id
+        };
+        crate::aoi::transport_moved(ctx, guid(entry), map, []);
+    }
+    for (entry, row) in pending {
+        require_empty(entry)?;
+        crossings.scheduled_id().delete(row.scheduled_id);
+        crate::aoi::remove_subject(ctx, crate::aoi::TRANSPORT, guid(entry));
+    }
+    Ok(())
 }
 
 #[reducer]
@@ -553,7 +642,7 @@ pub fn cross_transport_map(ctx: &ReducerContext, fired: TransportCrossing) {
     if crossings
         .transport_entry()
         .find(fired.transport_entry)
-        .is_some_and(|armed| armed.scheduled_id != fired.scheduled_id)
+        .is_none_or(|armed| armed.scheduled_id != fired.scheduled_id)
     {
         return;
     }
