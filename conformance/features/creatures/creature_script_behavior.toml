@@ -2,6 +2,8 @@ schema_version = 1
 id = "creature_script_behavior"
 system = "creatures"
 scope = "A creature follows its source event, condition, command and script program."
+# Ohgan’s death triggers Enrage. Corrupted totems grant buffs or Fire Nova and enable Nefarian’s Windfury roll.
+# Awaiting gameplay verification. See ../../reports/2026-12-20-source-sprint.md
 requests = []
 replies = []
 dependencies = []

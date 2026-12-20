@@ -2,6 +2,8 @@ schema_version = 1
 id = "restart_recovery"
 system = "world"
 scope = "After a server restart, Characters retain Auction ownership, guild ranks and group membership. Expired mail is returned or deleted as applicable. A reconnect alone does not exercise startup recovery."
+# A new runtime processes overdue mail before login. A repeated attachment skips recovery.
+# Awaiting gameplay verification. See ../../reports/2026-12-20-source-sprint.md
 requests = []
 replies = ["0x025D", "0x008A", "0x007D", "0x023B"]
 dependencies = []
@@ -52,3 +54,8 @@ rung = "unit"
 path = "module/src/battleground/battle.rs"
 function = "battleground_login_recovers_a_valid_entry_with_or_without_a_seat"
 rung = "unit"
+
+[[tests]]
+path = "module/tests/mail_expiry.rs"
+function = "expired_mail_returns_or_is_deleted_once_and_each_arrival_fires_once"
+rung = "durable_module"
