@@ -125,18 +125,10 @@ impl Message {
                 let proof = (self.starter, self.starter_session, self.offered);
                 if !eligible {
                     quest::share::discard_remote(ctx, self.receiver, self.quest, proof);
-                } else if let Err(error) =
-                    quest::share::confirm_party_accept(ctx, self.receiver, self.quest, Some(proof))
-                {
-                    if let Some(notice) = super::accept_notice(self.quest, &error) {
-                        let packet = super::super::bounded(notice);
-                        super::super::send_raw_to_character(
-                            ctx,
-                            self.receiver,
-                            packet.opcode,
-                            packet.body,
-                        );
-                    }
+                } else {
+                    let packets =
+                        super::confirm_accept(ctx, self.receiver, self.quest, Some(proof));
+                    super::super::send_packets_to_character(ctx, self.receiver, packets);
                 }
             }
         }

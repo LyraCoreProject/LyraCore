@@ -592,27 +592,33 @@ crate::character_owned!(transfer, fn sweep_transfer_game_character_quest_retake(
 });
 
 pub(crate) fn quest_log_entries(ctx: &ReducerContext, guid: u64) -> Vec<u32> {
-    let mut quests: Vec<_> = ctx
+    let quests: Vec<_> = ctx
         .db
         .game_character_quest()
         .by_character_active()
         .filter((guid, false))
         .map(|quest| quest.quest_entry)
         .collect();
-    quests.sort_unstable();
     // An absent companion row preserves the legacy quest-id order until the first mutation.
-    let mut entries = ctx
+    let entries = ctx
         .db
         .game_character_quest_log()
         .character_guid()
         .find(guid)
         .map(|log| log.entries)
         .unwrap_or_default();
+    reconcile_log(entries, quests)
+}
+
+// A saved position belongs to exactly one attempt. Preserve holes from swaps
+// and abandonment, and place missing rows in the first free slots.
+fn reconcile_log(mut entries: Vec<u32>, mut quests: Vec<u32>) -> Vec<u32> {
     entries.resize(MAX_QUEST_LOG_SIZE, 0);
-    entries.truncate(MAX_QUEST_LOG_SIZE);
-    for entry in &mut entries {
-        if !quests.contains(entry) {
-            *entry = 0;
+    quests.sort_unstable();
+    for slot in 0..entries.len() {
+        let id = entries[slot];
+        if id != 0 && (!quests.contains(&id) || entries[..slot].contains(&id)) {
+            entries[slot] = 0;
         }
     }
     for quest in quests {
@@ -927,6 +933,20 @@ pub(crate) fn restore_at_login(ctx: &ReducerContext, guid: u64, logout: u64) {
     }
 }
 
+// Player::ItemAddedQuestCheck, KilledMonsterCredit, CastedCreatureOrGO and
+// TalkedToCreature visit log slots, even when the player has swapped them.
+// Only consult the saved layout when more than one quest is affected.
+fn in_log_order<T>(ctx: &ReducerContext, guid: u64, rows: &mut [T], entry: impl Fn(&T) -> u32) {
+    if rows.len() > 1 {
+        let log = quest_log_entries(ctx, guid);
+        rows.sort_by_key(|row| {
+            log.iter()
+                .position(|id| *id == entry(row))
+                .unwrap_or(MAX_QUEST_LOG_SIZE)
+        });
+    }
+}
+
 pub(crate) fn deliveries_for_item(
     ctx: &ReducerContext,
     guid: u64,
@@ -946,6 +966,16 @@ pub(crate) fn deliveries_for_item(
                 .min_by_key(|o| o.obj_index)?;
             Some((quest, objective))
         })
+}
+
+pub(crate) fn ordered_deliveries(
+    ctx: &ReducerContext,
+    guid: u64,
+    entry: u32,
+) -> Vec<(CharacterQuest, QuestObjective)> {
+    let mut deliveries: Vec<_> = deliveries_for_item(ctx, guid, entry).collect();
+    in_log_order(ctx, guid, &mut deliveries, |(q, _)| q.quest_entry);
+    deliveries
 }
 
 pub(crate) enum DeliveryChange {
@@ -984,7 +1014,7 @@ pub(crate) fn delivery_changed(
     // The stack write has landed. A full counter uses the remaining carried
     // quantity directly unless the debit was from the bank or a partial sale.
     let mut carried = None;
-    for (quest, objective) in deliveries_for_item(ctx, item.owner_guid, item.entry) {
+    for (quest, objective) in ordered_deliveries(ctx, item.owner_guid, item.entry) {
         let Some(count) = quest.counts.get(usize::from(objective.obj_index)) else {
             continue;
         };
@@ -3059,6 +3089,7 @@ fn advance_objectives(
         .by_character_active()
         .filter((character_guid, false, false))
         .collect();
+    let mut credited = Vec::new();
     for mut cq in active {
         if source == CreditSource::GroupCast
             && !lyracore_shared::quest::shareable(quest_flags(ctx, cq.quest_entry))
@@ -3106,9 +3137,22 @@ fn advance_objectives(
             }
         }
         if changed {
-            cq.update_with_target(ctx, target_guid);
+            credited.push(cq);
         }
     }
+    if credited.len() <= 1 {
+        if let Some(quest) = credited.pop() {
+            quest.update_with_target(ctx, target_guid);
+        }
+        return;
+    }
+    in_log_order(ctx, character_guid, &mut credited, |q| q.quest_entry);
+    // Send all watcher messages before flushing the player's dirty fields.
+    crate::native::quest::during_script(ctx, || {
+        for quest in credited {
+            quest.update_with_target(ctx, target_guid);
+        }
+    });
 }
 
 fn objective_matches_spell(
@@ -3877,6 +3921,18 @@ mod tests {
         eventai_credit_recipient_set, pick_choice_reward, quest_payout, EventAiQuestCreditContext,
         QuestCreditRecipientPolicy, QuestDelivery, QuestPayout,
     };
+
+    #[test]
+    fn quest_slots_preserve_swaps_and_fill_only_free_positions() {
+        let saved = vec![40, 0, 10, 20];
+        let kept = super::reconcile_log(saved, vec![10, 40, 20]);
+        assert_eq!(&kept[..4], &[40, 0, 10, 20]);
+        let retaken = super::reconcile_log(kept, vec![10, 20, 30, 40]);
+        assert_eq!(&retaken[..4], &[40, 30, 10, 20]);
+        let repaired = super::reconcile_log(vec![40, 40, 99, 10], vec![10, 20, 40]);
+        assert_eq!(&repaired[..4], &[40, 20, 0, 10]);
+        assert_eq!(repaired.len(), super::MAX_QUEST_LOG_SIZE);
+    }
 
     fn objective(
         quest_entry: u32,

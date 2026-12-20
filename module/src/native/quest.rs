@@ -785,13 +785,26 @@ fn accept_refusal(quest: u32, refusal: &AcceptQuestRefusal) -> Vec<Packet> {
         .collect()
 }
 
-fn confirm_accept(ctx: &ReducerContext, guid: u64, quest: u32) -> Vec<Packet> {
-    share::confirm_party_accept(ctx, guid, quest, None)
-        .err()
-        .and_then(|refusal| accept_notice(quest, &refusal))
-        .map(super::bounded)
-        .into_iter()
-        .collect()
+// Confirming a party quest uses AddQuest without a giver. Send source items
+// before the combined inventory/log update, without closing gossip again.
+fn confirm_accept(
+    ctx: &ReducerContext,
+    guid: u64,
+    quest: u32,
+    proof: Option<(u64, u128, u64)>,
+) -> Vec<Packet> {
+    let (result, mut batch) = collect_packets(guid, Action::Accept, || {
+        share::confirm_party_accept(ctx, guid, quest, proof)
+    });
+    if let Err(refusal) = result {
+        return accept_notice(quest, &refusal)
+            .map(super::bounded)
+            .into_iter()
+            .collect();
+    }
+    let values = batch.values(ctx);
+    batch.items.extend(values);
+    batch.items
 }
 
 type ScriptLogFields = std::collections::BTreeMap<u64, codec::update_mask::UpdateMaskValues>;
@@ -979,13 +992,20 @@ pub(super) fn receive(
         }
         ClientOpcodeMessage::CMSG_QUESTLOG_REMOVE_QUEST(q) => {
             super::settled_actor(ctx, guid)?;
-            if let Some(slot) = super::view::quests(ctx, guid, super::view::QuestProjection::Live)
-                .into_iter()
-                .find(|slot| slot.slot == q.slot)
-            {
-                apply_abandon_quest(ctx, guid, slot.quest_id)?;
-            }
-            Vec::new()
+            let Some(quest) = quest_log_entries(ctx, guid)
+                .get(usize::from(q.slot))
+                .copied()
+                .filter(|id| *id != 0)
+            else {
+                return Ok(());
+            };
+            // RemoveQuestAtSlot can destroy required items before clearing the
+            // slot. Only the final log and inventory fields reach the owner.
+            let (result, mut batch) = collect_packets(guid, Action::Reward, || {
+                apply_abandon_quest(ctx, guid, quest)
+            });
+            result?;
+            batch.values(ctx).into_iter().collect()
         }
         ClientOpcodeMessage::CMSG_PUSHQUESTTOPARTY(q) => {
             super::settled_actor(ctx, guid)?;
@@ -995,7 +1015,7 @@ pub(super) fn receive(
         ClientOpcodeMessage::CMSG_QUEST_CONFIRM_ACCEPT(q) => {
             // vmangos takes a confirm from a flying Character too, so this skips `actor`.
             super::available_entity(ctx, guid)?;
-            confirm_accept(ctx, guid, q.quest_id)
+            confirm_accept(ctx, guid, q.quest_id, None)
         }
         ClientOpcodeMessage::MSG_QUEST_PUSH_RESULT(answer) => {
             share::answer_quest_share(ctx, guid, answer.message.as_int());
@@ -1023,7 +1043,13 @@ fn refresh_states(ctx: &ReducerContext, guid: u64, quests: &[u32]) {
             changes.set_u32(field, pack_quest_counts(&slot.counts, slot.state));
         }
     }
-    if !changes.is_empty() {
+    if !changes.is_empty()
+        && !queue_fields(guid, |fields| {
+            for (field, value) in changes.iter() {
+                fields.set_u32(field, value);
+            }
+        })
+    {
         send_log_fields(ctx, guid, &changes);
     }
 }
@@ -1439,7 +1465,7 @@ pub(super) fn money_changed(ctx: &ReducerContext, guid: u64, old_money: u32, new
 // Player::ItemAddedQuestCheck sends a separate delta for each matching quest.
 pub(super) fn item_gains(ctx: &ReducerContext, guid: u64, entry: u32, gained: u32) -> Vec<u32> {
     let mut updates = Vec::new();
-    for (quest, objective) in deliveries_for_item(ctx, guid, entry) {
+    for (quest, objective) in ordered_deliveries(ctx, guid, entry) {
         let Some(&previous) = quest.counts.get(usize::from(objective.obj_index)) else {
             continue;
         };

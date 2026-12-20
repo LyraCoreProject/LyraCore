@@ -1309,6 +1309,24 @@ fn abandoning_a_source_item_quest_reopens_another_delivery_despite_banked_copies
     let replies = request(&mut connection, CMSG_QUESTLOG_REMOVE_QUEST, vec![1]);
     assert_eq!(item_slots(&shard, guid, FIXTURE_REINS), ["39"]);
     assert_eq!(log_slot_state(&replies, guid), Some(0));
+    let cleared = lyracore_protocol::codec::update_mask::quest_log_field(1, 0);
+    let item = lyracore_protocol::codec::inventory_field(23).unwrap();
+    let updates: Vec<_> = character_updates(&replies, guid)
+        .into_iter()
+        .filter(|fields| {
+            [PLAYER_QUEST_LOG_1_2, cleared, item, item + 1]
+                .iter()
+                .any(|field| fields.contains_key(field))
+        })
+        .collect();
+    assert_eq!(
+        updates.len(),
+        1,
+        "abandonment split the owner update: {updates:?}"
+    );
+    for field in [cleared, item, item + 1] {
+        assert_eq!(updates[0].get(&field), Some(&0), "field {field}");
+    }
     assert_eq!(
         shard.query_rows(&format!(
             "SELECT counts FROM game_character_quest WHERE quest_entry = {OBJECTIVE_QUEST}"
