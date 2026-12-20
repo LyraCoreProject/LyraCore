@@ -179,6 +179,7 @@ pub(crate) fn finish_evade(ctx: &ReducerContext, creature: u64) {
 /// vmangos `CombatStop(true)` interrupts the evading creature's own cast and channel.
 pub(crate) fn stop_casting_for_evade(ctx: &ReducerContext, creature: u64) {
     crate::spell::break_channel(ctx, creature);
+    super::queued_strike::interrupt_of(ctx, creature);
 }
 
 fn aggro_pass(ctx: &ReducerContext) {
@@ -252,10 +253,22 @@ fn swing_context(
     target: &WorldEntity,
     roll: &SwingRoll,
 ) -> SwingContext {
-    use super::attack_table::character_controls;
     SwingContext {
         can_dodge: roll.can_dodge,
         can_parry: roll.can_parry,
+        ..strike_context(ctx, attacker, target)
+    }
+}
+
+pub(crate) fn strike_context(
+    ctx: &ReducerContext,
+    attacker: &WorldEntity,
+    target: &WorldEntity,
+) -> SwingContext {
+    use super::attack_table::character_controls;
+    SwingContext {
+        can_dodge: false,
+        can_parry: false,
         pvp: character_controls(ctx, attacker) && character_controls(ctx, target),
         player_max_health: target.is_player().then_some(target.max_health),
     }
@@ -473,7 +486,7 @@ fn resolve_attack(
     let now_ms = realm_ms as u32;
     let melee = ctx.db.game_melee_attack();
     let entities = ctx.db.game_world_entity();
-    let Some(attacker) = entities.guid().find(atk.attacker_guid) else {
+    let Some(mut attacker) = entities.guid().find(atk.attacker_guid) else {
         crate::MeleeAttack::delete(ctx, atk.attacker_guid);
         return None;
     };
@@ -647,6 +660,13 @@ fn resolve_attack(
             return Some(attacker);
         }
         atk = melee.attacker_guid().find(attacker.guid)?;
+        // Extra-hit callbacks can interrupt or replace the creature's queued strike.
+        if !attacker.is_player() {
+            attacker = entities.guid().find(attacker.guid)?;
+            if attacker.dead {
+                return None;
+            }
+        }
         target = entities.guid().find(target.guid)?;
         if target.dead
             || atk.target_guid != target.guid
@@ -1174,7 +1194,45 @@ fn fire_melee_swing(
     // a pet's owner.
     crate::pvp::harmed(ctx, attacker, target);
 
-    let queued_spell = if extra { 0 } else { attacker.next_swing_spell };
+    let mut queued_spell = if extra { 0 } else { attacker.next_swing_spell };
+    if queued_spell != 0 && !attacker.is_player() {
+        // Preserve the physical strike fold (including Cleave chains). Other
+        // spells need their actual effects, with one hit roll for the whole cast.
+        match crate::spell::LoadedSpell::load(ctx, queued_spell) {
+            Ok(spell) if spell.uses_strike_damage() => {}
+            Ok(spell) if spell.creature_melee_spell(attacker_guid) => {
+                // Consume before callbacks can grant extra attacks or queue another spell.
+                super::queued_strike::clear(ctx, attacker_guid);
+                match spell.finish_melee_spell(ctx, attacker, target_guid) {
+                    Ok(()) => {
+                        stamp_main_hand(ctx, attacker, now_ms);
+                        return;
+                    }
+                    Err(refusal) => {
+                        SpellCastEvent::insert(
+                            ctx,
+                            SpellCastEvent {
+                                is_interrupted: true,
+                                failure_reason: refusal.reason.failure_code(),
+                                ..SpellCastEvent::signal_at(
+                                    ctx,
+                                    attacker,
+                                    queued_spell,
+                                    SpellCastEventKind::Interrupt,
+                                )
+                            },
+                        );
+                        // Unit::AttackerStateUpdate falls through to a normal swing.
+                        queued_spell = 0;
+                    }
+                }
+            }
+            _ => {
+                super::queued_strike::interrupt_of(ctx, attacker_guid);
+                queued_spell = 0;
+            }
+        }
+    }
     let queued_header = ctx.db.game_spell().spell_id().find(queued_spell);
     let paid_cost = (queued_spell != 0)
         .then(|| super::queued_strike::charge(ctx, attacker, queued_spell, queued_header.as_ref()))
@@ -1350,6 +1408,15 @@ fn fire_melee_swing(
         return;
     }
 
+    stamp_main_hand(ctx, attacker, now_ms);
+
+    // Enter combat after entity writes so a stale snapshot cannot erase the flag.
+    super::engage::enter_hit_combat(ctx, attacker_guid, target_guid);
+}
+
+fn stamp_main_hand(ctx: &ReducerContext, attacker: &WorldEntity, now_ms: u32) {
+    let melee = ctx.db.game_melee_attack();
+    let attacker_guid = attacker.guid;
     // Read the interval after the swing so haste it procs speeds the next one.
     if let Some(mut fresh) = melee.attacker_guid().find(attacker_guid) {
         fresh.stamp_swing(HandStamp {
@@ -1359,9 +1426,6 @@ fn fire_melee_swing(
         fresh.swing_error = SWING_ERROR_NONE;
         crate::MeleeAttack::update(ctx, fresh);
     }
-
-    // Enter combat after entity writes so a stale snapshot cannot erase the flag.
-    super::engage::enter_hit_combat(ctx, attacker_guid, target_guid);
 }
 
 /// A queued strike that fires with the swing; `header` is `None` when its Spell row is gone.
