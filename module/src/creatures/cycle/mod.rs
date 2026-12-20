@@ -35,7 +35,7 @@ pub(crate) use ctx::{
     recheck_chases, refresh_follow, reselect_victim, run, start_follow, start_pet_chase,
     stealth_relocated, stop_on_stored_leg, unforced_cast_refused, visit_autocaster,
 };
-pub(in crate::creatures) use ctx::{selectable_for_attack, set_chase_mode};
+pub(in crate::creatures) use ctx::{selectable_for_attack, set_chase_mode, temporary_arrived};
 pub(crate) use pet_autocast::PetAutocastSink;
 pub(crate) use spell_list::{ListCaster, ListSlot, ListTimers, ListUnit, SpellListSink, Stance};
 
@@ -1547,8 +1547,6 @@ fn nearest_noticed<W: EngageSink>(
     if s.entry == gargoyle::STONESKIN && w.in_stoneform(s.guid) {
         return gargoyle::notice(w, s, targets).map(Notice::Attack);
     }
-    // Read the creature model only for a candidate beyond the basic vertical tolerance.
-    let mut sensor_radius = None;
     // Creature::EnableMoveInLosEvent also lets BasicAI notice hostile NPCs
     // before they have a victim, including the waves approaching Aynasha.
     let npcs = if (s.guard || s.can_assist) && s.aggro_range.is_some() {
@@ -1556,6 +1554,42 @@ fn nearest_noticed<W: EngageSink>(
     } else {
         Vec::new()
     };
+    nearest_in_sight(w, s, targets, &npcs, noticed)
+}
+
+// Unit::AddToWorld calls ScheduleAINotify(0). CreatureCreatureRelocationWorker
+// notifies the resident first, before WorldObject::SummonCreature calls
+// JustSummoned. Only consider this arrival, not another nearby enemy.
+fn notice_summon<W: EngageSink + IdleSink>(w: &mut W, owner: u64, npc: AggroTarget) {
+    let Some(s) = w.sensing_creatures(&HashSet::from([owner])).pop() else {
+        return;
+    };
+    if !(s.guard || s.can_assist)
+        || s.victim.is_some()
+        || s.cannot_act
+        || w.returning_home(owner)
+        || !is_aggro_candidate(npc.dead, npc.godmode, npc.taxi_flying)
+    {
+        return;
+    }
+    if let Some(Notice::Attack(victim)) = nearest_in_sight(w, &s, &[], &[npc], &mut Vec::new()) {
+        w.engage(owner, victim, Pull::Noticed);
+        if w.attack_victim(owner).is_some_and(|v| v.0 == victim) {
+            w.enter_combat(owner);
+            w.enter_combat(victim);
+        }
+    }
+}
+
+fn nearest_in_sight<W: EngageSink>(
+    w: &W,
+    s: &Sensor,
+    targets: &[AggroTarget],
+    npcs: &[AggroTarget],
+    noticed: &mut Vec<u64>,
+) -> Option<Notice> {
+    // Read the creature model only for a candidate beyond the basic vertical tolerance.
+    let mut sensor_radius = None;
     targets
         .iter()
         .map(|p| (p, true))

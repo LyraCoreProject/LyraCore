@@ -147,6 +147,21 @@ fn aggro_target(ctx: &ReducerContext, entity: &WorldEntity, at: Position) -> Agg
     }
 }
 
+pub(in crate::creatures) fn temporary_arrived(ctx: &ReducerContext, summoner: u64, guid: u64) {
+    let Some(unit) = crate::pass::unit(ctx, guid) else {
+        return;
+    };
+    if unit.owner_guid != 0
+        || unit.has_trait(constants::creature_traits::INVISIBLE)
+        || eventai::movement::returning_home(ctx, guid)
+    {
+        return;
+    }
+    let mut world = CtxWorld::between_ticks(ctx);
+    let target = aggro_target(ctx, &unit, world.position_of(&unit));
+    super::notice_summon(&mut world, summoner, target);
+}
+
 pub(crate) fn character_arrived(ctx: &ReducerContext, guid: u64) {
     let Some(character) = ctx.db.game_world_entity().guid().find(guid) else {
         return;

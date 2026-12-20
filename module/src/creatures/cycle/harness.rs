@@ -6186,6 +6186,41 @@ fn aynasha_notices_the_hostile_wave_before_it_has_a_victim() {
 }
 
 #[test]
+fn a_resident_notices_the_first_visible_hostile_summon_before_its_attack_order() {
+    let mut world = wolf_and_player(p(75., 0., 10.))
+        .creature(RANGER, p(8., -12., 10.5))
+        .tweak(RANGER, |c| c.faction_template = ALLIANCE)
+        .tweak(WOLF, |c| {
+            c.level = 15;
+            c.aggro_range = Some(18.);
+        });
+    let first = AggroTarget {
+        guid: RANGER,
+        is_player: false,
+        level: 14,
+        at: p(8., -12., 10.5),
+        ..world.players.borrow()[0]
+    };
+    notice_summon(&mut world, WOLF, first);
+    world.can_assist.insert(WOLF);
+    world.blind.borrow_mut().insert((WOLF, RANGER));
+    notice_summon(&mut world, WOLF, first);
+    assert!(world.pulls().is_empty());
+    world.blind.borrow_mut().clear();
+    notice_summon(&mut world, WOLF, first);
+    notice_summon(
+        &mut world,
+        WOLF,
+        AggroTarget {
+            guid: HUNTER,
+            ..first
+        },
+    );
+    assert_eq!(world.flagged.borrow().as_slice(), &[WOLF, RANGER]);
+    assert_eq!(world.pulls(), [(WOLF, RANGER, Pull::Noticed)]);
+}
+
+#[test]
 fn escort_assistance_opens_once_then_adds_attackers_without_switching_victim() {
     let mut world = wolf_and_player(p(1., 0., 10.)).player(RANGER, p(35., 0., 10.));
     let active = HashSet::from([WOLF]);
