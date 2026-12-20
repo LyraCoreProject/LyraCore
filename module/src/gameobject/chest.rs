@@ -39,7 +39,8 @@ pub(super) fn close(ctx: &ReducerContext, mut chest: GameObject, restock_secs: u
         // GameObject::Update readies the chest at cooldownTime <= time(nullptr).
         (crate::time::now_secs(ctx) + u64::from(restock_secs)) * 1_000_000
     } else {
-        now_micros(ctx) + PARTLY_LOOTED_CHEST_MICROS
+        // An activated chest expires strictly after the deadline second.
+        activation_deadline(now_micros(ctx), PARTLY_LOOTED_CHEST_SECS, 0)
     };
     clear(ctx, chest.guid);
     ctx.db.game_chest_cooldown().insert(ChestCooldown {

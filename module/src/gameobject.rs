@@ -1627,9 +1627,8 @@ pub(crate) fn respawn_window_micros(respawn_secs: u32) -> u64 {
     }
 }
 
-// A rolled chest despawns 5 minutes after it opens or after a Loot Release that leaves loot, as
-// vmangos DoLootRelease.
-const PARTLY_LOOTED_CHEST_MICROS: u64 = 300_000_000;
+// DoLootRelease starts this cooldown only if the chest still holds loot.
+const PARTLY_LOOTED_CHEST_SECS: u32 = 5 * 60;
 
 fn now_micros(ctx: &ReducerContext) -> u64 {
     crate::time::now(ctx).to_micros_since_unix_epoch() as u64
@@ -1689,7 +1688,8 @@ pub(crate) fn loot_state(ctx: &ReducerContext, object: &GameObject, kind: u8) ->
         go_type::DOOR | go_type::BUTTON => door_or_button_active(ctx, object.guid),
         go_type::CHEST => opened_phase(ctx, object) == ChestPhase::Opened,
         go_type::GOOBER => object.state != 0,
-        go_type::FISHING_NODE | go_type::FISHING_HOLE => loot_window_open(ctx, object.guid),
+        go_type::FISHING_NODE => loot_window_open(ctx, object.guid),
+        go_type::FISHING_HOLE => fishing::hole_activated(ctx, object.guid),
         _ => false,
     })
 }
@@ -1884,6 +1884,7 @@ pub(crate) fn chest_loot_released(ctx: &ReducerContext, looter_guid: u64, go_gui
             .by_corpse()
             .filter(go_guid)
             .any(|row| row.eligible_guid == looter_guid)
+            && !chest_holds_loot(ctx, go_guid, looter_guid)
         {
             fishing::release_hole(ctx, chest, &template);
         }
@@ -2755,6 +2756,7 @@ pub(crate) fn stamp_opened_chests(ctx: &ReducerContext) -> u64 {
                     && chest.instance_id == 0
                     && chest_phase(chest.state, chest.respawn_at_micros, chest.despawned)
                         != ChestPhase::Ready
+                    && !loot_window_open(ctx, chest.guid)
                     && crate::game_events::spawn_shows(ctx, chest.guid)
                     && !summoned_only(ctx, chest)
             })
@@ -4255,9 +4257,11 @@ fn use_chest(
                 named_use::shallow_grave(ctx, &chest)?;
             }
             roll_chest_loot(ctx, &chest, template, user);
-            // A summoned chest keeps its summon's end.
-            if !summoned_only(ctx, &chest) {
-                chest.respawn_at_micros = now_micros(ctx) + PARTLY_LOOTED_CHEST_MICROS;
+            // A live window has no partial-release deadline yet. Keep a
+            // cleanup timer for an unattended roll with no client to release it.
+            if !opens_window && !summoned_only(ctx, &chest) {
+                chest.respawn_at_micros =
+                    activation_deadline(now_micros(ctx), PARTLY_LOOTED_CHEST_SECS, 0);
             }
         }
         // vmangos SendLoot shows an activated chest's remaining loot to any opener.
