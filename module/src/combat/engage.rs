@@ -1219,17 +1219,11 @@ impl MeleeAttack {
 
     // The swing pass has already read this row after all attack callbacks.
     // Moving its check changes no swing inputs or client-visible state.
-    pub(super) fn schedule_check(self, ctx: &ReducerContext, due: u64) {
+    pub(super) fn schedule_check(mut self, ctx: &ReducerContext, due: u64) {
         if self.swing_check_ms != due {
-            self.store_swing_clock(ctx, due);
+            self.swing_check_ms = due;
+            ctx.db.game_melee_attack().attacker_guid().update(self);
         }
-    }
-
-    // Only hand stamps and their check may change here. A target, stance or
-    // error change must still go through update and native delivery.
-    pub(super) fn store_swing_clock(mut self, ctx: &ReducerContext, due: u64) {
-        self.swing_check_ms = due;
-        ctx.db.game_melee_attack().attacker_guid().update(self);
     }
 
     // A sample changes neither the stance nor either hand. Check the current
