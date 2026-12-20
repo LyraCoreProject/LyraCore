@@ -1593,7 +1593,11 @@ fn place_owned_summon(
         faction_template: caster.faction_template,
         contact,
     };
+    let notify = !caster.is_player() && matches!(kind, SummonKind::Temporary);
     let guid = create_summon(ctx, summoner, entry, location, kind)?;
+    if notify {
+        crate::creatures::cycle::temporary_arrived(ctx, caster.guid, guid);
+    }
     super::edges::eventai_on_summoned(ctx, caster.guid, guid, entry);
     Ok(guid)
 }
