@@ -848,6 +848,9 @@ pub(crate) fn build_creature_from_template(
         level,
         faction_template: tmpl.faction_template,
         unit_bytes_0: creature_bytes(tmpl.unit_class, 0, 0),
+        // Creature::UpdateEntry sets UNIT_BYTE2_FLAG_AURAS in the misc byte.
+        // The spawn addon sets the sheath independently in byte zero.
+        unit_bytes_2: 0x10 << 8,
         display_id: tmpl.display_id,
         native_display_id: tmpl.display_id,
         unit_flags: tmpl.unit_flags,
@@ -964,6 +967,17 @@ fn clear_world_spawns(ctx: &ReducerContext) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn creature_aura_flag_survives_each_spawn_sheath() {
+        let mut spawn: CreatureSpawn = crate::world_rows::defaulted(7);
+        let template = CreatureTemplate::blank(1, "Fighter");
+        for (sheath, packed) in [(0, 4096), (1, 4097), (2, 4098)] {
+            spawn.sheath_state = sheath;
+            let unit = build_creature_from_template(&spawn, &template, 0, 0);
+            assert_eq!(unit.unit_bytes_2, packed);
+        }
+    }
 
     #[test]
     fn dead_spawn_starts_as_a_corpse_with_the_spawn_sight_override() {
