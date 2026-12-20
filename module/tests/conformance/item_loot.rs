@@ -2052,6 +2052,65 @@ fn direct_trap_use_casts_on_the_player_and_consumes_its_charge() {
     stage.shard.assert_call("debug_advance_roll_batch", &["20"]);
     assert!(stage.despawned(trap));
     assert_eq!(stage.shard.query_rows(&format!("SELECT id FROM game_aura WHERE target_guid = {} AND spell_id = {PREVENT_FLEEING_SELF}",stage.character)).len(),1);
+
+    // A wide trap within the ordinary search must spend just one charge.
+    // Load the other trap's metadata late, beyond the ordinary search.
+    let wide = |entry: u32, yards: i32, offset: &str, late: bool| {
+        stage.shard.insert_row(
+            "game_gameobject_template",
+            &[("entry", &entry), ("type_id", &6), ("name", &"Wide trap")],
+        );
+        let metadata = || {
+            let mut data = vec![0_i32; 24];
+            data[2..6].copy_from_slice(&[yards, 0, 3, 30]);
+            let query = (entry, String::new(), data, 0_u32);
+            stage.shard.assert_load_rows(
+                "gameobjects",
+                "game_gameobject_query",
+                "insert",
+                &spacetimedb::sats::bsatn::to_vec(&vec![query]).unwrap(),
+            );
+        };
+        if !late {
+            metadata();
+        }
+        stage.shard.assert_call(
+            "debug_spawn_gameobject_at_feet",
+            &[&stage.character.to_string(), &entry.to_string(), offset],
+        );
+        if late {
+            metadata();
+        }
+        lyracore_package_delta::packed_gameobject_spawn_guid(entry)
+    };
+    let near = wide(900701, 32, "2", false);
+    let far = wide(900702, 40, "30", true);
+    let scope = &stage.shard.query_rows(&format!(
+        "SELECT scope FROM game_wide_trap WHERE go_guid = {far}"
+    ))[0]["scope"];
+    let reach = || {
+        stage.shard.query_rows(&format!(
+            "SELECT radius FROM game_wide_trap_reach WHERE scope = {scope}"
+        ))
+    };
+    assert_eq!(reach()[0]["radius"], "40");
+    stage.shard.assert_call("debug_advance_roll_batch", &["20"]);
+    for guid in [near, far] {
+        assert_eq!(
+            stage.shard.query_rows(&format!(
+                "SELECT * FROM game_gameobject_uses WHERE guid = {guid}"
+            ))[0]["count"],
+            "1"
+        );
+    }
+    stage
+        .shard
+        .assert_call("operator_delete_gameobject", &[&far.to_string()]);
+    assert_eq!(reach()[0]["radius"], "32");
+    stage
+        .shard
+        .assert_call("operator_delete_gameobject", &[&near.to_string()]);
+    assert!(reach().is_empty());
 }
 
 #[test]

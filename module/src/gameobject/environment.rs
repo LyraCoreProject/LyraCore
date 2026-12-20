@@ -1,9 +1,8 @@
 //! GameObject::Update, GO_READY. Search from players so idle maps cost no trap scans.
+use super::wide::NEAR_RADIUS;
 use super::*;
 use lyracore_shared::spatial::{covering_cell_box, grid_cell_id};
 
-// Largest positive data2 among placed, spell-bearing environmental traps in patch 10.
-const MAX_RADIUS: i32 = 20;
 const OBJECT_RADIUS: f32 = 0.388_888_9;
 
 // Wild summons carry no creator. The player entering the light is the caster
@@ -455,7 +454,7 @@ pub(super) fn advance(ctx: &ReducerContext) -> usize {
         if player.dead || session.teleport.is_some() {
             continue;
         }
-        // go_sapphiron_birth: an 80-yard trap without a spell, beyond MAX_RADIUS.
+        // go_sapphiron_birth has its own encounter state and summon timer.
         crate::encounter::dungeons::naxxramas::frostwyrm_lair::approach(ctx, &player);
         search(ctx, &player, now_secs, &mut visited, false);
     }
@@ -528,57 +527,66 @@ fn search(
     let guid = player.guid;
     let at = crate::world::position(ctx, player);
     let padding = OBJECT_RADIUS + crate::combat::reach::bounding_radius(ctx, player);
-    let (x0, x1, y0, y1) = covering_cell_box(at.x, at.y, MAX_RADIUS as f32 + padding);
-    'cells: for x in x0..=x1 {
-        for y in y0..=y1 {
-            let cell = (player.map_id, player.instance_id, grid_cell_id(x, y));
-            for object in ctx.db.game_gameobject().by_cell().filter(cell) {
-                if object.despawned
-                    || !environmental(object.template_entry, script::is_summon(object.guid))
-                    || banded_local_id(HUNTER_TRAP_BAND, object.guid).is_some()
-                    || visited.contains(&object.guid)
-                {
-                    continue;
-                }
-                let delta = [at.x - object.x, at.y - object.y, at.z - object.z];
-                if !in_range(delta, MAX_RADIUS, padding) {
-                    continue;
-                }
-                let entry = object.template_entry;
-                let Some(data) = proximity_trap(ctx, entry) else {
-                    continue;
-                };
-                let radius = proximity_radius(entry, data.radius);
-                if !within_radius(delta, radius, padding) || !ready(ctx, object.guid, now_secs) {
-                    continue;
-                }
-                if probing {
-                    return true;
-                }
-                // PlayerSearcher selects a player before AI::OnUse can veto the cast.
-                visited.insert(object.guid);
-                let creator = script::creator(ctx, object.guid);
-                let owner = (creator != 0)
-                    .then(|| ctx.db.game_world_entity().guid().find(creator))
-                    .flatten()
-                    .filter(|u| {
-                        crate::helpers::in_same_partition(u, object.map_id, object.instance_id)
-                    });
-                activate(ctx, object, &data, owner.as_ref(), player);
-                // A teleport or lethal spell invalidates the original search position.
-                if crate::native::is_world_porting(ctx, guid)
-                    || crate::helpers::live_entity(ctx, guid)
-                        .ok()
-                        .is_none_or(|unit| {
-                            unit.dead
-                                || unit.map_id != player.map_id
-                                || unit.instance_id != player.instance_id
-                                || crate::world::position(ctx, &unit).dist_sq(&at) > 0.0
-                        })
-                {
-                    break 'cells;
-                }
-            }
+    let (x0, x1, y0, y1) = covering_cell_box(at.x, at.y, NEAR_RADIUS as f32 + padding);
+    let near = (x0..=x1)
+        .flat_map(|x| (y0..=y1).map(move |y| grid_cell_id(x, y)))
+        .flat_map(|cell| {
+            ctx.db
+                .game_gameobject()
+                .by_cell()
+                .filter((player.map_id, player.instance_id, cell))
+        });
+    let far = wide::candidates(ctx, player, at.x, at.y, padding);
+    for (object, nearby) in near.map(|go| (go, true)).chain(far.map(|go| (go, false))) {
+        // Sapphiron and the Dire Maul guard trap have dedicated searches.
+        if object.despawned
+            || matches!(
+                (object.map_id, object.template_entry),
+                (533, 181356) | (429, 179512)
+            )
+            || !environmental(object.template_entry, script::is_summon(object.guid))
+            || banded_local_id(HUNTER_TRAP_BAND, object.guid).is_some()
+            || visited.contains(&object.guid)
+        {
+            continue;
+        }
+        let delta = [at.x - object.x, at.y - object.y, at.z - object.z];
+        // The two candidate sets overlap. A wide trap inside the ordinary
+        // sphere is processed there, even when the script vetoes use.
+        if in_range(delta, NEAR_RADIUS, padding) != nearby {
+            continue;
+        }
+        let entry = object.template_entry;
+        let Some(data) = proximity_trap(ctx, entry) else {
+            continue;
+        };
+        let radius = proximity_radius(entry, data.radius);
+        if !within_radius(delta, radius, padding) || !ready(ctx, object.guid, now_secs) {
+            continue;
+        }
+        if probing {
+            return true;
+        }
+        // PlayerSearcher selects a player before AI::OnUse can veto the cast.
+        visited.insert(object.guid);
+        let creator = script::creator(ctx, object.guid);
+        let owner = (creator != 0)
+            .then(|| ctx.db.game_world_entity().guid().find(creator))
+            .flatten()
+            .filter(|u| crate::helpers::in_same_partition(u, object.map_id, object.instance_id));
+        activate(ctx, object, &data, owner.as_ref(), player);
+        // A teleport or lethal spell invalidates the original search position.
+        if crate::native::is_world_porting(ctx, guid)
+            || crate::helpers::live_entity(ctx, guid)
+                .ok()
+                .is_none_or(|unit| {
+                    unit.dead
+                        || unit.map_id != player.map_id
+                        || unit.instance_id != player.instance_id
+                        || crate::world::position(ctx, &unit).dist_sq(&at) > 0.0
+                })
+        {
+            break;
         }
     }
     false
@@ -628,6 +636,12 @@ mod tests {
 
     #[test]
     fn environmental_traps_check_height_and_skip_zero_radius_links() {
+        // Even the largest imported radius translates to one indexed range,
+        // never an enumeration of the cells between its endpoints.
+        let (x0, x1, y0, y1) = covering_cell_box(0., 0., i32::MAX as f32);
+        assert!(x0 < 0 && x1 > 0 && y0 < 0 && y1 > 0);
+        assert!(!in_range([20.75, 0., 0.], NEAR_RADIUS, 0.75));
+        assert!(in_range([20.75, 0., 0.], i32::MAX, 0.75));
         assert_eq!(proximity_radius(2561, 3), 2.5);
         assert_eq!(proximity_radius(2561, 0), 0.);
         assert!(in_range([0., 0., 2.5], 2, 0.75));

@@ -129,7 +129,7 @@ macro_rules! scoped {
             |$row| $owned,
             Some(&|$scoped| $scope),
             |row| row.$key,
-            |key| $db.$table().$key().delete(key),
+            (|key| $db.$table().$key().delete(key), |_| {}),
         )
     };
 }
@@ -332,7 +332,7 @@ pub(super) fn load(
         }
         (GO_MODEL_FAMILY, "game_go_model") => crate::go_model::load_models(ctx, mode, rows),
         (CREATURE_FAMILY, table) => creature_table(db, table, mode, rows),
-        (GAMEOBJECT_FAMILY, table) => gameobject_table(db, table, mode, rows),
+        (GAMEOBJECT_FAMILY, table) => gameobject_table(ctx, table, mode, rows),
         (EVENT_FAMILY, table) => event_table(db, table, mode, rows),
         (SPELL_FAMILY, table) => spell_table(db, table, mode, rows),
         _ => Err(format!(
@@ -820,13 +820,37 @@ fn base_creature(entry: u32) -> bool {
     entry > 0 && entry < OPERATOR_TEMPLATE_ID_FLOOR
 }
 
-fn gameobject_table(db: &Local, table: &str, mode: LoadMode, rows: &[u8]) -> Result<(), String> {
+fn gameobject_table(
+    ctx: &ReducerContext,
+    table: &str,
+    mode: LoadMode,
+    rows: &[u8],
+) -> Result<(), String> {
+    let db = &ctx.db;
+    // Metadata can also arrive after its placements, outside a full import.
+    // Clear invalidates the sparse index even if no replacement rows follow.
+    if matches!(&mode, LoadMode::Clear)
+        && matches!(table, "game_gameobject_template" | "game_gameobject_query")
+    {
+        crate::gameobject::clear_wide_traps(ctx);
+    }
     match table {
-        "game_gameobject_template" => {
-            keyed!(db, mode, rows, game_gameobject_template.entry, |row| row
-                .entry
-                > 0)
-        }
+        "game_gameobject_template" => write_scoped(
+            db.game_gameobject_template(),
+            mode,
+            rows,
+            |row| row.entry > 0,
+            None,
+            |row| row.entry,
+            (
+                |key| db.game_gameobject_template().entry().delete(key),
+                |row| {
+                    if row.type_id == lyracore_shared::constants::go_type::TRAP {
+                        crate::gameobject::refresh_wide_traps(ctx, row.entry);
+                    }
+                },
+            ),
+        ),
         "game_gameobject_trap" => keyed!(db, mode, rows, game_gameobject_trap.entry, |row| row
             .entry
             > 0),
@@ -850,10 +874,22 @@ fn gameobject_table(db: &Local, table: &str, mode: LoadMode, rows: &[u8]) -> Res
             })
         }
         "game_gameobject_sight" => keyed!(db, mode, rows, game_gameobject_sight.go_guid, |_| true),
-        "game_gameobject_query" => {
-            keyed!(db, mode, rows, game_gameobject_query.entry, |row| row.entry
-                > 0)
-        }
+        "game_gameobject_query" => write_scoped(
+            db.game_gameobject_query(),
+            mode,
+            rows,
+            |row| row.entry > 0,
+            None,
+            |row| row.entry,
+            (
+                |key| db.game_gameobject_query().entry().delete(key),
+                |row| {
+                    if crate::gameobject::wide_radius(row).is_some() {
+                        crate::gameobject::refresh_wide_traps(ctx, row.entry);
+                    }
+                },
+            ),
+        ),
         "game_gameobject_ritual" => {
             keyed!(db, mode, rows, game_gameobject_ritual.entry, |row| row
                 .entry
@@ -1081,7 +1117,7 @@ fn write<T: Table, K: Display>(
 where
     T::Row: DeserializeOwned,
 {
-    write_scoped(table, mode, bytes, owned, None, key, delete)
+    write_scoped(table, mode, bytes, owned, None, key, (delete, |_| {}))
 }
 
 /// The scope key a table's arm reads from a row.
@@ -1099,7 +1135,7 @@ fn write_scoped<T: Table, K: Display>(
     owned: impl Fn(&T::Row) -> bool,
     scope: Option<ScopeKey<'_, T::Row>>,
     key: impl Fn(&T::Row) -> K,
-    delete: impl Fn(K) -> bool,
+    (delete, inserted): (impl Fn(K) -> bool, impl Fn(&T::Row)),
 ) -> Result<(), String>
 where
     T::Row: DeserializeOwned,
@@ -1137,9 +1173,10 @@ where
     }
     for row in rows {
         let at = key(&row);
-        table
+        let stored = table
             .try_insert(row)
             .map_err(|e| format!("`{name}` row {at}: {e}"))?;
+        inserted(&stored);
     }
     Ok(())
 }

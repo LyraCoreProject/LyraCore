@@ -18,9 +18,11 @@ pub(crate) mod razorfen_downs;
 pub(crate) mod scarab;
 pub(crate) mod script;
 pub(crate) mod urok;
+mod wide;
 pub(crate) use script::{
     sweep_delete_game_world_object_mask, sweep_transfer_game_world_object_mask,
 };
+pub(crate) use wide::{clear_wide_traps, rebuild_wide_traps, refresh_wide_traps, wide_radius};
 
 use std::collections::HashSet;
 
@@ -208,9 +210,27 @@ fn requirement_met(ctx: &ReducerContext, object: &GameObject, user: u64) -> bool
     let source = requirement.required_guid;
     let scope = (object.map_id, object.instance_id);
     if is_gameobject_guid(source) {
-        // The stored pose translates GO_STATE_ACTIVE (0) to 1, distinct from the use timer.
+        // Map::GetGameObject still finds a resident spawn waiting to respawn.
+        // A custom animation can be in use without entering GO_STATE_ACTIVE.
         return placed_object(ctx, source, scope.0, scope.1)
-            .is_none_or(|required| required.despawned || required.state == 1);
+            .filter(|required| resident_placement(ctx, required))
+            .is_none_or(|required| {
+                if required.respawn_at_micros == 0 {
+                    return required.state == 1;
+                }
+                ctx.db
+                    .game_gameobject_template()
+                    .entry()
+                    .find(required.template_entry)
+                    .is_some_and(|t| {
+                        crate::native::object::visible_state(
+                            required.state,
+                            t.type_id,
+                            t.data1,
+                            true,
+                        ) == 0
+                    })
+            });
     }
     let guid = if object.instance_id == 0 {
         source
@@ -481,6 +501,9 @@ impl GameObject {
         crate::encounter::blackrock_depths::restore_door(ctx, &mut self);
         self.stamp_cell();
         let object = ctx.db.game_gameobject().try_insert(self)?;
+        if template.type_id == go_type::TRAP {
+            wide::insert(ctx, &object);
+        }
         // GoNecropolis keeps the world placement active even beyond ordinary
         // visibility. Placements already stay resident here. Register the sight
         // override before AOI sees the object, including initially hidden spawns.
@@ -570,6 +593,14 @@ impl GameObject {
             other => other,
         };
         let object = ctx.db.game_gameobject().guid().update(self);
+        if old.as_ref().is_none_or(|old| {
+            old.template_entry != object.template_entry
+                || old.map_id != object.map_id
+                || old.instance_id != object.instance_id
+                || old.cell != object.cell
+        }) {
+            wide::moved(ctx, &object);
+        }
         if old.as_ref().is_some_and(|old| {
             old.template_entry != object.template_entry
                 || old.respawn_min_secs != object.respawn_min_secs
@@ -662,6 +693,7 @@ impl GameObject {
         crate::aoi::remove_subject(ctx, crate::aoi::GAME_OBJECT, guid);
         forget_delay(ctx, guid);
         environment::cancel_arming(ctx, guid);
+        wide::remove(ctx, guid);
         script::forget(ctx, guid);
         ctx.db.game_gameobject_uses().guid().delete(guid);
         ctx.db.game_active_door_or_button().guid().delete(guid);
@@ -2344,6 +2376,10 @@ pub(crate) fn respawn_timer_elapsed(ctx: &ReducerContext, go_guid: u64) {
         if script::is_summon(go_guid) {
             let _ = remove_from_script(ctx, &object);
         } else {
+            // ClearAllUsesData runs on timer expiry, before a later
+            // command 9 can reuse the same negative-time placement.
+            ctx.db.game_gameobject_uses().guid().delete(go_guid);
+            ctx.db.game_gameobject_skillups().go_guid().delete(go_guid);
             hide(ctx, object);
         }
         return;
@@ -2394,9 +2430,7 @@ pub(crate) fn show_for_events(ctx: &ReducerContext, guid: u64, shows: bool) -> b
         (false, false) => unload(ctx, object),
         (false, true) => {
             // Event removal also unloads a temporarily hidden placement.
-            forget_delay(ctx, guid);
-            environment::forget_trap(ctx, &object);
-            script::clear_flags(ctx, guid);
+            forget_loaded_state(ctx, &object);
             return false;
         }
         (true, false) => return false,
@@ -2469,10 +2503,16 @@ fn reveal_for_events(ctx: &ReducerContext, mut object: GameObject) -> bool {
 
 // Event removal and script deletion take the placement out of the map.
 // Unlike temporary deactivation, reloading starts with its original flags.
-fn unload(ctx: &ReducerContext, object: GameObject) {
+fn forget_loaded_state(ctx: &ReducerContext, object: &GameObject) {
     forget_delay(ctx, object.guid);
-    environment::forget_trap(ctx, &object);
+    ctx.db.game_gameobject_uses().guid().delete(object.guid);
+    clear_lock(ctx, object.guid);
+    environment::forget_trap(ctx, object);
     script::clear_flags(ctx, object.guid);
+}
+
+fn unload(ctx: &ReducerContext, object: GameObject) {
+    forget_loaded_state(ctx, &object);
     hide(ctx, object);
 }
 
@@ -3577,6 +3617,11 @@ pub(crate) fn request_use_gameobject(
     caster_guid: u64,
     go_guid: u64,
 ) -> Result<bool, crate::actor::ActionRefusal> {
+    // Delete queues removal until the next map update, but the client
+    // may no longer use the object during that interval.
+    if script::removing(ctx, go_guid) {
+        return Ok(false);
+    }
     let (go, tmpl) = usable_go(ctx, caster_guid, go_guid)?;
     use_resolved_gameobject(ctx, caster_guid, go, tmpl, UseSource::Request).map_err(Into::into)
 }
@@ -4091,6 +4136,9 @@ fn use_resolved_gameobject(
                 return Ok(false);
             };
             go = current;
+            // SetLootState(GO_ACTIVATED) supersedes an earlier command 81,
+            // including one run by the use event. Delete remains final.
+            script::cancel_deactivation(ctx, go.guid);
             if cooldown != 0 {
                 start_use_cooldown(ctx, &go, tmpl.data0 >> 16);
             }
