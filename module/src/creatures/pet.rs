@@ -857,6 +857,20 @@ pub(crate) fn command(
                 {
                     return;
                 }
+                // Unit.cpp:8715–8730 restarts even an automatic attack on this
+                // victim. Only an already commanded, unpossessed repeat is silent.
+                if !pet.is_player()
+                    && crate::MeleeAttack::delete(ctx, pet.guid)
+                    && ctx
+                        .db
+                        .game_melee_attack()
+                        .attacker_guid()
+                        .find(pet.guid)
+                        .is_some()
+                {
+                    // A callback has already supplied a replacement.
+                    return;
+                }
                 row.command_follow = false;
                 row.resume_follow =
                     super::pet_power::is_character_pet(&pet) && row.command == CMD_FOLLOW;

@@ -1172,6 +1172,14 @@ fn a_refused_attack_preserves_the_victim_and_a_repeated_order_is_silent() {
     let mut hunter = owner("pet-command-attack");
     hunter.tame();
     let boar = hunter.wild_boar();
+    use support::NativeAudience;
+    let pet = hunter.pet();
+    let (viewer, observer) = support::enter_viewer_beside(&hunter.shard, "Watcher", hunter.guid);
+    for recipient in [hunter.guid, viewer] {
+        assert_eq!(hunter.shard.query_rows(&format!(
+            "SELECT id FROM game_aoi_grant WHERE viewer_guid = {recipient} AND layer = 0 AND entity_guid = {pet}"
+        )).len(), 1);
+    }
     let attack = |hunter: &mut Owner, target: u64| {
         let mut tail = button(COMMAND_ATTACK, ACT_COMMAND).to_le_bytes().to_vec();
         tail.extend_from_slice(&target.to_le_bytes());
@@ -1180,31 +1188,68 @@ fn a_refused_attack_preserves_the_victim_and_a_repeated_order_is_silent() {
             .connection
             .call("native_world_receive", json!([CMSG_PET_ACTION, body]))
             .unwrap();
-        rows.packets()
-            .iter()
-            .filter_map(|packet| {
-                let opcode = packet.opcode?;
-                matches!(opcode, 0x013C | 0x02C6 | 0x0324).then(|| (opcode, packet.body.clone()))
-            })
-            .collect::<Vec<Packet>>()
+        let mut packets = rows.packets().to_vec();
+        packets.sort_by_key(|packet| packet.id);
+        let view = |connection| {
+            packets
+                .iter()
+                .filter(|packet| match packet.audience {
+                    NativeAudience::Connection(id) => id == connection,
+                    NativeAudience::Aoi {
+                        layer: 0,
+                        entity_guid,
+                        exclude_connection,
+                    } => entity_guid == pet && exclude_connection != Some(connection),
+                    _ => false,
+                })
+                .filter_map(|packet| {
+                    let opcode = packet.opcode?;
+                    matches!(opcode, 0x013C | 0x0143 | 0x0144 | 0x02C6 | 0x0324)
+                        .then(|| (opcode, packet.body.clone()))
+                })
+                .collect::<Vec<Packet>>()
+        };
+        (
+            view(hunter.connection.connection_id()),
+            view(observer.connection_id()),
+        )
     };
-    let mut reaction = hunter.pet().to_le_bytes().to_vec();
-    reaction.extend_from_slice(&2_u32.to_le_bytes());
-    assert_eq!(attack(&mut hunter, boar), vec![(0x013C, reaction)]);
+    let accepted = |target: u64, previous: Option<u64>| {
+        let mut public = Vec::<Packet>::new();
+        if let Some(old) = previous {
+            let mut stop = Vec::new();
+            lyracore_protocol::codec::write_packed_guid_u64(&mut stop, pet);
+            lyracore_protocol::codec::write_packed_guid_u64(&mut stop, old);
+            stop.extend_from_slice(&0u32.to_le_bytes());
+            public.push((0x0144, stop));
+        }
+        let mut reaction = pet.to_le_bytes().to_vec();
+        reaction.extend_from_slice(&2_u32.to_le_bytes());
+        public.push((0x013C, reaction.clone()));
+        public.push((0x0143, [pet.to_le_bytes(), target.to_le_bytes()].concat()));
+        let mut owner = public.clone();
+        owner.push((0x013C, reaction));
+        (owner, public)
+    };
+    assert_eq!(attack(&mut hunter, boar), accepted(boar, None));
     for (target, code) in [(0, 2), (u64::MAX, 2), (hunter.guid, 3), (hunter.pet(), 3)] {
-        assert_eq!(attack(&mut hunter, target), vec![(0x02C6, vec![code])]);
+        assert_eq!(
+            attack(&mut hunter, target),
+            (vec![(0x02C6, vec![code])], vec![])
+        );
         assert!(hunter.attacking());
-        assert!(attack(&mut hunter, boar).is_empty());
+        assert_eq!(attack(&mut hunter, boar), (vec![], vec![]));
     }
     let other = hunter.wild_boar();
     hunter
         .press(button(COMMAND_ATTACK + 256, ACT_COMMAND), other)
         .unwrap();
-    assert!(
-        attack(&mut hunter, boar).is_empty(),
+    assert_eq!(
+        attack(&mut hunter, boar),
+        (vec![], vec![]),
         "the full action id matters"
     );
-    assert_eq!(attack(&mut hunter, other).len(), 1);
+    assert_eq!(attack(&mut hunter, other), accepted(other, Some(boar)));
 }
 
 #[test]

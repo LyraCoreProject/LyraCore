@@ -1309,8 +1309,10 @@ impl MeleeAttack {
 
     // Stops the attack; vmangos AttackStop also interrupts the queued strike.
     pub(crate) fn delete(ctx: &ReducerContext, guid: u64) -> bool {
-        let deleted = Self::end_auto_repeat(ctx, guid)
-            || (!lyracore_shared::guid::is_unit(guid) && release_spell_victim(ctx, guid, None));
+        if lyracore_shared::guid::is_unit(guid) {
+            return Self::stop_attack(ctx, guid, true);
+        }
+        let deleted = Self::end_auto_repeat(ctx, guid) || release_spell_victim(ctx, guid, None);
         if deleted {
             crate::combat::queued_strike::interrupt_of(ctx, guid);
         }
@@ -1319,6 +1321,10 @@ impl MeleeAttack {
 
     // Ends only an Auto Shot loop; vmangos interrupts just the repeat, not a queued strike.
     pub(crate) fn end_auto_repeat(ctx: &ReducerContext, guid: u64) -> bool {
+        Self::stop_attack(ctx, guid, false)
+    }
+
+    fn stop_attack(ctx: &ReducerContext, guid: u64, interrupt_strike: bool) -> bool {
         let table = ctx.db.game_melee_attack();
         let Some(old) = table.attacker_guid().find(guid) else {
             return false;
@@ -1332,6 +1338,11 @@ impl MeleeAttack {
             .delete(guid);
         super::swing_clock::park(ctx, &old);
         crate::combat::drop_extra_attacks(ctx, guid);
+        // Unit::AttackStop detaches the victim and interrupts the melee slot
+        // before sending ATTACKSTOP. Leave any replacement attack intact.
+        if interrupt_strike {
+            super::queued_strike::interrupt_of(ctx, guid);
+        }
         crate::native::combat::engagement_changed(ctx, Some(&old), None);
         true
     }
