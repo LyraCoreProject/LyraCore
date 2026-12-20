@@ -6,7 +6,7 @@ use lyracore_shared::nav::OBS_DIM;
 use lyracore_shared::nav::{self, OBS_BYTES, WALK_BYTES, WALK_DIM};
 use lyracore_shared::terrain::{cell_index, cell_key};
 pub(crate) use random::{
-    attack_point, deck_path, ground_point, mapped_wander, point_path_available, walk_hit,
+    attack_point, deck_path, ground_point, mapped_wander, point_path_available, walk_hit, Slopes,
 };
 use spacetimedb::{reducer, table, ReducerContext, Table};
 use std::cell::RefCell;
@@ -196,12 +196,13 @@ pub fn append_navigation_cells(
         }
         check_cell(generation.map_id, cell.key, &cell.walk, &cell.obs)?;
         if let Some(polygons) = &cell.polygons {
-            let mut bytes = polygons
-                .strip_prefix(&[1])
-                .ok_or("unknown polygon format")?;
-            while !bytes.is_empty() {
-                lyracore_shared::nav::polygon::Polygon::read(&mut bytes)
-                    .ok_or("invalid navigation polygon")?;
+            let (ordinary, steep) = lyracore_shared::nav::polygon::cell_sections(polygons)
+                .ok_or("invalid polygon format")?;
+            for mut bytes in [ordinary, steep] {
+                while !bytes.is_empty() {
+                    lyracore_shared::nav::polygon::Polygon::read(&mut bytes)
+                        .ok_or("invalid navigation polygon")?;
+                }
             }
         }
         match cells
@@ -878,7 +879,7 @@ pub(crate) fn route_path_with_budget(
 enum Sampling {
     Walk(u32),
     Wander,
-    Scripted,
+    Scripted(Slopes),
 }
 
 pub(crate) fn scripted_path(
@@ -887,6 +888,7 @@ pub(crate) fn scripted_path(
     instance_id: u64,
     start: (f32, f32, f32),
     destination: (f32, f32, f32),
+    slopes: Slopes,
 ) -> RoutePath {
     sample_route(
         ctx,
@@ -895,7 +897,7 @@ pub(crate) fn scripted_path(
         start,
         destination,
         0.0,
-        Sampling::Scripted,
+        Sampling::Scripted(slopes),
     )
 }
 
@@ -942,7 +944,7 @@ fn sample_route(
 ) -> RoutePath {
     let max_expansions = match sampling {
         Sampling::Walk(budget) => budget,
-        Sampling::Scripted | Sampling::Wander => LEG_MAX_EXPANSIONS,
+        Sampling::Scripted(_) | Sampling::Wander => LEG_MAX_EXPANSIONS,
     };
     use lyracore_shared::movement_path::{self, MAX_DISTANCE, MAX_POINTS};
     let cur = (start.0, start.1);
@@ -979,14 +981,18 @@ fn sample_route(
     // PathFinder.cpp:99–105 shortcut in creatures::leg::route_to.
     let mut fallback_end = destination;
     let mut steered = 0;
-    if enabled && matches!(sampling, Sampling::Scripted) && planned.as_slice() == [dest] {
-        if let Some(corridor) = random::corners(ctx, map_id, start.into(), destination.into()) {
-            result.step.status = corridor.status;
-            fallback_end = corridor.end.into();
-            // Intermediate vertices are already full steering steps.
-            // Do not subdivide a rounded 7.999-yard stride into four.
-            steered = corridor.points.len().saturating_sub(1);
-            planned = corridor.points;
+    if enabled && planned.as_slice() == [dest] {
+        if let Sampling::Scripted(slopes) = sampling {
+            if let Some(corridor) =
+                random::corners(ctx, map_id, start.into(), destination.into(), slopes)
+            {
+                result.step.status = corridor.status;
+                fallback_end = corridor.end.into();
+                // Intermediate vertices are already full steering steps.
+                // Do not subdivide a rounded 7.999-yard stride into four.
+                steered = corridor.points.len().saturating_sub(1);
+                planned = corridor.points;
+            }
         }
     }
     result.step.first_waypoint = planned.first().copied().map(RoutePoint::from);
@@ -999,9 +1005,9 @@ fn sample_route(
                 break 'route;
             }
             let spacing = match sampling {
-                Sampling::Scripted if index < steered => remaining,
+                Sampling::Scripted(_) if index < steered => remaining,
                 Sampling::Walk(_) => lyracore_shared::terrain::QUAD,
-                Sampling::Scripted | Sampling::Wander => {
+                Sampling::Scripted(_) | Sampling::Wander => {
                     script_step((point.0 - from.0).hypot(point.1 - from.1))
                 }
             };
@@ -1056,7 +1062,7 @@ fn sample_route(
     if let Some(points) = fit_wire_path(
         start,
         &result.points,
-        matches!(sampling, Sampling::Scripted | Sampling::Wander),
+        matches!(sampling, Sampling::Scripted(_) | Sampling::Wander),
         |from, to| {
             segment_clear_with_fetch(ctx, map_id, instance_id, from, to, enabled, &mut fetch)
         },

@@ -152,6 +152,13 @@ impl Plan {
             }
             let row = row.clone().with("generation_id", self.generation_id);
             let encoded = published.encode(self.kind.table(), &row)?;
+            anyhow::ensure!(
+                encoded.len() <= LOAD_BATCH_BYTES - 4,
+                "{:?} map {} cell {key} exceeds the geometry batch limit ({} bytes plus count)",
+                self.kind,
+                self.map_id,
+                encoded.len()
+            );
             if open.0 > 0 && open.1.len() + encoded.len() > LOAD_BATCH_BYTES {
                 batches.push(finish(open));
                 open = (0, vec![0; 4]);
@@ -537,6 +544,17 @@ mod tests {
             .collect();
         let digest = Plan::digest_start(Kind::Terrain, 0, "scope=test");
         Plan::new(Kind::Terrain, 0, digest, "scope=test".to_owned(), rows)
+    }
+
+    #[test]
+    fn a_single_cell_must_fit_alongside_the_batch_count() {
+        let mut cells = plan(1);
+        cells.rows[0].1 = Row::new()
+            .with("key", 0u64)
+            .with("heights", vec![0f32; (LOAD_BATCH_BYTES - 24) / 4])
+            .with("area_id", 12u32);
+        let err = cells.batches(&published(), &HashSet::new()).unwrap_err();
+        assert!(err.to_string().contains("cell 0 exceeds"));
     }
 
     #[test]

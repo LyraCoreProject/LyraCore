@@ -455,11 +455,16 @@ reserved taxi fixture. Flights already active retain their captured mount displa
 collision. `module/src/geometry_generation.rs` holds the lifecycle, `module/src/terrain.rs` and
 `module/src/nav.rs` the rows. A generation has a kind code: 0 terrain, 1 navigation.
 
-For command 3 random ground moves, `--nav` reads vmangos v6 Detour tiles from `mmaps/`
+For scripted and random ground moves, `--nav` reads vmangos v6 Detour tiles from `mmaps/`
 under the supplied data directory. Set `VMANGOS_MMAPS` to use a separate tile directory.
 The importer reads `MMMXXYY.mmtile` files for the bounded slices, with the map number
 followed by world X and Y grid indices. Without tiles the map uses the random-angle
-fallback. On a map with tiles a failed polygon lookup keeps the authored center.
+fallback. On a map with tiles a failed random polygon lookup keeps the authored center.
+
+Scripted point paths can cross steep ground unless the movement excludes steep slopes.
+Random walks and attack rays skip the steep section of each cell. The Module reads both
+the original cells and the extended format. Publish the matching Module before running
+`--nav` again to populate steep polygons. Transport deck data is unchanged.
 
 For each map in the World Import Scope, the importer:
 

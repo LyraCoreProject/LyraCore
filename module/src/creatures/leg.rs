@@ -633,7 +633,12 @@ pub(super) fn route_to(
     use lyracore_shared::movement_path;
     let from = (mover.x, mover.y, mover.z);
     let clear = |a, b| crate::nav::route_segment_clear(ctx, mover.map_id, mover.instance_id, a, b);
-    if !crate::nav::point_path_available(ctx, mover.map_id, from.into(), to.into()) {
+    let slopes = if options & 0x80 != 0 {
+        crate::nav::Slopes::ExcludeSteep
+    } else {
+        crate::nav::Slopes::AllowSteep
+    };
+    if !crate::nav::point_path_available(ctx, mover.map_id, from.into(), to.into(), slopes) {
         return finish_route(from, to, vec![to], options);
     }
     let mut points = Vec::new();
@@ -641,7 +646,8 @@ pub(super) fn route_to(
     // A navigation query is capped at the length of one normal walking leg.
     // Continue at the last vertex while the route advances toward the goal.
     loop {
-        let route = crate::nav::scripted_path(ctx, mover.map_id, mover.instance_id, start, to);
+        let route =
+            crate::nav::scripted_path(ctx, mover.map_id, mover.instance_id, start, to, slopes);
         let Some(&last) = route.points.last() else {
             break;
         };

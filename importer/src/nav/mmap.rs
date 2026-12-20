@@ -22,7 +22,12 @@ fn section<'a>(data: &mut &'a [u8], count: u32, stride: usize) -> Result<&'a [u8
     Ok(part)
 }
 
-fn polygons(bytes: &[u8], tile: u32, deck: bool) -> Result<Vec<Polygon>> {
+struct Surface {
+    poly: Polygon,
+    steep: bool,
+}
+
+fn polygons(bytes: &[u8], tile: u32, deck: bool) -> Result<Vec<Surface>> {
     anyhow::ensure!(
         bytes.len() >= 120
             && word(bytes, 0) == 0x4d4d4150
@@ -47,14 +52,10 @@ fn polygons(bytes: &[u8], tile: u32, deck: bool) -> Result<Vec<Polygon>> {
     let mut out = Vec::new();
     for (i, p) in polys.chunks_exact(32).enumerate() {
         let short = |offset: usize| u16::from_le_bytes([p[offset], p[offset + 1]]);
-        // GetRandomPoint excludes steep ground. Model tiles instead store
+        // Scripted movement may use steep ground. Model tiles instead store
         // Recast's RC_WALKABLE_AREA (63) directly as the polygon flags.
         let flags = short(28);
-        let walkable = if deck {
-            flags != 0
-        } else {
-            flags & 15 != 0 && flags & 16 == 0
-        };
+        let walkable = if deck { flags != 0 } else { flags & 15 != 0 };
         if p[31] >> 6 != 0 || !walkable {
             continue;
         }
@@ -92,7 +93,10 @@ fn polygons(bytes: &[u8], tile: u32, deck: bool) -> Result<Vec<Polygon>> {
                 })
                 .collect::<Result<_>>()?,
         };
-        out.push(poly);
+        out.push(Surface {
+            poly,
+            steep: !deck && flags & 16 != 0,
+        });
     }
     Ok(out)
 }
@@ -110,7 +114,7 @@ pub(crate) fn deck(data_dir: &Path, display: u32) -> Result<Option<Vec<u8>>> {
     for polygon in
         polygons(&std::fs::read(&file)?, 0, true).with_context(|| file.display().to_string())?
     {
-        polygon.append(&mut bytes);
+        polygon.poly.append(&mut bytes);
     }
     Ok(Some(bytes))
 }
@@ -124,7 +128,7 @@ pub(super) fn attach(
     rows: &mut Vec<NavRow>,
 ) -> Result<()> {
     let (x0, x1, y0, y1) = bounds;
-    let mut cells = BTreeMap::new();
+    let mut cells = BTreeMap::<_, (Vec<u8>, Vec<u8>)>::new();
     for tx in x0 / 16..=x1 / 16 {
         for ty in y0 / 16..=y1 / 16 {
             let file = dir.join(format!("{map:03}{tx:02}{ty:02}.mmtile"));
@@ -136,8 +140,10 @@ pub(super) fn attach(
             // Preserve the distinction between a loaded, entirely filtered
             // tile and a map with no Detour query.
             let key = (x0.max(tx * 16) as u16, y0.max(ty * 16) as u16);
-            cells.entry(key).or_insert_with(|| vec![1]);
-            for poly in polygons(&bytes, tile, false).with_context(|| file.display().to_string())? {
+            cells.entry(key).or_default();
+            for Surface { poly, steep } in
+                polygons(&bytes, tile, false).with_context(|| file.display().to_string())?
+            {
                 let range = |axis: usize, lo: i32, hi: i32| {
                     let indices = poly
                         .vertices
@@ -147,7 +153,8 @@ pub(super) fn attach(
                 };
                 for x in range(0, x0, x1) {
                     for y in range(1, y0, y1) {
-                        poly.append(cells.entry((x as u16, y as u16)).or_insert_with(|| vec![1]));
+                        let (ordinary, slopes) = cells.entry((x as u16, y as u16)).or_default();
+                        poly.append(if steep { slopes } else { ordinary });
                     }
                 }
             }
@@ -155,7 +162,7 @@ pub(super) fn attach(
     }
     for row in rows.iter_mut() {
         if let Some(data) = cells.remove(&(row.cell_x, row.cell_y)) {
-            row.polygons = data;
+            row.polygons = encode_cell(data)?;
         }
     }
     for ((cell_x, cell_y), polygons) in cells {
@@ -166,10 +173,15 @@ pub(super) fn attach(
             base_z: 0.0,
             walk: vec![255; WALK_BYTES],
             obs: Vec::new(),
-            polygons,
+            polygons: encode_cell(polygons)?,
         });
     }
     Ok(())
+}
+
+fn encode_cell((ordinary, steep): (Vec<u8>, Vec<u8>)) -> Result<Vec<u8>> {
+    lyracore_shared::nav::polygon::cell_bytes(&ordinary, &steep)
+        .context("oversized polygon section")
 }
 
 #[cfg(test)]
@@ -177,7 +189,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn tile_preserves_world_axes_links_and_detail_but_filters_steep_ground() {
+    fn tile_preserves_world_axes_links_detail_and_steep_ground() {
         // Two triangles, one link slot and two detail meshes in Detour's packed layout.
         let mut tile = vec![0u8; 120 + 36 + 64 + 16 + 24 + 4];
         let size = (tile.len() - 20) as u32;
@@ -213,9 +225,12 @@ mod tests {
         tile[245] = 1;
         tile[260..].copy_from_slice(&[0, 1, 2, 21]);
         let parsed = polygons(&tile, 3, false).unwrap();
-        assert_eq!(parsed.len(), 1);
+        assert_eq!(parsed.len(), 2);
         let mut encoded = Vec::new();
-        parsed[0].append(&mut encoded);
+        assert!(!parsed[0].steep);
+        assert!(parsed[1].steep);
+        assert_eq!(parsed[1].poly.id, 0x30002);
+        parsed[0].poly.append(&mut encoded);
         let mut input = encoded.as_slice();
         let p = Polygon::read(&mut input).unwrap();
         assert!(input.is_empty());
@@ -227,6 +242,8 @@ mod tests {
         assert!(polygons(&tile[..259], 3, false).is_err());
         tile[156 + 28] = 63;
         tile[188 + 28] = 0;
-        assert_eq!(polygons(&tile, 0, true).unwrap()[0].id, 1);
+        let deck = polygons(&tile, 0, true).unwrap();
+        assert_eq!(deck[0].poly.id, 1);
+        assert!(!deck[0].steep);
     }
 }
