@@ -3924,7 +3924,13 @@ fn apply_leaf_for_pair(
             Ok(())
         }
         RelayInstruction::GameObject(command) => {
-            command.apply(ctx, (run.map_id, run.instance_id), guid, target_guid)
+            // ScriptCommands.cpp FieldSet and ModifyFlags write the resolved
+            // source. Other object commands prefer the selected target.
+            let subject = match command {
+                GameObjectCommand::SetFlags(_) | GameObjectCommand::ModifyFlags(_) => guid,
+                _ => target_guid,
+            };
+            command.apply(ctx, (run.map_id, run.instance_id), guid, subject)
         }
         RelayInstruction::RemoveObject => remove_source(ctx, (run.map_id, run.instance_id), guid),
         RelayInstruction::DespawnGameObject(_) => {

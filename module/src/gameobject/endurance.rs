@@ -5,7 +5,7 @@ use crate::creatures::{
 };
 use crate::{game_gameobject, game_world_entity, time, WorldEntity};
 use lyracore_shared::constants::unit_flags::{IMMUNE_TO_NPC, PACIFIED, SPAWNING};
-use spacetimedb::{reducer, table, ReducerContext, ScheduleAt, Table, TimeDuration};
+use spacetimedb::{reducer, table, ReducerContext, ScheduleAt};
 
 const GRENKA: u32 = 4490;
 const HARPY: u32 = 4100;
@@ -61,23 +61,14 @@ pub(crate) fn start(ctx: &ReducerContext, user: &WorldEntity, target: u64) {
     if !user.is_player() || super::named_use::nearby_creature(ctx, &go, GRENKA, 100.0).is_some() {
         return;
     }
-    let Ok(actor) = mobility::place_object_summon(ctx, &go, GRENKA, location(SECOND)) else {
-        return;
-    };
-    let life = mobility::summon_life_seq(ctx, actor);
-    for (wave, &(delay, _)) in WAVES.iter().enumerate() {
-        let at = time::now(ctx) + TimeDuration::from_micros(delay * 1000);
-        ctx.db.game_endurance_wave().insert(EnduranceWave {
-            scheduled_id: 0,
-            scheduled_at: time::schedule_time(ctx, at),
-            actor,
-            life,
-            player: user.guid,
-            wave: wave as u8,
-        });
+    // The spawn hook starts Grenka's regional AI synchronously. Bind the
+    // player there just as a goober use does, without a second wave timer.
+    if let Err(error) = crate::creatures::regional_ai::endurance(ctx, &go, user.guid) {
+        spacetimedb::log::warn!("Could not start Test of Endurance: {error}");
     }
 }
 
+// Retain the scheduled reducer for rows created before the handoff to regional AI.
 #[reducer]
 pub fn advance_endurance_wave(ctx: &ReducerContext, row: EnduranceWave) {
     if !time::scheduler_authorized(ctx)

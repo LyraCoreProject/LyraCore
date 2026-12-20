@@ -75,6 +75,9 @@ const GO_TRAP: u8 = lyracore_shared::constants::go_type::TRAP;
 const GO_SPELL_FOCUS: u8 = 8;
 const GO_CHAIR: u8 = lyracore_shared::constants::go_type::CHAIR;
 pub(crate) const GO_GOOBER: u8 = 10;
+const GO_AREA_DAMAGE: u8 = 12;
+const GO_FLAG_STAND: u8 = lyracore_shared::constants::go_type::FLAG_STAND;
+const GO_FLAG_DROP: u8 = lyracore_shared::constants::go_type::FLAG_DROP;
 const GO_CAMERA: u8 = lyracore_shared::constants::go_type::CAMERA;
 const GO_AUCTIONHOUSE: u8 = 20;
 const GO_GUARDPOST: u8 = 21;
@@ -102,8 +105,10 @@ fn go_template_row(
     } = *meta;
     let (stored_data0, stored_data1, respawn_secs, lock_id) = match stored_type {
         GO_TRAP => (meta.trap_charges, meta.activation, 0, data0),
-        GO_FISHINGHOLE => (data0, data1, chest_respawn_secs, 0),
-        GO_QUESTGIVER => (0, 0, 0, data0),
+        // GameObjectInfo::GetLockId reads fishinghole.lockId from word 4.
+        // Imported holes have no gather skill line. Keep their radius and loot ID.
+        GO_FISHINGHOLE => (data0, data1, chest_respawn_secs, meta.query_data[4] as u32),
+        GO_QUESTGIVER | GO_AREA_DAMAGE | GO_FLAG_STAND | GO_FLAG_DROP => (0, 0, 0, data0),
         GO_CHEST => (0, data1, chest_respawn_secs, data0),
         GO_GOOBER => (meta.auto_close, meta.activation, 0, data0),
         GO_DOOR | GO_BUTTON => (meta.auto_close, meta.activation, 0, data1),
@@ -2251,7 +2256,7 @@ fn collect_gameobject_spawns(
             spawn_flags,
             rotation: [rot0, rot1, rot2, rot3],
             respawn: (respawn_min, respawn_max),
-            summoned_only: spawn_secs < 0 && !load_only,
+            summoned_only: spawn_secs < 0,
             load_only,
         });
         for (index, slice) in scope.bounded_slices.iter().enumerate() {
@@ -3270,7 +3275,9 @@ fn vmangos_gameobjects_plan(dump: &impl TableRows, args: &WorldImportArgs) -> Re
             .map(|placement| {
                 Row::new()
                     .with("guid", go_guid(placement.db_guid))
-                    .with("load_only", placement.load_only)
+                    // LoadFromDB(force) bypasses DISABLED, not a negative timer.
+                    // The placement retains DISABLED in spawn_flags for both cases.
+                    .with("load_only", placement.load_only && !placement.summoned_only)
             })
             .collect(),
     ));
@@ -3524,7 +3531,10 @@ fn script_world(
             .filter(|placement| scripted_spawns.contains(&placement.db_guid))
             .map(|placement| (ScriptTable::GameObject, placement.db_guid)),
     );
-    roots.extend(object_event_roots(&gameobjects));
+    let full_world = args
+        .world_profile
+        .is_some_and(|profile| profile.name() == "full-world");
+    roots.extend(object_event_roots(&gameobjects, full_world));
     for row in dump.columns("areatrigger_template", &["script_id"])?.iter() {
         let id = row.number::<u32>("script_id")?;
         if id != 0 {
@@ -3553,11 +3563,12 @@ fn script_world(
             .iter()
             .filter_map(|p| Some((p.db_guid, u32::try_from(p.entry).ok()?)))
             .collect(),
+        // Activate and reset may resolve a summoned object by template
+        // even when no permanent placement uses that template.
         object_types: gameobjects
-            .used_go
+            .go_meta
             .iter()
-            .filter_map(|entry| {
-                let meta = gameobjects.go_meta.get(entry)?;
+            .filter_map(|(entry, meta)| {
                 Some((
                     u32::try_from(*entry).ok()?,
                     (meta.stored_type, meta.trap_spell_id),
@@ -3597,15 +3608,18 @@ fn movement_script_roots(dump: &impl TableRows) -> Result<Vec<(ScriptTable, u32)
     Ok(roots)
 }
 
-/// Event scripts reachable from placed objects, including capture points.
+/// Event scripts referenced by object templates in scope, including capture points.
 fn object_event_roots(
     gameobjects: &GameobjectSpawns,
+    full_world: bool,
 ) -> impl Iterator<Item = (ScriptTable, u32)> + '_ {
+    // Full World can create objects through native scripts as well as
+    // database summons. Bounded imports only root their placed objects.
     gameobjects
-        .used_go
+        .go_meta
         .iter()
-        .filter_map(move |entry| gameobjects.go_meta.get(entry))
-        .flat_map(|meta| {
+        .filter(move |(entry, _)| full_world || gameobjects.used_go.contains(*entry))
+        .flat_map(|(_, meta)| {
             std::iter::once(meta.script_start.event_id)
                 .chain(meta.capture_events.into_iter().flatten())
         })
