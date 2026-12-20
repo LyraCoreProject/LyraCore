@@ -13,6 +13,9 @@ const CHEST_B: u32 = 5_288_002;
 const NODE: u32 = 5_288_003;
 const SPREAD_NODE: u32 = 5_288_004;
 
+const TIMED_CHEST: u32 = 5_288_005;
+const ONCE_CHEST: u32 = 5_288_006;
+
 const MOTHER_POOL: u32 = 5_288_100;
 const LEFT_POOL: u32 = 5_288_101;
 const RIGHT_POOL: u32 = 5_288_102;
@@ -132,7 +135,7 @@ fn member(
 
 fn objects(shard: &Standalone, entry: u32) -> Vec<Row> {
     shard.query_rows(&format!(
-        "SELECT guid, x, instance_id, despawned, respawn_at_micros, animation_progress FROM game_gameobject \
+        "SELECT guid, x, instance_id, despawned, respawn_at_micros, animation_progress, respawn_min_secs, respawn_max_secs FROM game_gameobject \
          WHERE template_entry = {entry}"
     ))
 }
@@ -312,6 +315,14 @@ fn a_looted_pooled_chest_moves_its_pool_to_another_place_shown_after_its_delay()
     let instant = &objects(&shard, other)[0];
     assert!(shown(instant));
     assert_eq!(shows_at(instant), 0);
+
+    // Once depleted, that same zero-delay placement stays gone without rotating.
+    use_entry(&shard, other);
+    assert!(objects(&shard, used).is_empty());
+    let spent = &objects(&shard, other)[0];
+    assert_eq!(spent["guid"], instant["guid"]);
+    assert!(!shown(spent));
+    assert_eq!(shows_at(spent), 0);
 }
 
 #[test]
@@ -348,6 +359,21 @@ fn a_new_instance_rolls_its_own_pool_objects() {
     let (shard, at) = realm("gameobject-pool-instance");
     nested_chests(&shard, &at);
 
+    for entry in [TIMED_CHEST, ONCE_CHEST] {
+        chest_template(&shard, entry);
+        shard.assert_sql(&format!(
+            "UPDATE game_gameobject_template SET respawn_secs = 0 WHERE entry = {entry}"
+        ));
+        shard.assert_call(
+            "debug_spawn_gameobject_at_feet",
+            &["1", &entry.to_string(), "0"],
+        );
+    }
+    // Only the timed chest has a placement delay. Both templates default to zero.
+    shard.assert_sql(&format!(
+        "UPDATE game_gameobject SET respawn_min_secs = 2, respawn_max_secs = 2 WHERE template_entry = {TIMED_CHEST}"
+    ));
+
     shard.assert_call("debug_create_fixture_instance", &[&CHARACTER.to_string()]);
 
     let run: u64 = number(
@@ -371,6 +397,80 @@ fn a_new_instance_rolls_its_own_pool_objects() {
             .len(),
         1
     );
+
+    let (used, other, seconds) = if objects(&shard, CHEST_A).is_empty() {
+        (CHEST_B, CHEST_A, 120)
+    } else {
+        (CHEST_A, CHEST_B, 240)
+    };
+    use_entry(&shard, used);
+    assert!(objects(&shard, used).is_empty());
+    let replacement = objects(&shard, other);
+    assert_eq!(replacement.len(), 1);
+    assert_eq!(number::<u64>(&replacement[0], "instance_id"), run);
+    assert!(!shown(&replacement[0]));
+    assert_eq!(
+        shows_at(&replacement[0]),
+        VIRTUAL_START_MICROS + seconds * 1_000_000
+    );
+    make_due(&shard, other);
+    assert!(shown(&objects(&shard, other)[0]));
+    check_instance_chest_timers(
+        &shard,
+        run,
+        VIRTUAL_START_MICROS + RESPAWN_PASS_TICKS * 50_000,
+    );
+}
+
+fn check_instance_chest_timers(shard: &Standalone, run: u64, start: u64) {
+    let copy = |entry| {
+        let rows = objects(shard, entry);
+        assert_eq!(rows.len(), 2);
+        assert!(shown(
+            rows.iter()
+                .find(|r| number::<u64>(r, "instance_id") == 0)
+                .unwrap()
+        ));
+        rows.into_iter()
+            .find(|r| number::<u64>(r, "instance_id") == run)
+            .unwrap()
+    };
+    let timed = copy(TIMED_CHEST);
+    assert_eq!(number::<u32>(&timed, "respawn_min_secs"), 2);
+    assert_eq!(number::<u32>(&timed, "respawn_max_secs"), 2);
+    let timed = timed["guid"].clone();
+    let permanent = copy(ONCE_CHEST)["guid"].clone();
+    for guid in [&timed, &permanent] {
+        shard.assert_call("debug_use_gameobject", &["1", guid]);
+    }
+    assert!(!shown(&copy(TIMED_CHEST)));
+    assert_eq!(shows_at(&copy(TIMED_CHEST)), start + 2_000_000);
+    assert!(!shown(&copy(ONCE_CHEST)));
+    assert_eq!(shows_at(&copy(ONCE_CHEST)), 0);
+    let advance = || {
+        shard.assert_call(
+            "debug_advance_roll_batch",
+            &[&RESPAWN_PASS_TICKS.to_string()],
+        )
+    };
+    advance();
+    assert!(shown(&copy(TIMED_CHEST)));
+    assert!(!shown(&copy(ONCE_CHEST)));
+
+    // Reproduce a depleted copy from before instances kept positive timers.
+    shard.assert_call("debug_use_gameobject", &["1", &timed]);
+    shard.assert_sql(&format!(
+        "UPDATE game_gameobject SET respawn_at_micros = 0 WHERE guid = {timed}"
+    ));
+    shard.assert_call("debug_repair_after_publish", &[]);
+    assert_eq!(
+        shows_at(&copy(TIMED_CHEST)),
+        start + RESPAWN_PASS_TICKS * 50_000 + 2_000_000
+    );
+    assert_eq!(shows_at(&copy(ONCE_CHEST)), 0);
+    advance();
+    assert!(shown(&copy(TIMED_CHEST)));
+    assert!(!shown(&copy(ONCE_CHEST)));
 }
 
 #[test]
