@@ -642,9 +642,18 @@ pub(crate) fn end_rout_on_landing(ctx: &ReducerContext, effect: &crate::SpellEff
     }
     if prevent {
         crate::combat::engage::finish_rout(ctx, fight);
-    } else if fight.rout_remaining_ms.unwrap_or(0) == 0 {
-        // Latch control even if the old deadline precedes the next melee pass.
-        crate::combat::swing::update_rout(ctx, fight, now);
+    } else {
+        if fight.rout_remaining_ms.unwrap_or(0) == 0 {
+            // Latch control even if the old deadline precedes the next melee pass.
+            crate::combat::swing::update_rout(ctx, fight, now);
+        }
+        // Unit::SetRooted stops the current leg immediately. Waiting until
+        // the next movement slice lets a fleeing creature slide past the root.
+        if crate::spell::is_movement_blocked(ctx, guid) {
+            if let Some(unit) = ctx.db.game_world_entity().guid().find(guid) {
+                super::leg::stop_interruptible(ctx, unit);
+            }
+        }
     }
 }
 
