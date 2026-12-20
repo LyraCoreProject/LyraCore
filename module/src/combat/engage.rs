@@ -391,26 +391,35 @@ fn join_fight(ctx: &ReducerContext, creature_guid: u64, target_guid: u64) {
 
 // No unscripted engagement starts during a return home; `start_attack` ends the return first.
 fn start_creature_attack(ctx: &ReducerContext, creature_guid: u64, target_guid: u64) -> bool {
-    if returning_home(ctx, creature_guid)
+    // Scripts and queued retaliation can bypass the player attack checks.
+    // Validate both participants before even a passive reaction can add threat.
+    let (Some(actor), Some(target)) = (
+        crate::pass::unit(ctx, creature_guid),
+        crate::pass::unit(ctx, target_guid),
+    ) else {
+        return false;
+    };
+    if creature_guid == target_guid
+        || actor.dead
+        || actor.health == 0
+        || target.dead
+        || target.health == 0
+        || !crate::helpers::in_same_partition(&target, actor.map_id, actor.instance_id)
+        || returning_home(ctx, creature_guid)
         || crate::creatures::react_state(ctx, creature_guid)
             == crate::creatures::CreatureReactState::Passive
             && !crate::creatures::didier::enable(ctx, creature_guid, target_guid, false)
     {
         return false;
     }
-    let target = ctx.db.game_world_entity().guid().find(target_guid);
-    if target.as_ref().is_some_and(|target| {
-        target.is_flying()
-            || target.has_attack_protection()
-            || crate::pass::unit(ctx, creature_guid).is_some_and(|actor| {
-                (matches!(actor.entry, 10601 | 10602)
-                    && crate::spell::has_aura(ctx, actor.guid, 16557))
-                    || crate::reputation::ashbringer::reaction(ctx, &actor, target)
-                        .is_some_and(|rank| rank >= 4)
-                    || crate::creatures::naxx_hazards::blocks_pull(ctx, &actor, target)
-                    || crate::creatures::aq_actors::waiting(ctx, &actor)
-            })
-    }) {
+    if target.is_flying()
+        || target.has_attack_protection()
+        || (matches!(actor.entry, 10601 | 10602) && crate::spell::has_aura(ctx, actor.guid, 16557))
+        || crate::reputation::ashbringer::reaction(ctx, &actor, &target)
+            .is_some_and(|rank| rank >= 4)
+        || crate::creatures::naxx_hazards::blocks_pull(ctx, &actor, &target)
+        || crate::creatures::aq_actors::waiting(ctx, &actor)
+    {
         return false;
     }
     let melee = ctx.db.game_melee_attack();
@@ -443,10 +452,7 @@ fn start_creature_attack(ctx: &ReducerContext, creature_guid: u64, target_guid: 
     if let Some(mut creature) = entities.guid().find(creature_guid) {
         // CreatureAI::AttackStart lists the victim before chase and aggro
         // callbacks. EventAI can select it even before the first damaging hit.
-        if target.is_some_and(|victim| {
-            crate::helpers::in_same_partition(&victim, creature.map_id, creature.instance_id)
-        }) && crate::threat::can_have_threat_list(ctx, &creature)
-        {
+        if crate::threat::can_have_threat_list(ctx, &creature) {
             crate::threat::add_threat(ctx, creature_guid, target_guid, 0);
         }
         let instance = creature.instance_id;
