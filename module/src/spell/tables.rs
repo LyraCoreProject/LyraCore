@@ -571,6 +571,12 @@ pub struct SpellEffect {
 }
 
 impl SpellEffect {
+    pub(crate) fn applies_stun(&self) -> bool {
+        self.kind == lyracore_shared::spell::taxonomy::A_CONTROL
+            && (super::control::is_stun_effect(self.p1)
+                || (self.p1 == 0 && self.p0 == lyracore_shared::spell::taxonomy::M_STUN))
+    }
+
     pub(crate) fn blank(spell_id: u32, effect_index: u8) -> Self {
         Self {
             spell_id,
@@ -1128,7 +1134,7 @@ impl Aura {
         matches!(
             super::control::source_aura(self.eff_kind, self.eff_p1),
             Some(17..=19)
-        ) || (self.eff_kind == A_CONTROL && self.eff_p0 == M_STUN)
+        ) || (self.eff_kind == A_CONTROL && self.control_state_mechanic() == M_STUN)
     }
 
     fn refresh_sight(&self, ctx: &ReducerContext, old: Option<&Self>) {

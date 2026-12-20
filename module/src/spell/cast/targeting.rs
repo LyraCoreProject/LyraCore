@@ -3185,7 +3185,10 @@ fn apply_aura_effect(
         hit,
     );
     // Check action blocking after placement so the new control aura participates.
-    if e.kind == A_CONTROL && is_action_blocked(ctx, target_guid) {
+    if e.kind == A_CONTROL
+        && !(lyracore_shared::guid::is_unit(target_guid) && control::is_stun_effect(e.p1))
+        && is_action_blocked(ctx, target_guid)
+    {
         break_channel(ctx, target_guid);
     }
     EffectHit::none()

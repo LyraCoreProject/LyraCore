@@ -151,7 +151,8 @@ pub(super) fn triggered_channel(ctx: &ReducerContext, caster_guid: u64) -> Optio
 }
 
 fn has_control_mechanic(ctx: &ReducerContext, unit_guid: u64, mechanic: i32) -> bool {
-    auras_on(ctx, unit_guid).any(|a| a.eff_kind == A_CONTROL && a.eff_p0 == mechanic)
+    auras_on(ctx, unit_guid)
+        .any(|a| a.eff_kind == A_CONTROL && a.control_state_mechanic() == mechanic)
 }
 
 pub(crate) fn has_aura(ctx: &ReducerContext, unit_guid: u64, spell_id: u32) -> bool {
@@ -198,7 +199,7 @@ pub(crate) fn control_status(
     let has = |mechanic| {
         auras
             .iter()
-            .any(|aura| aura.eff_kind == A_CONTROL && aura.eff_p0 == mechanic)
+            .any(|aura| aura.eff_kind == A_CONTROL && aura.control_state_mechanic() == mechanic)
     };
     Ok(if has(M_STUN) || has(M_POLY) {
         Some(UnitControl::Incapacitated)
@@ -337,6 +338,21 @@ pub(crate) fn casting_ms(ctx: &ReducerContext, unit_guid: u64) -> u32 {
         .unwrap_or(0)
 }
 
+impl Aura {
+    /// SpellAuras.cpp:3561 and Spell.cpp:6607,6652. The stun state
+    /// comes from the aura type. Leave the actual dispel mechanic intact.
+    pub(crate) fn control_state_mechanic(&self) -> i32 {
+        if self.eff_kind == A_CONTROL
+            && is_stun_effect(self.eff_p1)
+            && lyracore_shared::guid::is_unit(self.target_guid)
+        {
+            M_STUN
+        } else {
+            self.eff_p0
+        }
+    }
+}
+
 pub(crate) fn is_stunned(ctx: &ReducerContext, unit_guid: u64) -> bool {
     has_control_mechanic(ctx, unit_guid, M_STUN)
 }
@@ -358,10 +374,13 @@ pub(crate) fn blocks_creature_assistance(aura: &Aura) -> bool {
     }
 }
 
+pub(super) fn is_stun_effect(p1: i32) -> bool {
+    p1 & SOURCE_AURA_MASK == AURA_MOD_STUN
+}
+
 /// vmangos `UNIT_STATE_STUNNED`: a stun Aura of any mechanic, Gouge's among them.
 pub(crate) fn holds_stun_aura(ctx: &ReducerContext, unit_guid: u64) -> bool {
-    auras_on(ctx, unit_guid)
-        .any(|a| a.eff_kind == A_CONTROL && a.eff_p1 & SOURCE_AURA_MASK == AURA_MOD_STUN)
+    auras_on(ctx, unit_guid).any(|a| a.eff_kind == A_CONTROL && is_stun_effect(a.eff_p1))
 }
 
 /// vmangos UNIT_STATE_CAN_NOT_REACT: stunned, confused or fleeing. LyraCore keeps no feigned state.
@@ -482,7 +501,7 @@ pub(crate) fn is_self_movement_suppressed(ctx: &ReducerContext, unit_guid: u64) 
     let (mut mechanics, mut prevented) = (Vec::new(), false);
     for a in auras_on(ctx, unit_guid) {
         if a.eff_kind == A_CONTROL {
-            mechanics.push(a.eff_p0);
+            mechanics.push(a.control_state_mechanic());
         }
         prevented |= prevents_fleeing_aura(&a);
     }
@@ -939,7 +958,7 @@ fn prevention_changed(ctx: &ReducerContext, guid: u64, mask: u32, applied: bool)
     };
     if flags != unit.unit_flags {
         unit.unit_flags = flags;
-        unit.update(ctx);
+        unit = unit.update(ctx);
     }
     if applied && mask & SILENCED != 0 {
         use crate::game_melee_attack;
@@ -950,6 +969,14 @@ fn prevention_changed(ctx: &ReducerContext, guid: u64, mask: u32, applied: bool)
                 .find(id)
                 .is_some_and(|s| s.silenceable())
         };
+        // SpellAuras.cpp:3868–3875 starts at CURRENT_MELEE_SPELL.
+        // Stun, by contrast, only interrupts the non-melee slots.
+        if lyracore_shared::guid::is_unit(guid)
+            && unit.next_swing_spell != 0
+            && silenced(unit.next_swing_spell)
+        {
+            crate::combat::queued_strike::interrupt(ctx, &unit);
+        }
         let current = ctx
             .db
             .game_pending_cast()
@@ -975,6 +1002,16 @@ fn prevention_changed(ctx: &ReducerContext, guid: u64, mask: u32, applied: bool)
 }
 
 pub(super) fn flag_effect_changed(ctx: &ReducerContext, aura: &Aura, applied: bool) {
+    // HandleAuraModStun (SpellAuras.cpp:3548–3573) runs on a real
+    // application, not an attempted placement or a duration refresh.
+    if applied
+        && aura.eff_kind == A_CONTROL
+        && is_stun_effect(aura.eff_p1)
+        && aura.caster_guid != aura.target_guid
+        && lyracore_shared::guid::is_unit(aura.target_guid)
+    {
+        super::interrupt_non_melee_spells(ctx, aura.target_guid, 0);
+    }
     if aura.grants_stealth() {
         use lyracore_shared::constants::unit_vis_flags::CREEP;
         if let Some(mut unit) = ctx.db.game_world_entity().guid().find(aura.target_guid) {

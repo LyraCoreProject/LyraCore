@@ -344,8 +344,9 @@ pub(crate) fn moves_on_its_own(ctx: &ReducerContext, unit: &WorldEntity) -> bool
 }
 
 pub(crate) fn roots(aura: &Aura) -> bool {
-    crate::modifiers::holds_in_place(aura.eff_kind, aura.eff_p0)
-        && !crate::spell::flees_or_confuses(aura.eff_kind, aura.eff_p0, aura.eff_p1)
+    let state = aura.control_state_mechanic();
+    crate::modifiers::holds_in_place(aura.eff_kind, state)
+        && !crate::spell::flees_or_confuses(aura.eff_kind, state, aura.eff_p1)
 }
 
 fn rooted_by(auras: &[Aura]) -> bool {

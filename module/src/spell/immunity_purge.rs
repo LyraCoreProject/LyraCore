@@ -186,7 +186,7 @@ impl Covered {
 
     fn covers(&self, ctx: &ReducerContext, aura: &Aura, held: &Spell) -> bool {
         let state_mechanics = if aura.eff_kind == A_CONTROL {
-            match aura.eff_p0 {
+            match aura.control_state_mechanic() {
                 M_STUN => MECHANIC_STUN_BIT,
                 M_FEAR => MECHANIC_FEAR_BIT,
                 M_POLY => CONFUSED_MECHANIC_MASK,
@@ -266,7 +266,7 @@ pub(super) fn caster_control_reason(
     let covered = Covered::of(spell, effects);
     let mut flags = caster.unit_flags;
     for aura in auras_on(ctx, caster.guid).filter(|a| a.eff_kind == A_CONTROL) {
-        flags |= match aura.eff_p0 {
+        flags |= match aura.control_state_mechanic() {
             M_STUN => STUNNED,
             M_POLY => CONFUSED,
             M_FEAR if is_feared(ctx, caster.guid) => FLEEING,
@@ -282,7 +282,12 @@ pub(super) fn caster_control_reason(
     }
     let spells = ctx.db.game_spell();
     auras_on(ctx, caster.guid).find_map(|aura| {
-        let reason = holder_control(aura.eff_kind, aura.eff_p0, aura.eff_p1, spell)?;
+        let reason = holder_control(
+            aura.eff_kind,
+            aura.control_state_mechanic(),
+            aura.eff_p1,
+            spell,
+        )?;
         if spells
             .spell_id()
             .find(aura.spell_id)
