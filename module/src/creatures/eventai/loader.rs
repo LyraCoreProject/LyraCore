@@ -1245,22 +1245,28 @@ fn parse_action(encoded: &str) -> Result<CreatureInstruction, String> {
                 value: parse_u32(value)?,
             },
         )),
-        ["close-door", guid, secs, selector @ ..] => {
+        [action @ ("open-door" | "close-door"), guid, secs, selector @ ..] => {
             let timer = super::relay::RelayObjectTimer {
                 gameobject_guid: parse_u64(guid)?,
                 secs: parse_u32(secs)?.max(3),
             };
-            let command = if selector.is_empty() && timer.gameobject_guid != 0 {
+            let named = timer.gameobject_guid != 0;
+            let command = if *action == "close-door" && selector.is_empty() && named {
                 super::ObjectCommand::CloseDoor(timer)
             } else {
-                super::ObjectCommand::CloseSelectedDoor(super::model::SelectedDoor {
+                let door = super::model::SelectedDoor {
                     timer,
-                    selector: if selector == ["source"] && timer.gameobject_guid != 0 {
-                        super::relay::RelaySubject::Source
-                    } else {
-                        object_selector(selector)?
+                    selector: match selector {
+                        [] if named => super::relay::RelaySubject::Selected,
+                        ["source"] if named => super::relay::RelaySubject::Source,
+                        _ => object_selector(selector)?,
                     },
-                })
+                };
+                if *action == "open-door" {
+                    super::ObjectCommand::OpenDoor(door)
+                } else {
+                    super::ObjectCommand::CloseSelectedDoor(door)
+                }
             };
             Ok(CreatureInstruction::Object(command))
         }
@@ -2582,6 +2588,16 @@ mod tests {
         };
         for (wire, command) in [
             (
+                "open-door:0:1:selected",
+                ObjectCommand::OpenDoor(super::super::model::SelectedDoor {
+                    timer: RelayObjectTimer {
+                        gameobject_guid: 0,
+                        secs: 3,
+                    },
+                    selector: RelaySubject::Selected,
+                }),
+            ),
+            (
                 "close-door:55:1",
                 ObjectCommand::CloseDoor(RelayObjectTimer {
                     gameobject_guid: 55,
@@ -2619,6 +2635,7 @@ mod tests {
                 Ok(CreatureInstruction::Object(command))
             );
         }
+        assert!(parse_instruction("open-door:0:1").is_err());
         assert!(parse_instruction("close-door:0:1").is_err());
         assert!(parse_instruction("reset-door-or-button:selected").is_ok());
         assert!(parse_instruction("activate-object:use:source").is_err());

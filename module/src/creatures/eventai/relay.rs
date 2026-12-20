@@ -192,7 +192,7 @@ pub struct RelayCastSpell {
 pub struct RelayDelay {
     pub delay_ms: u32,
 }
-/// A world spawn and duration. CloseDoor uses zero for a participant door.
+/// A world spawn and duration. Door commands use zero for a participant door.
 #[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
 pub struct RelayObjectTimer {
     pub gameobject_guid: u64,
@@ -3969,13 +3969,13 @@ fn apply_leaf_for_pair(
         RelayInstruction::BeginTombOfSeven => {
             crate::encounter::blackrock_depths::challenge(ctx, guid)
         }
-        RelayInstruction::OpenDoor(timer) => crate::gameobject::switch_door_from_relay(
+        RelayInstruction::OpenDoor(timer) | RelayInstruction::CloseDoor(timer) => switch_door(
             ctx,
             (run.map_id, run.instance_id),
-            timer.gameobject_guid,
-            timer.secs,
+            *timer,
+            guid,
             target_guid,
-            true,
+            matches!(instruction, RelayInstruction::OpenDoor(_)),
         ),
         RelayInstruction::SetEquipment(equipment) => {
             AppearanceAction::Equipment(*equipment).apply(ctx, run, guid, target_guid)
@@ -3988,13 +3988,6 @@ fn apply_leaf_for_pair(
                 change.operation,
             )
         }
-        RelayInstruction::CloseDoor(timer) => close_door(
-            ctx,
-            (run.map_id, run.instance_id),
-            *timer,
-            guid,
-            target_guid,
-        ),
         RelayInstruction::ActivateObject(_) | RelayInstruction::ResetDoorOrButton => {
             let (user, object) = if crate::gameobject::is_gameobject_guid(target_guid) {
                 (guid, target_guid)
@@ -4878,26 +4871,26 @@ fn door_guid(timer: RelayObjectTimer, source: u64, target: u64) -> u64 {
         timer.gameobject_guid
     } else if crate::gameobject::is_gameobject_guid(target) {
         target
-    } else {
+    } else if crate::gameobject::is_gameobject_guid(source) {
         source
+    } else {
+        0
     }
 }
 
-fn close_door(
+fn switch_door(
     ctx: &ReducerContext,
     scope: (u32, u64),
     timer: RelayObjectTimer,
     source: u64,
     target: u64,
+    open: bool,
 ) -> Result<(), String> {
-    crate::gameobject::switch_door_from_relay(
-        ctx,
-        scope,
-        door_guid(timer, source, target),
-        timer.secs,
-        target,
-        false,
-    )
+    let guid = door_guid(timer, source, target);
+    if guid == 0 {
+        return Err("missing door participant".into());
+    }
+    crate::gameobject::switch_door_from_relay(ctx, scope, guid, timer.secs, target, open)
 }
 
 fn remove_source(ctx: &ReducerContext, scope: (u32, u64), guid: u64) -> Result<(), String> {
@@ -5006,12 +4999,21 @@ pub(super) fn direct_object_command(
         {
             crate::gameobject::activate_from_relay(ctx, selected, source)
         }
-        ObjectCommand::CloseDoor(timer) => close_door(ctx, scope, timer, source, selected),
-        ObjectCommand::CloseSelectedDoor(door) if door.selector == RelaySubject::Selected => {
-            close_door(ctx, scope, door.timer, source, selected)
-        }
-        ObjectCommand::CloseSelectedDoor(door) => {
-            close_door(ctx, scope, door.timer, source, resolve(door.selector)?)
+        ObjectCommand::CloseDoor(timer) => switch_door(ctx, scope, timer, source, selected, false),
+        ObjectCommand::OpenDoor(door) | ObjectCommand::CloseSelectedDoor(door) => {
+            let target = if door.selector == RelaySubject::Selected {
+                selected
+            } else {
+                resolve(door.selector)?
+            };
+            switch_door(
+                ctx,
+                scope,
+                door.timer,
+                source,
+                target,
+                matches!(command, ObjectCommand::OpenDoor(_)),
+            )
         }
         ObjectCommand::Reset(selector) => {
             crate::gameobject::reset_from_relay_in(ctx, scope, resolve(selector)?)
@@ -6104,13 +6106,14 @@ mod tests {
     }
 
     #[test]
-    fn close_door_prefers_the_named_spawn_then_the_target_then_the_source() {
+    fn door_commands_prefer_the_named_spawn_then_the_target_then_the_source() {
         let source = crate::gameobject::gameobject_guid(17);
         let target = crate::gameobject::gameobject_guid(18);
         let mut timer = RelayObjectTimer {
             gameobject_guid: 0,
             secs: 3,
         };
+        assert_eq!(door_guid(timer, 1, 2), 0);
         assert_eq!(door_guid(timer, source, 0), source);
         assert_eq!(door_guid(timer, source, target), target);
         timer.gameobject_guid = crate::gameobject::gameobject_guid(19);

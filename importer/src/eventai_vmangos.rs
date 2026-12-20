@@ -1348,7 +1348,7 @@ impl Source {
                     compiled.relays.insert(427403);
                     compile_summon(command, &mut compiled)?
                 } else if !prefix.is_empty()
-                    && (matches!(command.kind, 9 | 12 | 13 | 80..=82 | 87 | 89)
+                    && (matches!(command.kind, 9 | 11..=13 | 80..=82 | 87 | 89)
                         || matches!(command.kind, 2 | 4) && command.longs[0] == 9)
                 {
                     delayed::resolved_object(self, original)?
@@ -1930,7 +1930,7 @@ impl Source {
         if matches!(c.kind, 41 | 76) {
             return delayed::direct_object_source(self, templates, c);
         }
-        if matches!(c.kind, 12 | 13 | 87) {
+        if matches!(c.kind, 11..=13 | 87) {
             return delayed::direct_object_command(self, templates, c);
         }
         if (matches!(c.kind, 2 | 4) && a == 9)
@@ -2628,7 +2628,7 @@ impl Command {
             29 if self.kind == 10 && flags == 6 && !guarded => false,
             28 | 29 => true,
             13 | 14 => {
-                !matches!(self.kind, 3 | 9 | 12 | 13 | 80..=82 | 87 | 89)
+                !matches!(self.kind, 3 | 9 | 11..=13 | 80..=82 | 87 | 89)
                     || flags & 5 != 0
                     || guarded
             }

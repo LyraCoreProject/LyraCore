@@ -1159,6 +1159,7 @@ pub enum ObjectCommand {
     Selected(super::relay::GameObjectCommand),
     Remove(super::relay::RelaySubject),
     Summon(SelectedObjectSummon),
+    OpenDoor(SelectedDoor),
 }
 
 #[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
