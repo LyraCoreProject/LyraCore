@@ -348,6 +348,22 @@ fn a_wounded_humanoid_under_judgement_of_justice_fights_on_until_the_judgement_e
     );
     let original = rout_ends_ms(&shard, wolf);
     cast(&shard, PLAYER, ROOT, wolf);
+    // A player control spell can land on the next 400 ms batch boundary.
+    // cast() advanced the first 50 ms. Measure the hold from impact.
+    let rooted = || {
+        !shard
+            .query_rows(&format!(
+                "SELECT id FROM game_aura WHERE target_guid = {wolf} AND spell_id = {ROOT}"
+            ))
+            .is_empty()
+    };
+    for _ in 1..8 {
+        if rooted() {
+            break;
+        }
+        shard.assert_call("debug_advance_virtual_clock", &["50000"]);
+    }
+    assert!(rooted(), "the root must land within one spell batch");
     let held = wolf_distance(&shard, wolf);
     advance_seconds(&shard, 8);
     assert_eq!(rout_ends_ms(&shard, wolf), original);
