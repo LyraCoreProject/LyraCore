@@ -504,6 +504,26 @@ fn a_spell_button_casts_the_spell_pays_its_focus_and_starts_its_cooldown() {
         "vmangos HandlePetAction answers a spell on cooldown with SPELL_FAILED_NOT_READY"
     );
     assert_eq!(hunter.focus(), MAX_FOCUS - BITE_COST);
+
+    let pet = hunter.pet();
+    let reset = hunter
+        .connection
+        .call(
+            "debug_run_script_step",
+            json!(["source>source", "remove-cooldown:0", pet, 0]),
+        )
+        .unwrap();
+    assert!(!hunter.on_cooldown(BITE));
+    let clears: Vec<_> = reset
+        .packets()
+        .iter()
+        .filter(|p| p.opcode == Some(0x01E1))
+        .map(|p| {
+            assert!(matches!(p.audience, support::NativeAudience::Connection(id) if id == hunter.connection.connection_id()));
+            p.body.clone()
+        })
+        .collect();
+    assert_eq!(clears, vec![pet.to_le_bytes().to_vec()]);
 }
 
 #[test]
