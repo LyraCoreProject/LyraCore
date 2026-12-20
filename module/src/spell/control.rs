@@ -2067,6 +2067,22 @@ pub(super) fn report_interruption(
     );
 }
 
+// A scheduled completion has already left game_pending_cast. Its id still
+// distinguishes a cancelled preparation from a newer same-category timer.
+pub(super) fn cancel_preparation_global(ctx: &ReducerContext, caster: u64, scheduled_id: u64) {
+    if scheduled_id == 0 {
+        return;
+    }
+    let globals = ctx.db.game_global_cooldown();
+    if let Some(row) = globals
+        .by_caster_category()
+        .filter(&caster)
+        .find(|row| row.pending_cast_id == scheduled_id)
+    {
+        globals.id().delete(row.id);
+    }
+}
+
 fn interrupt_cast_with_outcome(
     ctx: &ReducerContext,
     caster_guid: u64,
@@ -2078,17 +2094,8 @@ fn interrupt_cast_with_outcome(
     // Spell::cancel resets the preparing cast's GCD before hooks run. A slow
     // or pushed-back cast can outlive its deadline and share the category
     // with a newer cast. Only the exact scheduled owner can release it.
-    if interrupted {
-        let globals = ctx.db.game_global_cooldown();
-        for row in globals.by_caster_category().filter(&caster_guid) {
-            if row.pending_cast_id != 0
-                && hits
-                    .iter()
-                    .any(|cast| cast.scheduled_id == row.pending_cast_id)
-            {
-                globals.id().delete(row.id);
-            }
-        }
+    for cast in &hits {
+        cancel_preparation_global(ctx, caster_guid, cast.scheduled_id);
     }
     for cast in hits {
         let (id, spell_id, target_guid) = (cast.scheduled_id, cast.spell_id, cast.target_guid);

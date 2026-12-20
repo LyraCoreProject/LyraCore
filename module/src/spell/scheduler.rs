@@ -26,7 +26,7 @@ pub(crate) fn fire_pending_cast(ctx: &ReducerContext, sched: PendingCast) {
         crate::battleground::complete_opening(ctx, sched.scheduled_id, sched.spell_id, |object| {
             let mut request = sched.request();
             request.battleground_object = object;
-            complete_cast(ctx, &request, sched.began_at())
+            complete_cast(ctx, &request, sched.began_at(), sched.scheduled_id)
         });
     clear_dead_callback_cast_admission(ctx, sched.caster_guid, sched.spell_id);
     crate::native::spell::refresh_cast_target(

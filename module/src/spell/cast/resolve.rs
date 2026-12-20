@@ -287,10 +287,37 @@ pub(crate) fn complete_cast(
     ctx: &ReducerContext,
     request: &CastRequest,
     began_at: Timestamp,
+    scheduled_id: u64,
 ) -> Result<(), CastGateRefusal> {
     // A caster gone at completion refuses with the live-entity message, before the spell lookup.
-    crate::helpers::live_entity(ctx, request.caster_guid)?;
+    let caster = crate::helpers::live_entity(ctx, request.caster_guid)?;
     let spell = LoadedSpell::load(ctx, request.spell_id)?;
+    // Spell.cpp:3619–3629. Only a lost unit pointer cancels before CheckPower.
+    // A corpse still on the map proceeds through the normal completion gates.
+    use lyracore_shared::guid;
+    let target = request.target_guid;
+    if guid::is_unit(caster.guid)
+        && spell.header.selects_unit()
+        && target != 0
+        && target != caster.guid
+        && (guid::high(target) == 0 || guid::is_unit(target))
+        && request.item_target.is_none()
+        && request.battleground_object.is_none()
+        && ctx
+            .db
+            .game_world_entity()
+            .guid()
+            .find(target)
+            .is_none_or(|unit| {
+                !crate::helpers::in_same_partition(&unit, caster.map_id, caster.instance_id)
+            })
+    {
+        crate::spell::control::cancel_preparation_global(ctx, caster.guid, scheduled_id);
+        return Err(CastGateRefusal::other(
+            CastRefusalReason::Interrupted,
+            "the cast lost its unit target",
+        ));
+    }
     resolve_loaded_cast(ctx, request, &spell, CastPhase::Completion, began_at)
 }
 
