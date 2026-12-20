@@ -458,18 +458,17 @@ impl GameObject {
 
     // GameObject::Create checks the template before registering the object with the map.
     pub(crate) fn try_insert(mut self, ctx: &ReducerContext) -> Result<Self, String> {
-        if ctx
+        let template = ctx
             .db
             .game_gameobject_template()
             .entry()
             .find(self.template_entry)
-            .is_none()
-        {
-            return Err(format!(
-                "gameobject {} has no template for entry {}",
-                self.guid, self.template_entry
-            ));
-        }
+            .ok_or_else(|| {
+                format!(
+                    "gameobject {} has no template for entry {}",
+                    self.guid, self.template_entry
+                )
+            })?;
         let reopen = named_use::viewing_room_open(ctx, &self)
             || crate::encounter::dungeons::reopen(ctx, &self);
         if reopen {
@@ -500,6 +499,15 @@ impl GameObject {
         }
         crate::creatures::magrami::created(ctx, &object);
         crate::creatures::onyxia::created(ctx, &object);
+        if template.type_id == go_type::TRAP
+            && (!object.despawned
+                || object.respawn_at_micros != 0
+                || (object.instance_id == 0
+                    && summoned_only_spawn(ctx, object.guid)
+                    && crate::game_events::spawn_shows(ctx, object.guid)))
+        {
+            environment::register_arming(ctx, &object);
+        }
         if !object.despawned {
             lifecycle::shown(ctx, &object, false);
         }
@@ -635,6 +643,7 @@ impl GameObject {
             fishing::finish(ctx, guid);
         }
         crate::aoi::remove_subject(ctx, crate::aoi::GAME_OBJECT, guid);
+        environment::cancel_arming(ctx, guid);
         script::forget(ctx, guid);
         ctx.db.game_gameobject_uses().guid().delete(guid);
         ctx.db.game_active_door_or_button().guid().delete(guid);
@@ -2232,11 +2241,19 @@ pub(crate) fn show_for_events(ctx: &ReducerContext, guid: u64, shows: bool) -> b
     };
     let hidden = object.despawned && object.respawn_at_micros == 0;
     match (shows, hidden) {
-        (true, true) if starts_hidden(ctx, spawn_guid_of(ctx, &object)) => return false,
+        (true, true) if starts_hidden(ctx, spawn_guid_of(ctx, &object)) => {
+            // Negative spawn times are resident but invisible. Disabled
+            // placements still wait for an explicit load.
+            if summoned_only(ctx, &object) && !script::unloaded(ctx, guid) {
+                environment::register_if_trap(ctx, &object);
+            }
+            return false;
+        }
         (true, true) => return reveal_for_events(ctx, object),
         (false, false) => unload(ctx, object),
         (false, true) => {
             // Event removal also unloads a temporarily hidden placement.
+            environment::forget_trap(ctx, &object);
             script::clear_flags(ctx, guid);
             return false;
         }
@@ -2297,6 +2314,9 @@ fn reveal_for_events(ctx: &ReducerContext, mut object: GameObject) -> bool {
         );
         return false;
     };
+    if template.type_id == go_type::TRAP {
+        environment::register_arming(ctx, &object);
+    }
     if matches!(template.type_id, go_type::CHEST | go_type::GATHER) {
         respawn(ctx, object);
     } else {
@@ -2309,6 +2329,7 @@ fn reveal_for_events(ctx: &ReducerContext, mut object: GameObject) -> bool {
 // Event removal and script deletion take the placement out of the map.
 // Unlike temporary deactivation, reloading starts with its original flags.
 fn unload(ctx: &ReducerContext, object: GameObject) {
+    environment::forget_trap(ctx, &object);
     script::clear_flags(ctx, object.guid);
     hide(ctx, object);
 }
@@ -2433,6 +2454,15 @@ pub(crate) fn link_copy(ctx: &ReducerContext, copy: &GameObject, source_guid: u6
         source_guid,
         instance_id: copy.instance_id,
     });
+    // A negative spawn time means resident but invisible. For instance copies
+    // the source (and therefore that distinction) only becomes known here.
+    if copy.despawned
+        && copy.respawn_at_micros == 0
+        && summoned_only_spawn(ctx, source_guid)
+        && crate::game_events::spawn_shows(ctx, source_guid)
+    {
+        environment::register_if_trap(ctx, copy);
+    }
     if sight(ctx, copy).is_some() {
         crate::aoi::gameobject_changed(ctx, copy, false);
     }
@@ -2489,6 +2519,7 @@ pub(crate) fn load_placement(
                 return Err("cannot load a gameobject outside an active grid".into());
             }
             if crate::game_events::spawn_shows(ctx, spawn) {
+                environment::register_if_trap(ctx, &object);
                 respawn(ctx, object);
             }
         }
@@ -2675,6 +2706,9 @@ pub(crate) fn summon_from_relay(
     // ScriptCommand_RespawnGameObject sets a minimum five-second lifetime.
     // SetRespawnTime uses whole seconds and Update expires at equality.
     object.respawn_at_micros = (crate::time::now_secs(ctx) + u64::from(secs.max(5))) * 1_000_000;
+    // Command 9 sets GO_READY. Skip a pending first update without
+    // clearing a cooldown that has already started.
+    environment::cancel_arming(ctx, guid);
     object.update(ctx);
     Ok(())
 }
