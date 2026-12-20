@@ -1225,6 +1225,14 @@ fn apply_movement(
         movement.transport(),
         reported,
     );
+    // Never relay a rejected boarding as movement on a different or absent lift.
+    if carried.is_none()
+        && movement.transport().is_some_and(|t| {
+            lyracore_shared::guid::high(t.guid.guid()) == lyracore_shared::guid::ELEVATOR
+        })
+    {
+        return Ok(());
+    }
     let [x, y, z, o] = carried.unwrap_or(reported);
     let crossing = mover.place(x, y, z, clock);
     mover.orientation = o;

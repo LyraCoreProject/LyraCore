@@ -1256,9 +1256,10 @@ fn refresh_viewer_scope(ctx: &ReducerContext, viewer: &AoiViewer, entering: bool
     // A Passenger's CREATE names its Transport, so the client must already have that Transport.
     let (transports, others): (Vec<_>, Vec<_>) = wanted
         .into_iter()
-        .partition(|(layer, _)| *layer == TRANSPORT);
-    for (layer, entity_guid) in transports.into_iter().chain(others) {
-        grant(ctx, viewer.guid, layer, entity_guid, false);
+        .map(|(layer, id)| new_grant(ctx, viewer.guid, layer, id))
+        .partition(|g| g.layer == TRANSPORT || g.elevator);
+    for row in transports.into_iter().chain(others) {
+        publish_grant(ctx, row, false);
     }
 }
 
@@ -1341,7 +1342,15 @@ fn remove_viewer_grants(ctx: &ReducerContext, guid: u64) {
 
 /// Grants `viewer_guid` the subject and relays its CREATE.
 fn grant(ctx: &ReducerContext, viewer_guid: u64, layer: u8, entity_guid: u64, newly_added: bool) {
-    let grant = ctx.db.game_aoi_grant().insert(AoiGrant {
+    publish_grant(
+        ctx,
+        new_grant(ctx, viewer_guid, layer, entity_guid),
+        newly_added,
+    );
+}
+
+fn new_grant(ctx: &ReducerContext, viewer_guid: u64, layer: u8, entity_guid: u64) -> AoiGrant {
+    AoiGrant {
         id: 0,
         viewer_guid,
         layer,
@@ -1354,7 +1363,11 @@ fn grant(ctx: &ReducerContext, viewer_guid: u64, layer: u8, entity_guid: u64, ne
                 .guid()
                 .find(entity_guid)
                 .is_some_and(|go| crate::gameobject::script::is_elevator(ctx, go.template_entry)),
-    });
+    }
+}
+
+fn publish_grant(ctx: &ReducerContext, row: AoiGrant, newly_added: bool) {
+    let grant = ctx.db.game_aoi_grant().insert(row);
     crate::native::visibility::grant_added(ctx, &grant, newly_added)
 }
 

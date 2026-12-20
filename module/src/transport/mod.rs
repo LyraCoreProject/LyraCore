@@ -81,7 +81,7 @@ fn animated_offset(
     ])
 }
 
-fn elevator_pose(ctx: &ReducerContext, id: u64) -> Option<(Pose, u64)> {
+fn elevator_pose(ctx: &ReducerContext, id: u64) -> Option<(Pose, crate::gameobject::GameObject)> {
     use crate::gameobject::{game_gameobject, game_gameobject_template};
     let object = ctx
         .db
@@ -123,8 +123,55 @@ fn elevator_pose(ctx: &ReducerContext, id: u64) -> Option<(Pose, u64)> {
             position: [object.x + dx, object.y + dy, object.z + dz],
             orientation: object.orientation,
         },
-        object.instance_id,
+        object,
     ))
+}
+
+impl ElevatorPassenger {
+    pub(crate) fn offset(&self) -> [f32; 4] {
+        [self.x, self.y, self.z, self.orientation]
+    }
+
+    fn destination(
+        &self,
+        ctx: &ReducerContext,
+        pose: Pose,
+        object: &crate::gameobject::GameObject,
+        map: u32,
+        instance: u64,
+    ) -> Option<[f32; 4]> {
+        let offset = self.offset();
+        if (pose.map_id, object.instance_id) != (map, instance)
+            || !offset.iter().all(|v| v.is_finite())
+            || offset[..3].iter().any(|v| v.abs() > BOARDING_REACH_YD)
+            || !crate::gameobject::script::visible_in_world(ctx, self.character_guid, self.elevator)
+        {
+            return None;
+        }
+        login_pose(pose, offset)
+    }
+
+    fn board(self, ctx: &ReducerContext) {
+        leave(ctx, self.character_guid);
+        arm_carry(ctx, self.elevator);
+        ctx.db.game_elevator_passenger().insert(self);
+    }
+}
+
+pub(crate) fn elevator_on_map(
+    ctx: &ReducerContext,
+    guid: u64,
+    map: u32,
+    instance: u64,
+) -> Option<(ElevatorPassenger, crate::gameobject::GameObject)> {
+    let rider = ctx
+        .db
+        .game_elevator_passenger()
+        .character_guid()
+        .find(guid)?;
+    let (pose, object) = elevator_pose(ctx, rider.elevator)?;
+    rider.destination(ctx, pose, &object, map, instance)?;
+    Some((rider, object))
 }
 
 fn board_elevator(
@@ -134,36 +181,48 @@ fn board_elevator(
     reported: [f32; 4],
 ) -> Option<[f32; 4]> {
     let elevator = crate::gameobject::script::server_id(ctx, tail.guid.guid());
-    let (pose, instance) = elevator_pose(ctx, elevator)?;
-    let offset = [
-        tail.position.x,
-        tail.position.y,
-        tail.position.z,
-        tail.orientation,
-    ];
-    if (pose.map_id, instance) != (mover.map_id, mover.instance_id)
-        || offset.iter().any(|v| !v.is_finite())
-        || offset[..3].iter().any(|v| v.abs() > BOARDING_REACH_YD)
-    {
+    let (pose, object) = elevator_pose(ctx, elevator)?;
+    if crate::gameobject::script::client_id_for_type(ctx, &object, true) != tail.guid.guid() {
         return None;
     }
-    let world = pose.carry(offset);
+    let rider = ElevatorPassenger {
+        character_guid: mover.guid,
+        elevator,
+        x: tail.position.x,
+        y: tail.position.y,
+        z: tail.position.z,
+        orientation: tail.orientation,
+    };
+    let world = rider.destination(ctx, pose, &object, mover.map_id, mover.instance_id)?;
     if (world[0] - reported[0]).hypot(world[1] - reported[1]) > BOARDING_REACH_YD
         || (world[2] - reported[2]).abs() > BOARDING_REACH_YD
     {
         return None;
     }
-    leave(ctx, mover.guid);
-    ctx.db.game_elevator_passenger().insert(ElevatorPassenger {
-        character_guid: mover.guid,
-        elevator,
-        x: offset[0],
-        y: offset[1],
-        z: offset[2],
-        orientation: offset[3],
-    });
-    arm_carry(ctx, elevator);
+    rider.board(ctx);
     Some(world)
+}
+
+// A replacement can reuse the same spawn counter before the next carry tick.
+pub(crate) fn remove_elevator(ctx: &ReducerContext, id: u64) {
+    let passengers = ctx.db.game_elevator_passenger();
+    for row in passengers.by_elevator().filter(id).collect::<Vec<_>>() {
+        dismount_elevator(ctx, row.character_guid);
+    }
+}
+
+pub(crate) fn dismount_elevator(ctx: &ReducerContext, guid: u64) {
+    if ctx
+        .db
+        .game_elevator_passenger()
+        .character_guid()
+        .delete(guid)
+    {
+        if let Some(mut unit) = ctx.db.game_world_entity().guid().find(guid) {
+            unit.movement_flags &= !ON_TRANSPORT;
+            unit.update(ctx);
+        }
+    }
 }
 
 fn carry_elevator(ctx: &ReducerContext, id: u64) {
@@ -177,25 +236,16 @@ fn carry_elevator(ctx: &ReducerContext, id: u64) {
             .delete(id);
     }
     for rider in riders {
-        if let Some((pose, instance)) = pose.as_ref() {
-            if let Some(unit) = ctx
-                .db
-                .game_world_entity()
-                .guid()
-                .find(rider.character_guid)
-                .filter(|u| {
-                    u.map_id == pose.map_id
-                        && u.instance_id == *instance
-                        && u.movement_flags & ON_TRANSPORT != 0
-                })
-            {
-                carry(
-                    ctx,
-                    unit,
-                    pose.carry([rider.x, rider.y, rider.z, rider.orientation]),
-                );
+        let unit = ctx.db.game_world_entity().guid().find(rider.character_guid);
+        if let Some(mut unit) = unit.filter(|u| u.movement_flags & ON_TRANSPORT != 0) {
+            if let Some(world) = pose.as_ref().and_then(|(pose, object)| {
+                rider.destination(ctx, *pose, object, unit.map_id, unit.instance_id)
+            }) {
+                carry(ctx, unit, world);
                 continue;
             }
+            unit.movement_flags &= !ON_TRANSPORT;
+            unit.update(ctx);
         }
         passengers.character_guid().delete(rider.character_guid);
     }
@@ -315,6 +365,9 @@ pub struct SavedPassenger {
     pub y: f32,
     pub z: f32,
     pub orientation: f32,
+    // A ship entry names one route. A lift entry can have many independent spawns.
+    #[default(0u64)]
+    pub elevator_guid: u64,
 }
 
 #[table(accessor = game_transport_just_boarded)]
@@ -844,15 +897,44 @@ pub(crate) fn take_just_boarded(ctx: &ReducerContext, guid: u64) -> bool {
         .delete(guid)
 }
 
-pub(crate) fn save(ctx: &ReducerContext, guid: u64) {
-    let Some(row) = passenger(ctx, guid) else {
+pub(crate) fn save_elevator(ctx: &ReducerContext, unit: &WorldEntity) {
+    if unit.dead || unit.movement_flags & ON_TRANSPORT == 0 {
+        return;
+    }
+    let Some((rider, object)) = elevator_on_map(ctx, unit.guid, unit.map_id, unit.instance_id)
+    else {
         return;
     };
-    let saved = ctx.db.game_saved_passenger();
-    saved.character_guid().delete(guid);
-    saved.insert(SavedPassenger {
+    // Only static spawn counters have a stable identity across logouts.
+    if lyracore_shared::guid::low(rider.elevator)
+        > u64::from(lyracore_package_delta::OPERATOR_SPAWN_ID_CEIL)
+    {
+        return;
+    }
+    forget_saved(ctx, unit.guid);
+    ctx.db.game_saved_passenger().insert(SavedPassenger {
+        character_guid: unit.guid,
+        transport_entry: object.template_entry,
+        elevator_guid: rider.elevator,
+        x: rider.x,
+        y: rider.y,
+        z: rider.z,
+        orientation: rider.orientation,
+    });
+}
+
+pub(crate) fn save(ctx: &ReducerContext, guid: u64) {
+    let Some(row) = passenger(ctx, guid) else {
+        if let Some(unit) = ctx.db.game_world_entity().guid().find(guid) {
+            save_elevator(ctx, &unit);
+        }
+        return;
+    };
+    forget_saved(ctx, guid);
+    ctx.db.game_saved_passenger().insert(SavedPassenger {
         character_guid: guid,
         transport_entry: row.transport_entry,
+        elevator_guid: 0,
         x: row.x,
         y: row.y,
         z: row.z,
@@ -867,34 +949,69 @@ fn login_pose(pose: Pose, relative: [f32; 4]) -> Option<[f32; 4]> {
     .then_some([x, y, z, o])
 }
 
-/// Resolve before routing a native login, then again on arrival as the ship keeps moving.
+pub(crate) enum RestoredPassenger {
+    Ship(TransportPassenger),
+    Elevator(ElevatorPassenger),
+}
+
+impl SavedPassenger {
+    fn resolve(
+        self,
+        ctx: &ReducerContext,
+        character: &crate::Character,
+    ) -> Option<(RestoredPassenger, u32, [f32; 4])> {
+        if self.elevator_guid != 0 {
+            let (pose, object) = elevator_pose(ctx, self.elevator_guid)?;
+            if object.template_entry != self.transport_entry {
+                return None;
+            }
+            let rider = ElevatorPassenger {
+                character_guid: character.guid,
+                elevator: self.elevator_guid,
+                x: self.x,
+                y: self.y,
+                z: self.z,
+                orientation: self.orientation,
+            };
+            let world = rider.destination(
+                ctx,
+                pose,
+                &object,
+                character.map_id,
+                character.pending_instance_id,
+            )?;
+            return Some((RestoredPassenger::Elevator(rider), pose.map_id, world));
+        }
+        let ship = ctx.db.game_transport().entry().find(self.transport_entry)?;
+        let pose = pose(ctx, &ship, crate::time::now_ms(ctx))?;
+        let passenger = TransportPassenger {
+            character_guid: character.guid,
+            transport_entry: self.transport_entry,
+            x: self.x,
+            y: self.y,
+            z: self.z,
+            orientation: self.orientation,
+            deck: None,
+        };
+        let world = login_pose(pose, offset(&passenger))?;
+        Some((RestoredPassenger::Ship(passenger), pose.map_id, world))
+    }
+}
+
+/// Resolve before routing a native login, then again on arrival as the carrier keeps moving.
 pub(crate) fn restore(
     ctx: &ReducerContext,
     character: &mut crate::character::Character,
-) -> Option<TransportPassenger> {
+) -> Option<RestoredPassenger> {
     let saved = ctx
         .db
         .game_saved_passenger()
         .character_guid()
         .find(character.guid)?;
-    let passenger = TransportPassenger {
-        character_guid: character.guid,
-        transport_entry: saved.transport_entry,
-        x: saved.x,
-        y: saved.y,
-        z: saved.z,
-        orientation: saved.orientation,
-        deck: None,
-    };
-    let destination = ctx
-        .db
-        .game_transport()
-        .entry()
-        .find(saved.transport_entry)
-        .and_then(|ship| pose(ctx, &ship, crate::time::now_ms(ctx)))
-        .and_then(|pose| Some((pose.map_id, login_pose(pose, offset(&passenger))?)));
-    character.pending_instance_id = 0;
-    if let Some((map, [x, y, z, o])) = destination {
+    if let Some((passenger, map, [x, y, z, o])) = saved.resolve(ctx, character) {
+        if matches!(passenger, RestoredPassenger::Ship(_)) {
+            character.pending_instance_id = 0;
+        }
         character.map_id = map;
         character.x = x;
         character.y = y;
@@ -903,6 +1020,7 @@ pub(crate) fn restore(
         character.zone_id = crate::terrain::zone_id_at(ctx, map, x, y).unwrap_or(0);
         Some(passenger)
     } else {
+        character.pending_instance_id = 0;
         character.map_id = character.home_map;
         character.x = character.home_x;
         character.y = character.home_y;
@@ -923,7 +1041,10 @@ pub(crate) fn resume(ctx: &ReducerContext, character: &mut crate::character::Cha
             .game_transport_boarding()
             .character_guid()
             .delete(character.guid);
-        reboard(ctx, passenger);
+        match passenger {
+            RestoredPassenger::Ship(row) => reboard(ctx, row),
+            RestoredPassenger::Elevator(row) => row.board(ctx),
+        }
     }
     forget_saved(ctx, character.guid);
 }

@@ -893,7 +893,16 @@ fn world_entry_entity(
     if crate::spell::is_stealthed(ctx, character.guid) {
         entity.unit_bytes_1 |= lyracore_shared::constants::unit_vis_flags::CREEP;
     }
-    if crate::transport::passenger_on_map(ctx, &entity).is_some() {
+    if crate::transport::passenger_on_map(ctx, &entity).is_some()
+        || (entry == WorldEntry::Login
+            && crate::transport::elevator_on_map(
+                ctx,
+                entity.guid,
+                entity.map_id,
+                entity.instance_id,
+            )
+            .is_some())
+    {
         entity.movement_flags |= lyracore_shared::movement_flags::ON_TRANSPORT;
     }
     if entry == WorldEntry::Login {
@@ -952,6 +961,9 @@ pub(crate) fn apply_player_login(
     let replaced = entities.guid().find(character_guid);
     // Persist the previous live entity before replacement so ghost relog cannot lose progression.
     if let Some(stale) = &replaced {
+        if entry == WorldEntry::Login {
+            crate::transport::save_elevator(ctx, stale);
+        }
         persist_entity(ctx, stale, false);
         crate::WorldEntity::delete(ctx, character_guid);
         character = chars.guid().find(character_guid).unwrap_or(character);

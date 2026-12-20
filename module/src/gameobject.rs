@@ -591,6 +591,14 @@ impl GameObject {
             crate::aoi::gameobject_changed(ctx, &object, old.is_none());
         }
         if let Some(old) = old {
+            if !old.despawned
+                && (object.despawned
+                    || old.template_entry != object.template_entry
+                    || old.map_id != object.map_id
+                    || old.instance_id != object.instance_id)
+            {
+                crate::transport::remove_elevator(ctx, object.guid);
+            }
             if old.despawned != object.despawned {
                 script::clear_pending(ctx, object.guid);
                 if object.despawned {
@@ -636,6 +644,9 @@ impl GameObject {
             .go_guid()
             .delete(guid);
         let removed = ctx.db.game_gameobject().guid().delete(guid);
+        if removed {
+            crate::transport::remove_elevator(ctx, guid);
+        }
         crate::go_collider::remove(ctx, guid);
         removed
     }

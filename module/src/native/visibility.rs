@@ -66,6 +66,7 @@ struct Shown {
 /// The CREATE words a viewer can change; freshness is the same for every viewer of one fan-out.
 #[derive(Clone, Copy, PartialEq)]
 struct Variant {
+    aboard: bool,
     freshness: codec::CreateFreshness,
     dynamic_flags: u32,
     npc_flags: u32,
@@ -93,7 +94,7 @@ struct Unit {
     entity: WorldEntity,
     view: codec::EntityView,
     items: Vec<codec::ItemInstanceView>,
-    passenger_movement: Option<Vec<u8>>,
+    passenger_movement: Option<super::transport::PassengerMovement>,
     health: super::health::VisibleHealth,
     flags: super::view::VisiblePlayerFlags,
     pet: Option<super::pet::PetReplay>,
@@ -165,7 +166,7 @@ impl Shown {
                     creator,
                     view,
                     items,
-                    passenger_movement: super::transport::passenger_movement(ctx, &entity),
+                    passenger_movement: super::transport::create_movement(ctx, &entity),
                     health: super::health::VisibleHealth::of(ctx, &entity),
                     flags,
                     pet: super::pet::replay_of(ctx, &entity),
@@ -256,6 +257,10 @@ impl Shown {
         };
         let variant = match &self.subject {
             Subject::Unit(unit) => Variant {
+                aboard: unit
+                    .passenger_movement
+                    .as_ref()
+                    .is_some_and(|m| m.visible_to(ctx, viewer)),
                 freshness: if unit.entity.is_player() {
                     codec::CreateFreshness::Known
                 } else {
@@ -286,6 +291,7 @@ impl Shown {
                 quest_object_entry,
                 ..
             } => Variant {
+                aboard: false,
                 freshness: if *always_known {
                     codec::CreateFreshness::Known
                 } else {
@@ -461,9 +467,10 @@ impl Subject {
                         );
                     }
                 }
-                if let Some(movement) = &unit.passenger_movement {
+                if let Some(movement) = unit.passenger_movement.as_ref().filter(|_| variant.aboard)
+                {
                     message
-                        .set_passenger_movement(movement)
+                        .set_passenger_movement(&movement.bytes)
                         .map_err(|error| error.to_string())?;
                 }
                 message

@@ -97,6 +97,10 @@ impl Scene {
 
     fn enter(&mut self, name: &'static str, race: u8, class: u8, x: i32) -> Vec<NativePacket> {
         let guid = character(&self.shard, name, race, class, x);
+        self.connect(name, guid)
+    }
+
+    fn connect(&mut self, name: &'static str, guid: u64) -> Vec<NativePacket> {
         let mut session = self
             .shard
             .connect_reducers(&["SELECT * FROM game_native_packet"]);
@@ -854,6 +858,63 @@ fn a_spawned_chest_is_new_and_a_spawned_elevator_is_known_to_every_viewer() {
     }
     assert_creates_differ_only_in(&elevator, &NAMES, &BTreeMap::new());
 
+    // A stationary lift at (2,2,0) with a rider at the world origin.
+    for (key, time) in [(1u64, 0u32), (2, 2500)] {
+        scene.shard.insert_row(
+            "game_transport_animation",
+            &[
+                ("key", &key),
+                ("entry", &5_090_423u32),
+                ("time_ms", &time),
+                ("x", &0.0f32),
+                ("y", &0.0f32),
+                ("z", &0.0f32),
+            ],
+        );
+    }
+    let hunter = scene.guid("Hunter");
+    let offset = [-2.0, -2.0, 0.0, 0.5];
+    let board = |time, wire, relative| {
+        let body = lyracore_protocol::codec::passenger_movement_bytes(
+            0,
+            time,
+            [0.0, 0.0, 0.0, 0.5],
+            wire,
+            relative,
+        );
+        json!([lyracore_shared::opcodes::movement::MSG_MOVE_HEARTBEAT, body])
+    };
+    // A forged entry with the right low counter must not attach the rider.
+    scene.step(
+        "native_world_receive",
+        board(1, elevator.wire_guid ^ (1 << 24), offset),
+    );
+    scene.step(
+        "native_world_receive",
+        board(2, elevator.wire_guid, [31.0, 0.0, 0.0, 0.0]),
+    );
+    assert!(scene
+        .shard
+        .query_rows("SELECT character_guid FROM game_elevator_passenger")
+        .is_empty());
+    scene.step("native_world_receive", board(3, elevator.wire_guid, offset));
+    let assert_aboard = |create: Create| {
+        assert_eq!(
+            create.movement["transport_guid"],
+            Field::Guid(elevator.wire_guid)
+        );
+        assert_eq!(
+            create.movement["transport_position"],
+            Field::Object(BTreeMap::from([
+                ("x".into(), Field::Float(-2.0)),
+                ("y".into(), Field::Float(-2.0)),
+                ("z".into(), Field::Float(0.0)),
+            ]))
+        );
+        assert_eq!(create.movement["transport_orientation"], Field::Float(0.5));
+    };
+    assert_aboard(scene.regrant(hunter).create("Witness"));
+
     // The same elevator already exists when a new viewer enters this map.
     // Give the map a linked zone so the login also emits world states.
     scene.shard.insert_row(
@@ -883,6 +944,81 @@ fn a_spawned_chest_is_new_and_a_spawned_elevator_is_known_to_every_viewer() {
     let weather = packets.iter().position(|p| p.opcode == Some(756)).unwrap();
     assert!(lift < player && player < local && player < npc);
     assert!(local < states && npc < states && states < weather);
+    let peer = creates(hunter);
+    assert!(lift < peer);
+    assert_aboard(create_of(&packets[peer], hunter).unwrap());
+    assert!(!create_of(&packets[player], scene.guid("Visitor"))
+        .unwrap()
+        .movement
+        .contains_key("transport_guid"));
+
+    // Exercise both live replacement and logout/load. The last rider's lift
+    // disappears while offline and must not turn into a ship of the same entry.
+    for (name, cold, missing) in [
+        ("Aboard", false, false),
+        ("Returner", true, false),
+        ("Ashore", true, true),
+    ] {
+        let rider = character(&scene.shard, name, 1, 1, 0);
+        scene
+            .shard
+            .assert_call("debug_spawn_player_entity", &[&rider.to_string()]);
+        scene.shard.assert_sql(&format!(
+            "UPDATE game_world_entity SET movement_flags = {} WHERE guid = {rider}",
+            lyracore_shared::movement_flags::ON_TRANSPORT
+        ));
+        scene.shard.insert_row(
+            "game_elevator_passenger",
+            &[
+                ("character_guid", &rider),
+                ("elevator", &elevator.subject),
+                ("x", &offset[0]),
+                ("y", &offset[1]),
+                ("z", &offset[2]),
+                ("orientation", &offset[3]),
+            ],
+        );
+        if cold {
+            scene
+                .shard
+                .assert_call("debug_logout_character", &[&rider.to_string()]);
+            assert_eq!(
+                scene.shard.query_rows(&format!(
+                    "SELECT elevator_guid FROM game_saved_passenger WHERE character_guid = {rider}"
+                ))[0]["elevator_guid"],
+                elevator.subject.to_string()
+            );
+        }
+        if missing {
+            scene.step("operator_delete_gameobject", json!([elevator.subject]));
+        }
+        let login = scene.connect(name, rider);
+        let owner = scene.received(&login, name);
+        let (index, create) = owner
+            .iter()
+            .enumerate()
+            .find_map(|(i, p)| create_of(p, rider).map(|c| (i, c)))
+            .unwrap();
+        if missing {
+            assert!(!create.movement.contains_key("transport_guid"));
+            assert!(scene
+                .shard
+                .query_rows("SELECT character_guid FROM game_elevator_passenger")
+                .is_empty());
+            let ashore = scene.regrant(hunter).create("Witness");
+            assert!(!ashore.movement.contains_key("transport_guid"));
+        } else {
+            assert!(owner[..index]
+                .iter()
+                .any(|p| create_of(p, elevator.wire_guid).is_some()));
+            let verify = owner.iter().find(|p| p.opcode == Some(0x236)).unwrap();
+            assert_eq!(
+                &verify.body[4..],
+                offset.map(f32::to_le_bytes).as_flattened()
+            );
+            assert_aboard(create);
+        }
+    }
 }
 
 #[test]
