@@ -1614,9 +1614,10 @@ fn a_scarlet_cannon_activates_its_own_temporary_ball_on_unlock() {
     let unlocked_at = VIRTUAL_START_MICROS.parse::<u64>().unwrap() + 200_000;
     let rows = stage.shard.query_rows(balls);
     assert_eq!(rows.len(), 1);
+    // GameObject::SetRespawnTime adds one second to time(nullptr), dropping the unlock fraction.
     assert_eq!(
         rows[0]["respawn_at_micros"].parse::<u64>().unwrap(),
-        unlocked_at + 1_000_000
+        (unlocked_at / 1_000_000 + 1) * 1_000_000
     );
     assert_eq!(stage.shard.query_rows(&format!(
         "SELECT id FROM game_aura WHERE target_guid = {} AND spell_id = {PREVENT_FLEEING_SELF}", stage.character
