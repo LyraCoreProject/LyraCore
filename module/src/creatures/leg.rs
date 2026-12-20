@@ -682,18 +682,10 @@ pub(super) fn route_to(
     if options & 0x08 != 0 {
         return Some(path);
     }
-    // MoveSpline computes segment times before WriteLinearPath packs
-    // offsets. Still discard any vertices unsafe for the client.
-    let (&destination, intermediate) = path.split_last()?;
+    // MoveSpline times the original vertices. The packet encoder guards
+    // zero offsets, so a short final stride need not change the clock.
     match movement_path::wire_points(&path) {
-        Some(wire)
-            if wire.len() == path.len()
-                && intermediate
-                    .iter()
-                    .all(|&p| movement_path::distance(destination, p).powi(2) >= 0.5) =>
-        {
-            Some(path)
-        }
+        Some(wire) if wire.len() == path.len() => Some(path),
         Some(wire) => Some(wire),
         None if options & 0x40 != 0 => None,
         None => Some(vec![path[0]]),

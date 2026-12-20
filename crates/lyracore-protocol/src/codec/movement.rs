@@ -496,9 +496,6 @@ pub fn build_creature_path_raw(
         body.extend_from_slice(&value.to_le_bytes());
     }
     for &point in &points[..points.len() - 1] {
-        if movement_path::distance(destination, point).powi(2) < 0.5 {
-            return None;
-        }
         body.extend_from_slice(&movement_path::packed_offset(destination, point)?.to_le_bytes());
     }
     Some((0x00DD, body))
@@ -600,6 +597,26 @@ mod ground_path_tests {
     }
 
     #[test]
+    fn short_ground_segments_keep_their_offset_and_never_send_zero() {
+        let start = Vector3d {
+            x: 1.,
+            y: 1.,
+            z: 0.,
+        };
+        for (point, word) in [
+            ((0.25, 0., 0.), 0x7ff_u32),
+            ((-0.25, 0.5, 0.), 1 | (0x7fe << 11)),
+            ((0.25, 0.5, 0.), 0x7ff | (0x7fe << 11)),
+            ((0., 0., 0.), 1 << 22),
+            ((0., 0., 0.1), 2 << 22),
+        ] {
+            let (_, body) =
+                build_ground_path_raw(1, start, &[point, (0., 0., 0.)], 1000, 1, true).unwrap();
+            assert_eq!(&body[body.len() - 4..], &word.to_le_bytes());
+        }
+    }
+
+    #[test]
     fn ground_path_refuses_unrepresentable_intermediate_points() {
         let start = Vector3d {
             x: 0.0,
@@ -608,7 +625,6 @@ mod ground_path_tests {
         };
         for points in [
             [(300.0, 0.0, 0.0), (0.0, 0.0, 0.0)],
-            [(0.25, 0.0, 0.0), (0.0, 0.0, 0.0)],
             [(f32::NAN, 0.0, 0.0), (0.0, 0.0, 0.0)],
         ] {
             assert!(build_ground_path_raw(1, start, &points, 1000, 1, true).is_none());
