@@ -128,18 +128,8 @@ pub(crate) fn position_on_leg(
     leg: Option<&CreatureSpline>,
     now_micros: u64,
 ) -> Position {
-    let stored = Position::stored(unit);
-    let Some(leg) = moving_leg(unit, leg) else {
-        return stored;
-    };
-    let (at, heading) = crate::creatures::cycle::leg_position(leg, now_micros);
-    if !(at.x.is_finite() && at.y.is_finite() && at.z.is_finite()) {
-        return stored;
-    }
-    Position {
-        x: at.x,
-        y: at.y,
-        z: at.z,
-        orientation: heading.unwrap_or(unit.orientation),
-    }
+    moving_leg(unit, leg).map_or_else(
+        || Position::stored(unit),
+        |leg| crate::creatures::cycle::leg_position(unit, leg, now_micros),
+    )
 }
