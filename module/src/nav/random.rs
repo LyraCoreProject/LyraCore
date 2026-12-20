@@ -17,7 +17,7 @@ pub(crate) fn ground_point(
 ) -> Option<Point> {
     let distance = radius * roll();
 
-    if let Some(mesh) = local_mesh(ctx, map, center, radius) {
+    if let Some(mesh) = local_mesh(ctx, map, center, radius, Slopes::ExcludeSteep) {
         return sample(&mesh, center, radius, distance, &mut roll);
     }
     let (sin, cos) = (roll() * std::f32::consts::TAU).sin_cos();
@@ -39,7 +39,7 @@ pub(crate) fn mapped_wander(
     center: Point,
     radius: f32,
 ) -> Option<Vec<(f32, f32, f32)>> {
-    let mesh = local_mesh(ctx, map, center, radius)?;
+    let mesh = local_mesh(ctx, map, center, radius, Slopes::ExcludeSteep)?;
     let to = if radius < 0.1 {
         center
     } else {
@@ -63,7 +63,39 @@ pub(crate) fn mapped_wander(
     )
 }
 
-fn local_mesh(ctx: &ReducerContext, map: u32, center: Point, radius: f32) -> Option<Mesh> {
+// PathFinder.cpp:656–677 includes ground by default. MoveSplineInit.h:129
+// excludes steep polygons on request, as RandomMovementGenerator does.
+#[derive(Clone, Copy)]
+pub(crate) enum Slopes {
+    ExcludeSteep,
+    AllowSteep,
+}
+
+impl Slopes {
+    fn add_cell(self, mesh: &mut Mesh, data: &[u8]) -> Option<()> {
+        let (ordinary, steep) = lyracore_shared::nav::polygon::cell_sections(data)?;
+        let mut add = |mut bytes: &[u8]| {
+            while !bytes.is_empty() {
+                let p = Polygon::read(&mut bytes)?;
+                mesh.entry(p.id).or_insert(p);
+            }
+            Some(())
+        };
+        add(ordinary)?;
+        if matches!(self, Self::AllowSteep) {
+            add(steep)?;
+        }
+        Some(())
+    }
+}
+
+fn local_mesh(
+    ctx: &ReducerContext,
+    map: u32,
+    center: Point,
+    radius: f32,
+    slopes: Slopes,
+) -> Option<Mesh> {
     if let Some(generation) =
         geometry_generation::active(ctx, GeometryKind::Navigation, map).filter(|_| nav_enabled(ctx))
     {
@@ -97,17 +129,8 @@ fn local_mesh(ctx: &ReducerContext, map: u32, center: Point, radius: f32) -> Opt
             for x in range(center[0]) {
                 let keys = cell_key(map, x, *ys.start())..=cell_key(map, x, *ys.end());
                 for cell in cells.filter((generation, keys)) {
-                    let Some(mut bytes) = cell
-                        .polygons
-                        .as_deref()
-                        .and_then(|data| data.strip_prefix(&[1]))
-                    else {
-                        continue;
-                    };
-
-                    while !bytes.is_empty() {
-                        let p = Polygon::read(&mut bytes)?;
-                        mesh.entry(p.id).or_insert(p);
+                    if let Some(bytes) = cell.polygons.as_deref() {
+                        slopes.add_cell(&mut mesh, bytes)?;
                     }
                 }
             }
@@ -120,17 +143,23 @@ fn local_mesh(ctx: &ReducerContext, map: u32, center: Point, radius: f32) -> Opt
 /// PathInfo::calculate takes a shortcut without a mesh or either endpoint
 /// polygon. Older grid-only imports have no polygon index to consult, so
 /// keep their ordinary grid search whenever navigation data is loaded.
-pub(crate) fn point_path_available(ctx: &ReducerContext, map: u32, from: Point, to: Point) -> bool {
+pub(crate) fn point_path_available(
+    ctx: &ReducerContext,
+    map: u32,
+    from: Point,
+    to: Point,
+    slopes: Slopes,
+) -> bool {
     if !nav_enabled(ctx) {
         return false;
     }
-    let Some(start) = local_mesh(ctx, map, from, 0.0) else {
+    let Some(start) = local_mesh(ctx, map, from, 0.0, slopes) else {
         return geometry_generation::active(ctx, GeometryKind::Navigation, map).is_some()
             || coverage_generation(ctx, map).is_some()
             || ctx.db.game_nav_chunk().iter().any(|row| row.map_id == map);
     };
     nearest(&start, from).is_some()
-        && local_mesh(ctx, map, to, 0.0).is_some_and(|end| nearest(&end, to).is_some())
+        && local_mesh(ctx, map, to, 0.0, slopes).is_some_and(|end| nearest(&end, to).is_some())
 }
 
 /// Map::GetWalkHitPosition casts from the leader's nearest polygon, then checks
@@ -142,7 +171,13 @@ pub(crate) fn walk_hit(
     origin: Point,
     dest: Point,
 ) -> Option<Point> {
-    let mesh = local_mesh(ctx, map, origin, squared(origin, dest).sqrt())?;
+    let mesh = local_mesh(
+        ctx,
+        map,
+        origin,
+        squared(origin, dest).sqrt(),
+        Slopes::ExcludeSteep,
+    )?;
     trace_walk_hit(ctx, map, instance, &mesh, origin, dest)
 }
 
@@ -157,7 +192,13 @@ pub(crate) fn attack_point(
     dest: Point,
     bypass_ground: impl FnOnce() -> bool,
 ) -> Option<Point> {
-    let Some(mesh) = local_mesh(ctx, map, origin, squared(origin, dest).sqrt()) else {
+    let Some(mesh) = local_mesh(
+        ctx,
+        map,
+        origin,
+        squared(origin, dest).sqrt(),
+        Slopes::ExcludeSteep,
+    ) else {
         return Some(dest);
     };
     if bypass_ground() {

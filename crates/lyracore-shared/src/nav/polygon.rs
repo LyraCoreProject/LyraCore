@@ -83,3 +83,41 @@ impl Polygon {
         })
     }
 }
+
+/// Version one contains ordinary polygons only. Version two appends a
+/// separate steep section so rays and random walks can skip it entirely.
+pub fn cell_bytes(ordinary: &[u8], steep: &[u8]) -> Option<Vec<u8>> {
+    let mut bytes = Vec::with_capacity(5 + ordinary.len() + steep.len());
+    if steep.is_empty() {
+        bytes.push(1);
+    } else {
+        bytes.push(2);
+        bytes.extend(u32::try_from(ordinary.len()).ok()?.to_le_bytes());
+    }
+    bytes.extend_from_slice(ordinary);
+    bytes.extend_from_slice(steep);
+    Some(bytes)
+}
+
+pub fn cell_sections(bytes: &[u8]) -> Option<(&[u8], &[u8])> {
+    match bytes.split_first()? {
+        (1, body) => Some((body, &[])),
+        (2, body) => {
+            let (size, body) = body.split_at_checked(4)?;
+            body.split_at_checked(u32::from_le_bytes(size.try_into().ok()?) as usize)
+        }
+        _ => None,
+    }
+}
+
+#[test]
+fn legacy_cells_and_steep_sections_are_unambiguous() {
+    assert_eq!(cell_bytes(&[7], &[]).unwrap(), [1, 7]);
+    assert_eq!(cell_sections(&[1, 7]).unwrap(), (&[7][..], &[][..]));
+    for ordinary in [&[][..], &[7, 8][..]] {
+        let cell = cell_bytes(ordinary, &[9]).unwrap();
+        assert_eq!(cell_sections(&cell).unwrap(), (ordinary, &[9][..]));
+    }
+    assert!(cell_sections(&[2, 4, 0, 0]).is_none());
+    assert!(cell_sections(&[2, 4, 0, 0, 0, 9]).is_none());
+}

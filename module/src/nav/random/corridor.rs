@@ -33,12 +33,13 @@ pub(in crate::nav) fn corners(
     map: u32,
     from: Point,
     to: Point,
+    slopes: super::Slopes,
 ) -> Option<Corridor> {
     let radius = squared(from, to).sqrt() * 0.5;
     if radius > lyracore_shared::movement_path::MAX_DISTANCE * 0.5 {
         return None;
     }
-    let mesh = local_mesh(ctx, map, lerp(from, to, 0.5), radius + 8.0)?;
+    let mesh = local_mesh(ctx, map, lerp(from, to, 0.5), radius + 8.0, slopes)?;
     search(&mesh, from, to, 512)
 }
 
@@ -277,6 +278,29 @@ fn next_corner(apex: Point, path: &[Portal]) -> Option<(Point, usize)> {
 mod tests {
     use super::super::tests::square;
     use super::*;
+
+    #[test]
+    fn only_paths_allowing_steep_ground_can_cross_a_steep_connector() {
+        use super::super::Slopes;
+        let mut start = square(1, 0., 2.);
+        let mut bridge = square(2, 2., 2.);
+        let end = square(3, 4., 2.);
+        start.neighbours[1] = 2;
+        bridge.neighbours[1] = 3;
+        let mut ordinary = Vec::new();
+        let mut steep = Vec::new();
+        start.append(&mut ordinary);
+        end.append(&mut ordinary);
+        bridge.append(&mut steep);
+        let bytes = lyracore_shared::nav::polygon::cell_bytes(&ordinary, &steep).unwrap();
+        let route = |slopes: Slopes| {
+            let mut mesh = Mesh::new();
+            slopes.add_cell(&mut mesh, &bytes).unwrap();
+            search(&mesh, [1., 0., 2.], [5., 0., 2.], 3).unwrap()
+        };
+        assert_eq!(route(Slopes::AllowSteep).status, RouteStatus::Complete);
+        assert_eq!(route(Slopes::ExcludeSteep).status, RouteStatus::Partial);
+    }
 
     #[test]
     fn point_path_turns_at_the_inner_corner_and_skips_open_portals() {
