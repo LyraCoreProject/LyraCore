@@ -655,6 +655,10 @@ fn arrival_fixture(name: &str) -> (Standalone, String) {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn arrival_aggro_turns_a_stationary_creature_only_on_its_movement_update() {
     let (shard, wolf) = arrival_fixture("arrival-facing");
+    script(
+        &shard,
+        "900001,select-attacking:0:30,100,4294967295,once,all,ordinary,any-posture,phase:1",
+    );
     let player = shard
         .query_rows("SELECT x, y, z FROM game_world_entity WHERE guid = 1")
         .remove(0);
@@ -686,7 +690,27 @@ fn arrival_aggro_turns_a_stationary_creature_only_on_its_movement_update() {
         "1"
     );
     assert_eq!(facing(), 0.0);
+    // Before either unit deals damage, EventAI must be able to select the
+    // noticed player without granting that player loot rights.
+    let threat = shard.query_rows(&format!(
+        "SELECT source_guid, threat, current_victim FROM game_threat WHERE creature_guid = {wolf}"
+    ));
+    assert_eq!(threat.len(), 1);
+    assert_eq!(threat[0]["source_guid"], "1");
+    assert_eq!(threat[0]["threat"], "0");
+    assert_eq!(threat[0]["current_victim"], "true");
+    assert!(shard
+        .query_rows(&format!(
+            "SELECT character_guid FROM game_creature_quest_tap WHERE creature_guid = {wolf}"
+        ))
+        .is_empty());
     shard.assert_call("debug_advance_roll_batch", &["20"]);
+    assert_eq!(
+        shard.query_rows(&format!(
+            "SELECT phase FROM game_creature_ai_state WHERE creature_guid = {wolf}"
+        ))[0]["phase"],
+        "1"
+    );
     assert!((facing().abs() - std::f32::consts::PI).abs() < 0.001);
 
     // The same target crosses behind the wolf while its hand becomes ready.

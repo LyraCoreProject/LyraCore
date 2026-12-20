@@ -293,7 +293,7 @@ fn credit_allowed_threat(ctx: &ReducerContext, creature_guid: u64, source_guid: 
     row.gain_parts(amount);
     if row.id == 0 {
         threats.insert(row);
-    } else {
+    } else if amount != 0 {
         threats.id().update(row);
     }
     if amount >= 0 {
