@@ -1166,6 +1166,17 @@ impl MeleeAttack {
                 super::swing_clock::park(ctx, old);
             }
             if old.target_guid != row.target_guid {
+                if row.target_guid != 0
+                    && row.ranged_spell_id == 0
+                    && lyracore_shared::guid::is_unit(row.attacker_guid)
+                {
+                    // A scripted AttackStart can supply a new row, whereas
+                    // threat rotation and pet commands edit the previous row.
+                    row.stamp_swing(old.swing_stamp());
+                    if let Some(unit) = crate::pass::unit(ctx, row.attacker_guid) {
+                        super::swing_clock::restart_creature_offhand(ctx, &mut row, &unit);
+                    }
+                }
                 row.unreachable_since_ms = 0;
                 row.chase_failed = false;
                 row.chase_sample = None;
