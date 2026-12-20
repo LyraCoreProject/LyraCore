@@ -65,6 +65,12 @@ tests = [
     { path = "module/src/loot/rolls.rs", function = "group_loot_decision_matches_the_threshold_split_matrix", rung = "unit" },
 ]
 
+[[known_gaps]]
+description = "L01 A character with NO_PLAY_TIME can submit a normal group loot vote. The reference warns the voter and forces a pass."
+path = "module/src/loot/rolls.rs"
+symbol = "cast_vote_on"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/GroupHandler.cpp#L374-L395"
+
 [vmangos]
 commit = "d9173eca3ea08dd985c52dabbcc826898d1d0b77"
 path = "src/game/Handlers/LootHandler.cpp"

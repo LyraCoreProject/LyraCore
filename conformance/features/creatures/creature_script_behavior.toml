@@ -718,6 +718,12 @@ tests = [
   { path = "importer/src/eventai_vmangos_scripts.rs", function = "fizzule_and_calvin_restore_faction_at_home_or_by_explicit_reset", rung = "unit" },
 ]
 
+[[known_gaps]]
+description = "C03 Creature emotes use a fixed state list and treat other nonzero IDs as events. The reference rejects unknown IDs and reads the state type from Emotes.dbc. Shipped impact is unknown."
+path = "module/src/creatures/rest.rs"
+symbol = "play_emote"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Unit.cpp#L1860-L1872"
+
 [vmangos]
 commit = "464179081673cfd240f7ffe7f0daf96bca0b5a70"
 path = "src/game/AI/CreatureAI.cpp"

@@ -8,7 +8,6 @@ dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["channel_membership"]
 deliberate_deviations = []
-known_gaps = []
 prerequisites = []
 tests = [
     { path = "module/tests/conformance/chat_emotes.rs", function = "default_staff_channels_refuse_players_and_do_not_announce_joins", rung = "durable_module" },
@@ -24,6 +23,12 @@ tests = [
     { path = "module/src/native/channel.rs", function = "offline_invite_reports_the_normalized_player_name", rung = "unit" },
     { path = "module/src/native/channel.rs", function = "invite_names_follow_the_internal_length_and_case_rules", rung = "unit" },
 ]
+
+[[known_gaps]]
+description = "C01 Built-in channels use fixed English case-insensitive prefixes or exact names. The reference searches for localized case-sensitive substrings. My General - x is one differing classification."
+path = "crates/lyracore-shared/src/channel.rs"
+symbol = "classify"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Database/DBCStores.cpp#L531-L552"
 
 [vmangos]
 commit = "d9173eca3ea08dd985c52dabbcc826898d1d0b77"
