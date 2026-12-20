@@ -488,6 +488,57 @@ fn a_multi_item_turn_in_does_not_publish_intermediate_delivery_counts() {
         .filter_map(|fields| fields.get(&PLAYER_QUEST_LOG_1_2).copied())
         .collect();
     assert_eq!(counts, [0], "only the completion flag should clear");
+
+    // Pay two from a stack of three and receive two back into that stack.
+    // The other delivery must see the debit before the reward is announced.
+    for (quest, required) in [(QUEST, CHOICE_COUNT), (UNRELATED_QUEST, 3)] {
+        shard.insert_row(
+            "game_quest_objective",
+            &[
+                ("id", &u64::from(quest)),
+                ("quest_entry", &quest),
+                ("obj_index", &0),
+                ("kind", &1),
+                ("target_entry", &FIXTURE_REINS),
+                ("required_count", &required),
+            ],
+        );
+        grant_quest(&shard, guid, quest);
+    }
+    let retained = grant(&shard, guid, FIXTURE_REINS, 3, 24);
+    let replies = quest_request(
+        &mut connection,
+        CMSG_QUESTGIVER_CHOOSE_REWARD,
+        giver,
+        QUEST,
+        Some(1),
+    );
+    let progress: Vec<_> = replies
+        .iter()
+        .filter(|(op, _)| *op == 0x19a)
+        .map(|(_, body)| (word(body, 0), word(body, 4)))
+        .collect();
+    assert_eq!(progress, [(FIXTURE_REINS, CHOICE_COUNT)]);
+    let destroyed: Vec<_> = replies
+        .iter()
+        .filter(|(op, _)| *op == 0xaa)
+        .map(|(_, body)| u64::from_le_bytes(body[..8].try_into().unwrap()))
+        .collect();
+    assert_eq!(destroyed.len(), 1, "only the temporary merge GUID");
+    assert_ne!(destroyed[0], retained);
+    assert_eq!(pushed_items(&replies), [FIXTURE_REINS]);
+    assert_eq!(
+        shard.query_rows(&format!(
+            "SELECT stack_count FROM game_item_instance WHERE guid = {retained}"
+        ))[0]["stack_count"],
+        "3"
+    );
+    assert_eq!(
+        shard.query_rows(&format!(
+            "SELECT counts FROM game_character_quest WHERE quest_entry = {UNRELATED_QUEST}"
+        ))[0]["counts"],
+        "3"
+    );
 }
 
 #[test]
