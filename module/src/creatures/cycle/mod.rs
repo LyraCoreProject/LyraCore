@@ -750,7 +750,16 @@ pub(crate) trait PursuitSink {
     fn remember_chase(&mut self, c: &Pursuit, sample: Option<crate::combat::engage::ChaseSample>);
     /// Other stationary creatures attacking this victim, and the total number of attackers.
     fn spread_peers(&self, c: &Pursuit) -> (Vec<(u64, Point)>, usize);
+    fn spread_count(&self, c: &Pursuit) -> usize {
+        self.spread_peers(c).1
+    }
     fn note_spread(&mut self, c: &Pursuit);
+    fn help_callers(&self, scope: &TickScope) -> Vec<(u64, u64, Point)> {
+        self.pursuits(scope)
+            .into_iter()
+            .map(|c| (c.guid, c.victim, c.at))
+            .collect()
+    }
     fn pursuits(&self, scope: &TickScope) -> Vec<Pursuit>;
     fn start_running(&mut self, guid: u64);
     fn authored_ranged_posture(&self, guid: u64) -> Option<(f32, f32)>;
@@ -2116,12 +2125,12 @@ fn call_for_help<W: PursuitSink + IdleSink + EngageSink>(w: &mut W, tick: &TickC
         return 0;
     }
     let mut calls = 0;
-    for c in w.pursuits(&tick.scope) {
-        let away = w.respawn_point(c.guid).is_some_and(|home| {
-            dist_sq(c.at, home) > (CALL_FOR_HELP_FROM_RESPAWN_YD + w.sensor_radius(c.guid)).powi(2)
+    for (guid, victim, at) in w.help_callers(&tick.scope) {
+        let away = w.respawn_point(guid).is_some_and(|home| {
+            dist_sq(at, home) > (CALL_FOR_HELP_FROM_RESPAWN_YD + w.sensor_radius(guid)).powi(2)
         });
         if away {
-            w.call_for_help(c.guid, c.victim);
+            w.call_for_help(guid, victim);
             calls += 1;
         }
     }
@@ -2348,7 +2357,7 @@ fn chase_result<W: PursuitSink + MotionSink + IdleSink + EngageSink>(
     let others = if victim_moving && c.victim_is_character {
         0
     } else {
-        w.spread_peers(c).1.saturating_sub(1)
+        w.spread_count(c).saturating_sub(1)
     };
     let turn = if others == 0 {
         0.0
