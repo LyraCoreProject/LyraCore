@@ -203,6 +203,9 @@ fn a_placed_dummy_keeps_its_passive_and_expires_as_a_guardian_corpse() {
     let mut shard = Standalone::start("target-dummy");
     shard.publish_module();
     shard.assert_call("claim_operator", &[]);
+    // The seeded wolf is only sqrt(8² + 5²) yards from the placement.
+    // Inspect the cast before the first movement, combat or periodic tick.
+    shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
     shard.assert_call("debug_spawn_player_entity", &["1"]);
     let player = shard
         .query_rows("SELECT x, y, z, faction_template FROM game_world_entity WHERE guid = 1")
@@ -289,12 +292,12 @@ fn a_placed_dummy_keeps_its_passive_and_expires_as_a_guardian_corpse() {
             .len(),
         1
     );
-    assert!(poll_until(Duration::from_secs(18), || {
-        shard
-            .query_rows(&format!(
-                "SELECT dead FROM game_world_entity WHERE guid = {guid}"
-            ))
-            .first()
-            .is_some_and(|row| row["dead"] == "true")
-    }));
+    // TimedDeath expires strictly after 15 s, even if combat has started.
+    shard.assert_call("debug_advance_roll_batch", &["320"]);
+    let corpse = shard.query_rows(&format!(
+        "SELECT dead, health FROM game_world_entity WHERE guid = {guid}"
+    ));
+    assert_eq!(corpse.len(), 1, "the guardian leaves a corpse");
+    assert_eq!(corpse[0]["dead"], "true");
+    assert_eq!(corpse[0]["health"], "0");
 }
