@@ -1465,6 +1465,15 @@ fn a_goober_casts_only_after_its_quest_gate_passes() {
     stage.shard.assert_sql(&format!(
         "UPDATE game_gameobject_template SET type_id = 10 WHERE entry = {COIN_CHEST}"
     ));
+    // GameObject::Use only gates a goober when its quest template exists.
+    stage.shard.insert_row(
+        "game_quest_template",
+        &[
+            ("entry", &7046),
+            ("quest_level", &1),
+            ("title", &"Goober quest"),
+        ],
+    );
     stage.shard.insert_row(
         "game_gameobject_script_start",
         &[
