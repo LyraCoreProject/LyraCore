@@ -2075,16 +2075,19 @@ fn interrupt_cast_with_outcome(
     let pending = ctx.db.game_pending_cast();
     let hits: Vec<_> = pending.by_caster().filter(&caster_guid).collect();
     let interrupted = !hits.is_empty();
-    // Clear the cancelled cast's GCD before hooks can start another cast.
-    for cast in &hits {
-        let Some(spell) = ctx.db.game_spell().spell_id().find(cast.spell_id) else {
-            continue;
-        };
-        if spell.gcd_ms > 0 && spell.cast_flags & CAST_FLAG_CHANNELED == 0 {
-            ctx.db
-                .game_global_cooldown()
-                .by_caster_category()
-                .delete((caster_guid, spell.gcd_category));
+    // Spell::cancel resets the preparing cast's GCD before hooks run. A slow
+    // or pushed-back cast can outlive its deadline and share the category
+    // with a newer cast. Only the exact scheduled owner can release it.
+    if interrupted {
+        let globals = ctx.db.game_global_cooldown();
+        for row in globals.by_caster_category().filter(&caster_guid) {
+            if row.pending_cast_id != 0
+                && hits
+                    .iter()
+                    .any(|cast| cast.scheduled_id == row.pending_cast_id)
+            {
+                globals.id().delete(row.id);
+            }
         }
     }
     for cast in hits {

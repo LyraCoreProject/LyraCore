@@ -1788,10 +1788,13 @@ pub struct GlobalCooldown {
     /// Only a preparing NPC or pet strike may cancel this deadline.
     #[default(0u32)]
     pub queued_melee_spell: u32,
+    /// Shard-local preparation that started this deadline. Zero has no owner.
+    #[default(0u64)]
+    pub pending_cast_id: u64,
 }
 
 // Keep the original four-field BSATN shape for in-flight character ports.
-// The melee slot belongs to nonplayers and never travels with a character.
+// Neither queued strikes nor local scheduled cast IDs travel with a character.
 #[derive(spacetimedb::SpacetimeType)]
 pub(crate) struct TransferredGlobalCooldown {
     pub id: u64,
@@ -1821,6 +1824,7 @@ crate::character_owned!(transfer, fn sweep_transfer_game_global_cooldown(ctx, ch
                 category: row.category,
                 ready_at: row.ready_at,
                 queued_melee_spell: 0,
+                pending_cast_id: 0,
             });
         },
     );

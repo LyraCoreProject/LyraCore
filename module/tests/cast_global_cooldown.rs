@@ -95,6 +95,7 @@ fn an_instant_cast_still_starts_a_global_cooldown() {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn cancelling_a_timed_cast_releases_its_global_cooldown() {
     let shard = fixture("cancelled-cast-global-cooldown", 60000, 60000, 0);
+    shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
     cast_fireball(&shard);
     assert_global_cooldown_refusal(&shard);
     shard.assert_call("gw_cancel_cast", &[ACTOR]);
@@ -104,7 +105,34 @@ fn cancelling_a_timed_cast_releases_its_global_cooldown() {
     assert!(shard
         .query_rows("SELECT * FROM game_global_cooldown")
         .is_empty());
+    // Let the second Fireball outlive its GCD. Park its scheduled row
+    // while installing a newer instant cooldown in the same category.
+    stage_frost_armor(&shard, 60000, 133);
+    shard.assert_sql("UPDATE game_spell SET gcd_ms = 500 WHERE spell_id = 133");
     cast_fireball(&shard);
+    let pending =
+        shard.query_rows("SELECT scheduled_id FROM game_pending_cast WHERE caster_guid = 1");
+    let first = global_cooldown(&shard);
+    assert_ne!(first["pending_cast_id"], "0");
+    assert_eq!(first["pending_cast_id"], pending[0]["scheduled_id"]);
+    shard.assert_call("debug_advance_roll_batch", &["20"]);
+    shard.assert_call("debug_reassign_pending_casts", &["1", &WOLF.to_string()]);
+    cast_frost_armor(&shard);
+    shard.assert_call("debug_reassign_pending_casts", &[&WOLF.to_string(), "1"]);
+    let newer = global_cooldown(&shard);
+    assert_eq!(newer["id"], first["id"]);
+    assert_eq!(newer["pending_cast_id"], "0");
+    assert!(timestamp(&newer, "ready_at") > timestamp(&first, "ready_at"));
+    assert_eq!(
+        shard.query_rows("SELECT scheduled_id FROM game_pending_cast WHERE caster_guid = 1"),
+        pending
+    );
+    shard.assert_call("gw_cancel_cast", &[ACTOR]);
+    assert!(shard
+        .query_rows("SELECT scheduled_id FROM game_pending_cast WHERE caster_guid = 1")
+        .is_empty());
+    assert_eq!(global_cooldown(&shard), newer);
+    assert_global_cooldown_refusal(&shard);
 }
 
 #[test]
