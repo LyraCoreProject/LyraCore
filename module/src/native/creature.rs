@@ -12,6 +12,24 @@ use crate::{
     CreatureSpline,
 };
 
+// MoveSplineInit::Launch initializes the spline without relocating the unit.
+// Unit::UpdateSplineMovement applies the tangent after time advances. Keep
+// CREATE on the stored heading while its spline still reports zero elapsed.
+pub(super) fn create_pose(
+    unit: &crate::WorldEntity,
+    leg: Option<&CreatureSpline>,
+    now: u64,
+) -> crate::world::Position {
+    let mut at = crate::world::position_on_leg(unit, leg, now);
+    if !unit.is_player()
+        && crate::world::moving_leg(unit, leg)
+            .is_some_and(|row| now.saturating_sub(row.start_micros) < 1000)
+    {
+        at.orientation = unit.orientation;
+    }
+    at
+}
+
 // SplineBase uses the Catmull-Rom control array even for a linear path.
 // Preserve the original time base and all vertices, including passed corners.
 pub(super) fn create_spline(row: &CreatureSpline, now: u64) -> Option<codec::CreateSpline> {
@@ -492,6 +510,20 @@ mod tests {
         assert_eq!((spline.time_passed_ms, spline.duration_ms), (3500, 7000));
         assert_eq!(spline.nodes.len(), 5);
         assert_eq!((spline.nodes[2].x, spline.nodes[2].y), (3., 0.));
+    }
+
+    #[test]
+    fn a_new_walk_keeps_the_stored_heading_until_the_first_elapsed_millisecond() {
+        let mut row = curved_leg();
+        row.run = false;
+        let mut unit = crate::helpers::tests::entity(row.guid, 0, 0, 0, 0);
+        unit.type_mask = lyracore_shared::constants::type_mask::UNIT;
+        unit.orientation = -2.5;
+        let heading =
+            |elapsed| create_pose(&unit, Some(&row), row.start_micros + elapsed).orientation;
+        assert_eq!(heading(0), unit.orientation);
+        assert_eq!(heading(999), unit.orientation);
+        assert_eq!(heading(1000), 0.);
     }
 
     #[test]

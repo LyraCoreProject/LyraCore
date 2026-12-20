@@ -163,7 +163,7 @@ pub(super) fn entity(ctx: &ReducerContext, e: &WorldEntity) -> codec::EntityView
     use crate::game_creature_spline;
     let now = crate::time::now_micros(ctx);
     let leg = ctx.db.game_creature_spline().guid().find(e.guid);
-    let at = crate::world::position_on_leg(e, leg.as_ref(), now);
+    let at = super::creature::create_pose(e, leg.as_ref(), now);
     let mut movement_flags = e.movement_flags;
     let spline = leg
         .filter(|row| crate::world::leg_in_flight(e, Some(row), now))
