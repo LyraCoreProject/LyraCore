@@ -92,7 +92,31 @@ fn unpacked_point(destination: Point, packed: u32) -> Point {
     (destination.0 - x, destination.1 - y, destination.2 - z)
 }
 
-// Normalize before collision checks so authoritative movement matches the encoded path.
+/// Position decoded by the client from one raw spline vertex.
+pub fn decoded_point(destination: Point, point: Point) -> Option<Point> {
+    Some(unpacked_point(
+        destination,
+        packed_offset(destination, point)?,
+    ))
+}
+
+/// A normalized point will be encoded again. Subtraction at a nonzero
+/// origin can round a quarter-yard offset just inside the zero guard.
+/// Resolve that bias before clearance checks, or reject an unstable point.
+pub fn wire_point(destination: Point, point: Point) -> Option<Point> {
+    let mut decoded = decoded_point(destination, point)?;
+    // A negative quarter can cross zero, then a positive quarter
+    // can round inward once more. A half-yard offset is outside the guard.
+    for _ in 0..3 {
+        let again = decoded_point(destination, decoded)?;
+        if again == decoded {
+            return Some(decoded);
+        }
+        decoded = again;
+    }
+    None
+}
+
 pub fn wire_points(points: &[Point]) -> Option<Vec<Point>> {
     let &destination = points.last()?;
     if points.len() > MAX_POINTS
@@ -104,7 +128,7 @@ pub fn wire_points(points: &[Point]) -> Option<Vec<Point>> {
     }
     let mut result = Vec::with_capacity(points.len());
     for &point in &points[..points.len() - 1] {
-        let point = unpacked_point(destination, packed_offset(destination, point)?);
+        let point = wire_point(destination, point)?;
         if result.last() != Some(&point) {
             result.push(point);
         }
@@ -222,6 +246,17 @@ mod tests {
             assert_eq!(wire_points(&wire).unwrap(), wire);
             assert_ne!(packed_offset(end, point).unwrap(), 0);
         }
+    }
+
+    #[test]
+    fn quarter_yard_roundoff_is_resolved_before_repacking() {
+        let end = (0.001, 0., 0.);
+        let raw = (0.301, 0., 0.);
+        assert_eq!(packed_offset(end, raw), Some(0x7ff));
+        let wire = wire_points(&[raw, end]).unwrap();
+        assert_eq!(wire[0].2, -0.25);
+        assert_eq!(wire_points(&wire).unwrap(), wire);
+        assert_eq!(decoded_point(end, wire[0]), Some(wire[0]));
     }
 
     #[test]
