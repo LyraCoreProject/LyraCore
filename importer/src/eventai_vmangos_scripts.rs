@@ -889,19 +889,6 @@ fn compile_with_roles(
                 .push(format!("{},{pair},{guard}", header(order * 2)));
             script.scheduled += usize::from(offset != 0);
         }
-        // QuestExplored accepts the player on either side. Keep the authored pair for
-        // the guard, then use the non-player as the distance origin for native credit.
-        let (actor, target, pair) = if command.kind == 7
-            && matches!(
-                (actor.kind(), target.kind()),
-                (Kind::Character | Kind::Unit, Kind::Creature)
-                    | (Kind::Character, Kind::GameObject)
-            ) {
-            let credit = format!("{}>{}", target.acts(), actor.acts());
-            (target, actor, credit)
-        } else {
-            (actor, target, pair)
-        };
         let compiling = Compiling {
             source,
             imported,
@@ -1109,7 +1096,6 @@ impl Compiling<'_> {
             5 => source.interrupt_casts(c),
             6 => c.teleport(),
             7 if d <= 1 && e == 0 && source.quests.contains(&a) => {
-                self.unit_target()?;
                 script.quests.insert(a);
                 Ok(format!("creature-control:script-quest-event:{a}:{b}:{d}"))
             }
@@ -1343,14 +1329,15 @@ impl Compiling<'_> {
             26 if self.actor.kind() == Kind::Any => {}
             0 if self.actor.kind().is_unit() => {}
             0 | 2 | 4 | 15 if self.actor.kind() == Kind::GameObject => {}
-            7 if self.actor.kind() == Kind::GameObject && self.target.kind() == Kind::Character => {
-            }
+            // QuestExplored and KillCredit resolve the player at execution. An
+            // object greeting and an option can share a script with opposite roles.
+            7 | 8 => {}
             // ScriptCommand_SummonCreature accepts any WorldObject.
             10 => {}
             // A creature or a Character can interrupt spells, grant credit, turn or stop combat.
-            1 | 5 | 6 | 8 | 14 | 15 | 35 | 57 | 58 | 73 | 74 | 77 | 90
+            1 | 5 | 6 | 14 | 15 | 35 | 57 | 58 | 73 | 74 | 77 | 90
                 if self.actor.kind().is_unit() => {}
-            5 | 6 | 8 | 35 | 73 | 74 => return Err(self.refused("source-kind")),
+            5 | 6 | 35 | 73 | 74 => return Err(self.refused("source-kind")),
             _ => self.creature_acts()?,
         }
         Ok(instruction)
@@ -2986,7 +2973,7 @@ mod tests {
         credit.condition = 42;
         assert_eq!(
             compiled_for(&source, ScriptTable::CreatureMovement, credit).unwrap(),
-            "map-event-target:434>source,skip-unless:42~source>map-event-target:434,creature-control:script-quest-event:434:80:1"
+            "map-event-target:434>source,skip-unless:42~map-event-target:434>source,creature-control:script-quest-event:434:80:1"
         );
     }
 
@@ -4614,7 +4601,7 @@ mod tests {
             assert_eq!(script.quests, BTreeSet::from([quest]));
             assert_eq!(
                 script.steps[1],
-                format!("0,0,1,selected>source,creature-control:script-quest-event:{quest}:{distance}:0")
+                format!("0,0,1,source>optional-selected,creature-control:script-quest-event:{quest}:{distance}:0")
             );
             if distance == 0 {
                 assert_eq!(
@@ -4634,7 +4621,7 @@ mod tests {
     }
 
     #[test]
-    fn object_option_checks_the_players_condition_before_reversing_quest_credit() {
+    fn object_option_checks_the_same_pair_for_the_condition_and_quest_credit() {
         let mut source = source();
         source.world.gossip.object_options.insert(5);
         source.evaluable.insert(985);
@@ -4642,7 +4629,7 @@ mod tests {
         command.condition = 985;
         assert_eq!(
             compiled_for(&source, ScriptTable::Gossip, command).unwrap(),
-            "source>optional-selected,skip-unless:985~selected>source,creature-control:script-quest-event:41:50:0"
+            "source>optional-selected,skip-unless:985~source>optional-selected,creature-control:script-quest-event:41:50:0"
         );
     }
 
@@ -4679,9 +4666,12 @@ mod tests {
         let credit = step(8, [15664, 0, 0, 0]);
         source.world.gossip.object_options.insert(5);
         assert!(compiled_for(&source, ScriptTable::Gossip, credit.clone()).is_ok());
-        // The same script cannot grant kill credit from a GameObject greeting.
         source.world.gossip.object_greetings.insert(5);
-        assert!(compiled_for(&source, ScriptTable::Gossip, credit).is_err());
+        assert!(compiled_for(&source, ScriptTable::Gossip, credit).is_ok());
+        assert_eq!(
+            compiled_for(&source, ScriptTable::Gossip, step(7, [41, 20, 1, 0])).unwrap(),
+            "source>optional-selected,creature-control:script-quest-event:41:20:1"
+        );
         assert!(compiled_for(&source, ScriptTable::Gossip, step(54, [1, 2, 0, 0])).is_ok());
     }
 
