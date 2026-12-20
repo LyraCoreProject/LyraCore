@@ -87,6 +87,33 @@ fn damage_adds_threat_but_only_nonpassive_creatures_retaliate() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn scheduled_retaliation_turns_an_away_facing_defender_and_swings() {
+    let shard = stage("retaliation-turn");
+    // Spawn two yards ahead, facing away. Leave both movement and melee
+    // scheduled, unlike the frozen movement fixtures in swing_clock.
+    shard.assert_sql("UPDATE game_world_entity SET orientation = 0 WHERE guid = 1");
+    let wolf = creature(&shard, 1);
+    shard.assert_call(
+        "debug_stage_virtual_spell_impact",
+        &["1", &wolf, "10", "50000"],
+    );
+    shard.assert_call("debug_advance_roll_batch", &["30"]);
+    let position = shard.query_rows(&format!(
+        "SELECT orientation FROM game_world_entity WHERE guid = {wolf}"
+    ));
+    assert!(
+        (number::<f32>(&position[0], "orientation").abs() - std::f32::consts::PI).abs() < 0.001
+    );
+    let attack = shard.query_rows(&format!(
+        "SELECT target_guid, swing_interval_ms FROM game_melee_attack WHERE attacker_guid = {wolf}"
+    ));
+    assert_eq!(attack[0]["target_guid"], "1");
+    // A blocked hand stamps only a retry (at most one 400 ms batch).
+    assert_eq!(attack[0]["swing_interval_ms"], "2000");
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn passive_threat_keeps_both_units_in_combat_without_regeneration() {
     let shard = stage("passive-combat-threat");
     let target = creature(&shard, 0);
@@ -597,10 +624,11 @@ fn arrival_aggro_turns_a_stationary_creature_only_on_its_movement_update() {
     shard.assert_call("debug_advance_roll_batch", &["2"]);
     assert!(facing().abs() < 0.001);
     let attack = shard.query_rows(&format!(
-        "SELECT last_swing_ms, swing_error FROM game_melee_attack WHERE attacker_guid = {wolf}"
+        "SELECT last_swing_ms, swing_error, swing_interval_ms FROM game_melee_attack WHERE attacker_guid = {wolf}"
     ));
     assert_ne!(attack[0]["last_swing_ms"], "0");
     assert_eq!(attack[0]["swing_error"], "0");
+    assert_eq!(attack[0]["swing_interval_ms"], "2000");
 }
 
 #[test]
