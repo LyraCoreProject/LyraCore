@@ -154,7 +154,7 @@ pub struct CountedChestLoot {
 
 crate::outside_table_catalog!(game_counted_chest_loot);
 
-pub(crate) fn count_chest_conditions(ctx: &ReducerContext, source: u64, viewer: u64) {
+fn count_chest_conditions(ctx: &ReducerContext, source: u64, viewer: u64) {
     for row in ctx.db.game_corpse_loot().by_corpse().filter(source) {
         if !row.quest_only
             && row.condition_id != 0
@@ -529,14 +529,88 @@ impl CorpseLoot {
     }
 }
 
-// Chests have no fixed looters at roll time. FillQuestLoot runs for each new opener.
-pub(crate) fn fill_chest_quest_slots(ctx: &ReducerContext, source: u64, viewer: u64) {
+// Loot::FillFFALoot shares the roll, not the right to take it. Keep at most
+// MAX_LOOT_ITEMS originals outside the claim table. Only assigned copies can
+// appear in a window, be taken, or count against chest depletion.
+#[table(accessor = game_chest_personal_drops)]
+pub struct ChestPersonalDrops {
+    #[primary_key]
+    pub source: u64,
+    pub drops: Vec<CorpseLoot>,
+}
+
+// Loot::FillNotNormalLootFor retries a list only if it has never been
+// populated. The opener ID belongs to one roll. Exhausting a populated list
+// must not turn it back into a pending one, even after a disconnect.
+#[table(accessor = game_chest_pending_lists)]
+pub struct ChestPendingLists {
+    #[primary_key]
+    pub opener_id: u64,
+    pub quest: bool,
+    pub personal: bool,
+}
+
+crate::outside_table_catalog!(game_chest_personal_drops, game_chest_pending_lists);
+
+fn personal_list_pending(ctx: &ReducerContext, source: u64, viewer: u64) -> bool {
+    let Some(roll) = ctx.db.game_chest_personal_drops().source().find(source) else {
+        return false;
+    };
+    let mut assigned = false;
+    for mut row in roll.drops {
+        row.reserved_for = viewer;
+        if row.takeable_by(ctx, viewer) {
+            ctx.db.game_corpse_loot().insert(row);
+            assigned = true;
+        }
+    }
+    !assigned
+}
+
+pub(crate) fn fill_chest_lists(
+    ctx: &ReducerContext,
+    source: u64,
+    viewer: u64,
+    opener_id: u64,
+    first: bool,
+) {
+    count_chest_conditions(ctx, source, viewer);
+    let pending = ctx.db.game_chest_pending_lists();
+    let (quest, personal) = if first {
+        (true, true)
+    } else if let Some(previous) = pending.opener_id().find(opener_id) {
+        (previous.quest, previous.personal)
+    } else {
+        // Includes pre-publish openers with unknown claim history.
+        return;
+    };
+    let next = ChestPendingLists {
+        opener_id,
+        quest: quest && fill_chest_quest_slots(ctx, source, viewer),
+        personal: personal && personal_list_pending(ctx, source, viewer),
+    };
+    if first {
+        if next.quest || next.personal {
+            pending.insert(next);
+        }
+    } else if !next.quest && !next.personal {
+        pending.opener_id().delete(opener_id);
+    } else if (next.quest, next.personal) != (quest, personal) {
+        pending.opener_id().update(next);
+    }
+}
+
+/// Returns whether a future visit can still populate an empty quest list.
+pub(crate) fn fill_chest_quest_slots(ctx: &ReducerContext, source: u64, viewer: u64) -> bool {
     let loot = ctx.db.game_corpse_loot();
     let mut rows: Vec<_> = loot
         .by_corpse()
         .filter(source)
         .filter(|row| row.quest_only && row.reserved_for == 0)
         .collect();
+    if rows.is_empty() {
+        return false;
+    }
     rows.sort_by_key(|row| row.slot);
     let mut listed = 0;
     let projections = ctx.db.game_loot_quest_slots();
@@ -577,6 +651,7 @@ pub(crate) fn fill_chest_quest_slots(ctx: &ReducerContext, source: u64, viewer: 
             }
         }
     }
+    listed == 0
 }
 
 // LootItem::AllowedForPlayer checks ordinary quest starters even after the loot was filled.
@@ -701,7 +776,17 @@ pub(crate) fn reap_corpse_loot_family(ctx: &ReducerContext, corpse_guid: u64) {
         .filter(&corpse_guid)
         .map(|e| e.id)
         .collect();
+    let object = lyracore_shared::guid::is_gameobject(corpse_guid);
+    if object {
+        ctx.db
+            .game_chest_personal_drops()
+            .source()
+            .delete(corpse_guid);
+    }
     for id in stale {
+        if object {
+            ctx.db.game_chest_pending_lists().opener_id().delete(id);
+        }
         eligible.id().delete(id);
     }
     ctx.db
@@ -732,8 +817,9 @@ fn clear_rolls(ctx: &ReducerContext, corpse_guid: u64) {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum UnneededQuestDrop {
     Drop,
-    // A chest keeps the row for a later opener, as vmangos does.
     KeepShared,
+    // Keep quest and personal candidates for later viewers of this roll.
+    Chest,
 }
 
 // Loot::AddItem keeps separate lists before checking which quest drops a player needs.
@@ -769,6 +855,7 @@ pub(crate) fn insert_corpse_rows(
     conditions: &mut LootConditions,
 ) -> bool {
     let (ordinary_count, drops) = numbered_loot(winners);
+    let mut personal = Vec::new();
     let mut next_slot = vec![ordinary_count; looters.len()];
     let mut inserted = false;
     for (slot, winner) in drops {
@@ -807,6 +894,18 @@ pub(crate) fn insert_corpse_rows(
                 condition_id: winner.condition_id,
             };
             crate::native::query::discovery::mark(ctx, item_entry);
+            if unneeded == UnneededQuestDrop::Chest
+                && !winner.quest_only
+                && ctx
+                    .db
+                    .game_item_template()
+                    .entry()
+                    .find(item_entry)
+                    .is_some_and(|item| item.item_flags & ITEM_FLAG_PARTY_LOOT != 0)
+            {
+                personal.push(row);
+                continue;
+            }
             let row = ctx.db.game_corpse_loot().insert(row);
             if winner.quest_only {
                 ctx.db.game_loot_quest_slots().insert(QuestSlots {
@@ -817,6 +916,14 @@ pub(crate) fn insert_corpse_rows(
             }
         }
         inserted = true;
+    }
+    if !personal.is_empty() {
+        ctx.db
+            .game_chest_personal_drops()
+            .insert(ChestPersonalDrops {
+                source: corpse_guid,
+                drops: personal,
+            });
     }
     inserted
 }
@@ -840,7 +947,7 @@ fn reservations(
     next_slot: &mut [u8],
 ) -> Vec<(u64, Vec<QuestSlot>)> {
     if looters.is_empty() {
-        return if !winner.quest_only || unneeded == UnneededQuestDrop::KeepShared {
+        return if !winner.quest_only || unneeded != UnneededQuestDrop::Drop {
             vec![(0, Vec::new())]
         } else {
             Vec::new()

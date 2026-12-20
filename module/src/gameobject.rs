@@ -1996,24 +1996,27 @@ fn depletion_delay(kind: u8, instance_id: u64, base: u32, scaled: u32) -> u32 {
     }
 }
 
-/// Records a Character the chest showed its loot to; the quest rows it needs keep the chest.
-fn record_chest_opener(ctx: &ReducerContext, chest_guid: u64, opener_guid: u64) -> u64 {
+fn record_loot_opener(ctx: &ReducerContext, source: u64, viewer: u64) -> (u64, bool) {
     let openers = ctx.db.game_corpse_loot_eligible();
     if let Some(opener) = openers
         .by_corpse()
-        .filter(chest_guid)
-        .find(|opener| opener.eligible_guid == opener_guid)
+        .filter(source)
+        .find(|row| row.eligible_guid == viewer)
     {
-        return opener.id;
+        return (opener.id, false);
     }
-    crate::loot::fill_chest_quest_slots(ctx, chest_guid, opener_guid);
-    openers
-        .insert(crate::CorpseLootEligible {
-            id: 0,
-            corpse_guid: chest_guid,
-            eligible_guid: opener_guid,
-        })
-        .id
+    let opener = openers.insert(crate::CorpseLootEligible {
+        id: 0,
+        corpse_guid: source,
+        eligible_guid: viewer,
+    });
+    (opener.id, true)
+}
+
+fn record_chest_opener(ctx: &ReducerContext, source: u64, viewer: u64) -> u64 {
+    let (id, first) = record_loot_opener(ctx, source, viewer);
+    crate::loot::fill_chest_lists(ctx, source, viewer, id, first);
+    id
 }
 
 // Fishing holes use their owner's current catch, separate from chest assignments.
@@ -4924,8 +4927,6 @@ fn use_chest(
         // vmangos SendLoot shows an activated chest's remaining loot to any opener.
         ChestPhase::Opened => {}
     }
-    // A repeat opener can newly qualify without another quest-slot allocation.
-    crate::loot::count_chest_conditions(ctx, chest.guid, caster_guid);
     let opener = record_chest_opener(ctx, chest.guid, caster_guid);
     chest.state = 1;
     // Player::SendLoot opens even an empty roll. DoLootRelease decides
@@ -4972,24 +4973,20 @@ fn roll_chest_loot(
             condition_id: 0,
         });
     }
+    // Roll once. FillPlayerDependentLoot gives each group member the
+    // same list assignment a later opener receives from FillNotNormalLootFor.
     crate::loot::insert_corpse_rows(
         ctx,
         chest_guid,
         winners,
-        &looters,
-        crate::loot::UnneededQuestDrop::KeepShared,
+        &[],
+        crate::loot::UnneededQuestDrop::Chest,
         &mut conditions,
     );
-    // FillPlayerDependentLoot has already built these members' quest slots.
-    for eligible_guid in looters {
-        crate::loot::count_chest_conditions(ctx, chest_guid, eligible_guid);
-        ctx.db
-            .game_corpse_loot_eligible()
-            .insert(crate::CorpseLootEligible {
-                id: 0,
-                corpse_guid: chest_guid,
-                eligible_guid,
-            });
+    for viewer in looters {
+        if viewer != user.guid {
+            record_chest_opener(ctx, chest_guid, viewer);
+        }
     }
     crate::loot::stock_purse(ctx, chest_guid, 0, (template.money_min, template.money_max));
 }
