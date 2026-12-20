@@ -160,7 +160,7 @@ pub(crate) fn interrupt_of(ctx: &ReducerContext, guid: u64) {
     }
 }
 
-fn interrupt(ctx: &ReducerContext, unit: &WorldEntity) {
+pub(crate) fn interrupt(ctx: &ReducerContext, unit: &WorldEntity) {
     if unit.next_swing_spell == 0 {
         return;
     }

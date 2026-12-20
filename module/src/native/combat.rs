@@ -371,8 +371,11 @@ pub(crate) fn engagement_changed(
             }
         }
         if let Some(row) = row.filter(|row| row.ranged_spell_id == 0) {
+            // Unit::Attack (Unit.cpp:4510–4555) reacts after stopping the old
+            // victim and before melee starts. A posture change keeps the victim.
             // A commanded attack has its own owner-only reaction or sound.
-            if old.is_none()
+            if row.target_guid != 0
+                && old.is_none_or(|previous| previous.target_guid != row.target_guid)
                 && lyracore_shared::guid::is_unit(row.attacker_guid)
                 && !ctx
                     .db
@@ -450,8 +453,13 @@ pub(crate) fn melee_toggled(ctx: &ReducerContext, attacker_guid: u64, enabled: b
 
 /// vmangos `Attack(victim, meleeAttack = false)` sends no SMSG_ATTACKSTART.
 fn sends_attack_start(ctx: &ReducerContext, attacker_guid: u64) -> bool {
-    !lyracore_shared::guid::is_unit(attacker_guid)
-        || !ctx
+    if !lyracore_shared::guid::is_unit(attacker_guid) {
+        return true;
+    }
+    // CreatureAI.cpp:250–268 changes melee state without dropping the
+    // victim. Object.cpp:328,357 also checks this state for late viewers.
+    crate::creatures::melee_enabled(ctx, attacker_guid)
+        && !ctx
             .db
             .game_world_entity()
             .guid()

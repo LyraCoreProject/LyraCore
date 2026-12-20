@@ -1524,7 +1524,7 @@ fn needs_victim(spell: &LoadedSpell) -> bool {
 fn damage_breaks_its_control(ctx: &ReducerContext, unit_guid: u64) -> bool {
     crate::spell::auras_on(ctx, unit_guid).any(|aura| {
         aura.eff_kind == A_CONTROL
-            && matches!(aura.eff_p0, M_STUN | M_POLY)
+            && matches!(aura.control_state_mechanic(), M_STUN | M_POLY)
             && ctx
                 .db
                 .game_spell()
@@ -1659,11 +1659,12 @@ fn can_autocast(
         {
             return false;
         }
-        let stuns = spell
-            .effects
-            .iter()
-            .any(|effect| effect.kind == A_CONTROL && effect.p0 == M_STUN);
-        if stuns && crate::spell::is_stunned(ctx, target.guid) {
+        let stuns = spell.effects.iter().any(crate::SpellEffect::applies_stun);
+        if stuns
+            && (target.unit_flags & lyracore_shared::constants::unit_flags::STUNNED != 0
+                || (target.is_player() && crate::spell::holds_stun_aura(ctx, target.guid))
+                || crate::spell::is_stunned(ctx, target.guid))
+        {
             return false;
         }
     }

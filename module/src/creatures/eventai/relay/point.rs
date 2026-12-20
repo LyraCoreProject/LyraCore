@@ -285,10 +285,8 @@ impl RelayMove {
         state: &mut u64,
     ) -> Result<(), String> {
         if !self.forced
-            && (crate::spell::auras_on(ctx, guid).any(|a| {
-                crate::modifiers::holds_in_place(a.eff_kind, a.eff_p0)
-                    && !crate::spell::flees_or_confuses(a.eff_kind, a.eff_p0, a.eff_p1)
-            }) || movement::intent(ctx, guid).is_some_and(|intent| intent.immobilized))
+            && (crate::spell::auras_on(ctx, guid).any(|a| crate::spell::charm::roots(&a))
+                || movement::intent(ctx, guid).is_some_and(|intent| intent.immobilized))
         {
             return Err("script mover is immobilized".into());
         }
