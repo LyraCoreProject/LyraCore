@@ -1,6 +1,7 @@
 //! Detour's polygon search and string pulling for a bounded point movement.
 //! Portal endpoints are in world XY, so positive area means left.
 use super::{area, closest, lerp, local_mesh, nearest, portals, squared, Mesh, Point};
+use crate::nav::RouteStatus;
 use spacetimedb::ReducerContext;
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BinaryHeap};
@@ -17,19 +18,26 @@ struct Visit {
     via: Portal,
 }
 
+pub(in crate::nav) struct Corridor {
+    pub(in crate::nav) points: Vec<(f32, f32)>,
+    // Different floors can have the same XY. Preserve the reachable
+    // polygon's height and the search outcome through string pulling.
+    pub(in crate::nav) status: RouteStatus,
+    pub(in crate::nav) end: Point,
+}
+
 pub(in crate::nav) fn corners(
     ctx: &ReducerContext,
     map: u32,
     from: Point,
     to: Point,
-) -> Option<Vec<(f32, f32)>> {
+) -> Option<Corridor> {
     let radius = squared(from, to).sqrt() * 0.5;
     if radius > lyracore_shared::movement_path::MAX_DISTANCE * 0.5 {
         return None;
     }
     let mesh = local_mesh(ctx, map, lerp(from, to, 0.5), radius + 8.0)?;
-    let path = search(&mesh, from, to, 512)?;
-    Some(pull(from, &path))
+    search(&mesh, from, to, 512)
 }
 
 fn distance(a: Point, b: Point) -> f32 {
@@ -38,7 +46,7 @@ fn distance(a: Point, b: Point) -> f32 {
 
 // dtNavMeshQuery::findPath measures the cost between portal midpoints,
 // including the final distance from the last portal to the destination.
-fn search(mesh: &Mesh, from: Point, to: Point, limit: usize) -> Option<Vec<Portal>> {
+fn search(mesh: &Mesh, from: Point, to: Point, limit: usize) -> Option<Corridor> {
     let (start, _) = nearest(mesh, from)?;
     let (goal, _) = nearest(mesh, to)?;
     let mut visits = BTreeMap::from([(
@@ -105,10 +113,10 @@ fn search(mesh: &Mesh, from: Point, to: Point, limit: usize) -> Option<Vec<Porta
     // corridor ends on its last reachable polygon. This includes detours
     // that leave our bounded mesh or exhaust the node pool. Neither is
     // evidence that a direct segment across the gap is walkable.
-    let end = if best == goal {
-        to
+    let (status, end) = if best == goal {
+        (RouteStatus::Complete, to)
     } else {
-        closest(&mesh[&best], to).0
+        (RouteStatus::Partial, closest(&mesh[&best], to).0)
     };
     let mut path = vec![Portal {
         left: end,
@@ -120,7 +128,11 @@ fn search(mesh: &Mesh, from: Point, to: Point, limit: usize) -> Option<Vec<Porta
         best = step.parent;
     }
     path.reverse();
-    Some(path)
+    Some(Corridor {
+        points: pull(from, &path),
+        status,
+        end,
+    })
 }
 
 // Tighten both sides until the next portal crosses one of them. That
@@ -186,25 +198,49 @@ mod tests {
         let from = [0.5, 0., 2.];
         let to = [2.5, 2.5, 2.];
         assert_eq!(
-            pull(from, &search(&mesh, from, to, 512).unwrap()),
+            search(&mesh, from, to, 512).unwrap().points,
             [(2., 1.), (2.5, 2.5)]
         );
         let straight = [3.5, 0., 2.];
         assert_eq!(
-            pull(from, &search(&mesh, from, straight, 512).unwrap()),
+            search(&mesh, from, straight, 512).unwrap().points,
             [(3.5, 0.)]
         );
         // A leg beginning exactly at the shared vertex must move past it.
         let vertex = [2., 1., 2.];
-        assert_eq!(
-            pull(vertex, &search(&mesh, vertex, to, 512).unwrap()),
-            [(2.5, 2.5)]
-        );
+        assert_eq!(search(&mesh, vertex, to, 512).unwrap().points, [(2.5, 2.5)]);
         mesh.remove(&2);
         let partial = search(&mesh, from, to, 512).unwrap();
-        assert_eq!(pull(from, &partial), [(2., 1.)]);
+        assert_eq!(partial.points, [(2., 1.)]);
+        assert_eq!(partial.status, RouteStatus::Partial);
+        assert_eq!(partial.end, [2., 1., 2.]);
         mesh.remove(&3);
         assert!(search(&mesh, from, [20., 0., 2.], 512).is_none());
+    }
+
+    #[test]
+    fn disconnected_upper_deck_keeps_the_lower_floor_at_the_requested_xy() {
+        let lower = square(1, 0., 8.);
+        let mut upper = square(2, 0., 8.);
+        for p in &mut upper.vertices {
+            p[2] = 8.;
+        }
+        let mesh = Mesh::from([(1, lower), (2, upper)]);
+        let from = [1., 0., 2.];
+        let to = [7., 0., 8.];
+        let path = search(&mesh, from, to, 512).unwrap();
+        assert_eq!(path.points, [(7., 0.)]);
+        assert_eq!(path.status, RouteStatus::Partial);
+        assert_eq!(path.end, [7., 0., 2.]);
+        for xy in [(4., 0.), (7., 0.)] {
+            assert_eq!(
+                crate::nav::height_on_segment(from.into(), path.end.into(), xy),
+                2.
+            );
+        }
+        let on_deck = search(&mesh, from, path.end, 512).unwrap();
+        assert_eq!(on_deck.points, path.points);
+        assert_eq!(on_deck.status, RouteStatus::Complete);
     }
 
     #[test]
@@ -223,10 +259,12 @@ mod tests {
         let from = [6., 0., 2.];
         let to = [2.5, 2., 2.];
         let path = search(&mesh, from, to, 2).unwrap();
-        assert_eq!(path[0].left[0], 0.);
-        assert_eq!(path[0].right[0], 5.);
-        assert_eq!(path.last().unwrap().left, to);
+        // The direct segment crosses the west opening. The east one
+        // would require a bend around (5, 1).
+        assert_eq!(path.points, [(2.5, 2.)]);
+        assert_eq!(path.status, RouteStatus::Complete);
         let limited = search(&mesh, from, to, 1).unwrap();
-        assert_eq!(limited.last().unwrap().left, [2.5, 1., 2.]);
+        assert_eq!(limited.status, RouteStatus::Partial);
+        assert_eq!(limited.end, [2.5, 1., 2.]);
     }
 }
