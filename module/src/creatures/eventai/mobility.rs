@@ -1317,7 +1317,6 @@ fn place_summon_entity(
             }
             if let SummonKind::Totem { slot, health, .. } = kind {
                 entity.level = owner.level;
-                entity.unit_bytes_2 |= 0x1000; // UNIT_BYTE2_FLAG_AURAS
                 use lyracore_shared::constants::creature_traits;
                 entity.traits |= creature_traits::SESSILE | creature_traits::NO_MELEE;
                 if health != 0 {
