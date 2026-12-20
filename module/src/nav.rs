@@ -902,8 +902,16 @@ pub(crate) fn scripted_path(
 // PathFinder::getSteerTarget keeps the current Z for the steering vector.
 // findSmoothPath advances four two-yard steps at distance, one near the
 // corner, and snaps to the end inside SMOOTH_PATH_SLOP.
+fn steering_stride(distance: f32) -> f32 {
+    if distance < 8.0 {
+        2.0
+    } else {
+        8.0
+    }
+}
+
 fn script_step(distance: f32) -> f32 {
-    let step = if distance < 8.0 { 2.0 } else { 8.0 };
+    let step = steering_stride(distance);
     if distance - step < 0.4 {
         distance
     } else {
@@ -970,10 +978,14 @@ fn sample_route(
     // keep their grid route. Missing endpoint tiles already take the
     // PathFinder.cpp:99–105 shortcut in creatures::leg::route_to.
     let mut fallback_end = destination;
+    let mut steered = 0;
     if enabled && matches!(sampling, Sampling::Scripted) && planned.as_slice() == [dest] {
         if let Some(corridor) = random::corners(ctx, map_id, start.into(), destination.into()) {
             result.step.status = corridor.status;
             fallback_end = corridor.end.into();
+            // Intermediate vertices are already full steering steps.
+            // Do not subdivide a rounded 7.999-yard stride into four.
+            steered = corridor.points.len().saturating_sub(1);
             planned = corridor.points;
         }
     }
@@ -981,12 +993,13 @@ fn sample_route(
     let mut fetch = |cx, cy| cells.fetch(cx, cy);
     let mut from = start;
     let mut remaining = MAX_DISTANCE;
-    'route: for point in planned {
+    'route: for (index, point) in planned.into_iter().enumerate() {
         while (point.0 - from.0).hypot(point.1 - from.1) >= 0.01 {
             if result.points.len() == MAX_POINTS || remaining < 0.01 {
                 break 'route;
             }
             let spacing = match sampling {
+                Sampling::Scripted if index < steered => remaining,
                 Sampling::Walk(_) => lyracore_shared::terrain::QUAD,
                 Sampling::Scripted | Sampling::Wander => {
                     script_step((point.0 - from.0).hypot(point.1 - from.1))

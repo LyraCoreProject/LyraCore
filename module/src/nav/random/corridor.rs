@@ -8,6 +8,7 @@ use std::collections::{BTreeMap, BinaryHeap};
 
 #[derive(Clone, Copy)]
 struct Portal {
+    next: u32,
     left: Point,
     right: Point,
 }
@@ -55,6 +56,7 @@ fn search(mesh: &Mesh, from: Point, to: Point, limit: usize) -> Option<Corridor>
             cost: 0.,
             parent: start,
             via: Portal {
+                next: start,
                 left: from,
                 right: from,
             },
@@ -91,11 +93,13 @@ fn search(mesh: &Mesh, from: Point, to: Point, limit: usize) -> Option<Corridor>
                     _ => {}
                 }
                 // External portals can be clipped in either edge direction.
-                let via = if squared(poly.vertices[i], a) <= squared(poly.vertices[i], b) {
-                    Portal { left: b, right: a }
+                let (left, right) = if squared(poly.vertices[i], a) <= squared(poly.vertices[i], b)
+                {
+                    (b, a)
                 } else {
-                    Portal { left: a, right: b }
+                    (a, b)
                 };
+                let via = Portal { next, left, right };
                 visits.insert(
                     next,
                     Visit {
@@ -119,6 +123,7 @@ fn search(mesh: &Mesh, from: Point, to: Point, limit: usize) -> Option<Corridor>
         (RouteStatus::Partial, closest(&mesh[&best], to).0)
     };
     let mut path = vec![Portal {
+        next: best,
         left: end,
         right: end,
     }];
@@ -129,20 +134,82 @@ fn search(mesh: &Mesh, from: Point, to: Point, limit: usize) -> Option<Corridor>
     }
     path.reverse();
     Some(Corridor {
-        points: pull(from, &path),
+        points: steer(mesh, from, &path),
         status,
         end,
     })
 }
 
-// Tighten both sides until the next portal crosses one of them. That
-// side's vertex becomes the next corner and starts a new funnel.
-fn pull(mut apex: Point, path: &[Portal]) -> Vec<(f32, f32)> {
-    let mut result = Vec::new();
-    let mut index = 0;
+// PathFinder.cpp:805–837,910–941. Only the end or an off-mesh link
+// snaps. Our portals are ordinary walk edges. Take the full step through
+// a corner if the outgoing surface supports it, then pull the remaining
+// corridor again from the new position. The caller still tests every
+// segment against terrain, collision and the packed wire route.
+fn steer(mesh: &Mesh, mut from: Point, mut path: &[Portal]) -> Vec<(f32, f32)> {
+    use lyracore_shared::movement_path::MAX_POINTS;
+    let mut points = Vec::new();
+    'corridor: while let Some((corner, at)) = next_corner(from, path) {
+        // Keep the funnel target until the turn. Pulling again before
+        // consuming the crossed portals would steer back through them.
+        let (landing, passed) = loop {
+            let len = squared(from, corner).sqrt();
+            let step = crate::nav::steering_stride(len);
+            if len <= step {
+                break through_corner(mesh, from, corner, &path[at..path.len() - 1], len, step);
+            }
+            from = lerp(from, corner, step / len);
+            points.push((from[0], from[1]));
+            if points.len() == MAX_POINTS {
+                break 'corridor;
+            }
+        };
+        path = &path[at + passed + 1..];
+        if squared(from, landing) == 0. {
+            continue;
+        }
+        from = landing;
+        points.push((from[0], from[1]));
+        if points.len() == MAX_POINTS {
+            break 'corridor;
+        }
+    }
+    if let Some(end) = path.last() {
+        points.push((end.left[0], end.left[1]));
+    }
+    points
+}
+
+// Several portals can meet at a single vertex. Only continue into
+// convex polygons connected there. An unsupported extension stops at
+// the corner instead of cutting a wall or jumping to another floor.
+fn through_corner(
+    mesh: &Mesh,
+    from: Point,
+    corner: Point,
+    path: &[Portal],
+    len: f32,
+    step: f32,
+) -> (Point, usize) {
+    if len < 0.4 {
+        return (corner, 0);
+    }
+    let beyond = lerp(from, corner, step / len);
+    for (i, portal) in path.iter().take(16).enumerate() {
+        if squared(corner, super::project(portal.left, portal.right, corner)) > 0.0001 {
+            break;
+        }
+        if closest(&mesh[&portal.next], beyond).1 {
+            return (beyond, i);
+        }
+    }
+    (corner, 0)
+}
+
+// Tighten both sides until one crosses the other. Return the portal
+// as well as its corner so even coincident turns consume the corridor.
+fn next_corner(apex: Point, path: &[Portal]) -> Option<(Point, usize)> {
     let (mut left, mut right) = ((apex, 0), (apex, 0));
-    while index < path.len() {
-        let p = path[index];
+    for (index, p) in path.iter().enumerate() {
         let mut turn = None;
         if area(apex, right.0, p.right) >= 0. {
             if squared(right.0, apex) == 0. || area(apex, left.0, p.right) < 0. {
@@ -159,24 +226,12 @@ fn pull(mut apex: Point, path: &[Portal]) -> Vec<(f32, f32)> {
             }
         }
         if let Some((corner, at)) = turn {
-            if squared(corner, apex) != 0. {
-                result.push((corner[0], corner[1]));
-            }
-            apex = corner;
-            left = (apex, at);
-            right = left;
-            index = at + 1;
-        } else {
-            index += 1;
+            // The final degenerate portal is the destination.
+            return (at + 1 < path.len() && squared(corner, path.last()?.left) != 0.)
+                .then_some((corner, at));
         }
     }
-    if let Some(end) = path.last() {
-        let dest = (end.left[0], end.left[1]);
-        if result.last() != Some(&dest) {
-            result.push(dest);
-        }
-    }
-    result
+    None
 }
 
 #[cfg(test)]
@@ -197,10 +252,12 @@ mod tests {
         let mut mesh = Mesh::from([(1, first), (2, second), (3, third)]);
         let from = [0.5, 0., 2.];
         let to = [2.5, 2.5, 2.];
-        assert_eq!(
-            search(&mesh, from, to, 512).unwrap().points,
-            [(2., 1.), (2.5, 2.5)]
-        );
+        let turns = search(&mesh, from, to, 512).unwrap().points;
+        assert_eq!(turns.len(), 2);
+        let (x, y) = turns[0];
+        assert!(x > 2. && y > 1.);
+        assert!(((x - from[0]).hypot(y - from[1]) - 2.).abs() < 0.0001);
+        assert_eq!(turns[1], (2.5, 2.5));
         let straight = [3.5, 0., 2.];
         assert_eq!(
             search(&mesh, from, straight, 512).unwrap().points,
@@ -216,6 +273,38 @@ mod tests {
         assert_eq!(partial.end, [2., 1., 2.]);
         mesh.remove(&3);
         assert!(search(&mesh, from, [20., 0., 2.], 512).is_none());
+    }
+
+    #[test]
+    fn a_turn_cannot_extend_through_a_wall_to_a_later_polygon() {
+        let mesh = Mesh::from([(1, square(1, 0., 2.)), (2, square(2, 2., 2.))]);
+        let from = [0.5, 0., 2.];
+        let corner = [2., 0., 2.];
+        let portal = Portal {
+            left: corner,
+            right: [2., 1., 2.],
+            next: 1,
+        };
+        let distant = Portal {
+            left: [2., 0.5, 2.],
+            right: [2., 1., 2.],
+            next: 2,
+        };
+        assert_eq!(
+            through_corner(&mesh, from, corner, &[portal, distant], 1.5, 2.),
+            (corner, 0)
+        );
+        assert_eq!(
+            through_corner(
+                &mesh,
+                from,
+                corner,
+                &[Portal { next: 2, ..portal }],
+                1.5,
+                2.
+            ),
+            ([2.5, 0., 2.], 0)
+        );
     }
 
     #[test]
