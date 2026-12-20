@@ -948,7 +948,7 @@ fn sample_route(
     }
     let enabled = nav_enabled(ctx);
     let mut cells = RouteCells::new(ctx, map_id, enabled);
-    let planned = if enabled {
+    let mut planned = if enabled {
         let (status, expansions, points) =
             cells.search(cur, dest, stop_dist, max_expansions.min(LEG_MAX_EXPANSIONS));
         result.step.status = status;
@@ -969,20 +969,14 @@ fn sample_route(
     // Grid-only imports and long legs outside the polygon query budget
     // keep their grid route. Missing endpoint tiles already take the
     // PathFinder.cpp:99–105 shortcut in creatures::leg::route_to.
-    let planned =
-        if enabled && matches!(sampling, Sampling::Scripted) && planned.as_slice() == [dest] {
-            match random::corners(ctx, map_id, start.into(), destination.into()) {
-                Some(points) => {
-                    if points.last() != Some(&dest) {
-                        result.step.status = RouteStatus::Partial;
-                    }
-                    points
-                }
-                None => planned,
-            }
-        } else {
-            planned
-        };
+    let mut fallback_end = destination;
+    if enabled && matches!(sampling, Sampling::Scripted) && planned.as_slice() == [dest] {
+        if let Some(corridor) = random::corners(ctx, map_id, start.into(), destination.into()) {
+            result.step.status = corridor.status;
+            fallback_end = corridor.end.into();
+            planned = corridor.points;
+        }
+    }
     result.step.first_waypoint = planned.first().copied().map(RoutePoint::from);
     let mut fetch = |cx, cy| cells.fetch(cx, cy);
     let mut from = start;
@@ -1007,7 +1001,7 @@ fn sample_route(
                         stepped.0,
                         stepped.1,
                         from.2,
-                        height_on_segment(start, destination, stepped),
+                        height_on_segment(start, fallback_end, stepped),
                     );
                     let attempted = (stepped.0, stepped.1, attempted_z);
                     let (endpoint, clipping) =
