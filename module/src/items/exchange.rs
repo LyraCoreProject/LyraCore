@@ -9,24 +9,28 @@ use super::ItemPush;
 use super::{allocate_item_guids, binds_on_grant, merge_amount, select_property};
 use crate::{game_item_instance, game_item_template, ItemInstance, ItemTemplate};
 
-enum CommitOrder<'a> {
-    Craft {
-        cast_item: Option<u64>,
-        launch: &'a mut dyn FnMut(),
-    },
-    Exchange {
-        payments: &'a [(u32, u32)],
-        grants: Vec<Grant>,
-        push: ItemPush,
-    },
+// A final stack count alone cannot describe a payment followed by a refill.
+// Record only changed stacks at each step, before any live inventory writes.
+fn changed_stacks(items: &[ItemInstance], counts: &mut Vec<u32>) -> Vec<(usize, ItemInstance)> {
+    counts.resize(items.len(), 0);
+    items
+        .iter()
+        .zip(counts)
+        .enumerate()
+        .filter_map(|(index, (item, count))| {
+            if *count == item.stack_count {
+                return None;
+            }
+            *count = item.stack_count;
+            Some((index, item.clone()))
+        })
+        .collect()
 }
 
 struct Grant {
-    // A grant can append several stacks, or none on a merge. A later
-    // reward with the same entry must still get its own receipt.
-    stack_end: usize,
     receipt: (ItemInstance, u32),
     writes: Vec<(usize, ItemInstance)>,
+    merged_into: Option<usize>,
 }
 
 // Refusals leave items unchanged; GUID reservations may still advance the range.
@@ -41,8 +45,13 @@ pub(crate) fn exchange_items(
     let _ = crate::helpers::live_entity(ctx, character_guid)
         .map_err(|_| "player not in world".to_string())?;
     let mut plan = ItemStoragePlan::read(ctx, character_guid);
+    let mut counts = plan.items.iter().map(|item| item.stack_count).collect();
+    let mut payments = Vec::new();
     for &(entry, count) in consumed {
         plan.consume_untraded(ctx, entry, count)?;
+        let mut spent = changed_stacks(&plan.items, &mut counts);
+        spent.sort_by_key(|(_, item)| consumption_order(item.slot));
+        payments.extend(spent);
     }
     let mut grants = Vec::with_capacity(granted.len());
     for &(entry, count) in granted {
@@ -68,22 +77,47 @@ pub(crate) fn exchange_items(
         // SendNewItem describes the final destination of the whole grant,
         // even if it filled several stacks or a later grant adds to it.
         grants.push(Grant {
-            writes: Vec::new(),
-            stack_end: plan.items.len(),
             receipt: (plan.items[last].clone(), count),
+            // A final merge destroys one temporary item, even if the
+            // destination was itself created by an earlier reward.
+            merged_into: (last < counts.len()).then_some(last),
+            writes: changed_stacks(&plan.items, &mut counts),
         });
     }
-    plan.commit_planned(
-        ctx,
-        None,
-        false,
-        Some(CommitOrder::Exchange {
-            payments: consumed,
-            grants,
-            push,
-        }),
-        before_write,
-    )
+
+    let mut guids = plan.reserve_guids(ctx, false)?.into_iter();
+    before_write();
+    for (_, item) in payments {
+        if item.stack_count == 0 {
+            let reused = item.slot >= 23
+                && plan.items[plan.original_stacks.len()..]
+                    .iter()
+                    .any(|new| new.address() == item.address());
+            ItemInstance::delete_for_exchange(ctx, item.guid, reused);
+        } else {
+            item.update_grant(ctx, None, &[]);
+        }
+    }
+    for grant in grants {
+        let receipt = std::slice::from_ref(&grant.receipt);
+        crate::native::inventory::exchange_progress(ctx, character_guid, receipt);
+        for (index, mut item) in grant.writes {
+            let guid = &mut plan.items[index].guid;
+            if *guid == 0 {
+                *guid = guids.next().expect("reserved new stack");
+                item.guid = *guid;
+                ItemInstance::insert_grant(ctx, item, None, &[]);
+            } else {
+                item.guid = *guid;
+                let merged = (grant.merged_into == Some(index))
+                    .then(|| guids.next().expect("reserved merge"));
+                item.update_grant(ctx, None, merged.as_slice());
+            }
+        }
+        crate::native::inventory::exchange_receipts(ctx, character_guid, receipt, push);
+    }
+    debug_assert_eq!(guids.len(), 0);
+    Ok(())
 }
 
 pub(super) fn consume_item_stacks(
@@ -853,19 +887,16 @@ impl ItemStoragePlan {
             ctx,
             Some(ItemPush::SPELL_CREATED),
             false,
-            Some(CommitOrder::Craft { cast_item, launch }),
+            Some((cast_item, launch)),
             || {},
         )
     }
 
-    fn commit_planned(
-        self,
+    fn reserve_guids(
+        &self,
         ctx: &ReducerContext,
-        source: Option<ItemPush>,
         restored: bool,
-        order: Option<CommitOrder<'_>>,
-        before_write: impl FnOnce(),
-    ) -> Result<(), ActionRefusal> {
+    ) -> Result<Vec<u64>, ActionRefusal> {
         self.check_trade_offers(ctx)?;
         if ctx
             .db
@@ -905,7 +936,18 @@ impl ItemStoragePlan {
         } else {
             self.merged.values().sum()
         };
-        let mut guids = allocate_item_guids(ctx, new_guids + merged_count)?.into_iter();
+        Ok(allocate_item_guids(ctx, new_guids + merged_count)?)
+    }
+
+    fn commit_planned(
+        self,
+        ctx: &ReducerContext,
+        source: Option<ItemPush>,
+        restored: bool,
+        after_consumption: Option<(Option<u64>, &mut dyn FnMut())>,
+        before_write: impl FnOnce(),
+    ) -> Result<(), ActionRefusal> {
+        let mut guids = self.reserve_guids(ctx, restored)?.into_iter();
         before_write();
         // A single exchange commits one final inventory image. Do not clear a
         // consumed backpack or bag position on the wire if a new stack takes it.
@@ -961,74 +1003,22 @@ impl ItemStoragePlan {
             }
         };
         let items = self.items.into_iter().enumerate();
-        match order {
-            Some(CommitOrder::Exchange {
-                payments,
-                mut grants,
-                push,
-            }) => {
-                // Attribute each final stack to the grant that first stored it.
-                // Entries alone cannot distinguish two separate rewards of the same item.
-                let mut spent = Vec::new();
-                for (index, item) in items {
-                    if is_reagent(index, &item, None) {
-                        spent.push((index, item));
-                        continue;
-                    }
-                    if self.original_stacks.get(index)
-                        == Some(&(item.slot, item.stack_count, item.soulbound))
-                    {
-                        continue;
-                    }
-                    let grant = grants
-                        .iter_mut()
-                        .find(|g| index < g.stack_end && item.entry == g.receipt.0.entry)
-                        .expect("every increased stack has a planned reward");
-                    grant.writes.push((index, item));
-                }
-                // Player::RewardQuest consumes in objective order. Within each
-                // objective Player::DestroyItemCount uses storage order.
-                spent.sort_by_key(|(_, item)| {
-                    (
-                        payments.iter().position(|&(entry, _)| entry == item.entry),
-                        consumption_order(item.slot),
-                    )
-                });
-                for (index, item) in spent {
+        if let Some((cast_item, notify)) = after_consumption {
+            let mut later = Vec::new();
+            for (index, item) in items {
+                if is_reagent(index, &item, cast_item) {
                     commit(index, item);
-                }
-                for grant in grants {
-                    let receipt = std::slice::from_ref(&grant.receipt);
-                    crate::native::inventory::exchange_progress(ctx, self.character_guid, receipt);
-                    for (index, item) in grant.writes {
-                        commit(index, item);
-                    }
-                    crate::native::inventory::exchange_receipts(
-                        ctx,
-                        self.character_guid,
-                        receipt,
-                        push,
-                    );
+                } else {
+                    later.push((index, item));
                 }
             }
-            Some(CommitOrder::Craft { cast_item, launch }) => {
-                let mut later = Vec::new();
-                for (index, item) in items {
-                    if is_reagent(index, &item, cast_item) {
-                        commit(index, item);
-                    } else {
-                        later.push((index, item));
-                    }
-                }
-                launch();
-                for (index, item) in later {
-                    commit(index, item);
-                }
+            notify();
+            for (index, item) in later {
+                commit(index, item);
             }
-            None => {
-                for (index, item) in items {
-                    commit(index, item);
-                }
+        } else {
+            for (index, item) in items {
+                commit(index, item);
             }
         }
         Ok(())
@@ -1222,6 +1212,29 @@ mod tests {
             .map(|item| (item.guid, item.slot, item.entry, item.stack_count))
             .collect();
         assert_eq!(after, before);
+    }
+
+    #[test]
+    fn repeated_payments_and_refills_keep_each_change_even_when_the_total_is_unchanged() {
+        let mut plan = plan(vec![item(23, 1, 5), item(24, 2, 1)]);
+        let mut counts = vec![5, 1];
+        for (entry, take, remaining) in [(1, 2, 3), (2, 1, 0), (1, 1, 2)] {
+            consume_matching_stacks(&mut plan.items, entry, take, |_| true).unwrap();
+            let spent = changed_stacks(&plan.items, &mut counts);
+            assert_eq!(spent.len(), 1);
+            assert_eq!(
+                (spent[0].1.entry, spent[0].1.stack_count),
+                (entry, remaining)
+            );
+        }
+        let template = stackable(5);
+        for (add, total) in [(1, 3), (2, 5)] {
+            grant(&mut plan, &template, add).unwrap();
+            let writes = changed_stacks(&plan.items, &mut counts);
+            assert_eq!(writes.len(), 1);
+            assert_eq!((writes[0].0, writes[0].1.stack_count), (0, total));
+        }
+        assert_eq!(plan.merged.get(&0), Some(&2));
     }
 
     #[test]
