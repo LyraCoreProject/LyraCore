@@ -4,7 +4,8 @@ use lyracore_package_delta::fixture_ids::TEST_WOLF_ENTRY;
 use lyracore_package_delta::packed_spell_effect_id;
 use lyracore_shared::spell::taxonomy::{
     A_CONTROL, A_FLAG, A_PROC_TRIGGER, CAST_FLAG_ALWAYS_HIT, CAST_FLAG_CANNOT_CRIT, E_ENERGIZE,
-    E_HEAL, E_SCRIPTED, M_FEAR, P_FLAG, P_MECHANIC, P_NONE, P_POWER_TYPE, T_SELF, T_TARGET_ENEMY,
+    E_HEAL, E_SCRIPTED, M_FEAR, M_ROOT, P_FLAG, P_MECHANIC, P_NONE, P_POWER_TYPE, T_SELF,
+    T_TARGET_ENEMY,
 };
 use support::{distance, drawn_at_virtual_now, number, position, Field, Standalone};
 
@@ -335,7 +336,29 @@ fn a_wounded_humanoid_under_judgement_of_justice_fights_on_until_the_judgement_e
     );
     advance_seconds(&shard, 1);
     assert_ne!(rout_ends_ms(&shard, wolf), 0, "the wounded humanoid flees");
+    // A root outlasting the original seven-second flee pauses it. The
+    // repeating rule must not replace it with another full-duration flee.
+    const ROOT: u32 = 5_141_003;
+    spell(
+        &shard,
+        ROOT,
+        &[("mechanic", &7u8)],
+        &[(A_CONTROL, T_TARGET_ENEMY, M_ROOT, P_MECHANIC, 26)],
+        0,
+    );
+    let original = rout_ends_ms(&shard, wolf);
+    cast(&shard, PLAYER, ROOT, wolf);
+    let held = wolf_distance(&shard, wolf);
+    advance_seconds(&shard, 8);
+    assert_eq!(rout_ends_ms(&shard, wolf), original);
+    assert_eq!(wolf_distance(&shard, wolf), held);
+    shard.assert_call(
+        "debug_shed_spell_auras",
+        &[&wolf.to_string(), &ROOT.to_string()],
+    );
     advance_seconds(&shard, 2);
+    let shift = rout_ends_ms(&shard, wolf).wrapping_sub(original);
+    assert!((8000..=8200).contains(&shift), "paused for {shift} ms");
     assert!(wolf_distance(&shard, wolf) > MELEE_YD);
 }
 
@@ -359,6 +382,11 @@ fn judgement_of_justice_ends_the_flee_of_a_fleeing_creature_for_good() {
         rout_ends_ms(&shard, wolf),
         deadline,
         "the flee ends on landing"
+    );
+    assert_eq!(
+        rout_ends_ms(&shard, wolf),
+        1,
+        "restart keeps the spent flee marker"
     );
     advance_seconds(&shard, 1);
     shard.assert_call(

@@ -1486,6 +1486,7 @@ pub(crate) fn take_victim(ctx: &ReducerContext, guid: u64, victim: u64) {
                     ranged_spell_id: 0,
                     last_offhand_swing_ms: 0,
                     rout_ends_ms: 0,
+                    rout_remaining_ms: None,
                     rout_resume_ms: 0,
                     pursuit_ends_ms: 0,
                     leash_x: 0.0,

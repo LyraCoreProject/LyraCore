@@ -389,8 +389,71 @@ fn join_fight(ctx: &ReducerContext, creature_guid: u64, target_guid: u64) {
     );
 }
 
+// TimedFleeingMovementGenerator::Finalize restarts Attack, not combat.
+// Do not fire another aggro hook or displace a callback's new victim.
+pub(crate) fn finish_rout(ctx: &ReducerContext, mut attack: MeleeAttack) {
+    let guid = attack.attacker_guid;
+    let victim = attack.target_guid;
+    let armed = attack.rout_remaining_ms.take().is_some();
+    let pursuit = attack.pursuit_ends_ms;
+    attack.rout_ends_ms = crate::creatures::ROUT_SPENT_MS;
+    attack.rout_resume_ms = 0;
+    MeleeAttack::update(ctx, attack);
+    let can_restart = || {
+        crate::pass::unit(ctx, guid).is_some_and(|unit| {
+            !unit.dead
+                && unit.health != 0
+                && unit.in_combat()
+                && unit.unit_flags & lyracore_shared::constants::unit_flags::POSSESSED == 0
+        }) && !crate::spell::is_fleeing_or_confused(ctx, guid)
+            && crate::pass::unit(ctx, victim)
+                .is_some_and(|target| !target.dead && target.health != 0)
+    };
+    if !armed
+        || !can_restart()
+        || !MeleeAttack::stop_attack(ctx, guid, AttackEnd::Restart)
+        || ctx
+            .db
+            .game_melee_attack()
+            .attacker_guid()
+            .find(guid)
+            .is_some()
+    {
+        return;
+    }
+    clear_target(ctx, guid);
+    if can_restart() && begin_creature_attack(ctx, guid, victim, Some(pursuit)) {
+        return;
+    }
+    // No attack to carry the shared timer. Do not detach a replacement.
+    if ctx
+        .db
+        .game_melee_attack()
+        .attacker_guid()
+        .find(guid)
+        .is_none()
+    {
+        ctx.db
+            .game_creature_group_pursuit()
+            .creature_guid()
+            .delete(guid);
+        crate::combat::drop_extra_attacks(ctx, guid);
+    }
+}
+
 // No unscripted engagement starts during a return home; `start_attack` ends the return first.
 fn start_creature_attack(ctx: &ReducerContext, creature_guid: u64, target_guid: u64) -> bool {
+    begin_creature_attack(ctx, creature_guid, target_guid, None)
+}
+
+// Unit::AttackStop(true) keeps the fight, including its shared leash clock.
+// Install those values before AttackStart can schedule a chase or run callbacks.
+fn begin_creature_attack(
+    ctx: &ReducerContext,
+    creature_guid: u64,
+    target_guid: u64,
+    resumed_pursuit: Option<u32>,
+) -> bool {
     // Scripts and queued retaliation can bypass the player attack checks.
     // Validate both participants before even a passive reaction can add threat.
     let (Some(actor), Some(target)) = (
@@ -434,9 +497,10 @@ fn start_creature_attack(ctx: &ReducerContext, creature_guid: u64, target_guid: 
             last_swing_ms: 0,
             ranged_spell_id: 0,
             last_offhand_swing_ms: 0,
-            rout_ends_ms: 0,
+            rout_ends_ms: resumed_pursuit.map_or(0, |_| crate::creatures::ROUT_SPENT_MS),
+            rout_remaining_ms: None,
             rout_resume_ms: 0,
-            pursuit_ends_ms: 0,
+            pursuit_ends_ms: resumed_pursuit.unwrap_or(0),
             leash_x: 0.0,
             leash_y: 0.0,
             swing_error: 0,
@@ -1061,6 +1125,10 @@ pub struct MeleeAttack {
     pub rout_resume_ms: u64,
     #[default(None::<ChaseSample>)]
     pub chase_sample: Option<ChaseSample>,
+    /// None for unarmed or legacy deadlines, Some(0) while running, positive
+    /// remaining time while another control prevents the timed flee updating.
+    #[default(None::<u32>)]
+    pub rout_remaining_ms: Option<u32>,
 }
 
 /// The target position used by the last chase decision. Kept on the attack so
@@ -1180,9 +1248,22 @@ pub(crate) fn weapon_changed(ctx: &ReducerContext, character_guid: u64, slot: u8
     }
 }
 
+enum AttackEnd {
+    Stop,
+    AutoRepeat,
+    Restart,
+}
+
 impl MeleeAttack {
+    pub(crate) fn routing(&self, now: u32) -> bool {
+        self.rout_remaining_ms.is_some_and(|ms| ms != 0)
+            || crate::creatures::rout_window_open(now, self.rout_ends_ms)
+    }
+
     pub(crate) fn cant_path_to_victim(&self) -> bool {
-        self.target_guid != 0 && self.rout_ends_ms == 0 && self.chase_failed
+        self.target_guid != 0
+            && self.rout_ends_ms <= crate::creatures::ROUT_SPENT_MS
+            && self.chase_failed
     }
 
     pub(crate) fn unreachable_evade(&self, now: u64) -> bool {
@@ -1325,7 +1406,7 @@ impl MeleeAttack {
     // Stops the attack; vmangos AttackStop also interrupts the queued strike.
     pub(crate) fn delete(ctx: &ReducerContext, guid: u64) -> bool {
         if lyracore_shared::guid::is_unit(guid) {
-            return Self::stop_attack(ctx, guid, true);
+            return Self::stop_attack(ctx, guid, AttackEnd::Stop);
         }
         let deleted = Self::end_auto_repeat(ctx, guid) || release_spell_victim(ctx, guid, None);
         if deleted {
@@ -1336,26 +1417,28 @@ impl MeleeAttack {
 
     // Ends only an Auto Shot loop; vmangos interrupts just the repeat, not a queued strike.
     pub(crate) fn end_auto_repeat(ctx: &ReducerContext, guid: u64) -> bool {
-        Self::stop_attack(ctx, guid, false)
+        Self::stop_attack(ctx, guid, AttackEnd::AutoRepeat)
     }
 
-    fn stop_attack(ctx: &ReducerContext, guid: u64, interrupt_strike: bool) -> bool {
+    fn stop_attack(ctx: &ReducerContext, guid: u64, end: AttackEnd) -> bool {
         let table = ctx.db.game_melee_attack();
         let Some(old) = table.attacker_guid().find(guid) else {
             return false;
         };
         table.attacker_guid().delete(guid);
-        // A vanished or invalid target can end the attack without a full disengage.
-        // A later pull must never extend the old group's pursuit.
-        ctx.db
-            .game_creature_group_pursuit()
-            .creature_guid()
-            .delete(guid);
+        // Unit.cpp:4590–4645 distinguishes AttackStop(true) from CombatStop.
+        // A vanished or invalid target must still detach from the old group.
+        if !matches!(end, AttackEnd::Restart) {
+            ctx.db
+                .game_creature_group_pursuit()
+                .creature_guid()
+                .delete(guid);
+            crate::combat::drop_extra_attacks(ctx, guid);
+        }
         super::swing_clock::park(ctx, &old);
-        crate::combat::drop_extra_attacks(ctx, guid);
         // Unit::AttackStop detaches the victim and interrupts the melee slot
         // before sending ATTACKSTOP. Leave any replacement attack intact.
-        if interrupt_strike {
+        if !matches!(end, AttackEnd::AutoRepeat) {
             super::queued_strike::interrupt_of(ctx, guid);
         }
         crate::native::combat::engagement_changed(ctx, Some(&old), None);
@@ -1702,6 +1785,7 @@ fn start_attack(
         ranged_spell_id: 0,
         last_offhand_swing_ms: 0,
         rout_ends_ms: 0,
+        rout_remaining_ms: None,
         rout_resume_ms: 0,
         pursuit_ends_ms: 0,
         leash_x: 0.0,
@@ -1842,6 +1926,7 @@ pub(crate) fn apply_start_ranged_attack(
         ranged_spell_id: spell_id,
         last_offhand_swing_ms: 0,
         rout_ends_ms: 0,
+        rout_remaining_ms: None,
         rout_resume_ms: 0,
         pursuit_ends_ms: 0,
         leash_x: 0.0,
@@ -1913,6 +1998,7 @@ mod swing_input_tests {
             ranged_spell_id: 0,
             last_offhand_swing_ms: 5_500,
             rout_ends_ms: 0,
+            rout_remaining_ms: None,
             rout_resume_ms: 0,
             pursuit_ends_ms: 0,
             leash_x: 0.0,

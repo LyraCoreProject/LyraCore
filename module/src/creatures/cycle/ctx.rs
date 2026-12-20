@@ -3063,7 +3063,7 @@ impl CtxWorld<'_> {
                     list_id,
                     named,
                     victim: row.target_guid,
-                    fleeing: tick::attack_is_routing(self.ctx, row)
+                    fleeing: row.routing(now_ms as u32)
                         || crate::spell::fear_source(self.ctx, c.guid).is_some(),
                     timers: state.map(|state| ListTimers {
                         next_pass_ms: state.next_pass_ms,
@@ -4244,7 +4244,7 @@ impl RoutSink for CtxWorld<'_> {
             .filter_map(|row| {
                 // Most fights never flee. They need neither a mover and victim
                 // projection nor a spline read in this pass.
-                if row.rout_ends_ms == 0 {
+                if row.rout_ends_ms <= crate::creatures::ROUT_SPENT_MS {
                     return None;
                 }
                 let c = tick::movable_creature(self.ctx, row.attacker_guid, scope)?;
