@@ -79,6 +79,38 @@ pub(super) fn depleted(ctx: &ReducerContext, object: &GameObject) -> bool {
         })
 }
 
+/// LootMgr.cpp AddItem, FillQuestLoot and FillNonQuestNonFFAConditionalLoot
+/// count outstanding claims, independently of who can take them right now.
+/// A retained quest candidate with no assigned slots has never been counted.
+pub(super) fn holds_loot(ctx: &ReducerContext, guid: u64) -> bool {
+    use crate::loot::game_loot_quest_slots;
+    crate::loot::purse(ctx, guid) != 0
+        || ctx
+            .db
+            .game_corpse_loot()
+            .by_corpse()
+            .filter(guid)
+            .any(|row| {
+                if row.reserved_for != 0
+                    || row.withheld
+                    || row.master_only
+                    || row.designated_looter_guid != 0
+                {
+                    return true;
+                }
+                if row.quest_only {
+                    // A legacy roll without projections has no proof of an empty claim list.
+                    return ctx
+                        .db
+                        .game_loot_quest_slots()
+                        .loot_id()
+                        .find(row.id)
+                        .is_none_or(|slots| !slots.viewers.is_empty());
+                }
+                row.condition_id == 0 || row.chest_counted(ctx)
+            })
+}
+
 /// Called only after a successful take, before release can run scripts or a
 /// disconnect can discard the roll. Unclaimed personal rows still count.
 pub(crate) fn record_chest_claim(ctx: &ReducerContext, source_guid: u64) {
@@ -90,7 +122,7 @@ pub(crate) fn record_chest_claim(ctx: &ReducerContext, source_guid: u64) {
     };
     if object.instance_id == 0
         || object.despawned
-        || !crate::loot::corpse_is_looted(ctx, source_guid, crate::loot::purse(ctx, source_guid))
+        || holds_loot(ctx, source_guid)
         || ctx
             .db
             .game_map()
