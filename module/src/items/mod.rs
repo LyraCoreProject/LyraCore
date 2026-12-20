@@ -73,7 +73,8 @@ pub(crate) use ops::{
     damage_durability, equipped_school_stat_bonus, equipped_stat_bonus, grant_item, grant_item_as,
     grant_letter_item, grant_starter_item, item_count, remove_items, request_grant_item,
     request_missing_items, request_profile_item, resistance_items, store_instance_state,
-    store_snapshot, use_up_one, ItemSnapshot, ItemUseOutcome, ItemUseTarget, StoreRefusal,
+    store_snapshot, take_quest_source, use_up_one, ItemSnapshot, ItemUseOutcome, ItemUseTarget,
+    StoreRefusal,
 };
 pub(crate) use properties::{
     enchant_stat, enchant_stat_for_school, enchantments, is_known_enchant, property_stat,
