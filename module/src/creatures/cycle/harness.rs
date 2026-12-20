@@ -1269,11 +1269,11 @@ impl MotionSink for Scenario {
                 .movement_intent(guid)
                 .is_some_and(|intent| intent.immobilized)
     }
-    fn movement_suppressed(&self, guid: u64) -> bool {
+    fn movement_suppressed(&self, guid: u64, chasing: bool) -> bool {
         self.cc(guid).2
-            || self
-                .movement_intent(guid)
-                .is_some_and(|intent| intent.immobilized)
+            || self.movement_intent(guid).is_some_and(|intent| {
+                intent.immobilized || (chasing && intent.combat_movement == Some(false))
+            })
     }
     // As production `tick::leg_write_due`: a leg writes its creature as it lands or enters a cell.
     fn follow_leg(&mut self, leg: &LegInFlight, at: Point, landed: bool, moved_ms: u32) -> bool {
@@ -2712,7 +2712,7 @@ impl EventAiWorld for Scenario {
     }
 
     fn eventai_distance_from(&mut self, guid: u64, target: u64, yards: f32) -> bool {
-        if self.movement_suppressed(guid) || self.sessile.borrow().contains(&guid) {
+        if self.movement_suppressed(guid, false) || self.sessile.borrow().contains(&guid) {
             return false;
         }
         let Some(victim) = self.eventai_unit(target) else {
@@ -4533,19 +4533,21 @@ impl PursuitSink for Scenario {
                         || self.pet_owners.borrow().contains_key(&f.attacker),
                     combat_reach: self.reach_of(f.attacker),
                     victim_combat_reach: self.reach_of(f.victim),
-                    routing: self.is_routing(f.attacker),
-                    leg: legs.iter().find(|l| l.guid == f.attacker).cloned(),
-                    sessile: self.sessile.borrow().contains(&f.attacker),
-                    stay: self
-                        .pet_owners
-                        .borrow()
-                        .get(&f.attacker)
-                        .is_some_and(|owner| {
-                            matches!(
-                                self.pet_bars.borrow().get(owner),
-                                Some((PetOrder::Stay(_), _, 0))
-                            )
-                        }),
+                    motion: super::ChaseMotion {
+                        routing: self.is_routing(f.attacker),
+                        leg: legs.iter().find(|l| l.guid == f.attacker).map(Into::into),
+                        sessile: self.sessile.borrow().contains(&f.attacker),
+                        stay: self
+                            .pet_owners
+                            .borrow()
+                            .get(&f.attacker)
+                            .is_some_and(|owner| {
+                                matches!(
+                                    self.pet_bars.borrow().get(owner),
+                                    Some((PetOrder::Stay(_), _, 0))
+                                )
+                            }),
+                    },
                     chase_distance: self
                         .chase_distances
                         .borrow()
@@ -4571,11 +4573,6 @@ impl PursuitSink for Scenario {
             .get(&guid)
             .filter(|state| state.ranged_posture_active)
             .map(|state| (state.ranged_distance, state.ranged_angle))
-    }
-    fn combat_movement_enabled(&self, guid: u64) -> bool {
-        self.movement_intent(guid)
-            .and_then(|intent| intent.combat_movement)
-            .unwrap_or(true)
     }
     fn chase_gait(&self, guid: u64) -> Gait {
         match self.movement_intent(guid).and_then(|intent| intent.walking) {

@@ -121,9 +121,14 @@ impl LegInFlight {
     }
 
     fn rendered_at(&self, now_micros: u64) -> (Point, bool) {
+        let (at, landed, _) = self.rendered_segment(now_micros);
+        (at, landed)
+    }
+
+    fn rendered_segment(&self, now_micros: u64) -> (Point, bool, usize) {
         let t = spline_t(now_micros, self.started_micros, self.dur_ms);
         if !self.waypoints.is_empty() {
-            let (at, _) = self.sample_path(now_micros);
+            let (at, next) = self.sample_path(now_micros);
             return (
                 Point {
                     x: at.0,
@@ -131,18 +136,19 @@ impl LegInFlight {
                     z: at.2,
                 },
                 t >= 1.0,
+                next,
             );
         }
         // Interpolation can round past the authored endpoint even at t == 1.
         if t >= 1.0 {
-            return (self.dest, true);
+            return (self.dest, true, 0);
         }
         let at = Point {
             x: self.start.x + (self.dest.x - self.start.x) * t,
             y: self.start.y + (self.dest.y - self.start.y) * t,
             z: self.start.z + (self.dest.z - self.start.z) * t,
         };
-        (at, false)
+        (at, false, 0)
     }
 
     /// The client follows the direction of travel until a final facing takes effect at landing.
@@ -157,12 +163,20 @@ impl LegInFlight {
     }
 
     fn travel_heading(&self, now_micros: u64) -> Option<f32> {
+        let next = if self.waypoints.is_empty() {
+            0
+        } else {
+            self.sample_path(now_micros).1
+        };
+        self.segment_heading(next)
+    }
+
+    fn segment_heading(&self, next: usize) -> Option<f32> {
         // SplineBase::EvaluateDerivativeLinear uses the two vertices. Subtracting
         // the rounded world position instead loses precision near the next node.
         let (dx, dy) = if self.waypoints.is_empty() {
             (self.dest.x - self.start.x, self.dest.y - self.start.y)
         } else {
-            let (_, next) = self.sample_path(now_micros);
             let i = next.min(self.waypoints.len() - 1);
             let a = self.segment_start(i);
             let b = self.waypoints[i];
@@ -245,7 +259,7 @@ pub(crate) trait MotionSink {
     fn path_obstruction(&self, leg: &LegInFlight, now_micros: u64) -> Option<Point>;
     /// Roots and stuns halt even forced movement. Fear suppresses only voluntary movement.
     fn movement_blocked(&self, guid: u64) -> bool;
-    fn movement_suppressed(&self, guid: u64) -> bool;
+    fn movement_suppressed(&self, guid: u64, chasing: bool) -> bool;
     /// `leg` has carried its mover to `at`, where it ends when `landed`.
     /// Returns false if relocation cancelled the leg without reaching its destination.
     fn follow_leg(&mut self, leg: &LegInFlight, at: Point, landed: bool, moved_ms: u32) -> bool;
@@ -733,14 +747,41 @@ pub(crate) struct Pursuit {
     pub no_backing: bool,
     pub combat_reach: f32,
     pub victim_combat_reach: f32,
+    motion: ChaseMotion,
+    /// How far from its victim a pet without melee holds; 0 closes to contact.
+    pub chase_distance: f32,
+}
+
+// AttackStart needs only the mover's restrictions, not the victim's predicted path.
+#[derive(Clone, PartialEq, Debug)]
+struct ChaseMotion {
     pub routing: bool,
-    pub leg: Option<LegInFlight>,
+    leg: Option<ChaseLeg>,
     /// The template's SESSILE static flag: it neither turns to its victim nor moves to it.
     pub sessile: bool,
     /// PetAI::DoAttack leaves a Stay pet idle unless the owner ordered the chase.
     pub stay: bool,
-    /// How far from its victim a pet without melee holds; 0 closes to contact.
-    pub chase_distance: f32,
+}
+
+// Chase decisions use the destination and generator, never the remaining vertices.
+#[derive(Clone, PartialEq, Debug)]
+struct ChaseLeg {
+    dest: Point,
+    run: bool,
+    back_off_from: u64,
+    protected: bool,
+}
+
+#[cfg(test)]
+impl From<&LegInFlight> for ChaseLeg {
+    fn from(leg: &LegInFlight) -> Self {
+        Self {
+            dest: leg.dest,
+            run: leg.run,
+            back_off_from: leg.back_off_from,
+            protected: leg.distancing() || leg.charge_victim != 0 || leg.inform_point.is_some(),
+        }
+    }
 }
 
 pub(crate) trait PursuitSink {
@@ -764,9 +805,6 @@ pub(crate) trait PursuitSink {
     fn start_running(&mut self, guid: u64);
     fn authored_ranged_posture(&self, guid: u64) -> Option<(f32, f32)>;
     fn scripted_chase(&self, guid: u64) -> Option<(u64, f32, f32, f32)>;
-    fn combat_movement_enabled(&self, _guid: u64) -> bool {
-        true
-    }
     fn holds_position(&self, guid: u64) -> bool;
     fn movement_ends_cast(&self, guid: u64) -> bool;
     fn chase_gait(&self, _guid: u64) -> Gait {
@@ -1134,7 +1172,7 @@ fn idle_order(
 }
 
 fn moves_itself<W: IdleSink + MotionSink>(w: &W, guid: u64) -> bool {
-    !w.engaged(guid) && !w.movement_suppressed(guid)
+    !w.engaged(guid) && !w.movement_suppressed(guid, false)
 }
 
 fn patrol<W: IdleSink + MotionSink>(w: &mut W, tick: &TickContext, active: &HashSet<u64>) -> usize {
@@ -2143,7 +2181,7 @@ fn chase<W: PursuitSink + MotionSink + IdleSink + EngageSink>(
 ) -> usize {
     let mut pursuits = w.pursuits(&tick.scope);
     // A creature without a leg stands still, so it searches before one that is still moving.
-    pursuits.sort_unstable_by_key(|c| (c.leg.is_some(), c.guid));
+    pursuits.sort_unstable_by_key(|c| (c.motion.leg.is_some(), c.guid));
     let visited = pursuits.len();
     for c in pursuits {
         chase_one(w, tick.now_ms, c);
@@ -2161,10 +2199,11 @@ fn chase_one<W: PursuitSink + MotionSink + IdleSink + EngageSink>(
     let changed = c
         .chase_sample
         .is_none_or(|s| s.changed((at.x, at.y, at.z), moving));
-    if changed && c.chase_sample.is_some_and(|s| !s.due(now_ms)) && !must_stand(w, &c) {
+    let delayed = changed && c.chase_sample.is_some_and(|s| !s.due(now_ms));
+    if delayed && !must_stand(w, c.guid, &c.motion) {
         return;
     }
-    if !chase_allowed(w, &c) {
+    if !chase_allowed(w, c.guid, &c.motion) {
         if c.chase_sample.is_some() {
             w.remember_chase(&c, None);
         }
@@ -2173,7 +2212,13 @@ fn chase_one<W: PursuitSink + MotionSink + IdleSink + EngageSink>(
         }
         return;
     }
-    let result = chase_result(w, now_ms, &c);
+    // A delayed mover reaching this point was already checked above.
+    let result = if delayed || must_stand(w, c.guid, &c.motion) {
+        stand_and_face(w, &c);
+        ChaseResult::Clear
+    } else {
+        chase_result(w, now_ms, &c)
+    };
     if !matches!(result, ChaseResult::Deferred)
         && (changed
             || matches!(result, ChaseResult::Launched)
@@ -2213,18 +2258,15 @@ enum ChaseResult {
     Deferred,
 }
 
-fn chase_allowed<W: PursuitSink + MotionSink>(w: &W, c: &Pursuit) -> bool {
-    !c.routing
-        && !w.movement_suppressed(c.guid)
-        && w.combat_movement_enabled(c.guid)
-        && !c.sessile
-        && !c.leg.as_ref().is_some_and(|leg| {
-            leg.distancing() || leg.charge_victim != 0 || leg.inform_point.is_some()
-        })
+fn chase_allowed(w: &impl MotionSink, guid: u64, motion: &ChaseMotion) -> bool {
+    !motion.routing
+        && !motion.sessile
+        && !motion.leg.as_ref().is_some_and(|leg| leg.protected)
+        && !w.movement_suppressed(guid, true)
 }
 
-fn must_stand<W: PursuitSink>(w: &W, c: &Pursuit) -> bool {
-    c.stay || w.holds_position(c.guid) || w.movement_ends_cast(c.guid)
+fn must_stand(w: &impl PursuitSink, guid: u64, motion: &ChaseMotion) -> bool {
+    motion.stay || w.holds_position(guid) || w.movement_ends_cast(guid)
 }
 
 fn chase_result<W: PursuitSink + MotionSink + IdleSink + EngageSink>(
@@ -2232,15 +2274,11 @@ fn chase_result<W: PursuitSink + MotionSink + IdleSink + EngageSink>(
     now_ms: u32,
     c: &Pursuit,
 ) -> ChaseResult {
-    if must_stand(w, c) {
-        stand_and_face(w, c);
-        return ChaseResult::Clear;
-    }
     // ChaseMovementGenerator::Initialize changes mode even for a victim already in reach.
     if c.walking {
         w.start_running(c.guid);
     }
-    let back_off_from = c.leg.as_ref().map_or(0, |leg| leg.back_off_from);
+    let back_off_from = c.motion.leg.as_ref().map_or(0, |leg| leg.back_off_from);
     if back_off_from != 0 && (back_off_from != c.victim || w.casting(c.guid)) {
         stand_and_face(w, c);
         return ChaseResult::Clear;
@@ -2260,7 +2298,7 @@ fn chase_result<W: PursuitSink + MotionSink + IdleSink + EngageSink>(
                 c.victim_at,
                 c.victim_orientation,
                 radii,
-                crate::combat::is_translating(c.victim_movement_flags) || c.leg.is_some(),
+                crate::combat::is_translating(c.victim_movement_flags) || c.motion.leg.is_some(),
                 offset,
                 angle,
             ) {
@@ -2294,7 +2332,7 @@ fn chase_result<W: PursuitSink + MotionSink + IdleSink + EngageSink>(
         return ChaseResult::Clear;
     }
     let victim_moving = crate::combat::is_translating(c.victim_movement_flags);
-    if c.leg.is_some() && posture.is_none() {
+    if c.motion.leg.is_some() && posture.is_none() {
         let hold = w.caster_hold_range(c.guid) * CASTER_HOLD_MARGIN;
         if hold > 0.0
             && gap_sq <= hold * hold
@@ -2305,7 +2343,7 @@ fn chase_result<W: PursuitSink + MotionSink + IdleSink + EngageSink>(
         }
     }
     let future = c.predicted.unwrap_or(c.victim_at);
-    if c.leg.is_some() {
+    if c.motion.leg.is_some() {
         if back_off_from != 0 {
             if !in_chase_reach(c) {
                 stand_and_face(w, c);
@@ -2335,12 +2373,12 @@ fn chase_result<W: PursuitSink + MotionSink + IdleSink + EngageSink>(
             }))
             || w.line_of_sight(c.guid, Some(c.at), c.victim, c.victim_at))
     {
-        if c.leg.is_none() && !back_off(w, now_ms, c, gap_sq) {
+        if c.motion.leg.is_none() && !back_off(w, now_ms, c, gap_sq) {
             stand_and_face(w, c);
         }
         return ChaseResult::Clear;
     }
-    if c.leg.is_none() && posture.is_none() {
+    if c.motion.leg.is_none() && posture.is_none() {
         let hold = w.caster_hold_range(c.guid) * CASTER_HOLD_MARGIN;
         if hold > 0.0
             && gap_sq <= hold * hold
@@ -2393,7 +2431,7 @@ fn hold_at_chase_distance<W: PursuitSink + MotionSink + IdleSink + EngageSink>(
     gap_sq: f32,
 ) -> ChaseResult {
     let hold = c.chase_distance;
-    let stand_within = if c.leg.is_some() {
+    let stand_within = if c.motion.leg.is_some() {
         hold
     } else {
         hold + c.combat_reach + c.victim_combat_reach
@@ -2440,7 +2478,7 @@ fn can_reach(c: &Pursuit, at: Point, target: Point, future: bool) -> bool {
         z: at.z,
         combat_reach: c.combat_reach,
         is_character: false,
-        moving: c.leg.as_ref().is_some_and(|l| l.run),
+        moving: c.motion.leg.as_ref().is_some_and(|l| l.run),
     };
     let victim = MeleeBody {
         x: target.x,
@@ -2472,12 +2510,16 @@ fn commit_chase_leg<W: MotionSink + IdleSink + PursuitSink>(
     } else {
         chase_math::contact(c.at, target, target, stop_dist, 0.0)
     };
-    if c.leg.as_ref().is_some_and(|l| dist_sq(l.dest, to) < 0.0001) {
+    if c.motion
+        .leg
+        .as_ref()
+        .is_some_and(|l| dist_sq(l.dest, to) < 0.0001)
+    {
         return ChaseResult::Clear;
     }
-    let gait = w.chase_gait(c.guid);
-    let speed = w.speed_of(c.guid, gait);
     if w.flies_home(c.guid) {
+        let gait = w.chase_gait(c.guid);
+        let speed = w.speed_of(c.guid, gait);
         let dur_ms = chase_math::duration(c.at, &[(to.x, to.y, to.z)], speed);
         w.commit_leg(
             c.guid,
@@ -2497,6 +2539,8 @@ fn commit_chase_leg<W: MotionSink + IdleSink + PursuitSink>(
             w.target_not_reachable(c.guid);
             return ChaseResult::Unreachable;
         }
+        let gait = w.chase_gait(c.guid);
+        let speed = w.speed_of(c.guid, gait);
         let dur_ms = chase_math::duration(c.at, &points, speed);
         w.commit_path(c.guid, &points, dur_ms, gait, false);
     }
@@ -2546,7 +2590,7 @@ fn back_off<W: IdleSink + PursuitSink + EngageSink>(
 ) -> bool {
     if c.no_backing
         || crate::combat::is_translating(c.victim_movement_flags)
-        || c.leg.is_some()
+        || c.motion.leg.is_some()
         || c.chase_sample.is_some_and(|s| !s.due(now_ms))
         || w.casting(c.guid)
     {
@@ -2608,7 +2652,7 @@ fn ranged_hold_point(pursuit: &Pursuit, distance: f32, angle: f32) -> Point {
 
 fn stand_and_face<W: PursuitSink>(w: &mut W, c: &Pursuit) {
     if let Some(bearing) = stand_and_face_bearing(c) {
-        if c.leg.is_some() {
+        if c.motion.leg.is_some() {
             w.face(c.guid, c.at, bearing);
         } else {
             w.turn(c.guid, c.at, bearing);
@@ -2619,7 +2663,7 @@ fn stand_and_face<W: PursuitSink>(w: &mut W, c: &Pursuit) {
 fn stand_and_face_bearing(c: &Pursuit) -> Option<f32> {
     let bearing = (c.victim_at.y - c.at.y).atan2(c.victim_at.x - c.at.x);
     let turning = angle_diff(c.orientation, bearing).abs() > FACING_EPSILON_RAD;
-    (c.leg.is_some() || turning).then_some(bearing)
+    (c.motion.leg.is_some() || turning).then_some(bearing)
 }
 
 fn combat_entry<W: EngageSink>(w: &mut W, scope: &TickScope) -> usize {
@@ -2822,7 +2866,7 @@ fn return_home<W: IdleSink + MotionSink>(w: &mut W, tick: &TickContext, c: &Idle
         w.reached_home(c.guid);
         return;
     };
-    if c.at == home.at || w.movement_suppressed(c.guid) {
+    if c.at == home.at || w.movement_suppressed(c.guid, false) {
         w.reached_home(c.guid);
     } else if w.leg_parked(c.guid) {
         // A stop written earlier this firing is the creature's one movement row.
@@ -3033,7 +3077,7 @@ fn rout<W: RoutSink + MotionSink + IdleSink + EngageSink>(w: &mut W, tick: &Tick
     routers.sort_unstable_by_key(|c| c.guid);
     let visited = routers.len();
     for c in routers {
-        if !c.routing || w.movement_suppressed(c.guid) {
+        if !c.routing || w.movement_suppressed(c.guid, false) {
             continue;
         }
         let Some(victim_at) = c.victim_at else {
@@ -3329,10 +3373,12 @@ mod facing_tests {
             no_backing: false,
             combat_reach: 1.5,
             victim_combat_reach: 1.5,
-            routing: false,
-            leg,
-            sessile: false,
-            stay: false,
+            motion: super::ChaseMotion {
+                routing: false,
+                leg: leg.as_ref().map(Into::into),
+                sessile: false,
+                stay: false,
+            },
             chase_distance: 0.0,
         }
     }

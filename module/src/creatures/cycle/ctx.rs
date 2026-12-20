@@ -265,14 +265,17 @@ pub(crate) fn initialize_chase(
     target: u64,
 ) -> (bool, bool) {
     let world = CtxWorld::between_ticks(ctx);
-    let Some(chase) = world.pursuit(
+    let Some((actor, _, leg)) = world.pursuit_pair(
         &TickScope::Only(creature.instance_id),
         creature.guid,
         target,
     ) else {
         return (false, false);
     };
-    if !super::chase_allowed(&world, &chase) || super::must_stand(&world, &chase) {
+    let chase = world.chase_motion(&actor, leg.as_ref(), crate::time::now_micros(ctx));
+    if !super::chase_allowed(&world, actor.guid, &chase)
+        || super::must_stand(&world, actor.guid, &chase)
+    {
         return (false, false);
     }
     // MotionMaster::MoveChase interrupts the previous generator before
@@ -600,6 +603,45 @@ impl<'a> CtxWorld<'a> {
         })
     }
 
+    fn chase_motion(
+        &self,
+        c: &WorldEntity,
+        leg: Option<&CreatureSpline>,
+        now_micros: u64,
+    ) -> super::ChaseMotion {
+        super::ChaseMotion {
+            routing: tick::creature_is_routing(self.ctx, c),
+            leg: leg
+                .filter(|s| crate::world::leg_in_flight(c, Some(s), now_micros))
+                .map(|s| super::ChaseLeg {
+                    dest: Point {
+                        x: s.dx,
+                        y: s.dy,
+                        z: s.dz,
+                    },
+                    run: s.run,
+                    back_off_from: s.back_off_from,
+                    protected: (s.run && s.back_off_from != 0)
+                        || s.charge_victim != 0
+                        || s.inform_point.is_some(),
+                }),
+            sessile: ((c.has_trait(constants::creature_traits::SESSILE)
+                && !self
+                    .ctx
+                    .db
+                    .game_creature_spell_list_state()
+                    .creature_guid()
+                    .find(c.guid)
+                    .is_some_and(|state| state.movement_released))
+                || crate::instance::molten_core::ragnaros::is_boss(c))
+                && !crate::spell::charm::runs_pet_ai(self.ctx, c),
+            stay: crate::creatures::pet_power::is_character_pet(c) && {
+                let order = pet::current_orders(self.ctx, c.owner_guid);
+                order.command == pet::CMD_STAY && order.command_target == 0
+            },
+        }
+    }
+
     fn pursuit_at(
         &self,
         scope: &TickScope,
@@ -640,24 +682,7 @@ impl<'a> CtxWorld<'a> {
                 }),
             combat_reach: combat_reach(self.ctx, &c),
             victim_combat_reach: projected.combat_reach,
-            routing: tick::creature_is_routing(self.ctx, &c),
-            leg: leg
-                .filter(|s| crate::world::leg_in_flight(&c, Some(s), now_micros))
-                .map(|s| as_leg(s, false)),
-            sessile: ((c.has_trait(constants::creature_traits::SESSILE)
-                && !self
-                    .ctx
-                    .db
-                    .game_creature_spell_list_state()
-                    .creature_guid()
-                    .find(c.guid)
-                    .is_some_and(|state| state.movement_released))
-                || crate::instance::molten_core::ragnaros::is_boss(&c))
-                && !crate::spell::charm::runs_pet_ai(self.ctx, &c),
-            stay: crate::creatures::pet_power::is_character_pet(&c) && {
-                let order = pet::current_orders(self.ctx, c.owner_guid);
-                order.command == pet::CMD_STAY && order.command_target == 0
-            },
+            motion: self.chase_motion(&c, leg.as_ref(), now_micros),
             chase_distance: if crate::creatures::alterac_troops::rider(&c) {
                 25.0
             } else if c.entry == crate::creatures::daphne::ENTRY {
@@ -897,17 +922,22 @@ impl<'a> CtxWorld<'a> {
 pub(crate) fn stop_on_stored_leg(ctx: &ReducerContext, leg: CreatureSpline) -> Option<Stop> {
     let now_micros = crate::time::now(ctx).to_micros_since_unix_epoch() as u64;
     let world = CtxWorld::between_ticks(ctx);
-    super::stop_on_leg(&world, &as_leg(leg, false), now_micros)
+    super::stop_on_leg(&world, &as_leg(&leg, false), now_micros)
 }
 
 /// Where the client draws the mover of `leg` at `now_micros`, and its heading when on a path.
 pub(crate) fn leg_position(leg: &CreatureSpline, now_micros: u64) -> (Point, Option<f32>) {
-    let leg = as_leg(leg.clone(), false);
-    let (at, _) = leg.rendered_at(now_micros);
-    (at, leg.drawn_heading(now_micros))
+    let leg = as_leg(leg, false);
+    // Walk deadlines and segment selection are identical for position and tangent.
+    let (at, landed, next) = leg.rendered_segment(now_micros);
+    let heading = leg
+        .final_facing
+        .filter(|_| landed)
+        .or_else(|| leg.segment_heading(next));
+    (at, heading)
 }
 
-fn as_leg(s: CreatureSpline, mover_gone: bool) -> LegInFlight {
+fn as_leg(s: &CreatureSpline, mover_gone: bool) -> LegInFlight {
     LegInFlight {
         guid: s.guid,
         start: Point {
@@ -933,9 +963,8 @@ fn as_leg(s: CreatureSpline, mover_gone: bool) -> LegInFlight {
         final_facing: s.facing.then_some(s.facing_angle),
         waypoints: s
             .path
-            .map(|path| path.points)
-            .unwrap_or_default()
             .iter()
+            .flat_map(|path| &path.points)
             .map(|p| (p.x, p.y, p.z))
             .collect(),
     }
@@ -1017,7 +1046,7 @@ impl MotionSink for CtxWorld<'_> {
                 let mover = entities.guid().find(s.guid);
                 let gone = mover.is_none();
                 movers.extend(mover.map(|mover| (mover.guid, mover)));
-                as_leg(s, gone)
+                as_leg(&s, gone)
             })
             .collect();
         *self.legs.borrow_mut() = Some(LegsInScope {
@@ -1034,9 +1063,12 @@ impl MotionSink for CtxWorld<'_> {
             || eventai::movement::intent(self.ctx, guid).is_some_and(|intent| intent.immobilized)
             || crate::creatures::alterac_command::rooted(self.ctx, guid)
     }
-    fn movement_suppressed(&self, guid: u64) -> bool {
+    fn movement_suppressed(&self, guid: u64, chasing: bool) -> bool {
         crate::spell::is_self_movement_suppressed(self.ctx, guid)
-            || eventai::movement::intent(self.ctx, guid).is_some_and(|intent| intent.immobilized)
+            || eventai::movement::intent(self.ctx, guid).is_some_and(|intent| {
+                intent.immobilized
+                    || (chasing && intent.combat_movement_active && !intent.combat_movement_enabled)
+            })
             || crate::creatures::alterac_command::rooted(self.ctx, guid)
     }
     fn follow_leg(&mut self, leg: &LegInFlight, at: Point, landed: bool, moved_ms: u32) -> bool {
@@ -1205,7 +1237,7 @@ impl IdleSink for CtxWorld<'_> {
         Some(super::Formation::new(
             slot.distance,
             slot.angle,
-            leg.map(|leg| as_leg(leg, false)),
+            leg.as_ref().map(|leg| as_leg(leg, false)),
             member.map_id,
             member.instance_id,
         ))
@@ -1594,12 +1626,7 @@ impl IdleSink for CtxWorld<'_> {
         use lyracore_shared::guid;
         if gait == Gait::Run
             && guid::high(guid) == guid::PET
-            && self
-                .ctx
-                .db
-                .game_world_entity()
-                .guid()
-                .find(guid)
+            && crate::pass::unit(self.ctx, guid)
                 .is_some_and(|unit| crate::creatures::pet_power::is_character_pet(&unit))
         {
             return pet::attack_run_speed(self.ctx, guid);
@@ -3993,10 +4020,6 @@ impl PursuitSink for CtxWorld<'_> {
     }
     fn authored_ranged_posture(&self, guid: u64) -> Option<(f32, f32)> {
         eventai::ranged_posture(self.ctx, guid)
-    }
-    fn combat_movement_enabled(&self, guid: u64) -> bool {
-        eventai::movement::intent(self.ctx, guid)
-            .is_none_or(|intent| !intent.combat_movement_active || intent.combat_movement_enabled)
     }
     fn chase_gait(&self, guid: u64) -> Gait {
         match eventai::movement::intent(self.ctx, guid).map(|intent| intent.walking) {
