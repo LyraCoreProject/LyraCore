@@ -514,6 +514,14 @@ pub(crate) fn disarm(ctx: &ReducerContext, caster: &crate::WorldEntity, object: 
         .filter(|row| row.go_guid == object.guid)
     {
         remove(ctx, &trap);
+    } else if u32::try_from(lyracore_shared::guid::low(
+        crate::gameobject::spawn_guid_of(ctx, &object),
+    ))
+    .is_ok()
+    {
+        // Spell::SendLoot marks a placed trap GO_JUST_DEACTIVATED. It stops
+        // detecting immediately, but GameObject::Update handles the despawn.
+        crate::gameobject::script::queue_deactivation(ctx, object.guid, 0);
     } else {
         crate::gameobject::deactivate_from_script(ctx, object, 0);
     }

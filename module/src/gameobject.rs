@@ -2275,7 +2275,11 @@ fn clear_activation(ctx: &ReducerContext, object: &mut GameObject, kind: u8) {
 
 // GameObject::Update, GO_JUST_DEACTIVATED. NO_DESPAWN added at load is
 // not a template flag. Instances retain only the two mutable lock bits.
-fn deactivation_visuals(ctx: &ReducerContext, object: &GameObject, template: &GameObjectTemplate) {
+fn deactivation_visuals(
+    ctx: &ReducerContext,
+    object: &GameObject,
+    template: &GameObjectTemplate,
+) -> bool {
     if object.animation_progress == 0 {
         let consumable = match template.type_id {
             go_type::GOOBER => template.data1 & go_activation::CONSUMABLE != 0,
@@ -2288,25 +2292,25 @@ fn deactivation_visuals(ctx: &ReducerContext, object: &GameObject, template: &Ga
             _ => false,
         };
         if !consumable {
-            return;
+            return false;
         }
     }
     crate::native::object::despawn_anim(ctx, object.guid);
+    let base = loaded_flags(ctx, object, template);
+    let current = script::flags(ctx, object.guid, base);
     let mut flags = template.flags;
     if crate::instance::is_instanceable(ctx, object.map_id) {
         const LOCK_OR_NO_INTERACT: u32 = 0x02 | 0x10;
-        let current = script::flags(ctx, object.guid, flags);
         flags = (flags & !LOCK_OR_NO_INTERACT) | (current & LOCK_OR_NO_INTERACT);
     }
     // Only persist an override when reading the placement would yield
     // different flags (including NO_DESPAWN added at load).
-    let query = no_damage_immune_index(template.type_id)
-        .and_then(|_| ctx.db.game_gameobject_query().entry().find(template.entry));
-    if flags == spawn_flags(ctx, object, template, query.as_ref()) {
+    if flags == base {
         script::clear_flags(ctx, object.guid);
     } else {
         script::store_flags(ctx, object.guid, flags);
     }
+    flags != current
 }
 
 fn reset_activation(ctx: &ReducerContext, mut object: GameObject, template: &GameObjectTemplate) {
@@ -2450,7 +2454,7 @@ pub(crate) fn show_for_events(ctx: &ReducerContext, guid: u64, shows: bool) -> b
             }
             return false;
         }
-        (true, true) => return reveal_for_events(ctx, object),
+        (true, true) => return reload_placement(ctx, object),
         (false, false) => unload(ctx, object),
         (false, true) => {
             // Event removal also unloads a temporarily hidden placement.
@@ -2500,7 +2504,7 @@ fn show_pool_point_for_events(ctx: &ReducerContext, point_id: u64, shows: bool) 
     changed
 }
 
-fn reveal_for_events(ctx: &ReducerContext, mut object: GameObject) -> bool {
+fn reload_placement(ctx: &ReducerContext, mut object: GameObject) -> bool {
     let Some(template) = ctx
         .db
         .game_gameobject_template()
@@ -2508,12 +2512,19 @@ fn reveal_for_events(ctx: &ReducerContext, mut object: GameObject) -> bool {
         .find(object.template_entry)
     else {
         spacetimedb::log::warn!(
-            "Skipping event gameobject {} with missing template {}",
+            "Skipping unloaded gameobject {} with missing template {}",
             object.guid,
             object.template_entry
         );
         return false;
     };
+    // LoadFromDB(force) bypasses the disabled flag, not a negative
+    // spawn time. A removed summon stays hidden until command 9.
+    if summoned_only(ctx, &object) {
+        script::clear_pending(ctx, object.guid);
+        environment::loaded(ctx, &object, template.type_id);
+        return true;
+    }
     load_delay(ctx, &object, &template);
     environment::loaded(ctx, &object, template.type_id);
     if matches!(template.type_id, go_type::CHEST | go_type::GATHER) {
@@ -2691,7 +2702,7 @@ pub(crate) fn load_from_script(ctx: &ReducerContext, spawn_guid: u64, object: Ga
             .is_some_and(|spawn| spawn.load_only)
         && crate::game_events::spawn_shows(ctx, spawn_guid)
     {
-        reveal_for_events(ctx, object);
+        reload_placement(ctx, object);
     }
 }
 
@@ -2724,10 +2735,8 @@ pub(crate) fn load_placement(
             if !crate::combat::grid_active_at(ctx, scope.0, scope.1, object.x, object.y) {
                 return Err("cannot load a gameobject outside an active grid".into());
             }
-            if crate::game_events::spawn_shows(ctx, spawn) {
-                load_resident_delay(ctx, &object);
-                environment::placement_loaded(ctx, &object);
-                respawn(ctx, object);
+            if crate::game_events::spawn_shows(ctx, spawn) && !reload_placement(ctx, object) {
+                return Err("cannot load a gameobject without its template".into());
             }
         }
         return Ok(());
@@ -2775,6 +2784,7 @@ pub(crate) fn deactivate_from_script(ctx: &ReducerContext, mut object: GameObjec
         .game_gameobject_template()
         .entry()
         .find(object.template_entry);
+    let previous_state = object.state;
     if let Some(template) = &template {
         if template.type_id == go_type::CHEST {
             let restock = chest::restock_delay(ctx, template.entry);
@@ -2791,18 +2801,27 @@ pub(crate) fn deactivate_from_script(ctx: &ReducerContext, mut object: GameObjec
         let _ = remove_from_script(ctx, &object);
         return;
     }
-    if let Some(template) = &template {
+    let flags_changed = if let Some(template) = &template {
         if object.instance_id == 0
             && matches!(template.type_id, go_type::DOOR | go_type::BUTTON)
             && !summoned_only(ctx, &object)
         {
             clear_lock(ctx, object.guid);
         }
-        deactivation_visuals(ctx, &object, template);
-    } else if object.animation_progress != 0 {
-        crate::native::object::despawn_anim(ctx, object.guid);
-    }
-    finish_despawn(ctx, object, template, DespawnReason::Deactivate);
+        deactivation_visuals(ctx, &object, template)
+    } else {
+        if object.animation_progress != 0 {
+            crate::native::object::despawn_anim(ctx, object.guid);
+        }
+        false
+    };
+    let flags_only = flags_changed && previous_state == object.state;
+    finish_despawn(
+        ctx,
+        object,
+        template,
+        DespawnReason::Deactivate { flags_only },
+    );
 }
 
 /// GameObject::Despawn sends the animation even at zero animation progress.
@@ -2825,7 +2844,7 @@ pub(crate) fn despawn_placement(ctx: &ReducerContext, object: GameObject) {
 }
 
 enum DespawnReason {
-    Deactivate,
+    Deactivate { flags_only: bool },
     Direct,
     Firecracker,
 }
@@ -2842,7 +2861,7 @@ fn finish_despawn(
     }
     let base = base_delay(ctx, &object, template.as_ref());
     let delay = match reason {
-        DespawnReason::Deactivate => compute_respawn_delay(ctx, object.spawn_flags, base),
+        DespawnReason::Deactivate { .. } => compute_respawn_delay(ctx, object.spawn_flags, base),
         // Despawn falls back to the authored range even for a persistent
         // door. SetRespawnTime makes this fallback the new base delay.
         DespawnReason::Direct | DespawnReason::Firecracker if base == 0 => {
@@ -2871,7 +2890,12 @@ fn finish_despawn(
     }
     object.despawned = delay != 0;
     object.respawn_at_micros = respawn_deadline(ctx, delay);
-    object.update(ctx);
+    let object = object.update(ctx);
+    // Flags live outside the placement row. A zero-delay reset with
+    // unchanged pose produces no native object delta of its own.
+    if delay == 0 && matches!(reason, DespawnReason::Deactivate { flags_only: true }) {
+        crate::native::object::flags_changed(ctx, &object);
+    }
 }
 
 /// vmangos `Map::ScriptCommand_RespawnGameObject`: shows summoned spawn `spawn_guid` for `secs`.
@@ -2893,6 +2917,11 @@ pub(crate) fn summon_from_relay(
         return Err(format!(
             "relay gameobject {spawn_guid} is not a summoned spawn"
         ));
+    }
+    // RespawnGameObject resolves a resident object, not a DB placement
+    // removed by command 41. Only a load can bring that placement back.
+    if script::unloaded(ctx, guid) {
+        return Err(format!("relay gameobject {spawn_guid} is unloaded"));
     }
     if !object.despawned {
         return Err(format!("relay gameobject {spawn_guid} is already shown"));
@@ -3802,6 +3831,28 @@ pub(crate) fn spawn_flags(
     }
 }
 
+fn loaded_flags(ctx: &ReducerContext, object: &GameObject, template: &GameObjectTemplate) -> u32 {
+    let query = no_damage_immune_index(template.type_id)
+        .filter(|_| {
+            !matches!(
+                template.type_id,
+                go_type::DOOR | go_type::BUTTON | go_type::GOOBER
+            )
+        })
+        .and_then(|_| ctx.db.game_gameobject_query().entry().find(template.entry));
+    spawn_flags(ctx, object, template, query.as_ref())
+}
+
+/// ModifyFlags reads the live placement, including NO_DESPAWN added at load.
+/// A previous FieldSet overrides even those load-time bits.
+pub(crate) fn runtime_flags(
+    ctx: &ReducerContext,
+    object: &GameObject,
+    template: &GameObjectTemplate,
+) -> u32 {
+    script::flags(ctx, object.guid, loaded_flags(ctx, object, template))
+}
+
 fn persistent_placement(template: &GameObjectTemplate, query: Option<&GameObjectQuery>) -> bool {
     // The World importer packs both noDamageImmune and consumable into
     // DESPAWN for the same three types that use reset_activation.
@@ -4323,7 +4374,7 @@ fn use_resolved_gameobject(
         go_type::SPELLCASTER => {
             // GameObject::Use sets GO_FLAG_LOCKED before testing party membership.
             const LOCKED: u32 = 2;
-            if script::flags(ctx, go.guid, tmpl.flags) != LOCKED {
+            if runtime_flags(ctx, &go, &tmpl) != LOCKED {
                 script::set_flags(ctx, &go, LOCKED);
             }
             if settings.as_ref().is_some_and(|s| s.party_only)
@@ -4889,9 +4940,7 @@ pub(crate) fn activate_by_spell(
     // A door can already be in the requested pose and still need the flag
     // change. Publish both together when it does switch.
     if let Some((bit, set)) = flag {
-        let query = no_damage_immune_index(template.type_id)
-            .and_then(|_| ctx.db.game_gameobject_query().entry().find(template.entry));
-        let base = spawn_flags(ctx, &object, &template, query.as_ref());
+        let base = loaded_flags(ctx, &object, &template);
         let current = script::flags(ctx, guid, base);
         let next = if set { current | bit } else { current & !bit };
         if next != current {
