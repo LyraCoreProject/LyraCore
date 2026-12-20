@@ -55,6 +55,12 @@ const PATH: Route = &[
     ((-2894.79, -3540.09, 34.2761), 0),
 ];
 
+#[derive(spacetimedb::SpacetimeType)]
+pub struct EscortReturn {
+    start: CreaturePathPoint,
+    attackers: Vec<u64>,
+}
+
 #[table(accessor = game_ignatz_escort, scheduled(advance_ignatz))]
 pub struct IgnatzEscort {
     #[primary_key]
@@ -81,6 +87,8 @@ pub struct IgnatzEscort {
     pub range_check_ms: u64,
     #[default(None::<CreaturePathPoint>)]
     pub destination: Option<CreaturePathPoint>,
+    #[default(None::<EscortReturn>)]
+    pub interrupted_return: Option<EscortReturn>,
 }
 crate::outside_table_catalog!(game_ignatz_escort);
 
@@ -227,6 +235,7 @@ pub(crate) fn accept(ctx: &ReducerContext, actor: u64, player: u64, entry: u32, 
         quest,
         next: 0,
         destination: None,
+        interrupted_return: None,
         elapsed_ms: 0,
         summons: None,
         last_ms: crate::time::now_ms(ctx),
@@ -625,6 +634,129 @@ fn end_escort(ctx: &ReducerContext, unit: &WorldEntity) {
     disappear(ctx, unit.guid);
 }
 
+// Unit::SelectHostileTarget and npc_escortAI::EnterEvadeMode. An
+// incoming attack is not an entry on the escort's own threat list. Stop
+// the attackers but retain their hostile references for their next AI pass.
+pub(crate) fn lost_chase(ctx: &ReducerContext, actor: u64) {
+    use crate::{combat::engage::game_spell_victim, game_creature_ai_state, game_melee_attack};
+    let escorts = ctx.db.game_ignatz_escort();
+    let Some(row) = escorts.actor().find(actor) else {
+        return;
+    };
+    let attacks = ctx.db.game_melee_attack();
+    if row.life != super::current_life_seq(ctx, actor)
+        || attacks.attacker_guid().find(actor).is_some()
+        || ctx
+            .db
+            .game_spell_victim()
+            .by_target()
+            .filter(actor)
+            .next()
+            .is_some()
+        || crate::threat::threat_list_len(ctx, actor) != 0
+        || crate::threat::forced_target(ctx, actor, crate::time::now_ms(ctx)).is_some()
+        || crate::spell::charm::is_charmed(ctx, actor)
+    {
+        return;
+    }
+    let entities = ctx.db.game_world_entity();
+    let Some(unit) = entities.guid().find(actor) else {
+        return;
+    };
+    if !unit.in_combat() || !crate::threat::can_have_threat_list(ctx, &unit) {
+        return;
+    }
+    let Some(start) = ctx
+        .db
+        .game_creature_ai_state()
+        .creature_guid()
+        .find(actor)
+        .and_then(|s| s.combat_start)
+    else {
+        return;
+    };
+    // Only handle the NPC chase handoff here. Player attacks, commanded
+    // pets and creatures without threat lists cannot resume via AI selection.
+    let incoming = attacks.by_target().filter(actor).collect::<Vec<_>>();
+    if incoming.is_empty()
+        || incoming.iter().any(|a| {
+            a.ranged_spell_id != 0
+                || !entities.guid().find(a.attacker_guid).is_some_and(|u| {
+                    u.owner_guid == 0 && crate::threat::can_have_threat_list(ctx, &u)
+                })
+        })
+    {
+        return;
+    }
+    for a in &incoming {
+        // AttackStart normally creates this zero-threat reference. A
+        // scripted attack may have started before the first damage tick.
+        crate::threat::add_threat(ctx, a.attacker_guid, actor, 0);
+    }
+    crate::combo::forget(ctx, actor);
+    crate::spell::source_behavior::remove_auras_on_evade(ctx, actor);
+    crate::combat::engage::stop_combat(ctx, actor);
+    crate::loot::tag::clear(ctx, actor);
+    super::reset_engagement(ctx, actor);
+    // POINT_LAST_POINT is interruptible, unlike a home evade. Leave the
+    // route destination and the original combat start intact on re-entry.
+    let Some(mut row) = escorts.scheduled_id().find(row.scheduled_id) else {
+        return;
+    };
+    let back = ScriptedMove {
+        to: (start.x, start.y, start.z),
+        run: true,
+        travel_ms: 0,
+        pathfinding: true,
+        inform_point: None,
+    };
+    if let Err(error) = back.start_with_options(ctx, actor, None, 0) {
+        spacetimedb::log::warn!("Escort {actor} return: {error}");
+    }
+    row.interrupted_return = Some(EscortReturn {
+        start,
+        attackers: incoming.into_iter().map(|a| a.attacker_guid).collect(),
+    });
+    escorts.scheduled_id().update(row);
+}
+
+// CreatureAI::AttackedBy only answers a real attack. The attacker may
+// have lost its hostile reference or selected a higher threat meanwhile.
+fn attacks_again(
+    actor: u64,
+    retained: bool,
+    victim: Option<u64>,
+    reselect: impl FnOnce() -> Option<u64>,
+) -> bool {
+    retained && victim.or_else(reselect) == Some(actor)
+}
+
+fn resume_attackers(ctx: &ReducerContext, actor: u64, pending: EscortReturn) {
+    use crate::{game_melee_attack, game_threat};
+    let melee = ctx.db.game_melee_attack();
+    for opponent in pending.attackers {
+        let retained = ctx
+            .db
+            .game_threat()
+            .by_creature()
+            .filter(opponent)
+            .any(|r| r.source_guid == actor);
+        let victim = || melee.attacker_guid().find(opponent).map(|a| a.target_guid);
+        if attacks_again(actor, retained, victim(), || {
+            super::cycle::reselect_victim(ctx, opponent);
+            victim()
+        }) && melee.attacker_guid().find(actor).is_none()
+            && !crate::spell::is_action_blocked(ctx, actor)
+            && crate::combat::arm_creature_engagement(ctx, actor, opponent, false)
+        {
+            crate::combat::enter_combat_with(ctx, actor, opponent);
+        }
+    }
+    if melee.attacker_guid().find(actor).is_some() {
+        eventai::mobility::change_state(ctx, actor, |s| s.combat_start = Some(pending.start));
+    }
+}
+
 fn escort_busy(ctx: &ReducerContext, unit: &WorldEntity) -> bool {
     unit.in_combat()
         || crate::combat::is_engaged(ctx, unit.guid)
@@ -661,6 +793,19 @@ pub fn advance_ignatz(ctx: &ReducerContext, row: IgnatzEscort) {
     if !crate::time::scheduler_authorized(ctx) || !escorts.scheduled_id().delete(row.scheduled_id) {
         return;
     }
+    let mut row = row;
+    if let Some(pending) = row.interrupted_return.take() {
+        if super::current_life_seq(ctx, row.actor) == row.life
+            && ctx
+                .db
+                .game_world_entity()
+                .guid()
+                .find(row.actor)
+                .is_some_and(|u| !u.dead)
+        {
+            resume_attackers(ctx, row.actor, pending);
+        }
+    }
     let Some(unit) = ctx
         .db
         .game_world_entity()
@@ -673,7 +818,6 @@ pub fn advance_ignatz(ctx: &ReducerContext, row: IgnatzEscort) {
     let Some((path, _)) = route(unit.entry, row.quest) else {
         return;
     };
-    let mut row = row;
     let now = crate::time::now_ms(ctx);
     let delta = now.saturating_sub(row.last_ms);
     row.last_ms = now;
@@ -744,6 +888,16 @@ pub fn advance_ignatz(ctx: &ReducerContext, row: IgnatzEscort) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_attack_that_resumes_against_the_escort_gets_an_answer() {
+        let never = || panic!("should not reselect");
+        assert!(!attacks_again(1, false, None, never));
+        assert!(!attacks_again(1, true, Some(2), never));
+        assert!(!attacks_again(1, true, None, || Some(2)));
+        assert!(attacks_again(1, true, None, || Some(1)));
+        assert!(attacks_again(1, true, Some(1), never));
+    }
 
     #[test]
     fn yehkinya_pauses_at_one_then_flies_to_the_exported_endpoint() {
