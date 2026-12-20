@@ -291,6 +291,21 @@ def creates(packets):
     return [packed_guid(block[1:]) for _, block in update_blocks(packets) if block[0] in (2, 3)]
 
 
+def out_of_range(packets):
+    """A viewer refresh removes a batch in one OUT_OF_RANGE_OBJECTS block."""
+    result = []
+    for _, block in update_blocks(packets):
+        if block[0] != 4:
+            continue
+        count, = struct.unpack_from('<I', block, 1)
+        offset = 5
+        for _ in range(count):
+            result.append(packed_guid(block[offset:]))
+            offset += 1 + block[offset].bit_count()
+        assert offset == len(block)
+    return result
+
+
 def destroys(packets):
     return [struct.unpack('<Q', body)[0] for opcode, body in packets if opcode == 0xaa]
 

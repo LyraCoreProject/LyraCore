@@ -14,7 +14,7 @@ import traceback
 import admission
 from eventai_speech import check_eventai_speech
 from headless import (AUTH_CHALLENGE, INSTANT_LOGOUT, Logon, cast, creates, creates_for, destroys, item_pointer, packed_guid, read_exact,
-                      gameobject_guid, spell_go_misses, spell_go_parts, spell_id, teleport_ack, values)
+                      gameobject_guid, out_of_range, spell_go_misses, spell_go_parts, spell_id, teleport_ack, values)
 from host import MODULE, TRANSFER_SECONDS, Host
 from operator_items import check_operator_items
 from operator_spells import check_operator_spells
@@ -104,13 +104,16 @@ def acknowledge_controls(host, client, peer, packets):
     guid = client.guid
     expected = []
     for opcode, body in packets:
-        if opcode not in (0xe8, 0xea, 0xde, 0xdf):
+        if opcode not in (0xe8, 0xea, 0xde, 0xdf, 0xe2):
             continue
         counter = struct.unpack_from('<I', body, 1 + body[0].bit_count())[0]
         x, y, z, orientation, timestamp = host.rows(f'SELECT x,y,z,orientation,last_move_ms FROM game_world_entity WHERE guid = {guid}')[0]
         movement = struct.pack('<IIffffI', 0, (timestamp + 1) & 0xffffffff, x, y, z, orientation, 0)
-        request, relay = {0xe8: (0xe9, 0xec), 0xea: (0xeb, 0xed), 0xde: (0x2d0, 0x2b1), 0xdf: (0x2d0, 0x2b1)}[opcode]
+        request, relay = {0xe8: (0xe9, 0xec), 0xea: (0xeb, 0xed), 0xde: (0x2d0, 0x2b1), 0xdf: (0x2d0, 0x2b1),
+                          0xe2: (0xe3, 0xcd)}[opcode]
         trailer = struct.pack('<I', int(opcode == 0xde)) if opcode in (0xde, 0xdf) else b''
+        if opcode == 0xe2:
+            trailer = body[-4:]
         client.send(request, struct.pack('<QI', guid, counter) + movement + trailer)
         client.collect()
         expected.append(relay)
@@ -618,8 +621,10 @@ def check_social(host):
     def list_packets(packets):
         return [packet for packet in packets if packet[0] in (0x67, 0x6b)]
 
+    # Login sends both lists. CMSG_FRIEND_LIST refreshes only friends.
+    assert list_packets(client.entered) == [(0x67, b'\0'), (0x6b, b'\0')]
     client.send(0x66)
-    assert list_packets(client.collect()) == [(0x67, b'\0'), (0x6b, b'\0')]
+    assert list_packets(client.collect()) == [(0x67, b'\0')]
     for request in (0x69, 0x6c):
         client.send(request, b'Missingname\0')
         assert not any(opcode == 0x68 for opcode, _ in client.collect())
@@ -637,13 +642,13 @@ def check_social(host):
     peer.collect()
     client.send(0x66)
     friend = b'\1' + struct.pack('<QBIII', peer_guid, 2, zone, level, 8)
-    assert list_packets(client.collect()) == [(0x67, friend), (0x6b, b'\0')]
+    assert list_packets(client.collect()) == [(0x67, friend)]
     client.send(0x6c, b'Peer\0')
     assert status(15, peer_guid) in client.collect()
     client.send(0x6c, b'Peer\0')
     assert status(14, peer_guid) in client.collect()
     client.send(0x66)
-    assert list_packets(client.collect()) == [(0x67, friend), (0x6b, b'\1' + struct.pack('<Q', peer_guid))]
+    assert list_packets(client.collect()) == [(0x67, friend)]
     for _ in range(2):
         client.send(0x6d, struct.pack('<Q', peer_guid))
         assert [packet for packet in client.collect() if packet[0] == 0x68] == [status(16, peer_guid)]
@@ -655,7 +660,7 @@ def check_social(host):
     peer.collect()
     assert [packet for packet in client.collect() if packet[0] == 0x68] == [status(3, peer_guid)]
     client.send(0x66)
-    assert list_packets(client.collect()) == [(0x67, b'\1' + struct.pack('<QB', peer_guid, 0)), (0x6b, b'\0')]
+    assert list_packets(client.collect()) == [(0x67, b'\1' + struct.pack('<QB', peer_guid, 0))]
     client.send(0x6a, struct.pack('<Q', peer_guid))
     assert status(5, peer_guid) in client.collect()
     client.send(0x69, b'Peer\0')
@@ -1543,7 +1548,8 @@ def check_duels(host):
         first.send(0x12e, cast(5090173, second_guid))
         packets = first.collect()
         assert host.rows('SELECT state FROM game_duel') == [[0]], duel_packets(packets)
-        flag = host.rows('SELECT flag_guid FROM game_duel')[0][0]
+        stored = host.rows('SELECT flag_guid FROM game_duel')[0][0]
+        flag = host.rows(f'SELECT client_id FROM game_script_object_client WHERE go_guid = {stored}')[0][0]
         for received in [packets, second.collect()]:
             assert (0x167, struct.pack('<QQ', flag, first_guid)) in received
             assert creates(received).count(flag) == 1
@@ -1750,6 +1756,10 @@ def check_world_objects(host):
             offset = 1 + body[0].bit_count()
             x, y, z, spline_id, kind = struct.unpack_from('<fffIB', body, offset)
             offset += 17
+            if kind == 1:  # STOP ends at the movement type.
+                assert offset == len(body)
+                result.append(dict(start=(x, y, z), id=spline_id, kind=kind))
+                continue
             angle = None
             if kind == 4:
                 angle = struct.unpack_from('<f', body, offset)[0]
@@ -1798,7 +1808,7 @@ def check_world_objects(host):
     spawned = outside.collect()
     assert door in creates(spawned)
     assert values(spawned, door, create=True)[14] == 1
-    assert [values(spawned, door)[i] for i in range(10, 14)] == [0, 0, 0, 0x3f800000]
+    assert [values(spawned, door, create=True).get(i, 0) for i in range(10, 14)] == [0, 0, 0, 0x3f800000]
     assert door not in creates(first.collect() + second.collect())
     grant = host.rows(f'SELECT id FROM game_aoi_grant WHERE viewer_guid = {outside_guid} AND layer = 1 AND entity_guid = {door_spawn}')[0][0]
     outside.send(0xb1, struct.pack('<Q', door))
@@ -1809,23 +1819,25 @@ def check_world_objects(host):
     assert not values(first.collect() + second.collect(), door)
     host.sql(f'UPDATE game_gameobject SET rotation_0 = 0.5, rotation_1 = 0.5, rotation_2 = 0.5, rotation_3 = 0.5 WHERE guid = {door_spawn}')
     outside.send(0xb1, struct.pack('<Q', door))
+    # A second click cannot toggle an active door. Reset it before the encounter opens it.
+    assert not values(outside.collect(), door)
+    host.call('debug_force_gameobject_respawn', [door_entry])
     closed = outside.collect()
     assert values(closed, door)[14] == 1
-    assert [values(closed, door)[i] for i in range(10, 14)] == [0x3f000000] * 4
+    assert not set(range(10, 14)).intersection(values(closed, door))
     host.call('debug_encounter_open_door', [door_entry, 0])
     opened = outside.collect()
     assert values(opened, door)[14] == 0 and door not in creates(opened)
-    assert [values(opened, door)[i] for i in range(10, 14)] == [0x3f000000] * 4
+    assert not set(range(10, 14)).intersection(values(opened, door))
     host.call('debug_encounter_open_door', [door_entry, 0])
     assert not values(outside.collect(), door)
     host.call('debug_enter_instance', [first_guid, 0])
     joined = first.collect()
     assert door in creates(joined)
     assert values(joined, door, create=True).get(14, 0) == 0
-    assert [values(joined, door)[i] for i in range(10, 14)] == [0x3f000000] * 4
-    create_index = next(i for i, (opcode, body) in enumerate(joined) if opcode == 0xa9 and body[5] in (2, 3) and packed_guid(body[6:]) == door)
-    rotation_index = next(i for i, (opcode, body) in enumerate(joined) if opcode == 0xa9 and body[5] == 0 and packed_guid(body[6:]) == door)
-    assert create_index < rotation_index
+    # The CREATE carries rotation. Stationary door toggles only update state and flags.
+    assert [values(joined, door, create=True)[i] for i in range(10, 14)] == [0x3f000000] * 4
+    assert not set(range(10, 14)).intersection(values(joined, door))
     host.call('debug_enter_instance', [first_guid, instance])
     restored = first.collect()
     assert [values(restored, creature, create=True).get(i, 0) for i in (37, 38, 39)] == [weapon, 0, weapon]
@@ -1852,20 +1864,20 @@ def check_world_objects(host):
     second.collect()
     host.call('debug_force_cast', [first_guid, 50310])
     mounted = first.collect()
-    observed = second.collect()
+    observed = acknowledge_controls(host, first, second, mounted)
     own_speed = [struct.unpack('<f', body[-4:])[0] for opcode, body in mounted if opcode == 0xe2 and packed_guid(body) == first_guid]
-    peer_speed = [struct.unpack('<f', body[-4:])[0] for opcode, body in observed if opcode == 0x2fe and packed_guid(body) == first_guid]
+    peer_speed = [struct.unpack('<f', body[-4:])[0] for opcode, body in observed if opcode == 0xcd and packed_guid(body) == first_guid]
     assert own_speed and all(abs(speed - 11.2) < 0.0001 for speed in own_speed), own_speed
     assert peer_speed == own_speed and not any(opcode == 0xe2 for opcode, _ in observed)
-    assert not any(opcode in (0xe2, 0x2fe) for opcode, _ in outside.collect())
+    assert not any(opcode in (0xe2, 0xcd) for opcode, _ in outside.collect())
     first.send(0x136, struct.pack('<I', 50310))
     dismounted = first.collect()
-    observed = second.collect()
+    observed = acknowledge_controls(host, first, second, dismounted)
     assert [struct.unpack('<f', body[-4:])[0] for opcode, body in dismounted if opcode == 0xe2 and packed_guid(body) == first_guid] == [7.0]
-    assert [struct.unpack('<f', body[-4:])[0] for opcode, body in observed if opcode == 0x2fe and packed_guid(body) == first_guid] == [7.0]
+    assert [struct.unpack('<f', body[-4:])[0] for opcode, body in observed if opcode == 0xcd and packed_guid(body) == first_guid] == [7.0]
     assert not any(opcode == 0xe2 for opcode, _ in observed)
     host.call('debug_teleport', [outside_guid, 0, 3300, 1000, 0, 0])
-    assert door in destroys(outside.collect())
+    assert door in out_of_range(outside.collect())
     host.call('debug_teleport', [outside_guid, 0, 3000, 1000, 0, 0])
     assert door in creates(outside.collect())
 
@@ -1937,26 +1949,31 @@ def check_world_objects(host):
     host.call('debug_enter_instance', [second_guid, instance])
     joined = second.collect()
     assert creature in creates(joined)
-    replay = splines(joined, creature)
-    assert len(replay) == 1 and replay[0]['id'] == curved[0]['id']
-    assert 0 < replay[0]['duration'] < curved[0]['duration']
-    assert replay[0]['start'][0] > curved[0]['start'][0]
-    create_index = next(i for i, (opcode, body) in enumerate(joined) if opcode == 0xa9 and body[5] in (2, 3) and packed_guid(body[6:]) == creature)
-    move_index = next(i for i, (opcode, body) in enumerate(joined) if opcode == 0xdd and packed_guid(body) == creature)
-    assert create_index < move_index
+    # Late viewers get the running leg inside CREATE, without another MONSTER_MOVE.
+    assert not splines(joined, creature)
+    [(_, block)] = creates_for(joined, creature)
+    movement = 4 + block[1].bit_count()
+    assert struct.unpack_from('<I', block, movement)[0] & 0x00400000
+    assert struct.unpack_from('<f', block, movement + 8)[0] > curved[0]['start'][0]
+    flags, elapsed, duration, leg = struct.unpack_from('<IIII', block, movement + 52)
+    assert flags == 0 and leg == curved[0]['id']
+    assert 0 < elapsed < duration == curved[0]['duration']
     first.collect()
 
     host.call('debug_creature_face', [creature, sx + 20, sy + 40])
     facing = splines(first.collect(), creature)
-    assert len(facing) == 2 and facing[0]['kind'] == 0 and facing[0]['duration'] == 0
-    assert facing[1]['kind'] == 4 and facing[1]['duration'] == 0
+    assert len(facing) == 2 and facing[0]['kind'] == 1
+    assert facing[1]['kind'] == 4 and facing[1]['duration'] == 1
     assert facing[1]['id'] > facing[0]['id'] > curved[0]['id']
     assert facing == splines(second.collect(), creature)
     assert not splines(outside.collect(), creature)
     host.call('debug_enter_instance', [second_guid, 0])
     second.collect()
     host.call('debug_enter_instance', [second_guid, instance])
-    assert splines(second.collect(), creature) == [facing[1]]
+    joined = second.collect()
+    assert creature in creates(joined) and not splines(joined, creature)
+    [(_, block)] = creates_for(joined, creature)
+    assert not struct.unpack_from('<I', block, 4 + block[1].bit_count())[0] & 0x00400000
     first.collect()
 
     host.call('debug_teleport', [first_guid, 1, 3000, 1000, 0, 0])
@@ -2423,7 +2440,7 @@ def check_pets(host):
     observer_values = values(observed, pet, create=True) | values(observed, pet)
     assert owner_values[139] == observer_values[139] == pet_number
     assert owner_values[140] == observer_values[140]
-    assert owner_values[27] > 0 and owner_values[33] == 1_050_000 and owner_values[141] == 0
+    assert owner_values[27] > 0 and owner_values[33] == 1_050_000 and owner_values.get(141, 0) == 0
     assert all(field not in observer_values for field in (27, 33, 141, 142))
     old_stamp = owner_values[140]
 
@@ -2758,11 +2775,19 @@ def check_mail(host):
         host.sql(f'UPDATE game_gameobject SET {column} = 0 WHERE guid = {mailbox_spawn}')
     assert purse(first_guid) == 1000
 
-    result(send(name='mAiLtWo', money=130, cod=250), 0, 0, 0)
+    def deliver(subject):
+        assert not mail_packets(second.collect())
+        host.call('debug_deliver_mail_fixture', [second_guid, subject])
+        arrived = []
+        host.wait_until(lambda: arrived.extend(second.collect()) or (0x285, bytes(4)) in arrived,
+                        'delayed mail did not arrive')
+        assert arrived.count((0x285, bytes(4))) == 1
+
+    result(send(name='mAiLtWo', subject='delivery: letter', money=130, cod=250), 0, 0, 0)
     assert purse(first_guid) == 840
     letter, cod, due = host.rows(f'SELECT id, cod, deliver_micros FROM game_mail WHERE recipient_guid = {second_guid}')[0]
-    assert cod == 0 and due == 0
-    assert (0x285, bytes(4)) in second.collect()
+    assert cod == 0 and due > int(time.time() * 1_000_000) + 3_590_000_000
+    deliver('delivery: letter')
     assert not mail_packets(watcher.collect())
     listing = inbox(second)
     assert listing[0] == 1 and struct.unpack_from('<I', listing, 1)[0] == letter and b'letter\0' in listing
@@ -2832,14 +2857,7 @@ def check_mail(host):
     assert not mail_packets(second.collect()) and inbox(second) == b'\0'
     result(request(second, 0x246, delayed), delayed, 2, 6, bytes(8))
     assert text(second, delayed) == [struct.pack('<I', delayed) + b'\0']
-    host.call('debug_deliver_mail_fixture', [second_guid, 'delivery: native cod'])
-    arrived = []
-    for _ in range(100):
-        arrived += second.collect()
-        if (0x285, bytes(4)) in arrived:
-            break
-        time.sleep(0.02)
-    assert arrived.count((0x285, bytes(4))) == 1
+    deliver('delivery: native cod')
     delivered_list = inbox(second)
     assert delivered_list[0] == 1
     attachment = delivered_list.index(b'delivery: native cod\0') + len(b'delivery: native cod\0')
@@ -2875,11 +2893,11 @@ def check_mail(host):
     assert purse(first_guid) == 1220
     result(request(second, 0x246, delayed), delayed, 2, 6, bytes(8))
 
-    result(send(subject='return me', money=10), 0, 0, 0)
-    second.collect()
+    result(send(subject='delivery: return me', money=10), 0, 0, 0)
+    deliver('delivery: return me')
 
     def returned_letter():
-        return host.rows("SELECT id FROM game_mail WHERE subject = 'return me'")[0][0]
+        return host.rows("SELECT id FROM game_mail WHERE subject = 'delivery: return me'")[0][0]
 
     sent = returned_letter()
     result(request(second, 0x248, sent), sent, 3, 0)
@@ -2898,7 +2916,8 @@ def check_mail(host):
     alt_item = host.rows(f'SELECT guid FROM game_item_instance WHERE owner_guid = {first_guid} AND entry = 5090050')[0][0]
     first.collect()
     result(send(name='Mailalt', item=alt_item), 0, 0, 0)
-    assert host.rows(f'SELECT deliver_micros, item_entry FROM game_mail WHERE recipient_guid = {alt_guid}') == [[0, 5090050]]
+    [[due, entry]] = host.rows(f'SELECT deliver_micros, item_entry FROM game_mail WHERE recipient_guid = {alt_guid}')
+    assert entry == 5090050 and due > int(time.time() * 1_000_000) + 3_590_000_000
     second.send(0x238, struct.pack('<Q', mailbox) + b'Mailone\0delivery: native copy\0\0' + struct.pack('<IIQIIII', 0, 0, copy, 0, 0, 0, 0))
     result(second.collect(), 0, 0, 0)
     copy_mail = host.rows("SELECT id FROM game_mail WHERE subject = 'delivery: native copy'")[0][0]
@@ -3210,9 +3229,9 @@ def check_party(host):
 
     client.send(0x7b)
     disbanded = client.collect()
-    assert (0x7c, b'') in disbanded
+    assert (0x7d, bytes(14)) in disbanded
     assert values(disbanded, guid)[190] & 1 == 0
-    assert (0x7c, b'') in peer.collect()
+    assert (0x7d, bytes(14)) in peer.collect()
     invite('Missinggroupmember', 1)
     invite('Native', 1)
     host.call('debug_teleport', [peer_guid, 1, 11, 0, 0, 0])
@@ -3376,8 +3395,8 @@ def check_party(host):
     roster(client.collect())
     peer.collect()
     client.send(0x7b)
-    assert (0x7c, b'') in client.collect()
-    assert (0x7c, b'') in peer.collect()
+    assert (0x7d, bytes(14)) in client.collect()
+    assert (0x7d, bytes(14)) in peer.collect()
     invite()
     peer.collect()
     peer.send(0x72)
@@ -3698,7 +3717,7 @@ def check_companion_actions(host, first, second, guid, other_guid):
     assert host.rows('SELECT id FROM game_group_member WHERE character_guid = 1')
     host.call('debug_set_sessionless_action_consent', [1, True])
     group_action(leave=True)
-    assert (0x7c, b'') in first.collect()
+    assert (0x7d, bytes(14)) in first.collect()
     assert not host.rows('SELECT id FROM game_group_member WHERE character_guid = 1')
 
     host.rest_for_logout(other_guid)
@@ -3885,8 +3904,12 @@ def check_chat(host):
     host.restore('game_character_contact', 'id = 5090901')
     host.sql(f"INSERT INTO game_character_contact (id,owner_guid,owner_identity,target_guid,is_ignore) VALUES (5090901,{peer_guid},0x{'00' * 32},{guid},true)")
     send(client, 6, 'ignored whisper', target='Peer')
-    assert chat(client.collect()) == [line(7, peer_guid, 'ignored whisper', tag=1), line(20, peer_guid, 'Back soon'), line(22, peer_guid, 'Peer')]
-    assert not chat(peer.collect())
+    assert chat(client.collect()) == [line(7, peer_guid, 'ignored whisper', tag=1), line(20, peer_guid, 'Back soon')]
+    # The receiving client drops the whisper and sends CMSG_CHAT_IGNORED.
+    assert chat(peer.collect()) == [line(6, guid, 'ignored whisper')]
+    peer.send(0x225, struct.pack('<Q', guid))
+    peer.collect()
+    assert chat(client.collect()) == [line(22, peer_guid, 'Peer')]
     send(client, 1, 'party ignores the ignore list')
     expected = line(1, guid, 'party ignores the ignore list', 7)
     assert chat(client.collect()) == [expected]
@@ -4320,8 +4343,10 @@ def check_character_create(host):
     assert not host.rows('SELECT * FROM game_native_player')
     client.send(0x3d, struct.pack('<Q', guid))
     initial = client.collect()
-    assert (0x2f4, bytes(12) + bytes([0])) in initial
-    assert initial[0][0] == 0x236, [hex(opcode) for opcode, _ in initial]
+    # The fixture has no resolved zone to supply weather.
+    assert not any(op == 0x2f4 for op, _ in initial)
+    # Proficiencies precede LOGIN_VERIFY_WORLD on first entry.
+    assert [op for op, _ in initial[:4]] == [0x127, 0x127, 0x127, 0x236]
     assert creates(initial).count(guid) == 1
 
 
@@ -5093,12 +5118,13 @@ def check_aoi(host):
         time.sleep(0.02)
     assert any(opcode == 0xee and packed_guid(body) == guid for opcode, body in motion)
     assert not any(opcode == 0xee for opcode, _ in client.collect())
-    host.call('debug_teleport', [guid, 0, 150, 0, 0, 0])
+    # Peer stands at x=10. A held grant extends the 100-yard radius by one yard.
+    host.call('debug_teleport', [guid, 0, 111, 0, 0, 0])
     assert guid not in destroys(peer.collect())
-    assert peer_guid not in destroys(client.collect())
+    assert peer_guid not in out_of_range(client.collect())
     host.call('debug_teleport', [guid, 0, 200, 0, 0, 0])
     assert destroys(peer.collect()).count(guid) == 1
-    assert destroys(client.collect()).count(peer_guid) == 1
+    assert out_of_range(client.collect()).count(peer_guid) == 1
     host.call('debug_teleport', [guid, 0, 0, 0, 0, 0])
     assert creates(peer.collect()).count(guid) == 1
     assert creates(client.collect()).count(peer_guid) == 1
@@ -5320,7 +5346,7 @@ def check_combo_points(host):
     guid = rogue.guid
     host.call('debug_learn_spell', [guid, 133])
     host.restore('game_spell', 'spell_id = 133', 'gcd_ms', 'cast_flags', 'cost', 'damage_class', 'speed_yps')
-    host.restore('game_spell_effect', 'spell_id = 133', 'kind')
+    host.restore('game_spell_effect', 'spell_id = 133', 'kind', 'base_points', 'die_sides', 'per_level')
     # Without a speed each combo effect lands in its cast, as a melee combo builder does.
     host.sql('UPDATE game_spell SET gcd_ms = 0, cost = 0, speed_yps = 0.0 WHERE spell_id = 133')
     first = spawn(host, guid, 51000, 5)
@@ -5330,7 +5356,8 @@ def check_combo_points(host):
     held = f'SELECT target_guid, points FROM game_combo_point WHERE owner_guid = {guid}'
 
     def effect(kind):
-        host.sql(f'UPDATE game_spell_effect SET kind = {kind} WHERE spell_id = 133')
+        # A builder awards its effect amount. Replace Fireball's damage roll with one point.
+        host.sql(f'UPDATE game_spell_effect SET kind = {kind}, base_points = 1, die_sides = 0, per_level = 0 WHERE spell_id = 133')
         finisher = 0x08 if kind == 0x0d else 0  # CAST_FLAG_COMBO_FINISHER.
         host.sql(f'UPDATE game_spell SET cast_flags = {finisher} WHERE spell_id = 133')
         if kind == 0x0d:
@@ -5917,8 +5944,10 @@ def check_continent_shards(host):
             assert len(host.rows(f'SELECT name FROM game_character_name WHERE guid = {guid}')) == 1
 
     def enable_playtest(shard):
+        race = host.rows(f'SELECT race FROM game_character WHERE guid = {guid}', shard)[0][0]
+        language = 1 if race == 2 else 7  # Orcish or Common
         for command in ('.god on', '.speed 2'):
-            client.send(0x95, struct.pack('<II', 0, 7) + command.encode() + b'\0')
+            client.send(0x95, struct.pack('<II', 0, language) + command.encode() + b'\0')
             client.collect()
         assert host.rows(f'SELECT godmode, run_speed_mult_bp FROM game_world_entity WHERE guid = {guid}', shard) == [[True, 20000]]
 
@@ -6339,7 +6368,9 @@ def run(host, checks):
             check(host)
         except Exception as error:
             traceback.print_exc()
-            frame = traceback.extract_tb(error.__traceback__)[-1]
+            frames = traceback.extract_tb(error.__traceback__)
+            frame = next((f for f in reversed(frames) if Path(f.filename).name not in ('headless.py', 'host.py')),
+                         frames[-1])
             print(f'LOCATION {name} {Path(frame.filename).name}:{frame.lineno} {type(error).__name__} {frame.line}')
             print('\n'.join(host.log_text()[log_start:].splitlines()[-100:]))
             print(f'FAIL {name}', flush=True)

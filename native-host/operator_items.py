@@ -29,9 +29,10 @@ def check_operator_items(host):
         assert struct.unpack_from('<I', packets[0])[0] == entry, packets
         assert packets[0][12:].split(b'\0', 1)[0] == name.encode(), packets
 
-    response(wearer, 'Operator tunic')
-    response(observer, 'Operator tunic')
-    response(selection, 'Operator tunic')
+    # Until the first grant, the default discovery policy hides this new item.
+    for client in (wearer, observer, selection):
+        packets = [body for opcode, body in client.collect() if opcode == 0x58]
+        assert packets == [struct.pack('<I', entry | 0x80000000)], packets
     for client in [wearer, observer]:
         host.call('debug_grant_item', [client.guid, entry, 1])
     slot = host.rows(f'SELECT slot FROM game_item_instance WHERE owner_guid = {wearer.guid} AND entry = {entry}')[0][0]
