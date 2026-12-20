@@ -3358,7 +3358,9 @@ channels retain their stored ID and speaking restrictions.
 ### Item discovery
 
 Ordinary item queries and template updates hide undiscovered templates by default,
-including on realms without a saved policy. An explicit
+including on realms without a saved policy. On those realms, the first
+`debug_repair_after_publish` indexes existing items and public sources and
+saves the default. Later repairs skip this scan. An explicit
 `set_item_discovery_restrictions(false)` keeps discovery unrestricted.
 Calling `set_item_discovery_restrictions(true)` also indexes existing items and
 public sources such as vendors, quests, starter outfits, crafted items and

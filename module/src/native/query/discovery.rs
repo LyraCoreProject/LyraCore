@@ -81,6 +81,19 @@ pub fn set_item_discovery_restrictions(ctx: &ReducerContext, enabled: bool) -> R
     Ok(())
 }
 
+// Older realms can lack both the policy and the index of public items.
+// Save the default with the index so later repairs skip the full scan.
+pub(crate) fn initialize(ctx: &ReducerContext) {
+    let policy = ctx.db.game_item_discovery_policy();
+    if policy.id().find(0).is_none() {
+        seed(ctx);
+        policy.insert(DiscoveryPolicy {
+            id: 0,
+            enabled: true,
+        });
+    }
+}
+
 pub(crate) fn seed(ctx: &ReducerContext) {
     let db = &ctx.db;
     let mut entries = std::collections::BTreeSet::new();
