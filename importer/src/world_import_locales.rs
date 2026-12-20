@@ -2,7 +2,9 @@ use super::{global, Row, TableLoad, TableRows};
 use anyhow::Result;
 use lyracore_shared::constants::localized_text::*;
 
-const SOURCES: &[(&str, &str, &[(u32, &str)])] = &[
+type LocaleSource<'a> = (&'a str, &'a str, &'a [(u32, &'a str)]);
+
+const SOURCES: &[LocaleSource<'static>] = &[
     (
         "locales_creature",
         "entry",

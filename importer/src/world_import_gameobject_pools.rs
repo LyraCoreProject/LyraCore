@@ -154,35 +154,7 @@ pub(super) fn collect(
         .filter(|placement| !placement.load_only)
         .map(|placement| (placement.db_guid, placement))
         .collect();
-    let mut by_entry: BTreeMap<u64, Vec<u32>> = BTreeMap::new();
-    for placement in by_guid.values() {
-        by_entry
-            .entry(placement.entry)
-            .or_default()
-            .push(placement.db_guid);
-    }
-
-    // A guid in both tables keeps its `pool_gameobject` pool; vmangos skips the second listing.
-    let mut membership: BTreeMap<u32, (u64, u32)> = BTreeMap::new();
-    for row in parse_table(dump, "pool_gameobject")?.iter() {
-        let guid: u32 = row.number("guid")?;
-        let pool: u64 = row.number("pool_entry")?;
-        let chance = chance_bp(row, "chance", "pool_gameobject")?;
-        if by_guid.contains_key(&guid) && spawnable(pool) {
-            membership.entry(guid).or_insert((pool, chance));
-        }
-    }
-    for row in parse_table(dump, "pool_gameobject_template")?.iter() {
-        let entry: u64 = row.number("id")?;
-        let pool: u64 = row.number("pool_entry")?;
-        let chance = chance_bp(row, "chance", "pool_gameobject_template")?;
-        if !spawnable(pool) {
-            continue;
-        }
-        for &guid in by_entry.get(&entry).into_iter().flatten() {
-            membership.entry(guid).or_insert((pool, chance));
-        }
-    }
+    let membership = pool_membership(dump, &by_guid, spawnable)?;
 
     let mut root_of: BTreeMap<u64, u64> = BTreeMap::new();
     let mut root_maps: BTreeMap<u64, i64> = BTreeMap::new();
@@ -363,4 +335,41 @@ pub(super) fn collect(
         link_rows,
         roll_batches,
     })
+}
+
+fn pool_membership(
+    dump: &(impl TableRows + ?Sized),
+    by_guid: &BTreeMap<u32, &GoPlacement>,
+    spawnable: impl Fn(u64) -> bool,
+) -> Result<BTreeMap<u32, (u64, u32)>> {
+    let mut by_entry: BTreeMap<u64, Vec<u32>> = BTreeMap::new();
+    for placement in by_guid.values() {
+        by_entry
+            .entry(placement.entry)
+            .or_default()
+            .push(placement.db_guid);
+    }
+
+    // A guid in both tables keeps its `pool_gameobject` pool; vmangos skips the second listing.
+    let mut membership: BTreeMap<u32, (u64, u32)> = BTreeMap::new();
+    for row in parse_table(dump, "pool_gameobject")?.iter() {
+        let guid: u32 = row.number("guid")?;
+        let pool: u64 = row.number("pool_entry")?;
+        let chance = chance_bp(row, "chance", "pool_gameobject")?;
+        if by_guid.contains_key(&guid) && spawnable(pool) {
+            membership.entry(guid).or_insert((pool, chance));
+        }
+    }
+    for row in parse_table(dump, "pool_gameobject_template")?.iter() {
+        let entry: u64 = row.number("id")?;
+        let pool: u64 = row.number("pool_entry")?;
+        let chance = chance_bp(row, "chance", "pool_gameobject_template")?;
+        if !spawnable(pool) {
+            continue;
+        }
+        for &guid in by_entry.get(&entry).into_iter().flatten() {
+            membership.entry(guid).or_insert((pool, chance));
+        }
+    }
+    Ok(membership)
 }

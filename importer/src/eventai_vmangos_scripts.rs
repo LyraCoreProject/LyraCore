@@ -1050,6 +1050,10 @@ impl Compiling<'_> {
         }
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "Keep the script opcode match exhaustive in one place"
+    )]
     fn instruction(&self, script: &mut Script) -> Result<String, String> {
         let c = self.command;
         let source = self.source;

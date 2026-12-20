@@ -144,6 +144,10 @@ fn edit_source(source: &WorldSource, sql: &str) {
     connection.pragma_update(None, "query_only", true).unwrap();
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "Keep the related fixture tables together in a single source snapshot"
+)]
 fn source_with_scripts(option_scripts: Scripts<'_>, greeting_scripts: Scripts<'_>) -> WorldSource {
     let broadcast = broadcast_row();
     let mut npc_names = vec!["ID".to_string()];

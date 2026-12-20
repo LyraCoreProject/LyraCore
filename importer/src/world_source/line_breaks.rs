@@ -123,7 +123,7 @@ fn breaks(table: &str, field: &str, entry: u32, patch: u32) -> Option<&'static s
             2691 => "CCCCCCCCCCC",
             2692 => "CCCCCCCCCC",
             2794 | 2795 | 2796 | 2803 => "C",
-            2807 | 2808 | 2809 => "CCCCC",
+            2807..=2809 => "CCCCC",
             _ => return None,
         },
         _ => return None,

@@ -619,15 +619,6 @@ impl Dialect {
     }
 
     fn characters_tables(&self) -> Vec<(&'static str, Vec<(&'static str, ColumnType)>)> {
-        let mut quest = vec![
-            ("guid", Integer),
-            ("quest", Integer),
-            ("status", Integer),
-            ("rewarded", Integer),
-            ("explored", Integer),
-            ("timer", Integer),
-        ];
-        quest.extend(self.quest_mob_count.iter().map(|column| (*column, Integer)));
         let mut tables = vec![
             ("characters", self.character_columns()),
             (
@@ -650,21 +641,7 @@ impl Dialect {
                     (self.inventory_item, Integer),
                 ],
             ),
-            (
-                "item_instance",
-                vec![
-                    ("guid", Integer),
-                    ("owner_guid", Integer),
-                    (self.item_entry, Integer),
-                    ("count", Integer),
-                    ("flags", Integer),
-                    ("enchantments", Text),
-                    (self.item_random_property, Integer),
-                    ("durability", Integer),
-                    (self.item_text, Integer),
-                    (self.item_gift_creator, Integer),
-                ],
-            ),
+            ("item_instance", self.item_instance_columns()),
             (
                 "character_gifts",
                 vec![
@@ -704,7 +681,7 @@ impl Dialect {
                     ("type", Integer),
                 ],
             ),
-            ("character_queststatus", quest),
+            ("character_queststatus", self.quest_columns()),
             (
                 "mail",
                 vec![
@@ -821,6 +798,34 @@ impl Dialect {
             ));
         }
         tables
+    }
+
+    fn quest_columns(&self) -> Vec<(&'static str, ColumnType)> {
+        let mut quest = vec![
+            ("guid", Integer),
+            ("quest", Integer),
+            ("status", Integer),
+            ("rewarded", Integer),
+            ("explored", Integer),
+            ("timer", Integer),
+        ];
+        quest.extend(self.quest_mob_count.iter().map(|column| (*column, Integer)));
+        quest
+    }
+
+    fn item_instance_columns(&self) -> Vec<(&'static str, ColumnType)> {
+        vec![
+            ("guid", Integer),
+            ("owner_guid", Integer),
+            (self.item_entry, Integer),
+            ("count", Integer),
+            ("flags", Integer),
+            ("enchantments", Text),
+            (self.item_random_property, Integer),
+            ("durability", Integer),
+            (self.item_text, Integer),
+            (self.item_gift_creator, Integer),
+        ]
     }
 
     fn guild_columns(&self) -> Vec<(&'static str, ColumnType)> {
