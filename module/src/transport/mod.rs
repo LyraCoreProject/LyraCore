@@ -1106,7 +1106,7 @@ pub(crate) fn restore(
         character.y = y;
         character.z = z;
         character.orientation = o;
-        character.zone_id = crate::terrain::zone_id_at(ctx, map, x, y).unwrap_or(0);
+        character.zone_id = crate::terrain::zone_id_at_height(ctx, map, x, y, z).unwrap_or(0);
         Some(passenger)
     } else {
         character.pending_instance_id = 0;

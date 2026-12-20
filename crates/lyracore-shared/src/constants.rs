@@ -237,7 +237,16 @@ pub mod emote {
         353, 373, 375, 376,
     ];
 
-    /// An emote a unit holds in UNIT_NPC_EMOTESTATE until another replaces it; any other plays once.
+    // The other nonzero Emotes.dbc rows in build 5875 have EmoteSpecProc 0.
+    // Later protocol enums include extra IDs that this client cannot play.
+    pub fn is_one_shot(emote_id: u32) -> bool {
+        matches!(emote_id,
+            1..=7 | 11 | 14..=25 | 33..=39 | 43..=45 | 48 | 50..=51 | 53..=54 |
+            60..=61 | 66 | 70..=71 | 92 | 94 | 113 | 153 | 213 | 253..=254 |
+            273..=275 | 293 | 374)
+    }
+
+    /// An emote a unit holds in UNIT_NPC_EMOTESTATE until another replaces it.
     pub fn is_state(emote_id: u32) -> bool {
         STATES.contains(&emote_id)
     }
@@ -523,6 +532,11 @@ mod tests {
         // EMOTE_STATE_DANCE and EMOTE_STATE_WORK hold; EMOTE_ONESHOT_CHEER plays once.
         assert!(emote::is_state(10) && emote::is_state(233));
         assert!(!emote::is_state(4) && !emote::is_state(0));
+        assert!(emote::is_one_shot(4) && emote::is_one_shot(374));
+        for id in [0, 8, 233, 376, 377, u32::MAX] {
+            assert!(!emote::is_one_shot(id));
+        }
+        assert_eq!((1..=376).filter(|&id| emote::is_one_shot(id)).count(), 52);
     }
 
     // Imported `game_gossip_condition.kind` rows store these values.

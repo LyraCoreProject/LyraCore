@@ -244,7 +244,7 @@ impl CityMinion {
 
 fn spawn_target(ctx: &ReducerContext, leader: &WorldEntity) -> Option<WorldEntity> {
     let at = crate::world::position(ctx, leader);
-    let zone = crate::terrain::zone_id_at(ctx, leader.map_id, at.x, at.y)?;
+    let zone = crate::terrain::zone_id_at_height(ctx, leader.map_id, at.x, at.y, at.z)?;
     let mut targets = Vec::new();
     for unit in
         crate::helpers::area_candidates(ctx, leader.map_id, leader.instance_id, at.x, at.y, 533.)
@@ -262,7 +262,8 @@ fn spawn_target(ctx: &ReducerContext, leader: &WorldEntity) -> Option<WorldEntit
         }
         let pos = crate::world::position(ctx, &unit);
         if crate::world::distance_sq(ctx, leader, &unit) <= 533. * 533.
-            && crate::terrain::zone_id_at(ctx, unit.map_id, pos.x, pos.y) == Some(zone)
+            && crate::terrain::zone_id_at_height(ctx, unit.map_id, pos.x, pos.y, pos.z)
+                == Some(zone)
             && crate::combat::valid_attack_target(ctx, leader, &unit)
             && eventai::scourge::nearby(ctx, &unit, 16383, 25).is_empty()
         {

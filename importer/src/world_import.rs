@@ -3578,7 +3578,12 @@ fn script_world(
         roots,
         object_events,
         creature_spawns,
-        // vmangos `ScriptCommand_RespawnGameObject` refuses a door or a fishing node.
+        fishing_holes: gameobjects
+            .placements
+            .iter()
+            .filter(|p| of_type(p, &[GO_FISHINGHOLE]))
+            .map(|p| p.db_guid)
+            .collect(),
         pooled_gameobjects: gameobjects
             .placements
             .iter()

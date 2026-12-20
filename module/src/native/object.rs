@@ -524,7 +524,7 @@ pub(crate) fn spell_go(
     spell: u32,
     target: u64,
     hits: &[u64],
-    immune: &[u64],
+    misses: &[(u64, u8)],
 ) {
     use crate::{game_gameobject, game_spell};
     let mut go = object_launch(client_id(ctx, guid), spell, client_id(ctx, target));
@@ -544,13 +544,15 @@ pub(crate) fn spell_go(
             }
         }
     }
-    use lyracore_protocol::messages::vanilla::{SpellMiss, SpellMissInfo};
-    go.misses = immune
+    use lyracore_protocol::messages::vanilla::SpellMiss;
+    go.misses = misses
         .iter()
         .take(u8::MAX as usize)
-        .map(|&id| SpellMiss {
-            target: Guid::new(id),
-            miss_info: SpellMissInfo::Immune2,
+        .filter_map(|&(id, code)| {
+            Some(SpellMiss {
+                target: Guid::new(client_id(ctx, id)),
+                miss_info: super::spell::cast_miss_info(code)?,
+            })
         })
         .collect();
     go.hits.clear();
@@ -560,7 +562,9 @@ pub(crate) fn spell_go(
             go.hits.push(hit);
         }
     }
-    broadcast_message(ctx, guid, ServerOpcodeMessage::SMSG_SPELL_GO(Box::new(go)));
+    // Spell::AddUnitTarget has no unit to hit on the return trip.
+    let packet = super::spell::go_packet(go, crate::spell::CAST_MISS_IMMUNE);
+    broadcast(ctx, guid, (packet.opcode, packet.body));
 }
 
 pub(crate) fn sound(ctx: &ReducerContext, guid: u64, id: u32) {

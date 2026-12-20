@@ -1592,7 +1592,7 @@ fn speak<W: EventAiWorld>(
     if emote != 0 {
         world.eventai_deliver_emote(speaker, emote, 0);
     }
-    if chat_type == lyracore_shared::chat::broadcast_chat::CREATURE_WHISPER
+    if lyracore_shared::chat::broadcast_chat::is_whisper(chat_type)
         && !world
             .eventai_unit(target_guid)
             .is_some_and(|unit| unit.is_player)
@@ -2386,7 +2386,7 @@ impl EventAiWorld for DatabaseWorld<'_> {
 
     fn eventai_in_zone_or_area(&self, unit: &EventAiUnit, zone_or_area_id: u32) -> bool {
         unit.zone_id == zone_or_area_id
-            || crate::terrain::area_id_at(self.ctx, unit.map_id, unit.x, unit.y)
+            || crate::terrain::area_id_at_height(self.ctx, unit.map_id, unit.x, unit.y, unit.z)
                 == Some(zone_or_area_id)
     }
 

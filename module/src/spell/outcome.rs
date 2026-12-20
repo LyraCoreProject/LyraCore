@@ -164,6 +164,9 @@ cast_refusal_reasons! {
     TargetFriendly = 119,
     FullHealth = 120,
     FullPower = 121,
+    Immune = 122,
+    NotTrading = 123,
+    PlayTime = 124,
 }
 
 impl CastRefusalReason {

@@ -733,6 +733,9 @@ pub(super) fn eventai_gameobject(
 
 fn gameobject_command(source: &Source, command: &Command) -> Result<String, String> {
     let [value, seconds, ..] = command.longs;
+    if command.kind == 9 && value != 0 && source.world.fishing_holes.contains(&value) {
+        return Err("command:9:fishing-hole".into());
+    }
     // A pool point may be absent, already active, or on another map. Preserve
     // the command so its failure policy runs at the authored time.
     if let Some(guid) = source.world.pooled_gameobjects.get(&value) {
@@ -5322,6 +5325,30 @@ mod tests {
                 .iter()
                 .any(|s| s.contains(&format!("creature-guid:{guid}>source,set-home:"))));
         }
+    }
+
+    #[test]
+    fn named_fishing_holes_cannot_respawn_even_in_pools() {
+        let mut source = source();
+        source.world.summoned_gameobjects.extend([10, 11]);
+        source
+            .world
+            .pooled_gameobjects
+            .extend([(20, 120), (21, 121)]);
+        source.world.fishing_holes.extend([10, 20]);
+        for guid in [10, 20] {
+            assert_eq!(
+                gameobject_command(&source, &step(9, [guid, 1, 0, 0])).unwrap_err(),
+                "command:9:fishing-hole"
+            );
+        }
+        for guid in [0, 11, 21] {
+            assert!(gameobject_command(&source, &step(9, [guid, 1, 0, 0])).is_ok());
+        }
+        assert_eq!(
+            gameobject_command(&source, &step(81, [20, 1, 0, 0])).unwrap(),
+            "despawn-go:120:1"
+        );
     }
 
     #[test]

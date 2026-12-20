@@ -44,6 +44,10 @@ open menu.
 proof covers. World authentication and Handoff adoption write it after they verify the proof, and
 the Gate refuses an authenticated connection without one. The Host does not decode this table.
 
+`game_native_player.latency_ms` holds the last in-world ping's round trip in
+milliseconds. New sessions start at zero. Charge caps the sum of latency,
+movement age and batching delay at 1,500 ms.
+
 `game_native_player.teleport_started_micros` records when a native teleport began, for the near
 teleport timeout. World ports do not use this timeout.
 
@@ -506,6 +510,9 @@ determines damage, with Safe Fall subtracted before physical damage taken modifi
 
 ### `game_world_entity` (`module/src/world.rs`)
 
+`movement_received_micros` records when the server accepted the last movement.
+Zero means there is no receipt to age. The client clock remains in `last_move_ms`.
+
 Public. One row per Character in the world and per spawned creature. Login creates it; disconnect
 deletes it. It is the visibility source and the descriptor source for `SMSG_UPDATE_OBJECT`.
 
@@ -519,8 +526,9 @@ Never `.iter()` this table or the other spatial tables; see [danger zones](./dan
 `game_creature_spline` carries the same grid and cell keys. `game_gameobject`'s grid key has three
 columns, without `instance_id`. `animation_progress` holds the placement's vmangos `animprogress`
 for client updates, including zero. New placements default to 100.
-World placements and pool members retain `spawn_flags`. All loaded objects stay active without
-viewers. Disabled objects wait for a script load. Random respawn multiplies the delay by 90 to 110
+World placements and pool members retain `spawn_flags`. The `by_spawn_flags`
+index lets resident active placements wake nearby creatures without a player.
+The update skips placements outside the current instance scope. Disabled objects wait for a script load. Random respawn multiplies the delay by 90 to 110
 percent before dynamic respawn scales it down above 2,500 active sessions.
 `game_gameobject.respawn_min_secs` and `respawn_max_secs` hold a
 source spawn's respawn range (0 and 0: the spawn takes its template's `respawn_secs`). AOI grants a
@@ -2693,11 +2701,16 @@ only in these cells. Removing the generation also removes its liquid index.
 
 ### `game_vmap_indoor_cell` (`module/src/vmap.rs`)
 
-A private, derived per-cell marker keyed `(generation_id, cell_key)`: this cell of this vmap
-generation holds at least one indoor WMO triangle. `verify_vmap_generation` writes it once, since
-it already decodes every staged chunk, and it is deleted with the geometry it came from. It exists
-so the movement heartbeat can ask "am I indoors?" with one indexed find, and pay for a ray cast only
-in a cell that could answer yes.
+This private index marks cells with an indoor WMO triangle or a WMO area
+override. Generation verification builds the index while decoding chunks.
+Removing the generation removes its markers. The floor probe still checks
+the outdoor flag independently of the area's identity.
+
+The importer looks up the WMO root, placement name set and group ID in
+`WMOAreaTable.dbc`. For mapped groups, bit 31 of the v1 group word is set,
+bits 16–30 hold the area ID and bits 0–15 hold the group ID. Liquid and floor
+use the same word. Unmarked groups retain terrain area lookup. Existing
+generations need a fresh geometry import to gain interior area IDs.
 
 **A missing row means outdoors.** The indoor rule rests on that fail-open contract: vmap disabled,
 no active generation, no marker row or no containing WMO group all read as outdoors. A generation
@@ -3334,10 +3347,20 @@ directory on a split deployment. For every other Realm, publish per-Account
 counts and security through `set_external_realm_membership(account, realm, count, security)`.
 Missing memberships have count and security zero.
 
+### Built-in channel names
+
+On first join, the server matches case-sensitive channel patterns in client table
+order. The `channels` package accepts additional locale patterns in
+`ChatChannels.<id>`, one pattern per line. The server removes the first `%s`
+placeholder and searches for the remaining text anywhere in the name. Existing
+channels retain their stored ID and speaking restrictions.
+
 ### Item discovery
 
-Use `set_item_discovery_restrictions(true)` to hide undiscovered templates from
-ordinary item queries and template updates. This also indexes existing items and
+Ordinary item queries and template updates hide undiscovered templates by default,
+including on realms without a saved policy. An explicit
+`set_item_discovery_restrictions(false)` keeps discovery unrestricted.
+Calling `set_item_discovery_restrictions(true)` also indexes existing items and
 public sources such as vendors, quests, starter outfits, crafted items and
 reagents. Full world import refreshes the index. After a partial content update,
 repeat the setting to index newly exposed sources. Discovery is per database.

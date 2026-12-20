@@ -368,7 +368,7 @@ pub(crate) fn apply_gm_command(
             }
             // vmangos `Player::SetGameMaster` ends FFA PvP, and its end runs `UpdateArea` again.
             let at = crate::world::position(ctx, &caller);
-            let area = crate::terrain::area_at(ctx, caller.map_id, at.x, at.y);
+            let area = crate::terrain::area_at_height(ctx, caller.map_id, at.x, at.y, at.z);
             crate::pvp::update_area(ctx, &mut caller, area.as_ref());
             caller.update(ctx);
         }
@@ -482,7 +482,7 @@ pub(crate) fn staff_spell(ctx: &ReducerContext, guid: u64, id: u32) {
                 );
             }
             let at = crate::world::position(ctx, &player);
-            let area = crate::terrain::area_at(ctx, player.map_id, at.x, at.y);
+            let area = crate::terrain::area_at_height(ctx, player.map_id, at.x, at.y, at.z);
             crate::pvp::update_area(ctx, &mut player, area.as_ref());
             for mut unit in units
                 .by_owner_guid()

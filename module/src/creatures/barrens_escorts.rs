@@ -134,7 +134,7 @@ pub(super) fn aggro(ctx: &ReducerContext, unit: &WorldEntity, target: u64) {
         return;
     }
     let at = crate::world::position(ctx, unit);
-    if crate::terrain::area_id_at(ctx, unit.map_id, at.x, at.y) == Some(391) {
+    if crate::terrain::area_id_at_height(ctx, unit.map_id, at.x, at.y, at.z) == Some(391) {
         say_to(ctx, unit.guid, 1072 + ctx.random::<u32>() % 4, target);
     }
 }

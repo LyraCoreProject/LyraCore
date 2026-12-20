@@ -160,10 +160,10 @@ fn mount_location_refusal(
     spell_id: u32,
     triggered: bool,
     map_id: u32,
-    [x, y, _]: [f32; 3],
+    [x, y, z]: [f32; 3],
 ) -> Option<CastRefusalReason> {
     use crate::game_area;
-    let area = crate::terrain::area_id_at(ctx, map_id, x, y);
+    let area = crate::terrain::area_id_at_height(ctx, map_id, x, y, z);
     let areas = ctx.db.game_spell_area();
     let index = areas.by_spell();
     let mut requirements = index.filter(spell_id).peekable();
@@ -342,7 +342,8 @@ pub(crate) fn check_battle_tank(
             || tank_map_refuses(caster.map_id, triggered, || {
                 crate::instance::dungeon_row(ctx, caster.map_id).is_some()
             })))
-        || crate::terrain::area_id_at(ctx, caster.map_id, at.x, at.y) == Some(BOOTY_BAY_AREA)
+        || crate::terrain::area_id_at_height(ctx, caster.map_id, at.x, at.y, at.z)
+            == Some(BOOTY_BAY_AREA)
     {
         return Err(CastGateRefusal::other(
             CastRefusalReason::NoMountsAllowed,

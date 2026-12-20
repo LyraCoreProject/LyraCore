@@ -228,8 +228,10 @@ pub(super) fn reel(ctx: &ReducerContext, user: &crate::WorldEntity, mut node: Ga
     if node.state == 0 && now >= node.respawn_at_micros {
         node = splash(ctx, node, cast.expires);
     }
-    let area = crate::terrain::area_id_at(ctx, node.map_id, node.x, node.y).unwrap_or(0);
-    let zone = crate::terrain::zone_id_at(ctx, node.map_id, node.x, node.y).unwrap_or(0);
+    let area =
+        crate::terrain::area_id_at_height(ctx, node.map_id, node.x, node.y, node.z).unwrap_or(0);
+    let zone =
+        crate::terrain::zone_id_at_height(ctx, node.map_id, node.x, node.y, node.z).unwrap_or(0);
     let base = base_skill(area).or_else(|| base_skill(zone)).unwrap_or(0);
     let skill = crate::skill::skill_value(ctx, owner, FISHING, false) as i32;
     if node.state == 0 || !caught(skill, base, 1 + (ctx.random::<u32>() % 100) as i32) {

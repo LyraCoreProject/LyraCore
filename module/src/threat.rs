@@ -1042,6 +1042,36 @@ pub(crate) fn add_spell_heal_threat(
     );
 }
 
+fn periodic_power_threat(power: u8, gain: u32, multiplier: impl FnOnce() -> f32) -> f32 {
+    use lyracore_shared::packing::power_type::{HAPPINESS, MANA};
+    match power {
+        MANA | HAPPINESS => 0.,
+        _ => scaled_threat(gain, 0.5 * multiplier()),
+    }
+}
+
+pub(crate) fn add_periodic_power_threat(
+    ctx: &ReducerContext,
+    caster: u64,
+    target: u64,
+    spell_id: u32,
+    power: u8,
+    gain: u32,
+) {
+    if gain == 0 {
+        return;
+    }
+    let threat = periodic_power_threat(power, gain, || threat_multiplier(ctx, spell_id));
+    if threat != 0. {
+        add_assist_threat(
+            ctx,
+            caster,
+            target,
+            spell_threat_amount(ctx, caster, spell_id, threat, false),
+        );
+    }
+}
+
 /// vmangos `HostileRefManager::threatAssist`: the creatures fighting `helped_guid` share `threat`.
 fn add_assist_threat(ctx: &ReducerContext, helper_guid: u64, helped_guid: u64, threat: f32) {
     let entities = ctx.db.game_world_entity();
@@ -1395,6 +1425,21 @@ mod tests {
     #[test]
     fn a_first_rank_keeps_its_own_row_without_flat_threat() {
         assert_eq!(chosen_rank(Some(threat_row(10, 0))), Some(10));
+    }
+
+    #[test]
+    fn periodic_power_shares_only_the_effective_gain() {
+        use lyracore_shared::packing::power_type::{HAPPINESS, MANA, RAGE};
+        for (cur, total) in [(100, 15.), (995, 3.75), (1000, 0.)] {
+            let gain = crate::spell::energized_value(cur, 1000, 20) - cur;
+            assert_eq!(
+                threat_share(periodic_power_threat(RAGE, gain, || 1.5), 3),
+                threat_share(total, 3)
+            );
+            for power in [MANA, HAPPINESS] {
+                assert_eq!(periodic_power_threat(power, gain, || unreachable!()), 0.);
+            }
+        }
     }
 
     #[test]

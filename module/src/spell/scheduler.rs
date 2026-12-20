@@ -506,7 +506,16 @@ fn percent_damage_uses_the_current_maximum_and_truncates_whole_points() {
     assert_eq!(percent_damage(200, -1), 0);
 }
 
-fn periodic_damage(aura: &Aura, spell: &crate::Spell, base_points: i32) -> f32 {
+fn periodic_damage(
+    aura: &Aura,
+    spell: &crate::Spell,
+    base_points: i32,
+    damage_done: impl FnOnce(f32) -> f32,
+) -> f32 {
+    // Aura::PeriodicTick recalculates Consecration from m_currentBasePoints.
+    if spell.family_name == 10 && spell.family_flags & 0x20 != 0 {
+        return damage_done(base_points as f32);
+    }
     // Ignite stores the sum of unequal crit contributions, not a per-stack value.
     if aura.spell_id == super::proc::IGNITE {
         return aura.amount as f32;
@@ -930,7 +939,17 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
                                     crate::modifiers::stacked_amount(a.amount, a.stacks),
                                 ) as f32
                             } else {
-                                periodic_damage(a, &hdr, effect.base_points)
+                                periodic_damage(a, &hdr, effect.base_points, |base| {
+                                    bonuses::spell_damage_done_float(
+                                        ctx,
+                                        &hdr,
+                                        &effect,
+                                        a.caster_guid,
+                                        a.target_guid,
+                                        base,
+                                        true,
+                                    )
+                                })
                             },
                             a.stacks,
                         );
@@ -1274,7 +1293,16 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
                             a.amount
                         };
                         let cur = batch.get(&a.target_guid).copied().unwrap_or(pool.current);
-                        batch.insert(a.target_guid, energized_value(cur, pool.max, amount));
+                        let next = energized_value(cur, pool.max, amount);
+                        batch.insert(a.target_guid, next);
+                        crate::threat::add_periodic_power_threat(
+                            ctx,
+                            a.caster_guid,
+                            a.target_guid,
+                            a.spell_id,
+                            pool.power_type,
+                            next.saturating_sub(cur),
+                        );
                         (pool.power_type, amount)
                     };
                 crate::SpellCastEvent::insert(
@@ -1927,6 +1955,27 @@ mod expiry_tests {
     }
 
     #[test]
+    fn consecration_recalculates_each_tick_independently_of_entry_damage() {
+        for id in [26573, 20116, 20922, 20923, 20924] {
+            let mut spell = crate::Spell::blank(id, "Consecration");
+            spell.family_name = 10;
+            spell.family_flags = 32;
+            let mut aura = periodic(A_PERIODIC_DAMAGE, 1);
+            for entry in [12, 18] {
+                aura.amount = entry;
+                for bonus in [2., 8., 0.] {
+                    assert_eq!(
+                        periodic_damage(&aura, &spell, 10, |base| base + bonus),
+                        10. + bonus
+                    );
+                }
+            }
+            spell.family_flags = 0;
+            assert_eq!(periodic_damage(&aura, &spell, 10, |_| unreachable!()), 18.);
+        }
+    }
+
+    #[test]
     fn agony_and_starshards_adjust_only_the_base_damage_in_three_phases() {
         for (family_name, family_flags, width, base, step) in
             [(5, 0x400, 4, 7, 3.5), (6, 0x20_0000, 2, 27, 9.0)]
@@ -1941,7 +1990,10 @@ mod expiry_tests {
             aura.amount_remaining = progressive_ticks(&spell);
             for expected in [40.0 - step, 40.0, 40.0 + step] {
                 for _ in 0..width {
-                    assert_eq!(periodic_damage(&aura, &spell, base), expected);
+                    assert_eq!(
+                        periodic_damage(&aura, &spell, base, |_| unreachable!()),
+                        expected
+                    );
                     aura.amount_remaining -= 1;
                 }
             }

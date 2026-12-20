@@ -2210,6 +2210,7 @@ pub(super) mod fixture_parts {
                 cinematic_active: false,
                 invisibility_rank: None,
                 ack_due_micros: u64::MAX,
+                latency_ms: 0,
             });
             ctx.db
                 .game_native_conformance_connection()

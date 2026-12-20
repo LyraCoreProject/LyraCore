@@ -626,14 +626,14 @@ pub(super) fn receive(
             codec::inventory_address(c.bag_index, c.slot),
         ),
         ClientOpcodeMessage::CMSG_LOOT_ROLL(c) => {
-            super::actor(ctx, guid)?;
+            let voter = super::actor(ctx, guid)?;
             let slot =
                 u8::try_from(c.item_slot).map_err(|_| Refusal::from("invalid Loot Roll slot"))?;
             Ok(crate::loot::cast_vote_on(
                 ctx,
                 super::object::server_id(ctx, c.item.guid()),
                 slot,
-                guid,
+                &voter,
                 c.vote.as_int(),
             )?)
         }

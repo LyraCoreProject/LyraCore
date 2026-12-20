@@ -420,6 +420,7 @@ impl GameObjectSkillups {
     index(accessor = by_map, btree(columns = [map_id])),
     index(accessor = by_grid, btree(columns = [map_id, grid_x, grid_y])),
 
+    index(accessor = by_spawn_flags, btree(columns = [spawn_flags])),
     index(accessor = by_respawn_at, btree(columns = [respawn_at_micros])),
     index(
         accessor = by_template_scope,
@@ -4594,6 +4595,26 @@ fn use_resolved_gameobject(
     }))
 }
 
+// Limit the pass to the nonzero flag index. Combined flags also carry ACTIVE.
+pub(crate) fn active_placements<'a>(
+    ctx: &'a ReducerContext,
+    covers: impl Fn(u64) -> bool + 'a,
+) -> impl Iterator<Item = GameObject> + 'a {
+    ctx.db
+        .game_gameobject()
+        .by_spawn_flags()
+        .filter(1u32..)
+        .filter(move |go| wakes_cells(go, &covers, || resident_placement(ctx, go)))
+}
+
+fn wakes_cells(
+    go: &GameObject,
+    covers: impl Fn(u64) -> bool,
+    resident: impl FnOnce() -> bool,
+) -> bool {
+    environment::active_spawn(go) && covers(go.instance_id) && resident()
+}
+
 // A grid visit includes spent traps and inactive script summons, but
 // not placements that were never loaded or were removed from the map.
 fn resident_placement(ctx: &ReducerContext, object: &GameObject) -> bool {
@@ -5444,6 +5465,20 @@ mod tests {
         for kind in [go_type::CHAIR, go_type::CHEST, go_type::CAMERA, 14] {
             assert!(!usable_mounted(kind, true));
         }
+    }
+
+    #[test]
+    fn only_resident_active_placements_in_this_tick_scope_wake_creatures() {
+        use lyracore_shared::constants::creature_spawn_flags::{ACTIVE, DYNAMIC_RESPAWN_TIME};
+        let mut go = fixture_object();
+        go.instance_id = 17;
+        let scope = |id| id == 17;
+        assert!(!wakes_cells(&go, scope, || unreachable!()));
+        go.spawn_flags = ACTIVE | DYNAMIC_RESPAWN_TIME;
+        assert!(wakes_cells(&go, scope, || true));
+        assert!(!wakes_cells(&go, scope, || false));
+        go.instance_id = 18;
+        assert!(!wakes_cells(&go, scope, || unreachable!()));
     }
 
     fn fixture_object() -> GameObject {

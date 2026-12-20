@@ -707,6 +707,9 @@ impl SkillOwner {
             .map(|r| (r.skill_line, r))
             .collect();
         for spell in ctx.db.game_player_spell().by_character().filter(self.guid) {
+            if let Some(line) = rogue_skill(spell.spell_id) {
+                grant_rogue_line(ctx, self.guid, line, self.level);
+            }
             if !missing.is_empty() {
                 if let Some((line, step)) = taught_tier(ctx, spell.spell_id) {
                     if let Some(row) = missing.get_mut(&line) {
@@ -1177,20 +1180,19 @@ pub(crate) fn grant_autolearn_abilities(
     }
 }
 
-pub(crate) const PICK_LOCK_SPELL_ID: u32 = 1804;
+// Player::AddSpell grants these rogue lines even though their acquisition method is zero.
+fn rogue_skill(spell: u32) -> Option<u32> {
+    match spell {
+        1804 => Some(skill_line::LOCKPICKING),
+        2842 => Some(skill_line::POISONS),
+        _ => None,
+    }
+}
 
-pub(crate) fn grant_lockpicking_on_learn(ctx: &ReducerContext, guid: u64, spell_id: u32) {
-    if spell_id != PICK_LOCK_SPELL_ID {
+pub(crate) fn grant_rogue_skill_on_learn(ctx: &ReducerContext, guid: u64, spell_id: u32) {
+    let Some(line) = rogue_skill(spell_id) else {
         return;
-    }
-    let skills = ctx.db.game_player_skill();
-    if skills
-        .by_character()
-        .filter(&guid)
-        .any(|s| s.skill_line == skill_line::LOCKPICKING)
-    {
-        return;
-    }
+    };
     let level = ctx
         .db
         .game_world_entity()
@@ -1198,6 +1200,18 @@ pub(crate) fn grant_lockpicking_on_learn(ctx: &ReducerContext, guid: u64, spell_
         .find(guid)
         .map(|e| e.level)
         .unwrap_or(1);
+    grant_rogue_line(ctx, guid, line, level);
+}
+
+fn grant_rogue_line(ctx: &ReducerContext, guid: u64, line: u32, level: u32) {
+    let skills = ctx.db.game_player_skill();
+    if skills
+        .by_character()
+        .filter(&guid)
+        .any(|s| s.skill_line == line)
+    {
+        return;
+    }
     let cap = skill_cap_for_level(level.max(1)) as u16;
     PlayerSkill::insert(
         ctx,
@@ -1206,7 +1220,7 @@ pub(crate) fn grant_lockpicking_on_learn(ctx: &ReducerContext, guid: u64, spell_
             id: 0,
             character_guid: guid,
             owner_identity: crate::tables::RETIRED_OWNER_IDENTITY,
-            skill_line: skill_line::LOCKPICKING,
+            skill_line: line,
             current: 1,
             max_rank: cap,
         },
@@ -1537,6 +1551,13 @@ pub fn debug_reseed_skills(ctx: &ReducerContext, character_guid: u64) -> Result<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_base_rogue_spells_grant_their_special_skills() {
+        assert_eq!(rogue_skill(1804), Some(skill_line::LOCKPICKING));
+        assert_eq!(rogue_skill(2842), Some(skill_line::POISONS));
+        assert_eq!(rogue_skill(8681), None);
+    }
 
     #[test]
     fn armor_proficiencies_use_the_prototype_skill_lines() {

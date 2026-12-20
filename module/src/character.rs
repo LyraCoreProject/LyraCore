@@ -681,7 +681,7 @@ pub(crate) fn set_home(ctx: &ReducerContext, guid: u64) -> Result<Character, Str
     character.home_z = at.z;
     character.home_zone = entity.zone_id;
     character.home_area =
-        crate::terrain::area_id_at(ctx, entity.map_id, at.x, at.y).unwrap_or_default();
+        crate::terrain::area_id_at_height(ctx, entity.map_id, at.x, at.y, at.z).unwrap_or_default();
     Ok(chars.guid().update(character))
 }
 
@@ -840,7 +840,8 @@ pub(crate) fn restore_reaped_instance(
                 character.y = y;
                 character.z = z;
                 character.orientation = o;
-                character.zone_id = crate::terrain::zone_id_at(ctx, m, x, y).unwrap_or_default();
+                character.zone_id =
+                    crate::terrain::zone_id_at_height(ctx, m, x, y, z).unwrap_or_default();
             }
             crate::instance::StrandingFallback::InPlaceOpenWorld => {}
             crate::instance::StrandingFallback::HearthstoneHome => {
@@ -878,8 +879,14 @@ fn world_entry_entity(
 ) -> WorldEntity {
     // Resolve the landing zone first. A transport or a reaped instance may have moved us.
     if !character.pending_ghost {
-        let zone = crate::terrain::zone_id_at(ctx, character.map_id, character.x, character.y)
-            .unwrap_or(character.zone_id);
+        let zone = crate::terrain::zone_id_at_height(
+            ctx,
+            character.map_id,
+            character.x,
+            character.y,
+            character.z,
+        )
+        .unwrap_or(character.zone_id);
         crate::items::destroy_zone_limited_items(
             ctx,
             character.guid,
@@ -1125,7 +1132,7 @@ pub(crate) fn apply_player_login(
         let previous_bytes = entity.player_bytes_2;
         crate::rest::set_rest_state_byte(&mut entity, rest_state);
         let at = crate::world::position(ctx, &entity);
-        let resolved_area = crate::terrain::area_at(ctx, entity.map_id, at.x, at.y);
+        let resolved_area = crate::terrain::area_at_height(ctx, entity.map_id, at.x, at.y, at.z);
         let resolved_zone = resolved_area.as_ref().map(crate::terrain::zone_of);
         let previous_zone = entity.zone_id;
         let was_resting = entity.resting;
@@ -1277,7 +1284,9 @@ fn store_entity(ctx: &ReducerContext, entity: &WorldEntity, set_offline: bool, k
         c.y = entity.y;
         c.z = entity.z;
         c.orientation = entity.orientation.rem_euclid(std::f32::consts::TAU);
-        if let Some(z) = crate::terrain::zone_id_at(ctx, entity.map_id, entity.x, entity.y) {
+        if let Some(z) =
+            crate::terrain::zone_id_at_height(ctx, entity.map_id, entity.x, entity.y, entity.z)
+        {
             c.zone_id = z;
         }
         c.level = entity.level as u8;
@@ -1370,7 +1379,8 @@ fn save_dungeon_exit(ctx: &ReducerContext, entity: &WorldEntity) {
         character.z = portal.z;
         character.orientation = portal.o;
         character.zone_id =
-            crate::terrain::zone_id_at(ctx, portal.target_map, portal.x, portal.y).unwrap_or(0);
+            crate::terrain::zone_id_at_height(ctx, portal.target_map, portal.x, portal.y, portal.z)
+                .unwrap_or(0);
     } else {
         character.map_id = character.home_map;
         character.x = character.home_x;

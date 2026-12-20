@@ -451,7 +451,13 @@ pub fn verify_vmap_generation(ctx: &ReducerContext, generation_id: u64) -> Resul
         {
             liquid_cells.insert(chunk.key);
         }
-        if tris.iter().any(tri_is_indoor) {
+        // Area overrides can also belong to outdoor WMO groups.
+        if tris.iter().any(|tri| {
+            tri_is_indoor(tri)
+                || matches!(tri.class,
+            lyracore_shared::vmap::TriClass::Wmo {group_id, ..}
+            if lyracore_shared::vmap::group_area(group_id).is_some())
+        }) {
             indoor_cells.insert(chunk.key);
         }
     }
@@ -1184,6 +1190,72 @@ pub(crate) fn floor_z(
     collision_ray(ctx, map_id, instance_id, top, bottom).map(|hit| hit[2])
 }
 
+// GridMap::GetHeightStatic retries static models only. Keep the ordinary
+// dynamic collider range and the walkability-specific floor probe separate.
+fn snap_probes(
+    z: f32,
+    ground: Option<f32>,
+    mut probe: impl FnMut(f32, f32) -> Option<f32>,
+) -> Option<f32> {
+    let start = z + FLOOR_PROBE_UP_YD;
+    let depth = ground
+        .filter(|surface| start - surface > 10.0)
+        .map_or(10.0, |surface| start - surface + 1.0);
+    if let Some(hit) = probe(start, start - depth.max(10_000.0)) {
+        return Some(hit);
+    }
+    let surface = ground.filter(|surface| *surface > start)?;
+    if surface - start > 30.0 {
+        if let Some(hit) = probe(start, start + depth) {
+            return Some(hit);
+        }
+    }
+    let outside = surface + FLOOR_PROBE_UP_YD;
+    probe(outside, outside - 10.0)
+}
+
+pub(crate) fn snap_floor_z(
+    ctx: &ReducerContext,
+    map_id: u32,
+    instance_id: u64,
+    x: f32,
+    y: f32,
+    z: f32,
+    ground: Option<f32>,
+) -> Option<f32> {
+    if !rays_enabled(ctx) {
+        return None;
+    }
+    let mut fetch = fetcher(ctx, map_id);
+    let model = snap_probes(z, ground, |from, to| {
+        lyracore_shared::vmap::cast_ray(&mut fetch, [x, y, from], [x, y, to], RayFlavor::Collision)
+            .map(|p| p[2])
+    });
+    let top = [x, y, z + FLOOR_PROBE_UP_YD];
+    let dynamic = crate::go_collider::ray(
+        ctx,
+        map_id,
+        instance_id,
+        top,
+        [x, y, z - FLOOR_PROBE_DOWN_YD],
+    );
+    nearest_hit(top, model.map(|h| [x, y, h]), dynamic).map(|p| p[2])
+}
+
+#[test]
+fn snap_looks_deep_before_retrying_above_a_cave() {
+    let floor = |ground, height: f32| {
+        snap_probes(0.0, ground, |a, b| {
+            (a.min(b)..=a.max(b)).contains(&height).then_some(height)
+        })
+    };
+    assert_eq!(floor(None, -500.0), Some(-500.0));
+    assert_eq!(floor(Some(90.0), 8.0), Some(8.0));
+    assert_eq!(floor(Some(25.0), 8.0), None);
+    assert_eq!(floor(Some(90.0), 89.0), Some(89.0));
+    assert_eq!(floor(None, 8.0), None);
+}
+
 pub(crate) fn walking_floor_z(
     ctx: &ReducerContext,
     map_id: u32,
@@ -1322,6 +1394,27 @@ fn cell_may_be_indoor(ctx: &ReducerContext, map_id: u32, x: f32, y: f32) -> bool
         .filter((generation_id, cell_key(map_id, cell_x, cell_y)))
         .next()
         .is_some()
+}
+
+pub(crate) fn area_override(
+    ctx: &ReducerContext,
+    map_id: u32,
+    x: f32,
+    y: f32,
+    z: f32,
+) -> Option<u32> {
+    if !cell_may_be_indoor(ctx, map_id, x, y) {
+        return None;
+    }
+    let info = area_info(ctx, map_id, x, y, z)?;
+    let area = info.area_id?;
+    // GridMap.cpp GetAreaInfo ignores model floors concealed by terrain.
+    if crate::terrain::ground_z(ctx, map_id, x, y)
+        .is_some_and(|ground| z + 2.0 > ground && ground > info.point[2])
+    {
+        return None;
+    }
+    Some(area)
 }
 
 pub(crate) fn is_indoor(ctx: &ReducerContext, map_id: u32, x: f32, y: f32, z: f32) -> bool {

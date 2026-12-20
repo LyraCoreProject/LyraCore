@@ -136,6 +136,26 @@ fn build_chat_message(
     build_chat_message_to(sender_guid, sender_name, 0, chat_type, language, message, 0)
 }
 
+/// Build 5875 uses the monster whisper layout for boss whispers too.
+/// The generated RaidBossWhisper variant instead writes a single sender GUID.
+pub fn build_boss_whisper(name: String, target: u64, message: String) -> crate::world::Packet {
+    use wow_world_messages::vanilla::opcodes::ServerOpcodeMessage;
+    let whisper = build_chat_message_to(
+        0,
+        Some(name),
+        target,
+        broadcast_chat::CREATURE_WHISPER,
+        0,
+        message,
+        0,
+    );
+    let mut packet =
+        crate::world::encode(&ServerOpcodeMessage::SMSG_MESSAGECHAT(Box::new(whisper)))
+            .expect("bounded boss whisper fits a world frame");
+    packet.body[0] = 0x59;
+    packet
+}
+
 pub fn build_chat_message_to(
     sender_guid: u64,
     sender_name: Option<String>,
@@ -413,6 +433,15 @@ mod tests {
 
         let weird = build_chat_message(1, None, 0, 250, "x".into());
         assert_eq!(weird.language, Language::Universal);
+    }
+
+    #[test]
+    fn boss_whisper_writes_speaker_name_then_recipient_guid() {
+        let packet = build_boss_whisper("Boss".into(), 77, "Hi".into());
+        assert_eq!(
+            packet.body,
+            b"\x59\0\0\0\0\x05\0\0\0Boss\0M\0\0\0\0\0\0\0\x03\0\0\0Hi\0\0".to_vec()
+        );
     }
 
     #[test]

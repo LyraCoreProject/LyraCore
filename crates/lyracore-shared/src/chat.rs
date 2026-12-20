@@ -37,6 +37,11 @@ pub mod broadcast_chat {
     pub const CREATURE_WHISPER: u8 = 5;
     pub const CREATURE_ZONE_YELL: u8 = 6;
     pub const CREATURE_ZONE_EMOTE: u8 = 7;
+    pub const CREATURE_BOSS_WHISPER: u8 = 8;
+
+    pub fn is_whisper(chat_type: u8) -> bool {
+        matches!(chat_type, CREATURE_WHISPER | CREATURE_BOSS_WHISPER)
+    }
 
     pub fn is_zone_wide(chat_type: u8) -> bool {
         matches!(chat_type, CREATURE_ZONE_YELL | CREATURE_ZONE_EMOTE)

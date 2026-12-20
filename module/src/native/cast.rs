@@ -121,6 +121,9 @@ pub(super) fn cast_result(reason: CastRefusalReason) -> u8 {
     use CastRefusalReason as R;
     match reason {
         R::Unreported => code::DONT_REPORT,
+        R::Immune => code::IMMUNE,
+        R::NotTrading => code::NOT_TRADING,
+        R::PlayTime => code::PLAY_TIME,
         R::NoPower => code::NO_POWER,
         R::Interrupted => code::INTERRUPTED,
         R::CasterAuraState => code::CASTER_AURASTATE,
@@ -814,6 +817,9 @@ mod tests {
             (R::TargetNotInInstance, 0x7F),
             (R::MissingReagent, 0x28),
             (R::ItemNotReady, 0x28),
+            (R::Immune, 0x22),
+            (R::NotTrading, 0x40),
+            (R::PlayTime, 0x8E),
             (R::AlreadyHaveSummon, 0x05),
             (R::NoPet, 0x4C),
             (R::WrongPetFood, 0x7D),

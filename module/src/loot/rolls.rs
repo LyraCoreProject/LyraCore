@@ -532,16 +532,25 @@ impl LootRollVote {
     }
 }
 
+fn effective_vote(flags: u32, vote: u8) -> (u8, bool) {
+    if flags & lyracore_shared::constants::player_flags::NO_PLAY_TIME != 0 {
+        (vote_kind::PASS, true)
+    } else {
+        (vote, false)
+    }
+}
+
 pub(crate) fn cast_vote_on(
     ctx: &ReducerContext,
     corpse_guid: u64,
     slot: u8,
-    voter_guid: u64,
+    voter: &crate::WorldEntity,
     vote: u8,
 ) -> Result<(), crate::Refusal> {
     if !matches!(vote, vote_kind::PASS | vote_kind::NEED | vote_kind::GREED) {
         return Err(refused(LootRefusal::RollUnavailable, "invalid vote").into());
     }
+    let voter_guid = voter.guid;
     let roll = ctx
         .db
         .game_loot_roll()
@@ -556,10 +565,16 @@ pub(crate) fn cast_vote_on(
         .find(|v| v.voter_guid == voter_guid)
         .ok_or_else(|| refused(LootRefusal::RollUnavailable, "voter is not on this roll"))?;
     let now = crate::time::now(ctx).to_micros_since_unix_epoch();
+    let (vote, restricted) = effective_vote(voter.player_flags, vote);
     my_vote
         .cast(vote, now, roll.deadline_micros)
         .map_err(|detail| refused(LootRefusal::RollUnavailable, detail))?;
     votes.id().update(my_vote);
+    if restricted {
+        if let Some(session) = crate::native::world_session(ctx, voter_guid) {
+            crate::native::play_time::warn_exhausted(ctx, session.connection_id);
+        }
+    }
 
     let all: Vec<LootRollVote> = votes.by_roll().filter(&roll.id).collect();
     let recipients: Vec<u64> = all.iter().map(|v| v.voter_guid).collect();
@@ -1106,6 +1121,16 @@ mod tests {
     }
 
     #[test]
+    fn exhausted_voters_pass_and_receive_a_warning() {
+        use lyracore_shared::constants::player_flags::{NO_PLAY_TIME, PARTIAL_PLAY_TIME};
+        for vote in [vote_kind::NEED, vote_kind::GREED, vote_kind::PASS] {
+            assert_eq!(effective_vote(0, vote), (vote, false));
+            assert_eq!(effective_vote(PARTIAL_PLAY_TIME, vote), (vote, false));
+            assert_eq!(effective_vote(NO_PLAY_TIME, vote), (vote_kind::PASS, true));
+        }
+    }
+
+    #[test]
     fn a_late_need_cannot_beat_greed_while_the_roll_awaits_cleanup() {
         let mut ballot = LootRollVote {
             id: 1,
@@ -1117,6 +1142,8 @@ mod tests {
         };
         let mut on_time = ballot.clone();
         assert!(on_time.cast(vote_kind::GREED, 999, 1_000).is_ok());
+        assert!(on_time.cast(vote_kind::NEED, 999, 1_000).is_err());
+        assert_eq!(on_time.vote, vote_kind::GREED);
         assert!(ballot.cast(vote_kind::NEED, 1_000, 1_000).is_err());
         assert!(ballot.cast(vote_kind::NEED, 1_001, 1_000).is_err());
         assert!(!ballot.voted);
