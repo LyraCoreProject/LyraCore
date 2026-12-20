@@ -374,6 +374,31 @@ fn a_new_instance_rolls_its_own_pool_objects() {
         "UPDATE game_gameobject SET respawn_min_secs = 2, respawn_max_secs = 2 WHERE template_entry = {TIMED_CHEST}"
     ));
 
+    // Ordinary and script-hidden traps both need a local placement. The
+    // latter also matches the summoned-spawn predicate, but is copied once.
+    let traps = [(5_288_007u32, false), (5_288_008u32, true)];
+    for (entry, hidden) in traps {
+        shard.insert_row(
+            "game_gameobject_template",
+            &[
+                ("entry", &entry),
+                ("type_id", &lyracore_shared::constants::go_type::TRAP),
+                ("name", &"Instance trap"),
+            ],
+        );
+        shard.assert_call(
+            "debug_spawn_gameobject_at_feet",
+            &["1", &entry.to_string(), "10"],
+        );
+        if hidden {
+            let guid: u64 = number(&objects(&shard, entry)[0], "guid");
+            shard.insert_row("game_gameobject_summoned_spawn", &[("guid", &guid)]);
+            shard.assert_sql(&format!(
+                "UPDATE game_gameobject SET despawned = true WHERE guid = {guid}"
+            ));
+        }
+    }
+
     shard.assert_call("debug_create_fixture_instance", &[&CHARACTER.to_string()]);
 
     let run: u64 = number(
@@ -383,6 +408,17 @@ fn a_new_instance_rolls_its_own_pool_objects() {
         "instance_id",
     );
     assert_ne!(run, 0);
+    for (entry, hidden) in traps {
+        let rows = objects(&shard, entry);
+        assert_eq!(rows.len(), 2);
+        for instance in [0, run] {
+            let row = rows
+                .iter()
+                .find(|row| number::<u64>(row, "instance_id") == instance)
+                .unwrap();
+            assert_eq!(!shown(row), hidden);
+        }
+    }
     let mut up = objects(&shard, CHEST_A);
     up.extend(objects(&shard, CHEST_B));
     assert_eq!(up.len(), 1, "one child pool is up in the Instance: {up:?}");
