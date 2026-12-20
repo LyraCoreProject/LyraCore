@@ -262,23 +262,29 @@ pub(crate) fn cast_on_unit(
     } else {
         CastOrigin::Direct(CastPhase::Start)
     };
-    let mut objects = Vec::new();
+    // Spell::AddGOTarget merges effect masks by GUID. Retain the selected
+    // objects through launch so earlier callbacks cannot retarget a later effect.
+    let mut objects: Vec<(GameObject, u8)> = Vec::new();
+    let mut indices = std::collections::HashMap::<u64, usize>::new();
     for e in &rank.effects {
         if e.kind == lyracore_shared::spell::taxonomy::E_SCRIPTED
             && e.p1 == 86
             && super::targeting::area_mode(ctx, e) == 52
         {
-            objects.extend(
-                super::targeting::activation_area(
-                    ctx,
-                    object.map_id,
-                    object.instance_id,
-                    e,
-                    (object.x, object.y, object.z),
-                )
-                .into_iter()
-                .map(|g| g.guid),
-            );
+            for go in super::targeting::activation_area(
+                ctx,
+                object.map_id,
+                object.instance_id,
+                hdr.max_affected_targets,
+                e,
+                (object.x, object.y, object.z),
+            ) {
+                let index = *indices.entry(go.guid).or_insert_with(|| {
+                    objects.push((go, 0));
+                    objects.len() - 1
+                });
+                objects[index].1 |= 1 << e.effect_index;
+            }
         }
     }
     let mut entries = Vec::new();
@@ -289,6 +295,9 @@ pub(crate) fn cast_on_unit(
         .effects
         .iter()
         .map(|effect| {
+            if effect.kind == lyracore_shared::spell::taxonomy::E_SCRIPTED && effect.p1 == 86 {
+                return Vec::new();
+            }
             if effect.target != lyracore_shared::spell::taxonomy::T_AREA_ENEMY
                 && super::targeting::area_mode(ctx, effect) != 30
                 && !(effect.kind == lyracore_shared::spell::taxonomy::E_SCRIPTED && effect.p1 == 7)
@@ -305,12 +314,9 @@ pub(crate) fn cast_on_unit(
         })
         .collect();
     // The explicit cast target is independent of the units actually hit.
-    // EffectActivateObject borrows the user only for dispatch.
     let mut outcomes = Vec::new();
     for (effect, selected) in rank.effects.iter().zip(&mut selections) {
-        let borrowed = (effect.kind == lyracore_shared::spell::taxonomy::E_SCRIPTED
-            && effect.p1 == 86)
-            || crate::spell::send_event::targetless(effect);
+        let borrowed = crate::spell::send_event::targetless(effect);
         selected.retain(|&guid| {
             let Some(recipient) = ctx.db.game_world_entity().guid().find(guid) else {
                 return false;
@@ -338,7 +344,7 @@ pub(crate) fn cast_on_unit(
             immune.push(guid);
         }
     }
-    hits.extend(objects);
+    hits.extend(objects.iter().map(|(go, _)| go.guid));
     launch(
         ctx,
         object,
@@ -397,6 +403,14 @@ pub(crate) fn cast_on_unit(
                 );
                 logs.add(guid, &hit);
                 landed.insert(guid);
+            }
+        }
+        // Spell.cpp:3839–3864 visits objects after unit effects.
+        for (go, mask) in objects {
+            for effect in &rank.effects {
+                if mask & (1 << effect.effect_index) != 0 {
+                    crate::gameobject::activate_by_spell(ctx, caster, &go, effect.p0);
+                }
             }
         }
     };

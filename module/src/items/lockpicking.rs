@@ -355,14 +355,14 @@ pub(crate) fn unlock_item_target(
             }
             return Some(lock_log(effect, guid));
         }
-        let opened = crate::gameobject::unlock_gameobject(
+        let opened = crate::gameobject::unlock_by_spell(
             ctx,
             caster_guid,
             item_guid,
-            Some((effect, cast_item_entry)),
+            effect,
+            cast_item_entry,
         )
         .ok()?;
-        crate::gameobject::use_picked_chest(ctx, caster_guid, item_guid).ok()?;
         if let Some(object) = opened {
             crate::quest::on_gameobject_cast(ctx, caster_guid, &object, effect.spell_id);
         }
