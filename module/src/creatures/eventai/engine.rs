@@ -173,7 +173,7 @@ pub(crate) trait EventAiWorld {
         location: &SummonLocation,
         summoner: &EventAiUnit,
         at_contact: bool,
-    );
+    ) -> bool;
     fn eventai_summon_at_random_object(
         &mut self,
         _actor: u64,
@@ -2878,11 +2878,10 @@ impl EventAiWorld for DatabaseWorld<'_> {
         location: &SummonLocation,
         summoner: &EventAiUnit,
         at_contact: bool,
-    ) {
+    ) -> bool {
         super::mobility::place_summon(
             self.ctx, sequence, guid, entry, location, summoner, at_contact,
-        );
-        super::edges::eventai_on_summoned(self.ctx, summoner.guid, guid, entry);
+        )
     }
 
     fn eventai_summon_at_random_object(

@@ -2791,7 +2791,7 @@ impl EventAiWorld for Scenario {
         location: &SummonLocation,
         summoner: &EventAiUnit,
         _at_contact: bool,
-    ) {
+    ) -> bool {
         let at = Point {
             x: location.x,
             y: location.y,
@@ -2841,6 +2841,9 @@ impl EventAiWorld for Scenario {
                 ..EventContext::empty(EventKind::OnSpawn, guid, self.now_micros.get() / 1_000)
             }),
         );
+        if !self.creatures.borrow().contains_key(&guid) {
+            return false;
+        }
         eventai::evaluate(
             self,
             EventAiRequest::Edge(EventContext {
@@ -2853,6 +2856,7 @@ impl EventAiWorld for Scenario {
                 )
             }),
         );
+        self.creatures.borrow().contains_key(&guid)
     }
 
     fn eventai_engage_summon(&mut self, summon_guid: u64, target_guid: u64) {

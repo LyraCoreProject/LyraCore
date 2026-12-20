@@ -162,6 +162,12 @@ pub(in crate::creatures) fn temporary_arrived(ctx: &ReducerContext, summoner: u6
     // Creature::OnEnterCombat calls AttackedBy even before JustSummoned.
     // Passive AI and creatures with a victim reject the second AttackStart.
     if super::notice_summon(&mut world, summoner, target)
+        && ctx
+            .db
+            .game_world_entity()
+            .guid()
+            .find(guid)
+            .is_some_and(|unit| !unit.dead)
         && !crate::spell::is_fleeing_or_confused(ctx, guid)
     {
         crate::combat::arm_creature_engagement(ctx, guid, summoner, false);
