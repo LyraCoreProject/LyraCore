@@ -119,12 +119,8 @@ pub(crate) fn start(ctx: &ReducerContext, mut mover: WorldEntity, course: Course
         return;
     }
     let unchanged = replans
-        && ctx
-            .db
-            .game_world_entity()
-            .guid()
-            .find(mover.guid)
-            .is_some_and(|stored| only_drawn_pose_changed(stored, &mover));
+        && crate::pass::unit(ctx, mover.guid)
+            .is_some_and(|stored| only_drawn_pose_changed((*stored).clone(), &mover));
     if !unchanged {
         mover.update(ctx);
     }

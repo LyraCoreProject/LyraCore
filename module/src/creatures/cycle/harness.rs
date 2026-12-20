@@ -1168,6 +1168,7 @@ impl Scenario {
             inform_point: None,
             final_facing: None,
             mover_gone: !self.creatures.borrow().contains_key(&guid),
+            ground_navigation: None,
             waypoints: Vec::new(),
         });
         self
@@ -1244,12 +1245,17 @@ impl Scenario {
 }
 
 impl MotionSink for Scenario {
-    fn path_obstruction(&self, leg: &LegInFlight, now_micros: u64) -> Option<Point> {
+    fn path_obstruction(
+        &self,
+        leg: &LegInFlight,
+        now_micros: u64,
+        sample: super::LegSample,
+    ) -> Option<Point> {
         if leg.waypoints.is_empty() {
             return None;
         }
         let walls = self.walls.borrow();
-        leg.first_blocked(now_micros, |from, to| {
+        leg.first_blocked(now_micros, sample, |from, to| {
             !walls
                 .iter()
                 .any(|&(a, b)| crosses((from.0, from.1), (to.0, to.1), (a.x, a.y), (b.x, b.y)))
@@ -1276,7 +1282,8 @@ impl MotionSink for Scenario {
             })
     }
     // As production `tick::leg_write_due`: a leg writes its creature as it lands or enters a cell.
-    fn follow_leg(&mut self, leg: &LegInFlight, at: Point, landed: bool, moved_ms: u32) -> bool {
+    fn follow_leg(&mut self, leg: &LegInFlight, sample: super::LegSample, moved_ms: u32) -> bool {
+        let (at, landed) = (sample.at, sample.landed);
         let enters_cell = self
             .creatures
             .borrow()
@@ -1287,8 +1294,7 @@ impl MotionSink for Scenario {
                 leg.guid,
                 at,
                 Some(moved_ms),
-                leg.final_facing
-                    .and_then(|_| leg.drawn_heading(self.now_micros.get())),
+                leg.final_facing.and_then(|_| leg.sample_heading(sample)),
             );
         }
         true
@@ -1478,6 +1484,7 @@ impl Scenario {
             inform_point: None,
             final_facing: None,
             mover_gone: false,
+            ground_navigation: None,
             waypoints: Vec::new(),
         });
     }
@@ -3900,6 +3907,7 @@ impl IdleSink for Scenario {
             inform_point: None,
             final_facing,
             mover_gone: false,
+            ground_navigation: None,
             waypoints: Vec::new(),
         });
         let mut creatures = self.creatures.borrow_mut();

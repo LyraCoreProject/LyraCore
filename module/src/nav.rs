@@ -64,13 +64,19 @@ pub struct NavigationInputs {
 }
 
 pub(crate) fn inputs(ctx: &ReducerContext, map_id: u32) -> NavigationInputs {
-    NavigationInputs {
-        imported_revision: ctx
-            .db
+    let revision = || {
+        ctx.db
             .game_navigation_revision()
             .id()
             .find(0)
-            .map(|r| r.revision),
+            .map(|r| r.revision)
+    };
+    let imported_revision = CELL_CACHE.with(|cache| match cache.borrow().as_ref() {
+        Some(cache) => *cache.revision.get_or_init(revision),
+        None => revision(),
+    });
+    NavigationInputs {
+        imported_revision,
         navigation_enabled: nav_enabled(ctx),
         collision_enabled: crate::vmap::rays_enabled(ctx),
         coverage_enabled: nav_coverage_enabled(ctx),
@@ -448,7 +454,12 @@ pub(crate) fn coverage_generation(ctx: &ReducerContext, map_id: u32) -> Option<u
     if !nav_coverage_enabled(ctx) {
         return None;
     }
-    crate::vmap::active_vmap_nav_coverage_manifest(ctx, map_id).map(|m| m.generation_id)
+    let load =
+        || crate::vmap::active_vmap_nav_coverage_manifest(ctx, map_id).map(|m| m.generation_id);
+    CELL_CACHE.with(|cache| match cache.borrow_mut().as_mut() {
+        Some(cache) => *cache.coverage.entry(map_id).or_insert_with(load),
+        None => load(),
+    })
 }
 
 fn merged_cell(terrain: Option<NavCellData>, coverage: Option<NavCellData>) -> Option<NavCellData> {
@@ -477,6 +488,10 @@ pub(crate) struct Settings {
 
 #[derive(Default)]
 struct CellCache {
+    // The same immutable inputs guard both existing legs and new plans.
+    // A missing revision or manifest is also stable for this query.
+    revision: std::cell::OnceCell<Option<u64>>,
+    coverage: HashMap<u32, Option<u64>>,
     settings: Option<Settings>,
     cells: HashMap<CellKey, (Option<NavCellData>, bool)>,
     polygons: HashMap<u64, bool>,

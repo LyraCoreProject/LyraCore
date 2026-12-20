@@ -63,6 +63,16 @@ pub(crate) struct LegInFlight {
     pub inform_point: Option<u32>,
     pub final_facing: Option<f32>,
     pub waypoints: Vec<(f32, f32, f32)>,
+    // Capture the ground guard with the vertices it governs. Flight and
+    // forced paths do not check terrain or navigation revisions.
+    ground_navigation: Option<crate::nav::NavigationInputs>,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct LegSample {
+    at: Point,
+    landed: bool,
+    next: usize,
 }
 
 impl LegInFlight {
@@ -121,34 +131,48 @@ impl LegInFlight {
     }
 
     fn rendered_at(&self, now_micros: u64) -> (Point, bool) {
-        let (at, landed, _) = self.rendered_segment(now_micros);
-        (at, landed)
+        let sample = self.rendered_segment(now_micros);
+        (sample.at, sample.landed)
     }
 
-    fn rendered_segment(&self, now_micros: u64) -> (Point, bool, usize) {
+    fn rendered_segment(&self, now_micros: u64) -> LegSample {
         let t = spline_t(now_micros, self.started_micros, self.dur_ms);
         if !self.waypoints.is_empty() {
             let (at, next) = self.sample_path(now_micros);
-            return (
-                Point {
+            return LegSample {
+                at: Point {
                     x: at.0,
                     y: at.1,
                     z: at.2,
                 },
-                t >= 1.0,
+                landed: t >= 1.0,
                 next,
-            );
+            };
         }
         // Interpolation can round past the authored endpoint even at t == 1.
         if t >= 1.0 {
-            return (self.dest, true, 0);
+            return LegSample {
+                at: self.dest,
+                landed: true,
+                next: 0,
+            };
         }
         let at = Point {
             x: self.start.x + (self.dest.x - self.start.x) * t,
             y: self.start.y + (self.dest.y - self.start.y) * t,
             z: self.start.z + (self.dest.z - self.start.z) * t,
         };
-        (at, false, 0)
+        LegSample {
+            at,
+            landed: false,
+            next: 0,
+        }
+    }
+
+    fn sample_heading(&self, sample: LegSample) -> Option<f32> {
+        self.final_facing
+            .filter(|_| sample.landed)
+            .or_else(|| self.segment_heading(sample.next))
     }
 
     /// The client follows the direction of travel until a final facing takes effect at landing.
@@ -202,11 +226,13 @@ impl LegInFlight {
     fn first_blocked(
         &self,
         now_micros: u64,
+        sample: LegSample,
         clear: impl Fn((f32, f32, f32), (f32, f32, f32)) -> bool,
     ) -> Option<Point> {
         let since_micros = now_micros.saturating_sub(OBSTRUCTION_LOOKBACK_MICROS);
         let (mut from, first) = self.sample_path(since_micros);
-        let (at, last) = self.sample_path(now_micros);
+        let last = sample.next;
+        let at = (sample.at.x, sample.at.y, sample.at.z);
         for to in self.waypoints[first.min(last)..last]
             .iter()
             .copied()
@@ -226,8 +252,9 @@ impl LegInFlight {
 }
 
 pub(crate) fn stop_on_leg(w: &impl MotionSink, leg: &LegInFlight, now_micros: u64) -> Option<Stop> {
-    let (at, _) = leg.rendered_at(now_micros);
-    if let Some(halted) = w.path_obstruction(leg, now_micros) {
+    let sample = leg.rendered_segment(now_micros);
+    let at = sample.at;
+    if let Some(halted) = w.path_obstruction(leg, now_micros, sample) {
         return Some(Stop {
             at: halted,
             heading: None,
@@ -235,7 +262,7 @@ pub(crate) fn stop_on_leg(w: &impl MotionSink, leg: &LegInFlight, now_micros: u6
     }
     finite_point(at.x, at.y, at.z).then(|| Stop {
         at,
-        heading: leg.drawn_heading(now_micros),
+        heading: leg.sample_heading(sample),
     })
 }
 
@@ -256,13 +283,18 @@ pub(crate) struct CycleOutcome {
 pub(crate) trait MotionSink {
     fn legs_in_flight(&self, scope: &TickScope) -> Vec<LegInFlight>;
     /// Where `leg`'s mover halts when its path is blocked at `now_micros`.
-    fn path_obstruction(&self, leg: &LegInFlight, now_micros: u64) -> Option<Point>;
+    fn path_obstruction(
+        &self,
+        leg: &LegInFlight,
+        now_micros: u64,
+        sample: LegSample,
+    ) -> Option<Point>;
     /// Roots and stuns halt even forced movement. Fear suppresses only voluntary movement.
     fn movement_blocked(&self, guid: u64) -> bool;
     fn movement_suppressed(&self, guid: u64, chasing: bool) -> bool;
     /// `leg` has carried its mover to `at`, where it ends when `landed`.
     /// Returns false if relocation cancelled the leg without reaching its destination.
-    fn follow_leg(&mut self, leg: &LegInFlight, at: Point, landed: bool, moved_ms: u32) -> bool;
+    fn follow_leg(&mut self, leg: &LegInFlight, sample: LegSample, moved_ms: u32) -> bool;
     fn halt(&mut self, leg: &LegInFlight, at: Point);
     fn drop_leg(&mut self, guid: u64);
     fn movement_inform(&mut self, guid: u64, arrival: MovementInform) -> bool;
@@ -1110,8 +1142,9 @@ fn advance_legs<W: MotionSink>(w: &mut W, tick: &TickContext) -> usize {
             visited += 1;
             continue;
         }
-        let (at, arrived) = leg.rendered_at(tick.now_micros);
-        if let Some(stopped) = w.path_obstruction(&leg, tick.now_micros) {
+        let sample = leg.rendered_segment(tick.now_micros);
+        let at = sample.at;
+        if let Some(stopped) = w.path_obstruction(&leg, tick.now_micros, sample) {
             w.halt(&leg, stopped);
             continue;
         }
@@ -1127,10 +1160,10 @@ fn advance_legs<W: MotionSink>(w: &mut W, tick: &TickContext) -> usize {
             w.halt(&leg, at);
             continue;
         }
-        if !w.follow_leg(&leg, at, arrived, tick.now_ms) {
+        if !w.follow_leg(&leg, sample, tick.now_ms) {
             continue;
         }
-        if arrived {
+        if sample.landed {
             w.drop_leg(leg.guid);
             if let Some(point) = leg.inform_point {
                 arrivals.push((leg.guid, point));
@@ -3242,6 +3275,7 @@ mod drawn_heading_tests {
             walk_speed: lyracore_shared::constants::speeds::WALK,
             inform_point: None,
             final_facing: None,
+            ground_navigation: None,
             waypoints,
         }
     }
@@ -3437,6 +3471,7 @@ mod chase_leg_tests {
             inform_point: None,
             final_facing: None,
             mover_gone: false,
+            ground_navigation: None,
             waypoints: Vec::new(),
         }
     }
