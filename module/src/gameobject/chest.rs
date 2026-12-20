@@ -189,8 +189,7 @@ pub(super) fn temporary_party_loot(ctx: &ReducerContext, chest: &GameObject) -> 
 }
 
 pub(super) fn ready(ctx: &ReducerContext, mut chest: GameObject) {
-    crate::loot::reap_corpse_loot_family(ctx, chest.guid);
-    close_loot_windows(ctx, chest.guid);
+    discard_loot(ctx, chest.guid);
     chest.state = 0;
     chest.respawn_at_micros = summon_end(ctx, &chest);
     clear(ctx, chest.guid);
@@ -221,8 +220,7 @@ fn deactivate(
     if settings.restock_secs == 0 {
         despawn_chest(ctx, chest, template);
     } else {
-        crate::loot::reap_corpse_loot_family(ctx, chest.guid);
-        close_loot_windows(ctx, chest.guid);
+        discard_loot(ctx, chest.guid);
         close(ctx, chest, settings.restock_secs);
     }
 }

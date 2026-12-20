@@ -620,6 +620,13 @@ impl GameObject {
 
     pub(crate) fn delete(ctx: &ReducerContext, guid: impl std::borrow::Borrow<u64>) -> bool {
         let guid = *guid.borrow();
+        if guid != 0 {
+            if has_loot_openers(ctx, guid) || loot_window_open(ctx, guid) {
+                discard_loot(ctx, guid);
+            }
+            clear_lock(ctx, guid);
+            cancel_depletion(guid);
+        }
         casting::cancel(ctx, guid);
         lifecycle::cancel(ctx, guid);
         chest::clear(ctx, guid);
@@ -871,7 +878,6 @@ pub(crate) fn spawn_standalone(
     }
     let guid = lyracore_package_delta::packed_gameobject_spawn_guid(template_entry);
     GameObject::delete(ctx, guid);
-    clear_lock(ctx, guid);
     GameObject {
         guid,
         template_entry,
@@ -1133,9 +1139,6 @@ fn despawn_point(ctx: &ReducerContext, scope: PoolScope, point_id: u64) {
     let Some(guid) = scope.active_guid(ctx, point_id) else {
         return;
     };
-    crate::loot::reap_corpse_loot_family(ctx, guid);
-    close_loot_windows(ctx, guid);
-    clear_lock(ctx, guid);
     GameObject::delete(ctx, guid);
     if let Some(copy_id) = pool_copy_id_of(guid) {
         ctx.db.game_gameobject_pool_copy().copy_id().delete(copy_id);
@@ -1689,7 +1692,7 @@ pub(crate) fn loot_state(ctx: &ReducerContext, object: &GameObject, kind: u8) ->
         go_type::CHEST => opened_phase(ctx, object) == ChestPhase::Opened,
         go_type::GOOBER => object.state != 0,
         go_type::FISHING_NODE => loot_window_open(ctx, object.guid),
-        go_type::FISHING_HOLE => fishing::hole_activated(ctx, object.guid),
+        go_type::FISHING_HOLE => has_loot_openers(ctx, object.guid),
         _ => false,
     })
 }
@@ -1788,6 +1791,17 @@ fn chest_holds_loot(ctx: &ReducerContext, chest_guid: u64, looter_guid: u64) -> 
         .any(|row| takers.iter().any(|&taker| row.takeable_by(ctx, taker)))
 }
 
+// A partial release leaves GO_ACTIVATED and its existing roll intact.
+// Reaping the roll on full release also clears its opener records.
+fn has_loot_openers(ctx: &ReducerContext, guid: u64) -> bool {
+    ctx.db
+        .game_corpse_loot_eligible()
+        .by_corpse()
+        .filter(guid)
+        .next()
+        .is_some()
+}
+
 fn other_loot_window_open(ctx: &ReducerContext, go_guid: u64, character_guid: u64) -> bool {
     ctx.db
         .game_native_player()
@@ -1796,8 +1810,10 @@ fn other_loot_window_open(ctx: &ReducerContext, go_guid: u64, character_guid: u6
         .any(|player| player.character_guid != character_guid)
 }
 
-// A despawned chest leaves no Loot Window open on it.
-fn close_loot_windows(ctx: &ReducerContext, go_guid: u64) {
+// Loot::clear invalidates every viewer. A forced reset must not run
+// DoLootRelease again when a former opener disconnects or closes the window.
+fn discard_loot(ctx: &ReducerContext, go_guid: u64) {
+    crate::loot::reap_corpse_loot_family(ctx, go_guid);
     let players = ctx.db.game_native_player();
     let open: Vec<_> = players.by_open_loot().filter(go_guid).collect();
     for mut player in open {
@@ -1806,11 +1822,16 @@ fn close_loot_windows(ctx: &ReducerContext, go_guid: u64) {
     }
 }
 
+// A deferred GO_JUST_DEACTIVATED belongs to this placement's current
+// lifetime. A replacement can reuse the same GUID before the pass ends.
+fn cancel_depletion(guid: u64) {
+    crate::pass::with_open(|pass| pass.depleted_chests.retain(|&pending| pending != guid));
+}
+
 // DoLootRelease clears loot immediately. GameObject::Update processes
 // GO_JUST_DEACTIVATED after the spell has sent its loot window and execution log.
 fn despawn_chest(ctx: &ReducerContext, chest: GameObject, template: &GameObjectTemplate) {
-    crate::loot::reap_corpse_loot_family(ctx, chest.guid);
-    close_loot_windows(ctx, chest.guid);
+    discard_loot(ctx, chest.guid);
     if crate::pass::with_open(|pass| pass.depleted_chests.push(chest.guid)).is_none() {
         hide_depleted_chest(ctx, chest, template);
     }
@@ -2253,8 +2274,7 @@ fn hide(ctx: &ReducerContext, mut object: GameObject) {
         let _ = despawn_from_relay(ctx, object.guid);
         return;
     }
-    crate::loot::reap_corpse_loot_family(ctx, object.guid);
-    close_loot_windows(ctx, object.guid);
+    discard_loot(ctx, object.guid);
     // A later event or summon must not reveal a permanently active object.
     if let Some(template) = ctx
         .db
@@ -2274,7 +2294,8 @@ fn hide(ctx: &ReducerContext, mut object: GameObject) {
 pub(crate) fn respawn(ctx: &ReducerContext, mut object: GameObject) {
     chest::clear(ctx, object.guid);
     ctx.db.game_gameobject_uses().guid().delete(object.guid);
-    crate::loot::reap_corpse_loot_family(ctx, object.guid);
+    cancel_depletion(object.guid);
+    discard_loot(ctx, object.guid);
     clear_lock(ctx, object.guid);
     let template = ctx
         .db
@@ -2473,8 +2494,7 @@ pub(crate) fn deactivate_from_script(ctx: &ReducerContext, mut object: GameObjec
             let restock = chest::restock_delay(ctx, template.entry);
             if restock != 0 {
                 ctx.db.game_gameobject_uses().guid().delete(object.guid);
-                crate::loot::reap_corpse_loot_family(ctx, object.guid);
-                close_loot_windows(ctx, object.guid);
+                discard_loot(ctx, object.guid);
                 chest::close(ctx, object, restock);
                 return;
             }
@@ -2534,8 +2554,7 @@ fn finish_despawn(
     } else {
         seconds
     };
-    crate::loot::reap_corpse_loot_family(ctx, object.guid);
-    close_loot_windows(ctx, object.guid);
+    discard_loot(ctx, object.guid);
     if delay != 0 && pool_member_used_up(ctx, object.guid) {
         return;
     }
@@ -2598,7 +2617,8 @@ pub(crate) fn summon_from_relay(
     if type_id == go_type::DOOR {
         return Err(format!("relay gameobject {spawn_guid} is a door"));
     }
-    crate::loot::reap_corpse_loot_family(ctx, guid);
+    cancel_depletion(guid);
+    discard_loot(ctx, guid);
     clear_lock(ctx, guid);
     if matches!(type_id, go_type::CHEST | go_type::GATHER) {
         ctx.db.game_gameobject_uses().guid().delete(guid);
@@ -2998,13 +3018,24 @@ impl InteractionBounds {
 
 /// GameObject::GetLosCheckPosition prefers display bounds, then collision geometry.
 pub(crate) fn sight_target(ctx: &ReducerContext, go: &GameObject) -> Option<[f32; 3]> {
-    use crate::go_model::game_go_model;
     let template = ctx
         .db
         .game_gameobject_template()
         .entry()
         .find(go.template_entry)?;
-    let mut bounds = InteractionBounds::new(go, &template);
+    Some(object_sight_target(
+        ctx,
+        go,
+        InteractionBounds::new(go, &template),
+    ))
+}
+
+fn object_sight_target(
+    ctx: &ReducerContext,
+    go: &GameObject,
+    mut bounds: InteractionBounds,
+) -> [f32; 3] {
+    use crate::go_model::game_go_model;
     if bounds.min == [0.0; 3] && bounds.max == [0.0; 3] {
         if let Some(model) = ctx.db.game_go_model().entry().find(go.template_entry) {
             if let Ok(triangles) = lyracore_shared::vmap::decode(&model.blob) {
@@ -3012,7 +3043,7 @@ pub(crate) fn sight_target(ctx: &ReducerContext, go: &GameObject) -> Option<[f32
             }
         }
     }
-    Some(bounds.sight_target([go.x, go.y, go.z]))
+    bounds.sight_target([go.x, go.y, go.z])
 }
 
 #[test]
@@ -3037,6 +3068,31 @@ fn interaction_sight_origin(
 ) -> Option<[f32; 3]> {
     let overlap = radius + 0.389;
     (delta.iter().map(|d| d * d).sum::<f32>() >= overlap * overlap).then(|| [x, y, z + height()])
+}
+
+// GameObject::Use checks static LOS for chairs and lever buttons even
+// when a script activates them outside the normal interaction range.
+fn requires_static_sight(template: &GameObjectTemplate) -> bool {
+    template.type_id == go_type::CHAIR
+        || (template.type_id == go_type::BUTTON && template.display_id == 295)
+}
+
+fn interaction_sight_clear(
+    ctx: &ReducerContext,
+    user: &crate::WorldEntity,
+    at: crate::world::Position,
+    go: &GameObject,
+    bounds: InteractionBounds,
+) -> bool {
+    let eye = interaction_sight_origin(
+        [at.x, at.y, at.z],
+        [at.x - go.x, at.y - go.y, at.z - go.z],
+        crate::combat::reach::bounding_radius(ctx, user),
+        || crate::combat::reach::collision_height(ctx, user),
+    );
+    eye.is_none_or(|from| {
+        crate::vmap::static_los_clear(ctx, go.map_id, from, object_sight_target(ctx, go, bounds))
+    })
 }
 
 fn reachable_go(
@@ -3097,27 +3153,10 @@ fn reachable_go(
         Some(radius) => bounds.contains(delta, radius),
         None => bounds.contains(delta, interaction_radius(tmpl.type_id)),
     };
-    if !within {
-        return Err(ReachRefusal::OutOfRange);
-    }
-    if tmpl.type_id == go_type::CHAIR || (tmpl.type_id == go_type::BUTTON && tmpl.display_id == 295)
+    if !within
+        || (requires_static_sight(&tmpl) && !interaction_sight_clear(ctx, &player, at, &go, bounds))
     {
-        let eye = interaction_sight_origin(
-            [at.x, at.y, at.z],
-            delta,
-            crate::combat::reach::bounding_radius(ctx, &player),
-            || crate::combat::reach::collision_height(ctx, &player),
-        );
-        if eye.is_some_and(|from| {
-            !crate::vmap::static_los_clear(
-                ctx,
-                go.map_id,
-                from,
-                bounds.sight_target([go.x, go.y, go.z]),
-            )
-        }) {
-            return Err(ReachRefusal::OutOfRange);
-        }
+        return Err(ReachRefusal::OutOfRange);
     }
     if !requirement_met(ctx, &go, caster_guid) {
         return Err(ReachRefusal::Refused(ActionRefusal::new(
@@ -4215,13 +4254,7 @@ pub(crate) fn opened_phase(ctx: &ReducerContext, chest: &GameObject) -> ChestPha
         && chest.state == 0
         && !chest::restocking(ctx, chest.guid)
         && summoned_only(ctx, chest)
-        && ctx
-            .db
-            .game_corpse_loot_eligible()
-            .by_corpse()
-            .filter(&chest.guid)
-            .next()
-            .is_none()
+        && !has_loot_openers(ctx, chest.guid)
     {
         return ChestPhase::Ready;
     }
@@ -4356,9 +4389,6 @@ pub(crate) fn despawn_from_relay(ctx: &ReducerContext, go_guid: u64) -> Result<(
     if ctx.db.game_gameobject().guid().find(go_guid).is_none() {
         return Err(format!("relay gameobject {go_guid} is missing"));
     }
-    crate::loot::reap_corpse_loot_family(ctx, go_guid);
-    close_loot_windows(ctx, go_guid);
-    clear_lock(ctx, go_guid);
     GameObject::delete(ctx, go_guid);
     Ok(())
 }
@@ -4375,16 +4405,16 @@ pub(crate) fn activate_from_relay(
         .find(source_guid)
         .ok_or_else(|| format!("relay object user {source_guid} is unavailable"))?;
     let (object, template) = relay_object(ctx, (source.map_id, source.instance_id), go_guid)?;
-    if template.type_id == go_type::BUTTON && template.display_id == 295 {
-        let at = crate::world::position(ctx, &source);
-        if !crate::vmap::static_los_clear(
+    if requires_static_sight(&template)
+        && !interaction_sight_clear(
             ctx,
-            object.map_id,
-            [at.x, at.y, at.z + lyracore_shared::nav::LOS_EYE_HEIGHT],
-            [object.x, object.y, object.z + 1.0],
-        ) {
-            return Ok(());
-        }
+            &source,
+            crate::world::position(ctx, &source),
+            &object,
+            InteractionBounds::new(&object, &template),
+        )
+    {
+        return Ok(());
     }
     if template.type_id != go_type::TRAP {
         return use_resolved_gameobject(ctx, source_guid, object, template, UseSource::Script)

@@ -271,17 +271,6 @@ pub(super) fn reel(ctx: &ReducerContext, user: &crate::WorldEntity, mut node: Ga
     end_channel(ctx, owner);
 }
 
-// A partial release leaves GO_ACTIVATED and its existing roll intact.
-// Reaping the roll on full release also clears its opener records.
-pub(super) fn hole_activated(ctx: &ReducerContext, guid: u64) -> bool {
-    ctx.db
-        .game_corpse_loot_eligible()
-        .by_corpse()
-        .filter(guid)
-        .next()
-        .is_some()
-}
-
 pub(super) fn open_hole(
     ctx: &ReducerContext,
     owner: u64,
@@ -291,7 +280,7 @@ pub(super) fn open_hole(
     if loot_window_open(ctx, hole.guid) {
         return;
     }
-    if hole_activated(ctx, hole.guid) {
+    if has_loot_openers(ctx, hole.guid) {
         show(ctx, owner, hole.guid);
         return;
     }
@@ -355,13 +344,14 @@ pub(super) fn release_hole(
     object: GameObject,
     template: &GameObjectTemplate,
 ) {
-    crate::loot::reap_corpse_loot_family(ctx, object.guid);
     let data = ctx.db.game_gameobject_query().entry().find(template.entry);
     let words = data.as_ref().map_or(&[][..], |row| row.data.as_slice());
     let limit = hole_limit(words, ctx.random());
     if spend_use(ctx, object.guid, limit) {
         ctx.db.game_gameobject_uses().guid().delete(object.guid);
         despawn_chest(ctx, object, template);
+    } else {
+        discard_loot(ctx, object.guid);
     }
 }
 
