@@ -6917,32 +6917,16 @@ pub(crate) fn begin_loaded_cast(
     Ok(CastStart::Started(CastHandle::from_row(ctx, cast)))
 }
 
-// Spell.cpp:3472 and Unit.cpp:9077–9100. Stop only an active pet spline.
-// Scripted points store MOVE_FORCE_DESTINATION (0x40) in ignore_ground.
+// Spell.cpp:3472 stops a pet when preparing a channel.
 fn stop_channeling_pet(ctx: &ReducerContext, guid: u64) {
-    use crate::creatures::tick::game_creature_spline;
-
-    let Some(mut pet) = ctx.db.game_world_entity().guid().find(guid) else {
+    let Some(pet) = ctx.db.game_world_entity().guid().find(guid) else {
         return;
     };
-    if pet.dead
-        || !crate::creatures::pet::is_pet(guid, pet.owner_guid, || {
-            crate::creatures::guardian::is_guardian(ctx, guid)
-        })
-    {
-        return;
+    if crate::creatures::pet::is_pet(guid, pet.owner_guid, || {
+        crate::creatures::guardian::is_guardian(ctx, guid)
+    }) {
+        crate::creatures::leg::stop_interruptible(ctx, pet);
     }
-    let Some(leg) = ctx.db.game_creature_spline().guid().find(guid) else {
-        return;
-    };
-    if (leg.scripted_point && leg.ignore_ground)
-        || !crate::world::leg_in_flight(&pet, Some(&leg), crate::time::now_micros(ctx))
-    {
-        return;
-    }
-    crate::creatures::leg::stop(ctx, &mut pet);
-    pet.leg_ends_ms = 0;
-    pet.update(ctx);
 }
 
 fn announce_start(ctx: &ReducerContext, request: &CastRequest, hdr: &Spell, cast_ms: u32) {

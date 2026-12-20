@@ -695,6 +695,25 @@ fn arrives(points: &[(f32, f32, f32)], to: (f32, f32, f32)) -> bool {
         .is_some_and(|last| (last.0 - to.0).hypot(last.1 - to.1) <= ARRIVES_YD)
 }
 
+// Unit::StopMoving ignores finalized and forced splines. Scripted points
+// store MOVE_FORCE_DESTINATION (0x40) in ignore_ground.
+pub(crate) fn stop_interruptible(ctx: &ReducerContext, mut mover: WorldEntity) {
+    let Some(leg) = ctx.db.game_creature_spline().guid().find(mover.guid) else {
+        return;
+    };
+    if mover.dead
+        || (leg.scripted_point && leg.ignore_ground)
+        || !crate::world::leg_in_flight(&mover, Some(&leg), crate::time::now_micros(ctx))
+    {
+        return;
+    }
+    if place_on_leg(ctx, &mut mover, leg) {
+        halt(ctx, &mover);
+        mover.leg_ends_ms = 0;
+        mover.update(ctx);
+    }
+}
+
 /// Ends the mover's leg where the client draws it. The caller writes the mover.
 pub(crate) fn stop(ctx: &ReducerContext, mover: &mut WorldEntity) {
     if place_where_rendered(ctx, mover) {
