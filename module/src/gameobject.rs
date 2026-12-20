@@ -24,7 +24,7 @@ pub(crate) use script::{
 };
 pub(crate) use wide::{clear_wide_traps, rebuild_wide_traps, refresh_wide_traps, wide_radius};
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use lyracore_shared::constants::{go_activation, go_type};
 use lyracore_shared::eventai::ScriptTable;
@@ -187,6 +187,11 @@ fn placement_guid(ctx: &ReducerContext, object: &GameObject) -> Option<u64> {
     } else {
         Some(spawn_guid_of(ctx, object))
     }
+}
+
+/// Raid unload deletes pool copies. Only the tagged point key survives a reroll.
+pub(crate) fn raid_respawn_key(ctx: &ReducerContext, object: &GameObject) -> u64 {
+    placement_guid(ctx, object).unwrap_or(object.guid)
 }
 
 #[table(accessor = game_gameobject_requirement)]
@@ -1061,9 +1066,20 @@ impl PoolScope {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum PoolTiming {
+enum PoolTiming<'a> {
     Now,
     AfterRespawnDelay,
+    Restore(&'a HashMap<u64, Timestamp>),
+}
+
+impl PoolTiming<'_> {
+    fn saved(self, ctx: &ReducerContext, point_id: u64) -> Option<u64> {
+        let Self::Restore(deadlines) = self else {
+            return None;
+        };
+        let at = deadlines.get(&pool_point_guid(point_id))?;
+        (*at > crate::time::now(ctx)).then(|| at.to_micros_since_unix_epoch() as u64)
+    }
 }
 
 /// The maps an open-world pool arms on: an imported map that no Instance copies.
@@ -1256,7 +1272,7 @@ fn activate_point(
     ctx: &ReducerContext,
     scope: PoolScope,
     member: &GameObjectPoolMember,
-    timing: PoolTiming,
+    timing: PoolTiming<'_>,
 ) {
     let instance_id = scope.instance_id();
     let guid = match scope {
@@ -1297,11 +1313,12 @@ fn activate_point(
         spawn_flags: member.spawn_flags,
         despawned: false,
     };
-    if matches!(timing, PoolTiming::AfterRespawnDelay) {
-        object.respawn_at_micros = replacement_respawn_at(ctx, &object);
-        object.despawned = object.respawn_at_micros != 0;
-        object.state = u8::from(object.despawned);
-    }
+    object.respawn_at_micros = match timing {
+        PoolTiming::AfterRespawnDelay => replacement_respawn_at(ctx, &object),
+        _ => timing.saved(ctx, member.point_id).unwrap_or(0),
+    };
+    object.despawned = object.respawn_at_micros != 0;
+    object.state = u8::from(object.despawned);
     object.insert(ctx);
 }
 
@@ -1338,7 +1355,7 @@ fn fill_members(
     ctx: &ReducerContext,
     scope: PoolScope,
     pool_id: u32,
-    timing: PoolTiming,
+    timing: PoolTiming<'_>,
     fence: Option<&MapFence>,
     depth: u32,
 ) -> usize {
@@ -1364,7 +1381,17 @@ fn fill_members(
         let candidates = eligible_pool_candidates(&members, &taken, |map_id| {
             scope.admits_map(map_id) && fence.is_none_or(|fence| fence.admits(map_id))
         });
-        let Some(chosen) = pick_weighted(ctx, &candidates, miss, |m| m.weight) else {
+        // PoolGroup::SpawnObject restores timed points before rolling remaining
+        // places in a fresh group. Child group selection is still a new roll.
+        let saved = if held == 0 && matches!(timing, PoolTiming::Restore(_)) {
+            candidates
+                .iter()
+                .find(|m| timing.saved(ctx, m.point_id).is_some())
+        } else {
+            None
+        };
+        let Some(chosen) = saved.or_else(|| pick_weighted(ctx, &candidates, miss, |m| m.weight))
+        else {
             break;
         };
         taken.insert(chosen.point_id);
@@ -1398,7 +1425,7 @@ fn fill_children(
     ctx: &ReducerContext,
     scope: PoolScope,
     pool_id: u32,
-    timing: PoolTiming,
+    timing: PoolTiming<'_>,
     fence: Option<&MapFence>,
     left_out: Option<u32>,
     depth: u32,
@@ -1449,7 +1476,7 @@ fn spawn_pool(
     ctx: &ReducerContext,
     scope: PoolScope,
     pool_id: u32,
-    timing: PoolTiming,
+    timing: PoolTiming<'_>,
     fence: Option<&MapFence>,
     depth: u32,
 ) -> bool {
@@ -1640,7 +1667,12 @@ pub fn arm_all_pools(ctx: &ReducerContext) -> Result<(), String> {
 }
 
 /// Rolls the top-level pools of `map_id` for a new Instance of that map.
-pub(crate) fn arm_instance_pools(ctx: &ReducerContext, map_id: u32, instance_id: u64) {
+pub(crate) fn arm_instance_pools(
+    ctx: &ReducerContext,
+    map_id: u32,
+    instance_id: u64,
+    deadlines: &HashMap<u64, Timestamp>,
+) {
     let scope = PoolScope::Instance {
         instance_id,
         map_id,
@@ -1654,8 +1686,13 @@ pub(crate) fn arm_instance_pools(ctx: &ReducerContext, map_id: u32, instance_id:
         .map(|link| link.pool_id)
         .filter(|&pool_id| crate::game_events::pool_shows(ctx, pool_id))
         .collect();
+    let timing = if deadlines.is_empty() {
+        PoolTiming::Now
+    } else {
+        PoolTiming::Restore(deadlines)
+    };
     for pool_id in roots {
-        spawn_pool(ctx, scope, pool_id, PoolTiming::Now, None, 0);
+        spawn_pool(ctx, scope, pool_id, timing, None, 0);
     }
 }
 
