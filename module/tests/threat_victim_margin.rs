@@ -256,12 +256,16 @@ fn a_dual_wielding_creature_restarts_only_the_off_hand_on_a_threat_switch() {
     // cannot switch until the stun ends, even if a root remains.
     const STUN: u32 = 5_113_307;
     const ROOT: u32 = 5_113_308;
-    for (id, mechanic, aura) in [(STUN, M_STUN, 12), (ROOT, M_ROOT, 26)] {
+    // Same-name auras from one caster replace each other as spell ranks.
+    for (id, name, mechanic, aura) in [
+        (STUN, "Threat stun", M_STUN, 12),
+        (ROOT, "Threat root", M_ROOT, 26),
+    ] {
         fight.shard.insert_row(
             "game_spell",
             &[
                 ("spell_id", &id),
-                ("name", &"Threat control"),
+                ("name", &name),
                 ("school_mask", &32u8),
                 ("range_yd", &30),
                 ("is_negative", &true),
@@ -289,23 +293,26 @@ fn a_dual_wielding_creature_restarts_only_the_off_hand_on_a_threat_switch() {
             &[CHALLENGER, &id.to_string(), &fight.wolf],
         );
     }
+    let active = |id: u32| {
+        fight
+            .row(&format!(
+                "SELECT spell_id FROM game_aura WHERE target_guid = {} AND spell_id = {id}",
+                fight.wolf
+            ))
+            .len()
+    };
     fight.set_threat(VICTIM, 4000);
-    fight.advance(ONE_SECOND);
+    fight.settle();
+    assert_eq!(active(STUN), 1);
+    assert_eq!(active(ROOT), 1);
     assert_eq!(fight.victim(), CHALLENGER);
     fight
         .shard
         .assert_call("debug_shed_spell_auras", &[&fight.wolf, &STUN.to_string()]);
     fight.settle();
+    assert_eq!(active(STUN), 0);
+    assert_eq!(active(ROOT), 1);
     assert_eq!(fight.victim(), VICTIM);
-    assert_eq!(
-        fight
-            .row(&format!(
-                "SELECT spell_id FROM game_aura WHERE target_guid = {} AND spell_id = {ROOT}",
-                fight.wolf
-            ))
-            .len(),
-        1
-    );
 }
 
 #[test]
