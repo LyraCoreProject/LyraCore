@@ -3534,7 +3534,7 @@ fn script_world(
     let full_world = args
         .world_profile
         .is_some_and(|profile| profile.name() == "full-world");
-    roots.extend(object_event_roots(&gameobjects, full_world));
+    let object_events = object_event_roots(&gameobjects, full_world, &mut roots);
     for row in dump.columns("areatrigger_template", &["script_id"])?.iter() {
         let id = row.number::<u32>("script_id")?;
         if id != 0 {
@@ -3545,6 +3545,7 @@ fn script_world(
         quests,
         gossip,
         roots,
+        object_events,
         creature_spawns,
         // vmangos `ScriptCommand_RespawnGameObject` refuses a door or a fishing node.
         pooled_gameobjects: gameobjects
@@ -3612,19 +3613,51 @@ fn movement_script_roots(dump: &impl TableRows) -> Result<Vec<(ScriptTable, u32)
 fn object_event_roots(
     gameobjects: &GameobjectSpawns,
     full_world: bool,
-) -> impl Iterator<Item = (ScriptTable, u32)> + '_ {
-    // Full World can create objects through native scripts as well as
-    // database summons. Bounded imports only root their placed objects.
-    gameobjects
-        .go_meta
-        .iter()
-        .filter(move |(entry, _)| full_world || gameobjects.used_go.contains(*entry))
-        .flat_map(|(_, meta)| {
-            std::iter::once(meta.script_start.event_id)
-                .chain(meta.capture_events.into_iter().flatten())
-        })
-        .filter(|event| *event != 0)
-        .map(|event| (ScriptTable::Event, event))
+    roots: &mut std::collections::BTreeSet<(ScriptTable, u32)>,
+) -> eventai::vmangos::ObjectEvents {
+    let mut catalogue = eventai::vmangos::ObjectEvents::default();
+    for (&entry, meta) in &gameobjects.go_meta {
+        let events = std::iter::once(meta.script_start.event_id)
+            .chain(meta.capture_events.into_iter().flatten())
+            .filter(|event| *event != 0);
+        // Full World can also create objects through native scripts.
+        if full_world {
+            roots.extend(events.map(|event| (ScriptTable::Event, event)));
+            continue;
+        }
+        let Ok(id) = u32::try_from(entry) else {
+            continue;
+        };
+        for event in events {
+            catalogue.events.entry(id).or_default().insert(event);
+        }
+        let use_spells = [
+            meta.trap_spell_id,
+            meta.script_start.goober_spell,
+            if meta.stored_type == GO_SPELLCASTER {
+                meta.data0
+            } else {
+                0
+            },
+        ];
+        for spell in use_spells
+            .into_iter()
+            .chain(
+                meta.ritual
+                    .iter()
+                    .flat_map(|r| [r.spell_id, r.anim_spell_id]),
+            )
+            .filter(|spell| *spell != 0)
+        {
+            catalogue.casts.entry(id).or_default().insert(spell);
+        }
+        if gameobjects.used_go.contains(&entry)
+            && (catalogue.events.contains_key(&id) || catalogue.casts.contains_key(&id))
+        {
+            catalogue.placed.insert(id);
+        }
+    }
+    catalogue
 }
 
 fn vmangos_eventai_plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<DumpPlan> {

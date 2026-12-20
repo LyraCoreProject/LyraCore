@@ -80,6 +80,7 @@ pub(super) struct Script {
     map_events: lyracore_shared::eventai::MapEventDependencies,
     pub(super) texts: BTreeSet<u32>,
     pub(super) quests: BTreeSet<u32>,
+    pub(super) objects: BTreeSet<u32>,
     scheduled: usize,
 }
 
@@ -983,6 +984,10 @@ fn compile_with_roles(
             }
             _ => compiling.instruction(&mut script)?,
         };
+        source
+            .world
+            .object_events
+            .collect_summons(command, &mut script.objects);
         script
             .steps
             .push(format!("{},{pair},{instruction}", header(order * 2 + 1)));
@@ -3114,6 +3119,43 @@ mod tests {
                 .iter()
                 .any(|row| row.starts_with(&format!("{id}@"))));
         }
+
+        // A valid object event can summon another object that leads back to
+        // the first. Neither an unused template nor a rejected parent is a root.
+        let mut source = self::source();
+        source
+            .world
+            .gameobject_templates
+            .extend([180, 181, 182, 183]);
+        source.world.object_events.placed.insert(180);
+        for (entry, next) in [(180, 181), (181, 180), (182, 182), (183, 183)] {
+            source
+                .world
+                .object_events
+                .events
+                .entry(entry)
+                .or_default()
+                .insert(entry);
+            source
+                .delayed
+                .entry(ScriptTable::Event.source_table())
+                .or_default()
+                .insert(entry, vec![step(76, [next, 300, 0, 0])]);
+        }
+        start_from(
+            &mut source,
+            ScriptTable::QuestStart,
+            9,
+            vec![step(76, [182, 300, 0, 0]), step(999, [0; 4])],
+        );
+        let (plan, _) = source.assemble(&entries, &entries);
+        assert_eq!(
+            plan.scripts,
+            std::collections::BTreeSet::from([
+                (ScriptTable::Event, 180),
+                (ScriptTable::Event, 181)
+            ])
+        );
     }
 
     #[test]
