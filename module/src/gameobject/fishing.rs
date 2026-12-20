@@ -271,6 +271,17 @@ pub(super) fn reel(ctx: &ReducerContext, user: &crate::WorldEntity, mut node: Ga
     end_channel(ctx, owner);
 }
 
+// A partial release leaves GO_ACTIVATED and its existing roll intact.
+// Reaping the roll on full release also clears its opener records.
+pub(super) fn hole_activated(ctx: &ReducerContext, guid: u64) -> bool {
+    ctx.db
+        .game_corpse_loot_eligible()
+        .by_corpse()
+        .filter(guid)
+        .next()
+        .is_some()
+}
+
 pub(super) fn open_hole(
     ctx: &ReducerContext,
     owner: u64,
@@ -278,6 +289,10 @@ pub(super) fn open_hole(
     template: &GameObjectTemplate,
 ) {
     if loot_window_open(ctx, hole.guid) {
+        return;
+    }
+    if hole_activated(ctx, hole.guid) {
+        show(ctx, owner, hole.guid);
         return;
     }
     let rows = ctx
@@ -305,6 +320,10 @@ fn open(ctx: &ReducerContext, owner: u64, guid: u64, rows: Vec<crate::loot::Loot
         crate::loot::UnneededQuestDrop::Drop,
         &mut conditions,
     );
+    show(ctx, owner, guid);
+}
+
+fn show(ctx: &ReducerContext, owner: u64, guid: u64) {
     record_chest_opener(ctx, guid, owner);
     if !crate::native::loot::show_fishing(ctx, owner, guid) {
         chest_loot_released(ctx, owner, guid);
@@ -346,7 +365,7 @@ pub(super) fn release_hole(
     }
 }
 
-// DoLootRelease draws a fresh inclusive limit on every release.
+// DoLootRelease draws a fresh inclusive limit only after the hole is looted.
 fn hole_limit(words: &[i32], draw: u32) -> u32 {
     let word = |i: usize| words.get(i).copied().unwrap_or(0).max(1) as u32;
     let min = word(2);

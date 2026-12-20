@@ -57,7 +57,7 @@ const QUEST_CHEST_LOOT: u32 = 900_604;
 const JERKY_QUEST: u32 = 900_605;
 const CHEST_RESPAWN_SECS: u32 = 600;
 const CHEST_RESPAWN_MICROS: u64 = 600_000_000;
-const PARTLY_LOOTED_CHEST_MICROS: u64 = 300_000_000;
+const PARTLY_LOOTED_CHEST_SECS: u64 = 5 * 60;
 const VIRTUAL_START_MICROS: &str = "1800000000000000";
 const CLAM_COPPER: u32 = 37;
 const CHEST_COPPER: u32 = 25;
@@ -207,6 +207,14 @@ impl Stage {
             "insert",
             &spacetimedb::sats::bsatn::to_vec(&vec![query]).unwrap(),
         );
+    }
+
+    fn virtual_now_micros(&self) -> u64 {
+        self.shard
+            .query_rows("SELECT now_micros FROM game_conformance_clock WHERE id = 0")[0]
+            ["now_micros"]
+            .parse()
+            .unwrap()
     }
 
     fn chest_row(&self, chest: u64) -> (String, u64) {
@@ -2259,7 +2267,7 @@ fn a_fully_looted_chest_disappears_at_its_release_and_respawns_its_delay_later()
     let chest = stage.spawn_chest_with_jerky(RESPAWNING_CHEST);
     assert!(stage.shown(chest));
     window(&stage.open_chest(chest), chest);
-    let (_, opened_at) = stage.chest_row(chest);
+    assert_eq!(stage.chest_row(chest).1, 0, "no deadline on first open");
 
     request(&mut stage.connection, CMSG_AUTOSTORE_LOOT_ITEM, vec![0]);
     let released = stage.release(chest);
@@ -2268,7 +2276,7 @@ fn a_fully_looted_chest_disappears_at_its_release_and_respawns_its_delay_later()
     assert!(stage.despawned(chest));
     assert_eq!(
         respawn_at,
-        opened_at - PARTLY_LOOTED_CHEST_MICROS + CHEST_RESPAWN_MICROS
+        stage.virtual_now_micros() + CHEST_RESPAWN_MICROS
     );
     assert!(!stage.shown(chest));
     assert!(released
@@ -2302,16 +2310,25 @@ fn a_chest_left_with_loot_closes_at_its_release_and_despawns_five_minutes_later(
         .assert_call("debug_start_virtual_clock", &[VIRTUAL_START_MICROS]);
     let chest = stage.spawn_chest_with_jerky(RESPAWNING_CHEST);
     window(&stage.open_chest(chest), chest);
-    let (_, opened_at) = stage.chest_row(chest);
+    assert_eq!(stage.chest_row(chest).1, 0, "no deadline on first open");
 
+    // Release between whole seconds. The entire deadline second remains valid.
     stage
         .shard
-        .assert_call("debug_advance_roll_batch", &["100"]);
+        .assert_call("debug_advance_roll_batch", &["105"]);
+    let released_at = stage.virtual_now_micros();
+    assert_eq!(
+        released_at,
+        VIRTUAL_START_MICROS.parse::<u64>().unwrap() + 5_250_000
+    );
     stage.release(chest);
 
-    let (state, released_at) = stage.chest_row(chest);
+    let (state, due) = stage.chest_row(chest);
     assert_eq!(state, "0", "the Loot Release closes the chest");
-    assert_eq!(released_at - opened_at, 5_000_000, "five seconds of play");
+    assert_eq!(
+        due,
+        (released_at / 1_000_000 + PARTLY_LOOTED_CHEST_SECS + 1) * 1_000_000
+    );
     assert!(stage.shown(chest));
     assert_eq!(stage.loot_rows(chest), 1);
 
@@ -2333,6 +2350,12 @@ fn a_chest_does_not_despawn_under_an_open_loot_window() {
     let chest = stage.spawn_chest_with_jerky(RESPAWNING_CHEST);
     window(&stage.open_chest(chest), chest);
 
+    stage.shard.assert_call("debug_repair_after_publish", &[]);
+    assert_eq!(
+        stage.chest_row(chest).1,
+        0,
+        "repair leaves a live window alone"
+    );
     stage.force_due(chest);
 
     assert!(!stage.despawned(chest), "the open window holds the chest");
@@ -2489,14 +2512,14 @@ fn a_chest_spawn_respawns_on_its_own_range_not_its_templates() {
         "UPDATE game_gameobject SET respawn_min_secs = 120, respawn_max_secs = 120 WHERE guid = {chest}"
     ));
     window(&stage.open_chest(chest), chest);
-    let (_, opened_at) = stage.chest_row(chest);
+    assert_eq!(stage.chest_row(chest).1, 0, "no deadline on first open");
 
     request(&mut stage.connection, CMSG_AUTOSTORE_LOOT_ITEM, vec![0]);
     stage.release(chest);
 
     assert_eq!(
         stage.chest_row(chest).1,
-        opened_at - PARTLY_LOOTED_CHEST_MICROS + 120_000_000
+        stage.virtual_now_micros() + 120_000_000
     );
 }
 
@@ -2509,7 +2532,7 @@ fn a_teleport_releases_an_emptied_chest_left_open() {
         .assert_call("debug_start_virtual_clock", &[VIRTUAL_START_MICROS]);
     let chest = stage.spawn_chest_with_jerky(RESPAWNING_CHEST);
     window(&stage.open_chest(chest), chest);
-    let (_, opened_at) = stage.chest_row(chest);
+    assert_eq!(stage.chest_row(chest).1, 0, "no deadline on first open");
     request(&mut stage.connection, CMSG_AUTOSTORE_LOOT_ITEM, vec![0]);
     let at = stage.position();
 
@@ -2529,7 +2552,7 @@ fn a_teleport_releases_an_emptied_chest_left_open() {
     assert!(stage.despawned(chest));
     assert_eq!(
         stage.chest_row(chest).1,
-        opened_at - PARTLY_LOOTED_CHEST_MICROS + CHEST_RESPAWN_MICROS
+        stage.virtual_now_micros() + CHEST_RESPAWN_MICROS
     );
 }
 
