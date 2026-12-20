@@ -4410,6 +4410,7 @@ impl ThreatSink for Scenario {
                         .melee_body(f.attacker)
                         .expect("a fighter is a creature"),
                     victim: f.victim,
+                    check_threat_area: false,
                     serves_character: self.pet_owners.borrow().contains_key(&f.attacker),
                 })
             })

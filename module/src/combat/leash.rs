@@ -30,7 +30,7 @@ pub(crate) fn pursuit_deadline_ms(now_ms: u32) -> u32 {
     now_ms.wrapping_add(PURSUIT_WINDOW_MS).max(1)
 }
 
-pub(super) fn expired(now: u32, deadline: u32) -> bool {
+pub(crate) fn expired(now: u32, deadline: u32) -> bool {
     deadline != 0 && now.wrapping_sub(deadline) as i32 > 0
 }
 
@@ -86,25 +86,28 @@ fn outside_body(distance_sq: f32, range: f32, radius: f32) -> bool {
     distance_sq >= (range + radius).powi(2)
 }
 
-pub(super) fn outside(ctx: &ReducerContext, creature: &WorldEntity, victim: &WorldEntity) -> bool {
-    if crate::instance::dungeon_row(ctx, creature.map_id).is_some() {
-        return false;
-    }
-    let Some(origin) = combat_origin(ctx, creature) else {
-        return false;
+// The origin and attacker do not move during one ordered threat selection.
+pub(crate) fn outside_threat_area<'a>(
+    ctx: &'a ReducerContext,
+    creature: &'a WorldEntity,
+) -> impl Fn(&WorldEntity) -> bool + 'a {
+    let origin = if crate::instance::dungeon_row(ctx, creature.map_id).is_some() {
+        None
+    } else {
+        combat_origin(ctx, creature)
     };
-    beyond_threat_area(
-        origin,
-        world::position(ctx, creature),
-        world::position(ctx, victim),
-        || {
-            (
-                attack_distance(ctx, creature, victim),
-                bounding_radius(ctx, creature),
-                bounding_radius(ctx, victim),
-            )
-        },
-    )
+    let positions = origin.map(|origin| (origin, world::position(ctx, creature)));
+    move |victim: &WorldEntity| {
+        positions.is_some_and(|(origin, at)| {
+            beyond_threat_area(origin, at, world::position(ctx, victim), || {
+                (
+                    attack_distance(ctx, creature, victim),
+                    bounding_radius(ctx, creature),
+                    bounding_radius(ctx, victim),
+                )
+            })
+        })
+    }
 }
 
 fn attack_distance(ctx: &ReducerContext, creature: &WorldEntity, victim: &WorldEntity) -> f32 {

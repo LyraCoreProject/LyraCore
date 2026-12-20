@@ -5,7 +5,8 @@ use lyracore_package_delta::packed_spell_effect_id;
 use lyracore_shared::constants::unit_flags::IN_COMBAT;
 use lyracore_shared::spell::taxonomy::{
     A_CONTROL, A_FLAG, A_IMMUNITY, CAST_FLAG_ALWAYS_HIT, CAST_FLAG_IGNORE_RESISTANCES, E_DAMAGE,
-    E_TAUNT, M_FEAR, P_MECHANIC, P_SCHOOL_MASK, T_AREA_ENEMY, T_SELF, T_TARGET_ENEMY,
+    E_TAUNT, M_FEAR, M_ROOT, M_STUN, P_MECHANIC, P_SCHOOL_MASK, T_AREA_ENEMY, T_SELF,
+    T_TARGET_ENEMY,
 };
 use support::{
     drawn_at_virtual_now, event_rows, fence_subscription, number, subscribe_with_fence, Standalone,
@@ -250,6 +251,61 @@ fn a_dual_wielding_creature_restarts_only_the_off_hand_on_a_threat_switch() {
     assert!((5000..=10000).contains(&switched.wrapping_sub(start)));
     fight.settle();
     assert_eq!(hands(), switched);
+
+    // Unit::SelectHostileTarget still ranks challengers under a stun. It
+    // cannot switch until the stun ends, even if a root remains.
+    const STUN: u32 = 5_113_307;
+    const ROOT: u32 = 5_113_308;
+    for (id, mechanic, aura) in [(STUN, M_STUN, 12), (ROOT, M_ROOT, 26)] {
+        fight.shard.insert_row(
+            "game_spell",
+            &[
+                ("spell_id", &id),
+                ("name", &"Threat control"),
+                ("school_mask", &32u8),
+                ("range_yd", &30),
+                ("is_negative", &true),
+                ("duration_ms", &30000),
+                (
+                    "cast_flags",
+                    &(CAST_FLAG_ALWAYS_HIT | CAST_FLAG_IGNORE_RESISTANCES),
+                ),
+            ],
+        );
+        fight.shard.insert_row(
+            "game_spell_effect",
+            &[
+                ("id", &packed_spell_effect_id(id, 0)),
+                ("spell_id", &id),
+                ("kind", &A_CONTROL),
+                ("target", &T_TARGET_ENEMY),
+                ("p_0", &mechanic),
+                ("p_0_kind", &P_MECHANIC),
+                ("p_1", &aura),
+            ],
+        );
+        fight.shard.assert_call(
+            "debug_force_cast_at",
+            &[CHALLENGER, &id.to_string(), &fight.wolf],
+        );
+    }
+    fight.set_threat(VICTIM, 4000);
+    fight.advance(ONE_SECOND);
+    assert_eq!(fight.victim(), CHALLENGER);
+    fight
+        .shard
+        .assert_call("debug_shed_spell_auras", &[&fight.wolf, &STUN.to_string()]);
+    fight.settle();
+    assert_eq!(fight.victim(), VICTIM);
+    assert_eq!(
+        fight
+            .row(&format!(
+                "SELECT spell_id FROM game_aura WHERE target_guid = {} AND spell_id = {ROOT}",
+                fight.wolf
+            ))
+            .len(),
+        1
+    );
 }
 
 #[test]
@@ -483,6 +539,34 @@ fn a_taunt_aura_forces_the_creature_onto_its_caster_until_it_fades() {
             .is_empty(),
         "no victim is forced once the Aura fades"
     );
+
+    // A live aura cannot force an invalid caster back through the ordinary
+    // threat list. With no valid fallback, hold combat until the aura ends.
+    fight.shard.assert_call(
+        "debug_force_cast_at",
+        &[CHALLENGER, &MOCKING_BLOW.to_string(), &fight.wolf],
+    );
+    fight.advance(ONE_SECOND);
+    assert_eq!(fight.victim(), CHALLENGER);
+    for guid in [CHALLENGER, VICTIM] {
+        let flags = number::<u32>(&fight.entity(guid), "unit_flags")
+            | lyracore_shared::constants::unit_flags::NOT_SELECTABLE;
+        fight.shard.assert_sql(&format!(
+            "UPDATE game_world_entity SET unit_flags = {flags} WHERE guid = {guid}"
+        ));
+        fight.advance(ONE_SECOND);
+        if guid == CHALLENGER {
+            assert_eq!(fight.victim(), VICTIM);
+        } else {
+            assert!(!fight.returning());
+            assert!(!fight
+                .row(&format!(
+                    "SELECT id FROM game_threat WHERE creature_guid = {}",
+                    fight.wolf
+                ))
+                .is_empty());
+        }
+    }
 }
 
 #[test]

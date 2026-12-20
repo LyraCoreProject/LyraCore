@@ -1307,6 +1307,9 @@ impl MeleeAttack {
                 {
                     // A scripted AttackStart can supply a new row, whereas
                     // threat rotation and pet commands edit the previous row.
+                    // AttackStop(true) is not CombatStop. Even a scripted
+                    // replacement must retain the old group's extension.
+                    row.pursuit_ends_ms = old.pursuit_ends_ms;
                     row.stamp_swing(old.swing_stamp());
                     if let Some(unit) = crate::pass::unit(ctx, row.attacker_guid) {
                         super::swing_clock::restart_creature_offhand(ctx, &mut row, &unit);

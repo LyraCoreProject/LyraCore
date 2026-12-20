@@ -520,7 +520,9 @@ pub(crate) fn source_standing(
     creature: &WorldEntity,
     source: &WorldEntity,
 ) -> SourceStanding {
-    if !crate::combat::may_harm(ctx, creature, source) {
+    // ThreatManager.cpp:308–320. A former taunter can still have
+    // temporary threat after ceasing to be a valid target.
+    if !valid_threat_target(ctx, creature, source) {
         SourceStanding::Unattackable
     } else if is_low_priority(ctx, source, creature.melee_school_mask()) {
         SourceStanding::LowPriority
@@ -574,12 +576,25 @@ pub(crate) struct Contender {
 /// victim until the scan reaches and skips that victim. The second pass then has no
 /// margin to beat, so its winner is simply the first attackable source.
 pub(crate) fn select_victim(current: u64, ranked: &[Contender]) -> Option<u64> {
+    select_in_area(current, ranked, |_| false)
+}
+
+fn select_in_area(
+    current: u64,
+    ranked: &[Contender],
+    outside: impl Fn(u64) -> bool,
+) -> Option<u64> {
     let mut current_threat = ranked
         .iter()
         .find(|c| c.source_guid == current && c.standing != SourceStanding::Unattackable)
         .map(|c| i128::from(c.threat));
     let mut fallback = None;
     for contender in ranked {
+        // ThreatManager.cpp:308–315 aborts on the first visited entry out
+        // of bounds, even if invalid. Unvisited lower entries have no say.
+        if outside(contender.source_guid) {
+            return None;
+        }
         if contender.standing == SourceStanding::Unattackable {
             continue;
         }
@@ -674,9 +689,10 @@ pub(crate) fn select_current_victim(
     creature: u64,
     attacking: u64,
     ranked: &[Contender],
+    outside: impl Fn(u64) -> bool,
 ) -> Option<u64> {
     let previous = current_reference(ctx, creature).map(|row| row.source_guid);
-    let selected = select_victim(previous.unwrap_or(attacking), ranked);
+    let selected = select_in_area(previous.unwrap_or(attacking), ranked, outside);
     if previous != selected {
         set_current_reference(ctx, creature, selected);
     }
@@ -747,9 +763,7 @@ pub(crate) fn taunt(ctx: &ReducerContext, creature_guid: u64, source_guid: u64) 
         .game_world_entity()
         .guid()
         .find(source_guid)
-        .is_some_and(|source| {
-            holds_taunter(&creature, &source) && crate::combat::may_harm(ctx, &creature, &source)
-        })
+        .is_some_and(|source| valid_threat_target(ctx, &creature, &source))
     {
         crate::creatures::cycle::direct_attack(ctx, creature_guid, source_guid);
     }
@@ -817,17 +831,16 @@ pub(crate) fn aura_changed(ctx: &ReducerContext, previous: Option<&Aura>, curren
 
 fn taunt_lands(ctx: &ReducerContext, aura: &Aura) {
     let entities = ctx.db.game_world_entity();
-    let forced = entities
-        .guid()
-        .find(aura.target_guid)
-        .filter(|creature| can_have_threat_list(ctx, creature))
-        .is_some_and(|creature| {
-            entities
-                .guid()
-                .find(aura.caster_guid)
-                .is_some_and(|taunter| holds_taunter(&creature, &taunter))
-        });
-    if !forced || returning_home(ctx, aura.target_guid) {
+    let Some(creature) = entities.guid().find(aura.target_guid) else {
+        return;
+    };
+    let Some(taunter) = entities.guid().find(aura.caster_guid) else {
+        return;
+    };
+    if !can_have_threat_list(ctx, &creature)
+        || !valid_threat_target(ctx, &creature, &taunter)
+        || returning_home(ctx, aura.target_guid)
+    {
         return;
     }
     add_threat(ctx, aura.target_guid, aura.caster_guid, 0);
@@ -842,7 +855,27 @@ fn taunt_lands(ctx: &ReducerContext, aura: &Aura) {
         }
     }
     force_victim(ctx, aura.target_guid, aura.caster_guid, aura_end_ms(aura));
-    crate::creatures::cycle::reselect_victim(ctx, aura.target_guid);
+    // Unit.cpp:7443–7470 applies taunt threat even if fear or confusion
+    // prevents the immediate AttackStart. Stun alone does not prevent it.
+    if crate::spell::auras_on(ctx, creature.guid)
+        .any(|a| crate::spell::flees_or_confuses(a.eff_kind, a.eff_p0, a.eff_p1))
+        || crate::creatures::react_state(ctx, creature.guid)
+            == crate::creatures::CreatureReactState::Passive
+    {
+        return;
+    }
+    match ctx
+        .db
+        .game_melee_attack()
+        .attacker_guid()
+        .find(creature.guid)
+    {
+        Some(row) if row.target_guid == taunter.guid => {}
+        Some(_) => crate::creatures::cycle::direct_attack(ctx, creature.guid, taunter.guid),
+        None => {
+            crate::combat::resume_creature_engagement(ctx, creature.guid, taunter.guid);
+        }
+    }
 }
 
 /// vmangos `Unit::CanHaveThreatList`: a living creature that is no totem and that no Character owns
@@ -879,9 +912,17 @@ fn taunt_ends(ctx: &ReducerContext, aura: &Aura) {
     }
 }
 
-fn holds_taunter(creature: &WorldEntity, taunter: &WorldEntity) -> bool {
-    !taunter.dead
+// Unit::GetTauntTarget skips a now-invalid target even before its aura ends.
+fn valid_threat_target(
+    ctx: &ReducerContext,
+    creature: &WorldEntity,
+    taunter: &WorldEntity,
+) -> bool {
+    creature.guid != taunter.guid
+        && !taunter.dead
+        && taunter.health != 0
         && (taunter.map_id, taunter.instance_id) == (creature.map_id, creature.instance_id)
+        && crate::combat::valid_attack_target(ctx, creature, taunter)
 }
 
 fn aura_end_ms(aura: &Aura) -> u64 {
@@ -914,7 +955,7 @@ fn next_taunter(ctx: &ReducerContext, creature_guid: u64, now_ms: u64) -> Option
                     && entities
                         .guid()
                         .find(aura.caster_guid)
-                        .is_some_and(|taunter| holds_taunter(&creature, &taunter))
+                        .is_some_and(|taunter| valid_threat_target(ctx, &creature, &taunter))
             })
             .max_by_key(|aura| (aura.applied_at.to_micros_since_unix_epoch(), aura.id))
     });
@@ -942,7 +983,7 @@ pub(crate) fn forced_target(ctx: &ReducerContext, creature_guid: u64, now_ms: u6
             entities
                 .guid()
                 .find(lock.forced_target_guid)
-                .is_some_and(|taunter| holds_taunter(&creature, &taunter))
+                .is_some_and(|taunter| valid_threat_target(ctx, &creature, &taunter))
         });
     if holds {
         Some(lock.forced_target_guid)
@@ -1233,6 +1274,14 @@ mod tests {
             contender(1, 100, true),
         ];
         assert_eq!(select_victim(1, &ranked), Some(2));
+        assert_eq!(select_in_area(1, &ranked, |guid| guid == 3), None);
+        assert_eq!(select_in_area(1, &ranked, |guid| guid == 1), Some(2));
+
+        let mut invalid = ranked;
+        invalid[0].standing = SourceStanding::Unattackable;
+        assert_eq!(select_in_area(1, &invalid, |guid| guid == 3), None);
+        assert_eq!(select_victim(3, &invalid), Some(2));
+        assert_eq!(select_victim(3, &invalid[..1]), None);
     }
 
     #[test]
