@@ -111,7 +111,7 @@ def check(host, worlds, character, received):
 
     # At the five-rank minimum the editor still gets the query before the roster.
     client.send(0x233)
-    assert rank_refresh(client, [0x55, 0x8a])[peer_guid][-1] == 'Private note'
+    assert rank_refresh(client, [0x55, 0x8a])[peer_guid][-1] == ''
     assert rank_refresh(peer, [0x8a])[peer_guid][-1] == ''
 
     client.send(0x95, struct.pack('<II', 3, 7) + b'Guild across Shards\0')

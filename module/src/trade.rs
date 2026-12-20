@@ -273,7 +273,7 @@ pub(crate) fn apply_initiate_trade(
             |unit| crate::world::position(ctx, unit),
             |unit| crate::taxi::is_in_flight(ctx, unit.guid),
             // Logout sets the visible STUNNED flag without applying a stun aura.
-            |guid| crate::spell::is_stunned(ctx, guid),
+            |guid| crate::spell::is_stunned(ctx, guid) || crate::spell::holds_stun_aura(ctx, guid),
             |guid| crate::native::logout::is_logging_out(ctx, guid),
         ),
         friendly,

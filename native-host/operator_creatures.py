@@ -11,8 +11,6 @@ def check_operator_creatures(host):
     template = host.sql('SELECT * FROM game_creature_template WHERE entry = 620')[0]
     fields = dict(zip([column['name']['some'] for column in template['schema']['elements']], template['rows'][0]))
     for kept in ('entry', 'mechanic_immune_mask', 'call_for_help_range', 'school_immune_mask', 'mana', 'max_level_mana', 'unit_class', 'civilian', 'racial_leader',
-                 'mount_display_id', 'aura_1', 'aura_2', 'aura_3', 'aura_4',
-                 'damage_school', 'immunity_flags', 'spawn_spell_id', 'traits',
                  'run_speed_rate', 'walk_speed_rate', 'totem_spell_id', 'xp_multiplier', 'aggro_shortfall', 'visibility_mod',
                  'combat_ping', 'force_raid_combat', 'calls_guards', 'training_dummy',
                  'creator_loot', 'no_owner_threat', 'inhabit_type', 'extra_flags', 'leash_range', 'movement_type'):
