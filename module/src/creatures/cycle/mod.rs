@@ -738,6 +738,7 @@ pub(crate) struct Fighter {
     pub entry: u32,
     pub body: MeleeBody,
     pub victim: u64,
+    pub check_threat_area: bool,
     pub serves_character: bool,
 }
 
@@ -2353,10 +2354,14 @@ fn chase_result<W: PursuitSink + MotionSink + IdleSink + EngageSink>(
     if c.chase_distance > 0.0 {
         return hold_at_chase_distance(w, c, gap_sq);
     }
+    // A blocked ray can be needed again by the melee and caster checks.
+    // Share only before committing movement or running unreachable callbacks.
+    let sight =
+        std::cell::LazyCell::new(|| w.line_of_sight(c.guid, Some(c.at), c.victim, c.victim_at));
+    let size_sum = std::cell::LazyCell::new(|| w.sensor_radius(c.guid) + w.sensor_radius(c.victim));
     let posture = w.authored_ranged_posture(c.guid);
     if let Some(aim) = posture.and_then(|(distance, angle)| {
-        (distance > 0.0 && w.line_of_sight(c.guid, Some(c.at), c.victim, c.victim_at))
-            .then(|| ranged_hold_point(c, distance, angle))
+        (distance > 0.0 && *sight).then(|| ranged_hold_point(c, distance, angle))
     }) {
         if dist_sq(c.at, aim) <= RANGED_HOLD_ARRIVED_SQ {
             stand_and_face(w, c);
@@ -2368,10 +2373,7 @@ fn chase_result<W: PursuitSink + MotionSink + IdleSink + EngageSink>(
     let victim_moving = crate::combat::is_translating(c.victim_movement_flags);
     if c.motion.leg.is_some() && posture.is_none() {
         let hold = w.caster_hold_range(c.guid) * CASTER_HOLD_MARGIN;
-        if hold > 0.0
-            && gap_sq <= hold * hold
-            && w.line_of_sight(c.guid, Some(c.at), c.victim, c.victim_at)
-        {
+        if hold > 0.0 && gap_sq <= hold * hold && *sight {
             stand_and_face(w, c);
             return ChaseResult::Clear;
         }
@@ -2387,7 +2389,7 @@ fn chase_result<W: PursuitSink + MotionSink + IdleSink + EngageSink>(
         if c.chase_sample.is_some_and(|s| !s.due(now_ms)) {
             return ChaseResult::Clear;
         }
-        if gap_sq < (w.sensor_radius(c.guid) + w.sensor_radius(c.victim)).powi(2) {
+        if gap_sq < size_sum.powi(2) {
             stand_and_face(w, c);
             return ChaseResult::Clear;
         }
@@ -2405,7 +2407,7 @@ fn chase_result<W: PursuitSink + MotionSink + IdleSink + EngageSink>(
             && c.chase_sample.is_some_and(|s| {
                 !s.changed((c.victim_at.x, c.victim_at.y, c.victim_at.z), victim_moving)
             }))
-            || w.line_of_sight(c.guid, Some(c.at), c.victim, c.victim_at))
+            || *sight)
     {
         if c.motion.leg.is_none() && !back_off(w, now_ms, c, gap_sq) {
             stand_and_face(w, c);
@@ -2414,10 +2416,7 @@ fn chase_result<W: PursuitSink + MotionSink + IdleSink + EngageSink>(
     }
     if c.motion.leg.is_none() && posture.is_none() {
         let hold = w.caster_hold_range(c.guid) * CASTER_HOLD_MARGIN;
-        if hold > 0.0
-            && gap_sq <= hold * hold
-            && w.line_of_sight(c.guid, Some(c.at), c.victim, c.victim_at)
-        {
+        if hold > 0.0 && gap_sq <= hold * hold && *sight {
             return ChaseResult::Clear;
         }
     }
@@ -2434,7 +2433,7 @@ fn chase_result<W: PursuitSink + MotionSink + IdleSink + EngageSink>(
     let turn = if others == 0 {
         0.0
     } else {
-        let size = w.sensor_radius(c.guid) + w.sensor_radius(c.victim);
+        let size = *size_sum;
         let size = if size < 0.1 { BOUNDING_RADIUS_YD } else { size };
         std::f32::consts::PI * (0.5 - w.roll() as f32 / u32::MAX as f32) * others as f32 / size
             * 0.3
@@ -2583,14 +2582,18 @@ fn commit_chase_leg<W: MotionSink + IdleSink + PursuitSink>(
 
 // ChaseMovementGenerator::DoSpreadIfNeeded. Compare squared separation with
 // the capped radius just as the reference does.
-fn spread_point<W: IdleSink + PursuitSink + EngageSink>(w: &W, c: &Pursuit) -> Option<(f32, f32)> {
+fn spread_point<W: IdleSink + PursuitSink + EngageSink>(
+    w: &W,
+    c: &Pursuit,
+    radius: f32,
+    target_radius: f32,
+) -> Option<(f32, f32)> {
     use std::f32::consts::TAU;
 
     let (peers, count) = w.spread_peers(c);
     if peers.is_empty() {
         return None;
     }
-    let radius = w.sensor_radius(c.guid);
     let (_, other) = peers.into_iter().find(|&(guid, at)| {
         let other_radius = w.sensor_radius(guid);
         radius - 2.0 < other_radius && dist_sq(c.at, at) < radius.max(other_radius).min(0.25)
@@ -2609,7 +2612,7 @@ fn spread_point<W: IdleSink + PursuitSink + EngageSink>(w: &W, c: &Pursuit) -> O
             turn
         };
     let max = if count > 5 { 4.0 } else { 2.0 };
-    let distance = radius + w.sensor_radius(c.victim) + 0.8 + (max - 0.8) * roll();
+    let distance = radius + target_radius + 0.8 + (max - 0.8) * roll();
     Some((
         c.victim_at.x + distance * bearing.cos(),
         c.victim_at.y + distance * bearing.sin(),
@@ -2643,7 +2646,7 @@ fn back_off<W: IdleSink + PursuitSink + EngageSink>(
             c.victim_at.x + distance * c.victim_orientation.cos(),
             c.victim_at.y + distance * c.victim_orientation.sin(),
         )
-    } else if let Some(to) = spread_point(w, c) {
+    } else if let Some(to) = spread_point(w, c, owner, target) {
         to
     } else {
         return false;

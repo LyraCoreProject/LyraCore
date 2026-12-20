@@ -66,6 +66,7 @@ pub(crate) fn run(ctx: &ReducerContext, tick: TickContext) -> CycleOutcome {
         chase_expansions: std::cell::Cell::new(CHASE_TICK_EXPANSIONS / tick.scope.slice().count),
         combat_rows: CombatRows::default(),
         legs: RefCell::new(None),
+        caster_ranges: RefCell::default(),
     };
     crate::vmap::with_query_cache(|| {
         crate::nav::with_cell_cache(|| {
@@ -91,6 +92,9 @@ struct CtxWorld<'a> {
     chase_expansions: std::cell::Cell<u32>,
     combat_rows: CombatRows,
     legs: RefCell<Option<LegsInScope>>,
+    // Only imported spell ranges are shared, for the lifetime of this pass.
+    // The live creature's EventAI override and entry are checked each time.
+    caster_ranges: RefCell<HashMap<u32, f32>>,
 }
 
 /// The units the advance pass found on a leg, so later passes seek only their legs.
@@ -307,7 +311,27 @@ pub(crate) fn reselect_victim(ctx: &ReducerContext, guid: u64) {
 
 /// A scripted AttackStart switches the current victim without restarting the swing timer.
 pub(crate) fn direct_attack(ctx: &ReducerContext, guid: u64, victim: u64) {
-    CtxWorld::between_ticks(ctx).retarget(guid, victim);
+    let attack = ctx.db.game_melee_attack().attacker_guid().find(guid);
+    if attack.is_none() && crate::spell::is_action_blocked(ctx, guid) {
+        return;
+    }
+    switch_victim(ctx, guid, victim, attack);
+}
+
+fn switch_victim(ctx: &ReducerContext, creature: u64, victim: u64, attack: Option<MeleeAttack>) {
+    let Some(mut row) = attack else {
+        crate::combat::resume_creature_engagement(ctx, creature, victim);
+        return;
+    };
+    row.target_guid = victim;
+    crate::MeleeAttack::update(ctx, row);
+    let entities = ctx.db.game_world_entity();
+    if let Some(mut c) = entities.guid().find(creature) {
+        if c.target_guid != victim {
+            c.target_guid = victim;
+            c.update(ctx);
+        }
+    }
 }
 
 /// The victim's teardown already removed the attack row. Keep the old victim for
@@ -748,6 +772,7 @@ impl<'a> CtxWorld<'a> {
             chase_expansions: std::cell::Cell::new(0),
             combat_rows: CombatRows::default(),
             legs: RefCell::new(None),
+            caster_ranges: RefCell::default(),
         }
     }
 
@@ -765,28 +790,45 @@ impl<'a> CtxWorld<'a> {
         {
             return None;
         }
-        (crate::creatures::react_state(self.ctx, guid)
-            != crate::creatures::CreatureReactState::Passive)
-            .then(|| Fighter {
-                guid: c.guid,
-                entry: c.entry,
-                body: self.melee_body(&c),
-                victim: self
+        if crate::creatures::react_state(self.ctx, guid)
+            == crate::creatures::CreatureReactState::Passive
+        {
+            return None;
+        }
+        let attack = self.ctx.db.game_melee_attack().attacker_guid().find(guid);
+        // Creature.cpp:1013–1043 suspends UpdateAI during an unreachable
+        // chase. A lost victim must still permit eviction or a new target.
+        if attack.as_ref().is_some_and(|row| {
+            row.unreachable_evade(crate::time::now_ms(self.ctx))
+                && crate::pass::unit(self.ctx, row.target_guid).is_some_and(|target| {
+                    !target.dead
+                        && target.health != 0
+                        && crate::helpers::in_same_partition(&target, c.map_id, c.instance_id)
+                        && crate::combat::valid_attack_target(self.ctx, &c, &target)
+                })
+        }) {
+            return None;
+        }
+        Some(Fighter {
+            guid,
+            entry: c.entry,
+            body: self.melee_body(&c),
+            check_threat_area: attack.as_ref().is_some_and(|a| {
+                crate::combat::pursuit_expired(crate::time::now_ms_u32(self.ctx), a.pursuit_ends_ms)
+                    && !c.has_trait(constants::creature_traits::NO_LEASH_EVADE)
+                    && !c.has_trait(constants::creature_traits::NO_THREAT_LIST)
+                    && !c.has_character_owner()
+            }),
+            victim: attack.map_or(0, |a| a.target_guid),
+            serves_character: c.owner_guid != 0
+                && self
                     .ctx
                     .db
-                    .game_melee_attack()
-                    .attacker_guid()
-                    .find(guid)
-                    .map_or(0, |a| a.target_guid),
-                serves_character: c.owner_guid != 0
-                    && self
-                        .ctx
-                        .db
-                        .game_world_entity()
-                        .guid()
-                        .find(c.owner_guid)
-                        .is_some_and(|owner| owner.is_player()),
-            })
+                    .game_world_entity()
+                    .guid()
+                    .find(c.owner_guid)
+                    .is_some_and(|owner| owner.is_player()),
+        })
     }
 
     /// Where a route planned on other navigation data halts: a creature where the client draws
@@ -3835,7 +3877,23 @@ impl ThreatSink for CtxWorld<'_> {
         fighter: &Fighter,
         contenders: &[crate::threat::Contender],
     ) -> Option<u64> {
-        crate::threat::select_current_victim(self.ctx, fighter.guid, fighter.victim, contenders)
+        let actor = (fighter.check_threat_area && !contenders.is_empty())
+            .then(|| crate::pass::unit(self.ctx, fighter.guid))
+            .flatten();
+        let outside = actor
+            .as_deref()
+            .map(|unit| crate::combat::outside_threat_area(self.ctx, unit));
+        crate::threat::select_current_victim(
+            self.ctx,
+            fighter.guid,
+            fighter.victim,
+            contenders,
+            |target| {
+                outside.as_ref().is_some_and(|check| {
+                    crate::pass::unit(self.ctx, target).is_some_and(|victim| check(&victim))
+                })
+            },
+        )
     }
     fn threat_sources(&self, guid: u64) -> Vec<super::ThreatSource> {
         let entities = self.ctx.db.game_world_entity();
@@ -3863,25 +3921,19 @@ impl ThreatSink for CtxWorld<'_> {
             || crate::creatures::alterac_command::rooted(self.ctx, guid)
     }
     fn retarget(&mut self, creature: u64, victim: u64) {
-        self.combat_rows.forget();
+        // Unit::SelectHostileTarget ranks threat before checking whether
+        // AttackStart is allowed. Roots alone do not prevent a switch.
         let melee = self.ctx.db.game_melee_attack();
-        if melee.attacker_guid().find(creature).is_none() {
-            if !crate::spell::is_action_blocked(self.ctx, creature) {
-                crate::combat::resume_creature_engagement(self.ctx, creature, victim);
-            }
+        let attack = melee.attacker_guid().find(creature);
+        if attack.as_ref().is_some_and(|row| {
+            row.target_guid == victim || row.routing(crate::time::now_ms_u32(self.ctx))
+        }) || crate::spell::is_action_blocked(self.ctx, creature)
+            || crate::spell::feigns_death(self.ctx, creature)
+        {
             return;
         }
-        if let Some(mut row) = melee.attacker_guid().find(creature) {
-            row.target_guid = victim;
-            crate::MeleeAttack::update(self.ctx, row);
-        }
-        let entities = self.ctx.db.game_world_entity();
-        if let Some(mut c) = entities.guid().find(creature) {
-            if c.target_guid != victim {
-                c.target_guid = victim;
-                c.update(self.ctx);
-            }
-        }
+        self.combat_rows.forget();
+        switch_victim(self.ctx, creature, victim, attack);
     }
     fn can_attack(&self, creature: u64, target: u64) -> bool {
         let entities = self.ctx.db.game_world_entity();
@@ -3896,6 +3948,15 @@ impl ThreatSink for CtxWorld<'_> {
         }
     }
     fn evade(&mut self, creature: u64) {
+        // Unit::SelectHostileTarget suppresses only the no-target evade.
+        // A taunt aura can outlive its valid caster. Never apply this gate
+        // to a hard template leash or a prolonged chase failure.
+        if crate::spell::charm::held(self.ctx, creature).is_some()
+            || crate::spell::auras_on(self.ctx, creature)
+                .any(|a| crate::spell::is_taunt_aura(a.eff_kind, a.eff_p1))
+        {
+            return;
+        }
         self.combat_rows.forget();
         crate::combat::swing::evade(self.ctx, creature);
     }
@@ -4185,7 +4246,13 @@ impl PursuitSink for CtxWorld<'_> {
         if eventai::authored_combat(self.ctx, guid).casting {
             return 0.0;
         }
-        crate::pass::unit(self.ctx, guid).map_or(0.0, |c| caster_hold_range_yd(self.ctx, c.entry))
+        crate::pass::unit(self.ctx, guid).map_or(0.0, |c| {
+            *self
+                .caster_ranges
+                .borrow_mut()
+                .entry(c.entry)
+                .or_insert_with(|| caster_hold_range_yd(self.ctx, c.entry))
+        })
     }
     fn casting(&self, guid: u64) -> bool {
         crate::spell::is_non_melee_spell_casting(self.ctx, guid)

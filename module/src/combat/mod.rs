@@ -45,7 +45,7 @@ pub(crate) use death::{
     force_creature_death, kill_creature, kill_player, kill_player_by_hit, DRAIN_SOUL_SPELL_ID,
     RESPAWN_MICROS, SOUL_SHARD_ENTRY,
 };
-pub(crate) use leash::pursuit_deadline_ms;
+pub(crate) use leash::{expired as pursuit_expired, outside_threat_area, pursuit_deadline_ms};
 #[cfg(test)]
 pub(crate) use tables::PURSUIT_WINDOW_MS;
 
