@@ -1090,13 +1090,13 @@ impl Fight {
         ))[0];
         let (x, y): (f32, f32) = (number(at, "x"), number(at, "y"));
         // Start with both hands ready before the first forced parry.
-        let entered = CLOCK_START_MICROS - 3_000_000;
+        let wolf_entered_micros = CLOCK_START_MICROS - 3_000_000;
         // Movement is frozen here, so no movement tick can turn a
         // retaliating wolf toward the warrior before its first swing.
         let offsets = [(1.5_f32, -0.5_f32), (1.5, 0.5), (15.0, 0.0)];
         for (wolf, (ahead, side)) in wolves.iter().zip(offsets) {
             shard.assert_sql(&format!(
-                "UPDATE game_world_entity SET x = {}, y = {}, orientation = {}, world_entry_micros = {entered} WHERE guid = {wolf}",
+                "UPDATE game_world_entity SET x = {}, y = {}, orientation = {}, world_entry_micros = {wolf_entered_micros} WHERE guid = {wolf}",
                 x + ahead,
                 y + side,
                 (-side).atan2(-ahead).rem_euclid(std::f32::consts::TAU),
