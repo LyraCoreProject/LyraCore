@@ -10,6 +10,12 @@ scenarios = ["map_and_trigger_rules", "portal_rank_condition"]
 prerequisites = []
 
 
+[[known_gaps]]
+description = "W03 The snap-to-ground model ray ends 200 yards below the probe. The reference retries deep floors and can retry overhead or near terrain. Core has a separate underground recovery path that does not serve snap_z. Affected locations remain unmeasured."
+path = "module/src/vmap.rs"
+symbol = "floor_z"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Maps/GridMap.cpp#L815-L870"
+
 [vmangos]
 commit = "464179081673cfd240f7ffe7f0daf96bca0b5a70"
 path = "src/game/Maps/Map.cpp"

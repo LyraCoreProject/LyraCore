@@ -1809,6 +1809,12 @@ path = "module/src/items/lockpicking.rs"
 symbol = "check_item_lock"
 evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/Spell.cpp#L5970-L5979"
 
+[[known_gaps]]
+description = "S08 For a nonempty target list with only immune misses, vMaNGOS fails spells bearing AttributesEx2 bit 21 with IMMUNE. Core records per-unit misses without that whole-cast refusal. Preserve mixed, empty and unflagged outcomes."
+path = "module/src/spell/cast/resolve.rs"
+symbol = "whole_refusals"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/Spell.cpp#L411-L428"
+
 [vmangos]
 commit = "d9173eca3ea08dd985c52dabbcc826898d1d0b77"
 path = "src/game/Handlers/SpellHandler.cpp"
