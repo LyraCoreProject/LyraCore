@@ -101,6 +101,10 @@ case "${1:-}" in
         exit 0
         ;;
     call)
+        if [ "${STUB_MODE:-succeed}" = repair-fail ] && [ "$5" = debug_repair_after_publish ]; then
+            echo "repair refused by test operator" >&2
+            exit 17
+        fi
         [ "${STUB_MODE:-succeed}" = fail ] && exit 1
         exit 0
         ;;
@@ -149,6 +153,16 @@ check "the abort names the unreachable database" contains "$out" "'lyracore'"
 check "the abort names the server it tried" contains "$out" "http://127.0.0.1:3000"
 check "the abort explains a failure is not a zero-row result" contains "$out" "not the same as zero rows"
 [ "$code" -ne 0 ] || cat "$out"
+
+echo
+echo "import-world.sh — post-load repair refused"
+: >"$stub_log"
+STUB_MODE=repair-fail STUB_ROW_COUNT=150 run_import
+check "repair failure stops the run" test "$code" -ne 0
+check "diagnostics name the reducer and destination" contains "$out" "debug_repair_after_publish against 'lyracore' at http://127.0.0.1:3000 failed (exit 17)"
+check "diagnostics preserve the reducer error" contains "$out" 'repair refused by test operator'
+check "taxi restore cannot mask repair failure" not_contains "$stub_log" 'restore_taxi_fixture'
+check "verification does not run after failed repair" not_contains "$out" 'GameObjects written'
 
 echo
 echo "import-world.sh — spacetime reachable, canned row counts"

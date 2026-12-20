@@ -72,6 +72,14 @@ pub fn begin_world_import(ctx: &ReducerContext) -> Result<(), String> {
     Ok(())
 }
 
+// The standalone content importer finishes before the separate geometry
+// passes. It cannot mark a map complete or require its WMO generation yet.
+#[reducer]
+pub fn reconcile_world_transports(ctx: &ReducerContext) -> Result<(), String> {
+    require_operator(ctx)?;
+    crate::transport::reconcile_crossings(ctx)
+}
+
 #[reducer]
 pub fn complete_world_import(ctx: &ReducerContext, map_ids: Vec<u32>) -> Result<(), String> {
     require_operator(ctx)?;
@@ -80,6 +88,7 @@ pub fn complete_world_import(ctx: &ReducerContext, map_ids: Vec<u32>) -> Result<
         |_| true,
         |map| crate::vmap::active_generation_id(ctx, map).is_some(),
     )?;
+    crate::transport::reconcile_crossings(ctx)?;
     crate::native::query::discovery::seed(ctx);
     let table = ctx.db.game_world_import();
     for map_id in map_ids {

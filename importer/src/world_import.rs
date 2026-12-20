@@ -4085,6 +4085,20 @@ pub(crate) fn emit_plan(
                 .with_context(|| format!("{reducer} batch"))?,
         }
     }
+    // emit_plan also serves selected spells and partial imports. Only the
+    // combined World plan replaces both routes and their complete node set.
+    if plan.loads.iter().any(|load| load.table == "game_transport")
+        && plan
+            .loads
+            .iter()
+            .any(|load| load.table == "game_taxi_path_node")
+    {
+        args.shard
+            .call_reducer_args("reconcile_world_transports", &[])
+            .context(
+                "reconcile transport crossings after loading all World routes and taxi nodes",
+            )?;
+    }
     eprintln!("import applied.");
 
     let file_hash = dump.source_hash()?;

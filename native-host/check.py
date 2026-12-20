@@ -2147,8 +2147,18 @@ def check_transport_crossings(host):
             f'VALUES ({path + 1 + index},{path},{index},{map_id},{x},7000,0,{flags},{delay * 1000})')
     host.sql(f"INSERT INTO game_transport (entry,name,display_id,size,flags,taxi_path_id,move_speed,accel_rate,"
         f"period_ms,map_id) VALUES ({entry},'Native crossing',3015,1,40,{path},10,5,24000,0)")
-    host.call('debug_repair_after_publish', [])
     try:
+        # A completed late load arms the route without a publish or global repair.
+        host.call('reconcile_world_transports', [])
+        assert crossing_map() in (0, 1)
+        host.sql(f'UPDATE game_taxi_path_node SET map_id = 0 WHERE path_id = {path}')
+        host.call('reconcile_world_transports', [])
+        assert crossing_map() is None
+        for index in range(5, len(nodes)):
+            host.sql(f'UPDATE game_taxi_path_node SET map_id = 1 WHERE id = {path + 1 + index}')
+        host.call('reconcile_world_transports', [])
+        assert crossing_map() in (0, 1)
+        host.call('debug_repair_after_publish', [])
         sailor = host.enter_world('Sailor', at=(0, 7020, 7000, 0))
         docker = host.enter_world('Docker', at=(0, 6900, 7000, 0))
         lander = host.enter_world('Lander', at=(1, 7200, 7000, 0))
@@ -2158,6 +2168,10 @@ def check_transport_crossings(host):
             return bool(rows) and rows[0][0] == 0 and rows[0][1][1][0] / 1e6 - time.time() >= 5
 
         until(boardable, 30)
+        schedule = f'SELECT scheduled_id, scheduled_at FROM game_transport_crossing WHERE transport_entry = {entry}'
+        armed = host.rows(schedule)
+        host.call('reconcile_world_transports', [])
+        assert host.rows(schedule) == armed
         for world in (sailor, docker, lander):
             world.collect()
 
