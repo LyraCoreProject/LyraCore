@@ -812,15 +812,19 @@ crate::character_owned!(transfer, fn sweep_transfer_game_character_quest_deliver
 
 impl QuestDelivery {
     pub(crate) fn read(ctx: &ReducerContext, quest: &CharacterQuest) -> Self {
+        Self::for_attempt(ctx, quest.character_guid, quest.quest_entry)
+    }
+
+    fn for_attempt(ctx: &ReducerContext, character_guid: u64, quest_entry: u32) -> Self {
         ctx.db
             .game_character_quest_delivery()
             .by_attempt()
-            .filter((quest.character_guid, quest.quest_entry))
+            .filter((character_guid, quest_entry))
             .next()
             .unwrap_or(Self {
                 id: 0,
-                character_guid: quest.character_guid,
-                quest_entry: quest.quest_entry,
+                character_guid,
+                quest_entry,
                 incomplete: false,
                 displayed: Vec::new(),
                 exploration_hidden: false,
@@ -853,7 +857,7 @@ impl QuestDelivery {
         self.incomplete = !previously_complete && now_satisfied;
     }
 
-    fn complete_on_request(&mut self, satisfied: bool) -> bool {
+    fn recheck_completion(&mut self, satisfied: bool) -> bool {
         if !self.incomplete || !satisfied {
             return false;
         }
@@ -915,9 +919,10 @@ pub(crate) fn restore_at_login(ctx: &ReducerContext, guid: u64, logout: u64) {
         let mut counts = quest.counts.clone();
         let recounted = recount_deliveries(ctx, guid, quest.quest_entry, &mut counts);
         if recounted {
-            let was_complete = !state.incomplete && objectives_satisfied(ctx, &quest);
+            let objectives = QuestObjectives::read(ctx, &quest);
+            let was_complete = !state.incomplete && objectives.requirements_met(ctx, &quest);
             quest.counts = counts;
-            state.login(was_complete, objectives_satisfied(ctx, &quest));
+            state.login(was_complete, objectives.requirements_met(ctx, &quest));
         }
         if recounted || deadline != quest.deadline_micros {
             quest.deadline_micros = deadline;
@@ -1113,11 +1118,8 @@ impl QuestObjectives {
         )
     }
 
-    fn complete(&self, ctx: &ReducerContext, quest: &CharacterQuest) -> bool {
-        // A shared timer can reach zero before the next quest timer pass.
-        (quest.deadline_micros <= 0
-            || quest.deadline_micros > crate::time::now(ctx).to_micros_since_unix_epoch())
-            && holds_required_money(ctx, quest)
+    fn requirements_met(&self, ctx: &ReducerContext, quest: &CharacterQuest) -> bool {
+        holds_required_money(ctx, quest)
             && self.satisfied(&quest.counts, |faction| {
                 crate::reputation::reputation(ctx, quest.character_guid, faction).unwrap_or(0)
             })
@@ -1142,7 +1144,11 @@ pub(crate) fn quest_log_state(
     delivery: &QuestDelivery,
 ) -> u8 {
     let objectives = QuestObjectives::read(ctx, quest);
-    objectives.log_state(delivery, quest.failed, || objectives.complete(ctx, quest))
+    // Expiration prevents turn-in immediately, but does not clear a log bit
+    // set by CompleteQuest before the timer pass calls FailQuest.
+    objectives.log_state(delivery, quest.failed, || {
+        objectives.requirements_met(ctx, quest)
+    })
 }
 
 pub(crate) fn quest_is_complete(ctx: &ReducerContext, cq: &CharacterQuest) -> bool {
@@ -1150,7 +1156,9 @@ pub(crate) fn quest_is_complete(ctx: &ReducerContext, cq: &CharacterQuest) -> bo
 }
 
 fn objectives_satisfied(ctx: &ReducerContext, cq: &CharacterQuest) -> bool {
-    QuestObjectives::read(ctx, cq).complete(ctx, cq)
+    (cq.deadline_micros <= 0
+        || cq.deadline_micros > crate::time::now(ctx).to_micros_since_unix_epoch())
+        && QuestObjectives::read(ctx, cq).requirements_met(ctx, cq)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1247,11 +1255,15 @@ pub(crate) fn event_happened(ctx: &ReducerContext, character_guid: u64, quest_en
     let Some(quest) = character_quest_row(ctx, character_guid, quest_entry) else {
         return;
     };
-    credit_event(ctx, &quest);
+    credit_event(ctx, quest);
 }
 
-fn credit_event(ctx: &ReducerContext, quest: &CharacterQuest) {
-    if !quest.is_active() || QuestObjectives::read(ctx, quest).explored {
+fn credit_event(ctx: &ReducerContext, quest: CharacterQuest) {
+    if !quest.is_active() {
+        return;
+    }
+    if QuestObjectives::read(ctx, &quest).explored {
+        recheck_recounted_quest(ctx, quest);
         return;
     }
     CharacterQuestEventCredit::insert(
@@ -2271,6 +2283,14 @@ fn apply_accept_effects(
     {
         CharacterQuestEventCredit::delete(ctx, credit.id);
     }
+    // Player::AddQuest inherits whole seconds. A share with less than one
+    // second left starts with no timer credit, even for an empty quest.
+    if deadline_micros > 0 && deadline_micros <= crate::time::now(ctx).to_micros_since_unix_epoch()
+    {
+        let mut state = QuestDelivery::for_attempt(ctx, character_guid, quest_entry);
+        state.incomplete = true;
+        state.save(ctx);
+    }
     match existing {
         Some(mut row) => {
             if row.rewarded {
@@ -2541,6 +2561,23 @@ impl RewardAftermath {
     }
 }
 
+// Player::AreaExploredOrEventHappens, KilledMonsterCredit, CastedCreatureOrGO
+// and TalkedToCreature recheck completion even when no counter advances.
+// A login recount can satisfy the last delivery without changing quest status.
+fn recheck_recounted_quest(ctx: &ReducerContext, attempt: CharacterQuest) -> bool {
+    let satisfied = objectives_satisfied(ctx, &attempt);
+    let mut delivery = QuestDelivery::read(ctx, &attempt);
+    if !delivery.recheck_completion(satisfied) {
+        return satisfied;
+    }
+    let slot = set_quest_log_entry(ctx, attempt.character_guid, attempt.quest_entry, true);
+    crate::native::quest::delivery_update(ctx, attempt, slot, |current| {
+        delivery.save(ctx);
+        current
+    });
+    true
+}
+
 /// RequestReward refreshes completion status. An eligible untaken auto-complete quest
 /// can show its offer before the player brings the delivery items and money.
 pub(crate) fn prepare_reward_offer(
@@ -2559,16 +2596,7 @@ pub(crate) fn prepare_reward_offer(
         if attempt.is_active() {
             // HandleQuestgiverRequestRewardOpcode calls CanCompleteQuest again. Login
             // may have recounted enough items without changing the saved status.
-            let mut delivery = QuestDelivery::read(ctx, &attempt);
-            let satisfied = objectives_satisfied(ctx, &attempt);
-            if delivery.complete_on_request(satisfied) {
-                let slot = set_quest_log_entry(ctx, player.guid, quest, true);
-                crate::native::quest::delivery_update(ctx, attempt, slot, |current| {
-                    delivery.save(ctx);
-                    current
-                });
-            }
-            return satisfied;
+            return recheck_recounted_quest(ctx, attempt);
         }
         if attempt.failed {
             return false;
@@ -3104,15 +3132,16 @@ fn advance_objectives(
         {
             continue;
         }
+        let entry = cq.quest_entry;
         let mut matches = ctx
             .db
             .game_quest_objective()
             .by_quest()
-            .filter(&cq.quest_entry)
+            .filter(&entry)
             .filter(|obj| {
                 obj.kind == kind
                     && obj.target_entry == target_entry
-                    && objective_matches_spell(ctx, cq.quest_entry, obj.obj_index, spell_id)
+                    && objective_matches_spell(ctx, entry, obj.obj_index, spell_id)
             })
             .peekable();
         if matches.peek().is_none() {
@@ -3121,7 +3150,11 @@ fn advance_objectives(
         // TalkedToCreature skips event quests even when they also require this NPC.
         if talk || kind == objective_kind::EXPLORE_AREATRIGGER {
             let objectives = QuestObjectives::read(ctx, &cq);
-            if (talk && objectives.requires_event) || (!talk && objectives.explored) {
+            if talk && objectives.requires_event {
+                continue;
+            }
+            if !talk && objectives.explored {
+                recheck_recounted_quest(ctx, cq);
                 continue;
             }
         }
@@ -3138,6 +3171,8 @@ fn advance_objectives(
         }
         if changed {
             credited.push(cq);
+        } else {
+            recheck_recounted_quest(ctx, cq);
         }
     }
     if credited.len() <= 1 {
@@ -3365,7 +3400,8 @@ fn reward_group(
                     && (!character.dead
                         || character.player_flags & lyracore_shared::constants::player_flags::GHOST
                             == 0)
-                    && reach.includes(ctx, &character)
+                    && (reach.includes(ctx, &character)
+                        || character.dead && reach.includes_corpse_of(ctx, character.guid))
                 {
                     award(character.guid);
                 }
@@ -3466,7 +3502,7 @@ pub(crate) fn apply_script_event(
                         .powi(2)
         });
         if in_range {
-            credit_event(ctx, &quest);
+            credit_event(ctx, quest);
         } else {
             fail_quest(ctx, quest);
         }
@@ -4052,10 +4088,10 @@ mod tests {
     fn requesting_a_reward_rechecks_a_delivery_recounted_at_login() {
         let mut state = delivery_state(11);
         state.login(false, true);
-        assert!(!state.complete_on_request(false));
+        assert!(!state.recheck_completion(false));
         assert!(state.incomplete);
-        assert!(state.complete_on_request(true));
-        assert!(!state.complete_on_request(true));
+        assert!(state.recheck_completion(true));
+        assert!(!state.recheck_completion(true));
         assert!(!state.incomplete);
         assert!(state.displayed.is_empty());
     }

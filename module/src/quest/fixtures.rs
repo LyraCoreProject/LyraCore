@@ -831,7 +831,16 @@ pub fn debug_verify_eventai_quest_credit_fixture(ctx: &ReducerContext) -> Result
     if !quest_is_complete(ctx, &event_quest) {
         return Err("event-required quest stayed incomplete after both requirements".to_string());
     }
+    // Model a saved incomplete status whose last delivery was satisfied
+    // by the login recount. A repeated event rechecks it without new credit.
+    let mut delivery = QuestDelivery::read(ctx, &event_quest);
+    delivery.login(false, true);
+    delivery.save(ctx);
+    if quest_is_complete(ctx, &event_quest) {
+        return Err("login recount changed the saved status".into());
+    }
     if apply_eventai_credit(ctx, event_request, &tap_context) != QuestCreditOutcome::Applied
+        || !quest_is_complete(ctx, &event_quest)
         || event_credits
             .by_character()
             .filter(&EVENTAI_CREDIT_FIXTURE_PLAYER)
