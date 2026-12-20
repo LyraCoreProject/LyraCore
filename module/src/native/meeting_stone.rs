@@ -23,7 +23,8 @@ pub(super) fn receive(
     let response = match message {
         ClientOpcodeMessage::CMSG_MEETINGSTONE_JOIN(request) => {
             super::actor(ctx, guid)?;
-            let area = meeting_stone::admit(ctx, guid, request.guid.guid())
+            let stone = super::object::server_id(ctx, request.guid.guid());
+            let area = meeting_stone::admit(ctx, guid, stone)
                 .map_err(|refusal| Rollback::silent(refusal.as_tag()))?;
             join_area(ctx, connection, guid, area)?;
             return Ok(());

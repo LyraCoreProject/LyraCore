@@ -20,6 +20,10 @@ def check(host):
         host.sql('DELETE FROM game_character WHERE guid = 1', shard)
         host.call('operator_add_peer_shard', [host.identity(shard), shard])
         host.call('operator_add_peer_shard', [host.identity(), 'realm'], database=shard)
+    if not host.rows('SELECT id FROM game_map WHERE id = 1', western):
+        host.sql("INSERT INTO game_map (id,internal_name,name,map_type,linked_zone,parent,player_limit,"
+                 "reset_delay,ghost_entrance_map,ghost_entrance_x,ghost_entrance_y) "
+                 "VALUES (1,'Kalimdor','Kalimdor',0,0,0,5,0,-1,0,0)", western)
     host.sql('UPDATE game_start_position SET map_id = 1 WHERE race_class = 257', western)
     host.call('operator_set_shard_role', [{'some': {'realm': host.identity(eastern)}}])
     for shard in worlds:

@@ -4,7 +4,7 @@ from headless import creates, destroys
 
 
 def check_operator_creatures(host):
-    client = host.enter_world('Creatureeditor', at=(0, 20, 0, 0))
+    client = host.enter_world('Crteditor', at=(0, 20, 0, 0))
     host.account('CREATURESELECT')
     selection = host.connect('CREATURESELECT')
     assert selection.read()[0] == 0x1ee
