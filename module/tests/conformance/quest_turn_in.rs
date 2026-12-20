@@ -1384,6 +1384,22 @@ fn the_quest_log_slot_follows_the_money_when_it_crosses_a_quest_cost() {
 
     let lost = set_money(&mut connection, guid, QUEST_COST - 1);
     assert_eq!(log_slot_state(&lost, guid), Some(0));
+
+    // IncompleteQuest removes the live bit without forgetting the visit.
+    shard.insert_row(
+        "game_character_quest_event_credit",
+        &[("character_guid", &guid), ("quest_entry", &QUEST)],
+    );
+    let regained = set_money(&mut connection, guid, QUEST_COST);
+    assert_eq!(log_slot_state(&regained, guid), Some(QUEST_STATE_COMPLETE));
+    let spent = set_money(&mut connection, guid, QUEST_COST - 1);
+    assert_eq!(log_slot_state(&spent, guid), Some(0));
+    assert_eq!(
+        shard.query_rows(&format!(
+            "SELECT id FROM game_character_quest_event_credit WHERE character_guid = {guid} AND quest_entry = {QUEST}"
+        )).len(),
+        1
+    );
 }
 
 #[test]

@@ -1452,6 +1452,7 @@ pub(crate) fn reputation_changed(
                 .by_quest()
                 .filter(quest.quest_entry)
                 .any(|objective| reputation_crossed(&objective, faction, old, new))
+                && quest_threshold_changed(ctx, quest, new > old, Some((faction, old.max(new))))
         })
         .map(|quest| quest.quest_entry)
         .collect();
@@ -1474,7 +1475,9 @@ pub(super) fn money_changed(ctx: &ReducerContext, guid: u64, old_money: u32, new
         .filter((guid, false, false))
         .filter(|quest| {
             let required = required_money(ctx, quest.quest_entry);
-            required != 0 && (old_money >= required) != (new_money >= required)
+            required != 0
+                && (old_money >= required) != (new_money >= required)
+                && quest_threshold_changed(ctx, quest, new_money > old_money, None)
         })
         .map(|quest| quest.quest_entry)
         .collect();
