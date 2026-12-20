@@ -293,7 +293,6 @@ fn a_dual_wielding_creature_restarts_only_the_off_hand_on_a_threat_switch() {
             "debug_force_cast_at",
             &[CHALLENGER, &id.to_string(), &fight.wolf],
         );
-        assert_eq!(fight.victim(), CHALLENGER, "after {name}");
     }
     let active = |id: u32| {
         fight
@@ -303,25 +302,17 @@ fn a_dual_wielding_creature_restarts_only_the_off_hand_on_a_threat_switch() {
             ))
             .len()
     };
-    fight.set_threat(VICTIM, 4000);
-    assert_eq!(fight.victim(), CHALLENGER, "before threat selection");
-    fight.settle();
+    // The next threat update can precede the spell batch. Wait for impact
+    // before making the original victim the highest threat source again.
+    fight.advance(ONE_SECOND);
     assert_eq!(active(STUN), 1);
     assert_eq!(active(ROOT), 1);
-    assert_eq!(
-        fight.victim(),
-        CHALLENGER,
-        "stunned attack {:?}, auras {:?}, threat {:?}",
-        fight.row(&format!(
-            "SELECT * FROM game_melee_attack WHERE attacker_guid = {wolf}"
-        )),
-        fight.row(&format!(
-            "SELECT * FROM game_aura WHERE target_guid = {wolf}"
-        )),
-        fight.row(&format!(
-            "SELECT * FROM game_threat WHERE creature_guid = {wolf}"
-        ))
-    );
+    assert_eq!(fight.victim(), CHALLENGER);
+    fight.set_threat(VICTIM, 4000);
+    fight.settle();
+    assert_eq!(active(STUN), 1);
+    assert_eq!(fight.victim(), CHALLENGER);
+    assert_eq!(hands(), switched);
 
     fight
         .shard
