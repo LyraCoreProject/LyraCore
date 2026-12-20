@@ -2570,7 +2570,10 @@ mod creature_teardown_architecture_test {
         ),
         (
             "game_world_entity",
-            &[("module/src/world/simulation.rs", "remove_from_world")],
+            &[
+                ("module/src/world/simulation.rs", "delete"),
+                ("module/src/world/simulation.rs", "remove_from_world"),
+            ],
         ),
         (
             "game_melee_attack",
@@ -2578,7 +2581,7 @@ mod creature_teardown_architecture_test {
                 ("module/src/combat/engage.rs", "disengage"),
                 ("module/src/combat/engage.rs", "disengage_with_combat_check"),
                 ("module/src/combat/engage.rs", "delete"),
-                ("module/src/combat/engage.rs", "end_auto_repeat"),
+                ("module/src/combat/engage.rs", "stop_attack"),
             ],
         ),
         (
@@ -2777,7 +2780,7 @@ mod creature_teardown_architecture_test {
                 ("module/src/combat/engage.rs", "disengage"),
                 ("module/src/combat/engage.rs", "disengage_with_combat_check"),
                 ("module/src/combat/engage.rs", "delete"),
-                ("module/src/combat/engage.rs", "end_auto_repeat"),
+                ("module/src/combat/engage.rs", "stop_attack"),
             ],
         ),
         (
