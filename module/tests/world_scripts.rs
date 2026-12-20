@@ -15,8 +15,9 @@ const SECOND_POINT: u64 = 5_152_002;
 const HOUR_MS: u32 = 3_600_000;
 const BUTTON_ENTRY: u32 = 5_152_100;
 const SUMMONED_ENTRY: u32 = 5_152_101;
-// vmangos GAMEOBJECT_TYPE_BUTTON and GAMEOBJECT_TYPE_GOOBER.
+// vmangos GAMEOBJECT_TYPE_BUTTON, GAMEOBJECT_TYPE_TRAP and GAMEOBJECT_TYPE_GOOBER.
 const BUTTON: u8 = 1;
+const TRAP: u8 = 6;
 const GOOBER: u8 = 10;
 
 fn publish(name: &str) -> Standalone {
@@ -405,8 +406,19 @@ fn using_a_button_starts_its_spawn_script_which_shows_a_summoned_spawn_for_its_t
         "UPDATE game_world_entity SET map_id = 0, x = 100, y = 100, z = 100 WHERE guid = {CHARACTER}"
     ));
     spawn_gameobject(&shard, BUTTON_ENTRY, BUTTON, 100.0);
-    let hidden = |entry, x| {
-        spawn_gameobject(&shard, entry, GOOBER, x);
+    let hidden = |entry, kind, x| {
+        if kind == TRAP {
+            let mut data = vec![0_i32; 24];
+            data[7] = 60;
+            let query = (entry, String::new(), data, 0u32);
+            shard.assert_load_rows(
+                "gameobjects",
+                "game_gameobject_query",
+                "insert",
+                &spacetimedb::sats::bsatn::to_vec(&vec![query]).unwrap(),
+            );
+        }
+        spawn_gameobject(&shard, entry, kind, x);
         let guid = packed_gameobject_spawn_guid(entry);
         shard.insert_row("game_gameobject_summoned_spawn", &[("guid", &guid)]);
         shard.assert_sql(&format!(
@@ -414,9 +426,25 @@ fn using_a_button_starts_its_spawn_script_which_shows_a_summoned_spawn_for_its_t
         ));
         guid
     };
-    let summoned = hidden(SUMMONED_ENTRY, 104.0);
-    let selected = hidden(SUMMONED_ENTRY + 1, 105.0);
-    let source = hidden(SUMMONED_ENTRY + 2, 106.0);
+    let summoned = hidden(SUMMONED_ENTRY, GOOBER, 104.0);
+    let selected = hidden(SUMMONED_ENTRY + 1, TRAP, 1000.0);
+    let source = hidden(SUMMONED_ENTRY + 2, TRAP, 106.0);
+    let pending = || {
+        !shard
+            .query_rows(&format!(
+                "SELECT go_guid FROM game_trap_arming WHERE go_guid = {selected}"
+            ))
+            .is_empty()
+    };
+    let cooldown = || {
+        shard.query_rows(&format!(
+            "SELECT ready_at FROM game_gameobject_trap_cooldown WHERE go_guid = {source}"
+        ))
+    };
+    // Only the nearby trap receives an update before command 9.
+    assert!(poll_until(Duration::from_secs(10), || !cooldown().is_empty()));
+    let armed = cooldown();
+    assert!(pending());
     // vmangos keys `gameobject_scripts` by the spawn's guid, which is the template entry here.
     // The Character who uses the button is the script's source, so it summons the wolf.
     let steps = format!(
@@ -446,6 +474,8 @@ fn using_a_button_starts_its_spawn_script_which_shows_a_summoned_spawn_for_its_t
         shown(&shard, source),
         "a unit target leaves the source object"
     );
+    assert!(!pending(), "command 9 bypasses the first-update delay");
+    assert_eq!(cooldown(), armed, "command 9 keeps an existing cooldown");
     assert!(
         poll_until(Duration::from_secs(10), || !shard
             .query_rows(&format!(

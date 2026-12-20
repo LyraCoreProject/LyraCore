@@ -97,12 +97,151 @@ fn proximity_radius(entry: u32, radius: i32) -> f32 {
     }
 }
 
+// GO_NOT_READY belongs to one loaded lifetime. No row means ready, including
+// placements already resident at publish. Their existing timers stay intact.
+#[table(
+    accessor = game_trap_arming,
+    index(accessor = by_scope_x, btree(columns = [map_id, instance_id, cell_x])),
+    index(accessor = by_active, btree(columns = [active]))
+)]
+pub struct TrapArming {
+    #[primary_key]
+    pub go_guid: u64,
+    pub map_id: u32,
+    pub instance_id: u64,
+    pub cell_x: i32,
+    pub cell_y: i32,
+    pub delay_secs: u32,
+    pub active: bool,
+}
+crate::outside_table_catalog!(game_trap_arming);
+
+// Cell::CalculateCellArea uses GridDefines' 16 cells per ADT, not AOI buckets.
+fn activation_cell(at: f32) -> i32 {
+    use lyracore_shared::terrain::CELL_SIZE;
+    (((f64::from(at) - f64::from(CELL_SIZE / 2.0)) / f64::from(CELL_SIZE) + 512.5) as i32)
+        .clamp(0, 1023)
+}
+
+pub(super) fn register_if_trap(ctx: &ReducerContext, object: &GameObject) {
+    if ctx
+        .db
+        .game_gameobject_template()
+        .entry()
+        .find(object.template_entry)
+        .is_some_and(|template| template.type_id == go_type::TRAP)
+    {
+        register_arming(ctx, object);
+    }
+}
+
+pub(super) fn register_arming(ctx: &ReducerContext, object: &GameObject) {
+    // Hunter traps already have an independent arming clock.
+    if banded_local_id(HUNTER_TRAP_BAND, object.guid).is_some() {
+        return;
+    }
+    let Some(delay) = ctx
+        .db
+        .game_gameobject_query()
+        .entry()
+        .find(object.template_entry)
+        .and_then(|query| query.data.get(7).copied())
+        .filter(|&delay| delay > 0)
+    else {
+        return;
+    };
+    let pending = ctx.db.game_trap_arming();
+    if pending.go_guid().find(object.guid).is_some()
+        || ctx
+            .db
+            .game_gameobject_trap_cooldown()
+            .go_guid()
+            .find(object.guid)
+            .is_some()
+    {
+        return;
+    }
+    pending.insert(TrapArming {
+        go_guid: object.guid,
+        map_id: object.map_id,
+        instance_id: object.instance_id,
+        cell_x: activation_cell(object.x),
+        cell_y: activation_cell(object.y),
+        delay_secs: delay as u32,
+        active: object.spawn_flags & lyracore_shared::constants::creature_spawn_flags::ACTIVE != 0,
+    });
+}
+
+pub(super) fn cancel_arming(ctx: &ReducerContext, guid: u64) {
+    ctx.db.game_trap_arming().go_guid().delete(guid);
+}
+
+pub(super) fn forget_trap(ctx: &ReducerContext, object: &GameObject) {
+    if ctx
+        .db
+        .game_gameobject_template()
+        .entry()
+        .find(object.template_entry)
+        .is_some_and(|template| template.type_id == go_type::TRAP)
+    {
+        cancel_arming(ctx, object.guid);
+        ctx.db
+            .game_gameobject_trap_cooldown()
+            .go_guid()
+            .delete(object.guid);
+    }
+}
+
+fn arm_near(ctx: &ReducerContext, map: u32, instance: u64, x: f32, y: f32) {
+    let radius = crate::combat::grid_activation_distance(map);
+    let cells = |v: f32| activation_cell(v - radius)..=activation_cell(v + radius);
+    let ys = cells(y);
+    let pending = ctx.db.game_trap_arming();
+    for row in pending.by_scope_x().filter((map, instance, cells(x))) {
+        if ys.contains(&row.cell_y) && pending.go_guid().delete(row.go_guid) {
+            if let Some(object) = ctx.db.game_gameobject().guid().find(row.go_guid) {
+                start_use_cooldown(ctx, &object, row.delay_secs);
+            }
+        }
+    }
+}
+
+// Map::UpdateCellsAroundObject visits the union of active cells. Consume
+// each pending row once, even when the trap is not currently visible.
+fn advance_arming(ctx: &ReducerContext) {
+    use crate::game_creature_ai_state;
+    let pending = ctx.db.game_trap_arming();
+    if pending.count() == 0 {
+        return;
+    }
+    for row in pending.by_active().filter(&true) {
+        if let Some(object) = ctx.db.game_gameobject().guid().find(row.go_guid) {
+            arm_near(ctx, object.map_id, object.instance_id, object.x, object.y);
+        }
+    }
+    let entities = ctx.db.game_world_entity();
+    let players = entities.by_entry().filter(0u32).filter(|e| e.is_player());
+    let states = ctx.db.game_creature_ai_state();
+    let active = states
+        .by_active_object()
+        .filter(&true)
+        .filter_map(|state| entities.guid().find(state.creature_guid));
+    for entity in players.chain(active) {
+        let at = crate::world::position(ctx, &entity);
+        arm_near(ctx, entity.map_id, entity.instance_id, at.x, at.y);
+    }
+}
+
 fn ready(ctx: &ReducerContext, guid: u64, now_secs: u64) -> bool {
-    !ctx.db
-        .game_gameobject_trap_cooldown()
-        .go_guid()
-        .find(guid)
-        .is_some_and(|timer| cooling_down(timer.ready_at.to_micros_since_unix_epoch(), now_secs))
+    ctx.db.game_trap_arming().go_guid().find(guid).is_none()
+        && !ctx
+            .db
+            .game_gameobject_trap_cooldown()
+            .go_guid()
+            .find(guid)
+            .is_some_and(|timer| {
+                cooling_down(timer.ready_at.to_micros_since_unix_epoch(), now_secs)
+            })
 }
 
 fn mine_veto(name: &str, hostile: impl FnOnce() -> bool) -> Option<bool> {
@@ -218,6 +357,7 @@ fn owned_traps(ctx: &ReducerContext, now_secs: u64, visited: &mut HashSet<u64>) 
 }
 
 pub(super) fn advance(ctx: &ReducerContext) -> usize {
+    advance_arming(ctx);
     crate::creatures::dire_maul_reactions::fixed_traps(ctx);
     let mut visited = HashSet::new();
     let now_secs = crate::time::now_secs(ctx);
