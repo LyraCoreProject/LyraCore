@@ -724,6 +724,12 @@ path = "module/src/creatures/rest.rs"
 symbol = "play_emote"
 evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Unit.cpp#L1860-L1872"
 
+[[known_gaps]]
+description = "M04 Scripted point movement can terminate at the retained prefix of a long route. Core caps the search and packed path at 64 points and uses the last retained vertex as the endpoint. The reference continues a noncyclic linear spline across packets. Distinguish genuine blocked routes and forced endpoints."
+path = "module/src/creatures/leg.rs"
+symbol = "route_to"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Unit.cpp#L10647-L10657"
+
 [vmangos]
 commit = "464179081673cfd240f7ffe7f0daf96bca0b5a70"
 path = "src/game/AI/CreatureAI.cpp"

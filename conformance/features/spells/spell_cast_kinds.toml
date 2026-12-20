@@ -82,6 +82,24 @@ symbol = "channel"
 evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/Spell.cpp#L3038-L3067"
 needs_real_client = true
 
+[[known_gaps]]
+description = "S05 Consecration uses stored periodic damage. The reference recalculates caster damage bonuses from the base points each tick for Paladin family bit 5. Ordinary periodic snapshots must remain intact."
+path = "module/src/spell/scheduler.rs"
+symbol = "periodic_damage"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellAuras.cpp#L5857-L5876"
+
+[[known_gaps]]
+description = "S06 Periodic energize updates power and logs without the reference threat assist for eligible non-mana, non-happiness power. Use actual gain after capping and the spell threat multiplier."
+path = "module/src/spell/scheduler.rs"
+symbol = "tick_due"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellAuras.cpp#L6233-L6257"
+
+[[known_gaps]]
+description = "S07 Ownerless object casts split hits and immunity without the reflection check for eligible harmful magic. The reference can report reflection and an immune return without striking an owner. Owned traps use a separate path."
+path = "module/src/spell/cast/object.rs"
+symbol = "cast_on_unit"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/SpellCaster.cpp#L195-L212"
+
 [vmangos]
 commit = "464179081673cfd240f7ffe7f0daf96bca0b5a70"
 path = "src/game/Spells/Spell.cpp"

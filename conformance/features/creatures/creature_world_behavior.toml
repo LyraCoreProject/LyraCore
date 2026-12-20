@@ -12,6 +12,12 @@ required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["creature_world_behavior"]
 prerequisites = []
 
+[[known_gaps]]
+description = "W02 Active GameObject placements can wake cells in vMaNGOS. The creature tick builds its cell union from players, companions and active creatures only. Trap arming and inactive-grid checks already consider active placements."
+path = "module/src/creatures/tick/mod.rs"
+symbol = "active_cell_creatures"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Maps/Map.cpp#L815-L835"
+
 [vmangos]
 commit = "464179081673cfd240f7ffe7f0daf96bca0b5a70"
 path = "src/game/Objects/Creature.cpp"
