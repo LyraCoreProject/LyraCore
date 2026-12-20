@@ -81,12 +81,18 @@ pub(crate) fn record_damage(
     target: &crate::WorldEntity,
     source: Option<&crate::WorldEntity>,
     damage: u32,
+    result: crate::combat::DamageResult,
 ) -> bool {
     if target.is_player() || damage == 0 {
         return false;
     }
     count_damage(ctx, target, source, damage);
-    source.is_some_and(|unit| record_first_threat(ctx, target.guid, unit.guid))
+    let tap = if result == crate::combat::DamageResult::Dies {
+        Tap::KillingBlow
+    } else {
+        Tap::Live
+    };
+    source.is_some_and(|unit| record_tag(ctx, target.guid, unit.guid, tap))
 }
 
 fn count_damage(
@@ -255,14 +261,20 @@ pub(crate) fn record_first_threat(
     creature_guid: u64,
     source_guid: u64,
 ) -> bool {
-    record_tag(ctx, creature_guid, source_guid, false)
+    record_tag(ctx, creature_guid, source_guid, Tap::Live)
 }
 
 pub(crate) fn tag_for_creator(ctx: &ReducerContext, creature_guid: u64, creator: u64) {
-    record_tag(ctx, creature_guid, creator, true);
+    record_tag(ctx, creature_guid, creator, Tap::Creator);
 }
 
-fn record_tag(ctx: &ReducerContext, creature_guid: u64, source_guid: u64, creator: bool) -> bool {
+enum Tap {
+    Creator,
+    Live,
+    KillingBlow,
+}
+
+fn record_tag(ctx: &ReducerContext, creature_guid: u64, source_guid: u64, tap: Tap) -> bool {
     let tags = ctx.db.game_creature_quest_tap();
     if tags.creature_guid().find(creature_guid).is_some() {
         return false;
@@ -276,7 +288,7 @@ fn record_tag(ctx: &ReducerContext, creature_guid: u64, source_guid: u64, creato
     let owned = creature.owner_guid != 0
         && !crate::spell::charm::held(ctx, creature.guid)
             .is_some_and(|charm| !charm.holds_own_pet());
-    if creature.is_player() || (owned && !creator) || creature.dead {
+    if creature.is_player() || (owned && !matches!(tap, Tap::Creator)) || creature.dead {
         return false;
     }
     let Some(character_guid) = controlling_character(ctx, source_guid) else {
@@ -295,6 +307,12 @@ fn record_tag(ctx: &ReducerContext, creature_guid: u64, source_guid: u64, creato
                 creature_guid,
                 group_id: membership.group_id,
             });
+    }
+    // Unit::DealDamage assigns rights before Kill. Object::_SetUpdateBits
+    // compares against the mirror at flush, so a lethal first hit exposes
+    // only the corpse's viewer-specific flags, after AttackStop.
+    if matches!(tap, Tap::KillingBlow) {
+        return false;
     }
     let stored = (creature.dynamic_flags | lyracore_shared::constants::unit_dynamic_flags::TAPPED)
         & !lyracore_shared::constants::unit_dynamic_flags::TAPPED_BY_PLAYER;

@@ -1055,7 +1055,12 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
                     crate::creatures::minion_casts::damage_taken(ctx, &target);
                     crate::creatures::maws::damage_taken(ctx, &target);
                     crate::creatures::ruins::damage_taken(ctx, &target);
-                    crate::loot::tag::record_damage(ctx, &target, Some(&caster), amount);
+                }
+                let threshold = crate::combat::damage_threshold(ctx, &target).min(cur);
+                let result =
+                    crate::combat::damage_result(cur, amount, duel_finish, || threshold != 0);
+                if amount > 0 {
+                    crate::loot::tag::record_damage(ctx, &target, Some(&caster), amount, result);
                     crate::honor::damaged(ctx, Some(&caster), &target, amount);
                     if !target.is_player() && caster.is_player() {
                         crate::threat::add_hit_threat(
@@ -1071,9 +1076,6 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
                     dot_absorbed.note(a.target_guid, a.spell_id);
                     absorbed_ticks.push((a.target_guid, a.spell_id, absorbed));
                 }
-                let threshold = crate::combat::damage_threshold(ctx, &target).min(cur);
-                let result =
-                    crate::combat::damage_result(cur, amount, duel_finish, || threshold != 0);
                 match result {
                     crate::combat::DamageResult::EndsDuel(finish) => {
                         pending.insert(a.target_guid, 1);

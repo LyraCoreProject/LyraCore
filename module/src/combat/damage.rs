@@ -643,7 +643,10 @@ pub(crate) fn apply_hit(
     if crate::instance::molten_core::reactions::prevent_damage(ctx, &mut target, dmg) {
         return miss;
     }
-    if crate::loot::tag::record_damage(ctx, &target, attacker.as_ref(), dmg) {
+    let duel = duel_finished_by(ctx, attacker.as_ref(), &target, hit.reflected);
+    // resolve_damage has already applied the Lethal Damage Floor.
+    let result = damage_result(target.health, dmg, duel, || false);
+    if crate::loot::tag::record_damage(ctx, &target, attacker.as_ref(), dmg, result) {
         // Preserve the tap when this pre-hit snapshot writes the new health.
         target.dynamic_flags |= lyracore_shared::constants::unit_dynamic_flags::TAPPED;
     }
@@ -658,9 +661,6 @@ pub(crate) fn apply_hit(
 
     let periodic = is_periodic(ctx, hit);
     let dealer = damage_dealer(attacker_guid, target_guid);
-    let duel = duel_finished_by(ctx, attacker.as_ref(), &target, hit.reflected);
-    // resolve_damage has already applied the Lethal Damage Floor.
-    let result = damage_result(target.health, dmg, duel, || false);
     if let DamageResult::EndsDuel(finish) = result {
         let before = target.health;
         target.health = 1;

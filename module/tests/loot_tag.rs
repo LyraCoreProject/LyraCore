@@ -544,8 +544,7 @@ fn xp(shard: &Standalone, guid: u64) -> u32 {
     )
 }
 
-/// A level 1 test wolf beside `tagger` that `tagger` tagged alone.
-fn tagged_wolf(shard: &Standalone, tagger: u64) -> u64 {
+fn spawn_wolf(shard: &Standalone, tagger: u64) -> u64 {
     shard.assert_call(
         "debug_spawn_at_feet",
         &[&tagger.to_string(), &TEST_WOLF_ENTRY.to_string(), "1.0"],
@@ -554,7 +553,12 @@ fn tagged_wolf(shard: &Standalone, tagger: u64) -> u64 {
         "SELECT guid FROM game_world_entity WHERE entry = {TEST_WOLF_ENTRY}"
     ));
     assert_eq!(wolves.len(), 1, "the kill target must be unique");
-    let wolf: u64 = number(&wolves[0], "guid");
+    number(&wolves[0], "guid")
+}
+
+/// A level 1 test wolf beside `tagger` that `tagger` tagged alone.
+fn tagged_wolf(shard: &Standalone, tagger: u64) -> u64 {
+    let wolf = spawn_wolf(shard, tagger);
     for table in ["game_creature_quest_tap", "game_creature_quest_tap_member"] {
         shard.insert_row(
             table,
@@ -796,8 +800,14 @@ fn lethal_spell_damage_precedes_the_kill_and_attack_stop() {
             ("base_points", &99170),
         ],
     );
-    let victim = tagged_wolf(&shard, tap);
+    jerky_drop(&shard);
+    let victim = spawn_wolf(&shard, tap);
     shard.assert_call("debug_engage", &[&victim.to_string(), &tap.to_string()]);
+    assert!(shard
+        .query_rows(&format!(
+            "SELECT character_guid FROM game_creature_quest_tap WHERE creature_guid = {victim}"
+        ))
+        .is_empty());
     wire.drain_packets();
     shard.assert_call(
         "debug_force_cast_at",
@@ -808,17 +818,24 @@ fn lethal_spell_damage_precedes_the_kill_and_attack_stop() {
         serde_json::json!([0x1dcu32, vec![0u8; 8]]),
     )
     .unwrap();
-    let opcodes: Vec<_> = wire
-        .drain_packets()
-        .iter()
-        .filter_map(|p| p.opcode)
-        .collect();
+    let packets = wire.drain_packets();
+    let opcodes: Vec<_> = packets.iter().filter_map(|p| p.opcode).collect();
     let index = |opcode| {
         opcodes
             .iter()
             .position(|&op| op == opcode)
             .unwrap_or_else(|| panic!("missing {opcode} in {opcodes:?}"))
     };
+    use lyracore_protocol::codec::{update_mask::idx, values_mask::parse_values_updates};
+    let flags: Vec<_> = packets
+        .iter()
+        .filter(|p| p.opcode == Some(169))
+        .flat_map(|p| parse_values_updates(&p.body))
+        .filter(|update| update.guid == victim)
+        .flat_map(|update| update.fields)
+        .filter_map(|(field, value)| (field == idx::UNIT_DYNAMIC_FLAGS).then_some(value))
+        .collect();
+    assert_eq!(flags, [13], "only the lootable, tapped corpse is visible");
     assert_eq!(opcodes.iter().filter(|&&op| op == 592).count(), 1);
     assert!(
         index(592) < index(501) && index(501) < index(324),
