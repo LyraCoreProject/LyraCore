@@ -143,6 +143,32 @@ pub struct CorpseLoot {
     pub under_threshold: bool,
 }
 
+// Loot::FillNonQuestNonFFAConditionalLoot counts a conditional shared drop once,
+// when a viewer first qualifies. This is chest-local history, never part
+// of the CorpseLoot payload carried by opened items on character transfer.
+#[table(accessor = game_counted_chest_loot)]
+pub struct CountedChestLoot {
+    #[primary_key]
+    pub loot_id: u64,
+}
+
+crate::outside_table_catalog!(game_counted_chest_loot);
+
+pub(crate) fn count_chest_conditions(ctx: &ReducerContext, source: u64, viewer: u64) {
+    for row in ctx.db.game_corpse_loot().by_corpse().filter(source) {
+        if !row.quest_only
+            && row.condition_id != 0
+            && row.reserved_for == 0
+            && !row.chest_counted(ctx)
+            && row.listed_for(ctx, viewer).is_some()
+        {
+            ctx.db
+                .game_counted_chest_loot()
+                .insert(CountedChestLoot { loot_id: row.id });
+        }
+    }
+}
+
 // A projection lives as long as its drop. Ordinary loot needs no extra lookup.
 #[table(accessor = game_loot_quest_slots)]
 pub struct QuestSlots {
@@ -387,9 +413,19 @@ fn group_loot_listing(
 }
 
 impl CorpseLoot {
+    pub(crate) fn chest_counted(&self, ctx: &ReducerContext) -> bool {
+        ctx.db
+            .game_counted_chest_loot()
+            .loot_id()
+            .find(self.id)
+            .is_some()
+    }
+
     fn remove(&self, ctx: &ReducerContext) -> bool {
         if self.quest_only {
             ctx.db.game_loot_quest_slots().loot_id().delete(self.id);
+        } else if self.condition_id != 0 && lyracore_shared::guid::is_gameobject(self.corpse_guid) {
+            ctx.db.game_counted_chest_loot().loot_id().delete(self.id);
         }
         ctx.db.game_corpse_loot().id().delete(self.id)
     }

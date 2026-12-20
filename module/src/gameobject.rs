@@ -1997,25 +1997,27 @@ fn depletion_delay(kind: u8, instance_id: u64, base: u32, scaled: u32) -> u32 {
 }
 
 /// Records a Character the chest showed its loot to; the quest rows it needs keep the chest.
-fn record_chest_opener(ctx: &ReducerContext, chest_guid: u64, opener_guid: u64) {
+fn record_chest_opener(ctx: &ReducerContext, chest_guid: u64, opener_guid: u64) -> u64 {
     let openers = ctx.db.game_corpse_loot_eligible();
-    if !openers
+    if let Some(opener) = openers
         .by_corpse()
-        .filter(&chest_guid)
-        .any(|opener| opener.eligible_guid == opener_guid)
+        .filter(chest_guid)
+        .find(|opener| opener.eligible_guid == opener_guid)
     {
-        crate::loot::fill_chest_quest_slots(ctx, chest_guid, opener_guid);
-        openers.insert(crate::CorpseLootEligible {
+        return opener.id;
+    }
+    crate::loot::fill_chest_quest_slots(ctx, chest_guid, opener_guid);
+    openers
+        .insert(crate::CorpseLootEligible {
             id: 0,
             corpse_guid: chest_guid,
             eligible_guid: opener_guid,
-        });
-    }
+        })
+        .id
 }
 
-/// vmangos `Loot::isLooted` is false while money or a row is left for the looter or for any earlier
-/// opener, as `FillQuestLoot` counts each opener's quest items.
-fn chest_holds_loot(ctx: &ReducerContext, chest_guid: u64, looter_guid: u64) -> bool {
+// Fishing holes use their owner's current catch, separate from chest assignments.
+fn fishing_hole_holds_loot(ctx: &ReducerContext, chest_guid: u64, looter_guid: u64) -> bool {
     if crate::loot::purse(ctx, chest_guid) != 0 {
         return true;
     }
@@ -2143,7 +2145,7 @@ pub(crate) fn chest_loot_released(ctx: &ReducerContext, looter_guid: u64, go_gui
             .by_corpse()
             .filter(go_guid)
             .any(|row| row.eligible_guid == looter_guid)
-            && !chest_holds_loot(ctx, go_guid, looter_guid)
+            && !fishing_hole_holds_loot(ctx, go_guid, looter_guid)
         {
             fishing::release_hole(ctx, chest, &template);
         }
@@ -2151,13 +2153,19 @@ pub(crate) fn chest_loot_released(ctx: &ReducerContext, looter_guid: u64, go_gui
     }
     if template.type_id != go_type::CHEST
         || chest::restocking(ctx, go_guid)
-        || opened_phase(ctx, &chest) != ChestPhase::Opened
+        || chest.despawned
+        || !ctx
+            .db
+            .game_corpse_loot_eligible()
+            .by_corpse()
+            .filter(go_guid)
+            .any(|opener| opener.eligible_guid == looter_guid)
     {
         return;
     }
     if chest::temporary_party_loot(ctx, &chest) {
         chest::ready(ctx, chest);
-    } else if chest_holds_loot(ctx, go_guid, looter_guid) {
+    } else if chest::holds_loot(ctx, go_guid) {
         chest::close(ctx, chest, 0);
     } else {
         chest_emptied(ctx, looter_guid, chest, &template);
@@ -4216,7 +4224,7 @@ fn use_resolved_gameobject(
     let linked_trap = settings.as_ref().map_or(0, |s| s.linked_trap);
     let origin = (go.map_id, go.instance_id, [go.x, go.y, go.z]);
     let mut script = use_script(ctx, &go, &tmpl);
-    let mut show_loot = false;
+    let mut opened_roll = None;
     let mut use_spell = 0;
     let mut spent = false;
     match tmpl.type_id {
@@ -4261,7 +4269,7 @@ fn use_resolved_gameobject(
         go_type::CHEST => {
             let opens_window = matches!(source, UseSource::Spell)
                 && crate::native::world_session(ctx, caster_guid).is_some();
-            show_loot = use_chest(ctx, &user, go, &tmpl, settings.as_ref(), opens_window)?;
+            opened_roll = use_chest(ctx, &user, go, &tmpl, settings.as_ref(), opens_window)?;
         }
         go_type::GOOBER => {
             // PlayerCanUse checks keys for doors only. A direct client use of a
@@ -4552,7 +4560,20 @@ fn use_resolved_gameobject(
             instance_id: used_go_instance,
         },
     );
-    Ok(show_loot)
+    // A linked trap or Use callback may retire this roll or remove the
+    // opener before SendLoot. A fresh roll on the same GUID cannot replace it.
+    Ok(opened_roll.is_some_and(|id| {
+        ctx.db.game_corpse_loot_eligible().id().find(id).is_some()
+            && ctx
+                .db
+                .game_world_entity()
+                .guid()
+                .find(caster_guid)
+                .is_some_and(|actor| {
+                    !actor.dead
+                        && (actor.map_id, actor.instance_id) == (user.map_id, user.instance_id)
+                })
+    }))
 }
 
 // A grid visit includes spent traps and inactive script summons, but
@@ -4868,9 +4889,13 @@ fn use_chest(
     template: &GameObjectTemplate,
     settings: Option<&GameObjectScriptStart>,
     opens_window: bool,
-) -> Result<bool, String> {
+) -> Result<Option<u64>, String> {
     let caster_guid = user.guid;
-    if chest::depleted(ctx, &chest) {
+    // GO_JUST_DEACTIVATED has discarded the old roll but is not GO_READY.
+    if chest::depleted(ctx, &chest)
+        || crate::pass::with_open(|pass| pass.depleted_chests.contains(&chest.guid))
+            .unwrap_or(false)
+    {
         return Err("chest already looted".to_string());
     }
     let level = settings.map_or(0, |s| s.chest_level);
@@ -4880,7 +4905,7 @@ fn use_chest(
     // Player::SendLoot checks even an already rolled chest before showing its remaining loot.
     if level != 0 && !can_loot_chest(user.level, level) {
         crate::native::loot::refuse_chest(ctx, caster_guid, chest.guid);
-        return Ok(false);
+        return Ok(None);
     }
     match opened_phase(ctx, &chest) {
         ChestPhase::Despawned => return Err("chest already looted".to_string()),
@@ -4899,12 +4924,14 @@ fn use_chest(
         // vmangos SendLoot shows an activated chest's remaining loot to any opener.
         ChestPhase::Opened => {}
     }
-    record_chest_opener(ctx, chest.guid, caster_guid);
+    // A repeat opener can newly qualify without another quest-slot allocation.
+    crate::loot::count_chest_conditions(ctx, chest.guid, caster_guid);
+    let opener = record_chest_opener(ctx, chest.guid, caster_guid);
     chest.state = 1;
     // Player::SendLoot opens even an empty roll. DoLootRelease decides
     // whether to despawn it. Scripted uses may have no client to release it.
     if opens_window
-        || chest_holds_loot(ctx, chest.guid, caster_guid)
+        || chest::holds_loot(ctx, chest.guid)
         || chest::temporary_party_loot(ctx, &chest)
         || other_loot_window_open(ctx, chest.guid, caster_guid)
     {
@@ -4912,7 +4939,7 @@ fn use_chest(
     } else {
         chest_emptied(ctx, caster_guid, chest, template);
     }
-    Ok(true)
+    Ok(opens_window.then_some(opener))
 }
 
 fn roll_chest_loot(
@@ -4955,6 +4982,7 @@ fn roll_chest_loot(
     );
     // FillPlayerDependentLoot has already built these members' quest slots.
     for eligible_guid in looters {
+        crate::loot::count_chest_conditions(ctx, chest_guid, eligible_guid);
         ctx.db
             .game_corpse_loot_eligible()
             .insert(crate::CorpseLootEligible {

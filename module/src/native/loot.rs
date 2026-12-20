@@ -446,6 +446,27 @@ pub(crate) fn show_picked_chest(ctx: &ReducerContext, guid: u64, target: u64) {
         return;
     };
     let connection = player.connection_id;
+    if player.open_loot != 0 && player.open_loot != target {
+        // DoLootRelease can run a script that changes the actor, replaces
+        // this roll on the same placement, or opens another window.
+        use crate::game_corpse_loot_eligible;
+        let openers = ctx.db.game_corpse_loot_eligible();
+        let Some(opener) = openers
+            .by_corpse()
+            .filter(target)
+            .find(|row| row.eligible_guid == guid)
+        else {
+            return;
+        };
+        release_other(ctx, connection, guid, target);
+        if openers.id().find(opener.id).is_none()
+            || super::world_session(ctx, guid)
+                .is_none_or(|current| current.connection_id != connection || current.open_loot != 0)
+            || crate::loot::reach(ctx, guid, target).is_err()
+        {
+            return;
+        }
+    }
     let loot_type = codec::LOOT_TYPE_PICKPOCKETING;
     let items = items(ctx, target, guid);
     let money = crate::loot::purse(ctx, target);
