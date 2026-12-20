@@ -340,7 +340,7 @@ pub(super) fn direct_appearance(
 fn map_event_kind(command: &Command, fallback: Kind) -> Kind {
     match command.kind {
         2 | 4 if command.longs[0] == 9 => Kind::GameObject,
-        9 | 12 | 13 | 80..=82 | 87 | 89 => Kind::GameObject,
+        9 | 11..=13 | 80..=82 | 87 | 89 => Kind::GameObject,
         _ => fallback,
     }
 }
@@ -374,21 +374,33 @@ pub(super) fn direct_selector(
     Ok(format!("pair:{}:{subject}/", command.flags & 7))
 }
 
+// ScriptCommand_OpenDoor and ScriptCommand_CloseDoor resolve zero from
+// the final participants. Only an explicit spawn is checked at import.
+fn door_instruction(source: &Source, command: &Command) -> Result<String, String> {
+    let [door, secs, ..] = command.longs;
+    let action = if command.kind == 11 {
+        "open-door"
+    } else {
+        "close-door"
+    };
+    let guid = if door == 0 {
+        0
+    } else if source.world.doors.contains(&door) {
+        crate::world_import::go_guid(door)
+    } else {
+        return Err(format!("command:{}:door", command.kind));
+    };
+    Ok(format!("{action}:{guid}:{}", secs.max(3)))
+}
+
 pub(super) fn resolved_object(source: &Source, command: &Command) -> Result<String, String> {
     match command.kind {
-        12 => {
-            let [door, secs, ..] = command.longs;
-            if door == 0 {
-                Ok(format!("close-door:0:{}:selected", secs.max(3)))
-            } else if source.world.doors.contains(&door) {
-                Ok(format!(
-                    "close-door:{}:{}",
-                    crate::world_import::go_guid(door),
-                    secs.max(3)
-                ))
-            } else {
-                Err("command:12:door".into())
+        11 | 12 => {
+            let mut instruction = door_instruction(source, command)?;
+            if command.longs[0] == 0 {
+                instruction.push_str(":selected");
             }
+            Ok(instruction)
         }
         13 => Ok("activate-object:use:selected".into()),
         87 => Ok("reset-door-or-button".into()),
@@ -444,7 +456,7 @@ fn parties(
         .unwrap_or_else(|| roles(ScriptTable::Generic));
     // Generic children can inherit a GameObject on either side (notably from command 68).
     // An EventAI action can also receive one as its provided target.
-    if matches!(command.kind, 12 | 13 | 80 | 81 | 87 | 89) && command.target == 0 {
+    if matches!(command.kind, 11..=13 | 80 | 81 | 87 | 89) && command.target == 0 {
         match table {
             Some(ScriptTable::Generic) => {
                 (actor, target) = (Party::Source(Kind::Any), Party::Target(Kind::Any))
@@ -628,7 +640,7 @@ pub(super) fn direct_object_command(
         target: &target,
     };
     let instruction = compiling.object_command()?;
-    if command.kind == 12 && command.longs[0] != 0 {
+    if matches!(command.kind, 11 | 12) && command.longs[0] != 0 {
         // Only a button left in the final target slot follows a named door.
         if matches!(target, Party::Source(_)) {
             return Ok(format!("{instruction}:source"));
@@ -1109,8 +1121,7 @@ impl Compiling<'_> {
             }
             9 => gameobject_command(source, c),
             10 => self.summon(script),
-            11 => self.open_door(),
-            12 | 13 | 87 => self.object_command(),
+            11..=13 | 87 => self.object_command(),
             14 if b == 0 && (a == 0 || source.spells.contains(&a)) => {
                 Ok(format!("creature-control:remove-aura:{a}"))
             }
@@ -1343,44 +1354,17 @@ impl Compiling<'_> {
         Ok(instruction)
     }
 
-    /// vmangos `Map::ScriptCommand_RespawnGameObject` naming a spawn: a summoned spawn shows for
-    /// at least 5 seconds. Every such command in the World Source names its spawn.
-    /// vmangos `Map::ScriptCommand_OpenDoor` naming a spawn: a closed door opens for at least 3
-    /// seconds.
-    fn open_door(&self) -> Result<String, String> {
-        let [door, secs, ..] = self.command.longs;
-        if !self.source.world.doors.contains(&door) {
-            return Err(self.refused("door"));
-        }
-        Ok(format!(
-            "open-door:{}:{}",
-            crate::world_import::go_guid(door),
-            secs.max(3)
-        ))
-    }
-
     fn object_command(&self) -> Result<String, String> {
         use lyracore_shared::constants::go_type;
         let c = self.command;
         let has_object = [self.target, self.actor]
             .iter()
             .any(|party| matches!(party.kind(), Kind::GameObject | Kind::Any));
-        if c.kind == 12 {
-            let [door, seconds, ..] = c.longs;
-            if door == 0 {
-                if !has_object {
-                    return Err(self.refused("door"));
-                }
-                return Ok(format!("close-door:0:{}", seconds.max(3)));
-            }
-            if !self.source.world.doors.contains(&door) {
+        if matches!(c.kind, 11 | 12) {
+            if c.longs[0] == 0 && !has_object {
                 return Err(self.refused("door"));
             }
-            return Ok(format!(
-                "close-door:{}:{}",
-                crate::world_import::go_guid(door),
-                seconds.max(3)
-            ));
+            return door_instruction(self.source, c);
         }
         if c.kind == 87 && c.target == 0 && has_object {
             return Ok("reset-door-or-button".into());
@@ -4931,7 +4915,11 @@ mod tests {
     #[test]
     fn inherited_objects_survive_final_swaps_and_require_distinct_users() {
         let source = source();
-        for (kind, wire) in [(12, "close-door:0:3"), (13, "activate-object:use")] {
+        for (kind, wire) in [
+            (11, "open-door:0:3"),
+            (12, "close-door:0:3"),
+            (13, "activate-object:use"),
+        ] {
             for (flags, pair) in [
                 (0, "source>optional-selected"),
                 (SWAP_FINAL, "selected>source"),
@@ -5073,6 +5061,11 @@ mod tests {
             source.compile_command(command, &mut Default::default(), &HashSet::new())
         };
         for secs in [0, 7200] {
+            let open = step(11, [15576, secs, 0, 0]);
+            assert_eq!(
+                direct(&open),
+                Ok(format!("open-door:{door}:{}", secs.max(3)))
+            );
             let close = step(12, [15576, secs, 0, 0]);
             let wire = format!("close-door:{door}:{}", secs.max(3));
             assert_eq!(direct(&close), Ok(wire.clone()));
