@@ -231,7 +231,7 @@ pub(crate) fn finish_resurrection(ctx: &ReducerContext, guid: u64) {
         character.unit_bytes_1 &= !unit_vis_flags::GHOST;
         // vmangos `Player::ResurrectPlayer` runs `UpdateZone`, which a ghost's movement skips here.
         let at = crate::world::position(ctx, &character);
-        let area = crate::terrain::area_at(ctx, character.map_id, at.x, at.y);
+        let area = crate::terrain::area_at_height(ctx, character.map_id, at.x, at.y, at.z);
         crate::world::apply_zone_transition(
             ctx,
             &mut character,
@@ -416,9 +416,14 @@ pub(crate) fn save_deferred_graveyard(ctx: &ReducerContext, guid: u64) -> bool {
         return false;
     };
     character.relocate(destination);
-    character.zone_id =
-        crate::terrain::zone_id_at(ctx, destination.map_id, destination.x, destination.y)
-            .unwrap_or(0);
+    character.zone_id = crate::terrain::zone_id_at_height(
+        ctx,
+        destination.map_id,
+        destination.x,
+        destination.y,
+        destination.z,
+    )
+    .unwrap_or(0);
     ctx.db.game_character().guid().update(character);
     save_death(ctx, row);
     true

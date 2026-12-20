@@ -16,10 +16,10 @@ fn launch(
     target: u64,
     visible: bool,
     hits: &[u64],
-    immune: &[u64],
+    misses: &[(u64, u8)],
 ) {
     if visible {
-        crate::native::object::spell_go(ctx, object.guid, spell_id, target, hits, immune);
+        crate::native::object::spell_go(ctx, object.guid, spell_id, target, hits, misses);
     }
     SpellCastEvent::insert_at(
         ctx,
@@ -234,6 +234,57 @@ fn a_world_buff_checks_three_dimensional_range_from_the_object() {
     assert!(!in_object_area(object, (0., 0., 0.), 5.));
 }
 
+// The first effect rolls the unit's hit. Later effects may overcome effect
+// immunity, but cannot undo reflection or whole-spell immunity.
+fn object_effect(
+    outcomes: &mut Vec<(u64, u8)>,
+    guid: u64,
+    applies: bool,
+    roll: impl FnOnce() -> u8,
+) -> bool {
+    use crate::spell::{CAST_MISS_IMMUNE2, CAST_MISS_NONE};
+    let index = outcomes
+        .iter()
+        .position(|&(id, _)| id == guid)
+        .unwrap_or_else(|| {
+            let result = roll();
+            outcomes.push((
+                guid,
+                if result == CAST_MISS_NONE && !applies {
+                    CAST_MISS_IMMUNE2
+                } else {
+                    result
+                },
+            ));
+            outcomes.len() - 1
+        });
+    let result = &mut outcomes[index].1;
+    if *result == CAST_MISS_IMMUNE2 && applies {
+        *result = CAST_MISS_NONE;
+    }
+    applies && *result == CAST_MISS_NONE
+}
+
+#[test]
+fn reflected_object_spells_skip_every_effect_without_rerolling() {
+    use crate::spell::{CAST_MISS_IMMUNE2, CAST_MISS_NONE, CAST_MISS_REFLECT};
+    let mut outcomes = Vec::new();
+    assert!(!object_effect(&mut outcomes, 1, true, || CAST_MISS_REFLECT));
+    assert!(!object_effect(&mut outcomes, 1, true, || unreachable!()));
+    assert!(object_effect(&mut outcomes, 2, true, || CAST_MISS_NONE));
+    assert!(!object_effect(&mut outcomes, 3, false, || CAST_MISS_NONE));
+    assert_eq!(outcomes[2].1, CAST_MISS_IMMUNE2);
+    assert!(object_effect(&mut outcomes, 3, true, || unreachable!()));
+    assert_eq!(
+        outcomes,
+        [
+            (1, CAST_MISS_REFLECT),
+            (2, CAST_MISS_NONE),
+            (3, CAST_MISS_NONE)
+        ]
+    );
+}
+
 /// The object has already selected a single unit target. There is no
 /// player caster to check, charge, or use as the source of a SpellHit.
 pub(crate) fn on_unit(
@@ -314,7 +365,8 @@ pub(crate) fn cast_on_unit(
         })
         .collect();
     // The explicit cast target is independent of the units actually hit.
-    let mut outcomes = Vec::new();
+    let mut immunity = super::resolve::ImmuneRefusals::default();
+    let mut outcomes = Vec::<(u64, u8)>::new();
     for (effect, selected) in rank.effects.iter().zip(&mut selections) {
         let borrowed = crate::spell::send_event::targetless(effect);
         selected.retain(|&guid| {
@@ -325,23 +377,37 @@ pub(crate) fn cast_on_unit(
                 return false;
             }
             let applies = !spell::is_immune_to_effect(ctx, caster, &recipient, hdr, effect);
-            if !borrowed {
-                if let Some((_, landed)) = outcomes.iter_mut().find(|(id, _)| *id == guid) {
-                    *landed |= applies;
-                } else {
-                    outcomes.push((guid, applies));
-                }
+            if borrowed {
+                return applies;
             }
-            applies
+            // SpellCaster::ProcDamageAndSpell_real only runs HandleTriggers for
+            // unit casters, so an ownerless reflection spends no charges.
+            object_effect(&mut outcomes, guid, applies, || {
+                if crate::creatures::eventai::movement::evading(ctx, guid) {
+                    spell::CAST_MISS_EVADE
+                } else if immunity.refuses_spell(ctx, caster, guid, hdr, &rank.effects) {
+                    spell::CAST_MISS_IMMUNE
+                } else if super::resolve::reflects(ctx, caster, guid, hdr, effect) {
+                    spell::CAST_MISS_REFLECT
+                } else {
+                    spell::CAST_MISS_NONE
+                }
+            })
         });
     }
+    if super::resolve::fails_on_immunity(
+        hdr.attributes_ex_2,
+        outcomes.iter().map(|&(_, miss)| miss),
+    ) {
+        return;
+    }
     let mut hits = Vec::new();
-    let mut immune = Vec::new();
-    for (guid, applies) in outcomes {
-        if applies {
+    let mut misses = Vec::new();
+    for (guid, code) in outcomes {
+        if code == spell::CAST_MISS_NONE {
             hits.push(guid);
         } else {
-            immune.push(guid);
+            misses.push((guid, code));
         }
     }
     hits.extend(objects.iter().map(|(go, _)| go.guid));
@@ -352,7 +418,7 @@ pub(crate) fn cast_on_unit(
         target.guid,
         origin.sends_launch(hdr),
         &hits,
-        &immune,
+        &misses,
     );
     // One spell holder can have three effect rows but only one visible duration.
     let apply_hits = || {

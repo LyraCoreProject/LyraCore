@@ -64,6 +64,7 @@ pub(crate) const PROC_EX_PARRY: u32 = 0x0000_0020;
 pub(crate) const PROC_EX_BLOCK: u32 = 0x0000_0040;
 pub(crate) const PROC_EX_IMMUNE: u32 = 0x0000_0100;
 pub(crate) const PROC_EX_ABSORB: u32 = 0x0000_0400;
+const PROC_EX_REFLECT: u32 = 0x0000_0800;
 const PROC_EX_PERIODIC_POSITIVE: u32 = 0x0004_0000;
 const PROC_EX_NO_PERIODIC: u32 = 0x0002_0000;
 const PROC_EX_CAST_END: u32 = 0x0008_0000;
@@ -944,7 +945,7 @@ fn cast_end_result(miss: Option<u8>, crit: bool) -> u32 {
         Some(CAST_MISS_BLOCK) => PROC_EX_BLOCK,
         Some(CAST_MISS_EVADE) => 0x80,
         Some(CAST_MISS_IMMUNE | CAST_MISS_IMMUNE2) => PROC_EX_IMMUNE,
-        Some(CAST_MISS_REFLECT) => 0x800,
+        Some(CAST_MISS_REFLECT) => PROC_EX_REFLECT,
         _ => 0,
     };
     PROC_EX_CAST_END | result
@@ -1033,6 +1034,26 @@ pub(super) fn run_no_damage_cast_pass(
             Victim::Alive,
         );
     }
+}
+
+// Spell::AddUnitTarget raises the victim proc for a trap with a unit owner
+// even though the return trip is immune.
+pub(super) fn reflected_trap(ctx: &ReducerContext, owner: u64, target: u64, spell: &Spell) {
+    const SUPPRESS_TARGET_PROCS: u32 = 0x20000;
+    if spell.attributes_ex_3 & SUPPRESS_TARGET_PROCS != 0 {
+        return;
+    }
+    let mut hit = Hit::spell(HitSource::Spell, spell.spell_id, false);
+    hit.original_spell_damage = 1;
+    fire_procs_for_bits(
+        ctx,
+        (owner, target),
+        &hit,
+        Some(TriggeringSpell::of(spell)),
+        (0, PROC_FLAG_TAKEN_NEGATIVE_SPELL_HIT),
+        (PROC_EX_REFLECT, 1),
+        Victim::Alive,
+    );
 }
 
 /// vmangos `HunterFrostTrapAuraScript::OnPeriodicTrigger`: each periodic trigger of the area's
@@ -1758,6 +1779,9 @@ fn effect_proc(row: &Aura, spell: &HolderSpell, charges: u8, hit: &ProcHit) -> A
         .spell
         .map_or(SCHOOL_MASK_PHYSICAL, |spell| spell.school_mask);
     let admitted = match row.eff_kind {
+        lyracore_shared::spell::taxonomy::A_REFLECT_SCHOOL => hit
+            .spell
+            .is_some_and(|spell| row.eff_p0 & i32::from(spell.school_mask) != 0),
         // HandleModDamageAuraProc.
         A_MOD_DAMAGE_DONE_FLAT => row.eff_p0 & i32::from(school_mask) != 0,
         // HandleModResistanceAuraProc: Inner Fire counts only a hit that dealt damage.
@@ -4450,6 +4474,28 @@ mod tests {
             effect_proc(&holy_only, &spell, 1, &costly(0x4)),
             AuraProc::Failed
         );
+    }
+
+    #[test]
+    fn reflection_charges_require_a_matching_spell_school() {
+        let mut row = aura(1, lyracore_shared::spell::taxonomy::A_REFLECT_SCHOOL, 1);
+        row.eff_p0 = 4;
+        let spell = HolderSpell::default();
+        let reflected = |school_mask| {
+            spell_hit(
+                TriggeringSpell {
+                    school_mask,
+                    ..spell_facts()
+                },
+                PROC_EX_REFLECT,
+            )
+        };
+        assert_eq!(effect_proc(&row, &spell, 1, &reflected(4)), AuraProc::Fired);
+        assert_eq!(
+            effect_proc(&row, &spell, 1, &reflected(8)),
+            AuraProc::Failed
+        );
+        assert_eq!(effect_proc(&row, &spell, 1, &melee_hit()), AuraProc::Failed);
     }
 
     #[test]

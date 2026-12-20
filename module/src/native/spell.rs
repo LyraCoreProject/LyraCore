@@ -975,7 +975,7 @@ fn cast_event_messages(
         let percent_of_max = kind == SpellCastEventKind::PercentPeriodicLog;
         out.extend(
             periodic_log_outbound(row, percent_of_max, healer.is_some())
-                .map(|out| (EventAudience::Everyone, out)),
+                .map(|out| (EventAudience::Around(row.target_guid), out)),
         );
         return out;
     }
@@ -1264,7 +1264,10 @@ fn selected_launch(
 
 // The generated vanilla SpellMiss omits the result byte that SpellGo::Write
 // appends to each REFLECT. Insert from the back to preserve all earlier offsets.
-fn go_packet(go: wow_world_messages::vanilla::SMSG_SPELL_GO, reflect_result: u8) -> Packet {
+pub(super) fn go_packet(
+    go: wow_world_messages::vanilla::SMSG_SPELL_GO,
+    reflect_result: u8,
+) -> Packet {
     let reflected: Vec<_> = go
         .misses
         .iter()
@@ -1350,7 +1353,7 @@ pub(super) fn swing_miss_info(hit_info: u8) -> Option<wow_world_messages::vanill
     }
 }
 
-fn cast_miss_info(code: u8) -> Option<wow_world_messages::vanilla::SpellMissInfo> {
+pub(super) fn cast_miss_info(code: u8) -> Option<wow_world_messages::vanilla::SpellMissInfo> {
     use crate::spell::{
         CAST_MISS_BLOCK, CAST_MISS_DODGE, CAST_MISS_EVADE, CAST_MISS_IMMUNE, CAST_MISS_IMMUNE2,
         CAST_MISS_MISS, CAST_MISS_PARRY, CAST_MISS_REFLECT, CAST_MISS_RESIST,
@@ -1650,6 +1653,22 @@ mod tests {
         assert_eq!(packets.len(), 1, "a heal of 0 is logged too");
         assert_eq!(packets[0].1.opcode, 0x0150, "SMSG_SPELLHEALLOG");
         assert_eq!(&packets[0].1.body[..4], &[1, CASTER as u8, 1, CASTER as u8]);
+    }
+
+    #[test]
+    fn periodic_logs_follow_the_aura_target_for_observers() {
+        let mut row = event();
+        row.kind = SpellCastEventKind::PeriodicLog as u8;
+        row.target_guid = 9;
+        for (damage, healed, energized) in [(5, 0, 0), (0, 4, 0), (0, 0, 6)] {
+            row.damage = damage;
+            row.healed = healed;
+            row.energized = energized;
+            let packets = event_packets(&row, None, None, Default::default());
+            assert_eq!(packets.len(), 1);
+            assert!(matches!(packets[0].0, EventAudience::Around(9)));
+            assert_eq!(packets[0].1.opcode, codec::SMSG_PERIODICAURALOG_OPCODE);
+        }
     }
 
     #[test]

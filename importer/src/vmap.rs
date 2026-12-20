@@ -40,7 +40,28 @@ pub(crate) fn apply_full(
     ]
 }
 
+type WmoAreas = HashMap<(u32, u32, u32), u32>;
+
+fn wmo_areas(chain: &mut PatchChain) -> Result<WmoAreas> {
+    use wow_dbc::vanilla_tables::wmo_area_table::WMOAreaTable;
+    let mut table = crate::dbc::read_table::<WMOAreaTable>(chain)?;
+    table.rows.sort_by_key(|row| row.id.id);
+    let mut areas = HashMap::new();
+    for row in table.rows {
+        // DBCStores.cpp keeps the first exact triple. A -1 group is not a wildcard.
+        let Ok(group) = u32::try_from(row.wmo_group_id) else {
+            continue;
+        };
+        let key = (row.wmo_id, row.name_set_id, group);
+        let value = lyracore_shared::vmap::area_group(group, row.area_table.id)
+            .with_context(|| format!("WMO area exceeds build 5875 limits at {key:?}"))?;
+        areas.entry(key).or_insert(value);
+    }
+    Ok(areas)
+}
+
 fn for_each_placement_tri(
+    areas: &WmoAreas,
     p: &Placement,
     mesh: &Mesh,
     conv: crate::nav::Convention,
@@ -56,16 +77,18 @@ fn for_each_placement_tri(
     };
     match mesh {
         Mesh::Wmo(rows) => {
+            let name_set = p.wmo.map_or(0, |placement| u32::from(placement.name_set));
             for w in rows {
+                let group_id = areas
+                    .get(&(w.root_id, name_set, w.group_id))
+                    .copied()
+                    .unwrap_or(w.group_id);
                 emit(VmapTri {
                     verts: transform(&w.tri),
                     class: match w.liquid {
-                        Some(magma) => TriClass::Liquid {
-                            group_id: w.group_id,
-                            magma,
-                        },
+                        Some(magma) => TriClass::Liquid { group_id, magma },
                         None => TriClass::Wmo {
-                            group_id: w.group_id,
+                            group_id,
                             mogp_flags: w.mogp_flags,
                         },
                     },
@@ -696,10 +719,11 @@ fn build_plan(
     });
     let mut world_tris = 0usize;
     let mut wmo_tris = 0usize;
+    let areas = wmo_areas(chain)?;
     for (i, placement) in placements.iter().enumerate() {
         let mesh = crate::nav::load_mesh(chain, placement)?;
         let mut spool_error = None;
-        for_each_placement_tri(placement, &mesh, conv, |tri| {
+        for_each_placement_tri(&areas, placement, &mesh, conv, |tri| {
             if spool_error.is_some() {
                 return;
             }
@@ -870,9 +894,10 @@ fn build_instance_plan(
     let mut selected_tri_refs = 0usize;
     let mut world_tris = 0usize;
     let mut wmo_tris = 0usize;
+    let areas = wmo_areas(chain)?;
     for placement in &scan.placements {
         let mesh = crate::nav::load_mesh(chain, placement)?;
-        for_each_placement_tri(placement, &mesh, calibration.convention, |tri| {
+        for_each_placement_tri(&areas, placement, &mesh, calibration.convention, |tri| {
             if spool_error.is_some() {
                 return;
             }

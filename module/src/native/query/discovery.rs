@@ -42,18 +42,28 @@ fn includes(
     privileged || !restricted || extra_flags & MAIL_STATIONERY != 0 || known()
 }
 
+fn restrictions(policy: Option<DiscoveryPolicy>) -> bool {
+    policy.is_none_or(|row| row.enabled)
+}
+
+#[test]
+fn discovery_is_restricted_until_an_operator_opts_out() {
+    assert!(restrictions(None));
+    for enabled in [true, false] {
+        assert_eq!(
+            restrictions(Some(DiscoveryPolicy { id: 0, enabled })),
+            enabled
+        );
+    }
+}
+
 pub(super) fn visible(
     ctx: &ReducerContext,
     privileged: bool,
     entry: u32,
     extra_flags: u32,
 ) -> bool {
-    let restricted = ctx
-        .db
-        .game_item_discovery_policy()
-        .id()
-        .find(0)
-        .is_some_and(|row| row.enabled);
+    let restricted = restrictions(ctx.db.game_item_discovery_policy().id().find(0));
     includes(privileged, restricted, extra_flags, || {
         ctx.db.game_discovered_item().entry().find(entry).is_some()
     })

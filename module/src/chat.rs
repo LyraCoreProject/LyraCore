@@ -27,7 +27,8 @@ pub struct ChatEvent {
 
 pub(crate) fn is_supported_chat_type(chat_type: u8) -> bool {
     use lyracore_shared::chat::broadcast_chat::{
-        CREATURE_BOSS_EMOTE, CREATURE_WHISPER, CREATURE_ZONE_EMOTE, CREATURE_ZONE_YELL,
+        CREATURE_BOSS_EMOTE, CREATURE_BOSS_WHISPER, CREATURE_WHISPER, CREATURE_ZONE_EMOTE,
+        CREATURE_ZONE_YELL,
     };
     matches!(
         chat_type,
@@ -35,6 +36,7 @@ pub(crate) fn is_supported_chat_type(chat_type: u8) -> bool {
             | CHAT_YELL
             | CHAT_TEXT_EMOTE
             | CREATURE_BOSS_EMOTE
+            | CREATURE_BOSS_WHISPER
             | CREATURE_WHISPER
             | CREATURE_ZONE_YELL
             | CREATURE_ZONE_EMOTE
@@ -145,7 +147,7 @@ fn validate_broadcast(ctx: &ReducerContext, target_guid: u64, chat_type: u8) -> 
     if !is_supported_chat_type(chat_type) {
         return Err(format!("unsupported chat type {chat_type}"));
     }
-    if chat_type == lyracore_shared::chat::broadcast_chat::CREATURE_WHISPER
+    if lyracore_shared::chat::broadcast_chat::is_whisper(chat_type)
         && !ctx
             .db
             .game_world_entity()
@@ -209,7 +211,8 @@ fn write_chat_event(
     };
     if lyracore_shared::chat::broadcast_chat::is_zone_wide(chat_type) {
         let at = crate::world::position(ctx, &sender);
-        sender.zone_id = crate::terrain::zone_id_at(ctx, sender.map_id, at.x, at.y).unwrap_or(0);
+        sender.zone_id =
+            crate::terrain::zone_id_at_height(ctx, sender.map_id, at.x, at.y, at.z).unwrap_or(0);
         if ctx
             .db
             .game_world_entity()

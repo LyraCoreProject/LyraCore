@@ -118,7 +118,7 @@ fn alert_defenders(
     let at = crate::world::position(ctx, target);
     use crate::game_map;
     let area_id = alert_area(
-        crate::terrain::area_id_at(ctx, target.map_id, at.x, at.y),
+        crate::terrain::area_id_at_height(ctx, target.map_id, at.x, at.y, at.z),
         || {
             ctx.db
                 .game_map()

@@ -1169,6 +1169,7 @@ impl Scenario {
             inform_point: None,
             final_facing: None,
             mover_gone: !self.creatures.borrow().contains_key(&guid),
+            packet_end: None,
             ground_navigation: None,
             waypoints: Vec::new(),
         });
@@ -1485,6 +1486,7 @@ impl Scenario {
             inform_point: None,
             final_facing: None,
             mover_gone: false,
+            packet_end: None,
             ground_navigation: None,
             waypoints: Vec::new(),
         });
@@ -3908,6 +3910,7 @@ impl IdleSink for Scenario {
             inform_point: None,
             final_facing,
             mover_gone: false,
+            packet_end: None,
             ground_navigation: None,
             waypoints: Vec::new(),
         });

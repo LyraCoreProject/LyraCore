@@ -587,7 +587,7 @@ pub(crate) fn recheck_zone(ctx: &ReducerContext, character_guid: u64) {
 
 fn area_at(ctx: &ReducerContext, character: &WorldEntity) -> Option<GameArea> {
     let at = crate::world::position(ctx, character);
-    crate::terrain::area_at(ctx, character.map_id, at.x, at.y)
+    crate::terrain::area_at_height(ctx, character.map_id, at.x, at.y, at.z)
 }
 
 fn zone_at(ctx: &ReducerContext, character: &WorldEntity) -> Option<GameArea> {

@@ -129,7 +129,8 @@ fn request(ctx: &ReducerContext, guid: u64, target: u64) -> Option<u64> {
         return None;
     };
     let at = world::position(ctx, &caller);
-    let area = crate::terrain::area_id_at(ctx, caller.map_id, at.x, at.y).unwrap_or_default();
+    let area =
+        crate::terrain::area_id_at_height(ctx, caller.map_id, at.x, at.y, at.z).unwrap_or_default();
     let Some((alliance, horde)) = guards(area) else {
         nearest(ctx, &caller, &enemy);
         return Some(0);

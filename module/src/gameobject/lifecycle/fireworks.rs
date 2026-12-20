@@ -51,7 +51,8 @@ impl Show {
             crate::native::object::sound(ctx, go.guid, 8571 + ctx.random::<u32>() % 4);
         }
         if shots != 0 {
-            let zone = crate::terrain::zone_id_at(ctx, go.map_id, go.x, go.y).unwrap_or_default();
+            let zone = crate::terrain::zone_id_at_height(ctx, go.map_id, go.x, go.y, go.z)
+                .unwrap_or_default();
             let launches = positions(zone);
             let ids = if self.big { BIG } else { ALL };
             let mut rng = ctx.rng();

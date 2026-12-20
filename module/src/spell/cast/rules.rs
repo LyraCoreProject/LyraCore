@@ -165,7 +165,7 @@ pub(super) fn location(
         return Ok(());
     }
     let at = crate::world::position(ctx, caster);
-    let area = crate::terrain::area_id_at(ctx, caster.map_id, at.x, at.y);
+    let area = crate::terrain::area_id_at_height(ctx, caster.map_id, at.x, at.y, at.z);
     let zone = area
         .and_then(|a| ctx.db.game_area().id().find(a))
         .map_or(caster.zone_id, |a| crate::terrain::zone_of(&a));

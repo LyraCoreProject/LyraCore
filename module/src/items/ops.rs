@@ -1069,6 +1069,9 @@ fn cast_first_item_spell(
             R::NoChargesRemain => ItemRefusal::NoChargesRemain(spell_id),
             // The client reports these failures against the spell on the item.
             R::ItemNotReady
+            | R::Immune
+            | R::PlayTime
+            | R::NotTrading
             | R::CantCastOnTapped
             | R::OnlyBattlegrounds
             | R::NotOnTaxi

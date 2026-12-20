@@ -1136,12 +1136,12 @@ pub fn gw_loot_roll(
 ) -> Result<(), String> {
     require_operator(ctx).map_err(loot_operator_error)?;
     let actor_guid = crate::account_ownership::require_actor(ctx, request_actor)?;
-    loot_actor(ctx, actor_guid)?;
+    let voter = loot_actor(ctx, actor_guid)?;
     Ok(crate::loot::cast_vote_on(
         ctx,
         corpse_guid,
-        loot_slot as u8,
-        actor_guid,
+        u8::try_from(loot_slot).map_err(|_| "invalid Loot Roll slot")?,
+        &voter,
         vote,
     )?)
 }

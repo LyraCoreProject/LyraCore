@@ -56,7 +56,12 @@ fn batch_cast(mode: u8, crowd_control: bool, triggered: bool, player: bool) -> b
     mode == 2 || (player && !triggered && (mode == 1 || crowd_control))
 }
 
-fn batch_delay_micros(now: u64, own_target: bool, chain: bool, peaceful_creature: bool) -> u64 {
+pub(super) fn batch_delay_micros(
+    now: u64,
+    own_target: bool,
+    chain: bool,
+    peaceful_creature: bool,
+) -> u64 {
     const INTERVAL: u64 = crate::time::SPELL_BATCH_MS * 1000;
     if (own_target && !chain) || peaceful_creature {
         return 0;

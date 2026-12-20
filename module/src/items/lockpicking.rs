@@ -166,15 +166,35 @@ fn opening(
     )
 }
 
+fn check_open_play_time(flags: u32) -> Result<(), CastGateRefusal> {
+    if flags & lyracore_shared::constants::player_flags::NO_PLAY_TIME != 0 {
+        return Err(CastGateRefusal::other(
+            CastRefusalReason::PlayTime,
+            "play time exceeded",
+        ));
+    }
+    Ok(())
+}
+
+#[test]
+fn open_lock_rejects_only_exhausted_play_time() {
+    use lyracore_shared::constants::player_flags::{NO_PLAY_TIME, PARTIAL_PLAY_TIME};
+    assert!(check_open_play_time(0).is_ok());
+    assert!(check_open_play_time(PARTIAL_PLAY_TIME).is_ok());
+    assert!(check_open_play_time(NO_PLAY_TIME).is_err());
+}
+
 /// The trade session has already resolved the partner's non-transferred slot.
 /// The owner keeps the unopened loot. Only the caster gets a skill attempt.
 pub(crate) fn pick_trade_lock(
     ctx: &ReducerContext,
-    caster_guid: u64,
+    caster: &crate::WorldEntity,
     effect: &SpellEffect,
     item: &ItemInstance,
     commit: bool,
 ) -> Result<(), CastGateRefusal> {
+    check_open_play_time(caster.player_flags)?;
+    let caster_guid = caster.guid;
     let refuse = |reason| CastGateRefusal::other(reason, "cannot pick the trade lock");
     let opening = opening_for(ctx, caster_guid, effect, item, None).map_err(refuse)?;
     let Opening::Skill { line, required, .. } = opening else {
@@ -232,6 +252,11 @@ pub(crate) fn check_item_lock(
     let Some(effect) = open_lock_effect(effects) else {
         return Ok(());
     };
+    // Spell::CheckCast rejects Open Lock before any key, skill or object checks.
+    use crate::game_world_entity;
+    if let Some(caster) = ctx.db.game_world_entity().guid().find(caster_guid) {
+        check_open_play_time(caster.player_flags)?;
+    }
     if effect.spell_id == crate::instance::molten_core::DOUSE {
         return crate::instance::molten_core::check_douse(
             ctx,

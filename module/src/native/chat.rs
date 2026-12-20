@@ -1293,7 +1293,8 @@ pub(crate) fn object_speech(
         },
     };
     let zone_id = if broadcast_chat::is_zone_wide(event.chat_type) {
-        crate::terrain::zone_id_at(ctx, object.map_id, object.x, object.y).unwrap_or(0)
+        crate::terrain::zone_id_at_height(ctx, object.map_id, object.x, object.y, object.z)
+            .unwrap_or(0)
     } else {
         0
     };
@@ -1334,6 +1335,13 @@ fn deliver_speech(
     }: Speaker<'_>,
 ) {
     let build = |text| {
+        if event.chat_type == broadcast_chat::CREATURE_BOSS_WHISPER {
+            return codec::build_boss_whisper(
+                name.clone().unwrap_or_default(),
+                event.target_guid,
+                text,
+            );
+        }
         packet(ServerOpcodeMessage::SMSG_MESSAGECHAT(Box::new(
             codec::build_chat_message_to(
                 speaker_guid,
@@ -1358,7 +1366,7 @@ fn deliver_speech(
         let packet = translated.as_ref().unwrap_or(&message);
         super::send_raw_to_character(ctx, guid, packet.opcode, packet.body.clone());
     };
-    if event.chat_type == broadcast_chat::CREATURE_WHISPER {
+    if broadcast_chat::is_whisper(event.chat_type) {
         if ctx
             .db
             .game_world_entity()
@@ -1658,8 +1666,8 @@ pub(crate) fn creature_sound(ctx: &ReducerContext, source_guid: u64, sound_id: u
     };
     let zone = if matches!(source.map_id, 0 | 1) {
         let at = crate::world::position(ctx, &source);
-        let Some(zone) =
-            crate::terrain::zone_id_at(ctx, source.map_id, at.x, at.y).filter(|zone| *zone != 0)
+        let Some(zone) = crate::terrain::zone_id_at_height(ctx, source.map_id, at.x, at.y, at.z)
+            .filter(|zone| *zone != 0)
         else {
             return;
         };

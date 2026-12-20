@@ -87,7 +87,7 @@ pub(crate) fn explore_here(ctx: &ReducerContext, guid: u64) -> Result<(), String
     }
     let at = crate::world::position(ctx, &entity);
     let map_id = entity.map_id;
-    if let Some(area) = crate::terrain::area_at(ctx, map_id, at.x, at.y) {
+    if let Some(area) = crate::terrain::area_at_height(ctx, map_id, at.x, at.y, at.z) {
         check_area_exploration(ctx, &mut entity, &area);
         entity.update(ctx);
     }
