@@ -965,7 +965,7 @@ pub(crate) fn apply_player_login(
             crate::transport::save_elevator(ctx, stale);
         }
         persist_entity(ctx, stale, false);
-        crate::WorldEntity::delete(ctx, character_guid);
+        crate::WorldEntity::remove_from_world(ctx, character_guid);
         character = chars.guid().find(character_guid).unwrap_or(character);
     }
 
@@ -1014,6 +1014,12 @@ pub(crate) fn apply_player_login(
         crate::instance::load_raid(ctx, entered_map, entered_run)?;
     }
     entity.insert(ctx);
+    if replaced
+        .as_ref()
+        .is_some_and(|old| !crate::helpers::in_same_partition(old, entered_map, entered_run))
+    {
+        crate::PendingCast::target_left(ctx, character_guid);
+    }
     // vmangos `DungeonMap::Add` binds at login too, and on the Shard a Transfer brought it to.
     if entered_run != 0 {
         crate::raid_lockout::lock_on_entry(ctx, character_guid, entered_map, entered_run);

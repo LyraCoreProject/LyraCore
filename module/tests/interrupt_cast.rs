@@ -1366,6 +1366,32 @@ fn pacify_and_silence_restrict_distinct_creature_spells_until_the_last_holder_en
         "debug_begin_cast",
         &[&wolf.to_string(), &BITE.to_string(), "1"],
     );
+
+    // A same-partition login rebuild replaces the row without losing the
+    // explicit target. An actual logout interrupts before the deadline.
+    shard.assert_sql(&format!(
+        "UPDATE game_spell SET first_unit_target = 6 WHERE spell_id = {SLOW_CAST}"
+    ));
+    shard.assert_call(
+        "debug_begin_cast",
+        &[&wolf.to_string(), &SLOW_CAST.to_string(), "1"],
+    );
+    let attempt = || {
+        shard.query_rows(&format!(
+            "SELECT scheduled_id FROM game_pending_cast WHERE caster_guid = {wolf}"
+        ))
+    };
+    let before = attempt();
+    assert_eq!(before.len(), 1);
+    let key = serde_json::to_string(&vec![7u8; 40]).unwrap();
+    shard.assert_call(
+        "establish_session",
+        &["1", &key, r#"{"__identity__":"0x1"}"#],
+    );
+    shard.assert_call("gw_player_login", &["1", &actor("1")]);
+    assert_eq!(attempt(), before);
+    shard.assert_call("debug_logout_character", &["1"]);
+    assert!(!casting());
 }
 
 #[test]

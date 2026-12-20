@@ -1991,7 +1991,8 @@ pub struct GroundAreaSchedule {
 #[table(
     accessor = game_pending_cast,
     scheduled(fire_pending_cast),
-    index(accessor = by_caster, btree(columns = [caster_guid]))
+    index(accessor = by_caster, btree(columns = [caster_guid])),
+    index(accessor = by_target, btree(columns = [target_guid]))
 )]
 pub struct PendingCast {
     #[primary_key]

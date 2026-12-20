@@ -12,6 +12,7 @@ use crate::{game_aura, game_world_entity, Aura, WorldEntity};
 // Nested passes share the outermost maps; a trap replaces the instance, so no map outlives a call.
 pub(crate) struct Pass {
     pub(crate) new_chases: Vec<(u64, u64)>,
+    pub(crate) departed_cast_attempts: Vec<u64>,
     pub(crate) combat_entries: Vec<u64>,
     pub(crate) following_pets: Vec<u64>,
     pub(crate) object_casts: Option<Vec<crate::gameobject::casting::GameObjectCast>>,
@@ -62,6 +63,7 @@ pub(crate) fn run<T>(ctx: &ReducerContext, body: impl FnOnce() -> T) -> T {
             _ => {
                 *pass = Some(Pass {
                     new_chases: Vec::new(),
+                    departed_cast_attempts: Vec::new(),
                     combat_entries: Default::default(),
                     following_pets: Vec::new(),
                     object_casts: Some(Vec::new()),
@@ -106,6 +108,7 @@ pub(crate) fn run<T>(ctx: &ReducerContext, body: impl FnOnce() -> T) -> T {
     let pending = with_open(|pass| {
         (pass.depth == 1).then(|| {
             (
+                std::mem::take(&mut pass.departed_cast_attempts),
                 std::mem::take(&mut pass.combat_entries),
                 std::mem::take(&mut pass.following_pets),
                 std::mem::take(&mut pass.depleted_chests),
@@ -117,9 +120,17 @@ pub(crate) fn run<T>(ctx: &ReducerContext, body: impl FnOnce() -> T) -> T {
     })
     .flatten();
     drop(exit);
-    if let Some((combat_entries, pets, depleted_chests, activations, health, object_owner_fields)) =
-        pending
+    if let Some((
+        departures,
+        combat_entries,
+        pets,
+        depleted_chests,
+        activations,
+        health,
+        object_owner_fields,
+    )) = pending
     {
+        crate::PendingCast::check_departures(ctx, departures);
         for guid in combat_entries {
             crate::native::visibility::send_combat_entry(ctx, guid);
         }

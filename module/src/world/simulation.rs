@@ -5,6 +5,15 @@ use super::{game_world_entity, WorldEntity};
 impl WorldEntity {
     pub(crate) fn delete(ctx: &ReducerContext, guid: impl std::borrow::Borrow<u64>) -> bool {
         let guid = *guid.borrow();
+        let removed = Self::remove_from_world(ctx, guid);
+        if removed {
+            crate::PendingCast::target_left(ctx, guid);
+        }
+        removed
+    }
+
+    /// A character rebuild checks for a partition change after reinsertion.
+    pub(crate) fn remove_from_world(ctx: &ReducerContext, guid: u64) -> bool {
         // Before the row goes, so an interrupted ritual cast is addressed at its caster.
         crate::summoning_ritual::character_left(ctx, guid);
         crate::gameobject::script::remove_owned(ctx, guid);
@@ -180,9 +189,10 @@ impl WorldEntity {
             if show {
                 crate::native::visibility::entity_changed(ctx, &old, &entity);
             }
-            // Removing equipment can rewrite vitals. Commit the move first and return the
-            // refreshed body so callers cannot overwrite the effects of losing a worn item.
-            if entity.is_player()
+            // Interruption hooks and equipment removal can both rewrite vitals.
+            let departed =
+                !crate::helpers::in_same_partition(&old, entity.map_id, entity.instance_id);
+            let removed_items = entity.is_player()
                 && check_location_limits(&old, &entity)
                 && crate::items::destroy_zone_limited_items(
                     ctx,
@@ -190,8 +200,11 @@ impl WorldEntity {
                     entity.map_id,
                     entity.zone_id,
                     false,
-                )
-            {
+                );
+            if departed {
+                crate::PendingCast::target_left(ctx, entity.guid);
+            }
+            if departed || removed_items {
                 return ctx
                     .db
                     .game_world_entity()
