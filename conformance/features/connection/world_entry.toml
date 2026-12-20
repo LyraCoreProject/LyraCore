@@ -10,6 +10,7 @@ scenarios = ["world_entry"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/src/native/admission.rs", function = "only_the_first_admission_response_includes_billing", rung = "unit" },
     { path = "module/tests/character_migration.rs", function = "a_migrated_character_arrives_with_its_source_state", rung = "durable_module" },
     { path = "crates/lyracore-protocol/src/codec/entity/tests.rs", function = "character_creates_include_all_class_power_maximums", rung = "unit" },
     { path = "module/tests/rest_world_port.rs", function = "first_login_credits_time_since_creation", rung = "durable_module" },

@@ -11,6 +11,7 @@ required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["gameobject_world"]
 prerequisites = []
 tests = [
+    { path = "importer/src/eventai_vmangos_scripts.rs", function = "named_fishing_holes_cannot_respawn_even_in_pools", rung = "unit" },
     { path = "module/tests/creature_reaction.rs", function = "an_active_object_keeps_passive_combat_until_its_grid_can_deactivate", rung = "durable_module" },
     { path = "importer/src/go_model.rs", function = "dynamic_m2_preserves_local_xyz_and_uses_vmo_winding", rung = "unit" },
     { path = "module/src/go_collider.rs", function = "an_off_centre_face_survives_scaled_yaw_and_the_origin_bound", rung = "unit" },

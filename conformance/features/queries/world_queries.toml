@@ -10,6 +10,7 @@ scenarios = ["world_queries"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/src/native/query/discovery.rs", function = "discovery_is_restricted_until_an_operator_opts_out", rung = "unit" },
     { path = "module/tests/conformance/tier1.rs", function = "world_queries_matches_its_golden_trace", rung = "durable_module" },
     { path = "module/src/native/query/discovery.rs", function = "ordinary_item_queries_hide_only_undiscovered_non_stationery_when_restricted", rung = "unit" },
     { path = "module/src/native/locale.rs", function = "logon_locale_selects_the_matching_template_column_or_preserves_base_text", rung = "unit" },

@@ -45,6 +45,10 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "crates/lyracore-protocol/src/codec/movement.rs", function = "linear_packet_holds_eighty_offsets_and_one_absolute_destination", rung = "codec" },
+    { path = "module/src/native/creature.rs", function = "late_viewer_receives_the_full_route_beyond_the_live_packet_limit", rung = "unit" },
+    { path = "module/src/creatures/tick/mod.rs", function = "noncompressible_paths_retain_the_tail_after_the_packet_boundary", rung = "unit" },
+    { path = "crates/lyracore-shared/src/constants.rs", function = "a_state_emote_is_one_emotes_dbc_marks_as_held", rung = "unit" },
     { path = "module/src/creatures/cycle/harness/eventai_profile.rs", function = "a_summon_removed_on_spawn_neither_notifies_its_owner_nor_starts_its_relay", rung = "unit" },
     { path = "module/src/creatures/ignatz.rs", function = "only_the_attack_that_resumes_against_the_escort_gets_an_answer", rung = "unit" },
     { path = "module/tests/quest_gossip_scripts.rs", function = "a_long_script_move_inherits_walk_and_reaches_the_destination", rung = "durable_module" },

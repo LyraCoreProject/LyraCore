@@ -10,6 +10,7 @@ scenarios = ["skill_enchant_bracer"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/src/skill.rs", function = "only_the_base_rogue_spells_grant_their_special_skills", rung = "unit" },
     { path = "crates/lyracore-protocol/src/codec/entity/tests.rs", function = "learned_step_changes_the_skill_index_even_when_the_cap_is_unchanged", rung = "codec" },
     { path = "module/tests/conformance/skills.rs", function = "orc_creation_saves_the_starter_spell_lines_before_first_login", rung = "durable_module" },
     { path = "module/tests/conformance/skills.rs", function = "login_packs_saved_skills_and_reuses_only_the_vacant_descriptor_until_relogin", rung = "durable_module" },

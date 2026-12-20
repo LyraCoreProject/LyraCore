@@ -706,3 +706,8 @@ rung = "unit"
 path = "module/tests/guardians.rs"
 function = "guardians_attack_players_survive_owner_death_and_expire_in_combat"
 rung = "durable_module"
+
+[[tests]]
+path = "module/src/creatures/cycle/ctx.rs"
+function = "movement_age_uses_receipt_time_and_only_charge_caps_the_delay"
+rung = "unit"

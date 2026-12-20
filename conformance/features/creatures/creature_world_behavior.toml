@@ -4237,3 +4237,8 @@ rung = "durable_module"
 path = "module/tests/paladin_judgements.rs"
 function = "a_wounded_humanoid_under_judgement_of_justice_fights_on_until_the_judgement_ends"
 rung = "durable_module"
+
+[[tests]]
+path = "module/src/gameobject.rs"
+function = "only_resident_active_placements_in_this_tick_scope_wake_creatures"
+rung = "unit"

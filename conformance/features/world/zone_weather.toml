@@ -33,3 +33,8 @@ rung = "unit"
 path = "module/src/weather.rs"
 function = "weather_partitions_the_same_zone_by_map_and_full_instance_id"
 rung = "unit"
+
+[[tests]]
+path = "module/src/weather.rs"
+function = "pinned_climates_exclude_westfall_and_preserve_elwynns_seasons"
+rung = "unit"

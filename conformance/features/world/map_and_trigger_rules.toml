@@ -436,3 +436,8 @@ rung = "unit"
 path = "module/src/instance.rs"
 function = "a_reset_naxxramas_save_has_a_fixed_exit_without_a_portal"
 rung = "unit"
+
+[[tests]]
+path = "module/src/vmap.rs"
+function = "snap_looks_deep_before_retrying_above_a_cave"
+rung = "unit"

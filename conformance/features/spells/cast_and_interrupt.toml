@@ -2595,3 +2595,13 @@ rung = "durable_module"
 path = "module/tests/combat_log.rs"
 function = "life_tap_logs_the_triggered_energize_before_sending_health_at_full_mana"
 rung = "durable_module"
+
+[[tests]]
+path = "module/src/spell/cast/resolve.rs"
+function = "only_flagged_nonempty_immune_selections_fail"
+rung = "unit"
+
+[[tests]]
+path = "module/src/items/lockpicking.rs"
+function = "open_lock_rejects_only_exhausted_play_time"
+rung = "unit"

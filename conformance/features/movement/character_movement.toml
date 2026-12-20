@@ -137,3 +137,8 @@ path = "native-host/src/motion.rs"
 function = "a_void_crossing_always_reaches_the_module"
 rung = "unit"
 
+
+[[tests]]
+path = "module/src/creatures/cycle/ctx.rs"
+function = "movement_age_uses_receipt_time_and_only_charge_caps_the_delay"
+rung = "unit"
