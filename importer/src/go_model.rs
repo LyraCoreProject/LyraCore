@@ -9,7 +9,7 @@ use wow_dbc::Indexable;
 use crate::dump::{got, parse_table};
 use crate::load::{Row, TableLoad};
 use crate::nav::Tri;
-use crate::world_import::{GO_BUTTON, GO_CHEST, GO_DOOR};
+use crate::world_import::{GO_BUTTON, GO_CHEST, GO_DOOR, GO_GOOBER};
 
 // Shuffle Y-up placement coordinates to Z-up world axes before rotation and scale.
 fn shuffle(v: [f32; 3]) -> [f32; 3] {
@@ -83,7 +83,7 @@ fn collision_templates(
             let Ok(stored_type) = u8::try_from(raw_type) else {
                 return Ok(None);
             };
-            if !matches!(stored_type, GO_DOOR | GO_BUTTON | GO_CHEST) {
+            if !matches!(stored_type, GO_DOOR | GO_BUTTON | GO_CHEST | GO_GOOBER) {
                 return Ok(None);
             }
             Ok(Some(CollisionTemplate {
@@ -96,14 +96,14 @@ fn collision_templates(
         .collect::<anyhow::Result<_>>()
 }
 
-/// The `game_go_model` row of each door, button and chest template whose model resolves.
+/// The `game_go_model` row of each door, button, chest and goober template whose model resolves.
 pub(crate) fn model_rows(
     data_dir: &Path,
     dump: &(impl crate::dump::TableRows + ?Sized),
 ) -> Result<Vec<Row>> {
     let templates = collision_templates(dump)?;
     if templates.is_empty() {
-        eprintln!("go-models: no DOOR/BUTTON/CHEST gameobject_template rows in this dump");
+        eprintln!("go-models: no DOOR/BUTTON/CHEST/GOOBER gameobject_template rows in this dump");
         return Ok(Vec::new());
     }
 
@@ -159,7 +159,7 @@ pub(crate) fn model_rows(
     }
 
     eprintln!(
-        "go-models: {}/{} DOOR/BUTTON/CHEST template(s) resolved ({skipped_missing_display} missing \
+        "go-models: {}/{} DOOR/BUTTON/CHEST/GOOBER template(s) resolved ({skipped_missing_display} missing \
          display, {skipped_wmo} WMO skipped, {skipped_empty} empty mesh)",
         rows.len(),
         templates.len()
@@ -264,7 +264,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn chest_models_join_doors_and_buttons_but_fishing_holes_do_not() {
+    fn chest_and_goober_models_join_doors_and_buttons_but_fishing_holes_do_not() {
         use crate::world_source::{sqlite_fixture, FixtureTable};
         use rusqlite::types::Value::Integer as N;
         let row = |kind| {
@@ -286,7 +286,7 @@ pub(crate) mod tests {
                 ("size", "REAL"),
             ],
             key: &["entry", "patch"],
-            rows: &[&row(0), &row(1), &row(3), &row(25)],
+            rows: &[&row(0), &row(1), &row(3), &row(10), &row(25)],
         }])
         .unwrap();
         let entries: Vec<_> = collision_templates(&source)
@@ -294,7 +294,7 @@ pub(crate) mod tests {
             .into_iter()
             .map(|t| t.entry)
             .collect();
-        assert_eq!(entries, [100, 101, 103]);
+        assert_eq!(entries, [100, 101, 103, 110]);
     }
 
     #[test]

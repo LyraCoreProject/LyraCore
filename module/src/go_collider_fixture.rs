@@ -22,7 +22,7 @@ fn set_rays_enabled(ctx: &ReducerContext, enabled: bool) {
     crate::config::save_server_config(ctx, config);
 }
 
-fn spawn_door(ctx: &ReducerContext, entry: u32, type_id: u8) {
+fn spawn_object(ctx: &ReducerContext, entry: u32, type_id: u8, data1: u32) {
     crate::gameobject::spawn_standalone(
         ctx,
         crate::gameobject::GameObjectTemplate {
@@ -31,7 +31,7 @@ fn spawn_door(ctx: &ReducerContext, entry: u32, type_id: u8) {
             display_id: 0,
             name: format!("Debug GO {entry}"),
             data0: 0,
-            data1: 0,
+            data1,
             gather_skill_line: 0,
             respawn_secs: 0,
             gather_gray: 0,
@@ -362,7 +362,7 @@ pub fn debug_assert_go_collision(ctx: &ReducerContext) -> Result<(), String> {
     )?;
     set_rays_enabled(ctx, true);
     load_model(ctx, LoadMode::Clear, ENTRY, 1.0)?;
-    spawn_door(ctx, ENTRY, 0);
+    spawn_object(ctx, ENTRY, 0, 0);
     rays(ctx, 0, Some(1.0))?;
     crate::go_collider::rebuild_go_colliders(ctx)?;
     crate::go_collider::rebuild_go_colliders(ctx)?;
@@ -529,19 +529,39 @@ pub fn debug_assert_go_collision(ctx: &ReducerContext) -> Result<(), String> {
         "rebuild retained orphan",
     )?;
 
-    for (entry, type_id, expected) in [
-        (ENTRY + 1, 1, true),
-        (ENTRY + 2, 3, true),
-        (ENTRY + 3, 5, false),
+    use lyracore_shared::constants::{go_activation, go_type};
+    for (entry, type_id, settings, expected) in [
+        (ENTRY + 1, go_type::BUTTON, 0, true),
+        (ENTRY + 2, go_type::CHEST, 0, true),
+        (ENTRY + 3, 5, 0, false),
+        (ENTRY + 4, go_type::GOOBER, 0, true),
+        (ENTRY + 5, go_type::GOOBER, go_activation::CUSTOM_ANIM, true),
     ] {
-        spawn_door(ctx, entry, type_id);
+        spawn_object(ctx, entry, type_id, settings);
         load_model(ctx, LoadMode::Insert, entry, 1.0)?;
         let guid = crate::gameobject::gameobject_guid(u64::from(entry));
         require(
             ctx.db.game_go_collider().go_guid().find(guid).is_some() == expected,
             "template type gate failed",
         )?;
-        if type_id == lyracore_shared::constants::go_type::CHEST {
+        if type_id == go_type::GOOBER {
+            let mut object = ctx
+                .db
+                .game_gameobject()
+                .guid()
+                .find(guid)
+                .ok_or("missing goober")?;
+            rays(ctx, 0, Some(1.0))?;
+            object.state = 1;
+            object.respawn_at_micros = crate::time::now_micros(ctx) + 5_000_000;
+            object.update(ctx);
+            rays(
+                ctx,
+                0,
+                (settings == go_activation::CUSTOM_ANIM).then_some(1.0),
+            )?;
+        }
+        if type_id == go_type::CHEST {
             // The closed pose after a partial release still has activated loot.
             for (state, deadline, expected_hit) in [
                 (0, 0, Some(1.0)),
