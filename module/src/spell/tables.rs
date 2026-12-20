@@ -323,14 +323,20 @@ impl Spell {
         self.prevention_type == PREVENTION_TYPE_SILENCE
     }
 
+    // SpellEffects.cpp:3582. A channel with a cast time still occupies the
+    // generic slot while preparing, so use its cast flags until launch.
+    pub(crate) fn interruptible_preparation(&self) -> bool {
+        self.silenceable() && self.interrupt_flags & INTERRUPT_FLAG_DAMAGE_PUSHBACK != 0
+    }
+
     /// vmangos `Spell::EffectInterruptCast`: whether an interrupt effect stops this cast or channel.
     pub(crate) fn yields_to_interrupt_effect(&self) -> bool {
-        let flag = if self.channelled() {
-            self.channel_interrupt_flags & CHANNEL_INTERRUPT_ACTION_CANCELS
+        if self.channelled() {
+            self.silenceable()
+                && self.channel_interrupt_flags & CHANNEL_INTERRUPT_ACTION_CANCELS != 0
         } else {
-            self.interrupt_flags & INTERRUPT_FLAG_DAMAGE_PUSHBACK
-        };
-        self.silenceable() && flag != 0
+            self.interruptible_preparation()
+        }
     }
 
     /// vmangos `SpellEntry::IsNonCombatSpell`.
