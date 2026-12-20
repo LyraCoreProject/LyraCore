@@ -733,7 +733,7 @@ fn change_speed(ctx: &ReducerContext, pet: &WorldEntity, following: bool) {
     crate::native::pet::speed_changed(ctx, pet.guid, run, walk_speed(following), swim);
 }
 
-pub(super) fn walk_speed(following: bool) -> f32 {
+pub(crate) fn walk_speed(following: bool) -> f32 {
     if following {
         constants::speeds::WALK
     } else {

@@ -152,6 +152,9 @@ pub struct CreatureTemplate {
     /// Creature::InitEntry uses this when no database spawn overrides it.
     #[default(0u8)]
     pub movement_type: u8,
+    /// Zero inherits the native model's rate (Creature::GetBaseWalkSpeedRate).
+    #[default(0.0f32)]
+    pub walk_speed_rate: f32,
 }
 
 impl CreatureTemplate {

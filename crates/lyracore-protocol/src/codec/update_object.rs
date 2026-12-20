@@ -52,7 +52,7 @@ pub(crate) enum CreateMovement {
         is_self: bool,
         melee_victim: Option<u64>,
         movement_info: Vec<u8>,
-        running_speed: f32,
+        ground_speeds: [f32; 2],
         spline: Option<SplineBlock>,
     },
     /// A placed object; a Transport adds its path progress.
@@ -72,7 +72,7 @@ impl CreateMovement {
         timestamp: u32,
         position: Vector3d,
         orientation: f32,
-        running_speed: f32,
+        ground_speeds: [f32; 2],
         spline: Option<SplineBlock>,
     ) -> Self {
         let mut movement_info = Vec::with_capacity(28);
@@ -91,7 +91,7 @@ impl CreateMovement {
             is_self,
             melee_victim: None,
             movement_info,
-            running_speed,
+            ground_speeds,
             spline,
         }
     }
@@ -102,7 +102,7 @@ impl CreateMovement {
                 is_self,
                 melee_victim,
                 movement_info,
-                running_speed,
+                ground_speeds,
                 spline,
             } => {
                 // vmangos also flags a unit HAS_POSITION; the client reads LIVING first.
@@ -121,8 +121,8 @@ impl CreateMovement {
                 );
                 out.extend_from_slice(movement_info);
                 for speed in [
-                    speeds::WALK,
-                    *running_speed,
+                    ground_speeds[0],
+                    ground_speeds[1],
                     speeds::RUN_BACK,
                     speeds::SWIM,
                     speeds::SWIM_BACK,

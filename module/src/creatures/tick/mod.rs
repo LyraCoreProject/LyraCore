@@ -82,6 +82,9 @@ pub struct CreatureSpline {
     /// Hostile Charge may start melee only if this leg reaches its destination.
     #[default(0u64)]
     pub charge_victim: u64,
+    /// Walk speed at launch, before any mid-leg display or formation changes.
+    #[default(2.5f32)]
+    pub walk_speed: f32,
 }
 
 impl CreatureSpline {

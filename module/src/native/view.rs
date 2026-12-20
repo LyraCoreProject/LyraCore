@@ -163,6 +163,22 @@ pub(super) fn entity(ctx: &ReducerContext, e: &WorldEntity) -> codec::EntityView
     use crate::game_creature_spline;
     let now = crate::time::now_micros(ctx);
     let leg = ctx.db.game_creature_spline().guid().find(e.guid);
+    let (walk_speed, run_speed) = if e.is_player() {
+        (
+            None,
+            super::movement_orders::confirmed(ctx, e.guid, codec::ObservedSpeed::Run)
+                .unwrap_or_else(|| {
+                    lyracore_shared::constants::speeds::RUN
+                        * (e.run_speed_mult_bp as f32 / 10_000.0)
+                }),
+        )
+    } else {
+        let (walk, base_run) = crate::modifiers::creature_speeds(ctx, e);
+        (
+            Some(walk),
+            crate::modifiers::effective_move_speed(ctx, e.guid, base_run),
+        )
+    };
     let at = super::creature::create_pose(e, leg.as_ref(), now);
     let mut movement_flags = e.movement_flags;
     let spline = leg
@@ -200,19 +216,8 @@ pub(super) fn entity(ctx: &ReducerContext, e: &WorldEntity) -> codec::EntityView
         orientation: at.orientation,
         last_move_ms: e.last_move_ms,
         movement_flags,
-        run_speed: if e.is_player() {
-            super::movement_orders::confirmed(ctx, e.guid, codec::ObservedSpeed::Run)
-                .unwrap_or_else(|| {
-                    lyracore_shared::constants::speeds::RUN
-                        * (e.run_speed_mult_bp as f32 / 10_000.0)
-                })
-        } else {
-            crate::modifiers::effective_move_speed(
-                ctx,
-                e.guid,
-                crate::modifiers::creature_run_speed(ctx, e),
-            )
-        },
+        walk_speed,
+        run_speed,
         type_mask: e.type_mask,
         entry: e.entry,
         scale_x: e.scale_x * fields.scale,

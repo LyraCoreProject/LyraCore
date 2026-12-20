@@ -40,6 +40,7 @@ fn fields(shard: &Standalone) -> Value {
                     "civilian",
                     "racial_leader",
                     "run_speed_rate",
+                    "walk_speed_rate",
                     "totem_spell_id",
                     "aggro_shortfall",
                     "visibility_mod",

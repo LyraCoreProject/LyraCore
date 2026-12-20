@@ -453,7 +453,7 @@ complete JSON payloads. Use a faction template, items and spells present in the 
 `CreatureFields` contains every `game_creature_template` column except `entry`,
 `mechanic_immune_mask`, `call_for_help_range`, `school_immune_mask`, `mana`, `max_level_mana`,
 `unit_class`, `civilian`, `racial_leader`, `mount_display_id`, `aura_1` to `aura_4`,
-`damage_school`, `immunity_flags`, `spawn_spell_id`, `traits`, `run_speed_rate`, `totem_spell_id`, `xp_multiplier`, `aggro_shortfall`,
+`damage_school`, `immunity_flags`, `spawn_spell_id`, `traits`, `run_speed_rate`, `walk_speed_rate`, `totem_spell_id`, `xp_multiplier`, `aggro_shortfall`,
 `visibility_mod`, `combat_ping`, `force_raid_combat`, `calls_guards`, `training_dummy`, `creator_loot`,
 `no_owner_threat`, `inhabit_type`, `extra_flags` and `leash_range`.
 A new template has no separate combat leash. Updates preserve the imported range.

@@ -236,6 +236,8 @@ pub struct DisplayCombatReach {
     // Older display rows supplied only model extents.
     #[default(-1.0f32)]
     pub run_speed_rate: f32,
+    #[default(1.0f32)]
+    pub walk_speed_rate: f32,
 }
 
 crate::outside_table_catalog!(

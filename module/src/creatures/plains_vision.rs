@@ -3,7 +3,7 @@ use super::{leg::ScriptedMove, tick::game_creature_spline};
 use crate::game_world_entity;
 use spacetimedb::{reducer, table, ReducerContext, ScheduleAt, Table, TimeDuration};
 
-pub(super) const ENTRY: u32 = 2983;
+pub(crate) const ENTRY: u32 = 2983;
 
 // script_waypoint 2983, indexed by pointid, with the wait after arrival.
 const PATH: [((f32, f32, f32), u32); 19] = [

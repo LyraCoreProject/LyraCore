@@ -215,6 +215,7 @@ struct ModelAttributes {
     bounding_radius: f32,
     combat_reach: f32,
     speed_run: f32,
+    speed_walk: f32,
 }
 
 fn model_attributes(dump: &impl TableRows) -> Result<BTreeMap<u32, ModelAttributes>> {
@@ -227,6 +228,7 @@ fn model_attributes(dump: &impl TableRows) -> Result<BTreeMap<u32, ModelAttribut
             "bounding_radius",
             "combat_reach",
             "speed_run",
+            "speed_walk",
         ],
     )?;
     models
@@ -252,6 +254,7 @@ fn model_attributes(dump: &impl TableRows) -> Result<BTreeMap<u32, ModelAttribut
                     bounding_radius: radius,
                     combat_reach: reach,
                     speed_run: row.number("speed_run")?,
+                    speed_walk: row.number("speed_walk")?,
                 },
             ))
         })
@@ -288,6 +291,15 @@ fn display_reaches(
                     heights.get(display).copied().unwrap_or(2.0),
                 )
                 .with("run_speed_rate", model.speed_run)
+                // ObjectMgr.cpp:1876–1879 replaces invalid display rates.
+                .with(
+                    "walk_speed_rate",
+                    if model.speed_walk.is_finite() && model.speed_walk > 0.0 {
+                        model.speed_walk
+                    } else {
+                        1.0
+                    },
+                )
         })
         .collect()
 }
@@ -689,6 +701,7 @@ fn with_template_behavior(
         damage_school = 0;
     }
     let rate = row.number::<f32>("speed_run")?;
+    let walk = row.number::<f32>("speed_walk")?;
     let mut traits = template_traits(row)?;
     let inhabit = row.number::<u32>("inhabit_type")?;
     let inhabit = if (1..=7).contains(&inhabit) {
@@ -778,6 +791,14 @@ fn with_template_behavior(
                 rate
             } else {
                 1.14286f32
+            },
+        )
+        .with(
+            "walk_speed_rate",
+            if walk.is_finite() && walk >= 0.0 {
+                walk
+            } else {
+                1.0
             },
         )
         .with("totem_spell_id", row.number::<u32>("totem_spell_id")?))
@@ -2685,11 +2706,11 @@ pub(crate) mod tests {
             .map(|name| format!("{name} INTEGER DEFAULT 0"))
             .collect::<Vec<_>>()
             .join(",");
-        connection.execute_batch(&format!("CREATE TABLE creature_template ({columns}, speed_run REAL DEFAULT 1.14286, detection_range REAL DEFAULT 20, inhabit_type INTEGER DEFAULT 3, name TEXT DEFAULT '', subname TEXT DEFAULT '', script_name TEXT DEFAULT '', ai_name TEXT DEFAULT '', auras TEXT DEFAULT '', xp_multiplier REAL DEFAULT 1, leash_range REAL DEFAULT 0, PRIMARY KEY (entry,patch));
+        connection.execute_batch(&format!("CREATE TABLE creature_template ({columns}, speed_run REAL DEFAULT 1.14286, speed_walk REAL DEFAULT 1, detection_range REAL DEFAULT 20, inhabit_type INTEGER DEFAULT 3, name TEXT DEFAULT '', subname TEXT DEFAULT '', script_name TEXT DEFAULT '', ai_name TEXT DEFAULT '', auras TEXT DEFAULT '', xp_multiplier REAL DEFAULT 1, leash_range REAL DEFAULT 0, PRIMARY KEY (entry,patch));
             INSERT INTO creature_template (entry,patch,unit_class,level_min,level_max,health_multiplier,damage_multiplier,armor_multiplier,display_id1,faction,rank,base_attack_time) VALUES (5090042,10,1,10,10,1,1,1,100,35,3,2000);
             CREATE TABLE creature_ai_events (creature_id INTEGER,action1_script INTEGER,action2_script INTEGER,action3_script INTEGER);
             CREATE TABLE creature_ai_scripts (id INTEGER,command INTEGER,datalong INTEGER,datalong2 INTEGER);
-            CREATE TABLE creature_display_info_addon (display_id INTEGER, build INTEGER, gender INTEGER, display_id_other_gender INTEGER, bounding_radius REAL DEFAULT 0.389, combat_reach REAL DEFAULT 1.5, speed_run REAL DEFAULT 1.14286, PRIMARY KEY(display_id,build));
+            CREATE TABLE creature_display_info_addon (display_id INTEGER, build INTEGER, gender INTEGER, display_id_other_gender INTEGER, bounding_radius REAL DEFAULT 0.389, combat_reach REAL DEFAULT 1.5, speed_run REAL DEFAULT 1.14286, speed_walk REAL DEFAULT 1, PRIMARY KEY(display_id,build));
             CREATE TABLE creature_classlevelstats (class INTEGER, level INTEGER, health REAL, melee_damage REAL, armor REAL, mana INTEGER DEFAULT 0, intellect INTEGER DEFAULT 1, spirit INTEGER DEFAULT 1, agility INTEGER DEFAULT 1);
             INSERT INTO creature_classlevelstats (class,level,health,melee_damage,armor) VALUES (1,10,100,20,50);
             CREATE TABLE creature_equip_template (entry INTEGER, probability INTEGER DEFAULT 1, item1 INTEGER DEFAULT 0, item2 INTEGER DEFAULT 0, item3 INTEGER DEFAULT 0, patch_min INTEGER DEFAULT 0, patch_max INTEGER DEFAULT 10, PRIMARY KEY (entry,item1,item2,item3));
@@ -3278,7 +3299,7 @@ pub(crate) mod tests {
         source
             .fixture_connection()
             .execute(
-                "UPDATE creature_template SET auras = '11966 3616', mount_display_id = 2404, \
+                "UPDATE creature_template SET auras = '11966 3616', mount_display_id = 2404, speed_walk = 1.6, \
                  damage_school = 2, pet_spell_list_id = 5800, immunity_flags = 115, spawn_spell_id = 12980, totem_spell_id = 8188, \
                  flags_extra = 28694, static_flags1 = 33554439",
                 [],
@@ -3313,6 +3334,7 @@ pub(crate) mod tests {
         );
         assert_eq!(named("spawn_spell_id"), Value::Int(12_980));
         assert_eq!(named("totem_spell_id"), Value::Int(8188));
+        assert_eq!(named("walk_speed_rate"), Value::Float(f64::from(1.6f32)));
         assert_eq!(named("run_speed_rate"), Value::Float(f64::from(1.14286f32)));
         let traits = creature_traits::NO_KILL_XP
             | creature_traits::PASSIVE
@@ -4898,7 +4920,7 @@ pub(crate) mod tests {
         );
         assert_eq!(
             crate::load::loaded_text(&loads, "game_display_combat_reach"),
-            ["display_id=100,combat_reach=4.05,display_scale=1,bounding_radius=0.75,collision_height=2,run_speed_rate=1.14286"]
+            ["display_id=100,combat_reach=4.05,display_scale=1,bounding_radius=0.75,collision_height=2,run_speed_rate=1.14286,walk_speed_rate=1"]
         );
     }
 
@@ -4910,13 +4932,14 @@ pub(crate) mod tests {
             bounding_radius,
             combat_reach,
             speed_run: 1.25,
+            speed_walk: 0.875,
         };
         // vmangos tauren male display 59 and a model with no radius.
         let models = BTreeMap::from([(59, model(0.9747, 4.05)), (60, model(0.0, 3.75))]);
         let scales = HashMap::from([(59, 1.35)]);
         assert_eq!(
             crate::load::texts(&display_reaches(&models, &scales, &HashMap::from([(59, 2.4)]))),
-            ["display_id=59,combat_reach=4.05,display_scale=1.35,bounding_radius=0.9747,collision_height=2.4,run_speed_rate=1.25", "display_id=60,combat_reach=1.5,display_scale=1,bounding_radius=1.5,collision_height=2,run_speed_rate=1.25"]
+            ["display_id=59,combat_reach=4.05,display_scale=1.35,bounding_radius=0.9747,collision_height=2.4,run_speed_rate=1.25,walk_speed_rate=0.875", "display_id=60,combat_reach=1.5,display_scale=1,bounding_radius=1.5,collision_height=2,run_speed_rate=1.25,walk_speed_rate=0.875"]
         );
     }
 

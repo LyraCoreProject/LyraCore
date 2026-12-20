@@ -59,6 +59,7 @@ pub(crate) struct LegInFlight {
     pub mover_gone: bool,
     pub back_off_from: u64,
     pub charge_victim: u64,
+    pub walk_speed: f32,
     pub inform_point: Option<u32>,
     pub final_facing: Option<f32>,
     pub waypoints: Vec<(f32, f32, f32)>,
@@ -71,7 +72,7 @@ impl LegInFlight {
     }
 
     fn sample_path(&self, now: u64) -> (lyracore_shared::movement_path::Point, usize) {
-        use lyracore_shared::{constants::speeds::WALK, movement_path};
+        use lyracore_shared::movement_path;
         let start = (self.start.x, self.start.y, self.start.z);
         let fraction = spline_t(now, self.started_micros, self.dur_ms);
         if fraction >= 1.0 {
@@ -82,12 +83,14 @@ impl LegInFlight {
         }
         // MoveSpline::ComputePosition interpolates within the current integer
         // time interval. Only use walk deadlines when they reproduce the leg's
-        // duration. Scripted speeds and modified run speeds are not stored.
-        if !self.run && self.waypoints.len() > 1 {
+        // duration. A scripted travel time can override the normal walk speed.
+        if !self.run && self.walk_speed > 0. && self.waypoints.len() > 1 {
             let elapsed = (now.saturating_sub(self.started_micros) / 1000) as u32;
             let mut previous = 0;
             let mut active = None;
-            for (i, end) in chase_math::deadlines(self.start, &self.waypoints, WALK).enumerate() {
+            for (i, end) in
+                chase_math::deadlines(self.start, &self.waypoints, self.walk_speed).enumerate()
+            {
                 if previous <= elapsed && elapsed < end {
                     active = Some((i, (elapsed - previous) as f32 / (end - previous) as f32));
                 }
@@ -3147,6 +3150,7 @@ mod drawn_heading_tests {
             mover_gone: false,
             back_off_from: 0,
             charge_victim: 0,
+            walk_speed: lyracore_shared::constants::speeds::WALK,
             inform_point: None,
             final_facing: None,
             waypoints,
@@ -3172,6 +3176,31 @@ mod drawn_heading_tests {
         assert!(!landed);
         assert_eq!((at.x, at.y, at.z), (-4825.1396, 1484.0719, z));
         assert!((leg.drawn_heading(301_000).unwrap() - 1.757419).abs() < 0.000001);
+    }
+
+    #[test]
+    fn walk_deadlines_follow_the_rate_at_launch() {
+        let z = 480.62598;
+        let mut leg = path_leg(vec![(-4815.5273, 1481.4042, z), (-4815.9614, 1479.8164, z)]);
+        leg.start = Point {
+            x: -4815.,
+            y: 1483.3334,
+            z,
+        };
+        leg.walk_speed = 4.;
+        leg.dur_ms = 911;
+        let (at, _) = leg.rendered_at(302_000);
+        assert_eq!((at.x, at.y), (-4815.3184, 1482.1681));
+        leg.start = Point {
+            x: -4827.438,
+            y: 1486.2249,
+            z,
+        };
+        leg.waypoints = vec![(-4828.8945, 1484.8542, z), (-4830.4307, 1483.4088, z)];
+        leg.walk_speed = 2.5 * 0.666668;
+        leg.dur_ms = 2466;
+        let (at, _) = leg.rendered_at(1_003_000);
+        assert_eq!((at.x, at.y), (-4828.6543, 1485.0802));
     }
 
     #[test]
@@ -3313,6 +3342,7 @@ mod chase_leg_tests {
             instance_id: 0,
             back_off_from: 0,
             charge_victim: 0,
+            walk_speed: lyracore_shared::constants::speeds::WALK,
             inform_point: None,
             final_facing: None,
             mover_gone: false,

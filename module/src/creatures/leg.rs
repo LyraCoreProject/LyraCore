@@ -187,6 +187,16 @@ fn begin_over(
         ignore_ground: course.ignore_ground || super::alterac_troops::rider(mover),
         facing: course.final_facing.is_some(),
         facing_angle: course.final_facing.unwrap_or_default(),
+        walk_speed: if !course.run
+            && course
+                .path
+                .as_ref()
+                .is_some_and(|path| path.points.len() > 1)
+        {
+            crate::modifiers::creature_walk_speed(ctx, mover)
+        } else {
+            lyracore_shared::constants::speeds::WALK
+        },
         path: course.path,
         back_off_from: course.back_off_from,
         inform_point: course.inform_point,
@@ -244,6 +254,9 @@ pub(crate) fn stage_raw_path(
         navigation: crate::nav::inputs(ctx, mover.map_id),
     });
     row.run = run;
+    if !run {
+        row.walk_speed = crate::modifiers::creature_walk_speed(ctx, &mover);
+    }
     row.store(ctx, previous.is_some());
     crate::spell::charm::set_walk(&mut mover.movement_flags, !run);
     mover.leg_ends_ms = crate::time::now_ms_u32(ctx).wrapping_add(dur_ms - elapsed_ms);
@@ -259,7 +272,7 @@ pub(crate) fn start_path(
     points: Vec<(f32, f32, f32)>,
     run: bool,
 ) {
-    use lyracore_shared::{constants::speeds, movement_path};
+    use lyracore_shared::movement_path;
     if points.is_empty() {
         return;
     }
@@ -276,7 +289,7 @@ pub(crate) fn start_path(
     let speed = if run {
         crate::modifiers::creature_run_speed(ctx, &mover)
     } else {
-        speeds::WALK
+        crate::modifiers::creature_walk_speed(ctx, &mover)
     };
     let duration_ms = (length / speed * 1000.0).ceil().max(1.0) as u32;
     let course = path_course(ctx, mover.map_id, &points, duration_ms, run);
@@ -325,7 +338,6 @@ fn point_mover(
     (x, y): (f32, f32),
     run: bool,
 ) -> Result<Option<PointMover>, String> {
-    use lyracore_shared::constants::speeds;
     let Some(mut mover) = ctx.db.game_world_entity().guid().find(creature_guid) else {
         return Err(format!("no live entity {creature_guid}"));
     };
@@ -337,10 +349,8 @@ fn point_mover(
     }
     let base = if run {
         crate::modifiers::creature_run_speed(ctx, &mover)
-    } else if mover.entry == super::plains_vision::ENTRY {
-        speeds::WALK * 2.0 // creature_template.speed_walk
     } else {
-        speeds::WALK
+        crate::modifiers::creature_walk_speed(ctx, &mover)
     };
     let speed = if run {
         crate::modifiers::effective_move_speed(ctx, creature_guid, base)
@@ -886,6 +896,7 @@ impl Origin {
             ignore_ground: false,
             scripted_point: false,
             charge_victim: 0,
+            walk_speed: lyracore_shared::constants::speeds::WALK,
         }
     }
 }

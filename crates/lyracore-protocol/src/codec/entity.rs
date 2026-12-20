@@ -32,6 +32,7 @@ pub struct EntityView {
     pub orientation: f32,
     pub last_move_ms: u32,
     pub movement_flags: u32,
+    pub walk_speed: Option<f32>,
     pub run_speed: f32,
     pub type_mask: u32,
     pub entry: u32,
@@ -406,7 +407,12 @@ fn build_unit_create_object(
             z: entity.z,
         },
         entity.orientation,
-        entity.run_speed,
+        [
+            entity
+                .walk_speed
+                .unwrap_or(lyracore_shared::constants::speeds::WALK),
+            entity.run_speed,
+        ],
         spline,
     );
     let freshness = if is_self {
