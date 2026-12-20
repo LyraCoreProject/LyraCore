@@ -440,7 +440,45 @@ fn update_follow(ctx: &ReducerContext, guid: u64, instance_id: u64, commanded: b
 }
 
 impl<'a> CtxWorld<'a> {
-    fn pursuit(&self, scope: &TickScope, guid: u64, target: u64) -> Option<Pursuit> {
+    fn spread_pending(&self, c: &Pursuit) -> bool {
+        let spreads = self.ctx.db.game_creature_spread();
+        spreads.creature_guid().find(c.guid).is_some_and(|s| {
+            s.victim == c.victim && (s.attempts >= 3 || s.next_ms > crate::time::now_ms(self.ctx))
+        })
+    }
+
+    // Keep spread cleanup on each snapshot, including before a help
+    // call can recruit an idle attacker back onto its previous victim.
+    fn pursuit_attacks(&self, scope: &TickScope) -> Rc<[MeleeAttack]> {
+        if scope.runs_global_passes() {
+            let attacks = self.ctx.db.game_melee_attack();
+            let spreads = self.ctx.db.game_creature_spread();
+            for state in spreads.iter() {
+                if attacks
+                    .attacker_guid()
+                    .find(state.creature_guid)
+                    .is_none_or(|row| row.target_guid != state.victim)
+                    || self
+                        .ctx
+                        .db
+                        .game_creature_spline()
+                        .guid()
+                        .find(state.creature_guid)
+                        .is_some_and(|leg| leg.run)
+                {
+                    spreads.creature_guid().delete(state.creature_guid);
+                }
+            }
+        }
+        self.combat_rows.melee(self.ctx)
+    }
+
+    fn pursuit_pair(
+        &self,
+        scope: &TickScope,
+        guid: u64,
+        target: u64,
+    ) -> Option<(WorldEntity, Rc<WorldEntity>, Option<CreatureSpline>)> {
         let c = tick::movable_creature(self.ctx, guid, scope)?;
         if crate::instance::molten_core::core_hound::feigning(&c)
             || crate::creatures::smite::holds_attacks(self.ctx, &c)
@@ -465,7 +503,6 @@ impl<'a> CtxWorld<'a> {
         {
             return None;
         }
-        let now_micros = crate::time::now_micros(self.ctx);
         let leg = self.leg_of(&c);
         if distraction::active(self.ctx, c.guid)
             || leg.as_ref().is_some_and(|s| {
@@ -487,6 +524,12 @@ impl<'a> CtxWorld<'a> {
         {
             return None;
         }
+        Some((c, victim, leg))
+    }
+
+    fn pursuit(&self, scope: &TickScope, guid: u64, target: u64) -> Option<Pursuit> {
+        let (c, victim, leg) = self.pursuit_pair(scope, guid, target)?;
+        let now_micros = crate::time::now_micros(self.ctx);
         let victim_leg = self.leg_of(&victim);
         let at = crate::world::position_on_leg(&c, leg.as_ref(), now_micros);
         let victim_at = crate::world::position_on_leg(&victim, victim_leg.as_ref(), now_micros);
@@ -3783,11 +3826,21 @@ impl PursuitSink for CtxWorld<'_> {
     fn start_running(&mut self, guid: u64) {
         set_chase_mode(self.ctx, guid, true);
     }
+    fn spread_count(&self, c: &Pursuit) -> usize {
+        // Choosing a chase angle uses every attacker, even moving players.
+        // Only a stationary back-off needs the nearby peer positions.
+        if self.spread_pending(c) {
+            return 0;
+        }
+        self.ctx
+            .db
+            .game_melee_attack()
+            .by_target()
+            .filter(c.victim)
+            .count()
+    }
     fn spread_peers(&self, c: &Pursuit) -> (Vec<(u64, Point)>, usize) {
-        let spreads = self.ctx.db.game_creature_spread();
-        if spreads.creature_guid().find(c.guid).is_some_and(|s| {
-            s.victim == c.victim && (s.attempts >= 3 || s.next_ms > crate::time::now_ms(self.ctx))
-        }) {
+        if self.spread_pending(c) {
             return (Vec::new(), 0);
         }
         let mut count = 0;
@@ -3813,7 +3866,13 @@ impl PursuitSink for CtxWorld<'_> {
             {
                 continue;
             }
-            let at = self.point_of(&peer);
+            // Positive-duration splines were excluded above. Halt and
+            // facing rows use the stored pose, so no second seek is needed.
+            let at = Point {
+                x: peer.x,
+                y: peer.y,
+                z: peer.z,
+            };
             if super::dist_sq(c.at, at) < 0.25 {
                 peers.push((peer.guid, at));
             }
@@ -3845,29 +3904,30 @@ impl PursuitSink for CtxWorld<'_> {
             spreads.insert(state);
         }
     }
+    fn help_callers(&self, scope: &TickScope) -> Vec<(u64, u64, Point)> {
+        // Help can recruit new attackers. Snapshot only the callers and
+        // their positions here, then plan chases after recruitment.
+        let now = crate::time::now_micros(self.ctx);
+        self.pursuit_attacks(scope)
+            .iter()
+            .filter_map(|row| {
+                let (caller, _, leg) =
+                    self.pursuit_pair(scope, row.attacker_guid, row.target_guid)?;
+                let at = crate::world::position_on_leg(&caller, leg.as_ref(), now);
+                Some((
+                    caller.guid,
+                    row.target_guid,
+                    Point {
+                        x: at.x,
+                        y: at.y,
+                        z: at.z,
+                    },
+                ))
+            })
+            .collect()
+    }
     fn pursuits(&self, scope: &TickScope) -> Vec<Pursuit> {
-        if scope.runs_global_passes() {
-            let attacks = self.ctx.db.game_melee_attack();
-            let spreads = self.ctx.db.game_creature_spread();
-            for state in spreads.iter() {
-                if attacks
-                    .attacker_guid()
-                    .find(state.creature_guid)
-                    .is_none_or(|row| row.target_guid != state.victim)
-                    || self
-                        .ctx
-                        .db
-                        .game_creature_spline()
-                        .guid()
-                        .find(state.creature_guid)
-                        .is_some_and(|leg| leg.run)
-                {
-                    spreads.creature_guid().delete(state.creature_guid);
-                }
-            }
-        }
-        self.combat_rows
-            .melee(self.ctx)
+        self.pursuit_attacks(scope)
             .iter()
             .filter_map(|row| {
                 let mut pursuit = self.pursuit(scope, row.attacker_guid, row.target_guid)?;
