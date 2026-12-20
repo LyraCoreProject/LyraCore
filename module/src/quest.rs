@@ -1042,7 +1042,13 @@ pub(crate) fn delivery_changed(
         let slot = set_quest_log_entry(ctx, quest.character_guid, quest.quest_entry, true);
         crate::native::quest::delivery_update(ctx, quest, slot, 0, |mut current| {
             let explored = next < previous && QuestObjectives::read(ctx, &current).explored;
-            state.credit(index, previous, next, explored);
+            // Player::ItemAddedQuestCheck skips SendQuestUpdateAddItem
+            // for the source item, including its packed counter write.
+            if next > previous && source_item(ctx, current.quest_entry) == item.entry {
+                state.incomplete = false;
+            } else {
+                state.credit(index, previous, next, explored);
+            }
             state.save(ctx);
             current.counts[index] = next;
             ctx.db.game_character_quest().id().update(current)
@@ -1138,6 +1144,45 @@ impl QuestObjectives {
     }
 }
 
+// Player::MoneyChanged and ReputationChanged call IncompleteQuest only
+// when losing a requirement of a completed quest. Evaluate the other
+// requirements on the qualifying side of the crossing, before or after
+// the write. An explored but still incomplete quest keeps its log bit.
+pub(crate) fn quest_threshold_changed(
+    ctx: &ReducerContext,
+    quest: &CharacterQuest,
+    gained: bool,
+    qualifying_standing: Option<(u32, i32)>,
+) -> bool {
+    if gained && !timer_allows_completion(ctx, quest) {
+        return false;
+    }
+    if qualifying_standing.is_some() && !holds_required_money(ctx, quest) {
+        return false;
+    }
+    let objectives = QuestObjectives::read(ctx, quest);
+    if !objectives.satisfied(&quest.counts, |faction| {
+        if let Some((_, value)) = qualifying_standing.filter(|&(changed, _)| changed == faction) {
+            return value;
+        }
+        crate::reputation::reputation(ctx, quest.character_guid, faction).unwrap_or(0)
+    }) {
+        return false;
+    }
+
+    let mut delivery = QuestDelivery::read(ctx, quest);
+    if !gained && delivery.incomplete {
+        return false;
+    }
+    let hide = !gained && objectives.explored;
+    if delivery.incomplete || delivery.exploration_hidden != hide {
+        delivery.incomplete = false;
+        delivery.exploration_hidden = hide;
+        delivery.save(ctx);
+    }
+    true
+}
+
 pub(crate) fn quest_log_state(
     ctx: &ReducerContext,
     quest: &CharacterQuest,
@@ -1156,9 +1201,12 @@ pub(crate) fn quest_is_complete(ctx: &ReducerContext, cq: &CharacterQuest) -> bo
 }
 
 fn objectives_satisfied(ctx: &ReducerContext, cq: &CharacterQuest) -> bool {
-    (cq.deadline_micros <= 0
-        || cq.deadline_micros > crate::time::now(ctx).to_micros_since_unix_epoch())
-        && QuestObjectives::read(ctx, cq).requirements_met(ctx, cq)
+    timer_allows_completion(ctx, cq) && QuestObjectives::read(ctx, cq).requirements_met(ctx, cq)
+}
+
+fn timer_allows_completion(ctx: &ReducerContext, cq: &CharacterQuest) -> bool {
+    cq.deadline_micros <= 0
+        || cq.deadline_micros > crate::time::now(ctx).to_micros_since_unix_epoch()
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
