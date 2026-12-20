@@ -13,7 +13,11 @@ fn environmental(entry: u32, summoned: bool) -> bool {
 }
 
 fn in_range(delta: [f32; 3], radius: i32, padding: f32) -> bool {
-    radius > 0 && delta.iter().map(|d| d * d).sum::<f32>() < (radius as f32 + padding).powi(2)
+    within_radius(delta, radius as f32, padding)
+}
+
+fn within_radius(delta: [f32; 3], radius: f32, padding: f32) -> bool {
+    radius > 0.0 && delta.iter().map(|d| d * d).sum::<f32>() < (radius + padding).powi(2)
 }
 
 // GO_READY skips the entire cooldown second (time_t comparison >=).
@@ -80,13 +84,17 @@ pub(super) fn allowed(
 }
 
 fn owned_radius(entry: u32, radius: i32, charges: u32) -> Option<f32> {
-    if charges == 0 || radius <= 0 {
-        return None;
-    }
-    Some(match entry {
+    (charges != 0 && radius > 0).then(|| proximity_radius(entry, radius))
+}
+
+// GameObject::Update applies the radius overrides before choosing a
+// player-only search or a charged owner's hostile-unit search.
+fn proximity_radius(entry: u32, radius: i32) -> f32 {
+    match entry {
+        _ if radius <= 0 => 0.0,
         2561 | 164638 | 164639 | 164839 | 164872..=164877 | 164879 | 164880 => 2.5,
         _ => radius as f32,
-    })
+    }
 }
 
 fn ready(ctx: &ReducerContext, guid: u64, now_secs: u64) -> bool {
@@ -135,6 +143,17 @@ fn activate(
         crate::spell::cast::object::hatch(ctx, &object, target.guid);
     } else if casting::trap(ctx, target, &object, trap.spell_id) {
         return;
+    }
+    // Proximity activation sends the same display animation as direct
+    // use, after the cast and before charge exhaustion hides the trap.
+    if ctx
+        .db
+        .game_gameobject_template()
+        .entry()
+        .find(object.template_entry)
+        .is_some_and(|template| template.data1 & go_activation::CUSTOM_ANIM != 0)
+    {
+        crate::native::object::custom_anim(ctx, object.guid, 0);
     }
     let charges = data.data.get(4).copied().unwrap_or(0).max(0) as u32;
     if mine.is_some() || spend_use(ctx, object.guid, charges) {
@@ -307,8 +326,9 @@ fn search(
                 let Some(data) = ctx.db.game_gameobject_query().entry().find(entry) else {
                     continue;
                 };
+                let radius = proximity_radius(entry, data.data.get(2).copied().unwrap_or(0));
                 if trap.spell_id == 0
-                    || !in_range(delta, data.data.get(2).copied().unwrap_or(0), padding)
+                    || !within_radius(delta, radius, padding)
                     || !ready(ctx, object.guid, now_secs)
                 {
                     continue;
@@ -389,6 +409,8 @@ mod tests {
 
     #[test]
     fn environmental_traps_check_height_and_skip_zero_radius_links() {
+        assert_eq!(proximity_radius(2561, 3), 2.5);
+        assert_eq!(proximity_radius(2561, 0), 0.);
         assert!(in_range([0., 0., 2.5], 2, 0.75));
         assert!(!in_range([0., 0., 2.75], 2, 0.75));
         assert!(!in_range([0., 0., 0.], 0, 0.75));
