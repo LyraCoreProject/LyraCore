@@ -1001,11 +1001,16 @@ pub(super) fn receive(
             };
             // RemoveQuestAtSlot can destroy required items before clearing the
             // slot. Only the final log and inventory fields reach the owner.
-            let (result, mut batch) = collect_packets(guid, Action::Reward, || {
-                apply_abandon_quest(ctx, guid, quest)
-            });
-            result?;
-            batch.values(ctx).into_iter().collect()
+            let Some(attempt) = character_quest_row(ctx, guid, quest).filter(|row| !row.rewarded)
+            else {
+                return Ok(());
+            };
+            let (result, mut batch) =
+                collect_packets(guid, Action::Reward, || remove_quest_at_slot(ctx, attempt));
+            match result {
+                Ok(()) => batch.values(ctx).into_iter().collect(),
+                Err(reason) => vec![packet(equip_error(reason))?],
+            }
         }
         ClientOpcodeMessage::CMSG_PUSHQUESTTOPARTY(q) => {
             super::settled_actor(ctx, guid)?;
@@ -1054,8 +1059,8 @@ fn refresh_states(ctx: &ReducerContext, guid: u64, quests: &[u32]) {
     }
 }
 
-pub(crate) fn failed(ctx: &ReducerContext, quest: &CharacterQuest) {
-    let message = if quest.deadline_micros != 0 {
+pub(crate) fn failed(ctx: &ReducerContext, quest: &CharacterQuest, timed: bool) {
+    let message = if timed {
         ServerOpcodeMessage::SMSG_QUESTUPDATE_FAILEDTIMER(codec::build_questupdate_failedtimer(
             quest.quest_entry,
         ))

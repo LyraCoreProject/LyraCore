@@ -1941,6 +1941,42 @@ fn failing_a_repeatable_untimed_quest_destroys_its_quest_bonded_required_items()
     grant(&shard, guid, FIXTURE_REINS, 1, 23);
     grant_quest(&shard, guid, ABANDON_QUEST);
 
+    // RemoveQuestAtSlot cannot take a worn source bag while it holds an item.
+    // Neither abandonment nor the repeatable failure may orphan its contents.
+    let bag_entry = super::buy_in_slot::BANK_BAG;
+    let (bag, held) = super::buy_in_slot::grant_in_bank_bag(&shard, guid, FIXTURE_JERKY, 1);
+    shard.assert_sql(&format!(
+        "UPDATE game_item_instance SET slot = 19 WHERE guid = {bag}"
+    ));
+    shard.assert_sql(&format!(
+        "UPDATE game_item_instance SET slot = 120, bank_position = 0 WHERE guid = {held}"
+    ));
+    shard.assert_sql(&format!("UPDATE game_quest_template SET src_item = {bag_entry}, src_item_count = 1 WHERE entry = {ABANDON_QUEST}"));
+    connection.drain_packets();
+    let refused = request(&mut connection, CMSG_QUESTLOG_REMOVE_QUEST, vec![0]);
+    assert_eq!(opcodes(&refused), [SMSG_INVENTORY_CHANGE_FAILURE]);
+    connection
+        .call("debug_expire_quest", json!([guid, ABANDON_QUEST]))
+        .unwrap();
+    let blocked = delivered(&mut connection);
+    assert_eq!(
+        opcodes(&blocked),
+        [SMSG_QUESTUPDATE_FAILED, SMSG_INVENTORY_CHANGE_FAILURE]
+    );
+    assert_eq!(blocked[1], refused[0]);
+    assert_eq!(item_slots(&shard, guid, bag_entry), ["19"]);
+    assert_eq!(item_slots(&shard, guid, FIXTURE_JERKY), ["120"]);
+    assert_eq!(item_slots(&shard, guid, FIXTURE_REINS), ["23"]);
+    assert_eq!(
+        shard.query_rows(&format!(
+            "SELECT failed FROM game_character_quest WHERE quest_entry = {ABANDON_QUEST}"
+        ))[0]["failed"],
+        "false"
+    );
+    shard.assert_sql(&format!(
+        "UPDATE game_item_instance SET slot = 24 WHERE guid = {held}"
+    ));
+
     connection.drain_packets();
     connection
         .call("debug_expire_quest", json!([guid, ABANDON_QUEST]))
@@ -1959,6 +1995,8 @@ fn failing_a_repeatable_untimed_quest_destroys_its_quest_bonded_required_items()
         .iter()
         .all(|fields| fields.get(&PLAYER_QUEST_LOG_1_3) != Some(&1)));
 
+    assert!(item_slots(&shard, guid, bag_entry).is_empty());
+    assert_eq!(item_slots(&shard, guid, FIXTURE_JERKY), ["24"]);
     assert!(item_slots(&shard, guid, FIXTURE_REINS).is_empty());
     assert!(shard
         .query_rows(&format!(

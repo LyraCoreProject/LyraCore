@@ -3716,18 +3716,20 @@ pub(crate) fn debug_force_expire(
 /// Player::FailQuest sends a failure notice even for an untimed repeatable quest,
 /// which leaves the log without ever getting a failed slot.
 fn fail_quest(ctx: &ReducerContext, mut cq: CharacterQuest) {
-    let leaves_log = ctx
-        .db
-        .game_quest_template()
-        .entry()
-        .find(cq.quest_entry)
-        .is_some_and(|tmpl| tmpl.repeatable && tmpl.limit_time == 0);
-    crate::native::quest::failed(ctx, &cq);
-    if leaves_log && take_source_item(ctx, cq.character_guid, cq.quest_entry, true).is_ok() {
-        remove_from_log(ctx, cq);
+    let Some(template) = ctx.db.game_quest_template().entry().find(cq.quest_entry) else {
+        return;
+    };
+    let timed = template.limit_time != 0;
+    crate::native::quest::failed(ctx, &cq, timed);
+    if template.repeatable && !timed {
+        // FailQuest returns after RemoveQuestAtSlot, even if a worn item
+        // prevented removal. Do not mark the retained attempt failed.
+        let owner = cq.character_guid;
+        if let Err(reason) = remove_quest_at_slot(ctx, cq) {
+            crate::native::inventory::item_refused(ctx, owner, reason);
+        }
         return;
     }
-    // A refused removal still ends the attempt.
     cq.failed = true;
     cq.deadline_micros = 0;
     cq.update(ctx);
@@ -3743,7 +3745,14 @@ pub(crate) fn apply_abandon_quest(
     if cq.rewarded {
         return Err("cannot abandon a completed quest".into());
     }
-    take_source_item(ctx, player_guid, quest_entry, true)?;
+    remove_quest_at_slot(ctx, cq).map_err(|reason| crate::items::refused(reason).into())
+}
+
+pub(crate) fn remove_quest_at_slot(
+    ctx: &ReducerContext,
+    cq: CharacterQuest,
+) -> Result<(), lyracore_shared::item::ItemRefusal> {
+    take_source_item(ctx, cq.character_guid, cq.quest_entry, true)?;
     remove_from_log(ctx, cq);
     Ok(())
 }
@@ -3801,7 +3810,7 @@ fn take_source_item(
     player_guid: u64,
     quest_entry: u32,
     restore_starter: bool,
-) -> Result<(), crate::Refusal> {
+) -> Result<(), lyracore_shared::item::ItemRefusal> {
     let Some(quest) = ctx.db.game_quest_template().entry().find(quest_entry) else {
         return Ok(());
     };
@@ -3816,33 +3825,8 @@ fn take_source_item(
     if restore_starter && item.start_quest == quest_entry {
         return Ok(());
     }
-    // TakeOrReplaceQuestStartItems checks ownership including the bank, then destroys
-    // only carried copies. A partial stack alone is left intact. An offer is not a
-    // trade commit. remove_items spends unoffered stacks first and updates the offer.
     let required = quest.src_item_count.max(1);
-    let mut owned = 0u32;
-    let mut carried = 0u32;
-    for row in ctx
-        .db
-        .game_item_instance()
-        .by_owner_guid()
-        .filter(player_guid)
-        .filter(|row| row.entry == entry)
-    {
-        if crate::items::is_carried_slot(row.slot) {
-            carried = carried.saturating_add(row.stack_count);
-        } else if !crate::items::is_bank_slot(row.slot) {
-            continue;
-        }
-        owned = owned.saturating_add(row.stack_count);
-    }
-    if owned < required {
-        return Ok(());
-    }
-    if carried != 0 {
-        crate::items::remove_items(ctx, player_guid, entry, carried.min(required))?;
-    }
-    if restore_starter {
+    if crate::items::take_quest_source(ctx, player_guid, entry, required)? && restore_starter {
         replace_quest_starter(ctx, player_guid, quest_entry, required);
     }
     Ok(())
@@ -3900,7 +3884,7 @@ pub(crate) fn forget_quests_requiring_skill(ctx: &ReducerContext, guid: u64, ski
         if !row.rewarded {
             if let Err(refusal) = take_source_item(ctx, guid, row.quest_entry, false) {
                 spacetimedb::log::warn!(
-                    "quest {} kept its source item for character {guid}: {refusal}",
+                    "quest {} kept its source item for character {guid}: {refusal:?}",
                     row.quest_entry
                 );
             }

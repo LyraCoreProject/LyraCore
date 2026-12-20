@@ -544,11 +544,69 @@ pub(crate) fn remove_items(
     count: u32,
 ) -> Result<(), String> {
     let instances = ctx.db.game_item_instance();
-    let mut stacks: Vec<ItemInstance> = instances
+    let stacks: Vec<ItemInstance> = instances
         .by_owner_guid()
         .filter(&owner_guid)
         .filter(|i| is_carried_slot(i.slot) && i.entry == item_entry)
         .collect();
+    remove_from_stacks(ctx, owner_guid, item_entry, count, stacks)
+}
+
+// Player::CanUnequipItems checks worn copies before HasItemCount includes
+// the bank. A blocked copy is harmless if other carried stacks cover the cost.
+pub(crate) fn take_quest_source(
+    ctx: &ReducerContext,
+    owner: u64,
+    entry: u32,
+    required: u32,
+) -> Result<bool, ItemRefusal> {
+    let mut banked = 0u32;
+    let mut available = 0u32;
+    let mut blocked = None;
+    let mut stacks = Vec::new();
+    for item in ctx
+        .db
+        .game_item_instance()
+        .by_owner_guid()
+        .filter(owner)
+        .filter(|item| item.entry == entry)
+    {
+        if super::is_bank_slot(item.slot) {
+            banked = banked.saturating_add(item.stack_count);
+        } else if is_carried_slot(item.slot) {
+            if !super::is_unequipped_carried_slot(item.slot) {
+                if let Err(reason) = super::check_unequip(ctx, &item, false) {
+                    blocked = Some(reason);
+                    continue;
+                }
+            }
+            available = available.saturating_add(item.stack_count);
+            stacks.push(item);
+        }
+    }
+    if available < required {
+        if let Some(reason) = blocked {
+            return Err(reason);
+        }
+        if banked.saturating_add(available) < required {
+            return Ok(false);
+        }
+    }
+    // Banked copies count toward ownership but only carried ones are spent.
+    if available != 0 {
+        remove_from_stacks(ctx, owner, entry, available.min(required), stacks)
+            .map_err(|_| ItemRefusal::ItemNotFound)?;
+    }
+    Ok(true)
+}
+
+fn remove_from_stacks(
+    ctx: &ReducerContext,
+    owner_guid: u64,
+    item_entry: u32,
+    count: u32,
+    mut stacks: Vec<ItemInstance>,
+) -> Result<(), String> {
     let original_counts: Vec<u32> = stacks.iter().map(|item| item.stack_count).collect();
     let offered = crate::trade::offered_items(ctx, owner_guid);
     super::exchange::consume_item_stacks_sparing(&mut stacks, item_entry, count, |item| {
