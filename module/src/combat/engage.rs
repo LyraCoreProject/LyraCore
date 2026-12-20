@@ -1200,6 +1200,11 @@ impl MeleeAttack {
                 super::swing_clock::park(ctx, old);
             }
             if old.target_guid != row.target_guid {
+                // Unit::Attack calls AttackStop(true) before changing victims.
+                // It interrupts CURRENT_MELEE_SPELL even on a target switch.
+                if old.target_guid != 0 && lyracore_shared::guid::is_unit(row.attacker_guid) {
+                    super::queued_strike::interrupt_of(ctx, row.attacker_guid);
+                }
                 if row.target_guid != 0
                     && row.ranged_spell_id == 0
                     && lyracore_shared::guid::is_unit(row.attacker_guid)

@@ -134,6 +134,38 @@ pub(crate) struct LoadedSpell {
 }
 
 impl LoadedSpell {
+    // SpellEntry.h:887. The importer retains aura and mixed effect rows.
+    pub(crate) fn creature_melee_spell(&self, guid: u64) -> bool {
+        lyracore_shared::guid::is_unit(guid) && self.header.attributes & 0x404 != 0
+    }
+
+    pub(crate) fn uses_strike_damage(&self) -> bool {
+        queues_next_swing(&self.effects)
+    }
+
+    // Unit.cpp:2250–2257. Bind to the current victim and recheck power and
+    // targets as at cast completion, without restarting the prepare GCD.
+    pub(crate) fn finish_melee_spell(
+        &self,
+        ctx: &ReducerContext,
+        caster: &WorldEntity,
+        victim: u64,
+    ) -> Result<(), CastGateRefusal> {
+        let request = CastRequest::new(
+            caster.guid,
+            self.header.spell_id,
+            caster.level as u8,
+            victim,
+        );
+        resolve_loaded_cast(
+            ctx,
+            &request,
+            self,
+            CastPhase::Completion,
+            crate::time::now(ctx),
+        )
+    }
+
     fn dummy_adds_destination(&self) -> bool {
         use lyracore_shared::spell::taxonomy::admission::DUMMY_CASTER_DEST;
         self.header.admission_flags & DUMMY_CASTER_DEST != 0
@@ -1352,6 +1384,8 @@ struct CastTargets<'a> {
     level: u8,
     origin: CastOrigin,
     table: Option<HitTable>,
+    // The main hand reports only its own victim, even if another effect chains.
+    strike: Option<(u64, lyracore_protocol::codec::SwingContext)>,
     // vmangos rolls the main hand per target, landed or avoided; LyraCore skips Chance on Hit.
     rolls_weapon: bool,
     // One hit roll per target for the whole spell (CONTEXT.md "Cast Miss"); never the caster.
@@ -1395,6 +1429,13 @@ impl<'a> CastTargets<'a> {
             level: request.level,
             origin,
             table: HitTable::of(hdr, effects),
+            strike: if origin.is_completion() && spell.creature_melee_spell(request.caster_guid) {
+                crate::pass::unit(ctx, request.caster_guid)
+                    .zip(crate::pass::unit(ctx, request.target_guid))
+                    .map(|(a, b)| (b.guid, crate::combat::swing::strike_context(ctx, &a, &b)))
+            } else {
+                None
+            },
             rolls_weapon: hdr.cast_flags & CAST_FLAG_WEAPON_PROCS != 0
                 && !matches!(origin, CastOrigin::ChanceOnHit),
             rolls: std::collections::HashMap::new(),
@@ -1599,7 +1640,11 @@ impl<'a> CastTargets<'a> {
                     let level = self.level;
                     *self.rolls.entry(t).or_insert_with(|| {
                         self.rolled.push(t);
-                        hit_roll(ctx, caster_guid, level, t, table, spell)
+                        let strike = self
+                            .strike
+                            .as_mut()
+                            .and_then(|(victim, context)| (*victim == t).then_some(context));
+                        hit_roll(ctx, caster_guid, level, t, table, spell, strike)
                     })
                 }
                 _ => AttackOutcome::Normal,
@@ -2789,6 +2834,27 @@ fn run_spell_effects(
         go.send(ctx);
     }
     let selected = unit_logs.take_for_launch(caster_guid, effect_caster, target_guid);
+    let mut launch = launch;
+    // Spell.cpp:1289,1425. Report the same roll after GO even for an aura-only hit.
+    let delivery = if let Some((_, context)) =
+        targets.strike.filter(|(victim, _)| *victim == target_guid)
+    {
+        launch.strike_swing_report = crate::combat::queued_strike::swing_report(Some(hdr)) as u8;
+        launch.swing_hit_info = match launch.miss_info {
+            crate::spell::CAST_MISS_IMMUNE | crate::spell::CAST_MISS_IMMUNE2 => {
+                AttackOutcome::Immune
+            }
+            crate::spell::CAST_MISS_EVADE => AttackOutcome::Evade,
+            _ => targets.roll(target_guid),
+        }
+        .wire();
+        crate::native::spell::GoDelivery::Strike {
+            context,
+            launched: true,
+        }
+    } else {
+        selected.delivery()
+    };
     crate::SpellCastEvent::insert_at(
         ctx,
         SpellCastEvent {
@@ -2803,7 +2869,7 @@ fn run_spell_effects(
             power_type: selected.power_type,
             ..launch
         },
-        selected.delivery(),
+        delivery,
     );
     unit_logs.log_each(ctx, effect_caster, hdr);
     finish_items(craft);
@@ -3223,6 +3289,7 @@ pub(crate) fn damage_proc_refused(
                     target.guid,
                     table,
                     spell,
+                    None,
                 )
                 .refuses_spell()
             }))
@@ -3235,6 +3302,7 @@ fn hit_roll(
     target_guid: u64,
     table: HitTable,
     spell: &LoadedSpell,
+    strike: Option<&mut lyracore_protocol::codec::SwingContext>,
 ) -> AttackOutcome {
     let HitTable::Weapon { ranged } = table else {
         return if super::targeting::spell_misses(
@@ -3260,17 +3328,25 @@ fn hit_roll(
             } else {
                 crate::combat::AttackType::Melee
             };
-            let (roll, _) = crate::combat::roll_attack(
+            let (roll, chances) = crate::combat::roll_attack(
                 ctx,
                 &caster,
                 &target,
                 attack_type,
                 Some(
-                    crate::combat::DeliveredSpell::cast(&spell.header)
-                        .crits_through(&spell.effects),
+                    if strike.is_some() {
+                        crate::combat::DeliveredSpell::queued_strike(Some(&spell.header))
+                    } else {
+                        crate::combat::DeliveredSpell::cast(&spell.header)
+                    }
+                    .crits_through(&spell.effects),
                 ),
                 crate::combat::target_faces(ctx, &caster, &target),
             );
+            if let Some(context) = strike {
+                context.can_dodge = chances.dodge > 0;
+                context.can_parry = chances.parry > 0;
+            }
             roll
         }
         _ => AttackOutcome::Normal,
@@ -4771,7 +4847,10 @@ impl GateCheck<'_> {
             return Ok(());
         }
         if hdr.admission_flags & COMBAT_RANGE != 0 {
-            if target.guid == caster.guid || queues_next_swing(&self.spell.effects) {
+            if target.guid == caster.guid
+                || self.spell.uses_strike_damage()
+                || self.spell.creature_melee_spell(caster.guid)
+            {
                 return Ok(());
             }
             if !self.faces(target) {
@@ -6666,7 +6745,9 @@ pub(crate) fn begin_loaded_cast(
 
     // SpellCaster::SetCurrentCastedSpell leaves the channel running when
     // a strike takes the separate CURRENT_MELEE_SPELL slot.
-    if !queues_next_swing(&spell.effects) {
+    let melee = admission == CreatureSpellCasterAdmission::Living
+        && spell.creature_melee_spell(caster_guid);
+    if !melee && !spell.uses_strike_damage() {
         break_channel(ctx, caster_guid);
     }
     if admission == CreatureSpellCasterAdmission::DeadCreatureCallback {
@@ -6681,6 +6762,15 @@ pub(crate) fn begin_loaded_cast(
         hdr,
         hdr.ranked_cast_time(ctx, &caster),
     );
+
+    if melee {
+        // SpellCaster.cpp:1917 and Spell.cpp:3482–3494,4104. Direct AI casts,
+        // pet commands and autocasts share the melee slot. No generic wake.
+        crate::combat::queued_strike::interrupt_of(ctx, caster_guid);
+        crate::combat::queued_strike::queue(ctx, caster_guid, spell_id);
+        announce_start(ctx, request, &caster, hdr, cast_ms);
+        return Ok(CastStart::Resolved);
+    }
 
     // InstantCastScript resets the timer for Big Bronze Bomb and Goblin Mortar on start.
     let instant = cast_ms == 0 || matches!(spell_id, 4067 | 13237);
@@ -6717,7 +6807,20 @@ pub(crate) fn begin_loaded_cast(
         cast_ms,
         crate::time::now(ctx),
     ));
-    start_global_cooldown(ctx, &caster, hdr, request.clock(ctx));
+    announce_start(ctx, request, &caster, hdr, cast_ms);
+    Ok(CastStart::Started(CastHandle::from_row(ctx, cast)))
+}
+
+fn announce_start(
+    ctx: &ReducerContext,
+    request: &CastRequest,
+    caster: &WorldEntity,
+    hdr: &Spell,
+    cast_ms: u32,
+) {
+    let caster_guid = request.caster_guid;
+    let spell_id = request.spell_id;
+    start_global_cooldown(ctx, caster, hdr, request.clock(ctx));
     crate::spell::control::break_auras_on_action(ctx, caster_guid, hdr);
     crate::SpellCastEvent::insert_at(
         ctx,
@@ -6733,7 +6836,6 @@ pub(crate) fn begin_loaded_cast(
             destination: request.dest,
         },
     );
-    Ok(CastStart::Started(CastHandle::from_row(ctx, cast)))
 }
 
 #[cfg(test)]
