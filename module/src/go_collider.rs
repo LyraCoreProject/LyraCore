@@ -42,7 +42,7 @@ pub(crate) fn register(ctx: &ReducerContext, go: &GameObject) {
     };
     if !matches!(
         crate::gameobject::client_type(template.type_id, template.gather_skill_line),
-        go_type::DOOR | go_type::BUTTON | go_type::CHEST
+        go_type::DOOR | go_type::BUTTON | go_type::CHEST | go_type::GOOBER
     ) {
         return;
     }
@@ -229,22 +229,34 @@ fn cast(
         let Some(go) = ctx.db.game_gameobject().guid().find(collider.go_guid) else {
             continue;
         };
-        if go.despawned || go.state != 0 {
+        if go.despawned {
             continue;
         }
-        // A released chest can appear closed while its loot is still active or restocking.
-        if go.respawn_at_micros != 0
-            && ctx
+        // GameObject::UpdateCollisionState uses loot readiness for chests,
+        // otherwise GO_STATE_READY. A custom animation can leave a goober
+        // READY during use. Untimed closed objects need no template read.
+        if go.respawn_at_micros == 0 {
+            if go.state != 0 {
+                continue;
+            }
+        } else {
+            let Some(template) = ctx
                 .db
                 .game_gameobject_template()
                 .entry()
                 .find(go.template_entry)
-                .is_some_and(|t| {
-                    crate::gameobject::client_type(t.type_id, t.gather_skill_line) == go_type::CHEST
-                })
-            && crate::gameobject::opened_phase(ctx, &go) != crate::gameobject::ChestPhase::Ready
-        {
-            continue;
+            else {
+                continue;
+            };
+            let kind = crate::gameobject::client_type(template.type_id, template.gather_skill_line);
+            let ready = if kind == go_type::CHEST {
+                crate::gameobject::opened_phase(ctx, &go) == crate::gameobject::ChestPhase::Ready
+            } else {
+                crate::native::object::visible_state(go.state, kind, template.data1, true) == 1
+            };
+            if !ready {
+                continue;
+            }
         }
         let Some(model) = ctx.db.game_go_model().entry().find(collider.entry) else {
             continue;
