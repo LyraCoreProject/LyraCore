@@ -216,7 +216,18 @@ fn next_delay(previous: Option<u32>, seconds: u32) -> Option<u32> {
     previous.map(|old| if seconds == 0 { old } else { seconds })
 }
 
+pub(super) fn deactivating(ctx: &ReducerContext, guid: u64) -> bool {
+    ctx.db
+        .game_script_object_pending()
+        .go_guid()
+        .find(guid)
+        .is_some_and(|row| row.respawn_secs.is_some())
+}
+
 pub(crate) fn queue_deactivation(ctx: &ReducerContext, guid: u64, seconds: u32) {
+    // SetLootState(GO_JUST_DEACTIVATED) replaces GO_NOT_READY, even
+    // when a script spends the trap before its first active-cell tick.
+    environment::cancel_arming(ctx, guid);
     let pending = ctx.db.game_script_object_pending();
     if let Some(mut row) = pending.go_guid().find(guid) {
         row.respawn_secs = next_delay(row.respawn_secs, seconds);

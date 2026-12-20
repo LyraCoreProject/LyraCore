@@ -499,14 +499,14 @@ impl GameObject {
         }
         crate::creatures::magrami::created(ctx, &object);
         crate::creatures::onyxia::created(ctx, &object);
-        if template.type_id == go_type::TRAP
+        if (template.type_id == go_type::TRAP || environment::active_spawn(&object))
             && (!object.despawned
                 || object.respawn_at_micros != 0
                 || (object.instance_id == 0
                     && summoned_only_spawn(ctx, object.guid)
                     && crate::game_events::spawn_shows(ctx, object.guid)))
         {
-            environment::register_arming(ctx, &object);
+            environment::loaded(ctx, &object, template.type_id);
         }
         if !object.despawned {
             lifecycle::shown(ctx, &object, false);
@@ -1648,10 +1648,17 @@ fn now_micros(ctx: &ReducerContext) -> u64 {
 }
 
 fn placement_delay(ctx: &ReducerContext, flags: u32, min: u32, max: u32, fallback: u32) -> u32 {
+    let base = spawn_respawn_secs(min, max, fallback, ctx.random());
+    compute_respawn_delay(ctx, flags, base)
+}
+
+fn compute_respawn_delay(ctx: &ReducerContext, flags: u32, base: u32) -> u32 {
+    if base == 0 {
+        return 0;
+    }
     use lyracore_shared::constants::creature_spawn_flags::{
         DYNAMIC_RESPAWN_TIME, RANDOM_RESPAWN_TIME,
     };
-    let base = spawn_respawn_secs(min, max, fallback, ctx.random());
     let percent = if flags & RANDOM_RESPAWN_TIME != 0 {
         90 + ctx.random::<u32>() % 21
     } else {
@@ -1689,15 +1696,15 @@ pub(crate) fn spawn_respawn_secs(
 
 /// GameObject::getLootState is independent of the visible GO_STATE and summon lifetime.
 pub(crate) fn loot_state(ctx: &ReducerContext, object: &GameObject, kind: u8) -> u8 {
-    use script::game_script_object_pending;
-    let pending = ctx
-        .db
-        .game_script_object_pending()
-        .go_guid()
-        .find(object.guid)
-        .is_some_and(|row| row.respawn_secs.is_some());
-    let restocking = kind == go_type::CHEST && chest::restocking(ctx, object.guid);
-    loot_state_for(kind, object.state, pending, restocking, || match kind {
+    let pending = script::deactivating(ctx, object.guid);
+    // A trap is GO_NOT_READY only until its first Update. The resulting
+    // start-delay cooldown blocks detection but leaves its loot state READY.
+    let waiting = match kind {
+        go_type::CHEST => chest::restocking(ctx, object.guid),
+        go_type::TRAP => environment::awaiting_update(ctx, object.guid),
+        _ => false,
+    };
+    loot_state_for(kind, object.state, pending, waiting, || match kind {
         go_type::DOOR | go_type::BUTTON => door_or_button_active(ctx, object.guid),
         go_type::CHEST => opened_phase(ctx, object) == ChestPhase::Opened,
         go_type::GOOBER => object.state != 0,
@@ -1711,12 +1718,12 @@ fn loot_state_for(
     kind: u8,
     state: u8,
     pending: bool,
-    restocking: bool,
+    waiting: bool,
     active: impl FnOnce() -> bool,
 ) -> u8 {
     if pending {
         3
-    } else if restocking || (kind == go_type::FISHING_NODE && state == 0) {
+    } else if waiting || (kind == go_type::FISHING_NODE && state == 0) {
         0
     } else if active() {
         2
@@ -2146,7 +2153,7 @@ fn reset_activation(ctx: &ReducerContext, mut object: GameObject, template: &Gam
                 return;
             }
             object.despawned = true;
-            object.respawn_at_micros = now_micros(ctx) + u64::from(delay) * 1_000_000;
+            object.respawn_at_micros = (crate::time::now_secs(ctx) + u64::from(delay)) * 1_000_000;
         }
     }
     object.update(ctx);
@@ -2245,7 +2252,7 @@ pub(crate) fn show_for_events(ctx: &ReducerContext, guid: u64, shows: bool) -> b
             // Negative spawn times are resident but invisible. Disabled
             // placements still wait for an explicit load.
             if summoned_only(ctx, &object) && !script::unloaded(ctx, guid) {
-                environment::register_if_trap(ctx, &object);
+                environment::placement_loaded(ctx, &object);
             }
             return false;
         }
@@ -2314,9 +2321,7 @@ fn reveal_for_events(ctx: &ReducerContext, mut object: GameObject) -> bool {
         );
         return false;
     };
-    if template.type_id == go_type::TRAP {
-        environment::register_arming(ctx, &object);
-    }
+    environment::loaded(ctx, &object, template.type_id);
     if matches!(template.type_id, go_type::CHEST | go_type::GATHER) {
         respawn(ctx, object);
     } else {
@@ -2461,7 +2466,7 @@ pub(crate) fn link_copy(ctx: &ReducerContext, copy: &GameObject, source_guid: u6
         && summoned_only_spawn(ctx, source_guid)
         && crate::game_events::spawn_shows(ctx, source_guid)
     {
-        environment::register_if_trap(ctx, copy);
+        environment::placement_loaded(ctx, copy);
     }
     if sight(ctx, copy).is_some() {
         crate::aoi::gameobject_changed(ctx, copy, false);
@@ -2519,7 +2524,7 @@ pub(crate) fn load_placement(
                 return Err("cannot load a gameobject outside an active grid".into());
             }
             if crate::game_events::spawn_shows(ctx, spawn) {
-                environment::register_if_trap(ctx, &object);
+                environment::placement_loaded(ctx, &object);
                 respawn(ctx, object);
             }
         }
@@ -2586,7 +2591,7 @@ pub(crate) fn deactivate_from_script(ctx: &ReducerContext, mut object: GameObjec
     } else if object.animation_progress != 0 {
         crate::native::object::despawn_anim(ctx, object.guid);
     }
-    finish_despawn(ctx, object, seconds, template, false);
+    finish_despawn(ctx, object, template, DespawnReason::Deactivate(seconds));
 }
 
 /// GameObject::Despawn sends the animation even at zero animation progress.
@@ -2602,40 +2607,64 @@ pub(crate) fn despawn_placement(ctx: &ReducerContext, object: GameObject) {
         .entry()
         .find(object.template_entry);
     let guid = object.guid;
-    finish_despawn(ctx, object, 0, template, false);
+    finish_despawn(ctx, object, template, DespawnReason::Direct);
     // DestroyForNearbyPlayers is explicit even when a zero delay leaves
     // the original spawn eligible to appear on the next visibility pass.
     crate::aoi::remove_subject(ctx, crate::aoi::GAME_OBJECT, guid);
 }
 
+enum DespawnReason {
+    Deactivate(u32),
+    Direct,
+    Firecracker,
+}
+
 fn finish_despawn(
     ctx: &ReducerContext,
     mut object: GameObject,
-    seconds: u32,
     template: Option<GameObjectTemplate>,
-    firecracker: bool,
+    reason: DespawnReason,
 ) {
     if summoned_only(ctx, &object) {
         hide(ctx, object);
         return;
     }
-    let delay = if seconds == 0 {
-        placement_delay(
-            ctx,
-            object.spawn_flags,
+    // The placement stores a range, not a sampled per-load delay. Draw on
+    // despawn until a loaded placement can retain its roll across cycles.
+    let placement = || {
+        spawn_respawn_secs(
             object.respawn_min_secs,
             object.respawn_max_secs,
             template.as_ref().map_or(0, |t| t.respawn_secs),
+            ctx.random(),
         )
-    } else {
-        seconds
+    };
+    let delay = match reason {
+        // GameObject::Despawn uses SetRespawnTime directly, even for a
+        // persistent door. Only GO_JUST_DEACTIVATED scales the delay.
+        DespawnReason::Direct | DespawnReason::Firecracker => placement(),
+        DespawnReason::Deactivate(seconds) => {
+            let base = if seconds != 0 {
+                // ScriptCommand_DespawnGameObject overrides the base delay.
+                seconds
+            } else if template.as_ref().is_some_and(|t| {
+                let query = no_damage_immune_index(t.type_id)
+                    .and_then(|_| ctx.db.game_gameobject_query().entry().find(t.entry));
+                persistent_placement(t, query.as_ref())
+            }) {
+                0
+            } else {
+                placement()
+            };
+            compute_respawn_delay(ctx, object.spawn_flags, base)
+        }
     };
     discard_loot(ctx, object.guid);
     if delay != 0 && pool_member_used_up(ctx, object.guid) {
         return;
     }
     // The firecracker switches pose for its respawn delay. respawn clears the activation.
-    if firecracker
+    if matches!(reason, DespawnReason::Firecracker)
         && delay != 0
         && template.is_some_and(|t| matches!(t.type_id, go_type::BUTTON | go_type::DOOR))
     {
@@ -2645,7 +2674,7 @@ fn finish_despawn(
     object.respawn_at_micros = if delay == 0 {
         0
     } else {
-        now_micros(ctx) + u64::from(delay) * 1_000_000
+        (crate::time::now_secs(ctx) + u64::from(delay)) * 1_000_000
     };
     object.update(ctx);
 }
@@ -3510,19 +3539,22 @@ pub(crate) fn spawn_flags(
     query: Option<&GameObjectQuery>,
 ) -> u32 {
     const GO_FLAG_NO_DESPAWN: u32 = 32;
+    if persistent_placement(template, query) && !summoned_only(ctx, object) {
+        template.flags | GO_FLAG_NO_DESPAWN
+    } else {
+        template.flags
+    }
+}
+
+fn persistent_placement(template: &GameObjectTemplate, query: Option<&GameObjectQuery>) -> bool {
     // The World importer packs both noDamageImmune and consumable into
     // DESPAWN for the same three types that use reset_activation.
-    let persistent = match template.type_id {
+    match template.type_id {
         go_type::DOOR | go_type::BUTTON | go_type::GOOBER => {
             template.data1 & go_activation::DESPAWN == 0
         }
         other => no_damage_immune_index(other)
             .is_some_and(|index| query.is_some_and(|q| q.data.get(index) == Some(&0))),
-    };
-    if persistent && !summoned_only(ctx, object) {
-        template.flags | GO_FLAG_NO_DESPAWN
-    } else {
-        template.flags
     }
 }
 
@@ -3591,11 +3623,7 @@ fn use_resolved_gameobject(
     {
         return Err("gameobject is not interactive".to_string());
     }
-    if tmpl.type_id == go_type::GENERIC && go.template_entry != urok::BANNER {
-        if scripted {
-            script::queue_deactivation(ctx, go.guid, 0);
-            return Ok(false);
-        }
+    if !scripted && tmpl.type_id == go_type::GENERIC && go.template_entry != urok::BANNER {
         return Err("generic gameobjects cannot be used".to_string());
     }
     if matches!(source, UseSource::Request | UseSource::Operator) {
@@ -3689,7 +3717,10 @@ fn use_resolved_gameobject(
     if player && immune_use(ctx, caster_guid, &tmpl) {
         return Ok(false);
     }
+    // Trap AI may veto the use. Linked and scripted traps also enter
+    // trigger_trap directly, so handle their mount there after the AI.
     if player
+        && tmpl.type_id != go_type::TRAP
         && !usable_mounted(
             tmpl.type_id,
             settings.as_ref().is_some_and(|s| s.allow_mounted),
@@ -3757,9 +3788,15 @@ fn use_resolved_gameobject(
         go_type::QUESTGIVER if player => {
             crate::native::gossip::open_object(ctx, &user, &go, tmpl.type_id)?;
         }
+        // ScriptCommand_ActivateGameObject invokes Use, bypassing the
+        // client-only generic rejection but still running AI and GOHello.
+        go_type::GENERIC if scripted => {
+            script::queue_deactivation(ctx, go.guid, 0);
+            return Ok(false);
+        }
         go_type::CHAIR => {
             if !player {
-                return Err("only a player can sit in a chair".into());
+                return Ok(false);
             }
             let at = crate::world::position(ctx, &user);
             let center = crate::world::Position {
@@ -4270,26 +4307,37 @@ fn trigger_trap(
     trap: Option<GameObjectTrap>,
     spell: Option<crate::Spell>,
 ) {
-    if environment::alterac_mine(template.entry) {
-        if let (Some(data), Some(trap)) = (
-            ctx.db.game_gameobject_query().entry().find(template.entry),
-            trap,
-        ) {
-            environment::trigger_mine(ctx, user, object, data.faction, trap.spell_id);
+    let activate = || {
+        if user.is_player() {
+            crate::mount::dismount(ctx, user.guid);
         }
-        return;
+        use_trap_after_ai(ctx, user, &object, template, trap, spell);
+    };
+    if environment::alterac_mine(template.entry) {
+        if let Some(data) = ctx.db.game_gameobject_query().entry().find(template.entry) {
+            environment::trigger_mine(ctx, user, object.guid, data.faction, activate);
+        }
+    } else if environment::allowed(ctx, user, template.entry, false) {
+        activate();
     }
-    if !environment::allowed(ctx, user, template.entry, false) {
-        return;
-    }
+}
+
+fn use_trap_after_ai(
+    ctx: &ReducerContext,
+    user: &crate::WorldEntity,
+    object: &GameObject,
+    template: &GameObjectTemplate,
+    trap: Option<GameObjectTrap>,
+    spell: Option<crate::Spell>,
+) {
     // GameObject::Use applies only explicit cooldowns, before attempting the cast.
     if let Some(trap) = trap.filter(|t| t.cooldown_secs != 0) {
         if use_cooling_down(ctx, object.guid) {
             return;
         }
-        start_use_cooldown(ctx, &object, trap.cooldown_secs);
+        start_use_cooldown(ctx, object, trap.cooldown_secs);
     }
-    let deactivated = spell.is_some_and(|spell| casting::trap(ctx, user, &object, spell.spell_id));
+    let deactivated = spell.is_some_and(|spell| casting::trap(ctx, user, object, spell.spell_id));
     if template.data1 & go_activation::CUSTOM_ANIM != 0 {
         crate::native::object::custom_anim(ctx, object.guid, 0);
     }

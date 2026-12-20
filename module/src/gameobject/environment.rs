@@ -51,21 +51,18 @@ fn mine_on_use(hostile: bool, despawn: impl FnOnce(), cast: impl FnOnce()) {
 pub(super) fn trigger_mine(
     ctx: &ReducerContext,
     user: &crate::WorldEntity,
-    object: GameObject,
+    guid: u64,
     faction: u32,
-    spell: u32,
+    activate: impl FnOnce(),
 ) {
-    let guid = object.guid;
     mine_on_use(
         crate::faction::is_hostile(ctx, faction, user.faction_template),
         || {
             if let Some(mine) = ctx.db.game_gameobject().guid().find(guid) {
-                deactivate_from_script(ctx, mine, 0);
+                despawn_placement(ctx, mine);
             }
         },
-        || {
-            casting::trap(ctx, user, &object, spell);
-        },
+        activate,
     );
 }
 
@@ -112,6 +109,7 @@ pub struct TrapArming {
     pub cell_x: i32,
     pub cell_y: i32,
     pub delay_secs: u32,
+    // Check for a static activation center on the next pass only.
     pub active: bool,
 }
 crate::outside_table_catalog!(game_trap_arming);
@@ -123,19 +121,42 @@ fn activation_cell(at: f32) -> i32 {
         .clamp(0, 1023)
 }
 
-pub(super) fn register_if_trap(ctx: &ReducerContext, object: &GameObject) {
-    if ctx
+pub(super) fn active_spawn(object: &GameObject) -> bool {
+    object.spawn_flags & lyracore_shared::constants::creature_spawn_flags::ACTIVE != 0
+}
+
+pub(super) fn placement_loaded(ctx: &ReducerContext, object: &GameObject) {
+    if let Some(template) = ctx
         .db
         .game_gameobject_template()
         .entry()
         .find(object.template_entry)
-        .is_some_and(|template| template.type_id == go_type::TRAP)
     {
-        register_arming(ctx, object);
+        loaded(ctx, object, template.type_id);
     }
 }
 
-pub(super) fn register_arming(ctx: &ReducerContext, object: &GameObject) {
+pub(super) fn loaded(ctx: &ReducerContext, object: &GameObject, kind: u8) {
+    // Map::Add registers active GameObjects too. Wake just the pending traps
+    // in their update cells. Recheck presence on Update in case of removal.
+    if active_spawn(object) {
+        visit_pending(
+            ctx,
+            object.map_id,
+            object.instance_id,
+            object.x,
+            object.y,
+            |mut row| {
+                if !row.active {
+                    row.active = true;
+                    ctx.db.game_trap_arming().go_guid().update(row);
+                }
+            },
+        );
+    }
+    if kind != go_type::TRAP {
+        return;
+    }
     // Hunter traps already have an independent arming clock.
     if banded_local_id(HUNTER_TRAP_BAND, object.guid).is_some() {
         return;
@@ -161,15 +182,19 @@ pub(super) fn register_arming(ctx: &ReducerContext, object: &GameObject) {
     {
         return;
     }
-    pending.insert(TrapArming {
+    let mut row = TrapArming {
         go_guid: object.guid,
         map_id: object.map_id,
         instance_id: object.instance_id,
         cell_x: activation_cell(object.x),
         cell_y: activation_cell(object.y),
         delay_secs: delay as u32,
-        active: object.spawn_flags & lyracore_shared::constants::creature_spawn_flags::ACTIVE != 0,
-    });
+        active: active_spawn(object),
+    };
+    if !row.active {
+        row.active = active_placement_near(ctx, &row, object);
+    }
+    pending.insert(row);
 }
 
 pub(super) fn cancel_arming(ctx: &ReducerContext, guid: u64) {
@@ -177,33 +202,66 @@ pub(super) fn cancel_arming(ctx: &ReducerContext, guid: u64) {
 }
 
 pub(super) fn forget_trap(ctx: &ReducerContext, object: &GameObject) {
-    if ctx
-        .db
-        .game_gameobject_template()
-        .entry()
-        .find(object.template_entry)
-        .is_some_and(|template| template.type_id == go_type::TRAP)
-    {
-        cancel_arming(ctx, object.guid);
-        ctx.db
-            .game_gameobject_trap_cooldown()
-            .go_guid()
-            .delete(object.guid);
-    }
+    // Unload may follow removal of the template during a World refresh.
+    cancel_arming(ctx, object.guid);
+    ctx.db
+        .game_gameobject_trap_cooldown()
+        .go_guid()
+        .delete(object.guid);
 }
 
-fn arm_near(ctx: &ReducerContext, map: u32, instance: u64, x: f32, y: f32) {
+fn visit_pending(
+    ctx: &ReducerContext,
+    map: u32,
+    instance: u64,
+    x: f32,
+    y: f32,
+    visit: impl Fn(TrapArming),
+) {
     let radius = crate::combat::grid_activation_distance(map);
     let cells = |v: f32| activation_cell(v - radius)..=activation_cell(v + radius);
     let ys = cells(y);
     let pending = ctx.db.game_trap_arming();
     for row in pending.by_scope_x().filter((map, instance, cells(x))) {
-        if ys.contains(&row.cell_y) && pending.go_guid().delete(row.go_guid) {
-            if let Some(object) = ctx.db.game_gameobject().guid().find(row.go_guid) {
-                start_use_cooldown(ctx, &object, row.delay_secs);
-            }
+        if ys.contains(&row.cell_y) {
+            visit(row);
         }
     }
+}
+
+fn arm(ctx: &ReducerContext, row: TrapArming) {
+    if !ctx.db.game_trap_arming().go_guid().delete(row.go_guid) {
+        return;
+    }
+    if let Some(object) = ctx.db.game_gameobject().guid().find(row.go_guid) {
+        start_use_cooldown(ctx, &object, row.delay_secs);
+    }
+}
+
+// A placement may predate the trap. Probe the existing AOI index once at
+// load, not every tick. Allow one activation cell for boundary rounding.
+fn active_placement_near(ctx: &ReducerContext, row: &TrapArming, trap: &GameObject) -> bool {
+    let radius = crate::combat::grid_activation_distance(row.map_id);
+    let cells = |v: f32| activation_cell(v - radius)..=activation_cell(v + radius);
+    let (x0, x1, y0, y1) =
+        covering_cell_box(trap.x, trap.y, radius + lyracore_shared::terrain::CELL_SIZE);
+    let objects = ctx.db.game_gameobject();
+    (x0..=x1).any(|x| {
+        let strip = grid_cell_id(x, y0.max(0))..=grid_cell_id(x, y1.max(0));
+        objects
+            .by_cell()
+            .filter((row.map_id, row.instance_id, strip))
+            .any(|go| {
+                active_spawn(&go)
+                    && cells(go.x).contains(&row.cell_x)
+                    && cells(go.y).contains(&row.cell_y)
+                    && (!go.despawned
+                        || go.respawn_at_micros != 0
+                        || (summoned_only(ctx, &go)
+                            && !script::unloaded(ctx, go.guid)
+                            && crate::game_events::spawn_shows(ctx, spawn_guid_of(ctx, &go))))
+            })
+    })
 }
 
 // Map::UpdateCellsAroundObject visits the union of active cells. Consume
@@ -214,11 +272,6 @@ fn advance_arming(ctx: &ReducerContext) {
     if pending.count() == 0 {
         return;
     }
-    for row in pending.by_active().filter(&true) {
-        if let Some(object) = ctx.db.game_gameobject().guid().find(row.go_guid) {
-            arm_near(ctx, object.map_id, object.instance_id, object.x, object.y);
-        }
-    }
     let entities = ctx.db.game_world_entity();
     let players = entities.by_entry().filter(0u32).filter(|e| e.is_player());
     let states = ctx.db.game_creature_ai_state();
@@ -228,12 +281,32 @@ fn advance_arming(ctx: &ReducerContext) {
         .filter_map(|state| entities.guid().find(state.creature_guid));
     for entity in players.chain(active) {
         let at = crate::world::position(ctx, &entity);
-        arm_near(ctx, entity.map_id, entity.instance_id, at.x, at.y);
+        visit_pending(ctx, entity.map_id, entity.instance_id, at.x, at.y, |row| {
+            arm(ctx, row)
+        });
+    }
+    for mut row in pending.by_active().filter(&true) {
+        let Some(trap) = ctx.db.game_gameobject().guid().find(row.go_guid) else {
+            cancel_arming(ctx, row.go_guid);
+            continue;
+        };
+        if active_spawn(&trap) || active_placement_near(ctx, &row, &trap) {
+            cancel_arming(ctx, row.go_guid);
+            start_use_cooldown(ctx, &trap, row.delay_secs);
+        } else {
+            row.active = false;
+            pending.go_guid().update(row);
+        }
     }
 }
 
+pub(super) fn awaiting_update(ctx: &ReducerContext, guid: u64) -> bool {
+    ctx.db.game_trap_arming().go_guid().find(guid).is_some()
+}
+
 fn ready(ctx: &ReducerContext, guid: u64, now_secs: u64) -> bool {
-    ctx.db.game_trap_arming().go_guid().find(guid).is_none()
+    !awaiting_update(ctx, guid)
+        && !script::deactivating(ctx, guid)
         && !ctx
             .db
             .game_gameobject_trap_cooldown()
@@ -257,7 +330,10 @@ fn activate(
     target: &crate::WorldEntity,
 ) {
     if alterac_mine(object.template_entry) && owner.is_none() {
-        trigger_mine(ctx, target, object, data.faction, trap.spell_id);
+        trigger_mine(ctx, target, object.guid, data.faction, || {
+            start_use_cooldown(ctx, &object, trap_cooldown_secs(trap.cooldown_secs));
+            casting::trap(ctx, target, &object, trap.spell_id);
+        });
         return;
     }
     let settings = ctx
