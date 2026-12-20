@@ -341,6 +341,10 @@ fn same_idle(
     )
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "Keep movement operation dispatch together with its motion state transitions"
+)]
 pub(crate) fn apply(
     ctx: &ReducerContext,
     creature_guid: u64,

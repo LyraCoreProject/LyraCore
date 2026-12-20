@@ -93,7 +93,7 @@ pub(super) fn update<W: SpellListSink>(
     if webs && now > timers.ready_ms[timed - 1] {
         if let Some(target) = slot_target(w, caster, &extra.slot) {
             // RaiseUndeadScarab(target, urand(0, 1) != 0): 4, 6 or 8 crypt scarabs, else one.
-            let (entry, count) = if w.list_roll() % 2 != 0 {
+            let (entry, count) = if !w.list_roll().is_multiple_of(2) {
                 (CRYPT_SCARAB, 4 + 2 * (w.list_roll() % 3))
             } else {
                 (UNDEAD_SCARAB, 1)

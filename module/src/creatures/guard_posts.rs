@@ -116,18 +116,14 @@ pub(super) fn sight(ctx: &ReducerContext, guid: u64, target: u64) {
 }
 
 fn request(ctx: &ReducerContext, guid: u64, target: u64) -> Option<u64> {
-    let Some(caller) = crate::pass::unit(ctx, guid).filter(|u| {
+    let caller = crate::pass::unit(ctx, guid).filter(|u| {
         ctx.db
             .game_creature_template()
             .entry()
             .find(u.entry)
             .is_some_and(|t| t.calls_guards)
-    }) else {
-        return None;
-    };
-    let Some(enemy) = crate::pass::unit(ctx, target) else {
-        return None;
-    };
+    })?;
+    let enemy = crate::pass::unit(ctx, target)?;
     let at = world::position(ctx, &caller);
     let area =
         crate::terrain::area_id_at_height(ctx, caller.map_id, at.x, at.y, at.z).unwrap_or_default();

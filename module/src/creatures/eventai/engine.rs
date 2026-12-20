@@ -495,6 +495,10 @@ pub(super) fn script_predicate_holds<W: EventAiWorld>(
     }
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "Keep EventAI event predicates together for comparison with the source event table"
+)]
 fn evaluate_rule<W: EventAiWorld>(
     world: &mut W,
     context: &EventContext,
@@ -864,6 +868,10 @@ fn execute_resolved<W: EventAiWorld>(
     execute_instruction(world, &resolved, instruction, choice)
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "Keep guarded EventAI instruction dispatch exhaustive in one match"
+)]
 fn execute_guarded_instruction<W: EventAiWorld>(
     world: &mut W,
     context: &EventContext,

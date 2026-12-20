@@ -4052,6 +4052,10 @@ enum UseSource {
 }
 
 /// Returns whether the client can open a chest Loot Window for this use.
+#[expect(
+    clippy::too_many_lines,
+    reason = "Keep the object type dispatch together with shared use and script preconditions"
+)]
 fn use_resolved_gameobject(
     ctx: &ReducerContext,
     caster_guid: u64,

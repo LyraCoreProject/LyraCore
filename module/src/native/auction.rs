@@ -129,6 +129,10 @@ pub(super) fn hello(
     super::send(ctx, connection, packet, false)
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "Keep auction opcode handling together with auctioneer validation"
+)]
 pub(super) fn receive(
     ctx: &ReducerContext,
     connection: ConnectionId,

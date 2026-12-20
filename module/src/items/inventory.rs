@@ -496,17 +496,13 @@ fn move_item(
     move_item_directed(ctx, player_guid, from_slot, to_slot, kind, &mut false)
 }
 
-fn move_item_directed(
+fn check_move_access(
     ctx: &ReducerContext,
     player_guid: u64,
     from_slot: ItemSlot,
     to_slot: ItemSlot,
     kind: MoveKind,
-    refused_on_return: &mut bool,
 ) -> Result<(), ItemRefusal> {
-    if from_slot == to_slot {
-        return Ok(());
-    }
     if kind != MoveKind::Store
         && (!is_unequipped_carried_slot(from_slot.slot)
             || !is_unequipped_carried_slot(to_slot.slot))
@@ -518,6 +514,21 @@ fn move_item_directed(
     if is_bank_slot(from_slot.slot) || is_bank_slot(to_slot.slot) {
         bank_access(ctx, player_guid)?;
     }
+    Ok(())
+}
+
+fn move_item_directed(
+    ctx: &ReducerContext,
+    player_guid: u64,
+    from_slot: ItemSlot,
+    to_slot: ItemSlot,
+    kind: MoveKind,
+    refused_on_return: &mut bool,
+) -> Result<(), ItemRefusal> {
+    if from_slot == to_slot {
+        return Ok(());
+    }
+    check_move_access(ctx, player_guid, from_slot, to_slot, kind)?;
     let mut src = item_in_slot(ctx, player_guid, from_slot).ok_or_else(|| {
         refuse(
             ItemRefusal::ItemNotFound,

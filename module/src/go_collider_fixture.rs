@@ -354,6 +354,10 @@ fn pool_lifecycle(ctx: &ReducerContext) -> Result<(), String> {
 }
 
 #[reducer]
+#[expect(
+    clippy::too_many_lines,
+    reason = "One collision fixture uses the same world state across ordered assertions"
+)]
 pub fn debug_assert_go_collision(ctx: &ReducerContext) -> Result<(), String> {
     crate::helpers::require_operator(ctx)?;
     require(

@@ -343,6 +343,10 @@ fn scripted_summons_log_the_created_guid_only_for_summon_effects() {
     }
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "Keep summon placement overrides together by spell ID"
+)]
 pub(super) fn place(
     ctx: &ReducerContext,
     (caster, original): (u64, u64),

@@ -198,6 +198,10 @@ fn notify_killer(ctx: &ReducerContext, killer: u64, victim: u64) {
     crate::native::combat::party_kill(ctx, tap.guid, victim, group);
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "Keep attribution, reward distribution and death callbacks in kill order"
+)]
 fn kill_creature_with_attribution(
     ctx: &ReducerContext,
     target_guid: u64,
