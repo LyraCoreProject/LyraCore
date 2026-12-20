@@ -23,6 +23,7 @@ KEY = {
     "item_loot": "id", "creature_loot": "id", "gameobject_loot": "id",
     "item_property_weight": "id", "item_random_property": "property_id",
     "item_enchantment": "id",
+    "spell_chain": "spell_id", "spell_book_successor": "spell_id",
 }
 
 
@@ -52,7 +53,11 @@ def observed(paths):
 
 
 def expand(lookup, keep, *, spells=(), items=(), creatures=(), loot=(), references=()):
-    """Return importer gaps separately. A failed lookup must raise, not return []."""
+    """Return importer gaps separately. A failed lookup must raise.
+
+    Include every staged spell in spells, including inactive and login grants.
+    The closure loads definitions only. It never grants additional ranks.
+    """
     queue = deque()
     seen = set()
     gaps = []
@@ -100,7 +105,16 @@ def expand(lookup, keep, *, spells=(), items=(), creatures=(), loot=(), referenc
                     add("item_enchantment", "enchant_id", row[f"enchant_id_{i}"])
             elif table == "item_enchantment":
                 add("spell", "spell_id", row["spell_id"])
+            elif table == "spell_chain":
+                for key_name in ("prev_spell", "first_spell", "req_spell"):
+                    add("spell", "spell_id", row[key_name])
+            elif table == "spell_book_successor":
+                add("spell", "spell_id", row["successor_spell_id"])
             elif table == "spell":
+                # The importer exports direct spellbook links independently of
+                # rank chains. Neither table has a row for every spell.
+                add("spell_chain", "spell_id", value, False)
+                add("spell_book_successor", "spell_id", value, False)
                 effects = list(lookup("spell_effect", "spell_id", value))
                 for effect in effects:
                     if effect["spell_id"] != value:

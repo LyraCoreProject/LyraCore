@@ -9,6 +9,10 @@ import struct
 
 def decode(opcode, body):
     body = bytes(body)
+    if opcode == 300:
+        # Spell.cpp, SupercededSpell::AppendBodyTo, client build 5875.
+        old, new = struct.unpack("<HH", body)
+        return {"old_spell": old, "new_spell": new}
     if opcode in (482, 499):
         caster, word = struct.unpack("<QI", body)
         return {"caster": caster, "visual" if opcode == 499 else "delay": word}

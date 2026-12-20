@@ -67,3 +67,21 @@ body the decoder rejected both a missing final byte and an extra byte.
 A visual payload of `0200000000000000b6010000` identifies caster 2 and kit
 438. Decoding alone does not establish field equality, timing, multiplicity
 or a pass. The original strict comparison remains intact.
+
+### Rank and spellbook preflight
+
+Pass every login grant (including inactive spells), every staged spell and all
+observed spell IDs to `dependencies.expand`. For each spell, load the exported
+chain, follow its first, previous and prerequisite ranks, then follow the raw
+book successor independently. Keep a visited set across both relations since
+the previous and next ranks can form cycles. Only the original grants belong in
+the character's spellbook. Verify the emitted definitions against the full
+export before use and check loaded keys before the first action.
+
+A read-only check of the disclosed C42 packs found all lower ranks and book
+links for staged spells. Definitions reached by following the links were
+missing in five of ten spell packs and five of twenty creature packs. Rebuilding
+the packs against the same export covered all 1,689 and 4,579 spell definitions
+respectively, counting a definition once per pack. That includes 374 and 700
+login grants. The existing missing form 2 in the importer remains separate.
+This was a pack check only. The frozen histories and their scores are unchanged.
