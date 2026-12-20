@@ -855,7 +855,22 @@ fn accepting_a_quest_casts_its_start_spell_on_the_character() {
         .position(|p| p.0 == SMSG_GOSSIP_COMPLETE)
         .unwrap();
     let duration = replies.iter().position(|p| p.0 == 0x0137).unwrap();
-    assert!(close < duration, "{replies:?}");
+    use lyracore_protocol::codec::update_mask::{idx::QUEST_LOG_SLOTS, quest_log_field};
+    let log = replies
+        .iter()
+        .position(|(opcode, body)| {
+            super::properties::updates(*opcode, body)
+                .unwrap()
+                .iter()
+                .any(|update| {
+                    update.guid == stage.guid
+                        && (0..QUEST_LOG_SLOTS).any(|slot| {
+                            update.fields.get(&quest_log_field(slot, 0)) == Some(&FIRST)
+                        })
+                })
+        })
+        .unwrap();
+    assert!(close < log && log < duration, "{replies:?}");
 
     assert_eq!(start_spell_casters(&stage), [stage.guid.to_string()]);
 }
