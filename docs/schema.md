@@ -1692,9 +1692,13 @@ it and sets `respawn_at_micros` to when it hides again. When it hides, or when i
 goes back to waiting with no respawn time. `game_gameobject_copy` maps an Instance copy to the
 world spawn it was made from, so a command that names a spawn finds the copy.
 
-Disabled goober placements share this table with `load_only` set. A Load GameObject Spawn
-command reveals one in the current map or instance without setting a lifetime. Loading a
-resident object leaves its current state and any pending respawn untouched.
+Disabled placements with nonnegative spawn times have `load_only` set. Load GameObject Spawn
+(command 82) reveals them without a lifetime. With a negative spawn time, the placement keeps
+the disabled spawn flag and `load_only` is false. Command 82 loads it hidden, then command 9
+can show it for a limited time. Loading a resident object preserves its state and deadline.
+
+Older exports lost the negative sign on disabled placements. Reimport World gameobject
+metadata, placements and scripts together and recreate existing instance copies to recover it.
 
 ### Conditions
 

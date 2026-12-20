@@ -284,6 +284,14 @@ pub(crate) fn queue_removal(ctx: &ReducerContext, object: &GameObject) {
     deletion_animation(ctx, object);
 }
 
+pub(super) fn mark_unloaded(ctx: &ReducerContext, guid: u64) {
+    if !unloaded(ctx, guid) {
+        ctx.db
+            .game_script_object_unloaded()
+            .insert(UnloadedObject { go_guid: guid });
+    }
+}
+
 pub(super) fn unloaded(ctx: &ReducerContext, guid: u64) -> bool {
     ctx.db
         .game_script_object_unloaded()
@@ -325,9 +333,7 @@ pub(super) fn advance(ctx: &ReducerContext) -> usize {
                 let _ = despawn_from_relay(ctx, guid);
             } else {
                 super::unload(ctx, object);
-                ctx.db
-                    .game_script_object_unloaded()
-                    .insert(UnloadedObject { go_guid: guid });
+                mark_unloaded(ctx, guid);
             }
         }
     }

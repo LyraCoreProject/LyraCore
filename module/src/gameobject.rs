@@ -525,7 +525,11 @@ impl GameObject {
         if !object.despawned || object.respawn_at_micros != 0 {
             load_delay(ctx, &object, &template);
         }
-        if (template.type_id == go_type::TRAP || environment::active_spawn(&object))
+        if object.despawned && object.respawn_at_micros == 0 && disabled_spawn(&object) {
+            // Command 82 must load the placement before command 9 can show
+            // a disabled negative-time spawn. Do not arm an unloaded trap.
+            script::mark_unloaded(ctx, object.guid);
+        } else if (template.type_id == go_type::TRAP || environment::active_spawn(&object))
             && (!object.despawned
                 || object.respawn_at_micros != 0
                 || (object.instance_id == 0
@@ -2459,6 +2463,9 @@ pub(crate) fn show_for_events(ctx: &ReducerContext, guid: u64, shows: bool) -> b
         (false, true) => {
             // Event removal also unloads a temporarily hidden placement.
             forget_loaded_state(ctx, &object);
+            if disabled_spawn(&object) {
+                script::mark_unloaded(ctx, guid);
+            }
             return false;
         }
         (true, false) => return false,
@@ -2546,9 +2553,19 @@ fn forget_loaded_state(ctx: &ReducerContext, object: &GameObject) {
     script::clear_flags(ctx, object.guid);
 }
 
+fn disabled_spawn(object: &GameObject) -> bool {
+    object.spawn_flags & lyracore_shared::constants::creature_spawn_flags::DISABLED != 0
+}
+
 fn unload(ctx: &ReducerContext, object: GameObject) {
+    let disabled = disabled_spawn(&object);
+    let guid = object.guid;
     forget_loaded_state(ctx, &object);
     hide(ctx, object);
+    // A full unload ends the explicit load. Ordinary timed hiding does not.
+    if disabled {
+        script::mark_unloaded(ctx, guid);
+    }
 }
 
 /// Hides the object with no respawn time: until its Game Events show it or a script summons it.
@@ -2676,6 +2693,7 @@ pub(crate) fn link_copy(ctx: &ReducerContext, copy: &GameObject, source_guid: u6
     if copy.despawned
         && copy.respawn_at_micros == 0
         && summoned_only_spawn(ctx, source_guid)
+        && !script::unloaded(ctx, copy.guid)
         && crate::game_events::spawn_shows(ctx, source_guid)
     {
         environment::placement_loaded(ctx, copy);
@@ -2764,11 +2782,18 @@ pub(crate) fn load_placement(
     copy.instance_id = scope.1;
     copy.created_at = crate::time::now(ctx);
     copy.respawn_at_micros = 0;
-    copy.despawned =
-        summoned_only_spawn(ctx, spawn) || !crate::game_events::spawn_shows(ctx, spawn);
+    let summoned = summoned_only_spawn(ctx, spawn);
+    let allowed = crate::game_events::spawn_shows(ctx, spawn);
+    copy.despawned = summoned || !allowed;
     let copy = copy.try_insert(ctx)?;
+    if summoned && allowed {
+        // This copy is being created by the load command itself.
+        script::clear_pending(ctx, copy.guid);
+    }
     if local == spawn {
         link_copy(ctx, &copy, spawn);
+    } else if summoned && allowed {
+        environment::placement_loaded(ctx, &copy);
     }
     Ok(())
 }
@@ -3082,7 +3107,11 @@ pub(crate) fn link_summoned_copies(ctx: &ReducerContext) -> u64 {
             .collect();
         for copy in copies {
             link_copy(ctx, &copy, spawn_guid);
-            hide(ctx, copy);
+            if disabled_spawn(&copy) {
+                unload(ctx, copy);
+            } else {
+                hide(ctx, copy);
+            }
             linked += 1;
         }
     }

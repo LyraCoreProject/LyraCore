@@ -619,14 +619,36 @@ fn script_load_reveals_disabled_objects_and_preserves_a_pending_respawn() {
     shard.assert_sql(&format!(
         "UPDATE game_gameobject SET despawned = true WHERE guid = {guid}"
     ));
+    // Import negative-time placements with DISABLED through the normal
+    // metadata-before-placement path. Only an explicit load makes 9 valid.
+    let [unloaded, resident, summoned] = [2, 3, 4].map(|offset| {
+        let id = packed_gameobject_spawn_guid(SUMMONED_ENTRY + offset);
+        shard.insert_row(
+            "game_gameobject_summoned_spawn",
+            &[("guid", &id), ("load_only", &false)],
+        );
+        let mut row = support::world_placement(id, SUMMONED_ENTRY, 0, [103., 100., 100.], 0);
+        row.spawn_flags = lyracore_shared::constants::creature_spawn_flags::DISABLED;
+        support::load_placements(&shard, "insert", &[row]);
+        assert!(!shown(&shard, id));
+        id
+    });
     let steps = format!(
-        "0,0,0,source>source,failure-policy:abort\
-         ~0,0,1,source>optional-selected,load-gameobject:{guid}\
-         ~0,0,2,gameobject-guid:{guid}>source,set-go-state:2\
-         ~0,0,3,source>optional-selected,load-gameobject:{guid}\
-         ~0,0,4,source>optional-selected,despawn-go:{timed}:60\
-         ~0,0,5,source>optional-selected,load-gameobject:{timed}\
-         ~0,0,6,source>optional-selected,set-go-state:2"
+        "0,0,0,source>source,failure-policy:continue\
+         ~0,0,1,source>optional-selected,respawn-gameobject:{unloaded}:60\
+         ~0,0,2,source>source,failure-policy:abort\
+         ~0,0,3,source>optional-selected,load-gameobject:{resident}\
+         ~0,0,4,source>optional-selected,load-gameobject:{summoned}\
+         ~0,0,5,source>optional-selected,load-gameobject:{summoned}\
+         ~0,0,6,source>optional-selected,respawn-gameobject:{summoned}:60\
+         ~0,0,7,source>optional-selected,load-gameobject:{guid}\
+         ~0,0,8,gameobject-guid:{guid}>source,set-go-state:2\
+         ~0,0,9,source>optional-selected,load-gameobject:{guid}\
+         ~0,0,10,gameobject-guid:{guid}>gameobject-guid:{summoned},set-go-flags:64\
+         ~0,0,11,gameobject-guid:{guid}>gameobject-guid:{summoned},modify-go-flags:16:add\
+         ~0,0,12,source>optional-selected,despawn-go:{timed}:60\
+         ~0,0,13,source>optional-selected,load-gameobject:{timed}\
+         ~0,0,14,source>optional-selected,set-go-state:2"
     );
     let packed = format!("{},{BUTTON_ENTRY};{steps}", ScriptTable::GameObject as u8);
     shard.assert_call("debug_load_scripts", &[&format!("{packed:?}")]);
@@ -640,6 +662,13 @@ fn script_load_reveals_disabled_objects_and_preserves_a_pending_respawn() {
         ))[0]["state"]
             == "2"
     }));
+    assert!(!shown(&shard, unloaded));
+    assert!(!shown(&shard, resident));
+    assert!(shown(&shard, summoned));
+    let flags = shard.query_rows(&format!(
+        "SELECT flags FROM game_script_object_flags WHERE guid = {guid}"
+    ));
+    assert_eq!(number::<u32>(&flags[0], "flags"), 80);
     assert!(shown(&shard, guid));
     let loaded = &shard.query_rows(&format!(
         "SELECT state, respawn_at_micros FROM game_gameobject WHERE guid = {guid}"
