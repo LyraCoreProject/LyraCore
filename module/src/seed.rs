@@ -39,7 +39,7 @@ pub fn init(ctx: &ReducerContext) {
     seed_spell_registry(ctx);
     grant_tester_kit(ctx);
     crate::items::seed_compatibility_enchantments(ctx);
-    crate::native::query::discovery::seed(ctx);
+    crate::native::query::discovery::initialize(ctx);
     arm_interval_schedules(ctx);
     crate::client_state::stamp_backfilled(ctx);
 }
