@@ -14,6 +14,7 @@ struct Portal {
 }
 
 struct Visit {
+    position: Point,
     cost: f32,
     parent: u32,
     via: Portal,
@@ -53,6 +54,7 @@ fn search(mesh: &Mesh, from: Point, to: Point, limit: usize) -> Option<Corridor>
     let mut visits = BTreeMap::from([(
         start,
         Visit {
+            position: from,
             cost: 0.,
             parent: start,
             via: Portal {
@@ -75,7 +77,7 @@ fn search(mesh: &Mesh, from: Point, to: Point, limit: usize) -> Option<Corridor>
             best = goal;
             break;
         }
-        let at = lerp(visit.via.left, visit.via.right, 0.5);
+        let at = visit.position;
         let gap = distance(at, to);
         if gap < remaining {
             remaining = gap;
@@ -84,10 +86,19 @@ fn search(mesh: &Mesh, from: Point, to: Point, limit: usize) -> Option<Corridor>
         let poly = &mesh[&id];
         for i in 0..poly.vertices.len() {
             for (next, a, b) in portals(mesh, poly, i) {
-                let mid = lerp(a, b, 0.5);
+                // DetourNavMeshQuery.cpp:1041–1079 (d9173eca) fixes a
+                // node's position on discovery. A better parent changes
+                // the corridor, not the point used to compare costs.
+                // Compare parallel openings from one parent separately.
+                // External links can enter on different tile sides.
+                let prior = visits.get(&next);
+                let mid = match prior {
+                    Some(v) if v.parent != id && v.parent >> 16 == id >> 16 => v.position,
+                    _ => lerp(a, b, 0.5),
+                };
                 let tail = distance(mid, to);
                 let candidate = cost + distance(at, mid) + if next == goal { tail } else { 0. };
-                match visits.get(&next) {
+                match prior {
                     Some(v) if v.cost <= candidate => continue,
                     None if visits.len() >= limit => continue,
                     _ => {}
@@ -103,6 +114,7 @@ fn search(mesh: &Mesh, from: Point, to: Point, limit: usize) -> Option<Corridor>
                 visits.insert(
                     next,
                     Visit {
+                        position: mid,
                         cost: candidate,
                         parent: id,
                         via,
@@ -134,7 +146,7 @@ fn search(mesh: &Mesh, from: Point, to: Point, limit: usize) -> Option<Corridor>
     }
     path.reverse();
     Some(Corridor {
-        points: steer(mesh, from, &path),
+        points: steer(mesh, start, from, &path),
         status,
         end,
     })
@@ -145,15 +157,27 @@ fn search(mesh: &Mesh, from: Point, to: Point, limit: usize) -> Option<Corridor>
 // a corner if the outgoing surface supports it, then pull the remaining
 // corridor again from the new position. The caller still tests every
 // segment against terrain, collision and the packed wire route.
-fn steer(mesh: &Mesh, mut from: Point, mut path: &[Portal]) -> Vec<(f32, f32)> {
+fn steer(mesh: &Mesh, mut first: u32, mut from: Point, mut path: &[Portal]) -> Vec<(f32, f32)> {
     use lyracore_shared::movement_path::MAX_POINTS;
     let mut points = Vec::new();
+    let Some(end) = path.last() else {
+        return points;
+    };
     'corridor: while let Some((corner, at)) = next_corner(from, path) {
         // Keep the funnel target until the turn. Pulling again before
         // consuming the crossed portals would steer back through them.
         let (landing, passed) = loop {
             let len = squared(from, corner).sqrt();
             let step = crate::nav::steering_stride(len);
+            // getSteerTarget skips a normal corner within 0.4 yards.
+            // Only skip the last bend when a polygon ray reaches the
+            // destination on the same floor, even outside this corridor.
+            if len < 0.4
+                && next_corner(corner, &path[at + 1..]).is_none()
+                && clear_finish(mesh, first, &path[..at], from, end)
+            {
+                break 'corridor;
+            }
             if len <= step {
                 break through_corner(mesh, from, corner, &path[at..path.len() - 1], len, step);
             }
@@ -163,6 +187,7 @@ fn steer(mesh: &Mesh, mut from: Point, mut path: &[Portal]) -> Vec<(f32, f32)> {
                 break 'corridor;
             }
         };
+        first = path[at + passed].next;
         path = &path[at + passed + 1..];
         if squared(from, landing) == 0. {
             continue;
@@ -173,10 +198,24 @@ fn steer(mesh: &Mesh, mut from: Point, mut path: &[Portal]) -> Vec<(f32, f32)> {
             break 'corridor;
         }
     }
-    if let Some(end) = path.last() {
-        points.push((end.left[0], end.left[1]));
-    }
+    points.push((end.left[0], end.left[1]));
     points
+}
+
+fn clear_finish(mesh: &Mesh, first: u32, crossed: &[Portal], from: Point, end: &Portal) -> bool {
+    // A vertex can belong to several portals. Start the ray on the
+    // approach polygon, before crossing any of the coincident edges.
+    let mut approach = crossed.iter().rev().map(|p| p.next).chain([first]);
+    let Some((id, start)) = approach.find_map(|id| {
+        let (point, inside) = closest(&mesh[&id], from);
+        inside.then_some((id, point))
+    }) else {
+        return false;
+    };
+    let goal = closest(&mesh[&end.next], end.left).0;
+    squared(goal, end.left) == 0.
+        && super::trace(mesh, id, start, goal, Some(start), &mut |_| None)
+            .is_some_and(|hit| squared(hit, goal) == 0. && (hit[2] - goal[2]).abs() < 0.01)
 }
 
 // Several portals can meet at a single vertex. Only continue into
@@ -273,6 +312,36 @@ mod tests {
         assert_eq!(partial.end, [2., 1., 2.]);
         mesh.remove(&3);
         assert!(search(&mesh, from, [20., 0., 2.], 512).is_none());
+    }
+
+    #[test]
+    fn a_second_parent_does_not_move_the_search_node_or_force_a_short_final_turn() {
+        // Four polygons within one tile. The east route reaches
+        // the goal first. Moving the goal node to the west opening when
+        // trying the north route would instead select a straight path.
+        let mut start = square(1, 0., 2.);
+        let mut east = square(2, 2., 2.);
+        let mut north = square(3, 0., 2.);
+        let mut goal = square(4, 2., 2.);
+        for p in north.vertices.iter_mut().chain(&mut goal.vertices) {
+            p[1] += 2.;
+        }
+        start.neighbours = vec![0, 2, 3, 0];
+        east.neighbours[2] = 4;
+        north.neighbours[1] = 4;
+        let mut mesh = Mesh::from([(1, start), (2, east), (3, north), (4, goal)]);
+        let from = [0.6, -0.8, 2.];
+        let to = [3.3, 2.9, 2.];
+        let path = search(&mesh, from, to, 4).unwrap();
+        // One stride leaves 0.28 yd to the corner. The finish can cross
+        // the north polygon directly, but cannot cross a missing polygon.
+        assert_eq!(path.points.len(), 2);
+        let (x, y) = path.points[0];
+        assert!((x - 1.828).abs() < 0.001 && (y - 0.779).abs() < 0.001);
+        assert_eq!(path.points[1], (3.3, 2.9));
+        mesh.remove(&3);
+        let blocked = search(&mesh, from, to, 4).unwrap();
+        assert_eq!(blocked.points, [path.points[0], (2., 1.), (3.3, 2.9)]);
     }
 
     #[test]
