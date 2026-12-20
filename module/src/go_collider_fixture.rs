@@ -1,10 +1,10 @@
 //! Even successful verification aborts the transaction to preserve existing rows.
 #![expect(clippy::disallowed_fields, reason = "debug fixtures stage stored rows")]
 
-use crate::game_world_entity;
 use crate::gameobject::game_gameobject;
 use crate::go_collider::game_go_collider;
 use crate::go_model::game_go_model;
+use crate::{game_corpse_loot_eligible, game_world_entity};
 use lyracore_shared::vmap::{encode, TriClass, VmapTri};
 use spacetimedb::sats::bsatn;
 use spacetimedb::{reducer, ReducerContext, Table, Timestamp};
@@ -562,13 +562,24 @@ pub fn debug_assert_go_collision(ctx: &ReducerContext) -> Result<(), String> {
             )?;
         }
         if type_id == go_type::CHEST {
-            // The closed pose after a partial release still has activated loot.
-            for (state, deadline, expected_hit) in [
-                (0, 0, Some(1.0)),
-                (1, 0, None),
-                (0, crate::time::now_micros(ctx) + 300_000_000, None),
-                (0, 0, Some(1.0)),
+            // A scripted lid can be open without loot or closed with a live roll.
+            for (state, deadline, active) in [
+                (0, 0, false),
+                (1, 0, false),
+                (1, 0, true),
+                (0, 0, true),
+                (0, crate::time::now_micros(ctx) + 300_000_000, true),
+                (0, 0, false),
             ] {
+                let openers = ctx.db.game_corpse_loot_eligible();
+                openers.by_corpse().delete(guid);
+                if active {
+                    openers.insert(crate::CorpseLootEligible {
+                        id: 0,
+                        corpse_guid: guid,
+                        eligible_guid: 1,
+                    });
+                }
                 let mut chest = ctx
                     .db
                     .game_gameobject()
@@ -578,7 +589,7 @@ pub fn debug_assert_go_collision(ctx: &ReducerContext) -> Result<(), String> {
                 chest.state = state;
                 chest.respawn_at_micros = deadline;
                 chest.update(ctx);
-                rays(ctx, 0, expected_hit)?;
+                rays(ctx, 0, (!active).then_some(1.0))?;
             }
         }
         crate::gameobject::despawn_from_relay(ctx, guid)?;
