@@ -517,16 +517,8 @@ fn set_pose(shard: &Standalone, guid: &str, (x, y): (f32, f32)) {
     ));
 }
 
-#[test]
-#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn an_arriving_character_is_noticed_by_a_creature_whose_leg_draws_it_in_range() {
-    use lyracore_shared::spatial::{grid_cell, GRID_CELL_SIZE, MAP_COORD_MAX};
-    let mut shard = Standalone::start("arrival-aggro-on-a-leg");
-    shard.publish_module();
-    shard.assert_call("claim_operator", &[]);
-    shard.assert_call("install_guid_range", &["0"]);
-    shard.assert_call("debug_spawn_player_entity", &["1"]);
-    shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
+fn arrival_fixture(name: &str) -> (Standalone, String) {
+    let shard = stage(name);
     for (id, faction, group, friends, enemies) in [(1, 1, 3, 2, 12), (14, 16, 8, 0, 1)] {
         shard.assert_sql(&format!(
             "DELETE FROM game_faction_template WHERE id = {id}"
@@ -550,6 +542,54 @@ fn an_arriving_character_is_noticed_by_a_creature_whose_leg_draws_it_in_range() 
         "UPDATE game_world_entity SET faction_template = 14 WHERE guid = {wolf}"
     ));
 
+    shard.assert_sql("UPDATE game_character SET played_total_secs = 1 WHERE guid = 1");
+    (shard, wolf)
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn arrival_aggro_turns_a_stationary_creature_only_on_its_movement_update() {
+    let (shard, wolf) = arrival_fixture("arrival-facing");
+    let player = shard
+        .query_rows("SELECT x, y, z FROM game_world_entity WHERE guid = 1")
+        .remove(0);
+    set_pose(
+        &shard,
+        &wolf,
+        (number::<f32>(&player, "x") + 2.5, number(&player, "y")),
+    );
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET orientation = 0, z = {} WHERE guid = {wolf}",
+        player["z"]
+    ));
+    shard.assert_sql("UPDATE game_world_entity SET godmode = false WHERE guid = 1");
+    let mut wire = shard.connect_reducers(&["SELECT * FROM game_native_packet"]);
+    wire.call("native_world_open", json!([42])).unwrap();
+    wire.call("debug_native_enter_world", json!([1])).unwrap();
+    let facing = || {
+        number::<f32>(
+            &shard.query_rows(&format!(
+                "SELECT orientation FROM game_world_entity WHERE guid = {wolf}"
+            ))[0],
+            "orientation",
+        )
+    };
+    assert_eq!(
+        shard.query_rows(&format!(
+            "SELECT target_guid FROM game_melee_attack WHERE attacker_guid = {wolf}"
+        ))[0]["target_guid"],
+        "1"
+    );
+    assert_eq!(facing(), 0.0);
+    shard.assert_call("debug_advance_roll_batch", &["20"]);
+    assert!((facing().abs() - std::f32::consts::PI).abs() < 0.001);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_arriving_character_is_noticed_by_a_creature_whose_leg_draws_it_in_range() {
+    use lyracore_shared::spatial::{grid_cell, GRID_CELL_SIZE, MAP_COORD_MAX};
+    let (shard, wolf) = arrival_fixture("arrival-aggro-on-a-leg");
     // The leg draws the wolf inside the relocation notifier's 40 yd limit.
     // Its stored point in the same cell is outside the 100 yd visibility radius.
     let character = shard
@@ -604,7 +644,6 @@ fn an_arriving_character_is_noticed_by_a_creature_whose_leg_draws_it_in_range() 
 
     // Exercise the arrival notifier itself. A first-login cinematic makes
     // the Character untargetable until a later proximity check.
-    shard.assert_sql("UPDATE game_character SET played_total_secs = 1 WHERE guid = 1");
     let mut wire = shard.connect_reducers(&["SELECT * FROM game_native_packet"]);
     wire.call("native_world_open", json!([42])).unwrap();
     wire.call("debug_native_enter_world", json!([1])).unwrap();
