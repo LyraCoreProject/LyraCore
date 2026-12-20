@@ -50,8 +50,7 @@ type Effect = (u8, u8, i32, u8, i32);
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn judgement_of_light_heals_the_attacker_who_strikes_the_judged_unit_and_not_its_caster() {
     let mut shard = Standalone::start("judgement-of-light");
-    stage(&mut shard);
-    shard.clear_schedule("game_melee_schedule");
+    stage_light(&mut shard);
     let judge = spawn_wolf(&shard);
     let attacker = spawn_wolf(&shard);
     for wolf in [judge, attacker] {
@@ -86,8 +85,7 @@ fn judgement_of_light_heals_the_attacker_who_strikes_the_judged_unit_and_not_its
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn judgement_of_light_heals_more_when_its_paladin_held_the_redemption_bonus() {
     let mut shard = Standalone::start("judgement-of-light-redemption");
-    stage(&mut shard);
-    shard.clear_schedule("game_melee_schedule");
+    stage_light(&mut shard);
     let judge = spawn_wolf(&shard);
     let attacker = spawn_wolf(&shard);
     set_health(&shard, attacker, WOUNDED);
@@ -373,6 +371,14 @@ fn judgement_of_justice_ends_the_flee_of_a_fleeing_creature_for_good() {
         wolf_distance(&shard, wolf) < MELEE_YD,
         "vmangos Aura::HandlePreventFleeing ends the flee for good"
     );
+}
+
+fn stage_light(shard: &mut Standalone) {
+    stage(shard);
+    shard.clear_schedule("game_melee_schedule");
+    // The virtual clock inherits the creature tick cursor. A sense pass during the
+    // proc window would also heal the wounded level-one wolves for two health.
+    shard.clear_schedule("game_creature_move_schedule");
 }
 
 fn stage(shard: &mut Standalone) {
