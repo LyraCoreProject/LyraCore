@@ -603,7 +603,14 @@ pub(crate) fn refresh_leash(ctx: &ReducerContext, guid_a: u64, guid_b: u64) {
 }
 
 pub(crate) fn disengage(ctx: &ReducerContext, guid: u64) {
-    disengage_with_combat_check(ctx, guid, false, false, &[]);
+    disengage_with_combat_check(ctx, guid, false, false, &[], None);
+}
+
+pub(super) fn disengage_after_kill(ctx: &ReducerContext, victim: u64, killer: Option<u64>) {
+    let pet = killer.filter(|&guid| {
+        guid != victim && lyracore_shared::guid::high(guid) == lyracore_shared::guid::PET
+    });
+    disengage_with_combat_check(ctx, victim, false, false, &[], pet);
 }
 
 impl crate::WorldEntity {
@@ -621,15 +628,15 @@ impl crate::WorldEntity {
 /// `disengage`, but `guid` keeps its Loot Tag: vmangos `CombatStop` leaves the loot recipient,
 /// which only an evade or a respawn resets.
 pub(crate) fn disengage_keeping_tag(ctx: &ReducerContext, guid: u64) {
-    disengage_with_combat_check(ctx, guid, false, true, &[]);
+    disengage_with_combat_check(ctx, guid, false, true, &[], None);
 }
 
 pub(crate) fn suspend_hostile_references(ctx: &ReducerContext, guid: u64) {
-    disengage_with_combat_check(ctx, guid, true, false, &[]);
+    disengage_with_combat_check(ctx, guid, true, false, &[], None);
 }
 
 pub(crate) fn vanish(ctx: &ReducerContext, guid: u64, guards: &[u64]) {
-    disengage_with_combat_check(ctx, guid, false, false, guards);
+    disengage_with_combat_check(ctx, guid, false, false, guards, None);
 }
 
 // Unit::DealDamage gives a player a victim on a direct spell hit without arming swings.
@@ -698,6 +705,7 @@ fn disengage_with_combat_check(
     defer_character_exit: bool,
     keeps_own_tag: bool,
     guards: &[u64],
+    killing_pet: Option<u64>,
 ) {
     // Deletion loses the movement generator. Only CHASE lets an escort
     // leave combat with attackers still present (Unit::SelectHostileTarget).
@@ -728,7 +736,14 @@ fn disengage_with_combat_check(
     clear_target(ctx, guid);
     for a in &attackers_of_guid {
         clear_target(ctx, *a);
-        crate::creatures::cycle::pet_lost_victim(ctx, *a, guid);
+        if Some(*a) != killing_pet {
+            crate::creatures::cycle::pet_lost_victim(ctx, *a, guid);
+        }
+    }
+    // Unit.cpp:1182–1188 invokes the killer's AI even for a spell kill
+    // without an attack row. The reward recipient is not the killer.
+    if let Some(pet) = killing_pet {
+        crate::creatures::cycle::pet_killed_unit(ctx, pet, guid);
     }
     if !chasers.is_empty()
         && ctx

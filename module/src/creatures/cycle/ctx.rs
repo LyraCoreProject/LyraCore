@@ -273,7 +273,7 @@ pub(crate) fn initialize_chase(
     ) else {
         return (false, false);
     };
-    let chase = world.chase_motion(&actor, leg.as_ref(), crate::time::now_micros(ctx));
+    let chase = world.chase_motion(&actor, leg.as_ref(), crate::time::now_micros(ctx), None);
     if !super::chase_allowed(&world, actor.guid, &chase)
         || super::must_stand(&world, actor.guid, &chase)
     {
@@ -313,6 +313,14 @@ pub(crate) fn direct_attack(ctx: &ReducerContext, guid: u64, victim: u64) {
 /// The victim's teardown already removed the attack row. Keep the old victim for
 /// PetAI::KilledUnit so selection can consider attackers that have not swung yet.
 pub(crate) fn pet_lost_victim(ctx: &ReducerContext, guid: u64, victim: u64) {
+    finish_pet_attack(ctx, guid, victim, false);
+}
+
+pub(crate) fn pet_killed_unit(ctx: &ReducerContext, guid: u64, victim: u64) {
+    finish_pet_attack(ctx, guid, victim, true);
+}
+
+fn finish_pet_attack(ctx: &ReducerContext, guid: u64, victim: u64, killed: bool) {
     use lyracore_shared::guid;
     if guid::high(guid) != guid::PET {
         return;
@@ -323,17 +331,34 @@ pub(crate) fn pet_lost_victim(ctx: &ReducerContext, guid: u64, victim: u64) {
     if unit.dead || !crate::creatures::pet_power::is_character_pet(&unit) {
         return;
     }
-    if ctx
-        .db
-        .game_melee_attack()
-        .attacker_guid()
-        .find(guid)
-        .is_some()
-    {
+    let has_victim = || {
+        ctx.db
+            .game_melee_attack()
+            .attacker_guid()
+            .find(guid)
+            .is_some()
+    };
+    if has_victim() {
         return;
     }
     crate::combat::engage::clear_target(ctx, guid);
-    crate::spell::break_channel(ctx, guid);
+    if crate::spell::break_channel(ctx, guid) {
+        // An interruption hook can take another victim or dismiss the pet.
+        if has_victim()
+            || crate::pass::unit(ctx, guid).is_none_or(|fresh| {
+                fresh.dead
+                    || fresh.owner_guid != unit.owner_guid
+                    || !crate::helpers::in_same_partition(&fresh, unit.map_id, unit.instance_id)
+            })
+        {
+            return;
+        }
+    }
+    if killed {
+        // PetAI.cpp:395–412 stops the flashing attack button separately
+        // after interrupting casts, before choosing the next victim.
+        crate::native::combat::attack_stopped(ctx, guid, victim);
+    }
     if pet::current_orders(ctx, unit.owner_guid).command_target == victim {
         pet::cancel_attack_order(ctx, unit.owner_guid);
     }
@@ -378,8 +403,12 @@ pub(crate) fn recheck_chases(ctx: &ReducerContext, now_ms: u32, mut chasers: Vec
                 if row.chase_sample.is_some_and(|s| !s.due(now_ms)) {
                     continue;
                 }
-                let Some(mut c) = world.pursuit(&TickScope::Only(instance), guid, row.target_guid)
-                else {
+                let Some(mut c) = world.pursuit(
+                    &TickScope::Only(instance),
+                    guid,
+                    row.target_guid,
+                    Some(&row),
+                ) else {
                     continue;
                 };
                 // A later melee recheck follows an existing target before
@@ -396,7 +425,7 @@ pub(crate) fn recheck_chases(ctx: &ReducerContext, now_ms: u32, mut chasers: Vec
 /// Unit::HandlePetCommand starts pursuit before the next movement tick.
 pub(crate) fn start_pet_chase(ctx: &ReducerContext, pet: &WorldEntity, target: u64) {
     let mut world = CtxWorld::between_ticks(ctx);
-    if let Some(chase) = world.pursuit(&TickScope::Only(pet.instance_id), pet.guid, target) {
+    if let Some(chase) = world.pursuit(&TickScope::Only(pet.instance_id), pet.guid, target, None) {
         world.chase_expansions.set(CHASE_SEARCH_EXPANSIONS);
         super::chase_one(&mut world, crate::time::now_ms_u32(ctx), chase);
     }
@@ -599,9 +628,15 @@ impl<'a> CtxWorld<'a> {
         }
     }
 
-    fn pursuit(&self, scope: &TickScope, guid: u64, target: u64) -> Option<Pursuit> {
+    fn pursuit(
+        &self,
+        scope: &TickScope,
+        guid: u64,
+        target: u64,
+        attack: Option<&MeleeAttack>,
+    ) -> Option<Pursuit> {
         let now = crate::time::now_micros(self.ctx);
-        self.pursuit_at(scope, guid, target, now, |victim| {
+        self.pursuit_at(scope, guid, target, now, attack, |victim| {
             self.pursuit_target(victim, now)
         })
     }
@@ -611,9 +646,13 @@ impl<'a> CtxWorld<'a> {
         c: &WorldEntity,
         leg: Option<&CreatureSpline>,
         now_micros: u64,
+        attack: Option<&MeleeAttack>,
     ) -> super::ChaseMotion {
         super::ChaseMotion {
-            routing: tick::creature_is_routing(self.ctx, c),
+            routing: attack.map_or_else(
+                || tick::creature_is_routing(self.ctx, c),
+                |row| tick::attack_is_routing(self.ctx, row),
+            ),
             leg: leg
                 .filter(|s| crate::world::leg_in_flight(c, Some(s), now_micros))
                 .map(|s| super::ChaseLeg {
@@ -651,6 +690,7 @@ impl<'a> CtxWorld<'a> {
         guid: u64,
         target: u64,
         now_micros: u64,
+        attack: Option<&MeleeAttack>,
         project: impl FnOnce(&WorldEntity) -> PursuitTarget,
     ) -> Option<Pursuit> {
         let (c, victim, leg) = self.pursuit_pair(scope, guid, target)?;
@@ -685,7 +725,7 @@ impl<'a> CtxWorld<'a> {
                 }),
             combat_reach: combat_reach(self.ctx, &c),
             victim_combat_reach: projected.combat_reach,
-            motion: self.chase_motion(&c, leg.as_ref(), now_micros),
+            motion: self.chase_motion(&c, leg.as_ref(), now_micros, attack),
             chase_distance: if crate::creatures::alterac_troops::rider(&c) {
                 25.0
             } else if c.entry == crate::creatures::daphne::ENTRY {
@@ -3023,7 +3063,7 @@ impl CtxWorld<'_> {
                     list_id,
                     named,
                     victim: row.target_guid,
-                    fleeing: tick::creature_is_routing(self.ctx, &c)
+                    fleeing: tick::attack_is_routing(self.ctx, row)
                         || crate::spell::fear_source(self.ctx, c.guid).is_some(),
                     timers: state.map(|state| ListTimers {
                         next_pass_ms: state.next_pass_ms,
@@ -4031,12 +4071,18 @@ impl PursuitSink for CtxWorld<'_> {
         self.pursuit_attacks(scope)
             .iter()
             .filter_map(|row| {
-                let mut pursuit =
-                    self.pursuit_at(scope, row.attacker_guid, row.target_guid, now, |victim| {
+                let mut pursuit = self.pursuit_at(
+                    scope,
+                    row.attacker_guid,
+                    row.target_guid,
+                    now,
+                    Some(row),
+                    |victim| {
                         *targets
                             .entry(victim.guid)
                             .or_insert_with(|| self.pursuit_target(victim, now))
-                    })?;
+                    },
+                )?;
                 pursuit.chase_sample = row.chase_sample;
                 pursuit.chase_failed = row.chase_failed || row.unreachable_since_ms != 0;
                 Some(pursuit)
@@ -4191,24 +4237,39 @@ impl RoutSink for CtxWorld<'_> {
 
     fn routers(&self, scope: &TickScope) -> Vec<Router> {
         let now = crate::time::now_ms(self.ctx);
-        let entities = self.ctx.db.game_world_entity();
         let splines = self.ctx.db.game_creature_spline();
         self.combat_rows
             .melee(self.ctx)
             .iter()
             .filter_map(|row| {
+                // Most fights never flee. They need neither a mover and victim
+                // projection nor a spline read in this pass.
+                if row.rout_ends_ms == 0 {
+                    return None;
+                }
                 let c = tick::movable_creature(self.ctx, row.attacker_guid, scope)?;
+                if !tick::attack_is_routing(self.ctx, row) {
+                    return None;
+                }
+                let leg = splines.guid().find(c.guid);
+                let at = crate::world::position_on_leg(
+                    &c,
+                    leg.as_ref(),
+                    crate::time::now_micros(self.ctx),
+                );
                 Some(Router {
                     guid: c.guid,
-                    at: self.point_of(&c),
+                    at: Point {
+                        x: at.x,
+                        y: at.y,
+                        z: at.z,
+                    },
                     victim: Some(row.target_guid),
-                    victim_at: entities
-                        .guid()
-                        .find(row.target_guid)
+                    victim_at: crate::pass::unit(self.ctx, row.target_guid)
                         .map(|t| self.point_of(&t)),
                     rout_ends_ms: row.rout_ends_ms,
-                    routing: tick::creature_is_routing(self.ctx, &c),
-                    committed: now < row.rout_resume_ms || splines.guid().find(c.guid).is_some(),
+                    routing: true,
+                    committed: now < row.rout_resume_ms || leg.is_some(),
                 })
             })
             .chain(
@@ -4219,7 +4280,7 @@ impl RoutSink for CtxWorld<'_> {
                     .filter((now + 1)..)
                     .filter_map(|row| {
                         let c = tick::movable_creature(self.ctx, row.creature_guid, scope)?;
-                        let source = entities.guid().find(row.source)?;
+                        let source = crate::pass::unit(self.ctx, row.source)?;
                         if !crate::helpers::in_same_partition(&source, c.map_id, c.instance_id) {
                             return None;
                         }

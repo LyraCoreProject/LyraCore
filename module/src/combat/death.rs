@@ -236,7 +236,7 @@ fn kill_creature_with_attribution(
         }
         crate::creatures::begin_death_dispatch(ctx, target_guid, killer);
         let pet_corpse = !guardian && crate::creatures::on_pet_death(ctx, target_guid);
-        disengage(ctx, target_guid);
+        super::engage::disengage_after_kill(ctx, target_guid, killer);
         if !guardian {
             crate::spell::break_channel(ctx, target_guid);
             crate::spell::remove_auras_on_death(ctx, target_guid);
@@ -382,7 +382,7 @@ fn kill_creature_with_attribution(
         .filter(&target_guid)
         .map(|t| (t.source_guid, t.threat))
         .collect();
-    disengage(ctx, target_guid);
+    super::engage::disengage_after_kill(ctx, target_guid, killer);
     drop(corpse);
     crate::combo::forget(ctx, target_guid);
     crate::threat::clear_taunt_lock(ctx, target_guid);
@@ -769,7 +769,7 @@ fn kill_character(
     let killer = (killer_guid != 0).then_some(killer_guid);
     crate::creatures::begin_death_dispatch(ctx, victim_guid, killer);
     crate::creatures::mandokir::slay(ctx, killer_guid, &victim);
-    disengage(ctx, victim_guid);
+    super::engage::disengage_after_kill(ctx, victim_guid, killer);
     crate::combo::forget(ctx, victim_guid);
     crate::spell::break_channel(ctx, victim_guid);
     crate::battleground::remember_spirit_heal_pet(ctx, victim_guid);
