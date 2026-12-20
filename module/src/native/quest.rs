@@ -1,4 +1,4 @@
-use super::owner::{collect_packets, queue_fields, Action, OwnerPackets};
+use super::owner::{collect_packets, queue_fields, Action};
 pub(crate) mod remote;
 use super::locale;
 use crate::actor::{ActionRefusal, ActionRefusalKind};
@@ -895,11 +895,9 @@ pub(super) fn receive(
                     .map_err(|refusal| AcceptQuestRefusal::from(String::from(refusal)))
                     .and_then(|_| accept_offered_quest(ctx, guid, giver, q.quest_id))
             };
-            let (accepted, mut batch) = if crate::gameobject::is_gameobject_guid(giver) {
-                collect_packets(guid, Action::Accept, accept)
-            } else {
-                (accept(), OwnerPackets::default())
-            };
+            // HandleQuestgiverAcceptQuest closes gossip for every giver before
+            // the player's dirty quest log and inventory fields are delivered.
+            let (accepted, mut batch) = collect_packets(guid, Action::Accept, accept);
             match accepted {
                 Ok(()) => {
                     let values = batch.values(ctx);
