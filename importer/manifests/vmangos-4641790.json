@@ -801,7 +801,8 @@
         "real": [
           "bounding_radius",
           "combat_reach",
-          "speed_run"
+          "speed_run",
+          "speed_walk"
         ],
         "integer": [
           "build",
@@ -1511,6 +1512,7 @@
           "leash_range",
           "mana_multiplier",
           "speed_run",
+          "speed_walk",
           "xp_multiplier"
         ],
         "text": [

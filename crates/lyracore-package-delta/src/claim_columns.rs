@@ -583,6 +583,7 @@ const GAME_CREATURE_TEMPLATE: &[Column] = &[
     Column { name: "xp_multiplier", ty: FieldType::F32, has_default: true },
     Column { name: "leash_range", ty: FieldType::F32, has_default: true },
     Column { name: "movement_type", ty: FieldType::U8, has_default: true },
+    Column { name: "walk_speed_rate", ty: FieldType::F32, has_default: true },
 ];
 
 const GAME_CREATURE_SPAWN: &[Column] = &[
