@@ -4178,8 +4178,7 @@ fn apply_delegating_effect(
             {
                 crate::native::spell::instant_kill(ctx, caster_guid, target_guid, e.spell_id);
                 let damage = crate::combat::final_damage(ctx, target_guid, unit.health);
-                let hit =
-                    crate::combat::Hit::spell(crate::combat::HitSource::Spell, e.spell_id, false);
+                let hit = crate::combat::Hit::instant_kill(e.spell_id);
                 crate::combat::apply_hit(ctx, caster_guid, target_guid, damage, hit);
             }
             EffectHit::none()

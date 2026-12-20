@@ -191,6 +191,8 @@ impl HitSource {
 #[derive(Clone, Copy)]
 pub(crate) struct Hit {
     pub source: HitSource,
+    /// Unit::DealDamage's DIRECT_DAMAGE, independent of weapon proc classification.
+    pub direct_damage: bool,
     pub spell_id: u32,
     pub crit: bool,
     pub blocked: bool,
@@ -219,6 +221,7 @@ impl Hit {
     pub(crate) fn spell(source: HitSource, spell_id: u32, crit: bool) -> Self {
         Self {
             source,
+            direct_damage: source.is_weapon() && spell_id == 0,
             spell_id,
             crit,
             blocked: false,
@@ -230,6 +233,15 @@ impl Hit {
             seated_victim: false,
             raised_by_proc: false,
             raising_spell: 0,
+        }
+    }
+
+    // SpellEffects.cpp:283 uses DIRECT_DAMAGE for the remaining health.
+    // Retain the spell identity for proc, combat and weapon skill checks.
+    pub(crate) fn instant_kill(spell_id: u32) -> Self {
+        Self {
+            direct_damage: true,
+            ..Self::spell(HitSource::Spell, spell_id, false)
         }
     }
 
@@ -569,8 +581,7 @@ pub(crate) fn apply_hit(
         }
     }
     let reward_dealt_rage = |credit| {
-        if weapon
-            && hit.spell_id == 0
+        if hit.direct_damage
             && attacker_guid != target_guid
             && attacker
                 .as_ref()

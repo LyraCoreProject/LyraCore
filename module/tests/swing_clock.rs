@@ -428,6 +428,39 @@ fn lethal_spell_stops_both_directions_once_without_rearming_the_corpse() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn instant_kill_rewards_the_warrior_for_remaining_health_only() {
+    use lyracore_shared::spell::taxonomy::E_INSTAKILL;
+    let fight = Fight::start("instant-rage");
+    let warrior = fight.warrior;
+    let pool = |guid: u64, field: &str| -> u32 {
+        number(
+            &fight.shard.query_rows(&format!(
+                "SELECT {field} FROM game_world_entity WHERE guid = {guid}"
+            ))[0],
+            field,
+        )
+    };
+    for (i, health) in [80, 500].into_iter().enumerate() {
+        let wolf = fight.near[i];
+        fight.shard.assert_sql(&format!(
+            "UPDATE game_world_entity SET power = 0, level = 1 WHERE guid = {warrior}"
+        ));
+        fight.shard.assert_sql(&format!(
+            "UPDATE game_world_entity SET godmode = false, health = {health}, max_health = {health} WHERE guid = {wolf}"
+        ));
+        cast_direct_hit(&fight, wolf, 5091950 + i as u32, 5);
+        assert_eq!(pool(warrior, "power"), 0, "ordinary spell damage");
+        let remaining = pool(wolf, "health");
+        assert!(remaining > 0 && remaining < health);
+        // No clock advancement or white swing. At level one each point
+        // dealt here gives ten tenths of rage, capped at a full bar.
+        cast_hit(&fight, wolf, 5091960 + i as u32, E_INSTAKILL, 100000);
+        assert_eq!(pool(warrior, "power"), (remaining * 10).min(1000));
+    }
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn instakill_and_periodic_death_stop_the_existing_victim_once_each_way() {
     use lyracore_shared::spell::taxonomy::{A_PERIODIC_DAMAGE, E_INSTAKILL};
     for (name, spell, kind, delay) in [
