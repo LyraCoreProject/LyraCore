@@ -6768,7 +6768,8 @@ pub(crate) fn begin_loaded_cast(
         // pet commands and autocasts share the melee slot. No generic wake.
         crate::combat::queued_strike::interrupt_of(ctx, caster_guid);
         crate::combat::queued_strike::queue(ctx, caster_guid, spell_id);
-        announce_start(ctx, request, &caster, hdr, cast_ms);
+        super::cooldown::start_queued_global(ctx, caster_guid, hdr, request.clock(ctx));
+        announce_start(ctx, request, hdr, cast_ms);
         return Ok(CastStart::Resolved);
     }
 
@@ -6807,20 +6808,14 @@ pub(crate) fn begin_loaded_cast(
         cast_ms,
         crate::time::now(ctx),
     ));
-    announce_start(ctx, request, &caster, hdr, cast_ms);
+    start_global_cooldown(ctx, &caster, hdr, request.clock(ctx));
+    announce_start(ctx, request, hdr, cast_ms);
     Ok(CastStart::Started(CastHandle::from_row(ctx, cast)))
 }
 
-fn announce_start(
-    ctx: &ReducerContext,
-    request: &CastRequest,
-    caster: &WorldEntity,
-    hdr: &Spell,
-    cast_ms: u32,
-) {
+fn announce_start(ctx: &ReducerContext, request: &CastRequest, hdr: &Spell, cast_ms: u32) {
     let caster_guid = request.caster_guid;
     let spell_id = request.spell_id;
-    start_global_cooldown(ctx, caster, hdr, request.clock(ctx));
     crate::spell::control::break_auras_on_action(ctx, caster_guid, hdr);
     crate::SpellCastEvent::insert_at(
         ctx,

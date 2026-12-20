@@ -56,7 +56,25 @@ pub(crate) fn start_global_cooldown(
         ms = global_duration(spell, ms, haste);
     }
     if ms != 0 {
-        record_global(ctx, caster.guid, spell.gcd_category, now, ms);
+        record_global(ctx, caster.guid, spell.gcd_category, now, ms, 0);
+    }
+}
+
+pub(super) fn start_queued_global(
+    ctx: &ReducerContext,
+    caster: u64,
+    spell: &Spell,
+    now: Timestamp,
+) {
+    if spell.gcd_ms != 0 {
+        record_global(
+            ctx,
+            caster,
+            spell.gcd_category,
+            now,
+            spell.gcd_ms,
+            spell.spell_id,
+        );
     }
 }
 
@@ -65,7 +83,14 @@ fn deadline(now: Timestamp, ms: u32) -> Timestamp {
         .unwrap_or(now)
 }
 
-fn record_global(ctx: &ReducerContext, caster_guid: u64, category: u32, now: Timestamp, ms: u32) {
+fn record_global(
+    ctx: &ReducerContext,
+    caster_guid: u64,
+    category: u32,
+    now: Timestamp,
+    ms: u32,
+    queued_melee_spell: u32,
+) {
     let cooldowns = ctx.db.game_global_cooldown();
     let ready_at = deadline(now, ms);
     match cooldowns
@@ -75,7 +100,11 @@ fn record_global(ctx: &ReducerContext, caster_guid: u64, category: u32, now: Tim
     {
         Some(row) if row.ready_at > now => {}
         Some(row) => {
-            cooldowns.id().update(GlobalCooldown { ready_at, ..row });
+            cooldowns.id().update(GlobalCooldown {
+                ready_at,
+                queued_melee_spell,
+                ..row
+            });
         }
         None => {
             cooldowns.insert(GlobalCooldown {
@@ -83,6 +112,7 @@ fn record_global(ctx: &ReducerContext, caster_guid: u64, category: u32, now: Tim
                 caster_guid,
                 category,
                 ready_at,
+                queued_melee_spell,
             });
         }
     }
@@ -344,6 +374,7 @@ impl Recovery {
                 GCD_CATEGORY_GLOBAL,
                 crate::time::now(ctx),
                 self.own,
+                0,
             );
         }
         if let Some(owner) = self.charmer {

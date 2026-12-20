@@ -1975,6 +1975,11 @@ category 133 cooldown. Cancelling a timed cast clears only its category.
 public and transient: a row lingers after `ready_at` and is overwritten by the next cooldown in its
 category. Packages claim `gcd_category`; a Package Delta without it gives a new spell category 0.
 
+The appended `queued_melee_spell` identifies the preparing NPC or pet strike that can cancel its
+own cooldown. Existing rows default to zero and keep their deadlines. Consuming a strike clears
+the marker and keeps the cooldown. Character transfers retain the four original fields and
+restore the marker as zero.
+
 ### Aura interrupt bits
 
 `game_spell.aura_interrupt` keeps the vmangos `AuraInterruptFlags` the Module acts on, renumbered.

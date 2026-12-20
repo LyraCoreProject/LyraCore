@@ -1,7 +1,7 @@
 use spacetimedb::ReducerContext;
 
 use crate::spell::{SpellCastEventKind, StrikeSwingReport};
-use crate::{game_spell, game_spell_effect, game_world_entity, WorldEntity};
+use crate::{game_global_cooldown, game_spell, game_spell_effect, game_world_entity, WorldEntity};
 use crate::{Spell, SpellCastEvent, SpellEffect};
 
 #[derive(Clone, Copy)]
@@ -20,6 +20,10 @@ pub(crate) struct QueuedStrikeDamage {
 
 pub(crate) fn queue(ctx: &ReducerContext, unit_guid: u64, spell_id: u32) {
     if let Some(mut unit) = ctx.db.game_world_entity().guid().find(unit_guid) {
+        if unit.next_swing_spell != 0 {
+            // An effect can also write the slot without starting a cooldown.
+            release_global(ctx, &unit, End::Consumed);
+        }
         unit.next_swing_spell = spell_id;
         unit.update(ctx);
     }
@@ -30,10 +34,39 @@ pub(crate) fn forget(unit: &mut WorldEntity) {
     unit.next_swing_spell = 0;
 }
 
+enum End {
+    Consumed,
+    Interrupted,
+}
+
+// Spell::cancel resets the GCD while preparing. The original timer can expire
+// before the swing, so the current category may already belong to another cast.
+fn release_global(ctx: &ReducerContext, unit: &WorldEntity, end: End) {
+    if !lyracore_shared::guid::is_unit(unit.guid) {
+        return;
+    }
+    let cooldowns = ctx.db.game_global_cooldown();
+    let owned = cooldowns
+        .by_caster_category()
+        .filter(&unit.guid)
+        .find(|row| row.queued_melee_spell == unit.next_swing_spell);
+    if let Some(mut row) = owned {
+        match end {
+            End::Interrupted => {
+                cooldowns.id().delete(row.id);
+            }
+            End::Consumed => {
+                row.queued_melee_spell = 0;
+                cooldowns.id().update(row);
+            }
+        }
+    }
+}
+
 pub(crate) fn clear(ctx: &ReducerContext, guid: u64) {
-    let entities = ctx.db.game_world_entity();
-    if let Some(mut e) = entities.guid().find(guid) {
+    if let Some(mut e) = ctx.db.game_world_entity().guid().find(guid) {
         if e.next_swing_spell != 0 {
+            release_global(ctx, &e, End::Consumed);
             forget(&mut e);
             e.update(ctx);
         }
@@ -131,7 +164,18 @@ fn interrupt(ctx: &ReducerContext, unit: &WorldEntity) {
     if unit.next_swing_spell == 0 {
         return;
     }
-    clear(ctx, unit.guid);
+    let Some(mut current) = ctx.db.game_world_entity().guid().find(unit.guid) else {
+        return;
+    };
+    if current.next_swing_spell != unit.next_swing_spell {
+        return;
+    }
+    release_global(ctx, &current, End::Interrupted);
+    forget(&mut current);
+    current.update(ctx);
+    if lyracore_shared::guid::is_unit(unit.guid) {
+        crate::creatures::pet_spell::cast_cut_short(ctx, unit.guid);
+    }
     SpellCastEvent::insert(
         ctx,
         SpellCastEvent {
