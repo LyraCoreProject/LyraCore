@@ -2811,6 +2811,13 @@ fn vmangos_creature_entries(
             .map(|row| row.number("entry"))
             .collect();
     }
+    expand_creature_entries(dump, args, vmangos_creature_seeds(dump, args)?)
+}
+
+fn vmangos_creature_seeds(
+    dump: &impl TableRows,
+    args: &WorldImportArgs,
+) -> Result<std::collections::HashSet<u64>> {
     let mut entries = args
         .scope
         .forced_creature_entries
@@ -2837,6 +2844,14 @@ fn vmangos_creature_entries(
             entries.extend(choices.into_iter().map(u64::from));
         }
     }
+    Ok(entries)
+}
+
+fn expand_creature_entries(
+    dump: &impl TableRows,
+    args: &WorldImportArgs,
+    mut entries: std::collections::HashSet<u64>,
+) -> Result<std::collections::HashSet<u64>> {
     entries.extend([416, 1860, 1863, 5676, 5677, 12861]);
     if entries.contains(&11501) {
         entries.insert(14353); // King Gordok summons Mizzle, whose gossip reveals the tribute.
@@ -3427,8 +3442,34 @@ fn vmangos_creature_ai(
         .iter()
         .map(|row| row.number::<u64>("entry"))
         .collect::<Result<std::collections::HashSet<_>>>()?;
-    let mut entries = vmangos_creature_entries(dump, args)?;
-    let world = script_world(dump, args, &entries)?;
+    let mut seeds = if args
+        .world_profile
+        .is_some_and(|profile| profile.name() == "full-world")
+    {
+        std::collections::HashSet::new()
+    } else {
+        vmangos_creature_seeds(dump, args)?
+    };
+    let mut entries = if args
+        .world_profile
+        .is_some_and(WorldImportProfile::imports_all_templates)
+    {
+        templates.clone()
+    } else {
+        expand_creature_entries(dump, args, seeds.clone())?
+    };
+    let mut world = script_world(dump, args, &entries)?;
+    if !world.object_events.events.is_empty() {
+        // The template catalogue also holds display-only entries and dependencies
+        // of raw commands that may be refused. They are not EventAI starters.
+        seeds.extend(world.creature_spawns.values().copied().map(u64::from));
+        eventai::vmangos::include_native_summons(&mut seeds);
+        vmangos_creatures::include_summoned_speakers(&mut seeds);
+        world
+            .object_events
+            .actors
+            .extend(seeds.into_iter().filter_map(|id| u32::try_from(id).ok()));
+    }
     entries.extend(world.creature_spawns.values().copied().map(u64::from));
     source.set_script_world(dump, world)?;
     let (eventai, manifest) = loop {
