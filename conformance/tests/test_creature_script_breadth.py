@@ -118,11 +118,16 @@ class CreatureScriptBreadthTests(unittest.TestCase):
             self.assertEqual(covered, {})
 
     def test_counts_duplicate_rows_and_script_ids_in_separate_tables(self):
-        users, _, handled, _ = script_breadth.measure(self.connection, [])
+        self.connection.execute(
+            'INSERT INTO areatrigger_scripts VALUES (73, 999, 0, 0, 0, 0, 0, 0)'
+        )
+        users, covered, handled, _ = script_breadth.measure(self.connection, [])
         self.assertEqual(users[7], {'gossip_scripts:72@1', 'generic_scripts:72@1',
                                     'generic_scripts:72@2'})
         self.assertEqual(users[13], {'areatrigger_scripts:72@1'})
-        self.assertNotIn(13, handled)
+        self.assertEqual(users[999], {'areatrigger_scripts:73@2'})
+        self.assertEqual(handled, {0, 7, 13, 15})
+        self.assertEqual(covered, {})
 
     def test_quest_and_spell_credit_requires_the_source_and_its_result(self):
         quest = packet('answer', 0x198, entry=6627)
