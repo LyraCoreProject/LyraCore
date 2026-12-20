@@ -2,7 +2,7 @@ use lyracore_protocol::codec;
 use lyracore_protocol::messages::vanilla::opcodes::{ClientOpcodeMessage, ServerOpcodeMessage};
 use spacetimedb::{reducer, table, ConnectionId, ReducerContext, Table};
 
-use crate::aoi::game_aoi_grant;
+use crate::aoi::{game_aoi_grant, AoiGrant, GAME_OBJECT, TRANSPORT};
 use crate::character::{game_character_login_redirect, CharacterDeparture, LoginRedirect};
 use crate::game_world_entity;
 
@@ -420,6 +420,29 @@ pub(crate) fn unit_descriptor(
     Some(create)
 }
 
+// Map::SendInitTransports excludes the rider's own transport. Map::SendInitSelf
+// creates that one immediately before the owner, then local visibility follows.
+#[derive(Default)]
+struct EntryGrants {
+    transports: Vec<AoiGrant>,
+    carrier: Option<AoiGrant>,
+    local: Vec<AoiGrant>,
+}
+
+fn entry_grants(grants: impl Iterator<Item = AoiGrant>, riding: Option<(u8, u64)>) -> EntryGrants {
+    let mut entry = EntryGrants::default();
+    for grant in grants {
+        if grant.layer != TRANSPORT && !grant.elevator {
+            entry.local.push(grant);
+        } else if riding == Some((grant.layer, grant.entity_guid)) {
+            entry.carrier = Some(grant);
+        } else {
+            entry.transports.push(grant);
+        }
+    }
+    entry
+}
+
 pub(super) fn enter_character(
     ctx: &ReducerContext,
     connection: NativeWorldConnection,
@@ -536,27 +559,31 @@ pub(super) fn enter_character(
         },
     )?;
     self_create.set_freshness(codec::CreateFreshness::Known);
-    let mut grants: Vec<_> = ctx.db.game_aoi_grant().by_viewer().filter(guid).collect();
-    grants.sort_by_key(|grant| grant.layer != crate::aoi::TRANSPORT);
-    // A Passenger's self CREATE names its Transport, so the client must already have it.
-    let carrier = crate::transport::passenger(ctx, guid).and_then(|passenger| {
-        let carrier = crate::transport::guid(passenger.transport_entry);
-        grants
-            .iter()
-            .position(|grant| grant.layer == crate::aoi::TRANSPORT && grant.entity_guid == carrier)
-    });
-    let movement = carrier.and_then(|_| super::transport::passenger_movement(ctx, &live));
-    if let (Some(index), Some(movement)) = (carrier, movement) {
-        if super::visibility::create(
-            ctx,
-            connection.connection_id,
-            &grants.remove(index),
-            false,
-            Some(entry),
-        ) {
-            self_create
-                .set_passenger_movement(&movement)
-                .map_err(|error| error.to_string())?;
+    use crate::transport::game_elevator_passenger;
+    let riding = crate::transport::passenger(ctx, guid)
+        .map(|p| (TRANSPORT, crate::transport::guid(p.transport_entry)))
+        .or_else(|| {
+            ctx.db
+                .game_elevator_passenger()
+                .character_guid()
+                .find(guid)
+                .map(|p| (GAME_OBJECT, p.elevator))
+        });
+    let EntryGrants {
+        transports,
+        carrier,
+        local,
+    } = entry_grants(ctx.db.game_aoi_grant().by_viewer().filter(guid), riding);
+    for grant in transports {
+        super::visibility::create(ctx, connection.connection_id, &grant, false, Some(entry));
+    }
+    if let Some(grant) = &carrier {
+        if super::visibility::create(ctx, connection.connection_id, grant, false, Some(entry)) {
+            if let Some(movement) = super::transport::passenger_movement(ctx, &live) {
+                self_create
+                    .set_passenger_movement(&movement)
+                    .map_err(|error| error.to_string())?;
+            }
         }
     }
     // Player::BuildCreateUpdateBlockForPlayer builds the inventory and owner together.
@@ -581,18 +608,9 @@ pub(super) fn enter_character(
         packet.body,
         false,
     );
-    if entry == crate::character::WorldEntry::Login {
-        // Player::UpdateZone uses the zone at the landing point, never a
-        // saved zone from before a teleport into unmapped terrain.
-        use crate::game_area;
-        let at = crate::world::position(ctx, &live);
-        if crate::terrain::zone_id_at(ctx, live.map_id, at.x, at.y).is_some_and(|zone| {
-            zone != 0 && zone == live.zone_id && ctx.db.game_area().id().find(zone).is_some()
-        }) {
-            super::environment::enter_zone(ctx, connection.connection_id, &live);
-        }
+    if entry == crate::character::WorldEntry::WorldPort {
+        replay_item_details(ctx, connection.connection_id, &items)?;
     }
-    replay_item_details(ctx, connection.connection_id, &items)?;
     let connection_id = connection.connection_id;
     open_world_session(
         ctx,
@@ -619,10 +637,21 @@ pub(super) fn enter_character(
     }
 
     // Relays find the Character through its `game_native_player` row, so they follow its insert.
-    for grant in grants {
+    for grant in local {
         super::visibility::create(ctx, connection_id, &grant, false, Some(entry));
     }
     if entry == crate::character::WorldEntry::Login {
+        // SendInitialPacketsAfterAddToMap follows local visibility.
+        // Player::UpdateZone uses the zone at the landing point, never a
+        // saved zone from before a teleport into unmapped terrain.
+        use crate::game_area;
+        let at = crate::world::position(ctx, &live);
+        if crate::terrain::zone_id_at(ctx, live.map_id, at.x, at.y).is_some_and(|zone| {
+            zone != 0 && zone == live.zone_id && ctx.db.game_area().id().find(zone).is_some()
+        }) {
+            super::environment::enter_zone(ctx, connection_id, &live);
+        }
+        replay_item_details(ctx, connection_id, &items)?;
         crate::character::resume_login(ctx, guid)?;
     } else {
         // HandleMoveWorldportAckOpcode joins the raid before UpdateZone sends world states.
@@ -1507,6 +1536,46 @@ fn release_mover(ctx: &ReducerContext, player: &NativePlayer, body: &[u8]) -> Re
 mod tests {
     use super::*;
     use crate::character::WorldEntry;
+
+    #[test]
+    fn entry_separates_only_the_present_carrier_from_map_transports() {
+        let grants = || {
+            [
+                (GAME_OBJECT, 1, false),
+                (TRANSPORT, 2, false),
+                (GAME_OBJECT, 3, true),
+                (TRANSPORT, 4, false),
+            ]
+            .into_iter()
+            .map(|(layer, entity_guid, elevator)| AoiGrant {
+                id: entity_guid,
+                viewer_guid: 5,
+                layer,
+                entity_guid,
+                elevator,
+                chest_active: None,
+            })
+        };
+        for (riding, others, expected) in [
+            (None, vec![2, 3, 4], None),
+            (Some((TRANSPORT, 2)), vec![3, 4], Some(2)),
+            (Some((GAME_OBJECT, 3)), vec![2, 4], Some(3)),
+            (Some((TRANSPORT, 9)), vec![2, 3, 4], None),
+        ] {
+            let entry = entry_grants(grants(), riding);
+            assert_eq!(
+                entry
+                    .transports
+                    .iter()
+                    .map(|g| g.entity_guid)
+                    .collect::<Vec<_>>(),
+                others
+            );
+            assert_eq!(entry.carrier.map(|g| g.entity_guid), expected);
+            assert_eq!(entry.local.len(), 1);
+            assert_eq!(entry.local[0].entity_guid, 1);
+        }
+    }
 
     #[test]
     fn mac_zone_update_resets_only_the_passenger_camera_with_the_current_pose() {

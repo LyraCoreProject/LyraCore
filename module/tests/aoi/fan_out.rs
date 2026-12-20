@@ -853,6 +853,36 @@ fn a_spawned_chest_is_new_and_a_spawned_elevator_is_known_to_every_viewer() {
         assert_eq!(create.field(idx::GAMEOBJECT_STATE), 0);
     }
     assert_creates_differ_only_in(&elevator, &NAMES, &BTreeMap::new());
+
+    // The same elevator already exists when a new viewer enters this map.
+    // Give the map a linked zone so the login also emits world states.
+    scene.shard.insert_row(
+        "game_area",
+        &[("id", &12345), ("area_bit", &123), ("name", &"Arrival")],
+    );
+    scene
+        .shard
+        .assert_sql("UPDATE game_map SET linked_zone = 12345 WHERE id = 0");
+    let (creature, _) = wolf(&mut scene);
+    let entry = scene.enter("Visitor", 1, 1, 1);
+    let packets = scene.received(&entry, "Visitor");
+    let creates = |guid| {
+        let indices: Vec<_> = packets
+            .iter()
+            .enumerate()
+            .filter_map(|(i, p)| create_of(p, guid).map(|_| i))
+            .collect();
+        assert_eq!(indices.len(), 1, "expected one CREATE for {guid}");
+        indices[0]
+    };
+    let lift = creates(elevator.wire_guid);
+    let player = creates(scene.guid("Visitor"));
+    let local = creates(chest.wire_guid);
+    let npc = creates(creature);
+    let states = packets.iter().position(|p| p.opcode == Some(706)).unwrap();
+    let weather = packets.iter().position(|p| p.opcode == Some(756)).unwrap();
+    assert!(lift < player && player < local && player < npc);
+    assert!(local < states && npc < states && states < weather);
 }
 
 #[test]
