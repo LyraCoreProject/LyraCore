@@ -1054,7 +1054,7 @@ mod equipped_summary_tripwire {
     const AURA_TABLES: &str = "module/src/spell/tables.rs";
     const AURA_WRITERS: [&str; 3] = ["delete_row", "insert_from_item", "update"];
     const UNIT_ROWS: &str = "module/src/world/simulation.rs";
-    const UNIT_WRITERS: [&str; 3] = ["delete", "register", "write"];
+    const UNIT_WRITERS: [&str; 3] = ["register", "remove_from_world", "write"];
     // Writes that change only a temporary enchantment's charges, which no summary reads.
     const CHARGE_ONLY: [&str; 1] = ["spend_one_of_several"];
     // What the summary reads; a new table or helper needs clears on its writers and an audit first.
@@ -2570,7 +2570,7 @@ mod creature_teardown_architecture_test {
         ),
         (
             "game_world_entity",
-            &[("module/src/world/simulation.rs", "delete")],
+            &[("module/src/world/simulation.rs", "remove_from_world")],
         ),
         (
             "game_melee_attack",

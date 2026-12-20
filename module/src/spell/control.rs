@@ -2121,6 +2121,66 @@ fn interrupt_cast_with_outcome(
     interrupted
 }
 
+impl PendingCast {
+    /// Spell.cpp:4000–4009 checks on the next spell update. Our scheduler
+    /// wakes only at completion, so recheck at pass end (immediately outside
+    /// a pass). A departure spanning passes can therefore cancel earlier.
+    /// Death alone leaves a unit in the partition and is not a departure.
+    pub(crate) fn target_left(ctx: &ReducerContext, target: u64) {
+        use lyracore_shared::guid;
+        if target == 0 || (guid::high(target) != 0 && !guid::is_unit(target)) {
+            return;
+        }
+        // Interruption hooks can move another unit or replace a preparation.
+        // Drop the iterator first and recheck both units and the exact attempt.
+        let mut attempts: Vec<_> = ctx
+            .db
+            .game_pending_cast()
+            .by_target()
+            .filter(&target)
+            .filter(|cast| {
+                guid::is_unit(cast.caster_guid)
+                    && cast.caster_guid != target
+                    && cast.item_target_guid == 0
+            })
+            .map(|cast| cast.scheduled_id)
+            .collect();
+        if !attempts.is_empty()
+            && crate::pass::with_open(|pass| {
+                pass.departed_cast_attempts.append(&mut attempts);
+            })
+            .is_none()
+        {
+            Self::check_departures(ctx, attempts);
+        }
+    }
+
+    pub(crate) fn check_departures(ctx: &ReducerContext, attempts: Vec<u64>) {
+        for id in attempts {
+            let Some(cast) = ctx.db.game_pending_cast().scheduled_id().find(id) else {
+                continue;
+            };
+            let (guid, target, spell) = (cast.caster_guid, cast.target_guid, cast.spell_id);
+            let units = ctx.db.game_world_entity();
+            let Some(caster) = units.guid().find(guid) else {
+                continue;
+            };
+            if units.guid().find(target).is_some_and(|unit| {
+                crate::helpers::in_same_partition(&unit, caster.map_id, caster.instance_id)
+            }) || !ctx
+                .db
+                .game_spell()
+                .spell_id()
+                .find(spell)
+                .is_some_and(|s| s.selects_unit())
+            {
+                continue;
+            }
+            cancel_cast_attempt(ctx, guid, id);
+        }
+    }
+}
+
 pub(crate) fn cancel_cast_attempt(
     ctx: &ReducerContext,
     caster_guid: u64,
