@@ -259,7 +259,7 @@ def spell_go_misses(body):
 
 
 def update_blocks(packets):
-    """Login puts inventory creates before the player in one SMSG_UPDATE_OBJECT."""
+    """Split leading VALUES and inventory creates from a batched SMSG_UPDATE_OBJECT."""
     for packet, (opcode, body) in enumerate(packets):
         if opcode != 0xa9:
             continue
@@ -269,13 +269,14 @@ def update_blocks(packets):
             if index + 1 == count:
                 yield packet, body[start:]
                 break
-            if body[start] not in (2, 3):
-                break
             kind = start + 2 + body[start + 1].bit_count()
-            if body[kind] not in (1, 2):
+            if body[start] == 0:  # VALUES, including batched equipment changes.
+                mask = kind
+            elif body[start] in (2, 3) and body[kind] in (1, 2):
+                assert body[kind + 1] == 0x10
+                mask = kind + 6
+            else:
                 break
-            assert body[kind + 1] == 0x10
-            mask = kind + 6
             fields = mask + 1 + 4 * body[mask]
             end = fields + 4 * sum(byte.bit_count() for byte in body[mask + 1:fields])
             yield packet, body[start:end]
