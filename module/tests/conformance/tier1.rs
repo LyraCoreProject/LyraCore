@@ -1346,17 +1346,7 @@ fn seed_spell_cast_world(
     seed_statements(shard, super::spell_cast_world::STATEMENTS)
 }
 
-fn seed_rear_offhand_world(
-    shard: &Standalone,
-    scenario: &wire_client::scenario::Scenario,
-) -> Result<()> {
-    use lyracore_package_delta::packed_spell_effect_id;
-    use lyracore_shared::spell::taxonomy::{
-        A_MOD_COMBAT, A_MOD_RESISTANCE, A_MOD_SKILL, COMBAT_CRIT, COMBAT_HIT, E_DUEL,
-        P_COMBAT_PERCENT, P_GAMEOBJECT_ENTRY, P_SCHOOL_MASK, P_SKILL_LINE, T_SELF, T_TARGET_ENEMY,
-    };
-
-    seed_inventory_world(shard, scenario)?;
+fn seed_rear_offhand_priest(shard: &Standalone) {
     shard.insert_row(
         "game_start_position",
         &[
@@ -1396,6 +1386,20 @@ fn seed_rear_offhand_world(
             ("base_mana", &110),
         ],
     );
+}
+
+fn seed_rear_offhand_world(
+    shard: &Standalone,
+    scenario: &wire_client::scenario::Scenario,
+) -> Result<()> {
+    use lyracore_package_delta::packed_spell_effect_id;
+    use lyracore_shared::spell::taxonomy::{
+        A_MOD_COMBAT, A_MOD_RESISTANCE, A_MOD_SKILL, COMBAT_CRIT, COMBAT_HIT, E_DUEL,
+        P_COMBAT_PERCENT, P_GAMEOBJECT_ENTRY, P_SCHOOL_MASK, P_SKILL_LINE, T_SELF, T_TARGET_ENEMY,
+    };
+
+    seed_inventory_world(shard, scenario)?;
+    seed_rear_offhand_priest(shard);
     shard.assert_sql("DELETE FROM game_start_item WHERE race_class = 261");
     for (entry, name, display, slot, armor, durability, price) in [
         (51, "Neophyte's Boots", 9946, 8, 0, 0, 5),
