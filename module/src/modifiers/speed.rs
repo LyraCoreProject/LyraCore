@@ -71,9 +71,8 @@ fn speed_percents(auras: impl IntoIterator<Item = AuraAmount>, speed_kinds: &[u8
 }
 
 pub(crate) fn base_run_speed(ctx: &ReducerContext, guid: u64) -> f32 {
-    use crate::game_world_entity;
     if lyracore_shared::guid::is_unit(guid) {
-        if let Some(unit) = ctx.db.game_world_entity().guid().find(guid) {
+        if let Some(unit) = crate::pass::unit(ctx, guid) {
             return creature_run_speed(ctx, &unit);
         }
     }
@@ -205,16 +204,11 @@ fn base_creature_run_speed(
 }
 
 pub(crate) fn effective_move_speed(ctx: &ReducerContext, guid: u64, base: f32) -> f32 {
-    use crate::game_world_entity;
     // Scripted mounts have a display without a mounted aura. Creatures also
     // use mounted speed bonuses instead of ordinary run bonuses in that state.
     if lyracore_shared::guid::is_unit(guid) {
         return fold_run_speed(base, aura_amounts(ctx, guid), || {
-            ctx.db
-                .game_world_entity()
-                .guid()
-                .find(guid)
-                .map(|unit| unit.mount_display_id != 0)
+            crate::pass::unit(ctx, guid).map(|unit| unit.mount_display_id != 0)
         });
     }
     if let Some(run) = crate::native::movement_orders::confirmed(
