@@ -98,7 +98,12 @@ struct Unit {
     flags: super::view::VisiblePlayerFlags,
     pet: Option<super::pet::PetReplay>,
     attack: Option<super::combat::AttackReplay>,
+    summoner: Option<u64>,
     auras: Vec<Packet>,
+}
+
+fn replay_attack(newly_added: bool, summoner: Option<u64>, victim: u64) -> bool {
+    !newly_added || summoner != Some(victim)
 }
 
 impl Shown {
@@ -132,8 +137,16 @@ impl Shown {
                         .game_creature_ai_summon_origin()
                         .creature_guid()
                         .find(guid)
-                        .filter(|o| o.creator_guid != 0 || o.created_by_spell != 0)
                 };
+                let summoner = creator
+                    .as_ref()
+                    .filter(|o| {
+                        o.creator_guid == 0
+                            && o.created_by_spell == 0
+                            && lyracore_shared::guid::is_creature(o.summoner_guid)
+                    })
+                    .map(|o| o.summoner_guid);
+                let creator = creator.filter(|o| o.creator_guid != 0 || o.created_by_spell != 0);
                 let summon = if entity.owner_guid != 0
                     && (crate::creatures::pet_power::is_character_pet(&entity)
                         || crate::creatures::mini_pet::is_mini_pet(guid, entity.owner_guid))
@@ -157,6 +170,7 @@ impl Shown {
                     flags,
                     pet: super::pet::replay_of(ctx, &entity),
                     attack: super::combat::replay_of(ctx, guid),
+                    summoner,
                     auras: super::aura::seen(ctx, guid),
                     entity,
                 }))
@@ -341,7 +355,11 @@ impl Shown {
                     );
                 }
                 if let Some(attack) = &unit.attack {
-                    attack.send(ctx, connection, viewer);
+                    // A counterattack during AddToWorld predates the first
+                    // grant. Its target and combat flags are already in CREATE.
+                    if replay_attack(newly_added, unit.summoner, attack.target_guid) {
+                        attack.send(ctx, connection, viewer);
+                    }
                 }
                 for packet in &unit.auras {
                     super::send_raw(ctx, connection, packet.opcode, packet.body.clone(), false);
@@ -1351,6 +1369,14 @@ fn updates(old: &WorldEntity, new: &WorldEntity) -> Vec<Update> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_birth_grant_skips_a_summons_immediate_counterattack() {
+        assert!(!replay_attack(true, Some(1), 1));
+        assert!(replay_attack(false, Some(1), 1));
+        assert!(replay_attack(true, Some(1), 2));
+        assert!(replay_attack(true, None, 1));
+    }
 
     #[test]
     fn departing_peers_share_one_out_of_range_block_with_packed_guids() {

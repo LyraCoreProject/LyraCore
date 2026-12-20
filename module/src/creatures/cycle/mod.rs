@@ -1560,9 +1560,9 @@ fn nearest_noticed<W: EngageSink>(
 // Unit::AddToWorld calls ScheduleAINotify(0). CreatureCreatureRelocationWorker
 // notifies the resident first, before WorldObject::SummonCreature calls
 // JustSummoned. Only consider this arrival, not another nearby enemy.
-fn notice_summon<W: EngageSink + IdleSink>(w: &mut W, owner: u64, npc: AggroTarget) {
+fn notice_summon<W: EngageSink + IdleSink>(w: &mut W, owner: u64, npc: AggroTarget) -> bool {
     let Some(s) = w.sensing_creatures(&HashSet::from([owner])).pop() else {
-        return;
+        return false;
     };
     if !(s.guard || s.can_assist)
         || s.victim.is_some()
@@ -1570,15 +1570,17 @@ fn notice_summon<W: EngageSink + IdleSink>(w: &mut W, owner: u64, npc: AggroTarg
         || w.returning_home(owner)
         || !is_aggro_candidate(npc.dead, npc.godmode, npc.taxi_flying)
     {
-        return;
+        return false;
     }
     if let Some(Notice::Attack(victim)) = nearest_in_sight(w, &s, &[], &[npc], &mut Vec::new()) {
         w.engage(owner, victim, Pull::Noticed);
         if w.attack_victim(owner).is_some_and(|v| v.0 == victim) {
             w.enter_combat(owner);
             w.enter_combat(victim);
+            return true;
         }
     }
+    false
 }
 
 fn nearest_in_sight<W: EngageSink>(

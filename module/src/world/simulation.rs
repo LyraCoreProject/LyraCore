@@ -68,7 +68,30 @@ impl WorldEntity {
         self.simulation_indexed = true;
     }
 
-    pub(crate) fn insert(mut self, ctx: &ReducerContext) -> Self {
+    pub(crate) fn insert(self, ctx: &ReducerContext) -> Self {
+        self.register(ctx).show_in_world(ctx)
+    }
+
+    // Map::Add registers the unit before AI notification, then grants
+    // visibility using the state after synchronous combat callbacks.
+    pub(crate) fn insert_with_notice(
+        self,
+        ctx: &ReducerContext,
+        notice: impl FnOnce(u64),
+    ) -> Option<Self> {
+        let guid = self.register(ctx).guid;
+        notice(guid);
+        // An aggro script can also remove the summon.
+        Some(
+            ctx.db
+                .game_world_entity()
+                .guid()
+                .find(guid)?
+                .show_in_world(ctx),
+        )
+    }
+
+    fn register(mut self, ctx: &ReducerContext) -> Self {
         self.world_entry_micros = crate::time::now(ctx).to_micros_since_unix_epoch();
         self.stamp_simulation();
         let entity = ctx.db.game_world_entity().insert(self);
@@ -81,7 +104,11 @@ impl WorldEntity {
             entity.instance_id,
             entity.cell,
         );
-        let entity = crate::creatures::pet_training::prepare_hunter_passives(ctx, entity);
+        crate::creatures::pet_training::prepare_hunter_passives(ctx, entity)
+    }
+
+    fn show_in_world(self, ctx: &ReducerContext) -> Self {
+        let entity = self;
         crate::aoi::entity_changed(ctx, None, &entity);
         crate::spell::area_aura::entered_world(ctx, entity.guid);
         if entity.is_player() {

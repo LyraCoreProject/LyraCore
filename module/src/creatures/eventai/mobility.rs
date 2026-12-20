@@ -1338,6 +1338,10 @@ fn place_summon_entity(
     crate::gameobject::endurance::prepare(&mut entity);
     if matches!(kind, SummonKind::Totem { .. }) {
         crate::creatures::spawn::insert_at_chosen_height(ctx, entity);
+    } else if matches!(kind, SummonKind::Temporary)
+        && lyracore_shared::guid::is_creature(summoner.guid)
+    {
+        crate::creatures::spawn::insert_temporary(ctx, entity, summoner.guid);
     } else {
         crate::creatures::insert_creature_entity(ctx, entity);
     }
@@ -1593,11 +1597,7 @@ fn place_owned_summon(
         faction_template: caster.faction_template,
         contact,
     };
-    let notify = !caster.is_player() && matches!(kind, SummonKind::Temporary);
     let guid = create_summon(ctx, summoner, entry, location, kind)?;
-    if notify {
-        crate::creatures::cycle::temporary_arrived(ctx, caster.guid, guid);
-    }
     super::edges::eventai_on_summoned(ctx, caster.guid, guid, entry);
     Ok(guid)
 }

@@ -674,19 +674,28 @@ pub(crate) fn insert_creature_entity(ctx: &ReducerContext, entity: WorldEntity) 
 }
 
 pub(crate) fn try_insert_creature_entity(ctx: &ReducerContext, entity: WorldEntity) -> bool {
-    insert_spawn(ctx, entity, true)
+    insert_spawn(ctx, entity, true, None)
 }
 
 // Totem::Create has already adjusted the ground position for a swimming owner.
 pub(super) fn insert_at_chosen_height(ctx: &ReducerContext, entity: WorldEntity) -> bool {
-    insert_spawn(ctx, entity, false)
+    insert_spawn(ctx, entity, false, None)
+}
+
+pub(super) fn insert_temporary(ctx: &ReducerContext, entity: WorldEntity, summoner: u64) {
+    insert_spawn(ctx, entity, true, Some(summoner));
 }
 
 #[expect(
     clippy::disallowed_fields,
     reason = "a spawn places the row it inserts"
 )]
-fn insert_spawn(ctx: &ReducerContext, mut entity: WorldEntity, snap_to_floor: bool) -> bool {
+fn insert_spawn(
+    ctx: &ReducerContext,
+    mut entity: WorldEntity,
+    snap_to_floor: bool,
+    summoner: Option<u64>,
+) -> bool {
     if snap_to_floor {
         if let Some(floor) = crate::vmap::floor_z(
             ctx,
@@ -741,7 +750,16 @@ fn insert_spawn(ctx: &ReducerContext, mut entity: WorldEntity, snap_to_floor: bo
     super::brood_afflictions::prepare(ctx, &mut entity);
     super::target_dummy::prepare(&mut entity);
     crate::game_events::war_effort::prepare_collector(ctx, &mut entity);
-    let entity = entity.insert(ctx);
+    let entity = if let Some(actor) = summoner {
+        let Some(entered) = entity.insert_with_notice(ctx, |guid| {
+            super::cycle::temporary_arrived(ctx, actor, guid);
+        }) else {
+            return false;
+        };
+        entered
+    } else {
+        entity.insert(ctx)
+    };
     crate::battleground::guide_spawned(ctx, &entity);
     if entity.dead {
         crate::loot::wielded::equip_corpse(ctx, &entity);
