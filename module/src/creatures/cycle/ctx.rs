@@ -73,6 +73,15 @@ pub(crate) fn run(ctx: &ReducerContext, tick: TickContext) -> CycleOutcome {
     })
 }
 
+#[derive(Clone, Copy)]
+struct PursuitTarget {
+    at: Position,
+    predicted: Option<Point>,
+    spline_until_ms: u32,
+    movement_flags: u32,
+    combat_reach: f32,
+}
+
 struct CtxWorld<'a> {
     ctx: &'a ReducerContext,
     regen_window: crate::combat::RegenWindow,
@@ -527,17 +536,14 @@ impl<'a> CtxWorld<'a> {
         Some((c, victim, leg))
     }
 
-    fn pursuit(&self, scope: &TickScope, guid: u64, target: u64) -> Option<Pursuit> {
-        let (c, victim, leg) = self.pursuit_pair(scope, guid, target)?;
-        let now_micros = crate::time::now_micros(self.ctx);
-        let victim_leg = self.leg_of(&victim);
-        let at = crate::world::position_on_leg(&c, leg.as_ref(), now_micros);
-        let victim_at = crate::world::position_on_leg(&victim, victim_leg.as_ref(), now_micros);
+    fn pursuit_target(&self, victim: &WorldEntity, now_micros: u64) -> PursuitTarget {
+        let victim_leg = self.leg_of(victim);
+        let victim_at = crate::world::position_on_leg(victim, victim_leg.as_ref(), now_micros);
         let victim_leg =
-            victim_leg.filter(|s| crate::world::leg_in_flight(&victim, Some(s), now_micros));
+            victim_leg.filter(|s| crate::world::leg_in_flight(victim, Some(s), now_micros));
         let predicted = if victim_leg.is_some() {
             let p = crate::world::position_on_leg(
-                &victim,
+                victim,
                 victim_leg.as_ref(),
                 now_micros.saturating_add(200_000),
             );
@@ -555,9 +561,7 @@ impl<'a> CtxWorld<'a> {
                 y: victim.y,
                 z: victim.z,
             };
-            let mut future = self
-                .project_movement(&victim, at, victim.orientation, 0.2)
-                .0;
+            let mut future = self.project_movement(victim, at, victim.orientation, 0.2).0;
             if future != at
                 && victim.movement_flags
                     & (lyracore_shared::movement_flags::SWIMMING
@@ -574,15 +578,43 @@ impl<'a> CtxWorld<'a> {
                     at.z,
                 );
             }
-            (future != at && self.line_of_sight(target, Some(at), 0, future)).then_some(future)
+            (future != at && self.line_of_sight(victim.guid, Some(at), 0, future)).then_some(future)
         } else {
             None
         };
-        Some(Pursuit {
+        PursuitTarget {
+            at: victim_at,
             predicted,
-            victim_spline_until_ms: victim_leg.as_ref().map_or(0, |s| {
+            spline_until_ms: victim_leg.as_ref().map_or(0, |s| {
                 ((s.start_micros / 1000) as u32).wrapping_add(s.dur_ms)
             }),
+            movement_flags: translation_flags(victim, victim_leg),
+            combat_reach: combat_reach(self.ctx, victim),
+        }
+    }
+
+    fn pursuit(&self, scope: &TickScope, guid: u64, target: u64) -> Option<Pursuit> {
+        let now = crate::time::now_micros(self.ctx);
+        self.pursuit_at(scope, guid, target, now, |victim| {
+            self.pursuit_target(victim, now)
+        })
+    }
+
+    fn pursuit_at(
+        &self,
+        scope: &TickScope,
+        guid: u64,
+        target: u64,
+        now_micros: u64,
+        project: impl FnOnce(&WorldEntity) -> PursuitTarget,
+    ) -> Option<Pursuit> {
+        let (c, victim, leg) = self.pursuit_pair(scope, guid, target)?;
+        let at = crate::world::position_on_leg(&c, leg.as_ref(), now_micros);
+        let projected = project(&victim);
+        let victim_at = projected.at;
+        Some(Pursuit {
+            predicted: projected.predicted,
+            victim_spline_until_ms: projected.spline_until_ms,
             chase_failed: false,
             chase_sample: None,
             walking: c.movement_flags & lyracore_shared::movement_flags::WALK_MODE != 0,
@@ -600,14 +632,14 @@ impl<'a> CtxWorld<'a> {
                 z: victim_at.z,
             },
             victim_orientation: victim_at.orientation,
-            victim_movement_flags: translation_flags(&victim, victim_leg),
+            victim_movement_flags: projected.movement_flags,
             victim_is_character: victim.is_player(),
             no_backing: c.has_trait(constants::creature_traits::NO_BACKING)
                 || is_pet(c.guid, c.owner_guid, || {
                     crate::creatures::guardian::is_guardian(self.ctx, c.guid)
                 }),
             combat_reach: combat_reach(self.ctx, &c),
-            victim_combat_reach: combat_reach(self.ctx, &victim),
+            victim_combat_reach: projected.combat_reach,
             routing: tick::creature_is_routing(self.ctx, &c),
             leg: leg
                 .filter(|s| crate::world::leg_in_flight(&c, Some(s), now_micros))
@@ -3927,10 +3959,19 @@ impl PursuitSink for CtxWorld<'_> {
             .collect()
     }
     fn pursuits(&self, scope: &TickScope) -> Vec<Pursuit> {
+        // Only this read-only snapshot shares projection, terrain and LOS.
+        // Between-tick rechecks commit movement between attackers.
+        let now = crate::time::now_micros(self.ctx);
+        let mut targets = HashMap::new();
         self.pursuit_attacks(scope)
             .iter()
             .filter_map(|row| {
-                let mut pursuit = self.pursuit(scope, row.attacker_guid, row.target_guid)?;
+                let mut pursuit =
+                    self.pursuit_at(scope, row.attacker_guid, row.target_guid, now, |victim| {
+                        *targets
+                            .entry(victim.guid)
+                            .or_insert_with(|| self.pursuit_target(victim, now))
+                    })?;
                 pursuit.chase_sample = row.chase_sample;
                 pursuit.chase_failed = row.chase_failed || row.unreachable_since_ms != 0;
                 Some(pursuit)
