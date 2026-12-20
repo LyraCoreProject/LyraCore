@@ -234,6 +234,10 @@ impl DeathEntitlement {
 pub(crate) enum LiveLootTagEligibility {
     Available,
     Foreign,
+    // Package API v5 callers match this exhaustively. The indexed live tap
+    // lookup no longer scans a bounded member list, so it cannot hit this limit.
+    #[allow(dead_code)]
+    ReadLimit,
 }
 
 pub(crate) fn controlling_character(ctx: &ReducerContext, source_guid: u64) -> Option<u64> {
