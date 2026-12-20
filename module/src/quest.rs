@@ -1040,7 +1040,7 @@ pub(crate) fn delivery_changed(
         }
         let index = usize::from(objective.obj_index);
         let slot = set_quest_log_entry(ctx, quest.character_guid, quest.quest_entry, true);
-        crate::native::quest::delivery_update(ctx, quest, slot, |mut current| {
+        crate::native::quest::delivery_update(ctx, quest, slot, 0, |mut current| {
             let explored = next < previous && QuestObjectives::read(ctx, &current).explored;
             state.credit(index, previous, next, explored);
             state.save(ctx);
@@ -1263,7 +1263,7 @@ fn credit_event(ctx: &ReducerContext, quest: CharacterQuest) {
         return;
     }
     if QuestObjectives::read(ctx, &quest).explored {
-        recheck_recounted_quest(ctx, quest);
+        recheck_recounted_quest(ctx, quest, 0);
         return;
     }
     CharacterQuestEventCredit::insert(
@@ -2564,14 +2564,18 @@ impl RewardAftermath {
 // Player::AreaExploredOrEventHappens, KilledMonsterCredit, CastedCreatureOrGO
 // and TalkedToCreature recheck completion even when no counter advances.
 // A login recount can satisfy the last delivery without changing quest status.
-fn recheck_recounted_quest(ctx: &ReducerContext, attempt: CharacterQuest) -> bool {
+fn recheck_recounted_quest(
+    ctx: &ReducerContext,
+    attempt: CharacterQuest,
+    target_guid: u64,
+) -> bool {
     let satisfied = objectives_satisfied(ctx, &attempt);
     let mut delivery = QuestDelivery::read(ctx, &attempt);
     if !delivery.recheck_completion(satisfied) {
         return satisfied;
     }
     let slot = set_quest_log_entry(ctx, attempt.character_guid, attempt.quest_entry, true);
-    crate::native::quest::delivery_update(ctx, attempt, slot, |current| {
+    crate::native::quest::delivery_update(ctx, attempt, slot, target_guid, |current| {
         delivery.save(ctx);
         current
     });
@@ -2596,7 +2600,7 @@ pub(crate) fn prepare_reward_offer(
         if attempt.is_active() {
             // HandleQuestgiverRequestRewardOpcode calls CanCompleteQuest again. Login
             // may have recounted enough items without changing the saved status.
-            return recheck_recounted_quest(ctx, attempt);
+            return recheck_recounted_quest(ctx, attempt, 0);
         }
         if attempt.failed {
             return false;
@@ -3154,7 +3158,7 @@ fn advance_objectives(
                 continue;
             }
             if !talk && objectives.explored {
-                recheck_recounted_quest(ctx, cq);
+                credited.push((cq, false));
                 continue;
             }
         }
@@ -3169,23 +3173,27 @@ fn advance_objectives(
                 changed |= objective.advance(&mut cq.counts);
             }
         }
-        if changed {
-            credited.push(cq);
-        } else {
-            recheck_recounted_quest(ctx, cq);
-        }
+        credited.push((cq, changed));
     }
-    if credited.len() <= 1 {
-        if let Some(quest) = credited.pop() {
+    // A full counter can still complete a recounted delivery. Keep those
+    // changes in the same log order and dirty-field boundary as new counts.
+    let apply = |(quest, advanced): (CharacterQuest, bool)| {
+        if advanced {
             quest.update_with_target(ctx, target_guid);
+        } else {
+            recheck_recounted_quest(ctx, quest, target_guid);
+        }
+    };
+    if credited.len() <= 1 {
+        if let Some(change) = credited.pop() {
+            apply(change);
         }
         return;
     }
-    in_log_order(ctx, character_guid, &mut credited, |q| q.quest_entry);
-    // Send all watcher messages before flushing the player's dirty fields.
+    in_log_order(ctx, character_guid, &mut credited, |(q, _)| q.quest_entry);
     crate::native::quest::during_script(ctx, || {
-        for quest in credited {
-            quest.update_with_target(ctx, target_guid);
+        for change in credited {
+            apply(change);
         }
     });
 }

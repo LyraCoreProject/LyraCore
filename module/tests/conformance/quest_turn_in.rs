@@ -2156,7 +2156,10 @@ fn an_untaken_repeatable_auto_complete_quest_is_turned_in_again_and_again() {
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_failed_quest_in_the_log_takes_no_kill_credit() {
-    let (shard, _connection, guid, _giver) = stage("quest-failed-no-credit");
+    use lyracore_protocol::codec::update_mask::quest_log_field;
+    const SMSG_QUESTUPDATE_ADD_KILL: u16 = 0x199;
+    const CMSG_QUESTLOG_SWAP_QUEST: u32 = 0x193;
+    let (shard, connection, guid, _giver) = stage("quest-failed-no-credit");
     for quest in [FAILED_QUEST, KILL_QUEST] {
         seed_quest(&shard, quest, 0, false);
         shard.insert_row(
@@ -2176,23 +2179,47 @@ fn a_failed_quest_in_the_log_takes_no_kill_credit() {
         "debug_expire_quest",
         &[&guid.to_string(), &FAILED_QUEST.to_string()],
     );
-    shard.assert_call(
-        "debug_spawn_at_feet",
-        &[&guid.to_string(), &TEST_WOLF_ENTRY.to_string(), "3.0"],
+    // A third quest requires one kill and a delivery. After the first
+    // kill, a login recount will find its missing item without completing it.
+    shard.insert_row(
+        "game_quest_objective",
+        &[
+            ("id", &9_200_100u64),
+            ("quest_entry", &OBJECTIVE_QUEST),
+            ("obj_index", &1),
+            ("kind", &0),
+            ("target_entry", &TEST_WOLF_ENTRY),
+            ("required_count", &1),
+        ],
     );
-    let wolf = shard
-        .query_rows(&format!(
-            "SELECT guid FROM game_world_entity WHERE entry = {TEST_WOLF_ENTRY}"
-        ))
-        .iter()
-        .map(|row| row["guid"].parse::<u64>().unwrap())
-        .max()
-        .unwrap()
-        .to_string();
-    // A death credits only the Characters that tapped the creature.
-    shard.assert_call("debug_apply_damage", &[&wolf, "1", &guid.to_string()]);
-
-    shard.assert_call("debug_kill_creature", &[&guid.to_string(), &wolf]);
+    grant_quest(&shard, guid, OBJECTIVE_QUEST);
+    shard.assert_sql(&format!(
+        "UPDATE game_item_template SET max_stack = {REQUIRED_COUNT} WHERE entry = {FIXTURE_REINS}"
+    ));
+    let stack = grant(&shard, guid, FIXTURE_REINS, REQUIRED_COUNT - 1, 23);
+    let tap_wolf = || {
+        shard.assert_call(
+            "debug_spawn_at_feet",
+            &[&guid.to_string(), &TEST_WOLF_ENTRY.to_string(), "3.0"],
+        );
+        let wolf = shard
+            .query_rows(&format!(
+                "SELECT guid FROM game_world_entity WHERE entry = {TEST_WOLF_ENTRY} AND dead = false"
+            ))
+            .iter()
+            .map(|row| row["guid"].parse::<u64>().unwrap())
+            .max()
+            .unwrap();
+        shard.assert_call(
+            "debug_apply_damage",
+            &[&wolf.to_string(), "1", &guid.to_string()],
+        );
+        wolf
+    };
+    shard.assert_call(
+        "debug_kill_creature",
+        &[&guid.to_string(), &tap_wolf().to_string()],
+    );
 
     let count = |quest: u32| {
         shard.query_rows(&format!(
@@ -2201,6 +2228,74 @@ fn a_failed_quest_in_the_log_takes_no_kill_credit() {
             .clone()
     };
     assert_eq!(count(KILL_QUEST), "1");
+    assert_eq!(count(FAILED_QUEST), "0");
+
+    shard.assert_call(
+        "native_set_world_settings",
+        &[r#""Welcome to LyraCore.""#, "false", "1", "false"],
+    );
+    drop(connection);
+    assert!(lyracore_test_support::poll_until(
+        lyracore_test_support::POLL_TIMEOUT,
+        || shard
+            .query_rows(&format!(
+                "SELECT guid FROM game_world_entity WHERE guid = {guid}"
+            ))
+            .is_empty()
+    ));
+    shard.assert_sql(&format!(
+        "UPDATE game_item_instance SET stack_count = {REQUIRED_COUNT} WHERE guid = {stack}"
+    ));
+    let mut connection = enter(&shard, guid);
+    assert_eq!(shard.query_rows(&format!(
+        "SELECT incomplete FROM game_character_quest_delivery WHERE character_guid = {guid} AND quest_entry = {OBJECTIVE_QUEST}"
+    ))[0]["incomplete"], "true");
+
+    // Swap two progressing quests around the recounted one. Both kill
+    // notices follow log order and precede a single update of all three slots.
+    shard.insert_row(
+        "game_quest_objective",
+        &[
+            ("id", &9_200_101u64),
+            ("quest_entry", &UNRELATED_QUEST),
+            ("obj_index", &0),
+            ("kind", &0),
+            ("target_entry", &TEST_WOLF_ENTRY),
+            ("required_count", &REQUIRED_COUNT),
+        ],
+    );
+    grant_quest(&shard, guid, UNRELATED_QUEST);
+    request(&mut connection, CMSG_QUESTLOG_SWAP_QUEST, vec![1, 3]);
+    let wolf = tap_wolf();
+    connection.drain_packets();
+    connection
+        .call("debug_kill_creature", json!([guid, wolf]))
+        .unwrap();
+    let mut notices = Vec::new();
+    let mut masks = 0;
+    for (opcode, body) in delivered(&mut connection) {
+        if opcode == SMSG_QUESTUPDATE_ADD_KILL {
+            notices.push(u32::from_le_bytes(body[..4].try_into().unwrap()));
+        } else if opcode == SMSG_UPDATE_OBJECT {
+            for row in super::properties::updates(opcode, &body).unwrap() {
+                if row.guid != guid
+                    || !(1..=3).any(|slot| row.fields.contains_key(&quest_log_field(slot, 1)))
+                {
+                    continue;
+                }
+                masks += 1;
+                assert_eq!(notices, [UNRELATED_QUEST, KILL_QUEST]);
+                assert_eq!(row.fields.get(&quest_log_field(1, 1)), Some(&1));
+                assert_eq!(
+                    row.fields.get(&quest_log_field(2, 1)),
+                    Some(&((QUEST_STATE_COMPLETE << 24) | (1 << 6)))
+                );
+                assert_eq!(row.fields.get(&quest_log_field(3, 1)), Some(&2));
+            }
+        }
+    }
+    assert_eq!(masks, 1);
+    assert_eq!(notices, [UNRELATED_QUEST, KILL_QUEST]);
     assert_eq!(count(FAILED_QUEST), "0");
 }
 

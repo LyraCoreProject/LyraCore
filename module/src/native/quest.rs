@@ -1083,6 +1083,7 @@ pub(crate) fn delivery_update(
     ctx: &ReducerContext,
     old: CharacterQuest,
     slot: u8,
+    target_guid: u64,
     write: impl FnOnce(CharacterQuest) -> CharacterQuest,
 ) {
     let guid = old.character_guid;
@@ -1095,7 +1096,13 @@ pub(crate) fn delivery_update(
     };
     let before = project(&old);
     let after = project(&write(old));
-    send_log_changes(ctx, guid, &[before], &[after], false);
+    send_log_changes(
+        ctx,
+        guid,
+        &[before],
+        &[after],
+        crate::gameobject::is_gameobject_guid(target_guid),
+    );
     super::object::refresh_quest_chests(ctx, guid);
 }
 
