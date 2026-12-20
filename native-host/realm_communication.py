@@ -253,7 +253,7 @@ def check(host):
 def check_contacts(host, worlds, character, enter, received):
     eastern, western = worlds
     account, owner, guid = character('Contactowner', 0)
-    target_account, target, target_guid = character('Contacttarget', 1, online=False)
+    target_account, target, target_guid = character('Contactpeer', 1, online=False)
 
     def profile(race):
         host.wait_until(lambda: host.rows(f'SELECT race FROM game_character_profile WHERE guid = {target_guid}', eastern) == [[race]],
@@ -280,17 +280,17 @@ def check_contacts(host, worlds, character, enter, received):
     host.sql(f'UPDATE game_character SET race = 2 WHERE guid = {target_guid}', western)
     host.call('operator_report_character_profiles', database=western)
     profile(2)
-    command(0x69, b'Contacttarget\0', status(10))
+    command(0x69, b'Contactpeer\0', status(10))
     assert not host.rows(f'SELECT id FROM game_character_contact WHERE owner_guid = {guid}', eastern)
     host.sql(f'UPDATE game_character SET race = 1 WHERE guid = {target_guid}', western)
     host.call('operator_report_character_profiles', database=western)
     profile(1)
-    command(0x69, b'cOnTaCtTaRgEt\0', status(7))
-    command(0x69, b'Contacttarget\0', status(8))
-    command(0x6c, b'Contacttarget\0', status(15))
+    command(0x69, b'cOnTaCtPeEr\0', status(7))
+    command(0x69, b'Contactpeer\0', status(8))
+    command(0x6c, b'Contactpeer\0', status(15))
     lists(b'\0')
     owner.send(0x50, struct.pack('<Q', target_guid))
-    assert received(owner, 0x51) == [(0x51, struct.pack('<Q', target_guid) + b'Contacttarget\0\0' + struct.pack('<III', 1, 0, 1))]
+    assert received(owner, 0x51) == [(0x51, struct.pack('<Q', target_guid) + b'Contactpeer\0\0' + struct.pack('<III', 1, 0, 1))]
 
     enter(target, target_guid)
     level, zone = host.rows(f'SELECT level, zone_id FROM game_world_entity WHERE guid = {target_guid}', western)[0]

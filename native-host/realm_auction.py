@@ -43,7 +43,7 @@ def sell(client, npc, item):
 def check_deletion(host, worlds, character, received):
     fixtures(host, worlds)
     shard = worlds[0]
-    account, client, guid = character('Auctiondelete', 0)
+    account, client, guid = character('Auctiondel', 0)
     settled(host, shard, guid)
     npc = auctioneer(host, shard, guid)
     host.call('debug_set_money', [guid, 1000], database=shard)

@@ -253,8 +253,37 @@ def spell_go_misses(body):
     return spell_go_parts(body)[1]
 
 
+def update_blocks(packets):
+    """Login puts inventory creates before the player in one SMSG_UPDATE_OBJECT."""
+    for packet, (opcode, body) in enumerate(packets):
+        if opcode != 0xa9:
+            continue
+        count, = struct.unpack_from('<I', body)
+        start = 5
+        for index in range(count):
+            if index + 1 == count:
+                yield packet, body[start:]
+                break
+            if body[start] not in (2, 3):
+                break
+            kind = start + 2 + body[start + 1].bit_count()
+            if body[kind] not in (1, 2):
+                break
+            assert body[kind + 1] == 0x10
+            mask = kind + 6
+            fields = mask + 1 + 4 * body[mask]
+            end = fields + 4 * sum(byte.bit_count() for byte in body[mask + 1:fields])
+            yield packet, body[start:end]
+            start = end
+
+
+def creates_for(packets, guid):
+    return [(index, block) for index, block in update_blocks(packets)
+            if block[0] in (2, 3) and packed_guid(block[1:]) == guid]
+
+
 def creates(packets):
-    return [packed_guid(body[6:]) for opcode, body in packets if opcode == 0xa9 and body[5] in (2, 3)]
+    return [packed_guid(block[1:]) for _, block in update_blocks(packets) if block[0] in (2, 3)]
 
 
 def destroys(packets):
@@ -263,10 +292,10 @@ def destroys(packets):
 
 def values(packets, guid, create=False):
     fields = {}
-    for opcode, body in packets:
-        if opcode != 0xa9 or body[:5] != struct.pack('<IB', 1, 0) or body[5] not in ((2, 3) if create else (0,)) or packed_guid(body[6:]) != guid:
+    for _, body in update_blocks(packets):
+        if body[0] not in ((2, 3) if create else (0,)) or packed_guid(body[1:]) != guid:
             continue
-        offset = 7 + body[6].bit_count()
+        offset = 2 + body[1].bit_count()
         if create and body[offset] in (1, 2):  # TYPEID_ITEM or TYPEID_CONTAINER.
             assert body[offset + 1] == 0x10  # ALL, followed by its u32.
             offset += 2 + 4

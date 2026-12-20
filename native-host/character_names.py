@@ -87,7 +87,7 @@ def check(host):
     one, two = connect(account.username), connect(other.username)
     host.call('operator_set_character_start_map', [1, 1, 0])
     create(one, 'AFTERTIMEOUT', 0x31)
-    create(two, 'Pendingcapacity', 0x34)
+    create(two, 'Pendingcap', 0x34)
     host.call('operator_add_peer_shard', [host.identity(western), western])
     host.wait_until(lambda: host.rows("SELECT guid FROM game_character_name WHERE name = 'aftertimeout'")[0][0] != 0,
                     'replayed profile did not complete the reservation', timeout=45)
@@ -109,13 +109,13 @@ def check(host):
     host.call('operator_set_shard_role', [{'some': {'world': host.identity()}}], database=added)
     host.wait_until(lambda: host.rows('SELECT id FROM game_peer_call_retry', added),
                     'conflicting existing names were not refused')
-    create(one, 'Importblocked', 0x2f)
+    create(one, 'Importblock', 0x2f)
     assert len(host.rows('SELECT world FROM game_character_names_ready')) == 2
     host.sql("UPDATE game_character SET name = 'Distinctname' WHERE name = 'LEGACYNAME'", added)
     host.call('operator_report_character_profiles', database=added)
     host.wait_until(lambda: len(host.rows('SELECT world FROM game_character_names_ready')) == 3,
                     'corrected names did not complete the import')
-    create(one, 'Importblocked')
+    create(one, 'Importblock')
     create(one, 'Distinctname', 0x31)
     for client in (one, two):
         client.close()

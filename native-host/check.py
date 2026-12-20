@@ -13,7 +13,7 @@ import traceback
 
 import admission
 from eventai_speech import check_eventai_speech
-from headless import (AUTH_CHALLENGE, INSTANT_LOGOUT, Logon, cast, creates, destroys, item_pointer, packed_guid, read_exact,
+from headless import (AUTH_CHALLENGE, INSTANT_LOGOUT, Logon, cast, creates, creates_for, destroys, item_pointer, packed_guid, read_exact,
                       spell_go_misses, spell_go_parts, spell_id, teleport_ack, values)
 from host import MODULE, TRANSFER_SECONDS, Host
 from operator_items import check_operator_items
@@ -1986,11 +1986,10 @@ def check_transports(host):
         return None
 
     def peer_movement(packets, guid):
-        for index, (opcode, body) in enumerate(packets):
-            if opcode == 0xa9 and body[5] in (2, 3) and packed_guid(body[6:]) == guid:
-                offset = 7 + body[6].bit_count()
-                assert body[offset] == 4
-                return index, body[offset + 2:offset + 2 + 48]
+        for index, body in creates_for(packets, guid):
+            offset = 2 + body[1].bit_count()
+            assert body[offset] == 4
+            return index, body[offset + 2:offset + 2 + 48]
         return None
 
     def heartbeat(time, x, y, offset=None):
@@ -2124,10 +2123,6 @@ def check_transport_crossings(host):
     entry, path = 5090410, 5090411
     transport = (0x1FC0 << 48) | entry
 
-    def creates(packets, guid):
-        return [index for index, (opcode, body) in enumerate(packets)
-                if opcode == 0xa9 and body[5] in (2, 3) and packed_guid(body[6:]) == guid]
-
     def crossing_map():
         rows = host.rows(f'SELECT map_id FROM game_transport_crossing WHERE transport_entry = {entry}')
         return rows[0][0] if rows else None
@@ -2191,7 +2186,7 @@ def check_transport_crossings(host):
         assert crossing_map() == 1
         assert host.rows(f'SELECT health FROM game_character WHERE guid = {sailor.guid}')[0][0] > 1
         assert (0xaa, struct.pack('<Q', transport)) in docker.collect()
-        assert creates(lander.collect(), transport)
+        assert creates_for(lander.collect(), transport)
         assert host.rows(f'SELECT transport_entry FROM game_transport_passenger WHERE character_guid = {sailor.guid}') == [[entry]]
 
         until(lambda: crossing_map() == 0, 30)
@@ -2201,19 +2196,19 @@ def check_transport_crossings(host):
         assert (0x3f, struct.pack('<III', 0, entry, 1)) in stranded
         assert (0x3e, struct.pack('<Iffff', 0, 2, 1, 0, 0)) in stranded
         seen = lander.collect()
-        stranded_create = seen[creates(seen, sailor.guid)[0]][1]
-        offset = 7 + stranded_create[6].bit_count()
+        _, stranded_create = creates_for(seen, sailor.guid)[0]
+        offset = 2 + stranded_create[1].bit_count()
         assert not struct.unpack_from('<I', stranded_create, offset + 2)[0] & 0x02000000
 
         sailor.send(0xdc)
         arrived = sailor.collect()
-        assert creates(arrived, transport)[0] < creates(arrived, sailor.guid)[0]
-        own = arrived[creates(arrived, sailor.guid)[0]][1]
-        offset = 7 + own[6].bit_count()
+        ships = creates_for(arrived, transport)
+        self_index, own = creates_for(arrived, sailor.guid)[0]
+        assert len(ships) == 1 and ships[0][0] < self_index
+        offset = 2 + own[1].bit_count()
         assert own[offset] == 4
         flags, _, _, _, _, _, carried_by, *carried_at = struct.unpack_from('<IIffffQffff', own, offset + 2)
         assert flags & 0x02000000 and carried_by == transport and carried_at == [2, 1, 0, 0]
-        assert len(creates(arrived, transport)) == 1
         dead, health, maximum = host.rows(f'SELECT dead, health, max_health FROM game_world_entity WHERE guid = {sailor.guid}')[0]
         assert not dead and health == maximum
         until(lambda: host.rows(f'SELECT map_id FROM game_world_entity WHERE guid = {sailor.guid}') == [[0]], 3)
@@ -5921,10 +5916,8 @@ def check_continent_shards(host):
         expected = [[True, 20000]] if enabled else [[False, 10000]]
         assert host.rows(f'SELECT pending_godmode, pending_run_speed_mult_bp FROM game_character WHERE guid = {guid}', shard) == expected
         assert host.rows(f'SELECT godmode, run_speed_mult_bp FROM game_world_entity WHERE guid = {guid}', shard) == expected
-        bodies = [body for opcode, body in packets if opcode == 0xa9 and body[5] in (2, 3) and packed_guid(body[6:]) == guid]
-        assert len(bodies) == 1
-        body = bodies[0]
-        offset = 7 + body[6].bit_count()
+        [(_, body)] = creates_for(packets, guid)
+        offset = 2 + body[1].bit_count()
         assert body[offset:offset + 2] == bytes([4, 0x71])
         assert struct.unpack_from('<I', body, offset + 2)[0] == 0
         # Build 5875 has 28 movement bytes and walk speed before run speed.
