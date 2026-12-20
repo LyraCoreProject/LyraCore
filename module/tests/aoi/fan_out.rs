@@ -913,7 +913,7 @@ fn a_spawned_chest_is_new_and_a_spawned_elevator_is_known_to_every_viewer() {
         );
         assert_eq!(create.movement["transport_orientation"], Field::Float(0.5));
     };
-    assert_aboard(scene.regrant(hunter).create("Witness"));
+    assert_aboard(scene.regrant(hunter, false).create("Witness"));
 
     // The same elevator already exists when a new viewer enters this map.
     // Give the map a linked zone so the login also emits world states.
@@ -1005,7 +1005,7 @@ fn a_spawned_chest_is_new_and_a_spawned_elevator_is_known_to_every_viewer() {
                 .shard
                 .query_rows("SELECT character_guid FROM game_elevator_passenger")
                 .is_empty());
-            let ashore = scene.regrant(hunter).create("Witness");
+            let ashore = scene.regrant(hunter, false).create("Witness");
             assert!(!ashore.movement.contains_key("transport_guid"));
         } else {
             assert!(owner[..index]
