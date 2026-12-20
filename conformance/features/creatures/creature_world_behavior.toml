@@ -2,6 +2,9 @@ schema_version = 1
 id = "creature_world_behavior"
 system = "creatures"
 scope = "A creature follows its source spawn, movement, cast and combat behavior."
+# Assistance expiry restarts the current attack. Active placements keep nearby grids awake.
+# A root pauses a timed flee and stops its current interruptible leg on application.
+# Awaiting gameplay verification. See ../../reports/2026-12-20-source-sprint.md
 requests = []
 replies = []
 dependencies = []
@@ -4213,3 +4216,18 @@ rung = "unit"
 path = "module/src/creatures/cycle/harness.rs"
 function = "a_router_rides_its_committed_leg_and_re_rolls_only_once_it_ends"
 rung = "unit"
+
+[[tests]]
+path = "module/tests/creature_assistance.rs"
+function = "a_fleeing_caller_runs_to_the_nearest_helper_then_waits_for_the_call"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/creature_reaction.rs"
+function = "an_active_object_keeps_passive_combat_until_its_grid_can_deactivate"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/paladin_judgements.rs"
+function = "a_wounded_humanoid_under_judgement_of_justice_fights_on_until_the_judgement_ends"
+rung = "durable_module"

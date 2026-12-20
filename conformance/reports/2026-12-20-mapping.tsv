@@ -1,0 +1,528 @@
+area	subject	reference_anchor	lyracore_lead
+outgoing	SMSG_CHAR_CREATE	game/Handlers/CharacterHandler.cpp:188	module/src/native/character.rs:110
+outgoing	SMSG_CHAR_ENUM	game/Handlers/CharacterHandler.cpp:141	module/src/native/mod.rs:1050
+outgoing	SMSG_CHAR_DELETE	game/Handlers/CharacterHandler.cpp:327	module/src/native/character.rs:216
+outgoing	SMSG_NEW_WORLD	game/Objects/Player.cpp:2116	module/src/native/teleport.rs:250
+outgoing	SMSG_TRANSFER_PENDING	game/Objects/Player.cpp:2068	module/src/native/teleport.rs:294
+outgoing	SMSG_TRANSFER_ABORTED	game/Objects/Player.cpp:19208	crates/lyracore-protocol/src/codec/movement.rs:160
+outgoing	SMSG_CHARACTER_LOGIN_FAILED	game/Handlers/CharacterHandler.cpp:375	module/src/native/realm_shard.rs:300
+outgoing	SMSG_LOGIN_SETTIMESPEED	game/Objects/Player.cpp:19140	module/src/native/world.rs:1690
+outgoing	SMSG_LOGOUT_RESPONSE	game/Handlers/MiscHandler.cpp:300	module/src/native/logout.rs:6
+outgoing	SMSG_LOGOUT_COMPLETE	game/Maps/Map.cpp:3502	crates/lyracore-protocol/src/codec/char.rs:225
+outgoing	SMSG_LOGOUT_CANCEL_ACK	game/Handlers/MiscHandler.cpp:350	module/src/native/logout.rs:214
+outgoing	SMSG_NAME_QUERY_RESPONSE	game/Handlers/QueryHandler.cpp:39	module/src/native/social.rs:65
+outgoing	SMSG_PET_NAME_QUERY_RESPONSE	game/Handlers/PetHandler.cpp:196	module/src/native/query.rs:391
+outgoing	SMSG_GUILD_QUERY_RESPONSE	game/Guild/Guild.cpp:864	module/src/native/guild.rs:520
+outgoing	SMSG_ITEM_QUERY_SINGLE_RESPONSE	game/Handlers/ItemHandler.cpp:274	module/src/native/query.rs:204
+outgoing	SMSG_PAGE_TEXT_QUERY_RESPONSE	game/Handlers/QueryHandler.cpp:269	crates/lyracore-protocol/src/codec/item.rs:715
+outgoing	SMSG_QUEST_QUERY_RESPONSE	game/Handlers/QuestHandler.cpp:233	crates/lyracore-protocol/src/codec/quest.rs:407
+outgoing	SMSG_GAMEOBJECT_QUERY_RESPONSE	game/Handlers/QueryHandler.cpp:139	crates/lyracore-protocol/src/codec/gameobject.rs:5
+outgoing	SMSG_CREATURE_QUERY_RESPONSE	game/Handlers/QueryHandler.cpp:118	module/src/native/query.rs:22
+outgoing	SMSG_WHO	game/Handlers/MiscHandler.cpp:96	crates/lyracore-protocol/src/codec/social.rs:19
+outgoing	SMSG_FRIEND_LIST	game/SocialMgr.cpp:115	module/src/native/social.rs:317
+outgoing	SMSG_FRIEND_STATUS	game/SocialMgr.cpp:244	crates/lyracore-protocol/src/codec/social.rs:88
+outgoing	SMSG_IGNORE_LIST	game/SocialMgr.cpp:146	module/src/native/social.rs:337
+outgoing	SMSG_GROUP_INVITE	game/Handlers/GroupHandler.cpp:146	module/src/native/party.rs:632
+outgoing	SMSG_GROUP_DECLINE	game/Handlers/GroupHandler.cpp:214	module/src/native/party.rs:635
+outgoing	SMSG_GROUP_UNINVITE	game/Group/Group.cpp:451	module/src/native/party.rs:648
+outgoing	SMSG_GROUP_SET_LEADER	game/Group/Group.cpp:507	module/src/native/party.rs:638
+outgoing	SMSG_GROUP_DESTROYED	game/Group/Group.cpp:577	module/src/native/party.rs:649
+outgoing	SMSG_GROUP_LIST	game/Group/Group.cpp:498	crates/lyracore-protocol/src/codec/social.rs:786
+outgoing	SMSG_PARTY_MEMBER_STATS	game/Handlers/GroupHandler.cpp:772	crates/lyracore-protocol/src/codec/member_stats.rs:528
+outgoing	SMSG_PARTY_COMMAND_RESULT	game/Handlers/GroupHandler.cpp:49	module/src/native/chat.rs:748
+outgoing	SMSG_GUILD_INVITE	game/Handlers/GuildHandler.cpp:137	module/src/native/guild.rs:741
+outgoing	SMSG_GUILD_DECLINE	game/Handlers/GuildHandler.cpp:232	crates/lyracore-protocol/src/codec/guild.rs:179
+outgoing	SMSG_GUILD_INFO	game/Handlers/GuildHandler.cpp:251	module/src/native/guild.rs:250
+outgoing	SMSG_GUILD_ROSTER	game/Guild/Guild.cpp:805	crates/lyracore-protocol/src/codec/guild.rs:159
+outgoing	SMSG_GUILD_EVENT	game/Guild/Guild.cpp:995	crates/lyracore-protocol/src/codec/guild.rs:10
+outgoing	SMSG_GUILD_COMMAND_RESULT	game/Handlers/GuildHandler.cpp:651	module/src/native/guild.rs:417
+outgoing	SMSG_MESSAGECHAT	game/Chat/Chat.cpp:2549	module/src/native/auction.rs:268
+outgoing	SMSG_CHANNEL_NOTIFY	game/Handlers/ChannelHandler.cpp:32	crates/lyracore-protocol/src/codec/channel.rs:9
+outgoing	SMSG_CHANNEL_LIST	game/Chat/Channel.cpp:513	module/src/native/channel.rs:220
+outgoing	SMSG_UPDATE_OBJECT	game/Objects/Object.cpp:445	crates/lyracore-protocol/src/codec/gameobject.rs:719
+outgoing	SMSG_DESTROY_OBJECT	game/Objects/Object.cpp:501	module/src/native/duel.rs:225
+outgoing	SMSG_READ_ITEM_OK	game/Handlers/ItemHandler.cpp:426	crates/lyracore-protocol/src/codec/item.rs:690
+outgoing	SMSG_READ_ITEM_FAILED	game/Handlers/ItemHandler.cpp:432	crates/lyracore-protocol/src/codec/item.rs:696
+outgoing	SMSG_ITEM_COOLDOWN	game/Objects/Player.cpp:19255	module/src/native/inventory.rs:26
+outgoing	SMSG_GAMEOBJECT_CUSTOM_ANIM	game/Objects/GameObject.cpp:2454	module/src/native/object.rs:5
+outgoing	MSG_MOVE_START_FORWARD	game/Handlers/MovementHandler.cpp:394	crates/lyracore-protocol/src/codec/movement_info.rs:323
+outgoing	MSG_MOVE_START_BACKWARD	game/Handlers/MovementHandler.cpp:394	crates/lyracore-protocol/src/codec/movement_info.rs:324
+outgoing	MSG_MOVE_STOP	game/Handlers/MovementHandler.cpp:394	module/src/native/spline.rs:3
+outgoing	MSG_MOVE_START_STRAFE_LEFT	game/Handlers/MovementHandler.cpp:394	crates/lyracore-protocol/src/codec/movement_info.rs:326
+outgoing	MSG_MOVE_START_STRAFE_RIGHT	game/Handlers/MovementHandler.cpp:394	crates/lyracore-protocol/src/codec/movement_info.rs:327
+outgoing	MSG_MOVE_STOP_STRAFE	game/Handlers/MovementHandler.cpp:394	crates/lyracore-protocol/src/codec/movement_info.rs:328
+outgoing	MSG_MOVE_JUMP	game/Handlers/MovementHandler.cpp:394	crates/lyracore-protocol/src/codec/movement_info.rs:329
+outgoing	MSG_MOVE_START_TURN_LEFT	game/Handlers/MovementHandler.cpp:394	crates/lyracore-protocol/src/codec/movement_info.rs:330
+outgoing	MSG_MOVE_START_TURN_RIGHT	game/Handlers/MovementHandler.cpp:394	crates/lyracore-protocol/src/codec/movement_info.rs:331
+outgoing	MSG_MOVE_STOP_TURN	game/Handlers/MovementHandler.cpp:394	crates/lyracore-protocol/src/codec/movement_info.rs:332
+outgoing	MSG_MOVE_START_PITCH_UP	game/Handlers/MovementHandler.cpp:394	crates/lyracore-protocol/src/codec/movement_info.rs:333
+outgoing	MSG_MOVE_START_PITCH_DOWN	game/Handlers/MovementHandler.cpp:394	crates/lyracore-protocol/src/codec/movement_info.rs:334
+outgoing	MSG_MOVE_STOP_PITCH	game/Handlers/MovementHandler.cpp:394	crates/lyracore-protocol/src/codec/movement_info.rs:335
+outgoing	MSG_MOVE_SET_RUN_MODE	game/Handlers/MovementHandler.cpp:394	crates/lyracore-protocol/src/codec/movement_info.rs:336
+outgoing	MSG_MOVE_SET_WALK_MODE	game/Handlers/MovementHandler.cpp:394	crates/lyracore-protocol/src/codec/movement_info.rs:337
+outgoing	MSG_MOVE_TELEPORT	game/Movement/MovementPacketSender.cpp:225	module/src/native/teleport.rs:496
+outgoing	MSG_MOVE_TELEPORT_ACK	game/Movement/MovementPacketSender.cpp:206	module/src/native/taxi.rs:151
+outgoing	MSG_MOVE_FALL_LAND	game/Handlers/MovementHandler.cpp:394	module/src/spell/knock_back.rs:6
+outgoing	MSG_MOVE_START_SWIM	game/Handlers/MovementHandler.cpp:394	module/src/spell/knock_back.rs:6
+outgoing	MSG_MOVE_STOP_SWIM	game/Handlers/MovementHandler.cpp:394	crates/lyracore-protocol/src/codec/movement_info.rs:340
+outgoing	MSG_MOVE_SET_RUN_SPEED	game/Movement/MovementPacketSender.cpp:31	module/src/native/movement_orders.rs:623
+outgoing	MSG_MOVE_SET_RUN_BACK_SPEED	game/Movement/MovementPacketSender.cpp:32	crates/lyracore-protocol/src/codec/movement.rs:36
+outgoing	MSG_MOVE_SET_WALK_SPEED	game/Movement/MovementPacketSender.cpp:30	crates/lyracore-protocol/src/codec/movement.rs:39
+outgoing	MSG_MOVE_SET_SWIM_SPEED	game/Movement/MovementPacketSender.cpp:33	module/src/native/movement_orders.rs:623
+outgoing	MSG_MOVE_SET_SWIM_BACK_SPEED	game/Movement/MovementPacketSender.cpp:34	crates/lyracore-protocol/src/codec/movement.rs:45
+outgoing	MSG_MOVE_SET_TURN_RATE	game/Movement/MovementPacketSender.cpp:35	crates/lyracore-protocol/src/codec/movement.rs:48
+outgoing	MSG_MOVE_SET_FACING	game/Handlers/MovementHandler.cpp:394	module/src/motion.rs:35
+outgoing	MSG_MOVE_SET_PITCH	game/Handlers/MovementHandler.cpp:394	module/src/motion.rs:36
+outgoing	SMSG_MONSTER_MOVE	game/Movement/spline/MoveSplineInit.cpp:139	module/src/native/creature.rs:92
+outgoing	SMSG_MOVE_WATER_WALK	game/Movement/MovementPacketSender.cpp:344	crates/lyracore-protocol/src/codec/movement.rs:9
+outgoing	SMSG_MOVE_LAND_WALK	game/Movement/MovementPacketSender.cpp:344	crates/lyracore-protocol/src/codec/movement.rs:9
+outgoing	SMSG_FORCE_RUN_SPEED_CHANGE	game/Movement/MovementPacketSender.cpp:31	crates/lyracore-protocol/src/codec/movement.rs:8
+outgoing	SMSG_FORCE_RUN_BACK_SPEED_CHANGE	game/Movement/MovementPacketSender.cpp:32	crates/lyracore-protocol/src/codec/movement.rs:8
+outgoing	SMSG_FORCE_SWIM_SPEED_CHANGE	game/Movement/MovementPacketSender.cpp:33	crates/lyracore-protocol/src/codec/movement.rs:9
+outgoing	SMSG_FORCE_MOVE_ROOT	game/Movement/MovementPacketSender.cpp:343	crates/lyracore-protocol/src/codec/movement.rs:308
+outgoing	SMSG_FORCE_MOVE_UNROOT	game/Movement/MovementPacketSender.cpp:343	crates/lyracore-protocol/src/codec/movement.rs:308
+outgoing	MSG_MOVE_ROOT	game/Movement/MovementPacketSender.cpp:380	crates/lyracore-protocol/src/codec/movement.rs:21
+outgoing	MSG_MOVE_UNROOT	game/Movement/MovementPacketSender.cpp:380	crates/lyracore-protocol/src/codec/movement.rs:24
+outgoing	MSG_MOVE_HEARTBEAT	game/Handlers/MovementHandler.cpp:394	module/src/debug/mod.rs:1162
+outgoing	SMSG_MOVE_KNOCK_BACK	game/Movement/MovementPacketSender.cpp:261	crates/lyracore-protocol/src/codec/movement.rs:326
+outgoing	MSG_MOVE_KNOCK_BACK	game/Movement/MovementPacketSender.cpp:290	module/src/world.rs:1693
+outgoing	SMSG_MOVE_FEATHER_FALL	game/Movement/MovementPacketSender.cpp:346	module/src/native/aura.rs:441
+outgoing	SMSG_MOVE_NORMAL_FALL	game/Movement/MovementPacketSender.cpp:346	module/src/native/aura.rs:441
+outgoing	SMSG_MOVE_SET_HOVER	game/Movement/MovementPacketSender.cpp:345	module/src/native/aura.rs:441
+outgoing	SMSG_MOVE_UNSET_HOVER	game/Movement/MovementPacketSender.cpp:345	module/src/native/aura.rs:442
+outgoing	MSG_MOVE_HOVER	game/Movement/MovementPacketSender.cpp:382	crates/lyracore-protocol/src/codec/movement.rs:50
+outgoing	SMSG_TRIGGER_CINEMATIC	game/Objects/Player.cpp:6051	crates/lyracore-protocol/src/codec/char.rs:300
+outgoing	SMSG_TUTORIAL_FLAGS	game/Server/WorldSession.cpp:1110	module/src/native/world.rs:319
+outgoing	SMSG_EMOTE	game/Objects/Unit.cpp:1850	module/src/native/chat.rs:1446
+outgoing	SMSG_TEXT_EMOTE	game/Handlers/ChatHandler.cpp:692	module/src/native/chat.rs:1501
+outgoing	SMSG_INVENTORY_CHANGE_FAILURE	game/Objects/Player.cpp:11535	module/src/native/economy.rs:375
+outgoing	SMSG_OPEN_CONTAINER	game/Objects/Player.cpp:11554	module/src/native/inventory.rs:7
+outgoing	SMSG_INSPECT	game/Handlers/MiscHandler.cpp:957	module/src/native/world.rs:1310
+outgoing	SMSG_TRADE_STATUS	game/Handlers/TradeHandler.cpp:39	crates/lyracore-protocol/src/codec/trade.rs:2
+outgoing	SMSG_TRADE_STATUS_EXTENDED	game/Handlers/TradeHandler.cpp:58	crates/lyracore-protocol/src/codec/trade.rs:9
+outgoing	SMSG_INITIALIZE_FACTIONS	game/ReputationMgr.cpp:164	module/src/native/world.rs:1689
+outgoing	SMSG_SET_FACTION_VISIBLE	game/ReputationMgr.cpp:183	module/src/native/reputation.rs:119
+outgoing	SMSG_SET_FACTION_STANDING	game/ReputationMgr.cpp:135	crates/lyracore-protocol/src/codec/entity.rs:808
+outgoing	SMSG_SET_PROFICIENCY	game/Objects/Player.cpp:17790	crates/lyracore-protocol/src/codec/item.rs:13
+outgoing	SMSG_ACTION_BUTTONS	game/Chat/MasterPlayer.cpp:326	module/src/native/world.rs:1688
+outgoing	SMSG_INITIAL_SPELLS	game/Objects/Player.cpp:3414	module/src/native/world.rs:316
+outgoing	SMSG_LEARNED_SPELL	game/Objects/Player.cpp:3779	module/src/native/book.rs:98
+outgoing	SMSG_SUPERCEDED_SPELL	game/Objects/Player.cpp:3560	module/src/native/book.rs:4
+outgoing	SMSG_CAST_RESULT	game/Handlers/SpellHandler.cpp:288	module/src/native/cast.rs:87
+outgoing	SMSG_SPELL_START	game/Spells/Spell.cpp:4508	module/src/native/cast.rs:499
+outgoing	SMSG_SPELL_GO	game/Spells/Spell.cpp:4542	module/src/native/cast.rs:340
+outgoing	SMSG_SPELL_COOLDOWN	game/Objects/Pet.cpp:1566	module/src/native/inventory.rs:34
+outgoing	SMSG_COOLDOWN_EVENT	game/Objects/Player.cpp:22225	module/src/native/spell.rs:671
+outgoing	SMSG_UPDATE_AURA_DURATION	game/Spells/SpellAuras.cpp:7570	module/src/native/aura.rs:169
+outgoing	SMSG_PET_CAST_FAILED	game/Objects/Unit.cpp:9033	module/src/native/pet.rs:80
+outgoing	MSG_CHANNEL_START	game/Spells/Spell.cpp:4872	module/src/native/aura.rs:395
+outgoing	MSG_CHANNEL_UPDATE	game/Objects/Player.cpp:21019	module/src/native/aura.rs:415
+outgoing	SMSG_AI_REACTION	game/Objects/Creature.cpp:2512	module/src/native/combat.rs:71
+outgoing	SMSG_ATTACKSTART	game/Objects/Unit.cpp:2335	module/src/native/combat.rs:394
+outgoing	SMSG_ATTACKSTOP	game/Handlers/CombatHandler.cpp:92	module/src/native/combat.rs:34
+outgoing	SMSG_ATTACKSWING_NOTINRANGE	game/Objects/Player.cpp:17021	module/src/native/combat.rs:406
+outgoing	SMSG_ATTACKSWING_BADFACING	game/Objects/Player.cpp:17046	module/src/native/combat.rs:409
+outgoing	SMSG_ATTACKSWING_DEADTARGET	game/Objects/Player.cpp:17031	module/src/native/combat.rs:92
+outgoing	SMSG_ATTACKERSTATEUPDATE	game/Objects/Unit.cpp:4354	crates/lyracore-protocol/src/codec/combat.rs:8
+outgoing	SMSG_CANCEL_COMBAT	game/Objects/Player.cpp:17041	module/src/native/combat.rs:105
+outgoing	SMSG_SPELLHEALLOG	game/Objects/SpellCaster.cpp:1050	module/src/native/spell.rs:852
+outgoing	SMSG_SPELLENERGIZELOG	game/Objects/SpellCaster.cpp:1070	module/src/native/spell.rs:1070
+outgoing	SMSG_BINDPOINTUPDATE	game/Objects/Player.cpp:19117	module/src/native/world.rs:1685
+outgoing	SMSG_PLAYERBOUND	game/Spells/SpellEffects.cpp:5902	crates/lyracore-protocol/src/codec/char.rs:485
+outgoing	SMSG_CLIENT_CONTROL_UPDATE	game/Objects/Player.cpp:20125	module/src/native/charm.rs:6
+outgoing	SMSG_RESURRECT_REQUEST	game/Spells/Spell.cpp:4938	crates/lyracore-protocol/src/codec/corpse.rs:110
+outgoing	SMSG_LOOT_RESPONSE	game/LootMgr.cpp:829	crates/lyracore-protocol/src/codec/loot.rs:6
+outgoing	SMSG_LOOT_RELEASE_RESPONSE	game/Objects/Player.cpp:7599	module/src/native/loot.rs:154
+outgoing	SMSG_LOOT_REMOVED	game/Objects/Player.cpp:8027	module/src/native/loot.rs:67
+outgoing	SMSG_LOOT_MONEY_NOTIFY	game/Objects/Player.cpp:8020	module/src/native/loot.rs:801
+outgoing	SMSG_LOOT_CLEAR_MONEY	game/Objects/Player.cpp:8015	module/src/native/loot.rs:81
+outgoing	SMSG_ITEM_PUSH_RESULT	game/Objects/Player.cpp:11929	module/src/native/inventory.rs:229
+outgoing	SMSG_DUEL_REQUESTED	game/Spells/SpellEffects.cpp:4732	module/src/native/duel.rs:7
+outgoing	SMSG_DUEL_OUTOFBOUNDS	game/Objects/Player.cpp:6697	module/src/native/duel.rs:206
+outgoing	SMSG_DUEL_INBOUNDS	game/Objects/Player.cpp:6707	module/src/native/duel.rs:207
+outgoing	SMSG_DUEL_COMPLETE	game/Objects/Player.cpp:6734	module/src/native/duel.rs:7
+outgoing	SMSG_DUEL_WINNER	game/Objects/Player.cpp:6746	module/src/native/duel.rs:8
+outgoing	SMSG_MOUNTRESULT	game/Objects/Player.cpp:18259	module/src/native/taxi.rs:5
+outgoing	SMSG_DISMOUNTRESULT	game/Objects/Player.cpp:18266	module/src/native/taxi.rs:5
+outgoing	SMSG_MOUNTSPECIAL_ANIM	game/Handlers/MovementHandler.cpp:976	module/src/native/world.rs:1206
+outgoing	SMSG_PET_TAME_FAILURE	game/Objects/Player.cpp:12815	module/src/native/pet.rs:10
+outgoing	SMSG_PET_NAME_INVALID	game/Handlers/PetHandler.cpp:547	module/src/native/pet.rs:57
+outgoing	SMSG_PET_SPELLS	game/Objects/Player.cpp:17365	module/src/native/charm.rs:287
+outgoing	SMSG_PET_MODE	game/Objects/Pet.cpp:2370	module/src/native/pet.rs:442
+outgoing	SMSG_GOSSIP_MESSAGE	game/GossipDef.cpp:180	module/src/native/gossip.rs:100
+outgoing	SMSG_GOSSIP_COMPLETE	game/GossipDef.cpp:233	module/src/native/gossip.rs:45
+outgoing	SMSG_NPC_TEXT_UPDATE	game/Handlers/QueryHandler.cpp:207	module/src/native/query.rs:372
+outgoing	SMSG_QUESTGIVER_STATUS	game/GossipDef.cpp:458	module/src/native/quest.rs:843
+outgoing	SMSG_QUESTGIVER_QUEST_LIST	game/GossipDef.cpp:440	module/src/native/quest.rs:513
+outgoing	SMSG_QUESTGIVER_QUEST_DETAILS	game/GossipDef.cpp:466	crates/lyracore-protocol/src/codec/quest.rs:311
+outgoing	SMSG_QUESTGIVER_REQUEST_ITEMS	game/GossipDef.cpp:498	module/src/native/quest.rs:591
+outgoing	SMSG_QUESTGIVER_OFFER_REWARD	game/GossipDef.cpp:476	module/src/native/quest.rs:537
+outgoing	SMSG_QUESTGIVER_QUEST_INVALID	game/Objects/Player.cpp:14402	module/src/native/quest.rs:555
+outgoing	SMSG_QUESTGIVER_QUEST_COMPLETE	game/Objects/Player.cpp:14338	module/src/native/quest.rs:711
+outgoing	SMSG_QUESTGIVER_QUEST_FAILED	game/Objects/Player.cpp:14373	module/src/native/quest.rs:761
+outgoing	SMSG_QUESTLOG_FULL	game/Objects/Player.cpp:13340	module/src/native/quest.rs:768
+outgoing	SMSG_QUESTUPDATE_FAILED	game/Objects/Player.cpp:14384	module/src/native/quest.rs:1068
+outgoing	SMSG_QUESTUPDATE_FAILEDTIMER	game/Objects/Player.cpp:14394	module/src/native/quest.rs:1064
+outgoing	SMSG_QUESTUPDATE_COMPLETE	game/Objects/Player.cpp:14330	module/src/native/quest.rs:1156
+outgoing	SMSG_QUESTUPDATE_ADD_KILL	game/Objects/Player.cpp:14479	module/src/native/quest.rs:1149
+outgoing	SMSG_QUESTUPDATE_ADD_ITEM	game/Objects/Player.cpp:14451	module/src/native/inventory.rs:245
+outgoing	SMSG_QUEST_CONFIRM_ACCEPT	game/Objects/Player.cpp:14424	module/src/native/quest.rs:1425
+outgoing	SMSG_LIST_INVENTORY	game/Handlers/ItemHandler.cpp:728	crates/lyracore-protocol/src/codec/npc.rs:504
+outgoing	SMSG_SELL_ITEM	game/Objects/Player.cpp:11570	module/src/native/economy.rs:35
+outgoing	SMSG_BUY_ITEM	game/Objects/Player.cpp:18513	module/src/native/economy.rs:196
+outgoing	SMSG_BUY_FAILED	game/Objects/Player.cpp:11561	module/src/native/economy.rs:249
+outgoing	SMSG_SHOWTAXINODES	game/Handlers/TaxiHandler.cpp:91	module/src/native/taxi.rs:227
+outgoing	SMSG_TAXINODE_STATUS	game/Handlers/TaxiHandler.cpp:55	module/src/native/taxi.rs:203
+outgoing	SMSG_ACTIVATETAXIREPLY	game/Objects/Player.cpp:17842	module/src/native/taxi.rs:276
+outgoing	SMSG_NEW_TAXI_PATH	game/Handlers/TaxiHandler.cpp:139	module/src/native/taxi.rs:197
+outgoing	SMSG_TRAINER_LIST	game/Handlers/NPCHandler.cpp:188	module/src/native/trainer.rs:103
+outgoing	SMSG_TRAINER_BUY_SUCCEEDED	game/Handlers/NPCHandler.cpp:247	module/src/native/trainer.rs:170
+outgoing	SMSG_TRAINER_BUY_FAILED	game/Handlers/NPCHandler.cpp:255	module/src/native/trainer.rs:142
+outgoing	SMSG_SHOW_BANK	game/Handlers/NPCHandler.cpp:87	module/src/native/economy.rs:92
+outgoing	SMSG_BUY_BANK_SLOT_RESULT	game/Handlers/ItemHandler.cpp:876	module/src/native/economy.rs:419
+outgoing	SMSG_PETITION_SHOWLIST	game/Handlers/PetitionsHandler.cpp:502	module/src/native/gossip.rs:1307
+outgoing	SMSG_PETITION_SHOW_SIGNATURES	game/Handlers/PetitionsHandler.cpp:160	module/src/native/petition.rs:363
+outgoing	SMSG_PETITION_SIGN_RESULTS	game/Handlers/PetitionsHandler.cpp:234	module/src/native/petition.rs:357
+outgoing	MSG_PETITION_DECLINE	game/Handlers/PetitionsHandler.cpp:334	module/src/native/petition.rs:8
+outgoing	SMSG_TURN_IN_PETITION_RESULTS	game/Handlers/PetitionsHandler.cpp:426	module/src/native/petition.rs:9
+outgoing	SMSG_PETITION_QUERY_RESPONSE	game/Handlers/PetitionsHandler.cpp:177	module/src/native/petition.rs:369
+outgoing	SMSG_FISH_NOT_HOOKED	game/Objects/GameObject.cpp:420	module/src/native/object.rs:589
+outgoing	SMSG_FISH_ESCAPED	game/Objects/GameObject.cpp:1713	module/src/native/object.rs:587
+outgoing	SMSG_NOTIFICATION	game/Server/WorldSession.cpp:910	module/src/native/battleground.rs:193
+outgoing	SMSG_PLAYED_TIME	game/Handlers/MiscHandler.cpp:937	module/src/native/world.rs:1390
+outgoing	SMSG_QUERY_TIME_RESPONSE	game/Handlers/QueryHandler.cpp:303	module/src/native/ticket.rs:10
+outgoing	SMSG_LOG_XPGAIN	game/Objects/Player.cpp:2996	crates/lyracore-protocol/src/codec/leveling.rs:12
+outgoing	SMSG_LEVELUP_INFO	game/Objects/Player.cpp:3174	module/src/native/progression.rs:21
+outgoing	MSG_MINIMAP_PING	game/Handlers/GroupHandler.cpp:396	module/src/native/party.rs:135
+outgoing	SMSG_ENCHANTMENTLOG	game/Objects/Player.cpp:11887	module/src/native/inventory.rs:834
+outgoing	SMSG_START_MIRROR_TIMER	game/Objects/Player.cpp:873	module/src/native/aura.rs:132
+outgoing	SMSG_STOP_MIRROR_TIMER	game/Objects/Player.cpp:885	module/src/native/aura.rs:132
+outgoing	SMSG_CLEAR_COOLDOWN	game/Objects/Player.cpp:20986	module/src/native/pet.rs:107
+outgoing	SMSG_GAMEOBJECT_PAGETEXT	game/Objects/GameObject.cpp:1551	module/src/native/object.rs:6
+outgoing	SMSG_COOLDOWN_CHEAT	game/Objects/Player.cpp:20994	module/src/native/pet.rs:581
+outgoing	SMSG_SPELL_DELAYED	game/Spells/Spell.cpp:7499	module/src/native/spell.rs:960
+outgoing	SMSG_ITEM_TIME_UPDATE	game/Objects/Item.cpp:1102	module/src/native/world.rs:821
+outgoing	SMSG_ITEM_ENCHANT_TIME_UPDATE	game/Handlers/ItemHandler.cpp:1012	module/src/native/inventory.rs:852
+outgoing	MSG_SAVE_GUILD_EMBLEM	game/Handlers/GuildHandler.cpp:732	module/src/native/petition.rs:143
+outgoing	MSG_TABARDVENDOR_ACTIVATE	game/Handlers/NPCHandler.cpp:66	module/src/native/gossip.rs:6
+outgoing	SMSG_PLAY_SPELL_VISUAL	game/Objects/Unit.cpp:10741	module/src/native/aura.rs:26
+outgoing	SMSG_PARTYKILLLOG	game/Objects/Unit.cpp:1022	module/src/native/combat.rs:3
+outgoing	SMSG_COMPRESSED_UPDATE_OBJECT	game/Server/Packets/ObjectUpdate.cpp:73	crates/lyracore-protocol/src/codec/update_object.rs:419
+outgoing	SMSG_EXPLORATION_EXPERIENCE	game/Objects/Player.cpp:17061	crates/lyracore-protocol/src/codec/leveling.rs:3
+outgoing	MSG_RANDOM_ROLL	game/Handlers/GroupHandler.cpp:415	module/src/native/party.rs:136
+outgoing	SMSG_ENVIRONMENTALDAMAGELOG	game/Objects/Unit.cpp:5149	module/src/native/environment.rs:141
+outgoing	MSG_LOOKING_FOR_GROUP	game/Handlers/MiscHandler.cpp:279	module/src/native/meeting_stone.rs:64
+outgoing	SMSG_REMOVED_SPELL	game/Objects/Player.cpp:21012	module/src/native/book.rs:135
+outgoing	SMSG_GMTICKET_CREATE	game/Handlers/GMTicketHandler.cpp:128	crates/lyracore-protocol/src/codec/opcodes.rs:197
+outgoing	SMSG_GMTICKET_UPDATETEXT	game/Handlers/GMTicketHandler.cpp:68	crates/lyracore-protocol/src/codec/opcodes.rs:198
+outgoing	SMSG_ACCOUNT_DATA_MD5	game/Server/WorldSession.cpp:1065	crates/lyracore-protocol/src/codec/account_data.rs:59
+outgoing	SMSG_UPDATE_ACCOUNT_DATA	game/Handlers/MiscHandler.cpp:863	crates/lyracore-protocol/src/codec/account_data.rs:12
+outgoing	SMSG_GMTICKET_GETTICKET	game/GMTicketMgr.cpp:120	crates/lyracore-protocol/src/codec/opcodes.rs:199
+outgoing	SMSG_GAMEOBJECT_SPAWN_ANIM	game/Objects/Object.cpp:2354	module/src/native/object.rs:7
+outgoing	SMSG_GAMEOBJECT_DESPAWN_ANIM	game/Objects/Object.cpp:2361	module/src/native/duel.rs:8
+outgoing	MSG_CORPSE_QUERY	game/Handlers/QueryHandler.cpp:161	module/src/native/death.rs:54
+outgoing	SMSG_GMTICKET_DELETETICKET	game/Handlers/GMTicketHandler.cpp:77	crates/lyracore-protocol/src/codec/opcodes.rs:200
+outgoing	SMSG_CHAT_WRONG_FACTION	game/Handlers/ChatHandler.cpp:775	module/src/native/chat.rs:746
+outgoing	SMSG_GMTICKET_SYSTEMSTATUS	game/Handlers/GMTicketHandler.cpp:137	crates/lyracore-protocol/src/codec/opcodes.rs:201
+outgoing	SMSG_SET_REST_START	game/Objects/Player.cpp:19110	module/src/native/world.rs:1684
+outgoing	SMSG_SPIRIT_HEALER_CONFIRM	game/Spells/SpellEffects.cpp:865	module/src/native/death.rs:5
+outgoing	SMSG_GOSSIP_POI	game/GossipDef.cpp:241	module/src/native/gossip.rs:926
+outgoing	SMSG_LOGIN_VERIFY_WORLD	game/Handlers/CharacterHandler.cpp:519	module/src/native/world.rs:176
+outgoing	SMSG_SEND_MAIL_RESULT	game/Handlers/MailHandler.cpp:47	module/src/native/mail.rs:5
+outgoing	SMSG_MAIL_LIST_RESULT	game/Handlers/MailHandler.cpp:753	module/src/native/mail.rs:68
+outgoing	SMSG_BATTLEFIELD_LIST	game/Battlegrounds/BattleGroundMgr.cpp:1436	crates/lyracore-protocol/src/codec/battleground.rs:7
+outgoing	SMSG_BATTLEFIELD_WIN	game/Battlegrounds/BattleGround.cpp:717	crates/lyracore-protocol/src/codec/battleground.rs:16
+outgoing	SMSG_BATTLEFIELD_LOSE	game/Battlegrounds/BattleGround.cpp:719	crates/lyracore-protocol/src/codec/battleground.rs:17
+outgoing	SMSG_ITEM_TEXT_QUERY_RESPONSE	game/Handlers/MailHandler.cpp:840	module/src/native/mail.rs:85
+outgoing	SMSG_SPELLLOGMISS	game/Objects/SpellCaster.cpp:929	module/src/native/combat.rs:150
+outgoing	SMSG_SPELLLOGEXECUTE	game/Spells/Spell.cpp:4672	module/src/native/spell.rs:8
+outgoing	SMSG_PERIODICAURALOG	game/Objects/Unit.cpp:4181	module/src/native/spell.rs:1389
+outgoing	SMSG_SPELLDAMAGESHIELD	game/Objects/Unit.cpp:1832	module/src/native/combat.rs:132
+outgoing	SMSG_SPELLNONMELEEDAMAGELOG	game/Objects/SpellCaster.cpp:1082	module/src/native/spell.rs:789
+outgoing	SMSG_ZONE_UNDER_ATTACK	game/Objects/Creature.cpp:2919	module/src/native/pvp.rs:174
+outgoing	MSG_AUCTION_HELLO	game/Handlers/AuctionHouseHandler.cpp:63	module/src/native/auction.rs:125
+outgoing	SMSG_AUCTION_COMMAND_RESULT	game/Handlers/AuctionHouseHandler.cpp:72	module/src/native/auction.rs:10
+outgoing	SMSG_AUCTION_LIST_RESULT	game/Handlers/AuctionHouseHandler.cpp:660	module/src/native/auction.rs:106
+outgoing	SMSG_AUCTION_OWNER_LIST_RESULT	game/Handlers/AuctionHouseHandler.cpp:686	module/src/native/auction.rs:158
+outgoing	SMSG_AUCTION_BIDDER_NOTIFICATION	game/Handlers/AuctionHouseHandler.cpp:101	module/src/native/auction.rs:813
+outgoing	SMSG_AUCTION_OWNER_NOTIFICATION	game/Handlers/AuctionHouseHandler.cpp:119	module/src/native/auction.rs:826
+outgoing	SMSG_PROCRESIST	game/Objects/SpellCaster.cpp:941	module/src/native/combat.rs:157
+outgoing	SMSG_DISPEL_FAILED	game/Spells/SpellEffects.cpp:2599	module/src/native/aura.rs:37
+outgoing	SMSG_SPELLORDAMAGE_IMMUNE	game/Objects/SpellCaster.cpp:951	module/src/native/combat.rs:176
+outgoing	SMSG_AUCTION_BIDDER_LIST_RESULT	game/Handlers/AuctionHouseHandler.cpp:667	module/src/native/auction.rs:186
+outgoing	SMSG_SET_FLAT_SPELL_MODIFIER	game/Objects/Player.cpp:17652	crates/lyracore-protocol/src/codec/combat.rs:1538
+outgoing	SMSG_SET_PCT_SPELL_MODIFIER	game/Objects/Player.cpp:17652	crates/lyracore-protocol/src/codec/combat.rs:1538
+outgoing	SMSG_CORPSE_RECLAIM_DELAY	game/Objects/Player.cpp:20256	crates/lyracore-protocol/src/codec/corpse.rs:116
+outgoing	MSG_LIST_STABLED_PETS	game/Handlers/NPCHandler.cpp:524	module/src/native/stable.rs:28
+outgoing	SMSG_STABLE_RESULT	game/Handlers/NPCHandler.cpp:579	module/src/native/stable.rs:3
+outgoing	MSG_QUEST_PUSH_RESULT	game/Handlers/QuestHandler.cpp:469	module/src/native/quest.rs:1025
+outgoing	SMSG_PLAY_MUSIC	game/Objects/Object.cpp:2911	module/src/native/object.rs:7
+outgoing	SMSG_PLAY_OBJECT_SOUND	game/Objects/Object.cpp:2890	module/src/native/chat.rs:1555
+outgoing	SMSG_SPELLDISPELLOG	game/Spells/SpellEffects.cpp:2574	module/src/native/aura.rs:37
+outgoing	MSG_QUERY_NEXT_MAIL_TIME	game/Handlers/MailHandler.cpp:907	module/src/native/mail.rs:73
+outgoing	SMSG_RECEIVED_MAIL	game/Handlers/MailHandler.cpp:60	module/src/native/mail.rs:525
+outgoing	SMSG_RAID_GROUP_ONLY	game/Objects/Player.cpp:18527	crates/lyracore-protocol/src/codec/social.rs:939
+outgoing	SMSG_PVP_CREDIT	game/HonorMgr.cpp:1070	crates/lyracore-protocol/src/codec/honor.rs:1
+outgoing	SMSG_AUCTION_REMOVED_NOTIFICATION	game/Handlers/AuctionHouseHandler.cpp:140	module/src/native/auction.rs:837
+outgoing	SMSG_SERVER_MESSAGE	game/World.cpp:2772	module/src/native/notices.rs:4
+outgoing	SMSG_MEETINGSTONE_SETQUEUE	game/Group/Group.cpp:455	module/src/native/meeting_stone.rs:62
+outgoing	SMSG_MEETINGSTONE_COMPLETE	game/LFG/LFGQueue.cpp:456	module/src/native/party.rs:694
+outgoing	SMSG_MEETINGSTONE_IN_PROGRESS	game/LFG/LFGQueue.cpp:155	module/src/native/party.rs:693
+outgoing	SMSG_MEETINGSTONE_MEMBER_ADDED	game/LFG/LFGQueue.cpp:191	module/src/native/party.rs:690
+outgoing	SMSG_CANCEL_AUTO_REPEAT	game/Objects/Player.cpp:17051	module/src/native/combat.rs:366
+outgoing	SMSG_STANDSTATE_UPDATE	game/Handlers/MiscHandler.cpp:393	module/src/native/logout.rs:255
+outgoing	SMSG_LOOT_ALL_PASSED	game/Group/Group.cpp:830	module/src/native/loot.rs:792
+outgoing	SMSG_LOOT_ROLL_WON	game/Group/Group.cpp:803	module/src/native/loot.rs:779
+outgoing	SMSG_LOOT_START_ROLL	game/Group/Group.cpp:749	module/src/native/loot.rs:750
+outgoing	SMSG_LOOT_ROLL	game/Group/Group.cpp:776	crates/lyracore-protocol/src/codec/loot.rs:125
+outgoing	SMSG_LOOT_MASTER_LIST	game/Group/Group.cpp:909	module/src/native/loot.rs:61
+outgoing	SMSG_SET_FORCED_REACTIONS	game/ReputationMgr.cpp:122	module/src/native/reputation.rs:8
+outgoing	SMSG_SPELL_FAILED_OTHER	game/Spells/Spell.cpp:4686	module/src/native/cast.rs:108
+outgoing	SMSG_GAMEOBJECT_RESET_STATE	game/Objects/GameObject.cpp:2462	module/src/native/object.rs:6
+outgoing	SMSG_CHAT_PLAYER_NOT_FOUND	game/Handlers/ChatHandler.cpp:768	module/src/native/chat.rs:9
+outgoing	MSG_TALENT_WIPE_CONFIRM	game/Objects/Player.cpp:8261	module/src/native/gossip.rs:1410
+outgoing	SMSG_SUMMON_REQUEST	game/Objects/Player.cpp:19639	crates/lyracore-protocol/src/codec/movement.rs:173
+outgoing	SMSG_MONSTER_MOVE_TRANSPORT	game/Movement/spline/MoveSplineInit.cpp:148	module/src/native/creature.rs:186
+outgoing	SMSG_PET_BROKEN	game/Objects/Pet.cpp:822	module/src/native/pet.rs:1091
+outgoing	MSG_MOVE_FEATHER_FALL	game/Movement/MovementPacketSender.cpp:383	crates/lyracore-protocol/src/codec/movement.rs:52
+outgoing	MSG_MOVE_WATER_WALK	game/Movement/MovementPacketSender.cpp:381	crates/lyracore-protocol/src/codec/movement.rs:27
+outgoing	SMSG_FEIGN_DEATH_RESISTED	game/Objects/Player.cpp:17056	module/src/native/combat.rs:104
+outgoing	SMSG_DUEL_COUNTDOWN	game/Objects/Player.cpp:21152	module/src/native/duel.rs:7
+outgoing	SMSG_AREA_TRIGGER_MESSAGE	game/Server/WorldSession.cpp:893	crates/lyracore-protocol/src/codec/battleground.rs:33
+outgoing	SMSG_MEETINGSTONE_JOINFAILED	game/LFG/LFGHandler.cpp:129	module/src/native/meeting_stone.rs:151
+outgoing	SMSG_PLAYER_SKINNED	game/Objects/Player.cpp:7590	module/src/native/death.rs:20
+outgoing	SMSG_DURABILITY_DAMAGE_DEATH	game/Objects/Player.cpp:770	module/src/native/death.rs:186
+outgoing	MSG_PETITION_RENAME	game/Handlers/PetitionsHandler.cpp:211	module/src/native/petition.rs:8
+outgoing	SMSG_INIT_WORLD_STATES	game/Objects/Player.cpp:8162	crates/lyracore-protocol/src/codec/char.rs:450
+outgoing	SMSG_UPDATE_WORLD_STATE	game/Battlegrounds/BattleGroundMgr.cpp:1146	crates/lyracore-protocol/src/codec/battleground.rs:18
+outgoing	SMSG_ITEM_NAME_QUERY_RESPONSE	game/Handlers/ItemHandler.cpp:1040	module/src/native/inventory.rs:1083
+outgoing	SMSG_PET_ACTION_FEEDBACK	game/Objects/Unit.cpp:9045	module/src/native/pet.rs:9
+outgoing	SMSG_CHAR_RENAME	game/Handlers/CharacterHandler.cpp:768	module/src/native/character.rs:207
+outgoing	SMSG_INSTANCE_SAVE_CREATED	game/Maps/Map.cpp:2289	module/src/native/instance.rs:4
+outgoing	SMSG_RAID_INSTANCE_INFO	game/Objects/Player.cpp:15975	module/src/native/instance.rs:4
+outgoing	SMSG_PLAY_SOUND	game/Battlegrounds/BattleGroundMgr.cpp:1154	module/src/native/chat.rs:1555
+outgoing	SMSG_BATTLEFIELD_STATUS	game/Battlegrounds/BattleGroundMgr.cpp:1038	module/src/native/battleground/route.rs:444
+outgoing	MSG_INSPECT_HONOR_STATS	game/Handlers/MiscHandler.cpp:974	module/src/native/pvp.rs:22
+outgoing	SMSG_FORCE_WALK_SPEED_CHANGE	game/Movement/MovementPacketSender.cpp:30	crates/lyracore-protocol/src/codec/movement.rs:254
+outgoing	SMSG_FORCE_SWIM_BACK_SPEED_CHANGE	game/Movement/MovementPacketSender.cpp:34	crates/lyracore-protocol/src/codec/movement.rs:253
+outgoing	SMSG_FORCE_TURN_RATE_CHANGE	game/Movement/MovementPacketSender.cpp:35	crates/lyracore-protocol/src/codec/movement.rs:253
+outgoing	MSG_PVP_LOG_DATA	game/Battlegrounds/BattleGroundMgr.cpp:1062	module/src/native/battleground.rs:90
+outgoing	SMSG_AREA_SPIRIT_HEALER_TIME	game/Objects/Creature.cpp:3559	crates/lyracore-protocol/src/codec/battleground.rs:20
+outgoing	SMSG_GROUP_JOINED_BATTLEGROUND	game/Battlegrounds/BattleGroundMgr.cpp:1136	crates/lyracore-protocol/src/codec/battleground.rs:21
+outgoing	MSG_BATTLEGROUND_PLAYER_POSITIONS	game/Handlers/BattleGroundHandler.cpp:274	module/src/native/battleground.rs:91
+outgoing	SMSG_BINDER_CONFIRM	game/Objects/Player.cpp:8253	module/src/native/gossip.rs:1263
+outgoing	SMSG_BATTLEGROUND_PLAYER_JOINED	game/Battlegrounds/BattleGroundMgr.cpp:1170	crates/lyracore-protocol/src/codec/battleground.rs:22
+outgoing	SMSG_BATTLEGROUND_PLAYER_LEFT	game/Battlegrounds/BattleGroundMgr.cpp:1162	crates/lyracore-protocol/src/codec/battleground.rs:23
+outgoing	SMSG_PET_UNLEARN_CONFIRM	game/Objects/Player.cpp:8274	module/src/native/pet.rs:143
+outgoing	SMSG_PARTY_MEMBER_STATS_FULL	game/Handlers/GroupHandler.cpp:785	crates/lyracore-protocol/src/codec/member_stats.rs:528
+outgoing	SMSG_WEATHER	game/Weather.cpp:217	module/src/native/environment.rs:15
+outgoing	SMSG_PLAY_TIME_WARNING	game/Server/WorldSession.cpp:426	module/src/native/play_time.rs:11
+outgoing	SMSG_RAID_INSTANCE_MESSAGE	game/Objects/Player.cpp:19226	module/src/native/instance.rs:4
+outgoing	SMSG_COMPRESSED_MOVES	game/Objects/UpdateData.cpp:213	module/src/native/creature.rs:92
+outgoing	SMSG_CHAT_RESTRICTED	game/Handlers/ChatHandler.cpp:781	module/src/native/chat.rs:726
+outgoing	SMSG_SPLINE_SET_RUN_SPEED	game/Movement/MovementPacketSender.cpp:31	crates/lyracore-protocol/src/codec/movement.rs:10
+outgoing	SMSG_SPLINE_SET_RUN_BACK_SPEED	game/Movement/MovementPacketSender.cpp:32	crates/lyracore-protocol/src/codec/movement.rs:10
+outgoing	SMSG_SPLINE_SET_SWIM_SPEED	game/Movement/MovementPacketSender.cpp:33	crates/lyracore-protocol/src/codec/movement.rs:11
+outgoing	SMSG_SPLINE_SET_WALK_SPEED	game/Movement/MovementPacketSender.cpp:30	crates/lyracore-protocol/src/codec/movement.rs:11
+outgoing	SMSG_SPLINE_SET_SWIM_BACK_SPEED	game/Movement/MovementPacketSender.cpp:34	crates/lyracore-protocol/src/codec/movement.rs:278
+outgoing	SMSG_SPLINE_SET_TURN_RATE	game/Movement/MovementPacketSender.cpp:35	crates/lyracore-protocol/src/codec/movement.rs:278
+outgoing	SMSG_SPLINE_MOVE_UNROOT	game/Movement/MovementPacketSender.cpp:407	crates/lyracore-protocol/src/codec/movement.rs:348
+outgoing	SMSG_SPLINE_MOVE_FEATHER_FALL	game/Movement/MovementPacketSender.cpp:425	module/src/native/movement_orders.rs:248
+outgoing	SMSG_SPLINE_MOVE_NORMAL_FALL	game/Movement/MovementPacketSender.cpp:425	module/src/native/movement_orders.rs:249
+outgoing	SMSG_SPLINE_MOVE_SET_HOVER	game/Movement/MovementPacketSender.cpp:426	module/src/native/movement_orders.rs:246
+outgoing	SMSG_SPLINE_MOVE_UNSET_HOVER	game/Movement/MovementPacketSender.cpp:426	module/src/native/movement_orders.rs:247
+outgoing	SMSG_SPLINE_MOVE_WATER_WALK	game/Movement/MovementPacketSender.cpp:424	module/src/native/movement_orders.rs:244
+outgoing	SMSG_SPLINE_MOVE_LAND_WALK	game/Movement/MovementPacketSender.cpp:424	module/src/native/movement_orders.rs:245
+outgoing	SMSG_SPLINE_MOVE_SET_RUN_MODE	game/Movement/MovementPacketSender.cpp:453	module/src/native/charm.rs:6
+outgoing	SMSG_SPLINE_MOVE_SET_WALK_MODE	game/Movement/MovementPacketSender.cpp:453	module/src/native/charm.rs:6
+outgoing	SMSG_SET_FACTION_ATWAR	game/Objects/Player.cpp:17070	module/src/native/reputation.rs:125
+outgoing	MSG_MOVE_TIME_SKIPPED	game/Handlers/MovementHandler.cpp:1014	module/src/native/world.rs:1104
+outgoing	SMSG_SPLINE_MOVE_ROOT	game/Movement/MovementPacketSender.cpp:407	crates/lyracore-protocol/src/codec/movement.rs:348
+outgoing	SMSG_INVALIDATE_PLAYER	game/World.cpp:3095	module/src/native/mod.rs:997
+outgoing	SMSG_INSTANCE_RESET	game/Objects/Player.cpp:17167	module/src/native/instance_reset.rs:4
+outgoing	SMSG_INSTANCE_RESET_FAILED	game/Objects/Player.cpp:17177	module/src/native/instance_reset.rs:5
+outgoing	SMSG_UPDATE_LAST_INSTANCE	game/Objects/Player.cpp:16031	module/src/native/teleport.rs:321
+outgoing	MSG_RAID_TARGET_UPDATE	game/Group/Group.cpp:1264	module/src/native/party.rs:134
+outgoing	MSG_RAID_READY_CHECK	game/Handlers/GroupHandler.cpp:577	module/src/native/party.rs:133
+outgoing	SMSG_PET_ACTION_SOUND	game/Objects/Unit.cpp:9056	module/src/native/pet.rs:10
+outgoing	SMSG_UPDATE_INSTANCE_OWNERSHIP	game/Objects/Player.cpp:16019	module/src/native/teleport.rs:313
+outgoing	SMSG_SPELLINSTAKILLLOG	game/Spells/SpellEffects.cpp:277	module/src/native/spell.rs:1042
+outgoing	SMSG_SPELL_UPDATE_CHAIN_TARGETS	game/Spells/Spell.cpp:4889	module/src/native/spell.rs:8
+outgoing	SMSG_DEFENSE_MESSAGE	game/Maps/Map.cpp:1877	module/src/native/pvp.rs:114
+world table	areatrigger_involvedrelation	game/ObjectMgr.cpp:7165	importer/src/world_import.rs:1098
+world table	areatrigger_tavern	game/ObjectMgr.cpp:7229	importer/src/source_selection.rs:41
+world table	auctionhousebot	game/AuctionHouse/AuctionHouseBotMgr.cpp:32	importer/src/world_import.rs:3027
+world table	autobroadcast	game/AutoBroadCastMgr.cpp:26	-
+world table	broadcast_text	game/ObjectMgr.cpp:9870	importer/src/eventai_vmangos.rs:261
+world table	command	game/Chat/Chat.cpp:1327	importer/src/cli.rs:11
+world table	conditions	game/ObjectMgr.cpp:317	importer/src/conditions.rs:12
+world table	creature_addon	game/Objects/Creature.cpp:2185	importer/src/source_selection.rs:21
+world table	creature_ai_events	game/ScriptMgr.cpp:1651	importer/src/eventai_named_rules.rs:14
+world table	creature_ai_scripts	game/ScriptMgr.cpp:1634	importer/src/creature_population.rs:329
+world table	creature_classlevelstats	game/ObjectMgr.cpp:2122	importer/src/world_import_creatures.rs:1262
+world table	creature_display_info_addon	game/Database/SQLStorages.cpp:40	importer/src/source_selection.rs:42
+world table	creature_linking	game/Group/CreatureLinkingMgr.cpp:119	importer/src/u2_c.rs:7
+world table	creature_linking_template	game/Group/CreatureLinkingMgr.cpp:74	importer/src/u2_c.rs:10
+world table	creature_loot_template	game/LootMgr.cpp:44	importer/src/world_import.rs:728
+world table	creature_movement	game/Movement/WaypointManager.cpp:51	importer/src/world_import.rs:3629
+world table	creature_movement_special	game/Movement/WaypointManager.cpp:277	importer/src/world_import.rs:3631
+world table	creature_movement_template	game/Movement/WaypointManager.cpp:166	importer/src/world_import.rs:3630
+world table	creature_onkill_reputation	game/ObjectMgr.cpp:8902	importer/src/source_selection.rs:18
+world table	creature_spells	game/ObjectMgr.cpp:278	importer/src/eventai_vmangos.rs:762
+world table	creature_template	game/ObjectMgr.cpp:213	importer/src/creature_population.rs:411
+world table	custom_texts	game/ScriptMgr.cpp:2203	-
+world table	disenchant_loot_template	game/LootMgr.cpp:45	importer/src/world_import.rs:2587
+world table	exploration_basexp	game/ObjectMgr.cpp:8486	-
+world table	faction	game/ObjectMgr.cpp:8675	importer/src/dbc.rs:202
+world table	faction_template	game/ObjectMgr.cpp:8768	importer/src/dbc.rs:200
+world table	fishing_loot_template	game/LootMgr.cpp:46	importer/src/world_import.rs:2558
+world table	forbidden_items	game/ObjectMgr.cpp:10795	importer/src/source_selection.rs:64
+world table	game_event	game/GameEventMgr.cpp:132	importer/src/creature_population.rs:303
+world table	game_event_creature_data	game/GameEventMgr.cpp:445	importer/src/load.rs:1174
+world table	game_event_mail	game/GameEventMgr.cpp:594	importer/src/load.rs:1176
+world table	game_tele	game/ObjectMgr.cpp:10477	-
+world table	game_weather	game/Weather.cpp:451	-
+world table	gameobject_display_info_addon	game/Database/SQLStorages.cpp:41	importer/src/world_import.rs:2326
+world table	gameobject_loot_template	game/LootMgr.cpp:47	importer/src/world_import.rs:2542
+world table	gameobject_template	game/ObjectMgr.cpp:226	importer/src/go_model.rs:74
+world table	gossip_menu	game/ObjectMgr.cpp:304	importer/src/eventai_vmangos.rs:776
+world table	gossip_menu_option	game/ObjectMgr.cpp:11027	importer/src/world_import_gossip.rs:92
+world table	instance_buff_removal	game/AuraRemovalMgr.cpp:34	-
+world table	item_display_info	World 464179081673cfd240f7ffe7f0daf96bca0b5a70 (schema only)	-
+world table	item_loot_template	game/LootMgr.cpp:48	importer/src/world_import.rs:2596
+world table	item_template	game/ObjectMgr.cpp:187	importer/src/eventai_vmangos.rs:771
+world table	locales_areatrigger	game/ObjectMgr.cpp:7828	importer/src/world_import.rs:308
+world table	locales_faction	game/ObjectMgr.cpp:8730	-
+world table	locales_spell	game/Spells/SpellMgr.cpp:3749	importer/src/world_import_locales.rs:22
+world table	locales_taxi_node	game/ObjectMgr.cpp:9336	-
+world table	mail_loot_template	game/LootMgr.cpp:49	importer/src/world_import.rs:1602
+world table	mail_text_template	game/Database/SQLStorages.cpp:46	importer/src/world_source/line_breaks.rs:10
+world table	mangos_string	game/ObjectMgr.cpp:10245	importer/src/world_import_battlegrounds.rs:307
+world table	map_loot_disabled	game/ObjectMgr.cpp:378	-
+world table	map_template	game/Database/SQLStorages.cpp:43	importer/src/dbc_diff.rs:240
+world table	npc_gossip	game/ObjectMgr.cpp:10875	importer/src/world_import_gossip.rs:740
+world table	npc_text	game/ObjectMgr.cpp:6834	importer/src/world_import_gossip.rs:257
+world table	npc_vendor	game/ObjectMgr.cpp:11219	importer/src/source_selection.rs:223
+world table	npc_vendor_template	game/ObjectMgr.cpp:291	importer/src/source_selection.rs:223
+world table	page_text	game/Database/SQLStorages.cpp:42	importer/src/dump.rs:143
+world table	pet_levelstats	game/ObjectMgr.cpp:4410	importer/src/world_import_pets.rs:118
+world table	pet_name_generation	game/ObjectMgr.cpp:8533	importer/src/world_import_pets.rs:396
+world table	pet_spell_data	game/Database/SQLStorages.cpp:47	importer/src/spell_player_paths.rs:25
+world table	petcreateinfo_spell	game/ObjectMgr.cpp:6475	importer/src/source_selection.rs:40
+world table	pickpocketing_loot_template	game/LootMgr.cpp:50	importer/src/world_import.rs:2510
+world table	player_classlevelstats	game/ObjectMgr.cpp:4801	importer/src/world_import.rs:217
+world table	player_crit_per_agility	game/ObjectMgr.cpp:5087	importer/src/world_import.rs:159
+world table	player_factionchange_items	game/ObjectMgr.cpp:11711	-
+world table	player_factionchange_mounts	game/ObjectMgr.cpp:11795	-
+world table	player_factionchange_quests	game/ObjectMgr.cpp:11753	-
+world table	player_factionchange_reputations	game/ObjectMgr.cpp:11627	-
+world table	player_factionchange_spells	game/ObjectMgr.cpp:11669	-
+world table	player_levelstats	game/ObjectMgr.cpp:4898	importer/src/world_import.rs:233
+world table	player_premade_item	game/ObjectMgr.cpp:12199	-
+world table	player_premade_item_template	game/ObjectMgr.cpp:12136	-
+world table	player_premade_spell	game/ObjectMgr.cpp:12322	-
+world table	player_premade_spell_template	game/ObjectMgr.cpp:12259	-
+world table	player_xp_for_level	game/ObjectMgr.cpp:5015	-
+world table	playercreateinfo	game/ObjectMgr.cpp:4525	importer/src/extents.rs:62
+world table	playercreateinfo_action	game/ObjectMgr.cpp:4740	importer/src/world_import.rs:537
+world table	playercreateinfo_item	game/ObjectMgr.cpp:4607	importer/src/world_import.rs:570
+world table	pool_pool	game/Maps/Pool/PoolManager.cpp:905	importer/src/creature_population.rs:95
+world table	pool_template	game/Maps/Pool/PoolManager.cpp:670	importer/src/creature_population.rs:78
+world table	quest_template	game/ObjectMgr.cpp:200	importer/src/eventai_vmangos.rs:756
+world table	reference_loot_template	game/LootMgr.cpp:51	importer/src/world_import.rs:2979
+world table	reputation_spillover_template	game/ObjectMgr.cpp:8976	importer/src/world_import.rs:473
+world table	script_escort_data	game/ScriptMgr.cpp:2330	-
+world table	script_texts	game/ScriptMgr.cpp:2143	importer/src/eventai_vmangos.rs:330
+world table	script_waypoint	game/ScriptMgr.cpp:2266	importer/src/world_import_creatures.rs:1568
+world table	scripted_event_id	game/ScriptMgr.cpp:1710	-
+world table	skinning_loot_template	game/LootMgr.cpp:52	importer/src/world_import.rs:2526
+world table	sound_entries	game/ObjectMgr.cpp:9833	importer/src/dbc.rs:2262
+world table	spell_cone	game/Spells/SpellMgr.cpp:2379	importer/src/world_import_spellmeta.rs:295
+world table	spell_disabled	game/ObjectMgr.cpp:337	-
+world table	spell_effect_mod	game/Spells/SpellModMgr.cpp:228	importer/src/eventai_vmangos.rs:3679
+world table	spell_enchant_charges	game/Spells/SpellMgr.cpp:1896	importer/src/world_import_spellmeta.rs:130
+world table	spell_group_stack_rules	game/Spells/SpellMgr.cpp:597	importer/src/source_selection.rs:48
+world table	spell_mod	game/Spells/SpellModMgr.cpp:120	importer/src/eventai_vmangos.rs:3678
+world table	spell_pet_auras	game/Spells/SpellMgr.cpp:2229	importer/src/spell_player_paths.rs:24
+world table	spell_proc_item_enchant	game/Spells/SpellMgr.cpp:386	importer/src/world_import_spellmeta.rs:119
+world table	spell_template	game/ScriptMgr.cpp:1515	importer/src/dbc.rs:675
+world table	taxi_path_transitions	game/ObjectMgr.cpp:9367	importer/src/dbc.rs:1031
+world table	transports	game/Transports/TransportMgr.cpp:64	importer/src/dbc.rs:256
+world table	variables	game/ObjectMgr.cpp:647	-
+world table	warden_scans	game/Anticheat/WardenAnticheat/WardenScanMgr.cpp:86	-
+client table	ChatChannels.dbc	DBCStores.cpp:201	-
+client table	ChrClasses.dbc	DBCStores.cpp:215	-
+client table	CinematicSequences.dbc	DBCStores.cpp:217	-
+client table	CreatureType.dbc	DBCStores.cpp:222	-
+client table	Emotes.dbc	DBCStores.cpp:225	-
+client table	ItemBagFamily.dbc	DBCStores.cpp:229	-
+client table	Lock.dbc	DBCStores.cpp:234	importer/src/dbc.rs:235
+client table	MailTemplate.dbc	DBCStores.cpp:185	-
+client table	QuestSort.dbc	DBCStores.cpp:279	-
+client table	SkillRaceClassInfo.dbc	DBCStores.cpp:281	importer/src/dbc.rs:496
+client table	SkillTiers.dbc	DBCStores.cpp:282	-
+client table	SpellFocusObject.dbc	DBCStores.cpp:319	-
+client table	SpellItemEnchantment.dbc	DBCStores.cpp:320	importer/src/item_property.rs:130
+client table	TransportAnimation.dbc	DBCStores.cpp:408	importer/src/dbc.rs:144
+client table	WMOAreaTable.dbc	DBCStores.cpp:411	-
+client table	WorldMapArea.dbc	DBCStores.cpp:410	-
+configuration	admission	mangosd.conf.dist.in:392-396	module/src/native/admission.rs:57
+configuration	grids	mangosd.conf.dist.in:397-402	module/src/combat/inactive_grid.rs:7
+configuration	save	mangosd.conf.dist.in:404-406	module/src/native/save.rs:7
+configuration	terrain	mangosd.conf.dist.in:407-415	-
+configuration	addon	mangosd.conf.dist.in:419-419	module/src/native/chat.rs:339
+configuration	map-update	mangosd.conf.dist.in:425-451	-
+configuration	movement	mangosd.conf.dist.in:453-456	-
+configuration	patch	mangosd.conf.dist.in:559-559	module/src/encounter/dungeons/ruins.rs:158
+configuration	realm	mangosd.conf.dist.in:1290-1293	module/src/pvp/silithyst.rs:67
+configuration	logout	mangosd.conf.dist.in:1315-1316	module/src/native/logout.rs:57
+configuration	restart	mangosd.conf.dist.in:1317-1317	-
+configuration	spells	mangosd.conf.dist.in:1321-1322	module/src/world.rs:1565
+configuration	instances	mangosd.conf.dist.in:1323-1327	module/src/raid_lockout.rs:9
+configuration	items	mangosd.conf.dist.in:1328-1329	-
+configuration	quests	mangosd.conf.dist.in:1330-1332	-
+configuration	guild	mangosd.conf.dist.in:1334-1334	-
+configuration	pets	mangosd.conf.dist.in:1347-1348	module/src/creatures/pet.rs:481
+configuration	commands	mangosd.conf.dist.in:1349-1349	-
+configuration	broadcasts	mangosd.conf.dist.in:1350-1351	module/src/game_events.rs:180
+configuration	assistance	mangosd.conf.dist.in:1526-1536	module/src/creatures/ai.rs:1
+configuration	creature-rates	mangosd.conf.dist.in:1544-1558	-
+configuration	resources	mangosd.conf.dist.in:2793-2799	module/src/creatures/pet_progression.rs:102
+configuration	drops	mangosd.conf.dist.in:2800-2808	-
+configuration	xp	mangosd.conf.dist.in:2809-2814	module/src/native/chat.rs:199
+configuration	rest	mangosd.conf.dist.in:2815-2817	module/src/rest.rs:174
+configuration	fall	mangosd.conf.dist.in:2818-2818	module/src/world.rs:1787
+configuration	auctions	mangosd.conf.dist.in:2819-2823	module/src/auction/bot.rs:87
+configuration	mining	mangosd.conf.dist.in:2824-2825	module/src/gameobject/chest.rs:314
+configuration	resets	mangosd.conf.dist.in:2833-2833	-
+configuration	fishing	mangosd.conf.dist.in:2844-2846	module/src/gameobject/fishing.rs:169
+configuration	honor-pool	mangosd.conf.dist.in:2860-2860	module/src/honor/mod.rs:955
+configuration	lfg	mangosd.conf.dist.in:2976-2977	module/src/meeting_stone/mod.rs:299
+configuration	patch-instances	MiscHandler.cpp:764	module/src/areatrigger.rs:60
+configuration	build-other	MiscHandler.cpp:212,1002	-
+persistence	character_instance + instance	Player.cpp:15844-68	module/src/instance.rs:1080
+persistence	character_spell	Player.cpp:15810,16925	module/src/spell/spellbook.rs
+persistence	character_honor_cp	CharacterHandler.cpp:90	module/src/honor/mod.rs:34
+persistence	item_loot	Player.cpp:15669-93	module/src/loot/item.rs:218
+persistence	character_social	CharacterHandler.cpp:95,507	module/src/native/social.rs:280
+persistence	guild_member	CharacterHandler.cpp:98	module/src/guild/mod.rs:483
+persistence	character_battleground_data	Player.cpp:14503,14775	module/src/battleground/battle.rs:990
+persistence	character_skills	Player.cpp:20539-20618	module/src/skill.rs:295
+persistence	character_forgotten_skills	Player.cpp:5850,5886,16914,20624	module/src/skill.rs:1155
+persistence	save/periodic	Player.cpp:152-156,1253-62,16347-56	module/src/native/save.rs:21
+persistence	save/loot-trigger	LootHandler.cpp:231,741	module/src/loot/item.rs:39
+persistence	save/far-transfer	Player.cpp:16357-61,16407-27	module/src/transfer/mod.rs:798
+persistence	save/transaction	Player.cpp:16364-16532	module/src/transfer/mod.rs:1141
+persistence	save/auction	AuctionHouseHandler.cpp:405,564,627	module/src/auction.rs:1441
+persistence	save/mail	MailHandler.cpp:420,667,711	module/src/mail.rs:1215
+persistence	save/petition	PetitionsHandler.cpp:134	module/src/guild/petition.rs:224
+persistence	save/other-fast	ItemHandler.cpp:1133	-
+aura	Nonexclusive IDs	SpellAuras.cpp:8189,8190,8191,8192,8193,8194,8195,8196,8197,8198,8199,8201,8202,8203,8204,8205,8206,8207,8208,8209,8210,8211,8212,8213,8214,8215,8216,8217,8218,8219,8220,8221,8222,8223,8224,8225,8226,8227,8228,8229,8230,8231,8232,8233,8234,8235,8236,8237,8239,8240,8241,8242,8243,8244	-
+aura	Reckless Charge	SpellAuras.cpp:8131	module/src/spell/charm/heartbeat.rs:11
+aura	Spirit of Redemption	SpellAuras.cpp:5724,5735	module/src/spell/delayed_script.rs:241
+aura	Legacy possession eyes	SpellAuras.cpp:1874,1875,1876	module/src/spell/charm/possessed.rs:11
+aura	Forsaken skills	SpellAuras.cpp:6409	module/src/spell/scheduler.rs:1498
+aura	Totem and mark first ticks	SpellAuras.cpp:8092,8093,8094,8095,8096,8097,8098,8099	module/src/spell/cast/targeting.rs:2115
+aura	Mark first ticks	SpellAuras.cpp:8105,8106	module/src/spell/cast/targeting.rs:2115
+aura	Bear health	SpellAuras.cpp:4895,4896	module/src/spell/tables.rs:1313
+aura	Waiting to resurrect	SpellAuras.cpp:1648	module/src/spell/cast/rules.rs:119

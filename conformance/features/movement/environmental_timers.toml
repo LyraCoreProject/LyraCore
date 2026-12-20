@@ -2,6 +2,8 @@ schema_version = 1
 id = "environmental_timers"
 system = "movement"
 scope = "A Character loses and recovers breath and fatigue as liquid conditions change. Expired timers cause environmental damage or return an exhausted ghost to a graveyard."
+# GM mode freezes draining environmental timers and preserves time to the next damage pulse.
+# Awaiting gameplay verification. See ../../reports/2026-12-20-source-sprint.md
 requests = []
 replies = []
 dependencies = []
@@ -84,3 +86,8 @@ rung = "unit"
 path = "module/tests/fatigue.rs"
 function = "entering_water_clears_both_the_mount_aura_and_its_display"
 rung = "durable_module"
+
+[[tests]]
+path = "module/src/breath.rs"
+function = "empty_bar_accumulates_short_updates_and_preserves_late_time"
+rung = "unit"

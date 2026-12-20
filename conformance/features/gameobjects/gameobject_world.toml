@@ -2,6 +2,8 @@ schema_version = 1
 id = "gameobject_world"
 system = "gameobjects"
 scope = "A GameObject appears and responds according to its source placement and state."
+# Resident active placements contribute to loading and keeping a grid active.
+# Awaiting gameplay verification. See ../../reports/2026-12-20-source-sprint.md
 requests = []
 replies = ["0x00A9"]
 dependencies = []
@@ -9,6 +11,7 @@ required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["gameobject_world"]
 prerequisites = []
 tests = [
+    { path = "module/tests/creature_reaction.rs", function = "an_active_object_keeps_passive_combat_until_its_grid_can_deactivate", rung = "durable_module" },
     { path = "importer/src/go_model.rs", function = "dynamic_m2_preserves_local_xyz_and_uses_vmo_winding", rung = "unit" },
     { path = "module/src/go_collider.rs", function = "an_off_centre_face_survives_scaled_yaw_and_the_origin_bound", rung = "unit" },
     { path = "module/tests/raid_lockout.rs", function = "a_saved_raid_unloads_its_copies_and_rebuilds_them_on_the_next_visit", rung = "durable_module" },

@@ -2,6 +2,8 @@ schema_version = 1
 id = "instance_encounter_state"
 system = "world"
 scope = "An Instance retains scripted encounter progress across departures and reloads."
+# A Blackwing save retains the Scepter champion, remaining time and drake colors without restarting combat.
+# Awaiting gameplay verification. See ../../reports/2026-12-20-source-sprint.md
 requests = []
 replies = []
 dependencies = []
@@ -474,3 +476,8 @@ rung = "unit"
 path = "module/tests/scripted_spell_effect.rs"
 function = "gyth_evades_with_his_rider_and_the_old_riders_death_cannot_finish_a_retry"
 rung = "durable_module"
+
+[[tests]]
+path = "module/src/creatures/blackwing/victor.rs"
+function = "victor_hides_and_summons_once_at_forty_and_stops_waves_at_forty_two"
+rung = "unit"
