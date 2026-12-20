@@ -255,11 +255,7 @@ fn active_placement_near(ctx: &ReducerContext, row: &TrapArming, trap: &GameObje
                 active_spawn(&go)
                     && cells(go.x).contains(&row.cell_x)
                     && cells(go.y).contains(&row.cell_y)
-                    && (!go.despawned
-                        || go.respawn_at_micros != 0
-                        || (summoned_only(ctx, &go)
-                            && !script::unloaded(ctx, go.guid)
-                            && crate::game_events::spawn_shows(ctx, spawn_guid_of(ctx, &go))))
+                    && resident_placement(ctx, &go)
             })
     })
 }
