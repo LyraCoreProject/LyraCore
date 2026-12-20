@@ -53,6 +53,7 @@ macro_rules! creature_fields {
                     civilian: kept.civilian,
                     racial_leader: kept.racial_leader,
                     run_speed_rate: kept.run_speed_rate,
+                    walk_speed_rate: kept.walk_speed_rate,
                     totem_spell_id: kept.totem_spell_id,
                     visibility_mod: kept.visibility_mod,
                     combat_ping: kept.combat_ping,

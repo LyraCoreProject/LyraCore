@@ -748,12 +748,8 @@ fn refresh_display_speed(ctx: &ReducerContext, unit: &crate::WorldEntity) {
         };
         (super::pet::walk_speed(following), run)
     } else {
-        let walk = speeds::WALK * super::dire_maul_reactions::walk_rate(ctx, unit.guid);
-        let run = crate::modifiers::effective_move_speed(
-            ctx,
-            unit.guid,
-            crate::modifiers::creature_run_speed(ctx, unit),
-        );
+        let (walk, base_run) = crate::modifiers::creature_speeds(ctx, unit);
+        let run = crate::modifiers::effective_move_speed(ctx, unit.guid, base_run);
         (walk, run)
     };
     crate::native::pet::display_speed_changed(ctx, unit.guid, walk, run);

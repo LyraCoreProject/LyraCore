@@ -80,12 +80,13 @@ pub(crate) fn base_run_speed(ctx: &ReducerContext, guid: u64) -> f32 {
     lyracore_shared::constants::speeds::RUN
 }
 
-// Creature::GetBaseRunSpeedRate. A display addon wins even when its rate is zero.
-fn creature_run_rate(
+// Creature.cpp:1237–1280. Walk and run share display precedence, but have separate defaults.
+fn creature_speed_rate(
     mount: u32,
     display: u32,
     native: u32,
     template: f32,
+    default: f32,
     lookup: impl Fn(u32) -> Option<f32>,
 ) -> f32 {
     if mount != 0 {
@@ -101,22 +102,87 @@ fn creature_run_rate(
     if template != 0.0 {
         return template;
     }
-    lookup(native).unwrap_or(1.14286)
+    lookup(native).unwrap_or(default)
+}
+
+pub(crate) fn creature_walk_speed(ctx: &ReducerContext, unit: &crate::WorldEntity) -> f32 {
+    use crate::game_creature_template;
+    let template = ctx.db.game_creature_template().entry().find(unit.entry);
+    walk_speed(ctx, unit, template.as_ref())
+}
+
+fn walk_speed(
+    ctx: &ReducerContext,
+    unit: &crate::WorldEntity,
+    template: Option<&crate::CreatureTemplate>,
+) -> f32 {
+    use crate::creatures::{
+        catalogue::game_display_combat_reach, dire_maul_reactions, pet, pet_power, plains_vision,
+    };
+    use lyracore_shared::constants::speeds::WALK;
+    if pet_power::is_character_pet(unit) {
+        let following = pet::pet_command_state(ctx, unit.owner_guid).0 == pet::CMD_FOLLOW
+            && !crate::combat::is_engaged(ctx, unit.guid);
+        return pet::walk_speed(following);
+    }
+    if let Some(rate) = dire_maul_reactions::walk_rate(ctx, unit) {
+        return WALK * rate;
+    }
+    // Sparse fixtures predate the template rate. Plains Vision's legacy
+    // point speed is a fallback, never a multiplier on the imported 2.0.
+    let rate = template.map_or(0., |t| t.walk_speed_rate);
+    let rate = if rate == 0. && unit.entry == plains_vision::ENTRY {
+        2.
+    } else {
+        rate
+    };
+    WALK * creature_speed_rate(
+        unit.mount_display_id,
+        unit.display_id,
+        unit.native_display_id,
+        rate,
+        1.0,
+        |id| {
+            ctx.db
+                .game_display_combat_reach()
+                .display_id()
+                .find(id)
+                .map(|row| row.walk_speed_rate)
+                .filter(|rate| *rate > 0.)
+        },
+    )
+}
+
+pub(crate) fn creature_speeds(ctx: &ReducerContext, unit: &crate::WorldEntity) -> (f32, f32) {
+    use crate::game_creature_template;
+    let template = ctx.db.game_creature_template().entry().find(unit.entry);
+    (
+        walk_speed(ctx, unit, template.as_ref()),
+        base_creature_run_speed(ctx, unit, template.as_ref()),
+    )
 }
 
 pub(crate) fn creature_run_speed(ctx: &ReducerContext, unit: &crate::WorldEntity) -> f32 {
     use crate::game_creature_template;
-    use lyracore_shared::constants::{creature_traits::NO_WOUNDED_SLOWDOWN, speeds};
-
-    const WORLD_BOSS: u8 = 3;
     let template = ctx.db.game_creature_template().entry().find(unit.entry);
+    base_creature_run_speed(ctx, unit, template.as_ref())
+}
+
+fn base_creature_run_speed(
+    ctx: &ReducerContext,
+    unit: &crate::WorldEntity,
+    template: Option<&crate::CreatureTemplate>,
+) -> f32 {
     use crate::creatures::catalogue::game_display_combat_reach;
+    use lyracore_shared::constants::{creature_traits::NO_WOUNDED_SLOWDOWN, speeds};
+    const WORLD_BOSS: u8 = 3;
     let speed = speeds::RUN
-        * creature_run_rate(
+        * creature_speed_rate(
             unit.mount_display_id,
             unit.display_id,
             unit.native_display_id,
-            template.as_ref().map_or(1.0, |t| t.run_speed_rate),
+            template.map_or(1.0, |t| t.run_speed_rate),
+            1.14286,
             |id| {
                 ctx.db
                     .game_display_combat_reach()
@@ -284,12 +350,14 @@ mod tests {
             4 => Some(0.0),
             _ => None,
         };
-        assert_eq!(creature_run_rate(3, 2, 1, 1.1, lookup), 1.6);
-        assert_eq!(creature_run_rate(9, 2, 1, 1.1, lookup), 1.4);
-        assert_eq!(creature_run_rate(0, 1, 1, 1.1, lookup), 1.1);
-        assert_eq!(creature_run_rate(0, 9, 1, 0.0, lookup), 1.2);
-        assert_eq!(creature_run_rate(0, 9, 9, 0.0, lookup), 1.14286);
-        assert_eq!(creature_run_rate(4, 2, 1, 1.1, lookup), 0.0);
+        assert_eq!(creature_speed_rate(0, 9, 9, 0.0, 1.0, lookup), 1.0);
+        assert_eq!(creature_speed_rate(0, 1, 1, 1.6, 1.0, lookup), 1.6);
+        assert_eq!(creature_speed_rate(3, 2, 1, 1.1, 1.14286, lookup), 1.6);
+        assert_eq!(creature_speed_rate(9, 2, 1, 1.1, 1.14286, lookup), 1.4);
+        assert_eq!(creature_speed_rate(0, 1, 1, 1.1, 1.14286, lookup), 1.1);
+        assert_eq!(creature_speed_rate(0, 9, 1, 0.0, 1.14286, lookup), 1.2);
+        assert_eq!(creature_speed_rate(0, 9, 9, 0.0, 1.14286, lookup), 1.14286);
+        assert_eq!(creature_speed_rate(4, 2, 1, 1.1, 1.14286, lookup), 0.0);
     }
 
     #[test]

@@ -571,8 +571,12 @@ Reimport `creatures` to populate `game_creature_template.leash_range`. A positiv
 how far the creature can travel from combat start even in a dungeon. Zero disables this limit.
 Reimport `creatures` to populate `game_creature_template.xp_multiplier` (default 1) for kill
 experience and the creator-loot trait for wild summons.
-Reimport `creatures` to populate `game_creature_template.run_speed_rate` from `speed_run`.
-Existing templates retain their 1.0 multiplier until reimport. The same import sets the
+The `creatures` import reads `speed_walk` and `speed_run` into `walk_speed_rate` and
+`run_speed_rate` on both `game_creature_template` and `game_display_combat_reach`.
+Mount and transformed displays take precedence over the template. A zero template walk rate
+uses the native display or the default 2.5 yards per second. Multi-point walks keep their
+launch speed on `game_creature_spline` to reproduce segment deadlines during a display change.
+The same import sets the
 no-threat-list trait used by taunts. Existing threat rows start with zero `temporary_threat`.
 A taunt Aura records its temporary increase there so later threat gains survive expiry.
 

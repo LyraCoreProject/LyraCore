@@ -106,6 +106,7 @@ pub(crate) fn emit_move_spline(
         ignore_ground: false,
         scripted_point: false,
         charge_victim: 0,
+        walk_speed: lyracore_shared::constants::speeds::WALK,
     }
     .replace(ctx);
 }

@@ -1188,6 +1188,22 @@ fn a_transport_refresh_removes_one_packed_guid() {
 }
 
 #[test]
+fn a_creature_create_writes_walk_and_run_speeds_independently() {
+    for (walk_speed, expected) in [(None, 2.5_f32), (Some(4.), 4.), (Some(1.66667), 1.66667)] {
+        let mover = EntityView {
+            walk_speed,
+            ..creature()
+        };
+        let create = build_peer_create_object(&mover, &[]).unwrap();
+        let mut bytes = Vec::new();
+        create.movement.write(&mut bytes);
+        // Living flags, then 28 bytes of initial MovementInfo.
+        assert_eq!(&bytes[29..33], &expected.to_le_bytes());
+        assert_eq!(&bytes[33..37], &mover.run_speed.to_le_bytes());
+    }
+}
+
+#[test]
 fn a_melee_create_appends_the_packed_victim_after_the_all_word() {
     let mut create = build_peer_create_object(&minimal_character(), &[]).unwrap();
     let mut idle = Vec::new();

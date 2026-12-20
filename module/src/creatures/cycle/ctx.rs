@@ -826,6 +826,7 @@ fn as_leg(s: CreatureSpline, mover_gone: bool) -> LegInFlight {
         mover_gone,
         back_off_from: s.back_off_from,
         charge_victim: s.charge_victim,
+        walk_speed: s.walk_speed,
         inform_point: s.inform_point,
         final_facing: s.facing.then_some(s.facing_angle),
         waypoints: s
@@ -1502,10 +1503,10 @@ impl IdleSink for CtxWorld<'_> {
             return pet::attack_run_speed(self.ctx, guid);
         }
         match gait {
-            Gait::Walk => {
-                constants::speeds::WALK
-                    * crate::creatures::dire_maul_reactions::walk_rate(self.ctx, guid)
-            }
+            Gait::Walk => crate::pass::unit(self.ctx, guid)
+                .map_or(constants::speeds::WALK, |unit| {
+                    crate::modifiers::creature_walk_speed(self.ctx, &unit)
+                }),
             Gait::Run => crate::modifiers::effective_move_speed(
                 self.ctx,
                 guid,

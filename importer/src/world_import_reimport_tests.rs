@@ -538,6 +538,7 @@ fn operator_creature_fields(node: &Standalone) -> serde_json::Value {
                 "civilian",
                 "racial_leader",
                 "run_speed_rate",
+                "walk_speed_rate",
                 "totem_spell_id",
                 "aggro_shortfall",
                 "visibility_mod",

@@ -357,7 +357,7 @@ def create_template(host, outfit=False):
                     'mana', 'max_level_mana', 'unit_class', 'civilian', 'racial_leader',
                     'mount_display_id', 'aura_1', 'aura_2', 'aura_3', 'aura_4',
                     'damage_school', 'immunity_flags', 'spawn_spell_id', 'traits',
-                    'run_speed_rate', 'totem_spell_id', 'xp_multiplier', 'aggro_shortfall', 'visibility_mod',
+                    'run_speed_rate', 'walk_speed_rate', 'totem_spell_id', 'xp_multiplier', 'aggro_shortfall', 'visibility_mod',
                  'combat_ping', 'force_raid_combat', 'calls_guards', 'training_dummy',
                  'creator_loot', 'no_owner_threat', 'inhabit_type', 'extra_flags', 'leash_range', 'movement_type'):
         del fields[dropped]

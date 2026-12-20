@@ -218,6 +218,7 @@ mod tests {
             collision_height: 2.0,
             bounding_radius: 0.389,
             run_speed_rate: 1.0,
+            walk_speed_rate: 1.0,
         }
     }
 

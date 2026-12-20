@@ -11,7 +11,7 @@ use crate::{
     world::{self, MoveClock, Position},
     WorldEntity,
 };
-use lyracore_shared::{chat::broadcast_chat::YELL, guid};
+use lyracore_shared::chat::broadcast_chat::YELL;
 use spacetimedb::{ReducerContext, Table};
 
 fn burn_due(health: u32, max_health: u32) -> bool {
@@ -71,21 +71,16 @@ fn formation_rate(before: f32, behind: f32) -> f32 {
 }
 
 // Sample the formation when choosing the speed of a new walking leg.
-pub(crate) fn walk_rate(ctx: &ReducerContext, guid: u64) -> f32 {
-    if guid::low(guid) >> 24 != 11484 {
-        return 1.0;
-    }
-    let Some(unit) = ctx.db.game_world_entity().guid().find(guid) else {
-        return 1.0;
-    };
+pub(crate) fn walk_rate(ctx: &ReducerContext, unit: &WorldEntity) -> Option<f32> {
     if unit.entry != 11484 || unit.map_id != 429 || unit.instance_id == 0 {
-        return 1.0;
+        return None;
     }
+    let guid = unit.guid;
     if crate::combat::is_engaged(ctx, guid) {
-        return 1.79;
+        return Some(1.79);
     }
-    let at = world::position(ctx, &unit);
-    let radius = bounding_radius(ctx, &unit);
+    let at = world::position(ctx, unit);
+    let radius = bounding_radius(ctx, unit);
     let (mut before, mut behind) = (45.0_f32, 45.0_f32);
     for other in crate::helpers::area_candidates(
         ctx,
@@ -111,7 +106,7 @@ pub(crate) fn walk_rate(ctx: &ReducerContext, guid: u64) -> f32 {
             before = before.min(distance);
         }
     }
-    formation_rate(before, behind)
+    Some(formation_rate(before, behind))
 }
 
 pub(crate) fn aggro(ctx: &ReducerContext, unit: &WorldEntity) {
