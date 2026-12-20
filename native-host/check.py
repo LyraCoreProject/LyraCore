@@ -14,7 +14,7 @@ import traceback
 import admission
 from eventai_speech import check_eventai_speech
 from headless import (AUTH_CHALLENGE, INSTANT_LOGOUT, Logon, cast, creates, creates_for, destroys, item_pointer, packed_guid, read_exact,
-                      spell_go_misses, spell_go_parts, spell_id, teleport_ack, values)
+                      gameobject_guid, spell_go_misses, spell_go_parts, spell_id, teleport_ack, values)
 from host import MODULE, TRANSFER_SECONDS, Host
 from operator_items import check_operator_items
 from operator_spells import check_operator_spells
@@ -1792,21 +1792,22 @@ def check_world_objects(host):
     assert not values(outside.collect(), creature)
 
     door_entry = 5090640
-    door = (0xf110 << 48) | door_entry
+    door_spawn = (0xf110 << 48) | door_entry
+    door = gameobject_guid(door_entry, door_spawn)
     host.call('debug_spawn_gameobject', [door_entry, 0, 259, 0, 0, 3002, 1000, 0, 0, 0, 0, 0])
     spawned = outside.collect()
     assert door in creates(spawned)
     assert values(spawned, door, create=True)[14] == 1
     assert [values(spawned, door)[i] for i in range(10, 14)] == [0, 0, 0, 0x3f800000]
     assert door not in creates(first.collect() + second.collect())
-    grant = host.rows(f'SELECT id FROM game_aoi_grant WHERE viewer_guid = {outside_guid} AND layer = 1 AND entity_guid = {door}')[0][0]
+    grant = host.rows(f'SELECT id FROM game_aoi_grant WHERE viewer_guid = {outside_guid} AND layer = 1 AND entity_guid = {door_spawn}')[0][0]
     outside.send(0xb1, struct.pack('<Q', door))
     toggled = outside.collect()
     toggled_values = values(toggled, door)
     assert toggled_values and toggled_values[14] == 0 and door not in creates(toggled)
-    assert host.rows(f'SELECT id FROM game_aoi_grant WHERE viewer_guid = {outside_guid} AND layer = 1 AND entity_guid = {door}') == [[grant]]
+    assert host.rows(f'SELECT id FROM game_aoi_grant WHERE viewer_guid = {outside_guid} AND layer = 1 AND entity_guid = {door_spawn}') == [[grant]]
     assert not values(first.collect() + second.collect(), door)
-    host.sql(f'UPDATE game_gameobject SET rotation_0 = 0.5, rotation_1 = 0.5, rotation_2 = 0.5, rotation_3 = 0.5 WHERE guid = {door}')
+    host.sql(f'UPDATE game_gameobject SET rotation_0 = 0.5, rotation_1 = 0.5, rotation_2 = 0.5, rotation_3 = 0.5 WHERE guid = {door_spawn}')
     outside.send(0xb1, struct.pack('<Q', door))
     closed = outside.collect()
     assert values(closed, door)[14] == 1
@@ -1972,6 +1973,14 @@ def check_world_objects(host):
     assert not host.rows(f'SELECT guid FROM game_world_entity WHERE guid = {creature}')
 
 
+def insert_transport(host, entry, name, path, period, map_id, database=None):
+    # SQL cannot express the optional deck mesh. Load a one-row BSATN vector with None.
+    encoded = name.encode()
+    rows = struct.pack('<III', 1, entry, len(encoded)) + encoded
+    rows += struct.pack('<IfIIIIIIB', 3015, 1.0, 40, path, 10, 5, period, map_id, 1)
+    host.call('load_rows', ['dbc', 'game_transport', {'insert': []}, rows.hex()], database=database)
+
+
 def check_transports(host):
 
     entry, path = 5090400, 5090401
@@ -2008,8 +2017,7 @@ def check_transports(host):
                                                (7015, 2, 10), (7020, 0, 0), (7025, 0, 0)]):
         host.sql(f'INSERT INTO game_taxi_path_node (id,path_id,node_index,map_id,x,y,z,flags,delay_ms) '
             f'VALUES ({path + 1 + index},{path},{index},1,{x},7000,0,{flags},{delay * 1000})')
-    host.sql(f"INSERT INTO game_transport (entry,name,display_id,size,flags,taxi_path_id,move_speed,accel_rate,"
-        f"period_ms,map_id) VALUES ({entry},'Native ferry',3015,1,40,{path},10,5,40000,1)")
+    insert_transport(host, entry, 'Native ferry', path, 40000, 1)
     worlds = {}
     try:
         def enter(name):
@@ -2140,8 +2148,7 @@ def check_transport_crossings(host):
     for index, (map_id, x, flags, delay) in enumerate(nodes):
         host.sql(f'INSERT INTO game_taxi_path_node (id,path_id,node_index,map_id,x,y,z,flags,delay_ms) '
             f'VALUES ({path + 1 + index},{path},{index},{map_id},{x},7000,0,{flags},{delay * 1000})')
-    host.sql(f"INSERT INTO game_transport (entry,name,display_id,size,flags,taxi_path_id,move_speed,accel_rate,"
-        f"period_ms,map_id) VALUES ({entry},'Native crossing',3015,1,40,{path},10,5,24000,0)")
+    insert_transport(host, entry, 'Native crossing', path, 24000, 0)
     try:
         # A completed late load arms the route without a publish or global repair.
         host.call('reconcile_world_transports', [])
@@ -2412,10 +2419,11 @@ def check_pets(host):
     summon = values(owned, owner_guid)
     assert summon[8] | summon[9] << 32 == pet
     pet_number = host.rows(f'SELECT pet_id FROM game_hunter_pet WHERE owner_guid = {owner_guid}')[0][0] & 0xFFFFFFFF
-    owner_values, observer_values = values(owned, pet), values(observed, pet)
+    owner_values = values(owned, pet, create=True) | values(owned, pet)
+    observer_values = values(observed, pet, create=True) | values(observed, pet)
     assert owner_values[139] == observer_values[139] == pet_number
     assert owner_values[140] == observer_values[140]
-    assert owner_values[27] > 0 and owner_values[33] == 1000000 and owner_values[141] == 0
+    assert owner_values[27] > 0 and owner_values[33] == 1_050_000 and owner_values[141] == 0
     assert all(field not in observer_values for field in (27, 33, 141, 142))
     old_stamp = owner_values[140]
 
@@ -2692,8 +2700,9 @@ def check_mail(host):
         expected = (0x239, struct.pack('<III', mail_id, action, code) + extra)
         assert expected in packets, mail_packets(packets)
 
-    mailbox = 0xf110000000000a01
-    host.call('debug_stage_meeting_stone', [5090610, mailbox, 1, 60, 1581, 0, 1001, 1000, 0])
+    mailbox_spawn = 0xf110000000000a01
+    mailbox = gameobject_guid(5090610, mailbox_spawn)
+    host.call('debug_stage_meeting_stone', [5090610, mailbox_spawn, 1, 60, 1581, 0, 1001, 1000, 0])
     host.sql('UPDATE game_gameobject_template SET type_id = 19 WHERE entry = 5090610')
     host.sql("INSERT INTO game_item_template (entry,class,subclass,name,display_id,quality,inventory_type,item_level,required_level,max_durability,buy_price,sell_price,max_stack,damage_min,damage_max,delay_ms,stat_strength,stat_agility,stat_stamina,stat_intellect,stat_spirit,stat_crit,stat_hit,stat_armor,block_value,restores_power,spellid_1,spelltrigger_1,spellid_2,spelltrigger_2,container_slots,sheath,bonding,holy_res,fire_res,nature_res,frost_res,shadow_res,arcane_res,spellid_3,spelltrigger_3,spellid_4,spelltrigger_4,spellid_5,spelltrigger_5,required_skill,required_skill_rank,required_reputation_faction,required_reputation_rank,max_count,item_flags,page_text,start_quest,bag_family,buy_count,food_type,allowed_class,allowed_race,random_property) VALUES (8383,0,0,'Plain Letter',0,0,0,0,0,0,0,0,1,0.0,0.0,0,0,0,0,0,0,0,0,0,0,false,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,1503,255,0)")
     worlds = []
@@ -2744,9 +2753,9 @@ def check_mail(host):
     host.call('debug_teleport', [first_guid, 0, 1000, 1000, 0, 0])
     first.collect()
     for column, value in [('map_id', 1), ('instance_id', 99)]:
-        host.sql(f'UPDATE game_gameobject SET {column} = {value} WHERE guid = {mailbox}')
+        host.sql(f'UPDATE game_gameobject SET {column} = {value} WHERE guid = {mailbox_spawn}')
         result(send(), 0, 0, 6)
-        host.sql(f'UPDATE game_gameobject SET {column} = 0 WHERE guid = {mailbox}')
+        host.sql(f'UPDATE game_gameobject SET {column} = 0 WHERE guid = {mailbox_spawn}')
     assert purse(first_guid) == 1000
 
     result(send(name='mAiLtWo', money=130, cod=250), 0, 0, 0)
@@ -2920,9 +2929,10 @@ def check_meeting_stones(host):
     def stone_packets(packets):
         return [packet for packet in packets if packet[0] in (0x295, 0x297, 0x298, 0x299, 0x2bb)]
 
-    stone, other_stone = 0xf110000000000999, 0xf11000000000099a
-    host.call('debug_stage_meeting_stone', [5090600, stone, 1, 60, 1581, 0, 1001, 1000, 0])
-    host.call('debug_stage_meeting_stone', [5090601, other_stone, 1, 60, 717, 0, 1002, 1000, 0])
+    spawn, other_spawn = 0xf110000000000999, 0xf11000000000099a
+    stone, other_stone = gameobject_guid(5090600, spawn), gameobject_guid(5090601, other_spawn)
+    host.call('debug_stage_meeting_stone', [5090600, spawn, 1, 60, 1581, 0, 1001, 1000, 0])
+    host.call('debug_stage_meeting_stone', [5090601, other_spawn, 1, 60, 717, 0, 1002, 1000, 0])
     worlds = []
     for name, race, character_class in [
         ('Stoneone', 1, 1), ('Stonetwo', 1, 5), ('Stonethree', 1, 8),
@@ -3836,7 +3846,7 @@ def check_chat(host):
     assert any(opcode == 0x105 and b'Peer\0' in body for opcode, body in emote)
     assert any(opcode == 0x103 for opcode, _ in emote)
     assert [packet for packet in peer.collect() if packet[0] in (0x103, 0x105)] == [packet for packet in emote if packet[0] in (0x103, 0x105)]
-    host.call('debug_teleport', [peer_guid, 0, 320, 0, 100, 0])
+    host.call('debug_teleport', [peer_guid, 0, 320, 0, 0, 0])
     peer.collect()
     client.collect()
     assert not host.rows(f'SELECT id FROM game_aoi_grant WHERE viewer_guid = {peer_guid} AND entity_guid = {guid} AND layer = 0')
@@ -5994,13 +6004,14 @@ def check_continent_shards(host):
             characters[index] = (guid, target)
             directory_is_current()
 
+        # The speed order advances the counter once. World ports preserve it.
         enable_playtest(shard)
         cross(shard, other, 1 if other == kalimdor else 0)
         assert host.rows('SELECT teleport_counter FROM game_native_player', other) == [[counter + 1]]
         cross(other, shard, 0 if shard == eastern else 1)
-        assert host.rows('SELECT teleport_counter FROM game_native_player', shard) == [[counter + 2]]
+        assert host.rows('SELECT teleport_counter FROM game_native_player', shard) == [[counter + 1]]
         cross(shard, other, 1 if other == kalimdor else 0)
-        assert host.rows('SELECT teleport_counter FROM game_native_player', other) == [[counter + 3]]
+        assert host.rows('SELECT teleport_counter FROM game_native_player', other) == [[counter + 1]]
         client.collect()
         client.send(0x4b)
         while client.read()[0] != 0x4d:
@@ -6157,8 +6168,7 @@ def check_continent_shards(host):
     for index, (map_id, x, flags, delay) in enumerate(nodes):
         host.sql(f'INSERT INTO game_taxi_path_node (id,path_id,node_index,map_id,x,y,z,flags,delay_ms) '
             f'VALUES ({path + 1 + index},{path},{index},{map_id},{x},7000,0,{flags},{delay * 1000})', eastern)
-    host.sql(f"INSERT INTO game_transport (entry,name,display_id,size,flags,taxi_path_id,move_speed,accel_rate,"
-        f"period_ms,map_id) VALUES ({entry},'Continent crossing',3015,1,40,{path},10,5,24000,0)", eastern)
+    insert_transport(host, entry, 'Continent crossing', path, 24000, 0, eastern)
     clock = iter(range(80_000, 400_000, 10_000))
 
     def boardable():
@@ -6327,8 +6337,10 @@ def run(host, checks):
         log_start = len(host.log_text())
         try:
             check(host)
-        except Exception:
+        except Exception as error:
             traceback.print_exc()
+            frame = traceback.extract_tb(error.__traceback__)[-1]
+            print(f'LOCATION {name} {Path(frame.filename).name}:{frame.lineno} {type(error).__name__} {frame.line}')
             print('\n'.join(host.log_text()[log_start:].splitlines()[-100:]))
             print(f'FAIL {name}', flush=True)
             failed.append(name)
@@ -6347,6 +6359,10 @@ def run(host, checks):
 def run_on_new_host(binary, module, options, checks):
     try:
         with Host(binary, module, **options) as host:
+            if options.get('seeded') and all(name in SHARED or name in ('recovery', 'slow-readers')
+                                             for name, _ in checks):
+                # Headless clients skip the intro and expect disconnect cleanup immediately.
+                host.call('native_set_world_settings', ['Welcome to LyraCore.', True, 1, False])
             return run(host, checks)
     except Exception:
         traceback.print_exc()

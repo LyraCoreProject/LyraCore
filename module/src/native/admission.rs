@@ -307,7 +307,9 @@ fn drain(ctx: &ReducerContext, new_connection: Option<ConnectionId>) -> Result<(
         limits.started_secs = crate::time::now_secs(ctx);
     }
     let admissions = ctx.db.game_native_admission();
-    let waiting: Vec<_> = admissions.by_queue().filter(false).collect();
+    let mut waiting: Vec<_> = admissions.by_queue().filter(false).collect();
+    // The index iterator can return this transaction's insert before older tickets.
+    waiting.sort_unstable_by_key(|row| row.ticket);
     let mut active = active_sessions(ctx, waiting.len());
     let mut entering = if limits.max_entering == 0 {
         0

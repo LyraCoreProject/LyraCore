@@ -201,8 +201,14 @@ def check(host):
     assert run not in (0, previous, separate)
     assert cross(member, member_guid, continent, instances, entrance) == run
 
+    # Solo resets skip the current map, so there is no success or failure reply.
     solo.send(0x31d)
-    assert received(solo, 0x31f) == [struct.pack('<II', 0, 36)]
+    packets = solo.collect()
+    host.wait_until(lambda: not host.rows('SELECT id FROM game_peer_call WHERE kind = 7', instances)
+                    and not host.rows('SELECT id FROM game_peer_call WHERE kind = 11'),
+                    'solo reset did not settle')
+    assert not any(op in (0x31e, 0x31f) for op, _ in packets + solo.collect())
+    assert host.rows(f'SELECT reset_requested FROM game_instance WHERE instance_id = {separate}', instances) == [[False]]
     assert cross(solo, solo_guid, instances, continent, exit_trigger) == 0
     solo.send(0x31d)
     assert received(solo, 0x31e) == [struct.pack('<I', 36)]
