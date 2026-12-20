@@ -363,7 +363,6 @@ fn assist_group(ctx: &ReducerContext, caller: u64, target: u64) {
             break;
         }
         if helper != target && start_creature_attack(ctx, helper, target) {
-            crate::threat::add_threat(ctx, helper, target, 0);
             share_pursuit(ctx, caller, helper);
             join_fight(ctx, helper, target);
         }
@@ -399,24 +398,19 @@ fn start_creature_attack(ctx: &ReducerContext, creature_guid: u64, target_guid: 
     {
         return false;
     }
-    if ctx
-        .db
-        .game_world_entity()
-        .guid()
-        .find(target_guid)
-        .is_some_and(|target| {
-            target.is_flying()
-                || target.has_attack_protection()
-                || crate::pass::unit(ctx, creature_guid).is_some_and(|actor| {
-                    (matches!(actor.entry, 10601 | 10602)
-                        && crate::spell::has_aura(ctx, actor.guid, 16557))
-                        || crate::reputation::ashbringer::reaction(ctx, &actor, &target)
-                            .is_some_and(|rank| rank >= 4)
-                        || crate::creatures::naxx_hazards::blocks_pull(ctx, &actor, &target)
-                        || crate::creatures::aq_actors::waiting(ctx, &actor)
-                })
-        })
-    {
+    let target = ctx.db.game_world_entity().guid().find(target_guid);
+    if target.as_ref().is_some_and(|target| {
+        target.is_flying()
+            || target.has_attack_protection()
+            || crate::pass::unit(ctx, creature_guid).is_some_and(|actor| {
+                (matches!(actor.entry, 10601 | 10602)
+                    && crate::spell::has_aura(ctx, actor.guid, 16557))
+                    || crate::reputation::ashbringer::reaction(ctx, &actor, target)
+                        .is_some_and(|rank| rank >= 4)
+                    || crate::creatures::naxx_hazards::blocks_pull(ctx, &actor, target)
+                    || crate::creatures::aq_actors::waiting(ctx, &actor)
+            })
+    }) {
         return false;
     }
     let melee = ctx.db.game_melee_attack();
@@ -447,6 +441,14 @@ fn start_creature_attack(ctx: &ReducerContext, creature_guid: u64, target_guid: 
     );
     let entities = ctx.db.game_world_entity();
     if let Some(mut creature) = entities.guid().find(creature_guid) {
+        // CreatureAI::AttackStart lists the victim before chase and aggro
+        // callbacks. EventAI can select it even before the first damaging hit.
+        if target.is_some_and(|victim| {
+            crate::helpers::in_same_partition(&victim, creature.map_id, creature.instance_id)
+        }) && crate::threat::can_have_threat_list(ctx, &creature)
+        {
+            crate::threat::add_threat(ctx, creature_guid, target_guid, 0);
+        }
         let instance = creature.instance_id;
         let (running, stopped) =
             crate::creatures::cycle::initialize_chase(ctx, &mut creature, target_guid);
