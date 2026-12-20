@@ -77,3 +77,55 @@ longer walk and sent a stop. Both histories remain intact.
 No recordings, Core histories, rules or controls were replaced. The original
 54/55 diagnostic and 108 negative controls stand. This analysis grants no
 movement verdict.
+
+## Stone of Binding
+
+The seven packed runs with no preceding movement all start at their CREATE
+positions. Movement flags are 256 (walk mode only), with no active spline,
+elapsed time or duration. None provides evidence of an interrupted leg.
+Together with the 24 matching stop positions and nine completed endpoints,
+this accounts for all 40 packed run starts. The evidence does not establish
+hidden movement state between packets.
+
+The apparently incidental object in 15 reference openings changes the
+walk-hit prediction. All 15 have entry 141857, Stone of Binding, client type
+10 (GOOBER), display 2710, unit scale, zero yaw and READY state 1 at
+(−4861.5, 1500, 480.6260070800781). GameObject.cpp 2350–2368 enables a
+ready non-chest model. The saved display lookup resolves to
+`G_Stonesofbinding.m2`. Its collision file has 17 vertices and 24 triangles,
+SHA-256 `6983cdbfc60df9a72739ecbe7d5dae3ca021817131d3a064f81aaa3d21e87629`.
+
+The diagnostic casts a ray from the player's last position toward the
+attacker's launch position, with the horizontal part of the query at
+mesh Z 480.85302734375 plus one yard. Transform to the model's coordinates,
+take the closest positive triangle intersection on the 4.5-yard segment
+and subtract 0.1 yard on a hit (Map.cpp 3264–3278, DynamicTree.cpp 242–273,
+GameObjectModel.cpp 156–178). The heading and ray length come from the
+starting positions and reach fields, independently of the observed endpoint.
+
+| Disclosed pair ordinal | First approaches | Ray hit distance (yd) | Predicted reach (yd) | Observed reach (yd) |
+|---|---:|---:|---:|---:|
+| 11–15 both | 10 | 1.66897 | 1.56897 | 1.56885 |
+| 16 first | 1 | 1.67285 | 1.57285 | 1.57288 |
+| 16 repeat | 1 | 1.66836 | 1.56836 | 1.56836 |
+| 17 first | 1 | none | 4.5 | 4.50007 |
+| 17 repeat | 1 | none | 4.5 | 4.49990 |
+| 18 first | 1 | 1.67337 | 1.57337 | 1.57340 |
+| No object | 25 | none from this model | 4.5 | within 0.002 of 4.5 |
+
+Pair 17's first approaches started with the player already 10 and 16 yards
+east of the object respectively. Both rays point away. The maximum XY error
+for the 13 clipped approaches is 0.00012 yard rounded to five decimals.
+This is a mechanism check using the saved model. It does not establish
+unobstructed LOS along every path or change the original movement controls.
+
+C42 had no corresponding fixture, staged template key or visible object in
+any of these Core histories. The base manifest disables dynamic door models
+and the load readbacks contain no model table entries. There is no saved
+dump of transient collider rows. No equivalent collider could arise through
+normal registration from these inputs. Separately, the full World exports
+the type-10 template with gather skill zero, but importer/src/go_model.rs
+80–86 and module/src/go_collider.rs 43–49 restrict models to doors, buttons
+and chests. The client type stays 10 under module/src/gameobject.rs 439–445.
+The asymmetric openings prevent attributing the C42 differences to those
+filters. No attempt or score has been changed.
