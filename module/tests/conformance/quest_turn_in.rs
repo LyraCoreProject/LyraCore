@@ -466,8 +466,9 @@ fn a_multi_item_turn_in_does_not_publish_intermediate_delivery_counts() {
     );
     // Live pickups populate the displayed count, unlike items owned at acceptance.
     grant_quest(&shard, guid, OBJECTIVE_QUEST);
-    grant(&shard, guid, FIXTURE_REINS, REQUIRED_COUNT, 23);
-    grant(&shard, guid, FIXTURE_JERKY, 1, 24);
+    // Backpack order deliberately opposes the required-item order.
+    let first = grant(&shard, guid, FIXTURE_REINS, REQUIRED_COUNT, 24);
+    let second = grant(&shard, guid, FIXTURE_JERKY, 1, 23);
     let replies = quest_request(
         &mut connection,
         CMSG_QUESTGIVER_CHOOSE_REWARD,
@@ -476,6 +477,12 @@ fn a_multi_item_turn_in_does_not_publish_intermediate_delivery_counts() {
         Some(0),
     );
     assert_eq!(pushed_items(&replies), [FIXTURE_BLADE]);
+    let removed: Vec<_> = replies
+        .iter()
+        .filter(|(opcode, _)| *opcode == 0xaa)
+        .map(|(_, body)| u64::from_le_bytes(body[..8].try_into().unwrap()))
+        .collect();
+    assert_eq!(removed, [first, second]);
     let counts: Vec<_> = character_updates(&replies, guid)
         .into_iter()
         .filter_map(|fields| fields.get(&PLAYER_QUEST_LOG_1_2).copied())
@@ -642,6 +649,17 @@ fn the_chosen_item_is_announced_before_the_fixed_reward_items() {
             ("count", &1),
         ],
     );
+    shard.assert_sql(&format!(
+        "UPDATE game_item_template SET max_stack = {CHOICE_COUNT}, max_count = 0 WHERE entry = {FIXTURE_REINS}"
+    ));
+    shard.insert_row(
+        "game_quest_reward_item",
+        &[
+            ("quest_entry", &QUEST),
+            ("item_entry", &FIXTURE_REINS),
+            ("count", &1),
+        ],
+    );
     grant_quest(&shard, guid, QUEST);
 
     let replies = quest_request(
@@ -652,7 +670,47 @@ fn the_chosen_item_is_announced_before_the_fixed_reward_items() {
         Some(1),
     );
 
-    assert_eq!(pushed_items(&replies), [FIXTURE_REINS, FIXTURE_JERKY]);
+    let expected = [FIXTURE_REINS, FIXTURE_JERKY, FIXTURE_REINS];
+    assert_eq!(pushed_items(&replies), expected);
+    let mut order = Vec::new();
+    let mut created = Vec::new();
+    for (opcode, body) in &replies {
+        match *opcode {
+            SMSG_ITEM_PUSH_RESULT => order.push(("push", word(body, 25))),
+            SMSG_QUESTGIVER_QUEST_COMPLETE => order.push(("complete", QUEST)),
+            SMSG_UPDATE_OBJECT => {
+                for update in super::properties::updates(*opcode, body).unwrap() {
+                    if matches!(update.kind, 2 | 3) {
+                        let entry = update
+                            .fields
+                            .get(&lyracore_protocol::codec::update_mask::idx::OBJECT_ENTRY);
+                        if let Some(&entry) = entry.filter(|id| expected.contains(id)) {
+                            created.push(update.guid);
+                            order.push(("create", entry));
+                        }
+                    }
+                    if update.guid == guid && update.fields.get(&PLAYER_QUEST_LOG_1_1) == Some(&0) {
+                        order.push(("clear", QUEST));
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    assert_eq!(
+        order,
+        [
+            ("create", FIXTURE_REINS),
+            ("push", FIXTURE_REINS),
+            ("create", FIXTURE_JERKY),
+            ("push", FIXTURE_JERKY),
+            ("create", FIXTURE_REINS),
+            ("push", FIXTURE_REINS),
+            ("complete", QUEST),
+            ("clear", QUEST),
+        ]
+    );
+    assert_ne!(created[0], created[2]);
 }
 
 #[test]

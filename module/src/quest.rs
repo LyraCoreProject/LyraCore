@@ -2297,6 +2297,19 @@ pub(crate) fn grant_quest_unchecked(
     apply_accept_effects(ctx, character_guid, quest_entry, &tmpl, None, 0, None).map_err(Into::into)
 }
 
+// The importer assigns increasing IDs in RewItemId1..4 order. Use that
+// order for both the offer and the actual grants, even after row replacement.
+pub(crate) fn fixed_reward_items(ctx: &ReducerContext, quest: u32) -> Vec<QuestRewardItem> {
+    let mut rows: Vec<_> = ctx
+        .db
+        .game_quest_reward_item()
+        .by_quest()
+        .filter(quest)
+        .collect();
+    rows.sort_by_key(|row| row.id);
+    rows
+}
+
 fn pick_choice_reward(
     choices: &[(u8, u32, u32)],
     reward_index: u32,
@@ -2670,19 +2683,20 @@ pub(crate) fn turn_in_offered_quest(
         .ok_or_else(|| format!("no such quest {quest_entry}"))?;
     let mut cq = rewardable_attempt(ctx, &player, &tmpl)?;
 
-    let collect: Vec<(u32, u32)> = ctx
+    let mut objectives: Vec<_> = ctx
         .db
         .game_quest_objective()
         .by_quest()
         .filter(&quest_entry)
         .filter(|o| o.kind == objective_kind::COLLECT_ITEM)
+        .collect();
+    objectives.sort_by_key(|o| o.obj_index);
+    let collect: Vec<_> = objectives
+        .into_iter()
         .map(|o| (o.target_entry, o.required_count))
         .collect();
-    let mut rewards: Vec<(u32, u32)> = ctx
-        .db
-        .game_quest_reward_item()
-        .by_quest()
-        .filter(&quest_entry)
+    let mut rewards: Vec<(u32, u32)> = fixed_reward_items(ctx, quest_entry)
+        .into_iter()
         .map(|reward| (reward.item_entry, reward.count))
         .collect();
     let choices: Vec<(u8, u32, u32)> = ctx
