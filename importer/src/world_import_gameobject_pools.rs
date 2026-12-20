@@ -9,12 +9,7 @@ use crate::creature_population::{chance_bp, pool_limits, pool_parents};
 use crate::dump::{parse_table, TableRows};
 use crate::load::{Row, TableLoad};
 
-// Imported points sit far above the ids the member table's own sequence hands out.
-const IMPORTED_POINT_BAND: u64 = 1 << 40;
-
-fn point_id(db_guid: u32) -> u64 {
-    IMPORTED_POINT_BAND | u64::from(db_guid)
-}
+use lyracore_shared::guid::imported_gameobject_point_id as point_id;
 
 /// The guid the Module gives a pooled placement's open-world object.
 pub(super) fn point_guid(db_guid: u32) -> u64 {

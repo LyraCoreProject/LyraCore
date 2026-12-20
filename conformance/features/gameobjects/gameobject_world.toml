@@ -129,15 +129,3 @@ id = "chest_without_respawn_time"
 result = "A fully looted, normally spawned chest without a restock timer respawns after its positive delay, including inside instances. At zero delay it stays gone. A saved raid keeps that depletion and the pool slot until reset, even across unloads."
 reason = "The reference allows immediate reuse at zero delay. Recording the last successful claim prevents repeat looting by reopening the chest or leaving and reloading the same raid. Partial loot and empty rolls do not establish a saved claim."
 source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/GameObject.cpp"
-
-[[known_gaps]]
-description = "Ordinary dungeon copies omit static quest givers and spell focuses unless another copy rule selects them. A local quest or spell lookup then has no object to find."
-path = "module/src/instance.rs"
-symbol = "populate_instance"
-evidence = "GO_COPY_TYPES and the source filter in populate_instance. Compare GameObject::LoadFromDB in https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/GameObject.cpp#L959-L1018"
-
-[[known_gaps]]
-description = "The importer excludes pool members before collecting gameobject_scripts roots. A script used only by a pooled spawn can be missing even when the pool selects that point."
-path = "importer/src/world_import.rs"
-symbol = "script_world"
-evidence = "The placed filter excludes pools before scripted_spawns is intersected with placed. See gameobject_pools::point_guid and module/src/gameobject.rs::use_script."

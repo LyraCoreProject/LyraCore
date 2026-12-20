@@ -192,6 +192,20 @@ fn placement_guid(ctx: &ReducerContext, object: &GameObject) -> Option<u64> {
     }
 }
 
+/// Scripts and CONDITION_SPAWN_GUID use the database ID even for a pool copy.
+pub(crate) fn db_spawn_id(ctx: &ReducerContext, object: &GameObject) -> Option<u32> {
+    placement_spawn_id(placement_guid(ctx, object)?)
+}
+
+fn placement_spawn_id(guid: u64) -> Option<u32> {
+    if let Some(point) = pool_point_id_of(guid) {
+        return lyracore_shared::guid::imported_gameobject_spawn_id(point);
+    }
+    u32::try_from(lyracore_shared::guid::low(guid))
+        .ok()
+        .filter(|id| *id != 0)
+}
+
 /// Raid unload deletes pool copies. Only the tagged point key survives a reroll.
 pub(crate) fn raid_respawn_key(ctx: &ReducerContext, object: &GameObject) -> u64 {
     placement_guid(ctx, object).unwrap_or(object.guid)
@@ -4864,9 +4878,7 @@ fn use_script(
     ) {
         return None;
     }
-    u32::try_from(lyracore_shared::guid::low(spawn_guid_of(ctx, object)))
-        .ok()
-        .map(|spawn| (ScriptTable::GameObject, spawn))
+    db_spawn_id(ctx, object).map(|spawn| (ScriptTable::GameObject, spawn))
 }
 
 /// SetGoState can move the lid without changing loot. SendLoot records an
@@ -6006,7 +6018,18 @@ mod tests {
 
     #[test]
     fn an_open_world_point_never_reaches_the_instance_copy_band() {
-        let point = (1 << 40) | 3_998_642;
+        let point = lyracore_shared::guid::imported_gameobject_point_id(3_998_642);
+        assert_eq!(placement_spawn_id(pool_point_guid(point)), Some(3_998_642));
+        assert_eq!(placement_spawn_id(gameobject_guid(42)), Some(42));
+        for unrelated in [
+            pool_point_guid(42),
+            pool_point_guid(1 << 40),
+            pool_point_guid(point | (1 << 39)),
+            gameobject_guid(point),
+            pool_copy_guid(42),
+        ] {
+            assert_eq!(placement_spawn_id(unrelated), None);
+        }
         assert_eq!(pool_point_id_of(pool_point_guid(point)), Some(point));
         assert_eq!(pool_point_guid(point) & GO_COPY_BAND, 0);
     }

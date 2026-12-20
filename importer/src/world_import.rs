@@ -3561,17 +3561,7 @@ fn script_world(
     };
     roots.extend(movement_script_roots(dump)?);
     roots.extend(creature_spell_roots(dump)?);
-    let scripted_spawns = dump
-        .columns("gameobject_scripts", &["id"])?
-        .iter()
-        .map(|row| row.number::<u32>("id"))
-        .collect::<Result<std::collections::BTreeSet<_>>>()?;
-    roots.extend(
-        placed
-            .iter()
-            .filter(|placement| scripted_spawns.contains(&placement.db_guid))
-            .map(|placement| (ScriptTable::GameObject, placement.db_guid)),
-    );
+    roots.extend(gameobject_script_roots(dump, &gameobjects)?);
     let full_world = args
         .world_profile
         .is_some_and(|profile| profile.name() == "full-world");
@@ -3648,6 +3638,24 @@ fn movement_script_roots(dump: &impl TableRows) -> Result<Vec<(ScriptTable, u32)
         }
     }
     Ok(roots)
+}
+
+/// Pool selection determines which placement is live, but any member can run its script.
+fn gameobject_script_roots(
+    dump: &impl TableRows,
+    gameobjects: &GameobjectSpawns,
+) -> Result<Vec<(ScriptTable, u32)>> {
+    let scripted_spawns = dump
+        .columns("gameobject_scripts", &["id"])?
+        .iter()
+        .map(|row| row.number::<u32>("id"))
+        .collect::<Result<std::collections::BTreeSet<_>>>()?;
+    Ok(gameobjects
+        .placements
+        .iter()
+        .filter(|placement| scripted_spawns.contains(&placement.db_guid))
+        .map(|placement| (ScriptTable::GameObject, placement.db_guid))
+        .collect())
 }
 
 /// Event scripts referenced by object templates in scope, including capture points.

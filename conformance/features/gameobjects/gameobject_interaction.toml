@@ -155,9 +155,3 @@ id = "direct_use_requires_unlock"
 result = "A direct click cannot open a skill-only locked door or activate a locked button until the player unlocks it. Both servers check the required item keys on doors."
 reason = "GameObject::PlayerCanUse checks item keys on doors and skips button locks. Requiring the unlock keeps a click from bypassing the skill or key requirement."
 source = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/GameObject.cpp#L2189-L2241"
-
-[[known_gaps]]
-description = "Use scripts and spawn conditions need the original database ID. A tagged pool point or its instance copy cannot supply that ID through the ordinary spawn lookup."
-path = "module/src/gameobject.rs"
-symbol = "use_script"
-evidence = "Compare placement_guid with spawn_guid_of and module/src/condition.rs::gameobject_spawn_guid. Both consumers narrow a tagged identifier to u32."

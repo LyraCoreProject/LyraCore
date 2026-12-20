@@ -251,7 +251,9 @@ pub(crate) fn arm_pool_copy(
     Ok(true)
 }
 
-const GO_COPY_TYPES: [u8; 5] = [
+const GO_COPY_TYPES: [u8; 7] = [
+    lyracore_shared::constants::go_type::QUESTGIVER,
+    crate::gameobject::SPELL_FOCUS,
     lyracore_shared::constants::go_type::DOOR,
     lyracore_shared::constants::go_type::BUTTON,
     lyracore_shared::constants::go_type::CHEST,

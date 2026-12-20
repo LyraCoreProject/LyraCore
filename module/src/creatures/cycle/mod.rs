@@ -765,6 +765,7 @@ pub(crate) trait ThreatSink {
 
 #[derive(Clone, PartialEq, Debug)]
 pub(crate) struct Pursuit {
+    pub different_transports: bool,
     pub chase_failed: bool,
     pub chase_sample: Option<crate::combat::engage::ChaseSample>,
     pub victim_spline_until_ms: u32,
@@ -2229,6 +2230,19 @@ fn chase_one<W: PursuitSink + MotionSink + IdleSink + EngageSink>(
     now_ms: u32,
     c: Pursuit,
 ) {
+    // TargetedMovementGenerator.cpp:103–110 marks the generator
+    // unreachable without a path search or a path-failure callback.
+    // Do not retain a projected destination across coordinate frames.
+    if c.different_transports {
+        if c.chase_sample.is_some() {
+            w.remember_chase(&c, None);
+        }
+        let failed = chase_allowed(w, c.guid, &c.motion) && !must_stand(w, c.guid, &c.motion);
+        if failed || c.chase_failed {
+            w.chase_reachability(&c, failed);
+        }
+        return;
+    }
     let moving = crate::combat::is_translating(c.victim_movement_flags);
     let at = c.victim_at;
     let changed = c
@@ -2276,12 +2290,9 @@ fn chase_one<W: PursuitSink + MotionSink + IdleSink + EngageSink>(
             }),
         );
     }
-    match result {
-        ChaseResult::Unreachable => w.chase_reachability(&c, true),
-        ChaseResult::Clear | ChaseResult::Launched if c.chase_failed => {
-            w.chase_reachability(&c, false)
-        }
-        _ => {}
+    let failed = result.unreachable(&c);
+    if failed || c.chase_failed {
+        w.chase_reachability(&c, failed);
     }
 }
 
@@ -2289,8 +2300,19 @@ enum ChaseResult {
     Launched,
     Clear,
     Unreachable,
-    // No navigation budget left. Keep the previous timer.
     Deferred,
+}
+
+impl ChaseResult {
+    fn unreachable(self, c: &Pursuit) -> bool {
+        match self {
+            Self::Unreachable => true,
+            // Keep evaluating the last failed path while waiting for navigation
+            // budget. Separation across transports leaves no path to carry over.
+            Self::Deferred => c.chase_failed && c.chase_sample.is_some(),
+            Self::Launched | Self::Clear => false,
+        }
+    }
 }
 
 fn chase_allowed(w: &impl MotionSink, guid: u64, motion: &ChaseMotion) -> bool {
@@ -3387,6 +3409,7 @@ mod facing_tests {
 
     fn standing(orientation: f32, leg: Option<LegInFlight>) -> Pursuit {
         Pursuit {
+            different_transports: false,
             chase_failed: false,
             chase_sample: None,
             victim_spline_until_ms: 0,
@@ -3424,6 +3447,20 @@ mod facing_tests {
     #[test]
     fn only_a_failed_chase_out_of_reach_or_sight_counts_toward_evade() {
         let mut c = standing(0.0, None);
+        use super::ChaseResult;
+        c.chase_sample = Some(crate::combat::engage::ChaseSample {
+            x: 1.0,
+            y: 0.0,
+            z: 0.0,
+            moving: false,
+            spline_until_ms: 0,
+            recheck_ms: 100,
+        });
+        assert!(!ChaseResult::Deferred.unreachable(&c));
+        c.chase_failed = true;
+        assert!(ChaseResult::Deferred.unreachable(&c));
+        c.chase_sample = None;
+        assert!(!ChaseResult::Deferred.unreachable(&c));
         assert!(super::counts_toward_evade(&c, || false, || true));
         assert!(!super::counts_toward_evade(&c, || true, || false));
         c.chase_distance = 25.0;
