@@ -1235,15 +1235,66 @@ fn a_quest_accepted_after_the_kill_cannot_take_the_item_from_that_corpse() {
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_quest_item_its_killer_needs_at_the_kill_stays_on_the_corpse() {
+    use lyracore_protocol::codec::{inventory_field, update_mask::quest_log_field};
+
     let mut stage = quest_drop_stage("loot-quest-item-needed", true);
     assert_eq!(stage.loot_rows(), 1);
     assert!(stage.corpse_flag_lootable());
 
     assert_eq!(stage.open_corpse().len(), 1);
-    stage.take(0);
+    let packets = request(&mut stage.connection, CMSG_AUTOSTORE_LOOT_ITEM, vec![0]);
 
     assert_eq!(stage.carried(FIXTURE_JERKY), 1);
     assert_eq!(stage.loot_rows(), 0);
+    let owner = stage.character;
+    let rows = stage.shard.query_rows(&format!(
+        "SELECT guid, slot FROM game_item_instance WHERE owner_guid = {owner} AND entry = {FIXTURE_JERKY}"
+    ));
+    let item = rows[0]["guid"].parse::<u64>().unwrap();
+    let slot = rows[0]["slot"].parse::<u8>().unwrap();
+    let link = inventory_field(slot).unwrap();
+    let progress = quest_log_field(0, 1);
+    let mut order = Vec::new();
+    for (opcode, body) in packets {
+        match opcode {
+            0x19a => {
+                assert_eq!(
+                    body,
+                    [FIXTURE_JERKY.to_le_bytes(), 1u32.to_le_bytes()].concat()
+                );
+                order.push("credit");
+            }
+            SMSG_LOOT_REMOVED => {
+                assert_eq!(body, [0]);
+                order.push("removed");
+            }
+            0x166 => {
+                assert_eq!(body[..8], owner.to_le_bytes());
+                assert_eq!(body[21..25], u32::from(slot).to_le_bytes());
+                assert_eq!(body[25..29], FIXTURE_JERKY.to_le_bytes());
+                order.push("receipt");
+            }
+            _ => {}
+        }
+        for update in super::properties::updates(opcode, &body).unwrap() {
+            if update.guid == item && matches!(update.kind, 2 | 3) {
+                assert_eq!(update.fields[&3], FIXTURE_JERKY);
+                order.push("create");
+            }
+            if update.guid == owner
+                && [progress, link, link + 1]
+                    .iter()
+                    .any(|key| update.fields.contains_key(key))
+            {
+                assert_eq!(update.kind, 0);
+                assert_eq!(update.fields[&progress], 0x0100_0001);
+                assert_eq!(update.fields[&link], item as u32);
+                assert_eq!(update.fields[&(link + 1)], (item >> 32) as u32);
+                order.push("owner");
+            }
+        }
+    }
+    assert_eq!(order, ["credit", "create", "removed", "receipt", "owner"]);
 }
 
 #[test]
