@@ -209,10 +209,8 @@ fn quest_rewards(
     ctx: &ReducerContext,
     quest_id: u32,
 ) -> Vec<lyracore_protocol::codec::QuestRewardView> {
-    ctx.db
-        .game_quest_reward_item()
-        .by_quest()
-        .filter(quest_id)
+    fixed_reward_items(ctx, quest_id)
+        .into_iter()
         .map(|r| {
             let display_id = ctx
                 .db

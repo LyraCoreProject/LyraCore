@@ -9,6 +9,26 @@ use super::ItemPush;
 use super::{allocate_item_guids, binds_on_grant, merge_amount, select_property};
 use crate::{game_item_instance, game_item_template, ItemInstance, ItemTemplate};
 
+enum CommitOrder<'a> {
+    Craft {
+        cast_item: Option<u64>,
+        launch: &'a mut dyn FnMut(),
+    },
+    Exchange {
+        payments: &'a [(u32, u32)],
+        grants: Vec<Grant>,
+        push: ItemPush,
+    },
+}
+
+struct Grant {
+    // A grant can append several stacks, or none on a merge. A later
+    // reward with the same entry must still get its own receipt.
+    stack_end: usize,
+    receipt: (ItemInstance, u32),
+    writes: Vec<(usize, ItemInstance)>,
+}
+
 // Refusals leave items unchanged; GUID reservations may still advance the range.
 pub(crate) fn exchange_items(
     ctx: &ReducerContext,
@@ -24,7 +44,7 @@ pub(crate) fn exchange_items(
     for &(entry, count) in consumed {
         plan.consume_untraded(ctx, entry, count)?;
     }
-    let mut receipts = Vec::with_capacity(granted.len());
+    let mut grants = Vec::with_capacity(granted.len());
     for &(entry, count) in granted {
         let template = ctx
             .db
@@ -47,15 +67,23 @@ pub(crate) fn exchange_items(
             .expect("a nonempty grant has a destination");
         // SendNewItem describes the final destination of the whole grant,
         // even if it filled several stacks or a later grant adds to it.
-        receipts.push((plan.items[last].clone(), count));
+        grants.push(Grant {
+            writes: Vec::new(),
+            stack_end: plan.items.len(),
+            receipt: (plan.items[last].clone(), count),
+        });
     }
-    // RewardQuest destroys the payment before StoreNewItem checks whether
-    // any other quest needs the reward. The payment can free its destination.
-    let mut progress =
-        || crate::native::inventory::exchange_progress(ctx, character_guid, &receipts);
-    plan.commit_planned(ctx, None, false, Some((None, &mut progress)), before_write)?;
-    crate::native::inventory::exchange_receipts(ctx, character_guid, &receipts, push);
-    Ok(())
+    plan.commit_planned(
+        ctx,
+        None,
+        false,
+        Some(CommitOrder::Exchange {
+            payments: consumed,
+            grants,
+            push,
+        }),
+        before_write,
+    )
 }
 
 pub(super) fn consume_item_stacks(
@@ -825,7 +853,7 @@ impl ItemStoragePlan {
             ctx,
             Some(ItemPush::SPELL_CREATED),
             false,
-            Some((cast_item, launch)),
+            Some(CommitOrder::Craft { cast_item, launch }),
             || {},
         )
     }
@@ -835,7 +863,7 @@ impl ItemStoragePlan {
         ctx: &ReducerContext,
         source: Option<ItemPush>,
         restored: bool,
-        after_consumption: Option<(Option<u64>, &mut dyn FnMut())>,
+        order: Option<CommitOrder<'_>>,
         before_write: impl FnOnce(),
     ) -> Result<(), ActionRefusal> {
         self.check_trade_offers(ctx)?;
@@ -933,22 +961,74 @@ impl ItemStoragePlan {
             }
         };
         let items = self.items.into_iter().enumerate();
-        if let Some((cast_item, notify)) = after_consumption {
-            let mut later = Vec::new();
-            for (index, item) in items {
-                if is_reagent(index, &item, cast_item) {
+        match order {
+            Some(CommitOrder::Exchange {
+                payments,
+                mut grants,
+                push,
+            }) => {
+                // Attribute each final stack to the grant that first stored it.
+                // Entries alone cannot distinguish two separate rewards of the same item.
+                let mut spent = Vec::new();
+                for (index, item) in items {
+                    if is_reagent(index, &item, None) {
+                        spent.push((index, item));
+                        continue;
+                    }
+                    if self.original_stacks.get(index)
+                        == Some(&(item.slot, item.stack_count, item.soulbound))
+                    {
+                        continue;
+                    }
+                    let grant = grants
+                        .iter_mut()
+                        .find(|g| index < g.stack_end && item.entry == g.receipt.0.entry)
+                        .expect("every increased stack has a planned reward");
+                    grant.writes.push((index, item));
+                }
+                // Player::RewardQuest consumes in objective order. Within each
+                // objective Player::DestroyItemCount uses storage order.
+                spent.sort_by_key(|(_, item)| {
+                    (
+                        payments.iter().position(|&(entry, _)| entry == item.entry),
+                        consumption_order(item.slot),
+                    )
+                });
+                for (index, item) in spent {
                     commit(index, item);
-                } else {
-                    later.push((index, item));
+                }
+                for grant in grants {
+                    let receipt = std::slice::from_ref(&grant.receipt);
+                    crate::native::inventory::exchange_progress(ctx, self.character_guid, receipt);
+                    for (index, item) in grant.writes {
+                        commit(index, item);
+                    }
+                    crate::native::inventory::exchange_receipts(
+                        ctx,
+                        self.character_guid,
+                        receipt,
+                        push,
+                    );
                 }
             }
-            notify();
-            for (index, item) in later {
-                commit(index, item);
+            Some(CommitOrder::Craft { cast_item, launch }) => {
+                let mut later = Vec::new();
+                for (index, item) in items {
+                    if is_reagent(index, &item, cast_item) {
+                        commit(index, item);
+                    } else {
+                        later.push((index, item));
+                    }
+                }
+                launch();
+                for (index, item) in later {
+                    commit(index, item);
+                }
             }
-        } else {
-            for (index, item) in items {
-                commit(index, item);
+            None => {
+                for (index, item) in items {
+                    commit(index, item);
+                }
             }
         }
         Ok(())
