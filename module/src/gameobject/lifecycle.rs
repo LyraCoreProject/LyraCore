@@ -450,9 +450,12 @@ pub(crate) fn advance_deadlines(ctx: &ReducerContext) {
                 finish_despawn(
                     ctx,
                     object,
-                    0,
                     template,
-                    action == ObjectAction::Firecracker,
+                    if action == ObjectAction::Firecracker {
+                        DespawnReason::Firecracker
+                    } else {
+                        DespawnReason::Direct
+                    },
                 );
             }
             ObjectAction::GatherFarmers => dusty_rug::gather(ctx, &object),
