@@ -291,10 +291,35 @@ pub struct IcecrownAid {
     #[unique]
     pub instance: u64,
     pub boss: u64,
-    pub remaining: u8,
-    pub reply_pending: bool,
+    pub next: IcecrownEvent,
 }
 crate::outside_table_catalog!(game_icecrown_aid);
+
+#[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum IcecrownEvent {
+    Reply,
+    Summon(u8),
+}
+
+impl IcecrownEvent {
+    fn advance(self, reply: impl FnOnce(), summon: impl FnOnce() -> bool) -> Option<(Self, u64)> {
+        match self {
+            Self::Reply => {
+                reply();
+                Some((Self::Summon(5), 2000))
+            }
+            Self::Summon(remaining) => {
+                if !summon() {
+                    Some((self, 100))
+                } else if remaining > 1 {
+                    Some((Self::Summon(remaining - 1), 7000))
+                } else {
+                    None
+                }
+            }
+        }
+    }
+}
 
 fn windows(ctx: &ReducerContext, instance: u64, open: bool) {
     for entry in 181402..=181405 {
@@ -324,8 +349,7 @@ pub(crate) fn request_aid(ctx: &ReducerContext, boss: &WorldEntity) {
         scheduled_at: due(ctx, time::now_ms(ctx) + 3000),
         instance,
         boss: boss.guid,
-        remaining: 5,
-        reply_pending: true,
+        next: IcecrownEvent::Reply,
     });
 }
 
@@ -351,7 +375,7 @@ pub fn advance_icecrown_aid(ctx: &ReducerContext, timer: IcecrownAid) {
     else {
         return;
     };
-    let delay = if timer.reply_pending {
+    let reply = || {
         if let Some(king) = ctx
             .db
             .game_world_entity()
@@ -361,17 +385,11 @@ pub fn advance_icecrown_aid(ctx: &ReducerContext, timer: IcecrownAid) {
         {
             dialogue::say(ctx, king, 12994);
         }
-        timer.reply_pending = false;
-        2000
-    } else if attack(ctx, &boss, GUARDIAN) {
-        timer.remaining -= 1;
-        if timer.remaining == 0 {
-            return;
-        }
-        7000
-    } else {
-        100
     };
+    let Some((next, delay)) = timer.next.advance(reply, || attack(ctx, &boss, GUARDIAN)) else {
+        return;
+    };
+    timer.next = next;
     timer.scheduled_id = 0;
     timer.scheduled_at = due(ctx, time::now_ms(ctx) + delay);
     ctx.db.game_icecrown_aid().insert(timer);
@@ -469,6 +487,23 @@ pub fn advance_kel_thuzad_intro(ctx: &ReducerContext, timer: KelThuzadIntro) {
     timer.scheduled_id = 0;
     timer.scheduled_at = due(ctx, timer.start + next);
     ctx.db.game_kel_thuzad_intro().insert(timer);
+}
+
+#[test]
+fn the_lich_king_answers_before_five_guardians_and_a_failed_summon_preserves_the_wave() {
+    let (mut event, delay) = IcecrownEvent::Reply.advance(|| {}, || false).unwrap();
+    let mut at = 3000 + delay;
+    assert_eq!(event.advance(|| {}, || false), Some((event, 100)));
+    let mut arrivals = Vec::new();
+    loop {
+        arrivals.push(at);
+        let Some((next, delay)) = event.advance(|| {}, || true) else {
+            break;
+        };
+        event = next;
+        at += delay;
+    }
+    assert_eq!(arrivals, [5000, 12000, 19000, 26000, 33000]);
 }
 
 #[test]
