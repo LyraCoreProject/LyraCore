@@ -570,7 +570,41 @@ pub(super) fn end_rewards(ctx: &ReducerContext, bg: &Battleground, now: i64) {
     }
 }
 
-pub(crate) fn creature_died(ctx: &ReducerContext, id: u64, guid: u64, killer: Option<u64>) {
+fn mine_event(expert: u32) -> Option<u8> {
+    match expert {
+        13597 => Some(100),
+        13598 => Some(101),
+        _ => None,
+    }
+}
+
+#[test]
+fn only_explosives_experts_remove_their_sides_mines() {
+    assert_eq!(mine_event(13597), Some(100));
+    assert_eq!(mine_event(13598), Some(101));
+    assert_eq!(mine_event(13356), None);
+    assert_eq!(mine_event(13357), None);
+}
+
+pub(crate) fn creature_died(
+    ctx: &ReducerContext,
+    id: u64,
+    guid: u64,
+    entry: u32,
+    killer: Option<u64>,
+) {
+    if let Some(event) = mine_event(entry) {
+        if ctx
+            .db
+            .game_battleground()
+            .instance_id()
+            .find(id)
+            .is_some_and(|bg| u32::from(bg.status) == status::IN_PROGRESS)
+        {
+            battle::show_event(ctx, id, event, 0, false);
+        }
+        return;
+    }
     let Some((bg, player)) = killer
         .and_then(|k| super::participation(ctx, k))
         .filter(|(bg, p)| {
