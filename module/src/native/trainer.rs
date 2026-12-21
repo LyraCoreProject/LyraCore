@@ -60,7 +60,7 @@ pub(super) fn list(
         .into_iter()
         .filter_map(|row| {
             let assessment = trainee.assess(ctx, &character, &row).ok()?;
-            if assessment.teaches_pet {
+            if assessment.teaches_pet() {
                 return None;
             }
             Some(codec::TrainerSpellView {
@@ -171,7 +171,7 @@ pub(super) fn receive(
                 Training::Learned => ServerOpcodeMessage::SMSG_TRAINER_BUY_SUCCEEDED(Box::new(
                     codec::build_trainer_buy_succeeded(c.guid.guid(), c.id),
                 )),
-                Training::PetTarget => buy_failed(TrainingFailureReason::Unavailable),
+                Training::CastFailed => buy_failed(TrainingFailureReason::Unavailable),
             };
             Ok(super::send(ctx, connection, reply, false)?)
         }
