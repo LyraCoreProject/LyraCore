@@ -27,7 +27,7 @@ NO_CHARACTER = 0x7ffffff0
 HEALTH, MAX_HEALTH, LEVEL, BYTES_1 = 22, 28, 34, 138
 UNIT_FLAGS, IN_COMBAT, AURAS = 46, 0x80000, range(47, 95)
 SKILLS = range(718, 1102)  # 128 slots of three words. A relog may reorder them.
-FALL_YARDS = 40  # Takes 47 percent of full health, so two falls in a row are survivable.
+FALL_YARDS = 25  # Takes about 20 percent of full health, so three falls in a row are survivable.
 PLAYER_FLAGS, GUILD, MONEY = 190, 191, 1176
 GM_FLAG = 8
 PLACES = {'kharanos': (-5680.04, -518.92, 396.27), 'coldridge': (-6240.32, 331.03, 382.76)}
@@ -629,6 +629,7 @@ def run(walk):
     def mortal():
         lost = fall(staff)
         check(lost > 0, f'a {FALL_YARDS} yard fall took no health')
+        check(staff.me[HEALTH] > 0, f'a {FALL_YARDS} yard fall killed the Character')
         return f'a {FALL_YARDS} yard fall took {lost} health'
 
     def tapped_corpse():
