@@ -45,8 +45,7 @@ LABELS = {
     22: 'Script command condition',
     23: 'Area trigger condition',
 }
-# Module game_events, creatures/event_data and shared ActiveGameEvent condition.
-HANDLED = LABELS.keys() - {3, 12, 22}
+HANDLED = frozenset(range(1, 24))
 DARKMOON = {4, 5, 23, 24}
 
 CONSUMERS = {
