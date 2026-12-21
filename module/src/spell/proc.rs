@@ -1422,6 +1422,7 @@ fn holder_allows(row: &Aura, attributes_ex_3: u32, hit: &ProcHit) -> bool {
     if attributes_ex_3 & ONLY_PROC_ON_CASTER != 0 && row.target_guid != row.caster_guid {
         return false;
     }
+    // Unit::ProcDamageAndSpellFor skips same-spell holders before the proc-event predicate.
     hit.spell.is_none_or(|spell| spell.spell_id != row.spell_id)
 }
 
@@ -1515,6 +1516,13 @@ fn fire_holder(
         return;
     }
     let header = ctx.db.game_spell().spell_id().find(row.spell_id);
+    if !holder_allows(
+        row,
+        header.as_ref().map_or(0, |hdr| hdr.attributes_ex_3),
+        hit,
+    ) {
+        return;
+    }
     let mut profile = holder_profile(holder);
     if (profile.proc_ex ^ hit.result) & PROC_EX_CAST_END != 0 {
         return;
@@ -1536,13 +1544,6 @@ fn fire_holder(
     let decision = if fear_ward {
         fear_ward_decide(&profile, hit)
     } else {
-        if !holder_allows(
-            row,
-            header.as_ref().map_or(0, |hdr| hdr.attributes_ex_3),
-            hit,
-        ) {
-            return;
-        }
         if profile.proc_ex & (PROC_EX_NO_PERIODIC | PROC_EX_TRIGGER_ALWAYS) == PROC_EX_NO_PERIODIC
             && hit.bits(side)
                 & (PROC_FLAG_ON_TRAP_ACTIVATION | PROC_FLAG_HEARTBEAT | PROC_FLAG_KILL)
@@ -4044,9 +4045,9 @@ mod tests {
     }
 
     #[test]
-    fn a_holder_checks_its_recipient_and_rejects_its_own_spell_except_for_taken_ticks() {
+    fn a_holder_checks_its_recipient_and_rejects_its_own_spell_even_for_taken_ticks() {
         let mut row = aura(42, A_PROC_TRIGGER, 1);
-        let hit = spell_hit(
+        let mut hit = spell_hit(
             TriggeringSpell {
                 spell_id: 42,
                 ..spell_facts()
@@ -4057,7 +4058,15 @@ mod tests {
         row.proc_flags |= PROC_FLAG_DEAL_HARMFUL_PERIODIC;
         assert!(!holder_allows(&row, 0, &hit));
         row.proc_flags |= PROC_FLAG_TAKE_HARMFUL_PERIODIC;
+        hit.victim_bits = PROC_FLAG_TAKE_HARMFUL_PERIODIC;
+        assert!(!holder_allows(&row, ONLY_PROC_ON_CASTER, &hit));
+        hit.spell.as_mut().unwrap().spell_id = 172;
         assert!(holder_allows(&row, ONLY_PROC_ON_CASTER, &hit));
+        assert!(event_matches(
+            &ProcProfile::of(&row),
+            ProcSide::Victim,
+            &hit
+        ));
         row.caster_guid += 1;
         assert!(!holder_allows(&row, ONLY_PROC_ON_CASTER, &melee_hit()));
         assert!(holder_allows(&row, 0, &melee_hit()));
