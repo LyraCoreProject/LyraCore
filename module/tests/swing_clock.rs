@@ -676,6 +676,17 @@ fn a_new_attack_and_a_new_target_restart_the_off_hand() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn the_first_swing_gives_the_creature_a_victim_before_the_next_tick() {
+    let fight = Fight::start("swing-first-victim");
+    let wolf = fight.near[0];
+    fight.attack(wolf);
+    assert_eq!(fight.attack_target(wolf), None);
+    fight.advance(100);
+    assert_eq!(fight.attack_target(wolf), Some(fight.warrior));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn an_off_hand_miss_before_the_main_hand_makes_the_new_target_retaliate() {
     let fight = Fight::start("swing-clock-off-hand-retaliation");
     fight.equip_off_hand(1_000);
