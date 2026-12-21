@@ -1248,11 +1248,16 @@ pub(super) fn receive(
         }
         ClientOpcodeMessage::CMSG_AREATRIGGER(request) => {
             super::actor(ctx, guid)?;
-            return Ok(crate::areatrigger::request_enter_areatrigger(
-                ctx,
-                guid,
-                request.trigger_id,
-            )?);
+            return crate::areatrigger::request_enter_areatrigger(ctx, guid, request.trigger_id)
+                .map_err(|refusal| {
+                    use crate::areatrigger::game_areatrigger_teleport;
+                    let portal = ctx
+                        .db
+                        .game_areatrigger_teleport()
+                        .trigger_id()
+                        .find(request.trigger_id);
+                    area_trigger_refusal(refusal, portal.is_some())
+                });
         }
         ClientOpcodeMessage::CMSG_CAST_SPELL(request) => {
             return super::cast::receive(ctx, connection.connection_id, guid, &request)
@@ -1559,10 +1564,36 @@ fn release_mover(ctx: &ReducerContext, player: &NativePlayer, body: &[u8]) -> Re
     crate::world::apply_movement_update(ctx, entity, opcode as u16, &movement, Some(relay))
 }
 
+fn area_trigger_refusal(refusal: crate::Refusal, is_portal: bool) -> Rollback {
+    use lyracore_protocol::{messages::vanilla::TransferAbortReason, world::Packet};
+
+    if !is_portal {
+        return Rollback::silent(refusal);
+    }
+    let (opcode, body) = codec::build_transfer_aborted(TransferAbortReason::NotFound);
+    Rollback::replies(vec![Packet { opcode, body }], refusal)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::character::WorldEntry;
+
+    #[test]
+    fn refused_portal_aborts_transfer_but_exploration_stays_silent() {
+        let refuse =
+            |portal| area_trigger_refusal("Character is outside the AreaTrigger".into(), portal);
+        let Rollback::Refusal { replies, .. } = refuse(true) else {
+            panic!()
+        };
+        assert_eq!(replies.len(), 1);
+        assert_eq!(replies[0].opcode, 0x40);
+        assert_eq!(replies[0].body, [2]);
+        let Rollback::Refusal { replies, .. } = refuse(false) else {
+            panic!()
+        };
+        assert!(replies.is_empty());
+    }
 
     #[test]
     fn entry_separates_only_the_present_carrier_from_map_transports() {
