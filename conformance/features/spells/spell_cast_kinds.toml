@@ -400,7 +400,7 @@ rung = "unit"
 
 [[tests]]
 path = "module/src/spell/proc.rs"
-function = "a_resisted_spell_reports_resist_and_an_evade_stays_silent"
+function = "a_weapon_spell_reports_resist_and_evade_as_distinct_results"
 rung = "unit"
 
 [[tests]]
@@ -675,7 +675,7 @@ rung = "unit"
 
 [[tests]]
 path = "module/src/spell/proc.rs"
-function = "shaman_dummy_procs_participate_without_charges_and_cool_down_only_on_success"
+function = "shaman_dummy_procs_participate_without_charges"
 rung = "unit"
 
 [[tests]]
@@ -1370,9 +1370,9 @@ function = "an_absorbed_swing_keeps_its_quality_and_adds_the_absorb"
 rung = "unit"
 
 [[tests]]
-path = "module/src/spell/proc.rs"
-function = "only_a_proc_row_that_fired_starts_the_internal_cooldown"
-rung = "unit"
+path = "module/tests/aura_charges.rs"
+function = "a_heal_recipient_proc_cannot_trigger_itself_with_holy_shock"
+rung = "durable_module"
 
 [[tests]]
 path = "module/tests/aura_charges.rs"

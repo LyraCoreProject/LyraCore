@@ -445,7 +445,7 @@ fn a_proc_refused_for_a_missing_reagent_still_spends_a_charge_and_starts_its_coo
         &[("character_guid", &1), ("state", &1)],
     );
     standalone.assert_call("debug_engage", &["1", &wolf.to_string()]);
-    assert_eq!(proc_ready_micros(&standalone), 0);
+    assert!(!proc_has_cooldown(&standalone));
 
     swing(&standalone);
     assert_eq!(
@@ -453,9 +453,8 @@ fn a_proc_refused_for_a_missing_reagent_still_spends_a_charge_and_starts_its_coo
         Some(2),
         "vmangos TriggerProccedSpell ignores the refused cast, so the proc spends a charge"
     );
-    assert_ne!(
-        proc_ready_micros(&standalone),
-        0,
+    assert!(
+        proc_has_cooldown(&standalone),
         "and starts the internal cooldown"
     );
     assert_eq!(item_stack(&standalone, PROC_REAGENT), None);
@@ -2461,6 +2460,147 @@ fn flurry_keeps_its_last_charge_on_a_crit() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_evaded_instant_weapon_ability_spends_one_proc_charge() {
+    const DEAL_MELEE_ABILITY: u32 = 0x10;
+    const PROC_EX_EVADE: u32 = 0x80;
+    let mut shard = Standalone::start("aura-charges-evaded-weapon-ability");
+    let wolf = stage(&mut shard);
+    effect_spell(
+        &shard,
+        STORMSTRIKE,
+        (E_WEAPON_STRIKE, T_TARGET_ENEMY, 0, P_NONE),
+        &format!("damage_class = {DAMAGE_CLASS_MELEE}, school_mask = {PHYSICAL}"),
+    );
+    aura_spell(
+        &shard,
+        Charged {
+            spell_id: SHIELD_BLOCK,
+            school_mask: PHYSICAL,
+            target: T_SELF,
+            proc_flags: DEAL_MELEE_ABILITY,
+            charges: 3,
+        },
+        &[(A_MOD_COMBAT, 75, i32::from(COMBAT_BLOCK), P_COMBAT_PERCENT)],
+    );
+    shard.insert_row(
+        "game_spell_proc_event",
+        &[("spell_id", &SHIELD_BLOCK), ("proc_ex", &PROC_EX_EVADE)],
+    );
+    cast(&shard, SHIELD_BLOCK, PLAYER);
+    assert_eq!(charges(&shard, PLAYER, SHIELD_BLOCK), Some(3));
+    shard.assert_call("debug_stage_creature_return", &[&wolf.to_string()]);
+
+    assert_eq!(cast_miss_code(&shard, PLAYER, STORMSTRIKE, wolf), "6");
+    assert_eq!(charges(&shard, PLAYER, SHIELD_BLOCK), Some(2));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_fully_immune_melee_ability_skips_its_miss_proc() {
+    const DEAL_MELEE_ABILITY: u32 = 0x10;
+    const PROC_EX_MISS: u32 = 0x4;
+    const PROC_EX_IMMUNE: u32 = 0x100;
+    let mut shard = Standalone::start("aura-charges-melee-immune2");
+    let wolf = stage(&mut shard);
+    snare_only_spell(&shard);
+    set_spell(
+        &shard,
+        SNARE_FIXTURE,
+        &format!("damage_class = {DAMAGE_CLASS_MELEE}"),
+    );
+    shard.insert_row(
+        "game_conformance_held_spell_draw",
+        &[
+            ("caster_guid", &PLAYER),
+            ("target_guid", &wolf),
+            ("draw", &0u32),
+        ],
+    );
+    assert_eq!(cast_miss_code(&shard, PLAYER, SNARE_FIXTURE, wolf), "1");
+
+    aura_spell(
+        &shard,
+        Charged {
+            spell_id: SHIELD_BLOCK,
+            school_mask: PHYSICAL,
+            target: T_SELF,
+            proc_flags: DEAL_MELEE_ABILITY,
+            charges: 3,
+        },
+        &[(A_MOD_COMBAT, 75, i32::from(COMBAT_BLOCK), P_COMBAT_PERCENT)],
+    );
+    shard.insert_row(
+        "game_spell_proc_event",
+        &[
+            ("spell_id", &SHIELD_BLOCK),
+            ("proc_ex", &(PROC_EX_MISS | PROC_EX_IMMUNE)),
+        ],
+    );
+    cast(&shard, SHIELD_BLOCK, PLAYER);
+    set_wolf_mechanic_immune_mask(&shard, 1 << (MECHANIC_SNARE - 1));
+    assert_eq!(
+        cast_miss_code(&shard, PLAYER, SNARE_FIXTURE, wolf),
+        MISS_IMMUNE2
+    );
+    assert_eq!(charges(&shard, PLAYER, SHIELD_BLOCK), Some(2));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_heal_recipient_proc_cannot_trigger_itself_with_holy_shock() {
+    const HOLY_SHOCK_HEAL: u32 = 25914;
+    const TAKE_HELPFUL_SPELL: u32 = 0x8000;
+    let mut shard = Standalone::start("aura-charges-heal-recipient");
+    stage(&mut shard);
+    effect_spell(
+        &shard,
+        HOLY_SHOCK_HEAL,
+        (E_HEAL, T_SELF, 0, P_NONE),
+        &format!("family_name = {SPELL_FAMILY_PALADIN}, family_flags = 2097152, cast_flags = {CAST_FLAG_CANNOT_CRIT}"),
+    );
+    effect_spell(
+        &shard,
+        MAGE_HEAL,
+        (E_HEAL, T_SELF, 0, P_NONE),
+        &format!("cast_flags = {CAST_FLAG_CANNOT_CRIT}"),
+    );
+    aura_spell(
+        &shard,
+        Charged {
+            spell_id: REAGENT_PROC_AURA,
+            school_mask: HOLY,
+            target: T_SELF,
+            proc_flags: TAKE_HELPFUL_SPELL,
+            charges: 1,
+        },
+        &[(A_PROC_TRIGGER, 0, 0, P_NONE)],
+    );
+    shard.assert_sql(&format!(
+        "UPDATE game_spell_effect SET trigger_spell = {HOLY_SHOCK_HEAL} WHERE spell_id = {REAGENT_PROC_AURA}"
+    ));
+    shard.insert_row(
+        "game_spell_proc_event",
+        &[("spell_id", &REAGENT_PROC_AURA), ("icd_ms", &PROC_ICD_MS)],
+    );
+    cast(&shard, REAGENT_PROC_AURA, PLAYER);
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET health = 1000 WHERE guid = {PLAYER}"
+    ));
+
+    let child_has_cooldown = || {
+        !shard.query_rows(&format!(
+            "SELECT ready_at FROM game_spell_cd WHERE caster_guid = {PLAYER} AND spell_id = {HOLY_SHOCK_HEAL}"
+        )).is_empty()
+    };
+    assert!(!child_has_cooldown());
+    cast(&shard, MAGE_HEAL, PLAYER);
+    assert_eq!(health(&shard, PLAYER), 1200);
+    assert_eq!(charges(&shard, PLAYER, REAGENT_PROC_AURA), None);
+    assert!(child_has_cooldown());
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_full_block_spends_a_charge_that_blocks_spend() {
     let mut standalone = Standalone::start("aura-charges-full-block");
     let wolf = stage(&mut standalone);
@@ -3387,13 +3527,10 @@ fn aura_column(standalone: &Standalone, carrier: u64, spell_id: u32, column: &st
         .map(|row| row[column].parse().unwrap())
 }
 
-fn proc_ready_micros(standalone: &Standalone) -> i64 {
-    standalone.query_rows(&format!(
-        "SELECT proc_ready_micros FROM game_aura WHERE target_guid = {PLAYER} \
-         AND spell_id = {REAGENT_PROC_AURA}"
-    ))[0]["proc_ready_micros"]
-        .parse()
-        .unwrap()
+fn proc_has_cooldown(standalone: &Standalone) -> bool {
+    !standalone.query_rows(&format!(
+        "SELECT ready_at FROM game_spell_cd WHERE caster_guid = {PLAYER} AND spell_id = {REAGENT_BOLT}"
+    )).is_empty()
 }
 
 fn item_stack(standalone: &Standalone, entry: u32) -> Option<u32> {
