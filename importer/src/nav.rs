@@ -44,9 +44,8 @@ impl Mesh {
     }
 }
 
-// Classic MLIQ has a 30-byte header and 8 bytes per vertex. The WMO crate
-// retains only a header, so read this chunk from the group before placement.
-fn liquid_chunk(bytes: &[u8]) -> Option<&[u8]> {
+// wow-wmo 0.7 omits nested MODR and retains only a header for MLIQ.
+fn wmo_chunk<'a>(bytes: &'a [u8], wanted: &[u8; 4]) -> Option<&'a [u8]> {
     let mut rest = bytes;
     while rest.len() >= 8 {
         let size = u32::from_le_bytes(rest[4..8].try_into().ok()?) as usize;
@@ -56,7 +55,7 @@ fn liquid_chunk(bytes: &[u8]) -> Option<&[u8]> {
             rest = rest.get(68..)?;
             continue;
         }
-        if tag == b"QILM" {
+        if tag == wanted {
             return rest.get(..size);
         }
         rest = rest.get(size..)?;
@@ -64,6 +63,25 @@ fn liquid_chunk(bytes: &[u8]) -> Option<&[u8]> {
     None
 }
 
+fn doodad_references(bytes: &[u8]) -> impl Iterator<Item = u32> + '_ {
+    wmo_chunk(bytes, b"RDOM")
+        .unwrap_or_default()
+        .chunks_exact(2)
+        .map(|pair| u32::from(u16::from_le_bytes([pair[0], pair[1]])))
+}
+
+#[test]
+fn nested_doodad_references_are_read_from_the_group() {
+    let mut group = b"PGOM".to_vec();
+    group.extend(80u32.to_le_bytes());
+    group.extend([0; 68]);
+    group.extend(b"RDOM");
+    group.extend(4u32.to_le_bytes());
+    group.extend([1, 0, 0, 1]);
+    assert_eq!(doodad_references(&group).collect::<Vec<_>>(), [1, 256]);
+}
+
+// Classic MLIQ has a 30-byte header and 8 bytes per vertex.
 fn append_liquid(
     data: &[u8],
     root_id: u32,
@@ -152,25 +170,113 @@ fn classic_model_liquid_uses_vertex_heights_and_skips_hidden_tiles() {
     assert_eq!(tris[1].tri[1], tris[0].tri[2]);
 }
 
-// MOPY collision: 0x08 set, or neither 0x04 nor 0x02 set.
-fn wmo_tris(chain: &mut PatchChain, name: &str) -> Result<Vec<WmoTri>> {
+#[derive(Default)]
+pub(crate) struct InstanceSkips {
+    pub(crate) excluded_groups: usize,
+    pub(crate) empty_meshes: usize,
+    pub(crate) embedded_doodads: usize,
+    pub(crate) invalid_sets: usize,
+}
+
+fn collision_root(bytes: &[u8]) -> Result<wow_wmo::root_parser::WmoRoot> {
+    let mut reader = Cursor::new(bytes);
+    let mut chunks = wow_wmo::discover_wmo_chunks(&mut reader)?;
+    // Blackfathom has non-UTF-8 strings outside the collision metadata.
+    chunks
+        .chunks
+        .retain(|chunk| matches!(chunk.id.as_str(), "MVER" | "MOHD" | "MODS"));
+    anyhow::ensure!(
+        chunks
+            .chunks
+            .iter()
+            .any(|chunk| chunk.id.as_str() == "MOHD" && chunk.size >= 64),
+        "missing or truncated MOHD"
+    );
+    wow_wmo::root_parser::parse_root_file(&mut reader, chunks)
+        .map_err(|error| anyhow::anyhow!("{error}"))
+}
+
+#[test]
+fn collision_root_ignores_non_utf8_texture_names() {
+    let mut bytes = b"REVM".to_vec();
+    bytes.extend(4u32.to_le_bytes());
+    bytes.extend(17u32.to_le_bytes());
+    bytes.extend(b"DHOM");
+    bytes.extend(64u32.to_le_bytes());
+    let mut header = [0; 64];
+    header[4] = 3;
+    bytes.extend(header);
+    bytes.extend(b"XTOM");
+    bytes.extend(2u32.to_le_bytes());
+    bytes.extend([0xff, 0]);
+    assert_eq!(collision_root(&bytes).unwrap().n_groups, 3);
+}
+
+fn solid_face(flags: u8) -> bool {
+    const COLLISION: u8 = 0x08;
+    const DETAIL: u8 = 0x04;
+    const NO_CAMERA_COLLISION: u8 = 0x02;
+    const RENDER: u8 = 0x20;
+    flags & COLLISION != 0
+        || (flags & DETAIL == 0 && (flags & NO_CAMERA_COLLISION == 0 || flags & RENDER != 0))
+}
+
+fn excluded_group(flags: u32, names: &[u8], offset: u32) -> bool {
+    flags & (0x80 | 0x0400_0000) != 0
+        || names
+            .get(offset as usize..)
+            .is_some_and(|tail| tail.split(|&v| v == 0).next() == Some(b"antiportal"))
+}
+
+#[test]
+fn solid_faces_include_rendered_walls_and_explicit_collision() {
+    for flags in 0..=u8::MAX {
+        let previous = flags & 8 != 0 || flags & 6 == 0;
+        let standard = flags & 8 != 0 || flags & 0x24 == 0x20;
+        assert_eq!(solid_face(flags), previous || standard, "flags {flags:#x}");
+    }
+}
+
+#[test]
+fn unreachable_and_antiportal_groups_do_not_make_floors() {
+    let names = b"\0Fakeexterior\0antiportal\0antiportal2\0";
+    assert!(excluded_group(0x89, names, 1));
+    assert!(excluded_group(0x0400_0000, names, 1));
+    assert!(excluded_group(0, names, 14));
+    assert!(!excluded_group(0, names, 25));
+    assert!(!excluded_group(0, names, u32::MAX));
+}
+
+fn wmo_tris(
+    chain: &mut PatchChain,
+    name: &str,
+    mut instance: Option<(u16, &mut InstanceSkips)>,
+) -> Result<Vec<WmoTri>> {
     let root_bytes = chain
         .read_file(name)
         .with_context(|| format!("reading WMO root {name}"))?;
-    let wow_wmo::ParsedWmo::Root(root) = wow_wmo::parse_wmo(&mut Cursor::new(&root_bytes))
-        .with_context(|| format!("parsing WMO root {name}"))?
-    else {
-        bail!("{name} parsed as a group file, expected root");
-    };
-    let stem = name.strip_suffix(".wmo").unwrap_or(name);
+    let root = collision_root(&root_bytes).with_context(|| format!("parsing WMO root {name}"))?;
+    // MOGP stores byte offsets into MOGN, including its leading NULs.
+    let names = wmo_chunk(&root_bytes, b"NGOM").unwrap_or_default();
+    let stem = name.rsplit_once('.').map_or(name, |(stem, _)| stem);
     let mut tris = Vec::new();
+    let mut refs = HashSet::new();
     for g in 0..root.n_groups {
         let gname = format!("{stem}_{g:03}.wmo");
         let bytes = chain
             .read_file(&gname)
-            .with_context(|| format!("reading {gname}"))?;
+            .with_context(|| format!("reading WMO group {gname}"))?;
         let group = crate::collision::parse_wmo_group(&bytes, &gname)
-            .with_context(|| format!("parsing {gname}"))?;
+            .with_context(|| format!("parsing WMO group {gname}"))?;
+        if excluded_group(group.flags, names, group.group_name_index) {
+            if let Some((_, skips)) = &mut instance {
+                skips.excluded_groups += 1;
+            }
+            continue;
+        }
+        if instance.is_some() {
+            refs.extend(doodad_references(&bytes));
+        }
         // Reserve the high bit for a resolved group/area pair. A group without
         // an ID still needs a distinct local key for its floor and liquid.
         let group_id = if group.area_table_id == u32::MAX {
@@ -179,7 +285,7 @@ fn wmo_tris(chain: &mut PatchChain, name: &str) -> Result<Vec<WmoTri>> {
             group.area_table_id
         };
         anyhow::ensure!(group_id < 0x8000_0000, "invalid WMO group ID in {gname}");
-        if let Some(data) = liquid_chunk(&bytes) {
+        if let Some(data) = wmo_chunk(&bytes, b"QILM") {
             let kind = if root.flags & 4 != 0 {
                 group.group_liquid
             } else if group.group_liquid == 15 {
@@ -187,22 +293,29 @@ fn wmo_tris(chain: &mut PatchChain, name: &str) -> Result<Vec<WmoTri>> {
             } else {
                 group.group_liquid.saturating_add(1)
             };
-            append_liquid(data, root.wmo_id, group_id, kind, &mut tris)?;
+            append_liquid(data, root.wmo_id, group_id, kind, &mut tris)
+                .with_context(|| format!("parsing liquid in WMO group {gname}"))?;
         }
         let v = &group.vertex_positions;
+        anyhow::ensure!(
+            group.vertex_indices.len() == group.material_info.len() * 3,
+            "inconsistent MOPY and MOVI triangle counts in WMO group {gname}"
+        );
         for (t, idx) in group.vertex_indices.chunks_exact(3).enumerate() {
-            let collidable = group
-                .material_info
-                .get(t)
-                .map(|m| m.flags & 0x08 != 0 || (m.flags & 0x04 == 0 && m.flags & 0x02 == 0))
-                .unwrap_or(true);
-            if !collidable {
+            if !solid_face(group.material_info[t].flags) {
                 continue;
             }
             let (a, b, c) = (idx[0] as usize, idx[1] as usize, idx[2] as usize);
-            if c >= v.len() || b >= v.len() || a >= v.len() {
-                continue;
-            }
+            anyhow::ensure!(
+                a < v.len() && b < v.len() && c < v.len(),
+                "invalid vertex in WMO group {gname} triangle {t}"
+            );
+            anyhow::ensure!(
+                [a, b, c]
+                    .iter()
+                    .all(|&i| v[i].x.is_finite() && v[i].y.is_finite() && v[i].z.is_finite()),
+                "non-finite vertex in WMO group {gname} triangle {t}"
+            );
             tris.push(WmoTri {
                 tri: [
                     [v[a].x, v[a].y, v[a].z],
@@ -215,6 +328,14 @@ fn wmo_tris(chain: &mut PatchChain, name: &str) -> Result<Vec<WmoTri>> {
                 mogp_flags: group.flags,
                 liquid: None,
             });
+        }
+    }
+    if let Some((set, skips)) = instance {
+        if let Some(set) = root.doodad_sets.get(usize::from(set)) {
+            let range = set.start_index..set.start_index.saturating_add(set.count);
+            skips.embedded_doodads += refs.iter().filter(|index| range.contains(index)).count();
+        } else if !refs.is_empty() {
+            skips.invalid_sets += 1;
         }
     }
     Ok(tris)
@@ -302,11 +423,7 @@ fn wmo_calibration_points(chain: &mut PatchChain, name: &str) -> Result<Vec<[f32
     let root_bytes = chain
         .read_file(name)
         .with_context(|| format!("reading WMO root {name}"))?;
-    let wow_wmo::ParsedWmo::Root(root) = wow_wmo::parse_wmo(&mut Cursor::new(&root_bytes))
-        .with_context(|| format!("parsing WMO root {name}"))?
-    else {
-        bail!("{name} parsed as a group file, expected root");
-    };
+    let root = collision_root(&root_bytes).with_context(|| format!("parsing WMO root {name}"))?;
     mohd_calibration_points(root.bounding_box_min, root.bounding_box_max)
         .with_context(|| format!("validating WMO root bounds {name}"))
 }
@@ -581,7 +698,7 @@ pub(crate) struct TileScan {
     pub(crate) tiles_read: u32,
 }
 
-fn retain_placement(
+pub(crate) fn retain_placement(
     placements: &mut Vec<Placement>,
     seen: &mut HashMap<(bool, u32), usize>,
     candidate: Placement,
@@ -614,6 +731,44 @@ fn placements_match(first: &Placement, second: &Placement) -> bool {
         && first.bounds_max.map(|values| values.map(f32::to_bits))
             == second.bounds_max.map(|values| values.map(f32::to_bits))
         && first.wmo == second.wmo
+}
+
+pub(crate) fn adt_placements(
+    root: &wow_adt::RootAdt,
+) -> impl Iterator<Item = Result<Placement>> + '_ {
+    let wmo_offsets = offset_to_index(&root.wmos);
+    let model_offsets = offset_to_index(&root.models);
+    let buildings = root.wmo_placements.iter().map(move |p| {
+        Ok(Placement {
+            name: resolve_name(&root.wmos, &wmo_offsets, &root.wmo_indices, p.name_id)?.to_owned(),
+            is_wmo: true,
+            unique_id: p.unique_id,
+            position: p.position,
+            rotation: p.rotation,
+            scale: 1.0,
+            bounds_min: Some(p.extents_min),
+            bounds_max: Some(p.extents_max),
+            wmo: Some(WmoPlacement {
+                flags: p.flags,
+                doodad_set: p.doodad_set,
+                name_set: p.name_set,
+            }),
+        })
+    });
+    buildings.chain(root.doodad_placements.iter().map(move |p| {
+        Ok(Placement {
+            name: resolve_name(&root.models, &model_offsets, &root.model_indices, p.name_id)?
+                .to_owned(),
+            is_wmo: false,
+            unique_id: p.unique_id,
+            position: p.position,
+            rotation: p.rotation,
+            scale: p.scale as f32 / 1024.0,
+            bounds_min: None,
+            bounds_max: None,
+            wmo: None,
+        })
+    }))
 }
 
 pub(crate) fn scan_tiles(
@@ -680,54 +835,8 @@ pub(crate) fn scan_tiles(
                 (cell_x_min, cell_x_max, cell_y_min, cell_y_max),
                 &mut cells,
             )?;
-            let wmo_offsets = offset_to_index(&root.wmos);
-            for p in &root.wmo_placements {
-                retain_placement(
-                    &mut placements,
-                    &mut seen_ids,
-                    Placement {
-                        name: resolve_name(&root.wmos, &wmo_offsets, &root.wmo_indices, p.name_id)?
-                            .to_string(),
-                        is_wmo: true,
-                        unique_id: p.unique_id,
-                        position: p.position,
-                        rotation: p.rotation,
-                        scale: 1.0,
-                        bounds_min: Some(p.extents_min),
-                        bounds_max: Some(p.extents_max),
-                        wmo: Some(WmoPlacement {
-                            flags: p.flags,
-                            doodad_set: p.doodad_set,
-                            name_set: p.name_set,
-                        }),
-                    },
-                    &source_path,
-                )?;
-            }
-            let model_offsets = offset_to_index(&root.models);
-            for p in &root.doodad_placements {
-                retain_placement(
-                    &mut placements,
-                    &mut seen_ids,
-                    Placement {
-                        name: resolve_name(
-                            &root.models,
-                            &model_offsets,
-                            &root.model_indices,
-                            p.name_id,
-                        )?
-                        .to_string(),
-                        is_wmo: false,
-                        unique_id: p.unique_id,
-                        position: p.position,
-                        rotation: p.rotation,
-                        scale: p.scale as f32 / 1024.0,
-                        bounds_min: None,
-                        bounds_max: None,
-                        wmo: None,
-                    },
-                    &source_path,
-                )?;
+            for placement in adt_placements(&root) {
+                retain_placement(&mut placements, &mut seen_ids, placement?, &source_path)?;
             }
         }
     }
@@ -767,20 +876,31 @@ pub(crate) fn load_meshes(
     let mut meshes: HashMap<String, Mesh> = HashMap::new();
     for p in placements {
         if !meshes.contains_key(&p.name) {
-            let mesh = if p.is_wmo {
-                Mesh::Wmo(wmo_tris(chain, &p.name)?)
-            } else {
-                Mesh::M2(m2_tris(chain, &p.name)?)
-            };
+            let mesh = load_mesh(chain, p)?;
             meshes.insert(p.name.clone(), mesh);
         }
     }
     Ok(meshes)
 }
 
+pub(crate) fn load_instance_mesh(
+    chain: &mut PatchChain,
+    placement: &Placement,
+    skips: &mut InstanceSkips,
+) -> Result<Mesh> {
+    match placement.wmo {
+        Some(wmo) => Ok(Mesh::Wmo(wmo_tris(
+            chain,
+            &placement.name,
+            Some((wmo.doodad_set, skips)),
+        )?)),
+        None => load_mesh(chain, placement),
+    }
+}
+
 pub(crate) fn load_mesh(chain: &mut PatchChain, placement: &Placement) -> Result<Mesh> {
     if placement.is_wmo {
-        Ok(Mesh::Wmo(wmo_tris(chain, &placement.name)?))
+        Ok(Mesh::Wmo(wmo_tris(chain, &placement.name, None)?))
     } else {
         Ok(Mesh::M2(m2_tris(chain, &placement.name)?))
     }

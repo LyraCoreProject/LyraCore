@@ -172,6 +172,7 @@ pub(crate) struct WorldImportScope {
     all_maps: bool,
     pub(crate) bounded_slices: Vec<BoundedMapSlice>,
     pub(crate) whole_maps: Vec<i64>,
+    pub(crate) whole_instances: bool,
     pub(crate) instance_vmap_slices: Vec<InstanceVmapSlice>,
     pub(crate) forced_creature_entries: Vec<u64>,
 }
@@ -266,22 +267,7 @@ impl WorldImportScope {
         let instance_vmap_slices = definition
             .instance_slices
             .iter()
-            .map(|name| {
-                let slice = profile_data()
-                    .instance_slices
-                    .get(name)
-                    .with_context(|| format!("instance vmap slice {name} is not defined"))?;
-                let entry = coordinates::<f32>(&slice.entry, 3)?;
-                let exit = coordinates::<f32>(&slice.exit, 3)?;
-                Ok(InstanceVmapSlice {
-                    name: name.clone(),
-                    map_id: slice.map,
-                    entry: [entry[0], entry[1], entry[2]],
-                    exit: [exit[0], exit[1], exit[2]],
-                    exit_radius: coordinates::<f32>(&slice.exit_radius, 1)?[0],
-                    collar_cells: slice.collar_cells,
-                })
-            })
+            .map(|name| InstanceVmapSlice::from_name(name))
             .collect::<Result<Vec<_>>>()?;
         let forced_creature_entries = definition
             .forced_creatures
@@ -296,6 +282,10 @@ impl WorldImportScope {
             forced_creature_entries,
         )?;
         scope.all_maps = definition.all_maps;
+        scope.whole_instances = definition.instance_maps;
+        if scope.whole_instances && !scope.instance_vmap_slices.is_empty() {
+            bail!("whole instance maps cannot also select bounded instance slices");
+        }
         Ok(scope)
     }
 
@@ -363,6 +353,7 @@ impl WorldImportScope {
         Ok(Self {
             name: name.into(),
             all_maps: false,
+            whole_instances: false,
             bounded_slices,
             whole_maps,
             instance_vmap_slices,
@@ -424,6 +415,32 @@ impl WorldImportScope {
 }
 
 impl InstanceVmapSlice {
+    pub(crate) fn route_for_map(map_id: u32) -> Result<Option<Self>> {
+        profile_data()
+            .instance_slices
+            .iter()
+            .find(|(_, slice)| slice.map == map_id)
+            .map(|(name, _)| Self::from_name(name))
+            .transpose()
+    }
+
+    fn from_name(name: &str) -> Result<Self> {
+        let slice = profile_data()
+            .instance_slices
+            .get(name)
+            .with_context(|| format!("instance vmap slice {name} is not defined"))?;
+        let entry = coordinates::<f32>(&slice.entry, 3)?;
+        let exit = coordinates::<f32>(&slice.exit, 3)?;
+        Ok(InstanceVmapSlice {
+            name: name.to_owned(),
+            map_id: slice.map,
+            entry: [entry[0], entry[1], entry[2]],
+            exit: [exit[0], exit[1], exit[2]],
+            exit_radius: coordinates::<f32>(&slice.exit_radius, 1)?[0],
+            collar_cells: slice.collar_cells,
+        })
+    }
+
     pub(crate) fn selection_identity(&self) -> Result<String> {
         let (x0, x1, y0, y1) = self.cell_range()?;
         Ok(format!(
@@ -637,6 +654,22 @@ mod tests {
             legacy_defaults_for_shell(),
             "BOX=-11400,-8000,-3100,2000\nINCLUDE_MAPS=36\nINCLUDE_CREATURES=344,11406,266,415,1343,6966,5165,6166,6569,5149\n"
         );
+    }
+
+    #[test]
+    fn full_profiles_select_whole_instances_without_the_entry_slice() {
+        for profile in ["full-world", "full-instances"] {
+            let scope =
+                WorldImportScope::canonical(WorldImportProfile::parse(profile).unwrap()).unwrap();
+            assert!(scope.whole_instances);
+            assert!(scope.instance_vmap_slices.is_empty());
+            for map in lyracore_shared::instance::DUNGEON_MAPS
+                .iter()
+                .chain(lyracore_shared::instance::BATTLEGROUND_MAPS)
+            {
+                assert!(scope.whole_maps.contains(&i64::from(*map)));
+            }
+        }
     }
 
     #[test]
