@@ -741,6 +741,7 @@ pub(crate) fn apply_hit(
     }
     let before = target.health;
     target.health = crate::spell::damaged_value(target.health, dmg as i32);
+    crate::encounter::dungeons::naxxramas::kel_thuzad::request_aid(ctx, &target);
     reward_taken_rage(ctx, &mut target, dealer, before);
     target.update(ctx);
     if !weapon

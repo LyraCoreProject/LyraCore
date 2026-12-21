@@ -60,7 +60,7 @@ class QuestBreadthTests(unittest.TestCase):
         users, _, handled, names = quests.measure(self.db, [])
         self.assertEqual(set(users), {quests.CREATURE, quests.CAST_CREATURE, quests.CAST_GAMEOBJECT,
                                       quests.REPUTATION, quests.TIMED})
-        self.assertEqual(set(users) - handled, {quests.CAST_GAMEOBJECT})
+        self.assertEqual(set(users) - handled, set())
         self.assertTrue(set(users) <= names.keys())
 
     def test_event_packet_proves_only_event_credit_and_ignores_item_or_offer_entries(self):

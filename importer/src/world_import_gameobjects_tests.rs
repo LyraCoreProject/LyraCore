@@ -411,6 +411,26 @@ fn named_object_uses_keep_the_script_and_chest_trap_entry() {
 }
 
 #[test]
+fn entry_callbacks_leave_reassigned_object_scripts_in_the_manifest() {
+    let source = gameobject_source();
+    edit_gameobject_source(
+        &source,
+        "UPDATE gameobject_template SET entry=176346, script_name='go_stratholme_postbox' WHERE entry=5090043;
+         UPDATE gameobject_template SET entry=176348, script_name='go_stratholme_postbox' WHERE entry=36727;",
+    );
+    let plan = gameobject_plan(&source);
+    let manifest: serde_json::Value =
+        serde_json::from_str(&plan.world_source_manifest.unwrap()).unwrap();
+    let finding = manifest["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|f| f["code"] == "gameobjects.script")
+        .unwrap();
+    assert_eq!(finding["occurrences"], 1);
+}
+
+#[test]
 fn implemented_object_scripts_leave_only_unknown_names_in_the_manifest() {
     let source = gameobject_source();
     edit_gameobject_source(

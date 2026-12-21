@@ -50,14 +50,14 @@ and vmangos C++ at `d9173eca3ea08dd985c52dabbcc826898d1d0b77`. Do not edit it by
 | Spell effects | 34 / 44 | 97.6% (1553 / 1590) | 0 | 0 | yes |
 | Aura types | 66 / 82 | 96.9% (941 / 971) | 0 | 0 | yes |
 | Implicit targets | 20 / 27 | 97.8% (1351 / 1381) | 0 | 0 | yes |
-| Quest objectives | 6 / 11 | 95.6% (4542 / 4749) | 1 | 0 | yes |
+| Quest objectives | 6 / 11 | 95.6% (4542 / 4749) | 0 | 0 | yes |
 | Equipment inventory types | 25 / 27 | 99.5% (10722 / 10775) | 1 | 0 | yes |
 | GameObject types | 12 / 28 | 96.6% (9057 / 9368) | 12 | 0 | yes |
 | Gossip option kinds | 6 / 17 | 95.7% (2542 / 2654) | 6 | 0 | yes |
 | Creature AI event types | 13 / 34 | 95.1% (5880 / 6179) | 7 | 0 | yes |
-| Database script command kinds | 42 / 87 | 95.0% (14861 / 15638) | 48 | 0 | yes |
+| Database script command kinds | 42 / 87 | 95.0% (14861 / 15638) | 0 | 0 | yes |
 | Condition types | 35 / 58 | 95.0% (1788 / 1882) | 0 | 0 | yes |
-| Creature movement | 3 / 4 | 99.9% (45372 / 45382) | 1 | 0 | yes |
+| Creature movement | 3 / 4 | 99.9% (45372 / 45382) | 0 | 0 | yes |
 | World event mechanisms | 14 / 19 | 84.5% (164 / 194) | 2 | 0 | no |
 | Loot sources | 4 / 8 | 96.8% (248056 / 256242) | 0 | 0 | yes |
 | Loot generation rules | 6 / 7 | 99.4% (329434 / 331279) | 0 | 0 | yes |
@@ -265,7 +265,7 @@ Ranked by weight. Examples show quest IDs.
 | 1 | 7 | Reputation objective | 139 | yes | 1036, 1367, 1368 |
 | 2 | 9 | Time limit | 29 | yes | 28, 29, 212 |
 | 3 | 2 | Use GameObject | 26 | yes | 633, 786, 900 |
-| 4 | 6 | Cast on GameObject | 10 | no | 498, 532, 553 |
+| 4 | 6 | Cast on GameObject | 10 | yes | 498, 532, 553 |
 | 5 | 5 | Cast on creature | 3 | yes | 5163, 6124, 6129 |
 
 ### Quest objectives: covered kinds
@@ -443,47 +443,47 @@ Ranked by weight. Examples show command row IDs.
 | 2 | 42 | SCRIPT_COMMAND_SET_MELEE_ATTACK | 55 | yes | creature_ai_scripts:1166602@4423, creature_ai_scripts:1166603@4424, creature_ai_scripts:1171102@6362 |
 | 3 | 43 | SCRIPT_COMMAND_SET_COMBAT_MOVEMENT | 55 | yes | creature_ai_scripts:1194905@4576, creature_ai_scripts:1194906@4578, creature_ai_scripts:1194907@4579 |
 | 4 | 50 | SCRIPT_COMMAND_CALL_FOR_HELP | 40 | yes | creature_ai_scripts:102101@395, creature_ai_scripts:1082801@4124, creature_ai_scripts:1091901@4138 |
-| 5 | 69 | SCRIPT_COMMAND_EDIT_MAP_EVENT | 37 | no | creature_ai_scripts:678401@5874, creature_movement_scripts:175407@1678, creature_movement_scripts:184232@182 |
+| 5 | 69 | SCRIPT_COMMAND_EDIT_MAP_EVENT | 37 | yes | creature_ai_scripts:678401@5874, creature_movement_scripts:175407@1678, creature_movement_scripts:184232@182 |
 | 6 | 49 | SCRIPT_COMMAND_ZONE_COMBAT_PULSE | 36 | yes | creature_ai_scripts:1050603@4044, creature_ai_scripts:1105401@4192, creature_ai_scripts:1211903@4593 |
-| 7 | 80 | SCRIPT_COMMAND_SET_GO_STATE | 35 | no | creature_ai_scripts:844002@3964, creature_ai_scripts:844002@5838, creature_movement_scripts:1439202@521 |
-| 8 | 81 | SCRIPT_COMMAND_DESPAWN_GAMEOBJECT | 28 | no | creature_ai_scripts:1234702@3884, creature_movement_scripts:1066602@1153, creature_movement_scripts:1066603@1157 |
-| 9 | 29 | SCRIPT_COMMAND_MODIFY_THREAT | 24 | no | creature_ai_scripts:1081103@4104, creature_ai_scripts:1135201@4244, creature_ai_scripts:1148603@4337 |
-| 10 | 36 | SCRIPT_COMMAND_MEETINGSTONE | 19 | no | gossip_scripts:2000@73, gossip_scripts:2001@74, gossip_scripts:2002@75 |
-| 11 | 91 | SCRIPT_COMMAND_LOAD_CREATURE_SPAWN | 19 | no | creature_ai_scripts:1041804@2764, creature_ai_scripts:1042002@2762, creature_ai_scripts:1042106@6708 |
-| 12 | 55 | SCRIPT_COMMAND_CREATURE_SPELLS | 18 | no | creature_ai_scripts:1239703@5759, creature_ai_scripts:1616501@5780, creature_ai_scripts:184204@5418 |
-| 13 | 24 | SCRIPT_COMMAND_MOUNT_TO_ENTRY_OR_MODEL | 17 | no | creature_ai_scripts:1212601@3622, creature_ai_scripts:1763503@2564, creature_ai_scripts:1799503@4000 |
+| 7 | 80 | SCRIPT_COMMAND_SET_GO_STATE | 35 | yes | creature_ai_scripts:844002@3964, creature_ai_scripts:844002@5838, creature_movement_scripts:1439202@521 |
+| 8 | 81 | SCRIPT_COMMAND_DESPAWN_GAMEOBJECT | 28 | yes | creature_ai_scripts:1234702@3884, creature_movement_scripts:1066602@1153, creature_movement_scripts:1066603@1157 |
+| 9 | 29 | SCRIPT_COMMAND_MODIFY_THREAT | 24 | yes | creature_ai_scripts:1081103@4104, creature_ai_scripts:1135201@4244, creature_ai_scripts:1148603@4337 |
+| 10 | 36 | SCRIPT_COMMAND_MEETINGSTONE | 19 | yes | gossip_scripts:2000@73, gossip_scripts:2001@74, gossip_scripts:2002@75 |
+| 11 | 91 | SCRIPT_COMMAND_LOAD_CREATURE_SPAWN | 19 | yes | creature_ai_scripts:1041804@2764, creature_ai_scripts:1042002@2762, creature_ai_scripts:1042106@6708 |
+| 12 | 55 | SCRIPT_COMMAND_CREATURE_SPELLS | 18 | yes | creature_ai_scripts:1239703@5759, creature_ai_scripts:1616501@5780, creature_ai_scripts:184204@5418 |
+| 13 | 24 | SCRIPT_COMMAND_MOUNT_TO_ENTRY_OR_MODEL | 17 | yes | creature_ai_scripts:1212601@3622, creature_ai_scripts:1763503@2564, creature_ai_scripts:1799503@4000 |
 | 14 | 51 | SCRIPT_COMMAND_SET_SHEATH | 17 | yes | creature_ai_scripts:1220602@4610, creature_ai_scripts:1220604@4614, creature_ai_scripts:1220606@4616 |
 | 15 | 59 | SCRIPT_COMMAND_SET_REACT_STATE | 15 | yes | creature_ai_scripts:1050601@4053, creature_ai_scripts:1408101@5007, creature_ai_scripts:1436201@6235 |
-| 16 | 90 | SCRIPT_COMMAND_START_SCRIPT_ON_GROUP | 14 | no | creature_ai_scripts:1598101@2765, creature_movement_scripts:1622606@1727, creature_movement_scripts:1622653@1733 |
-| 17 | 78 | SCRIPT_COMMAND_JOIN_CREATURE_GROUP | 13 | no | creature_ai_scripts:206104@6503, creature_ai_scripts:206404@6511, creature_ai_scripts:206405@6512 |
-| 18 | 84 | SCRIPT_COMMAND_SET_GOSSIP_MENU | 13 | no | creature_ai_scripts:1569408@6178, creature_ai_scripts:1571908@6182, creature_ai_scripts:1590508@6176 |
+| 16 | 90 | SCRIPT_COMMAND_START_SCRIPT_ON_GROUP | 14 | yes | creature_ai_scripts:1598101@2765, creature_movement_scripts:1622606@1727, creature_movement_scripts:1622653@1733 |
+| 17 | 78 | SCRIPT_COMMAND_JOIN_CREATURE_GROUP | 13 | yes | creature_ai_scripts:206104@6503, creature_ai_scripts:206404@6511, creature_ai_scripts:206405@6512 |
+| 18 | 84 | SCRIPT_COMMAND_SET_GOSSIP_MENU | 13 | yes | creature_ai_scripts:1569408@6178, creature_ai_scripts:1571908@6182, creature_ai_scripts:1590508@6176 |
 | 19 | 8 | SCRIPT_COMMAND_KILL_CREDIT | 12 | yes | creature_ai_scripts:1181402@4468, creature_ai_scripts:1301601@7284, creature_ai_scripts:511101@2537 |
-| 20 | 73 | SCRIPT_COMMAND_COMBAT_STOP | 12 | no | creature_ai_scripts:1091703@3788, creature_ai_scripts:1098101@6603, creature_ai_scripts:1099001@4152 |
-| 21 | 85 | SCRIPT_COMMAND_SEND_SCRIPT_EVENT | 12 | no | creature_ai_scripts:1188003@6794, creature_ai_scripts:1188102@6795, creature_ai_scripts:1521304@6796 |
-| 22 | 88 | SCRIPT_COMMAND_SET_COMMAND_STATE | 11 | no | creature_ai_scripts:1187502@6756, creature_ai_scripts:1238502@6759, creature_ai_scripts:866803@6656 |
-| 23 | 6 | SCRIPT_COMMAND_TELEPORT_TO | 10 | no | creature_ai_scripts:184202@3832, creature_movement_scripts:1043504@1621, creature_movement_scripts:144507@1040 |
-| 24 | 17 | SCRIPT_COMMAND_CREATE_ITEM | 10 | no | gossip_scripts:50232@55, gossip_scripts:50409@56, gossip_scripts:50410@57 |
+| 20 | 73 | SCRIPT_COMMAND_COMBAT_STOP | 12 | yes | creature_ai_scripts:1091703@3788, creature_ai_scripts:1098101@6603, creature_ai_scripts:1099001@4152 |
+| 21 | 85 | SCRIPT_COMMAND_SEND_SCRIPT_EVENT | 12 | yes | creature_ai_scripts:1188003@6794, creature_ai_scripts:1188102@6795, creature_ai_scripts:1521304@6796 |
+| 22 | 88 | SCRIPT_COMMAND_SET_COMMAND_STATE | 11 | yes | creature_ai_scripts:1187502@6756, creature_ai_scripts:1238502@6759, creature_ai_scripts:866803@6656 |
+| 23 | 6 | SCRIPT_COMMAND_TELEPORT_TO | 10 | yes | creature_ai_scripts:184202@3832, creature_movement_scripts:1043504@1621, creature_movement_scripts:144507@1040 |
+| 24 | 17 | SCRIPT_COMMAND_CREATE_ITEM | 10 | yes | gossip_scripts:50232@55, gossip_scripts:50409@56, gossip_scripts:50410@57 |
 | 25 | 56 | SCRIPT_COMMAND_REMOVE_GUARDIANS | 9 | yes | creature_ai_scripts:1044002@5609, creature_ai_scripts:1049806@4014, creature_ai_scripts:106003@5642 |
-| 26 | 77 | SCRIPT_COMMAND_SET_FLY | 9 | no | creature_ai_scripts:1050601@4052, creature_movement_scripts:1050617@431, creature_movement_scripts:802306@545 |
+| 26 | 77 | SCRIPT_COMMAND_SET_FLY | 9 | yes | creature_ai_scripts:1050601@4052, creature_movement_scripts:1050617@431, creature_movement_scripts:802306@545 |
 | 27 | 31 | SCRIPT_COMMAND_TERMINATE_SCRIPT | 8 | yes | event_scripts:413@320, gameobject_scripts:44766@77, quest_end_scripts:2118@1362 |
-| 28 | 48 | SCRIPT_COMMAND_DEAL_DAMAGE | 8 | no | creature_ai_scripts:1105402@4193, creature_ai_scripts:1641902@5810, creature_ai_scripts:184206@5413 |
-| 29 | 38 | SCRIPT_COMMAND_SET_INST_DATA64 | 7 | no | creature_ai_scripts:981802@6797, event_scripts:3094@314, event_scripts:3095@315 |
-| 30 | 54 | SCRIPT_COMMAND_SET_SERVER_VARIABLE | 7 | no | creature_ai_scripts:1220601@4607, creature_ai_scripts:1220603@4611, creature_ai_scripts:1220604@4612 |
-| 31 | 74 | SCRIPT_COMMAND_ADD_AURA | 7 | no | creature_ai_scripts:1469704@6380, generic_scripts:13488@560, generic_scripts:21002@640 |
-| 32 | 75 | SCRIPT_COMMAND_ADD_THREAT | 7 | no | generic_scripts:1609301@344, generic_scripts:1609301@345, generic_scripts:1609303@351 |
-| 33 | 79 | SCRIPT_COMMAND_LEAVE_CREATURE_GROUP | 7 | no | creature_ai_scripts:1763503@4160, creature_ai_scripts:1799503@4097, creature_movement_scripts:147894@581 |
+| 28 | 48 | SCRIPT_COMMAND_DEAL_DAMAGE | 8 | yes | creature_ai_scripts:1105402@4193, creature_ai_scripts:1641902@5810, creature_ai_scripts:184206@5413 |
+| 29 | 38 | SCRIPT_COMMAND_SET_INST_DATA64 | 7 | yes | creature_ai_scripts:981802@6797, event_scripts:3094@314, event_scripts:3095@315 |
+| 30 | 54 | SCRIPT_COMMAND_SET_SERVER_VARIABLE | 7 | yes | creature_ai_scripts:1220601@4607, creature_ai_scripts:1220603@4611, creature_ai_scripts:1220604@4612 |
+| 31 | 74 | SCRIPT_COMMAND_ADD_AURA | 7 | yes | creature_ai_scripts:1469704@6380, generic_scripts:13488@560, generic_scripts:21002@640 |
+| 32 | 75 | SCRIPT_COMMAND_ADD_THREAT | 7 | yes | generic_scripts:1609301@344, generic_scripts:1609301@345, generic_scripts:1609303@351 |
+| 33 | 79 | SCRIPT_COMMAND_LEAVE_CREATURE_GROUP | 7 | yes | creature_ai_scripts:1763503@4160, creature_ai_scripts:1799503@4097, creature_movement_scripts:147894@581 |
 | 34 | 46 | SCRIPT_COMMAND_SET_PHASE_RANGE | 6 | yes | creature_ai_scripts:1159801@4387, creature_ai_scripts:1319603@4877, creature_ai_scripts:1527701@5478 |
-| 35 | 65 | SCRIPT_COMMAND_SET_MAP_EVENT_DATA | 6 | no | creature_ai_scripts:849702@751, creature_ai_scripts:952301@3785, creature_ai_scripts:952402@6346 |
-| 36 | 66 | SCRIPT_COMMAND_SEND_MAP_EVENT | 6 | no | creature_movement_scripts:184232@198, generic_scripts:12738@320, generic_scripts:44400@750 |
-| 37 | 93 | SCRIPT_COMMAND_FOLLOW_ESCORT | 6 | no | generic_scripts:337900@3003, generic_scripts:337901@3009, generic_scripts:93801@3037 |
-| 38 | 5 | SCRIPT_COMMAND_INTERRUPT_CASTS | 5 | no | creature_ai_scripts:184204@5419, creature_ai_scripts:231902@1097, creature_movement_scripts:401@782 |
-| 39 | 32 | SCRIPT_COMMAND_TERMINATE_CONDITION | 5 | no | quest_end_scripts:1271@1091, quest_start_scripts:3982@298, quest_start_scripts:5713@361 |
-| 40 | 92 | SCRIPT_COMMAND_START_SCRIPT_ON_ZONE | 5 | no | creature_movement_scripts:1439202@1693, creature_movement_scripts:1472002@1694, generic_scripts:4974@603 |
-| 41 | 67 | SCRIPT_COMMAND_SET_DEFAULT_MOVEMENT | 4 | no | creature_ai_scripts:1763503@4161, creature_ai_scripts:1799503@4130, creature_movement_scripts:56851@169 |
-| 42 | 72 | SCRIPT_COMMAND_ASSIST_UNIT | 4 | no | creature_ai_scripts:184203@258, creature_ai_scripts:778403@5992, creature_ai_scripts:780603@482 |
-| 43 | 30 | SCRIPT_COMMAND_SEND_TAXI_PATH | 2 | no | gossip_scripts:4041@322, gossip_scripts:4042@321 |
+| 35 | 65 | SCRIPT_COMMAND_SET_MAP_EVENT_DATA | 6 | yes | creature_ai_scripts:849702@751, creature_ai_scripts:952301@3785, creature_ai_scripts:952402@6346 |
+| 36 | 66 | SCRIPT_COMMAND_SEND_MAP_EVENT | 6 | yes | creature_movement_scripts:184232@198, generic_scripts:12738@320, generic_scripts:44400@750 |
+| 37 | 93 | SCRIPT_COMMAND_FOLLOW_ESCORT | 6 | yes | generic_scripts:337900@3003, generic_scripts:337901@3009, generic_scripts:93801@3037 |
+| 38 | 5 | SCRIPT_COMMAND_INTERRUPT_CASTS | 5 | yes | creature_ai_scripts:184204@5419, creature_ai_scripts:231902@1097, creature_movement_scripts:401@782 |
+| 39 | 32 | SCRIPT_COMMAND_TERMINATE_CONDITION | 5 | yes | quest_end_scripts:1271@1091, quest_start_scripts:3982@298, quest_start_scripts:5713@361 |
+| 40 | 92 | SCRIPT_COMMAND_START_SCRIPT_ON_ZONE | 5 | yes | creature_movement_scripts:1439202@1693, creature_movement_scripts:1472002@1694, generic_scripts:4974@603 |
+| 41 | 67 | SCRIPT_COMMAND_SET_DEFAULT_MOVEMENT | 4 | yes | creature_ai_scripts:1763503@4161, creature_ai_scripts:1799503@4130, creature_movement_scripts:56851@169 |
+| 42 | 72 | SCRIPT_COMMAND_ASSIST_UNIT | 4 | yes | creature_ai_scripts:184203@258, creature_ai_scripts:778403@5992, creature_ai_scripts:780603@482 |
+| 43 | 30 | SCRIPT_COMMAND_SEND_TAXI_PATH | 2 | yes | gossip_scripts:4041@322, gossip_scripts:4042@321 |
 | 44 | 12 | SCRIPT_COMMAND_CLOSE_DOOR | 1 | yes | gameobject_scripts:15351@17 |
-| 45 | 86 | SCRIPT_COMMAND_SET_PVP | 1 | no | event_scripts:8608@238 |
+| 45 | 86 | SCRIPT_COMMAND_SET_PVP | 1 | yes | event_scripts:8608@238 |
 
 ### Database script command kinds: covered kinds
 
@@ -500,36 +500,36 @@ Ranked by weight. Examples show command row IDs.
 | 35 | SCRIPT_COMMAND_TURN_TO | 372 | yes | `quest_cave_mushrooms_turn` command row quest_start_scripts:947@620 |
 | 39 | SCRIPT_COMMAND_START_SCRIPT | 295 | yes | `eventai_keever` command row creature_ai_scripts:573402@5983 |
 | 9 | SCRIPT_COMMAND_RESPAWN_GAMEOBJECT | 240 | yes | `quest_pamela_doll` command row quest_end_scripts:5149@733 |
-| 20 | SCRIPT_COMMAND_MOVEMENT | 218 | no | `quest_keeshan` command row quest_start_scripts:219@661 |
+| 20 | SCRIPT_COMMAND_MOVEMENT | 218 | yes | `quest_keeshan` command row quest_start_scripts:219@661 |
 | 28 | SCRIPT_COMMAND_STAND_STATE | 201 | yes | `eventai_spawn_dorius` command row creature_ai_scripts:828402@2709 |
 | 13 | SCRIPT_COMMAND_ACTIVATE_OBJECT | 200 | yes | `gossip_holograms` command row gossip_scripts:569@418 |
 | 18 | SCRIPT_COMMAND_DESPAWN_CREATURE | 181 | yes | `eventai_totem_evade` command row creature_ai_scripts:1638502@5802 |
 | 22 | SCRIPT_COMMAND_SET_FACTION | 131 | yes | `quest_keeshan` command row quest_start_scripts:219@660 |
 | 25 | SCRIPT_COMMAND_SET_RUN | 131 | yes | `quest_zamek` command row quest_end_scripts:1191@18 |
-| 60 | SCRIPT_COMMAND_START_WAYPOINTS | 126 | no | `quest_zamek` command row quest_end_scripts:1191@1161 |
+| 60 | SCRIPT_COMMAND_START_WAYPOINTS | 126 | yes | `quest_zamek` command row quest_end_scripts:1191@1161 |
 | 14 | SCRIPT_COMMAND_REMOVE_AURA | 116 | yes | `eventai_root_dispel` command row creature_ai_scripts:937602@6369 |
-| 61 | SCRIPT_COMMAND_START_MAP_EVENT | 89 | no | `eventai_jarad_salute` command row generic_scripts:492402@696 |
-| 34 | SCRIPT_COMMAND_SET_HOME_POSITION | 86 | no | `eventai_jarad_salute` command row generic_scripts:492402@703 |
-| 89 | SCRIPT_COMMAND_PLAY_CUSTOM_ANIM | 83 | no | `quest_aurora_book` command row quest_end_scripts:5247@1184 |
+| 61 | SCRIPT_COMMAND_START_MAP_EVENT | 89 | yes | `eventai_jarad_salute` command row generic_scripts:492402@696 |
+| 34 | SCRIPT_COMMAND_SET_HOME_POSITION | 86 | yes | `eventai_jarad_salute` command row generic_scripts:492402@703 |
+| 89 | SCRIPT_COMMAND_PLAY_CUSTOM_ANIM | 83 | yes | `quest_aurora_book` command row quest_end_scripts:5247@1184 |
 | 7 | SCRIPT_COMMAND_QUEST_EXPLORED | 76 | yes | `quest_lore_event` command row gossip_scripts:72@28 |
 | 16 | SCRIPT_COMMAND_PLAY_SOUND | 74 | yes | `eventai_mekkatorque_sound` command row creature_ai_scripts:793701@6227 |
-| 63 | SCRIPT_COMMAND_ADD_MAP_EVENT_TARGET | 72 | no | `eventai_jarad_salute` command row generic_scripts:492402@698 |
-| 76 | SCRIPT_COMMAND_SUMMON_OBJECT | 68 | no | `quest_spectral_lockbox` command row quest_start_scripts:2701@24 |
+| 63 | SCRIPT_COMMAND_ADD_MAP_EVENT_TARGET | 72 | yes | `eventai_jarad_salute` command row generic_scripts:492402@698 |
+| 76 | SCRIPT_COMMAND_SUMMON_OBJECT | 68 | yes | `quest_spectral_lockbox` command row quest_start_scripts:2701@24 |
 | 26 | SCRIPT_COMMAND_ATTACK_START | 65 | yes | `eventai_bowman` command row creature_ai_scripts:1335804@4950 |
-| 41 | SCRIPT_COMMAND_REMOVE_OBJECT | 57 | no | `quest_tammra_sapling` command row quest_end_scripts:6301@1630 |
-| 19 | SCRIPT_COMMAND_SET_EQUIPMENT | 55 | no | `eventai_keever` command row generic_scripts:573402@499 |
+| 41 | SCRIPT_COMMAND_REMOVE_OBJECT | 57 | yes | `quest_tammra_sapling` command row quest_end_scripts:6301@1630 |
+| 19 | SCRIPT_COMMAND_SET_EQUIPMENT | 55 | yes | `eventai_keever` command row generic_scripts:573402@499 |
 | 52 | SCRIPT_COMMAND_INVINCIBILITY | 46 | yes | `eventai_allistarj_net` command row creature_ai_scripts:766601@3307 |
 | 11 | SCRIPT_COMMAND_OPEN_DOOR | 37 | yes | `quest_ruul_door` command row quest_start_scripts:6482@48 |
 | 2 | SCRIPT_COMMAND_FIELD_SET | 36 | yes | `eventai_nullifier` command row creature_ai_scripts:1531201@5500 |
 | 27 | SCRIPT_COMMAND_UPDATE_ENTRY | 35 | yes | `eventai_hit_gelk` command row creature_ai_scripts:1223903@4631 |
-| 68 | SCRIPT_COMMAND_START_SCRIPT_FOR_ALL | 35 | no | `eventai_sethir` command row creature_ai_scripts:690902@4090 |
-| 82 | SCRIPT_COMMAND_LOAD_GAMEOBJECT_SPAWN | 35 | no | `quest_tammra_reload` command row quest_end_scripts:6301@1631 |
+| 68 | SCRIPT_COMMAND_START_SCRIPT_FOR_ALL | 35 | yes | `eventai_sethir` command row creature_ai_scripts:690902@4090 |
+| 82 | SCRIPT_COMMAND_LOAD_GAMEOBJECT_SPAWN | 35 | yes | `quest_tammra_reload` command row quest_end_scripts:6301@1631 |
 | 23 | SCRIPT_COMMAND_MORPH_TO_ENTRY_OR_MODEL | 33 | yes | `eventai_rend_winter_veil` command row creature_ai_scripts:1042902@6168 |
-| 62 | SCRIPT_COMMAND_END_MAP_EVENT | 32 | no | `quest_morrison` command row creature_ai_scripts:206801@6521 |
-| 71 | SCRIPT_COMMAND_RESPAWN_CREATURE | 29 | no | `quest_keeshan_respawn` command row generic_scripts:21902@3000 |
-| 70 | SCRIPT_COMMAND_FAIL_QUEST | 22 | no | `quest_pyrewood` command row generic_scripts:45207@1799 |
+| 62 | SCRIPT_COMMAND_END_MAP_EVENT | 32 | yes | `quest_morrison` command row creature_ai_scripts:206801@6521 |
+| 71 | SCRIPT_COMMAND_RESPAWN_CREATURE | 29 | yes | `quest_keeshan_respawn` command row generic_scripts:21902@3000 |
+| 70 | SCRIPT_COMMAND_FAIL_QUEST | 22 | yes | `quest_pyrewood` command row generic_scripts:45207@1799 |
 | 33 | SCRIPT_COMMAND_ENTER_EVADE_MODE | 15 | yes | `eventai_jarad_salute` command row generic_scripts:44402@802 |
-| 83 | SCRIPT_COMMAND_QUEST_CREDIT | 11 | no | `quest_creature_credit` command row gossip_scripts:2881@361 |
+| 83 | SCRIPT_COMMAND_QUEST_CREDIT | 11 | yes | `quest_creature_credit` command row gossip_scripts:2881@361 |
 | 87 | SCRIPT_COMMAND_RESET_DOOR_OR_BUTTON | 9 | yes | `gossip_dwarf_reset` command row gossip_scripts:575@422 |
 
 ## Condition types: uncovered kinds
@@ -608,7 +608,7 @@ Ranked by weight. Examples show spawn IDs.
 
 | Rank | Kind | Name | Weight | Handled | Examples |
 | ---: | ---: | --- | ---: | --- | --- |
-| 1 | 3 | Cyclic spline patrol | 10 | no | 3343, 3344, 21707 |
+| 1 | 3 | Cyclic spline patrol | 10 | yes | 3343, 3344, 21707 |
 
 ### Creature movement: covered kinds
 

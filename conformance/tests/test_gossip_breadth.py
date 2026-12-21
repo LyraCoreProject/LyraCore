@@ -63,7 +63,7 @@ class GossipBreadthTests(unittest.TestCase):
 
         self.assertEqual(users, {2: {4}, 5: {3, (8 << 32) | 3}, 12: {5}, 255: {10 << 32}})
         self.assertEqual(covered, {})
-        self.assertEqual(handled, {5})
+        self.assertEqual(handled, {2, 5, 12})
         self.assertEqual(names[5], 'Trainer')
 
     def test_golden_options_match_patch_selected_creature_menu_and_reachable_submenu(self):

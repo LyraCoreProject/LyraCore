@@ -138,6 +138,8 @@ pub(super) fn handled_by_id(name: &str, spell: u32) -> bool {
         "spell_vanquished_tentacle_of_cthun" => spell == 26391,
         "spell_warlock_conflagrate" => matches!(spell, 17962 | 18930 | 18931 | 18932),
         "spell_warlock_create_healthstone" => matches!(spell, 5699 | 6201 | 6202 | 11729 | 11730),
+        // The 18280 damage trigger only runs through client build 1.10.2.
+        "spell_warlock_curse_of_agony_dummy" => spell == 18280,
         "spell_warlock_curse_of_idiocy" => spell == 1010,
         "spell_warlock_demonic_sacrifice" => spell == 18788,
         "spell_warlock_devour_magic" => matches!(spell, 19505 | 19731 | 19734 | 19736),
@@ -160,6 +162,8 @@ pub(super) fn handled_by_id(name: &str, spell: u32) -> bool {
 
 #[test]
 fn script_dispatch_requires_both_the_registered_name_and_spell() {
+    assert!(handled_by_id("spell_warlock_curse_of_agony_dummy", 18280));
+    assert!(!handled_by_id("spell_warlock_curse_of_agony_dummy", 980));
     assert!(handled_by_id("spell_warrior_bloodrage", 2687));
     assert!(handled_by_id("spell_clear_all_cooldowns", 29313));
     assert!(!handled_by_id("spell_warrior_bloodrage", 29313));
