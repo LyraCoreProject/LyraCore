@@ -605,20 +605,27 @@ pub(crate) fn creature_died(
         }
         return;
     }
-    let Some((bg, player)) = killer
-        .and_then(|k| super::participation(ctx, k))
-        .filter(|(bg, p)| {
-            p.entered && bg.instance_id == id && u32::from(bg.status) == status::IN_PROGRESS
-        })
-    else {
-        return;
-    };
-    let Some(binding) = ctx
+    let Some(mut binding) = ctx
         .db
         .game_battleground_object()
         .by_copy()
         .filter(guid)
         .find(|o| !o.is_gameobject && o.instance_id == id)
+    else {
+        return;
+    };
+    // npc_WarMasterAI::JustDied permanently retires this copy. Neither the
+    // normal respawn pass nor a tower defense may select it again.
+    if (22..=29).contains(&binding.event) && crate::creatures::alterac_command::warmaster(entry) {
+        binding.variant = event::NONE;
+        ctx.db.game_battleground_object().id().update(binding);
+        return;
+    }
+    let Some((bg, player)) = killer
+        .and_then(|k| super::participation(ctx, k))
+        .filter(|(bg, p)| {
+            p.entered && bg.instance_id == id && u32::from(bg.status) == status::IN_PROGRESS
+        })
     else {
         return;
     };
@@ -1154,6 +1161,7 @@ mod tests {
             .unwrap();
         assert_eq!(defense.sound(0, true), Some(8192));
         assert!(tower.allows_spawn(25, 1));
+        assert!(!tower.allows_spawn(25, event::NONE));
         assert!(tower.allows_spawn(33, 0));
         assert_eq!(
             tower.click(status::IN_PROGRESS, 1, Side::Horde, 20),
@@ -1161,6 +1169,7 @@ mod tests {
         );
         assert!(tower.expire(20 + CAPTURE));
         assert!(tower.allows_spawn(25, 3));
+        assert!(!tower.allows_spawn(25, event::NONE));
         assert!(tower.allows_spawn(33, 4));
         assert!(!tower.allows_spawn(25, 1));
     }
