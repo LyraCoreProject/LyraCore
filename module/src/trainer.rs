@@ -89,7 +89,7 @@ pub(crate) fn prerequisite_met(required_spell: u32, knows_required: bool) -> boo
 
 pub(crate) struct Assessment {
     learn_targets: Vec<u32>,
-    pub teaches_pet: bool,
+    effects: Vec<crate::SpellEffect>,
     pub required_level: u8,
     pub known: bool,
     pub skill_line: u32,
@@ -97,6 +97,12 @@ pub(crate) struct Assessment {
     pub previous_spell: u32,
     pub required_spell: u32,
     pub gates: OfferingGates,
+}
+
+impl Assessment {
+    pub(crate) fn teaches_pet(&self) -> bool {
+        self.effects.iter().any(teaches_the_pet)
+    }
 }
 
 pub(crate) struct Trainee {
@@ -151,7 +157,16 @@ impl Trainee {
         learner: &WorldEntity,
         offered: &TrainerSpell,
     ) -> Result<Assessment, TrainerRefusal> {
-        let (learn_targets, teaches_pet) = lesson(ctx, offered.spell_id);
+        let effects: Vec<_> = ctx
+            .db
+            .game_spell_effect()
+            .by_spell()
+            .filter(offered.spell_id)
+            .collect();
+        let learn_targets = lyracore_shared::trainer::learn_targets(
+            offered.spell_id,
+            effects.iter().map(shared_learn_effect),
+        );
         let learn_target = learn_targets[0];
         if !open_to_learner(ctx, learner, learn_target) {
             return Err(TrainerRefusal::ClosedToCharacter);
@@ -206,7 +221,7 @@ impl Trainee {
             .count();
         Ok(Assessment {
             learn_targets,
-            teaches_pet,
+            effects,
             // LoadTrainers has already substituted the wrapper level for a zero reqlevel.
             // GetTrainerSpellState falls back once more to the first taught spell.
             required_level: if offered.required_level == 0 {
@@ -329,23 +344,20 @@ fn shared_learn_effect(effect: &crate::SpellEffect) -> lyracore_shared::trainer:
     }
 }
 
-/// The first target determines eligibility. A purchase teaches every target.
-fn lesson(ctx: &ReducerContext, spell_id: u32) -> (Vec<u32>, bool) {
-    let mut teaches_pet = false;
-    let effects = ctx.db.game_spell_effect().by_spell();
-    let targets = lyracore_shared::trainer::learn_targets(
+fn learn_targets(ctx: &ReducerContext, spell_id: u32) -> Vec<u32> {
+    lyracore_shared::trainer::learn_targets(
         spell_id,
-        effects.filter(&spell_id).map(|effect| {
-            teaches_pet |= teaches_the_pet(&effect);
-            shared_learn_effect(&effect)
-        }),
-    );
-    (targets, teaches_pet)
+        ctx.db
+            .game_spell_effect()
+            .by_spell()
+            .filter(&spell_id)
+            .map(|effect| shared_learn_effect(&effect)),
+    )
 }
 
 #[cfg(feature = "debug_reducers")]
 pub(crate) fn resolve_learn_target(ctx: &ReducerContext, spell_id: u32) -> u32 {
-    lesson(ctx, spell_id).0[0]
+    learn_targets(ctx, spell_id)[0]
 }
 
 /// The 1.12 trainer offers with two learn effects: Judgement and Goblin Mortar.
@@ -355,7 +367,7 @@ const TWO_LEARN_OFFERS: [u32; 2] = [10321, 12768];
 pub(crate) fn repair_missed_learn_targets(ctx: &ReducerContext) -> u64 {
     let offers: Vec<Vec<u32>> = TWO_LEARN_OFFERS
         .into_iter()
-        .map(|wrapper| lesson(ctx, wrapper).0)
+        .map(|wrapper| learn_targets(ctx, wrapper))
         .filter(|targets| targets.len() > 1)
         .collect();
     if offers.is_empty() {
@@ -750,22 +762,52 @@ pub(crate) fn trainer_price_modifier(
     )
 }
 
-/// Keep the caster chosen by vmangos `HandleTrainerBuySpellOpcode`. The lesson is a
-/// visual only, so a listed offer cannot fail a second interaction check in the spell engine.
-fn show_lesson(ctx: &ReducerContext, trainer: u64, buyer: u64, spell: u32) {
+/// vmangos `HandleTrainerBuySpellOpcode` charges only after the learning spell prepares.
+fn cast_offer(
+    ctx: &ReducerContext,
+    trainer: &WorldEntity,
+    buyer: &WorldEntity,
+    spell: u32,
+    effects: Vec<crate::SpellEffect>,
+    check_sight: bool,
+) -> bool {
     const SELF_CAST_VISUAL: u32 = 222;
-    let caster = if ctx
-        .db
-        .game_spell()
-        .spell_id()
-        .find(spell)
+    if effects.iter().any(teaches_the_pet) {
+        return false;
+    }
+    let header = ctx.db.game_spell().spell_id().find(spell);
+    let caster = if header
+        .as_ref()
         .is_some_and(|h| h.visual_id == SELF_CAST_VISUAL)
     {
         buyer
     } else {
         trainer
     };
-    crate::native::spell::instant_cast(ctx, caster, spell, buyer);
+    // Curated direct grants teach the offered ability itself. Only a learning wrapper
+    // is cast here, so never check the taught ability's combat or reagent requirements.
+    if let Some(mut header) =
+        header.filter(|_| effects.iter().any(|e| learn_target_trigger(e).is_some()))
+    {
+        // The fallback grid can mistake the ceiling over a cellar for a wall.
+        if !check_sight {
+            header.attributes_ex_2 |= crate::spell::tables::SPELL_ATTR_EX2_IGNORE_LINE_OF_SIGHT;
+        }
+        let learning = crate::spell::LoadedSpell { header, effects };
+        if crate::spell::check_cast_start_gates(
+            ctx,
+            caster,
+            &learning,
+            buyer.guid,
+            crate::spell::CreatureSpellCasterAdmission::Living,
+        )
+        .is_err()
+        {
+            return false;
+        }
+    }
+    crate::native::spell::instant_cast(ctx, caster.guid, spell, buyer.guid);
+    true
 }
 
 #[cfg_attr(not(feature = "debug_reducers"), allow(dead_code))]
@@ -777,14 +819,14 @@ pub(crate) fn apply_trainer_buy(
 ) -> Result<(), TrainerRefusal> {
     match buy(ctx, caster_guid, trainer_guid, spell_id)? {
         Training::Learned => Ok(()),
-        Training::PetTarget => Err(TrainerRefusal::Unavailable),
+        Training::CastFailed => Err(TrainerRefusal::Unavailable),
     }
 }
 
-/// A pet lesson cannot teach the Character, but still commits the interrupts and dismount.
+/// A failed cast commits the interaction interrupts and dismount. Earlier refusals roll back.
 pub(crate) enum Training {
     Learned,
-    PetTarget,
+    CastFailed,
 }
 
 pub(crate) fn buy(
@@ -804,6 +846,21 @@ pub(crate) fn buy(
             "trainer does not serve the buyer",
         )
     })?;
+    let check_sight = crate::vmap::vmap_enabled(ctx, trainer.map_id);
+    if check_sight
+        && !crate::nav::unit_los(
+            ctx,
+            &trainer,
+            crate::world::position(ctx, &trainer).point(),
+            caster.guid,
+            crate::world::position(ctx, &caster).point(),
+        )
+    {
+        return Err(refused(
+            TrainerRefusal::Unavailable,
+            "buyer outside trainer's line of sight",
+        ));
+    }
     let offered = ctx
         .db
         .game_trainer_spell()
@@ -872,10 +929,16 @@ pub(crate) fn buy(
         .guid()
         .find(caster_guid)
         .ok_or_else(|| refused(TrainerRefusal::Unavailable, "buyer left world"))?;
-    if assessment.teaches_pet {
-        return Ok(Training::PetTarget);
+    if !cast_offer(
+        ctx,
+        &trainer,
+        &buyer,
+        spell_id,
+        assessment.effects,
+        check_sight,
+    ) {
+        return Ok(Training::CastFailed);
     }
-    show_lesson(ctx, trainer_guid, caster_guid, spell_id);
     let old_money = buyer.money;
     buyer.money = buyer.money.saturating_sub(cost);
     let buyer = buyer.update_unshown(ctx);

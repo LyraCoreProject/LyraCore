@@ -300,6 +300,44 @@ pub fn import_navigation_generation(
     );
 }
 
+/// Activate one encoded collision cell through the import reducers.
+pub fn import_vmap_cell(
+    shard: &Standalone,
+    id: u64,
+    map_id: u32,
+    (cell_x, cell_y): (u16, u16),
+    blob: &[u8],
+) {
+    let key = lyracore_shared::terrain::cell_key(map_id, cell_x, cell_y);
+    let mut digest = blake3::Hasher::new();
+    digest.update(b"lyracore-vmap-manifest-v1");
+    digest.update(&key.to_le_bytes());
+    digest.update(&0u32.to_le_bytes());
+    digest.update(&(blob.len() as u32).to_le_bytes());
+    digest.update(blob);
+    let vmap = id.to_string();
+    shard.assert_call(
+        "stage_vmap_generation",
+        &[
+            &vmap,
+            &map_id.to_string(),
+            "1",
+            &blob.len().to_string(),
+            &json!(digest.finalize().to_hex().to_string()).to_string(),
+            "\"fixture-client\"",
+            &json!(format!("fixture-cell-{id}")).to_string(),
+        ],
+    );
+    let hex = hex(blob);
+    let packed = format!("0,{map_id},{cell_x},{cell_y},{hex}");
+    shard.assert_call(
+        "append_vmap_generation_chunks",
+        &[&vmap, &json!(packed).to_string()],
+    );
+    shard.assert_call("verify_vmap_generation", &[&vmap]);
+    shard.assert_call("activate_vmap_generation", &[&vmap]);
+}
+
 /// Stages, fills and activates terrain generation `generation_id` of the cells' one map.
 pub fn import_terrain_generation(shard: &Standalone, generation_id: u64, cells: &[TerrainCellRow]) {
     let map_id = cells[0].map_id;

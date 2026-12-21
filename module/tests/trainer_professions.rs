@@ -401,7 +401,7 @@ fn a_pet_learn_wrapper_is_refused_without_charging_or_teaching_the_character() {
 
     assert!(listed_among(&mut wire, &npc, &[WRAPPER]).is_empty());
     refused_buy(&shard, &npc, WRAPPER, TrainerRefusal::Unavailable.as_tag());
-    assert_refused_pet_lesson(&shard, &mut wire, &npc, WRAPPER);
+    assert_failed_learning_cast(&shard, &mut wire, &npc, WRAPPER);
 
     assert_eq!(
         shard.query_rows("SELECT spell_id FROM game_player_spell WHERE character_guid = 1"),
@@ -953,7 +953,7 @@ fn the_publish_repair_teaches_a_holder_the_learn_target_its_purchase_missed() {
     assert!(knows(&shard, SECOND));
 }
 
-fn assert_refused_pet_lesson(
+fn assert_failed_learning_cast(
     shard: &Standalone,
     wire: &mut support::ReducerConnection,
     npc: &str,
@@ -969,7 +969,7 @@ fn assert_refused_pet_lesson(
             "native_world_receive",
             json!([CMSG_TRAINER_BUY_SPELL, request.clone()]),
         )
-        .expect("the pet lesson still dismounts the buyer");
+        .expect("the interaction commits even though the learning cast fails");
     request.extend(TRAIN_FAIL_UNAVAILABLE.to_le_bytes());
     assert!(result
         .packets()
@@ -982,10 +982,10 @@ fn assert_refused_pet_lesson(
 
 #[test]
 #[ignore = "requires the local SpacetimeDB 2.14.0 CLI and debug Module"]
-fn a_teaching_visual_cannot_refuse_an_eligible_buyer() {
+fn a_failed_learning_cast_dismounts_without_charging_or_teaching() {
     const OFFER: u32 = 5_092_101;
     const TAUGHT: u32 = 5_092_102;
-    let (shard, npc) = fixture("trainer-visual");
+    let (shard, npc) = fixture("trainer-cast-failed");
     taught_offer(&shard, OFFER, TAUGHT);
     shard.insert_row(
         "game_spell",
@@ -996,9 +996,92 @@ fn a_teaching_visual_cannot_refuse_an_eligible_buyer() {
         ],
     );
     let mut wire = open_world(&shard);
-    assert_eq!(listed_entry(&mut wire, &npc, OFFER).1, 0);
+    assert_failed_learning_cast(&shard, &mut wire, &npc, OFFER);
+    assert!(!knows(&shard, TAUGHT));
+    shard.assert_sql(&format!(
+        "UPDATE game_spell SET min_target_level = 1 WHERE spell_id = {OFFER}"
+    ));
     buy(&shard, &npc, OFFER);
     assert!(knows(&shard, TAUGHT));
+}
+
+#[test]
+#[ignore = "requires the local SpacetimeDB 2.14.0 CLI and debug Module"]
+fn a_dead_buyer_cannot_cast_a_self_taught_lesson() {
+    const OFFER: u32 = 5_092_105;
+    const TAUGHT: u32 = 5_092_106;
+    let (shard, npc) = fixture("trainer-dead");
+    taught_offer(&shard, OFFER, TAUGHT);
+    shard.insert_row(
+        "game_spell",
+        &[
+            ("spell_id", &OFFER),
+            ("name", &"Lesson"),
+            ("visual_id", &222),
+        ],
+    );
+    let mut wire = open_world(&shard);
+    // Allow ghosts to interact with this trainer so the self-cast reaches the caster check.
+    shard.assert_sql(&format!(
+        "UPDATE game_creature_template SET type_flags = 2 WHERE entry = {PROFESSION_TRAINER_ENTRY}"
+    ));
+    shard.assert_sql("UPDATE game_world_entity SET dead = true, health = 0 WHERE guid = 1");
+    assert_eq!(listed_entry(&mut wire, &npc, OFFER).1, 0);
+    refused_buy(
+        &shard,
+        &npc,
+        OFFER,
+        lyracore_shared::trainer::TrainerRefusal::Unavailable.as_tag(),
+    );
+    assert!(!knows(&shard, TAUGHT));
+}
+
+#[test]
+#[ignore = "requires the local SpacetimeDB 2.14.0 CLI and debug Module"]
+fn a_collision_wall_blocks_training_before_dismount_or_payment() {
+    use lyracore_shared::terrain::cell_index;
+    use lyracore_shared::vmap::{encode, TriClass, VmapTri};
+    const OFFER: u32 = 5_092_107;
+    let (shard, npc) = fixture("trainer-collision");
+    offer(&shard, OFFER, OFFER, 0, 75);
+    let mut wire = open_world(&shard);
+    let player =
+        &shard.query_rows("SELECT map_id, x, y, z FROM game_world_entity WHERE guid = 1")[0];
+    let [x, y, z] = ["x", "y", "z"].map(|axis| support::number::<f32>(player, axis));
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET x = {}, y = {y} WHERE guid = {npc}",
+        x + 4.0
+    ));
+    let wall = x + 2.0;
+    let cell = (cell_index(wall).unwrap(), cell_index(y).unwrap());
+    // A ray between feet passes under this wall. The trainer's sight ray hits it.
+    let blob = encode(&[VmapTri {
+        verts: [
+            [wall, y - 5.0, z + 0.25],
+            [wall, y + 5.0, z + 0.25],
+            [wall, y, z + 10.0],
+        ],
+        class: TriClass::Wmo {
+            group_id: 1,
+            mogp_flags: 0,
+        },
+    }]);
+    support::import_vmap_cell(&shard, 901, support::number(player, "map_id"), cell, &blob);
+    shard.assert_call("approve_initial_vmap_import", &["[901]"]);
+    assert_eq!(listed_entry(&mut wire, &npc, OFFER).1, 0);
+    shard.assert_call("debug_force_cast", &["1", &FIXTURE_MOUNT_SPELL.to_string()]);
+    assert_eq!(mount_auras(&shard), 2);
+    refused_purchase(&shard, &mut wire, &npc, OFFER, TRAIN_FAIL_UNAVAILABLE);
+    assert_eq!(mount_auras(&shard), 2);
+    assert!(!knows(&shard, OFFER));
+
+    // Keep the distance and the active models, but put the trainer on the clear side.
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET x = {} WHERE guid = {npc}",
+        x - 4.0
+    ));
+    buy(&shard, &npc, OFFER);
+    assert!(knows(&shard, OFFER));
 }
 
 #[test]
@@ -1029,6 +1112,8 @@ fn a_trainer_in_interaction_range_teaches_through_a_blocked_sight_grid() {
         "UPDATE game_world_entity SET x = {x}, y = {y} WHERE guid = {npc}"
     ));
     shard.assert_call("debug_raise_wall", &["1", "2.0"]);
+    // Global rays still fall back to the blocked grid on a map without collision models.
+    shard.assert_sql("UPDATE game_config SET vmap_enabled = true WHERE id = 0");
     let (_, state, cost, ..) = listed_entry(&mut wire, &npc, OFFER);
     assert_eq!((state, cost), (0, 10));
     let before = money(&shard);
