@@ -548,46 +548,55 @@ pub(crate) fn run(
         }
     }
     if !apply {
+        print_instance_summary(&plans);
         println!("-- DRY RUN: would stage, append, verify, and activate each map generation, then delete each map's discarded generations");
         for plan in &plans {
-            if plan.shard_rows > 0 {
-                print_generations_to_delete(shard, plan)?;
-            }
+            print_generations_to_delete(shard, plan)?;
         }
         return Ok(());
     }
     for plan in &plans {
-        if plan.ownership == VmapOwnership::InstancePool {
-            let route = plan
-                .route_evidence
-                .as_ref()
-                .context("Instance Vmap Slice has no route readiness evidence")?;
-            if !route.geometry_ready() {
-                bail!(
-                    "instance route {} has static geometry findings and is not ready for staging: {}",
-                    route.name,
-                    route.violations.join(" | ")
-                );
-            }
-        }
+        plan.require_route_support()?;
+    }
+    for plan in &plans {
         if plan.ownership != VmapOwnership::Spatial {
             preflight_instance_ownership(shard, plan.map_id)?;
         }
         if plan.ownership == VmapOwnership::WholeInstance && plan.world_tris == 0 {
-            shard.stamp_family(
-                &lyracore_shared::vmap::empty_vmap_family(plan.map_id),
-                &plan.selection_identity,
-                "no collidable static models in WDT or ADTs",
-                0,
-            )?;
+            shard.call_reducer_args("mark_empty_vmap", &[json!(plan.map_id)])?;
+            remove_discarded_generations(shard, plan.map_id)?;
             continue;
         }
         remove_discarded_generations(shard, plan.map_id)?;
         apply_plan(shard, plan)?;
         remove_discarded_generations(shard, plan.map_id)?;
     }
+    print_instance_summary(&plans);
     println!("vmap: applied.");
     Ok(())
+}
+
+fn print_instance_summary(plans: &[VmapPlan]) {
+    if !plans
+        .iter()
+        .any(|plan| plan.ownership == VmapOwnership::WholeInstance)
+    {
+        return;
+    }
+    let mut maps = 0;
+    let mut triangles = 0;
+    let mut doodads = 0;
+    let mut empty = 0;
+    for plan in plans
+        .iter()
+        .filter(|p| p.ownership == VmapOwnership::WholeInstance)
+    {
+        maps += usize::from(plan.world_tris != 0);
+        triangles += plan.world_tris;
+        doodads += plan.skips.embedded_doodads;
+        empty += plan.skips.empty_meshes;
+    }
+    println!("vmap: whole-map collision maps={maps} triangles={triangles} embedded_doodads_skipped={doodads} empty_placements_skipped={empty}");
 }
 
 struct VmapPlan {
@@ -603,7 +612,29 @@ struct VmapPlan {
     generation_id: u64,
     world_tris: usize,
     wmo_tris: usize,
+    skips: crate::nav::InstanceSkips,
     route_evidence: Option<InstanceRouteEvidence>,
+}
+
+impl VmapPlan {
+    fn require_route_support(&self) -> Result<()> {
+        let Some(route) = &self.route_evidence else {
+            if self.ownership == VmapOwnership::InstancePool
+                || lyracore_shared::vmap::INSTANCE_SLICE_MAPS.contains(&self.map_id)
+            {
+                bail!("map {} has no instance route evidence", self.map_id);
+            }
+            return Ok(());
+        };
+        anyhow::ensure!(
+            route.geometry_ready(),
+            "map {} instance route {} is not ready for staging: {}",
+            self.map_id,
+            route.name,
+            route.violations.join(" | ")
+        );
+        Ok(())
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -839,12 +870,12 @@ fn finish_plan(
         generation_id,
         world_tris,
         wmo_tris,
+        skips: Default::default(),
         route_evidence: None,
     })
 }
 
-// Build 5875 MODF rotations are local X, Y, Z rotations by roll, pitch and yaw.
-// The world axes reverse both horizontal coordinates after rotation.
+// MODF rotation fields are pitch, yaw, roll.
 const INSTANCE_CONVENTION: crate::nav::Convention = crate::nav::Convention {
     shuffle: false,
     sign: 1.0,
@@ -881,34 +912,28 @@ fn global_building(names: &[&[u8]], record: &[u8]) -> Result<Placement> {
 struct InstancePlacements {
     models: Vec<Placement>,
     seen: HashMap<(bool, u32), usize>,
-    invalid: usize,
     destroyable: usize,
-    missing_tiles: usize,
 }
 
 impl InstancePlacements {
-    fn add(&mut self, placement: Result<Placement>, path: &str) {
-        let result = placement.and_then(|mut p| {
-            if p.wmo.is_some_and(|w| w.flags & 1 != 0) {
-                self.destroyable += 1;
-                return Ok(());
-            }
-            if p.is_wmo && p.position[0] == 0.0 && p.position[2] == 0.0 {
-                // A zero horizontal MODF origin means the centre of the map.
-                p.position[0] = lyracore_shared::spatial::MAP_COORD_MAX;
-                p.position[2] = p.position[0];
-            }
-            anyhow::ensure!(
-                p.position.iter().chain(&p.rotation).all(|v| v.is_finite()) && p.scale > 0.0,
-                "invalid transform for {}",
-                p.name
-            );
-            crate::nav::retain_placement(&mut self.models, &mut self.seen, p, path)
-        });
-        if let Err(error) = result {
-            self.invalid += 1;
-            eprintln!("vmap: skipping placement in {path}: {error:#}");
+    fn add(&mut self, mut p: Placement, path: &str) -> Result<()> {
+        if p.wmo.is_some_and(|w| w.flags & 1 != 0) {
+            self.destroyable += 1;
+            return Ok(());
         }
+        if p.is_wmo && p.position[0] == 0.0 && p.position[2] == 0.0 {
+            // A zero horizontal MODF origin means the centre of the map.
+            p.position[0] = lyracore_shared::spatial::MAP_COORD_MAX;
+            p.position[2] = p.position[0];
+        }
+        anyhow::ensure!(
+            p.position.iter().chain(&p.rotation).all(|v| v.is_finite())
+                && p.scale > 0.0
+                && p.scale.is_finite(),
+            "invalid transform for {} in {path}",
+            p.name
+        );
+        crate::nav::retain_placement(&mut self.models, &mut self.seen, p, path)
     }
 
     fn read(chain: &mut PatchChain, name: &str, bytes: &[u8]) -> Result<Self> {
@@ -919,7 +944,7 @@ impl InstancePlacements {
         );
         let mut placements = Self::default();
         for record in wdt.buildings {
-            placements.add(global_building(&wdt.names, record), name);
+            placements.add(global_building(&wdt.names, record)?, name)?;
         }
         let globals = placements.models.len();
         let mut tiles = 0;
@@ -932,28 +957,20 @@ impl InstancePlacements {
                 index % 64,
                 index / 64
             );
-            let tile = chain
+            let bytes = chain
                 .read_file(&path)
-                .context("reading ADT")
-                .and_then(|bytes| {
-                    let wow_adt::ParsedAdt::Root(root) =
-                        wow_adt::parse_adt(&mut Cursor::new(bytes))?
-                    else {
-                        bail!("expected a root ADT");
-                    };
-                    Ok(root)
-                });
-            match tile {
-                Ok(root) => {
-                    tiles += 1;
-                    for p in crate::nav::adt_placements(&root) {
-                        placements.add(p, &path);
-                    }
-                }
-                Err(error) => {
-                    placements.missing_tiles += 1;
-                    eprintln!("vmap: skipping tile {path}: {error:#}");
-                }
+                .with_context(|| format!("reading {path}"))?;
+            let wow_adt::ParsedAdt::Root(root) = wow_adt::parse_adt(&mut Cursor::new(bytes))
+                .with_context(|| format!("parsing {path}"))?
+            else {
+                bail!("expected a root ADT in {path}");
+            };
+            tiles += 1;
+            for p in crate::nav::adt_placements(&root) {
+                placements.add(
+                    p.with_context(|| format!("reading placement in {path}"))?,
+                    &path,
+                )?;
             }
         }
         println!(
@@ -973,28 +990,26 @@ fn whole_instance_plan(
 ) -> Result<VmapPlan> {
     let spool = VmapSpool::new(map_id)?;
     let mut skipped = crate::nav::InstanceSkips::default();
-    let (mut failed, mut empty, mut outside) = (0, 0, 0);
+    let mut outside = 0;
     let (mut total, mut buildings, mut solid) = (0, 0, 0);
     for p in &placements.models {
-        let mesh = match load(p, &mut skipped) {
-            Ok(mesh) if mesh.len() == 0 => {
-                empty += 1;
-                continue;
-            }
-            Ok(mesh) => mesh,
-            Err(error) => {
-                failed += 1;
-                eprintln!("vmap: map {map_id} skipping {}: {error:#}", p.name);
-                continue;
-            }
-        };
+        let mesh =
+            load(p, &mut skipped).with_context(|| format!("map {map_id} loading {}", p.name))?;
+        if mesh.len() == 0 {
+            skipped.empty_meshes += 1;
+            continue;
+        }
         let mut result = Ok(());
         for_each_placement_tri(areas, p, &mesh, INSTANCE_CONVENTION, |tri| {
             if result.is_err() {
                 return;
             }
             let mut cells = tri_cells(&tri).peekable();
-            if cells.peek().is_none() || !tri.verts.iter().flatten().all(|v| v.is_finite()) {
+            if !tri.verts.iter().flatten().all(|v| v.is_finite()) {
+                result = Err(anyhow::anyhow!("non-finite triangle"));
+                return;
+            }
+            if cells.peek().is_none() {
                 outside += 1;
                 return;
             }
@@ -1003,15 +1018,15 @@ fn whole_instance_plan(
             buildings += usize::from(p.is_wmo);
             solid += usize::from(!matches!(tri.class, TriClass::Liquid { .. }));
         });
-        result.with_context(|| format!("spooling {}", p.name))?;
+        result.with_context(|| format!("map {map_id} spooling {}", p.name))?;
     }
-    println!("vmap: map {map_id} skipped tiles={} invalid_placements={} destroyable={} embedded_doodads={} invalid_sets={} groups_or_liquids={} failed_meshes={failed} empty_meshes={empty} invalid_triangles={outside}",
-        placements.missing_tiles, placements.invalid, placements.destroyable, skipped.embedded_doodads, skipped.invalid_sets, skipped.groups);
-    if solid < lyracore_shared::vmap::MIN_INSTANCE_TRIANGLES {
-        anyhow::ensure!(total == 0 && failed + placements.invalid + placements.missing_tiles + skipped.groups + outside == 0,
-            "map {map_id} has insufficient static geometry ({solid} solid triangles), check skipped pieces");
-    }
-    finish_plan(
+    println!("vmap: map {map_id} skipped destroyable={} embedded_doodads={} invalid_sets={} excluded_groups={} empty_meshes={} outside_grid={outside}",
+        placements.destroyable, skipped.embedded_doodads, skipped.invalid_sets, skipped.excluded_groups, skipped.empty_meshes);
+    anyhow::ensure!(
+        solid >= lyracore_shared::vmap::MIN_INSTANCE_TRIANGLES || (total == 0 && outside == 0),
+        "map {map_id} has insufficient static geometry ({solid} solid triangles)"
+    );
+    let mut plan = finish_plan(
         map_id,
         source,
         lyracore_shared::vmap::whole_instance_selection(map_id),
@@ -1019,7 +1034,12 @@ fn whole_instance_plan(
         total,
         buildings,
         VmapOwnership::WholeInstance,
-    )
+    )?;
+    plan.skips = skipped;
+    if let Some(route) = crate::world_import_scope::InstanceVmapSlice::route_for_map(map_id)? {
+        plan.route_evidence = Some(packed_route_evidence(&plan, &route)?);
+    }
+    Ok(plan)
 }
 
 fn whole_instance_maps(
@@ -1162,7 +1182,6 @@ fn build_instance_plan(
         bail!("{}", placement_findings.join(" | "));
     }
     let spool = VmapSpool::new(slice.map_id)?;
-    let mut route_tris = HashMap::<(u16, u16), Vec<VmapTri>>::new();
     let mut spool_error = None;
     let mut selected_tri_refs = 0usize;
     let mut world_tris = 0usize;
@@ -1190,7 +1209,6 @@ fn build_instance_plan(
                         spool_error = Some(error);
                         return;
                     }
-                    route_tris.entry((cell_x, cell_y)).or_default().push(tri);
                 }
             }
         });
@@ -1198,12 +1216,6 @@ fn build_instance_plan(
     if let Some(error) = spool_error {
         return Err(error).context("spooling bounded instance geometry");
     }
-    let evidence = instance_route_evidence(
-        slice,
-        selected_cells.into_iter().collect(),
-        selected_tri_refs,
-        &route_tris,
-    );
     let mut plan = finish_plan(
         slice.map_id,
         source_identity,
@@ -1213,8 +1225,36 @@ fn build_instance_plan(
         wmo_tris,
         VmapOwnership::InstancePool,
     )?;
-    plan.route_evidence = Some(evidence);
+    plan.route_evidence = Some(packed_route_evidence(&plan, slice)?);
     Ok(plan)
+}
+
+fn packed_route_evidence(
+    plan: &VmapPlan,
+    slice: &crate::world_import_scope::InstanceVmapSlice,
+) -> Result<InstanceRouteEvidence> {
+    let (x0, x1, y0, y1) = slice.cell_range()?;
+    let mut selected = Vec::new();
+    let mut route_tris = HashMap::<(u16, u16), Vec<VmapTri>>::new();
+    let mut count = 0;
+    for x in x0..=x1 {
+        for y in y0..=y1 {
+            let key = cell_key(plan.map_id, x, y);
+            selected.push(key);
+            if plan.keys.binary_search(&key).is_err() {
+                continue;
+            }
+            plan.spool.for_each_shard(key, |blob| {
+                let tris = lyracore_shared::vmap::decode(&blob).map_err(|error| {
+                    anyhow::anyhow!("invalid packed route cell {key}: {error:?}")
+                })?;
+                count += tris.len();
+                route_tris.entry((x, y)).or_default().extend(tris);
+                Ok(())
+            })?;
+        }
+    }
+    Ok(instance_route_evidence(slice, selected, count, &route_tris))
 }
 
 fn instance_route_evidence(
@@ -1691,7 +1731,9 @@ fn print_generations_to_delete(shard: &Shard, plan: &VmapPlan) -> Result<()> {
         println!("-- DRY RUN: would delete discarded vmap generation {generation_id} of map {map_id} ({expected_bytes} chunk bytes)");
     }
     for (generation_id, expected_bytes) in generations_in_state(shard, map_id, ACTIVE)? {
-        if generation_id != plan.generation_id {
+        if plan.ownership == VmapOwnership::WholeInstance && plan.world_tris == 0 {
+            println!("-- DRY RUN: would retire vmap generation {generation_id} of map {map_id} ({expected_bytes} chunk bytes) because the map has no static geometry");
+        } else if generation_id != plan.generation_id {
             println!(
                 "-- DRY RUN: would delete active vmap generation {generation_id} of map {map_id} ({expected_bytes} chunk bytes) after generation {} is activated",
                 plan.generation_id
@@ -2093,10 +2135,46 @@ mod tests {
                 .collect::<BTreeSet<_>>()
         );
         assert!(plans.iter().all(|plan| plan.shard_rows > 0));
-        assert!(plans
-            .iter()
-            .any(|plan| plan.map_id == 36 && plan.keys.len() > 9));
+        print_instance_summary(&plans);
+        let deadmines = plans.iter().find(|plan| plan.map_id == 36).unwrap();
+        assert!(deadmines.keys.len() > 9);
+        let route = deadmines.route_evidence.as_ref().unwrap();
+        assert!(route.geometry_ready(), "{:?}", route.violations);
+        let entry = &route.samples[0];
+        assert_eq!(entry.position, [-14.5732, -385.475, 62.4561]);
+        // az_deadmines_b_035.wmo, cave2_01, triangle 4673.
+        let z = entry.support_floor.expect("Deadmines entrance floor");
+        assert!((z - 62.456).abs() < 0.001, "unexpected floor {z}");
         Ok(())
+    }
+
+    #[test]
+    #[ignore = "requires the Operator's LYRACORE_CLIENT_DATA"]
+    fn stock_continent_collision_counts() -> Result<()> {
+        use crate::world_import_scope::{WorldImportProfile, WorldImportScope};
+        let data =
+            PathBuf::from(std::env::var_os("LYRACORE_CLIENT_DATA").context("missing client data")?);
+        let mut chain = crate::collision::open_geometry_chain(&data)?;
+        let scope = WorldImportScope::canonical(WorldImportProfile::parse("full-world")?)?;
+        for slice in &scope.bounded_slices {
+            let plan = build_plan(&mut chain, slice.map_id, &[slice], "stock", true)?;
+            println!(
+                "continent {} triangles={} packed_rows={}",
+                plan.map_id, plan.world_tris, plan.shard_rows
+            );
+            assert!(plan.world_tris > 0);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn missing_tile_fails_even_with_a_global_building() {
+        let mut bytes = wdt_fixture(&hall());
+        bytes[8 + 8 * (3 * 64 + 2)] = 1;
+        let error = InstancePlacements::read(&mut PatchChain::new(), "Hall", &bytes)
+            .err()
+            .expect("missing ADT");
+        assert!(format!("{error:#}").contains("Hall_2_3.adt"));
     }
 
     fn wdt_fixture(records: &[u8]) -> Vec<u8> {
@@ -2171,18 +2249,65 @@ mod tests {
     }
 
     #[test]
-    fn building_only_map_packs_a_whole_plan_despite_unusable_neighbors() {
+    fn invalid_global_placement_rejects_the_map_even_with_a_good_building() {
         let mut bad = hall();
         bad[0] = 5;
+        let bytes = wdt_fixture(&[hall(), bad].concat());
+        assert!(InstancePlacements::read(&mut PatchChain::new(), "Hall", &bytes).is_err());
+    }
+
+    #[test]
+    fn whole_deadmines_requires_a_supported_route_before_staging_or_retirement() {
+        let mut plan = whole_instance_plan(
+            36,
+            "test",
+            &HashMap::new(),
+            InstancePlacements::default(),
+            |_, _| unreachable!(),
+        )
+        .unwrap();
+        let error = plan.require_route_support().unwrap_err().to_string();
+        assert!(error.contains("entry floor"), "{error}");
+        plan.route_evidence = None;
+        assert!(plan.require_route_support().is_err());
+    }
+
+    #[test]
+    fn failed_mesh_rejects_a_map_with_enough_other_triangles() {
+        let mut other = hall();
+        other[4] = 43;
+        let bytes = wdt_fixture(&[hall(), other].concat());
+        let placements = InstancePlacements::read(&mut PatchChain::new(), "Hall", &bytes).unwrap();
+        let error = whole_instance_plan(409, "test", &HashMap::new(), placements, |p, _| {
+            if p.unique_id == 43 {
+                bail!("reading WMO group Hall_035.wmo");
+            }
+            Ok(Mesh::M2(vec![
+                [
+                    [1.0, 1.0, 0.0],
+                    [1.0, 2.0, 0.0],
+                    [2.0, 1.0, 0.0]
+                ];
+                500
+            ]))
+        })
+        .err()
+        .expect("failed group");
+        let reason = format!("{error:#}");
+        assert!(
+            reason.contains("map 409") && reason.contains("Hall_035.wmo"),
+            "{reason}"
+        );
+    }
+
+    #[test]
+    fn building_only_map_packs_a_whole_plan_and_skips_destroyable_neighbors() {
         let mut destroyable = hall();
         destroyable[56] = 1;
-        let mut records = [bad, destroyable, hall()].concat();
-        records.push(1);
-        let bytes = wdt_fixture(&records);
+        let bytes = wdt_fixture(&[destroyable, hall()].concat());
         let without_main = &bytes[8 + 64 * 64 * 8..];
         let placements =
             InstancePlacements::read(&mut PatchChain::new(), "Hall", without_main).unwrap();
-        assert_eq!(placements.invalid, 2);
         assert_eq!(placements.destroyable, 1);
         let plan = whole_instance_plan(409, "test", &HashMap::new(), placements, |_, _| {
             Ok(Mesh::Wmo(
@@ -2411,6 +2536,7 @@ mod tests {
             generation_id: 456,
             world_tris: 0,
             wmo_tris: 0,
+            skips: Default::default(),
             route_evidence: None,
         };
         let columns = [
