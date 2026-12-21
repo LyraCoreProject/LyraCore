@@ -32,10 +32,7 @@ fn open_terrain_chain(data_dir: &Path) -> Result<PatchChain> {
         ("patch-2.MPQ", 200),
     ] {
         let path = data_dir.join(name);
-        if path.exists() {
-            chain
-                .add_archive(&path, prio)
-                .with_context(|| format!("opening {}", path.display()))?;
+        if crate::collision::add_client_archive(&mut chain, &path, prio)? {
             found_base |= name == "terrain.MPQ";
         }
     }
