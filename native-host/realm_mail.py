@@ -55,7 +55,8 @@ def check(host, worlds, character, received):
     assert text(first, original) == struct.pack('<I', original) + b'\0'
     request(second, 0x245, original, 1)
     assert money(west, recipient) == 5100
-    request(second, 0x245, original, 1, 6)
+    request(second, 0x245, original, 1)
+    assert money(west, recipient) == 5100
     request(second, 0x24a, original, 5)
     copy, old_text = host.rows(f'SELECT guid, item_text_id FROM game_item_instance WHERE owner_guid = {recipient} AND entry = 8383', west)[0]
     assert text(second, old_text, copy) == struct.pack('<I', old_text) + b'private across Shards\0'
