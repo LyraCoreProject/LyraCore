@@ -74,6 +74,41 @@ impl StartForAll {
         dx * dx + dy * dy < (self.radius as f32 + (center.radius + size)).powi(2)
     }
 
+    pub(super) fn is_zone(self) -> bool {
+        matches!(self.kind, ScriptObjectKind::Zone(_))
+    }
+
+    pub(super) fn queue_zone(
+        self,
+        ctx: &ReducerContext,
+        scope: (u32, u64),
+        target: u64,
+        catalogue_version: u64,
+    ) -> Result<(), String> {
+        let ScriptObjectKind::Zone(ScriptZone { id, with_pets }) = self.kind else {
+            return Err("zone script requires a zone".into());
+        };
+        let mut sources = Vec::new();
+        for player in ctx.db.game_world_entity().by_entry().filter(0u32) {
+            if !player.is_player()
+                || (player.map_id, player.instance_id) != scope
+                || player.zone_id != id
+                || crate::transfer::is_in_transit(ctx, player.guid)
+            {
+                continue;
+            }
+            sources.push(player.guid);
+            if with_pets {
+                if let Some(pet) = crate::creatures::pet::pet_of(ctx, player.guid)
+                    .filter(|pet| (pet.map_id, pet.instance_id) == scope)
+                {
+                    sources.push(pet.guid);
+                }
+            }
+        }
+        self.queue_sources(ctx, scope, sources, target, catalogue_version)
+    }
+
     pub(in crate::creatures::eventai) fn queue(
         self,
         ctx: &ReducerContext,
@@ -83,29 +118,20 @@ impl StartForAll {
         target: u64,
         catalogue_version: u64,
     ) -> Result<(), String> {
-        let mut sources = Vec::new();
-        let mut area = Vec::new();
+        if self.is_zone() {
+            return self.queue_zone(ctx, scope, target, catalogue_version);
+        }
         if self.kind == ScriptObjectKind::Group {
-            sources = group_sources(ctx, actor, scope)?;
-        } else if let ScriptObjectKind::Zone(ScriptZone { id, with_pets }) = self.kind {
-            for player in ctx.db.game_world_entity().by_entry().filter(0u32) {
-                if !player.is_player()
-                    || (player.map_id, player.instance_id) != scope
-                    || player.zone_id != id
-                    || crate::transfer::is_in_transit(ctx, player.guid)
-                {
-                    continue;
-                }
-                sources.push(player.guid);
-                if with_pets {
-                    if let Some(pet) = crate::creatures::pet::pet_of(ctx, player.guid)
-                        .filter(|pet| (pet.map_id, pet.instance_id) == scope)
-                    {
-                        sources.push(pet.guid);
-                    }
-                }
-            }
-        } else if self.kind == ScriptObjectKind::GameObjects {
+            return self.queue_sources(
+                ctx,
+                scope,
+                group_sources(ctx, actor, scope)?,
+                target,
+                catalogue_version,
+            );
+        }
+        let mut area = Vec::new();
+        if self.kind == ScriptObjectKind::GameObjects {
             visit_objects(ctx, scope, &center, self.radius as f32, |object| {
                 if self.matches(ScriptObjectKind::GameObjects, object.template_entry)
                     && self.contains(&center, object.x, object.y, OBJECT_RADIUS)
@@ -152,7 +178,18 @@ impl StartForAll {
             self.radius as f32 + center.radius,
             area,
         );
-        for source in sources.into_iter().chain(nearby) {
+        self.queue_sources(ctx, scope, nearby, target, catalogue_version)
+    }
+
+    fn queue_sources(
+        self,
+        ctx: &ReducerContext,
+        scope: (u32, u64),
+        sources: impl IntoIterator<Item = u64>,
+        target: u64,
+        catalogue_version: u64,
+    ) -> Result<(), String> {
+        for source in sources {
             queue_script(
                 ctx,
                 self.relay_id,
@@ -208,14 +245,9 @@ fn group_sources(ctx: &ReducerContext, actor: u64, scope: (u32, u64)) -> Result<
             .into_iter()
             .map(|row| row.source_guid);
         for peer in group_peers(source, leader, members) {
-            // ScriptCommand_StartScriptOnGroup has no alive check. A corpse still
-            // in this instance can run a child, including a respawn command.
+            // Group scripts include dead members even after corpse removal.
             let guid = super::local_creature(ctx, scope, peer);
-            if units
-                .guid()
-                .find(guid)
-                .is_some_and(|member| group_member(&member, scope))
-            {
+            if super::script_unit(ctx, guid).is_some_and(|member| group_member(&member, scope)) {
                 sources.push(guid);
             }
         }
