@@ -2,9 +2,11 @@ use lyracore_protocol::{codec::*, messages::vanilla::opcodes::ClientOpcodeMessag
 
 // Obsolete controls are discarded before readers inspect untrusted sizes, compressed data or enums.
 pub(super) fn is_obsolete(opcode: u32) -> bool {
+    const MOVE_TELEPORT: u32 = MSG_MOVE_TELEPORT_OPCODE as u32;
     matches!(
         opcode,
         CMSG_WORLD_TELEPORT_OPCODE
+            | CMSG_WHOIS_OPCODE
             | CMSG_DBLOOKUP_OPCODE
             | CMSG_QUERY_OBJECT_POSITION_OPCODE
             | CMSG_QUERY_OBJECT_ROTATION_OPCODE
@@ -31,6 +33,7 @@ pub(super) fn is_obsolete(opcode: u32) -> bool {
             | CMSG_TRIGGER_CINEMATIC_CHEAT_OPCODE
             | CMSG_OPENING_CINEMATIC_OPCODE
             | CMSG_GAMEOBJ_CHAIR_USE_OBSOLETE_OPCODE
+            | MOVE_TELEPORT
             | MSG_MOVE_TELEPORT_CHEAT_OPCODE
             | MSG_MOVE_SET_RUN_SPEED_REQUEST_OPCODE
             | MSG_MOVE_SET_RUN_BACK_SPEED_REQUEST_OPCODE
@@ -46,6 +49,8 @@ pub(super) fn is_obsolete(opcode: u32) -> bool {
             | MSG_MOVE_WATER_WALK_REQUEST_OPCODE
             | MSG_MOVE_TOGGLE_COLLISION_CHEAT_OPCODE
             | CMSG_MOVE_SET_RAW_POSITION_OPCODE
+            | CMSG_MOVE_START_SWIM_CHEAT_OPCODE
+            | CMSG_MOVE_STOP_SWIM_CHEAT_OPCODE
             | CMSG_SHEATHE_OBSOLETE_OPCODE
             | CMSG_PLAYER_MACRO_OBSOLETE_OPCODE
             | CMSG_GM_REQUEST_PLAYER_INFO_OPCODE
@@ -79,6 +84,10 @@ pub(super) fn is_obsolete(opcode: u32) -> bool {
             | CMSG_GM_SET_SECURITY_GROUP_OPCODE
             | CMSG_GM_NUKE_OPCODE
             | CMSG_RWHOIS_OPCODE
+            | CMSG_SETDEATHBINDPOINT_OPCODE
+            | CMSG_GHOST_OPCODE
+            | CMSG_UNLEARN_TALENTS_OPCODE
+            | CMSG_MEETINGSTONE_CHEAT_OPCODE
             | CMSG_GM_NUKE_ACCOUNT_OPCODE
             | CMSG_GM_INVIS_OPCODE
             | MSG_GM_BIND_OTHER_OPCODE
@@ -179,6 +188,15 @@ mod tests {
     fn obsolete_operator_commands_are_discarded() {
         for opcode in [0x0227, 0x02B2, 0x02B5] {
             assert!(is_obsolete(opcode));
+        }
+    }
+
+    #[test]
+    fn unhandled_staff_controls_are_discarded_before_decoding() {
+        for opcode in [
+            0x00c5, 0x0154, 0x01e5, 0x0213, 0x0294, 0x02d8, 0x02d9, 0x0064,
+        ] {
+            assert!(is_obsolete(opcode), "opcode {opcode:#06x}");
         }
     }
 
