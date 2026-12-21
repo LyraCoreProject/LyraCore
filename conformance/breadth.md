@@ -57,7 +57,7 @@ and vmangos C++ at `d9173eca3ea08dd985c52dabbcc826898d1d0b77`. Do not edit it by
 | Creature AI event types | 13 / 34 | 95.1% (5880 / 6179) | 7 | 0 | yes |
 | Database script command kinds | 42 / 87 | 95.0% (14861 / 15638) | 48 | 0 | yes |
 | Condition types | 35 / 58 | 95.0% (1788 / 1882) | 0 | 0 | yes |
-| Creature movement | 3 / 4 | 99.9% (45372 / 45382) | 1 | 0 | yes |
+| Creature movement | 3 / 4 | 99.9% (45372 / 45382) | 0 | 0 | yes |
 | World event mechanisms | 14 / 19 | 84.5% (164 / 194) | 2 | 0 | no |
 | Loot sources | 4 / 8 | 96.8% (248056 / 256242) | 0 | 0 | yes |
 | Loot generation rules | 6 / 7 | 99.4% (329434 / 331279) | 0 | 0 | yes |
@@ -608,7 +608,7 @@ Ranked by weight. Examples show spawn IDs.
 
 | Rank | Kind | Name | Weight | Handled | Examples |
 | ---: | ---: | --- | ---: | --- | --- |
-| 1 | 3 | Cyclic spline patrol | 10 | no | 3343, 3344, 21707 |
+| 1 | 3 | Cyclic spline patrol | 10 | yes | 3343, 3344, 21707 |
 
 ### Creature movement: covered kinds
 
