@@ -1740,7 +1740,7 @@ fn land_main_hand(
         Some(strike) => dealt > 0 && strike.weapon_procs(),
         None => affects_victim(hit_info, dealt, blocked),
     };
-    if let Some(strike) = strike {
+    if let Some(strike) = strike.filter(|_| !hit_info.refuses_spell()) {
         let school_mask = strike
             .header
             .map_or(1, |spell| u32::from(spell.school_mask));

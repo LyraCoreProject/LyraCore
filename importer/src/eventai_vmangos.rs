@@ -1398,11 +1398,7 @@ impl Source {
         templates: &HashSet<u64>,
         scripts: &delayed::Scripts,
     ) -> std::result::Result<(String, Compiled), String> {
-        if event.flags & !31 != 0
-            || event.chance == 0
-            || event.chance > 100
-            || event.inverse_phases == u32::MAX
-        {
+        if event.flags & !31 != 0 || event.chance == 0 || event.inverse_phases == u32::MAX {
             return Err("event-policy".into());
         }
         if !templates.contains(&u64::from(event.entry)) || super::fixture_id(event.entry) {
@@ -1551,7 +1547,7 @@ impl Source {
             "{},{},{},{},{},lists:{}:{}:{}{guards},script:{}:{}:{},{}",
             event.id,
             trigger,
-            event.chance,
+            event.chance.min(100),
             !event.inverse_phases,
             recurrence,
             u8::from(event.flags & 2 != 0),
@@ -2963,7 +2959,7 @@ impl Event {
             12 => percentage("target-health")?,
             13 => "target-casting".into(),
             14 => format!("friendly-health:{a}:{b}:0"),
-            15 if a == 0 => format!("friendly-cc:{b}"),
+            15 => format!("friendly-cc:{b}"),
             16 => format!("friendly-missing-aura:{a}:{b}:nearby-engaged"),
             17 => format!("summoned:{a}"),
             18 => percentage("target-power")?,
@@ -2975,31 +2971,33 @@ impl Event {
             26 => format!("summoned-despawn:{a}"),
             27 => format!("missing-aura:{a}:{b}"),
             28 => format!("target-missing-aura:{a}:{b}"),
-            31 => format!("script-event:{a}:{b}"),
-            32 => format!("group-member-died:{a}:{}", u8::from(b != 0)),
             29 if a == 2 => format!("movement-inform:waypoint:{b}"),
             29 if a == 9 => format!("movement-inform:point:{b}"),
             30 => "leave-combat".into(),
+            31 => format!("script-event:{a}:{b}"),
+            32 => format!("group-member-died:{a}:{}", u8::from(b != 0)),
             33 => "target-rooted".into(),
             34 if a < lyracore_shared::eventai::TOTAL_AURAS => format!("hit-by-aura:{a}"),
             35 => "stealth-alert".into(),
             36 if b != 0 => format!("spell-hit-target:{a}:{b}"),
             _ => return Err(unsupported()),
         };
-        // CreatureEventAIMgr strips EFLAG_REPEATABLE from leave-combat events.
-        let recurrence = if self.flags & 1 == 0 || self.kind == 30 {
-            "once".into()
-        } else {
-            let window = match self.kind {
-                5 | 13 | 33 | 35 => Some((a, b)),
-                17 | 25 | 26 => Some((b, c)),
-                0..=3 | 8..=10 | 12 | 14..=16 | 18 | 23..=24 | 27..=29 | 34 | 36 => Some((c, d)),
-                _ => None,
-            };
-            match window {
-                Some((min, max)) if min <= max => format!("repeat:{min}:{max}"),
-                None if matches!(self.kind, 11 | 22 | 31 | 32) => "repeat-event".into(),
-                _ => return Err(unsupported()),
+        let recurrence = match self.kind {
+            22 => "repeat-event".into(),
+            4 | 6 | 7 | 21 | 30 => "once".into(),
+            2 | 3 | 12 | 18 if c == 0 && d == 0 => "once".into(),
+            _ if self.flags & 1 == 0 => "once".into(),
+            11 | 31 | 32 => "repeat-event".into(),
+            _ => {
+                let (min, max) = match self.kind {
+                    5 | 13 | 33 | 35 => (a, b),
+                    17 | 25 | 26 => (b, c),
+                    _ => (c, d),
+                };
+                if min > max {
+                    return Err(unsupported());
+                }
+                format!("repeat:{min}:{max}")
             }
         };
         Ok((trigger, recurrence))
@@ -3985,6 +3983,24 @@ mod tests {
         );
         event.params[1] = 9_999;
         assert_eq!(event.compile().unwrap_err(), "event:35:parameters");
+    }
+
+    #[test]
+    fn event_recurrence_applies_the_vmangos_loader_rules() {
+        let mut event = event([1, 0, 0]);
+        for (kind, flags, params, expected) in [
+            (30, 1, [0; 4], "once"),
+            (22, 0, [101, 0, 0, 0], "repeat-event"),
+            (2, 1, [50, 0, 0, 0], "once"),
+            (2, 1, [50, 0, 0, 200], "repeat:0:200"),
+            (29, 1, [9, 1, 5_000, 5_000], "repeat:5000:5000"),
+            (34, 1, [67, 0, 100, 200], "repeat:100:200"),
+        ] {
+            event.kind = kind;
+            event.flags = flags;
+            event.params = params;
+            assert_eq!(event.compile().unwrap().1, expected, "event type {kind}");
+        }
     }
 
     #[test]
