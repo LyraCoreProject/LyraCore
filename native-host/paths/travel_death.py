@@ -378,7 +378,7 @@ def protected_walk(players, points):
             player.chat('.god off')
     for player in players:
         check(player.me.get(22, 0) and not player.me.get(190, 0) & (GM | GHOST),
-              'expected a living Character with normal permissions after fixture placement')
+              'expected a living Character with damage protection off after fixture placement')
 
 
 def factory_levers(first, second):
@@ -585,6 +585,7 @@ ORGRIMMAR_DOCK = (1318.11, -4658.05, 53.63)
 TIRISFAL_DOCK = (2062.38, 293.00, 96.74)
 ZEPPELIN_DECK_OFFSET = (0, 0, -18.23, 0)
 LIFT_UPPER = (1544.24, 240.77, 55.72)
+LIFT_LOWER = (1544.24, 240.77, -40.78)
 
 
 def create_orc(player):
@@ -697,18 +698,27 @@ def ride_lift(player):
     enter(player, player.name, race=2)
     check(player.map == 0 and math.dist(player.point, LIFT_UPPER) < 15,
           f'upper lift landing reconnect returned map={player.map}, xyz={player.point}')
+    return descend_lift(player)
+
+
+def wait_for_lift_floor(player, floor):
+    deadline = time.monotonic() + 34
+    while True:
+        map_id, actual = reported_position(player)
+        check(player.me.get(22, 0) and not player.me.get(190, 0) & GHOST and map_id == 0,
+              f'after boarding the Realm reports map={map_id}, xyz={actual}, health={player.me.get(22)}')
+        if math.dist(actual, floor) < 3:
+            return actual
+        check(time.monotonic() < deadline, f'elevator did not carry passenger to {floor}, last xyz={actual}')
+        time.sleep(0.35)
+
+
+def descend_lift(player):
     lift = gameobject(player, 20655)
     check(lift is not None, 'Undercity elevator entry 20655 missing near upper landing')
-    clock = transport_clock(player, lift)
-    await_dock(player, clock, 16.667, 4.0, 6.5)
+    await_dock(player, transport_clock(player, lift), 16.667, 4.0, 6.5)
     transport_heartbeat(player, lift, LIFT_UPPER)
-    sampled_at, progress = clock
-    phase = (progress / 1000 + time.monotonic() - sampled_at) % 16.667
-    time.sleep((13.0 - phase) % 16.667)
-    map_id, actual = reported_position(player)
-    check(player.me.get(22, 0) and not player.me.get(190, 0) & GHOST
-          and map_id == 0 and math.dist(actual, (1544.24, 240.77, -40.78)) < 7,
-          f'after boarding the Realm reports map={map_id}, xyz={actual}, health={player.me.get(22)}')
+    actual = wait_for_lift_floor(player, LIFT_LOWER)
     player.point = actual
     player.move((1532, 240.77, -40.78))
     return f'Undercity elevator carried stationary passenger from z={LIFT_UPPER[2]} to z={actual[2]}'
