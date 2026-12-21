@@ -1230,13 +1230,10 @@ fn cast_objective(id: u64, quest_entry: u64, index: u8, spell_id: u32) -> Row {
 }
 
 fn forbidden_items(dump: &(impl TableRows + ?Sized)) -> Result<std::collections::HashSet<u64>> {
-    let mut forbidden = dump
-        .rows("forbidden_items")?
+    dump.rows("forbidden_items")?
         .iter()
         .map(|row| row.number("entry"))
-        .collect::<Result<std::collections::HashSet<u64>>>()?;
-    forbidden.extend(dump.skipped_ids("item_template").into_iter().map(u64::from));
-    Ok(forbidden)
+        .collect()
 }
 
 #[cfg(test)]
@@ -1269,7 +1266,6 @@ fn build_items_and_loot_with_spells(
 ) -> Result<ItemRows> {
     use std::collections::HashSet;
 
-    let templates = parse_table(dump, "item_template")?;
     let drops_by_lootid = parse_creature_drops(dump)?;
     let forbidden = forbidden_items(dump)?;
 
@@ -1381,7 +1377,7 @@ fn build_items_and_loot_with_spells(
     let mut emitted: HashSet<u64> = HashSet::new();
     let mut resist_nonzero_count: u64 = 0;
     let mut startquest_nonzero_count: u64 = 0;
-    for row in templates.iter() {
+    for row in parse_table(dump, "item_template")?.iter() {
         let read = |column: &str| it::read(row, column);
         let entry: u64 = row.number(it::ENTRY)?;
         if u32::try_from(entry).is_ok_and(lyracore_package_delta::ids::is_operator_template_id) {
@@ -2360,6 +2356,8 @@ fn gameobject_template_rows(
     let mut capture_points = Vec::new();
     let mut go_ritual_rows: Vec<Row> = Vec::new();
     let mut go_script_start_rows: Vec<Row> = Vec::new();
+    let rejected = dump.skipped_ids("event_scripts")?;
+    let event_id = |id| if rejected.contains(&id) { 0 } else { id };
     let mut go_type_histogram: std::collections::BTreeMap<u8, u32> =
         std::collections::BTreeMap::new();
     for entry in required_entries {
@@ -2428,6 +2426,7 @@ fn gameobject_template_rows(
             );
         }
         if let Some(events) = meta.capture_events {
+            let events = events.map(event_id);
             capture_points.push(
                 Row::new()
                     .with("entry", entry)
@@ -2445,7 +2444,7 @@ fn gameobject_template_rows(
             go_script_start_rows.push(
                 Row::new()
                     .with("entry", entry)
-                    .with("event_id", meta.script_start.event_id)
+                    .with("event_id", event_id(meta.script_start.event_id))
                     .with("quest_id", meta.script_start.quest_id)
                     .with("chest_level", meta.script_start.chest_level)
                     .with("allow_mounted", meta.script_start.allow_mounted)
@@ -2525,7 +2524,6 @@ fn build_loot_family_rows(
     creature_skin_ids: &std::collections::HashMap<u64, u64>,
     object_loot_ids_used: &[u32],
 ) -> Result<LootFamilyRows> {
-    let items = dump.columns("item_template", &["entry", "disenchant_id"])?;
     let drops_by_pickpocketid = vmangos_loot::parse(dump, "pickpocketing_loot_template")?;
     let mut pickpocket_rows: Vec<Row> = Vec::new();
     let mut pickpocket_row_id: u64 = 1;
@@ -2589,7 +2587,10 @@ fn build_loot_family_rows(
     // Keep the patch-selected item -> loot ID link with the loot family. Many items
     // share each template, and opening a container uses a different ID namespace.
     let mut item_disenchant = Vec::new();
-    for row in items.iter() {
+    for row in dump
+        .columns("item_template", &["entry", "disenchant_id"])?
+        .iter()
+    {
         let disenchant_id = row.number::<u32>("disenchant_id")?;
         if disenchant_id != 0 {
             item_disenchant.push(
