@@ -764,6 +764,19 @@ fn plan_with_scripts(
     if entries.contains(&6626) {
         needed.extend([720, 738]); // Plucky’s greeting and answer bypass gossip_menu.
     }
+    // Alterac Valley selects these replies from the current stock at each collector.
+    if entries.contains(&13176) || entries.contains(&13257) {
+        needed.extend([6073, 6217, 6218, 6778, 6779, 6780, 6781, 6782, 6783, 6784]);
+    }
+    if entries.contains(&12096) || entries.contains(&12097) {
+        needed.extend([6255, 6731, 6732, 6733]);
+    }
+    if entries.contains(&13236) {
+        needed.extend([6098, 6099, 6100]);
+    }
+    if entries.contains(&13442) {
+        needed.extend([6175, 6176, 6177]);
+    }
     if entries.contains(&13856) || entries.contains(&13857) {
         needed.insert(6440);
     }

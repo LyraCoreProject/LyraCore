@@ -1122,22 +1122,69 @@ fn wing(entry: u32, s: &AlteracSupplies) -> Option<(u32, u32)> {
     }
 }
 
+// The first option asks for a report. It never spends the gathered supplies.
+fn report(entry: u32, s: &AlteracSupplies) -> Option<(u32, u32)> {
+    let (amount, question, reply) = match entry {
+        13236 => (s.blood, 8641, 6098),
+        13442 => (s.crystals, 8757, 6175),
+        12096 | 12097 => {
+            let total = if entry == 12096 {
+                s.alliance_irondeep + s.alliance_coldtooth
+            } else {
+                s.horde_irondeep + s.horde_coldtooth
+            };
+            return Some((
+                9128,
+                match total {
+                    0..=140 => 6733,
+                    141..=230 => 6732,
+                    _ => 6731,
+                },
+            ));
+        }
+        _ => return None,
+    };
+    let stage = match amount {
+        0..=99 => 0,
+        100..=159 => 1,
+        _ => 2,
+    };
+    Some((question + 2 * stage, reply + stage))
+}
+
+pub(crate) fn has_menu(u: &WorldEntity) -> bool {
+    u.map_id == 30
+        && matches!(u.entry, 12096 | 12097 | 13179..=13181 | 13236 | 13437..=13439 | 13441 | 13442 | 13577)
+}
+
 pub(crate) fn offers(
     ctx: &ReducerContext,
     u: &WorldEntity,
     player: u64,
 ) -> Option<(u32, Vec<u32>)> {
-    if u.map_id != 30
-        || !matches!(u.entry, 13179..=13181 | 13437..=13439 | 12096 | 12097 | 13441 | 13577)
-    {
+    if !has_menu(u) || u.npc_flags & QUESTGIVER == 0 {
         return None;
     }
-    let rank = [729, 730]
-        .into_iter()
-        .filter_map(|id| crate::reputation::rank_and_war(ctx, player, id).map(|r| r.0))
-        .max()?;
     let s = supplies(ctx, u.instance_id);
-    if rank < 3 || u.npc_flags & QUESTGIVER == 0 {
+    let eligible = || {
+        [729, 730]
+            .into_iter()
+            .filter_map(|id| crate::reputation::rank_and_war(ctx, player, id).map(|r| r.0))
+            .any(|rank| rank >= 3)
+    };
+    if let Some((question, _)) = report(u.entry, &s) {
+        let mut lines = vec![question];
+        if let Some(order) = assault_order(u.entry, &s).filter(|_| eligible()) {
+            lines.push(order);
+        }
+        let greeting = if matches!(u.entry, 12096 | 12097) {
+            6255
+        } else {
+            0
+        };
+        return Some((greeting, lines));
+    }
+    if !eligible() {
         return None;
     }
     if let Some(line) = assault_order(u.entry, &s) {
@@ -1154,14 +1201,17 @@ pub(crate) fn select(
     player: u64,
     source: u32,
     index: usize,
-) {
-    let Some((_, lines)) = offers(ctx, u, player) else {
-        return;
-    };
+) -> Option<u32> {
+    let (_, lines) = offers(ctx, u, player)?;
     if lines.first() != Some(&source) || index >= lines.len() {
-        return;
+        return None;
     }
     let mut s = supplies(ctx, u.instance_id);
+    if index == 0 {
+        if let Some((_, reply)) = report(u.entry, &s) {
+            return Some(reply);
+        }
+    }
     match u.entry {
         12096 | 12097 | 13441 | 13577 => mobilize(ctx, u, player, &mut s),
         13179..=13181 | 13437..=13439 if index == 0 => {
@@ -1188,9 +1238,10 @@ pub(crate) fn select(
                 rows.creature_guid().update(row);
             }
         }
-        _ => return,
+        _ => return None,
     }
     save(ctx, s);
+    None
 }
 
 fn assault_order(entry: u32, s: &AlteracSupplies) -> Option<u32> {
@@ -1348,6 +1399,25 @@ pub(crate) fn call_boss(
         (portal.x, portal.y, portal.z, portal.orientation),
     )
     .map(drop)
+}
+
+#[test]
+fn collectors_report_their_own_stock_at_each_dialogue_boundary() {
+    let mut s = AlteracSupplies::default();
+    for (stock, reply) in [(140, 6733), (141, 6732), (230, 6732), (231, 6731)] {
+        s.alliance_irondeep = stock - 50;
+        s.alliance_coldtooth = 50;
+        assert_eq!(report(12096, &s), Some((9128, reply)));
+        assert_eq!(report(12097, &s), Some((9128, 6733)));
+    }
+    for (amount, stage) in [(99, 0), (100, 1), (159, 1), (160, 2)] {
+        s.blood = amount;
+        assert_eq!(report(13236, &s), Some((8641 + stage * 2, 6098 + stage)));
+        assert_eq!(report(13442, &s), Some((8757, 6175)));
+    }
+    s.crystals = 160;
+    assert_eq!(report(13442, &s), Some((8761, 6177)));
+    assert_eq!(report(13441, &s), None);
 }
 
 #[test]
