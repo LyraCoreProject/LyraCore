@@ -32,7 +32,6 @@
       "all_templates": true,
       "slices": ["eastern-kingdoms", "kalimdor"],
       "instance_maps": true,
-      "instance_slices": ["deadmines-entry-exit"],
       "quest_catalogue": ["full-world"]
     },
     {
@@ -56,7 +55,6 @@
       "primary_map": 36,
       "all_templates": true,
       "instance_maps": true,
-      "instance_slices": ["deadmines-entry-exit"],
       "quest_catalogue": ["full-world"]
     },
     {

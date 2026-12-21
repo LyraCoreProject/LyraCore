@@ -55,7 +55,21 @@ pub(crate) fn map_tiles(chain: &mut PatchChain, map_name: &str) -> Result<Option
         .map(Some)
 }
 
-fn parse_map_tiles(mut bytes: &[u8]) -> Result<Vec<bool>> {
+fn parse_map_tiles(bytes: &[u8]) -> Result<Vec<bool>> {
+    parse_wdt(bytes)?
+        .tiles
+        .context("WDT has no MAIN tile catalogue")
+}
+
+#[derive(Default)]
+pub(crate) struct Wdt<'a> {
+    pub(crate) tiles: Option<Vec<bool>>,
+    pub(crate) names: Vec<&'a [u8]>,
+    pub(crate) buildings: Vec<&'a [u8]>,
+}
+
+pub(crate) fn parse_wdt(mut bytes: &[u8]) -> Result<Wdt<'_>> {
+    let mut wdt = Wdt::default();
     while !bytes.is_empty() {
         if bytes.len() < 8 {
             bail!("truncated WDT chunk header");
@@ -65,18 +79,25 @@ fn parse_map_tiles(mut bytes: &[u8]) -> Result<Vec<bool>> {
             .get(8..)
             .and_then(|remaining| remaining.get(..length))
             .context("truncated WDT chunk payload")?;
-        if &bytes[..4] == b"NIAM" {
-            if payload.len() != 64 * 64 * 8 {
-                bail!("WDT MAIN must contain 4096 tile entries");
+        match &bytes[..4] {
+            b"NIAM" => {
+                if payload.len() != 64 * 64 * 8 {
+                    bail!("WDT MAIN must contain 4096 tile entries");
+                }
+                wdt.tiles = Some(
+                    payload
+                        .chunks_exact(8)
+                        .map(|entry| entry[0] & 1 != 0)
+                        .collect(),
+                );
             }
-            return payload
-                .chunks_exact(8)
-                .map(|entry| Ok(u32::from_le_bytes(entry[..4].try_into()?) & 1 != 0))
-                .collect();
+            b"OMWM" => wdt.names.extend(payload.split(|&byte| byte == 0)),
+            b"FDOM" => wdt.buildings.extend(payload.chunks(64)),
+            _ => {}
         }
         bytes = &bytes[8 + length..];
     }
-    bail!("WDT has no MAIN tile catalogue")
+    Ok(wdt)
 }
 
 pub(crate) struct CellRow {
