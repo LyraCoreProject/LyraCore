@@ -5,6 +5,40 @@ use std::io::Cursor;
 use std::path::Path;
 use wow_mpq::PatchChain;
 
+pub(crate) fn add_client_archive(
+    chain: &mut PatchChain,
+    path: &Path,
+    priority: i32,
+) -> Result<bool> {
+    if !path
+        .try_exists()
+        .map_err(|e| archive_error(path, e.into()))?
+    {
+        return Ok(false);
+    }
+    chain
+        .add_archive(path, priority)
+        .map_err(|e| archive_error(path, e.into()))?;
+    Ok(true)
+}
+
+fn archive_error(path: &Path, error: anyhow::Error) -> anyhow::Error {
+    let denied = error.chain().any(|cause| {
+        cause
+            .downcast_ref::<std::io::Error>()
+            .is_some_and(|e| e.kind() == std::io::ErrorKind::PermissionDenied)
+    });
+    let advice = if denied {
+        "read permission denied. Point --client-data at a readable client folder. For an optional patch, use a folder view without it"
+    } else {
+        "archive is unreadable or damaged. Use an intact client copy"
+    };
+    error.context(format!(
+        "cannot open client archive {}: {advice}",
+        path.display()
+    ))
+}
+
 pub(crate) fn open_geometry_chain(data_dir: &Path) -> Result<PatchChain> {
     let mut chain = PatchChain::new();
     let mut found = 0u32;
@@ -18,10 +52,7 @@ pub(crate) fn open_geometry_chain(data_dir: &Path) -> Result<PatchChain> {
         ("patch-3.MPQ", 300),
     ] {
         let path = data_dir.join(name);
-        if path.exists() {
-            chain
-                .add_archive(&path, prio)
-                .with_context(|| format!("opening {}", path.display()))?;
+        if add_client_archive(&mut chain, &path, prio)? {
             found += 1;
         }
     }
@@ -276,6 +307,32 @@ pub(crate) fn run(data_dir: &str, map: i64, center: (f64, f64, f64)) -> Result<(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unusable_archive_names_the_file_and_explains_recovery() {
+        let path = std::env::temp_dir().join(format!("unreadable-{}.MPQ", std::process::id()));
+        std::fs::File::create_new(&path).unwrap();
+        let error = add_client_archive(&mut PatchChain::new(), &path, 100).unwrap_err();
+        std::fs::remove_file(&path).unwrap();
+        let message = error.to_string();
+        assert!(message.contains(&path.display().to_string()));
+        assert!(message.contains("unreadable or damaged"));
+        assert!(message.contains("intact client copy"));
+        assert!(!message.contains("permission"));
+    }
+
+    #[test]
+    fn permission_denied_suggests_a_readable_client_folder() {
+        let path = Path::new("Data/patch.MPQ");
+        let denied = std::io::Error::from(std::io::ErrorKind::PermissionDenied);
+        let error = archive_error(path, wow_mpq::Error::Io(denied).into());
+        let message = error.to_string();
+        assert!(message.contains("Data/patch.MPQ"));
+        assert!(message.contains("permission denied"));
+        assert!(message.contains("--client-data"));
+        assert!(message.contains("folder view without"));
+        assert!(!message.contains("damaged"));
+    }
 
     fn group_with_truncated_tail(colors: bool) -> Vec<u8> {
         fn chunk(id: &[u8; 4], payload: &[u8]) -> Vec<u8> {
