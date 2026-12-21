@@ -52,7 +52,11 @@ fn option(
     row.iter_mut()
         .find(|(column, _)| *column == "option_text")
         .unwrap()
-        .1 = Text("123".into());
+        .1 = Text(if action == i64::from(gossip_option::QUESTGIVER) {
+        "GOSSIP_OPTION_QUESTGIVER".into()
+    } else {
+        "123".into()
+    });
     row
 }
 
@@ -706,9 +710,9 @@ fn an_option_keeps_its_point_of_interest_and_female_label_beside_its_row() {
     assert_eq!(
         &rows("game_gossip_option_detail")[..6],
         [
-            format!("id=1,scope=0,owner=1,poi_id=600,male_text='123',female_text='',npc_flags=0,coded=false,label_key={directions}"),
-            format!("id=2,scope=0,owner=2,poi_id=0,male_text='123',female_text='',npc_flags=0,coded=true,label_key={coded}"),
-            format!("id=3,scope=0,owner=3,poi_id=0,male_text='123',female_text='',npc_flags=0,coded=false,label_key={default_option}"),
+            format!("id=1,scope=0,owner=1,poi_id=600,male_text='123',female_text='',npc_flags=1,coded=false,label_key={directions}"),
+            format!("id=2,scope=0,owner=2,poi_id=0,male_text='123',female_text='',npc_flags=1,coded=true,label_key={coded}"),
+            format!("id=3,scope=0,owner=3,poi_id=0,male_text='123',female_text='',npc_flags=1,coded=false,label_key={default_option}"),
             format!("id=4,scope=1,owner=1,poi_id=600,male_text='123',female_text='',npc_flags=1,coded=false,label_key={directions}"),
             format!("id=5,scope=1,owner=2,poi_id=0,male_text='雪''s greeting',female_text='NULL',npc_flags=4,coded=false,label_key={greeting}"),
             format!("id=6,scope=1,owner=3,poi_id=0,male_text='123',female_text='',npc_flags=1,coded=true,label_key={coded}"),
@@ -876,7 +880,7 @@ fn service_options_and_the_quest_list_keep_their_source_conditions() {
         .unwrap()
         .contains("gossip.option-action"));
     let rows = crate::load::loaded_text(&plan.loads, "game_gossip_menu_profile_option");
-    for (action, condition) in [(2, 7), (7, 1), (12, 1), (13, 1), (14, 1)] {
+    for (action, condition) in [(2, 7), (7, 1), (12, 1), (13, 1), (14, 1), (15, 1)] {
         assert!(
             rows.iter().any(|row| row.contains(&format!(
                 "action={action},action_menu_id=0,cond_type=7,cond_value_1={condition},"
@@ -884,9 +888,6 @@ fn service_options_and_the_quest_list_keep_their_source_conditions() {
             "{action} missing from {rows:?}"
         );
     }
-    assert!(rows
-        .iter()
-        .any(|row| row.contains("action=15,action_menu_id=0,cond_type=3,")));
 }
 
 #[test]
