@@ -4,6 +4,8 @@ Use eight dedicated clients for four per side. The first three also make
 fresh warriors for the outdoor fights. Enable GM commands for travel and
 levels, leaving GM mode off. To check rollover on the next UTC day, rerun
 with WALK_PVP_ROLLOVER set to the token in the kill observation.
+To reuse warriors already at the battlemasters, set WALK_PVP_TEAMS to
+their comma-separated GUIDs in Account order.
 """
 
 import math
@@ -209,15 +211,29 @@ def run_together(players, end):
         check(p.me[22], 'died en route to battlemaster')
 
 
-def capitals(teams):
+def capitals(teams, existing=None):
     for side, players in enumerate(teams):
         for p in players:
-            enter(p, (3, 2)[side])
+            race = (3, 2)[side]
+            if existing:
+                p.logon()
+                p.guid = existing[p]
+                p.identity = next((row for row in p.roster().values() if row[0] == p.guid), None)
+                check(p.identity and p.identity[1:3] == (race, 1), f'expected race {race} warrior')
+                p.enter()
+                check(p.me[22] and p.nearest(MASTERS[WARSONG][side], 0x800),
+                      'expected a living warrior at the battlemaster')
+            else:
+                enter(p, race)
+            p.world.socket.settimeout(35)
             command(p, '.level 10')
             check(p.me[34] == 10, f'level={p.me[34]}')
-            command(p, '.speed 10')
-            if side == 0:
-                teleport(p, 'ironforge')
+            if not existing:
+                command(p, '.speed 10')
+                if side == 0:
+                    teleport(p, 'ironforge')
+        if existing:
+            continue
         route = [(-4970, -1000, 501), (-5037, -1271, 510)] if side == 0 else [
             (-300, -4500, 30), (250, -4730, 15), (950, -4480, 15), (1385, -4367, 26),
             (1565, -4420, 10), (1677, -4660, 49), (1990, -4793, 56)]
@@ -377,8 +393,18 @@ def use_flag(p, entry):
     p.collect()
 
 
-def pickup(a):
-    a.move((916, 1434, 345))
+def cross_field(a, destination, players):
+    # The Native Host closes an idle connection after 90 seconds.
+    start = a.point
+    for i in range(1, 5):
+        a.move(tuple(x + (y - x) * i / 4 for x, y in zip(start, destination)))
+        for p in players:
+            if p != a:
+                p.collect()
+
+
+def pickup(a, players):
+    cross_field(a, (916, 1434, 345), players)
     use_flag(a, 179831)
     states = world_states(a)
     check(states.get(1546) == 1 and states.get(2339) == 2 and 23333 in
@@ -423,15 +449,25 @@ def warsong(walk, a, h, origins):
     totals = {}
 
     def take():
-        pickup(a)
+        pickup(a, players)
         objectives(a, h, 0, 0)
         return 'Horde flag carried, score 0-0'
 
     def drop():
-        h.collect()
         h.move(a.point)
-        h.attack_until_dead(a.guid)
+        check(h.fields.get(a.guid, {}).get(22), 'carrier not visible in Horde base')
+        h.target(a.guid)
+        h.send(0x141, pack('<Q', a.guid))
+        keepalive = time.monotonic() + 30
+        while a.me[22]:
+            a.receive()
+            if time.monotonic() > keepalive:
+                for p in players:
+                    p.collect()
+                keepalive = time.monotonic() + 30
+        h.collect()
         a.collect()
+        check(pack('<QQ', h.guid, a.guid) in h.packets(0x143), 'missing attack start')
         check(not a.me[22] and world_states(h).get(1546) == -1 and object_near(h, 179786),
               f'carrier HP={a.me[22]}, flag state={world_states(h).get(1546)}')
         rows = objectives(a, h, 0, 0)
@@ -440,13 +476,15 @@ def warsong(walk, a, h, origins):
 
     def restore():
         use_flag(h, 179786)
-        check(world_states(h).get(1546) == 0, 'flag not home')
+        # A manual return updates the carrier icon. The timed reset clears state 1546.
+        check(world_states(h).get(2339) == 1 and h.packets(0x2d2).count(pack('<I', 8192)) == 1
+              and not object_near(h, 179786) and object_near(h, 179831), 'flag not home')
         objectives(a, h, 0, 1)
         return 'one Horde return, score 0-0'
 
     def capture(number):
-        pickup(a)
-        a.move((1540, 1481, 352))
+        pickup(a, players)
+        cross_field(a, (1540, 1481, 352), players)
         for p in players:
             p.collect()
             totals[p] = p.count(20558), p.me.get(1254, 0), len(p.events)
@@ -527,12 +565,20 @@ def run(walk):
     for p in (a, b, h):
         p.close()
     teams = ([a, b, *walk.clients[4::2]], [h, *walk.clients[3::2]])
-    walk.step('capitals', 'both teams reach the capital cities', lambda: capitals(teams),
+    existing = {}
+    if guids := os.getenv('WALK_PVP_TEAMS'):
+        existing = dict(zip(walk.clients, map(int, guids.split(',')), strict=True))
+    walk.step('capitals', 'both teams reach the capital cities', lambda: capitals(teams, existing),
               assisted=True, timeout=180)
     for bg, name in [(WARSONG, 'warsong'), (ARATHI, 'arathi')]:
         origins = {}
+        setup = 'capitals'
+        if bg == ARATHI and 'withdraw' in walk.results:
+            setup = 'arathi_capitals'
+            walk.step(setup, 'fresh teams without Deserter', lambda: capitals(teams),
+                      assisted=True, timeout=180)
         walk.step(name + '_queue', 'every player queues at a battlemaster',
-                  lambda: queue(teams, bg, origins), needs=['capitals'], timeout=100, assisted=bg == ARATHI)
+                  lambda: queue(teams, bg, origins), needs=[setup], timeout=100, assisted=bg == ARATHI)
         walk.step(name + '_invite', 'one match invites both teams',
                   lambda: invitations(origins, bg), needs=[name + '_queue'], timeout=50)
         walk.step(name + '_join', 'enter on correct teams at 0-0',
