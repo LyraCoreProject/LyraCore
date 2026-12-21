@@ -219,16 +219,16 @@ def order(p, pet, action):
     return detail
 
 
-def wolf(p):
+def find_boar(p):
     p.collect()
-    while not (target := p.nearest(299)):
+    while not (target := p.nearest(113)):
         time.sleep(1)
         p.collect()
     return target
 
 
 def attack(p, pet):
-    target = wolf(p)
+    target = find_boar(p)
     p.send(0x175, pack('<QIQ', pet, ATTACK, target))
     p.collect()
     check(any(b.startswith(pack('<Q', pet)) for b in p.packets(0x13c) + p.packets(0x324)),
@@ -236,15 +236,15 @@ def attack(p, pet):
     return target
 
 
-def death(p, pet, wolf):
+def death(p, pet, boar):
     for _ in range(4):
-        if not p.fields.get(pet, {}).get(22) or pack('<QQ', wolf, pet) in p.packets(0x143):
+        if not p.fields.get(pet, {}).get(22) or pack('<QQ', boar, pet) in p.packets(0x143):
             break
-        p.send(0x175, pack('<QIQ', pet, 0x81000000 | 3110, wolf))  # Firebolt rank 1
+        p.send(0x175, pack('<QIQ', pet, 0x81000000 | 3110, boar))  # Firebolt rank 1
         time.sleep(3)
         p.collect()
-    check(pack('<QQ', wolf, pet) in p.packets(0x143),
-          f'no wolf attack on Imp, Firebolt errors={[b.hex() for b in p.packets(0x138)]}')
+    check(pack('<QQ', boar, pet) in p.packets(0x143),
+          f'no boar attack on Imp, Firebolt errors={[b.hex() for b in p.packets(0x138)]}')
     while p.fields.get(pet, {}).get(22):
         p.receive()
         check(p.me[22], 'Warlock died')
@@ -292,16 +292,16 @@ def run(walk):
         return f'Imp health={p.fields[pet][22]}, ten buttons'
 
     def field():
-        p.move((-9390, 89, 60))
-        dest = p.points[wolf(p)]
+        p.move((-9525, 6, 61))
+        dest = p.points[find_boar(p)]
         distance = math.dist(p.point, dest)
         fraction = max(0, 1 - 14 / max(distance, 1))
         p.move(tuple(a + (b - a) * fraction for a, b in zip(p.point, dest)))
-        return 'Young Wolf near Goldshire'
+        return 'Stonetusk Boar near Goldshire'
 
     def send_attack():
-        saved['wolf'] = attack(p, saved['pet'])
-        return 'Imp acknowledged attack on Young Wolf'
+        saved['boar'] = attack(p, saved['pet'])
+        return 'Imp acknowledged attack on Stonetusk Boar'
 
     def level():
         p.chat('.level 16')
@@ -447,12 +447,12 @@ def run(walk):
     step('tome', 'supply quest item', tome, needs=['accept'], assisted=True)
     step('reward', 'learn Summon Imp', imp_quest, needs=['tome'])
     step('travel', 'reach Goldshire', lambda: teleport(p, 'goldshire'), needs=['enter'], assisted=True)
-    step('field', 'approach a Young Wolf', field, needs=['travel'], timeout=120)
+    step('field', 'approach a Stonetusk Boar', field, needs=['travel'], timeout=120)
     step('summon', 'living Imp with pet bar', first_imp, needs=['reward', 'field'])
     for name, action in [('stay', STAY), ('follow', FOLLOW), ('passive', PASSIVE)]:
         step(name, f'Imp accepts {name}', lambda: order(p, saved['pet'], action), needs=['summon'])
-    step('attack', 'attack a wolf', send_attack, needs=['summon'], timeout=120)
-    step('death', 'wolf kills Imp', lambda: death(p, saved['pet'], saved['wolf']), needs=['attack'], timeout=80)
+    step('attack', 'attack a boar', send_attack, needs=['summon'], timeout=120)
+    step('death', 'boar kills Imp', lambda: death(p, saved['pet'], saved['boar']), needs=['attack'], timeout=80)
     step('level', 'unlock talents', level, needs=['enter'], assisted=True)
     step('goldshire', 'Crowe teaches Curse of Weakness', goldshire, needs=['level', 'travel'], timeout=95)
     step('kharanos', 'reach Kharanos', lambda: teleport(p, 'kharanos'), needs=['level'], assisted=True)
