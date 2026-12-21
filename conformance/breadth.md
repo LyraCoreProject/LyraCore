@@ -50,7 +50,7 @@ and vmangos C++ at `d9173eca3ea08dd985c52dabbcc826898d1d0b77`. Do not edit it by
 | Spell effects | 34 / 44 | 97.6% (1553 / 1590) | 0 | 0 | yes |
 | Aura types | 66 / 82 | 96.9% (941 / 971) | 0 | 0 | yes |
 | Implicit targets | 20 / 27 | 97.8% (1351 / 1381) | 0 | 0 | yes |
-| Quest objectives | 6 / 11 | 95.6% (4542 / 4749) | 1 | 0 | yes |
+| Quest objectives | 6 / 11 | 95.6% (4542 / 4749) | 0 | 0 | yes |
 | Equipment inventory types | 25 / 27 | 99.5% (10722 / 10775) | 1 | 0 | yes |
 | GameObject types | 12 / 28 | 96.6% (9057 / 9368) | 12 | 0 | yes |
 | Gossip option kinds | 6 / 17 | 95.7% (2542 / 2654) | 6 | 0 | yes |
@@ -265,7 +265,7 @@ Ranked by weight. Examples show quest IDs.
 | 1 | 7 | Reputation objective | 139 | yes | 1036, 1367, 1368 |
 | 2 | 9 | Time limit | 29 | yes | 28, 29, 212 |
 | 3 | 2 | Use GameObject | 26 | yes | 633, 786, 900 |
-| 4 | 6 | Cast on GameObject | 10 | no | 498, 532, 553 |
+| 4 | 6 | Cast on GameObject | 10 | yes | 498, 532, 553 |
 | 5 | 5 | Cast on creature | 3 | yes | 5163, 6124, 6129 |
 
 ### Quest objectives: covered kinds
