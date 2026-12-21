@@ -1,5 +1,5 @@
 use anyhow::{bail, Result};
-use lyracore_shared::vmap::{encode, TriClass, VmapTri};
+use lyracore_shared::vmap::{encode, TriClass, VmapTri, HEADER_BYTES, TRI_BYTES};
 use std::path::Path;
 use wow_dbc::vanilla_tables::game_object_display_info::{
     GameObjectDisplayInfo, GameObjectDisplayInfoKey,
@@ -41,6 +41,12 @@ const MAX_ROW_TRI_BYTES: usize = 20_000;
 
 // M2 is a codec placeholder here; each GameObject row decides ray participation.
 fn encode_capped(entry: u64, model_name: &str, tris: &[Tri]) -> Result<Vec<u8>> {
+    let bytes = HEADER_BYTES + tris.len() * TRI_BYTES;
+    if bytes > MAX_ROW_TRI_BYTES {
+        bail!(
+            "entry {entry} model {model_name} packs to {bytes} bytes, over MAX_ROW_TRI_BYTES ({MAX_ROW_TRI_BYTES})"
+        );
+    }
     let packed: Vec<VmapTri> = tris
         .iter()
         // GameObjectModel::initialize uses model-local XYZ, then yaw and
@@ -51,15 +57,7 @@ fn encode_capped(entry: u64, model_name: &str, tris: &[Tri]) -> Result<Vec<u8>> 
             class: TriClass::M2,
         })
         .collect();
-    let blob = encode(&packed);
-    if blob.len() > MAX_ROW_TRI_BYTES {
-        bail!(
-            "go-models: entry {entry} model {model_name} packs to {} bytes, over MAX_ROW_TRI_BYTES \
-             ({MAX_ROW_TRI_BYTES}) — model exceeds the single-row size limit",
-            blob.len()
-        );
-    }
-    Ok(blob)
+    Ok(encode(&packed))
 }
 
 struct CollisionTemplate {
@@ -92,6 +90,43 @@ fn collision_templates(
         .collect::<anyhow::Result<_>>()
 }
 
+fn model_row(t: &CollisionTemplate, model_name: &str, mesh: Result<Vec<Tri>>) -> Option<Row> {
+    let tris = match mesh {
+        Ok(tris) if tris.is_empty() => {
+            eprintln!(
+                "go-models: WARN entry {} model {model_name} produced zero bounding tris, skipping",
+                t.entry
+            );
+            return None;
+        }
+        Ok(tris) => tris,
+        Err(error) => {
+            eprintln!("go-models: WARN entry {} display {} model {model_name} unreadable, skipping: {error:#}", t.entry, t.display_id);
+            return None;
+        }
+    };
+    let blob = match encode_capped(t.entry, model_name, &tris) {
+        Ok(blob) => blob,
+        Err(error) => {
+            eprintln!("go-models: WARN display {} skipped: {error}", t.display_id);
+            return None;
+        }
+    };
+    let radius = bounding_radius(&tris);
+    eprintln!(
+        "go-models: entry {} model {model_name}, {} tri(s), radius {radius:.2}",
+        t.entry,
+        tris.len()
+    );
+    Some(
+        Row::new()
+            .with("entry", t.entry)
+            .with("scale", t.size)
+            .with("radius", radius)
+            .with("blob", blob),
+    )
+}
+
 /// The `game_go_model` row of each door, button, chest and goober template whose model resolves.
 pub(crate) fn model_rows(
     data_dir: &Path,
@@ -108,7 +143,7 @@ pub(crate) fn model_rows(
     let mut geo_chain = crate::collision::open_geometry_chain(data_dir)?;
 
     let mut rows: Vec<Row> = Vec::new();
-    let (mut skipped_missing_display, mut skipped_wmo, mut skipped_empty) = (0u32, 0u32, 0u32);
+    let (mut skipped_missing_display, mut skipped_wmo, mut skipped_mesh) = (0u32, 0u32, 0u32);
     for t in &templates {
         let Some(display) = display_info.get(GameObjectDisplayInfoKey::new(t.display_id)) else {
             eprintln!(
@@ -128,34 +163,17 @@ pub(crate) fn model_rows(
             skipped_wmo += 1;
             continue;
         }
-        let local_tris = crate::nav::m2_tris(&mut geo_chain, model_name)?;
-        if local_tris.is_empty() {
-            eprintln!(
-                "go-models: WARN entry {} model {model_name} produced zero bounding tris, skipping",
-                t.entry
-            );
-            skipped_empty += 1;
-            continue;
+        let mesh = crate::nav::m2_tris(&mut geo_chain, model_name);
+        if let Some(row) = model_row(t, model_name, mesh) {
+            rows.push(row);
+        } else {
+            skipped_mesh += 1;
         }
-        let radius = bounding_radius(&local_tris);
-        let blob = encode_capped(t.entry, model_name, &local_tris)?;
-        eprintln!(
-            "go-models: entry {} model {model_name}, {} tri(s), radius {radius:.2}",
-            t.entry,
-            local_tris.len()
-        );
-        rows.push(
-            Row::new()
-                .with("entry", t.entry)
-                .with("scale", t.size)
-                .with("radius", radius)
-                .with("blob", blob),
-        );
     }
 
     eprintln!(
         "go-models: {}/{} DOOR/BUTTON/CHEST/GOOBER template(s) resolved ({skipped_missing_display} missing \
-         display, {skipped_wmo} WMO skipped, {skipped_empty} empty mesh)",
+         display, {skipped_wmo} WMO skipped, {skipped_mesh} empty, unreadable or oversized mesh)",
         rows.len(),
         templates.len()
     );
@@ -315,6 +333,20 @@ pub(crate) mod tests {
         for normal in [[0., 0., 1.], [0., 0., -1.]] {
             assert!(supports_walking(normal, [0., 0., 1.]));
         }
+    }
+
+    #[test]
+    fn one_oversized_or_unreadable_mesh_does_not_discard_other_models() {
+        let template = CollisionTemplate {
+            entry: 42,
+            display_id: 7,
+            size: 1.0,
+        };
+        let large = vec![cube(1.0, 0.0)[0]; 622];
+        assert_eq!(HEADER_BYTES + large.len() * TRI_BYTES, 27_995);
+        assert!(model_row(&template, "large.m2", Ok(large)).is_none());
+        assert!(model_row(&template, "bad.m2", Err(anyhow::anyhow!("bad mesh"))).is_none());
+        assert!(model_row(&template, "door.m2", Ok(cube(1.0, 0.0))).is_some());
     }
 
     #[test]

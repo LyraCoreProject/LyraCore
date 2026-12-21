@@ -5,6 +5,24 @@ use std::io::Cursor;
 use std::path::Path;
 use wow_mpq::PatchChain;
 
+pub(crate) fn add_client_archive(
+    chain: &mut PatchChain,
+    path: &Path,
+    priority: i32,
+) -> Result<bool> {
+    let advice = || {
+        format!(
+            "cannot open client archive {}. Fix its read permissions or remove it if it is optional",
+            path.display()
+        )
+    };
+    if !path.try_exists().with_context(advice)? {
+        return Ok(false);
+    }
+    chain.add_archive(path, priority).with_context(advice)?;
+    Ok(true)
+}
+
 pub(crate) fn open_geometry_chain(data_dir: &Path) -> Result<PatchChain> {
     let mut chain = PatchChain::new();
     let mut found = 0u32;
@@ -18,10 +36,7 @@ pub(crate) fn open_geometry_chain(data_dir: &Path) -> Result<PatchChain> {
         ("patch-3.MPQ", 300),
     ] {
         let path = data_dir.join(name);
-        if path.exists() {
-            chain
-                .add_archive(&path, prio)
-                .with_context(|| format!("opening {}", path.display()))?;
+        if add_client_archive(&mut chain, &path, prio)? {
             found += 1;
         }
     }
@@ -276,6 +291,18 @@ pub(crate) fn run(data_dir: &str, map: i64, center: (f64, f64, f64)) -> Result<(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unusable_archive_names_the_file_and_explains_recovery() {
+        let path = std::env::temp_dir().join(format!("unreadable-{}.MPQ", std::process::id()));
+        std::fs::File::create_new(&path).unwrap();
+        let error = add_client_archive(&mut PatchChain::new(), &path, 100).unwrap_err();
+        std::fs::remove_file(&path).unwrap();
+        let message = error.to_string();
+        assert!(message.contains(&path.display().to_string()));
+        assert!(message.contains("permissions"));
+        assert!(message.contains("remove"));
+    }
 
     fn group_with_truncated_tail(colors: bool) -> Vec<u8> {
         fn chunk(id: &[u8; 4], payload: &[u8]) -> Vec<u8> {
