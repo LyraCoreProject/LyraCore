@@ -54,7 +54,7 @@ and vmangos C++ at `d9173eca3ea08dd985c52dabbcc826898d1d0b77`. Do not edit it by
 | Equipment inventory types | 25 / 27 | 99.5% (10722 / 10775) | 0 | 0 | yes |
 | GameObject types | 12 / 28 | 96.6% (9057 / 9368) | 4 | 0 | yes |
 | Gossip option kinds | 6 / 17 | 95.7% (2542 / 2654) | 0 | 0 | yes |
-| Creature AI event types | 13 / 34 | 95.1% (5880 / 6179) | 7 | 0 | yes |
+| Creature AI event types | 13 / 34 | 95.1% (5880 / 6179) | 0 | 0 | yes |
 | Database script command kinds | 42 / 87 | 95.0% (14861 / 15638) | 0 | 0 | yes |
 | Condition types | 35 / 58 | 95.0% (1788 / 1882) | 0 | 0 | yes |
 | Creature movement | 3 / 4 | 99.9% (45372 / 45382) | 0 | 0 | yes |
@@ -395,25 +395,25 @@ Ranked by weight. Examples show event IDs.
 | ---: | ---: | --- | ---: | --- | --- |
 | 1 | 24 | EVENT_T_TARGET_AURA | 68 | yes | 51303, 56804, 104803 |
 | 2 | 21 | EVENT_T_REACHED_HOME | 47 | yes | 77502, 184004, 185302 |
-| 3 | 33 | EVENT_T_VICTIM_ROOTED | 36 | no | 9503, 59502, 59601 |
+| 3 | 33 | EVENT_T_VICTIM_ROOTED | 36 | yes | 9503, 59502, 59601 |
 | 4 | 5 | EVENT_T_KILL | 29 | yes | 63907, 293101, 397608 |
 | 5 | 12 | EVENT_T_TARGET_HP | 21 | yes | 43101, 178703, 255603 |
-| 6 | 29 | EVENT_T_MOVEMENT_INFORM | 21 | no | 397703, 397704, 444407 |
+| 6 | 29 | EVENT_T_MOVEMENT_INFORM | 21 | yes | 397703, 397704, 444407 |
 | 7 | 3 | EVENT_T_MANA | 17 | yes | 212004, 427509, 442101 |
 | 8 | 14 | EVENT_T_FRIENDLY_HP | 13 | yes | 183403, 198302, 257502 |
-| 9 | 31 | EVENT_T_SCRIPT | 11 | no | 183602, 184002, 492201 |
+| 9 | 31 | EVENT_T_SCRIPT | 11 | yes | 183602, 184002, 492201 |
 | 10 | 17 | EVENT_T_SUMMONED_UNIT | 7 | yes | 206104, 206404, 206405 |
-| 11 | 30 | EVENT_T_LEAVE_COMBAT | 5 | no | 205802, 419601, 495202 |
+| 11 | 30 | EVENT_T_LEAVE_COMBAT | 5 | yes | 205802, 419601, 495202 |
 | 12 | 16 | EVENT_T_FRIENDLY_MISSING_BUFF | 4 | yes | 429903, 1060503, 1105301 |
 | 13 | 36 | EVENT_T_SPELL_HIT_TARGET | 4 | yes | 1443501, 1527705, 1527706 |
 | 14 | 18 | EVENT_T_TARGET_MANA | 3 | yes | 1048701, 1049901, 1050001 |
 | 15 | 23 | EVENT_T_AURA | 3 | yes | 1166602, 1432308, 1504102 |
 | 16 | 25 | EVENT_T_SUMMONED_JUST_DIED | 3 | yes | 485203, 485205, 565002 |
 | 17 | 15 | EVENT_T_FRIENDLY_IS_CC | 2 | yes | 945002, 1233905 |
-| 18 | 35 | EVENT_T_STEALTH_ALERT | 2 | no | 684603, 705301 |
+| 18 | 35 | EVENT_T_STEALTH_ALERT | 2 | yes | 684603, 705301 |
 | 19 | 13 | EVENT_T_TARGET_CASTING | 1 | yes | 1047203 |
-| 20 | 32 | EVENT_T_GROUP_MEMBER_DIED | 1 | no | 392707 |
-| 21 | 34 | EVENT_T_HIT_BY_AURA | 1 | no | 1638703 |
+| 20 | 32 | EVENT_T_GROUP_MEMBER_DIED | 1 | yes | 392707 |
+| 21 | 34 | EVENT_T_HIT_BY_AURA | 1 | yes | 1638703 |
 
 ### Creature AI event types: covered kinds
 
