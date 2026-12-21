@@ -596,6 +596,8 @@ fn a_distraction_holds_idle_movement_until_its_expiry_and_ends_on_an_engagement(
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn distract_faces_a_player_without_installing_creature_movement() {
     let (shard, line) = shard("distract-player");
+    // Inspect the facing spline before the next movement tick removes zero-length legs.
+    shard.clear_schedule("game_creature_move_schedule");
     // Isolate the effect from area PvP admission by directly selecting the player.
     shard.assert_sql(&format!(
         "UPDATE game_spell_effect SET target = {T_SELF} WHERE spell_id = {DISTRACT}"
