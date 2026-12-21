@@ -329,23 +329,27 @@ pub(crate) fn auction_house_for_interaction(
     player_guid: u64,
     auctioneer_guid: u64,
 ) -> Option<AuctionHousePolicy> {
-    let (_, auctioneer) = crate::npc_interaction::gate(
-        ctx,
-        player_guid,
-        auctioneer_guid,
-        crate::npc_interaction::NpcService::Auctioneer,
-    )
-    .ok()?;
-    let faction_group = ctx
-        .db
-        .game_faction_template()
-        .id()
-        .find(auctioneer.faction_template)?
-        .faction_group;
-    let house_id = lyracore_shared::auction::house_for_faction_template(
-        auctioneer.faction_template,
-        faction_group,
-    );
+    let house_id = if crate::gameobject::is_gameobject_guid(auctioneer_guid) {
+        crate::gameobject::auction_house_id(ctx, player_guid, auctioneer_guid)?
+    } else {
+        let (_, auctioneer) = crate::npc_interaction::gate(
+            ctx,
+            player_guid,
+            auctioneer_guid,
+            crate::npc_interaction::NpcService::Auctioneer,
+        )
+        .ok()?;
+        let faction_group = ctx
+            .db
+            .game_faction_template()
+            .id()
+            .find(auctioneer.faction_template)?
+            .faction_group;
+        lyracore_shared::auction::house_for_faction_template(
+            auctioneer.faction_template,
+            faction_group,
+        )
+    };
     ctx.db
         .game_auction_house()
         .id()
