@@ -571,6 +571,13 @@ fn messenger_alone_imports_the_invasion_greeting_and_zone_reports() {
 }
 
 #[test]
+fn alterac_collectors_import_their_stock_reports_without_a_menu_reference() {
+    for (entry, reply) in [(13176, 6784), (12096, 6732), (13236, 6099), (13442, 6177)] {
+        scripted_greeting(entry, reply);
+    }
+}
+
+#[test]
 fn either_res_fixer_imports_the_repair_greeting() {
     for entry in [13856, 13857] {
         scripted_greeting(entry, 6440);
