@@ -1305,8 +1305,7 @@ fn face_for_button(
     }
     let at = crate::world::position(ctx, &pet);
     let to = crate::world::position(ctx, target);
-    if !crate::spell::cast::resolve::creature_faces_target(at.orientation, to.x - at.x, to.y - at.y)
-    {
+    if !crate::spell::cast::resolve::spell_faces_target(at.orientation, to.x - at.x, to.y - at.y) {
         super::leg::stop_facing(ctx, &mut pet, (to.x, to.y));
         return pet.update(ctx);
     }
