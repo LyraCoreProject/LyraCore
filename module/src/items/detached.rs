@@ -3,8 +3,7 @@ use spacetimedb::{table, ReducerContext, Table};
 use super::{temporary_enchantment, StoredItem};
 use crate::{game_item_template, ItemInstance, ItemTemplate};
 
-/// An Item outside inventory belongs to one Listing or Mail. Their public rows
-/// retain the fields used for display and by Listings from before this table.
+/// An Item outside inventory belongs to one Listing or Mail.
 #[table(accessor = game_detached_item)]
 pub struct DetachedItem {
     #[primary_key]

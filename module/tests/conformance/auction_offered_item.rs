@@ -5,6 +5,7 @@ use super::{enter, fixture, Standalone};
 use lyracore_package_delta::fixture_ids::{FIXTURE_BLADE, SCENARIO_VENDOR_ENTRY};
 
 const CMSG_AUCTION_SELL_ITEM: u32 = 0x256;
+const CMSG_AUCTION_REMOVE_ITEM: u32 = 0x257;
 const CMSG_AUCTION_PLACE_BID: u32 = 0x25a;
 const SMSG_AUCTION_COMMAND_RESULT: u16 = 0x25b;
 const AUCTIONEER_AND_VENDOR: u32 = 4100;
@@ -113,6 +114,72 @@ fn assert_detached_before_destroy(packets: &[(u16, Vec<u8>)], item: u64, seller:
                 && !values.contains_key("field_8")
         })
     }));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn temporary_enchantment_pauses_until_a_cancelled_listing_is_collected() {
+    let (shard, guid, _, auctioneer) = auction_fixture("auction-temporary-enchantment");
+    shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
+    let mut connection = enter(&shard, guid);
+    shard.assert_sql(&format!(
+        "DELETE FROM game_item_instance WHERE owner_guid = {guid}"
+    ));
+    let item = super::buyback::grant(&shard, guid, FIXTURE_BLADE, 1);
+    super::buyback::poison(&shard, &mut connection, guid, item);
+    let enchantment = || {
+        shard.query_rows(&format!(
+            "SELECT enchant_id, duration_ms, charges, expires_at FROM game_temporary_enchantment WHERE item_guid = {item}"
+        ))
+    };
+
+    let applied = shard.query_rows("SELECT now_micros FROM game_conformance_clock")[0]
+        ["now_micros"]
+        .parse::<i64>()
+        .unwrap();
+    let set_time = |micros: i64| {
+        shard.assert_sql(&format!(
+            "UPDATE game_conformance_clock SET now_micros = {micros} WHERE id = 0"
+        ));
+    };
+
+    // Spend ten seconds of the minute in the bags, then leave the blade listed past expiry.
+    set_time(applied + 10_000_000);
+    request(
+        &mut connection,
+        CMSG_AUCTION_SELL_ITEM,
+        sell_item_body(auctioneer, item),
+    );
+    let listing = shard.query_rows(&format!(
+        "SELECT id FROM game_auction WHERE item_guid = {item}"
+    ))[0]["id"]
+        .parse::<u32>()
+        .unwrap();
+    assert!(enchantment().is_empty());
+    set_time(applied + 120_000_000);
+    let mut cancel = auctioneer.to_le_bytes().to_vec();
+    cancel.extend(listing.to_le_bytes());
+    request(&mut connection, CMSG_AUCTION_REMOVE_ITEM, cancel);
+    let mail = shard.query_rows(&format!(
+        "SELECT mail_id FROM game_mail_item_guid WHERE item_guid = {item}"
+    ))[0]["mail_id"]
+        .clone();
+    assert!(enchantment().is_empty());
+
+    // Another minute in Mail must leave all fifty seconds intact.
+    let collected = applied + 180_000_000;
+    set_time(collected);
+    shard.assert_call("realm_mail_take_item", &[&actor(guid), &mail]);
+    let resumed = enchantment();
+    assert_eq!(resumed.len(), 1);
+    assert_eq!(resumed[0]["enchant_id"], "323");
+    assert_eq!(resumed[0]["charges"], "40");
+    assert_eq!(resumed[0]["duration_ms"], "50000");
+    let due = collected + 50_000_000;
+    let expiry = shard.query_rows(&format!(
+        "SELECT parked_micros FROM game_conformance_arming WHERE due_micros = {due}"
+    ));
+    assert_eq!(expiry.len(), 1, "{resumed:?}");
 }
 
 #[test]
