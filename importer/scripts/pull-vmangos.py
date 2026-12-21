@@ -2,6 +2,7 @@
 
 import argparse
 import hashlib
+from http.client import IncompleteRead
 import json
 import os
 from pathlib import Path
@@ -203,11 +204,11 @@ def fetch_locked(output, lock_path):
     commit = lock["commit"]
     destination = output / f"{commit}-{lock['sqlite_sha256'][:16]}"
     sqlite = destination / "mangos.sqlite"
-    if not sqlite.is_file():
+    local = os.environ.get("LYRACORE_VMANGOS_SQLITE")
+    if local or not sqlite.is_file():
         with tempfile.TemporaryDirectory(prefix=".fetch-", dir=output) as scratch:
             staging = Path(scratch)
             staged = staging / sqlite.name
-            local = os.environ.get("LYRACORE_VMANGOS_SQLITE")
             if local:
                 path = Path(local)
                 if not path.is_file() or not 0 < path.stat().st_size <= MAX_SQLITE_BYTES:
@@ -216,7 +217,9 @@ def fetch_locked(output, lock_path):
             else:
                 download_locked(lock, staging, staged)
             verify_locked(staged, lock)
-            os.rename(staging, destination)
+            # Repair a corrupt cache only after the replacement passes every check.
+            destination.mkdir(exist_ok=True)
+            os.replace(staged, sqlite)
     else:
         verify_locked(sqlite, lock)
     report = {**lock, "sqlite_path": str(sqlite), "matches_accepted_lock": True,
@@ -290,7 +293,20 @@ def fetch(output, lock_path=DEFAULT_LOCK, accept_lock=False):
         migrations = migration_fingerprint(sqlite)
         actual = snapshot_lock(commit, migrations)
         # A retired commit must not block a verified db_latest download.
-        comparison = compare_lock(accepted, actual, allow_unreachable=accept_lock or pinned_digest is not None)
+        warning = None
+        try:
+            comparison = compare_lock(accepted, actual, allow_unreachable=accept_lock or pinned_digest is not None)
+        except HTTPError as error:
+            if accept_lock or error.code not in (403, 429):
+                raise
+            # Comparison is informational. The release asset digest was checked above.
+            headers = error.headers or {}
+            limited = (error.code == 429 or headers.get("X-RateLimit-Remaining") == "0"
+                       or headers.get("Retry-After") is not None)
+            comparison = "rate limited" if limited else "comparison forbidden"
+            reason = "GitHub API rate limit reached" if limited else "GitHub denied access (possible API rate limit)"
+            warning = (f"{reason}. Continuing with the verified download. "
+                       "Retry later if you need the commit comparison.")
         sqlite_digest = digest(sqlite)
         if comparison == "matches" and pinned_digest and sqlite_digest != pinned_digest:
             comparison = "SQLite digest changed"
@@ -316,6 +332,8 @@ def fetch(output, lock_path=DEFAULT_LOCK, accept_lock=False):
             "comparison_to_previous_lock": comparison,
             "source_profile_gate": "not evaluated by fetch",
         }
+        if warning:
+            report["warning"] = warning
         write_json(output / "current.json", report)
         return report
 
@@ -333,6 +351,9 @@ def main():
         report = (fetch_locked(args.output, args.lock) if args.locked
                   else fetch(args.output, args.lock, args.accept_lock))
         print(json.dumps(report, indent=2, sort_keys=True))
+    except IncompleteRead:
+        print("vmangos download was interrupted. Run the import again.", file=sys.stderr)
+        return 1
     except (OSError, ValueError, KeyError, sqlite3.Error, zipfile.BadZipFile) as error:
         print(f"vmangos fetch failed: {error}", file=sys.stderr)
         return 1

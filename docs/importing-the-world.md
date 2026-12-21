@@ -68,7 +68,9 @@ By default, each import fetches the SQLite archive currently attached to the
 [vmangos `db_latest` release](https://github.com/vmangos/core/releases/tag/db_latest).
 Upstream replaces this archive, so two imports can use different commits. The CLI
 verifies the archive against GitHub's SHA-256 digest, prints the commit and records it
-with the SQLite file location in `.import/vmangos/current.json`.
+with the SQLite file location in `.import/vmangos/current.json`. Each import keeps its
+own selection throughout the run. If GitHub rate-limits the optional commit comparison,
+the CLI warns you and continues with the verified download.
 
 Look for `World Source findings` at the end of the import. Each Shard's summary gives the
 commit, the number of findings and the affected tables. For example, an unrecognized
@@ -85,7 +87,8 @@ the SQLite file's SHA-256 and migration fingerprint before use.
 
 GitHub lists December 27, 2026 as the artifact expiry date. If it is unavailable,
 run without `--pinned` for the latest snapshot. To use your own copy of the exact
-pinned file, run the following command. The same SQLite checks apply.
+pinned file, run the following command. The local file takes precedence over the cache.
+The CLI replaces the cached copy only after the local file passes the same SQLite checks.
 
 ```bash
 LYRACORE_VMANGOS_SQLITE=/path/to/mangos.sqlite lyracore import --pinned
