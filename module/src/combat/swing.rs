@@ -30,7 +30,7 @@ fn melee_pass(ctx: &ReducerContext) {
     crate::gameobject::lifecycle::advance_deadlines(ctx);
     super::inactive_grid::evade_inactive_grids(ctx);
     leash_pass(ctx);
-    aggro_pass(ctx);
+    ranged_aggro_pass(ctx);
     resolve_swing(ctx);
 }
 
@@ -232,24 +232,22 @@ pub(crate) fn stop_casting_for_evade(ctx: &ReducerContext, creature: u64) {
     super::queued_strike::interrupt_of(ctx, creature);
 }
 
-fn aggro_pass(ctx: &ReducerContext) {
+fn ranged_aggro_pass(ctx: &ReducerContext) {
     let melee = ctx.db.game_melee_attack();
     let entities = ctx.db.game_world_entity();
 
-    // Retaliation is decided against the same snapshot for every attacker.
-    // Index the rows already scanned instead of seeking once per fired hand.
+    // Ranged attacks can still be in flight when the hand fires.
     let mut engaged = std::collections::HashSet::new();
     let mut candidates = Vec::new();
     for atk in melee.iter() {
         engaged.insert(atk.attacker_guid);
-        let ranged = atk.ranged_spell_id != 0;
-        let fired = atk.last_swing_ms != 0 || atk.last_offhand_swing_ms != 0;
-        if (ranged || fired) && super::swing_clock::is_character(atk.attacker_guid) {
-            candidates.push((atk.attacker_guid, atk.target_guid, ranged, fired));
+        if atk.ranged_spell_id != 0 && super::swing_clock::is_character(atk.attacker_guid) {
+            let fired = atk.last_swing_ms != 0 || atk.last_offhand_swing_ms != 0;
+            candidates.push((atk.attacker_guid, atk.target_guid, fired));
         }
     }
     let mut new_aggro = Vec::new();
-    for (source, victim, is_ranged, fired) in candidates {
+    for (source, victim, fired) in candidates {
         if engaged.contains(&victim) {
             continue;
         }
@@ -261,9 +259,7 @@ fn aggro_pass(ctx: &ReducerContext) {
         if attacker.is_player()
             && !target.is_player()
             && !target.dead
-            && ((is_ranged
-                && target.unit_flags & lyracore_shared::constants::unit_flags::IN_COMBAT != 0)
-                || (fired && within_moving_reach(ctx, &attacker, &target)))
+            && (target.in_combat() || (fired && within_moving_reach(ctx, &attacker, &target)))
         {
             engaged.insert(target.guid);
             new_aggro.push((target.guid, attacker.guid));
@@ -282,6 +278,23 @@ fn within_moving_reach(ctx: &ReducerContext, attacker: &WorldEntity, target: &Wo
         ..MeleeBody::of(ctx, unit)
     };
     in_melee_reach(&moving(attacker), &moving(target))
+}
+
+// Unit::AttackerStateUpdate calls AttackedBy even on a miss. Waiting for
+// the next melee tick lets proximity aggro choose a bystander first.
+fn retaliate_to_swing(ctx: &ReducerContext, attacker: &WorldEntity, target: &WorldEntity) {
+    if attacker.is_player()
+        && !target.is_player()
+        && ctx
+            .db
+            .game_melee_attack()
+            .attacker_guid()
+            .find(target.guid)
+            .is_none()
+    {
+        engage_passive_creature(ctx, target.guid, attacker.guid);
+        arm_creature_engagement(ctx, target.guid, attacker.guid, false);
+    }
 }
 
 pub(super) fn usable_offhand(ctx: &ReducerContext, unit: &WorldEntity) -> Option<(u32, u32, u32)> {
@@ -455,6 +468,7 @@ fn resolve_offhand_swing(
         });
         crate::MeleeAttack::update(ctx, fresh);
     }
+    retaliate_to_swing(ctx, attacker, target);
 }
 
 pub(crate) fn offhand_damage(
@@ -1512,6 +1526,7 @@ fn fire_melee_swing(
 
     // Enter combat after entity writes so a stale snapshot cannot erase the flag.
     super::engage::enter_hit_combat(ctx, attacker_guid, target_guid);
+    retaliate_to_swing(ctx, attacker, target);
 }
 
 fn stamp_main_hand(ctx: &ReducerContext, attacker: &WorldEntity, now_ms: u32) {
