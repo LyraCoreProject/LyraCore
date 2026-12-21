@@ -147,6 +147,7 @@ def cooldown(p):
 
 def cast_on_target(p, target, spell):
     for _ in range(3):
+        start = len(p.events)
         p.send(0x12e, cast(spell, target))
         while True:
             op, body = p.receive()
@@ -155,22 +156,25 @@ def cast_on_target(p, target, spell):
             if op == 0x132 and packed_guid(body) == p.guid and spell_id(body) == spell:
                 hits, misses, _ = spell_go_parts(body)
                 if target in hits:
-                    return
+                    return start
                 check(any(g == target and reason in (1, 2) for g, reason in misses),
                       f'spell={spell} hits={hits} misses={misses}')
                 time.sleep(2)
+                p.collect()
                 break
     raise ValueError(f'three misses for spell {spell}')
 
 
 def channel(p, target):
-    cast_on_target(p, target, DRAIN)
-    if not p.packets(0x13a):
+    start = cast_on_target(p, target, DRAIN)
+    if not any(op == 0x13a for op, _ in p.events[start:]):
         p.wait(0x13a)
     p.collect()
-    starts = [u32(b, 4) for b in p.packets(0x139) if u32(b) == DRAIN]
-    ends = [u32(b) for b in p.packets(0x13a)]
-    ticks = [u32(data, 4) for dest, src, data in map(guid_pair, p.packets(0x250))
+    packets = p.events[start:]
+    starts = [u32(b, 4) for op, b in packets if op == 0x139 and u32(b) == DRAIN]
+    ends = [u32(b) for op, b in packets if op == 0x13a]
+    damage = (b for op, b in packets if op == 0x250)
+    ticks = [u32(data, 4) for dest, src, data in map(guid_pair, damage)
              if dest == target and src == p.guid and u32(data) == DRAIN and data[17]]
     detail = f'Drain Life durations={starts} updates={ends} damage={ticks}'
     check(starts == [5000] and ends == [0] and len(ticks) == 5 and all(ticks), detail)

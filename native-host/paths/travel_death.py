@@ -13,6 +13,7 @@ from struct import pack, unpack_from
 import time
 
 from headless import creates_for, out_of_range, packed_guid
+from paths.dungeon_raid import FACTORY, attackers
 from walk_client import check
 from walk_wire import u32, updates
 
@@ -28,7 +29,7 @@ DEADMINES_ENTRANCE = (-11208.50, 1685.34, 25.76)
 DEADMINES_EXIT = (-14.36, -393.38, 64.56)
 FACTORY_APPROACH = ((-36, -384, 57), (-64, -390, 55), (-94, -399, 58),
                     (-121, -409, 59), (-150, -412, 60), (-171, -430, 58),
-                    (-179, -449, 55), (-185, -459, 54.56))
+                    (-179, -449, 55), FACTORY)
 FACTORY_LEVER = 101831
 WATER_BARREL, FOOD_CRATE = 3658, 3719
 # Elwynn has 37 spots for one of these and fills 17 at a time. The Goldshire inn holds one spot.
@@ -37,6 +38,8 @@ CONTAINER_SPOTS = ((-9500.53, 81.37, 57.46), (-9630.97, -53.88, 44.63),
                    (-9379.27, -115.02, 58.73), (-9307.25, -291.37, 70.43))
 HEARTHSTONE, HEARTH_SPELL = 6948, 8690
 GM, GHOST = 0x08, 0x10
+IN_COMBAT = 0x80000
+OPENING = 22810
 
 
 def place_from_packets(player, packets):
@@ -311,29 +314,63 @@ def gameobject(player, *entries):
     return min(choices, key=lambda guid: math.dist(player.point, player.points[guid]), default=None)
 
 
-def chest(player):
+def clear_container_combat(player):
     player.collect()
+    deadline = time.monotonic() + 10
+    while player.me.get(46, 0) & IN_COMBAT:
+        check(player.me.get(22, 0), 'Character died near the container')
+        check(time.monotonic() < deadline, 'Character still in combat near the container')
+        for guid in sorted(attackers(player)):
+            if player.types.get(guid) == 3 and player.fields[guid].get(22):
+                player.target(guid)
+                player.chat('.kill')
+        if player.me.get(46, 0) & IN_COMBAT:
+            time.sleep(0.25)
+            player.collect()
+
+
+def chest(player):
+    try:
+        return open_container(player)
+    finally:
+        clear_container_combat(player)
+
+
+def open_container(player):
+    clear_container_combat(player)
     spots = iter(CONTAINER_SPOTS)
     while (guid := gameobject(player, WATER_BARREL, FOOD_CRATE)) is None:
         spot = next(spots, None)
         check(spot is not None, 'no Water Barrel or Food Crate in the five spots nearest '
               'the Goldshire inn; about 1 Realm in 28 fills none of them')
         player.move(spot)
+        clear_container_combat(player)
     found = f'entry={player.fields[guid].get(3)} at {player.points[guid]}'
     player.approach(guid)
     target = pack('<Q', guid)
-    player.send(0xb1, target)
     raw = guid.to_bytes(8, 'little')
     mask = sum(1 << index for index, value in enumerate(raw) if value)
-    player.send(0x12e, pack('<IHB', 22810, 0x0800, mask) + bytes(value for value in raw if value))
-    while True:
-        player.collect()
-        contents = [body for body in player.packets(0x160) if body.startswith(target)]
-        if contents:
+    opening = pack('<IHB', OPENING, 0x0800, mask) + bytes(value for value in raw if value)
+    interrupted = pack('<IBB', OPENING, 2, 0x23)
+    for attempt in range(3):
+        clear_container_combat(player)
+        prior_attackers = attackers(player)
+        start = len(player.events)
+        player.send(0xb1, target)
+        player.send(0x12e, opening)
+        while True:
+            player.collect()
+            packets = player.events[start:]
+            contents = [body for op, body in packets if op == 0x160 and body.startswith(target)]
+            errors = [body for op, body in packets if op == 0x130 and len(body) > 5]
+            if errors or contents:
+                break
+            time.sleep(0.25)
+        if not errors:
             break
-        errors = [body.hex() for body in player.packets(0x130) if len(body) > 5]
-        check(not errors, f'Opening - No Text cast refusals={errors}')
-        time.sleep(0.25)
+        under_attack = player.me.get(46, 0) & IN_COMBAT or attackers(player) - prior_attackers
+        check(attempt < 2 and errors == [interrupted] and under_attack and not contents,
+              f'Opening - No Text cast refusals={[body.hex() for body in errors]}')
     check(len(contents) == 1 and len(contents[0]) >= 14 and contents[0][8] != 0,
           f'container loot replies={[body.hex() for body in contents]}')
     player.release(guid)
@@ -406,7 +443,7 @@ def factory_levers(first, second):
     first.collect()
     second.collect()
     after = first.fields[first_lever].get(14), second.fields[second_lever].get(14)
-    check(after[0] != before[0] and after[1] == before[1],
+    check(after[0] != before[0] and before[1] == after[1] == 1,
           f'CMSG_GAMEOBJ_USE lever states before={before} after={after}')
     return (f'different lever GUIDs, state {before[0]} to {after[0]} in the first Instance, '
             f'{after[1]} in the second')
@@ -532,7 +569,7 @@ def run(walk):
     step('bind', 'confirm Farley as innkeeper and receive the local bind point',
          set_home, needs=['goldshire_inn'])
     step('chest', 'Water Barrel or Food Crate opens a loot window', lambda: chest(player),
-         needs=['goldshire_inn'], timeout=150)
+         needs=['goldshire_inn'], timeout=150, assisted=True)
     step('westfall_roost', 'walk from Sentinel Hill to Thor',
          westfall_roost, needs=['primary'], timeout=45, assisted=True)
     step('learn_westfall', 'learn flight node 4 from Thor',
