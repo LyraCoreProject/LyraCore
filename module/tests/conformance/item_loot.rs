@@ -1225,8 +1225,14 @@ fn only_a_successful_open_lock_cast_advances_the_gameobject_spell_objective() {
         "debug_set_skill",
         &[&character, &LOCKPICKING.to_string(), "90"],
     );
-    assert_eq!(cast(&mut stage, true), "1");
-    assert_eq!(cast(&mut stage, false), "1", "the lock is already open");
+    stage
+        .shard
+        .insert_row("game_gameobject_unlocked", &[("go_guid", &chest)]);
+    assert_eq!(
+        cast(&mut stage, true),
+        "1",
+        "a successful cast credits the quest even if the placement was unlocked earlier"
+    );
 }
 
 #[test]

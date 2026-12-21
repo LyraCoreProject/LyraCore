@@ -3748,24 +3748,22 @@ pub(crate) fn opening_target(
     })
 }
 
-/// Spell::EffectOpenLock. Only the first opening supplies an object for quest credit.
 pub(crate) fn unlock_by_spell(
     ctx: &ReducerContext,
     caster_guid: u64,
     go_guid: u64,
     effect: &crate::SpellEffect,
     cast_item_entry: Option<u32>,
-) -> Result<Option<GameObject>, CastGateRefusal> {
+) -> Result<GameObject, CastGateRefusal> {
     unlock_gameobject(ctx, caster_guid, go_guid, Some((effect, cast_item_entry)))
 }
 
-/// Returns the object only when this action actually opens the lock.
 fn unlock_gameobject(
     ctx: &ReducerContext,
     caster_guid: u64,
     go_guid: u64,
     cast: Option<(&crate::SpellEffect, Option<u32>)>,
-) -> Result<Option<GameObject>, CastGateRefusal> {
+) -> Result<GameObject, CastGateRefusal> {
     let (go, tmpl) = opening_target(ctx, caster_guid, go_guid)?;
     check_opening_state(ctx, caster_guid, &go, &tmpl, true)?;
     if tmpl.lock_id == 0 {
@@ -3812,8 +3810,7 @@ fn unlock_gameobject(
         climb
     };
     let locks = ctx.db.game_gameobject_unlocked();
-    let first = locks.go_guid().find(go_guid).is_none();
-    if first {
+    if locks.go_guid().find(go_guid).is_none() {
         locks.insert(GameObjectUnlocked { go_guid });
     }
     // SendLoot and the open callbacks precede UpdateGatherSkill. The
@@ -3847,7 +3844,7 @@ fn unlock_gameobject(
             }
         }
     }
-    Ok(first.then_some(go))
+    Ok(go)
 }
 
 pub(crate) fn request_use_gameobject(
