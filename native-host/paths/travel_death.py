@@ -30,6 +30,11 @@ FACTORY_APPROACH = ((-36, -384, 57), (-64, -390, 55), (-94, -399, 58),
                     (-121, -409, 59), (-150, -412, 60), (-171, -430, 58),
                     (-179, -449, 55), (-185, -459, 54.56))
 FACTORY_LEVER = 101831
+WATER_BARREL, FOOD_CRATE = 3658, 3719
+# Elwynn has 37 spots for one of these and fills 17 at a time. The Goldshire inn holds one spot.
+# These are the next four, in walking order.
+CONTAINER_SPOTS = ((-9500.53, 81.37, 57.46), (-9630.97, -53.88, 44.63),
+                   (-9379.27, -115.02, 58.73), (-9307.25, -291.37, 70.43))
 HEARTHSTONE, HEARTH_SPELL = 6948, 8690
 GM, GHOST = 0x08, 0x10
 
@@ -300,16 +305,21 @@ def spirit_healer(player):
     return f'Resurrection Sickness aura 15007, durability before/after/max={losses}'
 
 
-def gameobject(player, entry):
+def gameobject(player, *entries):
     choices = [guid for guid, kind in player.types.items() if kind == 5
-               and player.fields[guid].get(3) == entry and guid in player.points]
+               and player.fields[guid].get(3) in entries and guid in player.points]
     return min(choices, key=lambda guid: math.dist(player.point, player.points[guid]), default=None)
 
 
 def chest(player):
     player.collect()
-    guid = gameobject(player, 3719)
-    check(guid is not None, 'no Food Crate visible at Goldshire inn')
+    spots = iter(CONTAINER_SPOTS)
+    while (guid := gameobject(player, WATER_BARREL, FOOD_CRATE)) is None:
+        spot = next(spots, None)
+        check(spot is not None, 'no Water Barrel or Food Crate in the five spots nearest '
+              'the Goldshire inn; about 1 Realm in 28 fills none of them')
+        player.move(spot)
+    found = f'entry={player.fields[guid].get(3)} at {player.points[guid]}'
     player.approach(guid)
     target = pack('<Q', guid)
     player.send(0xb1, target)
@@ -325,9 +335,9 @@ def chest(player):
         check(not errors, f'Opening - No Text cast refusals={errors}')
         time.sleep(0.25)
     check(len(contents) == 1 and len(contents[0]) >= 14 and contents[0][8] != 0,
-          f'Food Crate loot replies={[body.hex() for body in contents]}')
+          f'container loot replies={[body.hex() for body in contents]}')
     player.release(guid)
-    return f'SMSG_LOOT_RESPONSE Food Crate item slots={contents[0][13]}'
+    return f'SMSG_LOOT_RESPONSE {found}, item slots={contents[0][13]}'
 
 
 def deadmines_mouth(client):
@@ -521,7 +531,8 @@ def run(walk):
          needs=['primary'], timeout=65, assisted=True)
     step('bind', 'confirm Farley as innkeeper and receive the local bind point',
          set_home, needs=['goldshire_inn'])
-    step('chest', 'Food Crate opens a loot window', lambda: chest(player), needs=['goldshire_inn'])
+    step('chest', 'Water Barrel or Food Crate opens a loot window', lambda: chest(player),
+         needs=['goldshire_inn'], timeout=150)
     step('westfall_roost', 'walk from Sentinel Hill to Thor',
          westfall_roost, needs=['primary'], timeout=45, assisted=True)
     step('learn_westfall', 'learn flight node 4 from Thor',
