@@ -44,9 +44,8 @@ impl Mesh {
     }
 }
 
-// Classic MLIQ has a 30-byte header and 8 bytes per vertex. The WMO crate
-// retains only a header, so read this chunk from the group before placement.
-fn liquid_chunk(bytes: &[u8]) -> Option<&[u8]> {
+// wow-wmo 0.7 omits nested MODR and retains only a header for MLIQ.
+fn group_chunk<'a>(bytes: &'a [u8], wanted: &[u8; 4]) -> Option<&'a [u8]> {
     let mut rest = bytes;
     while rest.len() >= 8 {
         let size = u32::from_le_bytes(rest[4..8].try_into().ok()?) as usize;
@@ -56,7 +55,7 @@ fn liquid_chunk(bytes: &[u8]) -> Option<&[u8]> {
             rest = rest.get(68..)?;
             continue;
         }
-        if tag == b"QILM" {
+        if tag == wanted {
             return rest.get(..size);
         }
         rest = rest.get(size..)?;
@@ -64,6 +63,25 @@ fn liquid_chunk(bytes: &[u8]) -> Option<&[u8]> {
     None
 }
 
+fn doodad_references(bytes: &[u8]) -> impl Iterator<Item = u32> + '_ {
+    group_chunk(bytes, b"RDOM")
+        .unwrap_or_default()
+        .chunks_exact(2)
+        .map(|pair| u32::from(u16::from_le_bytes([pair[0], pair[1]])))
+}
+
+#[test]
+fn nested_doodad_references_are_read_from_the_group() {
+    let mut group = b"PGOM".to_vec();
+    group.extend(80u32.to_le_bytes());
+    group.extend([0; 68]);
+    group.extend(b"RDOM");
+    group.extend(4u32.to_le_bytes());
+    group.extend([1, 0, 0, 1]);
+    assert_eq!(doodad_references(&group).collect::<Vec<_>>(), [1, 256]);
+}
+
+// Classic MLIQ has a 30-byte header and 8 bytes per vertex.
 fn append_liquid(
     data: &[u8],
     root_id: u32,
@@ -159,6 +177,40 @@ pub(crate) struct InstanceSkips {
     pub(crate) invalid_sets: usize,
 }
 
+fn collision_root(bytes: &[u8]) -> Result<wow_wmo::root_parser::WmoRoot> {
+    let mut reader = Cursor::new(bytes);
+    let mut chunks = wow_wmo::discover_wmo_chunks(&mut reader)?;
+    // Blackfathom has non-UTF-8 strings outside the collision metadata.
+    chunks
+        .chunks
+        .retain(|chunk| matches!(chunk.id.as_str(), "MVER" | "MOHD" | "MODS"));
+    anyhow::ensure!(
+        chunks
+            .chunks
+            .iter()
+            .any(|chunk| chunk.id.as_str() == "MOHD" && chunk.size >= 64),
+        "missing or truncated MOHD"
+    );
+    wow_wmo::root_parser::parse_root_file(&mut reader, chunks)
+        .map_err(|error| anyhow::anyhow!("{error}"))
+}
+
+#[test]
+fn collision_root_ignores_non_utf8_texture_names() {
+    let mut bytes = b"REVM".to_vec();
+    bytes.extend(4u32.to_le_bytes());
+    bytes.extend(17u32.to_le_bytes());
+    bytes.extend(b"DHOM");
+    bytes.extend(64u32.to_le_bytes());
+    let mut header = [0; 64];
+    header[4] = 3;
+    bytes.extend(header);
+    bytes.extend(b"XTOM");
+    bytes.extend(2u32.to_le_bytes());
+    bytes.extend([0xff, 0]);
+    assert_eq!(collision_root(&bytes).unwrap().n_groups, 3);
+}
+
 // MOPY collision: 0x08 set, or neither 0x04 nor 0x02 set.
 fn wmo_tris(
     chain: &mut PatchChain,
@@ -168,11 +220,7 @@ fn wmo_tris(
     let root_bytes = chain
         .read_file(name)
         .with_context(|| format!("reading WMO root {name}"))?;
-    let wow_wmo::ParsedWmo::Root(root) = wow_wmo::parse_wmo(&mut Cursor::new(&root_bytes))
-        .with_context(|| format!("parsing WMO root {name}"))?
-    else {
-        bail!("{name} parsed as a group file, expected root");
-    };
+    let root = collision_root(&root_bytes).with_context(|| format!("parsing WMO root {name}"))?;
     let stem = name.rsplit_once('.').map_or(name, |(stem, _)| stem);
     let mut tris = Vec::new();
     let mut refs = HashSet::new();
@@ -194,7 +242,7 @@ fn wmo_tris(
             }
         };
         if instance.is_some() {
-            refs.extend(group.doodad_refs.iter().copied().map(u32::from));
+            refs.extend(doodad_references(&bytes));
         }
         // Reserve the high bit for a resolved group/area pair. A group without
         // an ID still needs a distinct local key for its floor and liquid.
@@ -211,7 +259,7 @@ fn wmo_tris(
             eprintln!("vmap: skipping invalid group ID in {gname}");
             continue;
         }
-        if let Some(data) = liquid_chunk(&bytes) {
+        if let Some(data) = group_chunk(&bytes, b"QILM") {
             let kind = if root.flags & 4 != 0 {
                 group.group_liquid
             } else if group.group_liquid == 15 {
@@ -348,11 +396,7 @@ fn wmo_calibration_points(chain: &mut PatchChain, name: &str) -> Result<Vec<[f32
     let root_bytes = chain
         .read_file(name)
         .with_context(|| format!("reading WMO root {name}"))?;
-    let wow_wmo::ParsedWmo::Root(root) = wow_wmo::parse_wmo(&mut Cursor::new(&root_bytes))
-        .with_context(|| format!("parsing WMO root {name}"))?
-    else {
-        bail!("{name} parsed as a group file, expected root");
-    };
+    let root = collision_root(&root_bytes).with_context(|| format!("parsing WMO root {name}"))?;
     mohd_calibration_points(root.bounding_box_min, root.bounding_box_max)
         .with_context(|| format!("validating WMO root bounds {name}"))
 }

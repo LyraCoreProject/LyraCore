@@ -1075,9 +1075,11 @@ fn whole_instance_plans(
             crate::nav::load_instance_mesh(chain, p, skips)
         })?;
         println!(
-            "vmap: map {map_id} {name} triangles={} packed_rows={} seconds={:.3}",
+            "vmap: map {map_id} {name} triangles={} packed_rows={} cells={} bytes={} seconds={:.3}",
             plan.world_tris,
             plan.shard_rows,
+            plan.keys.len(),
+            plan.total_bytes,
             start.elapsed().as_secs_f64()
         );
         if plan.world_tris == 0 {
@@ -2090,6 +2092,7 @@ mod tests {
                 .map(|plan| plan.map_id)
                 .collect::<BTreeSet<_>>()
         );
+        assert!(plans.iter().all(|plan| plan.shard_rows > 0));
         assert!(plans
             .iter()
             .any(|plan| plan.map_id == 36 && plan.keys.len() > 9));
