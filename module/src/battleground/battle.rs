@@ -785,9 +785,10 @@ pub(crate) fn teleporting(
     }
 }
 
-/// Only controlled, permanent pets return after a world port (Player::UnsummonPetTemporaryIfAny).
 fn save_for_port(pet: &WorldEntity, creating_spell: u32, duration_ms: u32) -> Option<PortPet> {
-    (!pet.dead && pet.health > 0 && duration_ms == 0).then_some(PortPet {
+    // SpellDuration.dbc uses -1 (imported as u32::MAX) for permanent demon summons.
+    let permanent = matches!(duration_ms, 0 | u32::MAX);
+    (!pet.dead && pet.health > 0 && permanent).then_some(PortPet {
         character_guid: pet.owner_guid,
         entry: pet.entry,
         creating_spell,
@@ -2146,6 +2147,19 @@ mod tests {
         guide.dead = false;
         guide.instance_id = 0;
         assert_eq!(guide_side(&guide), None);
+    }
+
+    #[test]
+    fn logout_keeps_an_infinite_duration_imps_health_and_mana() {
+        let mut imp = WorldEntity::blank(2, 0, 0, [0.0; 4]);
+        imp.owner_guid = 1;
+        imp.entry = 416;
+        imp.health = 17;
+        imp.set_own_pool(23, 100);
+        let saved = save_for_port(&imp, 688, u32::MAX).unwrap();
+        assert_eq!((saved.health, saved.power), (17, 23));
+        imp.health = 0;
+        assert!(save_for_port(&imp, 688, u32::MAX).is_none());
     }
 
     #[test]
