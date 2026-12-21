@@ -1418,7 +1418,7 @@ impl Source {
                     return Err("event-command-delay".into());
                 }
                 if command.kind == 48 && command.flags & 4 == 0 {
-                    return Err("command:48:parameters".into());
+                    return Err("command:48:requires-lethal-self-damage".into());
                 }
                 if command.condition != 0
                     && self
@@ -1441,11 +1441,7 @@ impl Source {
                     local = Command {
                         target: 0,
                         target_params: [0; 2],
-                        flags: if matches!(command.kind, 48 | 74) {
-                            4
-                        } else {
-                            0
-                        },
+                        flags: if command.kind == 48 { 4 } else { 0 },
                         condition: 0,
                         ..command.clone()
                     };
@@ -2350,6 +2346,7 @@ impl Source {
             18 if actor && no_extra => Ok(format!("force-despawn:{a}:{b}")),
             // The target selection never changes the source without a swap.
             19 if c.flags & !(4 | 8) == 0 => self.equipment(c),
+            20 if b > 1 => Err("command:20:datalong2-must-be-boolean".into()),
             20 if actor && (a != 19 || c.flags == 0) && matches!(a, 6 | 7 | 19) => {
                 c.targeted_motion()
             }
@@ -2409,6 +2406,7 @@ impl Source {
             48 if actor && target == "self" && c.longs == [100, 1, 0, 0] => {
                 Ok("lethal-self-damage".into())
             }
+            48 => Err("command:48:requires-lethal-self-damage".into()),
             49 if c.target <= 1 && a == 1 => Ok("zone-combat".into()),
             49 if c.target <= 1 && a == 0 => Ok("zone-combat-refresh".into()),
             50 if c.target <= 1 => Ok(format!("help:{}", c.help_radius()?)),
@@ -2736,6 +2734,11 @@ impl Command {
         let native_guard = matches!(self.kind, 0 | 15 | 38 | 39 | 61..=66 | 68 | 69 | 90 | 92)
             || self.extra_creature_action();
         if guarded && !native_guard {
+            return true;
+        }
+        // Adjusting the actor still requires a successful threat lookup. Atiesh
+        // selects random threat before resetting equipment, Amarassan his victim.
+        if matches!(self.kind, 19 | 55) && matches!(self.target, 1..=7) {
             return true;
         }
         match self.target {
