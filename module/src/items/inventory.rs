@@ -2330,6 +2330,34 @@ mod tests {
         assert!(fits_equipment_slot(&template, equip_slot::OFFHAND, 1, true));
     }
 
+    #[test]
+    fn relics_fit_only_the_ranged_slot_of_their_class() {
+        use super::{fits_equipment_slot, invtype, resolve_equip_slot};
+
+        assert_eq!(
+            resolve_equip_slot(invtype::RELIC, false, |slot| slot == equip_slot::RANGED),
+            Some(equip_slot::RANGED)
+        );
+        for (subclass, wearer) in [(7, 2), (8, 11), (9, 7), (0, 9)] {
+            let mut relic = crate::ItemTemplate::blank(8, "");
+            relic.class = 4;
+            relic.subclass = subclass;
+            relic.inventory_type = invtype::RELIC;
+            for class in [1, 2, 3, 4, 5, 7, 8, 9, 11] {
+                assert_eq!(
+                    fits_equipment_slot(&relic, equip_slot::RANGED, class, false),
+                    class == wearer
+                );
+            }
+            assert!(!fits_equipment_slot(
+                &relic,
+                equip_slot::OFFHAND,
+                wearer,
+                false
+            ));
+        }
+    }
+
     fn backpack_filler(except: &[u8]) -> Vec<ItemInstance> {
         (BACKPACK_SLOT_0..BACKPACK_SLOT_END)
             .filter(|slot| !except.contains(slot))

@@ -2543,6 +2543,45 @@ fn stealth_alert_addresses_the_moving_player_and_rearms_without_aggro() {
 }
 
 #[test]
+fn a_once_only_movement_event_rearms_on_aggro_instead_of_combat_exit() {
+    let subject = EventAiSubject::Entry(ENTRY);
+    let arrival = MovementInform::Point(1);
+    let mut rule = condition_rule(29, EventCondition::OnMovementInform(arrival));
+    rule.execution = ExecutionPolicy::ScriptEvent(ScriptEventPolicy {
+        not_casting: false,
+        check_result: false,
+        predicate: EventPredicate::Always,
+    });
+    rule.selection = InstructionSelection::CommandLists(CommandLists {
+        ends: vec![2],
+        abort_on_failure: vec![],
+        random: false,
+    });
+    rule.instructions
+        .push(CreatureInstruction::Emote(EmoteInstruction {
+            emote_id: 7,
+            target: InstructionTarget::SelfActor,
+        }));
+    rule.instructions.push(CreatureInstruction::CombatStop(
+        InstructionTarget::SelfActor,
+    ));
+    let mut scenario = world().eventai_native_definition(EventAiDefinition {
+        subject,
+        revision: normalized_revision(subject, std::slice::from_ref(&rule)),
+        rules: vec![rule],
+    });
+
+    scenario.movement_inform(CREATURE, arrival);
+    assert_eq!(scenario.eventai_emotes().len(), 1);
+    assert!(!scenario.eventai_is_engaged(CREATURE));
+    scenario.movement_inform(CREATURE, arrival);
+    assert_eq!(scenario.eventai_emotes().len(), 1);
+    EngageSink::engage(&mut scenario, CREATURE, TARGET, Pull::Noticed);
+    scenario.movement_inform(CREATURE, arrival);
+    assert_eq!(scenario.eventai_emotes().len(), 2);
+}
+
+#[test]
 fn any_reaction_sight_tests_the_visible_invoker_before_selecting_the_warning_target() {
     for faction in [BEASTS, ALLIANCE] {
         let mut rule = condition_rule(143_202, EventCondition::OutOfCombatSightAny(50));
