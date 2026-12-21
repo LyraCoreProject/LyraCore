@@ -46,12 +46,12 @@ space for the full world.
 
 ## What it does
 
-1. Downloads one compressed SQLite asset from vmangos and verifies GitHub's digest. It does not
-   clone a repository.
+1. Downloads and verifies the current vmangos SQLite archive by default. With `--pinned`,
+   it verifies a cached file, a local copy or the pinned download.
 2. Checks the client path.
 3. Checks the Source Profile. If a value falls outside the profile, the importer skips
-   the affected content and records a finding. A missing table or column or an incompatible
-   column type stops the import.
+   the affected content and records a finding. The import stops if a required table or column
+   is missing or a column has an incompatible type.
 4. Loads the world content, the terrain, the navigation grid and collision geometry. This takes
    tens of minutes, most of it in the terrain and navigation passes.
 5. Loads the class trainers' spell offerings.
@@ -105,6 +105,8 @@ GPL-2.0 migrations from `vmangos/core` are applied on top of base data from
 `brotalnia/database`, which has no license file.
 
 ## Collision geometry
+
+The regular import includes collision geometry. To refresh only that geometry, run
 
 ```bash
 lyracore import vmaps
