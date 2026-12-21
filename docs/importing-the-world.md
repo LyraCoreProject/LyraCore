@@ -41,8 +41,20 @@ lyracore import
 
 For a scripted run, `--accept` answers the consent question in advance.
 
-The time estimate below applies to the smaller Alliance import. Allow extra time and disk
-space for the full world.
+## Time, memory and disk
+
+Allow about an hour for `full-world`. Reserve about 4 GiB of memory for the Realm, plus
+memory for the importer and your other programs. Allow at least 8 GiB of disk space for
+the project, separate from the client and the Release.
+
+In one manual run of the Release importer, the full world took 65 minutes. Collision
+geometry took about 50 minutes and verification took about 10. The Host peaked at
+3,760 MiB of resident memory. The importer used up to 3,395 MiB during the earlier
+content stage. The project used 7.4 GiB of disk. The run passed 100 checks across
+39 maps. Times and sizes depend on your machine and snapshot.
+
+During long stages, `lyracore import` prints the stage name and elapsed time every
+30 seconds. You can leave it running while it processes collision geometry.
 
 ## What it does
 
@@ -54,15 +66,24 @@ space for the full world.
    The import stops if a required table or column is missing, a column has an incompatible type,
    or another table holds a value outside the profile. In that last case, try
    `lyracore import --pinned` and report the error with the snapshot commit.
-4. Loads the world content, the terrain, the navigation grid and collision geometry. This takes
-   tens of minutes, most of it in the terrain and navigation passes.
-5. Loads the class trainers' spell offerings.
-6. Runs its checks: the global catalogues, the Human, Dwarf and Gnome, and Night Elf corridors,
-   caster spells and the Deadmines.
+4. Loads world content, terrain, navigation and collision geometry.
+5. Loads talents and, for `full-world`, supplemental class trainer offerings.
+6. Checks the global catalogues, the starting areas, caster spells and the Deadmines.
+   For `full-world`, it also checks that spatial data stays within the selected maps.
 
 A stage that fails stops the import and names what it was loading. Fix the cause and run the
 import again. Each family of content is cleared and reloaded, so a second run repairs a partial
 one.
+
+If the importer reports a permission error, point `--client-data` at a readable `Data/`
+folder. For an optional patch you cannot read, use a folder view that omits that patch
+and leaves the original client files unchanged. For other archive errors, use an intact
+client copy.
+
+The importer counts empty, oversized and unreadable or malformed GameObject meshes
+separately. A skipped model has no collision mesh. If more than 3% of eligible models
+are unreadable or malformed, the stage stops before replacing the Realm's existing
+models. Empty and oversized meshes do not count toward this limit.
 
 ## Which snapshot it uses
 
