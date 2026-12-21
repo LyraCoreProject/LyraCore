@@ -35,7 +35,7 @@ NAMES = {
     'spell_normal': 'Direct spell damage: Normal',
     'spell_critical': 'Direct spell damage: Critical',
 }
-HANDLED = set(NAMES) - {'spell_miss_11'}
+HANDLED = set(NAMES)
 
 
 def complete_goldens(traces):

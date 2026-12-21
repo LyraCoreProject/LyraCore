@@ -94,7 +94,12 @@ impl ActiveHolder {
         Self
     }
 
-    pub(super) fn contains(reducer: Timestamp, target: u64, caster: u64, spell: u32) -> bool {
+    pub(in crate::spell) fn contains(
+        reducer: Timestamp,
+        target: u64,
+        caster: u64,
+        spell: u32,
+    ) -> bool {
         RESOLVING.with_borrow_mut(|state| {
             state
                 .in_reducer(reducer)
