@@ -12,9 +12,6 @@ two sources:
 - the [vmangos](https://github.com/vmangos/core) SQLite snapshot, which the import downloads;
 - the `Data/` folder of your own 1.12.1 client.
 
-Navigation and collision open each geometry archive they find, including `patch-3.MPQ` if
-present. An unreadable archive stops the import even if the client tables and terrain loaded.
-
 ## Run it
 
 The import writes to a running Realm. If it is stopped, run `lyracore start` in the Release
