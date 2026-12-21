@@ -8,10 +8,11 @@ import os
 from pathlib import Path
 from struct import pack
 import subprocess
+import time
 
 from headless import Logon
 from walk_client import Client, check
-from walk_wire import u32
+from walk_wire import opcode, u32
 
 CREATE, CREATED = 0x205, 0x206
 EDIT, EDITED = 0x207, 0x208
@@ -76,11 +77,24 @@ def run(walk):
     walk.clients.append(replacement)
     account_id = None
 
-    def create_character(client):
+    def create_at_selection(client):
         client.logon()
-        client.create(race=3, job=1)
-        client.enter()
-        return 'Dwarf Warrior entered the World'
+        return client.create(race=3, job=1)
+
+    def selection_ignores_world_requests():
+        player.send(0x95, pack('<II', 0, 7) + b'Walk selection check.\0')
+        x, y, z = player.identity[-1]
+        stamp = int(time.monotonic() * 1000) & 0xffffffff
+        player.send(0xee, pack('<IIffffI', 0, stamp, x + 1, y, z, 0, 0))
+        replies = [opcode(code) for code, _ in player.collect()]
+        check(not replies, f'World request replies at Character selection: {replies}')
+        check(player.roster().get(player.name) == player.identity,
+              'Character roster details changed before World entry')
+        return 'Chat and movement gave no replies, ping worked and Character details matched'
+
+    def enter_staff():
+        create_at_selection(staff)
+        return staff.enter()
 
     def status():
         expect_word(player, STATUS, b'', ENABLED, 1)
@@ -177,7 +191,10 @@ def run(walk):
             realm_command('sql', f'UPDATE game_account SET banned = false WHERE id = {account_id}')
         return 'Logon challenge returned FailBanned (3), then the Operator lifted the ban'
 
-    step('player_enter', 'Normal Character enters the World', lambda: create_character(player))
+    step('player_create', 'Normal Account creates a Dwarf Warrior', lambda: create_at_selection(player))
+    step('selection_world_requests', 'Character selection ignores chat and movement',
+         selection_ignores_world_requests, needs=['player_create'])
+    step('player_enter', 'Normal Character enters the World', player.enter, needs=['player_create'])
     step('ticket_status', 'Ticket window reports support enabled', status, needs=['player_enter'])
     step('ticket_submit', 'Create one ticket', submit, needs=['player_enter'])
     step('ticket_edit', 'Save the revised text', edit, needs=['ticket_submit'])
@@ -186,7 +203,7 @@ def run(walk):
          lambda: refuse_review(player, player), needs=['ticket_submit'])
     step('operator', 'Wrapper targets the same local Realm and fixture Account',
          operator, needs=['player_enter'], assisted=True)
-    step('staff_enter', 'Second Character enters the World', lambda: create_character(staff))
+    step('staff_enter', 'Second Character enters the World', enter_staff)
     try:
         step('staff_grant', 'Operator grants GM commands', lambda: staff_role(True),
              needs=['operator', 'staff_enter'], assisted=True)
