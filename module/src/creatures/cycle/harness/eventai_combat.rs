@@ -2553,7 +2553,7 @@ fn a_once_only_movement_event_rearms_on_aggro_instead_of_combat_exit() {
         predicate: EventPredicate::Always,
     });
     rule.selection = InstructionSelection::CommandLists(CommandLists {
-        ends: vec![1],
+        ends: vec![2],
         abort_on_failure: vec![],
         random: false,
     });
@@ -2562,6 +2562,9 @@ fn a_once_only_movement_event_rearms_on_aggro_instead_of_combat_exit() {
             emote_id: 7,
             target: InstructionTarget::SelfActor,
         }));
+    rule.instructions.push(CreatureInstruction::CombatStop(
+        InstructionTarget::SelfActor,
+    ));
     let mut scenario = world().eventai_native_definition(EventAiDefinition {
         subject,
         revision: normalized_revision(subject, std::slice::from_ref(&rule)),
@@ -2570,7 +2573,7 @@ fn a_once_only_movement_event_rearms_on_aggro_instead_of_combat_exit() {
 
     scenario.movement_inform(CREATURE, arrival);
     assert_eq!(scenario.eventai_emotes().len(), 1);
-    EngageSink::leave_combat(&mut scenario, CREATURE);
+    assert!(!scenario.eventai_is_engaged(CREATURE));
     scenario.movement_inform(CREATURE, arrival);
     assert_eq!(scenario.eventai_emotes().len(), 1);
     EngageSink::engage(&mut scenario, CREATURE, TARGET, Pull::Noticed);
