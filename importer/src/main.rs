@@ -114,7 +114,7 @@ fn main() -> Result<()> {
         Command::SpellSnapshot { dump, dbc, out } => spell::run_vmangos_snapshot(&dump, &dbc, &out),
         Command::PrintExtents { dump, map, bbox } => extents::print_extents(&dump, map, bbox),
         Command::PrintScopeMaps { dump, scope } => {
-            let source = world_source::WorldSource::open(std::path::Path::new(&dump))?;
+            let source = world_source::WorldSource::open_report(std::path::Path::new(&dump))?;
             for map in scope.source_maps(&source)? {
                 println!("{map}");
             }

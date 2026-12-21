@@ -8,10 +8,17 @@ use serde_json::{json, Value};
 pub(crate) const NAME: &str = "vmangos-4641790";
 const PROFILE: &str = include_str!("../manifests/vmangos-4641790.json");
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Mode {
+    Import,
+    Strict,
+    Report,
+}
+
 pub(crate) struct SourceProfile {
     definition: Value,
     tables: TableContracts,
-    strict: bool,
+    mode: Mode,
     checked: RefCell<BTreeMap<String, CheckedTable>>,
 }
 
@@ -23,23 +30,14 @@ struct CheckedTable {
 
 #[derive(Default)]
 struct Finding {
-    occurrences: usize,
+    occurrences: i64,
     ids: BTreeSet<u32>,
 }
 
 fn source_key(table: &str) -> Option<&'static str> {
     match table {
         _ if table.ends_with("_scripts") => Some("id"),
-        "creature" | "gameobject" => Some("guid"),
         "conditions" => Some("condition_entry"),
-        "creature_ai_events" => Some("id"),
-        "creature_template"
-        | "gameobject_template"
-        | "quest_template"
-        | "item_template"
-        | "spell_template"
-        | "pool_template"
-        | "creature_spells" => Some("entry"),
         _ => None,
     }
 }
@@ -52,7 +50,12 @@ enum TableContracts {
 }
 
 impl SourceProfile {
-    pub(crate) fn load(strict: bool) -> Result<Self> {
+    #[cfg(test)]
+    pub(crate) fn load() -> Result<Self> {
+        Self::with_mode(Mode::Strict)
+    }
+
+    pub(crate) fn with_mode(mode: Mode) -> Result<Self> {
         let definition: Value = serde_json::from_str(PROFILE)?;
         ensure!(
             definition["name"] == NAME && definition["format_version"] == 1,
@@ -61,7 +64,7 @@ impl SourceProfile {
         Ok(Self {
             definition,
             tables: TableContracts::Pinned,
-            strict,
+            mode,
             checked: RefCell::default(),
         })
     }
@@ -71,7 +74,7 @@ impl SourceProfile {
         Self {
             definition: json!({"name": "fixture"}),
             tables: TableContracts::FixtureSchema,
-            strict: true,
+            mode: Mode::Strict,
             checked: RefCell::default(),
         }
     }
@@ -124,7 +127,10 @@ impl SourceProfile {
         contract: &Value,
         checked: &mut CheckedTable,
     ) -> Result<()> {
-        let mut tolerant = (!self.strict).then_some(checked);
+        if self.mode == Mode::Report {
+            return Ok(());
+        }
+        let mut tolerant = (self.mode == Mode::Import).then_some(checked);
         if let Some(values) = contract["values"].as_object() {
             for (column, approved) in values {
                 check_values(
@@ -219,53 +225,14 @@ impl SourceProfile {
             .collect()
     }
 
-    pub(crate) fn extend_projection(&self, table: &str, columns: &mut BTreeSet<String>) {
-        let checked = self.checked.borrow();
-        let findings = &checked[table].findings;
-        if !findings.is_empty() {
-            columns.extend(source_key(table).map(String::from));
-            if !table.ends_with("_scripts") {
-                columns.extend(findings.keys().cloned());
-            }
-        }
+    pub(crate) fn rejected_keys(&self, table: &str) -> Option<(&'static str, BTreeSet<u32>)> {
+        let key = source_key(table)?;
+        let ids = self.skipped_ids(table);
+        (!ids.is_empty()).then_some((key, ids))
     }
 
-    pub(crate) fn filter(
-        &self,
-        table: &str,
-        rows: &mut Vec<crate::world_source::Row>,
-    ) -> Result<()> {
-        if self.checked.borrow()[table].findings.is_empty() {
-            return Ok(());
-        }
-        let mut keep = Vec::with_capacity(rows.len());
-        if table.ends_with("_scripts") {
-            let ids = self.skipped_ids(table);
-            for row in rows.drain(..) {
-                if !ids.contains(&row.number::<u32>("id")?) {
-                    keep.push(row);
-                }
-            }
-        } else {
-            let mut checked = self.checked.borrow_mut();
-            let findings = &mut checked.get_mut(table).unwrap().findings;
-            for row in rows.drain(..) {
-                let mut skip = false;
-                for (column, values) in findings.iter_mut() {
-                    if let Some(finding) = values.get_mut(&row.number::<i64>(column)?) {
-                        if let Some(key) = source_key(table) {
-                            finding.ids.insert(row.number(key)?);
-                        }
-                        skip = true;
-                    }
-                }
-                if !skip {
-                    keep.push(row);
-                }
-            }
-        }
-        *rows = keep;
-        Ok(())
+    pub(crate) fn imports_scripts(&self) -> bool {
+        matches!(self.tables, TableContracts::Pinned) && self.mode != Mode::Report
     }
 
     pub(crate) fn report(&self) -> Value {
@@ -351,13 +318,12 @@ fn check_values(
                 .join(" AND ")
         )
     };
-    let script_id = if tolerant.is_some() && table.ends_with("_scripts") {
-        "id"
-    } else {
-        "NULL"
-    };
+    // Only scripts and conditions have a safe unit to omit. Removing a spawn,
+    // template or pool independently would break references in other families.
+    let key = tolerant.as_ref().and_then(|_| source_key(table));
+    let group_id = key.unwrap_or("NULL");
     let mut statement = connection.prepare(&format!(
-        "SELECT {}, {script_id}, count(*) FROM {}{filter} GROUP BY 1, 2 ORDER BY 1",
+        "SELECT {}, {group_id}, count(*) FROM {}{filter} GROUP BY 1, 2 ORDER BY 1",
         quote(column),
         quote(table)
     ))?;
@@ -368,26 +334,30 @@ fn check_values(
         if accepted(value) {
             continue;
         }
-        if let Some(checked) = tolerant.as_deref_mut() {
+        if let (Some(checked), Some(_)) = (tolerant.as_deref_mut(), key) {
             let finding = checked
                 .findings
                 .entry(column.to_owned())
                 .or_default()
                 .entry(value)
                 .or_default();
-            finding.occurrences += row.get::<_, usize>(2)?;
-            if table.ends_with("_scripts") {
-                finding.ids.insert(row.get(1)?);
-            }
+            finding.occurrences += row.get::<_, i64>(2)?;
+            finding.ids.insert(row.get(1)?);
         } else {
             unapproved.insert(value);
         }
     }
     if !unapproved.is_empty() {
-        bail!(
-            "{}",
-            json!({"source_profile":NAME,"classification":"unapproved","table":table,"column":column,"filters":filters.iter().copied().collect::<BTreeMap<_,_>>(),"values":unapproved})
-        );
+        let mut error = json!({
+            "source_profile": NAME, "classification": "unapproved", "table": table,
+            "column": column, "filters": filters.iter().copied().collect::<BTreeMap<_,_>>(),
+            "values": unapproved,
+        });
+        if tolerant.is_some() {
+            error["action"] =
+                json!("Please report this snapshot and try lyracore import --pinned.");
+        }
+        bail!("{error}");
     }
     Ok(())
 }
@@ -430,7 +400,7 @@ mod tests {
                  CREATE TABLE spell_pet_auras (spell INTEGER, pet INTEGER, aura INTEGER);",
             )
             .unwrap();
-        let profile = SourceProfile::load(true).unwrap();
+        let profile = SourceProfile::load().unwrap();
         for (table, locked) in [("player_dodge_per_agility", 440), ("spell_pet_auras", 23)] {
             profile.check_table(&database, table).unwrap();
             assert_eq!(profile.report()["counts"][table]["locked"], locked);
@@ -444,7 +414,7 @@ mod tests {
                 "other": {"columns":{"text":["name"]},"locked_rows":0}
             }}),
             tables: TableContracts::Pinned,
-            strict: true,
+            mode: Mode::Strict,
             checked: RefCell::default(),
         }
     }
@@ -546,7 +516,7 @@ mod tests {
                 "locked_rows":1
             }}}),
             tables: TableContracts::Pinned,
-            strict: true,
+            mode: Mode::Strict,
             checked: RefCell::default(),
         };
         make_profile().check_table(&database, "scripts").unwrap();

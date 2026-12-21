@@ -94,12 +94,8 @@ pub(crate) struct SpellMods {
 impl SpellMods {
     pub(crate) fn load(source: &impl TableRows) -> Result<Self> {
         let mut mods = Self::default();
-        let skipped = source.skipped_ids("spell_template");
         for row in source.rows("spell_mod")?.iter() {
             let id = row.number("Id")?;
-            if skipped.contains(&id) {
-                continue;
-            }
             mods.spell_ids.insert(id);
             let fields = mods.fields.entry(id).or_default();
             for &(column, name) in SPELL {

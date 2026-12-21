@@ -112,7 +112,7 @@ fn source_args(profile: &str) -> (WorldSource, WorldImportArgs) {
 }
 
 #[test]
-#[ignore = "requires LYRACORE_VMANGOS_SQLITE and LYRACORE_TEST_DBC"]
+#[ignore = "requires LYRACORE_STRICT_SOURCE_PROFILE=0, LYRACORE_VMANGOS_SQLITE and LYRACORE_TEST_DBC"]
 fn snapshot_drift_full_world_plan_reports_skipped_scripts() {
     let (source, args) = source_args("full-world");
     let plan = build_vmangos_plan(&source, &args).unwrap();
@@ -127,7 +127,7 @@ fn snapshot_drift_full_world_plan_reports_skipped_scripts() {
     eprintln!("{}", source.findings_summary(&args.source_sha));
     for table in ScriptTable::ALL {
         let name = table.source_table();
-        for id in source.skipped_ids(name) {
+        for id in source.skipped_ids(name).unwrap() {
             assert!(
                 ai["scripts"][name]["unsupported"]
                     .as_array()

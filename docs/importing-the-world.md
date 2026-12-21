@@ -37,8 +37,8 @@ For a scripted run, `--accept` answers the consent question in advance.
    clone a repository.
 2. Checks the client path.
 3. Checks the Source Profile against the downloaded snapshot. If it reports an `unapproved`
-   value, keep the error and the snapshot commit for a bug report. A retry with the same
-   snapshot and Release will fail the same check.
+   value, keep the error and the snapshot commit for a bug report. The importer skips affected
+   scripts and conditions. For other unapproved values, try `lyracore import --pinned`.
 4. Loads the world content, the terrain, the navigation grid and collision geometry. This takes
    tens of minutes, most of it in the terrain and navigation passes.
 5. Loads the class trainers' spell offerings.

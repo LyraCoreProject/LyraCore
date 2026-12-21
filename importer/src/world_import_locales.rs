@@ -237,7 +237,7 @@ fn spell_names_keep_six_locale_slots_and_skip_empty_translations() {
              VALUES (42,'냉기','Escarcha'),(43,'',NULL)",
         )
         .unwrap();
-    crate::vmangos_profile::SourceProfile::load(true)
+    crate::vmangos_profile::SourceProfile::load()
         .unwrap()
         .check_table(&connection, "locales_spell")
         .unwrap();

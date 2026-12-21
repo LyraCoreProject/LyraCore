@@ -421,7 +421,7 @@ fn commands(
     }
     // Keep rejected relays in the dependency graph and the unsupported script manifest.
     if table != "creature_ai_scripts" {
-        for id in source.skipped_ids(table) {
+        for id in source.skipped_ids(table)? {
             commands.entry(id).or_default();
         }
     }

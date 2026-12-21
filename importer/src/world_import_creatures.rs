@@ -1528,12 +1528,16 @@ fn waypoint_paths(
     key: &str,
     movement_scripts: &HashSet<u32>,
 ) -> Result<BTreeMap<u64, BTreeMap<u32, WaypointNode>>> {
+    let rejected = dump.skipped_ids("creature_movement_scripts")?;
     let mut paths = BTreeMap::<u64, BTreeMap<u32, WaypointNode>>::new();
     for row in dump.rows(table)?.iter() {
         let owner: u64 = row.number(key)?;
         let point: u32 = row.number("point")?;
-        let node = waypoint_node(row, format_args!("{table} {owner} point {point}"))?;
-        if node.script_id != 0 && !movement_scripts.contains(&node.script_id) {
+        let mut node = waypoint_node(row, format_args!("{table} {owner} point {point}"))?;
+        if rejected.contains(&node.script_id) {
+            // Keep the route, but never start a previous import's relay.
+            node.script_id = 0;
+        } else if node.script_id != 0 && !movement_scripts.contains(&node.script_id) {
             continue;
         }
         anyhow::ensure!(
@@ -1631,12 +1635,11 @@ fn waypoints(
     spawns: &[CreatureSpawnRow],
     loads: &mut Vec<TableLoad>,
 ) -> Result<()> {
-    let mut movement_scripts = dump
+    let movement_scripts = dump
         .columns("creature_movement_scripts", &["id"])?
         .iter()
         .map(|row| row.number::<u32>("id"))
         .collect::<Result<HashSet<_>>>()?;
-    movement_scripts.extend(dump.skipped_ids("creature_movement_scripts"));
     let own = waypoint_paths(dump, "creature_movement", "id", &movement_scripts)?;
     let template = waypoint_paths(
         dump,
@@ -1946,7 +1949,6 @@ fn casts(
         }
     }
     let lists = dump.rows("creature_spells")?;
-    let skipped = dump.skipped_ids("creature_spells");
     let mut slots = scripted_spell_lists(dump, &lists, &wanted, &ranges, findings)?;
     let mut target_param = slot_target_param(dump);
     let lists = lists
@@ -1960,7 +1962,7 @@ fn casts(
     {
         let entry: u64 = row.number("entry")?;
         let list: u32 = row.number("spell_list_id")?;
-        if !entries.contains(&entry) || list == 0 || skipped.contains(&list) {
+        if !entries.contains(&entry) || list == 0 {
             continue;
         }
         let spells = lists
@@ -4647,6 +4649,28 @@ pub(crate) mod tests {
     }
 
     const PASSED: &str = "wait_ms=0,orientation=0,wander_yd=0,script_id=0";
+
+    #[test]
+    fn snapshot_drift_keeps_waypoints_without_stale_relays_on_creatures_only_import() {
+        let source = crate::world_source::script_fixture("creature_movement_scripts",
+            "INSERT INTO creature_movement_scripts(id,command) VALUES (11,0),(11,999);
+             CREATE TABLE creature_movement (id INTEGER, point INTEGER, path_id INTEGER, position_x REAL, position_y REAL, position_z REAL, script_id INTEGER, waittime INTEGER, wander_distance REAL, orientation REAL);
+             INSERT INTO creature_movement VALUES (190197,1,0,1,2,3,11,1000,0,100);
+             CREATE TABLE creature_movement_template (entry INTEGER, point INTEGER, path_id INTEGER, position_x REAL, position_y REAL, position_z REAL, script_id INTEGER, waittime INTEGER, wander_distance REAL, orientation REAL);
+             CREATE TABLE creature_movement_special AS SELECT * FROM creature_movement WHERE 0;");
+        let mut loads = Vec::new();
+        waypoints(
+            &source,
+            &[(190197, 10, 0.0, 0.0, 0.0, 0.0, 2, 60, 0)],
+            &mut loads,
+        )
+        .unwrap();
+        for table in ["game_creature_waypoint", "game_creature_script_waypoint"] {
+            let points = crate::load::loaded_text(&loads, table);
+            assert_eq!(points.len(), 1);
+            assert!(points[0].contains("wait_ms=1000,orientation=100,wander_yd=0,script_id=0"));
+        }
+    }
 
     #[test]
     fn a_waypoint_keeps_its_wait_facing_wander_and_script_and_walks_its_special_path_first() {

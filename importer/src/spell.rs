@@ -2650,7 +2650,7 @@ fn kind_name(kind: u8) -> &'static str {
 }
 
 pub(crate) fn run_vmangos_snapshot(source: &str, data_dir: &str, path: &str) -> Result<()> {
-    let source = crate::world_source::WorldSource::open(Path::new(source))?;
+    let source = crate::world_source::WorldSource::open_report(Path::new(source))?;
     let (spells, manifest) = crate::vmangos_spell::read(&source)?;
     let (rows, cov, _) =
         derive_spell_rows(&open_spell_tables(Path::new(data_dir), spells)?, &[], &[])?;
