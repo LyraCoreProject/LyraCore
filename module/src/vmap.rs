@@ -486,17 +486,35 @@ pub fn activate_vmap_generation(ctx: &ReducerContext, generation_id: u64) -> Res
     require_vmap_import(ctx)?;
     let mut generation = generation(ctx, generation_id)?;
     require_verified(generation.state)?;
+    retire_active(ctx, generation.map_id);
+    generation.state = ACTIVE;
+    ctx.db.game_vmap_generation().id().update(generation);
+    Ok(())
+}
+
+#[reducer]
+pub fn mark_empty_vmap(ctx: &ReducerContext, map_id: u32) -> Result<(), String> {
+    require_vmap_import(ctx)?;
+    if map_id <= 1 {
+        return Err("a continent requires a collision generation".into());
+    }
+    retire_active(ctx, map_id);
+    crate::import_meta::stamp(
+        ctx,
+        &lyracore_shared::vmap::empty_vmap_family(map_id),
+        &lyracore_shared::vmap::whole_instance_selection(map_id),
+        "no collidable static models in WDT or ADTs",
+        0,
+    );
+    Ok(())
+}
+
+fn retire_active(ctx: &ReducerContext, map_id: u32) {
     let generations = ctx.db.game_vmap_generation();
-    for mut active in generations
-        .by_map_state()
-        .filter((generation.map_id, ACTIVE))
-    {
+    for mut active in generations.by_map_state().filter((map_id, ACTIVE)) {
         active.state = DISCARDED;
         generations.id().update(active);
     }
-    generation.state = ACTIVE;
-    generations.id().update(generation);
-    Ok(())
 }
 
 /// Marks a non-active generation discarded and removes one batch; repeat until its row is gone.

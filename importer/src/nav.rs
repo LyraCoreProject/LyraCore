@@ -45,7 +45,7 @@ impl Mesh {
 }
 
 // wow-wmo 0.7 omits nested MODR and retains only a header for MLIQ.
-fn group_chunk<'a>(bytes: &'a [u8], wanted: &[u8; 4]) -> Option<&'a [u8]> {
+fn wmo_chunk<'a>(bytes: &'a [u8], wanted: &[u8; 4]) -> Option<&'a [u8]> {
     let mut rest = bytes;
     while rest.len() >= 8 {
         let size = u32::from_le_bytes(rest[4..8].try_into().ok()?) as usize;
@@ -64,7 +64,7 @@ fn group_chunk<'a>(bytes: &'a [u8], wanted: &[u8; 4]) -> Option<&'a [u8]> {
 }
 
 fn doodad_references(bytes: &[u8]) -> impl Iterator<Item = u32> + '_ {
-    group_chunk(bytes, b"RDOM")
+    wmo_chunk(bytes, b"RDOM")
         .unwrap_or_default()
         .chunks_exact(2)
         .map(|pair| u32::from(u16::from_le_bytes([pair[0], pair[1]])))
@@ -172,7 +172,8 @@ fn classic_model_liquid_uses_vertex_heights_and_skips_hidden_tiles() {
 
 #[derive(Default)]
 pub(crate) struct InstanceSkips {
-    pub(crate) groups: usize,
+    pub(crate) excluded_groups: usize,
+    pub(crate) empty_meshes: usize,
     pub(crate) embedded_doodads: usize,
     pub(crate) invalid_sets: usize,
 }
@@ -211,7 +212,41 @@ fn collision_root_ignores_non_utf8_texture_names() {
     assert_eq!(collision_root(&bytes).unwrap().n_groups, 3);
 }
 
-// MOPY collision: 0x08 set, or neither 0x04 nor 0x02 set.
+fn solid_face(flags: u8) -> bool {
+    const COLLISION: u8 = 0x08;
+    const DETAIL: u8 = 0x04;
+    const NO_CAMERA_COLLISION: u8 = 0x02;
+    const RENDER: u8 = 0x20;
+    flags & COLLISION != 0
+        || (flags & DETAIL == 0 && (flags & NO_CAMERA_COLLISION == 0 || flags & RENDER != 0))
+}
+
+fn excluded_group(flags: u32, names: &[u8], offset: u32) -> bool {
+    flags & (0x80 | 0x0400_0000) != 0
+        || names
+            .get(offset as usize..)
+            .is_some_and(|tail| tail.split(|&v| v == 0).next() == Some(b"antiportal"))
+}
+
+#[test]
+fn solid_faces_include_rendered_walls_and_explicit_collision() {
+    for flags in 0..=u8::MAX {
+        let previous = flags & 8 != 0 || flags & 6 == 0;
+        let standard = flags & 8 != 0 || flags & 0x24 == 0x20;
+        assert_eq!(solid_face(flags), previous || standard, "flags {flags:#x}");
+    }
+}
+
+#[test]
+fn unreachable_and_antiportal_groups_do_not_make_floors() {
+    let names = b"\0Fakeexterior\0antiportal\0antiportal2\0";
+    assert!(excluded_group(0x89, names, 1));
+    assert!(excluded_group(0x0400_0000, names, 1));
+    assert!(excluded_group(0, names, 14));
+    assert!(!excluded_group(0, names, 25));
+    assert!(!excluded_group(0, names, u32::MAX));
+}
+
 fn wmo_tris(
     chain: &mut PatchChain,
     name: &str,
@@ -221,26 +256,24 @@ fn wmo_tris(
         .read_file(name)
         .with_context(|| format!("reading WMO root {name}"))?;
     let root = collision_root(&root_bytes).with_context(|| format!("parsing WMO root {name}"))?;
+    // MOGP stores byte offsets into MOGN, including its leading NULs.
+    let names = wmo_chunk(&root_bytes, b"NGOM").unwrap_or_default();
     let stem = name.rsplit_once('.').map_or(name, |(stem, _)| stem);
     let mut tris = Vec::new();
     let mut refs = HashSet::new();
     for g in 0..root.n_groups {
         let gname = format!("{stem}_{g:03}.wmo");
-        let result = chain
+        let bytes = chain
             .read_file(&gname)
-            .with_context(|| format!("reading {gname}"))
-            .and_then(|bytes| Ok((crate::collision::parse_wmo_group(&bytes, &gname)?, bytes)));
-        let (group, bytes) = match result {
-            Ok(data) => data,
-            Err(error) => {
-                let Some((_, skips)) = &mut instance else {
-                    return Err(error);
-                };
-                skips.groups += 1;
-                eprintln!("vmap: skipping group {gname}: {error:#}");
-                continue;
+            .with_context(|| format!("reading WMO group {gname}"))?;
+        let group = crate::collision::parse_wmo_group(&bytes, &gname)
+            .with_context(|| format!("parsing WMO group {gname}"))?;
+        if excluded_group(group.flags, names, group.group_name_index) {
+            if let Some((_, skips)) = &mut instance {
+                skips.excluded_groups += 1;
             }
-        };
+            continue;
+        }
         if instance.is_some() {
             refs.extend(doodad_references(&bytes));
         }
@@ -251,15 +284,8 @@ fn wmo_tris(
         } else {
             group.area_table_id
         };
-        if group_id >= 0x8000_0000 {
-            let Some((_, skips)) = &mut instance else {
-                bail!("invalid WMO group ID in {gname}")
-            };
-            skips.groups += 1;
-            eprintln!("vmap: skipping invalid group ID in {gname}");
-            continue;
-        }
-        if let Some(data) = group_chunk(&bytes, b"QILM") {
+        anyhow::ensure!(group_id < 0x8000_0000, "invalid WMO group ID in {gname}");
+        if let Some(data) = wmo_chunk(&bytes, b"QILM") {
             let kind = if root.flags & 4 != 0 {
                 group.group_liquid
             } else if group.group_liquid == 15 {
@@ -267,28 +293,29 @@ fn wmo_tris(
             } else {
                 group.group_liquid.saturating_add(1)
             };
-            if let Err(error) = append_liquid(data, root.wmo_id, group_id, kind, &mut tris) {
-                let Some((_, skips)) = &mut instance else {
-                    return Err(error);
-                };
-                skips.groups += 1;
-                eprintln!("vmap: skipping liquid in {gname}: {error:#}");
-            }
+            append_liquid(data, root.wmo_id, group_id, kind, &mut tris)
+                .with_context(|| format!("parsing liquid in WMO group {gname}"))?;
         }
         let v = &group.vertex_positions;
+        anyhow::ensure!(
+            group.vertex_indices.len() == group.material_info.len() * 3,
+            "inconsistent MOPY and MOVI triangle counts in WMO group {gname}"
+        );
         for (t, idx) in group.vertex_indices.chunks_exact(3).enumerate() {
-            let collidable = group
-                .material_info
-                .get(t)
-                .map(|m| m.flags & 0x08 != 0 || (m.flags & 0x04 == 0 && m.flags & 0x02 == 0))
-                .unwrap_or(true);
-            if !collidable {
+            if !solid_face(group.material_info[t].flags) {
                 continue;
             }
             let (a, b, c) = (idx[0] as usize, idx[1] as usize, idx[2] as usize);
-            if c >= v.len() || b >= v.len() || a >= v.len() {
-                continue;
-            }
+            anyhow::ensure!(
+                a < v.len() && b < v.len() && c < v.len(),
+                "invalid vertex in WMO group {gname} triangle {t}"
+            );
+            anyhow::ensure!(
+                [a, b, c]
+                    .iter()
+                    .all(|&i| v[i].x.is_finite() && v[i].y.is_finite() && v[i].z.is_finite()),
+                "non-finite vertex in WMO group {gname} triangle {t}"
+            );
             tris.push(WmoTri {
                 tri: [
                     [v[a].x, v[a].y, v[a].z],

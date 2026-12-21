@@ -267,22 +267,7 @@ impl WorldImportScope {
         let instance_vmap_slices = definition
             .instance_slices
             .iter()
-            .map(|name| {
-                let slice = profile_data()
-                    .instance_slices
-                    .get(name)
-                    .with_context(|| format!("instance vmap slice {name} is not defined"))?;
-                let entry = coordinates::<f32>(&slice.entry, 3)?;
-                let exit = coordinates::<f32>(&slice.exit, 3)?;
-                Ok(InstanceVmapSlice {
-                    name: name.clone(),
-                    map_id: slice.map,
-                    entry: [entry[0], entry[1], entry[2]],
-                    exit: [exit[0], exit[1], exit[2]],
-                    exit_radius: coordinates::<f32>(&slice.exit_radius, 1)?[0],
-                    collar_cells: slice.collar_cells,
-                })
-            })
+            .map(|name| InstanceVmapSlice::from_name(name))
             .collect::<Result<Vec<_>>>()?;
         let forced_creature_entries = definition
             .forced_creatures
@@ -430,6 +415,32 @@ impl WorldImportScope {
 }
 
 impl InstanceVmapSlice {
+    pub(crate) fn route_for_map(map_id: u32) -> Result<Option<Self>> {
+        profile_data()
+            .instance_slices
+            .iter()
+            .find(|(_, slice)| slice.map == map_id)
+            .map(|(name, _)| Self::from_name(name))
+            .transpose()
+    }
+
+    fn from_name(name: &str) -> Result<Self> {
+        let slice = profile_data()
+            .instance_slices
+            .get(name)
+            .with_context(|| format!("instance vmap slice {name} is not defined"))?;
+        let entry = coordinates::<f32>(&slice.entry, 3)?;
+        let exit = coordinates::<f32>(&slice.exit, 3)?;
+        Ok(InstanceVmapSlice {
+            name: name.to_owned(),
+            map_id: slice.map,
+            entry: [entry[0], entry[1], entry[2]],
+            exit: [exit[0], exit[1], exit[2]],
+            exit_radius: coordinates::<f32>(&slice.exit_radius, 1)?[0],
+            collar_cells: slice.collar_cells,
+        })
+    }
+
     pub(crate) fn selection_identity(&self) -> Result<String> {
         let (x0, x1, y0, y1) = self.cell_range()?;
         Ok(format!(
