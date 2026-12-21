@@ -327,16 +327,9 @@ fn deletion_reports_a_guild_leader_refusal_only_to_its_account() {
     assert_eq!(count_opcode(logout.packets(), 0x004d), 1);
 
     let mut delete = |target: u64| {
-        connection
-            .call(
-                "native_world_receive",
-                json!([0x0038u32, target.to_le_bytes()]),
-            )
-            .unwrap()
-            .packets()
-            .iter()
-            .filter(|packet| packet.opcode == Some(0x003c))
-            .map(|packet| packet.body.clone())
+        buy_in_slot::request(&mut connection, 0x0038, target.to_le_bytes().to_vec())
+            .into_iter()
+            .filter_map(|(opcode, body)| (opcode == 0x003c).then_some(body))
             .collect::<Vec<_>>()
     };
     assert!(delete(0).is_empty());
