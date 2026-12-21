@@ -41,8 +41,43 @@ fn admits(name: &str, proximity: bool, carries: impl FnOnce(u32) -> bool) -> boo
     }
 }
 
+fn mine_layer(entry: u32) -> Option<u32> {
+    match entry {
+        179324 => Some(13357),
+        179325 => Some(13356),
+        _ => None,
+    }
+}
+
 pub(super) fn alterac_mine(entry: u32) -> bool {
-    matches!(entry, 179324 | 179325)
+    mine_layer(entry).is_some()
+}
+
+pub(super) fn mine_delay(ctx: &ReducerContext, object: &GameObject) -> Option<u32> {
+    use crate::game_creature_spawn;
+    use spacetimedb::rand::Rng;
+
+    let layer = mine_layer(object.template_entry)?;
+    if object.map_id != 30 || object.instance_id == 0 || !object.despawned {
+        return None;
+    }
+    let spawn = ctx
+        .db
+        .game_creature_spawn()
+        .by_entry_map()
+        .filter((layer, 30u32))
+        .find(|spawn| spawn.instance_id == object.instance_id)?;
+    if ctx
+        .db
+        .game_world_entity()
+        .guid()
+        .find(spawn.guid)
+        .is_some_and(|u| !u.dead)
+    {
+        return None;
+    }
+    let seconds = configured_delay(ctx, object, 180).max(2);
+    Some(ctx.rng().gen_range(seconds / 2..=seconds))
 }
 
 // go_av_landmineAI::OnUse vetoes a friendly activation before spending the object.
@@ -617,7 +652,8 @@ mod tests {
 
     #[test]
     fn alterac_mines_ignore_friends_and_despawn_before_casting_on_enemies() {
-        assert!(alterac_mine(179324) && alterac_mine(179325));
+        assert_eq!(mine_layer(179324), Some(13357));
+        assert_eq!(mine_layer(179325), Some(13356));
         assert!(!alterac_mine(179326));
         mine_on_use(
             false,

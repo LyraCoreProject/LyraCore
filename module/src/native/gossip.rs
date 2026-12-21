@@ -270,6 +270,8 @@ pub(super) fn prepare(
             })
             .collect();
         if options.len() == lines.len() {
+            let options =
+                codec::gossip_menu_options(options, npc.npc_flags & npc_flags::VENDOR != 0, false);
             let greeting = if text == 0 {
                 crate::gossip::open_entry_greeting(ctx, actor, npc)
             } else {
@@ -1103,11 +1105,14 @@ fn select(
             crate::battleground::upgrade_armor(ctx, guid, &target, source);
             return Ok(());
         }
-        if target.map_id == 30
-            && matches!(target.entry, 13176 | 13257 | 13179..=13181 | 13437..=13439 | 12096 | 12097 | 13441 | 13577)
-        {
+        if crate::creatures::alterac_troops::has_menu(&target) {
             clear_menu(ctx, connection).map_err(|reason| reason.to_string())?;
-            crate::creatures::alterac_troops::select(ctx, &target, guid, source, index as usize);
+            if let Some(reply) =
+                crate::creatures::alterac_troops::select(ctx, &target, guid, source, index as usize)
+            {
+                return scripted_menu(ctx, connection, npc, 0, reply, [])
+                    .map_err(|reason| reason.to_string());
+            }
             return complete(ctx, connection);
         }
         if res_fixer(target.entry).is_some() && source == 0 && index == 0 {

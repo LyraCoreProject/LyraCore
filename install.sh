@@ -129,11 +129,10 @@ install_release() {
 
     have python3 || say "Note: \`lyracore import\` needs python3. Install Python 3 before you import the world."
 
-    case ":$original_path:" in
-        *":$BIN_DIR:"*) ;;
-        *) say "$BIN_DIR is not on your PATH. Add this line to your shell profile:
-  export PATH=\"\$HOME/.local/bin:\$PATH\"" ;;
-    esac
+    if [ "$(command -v lyracore || true)" != "$LAUNCHER" ]; then
+        say "To use $LAUNCHER, run this in your shell and add it to your shell profile:
+  export PATH=\"\$HOME/.local/bin:\$PATH\""
+    fi
 
     say "
 Next:
