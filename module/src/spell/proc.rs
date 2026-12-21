@@ -1264,9 +1264,11 @@ fn fire_aura_procs(
     let (dealer_bits, victim_bits) = spell.as_ref().map_or(base, |s| spell_hit_bits(hit, s));
     let dealer_bits = secondary_target_dealer_bits(hit, dealer_bits);
     let victim_bits = taken_damage_bits(hit, victim_bits, outcome);
-    let bits = spell.as_ref().map_or((dealer_bits, victim_bits), |spell| {
+    let bits = if let Some(spell) = spell.as_ref().filter(|_| !hit.periodic) {
         suppress_cast_procs(spell, (dealer_bits, victim_bits))
-    });
+    } else {
+        (dealer_bits, victim_bits)
+    };
     fire_procs_for_bits(
         ctx,
         (attacker_guid, target_guid),
