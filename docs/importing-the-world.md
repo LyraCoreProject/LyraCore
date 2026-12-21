@@ -42,16 +42,16 @@ lyracore import
 For a scripted run, `--accept` answers the consent question in advance.
 
 The time estimate below applies to the smaller Alliance import. Allow extra time and disk
-space for the full world. Only the first run needs to download the pinned snapshot.
+space for the full world.
 
 ## What it does
 
 1. Downloads one compressed SQLite asset from vmangos and verifies GitHub's digest. It does not
    clone a repository.
 2. Checks the client path.
-3. Checks the Source Profile against the downloaded snapshot. If it reports an `unapproved`
-   value, keep the error and the snapshot commit for a bug report. A retry with the same
-   snapshot and Release will fail the same check.
+3. Checks the Source Profile. If a value falls outside the profile, the importer skips
+   the affected content and records a finding. A missing table or column or an incompatible
+   column type stops the import.
 4. Loads the world content, the terrain, the navigation grid and collision geometry. This takes
    tens of minutes, most of it in the terrain and navigation passes.
 5. Loads the class trainers' spell offerings.
@@ -64,20 +64,32 @@ one.
 
 ## Which snapshot it uses
 
-The Release pins vmangos commit `464179081673cfd240f7ffe7f0daf96bca0b5a70` in
-`share/importer/vmangos.lock`. The first import downloads the vmangos GitHub Actions artifact
-through nightly.link and verifies its SHA-256 digest before extraction. It verifies the SQLite
-file and migration fingerprint, prints the commit and saves the file location in
-`.import/vmangos/current.json`. Later runs verify the cached file again.
+By default, each import fetches the SQLite archive currently attached to the
+[vmangos `db_latest` release](https://github.com/vmangos/core/releases/tag/db_latest).
+Upstream replaces this archive, so two imports can use different commits. The CLI
+verifies the archive against GitHub's SHA-256 digest, prints the commit and records it
+with the SQLite file location in `.import/vmangos/current.json`.
 
-GitHub lists December 27, 2026 as the artifact expiry date. Keep the verified SQLite file
-if you plan to import again. If the artifact is unavailable, supply your own copy of this
-exact snapshot with `LYRACORE_VMANGOS_SQLITE=/path/to/mangos.sqlite lyracore import`.
-The same SHA-256 check applies.
+Look for `World Source findings` at the end of the import. Each Shard's summary gives the
+commit, the number of findings and the affected tables. For example, an unrecognized
+script command can cause the importer to skip that entire script. The rest of the world
+can still pass its checks. For details, review the Source Profile report earlier in the output.
 
-To try the current upstream snapshot, use `lyracore import --latest`. This keeps the lock
-unchanged. A new snapshot can fail the Source Profile checks. Run the default import again
-to return to the accepted snapshot.
+### Try the pinned snapshot
+
+Run `lyracore import --pinned` to request vmangos commit
+`464179081673cfd240f7ffe7f0daf96bca0b5a70` from `share/importer/vmangos.lock`.
+This option verifies a cached SQLite file or downloads the GitHub Actions artifact
+through nightly.link. It checks the artifact's SHA-256 before extraction and verifies
+the SQLite file's SHA-256 and migration fingerprint before use.
+
+GitHub lists December 27, 2026 as the artifact expiry date. If it is unavailable,
+run without `--pinned` for the latest snapshot. To use your own copy of the exact
+pinned file, run the following command. The same SQLite checks apply.
+
+```bash
+LYRACORE_VMANGOS_SQLITE=/path/to/mangos.sqlite lyracore import --pinned
+```
 
 ## What it replaces
 

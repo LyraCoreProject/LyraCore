@@ -66,11 +66,14 @@ for HTTP to start, time for the Module to publish, then up to five minutes for t
 lyracore import --client-data /path/to/WoW-1.12.1/Data
 ```
 
-Type `yes` after the licensing notice. The default `full-world` import uses the Release's
-pinned vmangos snapshot and your client's `Data/` folder. Terrain, navigation and collision
-can take a long time. For a quicker look, add `--world-profile alliance-single` to the command
-above. Run `lyracore import check` when the import finishes.
-[Importing the world](./importing-the-world.md) says what it does.
+Type `yes` after the licensing notice. The default `full-world` import uses the current
+vmangos `db_latest` snapshot and your client's `Data/` folder. Terrain, navigation and
+collision can take a long time. For a quicker look, add `--world-profile alliance-single`.
+
+Read `World Source findings` at the end for the snapshot commit and any content skipped
+because of new upstream values. Run `lyracore import check` to confirm readiness.
+[Importing the world](./importing-the-world.md#which-snapshot-it-uses) explains the
+optional `--pinned` snapshot and when its download expires.
 
 ## 5. Create an account
 

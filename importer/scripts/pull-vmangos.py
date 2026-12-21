@@ -173,7 +173,7 @@ def write_json(path, value):
             temporary.unlink(missing_ok=True)
 
 
-def compare_lock(accepted, actual, accept_lock=False):
+def compare_lock(accepted, actual, allow_unreachable=False):
     if accepted is None:
         return "unlocked"
     if accepted == actual:
@@ -184,7 +184,7 @@ def compare_lock(accepted, actual, accept_lock=False):
         comparison = api_json(f"compare/{accepted['commit']}...{actual['commit']}")
     except HTTPError as error:
         error.close()
-        if not accept_lock or error.code != 404:
+        if not allow_unreachable or error.code != 404:
             raise
         return "previous lock unreachable"
     status = comparison.get("status")
@@ -237,6 +237,9 @@ def download_locked(lock, staging, sqlite):
     # specific public GitHub Actions artifact without a GitHub access token.
     artifact = staging / "artifact.zip"
     url = f"https://nightly.link/{REPOSITORY}/actions/artifacts/{lock['artifact_id']}.zip"
+    recovery = ("Run lyracore import without --pinned to use db_latest, or set "
+                "LYRACORE_VMANGOS_SQLITE to a local copy of the pinned SQLite file "
+                "and retry with --pinned. The copy must match the pinned SHA-256 digest.")
     try:
         with request(url, "application/octet-stream") as source, artifact.open("xb") as target:
             while chunk := source.read(1024 * 1024):
@@ -244,10 +247,10 @@ def download_locked(lock, staging, sqlite):
                     raise ValueError("SQLite artifact exceeds 512 MiB")
                 target.write(chunk)
     except OSError as error:
-        raise ValueError(f"cannot download vmangos {lock['commit']}: {error}. "
-                         "Set LYRACORE_VMANGOS_SQLITE to a local copy of that snapshot.") from error
+        raise ValueError(f"The pinned vmangos artifact for {lock['commit']} is unavailable "
+                         f"and may have expired ({error}). {recovery}") from error
     if digest(artifact) != lock["artifact_sha256"]:
-        raise ValueError("SQLite artifact SHA-256 digest differs from the accepted lock")
+        raise ValueError(f"SQLite artifact SHA-256 digest differs from the accepted lock. {recovery}")
     archive = staging / f"db-sqlite-{lock['commit'][:7]}.zip"
     with zipfile.ZipFile(artifact) as outer:
         if outer.namelist() != [archive.name] or outer.getinfo(archive.name).file_size > MAX_ARCHIVE_BYTES:
@@ -263,7 +266,9 @@ def fetch(output, lock_path=DEFAULT_LOCK, accept_lock=False):
     accepted = read_lock(lock_path) if lock_path.exists() else None
     if accepted is None and not accept_lock:
         raise ValueError(f"{lock_path}: missing accepted snapshot lock")
+    pinned_digest = None
     if accepted and accepted["format_version"] == 2:
+        pinned_digest = accepted["sqlite_sha256"]
         if accept_lock:
             raise ValueError("review and update the artifact pin and both SHA-256 digests together")
         accepted = snapshot_lock(accepted["commit"], accepted["migrations"])
@@ -284,8 +289,11 @@ def fetch(output, lock_path=DEFAULT_LOCK, accept_lock=False):
         extract_sqlite(archive, sqlite)
         migrations = migration_fingerprint(sqlite)
         actual = snapshot_lock(commit, migrations)
-        comparison = compare_lock(accepted, actual, accept_lock)
+        # A retired commit must not block a verified db_latest download.
+        comparison = compare_lock(accepted, actual, allow_unreachable=accept_lock or pinned_digest is not None)
         sqlite_digest = digest(sqlite)
+        if comparison == "matches" and pinned_digest and sqlite_digest != pinned_digest:
+            comparison = "SQLite digest changed"
         destination = output / f"{commit}-{asset['digest'][7:23]}"
         if destination.exists():
             if (digest(destination / archive.name) != asset["digest"][7:]
@@ -295,7 +303,6 @@ def fetch(output, lock_path=DEFAULT_LOCK, accept_lock=False):
             os.rename(staging, destination)
         if accept_lock:
             write_json(lock_path, actual)
-            accepted = actual
         report = {
             **actual,
             "release_id": release["id"],
@@ -305,7 +312,7 @@ def fetch(output, lock_path=DEFAULT_LOCK, accept_lock=False):
             "sqlite_sha256": sqlite_digest,
             "sqlite_path": str(destination / "mangos.sqlite"),
             "archive_path": str(destination / asset["name"]),
-            "matches_accepted_lock": accepted == actual,
+            "matches_accepted_lock": accept_lock or comparison == "matches",
             "comparison_to_previous_lock": comparison,
             "source_profile_gate": "not evaluated by fetch",
         }
