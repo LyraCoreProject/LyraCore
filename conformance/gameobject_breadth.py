@@ -28,8 +28,8 @@ NAMES = {
 }
 
 HANDLED = {
-    # gameobject::use_resolved_gameobject. Synthetic GATHER is a chest, never source type 25.
-    0, 1, 3, 10, 13, 18, 24, 26,
+    # gameobject::use_resolved_gameobject. Type 25 here is the source fishing hole.
+    0, 1, 3, 5, 7, 9, 10, 13, 17, 18, 20, 22, 24, 25, 26, 29,
     2,  # quest::gameobject_relations
     6,  # hunter_trap
     8,  # creatures::hostile_summon::spell_focus_near

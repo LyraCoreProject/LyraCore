@@ -74,12 +74,13 @@ pub(crate) const GO_CHEST: u8 = 3;
 const GO_TRAP: u8 = lyracore_shared::constants::go_type::TRAP;
 const GO_SPELL_FOCUS: u8 = 8;
 const GO_CHAIR: u8 = lyracore_shared::constants::go_type::CHAIR;
+const GO_TEXT: u8 = lyracore_shared::constants::go_type::TEXT;
 pub(crate) const GO_GOOBER: u8 = 10;
 const GO_AREA_DAMAGE: u8 = 12;
 const GO_FLAG_STAND: u8 = lyracore_shared::constants::go_type::FLAG_STAND;
 const GO_FLAG_DROP: u8 = lyracore_shared::constants::go_type::FLAG_DROP;
 const GO_CAMERA: u8 = lyracore_shared::constants::go_type::CAMERA;
-const GO_AUCTIONHOUSE: u8 = 20;
+const GO_AUCTIONHOUSE: u8 = lyracore_shared::constants::go_type::AUCTION_HOUSE;
 const GO_GUARDPOST: u8 = 21;
 const GO_SPELLCASTER: u8 = lyracore_shared::constants::go_type::SPELLCASTER;
 const GO_MINI_GAME: u8 = 27;
@@ -113,6 +114,7 @@ fn go_template_row(
         GO_GOOBER => (meta.auto_close, meta.activation, 0, data0),
         GO_DOOR | GO_BUTTON => (meta.auto_close, meta.activation, 0, data1),
         GO_CAMERA => (0, data1, 0, data0),
+        GO_TEXT => (data0, 0, 0, 0),
         // OutdoorPvPEP measures participation from the banner using capturePoint.radius.
         GO_CAPTURE_POINT if matches!(entry, 181899 | 182096..=182098) => (data0, 0, 0, 0),
         GO_CHAIR | GO_SPELL_FOCUS | GO_AUCTIONHOUSE | GO_GUARDPOST | GO_MINI_GAME
@@ -2148,7 +2150,7 @@ fn collect_gameobject_spawns(
                 },
                 allow_mounted: match stored_type {
                     GO_QUESTGIVER => row.number::<u32>("data8")? != 0,
-                    9 | GO_SPELLCASTER => row.number::<u32>(got::DATA3)? != 0, // text and spellcaster
+                    GO_TEXT | GO_SPELLCASTER => row.number::<u32>(got::DATA3)? != 0,
                     GO_GOOBER => row.number::<u32>("data17")? != 0,
                     _ => false,
                 },
@@ -2455,12 +2457,20 @@ fn gameobject_template_rows(
         (GO_DOOR, "DOOR"),
         (GO_BUTTON, "BUTTON"),
         (GO_CHEST, "CHEST"),
+        (GO_TRAP, "TRAP"),
+        (GO_CHAIR, "CHAIR"),
+        (GO_SPELL_FOCUS, "SPELL_FOCUS"),
+        (GO_TEXT, "TEXT"),
         (GO_CAMERA, "CAMERA"),
         (GO_CAPTURE_POINT, "CAPTURE_POINT"),
         (GO_GOOBER, "GOOBER"),
         (GO_FISHINGHOLE, "FISHINGHOLE"),
         (17, "FISHINGNODE"),
         (GO_SUMMONING_RITUAL, "RITUAL"),
+        (GO_AUCTIONHOUSE, "AUCTIONHOUSE"),
+        (GO_SPELLCASTER, "SPELLCASTER"),
+        (GO_FLAG_STAND, "FLAGSTAND"),
+        (GO_FLAG_DROP, "FLAGDROP"),
     ];
     eprintln!(
         "gameobject type coverage ({} templates, {} spawns):",
@@ -2480,7 +2490,7 @@ fn gameobject_template_rows(
         }
         match GO_LIVE_TYPE_NAMES.iter().find(|&&(t, _)| t == type_id) {
             Some((_, name)) => eprintln!("  type {type_id:>2} {name:<10} {count} (LIVE)"),
-            None => eprintln!("  type {type_id:>2} (unhandled) {count} INERT — use() no-ops"),
+            None => eprintln!("  type {type_id:>2} {count} (outside direct use dispatch)"),
         }
     }
     Ok(GameobjectTemplateRows {

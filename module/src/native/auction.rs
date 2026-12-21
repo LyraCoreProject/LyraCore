@@ -112,18 +112,18 @@ pub(super) fn browse(
     )?)
 }
 
-pub(super) fn hello(
+pub(crate) fn hello(
     ctx: &ReducerContext,
     connection: ConnectionId,
     guid: u64,
-    npc: u64,
+    auctioneer: u64,
 ) -> Result<(), String> {
     super::actor(ctx, guid)?;
-    let Some(house) = auctions::auction_house_for_interaction(ctx, guid, npc) else {
+    let Some(house) = auctions::auction_house_for_interaction(ctx, guid, auctioneer) else {
         return Ok(());
     };
     let packet = ServerOpcodeMessage::MSG_AUCTION_HELLO(Box::new(MSG_AUCTION_HELLO_Server {
-        auctioneer: Guid::new(npc),
+        auctioneer: Guid::new(auctioneer),
         auction_house: AuctionHouse::try_from(house.id).map_err(|cause| cause.to_string())?,
     }));
     super::send(ctx, connection, packet, false)
@@ -330,12 +330,13 @@ pub(super) fn receive(
             if forwards(ctx, guid)? {
                 return realm(ctx, connection, guid, C::CMSG_AUCTION_REMOVE_ITEM(request));
             }
-            if ctx
-                .db
-                .game_world_entity()
-                .guid()
-                .find(request.auctioneer.guid())
-                .is_none()
+            if !crate::gameobject::is_gameobject_guid(request.auctioneer.guid())
+                && ctx
+                    .db
+                    .game_world_entity()
+                    .guid()
+                    .find(request.auctioneer.guid())
+                    .is_none()
             {
                 return Ok(());
             }
