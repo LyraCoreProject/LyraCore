@@ -14,7 +14,7 @@ use super::targeting::{
     affected_target_cap, aura_apply_amount, helps_units, CappedPicks, EffectHit,
 };
 use crate::combat::AttackOutcome;
-use crate::geometry::{distance_3d, is_behind, is_facing};
+use crate::geometry::{distance_3d, is_behind};
 use crate::spell::tables::{
     SPELL_ATTR_EX2_IGNORE_LINE_OF_SIGHT, SPELL_ATTR_EX3_ONLY_ON_PLAYER,
     SPELL_ATTR_EX_FAILURE_BREAKS_STEALTH, SPELL_ATTR_EX_NO_THREAT, SPELL_ATTR_ONLY_INDOORS,
@@ -4561,9 +4561,18 @@ fn terrain_refusal(attributes: u32, indoors: impl FnOnce() -> bool) -> Option<Ca
 
 // Object.cpp:1986 and UnitDefines.h:59. Facing is waived strictly inside
 // 1.4 yards, measured between the centers rather than the hitboxes.
-pub(crate) fn creature_faces_target(orientation: f32, dx: f32, dy: f32) -> bool {
+pub(crate) fn spell_faces_target(orientation: f32, dx: f32, dy: f32) -> bool {
     dx * dx + dy * dy < 1.4 * 1.4
         || crate::geometry::in_arc(orientation, (dx, dy), std::f32::consts::PI)
+}
+
+#[test]
+fn spell_facing_waives_only_close_targets_and_includes_the_side() {
+    assert!(spell_faces_target(0.0, -1.39, 0.0));
+    assert!(!spell_faces_target(0.0, -1.4, 0.0));
+    assert!(!spell_faces_target(0.0, -1.0, 1.0));
+    assert!(spell_faces_target(0.0, 0.0, 3.0));
+    assert!(spell_faces_target(0.0, 3.0, 0.0));
 }
 
 struct GateCheck<'a> {
@@ -5272,19 +5281,10 @@ impl GateCheck<'_> {
     fn faces(&self, target: &WorldEntity) -> bool {
         let caster_at = crate::world::Position::for_cast(self.ctx, self.caster);
         let target_at = crate::world::position(self.ctx, target);
-        if !self.caster.is_player() {
-            return creature_faces_target(
-                caster_at.orientation,
-                target_at.x - caster_at.x,
-                target_at.y - caster_at.y,
-            );
-        }
-        is_facing(
-            caster_at.x,
-            caster_at.y,
+        spell_faces_target(
             caster_at.orientation,
-            target_at.x,
-            target_at.y,
+            target_at.x - caster_at.x,
+            target_at.y - caster_at.y,
         )
     }
 
