@@ -3141,6 +3141,22 @@ fn apply_leaf(
     participants: RelayParticipants,
     instruction: &RelayInstruction,
 ) -> Result<(), String> {
+    if let RelayInstruction::StartForAll(start) = instruction {
+        if start.is_zone() {
+            let pairs = resolve_zone_participants(participants, |subject| {
+                resolve_subject(ctx, run, subject)
+            })?;
+            for (_, target) in pairs {
+                start.queue_zone(
+                    ctx,
+                    (run.map_id, run.instance_id),
+                    target,
+                    run.catalogue_version,
+                )?;
+            }
+            return Ok(());
+        }
+    }
     // Map-only commands can outlive both original participants. Explicit
     // searches and swaps still go through normal participant resolution.
     if participants.source == RelaySubject::Source
@@ -4671,6 +4687,16 @@ fn resolve_subject(
     }
 }
 
+fn resolve_zone_participants(
+    participants: RelayParticipants,
+    resolve: impl Fn(RelaySubject) -> Result<Vec<u64>, String>,
+) -> Result<Vec<(u64, u64)>, String> {
+    resolve_pair(participants, |subject| match resolve(subject) {
+        Err(_) if matches!(subject, RelaySubject::Source | RelaySubject::Selected) => Ok(vec![0]),
+        result => result,
+    })
+}
+
 fn resolve_participants(
     ctx: &ReducerContext,
     run: &RelayRun,
@@ -6069,6 +6095,15 @@ mod tests {
                 .collect::<Vec<_>>(),
             vec![(1, 2), (1, 9), (2, 3)]
         );
+    }
+
+    #[test]
+    fn zone_starts_can_lose_the_speaker_but_still_require_explicit_searches() {
+        let resolve = |pair| {
+            resolve_zone_participants(parse_participants(pair).unwrap(), |_| Err("missing".into()))
+        };
+        assert_eq!(resolve("source>source").unwrap(), [(0, 0)]);
+        assert!(resolve("source>nearby-creature:42:10").is_err());
     }
 
     #[test]
