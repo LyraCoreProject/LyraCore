@@ -494,10 +494,18 @@ def take_items(p, items):
 def cross(players, point, trigger, destination):
     check(all(p.me[22] for p in players), 'dead before travel')
     travel(players, point)
+    for member, p in enumerate(players, 1):
+        check(p.me[22], f'member {member} died on the way to trigger {trigger}')
     for p in players:
         portal(p, trigger, destination)
     shared(players)
     return f'{len(players)} reached map {destination}'
+
+
+def leave_mines(players):
+    # Revisiting the looted chest can pull a fresh pack on the way back.
+    clear(players)
+    return cross(players, EXIT, 119, 0)
 
 
 def revisit(players):
@@ -845,12 +853,12 @@ def run(walk):
     step('door', 'factory opens', lambda: door(rogue, 0), needs=['boss'])
     step('loot', 'loot reaches bags', lambda: loot_boss(rogue), needs=['boss'])
     step('chest', 'empty a Large Battered Chest', lambda: chest(party), needs=['boss'], timeout=220)
-    step('exit', 'party returns to Westfall', lambda: cross(party, EXIT, 119, 0), needs=['copies'], timeout=150)
+    step('exit', 'party returns to Westfall', lambda: leave_mines(party), needs=['copies'], timeout=150)
     step('return', 'party returns to Deadmines', lambda: cross(party, MINES, 78, 36), needs=['exit'], timeout=90)
     step('saved', 'same pool, boss dead and door open', lambda: revisit(party),
          needs=['return', 'boss'], timeout=100)
     step('depleted', 'chest still gone', lambda: depleted(party), needs=['return', 'chest'], timeout=130)
-    step('leave', 'everyone outside', lambda: cross(party, EXIT, 119, 0), needs=['return'], timeout=150)
+    step('leave', 'everyone outside', lambda: leave_mines(party), needs=['return'], timeout=150)
     step('reset', 'leader resets instance', lambda: reset(rogue), needs=['leave'])
     step('fresh', 'new copy, closed door and living boss', lambda: fresh(party), needs=['reset'], timeout=90)
     step('wipe', 'entire party dies fighting Rhahk', lambda: wipe(party), needs=['fresh'], timeout=1200)
