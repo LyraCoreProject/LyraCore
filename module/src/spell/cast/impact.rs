@@ -184,23 +184,27 @@ impl<'a> SpellFlights<'a> {
         mut self,
         ctx: &ReducerContext,
         can_trigger: bool,
+        harmful: bool,
         landed: &[(u64, u8)],
         weapon_targets: &mut Vec<u64>,
         is_secondary: impl Fn(u64) -> bool,
     ) -> (Vec<u64>, Vec<u64>) {
         let (mut in_flight, mut scheduled) = (Vec::new(), Vec::new());
         if !landed.is_empty()
-            && landed.iter().all(|(guid, _)| {
-                self.flights
-                    .iter()
-                    .any(|(_, flight)| flight.as_ref().is_some_and(|hit| hit.target_guid == *guid))
-            })
+            && (harmful
+                || landed.iter().all(|(guid, _)| {
+                    self.flights.iter().any(|(_, flight)| {
+                        flight.as_ref().is_some_and(|hit| hit.target_guid == *guid)
+                    })
+                }))
         {
             let flights = self
                 .flights
                 .iter_mut()
                 .filter_map(|(_, flight)| flight.as_mut());
-            assign_threat(flights, landed, |at| crate::time::scheduled_time(ctx, at));
+            assign_threat(flights, landed, harmful, |at| {
+                crate::time::scheduled_time(ctx, at)
+            });
         }
         for mut impact in self.flights.into_iter().filter_map(|(_, impact)| impact) {
             impact.can_trigger = can_trigger;
@@ -329,23 +333,31 @@ impl<'a> SpellFlights<'a> {
     }
 }
 
-// Spell::handle_delayed runs HandleThreatSpells once, before the first target's hit checks.
+// Harmful table threat waits for each recipient's relation check at arrival.
 fn assign_threat<'a>(
     flights: impl Iterator<Item = &'a mut PendingSpellImpact>,
     landed: &[(u64, u8)],
+    harmful: bool,
     due: impl Fn(Timestamp) -> Timestamp,
 ) {
-    let first = flights.min_by_key(|impact| match impact.scheduled_at {
-        ScheduleAt::Time(at) => due(at).to_micros_since_unix_epoch(),
-        ScheduleAt::Interval(_) => i64::MAX,
-    });
-    if let Some(first) = first {
-        first.threat_targets = Some(
-            landed
-                .iter()
-                .map(|&(unit, mask)| ImpactThreatTarget { unit, mask })
-                .collect(),
-        );
+    let mut flights: Vec<_> = flights.collect();
+    if flights.is_empty() {
+        return;
+    }
+    for &(unit, mask) in landed {
+        let first = flights
+            .iter_mut()
+            .filter(|impact| !harmful || impact.target_guid == unit)
+            .min_by_key(|impact| match impact.scheduled_at {
+                ScheduleAt::Time(at) => due(at).to_micros_since_unix_epoch(),
+                ScheduleAt::Interval(_) => i64::MAX,
+            });
+        if let Some(first) = first {
+            first
+                .threat_targets
+                .get_or_insert_with(Vec::new)
+                .push(ImpactThreatTarget { unit, mask });
+        }
     }
 }
 
@@ -463,22 +475,18 @@ pub(crate) fn land_spell_impact(ctx: &ReducerContext, mut impact: PendingSpellIm
         .suppress_follow_up
         .then(|| FollowUpInProgress::enter(ctx.timestamp));
     crate::spell::control::generic_impact_landed(ctx, impact.caster_guid, impact.scheduled_id);
-    if let Some(targets) = impact.threat_targets.take() {
-        let landed: Vec<_> = targets
-            .into_iter()
-            .map(|hit| (hit.unit, hit.mask))
-            .collect();
-        crate::threat::add_table_threat(ctx, impact.caster_guid, impact.spell_id, &landed);
-    }
     let entities = ctx.db.game_world_entity();
-    let Some(target) = entities.guid().find(impact.target_guid) else {
-        return;
-    };
     let caster = entities.guid().find(impact.caster_guid);
-    // A caster that changes partition drops its impacts; this refuses a target that changed it.
-    if caster.as_ref().is_some_and(|caster| {
-        !crate::helpers::in_same_partition(&target, caster.map_id, caster.instance_id)
-    }) {
+    let same_partition = |unit: &WorldEntity| {
+        caster.as_ref().is_none_or(|caster| {
+            crate::helpers::in_same_partition(unit, caster.map_id, caster.instance_id)
+        })
+    };
+    let target = entities
+        .guid()
+        .find(impact.target_guid)
+        .filter(same_partition);
+    if target.is_none() && impact.threat_targets.is_none() {
         return;
     }
     let spell = LoadedSpell::load(ctx, impact.spell_id).ok();
@@ -486,6 +494,32 @@ pub(crate) fn land_spell_impact(ctx: &ReducerContext, mut impact: PendingSpellIm
         || spell
             .as_ref()
             .is_some_and(|spell| crate::spell::spell_is_harmful(&spell.header, &spell.effects));
+    // DoSpellHitOnUnit tests friendliness, even if launch eligibility (PvP or taxi) changed.
+    let is_friendly = |unit: &WorldEntity| {
+        caster.as_ref().is_some_and(|caster| {
+            crate::combat::relation(ctx, caster, unit) == crate::combat::Relation::Friendly
+        })
+    };
+    let friendly = target.as_ref().is_some_and(is_friendly);
+    if let Some(targets) = impact.threat_targets.take() {
+        let landed = impact_threat_targets(targets, |guid| {
+            if guid == impact.target_guid {
+                return target.is_some() && (!harmful || !friendly);
+            }
+            // Flights saved before per-target threat can still carry several recipients.
+            entities
+                .guid()
+                .find(guid)
+                .filter(same_partition)
+                .is_some_and(|unit| !harmful || !is_friendly(&unit))
+        });
+        if !landed.is_empty() {
+            crate::threat::add_table_threat(ctx, impact.caster_guid, impact.spell_id, &landed);
+        }
+    }
+    let Some(target) = target else {
+        return;
+    };
     if impact.launch_miss != crate::spell::CAST_MISS_NONE {
         if let Some(spell) = &spell {
             super::resolve::answer_missed_impact(ctx, &impact, spell, harmful);
@@ -508,10 +542,6 @@ pub(crate) fn land_spell_impact(ctx: &ReducerContext, mut impact: PendingSpellIm
             return;
         }
     }
-    // DoSpellHitOnUnit tests friendliness, even if launch eligibility (PvP or taxi) changed.
-    let friendly = caster.as_ref().is_some_and(|caster| {
-        crate::combat::relation(ctx, caster, &target) == crate::combat::Relation::Friendly
-    });
     if harmful && friendly && impact.caster_guid != target.guid {
         log_evade(ctx, &impact);
         return;
@@ -605,6 +635,17 @@ pub(crate) fn land_spell_impact(ctx: &ReducerContext, mut impact: PendingSpellIm
             &[(impact.target_guid, landed)],
         );
     }
+}
+
+fn impact_threat_targets(
+    targets: Vec<ImpactThreatTarget>,
+    mut may_receive_threat: impl FnMut(u64) -> bool,
+) -> Vec<(u64, u8)> {
+    targets
+        .into_iter()
+        .filter(|hit| may_receive_threat(hit.unit))
+        .map(|hit| (hit.unit, hit.mask))
+        .collect()
 }
 
 /// DoSpellHitOnUnit applies the effects before DoAllEffectOnTarget deals the damage.
@@ -836,6 +877,26 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_duel_projectile_gives_no_threat_to_a_unit_that_became_friendly_in_flight() {
+        let former_opponent = 2;
+        let hostile = 3;
+        let targets = vec![
+            ImpactThreatTarget {
+                unit: former_opponent,
+                mask: 1,
+            },
+            ImpactThreatTarget {
+                unit: hostile,
+                mask: 5,
+            },
+        ];
+        assert_eq!(
+            impact_threat_targets(targets, |unit| unit == hostile),
+            vec![(hostile, 5)]
+        );
+    }
+
+    #[test]
     fn player_effects_share_the_next_batch_except_self_and_peaceful_creatures() {
         assert!(batch_cast(1, false, false, true));
         assert!(batch_cast(0, true, false, true));
@@ -851,7 +912,7 @@ mod tests {
     }
 
     #[test]
-    fn the_first_arrival_carries_table_threat_once_even_when_it_missed() {
+    fn each_duel_flight_carries_its_own_table_threat_once() {
         let at = Timestamp::from_micros_since_unix_epoch;
         let spell = Spell::blank(133, "Fireball");
         let request = CastRequest::new(1, spell.spell_id, 60, 2);
@@ -859,9 +920,29 @@ mod tests {
         let mut hits = [
             flights.scheduled_impact(at(1), 2, ScheduleAt::Time(at(50))),
             flights.scheduled_impact(at(1), 3, ScheduleAt::Time(at(20))),
+            flights.scheduled_impact(at(1), 2, ScheduleAt::Time(at(40))),
         ];
         hits[1].launch_miss = crate::spell::CAST_MISS_DODGE;
-        assign_threat(hits.iter_mut(), &[(2, 5)], |at| at);
+        assign_threat(hits.iter_mut(), &[(2, 5), (4, 1)], true, |at| at);
+        assert!(hits[0].threat_targets.is_none());
+        assert!(hits[1].threat_targets.is_none());
+        let threats = hits[2].threat_targets.as_ref().unwrap();
+        assert_eq!(threats.len(), 1);
+        assert_eq!((threats[0].unit, threats[0].mask), (2, 5));
+    }
+
+    #[test]
+    fn the_first_arrival_carries_table_threat_once_even_when_it_missed() {
+        let at = Timestamp::from_micros_since_unix_epoch;
+        let spell = Spell::blank(2061, "Flash Heal");
+        let request = CastRequest::new(1, spell.spell_id, 60, 2);
+        let flights = SpellFlights::new(&spell, &request, false, false, false);
+        let mut hits = [
+            flights.scheduled_impact(at(1), 2, ScheduleAt::Time(at(50))),
+            flights.scheduled_impact(at(1), 3, ScheduleAt::Time(at(20))),
+        ];
+        hits[1].launch_miss = crate::spell::CAST_MISS_DODGE;
+        assign_threat(hits.iter_mut(), &[(2, 5)], false, |at| at);
         assert!(hits[0].threat_targets.is_none());
         let threats = hits[1].threat_targets.as_ref().unwrap();
         assert_eq!(threats.len(), 1);

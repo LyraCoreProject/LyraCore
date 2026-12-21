@@ -2191,7 +2191,7 @@ pub struct PendingSpellImpact {
     pub targeted_mask: u8,
     #[default(false)]
     pub weapon_procs: bool,
-    // Only the first arrival carries the cast's table threat.
+    // Harmful threat travels per target. Helpful threat travels with the first arrival.
     #[default(None::<Vec<ImpactThreatTarget>>)]
     pub threat_targets: Option<Vec<ImpactThreatTarget>>,
 }

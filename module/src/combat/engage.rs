@@ -1040,8 +1040,7 @@ pub(crate) fn relation(ctx: &ReducerContext, unit: &WorldEntity, other: &WorldEn
         };
     }
     relation_from(
-        crate::duel::opposing_units(ctx, unit, other)
-            || crate::pvp::ffa_rival_units(ctx, unit, other),
+        crate::pvp::rival_units(ctx, unit, other),
         crate::faction::is_hostile(ctx, unit.faction_template, other.faction_template),
         || crate::faction::is_friendly(ctx, unit.faction_template, other.faction_template),
     )

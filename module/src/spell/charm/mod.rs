@@ -494,6 +494,14 @@ fn charm_auras(ctx: &ReducerContext, unit_guid: u64) -> Vec<Aura> {
         .collect()
 }
 
+pub(crate) fn holding_aura(ctx: &ReducerContext, charm: &Charm) -> Option<Aura> {
+    auras_on(ctx, charm.charmed_guid).find(|aura| {
+        aura.caster_guid == charm.charmer_guid
+            && aura.spell_id == charm.spell_id
+            && Hold::of(aura).is_some_and(|hold| hold.code(aura) == charm.kind)
+    })
+}
+
 /// vmangos `Unit::RemoveCharmAuras`; false when no charm holds `charmed_guid`.
 pub(crate) fn release(ctx: &ReducerContext, charmed_guid: u64) -> bool {
     let auras = charm_auras(ctx, charmed_guid);
