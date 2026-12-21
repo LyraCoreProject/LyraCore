@@ -579,7 +579,7 @@ fn a_submenu_requires_any_flag_in_the_imported_mask_when_prepared() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn a_selectable_armorer_line_opens_the_vendor_inventory() {
+fn an_armorer_offers_only_the_vendor_line_to_open_inventory() {
     let (shard, mut wire, npc) = stage("gossip-armorer");
     shard.assert_sql(&format!(
         "UPDATE game_world_entity SET npc_flags = {} WHERE guid = {npc}",
@@ -594,11 +594,19 @@ fn a_selectable_armorer_line_opens_the_vendor_inventory() {
             ("action", &gossip_option::ARMORER),
         ],
     );
-    assert_eq!(first_label(&hello(&mut wire, npc)), "Show me your stock");
+    let menu = hello(&mut wire, npc);
+    assert_eq!(first_label(&menu), "I'd like to browse your goods.");
+    assert_eq!(&menu[0].1[12..16], &1u32.to_le_bytes());
     let packets = choose_first(&mut wire, npc);
     assert_eq!(opcodes(&packets), [LIST_INVENTORY]);
     assert_eq!(&packets[0].1[..8], &npc.to_le_bytes());
     assert!(packets[0].1[8] > 0);
+
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET npc_flags = {} WHERE guid = {npc}",
+        npc_flags::GOSSIP | npc_flags::REPAIR
+    ));
+    empty_options(&hello(&mut wire, npc));
 }
 
 #[test]

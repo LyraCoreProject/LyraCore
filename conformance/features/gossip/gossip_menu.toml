@@ -60,7 +60,7 @@ tests = [
     { path = "module/tests/gossip_options.rs", function = "a_coded_option_requires_a_nonempty_answer_before_opening_its_submenu", rung = "durable_module" },
     { path = "importer/src/world_import_gossip_tests.rs", function = "named_gossip_rows_preserve_slots_literal_text_flags_and_default_options", rung = "unit" },
     { path = "module/tests/gossip_greeting.rs", function = "a_spawn_greeting_only_applies_without_an_entry_menu", rung = "durable_module" },
-    { path = "module/tests/gossip_options.rs", function = "a_selectable_armorer_line_opens_the_vendor_inventory", rung = "durable_module" },
+    { path = "module/tests/gossip_options.rs", function = "an_armorer_offers_only_the_vendor_line_to_open_inventory", rung = "durable_module" },
     { path = "module/tests/gossip_options.rs", function = "a_submenu_requires_any_flag_in_the_imported_mask_when_prepared", rung = "durable_module" },
     { path = "importer/src/world_import_gossip_tests.rs", function = "profile_masks_survive_even_without_a_point_or_female_label", rung = "unit" },
     { path = "importer/src/world_import_gossip_tests.rs", function = "spawn_greetings_require_a_known_text_and_a_spawn_without_a_menu", rung = "unit" },
