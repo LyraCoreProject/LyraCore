@@ -358,7 +358,22 @@ pub(crate) fn evaluate<W: EventAiWorld>(world: &mut W, request: EventAiRequest<'
         // continuing to the next visitor. Each invocation sees the last one's
         // cooldowns, phase changes and once-only state.
         let mut visited_sight = false;
+        let entering_combat = matches!(
+            contexts,
+            RequestContexts::Edge(EventContext {
+                kind: super::EventKind::OnAggro,
+                ..
+            })
+        );
         for rule in &definition.rules {
+            if entering_combat
+                && matches!(rule.execution, ExecutionPolicy::ScriptEvent(_))
+                && world
+                    .eventai_rule_state(creature_guid, rule.source_rule_id)
+                    .is_some_and(|state| !state.executing)
+            {
+                world.delete_eventai_rule_state(creature_guid, rule.source_rule_id);
+            }
             let Some(context) = contexts.for_kind(rule.event.kind()) else {
                 // UpdateEventsOn_UpdateAI also ticks cooldowns for callback-only events.
                 if matches!(contexts, RequestContexts::Cycle(_))
