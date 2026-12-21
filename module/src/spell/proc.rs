@@ -68,6 +68,7 @@ pub(crate) const PROC_EX_RESIST: u32 = 0x0000_0008;
 pub(crate) const PROC_EX_DODGE: u32 = 0x0000_0010;
 pub(crate) const PROC_EX_PARRY: u32 = 0x0000_0020;
 pub(crate) const PROC_EX_BLOCK: u32 = 0x0000_0040;
+pub(crate) const PROC_EX_EVADE: u32 = 0x0000_0080;
 pub(crate) const PROC_EX_IMMUNE: u32 = 0x0000_0100;
 pub(crate) const PROC_EX_ABSORB: u32 = 0x0000_0400;
 const PROC_EX_REFLECT: u32 = 0x0000_0800;
@@ -188,7 +189,7 @@ fn unlanded_result(outcome: AttackOutcome, hit: &Hit, dealt: u32, absorbed: u32)
         AttackOutcome::Parry => Some(PROC_EX_PARRY),
         AttackOutcome::Immune => Some(PROC_EX_IMMUNE),
         AttackOutcome::Resist => Some(PROC_EX_RESIST),
-        AttackOutcome::Evade => None,
+        AttackOutcome::Evade => Some(PROC_EX_EVADE),
         AttackOutcome::Block if hit.spell_id != 0 => Some(PROC_EX_BLOCK),
         AttackOutcome::Normal
         | AttackOutcome::Crit
@@ -205,10 +206,9 @@ fn unlanded_result(outcome: AttackOutcome, hit: &Hit, dealt: u32, absorbed: u32)
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) struct ProcFire {
-    pub charges_left: u8,
-    pub ready_micros: i64,
-    pub remove_buff: bool,
+struct ProcFire {
+    charges_left: u8,
+    remove_buff: bool,
 }
 
 pub(crate) fn is_proc_kind(kind: u8) -> bool {
@@ -580,20 +580,15 @@ fn decide(
         && effect_matches(profile, hit)
         && profile.ready_micros <= now_micros
         && roll_bp < proc_chance_bp(profile, side, hit.attack_time_ms))
-    .then(|| fire_of(profile, now_micros))
+    .then(|| fire_of(profile))
 }
 
-fn fire_of(profile: &ProcProfile, now_micros: i64) -> ProcFire {
+fn fire_of(profile: &ProcProfile) -> ProcFire {
     let limited = profile.charges > 0;
     let charges_left = if limited { profile.charges - 1 } else { 0 };
     ProcFire {
         charges_left,
         remove_buff: limited && charges_left == 0,
-        ready_micros: if profile.icd_ms > 0 {
-            now_micros + (profile.icd_ms as i64) * 1000
-        } else {
-            profile.ready_micros
-        },
     }
 }
 
@@ -603,10 +598,10 @@ const MECHANIC_FEAR: u8 = 5;
 
 // vmangos IsTriggeredAtSpellProcEvent decides Fear Ward before its proc event: it fires on a
 // spell of mechanic fear taken, with no roll and whatever the result, and on nothing else.
-fn fear_ward_decide(profile: &ProcProfile, hit: &ProcHit, now_micros: i64) -> Option<ProcFire> {
+fn fear_ward_decide(profile: &ProcProfile, hit: &ProcHit) -> Option<ProcFire> {
     hit.spell
         .is_some_and(|spell| spell.mechanic == MECHANIC_FEAR)
-        .then(|| fire_of(profile, now_micros))
+        .then(|| fire_of(profile))
 }
 
 // vmangos Aura::HandleAddModifier gives Shadow Trance and Netherwind Focus one charge.
@@ -711,12 +706,16 @@ pub(crate) fn run_proc_pass(
     target_survived: bool,
     (dealt, absorbed): (u32, u32),
 ) {
+    let mut hit = *hit;
+    if hit.spell_id == 0 {
+        hit.original_spell_damage = dealt.saturating_add(absorbed);
+    }
     fire_aura_procs(
         ctx,
         attacker_guid,
         target_guid,
-        hit,
-        (landed_result(hit, absorbed), dealt),
+        &hit,
+        (landed_result(&hit, absorbed), dealt),
         Victim::direct(target_survived),
     );
 }
@@ -946,8 +945,11 @@ pub(crate) fn killing_blow(
     let Some(unit) = crate::pass::unit(ctx, killer) else {
         return;
     };
-    let earns_kill =
-        !unit.is_player() || (eligible && !crate::xp::is_grey_kill(unit.level, victim.level));
+    let earns_kill = !unit.is_player()
+        || (eligible
+            && !crate::creatures::pet::is_pet_guid(victim.guid, victim.owner_guid)
+            && !crate::combat::is_totem(ctx, victim)
+            && !crate::xp::is_grey_kill(unit.level, victim.level));
     fire_procs_for_bits(
         ctx,
         (killer, victim.guid),
@@ -983,7 +985,7 @@ fn cast_end_result(miss: Option<u8>, crit: bool) -> u32 {
         Some(CAST_MISS_DODGE) => PROC_EX_DODGE,
         Some(CAST_MISS_PARRY) => PROC_EX_PARRY,
         Some(CAST_MISS_BLOCK) => PROC_EX_BLOCK,
-        Some(CAST_MISS_EVADE) => 0x80,
+        Some(CAST_MISS_EVADE) => PROC_EX_EVADE,
         Some(CAST_MISS_IMMUNE | CAST_MISS_IMMUNE2) => PROC_EX_IMMUNE,
         Some(CAST_MISS_REFLECT) => PROC_EX_REFLECT,
         _ => 0,
@@ -1076,18 +1078,13 @@ pub(super) fn run_no_damage_cast_pass(
     }
 }
 
-// Spell::AddUnitTarget raises the victim proc for a trap with a unit owner
-// even though the return trip is immune.
-pub(super) fn reflected_trap(ctx: &ReducerContext, owner: u64, target: u64, spell: &Spell) {
-    const SUPPRESS_TARGET_PROCS: u32 = 0x20000;
-    if spell.attributes_ex_3 & SUPPRESS_TARGET_PROCS != 0 {
-        return;
-    }
+// SpellCaster::SpellHitResult raises an active victim proc when a spell reflects.
+pub(super) fn reflected_spell(ctx: &ReducerContext, caster: u64, target: u64, spell: &Spell) {
     let mut hit = Hit::spell(HitSource::Spell, spell.spell_id, false);
     hit.original_spell_damage = 1;
     fire_procs_for_bits(
         ctx,
-        (owner, target),
+        (caster, target),
         &hit,
         Some(TriggeringSpell::of(spell)),
         (0, PROC_FLAG_TAKEN_NEGATIVE_SPELL_HIT),
@@ -1559,9 +1556,22 @@ fn fire_holder(
     if (profile.proc_ex ^ hit.result) & PROC_EX_CAST_END != 0 {
         return;
     }
+    let cooldown_on_failure = header
+        .as_ref()
+        .is_some_and(|spell| spell.attributes_ex_2 & PROC_COOLDOWN_ON_FAILURE != 0);
+    if cooldown_on_failure
+        && !crate::items::equip::spell_ready(
+            ctx,
+            row.target_guid,
+            row.spell_id,
+            header.as_ref().map_or(0, |spell| spell.category),
+        )
+    {
+        return;
+    }
     let fear_ward = row.spell_id == FEAR_WARD && side == ProcSide::Victim;
     let decision = if fear_ward {
-        fear_ward_decide(&profile, hit, now_micros)
+        fear_ward_decide(&profile, hit)
     } else {
         if !holder_allows(
             row,
@@ -1614,21 +1624,16 @@ fn fire_holder(
         if !event_matches(&profile, side, hit) || profile.ready_micros > now_micros {
             return;
         }
-        let fire = fire_of(&profile, now_micros);
+        let fire = fire_of(&profile);
         if ctx.random::<u32>() % BASIS_POINTS >= proc_chance_bp(&profile, side, hit.attack_time_ms)
         {
-            if profile.icd_ms != 0
-                && header
-                    .as_ref()
-                    .is_some_and(|spell| spell.attributes_ex_2 & PROC_COOLDOWN_ON_FAILURE != 0)
-            {
-                for mut row in holder
-                    .iter()
-                    .filter_map(|row| ctx.db.game_aura().id().find(row.id))
-                {
-                    row.proc_ready_micros = fire.ready_micros;
-                    row.update(ctx);
-                }
+            if cooldown_on_failure {
+                super::cast::cooldown::start_spell_cooldown(
+                    ctx,
+                    row.target_guid,
+                    row.spell_id,
+                    profile.icd_ms,
+                );
             }
             return;
         }
@@ -1653,9 +1658,7 @@ fn fire_holder(
             aura_proc(ctx, row, &spell, profile.charges, counterparty_guid, hit)
         })
         .collect();
-    let fired = results.contains(&AuraProc::Fired);
-    let spends = profile.charges > 0 && spends_charge(spell.attributes, &results);
-    if !fired && !spends {
+    if profile.charges == 0 || !spends_charge(spell.attributes, &results) {
         return;
     }
     let fresh: Vec<Aura> = holder
@@ -1663,35 +1666,20 @@ fn fire_holder(
         .filter_map(|row| ctx.db.game_aura().id().find(row.id))
         .collect();
     // A refresh in this invocation refills charges and wins over the pre-refresh count.
-    let spends = spends
-        && !fresh
-            .iter()
-            .any(|row| row.applied_at == crate::time::now(ctx));
-    if spends && fire.remove_buff {
-        shed_auras(ctx, fresh);
+    if fresh
+        .iter()
+        .any(|row| row.applied_at == crate::time::now(ctx))
+    {
         return;
     }
-    let cooling_down = starts_cooldown(holder, &results);
-    for mut row in fresh {
-        if spends {
+    if fire.remove_buff {
+        shed_auras(ctx, fresh);
+    } else {
+        for mut row in fresh {
             row.proc_charges = fire.charges_left;
+            row.update(ctx);
         }
-        if cooling_down {
-            row.proc_ready_micros = fire.ready_micros;
-        }
-        row.update(ctx);
     }
-}
-
-// vmangos starts the internal cooldown in TriggerProccedSpell: only a Proc row that fired starts it.
-fn starts_cooldown(holder: &[Aura], results: &[AuraProc]) -> bool {
-    holder.iter().zip(results).any(|(row, result)| {
-        (is_proc_kind(row.eff_kind)
-            || super::shaman::heal_proc(row)
-            || set_bonus::handles(row)
-            || dummy_trigger(row))
-            && *result == AuraProc::Fired
-    })
 }
 
 const SPELL_ATTR_PROC_FAILURE_BURNS_CHARGE: u32 = 0x1;
@@ -2011,7 +1999,9 @@ fn custom_proc(
         raising_spell,
         added_points: 0,
     };
-    super::cast::resolve::custom_cast(ctx, request, origin, points as i32).is_ok()
+    trigger_procced_spell(ctx, row, child, target, || {
+        super::cast::resolve::custom_cast(ctx, request, origin, points as i32).is_ok()
+    })
 }
 
 fn percent(value: u32, amount: i32) -> u32 {
@@ -2681,13 +2671,15 @@ fn fire_proc(ctx: &ReducerContext, row: &Aura, counterparty_guid: u64, hit: &Pro
                         added_points: 0,
                     };
                     let request = CastRequest::new(owner, 26470, row.level, counterparty_guid);
-                    return super::cast::resolve::custom_cast(
-                        ctx,
-                        request,
-                        origin,
-                        shield_points(hit.amount),
-                    )
-                    .is_ok();
+                    return trigger_procced_spell(ctx, row, 26470, counterparty_guid, || {
+                        super::cast::resolve::custom_cast(
+                            ctx,
+                            request,
+                            origin,
+                            shield_points(hit.amount),
+                        )
+                        .is_ok()
+                    });
                 }
                 18096 | 18073 => {
                     if owner == counterparty_guid
@@ -2770,6 +2762,26 @@ fn fire_proc(ctx: &ReducerContext, row: &Aura, counterparty_guid: u64, hit: &Pro
     }
 }
 
+pub(super) fn trigger_procced_spell(
+    ctx: &ReducerContext,
+    row: &Aura,
+    child: u32,
+    target: u64,
+    cast: impl FnOnce() -> bool,
+) -> bool {
+    if target != row.target_guid && !living(ctx, target) {
+        return false;
+    }
+    let Some(spell) = triggering_spell(ctx, child) else {
+        return false;
+    };
+    if !crate::items::equip::spell_ready(ctx, row.target_guid, child, spell.category) || !cast() {
+        return false;
+    }
+    super::cast::cooldown::start_spell_cooldown(ctx, row.target_guid, child, row.proc_icd_ms);
+    true
+}
+
 fn cast_proc(
     ctx: &ReducerContext,
     row: &Aura,
@@ -2777,47 +2789,49 @@ fn cast_proc(
     counterparty_guid: u64,
     raising_spell: u32,
 ) -> bool {
-    // Source target 25 allows either faction. Importing this harmful DoT as
-    // enemy-only would reject the priest's friendly heal recipient.
-    if trigger_spell == 23402 {
-        let Ok(mut spell) = LoadedSpell::load(ctx, trigger_spell) else {
-            return false;
-        };
-        for effect in &mut spell.effects {
-            effect.target = T_TARGET_ANY;
+    trigger_procced_spell(ctx, row, trigger_spell, counterparty_guid, || {
+        // Source target 25 allows either faction. Importing this harmful DoT as
+        // enemy-only would reject the priest's friendly heal recipient.
+        if trigger_spell == 23402 {
+            let Ok(mut spell) = LoadedSpell::load(ctx, trigger_spell) else {
+                return false;
+            };
+            for effect in &mut spell.effects {
+                effect.target = T_TARGET_ANY;
+            }
+            let request =
+                CastRequest::new(row.target_guid, trigger_spell, row.level, counterparty_guid);
+            let origin = CastOrigin::AuraTriggered {
+                source_spell: row.spell_id,
+                raising_spell,
+                added_points: 0,
+            };
+            return cast_triggered_with_origin(ctx, &request, &spell, origin).is_ok();
         }
-        let request =
+        let mut request =
             CastRequest::new(row.target_guid, trigger_spell, row.level, counterparty_guid);
-        let origin = CastOrigin::AuraTriggered {
-            source_spell: row.spell_id,
-            raising_spell,
-            added_points: 0,
-        };
-        return cast_triggered_with_origin(ctx, &request, &spell, origin).is_ok();
-    }
-    let mut request =
-        CastRequest::new(row.target_guid, trigger_spell, row.level, counterparty_guid);
-    let item = row.item_guid(ctx);
-    request.cast_item = (item != 0).then_some(item);
-    match super::cast::resolve::cast_aura_trigger(
-        ctx,
-        &request,
-        CastOrigin::AuraTriggered {
-            source_spell: row.spell_id,
-            raising_spell,
-            added_points: 0,
-        },
-    ) {
-        Ok(()) => true,
-        Err(err) => {
-            log::info!(
-                "proc: spell {} could not trigger {trigger_spell}: {err}",
-                row.spell_id
-            );
-            // vmangos TriggerProccedSpell ignores the cast result, so a reagent refusal still fires.
-            err.reason == crate::spell::CastRefusalReason::MissingReagent
+        let item = row.item_guid(ctx);
+        request.cast_item = (item != 0).then_some(item);
+        match super::cast::resolve::cast_aura_trigger(
+            ctx,
+            &request,
+            CastOrigin::AuraTriggered {
+                source_spell: row.spell_id,
+                raising_spell,
+                added_points: 0,
+            },
+        ) {
+            Ok(()) => true,
+            Err(err) => {
+                log::info!(
+                    "proc: spell {} could not trigger {trigger_spell}: {err}",
+                    row.spell_id
+                );
+                // vmangos TriggerProccedSpell ignores the cast result, so a reagent refusal still fires.
+                err.reason == crate::spell::CastRefusalReason::MissingReagent
+            }
         }
-    }
+    })
 }
 
 // vmangos HandleProcTriggerSpell, CF_PALADIN_JUDGEMENT_OF_WISDOM_LIGHT: Judgement of Light's
@@ -3670,7 +3684,7 @@ mod tests {
             flags: victim_bits,
             ..always()
         };
-        assert!(fear_ward_decide(&ward, &event, 0).unwrap().remove_buff);
+        assert!(fear_ward_decide(&ward, &event).unwrap().remove_buff);
         assert!(decide(&ward, ProcSide::Victim, &event, 0, 0).is_none());
     }
 
@@ -3933,15 +3947,7 @@ mod tests {
             ..always()
         };
         assert!(decide(&profile, ProcSide::Victim, &melee_hit(), 9_999_999, 0).is_none());
-        let fire = decide(&profile, ProcSide::Victim, &melee_hit(), 10_000_000, 0)
-            .expect("the cooldown is up at its deadline");
-        assert_eq!(fire.ready_micros, 10_000_000 + 5_000 * 1000);
-    }
-
-    #[test]
-    fn a_proc_without_a_cooldown_stamps_no_deadline() {
-        let fire = decide(&always(), ProcSide::Victim, &melee_hit(), 42, 0).expect("fires");
-        assert_eq!(fire.ready_micros, 0);
+        assert!(decide(&profile, ProcSide::Victim, &melee_hit(), 10_000_000, 0).is_some());
     }
 
     #[test]
@@ -4313,7 +4319,7 @@ mod tests {
             ]
         );
         let armor = [aura(27539, A_FLAG, 0)];
-        assert!(takes_part(&armor) && starts_cooldown(&armor, &[AuraProc::Fired]));
+        assert!(takes_part(&armor));
         let refund = aura(28847, A_FLAG, 0);
         assert!(direct_heal_proc(&refund, 7));
         assert!(!direct_heal_proc(&refund, 11));
@@ -4361,7 +4367,7 @@ mod tests {
     }
 
     #[test]
-    fn set_bonus_holders_roll_without_charges_and_cool_down_only_on_success() {
+    fn set_bonus_holders_roll_without_charges() {
         for (id, family) in [
             (23582, 8),
             (26169, 6),
@@ -4376,20 +4382,16 @@ mod tests {
                 direct_heal_proc(&holder[0], family),
                 matches!(id, 26169 | 28719 | 28789 | 28809)
             );
-            assert!(!starts_cooldown(&holder, &[AuraProc::Failed]));
-            assert!(starts_cooldown(&holder, &[AuraProc::Fired]));
             assert!(!takes_part(&[aura(id, A_MOD_STAT, 0)]));
         }
         assert!(!takes_part(&[aura(24746, A_FLAG, 0)]));
     }
 
     #[test]
-    fn shaman_dummy_procs_participate_without_charges_and_cool_down_only_on_success() {
+    fn shaman_dummy_procs_participate_without_charges() {
         for id in [28823, 28849] {
             let holder = [aura(id, A_FLAG, 0)];
             assert!(takes_part(&holder));
-            assert!(!starts_cooldown(&holder, &[AuraProc::Failed]));
-            assert!(starts_cooldown(&holder, &[AuraProc::Fired]));
         }
         assert!(!takes_part(&[aura(29203, A_FLAG, 0)]));
     }
@@ -4491,7 +4493,7 @@ mod tests {
             ..spell_facts()
         };
         let refused_fear = spell_hit(fear, PROC_EX_IMMUNE);
-        let fire = fear_ward_decide(&profile, &refused_fear, 0).expect("a refused fear fires");
+        let fire = fear_ward_decide(&profile, &refused_fear).expect("a refused fear fires");
         assert!(fire.remove_buff);
         assert_eq!(
             decide(&profile, ProcSide::Victim, &refused_fear, 0, 0),
@@ -4499,7 +4501,7 @@ mod tests {
             "its proc event names a normal hit, which a refused fear is not"
         );
         assert_eq!(
-            fear_ward_decide(&profile, &spell_hit(spell_facts(), PROC_EX_NORMAL_HIT), 0),
+            fear_ward_decide(&profile, &spell_hit(spell_facts(), PROC_EX_NORMAL_HIT)),
             None
         );
     }
@@ -4790,19 +4792,6 @@ mod tests {
             Some(PROC_EX_NORMAL_HIT)
         );
         assert_eq!(unlanded_result(AttackOutcome::Normal, &shot, 4, 0), None);
-    }
-
-    #[test]
-    fn only_a_proc_row_that_fired_starts_the_internal_cooldown() {
-        let holder = [aura(20925, A_PROC_DAMAGE, 4), aura(20925, A_MOD_STAT, 4)];
-        assert!(!starts_cooldown(
-            &holder,
-            &[AuraProc::Failed, AuraProc::Fired]
-        ));
-        assert!(starts_cooldown(
-            &holder,
-            &[AuraProc::Fired, AuraProc::Fired]
-        ));
     }
 
     #[test]

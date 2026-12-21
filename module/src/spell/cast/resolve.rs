@@ -1345,7 +1345,7 @@ fn answer_whole_refusals(
     landed: &[(u64, u8)],
     in_flight: &[u64],
 ) {
-    use crate::spell::proc;
+    use crate::spell::{proc, CAST_MISS_EVADE};
     let (ctx, caster_guid, origin, spell) = (
         targets.ctx,
         targets.caster_guid,
@@ -1398,6 +1398,11 @@ fn answer_whole_refusals(
                 raise(t, proc::CastHit::Refused(proc::PROC_EX_RESIST));
             }
             answer(t);
+        }
+    }
+    for &target in &targets.units {
+        if !in_flight.contains(&target) && targets.miss_info(target) == CAST_MISS_EVADE {
+            raise(target, proc::CastHit::Refused(proc::PROC_EX_EVADE));
         }
     }
     for &(target, mask) in landed {
@@ -1700,8 +1705,11 @@ impl<'a> CastTargets<'a> {
                         reflected_hit_result(ctx, caster_guid, self.origin, spell);
                 }
                 self.reflected.insert(t);
-                if matches!(self.origin, CastOrigin::Trap) {
-                    crate::spell::proc::reflected_trap(ctx, caster_guid, t, hdr);
+                const SUPPRESS_TARGET_PROCS: u32 = 0x20000;
+                if !matches!(self.origin, CastOrigin::Trap)
+                    || hdr.attributes_ex_3 & SUPPRESS_TARGET_PROCS == 0
+                {
+                    crate::spell::proc::reflected_spell(ctx, caster_guid, t, hdr);
                 }
             }
             let roll = match self.table {
@@ -3519,8 +3527,8 @@ pub(super) fn answer_missed_impact(
     harmful: bool,
 ) {
     use crate::spell::{
-        proc, CAST_MISS_BLOCK, CAST_MISS_DODGE, CAST_MISS_IMMUNE, CAST_MISS_IMMUNE2,
-        CAST_MISS_MISS, CAST_MISS_PARRY, CAST_MISS_RESIST,
+        proc, CAST_MISS_BLOCK, CAST_MISS_DODGE, CAST_MISS_EVADE, CAST_MISS_IMMUNE,
+        CAST_MISS_IMMUNE2, CAST_MISS_MISS, CAST_MISS_PARRY, CAST_MISS_RESIST,
     };
     let (caster, unit) = (impact.caster_guid, impact.target_guid);
     let miss = impact.launch_miss;
@@ -3533,13 +3541,13 @@ pub(super) fn answer_missed_impact(
         CAST_MISS_IMMUNE | CAST_MISS_IMMUNE2 => AttackOutcome::Immune,
         _ => AttackOutcome::Evade,
     };
-    if matches!(roll, AttackOutcome::Immune | AttackOutcome::Resist) {
+    if let Some(result) = match roll {
+        AttackOutcome::Immune => Some(proc::PROC_EX_IMMUNE),
+        AttackOutcome::Resist => Some(proc::PROC_EX_RESIST),
+        AttackOutcome::Evade if miss == CAST_MISS_EVADE => Some(proc::PROC_EX_EVADE),
+        _ => None,
+    } {
         if impact.can_trigger {
-            let result = if roll == AttackOutcome::Immune {
-                proc::PROC_EX_IMMUNE
-            } else {
-                proc::PROC_EX_RESIST
-            };
             proc::run_no_damage_cast_pass(
                 ctx,
                 (caster, unit),
