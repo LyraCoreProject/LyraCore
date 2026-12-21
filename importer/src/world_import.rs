@@ -2356,6 +2356,8 @@ fn gameobject_template_rows(
     let mut capture_points = Vec::new();
     let mut go_ritual_rows: Vec<Row> = Vec::new();
     let mut go_script_start_rows: Vec<Row> = Vec::new();
+    let rejected = dump.skipped_ids("event_scripts")?;
+    let event_id = |id| if rejected.contains(&id) { 0 } else { id };
     let mut go_type_histogram: std::collections::BTreeMap<u8, u32> =
         std::collections::BTreeMap::new();
     for entry in required_entries {
@@ -2424,6 +2426,7 @@ fn gameobject_template_rows(
             );
         }
         if let Some(events) = meta.capture_events {
+            let events = events.map(event_id);
             capture_points.push(
                 Row::new()
                     .with("entry", entry)
@@ -2441,7 +2444,7 @@ fn gameobject_template_rows(
             go_script_start_rows.push(
                 Row::new()
                     .with("entry", entry)
-                    .with("event_id", meta.script_start.event_id)
+                    .with("event_id", event_id(meta.script_start.event_id))
                     .with("quest_id", meta.script_start.quest_id)
                     .with("chest_level", meta.script_start.chest_level)
                     .with("allow_mounted", meta.script_start.allow_mounted)
@@ -3934,7 +3937,9 @@ pub(crate) fn run(dump_path: &str, args: &WorldImportArgs) -> Result<()> {
         selected.family = Some((*family).into());
         plan.absorb(vmangos_family_plan(&dump, &selected)?)?;
     }
-    emit_plan(&dump, args, &plan)
+    emit_plan(&dump, args, &plan)?;
+    eprintln!("{}", dump.findings_summary(&args.source_sha));
+    Ok(())
 }
 
 /// The families an import of one family always writes with it, because their rows name its rows.

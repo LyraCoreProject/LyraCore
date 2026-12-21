@@ -83,7 +83,7 @@ pub(crate) fn print_extents(
     map: i64,
     bbox: Option<(f64, f64, f64, f64)>,
 ) -> Result<()> {
-    let dump = &crate::world_source::WorldSource::open(std::path::Path::new(dump_path))?;
+    let dump = &crate::world_source::WorldSource::open_report(std::path::Path::new(dump_path))?;
     let scope = match bbox {
         Some((x0, x1, y0, y1)) => format!(" inside --box {x0:.0},{x1:.0},{y0:.0},{y1:.0}"),
         None => String::new(),
