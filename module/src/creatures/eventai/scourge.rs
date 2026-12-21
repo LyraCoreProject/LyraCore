@@ -85,7 +85,7 @@ fn replace_shard(ctx: &ReducerContext, unit: &WorldEntity) {
         x: at.x,
         y: at.y,
         z: at.z,
-        orientation: unit.orientation,
+        orientation: at.orientation,
         lifetime_ms: 0,
         despawn: mobility::SummonDespawn::WithCorpse,
     };
@@ -243,11 +243,10 @@ pub(super) fn hit(ctx: &ReducerContext, unit: &WorldEntity, caster: u64, id: u32
 pub(crate) fn circle(ctx: &ReducerContext, object: &crate::GameObject, shown: bool) {
     let (x, y, z) = (object.x, object.y, object.z);
     for unit in crate::helpers::area_candidates(ctx, object.map_id, object.instance_id, x, y, 1.) {
-        if !unit.is_player()
-            && !unit.dead
-            && matches!(unit.entry, SHARD | DAMAGED)
-            && (unit.x - x).powi(2) + (unit.y - y).powi(2) + (unit.z - z).powi(2) <= 1.
-        {
+        if !unit.is_player() && !unit.dead && matches!(unit.entry, SHARD | DAMAGED) && {
+            let unit = crate::world::position(ctx, &unit);
+            (unit.x - x).powi(2) + (unit.y - y).powi(2) + (unit.z - z).powi(2) <= 1.
+        } {
             if shown {
                 return;
             }

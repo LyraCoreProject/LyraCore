@@ -138,6 +138,9 @@ pub fn build_cast_result_failed(spell_id: u32, reason: u8) -> Vec<u8> {
 
 /// 1.12.1 SpellCastResult values that a refused cast reports to its caster.
 pub mod cast_failure {
+    pub const IMMUNE: u8 = 0x22;
+    pub const NOT_TRADING: u8 = 0x40;
+    pub const PLAY_TIME: u8 = 0x8E;
     pub const AFFECTING_COMBAT: u8 = 0x00;
     pub const ALREADY_BEING_TAMED: u8 = 0x03;
     pub const ALREADY_HAVE_CHARM: u8 = 0x04;

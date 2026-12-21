@@ -386,6 +386,18 @@ pub fn tick_weather(ctx: &ReducerContext, _schedule: WeatherSchedule) {
     for mut row in forecasts.iter().collect::<Vec<_>>() {
         let Some(weights) = ctx.db.game_weather().zone_id().find(row.zone_id) else {
             forecasts.key().delete(row.key);
+            if occupants.contains(&row.key) {
+                crate::native::environment::weather_changed(
+                    ctx,
+                    &ZoneWeather {
+                        zone_id: row.zone_id,
+                        weather_type: WEATHER_FINE,
+                        intensity: 0.0,
+                        changed_at_micros: now_micros,
+                    },
+                    Some(row.key),
+                );
+            }
             continue;
         };
         let current = WeatherState {
@@ -425,8 +437,18 @@ pub fn gw_force_zone_weather(
 ) -> Result<(), String> {
     require_operator(ctx)?;
     let state = gate_forced_weather(weather_type, intensity)?;
-    if ctx.db.game_weather().zone_id().find(zone_id).is_none() {
-        return Err(format!("zone {zone_id} has no weather weights"));
+    use crate::game_area;
+    // Allow explicit weather in known zones without creating a natural climate.
+    if ctx.db.game_weather().zone_id().find(zone_id).is_none()
+        && !LEGACY_CLIMATE.iter().any(|&(id, _)| id == zone_id)
+        && !ctx
+            .db
+            .game_area()
+            .id()
+            .find(zone_id)
+            .is_some_and(|area| area.parent_area_id == 0)
+    {
+        return Err(format!("unknown weather zone {zone_id}"));
     }
     apply_zone_weather(
         ctx,
@@ -441,17 +463,38 @@ pub(crate) const WEATHER_SEED_FAMILY: &str = "weather_seed";
 
 type SeasonalPercents = [(u8, u8, u8); 4];
 
-const TEMPORARY_ZONE_CLIMATE: &[(u32, SeasonalPercents)] = &[
+const ZONE_CLIMATE: &[(u32, SeasonalPercents)] = include!("weather_seed.in");
+const LEGACY_CLIMATE: &[(u32, SeasonalPercents)] = &[
     (12, [(40, 0, 10), (25, 0, 10), (40, 0, 15), (30, 10, 5)]),
     (40, [(15, 0, 5), (10, 0, 5), (15, 0, 5), (20, 0, 5)]),
 ];
 
 pub(crate) fn seed_weather_weights(ctx: &ReducerContext) -> u64 {
     let table = ctx.db.game_weather();
+    // Upgrade only the exact old seed. Keep custom climates and forced skies.
     if table.count() > 0 {
-        return table.count();
+        if table.count() != LEGACY_CLIMATE.len() as u64
+            || !LEGACY_CLIMATE.iter().all(|&(id, seasons)| {
+                table.zone_id().find(id).is_some_and(|row| {
+                    seasons
+                        .into_iter()
+                        .enumerate()
+                        .all(|(index, (rain, snow, storm))| {
+                            let chance = row.season(index);
+                            (chance.rain, chance.snow, chance.storm)
+                                == (rain.into(), snow.into(), storm.into())
+                        })
+                })
+            })
+        {
+            return table.count();
+        }
+        for &(id, _) in LEGACY_CLIMATE {
+            table.zone_id().delete(id);
+        }
+        clear_forecasts(ctx);
     }
-    for &(zone_id, seasons) in TEMPORARY_ZONE_CLIMATE {
+    for &(zone_id, seasons) in ZONE_CLIMATE {
         let [spring, summer, fall, winter] = seasons;
         table.insert(ZoneWeatherChance {
             zone_id,
@@ -469,7 +512,7 @@ pub(crate) fn seed_weather_weights(ctx: &ReducerContext) -> u64 {
             winter_storm_chance: winter.2,
         });
     }
-    let seeded = TEMPORARY_ZONE_CLIMATE.len() as u64;
+    let seeded = ZONE_CLIMATE.len() as u64;
     crate::import_meta::stamp(ctx, WEATHER_SEED_FAMILY, "", "", seeded);
     seeded
 }
@@ -833,8 +876,18 @@ mod tests {
     }
 
     #[test]
+    fn pinned_climates_exclude_westfall_and_preserve_elwynns_seasons() {
+        assert_eq!(ZONE_CLIMATE.len(), 33);
+        assert!(ZONE_CLIMATE.windows(2).all(|rows| rows[0].0 < rows[1].0));
+        assert!(!ZONE_CLIMATE.iter().any(|row| row.0 == 40));
+        assert_eq!(
+            ZONE_CLIMATE.iter().find(|row| row.0 == 12).unwrap().1,
+            [(20, 0, 0), (15, 0, 0), (20, 0, 0), (20, 0, 0)]
+        );
+    }
+    #[test]
     fn the_seeded_climate_never_claims_more_than_a_whole_season() {
-        for (zone_id, seasons) in TEMPORARY_ZONE_CLIMATE {
+        for (zone_id, seasons) in ZONE_CLIMATE {
             for (rain, snow, storm) in seasons {
                 assert!(
                     *rain as u32 + *snow as u32 + *storm as u32 <= 100,

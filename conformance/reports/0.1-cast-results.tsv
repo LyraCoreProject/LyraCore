@@ -1,0 +1,147 @@
+value	name	SpellDefines.h line	native/cast.rs cast_result line and reason	other path or scope
+0	AFFECTING_COMBAT	390	181 AffectingCombat	mapped value
+1	ALREADY_AT_FULL_HEALTH	391	171 FullHealth	mapped value
+2	ALREADY_AT_FULL_POWER	392	172 FullPower	mapped value
+3	ALREADY_BEING_TAMED	393	208 AlreadyBeingTamed	mapped value
+4	ALREADY_HAVE_CHARM	394	212 AlreadyHaveCharm	mapped value
+5	ALREADY_HAVE_SUMMON	395	201 AlreadyHaveSummon	mapped value
+6	ALREADY_OPEN	396	216 AlreadyOpen	mapped value
+7	AURA_BOUNCED	397	133 AuraBounced	mapped value
+8	AUTOTRACK_INTERRUPTED	398	-	no direct player return identified in game CPP scan
+9	BAD_IMPLICIT_TARGETS	399	179 BadImplicitTargets	mapped value
+10	BAD_TARGETS	400	178 BadTargets	mapped value
+11	CANT_BE_CHARMED	401	215 CantBeCharmed	mapped value
+12	CANT_BE_DISENCHANTED	402	142 CannotDisenchant	mapped value
+13	CANT_BE_PROSPECTED	404	-	no direct player return identified in game CPP scan
+14	CANT_CAST_ON_TAPPED	406	132 CantCastOnTapped	mapped value
+15	CANT_DUEL_WHILE_INVISIBLE	407	-	no direct player return identified in game CPP scan
+16	CANT_DUEL_WHILE_STEALTHED	408	-	no direct player return identified in game CPP scan
+17	CANT_STEALTH	409	-	no direct player return identified in game CPP scan
+18	CASTER_AURASTATE	410	126 CasterAuraState, 159 ReactWindowClosed	mapped value
+19	CASTER_DEAD	411	176 CasterDead, 180 MountWhileDead	mapped value
+20	CHARMED	413	213 Charmed	mapped value
+21	CHEST_IN_USE	415	144 ChestInUse	mapped value
+22	CONFUSED	416	161 Confused	mapped value
+23	DONT_REPORT	417	123 Unreported	mapped value
+24	EQUIPPED_ITEM	418	164 EquippedItem	mapped value
+25	EQUIPPED_ITEM_CLASS	419	165 EquippedItemClass	mapped value
+26	EQUIPPED_ITEM_CLASS_MAINHAND	421	166 EquippedItemClassMainhand	mapped value
+27	EQUIPPED_ITEM_CLASS_OFFHAND	424	167 EquippedItemClassOffhand	mapped value
+28	ERROR	426	169 EnchantError	mapped value
+29	FIZZLE	427	205 Fizzle	mapped value
+30	FLEEING	428	162 Fleeing	mapped value
+31	FOOD_LOWLEVEL	429	204 FoodLowLevel	mapped value
+32	HIGHLEVEL	430	214 TargetLevelTooHigh	mapped value
+33	HUNGER_SATIATED	431	-	no direct player return identified in game CPP scan
+34	IMMUNE	432	-	S08 Spell.cpp:411-428
+35	INTERRUPTED	433	125 Interrupted	mapped value
+36	INTERRUPTED_COMBAT	434	-	no direct player return identified in game CPP scan
+37	ITEM_ALREADY_ENCHANTED	435	-	no direct player return identified in game CPP scan
+38	ITEM_GONE	436	193 ItemGone	mapped value
+39	ITEM_NOT_FOUND	437	-	no direct player return identified in game CPP scan
+40	ITEM_NOT_READY	438	200 MissingReagent | ItemNotReady	mapped value
+41	LEVEL_REQUIREMENT	439	174 LevelTooLow	mapped value
+42	LINE_OF_SIGHT	440	150 NoLineOfSight	mapped value
+43	LOWLEVEL	441	175 TargetLevelTooLow	mapped value
+44	LOW_CASTLEVEL	442	217 LowCastLevel	mapped value
+45	MAINHAND_EMPTY	443	168 MainhandEmpty	mapped value
+46	MOVING	444	185 Moving	mapped value
+47	NEED_AMMO	445	-	no direct player return identified in game CPP scan
+48	NEED_AMMO_POUCH	446	-	no direct player return identified in game CPP scan
+49	NEED_EXOTIC_AMMO	447	152 NeedExoticAmmo	mapped value
+50	NOPATH	448	139 NoPath	mapped value
+51	NOT_BEHIND	449	155 NotBehind	mapped value
+52	NOT_FISHABLE	450	-	native/cast.rs:552 fishing
+53	NOT_HERE	451	206 NotHere	mapped value
+54	NOT_INFRONT	452	186 CasterNotInFront	mapped value
+55	NOT_IN_CONTROL	453	-	no direct player return identified in game CPP scan
+56	NOT_KNOWN	454	211 NotKnown	mapped value
+57	NOT_MOUNTED	455	-	Spell.cpp:5680-5691 unreachable after player guard
+58	NOT_ON_TAXI	456	135 NotOnTaxi	mapped value
+59	NOT_ON_TRANSPORT	457	195 NotOnTransport	mapped value
+60	NOT_READY	458	128 NotReady, 158 SchoolLocked	mapped value
+61	NOT_SHAPESHIFT	459	154 NotShapeshift	mapped value
+62	NOT_STANDING	460	129 NotStanding	mapped value
+63	NOT_TRADEABLE	461	146 NotTradeable	mapped value
+64	NOT_TRADING	462	-	T01 Spell.cpp:6459-6465
+65	NOT_UNSHEATHED	463	-	no direct player return identified in game CPP scan
+66	NOT_WHILE_GHOST	464	-	no direct player return identified in game CPP scan
+67	NO_AMMO	465	151 NoAmmo	mapped value
+68	NO_CHARGES_REMAIN	466	197 NoChargesRemain	mapped value
+69	NO_CHAMPION	468	-	no direct player return identified in game CPP scan
+70	NO_COMBO_POINTS	470	157 NoComboPoints	mapped value
+71	NO_DUELING	471	194 NoDueling	mapped value
+72	NO_ENDURANCE	472	-	no direct player return identified in game CPP scan
+73	NO_FISH	473	-	no direct player return identified in game CPP scan
+74	NO_ITEMS_WHILE_SHAPESHIFTED	474	-	native/inventory.rs:1269-1273 item use
+75	NO_MOUNTS_ALLOWED	475	220 NoMountsAllowed	mapped value
+76	NO_PET	476	202 NoPet	mapped value
+77	NO_POWER	477	124 NoPower	mapped value
+78	NOTHING_TO_DISPEL	479	218 NothingToDispel	mapped value
+79	NOTHING_TO_STEAL	482	-	no direct player return identified in game CPP scan
+80	ONLY_ABOVEWATER	484	192 MountInDeepWater	mapped value
+81	ONLY_DAYTIME	485	-	no direct player return identified in game CPP scan
+82	ONLY_INDOORS	486	182 OnlyIndoors	mapped value
+83	ONLY_MOUNTED	487	183 OnlyMounted	mapped value
+84	ONLY_NIGHTTIME	488	-	no direct player return identified in game CPP scan
+85	ONLY_OUTDOORS	489	191 MountIndoors	mapped value
+86	ONLY_SHAPESHIFT	490	153 WrongStance	mapped value
+87	ONLY_STEALTHED	491	156 NotStealthed	mapped value
+88	ONLY_UNDERWATER	492	184 OnlyUnderwater	mapped value
+89	OUT_OF_RANGE	493	147 OutOfRange	mapped value
+90	PACIFIED	494	173 Pacified	mapped value
+91	POSSESSED	495	-	no direct player return identified in game CPP scan
+92	REAGENTS	496	-	native/cast.rs uses ITEM_NOT_READY for missing reagent
+93	REQUIRES_AREA	497	219 RequiresArea	mapped value
+94	REQUIRES_SPELL_FOCUS	498	141 RequiresSpellFocus	mapped value
+95	ROOTED	499	138 Rooted	mapped value
+96	SILENCED	500	163 Silenced	mapped value
+97	SPELL_IN_PROGRESS	501	130 SpellInProgress	mapped value
+98	SPELL_LEARNED	502	-	no direct player return identified in game CPP scan
+99	SPELL_UNAVAILABLE	503	131 SpellUnavailable	mapped value
+100	STUNNED	504	160 Stunned	mapped value
+101	TARGETS_DEAD	505	177 TargetDead	mapped value
+102	TARGET_AFFECTING_COMBAT	506	187 TargetAffectingCombat	mapped value
+103	TARGET_AURASTATE	507	127 TargetAuraState	mapped value
+104	TARGET_DUELING	508	196 TargetDueling	mapped value
+105	TARGET_ENEMY	509	-	Spell.cpp:6200 busy target refused before SpellEffects.cpp:4674
+106	TARGET_ENRAGED	510	-	no direct player return identified in game CPP scan
+107	TARGET_FRIENDLY	511	170 TargetFriendly	mapped value
+108	TARGET_IN_COMBAT	512	190 TargetInCombat	mapped value
+109	TARGET_IS_PLAYER	513	140 TargetIsPlayer	mapped value
+110	TARGET_NOT_DEAD	514	136 TargetNotDead	mapped value
+111	TARGET_NOT_IN_PARTY	515	-	no direct player return identified in game CPP scan
+112	TARGET_NOT_LOOTED	516	137 TargetNotLooted	mapped value
+113	TARGET_NOT_PLAYER	517	-	Spell.cpp:7104-7106 nonplayer exits before 7398
+114	TARGET_NO_POCKETS	518	188 TargetNoPockets	mapped value
+115	TARGET_NO_WEAPONS	519	189 TargetNoWeapons	mapped value
+116	TARGET_UNSKINNABLE	520	145 TargetUnskinnable	mapped value
+117	THIRST_SATIATED	521	-	no direct player return identified in game CPP scan
+118	TOO_CLOSE	522	148 TooClose	mapped value
+119	TOO_MANY_OF_ITEM	523	-	no direct player return identified in game CPP scan
+120	TOTEMS	524	-	no direct player return identified in game CPP scan
+121	TRAINING_POINTS	525	210 TrainingPoints	mapped value
+122	TRY_AGAIN	526	207 TryAgain	mapped value
+123	UNIT_NOT_BEHIND	527	-	Objects/Creature.cpp:4012 AI result
+124	UNIT_NOT_INFRONT	528	149 NotInFront	mapped value
+125	WRONG_PET_FOOD	529	203 WrongPetFood	mapped value
+126	NOT_WHILE_FATIGUED	530	-	no direct player return identified in game CPP scan
+127	TARGET_NOT_IN_INSTANCE	531	198 TargetNotInInstance	mapped value
+128	NOT_WHILE_TRADING	532	-	no direct player return identified in game CPP scan
+129	TARGET_NOT_IN_RAID	533	-	no direct player return identified in game CPP scan
+130	DISENCHANT_WHILE_LOOTING	534	-	no direct player return identified in game CPP scan
+131	PROSPECT_WHILE_LOOTING	536	-	no direct player return identified in game CPP scan
+132	PROSPECT_NEED_MORE	537	-	no direct player return identified in game CPP scan
+133	TARGET_FREEFORALL	540	-	no direct player return identified in game CPP scan
+134	NO_EDIBLE_CORPSES	541	-	S04 Spell.cpp:3061
+135	ONLY_BATTLEGROUNDS	542	134 OnlyBattlegrounds	mapped value
+136	TARGET_NOT_GHOST	545	-	no direct player return identified in game CPP scan
+137	TOO_MANY_SKILLS	546	209 TooManySkills	mapped value
+138	TRANSFORM_UNUSABLE	549	-	no direct player return identified in game CPP scan
+139	WRONG_WEATHER	550	-	no direct player return identified in game CPP scan
+140	DAMAGE_IMMUNE	551	143 DamageImmune	mapped value
+141	PREVENTED_BY_MECHANIC	552	-	no direct player return identified in game CPP scan
+142	PLAY_TIME	553	-	L02 Spell.cpp:5976
+143	REPUTATION	556	-	no direct player return identified in game CPP scan
+144	MIN_SKILL	559	-	no direct player return identified in game CPP scan
+145	UNKNOWN	561	-	Objects/Creature.cpp:3981 AI result

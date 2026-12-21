@@ -33,8 +33,8 @@ fn forced_weather_is_per_zone_and_a_refusal_leaves_every_row_unchanged() {
 
     assert_eq!(
         standalone.query_rows("SELECT * FROM game_weather").len(),
-        2,
-        "init seeds the two temporary climate rows"
+        33,
+        "init seeds the pinned world climates"
     );
     assert!(
         standalone
@@ -63,7 +63,7 @@ fn forced_weather_is_per_zone_and_a_refusal_leaves_every_row_unchanged() {
             "3456",
             RAIN,
             "0.5",
-            "a zone with no climate data has no weather to force",
+            "an unknown zone cannot receive weather",
         ),
     ] {
         let refused = standalone.call("gw_force_zone_weather", &[zone_id, weather_type, intensity]);
@@ -133,7 +133,7 @@ fn the_weather_roll_and_its_climate_survive_a_republish() {
     );
     assert_eq!(
         standalone.query_rows("SELECT * FROM game_weather").len(),
-        2,
+        33,
         "the climate seed is only-if-empty, so the repair pass does not duplicate it"
     );
     assert_eq!(
@@ -149,5 +149,8 @@ fn the_weather_roll_and_its_climate_survive_a_republish() {
             .len(),
         1
     );
-    assert_eq!(standalone.query_rows("SELECT * FROM game_weather").len(), 2);
+    assert_eq!(
+        standalone.query_rows("SELECT * FROM game_weather").len(),
+        33
+    );
 }

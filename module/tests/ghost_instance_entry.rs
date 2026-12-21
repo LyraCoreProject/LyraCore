@@ -671,7 +671,7 @@ fn a_login_into_a_full_dungeon_run_lands_at_its_go_back_trigger() {
     wire.call("native_world_receive", json!([MSG_MOVE_WORLDPORT_ACK, []]))
         .unwrap();
     let run = entity(&shard, sleeper)["instance_id"].clone();
-    assert_eq!(dungeon_runs(&shard), [run.clone()]);
+    assert_eq!(dungeon_runs(&shard), std::slice::from_ref(&run));
     // Earlier connections stay open: dropping one would end the session of the next.
     let (mut rejoined, _) = log_out_and_back_in(&shard, sleeper, &mut wire);
     let back = entity(&shard, sleeper);

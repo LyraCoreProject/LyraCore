@@ -10,7 +10,12 @@ scenarios = ["area_updates"]
 deliberate_deviations = []
 prerequisites = []
 
-known_gaps = []
+
+[[known_gaps]]
+description = "W01 The coordinate lookup lacks the interior area override keyed by world model root, terrain tile and group. Check stacked interiors against their outdoor footprint."
+path = "module/src/terrain.rs"
+symbol = "area_at"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Maps/GridMap.cpp#L914-L948"
 
 [vmangos]
 commit = "d9173eca3ea08dd985c52dabbcc826898d1d0b77"
@@ -23,4 +28,9 @@ status = "unverified"
 [[tests]]
 path = "module/src/native/world.rs"
 function = "mac_zone_update_resets_only_the_passenger_camera_with_the_current_pose"
+rung = "unit"
+
+[[tests]]
+path = "crates/lyracore-shared/src/vmap.rs"
+function = "area_probe_distinguishes_stacked_groups_and_legacy_floors"
 rung = "unit"

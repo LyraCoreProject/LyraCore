@@ -1638,7 +1638,10 @@ fn sitting_refuses_the_paid_cast_and_first_item_slot_but_allows_the_trigger() {
         0x130,
         lyracore_protocol::codec::build_cast_result_failed(USE, 62),
     );
-    assert_eq!(request(&mut connection, 0x12e, cast), [refused.clone()]);
+    assert_eq!(
+        request(&mut connection, 0x12e, cast),
+        std::slice::from_ref(&refused)
+    );
     let packets = request(&mut connection, 0xab, use_item_frame(23, 0));
     assert!(packets.contains(&refused), "{packets:?}");
     assert!(shard
@@ -1885,9 +1888,8 @@ fn an_item_places_its_transmitted_object_at_the_advertised_point() {
             .any(|(op, body)| *op == 306 && body.ends_with(&point)),
         "{packets:?}"
     );
-    let areas = shard.query_rows(&format!(
-        "SELECT x, y, z FROM game_gameobject WHERE template_entry = 19586"
-    ));
+    let areas =
+        shard.query_rows("SELECT x, y, z FROM game_gameobject WHERE template_entry = 19586");
     assert_eq!(areas.len(), 1, "{packets:?}");
     for (axis, expected) in [("x", x), ("y", y), ("z", z)] {
         assert_eq!(areas[0][axis].parse::<f32>().unwrap(), expected);
@@ -2203,7 +2205,7 @@ fn check_key_opening(name: &str, spell: u32, entry: u32, lock: u32, key: u32, ki
     let order: Vec<_> = packets
         .iter()
         .map(|p| p.0)
-        .filter(|op| matches!(*op, 304 | 305 | 306))
+        .filter(|op| matches!(*op, 304..=306))
         .collect();
     assert_eq!(order, [305, 304, 306]);
     if kind == 3 {

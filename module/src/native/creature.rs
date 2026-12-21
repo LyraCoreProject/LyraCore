@@ -8,8 +8,7 @@ use spacetimedb::{ReducerContext, Table};
 use super::game_native_player;
 use crate::{
     aoi::{game_aoi_grant, WORLD_ENTITY},
-    game_creature_spline, game_encounter_equip, game_item_template, game_world_entity,
-    CreatureSpline,
+    game_encounter_equip, game_item_template, game_world_entity, CreatureSpline,
 };
 
 // MoveSplineInit::Launch initializes the spline without relocating the unit.
@@ -25,7 +24,7 @@ pub(super) fn create_pose(
         && crate::world::moving_leg(unit, leg)
             .is_some_and(|row| now.saturating_sub(row.start_micros) < 1000)
     {
-        at.orientation = unit.orientation;
+        at.orientation = crate::world::Position::stored(unit).orientation;
     }
     at
 }
@@ -503,6 +502,25 @@ mod tests {
         assert_eq!(word(&body, 23), 0x300);
         assert_eq!(point(&body, 35), [3.0, 0.0, 0.0]);
         assert_eq!(point(&body, 47), [3.0, 4.0, 0.0]);
+    }
+
+    #[test]
+    fn late_viewer_receives_the_full_route_beyond_the_live_packet_limit() {
+        let mut row = curved_leg();
+        row.path.as_mut().unwrap().points = (1..=82)
+            .map(|i| CreaturePathPoint {
+                x: i as f32,
+                y: 0.0,
+                z: 0.0,
+            })
+            .collect();
+        row.dx = 82.0;
+        row.dy = 0.0;
+        let create = create_spline(&row, row.start_micros + 1_000_000).unwrap();
+        assert_eq!(create.nodes.len(), 85);
+        assert_eq!(create.nodes.last().unwrap().x, 82.0);
+        assert_eq!(create.time_passed_ms, 1000);
+        assert_eq!(create.duration_ms, row.dur_ms);
     }
 
     #[test]

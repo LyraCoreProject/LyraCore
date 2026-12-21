@@ -988,6 +988,26 @@ fn group_command(
 ) -> Result<(), String> {
     let message =
         lyracore_protocol::world::decode(opcode, body).map_err(|error| error.to_string())?;
+    // The client reports a dropped whisper by GUID. Resolve the original speaker's
+    // current session on the Realm, including after a transfer between Worlds.
+    if let ClientOpcodeMessage::CMSG_CHAT_IGNORED(ignored) = &message {
+        let _ = crate::realm_chat::apply_chat(
+            ctx,
+            guid,
+            crate::realm_chat::RealmChatRequest {
+                kind: chat_kind::IGNORED,
+                language: lyracore_shared::chat::language::UNIVERSAL,
+                channel_name: String::new(),
+                target_guid: ignored.guid.guid(),
+                message: actor.name.clone(),
+                speaker: crate::realm_chat::SpeakerFacts {
+                    race: actor.race,
+                    chat_tag: actor.chat_tag,
+                },
+            },
+        );
+        return Ok(());
+    }
     let request =
         super::party::PartyRequest::of(&message).ok_or("opcode is not a party or raid request")?;
     let Some((action, reply)) =
@@ -1859,7 +1879,8 @@ fn chat_recipient(
 }
 
 pub(crate) fn relay_chat(ctx: &ReducerContext, line: &crate::realm_chat::RealmChatLine) {
-    if world_shard(ctx).is_none() || !is_realm_chat(line.kind) {
+    if world_shard(ctx).is_none() || !(is_realm_chat(line.kind) || line.kind == chat_kind::IGNORED)
+    {
         return;
     }
     #[cfg(feature = "package_test_fixture")]

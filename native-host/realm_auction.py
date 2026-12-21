@@ -43,7 +43,7 @@ def sell(client, npc, item):
 def check_deletion(host, worlds, character, received):
     fixtures(host, worlds)
     shard = worlds[0]
-    account, client, guid = character('Auctiondelete', 0)
+    account, client, guid = character('Auctiondel', 0)
     settled(host, shard, guid)
     npc = auctioneer(host, shard, guid)
     host.call('debug_set_money', [guid, 1000], database=shard)
@@ -215,7 +215,7 @@ def check(host, worlds, character, received):
 
     expiring = listing()
     transfer(host, seller, owner, east, 1, received)
-    expired_mail = f"SELECT item_entry FROM game_mail WHERE recipient_guid = {owner} AND subject = '{ITEM}:1900:3'"
+    expired_mail = f"SELECT item_entry FROM game_mail WHERE recipient_guid = {owner} AND subject = '{ITEM}:0:3'"
     assert not host.rows(expired_mail, west)
     host.call('debug_auction_due', [expiring])
     host.wait_until(lambda: host.rows(expired_mail, west) == [[ITEM]], 'expiry did not follow the seller through Transfer')

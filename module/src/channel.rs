@@ -1,8 +1,8 @@
 use spacetimedb::{reducer, table, ReducerContext, SpacetimeType, Table, Timestamp};
 
 use lyracore_shared::channel::{
-    channel_flag, channel_name, channel_op, check_password, classify, member_flag, notice,
-    ChannelName, ChannelRefusal, GUILD_RECRUITMENT_ID,
+    builtin_by_id, channel_flag, channel_name, channel_op, check_password, classify_localized,
+    member_flag, notice, BuiltinChannel, ChannelName, ChannelRefusal, GUILD_RECRUITMENT_ID,
 };
 use lyracore_shared::chat::ChatRefusal;
 use lyracore_shared::faction::team_for_race;
@@ -239,12 +239,21 @@ fn join(
 ) -> Result<(), ChannelRefusal> {
     let name = channel_name(&request.channel_name)?;
     check_password(&request.password)?;
-    if classify(&name.display).is_some_and(|builtin| builtin.id == GUILD_RECRUITMENT_ID)
+    let existing = find(ctx, team, &name.key);
+    let builtin = match &existing {
+        Some(channel) => builtin_by_id(channel.builtin_id),
+        // One additional ChatChannels.dbc pattern per line, across loaded locales.
+        None => classify_localized(&name.display, |id| {
+            crate::package_config::config_row(ctx, "channels", &format!("ChatChannels.{id}"))
+                .map(|row| row.value)
+        }),
+    };
+    if builtin.is_some_and(|builtin| builtin.id == GUILD_RECRUITMENT_ID)
         && crate::guild::member(ctx, joiner).is_some()
     {
         return Ok(());
     }
-    let channel = find(ctx, team, &name.key).unwrap_or_else(|| create(ctx, team, name));
+    let channel = existing.unwrap_or_else(|| create(ctx, team, name, builtin));
     if member_of(ctx, channel.channel_id, joiner).is_some() {
         return if channel.builtin_id != 0 {
             Ok(())
@@ -791,7 +800,7 @@ pub(crate) fn chat_audience(
     {
         return Err(ChatRefusal::PublicChannelRestricted);
     }
-    let read_only = classify(&channel.name).is_some_and(|builtin| {
+    let read_only = builtin_by_id(channel.builtin_id).is_some_and(|builtin| {
         !builtin.players_may_speak(crate::honor::current_rank(ctx, speaker_guid))
     });
     if speaker.member_flags & member_flag::MUTED != 0 || read_only {
@@ -863,8 +872,12 @@ pub(crate) fn display_name(raw: &str) -> Option<String> {
     Some(name)
 }
 
-fn create(ctx: &ReducerContext, team: u32, mut name: ChannelName) -> ChatChannel {
-    let builtin = classify(&name.display);
+fn create(
+    ctx: &ReducerContext,
+    team: u32,
+    mut name: ChannelName,
+    builtin: Option<BuiltinChannel>,
+) -> ChatChannel {
     let (flags, announcements) = if let Some(builtin) = builtin {
         (builtin.wire_flags(), false)
     } else {

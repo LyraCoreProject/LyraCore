@@ -29,11 +29,9 @@ pub(crate) use attack_table::{
     attack_table_for, roll_attack, sheet_avoidance, target_faces, AttackOutcome, AttackType,
     DeliveredSpell,
 };
-#[cfg_attr(
-    not(any(has_packages, feature = "debug_reducers")),
-    allow(unused_imports)
-)]
-pub(crate) use damage::{apply_hit, final_damage, fold_incoming_damage};
+#[cfg(feature = "debug_reducers")]
+pub(crate) use damage::fold_incoming_damage;
+pub(crate) use damage::{apply_hit, final_damage};
 pub(crate) use damage::{
     clear_lethal_damage_floor, clear_stale_lethal_damage_floor, commit_death_prevention,
     damage_result, damage_threshold, deal_damage, deal_environmental_damage, duel_finished_by,

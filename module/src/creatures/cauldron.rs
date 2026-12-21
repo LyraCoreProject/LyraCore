@@ -95,7 +95,7 @@ pub(super) fn update(ctx: &ReducerContext, scope: &TickScope) {
             continue;
         }
         let at = world::position(ctx, &unit);
-        let Some(area) = terrain::area_id_at(ctx, unit.map_id, at.x, at.y) else {
+        let Some(area) = terrain::area_id_at_height(ctx, unit.map_id, at.x, at.y, at.z) else {
             continue;
         };
         // Include the far edge of the last visited cell and room for the player model.

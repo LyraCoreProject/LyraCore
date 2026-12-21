@@ -92,6 +92,10 @@ enum Participant {
 }
 
 /// Each draw includes both endpoints. The Gadgetzan failure branch takes a second draw.
+#[expect(
+    clippy::too_many_lines,
+    reason = "Keep script outcome selection together by spell ID"
+)]
 fn outcome(
     spell: u32,
     kind: u8,
@@ -758,6 +762,10 @@ pub(super) fn template_summon(
 
 /// Returns whether the outcome replaces the base effect. Everlook still teleports on malfunction.
 #[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_lines,
+    reason = "Keep script effect handlers together by spell ID"
+)]
 pub(super) fn apply(
     ctx: &ReducerContext,
     e: &SpellEffect,

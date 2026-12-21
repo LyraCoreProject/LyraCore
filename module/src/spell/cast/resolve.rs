@@ -407,6 +407,7 @@ fn resolve_in_pass(
     });
     let _item_values =
         crate::native::inventory::spell_values(ctx, request.caster_guid, request.item_target);
+    let settled = settle_cast(ctx, spell, request, CastOrigin::Direct(phase))?;
     let mut craft = take_reagents(ctx, &caster, spell_id, effects, &reagents, used_up_item)?;
     if phase == CastPhase::Start {
         start_global_cooldown(ctx, &caster, hdr, request.clock(ctx));
@@ -425,11 +426,9 @@ fn resolve_in_pass(
         .is_some_and(|craft| craft.used_up_item.is_some());
     // The GO precedes the cost, dismount and effect packets, so the client releases its cast slot.
     let mut launched = launch_cast(
-        ctx,
+        settled,
         &caster,
-        spell,
         request,
-        CastOrigin::Direct(phase),
         craft.as_mut().filter(|_| !reagents.items.is_empty()),
         reagents.include_cast_item,
     );
@@ -1110,7 +1109,7 @@ pub(crate) fn trade_spell(
         CastReagents::of(ctx, caster, &request, origin).check(ctx, caster, spell_id)?;
     }
     if pick {
-        crate::items::pick_trade_lock(ctx, caster.guid, effect, item, commit)?;
+        crate::items::pick_trade_lock(ctx, caster, effect, item, commit)?;
         return Ok(TradeEnchant::Picked);
     }
     if temporary {
@@ -1214,7 +1213,7 @@ pub(super) fn crafted_item_hit(
 /// Each target's immunity: to the whole spell by mechanic or school before its hit roll, as vmangos
 /// `SpellHitResult` decides it, and to each effect by mechanic whatever the roll.
 #[derive(Default)]
-struct ImmuneRefusals {
+pub(super) struct ImmuneRefusals {
     header: std::collections::HashMap<u64, bool>,
     units: std::collections::HashMap<u64, Option<WorldEntity>>,
     refused: std::collections::BTreeSet<u64>,
@@ -1223,7 +1222,7 @@ struct ImmuneRefusals {
 
 impl ImmuneRefusals {
     /// Whether the target is immune to the whole spell, asked once per target.
-    fn refuses_spell(
+    pub(super) fn refuses_spell(
         &mut self,
         ctx: &ReducerContext,
         caster_guid: u64,
@@ -1701,6 +1700,9 @@ impl<'a> CastTargets<'a> {
                         reflected_hit_result(ctx, caster_guid, self.origin, spell);
                 }
                 self.reflected.insert(t);
+                if matches!(self.origin, CastOrigin::Trap) {
+                    crate::spell::proc::reflected_trap(ctx, caster_guid, t, hdr);
+                }
             }
             let roll = match self.table {
                 Some(table) if t != caster_guid && !self.reflected.contains(&t) => {
@@ -2160,16 +2162,46 @@ fn totem_launch_destinations_follow_the_four_caster_quadrants() {
     }
 }
 
-/// Settles the cast's targets and sends its GO. Call it after the last Refusal.
-fn launch_cast<'a>(
+pub(super) fn fails_on_immunity(
+    attributes: u32,
+    mut misses: impl ExactSizeIterator<Item = u8>,
+) -> bool {
+    use crate::spell::{CAST_MISS_IMMUNE, CAST_MISS_IMMUNE2};
+    const FAIL_ON_ALL_TARGETS_IMMUNE: u32 = 1 << 21;
+    attributes & FAIL_ON_ALL_TARGETS_IMMUNE != 0
+        && misses.len() != 0
+        && misses.all(|result| matches!(result, CAST_MISS_IMMUNE | CAST_MISS_IMMUNE2))
+}
+
+#[test]
+fn only_flagged_nonempty_immune_selections_fail() {
+    use crate::spell::{
+        CAST_MISS_IMMUNE, CAST_MISS_IMMUNE2, CAST_MISS_NONE, CAST_MISS_REFLECT, CAST_MISS_RESIST,
+    };
+    let fails = |codes: &[u8]| fails_on_immunity(1 << 21, codes.iter().copied());
+    assert!(!fails(&[]));
+    assert!(fails(&[CAST_MISS_IMMUNE]));
+    assert!(fails(&[CAST_MISS_IMMUNE2, CAST_MISS_IMMUNE]));
+    for other in [CAST_MISS_NONE, CAST_MISS_RESIST, CAST_MISS_REFLECT] {
+        assert!(!fails(&[CAST_MISS_IMMUNE2, other]));
+    }
+    assert!(!fails_on_immunity(0, [CAST_MISS_IMMUNE].into_iter()));
+}
+
+struct SettledCast<'a> {
+    targets: CastTargets<'a>,
+    magnet: Option<u64>,
+    dest: Option<(f32, f32, f32)>,
+    directional_first: bool,
+}
+
+/// Settle once before consumables and cooldowns commit.
+fn settle_cast<'a>(
     ctx: &'a ReducerContext,
-    caster: &WorldEntity,
     spell: &'a LoadedSpell,
     request: &CastRequest,
     origin: CastOrigin,
-    craft: Option<&mut Craft>,
-    cast_item_is_reagent: bool,
-) -> Launched<'a> {
+) -> Result<SettledCast<'a>, CastGateRefusal> {
     let hdr = &spell.header;
     let mut targets = CastTargets::new(ctx, spell, request, origin);
     let magnet = magnet_target(ctx, spell, request);
@@ -2215,6 +2247,39 @@ fn launch_cast<'a>(
         })
     };
     targets.settle(target_guid, dest, magnet.is_some());
+    if fails_on_immunity(
+        hdr.attributes_ex_2,
+        targets.units.iter().map(|&t| targets.miss_info(t)),
+    ) {
+        return Err(CastGateRefusal::other(
+            CastRefusalReason::Immune,
+            "all targets immune",
+        ));
+    }
+    Ok(SettledCast {
+        targets,
+        magnet,
+        dest,
+        directional_first: directional.is_some_and(|e| e.effect_index == 0),
+    })
+}
+
+fn launch_cast<'a>(
+    settled: SettledCast<'a>,
+    caster: &WorldEntity,
+    request: &CastRequest,
+    craft: Option<&mut Craft>,
+    cast_item_is_reagent: bool,
+) -> Launched<'a> {
+    let SettledCast {
+        targets,
+        magnet,
+        dest,
+        directional_first,
+    } = settled;
+    let (ctx, spell, origin) = (targets.ctx, targets.spell, targets.origin);
+    let hdr = &spell.header;
+    let target_guid = magnet.unwrap_or(request.target_guid);
     // Spell.cpp:3695,3987–3998. A creature's timer is visible to its
     // immediate effects, including casts triggered by another spell.
     let cooldown_ms = if !caster.is_player() && !spell.uses_strike_damage() {
@@ -2268,16 +2333,14 @@ fn launch_cast<'a>(
                     explicit_self: request.explicit_self,
                     extras: request.extras.clone(),
                     // SetTargetMap generates these points after START, before GO.
-                    source: if (hdr.first_unit_target == 22
-                        && !directional.is_some_and(|e| e.effect_index == 0))
-                        || {
-                            use crate::game_creature_ai_spell_metadata;
-                            ctx.db
-                                .game_creature_ai_spell_metadata()
-                                .spell_id()
-                                .find(hdr.spell_id)
-                                .is_some_and(|m| m.later_source)
-                        } {
+                    source: if (hdr.first_unit_target == 22 && !directional_first) || {
+                        use crate::game_creature_ai_spell_metadata;
+                        ctx.db
+                            .game_creature_ai_spell_metadata()
+                            .spell_id()
+                            .find(hdr.spell_id)
+                            .is_some_and(|m| m.later_source)
+                    } {
                         crate::pass::unit(ctx, request.caster_guid)
                             .map(|unit| crate::world::position(ctx, &unit).point())
                     } else {
@@ -2357,7 +2420,7 @@ fn launch_cast<'a>(
         .iter()
         .any(|effect| effect.kind == crate::spell::E_CHARGE)
     {
-        super::targeting::charge_to_target(ctx, request.caster_guid, target_guid, hdr);
+        super::targeting::charge_to_target(ctx, request.caster_guid, target_guid, hdr, batching);
     }
     Launched {
         last_thrown,
@@ -2408,6 +2471,10 @@ pub(super) fn retaliate_on_arrival(
 }
 
 /// Returns whether an impact is pending for the explicit target.
+#[expect(
+    clippy::too_many_lines,
+    reason = "Keep spell effect execution in target and callback order"
+)]
 fn run_spell_effects(
     ctx: &ReducerContext,
     spell: &LoadedSpell,
@@ -3292,22 +3359,39 @@ impl HitTable {
 
 // SpellEntry::IsReflectableSpell and SpellCaster::SpellHitResult check reflection
 // after evade and whole-spell immunity and before a resist roll.
-fn reflects(
+fn reflectable(hdr: &Spell, effect: &SpellEffect) -> bool {
+    const IS_ABILITY: u32 = 0x10;
+    const NO_REFLECTION: u32 = 0x80;
+    hdr.damage_class == crate::spell::proc::DAMAGE_CLASS_MAGIC
+        && hdr.attributes
+            & (IS_ABILITY | SPELL_ATTR_PASSIVE | crate::spell::control::SPELL_ATTR_NO_IMMUNITIES)
+            == 0
+        && hdr.attributes_ex & NO_REFLECTION == 0
+        && crate::spell::effect_is_harmful(hdr, effect)
+}
+
+#[test]
+fn only_eligible_harmful_magic_can_reflect() {
+    let mut spell = Spell::blank(1, "Trap");
+    let mut effect = SpellEffect::blank(1, 0);
+    spell.damage_class = crate::spell::proc::DAMAGE_CLASS_MAGIC;
+    effect.target = T_TARGET_ENEMY;
+    assert!(reflectable(&spell, &effect));
+    spell.attributes_ex = 0x80;
+    assert!(!reflectable(&spell, &effect));
+    spell.attributes_ex = 0;
+    effect.target = T_TARGET_ALLY;
+    assert!(!reflectable(&spell, &effect));
+}
+
+pub(super) fn reflects(
     ctx: &ReducerContext,
     caster: u64,
     target: u64,
     hdr: &Spell,
     effect: &SpellEffect,
 ) -> bool {
-    const IS_ABILITY: u32 = 0x10;
-    const NO_REFLECTION: u32 = 0x80;
-    if hdr.damage_class != crate::spell::proc::DAMAGE_CLASS_MAGIC
-        || hdr.attributes
-            & (IS_ABILITY | SPELL_ATTR_PASSIVE | crate::spell::control::SPELL_ATTR_NO_IMMUNITIES)
-            != 0
-        || hdr.attributes_ex & NO_REFLECTION != 0
-        || !crate::spell::effect_is_harmful(hdr, effect)
-    {
+    if !reflectable(hdr, effect) {
         return false;
     }
     let chance: i32 = crate::spell::auras_on(ctx, target)
@@ -3909,13 +3993,18 @@ fn cast_triggered_with_item_entry(
     }
     let _item_values =
         crate::native::inventory::spell_values(ctx, request.caster_guid, request.item_target);
+    let settled = settle_cast(ctx, spell, request, origin).inspect_err(|refusal| {
+        if caster.is_player() && !matches!(origin, CastOrigin::Unseen) {
+            crate::native::summon::cast_refused(ctx, caster_guid, request.spell_id, refusal.reason);
+        }
+    })?;
     take_triggered_reagents(ctx, &caster, request, origin)?;
     if let Some(entry) =
         cast_item_entry.or_else(|| request.owned_cast_item(ctx).map(|item| item.entry))
     {
         super::cooldown::triggered_item(ctx, &caster, &spell.header, entry);
     }
-    let launched = launch_cast(ctx, &caster, spell, request, origin, None, false);
+    let launched = launch_cast(settled, &caster, request, None, false);
     run_spell_effects(ctx, spell, request, origin, None, launched, cast_item_entry);
     Ok(())
 }
@@ -4460,6 +4549,10 @@ struct GateCheck<'a> {
 }
 
 impl GateCheck<'_> {
+    #[expect(
+        clippy::too_many_lines,
+        reason = "Keep cast gate dispatch exhaustive and aligned with the gate order"
+    )]
     fn gate(&self, gate: CastGate) -> Result<(), CastGateRefusal> {
         let (ctx, caster, spell, request) = (self.ctx, self.caster, self.spell, self.request);
         let (hdr, effects) = (&spell.header, spell.effects.as_slice());

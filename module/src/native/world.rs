@@ -455,6 +455,10 @@ fn entry_grants(grants: impl Iterator<Item = AoiGrant>, riding: Option<(u8, u64)
     entry
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "Keep the character entry packet sequence in delivery order"
+)]
 pub(super) fn enter_character(
     ctx: &ReducerContext,
     connection: NativeWorldConnection,
@@ -661,9 +665,11 @@ pub(super) fn enter_character(
         // saved zone from before a teleport into unmapped terrain.
         use crate::game_area;
         let at = crate::world::position(ctx, &live);
-        if crate::terrain::zone_id_at(ctx, live.map_id, at.x, at.y).is_some_and(|zone| {
-            zone != 0 && zone == live.zone_id && ctx.db.game_area().id().find(zone).is_some()
-        }) {
+        if crate::terrain::zone_id_at_height(ctx, live.map_id, at.x, at.y, at.z).is_some_and(
+            |zone| {
+                zone != 0 && zone == live.zone_id && ctx.db.game_area().id().find(zone).is_some()
+            },
+        ) {
             super::environment::enter_zone(ctx, connection_id, &live);
         }
         replay_item_details(ctx, connection_id, &items)?;
@@ -783,6 +789,7 @@ fn open_world_session(
         next_save_micros: super::save::first(ctx),
         invisibility_rank: None,
         ack_due_micros: u64::MAX,
+        latency_ms: 0,
     });
 }
 
@@ -1364,6 +1371,11 @@ pub(super) fn receive(
             return super::pet::info(ctx, connection.connection_id, guid);
         }
         ClientOpcodeMessage::CMSG_PING(ping) => {
+            if player.latency_ms != ping.round_time_in_ms {
+                let mut player = player;
+                player.latency_ms = ping.round_time_in_ms;
+                ctx.db.game_native_player().connection_id().update(player);
+            }
             ServerOpcodeMessage::SMSG_PONG(lyracore_protocol::messages::vanilla::SMSG_PONG {
                 sequence_id: ping.sequence_id,
             })

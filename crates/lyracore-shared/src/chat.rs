@@ -37,6 +37,11 @@ pub mod broadcast_chat {
     pub const CREATURE_WHISPER: u8 = 5;
     pub const CREATURE_ZONE_YELL: u8 = 6;
     pub const CREATURE_ZONE_EMOTE: u8 = 7;
+    pub const CREATURE_BOSS_WHISPER: u8 = 8;
+
+    pub fn is_whisper(chat_type: u8) -> bool {
+        matches!(chat_type, CREATURE_WHISPER | CREATURE_BOSS_WHISPER)
+    }
 
     pub fn is_zone_wide(chat_type: u8) -> bool {
         matches!(chat_type, CREATURE_ZONE_YELL | CREATURE_ZONE_EMOTE)
@@ -154,6 +159,13 @@ impl ChatRefusal {
             Self::PublicChannelRestricted => "chat:public_channel_restricted",
         }
     }
+}
+
+/// Localized broadcast variants share the base text table. Reserve the high bit
+/// for negative script_texts entries and keep locale zero on the original key.
+pub fn localized_broadcast_id(id: u32, locale: u8) -> Option<u32> {
+    (id < (1 << 24) && (1..=8).contains(&locale))
+        .then_some(0x4000_0000 | (u32::from(locale) << 24) | id)
 }
 
 #[cfg(test)]
@@ -333,11 +345,4 @@ mod tests {
         );
         assert_eq!(chat_tag_for(0x10), 0);
     }
-}
-
-/// Localized broadcast variants share the base text table. Reserve the high bit
-/// for negative script_texts entries and keep locale zero on the original key.
-pub fn localized_broadcast_id(id: u32, locale: u8) -> Option<u32> {
-    (id < (1 << 24) && (1..=8).contains(&locale))
-        .then_some(0x4000_0000 | (u32::from(locale) << 24) | id)
 }

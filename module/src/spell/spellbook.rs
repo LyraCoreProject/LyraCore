@@ -219,7 +219,7 @@ fn record(
         upgrade_action_buttons(ctx, guid);
     }
     crate::native::book::spell_learned(ctx, guid, spell_id, &change);
-    crate::skill::grant_lockpicking_on_learn(ctx, guid, spell_id);
+    crate::skill::grant_rogue_skill_on_learn(ctx, guid, spell_id);
     crate::skill::grant_combat_skill_on_learn(ctx, guid, spell_id, start);
     if !inactive && grants_defense(ctx, spell_id) {
         crate::spell::recompute_sheet(ctx, guid);

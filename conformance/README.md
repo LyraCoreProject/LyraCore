@@ -13,8 +13,9 @@ cargo run -p lyracore-protocol --example benilla_inventory
 ```
 
 The first command checks every ledger file and its scenario references. The second checks retained
-Rust evidence declarations. The inventory command reads these same files
-and adds source-presence facts. It never runs the named evidence tests.
+Rust tests, including Tier 1 macro declarations, and plain Python `unittest.TestCase` methods.
+The inventory uses Python 3 to parse Python source without importing it. It records source
+presence and never runs the named evidence tests.
 
 The [20 December ledger review](reports/2026-12-20-ledger.md) lists open findings,
 changes awaiting comparison and evidence counts by system.
@@ -626,6 +627,20 @@ equality with zero, so patch 10 must hide its offer (`Player::IsVendorItemVisibl
 `game_npc_vendor` cannot retain a condition link. This does not implement vendor conditions in
 gameplay; that gap remains in the ledger.
 The baselines record differences from unsupported data and gameplay without weakening comparison.
+
+## Skill unlearning data
+
+Tier 1 starts a dwarf warrior with `support/character_world.rs`. The Mining
+fixture in `support/skill_world.rs` supplies spell 2575, its skill effect for
+line 186, four ability links and the skill availability row. These rows let
+`skill_unlearning` check which abilities disappear when the character drops Mining.
+
+## Spell learning data
+
+Tier 1 adds `support/spell_learning_world.rs` to the transaction fixture.
+It supplies the dwarf hunter start, quest 6086, a trainer offer for spell 13549,
+and the skill, spell and rank links used to check learning order. The fixture
+uses synthetic names for the quest and spells.
 
 ## Talent learning data
 

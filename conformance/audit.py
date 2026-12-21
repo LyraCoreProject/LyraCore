@@ -271,6 +271,7 @@ IMPORT_CONTRACT = (
     'module/src/xp.rs',
     'module/src/talent.rs',
     'module/src/weather.rs',
+    'module/src/weather_seed.in',
     'module/src/game_events.rs',
     'module/src/game_events/mail.rs',
     'module/src/skill.rs',

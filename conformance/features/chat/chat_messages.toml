@@ -10,6 +10,7 @@ scenarios = ["chat_messages"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "crates/lyracore-protocol/src/codec/social.rs", function = "boss_whisper_writes_speaker_name_then_recipient_guid", rung = "codec" },
     { path = "module/tests/quest_gossip_scripts.rs", function = "a_quest_emote_names_its_creature_and_addresses_the_character", rung = "durable_module" },
     { path = "module/tests/battlegrounds.rs", function = "raid_warnings_follow_the_battleground_raid_and_its_assistants", rung = "durable_module" },
     { path = "module/tests/conformance/chat_emotes.rs", function = "help_override_and_grant_change_only_the_requesting_accounts_listing", rung = "durable_module" },
@@ -68,6 +69,18 @@ tests = [
     { path = "module/src/native/chat.rs", function = "commands_are_private_across_chat_routes_without_extending_tool_access", rung = "unit" },
     { path = "module/src/native/chat.rs", function = "literal_prefixes_away_text_and_addon_payloads_are_not_commands", rung = "unit" },
 ]
+
+[[known_gaps]]
+description = "C02 Script text type 5 loses the distinct raid boss whisper type during import. The client receives a normal creature whisper."
+path = "importer/src/eventai_vmangos.rs"
+symbol = "script_text"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/ScriptMgr.cpp#L2763-L2771"
+
+[[known_gaps]]
+description = "C04 The reference registers account lock and password as player commands. LyraCore's player-command parser does not handle them. Decide the supported account-management surface before implementation. Keep sensitive input private even on refusal."
+path = "module/src/native/chat.rs"
+symbol = "player_command"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Chat/Chat.cpp#L145-L156"
 
 [vmangos]
 commit = "d9173eca3ea08dd985c52dabbcc826898d1d0b77"

@@ -4,9 +4,7 @@ use spacetimedb::{
     reducer, table, ConnectionId, ReducerContext, ScheduleAt, Table, TimeDuration, Timestamp,
 };
 
-use super::{
-    game_native_world_connection, NativeWorldState, ServerOpcodeMessage, SMSG_AUTH_RESPONSE,
-};
+use super::{game_native_world_connection, NativeWorldState};
 
 #[table(accessor = game_native_admission_limits)]
 pub struct NativeAdmissionLimits {
@@ -176,17 +174,45 @@ pub fn native_admission_tick(
     drain(ctx, None)
 }
 
-fn reply(
-    ctx: &ReducerContext,
-    connection_id: ConnectionId,
-    response: SMSG_AUTH_RESPONSE,
-) -> Result<(), String> {
-    super::send(
-        ctx,
-        connection_id,
-        ServerOpcodeMessage::SMSG_AUTH_RESPONSE(Box::new(response)),
-        false,
-    )
+// World::AddQueuedSession sends billing data only on the first reply.
+// SendAuthWaitQue(0) then admits a queued player with just AUTH_OK.
+fn admission_body(position: u32, initial_trial: Option<bool>) -> Vec<u8> {
+    const AUTH_OK: u8 = 12;
+    const AUTH_WAIT_QUEUE: u8 = 27;
+    const TRIAL_RESTRICTED: u8 = 0x04 | 0x40;
+    let mut body = vec![if position == 0 {
+        AUTH_OK
+    } else {
+        AUTH_WAIT_QUEUE
+    }];
+    if let Some(trial) = initial_trial {
+        body.extend(0u32.to_le_bytes());
+        body.push(if trial { TRIAL_RESTRICTED } else { 0 });
+        body.extend(0u32.to_le_bytes());
+    }
+    if position != 0 {
+        body.extend(position.to_le_bytes());
+    }
+    body
+}
+
+#[test]
+fn only_the_first_admission_response_includes_billing() {
+    assert_eq!(
+        admission_body(0, Some(false)),
+        [12, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    );
+    assert_eq!(admission_body(0, Some(true))[5], 0x44);
+    assert_eq!(
+        admission_body(257, Some(true)),
+        [27, 0, 0, 0, 0, 0x44, 0, 0, 0, 0, 1, 1, 0, 0]
+    );
+    assert_eq!(
+        admission_body(2, Some(false)),
+        [27, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0]
+    );
+    assert_eq!(admission_body(1, None), [27, 1, 0, 0, 0]);
+    assert_eq!(admission_body(0, None), [12]);
 }
 
 // Both tables are unique by Account. Only a Handoff can overlap them:
@@ -281,7 +307,9 @@ fn drain(ctx: &ReducerContext, new_connection: Option<ConnectionId>) -> Result<(
         limits.started_secs = crate::time::now_secs(ctx);
     }
     let admissions = ctx.db.game_native_admission();
-    let waiting: Vec<_> = admissions.by_queue().filter(false).collect();
+    let mut waiting: Vec<_> = admissions.by_queue().filter(false).collect();
+    // The index iterator can return this transaction's insert before older tickets.
+    waiting.sort_unstable_by_key(|row| row.ticket);
     let mut active = active_sessions(ctx, waiting.len());
     let mut entering = if limits.max_entering == 0 {
         0
@@ -323,27 +351,25 @@ fn drain(ctx: &ReducerContext, new_connection: Option<ConnectionId>) -> Result<(
                 .game_native_world_connection()
                 .connection_id()
                 .update(connection);
-            reply(
-                ctx,
-                admission.connection_id,
-                SMSG_AUTH_RESPONSE::AuthOk {
-                    billing_flags: 0,
-                    billing_rested: 0,
-                    billing_time: 0,
-                },
-            )?;
-            ctx.db.game_native_admission().ticket().update(admission);
         } else {
             position += 1;
-            if new_connection.is_none_or(|connection| connection == admission.connection_id) {
-                reply(
-                    ctx,
-                    admission.connection_id,
-                    SMSG_AUTH_RESPONSE::AuthWaitQueue {
-                        queue_position: position,
-                    },
-                )?;
+            if new_connection.is_some_and(|id| id != admission.connection_id) {
+                continue;
             }
+        }
+        let trial = (new_connection == Some(admission.connection_id))
+            .then(|| crate::auth::trial_account(ctx, admission.account_id));
+        let body = admission_body(if admission.admitted { 0 } else { position }, trial);
+        const SMSG_AUTH_RESPONSE: u16 = 0x01ee;
+        super::send_raw(
+            ctx,
+            admission.connection_id,
+            SMSG_AUTH_RESPONSE,
+            body,
+            false,
+        );
+        if admission.admitted {
+            ctx.db.game_native_admission().ticket().update(admission);
         }
     }
     super::session_population::publish(ctx, active, false);

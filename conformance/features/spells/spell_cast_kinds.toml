@@ -63,6 +63,43 @@ result = "A travelling Spell rolls its partial resist and, for a melee or ranged
 reason = "Rolling at launch keeps the draws of a travelling Spell in the Caster roll stream in cast order, so Roll Conformance stays stable whatever lands between launch and impact."
 source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/Spell.cpp"
 
+[[known_gaps]]
+description = "S02 Shadow Storm (14297, 26546, 26555) lacks the specific exclusion of targets within 25 yards before limiting the target list. Confirm the active effect modes for each rank."
+path = "module/src/spell/cast/targeting.rs"
+symbol = "select_targets"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/Spell.cpp#L2318-L2346"
+
+[[known_gaps]]
+description = "S03 Public spell_cast_channel and spell_cast_kinds comparisons lack periodic logs and show unexpected attack stops and value differences. The channel also reports an observer failure. This is an observed discrepancy with unknown cause. The symbol is an investigation entry point."
+path = "module/src/spell/scheduler.rs"
+symbol = "periodic_log_kind"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellAuras.cpp#L4335-L4371"
+
+[[known_gaps]]
+description = "S04 Establish the stock target for Cannibalize (20577) with an eligible corpse nearby and with none. Core requires a supplied target GUID to start 20578. The reference searches nearby and clears cooldown on NO_EDIBLE_CORPSES. Confirm target selection and refusal before changing the cast path."
+path = "module/src/spell/cannibalize.rs"
+symbol = "channel"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/Spell.cpp#L3038-L3067"
+needs_real_client = true
+
+[[known_gaps]]
+description = "S05 Consecration uses stored periodic damage. The reference recalculates caster damage bonuses from the base points each tick for Paladin family bit 5. Ordinary periodic snapshots must remain intact."
+path = "module/src/spell/scheduler.rs"
+symbol = "periodic_damage"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellAuras.cpp#L5857-L5876"
+
+[[known_gaps]]
+description = "S06 Periodic energize updates power and logs without the reference threat assist for eligible non-mana, non-happiness power. Use actual gain after capping and the spell threat multiplier."
+path = "module/src/spell/scheduler.rs"
+symbol = "tick_due"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellAuras.cpp#L6233-L6257"
+
+[[known_gaps]]
+description = "S07 Ownerless object casts split hits and immunity without the reflection check for eligible harmful magic. The reference can report reflection and an immune return without striking an owner. Owned traps use a separate path."
+path = "module/src/spell/cast/object.rs"
+symbol = "cast_on_unit"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/SpellCaster.cpp#L195-L212"
+
 [vmangos]
 commit = "464179081673cfd240f7ffe7f0daf96bca0b5a70"
 path = "src/game/Spells/Spell.cpp"
@@ -3385,3 +3422,38 @@ rung = "unit"
 path = "module/tests/conformance/cast_rules.rs"
 function = "intimidating_shout_names_the_source_and_fears_the_primary_before_the_next_batch"
 rung = "durable_module"
+
+[[tests]]
+path = "module/src/spell/cast/targeting.rs"
+function = "shadow_storm_keeps_the_boundary_and_outer_ring"
+rung = "unit"
+
+[[tests]]
+path = "module/src/native/spell.rs"
+function = "periodic_logs_follow_the_aura_target_for_observers"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/scheduler.rs"
+function = "consecration_recalculates_each_tick_independently_of_entry_damage"
+rung = "unit"
+
+[[tests]]
+path = "module/src/threat.rs"
+function = "periodic_power_shares_only_the_effective_gain"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/cast/object.rs"
+function = "reflected_object_spells_skip_every_effect_without_rerolling"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/proc.rs"
+function = "reflection_charges_require_a_matching_spell_school"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/cast/resolve.rs"
+function = "only_eligible_harmful_magic_can_reflect"
+rung = "unit"

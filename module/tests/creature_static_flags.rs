@@ -174,6 +174,8 @@ fn a_creature_whose_template_has_no_melee_holds_the_fight_and_never_swings() {
     let (_, mut viewer) = enter_viewer(&shard, "Watcher");
     let wolf = wolf_with(&shard, NO_MELEE);
     let events = subscribe_with_fence(&shard, &["SELECT * FROM game_combat_event_live"]);
+    // The hit puts both units in combat. The passive wolf still needs an explicit victim.
+    shard.assert_call("debug_apply_damage", &[&wolf.to_string(), "1", "1"]);
     shard.assert_call("debug_engage", &[&wolf.to_string(), "1"]);
 
     shard.force_melee_swing(wolf);

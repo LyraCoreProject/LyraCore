@@ -456,7 +456,7 @@ pub fn build_creature_path_raw(
 ) -> Option<(u16, Vec<u8>)> {
     use lyracore_shared::movement_path;
     let &destination = points.last()?;
-    if points.len() > movement_path::MAX_POINTS
+    if points.len() > movement_path::MAX_PACKET_VERTICES
         || [start.x, start.y, start.z].iter().any(|v| !v.is_finite())
         || points
             .iter()
@@ -614,6 +614,19 @@ mod ground_path_tests {
                 build_ground_path_raw(1, start, &[point, (0., 0., 0.)], 1000, 1, true).unwrap();
             assert_eq!(&body[body.len() - 4..], &word.to_le_bytes());
         }
+    }
+
+    #[test]
+    fn linear_packet_holds_eighty_offsets_and_one_absolute_destination() {
+        let start = Vector3d {
+            x: 0.0,
+            y: 0.0,
+            z: 0.0,
+        };
+        let points: Vec<_> = (1..=82).map(|i| (i as f32, 0.0, 0.0)).collect();
+        let (_, body) = build_ground_path_raw(1, start, &points[..81], 1000, 1, true).unwrap();
+        assert_eq!(&body[27..31], &81u32.to_le_bytes());
+        assert!(build_ground_path_raw(1, start, &points, 1000, 1, true).is_none());
     }
 
     #[test]

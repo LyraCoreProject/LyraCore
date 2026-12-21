@@ -253,7 +253,14 @@ const PACKS: [(u8, u32, f32, f32, f32, f32); 33] = [
     (1, 6207, -568.5875, -113.7559, -151.1869, 0.06981317),
     (1, 6207, -570.2333, -116.8126, -151.2272, 0.296706),
     (1, 6207, -550.6331, -108.7592, -153.965, 0.8901179),
-    (1, 6207, -558.9717, -115.0669, -151.8799, 0.5235988),
+    (
+        1,
+        6207,
+        -558.9717,
+        -115.0669,
+        -151.8799,
+        std::f32::consts::FRAC_PI_6,
+    ),
     (1, 6207, -556.6719, -112.0526, -152.8255, 0.4886922),
     (1, 6207, -552.6419, -113.4385, -153.0727, 0.8028514),
     (1, 6207, -549.1248, -112.1469, -153.7987, 0.7504916),
@@ -310,8 +317,9 @@ fn summon(ctx: &ReducerContext, actor: &WorldEntity, row: &mut GrubbisEscort, pa
             7361 => row.boss = guid,
             6215 => {
                 row.chomper = guid;
+                let pose = crate::world::position(ctx, actor);
                 row.angle =
-                    (actor.y - y).atan2(actor.x - x) - actor.orientation + std::f32::consts::TAU;
+                    (pose.y - y).atan2(pose.x - x) - pose.orientation + std::f32::consts::TAU;
             }
             _ => {
                 if let Some(go) = &exit {

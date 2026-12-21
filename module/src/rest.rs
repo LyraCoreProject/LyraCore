@@ -213,7 +213,7 @@ pub fn debug_check_rest_at(
     e.map_id = map_id;
     e.x = x;
     e.y = y;
-    let area = crate::terrain::area_at(ctx, e.map_id, e.x, e.y);
+    let area = crate::terrain::area_at_height(ctx, e.map_id, e.x, e.y, e.z);
     check_rest_state(ctx, &mut e, area.as_ref());
     e.update(ctx);
     Ok(())

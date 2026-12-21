@@ -27,7 +27,7 @@ struct Sources {
 }
 
 impl Sources {
-    fn read(file: &Path) -> Self {
+    fn new(file: &Path) -> Self {
         let file = file.canonicalize().unwrap();
         let directory = if matches!(
             file.file_name().unwrap().to_str().unwrap(),
@@ -37,8 +37,7 @@ impl Sources {
         } else {
             file.with_extension("")
         };
-        let source = syn::parse_file(&fs::read_to_string(&file).unwrap()).unwrap();
-        let mut scan = Self {
+        Self {
             files: BTreeSet::from([file.clone()]),
             file,
             directory,
@@ -46,9 +45,22 @@ impl Sources {
             inputs: BTreeSet::new(),
             tables: BTreeMap::new(),
             table_references: BTreeSet::new(),
-        };
+        }
+    }
+
+    fn read(file: &Path) -> Self {
+        let mut scan = Self::new(file);
+        let source = syn::parse_file(&fs::read_to_string(file).unwrap())
+            .unwrap_or_else(|error| panic!("cannot parse {}: {error}", file.display()));
         scan.visit_file(&source);
         scan
+    }
+
+    fn merge(&mut self, child: Self) {
+        self.files.extend(child.files);
+        self.inputs.extend(child.inputs);
+        self.tables.extend(child.tables);
+        self.table_references.extend(child.table_references);
     }
 
     fn include_path(&self, mac: &syn::Macro) -> Option<PathBuf> {
@@ -134,11 +146,7 @@ impl<'ast> Visit<'ast> for Sources {
                 self.directory.join(item.ident.to_string()).join("mod.rs")
             }
         });
-        let child = Self::read(&path);
-        self.files.extend(child.files);
-        self.inputs.extend(child.inputs);
-        self.tables.extend(child.tables);
-        self.table_references.extend(child.table_references);
+        self.merge(Self::read(&path));
     }
 
     fn visit_item_fn(&mut self, item: &'ast syn::ItemFn) {
@@ -183,6 +191,21 @@ impl<'ast> Visit<'ast> for Sources {
         self.table_references.extend(table_names(&literal.value()));
     }
 
+    fn visit_expr_macro(&mut self, expr: &'ast syn::ExprMacro) {
+        if !expr.mac.path.is_ident("include") {
+            return visit::visit_expr_macro(self, expr);
+        }
+        // Expression includes can themselves include inputs relative to the included file.
+        if let Some(path) = self.include_path(&expr.mac) {
+            let mut child = Self::new(&path);
+            self.inputs.insert(child.file.clone());
+            let value = syn::parse_str::<syn::Expr>(&fs::read_to_string(&path).unwrap())
+                .unwrap_or_else(|error| panic!("cannot parse {}: {error}", path.display()));
+            child.visit_expr(&value);
+            self.merge(child);
+        }
+    }
+
     fn visit_macro(&mut self, mac: &'ast syn::Macro) {
         let tokens = mac.tokens.to_string();
         self.table_references.extend(table_names(&tokens));
@@ -194,11 +217,7 @@ impl<'ast> Visit<'ast> for Sources {
                 let path = path.canonicalize().unwrap();
                 self.inputs.insert(path.clone());
                 if mac.path.is_ident("include") {
-                    let child = Self::read(&path);
-                    self.files.extend(child.files);
-                    self.inputs.extend(child.inputs);
-                    self.tables.extend(child.tables);
-                    self.table_references.extend(child.table_references);
+                    self.merge(Self::read(&path));
                 }
             }
         } else {
@@ -318,6 +337,7 @@ fn external_modules_and_included_data_cannot_escape_coverage() {
     fs::write(
         root.join("lib.rs"),
         r#"
+const DATA: &[u8] = include!("inline/value.in");
 mod inline { #[path = "branch.rs"] mod branch; }
 #[cfg(test)] mod absent;
 // mod commented_out;
@@ -330,6 +350,12 @@ mod inline { #[path = "branch.rs"] mod branch; }
         "const BYTES: &[u8] = include_bytes!(\"data.bin\");",
     )
     .unwrap();
+    fs::write(
+        root.join("inline/value.in"),
+        r#"include_bytes!("extra.bin")"#,
+    )
+    .unwrap();
+    fs::write(root.join("inline/extra.bin"), b"extra").unwrap();
     fs::write(root.join("inline/data.bin"), b"world input").unwrap();
     let scan = Sources::read(&root.join("lib.rs"));
     let strict = BTreeSet::from([
@@ -339,6 +365,10 @@ mod inline { #[path = "branch.rs"] mod branch; }
     ]);
     assert_eq!(
         missing(&scan, &strict, &BTreeSet::new()),
-        BTreeSet::from([root.join("inline/data.bin")])
+        BTreeSet::from([
+            root.join("inline/data.bin"),
+            root.join("inline/value.in"),
+            root.join("inline/extra.bin")
+        ])
     );
 }

@@ -43,7 +43,11 @@ impl OperatorTransport {
         else {
             bail!("first fixture must be a Character");
         };
-        let guid = prepare_character(shard, shard.shard_name(), "CONFORMANCE", first)?;
+        let prepare = match scenario.id.as_str() {
+            "spell_cast_kinds" | "spell_cast_channel" => prepare_combat_character,
+            _ => prepare_character,
+        };
+        let guid = prepare(shard, shard.shard_name(), "CONFORMANCE", first)?;
         let fixtures = prepare_fixtures(shard, guid, &scenario.fixtures[1..], at)?;
         let at = login_position(shard, guid, at);
         let mut transport = Self::connect(shard, guid, fixtures)?;
@@ -309,6 +313,21 @@ pub(super) fn prepare_character(
     fixture: &FixtureVerb,
 ) -> Result<u64> {
     prepare_character_with_history(shard, shard_name, account_name, fixture, |_| {})
+}
+
+/// Combat starts after the opening cinematic. A viewer cannot remain a hostile target.
+pub(super) fn prepare_combat_character(
+    shard: &Standalone,
+    shard_name: &str,
+    account_name: &str,
+    fixture: &FixtureVerb,
+) -> Result<u64> {
+    prepare_character_with_history(shard, shard_name, account_name, fixture, |guid| {
+        shard.assert_sql_database(
+            shard_name,
+            &format!("UPDATE game_character SET played_total_secs = 1 WHERE guid = {guid}"),
+        );
+    })
 }
 
 fn prepare_character_with_history(

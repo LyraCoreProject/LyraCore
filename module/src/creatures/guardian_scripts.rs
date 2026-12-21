@@ -133,7 +133,7 @@ fn yeti(ctx: &ReducerContext, guid: u64) {
     say_by_guid(ctx, guid, 9055);
     let at = world::position(ctx, &yeti);
     let Some((entry, text)) =
-        crate::terrain::area_id_at(ctx, yeti.map_id, at.x, at.y).and_then(chase)
+        crate::terrain::area_id_at_height(ctx, yeti.map_id, at.x, at.y, at.z).and_then(chase)
     else {
         return;
     };

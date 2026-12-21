@@ -14,6 +14,7 @@ deliberate_deviations = [
 ]
 prerequisites = []
 tests = [
+    { path = "module/src/loot/rolls.rs", function = "exhausted_voters_pass_and_receive_a_warning", rung = "unit" },
     { path = "module/tests/conformance/loot_refusals.rs", function = "a_quest_item_its_killer_needs_at_the_kill_stays_on_the_corpse", rung = "durable_module" },
     { path = "module/tests/conformance/item_loot.rs", function = "a_chest_emptied_for_its_releaser_stays_while_an_earlier_opener_needs_its_quest_item", rung = "durable_module" },
     { path = "module/src/loot/rolls.rs", function = "corpse_turns_follow_join_order_and_keep_the_next_nearby_member", rung = "unit" },
@@ -64,6 +65,12 @@ tests = [
     { path = "crates/lyracore-protocol/src/codec/loot.rs", function = "each_row_carries_its_own_slot_type_as_vmangos_numbers_it", rung = "codec" },
     { path = "module/src/loot/rolls.rs", function = "group_loot_decision_matches_the_threshold_split_matrix", rung = "unit" },
 ]
+
+[[known_gaps]]
+description = "L01 A character with NO_PLAY_TIME can submit a normal group loot vote. The reference warns the voter and forces a pass."
+path = "module/src/loot/rolls.rs"
+symbol = "cast_vote_on"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/GroupHandler.cpp#L374-L395"
 
 [vmangos]
 commit = "d9173eca3ea08dd985c52dabbcc826898d1d0b77"

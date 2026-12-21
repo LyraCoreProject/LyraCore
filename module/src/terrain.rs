@@ -163,9 +163,10 @@ pub(crate) fn snap_z(
     y: f32,
     fallback: f32,
 ) -> f32 {
+    let ground = ground_z(ctx, map_id, x, y);
     supported_height(
-        ground_z(ctx, map_id, x, y),
-        crate::vmap::floor_z(ctx, map_id, instance_id, x, y, fallback),
+        ground,
+        crate::vmap::snap_floor_z(ctx, map_id, instance_id, x, y, fallback, ground),
         fallback,
         fallback,
     )
@@ -330,6 +331,41 @@ pub fn debug_check_submerged(ctx: &ReducerContext, guid: u64) -> Result<(), Stri
 
 pub(crate) fn zone_id_at(ctx: &ReducerContext, map_id: u32, x: f32, y: f32) -> Option<u32> {
     area_at(ctx, map_id, x, y).map(|area| zone_of(&area))
+}
+
+pub(crate) fn zone_id_at_height(
+    ctx: &ReducerContext,
+    map_id: u32,
+    x: f32,
+    y: f32,
+    z: f32,
+) -> Option<u32> {
+    area_at_height(ctx, map_id, x, y, z).map(|area| zone_of(&area))
+}
+
+/// Use the nearest WMO group only when its area exists in this world slice.
+pub(crate) fn area_at_height(
+    ctx: &ReducerContext,
+    map_id: u32,
+    x: f32,
+    y: f32,
+    z: f32,
+) -> Option<crate::GameArea> {
+    crate::vmap::area_override(ctx, map_id, x, y, z)
+        .and_then(|id| ctx.db.game_area().id().find(id))
+        .or_else(|| area_at(ctx, map_id, x, y))
+}
+
+pub(crate) fn area_id_at_height(
+    ctx: &ReducerContext,
+    map_id: u32,
+    x: f32,
+    y: f32,
+    z: f32,
+) -> Option<u32> {
+    crate::vmap::area_override(ctx, map_id, x, y, z)
+        .filter(|id| ctx.db.game_area().id().find(*id).is_some())
+        .or_else(|| area_id_at(ctx, map_id, x, y))
 }
 
 pub(crate) fn area_at(

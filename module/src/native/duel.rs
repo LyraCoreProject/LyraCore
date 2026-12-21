@@ -84,9 +84,11 @@ pub(super) fn flag_create(
         spacetimedb::log::warn!("duel {} has no flag template {}", duel.id, duel.flag_entry);
         return None;
     };
-    let Some(initiator) = ctx.db.game_world_entity().guid().find(duel.initiator_guid) else {
-        return None;
-    };
+    let initiator = ctx
+        .db
+        .game_world_entity()
+        .guid()
+        .find(duel.initiator_guid)?;
     let flag = codec::GameObjectView {
         guid: duel.client_flag_guid(ctx),
         creator_guid: duel.initiator_guid,

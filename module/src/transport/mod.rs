@@ -1106,7 +1106,7 @@ pub(crate) fn restore(
         character.y = y;
         character.z = z;
         character.orientation = o;
-        character.zone_id = crate::terrain::zone_id_at(ctx, map, x, y).unwrap_or(0);
+        character.zone_id = crate::terrain::zone_id_at_height(ctx, map, x, y, z).unwrap_or(0);
         Some(passenger)
     } else {
         character.pending_instance_id = 0;
@@ -1343,7 +1343,8 @@ fn offset(passenger: &TransportPassenger) -> [f32; 4] {
 }
 
 fn carry(ctx: &ReducerContext, mut entity: WorldEntity, [x, y, z, orientation]: [f32; 4]) {
-    let relocated = (entity.x, entity.y, entity.z) != (x, y, z);
+    let [old_x, old_y, old_z, _] = stored_pose(&entity);
+    let relocated = (old_x, old_y, old_z) != (x, y, z);
     entity.turn(orientation);
     entity
         .place(x, y, z, MoveClock::Unchanged)

@@ -39,7 +39,7 @@ fn invader(event: u32, zone: Option<u32>) -> Option<u32> {
 
 impl Rift {
     pub(super) fn pulse(mut self, ctx: &ReducerContext, go: &GameObject, now: u64) {
-        let zone = crate::terrain::zone_id_at(ctx, go.map_id, go.x, go.y);
+        let zone = crate::terrain::zone_id_at_height(ctx, go.map_id, go.x, go.y, go.z);
         if let Some(entry) =
             invader(self.event, zone).filter(|_| crate::game_events::running(ctx, self.event))
         {

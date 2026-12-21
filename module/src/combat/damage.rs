@@ -536,6 +536,10 @@ fn accepts_damage(
         || may_harm(ctx, attacker, target)
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "Keep hit mitigation, absorption and lethal damage callbacks in resolution order"
+)]
 pub(crate) fn apply_hit(
     ctx: &ReducerContext,
     attacker_guid: u64,

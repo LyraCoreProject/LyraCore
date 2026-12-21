@@ -1,13 +1,15 @@
 import struct
 
+from headless import gameobject_guid
 from realm_petition import enter, remove, settled, transfer
 
 
 def check(host, worlds, character, received):
-    stone, other = 0xf110000000000962, 0xf110000000000963
+    spawn, other_spawn = 0xf110000000000962, 0xf110000000000963
+    stone, other = gameobject_guid(5090622, spawn), gameobject_guid(5090623, other_spawn)
     for map_id, shard in enumerate(worlds):
-        host.call('debug_stage_meeting_stone', [5090622, stone, 1, 60, 1581, map_id, 1, 0, 0], database=shard)
-        host.call('debug_stage_meeting_stone', [5090623, other, 1, 60, 717, map_id, 2, 0, 0], database=shard)
+        host.call('debug_stage_meeting_stone', [5090622, spawn, 1, 60, 1581, map_id, 1, 0, 0], database=shard)
+        host.call('debug_stage_meeting_stone', [5090623, other_spawn, 1, 60, 717, map_id, 2, 0, 0], database=shard)
     players = []
     for index, (name, character_class, race) in enumerate([
         ('Stoneeast', 1, 1), ('Stonewest', 5, 1), ('Stonemage', 8, 1),

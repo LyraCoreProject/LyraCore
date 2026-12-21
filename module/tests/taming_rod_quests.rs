@@ -182,6 +182,9 @@ fn hunter(name: &str) -> Hunter {
         &shard.query_rows("SELECT guid FROM game_character WHERE name = 'Rodhunter'")[0],
         "guid",
     );
+    shard.assert_sql(&format!(
+        "UPDATE game_character SET played_total_secs = 1 WHERE guid = {guid}"
+    ));
     let mut connection = shard.connect_reducers(&["SELECT * FROM game_native_packet"]);
     connection.call("native_world_open", json!([42])).unwrap();
     connection
@@ -332,6 +335,8 @@ fn the_rod_credit_spell_advances_only_the_first_matching_creature_slot() {
     hunter.cast_at(ROD, boar);
     assert_eq!(cast_counts(&hunter), "00");
     hunter.advance_seconds(3);
+    assert_eq!(hunter.charmed(), [boar]);
+    assert!(hunter.has_quest_event());
     assert_eq!(cast_counts(&hunter), "10");
 }
 

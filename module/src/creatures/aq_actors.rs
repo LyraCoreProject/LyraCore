@@ -74,7 +74,7 @@ impl AqActor {
             last_ms: now,
             portal_guid: 0,
             target_guid: 0,
-            orientation: unit.orientation,
+            orientation: crate::world::Position::stored(unit).orientation,
             remaining_ms: 0,
             cast_ms: 0,
         }
@@ -537,7 +537,7 @@ fn portal_height(ctx: &ReducerContext, unit: &WorldEntity, entry: u32) -> f32 {
 fn relocate(ctx: &ReducerContext, mut unit: WorldEntity, x: f32, y: f32, z: f32) {
     unit.place(x, y, z, world::MoveClock::Unchanged)
         .unexplored();
-    unit.orientation = 0.;
+    unit.turn(0.);
     leg::park_facing(ctx, &unit, 0.);
     unit.update(ctx);
 }
@@ -609,8 +609,8 @@ fn melee(ctx: &ReducerContext, unit: &WorldEntity, row: &AqActor, now: u64) -> b
             actor.update(ctx);
         }
     }
-    if let Some(facing) =
-        idle_orientation(unit.entry, row.orientation).filter(|f| *f != unit.orientation)
+    if let Some(facing) = idle_orientation(unit.entry, row.orientation)
+        .filter(|f| *f != crate::world::position(ctx, unit).orientation)
     {
         let _ = movement::apply_relay_orientation(ctx, unit.guid, facing);
     }

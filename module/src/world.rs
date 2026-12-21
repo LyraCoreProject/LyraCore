@@ -390,6 +390,9 @@ pub struct WorldEntity {
     // until another weapon supplies damage or a new Unit is constructed.
     #[default(false)]
     pub main_hand_base_cleared: bool,
+    // MovementInfo.stime uses server receipt time. last_move_ms is the client's clock.
+    #[default(0u64)]
+    pub movement_received_micros: u64,
 }
 
 impl WorldEntity {
@@ -487,6 +490,7 @@ impl WorldEntity {
             mana_regen_channel: 0,
             sheet_details: None,
             main_hand_base_cleared: false,
+            movement_received_micros: 0,
             sheet_track_resources: 0,
             sheet_block_pct: 0.0,
             sheet_dodge_pct: 0.0,
@@ -630,7 +634,7 @@ pub(crate) fn apply_zone_transition(
 }
 
 /// vmangos `HandleZoneUpdateOpcode`: settles the Character in the zone at its position. Movement
-/// alone only does so as the Character crosses a terrain or visibility cell boundary.
+/// also resolves the zone when a Character changes floors inside a cell.
 pub(crate) fn refresh_zone(ctx: &ReducerContext, character_guid: u64) -> Result<(), String> {
     let mut entity = crate::helpers::live_entity(ctx, character_guid)?;
     // A taxi flight tracks its own zones, and keeps a tavern's rest until it lands.
@@ -638,7 +642,7 @@ pub(crate) fn refresh_zone(ctx: &ReducerContext, character_guid: u64) -> Result<
         return Ok(());
     }
     let at = position(ctx, &entity);
-    if let Some(area) = crate::terrain::area_at(ctx, entity.map_id, at.x, at.y) {
+    if let Some(area) = crate::terrain::area_at_height(ctx, entity.map_id, at.x, at.y, at.z) {
         apply_zone_transition(ctx, &mut entity, Some(crate::terrain::zone_of(&area)));
         crate::rest::check_rest_state(ctx, &mut entity, Some(&area));
         entity.update(ctx);
@@ -970,7 +974,7 @@ fn relocate(
     let was_aboard = crate::transport::passenger(ctx, player_guid).is_some();
     crate::transport::leave(ctx, player_guid);
 
-    let destination_area = crate::terrain::area_at(ctx, map_id, x, y);
+    let destination_area = crate::terrain::area_at_height(ctx, map_id, x, y, z);
 
     // Player::TeleportTo temporarily unsummons the current pet on every far port.
     let port_pet = cross_map || changes_partition;
@@ -1022,6 +1026,7 @@ fn relocate(
         } else if was_aboard {
             // The server placed it; `transport::ground_before` must not read this as ground.
             e.last_move_ms = 0;
+            e.movement_received_micros = 0;
         }
         e.update(ctx);
     }
@@ -1235,6 +1240,7 @@ fn apply_movement(
     }
     let [x, y, z, o] = carried.unwrap_or(reported);
     let crossing = mover.place(x, y, z, clock);
+    mover.movement_received_micros = crate::time::now_micros(ctx);
     mover.orientation = o;
     mover.movement_flags = movement_flags::corrected(movement.flags());
     crate::native::movement_orders::remember(
@@ -1254,7 +1260,7 @@ fn apply_movement(
     let progression = (mover.level, mover.xp);
     crossing.explore(ctx, &mut mover, relocated);
     if mover.is_player() && (move_time_ms / 1000 != old_move_ms / 1000) {
-        let area = crate::terrain::area_at(ctx, mover.map_id, mover.x, mover.y);
+        let area = crate::terrain::area_at_height(ctx, mover.map_id, mover.x, mover.y, mover.z);
         if mover.dead {
             crate::pvp::update_area(ctx, &mut mover, area.as_ref());
         } else {

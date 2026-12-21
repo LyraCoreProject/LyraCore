@@ -696,14 +696,15 @@ fn respawn_dynamic(
     unit.power = unit.max_power;
     unit.dead = false;
     let unit = unit.update(ctx);
+    let pose = crate::world::position(ctx, &unit);
     crate::hooks::fire_on_creature_spawn(
         ctx,
         &crate::hooks::CreatureSpawnPayload {
             guid,
             entry: unit.entry,
-            x: unit.x,
-            y: unit.y,
-            z: unit.z,
+            x: pose.x,
+            y: pose.y,
+            z: pose.z,
         },
     );
     Ok(())
@@ -1792,7 +1793,10 @@ fn wait_for_respawn(
         .creature_guid()
         .find(unit.guid)
         .and_then(|origin| origin.home);
-    let (x, y, z) = home.map_or((unit.x, unit.y, unit.z), |p| (p.x, p.y, p.z));
+    let (x, y, z) = home.map_or_else(
+        || crate::world::position(ctx, unit).point(),
+        |p| (p.x, p.y, p.z),
+    );
     let mut spawn = crate::CreatureSpawn::temporary(
         ctx,
         unit.guid,

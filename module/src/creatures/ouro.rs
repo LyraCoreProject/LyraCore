@@ -653,7 +653,7 @@ impl Ouro {
             };
             boss.place(at.x, at.y, at.z, world::MoveClock::Unchanged)
                 .unexplored();
-            boss.orientation = at.orientation;
+            boss.turn(at.orientation);
             leg::park_facing(ctx, &boss, at.orientation);
             boss.update(ctx);
         }
@@ -667,12 +667,13 @@ impl Ouro {
         };
         face(ctx, boss.guid, victim);
         let radius = bounding_radius(ctx, &boss);
+        let pose = crate::world::position(ctx, &boss);
         let targets: Vec<_> = threats(ctx, &boss)
             .filter(|p| {
                 let at = world::position(ctx, p);
                 ruptures(
-                    boss.x - at.x,
-                    boss.y - at.y,
+                    pose.x - at.x,
+                    pose.y - at.y,
                     radius + bounding_radius(ctx, p),
                 )
             })

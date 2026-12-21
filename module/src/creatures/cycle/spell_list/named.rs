@@ -307,6 +307,10 @@ impl Named {
         }
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "Keep named rotation actions together with their reset rules"
+    )]
     fn update_actions<W: SpellListSink>(
         self,
         w: &mut W,

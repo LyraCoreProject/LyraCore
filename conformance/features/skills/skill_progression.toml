@@ -10,6 +10,7 @@ scenarios = ["skill_enchant_bracer"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/src/skill.rs", function = "only_the_base_rogue_spells_grant_their_special_skills", rung = "unit" },
     { path = "crates/lyracore-protocol/src/codec/entity/tests.rs", function = "learned_step_changes_the_skill_index_even_when_the_cap_is_unchanged", rung = "codec" },
     { path = "module/tests/conformance/skills.rs", function = "orc_creation_saves_the_starter_spell_lines_before_first_login", rung = "durable_module" },
     { path = "module/tests/conformance/skills.rs", function = "login_packs_saved_skills_and_reuses_only_the_vacant_descriptor_until_relogin", rung = "durable_module" },
@@ -31,6 +32,12 @@ tests = [
     { path = "module/src/skill.rs", function = "fishing_uses_whole_percent_chances_after_apprentice", rung = "unit" },
     { path = "module/src/skill.rs", function = "next_skill_steps_one_and_caps", rung = "unit" },
 ]
+
+[[known_gaps]]
+description = "S01 Learning Poisons (2842) lacks the explicit first grant for skill 40 with zero ability maximum. Level updates only raise an existing skill."
+path = "module/src/skill.rs"
+symbol = "grant"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp#L5825-L5842"
 
 [vmangos]
 commit = "d9173eca3ea08dd985c52dabbcc826898d1d0b77"

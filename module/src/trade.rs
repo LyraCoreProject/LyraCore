@@ -273,7 +273,7 @@ pub(crate) fn apply_initiate_trade(
             |unit| crate::world::position(ctx, unit),
             |unit| crate::taxi::is_in_flight(ctx, unit.guid),
             // Logout sets the visible STUNNED flag without applying a stun aura.
-            |guid| crate::spell::is_stunned(ctx, guid),
+            |guid| crate::spell::is_stunned(ctx, guid) || crate::spell::holds_stun_aura(ctx, guid),
             |guid| crate::native::logout::is_logging_out(ctx, guid),
         ),
         friendly,
@@ -369,7 +369,8 @@ pub(crate) fn offer_spell(
     use crate::spell::{CastGateRefusal, CastRefusalReason};
     let missing =
         || CastGateRefusal::other(CastRefusalReason::ItemNotReady, "missing non-traded item");
-    let session = session_involving(ctx, caster.guid).ok_or_else(missing)?;
+    let session = session_involving(ctx, caster.guid)
+        .ok_or_else(|| CastGateRefusal::other(CastRefusalReason::NotTrading, "no active trade"))?;
     let mut target = trade_target(ctx, &session, caster.guid, slot).ok_or_else(missing)?;
     let item = ctx
         .db

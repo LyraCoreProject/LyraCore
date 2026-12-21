@@ -80,8 +80,8 @@ pub fn reveal_tervosh(ctx: &ReducerContext, visit: TervoshArrival) {
 
 pub(super) fn start_visit(ctx: &ReducerContext, summoner: u64, map: u32, instance: u64) -> bool {
     let location = crate::creatures::SummonLocation {
-        x: -3476.860_8,
-        y: -4106.740_7,
+        x: -3_476.860_8,
+        y: -4_106.740_7,
         z: 17.107_151,
         orientation: 5.420_159,
         lifetime_ms: VISIT_MS,
@@ -188,7 +188,7 @@ pub fn advance_tervosh_visit(ctx: &ReducerContext, visit: TervoshVisit) {
 const POINTS: [[f32; 3]; 3] = [
     [4984.772, 596.975, -1.172],
     [4989.618, 599.530, -1.291],
-    [4979.620, 593.845, -0.881],
+    [4979.62, 593.845, -0.881],
 ];
 
 const MURKDEEP: u32 = 10323;

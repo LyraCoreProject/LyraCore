@@ -779,12 +779,15 @@ fn movement_order(ctx: &ReducerContext, mut pet: WorldEntity, id: u8, orders: Op
         row.resume_follow = false;
         row.command = id;
         row.command_target = 0;
-        row.stay = (id == CMD_STAY).then_some(PetStayPosition {
-            map_id: pet.map_id,
-            instance_id: pet.instance_id,
-            x: pet.x,
-            y: pet.y,
-            z: pet.z,
+        row.stay = (id == CMD_STAY).then(|| {
+            let pose = crate::world::position(ctx, &pet);
+            PetStayPosition {
+                map_id: pet.map_id,
+                instance_id: pet.instance_id,
+                x: pose.x,
+                y: pose.y,
+                z: pose.z,
+            }
         });
         set_pet_command(ctx, row);
     } else {

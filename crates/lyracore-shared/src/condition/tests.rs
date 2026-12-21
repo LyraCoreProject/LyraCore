@@ -97,8 +97,10 @@ impl ConditionFacts for Facts {
         if guid == 2 {
             return None;
         }
-        let mut child = Self::default();
-        child.source = self.subject(source);
+        let mut child = Self {
+            source: self.subject(source),
+            ..Self::default()
+        };
         child.target.as_mut()?.level = if guid == 1 { 20 } else { 10 };
         Some(Box::new(child))
     }

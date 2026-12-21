@@ -320,6 +320,7 @@ fn row(
                 | 0x0268
                 | 0x032a
                 | 0x02bf
+                | 0x02c9 // native/world.rs routes spline::DONE directly to spline::done.
                 | 0x02d1
                 | 0x0312
                 | 0x0317

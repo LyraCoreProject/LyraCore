@@ -76,7 +76,7 @@ mod dbc_flag {
     pub const LFG: u32 = 0x4_0000;
 }
 
-// Build 5875 carries no channel id on join; localized names become custom channels.
+// Build 5875 carries no channel id on join; match the loaded ChatChannels patterns by name.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BuiltinChannel {
     pub id: u32,
@@ -154,13 +154,28 @@ impl BuiltinChannel {
 }
 
 pub fn classify(name: &str) -> Option<BuiltinChannel> {
+    classify_localized(name, |_| None)
+}
+
+pub fn builtin_by_id(id: u32) -> Option<BuiltinChannel> {
+    BUILTIN_CHANNELS
+        .into_iter()
+        .find(|channel| channel.id == id)
+}
+
+/// ChatChannels.dbc patterns are searched by channel before locale.
+pub fn classify_localized(
+    name: &str,
+    patterns: impl Fn(u32) -> Option<String>,
+) -> Option<BuiltinChannel> {
     BUILTIN_CHANNELS.into_iter().find(|builtin| {
-        if builtin.zoned {
-            name.get(..builtin.prefix.len())
-                .is_some_and(|head| head.eq_ignore_ascii_case(builtin.prefix))
-        } else {
-            name.eq_ignore_ascii_case(builtin.prefix)
-        }
+        name.contains(builtin.prefix)
+            || patterns(builtin.id).is_some_and(|labels| {
+                labels.lines().any(|pattern| {
+                    let label = pattern.replacen("%s", "", 1);
+                    !label.is_empty() && name.contains(&label)
+                })
+            })
     })
 }
 
@@ -304,10 +319,30 @@ mod tests {
     }
 
     #[test]
-    fn classification_ignores_case() {
-        assert_eq!(classify("trade - city").map(|b| b.id), Some(2));
-        assert_eq!(classify("GENERAL - Westfall").map(|b| b.id), Some(1));
-        assert_eq!(classify("lookingforgroup").map(|b| b.id), Some(24));
+    fn classification_matches_case_sensitive_substrings_in_table_order() {
+        assert_eq!(classify("My General - x").unwrap().id, 1);
+        assert_eq!(classify("WorldDefense - Ashenvale").unwrap().id, 23);
+        assert_eq!(classify("LookingForGroups").unwrap().id, 24);
+        assert_eq!(classify("Trade - General - x").unwrap().id, 1);
+    }
+
+    #[test]
+    fn localized_patterns_keep_case_flags_and_channel_order() {
+        let localized = |id| match id {
+            2 => Some("\nHandel - %s\nCommerce - %s".to_string()),
+            23 => Some("Défense".to_string()),
+            _ => None,
+        };
+        let trade = classify_localized("My Commerce - Paris WorldDefense", localized).unwrap();
+        assert_eq!(trade.id, 2);
+        assert_eq!(
+            trade.wire_flags(),
+            classify("Trade - City").unwrap().wire_flags()
+        );
+        assert_eq!(classify_localized("commerce - Paris", localized), None);
+        assert!(!classify_localized("Défense", localized)
+            .unwrap()
+            .players_may_speak(14));
     }
 
     #[test]
@@ -323,11 +358,11 @@ mod tests {
     #[test]
     fn near_misses_stay_custom() {
         for name in [
-            "My General - x",
+            "trade - city",
             "General",
             "Trade-City",
-            "WorldDefense - Ashenvale",
-            "LookingForGroups",
+            "GENERAL - Westfall",
+            "lookingforgroup",
             "LocalDefense",
             "Guild",
             "",

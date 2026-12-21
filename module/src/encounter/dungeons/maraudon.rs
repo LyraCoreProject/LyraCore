@@ -185,10 +185,11 @@ pub(crate) fn split(ctx: &ReducerContext, guid: u64, victim: u64) {
     let unit = unit.update(ctx);
     morph(ctx, guid, true);
     MaraudonTimer::start(ctx, &unit, 0, HIDDEN_MS, MaraudonStep::Reappear);
+    let pose = crate::world::position(ctx, &unit);
     let wave = noxxion_wave(
-        (unit.x, unit.y),
+        (pose.x, pose.y),
         || ctx.rng().gen_range(0.0f32..1.0),
-        |x, y| crate::terrain::walking_z(ctx, MARAUDON, unit.instance_id, x, y, unit.z, unit.z),
+        |x, y| crate::terrain::walking_z(ctx, MARAUDON, unit.instance_id, x, y, pose.z, pose.z),
     );
     for location in wave {
         match place_temporary_summon(ctx, &unit, 13456, location) {
@@ -367,11 +368,12 @@ pub(crate) fn arrived(ctx: &ReducerContext, unit: &WorldEntity, point: u32) {
     match point {
         0 => {
             leg::face(ctx, &mut actor, 5.342044);
+            let home = crate::world::position(ctx, &actor);
             let pose = eventai::HomePose {
-                x: actor.x.to_bits(),
-                y: actor.y.to_bits(),
-                z: actor.z.to_bits(),
-                facing: actor.orientation.to_bits(),
+                x: home.x.to_bits(),
+                y: home.y.to_bits(),
+                z: home.z.to_bits(),
+                facing: home.orientation.to_bits(),
             };
             actor.update(ctx);
             eventai::movement::apply(

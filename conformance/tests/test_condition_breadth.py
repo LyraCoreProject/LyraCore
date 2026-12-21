@@ -69,7 +69,7 @@ class ConditionBreadthTests(unittest.TestCase):
             trace['packets'].append(refusal)
             users, covered, handled, _ = conditions.measure(connection, [trace])
             self.assertEqual(users, {24: {4000, 4001}, 20: {5000}})
-            self.assertEqual(handled, {24})
+            self.assertEqual(handled, {20, 24})
             self.assertEqual(covered, {24: (scenario, 4000)})
             trace['header']['scenario_sha256'] = 'changed fixture'
             self.assertEqual(conditions.measure(connection, [trace])[1], {})

@@ -790,6 +790,41 @@ fn fact<T>(kind: ConditionKind, value: Option<T>) -> Result<T, Unavailable> {
     value.ok_or(Unavailable::Fact(kind.code()))
 }
 
+// Missing participants count only for requested checks.
+fn escort_failed<F: ConditionFacts + ?Sized>(
+    facts: &mut Swapped<'_, F>,
+    checks: u32,
+    distance: i64,
+) -> Result<bool, Unavailable> {
+    let kind = ConditionKind::Escort;
+    let creature = facts
+        .subject(Subject::Source)
+        .filter(|u| u.kind == ObjectKind::Creature);
+    let player = facts
+        .subject(Subject::Target)
+        .filter(|u| u.kind == ObjectKind::Character);
+    if (checks & 1 != 0 && creature.is_none_or(|u| !u.alive))
+        || (checks & 2 != 0 && player.is_none_or(|u| !u.alive))
+    {
+        return Ok(true);
+    }
+    if distance == 0 {
+        return Ok(false);
+    }
+    if creature.is_none() || player.is_none() || !fact(kind, facts.facts.same_map_instance())? {
+        return Ok(true);
+    }
+    let target = facts.who(Subject::Target);
+    let source = facts.who(Subject::Source);
+    let [x, y, z] = fact(kind, facts.facts.position(target))?;
+    let [sx, sy, sz] = fact(kind, facts.facts.position(source))?;
+    let radii = fact(kind, facts.facts.bounding_radius(source))?
+        + fact(kind, facts.facts.bounding_radius(target))?;
+    let limit = distance as f32 + radii;
+    let (dx, dy, dz) = (x - sx, y - sy, z - sz);
+    Ok(dx * dx + dy * dy + dz * dz >= limit * limit)
+}
+
 /// vmangos `ConditionEntry::Evaluate` for one translated leaf whose subjects are present.
 fn leaf<F: ConditionFacts + ?Sized>(
     facts: &mut Swapped<'_, F>,
@@ -882,35 +917,7 @@ fn leaf<F: ConditionFacts + ?Sized>(
             b,
         ),
         K::ActiveHoliday => fact(kind, facts.facts.holiday_running(a))?,
-        // Escort is a failure predicate. Missing participants count only for requested checks.
-        K::Escort => {
-            let creature = facts
-                .subject(Subject::Source)
-                .filter(|u| u.kind == ObjectKind::Creature);
-            let player = facts
-                .subject(Subject::Target)
-                .filter(|u| u.kind == ObjectKind::Character);
-            if (a & 1 != 0 && creature.is_none_or(|u| !u.alive))
-                || (a & 2 != 0 && player.is_none_or(|u| !u.alive))
-            {
-                true
-            } else if b == 0 {
-                false
-            } else if creature.is_none()
-                || player.is_none()
-                || !fact(kind, facts.facts.same_map_instance())?
-            {
-                true
-            } else {
-                let [x, y, z] = fact(kind, facts.facts.position(target))?;
-                let [sx, sy, sz] = fact(kind, facts.facts.position(source))?;
-                let radii = fact(kind, facts.facts.bounding_radius(source))?
-                    + fact(kind, facts.facts.bounding_radius(target))?;
-                let limit = signed_b as f32 + radii;
-                let (dx, dy, dz) = (x - sx, y - sy, z - sz);
-                dx * dx + dy * dy + dz * dz >= limit * limit
-            }
-        }
+        K::Escort => escort_failed(facts, a, signed_b)?,
         K::ActiveGameEvent => fact(kind, facts.facts.game_event_running(a))?,
         K::RaceClass => {
             let character = target_facts(facts)?;

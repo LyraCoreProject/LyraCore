@@ -105,18 +105,20 @@ fn set_flags(ctx: &ReducerContext, player: &NativePlayer, flags: u32) {
     }
 }
 
+pub(crate) fn warn_exhausted(ctx: &ReducerContext, connection: spacetimedb::ConnectionId) {
+    warn(ctx, connection, 0x8000_0000, 0);
+}
+
+fn warn(ctx: &ReducerContext, connection: spacetimedb::ConnectionId, kind: u32, left: u32) {
+    let mut packet = kind.to_le_bytes().to_vec();
+    packet.extend(left.to_le_bytes());
+    super::send_raw(ctx, connection, SMSG_PLAY_TIME_WARNING, packet, false);
+}
+
 fn advance(ctx: &ReducerContext, player: &NativePlayer, elapsed: u64, now: u64) {
     let (flags, warning, next) = stage(elapsed);
     if let Some((kind, left)) = warning {
-        let mut packet = kind.to_le_bytes().to_vec();
-        packet.extend(left.to_le_bytes());
-        super::send_raw(
-            ctx,
-            player.connection_id,
-            SMSG_PLAY_TIME_WARNING,
-            packet,
-            false,
-        );
+        warn(ctx, player.connection_id, kind, left);
     }
     set_flags(ctx, player, flags);
     ctx.db.game_account_play_time().insert(AccountPlayTime {

@@ -18,17 +18,17 @@ def run(host, idle_seconds=0):
     def open_client(suffix, position=0):
         client = host.connect('QUEUE' + suffix, addons=[('QueueAddon', 1, 0, 0)])
         clients.append(client)
-        expect_auth(client, position)
+        expect_auth(client, position, initial=True)
         assert client.addon_info == bytes([1, 0, 0])
         return client
 
-    def expect_auth(client, position=0):
+    def expect_auth(client, position, *, initial=False):
         opcode, body = client.read()
         assert opcode == 0x1ee, hex(opcode)
-        if position:
-            assert body == b'\x1b' + struct.pack('<I', position), body.hex()
-        else:
-            assert body == b'\x0c' + bytes(9), body.hex()
+        result = b'\x1b' if position else b'\x0c'
+        billing = bytes(9) if initial else b''
+        queue = struct.pack('<I', position) if position else b''
+        assert body == result + billing + queue, body.hex()
 
     def admitted(client, timeout=5, positions=None):
         deadline = time.monotonic() + timeout
@@ -36,6 +36,7 @@ def run(host, idle_seconds=0):
             opcode, body = client.read()
             assert opcode == 0x1ee
             if body[0] == 0x0c:
+                assert body == b'\x0c', body.hex()
                 return time.monotonic()
             assert body[0] == 0x1b
             if positions is not None:

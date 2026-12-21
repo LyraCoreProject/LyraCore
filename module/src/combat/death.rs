@@ -118,7 +118,7 @@ fn alert_defenders(
     let at = crate::world::position(ctx, target);
     use crate::game_map;
     let area_id = alert_area(
-        crate::terrain::area_id_at(ctx, target.map_id, at.x, at.y),
+        crate::terrain::area_id_at_height(ctx, target.map_id, at.x, at.y, at.z),
         || {
             ctx.db
                 .game_map()
@@ -198,6 +198,10 @@ fn notify_killer(ctx: &ReducerContext, killer: u64, victim: u64) {
     crate::native::combat::party_kill(ctx, tap.guid, victim, group);
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "Keep attribution, reward distribution and death callbacks in kill order"
+)]
 fn kill_creature_with_attribution(
     ctx: &ReducerContext,
     target_guid: u64,

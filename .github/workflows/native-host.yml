@@ -182,4 +182,8 @@ jobs:
           # accept-recovery allows 3 s to exhaust descriptors, so it runs after the parallel load ends.
           python3 native-host/check.py --host "$RUNNER_TEMP/host/spacetimedb-standalone" \
             --module "$RUNNER_TEMP/module/lyracore_module.wasm" accept-recovery || status=1
+          # Keep the failing lines visible even when the host logs exceed the CI viewer limit.
+          if [ "$status" -ne 0 ]; then
+            grep -h '^LOCATION ' "$RUNNER_TEMP"/checks-*.log || true
+          fi
           exit "$status"

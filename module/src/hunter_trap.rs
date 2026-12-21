@@ -80,15 +80,12 @@ pub(crate) fn place(
     use crate::gameobject::game_gameobject_query;
     let spell_id = spell.spell_id;
     let entry = effect.p0 as u32;
-    let Some(caster) = ctx
+    let caster = ctx
         .db
         .game_world_entity()
         .guid()
         .find(caster_guid)
-        .filter(|_| is_trap(ctx, entry))
-    else {
-        return None;
-    };
+        .filter(|_| is_trap(ctx, entry))?;
     if let Some(slot) = slot {
         if let Some(earlier) = ctx
             .db
