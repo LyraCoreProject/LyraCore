@@ -29,7 +29,7 @@ and vmangos C++ at `d9173eca3ea08dd985c52dabbcc826898d1d0b77`. Do not edit it by
 - **Quest objectives.** Each active quest (latest patch through 10, even Method) counts once per requirement kind, or once for no listed objective. SMSG_QUESTUPDATE_COMPLETE shows area or event credit. SMSG_QUESTGIVER_QUEST_COMPLETE shows other requirements met at turn-in (only items and costs for Method 0). Handled means a Module credit or completion path exists.
 - **Equipment inventory types.** Each item template at its latest patch through 10 with a nonzero inventory type counts once. A Golden Trace must show a changed equipped item or selected ammunition after opening. Handled means the Module has an equip or ammunition selection path for the type.
 - **GameObject types.** Each gameobject_template entry counts once at its latest patch through 10. A GAMEOBJECT_STATE values update, successful loot response or duel request must name the object by GUID. A quest offer must name the giver. A spell hit must be followed by despawn and destruction of that object in the same step. For a single actor, the first interaction can also prove use of a unique nearby required spell focus or a one-seat chair at the teleport destination with matching sit state. Handling requires a type-specific Module path for gameplay or visibility.
-- **Gossip option kinds.** Each unversioned option row in the patch-10 World Source counts once, with ID `(menu_id << 32) | id`. A build-5875 Golden Trace covers a kind when it displays a label, icon and coded flag that uniquely match a row on a reachable creature menu consistent with the recorded greeting. Handled kinds have an imported option and a selection path in the Module.
+- **Gossip option kinds.** Each unversioned option row in the patch-10 World Source counts once, with ID `(menu_id << 32) | id`. A build-5875 Golden Trace covers a kind when it displays a label, icon and coded flag that uniquely match a row on a reachable creature menu consistent with the recorded greeting. Handled kinds affect the prepared quest list or have a selection path in the Module.
 - **Creature AI event types.** Each creature_ai_events row in the patch-10 snapshot counts once. The Golden Trace must pair the scenario stimulus with an observable action tied to its source event row. Handling means the importer can translate the event type to a Module trigger.
 - **Database script command kinds.** Each command row in the eleven vmangos script tables in the patch-10 snapshot counts once, identified by table, script ID and SQLite row ID. Golden Trace coverage requires a recorded effect tied to a command at its known scenario trigger. Handling means the importer and Module can execute some form of the command in at least one table.
 - **Condition types.** Each nonzero ID in the unversioned conditions table counts once by its source type. Reviewed Golden Trace outcomes count for their source condition and any operands whose results follow from that outcome. Visibility alone does not count. Handled means the shared Module evaluator or patch-10 importer implements the type.
@@ -52,13 +52,13 @@ and vmangos C++ at `d9173eca3ea08dd985c52dabbcc826898d1d0b77`. Do not edit it by
 | Implicit targets | 20 / 27 | 97.8% (1351 / 1381) | 0 | 0 | yes |
 | Quest objectives | 6 / 11 | 95.6% (4542 / 4749) | 0 | 0 | yes |
 | Equipment inventory types | 25 / 27 | 99.5% (10722 / 10775) | 1 | 0 | yes |
-| GameObject types | 12 / 28 | 96.6% (9057 / 9368) | 12 | 0 | yes |
-| Gossip option kinds | 6 / 17 | 95.7% (2542 / 2654) | 6 | 0 | yes |
+| GameObject types | 12 / 28 | 96.6% (9057 / 9368) | 4 | 0 | yes |
+| Gossip option kinds | 6 / 17 | 95.7% (2542 / 2654) | 0 | 0 | yes |
 | Creature AI event types | 13 / 34 | 95.1% (5880 / 6179) | 7 | 0 | yes |
 | Database script command kinds | 42 / 87 | 95.0% (14861 / 15638) | 0 | 0 | yes |
 | Condition types | 35 / 58 | 95.0% (1788 / 1882) | 0 | 0 | yes |
 | Creature movement | 3 / 4 | 99.9% (45372 / 45382) | 0 | 0 | yes |
-| World event mechanisms | 14 / 19 | 84.5% (164 / 194) | 2 | 0 | no |
+| World event mechanisms | 14 / 19 | 84.5% (164 / 194) | 0 | 0 | no |
 | Loot sources | 4 / 8 | 96.8% (248056 / 256242) | 0 | 0 | yes |
 | Loot generation rules | 6 / 7 | 99.4% (329434 / 331279) | 0 | 0 | yes |
 | Item use charge policies | 2 / 3 | 99.3% (3587 / 3609) | 0 | 0 | yes |
@@ -324,21 +324,21 @@ Ranked by weight. Examples show template IDs.
 
 | Rank | Kind | Name | Weight | Handled | Examples |
 | ---: | ---: | --- | ---: | --- | --- |
-| 1 | 9 | TEXT | 107 | no | 37, 1726, 2082 |
+| 1 | 9 | TEXT | 107 | yes | 37, 1726, 2082 |
 | 2 | 19 | MAILBOX | 60 | yes | 32349, 140907, 140908 |
 | 3 | 21 | GUARDPOST | 45 | no | 148829, 150139, 153191 |
 | 4 | 11 | TRANSPORT | 35 | yes | 4170, 4171, 11898 |
 | 5 | 23 | MEETINGSTONE | 22 | yes | 178824, 178825, 178826 |
-| 6 | 22 | SPELLCASTER | 12 | no | 176296, 176497, 176498 |
+| 6 | 22 | SPELLCASTER | 12 | yes | 176296, 176497, 176498 |
 | 7 | 15 | MO_TRANSPORT | 9 | yes | 20808, 164871, 175080 |
-| 8 | 29 | CAPTURE_POINT | 7 | no | 181899, 181910, 181912 |
-| 9 | 20 | AUCTIONHOUSE | 3 | no | 153113, 175904, 176924 |
+| 8 | 29 | CAPTURE_POINT | 7 | yes | 181899, 181910, 181912 |
+| 9 | 20 | AUCTIONHOUSE | 3 | yes | 153113, 175904, 176924 |
 | 10 | 30 | AURA_GENERATOR | 3 | no | 181739, 181881, 182099 |
 | 11 | 24 | FLAGSTAND | 2 | yes | 179830, 179831 |
 | 12 | 26 | FLAGDROP | 2 | yes | 179785, 179786 |
 | 13 | 13 | CAMERA | 1 | yes | 19548 |
 | 14 | 14 | MAP_OBJECT | 1 | no | 20668 |
-| 15 | 17 | FISHINGNODE | 1 | no | 35591 |
+| 15 | 17 | FISHINGNODE | 1 | yes | 35591 |
 | 16 | 27 | MINI_GAME | 1 | no | 180908 |
 
 ### GameObject types: covered kinds
@@ -346,15 +346,15 @@ Ranked by weight. Examples show template IDs.
 | Kind | Name | Weight | Handled | First evidence |
 | ---: | --- | ---: | --- | --- |
 | 8 | SPELL_FOCUS | 2313 | yes | `gameobject_spell_focus` template 19549 |
-| 7 | CHAIR | 2297 | no | `gameobject_chair` template 2413 |
-| 5 | GENERIC | 1929 | no | `gameobject_cleanup` template 180449 |
+| 7 | CHAIR | 2297 | yes | `gameobject_chair` template 2413 |
+| 5 | GENERIC | 1929 | yes | `gameobject_cleanup` template 180449 |
 | 3 | CHEST | 719 | yes | `gameobject_chest` template 128403 |
 | 6 | TRAP | 511 | yes | `gameobject_cleanup` template 180450 |
 | 0 | DOOR | 328 | yes | `gameobject_interaction` template 175611 |
 | 1 | BUTTON | 312 | yes | `gameobject_world` template 17156 |
 | 10 | GOOBER | 308 | yes | `gameobject_goober` template 3524 |
 | 2 | QUESTGIVER | 303 | yes | `gameobject_questgiver` template 47 |
-| 25 | FISHINGHOLE | 24 | no | `loot_muddy_churning_waters` template 180369 |
+| 25 | FISHINGHOLE | 24 | yes | `loot_muddy_churning_waters` template 180369 |
 | 18 | SUMMONING_RITUAL | 12 | yes | `summon_ritual_accept` template 36727 |
 | 16 | DUEL_ARBITER | 1 | yes | `block_both_strikes` template 21680 |
 
@@ -364,17 +364,17 @@ Ranked by weight. Examples show gossip option IDs.
 
 | Rank | Kind | Name | Weight | Handled | Examples |
 | ---: | ---: | --- | ---: | --- | --- |
-| 1 | 2 | Quest giver | 79 | no | 0, 2241972928512, 2924872728576 |
+| 1 | 2 | Quest giver | 79 | yes | 0, 2241972928512, 2924872728576 |
 | 2 | 11 | Tabard designer | 7 | yes | 9, 3036541878273, 3040836845569 |
 | 3 | 10 | Petitioner | 6 | yes | 8, 3040836845568, 6983616823297 |
 | 4 | 9 | Banker | 4 | yes | 7, 3002182139904, 6970731921408 |
-| 5 | 15 | Armorer | 4 | no | 13, 2924872728589, 18395344928781 |
-| 6 | 12 | Battlemaster | 3 | no | 10, 27788438405120, 30124900614144 |
-| 7 | 14 | Stable master | 3 | no | 12, 26147760898049, 29167122907136 |
+| 5 | 15 | Armorer | 4 | yes | 13, 2924872728589, 18395344928781 |
+| 6 | 12 | Battlemaster | 3 | yes | 10, 27788438405120, 30124900614144 |
+| 7 | 14 | Stable master | 3 | yes | 12, 26147760898049, 29167122907136 |
 | 8 | 6 | Spirit healer | 2 | yes | 4, 356482285568 |
 | 9 | 17 | Pet skill reset | 2 | yes | 15, 20542828576770 |
-| 10 | 7 | Spirit guide | 1 | no | 5 |
-| 11 | 13 | Auctioneer | 1 | no | 11 |
+| 10 | 7 | Spirit guide | 1 | yes | 5 |
+| 11 | 13 | Auctioneer | 1 | yes | 11 |
 
 ### Gossip option kinds: covered kinds
 
@@ -624,7 +624,7 @@ Ranked by weight. Examples show event IDs.
 
 | Rank | Kind | Name | Weight | Handled | Examples |
 | ---: | ---: | --- | ---: | --- | --- |
-| 1 | 3 | Other hardcoded schedule | 16 | no | 6, 13, 39 |
+| 1 | 3 | Other hardcoded schedule | 16 | yes | 6, 13, 39 |
 | 2 | 8 | Pool activated by event | 6 | yes | 2, 7, 11 |
 | 3 | 20 | Fishing loot condition | 4 | yes | 45, 46, 47 |
 | 4 | 19 | Creature loot condition | 3 | yes | 2, 8, 12 |
@@ -645,7 +645,7 @@ Ranked by weight. Examples show event IDs.
 | 5 | Creature appears outside event | 5 | yes | `game_event_status_27_stop` event 27 |
 | 2 | Darkmoon Faire schedule | 4 | yes | `game_event_darkmoon_elwynn` event 4 |
 | 10 | Creature template override | 3 | yes | `game_event_guard_34_start` event 34 |
-| 22 | Script command condition | 2 | no | `game_event_gandling_2_start` event 2 |
+| 22 | Script command condition | 2 | yes | `game_event_gandling_2_start` event 2 |
 | 7 | GameObject appears outside event | 1 | yes | `game_event_switch_27_stop` event 27 |
 | 18 | Vendor condition | 1 | yes | `game_event_8_start` event 8 |
 
