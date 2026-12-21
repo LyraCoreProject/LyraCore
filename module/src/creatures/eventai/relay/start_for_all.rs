@@ -219,10 +219,7 @@ fn group_sources(ctx: &ReducerContext, actor: u64, scope: (u32, u64)) -> Result<
     use crate::creatures::patrol;
 
     let units = ctx.db.game_world_entity();
-    let unit = units
-        .guid()
-        .find(actor)
-        .ok_or("group script needs a unit")?;
+    let unit = super::script_unit(ctx, actor).ok_or("group script needs a unit")?;
     let mut sources = vec![actor];
     if unit.is_player() {
         if let Some(slot) = crate::group::group_of(ctx, actor) {
