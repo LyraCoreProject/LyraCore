@@ -1167,6 +1167,7 @@ impl Compiling<'_> {
             18 if b == 0 && no_extra => Ok(format!("despawn-source:{a}")),
             18 if no_extra => Ok(format!("despawn-source:{a}:{b}")),
             19 => source.equipment(c),
+            20 if b > 1 => Err(self.refused("datalong2-must-be-boolean")),
             20 if a == 2 => Ok(c.movement_waypoints()),
             20 if a == 15 => {
                 self.unit_target()?;
@@ -1241,6 +1242,7 @@ impl Compiling<'_> {
             48 if c.longs == [100, 1, 0, 0] && self.actor == self.target => {
                 Ok("creature-control:lethal-self-damage".into())
             }
+            48 => Err(self.refused("requires-lethal-self-damage")),
             49 if a <= 1 => Ok(format!("creature-control:zone-combat:{a}")),
             50 => Ok(format!("creature-control:help:{}", c.help_radius()?)),
             51 if a <= 2 => Ok(format!("creature-control:sheath:{a}")),
@@ -3174,6 +3176,38 @@ mod tests {
     }
 
     #[test]
+    fn direct_actor_changes_still_resolve_the_selected_unit() {
+        let mut src = source();
+        src.spell_lists.insert(59160);
+        src.spells.insert(28313);
+        let equipment = aimed(19, [1, 0, 0, 0], (4, [0; 2]), 0);
+        let mut spells = aimed(55, [59160, 0, 0, 0], (1, [0; 2]), 0);
+        spells.ints[0] = 100;
+        let aura = aimed(74, [28313, 8, 0, 0], (0, [0; 2]), SWAP_INITIAL);
+        src.scripts.insert(10, vec![equipment, spells, aura]);
+        let entries = HashSet::from([100]);
+        let (_, plan) = src
+            .compile_event(
+                &event([10, 0, 0]),
+                &entries,
+                &Scripts::compile(&src, &entries),
+            )
+            .unwrap();
+        assert_eq!(
+            plan.instructions[0],
+            "pair:0:unit:random-threat/set-equipment:1:0:0:0"
+        );
+        assert_eq!(
+            plan.instructions[1],
+            format!("pair:0:source-victim/spell-list:{}", joined(&[59160; 100]))
+        );
+        assert_eq!(
+            plan.instructions[2],
+            "pair:1:provided/add-aura:28313:1:provided"
+        );
+    }
+
+    #[test]
     fn both_compilers_keep_signed_equipment_slots_and_check_items() {
         let mut source = source();
         source.items.extend([2705, 6088]);
@@ -3825,6 +3859,33 @@ mod tests {
     }
 
     #[test]
+    fn both_compilers_reject_invalid_movement_booleans_and_nonlethal_damage() {
+        let source = source();
+        for (command, reason) in [
+            (
+                step(20, [2, 2, 0, 0]),
+                "command:20:datalong2-must-be-boolean",
+            ),
+            (
+                step(20, [15, 2, 0, 0]),
+                "command:20:datalong2-must-be-boolean",
+            ),
+            (
+                aimed(48, [50, 1, 0, 0], (0, [0; 2]), TARGET_SELF),
+                "command:48:requires-lethal-self-damage",
+            ),
+        ] {
+            assert_eq!(
+                source
+                    .compile_command(&command, &mut Default::default(), &HashSet::new())
+                    .unwrap_err(),
+                reason
+            );
+            assert_eq!(compiled(&source, &[command]).unwrap_err(), reason);
+        }
+    }
+
+    #[test]
     fn both_compilers_keep_victim_chase_and_targeted_home_distinct_from_evade() {
         let source = source();
         for (motion, victim, expected) in [
@@ -3971,8 +4032,9 @@ mod tests {
         );
         c.flags = 0;
         c.longs[1] = 1;
-        assert!(direct(&c).is_err());
-        assert!(compiled(&source, &[c]).is_err());
+        let finding = "command:6:unsupported-teleport-options:1";
+        assert_eq!(direct(&c).unwrap_err(), finding);
+        assert_eq!(compiled(&source, &[c]).unwrap_err(), finding);
     }
 
     #[test]
