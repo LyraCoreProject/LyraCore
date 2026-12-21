@@ -90,41 +90,71 @@ fn collision_templates(
         .collect::<anyhow::Result<_>>()
 }
 
-fn model_row(t: &CollisionTemplate, model_name: &str, mesh: Result<Vec<Tri>>) -> Option<Row> {
-    let tris = match mesh {
-        Ok(tris) if tris.is_empty() => {
-            eprintln!(
-                "go-models: WARN entry {} model {model_name} produced zero bounding tris, skipping",
-                t.entry
+#[derive(Default)]
+struct ModelRows {
+    rows: Vec<Row>,
+    empty: usize,
+    oversized: usize,
+    unreadable: usize,
+}
+
+impl ModelRows {
+    fn add(&mut self, t: &CollisionTemplate, model_name: &str, mesh: Result<Vec<Tri>>) {
+        let tris = match mesh {
+            Ok(tris) if tris.is_empty() => {
+                self.empty += 1;
+                eprintln!(
+                    "go-models: WARN entry {} model {model_name} produced zero bounding tris, skipping",
+                    t.entry
+                );
+                return;
+            }
+            Ok(tris) => tris,
+            Err(error) => {
+                self.unreadable += 1;
+                eprintln!(
+                    "go-models: WARN entry {} display {} model {model_name} unreadable or malformed, skipping: {error:#}",
+                    t.entry, t.display_id
+                );
+                return;
+            }
+        };
+        let blob = match encode_capped(t.entry, model_name, &tris) {
+            Ok(blob) => blob,
+            Err(error) => {
+                self.oversized += 1;
+                eprintln!("go-models: WARN display {} skipped: {error}", t.display_id);
+                return;
+            }
+        };
+        let radius = bounding_radius(&tris);
+        eprintln!(
+            "go-models: entry {} model {model_name}, {} tri(s), radius {radius:.2}",
+            t.entry,
+            tris.len()
+        );
+        self.rows.push(
+            Row::new()
+                .with("entry", t.entry)
+                .with("scale", t.size)
+                .with("radius", radius)
+                .with("blob", blob),
+        );
+    }
+
+    fn finish(self) -> Result<Vec<Row>> {
+        // Empty meshes and models over the row limit cannot supply a collider.
+        // Count only usable rows and failed reads before replacing the whole table.
+        const MAX_UNREADABLE_PERCENT: usize = 3;
+        let eligible = self.rows.len() + self.unreadable;
+        if self.unreadable * 100 > eligible * MAX_UNREADABLE_PERCENT {
+            bail!(
+                "go-models: {} of {eligible} eligible models are unreadable or malformed (more than {MAX_UNREADABLE_PERCENT}%). The client archives are probably damaged. Use an intact client copy.",
+                self.unreadable
             );
-            return None;
         }
-        Ok(tris) => tris,
-        Err(error) => {
-            eprintln!("go-models: WARN entry {} display {} model {model_name} unreadable, skipping: {error:#}", t.entry, t.display_id);
-            return None;
-        }
-    };
-    let blob = match encode_capped(t.entry, model_name, &tris) {
-        Ok(blob) => blob,
-        Err(error) => {
-            eprintln!("go-models: WARN display {} skipped: {error}", t.display_id);
-            return None;
-        }
-    };
-    let radius = bounding_radius(&tris);
-    eprintln!(
-        "go-models: entry {} model {model_name}, {} tri(s), radius {radius:.2}",
-        t.entry,
-        tris.len()
-    );
-    Some(
-        Row::new()
-            .with("entry", t.entry)
-            .with("scale", t.size)
-            .with("radius", radius)
-            .with("blob", blob),
-    )
+        Ok(self.rows)
+    }
 }
 
 /// The `game_go_model` row of each door, button, chest and goober template whose model resolves.
@@ -142,8 +172,8 @@ pub(crate) fn model_rows(
     let display_info: GameObjectDisplayInfo = crate::dbc::read_table(&mut dbc_chain)?;
     let mut geo_chain = crate::collision::open_geometry_chain(data_dir)?;
 
-    let mut rows: Vec<Row> = Vec::new();
-    let (mut skipped_missing_display, mut skipped_wmo, mut skipped_mesh) = (0u32, 0u32, 0u32);
+    let mut models = ModelRows::default();
+    let (mut skipped_missing_display, mut skipped_wmo) = (0u32, 0u32);
     for t in &templates {
         let Some(display) = display_info.get(GameObjectDisplayInfoKey::new(t.display_id)) else {
             eprintln!(
@@ -164,21 +194,19 @@ pub(crate) fn model_rows(
             continue;
         }
         let mesh = crate::nav::m2_tris(&mut geo_chain, model_name);
-        if let Some(row) = model_row(t, model_name, mesh) {
-            rows.push(row);
-        } else {
-            skipped_mesh += 1;
-        }
+        models.add(t, model_name, mesh);
     }
 
     eprintln!(
         "go-models: {}/{} DOOR/BUTTON/CHEST/GOOBER template(s) resolved ({skipped_missing_display} missing \
-         display, {skipped_wmo} WMO skipped, {skipped_mesh} empty, unreadable or oversized mesh)",
-        rows.len(),
-        templates.len()
+         display, {skipped_wmo} WMO skipped, {} oversized, {} empty, {} unreadable or malformed)",
+        models.rows.len(),
+        templates.len(),
+        models.oversized,
+        models.empty,
+        models.unreadable,
     );
-
-    Ok(rows)
+    models.finish()
 }
 
 pub(crate) fn run(
@@ -344,9 +372,39 @@ pub(crate) mod tests {
         };
         let large = vec![cube(1.0, 0.0)[0]; 622];
         assert_eq!(HEADER_BYTES + large.len() * TRI_BYTES, 27_995);
-        assert!(model_row(&template, "large.m2", Ok(large)).is_none());
-        assert!(model_row(&template, "bad.m2", Err(anyhow::anyhow!("bad mesh"))).is_none());
-        assert!(model_row(&template, "door.m2", Ok(cube(1.0, 0.0))).is_some());
+        let mut models = ModelRows::default();
+        models.add(&template, "large.m2", Ok(large));
+        models.add(&template, "empty.m2", Ok(vec![]));
+        models.add(&template, "bad.m2", Err(anyhow::anyhow!("bad mesh")));
+        models.add(&template, "door.m2", Ok(cube(1.0, 0.0)));
+        assert_eq!(models.oversized, 1);
+        assert_eq!(models.empty, 1);
+        assert_eq!(models.unreadable, 1);
+        assert_eq!(models.rows.len(), 1);
+    }
+
+    #[test]
+    fn collision_import_accepts_three_percent_unreadable_models() {
+        let models = ModelRows {
+            rows: vec![Row::new(); 97],
+            unreadable: 3,
+            oversized: 2,
+            empty: 463,
+        };
+        assert_eq!(models.finish().unwrap().len(), 97);
+    }
+
+    #[test]
+    fn collision_import_rejects_more_than_three_percent_even_with_many_empty_meshes() {
+        let models = ModelRows {
+            rows: vec![Row::new(); 96],
+            unreadable: 3,
+            oversized: 2,
+            empty: 463,
+        };
+        let error = models.finish().unwrap_err().to_string();
+        assert!(error.contains("3 of 99 eligible models"), "{error}");
+        assert!(error.contains("probably damaged"), "{error}");
     }
 
     #[test]

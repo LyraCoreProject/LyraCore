@@ -2698,7 +2698,12 @@ pub(crate) fn selected_world_plan(
 
     Ok(crate::world_import::DumpPlan {
         loads,
-        stamps: vec![(lyracore_package_delta::SPELL_FAMILY, cov.spells as u64)],
+        // A scoped supplement must preserve the last full catalogue's import stamp.
+        stamps: if only.is_empty() {
+            vec![(lyracore_package_delta::SPELL_FAMILY, cov.spells as u64)]
+        } else {
+            Vec::new()
+        },
         world_source_manifest: manifest,
         ..Default::default()
     })
@@ -3111,9 +3116,24 @@ pub(crate) mod tests {
                 &[],
             ),
         ];
+        let supplement = selected_world_plan(
+            &source,
+            path.to_str().unwrap(),
+            &[7598],
+            &[(913, vec![7598])],
+        );
         std::fs::remove_dir_all(path).unwrap();
-        for plan in plans {
-            let db = load_effects(&plan.unwrap().loads);
+        let [full, scoped] = plans.map(Result::unwrap);
+        let supplement = supplement.unwrap();
+        assert!(supplement.stamps.is_empty());
+        assert!(supplement
+            .loads
+            .iter()
+            .any(|load| load.table == "game_trainer_spell" && load.rows.len() == 1));
+        assert_eq!(full.stamps, [(lyracore_package_delta::SPELL_FAMILY, 4)]);
+        assert!(scoped.stamps.is_empty());
+        for plan in [full, scoped] {
+            let db = load_effects(&plan.loads);
             let supported: bool = db
                 .query_row(
                     "SELECT equip_supported FROM game_spell_effect WHERE spell_id = 7598",
