@@ -145,7 +145,7 @@ def cooldown(p):
     return detail
 
 
-def damage_spell(p, target, spell):
+def cast_on_target(p, target, spell):
     for _ in range(3):
         p.send(0x12e, cast(spell, target))
         while True:
@@ -164,7 +164,7 @@ def damage_spell(p, target, spell):
 
 
 def channel(p, target):
-    damage_spell(p, target, DRAIN)
+    cast_on_target(p, target, DRAIN)
     if not p.packets(0x13a):
         p.wait(0x13a)
     p.collect()
@@ -178,7 +178,7 @@ def channel(p, target):
 
 
 def periodic(p, target):
-    damage_spell(p, target, CORRUPTION)
+    cast_on_target(p, target, CORRUPTION)
     time.sleep(16)
     p.collect()
     ticks = [u32(data, 12) for dest, src, data in map(guid_pair, p.packets(0x24e))
@@ -332,13 +332,20 @@ def run(walk):
         x, y, z = p.point
         q.move((x - 12, y, z))
         p.move((x - 1, y, z))
+        q.collect()
+        check(q.guid in p.fields and p.guid in q.fields, 'duelists cannot see one another')
         return 'two level 16 duelists in Goldshire'
 
     def duel():
         q = saved['mage']
-        p.send(0x12e, cast(7266, q.guid))
-        flag = q.wait(0x167)
-        check(flag[8:] == pack('<Q', p.guid), 'wrong challenger')
+        while p.me.get(46, 0) & 0x80000:
+            p.receive()
+        cast_on_target(p, q.guid, 7266)
+        p.collect()
+        q.collect()
+        requests = [b for b in q.packets(0x167) if b[8:] == pack('<Q', p.guid)]
+        check(len(requests) == 1, f'duel requests={len(requests)}, results={results(p, 7266)}')
+        flag = requests[0]
         saved['flag'] = flag[:8]
         q.request(0x16c, flag[:8], 0x2b7)
         while not p.me.get(196):
@@ -468,7 +475,7 @@ def run(walk):
          needs=['spend', 'gimrizz'])
     step('relearn', 'buy same rank again', lambda: learn(p), needs=['reset'])
     step('partner', 'arrange Mage opponent', partner, needs=['level'], assisted=True, timeout=45)
-    step('duel', 'Mage accepts challenge', duel, needs=['partner'])
+    step('duel', 'Mage accepts challenge', duel, needs=['partner'], timeout=45)
     step('interrupt', 'movement interrupts rank 2', lambda: interrupt(p, saved['mage'].guid),
          needs=['duel', 'rank'])
     step('channel', 'five seconds and five Drain Life ticks', lambda: channel(p, saved['mage'].guid),
