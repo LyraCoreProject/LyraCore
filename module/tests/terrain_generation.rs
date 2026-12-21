@@ -1,6 +1,6 @@
 mod support;
 
-use lyracore_shared::terrain::{cell_index, cell_key};
+use lyracore_shared::terrain::cell_index;
 use serde_json::json;
 use support::{actor, Standalone};
 
@@ -425,34 +425,7 @@ fn activate_vmap(shard: &Standalone, id: u64, shift: f32) {
         ],
         class: TriClass::M2,
     }]);
-    let key = cell_key(MAP_ID, cell_x, cell_y);
-    let mut digest = blake3::Hasher::new();
-    digest.update(b"lyracore-vmap-manifest-v1");
-    digest.update(&key.to_le_bytes());
-    digest.update(&0u32.to_le_bytes());
-    digest.update(&(blob.len() as u32).to_le_bytes());
-    digest.update(&blob);
-    let vmap = id.to_string();
-    shard.assert_call(
-        "stage_vmap_generation",
-        &[
-            &vmap,
-            &MAP_ID.to_string(),
-            "1",
-            &blob.len().to_string(),
-            &json!(digest.finalize().to_hex().to_string()).to_string(),
-            "\"coverage-test\"",
-            &json!(format!("wall-{shift}")).to_string(),
-        ],
-    );
-    let hex: String = blob.iter().map(|byte| format!("{byte:02x}")).collect();
-    let packed = format!("0,{MAP_ID},{cell_x},{cell_y},{hex}");
-    shard.assert_call(
-        "append_vmap_generation_chunks",
-        &[&vmap, &json!(packed).to_string()],
-    );
-    shard.assert_call("verify_vmap_generation", &[&vmap]);
-    shard.assert_call("activate_vmap_generation", &[&vmap]);
+    support::import_vmap_cell(shard, id, MAP_ID, (cell_x, cell_y), &blob);
 }
 
 fn prepare_coverage(shard: &Standalone, id: u64) -> (bool, bool) {

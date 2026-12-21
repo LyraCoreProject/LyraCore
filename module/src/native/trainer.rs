@@ -58,11 +58,12 @@ pub(super) fn list(
     let price_modifier = crate::trainer::trainer_price_modifier(ctx, guid, &trainer);
     let spells: Vec<_> = offers
         .into_iter()
-        .map(|row| (crate::trainer::resolve_learn_target(ctx, row.spell_id), row))
-        .filter(|&(taught, _)| crate::trainer::open_to_learner(ctx, &character, taught))
-        .map(|(taught, row)| {
-            let assessment = trainee.assess(ctx, &row, taught);
-            codec::TrainerSpellView {
+        .filter_map(|row| {
+            let assessment = trainee.assess(ctx, &character, &row).ok()?;
+            if assessment.teaches_pet() {
+                return None;
+            }
+            Some(codec::TrainerSpellView {
                 spell_id: row.spell_id,
                 cost: crate::reputation::discounted(row.cost, price_modifier),
                 required_level: assessment.required_level,
@@ -74,7 +75,7 @@ pub(super) fn list(
                 previous_spell: assessment.previous_spell,
                 required_spell: assessment.required_spell,
                 gates: assessment.gates,
-            }
+            })
         })
         .collect();
     let greetings = ctx.db.game_trainer_greeting();
