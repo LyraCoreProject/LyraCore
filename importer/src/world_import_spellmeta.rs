@@ -21,6 +21,7 @@ fn talent_links(ranks: &[u32], known: impl Fn(u32) -> bool) -> Vec<(u32, u32)> {
 
 pub(super) fn plan_with_client(source: &impl TableRows, client: Option<&str>) -> Result<DumpPlan> {
     let catalogue = spell::source_catalogue(source)?;
+    let skipped = source.skipped_ids("spell_template");
     let known = |id: u32| id == 0 || catalogue.ids.contains(&u64::from(id));
     let mut chains = Vec::new();
     let mut explicit = BTreeSet::new();
@@ -30,8 +31,12 @@ pub(super) fn plan_with_client(source: &impl TableRows, client: Option<&str>) ->
         let first: u32 = row.number("first_spell")?;
         let rank: u8 = row.number("rank")?;
         let required: u32 = row.number("req_spell")?;
+        let spells = [id, previous, first, required];
+        if spells.iter().any(|spell| skipped.contains(spell)) {
+            continue;
+        }
         anyhow::ensure!(
-            id != 0 && [id, previous, first, required].into_iter().all(known),
+            id != 0 && spells.into_iter().all(known),
             "spell_chain {id}: missing spell"
         );
         explicit.insert(id);
@@ -45,6 +50,9 @@ pub(super) fn plan_with_client(source: &impl TableRows, client: Option<&str>) ->
     {
         let id: u32 = row.number("spell_id")?;
         let next: u32 = row.number("superseded_by_spell")?;
+        if skipped.contains(&id) || skipped.contains(&next) {
+            continue;
+        }
         abilities.insert(id);
         if next != 0 {
             // GetSpellBookSuccessorSpellId reads even an obsolete forward id.
@@ -79,6 +87,9 @@ pub(super) fn plan_with_client(source: &impl TableRows, client: Option<&str>) ->
         let parent: u32 = row.number("entry")?;
         let learn: u32 = row.number("SpellID")?;
         let active: u8 = row.number("Active")?;
+        if skipped.contains(&parent) || skipped.contains(&learn) {
+            continue;
+        }
         anyhow::ensure!(
             known(parent) && known(learn) && parent != 0 && learn != 0,
             "spell_learn_spell {parent}: missing spell {learn}"
@@ -118,6 +129,9 @@ pub(super) fn plan_with_client(source: &impl TableRows, client: Option<&str>) ->
     let mut enchant_rates = Vec::new();
     for row in source.rows("spell_proc_item_enchant")?.iter() {
         let id: u32 = row.number("entry")?;
+        if skipped.contains(&id) {
+            continue;
+        }
         let ppm: f32 = row.number("ppmRate")?;
         anyhow::ensure!(
             id != 0 && known(id),
@@ -129,6 +143,9 @@ pub(super) fn plan_with_client(source: &impl TableRows, client: Option<&str>) ->
     let mut enchant_charges = Vec::new();
     for row in source.rows("spell_enchant_charges")?.iter() {
         let id: u32 = row.number("entry")?;
+        if skipped.contains(&id) {
+            continue;
+        }
         let charges: u32 = row.number("charges")?;
         anyhow::ensure!(
             id != 0 && known(id),
@@ -195,10 +212,14 @@ fn book_successors(links: &[(u32, u32)]) -> Result<Vec<Row>> {
 // predicates instead of silently widening where a spell may be used.
 fn spell_areas(source: &impl TableRows, known: impl Fn(u32) -> bool) -> Result<Vec<Row>> {
     let mut areas = Vec::new();
+    let skipped = source.skipped_ids("spell_template");
     for row in source.rows("spell_area")?.iter() {
         let spell: u32 = row.number("spell")?;
         let area: u32 = row.number("area")?;
         let aura: i32 = row.number("aura_spell")?;
+        if skipped.contains(&spell) || skipped.contains(&aura.unsigned_abs()) {
+            continue;
+        }
         let autocast: u8 = row.number("autocast")?;
         anyhow::ensure!(
             spell != 0 && known(spell) && known(aura.unsigned_abs()) && area != 0 && autocast <= 1,
@@ -255,8 +276,12 @@ fn spell_target_positions(
 ) -> Result<Vec<Row>> {
     let mut rows = Vec::new();
     let mut spells = HashSet::new();
+    let skipped = source.skipped_ids("spell_template");
     for row in source.rows("spell_target_position")?.iter() {
         let id: u32 = row.number("id")?;
+        if skipped.contains(&id) {
+            continue;
+        }
         let map: u32 = row.number("target_map")?;
         let (x, y, z): (f32, f32, f32) = (
             row.number("target_position_x")?,
@@ -292,8 +317,12 @@ fn spell_target_positions(
 /// vmangos `SpellMgr::LoadSpellCones`: a cone's width, from -360 to 360 degrees.
 fn spell_cones(source: &impl TableRows, known: impl Fn(u32) -> bool) -> Result<Vec<Row>> {
     let mut cones = std::collections::BTreeMap::new();
+    let skipped = source.skipped_ids("spell_template");
     for row in source.rows("spell_cone")?.iter() {
         let id: u32 = row.number("entry")?;
+        if skipped.contains(&id) {
+            continue;
+        }
         let degrees: i16 = row.number("cone_degrees")?;
         anyhow::ensure!(id != 0 && known(id), "spell_cone {id}: missing spell");
         anyhow::ensure!(
@@ -334,8 +363,12 @@ const SHADOW_BOLT_WHIRL_TURNS: [(u32, i16); 8] = [
 
 fn procs(source: &impl TableRows, catalogue: &spell::SpellCatalogue) -> Result<Vec<Row>> {
     let mut rows = Vec::new();
+    let skipped = source.skipped_ids("spell_template");
     for row in source.rows("spell_proc_event")?.iter() {
         let id: u32 = row.number("entry")?;
+        if skipped.contains(&id) {
+            continue;
+        }
         anyhow::ensure!(
             id != 0
                 && id < lyracore_package_delta::ids::FIXTURE_SPELL_ID_FLOOR
@@ -559,7 +592,7 @@ pub(crate) mod tests {
     #[test]
     fn spell_areas_keep_mount_zones_and_alternative_aura_locations() {
         let source = fixture();
-        crate::vmangos_profile::SourceProfile::load()
+        crate::vmangos_profile::SourceProfile::load(true)
             .unwrap()
             .check_table(source.fixture_connection(), "spell_area")
             .unwrap();
@@ -577,7 +610,7 @@ pub(crate) mod tests {
     #[test]
     fn script_targets_keep_active_entries_and_inverse_masks() {
         let source = fixture();
-        crate::vmangos_profile::SourceProfile::load()
+        crate::vmangos_profile::SourceProfile::load(true)
             .unwrap()
             .check_table(source.fixture_connection(), "spell_script_target")
             .unwrap();

@@ -419,6 +419,12 @@ fn commands(
         );
         commands.entry(command.id).or_default().push(command);
     }
+    // Keep rejected relays in the dependency graph and the unsupported script manifest.
+    if table != "creature_ai_scripts" {
+        for id in source.skipped_ids(table) {
+            commands.entry(id).or_default();
+        }
+    }
     for steps in commands.values_mut() {
         // ScriptMgr.cpp:86 orders by id, delay and priority only. Preserve
         // source order within ties, regardless of command kind.

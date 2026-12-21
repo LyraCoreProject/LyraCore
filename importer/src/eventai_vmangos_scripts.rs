@@ -1515,11 +1515,10 @@ impl Compiling<'_> {
         let [entry, despawn_ms, unique_limit, unique_distance] = c.longs;
         let [flags, script_id, attack_target, despawn_type] = c.ints;
         self.imported_template(entry)?;
-        // These are the two NULL_AI templates in the delayed tables. Neither
-        // has EventAI rules to suppress in addition to the combat controls.
+        // These NULL_AI templates have no EventAI rules to suppress.
         let null_ai = flags & NULL_AI != 0;
         if flags & !(SET_RUN | ACTIVE | UNIQUE | UNIQUE_TEMP | NULL_AI) != 0
-            || null_ai && !matches!(entry, 10936 | 15552)
+            || null_ai && !matches!(entry, 5914 | 10936 | 15552)
         {
             return Err(self.refused("flags"));
         }
@@ -5285,6 +5284,21 @@ mod tests {
     }
 
     #[test]
+    fn snapshot_drift_nightmares_have_no_autonomous_combat() {
+        let mut summon = step(10, [5914, 300000, 0, 0]);
+        summon.ints = [16, 0, -1, 3];
+        let script = compile_script(
+            &source(),
+            &HashSet::from([5914]),
+            ScriptTable::Generic,
+            367882,
+            &[summon],
+        )
+        .unwrap();
+        assert!(script.steps[1].ends_with(":0:0:null-ai"));
+    }
+
+    #[test]
     fn redpath_and_weavil_keep_their_child_scripts_without_autonomous_combat() {
         for (table, entry, child, flags, swap) in [
             (ScriptTable::GameObject, 10936, 10936, 24, SWAP_INITIAL),
@@ -7460,6 +7474,29 @@ mod tests {
         assert_eq!(weights.iter().filter(|id| **id == "20").count(), 30);
         assert_eq!(weights.iter().filter(|id| **id == "21").count(), 50);
         assert_eq!(weights.iter().filter(|id| **id == "0").count(), 20);
+    }
+
+    #[test]
+    fn snapshot_drift_reports_the_event_that_calls_a_skipped_script() {
+        let mut source = source();
+        let mut start = step(39, [20, 0, 0, 0]);
+        start.ints[0] = 100;
+        source.scripts.insert(10, vec![start]);
+        source.events.push(event([10, 0, 0]));
+        source
+            .delayed
+            .insert("generic_scripts", BTreeMap::from([(20, Vec::new())]));
+        let (plan, report) = source.assemble(&HashSet::from([100]), &HashSet::from([100]));
+        assert!(plan.definition_rows.is_empty());
+        assert!(plan.relay_definition_rows.is_empty());
+        assert_eq!(
+            report["findings"][0]["code"],
+            "eventai.script:20:no-loadable-commands"
+        );
+        assert_eq!(
+            report["findings"][0]["source_ids"],
+            serde_json::json!(["event:1:creature:100"])
+        );
     }
 
     #[test]

@@ -1631,11 +1631,12 @@ fn waypoints(
     spawns: &[CreatureSpawnRow],
     loads: &mut Vec<TableLoad>,
 ) -> Result<()> {
-    let movement_scripts = dump
+    let mut movement_scripts = dump
         .columns("creature_movement_scripts", &["id"])?
         .iter()
         .map(|row| row.number::<u32>("id"))
         .collect::<Result<HashSet<_>>>()?;
+    movement_scripts.extend(dump.skipped_ids("creature_movement_scripts"));
     let own = waypoint_paths(dump, "creature_movement", "id", &movement_scripts)?;
     let template = waypoint_paths(
         dump,
@@ -1945,6 +1946,7 @@ fn casts(
         }
     }
     let lists = dump.rows("creature_spells")?;
+    let skipped = dump.skipped_ids("creature_spells");
     let mut slots = scripted_spell_lists(dump, &lists, &wanted, &ranges, findings)?;
     let mut target_param = slot_target_param(dump);
     let lists = lists
@@ -1958,7 +1960,7 @@ fn casts(
     {
         let entry: u64 = row.number("entry")?;
         let list: u32 = row.number("spell_list_id")?;
-        if !entries.contains(&entry) || list == 0 {
+        if !entries.contains(&entry) || list == 0 || skipped.contains(&list) {
             continue;
         }
         let spells = lists

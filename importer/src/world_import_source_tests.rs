@@ -112,6 +112,39 @@ fn source_args(profile: &str) -> (WorldSource, WorldImportArgs) {
 }
 
 #[test]
+#[ignore = "requires LYRACORE_VMANGOS_SQLITE and LYRACORE_TEST_DBC"]
+fn snapshot_drift_full_world_plan_reports_skipped_scripts() {
+    let (source, args) = source_args("full-world");
+    let plan = build_vmangos_plan(&source, &args).unwrap();
+    let manifests: serde_json::Value =
+        serde_json::from_str(&plan.world_source_manifest.unwrap()).unwrap();
+    let ai = manifests
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["family"] == "creature-ai")
+        .unwrap();
+    eprintln!("{}", source.findings_summary(&args.source_sha));
+    for table in ScriptTable::ALL {
+        let name = table.source_table();
+        for id in source.skipped_ids(name) {
+            assert!(
+                ai["scripts"][name]["unsupported"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|finding| finding["id"] == id
+                        && finding["reason"]
+                            .as_str()
+                            .unwrap()
+                            .ends_with(":no-loadable-commands")),
+                "{name} {id}"
+            );
+        }
+    }
+}
+
+#[test]
 #[ignore = "requires LYRACORE_VMANGOS_SQLITE"]
 fn pinned_globals_and_pets_plans_load_dodge_rates_and_owner_auras() {
     let path = std::env::var("LYRACORE_VMANGOS_SQLITE").unwrap();

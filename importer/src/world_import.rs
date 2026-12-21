@@ -1230,10 +1230,13 @@ fn cast_objective(id: u64, quest_entry: u64, index: u8, spell_id: u32) -> Row {
 }
 
 fn forbidden_items(dump: &(impl TableRows + ?Sized)) -> Result<std::collections::HashSet<u64>> {
-    dump.rows("forbidden_items")?
+    let mut forbidden = dump
+        .rows("forbidden_items")?
         .iter()
         .map(|row| row.number("entry"))
-        .collect()
+        .collect::<Result<std::collections::HashSet<u64>>>()?;
+    forbidden.extend(dump.skipped_ids("item_template").into_iter().map(u64::from));
+    Ok(forbidden)
 }
 
 #[cfg(test)]
@@ -1266,6 +1269,7 @@ fn build_items_and_loot_with_spells(
 ) -> Result<ItemRows> {
     use std::collections::HashSet;
 
+    let templates = parse_table(dump, "item_template")?;
     let drops_by_lootid = parse_creature_drops(dump)?;
     let forbidden = forbidden_items(dump)?;
 
@@ -1377,7 +1381,7 @@ fn build_items_and_loot_with_spells(
     let mut emitted: HashSet<u64> = HashSet::new();
     let mut resist_nonzero_count: u64 = 0;
     let mut startquest_nonzero_count: u64 = 0;
-    for row in parse_table(dump, "item_template")?.iter() {
+    for row in templates.iter() {
         let read = |column: &str| it::read(row, column);
         let entry: u64 = row.number(it::ENTRY)?;
         if u32::try_from(entry).is_ok_and(lyracore_package_delta::ids::is_operator_template_id) {
@@ -2521,6 +2525,7 @@ fn build_loot_family_rows(
     creature_skin_ids: &std::collections::HashMap<u64, u64>,
     object_loot_ids_used: &[u32],
 ) -> Result<LootFamilyRows> {
+    let items = dump.columns("item_template", &["entry", "disenchant_id"])?;
     let drops_by_pickpocketid = vmangos_loot::parse(dump, "pickpocketing_loot_template")?;
     let mut pickpocket_rows: Vec<Row> = Vec::new();
     let mut pickpocket_row_id: u64 = 1;
@@ -2584,10 +2589,7 @@ fn build_loot_family_rows(
     // Keep the patch-selected item -> loot ID link with the loot family. Many items
     // share each template, and opening a container uses a different ID namespace.
     let mut item_disenchant = Vec::new();
-    for row in dump
-        .columns("item_template", &["entry", "disenchant_id"])?
-        .iter()
-    {
+    for row in items.iter() {
         let disenchant_id = row.number::<u32>("disenchant_id")?;
         if disenchant_id != 0 {
             item_disenchant.push(
@@ -3934,7 +3936,9 @@ pub(crate) fn run(dump_path: &str, args: &WorldImportArgs) -> Result<()> {
         selected.family = Some((*family).into());
         plan.absorb(vmangos_family_plan(&dump, &selected)?)?;
     }
-    emit_plan(&dump, args, &plan)
+    emit_plan(&dump, args, &plan)?;
+    eprintln!("{}", dump.findings_summary(&args.source_sha));
+    Ok(())
 }
 
 /// The families an import of one family always writes with it, because their rows name its rows.

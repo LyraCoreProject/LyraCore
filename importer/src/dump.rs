@@ -267,6 +267,10 @@ pub(crate) mod ai {
 pub(crate) trait TableRows {
     fn rows(&self, table: &str) -> Result<Cow<'_, [crate::world_source::Row]>>;
     fn source_hash(&self) -> Result<String>;
+    /// Rejected script IDs or selected template keys after a read of this table.
+    fn skipped_ids(&self, _table: &str) -> std::collections::BTreeSet<u32> {
+        Default::default()
+    }
     fn source_profile_report(&self) -> Option<serde_json::Value> {
         None
     }

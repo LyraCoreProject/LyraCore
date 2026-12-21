@@ -268,6 +268,10 @@ impl<T: TableRows> TableRows for CachedSource<'_, T> {
         self.source.source_hash()
     }
 
+    fn skipped_ids(&self, table: &str) -> BTreeSet<u32> {
+        self.source.skipped_ids(table)
+    }
+
     fn source_profile_report(&self) -> Option<serde_json::Value> {
         self.source.source_profile_report()
     }
@@ -279,6 +283,10 @@ pub(crate) struct WorldSource {
 }
 
 impl WorldSource {
+    pub(crate) fn findings_summary(&self, commit: &str) -> String {
+        self.profile.summary(commit)
+    }
+
     pub(crate) fn raw_rows(&self, table: &str) -> Result<Vec<Row>> {
         read_rows(&self.connection, table, None, &self.profile)
     }
@@ -318,7 +326,9 @@ impl WorldSource {
         connection.pragma_update(None, "query_only", true)?;
         Ok(Self {
             connection,
-            profile: crate::vmangos_profile::SourceProfile::load()?,
+            profile: crate::vmangos_profile::SourceProfile::load(
+                std::env::var("LYRACORE_STRICT_SOURCE_PROFILE").as_deref() == Ok("1"),
+            )?,
         })
     }
 
@@ -343,6 +353,10 @@ impl TableRows for WorldSource {
 
     fn columns(&self, table: &str, columns: &[&str]) -> Result<Cow<'_, [Row]>> {
         self.selected_rows(table, Some(columns)).map(Cow::Owned)
+    }
+
+    fn skipped_ids(&self, table: &str) -> BTreeSet<u32> {
+        self.profile.skipped_ids(table)
     }
 
     fn source_profile_report(&self) -> Option<serde_json::Value> {
@@ -388,6 +402,7 @@ fn read_rows(
             .iter()
             .map(|name| (*name).to_owned())
             .collect::<BTreeSet<_>>();
+        profile.extend_projection(table, &mut columns);
         columns.extend(primary_key.iter().cloned());
         columns.extend(
             crate::source_selection::required_columns(table)
@@ -437,7 +452,10 @@ fn read_rows(
             .collect::<Result<Vec<_>>>()?;
         output.push(cells)?;
     }
-    let selected = crate::source_selection::select(table, &columns, &primary_key, output.finish())?;
+    let mut selected =
+        crate::source_selection::select(table, &columns, &primary_key, output.finish())?;
+    // A rejected revision must not expose an older template.
+    profile.filter(table, &mut selected)?;
     if !crate::source_selection::condition_is_static(table) || selected.is_empty() {
         return Ok(selected);
     }
@@ -792,7 +810,7 @@ mod tests {
         ).unwrap();
         let source = WorldSource {
             connection,
-            profile: crate::vmangos_profile::SourceProfile::load().unwrap(),
+            profile: crate::vmangos_profile::SourceProfile::load(true).unwrap(),
         };
         let rows = source.rows("taxi_path_transitions").unwrap();
         assert_eq!(rows.len(), 1);
@@ -806,13 +824,139 @@ mod tests {
         }
     }
 
+    fn profiled_fixture(sql: &str, strict: bool) -> WorldSource {
+        let connection = Connection::open_in_memory().unwrap();
+        connection.execute_batch(sql).unwrap();
+        WorldSource {
+            connection,
+            profile: crate::vmangos_profile::SourceProfile::load(strict).unwrap(),
+        }
+    }
+
+    #[test]
+    fn snapshot_drift_skips_whole_scripts_and_counts_once_across_projections() {
+        let source = profiled_fixture(
+            "CREATE TABLE generic_scripts (
+                id INTEGER, command INTEGER, dataint INTEGER DEFAULT 0,
+                dataint2 INTEGER DEFAULT 0, dataint3 INTEGER DEFAULT 0, dataint4 INTEGER DEFAULT 0,
+                datalong INTEGER DEFAULT 0, datalong2 INTEGER DEFAULT 0,
+                datalong3 INTEGER DEFAULT 0, datalong4 INTEGER DEFAULT 0,
+                condition_id INTEGER DEFAULT 0, data_flags INTEGER DEFAULT 0,
+                delay INTEGER DEFAULT 0, priority INTEGER DEFAULT 0, target_type INTEGER DEFAULT 0,
+                target_param1 INTEGER DEFAULT 0, target_param2 INTEGER DEFAULT 0,
+                x REAL DEFAULT 0, y REAL DEFAULT 0, z REAL DEFAULT 0, o REAL DEFAULT 0);
+             INSERT INTO generic_scripts(id,command,dataint) VALUES
+                (7,0,0),(7,10,32),(7,10,32),(8,0,32),(9,10,16);",
+            false,
+        );
+        let cached = CachedSource::new(&source);
+        assert_eq!(
+            source
+                .columns("generic_scripts", &["command"])
+                .unwrap()
+                .len(),
+            2
+        );
+        let ids = cached
+            .rows("generic_scripts")
+            .unwrap()
+            .iter()
+            .map(|r| r.number::<u32>("id").unwrap())
+            .collect::<Vec<_>>();
+        assert_eq!(ids, [8, 9]);
+        assert_eq!(cached.skipped_ids("generic_scripts"), BTreeSet::from([7]));
+        assert_eq!(
+            cached.source_profile_report().unwrap()["findings"],
+            serde_json::json!([{
+                "classification":"unapproved", "code":"source-profile.unapproved",
+                "table":"generic_scripts", "column":"dataint", "value":32,
+                "occurrences":2, "source_ids":[7]
+            }])
+        );
+        assert_eq!(
+            source.findings_summary("abc"),
+            "World Source findings for abc: unapproved values=1, affected tables=generic_scripts"
+        );
+    }
+
+    #[test]
+    fn snapshot_drift_skips_only_the_selected_template_without_reviving_old_revisions() {
+        let source = profiled_fixture(
+            "CREATE TABLE gameobject_template (
+                entry INTEGER, patch INTEGER, flags INTEGER, type INTEGER, size REAL,
+                icon TEXT, name TEXT, script_name TEXT, displayId INTEGER, faction INTEGER,
+                maxgold INTEGER, mingold INTEGER,
+                data0 INTEGER, data1 INTEGER, data2 INTEGER, data3 INTEGER, data4 INTEGER,
+                data5 INTEGER, data6 INTEGER, data7 INTEGER, data8 INTEGER, data9 INTEGER,
+                data10 INTEGER, data11 INTEGER, data12 INTEGER, data13 INTEGER, data14 INTEGER,
+                data15 INTEGER, data16 INTEGER, data17 INTEGER, data18 INTEGER, data19 INTEGER,
+                data20 INTEGER, data21 INTEGER, data22 INTEGER, data23 INTEGER,
+                PRIMARY KEY(entry,patch));
+             INSERT INTO gameobject_template(entry,patch,flags) VALUES
+                (1,0,0),(1,10,128),(2,0,1);",
+            false,
+        );
+        let rows = source.columns("gameobject_template", &["entry"]).unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].number::<u32>("entry").unwrap(), 2);
+        let report = source.source_profile_report().unwrap();
+        assert_eq!(report["findings"][0]["column"], "flags");
+        assert_eq!(report["findings"][0]["value"], 128);
+        assert_eq!(report["findings"][0]["occurrences"], 1);
+        assert_eq!(
+            source.skipped_ids("gameobject_template"),
+            BTreeSet::from([1])
+        );
+    }
+
+    #[test]
+    fn snapshot_drift_never_relaxes_schema_checks() {
+        let source = profiled_fixture(
+            "CREATE TABLE conditions (condition_entry INTEGER, flags INTEGER);",
+            false,
+        );
+        assert!(source
+            .rows("conditions")
+            .unwrap_err()
+            .to_string()
+            .contains("conditions.type: missing column"));
+        assert!(source
+            .rows("generic_scripts")
+            .unwrap_err()
+            .to_string()
+            .contains("missing source table generic_scripts"));
+        source
+            .connection
+            .execute("ALTER TABLE conditions ADD COLUMN type TEXT", [])
+            .unwrap();
+        assert!(source
+            .rows("conditions")
+            .unwrap_err()
+            .to_string()
+            .contains("conditions.type: expected integer, got TEXT"));
+    }
+
+    #[test]
+    fn snapshot_drift_strict_mode_refuses_the_first_violation() {
+        let source = profiled_fixture(
+            "CREATE TABLE conditions (condition_entry INTEGER, type INTEGER, value1 INTEGER,
+               value2 INTEGER, value3 INTEGER, value4 INTEGER, flags INTEGER);
+             INSERT INTO conditions VALUES (1,999,0,0,0,0,16);",
+            true,
+        );
+        let error = source.rows("conditions").unwrap_err().to_string();
+        let finding: serde_json::Value = serde_json::from_str(&error).unwrap();
+        assert_eq!(finding["column"], "type");
+        assert_eq!(finding["values"], serde_json::json!([999]));
+    }
+
     #[test]
     fn profiled_reads_reject_unapproved_conditions_before_row_selection() {
         let connection = Connection::open_in_memory().unwrap();
         connection.execute_batch("CREATE TABLE conditions (condition_entry INTEGER, type INTEGER, value1 INTEGER, value2 INTEGER, value3 INTEGER, value4 INTEGER, flags INTEGER); INSERT INTO conditions VALUES (1,999,0,0,0,0,0);").unwrap();
         let source = WorldSource {
             connection,
-            profile: crate::vmangos_profile::SourceProfile::load().unwrap(),
+            profile: crate::vmangos_profile::SourceProfile::load(true).unwrap(),
         };
         let error = source.rows("conditions").unwrap_err().to_string();
         let finding: serde_json::Value = serde_json::from_str(&error).unwrap();
