@@ -2339,7 +2339,10 @@ def check_areatriggers(host):
     for x, y, z in [(1010.1, 1000, 0), (1000, 1000, 10.1)]:
         host.call('debug_teleport', [first_guid, 0, x, y, z, 0])
         first.collect()
-        no_port(enter(first, sphere))
+        refused = enter(first, sphere)
+        no_port(refused)
+        assert [body for op, body in refused if op == 0x40] == [b'\x02']
+        assert not any(op == 0x40 for op, _ in enter(first, exploration))
         assert counts() == [0, 0]
     host.call('debug_teleport', [first_guid, 0, 1003, 1004, 0, 0])
     first.collect()
