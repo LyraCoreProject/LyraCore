@@ -138,10 +138,12 @@ The regular import includes collision geometry. To refresh only that geometry, r
 lyracore import vmaps
 ```
 
-Keep collision checks off during import. After human review, the Operator calls
-`approve_initial_vmap_import` on a new Realm or restores the previous setting on an existing
-Realm. Follow the checks in
-[operations/vmap-rollout.md](./operations/vmap-rollout.md).
+`lyracore import` enables collision after it verifies the first world import on a fresh Release
+Realm. Use `--no-vmap-approval` to leave it off, or run the printed `set_vmap_enabled false`
+command to turn it off later. Keep collision off during any refresh. If the Realm has player
+Characters or previous collision data, [review the geometry](./operations/vmap-rollout.md)
+before you call `approve_initial_vmap_import` with the active generation IDs for first approval
+or `set_vmap_enabled true` to restore collision.
 
 To run one importer stage at a time, or to import another World Profile, see
 [data-ingestion.md](./data-ingestion.md).
