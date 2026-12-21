@@ -3347,6 +3347,32 @@ fn vmangos_gameobjects_plan(dump: &impl TableRows, args: &WorldImportArgs) -> Re
     })
 }
 
+fn gameobject_callback(entry: u32, script: &str) -> bool {
+    let expected = match entry {
+        1728 => "go_dusty_rug",
+        1767 => "go_helcular_s_grave",
+        164819 => "go_dark_keeper_portrait",
+        175226 | 175227 | 175230 | 175233 | 176190 | 176191 | 176196..=176198 => "go_beached_quest",
+        175245 => "go_father_flame",
+        175357 => "go_gauntlet_gate",
+        175584 => "go_urok_challenge",
+        176346 | 176349..=176353 => "go_stratholme_postbox",
+        176951..=176957 => "go_rune_MC",
+        177526 => "go_darrowshire_trigger",
+        177668 => "go_mark_of_detonation",
+        177746 => "go_ghost_magnet",
+        177807 => "go_oeuf_raz",
+        178206 => "go_foulweald_totem_mound",
+        179485 => "go_broken_trap",
+        179512 => "go_fixed_trap",
+        179701 => "go_pedestal_of_immol_thar",
+        181356 => "go_sapphiron_birth",
+        _ if lyracore_shared::battleground::alterac_beacon(entry).is_some() => "go_av_beacon",
+        _ => return false,
+    };
+    expected == script
+}
+
 fn gameobject_findings(dump: &impl TableRows, args: &WorldImportArgs) -> Result<serde_json::Value> {
     let mut counts: std::collections::BTreeMap<&str, usize> = Default::default();
     let mut add = |code, present: bool| {
@@ -3370,10 +3396,14 @@ fn gameobject_findings(dump: &impl TableRows, args: &WorldImportArgs) -> Result<
         add("gameobjects.spawn-flags", flags & !0xf != 0);
     }
     for row in dump.rows("gameobject_template")?.iter() {
+        let script = row.text("script_name")?;
+        if gameobject_callback(row.number("entry")?, script) {
+            continue;
+        }
         add(
             "gameobjects.script",
             !matches!(
-                row.text("script_name")?,
+                script,
                 "" | "go_warpwood_pod"
                     | "go_unforged_seal"
                     | "go_forged_seal"
