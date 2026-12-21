@@ -1,7 +1,14 @@
+use lyracore_shared::constants::unit_flags::NOT_ATTACKABLE_1;
 use spacetimedb::{log, reducer, table, ReducerContext, Table};
 
+use crate::character::RUN_SPEED_BP_1X;
 use crate::helpers::require_operator;
-use crate::{game_account, game_character, game_world_entity};
+use crate::{
+    game_account, game_character, game_race_info, game_world_entity, Character, WorldEntity,
+};
+
+const GM_FACTION: u32 = 35;
+const GM_INVISIBILITY_VISUAL: u32 = 16380;
 
 #[table(accessor = game_world_config, public)]
 pub struct GmWorldConfig {
@@ -37,11 +44,11 @@ pub(crate) fn in_mode(ctx: &ReducerContext, guid: u64) -> bool {
 
 // Player::SetGameMaster freezes non-spell mirror timers. Damage immunity
 // alone is independent, even though the two commands share a display flag.
-fn set_mode(ctx: &ReducerContext, guid: u64, enabled: bool) -> bool {
+fn set_mode(ctx: &ReducerContext, guid: u64, enabled: bool) {
     let modes = ctx.db.game_gm_mode();
     let previous = modes.character_guid().find(guid);
     if enabled == previous.is_some() {
-        return false;
+        return;
     }
     let now = crate::time::now(ctx);
     let since = if let Some(mode) = previous {
@@ -55,7 +62,6 @@ fn set_mode(ctx: &ReducerContext, guid: u64, enabled: bool) -> bool {
         None
     };
     crate::breath::mode_changed(ctx, guid, now, since);
-    true
 }
 
 fn set_mode_flag(flags: &mut u32, enabled: bool) {
@@ -293,23 +299,98 @@ pub fn set_gm_level(ctx: &ReducerContext, character_name: String, level: u8) -> 
         .find(character.account_id)
         .ok_or_else(|| format!("{character_name} has no Account"))?;
     let account_id = account.id;
+    let keep_speed = account.alpha_test_tools;
     account.gm_level = level;
     accounts.id().update(account);
     for character in ctx.db.game_character().by_account().filter(account_id) {
         let guid = character.guid;
-        if level == 0 && set_mode(ctx, guid, false) {
-            if let Some(mut unit) = ctx.db.game_world_entity().guid().find(guid) {
-                set_mode_flag(&mut unit.player_flags, false);
-                unit.update(ctx);
-            }
+        let online = character.online;
+        if level == 0 {
+            revoke_character_state(ctx, character, keep_speed);
         }
-        if character.online {
+        if online {
             crate::aoi::refresh_entity(ctx, guid);
             crate::aoi::refresh_detection(ctx, guid);
         }
     }
     log::info!("set_gm_level: {character_name} (Account {account_id}) -> GM level {level}");
     Ok(())
+}
+
+fn revoke_character_state(ctx: &ReducerContext, mut character: Character, keep_speed: bool) {
+    let guid = character.guid;
+    set_mode(ctx, guid, false);
+    crate::native::chat::forget_whispers(ctx, guid);
+    if character.gm_level != 0
+        || character.pending_godmode
+        || (!keep_speed && character.pending_run_speed_mult_bp != RUN_SPEED_BP_1X)
+    {
+        character.gm_level = 0;
+        character.pending_godmode = false;
+        revoke_speed(&mut character.pending_run_speed_mult_bp, keep_speed);
+        ctx.db.game_character().guid().update(character);
+    }
+    if let Some(mut entity) = ctx.db.game_world_entity().guid().find(guid) {
+        let previous = entity.clone();
+        clear_staff_flags(&mut entity, keep_speed);
+        if entity.faction_template == GM_FACTION {
+            set_staff_faction(ctx, &mut entity, false);
+        }
+        if previous.godmode {
+            update_area_pvp(ctx, &mut entity);
+        }
+        if entity != previous {
+            entity.update(ctx);
+        }
+    }
+    remove_invisibility_visual(ctx, guid);
+}
+
+fn revoke_speed(multiplier: &mut u32, keep_speed: bool) {
+    if !keep_speed {
+        *multiplier = RUN_SPEED_BP_1X;
+    }
+}
+
+fn clear_staff_flags(entity: &mut WorldEntity, keep_speed: bool) {
+    set_mode_flag(&mut entity.player_flags, false);
+    entity.godmode = false;
+    entity.gm_invisible = false;
+    entity.gm_chat = false;
+    entity.unit_flags &= !NOT_ATTACKABLE_1;
+    revoke_speed(&mut entity.run_speed_mult_bp, keep_speed);
+}
+
+fn update_area_pvp(ctx: &ReducerContext, entity: &mut WorldEntity) {
+    let at = crate::world::position(ctx, entity);
+    let area = crate::terrain::area_at_height(ctx, entity.map_id, at.x, at.y, at.z);
+    crate::pvp::update_area(ctx, entity, area.as_ref());
+}
+
+fn set_staff_faction(ctx: &ReducerContext, character: &mut WorldEntity, enabled: bool) {
+    character.faction_template = if enabled {
+        GM_FACTION
+    } else {
+        let race = character.race();
+        crate::world::character_faction(race, ctx.db.game_race_info().race().find(race).as_ref())
+    };
+    for mut unit in ctx
+        .db
+        .game_world_entity()
+        .by_owner_guid()
+        .filter(character.guid)
+        .filter(|u| !u.is_player())
+    {
+        unit.faction_template = character.faction_template;
+        unit.update(ctx);
+    }
+}
+
+fn remove_invisibility_visual(ctx: &ReducerContext, guid: u64) {
+    let visual = crate::spell::auras_on(ctx, guid)
+        .filter(|a| a.spell_id == GM_INVISIBILITY_VISUAL)
+        .collect();
+    crate::spell::shed_auras(ctx, visual);
 }
 
 pub(crate) fn apply_gm_command(
@@ -346,7 +427,7 @@ pub(crate) fn apply_gm_command(
         }
         GmCommand::Mode(enabled) => {
             set_mode(ctx, caller.guid, enabled);
-            set_mode_flag(&mut caller.player_flags, enabled);
+            set_mode_flag(&mut caller.player_flags, enabled || caller.godmode);
             let guid = caller.guid;
             caller.update(ctx);
             crate::aoi::refresh_detection(ctx, guid);
@@ -359,17 +440,12 @@ pub(crate) fn apply_gm_command(
         }
         GmCommand::God(explicit) => {
             caller.godmode = explicit.unwrap_or(!caller.godmode);
-            // SetGameMaster marks active GM mode separately from damage immunity.
-            let gm = lyracore_shared::constants::player_flags::GM;
-            if caller.godmode {
-                caller.player_flags |= gm;
-            } else {
-                caller.player_flags &= !gm;
-            }
+            set_mode_flag(
+                &mut caller.player_flags,
+                caller.godmode || in_mode(ctx, caller.guid),
+            );
             // vmangos `Player::SetGameMaster` ends FFA PvP, and its end runs `UpdateArea` again.
-            let at = crate::world::position(ctx, &caller);
-            let area = crate::terrain::area_at_height(ctx, caller.map_id, at.x, at.y, at.z);
-            crate::pvp::update_area(ctx, &mut caller, area.as_ref());
+            update_area_pvp(ctx, &mut caller);
             caller.update(ctx);
         }
         GmCommand::XpRate(mult) => {
@@ -437,8 +513,6 @@ pub(crate) fn apply_gm_command(
 // vmangos Special spell scripts affect the active player only. These are
 // play modes, never an account privilege grant.
 pub(crate) fn staff_spell(ctx: &ReducerContext, guid: u64, id: u32) {
-    use crate::game_race_info;
-    use lyracore_shared::constants::unit_flags::NOT_ATTACKABLE_1;
     let units = ctx.db.game_world_entity();
     let Some(mut player) = units.guid().find(guid).filter(|u| u.is_player()) else {
         return;
@@ -470,28 +544,9 @@ pub(crate) fn staff_spell(ctx: &ReducerContext, guid: u64, id: u32) {
         1509 | 18139 | 2763 => {
             let on = id != 1509;
             player.godmode = on;
-            if on {
-                player.player_flags |= 8;
-                player.faction_template = 35;
-            } else {
-                player.player_flags &= !8;
-                let race = player.race();
-                player.faction_template = crate::world::character_faction(
-                    race,
-                    ctx.db.game_race_info().race().find(race).as_ref(),
-                );
-            }
-            let at = crate::world::position(ctx, &player);
-            let area = crate::terrain::area_at_height(ctx, player.map_id, at.x, at.y, at.z);
-            crate::pvp::update_area(ctx, &mut player, area.as_ref());
-            for mut unit in units
-                .by_owner_guid()
-                .filter(guid)
-                .filter(|u| !u.is_player())
-            {
-                unit.faction_template = player.faction_template;
-                unit.update(ctx);
-            }
+            set_mode_flag(&mut player.player_flags, on || in_mode(ctx, guid));
+            set_staff_faction(ctx, &mut player, on);
+            update_area_pvp(ctx, &mut player);
             if id == 2763 {
                 player.gm_invisible = true;
                 crate::native::chat::forget_whispers(ctx, guid);
@@ -509,13 +564,14 @@ pub(crate) fn staff_spell(ctx: &ReducerContext, guid: u64, id: u32) {
         crate::combat::stop_combat_with_pets(ctx, guid);
     }
     match id {
-        2763 => crate::spell::cast::resolve::apply_script_auras(ctx, 16380, guid, &player, true),
-        6147 => {
-            let visual = crate::spell::auras_on(ctx, guid)
-                .filter(|a| a.spell_id == 16380)
-                .collect();
-            crate::spell::shed_auras(ctx, visual);
-        }
+        2763 => crate::spell::cast::resolve::apply_script_auras(
+            ctx,
+            GM_INVISIBILITY_VISUAL,
+            guid,
+            &player,
+            true,
+        ),
+        6147 => remove_invisibility_visual(ctx, guid),
         _ => {}
     }
     if matches!(id, 2763 | 6147) {
@@ -527,6 +583,30 @@ pub(crate) fn staff_spell(ctx: &ReducerContext, guid: u64, id: u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn revocation_clears_staff_flags_and_preserves_authorized_speed() {
+        use lyracore_shared::constants::{player_flags, unit_flags};
+
+        for (keep_speed, expected_speed) in [(true, 30_000), (false, RUN_SPEED_BP_1X)] {
+            let mut character = WorldEntity::blank(1, 0, 0, [0.0; 4]);
+            character.player_flags = player_flags::GM | player_flags::RESTING;
+            character.unit_flags = unit_flags::PLAYER_CONTROLLED | NOT_ATTACKABLE_1;
+            character.godmode = true;
+            character.gm_invisible = true;
+            character.gm_chat = true;
+            character.run_speed_mult_bp = 30_000;
+
+            clear_staff_flags(&mut character, keep_speed);
+
+            assert!(!character.godmode);
+            assert!(!character.gm_invisible);
+            assert!(!character.gm_chat);
+            assert_eq!(character.player_flags, player_flags::RESTING);
+            assert_eq!(character.unit_flags, unit_flags::PLAYER_CONTROLLED);
+            assert_eq!(character.run_speed_mult_bp, expected_speed);
+        }
+    }
 
     #[test]
     fn alpha_test_tools_authorize_speed_and_tele_only() {
