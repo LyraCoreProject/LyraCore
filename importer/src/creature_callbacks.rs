@@ -199,7 +199,6 @@ pub(super) fn handles(entry: u64, script: &str) -> bool {
         16400 => "toxic_tunnel_ai",
         16056 => "mob_diseased_maggot",
         16057 => "mob_rotting_maggot",
-        16441 => "mob_guardian_icecrownAI",
         // encounter::dungeons::naxxramas and its encounter modules
         15936 => "boss_heigan",
         16427 => "soldier_frozen_wastes_ai",
