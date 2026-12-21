@@ -3342,6 +3342,22 @@ pub(crate) fn usable_go(
     reachable_go(ctx, caster_guid, go_guid).map_err(Into::into)
 }
 
+pub(crate) fn auction_house_id(ctx: &ReducerContext, guid: u64, client_id: u64) -> Option<u32> {
+    let target = script::server_id(ctx, client_id);
+    if script::removing(ctx, target)
+        || !crate::helpers::acting_entity_by_guid(ctx, guid)
+            .is_some_and(|user| user.is_player() && !user.dead)
+    {
+        return None;
+    }
+    let (go, template) = reachable_go(ctx, guid, target).ok()?;
+    (template.type_id == go_type::AUCTION_HOUSE
+        && (1..=7).contains(&template.data0)
+        && script::client_id(ctx, &go) == client_id
+        && runtime_flags(ctx, &go, &template) & GO_FLAG_NO_INTERACT == 0)
+        .then_some(template.data0)
+}
+
 enum ReachRefusal {
     OtherMap,
     OtherInstance,
@@ -3372,7 +3388,9 @@ impl From<ReachRefusal> for crate::actor::ActionRefusal {
 // GameObjectInfo::GetInteractionDistance, build 5875.
 fn interaction_radius(kind: u8) -> f32 {
     match kind {
-        go_type::QUESTGIVER | 9 | go_type::FLAG_STAND | go_type::FLAG_DROP | 27 => 5.55556,
+        go_type::QUESTGIVER | go_type::TEXT | go_type::FLAG_STAND | go_type::FLAG_DROP | 27 => {
+            5.55556
+        }
         4 => 10.0,                                       // binder
         go_type::CHAIR | go_type::FISHING_NODE => 100.0, // chair and fishing node
         12 => 0.0,                                       // area damage
@@ -4041,7 +4059,9 @@ pub(crate) fn immune_use(ctx: &ReducerContext, guid: u64, template: &GameObjectT
 fn usable_mounted(kind: u8, allow_mounted: bool) -> bool {
     match kind {
         19 => true, // mailbox
-        go_type::QUESTGIVER | 9 | go_type::GOOBER | go_type::SPELLCASTER => allow_mounted,
+        go_type::QUESTGIVER | go_type::TEXT | go_type::GOOBER | go_type::SPELLCASTER => {
+            allow_mounted
+        }
         _ => false,
     }
 }
@@ -4052,6 +4072,8 @@ enum UseSource {
     Spell,
     Script,
 }
+
+const GO_FLAG_NO_INTERACT: u32 = 0x10;
 
 /// Returns whether the client can open a chest Loot Window for this use.
 #[expect(
@@ -4067,7 +4089,6 @@ fn use_resolved_gameobject(
 ) -> Result<bool, String> {
     let scripted = matches!(source, UseSource::Script);
     // HandleGameObjectUseOpcode checks the template flags before scripts and hooks.
-    const GO_FLAG_NO_INTERACT: u32 = 0x10;
     use crate::encounter::dungeons::blackfathom;
     if matches!(source, UseSource::Request | UseSource::Operator)
         && (script::flags(ctx, go.guid, tmpl.flags) & GO_FLAG_NO_INTERACT != 0
@@ -4255,6 +4276,30 @@ fn use_resolved_gameobject(
     match tmpl.type_id {
         go_type::QUESTGIVER if player => {
             crate::native::gossip::open_object(ctx, &user, &go, tmpl.type_id)?;
+        }
+        go_type::TEXT if player => {
+            // Older World imports preserved text.pageID only in the query data.
+            if tmpl.data0 != 0
+                || ctx
+                    .db
+                    .game_gameobject_query()
+                    .entry()
+                    .find(tmpl.entry)
+                    .and_then(|query| query.data.first().copied())
+                    .is_some_and(|page| page != 0)
+            {
+                crate::native::object::page_text(ctx, caster_guid, go.guid);
+            }
+        }
+        go_type::AUCTION_HOUSE if player => {
+            if let Some(session) = crate::native::world_session(ctx, caster_guid) {
+                crate::native::auction::hello(
+                    ctx,
+                    session.connection_id,
+                    caster_guid,
+                    script::client_id(ctx, &go),
+                )?;
+            }
         }
         // ScriptCommand_ActivateGameObject invokes Use, bypassing the
         // client-only generic rejection but still running AI and GOHello.

@@ -1504,6 +1504,59 @@ fn a_goober_casts_only_after_its_quest_gate_passes() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn using_a_text_object_opens_its_page() {
+    let mut stage = stage("gameobject-text-page");
+    let object = stage.spawn_chest(COIN_CHEST, &[("data_0", &731)]);
+    stage.shard.assert_sql(&format!(
+        "UPDATE game_gameobject_template SET type_id = 9 WHERE entry = {COIN_CHEST}"
+    ));
+
+    let page = (0x1df, wire_guid(object).to_le_bytes().to_vec());
+    assert!(stage.use_object(object).contains(&page));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_auction_object_accepts_follow_up_requests_with_its_client_guid() {
+    let mut stage = stage("gameobject-auction-house");
+    let object = stage.spawn_chest(COIN_CHEST, &[("data_0", &2)]);
+    stage.shard.assert_sql(&format!(
+        "UPDATE game_gameobject_template SET type_id = 20 WHERE entry = {COIN_CHEST}"
+    ));
+    stage
+        .shard
+        .assert_sql("DELETE FROM game_auction_house WHERE id = 2");
+    stage.shard.insert_row(
+        "game_auction_house",
+        &[
+            ("id", &2),
+            ("deposit_rate", &15),
+            ("consignment_rate", &5),
+            ("name", &"Fixture auction house"),
+        ],
+    );
+
+    let auctioneer = wire_guid(object).to_le_bytes();
+    let mut hello = auctioneer.to_vec();
+    hello.extend(2u32.to_le_bytes());
+    assert!(stage.use_object(object).contains(&(0x255, hello)));
+
+    let mut owner_items = auctioneer.to_vec();
+    owner_items.extend(0u32.to_le_bytes());
+    assert!(request(&mut stage.connection, 0x259, owner_items.clone())
+        .iter()
+        .any(|(opcode, _)| *opcode == 0x25d));
+
+    stage.shard.assert_sql(&format!(
+        "UPDATE game_gameobject_template SET flags = 16 WHERE entry = {COIN_CHEST}"
+    ));
+    assert!(!request(&mut stage.connection, 0x259, owner_items)
+        .iter()
+        .any(|(opcode, _)| *opcode == 0x25d));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_spellcaster_spends_charges_only_for_allowed_uses() {
     let mut stage = stage("item-loot-spellcaster");
     stage
