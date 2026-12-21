@@ -2,7 +2,7 @@ use spacetimedb::{reducer, table, ReducerContext, ScheduleAt, Table};
 
 use crate::gameobject::script::game_script_object_client;
 use crate::spell::{CastGateRefusal, CastRefusalReason};
-use crate::{game_character_contact, game_spell, game_world_entity};
+use crate::{game_character_contact, game_spell, game_world_entity, WorldEntity};
 
 // DBCEnums.h AREA_FLAG_DUEL.
 const AREA_FLAG_DUEL: u32 = 0x0000_0040;
@@ -279,15 +279,38 @@ pub(crate) fn duel_involving(ctx: &ReducerContext, guid: u64) -> Option<Duel> {
 }
 
 pub(crate) fn active_opponents(ctx: &ReducerContext, attacker_guid: u64, target_guid: u64) -> bool {
-    active_duel_between(ctx, attacker_guid, target_guid).is_some()
+    attacker_guid != target_guid
+        && duel_involving(ctx, attacker_guid)
+            .is_some_and(|duel| active_pair(&duel, attacker_guid, target_guid))
 }
 
-pub(crate) fn active_duel_between(
+pub(crate) fn has_duels(ctx: &ReducerContext) -> bool {
+    ctx.db.game_duel().count() != 0
+}
+
+pub(crate) fn opposing_units(
     ctx: &ReducerContext,
-    attacker_guid: u64,
-    target_guid: u64,
-) -> Option<Duel> {
-    duel_involving(ctx, attacker_guid).filter(|duel| active_pair(duel, attacker_guid, target_guid))
+    attacker: &WorldEntity,
+    target: &WorldEntity,
+) -> bool {
+    units_are_opponents(
+        attacker,
+        target,
+        |unit| crate::pvp::affecting_character(ctx, unit).map(|character| character.guid),
+        |by, of| active_opponents(ctx, by, of),
+    )
+}
+
+fn units_are_opponents(
+    attacker: &WorldEntity,
+    target: &WorldEntity,
+    controller: impl Fn(&WorldEntity) -> Option<u64>,
+    active_opponents: impl FnOnce(u64, u64) -> bool,
+) -> bool {
+    let Some(by) = controller(attacker) else {
+        return false;
+    };
+    controller(target).is_some_and(|of| active_opponents(by, of))
 }
 
 /// The started Duel `guid` fights; vmangos `m_duel->startTime != 0`.
@@ -659,15 +682,26 @@ fn complete_duel(
         return;
     };
     duels.id().delete(duel_id);
-    if duel.state == state::ACTIVE {
+    let active = duel.state == state::ACTIVE;
+    let first = duel_side(ctx, duel.initiator_guid, duel.challenged_guid, active);
+    let second = duel_side(ctx, duel.challenged_guid, duel.initiator_guid, active);
+    if active {
         traps_seen_anew(ctx, &duel);
+        for (character, opponents) in [
+            (duel.initiator_guid, &second),
+            (duel.challenged_guid, &first),
+        ] {
+            if opponents.contains(&crate::creatures::pet::orders(ctx, character).2) {
+                crate::creatures::pet::cancel_attack_order(ctx, character);
+            }
+        }
     }
-    crate::combat::stop_duel_combat(ctx, duel.initiator_guid, duel.challenged_guid);
+    crate::combat::stop_duel_combat(ctx, &first, &second);
     if completion_kind != completion_kind::INTERRUPTED {
         crate::combat::drop_extra_attacks(ctx, duel.initiator_guid);
         crate::combat::drop_extra_attacks(ctx, duel.challenged_guid);
     }
-    remove_duel_auras(ctx, &duel);
+    remove_duel_auras(ctx, &duel, &first, &second);
     crate::combo::forget_side(ctx, duel.initiator_guid, duel.challenged_guid);
     crate::combo::forget_side(ctx, duel.challenged_guid, duel.initiator_guid);
     push_event(
@@ -694,6 +728,26 @@ fn complete_duel(
         .delete(duel.flag_guid);
 }
 
+fn duel_side(ctx: &ReducerContext, character: u64, opponent: u64, active: bool) -> Vec<u64> {
+    let mut side = vec![character];
+    if active {
+        side.extend(
+            ctx.db
+                .game_world_entity()
+                .by_owner_guid()
+                .filter(character)
+                .filter(|unit| !unit.is_player())
+                .map(|unit| unit.guid),
+        );
+        if let Some(charm) = crate::spell::charm::charm_of(ctx, character).filter(|charm| {
+            lyracore_shared::guid::high(charm.charmed_guid) == 0 && charm.charmed_guid != opponent
+        }) {
+            side.push(charm.charmed_guid);
+        }
+    }
+    side
+}
+
 /// A Duel that starts or ends changes how its duelists see each other's placed traps.
 fn traps_seen_anew(ctx: &ReducerContext, duel: &Duel) {
     for guid in [duel.initiator_guid, duel.challenged_guid] {
@@ -701,27 +755,73 @@ fn traps_seen_anew(ctx: &ReducerContext, duel: &Duel) {
     }
 }
 
-/// vmangos `DuelComplete`: removes the negative Auras each duelist cast on the other since the start.
-fn remove_duel_auras(ctx: &ReducerContext, duel: &Duel) {
+fn remove_duel_auras(ctx: &ReducerContext, duel: &Duel, first: &[u64], second: &[u64]) {
     let Some(started_at_micros) = started_at_micros(duel) else {
         return;
     };
+    let active_charm = |character| {
+        let charm = crate::spell::charm::charm_of(ctx, character)?;
+        if charm.holds_own_pet() {
+            return None;
+        }
+        let aura = crate::spell::charm::holding_aura(ctx, &charm);
+        Some((charm, aura))
+    };
+    let first_charm = active_charm(duel.initiator_guid);
+    let second_charm = active_charm(duel.challenged_guid);
     let spells = ctx.db.game_spell();
-    let negative_from = |caster_guid: u64, target_guid: u64| -> Vec<crate::Aura> {
-        crate::spell::auras_on(ctx, target_guid)
-            .filter(|aura| {
-                aura.caster_guid == caster_guid
+    let mut doomed = Vec::new();
+    for (side, charm, opponents, enemy_charm, enemy) in [
+        (
+            first,
+            &first_charm,
+            second,
+            &second_charm,
+            duel.challenged_guid,
+        ),
+        (
+            second,
+            &second_charm,
+            first,
+            &first_charm,
+            duel.initiator_guid,
+        ),
+    ] {
+        if let Some((charm, Some(aura))) = charm {
+            if charm.summoner_guid == enemy
+                && aura.applied_at.to_micros_since_unix_epoch() >= started_at_micros
+            {
+                doomed.push(aura.clone());
+            }
+        }
+        for &target in side {
+            doomed.extend(crate::spell::auras_on(ctx, target).filter(|aura| {
+                opponents.contains(&aura.caster_guid)
                     && aura.applied_at.to_micros_since_unix_epoch() >= started_at_micros
+                    && after_duel_charm(charm.as_ref(), target, aura)
+                    && after_duel_charm(enemy_charm.as_ref(), aura.caster_guid, aura)
                     && spells
                         .spell_id()
                         .find(aura.spell_id)
                         .is_some_and(|spell| spell.negative())
-            })
-            .collect()
-    };
-    let mut doomed = negative_from(duel.initiator_guid, duel.challenged_guid);
-    doomed.extend(negative_from(duel.challenged_guid, duel.initiator_guid));
+            }));
+        }
+    }
     crate::spell::shed_auras(ctx, doomed);
+}
+
+// Aura rows carry no controller history. The current charm bounds known control of its target.
+fn after_duel_charm(
+    charm: Option<&(crate::spell::charm::Charm, Option<crate::Aura>)>,
+    unit: u64,
+    aura: &crate::Aura,
+) -> bool {
+    charm.is_none_or(|(charm, holding)| {
+        charm.charmed_guid != unit
+            || holding.as_ref().is_some_and(|holding| {
+                (aura.applied_at, aura.id) >= (holding.applied_at, holding.id)
+            })
+    })
 }
 
 fn started_at_micros(duel: &Duel) -> Option<i64> {
@@ -1063,6 +1163,53 @@ mod tests {
         assert!(active_pair(&duel, 2, 1));
         assert!(!active_pair(&duel, 1, 3));
         assert!(!active_pair(&duel, 1, 1));
+    }
+
+    #[test]
+    fn a_duel_makes_only_the_opposing_characters_and_their_units_hostile() {
+        let mut duel = Duel {
+            state: state::COUNTDOWN,
+            ..duel()
+        };
+        let unit = |guid, owner_guid| WorldEntity {
+            owner_guid,
+            ..WorldEntity::blank(guid, 0, 0, [0.0; 4])
+        };
+        let first = unit(1, 0);
+        let second = unit(2, 0);
+        let pet = unit(10, first.guid);
+        let other_pet = unit(20, second.guid);
+        let other_totem = unit(21, second.guid);
+        let outsider = unit(30, 3);
+        let opponent = |a, b, duel: Option<&Duel>| {
+            units_are_opponents(
+                a,
+                b,
+                |unit| {
+                    Some(if unit.owner_guid == 0 {
+                        unit.guid
+                    } else {
+                        unit.owner_guid
+                    })
+                },
+                |by, of| duel.is_some_and(|duel| active_pair(duel, by, of)),
+            )
+        };
+
+        assert!(!opponent(&first, &other_pet, Some(&duel)));
+        duel.state = state::ACTIVE;
+        for (a, b) in [
+            (&first, &other_pet),
+            (&pet, &second),
+            (&pet, &other_pet),
+            (&pet, &other_totem),
+        ] {
+            assert!(opponent(a, b, Some(&duel)), "{} vs {}", a.guid, b.guid);
+            assert!(opponent(b, a, Some(&duel)), "{} vs {}", b.guid, a.guid);
+        }
+        assert!(!opponent(&pet, &outsider, Some(&duel)));
+        assert!(!opponent(&pet, &first, Some(&duel)));
+        assert!(!opponent(&pet, &other_pet, None));
     }
 
     #[test]

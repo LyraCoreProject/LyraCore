@@ -1384,7 +1384,7 @@ struct PartyArea {
 
 /// vmangos `Spell::CheckTarget` for a helpful spell on a unit other than its caster: a
 /// Character's cast passes over a unit other than the selected one whose level takes another
-/// rank, and any cast passes over a unit whose Character duels someone other than the caster's.
+/// rank.
 fn helps_by_check_target(
     ctx: &ReducerContext,
     caster: &WorldEntity,
@@ -1406,14 +1406,7 @@ fn helps_by_check_target(
     {
         return false;
     }
-    let caster_character = crate::pvp::affecting_character(ctx, caster).map(|c| c.guid);
-    let unit_character = crate::pvp::affecting_character(ctx, unit).map(|c| c.guid);
-    match (caster_character, unit_character) {
-        (Some(by), Some(of)) if by != of => {
-            !crate::duel::in_active_duel(ctx, of) || crate::duel::active_opponents(ctx, of, by)
-        }
-        _ => true,
-    }
+    crate::combat::engage::pvp_permits_help(ctx, caster, unit)
 }
 
 /// vmangos `SelectAuraRankForLevel` picks a lower rank than `hdr` for a unit of `level`: a ranked

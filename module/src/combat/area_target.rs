@@ -25,7 +25,11 @@ pub(crate) fn area_may_harm(
     caster: &WorldEntity,
     target: &WorldEntity,
 ) -> bool {
-    valid_attack_target(ctx, caster, target) && !immune_to_area(ctx, target)
+    if !valid_attack_target(ctx, caster, target) {
+        return false;
+    }
+    !creature_template_blocks_area(ctx, target)
+        && (!is_totem(ctx, target) || crate::duel::opposing_units(ctx, caster, target))
 }
 
 /// vmangos IsValidAttackTarget without the area spell immunity check.
@@ -179,15 +183,18 @@ pub(crate) fn targetable_by(
 
 /// vmangos `Creature::IsImmuneToAoe`: a totem, or a template with `CREATURE_IMMUNITY_AOE`.
 pub(crate) fn immune_to_area(ctx: &ReducerContext, unit: &WorldEntity) -> bool {
+    is_totem(ctx, unit) || creature_template_blocks_area(ctx, unit)
+}
+
+fn creature_template_blocks_area(ctx: &ReducerContext, unit: &WorldEntity) -> bool {
     use crate::creatures::catalogue::game_creature_defense;
     !unit.is_player()
-        && (is_totem(ctx, unit)
-            || ctx
-                .db
-                .game_creature_defense()
-                .entry()
-                .find(unit.entry)
-                .is_some_and(|defense| defense.immune_to_area))
+        && ctx
+            .db
+            .game_creature_defense()
+            .entry()
+            .find(unit.entry)
+            .is_some_and(|defense| defense.immune_to_area)
 }
 
 pub(crate) fn is_totem(ctx: &ReducerContext, unit: &WorldEntity) -> bool {
