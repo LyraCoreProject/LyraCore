@@ -1,7 +1,7 @@
 schema_version = 1
 id = "trainer_purchases"
 system = "trainers"
-scope = "A Character can browse and buy spells from a trainer when eligible. Buying requires line of sight. The trainer dismounts the buyer after checking eligibility and money. A failed learning cast leaves the buyer dismounted and costs nothing."
+scope = "A Character can browse and buy spells from a trainer when eligible. Browsing and buying use the same interaction range. The trainer dismounts the buyer after checking eligibility and money. A blocked collision ray or a failed learning cast costs nothing."
 requests = ["0x01B0", "0x01B2"]
 replies = []
 dependencies = []
@@ -16,13 +16,15 @@ scenarios = [
   "profession_tailoring",
   "trainer_purchases",
 ]
-deliberate_deviations = []
 prerequisites = []
 known_gaps = []
 tests = [
     { path = "crates/lyracore-protocol/src/codec/entity/tests.rs", function = "battle_shout_adds_fury_in_warrior_slot_thirteen", rung = "unit" },
     { path = "module/tests/conformance/skills.rs", function = "battle_shout_opens_only_the_fury_tab", rung = "durable_module" },
-    { path = "module/tests/trainer_professions.rs", function = "a_wall_blocks_purchase_but_not_the_list_and_leaves_the_buyer_mounted", rung = "durable_module" },
+    { path = "module/tests/trainer_professions.rs", function = "a_collision_wall_blocks_training_before_dismount_or_payment", rung = "durable_module" },
+    { path = "module/tests/trainer_professions.rs", function = "a_dead_buyer_cannot_cast_a_self_taught_lesson", rung = "durable_module" },
+    { path = "module/tests/trainer_professions.rs", function = "a_profession_trainer_neither_lists_nor_sells_riding", rung = "durable_module" },
+    { path = "module/tests/trainer_professions.rs", function = "a_trainer_in_interaction_range_teaches_through_a_blocked_sight_grid", rung = "durable_module" },
     { path = "module/tests/trainer_professions.rs", function = "a_failed_learning_cast_dismounts_without_charging_or_teaching", rung = "durable_module" },
     { path = "crates/lyracore-protocol/src/codec/trainer.rs", function = "a_trainer_list_marks_unmet_gates_red_and_sends_the_skill_requirement", rung = "codec" },
     { path = "crates/lyracore-protocol/src/codec/trainer.rs", function = "a_trainer_list_sends_the_required_spell_before_the_previous_rank", rung = "codec" },
@@ -54,3 +56,9 @@ symbol = "WorldSession::HandleTrainerListOpcode"
 
 [real_client]
 status = "unverified"
+
+[[deliberate_deviations]]
+id = "trainer_fallback_sight"
+result = "There is no sight check on the fallback grid for trainer purchases or their learning casts. A map with active collision models checks sight."
+reason = "The fallback grid can extend an obstruction at street level down into a cellar and block a trainer in the same room as the buyer."
+source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/NPCHandler.cpp"

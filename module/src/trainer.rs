@@ -88,6 +88,8 @@ pub(crate) fn prerequisite_met(required_spell: u32, knows_required: bool) -> boo
 }
 
 pub(crate) struct Assessment {
+    learn_targets: Vec<u32>,
+    effects: Vec<crate::SpellEffect>,
     pub required_level: u8,
     pub known: bool,
     pub skill_line: u32,
@@ -95,6 +97,12 @@ pub(crate) struct Assessment {
     pub previous_spell: u32,
     pub required_spell: u32,
     pub gates: OfferingGates,
+}
+
+impl Assessment {
+    pub(crate) fn teaches_pet(&self) -> bool {
+        self.effects.iter().any(teaches_the_pet)
+    }
 }
 
 pub(crate) struct Trainee {
@@ -146,9 +154,23 @@ impl Trainee {
     pub(crate) fn assess(
         &self,
         ctx: &ReducerContext,
+        learner: &WorldEntity,
         offered: &TrainerSpell,
-        learn_target: u32,
-    ) -> Assessment {
+    ) -> Result<Assessment, TrainerRefusal> {
+        let effects: Vec<_> = ctx
+            .db
+            .game_spell_effect()
+            .by_spell()
+            .filter(offered.spell_id)
+            .collect();
+        let learn_targets = lyracore_shared::trainer::learn_targets(
+            offered.spell_id,
+            effects.iter().map(shared_learn_effect),
+        );
+        let learn_target = learn_targets[0];
+        if !open_to_learner(ctx, learner, learn_target) {
+            return Err(TrainerRefusal::ClosedToCharacter);
+        }
         let chain = ctx.db.game_spell_chain().spell_id().find(learn_target);
         // Synthetic grants and older imports can carry only the offer's skill step.
         let (skill_line, skill_cap, primary_first_rank) = match taught_profession(ctx, learn_target)
@@ -171,6 +193,16 @@ impl Trainee {
                 is_primary_first_rank(offered.learn_skill_line, offered.learn_skill_cap),
             ),
         };
+        if crate::skill::is_riding_skill_line(skill_line)
+            && ctx
+                .db
+                .game_creature_template()
+                .entry()
+                .find(offered.trainer_entry)
+                .is_some_and(|t| t.trainer_type != lyracore_shared::trainer::trainer_type::MOUNTS)
+        {
+            return Err(TrainerRefusal::Unavailable);
+        }
         let lacks = |spell: u32| !prerequisite_met(spell, self.learned.contains(&spell));
         let previous_rank_missing = chain.as_ref().is_some_and(|chain| lacks(chain.prev_spell));
         let required_spell_missing = chain.as_ref().is_some_and(|chain| lacks(chain.req_spell));
@@ -187,7 +219,9 @@ impl Trainee {
             .keys()
             .filter(|&&held| is_primary_profession_line(held))
             .count();
-        Assessment {
+        Ok(Assessment {
+            learn_targets,
+            effects,
             // LoadTrainers has already substituted the wrapper level for a zero reqlevel.
             // GetTrainerSpellState falls back once more to the first taught spell.
             required_level: if offered.required_level == 0 {
@@ -214,7 +248,7 @@ impl Trainee {
                     held_primaries,
                 ) > 0,
             },
-        }
+        })
     }
 }
 
@@ -222,11 +256,7 @@ impl Trainee {
 const SKILL_NOT_TRAINABLE: i32 = 0x100;
 
 /// vmangos `Player::IsSpellFitByClassAndRace`: race, class and the skill line's minimum level.
-pub(crate) fn open_to_learner(
-    ctx: &ReducerContext,
-    learner: &WorldEntity,
-    taught_spell: u32,
-) -> bool {
+fn open_to_learner(ctx: &ReducerContext, learner: &WorldEntity, taught_spell: u32) -> bool {
     let by_spell = ctx.db.game_skill_ability().by_spell();
     let mut abilities = by_spell.filter(taught_spell).peekable();
     if abilities.peek().is_none() {
@@ -325,7 +355,7 @@ fn learn_targets(ctx: &ReducerContext, spell_id: u32) -> Vec<u32> {
     )
 }
 
-/// The learn target a trainer's list and Gates read: vmangos `EffectTriggerSpell[0]`.
+#[cfg(feature = "debug_reducers")]
 pub(crate) fn resolve_learn_target(ctx: &ReducerContext, spell_id: u32) -> u32 {
     learn_targets(ctx, spell_id)[0]
 }
@@ -732,14 +762,14 @@ pub(crate) fn trainer_price_modifier(
     )
 }
 
-/// vmangos `HandleTrainerBuySpellOpcode`: the trainer casts the offered spell at the buyer, or the
-/// buyer casts it for the offers with this SpellVisual.
+/// vmangos `HandleTrainerBuySpellOpcode` charges only after the learning spell prepares.
 fn cast_offer(
     ctx: &ReducerContext,
     trainer: &WorldEntity,
     buyer: &WorldEntity,
     spell: u32,
     effects: Vec<crate::SpellEffect>,
+    check_sight: bool,
 ) -> bool {
     const SELF_CAST_VISUAL: u32 = 222;
     if effects.iter().any(teaches_the_pet) {
@@ -756,9 +786,13 @@ fn cast_offer(
     };
     // Curated direct grants teach the offered ability itself. Only a learning wrapper
     // is cast here, so never check the taught ability's combat or reagent requirements.
-    if let Some(header) =
+    if let Some(mut header) =
         header.filter(|_| effects.iter().any(|e| learn_target_trigger(e).is_some()))
     {
+        // The fallback grid can mistake the ceiling over a cellar for a wall.
+        if !check_sight {
+            header.attributes_ex_2 |= crate::spell::tables::SPELL_ATTR_EX2_IGNORE_LINE_OF_SIGHT;
+        }
         let learning = crate::spell::LoadedSpell { header, effects };
         if crate::spell::check_cast_start_gates(
             ctx,
@@ -812,13 +846,16 @@ pub(crate) fn buy(
             "trainer does not serve the buyer",
         )
     })?;
-    if !crate::nav::has_los(
-        ctx,
-        trainer.map_id,
-        trainer.instance_id,
-        crate::world::position(ctx, &trainer).point(),
-        crate::world::position(ctx, &caster).point(),
-    ) {
+    let check_sight = crate::vmap::vmap_enabled(ctx, trainer.map_id);
+    if check_sight
+        && !crate::nav::unit_los(
+            ctx,
+            &trainer,
+            crate::world::position(ctx, &trainer).point(),
+            caster.guid,
+            crate::world::position(ctx, &caster).point(),
+        )
+    {
         return Err(refused(
             TrainerRefusal::Unavailable,
             "buyer outside trainer's line of sight",
@@ -837,37 +874,13 @@ pub(crate) fn buy(
             )
         })?;
 
-    let effects: Vec<_> = ctx
-        .db
-        .game_spell_effect()
-        .by_spell()
-        .filter(&spell_id)
-        .collect();
-    let learn_targets =
-        lyracore_shared::trainer::learn_targets(spell_id, effects.iter().map(shared_learn_effect));
-    if !open_to_learner(ctx, &caster, learn_targets[0]) {
-        return Err(refused(
-            TrainerRefusal::ClosedToCharacter,
-            "closed to the buyer's race, class or level",
-        ));
-    }
-    let assessment = Trainee::load(ctx, caster_guid).assess(ctx, &offered, learn_targets[0]);
+    let assessment = Trainee::load(ctx, caster_guid)
+        .assess(ctx, &caster, &offered)
+        .map_err(|reason| refused(reason, "offer unavailable to this buyer at this trainer"))?;
     let profession_line = assessment.skill_line;
     let is_weapon_learn =
         profession_line != 0 && crate::skill::is_combat_skill_line(profession_line);
     let grant = if crate::skill::is_riding_skill_line(profession_line) {
-        if ctx
-            .db
-            .game_creature_template()
-            .entry()
-            .find(trainer.entry)
-            .is_some_and(|t| t.trainer_type != lyracore_shared::trainer::trainer_type::MOUNTS)
-        {
-            return Err(refused(
-                TrainerRefusal::Unavailable,
-                "that trainer does not teach riding",
-            ));
-        }
         BuyGrant::Riding(offered.learn_skill_cap)
     } else if is_weapon_learn {
         BuyGrant::Profession(
@@ -916,7 +929,14 @@ pub(crate) fn buy(
         .guid()
         .find(caster_guid)
         .ok_or_else(|| refused(TrainerRefusal::Unavailable, "buyer left world"))?;
-    if !cast_offer(ctx, &trainer, &buyer, spell_id, effects) {
+    if !cast_offer(
+        ctx,
+        &trainer,
+        &buyer,
+        spell_id,
+        assessment.effects,
+        check_sight,
+    ) {
         return Ok(Training::CastFailed);
     }
     let old_money = buyer.money;
@@ -930,7 +950,7 @@ pub(crate) fn buy(
             BuyGrant::Riding(tier) => crate::skill::learn_riding(ctx, caster_guid, tier as u16),
             BuyGrant::Spell => {}
         }
-        for spell in learn_targets {
+        for spell in assessment.learn_targets {
             crate::spell::learn_from_effect(ctx, caster_guid, spell);
         }
     });
