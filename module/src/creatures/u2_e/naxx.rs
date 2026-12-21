@@ -34,7 +34,11 @@ fn positions() -> [SummonLocation; 4] {
 
 pub(crate) fn reached_home(ctx: &ReducerContext, guid: u64) {
     if let Some(unit) = ctx.db.game_world_entity().guid().find(guid) {
-        respawn(ctx, &unit);
+        if unit.map_id == 533 && unit.entry == GUARDIAN && !unit.is_player() {
+            crate::creatures::despawn_creature_entity(ctx, guid);
+        } else {
+            respawn(ctx, &unit);
+        }
     }
 }
 
