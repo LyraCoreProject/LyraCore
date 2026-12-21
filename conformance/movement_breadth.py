@@ -22,7 +22,7 @@ LABELS = {
     3: 'Cyclic spline patrol',
     4: 'Template waypoint patrol',
 }
-HANDLED = {1, 2, 4}  # world_import_creatures: wander_distance and waypoints.
+HANDLED = {1, 2, 3, 4}
 
 SMSG_MONSTER_MOVE = 0x00DD
 CYCLIC = 0x00100000
