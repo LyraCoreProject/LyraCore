@@ -1336,22 +1336,32 @@ fn cyclic_segment(
     cursor: Option<usize>,
 ) -> Option<(u64, Vec<lyracore_shared::movement_path::Point>)> {
     use lyracore_shared::movement_path;
+    let first = route.first()?;
+    let second = route.get(1)?;
+    let closing = (route.last()?.at != first.at).then_some(first);
     let start = cursor.unwrap_or(1);
-    let vertices: Vec<_> = route
-        .get(start..)?
+    let waypoints: Vec<_> = route
+        .iter()
+        .chain(closing)
+        .skip(start)
+        .take(movement_path::MAX_POINTS + 1)
+        .collect();
+    let vertices: Vec<_> = waypoints
         .iter()
         .take(movement_path::MAX_POINTS)
         .map(|wp| (wp.at.x, wp.at.y, wp.at.z))
         .collect();
     (1..=vertices.len()).rev().find_map(|n| {
-        movement_path::wire_points(&vertices[..n])
-            .map(|points| (route.get(start + n).map_or(0, |wp| wp.id), points))
+        movement_path::wire_points(&vertices[..n]).map(|points| {
+            let next = waypoints.get(n).copied().unwrap_or(second);
+            (next.id, points)
+        })
     })
 }
 
 #[test]
 fn cyclic_splines_resume_at_the_first_unsent_vertex_and_wrap_to_the_start() {
-    let mut route: Vec<_> = (0..=65)
+    let route: Vec<_> = (0..=65)
         .map(|i| {
             Waypoint::passing(
                 i + 100,
@@ -1363,7 +1373,6 @@ fn cyclic_splines_resume_at_the_first_unsent_vertex_and_wrap_to_the_start() {
             )
         })
         .collect();
-    route.push(Waypoint::passing(166, route[0].at));
     let (next, first) = cyclic_segment(&route, None).unwrap();
     assert_eq!((next, first.len()), (165, 64));
     assert_eq!(first[0], (1., 0., 0.));
@@ -1371,13 +1380,35 @@ fn cyclic_splines_resume_at_the_first_unsent_vertex_and_wrap_to_the_start() {
     let cursor = route.iter().position(|p| p.id == next);
     let (next, last) = cyclic_segment(&route, cursor).unwrap();
     assert_eq!(last, [(65., 0., 0.), (0., 0., 0.)]);
-    assert_eq!(next, 0);
+    assert_eq!(next, route[1].id);
     assert_eq!(
         cyclic_segment(&route, route.iter().position(|p| p.id == next))
             .unwrap()
             .1,
         first
     );
+}
+
+#[test]
+fn a_cyclic_route_with_an_authored_closing_point_does_not_repeat_it() {
+    let a = Point {
+        x: 0.,
+        y: 0.,
+        z: 0.,
+    };
+    let b = Point {
+        x: 5.,
+        y: 0.,
+        z: 0.,
+    };
+    let route = [
+        Waypoint::passing(1, a),
+        Waypoint::passing(2, b),
+        Waypoint::passing(3, a),
+    ];
+    let (next, points) = cyclic_segment(&route, None).unwrap();
+    assert_eq!(points, [(5., 0., 0.), (0., 0., 0.)]);
+    assert_eq!(next, 2);
 }
 
 impl IdleSink for CtxWorld<'_> {

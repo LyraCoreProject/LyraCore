@@ -832,8 +832,24 @@ impl MapEventCommand {
         source: u64,
         target: u64,
     ) -> bool {
+        let Some((map, instance, _)) =
+            crate::map_event::locate(ctx, source).or_else(|| crate::map_event::locate(ctx, target))
+        else {
+            return false;
+        };
+        self.execute_on_map(ctx, (map, instance), source, target)
+    }
+
+    pub(super) fn execute_on_map(
+        self,
+        ctx: &spacetimedb::ReducerContext,
+        scope: (u32, u64),
+        source: u64,
+        target: u64,
+    ) -> bool {
         crate::map_event::execute(
             ctx,
+            scope,
             source,
             target,
             self.command,

@@ -380,7 +380,7 @@ pub(crate) fn unlock_item_target(
             }
             return Some(lock_log(effect, guid));
         }
-        let opened = crate::gameobject::unlock_by_spell(
+        let object = crate::gameobject::unlock_by_spell(
             ctx,
             caster_guid,
             item_guid,
@@ -388,9 +388,7 @@ pub(crate) fn unlock_item_target(
             cast_item_entry,
         )
         .ok()?;
-        if let Some(object) = opened {
-            crate::quest::on_gameobject_cast(ctx, caster_guid, &object, effect.spell_id);
-        }
+        crate::quest::on_gameobject_cast(ctx, caster_guid, &object, effect.spell_id);
     } else {
         let (item, opening) =
             item_opening(ctx, caster_guid, effect, item_guid, cast_item_entry).ok()?;

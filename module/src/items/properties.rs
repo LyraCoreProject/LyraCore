@@ -252,6 +252,10 @@ pub(crate) fn enchantments<'a>(
         })
 }
 
+pub(crate) fn bound_by_enchantment(ctx: &ReducerContext, item: &crate::ItemInstance) -> bool {
+    enchantments(ctx, item).any(|(effect, _)| effect.kind == kind::SOULBIND)
+}
+
 impl ItemEnchantment {
     // item_property::spell_effects packs the enchant slot, spell effect and stat expansion.
     // A type-3 effect without a flat stat retains its spell. Only that effect needs an aura.

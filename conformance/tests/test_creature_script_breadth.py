@@ -129,6 +129,15 @@ class CreatureScriptBreadthTests(unittest.TestCase):
         self.assertEqual(handled, {0, 7, 13, 15})
         self.assertEqual(covered, {})
 
+    def test_command_support_is_independent_of_recorded_evidence(self):
+        self.connection.executemany(
+            'INSERT INTO generic_scripts VALUES (73, ?, 0, 0, 0, 0, 0, 0)',
+            [(kind,) for kind in (19, 20, 69, 80, 89, 93, 94, 9999)],
+        )
+        _, covered, handled, _ = script_breadth.measure(self.connection, [])
+        self.assertEqual(handled, {0, 7, 13, 15, 19, 20, 69, 80, 89, 93})
+        self.assertEqual(covered, {})
+
     def test_quest_and_spell_credit_requires_the_source_and_its_result(self):
         quest = packet('answer', 0x198, entry=6627)
         menu = packet('hello', 0x17D, guid=BRAUG, text_id=5820)
