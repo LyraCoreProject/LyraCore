@@ -250,13 +250,19 @@ def pool(party, solo):
 
 def cast_hit(p, spell, target=0):
     if target:
+        aimed_at = p.points[target]
         face(p, target)
     p.send(0x12e, cast(spell, target))
     packets = p.collect()
-    # A mob can cross the player between movement updates. Turn around only
-    # after UNIT_NOT_INFRONT, while the cast we mean to interrupt is still live.
+    # UNIT_NOT_INFRONT can arrive with the movement that took the target behind us.
     if target and (0x130, pack('<IBB', spell, 2, 0x7c)) in packets:
-        face(p, target, math.pi)
+        if p.points[target] == aimed_at:
+            face(p, target, math.pi)
+        else:
+            # Taunt can chase. Kick must land before the enemy finishes casting.
+            if spell == 355 and math.dist(p.point, p.points[target]) > 4:
+                p.approach(target)
+            face(p, target)
         p.send(0x12e, cast(spell, target))
         packets = p.collect()
     results = [b.hex() for op, b in packets if op == 0x130 and u32(b) == spell]
