@@ -1,8 +1,10 @@
 from contextlib import chdir, closing
 import hashlib
+from http.client import IncompleteRead
 import importlib.util
 import io
 import json
+import os
 from pathlib import Path
 import sqlite3
 import stat
@@ -59,8 +61,17 @@ class FetchTests(unittest.TestCase):
         }
         if self.lock.exists():
             accepted = FETCH.read_lock(self.lock)
-            payloads[f"{FETCH.API}/compare/{accepted['commit']}...{commit}"] = json.dumps({"status": comparison}).encode()
-        return patch.object(FETCH, "request", side_effect=lambda url, _accept: io.BytesIO(payloads[url]))
+            payloads[f"{FETCH.API}/compare/{accepted['commit']}...{commit}"] = (
+                comparison if isinstance(comparison, HTTPError) else json.dumps({"status": comparison}).encode()
+            )
+
+        def respond(url, _accept):
+            payload = payloads[url]
+            if isinstance(payload, HTTPError):
+                raise payload
+            return io.BytesIO(payload)
+
+        return patch.object(FETCH, "request", side_effect=respond)
 
     def test_default_output_is_rooted_at_the_checkout_from_another_directory(self):
         with chdir(self.root), patch.object(sys, "argv", [str(SPEC.origin)]), \
@@ -70,6 +81,134 @@ class FetchTests(unittest.TestCase):
         expected = Path(SPEC.origin).resolve().parents[2] / ".import" / "vmangos"
         fetch.assert_called_once_with(expected, FETCH.DEFAULT_LOCK, False)
         self.assertFalse((self.root / ".import").exists())
+
+    def pin(self):
+        artifact = io.BytesIO()
+        with zipfile.ZipFile(artifact, "w") as outer:
+            outer.writestr("db-sqlite-abcdef0.zip", self.archive)
+        data = artifact.getvalue()
+        FETCH.write_json(self.lock, {
+            **FETCH.snapshot_lock(COMMIT, MIGRATIONS), "format_version": 2, "artifact_id": 88,
+            "artifact_sha256": hashlib.sha256(data).hexdigest(),
+            "sqlite_sha256": hashlib.sha256(self.sqlite).hexdigest(),
+        })
+        return data
+
+    @patch.dict(os.environ, {"LYRACORE_VMANGOS_SQLITE": ""})
+    def test_locked_fetch_ignores_latest_and_rechecks_cached_sqlite(self):
+        data = self.pin()
+        with patch.object(FETCH, "request", return_value=io.BytesIO(data)) as get:
+            report = FETCH.fetch_locked(self.output, self.lock)
+            self.assertEqual(report["commit"], COMMIT)
+            self.assertEqual(FETCH.fetch_locked(self.output, self.lock), report)
+            get.assert_called_once_with("https://nightly.link/vmangos/core/actions/artifacts/88.zip",
+                                        "application/octet-stream")
+            Path(report["sqlite_path"]).write_bytes(b"changed")
+            with self.assertRaisesRegex(ValueError, "SQLite SHA-256"):
+                FETCH.fetch_locked(self.output, self.lock)
+
+    def test_locked_fetch_refuses_changed_artifact_and_local_substitute(self):
+        self.pin()
+        with patch.dict(os.environ, {"LYRACORE_VMANGOS_SQLITE": ""}), \
+                patch.object(FETCH, "request", return_value=io.BytesIO(b"changed")), \
+                self.assertRaisesRegex(ValueError, "artifact SHA-256"):
+            FETCH.fetch_locked(self.output, self.lock)
+        with patch.dict(os.environ, {"LYRACORE_VMANGOS_SQLITE": str(self.lock)}), \
+                self.assertRaisesRegex(ValueError, "SQLite SHA-256"):
+            FETCH.fetch_locked(self.output, self.lock)
+        self.assertFalse((self.output / "current.json").exists())
+
+    def test_local_override_repairs_corrupt_cache_only_after_verification(self):
+        self.pin()
+        local = self.root / "fixture.sqlite"
+        with patch.dict(os.environ, {"LYRACORE_VMANGOS_SQLITE": str(local)}), \
+                patch.object(FETCH, "request", side_effect=AssertionError("unexpected download")):
+            report = FETCH.fetch_locked(self.output, self.lock)
+            cached = Path(report["sqlite_path"])
+            cached.write_bytes(b"corrupt")
+            self.assertEqual(FETCH.fetch_locked(self.output, self.lock), report)
+            self.assertEqual(cached.read_bytes(), self.sqlite)
+            local.write_bytes(b"wrong file")
+            with self.assertRaisesRegex(ValueError, "SQLite SHA-256"):
+                FETCH.fetch_locked(self.output, self.lock)
+            self.assertEqual(cached.read_bytes(), self.sqlite)
+            self.assertFalse(list(self.output.glob(".fetch-*")))
+
+    @patch.dict(os.environ, {"LYRACORE_VMANGOS_SQLITE": ""})
+    def test_expired_artifact_explains_both_recovery_options(self):
+        self.pin()
+        gone = HTTPError("https://nightly.link/", 410, "Gone", {}, None)
+        with patch.object(FETCH, "request", side_effect=gone), self.assertRaisesRegex(
+                ValueError, "expired.*without --pinned.*LYRACORE_VMANGOS_SQLITE"):
+            FETCH.fetch_locked(self.output, self.lock)
+        self.assertFalse((self.output / "current.json").exists())
+
+    def test_latest_does_not_depend_on_the_pinned_commit_still_being_reachable(self):
+        self.pin()
+        pin = FETCH.read_lock(self.lock)
+        FETCH.write_json(self.lock, {**pin, "commit": "0" * 40})
+        with self.network(comparison=HTTPError(FETCH.API, 404, "Not Found", {}, None)):
+            report = FETCH.fetch(self.output, self.lock)
+        self.assertEqual(report["commit"], COMMIT)
+        self.assertFalse(report["matches_accepted_lock"])
+        self.assertEqual(report["comparison_to_previous_lock"], "previous lock unreachable")
+
+    def test_rate_limited_comparison_keeps_the_verified_latest_snapshot(self):
+        self.pin()
+        pin = FETCH.read_lock(self.lock)
+        FETCH.write_json(self.lock, {**pin, "commit": "0" * 40})
+        before = self.lock.read_bytes()
+        for code, headers in [(403, {"X-RateLimit-Remaining": "0"}), (429, {})]:
+            error = HTTPError(FETCH.API, code, "rate limited", headers, None)
+            with self.subTest(code=code), self.network(comparison=error):
+                report = FETCH.fetch(self.output, self.lock)
+                self.assertEqual(report["comparison_to_previous_lock"], "rate limited")
+                self.assertIn("rate limit", report["warning"])
+                self.assertIn("Retry later", report["warning"])
+                self.assertFalse(report["matches_accepted_lock"])
+                self.assertEqual(Path(report["sqlite_path"]).read_bytes(), self.sqlite)
+                self.assertEqual(json.loads((self.output / "current.json").read_text()), report)
+                self.assertEqual(self.lock.read_bytes(), before)
+
+    @patch.dict(os.environ, {"LYRACORE_VMANGOS_SQLITE": ""})
+    def test_interrupted_download_in_either_mode_cleans_up_and_explains_retry(self):
+        class Interrupted(io.BytesIO):
+            def read(self, size=-1):
+                if self.tell():
+                    raise IncompleteRead(b"partial")
+                return super().read(size)
+
+        self.pin()
+        current = self.output / "current.json"
+        FETCH.write_json(current, {"previous": True})
+        for options in [[], ["--locked"]]:
+            args = [str(SPEC.origin), "--output", str(self.output), "--lock", str(self.lock), *options]
+            with self.subTest(options=options), self.network() as get, \
+                    patch.object(sys, "argv", args), patch.object(sys, "stderr", io.StringIO()) as stderr:
+                respond = get.side_effect
+                get.side_effect = lambda url, accept: (
+                    Interrupted(b"first chunk") if accept == "application/octet-stream" else respond(url, accept)
+                )
+                self.assertEqual(FETCH.main(), 1)
+                self.assertIn("Run the import again", stderr.getvalue())
+                self.assertEqual(json.loads(current.read_text()), {"previous": True})
+                self.assertEqual(list(self.output.iterdir()), [current])
+
+    def test_latest_does_not_claim_a_pin_match_for_different_sqlite_bytes(self):
+        self.pin()
+        pin = FETCH.read_lock(self.lock)
+        FETCH.write_json(self.lock, {**pin, "sqlite_sha256": "0" * 64})
+        with self.network():
+            report = FETCH.fetch(self.output, self.lock)
+        self.assertFalse(report["matches_accepted_lock"])
+        self.assertEqual(report["comparison_to_previous_lock"], "SQLite digest changed")
+
+    def test_latest_does_not_replace_artifact_pin(self):
+        self.pin()
+        before = self.lock.read_bytes()
+        with self.network():
+            self.assertTrue(FETCH.fetch(self.output, self.lock)["matches_accepted_lock"])
+        self.assertEqual(self.lock.read_bytes(), before)
 
     def test_snapshot_comparison_reports_newer_older_and_diverged_commits(self):
         accepted = FETCH.snapshot_lock("0" * 40, MIGRATIONS)
