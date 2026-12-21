@@ -51,7 +51,7 @@ and vmangos C++ at `d9173eca3ea08dd985c52dabbcc826898d1d0b77`. Do not edit it by
 | Aura types | 66 / 82 | 96.9% (941 / 971) | 0 | 0 | yes |
 | Implicit targets | 20 / 27 | 97.8% (1351 / 1381) | 0 | 0 | yes |
 | Quest objectives | 6 / 11 | 95.6% (4542 / 4749) | 1 | 0 | yes |
-| Equipment inventory types | 25 / 27 | 99.5% (10722 / 10775) | 1 | 0 | yes |
+| Equipment inventory types | 25 / 27 | 99.5% (10722 / 10775) | 0 | 0 | yes |
 | GameObject types | 12 / 28 | 96.6% (9057 / 9368) | 12 | 0 | yes |
 | Gossip option kinds | 6 / 17 | 95.7% (2542 / 2654) | 6 | 0 | yes |
 | Creature AI event types | 13 / 34 | 95.1% (5880 / 6179) | 7 | 0 | yes |
@@ -286,7 +286,7 @@ Ranked by weight. Examples show item IDs.
 | Rank | Kind | Name | Weight | Handled | Examples |
 | ---: | ---: | --- | ---: | --- | --- |
 | 1 | 22 | Off-hand weapon | 34 | yes | 1018, 3044, 3865 |
-| 2 | 28 | Relic | 19 | no | 22316, 22345, 22395 |
+| 2 | 28 | Relic | 19 | yes | 22316, 22345, 22395 |
 
 ### Equipment inventory types: covered kinds
 
