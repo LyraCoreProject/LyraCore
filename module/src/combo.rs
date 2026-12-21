@@ -112,20 +112,10 @@ pub(crate) fn add_combo_point(ctx: &ReducerContext, owner_guid: u64, target_guid
     if target.dead || !owner.is_player() {
         return;
     }
-    let player_side = if target.is_player() {
-        Some(target.guid)
-    } else {
-        entities
-            .guid()
-            .find(target.owner_guid)
-            .filter(|side| side.is_player())
-            .map(|side| side.guid)
-    };
     // A builder that ends a Duel leaves the loser alive but no longer an enemy.
-    if player_side.is_some_and(|side| {
-        crate::combat::relation(ctx, &owner, &target) != crate::combat::Relation::Hostile
-            && !crate::duel::active_opponents(ctx, owner_guid, side)
-    }) {
+    if (target.is_player() || crate::pvp::affecting_character(ctx, &target).is_some())
+        && crate::combat::relation(ctx, &owner, &target) != crate::combat::Relation::Hostile
+    {
         return;
     }
     change_points(ctx, owner_guid, target_guid, count);

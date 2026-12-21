@@ -2903,6 +2903,7 @@ fn run_spell_effects(
     let (in_flight, scheduled) = flights.launch(
         ctx,
         can_trigger,
+        harmful,
         &landed,
         &mut targets.weapon_targets,
         |unit| targets.units.first().is_some_and(|&first| first != unit),
@@ -2964,8 +2965,19 @@ fn run_spell_effects(
         finish_items(craft);
         return impact_pending;
     }
-    if landed.iter().any(|(target, _)| !in_flight.contains(target)) {
-        crate::threat::add_table_threat(ctx, caster_guid, hdr.spell_id, &landed);
+    if !harmful || in_flight.is_empty() {
+        if landed.iter().any(|(target, _)| !in_flight.contains(target)) {
+            crate::threat::add_table_threat(ctx, caster_guid, hdr.spell_id, &landed);
+        }
+    } else {
+        let arrived: Vec<_> = landed
+            .iter()
+            .copied()
+            .filter(|(target, _)| !in_flight.contains(target))
+            .collect();
+        if !arrived.is_empty() {
+            crate::threat::add_table_threat(ctx, caster_guid, hdr.spell_id, &arrived);
+        }
     }
     if hdr.cast_flags & CAST_FLAG_RANGED_AUTO_REPEAT == 0 {
         if hdr.channelled() {
