@@ -53,7 +53,7 @@
       "covered": 12,
       "weight": 9368,
       "covered_weight": 9057,
-      "unhandled": 12,
+      "unhandled": 4,
       "blocked": 0
     },
     {
@@ -62,7 +62,7 @@
       "covered": 6,
       "weight": 2654,
       "covered_weight": 2542,
-      "unhandled": 6,
+      "unhandled": 0,
       "blocked": 0
     },
     {
@@ -107,7 +107,7 @@
       "covered": 14,
       "weight": 194,
       "covered_weight": 164,
-      "unhandled": 2,
+      "unhandled": 0,
       "blocked": 0
     },
     {
