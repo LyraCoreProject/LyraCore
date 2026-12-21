@@ -812,11 +812,11 @@ pub(crate) fn buy(
             "trainer does not serve the buyer",
         )
     })?;
-    if !crate::nav::has_los(
+    if !crate::nav::unit_los(
         ctx,
-        trainer.map_id,
-        trainer.instance_id,
+        &trainer,
         crate::world::position(ctx, &trainer).point(),
+        caster.guid,
         crate::world::position(ctx, &caster).point(),
     ) {
         return Err(refused(
