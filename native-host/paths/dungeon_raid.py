@@ -22,6 +22,10 @@ GURUB = (-11915.8, -1236.43, 96.15)
 RAID_EXIT = (-11917, -1221, 97.56)
 VENOXIS = (-12029, -1733, 43)
 JEKLIK = (-12288, -1380, 145)
+FLAMESTRIKE = 11829
+KICK_COOLDOWN_SECONDS = 10
+KICK_LOCKOUT_SECONDS = 5
+KICK_ATTEMPTS = 4
 
 
 def stamp():
@@ -248,7 +252,7 @@ def pool(party, solo):
     return f'entrance pool copies: {len(a)} shared, {len(c)} solo'
 
 
-def cast_hit(p, spell, target=0):
+def cast_hit(p, spell, target=0, *, allow_melee_miss=False):
     if target:
         aimed_at = p.points[target]
         face(p, target)
@@ -271,6 +275,10 @@ def cast_hit(p, spell, target=0):
     check(go, f'no spell go for {spell}, results={results}')
     if target:
         hits, misses, _ = spell_go_parts(go)
+        # SPELL_MISS_MISS, SPELL_MISS_DODGE, SPELL_MISS_PARRY.
+        if allow_melee_miss and target not in hits and any(
+                guid == target and reason in (1, 3, 4) for guid, reason in misses):
+            return None
         check(target in hits, f'spell={spell}, hits={hits}, misses={misses}')
     return f'SMSG_SPELL_GO {spell}'
 
@@ -343,27 +351,49 @@ def taunt(tank):
     return 'Taunt followed by Evoker attack on warrior'
 
 
+def evoker_flamestrike(guid, op, body):
+    return op in (0x131, 0x132) and packed_guid(body) == guid and spell_id(body) == FLAMESTRIKE
+
+
 def interrupt(p):
     g = p.evoker
-    p.approach(g)
-    while True:
-        op, body = p.receive()
-        if op == 0x131 and packed_guid(body) == g and spell_id(body) in (11829, 4979):
-            spell = spell_id(body)
-            for _ in range(2):
-                body = body[1 + body[0].bit_count():]
-            timer = u32(body, 6)
-            if timer:
+    missed = 0
+    try:
+        for _ in range(KICK_ATTEMPTS):
+            p.approach(g)
+            # Quick Flame Ward is Physical. Flamestrike is the Evoker's Fire spell.
+            while True:
+                op, body = p.receive()
+                if op == 0x131 and evoker_flamestrike(g, op, body):
+                    break
+            begin = len(p.events)
+            sent_at = time.monotonic()
+            if cast_hit(p, 1766, g, allow_melee_miss=True):
                 break
-    begin = len(p.events)
-    cast_hit(p, 1766, g)
-    time.sleep(timer / 1000)
-    p.collect()
-    after = p.events[begin:]
-    check((0x2a6, pack('<QI', g, spell)) in after, f'no cancellation for {spell}')
-    check(not any(op == 0x132 and packed_guid(b) == g and spell_id(b) == spell for op, b in after),
-          f'{spell} completed after Kick')
-    return f'Kick interrupted {spell}, no completion after {timer} ms'
+            missed += 1
+            if missed < KICK_ATTEMPTS:
+                time.sleep(KICK_COOLDOWN_SECONDS)
+        else:
+            raise ValueError(f'Kick never landed after {missed} misses')
+
+        after = p.events[begin:]
+        check((0x2a6, pack('<QI', g, FLAMESTRIKE)) in after,
+              f'Kick landed after {missed} misses but Flamestrike was not cancelled')
+        check(not any(evoker_flamestrike(g, op, body) for op, body in after),
+              'Evoker started or completed Flamestrike during the Kick exchange')
+
+        # Time from before the Kick request bounds the duration observable on the client.
+        while True:
+            op, body = p.receive()
+            if evoker_flamestrike(g, op, body):
+                check(op == 0x131, 'interrupted Flamestrike completed without a fresh cast start')
+                elapsed = time.monotonic() - sent_at
+                check(elapsed >= KICK_LOCKOUT_SECONDS,
+                      f'Evoker restarted Flamestrike during Kick lockout ({elapsed:.2f}s)')
+                return (f'Kick cancelled Flamestrike after {missed} missed Kicks, '
+                        f'next Flamestrike observed {elapsed:.2f}s after the Kick request')
+    except TimeoutError as error:
+        raise TimeoutError(f'interrupt timed out after {missed} Kick misses: {error}') from error
 
 
 def face(p, g, offset=0):
@@ -843,8 +873,8 @@ def run(walk):
     step('pull', 'Evoker attacks rogue', lambda: pull(party), needs=['copies'], timeout=90)
     step('pack', 'fight multiple Defias', lambda: pack_attack(party), needs=['pull'], timeout=60)
     step('taunt', 'warrior takes the target', lambda: taunt(tank), needs=['pull', 'stance'])
-    step('interrupt', 'Kick stops Evoker cast', lambda: interrupt(rogue),
-         needs=['pull', 'kick_training'], timeout=90)
+    step('interrupt', 'Kick cancels Flamestrike and locks Fire for 5 seconds', lambda: interrupt(rogue),
+         needs=['pull', 'kick_training'], timeout=120)
     step('clear', 'kill Evoker and nearby attackers', lambda: clear(party, rogue.evoker),
          needs=['pull'], timeout=150)
     step('occupied', 'reset refused inside', lambda: occupied(rogue), needs=['copies'])
