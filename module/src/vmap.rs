@@ -486,17 +486,35 @@ pub fn activate_vmap_generation(ctx: &ReducerContext, generation_id: u64) -> Res
     require_vmap_import(ctx)?;
     let mut generation = generation(ctx, generation_id)?;
     require_verified(generation.state)?;
+    retire_active(ctx, generation.map_id);
+    generation.state = ACTIVE;
+    ctx.db.game_vmap_generation().id().update(generation);
+    Ok(())
+}
+
+#[reducer]
+pub fn mark_empty_vmap(ctx: &ReducerContext, map_id: u32) -> Result<(), String> {
+    require_vmap_import(ctx)?;
+    if map_id <= 1 {
+        return Err("a continent requires a collision generation".into());
+    }
+    retire_active(ctx, map_id);
+    crate::import_meta::stamp(
+        ctx,
+        &lyracore_shared::vmap::empty_vmap_family(map_id),
+        &lyracore_shared::vmap::whole_instance_selection(map_id),
+        "no collidable static models in WDT or ADTs",
+        0,
+    );
+    Ok(())
+}
+
+fn retire_active(ctx: &ReducerContext, map_id: u32) {
     let generations = ctx.db.game_vmap_generation();
-    for mut active in generations
-        .by_map_state()
-        .filter((generation.map_id, ACTIVE))
-    {
+    for mut active in generations.by_map_state().filter((map_id, ACTIVE)) {
         active.state = DISCARDED;
         generations.id().update(active);
     }
-    generation.state = ACTIVE;
-    generations.id().update(generation);
-    Ok(())
 }
 
 /// Marks a non-active generation discarded and removes one batch; repeat until its row is gone.
@@ -978,6 +996,38 @@ pub(crate) fn active_vmap_nav_coverage_manifest(
         .filter(|manifest| manifest.complete)
 }
 
+pub(crate) fn imported_geometry(ctx: &ReducerContext, map_id: u32, whole: bool) -> bool {
+    let Some(active) = ctx
+        .db
+        .game_vmap_generation()
+        .by_map_state()
+        .filter((map_id, ACTIVE))
+        .next()
+    else {
+        return whole
+            && crate::import_meta::is_imported(
+                ctx,
+                &lyracore_shared::vmap::empty_vmap_family(map_id),
+            );
+    };
+    !whole
+        || whole_instance_ready(
+            map_id,
+            &active.selection_identity,
+            active.expected_chunks,
+            active.expected_bytes,
+        )
+}
+
+fn whole_instance_ready(map_id: u32, selection: &str, chunks: u32, bytes: u64) -> bool {
+    use lyracore_shared::vmap::{
+        whole_instance_selection, HEADER_BYTES, MIN_INSTANCE_TRIANGLES, TRI_BYTES,
+    };
+    let header_bytes = u64::from(chunks) * HEADER_BYTES as u64;
+    selection == whole_instance_selection(map_id)
+        && bytes >= header_bytes + (MIN_INSTANCE_TRIANGLES * TRI_BYTES) as u64
+}
+
 pub(crate) fn active_generation_id(ctx: &ReducerContext, map_id: u32) -> Option<u64> {
     let load = || {
         ctx.db
@@ -1425,6 +1475,20 @@ pub(crate) fn is_indoor(ctx: &ReducerContext, map_id: u32, x: f32, y: f32, z: f3
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn whole_instance_readiness_rejects_an_entrance_slice_wrong_map_and_tiny_generation() {
+        let selection = "map=36;whole-instance";
+        assert!(whole_instance_ready(36, selection, 1, 4505));
+        assert!(!whole_instance_ready(36, selection, 2, 4465));
+        assert!(!whole_instance_ready(33, selection, 1, 4505));
+        assert!(!whole_instance_ready(
+            36,
+            "map=36;instance-slice=deadmines-entry-exit",
+            9,
+            180000
+        ));
+    }
 
     #[test]
     fn initial_vmap_approval_requires_the_reviewed_active_set_and_a_finished_import() {
