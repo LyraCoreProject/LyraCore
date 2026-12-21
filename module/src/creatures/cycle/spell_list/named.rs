@@ -428,7 +428,7 @@ impl Named {
                 phalanx::ENTRY | 9018 | 9499 | 9938 => {
                     phalanx::strict(action, caster.timers.is_none())
                 }
-                4863 | 8400 | 8983 | 11439 | 12225 => true,
+                4863 | 8400 | 8983 | 11439 | 12225 | 16441 => true,
                 // Arcing_Timer < diff. Its initial value is undefined in the source.
                 7228 => action.slot.spell_id == 8374 && caster.timers.is_some(),
                 // Dispel starts ready. Shadowform and Psychic Scream have no countdown.
