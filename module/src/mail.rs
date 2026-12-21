@@ -231,7 +231,7 @@ fn validate_attachment(
             .to_string()
             .into());
     }
-    if inst.soulbound {
+    if inst.soulbound || crate::items::properties::bound_by_enchantment(ctx, &inst) {
         return Err(MailRefusal::ItemIsSoulbound);
     }
     let templates = ctx.db.game_item_template();

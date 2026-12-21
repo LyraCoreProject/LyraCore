@@ -16,7 +16,7 @@ pub const IMPORT_FAMILY: &str = "battlegrounds";
 pub const fn alterac_beacon(entry: u32) -> Option<(u32, u32)> {
     match entry {
         178724..=178726 => Some((83, 13161)),
-        178545 | 178547 | 178549 => Some((84, 13178)),
+        178545 | 178547 | 178549 | 178605 => Some((84, 13178)),
         _ => None,
     }
 }

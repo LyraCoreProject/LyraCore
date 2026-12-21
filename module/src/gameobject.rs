@@ -2508,6 +2508,12 @@ pub(crate) fn respawn_timer_elapsed(ctx: &ReducerContext, go_guid: u64) {
         }
         return;
     }
+    if let Some(delay) = environment::mine_delay(ctx, &object) {
+        let mut mine = object;
+        mine.respawn_at_micros = respawn_deadline(ctx, delay);
+        mine.update(ctx);
+        return;
+    }
     // A visible, inactive door may have a script-selected pose. Expiring a
     // stale timer must not turn that pose into an activation or a respawn.
     if !object.despawned
@@ -3342,6 +3348,22 @@ pub(crate) fn usable_go(
     reachable_go(ctx, caster_guid, go_guid).map_err(Into::into)
 }
 
+pub(crate) fn auction_house_id(ctx: &ReducerContext, guid: u64, client_id: u64) -> Option<u32> {
+    let target = script::server_id(ctx, client_id);
+    if script::removing(ctx, target)
+        || !crate::helpers::acting_entity_by_guid(ctx, guid)
+            .is_some_and(|user| user.is_player() && !user.dead)
+    {
+        return None;
+    }
+    let (go, template) = reachable_go(ctx, guid, target).ok()?;
+    (template.type_id == go_type::AUCTION_HOUSE
+        && (1..=7).contains(&template.data0)
+        && script::client_id(ctx, &go) == client_id
+        && runtime_flags(ctx, &go, &template) & GO_FLAG_NO_INTERACT == 0)
+        .then_some(template.data0)
+}
+
 enum ReachRefusal {
     OtherMap,
     OtherInstance,
@@ -3372,7 +3394,9 @@ impl From<ReachRefusal> for crate::actor::ActionRefusal {
 // GameObjectInfo::GetInteractionDistance, build 5875.
 fn interaction_radius(kind: u8) -> f32 {
     match kind {
-        go_type::QUESTGIVER | 9 | go_type::FLAG_STAND | go_type::FLAG_DROP | 27 => 5.55556,
+        go_type::QUESTGIVER | go_type::TEXT | go_type::FLAG_STAND | go_type::FLAG_DROP | 27 => {
+            5.55556
+        }
         4 => 10.0,                                       // binder
         go_type::CHAIR | go_type::FISHING_NODE => 100.0, // chair and fishing node
         12 => 0.0,                                       // area damage
@@ -3730,24 +3754,22 @@ pub(crate) fn opening_target(
     })
 }
 
-/// Spell::EffectOpenLock. Only the first opening supplies an object for quest credit.
 pub(crate) fn unlock_by_spell(
     ctx: &ReducerContext,
     caster_guid: u64,
     go_guid: u64,
     effect: &crate::SpellEffect,
     cast_item_entry: Option<u32>,
-) -> Result<Option<GameObject>, CastGateRefusal> {
+) -> Result<GameObject, CastGateRefusal> {
     unlock_gameobject(ctx, caster_guid, go_guid, Some((effect, cast_item_entry)))
 }
 
-/// Returns the object only when this action actually opens the lock.
 fn unlock_gameobject(
     ctx: &ReducerContext,
     caster_guid: u64,
     go_guid: u64,
     cast: Option<(&crate::SpellEffect, Option<u32>)>,
-) -> Result<Option<GameObject>, CastGateRefusal> {
+) -> Result<GameObject, CastGateRefusal> {
     let (go, tmpl) = opening_target(ctx, caster_guid, go_guid)?;
     check_opening_state(ctx, caster_guid, &go, &tmpl, true)?;
     if tmpl.lock_id == 0 {
@@ -3794,8 +3816,7 @@ fn unlock_gameobject(
         climb
     };
     let locks = ctx.db.game_gameobject_unlocked();
-    let first = locks.go_guid().find(go_guid).is_none();
-    if first {
+    if locks.go_guid().find(go_guid).is_none() {
         locks.insert(GameObjectUnlocked { go_guid });
     }
     // SendLoot and the open callbacks precede UpdateGatherSkill. The
@@ -3829,7 +3850,7 @@ fn unlock_gameobject(
             }
         }
     }
-    Ok(first.then_some(go))
+    Ok(go)
 }
 
 pub(crate) fn request_use_gameobject(
@@ -4041,7 +4062,9 @@ pub(crate) fn immune_use(ctx: &ReducerContext, guid: u64, template: &GameObjectT
 fn usable_mounted(kind: u8, allow_mounted: bool) -> bool {
     match kind {
         19 => true, // mailbox
-        go_type::QUESTGIVER | 9 | go_type::GOOBER | go_type::SPELLCASTER => allow_mounted,
+        go_type::QUESTGIVER | go_type::TEXT | go_type::GOOBER | go_type::SPELLCASTER => {
+            allow_mounted
+        }
         _ => false,
     }
 }
@@ -4052,6 +4075,8 @@ enum UseSource {
     Spell,
     Script,
 }
+
+const GO_FLAG_NO_INTERACT: u32 = 0x10;
 
 /// Returns whether the client can open a chest Loot Window for this use.
 #[expect(
@@ -4067,7 +4092,6 @@ fn use_resolved_gameobject(
 ) -> Result<bool, String> {
     let scripted = matches!(source, UseSource::Script);
     // HandleGameObjectUseOpcode checks the template flags before scripts and hooks.
-    const GO_FLAG_NO_INTERACT: u32 = 0x10;
     use crate::encounter::dungeons::blackfathom;
     if matches!(source, UseSource::Request | UseSource::Operator)
         && (script::flags(ctx, go.guid, tmpl.flags) & GO_FLAG_NO_INTERACT != 0
@@ -4255,6 +4279,30 @@ fn use_resolved_gameobject(
     match tmpl.type_id {
         go_type::QUESTGIVER if player => {
             crate::native::gossip::open_object(ctx, &user, &go, tmpl.type_id)?;
+        }
+        go_type::TEXT if player => {
+            // Older World imports preserved text.pageID only in the query data.
+            if tmpl.data0 != 0
+                || ctx
+                    .db
+                    .game_gameobject_query()
+                    .entry()
+                    .find(tmpl.entry)
+                    .and_then(|query| query.data.first().copied())
+                    .is_some_and(|page| page != 0)
+            {
+                crate::native::object::page_text(ctx, caster_guid, go.guid);
+            }
+        }
+        go_type::AUCTION_HOUSE if player => {
+            if let Some(session) = crate::native::world_session(ctx, caster_guid) {
+                crate::native::auction::hello(
+                    ctx,
+                    session.connection_id,
+                    caster_guid,
+                    script::client_id(ctx, &go),
+                )?;
+            }
         }
         // ScriptCommand_ActivateGameObject invokes Use, bypassing the
         // client-only generic rejection but still running AI and GOHello.
