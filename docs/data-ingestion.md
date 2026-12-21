@@ -156,10 +156,7 @@ supporting a new meaning.
 
 ## Fetching the vmangos snapshot
 
-The CLI runs `python3 importer/scripts/pull-vmangos.py --locked` after consent. See
-[Which snapshot it uses](./importing-the-world.md#which-snapshot-it-uses) for cache and offline use.
-
-For `lyracore import --latest`, the script runs without `--locked`. The CLI supplies the project
+After consent, `lyracore import` runs `python3 importer/scripts/pull-vmangos.py` with the project
 output path. Run directly, the script defaults to the checkout's ignored `.import/vmangos/`. It reads
 the current `db_latest` release through GitHub's API, resolves the commit in the SQLite asset name to
 a full SHA, downloads that asset through the asset API, and checks GitHub's SHA-256 digest before
@@ -167,6 +164,10 @@ extraction. It reads only
 `sqlite-dump/mangos.sqlite` from the zip. Other members are ignored, and a duplicate or symlink
 SQLite member fails the fetch. The migrations query opens SQLite read-only with trusted schemas
 disabled.
+
+For `lyracore import --pinned`, the CLI passes `--locked` to the script. This optional download
+can expire. See [Which snapshot it uses](./importing-the-world.md#which-snapshot-it-uses)
+for the verified cache and local copy options.
 
 `importer/scripts/vmangos.lock` version 2 pins the repository, accepted commit, GitHub Actions
 artifact ID and SHA-256, extracted SQLite SHA-256 and migration fingerprint. The fingerprint is

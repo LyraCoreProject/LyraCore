@@ -108,6 +108,42 @@ class FetchTests(unittest.TestCase):
             FETCH.fetch_locked(self.output, self.lock)
         self.assertFalse((self.output / "current.json").exists())
 
+    @patch.dict(os.environ, {"LYRACORE_VMANGOS_SQLITE": ""})
+    def test_expired_artifact_explains_both_recovery_options(self):
+        self.pin()
+        gone = HTTPError("https://nightly.link/", 410, "Gone", {}, None)
+        with patch.object(FETCH, "request", side_effect=gone), self.assertRaisesRegex(
+                ValueError, "expired.*without --pinned.*LYRACORE_VMANGOS_SQLITE"):
+            FETCH.fetch_locked(self.output, self.lock)
+        self.assertFalse((self.output / "current.json").exists())
+
+    def test_latest_does_not_depend_on_the_pinned_commit_still_being_reachable(self):
+        self.pin()
+        pin = FETCH.read_lock(self.lock)
+        FETCH.write_json(self.lock, {**pin, "commit": "0" * 40})
+        with self.network() as get:
+            respond = get.side_effect
+
+            def without_commit(url, accept):
+                if "/compare/" in url:
+                    raise HTTPError(url, 404, "Not Found", {}, None)
+                return respond(url, accept)
+
+            get.side_effect = without_commit
+            report = FETCH.fetch(self.output, self.lock)
+        self.assertEqual(report["commit"], COMMIT)
+        self.assertFalse(report["matches_accepted_lock"])
+        self.assertEqual(report["comparison_to_previous_lock"], "previous lock unreachable")
+
+    def test_latest_does_not_claim_a_pin_match_for_different_sqlite_bytes(self):
+        self.pin()
+        pin = FETCH.read_lock(self.lock)
+        FETCH.write_json(self.lock, {**pin, "sqlite_sha256": "0" * 64})
+        with self.network():
+            report = FETCH.fetch(self.output, self.lock)
+        self.assertFalse(report["matches_accepted_lock"])
+        self.assertEqual(report["comparison_to_previous_lock"], "SQLite digest changed")
+
     def test_latest_does_not_replace_artifact_pin(self):
         self.pin()
         before = self.lock.read_bytes()
