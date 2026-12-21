@@ -2,8 +2,8 @@
 
 Use two fresh Human warriors. Set WALK_TRAVEL_CHARACTERS to their comma-separated
 names after granting GM access to both Accounts. The second Character observes
-and enters a separate Instance. The path uses staff commands for fixture placement,
-level and fare money.
+and enters a separate Instance. Leave room on the second Account for an Orc
+warrior. Staff commands arrange fixture placement, levels and fare money.
 """
 
 import math
@@ -613,17 +613,19 @@ def zeppelin_tower(player):
     return f'Orgrimmar Zeppelin platform at {actual}'
 
 
-def transport_clock(player, guid):
+def transport_clock(player, guid, arrivals=None):
     player.pending = f'transport CREATE and clock for {guid:#x}'
     packets = player.events
     while True:
         creates = creates_for(packets, guid)
         if creates:
-            _, block = creates[-1]
+            index, block = creates[-1]
             movement = 3 + block[1].bit_count()
             check(block[movement] & 0x52 == 0x52, 'transport CREATE has no animation clock')
+            now = time.monotonic()
+            received = arrivals.get(packets[index][1], now) if arrivals else now
             player.pending = None
-            return time.monotonic(), u32(block, movement + 21)
+            return received, u32(block, movement + 21)
         time.sleep(0.25)
         packets = player.collect()
 
@@ -633,9 +635,10 @@ def await_dock(player, clock, period, start, end):
     phase = (progress / 1000 + time.monotonic() - sampled_at) % period
     if not start <= phase <= end:
         deadline = time.monotonic() + (start - phase) % period
-        while time.monotonic() < deadline:
-            time.sleep(min(max(0, deadline - time.monotonic()), 1))
+        while (remaining := deadline - time.monotonic()) > 5:
+            time.sleep(min(remaining - 5, 1))
             player.collect()
+        time.sleep(max(0, deadline - time.monotonic()))
 
 
 def transport_heartbeat(player, guid, point, offset=(0, 0, 0, 0)):
@@ -694,11 +697,29 @@ def ride_lift(player):
                          (2070, 272, 61), (2039, 285, 56), (1991, 272, 51),
                          (1949, 242, 54), (1851, 238, 60), (1776, 239, 60),
                          (1688, 240, 56), (1601, 240, 55.4), (1554, 240.77, 55.72)])
-    player.close()
-    enter(player, player.name, race=2)
+    return enter_and_descend_lift(player)
+
+
+def enter_and_descend_lift(player):
+    player.logon()
+    read = player.world.read
+    arrivals = {}
+
+    def read_at_arrival(*args, **kwargs):
+        op, body = read(*args, **kwargs)
+        if op == 0xa9:
+            arrivals[body] = time.monotonic()
+        return op, body
+
+    # A busy Realm can send the lift CREATE several seconds before the PONG fence.
+    player.world.read = read_at_arrival
+    try:
+        player.enter()
+    finally:
+        player.world.read = read
     check(player.map == 0 and math.dist(player.point, LIFT_UPPER) < 15,
           f'upper lift landing reconnect returned map={player.map}, xyz={player.point}')
-    return descend_lift(player)
+    return descend_lift(player, arrivals)
 
 
 def wait_for_lift_floor(player, floor):
@@ -713,10 +734,11 @@ def wait_for_lift_floor(player, floor):
         time.sleep(0.35)
 
 
-def descend_lift(player):
+def descend_lift(player, arrivals):
     lift = gameobject(player, 20655)
     check(lift is not None, 'Undercity elevator entry 20655 missing near upper landing')
-    await_dock(player, transport_clock(player, lift), 16.667, 4.0, 6.5)
+    # Entry 20655 reaches its upper landing at 7000 ms and descends at 11833 ms.
+    await_dock(player, transport_clock(player, lift, arrivals), 16.667, 7.5, 10.0)
     transport_heartbeat(player, lift, LIFT_UPPER)
     actual = wait_for_lift_floor(player, LIFT_LOWER)
     player.point = actual
