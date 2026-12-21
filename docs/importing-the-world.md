@@ -12,12 +12,15 @@ two sources:
 - the [vmangos](https://github.com/vmangos/core) SQLite snapshot, which the import downloads;
 - the `Data/` folder of your own 1.12.1 client.
 
+Navigation and collision open each geometry archive they find, including `patch-3.MPQ` if
+present. An unreadable archive stops the import even if the client tables and terrain loaded.
+
 ## Run it
 
-The Realm must be running, because the import writes through it.
+The import writes to a running Realm. If it is stopped, run `lyracore start` in the Release
+project folder or `./lyracore dev up` in a Source Checkout. Then run the import in that folder.
 
 ```bash
-lyracore dev up
 lyracore import --client-data /path/to/WoW-1.12.1/Data
 ```
 
@@ -33,12 +36,14 @@ For a scripted run, `--accept` answers the consent question in advance.
 
 ## What it does
 
-1. Checks the client path.
-2. Downloads one compressed SQLite asset from vmangos and verifies GitHub's digest. It does not
+1. Downloads one compressed SQLite asset from vmangos and verifies GitHub's digest. It does not
    clone a repository.
-3. Checks the Source Profile and records the source commit.
-4. Loads the world content, the terrain and the navigation grid. This takes tens of minutes, most
-   of it in the terrain and navigation passes.
+2. Checks the client path.
+3. Checks the Source Profile against the downloaded snapshot. If it reports an `unapproved`
+   value, keep the error and the snapshot commit for a bug report. A retry with the same
+   snapshot and Release will fail the same check.
+4. Loads the world content, the terrain, the navigation grid and collision geometry. This takes
+   tens of minutes, most of it in the terrain and navigation passes.
 5. Loads the class trainers' spell offerings.
 6. Runs its checks: the global catalogues, the Human, Dwarf and Gnome, and Night Elf corridors,
    caster spells and the Deadmines.
@@ -61,6 +66,8 @@ GPL-2.0 migrations from `vmangos/core` are applied on top of base data from
 `brotalnia/database`, which has no license file.
 
 ## Collision geometry
+
+The regular import includes collision geometry. To refresh only that geometry, run
 
 ```bash
 lyracore import vmaps
