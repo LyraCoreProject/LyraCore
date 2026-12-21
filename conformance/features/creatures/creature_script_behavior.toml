@@ -600,7 +600,7 @@ tests = [
     { path = "module/src/creatures/cycle/harness/eventai_profile.rs", function = "missing_map_events_and_duplicate_starts_respect_the_list_abort_flag", rung = "unit" },
     { path = "module/src/map_event.rs", function = "map_event_notifications_visit_main_and_extra_targets_in_source_order", rung = "unit" },
     { path = "module/src/map_event.rs", function = "expiry_is_strict_then_main_and_ordered_extras_check_failure_first", rung = "unit" },
-    { path = "module/src/map_event.rs", function = "callbacks_use_each_live_source_and_the_original_target", rung = "unit" },
+    { path = "module/src/map_event.rs", function = "callbacks_keep_the_original_pair_and_only_live_extra_targets", rung = "unit" },
     { path = "module/src/map_event.rs", function = "event_data_defaults_to_zero_wraps_on_add_and_floors_on_subtract", rung = "unit" },
     { path = "module/src/map_event.rs", function = "target_updates_preserve_order_for_first_match_and_all_removal_modes", rung = "unit" },
     { path = "importer/src/eventai_vmangos.rs", function = "script_event_filters_on_both_id_and_data_without_a_timer", rung = "unit" },

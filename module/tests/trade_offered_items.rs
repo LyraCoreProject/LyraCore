@@ -268,6 +268,39 @@ fn an_offered_item_cannot_be_enchanted_until_it_leaves_the_trade() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn binding_enchantments_can_be_shown_in_trade_but_cannot_be_transferred() {
+    let f = fixture("trade-binding-enchant");
+    f.shard.insert_row(
+        "game_item_enchantment",
+        &[
+            ("id", &((u64::from(ENCHANT) << 8) | 192)),
+            ("enchant_id", &ENCHANT),
+            ("kind", &lyracore_shared::item_property::SOULBIND),
+        ],
+    );
+    let blade = f.grant_at(FIXTURE_BLADE, 23);
+    f.shard.assert_sql(&format!(
+        "UPDATE game_item_instance SET enchant_id = {ENCHANT} WHERE guid = {blade}"
+    ));
+
+    f.shard.assert_call("gw_initiate_trade", &[ACTOR, &f.other]);
+    f.shard.assert_call("gw_begin_trade", &[&f.partner]);
+    let slots = || {
+        f.shard
+            .query_rows("SELECT item_guid, trade_slot FROM game_trade_slot")
+    };
+    f.shard
+        .assert_call("gw_set_trade_item", &[ACTOR, "0", "23"]);
+    assert!(slots().is_empty());
+
+    f.shard
+        .assert_call("gw_set_trade_item", &[ACTOR, "6", "23"]);
+    assert_eq!(slots()[0]["item_guid"], blade);
+    assert_eq!(slots()[0]["trade_slot"], "6");
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_commit_whose_offered_item_is_gone_or_reowned_cancels_and_moves_no_gold() {
     let f = fixture("trade-offered-gone");
     let removals = [

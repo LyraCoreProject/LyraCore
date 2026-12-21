@@ -7,6 +7,7 @@ install no compiler and no database. To change core systems instead, see
 - **Linux x86_64 with glibc 2.35 or later**, such as Ubuntu 22.04, Debian 12 or Fedora 36 and later.
   Other machines can build their own Release from a Source Checkout. On Windows, follow the
   [Windows guide](./windows.md) first, then this page inside Ubuntu.
+- **OpenSSL 3 or newer** on your PATH, for the keys that `lyracore start` creates.
 - **`python3`**, for the world import.
 - **Alpha.** The Realm runs with its debug commands on. A new alpha has no update path: it needs a new
   project folder and a new import.
@@ -25,6 +26,9 @@ it into `~/.local/share/lyracore/` and links `~/.local/bin/lyracore` to it. It n
 `sh -s -- --version 0.1.0-alpha.1` picks a Release. To read the script first, download it and run
 `sh install.sh`.
 
+Run `command -v lyracore`. If it does not print the link you just installed, run
+`export PATH="$HOME/.local/bin:$PATH"` in this shell and add it to your shell profile.
+
 To install by hand, download `lyracore-<version>-linux-x86_64.tar.gz` and its `.sha256` from the
 Release page, check it with `sha256sum -c`, unpack it anywhere and run its `bin/lyracore`.
 
@@ -38,6 +42,8 @@ cd my-realm
 The project folder holds this Realm's data, keys and Packages. Run every later command inside it.
 
 ## 3. Start the Realm
+
+Check that the three ports below are free before you start. The Release uses fixed ports.
 
 ```bash
 lyracore start
@@ -70,8 +76,9 @@ waits for you to type `yes`. It takes tens of minutes.
 lyracore account create admin
 ```
 
-The password is at most 16 bytes and is not case-sensitive. Running the command again sets a new
-password.
+Use 1 to 16 printable ASCII characters for the password. Case does not matter. Running the
+command again sets a new password. Account names grant no privileges. To give a character
+GM commands after you create it, run `lyracore character gm NAME true` in the project folder.
 
 ## 6. Log in
 
