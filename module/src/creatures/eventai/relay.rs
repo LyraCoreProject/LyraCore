@@ -2703,11 +2703,26 @@ pub(crate) fn start_script(
     {
         return;
     }
-    if let Err(error) = queue_script(ctx, relay_id, source_guid, target_guid, None) {
+    if let Err(error) = queue_script(ctx, relay_id, source_guid, target_guid, None, None) {
         spacetimedb::log::error!(
             "{} script {script_id} from {source_guid} for {target_guid} did not start: {error}",
             table.source_table()
         );
+    }
+}
+
+pub(crate) fn queue_map_callback(
+    ctx: &ReducerContext,
+    scope: (u32, u64),
+    script_id: u32,
+    source: u64,
+    target: u64,
+) {
+    let Some(relay_id) = lyracore_shared::eventai::ScriptTable::Generic.relay_id(script_id) else {
+        return;
+    };
+    if let Err(error) = queue_script(ctx, relay_id, source, target, None, Some(scope)) {
+        spacetimedb::log::error!("map event callback {script_id} did not start: {error}");
     }
 }
 
@@ -2718,12 +2733,13 @@ fn queue_script(
     source_guid: u64,
     target_guid: u64,
     catalogue_version: Option<u64>,
+    scope: Option<(u32, u64)>,
 ) -> Result<(), String> {
     if let OpenedRun::New(run_id) = open_run(
         ctx,
         relay_id,
-        source_guid,
-        target_guid,
+        (source_guid, target_guid),
+        scope,
         ctx.random(),
         0,
         catalogue_version,
@@ -2769,8 +2785,8 @@ fn start_relay(
     let run_id = match open_run(
         ctx,
         relay_id,
-        source_guid,
-        selected_guid,
+        (source_guid, selected_guid),
+        None,
         random_state,
         parent_run_id,
         pinned_catalogue_version,
@@ -2796,8 +2812,8 @@ enum OpenedRun {
 fn open_run(
     ctx: &ReducerContext,
     relay_id: u32,
-    source_guid: u64,
-    selected_guid: u64,
+    (source_guid, selected_guid): (u64, u64),
+    scope: Option<(u32, u64)>,
     random_state: u64,
     parent_run_id: u64,
     pinned_catalogue_version: Option<u64>,
@@ -2809,8 +2825,8 @@ fn open_run(
         .filter(&relay_id)
         .find(|row| definition_matches_catalogue(row, pinned_catalogue_version))
         .ok_or_else(|| format!("relay definition {relay_id} is missing"))?;
-    let (map_id, instance_id) = script_unit(ctx, source_guid)
-        .map(|source| (source.map_id, source.instance_id))
+    let (map_id, instance_id) = scope
+        .or_else(|| script_unit(ctx, source_guid).map(|source| (source.map_id, source.instance_id)))
         .or_else(|| {
             ctx.db
                 .game_gameobject()
@@ -2825,7 +2841,9 @@ fn open_run(
         .game_creature_ai_relay_run()
         .by_source()
         .filter(&source_guid)
-        .filter(|run| run.relay_id == relay_id)
+        .filter(|run| {
+            run.relay_id == relay_id && (run.map_id, run.instance_id) == (map_id, instance_id)
+        })
         .map(|run| run.id)
         .collect::<Vec<_>>();
     match start_disposition(definition.concurrency, matching) {
@@ -3123,6 +3141,22 @@ fn apply_leaf(
     participants: RelayParticipants,
     instruction: &RelayInstruction,
 ) -> Result<(), String> {
+    if let RelayInstruction::StartForAll(start) = instruction {
+        if start.is_zone() {
+            let pairs = resolve_zone_participants(participants, |subject| {
+                resolve_subject(ctx, run, subject)
+            })?;
+            for (_, target) in pairs {
+                start.queue_zone(
+                    ctx,
+                    (run.map_id, run.instance_id),
+                    target,
+                    run.catalogue_version,
+                )?;
+            }
+            return Ok(());
+        }
+    }
     // Map-only commands can outlive both original participants. Explicit
     // searches and swaps still go through normal participant resolution.
     if participants.source == RelaySubject::Source
@@ -4688,6 +4722,16 @@ fn resolve_subject(
     }
 }
 
+fn resolve_zone_participants(
+    participants: RelayParticipants,
+    resolve: impl Fn(RelaySubject) -> Result<Vec<u64>, String>,
+) -> Result<Vec<(u64, u64)>, String> {
+    resolve_pair(participants, |subject| match resolve(subject) {
+        Err(_) if matches!(subject, RelaySubject::Source | RelaySubject::Selected) => Ok(vec![0]),
+        result => result,
+    })
+}
+
 fn resolve_participants(
     ctx: &ReducerContext,
     run: &RelayRun,
@@ -5208,7 +5252,11 @@ fn abort_script_runs(ctx: &ReducerContext, failed: &RelayRun) {
         .game_creature_ai_relay_run()
         .by_source()
         .filter(&failed.source_guid)
-        .filter(|run| run.relay_id == failed.relay_id && run.selected_guid == failed.selected_guid)
+        .filter(|run| {
+            run.relay_id == failed.relay_id
+                && run.selected_guid == failed.selected_guid
+                && (run.map_id, run.instance_id) == (failed.map_id, failed.instance_id)
+        })
         .map(|run| run.id)
         .collect::<Vec<_>>();
     for id in ids {
@@ -6082,6 +6130,15 @@ mod tests {
                 .collect::<Vec<_>>(),
             vec![(1, 2), (1, 9), (2, 3)]
         );
+    }
+
+    #[test]
+    fn zone_starts_can_lose_the_speaker_but_still_require_explicit_searches() {
+        let resolve = |pair| {
+            resolve_zone_participants(parse_participants(pair).unwrap(), |_| Err("missing".into()))
+        };
+        assert_eq!(resolve("source>source").unwrap(), [(0, 0)]);
+        assert!(resolve("source>nearby-creature:42:10").is_err());
     }
 
     #[test]

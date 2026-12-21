@@ -62,7 +62,7 @@ class InventoryBreadthTests(unittest.TestCase):
         ])
         self.assertEqual(users, {18: {1, 2}, 24: {6}, 28: {5}})
         self.assertEqual(covered, {})
-        self.assertEqual(handled, {18, 24})
+        self.assertEqual(handled, {18, 24, 28})
         self.assertEqual(names, {18: 'Bag', 24: 'Ammunition', 28: 'Relic'})
 
     def test_evidence_uses_owner_slot_changes_and_same_packet_item_entries(self):

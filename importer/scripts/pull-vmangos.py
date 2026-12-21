@@ -2,6 +2,7 @@
 
 import argparse
 import hashlib
+from http.client import IncompleteRead
 import json
 import os
 from pathlib import Path
@@ -137,14 +138,22 @@ def read_lock(path):
     value = json.loads(path.read_text())
     if not isinstance(value, dict) or not isinstance(value.get("migrations"), dict):
         raise ValueError(f"{path}: invalid vmangos snapshot lock")
+    version = value.get("format_version")
+    fields = {"format_version", "repository", "commit", "migrations"}
+    if version == 2:
+        fields.update({"artifact_id", "artifact_sha256", "sqlite_sha256"})
+        if (type(value.get("artifact_id")) is not int or value["artifact_id"] <= 0
+                or any(not isinstance(value.get(key), str) or not re.fullmatch(r"[0-9a-f]{64}", value[key])
+                       for key in ("artifact_sha256", "sqlite_sha256"))):
+            raise ValueError(f"{path}: invalid vmangos artifact pin")
     migrations = value["migrations"]
-    if (type(value.get("format_version")) is not int or value["format_version"] != 1 or value.get("repository") != REPOSITORY
+    if (type(version) is not int or version not in (1, 2) or value.get("repository") != REPOSITORY
             or not isinstance(value.get("commit"), str)
             or not re.fullmatch(r"[0-9a-f]{40}", value["commit"])
             or not isinstance(migrations.get("highest_id"), str)
             or not re.fullmatch(r"[0-9]{14}", migrations["highest_id"])
             or type(migrations.get("row_count")) is not int or migrations["row_count"] <= 0
-            or set(value) != {"format_version", "repository", "commit", "migrations"}
+            or set(value) != fields
             or set(migrations) != {"highest_id", "row_count"}):
         raise ValueError(f"{path}: invalid vmangos snapshot lock")
     return value
@@ -165,7 +174,7 @@ def write_json(path, value):
             temporary.unlink(missing_ok=True)
 
 
-def compare_lock(accepted, actual, accept_lock=False):
+def compare_lock(accepted, actual, allow_unreachable=False):
     if accepted is None:
         return "unlocked"
     if accepted == actual:
@@ -176,7 +185,7 @@ def compare_lock(accepted, actual, accept_lock=False):
         comparison = api_json(f"compare/{accepted['commit']}...{actual['commit']}")
     except HTTPError as error:
         error.close()
-        if not accept_lock or error.code != 404:
+        if not allow_unreachable or error.code != 404:
             raise
         return "previous lock unreachable"
     status = comparison.get("status")
@@ -186,10 +195,86 @@ def compare_lock(accepted, actual, accept_lock=False):
     return relations[status]
 
 
+def fetch_locked(output, lock_path):
+    lock = read_lock(lock_path)
+    if lock["format_version"] != 2:
+        raise ValueError(f"{lock_path}: --locked needs a snapshot with SHA-256 digests")
+    output = output.resolve()
+    output.mkdir(parents=True, exist_ok=True)
+    commit = lock["commit"]
+    destination = output / f"{commit}-{lock['sqlite_sha256'][:16]}"
+    sqlite = destination / "mangos.sqlite"
+    local = os.environ.get("LYRACORE_VMANGOS_SQLITE")
+    if local or not sqlite.is_file():
+        with tempfile.TemporaryDirectory(prefix=".fetch-", dir=output) as scratch:
+            staging = Path(scratch)
+            staged = staging / sqlite.name
+            if local:
+                path = Path(local)
+                if not path.is_file() or not 0 < path.stat().st_size <= MAX_SQLITE_BYTES:
+                    raise ValueError(f"{path}: expected a SQLite file of at most 2 GiB")
+                shutil.copyfile(path, staged)
+            else:
+                download_locked(lock, staging, staged)
+            verify_locked(staged, lock)
+            # Repair a corrupt cache only after the replacement passes every check.
+            destination.mkdir(exist_ok=True)
+            os.replace(staged, sqlite)
+    else:
+        verify_locked(sqlite, lock)
+    report = {**lock, "sqlite_path": str(sqlite), "matches_accepted_lock": True,
+              "comparison_to_previous_lock": "matches", "source_profile_gate": "not evaluated by fetch"}
+    write_json(output / "current.json", report)
+    return report
+
+
+def verify_locked(sqlite, lock):
+    if digest(sqlite) != lock["sqlite_sha256"]:
+        raise ValueError(f"{sqlite}: SQLite SHA-256 digest differs from the accepted lock")
+    if migration_fingerprint(sqlite) != lock["migrations"]:
+        raise ValueError("SQLite migration fingerprint differs from the accepted lock")
+
+
+def download_locked(lock, staging, sqlite):
+    # The db_latest release replaces old assets. nightly.link lets users download a
+    # specific public GitHub Actions artifact without a GitHub access token.
+    artifact = staging / "artifact.zip"
+    url = f"https://nightly.link/{REPOSITORY}/actions/artifacts/{lock['artifact_id']}.zip"
+    recovery = ("Run lyracore import without --pinned to use db_latest, or set "
+                "LYRACORE_VMANGOS_SQLITE to a local copy of the pinned SQLite file "
+                "and retry with --pinned. The copy must match the pinned SHA-256 digest.")
+    try:
+        with request(url, "application/octet-stream") as source, artifact.open("xb") as target:
+            while chunk := source.read(1024 * 1024):
+                if target.tell() + len(chunk) > MAX_ARCHIVE_BYTES:
+                    raise ValueError("SQLite artifact exceeds 512 MiB")
+                target.write(chunk)
+    except OSError as error:
+        raise ValueError(f"The pinned vmangos artifact for {lock['commit']} is unavailable "
+                         f"and may have expired ({error}). {recovery}") from error
+    if digest(artifact) != lock["artifact_sha256"]:
+        raise ValueError(f"SQLite artifact SHA-256 digest differs from the accepted lock. {recovery}")
+    archive = staging / f"db-sqlite-{lock['commit'][:7]}.zip"
+    with zipfile.ZipFile(artifact) as outer:
+        if outer.namelist() != [archive.name] or outer.getinfo(archive.name).file_size > MAX_ARCHIVE_BYTES:
+            raise ValueError(f"expected only {archive.name} in the locked artifact")
+        with outer.open(archive.name) as source, archive.open("xb") as target:
+            shutil.copyfileobj(source, target, length=1024 * 1024)
+    extract_sqlite(archive, sqlite)
+    archive.unlink()
+    artifact.unlink()
+
+
 def fetch(output, lock_path=DEFAULT_LOCK, accept_lock=False):
     accepted = read_lock(lock_path) if lock_path.exists() else None
     if accepted is None and not accept_lock:
         raise ValueError(f"{lock_path}: missing accepted snapshot lock")
+    pinned_digest = None
+    if accepted and accepted["format_version"] == 2:
+        pinned_digest = accepted["sqlite_sha256"]
+        if accept_lock:
+            raise ValueError("review and update the artifact pin and both SHA-256 digests together")
+        accepted = snapshot_lock(accepted["commit"], accepted["migrations"])
     release = api_json("releases/tags/db_latest")
     asset = sqlite_asset(release)
     short_commit = asset["name"][len("db-sqlite-"):-len(".zip")]
@@ -207,8 +292,24 @@ def fetch(output, lock_path=DEFAULT_LOCK, accept_lock=False):
         extract_sqlite(archive, sqlite)
         migrations = migration_fingerprint(sqlite)
         actual = snapshot_lock(commit, migrations)
-        comparison = compare_lock(accepted, actual, accept_lock)
+        # A retired commit must not block a verified db_latest download.
+        warning = None
+        try:
+            comparison = compare_lock(accepted, actual, allow_unreachable=accept_lock or pinned_digest is not None)
+        except HTTPError as error:
+            if accept_lock or error.code not in (403, 429):
+                raise
+            # Comparison is informational. The release asset digest was checked above.
+            headers = error.headers or {}
+            limited = (error.code == 429 or headers.get("X-RateLimit-Remaining") == "0"
+                       or headers.get("Retry-After") is not None)
+            comparison = "rate limited" if limited else "comparison forbidden"
+            reason = "GitHub API rate limit reached" if limited else "GitHub denied access (possible API rate limit)"
+            warning = (f"{reason}. Continuing with the verified download. "
+                       "Retry later if you need the commit comparison.")
         sqlite_digest = digest(sqlite)
+        if comparison == "matches" and pinned_digest and sqlite_digest != pinned_digest:
+            comparison = "SQLite digest changed"
         destination = output / f"{commit}-{asset['digest'][7:23]}"
         if destination.exists():
             if (digest(destination / archive.name) != asset["digest"][7:]
@@ -218,7 +319,6 @@ def fetch(output, lock_path=DEFAULT_LOCK, accept_lock=False):
             os.rename(staging, destination)
         if accept_lock:
             write_json(lock_path, actual)
-            accepted = actual
         report = {
             **actual,
             "release_id": release["id"],
@@ -228,10 +328,12 @@ def fetch(output, lock_path=DEFAULT_LOCK, accept_lock=False):
             "sqlite_sha256": sqlite_digest,
             "sqlite_path": str(destination / "mangos.sqlite"),
             "archive_path": str(destination / asset["name"]),
-            "matches_accepted_lock": accepted == actual,
+            "matches_accepted_lock": accept_lock or comparison == "matches",
             "comparison_to_previous_lock": comparison,
             "source_profile_gate": "not evaluated by fetch",
         }
+        if warning:
+            report["warning"] = warning
         write_json(output / "current.json", report)
         return report
 
@@ -240,11 +342,18 @@ def main():
     parser = argparse.ArgumentParser(description="Fetch the current vmangos SQLite snapshot without executing source SQL.")
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
     parser.add_argument("--lock", type=Path, default=DEFAULT_LOCK)
-    parser.add_argument("--accept-lock", action="store_true",
-                        help="replace the accepted commit and migration fingerprint after verification")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--locked", action="store_true", help="require the exact accepted SQLite snapshot")
+    mode.add_argument("--accept-lock", action="store_true",
+                      help="replace a version 1 lock after verification")
     args = parser.parse_args()
     try:
-        print(json.dumps(fetch(args.output, args.lock, args.accept_lock), indent=2, sort_keys=True))
+        report = (fetch_locked(args.output, args.lock) if args.locked
+                  else fetch(args.output, args.lock, args.accept_lock))
+        print(json.dumps(report, indent=2, sort_keys=True))
+    except IncompleteRead:
+        print("vmangos download was interrupted. Run the import again.", file=sys.stderr)
+        return 1
     except (OSError, ValueError, KeyError, sqlite3.Error, zipfile.BadZipFile) as error:
         print(f"vmangos fetch failed: {error}", file=sys.stderr)
         return 1
