@@ -288,6 +288,123 @@ fn rename_requires_an_owned_flagged_character_and_swaps_the_folded_name() {
     create("cLARA");
 }
 
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn deletion_reports_a_guild_leader_refusal_only_to_its_account() {
+    let (shard, guid, account) = fixture("native-delete-owner");
+    let actor = lyracore_test_support::actor(1);
+    let guild = |leader_guid: u64, leader_name: &str, leader_account: u64, name: &str| {
+        json!({
+            "gmCreate": {
+                "leader_guid": leader_guid,
+                "leader_name": leader_name,
+                "leader_team": 469,
+                "leader_realm_account": leader_account,
+                "gm_level": 3,
+                "name": name,
+            }
+        })
+        .to_string()
+    };
+    shard.assert_call(
+        "realm_guild_op",
+        &[&actor, &guild(1, "Tester", 1, "Foreign Guild")],
+    );
+    shard.assert_call(
+        "realm_guild_op",
+        &[
+            &actor,
+            &guild(guid, "Conformance", account.parse().unwrap(), "Own Guild"),
+        ],
+    );
+    let mut connection = enter(&shard, guid);
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET player_flags = 32 WHERE guid = {guid}"
+    ));
+    let logout = connection
+        .call("native_world_receive", json!([0x004bu32, []]))
+        .unwrap();
+    assert_eq!(count_opcode(logout.packets(), 0x004d), 1);
+
+    let mut delete = |target: u64| {
+        buy_in_slot::request(&mut connection, 0x0038, target.to_le_bytes().to_vec())
+            .into_iter()
+            .filter_map(|(opcode, body)| (opcode == 0x003c).then_some(body))
+            .collect::<Vec<_>>()
+    };
+    assert!(delete(0).is_empty());
+    assert!(delete(1).is_empty());
+    assert_eq!(delete(guid), [vec![0x3a]]);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn revoking_gm_clears_live_and_pending_privileges_for_the_account() {
+    use lyracore_shared::constants::player_flags::GM;
+
+    let (shard, guid, account) = fixture("native-gm-revocation");
+    shard.assert_call(
+        "create_character",
+        &[&account, "\"Alt\"", "1", "1", "0", "0", "0", "0", "0", "0"],
+    );
+    shard.assert_sql(
+        "UPDATE game_character SET gm_level = 2, pending_godmode = true, pending_run_speed_mult_bp = 30000 \
+         WHERE name = 'Alt'",
+    );
+    shard.assert_call("set_gm_level", &["\"Conformance\"", "3"]);
+    let mut connection = enter(&shard, guid);
+    for command in [
+        ".gm on",
+        ".god on",
+        ".gm visible off",
+        ".speed 3",
+        ".whispers on",
+    ] {
+        let mut body = 0u32.to_le_bytes().to_vec();
+        body.extend(7u32.to_le_bytes());
+        body.extend(command.as_bytes());
+        body.push(0);
+        connection
+            .call("native_world_receive", json!([0x0095u32, body]))
+            .unwrap();
+    }
+
+    let live = || {
+        shard.query_rows(&format!(
+            "SELECT godmode, gm_invisible, player_flags, run_speed_mult_bp \
+             FROM game_world_entity WHERE guid = {guid}"
+        ))
+    };
+    let before = live();
+    assert_eq!(before[0]["godmode"], "true");
+    assert_eq!(before[0]["gm_invisible"], "true");
+    assert_eq!(before[0]["run_speed_mult_bp"], "30000");
+    assert_ne!(before[0]["player_flags"].parse::<u32>().unwrap() & GM, 0);
+    assert_eq!(
+        shard
+            .query_rows("SELECT * FROM game_staff_accept_whispers")
+            .len(),
+        1
+    );
+
+    shard.assert_call("set_gm_level", &["\"Conformance\"", "0"]);
+
+    let after = live();
+    assert_eq!(after[0]["godmode"], "false");
+    assert_eq!(after[0]["gm_invisible"], "false");
+    assert_eq!(after[0]["run_speed_mult_bp"], "30000");
+    assert_eq!(after[0]["player_flags"].parse::<u32>().unwrap() & GM, 0);
+    assert!(shard
+        .query_rows("SELECT * FROM game_staff_accept_whispers")
+        .is_empty());
+    let alt = shard.query_rows(
+        "SELECT gm_level, pending_godmode, pending_run_speed_mult_bp FROM game_character WHERE name = 'Alt'",
+    );
+    assert_eq!(alt[0]["gm_level"], "0");
+    assert_eq!(alt[0]["pending_godmode"], "false");
+    assert_eq!(alt[0]["pending_run_speed_mult_bp"], "30000");
+}
+
 fn login_near_pack(name: &str, played: u32) -> (Standalone, u64) {
     let (shard, character, _) = fixture(name);
     shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
