@@ -3193,7 +3193,7 @@ fn resolve_leaf_participants(
     resolve: impl Fn(RelaySubject) -> Result<Vec<u64>, String>,
 ) -> Result<Vec<(u64, u64)>, String> {
     // FindScriptInitialTargets allows null originals unless the preceding RequireInitial failed.
-    let optional = matches!(
+    let allow_missing_actor = matches!(
         instruction,
         RelayInstruction::CustomAnimation(_)
             | RelayInstruction::GameObject(
@@ -3210,11 +3210,18 @@ fn resolve_leaf_participants(
                 super::relay_control::RelayCreatureControl::FailQuest(_)
             )
     );
-    resolve_pair(participants, |subject| match resolve(subject) {
-        Err(_) if optional && matches!(subject, RelaySubject::Source | RelaySubject::Selected) => {
-            Ok(vec![0])
+    resolve_pair(participants, |subject| {
+        // After a swap, the original source can be the nullable target, just
+        // like OptionalSelected before a swap. Explicit lookups must succeed.
+        let nullable = match subject {
+            RelaySubject::Source => allow_missing_actor || subject != participants.source,
+            RelaySubject::Selected => allow_missing_actor,
+            _ => false,
+        };
+        match resolve(subject) {
+            Err(_) if nullable => Ok(vec![0]),
+            result => result,
         }
-        result => result,
     })
 }
 
@@ -6760,6 +6767,11 @@ mod tests {
             resolve("gameobject-guid:55>source", "custom-anim:1").unwrap(),
             [(55, 0)]
         );
+        assert_eq!(
+            resolve("gameobject-guid:55>source", "remove-object").unwrap(),
+            [(55, 0)]
+        );
+        assert!(resolve("gameobject-guid:99>source", "remove-object").is_err());
         let edit = "map-event:69:590:0:0:0:0:-1:0:0";
         assert_eq!(resolve("source>optional-selected", edit).unwrap(), [(0, 0)]);
         assert_eq!(
