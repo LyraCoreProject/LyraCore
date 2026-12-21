@@ -994,6 +994,51 @@ fn a_failed_learning_cast_dismounts_without_charging_or_teaching() {
 
 #[test]
 #[ignore = "requires the local SpacetimeDB 2.14.0 CLI and debug Module"]
+fn a_cellar_trainer_teaches_the_listed_spell_below_a_surface_obstruction() {
+    const OFFER: u32 = 5_092_104;
+    const TAUGHT: u32 = 5_092_105;
+    let (shard, npc) = fixture("trainer-cellar");
+    taught_offer(&shard, OFFER, TAUGHT);
+    shard.insert_row("game_spell", &[("spell_id", &OFFER), ("name", &"Lesson")]);
+    shard.assert_sql(&format!(
+        "UPDATE game_spell_effect SET target = {} WHERE spell_id = {OFFER}",
+        lyracore_shared::spell::taxonomy::T_TARGET_ALLY
+    ));
+    let mut wire = open_world(&shard);
+    let here = &shard.query_rows("SELECT x, y, z FROM game_world_entity WHERE guid = 1")[0];
+    let x = here["x"].parse::<f32>().unwrap() + 1.;
+    let y = &here["y"];
+    // debug_raise_wall places the base of its column ten yards below the Character.
+    shard.assert_call("debug_raise_wall", &["1", "0.5"]);
+    let cellar = here["z"].parse::<f32>().unwrap() - 16.;
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET z = {cellar} WHERE guid = 1"
+    ));
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET x = {x}, y = {y}, z = {cellar} WHERE guid = {npc}"
+    ));
+
+    let (_, state, cost, ..) = listed_entry(&mut wire, &npc, OFFER);
+    assert_eq!((state, cost), (0, 10));
+    let before = money(&shard);
+    let mut request = npc.parse::<u64>().unwrap().to_le_bytes().to_vec();
+    request.extend(OFFER.to_le_bytes());
+    let result = wire
+        .call(
+            "native_world_receive",
+            json!([CMSG_TRAINER_BUY_SPELL, request]),
+        )
+        .unwrap();
+    assert!(result.packets().iter().any(|packet| {
+        packet.opcode == Some(SMSG_TRAINER_BUY_SUCCEEDED) && packet.body == request
+    }));
+    assert_eq!(money(&shard), before - u64::from(cost));
+    assert!(knows(&shard, TAUGHT));
+    assert_eq!(listed_entry(&mut wire, &npc, OFFER).1, 2);
+}
+
+#[test]
+#[ignore = "requires the local SpacetimeDB 2.14.0 CLI and debug Module"]
 fn a_wall_blocks_purchase_but_not_the_list_and_leaves_the_buyer_mounted() {
     const OFFER: u32 = 5_092_103;
     let (shard, npc) = fixture("trainer-wall");
@@ -1017,6 +1062,7 @@ fn a_wall_blocks_purchase_but_not_the_list_and_leaves_the_buyer_mounted() {
 const TRAIN_FAIL_UNAVAILABLE: u32 = 0;
 const TRAIN_FAIL_NOT_ENOUGH_MONEY: u32 = 1;
 const CMSG_TRAINER_BUY_SPELL: u32 = 0x1b2;
+const SMSG_TRAINER_BUY_SUCCEEDED: u16 = 0x1b3;
 const SMSG_TRAINER_BUY_FAILED: u16 = 0x1b4;
 const TRAIN_FAIL_NOT_ENOUGH_SKILL: u32 = 2;
 const HUMAN: u8 = 1;

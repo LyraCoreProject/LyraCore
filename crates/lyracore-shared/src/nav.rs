@@ -186,7 +186,10 @@ pub fn has_los(
     a: (f32, f32, f32),
     b: (f32, f32, f32),
 ) -> bool {
-    los_hit(fetch, a, b, false).is_none()
+    // Surface columns encode no obstruction below base_z. Keep rays that cross the surface.
+    let highest_eye = a.2.max(b.2) + LOS_EYE_HEIGHT;
+    let mut surface = |x, y| fetch(x, y).filter(|cell| highest_eye >= cell.base_z);
+    los_hit(&mut surface, a, b, false).is_none()
 }
 
 pub fn step_hit(
@@ -1654,6 +1657,21 @@ mod derive_tests {
     fn cell_fetcher(data: Option<NavCellData>) -> impl FnMut(u16, u16) -> Option<NavCellData> {
         let (cx, cy) = test_cell();
         move |x, y| (x == cx && y == cy).then(|| data.clone()).flatten()
+    }
+
+    #[test]
+    fn a_trainer_and_buyer_in_a_cellar_see_each_other_but_not_through_the_floor_above() {
+        let (cx, cy) = test_cell();
+        let floor = slab(GROUND_Z + 1.5, wmo());
+        let cell = derive_cell(cx, cy, Some(&flat_heights()), &[floor]);
+        let mut fetch = cell_fetcher(cell);
+        let (x, y) = at(30, 30);
+        let trainer = (x, y, GROUND_Z - 6.1);
+        let buyer = (x + 1., y, GROUND_Z - 6.);
+        let upstairs = (x, y, GROUND_Z + 1.5);
+        assert!(has_los(&mut fetch, trainer, buyer));
+        assert!(!has_los(&mut fetch, trainer, upstairs));
+        assert!(!has_los(&mut fetch, upstairs, trainer));
     }
 
     #[test]
