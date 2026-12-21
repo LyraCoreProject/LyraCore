@@ -2343,7 +2343,7 @@ fn chase_result<W: PursuitSink + MotionSink + IdleSink + EngageSink>(
     }
     let gap_sq = dist_sq(c.at, c.victim_at);
     if gap_sq > CHASE_LEASH_SQ {
-        return ChaseResult::Clear;
+        return ChaseResult::Unreachable;
     }
     if let Some((target, offset, angle, radii)) = w.scripted_chase(c.guid) {
         // ChaseMovementGenerator::_lostTarget never changes the attack victim.
