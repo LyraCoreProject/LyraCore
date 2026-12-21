@@ -146,24 +146,21 @@ impl StartForAll {
                 }
             }
         }
-        if !matches!(
-            self.kind,
-            ScriptObjectKind::Group | ScriptObjectKind::Zone(_)
-        ) {
-            // Map::ScriptCommand_StartScriptForAll starts independent children in cell
-            // visitor order. A missing participant in one must not cancel the others.
-            for source in area_sources(
-                center.position.x,
-                center.position.y,
-                self.radius as f32 + center.radius,
-                area,
-            ) {
-                let _ = queue_script(ctx, self.relay_id, source, target, Some(catalogue_version));
-            }
-            return Ok(());
-        }
-        for source in sources {
-            queue_script(ctx, self.relay_id, source, target, Some(catalogue_version))?;
+        let nearby = area_sources(
+            center.position.x,
+            center.position.y,
+            self.radius as f32 + center.radius,
+            area,
+        );
+        for source in sources.into_iter().chain(nearby) {
+            queue_script(
+                ctx,
+                self.relay_id,
+                source,
+                target,
+                Some(catalogue_version),
+                Some(scope),
+            )?;
         }
         Ok(())
     }
