@@ -1227,6 +1227,20 @@ pub struct EventAiRule {
     pub instructions: Vec<CreatureInstruction>,
 }
 
+impl EventAiRule {
+    pub(crate) fn reset_at_combat_exit(&self) -> bool {
+        if matches!(self.execution, ExecutionPolicy::ScriptEvent(_)) {
+            return matches!(self.event, EventCondition::TimedOutOfCombat(_));
+        }
+        !matches!(
+            self.event,
+            EventCondition::OnDeath(_)
+                | EventCondition::OnSpawn(_)
+                | EventCondition::TimedGeneric(_)
+        )
+    }
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct EventAiDefinition {
     pub subject: EventAiSubject,

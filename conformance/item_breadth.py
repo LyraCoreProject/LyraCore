@@ -33,7 +33,7 @@ NAMES = {
 }
 # inventory_type_to_slot handles the armor and weapon types. apply_equip_item routes bags (18),
 # including stock quivers, and choose_ammo handles projectiles (24).
-HANDLED = frozenset(range(1, 27))
+HANDLED = frozenset(range(1, 27)) | {28}
 
 
 def value(fields, name, default=0):

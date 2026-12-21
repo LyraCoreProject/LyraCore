@@ -4181,36 +4181,28 @@ impl EngageSink for Scenario {
         let rule_ids: HashSet<u64> = definition
             .rules
             .iter()
-            .filter(|rule| {
-                !matches!(
-                    rule.event,
-                    EventCondition::OnDeath(_)
-                        | EventCondition::OnSpawn(_)
-                        | EventCondition::TimedGeneric(_)
-                )
-            })
+            .filter(|rule| rule.reset_at_combat_exit())
             .map(|rule| rule.source_rule_id)
             .collect();
         let lifecycle_rule_ids: HashSet<u64> = definition
             .rules
             .iter()
-            .filter(|rule| {
-                matches!(
-                    rule.event,
-                    EventCondition::OnDeath(_)
-                        | EventCondition::OnSpawn(_)
-                        | EventCondition::TimedGeneric(_)
-                )
-            })
+            .filter(|rule| !rule.reset_at_combat_exit())
             .map(|rule| rule.source_rule_id)
             .collect();
+        let keeps_phase = definition
+            .rules
+            .iter()
+            .any(|rule| matches!(rule.execution, ExecutionPolicy::ScriptEvent(_)));
         let engagement_id = self
             .eventai_creature_state
             .borrow_mut()
             .get_mut(&guid)
             .map(|state| {
                 state.engagement_id = state.engagement_id.saturating_add(1);
-                state.phase = 0;
+                if !keeps_phase {
+                    state.phase = 0;
+                }
                 state.ranged_distance = 0.0;
                 state.ranged_angle = 0.0;
                 state.ranged_posture_active = false;
