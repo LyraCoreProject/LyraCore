@@ -51,7 +51,7 @@ fn stage_in(
     (shard, connection, guid, vendor)
 }
 
-fn grant(shard: &Standalone, guid: u64, entry: u32, count: u32) -> u64 {
+pub(super) fn grant(shard: &Standalone, guid: u64, entry: u32, count: u32) -> u64 {
     shard.assert_call(
         "debug_grant_item",
         &[&guid.to_string(), &entry.to_string(), &count.to_string()],
@@ -542,7 +542,7 @@ fn item_guid_allocation_cannot_collide_with_buyback() {
         .is_empty());
 }
 
-fn poison(shard: &Standalone, connection: &mut ReducerConnection, guid: u64, item: u64) {
+pub(super) fn poison(shard: &Standalone, connection: &mut ReducerConnection, guid: u64, item: u64) {
     use lyracore_shared::spell::taxonomy::{E_ENCHANT_ITEM_TEMPORARY, P_ENCHANT_ID, T_SELF};
     let spell: u32 = 5090200;
     shard.insert_row(

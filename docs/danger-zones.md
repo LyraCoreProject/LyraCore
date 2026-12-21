@@ -722,14 +722,15 @@ A refused message commits nothing on its lane. What else happens depends on the 
 | Every other lane | The reducer that queued it fails and commits nothing |
 
 Mail is the one store a player can grow without bound: a send is refused at the Mail Limit, but a
-returned letter reaches its sender however full the mailbox is. A letter is at most 663 bytes in a
-Transfer blob, and the rest of a full Character is about 150 to 400 KB, so about 980 to 1,350
-letters carry it past the ceiling.
+returned letter reaches its sender however full the mailbox is. A letter's size in a Transfer blob
+varies with its contents. An auction attachment can carry the original Item and its paused temporary
+enchantment alongside the Item GUID. The number of letters that fit depends on those contents and
+the rest of the Character.
 
 #### A Character too large to move
 
-Its log line reads "Character N stays on this Shard, its Transfer refused: ...". Count what it holds
-and remove its oldest letters until it fits; each letter carries at most about 663 bytes:
+Its log line reads "Character N stays on this Shard, its Transfer refused: ...". Inspect the mailbox
+and remove its oldest letters in batches, retrying the Transfer after each batch.
 
 ```sql
 SELECT COUNT(*) AS n FROM game_mail WHERE recipient_guid = N;
