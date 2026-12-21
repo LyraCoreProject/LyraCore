@@ -2508,6 +2508,12 @@ pub(crate) fn respawn_timer_elapsed(ctx: &ReducerContext, go_guid: u64) {
         }
         return;
     }
+    if let Some(delay) = environment::mine_delay(ctx, &object) {
+        let mut mine = object;
+        mine.respawn_at_micros = respawn_deadline(ctx, delay);
+        mine.update(ctx);
+        return;
+    }
     // A visible, inactive door may have a script-selected pose. Expiring a
     // stale timer must not turn that pose into an activation or a respawn.
     if !object.despawned
