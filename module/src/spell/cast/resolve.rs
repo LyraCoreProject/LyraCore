@@ -1897,6 +1897,9 @@ impl<'a> CastTargets<'a> {
 
     /// Runs the target's weapon-roll reacts and procs once, after the GO and the cost.
     fn answer(&mut self, t: u64) {
+        if self.immunity.refused_whole(t) {
+            return;
+        }
         let Some(HitTable::Weapon { ranged }) = self.table else {
             return;
         };

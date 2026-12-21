@@ -333,7 +333,7 @@ rung = "unit"
 # condition instead (Conditions.cpp, CONDITION_AURA and 20240208163920_world.sql).
 [[tests]]
 path = "module/src/spell/proc.rs"
-function = "set_bonus_holders_roll_without_charges_and_cool_down_only_on_success"
+function = "set_bonus_holders_roll_without_charges"
 rung = "unit"
 
 [[tests]]
