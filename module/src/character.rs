@@ -610,6 +610,9 @@ pub(crate) fn character_deletion_gate(
         .guid()
         .find(character_guid)
         .ok_or_else(|| NO_SUCH_CHAR.to_string())?;
+    if c.account_id != account_id {
+        return Err(NOT_OWNER.to_string());
+    }
     if ctx
         .db
         .game_guild()
@@ -619,9 +622,6 @@ pub(crate) fn character_deletion_gate(
         .is_some()
     {
         return Err("Guild Leader cannot delete their Character".into());
-    }
-    if c.account_id != account_id {
-        return Err(NOT_OWNER.to_string());
     }
     if crate::helpers::character_by_guid(ctx, character_guid).is_none() {
         return Err("CHAR_IN_TRANSIT".to_string());
