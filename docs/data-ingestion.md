@@ -174,9 +174,7 @@ the highest migration ID and row count. To update the pin, review the new artifa
 values together. The legacy `--accept-lock` switch only writes version 1 locks.
 
 The script writes `.import/vmangos/current.json` with the SQLite path, the actual commit and
-whether the accepted lock matches. The lock stays unchanged unless `--accept-lock` is supplied. If
-GitHub cannot compare an unreachable accepted commit and returns 404, `--accept-lock` can replace
-that lock after the archive and migrations checks pass. Fetch does not evaluate the Source Profile.
+whether the accepted lock matches. The importer evaluates the Source Profile after the fetch.
 
 Use the actual `sqlite_path` and `commit` from `current.json` as `--dump` and `--source-sha`.
 Do not substitute the accepted lock commit. No downloaded data belongs in a commit or PR.
