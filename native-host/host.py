@@ -79,12 +79,12 @@ class Host:
         return self
 
     def ensure_home_map(self, database=None):
-        # The operator fixture gives every class the Northshire home. Login
-        # needs its map even when the class has no separate starting row.
-        if not self.rows('SELECT id FROM game_map WHERE id = 0', database):
-            self.sql("INSERT INTO game_map (id,internal_name,name,map_type,linked_zone,parent,player_limit,"
-                     "reset_delay,ghost_entrance_map,ghost_entrance_x,ghost_entrance_y) "
-                     "VALUES (0,'Azeroth','Eastern Kingdoms',0,0,0,5,0,-1,0,0)", database)
+        # A transferred character can have a home on either continent.
+        for map_id, internal, name in [(0, 'Azeroth', 'Eastern Kingdoms'), (1, 'Kalimdor', 'Kalimdor')]:
+            if not self.rows(f'SELECT id FROM game_map WHERE id = {map_id}', database):
+                self.sql("INSERT INTO game_map (id,internal_name,name,map_type,linked_zone,parent,player_limit,"
+                         "reset_delay,ghost_entrance_map,ghost_entrance_x,ghost_entrance_y) "
+                         f"VALUES ({map_id},'{internal}','{name}',0,0,0,5,0,-1,0,0)", database)
 
     def start_on_free_ports(self):
         """Another process can take a port between free_port() and the Host binding it, which stops the Host."""
