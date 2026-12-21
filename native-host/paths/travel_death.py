@@ -22,12 +22,16 @@ SENTINEL_HILL, STORMWIND = 4, 2
 FARE = 110
 GOLDSHIRE_INN = (-9462.66, 16.19, 57.05)
 WESTFALL_GRAVEYARD = (-10546.90, 1197.24, 31.73)
-WESTFALL_LANDING = (-10629.07, 1039.45, 37.95)
-STORMWIND_LANDING = (-8833.16, 479.76, 112.10)
+WESTFALL_LANDING = (-10628.90, 1036.68, 34.06)
+STORMWIND_LANDING = (-8840.56, 489.70, 109.61)
 DEADMINES_ENTRANCE = (-11208.50, 1685.34, 25.76)
 DEADMINES_EXIT = (-14.36, -393.38, 64.56)
+FACTORY_APPROACH = ((-36, -384, 57), (-64, -390, 55), (-94, -399, 58),
+                    (-121, -409, 59), (-150, -412, 60), (-171, -430, 58),
+                    (-179, -449, 55), (-185, -459, 54.56))
+FACTORY_LEVER = 101831
 HEARTHSTONE, HEARTH_SPELL = 6948, 8690
-GHOST = 0x10
+GM, GHOST = 0x08, 0x10
 
 
 def place_from_packets(player, packets):
@@ -156,6 +160,8 @@ def learn_taxi(player, entry, node):
 
 
 def fly(player, entry, source, destination):
+    check(player.me.get(22, 0) and not player.me.get(190, 0) & GHOST,
+          'Character must be alive before booking a flight')
     master = npc(player, entry)
     menu = player.request(0x1ac, pack('<Q', master), 0x1a9)
     mask = u32(menu, 16 + 4 * ((destination - 1) // 32))
@@ -167,6 +173,8 @@ def fly(player, entry, source, destination):
     replies = [u32(body) for body in player.packets(0x1ae)]
     check(replies == [0] and player.me.get(133, 0) != 0,
           f'CMSG_ACTIVATETAXI replies={replies}, mount={player.me.get(133, 0)}')
+    check(balance - player.me.get(1176, 0) == FARE,
+          f'taxi booking debited {balance - player.me.get(1176, 0)} copper, wanted {FARE}')
     return balance - FARE, taxi_spline(player)
 
 
@@ -176,7 +184,7 @@ def taxi_spline(player):
     offset = 1 + body[0].bit_count()
     duration, vertices = unpack_from('<II', body, offset + 21)
     check(duration > 0 and vertices > 1, f'taxi spline duration={duration}, vertices={vertices}')
-    return duration
+    return unpack_from('<3f', body, offset), duration
 
 
 def land(player, point, balance):
@@ -185,7 +193,7 @@ def land(player, point, balance):
         transfers.extend(place_from_packets(player, player.collect()))
         if player.me.get(133, 0) or not transfers:
             time.sleep(0.25)
-    check(player.map == 0 and math.dist(player.point, point) < 12,
+    check(player.map == 0 and math.dist(player.point, point) < 4,
           f'taxi landed at map={player.map} xyz={player.point}')
     check(player.me.get(1176, 0) == balance,
           f'taxi expected balance={balance}, actual={player.me.get(1176, 0)}')
@@ -193,7 +201,7 @@ def land(player, point, balance):
 
 
 def acknowledge_death_movement(player):
-    controls = {0xe8: 0xe9, 0xea: 0xeb, 0xde: 0x2d0, 0xdf: 0x2d0}
+    controls = {0xe8: 0xe9, 0xea: 0xeb, 0xde: 0x2d0, 0xdf: 0x2d0, 0xe2: 0xe3}
     for op, body in player.events[:]:
         if op not in controls or packed_guid(body) != player.guid:
             continue
@@ -201,6 +209,8 @@ def acknowledge_death_movement(player):
         movement = pack('<II4fI', 0, int(time.monotonic() * 1000) & 0xffffffff,
                         *player.point, 0, 0)
         extra = pack('<I', int(op == 0xde)) if op in (0xde, 0xdf) else b''
+        if op == 0xe2:
+            extra = body[-4:]
         player.send(controls[op], pack('<QI', player.guid, counter) + movement + extra)
     player.collect()
 
@@ -220,11 +230,11 @@ def die(player, observer=None):
     attack = pack('<QQ', target, player.guid)
     engaged_by = time.monotonic() + 15
     while attack not in player.packets(0x143) and player.me.get(22, 0):
-        player.collect()
-        check(time.monotonic() < engaged_by,
+        packets = player.collect()
+        check(attack in player.packets(0x143) or time.monotonic() < engaged_by,
               f'Young Goretusk did not retaliate, health={player.me.get(22)}, '
               f'target health={player.fields.get(target, {}).get(22)}')
-        if player.packets(0x145) or player.packets(0x146):
+        if any(op in (0x145, 0x146) for op, _ in packets):
             player.approach(target)
         time.sleep(0.25)
     player.send(0x142)
@@ -320,24 +330,93 @@ def chest(player):
     return f'SMSG_LOOT_RESPONSE Food Crate item slots={contents[0][13]}'
 
 
+def deadmines_mouth(client):
+    client.chat('.level 50')
+    check(client.me.get(34) == 50, 'level 50 needed for safe fixture approach')
+    stage(client, 'westfall_coast', 0, (-11390, 1590, 6))
+    walk_points(client, [(-11300, 1545, 36), (-11184, 1510, 26), (-11132, 1520, 29),
+                         (-11102, 1518, 36), (-11084, 1526, 43), (-11111, 1549, 39),
+                         (-11135, 1550, 34), (-11157, 1581, 31), (-11181, 1615, 29),
+                         (-11206, 1652, 25)])
+    return f'walked to the tunnel before trigger 78 at {client.point}'
+
 def portal(player, trigger, point, destination_map):
     player.move(point)
+    check(player.me.get(22, 0) and not player.me.get(190, 0) & GHOST,
+          f'Character died before reaching trigger {trigger}')
+    start = len(player.events)
     player.send(0xb4, pack('<I', trigger))
-    packets = player.collect()
-    transfers = place_from_packets(player, packets)
-    check(transfers and player.map == destination_map and player.types.get(player.guid) == 4,
-          f'CMSG_AREATRIGGER {trigger} transfer={transfers}, '
-          f'notices={[body.rstrip(bytes(1)).decode(errors="replace") for op, body in packets if op == 0x1cb]}')
-    return f'trigger={trigger}, map={player.map}, xyz={tuple(round(v, 2) for v in player.point)}'
+    deadline = time.monotonic() + 8
+    while True:
+        player.collect()
+        packets = player.events[start:]
+        transfers = place_from_packets(player, packets)
+        if transfers and creates_for(packets, player.guid):
+            check(player.map == destination_map,
+                  f'trigger {trigger} landed on map={player.map}, expected {destination_map}')
+            return f'trigger={trigger}, map={player.map}, xyz={tuple(round(v, 2) for v in player.point)}'
+        notices = [body[4:] if op == 0x2b8 else body
+                   for op, body in packets if op in (0x1cb, 0x2b8)]
+        if notices or player.packets(0x40) or time.monotonic() >= deadline:
+            break
+        time.sleep(0.25)
+    raise ValueError(f'CMSG_AREATRIGGER {trigger} transfer={transfers}, '
+                     f'notices={[body.rstrip(bytes(1)).decode(errors="replace") for body in notices]}, '
+                     f'transfer refusal={[body.hex() for body in player.packets(0x40)]}, '
+                     f'Realm position={reported_position(player, language=7)}')
+
+
+def protected_walk(players, points):
+    try:
+        for player in players:
+            player.chat('.god on')
+            check(player.me.get(190, 0) & GM, 'could not arrange safe passage through the mobs')
+        for player in players:
+            walk_points(player, points)
+    finally:
+        for player in players:
+            player.chat('.god off')
+    for player in players:
+        check(player.me.get(22, 0) and not player.me.get(190, 0) & (GM | GHOST),
+              'expected a living Character with normal permissions after fixture placement')
+
+
+def factory_levers(first, second):
+    first.collect()
+    second.collect()
+    first_lever, second_lever = (gameobject(client, FACTORY_LEVER) for client in (first, second))
+    check(first_lever and second_lever and first_lever != second_lever
+          and first_lever not in second.types and second_lever not in first.types
+          and first.guid not in second.types and second.guid not in first.types,
+          f'Factory Door lever GUIDs={first_lever}/{second_lever}, other Character visible='
+          f'{second.guid in first.types}/{first.guid in second.types}')
+    first.approach(first_lever)
+    before = first.fields[first_lever].get(14), second.fields[second_lever].get(14)
+    first.send(0xb1, pack('<Q', first_lever))
+    first.collect()
+    second.collect()
+    after = first.fields[first_lever].get(14), second.fields[second_lever].get(14)
+    check(after[0] != before[0] and after[1] == before[1],
+          f'CMSG_GAMEOBJ_USE lever states before={before} after={after}')
+    return (f'different lever GUIDs, state {before[0]} to {after[0]} in the first Instance, '
+            f'{after[1]} in the second')
+
+
+def exit_deadmines(player):
+    if math.dist(player.point, DEADMINES_EXIT) > 40:
+        nearest = min(range(len(FACTORY_APPROACH)),
+                      key=lambda index: math.dist(player.point, FACTORY_APPROACH[index]))
+        protected_walk((player,), FACTORY_APPROACH[:nearest + 1][::-1])
+    return portal(player, 119, DEADMINES_EXIT, 0)
 
 
 def run(walk):
-    player = walk.player
-    observer = walk.clients[1]
+    check(len(walk.clients) == 2, 'travel_death requires two dedicated test Accounts')
+    player, observer = walk.clients
     names = os.environ.get('WALK_TRAVEL_CHARACTERS', '').split(',')
     step = walk.step
     home = None
-    flight_balance = None
+    flight_balance = flight_start = None
     ready_at = None
 
     def primary():
@@ -377,8 +456,8 @@ def run(walk):
         return land(player, WESTFALL_LANDING, balance)
 
     def cut_flight():
-        nonlocal flight_balance
-        flight_balance, duration = fly(player, THOR, SENTINEL_HILL, STORMWIND)
+        nonlocal flight_balance, flight_start
+        flight_balance, (flight_start, duration) = fly(player, THOR, SENTINEL_HILL, STORMWIND)
         time.sleep(min(4, duration / 4000))
         player.collect()
         check(player.me.get(133, 0) and player.me.get(1176, 0) == flight_balance,
@@ -388,15 +467,23 @@ def run(walk):
 
     def resume_flight():
         login = enter(player, names[0])
-        duration = taxi_spline(player)
-        check(player.me.get(133, 0) and math.dist(player.point, STORMWIND_LANDING) > 30,
-              f'reconnected without an in-flight Character, {login}')
+        origin, duration = taxi_spline(player)
+        check(player.me.get(133, 0) and player.map == 0
+              and math.dist(origin, flight_start) > 30
+              and math.dist(origin, STORMWIND_LANDING) > 30
+              and math.dist(origin, player.point) < 20,
+              f'in-flight login position and resumed spline disagree, {login}, spline origin={origin}')
         return f'{login}, resumed spline {duration} ms, ' + land(player, STORMWIND_LANDING, flight_balance)
 
     def westfall_roost():
         sentinel_hill(player)
         walk_points(player, [(-10654, 1138, 32), (-10662, 1082, 33), (-10639, 1047, 34)])
         return "walked from Sentinel Hill to Thor's gryphon roost"
+
+    def hearth_origin():
+        if player.map != home[0] or math.dist(player.point, home[2]) > 50:
+            return f'Character is away from the hearth bind at {player.point}'
+        return sentinel_hill(player)
 
     def death_setup():
         sentinel_hill(player)
@@ -422,33 +509,9 @@ def run(walk):
               f'ghost remains in living observer view={player.guid in observer.types}')
         return 'nearby living observer lost the Character after release'
 
-    def deadmines_mouth(client):
-        stage(client, 'westfall_coast', 0, (-11390, 1590, 6))
-        walk_points(client, [(-11300, 1545, 36), (-11184, 1510, 26), (-11132, 1520, 29),
-                             (-11102, 1518, 36), (-11084, 1526, 43), (-11111, 1549, 39),
-                             (-11135, 1550, 34), (-11157, 1581, 31), (-11181, 1615, 29),
-                             (-11206, 1652, 25)])
-        return f'walked to the tunnel before trigger 78 at {client.point}'
-
-    def isolated():
-        observer.chat('.level 11')
-        check(observer.me.get(34) == 11, 'observer needs level 11')
-        deadmines_mouth(observer)
-        portal(observer, 78, DEADMINES_ENTRANCE, 36)
-        return 'second Character took the same entrance while ungrouped'
-
-    def instance_objects():
-        player.move((-31, -375, 60))
-        observer.move((-31, -375, 60))
-        player.collect()
-        observer.collect()
-        first, second = (gameobject(client, 180024) for client in (player, observer))
-        check(first and second and first != second and first not in observer.types
-              and second not in player.types and player.guid not in observer.types
-              and observer.guid not in player.types,
-              f'instance chest GUIDs={first}/{second}, other Character visible='
-              f'{observer.guid in player.types}/{player.guid in observer.types}')
-        return 'both Characters see separate GUIDs for the Mysterious Deadmines Chest'
+    def factory_approach():
+        protected_walk((player, observer), FACTORY_APPROACH)
+        return 'both living Characters reached the Factory Door lever in their Instances'
 
     step('primary', 'fresh Human warrior enters World', primary)
     step('observer', 'second Human warrior enters World', lambda: enter(observer, names[1]),
@@ -456,9 +519,11 @@ def run(walk):
     step('provisions', 'level 11 and 1000 copper for the walk', provisions, needs=['primary'], assisted=True)
     step('goldshire_inn', 'walk from Goldshire graveyard to Farley', goldshire,
          needs=['primary'], timeout=65, assisted=True)
-    step('bind', 'confirm Farley as innkeeper and receive the local bind point', set_home, needs=['goldshire_inn'])
+    step('bind', 'confirm Farley as innkeeper and receive the local bind point',
+         set_home, needs=['goldshire_inn'])
     step('chest', 'Food Crate opens a loot window', lambda: chest(player), needs=['goldshire_inn'])
-    step('westfall_roost', 'start in Sentinel Hill', westfall_roost, needs=['primary'], timeout=45, assisted=True)
+    step('westfall_roost', 'walk from Sentinel Hill to Thor',
+         westfall_roost, needs=['primary'], timeout=45, assisted=True)
     step('learn_westfall', 'learn flight node 4 from Thor',
          lambda: learn_taxi(player, THOR, SENTINEL_HILL), needs=['westfall_roost'], timeout=45)
     step('stormwind_roost', 'walk from Stormwind gates to the flight master', stormwind,
@@ -471,8 +536,8 @@ def run(walk):
          cut_flight, needs=['taxi_arrival'], timeout=45)
     step('taxi_resume', 'reconnect in flight, finish in Stormwind with the same balance',
          resume_flight, needs=['taxi_disconnect'], timeout=135)
-    step('hearth_origin', 'start the Hearthstone test outside the bind area', lambda: sentinel_hill(player),
-         needs=['bind'], assisted=True)
+    step('hearth_origin', 'start the Hearthstone test outside the bind area', hearth_origin,
+         needs=['bind'])
     step('hearth', 'land at the bind point and receive a cooldown refusal on reuse',
          lambda: take_hearth(player, home), needs=['hearth_origin'], timeout=22)
     step('death_setup', 'put both Characters near the Westfall graveyard', death_setup,
@@ -495,12 +560,16 @@ def run(walk):
          lambda: deadmines_mouth(player), needs=['provisions'], timeout=130, assisted=True)
     step('deadmines_enter', 'entrance trigger transfers the Character to map 36',
          lambda: portal(player, 78, DEADMINES_ENTRANCE, 36), needs=['deadmines_mouth'])
+    step('second_instance_mouth', 'walk the observer to the Deadmines portal',
+         lambda: deadmines_mouth(observer), needs=['deadmines_enter', 'observer'], timeout=135, assisted=True)
     step('second_instance', 'ungrouped observer enters the Deadmines',
-         isolated, needs=['deadmines_enter', 'observer'], timeout=140, assisted=True)
-    step('instance_objects', 'separate Instances show separate copies of the same chest',
-         instance_objects, needs=['second_instance'], timeout=35)
+         lambda: portal(observer, 78, DEADMINES_ENTRANCE, 36), needs=['second_instance_mouth'])
+    step('factory_approach', 'walk both Characters to the Factory Door lever',
+         factory_approach, needs=['second_instance'], timeout=100, assisted=True)
+    step('instance_objects', 'use the Factory Door lever in one Instance, other copy stays closed',
+         lambda: factory_levers(player, observer), needs=['factory_approach'])
     step('deadmines_exit', 'exit trigger returns the Character to Westfall',
-         lambda: portal(player, 119, DEADMINES_EXIT, 0), needs=['deadmines_enter'])
+         lambda: exit_deadmines(player), needs=['deadmines_enter'], timeout=65)
 
     step('orc', 'Orc warrior starts in Durotar', lambda: create_orc(observer), needs=['observer'])
     step('zeppelin_tower', 'walk to the Zeppelin tower outside Orgrimmar',
@@ -527,7 +596,7 @@ def create_orc(player):
 
 
 def zeppelin_tower(player):
-    player.chat('.level 20')
+    player.chat('.level 20', language=1)
     check(player.me.get(34) == 20, 'level 20 needed for safe fixture approach')
     # Valley of Trials road, Razor Hill, then the tower ramp from the south.
     walk_points(player, [(-534, -4200, 42), (-406, -4125, 51), (-246, -4270, 60),
@@ -537,19 +606,25 @@ def zeppelin_tower(player):
                          (1140, -4478, 15), (1247, -4568, 20), (1314, -4654, 29),
                          (1351, -4669, 33), (1375, -4652, 44), (1354, -4643, 53.63),
                          (1328, -4655, 53.63)])
-    return f'Orgrimmar Zeppelin platform at {player.point}'
+    map_id, actual = reported_position(player)
+    check(player.me.get(22, 0) and map_id == 1 and math.dist(actual, ORGRIMMAR_DOCK) < 15,
+          f'Orgrimmar platform expected a living Character, Realm map={map_id} xyz={actual}')
+    return f'Orgrimmar Zeppelin platform at {actual}'
 
 
 def transport_clock(player, guid):
+    player.pending = f'transport CREATE and clock for {guid:#x}'
+    packets = player.events
     while True:
-        creates = creates_for(player.events, guid)
+        creates = creates_for(packets, guid)
         if creates:
             _, block = creates[-1]
             movement = 3 + block[1].bit_count()
             check(block[movement] & 0x52 == 0x52, 'transport CREATE has no animation clock')
+            player.pending = None
             return time.monotonic(), u32(block, movement + 21)
         time.sleep(0.25)
-        player.collect()
+        packets = player.collect()
 
 
 def await_dock(player, clock, period, start, end):
@@ -577,14 +652,18 @@ def ride_zeppelin(player):
     clock = transport_clock(player, ZEPPELIN)
     # Build 5875 TaxiPath 302 stops at Orgrimmar near phase 50s and at Tirisfal near 241s.
     await_dock(player, clock, 356.284, 55, 102)
-    boarded = transport_heartbeat(player, ZEPPELIN, ORGRIMMAR_DOCK, ZEPPELIN_DECK_OFFSET)
+    transport_heartbeat(player, ZEPPELIN, ORGRIMMAR_DOCK, ZEPPELIN_DECK_OFFSET)
+    player.send(0x2ce, pack('<QI', player.guid, 30))
+    boarded = player.collect()
     check(ZEPPELIN in out_of_range(boarded) and creates_for(boarded, ZEPPELIN),
-          'ON_TRANSPORT heartbeat did not refresh the docked Zeppelin')
+          'CMSG_MOVE_TIME_SKIPPED did not refresh the Zeppelin after boarding')
+    player.pending = 'SMSG_NEW_WORLD for the Zeppelin crossing'
     while True:
         packets = player.collect()
         if any(op == 0x3e for op, _ in packets):
             break
         time.sleep(0.25)
+    player.pending = None
     check((0x3f, pack('<III', 0, 164871, 1)) in packets
           and (0x3e, pack('<I4f', 0, *ZEPPELIN_DECK_OFFSET)) in packets,
           'expected a transport-relative NEW_WORLD and matching TRANSFER_PENDING for map 0')
@@ -601,8 +680,8 @@ def ride_zeppelin(player):
     return 'map 1 to 0 with matching Transport GUID in the destination Character CREATE'
 
 
-def reported_position(player):
-    for body in player.chat('.gps', language=1):
+def reported_position(player, language=1):
+    for body in player.chat('.gps', language=language):
         match = re.search(rb'Position: map (\d+) \| x (-?[\d.]+) y (-?[\d.]+) z (-?[\d.]+)', body)
         if match:
             return int(match[1]), tuple(float(value) for value in match.groups()[1:])
@@ -627,8 +706,9 @@ def ride_lift(player):
     phase = (progress / 1000 + time.monotonic() - sampled_at) % 16.667
     time.sleep((13.0 - phase) % 16.667)
     map_id, actual = reported_position(player)
-    check(map_id == 0 and math.dist(actual, (1544.24, 240.77, -40.78)) < 7,
-          f'after boarding on the upper floor the Realm reports map={map_id}, xyz={actual}')
+    check(player.me.get(22, 0) and not player.me.get(190, 0) & GHOST
+          and map_id == 0 and math.dist(actual, (1544.24, 240.77, -40.78)) < 7,
+          f'after boarding the Realm reports map={map_id}, xyz={actual}, health={player.me.get(22)}')
     player.point = actual
     player.move((1532, 240.77, -40.78))
     return f'Undercity elevator carried stationary passenger from z={LIFT_UPPER[2]} to z={actual[2]}'
