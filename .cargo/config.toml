@@ -1,3 +1,8 @@
 # SpacetimeDB cannot resolve wasm-bindgen imports; use the Module's custom entropy backend.
 [target.wasm32-unknown-unknown]
 rustflags = ['--cfg', 'getrandom_backend="custom"']
+
+# Cargo tests and developer runs check every value. The installed Release
+# importer runs outside Cargo and can tolerate script and condition drift.
+[env]
+LYRACORE_STRICT_SOURCE_PROFILE = "1"

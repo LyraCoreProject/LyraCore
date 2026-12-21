@@ -373,6 +373,7 @@
           29,
           30,
           31,
+          32,
           33,
           34,
           35,
@@ -2278,7 +2279,7 @@
         {
           "command": 10,
           "column": "dataint",
-          "allowed": 15
+          "allowed": 31
         },
         {
           "command": 15,

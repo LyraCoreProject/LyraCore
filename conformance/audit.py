@@ -896,7 +896,7 @@ def prepare_scenario_realm(key, pins, client_data, peer_count, *, require_snapsh
         marker = cache / 'state.json'
         cli = realm_root / 'lyracore'
         bin_dir = cache / 'bin'
-        cli_env = dict(os.environ)
+        cli_env = dict(os.environ, LYRACORE_STRICT_SOURCE_PROFILE='1')
         cli_env.pop('CARGO_TARGET_DIR', None)
         cli_env['PATH'] = str(bin_dir) + ':' + cli_env['PATH']
         snapshot = snapshot_path(key)
@@ -1098,7 +1098,8 @@ def prepare_catalogue_snapshot(work, base_key, pins, client_data, *, require_sna
                 raise RuntimeError('catalogue World Source differs from the Reference Server pin')
             run(['cargo', 'build', '--locked', '-p', 'lyracore-importer', '--bin', 'lyracore-importer'],
                 cwd=ROOT, stdout=subprocess.DEVNULL)
-            env = dict(os.environ, LYRACORE_SPACETIME_CONFIG_PATH=str(realm / '.lyracore/native-cli.toml'))
+            env = dict(os.environ, LYRACORE_STRICT_SOURCE_PROFILE='1',
+                       LYRACORE_SPACETIME_CONFIG_PATH=str(realm / '.lyracore/native-cli.toml'))
             with timed('catalogue fixture content'):
                 run([SCENARIO_CACHE / 'target/debug/lyracore-importer', '--dump', source['sqlite_path'],
                      '--dbc', client_data, '--world-profile', 'alliance-single',
