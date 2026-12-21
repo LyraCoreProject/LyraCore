@@ -175,15 +175,23 @@ the highest migration ID and row count. To update the pin, review the new artifa
 values together. The legacy `--accept-lock` switch only writes version 1 locks.
 
 The script writes `.import/vmangos/current.json` with the SQLite path, the actual commit and
-whether the accepted lock matches. The importer evaluates the Source Profile after the fetch.
+whether the accepted lock matches. The CLI uses the report printed by its own fetch for
+the entire import, even if a later fetch replaces the file. The importer evaluates the
+Source Profile after the fetch.
 
 Use the actual `sqlite_path` and `commit` from `current.json` as `--dump` and `--source-sha`.
 Do not substitute the accepted lock commit. No downloaded data belongs in a commit or PR.
 
 ```bash
-DUMP=$(python3 -c 'import json; print(json.load(open(".import/vmangos/current.json"))["sqlite_path"])')
-SOURCE_SHA=$(python3 -c 'import json; print(json.load(open(".import/vmangos/current.json"))["commit"])')
-export DUMP SOURCE_SHA
+mapfile -t snapshot < <(python3 - <<'PYTHON'
+import json
+with open(".import/vmangos/current.json") as source:
+    report = json.load(source)
+print(report["sqlite_path"])
+print(report["commit"])
+PYTHON
+)
+export DUMP="${snapshot[0]:?missing SQLite path}" SOURCE_SHA="${snapshot[1]:?missing commit}"
 ```
 
 ## Full source import
