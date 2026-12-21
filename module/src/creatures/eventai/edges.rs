@@ -4,7 +4,7 @@ use spacetimedb::ReducerContext;
 use spacetimedb::{table, Table};
 
 use super::mobility::game_creature_ai_summon_origin;
-use super::{EventAiRequest, EventCondition, EventContext, EventKind};
+use super::{EventAiRequest, EventContext, EventKind};
 use crate::creatures::cycle::{aq_trash, formation_slot, Home, Point};
 use crate::creatures::patrol;
 use crate::creatures::tick::CreaturePathPoint;
@@ -568,10 +568,16 @@ fn notify_group_death(ctx: &ReducerContext, victim: u64, entry: u32) {
         return;
     };
     let (source, leader, options) = (slot.source_guid, slot.leader_guid, slot.options);
-    let members = patrol::members(ctx, dead.instance_id, leader)
-        .into_iter()
-        .map(|row| (row.source_guid, row.options));
-    for recipient in death_recipients(source, leader, options, members) {
+    let members = patrol::members(ctx, dead.instance_id, leader);
+    let options = members
+        .iter()
+        .fold(options, |flags, row| flags | row.options);
+    for recipient in death_recipients(
+        source,
+        leader,
+        options,
+        members.into_iter().map(|row| row.source_guid),
+    ) {
         let Some(guid) = living_peer(ctx, &dead, recipient) else {
             continue;
         };
@@ -600,22 +606,20 @@ fn death_recipients(
     source: u64,
     leader: u64,
     options: u32,
-    members: impl Iterator<Item = (u64, u32)>,
+    members: impl Iterator<Item = u64>,
 ) -> impl Iterator<Item = u64> {
     const INFORM_LEADER: u32 = 0x40;
     const INFORM_MEMBERS: u32 = 0x80;
     let original = (source != leader && options & INFORM_LEADER != 0).then_some(leader);
-    original
-        .into_iter()
-        .chain(members.filter_map(move |(member, flags)| {
-            (member != source && member != leader && flags & INFORM_MEMBERS != 0).then_some(member)
-        }))
+    original.into_iter().chain(members.filter(move |&member| {
+        member != source && member != leader && options & INFORM_MEMBERS != 0
+    }))
 }
 
 #[test]
 fn group_death_informs_the_leader_and_surviving_peers_independently() {
     let recipients = |victim, flags| {
-        let members = [(2, flags), (3, flags)].into_iter();
+        let members = [2, 3].into_iter();
         death_recipients(victim, 1, flags, members).collect::<Vec<_>>()
     };
     assert!(recipients(2, 1).is_empty());
@@ -1045,7 +1049,7 @@ pub(super) fn send_script_event(
         ctx,
         EventKind::OnScriptEvent(super::model::ScriptEventCondition { id: event, data }),
         creature_guid,
-        invoker,
+        invoker.filter(|&guid| crate::pass::unit(ctx, guid).is_some()),
         None,
         (creature.target_guid != 0).then_some(creature.target_guid),
         false,
@@ -1628,21 +1632,18 @@ fn end_engagement(ctx: &ReducerContext, creature_guid: u64, reset_phase: bool) {
     let engagement_rule_ids: HashSet<u64> = definition
         .rules
         .iter()
-        .filter(|rule| {
-            !matches!(
-                rule.event,
-                EventCondition::OnDeath(_)
-                    | EventCondition::OnSpawn(_)
-                    | EventCondition::TimedGeneric(_)
-            )
-        })
+        .filter(|rule| rule.reset_at_combat_exit())
         .map(|rule| rule.source_rule_id)
         .collect();
+    let keeps_phase = definition
+        .rules
+        .iter()
+        .any(|rule| matches!(rule.execution, super::ExecutionPolicy::ScriptEvent(_)));
     let states = ctx.db.game_creature_ai_state();
     let engagement_id = states.creature_guid().find(creature_guid).map(|mut state| {
         state.engagement_id = state.engagement_id.saturating_add(1);
         // The invasion helpers keep their camp type and zap count until despawn.
-        if reset_phase && !matches!(creature.entry, 16136 | 16172 | 16421) {
+        if reset_phase && !keeps_phase && !matches!(creature.entry, 16136 | 16172 | 16421) {
             state.phase = 0;
         }
         state.ranged_distance = 0.0;
