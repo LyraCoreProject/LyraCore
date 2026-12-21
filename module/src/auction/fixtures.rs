@@ -366,6 +366,7 @@ pub fn debug_verify_auction_expiry_fixture(ctx: &ReducerContext) -> Result<(), S
         || winner.was_read
         || winner.check_flags != CHECK_MASK_COPIED
         || winner.body != format!("{:>16x}:{}:{}", EXPIRY_FIXTURE_SELLER_GUID, 201, 500)
+        || crate::mail::attached_guid(ctx, winner.id) != 509_0063
         || winner.snapshot() != EXPIRY_FIXTURE_ITEM
     {
         return Err("expiry winner item mail changed".to_string());
@@ -387,6 +388,7 @@ pub fn debug_verify_auction_expiry_fixture(ctx: &ReducerContext) -> Result<(), S
                 "{:>16x}:{}:{}:{}:{}",
                 EXPIRY_FIXTURE_WINNER_GUID, 201, 500, 10, 10
             )
+        || crate::mail::attached_guid(ctx, seller.id) != 0
         || !seller.snapshot().is_empty()
     {
         return Err("expiry seller proceeds mail changed".to_string());
@@ -404,6 +406,7 @@ pub fn debug_verify_auction_expiry_fixture(ctx: &ReducerContext) -> Result<(), S
         || returned.was_read
         || returned.check_flags != CHECK_MASK_COPIED
         || !returned.body.is_empty()
+        || crate::mail::attached_guid(ctx, returned.id) != 509_0068
         || returned.snapshot() != EXPIRY_FIXTURE_UNSOLD_ITEM
     {
         return Err("unsold expiry return mail changed".to_string());

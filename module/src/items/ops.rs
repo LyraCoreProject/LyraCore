@@ -449,26 +449,56 @@ pub(crate) fn store_snapshot(
         (0, Some(_)) => next_item_guid(ctx)?,
         _ => item_guid,
     };
-    let item = ItemInstance {
-        guid,
-        entry: tmpl.entry,
-        owner_identity: crate::tables::RETIRED_OWNER_IDENTITY,
-        owner_guid: player_guid,
-        slot: 0,
-        // Snapshots can outlive template edits, including a lower stack cap.
-        stack_count: snapshot.stack_count.max(1).min(tmpl.max_stack.max(1)),
-        durability: snapshot.durability,
-        created_at: crate::time::now(ctx),
-        enchant_id: snapshot.enchant_id,
-        soulbound: snapshot.soulbound,
-        random_property_id: snapshot.random_property_id,
-        bank_position: 0,
-        item_text_id: snapshot.item_text_id,
+    let (item, temporary) = match super::DetachedItem::get(ctx, guid) {
+        Some(original) => {
+            let item = ItemInstance::from(original.item);
+            if item.owner_guid != player_guid
+                || ItemSnapshot::from(&item)
+                    != (ItemSnapshot {
+                        dynflags: None,
+                        ..*snapshot
+                    })
+            {
+                return Err("Mail attachment does not match the stored Item"
+                    .to_string()
+                    .into());
+            }
+            (item, original.temporary_enchantment)
+        }
+        None => (
+            ItemInstance {
+                guid,
+                entry: tmpl.entry,
+                owner_identity: crate::tables::RETIRED_OWNER_IDENTITY,
+                owner_guid: player_guid,
+                slot: 0,
+                stack_count: snapshot.stack_count.max(1).min(tmpl.max_stack.max(1)),
+                durability: snapshot.durability,
+                created_at: crate::time::now(ctx),
+                enchant_id: snapshot.enchant_id,
+                soulbound: snapshot.soulbound,
+                random_property_id: snapshot.random_property_id,
+                bank_position: 0,
+                item_text_id: snapshot.item_text_id,
+            },
+            None,
+        ),
     };
-    if plan.restore(ctx, tmpl, &item).map_err(store_refusal)? {
+    let retained = plan.restore(ctx, tmpl, &item).map_err(store_refusal)?;
+    if retained {
         super::dynflags::restore(ctx, guid, player_guid, snapshot.dynflags);
     }
-    plan.commit(ctx).map_err(store_refusal)
+    plan.commit(ctx).map_err(store_refusal)?;
+    if let Some(paused) = temporary.filter(|_| retained) {
+        let restored = ctx
+            .db
+            .game_item_instance()
+            .guid()
+            .find(guid)
+            .expect("restore kept the Item GUID");
+        super::temporary_enchantment::resume(ctx, &restored, &paused);
+    }
+    Ok(())
 }
 
 // Retry identity is item_text_id, so a lost reply cannot duplicate a Letter Copy.

@@ -1,7 +1,7 @@
 use super::*;
 use crate::mail_text::game_item_text;
 
-pub(crate) type Reserved = (AuctionOperationReceipt, Option<DynFlags>);
+pub(crate) type Reserved = (AuctionOperationReceipt, Option<DynFlags>, DetachedItem);
 
 pub(crate) fn reserve_listing(
     ctx: &ReducerContext,
@@ -61,9 +61,9 @@ fn reserve(
     {
         return Err(AuctionRefusal::Database);
     }
-    consume_listing_value(ctx, &listing);
+    let original = consume_listing_value(ctx, &listing);
     let dynflags = listing.snapshot.dynflags;
-    Ok((receipt_from_listing(listing, 0), dynflags))
+    Ok((receipt_from_listing(listing, 0), dynflags, original))
 }
 
 pub(crate) fn accept_listing(
@@ -84,17 +84,20 @@ pub(crate) fn return_listing(
     ctx: &ReducerContext,
     receipt: AuctionOperationReceipt,
     dynflags: Option<DynFlags>,
+    original: Option<DetachedItem>,
 ) {
     let mut listing = listing_from_receipt(receipt).listing;
     listing.snapshot.dynflags = dynflags;
-    insert_auction_mail(
+    deliver_auction_mail(
         ctx,
+        original,
         AuctionMail {
             recipient_guid: listing.request.seller_guid,
             house: listing.request.house.id,
             action: AuctionMailAction::Cancelled,
             item_entry: listing.snapshot.entry,
             money: 0,
+            attached_guid: listing.request.item_guid,
             attached_item: listing.snapshot,
             counterparty_guid: 0,
             bid: 0,
@@ -102,7 +105,8 @@ pub(crate) fn return_listing(
             deposit: 0,
             cut: 0,
         },
-    );
+    )
+    .expect("refused Listing releases its Item once");
 }
 
 pub(crate) fn bid(
