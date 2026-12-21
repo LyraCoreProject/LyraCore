@@ -511,6 +511,20 @@ fn nightmare_dragons_spend_one_threshold_per_successful_update() {
 }
 
 #[test]
+fn icecrown_guardian_retries_blood_tap_until_success_then_waits_fifteen_seconds() {
+    let mut f = fight(16441, 100, 4.0);
+    f.passes([T0, T0 + 15000]);
+    assert!(f.casts.is_empty());
+    f.refused.borrow_mut().insert(28470);
+    f.pass(T0 + 15001);
+    f.refused.borrow_mut().clear();
+    f.passes([T0 + 15002, T0 + 30002]);
+    assert_eq!(f.casts, [(CREATURE, 28470, VICTIM)]);
+    f.pass(T0 + 30003);
+    assert_eq!(f.cast_spells(), [28470, 28470]);
+}
+
+#[test]
 fn claw_tentacles_and_abominations_retry_their_victim_casts_independently() {
     for (entry, spell, first) in [
         (15725, 26141, 2000),
