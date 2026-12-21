@@ -38,10 +38,7 @@ pub(crate) fn open_chain(data_dir: &Path) -> Result<PatchChain> {
     let mut added = 0u32;
     for (name, prio) in [("dbc.MPQ", 0i32), ("patch.MPQ", 100), ("patch-2.MPQ", 200)] {
         let path = data_dir.join(name);
-        if path.exists() {
-            chain
-                .add_archive(&path, prio)
-                .with_context(|| format!("open MPQ {}", path.display()))?;
+        if crate::collision::add_client_archive(&mut chain, &path, prio)? {
             added += 1;
         }
     }
