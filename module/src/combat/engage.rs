@@ -873,29 +873,53 @@ fn disengage_with_combat_check(
     }
 }
 
-pub(crate) fn stop_duel_combat(ctx: &ReducerContext, first_guid: u64, second_guid: u64) {
+pub(crate) fn stop_duel_combat(ctx: &ReducerContext, first: &[u64], second: &[u64]) {
+    use crate::game_threat;
+
     let melee = ctx.db.game_melee_attack();
-    for (attacker_guid, victim) in [(first_guid, second_guid), (second_guid, first_guid)] {
-        if melee
-            .attacker_guid()
-            .find(attacker_guid)
-            .is_some_and(|a| a.target_guid == victim)
-            || ctx
-                .db
-                .game_spell_victim()
+    let victims = ctx.db.game_spell_victim();
+    let threats = ctx.db.game_threat();
+    for (side, opponents) in [(first, second), (second, first)] {
+        for &guid in side {
+            if let Some(attack) = melee
                 .attacker_guid()
-                .find(attacker_guid)
-                .is_some_and(|a| a.target_guid == victim)
-        {
-            crate::MeleeAttack::delete(ctx, attacker_guid);
+                .find(guid)
+                .filter(|a| opponents.contains(&a.target_guid))
+            {
+                crate::MeleeAttack::delete(ctx, guid);
+                clear_target(ctx, guid);
+                crate::creatures::cycle::pet_lost_victim(ctx, guid, attack.target_guid);
+            }
+            if victims
+                .attacker_guid()
+                .find(guid)
+                .is_some_and(|a| opponents.contains(&a.target_guid))
+            {
+                release_spell_victim(ctx, guid, None);
+            }
+            for entry in threats
+                .by_creature()
+                .filter(guid)
+                .filter(|entry| opponents.contains(&entry.source_guid))
+                .collect::<Vec<_>>()
+            {
+                threats.id().delete(entry.id);
+            }
         }
     }
     let entities = ctx.db.game_world_entity();
-    for guid in [first_guid, second_guid] {
-        if is_engaged(ctx, guid) {
+    for &guid in first.iter().chain(second) {
+        if is_engaged(ctx, guid)
+            || victims.attacker_guid().find(guid).is_some()
+            || victims.by_target().filter(guid).next().is_some()
+        {
             continue;
         }
-        if let Some(mut entity) = entities.guid().find(guid) {
+        if let Some(mut entity) = entities
+            .guid()
+            .find(guid)
+            .filter(|entity| entity.in_combat() || entity.combat_until_ms != 0)
+        {
             entity.unit_flags &= !lyracore_shared::constants::unit_flags::IN_COMBAT;
             entity.combat_until_ms = 0;
             entity.update(ctx);
@@ -984,8 +1008,7 @@ pub(crate) fn is_engaged(ctx: &ReducerContext, guid: u64) -> bool {
         || threats.by_source().filter(&guid).next().is_some()
 }
 
-/// How `unit` stands toward `other`: an active Duel or an arena area makes Characters rivals, and
-/// hostility wins over friendliness as in vmangos `Unit::GetReactionTo`.
+/// How `unit` stands toward `other`. An active Duel or an arena can make their controllers hostile.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Relation {
     SelfUnit,
@@ -1017,7 +1040,7 @@ pub(crate) fn relation(ctx: &ReducerContext, unit: &WorldEntity, other: &WorldEn
         };
     }
     relation_from(
-        crate::duel::active_opponents(ctx, unit.guid, other.guid)
+        crate::duel::opposing_units(ctx, unit, other)
             || crate::pvp::ffa_rival_units(ctx, unit, other),
         crate::faction::is_hostile(ctx, unit.faction_template, other.faction_template),
         || crate::faction::is_friendly(ctx, unit.faction_template, other.faction_template),
@@ -1071,9 +1094,8 @@ fn pvp_permits_harm(ctx: &ReducerContext, attacker: &WorldEntity, target: &World
         || crate::duel::active_opponents(ctx, by.guid, of.guid)
 }
 
-/// vmangos `WorldObject::IsValidHelpfulTarget`: only a dueling Character and its own pet may help
-/// it once the Duel starts.
-pub(super) fn pvp_permits_help(
+/// vmangos `WorldObject::IsValidHelpfulTarget`: blocks help from another Character in an active Duel.
+pub(crate) fn pvp_permits_help(
     ctx: &ReducerContext,
     helper: &WorldEntity,
     target: &WorldEntity,

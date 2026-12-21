@@ -715,10 +715,10 @@ fn crosses_refresh(from_micros: i64, to_micros: i64) -> bool {
     from_micros.div_euclid(COMBAT_REFRESH_MICROS) != to_micros.div_euclid(COMBAT_REFRESH_MICROS)
 }
 
-/// The target rules of vmangos `DynamicObjectUpdater::VisitHelper`, before its sight check.
+/// vmangos `DynamicObjectUpdater::VisitHelper` before its sight check, with the Duel totem exception.
 fn admits(ctx: &ReducerContext, caster: &WorldEntity, unit: &WorldEntity, helpful: bool) -> bool {
     if !unit.is_player()
-        && (crate::combat::immune_to_area(ctx, unit)
+        && ((helpful && crate::combat::immune_to_area(ctx, unit))
             || crate::creatures::eventai::movement::evading(ctx, unit.guid))
     {
         return false;
