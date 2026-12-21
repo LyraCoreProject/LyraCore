@@ -73,9 +73,17 @@ During long stages, `lyracore import` prints the stage name and elapsed time eve
 
 A stage that fails stops the import and names what it was loading. Fix the cause and run the
 import again. Each family of content is cleared and reloaded, so a second run repairs a partial
-one. If the importer cannot read a client archive, fix its read permissions or remove the
-archive if it is an optional patch. A warning about a single unreadable or oversized
-GameObject model means the object has no collision mesh. Other models still load.
+one.
+
+If the importer reports a permission error, point `--client-data` at a readable `Data/`
+folder. For an optional patch you cannot read, use a folder view that omits that patch
+and leaves the original client files unchanged. For other archive errors, use an intact
+client copy.
+
+The importer counts empty, oversized and unreadable or malformed GameObject meshes
+separately. A skipped model has no collision mesh. If more than 3% of eligible models
+are unreadable or malformed, the stage stops before replacing the Realm's existing
+models. Empty and oversized meshes do not count toward this limit.
 
 ## Which snapshot it uses
 
