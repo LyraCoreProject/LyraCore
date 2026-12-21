@@ -1,9 +1,19 @@
 # Importing the world
 
 A new Realm holds a fixture: a few demo creatures, one questgiver, a gather node or two, and a
-flight master with one short test route. The import replaces it with the Alliance early game:
-Elwynn, Westfall and Redridge, Dun Morogh and Loch Modan, Teldrassil and Darkshore, the Deadmines
-and the Deeprun Tram.
+flight master with one short test route. On a single Shard, `lyracore import` replaces
+that fixture with `full-world`. This profile imports both continents, all source maps, the
+creature and quest catalogues, and the available instance content. Some encounters still lack gameplay support.
+
+For a quicker look at the Alliance early game, run this command in a running Realm’s project folder.
+
+```bash
+lyracore import --world-profile alliance-single --client-data /path/to/WoW-1.12.1/Data
+```
+
+This smaller profile includes Elwynn, Westfall, Redridge, Dun Morogh, Loch Modan, Teldrassil,
+Darkshore, the Deadmines and the Deeprun Tram. Sharded Realms keep their existing profile
+assignments. Run `lyracore import check` to check the maps from the last import.
 
 That data is not in this repository and never will be.
 [ADR 0001](./adr/0001-ship-tools-not-data.md) records why. You build it on your own machine from
@@ -47,9 +57,26 @@ A stage that fails stops the import and names what it was loading. Fix the cause
 import again. Each family of content is cleared and reloaded, so a second run repairs a partial
 one.
 
+## Which snapshot it uses
+
+The Release pins vmangos commit `464179081673cfd240f7ffe7f0daf96bca0b5a70` in
+`share/importer/vmangos.lock`. The first import downloads the vmangos GitHub Actions artifact
+through nightly.link and verifies its SHA-256 digest before extraction. It verifies the SQLite
+file and migration fingerprint, prints the commit and saves the file location in
+`.import/vmangos/current.json`. Later runs verify the cached file again.
+
+GitHub lists December 27, 2026 as the artifact expiry date. Keep the verified SQLite file
+if you plan to import again. If the artifact is unavailable, supply your own copy of this
+exact snapshot with `LYRACORE_VMANGOS_SQLITE=/path/to/mangos.sqlite lyracore import`.
+The same SHA-256 check applies.
+
+To try the current upstream snapshot, use `lyracore import --latest`. This keeps the lock
+unchanged. A new snapshot can fail the Source Profile checks. Run the default import again
+to return to the accepted snapshot.
+
 ## What it replaces
 
-The import is optional. The quickstart and the wire smoke tests work on the fixture.
+You can check that the Realm starts with the fixture. Import before playing.
 
 The import clears and reloads whole families of content, so afterwards the Shard holds the
 imported world and the fixture is gone. Publishing to a fresh database gives you the fixture
