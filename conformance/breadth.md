@@ -58,7 +58,7 @@ and vmangos C++ at `d9173eca3ea08dd985c52dabbcc826898d1d0b77`. Do not edit it by
 | Database script command kinds | 42 / 87 | 95.0% (14861 / 15638) | 48 | 0 | yes |
 | Condition types | 35 / 58 | 95.0% (1788 / 1882) | 0 | 0 | yes |
 | Creature movement | 3 / 4 | 99.9% (45372 / 45382) | 1 | 0 | yes |
-| World event mechanisms | 14 / 19 | 84.5% (164 / 194) | 2 | 0 | no |
+| World event mechanisms | 14 / 19 | 84.5% (164 / 194) | 0 | 0 | no |
 | Loot sources | 4 / 8 | 96.8% (248056 / 256242) | 0 | 0 | yes |
 | Loot generation rules | 6 / 7 | 99.4% (329434 / 331279) | 0 | 0 | yes |
 | Item use charge policies | 2 / 3 | 99.3% (3587 / 3609) | 0 | 0 | yes |
@@ -624,7 +624,7 @@ Ranked by weight. Examples show event IDs.
 
 | Rank | Kind | Name | Weight | Handled | Examples |
 | ---: | ---: | --- | ---: | --- | --- |
-| 1 | 3 | Other hardcoded schedule | 16 | no | 6, 13, 39 |
+| 1 | 3 | Other hardcoded schedule | 16 | yes | 6, 13, 39 |
 | 2 | 8 | Pool activated by event | 6 | yes | 2, 7, 11 |
 | 3 | 20 | Fishing loot condition | 4 | yes | 45, 46, 47 |
 | 4 | 19 | Creature loot condition | 3 | yes | 2, 8, 12 |
@@ -645,7 +645,7 @@ Ranked by weight. Examples show event IDs.
 | 5 | Creature appears outside event | 5 | yes | `game_event_status_27_stop` event 27 |
 | 2 | Darkmoon Faire schedule | 4 | yes | `game_event_darkmoon_elwynn` event 4 |
 | 10 | Creature template override | 3 | yes | `game_event_guard_34_start` event 34 |
-| 22 | Script command condition | 2 | no | `game_event_gandling_2_start` event 2 |
+| 22 | Script command condition | 2 | yes | `game_event_gandling_2_start` event 2 |
 | 7 | GameObject appears outside event | 1 | yes | `game_event_switch_27_stop` event 27 |
 | 18 | Vendor condition | 1 | yes | `game_event_8_start` event 8 |
 
