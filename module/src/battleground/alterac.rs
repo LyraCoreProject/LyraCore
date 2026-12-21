@@ -570,21 +570,62 @@ pub(super) fn end_rewards(ctx: &ReducerContext, bg: &Battleground, now: i64) {
     }
 }
 
-pub(crate) fn creature_died(ctx: &ReducerContext, id: u64, guid: u64, killer: Option<u64>) {
-    let Some((bg, player)) = killer
-        .and_then(|k| super::participation(ctx, k))
-        .filter(|(bg, p)| {
-            p.entered && bg.instance_id == id && u32::from(bg.status) == status::IN_PROGRESS
-        })
-    else {
+fn mine_event(expert: u32) -> Option<u8> {
+    match expert {
+        13597 => Some(100),
+        13598 => Some(101),
+        _ => None,
+    }
+}
+
+#[test]
+fn only_explosives_experts_remove_their_sides_mines() {
+    assert_eq!(mine_event(13597), Some(100));
+    assert_eq!(mine_event(13598), Some(101));
+    assert_eq!(mine_event(13356), None);
+    assert_eq!(mine_event(13357), None);
+}
+
+pub(crate) fn creature_died(
+    ctx: &ReducerContext,
+    id: u64,
+    guid: u64,
+    entry: u32,
+    killer: Option<u64>,
+) {
+    if let Some(event) = mine_event(entry) {
+        if ctx
+            .db
+            .game_battleground()
+            .instance_id()
+            .find(id)
+            .is_some_and(|bg| u32::from(bg.status) == status::IN_PROGRESS)
+        {
+            battle::show_event(ctx, id, event, 0, false);
+        }
         return;
-    };
-    let Some(binding) = ctx
+    }
+    let Some(mut binding) = ctx
         .db
         .game_battleground_object()
         .by_copy()
         .filter(guid)
         .find(|o| !o.is_gameobject && o.instance_id == id)
+    else {
+        return;
+    };
+    // npc_WarMasterAI::JustDied permanently retires this copy. Neither the
+    // normal respawn pass nor a tower defense may select it again.
+    if (22..=29).contains(&binding.event) && crate::creatures::alterac_command::warmaster(entry) {
+        binding.variant = event::NONE;
+        ctx.db.game_battleground_object().id().update(binding);
+        return;
+    }
+    let Some((bg, player)) = killer
+        .and_then(|k| super::participation(ctx, k))
+        .filter(|(bg, p)| {
+            p.entered && bg.instance_id == id && u32::from(bg.status) == status::IN_PROGRESS
+        })
     else {
         return;
     };
@@ -1120,6 +1161,7 @@ mod tests {
             .unwrap();
         assert_eq!(defense.sound(0, true), Some(8192));
         assert!(tower.allows_spawn(25, 1));
+        assert!(!tower.allows_spawn(25, event::NONE));
         assert!(tower.allows_spawn(33, 0));
         assert_eq!(
             tower.click(status::IN_PROGRESS, 1, Side::Horde, 20),
@@ -1127,6 +1169,7 @@ mod tests {
         );
         assert!(tower.expire(20 + CAPTURE));
         assert!(tower.allows_spawn(25, 3));
+        assert!(!tower.allows_spawn(25, event::NONE));
         assert!(tower.allows_spawn(33, 4));
         assert!(!tower.allows_spawn(25, 1));
     }

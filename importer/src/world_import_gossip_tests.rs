@@ -52,7 +52,11 @@ fn option(
     row.iter_mut()
         .find(|(column, _)| *column == "option_text")
         .unwrap()
-        .1 = Text("123".into());
+        .1 = Text(if action == i64::from(gossip_option::QUESTGIVER) {
+        "GOSSIP_OPTION_QUESTGIVER".into()
+    } else {
+        "123".into()
+    });
     row
 }
 
@@ -567,6 +571,13 @@ fn messenger_alone_imports_the_invasion_greeting_and_zone_reports() {
 }
 
 #[test]
+fn alterac_collectors_import_their_stock_reports_without_a_menu_reference() {
+    for (entry, reply) in [(13176, 6784), (12096, 6732), (13236, 6099), (13442, 6177)] {
+        scripted_greeting(entry, reply);
+    }
+}
+
+#[test]
 fn either_res_fixer_imports_the_repair_greeting() {
     for entry in [13856, 13857] {
         scripted_greeting(entry, 6440);
@@ -706,9 +717,9 @@ fn an_option_keeps_its_point_of_interest_and_female_label_beside_its_row() {
     assert_eq!(
         &rows("game_gossip_option_detail")[..6],
         [
-            format!("id=1,scope=0,owner=1,poi_id=600,male_text='123',female_text='',npc_flags=0,coded=false,label_key={directions}"),
-            format!("id=2,scope=0,owner=2,poi_id=0,male_text='123',female_text='',npc_flags=0,coded=true,label_key={coded}"),
-            format!("id=3,scope=0,owner=3,poi_id=0,male_text='123',female_text='',npc_flags=0,coded=false,label_key={default_option}"),
+            format!("id=1,scope=0,owner=1,poi_id=600,male_text='123',female_text='',npc_flags=1,coded=false,label_key={directions}"),
+            format!("id=2,scope=0,owner=2,poi_id=0,male_text='123',female_text='',npc_flags=1,coded=true,label_key={coded}"),
+            format!("id=3,scope=0,owner=3,poi_id=0,male_text='123',female_text='',npc_flags=1,coded=false,label_key={default_option}"),
             format!("id=4,scope=1,owner=1,poi_id=600,male_text='123',female_text='',npc_flags=1,coded=false,label_key={directions}"),
             format!("id=5,scope=1,owner=2,poi_id=0,male_text='雪''s greeting',female_text='NULL',npc_flags=4,coded=false,label_key={greeting}"),
             format!("id=6,scope=1,owner=3,poi_id=0,male_text='123',female_text='',npc_flags=1,coded=true,label_key={coded}"),
@@ -876,7 +887,7 @@ fn service_options_and_the_quest_list_keep_their_source_conditions() {
         .unwrap()
         .contains("gossip.option-action"));
     let rows = crate::load::loaded_text(&plan.loads, "game_gossip_menu_profile_option");
-    for (action, condition) in [(2, 7), (7, 1), (12, 1), (13, 1), (14, 1)] {
+    for (action, condition) in [(2, 7), (7, 1), (12, 1), (13, 1), (14, 1), (15, 1)] {
         assert!(
             rows.iter().any(|row| row.contains(&format!(
                 "action={action},action_menu_id=0,cond_type=7,cond_value_1={condition},"
@@ -884,9 +895,6 @@ fn service_options_and_the_quest_list_keep_their_source_conditions() {
             "{action} missing from {rows:?}"
         );
     }
-    assert!(rows
-        .iter()
-        .any(|row| row.contains("action=15,action_menu_id=0,cond_type=3,")));
 }
 
 #[test]

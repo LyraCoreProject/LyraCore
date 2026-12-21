@@ -3135,11 +3135,6 @@ fn apply_leaf(
             RelayInstruction::CreatureGroup(command @ GroupCommand::Load(_)) => {
                 return command.apply(ctx, run, 0, 0);
             }
-            // ScriptCommand_LoadGameObject uses the map and spawn ID. A Demon
-            // Portal reloads 15 minutes later even if the user has left.
-            RelayInstruction::GameObject(command @ GameObjectCommand::Load(_)) => {
-                return command.apply(ctx, (run.map_id, run.instance_id), 0, 0);
-            }
             _ => {}
         }
     }
@@ -3182,12 +3177,52 @@ fn apply_leaf(
                 }
             })
         }
-        _ => resolve_participants(ctx, run, participants),
+        _ => resolve_leaf_participants(participants, instruction, |subject| {
+            resolve_subject(ctx, run, subject)
+        }),
     }?;
     for (guid, target_guid) in pairs {
         apply_leaf_for_pair(ctx, run, guid, target_guid, instruction)?;
     }
     Ok(())
+}
+
+fn resolve_leaf_participants(
+    participants: RelayParticipants,
+    instruction: &RelayInstruction,
+    resolve: impl Fn(RelaySubject) -> Result<Vec<u64>, String>,
+) -> Result<Vec<(u64, u64)>, String> {
+    // FindScriptInitialTargets allows null originals unless the preceding RequireInitial failed.
+    let allow_missing_actor = matches!(
+        instruction,
+        RelayInstruction::CustomAnimation(_)
+            | RelayInstruction::GameObject(
+                GameObjectCommand::SetState(_)
+                    | GameObjectCommand::Despawn(_)
+                    | GameObjectCommand::Load(_)
+            )
+            | RelayInstruction::MapEvent(_)
+            | RelayInstruction::CreateItem(_)
+            | RelayInstruction::MeetingStone(_)
+            | RelayInstruction::TaxiPath(_)
+            | RelayInstruction::SetPvp(_)
+            | RelayInstruction::CreatureControl(
+                super::relay_control::RelayCreatureControl::FailQuest(_)
+            )
+    );
+    resolve_pair(participants, |subject| {
+        // After a swap, the original source can be the nullable target, just
+        // like OptionalSelected before a swap. Explicit lookups must succeed.
+        let nullable = match subject {
+            RelaySubject::Source => allow_missing_actor || subject != participants.source,
+            RelaySubject::Selected => allow_missing_actor,
+            _ => false,
+        };
+        match resolve(subject) {
+            Err(_) if nullable => Ok(vec![0]),
+            result => result,
+        }
+    })
 }
 
 fn talk_pair(source: u64, target: u64, player: impl Fn(u64) -> bool) -> Option<(u64, u64)> {
@@ -3301,7 +3336,7 @@ fn apply_leaf_for_pair(
             crate::gameobject::script::animate(ctx, guid, target_guid, *id)
         }
         RelayInstruction::MapEvent(event) => event
-            .execute(ctx, guid, target_guid)
+            .execute_on_map(ctx, (run.map_id, run.instance_id), guid, target_guid)
             .then_some(())
             .ok_or_else(|| {
                 format!(
@@ -6704,6 +6739,47 @@ mod tests {
                 secs: 5,
             })
         );
+    }
+
+    #[test]
+    fn delayed_steps_keep_explicit_lookups_when_the_caller_leaves() {
+        let resolve =
+            |pair: &str, action: &str| {
+                let step = parse_step(&format!("2000,0,1,{pair},{action}")).unwrap();
+                resolve_leaf_participants(step.participants, &step.instruction, |subject| {
+                    match subject {
+                        RelaySubject::GameObjectGuid(55) => Ok(vec![55]),
+                        RelaySubject::OptionalSelected => Ok(vec![0]),
+                        RelaySubject::Selected => Ok(vec![11]),
+                        _ => Err("absent".into()),
+                    }
+                })
+            };
+        assert_eq!(
+            resolve("source>optional-selected", "despawn-go:55:30").unwrap(),
+            [(0, 0)]
+        );
+        assert_eq!(
+            resolve("source>gameobject-guid:55", "set-go-state:1").unwrap(),
+            [(0, 55)]
+        );
+        assert_eq!(
+            resolve("gameobject-guid:55>source", "custom-anim:1").unwrap(),
+            [(55, 0)]
+        );
+        assert_eq!(
+            resolve("gameobject-guid:55>source", "remove-object").unwrap(),
+            [(55, 0)]
+        );
+        assert!(resolve("gameobject-guid:99>source", "remove-object").is_err());
+        let edit = "map-event:69:590:0:0:0:0:-1:0:0";
+        assert_eq!(resolve("source>optional-selected", edit).unwrap(), [(0, 0)]);
+        assert_eq!(
+            resolve("selected>source", "creature-control:fail-quest:590").unwrap(),
+            [(11, 0)]
+        );
+        assert!(resolve("source>map-event-target:590", edit).is_err());
+        assert!(resolve("source>optional-selected", "set-run:1").is_err());
     }
 
     #[test]

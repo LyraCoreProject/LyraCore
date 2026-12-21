@@ -21,14 +21,14 @@ pub(super) fn vendor(
     guid: u64,
     npc: u64,
     menu_mask: u32,
+    service: NpcService,
 ) -> Result<(), Refusal> {
     const MAX_VENDOR_ITEMS: usize = 128;
     let character = super::settled_actor(ctx, guid)?;
     if character.dead || character.health == 0 {
         return Ok(());
     }
-    let Ok(npc) = crate::npc_interaction::serving_npc(ctx, &character, npc, NpcService::Vendor)
-    else {
+    let Ok(npc) = crate::npc_interaction::serving_npc(ctx, &character, npc, service) else {
         return Ok(super::send(
             ctx,
             connection,
@@ -304,9 +304,14 @@ pub(super) fn receive(
     message: ClientOpcodeMessage,
 ) -> Result<(), Unhandled> {
     let handled: Result<(), Rollback> = match message {
-        ClientOpcodeMessage::CMSG_LIST_INVENTORY(c) => {
-            Ok(vendor(ctx, connection, guid, c.guid.guid(), 0)?)
-        }
+        ClientOpcodeMessage::CMSG_LIST_INVENTORY(c) => Ok(vendor(
+            ctx,
+            connection,
+            guid,
+            c.guid.guid(),
+            0,
+            NpcService::Vendor,
+        )?),
         ClientOpcodeMessage::CMSG_BANKER_ACTIVATE(c) => {
             Ok(bank(ctx, connection, guid, c.guid.guid())?)
         }

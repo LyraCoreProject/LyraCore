@@ -581,6 +581,10 @@ mod tests {
                 assert_eq!(beacon_timer(entry), Some((AlteracFlyer(flyer), 60_000_001)));
             }
         }
+        assert_eq!(
+            beacon_timer(178605),
+            Some((AlteracFlyer(13178), 60_000_001))
+        );
         assert_eq!(beacon_timer(178546), None);
     }
 
