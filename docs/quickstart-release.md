@@ -30,6 +30,11 @@ Release page, check it with `sha256sum -c`, unpack it anywhere and run its `bin/
 
 ## 2. Make a project folder
 
+If another program uses HTTP port 3000, use `lyracore init my-realm --http-port 13001`
+in place of the first command below. Choose a free port other than 3724 or 8085. The CLI
+saves it in `.lyracore/project.json` and uses it for every command in that folder.
+HTTP always listens on loopback.
+
 ```bash
 lyracore init my-realm
 cd my-realm
@@ -44,14 +49,16 @@ lyracore start
 ```
 
 `start` runs the Release's SpacetimeDB and publishes the Realm. It reports success only after the
-world listener sends a WoW authentication challenge. `lyracore stop` stops it and keeps its data.
+world listener sends a WoW authentication challenge. On a slow machine, allow up to five minutes
+for HTTP to start, time for the Module to publish, then up to five minutes for the world listener.
+`lyracore stop` stops it and keeps its data.
 `lyracore status` and `lyracore logs` show what runs.
 
 | Port | What listens |
 | --- | --- |
 | `127.0.0.1:3724` | Logon, where the client connects first |
 | `127.0.0.1:8085` | World |
-| `127.0.0.1:3000` | HTTP, for the CLI |
+| `127.0.0.1:3000` | HTTP for the CLI by default, or the port you chose at setup |
 
 ## 4. Import the world
 
@@ -59,9 +66,10 @@ world listener sends a WoW authentication challenge. `lyracore stop` stops it an
 lyracore import --client-data /path/to/WoW-1.12.1/Data
 ```
 
-The new Realm holds only a small fixture. The import builds the Alliance early game from the
-vmangos SQLite snapshot and the `Data/` folder of your own client. It prints a licensing notice and
-waits for you to type `yes`. It takes tens of minutes.
+Type `yes` after the licensing notice. The default `full-world` import uses the Release's
+pinned vmangos snapshot and your client's `Data/` folder. Terrain, navigation and collision
+can take a long time. For a quicker look, add `--world-profile alliance-single` to the command
+above. Run `lyracore import check` when the import finishes.
 [Importing the world](./importing-the-world.md) says what it does.
 
 ## 5. Create an account

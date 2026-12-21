@@ -3,6 +3,7 @@ import hashlib
 import importlib.util
 import io
 import json
+import os
 from pathlib import Path
 import sqlite3
 import stat
@@ -70,6 +71,49 @@ class FetchTests(unittest.TestCase):
         expected = Path(SPEC.origin).resolve().parents[2] / ".import" / "vmangos"
         fetch.assert_called_once_with(expected, FETCH.DEFAULT_LOCK, False)
         self.assertFalse((self.root / ".import").exists())
+
+    def pin(self):
+        artifact = io.BytesIO()
+        with zipfile.ZipFile(artifact, "w") as outer:
+            outer.writestr("db-sqlite-abcdef0.zip", self.archive)
+        data = artifact.getvalue()
+        FETCH.write_json(self.lock, {
+            **FETCH.snapshot_lock(COMMIT, MIGRATIONS), "format_version": 2, "artifact_id": 88,
+            "artifact_sha256": hashlib.sha256(data).hexdigest(),
+            "sqlite_sha256": hashlib.sha256(self.sqlite).hexdigest(),
+        })
+        return data
+
+    @patch.dict(os.environ, {"LYRACORE_VMANGOS_SQLITE": ""})
+    def test_locked_fetch_ignores_latest_and_rechecks_cached_sqlite(self):
+        data = self.pin()
+        with patch.object(FETCH, "request", return_value=io.BytesIO(data)) as get:
+            report = FETCH.fetch_locked(self.output, self.lock)
+            self.assertEqual(report["commit"], COMMIT)
+            self.assertEqual(FETCH.fetch_locked(self.output, self.lock), report)
+            get.assert_called_once_with("https://nightly.link/vmangos/core/actions/artifacts/88.zip",
+                                        "application/octet-stream")
+            Path(report["sqlite_path"]).write_bytes(b"changed")
+            with self.assertRaisesRegex(ValueError, "SQLite SHA-256"):
+                FETCH.fetch_locked(self.output, self.lock)
+
+    def test_locked_fetch_refuses_changed_artifact_and_local_substitute(self):
+        self.pin()
+        with patch.dict(os.environ, {"LYRACORE_VMANGOS_SQLITE": ""}), \
+                patch.object(FETCH, "request", return_value=io.BytesIO(b"changed")), \
+                self.assertRaisesRegex(ValueError, "artifact SHA-256"):
+            FETCH.fetch_locked(self.output, self.lock)
+        with patch.dict(os.environ, {"LYRACORE_VMANGOS_SQLITE": str(self.lock)}), \
+                self.assertRaisesRegex(ValueError, "SQLite SHA-256"):
+            FETCH.fetch_locked(self.output, self.lock)
+        self.assertFalse((self.output / "current.json").exists())
+
+    def test_latest_does_not_replace_artifact_pin(self):
+        self.pin()
+        before = self.lock.read_bytes()
+        with self.network():
+            self.assertTrue(FETCH.fetch(self.output, self.lock)["matches_accepted_lock"])
+        self.assertEqual(self.lock.read_bytes(), before)
 
     def test_snapshot_comparison_reports_newer_older_and_diverged_commits(self):
         accepted = FETCH.snapshot_lock("0" * 40, MIGRATIONS)

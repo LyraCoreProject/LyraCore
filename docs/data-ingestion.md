@@ -156,8 +156,11 @@ supporting a new meaning.
 
 ## Fetching the vmangos snapshot
 
-Run `python3 importer/scripts/pull-vmangos.py`. Its default output path resolves from the script
-location to the checkout's ignored `.import/vmangos/`, regardless of the working directory. It reads
+The CLI runs `python3 importer/scripts/pull-vmangos.py --locked` after consent. See
+[Which snapshot it uses](./importing-the-world.md#which-snapshot-it-uses) for cache and offline use.
+
+For `lyracore import --latest`, the script runs without `--locked`. The CLI supplies the project
+output path. Run directly, the script defaults to the checkout's ignored `.import/vmangos/`. It reads
 the current `db_latest` release through GitHub's API, resolves the commit in the SQLite asset name to
 a full SHA, downloads that asset through the asset API, and checks GitHub's SHA-256 digest before
 extraction. It reads only
@@ -165,13 +168,10 @@ extraction. It reads only
 SQLite member fails the fetch. The migrations query opens SQLite read-only with trusted schemas
 disabled.
 
-The CLI calls this standard-library Python script after consent. The Operator supplies their client
-data. LyraCore does not redistribute either input.
-
-`importer/scripts/vmangos.lock` records format version 1, the repository, accepted full commit, and
-migration fingerprint. The fingerprint is the highest migration id plus the row count. File hashes
-are download-integrity evidence, not snapshot acceptance. To accept a reviewed snapshot, run the
-same script with `--accept-lock` and review the lock diff.
+`importer/scripts/vmangos.lock` version 2 pins the repository, accepted commit, GitHub Actions
+artifact ID and SHA-256, extracted SQLite SHA-256 and migration fingerprint. The fingerprint is
+the highest migration ID and row count. To update the pin, review the new artifact and these
+values together. The legacy `--accept-lock` switch only writes version 1 locks.
 
 The script writes `.import/vmangos/current.json` with the SQLite path, the actual commit and
 whether the accepted lock matches. The lock stays unchanged unless `--accept-lock` is supplied. If
@@ -192,8 +192,8 @@ export DUMP SOURCE_SHA
 `--world-profile` selects the World Import Scope. `importer/manifests/world-profiles.json` defines
 every profile: its bounded slices, whole maps, Deadmines route slice, forced creatures, primary map
 and quest catalogue. Full-continent slices stop at ±17066.66 yards so inclusive cell indices stay
-below 1024. `lyracore import` uses `alliance-single` on
-`lyracore`; `full-world` imports every source map into one database. `full-eastern`,
+below 1024. On one Shard, `lyracore import` uses `full-world` to import every source map into
+one database. Use `--world-profile alliance-single` for the smaller Alliance import. `full-eastern`,
 `full-kalimdor` and `full-instances` still parse; they are the legacy multi-Shard scopes. Each full profile imports
 every creature definition and builds a shared quest catalogue from the full source. Runnable AI
 follows the imported creature populations and their summon dependencies, and quest-giver relations
