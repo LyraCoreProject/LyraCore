@@ -49,9 +49,11 @@ space for the full world.
 1. Downloads and verifies the current vmangos SQLite archive by default. With `--pinned`,
    it verifies a cached file, a local copy or the pinned download.
 2. Checks the client path.
-3. Checks the Source Profile. If a value falls outside the profile, the importer skips
-   the affected content and records a finding. The import stops if a required table or column
-   is missing or a column has an incompatible type.
+3. Checks the Source Profile against the downloaded snapshot. A script or condition with a value
+   outside the profile is skipped and listed under `World Source findings` when the import ends.
+   The import stops if a required table or column is missing, a column has an incompatible type,
+   or another table holds a value outside the profile. In that last case, try
+   `lyracore import --pinned` and report the error with the snapshot commit.
 4. Loads the world content, the terrain, the navigation grid and collision geometry. This takes
    tens of minutes, most of it in the terrain and navigation passes.
 5. Loads the class trainers' spell offerings.

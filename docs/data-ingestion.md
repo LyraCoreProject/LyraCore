@@ -373,10 +373,11 @@ is `vmangos-4641790`; its column and value contracts apply to every family. Run 
   --dump "$DUMP" --source-sha "$SOURCE_SHA" --family creature-ai
 ```
 
-The dry run prints the complete scoped Compatibility Manifest. Apply checks the same plan first:
-unapproved source values and invalid dependencies refuse the family before any SQL or definition
-reducer call. Approved source values that the Module cannot express remain explicit unsupported
-findings.
+The dry run prints the complete scoped Compatibility Manifest. Apply checks the same plan before
+any SQL or definition reducer call. If a command has an unapproved value, the importer skips every
+command with that script ID in the same table. The manifest reports unsupported scripts and the
+events that cannot run because a script is unavailable. The [Source Profile](#the-vmangos-source-profile)
+also reports which values caused the skips.
 
 World Import Scope still controls compatibility claims. Positive subjects must name imported entry
 templates. Negative subjects resolve through an imported spawn guid and become guid subjects.
@@ -801,8 +802,22 @@ It checks command-specific flag fields separately, such as cast flags in command
 masks are checked per destination field, and threat-selection flags per target type. Movement
 options and creature-group flags also have separate masks. Approved
 values can still be unsupported by the Module; those receive Compatibility Manifest findings.
-Unapproved values refuse dry run and apply with the table, column and values. Row counts compared
-with the accepted snapshot are informational and appear in the Source Profile report.
+The Release importer skips a whole script or a single condition when it encounters an unapproved
+value there. Unapproved values in other tables stop the import. Report those values with the
+snapshot commit and try `lyracore import --pinned`. Missing tables, missing required columns and
+changes to a required column's SQLite affinity still stop the import.
+
+The Source Profile report groups `unapproved` findings by table, column and value. Each finding
+counts occurrences in the snapshot and lists the affected script or condition IDs.
+The final `World Source findings` line gives the snapshot commit, the number of distinct findings
+and the affected tables. A dry run without `--source-sha` shows `unknown` for the commit.
+Row counts compared with the accepted snapshot are informational.
+
+Cargo runs in this repository (including CI), conformance imports and repository import scripts
+set `LYRACORE_STRICT_SOURCE_PROFILE=1` to stop at the first profile rule with unapproved values.
+The error includes the table, column, filters and values. To reproduce the Release default with
+`cargo run`, set `LYRACORE_STRICT_SOURCE_PROFILE=0`. Diff and report commands keep all values
+and still validate the schema.
 
 ## NPC Guardians
 

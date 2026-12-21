@@ -1,5 +1,5 @@
 use std::cell::RefCell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{bail, ensure, Context, Result};
 use rusqlite::Connection;
@@ -8,10 +8,38 @@ use serde_json::{json, Value};
 pub(crate) const NAME: &str = "vmangos-4641790";
 const PROFILE: &str = include_str!("../manifests/vmangos-4641790.json");
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Mode {
+    Import,
+    Strict,
+    Report,
+}
+
 pub(crate) struct SourceProfile {
     definition: Value,
     tables: TableContracts,
-    counts: RefCell<BTreeMap<String, Value>>,
+    mode: Mode,
+    checked: RefCell<BTreeMap<String, CheckedTable>>,
+}
+
+#[derive(Default)]
+struct CheckedTable {
+    observed: i64,
+    findings: BTreeMap<String, BTreeMap<i64, Finding>>,
+}
+
+#[derive(Default)]
+struct Finding {
+    occurrences: i64,
+    ids: BTreeSet<u32>,
+}
+
+fn source_key(table: &str) -> Option<&'static str> {
+    match table {
+        _ if table.ends_with("_scripts") => Some("id"),
+        "conditions" => Some("condition_entry"),
+        _ => None,
+    }
 }
 
 enum TableContracts {
@@ -22,7 +50,12 @@ enum TableContracts {
 }
 
 impl SourceProfile {
+    #[cfg(test)]
     pub(crate) fn load() -> Result<Self> {
+        Self::with_mode(Mode::Strict)
+    }
+
+    pub(crate) fn with_mode(mode: Mode) -> Result<Self> {
         let definition: Value = serde_json::from_str(PROFILE)?;
         ensure!(
             definition["name"] == NAME && definition["format_version"] == 1,
@@ -31,7 +64,8 @@ impl SourceProfile {
         Ok(Self {
             definition,
             tables: TableContracts::Pinned,
-            counts: RefCell::default(),
+            mode,
+            checked: RefCell::default(),
         })
     }
 
@@ -40,12 +74,13 @@ impl SourceProfile {
         Self {
             definition: json!({"name": "fixture"}),
             tables: TableContracts::FixtureSchema,
-            counts: RefCell::default(),
+            mode: Mode::Strict,
+            checked: RefCell::default(),
         }
     }
 
     pub(crate) fn check_table(&self, connection: &Connection, table: &str) -> Result<()> {
-        if self.counts.borrow().contains_key(table) {
+        if self.checked.borrow().contains_key(table) {
             return Ok(());
         }
         let contract = &match self.tables {
@@ -74,21 +109,55 @@ impl SourceProfile {
                 );
             }
         }
+        let mut checked = CheckedTable::default();
+        self.check_contract_values(connection, table, contract, &mut checked)?;
+        checked.observed = connection.query_row(
+            &format!("SELECT count(*) AS total FROM {}", quote(table)),
+            [],
+            |row| row.get::<_, i64>("total"),
+        )?;
+        self.checked.borrow_mut().insert(table.to_owned(), checked);
+        Ok(())
+    }
+
+    fn check_contract_values(
+        &self,
+        connection: &Connection,
+        table: &str,
+        contract: &Value,
+        checked: &mut CheckedTable,
+    ) -> Result<()> {
+        if self.mode == Mode::Report {
+            return Ok(());
+        }
+        let mut tolerant = (self.mode == Mode::Import).then_some(checked);
         if let Some(values) = contract["values"].as_object() {
             for (column, approved) in values {
-                check_values(connection, table, column, &[], |value| {
-                    approved
-                        .as_array()
-                        .is_some_and(|allowed| allowed.contains(&json!(value)))
-                })?;
+                check_values(
+                    tolerant.as_deref_mut(),
+                    connection,
+                    table,
+                    column,
+                    &[],
+                    |value| {
+                        approved
+                            .as_array()
+                            .is_some_and(|allowed| allowed.contains(&json!(value)))
+                    },
+                )?;
             }
         }
         if let Some(bits) = contract["bits"].as_object() {
             for (column, allowed) in bits {
                 let allowed = allowed.as_u64().context("invalid profile flag bits")?;
-                check_values(connection, table, column, &[], |value| {
-                    u64::try_from(value).is_ok_and(|value| value & !allowed == 0)
-                })?;
+                check_values(
+                    tolerant.as_deref_mut(),
+                    connection,
+                    table,
+                    column,
+                    &[],
+                    |value| u64::try_from(value).is_ok_and(|value| value & !allowed == 0),
+                )?;
             }
         }
         for (group, key, selector) in [
@@ -110,9 +179,14 @@ impl SourceProfile {
                     let allowed = rule["allowed"]
                         .as_u64()
                         .context("invalid profile flag bits")?;
-                    check_values(connection, table, column, &filters, |value| {
-                        u64::try_from(value).is_ok_and(|value| value & !allowed == 0)
-                    })?;
+                    check_values(
+                        tolerant.as_deref_mut(),
+                        connection,
+                        table,
+                        column,
+                        &filters,
+                        |value| u64::try_from(value).is_ok_and(|value| value & !allowed == 0),
+                    )?;
                 }
             }
         }
@@ -128,6 +202,7 @@ impl SourceProfile {
                     .as_array()
                     .context("invalid profile command values")?;
                 check_values(
+                    tolerant.as_deref_mut(),
                     connection,
                     table,
                     column,
@@ -136,20 +211,74 @@ impl SourceProfile {
                 )?;
             }
         }
-        let count = connection.query_row(
-            &format!("SELECT count(*) AS total FROM {}", quote(table)),
-            [],
-            |row| row.get::<_, i64>("total"),
-        )?;
-        self.counts.borrow_mut().insert(
-            table.to_owned(),
-            json!({"locked":contract["locked_rows"],"observed":count}),
-        );
         Ok(())
     }
 
+    pub(crate) fn skipped_ids(&self, table: &str) -> BTreeSet<u32> {
+        self.checked
+            .borrow()
+            .get(table)
+            .into_iter()
+            .flat_map(|checked| checked.findings.values())
+            .flat_map(|values| values.values())
+            .flat_map(|finding| finding.ids.iter().copied())
+            .collect()
+    }
+
+    pub(crate) fn rejected_keys(&self, table: &str) -> Option<(&'static str, BTreeSet<u32>)> {
+        let key = source_key(table)?;
+        let ids = self.skipped_ids(table);
+        (!ids.is_empty()).then_some((key, ids))
+    }
+
+    pub(crate) fn imports_scripts(&self) -> bool {
+        matches!(self.tables, TableContracts::Pinned) && self.mode != Mode::Report
+    }
+
     pub(crate) fn report(&self) -> Value {
-        json!({"name": NAME, "accepted_commit": self.definition["commit"], "counts": *self.counts.borrow(), "counts_gate": false})
+        let mut counts = BTreeMap::new();
+        let mut findings = Vec::new();
+        for (table, checked) in self.checked.borrow().iter() {
+            let locked = &self.definition["tables"][table]["locked_rows"];
+            counts.insert(
+                table.clone(),
+                json!({"locked": locked, "observed": checked.observed}),
+            );
+            for (column, values) in &checked.findings {
+                for (value, finding) in values {
+                    findings.push(json!({
+                        "classification": "unapproved", "code": "source-profile.unapproved",
+                        "table": table, "column": column, "value": value,
+                        "occurrences": finding.occurrences, "source_ids": finding.ids,
+                    }));
+                }
+            }
+        }
+        json!({
+            "name": NAME, "accepted_commit": self.definition["commit"],
+            "counts": counts, "counts_gate": false, "findings": findings,
+        })
+    }
+
+    pub(crate) fn summary(&self, commit: &str) -> String {
+        let checked = self.checked.borrow();
+        let count = checked
+            .values()
+            .flat_map(|t| t.findings.values())
+            .map(BTreeMap::len)
+            .sum::<usize>();
+        let tables = checked
+            .iter()
+            .filter(|(_, t)| !t.findings.is_empty())
+            .map(|(name, _)| name.as_str())
+            .collect::<Vec<_>>();
+        let commit = if commit.is_empty() { "unknown" } else { commit };
+        let affected = if tables.is_empty() {
+            "none".into()
+        } else {
+            tables.join(", ")
+        };
+        format!("World Source findings for {commit}: unapproved values={count}, affected tables={affected}")
     }
 }
 
@@ -170,6 +299,7 @@ fn fixture_contract(connection: &Connection, table: &str) -> Result<Value> {
 }
 
 fn check_values(
+    mut tolerant: Option<&mut CheckedTable>,
     connection: &Connection,
     table: &str,
     column: &str,
@@ -188,23 +318,46 @@ fn check_values(
                 .join(" AND ")
         )
     };
+    // Only scripts and conditions have a safe unit to omit. Removing a spawn,
+    // template or pool independently would break references in other families.
+    let key = tolerant.as_ref().and_then(|_| source_key(table));
+    let group_id = key.unwrap_or("NULL");
     let mut statement = connection.prepare(&format!(
-        "SELECT DISTINCT {} AS value FROM {}{filter} ORDER BY value",
+        "SELECT {}, {group_id}, count(*) FROM {}{filter} GROUP BY 1, 2 ORDER BY 1",
         quote(column),
         quote(table)
     ))?;
-    let values = statement
-        .query_map([], |row| row.get::<_, i64>("value"))?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
-    let unapproved = values
-        .into_iter()
-        .filter(|value| !accepted(*value))
-        .collect::<Vec<_>>();
+    let mut rows = statement.query([])?;
+    let mut unapproved = BTreeSet::new();
+    while let Some(row) = rows.next()? {
+        let value = row.get::<_, i64>(0)?;
+        if accepted(value) {
+            continue;
+        }
+        if let (Some(checked), Some(_)) = (tolerant.as_deref_mut(), key) {
+            let finding = checked
+                .findings
+                .entry(column.to_owned())
+                .or_default()
+                .entry(value)
+                .or_default();
+            finding.occurrences += row.get::<_, i64>(2)?;
+            finding.ids.insert(row.get(1)?);
+        } else {
+            unapproved.insert(value);
+        }
+    }
     if !unapproved.is_empty() {
-        bail!(
-            "{}",
-            json!({"source_profile":NAME,"classification":"unapproved","table":table,"column":column,"filters":filters.iter().copied().collect::<BTreeMap<_,_>>(),"values":unapproved})
-        );
+        let mut error = json!({
+            "source_profile": NAME, "classification": "unapproved", "table": table,
+            "column": column, "filters": filters.iter().copied().collect::<BTreeMap<_,_>>(),
+            "values": unapproved,
+        });
+        if tolerant.is_some() {
+            error["action"] =
+                json!("Please report this snapshot and try lyracore import --pinned.");
+        }
+        bail!("{error}");
     }
     Ok(())
 }
@@ -261,7 +414,8 @@ mod tests {
                 "other": {"columns":{"text":["name"]},"locked_rows":0}
             }}),
             tables: TableContracts::Pinned,
-            counts: RefCell::default(),
+            mode: Mode::Strict,
+            checked: RefCell::default(),
         }
     }
 
@@ -317,6 +471,7 @@ mod tests {
         let database = Connection::open_in_memory().unwrap();
         database.execute_batch("CREATE TABLE scripts (command INTEGER, datalong2 INTEGER); INSERT INTO scripts VALUES (15,2),(28,999);").unwrap();
         check_values(
+            None,
             &database,
             "scripts",
             "datalong2",
@@ -328,6 +483,7 @@ mod tests {
             .execute("INSERT INTO scripts VALUES (15,4)", [])
             .unwrap();
         let error = check_values(
+            None,
             &database,
             "scripts",
             "datalong2",
@@ -360,7 +516,8 @@ mod tests {
                 "locked_rows":1
             }}}),
             tables: TableContracts::Pinned,
-            counts: RefCell::default(),
+            mode: Mode::Strict,
+            checked: RefCell::default(),
         };
         make_profile().check_table(&database, "scripts").unwrap();
         database

@@ -288,7 +288,7 @@ pub(crate) fn run(input: &str, dbc: &str) -> Result<()> {
 }
 
 pub(crate) fn read_source(path: &str, id: u32) -> Result<()> {
-    let source = WorldSource::open(Path::new(path))?;
+    let source = WorldSource::open_report(Path::new(path))?;
     println!("{}", serde_json::to_string(&effective_row(&source, id)?)?);
     Ok(())
 }
