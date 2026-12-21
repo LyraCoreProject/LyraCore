@@ -20,7 +20,6 @@ use crate::encounter::dungeons::zulfarrak;
 use crate::encounter::krug;
 use crate::gameobject::{game_gameobject_query, GameObject};
 use crate::gossip::{OptionSource, Visibility};
-use crate::npc_interaction::NpcService;
 use crate::talent::ResetOutcome;
 use crate::{game_gossip_menu_profile_option, game_gossip_option, Refusal};
 
@@ -68,6 +67,17 @@ fn hello(
         )?,
     };
     crate::creatures::eventai::movement::pause_for_interaction(ctx, &npc);
+    // GossipHello_npc_spirit_guide handles battleground guides before generic gossip.
+    if npc.npc_flags & npc_flags::SPIRITGUIDE != 0 {
+        if let Some(wait_ms) = crate::battleground::spirit_guide_time(ctx, guid, npc.guid) {
+            crate::spell::interrupt_on_npc_interaction(ctx, guid);
+            clear_menu(ctx, connection)?;
+            let (opcode, body) = codec::build_area_spirit_healer_time(npc.guid, wait_ms);
+            super::send_raw(ctx, connection, opcode, body, false);
+            crate::battleground::queue_for_resurrection(ctx, guid, npc.guid);
+            return Ok(());
+        }
+    }
     // GossipHello_npc_AQwar_collector handles this hello before ordinary menu preparation.
     if let Some((item, texts)) = lyracore_shared::gossip::collector(npc.entry) {
         use lyracore_shared::faction::{team_for_race, TEAM_HORDE};
@@ -412,20 +422,11 @@ pub(super) fn prepare(
     }
     let menu = crate::gossip::active_menu(ctx, npc);
     let source = menu.as_ref().map_or(0, |menu| menu.menu_id);
-    let greeting = || root_greeting(ctx, actor, npc, menu.as_ref());
-    send_menu(ctx, connection, guid, npc, source, source, greeting)
-}
-
-fn root_greeting(
-    ctx: &ReducerContext,
-    actor: &crate::WorldEntity,
-    npc: &crate::WorldEntity,
-    menu: Option<&crate::gossip::GossipMenuProfile>,
-) -> u32 {
-    match menu {
+    let greeting = || match &menu {
         Some(menu) => crate::gossip::open_menu_greeting(ctx, actor.guid, npc.guid, menu),
         None => crate::gossip::open_entry_greeting(ctx, actor, npc),
-    }
+    };
+    send_menu(ctx, connection, guid, npc, source, source, greeting)
 }
 
 fn scripted_options(
@@ -709,7 +710,7 @@ fn send_menu(
     // Quests and the synthesized service options belong to the menu the creature opens with.
     let opening = source == root;
     let mut show_quests = opening && npc.npc_flags & npc_flags::QUESTGIVER != 0;
-    let mut options: Vec<_> = codec::gossip_menu_options(
+    let options: Vec<_> = codec::gossip_menu_options(
         options.into_iter().map(|(_, option)| option).collect(),
         opening && npc.npc_flags & npc_flags::VENDOR != 0,
         opening && npc.npc_flags & npc_flags::INNKEEPER != 0,
@@ -730,9 +731,7 @@ fn send_menu(
                     (option.cond_type, option.cond_value1, option.cond_value2),
                 )
                 .is_ok();
-            if matches!(option.text.as_str(), "" | "GOSSIP_OPTION_QUESTGIVER") {
-                return None;
-            }
+            return None;
         }
         let (_, visibility) = crate::gossip::select_gate(
             ctx,
@@ -752,14 +751,6 @@ fn send_menu(
         Some(option)
     })
     .collect();
-    // The stock armorer row repeats the vendor line. Either opens the same repair controls.
-    if options
-        .iter()
-        .any(|option| option.action == gossip_option::VENDOR && option.action_menu_id == 0)
-    {
-        options
-            .retain(|option| option.action != gossip_option::ARMORER || option.action_menu_id != 0);
-    }
     let evals = if show_quests {
         super::quest::evaluations(ctx, npc.guid, guid)
     } else {
@@ -1280,35 +1271,12 @@ fn select(
             )
             .map_err(|reason| reason.to_string())
         }
-        gossip_option::QUESTGIVER => {
-            let evals = super::quest::evaluations(ctx, npc, guid);
-            let count = codec::quest_menu_items(&evals).len();
-            if count == 0 {
-                return Ok(());
-            }
-            clear_menu(ctx, connection)?;
-            let text = if count > 1 {
-                let menu = crate::gossip::active_menu(ctx, &target);
-                root_greeting(ctx, &actor, &target, menu.as_ref())
-            } else {
-                0
-            };
-            for packet in super::quest::menu(ctx, npc, guid, &evals, text)? {
-                super::send_raw(ctx, connection, packet.opcode, packet.body, false);
-            }
-            Ok(())
-        }
-        gossip_option::VENDOR | gossip_option::ARMORER => Ok(super::economy::vendor(
+        gossip_option::VENDOR => Ok(super::economy::vendor(
             ctx,
             connection,
             guid,
             npc,
             target_menu,
-            if action == gossip_option::ARMORER {
-                NpcService::Repair
-            } else {
-                NpcService::Vendor
-            },
         )?),
         gossip_option::TRAINER => Ok(super::trainer::list(ctx, connection, guid, npc)?),
         gossip_option::BANKER => Ok(super::economy::bank(ctx, connection, guid, npc)?),
@@ -1338,11 +1306,7 @@ fn select(
             complete(ctx, connection)?;
             super::death::confirm_spirit_healer(ctx, connection, npc)
         }
-        gossip_option::SPIRITGUIDE => {
-            crate::battleground::queue_for_resurrection(ctx, guid, npc);
-            clear_menu(ctx, connection)?;
-            complete(ctx, connection)
-        }
+        gossip_option::SPIRITGUIDE => prepare(ctx, connection, &actor, &target).map_err(Into::into),
         gossip_option::BATTLEFIELD => super::battleground::hello(ctx, connection, guid, npc),
         gossip_option::AUCTIONEER => super::auction::hello(ctx, connection, guid, npc),
         gossip_option::STABLEPET => {
