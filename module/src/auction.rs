@@ -1156,7 +1156,8 @@ impl ListingSource for CtxSource<'_> {
             owner_guid: item.owner_guid,
             slot: item.slot,
             mailable: crate::items::validate_bag_dest_slot(self.ctx, item.owner_guid, item.slot)
-                .is_ok(),
+                .is_ok()
+                && !crate::items::properties::bound_by_enchantment(self.ctx, &item),
             conjured: crate::items::is_conjured(template.item_flags),
             timed: template.duration_secs != 0,
             offered: crate::trade::item_is_offered(self.ctx, item.owner_guid, item.guid),
