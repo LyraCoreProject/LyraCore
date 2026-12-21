@@ -286,8 +286,6 @@ pub(crate) fn interaction(
     } else {
         use crate::npc_interaction::NpcService;
         let service = match action {
-            gossip_option::QUESTGIVER => NpcService::QuestGiver,
-            gossip_option::ARMORER => NpcService::Repair,
             gossip_option::PETITIONER => NpcService::PetitionList,
             gossip_option::TABARDDESIGNER => NpcService::GuildEmblem,
             _ => NpcService::Gossip,
@@ -768,25 +766,19 @@ fn service_available(
         // vmangos `Player::PrepareGossipMenu`: a Hunter's pet trainer, for a pet with spells.
         gossip_option::UNLEARNPETSKILLS => {
             use crate::game_creature_template;
-            npc.npc_flags & npc_flags::TRAINER != 0
-                && ctx
-                    .db
-                    .game_creature_template()
-                    .entry()
-                    .find(npc.entry)
-                    .is_some_and(|trainer| {
-                        trainer.trainer_type == lyracore_shared::trainer::trainer_type::PETS
-                            && trainer.trainer_class == crate::creatures::hunter_pet::CLASS_HUNTER
-                    })
+            ctx.db
+                .game_creature_template()
+                .entry()
+                .find(npc.entry)
+                .is_some_and(|trainer| {
+                    trainer.trainer_type == lyracore_shared::trainer::trainer_type::PETS
+                        && trainer.trainer_class == crate::creatures::hunter_pet::CLASS_HUNTER
+                })
                 && crate::creatures::pet_training::untrain_offer(ctx, actor.guid).is_some()
         }
-        gossip_option::QUESTGIVER => npc.npc_flags & npc_flags::QUESTGIVER != 0,
-        gossip_option::ARMORER => npc.npc_flags & npc_flags::REPAIR != 0,
-        gossip_option::SPIRITGUIDE => {
-            npc.npc_flags & npc_flags::SPIRITGUIDE != 0
-                && actor.player_flags & lyracore_shared::constants::player_flags::GHOST != 0
-                && crate::battleground::player(ctx, actor.guid).is_some()
-        }
+        // Player::PrepareGossipMenu never adds these rows to the selectable options.
+        gossip_option::QUESTGIVER | gossip_option::ARMORER => false,
+        gossip_option::SPIRITGUIDE => npc.npc_flags & npc_flags::SPIRITGUIDE != 0,
         gossip_option::AUCTIONEER => npc.npc_flags & npc_flags::AUCTIONEER != 0,
         gossip_option::STABLEPET => {
             npc.npc_flags & npc_flags::STABLEMASTER != 0
