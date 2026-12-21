@@ -156,8 +156,8 @@ supporting a new meaning.
 
 ## Fetching the vmangos snapshot
 
-Run `python3 importer/scripts/pull-vmangos.py`. Its default output path resolves from the script
-location to the checkout's ignored `.import/vmangos/`, regardless of the working directory. It reads
+After consent, `lyracore import` runs `python3 importer/scripts/pull-vmangos.py` with the project
+output path. Run directly, the script defaults to the checkout's ignored `.import/vmangos/`. It reads
 the current `db_latest` release through GitHub's API, resolves the commit in the SQLite asset name to
 a full SHA, downloads that asset through the asset API, and checks GitHub's SHA-256 digest before
 extraction. It reads only
@@ -165,26 +165,33 @@ extraction. It reads only
 SQLite member fails the fetch. The migrations query opens SQLite read-only with trusted schemas
 disabled.
 
-The CLI calls this standard-library Python script after consent. The Operator supplies their client
-data. LyraCore does not redistribute either input.
+For `lyracore import --pinned`, the CLI passes `--locked` to the script. This optional download
+can expire. See [Which snapshot it uses](./importing-the-world.md#which-snapshot-it-uses)
+for the verified cache and local copy options.
 
-`importer/scripts/vmangos.lock` records format version 1, the repository, accepted full commit, and
-migration fingerprint. The fingerprint is the highest migration id plus the row count. File hashes
-are download-integrity evidence, not snapshot acceptance. To accept a reviewed snapshot, run the
-same script with `--accept-lock` and review the lock diff.
+`importer/scripts/vmangos.lock` version 2 pins the repository, accepted commit, GitHub Actions
+artifact ID and SHA-256, extracted SQLite SHA-256 and migration fingerprint. The fingerprint is
+the highest migration ID and row count. To update the pin, review the new artifact and these
+values together. The legacy `--accept-lock` switch only writes version 1 locks.
 
 The script writes `.import/vmangos/current.json` with the SQLite path, the actual commit and
-whether the accepted lock matches. The lock stays unchanged unless `--accept-lock` is supplied. If
-GitHub cannot compare an unreachable accepted commit and returns 404, `--accept-lock` can replace
-that lock after the archive and migrations checks pass. Fetch does not evaluate the Source Profile.
+whether the accepted lock matches. The CLI uses the report printed by its own fetch for
+the entire import, even if a later fetch replaces the file. The importer evaluates the
+Source Profile after the fetch.
 
 Use the actual `sqlite_path` and `commit` from `current.json` as `--dump` and `--source-sha`.
 Do not substitute the accepted lock commit. No downloaded data belongs in a commit or PR.
 
 ```bash
-DUMP=$(python3 -c 'import json; print(json.load(open(".import/vmangos/current.json"))["sqlite_path"])')
-SOURCE_SHA=$(python3 -c 'import json; print(json.load(open(".import/vmangos/current.json"))["commit"])')
-export DUMP SOURCE_SHA
+mapfile -t snapshot < <(python3 - <<'PYTHON'
+import json
+with open(".import/vmangos/current.json") as source:
+    report = json.load(source)
+print(report["sqlite_path"])
+print(report["commit"])
+PYTHON
+)
+export DUMP="${snapshot[0]:?missing SQLite path}" SOURCE_SHA="${snapshot[1]:?missing commit}"
 ```
 
 ## Full source import
@@ -192,8 +199,8 @@ export DUMP SOURCE_SHA
 `--world-profile` selects the World Import Scope. `importer/manifests/world-profiles.json` defines
 every profile: its bounded slices, whole maps, Deadmines route slice, forced creatures, primary map
 and quest catalogue. Full-continent slices stop at ±17066.66 yards so inclusive cell indices stay
-below 1024. `lyracore import` uses `alliance-single` on
-`lyracore`; `full-world` imports every source map into one database. `full-eastern`,
+below 1024. On one Shard, `lyracore import` uses `full-world` to import every source map into
+one database. Use `--world-profile alliance-single` for the smaller Alliance import. `full-eastern`,
 `full-kalimdor` and `full-instances` still parse; they are the legacy multi-Shard scopes. Each full profile imports
 every creature definition and builds a shared quest catalogue from the full source. Runnable AI
 follows the imported creature populations and their summon dependencies, and quest-giver relations

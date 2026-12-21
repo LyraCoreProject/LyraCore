@@ -1024,15 +1024,15 @@ impl Source {
             (13439, &[8799, 10353, 10357]),
             (13441, &[8903, 8887, 8890, 8891]),
             (13577, &[8903, 8905, 8906, 8908]),
-            (12096, &[9050, 8907, 8908]),
-            (12097, &[9050, 8913, 8891]),
+            (12096, &[9128, 9050, 8907, 8908]),
+            (12097, &[9128, 9050, 8913, 8891]),
             (13176, &[8718, 8719, 8723]),
             (13257, &[8718, 8719, 8723]),
             (13179, &[8667, 10339, 10341]),
             (13180, &[8669, 10342, 10343]),
             (13181, &[8671, 10346, 10347]),
-            (13236, &[8632, 8626]),
-            (13442, &[8735]),
+            (13236, &[8632, 8626, 8641, 8643, 8645]),
+            (13442, &[8735, 8757, 8759, 8761]),
             (13256, &[8616, 8617, 8618, 8740]),
             (13419, &[8736, 8737, 8739]),
             (13446, &[8906]),
@@ -1163,6 +1163,7 @@ impl Source {
             (9503, &[5003, 5166, 5167, 5168, 5169, 5172, 5281]),
             (9502, &[5300]),
             (10429, &[5722, 5672, 5678, 5673, 5674]),
+            (10556, &[5774]),
             (
                 10162,
                 &[
@@ -1252,6 +1253,11 @@ impl Source {
                 &[10910, 10916, 10921, 10922, 10927, 10928, 10929, 10932],
             ),
             (15956, &[13004, 13006, 13007, 13008, 13009][..]),
+            (
+                15990,
+                &[12990, 12991, 12992, 12995, 12996, 12997, 12998, 12999],
+            ),
+            (16980, &[12988, 12989, 12994]),
             (16168, &[10755]),
             (16446, &[10755]),
             (17079, &[13476, 13477, 13478, 13469]),
@@ -1386,11 +1392,7 @@ impl Source {
         templates: &HashSet<u64>,
         scripts: &delayed::Scripts,
     ) -> std::result::Result<(String, Compiled), String> {
-        if event.flags & !31 != 0
-            || event.chance == 0
-            || event.chance > 100
-            || event.inverse_phases == u32::MAX
-        {
+        if event.flags & !31 != 0 || event.chance == 0 || event.inverse_phases == u32::MAX {
             return Err("event-policy".into());
         }
         if !templates.contains(&u64::from(event.entry)) || super::fixture_id(event.entry) {
@@ -1418,7 +1420,7 @@ impl Source {
                     return Err("event-command-delay".into());
                 }
                 if command.kind == 48 && command.flags & 4 == 0 {
-                    return Err("command:48:parameters".into());
+                    return Err("command:48:requires-lethal-self-damage".into());
                 }
                 if command.condition != 0
                     && self
@@ -1441,11 +1443,7 @@ impl Source {
                     local = Command {
                         target: 0,
                         target_params: [0; 2],
-                        flags: if matches!(command.kind, 48 | 74) {
-                            4
-                        } else {
-                            0
-                        },
+                        flags: if command.kind == 48 { 4 } else { 0 },
                         condition: 0,
                         ..command.clone()
                     };
@@ -1543,7 +1541,7 @@ impl Source {
             "{},{},{},{},{},lists:{}:{}:{}{guards},script:{}:{}:{},{}",
             event.id,
             trigger,
-            event.chance,
+            event.chance.min(100),
             !event.inverse_phases,
             recurrence,
             u8::from(event.flags & 2 != 0),
@@ -2350,6 +2348,7 @@ impl Source {
             18 if actor && no_extra => Ok(format!("force-despawn:{a}:{b}")),
             // The target selection never changes the source without a swap.
             19 if c.flags & !(4 | 8) == 0 => self.equipment(c),
+            20 if b > 1 => Err("command:20:datalong2-must-be-boolean".into()),
             20 if actor && (a != 19 || c.flags == 0) && matches!(a, 6 | 7 | 19) => {
                 c.targeted_motion()
             }
@@ -2409,6 +2408,7 @@ impl Source {
             48 if actor && target == "self" && c.longs == [100, 1, 0, 0] => {
                 Ok("lethal-self-damage".into())
             }
+            48 => Err("command:48:requires-lethal-self-damage".into()),
             49 if c.target <= 1 && a == 1 => Ok("zone-combat".into()),
             49 if c.target <= 1 && a == 0 => Ok("zone-combat-refresh".into()),
             50 if c.target <= 1 => Ok(format!("help:{}", c.help_radius()?)),
@@ -2519,8 +2519,11 @@ impl Command {
     fn teleport(&self) -> Result<String, String> {
         let [map, options, ..] = self.longs;
         let [x, y, z, o] = self.position;
-        if options != 0 || !self.position.into_iter().all(f32::is_finite) {
-            return Err("command:6:parameters".into());
+        if options != 0 {
+            return Err(format!("command:6:unsupported-teleport-options:{options}"));
+        }
+        if !self.position.into_iter().all(f32::is_finite) {
+            return Err("command:6:position".into());
         }
         Ok(format!("teleport:{map}:{x}:{y}:{z}:{o}"))
     }
@@ -2571,7 +2574,7 @@ impl Command {
                 Ok(format!("threat-selected:{percent}:{target}"))
             }
             [8, ..] => Ok(format!("threat-all:{percent}")),
-            _ => Err("command:29:parameters".into()),
+            [selector, ..] => Err(format!("command:29:threat-selector:{selector}")),
         }
     }
 
@@ -2661,7 +2664,8 @@ impl Command {
                 };
                 Ok(format!("random-{anchor}:{yards}"))
             }
-            _ => Err("command:20:parameters".into()),
+            [0 | 1, ..] => Err("command:20:idle-parameters".into()),
+            [motion, ..] => Err(format!("command:20:unsupported-motion:{motion}")),
         }
     }
 
@@ -2736,6 +2740,11 @@ impl Command {
         let native_guard = matches!(self.kind, 0 | 15 | 38 | 39 | 61..=66 | 68 | 69 | 90 | 92)
             || self.extra_creature_action();
         if guarded && !native_guard {
+            return true;
+        }
+        // Adjusting the actor still requires a successful threat lookup. Atiesh
+        // selects random threat before resetting equipment, Amarassan his victim.
+        if matches!(self.kind, 19 | 55) && matches!(self.target, 1..=7) {
             return true;
         }
         match self.target {
@@ -2944,7 +2953,7 @@ impl Event {
             12 => percentage("target-health")?,
             13 => "target-casting".into(),
             14 => format!("friendly-health:{a}:{b}:0"),
-            15 if a == 0 => format!("friendly-cc:{b}"),
+            15 => format!("friendly-cc:{b}"),
             16 => format!("friendly-missing-aura:{a}:{b}:nearby-engaged"),
             17 => format!("summoned:{a}"),
             18 => percentage("target-power")?,
@@ -2956,31 +2965,33 @@ impl Event {
             26 => format!("summoned-despawn:{a}"),
             27 => format!("missing-aura:{a}:{b}"),
             28 => format!("target-missing-aura:{a}:{b}"),
-            31 => format!("script-event:{a}:{b}"),
-            32 => format!("group-member-died:{a}:{}", u8::from(b != 0)),
             29 if a == 2 => format!("movement-inform:waypoint:{b}"),
             29 if a == 9 => format!("movement-inform:point:{b}"),
             30 => "leave-combat".into(),
+            31 => format!("script-event:{a}:{b}"),
+            32 => format!("group-member-died:{a}:{}", u8::from(b != 0)),
             33 => "target-rooted".into(),
             34 if a < lyracore_shared::eventai::TOTAL_AURAS => format!("hit-by-aura:{a}"),
             35 => "stealth-alert".into(),
             36 if b != 0 => format!("spell-hit-target:{a}:{b}"),
             _ => return Err(unsupported()),
         };
-        // CreatureEventAIMgr strips EFLAG_REPEATABLE from leave-combat events.
-        let recurrence = if self.flags & 1 == 0 || self.kind == 30 {
-            "once".into()
-        } else {
-            let window = match self.kind {
-                5 | 13 | 33 | 35 => Some((a, b)),
-                17 | 25 | 26 => Some((b, c)),
-                0..=3 | 8..=10 | 12 | 14..=16 | 18 | 23..=24 | 27..=29 | 34 | 36 => Some((c, d)),
-                _ => None,
-            };
-            match window {
-                Some((min, max)) if min <= max => format!("repeat:{min}:{max}"),
-                None if matches!(self.kind, 11 | 22 | 31 | 32) => "repeat-event".into(),
-                _ => return Err(unsupported()),
+        let recurrence = match self.kind {
+            22 => "repeat-event".into(),
+            4 | 6 | 7 | 21 | 30 => "once".into(),
+            2 | 3 | 12 | 18 if c == 0 && d == 0 => "once".into(),
+            _ if self.flags & 1 == 0 => "once".into(),
+            11 | 31 | 32 => "repeat-event".into(),
+            _ => {
+                let (min, max) = match self.kind {
+                    5 | 13 | 33 | 35 => (a, b),
+                    17 | 25 | 26 => (b, c),
+                    _ => (c, d),
+                };
+                if min > max {
+                    return Err(unsupported());
+                }
+                format!("repeat:{min}:{max}")
             }
         };
         Ok((trigger, recurrence))
@@ -3969,6 +3980,24 @@ mod tests {
     }
 
     #[test]
+    fn event_recurrence_applies_the_vmangos_loader_rules() {
+        let mut event = event([1, 0, 0]);
+        for (kind, flags, params, expected) in [
+            (30, 1, [0; 4], "once"),
+            (22, 0, [101, 0, 0, 0], "repeat-event"),
+            (2, 1, [50, 0, 0, 0], "once"),
+            (2, 1, [50, 0, 0, 200], "repeat:0:200"),
+            (29, 1, [9, 1, 5_000, 5_000], "repeat:5000:5000"),
+            (34, 1, [67, 0, 100, 200], "repeat:100:200"),
+        ] {
+            event.kind = kind;
+            event.flags = flags;
+            event.params = params;
+            assert_eq!(event.compile().unwrap().1, expected, "event type {kind}");
+        }
+    }
+
+    #[test]
     fn sight_reactions_keep_the_repeat_window_and_reject_unknown_values() {
         let mut event = event([10, 11, 0]);
         event.kind = 10;
@@ -4369,7 +4398,7 @@ mod tests {
             8950, 8951, 8952, 8953, 8954, 8955, 9348, 9411, 9413, 9472, 9481, 11727, 11812, 11816,
             11817, 11931, 11932, 6441, 6442, 9907, 9845, 2421, 2301, 2318, 2355, 2320, 4079, 4080,
             4081, 5285, 4122, 4123, 4124, 4125, 10456, 10457, 5393, 5394, 5395, 5396, 5397, 5398,
-            5399, 5400, 5401, 5402, 5403, 5404, 5405, 5406, 9785,
+            5399, 5400, 5401, 5402, 5403, 5404, 5405, 5406, 9785, 5774,
         ] {
             source.broadcasts.insert(
                 id,
@@ -4382,6 +4411,7 @@ mod tests {
         let entries = HashSet::new();
         for (speaker, count) in [
             (620, 2),
+            (10556, 1),
             (14500, 9),
             (12923, 3),
             (12924, 3),

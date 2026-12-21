@@ -7,6 +7,7 @@ install no compiler and no database. To change core systems instead, see
 - **Linux x86_64 with glibc 2.35 or later**, such as Ubuntu 22.04, Debian 12 or Fedora 36 and later.
   Other machines can build their own Release from a Source Checkout. On Windows, follow the
   [Windows guide](./windows.md) first, then this page inside Ubuntu.
+- **OpenSSL 3 or newer** on your PATH, for the keys that `lyracore start` creates.
 - **`python3`**, for the world import.
 - **Alpha.** The Realm runs with its debug commands on. A new alpha has no update path: it needs a new
   project folder and a new import.
@@ -25,10 +26,18 @@ it into `~/.local/share/lyracore/` and links `~/.local/bin/lyracore` to it. It n
 `sh -s -- --version 0.1.0-alpha.1` picks a Release. To read the script first, download it and run
 `sh install.sh`.
 
+Run `command -v lyracore`. If it does not print the link you just installed, run
+`export PATH="$HOME/.local/bin:$PATH"` in this shell and add it to your shell profile.
+
 To install by hand, download `lyracore-<version>-linux-x86_64.tar.gz` and its `.sha256` from the
 Release page, check it with `sha256sum -c`, unpack it anywhere and run its `bin/lyracore`.
 
 ## 2. Make a project folder
+
+If another program uses HTTP port 3000, use `lyracore init my-realm --http-port 13001`
+in place of the first command below. Choose a free port other than 3724 or 8085. The CLI
+saves it in `.lyracore/project.json` and uses it for every command in that folder.
+HTTP always listens on loopback.
 
 ```bash
 lyracore init my-realm
@@ -39,19 +48,23 @@ The project folder holds this Realm's data, keys and Packages. Run every later c
 
 ## 3. Start the Realm
 
+Check that ports 3724 and 8085 and your chosen HTTP port are free before you start.
+
 ```bash
 lyracore start
 ```
 
 `start` runs the Release's SpacetimeDB and publishes the Realm. It reports success only after the
-world listener sends a WoW authentication challenge. `lyracore stop` stops it and keeps its data.
+world listener sends a WoW authentication challenge. On a slow machine, allow up to five minutes
+for HTTP to start, time for the Module to publish, then up to five minutes for the world listener.
+`lyracore stop` stops it and keeps its data.
 `lyracore status` and `lyracore logs` show what runs.
 
 | Port | What listens |
 | --- | --- |
 | `127.0.0.1:3724` | Logon, where the client connects first |
 | `127.0.0.1:8085` | World |
-| `127.0.0.1:3000` | HTTP, for the CLI |
+| `127.0.0.1:3000` | HTTP for the CLI by default, or the port you chose at setup |
 
 ## 4. Import the world
 
@@ -59,10 +72,14 @@ world listener sends a WoW authentication challenge. `lyracore stop` stops it an
 lyracore import --client-data /path/to/WoW-1.12.1/Data
 ```
 
-The new Realm holds only a small fixture. The import builds the Alliance early game from the
-vmangos SQLite snapshot and the `Data/` folder of your own client. It prints a licensing notice and
-waits for you to type `yes`. It takes tens of minutes.
-[Importing the world](./importing-the-world.md) says what it does.
+Type `yes` after the licensing notice. The default `full-world` import uses the current
+vmangos `db_latest` snapshot and your client's `Data/` folder. Terrain, navigation and
+collision can take a long time. For a quicker look, add `--world-profile alliance-single`.
+
+Read `World Source findings` at the end for the snapshot commit and any content skipped
+because of new upstream values. Run `lyracore import check` to confirm readiness.
+[Importing the world](./importing-the-world.md#which-snapshot-it-uses) explains the
+optional `--pinned` snapshot and when its download expires.
 
 ## 5. Create an account
 
@@ -70,8 +87,9 @@ waits for you to type `yes`. It takes tens of minutes.
 lyracore account create admin
 ```
 
-The password is at most 16 bytes and is not case-sensitive. Running the command again sets a new
-password.
+Use 1 to 16 printable ASCII characters for the password. Case does not matter. Running the
+command again sets a new password. Account names grant no privileges. To give a character
+GM commands after you create it, run `lyracore character gm NAME true` in the project folder.
 
 ## 6. Log in
 

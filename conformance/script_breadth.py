@@ -24,13 +24,9 @@ TABLES = (
     'gossip_scripts', 'quest_end_scripts', 'quest_start_scripts', 'spell_scripts',
 )
 
-# The EventAI compiler emits instructions or Relay starts for these kinds.
-HANDLED = {
-    0, 1, 2, 4, 7, 8, 10, 12, 13, 14, 15, 16, 18, 22, 23, 25, 26, 28, 33, 37, 39, 42, 43, 44,
-    45, 46, 47, 49, 50, 51, 52, 56, 59, 87,
-    # The delayed instruction compiler and Module Relay also handle these kinds.
-    3, 9, 11, 21, 27, 31, 35,
-}
+# The direct and delayed compilers together handle TALK (0) through FOLLOW_ESCORT (93).
+# Keep the bound explicit so a new name or DISABLED does not imply support.
+HANDLED = frozenset(range(94))
 
 
 # ScriptCommands.h at vmangos d9173eca.

@@ -832,8 +832,24 @@ impl MapEventCommand {
         source: u64,
         target: u64,
     ) -> bool {
+        let Some((map, instance, _)) =
+            crate::map_event::locate(ctx, source).or_else(|| crate::map_event::locate(ctx, target))
+        else {
+            return false;
+        };
+        self.execute_on_map(ctx, (map, instance), source, target)
+    }
+
+    pub(super) fn execute_on_map(
+        self,
+        ctx: &spacetimedb::ReducerContext,
+        scope: (u32, u64),
+        source: u64,
+        target: u64,
+    ) -> bool {
         crate::map_event::execute(
             ctx,
+            scope,
             source,
             target,
             self.command,
@@ -1209,6 +1225,20 @@ pub struct EventAiRule {
     pub execution: ExecutionPolicy,
     pub posture: PostureAdmission,
     pub instructions: Vec<CreatureInstruction>,
+}
+
+impl EventAiRule {
+    pub(crate) fn reset_at_combat_exit(&self) -> bool {
+        if matches!(self.execution, ExecutionPolicy::ScriptEvent(_)) {
+            return matches!(self.event, EventCondition::TimedOutOfCombat(_));
+        }
+        !matches!(
+            self.event,
+            EventCondition::OnDeath(_)
+                | EventCondition::OnSpawn(_)
+                | EventCondition::TimedGeneric(_)
+        )
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
