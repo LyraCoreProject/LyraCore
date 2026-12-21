@@ -4032,8 +4032,9 @@ mod tests {
         );
         c.flags = 0;
         c.longs[1] = 1;
-        assert!(direct(&c).is_err());
-        assert!(compiled(&source, &[c]).is_err());
+        let finding = "command:6:unsupported-teleport-options:1";
+        assert_eq!(direct(&c).unwrap_err(), finding);
+        assert_eq!(compiled(&source, &[c]).unwrap_err(), finding);
     }
 
     #[test]

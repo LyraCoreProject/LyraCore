@@ -2517,8 +2517,11 @@ impl Command {
     fn teleport(&self) -> Result<String, String> {
         let [map, options, ..] = self.longs;
         let [x, y, z, o] = self.position;
-        if options != 0 || !self.position.into_iter().all(f32::is_finite) {
-            return Err("command:6:parameters".into());
+        if options != 0 {
+            return Err(format!("command:6:unsupported-teleport-options:{options}"));
+        }
+        if !self.position.into_iter().all(f32::is_finite) {
+            return Err("command:6:position".into());
         }
         Ok(format!("teleport:{map}:{x}:{y}:{z}:{o}"))
     }
@@ -2569,7 +2572,7 @@ impl Command {
                 Ok(format!("threat-selected:{percent}:{target}"))
             }
             [8, ..] => Ok(format!("threat-all:{percent}")),
-            _ => Err("command:29:parameters".into()),
+            [selector, ..] => Err(format!("command:29:threat-selector:{selector}")),
         }
     }
 
@@ -2659,7 +2662,8 @@ impl Command {
                 };
                 Ok(format!("random-{anchor}:{yards}"))
             }
-            _ => Err("command:20:parameters".into()),
+            [0 | 1, ..] => Err("command:20:idle-parameters".into()),
+            [motion, ..] => Err(format!("command:20:unsupported-motion:{motion}")),
         }
     }
 
