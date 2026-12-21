@@ -126,15 +126,14 @@ pub(super) fn script_roots(
     let mut scripts = eventai::vmangos::GossipScripts::default();
     for option in dump.rows("gossip_menu_option")?.iter() {
         let script = option.number::<u32>("action_script_id")?;
-        let action = option.number::<u32>("option_id")?;
-        if script == 0 || action == gossip_option::QUESTGIVER {
+        if script == 0 {
             continue;
         }
         let menu = option.number::<u64>("menu_id")?;
         if creatures.contains(&menu) && option.number::<u32>("npc_option_npcflag")? != 0 {
             scripts.creature.insert(script);
         }
-        if objects.contains(&menu) && action == gossip_option::GOSSIP {
+        if objects.contains(&menu) && option.number::<u32>("option_id")? == gossip_option::GOSSIP {
             scripts.object_options.insert(script);
         }
     }
@@ -194,7 +193,6 @@ impl SideRows {
         if option.script != 0 {
             self.scripts.push(scope, row_id, 0, option.script);
         }
-        let profile = scope == gossip_script_scope::PROFILE_OPTION;
         let id = self.details.len() + 1;
         self.details.push(
             NamedRow::new()
@@ -204,7 +202,7 @@ impl SideRows {
                 .with("poi_id", option.point)
                 .with("male_text", option.male_label.as_str())
                 .with("female_text", option.female_label.as_str())
-                .with("npc_flags", if profile { option.npc_flags } else { 0 })
+                .with("npc_flags", option.npc_flags)
                 .with("coded", option.coded)
                 .with("label_key", option.label_key),
         );
@@ -378,29 +376,25 @@ fn options(
         menus.entry(menu).or_default();
         let action = row.number::<u32>("option_id")?;
         let condition = row.number::<u32>("condition_id")?;
-        // Even an unconditional quest row prevents an object root from falling back to menu zero.
-        if action == gossip_option::QUESTGIVER && condition == 0 && !objects.contains(&menu) {
-            continue;
-        }
         let key = format!("{menu}:{id}");
         let (text, female_text) = option_labels(row, broadcast, findings)?;
+        // An unconditional quest marker matters to object roots when deciding menu-zero fallback.
+        if action == gossip_option::QUESTGIVER
+            && matches!(text.as_str(), "" | "GOSSIP_OPTION_QUESTGIVER")
+            && condition == 0
+            && !objects.contains(&menu)
+        {
+            continue;
+        }
         let point = option_point(row, &key, points, findings)?;
         let icon = row.number::<u32>("option_icon")?;
         let target = row.number::<i64>("action_menu_id")?;
         let (mut kind, mut a, mut b) = conditions::resolve(row, conditions)?;
-        let script = if action == gossip_option::QUESTGIVER {
-            0
-        } else {
-            row.number::<u32>("action_script_id")?
-        };
+        let script = row.number::<u32>("action_script_id")?;
         let script = bindings.bind(menu, script, || {
             finding(findings, "gossip.option-script", &key)
         });
-        // Player::PrepareGossipMenu hides ordinary armorer rows. A special menu may
-        // still supply a selectable armorer line to Player::OnGossipSelect.
-        if action == gossip_option::ARMORER {
-            (kind, a, b) = (gossip_condition::NEVER, 0, 0);
-        } else if !matches!(action, 1..=17) {
+        if !matches!(action, 1..=17) {
             finding(findings, "gossip.option-action", &key);
             (kind, a, b) = (gossip_condition::NEVER, 0, 0);
         }
