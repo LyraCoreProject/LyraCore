@@ -531,6 +531,53 @@ fn a_duelist_teleporting_to_another_map_flees_and_the_opponent_wins() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn fleeing_a_duel_clears_combat_between_the_duelists_owned_units() {
+    let staged = stage_duel("duel-flee-stops-owned-units", ACTIVE);
+    let shard = &staged.standalone;
+    let wolves = support::wolves_beside(shard, &PLAYER.to_string(), &[3.0, 4.0]);
+    let (first, second) = (&wolves[0], &wolves[1]);
+    for (unit, owner, victim) in [(first, PLAYER, second), (second, staged.rival, first)] {
+        shard.assert_sql(&format!(
+            "UPDATE game_world_entity SET owner_guid = {owner}, unit_flags = {IN_COMBAT}, simulation_indexed = false WHERE guid = {unit}"
+        ));
+        shard.assert_call("debug_engage", &[unit, victim]);
+        shard.assert_call("debug_add_threat", &[unit, victim, "1"]);
+    }
+
+    shard.assert_call(
+        "debug_teleport",
+        &[
+            &staged.rival.to_string(),
+            "1",
+            "300.0",
+            "300.0",
+            "30.0",
+            "0.0",
+        ],
+    );
+
+    assert!(!duel_exists(shard));
+    for unit in [first, second] {
+        assert!(shard
+            .query_rows(&format!(
+                "SELECT attacker_guid FROM game_melee_attack WHERE attacker_guid = {unit}"
+            ))
+            .is_empty());
+        assert!(shard
+            .query_rows(&format!(
+                "SELECT source_guid FROM game_threat WHERE creature_guid = {unit}"
+            ))
+            .is_empty());
+        let rows = shard.query_rows(&format!(
+            "SELECT unit_flags, target_guid FROM game_world_entity WHERE guid = {unit}"
+        ));
+        assert_eq!(number::<u32>(&rows[0], "unit_flags") & IN_COMBAT, 0);
+        assert_eq!(number::<u64>(&rows[0], "target_guid"), 0);
+    }
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_full_dungeon_still_ends_the_cross_map_duel_before_refusing_entry() {
     let mut staged = stage_duel("duel-full-dungeon", ACTIVE);
     let shard = &staged.standalone;
