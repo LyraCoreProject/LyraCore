@@ -100,7 +100,7 @@ class CreatureScriptBreadthTests(unittest.TestCase):
         users, covered, handled, _ = ai_breadth.measure(self.connection, traces)
         self.assertEqual(users, {22: {46603}, 4: {601}, 33: {9503}})
         self.assertEqual(covered, {22: ('creature_script_behavior', 46603)})
-        self.assertEqual(handled, {4, 22})
+        self.assertEqual(handled, {4, 22, 33})
         _, covered, _, _ = script_breadth.measure(self.connection, traces)
         self.assertEqual(covered, {0: ('creature_script_behavior', 'creature_ai_scripts:46603@1')})
 
