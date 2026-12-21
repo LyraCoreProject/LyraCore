@@ -9,7 +9,7 @@ use super::{
     TickScope,
 };
 use crate::{
-    battleground::tables::game_battleground_player,
+    battleground::tables::{game_alterac_valley, game_battleground_player},
     combat::{
         self,
         reach::{bounding_radius, in_melee_reach, MeleeBody},
@@ -54,6 +54,7 @@ crate::outside_table_catalog!(game_alterac_troops);
 pub struct AlteracSupplies {
     #[primary_key]
     pub instance_id: u64,
+    // Keep the four legacy armor columns for existing Shards. AlteracValley owns the levels.
     pub alliance_scraps: u32,
     pub horde_scraps: u32,
     pub alliance_level: u8,
@@ -125,13 +126,25 @@ fn mine_guard(entry: u32, level: u8) -> Option<u32> {
     }
 }
 
-fn upgrade(ctx: &ReducerContext, u: &WorldEntity, original: u32, s: &AlteracSupplies) {
-    // AV_mineNpcAI tests exactly 85, even for the AV-specific faction templates.
-    let level = if u.faction_template == 85 {
-        s.horde_level
+fn armor(ctx: &ReducerContext, instance: u64) -> [u8; 2] {
+    ctx.db
+        .game_alterac_valley()
+        .instance_id()
+        .find(instance)
+        .map_or([0, 0], |av| [av.alliance_armor, av.horde_armor])
+}
+
+fn assault_troop([alliance, horde]: [u8; 2], frostwolf: bool) -> u32 {
+    if frostwolf {
+        13528 + u32::from(horde)
     } else {
-        s.alliance_level
-    };
+        13524 + u32::from(alliance)
+    }
+}
+
+fn upgrade(ctx: &ReducerContext, u: &WorldEntity, original: u32, levels: [u8; 2]) {
+    // AV_mineNpcAI tests exactly 85, even for the AV-specific faction templates.
+    let level = levels[usize::from(u.faction_template == 85)];
     if let Some(entry) = mine_guard(original, level).filter(|&e| e != u.entry) {
         let _ = eventai::mobility::script_update_entry(ctx, u.guid, entry);
     }
@@ -325,7 +338,7 @@ pub(super) fn spawn(ctx: &ReducerContext, u: &WorldEntity) -> bool {
                 wander(ctx, guid);
             }
         }
-        e if mine_guard(e, 0).is_some() => upgrade(ctx, u, e, &supplies(ctx, u.instance_id)),
+        e if mine_guard(e, 0).is_some() => upgrade(ctx, u, e, armor(ctx, u.instance_id)),
         e if specialist(e) => {}
         _ => return false,
     }
@@ -910,7 +923,7 @@ pub(super) fn update(ctx: &ReducerContext, scope: &TickScope) {
             .filter(|r| scope.owns(r.creature_guid, r.instance_id))
             .collect(),
     };
-    let mut stocks = std::collections::HashMap::new();
+    let mut levels = std::collections::HashMap::new();
     for mut row in active {
         if row.next_point == STOP
             && row.speech_ms == 0
@@ -937,9 +950,9 @@ pub(super) fn update(ctx: &ReducerContext, scope: &TickScope) {
                 ctx,
                 &u,
                 row.entry,
-                stocks
+                *levels
                     .entry(u.instance_id)
-                    .or_insert_with(|| supplies(ctx, u.instance_id)),
+                    .or_insert_with(|| armor(ctx, u.instance_id)),
             );
             continue;
         }
@@ -1031,7 +1044,7 @@ fn donate(counter: &mut u32, count: u32) -> bool {
 pub(crate) fn reward(ctx: &ReducerContext, giver: u64, entry: u32, quest: u32) {
     if !matches!(
         entry,
-        13176 | 13257 | 13179..=13181 | 13236 | 13442 | 13446 | 13449 | 13437..=13439 | 12096 | 12097 | 13441 | 13577 | 13616 | 13617
+        13179..=13181 | 13236 | 13442 | 13446 | 13449 | 13437..=13439 | 12096 | 12097 | 13441 | 13577 | 13616 | 13617
     ) {
         return;
     }
@@ -1047,8 +1060,6 @@ pub(crate) fn reward(ctx: &ReducerContext, giver: u64, entry: u32, quest: u32) {
     let mut s = supplies(ctx, u.instance_id);
     let mut start = false;
     match (entry, quest) {
-        (13176, 7224 | 6741) => s.horde_scraps += 20,
-        (13257, 7223 | 6781) => s.alliance_scraps += 20,
         (12096, 5892) => s.alliance_irondeep += 10,
         (12096, 6982) => s.alliance_coldtooth += 10,
         (12097, 5893) => s.horde_coldtooth += 10,
@@ -1111,22 +1122,13 @@ fn wing(entry: u32, s: &AlteracSupplies) -> Option<(u32, u32)> {
     }
 }
 
-fn upgrade_option(scraps: u32, level: u8) -> Option<(u32, u32)> {
-    if scraps < 500 * (u32::from(level) + 1) {
-        return None;
-    }
-    [(6073, 8718), (6217, 8719), (6218, 8723)]
-        .get(usize::from(level))
-        .copied()
-}
-
 pub(crate) fn offers(
     ctx: &ReducerContext,
     u: &WorldEntity,
     player: u64,
 ) -> Option<(u32, Vec<u32>)> {
     if u.map_id != 30
-        || !matches!(u.entry, 13176 | 13257 | 13179..=13181 | 13437..=13439 | 12096 | 12097 | 13441 | 13577)
+        || !matches!(u.entry, 13179..=13181 | 13437..=13439 | 12096 | 12097 | 13441 | 13577)
     {
         return None;
     }
@@ -1135,14 +1137,6 @@ pub(crate) fn offers(
         .filter_map(|id| crate::reputation::rank_and_war(ctx, player, id).map(|r| r.0))
         .max()?;
     let s = supplies(ctx, u.instance_id);
-    if rank >= 5 && matches!(u.entry, 13176 | 13257) {
-        let (greeting, option) = if u.entry == 13176 {
-            upgrade_option(s.horde_scraps, s.horde_level)
-        } else {
-            upgrade_option(s.alliance_scraps, s.alliance_level)
-        }?;
-        return Some((greeting, vec![option]));
-    }
     if rank < 3 || u.npc_flags & QUESTGIVER == 0 {
         return None;
     }
@@ -1169,8 +1163,6 @@ pub(crate) fn select(
     }
     let mut s = supplies(ctx, u.instance_id);
     match u.entry {
-        13176 => s.horde_level += 1,
-        13257 => s.alliance_level += 1,
         12096 | 12097 | 13441 | 13577 => mobilize(ctx, u, player, &mut s),
         13179..=13181 | 13437..=13439 if index == 0 => {
             let (count, item, line) = match u.entry {
@@ -1262,26 +1254,15 @@ fn mobilize(ctx: &ReducerContext, u: &WorldEntity, player: u64, s: &mut AlteracS
         return;
     }
     let horde = u.entry == 12097;
-    let (leader, at, entry, item, line) = if horde {
+    let entry = assault_troop(armor(ctx, u.instance_id), horde);
+    let (leader, at, item, line) = if horde {
         s.horde_irondeep = 0;
         s.horde_coldtooth = 0;
-        (
-            13449,
-            (-470.38, -51.84, 41., 5.93),
-            13528 + u32::from(s.horde_level),
-            17442,
-            8913,
-        )
+        (13449, (-470.38, -51.84, 41., 5.93), 17442, 8913)
     } else {
         s.alliance_irondeep = 0;
         s.alliance_coldtooth = 0;
-        (
-            13446,
-            (-243.75, -431.32, 20., 2.59),
-            13524 + u32::from(s.alliance_level),
-            17353,
-            8907,
-        )
+        (13446, (-243.75, -431.32, 20., 2.59), 17353, 8907)
     };
     say_by_guid(ctx, u.guid, line);
     if crate::items::item_count(ctx, player, item) == 0 {
@@ -1556,11 +1537,14 @@ mod tests {
                 );
             }
         }
-        assert_eq!(upgrade_option(499, 0), None);
-        assert_eq!(upgrade_option(500, 0), Some((6073, 8718)));
-        assert_eq!(upgrade_option(999, 1), None);
-        assert_eq!(upgrade_option(1500, 2), Some((6218, 8723)));
-        assert_eq!(upgrade_option(2000, 3), None);
+    }
+
+    #[test]
+    fn assault_troops_use_their_own_sides_purchased_armor() {
+        assert_eq!(assault_troop([0, 3], false), 13524);
+        assert_eq!(assault_troop([0, 3], true), 13531);
+        assert_eq!(assault_troop([2, 1], false), 13526);
+        assert_eq!(assault_troop([2, 1], true), 13529);
     }
 
     #[test]
