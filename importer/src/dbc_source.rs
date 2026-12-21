@@ -3,6 +3,7 @@ use crate::dump::TableRows;
 use crate::load::Row;
 
 enum Kind {
+    AreaScript(std::collections::BTreeSet<u32>),
     Unsigned,
     Signed,
     Float,
@@ -20,6 +21,10 @@ fn translated(
         let mut named = Row::new();
         for &(column, name, ref kind) in fields {
             named = match kind {
+                Kind::AreaScript(rejected) => {
+                    let id = row.number::<u32>(name)?;
+                    named.with(column, if rejected.contains(&id) { 0 } else { id })
+                }
                 Kind::Unsigned => named.with(column, row.number::<u32>(name)?),
                 Kind::Signed => named.with(column, row.number::<i32>(name)?),
                 Kind::Float => named.with(column, finite(row, name)?),
@@ -138,7 +143,11 @@ pub(super) fn area_trigger(source: &(impl TableRows + ?Sized)) -> Result<TableLo
             ("box_yaw", "box_orientation", Float),
             ("cooldown", "cooldown", Unsigned),
             ("condition_id", "condition_id", Unsigned),
-            ("script_id", "script_id", Unsigned),
+            (
+                "script_id",
+                "script_id",
+                AreaScript(source.skipped_ids("areatrigger_scripts")?),
+            ),
             ("script_name", "script_name", Text),
         ],
     )
@@ -289,6 +298,23 @@ pub(crate) mod tests {
             CREATE TABLE skill_line_ability (id INTEGER,build INTEGER,spell_id INTEGER,skill_id INTEGER,race_mask INTEGER,class_mask INTEGER,req_skill_value INTEGER,learn_on_get_skill INTEGER,max_value INTEGER,min_value INTEGER,req_train_points INTEGER,PRIMARY KEY(id,build)); INSERT INTO skill_line_ability VALUES(1,5875,10,20,3,4,5,2,100,75,15);
             CREATE TABLE taxi_nodes (id INTEGER,build INTEGER,map_id INTEGER,x REAL,y REAL,z REAL,name TEXT,mount_creature_id1 INTEGER,mount_creature_id2 INTEGER,PRIMARY KEY(id,build)); INSERT INTO taxi_nodes VALUES (1,5875,0,1,2,3,'Source',100,200),(1,6000,0,9,9,9,'Future',1,2);").unwrap();
         WorldSource::fixture(connection)
+    }
+
+    #[test]
+    fn snapshot_drift_clears_the_trigger_script_before_any_ai_import() {
+        let source = crate::world_source::script_fixture("areatrigger_scripts",
+            "INSERT INTO areatrigger_scripts(id, command) VALUES (762,10);
+             CREATE TABLE areatrigger_template (id INTEGER,build INTEGER,map_id INTEGER,x REAL,y REAL,z REAL,radius REAL,box_x REAL,box_y REAL,box_z REAL,box_orientation REAL,cooldown INTEGER,condition_id INTEGER,script_id INTEGER,script_name TEXT,name TEXT,PRIMARY KEY(id,build));
+             INSERT INTO areatrigger_template VALUES (1,5875,0,1,2,3,4,5,6,7,8,9,0,762,'example','');");
+        let load = area_trigger(&source).unwrap();
+        assert!(load.text()[0].contains("script_id=0,script_name='example'"));
+        // The AI manifest still needs the original reference.
+        assert_eq!(
+            source.rows("areatrigger_template").unwrap()[0]
+                .number::<u32>("script_id")
+                .unwrap(),
+            762
+        );
     }
 
     #[test]

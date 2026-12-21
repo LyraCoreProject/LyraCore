@@ -38,6 +38,7 @@ under_test="$checkout/importer/scripts/import-world.sh"
 
 cat >"$checkout/target/release/lyracore-importer" <<'STUB'
 #!/bin/sh
+[ "${LYRACORE_STRICT_SOURCE_PROFILE:-}" = 1 ] || exit 1
 echo "lyracore-importer $*" >>"$STUB_LOG"
 case " $* " in
     *" --print-primary-map "*)

@@ -267,6 +267,10 @@ pub(crate) mod ai {
 pub(crate) trait TableRows {
     fn rows(&self, table: &str) -> Result<Cow<'_, [crate::world_source::Row]>>;
     fn source_hash(&self) -> Result<String>;
+    /// Check the referenced script table, including on family-only imports.
+    fn skipped_ids(&self, _table: &str) -> Result<std::collections::BTreeSet<u32>> {
+        Ok(Default::default())
+    }
     fn source_profile_report(&self) -> Option<serde_json::Value> {
         None
     }
