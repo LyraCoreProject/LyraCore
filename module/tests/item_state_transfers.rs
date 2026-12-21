@@ -183,6 +183,12 @@ fn a_timed_attachment_even_when_wrapped_stays_with_the_sender() {
     for item in [&plain, &gift] {
         refused(
             &f.shard,
+            "debug_auction_list_from_bags",
+            &["1", item, "100", "500"],
+            lyracore_shared::auction::AuctionRefusal::ItemNotListable.as_tag(),
+        );
+        refused(
+            &f.shard,
             "realm_mail_send",
             &[ACTOR, &f.other, "\"Gift\"", "\"\"", "50", "0", item, "true"],
             lyracore_shared::mail::ITEM_HAS_DURATION,

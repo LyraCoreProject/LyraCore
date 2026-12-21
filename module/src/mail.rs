@@ -6,7 +6,7 @@ use crate::game_item_instance;
 use crate::game_item_template;
 
 use crate::items::dynflags::{self, DynFlags};
-use crate::items::{ItemSnapshot, StoreRefusal};
+use crate::items::{DetachedItem, ItemSnapshot, StoreRefusal};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum MailRefusal {
@@ -120,18 +120,23 @@ pub(crate) fn attached_guid(ctx: &ReducerContext, mail_id: u64) -> u64 {
         .map_or(0, |row| row.item_guid)
 }
 
-pub(crate) fn attach_guid(
+pub(crate) fn attach_item(
     ctx: &ReducerContext,
-    mail_id: u64,
+    mail: &Mail,
     item_guid: u64,
+    original: Option<DetachedItem>,
 ) -> Result<(), String> {
     if item_guid != 0 {
         if crate::items::item_guid_exists(ctx, item_guid) {
             return Err(format!("ITEM_GUID_CONFLICT: item {item_guid}"));
         }
-        ctx.db
-            .game_mail_item_guid()
-            .insert(MailItemGuid { mail_id, item_guid });
+        ctx.db.game_mail_item_guid().insert(MailItemGuid {
+            mail_id: mail.id,
+            item_guid,
+        });
+    }
+    if let Some(original) = original {
+        original.hold(ctx, item_guid, mail.recipient_guid, mail.item_text_id)?;
     }
     Ok(())
 }
@@ -242,14 +247,8 @@ fn validate_attachment(
     {
         return Err(lyracore_shared::mail::ITEM_IS_CONJURED.to_string().into());
     }
-    // vmangos Item::UpdateDuration destroys the item at zero. Wrapping changes its entry
-    // but leaves ITEM_FIELD_DURATION on the original instance.
     let dynflags = dynflags::carried(ctx, inst.guid);
-    let original = match dynflags {
-        Some(flags) if flags.wrapped_entry != 0 => templates.entry().find(flags.wrapped_entry),
-        _ => template,
-    };
-    if original.is_some_and(|t| t.duration_secs != 0) {
+    if DetachedItem::has_duration(ctx, template.as_ref(), dynflags) {
         return Err(lyracore_shared::mail::ITEM_HAS_DURATION.to_string().into());
     }
     // vmangos HandleSendMailCallback answers MAIL_ERR_INTERNAL_ERROR when Item::CanBeTraded refuses.
@@ -403,12 +402,14 @@ fn after_delay(now_micros: i64, delay_secs: u32) -> i64 {
     now_micros.saturating_add(i64::from(delay_secs) * 1_000_000)
 }
 pub(crate) fn insert_letter(ctx: &ReducerContext, letter: Letter) -> u64 {
-    insert_letter_with_guid(ctx, 0, letter).expect("a generated attachment has no GUID conflict")
+    insert_letter_with_guid(ctx, 0, None, letter)
+        .expect("a generated attachment has no GUID conflict")
 }
 
 pub(crate) fn insert_letter_with_guid(
     ctx: &ReducerContext,
     item_guid: u64,
+    original: Option<DetachedItem>,
     letter: Letter,
 ) -> Result<u64, String> {
     let (sender_kind, sender_guid, sender_entry) = letter.sender.columns();
@@ -438,7 +439,7 @@ pub(crate) fn insert_letter_with_guid(
             deliver_micros: letter.deliver_micros,
         },
     );
-    attach_guid(ctx, mail.id, item_guid)?;
+    attach_item(ctx, &mail, item_guid, original)?;
     attach_dynflags(ctx, mail.id, letter.item.dynflags);
     deliver_or_route(ctx, &mail);
     Ok(mail.id)
@@ -899,9 +900,17 @@ pub(crate) fn commit_send(
     cost: u32,
     item: ItemSnapshot,
 ) -> Result<(), MailRefusal> {
-    if !item.is_empty() {
-        crate::ItemInstance::delete(ctx, mail.item_guid);
-    }
+    let original = if item.is_empty() {
+        None
+    } else {
+        let row = ctx
+            .db
+            .game_item_instance()
+            .guid()
+            .find(mail.item_guid)
+            .ok_or(MailRefusal::NotYourItem)?;
+        Some(DetachedItem::detach(ctx, row))
+    };
     debit_purse(ctx, sender_guid, cost, MailRefusal::NotEnoughMoney)?;
     if mail.cod == 0 && (mail.money > 0 || !item.is_empty()) {
         log_transaction(
@@ -928,6 +937,7 @@ pub(crate) fn commit_send(
     insert_letter_with_guid(
         ctx,
         mail.item_guid,
+        original,
         Letter::from_character(
             sender_guid,
             mail.recipient_guid,
@@ -1007,8 +1017,7 @@ pub(crate) fn clear_mail_item(ctx: &ReducerContext, mail_id: u64) {
             ..row
         });
     }
-    ctx.db.game_mail_item_guid().mail_id().delete(mail_id);
-    ctx.db.game_mail_dynflags().mail_id().delete(mail_id);
+    release_attachment(ctx, mail_id);
 }
 pub(crate) fn clear_mail_cod(ctx: &ReducerContext, mail_id: u64) {
     let mails = ctx.db.game_mail();
@@ -1205,9 +1214,9 @@ fn return_to_sender(
     // A stale delete must not match a letter returned to its original recipient.
     let flags = attached_dynflags(ctx, mail_id);
     let item_guid = attached_guid(ctx, mail_id);
-    remove_mail(ctx, mail_id);
+    let original = remove_mail(ctx, mail_id);
     let back = store_letter(ctx, returned_after(ctx, row, delay_secs));
-    attach_guid(ctx, back.id, item_guid).expect("the returned attachment was just released");
+    attach_item(ctx, &back, item_guid, original)?;
     attach_dynflags(ctx, back.id, flags);
     deliver_or_route(ctx, &back);
     Ok(())
@@ -1216,6 +1225,12 @@ pub(crate) fn send_back(ctx: &ReducerContext, row: Mail, delay_secs: u32) {
     crate::mail_timer::clear_deadline(ctx, row.id);
     let back = returned_after(ctx, row, delay_secs);
     let back = ctx.db.game_mail().id().update(back);
+    let guid = attached_guid(ctx, back.id);
+    if let Some(original) = DetachedItem::take(ctx, guid) {
+        original
+            .hold(ctx, guid, back.recipient_guid, back.item_text_id)
+            .expect("return keeps the Item GUID");
+    }
     deliver_or_route(ctx, &back);
 }
 
@@ -1263,12 +1278,17 @@ pub(crate) fn delete_mail(ctx: &ReducerContext, mail_id: u64) {
     }
     remove_mail(ctx, mail_id);
 }
-fn remove_mail(ctx: &ReducerContext, mail_id: u64) {
-    ctx.db.game_mail().id().delete(mail_id);
+fn release_attachment(ctx: &ReducerContext, mail_id: u64) -> Option<DetachedItem> {
+    let original = DetachedItem::take(ctx, attached_guid(ctx, mail_id));
     ctx.db.game_mail_item_guid().mail_id().delete(mail_id);
     ctx.db.game_mail_dynflags().mail_id().delete(mail_id);
+    original
+}
+fn remove_mail(ctx: &ReducerContext, mail_id: u64) -> Option<DetachedItem> {
+    ctx.db.game_mail().id().delete(mail_id);
     crate::mail_timer::clear_deadline(ctx, mail_id);
     crate::mail_timer::stop(ctx, mail_id);
+    release_attachment(ctx, mail_id)
 }
 pub(crate) fn returned(row: Mail, arrives: Timestamp) -> Mail {
     Mail {

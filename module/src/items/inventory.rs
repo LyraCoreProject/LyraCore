@@ -811,12 +811,11 @@ pub(crate) fn check_saved_slots(ctx: &ReducerContext, owner: u64) -> Result<(), 
         }
         let mut snapshot = super::ItemSnapshot::from(&item);
         snapshot.dynflags = super::dynflags::carried(ctx, item.guid);
-        ItemInstance::delete(ctx, item.guid);
-        rejected.push((item.guid, snapshot));
+        rejected.push((super::DetachedItem::detach(ctx, item), snapshot));
     }
-    for (guid, snapshot) in rejected.into_iter().rev() {
+    for (original, snapshot) in rejected.into_iter().rev() {
         let letter = recovery_letter(owner, snapshot);
-        crate::mail::insert_letter_with_guid(ctx, guid, letter)?;
+        crate::mail::insert_letter_with_guid(ctx, original.item_guid, Some(original), letter)?;
     }
     Ok(())
 }

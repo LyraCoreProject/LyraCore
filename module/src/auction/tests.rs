@@ -54,6 +54,7 @@ fn mail_for_body(action: AuctionMailAction) -> AuctionMail {
         action,
         item_entry: 1234,
         money: 0,
+        attached_guid: 0,
         attached_item: crate::items::ItemSnapshot::default(),
         counterparty_guid: 0,
         bid: 0,
@@ -312,6 +313,7 @@ fn active_bid_auction() -> BidAuction {
         id: 41,
         house: 1,
         owner_guid: 7,
+        item_guid: request().item_guid,
         item: snapshot,
         highest_bidder_guid: 0,
         highest_bid: 0,
@@ -654,7 +656,11 @@ impl ExpirySink for FakeExpiry {
             .cloned())
     }
 
-    fn complete_expiry(&mut self, auction: ActiveAuction, completion: ExpiryCompletion) {
+    fn complete_expiry(
+        &mut self,
+        auction: ActiveAuction,
+        completion: ExpiryCompletion,
+    ) -> Result<(), String> {
         let house = auction.listing.request.house.id;
         let item = auction.listing.snapshot;
         let owner_guid = auction.listing.request.seller_guid;
@@ -680,6 +686,7 @@ impl ExpirySink for FakeExpiry {
         }
         self.auction = None;
         self.schedule_count = 0;
+        Ok(())
     }
 }
 
@@ -698,6 +705,7 @@ fn missing_auction_house_returns_the_exact_item_through_house_seven() {
     assert_eq!(mail.house, 7);
     assert_eq!(mail.recipient_guid, request.seller_guid);
     assert_eq!(mail.attached_item, listing.snapshot);
+    assert_eq!(mail.attached_guid, request.item_guid);
     assert_eq!(mail.action, AuctionMailAction::Cancelled);
     assert_eq!(mail.money, 0);
     assert!(auction_mail_body(&mail).is_empty());
@@ -732,6 +740,7 @@ fn replayed_unbid_expiry_returns_the_exact_item_once_and_forfeits_the_deposit() 
     assert!(store.auction.is_none());
     assert_eq!(store.schedule_count, 0);
     assert_eq!(store.returned_items, vec![item(23).snapshot]);
+    assert_eq!(store.mail[0].attached_guid, request().item_guid);
     assert_eq!(store.refunded_copper, 0, "the listing deposit is forfeited");
 }
 
@@ -773,6 +782,7 @@ fn replayed_bid_expiry_mails_the_exact_item_and_imported_rate_proceeds_once() {
                 action: AuctionMailAction::Won,
                 item_entry: 25,
                 money: 0,
+                attached_guid: request().item_guid,
                 attached_item: item(23).snapshot,
                 counterparty_guid: 7,
                 bid: 201,
@@ -786,6 +796,7 @@ fn replayed_bid_expiry_mails_the_exact_item_and_imported_rate_proceeds_once() {
                 action: AuctionMailAction::Successful,
                 item_entry: 25,
                 money: 201,
+                attached_guid: 0,
                 attached_item: crate::items::ItemSnapshot::default(),
                 counterparty_guid: 8,
                 bid: 201,
@@ -1346,4 +1357,28 @@ fn fresh_listings_unlock_only_on_an_update_strictly_after_five_minutes() {
     assert!(unlock_before(420).contains(&100));
     assert!(!unlock_before(420).contains(&120));
     assert!(available_for(None, 18));
+}
+
+#[test]
+fn auction_item_identity_follows_only_the_item_through_buyout_and_cancellation() {
+    let mut listing = bid_listing();
+    listing.buyout = 500;
+    listing.item.stack_count = 20;
+    let [won, proceeds] = buyout_settlement_mail(listing, 8, 500).unwrap();
+    let cancelled = cancellation_mail(listing, 9, 201);
+    for mail in [won, cancelled[1]] {
+        assert_eq!(mail.attached_guid, listing.item_guid);
+        assert_eq!(mail.attached_item.stack_count, 20);
+        assert_eq!(mail.attached_item.random_property_id, 117);
+        assert_eq!(mail.attached_item.enchant_id, 9);
+        assert_eq!(mail.attached_item.durability, 17);
+    }
+    for mail in [
+        proceeds,
+        cancelled[0],
+        displaced_bid_refund_mail(1, listing.item, 9, 201).unwrap(),
+    ] {
+        assert_eq!(mail.attached_guid, 0);
+        assert!(mail.attached_item.is_empty());
+    }
 }

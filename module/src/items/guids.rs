@@ -5,6 +5,7 @@ use crate::mail::game_mail_item_guid;
 
 pub(crate) fn item_guid_exists(ctx: &ReducerContext, guid: u64) -> bool {
     ctx.db.game_item_instance().guid().find(guid).is_some()
+        || super::DetachedItem::get(ctx, guid).is_some()
         || ctx
             .db
             .game_mail_item_guid()
