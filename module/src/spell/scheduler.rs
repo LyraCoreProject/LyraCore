@@ -439,20 +439,10 @@ impl TickedSpells {
 pub(super) struct TickBreaks {
     damaged: TickedSpells,
     absorbed: TickedSpells,
-    absorbed_ticks: Vec<(u64, u32, u32)>,
 }
 
 impl TickBreaks {
     pub(super) fn apply(mut self, ctx: &ReducerContext) {
-        for (guid, spell_id, absorbed) in self.absorbed_ticks {
-            if let Some(target) = ctx.db.game_world_entity().guid().find(guid) {
-                let hit = crate::combat::Hit {
-                    periodic: true,
-                    ..crate::combat::Hit::spell(crate::combat::HitSource::Spell, spell_id, false)
-                };
-                proc::absorbed_fear_proc(ctx, &target, hit, absorbed);
-            }
-        }
         let absorbed_only = self.damaged.merge_absorbed(self.absorbed);
         for (target_guid, spared_spell) in absorbed_only.into_targets() {
             break_auras_on_absorbed_hit(ctx, target_guid, 0, true, spared_spell);
@@ -741,7 +731,6 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
         std::collections::HashMap::new();
     let mut dot_damaged = TickedSpells::new();
     let mut dot_absorbed = TickedSpells::new();
-    let mut absorbed_ticks = Vec::new();
     let mut periodic_hits = super::proc::PeriodicHits::new();
     let mut dying: std::collections::HashMap<u64, PeriodicDeath> = std::collections::HashMap::new();
     let mut finishing_duels: std::collections::HashSet<u64> = std::collections::HashSet::new();
@@ -962,6 +951,7 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
                     } else {
                         points
                     };
+                    hit.original_spell_damage = points.max(0) as u32;
                     let after_resist = resist_magic_damage(
                         ctx,
                         a.target_guid,
@@ -1093,7 +1083,6 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
                     }
                 } else if absorbed > 0 && !target.godmode {
                     dot_absorbed.note(a.target_guid, a.spell_id);
-                    absorbed_ticks.push((a.target_guid, a.spell_id, absorbed));
                 }
                 match result {
                     crate::combat::DamageResult::EndsDuel(finish) => {
@@ -1490,7 +1479,6 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
     TickBreaks {
         damaged: dot_damaged,
         absorbed: dot_absorbed,
-        absorbed_ticks,
     }
 }
 

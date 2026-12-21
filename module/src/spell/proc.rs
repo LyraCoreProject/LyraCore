@@ -148,7 +148,7 @@ pub(crate) struct ProcHit {
     tick_crossing: Option<bool>,
     /// Damage after absorbs. Other events use 1 for a successful effect and 0 for none.
     pub amount: u32,
-    /// A direct spell roll before block, resist and absorb. Zero for other events.
+    /// Damage before block, resist and absorb when the source records it.
     pub original_spell_damage: u32,
     pub attack_slot: u8,
     pub attack_time_ms: u32,
@@ -392,7 +392,7 @@ fn damage_break_threshold(level: u32) -> u32 {
 }
 
 fn break_control_on_proc(ctx: &ReducerContext, row: &Aura, hit: &ProcHit) -> AuraProc {
-    if hit.amount == 0 || hit.result & PROC_EX_PERIODIC_POSITIVE != 0 {
+    if hit.result & PROC_EX_PERIODIC_POSITIVE != 0 {
         return AuraProc::Ineligible;
     }
     let Some(target) = crate::pass::unit(ctx, row.target_guid) else {
@@ -402,13 +402,7 @@ fn break_control_on_proc(ctx: &ReducerContext, row: &Aura, hit: &ProcHit) -> Aur
         hit.amount as f32 / damage_break_threshold(target.level) as f32
     } else {
         let mechanic = triggering_spell(ctx, row.spell_id).map_or(0, |spell| spell.mechanic);
-        absorbed_fear_chance(
-            mechanic,
-            target.level,
-            target.is_player(),
-            hit.victim_bits & PROC_FLAG_TAKE_HARMFUL_PERIODIC != 0,
-            hit.original_spell_damage.max(hit.amount),
-        )
+        fear_break_chance(mechanic, target.level, target.is_player(), hit)
     };
     if chance <= 0.0 || (chance < 1.0 && ctx.random::<f32>() >= chance) {
         return AuraProc::Failed;
@@ -420,16 +414,14 @@ fn break_control_on_proc(ctx: &ReducerContext, row: &Aura, hit: &ProcHit) -> Aur
     AuraProc::Fired
 }
 
-// Unit::HandleRemoveFearByDamageChanceProc uses originalAmount even when
-// the shield took the whole hit. A root uses amount instead, which is zero.
-fn absorbed_fear_chance(
-    mechanic: u8,
-    level: u32,
-    player: bool,
-    periodic: bool,
-    original: u32,
-) -> f32 {
+// Unit::HandleRemoveFearByDamageChanceProc uses the damage before mitigation.
+fn fear_break_chance(mechanic: u8, level: u32, player: bool, hit: &ProcHit) -> f32 {
     const MECHANIC_TURN: u8 = 23;
+    let original = if hit.original_spell_damage == 0 {
+        hit.amount
+    } else {
+        hit.original_spell_damage
+    };
     if !matches!(mechanic, MECHANIC_FEAR | MECHANIC_TURN) || original == 0 {
         return 0.0;
     }
@@ -437,58 +429,10 @@ fn absorbed_fear_chance(
     if player {
         threshold = (threshold as f32 * 0.333) as u32;
     }
-    if periodic {
+    if hit.victim_bits & PROC_FLAG_TAKE_HARMFUL_PERIODIC != 0 {
         threshold *= 3;
     }
     original as f32 / threshold as f32
-}
-
-pub(crate) fn absorbed_fear_proc(
-    ctx: &ReducerContext,
-    target: &crate::WorldEntity,
-    hit: Hit,
-    absorbed: u32,
-) {
-    const SUPPRESS_TARGET_PROCS: u32 = 0x20000;
-    let mut bits = hit_bits(&hit).1;
-    if bits == 0 {
-        return;
-    }
-    if let Some(spell) = triggering_spell(ctx, hit.spell_id) {
-        if spell.attributes_ex_3 & SUPPRESS_TARGET_PROCS != 0 {
-            return;
-        }
-        bits = spell_hit_bits(&hit, &spell).1;
-    }
-    bits = taken_damage_bits(&hit, bits, (landed_result(&hit, absorbed), 0));
-    let original = hit.original_spell_damage.max(absorbed);
-    for fear in auras_on(ctx, target.guid)
-        .filter(|row| {
-            row.eff_kind == A_CONTROL
-                && row.eff_p0 == M_FEAR
-                && row.proc_flags & bits != 0
-                && row.spell_id != hit.spared_spell()
-                && row.applied_at != crate::time::now(ctx)
-        })
-        .collect::<Vec<_>>()
-    {
-        let Some(spell) = ctx.db.game_spell().spell_id().find(fear.spell_id) else {
-            continue;
-        };
-        let chance = absorbed_fear_chance(
-            spell.mechanic,
-            target.level,
-            target.is_player(),
-            bits & PROC_FLAG_TAKE_HARMFUL_PERIODIC != 0,
-            original,
-        );
-        if chance > 0.0 && (chance >= 1.0 || ctx.random::<f32>() < chance) {
-            let holder = auras_on(ctx, target.guid)
-                .filter(|row| row.spell_id == fear.spell_id && row.caster_guid == fear.caster_guid)
-                .collect();
-            shed_auras(ctx, holder);
-        }
-    }
 }
 
 pub(crate) fn proc_chance_bp(profile: &ProcProfile, side: ProcSide, attack_time_ms: u32) -> u32 {
@@ -551,11 +495,14 @@ fn event_matches(profile: &ProcProfile, side: ProcSide, hit: &ProcHit) -> bool {
 
 // An explicit effect mask replaces CanProcFrom's active-hit requirement.
 fn effect_matches(profile: &ProcProfile, hit: &ProcHit) -> bool {
-    let Some(spell) = hit.spell else {
+    let ranged_auto_repeat = hit.dealer_bits & PROC_FLAG_SUCCESSFUL_RANGED_HIT != 0
+        || hit.victim_bits & PROC_FLAG_TAKEN_RANGED_HIT != 0;
+    if let Some(spell) = hit.spell {
+        if profile.family_flags != 0 {
+            return profile.family_flags & spell.family_flags != 0;
+        }
+    } else if !ranged_auto_repeat {
         return true;
-    };
-    if profile.family_flags != 0 {
-        return profile.family_flags & spell.family_flags != 0;
     }
     if profile.proc_ex & PROC_EX_TRIGGER_ALWAYS != 0 {
         return true;
@@ -791,20 +738,24 @@ pub(crate) fn run_unlanded_proc_pass(
     (dealt, absorbed): (u32, u32),
 ) {
     if let Some(result) = unlanded_result(outcome, hit, dealt, absorbed) {
+        let mut hit = *hit;
+        if hit.original_spell_damage == 0 {
+            hit.original_spell_damage = absorbed;
+        }
         if practices_without_damage(result, dealt, absorbed) {
             let units = ctx.db.game_world_entity();
             if let (Some(attacker), Some(target)) = (
                 units.guid().find(attacker_guid),
                 units.guid().find(target_guid),
             ) {
-                practice_attack(ctx, &attacker, &target, hit);
+                practice_attack(ctx, &attacker, &target, &hit);
             }
         }
         fire_aura_procs(
             ctx,
             attacker_guid,
             target_guid,
-            hit,
+            &hit,
             (result, 0),
             Victim::Alive,
         );
@@ -1471,8 +1422,7 @@ fn holder_allows(row: &Aura, attributes_ex_3: u32, hit: &ProcHit) -> bool {
     if attributes_ex_3 & ONLY_PROC_ON_CASTER != 0 && row.target_guid != row.caster_guid {
         return false;
     }
-    row.proc_flags & PROC_FLAG_TAKE_HARMFUL_PERIODIC != 0
-        || hit.spell.is_none_or(|spell| spell.spell_id != row.spell_id)
+    hit.spell.is_none_or(|spell| spell.spell_id != row.spell_id)
 }
 
 fn required_slot(hdr: &Spell, attack_slot: u8) -> Option<u8> {
@@ -1552,7 +1502,18 @@ fn fire_holder(
     hit: &ProcHit,
     now_micros: i64,
 ) {
+    use super::cast::depth::ActiveHolder;
+
     let row = &holder[0];
+    // Reserve the holder across synchronous child casts while its charge result is pending.
+    if ActiveHolder::contains(
+        ctx.timestamp,
+        row.target_guid,
+        row.caster_guid,
+        row.spell_id,
+    ) {
+        return;
+    }
     let header = ctx.db.game_spell().spell_id().find(row.spell_id);
     let mut profile = holder_profile(holder);
     if (profile.proc_ex ^ hit.result) & PROC_EX_CAST_END != 0 {
@@ -1645,7 +1606,7 @@ fn fire_holder(
         return;
     };
     let spell = header.as_ref().map(HolderSpell::from).unwrap_or_default();
-    let _holder = super::cast::depth::ActiveHolder::enter(
+    let _holder = ActiveHolder::enter(
         ctx.timestamp,
         row.target_guid,
         row.caster_guid,
@@ -3141,14 +3102,17 @@ mod tests {
     }
 
     #[test]
-    fn a_resisted_spell_reports_resist_and_an_evade_stays_silent() {
+    fn a_weapon_spell_reports_resist_and_evade_as_distinct_results() {
         for source in [HitSource::MeleeSpell, HitSource::Ranged] {
             let hit = Hit::spell(source, 123, false);
             assert_eq!(
                 unlanded_result(AttackOutcome::Resist, &hit, 0, 0),
                 Some(0x8)
             );
-            assert_eq!(unlanded_result(AttackOutcome::Evade, &hit, 0, 0), None);
+            assert_eq!(
+                unlanded_result(AttackOutcome::Evade, &hit, 0, 0),
+                Some(PROC_EX_EVADE)
+            );
         }
     }
 
@@ -3389,13 +3353,79 @@ mod tests {
     }
 
     #[test]
-    fn absorbed_fear_roll_uses_pre_shield_damage_but_roots_stay() {
-        assert_eq!(absorbed_fear_chance(5, 60, true, false, 449), 1.0);
-        assert_eq!(absorbed_fear_chance(23, 60, false, false, 675), 0.5);
-        assert_eq!(absorbed_fear_chance(5, 60, true, true, 1347), 1.0);
-        assert_eq!(absorbed_fear_chance(5, 8, false, false, 25), 0.5);
-        assert_eq!(absorbed_fear_chance(5, 60, true, false, 0), 0.0);
-        assert_eq!(absorbed_fear_chance(7, 60, true, false, 5000), 0.0);
+    fn fear_uses_periodic_damage_before_resist_and_absorb() {
+        let hit = ProcHit {
+            victim_bits: PROC_FLAG_TAKE_HARMFUL_PERIODIC,
+            original_spell_damage: 1347,
+            amount: 1,
+            ..melee_hit()
+        };
+        assert_eq!(fear_break_chance(MECHANIC_FEAR, 60, true, &hit), 1.0);
+    }
+
+    #[test]
+    fn fear_break_chance_uses_the_mechanic_and_the_targets_damage_threshold() {
+        let melee = |amount| ProcHit {
+            original_spell_damage: amount,
+            amount: 0,
+            ..melee_hit()
+        };
+        assert_eq!(fear_break_chance(5, 60, true, &melee(449)), 1.0);
+        assert_eq!(fear_break_chance(23, 60, false, &melee(675)), 0.5);
+        assert_eq!(fear_break_chance(5, 8, false, &melee(25)), 0.5);
+        assert_eq!(fear_break_chance(5, 60, true, &melee(0)), 0.0);
+        assert_eq!(fear_break_chance(7, 60, true, &melee(5000)), 0.0);
+    }
+
+    #[test]
+    fn a_fully_absorbed_spell_does_not_match_an_unmasked_fears_default_proc() {
+        let hit = ProcHit {
+            victim_bits: PROC_FLAG_TAKEN_NEGATIVE_SPELL_HIT,
+            amount: 0,
+            result: PROC_EX_NORMAL_HIT | PROC_EX_ABSORB,
+            spell: Some(spell_facts()),
+            ..melee_hit()
+        };
+        let profile = ProcProfile {
+            flags: PROC_FLAG_TAKEN_NEGATIVE_SPELL_HIT,
+            ..always()
+        };
+        assert!(event_matches(&profile, ProcSide::Victim, &hit));
+        assert!(decide(&profile, ProcSide::Victim, &hit, 0, 0).is_none());
+    }
+
+    #[test]
+    fn periodic_damage_from_entangling_roots_cannot_break_its_own_holder() {
+        let mut roots = aura(339, A_CONTROL, 0);
+        roots.eff_p0 = M_ROOT;
+        roots.proc_flags = PROC_FLAG_TAKE_HARMFUL_PERIODIC;
+        let mut hit = spell_hit(
+            TriggeringSpell {
+                spell_id: 339,
+                ..spell_facts()
+            },
+            PROC_EX_NORMAL_HIT,
+        );
+        assert!(!holder_allows(&roots, 0, &hit));
+        hit.spell.as_mut().unwrap().spell_id = 172;
+        assert!(holder_allows(&roots, 0, &hit));
+    }
+
+    #[test]
+    fn an_inactive_wand_hit_only_spends_a_charge_if_the_proc_allows_it() {
+        let hit = ProcHit {
+            dealer_bits: PROC_FLAG_SUCCESSFUL_RANGED_HIT,
+            victim_bits: PROC_FLAG_TAKEN_RANGED_HIT,
+            amount: 0,
+            ..melee_hit()
+        };
+        let mut profile = ProcProfile {
+            flags: PROC_FLAG_TAKEN_RANGED_HIT,
+            ..always()
+        };
+        assert!(decide(&profile, ProcSide::Victim, &hit, 0, 0).is_none());
+        profile.proc_ex = PROC_EX_TRIGGER_ALWAYS;
+        assert!(decide(&profile, ProcSide::Victim, &hit, 0, 0).is_some());
     }
 
     #[test]

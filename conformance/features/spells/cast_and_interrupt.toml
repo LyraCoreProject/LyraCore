@@ -1992,7 +1992,7 @@ rung = "unit"
 
 [[tests]]
 path = "module/src/spell/proc.rs"
-function = "absorbed_fear_roll_uses_pre_shield_damage_but_roots_stay"
+function = "fear_uses_periodic_damage_before_resist_and_absorb"
 rung = "unit"
 
 [[tests]]
