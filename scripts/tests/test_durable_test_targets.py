@@ -36,6 +36,9 @@ class DurableTargetTests(unittest.TestCase):
             )
             targets = result.stdout.splitlines()
             self.assertTrue(targets)
+            # Only shard 2 has the longer native conformance timeout.
+            if job == 2:
+                self.assertEqual(targets, ["native_conformance"])
             selected.extend(targets)
         expected = [path.stem for path in (ROOT / "module/tests").glob("*.rs")]
         self.assertCountEqual(selected, expected)
