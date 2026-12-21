@@ -7,6 +7,10 @@ use serde_json::json;
 use support::{actor, Standalone};
 
 fn fixture(name: &str) -> (Standalone, String) {
+    fixture_with_trainer_offset(name, 2)
+}
+
+fn fixture_with_trainer_offset(name: &str, offset: u32) -> (Standalone, String) {
     let mut shard = Standalone::start(name);
     shard.publish_module();
     shard.assert_call("claim_operator", &[]);
@@ -15,14 +19,22 @@ fn fixture(name: &str) -> (Standalone, String) {
     shard.assert_call("debug_spawn_player_entity", &["1"]);
     shard.assert_call("debug_set_level", &["1", "60"]);
     shard.assert_call("debug_set_money", &["1", "1000000"]);
+    // Spawn 1 is the seeded trainer outside interaction range.
+    let npc = spawn_trainer(&shard, offset, 2);
+    (shard, npc)
+}
+
+fn spawn_trainer(shard: &Standalone, offset: u32, spawn_id: u32) -> String {
     shard.assert_call(
         "debug_spawn_at_feet",
-        &["1", &PROFESSION_TRAINER_ENTRY.to_string(), "2"],
+        &[
+            "1",
+            &PROFESSION_TRAINER_ENTRY.to_string(),
+            &offset.to_string(),
+        ],
     );
-    // Spawn 1 is the seeded trainer outside interaction range.
-    let npc =
-        lyracore_package_delta::packed_creature_spawn_guid(PROFESSION_TRAINER_ENTRY, 2).to_string();
-    (shard, npc)
+    lyracore_package_delta::packed_creature_spawn_guid(PROFESSION_TRAINER_ENTRY, spawn_id)
+        .to_string()
 }
 
 fn offer(shard: &Standalone, id: u32, spell: u32, line: u32, cap: u32) {
@@ -1089,7 +1101,9 @@ fn a_collision_wall_blocks_training_before_dismount_or_payment() {
 fn a_trainer_in_interaction_range_teaches_through_a_blocked_sight_grid() {
     const OFFER: u32 = 5_092_103;
     const TAUGHT: u32 = 5_092_104;
-    let (shard, npc) = fixture("trainer-wall");
+    let (shard, npc) = fixture_with_trainer_offset("trainer-wall", 4);
+    // A SQL move beyond the home leash can leave a return spline active across later SQL moves.
+    let far_npc = spawn_trainer(&shard, 20, 3);
     taught_offer(&shard, OFFER, TAUGHT);
     shard.insert_row("game_spell", &[("spell_id", &OFFER), ("name", &"Lesson")]);
     shard.assert_sql(&format!(
@@ -1097,20 +1111,9 @@ fn a_trainer_in_interaction_range_teaches_through_a_blocked_sight_grid() {
         lyracore_shared::spell::taxonomy::T_TARGET_ALLY
     ));
     let mut wire = open_world(&shard);
-    let player = &shard.query_rows("SELECT x, y FROM game_world_entity WHERE guid = 1")[0];
-    let x = player["x"].parse::<f32>().unwrap();
-    let y = &player["y"];
-    let far = x + 20.0;
-    shard.assert_sql(&format!(
-        "UPDATE game_world_entity SET x = {far}, y = {y} WHERE guid = {npc}"
-    ));
-    refused_purchase(&shard, &mut wire, &npc, OFFER, TRAIN_FAIL_UNAVAILABLE);
+    refused_purchase(&shard, &mut wire, &far_npc, OFFER, TRAIN_FAIL_UNAVAILABLE);
     assert!(!knows(&shard, TAUGHT));
 
-    let x = x + 4.0;
-    shard.assert_sql(&format!(
-        "UPDATE game_world_entity SET x = {x}, y = {y} WHERE guid = {npc}"
-    ));
     shard.assert_call("debug_raise_wall", &["1", "2.0"]);
     // Global rays still fall back to the blocked grid on a map without collision models.
     shard.assert_sql("UPDATE game_config SET vmap_enabled = true WHERE id = 0");
