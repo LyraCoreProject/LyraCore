@@ -217,15 +217,13 @@ fn check(ctx: &ReducerContext, source: Option<Party>, target: Option<Party>) -> 
 
 pub(crate) fn execute(
     ctx: &ReducerContext,
+    (map_id, instance_id): (u32, u64),
     source: u64,
     target: u64,
     command: u32,
     data: [u32; 4],
     params: [i32; 4],
 ) -> bool {
-    let Some((map_id, instance_id, _)) = locate(ctx, source).or_else(|| locate(ctx, target)) else {
-        return false;
-    };
     let [event, arg, value, mode] = data;
     let key = key(map_id, instance_id, event);
     let events = ctx.db.game_scripted_map_event();

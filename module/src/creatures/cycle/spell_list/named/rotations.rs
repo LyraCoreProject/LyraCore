@@ -128,6 +128,8 @@ const GIANT_CLAW: &[Action] = &[
 const ABOMINATION: &[Action] =
     &[retry(28467, Victim, (7500, 7500), (7500, 7500)).flags(cast_flag::ONLY_IN_MELEE)];
 
+const GUARDIAN: &[Action] = &[retry(28470, Victim, (15000, 15000), (15000, 15000))];
+
 pub(super) fn actions(entry: u32) -> Option<&'static [Action]> {
     Some(match entry {
         9027 => GOROSH,
@@ -151,6 +153,7 @@ pub(super) fn actions(entry: u32) -> Option<&'static [Action]> {
         15725 => CLAW,
         15728 => GIANT_CLAW,
         16428 => ABOMINATION,
+        16441 => GUARDIAN,
         _ => return None,
     })
 }
