@@ -164,7 +164,7 @@ impl Realm {
     }
 
     // Lists the seller's sword as a gift they wrapped, and waits for the Listing.
-    fn list_gift(&self, buyout: u32) {
+    fn list_gift(&self, buyout: u32) -> String {
         let sword = self.in_world_with_sword(&self.second, SELLER);
         self.shard.insert_row_database(
             &self.second,
@@ -187,6 +187,7 @@ impl Realm {
             self.listing().is_some()
         });
         self.settled();
+        sword
     }
 
     fn sword_in_bags(&self, world: &str, guid: u64) -> usize {
@@ -415,13 +416,21 @@ fn a_listing_the_realm_shard_refuses_returns_its_item_and_deposit() {
         "the Item did not come back by Mail once"
     );
     assert_eq!(realm.count(&realm.realm, "SELECT id FROM game_auction"), 0);
+    assert_eq!(
+        realm.value(
+            &realm.first,
+            "SELECT item_guid FROM game_mail_item_guid",
+            "item_guid"
+        ),
+        Some(sword)
+    );
 }
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_wrapped_gift_sold_to_a_buyer_on_another_shard_arrives_wrapped() {
     let realm = Realm::start("auction-gift");
-    realm.list_gift(500);
+    let sword = realm.list_gift(500);
     assert_eq!(
         realm.count(
             &realm.realm,
@@ -448,6 +457,14 @@ fn a_wrapped_gift_sold_to_a_buyer_on_another_shard_arrives_wrapped() {
             "id",
         )
         .unwrap();
+    assert_eq!(
+        realm.value(
+            &realm.first,
+            &format!("SELECT item_guid FROM game_mail_item_guid WHERE mail_id = {mail}"),
+            "item_guid"
+        ),
+        Some(sword)
+    );
     let flags = realm
         .value(
             &realm.first,
@@ -469,7 +486,7 @@ fn a_wrapped_gift_sold_to_a_buyer_on_another_shard_arrives_wrapped() {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_cancelled_gift_listing_returns_the_gift_wrapped() {
     let realm = Realm::start("auction-gift-cancel");
-    realm.list_gift(0);
+    let sword = realm.list_gift(0);
     let listing = realm.listing().unwrap();
 
     realm.call(
@@ -501,6 +518,7 @@ fn a_cancelled_gift_listing_returns_the_gift_wrapped() {
         .shard
         .query_database_rows(&realm.second, "SELECT * FROM game_item_dynflags");
     assert_eq!(flags.len(), 1, "{flags:?}");
+    assert_eq!(flags[0]["item_guid"], sword);
     assert_eq!(
         (
             flags[0]["wrapped_entry"].as_str(),
@@ -515,6 +533,114 @@ fn a_cancelled_gift_listing_returns_the_gift_wrapped() {
         ),
         0
     );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn auction_item_identity_survives_a_failed_buyout_and_collection_on_another_shard() {
+    let realm = Realm::start("auction-item-identity");
+    let sword = realm.in_world_with_sword(&realm.second, SELLER);
+    for world in [&realm.first, &realm.second] {
+        realm.shard.assert_sql_database(
+            world,
+            &format!(
+                "UPDATE game_item_template SET max_stack = 20, bonding = 0 WHERE entry = {SWORD}"
+            ),
+        );
+    }
+    realm.shard.assert_sql_database(&realm.second, &format!(
+        "UPDATE game_item_instance SET stack_count = 20, durability = 7, enchant_id = 9, random_property_id = 117 WHERE guid = {sword}"
+    ));
+    let state = format!("SELECT guid, created_at, stack_count, durability, enchant_id, random_property_id FROM game_item_instance WHERE guid = {sword}");
+    let before = realm.shard.query_database_rows(&realm.second, &state);
+    assert_eq!(before.len(), 1);
+    let locations = || {
+        let count = |table: &str, key: &str| {
+            let query = format!("SELECT {key} FROM {table} WHERE {key} = {sword}");
+            [&realm.realm, &realm.first, &realm.second]
+                .into_iter()
+                .map(|db| realm.count(db, &query))
+                .sum::<usize>()
+        };
+        (
+            count("game_item_instance", "guid"),
+            count("game_auction", "item_guid"),
+            count("game_mail_item_guid", "item_guid"),
+            count("game_detached_item", "item_guid"),
+        )
+    };
+    assert_eq!(locations(), (1, 0, 0, 0));
+    realm.call(
+        &realm.second,
+        "debug_auction_list_from_bags",
+        &[&SELLER.to_string(), &sword, "100", "500"],
+    );
+    realm.settled();
+    let listing = realm.listing().unwrap();
+    assert_eq!(locations(), (0, 1, 0, 1));
+
+    // The conflict is detected when attaching the winner's Item, after close_listing.
+    realm.shard.insert_row_database(
+        &realm.realm,
+        "game_mail_item_guid",
+        &[("mail_id", &99), ("item_guid", &sword)],
+    );
+    realm.bid(&listing, 500, false);
+    realm.settled();
+    realm.mail_settled();
+    assert_eq!(realm.money(&realm.first, BUYER), START);
+    assert_eq!(realm.listing().as_ref(), Some(&listing));
+    assert_eq!(
+        realm.count(&realm.realm, "SELECT auction_id FROM game_auction_expiry"),
+        1
+    );
+    assert_eq!(realm.mail(&realm.first, BUYER, "item_entry > 0"), 0);
+    assert_eq!(realm.mail(&realm.second, SELLER, "money > 0"), 0);
+    realm.shard.assert_sql_database(
+        &realm.realm,
+        "DELETE FROM game_mail_item_guid WHERE mail_id = 99",
+    );
+    assert_eq!(locations(), (0, 1, 0, 1));
+
+    realm.bid(&listing, 500, false);
+    realm.settled();
+    realm.mail_settled();
+    assert_eq!(locations(), (0, 0, 1, 1));
+    let mail = realm
+        .value(
+            &realm.first,
+            &format!(
+                "SELECT id FROM game_mail WHERE recipient_guid = {BUYER} AND item_entry = {SWORD}"
+            ),
+            "id",
+        )
+        .unwrap();
+    realm.call(
+        &realm.first,
+        "debug_spawn_player_entity",
+        &[&BUYER.to_string()],
+    );
+    realm.call(
+        &realm.first,
+        "realm_mail_take_item",
+        &[&actor(BUYER), &mail],
+    );
+    assert_eq!(locations(), (1, 0, 0, 0));
+    assert_eq!(realm.sword_in_bags(&realm.first, BUYER), 1);
+    assert_eq!(
+        realm.shard.query_database_rows(&realm.first, &state),
+        before
+    );
+    assert!(!realm
+        .shard
+        .call_database(
+            &realm.first,
+            "realm_mail_take_item",
+            &[&actor(BUYER), &mail]
+        )
+        .status
+        .success());
+    assert_eq!(locations(), (1, 0, 0, 0));
 }
 
 #[test]

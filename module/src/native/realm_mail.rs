@@ -7,6 +7,7 @@ use super::directory::{self, game_character_directory, game_character_profile};
 use super::peer_call::{self, Answer, Outcome};
 use crate::{
     items::dynflags::{DynFlags, StoredFlags},
+    items::DetachedItem,
     mail::{self, Mail},
     mail_text::{self, game_item_text},
     peer::{is_peer, realm_shard, require_sender, world_shard, OversizedMessage},
@@ -39,6 +40,12 @@ pub struct SignedParcel {
     pub creator_guid: u64,
 }
 
+#[derive(SpacetimeType)]
+pub struct ItemParcel {
+    pub signed: SignedParcel,
+    pub original: DetachedItem,
+}
+
 /// Peer Call kind 12. `Mail` is a table row, so a column added to `game_mail` needs a new kind.
 #[derive(SpacetimeType)]
 pub enum Message {
@@ -50,6 +57,7 @@ pub enum Message {
     IdentifiedParcel(IdentifiedParcel),
     SignedParcel(SignedParcel),
     Control(Control),
+    ItemParcel(ItemParcel),
 }
 
 impl Message {
@@ -58,6 +66,7 @@ impl Message {
         item_guid: u64,
         dynflags: Option<DynFlags>,
         creator_guid: u64,
+        original: Option<DetachedItem>,
     ) -> Self {
         let creator_guid = if parcel.text.is_none() {
             dynflags.map_or(creator_guid, |f| f.crafter_guid)
@@ -71,7 +80,12 @@ impl Message {
                 item_guid,
                 dynflags,
             };
-            return if creator_guid == 0 {
+            return if let Some(original) = original {
+                Self::ItemParcel(ItemParcel {
+                    signed: SignedParcel { item, creator_guid },
+                    original,
+                })
+            } else if creator_guid == 0 {
                 Self::IdentifiedParcel(item)
             } else {
                 Self::SignedParcel(SignedParcel { item, creator_guid })
@@ -90,6 +104,7 @@ impl Message {
             Self::FlaggedParcel(flagged) => &flagged.parcel,
             Self::IdentifiedParcel(item) => &item.parcel,
             Self::SignedParcel(signed) => &signed.item.parcel,
+            Self::ItemParcel(row) => &row.signed.item.parcel,
         }
     }
 
@@ -100,22 +115,32 @@ impl Message {
             Self::FlaggedParcel(flagged) => &mut flagged.parcel,
             Self::IdentifiedParcel(item) => &mut item.parcel,
             Self::SignedParcel(signed) => &mut signed.item.parcel,
+            Self::ItemParcel(row) => &mut row.signed.item.parcel,
         }
     }
 
-    fn into_parts(self) -> (MailParcel, u64, Option<DynFlags>, u64) {
+    fn into_parts(self) -> (MailParcel, u64, Option<DynFlags>, u64, Option<DetachedItem>) {
         match self {
-            Self::Parcel(parcel) => (parcel, 0, None, 0),
+            Self::Parcel(parcel) => (parcel, 0, None, 0, None),
             Self::Control(_) => unreachable!("control messages never enter parcel routing"),
-            Self::FlaggedParcel(flagged) => {
-                (flagged.parcel, 0, Some(flagged.dynflags.with_crafter(0)), 0)
-            }
+            Self::FlaggedParcel(flagged) => (
+                flagged.parcel,
+                0,
+                Some(flagged.dynflags.with_crafter(0)),
+                0,
+                None,
+            ),
             Self::IdentifiedParcel(item) => (
                 item.parcel,
                 item.item_guid,
                 item.dynflags.map(|f| f.with_crafter(0)),
                 0,
+                None,
             ),
+            Self::ItemParcel(row) => {
+                let (parcel, guid, flags, creator, _) = Self::SignedParcel(row.signed).into_parts();
+                (parcel, guid, flags, creator, Some(row.original))
+            }
             Self::SignedParcel(SignedParcel { item, creator_guid }) => {
                 let crafter = if item.parcel.text.is_none() {
                     creator_guid
@@ -127,6 +152,7 @@ impl Message {
                     item.item_guid,
                     item.dynflags.map(|f| f.with_crafter(crafter)),
                     creator_guid,
+                    None,
                 )
             }
         }
@@ -496,6 +522,7 @@ fn encode(message: &Message) -> Vec<u8> {
         Message::FlaggedParcel(flagged) => bsatn::to_vec(flagged),
         Message::IdentifiedParcel(item) => bsatn::to_vec(item),
         Message::SignedParcel(signed) => bsatn::to_vec(signed),
+        Message::ItemParcel(row) => bsatn::to_vec(row),
     }
     .expect("Mail parcel encodes")
 }
@@ -520,8 +547,15 @@ fn decode(bytes: &[u8]) -> Result<Message, String> {
     if rest.is_empty() {
         return Ok(Message::IdentifiedParcel(item));
     }
-    let creator_guid = peer_call::decode(rest)?;
-    Ok(Message::SignedParcel(SignedParcel { item, creator_guid }))
+    let creator_guid = bsatn::from_reader(&mut rest).map_err(|error| error.to_string())?;
+    let signed = SignedParcel { item, creator_guid };
+    if rest.is_empty() {
+        return Ok(Message::SignedParcel(signed));
+    }
+    Ok(Message::ItemParcel(ItemParcel {
+        signed,
+        original: peer_call::decode(rest)?,
+    }))
 }
 
 // A parcel goes only to a Peer Shard. A call to a Shard that is not one could wait in the outbox,
@@ -582,11 +616,13 @@ pub(crate) fn route(ctx: &ReducerContext, row: &Mail) -> bool {
         mail: row.clone(),
         text,
     };
+    let item_guid = mail::attached_guid(ctx, row.id);
     let message = Message::new(
         parcel,
-        mail::attached_guid(ctx, row.id),
+        item_guid,
         mail::attached_dynflags(ctx, row.id),
         creator_guid,
+        DetachedItem::get(ctx, item_guid),
     );
     let sent = match realm_shard(ctx) {
         Some(realm) => forward(ctx, realm, message),
@@ -640,7 +676,7 @@ fn receive(ctx: &ReducerContext, message: Message) -> Result<(), String> {
         dispatch(ctx, message)?;
         return Ok(());
     }
-    let (mut parcel, item_guid, dynflags, creator_guid) = message.into_parts();
+    let (mut parcel, item_guid, dynflags, creator_guid, original) = message.into_parts();
     let guid = parcel.mail.recipient_guid;
     if crate::helpers::character_by_guid(ctx, guid).is_none()
         || crate::transfer::is_in_transit(ctx, guid)
@@ -653,8 +689,7 @@ fn receive(ctx: &ReducerContext, message: Message) -> Result<(), String> {
         None => return Err("Mail attachment is missing its Item Text".into()),
     };
     let received = mail::receive_letter(ctx, parcel.mail, dynflags);
-    mail::attach_guid(ctx, received.id, item_guid)?;
-    Ok(())
+    mail::attach_item(ctx, &received, item_guid, original)
 }
 
 pub(super) fn apply(ctx: &ReducerContext, message: Message) -> Result<(), String> {
@@ -953,16 +988,8 @@ mod tests {
         assert_eq!(staff_targets(worlds, None).collect::<Vec<_>>(), worlds);
     }
 
-    #[test]
-    fn a_waiting_parcel_keeps_its_items_dynflags() {
-        let dynflags = DynFlags {
-            crafter_guid: 0,
-            unlocked: false,
-            wrapped_entry: 25,
-            wrapped_unlocked: true,
-            gift_creator_guid: 9,
-        };
-        let parcel = || MailParcel {
+    fn parcel() -> MailParcel {
+        MailParcel {
             mail: Mail {
                 id: 3,
                 recipient_guid: 7,
@@ -987,8 +1014,64 @@ mod tests {
                 item_text_id: 0,
             },
             text: None,
-        };
+        }
+    }
 
+    #[test]
+    fn auction_item_keeps_its_temporary_enchantment_through_mail_forwarding_and_retry() {
+        let original = DetachedItem {
+            item_guid: 42,
+            item: crate::items::StoredItem {
+                guid: 42,
+                entry: 5043,
+                owner_identity: crate::tables::RETIRED_OWNER_IDENTITY,
+                owner_guid: 7,
+                slot: 23,
+                stack_count: 1,
+                durability: 7,
+                created_at: spacetimedb::Timestamp::from_micros_since_unix_epoch(123),
+                enchant_id: 9,
+                soulbound: false,
+                random_property_id: 117,
+                item_text_id: 0,
+            },
+            temporary_enchantment: Some(crate::items::temporary_enchantment::PausedEnchantment {
+                enchant_id: 323,
+                remaining_micros: 6_000_000,
+                charges: 12,
+            }),
+        };
+        let mut letter = parcel();
+        letter.mail.item_durability = 7;
+        letter.mail.item_enchant_id = 9;
+        letter.mail.random_property_id = 117;
+        let message = Message::new(letter, 42, None, 0, Some(original));
+        let routed = peer_call::decode::<Message>(&bsatn::to_vec(&message).unwrap()).unwrap();
+        let (letter, guid, _, _, original) = decode(&encode(&routed)).unwrap().into_parts();
+        let original = original.unwrap();
+        assert_eq!(guid, 42);
+        assert_eq!(original.item.guid, guid);
+        assert_eq!(original.item.created_at.to_micros_since_unix_epoch(), 123);
+        assert_eq!(
+            crate::items::ItemSnapshot::from(&crate::ItemInstance::from(original.item)),
+            letter.mail.snapshot()
+        );
+        let paused = original.temporary_enchantment.unwrap();
+        assert_eq!(
+            (paused.enchant_id, paused.remaining_micros, paused.charges),
+            (323, 6_000_000, 12)
+        );
+    }
+
+    #[test]
+    fn a_waiting_parcel_keeps_its_items_dynflags() {
+        let dynflags = DynFlags {
+            crafter_guid: 0,
+            unlocked: false,
+            wrapped_entry: 25,
+            wrapped_unlocked: true,
+            gift_creator_guid: 9,
+        };
         let crafted = DynFlags {
             crafter_guid: 84,
             ..dynflags
@@ -996,11 +1079,11 @@ mod tests {
         let mut product = parcel();
         product.text = None;
         product.mail.item_text_id = 0;
-        let sent = Message::new(product, 22, Some(crafted), 0);
+        let sent = Message::new(product, 22, Some(crafted), 0, None);
         let restored = decode(&encode(&sent)).unwrap().into_parts();
         assert_eq!((restored.1, restored.2), (22, Some(crafted)));
 
-        let waited = decode(&encode(&Message::new(parcel(), 0, Some(dynflags), 0))).unwrap();
+        let waited = decode(&encode(&Message::new(parcel(), 0, Some(dynflags), 0, None))).unwrap();
         assert_eq!(waited.into_parts().2, Some(dynflags));
 
         for flags in [None, Some(dynflags)] {
@@ -1008,12 +1091,12 @@ mod tests {
                 let mut letter = parcel();
                 letter.text = Some("Original".into());
                 letter.mail.item_text_id = 8;
-                let message = Message::new(letter, guid, flags, creator);
+                let message = Message::new(letter, guid, flags, creator, None);
                 let wire = bsatn::to_vec(&message).unwrap();
                 assert_eq!(wire[0], if creator == 0 { 2 } else { 3 });
                 let routed: Message = peer_call::decode(&wire).unwrap();
                 let waited = decode(&encode(&routed)).unwrap();
-                let (letter, id, restored, author) = waited.into_parts();
+                let (letter, id, restored, author, _) = waited.into_parts();
                 assert_eq!((id, restored, author), (guid, flags, creator));
                 assert_eq!(letter.text.as_deref(), Some("Original"));
             }
@@ -1021,7 +1104,7 @@ mod tests {
 
         // A parcel without dynflags has the bytes a retry row held before they existed.
         let plain = bsatn::to_vec(&parcel()).unwrap();
-        assert_eq!(encode(&Message::new(parcel(), 0, None, 0)), plain);
+        assert_eq!(encode(&Message::new(parcel(), 0, None, 0, None)), plain);
         assert_eq!(decode(&plain).unwrap().into_parts().2, None);
     }
 

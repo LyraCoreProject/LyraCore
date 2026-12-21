@@ -1367,6 +1367,14 @@ Update all Shards of a split Realm together. Older Shards cannot decode the new
 `game_mail_item_guid` rows. Existing parcels and retry rows remain readable. Attachments
 sent before the update have no recorded GUID and keep their previous collection behavior.
 
+### Items in Listings and Mail
+
+Update all Shards of a split Realm together. Older Shards cannot read the `ListItem` and
+`ItemParcel` variants of Peer Calls 10 and 12 or import a Transfer with `game_detached_item`.
+The new private table starts empty. Existing Listings retain their GUID and stored fields.
+Existing Mail and queued requests remain readable. The update cannot recover a temporary
+enchantment or a GUID already discarded before publication.
+
 ### Mail and Listing dynflags migration
 
 `game_mail_dynflags` and `game_auction_dynflags` are new tables, so World Sessions stay connected.

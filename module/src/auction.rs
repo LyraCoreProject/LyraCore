@@ -9,6 +9,7 @@ use lyracore_shared::mail::{MailSender, CHECK_MASK_COPIED};
 
 use crate::import_meta::game_import_meta;
 use crate::items::dynflags::{self, DynFlags};
+use crate::items::DetachedItem;
 use crate::mail::game_mail;
 use crate::{game_faction_template, game_item_instance, game_item_template};
 
@@ -433,6 +434,7 @@ struct BidAuction {
     id: u32,
     house: u32,
     owner_guid: u64,
+    item_guid: u64,
     item: crate::items::ItemSnapshot,
     highest_bidder_guid: u64,
     highest_bid: u32,
@@ -496,6 +498,7 @@ struct AuctionMail {
     action: AuctionMailAction,
     item_entry: u32,
     money: u32,
+    attached_guid: u64,
     attached_item: crate::items::ItemSnapshot,
     counterparty_guid: u64,
     bid: u32,
@@ -516,6 +519,7 @@ fn displaced_bid_refund_mail(
         action: AuctionMailAction::Outbid,
         item_entry: item.entry,
         money: bid,
+        attached_guid: 0,
         attached_item: crate::items::ItemSnapshot::default(),
         counterparty_guid: 0,
         bid: 0,
@@ -529,6 +533,7 @@ fn displaced_bid_refund_mail(
 fn sale_settlement_mail(
     house: u32,
     owner_guid: u64,
+    item_guid: u64,
     item: crate::items::ItemSnapshot,
     winner_guid: u64,
     winning_price: u32,
@@ -545,6 +550,7 @@ fn sale_settlement_mail(
             action: AuctionMailAction::Won,
             item_entry: item.entry,
             money: 0,
+            attached_guid: item_guid,
             attached_item: item,
             counterparty_guid: owner_guid,
             bid: winning_price,
@@ -558,6 +564,7 @@ fn sale_settlement_mail(
             action: AuctionMailAction::Successful,
             item_entry: item.entry,
             money: proceeds,
+            attached_guid: 0,
             attached_item: crate::items::ItemSnapshot::default(),
             counterparty_guid: winner_guid,
             bid: winning_price,
@@ -579,6 +586,7 @@ fn buyout_settlement_mail(
     sale_settlement_mail(
         auction.house,
         auction.owner_guid,
+        auction.item_guid,
         auction.item,
         winner_guid,
         price,
@@ -599,6 +607,11 @@ fn cancellation_mail(
         action,
         item_entry: auction.item.entry,
         money,
+        attached_guid: if action == AuctionMailAction::Cancelled {
+            auction.item_guid
+        } else {
+            0
+        },
         attached_item,
         counterparty_guid: 0,
         bid: 0,
@@ -648,12 +661,24 @@ fn auction_mail_body(mail: &AuctionMail) -> String {
     }
 }
 
-fn insert_auction_mail(ctx: &ReducerContext, mail: AuctionMail) {
+fn insert_auction_mail(ctx: &ReducerContext, mail: AuctionMail) -> Result<(), String> {
+    let original = DetachedItem::take(ctx, mail.attached_guid);
+    deliver_auction_mail(ctx, original, mail)
+}
+
+fn deliver_auction_mail(
+    ctx: &ReducerContext,
+    original: Option<DetachedItem>,
+    mail: AuctionMail,
+) -> Result<(), String> {
     if !recipient_exists(ctx, mail.recipient_guid) {
-        return;
+        crate::mail_text::drop_letter_text(ctx, mail.attached_item.item_text_id);
+        return Ok(());
     }
-    crate::mail::insert_letter(
+    crate::mail::insert_letter_with_guid(
         ctx,
+        mail.attached_guid,
+        original,
         crate::mail::Letter {
             recipient_guid: mail.recipient_guid,
             sender: MailSender::AuctionHouse(mail.house),
@@ -666,7 +691,8 @@ fn insert_auction_mail(ctx: &ReducerContext, mail: AuctionMail) {
             check_flags: CHECK_MASK_COPIED,
             deliver_micros: 0,
         },
-    );
+    )?;
+    Ok(())
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1033,7 +1059,11 @@ enum ExpiryCompletion {
 
 trait ExpirySink {
     fn auction(&self, auction_id: u32) -> Result<Option<ActiveAuction>, String>;
-    fn complete_expiry(&mut self, auction: ActiveAuction, completion: ExpiryCompletion);
+    fn complete_expiry(
+        &mut self,
+        auction: ActiveAuction,
+        completion: ExpiryCompletion,
+    ) -> Result<(), String>;
 }
 
 fn expiry_completion(auction: &ActiveAuction) -> Result<ExpiryCompletion, String> {
@@ -1044,6 +1074,7 @@ fn expiry_completion(auction: &ActiveAuction) -> Result<ExpiryCompletion, String
             action: AuctionMailAction::Expired,
             item_entry: auction.listing.snapshot.entry,
             money: 0,
+            attached_guid: auction.listing.request.item_guid,
             attached_item: auction.listing.snapshot,
             counterparty_guid: 0,
             bid: 0,
@@ -1055,6 +1086,7 @@ fn expiry_completion(auction: &ActiveAuction) -> Result<ExpiryCompletion, String
             sale_settlement_mail(
                 auction.listing.request.house.id,
                 auction.listing.request.seller_guid,
+                auction.listing.request.item_guid,
                 auction.listing.snapshot,
                 winner_guid,
                 winning_price,
@@ -1077,8 +1109,7 @@ fn expire_active<S: ExpirySink>(sink: &mut S, auction_id: u32) -> Result<(), Str
         return Ok(());
     };
     let completion = expiry_completion(&auction)?;
-    sink.complete_expiry(auction, completion);
-    Ok(())
+    sink.complete_expiry(auction, completion)
 }
 
 fn listing_from_receipt(row: AuctionOperationReceipt) -> ListingReceipt {
@@ -1155,6 +1186,7 @@ impl ListingSource for CtxSource<'_> {
     fn item(&self, item_guid: u64) -> Option<ListingItem> {
         let item = self.ctx.db.game_item_instance().guid().find(item_guid)?;
         let template = self.ctx.db.game_item_template().entry().find(item.entry)?;
+        let dynflags = dynflags::carried(self.ctx, item.guid);
         Some(ListingItem {
             guid: item.guid,
             owner_guid: item.owner_guid,
@@ -1163,12 +1195,12 @@ impl ListingSource for CtxSource<'_> {
                 .is_ok()
                 && !crate::items::properties::bound_by_enchantment(self.ctx, &item),
             conjured: crate::items::is_conjured(template.item_flags),
-            timed: template.duration_secs != 0,
+            timed: DetachedItem::has_duration(self.ctx, Some(&template), dynflags),
             offered: crate::trade::item_is_offered(self.ctx, item.owner_guid, item.guid),
             has_generated_loot: crate::loot::has_generated_loot(self.ctx, item.guid),
             has_spent_charges: crate::items::has_spent_charges(self.ctx, item.guid),
             snapshot: crate::items::ItemSnapshot {
-                dynflags: dynflags::carried(self.ctx, item.guid),
+                dynflags,
                 ..crate::items::ItemSnapshot::from(&item)
             },
             sell_price: template.sell_price,
@@ -1222,7 +1254,7 @@ fn insert_active_auction(ctx: &ReducerContext, listing: &PreparedListing) -> u32
     auction.id
 }
 
-fn consume_listing_value(ctx: &ReducerContext, listing: &PreparedListing) {
+fn consume_listing_value(ctx: &ReducerContext, listing: &PreparedListing) -> DetachedItem {
     let mut seller = crate::helpers::acting_entity_by_guid(ctx, listing.request.seller_guid)
         .expect("validated listing seller remains present in the reducer transaction");
     seller.money -= listing.deposit;
@@ -1234,12 +1266,19 @@ fn consume_listing_value(ctx: &ReducerContext, listing: &PreparedListing) {
         .find(listing.request.item_guid)
         .expect("validated listing item remains present in the reducer transaction");
     crate::native::inventory::item_detached(ctx, &item);
-    crate::ItemInstance::delete(ctx, item.guid);
+    DetachedItem::detach(ctx, item)
 }
 
 impl LocalListingSink for CtxSource<'_> {
     fn commit_local(&mut self, listing: PreparedListing) -> u32 {
-        consume_listing_value(self.ctx, &listing);
+        consume_listing_value(self.ctx, &listing)
+            .hold(
+                self.ctx,
+                listing.request.item_guid,
+                listing.request.seller_guid,
+                listing.snapshot.item_text_id,
+            )
+            .expect("validated Listing keeps the Item GUID");
         let auction_id = insert_active_auction(self.ctx, &listing);
         let session = crate::native::auction::search_session(self.ctx, listing.request.seller_guid);
         lock_listing(self.ctx, auction_id, session.address);
@@ -1267,6 +1306,7 @@ impl CtxBidMarket<'_> {
                 id: auction.id,
                 house: auction.house,
                 owner_guid: auction.owner_guid,
+                item_guid: auction.item_guid,
                 item: crate::items::ItemSnapshot {
                     entry: auction.item_entry,
                     stack_count: auction.item_stack_count,
@@ -1338,7 +1378,8 @@ impl CtxBidMarket<'_> {
                     refund_mail
                         .into_iter()
                         .chain(sale_mail)
-                        .for_each(|mail| insert_auction_mail(self.ctx, mail));
+                        .try_for_each(|mail| insert_auction_mail(self.ctx, mail))
+                        .map_err(|_| AuctionRefusal::Database)?;
                     settlement_notices(
                         expected.house,
                         request.auction_id,
@@ -1358,7 +1399,8 @@ impl CtxBidMarket<'_> {
                     self.ctx.db.game_auction().id().update(row);
                     refund_mail
                         .into_iter()
-                        .for_each(|mail| insert_auction_mail(self.ctx, mail));
+                        .try_for_each(|mail| insert_auction_mail(self.ctx, mail))
+                        .map_err(|_| AuctionRefusal::Database)?;
                     insert_auction_notice(
                         self.ctx,
                         new_bid_notice(
@@ -1410,7 +1452,8 @@ impl CtxBidMarket<'_> {
         close_listing(self.ctx, row.id, row.listing_operation_id);
         cancellation_mail(expected, displaced_bidder_guid, displaced_bid)
             .into_iter()
-            .for_each(|mail| insert_auction_mail(self.ctx, mail));
+            .try_for_each(|mail| insert_auction_mail(self.ctx, mail))
+            .map_err(|_| AuctionRefusal::Database)?;
         removed_notice(
             expected.house,
             expected.id,
@@ -1473,6 +1516,7 @@ fn missing_house_mail(listing: &PreparedListing) -> AuctionMail {
         action: AuctionMailAction::Cancelled,
         item_entry: listing.snapshot.entry,
         money: 0,
+        attached_guid: listing.request.item_guid,
         attached_item: listing.snapshot,
         counterparty_guid: 0,
         bid: 0,
@@ -1505,7 +1549,8 @@ impl ExpirySink for CtxExpiry<'_> {
         listing.snapshot.dynflags = listed_dynflags(self.ctx, auction.listing_operation_id);
         if !known_house(self.ctx, auction.house) || !known_house(self.ctx, listing.request.house.id)
         {
-            insert_auction_mail(self.ctx, missing_house_mail(&listing));
+            insert_auction_mail(self.ctx, missing_house_mail(&listing))
+                .expect("recovery returns the listed Item only once");
             close_listing(self.ctx, auction.id, auction.listing_operation_id);
             return Ok(None);
         }
@@ -1517,13 +1562,17 @@ impl ExpirySink for CtxExpiry<'_> {
         }))
     }
 
-    fn complete_expiry(&mut self, auction: ActiveAuction, completion: ExpiryCompletion) {
+    fn complete_expiry(
+        &mut self,
+        auction: ActiveAuction,
+        completion: ExpiryCompletion,
+    ) -> Result<(), String> {
         let house = auction.listing.request.house.id;
         let item = auction.listing.snapshot;
         let owner_guid = auction.listing.request.seller_guid;
         match completion {
             ExpiryCompletion::Unsold(mail) => {
-                insert_auction_mail(self.ctx, mail);
+                insert_auction_mail(self.ctx, mail)?;
                 insert_auction_notice(
                     self.ctx,
                     expired_notice(house, auction.id, item, owner_guid),
@@ -1544,7 +1593,7 @@ impl ExpirySink for CtxExpiry<'_> {
                     });
                 }
                 mail.into_iter()
-                    .for_each(|mail| insert_auction_mail(self.ctx, mail));
+                    .try_for_each(|mail| insert_auction_mail(self.ctx, mail))?;
                 settlement_notices(
                     house,
                     auction.id,
@@ -1559,6 +1608,7 @@ impl ExpirySink for CtxExpiry<'_> {
             }
         }
         close_listing(self.ctx, auction.id, auction.listing.request.operation_id);
+        Ok(())
     }
 }
 
