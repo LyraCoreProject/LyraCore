@@ -73,8 +73,14 @@ lyracore import --client-data /path/to/WoW-1.12.1/Data
 ```
 
 Type `yes` after the licensing notice. The default `full-world` import uses the current
-vmangos `db_latest` snapshot and your client's `Data/` folder. Terrain, navigation and
-collision can take a long time. For a quicker look, add `--world-profile alliance-single`.
+vmangos `db_latest` snapshot and your client's `Data/` folder. For a quicker look, add
+`--world-profile alliance-single`.
+
+Allow about an hour for the full world and at least 8 GiB of disk space for the project.
+The Realm needs about 4 GiB of memory during import. Leave extra memory for the importer
+and other programs. Collision geometry took about 50 minutes in
+[one measured run](./importing-the-world.md#time-memory-and-disk). Long stages print
+their name and elapsed time every 30 seconds.
 
 Read `World Source findings` at the end for the snapshot commit and any content skipped
 because of new upstream values. Run `lyracore import check` to confirm readiness.
