@@ -1,5 +1,5 @@
 use std::cell::RefCell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{bail, ensure, Context, Result};
 use rusqlite::Connection;
@@ -11,7 +11,37 @@ const PROFILE: &str = include_str!("../manifests/vmangos-4641790.json");
 pub(crate) struct SourceProfile {
     definition: Value,
     tables: TableContracts,
-    counts: RefCell<BTreeMap<String, Value>>,
+    strict: bool,
+    checked: RefCell<BTreeMap<String, CheckedTable>>,
+}
+
+#[derive(Default)]
+struct CheckedTable {
+    observed: i64,
+    findings: BTreeMap<String, BTreeMap<i64, Finding>>,
+}
+
+#[derive(Default)]
+struct Finding {
+    occurrences: usize,
+    ids: BTreeSet<u32>,
+}
+
+fn source_key(table: &str) -> Option<&'static str> {
+    match table {
+        _ if table.ends_with("_scripts") => Some("id"),
+        "creature" | "gameobject" => Some("guid"),
+        "conditions" => Some("condition_entry"),
+        "creature_ai_events" => Some("id"),
+        "creature_template"
+        | "gameobject_template"
+        | "quest_template"
+        | "item_template"
+        | "spell_template"
+        | "pool_template"
+        | "creature_spells" => Some("entry"),
+        _ => None,
+    }
 }
 
 enum TableContracts {
@@ -22,7 +52,7 @@ enum TableContracts {
 }
 
 impl SourceProfile {
-    pub(crate) fn load() -> Result<Self> {
+    pub(crate) fn load(strict: bool) -> Result<Self> {
         let definition: Value = serde_json::from_str(PROFILE)?;
         ensure!(
             definition["name"] == NAME && definition["format_version"] == 1,
@@ -31,7 +61,8 @@ impl SourceProfile {
         Ok(Self {
             definition,
             tables: TableContracts::Pinned,
-            counts: RefCell::default(),
+            strict,
+            checked: RefCell::default(),
         })
     }
 
@@ -40,12 +71,13 @@ impl SourceProfile {
         Self {
             definition: json!({"name": "fixture"}),
             tables: TableContracts::FixtureSchema,
-            counts: RefCell::default(),
+            strict: true,
+            checked: RefCell::default(),
         }
     }
 
     pub(crate) fn check_table(&self, connection: &Connection, table: &str) -> Result<()> {
-        if self.counts.borrow().contains_key(table) {
+        if self.checked.borrow().contains_key(table) {
             return Ok(());
         }
         let contract = &match self.tables {
@@ -74,21 +106,52 @@ impl SourceProfile {
                 );
             }
         }
+        let mut checked = CheckedTable::default();
+        self.check_contract_values(connection, table, contract, &mut checked)?;
+        checked.observed = connection.query_row(
+            &format!("SELECT count(*) AS total FROM {}", quote(table)),
+            [],
+            |row| row.get::<_, i64>("total"),
+        )?;
+        self.checked.borrow_mut().insert(table.to_owned(), checked);
+        Ok(())
+    }
+
+    fn check_contract_values(
+        &self,
+        connection: &Connection,
+        table: &str,
+        contract: &Value,
+        checked: &mut CheckedTable,
+    ) -> Result<()> {
+        let mut tolerant = (!self.strict).then_some(checked);
         if let Some(values) = contract["values"].as_object() {
             for (column, approved) in values {
-                check_values(connection, table, column, &[], |value| {
-                    approved
-                        .as_array()
-                        .is_some_and(|allowed| allowed.contains(&json!(value)))
-                })?;
+                check_values(
+                    tolerant.as_deref_mut(),
+                    connection,
+                    table,
+                    column,
+                    &[],
+                    |value| {
+                        approved
+                            .as_array()
+                            .is_some_and(|allowed| allowed.contains(&json!(value)))
+                    },
+                )?;
             }
         }
         if let Some(bits) = contract["bits"].as_object() {
             for (column, allowed) in bits {
                 let allowed = allowed.as_u64().context("invalid profile flag bits")?;
-                check_values(connection, table, column, &[], |value| {
-                    u64::try_from(value).is_ok_and(|value| value & !allowed == 0)
-                })?;
+                check_values(
+                    tolerant.as_deref_mut(),
+                    connection,
+                    table,
+                    column,
+                    &[],
+                    |value| u64::try_from(value).is_ok_and(|value| value & !allowed == 0),
+                )?;
             }
         }
         for (group, key, selector) in [
@@ -110,9 +173,14 @@ impl SourceProfile {
                     let allowed = rule["allowed"]
                         .as_u64()
                         .context("invalid profile flag bits")?;
-                    check_values(connection, table, column, &filters, |value| {
-                        u64::try_from(value).is_ok_and(|value| value & !allowed == 0)
-                    })?;
+                    check_values(
+                        tolerant.as_deref_mut(),
+                        connection,
+                        table,
+                        column,
+                        &filters,
+                        |value| u64::try_from(value).is_ok_and(|value| value & !allowed == 0),
+                    )?;
                 }
             }
         }
@@ -128,6 +196,7 @@ impl SourceProfile {
                     .as_array()
                     .context("invalid profile command values")?;
                 check_values(
+                    tolerant.as_deref_mut(),
                     connection,
                     table,
                     column,
@@ -136,20 +205,113 @@ impl SourceProfile {
                 )?;
             }
         }
-        let count = connection.query_row(
-            &format!("SELECT count(*) AS total FROM {}", quote(table)),
-            [],
-            |row| row.get::<_, i64>("total"),
-        )?;
-        self.counts.borrow_mut().insert(
-            table.to_owned(),
-            json!({"locked":contract["locked_rows"],"observed":count}),
-        );
+        Ok(())
+    }
+
+    pub(crate) fn skipped_ids(&self, table: &str) -> BTreeSet<u32> {
+        self.checked
+            .borrow()
+            .get(table)
+            .into_iter()
+            .flat_map(|checked| checked.findings.values())
+            .flat_map(|values| values.values())
+            .flat_map(|finding| finding.ids.iter().copied())
+            .collect()
+    }
+
+    pub(crate) fn extend_projection(&self, table: &str, columns: &mut BTreeSet<String>) {
+        let checked = self.checked.borrow();
+        let findings = &checked[table].findings;
+        if !findings.is_empty() {
+            columns.extend(source_key(table).map(String::from));
+            if !table.ends_with("_scripts") {
+                columns.extend(findings.keys().cloned());
+            }
+        }
+    }
+
+    pub(crate) fn filter(
+        &self,
+        table: &str,
+        rows: &mut Vec<crate::world_source::Row>,
+    ) -> Result<()> {
+        if self.checked.borrow()[table].findings.is_empty() {
+            return Ok(());
+        }
+        let mut keep = Vec::with_capacity(rows.len());
+        if table.ends_with("_scripts") {
+            let ids = self.skipped_ids(table);
+            for row in rows.drain(..) {
+                if !ids.contains(&row.number::<u32>("id")?) {
+                    keep.push(row);
+                }
+            }
+        } else {
+            let mut checked = self.checked.borrow_mut();
+            let findings = &mut checked.get_mut(table).unwrap().findings;
+            for row in rows.drain(..) {
+                let mut skip = false;
+                for (column, values) in findings.iter_mut() {
+                    if let Some(finding) = values.get_mut(&row.number::<i64>(column)?) {
+                        if let Some(key) = source_key(table) {
+                            finding.ids.insert(row.number(key)?);
+                        }
+                        skip = true;
+                    }
+                }
+                if !skip {
+                    keep.push(row);
+                }
+            }
+        }
+        *rows = keep;
         Ok(())
     }
 
     pub(crate) fn report(&self) -> Value {
-        json!({"name": NAME, "accepted_commit": self.definition["commit"], "counts": *self.counts.borrow(), "counts_gate": false})
+        let mut counts = BTreeMap::new();
+        let mut findings = Vec::new();
+        for (table, checked) in self.checked.borrow().iter() {
+            let locked = &self.definition["tables"][table]["locked_rows"];
+            counts.insert(
+                table.clone(),
+                json!({"locked": locked, "observed": checked.observed}),
+            );
+            for (column, values) in &checked.findings {
+                for (value, finding) in values {
+                    findings.push(json!({
+                        "classification": "unapproved", "code": "source-profile.unapproved",
+                        "table": table, "column": column, "value": value,
+                        "occurrences": finding.occurrences, "source_ids": finding.ids,
+                    }));
+                }
+            }
+        }
+        json!({
+            "name": NAME, "accepted_commit": self.definition["commit"],
+            "counts": counts, "counts_gate": false, "findings": findings,
+        })
+    }
+
+    pub(crate) fn summary(&self, commit: &str) -> String {
+        let checked = self.checked.borrow();
+        let count = checked
+            .values()
+            .flat_map(|t| t.findings.values())
+            .map(BTreeMap::len)
+            .sum::<usize>();
+        let tables = checked
+            .iter()
+            .filter(|(_, t)| !t.findings.is_empty())
+            .map(|(name, _)| name.as_str())
+            .collect::<Vec<_>>();
+        let commit = if commit.is_empty() { "unknown" } else { commit };
+        let affected = if tables.is_empty() {
+            "none".into()
+        } else {
+            tables.join(", ")
+        };
+        format!("World Source findings for {commit}: unapproved values={count}, affected tables={affected}")
     }
 }
 
@@ -170,6 +332,7 @@ fn fixture_contract(connection: &Connection, table: &str) -> Result<Value> {
 }
 
 fn check_values(
+    mut tolerant: Option<&mut CheckedTable>,
     connection: &Connection,
     table: &str,
     column: &str,
@@ -188,18 +351,38 @@ fn check_values(
                 .join(" AND ")
         )
     };
+    let script_id = if tolerant.is_some() && table.ends_with("_scripts") {
+        "id"
+    } else {
+        "NULL"
+    };
     let mut statement = connection.prepare(&format!(
-        "SELECT DISTINCT {} AS value FROM {}{filter} ORDER BY value",
+        "SELECT {}, {script_id}, count(*) FROM {}{filter} GROUP BY 1, 2 ORDER BY 1",
         quote(column),
         quote(table)
     ))?;
-    let values = statement
-        .query_map([], |row| row.get::<_, i64>("value"))?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
-    let unapproved = values
-        .into_iter()
-        .filter(|value| !accepted(*value))
-        .collect::<Vec<_>>();
+    let mut rows = statement.query([])?;
+    let mut unapproved = BTreeSet::new();
+    while let Some(row) = rows.next()? {
+        let value = row.get::<_, i64>(0)?;
+        if accepted(value) {
+            continue;
+        }
+        if let Some(checked) = tolerant.as_deref_mut() {
+            let finding = checked
+                .findings
+                .entry(column.to_owned())
+                .or_default()
+                .entry(value)
+                .or_default();
+            finding.occurrences += row.get::<_, usize>(2)?;
+            if table.ends_with("_scripts") {
+                finding.ids.insert(row.get(1)?);
+            }
+        } else {
+            unapproved.insert(value);
+        }
+    }
     if !unapproved.is_empty() {
         bail!(
             "{}",
@@ -247,7 +430,7 @@ mod tests {
                  CREATE TABLE spell_pet_auras (spell INTEGER, pet INTEGER, aura INTEGER);",
             )
             .unwrap();
-        let profile = SourceProfile::load().unwrap();
+        let profile = SourceProfile::load(true).unwrap();
         for (table, locked) in [("player_dodge_per_agility", 440), ("spell_pet_auras", 23)] {
             profile.check_table(&database, table).unwrap();
             assert_eq!(profile.report()["counts"][table]["locked"], locked);
@@ -261,7 +444,8 @@ mod tests {
                 "other": {"columns":{"text":["name"]},"locked_rows":0}
             }}),
             tables: TableContracts::Pinned,
-            counts: RefCell::default(),
+            strict: true,
+            checked: RefCell::default(),
         }
     }
 
@@ -317,6 +501,7 @@ mod tests {
         let database = Connection::open_in_memory().unwrap();
         database.execute_batch("CREATE TABLE scripts (command INTEGER, datalong2 INTEGER); INSERT INTO scripts VALUES (15,2),(28,999);").unwrap();
         check_values(
+            None,
             &database,
             "scripts",
             "datalong2",
@@ -328,6 +513,7 @@ mod tests {
             .execute("INSERT INTO scripts VALUES (15,4)", [])
             .unwrap();
         let error = check_values(
+            None,
             &database,
             "scripts",
             "datalong2",
@@ -360,7 +546,8 @@ mod tests {
                 "locked_rows":1
             }}}),
             tables: TableContracts::Pinned,
-            counts: RefCell::default(),
+            strict: true,
+            checked: RefCell::default(),
         };
         make_profile().check_table(&database, "scripts").unwrap();
         database

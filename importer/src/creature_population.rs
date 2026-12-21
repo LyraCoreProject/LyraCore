@@ -142,6 +142,16 @@ fn add_pools(
             .push(guid);
         maps.insert(guid, number(row, cr::MAP, "creature")?);
     }
+    let skipped_pools: BTreeSet<_> = dump
+        .skipped_ids("pool_template")
+        .into_iter()
+        .map(u64::from)
+        .collect();
+    let skipped_spawns: BTreeSet<_> = dump
+        .skipped_ids("creature")
+        .into_iter()
+        .map(u64::from)
+        .collect();
     let mut used = BTreeSet::new();
     let mut seen = BTreeSet::new();
     for table in ["pool_creature", "pool_creature_template"] {
@@ -156,6 +166,11 @@ fn add_pools(
                 table,
             )?;
             let id = number(row, "pool_entry", table)?;
+            if skipped_pools.contains(&id)
+                || (table == "pool_creature" && skipped_spawns.contains(&source))
+            {
+                continue;
+            }
             let chance = chance_bp(row, "chance", table)?;
             let pool = pools
                 .get_mut(&id)
@@ -176,6 +191,9 @@ fn add_pools(
     }
     let mut parents = BTreeMap::new();
     for (child, (parent, chance)) in pool_parents(dump)? {
+        if skipped_pools.contains(&child) || skipped_pools.contains(&parent) {
+            continue;
+        }
         parents.insert(child, parent);
         if let Some(pool) = pools.get_mut(&parent) {
             pool.children.push((child, chance));
@@ -412,6 +430,7 @@ pub(crate) fn collect_with_loads(
         .iter()
         .map(|row| number(row, "entry", "creature_template"))
         .collect::<Result<_>>()?;
+    let skipped_templates = dump.skipped_ids("creature_template");
     let mut plan = PopulationPlan {
         spawns: Vec::new(),
         definition_rows: Vec::new(),
@@ -458,6 +477,9 @@ pub(crate) fn collect_with_loads(
         let direct_choices = choices.get(&guid);
         let referenced =
             std::iter::once(entry as u32).chain(direct_choices.into_iter().flatten().copied());
+        if referenced.clone().any(|id| skipped_templates.contains(&id)) {
+            continue;
+        }
         for candidate in referenced {
             plan.referenced_entries.insert(u64::from(candidate));
             if !templates.contains(&candidate) {

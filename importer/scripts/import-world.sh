@@ -179,7 +179,7 @@ else
   echo "[world] ETL  --map $MAP  --box $BOX  include-maps [${INCLUDE_MAPS:-none}]  include-creatures [${INCLUDE_CREATURES:-none}]  → $DB"
 fi
 run_checked_step "world content for $WORLD_PROFILE into $DB" \
-  "import applied|error|abort|WARNING" 20 \
+  "import applied|error|abort|WARNING|^World Source findings" 20 \
   ./target/release/lyracore-importer --db "$DB" --server "$SPACETIME_SERVER" \
   --dump "$DUMP" --dbc "$DBC" "${SCOPE_FLAGS[@]}" \
   --source-sha "$SOURCE_SHA" --apply || exit 1

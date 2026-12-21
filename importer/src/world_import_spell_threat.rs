@@ -3,8 +3,12 @@ use super::*;
 /// vmangos `SpellMgr::LoadSpellThreats`. It reads `threat` as a uint16, so a fraction truncates.
 pub(super) fn rows(source: &impl TableRows, known: impl Fn(u32) -> bool) -> Result<Vec<Row>> {
     let mut rows = Vec::new();
+    let skipped = source.skipped_ids("spell_template");
     for row in source.rows("spell_threat")?.iter() {
         let id: u32 = row.number("entry")?;
+        if skipped.contains(&id) {
+            continue;
+        }
         let threat: f32 = row.number("threat")?;
         let multiplier: f32 = row.number("multiplier")?;
         let inverse_effect_mask: u8 = row.number("inverse_effect_mask")?;
