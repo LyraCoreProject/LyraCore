@@ -38,11 +38,12 @@ def check(host):
         packets = []
         while guid not in creates(packets):
             packets.append(client.read())
-        client.collect()
+        return packets + client.collect()
 
-    def character(name, map_id, online=True):
+    def character(name, map_id, online=True, *, gm=True):
         account = host.account(name.upper())
-        host.sql(f'UPDATE game_account SET gm_level = 1 WHERE id = {account.id}')
+        if gm:
+            host.sql(f'UPDATE game_account SET gm_level = 1 WHERE id = {account.id}')
         client = host.connect(name.upper())
         assert client.read()[0] == 0x1ee
         host.call('operator_set_character_start_map', [1, 1, map_id])
@@ -63,8 +64,8 @@ def check(host):
 
     realm_auction.check_deletion(host, worlds, character, received)
     realm_meeting_stone.check(host, worlds, character, received)
-    account, client, guid = character('Eastern', 0)
-    peer_account, peer, peer_guid = character('Western', 1)
+    account, client, guid = character('Eastern', 0, gm=False)
+    peer_account, peer, peer_guid = character('Western', 1, gm=False)
 
     def send(connection, kind, message, language=7, target=None):
         body = struct.pack('<II', kind, language)
@@ -93,13 +94,10 @@ def check(host):
             rest = rest[16:]
         assert not rest and sorted(names) == sorted(expected), names
 
-    def whisper(message, replies=(), tag=0, delivered=True, auto_ack=True, recipient_tag=0):
+    def whisper(message, replies=(), tag=0, auto_ack=True, recipient_tag=0):
         send(client, 6, message, target='wEsTeRn')
         assert received(client, 0x96, 1 + len(replies)) == [line(7, peer_guid, message, recipient_tag), *replies]
-        if delivered:
-            assert received(peer, 0x96, auto_ack=auto_ack) == [line(6, guid, message, tag)]
-        else:
-            assert not any(opcode == 0x96 for opcode, _ in peer.collect(auto_ack=auto_ack))
+        assert received(peer, 0x96, auto_ack=auto_ack) == [line(6, guid, message, tag)]
 
     realm_guild.check(host, worlds, character, received)
     realm_petition.check(host, worlds, character, received)
@@ -117,7 +115,10 @@ def check(host):
     assert received(client, 0x96) == [line(6, peer_guid, 'return whisper')]
     send(client, 6, 'missing Character', target='mIsSiNg')
     assert received(client, 0x2a9) == [(0x2a9, b'Missing\0')]
-    send(client, 6, 'Universal whisper', language=1, target='Western')
+    send(client, 6, 'unknown language', language=1, target='Western')
+    assert received(client, 0x1cb) == [(0x1cb, b"You don't know that language\0")]
+    assert not any(opcode == 0x96 for opcode, _ in peer.collect())
+    send(client, 6, 'Universal whisper', language=7, target='Western')
     assert received(client, 0x96) == [line(7, peer_guid, 'Universal whisper')]
     assert received(peer, 0x96) == [line(6, guid, 'Universal whisper')]
 
@@ -136,7 +137,9 @@ def check(host):
     whisper('away', [line(20, peer_guid, '')], recipient_tag=1)
     host.sql(f"INSERT INTO game_character_contact (id,owner_guid,owner_identity,target_guid,is_ignore) "
         f"VALUES (5090901,{peer_guid},0x{'00' * 32},{guid},true)", western)
-    whisper('ignored', [line(20, peer_guid, ''), line(22, peer_guid, 'Western')], delivered=False, recipient_tag=1)
+    whisper('ignored', [line(20, peer_guid, '')], recipient_tag=1)
+    peer.send(0x225, struct.pack('<Q', guid))
+    assert received(client, 0x96) == [line(22, peer_guid, 'Western')]
     host.sql('DELETE FROM game_character_contact WHERE id = 5090901', western)
     send(peer, 21, '   ')
     peer.collect()
@@ -165,6 +168,7 @@ def check(host):
     whisper('after Transfer')
 
     def logout():
+        host.rest_for_logout(peer_guid, eastern)
         peer.send(0x4b)
         received(peer, 0x4d)
         host.wait_until(lambda: not host.rows(f'SELECT account_id FROM game_native_away WHERE account_id = {peer_account.id}'),
@@ -228,6 +232,7 @@ def check(host):
     assert received(client, 0x1cb) == [(0x1cb, notification)]
     deliver(delivery[:-8] + struct.pack('<q', 0))
     assert not any(opcode == 0x1cb for opcode, _ in client.collect())
+    host.rest_for_logout(guid, eastern)
     client.send(0x4b)
     received(client, 0x4d)
     host.wait_until(lambda: not host.rows(f'SELECT account_id FROM game_native_away WHERE account_id = {account.id}'),
@@ -253,8 +258,9 @@ def check(host):
 
 def check_contacts(host, worlds, character, enter, received):
     eastern, western = worlds
-    account, owner, guid = character('Contactowner', 0)
-    target_account, target, target_guid = character('Contactpeer', 1, online=False)
+    # GMs can add friends across factions. Exercise the ordinary player restriction.
+    account, owner, guid = character('Contactowner', 0, gm=False)
+    target_account, target, target_guid = character('Contactpeer', 1, online=False, gm=False)
 
     def profile(race):
         host.wait_until(lambda: host.rows(f'SELECT race FROM game_character_profile WHERE guid = {target_guid}', eastern) == [[race]],
@@ -268,14 +274,14 @@ def check_contacts(host, worlds, character, enter, received):
 
     def command(opcode, body, expected):
         owner.send(opcode, body)
-        assert received(owner, 0x68) == [expected]
+        actual = received(owner, 0x68)
+        assert actual == [expected], (actual, expected)
 
     def lists(friend_status):
         owner.send(0x66)
         packets = owner.collect()
         assert [packet for packet in packets if packet[0] in (0x67, 0x6b)] == [
-            (0x67, b'\1' + struct.pack('<Q', target_guid) + friend_status),
-            (0x6b, b'\1' + struct.pack('<Q', target_guid))]
+            (0x67, b'\1' + struct.pack('<Q', target_guid) + friend_status)]
 
     profile(1)
     host.sql(f'UPDATE game_character SET race = 2 WHERE guid = {target_guid}', western)
@@ -302,9 +308,11 @@ def check_contacts(host, worlds, character, enter, received):
         'remote away status did not refresh')
     lists(struct.pack('<BIII', 2, zone, level, 1))
     target.send(0x95, struct.pack('<II', 6, 7) + b'Contactowner\0blocked whisper\0')
-    replies = received(target, 0x96, 2)
-    assert sorted(body[0] for _, body in replies) == [7, 22]
-    assert not any(opcode == 0x96 for opcode, _ in owner.collect())
+    # The recipient's client drops the whisper and reports CMSG_CHAT_IGNORED.
+    assert received(target, 0x96)[0][1][0] == 7
+    assert received(owner, 0x96)[0][1][0] == 6
+    owner.send(0x225, struct.pack('<Q', target_guid))
+    assert received(target, 0x96)[0][1][0] == 22
 
     owner_level, owner_zone = host.rows(f'SELECT level, zone_id FROM game_world_entity WHERE guid = {guid}', eastern)[0]
     target.send(0x69, b'Contactowner\0')
@@ -327,7 +335,10 @@ def check_contacts(host, worlds, character, enter, received):
         'contact owner did not disconnect')
     owner = host.connect('CONTACTOWNER')
     assert owner.read()[0] == 0x1ee
-    enter(owner, guid)
+    login = enter(owner, guid)
+    assert [packet for packet in login if packet[0] in (0x67, 0x6b)] == [
+        (0x67, b'\1' + struct.pack('<QBIII', target_guid, 2, zone, level, 1)),
+        (0x6b, b'\1' + struct.pack('<Q', target_guid))]
     lists(struct.pack('<BIII', 2, zone, level, 1))
 
     host.call('debug_teleport', [target_guid, 0, 20, 0, 0, 0], database=western)
@@ -345,6 +356,7 @@ def check_contacts(host, worlds, character, enter, received):
     contacts = host.rows(f'SELECT target_guid, is_ignore FROM game_character_contact WHERE owner_guid = {guid}', western)
     assert sorted(contacts) == [[target_guid, False], [target_guid, True]], f'target Transfer removed another Character\'s contacts: {contacts}'
     owner.collect()
+    host.rest_for_logout(target_guid, eastern)
     target.send(0x4b)
     received(target, 0x4d)
     assert received(owner, 0x68) == [status(3)]
@@ -356,7 +368,8 @@ def check_contacts(host, worlds, character, enter, received):
     assert sorted(received(owner, 0x68, 2)) == sorted([status(5), status(16)])
     assert not host.rows(f'SELECT id FROM game_character_contact WHERE owner_guid = {guid}', western)
     owner.send(0x66)
-    assert [packet for packet in owner.collect() if packet[0] in (0x67, 0x6b)] == [(0x67, b'\0'), (0x6b, b'\0')]
+    assert [packet for packet in owner.collect() if packet[0] in (0x67, 0x6b)] == [(0x67, b'\0')]
+    host.rest_for_logout(guid, western)
     owner.send(0x4b)
     received(owner, 0x4d)
     host.wait_until(lambda: not host.rows(f'SELECT account_id FROM game_native_away WHERE account_id = {account.id}'),

@@ -606,6 +606,9 @@ pub(super) fn receive(
             )?;
         }
         ClientOpcodeMessage::CMSG_CHAT_IGNORED(ignored) => {
+            if super::realm_party::submit(ctx, id, guid, &message)? {
+                return Ok(());
+            }
             if let Some(character) = crate::helpers::character_by_guid(ctx, guid) {
                 let _ = crate::realm_chat::apply_chat(
                     ctx,
