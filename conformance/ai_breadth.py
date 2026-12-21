@@ -15,7 +15,7 @@ METHOD = (
 )
 
 # Event::compile in importer/src/eventai_vmangos.rs and the Module EventAI loader.
-HANDLED = {*range(19), 21, 22, 23, 24, 25, 27, 28, 36}
+HANDLED = {*range(19), *range(21, 37)}
 
 
 # CreatureEventAI.h at vmangos d9173eca.
