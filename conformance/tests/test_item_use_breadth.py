@@ -64,7 +64,7 @@ class ItemUseBreadthTests(unittest.TestCase):
             self.connection, [recording])
         self.assertEqual(users, {53: {43}, 54: {42}})
         self.assertEqual(covered, {54: ('enchant', 42)})
-        self.assertEqual(handled, {54})
+        self.assertEqual(handled, {53, 54})
 
     def test_profession_requires_owner_transition_in_same_checkpoint(self):
         self.connection.executescript('''

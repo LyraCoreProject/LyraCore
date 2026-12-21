@@ -196,6 +196,7 @@ pub const COMBAT_SCRIPTS: &[(u32, &str)] = &[
     (16168, "naxxramas_gargoyle_ai"),
     (16236, "mob_eye_stalk"),
     (16428, "unstoppable_abomination_ai"),
+    (16441, "mob_guardian_icecrownAI"),
     (16446, "naxxramas_gargoyle_ai"),
     (16449, "spirit_of_naxxramas_ai"),
     (16573, "mob_cryptguards"),
