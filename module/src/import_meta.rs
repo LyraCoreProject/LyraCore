@@ -67,6 +67,13 @@ pub struct WorldImport {
 #[reducer]
 pub fn begin_world_import(ctx: &ReducerContext) -> Result<(), String> {
     require_operator(ctx)?;
+    let meta = ctx.db.game_import_meta();
+    for row in meta.iter().filter(|row| {
+        row.family
+            .starts_with(lyracore_shared::vmap::EMPTY_VMAP_PREFIX)
+    }) {
+        meta.family().delete(row.family);
+    }
     let table = ctx.db.game_world_import();
     let maps: Vec<u32> = table.iter().map(|row| row.map_id).collect();
     for map_id in maps {
@@ -89,7 +96,7 @@ pub fn complete_world_import(ctx: &ReducerContext, map_ids: Vec<u32>) -> Result<
     content_problem(
         &map_ids,
         |_| true,
-        |map| crate::vmap::active_generation_id(ctx, map).is_some(),
+        |map, whole| crate::vmap::imported_geometry(ctx, map, whole),
     )?;
     crate::transport::reconcile_crossings(ctx)?;
     crate::native::query::discovery::seed(ctx);
@@ -111,14 +118,14 @@ pub fn check_world_content(ctx: &ReducerContext, map_ids: Vec<u32>) -> Result<()
     content_problem(
         &map_ids,
         |map| imports.map_id().find(map).is_some(),
-        |map| crate::vmap::active_generation_id(ctx, map).is_some(),
+        |map, whole| crate::vmap::imported_geometry(ctx, map, whole),
     )
 }
 
 fn content_problem(
     map_ids: &[u32],
     completed: impl Fn(u32) -> bool,
-    wmo_active: impl Fn(u32) -> bool,
+    geometry_ready: impl Fn(u32, bool) -> bool,
 ) -> Result<(), String> {
     if map_ids.is_empty() {
         return Err("no maps named for the content check".to_string());
@@ -126,12 +133,17 @@ fn content_problem(
     if let Some(map) = map_ids.iter().copied().find(|&map| !completed(map)) {
         return Err(format!("no completed world import for map {map}"));
     }
-    if let Some(map) = map_ids
-        .iter()
-        .copied()
-        .find(|map| lyracore_shared::vmap::INSTANCE_SLICE_MAPS.contains(map) && !wmo_active(*map))
-    {
-        return Err(format!("missing imported WMO geometry for map {map}"));
+    // Only the small profiles can select Deadmines alone with an entrance slice.
+    let whole = map_ids.iter().any(|&map| {
+        lyracore_shared::instance::has_instance_population(map)
+            && !lyracore_shared::vmap::INSTANCE_SLICE_MAPS.contains(&map)
+    });
+    for &map in map_ids {
+        if (lyracore_shared::instance::has_instance_population(map) || (whole && map > 1))
+            && !geometry_ready(map, whole)
+        {
+            return Err(format!("missing imported WMO geometry for map {map}"));
+        }
     }
     Ok(())
 }
@@ -141,9 +153,33 @@ mod world_import_tests {
     use super::content_problem;
 
     #[test]
+    fn selected_instance_without_a_generation_blocks_readiness() {
+        for missing in [33, 409, 489] {
+            assert_eq!(
+                content_problem(&[36, missing], |_| true, |map, _| map == 36),
+                Err(format!("missing imported WMO geometry for map {missing}"))
+            );
+        }
+    }
+
+    #[test]
+    fn full_import_requires_whole_deadmines_and_source_maps() {
+        let slice = |map, whole: bool| map != 36 || !whole;
+        assert!(content_problem(&[0, 1, 36, 369], |_| true, slice).is_ok());
+        assert_eq!(
+            content_problem(&[0, 1, 36, 409], |_| true, slice),
+            Err("missing imported WMO geometry for map 36".into())
+        );
+        assert_eq!(
+            content_problem(&[0, 1, 36, 409, 451], |_| true, |map, _| map != 451),
+            Err("missing imported WMO geometry for map 451".into())
+        );
+    }
+
+    #[test]
     fn complete_content_passes() {
         assert_eq!(
-            content_problem(&[0, 1, 36, 369], |_| true, |_| true),
+            content_problem(&[0, 1, 36, 369], |_| true, |_, _| true),
             Ok(())
         );
     }
@@ -151,19 +187,22 @@ mod world_import_tests {
     #[test]
     fn each_missing_part_names_itself() {
         let refused = |result: Result<(), String>| result.unwrap_err();
-        assert!(refused(content_problem(&[], |_| true, |_| true)).contains("no maps"));
+        assert!(refused(content_problem(&[], |_| true, |_, _| true)).contains("no maps"));
         assert_eq!(
-            refused(content_problem(&[0, 1], |map| map == 0, |_| true)),
+            refused(content_problem(&[0, 1], |map| map == 0, |_, _| true)),
             "no completed world import for map 1"
         );
         assert_eq!(
-            refused(content_problem(&[0, 36], |_| true, |_| false)),
+            refused(content_problem(&[0, 36], |_| true, |_, _| false)),
             "missing imported WMO geometry for map 36"
         );
     }
 
     #[test]
     fn maps_without_an_importer_vmap_slice_need_no_wmo_geometry() {
-        assert_eq!(content_problem(&[0, 1, 369], |_| true, |_| false), Ok(()));
+        assert_eq!(
+            content_problem(&[0, 1, 369], |_| true, |_, _| false),
+            Ok(())
+        );
     }
 }

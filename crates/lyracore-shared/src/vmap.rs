@@ -3,6 +3,18 @@ const VMAP_VERSION: u8 = 1;
 // Maps with imported WMO instance slices; importer/manifests/world-profiles.json lists them.
 pub const INSTANCE_SLICE_MAPS: &[u32] = &[36];
 
+pub const MIN_INSTANCE_TRIANGLES: usize = 100;
+
+pub fn whole_instance_selection(map_id: u32) -> String {
+    format!("map={map_id};whole-instance")
+}
+
+pub const EMPTY_VMAP_PREFIX: &str = "vmap-empty-";
+
+pub fn empty_vmap_family(map_id: u32) -> String {
+    format!("{EMPTY_VMAP_PREFIX}{map_id}")
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum TriClass {
     Wmo { group_id: u32, mogp_flags: u32 },

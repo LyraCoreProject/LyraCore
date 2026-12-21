@@ -152,8 +152,19 @@ fn classic_model_liquid_uses_vertex_heights_and_skips_hidden_tiles() {
     assert_eq!(tris[1].tri[1], tris[0].tri[2]);
 }
 
+#[derive(Default)]
+pub(crate) struct InstanceSkips {
+    pub(crate) groups: usize,
+    pub(crate) embedded_doodads: usize,
+    pub(crate) invalid_sets: usize,
+}
+
 // MOPY collision: 0x08 set, or neither 0x04 nor 0x02 set.
-fn wmo_tris(chain: &mut PatchChain, name: &str) -> Result<Vec<WmoTri>> {
+fn wmo_tris(
+    chain: &mut PatchChain,
+    name: &str,
+    mut instance: Option<(u16, &mut InstanceSkips)>,
+) -> Result<Vec<WmoTri>> {
     let root_bytes = chain
         .read_file(name)
         .with_context(|| format!("reading WMO root {name}"))?;
@@ -162,15 +173,29 @@ fn wmo_tris(chain: &mut PatchChain, name: &str) -> Result<Vec<WmoTri>> {
     else {
         bail!("{name} parsed as a group file, expected root");
     };
-    let stem = name.strip_suffix(".wmo").unwrap_or(name);
+    let stem = name.rsplit_once('.').map_or(name, |(stem, _)| stem);
     let mut tris = Vec::new();
+    let mut refs = HashSet::new();
     for g in 0..root.n_groups {
         let gname = format!("{stem}_{g:03}.wmo");
-        let bytes = chain
+        let result = chain
             .read_file(&gname)
-            .with_context(|| format!("reading {gname}"))?;
-        let group = crate::collision::parse_wmo_group(&bytes, &gname)
-            .with_context(|| format!("parsing {gname}"))?;
+            .with_context(|| format!("reading {gname}"))
+            .and_then(|bytes| Ok((crate::collision::parse_wmo_group(&bytes, &gname)?, bytes)));
+        let (group, bytes) = match result {
+            Ok(data) => data,
+            Err(error) => {
+                let Some((_, skips)) = &mut instance else {
+                    return Err(error);
+                };
+                skips.groups += 1;
+                eprintln!("vmap: skipping group {gname}: {error:#}");
+                continue;
+            }
+        };
+        if instance.is_some() {
+            refs.extend(group.doodad_refs.iter().copied().map(u32::from));
+        }
         // Reserve the high bit for a resolved group/area pair. A group without
         // an ID still needs a distinct local key for its floor and liquid.
         let group_id = if group.area_table_id == u32::MAX {
@@ -178,7 +203,14 @@ fn wmo_tris(chain: &mut PatchChain, name: &str) -> Result<Vec<WmoTri>> {
         } else {
             group.area_table_id
         };
-        anyhow::ensure!(group_id < 0x8000_0000, "invalid WMO group ID in {gname}");
+        if group_id >= 0x8000_0000 {
+            let Some((_, skips)) = &mut instance else {
+                bail!("invalid WMO group ID in {gname}")
+            };
+            skips.groups += 1;
+            eprintln!("vmap: skipping invalid group ID in {gname}");
+            continue;
+        }
         if let Some(data) = liquid_chunk(&bytes) {
             let kind = if root.flags & 4 != 0 {
                 group.group_liquid
@@ -187,7 +219,13 @@ fn wmo_tris(chain: &mut PatchChain, name: &str) -> Result<Vec<WmoTri>> {
             } else {
                 group.group_liquid.saturating_add(1)
             };
-            append_liquid(data, root.wmo_id, group_id, kind, &mut tris)?;
+            if let Err(error) = append_liquid(data, root.wmo_id, group_id, kind, &mut tris) {
+                let Some((_, skips)) = &mut instance else {
+                    return Err(error);
+                };
+                skips.groups += 1;
+                eprintln!("vmap: skipping liquid in {gname}: {error:#}");
+            }
         }
         let v = &group.vertex_positions;
         for (t, idx) in group.vertex_indices.chunks_exact(3).enumerate() {
@@ -215,6 +253,14 @@ fn wmo_tris(chain: &mut PatchChain, name: &str) -> Result<Vec<WmoTri>> {
                 mogp_flags: group.flags,
                 liquid: None,
             });
+        }
+    }
+    if let Some((set, skips)) = instance {
+        if let Some(set) = root.doodad_sets.get(usize::from(set)) {
+            let range = set.start_index..set.start_index.saturating_add(set.count);
+            skips.embedded_doodads += refs.iter().filter(|index| range.contains(index)).count();
+        } else if !refs.is_empty() {
+            skips.invalid_sets += 1;
         }
     }
     Ok(tris)
@@ -581,7 +627,7 @@ pub(crate) struct TileScan {
     pub(crate) tiles_read: u32,
 }
 
-fn retain_placement(
+pub(crate) fn retain_placement(
     placements: &mut Vec<Placement>,
     seen: &mut HashMap<(bool, u32), usize>,
     candidate: Placement,
@@ -614,6 +660,44 @@ fn placements_match(first: &Placement, second: &Placement) -> bool {
         && first.bounds_max.map(|values| values.map(f32::to_bits))
             == second.bounds_max.map(|values| values.map(f32::to_bits))
         && first.wmo == second.wmo
+}
+
+pub(crate) fn adt_placements(
+    root: &wow_adt::RootAdt,
+) -> impl Iterator<Item = Result<Placement>> + '_ {
+    let wmo_offsets = offset_to_index(&root.wmos);
+    let model_offsets = offset_to_index(&root.models);
+    let buildings = root.wmo_placements.iter().map(move |p| {
+        Ok(Placement {
+            name: resolve_name(&root.wmos, &wmo_offsets, &root.wmo_indices, p.name_id)?.to_owned(),
+            is_wmo: true,
+            unique_id: p.unique_id,
+            position: p.position,
+            rotation: p.rotation,
+            scale: 1.0,
+            bounds_min: Some(p.extents_min),
+            bounds_max: Some(p.extents_max),
+            wmo: Some(WmoPlacement {
+                flags: p.flags,
+                doodad_set: p.doodad_set,
+                name_set: p.name_set,
+            }),
+        })
+    });
+    buildings.chain(root.doodad_placements.iter().map(move |p| {
+        Ok(Placement {
+            name: resolve_name(&root.models, &model_offsets, &root.model_indices, p.name_id)?
+                .to_owned(),
+            is_wmo: false,
+            unique_id: p.unique_id,
+            position: p.position,
+            rotation: p.rotation,
+            scale: p.scale as f32 / 1024.0,
+            bounds_min: None,
+            bounds_max: None,
+            wmo: None,
+        })
+    }))
 }
 
 pub(crate) fn scan_tiles(
@@ -680,54 +764,8 @@ pub(crate) fn scan_tiles(
                 (cell_x_min, cell_x_max, cell_y_min, cell_y_max),
                 &mut cells,
             )?;
-            let wmo_offsets = offset_to_index(&root.wmos);
-            for p in &root.wmo_placements {
-                retain_placement(
-                    &mut placements,
-                    &mut seen_ids,
-                    Placement {
-                        name: resolve_name(&root.wmos, &wmo_offsets, &root.wmo_indices, p.name_id)?
-                            .to_string(),
-                        is_wmo: true,
-                        unique_id: p.unique_id,
-                        position: p.position,
-                        rotation: p.rotation,
-                        scale: 1.0,
-                        bounds_min: Some(p.extents_min),
-                        bounds_max: Some(p.extents_max),
-                        wmo: Some(WmoPlacement {
-                            flags: p.flags,
-                            doodad_set: p.doodad_set,
-                            name_set: p.name_set,
-                        }),
-                    },
-                    &source_path,
-                )?;
-            }
-            let model_offsets = offset_to_index(&root.models);
-            for p in &root.doodad_placements {
-                retain_placement(
-                    &mut placements,
-                    &mut seen_ids,
-                    Placement {
-                        name: resolve_name(
-                            &root.models,
-                            &model_offsets,
-                            &root.model_indices,
-                            p.name_id,
-                        )?
-                        .to_string(),
-                        is_wmo: false,
-                        unique_id: p.unique_id,
-                        position: p.position,
-                        rotation: p.rotation,
-                        scale: p.scale as f32 / 1024.0,
-                        bounds_min: None,
-                        bounds_max: None,
-                        wmo: None,
-                    },
-                    &source_path,
-                )?;
+            for placement in adt_placements(&root) {
+                retain_placement(&mut placements, &mut seen_ids, placement?, &source_path)?;
             }
         }
     }
@@ -767,20 +805,31 @@ pub(crate) fn load_meshes(
     let mut meshes: HashMap<String, Mesh> = HashMap::new();
     for p in placements {
         if !meshes.contains_key(&p.name) {
-            let mesh = if p.is_wmo {
-                Mesh::Wmo(wmo_tris(chain, &p.name)?)
-            } else {
-                Mesh::M2(m2_tris(chain, &p.name)?)
-            };
+            let mesh = load_mesh(chain, p)?;
             meshes.insert(p.name.clone(), mesh);
         }
     }
     Ok(meshes)
 }
 
+pub(crate) fn load_instance_mesh(
+    chain: &mut PatchChain,
+    placement: &Placement,
+    skips: &mut InstanceSkips,
+) -> Result<Mesh> {
+    match placement.wmo {
+        Some(wmo) => Ok(Mesh::Wmo(wmo_tris(
+            chain,
+            &placement.name,
+            Some((wmo.doodad_set, skips)),
+        )?)),
+        None => load_mesh(chain, placement),
+    }
+}
+
 pub(crate) fn load_mesh(chain: &mut PatchChain, placement: &Placement) -> Result<Mesh> {
     if placement.is_wmo {
-        Ok(Mesh::Wmo(wmo_tris(chain, &placement.name)?))
+        Ok(Mesh::Wmo(wmo_tris(chain, &placement.name, None)?))
     } else {
         Ok(Mesh::M2(m2_tris(chain, &placement.name)?))
     }

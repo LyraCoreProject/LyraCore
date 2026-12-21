@@ -172,6 +172,7 @@ pub(crate) struct WorldImportScope {
     all_maps: bool,
     pub(crate) bounded_slices: Vec<BoundedMapSlice>,
     pub(crate) whole_maps: Vec<i64>,
+    pub(crate) whole_instances: bool,
     pub(crate) instance_vmap_slices: Vec<InstanceVmapSlice>,
     pub(crate) forced_creature_entries: Vec<u64>,
 }
@@ -296,6 +297,10 @@ impl WorldImportScope {
             forced_creature_entries,
         )?;
         scope.all_maps = definition.all_maps;
+        scope.whole_instances = definition.instance_maps;
+        if scope.whole_instances && !scope.instance_vmap_slices.is_empty() {
+            bail!("whole instance maps cannot also select bounded instance slices");
+        }
         Ok(scope)
     }
 
@@ -363,6 +368,7 @@ impl WorldImportScope {
         Ok(Self {
             name: name.into(),
             all_maps: false,
+            whole_instances: false,
             bounded_slices,
             whole_maps,
             instance_vmap_slices,
@@ -637,6 +643,22 @@ mod tests {
             legacy_defaults_for_shell(),
             "BOX=-11400,-8000,-3100,2000\nINCLUDE_MAPS=36\nINCLUDE_CREATURES=344,11406,266,415,1343,6966,5165,6166,6569,5149\n"
         );
+    }
+
+    #[test]
+    fn full_profiles_select_whole_instances_without_the_entry_slice() {
+        for profile in ["full-world", "full-instances"] {
+            let scope =
+                WorldImportScope::canonical(WorldImportProfile::parse(profile).unwrap()).unwrap();
+            assert!(scope.whole_instances);
+            assert!(scope.instance_vmap_slices.is_empty());
+            for map in lyracore_shared::instance::DUNGEON_MAPS
+                .iter()
+                .chain(lyracore_shared::instance::BATTLEGROUND_MAPS)
+            {
+                assert!(scope.whole_maps.contains(&i64::from(*map)));
+            }
+        }
     }
 
     #[test]
