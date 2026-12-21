@@ -124,7 +124,9 @@ pub(super) fn fire(
                 raising_spell: raising,
                 added_points: 0,
             };
-            crate::spell::cast::resolve::custom_cast(ctx, request, origin, amount).is_ok()
+            trigger_procced_spell(ctx, row, id, owner, || {
+                crate::spell::cast::resolve::custom_cast(ctx, request, origin, amount).is_ok()
+            })
         }
     };
     if fired {

@@ -445,7 +445,7 @@ fn a_proc_refused_for_a_missing_reagent_still_spends_a_charge_and_starts_its_coo
         &[("character_guid", &1), ("state", &1)],
     );
     standalone.assert_call("debug_engage", &["1", &wolf.to_string()]);
-    assert_eq!(proc_ready_micros(&standalone), 0);
+    assert!(!proc_has_cooldown(&standalone));
 
     swing(&standalone);
     assert_eq!(
@@ -453,9 +453,8 @@ fn a_proc_refused_for_a_missing_reagent_still_spends_a_charge_and_starts_its_coo
         Some(2),
         "vmangos TriggerProccedSpell ignores the refused cast, so the proc spends a charge"
     );
-    assert_ne!(
-        proc_ready_micros(&standalone),
-        0,
+    assert!(
+        proc_has_cooldown(&standalone),
         "and starts the internal cooldown"
     );
     assert_eq!(item_stack(&standalone, PROC_REAGENT), None);
@@ -3387,13 +3386,10 @@ fn aura_column(standalone: &Standalone, carrier: u64, spell_id: u32, column: &st
         .map(|row| row[column].parse().unwrap())
 }
 
-fn proc_ready_micros(standalone: &Standalone) -> i64 {
+fn proc_has_cooldown(standalone: &Standalone) -> bool {
     standalone.query_rows(&format!(
-        "SELECT proc_ready_micros FROM game_aura WHERE target_guid = {PLAYER} \
-         AND spell_id = {REAGENT_PROC_AURA}"
-    ))[0]["proc_ready_micros"]
-        .parse()
-        .unwrap()
+        "SELECT ready_at FROM game_spell_cd WHERE caster_guid = {PLAYER} AND spell_id = {REAGENT_BOLT}"
+    )).first().is_some()
 }
 
 fn item_stack(standalone: &Standalone, entry: u32) -> Option<u32> {

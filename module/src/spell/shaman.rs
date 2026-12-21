@@ -242,24 +242,36 @@ pub(super) fn proc_cast(
                     raising_spell: raising,
                     added_points: 0,
                 };
-                return Some(custom_cast(ctx, request, origin, refund).is_ok());
+                return Some(super::proc::trigger_procced_spell(
+                    ctx,
+                    row,
+                    23571,
+                    owner,
+                    || custom_cast(ctx, request, origin, refund).is_ok(),
+                ));
             }
             (23571, owner)
         }
         _ => return None,
     };
-    Some(
-        super::cast_aura_triggered(
-            ctx,
-            row.spell_id,
-            owner,
-            trigger,
-            row.level,
-            target,
-            raising,
-        )
-        .is_ok(),
-    )
+    Some(super::proc::trigger_procced_spell(
+        ctx,
+        row,
+        trigger,
+        target,
+        || {
+            super::cast_aura_triggered(
+                ctx,
+                row.spell_id,
+                owner,
+                trigger,
+                row.level,
+                target,
+                raising,
+            )
+            .is_ok()
+        },
+    ))
 }
 
 pub(super) fn healing_way(ctx: &ReducerContext, spell: &Spell, target: u64) -> f32 {
