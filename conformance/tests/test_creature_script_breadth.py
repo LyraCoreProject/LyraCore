@@ -100,7 +100,7 @@ class CreatureScriptBreadthTests(unittest.TestCase):
         users, covered, handled, _ = ai_breadth.measure(self.connection, traces)
         self.assertEqual(users, {22: {46603}, 4: {601}, 33: {9503}})
         self.assertEqual(covered, {22: ('creature_script_behavior', 46603)})
-        self.assertEqual(handled, {4, 22})
+        self.assertEqual(handled, {4, 22, 33})
         _, covered, _, _ = script_breadth.measure(self.connection, traces)
         self.assertEqual(covered, {0: ('creature_script_behavior', 'creature_ai_scripts:46603@1')})
 
@@ -127,6 +127,15 @@ class CreatureScriptBreadthTests(unittest.TestCase):
         self.assertEqual(users[13], {'areatrigger_scripts:72@1'})
         self.assertEqual(users[999], {'areatrigger_scripts:73@2'})
         self.assertEqual(handled, {0, 7, 13, 15})
+        self.assertEqual(covered, {})
+
+    def test_command_support_is_independent_of_recorded_evidence(self):
+        self.connection.executemany(
+            'INSERT INTO generic_scripts VALUES (73, ?, 0, 0, 0, 0, 0, 0)',
+            [(kind,) for kind in (19, 20, 69, 80, 89, 93, 94, 9999)],
+        )
+        _, covered, handled, _ = script_breadth.measure(self.connection, [])
+        self.assertEqual(handled, {0, 7, 13, 15, 19, 20, 69, 80, 89, 93})
         self.assertEqual(covered, {})
 
     def test_quest_and_spell_credit_requires_the_source_and_its_result(self):
