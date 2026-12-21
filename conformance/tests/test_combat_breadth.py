@@ -53,4 +53,4 @@ class CombatBreadthTests(unittest.TestCase):
         users, evidence, handled, _ = combat.measure(None, traces)
         self.assertEqual(evidence, {'spell_critical': ('b', 'spell_critical')})
         self.assertEqual(users['spell_critical'], {'spell_critical'})
-        self.assertNotIn('spell_miss_11', handled)
+        self.assertIn('spell_miss_11', handled)

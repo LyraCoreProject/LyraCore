@@ -1401,9 +1401,14 @@ fn answer_whole_refusals(
         }
     }
     for &target in &targets.units {
-        if !in_flight.contains(&target) && targets.miss_info(target) == CAST_MISS_EVADE {
-            raise(target, proc::CastHit::Refused(proc::PROC_EX_EVADE));
+        if in_flight.contains(&target) || targets.miss_info(target) != CAST_MISS_EVADE {
+            continue;
         }
+        // CastTargets::answer already dispatched a non-triggered weapon roll.
+        if !origin.is_triggered() && targets.answered.contains(&target) {
+            continue;
+        }
+        raise(target, proc::CastHit::Refused(proc::PROC_EX_EVADE));
     }
     for &(target, mask) in landed {
         if !in_flight.contains(&target) {

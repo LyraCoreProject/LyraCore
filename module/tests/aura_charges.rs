@@ -2460,6 +2460,42 @@ fn flurry_keeps_its_last_charge_on_a_crit() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_evaded_instant_weapon_ability_spends_one_proc_charge() {
+    const DEAL_MELEE_ABILITY: u32 = 0x10;
+    const PROC_EX_EVADE: u32 = 0x80;
+    let mut shard = Standalone::start("aura-charges-evaded-weapon-ability");
+    let wolf = stage(&mut shard);
+    effect_spell(
+        &shard,
+        STORMSTRIKE,
+        (E_WEAPON_STRIKE, T_TARGET_ENEMY, 0, P_NONE),
+        &format!("damage_class = {DAMAGE_CLASS_MELEE}, school_mask = {PHYSICAL}"),
+    );
+    aura_spell(
+        &shard,
+        Charged {
+            spell_id: SHIELD_BLOCK,
+            school_mask: PHYSICAL,
+            target: T_SELF,
+            proc_flags: DEAL_MELEE_ABILITY,
+            charges: 3,
+        },
+        &[(A_MOD_COMBAT, 75, i32::from(COMBAT_BLOCK), P_COMBAT_PERCENT)],
+    );
+    shard.insert_row(
+        "game_spell_proc_event",
+        &[("spell_id", &SHIELD_BLOCK), ("proc_ex", &PROC_EX_EVADE)],
+    );
+    cast(&shard, SHIELD_BLOCK, PLAYER);
+    assert_eq!(charges(&shard, PLAYER, SHIELD_BLOCK), Some(3));
+    shard.assert_call("debug_stage_creature_return", &[&wolf.to_string()]);
+
+    assert_eq!(cast_miss_code(&shard, PLAYER, STORMSTRIKE, wolf), "6");
+    assert_eq!(charges(&shard, PLAYER, SHIELD_BLOCK), Some(2));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_full_block_spends_a_charge_that_blocks_spend() {
     let mut standalone = Standalone::start("aura-charges-full-block");
     let wolf = stage(&mut standalone);
@@ -3387,9 +3423,9 @@ fn aura_column(standalone: &Standalone, carrier: u64, spell_id: u32, column: &st
 }
 
 fn proc_has_cooldown(standalone: &Standalone) -> bool {
-    standalone.query_rows(&format!(
+    !standalone.query_rows(&format!(
         "SELECT ready_at FROM game_spell_cd WHERE caster_guid = {PLAYER} AND spell_id = {REAGENT_BOLT}"
-    )).first().is_some()
+    )).is_empty()
 }
 
 fn item_stack(standalone: &Standalone, entry: u32) -> Option<u32> {
