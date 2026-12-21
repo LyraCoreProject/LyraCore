@@ -1,4 +1,5 @@
 import struct
+import time
 
 from headless import cast, spell_id, spell_go_misses
 
@@ -6,6 +7,9 @@ from headless import cast, spell_id, spell_go_misses
 def check_spell_source_behavior(host):
     caster = host.enter_world('Sourcecaster', cls=8, at=(0, 8000, 9000, 0))
     peer = host.enter_world('Sourcetarget', cls=8, at=(0, 8005, 9000, 0))
+    for player in (caster, peer):
+        player.send(0xfc)
+        player.collect()
     a, b = caster.guid, peer.guid
     next_id = 5099500
 
@@ -176,7 +180,7 @@ def check_spell_source_behavior(host):
     for target_kind, refused_faction, admitted_faction in [(2, 50909, 50908), (1, 50908, 50909)]:
         triggered_aura = spell(kind=0xa0, is_negative='true' if target_kind == 1 else 'false')
         host.sql(f'UPDATE game_spell_effect SET target = {target_kind}, p0_kind = 1, p0 = 2 WHERE spell_id = {triggered_aura}')
-        holder = spell(kind=0x93)
+        holder = spell(kind=0x93, cast_flags=0x80, range_yd=10)
         host.sql(f'UPDATE game_spell_effect SET target = 0, period_ms = 100, trigger_spell = {triggered_aura} WHERE spell_id = {holder}')
         host.sql(f'UPDATE game_world_entity SET faction_template = {refused_faction} WHERE guid = {b}')
         host.call('debug_begin_cast', [a, holder, b])
@@ -195,7 +199,9 @@ def check_spell_source_behavior(host):
     for channeled in [0x80, 0]:
         missile = spell(flags=0xc0, kind=2, amount=1000, coefficient=0, range_yd=1, cost=1000, gcd_ms=60000, cooldown_ms=60000)
         channel = spell(flags=0x80, kind=0x93, cast_flags=channeled, range_yd=10)
-        host.sql(f'UPDATE game_spell_effect SET target = 0, period_ms = 100, trigger_spell = {missile} WHERE spell_id = {channel}')
+        # Channels track the selected unit. Other periodic spells fire on the aura holder.
+        holder_target = 0 if channeled else 3
+        host.sql(f'UPDATE game_spell_effect SET target = {holder_target}, period_ms = 100, trigger_spell = {missile} WHERE spell_id = {channel}')
         host.call('debug_teleport', [a, 0, 8000, 9000, 0, 0])
         host.call('debug_teleport', [b, 0, 8008, 9000, 0, 0])
         host.call('debug_begin_cast', [a, channel, b])
@@ -276,8 +282,11 @@ def check_spell_source_behavior(host):
     player_debuff = spell(is_negative='true')
     for sid in [player_buff, permanent_buff, player_debuff]:
         apply(sid, target=wolf)
-    host.call('debug_engage', [wolf, a])
+    # Both combatants must leave the combat origin before pursuit can expire.
+    host.sql(f'UPDATE game_world_entity SET x = 8100 WHERE guid = {wolf}')
     host.call('debug_teleport', [a, 0, 9000, 9000, 0, 0])
+    deadline = max(1, (time.time_ns() // 1_000_000) & 0xffffffff)
+    host.sql(f'UPDATE game_melee_attack SET pursuit_ends_ms = {deadline} WHERE attacker_guid = {wolf}')
     host.wait_until(lambda: not auras(ordinary), 'evade did not clear the ordinary aura')
     assert auras(persistent), 'evade cleared the preserved aura'
     assert auras(player_buff), 'evade cleared a finite player buff'
