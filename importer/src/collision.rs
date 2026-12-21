@@ -10,17 +10,33 @@ pub(crate) fn add_client_archive(
     path: &Path,
     priority: i32,
 ) -> Result<bool> {
-    let advice = || {
-        format!(
-            "cannot open client archive {}. Fix its read permissions or remove it if it is optional",
-            path.display()
-        )
-    };
-    if !path.try_exists().with_context(advice)? {
+    if !path
+        .try_exists()
+        .map_err(|e| archive_error(path, e.into()))?
+    {
         return Ok(false);
     }
-    chain.add_archive(path, priority).with_context(advice)?;
+    chain
+        .add_archive(path, priority)
+        .map_err(|e| archive_error(path, e.into()))?;
     Ok(true)
+}
+
+fn archive_error(path: &Path, error: anyhow::Error) -> anyhow::Error {
+    let denied = error.chain().any(|cause| {
+        cause
+            .downcast_ref::<std::io::Error>()
+            .is_some_and(|e| e.kind() == std::io::ErrorKind::PermissionDenied)
+    });
+    let advice = if denied {
+        "read permission denied. Point --client-data at a readable client folder. For an optional patch, use a folder view without it"
+    } else {
+        "archive is unreadable or damaged. Use an intact client copy"
+    };
+    error.context(format!(
+        "cannot open client archive {}: {advice}",
+        path.display()
+    ))
 }
 
 pub(crate) fn open_geometry_chain(data_dir: &Path) -> Result<PatchChain> {
@@ -300,8 +316,22 @@ mod tests {
         std::fs::remove_file(&path).unwrap();
         let message = error.to_string();
         assert!(message.contains(&path.display().to_string()));
-        assert!(message.contains("permissions"));
-        assert!(message.contains("remove"));
+        assert!(message.contains("unreadable or damaged"));
+        assert!(message.contains("intact client copy"));
+        assert!(!message.contains("permission"));
+    }
+
+    #[test]
+    fn permission_denied_suggests_a_readable_client_folder() {
+        let path = Path::new("Data/patch.MPQ");
+        let denied = std::io::Error::from(std::io::ErrorKind::PermissionDenied);
+        let error = archive_error(path, wow_mpq::Error::Io(denied).into());
+        let message = error.to_string();
+        assert!(message.contains("Data/patch.MPQ"));
+        assert!(message.contains("permission denied"));
+        assert!(message.contains("--client-data"));
+        assert!(message.contains("folder view without"));
+        assert!(!message.contains("damaged"));
     }
 
     fn group_with_truncated_tail(colors: bool) -> Vec<u8> {
