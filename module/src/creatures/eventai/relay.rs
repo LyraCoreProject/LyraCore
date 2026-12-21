@@ -3202,6 +3202,13 @@ fn resolve_leaf_participants(
                     | GameObjectCommand::Load(_)
             )
             | RelayInstruction::MapEvent(_)
+            | RelayInstruction::CreateItem(_)
+            | RelayInstruction::MeetingStone(_)
+            | RelayInstruction::TaxiPath(_)
+            | RelayInstruction::SetPvp(_)
+            | RelayInstruction::CreatureControl(
+                super::relay_control::RelayCreatureControl::FailQuest(_)
+            )
     );
     resolve_pair(participants, |subject| match resolve(subject) {
         Err(_) if optional && matches!(subject, RelaySubject::Source | RelaySubject::Selected) => {
@@ -6728,7 +6735,7 @@ mod tests {
     }
 
     #[test]
-    fn delayed_object_and_event_steps_keep_explicit_lookups_when_the_caller_leaves() {
+    fn delayed_steps_keep_explicit_lookups_when_the_caller_leaves() {
         let resolve =
             |pair: &str, action: &str| {
                 let step = parse_step(&format!("2000,0,1,{pair},{action}")).unwrap();
@@ -6736,6 +6743,7 @@ mod tests {
                     match subject {
                         RelaySubject::GameObjectGuid(55) => Ok(vec![55]),
                         RelaySubject::OptionalSelected => Ok(vec![0]),
+                        RelaySubject::Selected => Ok(vec![11]),
                         _ => Err("absent".into()),
                     }
                 })
@@ -6754,6 +6762,10 @@ mod tests {
         );
         let edit = "map-event:69:590:0:0:0:0:-1:0:0";
         assert_eq!(resolve("source>optional-selected", edit).unwrap(), [(0, 0)]);
+        assert_eq!(
+            resolve("selected>source", "creature-control:fail-quest:590").unwrap(),
+            [(11, 0)]
+        );
         assert!(resolve("source>map-event-target:590", edit).is_err());
         assert!(resolve("source>optional-selected", "set-run:1").is_err());
     }
