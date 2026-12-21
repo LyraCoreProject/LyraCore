@@ -215,7 +215,7 @@ def check(host, worlds, character, received):
 
     expiring = listing()
     transfer(host, seller, owner, east, 1, received)
-    expired_mail = f"SELECT item_entry FROM game_mail WHERE recipient_guid = {owner} AND subject = '{ITEM}:1900:3'"
+    expired_mail = f"SELECT item_entry FROM game_mail WHERE recipient_guid = {owner} AND subject = '{ITEM}:0:3'"
     assert not host.rows(expired_mail, west)
     host.call('debug_auction_due', [expiring])
     host.wait_until(lambda: host.rows(expired_mail, west) == [[ITEM]], 'expiry did not follow the seller through Transfer')
