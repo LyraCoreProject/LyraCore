@@ -1,11 +1,12 @@
-"""Duel in Coldridge, fight in the Valley of Trials, then queue for Warsong Gulch.
+"""Duel in Coldridge, fight in the Valley of Trials, then play battlegrounds.
 
-Use eight dedicated clients for four per side. The first three also make
+Use twelve dedicated clients for six per side. The first three also make
 fresh warriors for the outdoor fights. Enable GM commands for travel and
 levels, leaving GM mode off. To check rollover on the next UTC day, rerun
 with WALK_PVP_ROLLOVER set to the token in the kill observation.
 To reuse warriors already at the battlemasters, set WALK_PVP_TEAMS to
-their comma-separated GUIDs in Account order.
+their comma-separated GUIDs in Account order. WALK_PVP_START=alterac resumes
+at the Alterac Valley queue and continues through Arathi Basin.
 """
 
 import math
@@ -188,8 +189,10 @@ def rollover(p, token):
     return f'one lifetime kill, yesterday +{honor}, today empty'
 
 
-WARSONG, ARATHI = 489, 529
-MASTERS = {WARSONG: (14982, 3890), ARATHI: (857, 15006)}
+ALTERAC, WARSONG, ARATHI = 30, 489, 529
+# The 1.12 import selects patch 6 for all three battleground_template rows.
+MINIMUM = {ALTERAC: 20, WARSONG: 4, ARATHI: 6}
+MASTERS = {ALTERAC: (12197, 14942), WARSONG: (14982, 3890), ARATHI: (857, 15006)}
 
 
 def run_together(players, end):
@@ -253,9 +256,10 @@ def queue(teams, bg, origins):
     for side, players in enumerate(teams):
         entry = MASTERS[bg][side]
         for p in players:
-            if bg == ARATHI:
-                command(p, '.level 20')
-                check(p.me[34] == 20, f'level={p.me[34]}')
+            if bg != WARSONG:
+                level = 51 if bg == ALTERAC else 20
+                command(p, f'.level {level}')
+                check(p.me[34] == level, f'level={p.me[34]}')
             deadline = time.monotonic() + 30
             while not (npc := p.nearest(entry, 0x800)):
                 check(time.monotonic() < deadline, f'no living battlemaster {entry} near {p.point}')
@@ -270,10 +274,32 @@ def queue(teams, bg, origins):
             masters[p] = npc
     for p, npc in masters.items():
         p.send(0x2ee, pack('<QIIB', npc, bg, 0, 0))
-    for p in origins:
+    for p in masters:
         p.collect()
         check(statuses(p, bg, 1), f'no queue status for map {bg}')
     return f'{len(origins)} queued at battlemasters {MASTERS[bg]}, map={bg}'
+
+
+def waiting(players, bg):
+    time.sleep(5)
+    for p in players:
+        p.send(0x2d3)
+    for p in players:
+        # A status request can complete on the session tick after a ping.
+        reply = p.wait(0x2d4)
+        check(u32(reply, 4) == bg and u32(reply, 13) == 1 and u32(reply, 21) >= 4000,
+              f'expected a waiting slot for map {bg}, received {reply.hex()}')
+    return f'{len(players)} still waiting, minimum {MINIMUM[bg]} per side'
+
+
+def cancel_queue(players, bg):
+    for p in players:
+        p.send(0x2d5, pack('<IB', bg, 0))
+    for p in players:
+        replies = p.collect()
+        check(any(op == 0x2d4 and u32(body, 4) == 0 for op, body in replies),
+              f'queue slot did not clear for map {bg}')
+    return f'{len(players)} queue slots cleared'
 
 
 def invitations(players, bg):
@@ -535,22 +561,157 @@ def warsong(walk, a, h, origins):
     step('exit', 'all return to queue positions', lambda: leave(origins, WARSONG), needs=['capture_3'])
 
 
-def stables(a):
-    a.move((1166, 1200, -56))
-    banner = object_near(a, 180087)
-    check(banner, 'no neutral stables banner')
-    a.approach(banner)
-    a.send(0x12e, pack('<IH', 21651, 0x800) + cast(21651, banner)[6:])
-    while not world_states(a).get(1769):
-        time.sleep(1)
+def open_banner(p, entry):
+    deadline = time.monotonic() + 8
+    while not (banner := object_near(p, entry)):
+        check(time.monotonic() < deadline, f'no banner {entry} near {p.point}')
+        time.sleep(0.5)
+        p.collect()
+    p.approach(banner)
+    # Opening uses a packed GameObject target instead of a unit target.
+    p.send(0x12e, pack('<IH', 21651, 0x800) + cast(21651, banner)[6:])
+
+
+def await_states(p, expected, players=()):
+    keepalive = time.monotonic() + 20
+    while True:
+        states = world_states(p)
+        if expected.items() <= states.items():
+            p.pending = None
+            return
+        refused = [b.hex() for b in p.packets(0x130) if b.startswith(pack('<I', 21651)) and b[4]]
+        check(not refused, f'Opening refused {refused}')
+        p.pending = f'world states {expected}, received {states}'
+        if time.monotonic() >= keepalive:
+            for peer in players:
+                peer.collect()
+            keepalive = time.monotonic() + 20
+        elif p.world.readable(2):
+            p.receive()
+
+
+def claim(p, players, point, banner, state, bases):
+    cross_field(p, point, players)
+    open_banner(p, banner)
+    # Each node has occupied states for Alliance and Horde, then contested states in that order.
+    await_states(p, {state + 2: 1, 1779: bases - 1, 1778: 0})
+    started = time.monotonic()
+    await_states(p, {state + 2: 0, state: 1, 1779: bases, 1778: 0}, players)
+    elapsed = time.monotonic() - started
+    check(abs(elapsed - 60) < 3, f'contested for {elapsed:.1f}s')
+    return f'contested for {elapsed:.1f}s, Alliance controls {bases}, Horde 0'
+
+
+def resource_rate(a, h, interval):
+    a.collect()
+    h.collect()
+    start = len(h.events)
+    ticks = []
+    while len(ticks) < 3:
+        op, body = a.receive()
+        if op != 0x2c3:
+            continue
+        state, value = unpack_from('<Ii', body)
+        check(state != 1777 or value == 0, f'Horde resources={value} without a node')
+        if state == 1776:
+            ticks.append((time.monotonic(), value))
+    h.collect()
+    values = [value for _, value in ticks]
+    peer = [u32(b, 4) for op, b in h.events[start:] if op == 0x2c3 and u32(b) == 1776]
+    check(values == peer, f'Alliance saw {values}, Horde saw {peer}')
+    seconds = [round(t[0] - s[0], 2) for s, t in zip(ticks, ticks[1:])]
+    check(values == [values[0], values[0] + 10, values[0] + 20]
+          and all(abs(duration - interval) < 2 for duration in seconds),
+          f'Alliance resources={values}, intervals={seconds}')
+    return f'both see Alliance {values}, intervals {seconds}s, Horde 0'
+
+
+def arathi(walk, teams, origins):
+    alliance, horde = teams
+    a, b = alliance[:2]
+    h = horde[0]
+    stables = (1166.79, 1200.13, -56.71)
+    smith = (977.08, 1046.54, -44.83)
+    initial = {p: p.me.get(1254, 0) for p in origins}
+    before = {}
+    started = None
+
+    def defend():
+        cross_field(h, stables, origins)
+        open_banner(h, 180058)
+        await_states(h, {1767: 0, 1770: 1, 1779: 1})
         a.collect()
-    while not world_states(a).get(1776):
-        time.sleep(1)
-        a.collect()
-    states = world_states(a)
-    check(states.get(1769) == 0 and states.get(1767) == states.get(1779) == 1,
-          f'stables={states.get(1767)}, bases={states.get(1779)}')
-    return f'contested then occupied, Alliance resources={states[1776]}'
+        open_banner(a, 180061)
+        await_states(a, {1770: 0, 1767: 1, 1779: 2})
+        _, rows = scoreboard(a)
+        check(rows[a.guid][3:] == (1, 1) and rows[h.guid][3:] == (1, 0),
+              f'Stables defender={rows[a.guid]}, attacker={rows[h.guid]}')
+        return 'Horde assault, Alliance defense, two Alliance bases restored'
+
+    def recapture():
+        open_banner(h, 180058)
+        await_states(h, {1767: 0, 1770: 1, 1779: 1})
+        await_states(h, {1770: 0, 1768: 1, 1779: 1, 1778: 1}, origins)
+        await_states(h, {1777: 10})
+        _, rows = scoreboard(h)
+        check(rows[h.guid][3:] == (2, 0) and rows[a.guid][3:] == (1, 1),
+              f'Stables defender={rows[a.guid]}, attacker={rows[h.guid]}')
+        return 'Horde takes defended Stables and earns 10, one base each'
+
+    def depart():
+        nonlocal started
+        for p in origins:
+            p.collect()
+            before[p] = p.count(20559), p.me.get(1254, 0)
+        started = time.monotonic()
+        return leave({p: origins[p] for p in horde}, ARATHI)
+
+    def finish():
+        while not a.packets(0x23f) and not a.packets(0x240):
+            time.sleep(3)
+            for p in origins:
+                p.collect()
+        elapsed = time.monotonic() - started
+        winner, rows = scoreboard(a)
+        check(295 < elapsed < 320 and winner == 1 and set(rows) == {p.guid for p in alliance},
+              f'ended after {elapsed:.1f}s, winner={winner}, survivors={len(rows)}')
+        resources = world_states(a).get(1776, 0)
+        check(0 < resources < 2000, f'final resources={resources}')
+        for p in origins:
+            p.collect()
+            marks, honor = before[p]
+            change = p.count(20559) - marks, p.me.get(1254, 0) - honor
+            if p in horde:
+                check(change == (0, 0) and not p.packets(0x23f) and not p.packets(0x240),
+                      f'deserter marks/honor={change}')
+                continue
+            bonus = rows[p.guid][2]
+            # At level 20 a win and each resource award pay 41. Holidays double the win.
+            check(p.packets(0x23f) == [b''] and not p.packets(0x240) and change[0] == 3
+                  and bonus in (41 * (resources // 330 + 1), 41 * (resources // 200 + 2))
+                  and p.me.get(1254, 0) - initial[p] == bonus,
+                  f'winner marks/honor change={change}, bonus={bonus}, resources={resources}')
+            check(scoreboard(p) == (winner, rows) and p.count(20559) == marks + 3
+                  and p.me.get(1254, 0) == honor + change[1], 'repeat scoreboard changed awards')
+        return (f'Alliance won after {elapsed:.1f}s at {resources}, 3 marks and {rows[a.guid][2]} '
+                'total bonus honor each, no payout to leavers')
+
+    step = walk.step
+    step('stables', 'claim Stables, contested then controlled',
+         lambda: claim(a, origins, stables, 180087, 1767, 1), needs=['arathi_gates'], timeout=160)
+    step('one_node', 'Alliance alone gains 10 every 12s', lambda: resource_rate(a, h, 12),
+         needs=['stables'], timeout=55)
+    step('blacksmith', 'claim Blacksmith for second base',
+         lambda: claim(b, origins, smith, 180088, 1782, 2), needs=['stables'], timeout=210)
+    step('two_nodes', 'Alliance alone gains 10 every 9s', lambda: resource_rate(b, h, 9),
+         needs=['blacksmith'], timeout=45)
+    step('defend', 'defend Stables against Horde assault', defend, needs=['blacksmith'], timeout=190)
+    step('recapture', 'Horde attacks again and takes Stables', recapture, needs=['defend'], timeout=115)
+    step('arathi_leave', 'Horde returns to its queue locations', depart, needs=['arathi_join'], timeout=90)
+    step('arathi_end', 'Alliance wins after five minutes, only finishers paid', finish,
+         needs=['arathi_leave'], timeout=350)
+    step('arathi_exit', 'Alliance returns to its queue locations',
+         lambda: leave({p: origins[p] for p in alliance}, ARATHI), needs=['arathi_end'], timeout=40)
 
 
 def run(walk):
@@ -558,42 +719,58 @@ def run(walk):
         walk.step('rollover', 'yesterday retains exactly one kill and its honor',
                   lambda: rollover(walk.player, token))
         return
-    check(len(walk.clients) >= 3, 'PvP requires at least three clients')
-    a, b, h = walk.clients[:3]
-    duels(walk, a, b)
-    open_world(walk, a, h)
-    for p in (a, b, h):
-        p.close()
-    teams = ([a, b, *walk.clients[4::2]], [h, *walk.clients[3::2]])
+    clients = walk.clients[:2 * MINIMUM[ARATHI]]
+    check(len(clients) >= 3, 'PvP requires at least three clients')
+    a, b, h = clients[:3]
+    resume = os.getenv('WALK_PVP_START') == 'alterac'
+    if not resume:
+        duels(walk, a, b)
+        open_world(walk, a, h)
+        for p in (a, b, h):
+            p.close()
+    teams = ([a, b, *clients[4::2]], [h, *clients[3::2]])
     existing = {}
     if guids := os.getenv('WALK_PVP_TEAMS'):
-        existing = dict(zip(walk.clients, map(int, guids.split(',')), strict=True))
+        existing = dict(zip(clients, map(int, guids.split(',')), strict=True))
     walk.step('capitals', 'both teams reach the capital cities', lambda: capitals(teams, existing),
-              assisted=True, timeout=180)
-    for bg, name in [(WARSONG, 'warsong'), (ARATHI, 'arathi')]:
+              assisted=True, timeout=220)
+    setup = 'capitals'
+    for bg, name in [(WARSONG, 'warsong'), (ALTERAC, 'alterac'), (ARATHI, 'arathi')]:
+        if resume and bg == WARSONG:
+            continue
         origins = {}
-        setup = 'capitals'
-        if bg == ARATHI and 'withdraw' in walk.results:
-            setup = 'arathi_capitals'
-            walk.step(setup, 'fresh teams without Deserter', lambda: capitals(teams),
-                      assisted=True, timeout=180)
+        enough = min(map(len, teams)) >= MINIMUM[bg]
+        threshold = bg == ARATHI and enough
+        first = [team[:5] for team in teams] if threshold else teams
         walk.step(name + '_queue', 'every player queues at a battlemaster',
-                  lambda: queue(teams, bg, origins), needs=[setup], timeout=100, assisted=bg == ARATHI)
+                  lambda: queue(first, bg, origins), needs=[setup], timeout=120, assisted=bg != WARSONG)
+        ready = name + '_queue'
+        if threshold or not enough:
+            walk.step(name + '_wait', f'no invitation below {MINIMUM[bg]} per side',
+                      lambda: waiting(origins, bg), needs=[ready], timeout=35)
+            if not enough:
+                walk.step(name + '_cancel', 'leave the queue', lambda: cancel_queue(origins, bg),
+                          needs=[ready], timeout=35)
+                continue
+            walk.step('arathi_fill', 'reach six per side', lambda: queue([t[5:] for t in teams], bg, origins),
+                      needs=[ready], assisted=True, timeout=60)
+            ready = 'arathi_fill'
         walk.step(name + '_invite', 'one match invites both teams',
-                  lambda: invitations(origins, bg), needs=[name + '_queue'], timeout=50)
+                  lambda: invitations(origins, bg), needs=[ready], timeout=50)
         walk.step(name + '_join', 'enter on correct teams at 0-0',
                   lambda: port(teams, bg), needs=[name + '_invite'], timeout=45)
         walk.step(name + '_gates', 'gates closed until match starts',
-                  lambda: gates(list(origins)), needs=[name + '_join'], timeout=150)
+                  lambda: gates(list(origins)), needs=[name + '_join'], timeout=210)
         if bg == WARSONG:
             warsong(walk, a, h, origins)
             if walk.results['warsong_invite'] == 'pass' and walk.results['exit'] != 'pass':
                 walk.step('withdraw', 'leave the unfinished instance at the queue locations',
                           lambda: leave(origins, WARSONG), needs=['warsong_join'], timeout=45)
-        else:
-            walk.step('stables', 'claim the stables and gain resources', lambda: stables(a),
-                      needs=['arathi_gates'], timeout=170)
+                setup = 'fresh_teams'
+                walk.step(setup, 'fresh teams without Deserter', lambda: capitals(teams),
+                          assisted=True, timeout=220)
+        elif bg == ARATHI:
+            arathi(walk, teams, origins)
         if walk.results[name + '_invite'] == 'fail':
-            for p in origins:
-                p.send(0x2d5, pack('<IB', bg, 0))
-                p.collect()
+            walk.step(name + '_cancel', 'leave the queue after missing invitations',
+                      lambda: cancel_queue(origins, bg), timeout=35)
