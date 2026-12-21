@@ -34,8 +34,8 @@ def read_exact(sock, count):
 
 
 class Logon:
-    def __init__(self, port):
-        self.socket = socket.create_connection(('127.0.0.1', port), timeout=10)
+    def __init__(self, port, *, host='127.0.0.1'):
+        self.socket = socket.create_connection((host, port), timeout=10)
 
     def challenge(self, username, build=5875):
         self.username = username.upper()
@@ -136,8 +136,8 @@ def auth_session(username, key, server_seed, build=5875, valid_proof=True, addon
 class World:
     """One World Session. `guid` is the Character it entered, or None."""
 
-    def __init__(self, port, username='NATIVE', build=5875, valid_proof=True, key=KEY, addons=()):
-        self.socket = socket.create_connection(('127.0.0.1', port), timeout=10)
+    def __init__(self, port, username='NATIVE', build=5875, valid_proof=True, key=KEY, addons=(), *, host='127.0.0.1'):
+        self.socket = socket.create_connection((host, port), timeout=10)
         self.username = username
         self.guid = None
         self.entered = []
