@@ -1,4 +1,4 @@
-//! vmangos d9173eca boss_kelthuzad.cpp, OnKTAreaTrigger, StartEncounter and UpdateP1.
+//! vMaNGOS boss_kelthuzad.cpp, the introduction and the call for Guardians of Icecrown.
 use super::*;
 use crate::encounter::ENCOUNTER_NOT_STARTED;
 use crate::{game_threat, world};
@@ -8,6 +8,13 @@ use spacetimedb::rand::Rng;
 const ID: u32 = key(MAP, 14);
 const CHANNEL: u32 = 29423;
 const PROTECTED: u32 = NOT_SELECTABLE | IMMUNE_TO_PLAYER;
+const GUARDIAN: u32 = 16441;
+const WINDOWS: [[f32; 2]; 4] = [
+    [3760.57, -5173.93],
+    [3700.14, -5185.68],
+    [3732.62, -5027.67],
+    [3783.36, -5062.35],
+];
 const INTRO: u64 = 320_000;
 const ABOMINATIONS: [u64; 14] = [
     44, 72, 100, 130, 153, 176, 193, 212, 232, 252, 268, 285, 300, 318,
@@ -92,17 +99,21 @@ fn summon_add(
     [x, y]: [f32; 2],
     target: Option<&WorldEntity>,
 ) -> Option<u64> {
-    let orientation = target.map_or_else(
-        || ctx.rng().gen_range(0.0..std::f32::consts::TAU),
-        |unit| {
+    let (orientation, lifetime_ms, despawn) = match target {
+        Some(unit) => {
             let at = world::position(ctx, unit);
-            (at.y - y).atan2(at.x - x)
-        },
-    );
-    let (lifetime_ms, despawn) = if target.is_some() {
-        (1000, mobility::SummonDespawn::TimedOutOfCombat)
-    } else {
-        (0, mobility::SummonDespawn::Manual)
+            (
+                (at.y - y).atan2(at.x - x),
+                1000,
+                mobility::SummonDespawn::TimedOutOfCombat,
+            )
+        }
+        None if entry == GUARDIAN => (0.0, 0, mobility::SummonDespawn::Manual),
+        None => (
+            ctx.rng().gen_range(0.0..std::f32::consts::TAU),
+            0,
+            mobility::SummonDespawn::Manual,
+        ),
     };
     place_temporary_summon(
         ctx,
@@ -132,9 +143,8 @@ pub(crate) fn pull(ctx: &ReducerContext, mut boss: WorldEntity) {
     ) {
         return;
     }
-    for door in [181228, 181402, 181403, 181404, 181405] {
-        set_object_in(ctx, MAP, instance, door, false);
-    }
+    set_object_in(ctx, MAP, instance, 181228, false);
+    windows(ctx, instance, false);
     boss.health = boss.max_health;
     boss.unit_flags |= PROTECTED;
     let boss = boss.update(ctx);
@@ -212,8 +222,13 @@ fn attack(ctx: &ReducerContext, boss: &WorldEntity, entry: u32) -> bool {
         return false;
     }
     let target = &targets[ctx.rng().gen_range(0..targets.len())];
-    let pos = ALCOVES[ctx.rng().gen_range(0..ALCOVES.len())];
-    let Some(add) = summon_add(ctx, boss, entry, pos, Some(target)) else {
+    let (positions, facing) = if entry == GUARDIAN {
+        (WINDOWS.as_slice(), None)
+    } else {
+        (ALCOVES.as_slice(), Some(target))
+    };
+    let pos = positions[ctx.rng().gen_range(0..positions.len())];
+    let Some(add) = summon_add(ctx, boss, entry, pos, facing) else {
         return false;
     };
     eventai::start_zone_combat(ctx, add);
@@ -231,6 +246,22 @@ fn dismiss(ctx: &ReducerContext, adds: Vec<u64>) {
 }
 
 pub(in crate::encounter::dungeons) fn clear(ctx: &ReducerContext, instance: u64) {
+    ctx.db.game_icecrown_aid().instance().delete(instance);
+    let guardians: Vec<_> = ctx
+        .db
+        .game_world_entity()
+        .by_entry()
+        .filter(GUARDIAN)
+        .filter(|u| u.map_id == MAP && u.instance_id == instance && !u.is_player() && !u.dead)
+        .map(|u| u.guid)
+        .collect();
+    for guid in guardians {
+        if crate::combat::is_engaged(ctx, guid) {
+            crate::combat::swing::evade(ctx, guid);
+        } else {
+            crate::creatures::despawn_creature_entity(ctx, guid);
+        }
+    }
     let timers = ctx.db.game_kel_thuzad_intro();
     if let Some(timer) = timers.instance().find(instance) {
         timers.instance().delete(instance);
@@ -240,6 +271,7 @@ pub(in crate::encounter::dungeons) fn clear(ctx: &ReducerContext, instance: u64)
 
 pub(in crate::encounter::dungeons) fn reset(ctx: &ReducerContext, boss: &WorldEntity) {
     clear(ctx, boss.instance_id);
+    windows(ctx, boss.instance_id, false);
     set_object_in(ctx, MAP, boss.instance_id, 181228, true);
     spell::strip_spell_auras(ctx, boss.guid, &[CHANNEL]);
     if let Some(mut unit) = ctx.db.game_world_entity().guid().find(boss.guid) {
@@ -248,6 +280,101 @@ pub(in crate::encounter::dungeons) fn reset(ctx: &ReducerContext, boss: &WorldEn
         unit.update(ctx);
     }
     upsert_state_row(ctx, boss.instance_id, ID, ENCOUNTER_NOT_STARTED, 0);
+}
+
+#[table(accessor = game_icecrown_aid, scheduled(advance_icecrown_aid))]
+pub struct IcecrownAid {
+    #[primary_key]
+    #[auto_inc]
+    pub scheduled_id: u64,
+    pub scheduled_at: ScheduleAt,
+    #[unique]
+    pub instance: u64,
+    pub boss: u64,
+    pub remaining: u8,
+    pub reply_pending: bool,
+}
+crate::outside_table_catalog!(game_icecrown_aid);
+
+fn windows(ctx: &ReducerContext, instance: u64, open: bool) {
+    for entry in 181402..=181405 {
+        set_object_in(ctx, MAP, instance, entry, open);
+    }
+}
+
+pub(crate) fn request_aid(ctx: &ReducerContext, boss: &WorldEntity) {
+    let instance = boss.instance_id;
+    if boss.entry != 15990
+        || boss.map_id != MAP
+        || instance == 0
+        || boss.is_player()
+        || boss.unit_flags & PROTECTED != 0
+        || boss.health == 0
+        || u64::from(boss.health) * 5 >= u64::from(boss.max_health) * 2
+        || get_encounter_state(ctx, instance, ID) != ENCOUNTER_IN_PROGRESS
+        || crate::encounter::get_encounter_data(ctx, instance, ID) != 0
+    {
+        return;
+    }
+    upsert_state_row(ctx, instance, ID, ENCOUNTER_IN_PROGRESS, 1);
+    dialogue::say_by_guid(ctx, boss.guid, 12998);
+    windows(ctx, instance, true);
+    ctx.db.game_icecrown_aid().insert(IcecrownAid {
+        scheduled_id: 0,
+        scheduled_at: due(ctx, time::now_ms(ctx) + 3000),
+        instance,
+        boss: boss.guid,
+        remaining: 5,
+        reply_pending: true,
+    });
+}
+
+#[reducer]
+pub fn advance_icecrown_aid(ctx: &ReducerContext, timer: IcecrownAid) {
+    let mut timer = timer;
+    if !time::scheduler_authorized(ctx)
+        || !ctx
+            .db
+            .game_icecrown_aid()
+            .scheduled_id()
+            .delete(timer.scheduled_id)
+        || get_encounter_state(ctx, timer.instance, ID) != ENCOUNTER_IN_PROGRESS
+    {
+        return;
+    }
+    let Some(boss) = ctx
+        .db
+        .game_world_entity()
+        .guid()
+        .find(timer.boss)
+        .filter(|u| !u.dead && u.map_id == MAP && u.instance_id == timer.instance)
+    else {
+        return;
+    };
+    let delay = if timer.reply_pending {
+        if let Some(king) = ctx
+            .db
+            .game_world_entity()
+            .by_entry()
+            .filter(16980u32)
+            .find(|u| u.map_id == MAP && u.instance_id == timer.instance && !u.is_player())
+        {
+            dialogue::say(ctx, king, 12994);
+        }
+        timer.reply_pending = false;
+        2000
+    } else if attack(ctx, &boss, GUARDIAN) {
+        timer.remaining -= 1;
+        if timer.remaining == 0 {
+            return;
+        }
+        7000
+    } else {
+        100
+    };
+    timer.scheduled_id = 0;
+    timer.scheduled_at = due(ctx, time::now_ms(ctx) + delay);
+    ctx.db.game_icecrown_aid().insert(timer);
 }
 
 fn next_wave(times: &[u64], count: u32) -> u64 {
