@@ -1,6 +1,7 @@
 """A Threat Within, then Kobold Camp Cleanup."""
 
 from collections import Counter
+import math
 from struct import pack, unpack_from
 
 from walk_client import check
@@ -9,12 +10,21 @@ from walk_wire import opcode, u32
 WILLEM, MCBRIDE, VERMIN = 823, 197, 6
 INTRO, CAMP = 783, 7
 ABBEY = (-8912, -143, 81.9)
-CAMP_ROAD = [(-8870, -117, 81), (-8830, -119, 80), (-8790, -119, 83)]
+CAMP_ROAD = [(-8870, -117, 81), (-8830, -133, 81), (-8795, -147, 82)]
+
+
+def vermin(p):
+    fires = [p.points[g] for g, kind in p.types.items()
+             if kind == 5 and p.fields[g].get(3) in (2061, 21007, 21008)]
+    candidates = [g for g, kind in p.types.items()
+                  if kind == 3 and p.fields[g].get(3) == VERMIN and p.fields[g].get(22)
+                  and all(math.dist(p.points[g], fire) > 14 for fire in fires)]
+    return min(candidates, key=lambda g: (p.fields[g][34], math.dist(p.point, p.points[g])), default=None)
 
 
 def find(p, entry):
     p.collect()
-    guid = p.nearest(entry)
+    guid = vermin(p) if entry == VERMIN else p.nearest(entry)
     check(guid, f'no living entry {entry} near {tuple(round(x) for x in p.point)}')
     p.approach(guid)
     return guid
@@ -22,7 +32,7 @@ def find(p, entry):
 
 def travel(p):
     for point in CAMP_ROAD:
-        if p.nearest(VERMIN):
+        if vermin(p):
             break
         p.move(point)
     guid = find(p, VERMIN)
@@ -229,7 +239,10 @@ def run(walk):
         if len(kills) < 10:
             travel(p)
         while len(kills) < 10:
-            kills.append(kill(p, len(kills) + 1)[0])
+            guid, _ = kill(p, len(kills) + 1)
+            kills.append(guid)
+            if p.me.get(1176, 0) < 10 and p.fields[guid].get(143, 0) & 1:
+                p.loot(guid)
         return f'SMSG_QUESTUPDATE_ADD_KILL 10/10, complete bit set, level={p.me[34]}'
 
     def turn_in():
@@ -263,4 +276,4 @@ def run(walk):
     step('reward', 'one completion, XP, money, items and reputation', turn_in, needs=['objective'], timeout=90)
     step('repeat', 'replay pays nothing', repeat, needs=['reward'])
     step('full_bags', 'inventory full, loot stays on corpse', lambda: full_bags(p),
-         needs=['reward'], timeout=600)
+         needs=['objective'], timeout=600)

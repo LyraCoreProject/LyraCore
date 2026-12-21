@@ -40,6 +40,8 @@ class Client:
                 details.append(f'{opcode(op)}={body.hex()}')
             if op in (0x199, 0x191) and len(body) >= 16:
                 details.append(f'{opcode(op)}={unpack_from("<IIII", body)}')
+            if op == 0x1fc and len(body) >= 13:
+                details.append(f'environment kind={body[8]} damage={u32(body, 9)}')
             if op == 0x96 and b'permission denied' in body:
                 details.append('permission denied')
         if self.pending:
@@ -274,7 +276,11 @@ class Client:
         return awards[0]
 
     def open_loot(self, guid):
-        body = self.request(0x15d, pack('<Q', guid), 0x160, pack('<Q', guid))
+        target = pack('<Q', guid)
+        body = self.request(0x15d, target, 0x160, target)
+        if body[8:] == bytes([0, 4]) and guid in self.points:  # LOOT_ERROR_TOO_FAR
+            self.move(self.points[guid])
+            body = self.request(0x15d, target, 0x160, target)
         check(body[8] != 0, f'loot error={body[9]}')
         return u32(body, 9), [unpack_from('<BII', body, 14 + i*22) for i in range(body[13])]
 
