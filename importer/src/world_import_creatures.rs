@@ -2346,6 +2346,9 @@ fn include_scripted_summons(entries: &mut HashSet<u64>) {
         entries.insert(15521);
     }
     // The Naxxramas bosses create these creatures directly, without spawn rows.
+    if entries.contains(&15990) {
+        entries.extend([16427, 16428, 16429, 16441]);
+    }
     if entries.contains(&15928) {
         entries.extend([15929, 15930, 16218]);
     }
@@ -2835,6 +2838,7 @@ pub(crate) mod tests {
              effectMiscValue3 INTEGER, PRIMARY KEY(entry, build));",
         );
         for (boss, expected) in [
+            (15990, HashSet::from([15990, 16427, 16428, 16429, 16441])),
             (15928, HashSet::from([15928, 15929, 15930, 16218])),
             (16061, HashSet::from([16061, 16803])),
             (15952, HashSet::from([15952, 16486])),

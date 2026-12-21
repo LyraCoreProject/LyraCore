@@ -92,6 +92,7 @@ class Enchantments:
     # vmangos SpellEffects.cpp and ItemDefines.h. Each slot holds ID, duration and charges.
     FIELDS = {53: 'field_22', 54: 'field_25'}
     NAMES = {53: 'Permanent enchantment', 54: 'Temporary enchantment'}
+    HANDLED = {53, 54}
 
     @classmethod
     def measure(cls, connection, traces):
@@ -137,5 +138,4 @@ class Enchantments:
                         evidence = (scenario, spell)
                         covered[kind] = min(covered.get(kind, evidence), evidence)
 
-        # The importer maps effect 54. Effect 53 falls through to E_SCRIPTED.
-        return dict(users), covered, set(users) & {54}, {kind: cls.NAMES[kind] for kind in users}
+        return dict(users), covered, set(users) & cls.HANDLED, {kind: cls.NAMES[kind] for kind in users}
