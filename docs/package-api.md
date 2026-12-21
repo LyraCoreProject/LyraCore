@@ -427,6 +427,11 @@ Name this root only from a Package file whose first non-blank line is
 `#![cfg(feature = "debug_reducers")]`. The lint refuses it anywhere else, and no exemption clears
 it, because a release build would compile that file without the root.
 
+A Package Fixture can register `on_fixture_spell_cast` and `on_fixture_spell_impact` with
+`game_hook!` in a debug-only file. Each observer receives the live event row immediately after
+insertion, including its assigned ID. Filter cast events by kind to distinguish launch from start
+or interruption. These observers are absent from release builds and the Runtime Script catalogue.
+
 ### Package tests (test only)
 
 `crate::package::test` exists only in a Module test build. It holds what a Package's own unit tests

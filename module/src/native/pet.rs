@@ -1007,6 +1007,15 @@ pub(crate) fn changed(
     }
 }
 
+pub(crate) fn broken(ctx: &ReducerContext, owner: u64) {
+    super::send_to_character(
+        ctx,
+        owner,
+        ServerOpcodeMessage::SMSG_PET_BROKEN,
+        super::EncodeFailure::Log,
+    );
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1088,13 +1097,4 @@ mod tests {
             assert_eq!((packet.opcode, packet.body), (0x0173, vec![body]));
         }
     }
-}
-
-pub(crate) fn broken(ctx: &ReducerContext, owner: u64) {
-    super::send_to_character(
-        ctx,
-        owner,
-        ServerOpcodeMessage::SMSG_PET_BROKEN,
-        super::EncodeFailure::Log,
-    );
 }

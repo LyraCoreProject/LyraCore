@@ -144,6 +144,16 @@ fn item_projection(
     ))
 }
 
+fn projection_entity(ctx: &ReducerContext, guid: u64) -> Result<crate::WorldEntity, String> {
+    let entity = ctx
+        .db
+        .game_world_entity()
+        .guid()
+        .find(guid)
+        .ok_or("projected WorldEntity is missing")?;
+    Ok(entity)
+}
+
 fn entity_projection(
     ctx: &ReducerContext,
     connection_id: ConnectionId,
@@ -151,12 +161,7 @@ fn entity_projection(
     viewer: u64,
     full: bool,
 ) -> Result<(String, String, u8, u64), String> {
-    let entity = ctx
-        .db
-        .game_world_entity()
-        .guid()
-        .find(guid)
-        .ok_or("projected WorldEntity is missing")?;
+    let entity = projection_entity(ctx, guid)?;
     let mut view = native::view::entity(ctx, &entity);
     let items = if entity.is_player() {
         native::view::items(ctx, guid)

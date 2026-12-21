@@ -91,7 +91,7 @@ fn leash_pass(ctx: &ReducerContext) {
             last.due(now_ms)
                 && (last.spline_until_ms != 0
                     || last.changed(
-                        (target.x, target.y, target.z),
+                        crate::world::Position::stored(&target).point(),
                         super::is_translating(target.movement_flags),
                     ))
         }) {
@@ -528,6 +528,10 @@ fn pacified_melee(unit_flags: u32, ranged_spell_id: u32) -> bool {
 }
 
 // Returns the attacker while its row may remain, for the next swing check.
+#[expect(
+    clippy::too_many_lines,
+    reason = "Keep the ordered swing gates and hand timers in one attack resolution path"
+)]
 fn resolve_attack(
     ctx: &ReducerContext,
     mut atk: MeleeAttack,
@@ -1262,6 +1266,22 @@ fn roll_daze(
     }
 }
 
+fn report_melee_interrupt(
+    ctx: &ReducerContext,
+    attacker: &WorldEntity,
+    queued_spell: u32,
+    failure_reason: u8,
+) {
+    SpellCastEvent::insert(
+        ctx,
+        SpellCastEvent {
+            is_interrupted: true,
+            failure_reason,
+            ..SpellCastEvent::signal_at(ctx, attacker, queued_spell, SpellCastEventKind::Interrupt)
+        },
+    );
+}
+
 // vmangos AttackerStateUpdate; an extra attack never fires the queued strike.
 fn fire_melee_swing(
     ctx: &ReducerContext,
@@ -1295,18 +1315,11 @@ fn fire_melee_swing(
                         return;
                     }
                     Err(refusal) => {
-                        SpellCastEvent::insert(
+                        report_melee_interrupt(
                             ctx,
-                            SpellCastEvent {
-                                is_interrupted: true,
-                                failure_reason: refusal.reason.failure_code(),
-                                ..SpellCastEvent::signal_at(
-                                    ctx,
-                                    attacker,
-                                    queued_spell,
-                                    SpellCastEventKind::Interrupt,
-                                )
-                            },
+                            attacker,
+                            queued_spell,
+                            refusal.reason.failure_code(),
                         );
                         // Unit::AttackerStateUpdate falls through to a normal swing.
                         queued_spell = 0;

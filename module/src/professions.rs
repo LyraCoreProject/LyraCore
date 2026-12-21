@@ -242,16 +242,17 @@ pub(crate) fn apply_fish(ctx: &ReducerContext, guid: u64) -> Result<(), crate::R
         crate::skill::APPRENTICE_CAP,
     );
     let at = crate::world::position(ctx, &player);
-    let rows: Vec<LootRow> = crate::terrain::zone_id_at(ctx, player.map_id, at.x, at.y)
-        .map(|zone| {
-            ctx.db
-                .game_fishing_loot()
-                .by_zone()
-                .filter(&zone)
-                .map(LootRow::from)
-                .collect()
-        })
-        .unwrap_or_default();
+    let rows: Vec<LootRow> =
+        crate::terrain::zone_id_at_height(ctx, player.map_id, at.x, at.y, at.z)
+            .map(|zone| {
+                ctx.db
+                    .game_fishing_loot()
+                    .by_zone()
+                    .filter(&zone)
+                    .map(LootRow::from)
+                    .collect()
+            })
+            .unwrap_or_default();
     let mut conditions = crate::loot::LootConditions::new(ctx, None, &[guid]);
     let winners = crate::loot::roll_loot_rows(ctx, guid, rows, &mut conditions);
     for (fish, count) in catches(conditions.kept(winners), ctx.random::<usize>()) {

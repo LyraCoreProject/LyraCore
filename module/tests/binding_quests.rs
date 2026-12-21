@@ -265,9 +265,7 @@ fn assert_combat_lifetime(node: &Standalone, summon: &BTreeMap<String, String>) 
     life
 }
 
-#[test]
-#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn binding_items_require_the_circle_and_complete_both_quest_variants_without_replacing_a_pet() {
+fn binding_world() -> Standalone {
     let mut node = Standalone::start("binding-quests");
     node.publish_module();
     node.assert_call("claim_operator", &[]);
@@ -275,6 +273,13 @@ fn binding_items_require_the_circle_and_complete_both_quest_variants_without_rep
     node.assert_sql("UPDATE game_character SET level = 20, class = 9, race = 1 WHERE guid = 1");
     node.assert_call("debug_spawn_player_entity", &[PLAYER]);
     node.assert_sql("UPDATE game_world_entity SET simulation_indexed = false, level = 20, health = 100000, max_health = 100000 WHERE guid = 1");
+    node
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn binding_items_require_the_circle_and_complete_both_quest_variants_without_replacing_a_pet() {
+    let node = binding_world();
     copy_template(
         &node,
         "game_creature_template",

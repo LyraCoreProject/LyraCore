@@ -941,28 +941,34 @@ fn a_speech_override_changes_only_that_delivery_of_a_shared_line() {
 
 #[test]
 fn creature_whispers_require_and_keep_a_character_recipient() {
-    let mode = lyracore_shared::chat::broadcast_chat::CREATURE_WHISPER;
-    for (target, delivered) in [
-        (InstructionTarget::CurrentOpponent, true),
-        (InstructionTarget::SelfActor, false),
+    use lyracore_shared::chat::broadcast_chat::{CREATURE_BOSS_WHISPER, CREATURE_WHISPER};
+    for (speech, mode) in [
+        (SpeechMode::Whisper, CREATURE_WHISPER),
+        (SpeechMode::Say, CREATURE_BOSS_WHISPER),
     ] {
-        let mut scenario = world()
-            .eventai_broadcast(11929, "Use the console", mode)
-            .eventai_native_definition(definition(
-                EventAiSubject::Entry(ENTRY),
-                703,
-                InstructionSelection::All,
-                vec![CreatureInstruction::Speak(SpeakInstruction {
-                    mode: SpeechMode::Whisper,
-                    broadcast_ids: vec![11929],
-                    legacy_text: String::new(),
-                    target,
-                })],
-            ));
-        dispatch(&mut scenario, CREATURE);
-        assert_eq!(!scenario.eventai_speech().is_empty(), delivered);
-        if delivered {
-            assert_eq!(scenario.eventai_speech_targets(), vec![(CREATURE, TARGET)]);
+        for (target, delivered) in [
+            (InstructionTarget::CurrentOpponent, true),
+            (InstructionTarget::SelfActor, false),
+        ] {
+            let mut scenario = world()
+                .eventai_broadcast(11929, "Use the console", mode)
+                .eventai_native_definition(definition(
+                    EventAiSubject::Entry(ENTRY),
+                    703,
+                    InstructionSelection::All,
+                    vec![CreatureInstruction::Speak(SpeakInstruction {
+                        mode: speech,
+                        broadcast_ids: vec![11929],
+                        legacy_text: String::new(),
+                        target,
+                    })],
+                ));
+            dispatch(&mut scenario, CREATURE);
+            assert_eq!(!scenario.eventai_speech().is_empty(), delivered);
+            if delivered {
+                assert_eq!(scenario.eventai_speech()[0].1, mode);
+                assert_eq!(scenario.eventai_speech_targets(), vec![(CREATURE, TARGET)]);
+            }
         }
     }
 }

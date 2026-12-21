@@ -227,7 +227,7 @@ pub(crate) fn linked_graveyard(
 
     let map = ctx.db.game_map().id().find(map_id);
     let areas = ctx.db.game_area();
-    let terrain_area = crate::terrain::area_id_at(ctx, map_id, x, y);
+    let terrain_area = crate::terrain::area_id_at_height(ctx, map_id, x, y, z);
     // AreaEntry::GetByAreaFlagAndMap falls back to the map's linked zone.
     let entry = terrain_area
         .and_then(|id| areas.id().find(id))

@@ -420,6 +420,7 @@ impl GameObjectSkillups {
     index(accessor = by_map, btree(columns = [map_id])),
     index(accessor = by_grid, btree(columns = [map_id, grid_x, grid_y])),
 
+    index(accessor = by_spawn_flags, btree(columns = [spawn_flags])),
     index(accessor = by_respawn_at, btree(columns = [respawn_at_micros])),
     index(
         accessor = by_template_scope,
@@ -3835,14 +3836,16 @@ pub(crate) fn request_use_gameobject(
     ctx: &ReducerContext,
     caster_guid: u64,
     go_guid: u64,
-) -> Result<bool, crate::actor::ActionRefusal> {
+) -> Result<(), crate::actor::ActionRefusal> {
     // Delete queues removal until the next map update, but the client
     // may no longer use the object during that interval.
     if script::removing(ctx, go_guid) {
-        return Ok(false);
+        return Ok(());
     }
     let (go, tmpl) = usable_go(ctx, caster_guid, go_guid)?;
-    use_resolved_gameobject(ctx, caster_guid, go, tmpl, UseSource::Request).map_err(Into::into)
+    use_resolved_gameobject(ctx, caster_guid, go, tmpl, UseSource::Request)
+        .map(drop)
+        .map_err(Into::into)
 }
 
 pub(crate) fn apply_use_gameobject(
@@ -4051,6 +4054,10 @@ enum UseSource {
 }
 
 /// Returns whether the client can open a chest Loot Window for this use.
+#[expect(
+    clippy::too_many_lines,
+    reason = "Keep the object type dispatch together with shared use and script preconditions"
+)]
 fn use_resolved_gameobject(
     ctx: &ReducerContext,
     caster_guid: u64,
@@ -4592,6 +4599,26 @@ fn use_resolved_gameobject(
                         && (actor.map_id, actor.instance_id) == (user.map_id, user.instance_id)
                 })
     }))
+}
+
+// Limit the pass to the nonzero flag index. Combined flags also carry ACTIVE.
+pub(crate) fn active_placements<'a>(
+    ctx: &'a ReducerContext,
+    covers: impl Fn(u64) -> bool + 'a,
+) -> impl Iterator<Item = GameObject> + 'a {
+    ctx.db
+        .game_gameobject()
+        .by_spawn_flags()
+        .filter(1u32..)
+        .filter(move |go| wakes_cells(go, &covers, || resident_placement(ctx, go)))
+}
+
+fn wakes_cells(
+    go: &GameObject,
+    covers: impl Fn(u64) -> bool,
+    resident: impl FnOnce() -> bool,
+) -> bool {
+    environment::active_spawn(go) && covers(go.instance_id) && resident()
 }
 
 // A grid visit includes spent traps and inactive script summons, but
@@ -5444,6 +5471,20 @@ mod tests {
         for kind in [go_type::CHAIR, go_type::CHEST, go_type::CAMERA, 14] {
             assert!(!usable_mounted(kind, true));
         }
+    }
+
+    #[test]
+    fn only_resident_active_placements_in_this_tick_scope_wake_creatures() {
+        use lyracore_shared::constants::creature_spawn_flags::{ACTIVE, DYNAMIC_RESPAWN_TIME};
+        let mut go = fixture_object();
+        go.instance_id = 17;
+        let scope = |id| id == 17;
+        assert!(!wakes_cells(&go, scope, || unreachable!()));
+        go.spawn_flags = ACTIVE | DYNAMIC_RESPAWN_TIME;
+        assert!(wakes_cells(&go, scope, || true));
+        assert!(!wakes_cells(&go, scope, || false));
+        go.instance_id = 18;
+        assert!(!wakes_cells(&go, scope, || unreachable!()));
     }
 
     fn fixture_object() -> GameObject {

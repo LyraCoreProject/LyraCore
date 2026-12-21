@@ -97,7 +97,7 @@ pub(super) fn start(
         creature_guid,
         target_guid,
         emote_id,
-        orientation: source.orientation,
+        orientation: crate::world::position(ctx, &source).orientation,
         cleanup_ms: now + CLEANUP_MS,
         cleanup: false,
     });
@@ -154,7 +154,8 @@ pub fn advance_targeted_emote(ctx: &ReducerContext, row: TargetedEmote) {
     let action = response(row.cleanup, idle, row.orientation, || {
         let unit = target(ctx, &source, row.target_guid)?;
         let at = crate::world::position(ctx, &unit);
-        Some((at.y - source.y).atan2(at.x - source.x))
+        let pose = crate::world::position(ctx, &source);
+        Some((at.y - pose.y).atan2(at.x - pose.x))
     });
     match action {
         Response::Cancel => {}

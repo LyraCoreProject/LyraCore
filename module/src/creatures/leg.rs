@@ -9,6 +9,8 @@ use super::tick::{game_creature_spline, CreaturePath, CreaturePathPoint};
 use crate::world::MoveClock;
 use crate::{game_world_entity, CreatureSpline, WorldEntity};
 
+const SCRIPT_ROUTE_QUERIES: usize = 16;
+
 pub(crate) struct Course {
     to: (f32, f32, f32),
     duration_ms: u32,
@@ -223,7 +225,7 @@ pub(crate) fn stage_raw_path(
     dur_ms: u32,
     elapsed_ms: u32,
 ) -> Result<(), String> {
-    if points.len() > lyracore_shared::movement_path::MAX_POINTS
+    if points.len() > SCRIPT_ROUTE_QUERIES * lyracore_shared::movement_path::MAX_POINTS
         || points
             .iter()
             .any(|p| !super::ai::finite_point(p.x, p.y, p.z))
@@ -640,8 +642,9 @@ pub(super) fn route_to(
     let mut points = Vec::new();
     let mut start = from;
     // A navigation query is capped at the length of one normal walking leg.
-    // Continue at the last vertex while the route advances toward the goal.
-    loop {
+    // Bound navigation work independently of the packet vertex limit.
+    // Each query may return up to 112 yards or 64 vertices.
+    for _ in 0..SCRIPT_ROUTE_QUERIES {
         let route =
             crate::nav::scripted_path(ctx, mover.map_id, mover.instance_id, start, to, slopes);
         let Some(&last) = route.points.last() else {
@@ -650,9 +653,10 @@ pub(super) fn route_to(
         let done = arrives(&route.points, to)
             || route.step.clipping.is_some()
             || movement_path::distance(last, to) >= movement_path::distance(start, to)
-            || movement_path::length(start, &route.points) < movement_path::MAX_DISTANCE - 0.1;
+            || (route.points.len() < movement_path::MAX_POINTS
+                && movement_path::length(start, &route.points) < movement_path::MAX_DISTANCE - 0.1);
         points.extend(route.points);
-        if done || points.len() >= movement_path::MAX_POINTS {
+        if done {
             break;
         }
         start = last;
@@ -661,21 +665,20 @@ pub(super) fn route_to(
     let mut path = Vec::new();
     let mut start = from;
     let mut remaining = points.as_slice();
-    while !remaining.is_empty() && path.len() < movement_path::MAX_POINTS {
-        let next =
-            if options & 0x100 != 0 || remaining.len() > movement_path::MAX_POINTS - path.len() {
-                remaining
-                    .iter()
-                    .rposition(|&point| clear(start, point))
-                    .unwrap_or(0)
-            } else {
-                0
-            };
+    while !remaining.is_empty() {
+        let next = if options & 0x100 != 0 {
+            remaining
+                .iter()
+                .rposition(|&point| clear(start, point))
+                .unwrap_or(0)
+        } else {
+            0
+        };
         start = remaining[next];
         path.push(start);
         remaining = &remaining[next + 1..];
     }
-    if options & 0x08 != 0 {
+    if options & 0x08 != 0 || path.len() > movement_path::MAX_POINTS {
         return Some(path);
     }
     // MoveSpline times the original vertices. The packet encoder guards

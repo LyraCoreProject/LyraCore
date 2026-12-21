@@ -470,6 +470,9 @@ pub struct NativePlayer {
     pub invisibility_rank: Option<u8>,
     // Idle sessions have no deadline and use u64::MAX.
     pub ack_due_micros: u64,
+    // Client-reported round trip. Charge caps total extrapolation at 1500 ms.
+    #[default(0u32)]
+    pub latency_ms: u32,
 }
 
 pub(crate) fn group_event(

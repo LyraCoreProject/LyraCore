@@ -2179,6 +2179,10 @@ fn parse_participants(encoded: &str) -> Result<RelayParticipants, String> {
     })
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "Keep the relay instruction grammar together in opcode order"
+)]
 fn parse_instruction(encoded: &str) -> Result<RelayInstruction, String> {
     if let Some(subject) = encoded.strip_prefix("terminate-if-present:") {
         return Ok(RelayInstruction::TerminateInvocation(RelayTerminate {

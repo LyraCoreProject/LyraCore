@@ -115,9 +115,13 @@ impl CreatureSpline {
         self.repair_cell(ctx);
     }
 
-    pub(crate) fn repair_cell(mut self, ctx: &ReducerContext) {
+    fn stamp_cell(&mut self) {
         (self.grid_x, self.grid_y) = spatial::grid_cell(self.sx, self.sy);
         self.cell = spatial::grid_cell_id(self.grid_x, self.grid_y);
+    }
+
+    pub(crate) fn repair_cell(mut self, ctx: &ReducerContext) {
+        self.stamp_cell();
         // Repairing an index must not restart the client's current spline.
         ctx.db.game_creature_spline().guid().update(self);
     }
@@ -140,8 +144,156 @@ impl CreatureSpline {
         } else {
             table.insert(self)
         };
-        crate::native::creature::spline_changed(ctx, &row);
+        // The server retains the destination, inform and clock of the whole route.
+        // Only the live movement packet stops at the wire boundary.
+        let mut packet = row;
+        packet.limit_packet();
+        crate::native::creature::spline_changed(ctx, &packet);
     }
+
+    pub(super) fn packet_end(
+        &self,
+        points: &[lyracore_shared::movement_path::Point],
+    ) -> Option<usize> {
+        if points.len() <= lyracore_shared::movement_path::MAX_POINTS && !self.scripted_point {
+            return None;
+        }
+        let count = packet_vertices(points, self.flying);
+        (count < points.len()).then_some(count)
+    }
+
+    fn limit_packet(&mut self) {
+        use lyracore_shared::movement_path;
+        let Some(path) = self.path.as_ref() else {
+            return;
+        };
+        if path.points.len() <= movement_path::MAX_POINTS && !self.scripted_point {
+            return;
+        }
+        let points: Vec<_> = path.points.iter().map(|p| (p.x, p.y, p.z)).collect();
+        let Some(count) = self.packet_end(&points) else {
+            return;
+        };
+        let from = (self.sx, self.sy, self.sz);
+        let fraction =
+            movement_path::length(from, &points[..count]) / movement_path::length(from, &points);
+        self.dur_ms = ((self.dur_ms as f32 * fraction).round() as u32).max(1);
+        self.facing = false;
+        self.inform_point = None;
+        (self.dx, self.dy, self.dz) = points[count - 1];
+        self.path.as_mut().unwrap().points.truncate(count);
+    }
+
+    pub(super) fn continue_path(self, ctx: &ReducerContext, at: (f32, f32, f32), next: usize) {
+        if let Some(row) = self.rebase(crate::time::now_micros(ctx), at, next) {
+            row.store(ctx, true);
+        }
+    }
+
+    fn rebase(mut self, now: u64, at: (f32, f32, f32), next: usize) -> Option<Self> {
+        let path = self.path.as_mut()?;
+        let elapsed = now.saturating_sub(self.start_micros) / 1000;
+        if next >= path.points.len() || elapsed >= u64::from(self.dur_ms) {
+            return None;
+        }
+        path.points.drain(..next);
+        self.start_micros += elapsed * 1000;
+        self.dur_ms -= elapsed as u32;
+        self.spline_id = super::leg::next_spline_id((now / 1000) as u32, self.spline_id);
+        (self.sx, self.sy, self.sz) = at;
+        self.stamp_cell();
+        Some(self)
+    }
+}
+
+fn packet_vertices(points: &[lyracore_shared::movement_path::Point], flying: bool) -> usize {
+    use lyracore_shared::movement_path::{packed_offset, MAX_PACKET_VERTICES};
+    let mut count = points.len().min(MAX_PACKET_VERTICES);
+    while !flying
+        && count > 1
+        && points[..count - 1]
+            .iter()
+            .any(|&p| packed_offset(points[count - 1], p).is_none())
+    {
+        count -= 1;
+    }
+    count
+}
+
+#[test]
+fn noncompressible_paths_retain_the_tail_after_the_packet_boundary() {
+    for count in [64u32, 65, 80, 81, 82, 99] {
+        let path = CreaturePath {
+            points: (1..=count)
+                .map(|i| CreaturePathPoint {
+                    x: i as f32,
+                    y: (i % 2) as f32,
+                    z: 0.0,
+                })
+                .collect(),
+            navigation: crate::nav::NavigationInputs {
+                imported_revision: None,
+                navigation_enabled: false,
+                collision_enabled: false,
+                coverage_enabled: false,
+                static_generation: None,
+                coverage_generation: None,
+            },
+        };
+        let row = CreatureSpline {
+            dx: count as f32,
+            dy: (count % 2) as f32,
+            dur_ms: count * 100,
+            path: Some(path),
+            scripted_point: true,
+            inform_point: Some(7),
+            facing: true,
+            guid: 1,
+            start_micros: 0,
+            sx: 0.,
+            sy: 0.,
+            sz: 0.,
+            dz: 0.,
+            map_id: 0,
+            instance_id: 0,
+            grid_x: 0,
+            grid_y: 0,
+            spline_id: 1,
+            run: false,
+            cell: 0,
+            facing_angle: 0.,
+            back_off_from: 0,
+            flying: false,
+            ignore_ground: false,
+            charge_victim: 0,
+            walk_speed: 2.5,
+        };
+        let mut packet = row.clone();
+        packet.limit_packet();
+        assert_eq!(packet.dx, count.min(81) as f32);
+        assert_eq!(packet.dur_ms, count.min(81) * 100);
+        assert_eq!(packet.inform_point, (count <= 81).then_some(7));
+        assert_eq!(packet.facing, count <= 81);
+        if count > 81 {
+            let mut tail = row.rebase(7_900_000, (79.0, 1.0, 0.0), 79).unwrap();
+            let (gx, gy) = spatial::grid_cell(79.0, 1.0);
+            assert_eq!((tail.grid_x, tail.grid_y), (gx, gy));
+            assert_eq!(tail.cell, spatial::grid_cell_id(gx, gy));
+            tail.limit_packet();
+            assert_eq!(
+                tail.start_micros + u64::from(tail.dur_ms) * 1000,
+                u64::from(count) * 100_000
+            );
+            assert_eq!(tail.dx, count as f32);
+            assert_eq!(tail.path.unwrap().points[0].x, 80.0);
+            assert_eq!(tail.inform_point, Some(7));
+            assert!(tail.facing);
+        }
+    }
+    assert_eq!(
+        packet_vertices(&[(0.0, 0.0, 0.0), (300.0, 0.0, 0.0)], false),
+        1
+    );
 }
 
 #[table(accessor = game_creature_move_schedule, scheduled(tick_creatures))]
@@ -453,7 +605,17 @@ pub(crate) fn active_cell_creatures(
         .filter(&true)
         .filter_map(|state| entities.guid().find(state.creature_guid))
         .filter_map(|e| active_object_center(scope, &e, || crate::world::position(ctx, &e)));
-    let cells = active_cells(players.chain(companions).chain(objects));
+    let placements = crate::gameobject::active_placements(ctx, |instance| scope.covers(instance))
+        .map(|go| {
+            (
+                go.map_id,
+                go.instance_id,
+                go.x,
+                go.y,
+                crate::combat::grid_activation_distance(go.map_id),
+            )
+        });
+    let cells = active_cells(players.chain(companions).chain(objects).chain(placements));
     let slice = scope.slice();
     // A formation can activate many empty cells. Read adjacent cell ids
     // together through the same (map, instance, cell) index.

@@ -45,6 +45,10 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "crates/lyracore-protocol/src/codec/movement.rs", function = "linear_packet_holds_eighty_offsets_and_one_absolute_destination", rung = "codec" },
+    { path = "module/src/native/creature.rs", function = "late_viewer_receives_the_full_route_beyond_the_live_packet_limit", rung = "unit" },
+    { path = "module/src/creatures/tick/mod.rs", function = "noncompressible_paths_retain_the_tail_after_the_packet_boundary", rung = "unit" },
+    { path = "crates/lyracore-shared/src/constants.rs", function = "a_state_emote_is_one_emotes_dbc_marks_as_held", rung = "unit" },
     { path = "module/src/creatures/cycle/harness/eventai_profile.rs", function = "a_summon_removed_on_spawn_neither_notifies_its_owner_nor_starts_its_relay", rung = "unit" },
     { path = "module/src/creatures/ignatz.rs", function = "only_the_attack_that_resumes_against_the_escort_gets_an_answer", rung = "unit" },
     { path = "module/tests/quest_gossip_scripts.rs", function = "a_long_script_move_inherits_walk_and_reaches_the_destination", rung = "durable_module" },
@@ -717,6 +721,18 @@ tests = [
   { path = "importer/src/eventai_vmangos_scripts.rs", function = "jarven_and_the_altars_change_only_the_selected_objects_flags", rung = "unit" },
   { path = "importer/src/eventai_vmangos_scripts.rs", function = "fizzule_and_calvin_restore_faction_at_home_or_by_explicit_reset", rung = "unit" },
 ]
+
+[[known_gaps]]
+description = "C03 Creature emotes use a fixed state list and treat other nonzero IDs as events. The reference rejects unknown IDs and reads the state type from Emotes.dbc. Shipped impact is unknown."
+path = "module/src/creatures/rest.rs"
+symbol = "play_emote"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Unit.cpp#L1860-L1872"
+
+[[known_gaps]]
+description = "M04 Scripted point movement can terminate at the retained prefix of a long route. Core caps the search and packed path at 64 points and uses the last retained vertex as the endpoint. The reference continues a noncyclic linear spline across packets. Distinguish genuine blocked routes and forced endpoints."
+path = "module/src/creatures/leg.rs"
+symbol = "route_to"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Unit.cpp#L10647-L10657"
 
 [vmangos]
 commit = "464179081673cfd240f7ffe7f0daf96bca0b5a70"

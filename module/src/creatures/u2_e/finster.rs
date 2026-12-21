@@ -85,7 +85,10 @@ pub(super) fn update(
         if let Some(boss) = eventai::scourge::nearby(ctx, unit, SAURFANG, 533)
             .first()
             .and_then(|&guid| ctx.db.game_world_entity().guid().find(guid))
-            .filter(|u| crate::terrain::zone_id_at(ctx, u.map_id, u.x, u.y) == Some(1377))
+            .filter(|u| {
+                let at = crate::world::position(ctx, u);
+                crate::terrain::zone_id_at(ctx, u.map_id, at.x, at.y) == Some(1377)
+            })
         {
             forget(ctx, boss.guid);
             arm(ctx, &boss, u64::MAX);

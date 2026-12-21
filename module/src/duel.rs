@@ -164,7 +164,7 @@ impl RequestParticipant {
 /// map, whose terrain may be missing.
 fn may_duel_at(ctx: &ReducerContext, entity: &crate::WorldEntity) -> bool {
     let at = crate::world::position(ctx, entity);
-    match crate::terrain::area_at(ctx, entity.map_id, at.x, at.y) {
+    match crate::terrain::area_at_height(ctx, entity.map_id, at.x, at.y, at.z) {
         Some(area) => area.flags & AREA_FLAG_DUEL != 0,
         None => !lyracore_shared::instance::has_instance_population(entity.map_id),
     }

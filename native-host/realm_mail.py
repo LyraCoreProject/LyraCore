@@ -44,17 +44,19 @@ def check(host, worlds, character, received):
 
     second.send(0x4b)
     received(second, 0x4d)
-    send(first, 'rEaLmReAdEr', 'offline money', 'private across Shards', money=100)
-    original = letter(west, 'offline money')
+    send(first, 'rEaLmReAdEr', 'delivery: offline money', 'private across Shards', money=100)
+    original = letter(west, 'delivery: offline money')
     assert money(east, sender) == 4870
-    assert not host.rows("SELECT id FROM game_mail WHERE subject = 'offline money'", east)
+    assert not host.rows("SELECT id FROM game_mail WHERE subject = 'delivery: offline money'", east)
+    host.call('debug_deliver_mail_fixture', [recipient, 'delivery: offline money'], database=west)
     enter(second, recipient)
     settled(host, west, recipient)
     assert text(second, original) == struct.pack('<I', original) + b'private across Shards\0'
     assert text(first, original) == struct.pack('<I', original) + b'\0'
     request(second, 0x245, original, 1)
     assert money(west, recipient) == 5100
-    request(second, 0x245, original, 1, 6)
+    request(second, 0x245, original, 1)
+    assert money(west, recipient) == 5100
     request(second, 0x24a, original, 5)
     copy, old_text = host.rows(f'SELECT guid, item_text_id FROM game_item_instance WHERE owner_guid = {recipient} AND entry = 8383', west)[0]
     assert text(second, old_text, copy) == struct.pack('<I', old_text) + b'private across Shards\0'
@@ -81,15 +83,16 @@ def check(host, worlds, character, received):
     request(first, 0x245, payment, 1)
     assert money(east, sender) == 5090
 
-    send(first, 'Realmreader', 'return across Shards', money=10)
-    back = letter(west, 'return across Shards')
+    send(first, 'Realmreader', 'delivery: return across Shards', money=10)
+    back = letter(west, 'delivery: return across Shards')
+    host.call('debug_deliver_mail_fixture', [recipient, 'delivery: return across Shards'], database=west)
     request(second, 0x248, back, 3)
-    returned = letter(east, 'return across Shards')
+    returned = letter(east, 'delivery: return across Shards')
     assert host.rows(f'SELECT recipient_guid, sender_guid, money, check_flags FROM game_mail WHERE id = {returned}', east) == [[sender, recipient, 10, 2]]
     request(first, 0x248, returned, 3)
-    again = letter(west, 'return across Shards')
+    again = letter(west, 'delivery: return across Shards')
     assert host.rows(f'SELECT recipient_guid, sender_guid, money, check_flags FROM game_mail WHERE id = {again}', west) == [[recipient, sender, 10, 2]]
-    assert not host.rows("SELECT id FROM game_mail WHERE subject = 'return across Shards'", east)
+    assert not host.rows("SELECT id FROM game_mail WHERE subject = 'delivery: return across Shards'", east)
 
     host.call('debug_grant_item', [sender, 5090050, 1], database=east)
     delayed_item = host.rows(f'SELECT guid FROM game_item_instance WHERE owner_guid = {sender} AND entry = 5090050', east)[0][0]
@@ -107,7 +110,7 @@ def check(host, worlds, character, received):
     assert not host.rows("SELECT id FROM game_mail WHERE subject = 'during Transfer'", west)
     host.call('operator_add_peer_shard', [host.identity(), 'realm'], database=west)
     host.wait_until(lambda: not host.rows('SELECT id FROM game_mail_forward_retry'), 'Mail retry did not drain')
-    carried = letter(east, 'offline money')
+    carried = letter(east, 'delivery: offline money')
     new_text = host.rows(f'SELECT item_text_id FROM game_item_instance WHERE guid = {copy}', east)[0][0]
     assert new_text != old_text
     assert text(second, new_text, copy) == struct.pack('<I', new_text) + b'private across Shards\0'

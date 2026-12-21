@@ -11,6 +11,7 @@ required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["gameobject_world"]
 prerequisites = []
 tests = [
+    { path = "importer/src/eventai_vmangos_scripts.rs", function = "named_fishing_holes_cannot_respawn_even_in_pools", rung = "unit" },
     { path = "module/tests/creature_reaction.rs", function = "an_active_object_keeps_passive_combat_until_its_grid_can_deactivate", rung = "durable_module" },
     { path = "importer/src/go_model.rs", function = "dynamic_m2_preserves_local_xyz_and_uses_vmo_winding", rung = "unit" },
     { path = "module/src/go_collider.rs", function = "an_off_centre_face_survives_scaled_yaw_and_the_origin_bound", rung = "unit" },
@@ -118,6 +119,12 @@ tests = [
     { path = "module/tests/gameobject_pools.rs", function = "a_pools_child_pools_and_own_members_share_its_limit", rung = "durable_module" },
     { path = "importer/src/world_import_gameobjects_tests.rs", function = "a_top_level_pool_whose_chances_miss_a_whole_roll_never_spawns", rung = "unit" },
 ]
+
+[[known_gaps]]
+description = "G01 Script command 9 accepts a named fishing hole where the reference rejects the command. Check both pooled and ordinary named spawns separately from participant lookup."
+path = "importer/src/eventai_vmangos_scripts.rs"
+symbol = "gameobject_command"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/ScriptMgr.cpp#L345-L358"
 
 [vmangos]
 commit = "d9173eca3ea08dd985c52dabbcc826898d1d0b77"

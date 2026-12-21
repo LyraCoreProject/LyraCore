@@ -40,9 +40,11 @@ pub struct SaurfangMarch {
 crate::outside_table_catalog!(game_saurfang_march);
 
 pub(crate) fn war_leader(ctx: &ReducerContext, u: &WorldEntity) -> bool {
-    u.entry == 14720
-        && u.map_id == 1
-        && crate::terrain::zone_id_at(ctx, u.map_id, u.x, u.y).unwrap_or(u.zone_id) == 1377
+    if u.entry != 14720 || u.map_id != 1 {
+        return false;
+    }
+    let at = crate::world::position(ctx, u);
+    crate::terrain::zone_id_at(ctx, u.map_id, at.x, at.y).unwrap_or(u.zone_id) == 1377
 }
 
 pub(super) fn spawn(ctx: &ReducerContext, guid: u64) {

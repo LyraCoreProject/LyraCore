@@ -89,8 +89,14 @@ fn fixed_key(map: u32, entry: u32) -> Option<u32> {
 fn creation_key(unit: &WorldEntity, mut stored: impl FnMut(u32) -> Option<u64>) -> Option<u32> {
     let slots = match (unit.map_id, unit.entry) {
         (70, 7076) => 5..=10,
-        (70, 10120) if crate::encounter::dungeons::uldaman::in_room(unit.x, unit.y) => 1..=2,
-        (70, 10120) => 12..=13,
+        (70, 10120) => {
+            let at = crate::world::Position::stored(unit);
+            if crate::encounter::dungeons::uldaman::in_room(at.x, at.y) {
+                1..=2
+            } else {
+                12..=13
+            }
+        }
         _ => return fixed_key(unit.map_id, unit.entry),
     };
     for slot in slots {
@@ -199,7 +205,8 @@ mod tests {
         unit.entry = 10120;
         assert_eq!(creation_key(&unit, |_| None), Some(1));
         assert_eq!(creation_key(&unit, |_| Some(unit.guid)), None);
-        unit.x = 150.;
+        unit.place(150., 272., 0., crate::world::MoveClock::Unchanged)
+            .unexplored();
         assert_eq!(creation_key(&unit, |_| None), Some(12));
         unit.entry = 7076;
         assert_eq!(creation_key(&unit, |k| (k < 8).then_some(42)), Some(8));

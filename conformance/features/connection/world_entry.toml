@@ -8,9 +8,9 @@ dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["world_entry"]
 deliberate_deviations = []
-known_gaps = []
 prerequisites = []
 tests = [
+    { path = "module/src/native/admission.rs", function = "only_the_first_admission_response_includes_billing", rung = "unit" },
     { path = "module/tests/character_migration.rs", function = "a_migrated_character_arrives_with_its_source_state", rung = "durable_module" },
     { path = "crates/lyracore-protocol/src/codec/entity/tests.rs", function = "character_creates_include_all_class_power_maximums", rung = "unit" },
     { path = "module/tests/rest_world_port.rs", function = "first_login_credits_time_since_creation", rung = "durable_module" },
@@ -28,6 +28,12 @@ tests = [
     { path = "module/src/items/lifetime.rs", function = "login_replays_the_saved_play_time_then_counts_down_whole_seconds", rung = "unit" },
     { path = "module/src/native/world.rs", function = "rest_and_bind_precede_tutorials_and_clock_follows_factions", rung = "unit" },
 ]
+
+[[known_gaps]]
+description = "N01 The first queued authentication reply carries position alone. The reference sends billing time, account flags and rested time before position. Later position updates are separate."
+path = "module/src/native/admission.rs"
+symbol = "drain"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/World.cpp#L373-L385"
 
 [vmangos]
 commit = "d9173eca3ea08dd985c52dabbcc826898d1d0b77"

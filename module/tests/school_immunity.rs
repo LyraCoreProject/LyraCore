@@ -378,6 +378,10 @@ fn failure_breaks_stealth_overrides_no_threat_on_immunity() {
 fn a_periodic_damage_tick_on_a_creature_that_became_immune_deals_nothing() {
     let mut standalone = Standalone::start("school-immunity-periodic-tick");
     let wolf = stage(&mut standalone);
+    // During the opening cinematic the wolf loses its target and evades before the tick.
+    standalone.assert_sql(&format!(
+        "UPDATE game_character SET played_total_secs = 1 WHERE guid = {PLAYER}"
+    ));
     let mut wire = standalone.connect_reducers(&["SELECT * FROM game_native_packet"]);
     wire.call("native_world_open", json!([42])).unwrap();
     wire.call("debug_native_enter_world", json!([PLAYER]))
@@ -404,8 +408,9 @@ fn a_periodic_damage_tick_on_a_creature_that_became_immune_deals_nothing() {
         go["miss_info"], MISS_NONE,
         "the DoT lands before the immunity"
     );
-    give_immunity_aura(&standalone, wolf, FROST, SOURCE_SCHOOL_IMMUNITY);
     let first_tick = next_tick(&standalone, wolf);
+    give_immunity_aura(&standalone, wolf, FROST, SOURCE_SCHOOL_IMMUNITY);
+    assert_eq!(next_tick(&standalone, wolf), first_tick);
     let health_before = health(&standalone, wolf);
     wire.drain_packets();
 
@@ -1116,11 +1121,15 @@ fn insert_frostbolt(standalone: &Standalone) {
     );
 }
 
+#[track_caller]
 fn next_tick(standalone: &Standalone, wolf: u64) -> i64 {
-    standalone.query_rows(&format!(
-        "SELECT next_tick_micros FROM game_aura \
+    standalone
+        .query_rows(&format!(
+            "SELECT next_tick_micros FROM game_aura \
          WHERE target_guid = {wolf} AND spell_id = {FROST_DOT_FIXTURE}"
-    ))[0]["next_tick_micros"]
+        ))
+        .pop()
+        .expect("the periodic damage aura remains active")["next_tick_micros"]
         .parse()
         .unwrap()
 }

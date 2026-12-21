@@ -399,6 +399,23 @@ pub(super) fn nearby_script_target(
     scripted_creature(ctx, caster, explicit, &[entry], spell)
 }
 
+// Spell::SetTargetMap removes close Shadow Storm targets before the random cap.
+// IsWithinDist compares strictly and includes both bounding radii.
+fn inside_shadow_storm(spell: u32, distance_sq: f32, radii: impl FnOnce() -> f32) -> bool {
+    matches!(spell, 14297 | 26546 | 26555) && distance_sq < (25.0 + radii()).powi(2)
+}
+
+#[test]
+fn shadow_storm_keeps_the_boundary_and_outer_ring() {
+    for spell in [14297, 26546, 26555] {
+        let close = |distance: f32| inside_shadow_storm(spell, distance.powi(2), || 1.5 + 0.5);
+        assert!(close(26.99));
+        assert!(!close(27.0));
+        assert!(!close(27.01));
+    }
+    assert!(!inside_shadow_storm(1, 0., || unreachable!()));
+}
+
 // DeathFromBelowCannonFireScript::OnCheckTarget. A charmed creature stores its charmer as owner.
 fn cannon_target_allowed(spell: u32, player: bool, player_owner: impl FnOnce() -> bool) -> bool {
     spell != 4170 || !(player || player_owner())
@@ -614,6 +631,10 @@ fn cannon_destination(
 
 /// `sight_from_dest` checks an area's line of sight from `dest`, as vmangos does from the trap
 /// that casts a Hunter Trap's spell.
+#[expect(
+    clippy::too_many_lines,
+    reason = "Keep implicit target selection together by target mode"
+)]
 pub(crate) fn select_targets(
     ctx: &ReducerContext,
     caster_guid: u64,
@@ -914,6 +935,10 @@ pub(crate) fn select_targets(
                     area_reach(ctx, c, radius).powi(2)
                 };
                 if d2 > reach_sq
+                    || inside_shadow_storm(e.spell_id, d2, || {
+                        crate::combat::reach::bounding_radius(ctx, &caster)
+                            + crate::combat::reach::bounding_radius(ctx, c)
+                    })
                     || !cannon_target_allowed(e.spell_id, c.is_player(), || {
                         crate::pvp::affecting_character(ctx, c).is_some()
                     })
@@ -2225,6 +2250,10 @@ fn place_aura_with_dr(
     applied
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "Keep diminishing returns and aura replacement callbacks in application order"
+)]
 fn insert_aura_with_dr(
     ctx: &ReducerContext,
     e: &SpellEffect,
@@ -2680,6 +2709,10 @@ fn insert_aura_with_dr(
 }
 
 #[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_lines,
+    reason = "Keep effect dispatch together with shared hit state"
+)]
 pub(crate) fn apply_effect(
     ctx: &ReducerContext,
     e: &SpellEffect,
@@ -4833,6 +4866,7 @@ pub(super) fn charge_to_target(
     caster_guid: u64,
     target_guid: u64,
     spell: &Spell,
+    batching: bool,
 ) {
     use crate::combat::reach::{self, MeleeBody};
     use lyracore_shared::movement_path::{distance, length};
@@ -4862,6 +4896,37 @@ pub(super) fn charge_to_target(
             let _ = crate::combat::engage::start_melee_attack(ctx, caster_guid, target_guid);
         }
         return;
+    }
+    // The attack clock uses the current gap. Only the route leads a moving player.
+    let mut to = to;
+    if target.is_player()
+        && target.movement_flags & lyracore_shared::movement_flags::MASK_MOVING != 0
+    {
+        let latency = crate::native::world_session(ctx, target_guid).map_or(0, |p| p.latency_ms);
+        let batch = if batching {
+            (super::impact::batch_delay_micros(
+                crate::time::now_micros(ctx),
+                caster_guid == target_guid,
+                false,
+                false,
+            ) / 1000) as u32
+        } else {
+            0
+        };
+        let projected = crate::creatures::cycle::charge_projection(
+            ctx,
+            &target,
+            to,
+            latency.saturating_add(batch),
+        );
+        if projected != to {
+            let (x, y, z) = projected;
+            to = (
+                x,
+                y,
+                crate::terrain::snap_z(ctx, caster.map_id, caster.instance_id, x, y, z),
+            );
+        }
     }
     let mut route = crate::nav::route_path(ctx, caster.map_id, caster.instance_id, from, to, 0.0);
     if route.points.is_empty() || route.step.status == crate::nav::RouteStatus::Blocked {

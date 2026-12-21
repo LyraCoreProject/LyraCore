@@ -89,17 +89,13 @@ fn fire(ctx: &ReducerContext, guid: u64, entry: u32) {
     let Some(origin) = units.guid().find(guid).filter(|unit| !unit.dead) else {
         return;
     };
+    let pose = crate::world::position(ctx, &origin);
     for (&[dx, dy, dz], &spell) in offsets.iter().zip(spells) {
         let Some(mut unit) = units.guid().find(guid).filter(|unit| !unit.dead) else {
             return;
         };
-        unit.place(
-            origin.x + dx,
-            origin.y + dy,
-            origin.z + dz,
-            MoveClock::Unchanged,
-        )
-        .unexplored();
+        unit.place(pose.x + dx, pose.y + dy, pose.z + dz, MoveClock::Unchanged)
+            .unexplored();
         unit.turn(0.);
         let unit = unit.update(ctx);
         super::leg::park_facing(ctx, &unit, 0.);
@@ -225,6 +221,7 @@ pub(crate) fn minions_active(ctx: &ReducerContext) -> bool {
 fn launch(ctx: &ReducerContext, firework: &crate::WorldEntity) {
     use crate::game_gameobject;
     let range = 5.0 + 0.389 + crate::combat::reach::bounding_radius(ctx, firework);
+    let pose = crate::world::position(ctx, firework);
     let nearby = ctx
         .db
         .game_gameobject()
@@ -232,9 +229,7 @@ fn launch(ctx: &ReducerContext, firework: &crate::WorldEntity) {
         .filter((LAUNCHER, firework.map_id, firework.instance_id))
         .any(|go| {
             !go.despawned
-                && (go.x - firework.x).powi(2)
-                    + (go.y - firework.y).powi(2)
-                    + (go.z - firework.z).powi(2)
+                && (go.x - pose.x).powi(2) + (go.y - pose.y).powi(2) + (go.z - pose.z).powi(2)
                     < range * range
         });
     if !nearby {

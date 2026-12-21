@@ -231,6 +231,20 @@ pub fn group_is_indoor(mogp_flags: u32) -> bool {
 
 pub const AREA_PROBE_DOWN_YD: f32 = 10.0;
 
+// Preserve the v1 triangle size and the same key for a group's floor and liquid.
+// Legacy imports stored a plain group index. Build 5875's mapped groups and
+// areas fit in 16 and 15 bits respectively. Never truncate an unsupported key.
+pub fn area_group(group: u32, area: u32) -> Option<u32> {
+    if area == 0 && group < 0x8000_0000 {
+        return Some(group);
+    }
+    (group <= 0xffff && (1..=0x7fff).contains(&area)).then_some(0x8000_0000 | (area << 16) | group)
+}
+
+pub fn group_area(key: u32) -> Option<u32> {
+    (key & 0x8000_0000 != 0).then_some((key >> 16) & 0x7fff)
+}
+
 pub fn cast_ray_area<T: AsRef<[VmapTri]>>(
     fetch: &mut impl FnMut(u16, u16) -> Option<T>,
     a: [f32; 3],
@@ -244,8 +258,14 @@ pub fn cast_ray_area<T: AsRef<[VmapTri]>>(
     else {
         unreachable!("nearest_hit filtered to TriClass::Wmo");
     };
+    let area_id = group_area(group_id);
     Some(AreaInfo {
-        group_id,
+        group_id: if area_id.is_some() {
+            group_id & 0xffff
+        } else {
+            group_id
+        },
+        area_id,
         indoor: group_is_indoor(mogp_flags),
         point: point_at(a, b, t),
     })
@@ -253,6 +273,7 @@ pub fn cast_ray_area<T: AsRef<[VmapTri]>>(
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct AreaInfo {
+    pub area_id: Option<u32>,
     pub group_id: u32,
     pub indoor: bool,
     pub point: [f32; 3],
@@ -685,6 +706,28 @@ mod tests {
             },
         ];
         (cx, cy, tris)
+    }
+
+    #[test]
+    fn area_probe_distinguishes_stacked_groups_and_legacy_floors() {
+        assert_eq!(group_area(7), None);
+        assert_eq!(area_group(65536, 2), None);
+        let (cx, cy, mut floors) = floor_cell(area_group(893, 2104).unwrap(), 0);
+        let (_, _, mut upper) = floor_cell(area_group(894, 2105).unwrap(), 0);
+        for tri in &mut upper {
+            for point in &mut tri.verts {
+                point[2] += 6.0;
+            }
+        }
+        floors.extend(upper);
+        let x = floors[0].verts[0][0].midpoint(floors[0].verts[1][0]);
+        let y = floors[0].verts[0][1].midpoint(floors[0].verts[2][1]);
+        let decoded = decode(&encode(&floors)).unwrap();
+        let mut fetch = |fx, fy| (fx == cx && fy == cy).then_some(&decoded);
+        for (z, group, area) in [(10., 893, 2104), (16., 894, 2105)] {
+            let info = cast_ray_area(&mut fetch, [x, y, z + 2.], [x, y, z - 10.]).unwrap();
+            assert_eq!((info.group_id, info.area_id), (group, Some(area)));
+        }
     }
 
     #[test]

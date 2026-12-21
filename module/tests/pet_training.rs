@@ -634,6 +634,8 @@ fn untrain_confirm(pet: u64, cost: u32) -> Vec<u8> {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn tame_beast_tames_at_the_end_of_its_channel_and_a_beast_being_tamed_refuses_a_second_channel() {
     let mut hunter = hunter("pet-training-tame-channel");
+    // The boar cannot keep a Hunter watching the opening cinematic as its victim.
+    hunter.send(0xfc, vec![]); // CMSG_COMPLETE_CINEMATIC
     seed_spell(
         &hunter.shard,
         TAME_CHANNEL,
@@ -682,6 +684,10 @@ fn tame_beast_tames_at_the_end_of_its_channel_and_a_beast_being_tamed_refuses_a_
     hunter.assert_refused(TAME_CHANNEL, boar, "already being tamed");
 
     hunter.advance_seconds(1);
+    assert!(
+        hunter.holds(boar, TAME_CHANNEL),
+        "the channel is still active halfway through"
+    );
     assert!(
         hunter.pet_rows("guid").is_empty(),
         "nothing is tamed half way through the channel"

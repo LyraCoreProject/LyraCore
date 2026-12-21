@@ -120,6 +120,10 @@ fn res_fixer(entry: u32) -> Option<&'static str> {
     matches!(entry, 13856 | 13857).then_some("Click here to remove res effects and repair all gear")
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "Keep menu preparation branches together with shared visibility checks"
+)]
 pub(super) fn prepare(
     ctx: &ReducerContext,
     connection: ConnectionId,
@@ -1000,6 +1004,10 @@ fn select_object(
     Ok(())
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "Keep gossip option dispatch together with the validated menu selection"
+)]
 fn select(
     ctx: &ReducerContext,
     connection: ConnectionId,

@@ -61,6 +61,10 @@ fn page_text_rows() -> [[(&'static str, rusqlite::types::Value); 3]; 5] {
     ]
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "Keep the related fixture tables together in a single source snapshot"
+)]
 fn item_source() -> WorldSource {
     let numeric = "entry patch class subclass display_id quality flags buy_count buy_price sell_price inventory_type allowable_class allowable_race item_level required_level required_skill required_skill_rank required_reputation_faction required_reputation_rank max_count stackable container_slots dmg_min1 dmg_max1 dmg_type1 armor holy_res fire_res nature_res frost_res shadow_res arcane_res delay spellid_1 spelltrigger_1 spellid_2 spelltrigger_2 spellid_3 spelltrigger_3 spellid_4 spelltrigger_4 spellid_5 spelltrigger_5 bonding page_text start_quest sheath random_property block max_durability bag_family food_type spellppmrate_1 spellppmrate_2 spellppmrate_3 spellppmrate_4 spellppmrate_5 spellcategory_1 spellcategory_2 spellcategory_3 spellcategory_4 spellcategory_5 lock_id min_money_loot max_money_loot spellcharges_1 spellcharges_2 spellcharges_3 spellcharges_4 spellcharges_5 required_spell required_honor_rank wrapped_gift set_id duration page_language page_material material required_city_rank ammo_type range_mod area_bound map_bound extra_flags";
     let mut names = numeric

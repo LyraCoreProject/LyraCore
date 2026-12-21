@@ -64,13 +64,14 @@ impl CellCrossing {
         if !(relocated || self.changed()) || !entity.is_player() || entity.is_flying() {
             return;
         }
-        if let Some(area) = crate::terrain::area_at(ctx, entity.map_id, entity.x, entity.y) {
+        if let Some(area) =
+            crate::terrain::area_at_height(ctx, entity.map_id, entity.x, entity.y, entity.z)
+        {
             if !entity.dead {
                 crate::exploration::check_area_exploration(ctx, entity, &area);
             }
-            if self.changed() {
-                super::apply_zone_transition(ctx, entity, Some(crate::terrain::zone_of(&area)));
-            }
+            // A player can change floors without leaving the horizontal cell.
+            super::apply_zone_transition(ctx, entity, Some(crate::terrain::zone_of(&area)));
         }
     }
 

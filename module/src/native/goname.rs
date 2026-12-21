@@ -95,7 +95,12 @@ pub(super) fn run(ctx: &ReducerContext, player: &NativePlayer, name: &str) {
         (
             target.map_id,
             0,
-            [target.x, target.y, target.z, caller.orientation],
+            [
+                target.x,
+                target.y,
+                target.z,
+                crate::world::position(ctx, &caller).orientation,
+            ],
             "offline",
         )
     };

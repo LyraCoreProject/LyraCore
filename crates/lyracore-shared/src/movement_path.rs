@@ -1,6 +1,10 @@
 pub type Point = (f32, f32, f32);
 
+// Navigation samples one walking leg at a time.
 pub const MAX_POINTS: usize = 64;
+// WriteLinearPath permits Movement.MaxPointsPerPacket (80) offsets plus
+// the absolute destination. Its inclusive count is last_idx - start + 1.
+pub const MAX_PACKET_VERTICES: usize = 80 + 1;
 // Vanilla offsets use signed quarter-yard XYZ fields.
 pub const MAX_DISTANCE: f32 = 112.0;
 

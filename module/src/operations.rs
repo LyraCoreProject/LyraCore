@@ -32,6 +32,7 @@ pub fn debug_repair_after_publish(ctx: &ReducerContext) -> Result<(), String> {
     crate::items::seed_compatibility_enchantments(ctx);
     let gm_levels = crate::auth::adopt_character_gm_levels(ctx);
     let lesser_heal_target = crate::seed::repair_lesser_heal_target(ctx);
+    crate::native::query::discovery::initialize(ctx);
     let weather_climate = crate::weather::seed_weather_weights(ctx);
     let schedules = crate::seed::arm_interval_schedules(ctx);
     let (auction_mail, _unmapped_auction_mail) = crate::auction::repair_legacy_auction_mail(ctx);

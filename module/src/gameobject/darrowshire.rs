@@ -63,7 +63,9 @@ pub struct Battle {
 }
 
 fn faction(ctx: &ReducerContext, go: &GameObject) -> u32 {
-    if crate::terrain::area_at(ctx, go.map_id, go.x, go.y).is_none_or(|area| area.id == 0) {
+    if crate::terrain::area_at_height(ctx, go.map_id, go.x, go.y, go.z)
+        .is_none_or(|area| area.id == 0)
+    {
         return 0;
     }
     crate::aoi::nearby_viewers(ctx, go.map_id, go.instance_id, go.cell)

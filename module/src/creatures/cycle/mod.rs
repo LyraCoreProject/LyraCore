@@ -31,9 +31,9 @@ pub(in crate::creatures) use ctx::instance_target::resolve as instance_creature;
 pub(in crate::creatures) use ctx::instance_target::{lookup as instance_target, shield_member};
 pub(in crate::creatures) use ctx::wake_list;
 pub(crate) use ctx::{
-    character_arrived, direct_attack, home_of, initialize_chase, leg_position, pet_killed_unit,
-    pet_lost_victim, recheck_chases, refresh_follow, reselect_victim, run, start_follow,
-    start_pet_chase, stealth_relocated, stop_on_stored_leg, unforced_cast_refused,
+    character_arrived, charge_projection, direct_attack, home_of, initialize_chase, leg_position,
+    pet_killed_unit, pet_lost_victim, recheck_chases, refresh_follow, reselect_victim, run,
+    start_follow, start_pet_chase, stealth_relocated, stop_on_stored_leg, unforced_cast_refused,
     visit_autocaster,
 };
 pub(in crate::creatures) use ctx::{selectable_for_attack, set_chase_mode, temporary_arrived};
@@ -64,6 +64,7 @@ pub(crate) struct LegInFlight {
     pub inform_point: Option<u32>,
     pub final_facing: Option<f32>,
     pub waypoints: Vec<(f32, f32, f32)>,
+    packet_end: Option<usize>,
     // Capture the ground guard with the vertices it governs. Flight and
     // forced paths do not check terrain or navigation revisions.
     ground_navigation: Option<crate::nav::NavigationInputs>,
@@ -3301,6 +3302,7 @@ mod drawn_heading_tests {
             walk_speed: lyracore_shared::constants::speeds::WALK,
             inform_point: None,
             final_facing: None,
+            packet_end: None,
             ground_navigation: None,
             waypoints,
         }
@@ -3512,6 +3514,7 @@ mod chase_leg_tests {
             inform_point: None,
             final_facing: None,
             mover_gone: false,
+            packet_end: None,
             ground_navigation: None,
             waypoints: Vec::new(),
         }

@@ -334,7 +334,7 @@ fn summon_glob(ctx: &ReducerContext, unit: &WorldEntity, id: u32) {
         x: to.x,
         y: to.y,
         z: to.z,
-        orientation: unit.orientation,
+        orientation: crate::world::position(ctx, unit).orientation,
         despawn: SummonDespawn::TimedDeath,
         lifetime_ms: spell.duration_ms,
     };

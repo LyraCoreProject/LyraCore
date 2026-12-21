@@ -94,6 +94,8 @@ pub(crate) struct ScriptWorld {
     pub(crate) summoned_gameobjects: BTreeSet<u32>,
     /// Source guid to pool point for named despawn and respawn commands.
     pub(crate) pooled_gameobjects: BTreeMap<u32, u64>,
+    /// Named fishing holes are valid despawn targets but never command 9 targets.
+    pub(crate) fishing_holes: BTreeSet<u32>,
     pub(crate) doors: BTreeSet<u32>,
     pub(crate) gameobject_templates: BTreeSet<u32>,
     /// Template entry to object type and trap spell, for scripted uses.
@@ -331,8 +333,7 @@ fn script_text(row: &Row) -> Result<Option<(u32, Broadcast)>> {
     let id = entry as u32;
     let kind = row.number("type")?;
     let chat = match kind {
-        // Use the existing private channel for boss whispers as well.
-        5 => lyracore_shared::chat::broadcast_chat::CREATURE_WHISPER,
+        5 => lyracore_shared::chat::broadcast_chat::CREATURE_BOSS_WHISPER,
         _ => {
             speech_mode(kind)
                 .with_context(|| format!("script_texts {entry}: unsupported chat type {kind}"))?
@@ -852,6 +853,10 @@ impl Source {
         Ok(())
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "Keep EventAI dependency resolution and the ordered output passes together"
+    )]
     pub(crate) fn assemble(
         &self,
         entries: &HashSet<u64>,
@@ -1886,6 +1891,10 @@ impl Source {
         .into())
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "One dispatch table maps EventAI command IDs to instructions"
+    )]
     fn compile_command(
         &self,
         command: &Command,
@@ -3010,7 +3019,7 @@ mod tests {
             "CREATE TABLE script_texts (entry INTEGER PRIMARY KEY, content_default TEXT,
                 sound INTEGER, type INTEGER, language INTEGER, emote INTEGER);
              INSERT INTO script_texts VALUES (-1000000,'placeholder',0,0,0,0),
-                 (-1531006,'split',8618,1,7,5),(-1531033,'secret',0,5,0,0);",
+                 (-1531006,'split',8618,1,7,5),(-1531033,'secret',0,5,0,0),(-1531034,'normal',0,4,0,0);",
         );
         let mut source = source();
         for row in db.rows("script_texts").unwrap().iter() {
@@ -3019,7 +3028,13 @@ mod tests {
             }
         }
         let (plan, _) = source.assemble(&HashSet::new(), &HashSet::new());
-        assert_eq!(plan.broadcast_rows.len(), 2);
+        assert_eq!(plan.broadcast_rows.len(), 3);
+        assert_eq!(
+            source.broadcasts[&(-1531034i32 as u32)]
+                .row
+                .get("chat_type"),
+            Some(&lyracore_shared::chat::broadcast_chat::CREATURE_WHISPER.into())
+        );
         let split = &source.broadcasts[&(-1531006i32 as u32)].row;
         assert_eq!(split.get("male_text"), Some(&"split".into()));
         assert_eq!(split.get("sound_id"), Some(&8618u32.into()));
@@ -3029,7 +3044,7 @@ mod tests {
             source.broadcasts[&(-1531033i32 as u32)]
                 .row
                 .get("chat_type"),
-            Some(&lyracore_shared::chat::broadcast_chat::CREATURE_WHISPER.into())
+            Some(&lyracore_shared::chat::broadcast_chat::CREATURE_BOSS_WHISPER.into())
         );
     }
 

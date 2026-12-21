@@ -448,10 +448,13 @@ def check_loot_money(host, eastern, kalimdor, porter):
     settle(kalimdor, eastern, relocate(host, kalimdor, porter, backward), 1)
     purser = package_character(host, eastern, 'Purser', 'test_fixture')
     steward = package_character(host, eastern, 'Steward', 'test_fixture')
+    expected = [purser]
     for member in (porter, steward):
         host.call('debug_emit_sessionless_group_intent', [purser, member, False], database=eastern)
-    host.wait_until(lambda: sorted(row[0] for row in host.rows('SELECT character_guid FROM game_group_member', eastern))
-                    == sorted((purser, porter, steward)), 'the Package Group did not form')
+        # The Realm processes each invitation and its acceptance asynchronously.
+        expected.append(member)
+        host.wait_until(lambda: sorted(row[0] for row in host.rows('SELECT character_guid FROM game_group_member', eastern))
+                        == sorted(expected), f'Package Group member {member} did not join')
     host.sql('UPDATE game_creature_template SET money_min = 101, money_max = 101 WHERE entry = 51000', eastern)
 
     def stored(guid, shard=eastern):

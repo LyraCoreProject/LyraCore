@@ -23,6 +23,7 @@ const MAX_QUAD_RISE: f32 = 4.97;
 pub(crate) type Tri = [[f32; 3]; 3];
 
 pub(crate) struct WmoTri {
+    pub(crate) root_id: u32,
     pub(crate) tri: Tri,
     pub(crate) group_id: u32,
     pub(crate) mogp_flags: u32,
@@ -63,7 +64,13 @@ fn liquid_chunk(bytes: &[u8]) -> Option<&[u8]> {
     None
 }
 
-fn append_liquid(data: &[u8], group_id: u32, kind: u32, tris: &mut Vec<WmoTri>) -> Result<()> {
+fn append_liquid(
+    data: &[u8],
+    root_id: u32,
+    group_id: u32,
+    kind: u32,
+    tris: &mut Vec<WmoTri>,
+) -> Result<()> {
     anyhow::ensure!(data.len() >= 30, "truncated MLIQ header");
     let word = |i: usize| u32::from_le_bytes(data[i..i + 4].try_into().unwrap());
     let (cols, rows, nx, ny) = (
@@ -116,6 +123,7 @@ fn append_liquid(data: &[u8], group_id: u32, kind: u32, tris: &mut Vec<WmoTri>) 
             );
             tris.push(WmoTri {
                 tri,
+                root_id,
                 group_id,
                 mogp_flags: 0,
                 liquid: Some(entry <= 20 && (entry - 1) % 4 == 2),
@@ -138,7 +146,7 @@ fn classic_model_liquid_uses_vertex_heights_and_skips_hidden_tiles() {
     }
     bytes.extend([0, 0x8f]);
     let mut tris = Vec::new();
-    append_liquid(&bytes, 7, 1, &mut tris).unwrap();
+    append_liquid(&bytes, 1, 7, 1, &mut tris).unwrap();
     assert_eq!(tris.len(), 2);
     assert_eq!(tris[0].tri[2][2], 4.0);
     assert_eq!(tris[1].tri[1], tris[0].tri[2]);
@@ -163,6 +171,14 @@ fn wmo_tris(chain: &mut PatchChain, name: &str) -> Result<Vec<WmoTri>> {
             .with_context(|| format!("reading {gname}"))?;
         let group = crate::collision::parse_wmo_group(&bytes, &gname)
             .with_context(|| format!("parsing {gname}"))?;
+        // Reserve the high bit for a resolved group/area pair. A group without
+        // an ID still needs a distinct local key for its floor and liquid.
+        let group_id = if group.area_table_id == u32::MAX {
+            0x4000_0000 | g
+        } else {
+            group.area_table_id
+        };
+        anyhow::ensure!(group_id < 0x8000_0000, "invalid WMO group ID in {gname}");
         if let Some(data) = liquid_chunk(&bytes) {
             let kind = if root.flags & 4 != 0 {
                 group.group_liquid
@@ -171,7 +187,7 @@ fn wmo_tris(chain: &mut PatchChain, name: &str) -> Result<Vec<WmoTri>> {
             } else {
                 group.group_liquid.saturating_add(1)
             };
-            append_liquid(data, group.group_index, kind, &mut tris)?;
+            append_liquid(data, root.wmo_id, group_id, kind, &mut tris)?;
         }
         let v = &group.vertex_positions;
         for (t, idx) in group.vertex_indices.chunks_exact(3).enumerate() {
@@ -193,7 +209,9 @@ fn wmo_tris(chain: &mut PatchChain, name: &str) -> Result<Vec<WmoTri>> {
                     [v[b].x, v[b].y, v[b].z],
                     [v[c].x, v[c].y, v[c].z],
                 ],
-                group_id: group.group_index,
+                // wow-wmo names the MOGP unique ID area_table_id. group_index is always zero.
+                root_id: root.wmo_id,
+                group_id,
                 mogp_flags: group.flags,
                 liquid: None,
             });

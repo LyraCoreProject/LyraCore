@@ -90,8 +90,14 @@ pub(crate) fn build_player_entity(ctx: &ReducerContext, character: &Character) -
         run_speed_mult_bp: character.pending_run_speed_mult_bp,
         godmode: character.pending_godmode,
         resting: character.resting,
-        zone_id: crate::terrain::zone_id_at(ctx, character.map_id, character.x, character.y)
-            .unwrap_or(character.zone_id),
+        zone_id: crate::terrain::zone_id_at_height(
+            ctx,
+            character.map_id,
+            character.x,
+            character.y,
+            character.z,
+        )
+        .unwrap_or(character.zone_id),
         ..WorldEntity::blank(
             character.guid,
             character.map_id,

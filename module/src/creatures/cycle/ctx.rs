@@ -47,6 +47,53 @@ const CHASE_TICK_EXPANSIONS: u32 = 32_768;
 const PROFILE_PERIOD_MICROS: u64 = 60_000_000;
 const PROFILE_WINDOW_MICROS: u64 = 5_000_000;
 
+fn movement_age_ms(now: u64, received: u64) -> u32 {
+    if received == 0 {
+        return 0;
+    }
+    (now.saturating_sub(received) / 1000).min(u64::from(u32::MAX)) as u32
+}
+
+fn lead_seconds(age_ms: u32, delay_ms: u32, limit_ms: u32) -> f32 {
+    age_ms.saturating_add(delay_ms).min(limit_ms) as f32 / 1000.0
+}
+
+#[test]
+fn movement_age_uses_receipt_time_and_only_charge_caps_the_delay() {
+    let age = movement_age_ms(3_100_000, 1_100_000);
+    assert_eq!(lead_seconds(age, 500, u32::MAX), 2.5);
+    assert_eq!(lead_seconds(age, 200, 1500), 1.5);
+    assert_eq!(lead_seconds(movement_age_ms(50, 50), 500, u32::MAX), 0.5);
+    assert_eq!(movement_age_ms(10_000_000, 0), 0);
+}
+
+pub(crate) fn charge_projection(
+    ctx: &ReducerContext,
+    victim: &WorldEntity,
+    at: (f32, f32, f32),
+    delay_ms: u32,
+) -> (f32, f32, f32) {
+    use lyracore_shared::movement_flags as mv;
+    if !victim.is_player()
+        || victim.movement_flags & mv::MASK_MOVING == 0
+        || victim.movement_flags & mv::ON_TRANSPORT != 0
+    {
+        return at;
+    }
+    let age = movement_age_ms(
+        crate::time::now_micros(ctx),
+        victim.movement_received_micros,
+    );
+    let (x, y, z) = at;
+    let (lead, _) = CtxWorld::between_ticks(ctx).project_movement(
+        victim,
+        Point { x, y, z },
+        Position::stored(victim).orientation,
+        lead_seconds(age, delay_ms, 1500),
+    );
+    (lead.x, lead.y, lead.z)
+}
+
 pub(crate) fn run(ctx: &ReducerContext, tick: TickContext) -> CycleOutcome {
     if !crate::world::backfill_simulation(ctx) {
         return CycleOutcome {
@@ -612,12 +659,13 @@ impl<'a> CtxWorld<'a> {
             && victim.last_move_ms != 0
             && crate::combat::is_translating(victim.movement_flags)
         {
+            let pose = Position::stored(victim);
             let at = Point {
-                x: victim.x,
-                y: victim.y,
-                z: victim.z,
+                x: pose.x,
+                y: pose.y,
+                z: pose.z,
             };
-            let mut future = self.project_movement(victim, at, victim.orientation, 0.2).0;
+            let mut future = self.project_movement(victim, at, pose.orientation, 0.2).0;
             if future != at
                 && victim.movement_flags
                     & (lyracore_shared::movement_flags::SWIMMING
@@ -962,9 +1010,10 @@ impl<'a> CtxWorld<'a> {
         use crate::combat::{grid_loaded_at, same_grid};
         use crate::game_creature_spawn;
 
+        let origin = Position::stored(mover);
         if mover.is_player()
             || mover.owner_guid != 0
-            || same_grid((mover.x, mover.y), (at.x, at.y))
+            || same_grid((origin.x, origin.y), (at.x, at.y))
             || !self.leg_of(mover).is_some_and(|s| s.scripted_point)
             || self
                 .ctx
@@ -978,7 +1027,7 @@ impl<'a> CtxWorld<'a> {
             return None;
         }
         let home = self.ctx.db.game_creature_spawn().guid().find(mover.guid)?;
-        (same_grid((mover.x, mover.y), (home.x, home.y))
+        (same_grid((origin.x, origin.y), (home.x, home.y))
             || grid_loaded_at(self.ctx, mover.map_id, mover.instance_id, home.x, home.y))
         .then_some(home)
     }
@@ -1023,12 +1072,21 @@ impl LegInFlight {
             x: at.x,
             y: at.y,
             z: at.z,
-            orientation: self.sample_heading(sample).unwrap_or(unit.orientation),
+            orientation: self
+                .sample_heading(sample)
+                .unwrap_or_else(|| Position::stored(unit).orientation),
         }
     }
 }
 
 fn as_leg(s: &CreatureSpline, mover_gone: bool) -> LegInFlight {
+    let waypoints: Vec<_> = s
+        .path
+        .iter()
+        .flat_map(|path| &path.points)
+        .map(|p| (p.x, p.y, p.z))
+        .collect();
+    let packet_end = s.packet_end(&waypoints);
     LegInFlight {
         guid: s.guid,
         start: Point {
@@ -1057,12 +1115,8 @@ fn as_leg(s: &CreatureSpline, mover_gone: bool) -> LegInFlight {
             .as_ref()
             .filter(|_| !s.flying && !s.ignore_ground)
             .map(|path| path.navigation),
-        waypoints: s
-            .path
-            .iter()
-            .flat_map(|path| &path.points)
-            .map(|p| (p.x, p.y, p.z))
-            .collect(),
+        packet_end,
+        waypoints,
     }
 }
 
@@ -1208,6 +1262,20 @@ impl MotionSink for CtxWorld<'_> {
                 if let Some(pet) = placed.filter(crate::creatures::pet_power::is_character_pet) {
                     pet::arrived(self.ctx, &pet);
                 }
+            }
+        }
+        // Replace the packet near its last vertex. Rebase from the sampled pose
+        // without landing, changing the deadline, or firing the point callback.
+        if !landed && sample.next > 0 && leg.packet_end.is_some_and(|end| sample.next + 2 >= end) {
+            if let Some(row) = self
+                .ctx
+                .db
+                .game_creature_spline()
+                .guid()
+                .find(leg.guid)
+                .filter(|row| row.start_micros == leg.started_micros)
+            {
+                row.continue_path(self.ctx, (at.x, at.y, at.z), sample.next);
             }
         }
         true
@@ -3400,8 +3468,8 @@ impl SpellListSink for CtxWorld<'_> {
             return true;
         };
         let at = self.position_of(&unit);
-        let area = |x, y| crate::terrain::area_id_at(self.ctx, spawn.map_id, x, y);
-        if !matches!((area(spawn.x, spawn.y), area(at.x, at.y)), (Some(home), Some(current)) if home != current)
+        let area = |x, y, z| crate::terrain::area_id_at_height(self.ctx, spawn.map_id, x, y, z);
+        if !matches!((area(spawn.x, spawn.y, spawn.z), area(at.x, at.y, at.z)), (Some(home), Some(current)) if home != current)
         {
             return false;
         }
@@ -4056,10 +4124,11 @@ impl PursuitSink for CtxWorld<'_> {
             }
             // Only stationary peers can overlap. Reject distant stored poses
             // before seeking a spline, since a moving peer never qualifies.
+            let pose = Position::stored(&peer);
             let at = Point {
-                x: peer.x,
-                y: peer.y,
-                z: peer.z,
+                x: pose.x,
+                y: pose.y,
+                z: pose.z,
             };
             if super::dist_sq(c.at, at) < 0.25
                 && self
@@ -4625,12 +4694,24 @@ impl PetSink for CtxWorld<'_> {
                             let deck_radius = (player_pet
                                 && p.movement_flags & o.movement_flags & mv::ON_TRANSPORT != 0)
                                 .then(|| crate::combat::reach::bounding_radius(self.ctx, &o));
-                            let (follow_at, orientation) =
-                                if player_pet && moving && o.last_move_ms != 0 {
-                                    self.project_movement(&o, at, orientation, 0.5)
-                                } else {
-                                    (at, orientation)
-                                };
+                            let (follow_at, orientation) = if player_pet
+                                && moving
+                                && o.last_move_ms != 0
+                                && o.movement_flags & mv::ON_TRANSPORT == 0
+                            {
+                                let age = movement_age_ms(
+                                    crate::time::now_micros(self.ctx),
+                                    o.movement_received_micros,
+                                );
+                                self.project_movement(
+                                    &o,
+                                    at,
+                                    orientation,
+                                    lead_seconds(age, 500, u32::MAX),
+                                )
+                            } else {
+                                (at, orientation)
+                            };
                             Some(PetOwner {
                                 follow_at,
                                 deck_radius,

@@ -771,8 +771,8 @@ impl ConditionFacts for Check<'_> {
     }
 
     fn zone_and_area(&mut self, who: Subject) -> Option<(u32, u32)> {
-        let (map_id, _, [x, y, _]) = self.place(who)?;
-        let area = crate::terrain::area_at(self.ctx, map_id, x, y)?;
+        let (map_id, _, [x, y, z]) = self.place(who)?;
+        let area = crate::terrain::area_at_height(self.ctx, map_id, x, y, z)?;
         Some((crate::terrain::zone_of(&area), area.id))
     }
 

@@ -2,7 +2,8 @@ mod common;
 
 use common::{
     artifact, creature_spawn_claim, effect_claim, gameobject_spawn_claim, spell_claim,
-    REAL_CREATURE, REAL_CREATURE_SPAWN, REAL_GAMEOBJECT_SPAWN, REAL_MAP, REAL_SPELL,
+    spell_learn_claim, spell_proc_event_claim, REAL_CREATURE, REAL_CREATURE_SPAWN,
+    REAL_GAMEOBJECT_SPAWN, REAL_MAP, REAL_SPELL, REAL_SPELL_LEARN,
 };
 use lyracore_package_delta::{DeltaError, PackageDelta, Table};
 
@@ -10,6 +11,11 @@ use lyracore_package_delta::{DeltaError, PackageDelta, Table};
 const UNCLAIMABLE: &[(Table, &str)] = &[
     (Table::Spell, "max_duration_ms"),
     (Table::SpellEffect, "points_per_combo"),
+    (Table::SpellLearn, "inactive"),
+    (Table::SpellProcEvent, "effect_masks"),
+    (Table::SpellProcEvent, "mask_0"),
+    (Table::SpellProcEvent, "mask_1"),
+    (Table::SpellProcEvent, "mask_2"),
     (Table::CreatureSpawn, "respawn_at"),
     (Table::CreatureSpawn, "despawn_at"),
     (Table::CreatureSpawn, "life_seq"),
@@ -22,6 +28,7 @@ const UNCLAIMABLE: &[(Table, &str)] = &[
     (Table::GameobjectSpawn, "grid_y"),
     (Table::GameobjectSpawn, "cell"),
     (Table::GameobjectSpawn, "despawned"),
+    (Table::GameobjectSpawn, "spawn_flags"),
 ];
 
 fn update_claiming(table: Table, column: &str) -> String {
@@ -29,6 +36,8 @@ fn update_claiming(table: Table, column: &str) -> String {
     let claim = match table {
         Table::Spell => spell_claim(REAL_SPELL, "update", &fields),
         Table::SpellEffect => effect_claim(REAL_SPELL, 0, "update", &fields),
+        Table::SpellLearn => spell_learn_claim(REAL_SPELL_LEARN, "update", &fields),
+        Table::SpellProcEvent => spell_proc_event_claim(REAL_SPELL, "update", &fields),
         Table::CreatureSpawn => creature_spawn_claim(
             REAL_MAP,
             REAL_CREATURE,
