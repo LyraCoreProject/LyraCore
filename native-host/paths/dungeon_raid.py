@@ -562,8 +562,10 @@ def run_back(players):
     check(g, 'boss still absent')
     hp = p.fields[g][22]
     distance = math.dist(p.points[g], p.home)
-    check(hp == p.fields[g][28] and distance < 3, f'health={hp}, distance from home={distance:.1f}')
-    return f'party revived, boss full health at home ({distance:.1f} yd)'
+    # Rhahk patrols, so the pull point is only somewhere on his route.
+    check(hp == p.fields[g][28] and distance < 20,
+          f'health={hp}, distance from pull point={distance:.1f}')
+    return f'party revived, boss full health on his patrol ({distance:.1f} yd from the pull point)'
 
 
 def magic(mages):
