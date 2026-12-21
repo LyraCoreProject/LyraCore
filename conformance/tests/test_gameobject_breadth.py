@@ -40,12 +40,12 @@ class GameObjectBreadthTests(unittest.TestCase):
                 (17156, 0, 1), (1731, 0, 3), (21680, 0, 16), (180184, 0, 25), (99, 11, 5);
         ''')
 
-    def test_latest_patch_and_source_types_include_unhandled_fishing_holes(self):
+    def test_latest_patch_and_source_types_include_handled_fishing_holes(self):
         users, covered, handled, names = gameobjects.measure(self.connection, [])
         self.assertEqual(users, {0: {175611, 175612}, 1: {17156}, 3: {1731},
                                  16: {21680}, 25: {180184}})
         self.assertEqual(covered, {})
-        self.assertEqual(handled, {0, 1, 3, 16})
+        self.assertEqual(handled, {0, 1, 3, 16, 25})
         self.assertEqual(names[25], 'FISHINGHOLE')
 
     def test_state_values_choose_first_scenario_then_entry_including_zero_state(self):
