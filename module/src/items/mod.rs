@@ -1,5 +1,7 @@
 pub(crate) mod ammunition;
 mod buyback;
+mod detached;
+pub(crate) use detached::DetachedItem;
 pub(crate) mod dynflags;
 mod economy;
 pub(crate) mod equip;

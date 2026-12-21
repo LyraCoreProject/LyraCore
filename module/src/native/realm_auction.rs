@@ -24,6 +24,7 @@ use crate::{
     },
     game_item_instance,
     items::dynflags::{DynFlags, StoredFlags},
+    items::DetachedItem,
     mail_text::game_item_text,
     peer::{realm_shard, require_sender},
     remote_bindings::peer as remote,
@@ -45,27 +46,22 @@ pub enum Request {
     /// The World held no copper. Only the Realm knows which refusal precedes the balance check.
     UnfundedBid(BidRequest),
     UsableQuery(UsableQuery),
+    ListItem(Box<ItemListing>),
 }
 
 impl Request {
-    fn list(listing: ListingRequest, dynflags: Option<DynFlags>, creator_guid: u64) -> Self {
-        let creator_guid = if listing.text.is_none() {
-            dynflags.map_or(creator_guid, |f| f.crafter_guid)
-        } else {
-            creator_guid
-        };
-        let dynflags = dynflags.map(DynFlags::stored);
-        if creator_guid != 0 {
-            return Self::ListSigned(SignedListing {
-                listing,
-                dynflags,
-                creator_guid,
-            });
-        }
-        match dynflags {
-            Some(dynflags) => Self::ListFlagged(FlaggedListing { listing, dynflags }),
-            None => Self::List(listing),
-        }
+    fn list(
+        listing: ListingRequest,
+        dynflags: Option<DynFlags>,
+        creator_guid: u64,
+        original: DetachedItem,
+    ) -> Self {
+        Self::ListItem(Box::new(ItemListing {
+            listing,
+            dynflags,
+            creator_guid,
+            original: Some(original),
+        }))
     }
 
     fn bid(bid: BidRequest, debit: Result<(), AuctionRefusal>) -> Result<(Self, u32), Rollback> {
@@ -77,11 +73,20 @@ impl Request {
         }
     }
 
-    fn into_listing(self) -> Option<(ListingRequest, Option<DynFlags>)> {
+    fn into_listing(self) -> Option<ItemListing> {
+        let legacy = |listing, dynflags, creator_guid| {
+            Some(ItemListing {
+                listing,
+                dynflags,
+                creator_guid,
+                original: None,
+            })
+        };
         match self {
-            Self::List(listing) => Some((listing, None)),
+            Self::ListItem(row) => Some(*row),
+            Self::List(listing) => legacy(listing, None, 0),
             Self::ListFlagged(flagged) => {
-                Some((flagged.listing, Some(flagged.dynflags.with_crafter(0))))
+                legacy(flagged.listing, Some(flagged.dynflags.with_crafter(0)), 0)
             }
             Self::ListSigned(signed) => {
                 let crafter = if signed.listing.text.is_none() {
@@ -89,10 +94,11 @@ impl Request {
                 } else {
                     0
                 };
-                Some((
+                legacy(
                     signed.listing,
                     signed.dynflags.map(|f| f.with_crafter(crafter)),
-                ))
+                    signed.creator_guid,
+                )
             }
             Self::Query(_)
             | Self::UsableQuery(_)
@@ -431,9 +437,10 @@ fn start(
     copper: u32,
 ) -> Result<(), String> {
     let request = match request {
-        Request::List(_) | Request::ListFlagged(_) | Request::ListSigned(_) => {
-            encode_request(request, wire::search_session(ctx, guid))
-        }
+        Request::List(_)
+        | Request::ListFlagged(_)
+        | Request::ListSigned(_)
+        | Request::ListItem(_) => encode_request(request, wire::search_session(ctx, guid)),
         _ => encode(&request),
     };
     queue(ctx, operation, guid, connection.to_u128(), request.clone())?;
@@ -624,13 +631,14 @@ pub(super) fn receive(
                     .game_auction_operation_receipt()
                     .by_actor()
                     .filter(guid)
-                    .find(|row| {
+                    .filter(|row| {
                         row.item_guid == request.item.guid()
                             && row.house == house.id
                             && row.start_bid == request.starting_bid
                             && row.buyout == request.buyout
                             && row.duration_minutes == request.auction_duration_in_minutes
                     })
+                    .max_by_key(|row| (row.created_micros, row.operation_id))
                 {
                     start(
                         ctx,
@@ -643,7 +651,7 @@ pub(super) fn receive(
                     return Ok(());
                 }
             }
-            let (receipt, dynflags) = auctions::realm::reserve_listing(
+            let (receipt, dynflags, original) = auctions::realm::reserve_listing(
                 ctx,
                 operation,
                 guid,
@@ -673,7 +681,12 @@ pub(super) fn receive(
                 operation,
                 guid,
                 connection,
-                Request::list(ListingRequest { receipt, text }, dynflags, creator_guid),
+                Request::list(
+                    ListingRequest { receipt, text },
+                    dynflags,
+                    creator_guid,
+                    original,
+                ),
                 copper,
             )?;
             Ok(())
@@ -797,29 +810,30 @@ fn request(
                 )),
             })
         }
-        Request::List(listing) => list(ctx, operation, guid, listing, None, 0, session.address)?,
-        Request::ListFlagged(FlaggedListing { listing, dynflags }) => list(
-            ctx,
-            operation,
-            guid,
-            listing,
-            Some(dynflags),
-            0,
-            session.address,
-        )?,
-        Request::ListSigned(SignedListing {
-            listing,
-            dynflags,
-            creator_guid,
-        }) => list(
-            ctx,
-            operation,
-            guid,
-            listing,
-            dynflags,
-            creator_guid,
-            session.address,
-        )?,
+        Request::List(_)
+        | Request::ListFlagged(_)
+        | Request::ListSigned(_)
+        | Request::ListItem(_) => {
+            let ItemListing {
+                listing: ListingRequest { mut receipt, text },
+                dynflags,
+                creator_guid,
+                original,
+            } = request.into_listing().expect("listing request");
+            if receipt.actor_guid != guid || receipt.operation_id != operation {
+                return Err("Listing owner changed".into());
+            }
+            receipt.item_text_id = import_text(ctx, receipt.item_text_id, text, creator_guid)?;
+            if let Some(original) = original {
+                if crate::items::item_guid_exists(ctx, receipt.item_guid) {
+                    return Err(format!("ITEM_GUID_CONFLICT: item {}", receipt.item_guid));
+                }
+                original.hold(ctx, receipt.item_guid, guid, receipt.item_text_id)?;
+            }
+            let id = auctions::realm::accept_listing(ctx, receipt, dynflags);
+            auctions::lock_listing(ctx, id, session.address);
+            Answer::Listed(id)
+        }
         Request::Bid(bid) | Request::UnfundedBid(bid) => {
             let BidRequest { house, id, offer } = bid;
             let accepted = auctions::realm::bid(ctx, operation, guid, house, id, offer, funded)
@@ -884,26 +898,6 @@ fn request(
         encode(&answer),
     )?;
     Ok(())
-}
-
-fn list(
-    ctx: &ReducerContext,
-    operation: u64,
-    guid: u64,
-    ListingRequest { mut receipt, text }: ListingRequest,
-    dynflags: Option<StoredFlags>,
-    creator_guid: u64,
-    address: u128,
-) -> Result<Answer, String> {
-    if receipt.actor_guid != guid || receipt.operation_id != operation {
-        return Err("Listing owner changed".into());
-    }
-    let crafter = if text.is_none() { creator_guid } else { 0 };
-    let dynflags = dynflags.map(|f| f.with_crafter(crafter));
-    receipt.item_text_id = import_text(ctx, receipt.item_text_id, text, creator_guid)?;
-    let id = auctions::realm::accept_listing(ctx, receipt, dynflags);
-    auctions::lock_listing(ctx, id, address);
-    Ok(Answer::Listed(id))
 }
 
 // An answer over the Message Ceiling fails its request, so nothing commits and the World Shard
@@ -973,8 +967,10 @@ fn answer(
     let stored = decode_request(&row.request).map(|envelope| envelope.request);
     match answer {
         Answer::Listed(id) => {
-            let Some((ListingRequest { mut receipt, .. }, _)) =
-                stored.ok().and_then(Request::into_listing)
+            let Some(ItemListing {
+                listing: ListingRequest { mut receipt, .. },
+                ..
+            }) = stored.ok().and_then(Request::into_listing)
             else {
                 spacetimedb::log::error!(
                     "auction answer {operation} lists a Listing its transaction did not ask for"
@@ -1142,13 +1138,22 @@ fn settle(ctx: &ReducerContext, operation: u64) {
     if let Err(error) = &request {
         spacetimedb::log::error!("auction transaction {operation} is unreadable: {error}");
     }
-    if let Some((ListingRequest { receipt, .. }, dynflags)) =
-        request.ok().and_then(Request::into_listing)
+    if let Some(ItemListing {
+        listing: ListingRequest { receipt, .. },
+        dynflags,
+        original,
+        ..
+    }) = request.ok().and_then(Request::into_listing)
     {
         if outcome.accepted {
             crate::mail_text::drop_letter_text(ctx, receipt.item_text_id);
         } else {
-            auctions::realm::return_listing(ctx, receipt, dynflags);
+            if crate::items::item_guid_exists(ctx, receipt.item_guid) {
+                ctx.db.game_auction_transaction().operation().update(row);
+                later(ctx, Retry::Settle(operation));
+                return;
+            }
+            auctions::realm::return_listing(ctx, receipt, dynflags, original);
         }
     }
     send(
@@ -1351,6 +1356,14 @@ impl QueryRequest {
 pub struct ListingRequest {
     receipt: AuctionOperationReceipt,
     text: Option<String>,
+}
+
+#[derive(SpacetimeType)]
+pub struct ItemListing {
+    listing: ListingRequest,
+    dynflags: Option<DynFlags>,
+    creator_guid: u64,
+    original: Option<DetachedItem>,
 }
 
 #[derive(SpacetimeType)]
@@ -1577,7 +1590,7 @@ pub(super) mod fixture_parts {
         buyout: u32,
     ) -> Result<u64, String> {
         let operation = operation(ctx)?;
-        let (receipt, dynflags) = auctions::realm::reserve_fixture_listing(
+        let (receipt, dynflags, original) = auctions::realm::reserve_fixture_listing(
             ctx,
             operation,
             seller,
@@ -1596,7 +1609,12 @@ pub(super) mod fixture_parts {
             operation,
             seller,
             ConnectionId::from_u128(u128::from(seller)),
-            Request::list(ListingRequest { receipt, text }, dynflags, creator_guid),
+            Request::list(
+                ListingRequest { receipt, text },
+                dynflags,
+                creator_guid,
+                original,
+            ),
             copper,
         )?;
         Ok(operation)
@@ -1825,22 +1843,26 @@ mod tests {
             wrapped_unlocked: false,
             gift_creator_guid: 9,
         };
-        assert!(matches!(
-            Request::list(listing(), None, 0),
-            Request::List(_)
-        ));
-        assert!(matches!(
-            Request::list(listing(), Some(flags), 0),
-            Request::ListFlagged(_)
-        ));
+        let old = Request::ListFlagged(FlaggedListing {
+            listing: listing(),
+            dynflags: flags.stored(),
+        });
+        assert_eq!(old.into_listing().unwrap().dynflags, Some(flags));
         for dynflags in [None, Some(flags)] {
-            let bytes = encode(&Request::list(listing(), dynflags, 11));
-            let request = peer_call::decode::<Request>(&bytes).unwrap();
-            let Request::ListSigned(signed) = &request else {
-                panic!("letter author missing");
-            };
-            assert_eq!(signed.creator_guid, 11);
-            let (listing, restored_flags) = request.into_listing().unwrap();
+            let legacy = Request::ListSigned(SignedListing {
+                listing: listing(),
+                dynflags: dynflags.map(DynFlags::stored),
+                creator_guid: 11,
+            });
+            let request = peer_call::decode::<Request>(&encode(&legacy)).unwrap();
+            let ItemListing {
+                listing,
+                dynflags: restored_flags,
+                creator_guid,
+                original,
+            } = request.into_listing().unwrap();
+            assert!(original.is_none());
+            assert_eq!(creator_guid, 11);
             assert_eq!(listing.receipt.item_text_id, 8);
             assert_eq!(listing.text.as_deref(), Some("Hello"));
             assert_eq!(restored_flags, dynflags);

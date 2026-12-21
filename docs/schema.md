@@ -1122,9 +1122,12 @@ Transfer and is removed on return or deletion. Older rows without a deadline ret
 original expiry until the recipient marks them read. Update all destination World Shards before
 resuming Transfers. Older destinations reject payloads containing a read deadline.
 
-`game_mail_item_guid` reserves the original GUID of an Item sent by a Character until collection
-or removal. It follows the Mail on return, Transfer and peer delivery. Older attachments and
-generated rewards without a row receive a GUID when stored in a new stack.
+`game_mail_item_guid` reserves the GUID of an Item sent by a Character or an Auction House
+until collection or removal. For an Item from inventory, `game_detached_item` holds the original
+instance and any paused temporary enchantment. Both rows follow the Mail on return, Transfer and
+peer delivery. Collection restores the Item to inventory and resumes its enchantment. A stack
+that merges in full uses the destination stack's GUID. Older attachments and generated rewards
+without a recorded GUID receive one when stored in a new stack.
 
 `game_mail_dynflags` holds the `game_item_dynflags` state of an attached Item: a picked lock or a
 gift's contents. The row goes when the Item is taken or the Mail is removed. A Transfer adds it to
@@ -1224,9 +1227,11 @@ row `(quality + 1) * 2`. Only the importer writes both.
 ### Auctions (`module/src/auction.rs`)
 
 `game_auction_house` is the public `AuctionHouse.dbc` catalogue. It resolves an auctioneer's house
-and economic policy through its imported faction. In `game_auction`, the item columns and
-`game_auction_dynflags` (keyed by listing operation id) are the complete item-instance snapshot
-while no inventory row exists, and the house and rate columns keep the policy from listing time.
+and economic policy through its imported faction. The Listing in `game_auction` keeps the Item
+GUID, display fields and policy from listing time. The GUID identifies the seller's Item in
+`game_detached_item`. The listing operation id identifies its flags in `game_auction_dynflags`.
+Only the Mail with the Item takes its GUID and flags. The Auction House bot reserves a GUID when
+it creates a Listing and has no prior inventory row.
 `game_auction_operation_receipt` makes a repeated sell request idempotent and keeps the snapshot for
 expiry. `game_auction_expiry` is a private one-shot schedule at the listing's original deadline; it
 returns an unbid item or settles a winning bid, then does nothing when replayed. Native requests
@@ -1235,7 +1240,7 @@ Listings and bids survive Character deletion. Settlement skips mail and notices 
 
 Every mail a bid, buyout, expiry, Cancellation or refused listing sends is an Auction Mail:
 `MailSender::AuctionHouse(house)`, `checked = COPIED`, and a machine subject
-(`{item_entry}:{random_property_id}:{action}`) that the client turns into its own text. Private
+(`{item_entry}:0:{action}`) that the client turns into its own text. Private
 `game_auction_notice` is the matching live packet: one row per outbid, won, sold, expired, new-bid
 or removed notice, inserted in the same transaction as its mail and reaped by the event GC.
 
