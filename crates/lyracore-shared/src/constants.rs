@@ -81,11 +81,13 @@ pub mod go_type {
     pub const GENERIC: u8 = 5;
     pub const TRAP: u8 = 6;
     pub const CHAIR: u8 = 7;
+    pub const TEXT: u8 = 9;
     pub const GOOBER: u8 = 10;
     pub const ELEVATOR: u8 = 11;
     pub const CAMERA: u8 = 13;
     pub const MO_TRANSPORT: u8 = 15;
     pub const SUMMONING_RITUAL: u8 = 18;
+    pub const AUCTION_HOUSE: u8 = 20;
     pub const SPELLCASTER: u8 = 22;
     // Meeting Stones send CMSG_MEETINGSTONE_JOIN, not CMSG_GAMEOBJ_USE.
     pub const MEETINGSTONE: u8 = 23;

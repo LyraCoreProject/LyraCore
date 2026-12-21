@@ -30,7 +30,7 @@ pub struct AlteracCommand {
 }
 crate::outside_table_catalog!(game_alterac_command);
 
-pub(super) fn warmaster(entry: u32) -> bool {
+pub(crate) fn warmaster(entry: u32) -> bool {
     (14762..=14777).contains(&entry)
 }
 

@@ -1225,8 +1225,14 @@ fn only_a_successful_open_lock_cast_advances_the_gameobject_spell_objective() {
         "debug_set_skill",
         &[&character, &LOCKPICKING.to_string(), "90"],
     );
-    assert_eq!(cast(&mut stage, true), "1");
-    assert_eq!(cast(&mut stage, false), "1", "the lock is already open");
+    stage
+        .shard
+        .insert_row("game_gameobject_unlocked", &[("go_guid", &chest)]);
+    assert_eq!(
+        cast(&mut stage, true),
+        "1",
+        "a successful cast credits the quest even if the placement was unlocked earlier"
+    );
 }
 
 #[test]
@@ -1500,6 +1506,59 @@ fn a_goober_casts_only_after_its_quest_gate_passes() {
     stage.use_object(object);
     assert_eq!(stage.chest_row(object).0, "1");
     assert_eq!(stage.shard.query_rows(&aura).len(), 1);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn using_a_text_object_opens_its_page() {
+    let mut stage = stage("gameobject-text-page");
+    let object = stage.spawn_chest(COIN_CHEST, &[("data_0", &731)]);
+    stage.shard.assert_sql(&format!(
+        "UPDATE game_gameobject_template SET type_id = 9 WHERE entry = {COIN_CHEST}"
+    ));
+
+    let page = (0x1df, wire_guid(object).to_le_bytes().to_vec());
+    assert!(stage.use_object(object).contains(&page));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_auction_object_accepts_follow_up_requests_with_its_client_guid() {
+    let mut stage = stage("gameobject-auction-house");
+    let object = stage.spawn_chest(COIN_CHEST, &[("data_0", &2)]);
+    stage.shard.assert_sql(&format!(
+        "UPDATE game_gameobject_template SET type_id = 20 WHERE entry = {COIN_CHEST}"
+    ));
+    stage
+        .shard
+        .assert_sql("DELETE FROM game_auction_house WHERE id = 2");
+    stage.shard.insert_row(
+        "game_auction_house",
+        &[
+            ("id", &2),
+            ("deposit_rate", &15),
+            ("consignment_rate", &5),
+            ("name", &"Fixture auction house"),
+        ],
+    );
+
+    let auctioneer = wire_guid(object).to_le_bytes();
+    let mut hello = auctioneer.to_vec();
+    hello.extend(2u32.to_le_bytes());
+    assert!(stage.use_object(object).contains(&(0x255, hello)));
+
+    let mut owner_items = auctioneer.to_vec();
+    owner_items.extend(0u32.to_le_bytes());
+    assert!(request(&mut stage.connection, 0x259, owner_items.clone())
+        .iter()
+        .any(|(opcode, _)| *opcode == 0x25d));
+
+    stage.shard.assert_sql(&format!(
+        "UPDATE game_gameobject_template SET flags = 16 WHERE entry = {COIN_CHEST}"
+    ));
+    assert!(!request(&mut stage.connection, 0x259, owner_items)
+        .iter()
+        .any(|(opcode, _)| *opcode == 0x25d));
 }
 
 #[test]

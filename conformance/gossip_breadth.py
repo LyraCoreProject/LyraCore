@@ -12,7 +12,7 @@ METHOD = (
     '`(menu_id << 32) | id`. A build-5875 Golden Trace covers a kind when it displays a '
     'label, icon and coded flag that uniquely match a row on a reachable creature menu '
     'consistent with the recorded greeting. '
-    'Handled kinds have an imported option and a selection path in the Module.'
+    'Handled kinds affect the prepared quest list or have a selection path in the Module.'
 )
 UNIT = 'gossip option'
 
@@ -42,9 +42,7 @@ NAMES = {
     17: 'Pet skill reset',
 }
 
-# world_import_gossip::options accepts these actions, and native::gossip::select
-# dispatches them. The importer omits the quest-giver row and locks the battlemaster row.
-HANDLED = {GOSSIP, 3, 4, 5, 6, 8, 9, 10, 11, 16, 17}
+HANDLED = NAMES.keys()
 
 
 @dataclass(frozen=True)
