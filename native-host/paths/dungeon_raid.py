@@ -1,0 +1,694 @@
+"""Five Deadmines clients, then two independent Zul'Gurub groups.
+
+Run once normally for the dungeon. Once the full world is imported, run
+again with WALK_RAID_ONLY=1 for the two raid IDs. Both runs use fresh characters.
+Use five dedicated accounts with temporary GM access. Revoke it for all five
+after staging (the walk waits for permission denied before using a portal).
+"""
+
+import math
+import os
+from struct import pack, unpack_from
+import time
+
+from headless import cast, packed_guid, spell_id
+from walk_client import check
+from walk_wire import u32
+
+MINES = (-11208.5, 1685.34, 25.76)
+EXIT = (-14.36, -393.38, 64.56)
+FACTORY = (-191.67, -453.18, 54.57)
+GURUB = (-11915.8, -1236.43, 96.15)
+VENOXIS = (-12029.8, -1707.93, 39.41)
+
+
+def stamp():
+    return int(time.monotonic() * 1000) & 0xffffffff
+
+
+def relocate(p, place):
+    p.chat('.tele ' + place)
+    body = p.packets(0xc7)[-1]
+    p.point = unpack_from('<fff', body, 1 + body[0].bit_count() + 12)
+
+
+def speed(p, rate):
+    start = len(p.events)
+    p.chat(f'.speed {rate}')
+    for op, body in p.events[start:]:
+        if op == 0xe2 and packed_guid(body) == p.guid:
+            order = u32(body, 1 + body[0].bit_count())
+            p.send(0xe3, pack('<QIIIffffI', p.guid, order, 0, stamp(), *p.point, 0, 0) + body[-4:])
+            p.collect()
+            return
+    raise ValueError(f'no speed order for rate {rate}')
+
+
+def travel(players, point, pace=6.5):
+    starts = [p.point for p in players]
+    duration = max(math.dist(start, point) for start in starts) / pace
+    steps = max(1, math.ceil(duration / 0.3))
+    for i in range(steps + 1):
+        if i:
+            time.sleep(duration / steps)
+        for p, start in zip(players, starts):
+            angle = math.atan2(point[1] - start[1], point[0] - start[0])
+            p.point = tuple(a + (b - a) * i / steps for a, b in zip(start, point))
+            p.send(0xb5 if not i else 0xb7 if i == steps else 0xee,
+                   pack('<IIffffI', int(i < steps), stamp(), *p.point, angle, 0))
+    for p in players:
+        p.collect()
+
+
+def roll(players, jobs):
+    check(len(players) == len(jobs), f'{len(jobs)} clients required')
+    for p, job in zip(players, jobs):
+        p.logon()
+        p.create(job=job)
+        p.enter()
+        p.chat('.level 60')
+        check(p.me[34] == 60, f'level={p.me[34]}')
+        gear = {
+            4: (22802, *range(22476, 22484), 23045, 23053, 23038, 19406),
+            1: (23054, 21680, 21672, 19146, 19389, 21493, 23045, 23053, 23038, 19406),
+            8: (22589, *range(22496, 22504), 23050, 19379),
+        }
+        for entry in gear[job]:
+            p.chat(f'.additem {entry}')
+            slot = next((s for s, g in p.bags().items() if p.fields[g][3] == entry), None)
+            check(slot, f'gear {entry} missing')
+            p.equip(slot)
+    return f'{len(players)} level 60 characters with armor and weapons'
+
+
+def kick_training(p):
+    p.chat('.money 10000')
+    relocate(p, 'goldshire')
+    speed(p, 10)
+    travel([p], (-9465, 13, 64), 60)
+    speed(p, 1)
+    trainer = p.nearest(917)
+    check(trainer, 'Keryn absent')
+    p.approach(trainer)
+    p.request(0x1b0, pack('<Q', trainer), 0x1b1)
+    p.send(0x1b2, pack('<QI', trainer, 1771))
+    p.collect()
+    learned = [u32(b) for b in p.packets(0x12b)]
+    check(1766 in learned, f'learned={learned}')
+    return 'trained Kick rank 1'
+
+
+def stance_training(p):
+    relocate(p, 'stormwind')
+    speed(p, 10)
+    travel([p], (-8612, 383, 103), 60)
+    speed(p, 1)
+    harry, bart = p.nearest(6089), p.nearest(6090)
+    check(harry and bart, 'Harry or Bartleby absent')
+    p.approach(harry)
+    p.accept(harry, 1639)
+    p.approach(bart)
+    p.turn_in(bart, 1639)
+    p.accept(bart, 1640)
+    p.target(bart)
+    p.send(0x141, pack('<Q', bart))
+    p.wait(0x198, pack('<I', 1640))
+    p.send(0x142)
+    p.turn_in(bart, 1640)
+    p.move((-8605, 389, 103))
+    for delay in (1, 5, 10, 20, 30):
+        time.sleep(delay)
+        p.send(0x189, pack('<QI', bart, 1665))
+        p.collect()
+        if p.quest_slot(1665) is not None:
+            break
+    check(p.quest_slot(1665) is not None, 'no Bartleby’s Mug after surrender')
+    p.approach(harry)
+    p.turn_in(harry, 1665)
+    learned = [u32(b) for b in p.packets(0x12b)]
+    check(71 in learned and 355 in learned, f'learned={learned}')
+    return 'Bartleby surrendered, learned Defensive Stance and Taunt'
+
+
+def stage(players, point):
+    for p in players:
+        relocate(p, 'westfallcoast')
+        speed(p, 10)
+    travel(players, point, 60)
+    for p in players:
+        speed(p, 1)
+        p.chat('.heal')
+    return f'{len(players)} at {point}, normal speed'
+
+
+def ordinary(players):
+    pending = list(players)
+    while pending:
+        for p in pending.copy():
+            if any(b'permission denied' in b for b in p.chat('.gps')):
+                pending.remove(p)
+        if pending:
+            time.sleep(2)
+    return 'GM commands refused for all clients'
+
+
+def form(party):
+    for member in party[1:]:
+        invite(party[0], member)
+    return f'group size={len(party)}'
+
+
+def invite(leader, member):
+    leader.send(0x6e, member.name.encode() + b'\0')
+    leader.collect()
+    member.wait(0x6f, leader.name.encode() + b'\0')
+    member.send(0x72)
+    member.collect()
+    leader.collect()
+    for p, other in ((leader, member), (member, leader)):
+        check(any(other.name.encode() + b'\0' + pack('<Q', other.guid) in b for b in p.packets(0x7d)),
+              'missing peer in group list')
+    return 'both group lists include peer'
+
+
+def portal(p, trigger, destination):
+    p.send(0xb4, pack('<I', trigger))
+    return transfer(p, destination)
+
+
+def transfer(p, destination):
+    packets = p.world.collect()
+    for op, body in packets:
+        if op == 0x3e:
+            # World ports replace the visible set without individual destroys.
+            for guid in list(p.points):
+                p.forget(guid)
+        p.observe(op, body)
+    maps = [u32(b) for op, b in packets if op == 0x3e]
+    check(maps == [destination], f'maps={maps} aborts={p.packets(0x40)}')
+    body = next(b for op, b in packets if op == 0x3e)
+    p.map, *xyz = unpack_from('<Ifff', body)
+    p.point = tuple(xyz)
+    p.send(0x26a, pack('<Q', p.guid))
+    return f'world port to map {p.map}'
+
+
+def shared(players, outsider=None):
+    for p in players:
+        p.collect()
+        for other in players:
+            if other != p:
+                check(other.guid in p.points, 'group member not visible')
+        if outsider:
+            check(outsider.guid not in p.points, 'outsider visible in group')
+    if outsider:
+        outsider.collect()
+        check(not any(p.guid in outsider.points for p in players), 'group visible to outsider')
+    return 'group mutually visible, outsider isolated' if outsider else 'group mutually visible'
+
+
+def quest(p):
+    relocate(p, 'stormwind')
+    speed(p, 10)
+    travel([p], (-8391, 635, 95), 60)
+    speed(p, 1)
+    npc = p.nearest(6579)
+    check(npc, 'Shoni absent')
+    p.approach(npc)
+    p.gossip(npc)
+    return p.accept(npc, 2040)
+
+
+def objects(p, entry):
+    return [g for g, kind in p.types.items() if kind == 5 and p.fields[g][3] == entry]
+
+
+def pool(party, solo):
+    a, *others, c = [set(objects(p, 1731)) for p in (*party, solo)]
+    party[0].nodes = a
+    check(all(a == b for b in others) and a.isdisjoint(c), f'copper GUIDs={a}, {others}, {c}')
+    return f'{len(a)} shared copper veins, {len(c)} solo'
+
+
+def cast_hit(p, spell, target=0):
+    p.send(0x12e, cast(spell, target))
+    packets = p.collect()
+    results = [b.hex() for op, b in packets if op == 0x130 and u32(b) == spell]
+    check(any(op == 0x132 and spell_id(b) == spell and packed_guid(b) == p.guid for op, b in packets),
+          f'no spell go for {spell}, results={results}')
+    return f'SMSG_SPELL_GO {spell}'
+
+
+def start(p, g):
+    p.target(g)
+    p.send(0x141, pack('<Q', g))
+
+
+def attackers(p):
+    return {unpack_from('<Q', b)[0] for b in p.packets(0x143) if b[8:] == pack('<Q', p.guid)}
+
+
+def pull(party):
+    p, tank = party[:2]
+    p.send(0x7a, pack('<IQI', 0, 0, 2))
+    p.collect()
+    target = p.nearest(1729)
+    check(target, 'no living Evoker')
+    for member in party:
+        member.evoker = target
+    for _ in range(5):
+        travel(party, p.points[target])
+        p.approach(target)
+        start(p, target)
+        time.sleep(1)
+        p.collect()
+        if target in attackers(p):
+            break
+    p.send(0x142)
+    p.collect()
+    tank.collect()
+    check(target in attackers(p), f'Evoker={target} attackers={attackers(p)}')
+    return f'Evoker targets rogue, attackers={len(attackers(p))}'
+
+
+def pack_attack(players):
+    p = players[0]
+    p.collect()
+    def engaged():
+        return [g for g, kind in p.types.items() if kind == 3 and p.fields[g].get(46, 0) & 0x80000
+                and math.dist(p.point, p.points[g]) < 40]
+
+    if len(engaged()) < 2:
+        miner = p.nearest(598)
+        check(miner, 'no Miner to pull beside Evoker')
+        p.approach(miner)
+        start(p, miner)
+        p.wait(0x143, pack('<QQ', miner, p.guid))
+        p.send(0x142)
+        p.collect()
+    active = engaged()
+    check(p.evoker in active and len(active) > 1, f'engaged entries={[p.fields[g][3] for g in active]}')
+    return f'{len(active)} engaged'
+
+
+def taunt(tank):
+    g = tank.evoker
+    tank.approach(g)
+    before = len(tank.events)
+    cast_hit(tank, 355, g)
+    if (0x143, pack('<QQ', g, tank.guid)) not in tank.events[before:]:
+        tank.wait(0x143, pack('<QQ', g, tank.guid))
+    return 'Taunt followed by Evoker attack on warrior'
+
+
+def interrupt(p):
+    g = p.evoker
+    p.approach(g)
+    while True:
+        op, body = p.receive()
+        if op == 0x131 and packed_guid(body) == g and spell_id(body) in (11829, 4979):
+            spell = spell_id(body)
+            break
+    begin = len(p.events)
+    cast_hit(p, 1766, g)
+    time.sleep(3)
+    p.collect()
+    check(pack('<QI', g, spell) in p.packets(0x2a6) and
+          not any(op == 0x132 and packed_guid(b) == g and spell_id(b) == spell
+                  for op, b in p.events[begin:]),
+          f'cast {spell}, no interrupted cast or spell completed')
+    return f'Kick interrupted {spell}'
+
+
+def face(p, g):
+    x, y, _ = p.points[g]
+    angle = math.atan2(y - p.point[1], x - p.point[0])
+    p.send(0xda, pack('<IIffffI', 0, stamp(), *p.point, angle, 0))
+
+
+def fight(players, g):
+    travel(players, players[0].points[g])
+    for p in players:
+        check(p.me[22], 'dead before pull')
+        if math.dist(p.point, p.points[g]) > 4:
+            p.approach(g)
+        face(p, g)
+        start(p, g)
+    leader = players[0]
+    blast = 0
+    while leader.fields[g].get(22):
+        if time.monotonic() >= blast:
+            for mage in players:
+                if mage.identity[2] == 8:
+                    mage.send(0x12e, cast(10202))
+            blast = time.monotonic() + 1.6
+        for p in players:
+            packets = p.collect()
+            if any(op == 0x146 for op, _ in packets):
+                face(p, g)
+            check(p.me[22], f'player died fighting entry {leader.fields[g][3]}')
+            if p.fields.get(g, {}).get(22) and math.dist(p.point, p.points[g]) > 4:
+                p.approach(g)
+        time.sleep(.4)
+    return f'entry={leader.fields[g][3]} health=0'
+
+
+def clear(players):
+    p = players[0]
+    count = 0
+    while True:
+        for member in players:
+            member.collect()
+        choices = [g for g, kind in p.types.items() if kind == 3 and p.fields[g].get(22)
+                   and (g == getattr(p, 'evoker', None) or p.fields[g].get(46, 0) & 0x80000)
+                   and math.dist(p.point, p.points[g]) < 40]
+        if not choices:
+            return f'killed {count}'
+        fight(players, min(choices, key=lambda g: math.dist(p.point, p.points[g])))
+        count += 1
+
+
+def door(p, state):
+    p.collect()
+    states = [p.fields[g].get(14, 0) for g in objects(p, 13965)]
+    check(states == [state], f'Factory Door states={states}')
+    return f'Factory Door state={state}'
+
+
+def factory(players):
+    travel(players, FACTORY)
+    p = players[0]
+    check(all(q.me[22] for q in players), 'casualties en route')
+    check(p.nearest(644), 'Rhahk absent')
+    p.factory_door = objects(p, 13965)
+    return door(p, 1)
+
+
+def boss(players, entry):
+    p = players[0]
+    p.corpse = p.nearest(entry)
+    check(p.corpse, f'no living {entry}')
+    result = fight(players, p.corpse)
+    check(any(pack('<QQ', q.guid, p.corpse) in p.packets(0x143) for q in players),
+          'no party attack on boss')
+    return result
+
+
+def loot_boss(p):
+    p.approach(p.corpse)
+    _, items = p.open_loot(p.corpse)
+    check(items, 'no items on boss')
+    take_items(p, items)
+    p.release(p.corpse)
+    return f'items={items}'
+
+
+def chest(players):
+    p = players[0]
+    for point in ((-293, -501, 50), (-210, -600, 20), (-100, -786, 18)):
+        if objects(p, 75293):
+            break
+        travel(players, point)
+    choices = objects(p, 75293)
+    check(choices, 'no Large Battered Chest in any of the three rooms')
+    g = min(choices, key=lambda g: math.dist(p.point, p.points[g]))
+    p.chest_point = p.points[g]
+    travel(players, p.chest_point)
+    clear(players)
+    p.move(p.chest_point)
+    # Opening uses a GameObject mask with the same packed GUID as a unit cast.
+    p.send(0x12e, pack('<IH', 3365, 0x800) + cast(3365, g)[6:])
+    body = p.wait(0x160, pack('<Q', g))
+    check(body[8], f'chest error={body[9]}')
+    money = u32(body, 9)
+    if money:
+        p.request(0x15e, b'', 0x165)
+    items = [unpack_from('<BII', body, 14 + i*22) for i in range(body[13])]
+    check(money or items, 'empty on first open')
+    take_items(p, items)
+    p.release(g)
+    while g in p.fields:
+        p.receive()
+    return f'looted {len(items)} stacks, {money} copper, chest removed'
+
+
+def take_items(p, items):
+    for slot, entry, count in items:
+        before = p.count(entry)
+        p.send(0x108, bytes([slot]))
+        p.collect()
+        check(p.count(entry) == before + count, f'item {entry} missing')
+
+
+def cross(players, point, trigger, destination):
+    check(all(p.me[22] for p in players), 'dead before travel')
+    travel(players, point)
+    for p in players:
+        portal(p, trigger, destination)
+    shared(players)
+    return f'{len(players)} reached map {destination}'
+
+
+def revisit(players):
+    p = players[0]
+    check(set(objects(p, 1731)) == p.nodes, 'copper nodes changed')
+    travel(players, FACTORY)
+    check(not p.nearest(644), 'Rhahk alive again')
+    return 'Rhahk still dead, ' + door(p, 0)
+
+
+def depleted(players):
+    p = players[0]
+    travel(players, p.chest_point)
+    check(objects(p, 13965) or p.nearest() or objects(p, 75293), 'empty view at chest')
+    check(not any(math.dist(p.points[g], p.chest_point) < 1 for g in objects(p, 75293)),
+          'chest refilled')
+    return 'looted chest still absent'
+
+
+def reset(p):
+    p.send(0x31d)
+    p.collect()
+    check(pack('<I', 36) in p.packets(0x31e), f'reset failed={p.packets(0x31f)}')
+    return 'SMSG_INSTANCE_RESET map 36'
+
+
+def wipe(players):
+    p = players[0]
+    g = p.nearest(644)
+    check(g, 'Rhahk absent')
+    p.home = p.points[g]
+    check(p.fields[g][22] == p.fields[g][28], 'boss injured before pull')
+    for member in players:
+        member.approach(g)
+        start(member, g)
+    while p.fields[g][22] == p.fields[g][28]:
+        p.receive()
+    for member in players:
+        member.send(0x142)
+    while any(member.me[22] for member in players):
+        for member in players:
+            member.collect()
+        check(p.fields[g][22], 'boss died too')
+        time.sleep(1)
+    return 'all dead, boss survived'
+
+
+def release(players):
+    for p in players:
+        p.send(0x15a)
+        transfer(p, 0)
+        check(p.me.get(190, 0) & 16, 'missing ghost flag')
+    return 'ghosts in Westfall'
+
+
+def run_back(players):
+    cross(players, MINES, 78, 36)
+    for p in players:
+        check(p.me[22] > 1 and not p.me.get(190, 0) & 16, 'still a ghost')
+    p = players[0]
+    travel(players, (-161, -428, 56))
+    g = p.nearest(644)
+    check(g, 'boss still absent')
+    hp = p.fields[g][22]
+    distance = math.dist(p.points[g], p.home)
+    check(hp == p.fields[g][28] and distance < 3, f'health={hp}, distance from home={distance:.1f}')
+    return f'party revived, boss full health at home ({distance:.1f} yd)'
+
+
+def magic(mages):
+    for p in mages:
+        p.chat('.money 2000000')
+        relocate(p, 'goldshire')
+        speed(p, 10)
+    travel(mages, (-9471, 34, 64), 60)
+    for p in mages:
+        speed(p, 1)
+        trainer = p.nearest(328)
+        check(trainer, 'Zaldimar absent')
+        p.approach(trainer)
+        p.request(0x1b0, pack('<Q', trainer), 0x1b1)
+        for spell in (1467, 8440, 8441, 8442, 10203, 10204):
+            pair = pack('<QI', trainer, spell)
+            p.send(0x1b2, pair)
+            check((0x1b3, pair) in p.collect(), f'failed to train {spell}')
+        check(pack('<I', 10202) in p.packets(0x12b), 'missing rank 6')
+    return 'Arcane Explosion rank 6'
+
+
+def occupied(p):
+    p.send(0x31d)
+    p.collect()
+    check(any(b.endswith(pack('<I', 36)) for b in p.packets(0x31f)) and not p.packets(0x31e),
+          'no occupied reset failure')
+    return 'SMSG_INSTANCE_RESET_FAILED for map 36'
+
+
+def fresh(players):
+    p = players[0]
+    old = getattr(p, 'factory_door', None)
+    cross(players, MINES, 78, 36)
+    factory(players)
+    check(old and old != p.factory_door, 'missing or same door GUID after reset')
+    return 'new door GUID, door shut and boss alive'
+
+
+def raid_info(p):
+    body = p.request(0x2cd, b'', 0x2cc)
+    rows = [unpack_from('<III', body, 4 + 12*i) for i in range(u32(body))]
+    return [(run, seconds) for world, seconds, run in rows if world == 309]
+
+
+def convert(players):
+    form(players)
+    leader = players[0]
+    leader.send(0x28e)
+    for p in players:
+        p.collect()
+        check(p.packets(0x7d)[-1][0] == 1, 'party not converted')
+        check(not raid_info(p), 'already saved to Zul’Gurub')
+    return f'{len(players)} raid members, no saves'
+
+
+def raid_port(players):
+    cross(players, GURUB, 3928, 309)
+    timers = [u32(b, 8) for p in players for b in p.packets(0x2fa) if u32(b, 4) == 309]
+    check(len(timers) == len(players) and min(timers) > 0, f'raid timers={timers}')
+    return f'Zul’Gurub, reset in {timers[0]} seconds'
+
+
+def saved_id(players):
+    rows = [raid_info(p) for p in players]
+    check(all(len(row) == 1 for row in rows), f'raid info={rows}')
+    run, seconds = rows[0][0]
+    check(run and seconds and all(row[0][0] == run and row[0][1] > 0 for row in rows),
+          f'raid info={rows}')
+    return run, seconds
+
+
+def raid_kill(players):
+    travel(players, VENOXIS)
+    boss(players, 14507)
+    run, seconds = saved_id(players)
+    players[0].save = run, seconds
+    check(all(p.packets(0x2cb) for p in players), 'missing save-created notice')
+    return f'Venoxis dead, ID={run}, reset in {seconds}s'
+
+
+def raid_return(players):
+    run, seconds = saved_id(players)
+    old, remaining = players[0].save
+    check(run == old and 0 < seconds < remaining, f'ID={run}, reset in {seconds}s')
+    travel(players, VENOXIS)
+    check(players[0].nearest() and not players[0].nearest(14507), 'empty view or Venoxis alive')
+    return f'ID={run}, reset in {seconds}s, Venoxis still dead'
+
+
+def conflict(first, second):
+    visitor = second[-1]
+    other, _ = saved_id(second)
+    run, _ = saved_id(first)
+    check(other != run, f'both raids saved to {run}')
+    visitor.send(0x7b)
+    visitor.collect()
+    invite(first[0], visitor)
+    travel([visitor], GURUB)
+    visitor.send(0xb4, pack('<I', 3928))
+    packets = visitor.collect()
+    maps = [u32(b) for op, b in packets if op == 0x3e]
+    if maps:
+        # A personal lockout can route the member back to their own copy.
+        check(maps == [309], f'maps={maps}')
+        for p in first:
+            p.collect()
+            check(visitor.guid not in p.points, 'entered other saved raid')
+        check(not any(p.guid in visitor.points for p in first), 'saw other raid inside')
+    check(saved_id([visitor])[0] == other, 'personal ID replaced')
+    return f'ID {other} cannot join ID {run}, transfer maps={maps}'
+
+
+def raid(walk, players):
+    step = walk.step
+    step('setup', 'five geared mages', lambda: roll(players, [8]*5), assisted=True, timeout=180)
+    step('mages', 'train Arcane Explosion', lambda: magic(players), needs=['setup'], assisted=True, timeout=120)
+    step('stage', 'at Zul’Gurub', lambda: stage(players, GURUB), needs=['setup'], assisted=True, timeout=240)
+    step('ordinary', 'GM access revoked', lambda: ordinary(players), needs=['stage'], assisted=True, timeout=90)
+    first, second = players[:3], players[3:]
+    for key, group in [('a', first), ('b', second)]:
+        step(key + '_form', 'unsaved raid', lambda: convert(group), needs=['ordinary'])
+        step(key + '_enter', 'raid and timer', lambda: raid_port(group), needs=[key + '_form'], timeout=60)
+        step(key + '_kill', 'kill Venoxis, one ID', lambda: raid_kill(group), needs=[key + '_enter'], timeout=600)
+        step(key + '_exit', 'leave the raid map', lambda: cross(group, (-11917, -1221, 97.56), 3930, 0),
+             needs=[key + '_kill'], timeout=150)
+    step('reenter', 'first raid returns together', lambda: raid_port(first), needs=['a_exit'], timeout=60)
+    step('conflict', 'foreign save cannot enter first copy', lambda: conflict(first, second),
+         needs=['reenter', 'b_exit'], timeout=60)
+    step('restore', 'same locked ID and dead boss', lambda: raid_return(first), needs=['reenter'], timeout=180)
+
+
+def run(walk):
+    step = walk.step
+    players = walk.clients[:5]
+    if os.getenv('WALK_RAID_ONLY') == '1':
+        raid(walk, players)
+        return
+    step('setup', 'five geared characters', lambda: roll(players, [4, 1, 8, 8, 4]), assisted=True, timeout=200)
+    if len(players) < 5:
+        return
+    rogue, tank, solo = players[0], players[1], players[-1]
+    party = players[:-1]
+    step('kick_training', 'learn Kick', lambda: kick_training(rogue), needs=['setup'], assisted=True)
+    step('mages', 'train Arcane Explosion', lambda: magic(party[2:]), needs=['setup'], assisted=True, timeout=100)
+    step('stance_training', 'earn Taunt', lambda: stance_training(tank), needs=['setup'], assisted=True, timeout=240)
+    step('quest', 'accept Underground Assault', lambda: quest(rogue), needs=['setup'], assisted=True, timeout=45)
+    step('stage', 'at Westfall portal', lambda: stage(players, MINES), needs=['setup'], assisted=True, timeout=100)
+    step('ordinary', 'GM access revoked', lambda: ordinary(players), needs=['stage'], assisted=True, timeout=90)
+    step('stance', 'Defensive Stance', lambda: cast_hit(tank, 71), needs=['stance_training', 'ordinary'])
+    step('party', 'form party', lambda: form(party), needs=['ordinary'])
+    for name, p in zip(('leader', 'member', 'third', 'fourth', 'solo'), players):
+        step(name, 'enter map 36', lambda: portal(p, 78, 36), needs=['party'])
+    step('copies', 'party shares copy, solo separate', lambda: shared(party, solo),
+         needs=['leader', 'member', 'third', 'fourth', 'solo'])
+    step('pool', 'party sees same copper, solo has its own nodes', lambda: pool(party, solo), needs=['copies'])
+    step('pull', 'Evoker attacks rogue', lambda: pull(party), needs=['copies'], timeout=45)
+    step('pack', 'fight multiple Defias', lambda: pack_attack(party), needs=['pull'], timeout=25)
+    step('taunt', 'warrior takes the target', lambda: taunt(tank), needs=['pull', 'stance'])
+    step('interrupt', 'Kick stops Evoker cast', lambda: interrupt(rogue), needs=['pull', 'kick_training'])
+    step('clear', 'kill Evoker and nearby attackers', lambda: clear(party), needs=['copies'], timeout=150)
+    step('occupied', 'reset refused inside', lambda: occupied(rogue), needs=['copies'])
+    step('factory', 'Rhahk alive, door shut', lambda: factory(party), needs=['copies'], timeout=60)
+    step('boss', 'Rhahk dies in combat', lambda: boss(party, 644), needs=['factory'], timeout=150)
+    step('door', 'factory opens', lambda: door(rogue, 0), needs=['boss'])
+    step('loot', 'loot reaches bags', lambda: loot_boss(rogue), needs=['boss'])
+    step('chest', 'empty a Large Battered Chest', lambda: chest(party), needs=['boss'], timeout=220)
+    step('exit', 'party returns to Westfall', lambda: cross(party, EXIT, 119, 0), needs=['copies'], timeout=150)
+    step('return', 'party returns to Deadmines', lambda: cross(party, MINES, 78, 36), needs=['exit'], timeout=45)
+    step('saved', 'same pool, boss dead and door open', lambda: revisit(party), needs=['return', 'boss'], timeout=60)
+    step('depleted', 'chest still gone', lambda: depleted(party), needs=['return', 'chest'], timeout=130)
+    step('leave', 'everyone outside', lambda: cross(party, EXIT, 119, 0), needs=['return'], timeout=150)
+    step('reset', 'leader resets instance', lambda: reset(rogue), needs=['leave'])
+    step('fresh', 'new copy, living boss behind closed door', lambda: fresh(party), needs=['reset'], timeout=90)
+    step('wipe', 'entire party dies fighting Rhahk', lambda: wipe(party), needs=['fresh'], timeout=720)
+    step('release', 'ghosts at graveyard', lambda: release(party), needs=['wipe'], timeout=45)
+    step('run_back', 'resurrect at portal, boss reset at home', lambda: run_back(party), needs=['release'], timeout=270)
+    step('retry', 'kill reset boss', lambda: boss(party, 644), needs=['run_back'], timeout=180)
