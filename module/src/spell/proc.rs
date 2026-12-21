@@ -25,7 +25,12 @@ use crate::{
 const SPELLMOD_OP_CHARGES: i32 = 4;
 pub(super) const SPELLMOD_OP_CHANCE_OF_SUCCESS: i32 = 18;
 const NO_PROC_EQUIP_REQUIREMENT: u32 = 0x0000_0002;
+const ONLY_PROC_OUTDOORS: u32 = 0x0020_0000;
 const ONLY_PROC_ON_CASTER: u32 = 0x0800_0000;
+const REQUIRES_OFFHAND_WEAPON: u32 = 0x0100_0000;
+const PROC_COOLDOWN_ON_FAILURE: u32 = 0x0080_0000;
+const SUPPRESS_CASTER_PROCS: u32 = 0x0001_0000;
+const SUPPRESS_TARGET_PROCS: u32 = 0x0002_0000;
 
 // Bit values match procFlags and procEx in vmangos SpellDefines.h.
 
@@ -53,6 +58,7 @@ pub(crate) const PROC_FLAG_DEAL_HARMFUL_PERIODIC: u32 = 0x0004_0000;
 pub(crate) const PROC_FLAG_TAKE_HARMFUL_PERIODIC: u32 = 0x0008_0000;
 pub(crate) const PROC_FLAG_TAKEN_ANY_DAMAGE: u32 = 0x0010_0000;
 pub(crate) const PROC_FLAG_ON_TRAP_ACTIVATION: u32 = 0x0020_0000;
+const PROC_FLAG_MAIN_HAND_WEAPON_SWING: u32 = 0x0040_0000;
 pub(crate) const PROC_FLAG_SUCCESSFUL_OFFHAND_HIT: u32 = 0x0080_0000;
 
 pub(crate) const PROC_EX_NORMAL_HIT: u32 = 0x0000_0001;
@@ -209,14 +215,18 @@ pub(crate) fn is_proc_kind(kind: u8) -> bool {
     kind == A_PROC_TRIGGER || kind == A_PROC_DAMAGE
 }
 
-// PROC_FLAG_MAIN_HAND_WEAPON_SWING (0x0040_0000) is not modelled: vmangos notes no spell carries it.
 pub(crate) fn hit_bits(hit: &Hit) -> (u32, u32) {
     match hit.source {
         HitSource::MainHand if hit.is_queued_strike() => (
-            PROC_FLAG_SUCCESSFUL_MELEE_HIT | PROC_FLAG_SUCCESSFUL_MELEE_SPELL_HIT,
+            PROC_FLAG_SUCCESSFUL_MELEE_HIT
+                | PROC_FLAG_SUCCESSFUL_MELEE_SPELL_HIT
+                | PROC_FLAG_MAIN_HAND_WEAPON_SWING,
             PROC_FLAG_TAKEN_MELEE_HIT | PROC_FLAG_TAKEN_MELEE_SPELL_HIT,
         ),
-        HitSource::MainHand => (PROC_FLAG_SUCCESSFUL_MELEE_HIT, PROC_FLAG_TAKEN_MELEE_HIT),
+        HitSource::MainHand => (
+            PROC_FLAG_SUCCESSFUL_MELEE_HIT | PROC_FLAG_MAIN_HAND_WEAPON_SWING,
+            PROC_FLAG_TAKEN_MELEE_HIT,
+        ),
         HitSource::OffHand => (
             PROC_FLAG_SUCCESSFUL_MELEE_HIT | PROC_FLAG_SUCCESSFUL_OFFHAND_HIT,
             PROC_FLAG_TAKEN_MELEE_HIT,
@@ -224,11 +234,11 @@ pub(crate) fn hit_bits(hit: &Hit) -> (u32, u32) {
         HitSource::Ranged => (PROC_FLAG_SUCCESSFUL_RANGED_HIT, PROC_FLAG_TAKEN_RANGED_HIT),
         // Execute casts its damage child directly, outside an Aura proc.
         HitSource::Triggered if hit.spell_id == 20647 => (
-            PROC_FLAG_SUCCESSFUL_MELEE_SPELL_HIT,
+            PROC_FLAG_SUCCESSFUL_MELEE_SPELL_HIT | PROC_FLAG_MAIN_HAND_WEAPON_SWING,
             PROC_FLAG_TAKEN_MELEE_SPELL_HIT,
         ),
         HitSource::MeleeSpell => (
-            PROC_FLAG_SUCCESSFUL_MELEE_SPELL_HIT,
+            PROC_FLAG_SUCCESSFUL_MELEE_SPELL_HIT | PROC_FLAG_MAIN_HAND_WEAPON_SWING,
             PROC_FLAG_TAKEN_MELEE_SPELL_HIT,
         ),
         HitSource::Spell if hit.periodic => (
@@ -257,8 +267,13 @@ fn spell_hit_bits(hit: &Hit, spell: &Spell) -> (u32, u32) {
         return hit_bits(hit);
     }
     if spell.damage_class == DAMAGE_CLASS_MELEE {
+        let hand = if spell.attributes_ex_3 & REQUIRES_OFFHAND_WEAPON != 0 {
+            PROC_FLAG_SUCCESSFUL_OFFHAND_HIT
+        } else {
+            PROC_FLAG_MAIN_HAND_WEAPON_SWING
+        };
         return (
-            PROC_FLAG_SUCCESSFUL_MELEE_SPELL_HIT,
+            PROC_FLAG_SUCCESSFUL_MELEE_SPELL_HIT | hand,
             PROC_FLAG_TAKEN_MELEE_SPELL_HIT,
         );
     }
@@ -364,6 +379,47 @@ fn taken_damage_bits(hit: &Hit, victim_bits: u32, (result, amount): (u32, u32)) 
     }
 }
 
+fn damage_breaks_control(row: &Aura) -> bool {
+    row.eff_kind == A_CONTROL && matches!(row.eff_p0, M_ROOT | M_FEAR)
+}
+
+fn damage_break_threshold(level: u32) -> u32 {
+    if level > 8 {
+        25 * level - 150
+    } else {
+        50
+    }
+}
+
+fn break_control_on_proc(ctx: &ReducerContext, row: &Aura, hit: &ProcHit) -> AuraProc {
+    if hit.amount == 0 || hit.result & PROC_EX_PERIODIC_POSITIVE != 0 {
+        return AuraProc::Ineligible;
+    }
+    let Some(target) = crate::pass::unit(ctx, row.target_guid) else {
+        return AuraProc::Failed;
+    };
+    let chance = if row.eff_p0 == M_ROOT {
+        hit.amount as f32 / damage_break_threshold(target.level) as f32
+    } else {
+        let mechanic = triggering_spell(ctx, row.spell_id).map_or(0, |spell| spell.mechanic);
+        absorbed_fear_chance(
+            mechanic,
+            target.level,
+            target.is_player(),
+            hit.victim_bits & PROC_FLAG_TAKE_HARMFUL_PERIODIC != 0,
+            hit.original_spell_damage.max(hit.amount),
+        )
+    };
+    if chance <= 0.0 || (chance < 1.0 && ctx.random::<f32>() >= chance) {
+        return AuraProc::Failed;
+    }
+    let holder = auras_on(ctx, row.target_guid)
+        .filter(|aura| aura.spell_id == row.spell_id && aura.caster_guid == row.caster_guid)
+        .collect();
+    shed_auras(ctx, holder);
+    AuraProc::Fired
+}
+
 // Unit::HandleRemoveFearByDamageChanceProc uses originalAmount even when
 // the shield took the whole hit. A root uses amount instead, which is zero.
 fn absorbed_fear_chance(
@@ -377,7 +433,7 @@ fn absorbed_fear_chance(
     if !matches!(mechanic, MECHANIC_FEAR | MECHANIC_TURN) || original == 0 {
         return 0.0;
     }
-    let mut threshold = if level > 8 { 25 * level - 150 } else { 50 };
+    let mut threshold = damage_break_threshold(level);
     if player {
         threshold = (threshold as f32 * 0.333) as u32;
     }
@@ -454,29 +510,14 @@ pub(super) fn modified_chance_bp(base: f32, (flat, pct): (i32, i32)) -> u32 {
     ((adjusted * 100.0) as u32).min(BASIS_POINTS)
 }
 
-// SpellMgr::IsSpellProcEventCanTriggeredBy checks the holder. Unit::HandleTriggers
-// still checks the effect mask after a trap bypasses the holder's school and hit rules.
+// SpellMgr::IsSpellProcEventCanTriggeredBy checks the holder before individual effects.
 fn event_matches(profile: &ProcProfile, side: ProcSide, hit: &ProcHit) -> bool {
     let bits = hit.bits(side);
     if profile.flags & bits == 0 || (profile.proc_ex ^ hit.result) & PROC_EX_CAST_END != 0 {
         return false;
     }
-    if bits & (PROC_FLAG_HEARTBEAT | PROC_FLAG_KILL) != 0 {
+    if bits & (PROC_FLAG_HEARTBEAT | PROC_FLAG_KILL | PROC_FLAG_ON_TRAP_ACTIVATION) != 0 {
         return true;
-    }
-    if profile.family_flags != 0
-        && hit
-            .spell
-            .is_some_and(|spell| profile.family_flags & spell.family_flags == 0)
-    {
-        return false;
-    }
-    if profile.flags & PROC_FLAG_ON_TRAP_ACTIVATION != 0 {
-        // CanProcFrom still requires a hit or crit for an unmasked default effect.
-        return hit.spell.is_none()
-            || profile.family_flags != 0
-            || profile.proc_ex != 0
-            || hit.result & (PROC_EX_NORMAL_HIT | PROC_EX_CRITICAL_HIT) != 0;
     }
     let school = hit
         .spell
@@ -492,57 +533,54 @@ fn event_matches(profile: &ProcProfile, side: ProcSide, hit: &ProcHit) -> bool {
         return false;
     }
     if profile.proc_ex == 0 {
-        return hit.result & PROC_EX_PERIODIC_POSITIVE == 0
-            && hit.result & (PROC_EX_NORMAL_HIT | PROC_EX_CRITICAL_HIT) != 0;
+        let periodic_heal =
+            bits & (PROC_FLAG_DEAL_HARMFUL_PERIODIC | PROC_FLAG_TAKE_HARMFUL_PERIODIC) != 0
+                && hit.result & PROC_EX_PERIODIC_POSITIVE != 0;
+        return !periodic_heal && hit.result & (PROC_EX_NORMAL_HIT | PROC_EX_CRITICAL_HIT) != 0;
     }
     if profile.proc_ex & PROC_EX_TRIGGER_ALWAYS != 0 {
         return true;
     }
     if profile.proc_ex & PROC_EX_NO_PERIODIC != 0
-        && bits & (PROC_FLAG_DEAL_HARMFUL_PERIODIC | PROC_FLAG_TAKE_HARMFUL_PERIODIC) != 0
+        && profile.flags & (PROC_FLAG_DEAL_HARMFUL_PERIODIC | PROC_FLAG_TAKE_HARMFUL_PERIODIC) != 0
     {
         return false;
     }
     profile.proc_ex & hit.result != 0
 }
 
-// vmangos Unit::HandleTriggers hands Aura::CanProcFrom `active` false for a Spell that left no
-// damage past the absorb and resist. An Aura with no family mask then fires only if it triggers
-// always, or its procEx names no hit quality the Spell raised, or names a result it raised that
-// deals no damage.
-fn fires_without_damage(profile: &ProcProfile, result: u32) -> bool {
-    if profile.family_flags != 0 || profile.proc_ex & PROC_EX_TRIGGER_ALWAYS != 0 {
+// An explicit effect mask replaces CanProcFrom's active-hit requirement.
+fn effect_matches(profile: &ProcProfile, hit: &ProcHit) -> bool {
+    let Some(spell) = hit.spell else {
+        return true;
+    };
+    if profile.family_flags != 0 {
+        return profile.family_flags & spell.family_flags != 0;
+    }
+    if profile.proc_ex & PROC_EX_TRIGGER_ALWAYS != 0 {
         return true;
     }
     if profile.proc_ex == 0 {
-        return false;
+        return hit.amount > 0 && hit.result & (PROC_EX_NORMAL_HIT | PROC_EX_CRITICAL_HIT) != 0;
     }
-    profile.proc_ex & (PROC_EX_NORMAL_HIT | PROC_EX_CRITICAL_HIT) & result == 0
-        || profile.proc_ex & PROC_EX_NO_DAMAGE & result != 0
+    hit.amount > 0
+        || profile.proc_ex & (PROC_EX_NORMAL_HIT | PROC_EX_CRITICAL_HIT) & hit.result == 0
+        || profile.proc_ex & PROC_EX_NO_DAMAGE & hit.result != 0
 }
 
-pub(crate) fn decide(
+#[cfg(test)]
+fn decide(
     profile: &ProcProfile,
     side: ProcSide,
     hit: &ProcHit,
     now_micros: i64,
     roll_bp: u32,
 ) -> Option<ProcFire> {
-    if !event_matches(profile, side, hit) {
-        return None;
-    }
-    // Auto Shot and Shoot arrive as weapon hits but run through Spell in vmangos.
-    let spell_hit = hit.spell.is_some() || hit.dealer_bits & PROC_FLAG_SUCCESSFUL_RANGED_HIT != 0;
-    if spell_hit && hit.amount == 0 && !fires_without_damage(profile, hit.result) {
-        return None;
-    }
-    if profile.ready_micros > now_micros {
-        return None;
-    }
-    if roll_bp >= proc_chance_bp(profile, side, hit.attack_time_ms) {
-        return None;
-    }
-    Some(fire_of(profile, now_micros))
+    (event_matches(profile, side, hit)
+        && effect_matches(profile, hit)
+        && profile.ready_micros <= now_micros
+        && roll_bp < proc_chance_bp(profile, side, hit.attack_time_ms))
+    .then(|| fire_of(profile, now_micros))
 }
 
 fn fire_of(profile: &ProcProfile, now_micros: i64) -> ProcFire {
@@ -846,18 +884,20 @@ fn no_damage_bits(hit: &Hit, spell: &LoadedSpell, harmful: bool) -> (u32, u32) {
             )
         }
     };
-    const SUPPRESS_CASTER_PROCS: u32 = 0x10000;
-    const SUPPRESS_TARGET_PROCS: u32 = 0x20000;
+    suppress_cast_procs(hdr, (secondary_target_dealer_bits(hit, dealer), victim))
+}
+
+fn suppress_cast_procs(spell: &Spell, (dealer, victim): (u32, u32)) -> (u32, u32) {
     (
-        if hdr.attributes_ex_3 & SUPPRESS_CASTER_PROCS == 0 {
-            secondary_target_dealer_bits(hit, dealer)
-        } else {
+        if spell.attributes_ex_3 & SUPPRESS_CASTER_PROCS != 0 {
             0
+        } else {
+            dealer
         },
-        if hdr.attributes_ex_3 & SUPPRESS_TARGET_PROCS == 0 {
-            victim
-        } else {
+        if spell.attributes_ex_3 & SUPPRESS_TARGET_PROCS != 0 {
             0
+        } else {
+            victim
         },
     )
 }
@@ -1227,12 +1267,15 @@ fn fire_aura_procs(
     let (dealer_bits, victim_bits) = spell.as_ref().map_or(base, |s| spell_hit_bits(hit, s));
     let dealer_bits = secondary_target_dealer_bits(hit, dealer_bits);
     let victim_bits = taken_damage_bits(hit, victim_bits, outcome);
+    let bits = spell.as_ref().map_or((dealer_bits, victim_bits), |spell| {
+        suppress_cast_procs(spell, (dealer_bits, victim_bits))
+    });
     fire_procs_for_bits(
         ctx,
         (attacker_guid, target_guid),
         hit,
         spell.as_ref().map(TriggeringSpell::of),
-        (dealer_bits, victim_bits),
+        bits,
         outcome,
         victim,
     );
@@ -1324,7 +1367,15 @@ fn fire_procs_for_bits(
     if !delayed && candidates.is_empty() {
         return;
     }
-    let attack = proc_attack(hit.source, spell.map(|spell| spell.damage_class));
+    let attack = if dealer_bits & PROC_FLAG_SUCCESSFUL_OFFHAND_HIT != 0 {
+        HitSource::OffHand
+    } else if (dealer_bits & (PROC_FLAG_SUCCESSFUL_RANGED_HIT | PROC_FLAG_DEAL_RANGED_ABILITY)) != 0
+        || victim_bits & (PROC_FLAG_TAKEN_RANGED_HIT | PROC_FLAG_TAKE_RANGED_ABILITY) != 0
+    {
+        HitSource::Ranged
+    } else {
+        proc_attack(hit.source, spell.map(|spell| spell.damage_class))
+    };
     let attacker = crate::pass::unit(ctx, attacker_guid);
     let proc_hit = ProcHit {
         dealer_bits,
@@ -1388,6 +1439,7 @@ fn victim_result(hit: &Hit, result: u32) -> u32 {
 /// vmangos SpellAuraProcResult: whether one effect of a triggered Aura Holder fired.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum AuraProc {
+    Ineligible,
     Fired,
     Failed,
 }
@@ -1507,7 +1559,8 @@ fn fire_holder(
     if (profile.proc_ex ^ hit.result) & PROC_EX_CAST_END != 0 {
         return;
     }
-    let decision = if row.spell_id == FEAR_WARD && side == ProcSide::Victim {
+    let fear_ward = row.spell_id == FEAR_WARD && side == ProcSide::Victim;
+    let decision = if fear_ward {
         fear_ward_decide(&profile, hit, now_micros)
     } else {
         if !holder_allows(
@@ -1518,7 +1571,9 @@ fn fire_holder(
             return;
         }
         if profile.proc_ex & (PROC_EX_NO_PERIODIC | PROC_EX_TRIGGER_ALWAYS) == PROC_EX_NO_PERIODIC
-            && profile.flags & PROC_FLAG_ON_TRAP_ACTIVATION == 0
+            && hit.bits(side)
+                & (PROC_FLAG_ON_TRAP_ACTIVATION | PROC_FLAG_HEARTBEAT | PROC_FLAG_KILL)
+                == 0
             && hit.spell.is_some_and(|spell| {
                 periodic_only(
                     ctx.db
@@ -1540,6 +1595,11 @@ fn fire_holder(
             let Some(unit) = ctx.db.game_world_entity().guid().find(row.target_guid) else {
                 return;
             };
+            if hdr.attributes_ex_3 & ONLY_PROC_OUTDOORS != 0
+                && crate::mount::indoors_for_passive(ctx, unit.guid)
+            {
+                return;
+            }
             if side == ProcSide::Dealer
                 && unit.is_player()
                 && !equipment_allows(ctx, unit.guid, hdr, hit.attack_slot)
@@ -1551,13 +1611,28 @@ fn fire_holder(
                     super::spell_mod(ctx, owner, SPELLMOD_OP_CHANCE_OF_SUCCESS, hdr);
             }
         }
-        decide(
-            &profile,
-            side,
-            hit,
-            now_micros,
-            ctx.random::<u32>() % BASIS_POINTS,
-        )
+        if !event_matches(&profile, side, hit) || profile.ready_micros > now_micros {
+            return;
+        }
+        let fire = fire_of(&profile, now_micros);
+        if ctx.random::<u32>() % BASIS_POINTS >= proc_chance_bp(&profile, side, hit.attack_time_ms)
+        {
+            if profile.icd_ms != 0
+                && header
+                    .as_ref()
+                    .is_some_and(|spell| spell.attributes_ex_2 & PROC_COOLDOWN_ON_FAILURE != 0)
+            {
+                for mut row in holder
+                    .iter()
+                    .filter_map(|row| ctx.db.game_aura().id().find(row.id))
+                {
+                    row.proc_ready_micros = fire.ready_micros;
+                    row.update(ctx);
+                }
+            }
+            return;
+        }
+        Some(fire)
     };
     let Some(fire) = decision else {
         return;
@@ -1571,7 +1646,12 @@ fn fire_holder(
     );
     let results: Vec<AuraProc> = holder
         .iter()
-        .map(|row| aura_proc(ctx, row, &spell, profile.charges, counterparty_guid, hit))
+        .map(|row| {
+            if !fear_ward && !effect_matches(&ProcProfile::of(row), hit) {
+                return AuraProc::Ineligible;
+            }
+            aura_proc(ctx, row, &spell, profile.charges, counterparty_guid, hit)
+        })
         .collect();
     let fired = results.contains(&AuraProc::Fired);
     let spends = profile.charges > 0 && spends_charge(spell.attributes, &results);
@@ -1588,7 +1668,7 @@ fn fire_holder(
             .iter()
             .any(|row| row.applied_at == crate::time::now(ctx));
     if spends && fire.remove_buff {
-        remove_carrier_buff(ctx, holder[0].target_guid, holder[0].spell_id);
+        shed_auras(ctx, fresh);
         return;
     }
     let cooling_down = starts_cooldown(holder, &results);
@@ -1620,9 +1700,12 @@ const SPELL_ATTR_PROC_FAILURE_BURNS_CHARGE: u32 = 0x1;
 // effect failed, and any other only when none did.
 fn spends_charge(attributes: u32, results: &[AuraProc]) -> bool {
     let burns_on_failure = attributes & SPELL_ATTR_PROC_FAILURE_BURNS_CHARGE != 0;
-    results
+    let mut eligible = results
         .iter()
-        .all(|result| (*result == AuraProc::Failed) == burns_on_failure)
+        .filter(|result| **result != AuraProc::Ineligible)
+        .peekable();
+    eligible.peek().is_some()
+        && eligible.all(|result| (*result == AuraProc::Failed) == burns_on_failure)
 }
 
 fn holder_profile(holder: &[Aura]) -> ProcProfile {
@@ -1733,6 +1816,7 @@ fn aura_proc(
         }
         A_FLAG => dummy_proc(ctx, row, charges, counterparty_guid, hit),
         A_RETALIATE => retaliation_proc(ctx, row, counterparty_guid),
+        A_CONTROL if damage_breaks_control(row) => break_control_on_proc(ctx, row, hit),
         _ => effect_proc(row, spell, charges, hit),
     }
 }
@@ -2308,6 +2392,7 @@ fn takes_part(holder: &[Aura]) -> bool {
             is_proc_kind(row.eff_kind)
                 || class_script(row).is_some()
                 || periodic_class_script(row).is_some()
+                || damage_breaks_control(row)
                 || dummy_trigger(row)
                 || (row.eff_kind == A_FLAG && matches!(row.spell_id, 15286 | 24658 | 24661))
                 || (row.eff_kind == A_MOD_DAMAGE_DONE_FLAT && row.spell_id == 24659)
@@ -2338,13 +2423,16 @@ pub(super) fn direct_heal(
     crit: bool,
     amount: i32,
 ) {
-    const SUPPRESS_CASTER_PROCS: u32 = 0x10000;
-    if spell.negative() || spell.attributes_ex_3 & SUPPRESS_CASTER_PROCS != 0 {
+    if spell.negative() {
         return;
     }
+    let (dealer_bits, victim_bits) = suppress_cast_procs(
+        spell,
+        (PROC_FLAG_DEAL_HELPFUL_SPELL, PROC_FLAG_TAKE_HELPFUL_SPELL),
+    );
     let hit = ProcHit {
-        dealer_bits: PROC_FLAG_DEAL_HELPFUL_SPELL,
-        victim_bits: 0,
+        dealer_bits,
+        victim_bits,
         spell: Some(TriggeringSpell::of(spell)),
         result: if crit {
             PROC_EX_CRITICAL_HIT
@@ -2355,16 +2443,22 @@ pub(super) fn direct_heal(
         tick_crossing: None,
         original_spell_damage: 0,
         attack_slot: equip_slot::MAINHAND,
-        attack_time_ms: 0,
+        attack_time_ms: crate::pass::unit(ctx, caster).as_ref().map_or(0, |unit| {
+            crate::combat::attack_time(ctx, unit, HitSource::MainHand)
+        }),
     };
     let now = crate::time::now(ctx).to_micros_since_unix_epoch();
-    for holder in proc_holders(ctx, caster, PROC_FLAG_DEAL_HELPFUL_SPELL) {
+    let recipients = proc_holders(ctx, target, victim_bits);
+    for holder in proc_holders(ctx, caster, dealer_bits) {
         if holder
             .iter()
             .any(|row| direct_heal_proc(row, spell.family_name))
         {
             fire_holder(ctx, &holder, ProcSide::Dealer, target, &hit, now);
         }
+    }
+    for holder in recipients {
+        fire_holder(ctx, &holder, ProcSide::Victim, caster, &hit, now);
     }
 }
 
@@ -3268,7 +3362,7 @@ mod tests {
 
     #[test]
     fn a_main_hand_swing_raises_the_melee_hit_event_on_both_sides() {
-        assert_eq!(hit_bits(&swing(HitSource::MainHand)), (0x4, 0x8));
+        assert_eq!(hit_bits(&swing(HitSource::MainHand)), (0x0040_0004, 0x8));
     }
 
     fn periodic_tick() -> Hit {
@@ -3474,7 +3568,10 @@ mod tests {
         spell.header.attributes_ex_3 = 0x20000;
         assert_eq!(
             no_damage_bits(&hit, &spell, true),
-            (PROC_FLAG_SUCCESSFUL_NEGATIVE_SPELL_HIT, 0)
+            (
+                PROC_FLAG_SUCCESSFUL_NEGATIVE_SPELL_HIT | PROC_FLAG_MAIN_HAND_WEAPON_SWING,
+                0
+            )
         );
     }
 
@@ -3699,7 +3796,7 @@ mod tests {
     fn a_queued_strike_raises_the_swing_and_the_melee_ability_events_on_both_sides() {
         assert_eq!(
             hit_bits(&Hit::spell(HitSource::MainHand, 78, false)),
-            (0x4 | 0x10, 0x8 | 0x20)
+            (0x0040_0000 | 0x4 | 0x10, 0x8 | 0x20)
         );
     }
 
@@ -3715,7 +3812,7 @@ mod tests {
         assert_eq!(hit_bits(&swing(HitSource::Ranged)), (0x40, 0x80));
         assert_eq!(
             hit_bits(&Hit::spell(HitSource::MeleeSpell, 1234, false)),
-            (0x10, 0x20)
+            (0x0040_0010, 0x20)
         );
         assert_eq!(
             hit_bits(&Hit::spell(HitSource::Spell, 1234, false)),
@@ -4055,7 +4152,13 @@ mod tests {
             family_flags: 1,
             ..trap
         };
-        assert!(!event_matches(&masked, ProcSide::Dealer, &hit));
+        assert!(event_matches(&masked, ProcSide::Dealer, &hit));
+        assert!(!effect_matches(&masked, &hit));
+        let sibling = ProcProfile {
+            family_flags: hit.spell.unwrap().family_flags,
+            ..masked
+        };
+        assert!(effect_matches(&sibling, &hit));
     }
 
     #[test]
@@ -4521,6 +4624,8 @@ mod tests {
         assert!(spends_charge(burns, &[AuraProc::Failed]));
         assert!(spends_charge(0, &[AuraProc::Fired]));
         assert!(!spends_charge(0, &[AuraProc::Fired, AuraProc::Failed]));
+        assert!(spends_charge(0, &[AuraProc::Fired, AuraProc::Ineligible]));
+        assert!(!spends_charge(burns, &[AuraProc::Ineligible]));
     }
 
     #[test]

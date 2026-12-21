@@ -27,12 +27,8 @@ NAMES = {1 << bit: name for bit, name in enumerate((
     'TAKEN_ANY_DAMAGE', 'ON_TRAP_ACTIVATION', 'MAIN_HAND_WEAPON_SWING', 'OFF_HAND_WEAPON_SWING',
 ))}
 
-HANDLED = {
-    0x2,  # combat::death grants the Drain Soul shard on an eligible kill.
-    # spell::proc::hit_bits, damage flags, and trap activation.
-    0x4, 0x8, 0x10, 0x20, 0x40, 0x80,
-    0x10000, 0x20000, 0x40000, 0x80000, 0x100000, 0x200000, 0x800000,
-}
+# Module dispatches every bit in the build-5875 enum.
+HANDLED = set(NAMES)
 
 # Reviewed (scenario, checkpoint, source spell, proc flag) keys map to an ordered tuple
 # of (opcode, required decoded fields). Include the trigger event and the observable
