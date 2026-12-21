@@ -399,8 +399,9 @@ fn a_pet_learn_wrapper_is_refused_without_charging_or_teaching_the_character() {
     let spells_before =
         shard.query_rows("SELECT spell_id FROM game_player_spell WHERE character_guid = 1");
 
+    assert!(listed_among(&mut wire, &npc, &[WRAPPER]).is_empty());
     refused_buy(&shard, &npc, WRAPPER, TrainerRefusal::Unavailable.as_tag());
-    assert_failed_learning_cast(&shard, &mut wire, &npc, WRAPPER);
+    assert_refused_pet_lesson(&shard, &mut wire, &npc, WRAPPER);
 
     assert_eq!(
         shard.query_rows("SELECT spell_id FROM game_player_spell WHERE character_guid = 1"),
@@ -798,6 +799,18 @@ const RIDING: u32 = 762;
 
 #[test]
 #[ignore = "requires the local SpacetimeDB 2.14.0 CLI and debug Module"]
+fn a_profession_trainer_neither_lists_nor_sells_riding() {
+    const OFFER: u32 = 5_091_643;
+    let (shard, npc) = fixture("trainer-wrong-riding");
+    offer(&shard, OFFER, OFFER, RIDING, 75);
+    let mut wire = open_world(&shard);
+    assert!(listed_among(&mut wire, &npc, &[OFFER]).is_empty());
+    refused_purchase(&shard, &mut wire, &npc, OFFER, TRAIN_FAIL_UNAVAILABLE);
+    assert!(!knows(&shard, OFFER));
+}
+
+#[test]
+#[ignore = "requires the local SpacetimeDB 2.14.0 CLI and debug Module"]
 fn journeyman_riding_is_bought_after_apprentice_riding_taught_its_spell() {
     use lyracore_shared::trainer::TrainerRefusal;
     let (shard, npc) = riding_fixture("trainer-riding-tiers");
@@ -940,7 +953,7 @@ fn the_publish_repair_teaches_a_holder_the_learn_target_its_purchase_missed() {
     assert!(knows(&shard, SECOND));
 }
 
-fn assert_failed_learning_cast(
+fn assert_refused_pet_lesson(
     shard: &Standalone,
     wire: &mut support::ReducerConnection,
     npc: &str,
@@ -956,7 +969,7 @@ fn assert_failed_learning_cast(
             "native_world_receive",
             json!([CMSG_TRAINER_BUY_SPELL, request.clone()]),
         )
-        .expect("the interaction commits even though the learning cast fails");
+        .expect("the pet lesson still dismounts the buyer");
     request.extend(TRAIN_FAIL_UNAVAILABLE.to_le_bytes());
     assert!(result
         .packets()
@@ -969,10 +982,10 @@ fn assert_failed_learning_cast(
 
 #[test]
 #[ignore = "requires the local SpacetimeDB 2.14.0 CLI and debug Module"]
-fn a_failed_learning_cast_dismounts_without_charging_or_teaching() {
+fn a_teaching_visual_cannot_refuse_an_eligible_buyer() {
     const OFFER: u32 = 5_092_101;
     const TAUGHT: u32 = 5_092_102;
-    let (shard, npc) = fixture("trainer-cast-failed");
+    let (shard, npc) = fixture("trainer-visual");
     taught_offer(&shard, OFFER, TAUGHT);
     shard.insert_row(
         "game_spell",
@@ -983,21 +996,17 @@ fn a_failed_learning_cast_dismounts_without_charging_or_teaching() {
         ],
     );
     let mut wire = open_world(&shard);
-    assert_failed_learning_cast(&shard, &mut wire, &npc, OFFER);
-    assert!(!knows(&shard, TAUGHT));
-    shard.assert_sql(&format!(
-        "UPDATE game_spell SET min_target_level = 1 WHERE spell_id = {OFFER}"
-    ));
+    assert_eq!(listed_entry(&mut wire, &npc, OFFER).1, 0);
     buy(&shard, &npc, OFFER);
     assert!(knows(&shard, TAUGHT));
 }
 
 #[test]
 #[ignore = "requires the local SpacetimeDB 2.14.0 CLI and debug Module"]
-fn a_cellar_trainer_teaches_the_listed_spell_below_a_surface_obstruction() {
-    const OFFER: u32 = 5_092_104;
-    const TAUGHT: u32 = 5_092_105;
-    let (shard, npc) = fixture("trainer-cellar");
+fn a_trainer_in_interaction_range_teaches_through_a_blocked_sight_grid() {
+    const OFFER: u32 = 5_092_103;
+    const TAUGHT: u32 = 5_092_104;
+    let (shard, npc) = fixture("trainer-wall");
     taught_offer(&shard, OFFER, TAUGHT);
     shard.insert_row("game_spell", &[("spell_id", &OFFER), ("name", &"Lesson")]);
     shard.assert_sql(&format!(
@@ -1005,19 +1014,21 @@ fn a_cellar_trainer_teaches_the_listed_spell_below_a_surface_obstruction() {
         lyracore_shared::spell::taxonomy::T_TARGET_ALLY
     ));
     let mut wire = open_world(&shard);
-    let here = &shard.query_rows("SELECT x, y, z FROM game_world_entity WHERE guid = 1")[0];
-    let x = here["x"].parse::<f32>().unwrap() + 1.;
-    let y = &here["y"];
-    // debug_raise_wall places the base of its column ten yards below the Character.
-    shard.assert_call("debug_raise_wall", &["1", "0.5"]);
-    let cellar = here["z"].parse::<f32>().unwrap() - 16.;
+    let player = &shard.query_rows("SELECT x, y FROM game_world_entity WHERE guid = 1")[0];
+    let x = player["x"].parse::<f32>().unwrap();
+    let y = &player["y"];
+    let far = x + 20.0;
     shard.assert_sql(&format!(
-        "UPDATE game_world_entity SET z = {cellar} WHERE guid = 1"
+        "UPDATE game_world_entity SET x = {far}, y = {y} WHERE guid = {npc}"
     ));
-    shard.assert_sql(&format!(
-        "UPDATE game_world_entity SET x = {x}, y = {y}, z = {cellar} WHERE guid = {npc}"
-    ));
+    refused_purchase(&shard, &mut wire, &npc, OFFER, TRAIN_FAIL_UNAVAILABLE);
+    assert!(!knows(&shard, TAUGHT));
 
+    let x = x + 4.0;
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET x = {x}, y = {y} WHERE guid = {npc}"
+    ));
+    shard.assert_call("debug_raise_wall", &["1", "2.0"]);
     let (_, state, cost, ..) = listed_entry(&mut wire, &npc, OFFER);
     assert_eq!((state, cost), (0, 10));
     let before = money(&shard);
@@ -1029,34 +1040,17 @@ fn a_cellar_trainer_teaches_the_listed_spell_below_a_surface_obstruction() {
             json!([CMSG_TRAINER_BUY_SPELL, request]),
         )
         .unwrap();
-    assert!(result.packets().iter().any(|packet| {
+    let packets = result.packets();
+    assert!(packets.iter().any(|packet| {
         packet.opcode == Some(SMSG_TRAINER_BUY_SUCCEEDED) && packet.body == request
     }));
+    for opcode in [0x0131, 0x0132] {
+        // SMSG_SPELL_START and SMSG_SPELL_GO
+        assert!(packets.iter().any(|packet| packet.opcode == Some(opcode)));
+    }
     assert_eq!(money(&shard), before - u64::from(cost));
     assert!(knows(&shard, TAUGHT));
     assert_eq!(listed_entry(&mut wire, &npc, OFFER).1, 2);
-}
-
-#[test]
-#[ignore = "requires the local SpacetimeDB 2.14.0 CLI and debug Module"]
-fn a_wall_blocks_purchase_but_not_the_list_and_leaves_the_buyer_mounted() {
-    const OFFER: u32 = 5_092_103;
-    let (shard, npc) = fixture("trainer-wall");
-    offer(&shard, OFFER, OFFER, 0, 75);
-    let mut wire = open_world(&shard);
-    let player = &shard.query_rows("SELECT x, y FROM game_world_entity WHERE guid = 1")[0];
-    let x = player["x"].parse::<f32>().unwrap() + 4.0;
-    let y = &player["y"];
-    shard.assert_sql(&format!(
-        "UPDATE game_world_entity SET x = {x}, y = {y} WHERE guid = {npc}"
-    ));
-    shard.assert_call("debug_raise_wall", &["1", "2.0"]);
-    assert_eq!(listed_entry(&mut wire, &npc, OFFER).1, 0);
-    shard.assert_call("debug_force_cast", &["1", &FIXTURE_MOUNT_SPELL.to_string()]);
-    assert_eq!(mount_auras(&shard), 2);
-    refused_purchase(&shard, &mut wire, &npc, OFFER, TRAIN_FAIL_UNAVAILABLE);
-    assert_eq!(mount_auras(&shard), 2);
-    assert!(!knows(&shard, OFFER));
 }
 
 const TRAIN_FAIL_UNAVAILABLE: u32 = 0;
