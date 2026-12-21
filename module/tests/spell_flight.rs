@@ -73,6 +73,54 @@ fn a_travelling_spells_slow_lands_with_its_damage_not_at_launch() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_travelling_spell_awards_no_table_threat_when_its_target_becomes_friendly() {
+    let mut shard = Standalone::start("spell-flight-friendly-no-threat");
+    let wolf = stage(&mut shard);
+    shard.insert_row(
+        "game_spell_threat",
+        &[
+            ("spell_id", &SLOW_BOLT),
+            ("threat", &100),
+            ("multiplier", &1.0),
+            ("inverse_effect_mask", &0),
+        ],
+    );
+    cast(&shard, wolf);
+    let impacts = || {
+        shard.query_rows(&format!(
+            "SELECT scheduled_id FROM game_pending_spell_impact WHERE target_guid = {wolf}"
+        ))
+    };
+    assert_eq!(impacts().len(), 1);
+    let faction = 5_136_399;
+    shard.insert_row(
+        "game_faction_template",
+        &[
+            ("id", &faction),
+            ("faction", &faction),
+            ("faction_group", &1),
+            ("friend_group", &1),
+        ],
+    );
+    for guid in [PLAYER, wolf] {
+        shard.assert_sql(&format!(
+            "UPDATE game_world_entity SET faction_template = {faction} WHERE guid = {guid}"
+        ));
+    }
+
+    shard.assert_call("debug_advance_roll_batch", &[FLIGHT_TICKS]);
+
+    assert!(impacts().is_empty());
+    assert_eq!(health(&shard, wolf), WOLF_HEALTH);
+    assert!(shard
+        .query_rows(&format!(
+            "SELECT threat FROM game_threat WHERE creature_guid = {wolf} AND source_guid = {PLAYER}"
+        ))
+        .is_empty());
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_target_that_dies_while_the_spell_travels_gets_no_aura() {
     let mut standalone = Standalone::start("spell-flight-dead-target");
     let wolf = stage(&mut standalone);

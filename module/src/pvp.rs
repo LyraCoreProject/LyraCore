@@ -364,19 +364,19 @@ pub(crate) fn ffa_rivals(ctx: &ReducerContext, by: Combatant, of: Combatant) -> 
     by.both_ffa(of) && by.guid != of.guid && !crate::group::same_group(ctx, by.guid, of.guid)
 }
 
-/// Resolve both controllers before comparing FFA flags. A charmed player can be outside the arena.
-pub(crate) fn ffa_rival_units(
-    ctx: &ReducerContext,
-    unit: &WorldEntity,
-    other: &WorldEntity,
-) -> bool {
-    if !other.is_player() && other.owner_guid == 0 {
+pub(crate) fn rival_units(ctx: &ReducerContext, unit: &WorldEntity, other: &WorldEntity) -> bool {
+    let can_have_controller = |unit: &WorldEntity| unit.is_player() || unit.has_character_owner();
+    if !can_have_controller(unit) || !can_have_controller(other) {
         return false;
     }
-    let Some(by) = affecting_character(ctx, unit).filter(|by| by.ffa) else {
+    let has_duels = crate::duel::has_duels(ctx);
+    let Some(by) = affecting_character(ctx, unit).filter(|by| has_duels || by.ffa) else {
         return false;
     };
-    affecting_character(ctx, other).is_some_and(|of| ffa_rivals(ctx, by, of))
+    affecting_character(ctx, other).is_some_and(|of| {
+        (has_duels && crate::duel::active_opponents(ctx, by.guid, of.guid))
+            || ffa_rivals(ctx, by, of)
+    })
 }
 
 /// Arena areas grant FFA independently of ordinary PvP. On an FFA realm the zone
