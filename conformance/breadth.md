@@ -51,7 +51,7 @@ and vmangos C++ at `d9173eca3ea08dd985c52dabbcc826898d1d0b77`. Do not edit it by
 | Aura types | 66 / 82 | 96.9% (941 / 971) | 0 | 0 | yes |
 | Implicit targets | 20 / 27 | 97.8% (1351 / 1381) | 0 | 0 | yes |
 | Quest objectives | 6 / 11 | 95.6% (4542 / 4749) | 0 | 0 | yes |
-| Equipment inventory types | 25 / 27 | 99.5% (10722 / 10775) | 1 | 0 | yes |
+| Equipment inventory types | 25 / 27 | 99.5% (10722 / 10775) | 0 | 0 | yes |
 | GameObject types | 12 / 28 | 96.6% (9057 / 9368) | 4 | 0 | yes |
 | Gossip option kinds | 6 / 17 | 95.7% (2542 / 2654) | 0 | 0 | yes |
 | Creature AI event types | 13 / 34 | 95.1% (5880 / 6179) | 7 | 0 | yes |
@@ -62,7 +62,7 @@ and vmangos C++ at `d9173eca3ea08dd985c52dabbcc826898d1d0b77`. Do not edit it by
 | Loot sources | 4 / 8 | 96.8% (248056 / 256242) | 0 | 0 | yes |
 | Loot generation rules | 6 / 7 | 99.4% (329434 / 331279) | 0 | 0 | yes |
 | Item use charge policies | 2 / 3 | 99.3% (3587 / 3609) | 0 | 0 | yes |
-| Spell-applied item enchantments | 2 / 2 | 100.0% (360 / 360) | 1 | 0 | yes |
+| Spell-applied item enchantments | 2 / 2 | 100.0% (360 / 360) | 0 | 0 | yes |
 | Profession skill lines | 8 / 12 | 97.3% (1307 / 1342) | 0 | 0 | yes |
 | Spell proc triggers | 11 / 15 | 93.1% (411 / 441) | 4 | 0 | no |
 | Combat outcomes | 16 / 21 | 76.1% (16 / 21) | 1 | 0 | no |
@@ -286,7 +286,7 @@ Ranked by weight. Examples show item IDs.
 | Rank | Kind | Name | Weight | Handled | Examples |
 | ---: | ---: | --- | ---: | --- | --- |
 | 1 | 22 | Off-hand weapon | 34 | yes | 1018, 3044, 3865 |
-| 2 | 28 | Relic | 19 | no | 22316, 22345, 22395 |
+| 2 | 28 | Relic | 19 | yes | 22316, 22345, 22395 |
 
 ### Equipment inventory types: covered kinds
 
@@ -715,7 +715,7 @@ Ranked by weight. Examples show spell IDs.
 
 | Kind | Name | Spells | Handled | First evidence |
 | ---: | --- | ---: | --- | --- |
-| 53 | Permanent enchantment | 274 | no | `item_enchant_bracer` spell 7418 |
+| 53 | Permanent enchantment | 274 | yes | `item_enchant_bracer` spell 7418 |
 | 54 | Temporary enchantment | 86 | yes | `item_sharpening_stone` spell 2828 |
 
 ## Profession skill lines: uncovered kinds
