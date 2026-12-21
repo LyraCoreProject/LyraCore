@@ -859,6 +859,7 @@ fn tradeable(ctx: &ReducerContext, item: &crate::ItemInstance) -> bool {
     let equipped_bag = crate::items::is_equipped_bag_slot(item.slot);
     let equipped = item.slot <= crate::items::equip_slot::END;
     !item.soulbound
+        && !crate::items::properties::bound_by_enchantment(ctx, item)
         && !equipped_bag
         && (!equipped || crate::mail::can_unequip_now(ctx, item.owner_guid, item))
         && !crate::loot::has_generated_loot(ctx, item.guid)

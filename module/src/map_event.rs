@@ -1,6 +1,5 @@
 //! vmangos Map::UpdateScriptedEvents and script commands 61–66, 69.
 
-use lyracore_shared::eventai::ScriptTable;
 use spacetimedb::{table, ReducerContext, SpacetimeType, Table};
 
 use crate::condition::{Check, Party};
@@ -171,12 +170,15 @@ impl ScriptedMapEvent {
         mut live: impl FnMut(u64) -> bool,
         mut start: impl FnMut(u32, u64, u64),
     ) {
-        for (source, rules) in std::iter::once((self.source, self.rules))
-            .chain(self.extras.iter().map(|extra| (extra.guid, extra.rules)))
-        {
-            let script = rules.script(success);
-            if script != 0 && live(source) {
-                start(script, source, self.target);
+        // ScriptedEvent::EndEvent checks presence only for additional targets.
+        let main = self.rules.script(success);
+        if main != 0 {
+            start(main, self.source, self.target);
+        }
+        for extra in &self.extras {
+            let script = extra.rules.script(success);
+            if script != 0 && live(extra.guid) {
+                start(script, extra.guid, self.target);
             }
         }
     }
@@ -198,7 +200,13 @@ impl ScriptedMapEvent {
             success,
             |guid| self.party(ctx, guid).is_some(),
             |script, source, target| {
-                crate::creatures::start_script(ctx, ScriptTable::Generic, script, source, target);
+                crate::creatures::eventai::relay::queue_map_callback(
+                    ctx,
+                    (self.map_id, self.instance_id),
+                    script,
+                    source,
+                    target,
+                );
             },
         );
     }
@@ -217,15 +225,13 @@ fn check(ctx: &ReducerContext, source: Option<Party>, target: Option<Party>) -> 
 
 pub(crate) fn execute(
     ctx: &ReducerContext,
+    (map_id, instance_id): (u32, u64),
     source: u64,
     target: u64,
     command: u32,
     data: [u32; 4],
     params: [i32; 4],
 ) -> bool {
-    let Some((map_id, instance_id, _)) = locate(ctx, source).or_else(|| locate(ctx, target)) else {
-        return false;
-    };
     let [event, arg, value, mode] = data;
     let key = key(map_id, instance_id, event);
     let events = ctx.db.game_scripted_map_event();
@@ -557,7 +563,7 @@ mod tests {
     }
 
     #[test]
-    fn callbacks_use_each_live_source_and_the_original_target() {
+    fn callbacks_keep_the_original_pair_and_only_live_extra_targets() {
         let mut row = event();
         row.add(30, row.rules);
         row.add(40, row.rules);
@@ -567,7 +573,7 @@ mod tests {
             let mut calls = Vec::new();
             row.callbacks(
                 success,
-                |guid| guid != 40,
+                |guid| guid != 10 && guid != 40,
                 |id, from, to| calls.push((id, from, to)),
             );
             assert_eq!(calls, [(main, 10, 20), (extra, 30, 20)]);
