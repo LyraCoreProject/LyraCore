@@ -3,8 +3,11 @@
 from collections import Counter
 from contextlib import closing
 import math
+import os
+from pathlib import Path
 import secrets
 from struct import pack, unpack_from
+import subprocess
 import time
 
 from headless import Logon, World, packed_guid
@@ -14,6 +17,21 @@ from walk_wire import characters, listed_realms, opcode, u32, updates
 def check(condition, message):
     if not condition:
         raise ValueError(message)
+
+
+def operator_command(variable, *args):
+    """Run the Realm's operator command in the Realm folder that `variable` names.
+
+    A Source Checkout Realm has a ./realm wrapper. A Release folder is driven by lyracore.
+    """
+    directory = os.getenv(variable)
+    check(directory, f'set {variable} to the local Realm directory')
+    directory = Path(directory).expanduser()
+    command = './realm' if (directory / 'realm').is_file() else 'lyracore'
+    reply = subprocess.run([command, *args], cwd=directory, capture_output=True, text=True,
+                           timeout=15)
+    check(reply.returncode == 0, f'{command} {args[0]} exited {reply.returncode}')
+    return reply.stdout
 
 
 class Client:
