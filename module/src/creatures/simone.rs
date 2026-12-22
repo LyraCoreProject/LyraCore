@@ -51,7 +51,8 @@ pub struct SimonePair {
 }
 crate::outside_table_catalog!(game_simone_pair);
 
-/// The challenge that npc_simone_seductressAI judges: one Hunter, alone.
+/// The challenge that npc_simone_seductressAI judges: one Hunter, alone. The row and the pair
+/// outlive the demon until `judge` finds Precious the Devourer out of combat.
 #[table(accessor = game_simone_demon)]
 pub struct SimoneDemon {
     #[primary_key]
@@ -303,6 +304,16 @@ fn judge(ctx: &ReducerContext, scope: &TickScope) {
             .find(row.demon)
             .filter(|u| u.entry == DEMON && !u.dead)
         else {
+            // npc_precious_the_devourerAI::EnterEvadeMode: with Simone dead, she goes too.
+            let precious = precious_of(ctx, row.demon)
+                .filter(|&guid| units.guid().find(guid).is_some_and(|unit| !unit.dead));
+            if precious.is_some_and(|guid| combat::is_engaged(ctx, guid)) {
+                continue;
+            }
+            if let Some(guid) = precious {
+                despawn_creature_entity(ctx, guid);
+            }
+            ctx.db.game_simone_pair().demon().delete(row.demon);
             rows.demon().delete(row.demon);
             continue;
         };
@@ -330,10 +341,6 @@ pub(super) fn forget(ctx: &ReducerContext, actor: u64) {
     match guid::low(actor) >> 24 {
         id if id == u64::from(ENTRY) => {
             ctx.db.game_simone_reveal().actor().delete(actor);
-        }
-        id if id == u64::from(DEMON) => {
-            ctx.db.game_simone_pair().demon().delete(actor);
-            ctx.db.game_simone_demon().demon().delete(actor);
         }
         id if id == u64::from(DEVOURER) => {
             ctx.db.game_simone_pair().precious().delete(actor);
