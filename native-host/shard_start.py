@@ -1,6 +1,7 @@
 """Checks that the Host opens every Shard when it starts, lets players in once all of them have started,
 and gets a Shard that cannot start going again with a publish."""
 
+from concurrent.futures import ThreadPoolExecutor
 import re
 import signal
 import socket
@@ -70,11 +71,12 @@ def check_failed_start(host, other):
     # The new Module fails in the same way, so the Shard stays closed and the next publish still works.
     module = host.module.read_bytes()
     assert BROKEN in refuses(lambda: host.publish(module, other))
-    assert not lets_in(host)
+    assert not lets_in(host)[0]
     module = module.replace(SETTING.encode(), SETTING[::-1].encode())
     host.publish(module, other)
     assert host.answers(other), 'the publish did not open the Shard'
-    assert lets_in(host), 'the game ports refuse players after the publish'
+    assert lets_in(host)[0], 'the game ports refuse players after the publish'
+    check_player_during_a_publish(host, other)
 
     # A Shard that did not start has nothing to save.
     break_start(host, 'fail')
@@ -85,23 +87,39 @@ def check_failed_start(host, other):
     host.start()
     host.wait_until(lambda: host.answers(other), 'the healthy Shard is closed too')
     host.publish(module)
-    assert lets_in(host), 'the game ports refuse players after the publish'
+    assert lets_in(host)[0], 'the game ports refuse players after the publish'
 
 
 def wait_until_refused(host, log, closed):
     host.wait_until(lambda: re.search(rf'the game ports refuse every player .*: {closed} \(', log()),
                     'the start did not fail')
     assert BROKEN in log() and 'until a publish replaces its module' in log(), log()
-    assert not ACCEPTS.search(log()) and not lets_in(host), log()
+    greeted, waited = lets_in(host)
+    assert not greeted and waited < 1, f'the Host kept a player waiting for {waited:.1f} s whom it cannot admit'
+    assert not ACCEPTS.search(log()), log()
+
+
+def check_player_during_a_publish(host, shard):
+    """The Host compiles a Module that it has not seen while it holds the Shard, which takes some seconds."""
+    section = b'\x0bshard-start'
+    module = host.module.read_bytes() + bytes([0, len(section)]) + section
+    with ThreadPoolExecutor(max_workers=1) as publisher:
+        publish = publisher.submit(host.publish, module, shard)
+        players = []
+        while not publish.done():
+            players.append(lets_in(host))
+        publish.result()
+    # The Host gives up after 5 seconds, so a slow publish can still turn a player away.
+    assert all(greeted or waited > 4 for greeted, waited in players), players
+    assert max(waited for _, waited in players) > 0.2, f'no player met the publish: {players}'
+    assert lets_in(host)[0], 'the game ports refuse players after the publish'
 
 
 def lets_in(host):
-    """Whether the World port greets a new player. The Host closes the connection of one it refuses."""
+    """Whether the World port greets a new player, and after how many seconds it does or closes the connection."""
     with socket.create_connection(('127.0.0.1', host.world_port), timeout=SETTLE_SECONDS) as player:
         started = time.monotonic()
-        greeting = player.recv(4)
-        assert greeting or time.monotonic() - started < 1, 'the Host kept a player waiting whom it then refused'
-        return bool(greeting)
+        return bool(player.recv(4)), time.monotonic() - started
 
 
 def break_start(host, value, database=None):

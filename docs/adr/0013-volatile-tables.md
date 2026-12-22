@@ -167,7 +167,8 @@ of which stay durable. What a seed writes to a Volatile Table does not outlast t
   side ([`open-shards.patch`](../../native-host/open-shards.patch)). It binds its game ports at once
   and accepts from them when it has tried all Shards, so an early player waits in the socket's queue.
 - **The door.** From then on the ports stay bound, and the Host decides for each new connection. If a
-  Shard is closed or held by a publish, it closes the connection at once. It asks again when the
+  Shard is closed, it closes the connection at once. If a publish holds one, the connection waits for
+  it once, for at most 5 seconds, and then the Host decides again. It also decides again when the
   client logs in, because a connection can stay open for some seconds before that. So nobody enters a
   Realm of which a part is missing, and no state that the Host keeps about its Shards can be out of
   date. Players who are already in the world stay. A Module that panicked is gone, and the first
