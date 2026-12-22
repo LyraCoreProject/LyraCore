@@ -418,13 +418,8 @@ fn fly(
 ) -> Option<(NaralexStep, u64)> {
     let Some(&(x, y, z, nz, angle)) = EXIT.get(index as usize) else {
         for guid in [actor.guid, naralex.guid] {
-            creatures::despawn_creature_entity(ctx, guid);
-            let spawns = ctx.db.game_creature_spawn();
-            if let Some(mut spawn) = spawns.guid().find(guid) {
-                spawn.despawn_at = time::timer_never(ctx);
-                spawn.respawn_at = time::now(ctx) + TimeDuration::from_micros(43_200_000_000);
-                spawns.guid().update(spawn);
-            }
+            // The script sets 12 hours first, but the death in ForcedDespawn replaces them.
+            let _ = creatures::eventai::mobility::force_despawn(ctx, guid, 0);
         }
         return None;
     };
