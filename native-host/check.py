@@ -34,6 +34,7 @@ import package_relocation
 import package_transfer
 import transfer_recovery
 from instance_reset import check_instance_resets
+import restart
 import retention
 import shard_start
 import shard_stop
@@ -6440,6 +6441,7 @@ ALONE = {
     'shard-start': (shard_start.check, {'seeded': True}),
     'shard-stop': (shard_stop.check, {'seeded': True, 'config': retention.CONFIG}),
     'split-shard-stop': (shard_stop.check_split_realm, {'seeded': True, 'config': retention.CONFIG}),
+    'restart': (restart.check, {'seeded': True}),
     'recovery': (check_recovery, {'seeded': True}),
     'slow-readers': (check_slow_readers, {'seeded': True}),
     'accept-recovery': (check_accept_recovery, {}),
