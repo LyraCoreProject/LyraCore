@@ -181,21 +181,39 @@ mod tests {
         table.insert(&pool, &mut blobs, &row(1)).unwrap();
         let id = table.schema.table_id;
         let pages = table.snapshot_pages();
-        let hash = pages[0].as_ref().unwrap().content_hash();
+        let hash = pages[0].as_ref().unwrap().save_or_get_content_hash();
+        assert_eq!(
+            table.snapshot_pages()[0]
+                .as_ref()
+                .unwrap()
+                .unmodified_hash(),
+            Some(&hash)
+        );
         let captured = blobs.clone();
 
         table.insert(&pool, &mut blobs, &row(2)).unwrap();
         assert_eq!(blobs.num_blobs(), 2);
+        assert_eq!(blobs.distinct_blobs(), 1);
+        assert_eq!(
+            table.snapshot_pages()[0]
+                .as_ref()
+                .unwrap()
+                .unmodified_hash(),
+            None
+        );
+        let returned = pool.returned_count();
         fixture
             .repo
-            .create_snapshot(std::iter::once((id, pages)), &captured, 39)
+            .create_snapshot(std::iter::once((id, pages, pool.clone())), &captured, 39)
             .unwrap()
             .sync_all()
             .unwrap();
+        assert_eq!(pool.returned_count(), returned + 1);
         let restored = fixture.repo.read_snapshot(39, &pool).unwrap();
         let page = restored.tables[&id][0].as_ref().unwrap();
         assert_eq!(page.num_rows(), 1);
         assert_eq!(page.content_hash(), hash);
+        assert_eq!(page.unmodified_hash(), Some(&hash));
         assert_eq!(restored.blob_store.num_blobs(), 1);
     }
 

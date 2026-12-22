@@ -51,7 +51,7 @@ def check_snapshot_pauses(host, snapshots):
     offsets = {int(path.stem) for path in snapshots}
 
     def completed():
-        entries = re.findall(r'at TX offset (\d+) blocked_us=(\d+) total_us=(\d+)', host.log_text())
+        entries = re.findall(r'at TX offset (\d+) blocked_us=(\d+) total_us=(\d+) pages=\d+ blobs=\d+', host.log_text())
         if offsets <= {int(offset) for offset, _, _ in entries}:
             return [(int(offset), int(blocked), int(total)) for offset, blocked, total in entries]
 
