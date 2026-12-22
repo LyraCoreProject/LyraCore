@@ -474,7 +474,20 @@ fn save_system(ctx: &ReducerContext, row: GmTicketSystem) {
     }
 }
 
-pub(crate) fn record_change(ctx: &ReducerContext) {
+fn record_change(ctx: &ReducerContext) {
+    stamp_change(ctx);
+    queue::publish(ctx);
+}
+
+/// A restart counts as a change of the queue.
+pub(crate) fn restart(ctx: &ReducerContext) {
+    stamp_change(ctx);
+    if !queue::report_waits(ctx) {
+        queue::publish(ctx);
+    }
+}
+
+fn stamp_change(ctx: &ReducerContext) {
     save_system(
         ctx,
         GmTicketSystem {
@@ -482,7 +495,6 @@ pub(crate) fn record_change(ctx: &ReducerContext) {
             ..system(ctx)
         },
     );
-    queue::publish(ctx);
 }
 
 fn reply(ctx: &ReducerContext, connection_id: ConnectionId, (opcode, body): (u16, Vec<u8>)) {

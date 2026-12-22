@@ -57,11 +57,14 @@ def check_failed_start(host, other):
     assert BROKEN in log() and 'until a publish replaces its module' in log(), log()
     ports = (host.world_port, host.logon_port)
     host.wait_until(lambda: not any(host.listens(port) for port in ports), 'a game port is open')
-    # The data is there to be read. Nothing runs on the Shard, and no request starts it again.
-    assert host.rows(f"SELECT value FROM game_package_config WHERE key = '{SETTING}'") == [['fail']]
-    for _ in range(3):
-        refuses(lambda: host.call('debug_create_fixture_instance', [1]))
-    assert log().count(BROKEN) == 1, log()
+    # Its log is there to be read. Nothing runs on the Shard, and no request starts it again.
+    host.request('/v1/ping')
+    assert BROKEN in host.request(f'/v1/database/{host.database}/logs?num_lines=100').decode()
+    for attempt in (lambda: host.call('debug_rearm_creature_tick', [1000]),
+                    lambda: host.sql('SELECT id FROM game_account')):
+        reason = refuses(attempt)
+        assert 'no such module' in reason, reason
+    assert log().count('`native_shard_start` failed on') == 1, log()
     host.wait_until(lambda: host.answers(other), 'the other Shard is closed too')
 
     # The new Module fails in the same way, so the Shard stays closed and the next publish still works.

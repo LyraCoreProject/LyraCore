@@ -217,18 +217,34 @@ index 2ed7de3..32f63ec 100644
      /// does not undo cleanup.
      fn trim_idc_outcomes(
 diff --git i/crates/standalone/src/subcommands/start.rs w/crates/standalone/src/subcommands/start.rs
-index 195e935..6abc53b 100644
+index 195e935..b17d169 100644
 --- i/crates/standalone/src/subcommands/start.rs
 +++ w/crates/standalone/src/subcommands/start.rs
-@@ -198,6 +198,7 @@ pub async fn exec(args: &ArgMatches, db_cores: JobCores) -> anyhow::Result<()> {
+@@ -113,6 +113,7 @@ impl ConfigFile {
+ }
+ 
+ pub async fn exec(args: &ArgMatches, db_cores: JobCores) -> anyhow::Result<()> {
++    let process_start = std::time::Instant::now();
+     let listen_addr = args.get_one::<String>("listen_addr").unwrap();
+     let pg_port = args.get_one::<u16>("pg_port");
+     let non_interactive = args.get_flag("non_interactive");
+@@ -198,6 +199,7 @@ pub async fn exec(args: &ArgMatches, db_cores: JobCores) -> anyhow::Result<()> {
          db_cores,
      )
      .await?;
-+    crate::native_world::start(ctx.clone()).await?;
++    let game_ports = crate::native_world::start(ctx.clone()).await?;
      worker_metrics::spawn_jemalloc_stats(listen_addr.clone());
      let main_rt = tokio::runtime::Handle::current();
      worker_metrics::spawn_tokio_stats(listen_addr.clone(), "main".to_string(), main_rt.clone());
-@@ -280,19 +281,10 @@ pub async fn exec(args: &ArgMatches, db_cores: JobCores) -> anyhow::Result<()> {
+@@ -265,6 +267,7 @@ pub async fn exec(args: &ArgMatches, db_cores: JobCores) -> anyhow::Result<()> {
+     socket2::SockRef::from(&tcp).set_nodelay(true)?;
+     let local_addr = tcp.local_addr()?;
+     ctx.configure_idc(local_addr.port())?;
++    game_ports.open_shards_and_serve(ctx.clone(), process_start);
+     log::info!("Starting SpacetimeDB listening on {local_addr}");
+ 
+     if let Some(pg_port) = pg_port {
+@@ -280,19 +283,10 @@ pub async fn exec(args: &ArgMatches, db_cores: JobCores) -> anyhow::Result<()> {
              _ = axum::serve(tcp, service).with_graceful_shutdown(async move  {
                  shutdown_notify.notified().await;
              }) => {},

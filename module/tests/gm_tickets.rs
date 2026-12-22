@@ -591,3 +591,21 @@ fn a_shard_start_resets_the_ticket_queue_age() {
     shard.start_shard_again();
     assert_eq!(read(&mut connection), [modified, oldest, 0.0]);
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_second_shard_start_queues_no_second_report_to_the_realm() {
+    let shard = realm("ticket-start-report", "0");
+    // A Realm Shard that never answers: no database has this identity.
+    let gone = format!(r#"{{"__identity__":"0xc200{}"}}"#, "7".repeat(60));
+    shard.assert_call("operator_add_peer_shard", &[&gone, r#""realm""#]);
+    shard.assert_call(
+        "operator_set_shard_role",
+        &[&format!(r#"{{"some":{{"world":{gone}}}}}"#)],
+    );
+    for _ in 0..2 {
+        shard.start_shard_again();
+        let reports = shard.query_rows("SELECT id FROM game_peer_call WHERE kind = 73");
+        assert_eq!(reports.len(), 1);
+    }
+}

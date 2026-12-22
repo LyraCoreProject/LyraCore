@@ -1,8 +1,8 @@
 diff --git i/crates/core/src/host/host_controller.rs w/crates/core/src/host/host_controller.rs
-index b7dd8ff..34a81e1 100644
+index b7dd8ff..54ae6c4 100644
 --- i/crates/core/src/host/host_controller.rs
 +++ w/crates/core/src/host/host_controller.rs
-@@ -505,12 +505,41 @@ impl HostController {
+@@ -505,12 +505,42 @@ impl HostController {
          // We didn't find a running module, so take a write lock.
          // Since [`tokio::sync::RwLock`] doesn't support upgrading of read locks,
          // we'll need to check again if a module was added meanwhile.
@@ -20,9 +20,10 @@ index b7dd8ff..34a81e1 100644
 +    /// takes, where every other caller gives up on the lock after 5 seconds.
 +    pub async fn open(&self, database: Database, replica_id: u64) -> anyhow::Result<()> {
 +        let cell = self.hosts.lock().entry(replica_id).or_default().clone();
-+        let guard = cell.write_owned().await;
++        let guard = cell.clone().write_owned().await;
 +        self.launch_locked(guard, database, replica_id).await?;
-+        anyhow::ensure!(self.is_open(replica_id), "its module did not start");
++        let host = cell.read().await;
++        anyhow::ensure!(host.as_ref().is_some_and(Host::started), "its module did not start");
 +        Ok(())
 +    }
 +
@@ -45,7 +46,7 @@ index b7dd8ff..34a81e1 100644
          if let Some(host) = &*guard {
              trace!(
                  "cached host {}/{} (lock upgrade)",
-@@ -722,7 +751,7 @@ impl HostController {
+@@ -722,7 +752,7 @@ impl HostController {
          self.update_module_inner(database, replica_id, async move |this, mut host| {
              let update_result = async {
                  let installed = host.module.borrow().info.module_hash;
@@ -54,7 +55,7 @@ index b7dd8ff..34a81e1 100644
                      // The installed program is published whole, so it runs alone from here on.
                      host.patch_module(
                          this.runtimes.clone(),
-@@ -739,7 +768,7 @@ impl HostController {
+@@ -739,7 +769,7 @@ impl HostController {
                      .relational_db()
                      .with_read_only(Workload::Internal, |tx| crate::db::environment::snapshot(tx))?;
                  let environment = environment.resulting_values(&previous)?;
@@ -63,7 +64,7 @@ index b7dd8ff..34a81e1 100644
                      if environment == previous {
                          return Ok(UpdateDatabaseResult::NoUpdateNeeded);
                      }
-@@ -992,7 +1021,8 @@ impl HostController {
+@@ -992,7 +1022,8 @@ impl HostController {
          // This waits for a publish that is running. The lock is never released, so no later publish
          // can replace a module that has stopped with one that runs.
          let host = cell.read_owned().await;
@@ -73,18 +74,21 @@ index b7dd8ff..34a81e1 100644
          std::mem::forget(host);
          let Some(module) = module else {
              return Ok(None);
-@@ -1355,7 +1385,9 @@ struct Host {
+@@ -1355,7 +1386,12 @@ struct Host {
      idc_client: reqwest::Client,
      /// IDC actor for the current module. [`ModuleHost::exit`] drains it;
      /// dropping this handle aborts the task if shutdown cannot finish.
 -    idc_actor: IdcActor,
-+    /// `None` if [`START_REDUCER`] failed. Such a module is closed, so it answers no call. The database
-+    /// is there to be read, and a publish replaces the module and starts the new one.
++    /// `None` if [`start_module`] failed. Such a module is closed, so it answers no call. A publish
++    /// replaces it and starts the new one.
 +    idc_actor: Option<IdcActor>,
++    /// Whether [`START_REDUCER`] has committed since this process replayed the database. It must not run
++    /// again then, not even if what follows it failed.
++    start_committed: bool,
  }
  
  /// The reducer that rebuilds what a module keeps in volatile tables.
-@@ -1402,18 +1434,66 @@ async fn call_shard_reducer(module_host: &ModuleHost, reducer: &str) -> anyhow::
+@@ -1402,18 +1438,70 @@ async fn call_shard_reducer(module_host: &ModuleHost, reducer: &str) -> anyhow::
      }
      let database_identity = info.database_identity;
      let args = FunctionArgs::Bsatn(spacetimedb_lib::bsatn::to_vec(&(&volatile,))?.into());
@@ -97,11 +101,6 @@ index b7dd8ff..34a81e1 100644
 -    let duration = result.execution_duration;
 +    let (duration, with_commit) = (result.execution_duration, called.elapsed());
 +    let (fuel, budget) = (result.execution_budget_used.get(), FunctionBudget::DEFAULT_BUDGET.get());
-     if let Err(reason) = result.outcome.into_result() {
-         // One message, because the publish route answers with the outermost only.
-         bail!("`{reducer}` failed on {database_identity}: {reason}");
-     }
--    info!("`{reducer}` took {duration:?} on {database_identity}, volatile tables: {volatile:?}");
 +    info!(
 +        "`{reducer}` took {duration:?} ({with_commit:?} with its commit) and {fuel} of {budget} units of fuel on \
 +         {database_identity}; Wasm memory: {wasm_before} bytes before, {} after; resident memory of the process: \
@@ -109,6 +108,11 @@ index b7dd8ff..34a81e1 100644
 +        wasm_memory.get(),
 +        resident_memory(),
 +    );
+     if let Err(reason) = result.outcome.into_result() {
+         // One message, because the publish route answers with the outermost only.
+         bail!("`{reducer}` failed on {database_identity}: {reason}");
+     }
+-    info!("`{reducer}` took {duration:?} on {database_identity}, volatile tables: {volatile:?}");
      Ok(())
  }
  
@@ -123,9 +127,13 @@ index b7dd8ff..34a81e1 100644
 +}
 +
 +/// Has the module rebuild its volatile tables, then ends the clients of the last run. Stale clients,
-+/// schedules and new connections must not reach a module before this.
-+async fn start_module(module_host: &ModuleHost) -> anyhow::Result<()> {
-+    call_shard_reducer(module_host, START_REDUCER).await?;
++/// schedules and new connections must not reach a module before this. If only the second part failed,
++/// the next module resumes there.
++async fn start_module(module_host: &ModuleHost, start_committed: &mut bool) -> anyhow::Result<()> {
++    if !*start_committed {
++        call_shard_reducer(module_host, START_REDUCER).await?;
++        *start_committed = true;
++    }
 +
 +    // Disconnect dangling clients.
 +    // No need to clear view tables here since we do it in `clear_all_clients`.
@@ -153,7 +161,7 @@ index b7dd8ff..34a81e1 100644
  impl Host {
      /// Attempt to instantiate a [`Host`] from persistent storage.
      ///
-@@ -1443,7 +1523,7 @@ impl Host {
+@@ -1443,7 +1531,7 @@ impl Host {
          let (tx_metrics_queue, tx_metrics_recorder_task) = spawn_tx_metrics_recorder(&runtime);
          let tx_metrics_recorder_task = guard(tx_metrics_recorder_task, |task| task.abort());
  
@@ -162,7 +170,7 @@ index b7dd8ff..34a81e1 100644
              db::Storage::Memory => RelationalDB::open(
                  database.database_identity,
                  database.owner_identity,
-@@ -1644,43 +1724,34 @@ impl Host {
+@@ -1644,43 +1732,35 @@ impl Host {
              idc_starter,
          } = launched;
  
@@ -203,7 +211,8 @@ index b7dd8ff..34a81e1 100644
 -            idc_config.clone(),
 -            module_host.downgrade(),
 -        )?;
-+        let idc_actor = match start_module(&module_host).await {
++        let mut start_committed = false;
++        let idc_actor = match start_module(&module_host, &mut start_committed).await {
 +            Ok(()) => {
 +                host_controller.finish_launch(replica_id)?;
 +                scheduler_starter.start(&module_host)?;
@@ -229,11 +238,19 @@ index b7dd8ff..34a81e1 100644
          let disk_metrics_recorder_task: spacetimedb_runtime::AbortHandle =
              tokio::spawn(metric_reporter(replica_ctx.clone())).abort_handle().into();
          let view_cleanup_task = spawn_view_cleanup_loop(replica_ctx.relational_db().clone(), &runtime);
-@@ -1751,6 +1822,11 @@ impl Host {
+@@ -1699,6 +1779,7 @@ impl Host {
+                 idc_config,
+                 idc_client: host_controller.idc_client.clone(),
+                 idc_actor,
++                start_committed,
+             },
+             bootstrap_completion,
+         })
+@@ -1751,6 +1832,11 @@ impl Host {
          .await
      }
  
-+    /// Whether [`START_REDUCER`] succeeded.
++    /// Whether [`start_module`] succeeded.
 +    fn started(&self) -> bool {
 +        self.idc_actor.is_some()
 +    }
@@ -241,12 +258,12 @@ index b7dd8ff..34a81e1 100644
      /// Attempt to replace this [`Host`]'s [`ModuleHost`] with a new one running
      /// the program `program_hash`.
      ///
-@@ -1808,6 +1884,18 @@ impl Host {
+@@ -1808,6 +1894,18 @@ impl Host {
          )
          .await?;
  
 +        if !self.started() && update_result.was_successful() {
-+            if let Err(reason) = start_module(&module).await {
++            if let Err(reason) = start_module(&module, &mut self.start_committed).await {
 +                drop(scheduler_starter);
 +                drop(idc_starter);
 +                module.exit().await;
@@ -260,7 +277,7 @@ index b7dd8ff..34a81e1 100644
          // Only replace the module + scheduler if the update succeeded.
          // Otherwise, we want the database to continue running with the old state.
          match update_result {
-@@ -1816,13 +1904,13 @@ impl Host {
+@@ -1816,13 +1914,13 @@ impl Host {
                  scheduler_starter.start(&module)?;
                  let old_module = self.module.send_replace(module.clone());
                  old_module.exit().await;
@@ -276,7 +293,7 @@ index b7dd8ff..34a81e1 100644
              }
  
              // In this case, we need to disconnect all clients connected to the old module
-@@ -1849,13 +1937,13 @@ impl Host {
+@@ -1849,13 +1947,13 @@ impl Host {
                  // Dropping old_watcher afterwards disconnects its remaining watchers.
                  let old_module = old_watcher.borrow().clone();
                  old_module.exit().await;
@@ -292,7 +309,7 @@ index b7dd8ff..34a81e1 100644
              }
              _ => {}
          }
-@@ -1878,6 +1966,7 @@ impl Host {
+@@ -1878,6 +1976,7 @@ impl Host {
          on_panic: impl Fn() + Send + Sync + 'static,
          core: AllocatedJobCore,
      ) -> anyhow::Result<()> {
@@ -300,7 +317,7 @@ index b7dd8ff..34a81e1 100644
          let replica_ctx = &self.replica_ctx;
          let database_identity = replica_ctx.database_identity;
          let (scheduler, scheduler_starter) = Scheduler::open(replica_ctx.relational_db().clone());
-@@ -1909,13 +1998,13 @@ impl Host {
+@@ -1909,13 +2008,13 @@ impl Host {
          let old_module = self.module.send_replace(module.clone());
          keep();
          old_module.exit().await;
@@ -328,32 +345,3 @@ index 2d0e0fb..75c0b33 100644
  
      Ok(WasmtimeInstance {
          store,
-diff --git i/crates/standalone/src/subcommands/start.rs w/crates/standalone/src/subcommands/start.rs
-index 6abc53b..f515626 100644
---- i/crates/standalone/src/subcommands/start.rs
-+++ w/crates/standalone/src/subcommands/start.rs
-@@ -113,6 +113,7 @@ impl ConfigFile {
- }
- 
- pub async fn exec(args: &ArgMatches, db_cores: JobCores) -> anyhow::Result<()> {
-+    let process_start = std::time::Instant::now();
-     let listen_addr = args.get_one::<String>("listen_addr").unwrap();
-     let pg_port = args.get_one::<u16>("pg_port");
-     let non_interactive = args.get_flag("non_interactive");
-@@ -198,7 +199,7 @@ pub async fn exec(args: &ArgMatches, db_cores: JobCores) -> anyhow::Result<()> {
-         db_cores,
-     )
-     .await?;
--    crate::native_world::start(ctx.clone()).await?;
-+    let game_ports = crate::native_world::start(ctx.clone()).await?;
-     worker_metrics::spawn_jemalloc_stats(listen_addr.clone());
-     let main_rt = tokio::runtime::Handle::current();
-     worker_metrics::spawn_tokio_stats(listen_addr.clone(), "main".to_string(), main_rt.clone());
-@@ -266,6 +267,7 @@ pub async fn exec(args: &ArgMatches, db_cores: JobCores) -> anyhow::Result<()> {
-     socket2::SockRef::from(&tcp).set_nodelay(true)?;
-     let local_addr = tcp.local_addr()?;
-     ctx.configure_idc(local_addr.port())?;
-+    game_ports.open_shards_and_accept(ctx.clone(), process_start);
-     log::info!("Starting SpacetimeDB listening on {local_addr}");
- 
-     if let Some(pg_port) = pg_port {
