@@ -112,9 +112,12 @@ fn local_mesh(
         // Mesh availability is map-wide. A missing tile on a loaded map
         // fails FindWalkPoly rather than drawing an unrestricted direction.
         let has_polygons = || {
-            cells
-                .filter(generation)
-                .next()
+            // The Host materializes the entire index range before next() returns.
+            (0..1024)
+                .find_map(|x| {
+                    let keys = cell_key(map, x, 0)..=cell_key(map, x, 1023);
+                    cells.filter((generation, keys)).next()
+                })
                 .is_some_and(|row| row.polygons.is_some())
         };
         let loaded = CELL_CACHE.with(|cache| {
