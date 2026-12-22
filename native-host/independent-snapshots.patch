@@ -1,8 +1,156 @@
-diff --git i/crates/snapshot/src/lib.rs w/crates/snapshot/src/lib.rs
-index 7584ea6..d95ae84 100644
---- i/crates/snapshot/src/lib.rs
-+++ w/crates/snapshot/src/lib.rs
-@@ -283,11 +283,22 @@ struct UnflushedSnapshotInner {
+diff --git a/crates/datastore/src/locking_tx_datastore/committed_state.rs b/crates/datastore/src/locking_tx_datastore/committed_state.rs
+index 4858c70..edf3fe7 100644
+--- a/crates/datastore/src/locking_tx_datastore/committed_state.rs
++++ b/crates/datastore/src/locking_tx_datastore/committed_state.rs
+@@ -1029,10 +1029,10 @@ impl CommittedState {
+
+     /// Returns an iterator over all persistent tables (i.e., non-ephemeral tables)
+     #[cfg(feature = "durability")]
+-    pub(super) fn persistent_tables_and_blob_store(&mut self) -> (impl Iterator<Item = &mut Table>, &HashMapBlobStore) {
++    pub(super) fn persistent_tables_and_blob_store(&self) -> (impl Iterator<Item = &Table>, &HashMapBlobStore) {
+         (
+             self.tables
+-                .iter_mut()
++                .iter()
+                 .filter(|(table_id, _)| !self.ephemeral_tables.contains(*table_id))
+                 .map(|(_, table)| table),
+             &self.blob_store,
+diff --git a/crates/datastore/src/locking_tx_datastore/datastore.rs b/crates/datastore/src/locking_tx_datastore/datastore.rs
+index 0745d56..ba60f2a 100644
+--- a/crates/datastore/src/locking_tx_datastore/datastore.rs
++++ b/crates/datastore/src/locking_tx_datastore/datastore.rs
+@@ -73,6 +73,13 @@ pub struct Locking {
+     pub(crate) database_identity: Identity,
+ }
+
++#[cfg(feature = "durability")]
++pub struct SnapshotCapture {
++    pub blocked: std::time::Duration,
++    pub pages: usize,
++    pub blobs: usize,
++}
++
+ impl MemoryUsage for Locking {
+     fn heap_usage(&self) -> usize {
+         let Self {
+@@ -254,7 +261,7 @@ impl Locking {
+     #[cfg(feature = "durability")]
+     pub fn take_snapshot(&self, repo: &DynSnapshotRepo) -> Result<Option<TxOffset>> {
+         Self::take_snapshot_internal(&self.committed_state, repo)?
+-            .map(|(_offset, snap)| snap.sync_all().map_err(Into::into))
++            .map(|(_offset, snap, _capture)| snap.sync_all().map_err(Into::into))
+             .transpose()
+     }
+
+@@ -281,22 +288,31 @@ impl Locking {
+     pub fn take_snapshot_internal(
+         committed_state: &RwLock<CommittedState>,
+         repo: &DynSnapshotRepo,
+-    ) -> Result<Option<(TxOffset, BoxedPendingSnapshot)>> {
+-        let mut committed_state = committed_state.write();
++    ) -> Result<Option<(TxOffset, BoxedPendingSnapshot, SnapshotCapture)>> {
++        let committed_state = committed_state.read();
++        let start = Instant::now();
+         let Some(tx_offset) = committed_state.next_tx_offset.checked_sub(1) else {
+             return Ok(None);
+         };
+
+-        log::info!(
+-            "Capturing snapshot of database {:?} at TX offset {}",
+-            repo.database_identity(),
+-            tx_offset,
+-        );
+-
+-        let (mut tables, blob_store) = committed_state.persistent_tables_and_blob_store();
+-        let unflushed_snapshot = repo.create_snapshot(&mut tables, blob_store, tx_offset)?;
++        let pool = committed_state.page_pool.clone();
++        let (tables, blobs) = {
++            let (tables, blobs) = committed_state.persistent_tables_and_blob_store();
++            let tables = tables
++                .map(|table| (table.schema.table_id, table.snapshot_pages()))
++                .collect::<Vec<_>>();
++            (tables, blobs.clone())
++        };
++        drop(committed_state);
++        let capture = SnapshotCapture {
++            blocked: start.elapsed(),
++            pages: tables.iter().map(|(_, slots)| slots.iter().flatten().count()).sum(),
++            blobs: blobs.distinct_blobs(),
++        };
+
+-        Ok(Some((tx_offset, unflushed_snapshot)))
++        let mut tables = tables.into_iter().map(|(id, slots)| (id, slots, pool.clone()));
++        let pending = repo.create_snapshot(&mut tables, &blobs, tx_offset)?;
++        Ok(Some((tx_offset, pending, capture)))
+     }
+
+     /// Returns a list over all the currently connected clients,
+diff --git a/crates/engine/src/snapshot.rs b/crates/engine/src/snapshot.rs
+index 2ea20b6..8af7fb0 100644
+--- a/crates/engine/src/snapshot.rs
++++ b/crates/engine/src/snapshot.rs
+@@ -247,15 +247,21 @@ impl SnapshotWorkerActor {
+                     database_identity
+                 )
+             })?;
+-        let (snapshot_offset, unflushed_snapshot) = maybe_snapshot;
+-        self.metrics
+-            .snapshot_timing_fsync
+-            .observe_closure_duration(|| unflushed_snapshot.sync_all())?;
++        let (snapshot_offset, unflushed_snapshot, capture) = maybe_snapshot;
++        let fsync = self.metrics.snapshot_timing_fsync.clone();
++        runtime
++            .spawn_blocking(move || fsync.observe_closure_duration(|| unflushed_snapshot.sync_all()))
++            .await?;
+
+         let elapsed = Duration::from_secs_f64(timer.stop_and_record());
+         info!(
+-            "Captured snapshot of database {} at TX offset {} in {:?}",
+-            database_identity, snapshot_offset, elapsed,
++            "Captured snapshot of database {} at TX offset {} blocked_us={} total_us={} pages={} blobs={}",
++            database_identity,
++            snapshot_offset,
++            capture.blocked.as_micros(),
++            elapsed.as_micros(),
++            capture.pages,
++            capture.blobs,
+         );
+
+         Ok(snapshot_offset)
+diff --git a/crates/snapshot/src/lib.rs b/crates/snapshot/src/lib.rs
+index 7584ea6..fd256b1 100644
+--- a/crates/snapshot/src/lib.rs
++++ b/crates/snapshot/src/lib.rs
+@@ -42,7 +42,7 @@ use spacetimedb_table::{
+     blob_store::{BlobHash, BlobStore, HashMapBlobStore},
+     page::Page,
+     page_pool::PagePool,
+-    table::Table,
++    pages::SharedPage,
+ };
+ use std::fs::{self, File};
+ use std::io;
+@@ -104,6 +104,7 @@ pub struct SnapshotReadMetrics {
+ }
+
+ pub type TablePages = Vec<Option<Box<Page>>>;
++pub type SnapshotTable = (TableId, Vec<Option<SharedPage>>, PagePool);
+
+ fn table_present_pages(pages: &[blake3::Hash]) -> impl Iterator<Item = blake3::Hash> {
+     pages
+@@ -241,9 +242,6 @@ struct TableEntry {
+ ///
+ /// If [UnflushedSnapshot] is dropped without calling `sync_all`, the [Drop]
+ /// impl will attempt to call `sync_all` and log any errors.
+-///
+-/// This two-stage snapshot creation exists in order to not introduce additional
+-/// latency while the datastore is locked for snapshotting.
+ #[must_use = "snapshots are not durable until `sync_all` is called"]
+ pub struct UnflushedSnapshot {
+     inner: Option<UnflushedSnapshotInner>,
+@@ -281,6 +279,10 @@ struct UnflushedSnapshotInner {
+     lockfile: Lockfile,
+ }
 
 +pub fn keep_full_history() -> bool {
 +    std::env::var("LYRACORE_KEEP_FULL_HISTORY").as_deref() == Ok("1")
@@ -10,18 +158,562 @@ index 7584ea6..d95ae84 100644
 +
  impl UnflushedSnapshotInner {
      fn sync_all(self) -> Result<SnapshotDirPath, SnapshotError> {
-+        let independent = !keep_full_history() || std::env::var("LYRACORE_NATIVE_DEV").as_deref() == Ok("1");
          // Sync all objects and their parent directories.
-         // The paths yielded by the [Snapshot::files] iterator are constructed
-         // by [DirTree::file_path], which creates a path with a parent.
-         // `parent()` is thus known to succeed.
-         for (_, path) in self.snapshot.files(&self.object_repo) {
-+            // Detach before completion, after the datastore releases its committed-state lock.
-+            if independent {
-+                let mut copy = tempfile::NamedTempFile::new_in(path.parent().unwrap())?;
-+                io::copy(&mut File::open(&path)?, copy.as_file_mut())?;
-+                copy.persist(&path).map_err(|error| error.error)?;
-+            }
-             FileOrDirPath::File(&path).sync_all()?;
-             FileOrDirPath::Dir(path.parent().unwrap()).sync_all()?;
+@@ -441,35 +443,35 @@ impl Snapshot {
+     fn write_table(
+         &mut self,
+         object_repo: &DirTrie,
+-        table: &mut Table,
++        (table_id, slots, pool): SnapshotTable,
+         prev_snapshot: Option<&DirTrie>,
+         counter: &mut CountCreated,
+     ) -> Result<(), SnapshotError> {
+-        let pages = table
+-            .iter_pages_with_hashes()
++        let pages = slots
++            .into_iter()
+             .map(|option| {
+-                if let Some((hash, page)) = option {
+-                    Self::write_page(object_repo, page, hash, prev_snapshot, counter)
++                if let Some(page) = option {
++                    let hash = page.save_or_get_content_hash();
++                    let result = Self::write_page(object_repo, &page, hash, prev_snapshot, counter);
++                    page.recycle(&pool);
++                    result
+                 } else {
+                     Ok(ZERO_HASH_DENOTING_ABSENT_PAGE)
+                 }
+             })
+             .collect::<Result<Vec<blake3::Hash>, SnapshotError>>()?;
+
+-        self.tables.push(TableEntry {
+-            table_id: table.schema.table_id,
+-            pages,
+-        });
++        self.tables.push(TableEntry { table_id, pages });
+         Ok(())
+     }
+
+     /// Populate the in-memory snapshot `self`,
+     /// and the on-disk object repository `object_repo`,
+     /// with all pages from all tables in `tables`.
+-    fn write_all_tables<'db>(
++    fn write_all_tables(
+         &mut self,
+         object_repo: &DirTrie,
+-        tables: impl Iterator<Item = &'db mut Table>,
++        tables: impl Iterator<Item = SnapshotTable>,
+         prev_snapshot: Option<&DirTrie>,
+         counter: &mut CountCreated,
+     ) -> Result<(), SnapshotError> {
+@@ -631,15 +633,15 @@ impl Snapshot {
+
+                     // Deserialize the bytes into a `Page`.
+                     let page = page_pool.take_deserialize_from(&buf);
+-                    let page = page.map_err(|cause| SnapshotError::Deserialize {
++                    let mut page = page.map_err(|cause| SnapshotError::Deserialize {
+                         ty: ObjectType::Page(*hash),
+                         source_repo: object_repo.root().to_path_buf(),
+                         cause,
+                     })?;
+
+-                    // Compute the hash of the page.
++                    // Never trust a cached hash from disk.
+                     let hash_start = Instant::now();
+-                    let computed_hash = page.content_hash();
++                    let computed_hash = page.save_content_hash();
+                     metrics.hash_time += hash_start.elapsed();
+
+                     // Compare the computed hash to the one recorded in the `Snapshot`,
+@@ -674,7 +676,7 @@ impl Snapshot {
+     /// Reconstruct all the table data from `self`,
+     /// reading pages from files in the `object_repo`.
+     ///
+-    /// This method cannot construct [`Table`] objects
++    /// This method cannot construct [`spacetimedb_table::table::Table`] objects
+     /// because doing so requires knowledge of the system tables' schemas
+     /// to compute the schemas of the user-defined tables
+     ///
+@@ -879,10 +881,10 @@ impl SnapshotRepository {
+     /// Also note that the snapshot remains locked for as long as [UnflushedSnapshot]
+     /// is alive. It will not appear in [Self::all_snapshots] nor can it be
+     /// modified by methods in [SnapshotRepository].
+-    pub fn create_snapshot<'db>(
++    pub fn create_snapshot(
+         &self,
+-        tables: impl Iterator<Item = &'db mut Table>,
+-        blobs: &'db dyn BlobStore,
++        tables: impl Iterator<Item = SnapshotTable>,
++        blobs: &dyn BlobStore,
+         tx_offset: TxOffset,
+     ) -> Result<UnflushedSnapshot, SnapshotError> {
+         // Invalidate equal to or newer than `tx_offset`.
+@@ -896,9 +898,12 @@ impl SnapshotRepository {
+         // mistake the existing snapshot (now invalid) as the previous snapshot.
+         self.invalidate_newer_snapshots(tx_offset.saturating_sub(1))?;
+
+-        // If a previous snapshot exists in this snapshot repo,
+-        // get a handle on its object repo in order to hardlink shared objects into the new snapshot.
+-        let prev_snapshot = self.latest_snapshot()?.map(|offset| self.snapshot_dir_path(offset));
++        // A retained fallback must not share object files with the new snapshot.
++        let prev_snapshot = if keep_full_history() && std::env::var("LYRACORE_NATIVE_DEV").as_deref() != Ok("1") {
++            self.latest_snapshot()?.map(|offset| self.snapshot_dir_path(offset))
++        } else {
++            None
++        };
+
+         let prev_snapshot = if let Some(prev_snapshot) = prev_snapshot {
+             assert!(
+@@ -1037,7 +1042,7 @@ impl SnapshotRepository {
+     /// and parse it into an in-memory structure [`ReconstructedSnapshot`]
+     /// which can be used to build a `CommittedState`.
+     ///
+-    /// This method cannot construct [`Table`] objects
++    /// This method cannot construct [`spacetimedb_table::table::Table`] objects
+     /// because doing so requires knowledge of the system tables' schemas
+     /// to compute the schemas of the user-defined tables.
+     ///
+@@ -1560,10 +1565,10 @@ pub trait SnapshotRepo: Send + Sync {
+     fn database_identity(&self) -> Identity;
+
+     /// Start creating a snapshot at `tx_offset` from the provided tables and blob store.
+-    fn create_snapshot<'db>(
++    fn create_snapshot(
+         &self,
+-        tables: &mut dyn Iterator<Item = &'db mut Table>,
+-        blobs: &'db dyn BlobStore,
++        tables: &mut dyn Iterator<Item = SnapshotTable>,
++        blobs: &dyn BlobStore,
+         tx_offset: TxOffset,
+     ) -> Result<Self::Pending, SnapshotError>;
+
+@@ -1601,10 +1606,10 @@ impl SnapshotRepo for SnapshotRepository {
+         SnapshotRepository::database_identity(self)
+     }
+
+-    fn create_snapshot<'db>(
++    fn create_snapshot(
+         &self,
+-        tables: &mut dyn Iterator<Item = &'db mut Table>,
+-        blobs: &'db dyn BlobStore,
++        tables: &mut dyn Iterator<Item = SnapshotTable>,
++        blobs: &dyn BlobStore,
+         tx_offset: TxOffset,
+     ) -> Result<Self::Pending, SnapshotError> {
+         Ok(Box::new(SnapshotRepository::create_snapshot(
+diff --git a/crates/table/src/blob_store.rs b/crates/table/src/blob_store.rs
+index ba0665b..f310190 100644
+--- a/crates/table/src/blob_store.rs
++++ b/crates/table/src/blob_store.rs
+@@ -16,6 +16,7 @@ use core::mem;
+ use spacetimedb_data_structures::map::{hash_map::Entry, HashMap};
+ use spacetimedb_lib::{de::Deserialize, ser::Serialize};
+ use spacetimedb_memory_usage::MemoryUsage;
++use std::sync::Arc;
+
+ /// The content address of a blob-stored object.
+ #[derive(Eq, PartialEq, PartialOrd, Ord, Clone, Copy, Hash, Debug, Serialize, Deserialize)]
+@@ -170,7 +171,7 @@ impl BlobStore for NullBlobStore {
+
+ /// A blob store that is backed by a hash map with a reference counted value.
+ /// Used for tests when you need an actual blob store.
+-#[derive(Default, PartialEq, Eq, Debug)]
++#[derive(Clone, Default, PartialEq, Eq, Debug)]
+ pub struct HashMapBlobStore {
+     /// For testing, we use a hash map with a reference count
+     /// to handle freeing and cloning correctly.
+@@ -190,12 +191,12 @@ impl MemoryUsage for HashMapBlobStore {
+ }
+
+ /// A blob object including a reference count and the data.
+-#[derive(PartialEq, Eq, Debug)]
++#[derive(Clone, PartialEq, Eq, Debug)]
+ struct BlobObject {
+     /// Reference count of the blob.
+     uses: usize,
+     /// The blob data.
+-    blob: Box<[u8]>,
++    blob: Arc<[u8]>,
+ }
+
+ impl MemoryUsage for BlobObject {
+@@ -232,7 +233,7 @@ impl BlobStore for HashMapBlobStore {
+             Entry::Occupied(mut entry) => entry.get_mut().uses += uses,
+             Entry::Vacant(entry) => {
+                 self.physical_blob_payload_bytes += bytes.len() as u64;
+-                entry.insert(BlobObject { blob: bytes, uses });
++                entry.insert(BlobObject { blob: bytes.into(), uses });
+             }
          }
+     }
+@@ -263,6 +264,10 @@ impl BlobStore for HashMapBlobStore {
+ }
+
+ impl HashMapBlobStore {
++    pub fn distinct_blobs(&self) -> usize {
++        self.map.len()
++    }
++
+     /// Merge `src_bs` into `self`.
+     pub fn merge_from(&mut self, src_bs: Self) {
+         let Self {
+diff --git a/crates/table/src/fixed_bit_set.rs b/crates/table/src/fixed_bit_set.rs
+index 37c90b6..64f9994 100644
+--- a/crates/table/src/fixed_bit_set.rs
++++ b/crates/table/src/fixed_bit_set.rs
+@@ -158,6 +158,12 @@ mod internal_unsafe {
+     }
+ }
+
++impl<B: BitBlock> Clone for FixedBitSet<B> {
++    fn clone(&self) -> Self {
++        Self::from_boxed_slice(self.storage().into())
++    }
++}
++
+ impl<B: BitBlock> cmp::Eq for FixedBitSet<B> {}
+ impl<B: BitBlock> cmp::PartialEq for FixedBitSet<B> {
+     fn eq(&self, other: &Self) -> bool {
+diff --git a/crates/table/src/page.rs b/crates/table/src/page.rs
+index 052792d..fa98193 100644
+--- a/crates/table/src/page.rs
++++ b/crates/table/src/page.rs
+@@ -45,6 +45,7 @@ use core::{mem, ops::ControlFlow};
+ use spacetimedb_sats::layout::{Size, MIN_ROW_SIZE};
+ use spacetimedb_sats::memory_usage::MemoryUsage;
+ use spacetimedb_sats::{de::Deserialize, ser::Serialize};
++use std::sync::OnceLock;
+ use thiserror::Error;
+
+ #[derive(Error, Debug, PartialEq, Eq)]
+@@ -136,7 +137,7 @@ impl FreeCellRef {
+
+ /// All the fixed size header information.
+ #[repr(C)] // Required for a stable ABI.
+-#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)] // So we can dump and restore pages during snapshotting.
++#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+ struct FixedHeader {
+     /// A pointer to the head of the freelist which stores
+     /// all the unused (freed) fixed row cells.
+@@ -302,6 +303,16 @@ impl VarHeader {
+     }
+ }
+
++// Keep the BSATN Option<Hash> layout while snapshots fill the cache through shared references.
++#[derive(Clone, Debug, Default, PartialEq, Eq)]
++struct PageHash(OnceLock<blake3::Hash>);
++
++spacetimedb_sats::impl_serialize!([] PageHash, (self, ser) => self.0.get().copied().serialize(ser));
++spacetimedb_sats::impl_deserialize!([] PageHash, de => {
++    let hash = Option::<blake3::Hash>::deserialize(de)?;
++    Ok(Self(hash.map_or_else(OnceLock::new, OnceLock::from)))
++});
++
+ /// The metadata / header of a page that is necessary
+ /// for modifying and interpreting the `row_data`.
+ ///
+@@ -311,18 +322,14 @@ impl VarHeader {
+ /// as the whole [`Page`] is `Box`ed.
+ #[repr(C)] // Required for a stable ABI.
+ #[repr(align(64))] // Alignment must be same as `VarLenGranule::SIZE`.
+-#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)] // So we can dump and restore pages during snapshotting.
++#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+ pub(super) struct PageHeader {
+     /// The header data relating to the fixed component of a row.
+     fixed: FixedHeader,
+     /// The header data relating to the var-len component of a row.
+     var: VarHeader,
+-    /// The content-addressed hash of the page on disk,
+-    /// if unmodified since the last snapshot,
+-    /// and `None` otherwise.
+-    ///
+-    /// This means that modifications to the page always sets this field to `None`.
+-    unmodified_hash: Option<blake3::Hash>,
++    /// Any change to the page must invalidate this hash.
++    unmodified_hash: PageHash,
+ }
+
+ impl MemoryUsage for PageHeader {
+@@ -345,7 +352,7 @@ impl PageHeader {
+         Self {
+             fixed: FixedHeader::new(max_rows_in_page),
+             var: VarHeader::default(),
+-            unmodified_hash: None,
++            unmodified_hash: PageHash::default(),
+         }
+     }
+
+@@ -355,7 +362,7 @@ impl PageHeader {
+     fn reset_for(&mut self, max_rows_in_page: usize) {
+         self.fixed.reset_for(max_rows_in_page);
+         self.var.clear();
+-        self.unmodified_hash = None;
++        self.unmodified_hash = PageHash::default();
+     }
+
+     /// Resets the header information to its state
+@@ -365,7 +372,7 @@ impl PageHeader {
+     fn clear(&mut self) {
+         self.fixed.clear();
+         self.var.clear();
+-        self.unmodified_hash = None;
++        self.unmodified_hash = PageHash::default();
+     }
+
+     /// Returns the maximum number of rows the page can hold.
+@@ -442,7 +449,7 @@ type RowData = [Byte; PageOffset::PAGE_END.idx()];
+ // ^-- Must have align at least that of `VarLenGranule`,
+ // so that `row_data[PageOffset::PAGE_END - VarLenGranule::SIZE]` is an aligned pointer to `VarLenGranule`.
+ // TODO(bikeshedding): consider raising the alignment. We may want this to be OS page (4096) aligned.
+-#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)] // So we can dump and restore pages during snapshotting.
++#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+ pub struct Page {
+     /// The header containing metadata on how to interpret and modify the `row_data`.
+     header: PageHeader,
+@@ -1322,7 +1329,7 @@ impl Page {
+     /// This call will clear the unmodified hash
+     /// as it is expected that the caller will alter the the page.
+     pub fn get_fixed_row_data_mut(&mut self, start: PageOffset, fixed_row_size: Size) -> &mut Bytes {
+-        self.header.unmodified_hash = None;
++        self.header.unmodified_hash = PageHash::default();
+         &mut self.row_data[start.range(fixed_row_size)]
+     }
+
+@@ -1471,7 +1478,7 @@ impl Page {
+         header.set_row_present(free, fixed_row_size);
+
+         // We are and have modified the page, so clear the unmodified hash.
+-        self.header.unmodified_hash = None;
++        self.header.unmodified_hash = PageHash::default();
+
+         Some(free)
+     }
+@@ -1483,7 +1490,7 @@ impl Page {
+     fn alloc_fixed_len_from_gap(&mut self, fixed_row_size: Size) -> Option<PageOffset> {
+         if gap_enough_size_for_row(self.header.var.first, self.header.fixed.last, fixed_row_size) {
+             // We're modifying the page, so clear the unmodified hash.
+-            self.header.unmodified_hash = None;
++            self.header.unmodified_hash = PageHash::default();
+
+             // Enough space in the gap; move the high water mark and return the old HWM.
+             // `fixed.last` points *after* the highest-indexed fixed-len row,
+@@ -1581,7 +1588,7 @@ impl Page {
+         blob_store: &mut dyn BlobStore,
+     ) -> BlobNumBytes {
+         // We're modifying the page, so clear the unmodified hash.
+-        self.header.unmodified_hash = None;
++        self.header.unmodified_hash = PageHash::default();
+
+         let (mut fixed, mut var) = self.split_fixed_var_mut();
+
+@@ -1921,22 +1928,20 @@ impl Page {
+     }
+
+     /// Computes the content hash of this page and saves it to [`PageHeader::unmodified_hash`].
+-    pub fn save_content_hash(&mut self) {
++    pub fn save_content_hash(&mut self) -> blake3::Hash {
+         let hash = self.content_hash();
+-        self.header.unmodified_hash = Some(hash);
++        self.header.unmodified_hash = PageHash(OnceLock::from(hash));
++        hash
+     }
+
+     /// Return the page's content hash, computing and saving it if it is not already stored.
+-    pub fn save_or_get_content_hash(&mut self) -> blake3::Hash {
+-        self.unmodified_hash().copied().unwrap_or_else(|| {
+-            self.save_content_hash();
+-            self.header.unmodified_hash.unwrap()
+-        })
++    pub fn save_or_get_content_hash(&self) -> blake3::Hash {
++        *self.header.unmodified_hash.0.get_or_init(|| self.content_hash())
+     }
+
+     /// Returns the stored unmodified hash, if any.
+     pub fn unmodified_hash(&self) -> Option<&blake3::Hash> {
+-        self.header.unmodified_hash.as_ref()
++        self.header.unmodified_hash.0.get()
+     }
+ }
+
+@@ -2035,9 +2040,8 @@ pub(crate) mod tests {
+     }
+
+     pub(crate) fn hash_unmodified_save_get(page: &mut Page) -> blake3::Hash {
+-        assert_eq!(page.header.unmodified_hash, None);
+-        page.save_content_hash();
+-        page.header.unmodified_hash.unwrap()
++        assert_eq!(page.unmodified_hash().copied(), None);
++        page.save_content_hash()
+     }
+
+     #[test]
+@@ -2128,7 +2132,7 @@ pub(crate) mod tests {
+         }
+
+         // Hash is unchanged.
+-        assert_eq!(page.header.unmodified_hash, Some(hash_pre_iter));
++        assert_eq!(page.unmodified_hash().copied(), Some(hash_pre_iter));
+     }
+
+     #[test]
+@@ -2240,7 +2244,7 @@ pub(crate) mod tests {
+             assert_eq!(next, None);
+
+             // Iteration and reading did not change the hash.
+-            assert_eq!(hash_pre_iter, page.header.unmodified_hash.unwrap());
++            assert_eq!(hash_pre_iter, page.unmodified_hash().copied().unwrap());
+         }
+
+         #[test]
+@@ -2276,7 +2280,7 @@ pub(crate) mod tests {
+             assert!(chunks_iter.next().is_none());
+
+             // Reading did not alter the hash.
+-            assert_eq!(hash_post_ins, page.header.unmodified_hash.unwrap());
++            assert_eq!(hash_post_ins, page.unmodified_hash().copied().unwrap());
+         }
+     }
+
+@@ -2471,7 +2475,7 @@ pub(crate) mod tests {
+         }
+
+         // Reading does not alter the hash.
+-        assert_eq!(hash_pre_iter, page.header.unmodified_hash.unwrap());
++        assert_eq!(hash_pre_iter, page.unmodified_hash().copied().unwrap());
+     }
+
+     #[test]
+@@ -2521,7 +2525,7 @@ pub(crate) mod tests {
+         }
+
+         // Reading did not alter the hash.
+-        assert_eq!(hash_pre_iter, page.header.unmodified_hash.unwrap());
++        assert_eq!(hash_pre_iter, page.unmodified_hash().copied().unwrap());
+     }
+
+     #[test]
+diff --git a/crates/table/src/pages.rs b/crates/table/src/pages.rs
+index 451d00a..1339cdb 100644
+--- a/crates/table/src/pages.rs
++++ b/crates/table/src/pages.rs
+@@ -11,6 +11,7 @@ use spacetimedb_sats::layout::Size;
+ use spacetimedb_sats::memory_usage::MemoryUsage;
+ use std::collections::BTreeSet;
+ use std::ops::DerefMut;
++use std::sync::Arc;
+ use thiserror::Error;
+
+ #[derive(Error, Debug, PartialEq, Eq)]
+@@ -21,13 +22,45 @@ pub enum Error {
+     Page(#[from] super::page::Error),
+ }
+
++// Keep the pooled allocation intact when a snapshot pins a page.
++#[derive(Clone, Debug, PartialEq, Eq)]
++pub struct SharedPage(Arc<Box<Page>>);
++
++impl SharedPage {
++    pub fn recycle(self, pool: &PagePool) {
++        if let Some(page) = Arc::into_inner(self.0) {
++            pool.put(page);
++        }
++    }
++}
++
++impl Deref for SharedPage {
++    type Target = Page;
++
++    fn deref(&self) -> &Page {
++        &self.0
++    }
++}
++
++impl DerefMut for SharedPage {
++    fn deref_mut(&mut self) -> &mut Page {
++        Arc::make_mut(&mut self.0).as_mut()
++    }
++}
++
++impl MemoryUsage for SharedPage {
++    fn heap_usage(&self) -> usize {
++        self.0.heap_usage()
++    }
++}
++
+ /// A manager of [`Page`]s.
+ #[derive(Default, Debug, PartialEq, Eq)]
+ pub struct Pages {
+     /// The collection of pages under management.
+     ///
+     /// A `None` here is a page that was previously allocated and then became empty during [`Self::delete_row`].
+-    pages: Vec<Option<Box<Page>>>,
++    pages: Vec<Option<SharedPage>>,
+     /// Indexes into [`self.pages`](Self::pages) which hold `None`, where newly-allocated pages can be inserted.
+     ///
+     /// When freeing a page other than the last one, resulting in a `None` in [`self.pages`](Self::pages),
+@@ -194,14 +227,14 @@ impl Pages {
+             // If `self` contains holes from previously-freed pages,
+             // fill the lowest-`PageIndex` such hole.
+             let page = pool.take_with_fixed_row_size(fixed_row_size);
+-            self.pages[idx.idx()] = Some(page);
++            self.pages[idx.idx()] = Some(SharedPage(Arc::new(page)));
+             Ok(idx)
+         } else {
+             // If `self` is currently dense, try to put the new page at the end.
+             let new_idx = self.can_allocate_new_page()?;
+
+             let page = pool.take_with_fixed_row_size(fixed_row_size);
+-            self.pages.push(Some(page));
++            self.pages.push(Some(SharedPage(Arc::new(page))));
+
+             Ok(new_idx)
+         }
+@@ -440,14 +473,14 @@ impl Pages {
+             .enumerate()
+             .filter_map(|(idx, page)| page.is_none().then_some(PageIndex(idx as _)))
+             .collect();
+-        self.pages = pages;
++        self.pages = pages.into_iter().map(|slot| slot.map(|page| SharedPage(Arc::new(page)))).collect();
+     }
+
+     /// Consumes the page manager, returning all the pages it held.
+     ///
+     /// Indexes in the iterator will not necessarily correspond to the pages' `PageIndex`es.
+     pub fn into_page_iter(self) -> impl Iterator<Item = Box<Page>> {
+-        self.pages.into_iter().flatten()
++        self.pages.into_iter().flatten().map(|page| Arc::unwrap_or_clone(page.0))
+     }
+
+     /// Iterate over only those pages in `self` that are present.
+@@ -469,7 +502,7 @@ impl Pages {
+ }
+
+ impl Deref for Pages {
+-    type Target = [Option<Box<Page>>];
++    type Target = [Option<SharedPage>];
+
+     fn deref(&self) -> &Self::Target {
+         &self.pages
+diff --git a/crates/table/src/table.rs b/crates/table/src/table.rs
+index c77c3f7..ebcf015 100644
+--- a/crates/table/src/table.rs
++++ b/crates/table/src/table.rs
+@@ -2508,16 +2508,8 @@ impl Table {
+         &mut self.inner.pages
+     }
+
+-    /// Iterates over each [`Page`] in this table, ensuring that its hash is computed before yielding it.
+-    ///
+-    /// Used when capturing a snapshot.
+-    pub fn iter_pages_with_hashes(&mut self) -> impl Iterator<Item = Option<(blake3::Hash, &Page)>> {
+-        self.inner.pages.iter_mut().map(|page| {
+-            page.as_mut().map(|page| {
+-                let hash = page.save_or_get_content_hash();
+-                (hash, &**page)
+-            })
+-        })
++    pub fn snapshot_pages(&self) -> Vec<Option<super::pages::SharedPage>> {
++        self.pages().to_vec()
+     }
+
+     /// Returns the number of pages storing the physical rows of this table.

@@ -1,4 +1,5 @@
 import os
+import re
 import struct
 import time
 from unittest.mock import patch
@@ -46,6 +47,21 @@ def compressed(path):
         return file.read(4) == b'\x28\xb5\x2f\xfd'
 
 
+def check_snapshot_pauses(host, snapshots):
+    offsets = {int(path.stem) for path in snapshots}
+
+    def completed():
+        entries = re.findall(r'at TX offset (\d+) blocked_us=(\d+) total_us=(\d+) pages=\d+ blobs=\d+', host.log_text())
+        if offsets <= {int(offset) for offset, _, _ in entries}:
+            return [(int(offset), int(blocked), int(total)) for offset, blocked, total in entries]
+
+    timings = host.wait_until(completed, f'missing snapshot timings for {offsets}', timeout=2)
+    for offset, blocked, total in timings:
+        assert blocked <= total
+        assert blocked < 50_000, f'snapshot {offset} blocked reducers for {blocked} us (total {total} us)'
+    print(f'Maximum snapshot pause across {len(timings)} snapshots was {max(t[1] for t in timings)} us')
+
+
 def check_cleanup(host, obsolete=()):
     for _ in range(300):
         snapshots, segments = history(host)
@@ -57,6 +73,7 @@ def check_cleanup(host, obsolete=()):
         time.sleep(0.1)
     else:
         raise AssertionError(f'cleanup did not retain two snapshots and a shortened log: {snapshots}, {segments}')
+    check_snapshot_pauses(host, snapshots)
     assert not any(compressed(path) for path in segments)
     assert not any(compressed(snapshot_file(path)) for path in snapshots)
     queries = [

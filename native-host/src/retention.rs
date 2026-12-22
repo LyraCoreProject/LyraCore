@@ -164,6 +164,60 @@ mod tests {
     }
 
     #[test]
+    fn snapshot_keeps_the_captured_rows_and_blob_counts_while_writes_continue() {
+        use spacetimedb_sats::{product, AlgebraicType, ProductType};
+        use spacetimedb_schema::schema::TableSchema;
+        use spacetimedb_table::{indexes::SquashedOffset, page_pool::PagePool, table::Table};
+
+        let fixture = Fixture::new();
+        let pool = PagePool::new_for_test();
+        let schema = TableSchema::from_product_type(ProductType::from([
+            ("id", AlgebraicType::U64),
+            ("data", AlgebraicType::String),
+        ]));
+        let mut table = Table::new(schema.into(), SquashedOffset::COMMITTED_STATE);
+        let mut blobs = HashMapBlobStore::default();
+        let row = |id: u64| product![id, "x".repeat(2048).into_boxed_str()];
+        table.insert(&pool, &mut blobs, &row(1)).unwrap();
+        let id = table.schema.table_id;
+        let pages = table.snapshot_pages();
+        let hash = pages[0].as_ref().unwrap().save_or_get_content_hash();
+        assert_eq!(
+            table.snapshot_pages()[0]
+                .as_ref()
+                .unwrap()
+                .unmodified_hash(),
+            Some(&hash)
+        );
+        let captured = blobs.clone();
+
+        table.insert(&pool, &mut blobs, &row(2)).unwrap();
+        assert_eq!(blobs.num_blobs(), 2);
+        assert_eq!(blobs.distinct_blobs(), 1);
+        assert_eq!(
+            table.snapshot_pages()[0]
+                .as_ref()
+                .unwrap()
+                .unmodified_hash(),
+            None
+        );
+        let returned = pool.returned_count();
+        fixture
+            .repo
+            .create_snapshot(std::iter::once((id, pages, pool.clone())), &captured, 39)
+            .unwrap()
+            .sync_all()
+            .unwrap();
+        assert_eq!(pool.returned_count(), returned + 1);
+        let restored = fixture.repo.read_snapshot(39, &pool).unwrap();
+        let page = restored.tables[&id][0].as_ref().unwrap();
+        assert_eq!(page.num_rows(), 1);
+        assert_eq!(page.content_hash(), hash);
+        assert_eq!(page.unmodified_hash(), Some(&hash));
+        assert_eq!(restored.blob_store.num_blobs(), 1);
+    }
+
+    #[test]
     fn retained_snapshots_and_log_reopen_with_the_fallback_replay_range() {
         let fixture = Fixture::new();
         let first_required = retain_snapshots(&fixture.repo, 1, 47).unwrap().unwrap();
