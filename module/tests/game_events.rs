@@ -972,6 +972,28 @@ fn event_announcements_default_off_and_send_once_per_start() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_event_that_begins_after_a_restart_is_announced() {
+    let (shard, _) = realm("game-event-after-restart");
+    festival(&shard, VIRTUAL_START_SECS + 30, 60, Kind::Calendar);
+    shard.assert_call("set_game_event_announcements", &["true"]);
+    shard.start_shard_again();
+    let (guid, _wire) = support::enter_viewer(&shard, "Herald");
+    let messages = || {
+        shard.query_rows(&format!(
+            "SELECT message FROM game_system_message_event WHERE recipient_guid = {guid} AND message = 'Fixture festival'"
+        )).len()
+    };
+    let pass = || shard.assert_call("debug_run_game_event_pass", &["100"]);
+    pass();
+    assert_eq!(messages(), 0);
+    shard.assert_call("debug_advance_roll_batch", &["1200"]);
+    pass();
+    assert_eq!(active_events(&shard), [FESTIVAL]);
+    assert_eq!(messages(), 1);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn enabled_campaigns_start_and_advance_without_operator_holds() {
     let (shard, _) = realm("game-event-campaigns");
     for entry in [13, 17, 22, 52, 53, 54, 68, 69, 73, 83, 84, 96] {

@@ -1980,7 +1980,8 @@ pub fn debug_set_money_and_creature_tick(
 #[reducer]
 pub fn debug_start_shard(ctx: &ReducerContext) -> Result<(), String> {
     crate::helpers::require_operator(ctx)?;
-    crate::shard_start::start(ctx)
+    crate::shard_start::start(ctx);
+    Ok(())
 }
 
 /// Makes the Shard Start that the Host calls fail, or last for a number of rounds after its last write,

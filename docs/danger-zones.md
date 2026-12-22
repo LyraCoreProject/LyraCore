@@ -192,10 +192,9 @@ Publishing it over an older one stops with "Cannot remove table `game_creature_t
 contains data" and leaves the old Module running. There is no migration.
 
 Run the Module on the Native Host of the same release. A Host without
-`native-host/volatile-tables.patch` keeps these tables on disk, and the patched Host then refuses to
-open that database. The other Host never starts the Shard either: its log repeats "this Shard has not
-started" once a minute, no creature moves, and `debug_repair_after_publish` fails with the same error.
-Rebuild the Realm on the right Host.
+`native-host/volatile-tables.patch` keeps these tables on disk and never starts the Shard: its log
+repeats "this Shard has not started" once a minute, no creature moves, and `debug_repair_after_publish`
+fails with the same error. Open the Realm with the right Host, whose Shard Start empties the tables.
 
 A publish does not run the Shard Start. After one that adds a Volatile Table, restart the Host before
 you call `debug_repair_after_publish`.
