@@ -153,7 +153,6 @@ ROOMS = (
     ('dolanaar_inn', 1, (9805, 970, 1308.8), 11),
     ('darnassus_bank', 1, (9940, 2496, 1317.7), 11),
     ('razor_hill_inn', 1, (323.7, -4704.7, 15.3), 10),
-    ('razor_hill_supplies', 1, (321, -4766, 11.6), 10),
     ('orgrimmar_bank', 1, (1613, -4394, 10.15), 9),
     ('thunder_bluff_bank', 1, (-1262, 48, 127.5), 10),
     ('undercity_bank', 0, (1634, 221, -43.1), 11),
@@ -460,13 +459,14 @@ def run(walk):
                   needs=['enter'], assisted=True)
         for name, map_id, point in SPOTS:
             visit(name, map_id, point, 24 if name == 'sentinel_hill' else 18, ['level'])
-        walk.step('farm_protection', 'prevent unrelated NPC damage during Opening casts',
+        walk.step('container_protection', 'prevent unrelated NPC damage during Opening casts',
                   lambda: damage_protection(True), needs=['level'], assisted=True)
         try:
-            visit('westfall_farm', 0, (-11329, 1568, 26.4), 10, ['farm_protection'], exact=True)
+            visit('westfall_farm', 0, (-11329, 1568, 26.4), 10, ['container_protection'], exact=True)
+            visit('razor_hill_supplies', 1, (321, -4766, 11.6), 10, ['container_protection'], exact=True)
         finally:
-            walk.step('farm_protection_off', 'restore ordinary damage',
-                      lambda: damage_protection(False), needs=['farm_protection'], assisted=True)
+            walk.step('container_protection_off', 'restore ordinary damage',
+                      lambda: damage_protection(False), needs=['container_protection'], assisted=True)
     finally:
         walk.step('gm_revoke', 'revoke granted GM permission', revoke,
                   needs=['gm_grant'], assisted=True)
