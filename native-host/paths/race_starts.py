@@ -77,8 +77,8 @@ def objectives(p, quest):
     return targets
 
 
-def target(p, targets):
-    deadline = time.monotonic() + 30
+def target(p, targets, meeting):
+    deadline = time.monotonic() + 60
     kinds = {}
     scouted = False
     while True:
@@ -100,6 +100,10 @@ def target(p, targets):
                 kinds[entry] = u32(body, after_strings(body, 4, 5) + 4)
             if kinds[entry] != 8 and g in p.points:  # Exclude critters.
                 return g
+        if not scouted and math.dist(p.point, meeting) > 100:
+            p.move(meeting)
+            scouted = True
+            continue
         if not scouted:
             nearby = next((g for g in visible(p) if p.fields[g][34] == p.me[34] + 1
                            and not p.fields[g].get(147) and not p.fields[g].get(46)), None)
@@ -194,7 +198,7 @@ def play(walk, name, race, world, zone, meeting, created):
     def fight():
         nonlocal credit
         for attempt in range(1, 7):
-            guid = target(p, targets)
+            guid = target(p, targets, meeting)
             entry = p.fields[guid][3]
             p.approach(guid)
             before = p.me.get(716, 0)
