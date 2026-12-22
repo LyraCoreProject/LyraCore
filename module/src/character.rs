@@ -1465,6 +1465,7 @@ pub(crate) fn depart_at_restart(ctx: &ReducerContext) {
         .collect();
     for (guid, online) in present {
         if online {
+            crate::online::world_session_ended(ctx, guid);
             crate::battleground::queue::session_ended(ctx, guid);
         }
         remove_loading_character(ctx, guid, CharacterDeparture::Restart);

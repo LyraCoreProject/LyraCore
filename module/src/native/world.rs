@@ -910,7 +910,6 @@ pub(super) fn forget_redirected(ctx: &ReducerContext) {
     let redirects = ctx.db.game_character_login_redirect();
     for redirect in redirects.iter().collect::<Vec<_>>() {
         redirects.character_guid().delete(redirect.character_guid);
-        crate::items::clear_buyback(ctx, redirect.character_guid);
     }
 }
 
@@ -935,7 +934,10 @@ pub(super) fn detach(ctx: &ReducerContext, player: &NativePlayer, departure: Cha
         super::play_time::leave(ctx, player.account_id);
     }
     super::logout::stop(ctx, connection_id);
-    super::teleport::restore_origin(ctx, guid, player.teleport_origin);
+    // After a restart the next login finishes the World Port from the saved destination.
+    if departure != CharacterDeparture::Restart {
+        super::teleport::restore_origin(ctx, guid, player.teleport_origin);
+    }
     ctx.db
         .game_native_player()
         .connection_id()
