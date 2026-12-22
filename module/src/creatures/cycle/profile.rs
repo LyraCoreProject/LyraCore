@@ -1,6 +1,4 @@
-//! The Host stopwatch only logs on drop. Count every call in a sampled idle pass,
-//! but time one in 64 to bound log traffic. Dotted names keep nested samples
-//! out of the sum of top-level pass durations.
+//! Dotted spans sample one call in 64 and stay out of the top-level duration sum.
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 
