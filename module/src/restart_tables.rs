@@ -134,7 +134,6 @@ pub(crate) const EMPTIED: &[Group] = &[
             "game_creature_ai_summon_expiry",
             "game_creature_ai_summon_origin",
             "game_creature_assistance_call",
-            "game_creature_cast",
             "game_creature_control_motion",
             "game_creature_distraction",
             "game_creature_event_mount",
@@ -343,7 +342,6 @@ pub(crate) const EMPTIED: &[Group] = &[
             "game_native_channel_reset",
             "game_native_cipher",
             "game_native_handed_off",
-            "game_native_handoff",
             "game_native_logon_address",
             "game_native_logon_connection",
             "game_native_logon_reaper",
@@ -381,7 +379,9 @@ pub(crate) const EMPTIED: &[Group] = &[
             "game_drunk_sobering",
             "game_fatigue_state",
             "game_gm_mode",
+            "game_group_invite",
             "game_group_leader_absence",
+            "game_guild_invite",
             "game_magma_state",
             "game_pvp_countdown_pause",
             "game_pvp_flag_timer",
@@ -416,6 +416,10 @@ pub(crate) const EMPTIED: &[Group] = &[
         "Vendor stock, which is full again after a restart.",
         &["game_vendor_grid_watch", "game_vendor_stock"],
     ),
+    (
+        "The countdown to the end of the run that has just ended.",
+        &["game_server_countdown"],
+    ),
 ];
 
 /// The tables stay durable, and the start may delete, change or insert rows in them.
@@ -438,10 +442,11 @@ pub(crate) const SETTLED: &[Group] = &[
     ),
     (
         "The restart departure takes the Character out of the world and ends what a crash cut \
-         short.",
+         short. It moves the deadline of a timed quest, so that downtime does not count.",
         &[
             "game_account_play_time",
             "game_character",
+            "game_character_quest",
             "game_corpse",
             "game_dire_maul_visit",
             "game_player_reputation",
@@ -482,7 +487,6 @@ pub(crate) const SETTLED: &[Group] = &[
             "game_item_instance",
             "game_item_lifetime",
             "game_item_spell_charges",
-            "game_spell_enchant_charges",
             "game_temporary_enchantment",
         ],
     ),
@@ -574,13 +578,20 @@ pub(crate) const SETTLED: &[Group] = &[
     ),
     (
         "The start ends every Battleground, and sends its players to the place they entered \
-         from.",
+         from. It revives those who are dead there, disbands the raids and deletes the \
+         waypoints of the Creatures. Any other death and Group stays as it was.",
         &[
             "game_battleground",
             "game_battleground_entry_point",
             "game_battleground_player",
             "game_battleground_queue_group",
             "game_battleground_queue_player",
+            "game_character_death",
+            "game_creature_waypoint",
+            "game_group",
+            "game_group_target_icon",
+            "game_self_resurrect_option",
+            "game_spirit_release_timer",
         ],
     ),
     (
@@ -623,6 +634,11 @@ pub(crate) const SETTLED: &[Group] = &[
         "The start publishes these again.",
         &["game_gm_ticket_system", "game_realm_list_snapshot"],
     ),
+    (
+        "A Transfer release is matched against the Handoff of its Transfer, so that one stays \
+         until then. The start deletes the others.",
+        &["game_native_handoff"],
+    ),
 ];
 
 /// The tables stay durable, and the start writes none of them.
@@ -661,6 +677,7 @@ pub(crate) const KEPT: &[Group] = &[
             "game_creature_ai_script_policy",
             "game_creature_ai_spell_metadata",
             "game_creature_ai_summon",
+            "game_creature_cast",
             "game_creature_charm_spell",
             "game_creature_defense",
             "game_creature_display",
@@ -681,7 +698,6 @@ pub(crate) const KEPT: &[Group] = &[
             "game_creature_spell_list",
             "game_creature_spell_list_slot",
             "game_creature_template",
-            "game_creature_waypoint",
             "game_crit_per_agility",
             "game_disenchant_loot",
             "game_display_combat_reach",
@@ -802,7 +818,6 @@ pub(crate) const KEPT: &[Group] = &[
             "game_skill_ability",
             "game_skill_availability",
             "game_skill_line",
-            "game_skill_slots",
             "game_skinning_loot",
             "game_spell",
             "game_spell_area",
@@ -811,6 +826,7 @@ pub(crate) const KEPT: &[Group] = &[
             "game_spell_chain",
             "game_spell_cone",
             "game_spell_effect",
+            "game_spell_enchant_charges",
             "game_spell_follow_up",
             "game_spell_form",
             "game_spell_group",
@@ -897,7 +913,6 @@ pub(crate) const KEPT: &[Group] = &[
             "game_character_names_ready",
             "game_character_profile",
             "game_character_profiles",
-            "game_character_quest",
             "game_character_quest_delivery",
             "game_character_quest_event_credit",
             "game_character_quest_log",
@@ -920,6 +935,7 @@ pub(crate) const KEPT: &[Group] = &[
             "game_player_spell",
             "game_preference_migration",
             "game_quest_reward_spell",
+            "game_skill_slots",
             "game_unconfirmed_deletion",
         ],
     ),
@@ -927,7 +943,6 @@ pub(crate) const KEPT: &[Group] = &[
         "A Character is on a taxi or a Transport, and gets back on at its next login.",
         &[
             "game_active_taxi_flight",
-            "game_character_relocation",
             "game_saved_passenger",
             "game_taxi_flight_leg",
         ],
@@ -945,28 +960,15 @@ pub(crate) const KEPT: &[Group] = &[
         ],
     ),
     (
-        "Death stays as it was. The release timer and an offered self-resurrection hold for \
-         the next login.",
+        "Groups and Guilds.",
         &[
-            "game_character_death",
-            "game_self_resurrect_option",
-            "game_spirit_release_timer",
-        ],
-    ),
-    (
-        "Groups and Guilds. An invitation names Characters, and ends by itself.",
-        &[
-            "game_group",
-            "game_group_invite",
             "game_group_join_reset",
             "game_group_member",
             "game_group_member_partition",
             "game_group_roster_revision",
-            "game_group_target_icon",
             "game_group_transfer_roster",
             "game_guild",
             "game_guild_fee_hold",
-            "game_guild_invite",
             "game_guild_invite_history",
             "game_guild_membership_projection",
             "game_guild_petition",
@@ -1036,7 +1038,6 @@ pub(crate) const KEPT: &[Group] = &[
             "game_gm_ticket_cursor",
             "game_gm_ticket_listener",
             "game_gm_ticket_review",
-            "game_server_countdown",
             "game_sessionless_action_consent",
             "game_staff_accept_whispers",
             "game_ticket_queue_ages",
@@ -1072,6 +1073,7 @@ pub(crate) const KEPT: &[Group] = &[
          answered.",
         &[
             "game_account_update",
+            "game_character_relocation",
             "game_instance_entry_answer",
             "game_package_arrival",
             "game_package_character_request",
