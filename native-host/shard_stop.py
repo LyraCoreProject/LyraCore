@@ -30,6 +30,8 @@ TAME_BEAST = 50300
 CROWD = 500
 # `FunctionBudget::DEFAULT_BUDGET` in SpacetimeDB.
 FUEL = 120_000_000_000
+# The rounds of `debug::break_shard_start` for which a slow start lasts. They take some seconds.
+SLOW_START = 2_000_000_000
 
 
 def check(host):
@@ -161,18 +163,16 @@ def reopen(host, before_start=None):
 def check_stop_while_a_shard_opens(host, shard, hung):
     """The hung Shard holds the Host for longer than the other one needs to open."""
     identity = identity_of(host)
-    until = time.time() + 20
     insert(host, None, 'game_package_config', {'id': 0, 'package_name': 'debug', 'key': 'ShardStart.Break',
-        'value': str(int(until * 1_000_000))})
+        'value': str(SLOW_START)})
     host.wait_until(lambda: not host.rows('SELECT guid FROM game_native_player'), 'a Character is still logging out')
     log = reopen(host)
     host.wait_until(lambda: host.answers(hung), 'the hung Shard did not open')
     host.call('debug_break_shard_stop', [True], database=hung)
     logged = len(shard.reducers())
+    assert '`native_shard_start` took' in log(), log()
+    assert identity not in ''.join(re.findall('`native_shard_start` took.*', log())), 'the start was not slow'
     # The start ends in the middle of the stop.
-    signalled = until - LIMIT_SECONDS / 2
-    assert time.time() < signalled, 'the Host took too long to start'
-    time.sleep(signalled - time.time())
     stop(host, signal.SIGTERM)
     assert f'failed to init replica {shard.directory.name} for {identity}: this host is stopping' in log(), log()
     assert set(shard.reducers()[logged:]) <= {'native_shard_start'}, 'the Shard ran during the stop'
