@@ -1,4 +1,4 @@
-//! What a restart does with every table of the Module. `docs/adr/0013-volatile-tables.md` §7 gives
+//! What a restart does with every table of Core. `docs/adr/0013-volatile-tables.md` §7 gives
 //! the rule. To add a table, ask: would a player lose something they own or have earned, or an
 //! Operator a setting or a record, if a row vanished?
 //!

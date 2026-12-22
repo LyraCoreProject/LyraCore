@@ -4320,6 +4320,7 @@ mod restart_table_architecture_test {
             .collect()
     }
 
+    /// Every table of Core. A Package settles its own tables at a restart, so no list names one.
     fn declared() -> BTreeMap<String, String> {
         scanned_files()
             .iter()
@@ -4330,6 +4331,7 @@ mod restart_table_architecture_test {
                         .unwrap_or_else(|e| panic!("cannot read {}: {e}", file.display())),
                 )
             })
+            .filter(|(table, _)| !table.starts_with("pkg_"))
             .collect()
     }
 
