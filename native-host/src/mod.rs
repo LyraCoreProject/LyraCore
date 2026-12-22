@@ -17,6 +17,8 @@ use wow_srp::vanilla_header::ProofSeed;
 mod feed;
 #[path = "native_motion.rs"]
 mod motion;
+#[path = "native_stop.rs"]
+mod stop;
 #[path = "native_wire.rs"]
 mod wire;
 
@@ -27,6 +29,7 @@ enum Listener {
 }
 
 pub async fn start(ctx: Arc<StandaloneEnv>) -> Result<()> {
+    let stopping = stop::on_signal(ctx.clone()).await?;
     let mut listeners = Vec::new();
     for (kind, variable) in [
         (Listener::World, "LYRACORE_NATIVE_WORLD_ADDR"),
@@ -39,24 +42,38 @@ pub async fn start(ctx: Arc<StandaloneEnv>) -> Result<()> {
         }
     }
     for (kind, listener, database) in listeners {
-        accept(ctx.clone(), listener, database, kind);
+        accept(ctx.clone(), listener, database, kind, stopping.clone());
     }
     Ok(())
 }
 
-fn accept(ctx: Arc<StandaloneEnv>, listener: TcpListener, database: String, kind: Listener) {
+fn accept(
+    ctx: Arc<StandaloneEnv>,
+    listener: TcpListener,
+    database: String,
+    kind: Listener,
+    mut stopping: stop::Stopping,
+) {
     let slots = Arc::new(tokio::sync::Semaphore::new(4096));
     tokio::spawn(async move {
         let mut retry = Duration::from_millis(100);
         loop {
-            let (socket, _) = match listener.accept().await {
+            let accepted = tokio::select! {
+                biased;
+                _ = stop::begun(&mut stopping) => return,
+                accepted = listener.accept() => accepted,
+            };
+            let (socket, _) = match accepted {
                 Ok(pair) => {
                     retry = Duration::from_millis(100);
                     pair
                 }
                 Err(error) => {
                     log::warn!("native {kind:?} accept: {error}; retrying in {retry:?}");
-                    tokio::time::sleep(retry).await;
+                    tokio::select! {
+                        _ = stop::begun(&mut stopping) => return,
+                        _ = tokio::time::sleep(retry) => {}
+                    }
                     retry = (retry * 2).min(Duration::from_secs(2));
                     continue;
                 }
@@ -64,9 +81,9 @@ fn accept(ctx: Arc<StandaloneEnv>, listener: TcpListener, database: String, kind
             let Ok(slot) = slots.clone().try_acquire_owned() else {
                 continue;
             };
-            let (ctx, database) = (ctx.clone(), database.clone());
+            let (ctx, database, stopping) = (ctx.clone(), database.clone(), stopping.clone());
             tokio::spawn(async move {
-                if let Err(error) = connect(ctx, socket, &database, kind, slot).await {
+                if let Err(error) = connect(ctx, socket, &database, kind, slot, stopping).await {
                     log::debug!("native {kind:?} connection: {error:#}");
                 }
             });
@@ -195,6 +212,7 @@ async fn connect(
     database: &str,
     kind: Listener,
     slot: tokio::sync::OwnedSemaphorePermit,
+    stopping: stop::Stopping,
 ) -> Result<()> {
     socket.set_nodelay(true)?;
     let database = ctx
@@ -213,8 +231,8 @@ async fn connect(
         .context("native Shard attach stopped")?;
     let shard = shard?;
     let served = match kind {
-        Listener::World => serve(&ctx, shard, connection_id, socket).await,
-        Listener::Logon => serve_logon(shard, socket).await,
+        Listener::World => serve(&ctx, shard, connection_id, socket, stopping).await,
+        Listener::Logon => serve_logon(shard, socket, stopping).await,
     };
     if let Err(error) = served {
         log::debug!("native {kind:?} transport: {error:#}");
@@ -277,6 +295,7 @@ async fn serve(
     mut shard: Shard,
     connection_id: ConnectionId,
     mut socket: TcpStream,
+    mut stopping: stop::Stopping,
 ) -> Result<()> {
     let peer = socket.peer_addr()?.ip().to_string();
     let seed = ProofSeed::new();
@@ -286,7 +305,8 @@ async fn serve(
         request(client, "native_world_peer", &(peer.as_str(),)).await?;
         let challenge = deliveries.recv().await.context("native feed closed")?;
         wire::write_plain(&mut socket, challenge).await?;
-        let (opcode, body) = wire::read_client(&mut socket, None).await?;
+        let proof = wire::read_client(&mut socket, None);
+        let (opcode, body) = stop::unless_begun(&mut stopping, proof).await?;
         request(client, "native_world_receive", &(opcode, body)).await?;
         let reply = deliveries.recv().await.context("native feed closed")?;
         let Some(cipher) = reply.cipher else {
@@ -320,10 +340,13 @@ async fn serve(
     // A request that was in flight to the Shard before a Handoff may fail once that Shard lets go.
     let (current, current_rx) = watch::channel((0u64, shard.client.clone(), shard.feed.clone()));
     let input_activity = activity.clone();
+    let mut idle_stopping = stopping.clone();
     let input = async move {
         let mut mover = motion::Mover::default();
         loop {
-            let (opcode, body) = wire::read_client(&mut reader, Some(&mut decrypt)).await?;
+            // During a stop the connection stays, because losing it would log the Character out.
+            let packet = wire::read_client(&mut reader, Some(&mut decrypt));
+            let (opcode, body) = stop::unless_begun(&mut stopping, packet).await?;
             let now = std::time::Instant::now();
             input_activity.send_replace(tokio::time::Instant::now());
             let (generation, client, feed) = current_rx.borrow().clone();
@@ -392,7 +415,8 @@ async fn serve(
     let idle = async move {
         loop {
             let deadline = *activity_rx.borrow_and_update() + Duration::from_secs(90);
-            tokio::time::timeout_at(deadline, activity_rx.changed()).await??;
+            let active = tokio::time::timeout_at(deadline, activity_rx.changed());
+            stop::unless_begun(&mut idle_stopping, active).await??;
         }
         #[allow(unreachable_code)]
         Ok::<(), anyhow::Error>(())
@@ -400,7 +424,11 @@ async fn serve(
     tokio::select! { result = input => result, result = output => result, result = idle => result }
 }
 
-async fn serve_logon(shard: Shard, mut socket: TcpStream) -> Result<()> {
+async fn serve_logon(
+    shard: Shard,
+    mut socket: TcpStream,
+    mut stopping: stop::Stopping,
+) -> Result<()> {
     let Shard {
         client,
         mut deliveries,
@@ -421,7 +449,8 @@ async fn serve_logon(shard: Shard, mut socket: TcpStream) -> Result<()> {
             deadline = tokio::time::Instant::now() + Duration::from_secs(90);
         }
         let exchange = async {
-            let frame = wire::read_logon(&mut socket).await?;
+            let frame = wire::read_logon(&mut socket);
+            let frame = stop::unless_begun(&mut stopping, frame).await?;
             request(&client, "native_logon_receive", &(frame, entropy::<32>())).await?;
             let delivery = deliveries.recv().await.context("native feed closed")?;
             wire::write_logon(&mut socket, delivery).await

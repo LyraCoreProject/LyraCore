@@ -1983,6 +1983,29 @@ pub fn debug_start_shard(ctx: &ReducerContext) -> Result<(), String> {
     crate::shard_start::start(ctx)
 }
 
+thread_local! {
+    static BROKEN_SHARD_STOP: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+}
+
+/// Makes the Shard Stop of this process hang, or fail.
+#[reducer]
+pub fn debug_break_shard_stop(ctx: &ReducerContext, hang: bool) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
+    BROKEN_SHARD_STOP.set(Some(hang));
+    Ok(())
+}
+
+pub(crate) fn fail_broken_shard_stop() -> Result<(), String> {
+    match BROKEN_SHARD_STOP.get() {
+        None => Ok(()),
+        Some(false) => Err("broken by debug_break_shard_stop".into()),
+        // Fuel for many times the Host's 10 seconds.
+        Some(true) => loop {
+            std::hint::black_box(());
+        },
+    }
+}
+
 /// Removes a spell's Auras from a unit the way any removal path does, refreshing what they derive.
 #[reducer]
 pub fn debug_shed_spell_auras(

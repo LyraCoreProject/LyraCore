@@ -1,4 +1,4 @@
-//! What the Host runs before anything else when it opens a Shard.
+//! What the Host runs before anything else when it opens a Shard, and last before it stops one.
 //! `docs/adr/0013-volatile-tables.md` gives the rules.
 
 use std::cell::Cell;
@@ -7,6 +7,7 @@ use std::collections::BTreeSet;
 use spacetimedb::{reducer, ReducerContext, Table};
 
 use crate::creatures::tick::{game_creature_tick_cursor, CreatureTickCursor};
+use crate::game_world_entity;
 
 type RowCount = fn(&ReducerContext) -> u64;
 
@@ -42,6 +43,24 @@ pub fn native_shard_publish(
 ) -> Result<(), String> {
     require_host(ctx)?;
     require_listed(&volatile_tables)
+}
+
+/// The Host calls this as the database itself when it stops on purpose, and lets nothing else run
+/// on the Shard afterwards. A crash skips it, so no other code may depend on it.
+#[reducer]
+pub fn native_shard_stop(ctx: &ReducerContext) -> Result<(), String> {
+    require_host(ctx)?;
+    #[cfg(feature = "debug_reducers")]
+    crate::debug::fail_broken_shard_stop()?;
+    // Every player body, that of a lost connection and one without a World Session included.
+    let bodies = ctx.db.game_world_entity().by_entry().filter(0u32);
+    for body in bodies.filter(|body| body.is_player()) {
+        if crate::transfer::is_in_transit(ctx, body.guid) {
+            continue;
+        }
+        crate::character::checkpoint_entity(ctx, &body);
+    }
+    Ok(())
 }
 
 pub(crate) fn start(ctx: &ReducerContext) -> Result<(), String> {

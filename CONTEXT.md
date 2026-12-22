@@ -241,8 +241,7 @@ _Avoid_: bootstrap, recovery phase, boot
 
 **Shard Stop**:
 The last transaction the Native Host runs on each open Shard before a planned stop. It saves every
-Character in the world; the next Shard Start ends their stay. A crash has none. Not built yet:
-[ADR 0013](docs/adr/0013-volatile-tables.md) stage 2.
+Character in the world and logs nobody out. A crash has none.
 _Avoid_: shutdown, drain
 
 **Standalone Supervisor**:
