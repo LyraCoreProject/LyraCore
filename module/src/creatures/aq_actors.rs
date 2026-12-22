@@ -47,7 +47,11 @@ pub enum AqPhase {
     Portal,
 }
 
-#[table(accessor=game_aq_actor,index(accessor=by_due,btree(columns=[due_ms])))]
+#[table(
+    accessor = game_aq_actor,
+    name = "volatile_game_aq_actor",
+    index(accessor = by_due, btree(columns = [due_ms])),
+)]
 pub struct AqActor {
     #[primary_key]
     pub creature_guid: u64,

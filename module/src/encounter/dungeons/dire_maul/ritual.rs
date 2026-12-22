@@ -52,7 +52,7 @@ pub enum RitualStage {
     Finished,
 }
 
-#[table(accessor = game_dreadsteed_ritual)]
+#[table(accessor = game_dreadsteed_ritual, name = "volatile_game_dreadsteed_ritual")]
 pub struct DreadsteedRitual {
     #[primary_key]
     pub instance_id: u64,

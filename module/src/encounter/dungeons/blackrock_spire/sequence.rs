@@ -8,7 +8,7 @@ pub enum SpireStep {
     CheckBanner(u32),
 }
 
-#[table(accessor = game_spire_timer, scheduled(advance_spire))]
+#[table(accessor = game_spire_timer, name = "volatile_game_spire_timer", scheduled(advance_spire))]
 pub struct SpireTimer {
     #[primary_key]
     #[auto_inc]

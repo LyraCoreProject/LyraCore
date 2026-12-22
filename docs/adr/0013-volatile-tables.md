@@ -1,7 +1,6 @@
 # 0013. Keep simulation state in Volatile Tables
 
-Accepted, 2026-12-22. Stage 1 (§8) ships with this record. [Rulings](#rulings) says who decided
-what.
+Accepted, 2026-12-22. Stages 1 to 4 (§8) are built. [Rulings](#rulings) says who decided what.
 
 SpacetimeDB writes every row change to the commit log, the creature simulation included. A
 full-world Realm with almost nobody in it logged 0.88 MB/s on 2026-12-22, and 79% of that was
@@ -53,11 +52,12 @@ stored name**, so making a subscribed table volatile also changes the names that
 
 **The compiled schema decides which tables are volatile, and the Module must agree.** Rust source
 has more ways to give a table that name than a scan can follow: a `cfg_attr`, a raw string, or no
-`name` at all, because SpacetimeDB then stores the table under its accessor. So nothing scans the
-source. The Host takes the stored names from the schema of the Module it is about to run and gives
-the volatile ones to that Module, which compares them with `VOLATILE_TABLES` in
-`module/src/shard_start.rs`. Unless the two are equal, the Module refuses and names each table that
-only one of them has. This happens three times:
+`name` at all, because SpacetimeDB then stores the table under its accessor. So no scan of the
+source decides. The Host takes the stored names from the schema of the Module it is about to run and
+gives the volatile ones to that Module, which compares them with `VOLATILE` in
+`module/src/restart_tables.rs`. A unit test compares the plain declarations with that list, so an
+ordinary mistake fails before a publish. Unless the two are equal, the Module refuses and names each
+table that only one of them has. This happens three times:
 
 | When | What a refusal leaves |
 | --- | --- |
@@ -127,8 +127,6 @@ On a split Realm each Shard starts by itself. The reducer refuses every other ca
   `client_disconnected` for each connection of the last run. If that fails, SpacetimeDB rolls it back,
   drops the connection and goes on, and the Host does not hear of it. So a disconnect after a start
   must find nothing to do and write nothing.
-- `VOLATILE_TABLES` in `module/src/shard_start.rs` lists every Volatile Table and says how its rows
-  come back.
 - **A Shard that has not started says so.** That happens on a Host without
   `volatile-tables.patch`, and after a republish over a Module that had no Volatile Tables.
   `shard_start::require_started` is the one test for it: the row of the first tick, which only the
@@ -136,12 +134,12 @@ On a split Realm each Shard starts by itself. The reducer refuses every other ca
   creature pass fails with it once a minute and skips the firings between, because the Host logs
   each failure.
 
-From stage 3 it does the following, in this order:
+It does the following, in this order:
 
-1. Take every unit away and end every World Session. No later step may see a unit, because in stage
-   4 there is none.
-2. Empty the tables that stage 4 makes volatile, `EMPTIED` in `module/src/restart_tables.rs`. In
-   stage 4 they join `VOLATILE_TABLES`. No later step reads one of them.
+1. Empty every Volatile Table, so no later step can read what a restart of the Host would have lost,
+   and insert the first tick.
+2. End the play time of every Account and every Handoff. The World Sessions are gone with their rows,
+   so a Realm Shard marks every Character in its Groups and Guilds offline.
 3. Settle the loot, the Auras of creatures and the duels (§7).
 4. End every battleground, and then the stay of every Character that was in the world and is not held
    by a Transfer (§6). Transfers and Peer Calls keep their own durable retries
@@ -314,8 +312,7 @@ reputation, mail, guilds, `game_hunter_pet` and player corpses.
 
 `CharacterDeparture` has a third kind beside `Logout` and `Transfer`: `Restart`. It runs
 `character::remove_loading_character`, which works without a unit row, for every Character that was
-online. Until stage 4 the start deletes the units of Characters first, so that nothing can come from
-them. It differs from a logout in three ways.
+online. It differs from a logout in three ways.
 
 - **Its time is `saved_at_micros`, not the time of the start,** or the downtime would count against
   the player: an Item that ages only in play and has ten minutes left would be gone after an hour of
@@ -433,15 +430,7 @@ Operator a setting or a record, if this row vanished?**
 | GameObjects | Durable with their timers in the open world, as on vMaNGOS. The start deletes those that a unit, a spell or a script put there |
 | Schedules that name a unit, cast, fight or World Session | Volatile |
 | Schedules for auctions, mail, Item expiry, honor, raid resets, Game Events, Transfers and Peer Calls | Durable |
-| World Sessions, AOI Grants, Motion Permits, delivery | Volatile. The start ends each World Session as a lost connection does, and on a split Realm that tells the Realm Shard. When stage 4 empties these tables, the Realm Shard has to learn it in another way |
-
-`module/src/restart_tables.rs` names every table of Core and what the start does with it. A test fails
-for a table that it does not name.
-
-It names no Package table. The start neither empties nor writes one, because Core cannot know what it
-holds. A Package that keeps state about a unit, a cast or a World Session settles it in its own
-`on_shard_start` (§3), and its own tests have to find a reference that it forgot. A Package table
-becomes volatile as a Core table does, by its stored name (§1).
+| World Sessions, AOI Grants, Motion Permits, delivery | Volatile. One Host runs every Shard, so a Realm Shard ends its record of all World Sessions at its own start (§3). If only a World Shard starts again, after a Module panic, the Realm Shard keeps the World Sessions that this Shard held until each Account logs in again |
 
 `module/src/restart_tables.rs` names every table of Core and what the start does with it. A test fails
 for a table that it does not name.
@@ -483,9 +472,9 @@ Each stage leaves a Realm that is safe to run. Each is one PR, except stage 2, w
 4. **The tables become volatile, all in one PR:** `game_world_entity`, the `CLEARED` list of the
    creature teardown test in `module/src/tripwires.rs` except the mixed tables, and every other
    volatile table of §7. Together, because a creature returns under its old guid, and a durable row
-   left from its last life would attach to it. The PR changes names and moves each table from the
-   list that Shard Start empties to `VOLATILE_TABLES`. The log rate is measured on the full world;
-   the target is a cut of 85% or more.
+   left from its last life would attach to it. The PR changes names only: stage 3 already emptied the
+   same tables at each start. The log rate is measured on the full world; the target is a cut of 85%
+   or more.
 5. **Auras of creatures, only if stage 4 misses the target.** They are about half of what is left
    in the log. A Volatile Table for creatures beside the durable one for Characters would double
    every reader, so it needs the measurement first.

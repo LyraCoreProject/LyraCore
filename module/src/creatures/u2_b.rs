@@ -3,8 +3,12 @@ use super::patrol::{game_creature_formation, CreatureFormation, FORMATION_MOVE};
 use crate::{game_creature_spawn, game_world_entity, WorldEntity};
 use spacetimedb::{table, ReducerContext, Table};
 
-#[table(accessor = game_patrol_member, index(accessor = by_leader, btree(columns = [leader_guid])),
-    index(accessor = by_instance, btree(columns = [instance_id])))]
+#[table(
+    accessor = game_patrol_member,
+    name = "volatile_game_patrol_member",
+    index(accessor = by_leader, btree(columns = [leader_guid])),
+    index(accessor = by_instance, btree(columns = [instance_id])),
+)]
 pub struct PatrolMember {
     #[primary_key]
     pub creature_guid: u64,

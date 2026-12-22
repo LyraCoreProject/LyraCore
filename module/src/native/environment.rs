@@ -188,7 +188,11 @@ pub(crate) fn damage_log(
     super::visibility::broadcast(ctx, guid, packet.opcode, packet.body, false);
 }
 
-#[table(accessor = game_cinematic_camera, scheduled(tick_cinematic))]
+#[table(
+    accessor = game_cinematic_camera,
+    name = "volatile_game_cinematic_camera",
+    scheduled(tick_cinematic),
+)]
 pub struct CinematicCamera {
     #[primary_key]
     #[auto_inc]

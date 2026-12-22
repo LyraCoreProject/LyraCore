@@ -52,7 +52,11 @@ fn dive_phase(now: u64, emerge: u64) -> Dive {
     }
 }
 
-#[table(accessor = game_ouro, index(accessor = by_instance, btree(columns = [instance_id])))]
+#[table(
+    accessor = game_ouro,
+    name = "volatile_game_ouro",
+    index(accessor = by_instance, btree(columns = [instance_id])),
+)]
 pub struct Ouro {
     #[primary_key]
     pub creature_guid: u64,
@@ -75,7 +79,11 @@ pub struct Ouro {
 }
 crate::outside_table_catalog!(game_ouro);
 
-#[table(accessor = game_ouro_mound, index(accessor = by_instance, btree(columns = [instance_id])))]
+#[table(
+    accessor = game_ouro_mound,
+    name = "volatile_game_ouro_mound",
+    index(accessor = by_instance, btree(columns = [instance_id])),
+)]
 pub struct DirtMound {
     #[primary_key]
     pub creature_guid: u64,

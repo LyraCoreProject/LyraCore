@@ -17,7 +17,7 @@ const FLAME_BUFFET: u32 = 9658;
 const FLAME_BREATH: u32 = 8873;
 const BREATH_DELAY: RangeInclusive<u64> = 10_000..=60_000;
 
-#[table(accessor = game_minion_casts,
+#[table(accessor = game_minion_casts, name = "volatile_game_minion_casts",
     index(accessor = by_last_tick, btree(columns = [last_ms])))]
 pub struct MinionCasts {
     #[primary_key]

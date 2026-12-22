@@ -4049,7 +4049,10 @@ pub(crate) enum CreatureSpellCasterAdmission {
     DeadCreatureCallback,
 }
 
-#[spacetimedb::table(accessor = game_creature_dead_callback_cast_admission)]
+#[spacetimedb::table(
+    accessor = game_creature_dead_callback_cast_admission,
+    name = "volatile_game_creature_dead_callback_cast_admission",
+)]
 pub struct CreatureDeadCallbackCastAdmission {
     #[primary_key]
     #[unique]

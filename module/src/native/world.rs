@@ -896,14 +896,6 @@ pub(super) fn leave(
     remove_body(ctx, player.character_guid, player.zone_id, departure);
 }
 
-/// A restart leaves no body to remove.
-pub(super) fn detach_restarted(ctx: &ReducerContext, connection_id: ConnectionId) {
-    let players = ctx.db.game_native_player();
-    if let Some(player) = players.connection_id().find(connection_id) {
-        detach(ctx, &player, CharacterDeparture::Restart);
-    }
-}
-
 pub(super) fn detach(ctx: &ReducerContext, player: &NativePlayer, departure: CharacterDeparture) {
     let connection_id = player.connection_id;
     let guid = player.character_guid;
@@ -925,10 +917,7 @@ pub(super) fn detach(ctx: &ReducerContext, player: &NativePlayer, departure: Cha
         super::play_time::leave(ctx, player.account_id);
     }
     super::logout::stop(ctx, connection_id);
-    // After a restart the next login finishes the World Port from the saved destination.
-    if departure != CharacterDeparture::Restart {
-        super::teleport::restore_origin(ctx, guid, player.teleport_origin);
-    }
+    super::teleport::restore_origin(ctx, guid, player.teleport_origin);
     ctx.db
         .game_native_player()
         .connection_id()

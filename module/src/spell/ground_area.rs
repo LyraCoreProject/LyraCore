@@ -37,6 +37,7 @@ pub struct GroundAreaAura {
 /// it again only after 2 s, until the unit loses the area's Aura.
 #[table(
     accessor = game_ground_area_visit,
+    name = "volatile_game_ground_area_visit",
     index(accessor = by_area, btree(columns = [area_id])),
     index(accessor = by_area_unit, btree(columns = [area_id, unit_guid]))
 )]
@@ -50,7 +51,7 @@ pub struct GroundAreaVisit {
 }
 
 /// The Realm Clock time of the last pass, while a Ground Area exists.
-#[table(accessor = game_ground_area_pass)]
+#[table(accessor = game_ground_area_pass, name = "volatile_game_ground_area_pass")]
 pub struct GroundAreaPass {
     #[primary_key]
     pub id: u8,

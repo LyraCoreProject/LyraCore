@@ -183,7 +183,7 @@ pub(crate) fn party_command_receipt_key(source_identity: Identity, intent_id: u6
     format!("{source_identity}:{intent_id}")
 }
 
-#[table(accessor = game_addon_message, public)]
+#[table(accessor = game_addon_message, name = "volatile_game_addon_message", public)]
 pub struct AddonMessage {
     #[primary_key]
     #[auto_inc]

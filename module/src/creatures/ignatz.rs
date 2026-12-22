@@ -61,7 +61,11 @@ pub struct EscortReturn {
     attackers: Vec<u64>,
 }
 
-#[table(accessor = game_ignatz_escort, scheduled(advance_ignatz))]
+#[table(
+    accessor = game_ignatz_escort,
+    name = "volatile_game_ignatz_escort",
+    scheduled(advance_ignatz),
+)]
 pub struct IgnatzEscort {
     #[primary_key]
     #[auto_inc]

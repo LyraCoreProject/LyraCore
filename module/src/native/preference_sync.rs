@@ -93,7 +93,7 @@ impl peer_call::Call for Update {
 
 // Return and close use separate IDC streams. Let the last ordered preference write
 // finish first, so dropping the away record cannot invalidate it.
-#[table(accessor = game_pending_preferences)]
+#[table(accessor = game_pending_preferences, name = "volatile_game_pending_preferences")]
 pub struct PendingPreferences {
     #[primary_key]
     pub connection_id: ConnectionId,
@@ -171,12 +171,6 @@ pub(super) fn defer_close(ctx: &ReducerContext, connection: ConnectionId) -> boo
     row.closed = true;
     pending.connection_id().update(row);
     true
-}
-
-/// Lets a restart report each World Session closed at once. No answer can do it later, because the
-/// table is emptied.
-pub(super) fn stop_deferring(ctx: &ReducerContext) {
-    ctx.db.game_pending_preferences().clear();
 }
 
 pub(super) fn answered(ctx: &ReducerContext, update: Update) -> peer_call::Answer {

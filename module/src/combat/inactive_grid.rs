@@ -14,6 +14,7 @@ type Grid = (u32, u64, i32, i32);
 
 #[table(
     accessor = game_creature_combat_grid,
+    name = "volatile_game_creature_combat_grid",
     index(accessor = by_grid, btree(columns = [map_id, instance_id, grid_x, grid_y]))
 )]
 pub struct CreatureCombatGrid {

@@ -9,7 +9,7 @@ pub(crate) const LEVEL_CAP: u32 = 60;
 
 // Player::m_personalXpRate belongs to the current login. Preserve it through
 // World transfers, but discard it on a fresh login, including after a crash.
-#[table(accessor = game_character_xp_rate)]
+#[table(accessor = game_character_xp_rate, name = "volatile_game_character_xp_rate")]
 pub struct PersonalXpRate {
     #[primary_key]
     pub character_guid: u64,

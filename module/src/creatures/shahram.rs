@@ -22,7 +22,7 @@ pub enum ShahramStage {
     Done,
 }
 
-#[table(accessor = game_shahram,
+#[table(accessor = game_shahram, name = "volatile_game_shahram",
     index(accessor = by_last_tick, btree(columns = [last_ms])))]
 pub struct Shahram {
     #[primary_key]

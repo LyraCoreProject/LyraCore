@@ -13,7 +13,11 @@ use super::spawn::{build_creature_entity, CreatureSpawn};
 use crate::spell::{CastGateRefusal, CastRefusalReason};
 
 /// Coalesce movement reports within FollowMovementGenerator's 100 ms check.
-#[table(accessor = game_pet_follow_check, scheduled(check_follow))]
+#[table(
+    accessor = game_pet_follow_check,
+    name = "volatile_game_pet_follow_check",
+    scheduled(check_follow),
+)]
 pub struct PetFollowCheck {
     #[primary_key]
     #[auto_inc]
@@ -184,7 +188,7 @@ pub(crate) fn is_pet(guid: u64, owner: u64, guardian: impl FnOnce() -> bool) -> 
         && (is_pet_guid(guid, owner) || super::mini_pet::is_mini_pet(guid, owner) || guardian())
 }
 
-#[table(accessor = game_pet_command)]
+#[table(accessor = game_pet_command, name = "volatile_game_pet_command")]
 pub struct PetCommand {
     #[primary_key]
     pub owner_guid: u64,

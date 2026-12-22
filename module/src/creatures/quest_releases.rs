@@ -10,7 +10,7 @@ const RABID_BEAR: u32 = 2164;
 const TRAPPED_BEAR: u32 = 9439;
 const CAPTURED_BEAR: u32 = 11836;
 
-#[table(accessor = game_quest_release,
+#[table(accessor = game_quest_release, name = "volatile_game_quest_release",
     index(accessor = by_last_tick, btree(columns = [last_ms])))]
 pub struct QuestRelease {
     #[primary_key]

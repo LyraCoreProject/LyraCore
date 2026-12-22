@@ -35,7 +35,11 @@ pub(crate) fn open_if_ready(ctx: &ReducerContext, instance: u64) {
     }
 }
 
-#[table(accessor = game_blackfathom_shrine, scheduled(advance_blackfathom))]
+#[table(
+    accessor = game_blackfathom_shrine,
+    name = "volatile_game_blackfathom_shrine",
+    scheduled(advance_blackfathom),
+)]
 pub struct BlackfathomShrine {
     #[primary_key]
     #[auto_inc]

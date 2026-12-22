@@ -145,7 +145,7 @@ def window_costs(samples, database, seconds):
     for name, field in WRITES.items():
         for labels, value in samples_of(samples, name, database):
             if value:
-                table = writes.setdefault(labels['table_name'], {})
+                table = writes.setdefault(labels['table_name'].removeprefix('volatile_'), {})
                 counts = table.setdefault(labels['reducer_or_query'], dict.fromkeys(WRITES.values(), 0))
                 counts[field] += int(value)
     tables = {}

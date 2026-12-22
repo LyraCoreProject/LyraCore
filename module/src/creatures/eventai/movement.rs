@@ -26,7 +26,10 @@ pub enum AuthoredWalkingMode {
     WalkWhileChasing,
 }
 
-#[table(accessor = game_creature_ai_movement_intent)]
+#[table(
+    accessor = game_creature_ai_movement_intent,
+    name = "volatile_game_creature_ai_movement_intent",
+)]
 #[derive(Clone)]
 pub struct CreatureAiMovementIntent {
     #[primary_key]
@@ -154,7 +157,7 @@ pub(crate) fn restore_bottom(ctx: &ReducerContext, guid: u64) {
 /// vmangos `MotionMaster::MoveFollow` from script command 20 motion type 15. The follow sits
 /// above the creature's own movement until another motion replaces it, combat ends, the creature
 /// returns home or the target leaves its map.
-#[table(accessor = game_creature_script_follow)]
+#[table(accessor = game_creature_script_follow, name = "volatile_game_creature_script_follow")]
 pub struct CreatureScriptFollow {
     #[primary_key]
     pub creature_guid: u64,

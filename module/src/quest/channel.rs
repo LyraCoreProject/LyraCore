@@ -3,7 +3,11 @@
 use super::*;
 use spacetimedb::Timestamp;
 
-#[table(accessor = game_quest_channel, index(accessor = by_end, btree(columns = [ends_at])))]
+#[table(
+    accessor = game_quest_channel,
+    name = "volatile_game_quest_channel",
+    index(accessor = by_end, btree(columns = [ends_at])),
+)]
 pub struct QuestChannel {
     #[primary_key]
     caster: u64,

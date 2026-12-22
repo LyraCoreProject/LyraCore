@@ -23,7 +23,11 @@ pub enum VisitPhase {
     Depart,
 }
 
-#[table(accessor = game_tervosh_visit, scheduled(advance_tervosh_visit))]
+#[table(
+    accessor = game_tervosh_visit,
+    name = "volatile_game_tervosh_visit",
+    scheduled(advance_tervosh_visit),
+)]
 pub struct TervoshVisit {
     #[primary_key]
     #[auto_inc]
@@ -39,8 +43,12 @@ pub(super) const VISIT_MS: u32 = 65_000;
 
 // During teleport-back the next Tervosh stays invisible for three seconds.
 // Reserve the visit in its original partition until it becomes visible.
-#[table(accessor = game_tervosh_arrival, scheduled(reveal_tervosh),
-    index(accessor = by_scope, btree(columns = [map_id, instance_id])))]
+#[table(
+    accessor = game_tervosh_arrival,
+    name = "volatile_game_tervosh_arrival",
+    scheduled(reveal_tervosh),
+    index(accessor = by_scope, btree(columns = [map_id, instance_id])),
+)]
 pub struct TervoshArrival {
     #[primary_key]
     #[auto_inc]
@@ -206,7 +214,11 @@ pub(crate) fn hidden_murkdeep(entity: &WorldEntity) -> bool {
         && entity.unit_flags & IMMUNE_TO_PLAYERS_AND_NPCS == IMMUNE_TO_PLAYERS_AND_NPCS
 }
 
-#[table(accessor = game_murloc_wave, index(accessor = by_due, btree(columns = [due_ms])))]
+#[table(
+    accessor = game_murloc_wave,
+    name = "volatile_game_murloc_wave",
+    index(accessor = by_due, btree(columns = [due_ms])),
+)]
 pub struct MurlocWave {
     #[primary_key]
     pub creature_guid: u64,

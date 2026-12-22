@@ -378,7 +378,12 @@ pub struct EncounterSpawn {
 }
 
 /// The virtual equipment a creature shows: item displays, then the item entries they came from.
-#[table(accessor = game_encounter_equip, public, index(accessor = by_instance, btree(columns = [instance_id])))]
+#[table(
+    accessor = game_encounter_equip,
+    name = "volatile_game_encounter_equip",
+    public,
+    index(accessor = by_instance, btree(columns = [instance_id])),
+)]
 pub struct EncounterEquip {
     #[primary_key]
     pub creature_guid: u64,

@@ -51,7 +51,11 @@ const SPIRITS: [(f32, f32, f32, f32); 19] = [
     (-12266.1, -1940.72, 132.606, 0.70910),
 ];
 
-#[table(accessor = game_mandokir, index(accessor = by_due, btree(columns = [due_ms])))]
+#[table(
+    accessor = game_mandokir,
+    name = "volatile_game_mandokir",
+    index(accessor = by_due, btree(columns = [due_ms])),
+)]
 pub struct Mandokir {
     #[primary_key]
     pub creature_guid: u64,
@@ -64,7 +68,11 @@ pub struct Mandokir {
     pub enrage_pending: bool,
 }
 
-#[table(accessor = game_chained_spirit, index(accessor = by_due, btree(columns = [due_ms])))]
+#[table(
+    accessor = game_chained_spirit,
+    name = "volatile_game_chained_spirit",
+    index(accessor = by_due, btree(columns = [due_ms])),
+)]
 pub struct ChainedSpirit {
     #[primary_key]
     pub creature_guid: u64,

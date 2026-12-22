@@ -30,7 +30,11 @@ const CALLS: [(u8, Effect, u32); 9] = [
     (11, Aura(23398), 9851),    // Druid
 ];
 
-#[table(accessor = game_nefarian_call, index(accessor = by_due, btree(columns = [due_ms])))]
+#[table(
+    accessor = game_nefarian_call,
+    name = "volatile_game_nefarian_call",
+    index(accessor = by_due, btree(columns = [due_ms])),
+)]
 pub struct NefarianCall {
     #[primary_key]
     pub creature_guid: u64,

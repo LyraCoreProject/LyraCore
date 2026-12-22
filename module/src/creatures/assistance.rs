@@ -10,6 +10,7 @@ const FLEE_DISTANCE_YD: f32 = 10.0;
 
 #[table(
     accessor = game_creature_assistance_call,
+    name = "volatile_game_creature_assistance_call",
     scheduled(answer_assistance_call)
 )]
 pub struct AssistanceCall {

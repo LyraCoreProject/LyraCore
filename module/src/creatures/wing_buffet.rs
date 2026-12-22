@@ -8,7 +8,11 @@ const MAP: u32 = 469;
 const KNOCK_AWAY: u32 = 18670;
 const WING_BUFFET: u32 = 23339;
 
-#[table(accessor = game_wing_buffet, index(accessor = by_due, btree(columns = [due_ms])))]
+#[table(
+    accessor = game_wing_buffet,
+    name = "volatile_game_wing_buffet",
+    index(accessor = by_due, btree(columns = [due_ms])),
+)]
 pub struct WingBuffet {
     #[primary_key]
     pub creature_guid: u64,

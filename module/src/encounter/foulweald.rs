@@ -13,7 +13,7 @@ const MOUND: u32 = 178206;
 const CONTACT: f32 = 0.5;
 const OBJECT_RADIUS: f32 = 0.389;
 
-#[table(accessor = game_foulweald_retry)]
+#[table(accessor = game_foulweald_retry, name = "volatile_game_foulweald_retry")]
 pub struct FoulwealdRetry {
     #[primary_key]
     pub guid: u64,

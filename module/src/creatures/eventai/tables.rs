@@ -101,6 +101,7 @@ pub struct CreatureAiSpellMetadata {
 
 #[table(
     accessor = game_creature_ai_state,
+    name = "volatile_game_creature_ai_state",
     index(accessor = by_active_object, btree(columns = [active_object]))
 )]
 pub struct CreatureAiState {
@@ -160,6 +161,7 @@ impl CreatureAiState {
 
 #[table(
     accessor = game_creature_ai_rule_state,
+    name = "volatile_game_creature_ai_rule_state",
     index(accessor = by_creature, btree(columns = [creature_guid]))
 )]
 pub struct CreatureAiRuleState {

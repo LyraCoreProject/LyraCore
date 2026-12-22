@@ -41,7 +41,7 @@ const CITIES: [City; 2] = [
     },
 ];
 
-#[table(accessor = game_scourge_city)]
+#[table(accessor = game_scourge_city, name = "volatile_game_scourge_city")]
 pub struct CityAttack {
     #[primary_key]
     pub timer: u32,
@@ -54,7 +54,11 @@ pub struct CityAttack {
     pub next_spawn_ms: u64,
 }
 
-#[table(accessor = game_scourge_city_action, scheduled(scourge_city_action))]
+#[table(
+    accessor = game_scourge_city_action,
+    name = "volatile_game_scourge_city_action",
+    scheduled(scourge_city_action),
+)]
 pub struct CityAction {
     #[primary_key]
     #[auto_inc]

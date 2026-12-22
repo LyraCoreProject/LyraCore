@@ -8,7 +8,11 @@ const MAP: u32 = 329;
 const MALEKI: u32 = 10438;
 const ICE_TOMB: u32 = 16869;
 
-#[table(accessor = game_maleki, index(accessor = by_instance, btree(columns = [instance_id])))]
+#[table(
+    accessor = game_maleki,
+    name = "volatile_game_maleki",
+    index(accessor = by_instance, btree(columns = [instance_id])),
+)]
 pub struct Maleki {
     #[primary_key]
     pub creature_guid: u64,

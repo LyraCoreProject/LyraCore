@@ -30,7 +30,11 @@ const DEAD_MANS_PLEA: u32 = 8945;
 const MINUTE: i64 = 60_000_000;
 const ULTIMATUM: [u32; 4] = [27861, 27863, 27864, 27865];
 
-#[table(accessor = game_stratholme_ultimatum, scheduled(advance_ultimatum))]
+#[table(
+    accessor = game_stratholme_ultimatum,
+    name = "volatile_game_stratholme_ultimatum",
+    scheduled(advance_ultimatum),
+)]
 pub struct StratholmeUltimatum {
     #[primary_key]
     #[auto_inc]

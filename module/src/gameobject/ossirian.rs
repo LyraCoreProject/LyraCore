@@ -35,7 +35,7 @@ pub struct Crystal {
     pub position: u8,
 }
 
-#[table(accessor = game_ossirian_crystals)]
+#[table(accessor = game_ossirian_crystals, name = "volatile_game_ossirian_crystals")]
 pub struct Crystals {
     #[primary_key]
     pub instance_id: u64,

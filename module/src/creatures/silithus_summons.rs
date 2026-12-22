@@ -36,7 +36,11 @@ fn callbacks(lines: [u32; 4], roll: u32) -> [(i64, WindStoneAction); 3] {
     ]
 }
 
-#[table(accessor = game_wind_stone_intro, scheduled(advance_wind_stone_intro))]
+#[table(
+    accessor = game_wind_stone_intro,
+    name = "volatile_game_wind_stone_intro",
+    scheduled(advance_wind_stone_intro),
+)]
 pub struct WindStoneIntro {
     #[primary_key]
     #[auto_inc]

@@ -84,8 +84,12 @@ pub enum MaraudonStep {
     Credit,
 }
 
-#[table(accessor = game_maraudon_timer, scheduled(advance_maraudon),
-    index(accessor = by_instance, btree(columns = [instance])))]
+#[table(
+    accessor = game_maraudon_timer,
+    name = "volatile_game_maraudon_timer",
+    scheduled(advance_maraudon),
+    index(accessor = by_instance, btree(columns = [instance])),
+)]
 pub struct MaraudonTimer {
     #[primary_key]
     #[auto_inc]

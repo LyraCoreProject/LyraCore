@@ -28,7 +28,11 @@ const PATH: [((f32, f32, f32), u32); 19] = [
     ((-1516.17, 350.146, 62.5674), 5000),
 ];
 
-#[table(accessor = game_plains_vision, scheduled(advance_plains_vision))]
+#[table(
+    accessor = game_plains_vision,
+    name = "volatile_game_plains_vision",
+    scheduled(advance_plains_vision),
+)]
 pub struct PlainsVision {
     #[primary_key]
     #[auto_inc]

@@ -14,6 +14,7 @@ pub(crate) const PLAYER_UPDATE_MS: u64 = 100;
 
 #[table(
     accessor = game_character_regeneration,
+    name = "volatile_game_character_regeneration",
     index(accessor = by_next_tick, btree(columns = [next_tick_ms]))
 )]
 pub struct CharacterRegeneration {

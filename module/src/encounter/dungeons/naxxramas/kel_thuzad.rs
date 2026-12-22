@@ -65,7 +65,11 @@ const ABOM_POS: [[f32; 2]; 21] = [
     [3765.85, -5073.22],
 ];
 
-#[table(accessor = game_kel_thuzad_intro, scheduled(advance_kel_thuzad_intro))]
+#[table(
+    accessor = game_kel_thuzad_intro,
+    name = "volatile_game_kel_thuzad_intro",
+    scheduled(advance_kel_thuzad_intro),
+)]
 pub struct KelThuzadIntro {
     #[primary_key]
     #[auto_inc]
@@ -282,7 +286,11 @@ pub(in crate::encounter::dungeons) fn reset(ctx: &ReducerContext, boss: &WorldEn
     upsert_state_row(ctx, boss.instance_id, ID, ENCOUNTER_NOT_STARTED, 0);
 }
 
-#[table(accessor = game_icecrown_aid, scheduled(advance_icecrown_aid))]
+#[table(
+    accessor = game_icecrown_aid,
+    name = "volatile_game_icecrown_aid",
+    scheduled(advance_icecrown_aid),
+)]
 pub struct IcecrownAid {
     #[primary_key]
     #[auto_inc]

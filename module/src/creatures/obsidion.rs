@@ -21,7 +21,11 @@ pub(super) const OBSIDION: u32 = 8400;
 pub(super) const LATHORIC: u32 = 8391;
 const DORIUS: u32 = 8421;
 
-#[table(accessor = game_obsidion_event, index(accessor = by_last_tick, btree(columns = [last_ms])))]
+#[table(
+    accessor = game_obsidion_event,
+    name = "volatile_game_obsidion_event",
+    index(accessor = by_last_tick, btree(columns = [last_ms])),
+)]
 pub struct ObsidionEvent {
     #[primary_key]
     pub creature_guid: u64,

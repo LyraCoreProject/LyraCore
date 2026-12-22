@@ -17,7 +17,11 @@ pub(crate) const ANSWER: u32 = 738;
 // Spell 9192 transforms into template 6666. Spell 9220 restores 6626's native model.
 const HUMAN: u32 = 6194;
 
-#[table(accessor = game_plucky_reset, scheduled(expire_plucky))]
+#[table(
+    accessor = game_plucky_reset,
+    name = "volatile_game_plucky_reset",
+    scheduled(expire_plucky),
+)]
 pub struct PluckyReset {
     #[primary_key]
     #[auto_inc]

@@ -5,7 +5,7 @@ use lyracore_shared::constants::player_flags;
 
 use crate::game_world_entity;
 
-#[table(accessor = game_character_away)]
+#[table(accessor = game_character_away, name = "volatile_game_character_away")]
 pub struct CharacterAway {
     #[primary_key]
     pub character_guid: u64,

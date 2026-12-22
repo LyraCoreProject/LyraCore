@@ -153,6 +153,7 @@ impl GuildMember {
 
 #[table(
     accessor = game_guild_event,
+    name = "volatile_game_guild_event",
     index(accessor = by_guild, btree(columns = [guild_id])),
     index(accessor = by_recipient, btree(columns = [recipient_guid]))
 )]

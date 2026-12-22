@@ -10,7 +10,7 @@ use crate::creatures::stitches;
 use crate::{game_creature_spawn, game_creature_template, CreatureSpawn};
 
 /// How long a corpse lies. When its creature returns is `CreatureSpawn::respawn_at`.
-#[table(accessor = game_creature_corpse_timer)]
+#[table(accessor = game_creature_corpse_timer, name = "volatile_game_creature_corpse_timer")]
 pub struct CreatureCorpseTimer {
     #[primary_key]
     pub creature_guid: u64,

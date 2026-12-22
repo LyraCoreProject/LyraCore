@@ -49,7 +49,11 @@ pub enum GothikPhase {
     Ground,
 }
 
-#[table(accessor = game_gothik_timer, scheduled(advance_gothik))]
+#[table(
+    accessor = game_gothik_timer,
+    name = "volatile_game_gothik_timer",
+    scheduled(advance_gothik),
+)]
 pub struct GothikTimer {
     #[primary_key]
     #[auto_inc]

@@ -7,7 +7,11 @@ use super::scheduler::{needs_tick_wake, tick_due, ticks_at};
 use crate::{game_aura, game_spell, Aura};
 
 /// The first 100 ms map update due for a periodic tick, Aura expiry or channel range check.
-#[table(accessor = game_periodic_tick_schedule, scheduled(tick_periodic_effects))]
+#[table(
+    accessor = game_periodic_tick_schedule,
+    name = "volatile_game_periodic_tick_schedule",
+    scheduled(tick_periodic_effects),
+)]
 pub struct PeriodicTickSchedule {
     #[primary_key]
     #[auto_inc]
@@ -19,7 +23,7 @@ pub struct PeriodicTickSchedule {
 
 // A channel needs a distance check on every map update, even between ticks.
 // Index the holder by Aura id so a recast cannot inherit a stale check.
-#[table(accessor = game_channel_range)]
+#[table(accessor = game_channel_range, name = "volatile_game_channel_range")]
 pub struct ChannelRange {
     #[primary_key]
     pub aura_id: u64,

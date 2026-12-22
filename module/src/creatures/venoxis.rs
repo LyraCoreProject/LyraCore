@@ -29,7 +29,11 @@ const SPIT: u32 = 23862;
 const PARASITIC: u32 = 23865;
 const FRENZY: u32 = 8269;
 
-#[table(accessor = game_venoxis, index(accessor = by_instance, btree(columns = [instance_id])))]
+#[table(
+    accessor = game_venoxis,
+    name = "volatile_game_venoxis",
+    index(accessor = by_instance, btree(columns = [instance_id])),
+)]
 pub struct Venoxis {
     #[primary_key]
     pub creature_guid: u64,

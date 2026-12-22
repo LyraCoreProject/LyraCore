@@ -45,7 +45,7 @@ const PATHS: [[usize; 2]; 11] = [
     [1, 10],
 ];
 
-#[table(accessor = game_darter)]
+#[table(accessor = game_darter, name = "volatile_game_darter")]
 pub struct Darter {
     #[primary_key]
     pub creature_guid: u64,

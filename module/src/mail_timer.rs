@@ -17,6 +17,7 @@ pub struct MailTimer {
 
 #[table(
     accessor = game_mail_arrival,
+    name = "volatile_game_mail_arrival",
     index(accessor = by_recipient, btree(columns = [recipient_guid]))
 )]
 pub struct MailArrival {

@@ -28,7 +28,7 @@ const LOCKED: u32 =
 const BOMB: u32 = 22334;
 const POISON: u32 = 22335;
 
-#[table(accessor = game_blackwing_technician,
+#[table(accessor = game_blackwing_technician, name = "volatile_game_blackwing_technician",
     index(accessor = by_instance, btree(columns = [instance_id])),
     index(accessor = by_due, btree(columns = [due_ms])))]
 pub struct Technician {
@@ -49,7 +49,7 @@ pub struct SharedThreat {
     pub amount: i64,
 }
 
-#[table(accessor = game_blackwing_pack)]
+#[table(accessor = game_blackwing_pack, name = "volatile_game_blackwing_pack")]
 pub struct Pack {
     #[primary_key]
     pub instance_id: u64,
@@ -470,7 +470,11 @@ const GATES: [[Point; 2]; 4] = [
     ],
 ];
 
-#[table(accessor = game_blackwing_wave, index(accessor = by_due, btree(columns = [due_ms])))]
+#[table(
+    accessor = game_blackwing_wave,
+    name = "volatile_game_blackwing_wave",
+    index(accessor = by_due, btree(columns = [due_ms])),
+)]
 pub struct Wave {
     #[primary_key]
     pub instance_id: u64,

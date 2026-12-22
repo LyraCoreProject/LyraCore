@@ -28,7 +28,7 @@ use crate::remote_bindings::peer as remote;
 use crate::{game_account, game_session};
 
 /// An Account whose World Session this Realm Shard handed to a World Shard.
-#[table(accessor = game_native_away)]
+#[table(accessor = game_native_away, name = "volatile_game_native_away")]
 pub struct NativeAway {
     #[primary_key]
     pub account_id: u64,
@@ -675,7 +675,7 @@ pub struct ReturnToSelection {
     pub client_proof: Vec<u8>,
 }
 
-#[table(accessor = game_native_return_pending)]
+#[table(accessor = game_native_return_pending, name = "volatile_game_native_return_pending")]
 pub struct NativeReturnPending {
     #[primary_key]
     pub connection_id: ConnectionId,
@@ -1002,7 +1002,11 @@ pub fn debug_native_drop_away(
 
 /// A request of a connection that waits on another Shard: a Character selection request, a
 /// Character login, or a Handoff that waits for its connection.
-#[table(accessor = game_pending_selection, scheduled(expire_pending_selection))]
+#[table(
+    accessor = game_pending_selection,
+    name = "volatile_game_pending_selection",
+    scheduled(expire_pending_selection),
+)]
 pub struct PendingSelection {
     #[primary_key]
     #[auto_inc]

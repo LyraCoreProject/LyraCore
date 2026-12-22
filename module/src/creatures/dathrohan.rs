@@ -14,7 +14,11 @@ const BALNAZZAR: u32 = 10813;
 const TRANSFORM: u32 = 17288;
 const SAY_TRANSFORM: u32 = 6447;
 
-#[table(accessor = game_dathrohan, index(accessor = by_instance, btree(columns = [instance_id])))]
+#[table(
+    accessor = game_dathrohan,
+    name = "volatile_game_dathrohan",
+    index(accessor = by_instance, btree(columns = [instance_id])),
+)]
 pub struct Dathrohan {
     #[primary_key]
     pub creature_guid: u64,

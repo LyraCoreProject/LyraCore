@@ -8,7 +8,7 @@ use super::{
 
 const REFRESH_SEC: u64 = 30;
 
-#[table(accessor = game_realm_population)]
+#[table(accessor = game_realm_population, name = "volatile_game_realm_population")]
 pub struct Population {
     #[primary_key]
     pub realm: Identity,
@@ -16,7 +16,11 @@ pub struct Population {
     pub active: u32,
 }
 
-#[table(accessor = game_population_refresh, scheduled(refresh_population))]
+#[table(
+    accessor = game_population_refresh,
+    name = "volatile_game_population_refresh",
+    scheduled(refresh_population),
+)]
 pub struct PopulationRefresh {
     #[primary_key]
     pub id: u64,

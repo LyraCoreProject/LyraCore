@@ -64,7 +64,7 @@ pub(super) fn kill_creature_by(
 }
 
 /// Creature::SendZoneUnderAttackMessage shares one cooldown across maps and teams.
-#[table(accessor = game_area_attack_alert)]
+#[table(accessor = game_area_attack_alert, name = "volatile_game_area_attack_alert")]
 pub struct AreaAttackAlert {
     #[primary_key]
     pub area_id: u32,

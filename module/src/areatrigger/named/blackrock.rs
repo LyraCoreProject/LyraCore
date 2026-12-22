@@ -107,7 +107,11 @@ fn door_step(step: u8) -> Option<(&'static [u32], Option<u32>)> {
     }
 }
 
-#[table(accessor = game_ubrs_door_timer, scheduled(advance_ubrs_door))]
+#[table(
+    accessor = game_ubrs_door_timer,
+    name = "volatile_game_ubrs_door_timer",
+    scheduled(advance_ubrs_door),
+)]
 pub struct UbrsDoorTimer {
     #[primary_key]
     #[auto_inc]

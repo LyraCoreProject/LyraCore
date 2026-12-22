@@ -17,6 +17,7 @@ const SUMMON_SEQUENCE_MASK: u64 = SUMMON_LOW_BAND - 1;
 
 #[table(
     accessor = game_creature_ai_summon_expiry,
+    name = "volatile_game_creature_ai_summon_expiry",
     scheduled(expire_eventai_summon)
 )]
 pub struct CreatureAiSummonExpiry {
@@ -167,7 +168,10 @@ impl SummonDespawn {
     }
 }
 
-#[table(accessor = game_creature_ai_summon_origin)]
+#[table(
+    accessor = game_creature_ai_summon_origin,
+    name = "volatile_game_creature_ai_summon_origin",
+)]
 pub struct CreatureAiSummonOrigin {
     #[primary_key]
     #[unique]
@@ -187,6 +191,7 @@ pub struct CreatureAiSummonOrigin {
 
 #[table(
     accessor = game_creature_ai_forced_despawn,
+    name = "volatile_game_creature_ai_forced_despawn",
     scheduled(fire_eventai_forced_despawn)
 )]
 pub struct CreatureAiForcedDespawn {

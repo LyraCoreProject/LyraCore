@@ -27,7 +27,11 @@ const PATROL: [(f32, f32); 14] = [
     (3525.413330, -6673.905273),
 ];
 
-#[table(accessor = game_maws, index(accessor = by_due, btree(columns = [due_ms])))]
+#[table(
+    accessor = game_maws,
+    name = "volatile_game_maws",
+    index(accessor = by_due, btree(columns = [due_ms])),
+)]
 pub struct Maws {
     #[primary_key]
     pub creature_guid: u64,

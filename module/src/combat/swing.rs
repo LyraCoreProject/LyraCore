@@ -956,7 +956,7 @@ pub(crate) fn character_moved(ctx: &ReducerContext, old: &WorldEntity, character
 
 /// Main-hand swings granted by an extra-attack effect; the next melee tick spends them. They belong
 /// to the melee auto-attack: stopping it drops them.
-#[table(accessor = game_extra_attack)]
+#[table(accessor = game_extra_attack, name = "volatile_game_extra_attack")]
 pub struct ExtraAttack {
     #[primary_key]
     pub attacker_guid: u64,

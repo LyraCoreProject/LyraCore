@@ -207,7 +207,7 @@ fn flames(old: u32, op: u8, amount: u32) -> Result<u32, String> {
     Ok(value & 0xff)
 }
 
-#[table(accessor = game_instance_script_guid)]
+#[table(accessor = game_instance_script_guid, name = "volatile_game_instance_script_guid")]
 pub struct InstanceScriptGuid {
     #[primary_key]
     pub key: u128,

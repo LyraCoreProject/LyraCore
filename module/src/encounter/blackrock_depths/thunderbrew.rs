@@ -21,7 +21,7 @@ const BAR: SummonLocation = SummonLocation {
     despawn: SummonDespawn::TimedOrDead,
 };
 
-#[table(accessor = game_thunderbrew)]
+#[table(accessor = game_thunderbrew, name = "volatile_game_thunderbrew")]
 pub struct Thunderbrew {
     #[primary_key]
     pub instance_id: u64,

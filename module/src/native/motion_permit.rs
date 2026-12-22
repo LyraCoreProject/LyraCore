@@ -7,7 +7,7 @@ use crate::spell::charm::Mover;
 use crate::world::game_world_entity;
 
 /// A World Session whose movement the Native Host relays to observers.
-#[table(accessor = game_native_motion_permit)]
+#[table(accessor = game_native_motion_permit, name = "volatile_game_native_motion_permit")]
 pub struct NativeMotionPermit {
     #[primary_key]
     pub connection_id: ConnectionId,
@@ -17,7 +17,7 @@ pub struct NativeMotionPermit {
 }
 
 /// A missing row means the Character is the mover. Zero means no mover.
-#[table(accessor = game_native_client_mover)]
+#[table(accessor = game_native_client_mover, name = "volatile_game_native_client_mover")]
 pub struct NativeClientMover {
     #[primary_key]
     pub connection_id: ConnectionId,

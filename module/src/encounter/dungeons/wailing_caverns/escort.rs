@@ -99,7 +99,11 @@ pub enum NaralexStep {
 }
 use NaralexStep::*;
 
-#[table(accessor = game_naralex_escort, scheduled(advance_naralex))]
+#[table(
+    accessor = game_naralex_escort,
+    name = "volatile_game_naralex_escort",
+    scheduled(advance_naralex),
+)]
 pub struct NaralexEscort {
     #[primary_key]
     #[auto_inc]

@@ -19,7 +19,7 @@ pub struct GmWorldConfig {
 
 // A local session can lose its body during a world port. Keep the mode until
 // logout so even a disconnect while loading uses the same Deserter rule.
-#[table(accessor = game_gm_mode)]
+#[table(accessor = game_gm_mode, name = "volatile_game_gm_mode")]
 pub struct GmMode {
     #[primary_key]
     pub character_guid: u64,

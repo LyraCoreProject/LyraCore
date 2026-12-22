@@ -15,7 +15,11 @@ const MAP: u32 = 309;
 const AMBUSH: u32 = 24337;
 const VANISH: u32 = NOT_SELECTABLE | SPAWNING;
 
-#[table(accessor = game_renataki, index(accessor = by_due, btree(columns = [due_ms])))]
+#[table(
+    accessor = game_renataki,
+    name = "volatile_game_renataki",
+    index(accessor = by_due, btree(columns = [due_ms])),
+)]
 pub struct Renataki {
     #[primary_key]
     pub creature_guid: u64,

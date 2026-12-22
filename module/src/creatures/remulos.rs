@@ -51,7 +51,11 @@ pub struct Priestess {
     pub point: u8,
 }
 
-#[table(accessor = game_remulos_escort, scheduled(advance_remulos))]
+#[table(
+    accessor = game_remulos_escort,
+    name = "volatile_game_remulos_escort",
+    scheduled(advance_remulos),
+)]
 pub struct RemulosEscort {
     #[primary_key]
     #[auto_inc]

@@ -70,7 +70,11 @@ fn attack(
 
 // The Mouth stays in the zone between the last death and HandleActiveZone.
 // Its next yell doubles as the indexed record of the active invasion.
-#[table(accessor = game_invasion_mouth, scheduled(invasion_yell))]
+#[table(
+    accessor = game_invasion_mouth,
+    name = "volatile_game_invasion_mouth",
+    scheduled(invasion_yell),
+)]
 pub struct InvasionMouth {
     #[primary_key]
     #[auto_inc]
@@ -153,7 +157,11 @@ pub fn invasion_yell(ctx: &ReducerContext, timer: InvasionMouth) {
 
 // City placements share event 17. They have independent clocks and never
 // count as outdoor attacks or issue the zone start and victory messages.
-#[table(accessor = game_capital_mouth, scheduled(capital_yell))]
+#[table(
+    accessor = game_capital_mouth,
+    name = "volatile_game_capital_mouth",
+    scheduled(capital_yell),
+)]
 pub struct CapitalMouth {
     #[primary_key]
     #[auto_inc]

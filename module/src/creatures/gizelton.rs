@@ -36,7 +36,11 @@ pub enum CaravanStage {
     Ambush,
 }
 
-#[table(accessor = game_gizelton_caravan, scheduled(advance_gizelton))]
+#[table(
+    accessor = game_gizelton_caravan,
+    name = "volatile_game_gizelton_caravan",
+    scheduled(advance_gizelton),
+)]
 pub struct Caravan {
     #[primary_key]
     #[auto_inc]

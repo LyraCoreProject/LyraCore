@@ -5,6 +5,7 @@ use crate::{game_creature_spawn, game_world_entity};
 
 #[table(
     accessor = game_creature_distraction,
+    name = "volatile_game_creature_distraction",
     index(accessor = by_assistance_end, btree(columns = [assistance, ends_ms]))
 )]
 pub struct CreatureDistraction {
@@ -16,7 +17,7 @@ pub struct CreatureDistraction {
 }
 
 // An alert outlives its distraction, including when combat cuts the distraction short.
-#[table(accessor = game_creature_stealth_alert)]
+#[table(accessor = game_creature_stealth_alert, name = "volatile_game_creature_stealth_alert")]
 pub struct CreatureStealthAlert {
     #[primary_key]
     pub creature_guid: u64,

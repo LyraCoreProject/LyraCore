@@ -7,7 +7,7 @@ use super::{spawn::CreatureTemplate, TickScope};
 use crate::spell::{CastRequest, CreatureSpellCasterAdmission, LoadedSpell};
 use crate::{game_melee_attack, game_world_entity, SpellEffect, WorldEntity};
 
-#[table(accessor = game_active_totem)]
+#[table(accessor = game_active_totem, name = "volatile_game_active_totem")]
 pub struct ActiveTotem {
     #[primary_key]
     pub creature_guid: u64,
