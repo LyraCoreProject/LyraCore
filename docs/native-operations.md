@@ -117,11 +117,15 @@ Host and Module reducer arguments and delivery layouts must match. A change to t
 a maintenance interval: keep native client listeners closed until the matching Module is published.
 Do not run old and new Host binaries against the same data directory.
 
+While a publish runs, the game ports refuse new players. Those in the world stay. A first publish that
+fails leaves its database registered but closed, and the game ports refuse everyone until you publish
+that database again or delete it.
+
 The Host opens every Shard when it starts, and its game ports accept players when all of them have
-started. If one does not start, the Host logs `Shard <name> is closed`, closes its game ports and
-stays up. A restart does not help, because the same Module fails on the same rows. Publish a Module
-that starts; the ports open within a second, without a restart. Until then the Shard answers no SQL and
-no reducer, but `GET /v1/database/<name>/logs` returns its log and `/v1/ping` shows the Host is up.
+started. If one does not start, the Host stays up and logs `the game ports refuse every player until
+these Shards are open`, with their names. A restart does not help, because the same Module fails on the
+same rows. Publish a Module that starts; the ports admit players at once, without a restart. Until then
+the Shard answers no SQL and no reducer, but `GET /v1/database/<name>/logs` returns its log and `/v1/ping` shows the Host is up.
 
 ## Move an existing Realm from classic-db to vmangos
 

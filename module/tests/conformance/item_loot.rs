@@ -1914,6 +1914,16 @@ fn northpass_replaces_the_shrine_on_victory_and_cleans_up_on_restart() {
         before,
         "a second start replaced the objects of an unused tower"
     );
+    // A start without the template of the flags leaves the tower without them, the next one adds them.
+    let template = |from: u32, to: u32| {
+        shard.assert_sql(&format!(
+            "UPDATE game_gameobject_template SET entry = {to} WHERE entry = {from}"
+        ));
+        shard.start_shard_again();
+        (objects(181899).len(), objects(182106).len())
+    };
+    assert_eq!(template(182106, 999_106), (1, 0));
+    assert_eq!(template(999_106, 182106), (1, 2));
 }
 
 #[test]

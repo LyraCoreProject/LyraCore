@@ -482,9 +482,7 @@ fn record_change(ctx: &ReducerContext) {
 /// A restart counts as a change of the queue.
 pub(crate) fn restart(ctx: &ReducerContext) {
     stamp_change(ctx);
-    if !queue::report_waits(ctx) {
-        queue::publish(ctx);
-    }
+    queue::publish_unless_waiting(ctx);
 }
 
 fn stamp_change(ctx: &ReducerContext) {

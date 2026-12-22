@@ -9,13 +9,14 @@ use spacetimedb::{reducer, ReducerContext, Table};
 use crate::creatures::tick::{game_creature_tick_cursor, CreatureTickCursor};
 use crate::game_world_entity;
 
-type RowCount = fn(&ReducerContext) -> u64;
+/// Empties a table and returns how many rows it held.
+type Clear = fn(&ReducerContext) -> u64;
 
-/// Every Volatile Table and its row count. The comment on an entry says how its rows come back.
-const VOLATILE_TABLES: &[(&str, RowCount)] = &[
+/// Every Volatile Table and how to empty it. The comment on an entry says how its rows come back.
+const VOLATILE_TABLES: &[(&str, Clear)] = &[
     // The Shard Start inserts the first tick.
     ("game_creature_tick_cursor", |ctx: &ReducerContext| {
-        ctx.db.game_creature_tick_cursor().count()
+        ctx.db.game_creature_tick_cursor().clear()
     }),
 ];
 
@@ -30,7 +31,7 @@ pub fn native_shard_start(
 ) -> Result<(), String> {
     require_host(ctx)?;
     require_listed(&volatile_tables)?;
-    start(ctx)?;
+    start(ctx);
     #[cfg(feature = "debug_reducers")]
     crate::debug::break_shard_start(ctx)?;
     Ok(())
@@ -66,18 +67,16 @@ pub fn native_shard_stop(ctx: &ReducerContext) -> Result<(), String> {
     Ok(())
 }
 
-pub(crate) fn start(ctx: &ReducerContext) -> Result<(), String> {
-    if let Some((table, _)) = VOLATILE_TABLES.iter().find(|(_, rows)| rows(ctx) != 0) {
-        return Err(format!(
-            "`{table}` holds rows from before this start, so a Host without Volatile Tables wrote \
-             this database; start with a new one"
-        ));
+/// Can run again on its own result. The Volatile Tables hold rows then if the Host published over a
+/// Shard whose last start committed and then failed to end the stale connections.
+pub(crate) fn start(ctx: &ReducerContext) {
+    for (_, clear) in VOLATILE_TABLES {
+        clear(ctx);
     }
     ctx.db
         .game_creature_tick_cursor()
         .insert(CreatureTickCursor { id: 0, tick: 0 });
     end_last_run(ctx);
-    Ok(())
 }
 
 /// Ends what vmangos holds in the memory of its world process and builds anew in the next.

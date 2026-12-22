@@ -41,9 +41,8 @@ and calls reducers. The `lyracore-test-support` crate owns that fixture. Standal
 `lyracore-standalone-logs` under the system temp directory.
 
 Upstream SpacetimeDB has no [Shard Start](../CONTEXT.md#realm-topology) and keeps the rows of Volatile
-Tables on disk. The fixture build therefore starts its Shard at the end of `init`, and the Native
-Host refuses to run it. A test that needs a second start calls
-`Standalone::start_shard_again`.
+Tables on disk. The fixture build therefore starts its Shard at the end of `init`. A test that needs a
+second start calls `Standalone::start_shard_again`.
 
 Build the Module first, so a build failure shows before any fixture starts. Then run one target:
 

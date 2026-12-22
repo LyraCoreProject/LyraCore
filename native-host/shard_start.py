@@ -4,6 +4,7 @@ and gets a Shard that cannot start going again with a publish."""
 import re
 import signal
 import socket
+import time
 
 from host import SETTLE_SECONDS
 from realm_petition import insert
@@ -21,9 +22,10 @@ BROKEN = f'broken by {SETTING}'
 
 def check(host):
     host.call('native_set_world_settings', ['Welcome to LyraCore.', True, 1, False])
-    insert(host, None, 'game_package_config', {'id': 0, 'package_name': 'debug', 'key': SETTING, 'value': '0'})
     character = host.character('Waiting')
     other = host.add_database(guid_base=1_000_000_000)
+    for database in (None, other):
+        insert(host, database, 'game_package_config', {'id': 0, 'package_name': 'debug', 'key': SETTING, 'value': '0'})
     check_player_who_comes_early(host, other)
     check_failed_start(host, other)
     host.log_in(character)
@@ -47,50 +49,64 @@ def check_player_who_comes_early(host, other):
         assert 0 < int(resident) <= int(peak) <= int(peak_after) and int(resident_after) <= int(peak_after), start[0]
     assert sorted(port for port in ACCEPTS.findall(lines)) == ['Logon', 'World'], lines
     assert ACCEPTS.search(lines).start() > starts[-1].start(), lines
+    break_start(host, 0)
 
 
 def check_failed_start(host, other):
-    break_start(host, 'fail')
+    """Breaks the Shard that no player connects to first, because the one they connect to is healthy then."""
+    break_start(host, 'fail', database=other)
     log = reopen(host)
-    closed = f'Shard {host.database} ('
-    host.wait_until(lambda: closed in log(), 'the start did not fail')
-    assert BROKEN in log() and 'until a publish replaces its module' in log(), log()
-    ports = (host.world_port, host.logon_port)
-    host.wait_until(lambda: not any(host.listens(port) for port in ports), 'a game port is open')
+    wait_until_refused(host, log, other)
+    host.wait_until(host.answers, 'the healthy Shard is closed too')
     # Its log is there to be read. Nothing runs on the Shard, and no request starts it again.
     host.request('/v1/ping')
-    assert BROKEN in host.request(f'/v1/database/{host.database}/logs?num_lines=100').decode()
-    for attempt in (lambda: host.call('debug_rearm_creature_tick', [1000]),
-                    lambda: host.sql('SELECT id FROM game_account')):
+    assert BROKEN in host.request(f'/v1/database/{other}/logs?num_lines=100').decode()
+    for attempt in (lambda: host.call('debug_rearm_creature_tick', [1000], database=other),
+                    lambda: host.sql('SELECT id FROM game_account', other)):
         reason = refuses(attempt)
         assert 'no such module' in reason, reason
     assert log().count('`native_shard_start` failed on') == 1, log()
-    host.wait_until(lambda: host.answers(other), 'the other Shard is closed too')
 
     # The new Module fails in the same way, so the Shard stays closed and the next publish still works.
     module = host.module.read_bytes()
-    assert BROKEN in refuses(lambda: host.publish(module))
-    assert not any(host.listens(port) for port in ports)
+    assert BROKEN in refuses(lambda: host.publish(module, other))
+    assert not lets_in(host)
     module = module.replace(SETTING.encode(), SETTING[::-1].encode())
-    host.publish(module)
-    host.wait_until(lambda: all(host.listens(port) for port in ports), 'the game ports stayed closed after the publish')
-    assert host.answers(), 'the publish did not open the Shard'
+    host.publish(module, other)
+    assert host.answers(other), 'the publish did not open the Shard'
+    assert lets_in(host), 'the game ports refuse players after the publish'
 
     # A Shard that did not start has nothing to save.
-    break_start(host, 'fail', key=SETTING[::-1])
+    break_start(host, 'fail')
     log = reopen(host)
-    host.wait_until(lambda: closed in log(), 'the start did not fail')
+    wait_until_refused(host, log, host.database)
     elapsed = stop(host, signal.SIGTERM)
     assert host.process.returncode == 0 and elapsed < 5, (host.process.returncode, elapsed, log())
     host.start()
-    host.wait_until(lambda: host.answers(other), 'the other Shard is closed too')
-    host.publish(host.module.read_bytes())
-    host.wait_until(lambda: all(host.listens(port) for port in ports), 'the game ports stayed closed after the publish')
+    host.wait_until(lambda: host.answers(other), 'the healthy Shard is closed too')
+    host.publish(module)
+    assert lets_in(host), 'the game ports refuse players after the publish'
 
 
-def break_start(host, value, key=SETTING):
+def wait_until_refused(host, log, closed):
+    host.wait_until(lambda: re.search(rf'the game ports refuse every player .*: {closed} \(', log()),
+                    'the start did not fail')
+    assert BROKEN in log() and 'until a publish replaces its module' in log(), log()
+    assert not ACCEPTS.search(log()) and not lets_in(host), log()
+
+
+def lets_in(host):
+    """Whether the World port greets a new player. The Host closes the connection of one it refuses."""
+    with socket.create_connection(('127.0.0.1', host.world_port), timeout=SETTLE_SECONDS) as player:
+        started = time.monotonic()
+        greeting = player.recv(4)
+        assert greeting or time.monotonic() - started < 1, 'the Host kept a player waiting whom it then refused'
+        return bool(greeting)
+
+
+def break_start(host, value, database=None):
     """`value` is the number of rounds for which the start lasts. The start fails with any other value."""
-    host.sql(f"UPDATE game_package_config SET key = '{key}', value = '{value}' WHERE package_name = 'debug'")
+    host.sql(f"UPDATE game_package_config SET value = '{value}' WHERE package_name = 'debug'", database)
 
 
 def refuses(attempt):

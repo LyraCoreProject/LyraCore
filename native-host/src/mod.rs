@@ -7,7 +7,6 @@ use spacetimedb_auth::identity::ConnectionAuthCtx;
 use spacetimedb_client_api::{ControlStateReadAccess, NodeDelegate};
 use spacetimedb_client_api_messages::websocket::v1;
 use spacetimedb_lib::{bsatn, identity::AuthCtx, ser::Serialize, ConnectionId, Identity};
-use std::collections::HashSet;
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -25,9 +24,6 @@ mod stop;
 #[path = "native_wire.rs"]
 mod wire;
 
-/// How often the Host looks whether every Shard is open.
-const SHARD_POLL: Duration = Duration::from_secs(1);
-
 #[derive(Clone, Copy, Debug)]
 enum Listener {
     World,
@@ -42,18 +38,8 @@ pub struct GamePorts {
 
 struct GamePort {
     kind: Listener,
-    address: SocketAddr,
     database: String,
-    /// `None` while the port is closed.
-    listener: Option<Arc<TcpListener>>,
-    slots: Arc<Semaphore>,
-}
-
-impl GamePort {
-    async fn bind(&mut self) -> Result<()> {
-        self.listener = Some(Arc::new(TcpListener::bind(self.address).await?));
-        Ok(())
-    }
+    listener: TcpListener,
 }
 
 pub async fn start(ctx: Arc<StandaloneEnv>) -> Result<GamePorts> {
@@ -64,148 +50,109 @@ pub async fn start(ctx: Arc<StandaloneEnv>) -> Result<GamePorts> {
         (Listener::Logon, "LYRACORE_NATIVE_LOGON_ADDR"),
     ] {
         if let Ok(address) = std::env::var(variable) {
-            let mut port = GamePort {
+            let address: SocketAddr = address.parse()?;
+            ports.push(GamePort {
                 kind,
-                address: address.parse()?,
                 database: std::env::var("LYRACORE_NATIVE_DATABASE")?,
-                listener: None,
-                slots: Arc::new(Semaphore::new(4096)),
-            };
-            port.bind().await?;
-            ports.push(port);
+                listener: TcpListener::bind(address).await?,
+            });
         }
     }
     Ok(GamePorts { ports, stopping })
 }
 
 impl GamePorts {
-    /// Opens every Shard and lets players in while all of them are open, by
-    /// `docs/adr/0013-volatile-tables.md`. Shards call each other, so the HTTP port must be known by now.
+    /// Opens every Shard, then answers the players, by `docs/adr/0013-volatile-tables.md`.
+    /// Shards call each other, so the HTTP port must be known by now.
     pub fn open_shards_and_serve(self, ctx: Arc<StandaloneEnv>, process_start: Instant) {
         let Self { ports, stopping } = self;
         tokio::spawn(async move {
-            let serving = serve(ctx, ports, stopping.clone(), process_start);
+            let serving = serve_ports(ctx, ports, stopping.clone(), process_start);
             // The stop drops the ports, which closes them.
             if let Err(error) = stop::unless_begun(&mut stopping.clone(), serving).await {
-                log::error!("the game ports stay closed: {error:#}");
+                log::error!("the game ports are closed: {error:#}");
             }
         });
     }
 }
 
-async fn serve(
+async fn serve_ports(
     ctx: Arc<StandaloneEnv>,
-    mut ports: Vec<GamePort>,
+    ports: Vec<GamePort>,
     stopping: stop::Stopping,
     process_start: Instant,
 ) -> Result<()> {
-    // The Shards to keep open. One that a first publish is making joins them when it has started.
-    let mut shards: HashSet<u64> = leaders(&ctx)?.iter().map(|replica| replica.id).collect();
-    loop {
-        let closed = open_shards(&ctx, &shards).await?;
-        if !closed.is_empty() {
-            for port in &mut ports {
-                port.listener = None;
-            }
-            until_open(&ctx, &closed).await?;
-            for port in &mut ports {
-                port.bind().await?;
-            }
-            // Another Shard may have closed since.
-            continue;
-        }
-        // Dropping the set ends the tasks. A port that is still bound queues the players.
-        let mut accepting = JoinSet::new();
-        for port in &ports {
-            let Some(listener) = port.listener.clone() else {
-                continue;
-            };
+    open_shards(&ctx).await?;
+    let closed: Vec<_> = closed_shards(&ctx)?
+        .iter()
+        .map(|replica| stop::shard_name(&ctx, replica.id))
+        .collect();
+    if !closed.is_empty() {
+        log::error!(
+            "the game ports refuse every player until these Shards are open: {}",
+            closed.join(", ")
+        );
+    }
+    // Dropping the set ends the tasks and closes the ports.
+    let mut accepting = JoinSet::new();
+    for port in ports {
+        if closed.is_empty() {
             log::info!(
                 "the {:?} port {} accepts players {:?} after the start of the process",
                 port.kind,
-                port.address,
+                port.listener.local_addr()?,
                 process_start.elapsed()
             );
-            accepting.spawn(accept(
-                ctx.clone(),
-                listener,
-                port.database.clone(),
-                port.kind,
-                port.slots.clone(),
-                stopping.clone(),
-            ));
         }
-        until_closed(&ctx, &mut shards).await?;
-        log::info!("the game ports accept nobody until every Shard is open again");
+        accepting.spawn(accept(ctx.clone(), port, stopping.clone()));
     }
+    while accepting.join_next().await.is_some() {}
+    Ok(())
 }
 
-fn leaders(ctx: &StandaloneEnv) -> Result<Vec<Replica>> {
+/// The Shards that answer no call now: closed, not opened yet, or held by a publish. Players enter
+/// only while there is none, because what they do on one Shard can need any other.
+fn closed_shards(ctx: &StandaloneEnv) -> Result<Vec<Replica>> {
     let mut replicas = ctx.control_db.get_replicas()?;
-    replicas.retain(|replica| replica.leader);
+    replicas.retain(|replica| replica.leader && !ctx.host_controller.is_open(replica.id));
     Ok(replicas)
 }
 
-/// Opens those of the Shards that are closed, side by side, and returns those that did not start.
-async fn open_shards(ctx: &StandaloneEnv, shards: &HashSet<u64>) -> Result<Vec<u64>> {
+fn require_open_shards(ctx: &StandaloneEnv) -> Result<()> {
+    ensure!(closed_shards(ctx)?.is_empty(), "a Shard is closed");
+    Ok(())
+}
+
+/// Opens the closed Shards side by side. It leaves one alone that failed to start, because only a
+/// publish can help that.
+async fn open_shards(ctx: &StandaloneEnv) -> Result<()> {
     let mut opening = JoinSet::new();
-    for replica in leaders(ctx)? {
-        if !shards.contains(&replica.id) {
-            continue;
-        }
+    for replica in closed_shards(ctx)? {
         let Some(database) = ctx.control_db.get_database_by_id(replica.database_id)? else {
             continue;
         };
         let controller = ctx.host_controller.clone();
         opening.spawn(async move { (replica.id, controller.open(database, replica.id).await) });
     }
-    let mut closed = Vec::new();
     while let Some(opened) = opening.join_next().await {
         let (replica_id, opened) = opened?;
         if let Err(error) = opened {
             log::error!(
-                "Shard {} is closed, and so are the game ports until a publish starts it: {error:#}",
+                "Shard {} did not open: {error:#}",
                 stop::shard_name(ctx, replica_id)
             );
-            closed.push(replica_id);
         }
-    }
-    Ok(closed)
-}
-
-/// Returns when all of `closed` are open or gone.
-async fn until_open(ctx: &StandaloneEnv, closed: &[u64]) -> Result<()> {
-    while leaders(ctx)?
-        .iter()
-        .any(|replica| closed.contains(&replica.id) && !ctx.host_controller.is_open(replica.id))
-    {
-        tokio::time::sleep(SHARD_POLL).await;
     }
     Ok(())
 }
 
-/// Returns when one of the Shards is not open: its Module panicked, or a publish holds it.
-async fn until_closed(ctx: &StandaloneEnv, shards: &mut HashSet<u64>) -> Result<()> {
-    loop {
-        tokio::time::sleep(SHARD_POLL).await;
-        for replica in leaders(ctx)? {
-            if ctx.host_controller.is_open(replica.id) {
-                shards.insert(replica.id);
-            } else if shards.contains(&replica.id) {
-                return Ok(());
-            }
-        }
-    }
-}
-
-async fn accept(
-    ctx: Arc<StandaloneEnv>,
-    listener: Arc<TcpListener>,
-    database: String,
-    kind: Listener,
-    slots: Arc<Semaphore>,
-    stopping: stop::Stopping,
-) {
+async fn accept(ctx: Arc<StandaloneEnv>, port: GamePort, stopping: stop::Stopping) {
+    let GamePort {
+        kind,
+        database,
+        listener,
+    } = port;
+    let slots = Arc::new(Semaphore::new(4096));
     let mut retry = Duration::from_millis(100);
     loop {
         let (socket, _) = match listener.accept().await {
@@ -350,6 +297,15 @@ async fn connect(
     slot: tokio::sync::OwnedSemaphorePermit,
     stopping: stop::Stopping,
 ) -> Result<()> {
+    if !closed_shards(&ctx)?.is_empty() {
+        drop(socket);
+        // A Module that panicked is gone, and with the players shut out nobody else may ask for it.
+        static OPENING: Semaphore = Semaphore::const_new(1);
+        if let Ok(_opening) = OPENING.try_acquire() {
+            open_shards(&ctx).await?;
+        }
+        return Ok(());
+    }
     socket.set_nodelay(true)?;
     let database = ctx
         .lookup_database_identity(database)
@@ -368,7 +324,7 @@ async fn connect(
     let shard = shard?;
     let served = match kind {
         Listener::World => serve(&ctx, shard, connection_id, socket, stopping).await,
-        Listener::Logon => serve_logon(shard, socket, stopping).await,
+        Listener::Logon => serve_logon(&ctx, shard, socket, stopping).await,
     };
     if let Err(error) = served {
         log::debug!("native {kind:?} transport: {error:#}");
@@ -443,6 +399,8 @@ async fn serve(
         wire::write_plain(&mut socket, challenge).await?;
         let proof = wire::read_client(&mut socket, None);
         let (opcode, body) = stop::unless_begun(&mut stopping, proof).await?;
+        // The client can take its time, and a Shard may have closed since it connected.
+        require_open_shards(ctx)?;
         request(client, "native_world_receive", &(opcode, body)).await?;
         let reply = deliveries.recv().await.context("native feed closed")?;
         let Some(cipher) = reply.cipher else {
@@ -561,6 +519,7 @@ async fn serve(
 }
 
 async fn serve_logon(
+    ctx: &StandaloneEnv,
     shard: Shard,
     mut socket: TcpStream,
     mut stopping: stop::Stopping,
@@ -587,6 +546,9 @@ async fn serve_logon(
         let exchange = async {
             let frame = wire::read_logon(&mut socket);
             let frame = stop::unless_begun(&mut stopping, frame).await?;
+            if !authenticated {
+                require_open_shards(ctx)?;
+            }
             request(&client, "native_logon_receive", &(frame, entropy::<32>())).await?;
             let delivery = deliveries.recv().await.context("native feed closed")?;
             wire::write_logon(&mut socket, delivery).await
