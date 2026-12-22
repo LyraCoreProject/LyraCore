@@ -1890,30 +1890,25 @@ impl IdleSink for CtxWorld<'_> {
         Some(path.points)
     }
     fn navigate(&self, guid: u64, to: (f32, f32), max_step: f32, stop_dist: f32) -> (f32, f32) {
-        self.ctx
-            .db
-            .game_world_entity()
-            .guid()
-            .find(guid)
-            .map_or(to, |c| {
-                let from = self.position_of(&c);
-                if c.movement_flags & lyracore_shared::movement_flags::ON_TRANSPORT != 0 {
-                    return lyracore_shared::movement_path::chase_step(
-                        from.x, from.y, to.0, to.1, max_step, stop_dist,
-                    );
-                }
-                let step = crate::nav::nav_step(
-                    self.ctx,
-                    c.map_id,
-                    c.instance_id,
-                    (from.x, from.y),
-                    to,
-                    max_step,
-                    stop_dist,
-                    from.z,
+        crate::pass::unit(self.ctx, guid).map_or(to, |c| {
+            let from = self.position_of(&c);
+            if c.movement_flags & lyracore_shared::movement_flags::ON_TRANSPORT != 0 {
+                return lyracore_shared::movement_path::chase_step(
+                    from.x, from.y, to.0, to.1, max_step, stop_dist,
                 );
-                crate::creatures::habitat::step(self.ctx, &c, (from.x, from.y), step)
-            })
+            }
+            let step = crate::nav::nav_step(
+                self.ctx,
+                c.map_id,
+                c.instance_id,
+                (from.x, from.y),
+                to,
+                max_step,
+                stop_dist,
+                from.z,
+            );
+            crate::creatures::habitat::step(self.ctx, &c, (from.x, from.y), step)
+        })
     }
     fn roll(&self) -> u32 {
         self.ctx.random()
@@ -1983,6 +1978,7 @@ impl IdleSink for CtxWorld<'_> {
         {
             return false;
         }
+        let _timer = super::profile::span("idle.wander_write");
         let course = leg::Course::on_ground(
             self.ctx,
             &unit,
