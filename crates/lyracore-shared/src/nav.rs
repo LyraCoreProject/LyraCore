@@ -105,8 +105,13 @@ pub struct NavCellData {
     pub obs: Vec<u8>,
 }
 
+type CachedTile = ((u16, u16), Option<NavCellData>);
+
 struct Cache<'a, F: FnMut(u16, u16) -> Option<NavCellData>> {
     fetch: &'a mut F,
+    // Neighbouring nodes usually share a tile. Keep a slot for each tile
+    // touching a corner and fall back to the full map on longer routes.
+    nearby: [Option<CachedTile>; 4],
     seen: std::collections::HashMap<(u16, u16), Option<NavCellData>>,
 }
 
@@ -114,15 +119,23 @@ impl<'a, F: FnMut(u16, u16) -> Option<NavCellData>> Cache<'a, F> {
     fn new(fetch: &'a mut F) -> Self {
         Self {
             fetch,
+            nearby: [const { None }; 4],
             seen: std::collections::HashMap::new(),
         }
     }
     fn get(&mut self, cx: u16, cy: u16) -> Option<&NavCellData> {
-        let f = &mut self.fetch;
-        self.seen
-            .entry((cx, cy))
-            .or_insert_with(|| f(cx, cy))
-            .as_ref()
+        let slot = &mut self.nearby[usize::from((cx & 1) * 2 + (cy & 1))];
+        let key = (cx, cy);
+        if slot.as_ref().is_none_or(|(at, _)| *at != key) {
+            let cell = self
+                .seen
+                .remove(&key)
+                .unwrap_or_else(|| (self.fetch)(cx, cy));
+            if let Some((old, value)) = slot.replace((key, cell)) {
+                self.seen.insert(old, value);
+            }
+        }
+        slot.as_ref()?.1.as_ref()
     }
 }
 
@@ -532,15 +545,15 @@ fn search_leg(
     let remaining = |x, y| h(x, y).saturating_sub((stop_dist / NAV_RES * 14.0).ceil() as u64);
     let priority = |cost, x, y| cost * 4 + remaining(x, y) * 5;
     let mut open: BinaryHeap<Reverse<(u64, u64, u32, u32)>> = BinaryHeap::new();
-    let mut g_cost: HashMap<(u32, u32), u64> = HashMap::new();
-    let mut came: HashMap<(u32, u32), (u32, u32)> = HashMap::new();
-    g_cost.insert((sx, sy), 0);
+    // Record a node's cost and predecessor together on the same lookup.
+    let mut reached = HashMap::new();
+    reached.insert((sx, sy), (0u64, (sx, sy)));
     open.push(Reverse((priority(0, sx, sy), h(sx, sy), sx, sy)));
     let mut expanded = 0u32;
     let mut found = false;
     let mut best = ((sx, sy), h(sx, sy));
     while let Some(Reverse((score, _, x, y))) = open.pop() {
-        let g0 = g_cost[&(x, y)];
+        let g0 = reached[&(x, y)].0;
         if score != priority(g0, x, y) {
             continue;
         }
@@ -561,7 +574,9 @@ fn search_leg(
         if hxy < best.1 {
             best = ((x, y), hxy);
         }
-        for (dx, dy) in [
+        // The four cardinal checks also decide which diagonals can pass.
+        let mut clear = [false; 4];
+        for (direction, (dx, dy)) in [
             (1i64, 0i64),
             (-1, 0),
             (0, 1),
@@ -570,7 +585,10 @@ fn search_leg(
             (1, -1),
             (-1, 1),
             (-1, -1),
-        ] {
+        ]
+        .into_iter()
+        .enumerate()
+        {
             let (nx, ny) = (x as i64 + dx, y as i64 + dy);
             if nx < 0 || ny < 0 {
                 continue;
@@ -579,17 +597,18 @@ fn search_leg(
             if !grid_walkable(&mut cache, nx, ny) {
                 continue;
             }
-            if dx != 0
-                && dy != 0
-                && (!grid_walkable(&mut cache, nx, y) || !grid_walkable(&mut cache, x, ny))
-            {
+            let step = if direction < 4 {
+                clear[direction] = true;
+                10
+            } else if clear[usize::from(dx < 0)] && clear[2 + usize::from(dy < 0)] {
+                14
+            } else {
                 continue;
-            }
-            let step = if dx != 0 && dy != 0 { 14 } else { 10 };
+            };
             let ng = g0 + step;
-            if g_cost.get(&(nx, ny)).is_none_or(|&old| ng < old) {
-                g_cost.insert((nx, ny), ng);
-                came.insert((nx, ny), (x, y));
+            let node = reached.entry((nx, ny)).or_insert((u64::MAX, (x, y)));
+            if ng < node.0 {
+                *node = (ng, (x, y));
                 open.push(Reverse((priority(ng, nx, ny), h(nx, ny), nx, ny)));
             }
         }
@@ -603,11 +622,10 @@ fn search_leg(
         best.0
     };
     let mut cells = vec![end];
-    while let Some(&prev) = came.get(cells.last().unwrap()) {
-        cells.push(prev);
-        if prev == (sx, sy) {
-            break;
-        }
+    let mut at = end;
+    while at != (sx, sy) {
+        at = reached[&at].1;
+        cells.push(at);
     }
     cells.reverse();
     let pts: Vec<(f32, f32)> = cells
