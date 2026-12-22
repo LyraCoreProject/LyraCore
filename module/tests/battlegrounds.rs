@@ -772,13 +772,20 @@ fn a_restart_ends_a_battleground_and_leaves_everyone_alive_where_they_queued() {
             .is_empty(),
         "the dead one is alive again"
     );
+    assert!(
+        shard
+            .query_rows("SELECT character_guid FROM game_battleground_entry_point")
+            .is_empty(),
+        "nobody is left who could return"
+    );
 }
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_place_in_a_queue_lasts_a_minute_after_a_restart() {
     let shard = warsong("battleground-restart-queue", 2);
-    fill(&shard, 1, 0);
+    // Like a Character that queued from another Shard, the second one is not online here.
+    fill(&shard, 1, 1);
     shard.assert_sql(&format!(
         "UPDATE game_character SET online = true WHERE guid = {FILLED}"
     ));
@@ -790,7 +797,7 @@ fn a_place_in_a_queue_lasts_a_minute_after_a_restart() {
 
     shard.start_shard_again();
     advance(&shard, 58);
-    assert_eq!(places(), 1);
+    assert_eq!(places(), 2);
     advance(&shard, 4);
     assert_eq!(places(), 0);
 }

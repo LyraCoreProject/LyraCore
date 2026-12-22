@@ -601,6 +601,9 @@ fn a_won_item_of_more_than_one_stack_comes_in_a_letter_for_each_stack() {
     stage.shard.assert_sql(&format!(
         "UPDATE game_corpse_loot SET count = 25 WHERE id = {JERKY_ROW}"
     ));
+    stage.shard.assert_sql(&format!(
+        "UPDATE game_item_template SET max_stack = 20 WHERE entry = {FIXTURE_JERKY}"
+    ));
     stage.fill_backpack();
     assert_failed_award(&mut stage, vote_kind::NEED, 0x32);
 

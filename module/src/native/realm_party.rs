@@ -509,6 +509,7 @@ pub(super) fn restarted(ctx: &ReducerContext) {
         if let Err(error) = record_presence(ctx, character) {
             spacetimedb::log::warn!("Group presence of {guid} at a restart: {error}");
         }
+        crate::meeting_stone::remove_solo_seeker(ctx, guid);
     }
 }
 
