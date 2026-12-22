@@ -790,7 +790,7 @@ fn a_place_in_a_queue_lasts_a_minute_after_a_restart() {
     };
 
     // The tick does not outlast the restart.
-    shard.assert_sql("DELETE FROM game_battleground_tick");
+    shard.clear_schedule("game_battleground_tick");
     shard.assert_sql("DELETE FROM game_creature_tick_cursor");
     shard.assert_call("debug_start_shard", &[]);
     advance(&shard, 58);
