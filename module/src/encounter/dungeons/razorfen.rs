@@ -511,7 +511,7 @@ pub fn advance_razorfen(ctx: &ReducerContext, row: RazorfenEscort) {
             delta,
         )
     {
-        crate::creatures::despawn_creature_entity(ctx, row.actor);
+        let _ = eventai::mobility::force_despawn(ctx, row.actor, 0);
         return;
     }
     if now >= row.due_ms {
@@ -682,7 +682,7 @@ fn finish(ctx: &ReducerContext, unit: &WorldEntity, row: &RazorfenEscort) {
             }
         }
     }
-    crate::creatures::despawn_creature_entity(ctx, unit.guid);
+    let _ = eventai::mobility::force_despawn(ctx, unit.guid, 0);
 }
 
 #[cfg(test)]

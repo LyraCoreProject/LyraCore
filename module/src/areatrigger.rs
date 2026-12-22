@@ -533,6 +533,18 @@ pub(crate) fn clear_instance_cooldowns(ctx: &ReducerContext, instance_id: u64) {
         .delete(instance_id);
 }
 
+fn cooldown_key(instance_id: u64, trigger_id: u32) -> u128 {
+    (u128::from(instance_id) << 32) | u128::from(trigger_id)
+}
+
+fn trigger_on_cooldown(ctx: &ReducerContext, instance_id: u64, trigger_id: u32) -> bool {
+    ctx.db
+        .game_area_trigger_cooldown()
+        .key()
+        .find(cooldown_key(instance_id, trigger_id))
+        .is_some_and(|row| row.ready_at_secs > crate::time::now_secs(ctx))
+}
+
 fn take_trigger_cooldown(
     ctx: &ReducerContext,
     instance_id: u64,
@@ -543,7 +555,7 @@ fn take_trigger_cooldown(
         return true;
     }
     let timers = ctx.db.game_area_trigger_cooldown();
-    let key = (u128::from(instance_id) << 32) | u128::from(trigger_id);
+    let key = cooldown_key(instance_id, trigger_id);
     let now = crate::time::now_secs(ctx);
     let timer = AreaTriggerCooldown {
         key,

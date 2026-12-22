@@ -33,7 +33,7 @@ pub(crate) fn enter(ctx: &ReducerContext, player: &WorldEntity) -> bool {
     upsert_state_row(ctx, instance, CATHEDRAL, ENCOUNTER_IN_PROGRESS, 1);
     set_object(ctx, player, 104591, true);
     if let Some(unit) = living(ctx, player, WHITEMANE).filter(|u| !u.in_combat()) {
-        crate::creatures::despawn_creature_entity(ctx, unit.guid);
+        let _ = crate::creatures::eventai::mobility::force_despawn(ctx, unit.guid, 0);
     }
     for &entry in REACTORS {
         for unit in ctx.db.game_world_entity().by_entry().filter(entry) {
