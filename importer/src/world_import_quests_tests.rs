@@ -1140,6 +1140,34 @@ fn the_selected_hive_start_and_object_reward_scripts_keep_their_bindings() {
 }
 
 #[test]
+fn a_reward_that_its_spell_can_keep_back_is_reported() {
+    let source = crate::world_source::fixture_sql(
+        "CREATE TABLE spell_template (entry INTEGER, build INTEGER, speed REAL,
+            effect1 INTEGER, effect2 INTEGER, effect3 INTEGER, effectTriggerSpell1 INTEGER,
+            effectTriggerSpell2 INTEGER, effectTriggerSpell3 INTEGER, PRIMARY KEY(entry,build));
+        INSERT INTO spell_template VALUES
+            (1,5875,0,36,44,0,900,0,0),(2,5875,40,6,0,0,0,0,0),(3,5875,0,24,0,0,0,0,0),
+            (4,5875,0,6,6,0,0,900,0),(900,5875,0,5,0,0,0,0,0),
+            (5,5875,40,45,0,0,0,0,0),(6,5875,0,24,6,0,0,0,0),(7,5875,0,6,0,0,8,0,0),
+            (8,5875,0,64,0,0,9,0,0),(9,5875,0,103,64,0,0,8,0),(10,5875,0,77,0,0,0,0,0),
+            (11,5875,0,77,0,0,0,0,0),(12,5875,0,6,0,0,11,0,0);
+        CREATE TABLE spell_scripts (id INTEGER, delay INTEGER, command INTEGER,
+            condition_id INTEGER);
+        INSERT INTO spell_scripts VALUES (11,0,17,0);
+        CREATE TABLE quest_template (entry INTEGER, patch INTEGER, RewSpell INTEGER,
+            RewSpellCast INTEGER, PRIMARY KEY(entry,patch));
+        INSERT INTO quest_template VALUES (1,0,1,0),(2,0,2,0),(3,0,3,0),(4,0,4,0),(10,0,5,1),
+            (5,0,5,0),(6,0,0,6),(7,0,1,7),(8,0,10,0),(9,0,11,0),(11,0,5,0),(12,0,0,0),
+            (13,0,12,0);",
+    );
+    let imported = HashSet::from([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 13]);
+    assert_eq!(
+        rewards_that_pay_late(&source, &imported).unwrap(),
+        [5, 6, 7, 9, 13]
+    );
+}
+
+#[test]
 fn preserved_quest_flags_are_not_unsupported_special_flags() {
     for (flags, missing) in [(3, false), (4, true)] {
         let source = source();
@@ -1160,7 +1188,16 @@ fn preserved_quest_flags_are_not_unsupported_special_flags() {
             crate::load::texts(&quests.flags),
             ["quest_entry=100,flags=8"]
         );
-        let report = findings(&source, &quests, &items, &objects, &[], BTreeMap::new()).unwrap();
+        let report = findings(
+            &source,
+            &quests,
+            &items,
+            &objects,
+            &[],
+            &[],
+            BTreeMap::new(),
+        )
+        .unwrap();
         assert_eq!(
             report["findings"]
                 .as_array()

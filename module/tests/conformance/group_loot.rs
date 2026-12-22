@@ -446,6 +446,15 @@ fn a_need_winner_with_full_bags_keeps_the_item_reserved() {
     assert!(open_corpse_on(&mut second_connection, stage.corpse).is_empty());
 }
 
+/// Starts the clock long after the corpse was due to decay.
+fn decay_corpse(stage: &Stage) {
+    stage
+        .shard
+        .assert_call("debug_start_virtual_clock", &["2000000000000000"]);
+    stage.shard.assert_call("debug_advance_roll_batch", &["40"]);
+    assert_eq!(stage.loot_rows(), 0);
+}
+
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_won_item_that_did_not_fit_comes_by_mail_when_its_corpse_goes() {
@@ -461,13 +470,8 @@ fn a_won_item_that_did_not_fit_comes_by_mail_when_its_corpse_goes() {
     stage.fill_backpack();
     assert_failed_award(&mut stage, vote_kind::NEED, 0x32);
 
-    // The clock starts long after the corpse was due to decay.
-    stage
-        .shard
-        .assert_call("debug_start_virtual_clock", &["2000000000000000"]);
-    stage.shard.assert_call("debug_advance_roll_batch", &["40"]);
+    decay_corpse(&stage);
 
-    assert_eq!(stage.loot_rows(), 0);
     let letters = stage.shard.query_rows(
         "SELECT recipient_guid, sender_entry, item_entry, item_stack_count FROM game_mail",
     );
@@ -476,6 +480,39 @@ fn a_won_item_that_did_not_fit_comes_by_mail_when_its_corpse_goes() {
     assert_eq!(letters[0]["sender_entry"], TEST_WOLF_ENTRY.to_string());
     assert_eq!(letters[0]["item_entry"], FIXTURE_JERKY.to_string());
     assert_eq!(letters[0]["item_stack_count"], "1");
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_won_item_of_more_than_one_stack_comes_in_a_letter_for_each_stack() {
+    let mut stage = stage("group-loot-won-mail-stacks");
+    let (second, _other) = stage.second_looter();
+    let group = group_with(&stage, &[second]);
+    stage_roll(
+        &stage.shard,
+        stage.corpse,
+        &group,
+        &[(stage.character, None), (second, Some(vote_kind::PASS))],
+    );
+    stage.shard.assert_sql(&format!(
+        "UPDATE game_corpse_loot SET count = 25 WHERE id = {JERKY_ROW}"
+    ));
+    stage.fill_backpack();
+    assert_failed_award(&mut stage, vote_kind::NEED, 0x32);
+
+    decay_corpse(&stage);
+
+    let mut stacks: Vec<u32> = stage
+        .shard
+        .query_rows(&format!(
+            "SELECT item_stack_count FROM game_mail WHERE recipient_guid = {} AND item_entry = {FIXTURE_JERKY}",
+            stage.character
+        ))
+        .iter()
+        .map(|row| row["item_stack_count"].parse().unwrap())
+        .collect();
+    stacks.sort_unstable();
+    assert_eq!(stacks, [5, 20]);
 }
 
 #[test]
