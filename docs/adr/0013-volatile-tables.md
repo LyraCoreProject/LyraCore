@@ -357,6 +357,9 @@ Operator a setting or a record, if this row vanished?**
 | Schedules for auctions, mail, Item expiry, honor, raid resets, Game Events, Transfers and Peer Calls | Durable |
 | World Sessions, AOI Grants, Motion Permits, delivery | Volatile |
 
+`module/src/restart_tables.rs` names every table of the Module and what the start does with it. A test
+fails for a table that it does not name.
+
 ## 8. Stages
 
 Each stage leaves a Realm that is safe to run. Each is one PR, except stage 2, which is two.

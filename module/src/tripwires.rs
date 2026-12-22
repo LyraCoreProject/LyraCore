@@ -2515,7 +2515,7 @@ mod creature_teardown_architecture_test {
 
     /// Each table a creature keeps for its life, and the call path from the teardown to the
     /// function that deletes its row. An empty path means the teardown deletes the row itself.
-    const CLEARED: &[(&str, &[(&str, &str)])] = &[
+    pub(super) const CLEARED: &[(&str, &[(&str, &str)])] = &[
         (
             "game_silithus_scene",
             &[("module/src/creatures/silithus.rs", "forget")],
@@ -4298,5 +4298,135 @@ mod character_save_architecture_test {
                 file.display()
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod restart_table_architecture_test {
+    use std::collections::{BTreeMap, BTreeSet};
+
+    use super::character_owned_tripwire::{extract_tables, scanned_files};
+    use super::creature_teardown_architecture_test::CLEARED;
+    use crate::restart_tables::{Group, EMPTIED, KEPT, SETTLED};
+
+    const LISTS: [(&str, &[Group]); 3] =
+        [("EMPTIED", EMPTIED), ("SETTLED", SETTLED), ("KEPT", KEPT)];
+
+    /// Each declared table and the code of its fields.
+    fn tables(source: &str) -> BTreeMap<String, String> {
+        extract_tables(&source.replace("#[spacetimedb::table(", "#[table("))
+            .into_iter()
+            .map(|(table, fields, _)| (table, fields))
+            .collect()
+    }
+
+    fn declared() -> BTreeMap<String, String> {
+        scanned_files()
+            .iter()
+            .filter(|file| !file.ends_with("tripwires.rs"))
+            .flat_map(|file| {
+                tables(
+                    &std::fs::read_to_string(file)
+                        .unwrap_or_else(|e| panic!("cannot read {}: {e}", file.display())),
+                )
+            })
+            .collect()
+    }
+
+    fn named(groups: &[Group]) -> BTreeSet<&'static str> {
+        groups
+            .iter()
+            .flat_map(|(_, tables)| *tables)
+            .copied()
+            .collect()
+    }
+
+    /// What is wrong with the lists: a table that none names, a name without a table, and a table
+    /// that is named twice.
+    fn faults(declared: &BTreeSet<&str>, lists: &[(&str, &[Group])]) -> Vec<String> {
+        let mut places: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+        for (list, groups) in lists {
+            for table in groups.iter().flat_map(|(_, tables)| *tables) {
+                places.entry(table).or_default().push(list);
+            }
+        }
+        let unnamed = declared
+            .iter()
+            .filter(|table| !places.contains_key(*table))
+            .map(|table| format!("{table}: no list names it"));
+        let wrong = places.iter().filter_map(|(table, lists)| {
+            if !declared.contains(table) {
+                Some(format!("{table}: no such table"))
+            } else if lists.len() > 1 {
+                Some(format!("{table}: named in {}", lists.join(" and ")))
+            } else {
+                None
+            }
+        });
+        unnamed.chain(wrong).collect()
+    }
+
+    #[test]
+    fn every_table_says_what_a_restart_does_with_it() {
+        let declared = declared();
+        assert!(!declared.is_empty(), "the scan found no table");
+        let faults = faults(&declared.keys().map(String::as_str).collect(), &LISTS);
+        assert!(
+            faults.is_empty(),
+            "`restart_tables.rs` puts every table in one of EMPTIED, SETTLED and KEPT; its first \
+             lines and docs/adr/0013-volatile-tables.md §7 say which:\n{}",
+            faults.join("\n")
+        );
+    }
+
+    #[test]
+    fn a_restart_keeps_nothing_that_belongs_to_a_unit() {
+        let emptied = named(EMPTIED);
+        let lives: Vec<_> = declared()
+            .into_iter()
+            .filter(|(table, fields)| {
+                fields.contains("life: u64") && !emptied.contains(table.as_str())
+            })
+            .map(|(table, _)| table)
+            .collect();
+        assert!(
+            lives.is_empty(),
+            "a `life` names a unit that a restart ends, so these belong in EMPTIED: {lives:?}"
+        );
+        let kept = named(KEPT);
+        let left: Vec<_> = CLEARED
+            .iter()
+            .map(|(table, _)| *table)
+            .filter(|table| kept.contains(table))
+            .collect();
+        assert!(
+            left.is_empty(),
+            "the teardown of a creature deletes its rows here, so a restart must too: {left:?}"
+        );
+    }
+
+    #[test]
+    fn the_check_sees_both_attributes_and_each_fault() {
+        let declared = tables(
+            "#[table(accessor = game_a, scheduled(run))]\npub struct A { pub life: u64 }\n\
+             #[spacetimedb::table(accessor = game_b)]\nstruct B { id: u64 }\n\
+             #[table(accessor = game_c)]\nstruct C { id: u64 }",
+        );
+        assert!(declared["game_a"].contains("life: u64"));
+        let found = faults(
+            &declared.keys().map(String::as_str).collect(),
+            &[
+                ("ONE", &[("", &["game_a", "game_gone"])]),
+                ("TWO", &[("", &["game_a", "game_b"])]),
+            ],
+        );
+        assert_eq!(
+            found,
+            [
+                "game_c: no list names it",
+                "game_a: named in ONE and TWO",
+                "game_gone: no such table"
+            ]
+        );
     }
 }
