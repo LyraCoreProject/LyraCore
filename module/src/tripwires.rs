@@ -3359,6 +3359,7 @@ mod combat_rows_forget_tripwire {
         "note_spread",
         "queue_mound_player", // Only changes the target queue in game_ouro_mound.
         "reached_owner",      // Only clears command_follow on game_pet_command.
+        "read_sight_cell",    // SightCells only retains rows read from game_world_entity.by_cell.
         "restore",
         "retry_escape_at",
         "set_autocast_due",
