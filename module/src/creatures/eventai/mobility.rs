@@ -685,10 +685,7 @@ fn respawn_dynamic(
     }
     crate::creatures::reset_creature_lifecycle(ctx, guid);
     crate::loot::reap_corpse_loot_family(ctx, guid);
-    ctx.db
-        .game_creature_corpse_timer()
-        .creature_guid()
-        .delete(guid);
+    crate::creatures::tick::cancel_corpse(ctx, guid);
     unit.npc_flags = flags;
     unit.dynamic_flags = 0;
     unit.unit_flags &= !lyracore_shared::constants::unit_flags::STUNNED;
@@ -2054,7 +2051,7 @@ fn apply_summon_expiry(ctx: &ReducerContext, expiry: CreatureAiSummonExpiry) {
                 .game_creature_corpse_timer()
                 .creature_guid()
                 .find(guid)
-                .map_or(crate::time::now(ctx), |row| row.respawn_at);
+                .map_or(crate::time::now(ctx), |row| row.summon_respawn_at());
             wait_for_respawn(ctx, expiry, &creature, due);
         } else {
             despawn_temporary_summon(ctx, guid);

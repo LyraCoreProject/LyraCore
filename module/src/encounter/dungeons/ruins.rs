@@ -174,18 +174,14 @@ pub(crate) fn notify(
             let deadline = now
                 .checked_add(TimeDuration::from_micros(seconds * 1_000_000))
                 .unwrap_or(now);
-            // Decay transfers this life's deadline to the spawn. Never change the
-            // imported delay range or arm the spawn index while a corpse owns it.
+            // Never change the imported delay range.
             let timers = ctx.db.game_creature_corpse_timer();
-            if let Some(mut timer) = timers.creature_guid().find(guid) {
-                timer.respawn_at = deadline;
+            if let Some(timer) = timers.creature_guid().find(guid) {
                 spawn.despawn_at = timer.decay_at.min(deadline);
-                timers.creature_guid().update(timer);
             } else if unit.is_none() && time::is_never(ctx, spawn.respawn_at) {
                 continue;
-            } else {
-                spawn.respawn_at = deadline;
             }
+            spawn.respawn_at = deadline;
             spawns.guid().update(spawn);
         }
     }

@@ -1,6 +1,4 @@
-use spacetimedb::{table, ReducerContext, Timestamp};
-
-use super::tick::game_creature_corpse_timer;
+use spacetimedb::{table, ReducerContext};
 
 use crate::{
     game_creature_spawn, game_melee_attack, game_world_entity, CreatureSpawn, WorldEntity,
@@ -146,33 +144,12 @@ pub(crate) fn can_spawn(ctx: &ReducerContext, spawn: &CreatureSpawn) -> bool {
         |source| ctx.db.game_creature_spawn_link().source_guid().find(source),
         |master| {
             let pending = |row: CreatureSpawn| {
-                if row.instance_id != spawn.instance_id {
-                    return false;
-                }
-                if crate::time::is_never(ctx, row.respawn_at) {
-                    !crate::time::is_never(ctx, row.despawn_at)
-                        && corpse_blocks_link(
-                            crate::time::now(ctx),
-                            ctx.db
-                                .game_creature_corpse_timer()
-                                .creature_guid()
-                                .find(row.guid)
-                                .map(|timer| timer.respawn_at),
-                        )
-                } else {
-                    row.respawn_at > crate::time::now(ctx)
-                }
+                row.instance_id == spawn.instance_id && row.respawn_pending(ctx)
             };
             (spawn.instance_id == 0 && spawns.guid().find(master).is_some_and(pending))
                 || spawns.by_source_guid().filter(master).any(pending)
         },
     )
-}
-
-// Loot can hold the corpse past its respawn time. Only legacy corpses with
-// no recorded roll have to wait for decay to determine their deadline.
-fn corpse_blocks_link(now: Timestamp, respawn_at: Option<Timestamp>) -> bool {
-    respawn_at.is_none_or(|deadline| deadline > now)
 }
 
 fn allows(
@@ -199,16 +176,6 @@ fn allows(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_master_held_for_loot_releases_its_follower_at_the_respawn_deadline() {
-        let deadline = Timestamp::from_micros_since_unix_epoch(60_000_000);
-        let before = Timestamp::UNIX_EPOCH;
-        assert!(corpse_blocks_link(before, Some(deadline)));
-        assert!(!corpse_blocks_link(deadline, Some(deadline)));
-        assert!(!corpse_blocks_link(deadline, Some(before)));
-        assert!(corpse_blocks_link(deadline, None));
-    }
 
     #[test]
     fn a_ready_master_must_also_pass_its_own_spawn_gate() {

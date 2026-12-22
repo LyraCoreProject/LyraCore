@@ -6,7 +6,6 @@ use super::{
         MovementOperation, StartWaypoints,
     },
     patrol::{CreatureFormation, AGGRO_TOGETHER, EVADE_TOGETHER, FORMATION_MOVE},
-    tick::game_creature_corpse_timer,
     SummonLocation, TickScope,
 };
 use crate::{game_melee_attack, game_world_entity, time, world, WorldEntity};
@@ -206,10 +205,7 @@ fn revive(ctx: &ReducerContext, mut unit: WorldEntity, leader: u64) {
     let guid = unit.guid;
     crate::loot::reap_corpse_loot_family(ctx, guid);
     crate::loot::tag::clear(ctx, guid);
-    ctx.db
-        .game_creature_corpse_timer()
-        .creature_guid()
-        .delete(guid);
+    super::tick::cancel_corpse(ctx, guid);
     stand(&mut unit);
     let unit = unit.update(ctx);
     let pose = crate::world::position(ctx, &unit);
