@@ -717,7 +717,7 @@ fn release_on_restart(event: Option<&GameEvent>) -> bool {
     event.is_some_and(|event| !event.scripted)
 }
 
-/// The previous start markers suppress duplicate mail, even when a resumed event announces.
+/// The previous start markers suppress duplicate mail.
 pub(crate) fn restart(ctx: &ReducerContext) {
     crate::native::realm_events::restart(ctx);
     let overrides = ctx.db.game_event_override();
@@ -727,16 +727,14 @@ pub(crate) fn restart(ctx: &ReducerContext) {
             overrides.event_entry().delete(row.event_entry);
         }
     }
+    scourge::restart(ctx);
     reconcile_within(ctx, CHANGES_PER_PASS, Pass::Restart);
-}
-
-fn announces(state: GameEventState, was_running: bool, restarting: bool) -> bool {
-    state == GameEventState::Active && (restarting || !was_running)
 }
 
 #[derive(PartialEq)]
 enum Pass {
     Ordinary,
+    /// Announces nothing. The World Sessions that the start still finds have ended.
     Restart,
     Campaign,
 }
@@ -761,7 +759,7 @@ fn reconcile_within(ctx: &ReducerContext, mut budget: usize, pass: Pass) {
         if (90..=95).contains(&event_entry) && was_running != (state == GameEventState::Active) {
             scourge::zone_changed(ctx, event_entry, !was_running);
         }
-        if announce && announces(state, was_running, pass == Pass::Restart) {
+        if announce && pass != Pass::Restart && state == GameEventState::Active && !was_running {
             announce_start(ctx, event_entry, &mut recipients);
         }
         let status = retarget(
@@ -1309,16 +1307,6 @@ mod tests {
             let retained = (!release_on_restart(Some(&scheduled))).then_some(forced);
             assert_eq!(event_state(Some(&scheduled), retained, now), expected);
         }
-    }
-
-    #[test]
-    fn a_resumed_event_announces_once_at_restart() {
-        use GameEventState::*;
-        assert!(announces(Active, false, false));
-        assert!(announces(Active, true, true));
-        assert!(!announces(Active, true, false));
-        assert!(!announces(Inactive, true, true));
-        assert!(!announces(Unscheduled, false, true));
     }
 
     #[test]

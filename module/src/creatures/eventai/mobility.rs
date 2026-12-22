@@ -1931,7 +1931,7 @@ pub(crate) fn corpse_changed(ctx: &ReducerContext, guid: u64) {
     }
 }
 
-/// TemporarySummon::SaveToDB is empty. Native Host calls this once per process and Shard.
+/// `TemporarySummon::SaveToDB` is empty. The Shard Start calls this.
 pub(crate) fn clear_on_restart(ctx: &ReducerContext) {
     let table = ctx.db.game_creature_ai_summon_expiry();
     let guids: Vec<_> = table

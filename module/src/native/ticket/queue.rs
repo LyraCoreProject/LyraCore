@@ -14,7 +14,7 @@ pub struct FirstTicket {
     modified: u64,
 }
 
-#[derive(Clone, Default, SpacetimeType)]
+#[derive(Clone, Default, SpacetimeType, PartialEq, Eq)]
 pub struct Ages {
     first: Option<FirstTicket>,
     changed: u64,
@@ -135,6 +135,20 @@ pub(in crate::native) fn publish(ctx: &ReducerContext) {
     }
 }
 
+/// A Shard Start calls this for its change of the queue. A report that still waits for the Realm
+/// Shard is enough, because [`Message::answered`] sends the queue of then after it.
+pub(super) fn publish_unless_waiting(ctx: &ReducerContext) {
+    if !report_waits(ctx, |_| true) {
+        publish(ctx);
+    }
+}
+
+fn report_waits(ctx: &ReducerContext, with: impl Fn(&Ages) -> bool) -> bool {
+    peer_call::unsettled::<Message>(ctx)
+        .iter()
+        .any(|(_, message)| matches!(message, Message::Report(row) if with(&row.ages)))
+}
+
 fn report_others(ctx: &ReducerContext, target: Identity) {
     let worlds = directory::worlds(ctx);
     let mut ages = Ages::default();
@@ -233,6 +247,23 @@ pub(super) fn resolve(
 }
 
 impl Message {
+    pub(in crate::native) fn answered(
+        self,
+        ctx: &ReducerContext,
+        outcome: peer_call::Outcome,
+    ) -> peer_call::Answer {
+        if matches!(outcome, peer_call::Outcome::Undelivered(_)) {
+            return peer_call::Answer::Resend;
+        }
+        if let Self::Report(row) = self {
+            let ages = local(ctx);
+            if row.ages != ages && !report_waits(ctx, |waiting| *waiting == ages) {
+                publish(ctx);
+            }
+        }
+        peer_call::Answer::Settled
+    }
+
     pub(in crate::native) fn apply(self, ctx: &ReducerContext) -> Result<(), String> {
         let authority = world_shard(ctx).is_some();
         if authority {

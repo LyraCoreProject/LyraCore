@@ -1,4 +1,5 @@
 mod random;
+mod search;
 use crate::geometry_generation::{self, GeometryKind};
 use lyracore_shared::movement_path::chase_step;
 #[cfg(feature = "debug_reducers")]
@@ -817,7 +818,8 @@ impl<'a> RouteCells<'a> {
         if let (Some(cx), Some(cy)) = (cell_index(cur.0), cell_index(cur.1)) {
             self.fetch(cx, cy);
         }
-        let search = nav::find_leg_in_range_ex(
+        let search = search::plan(
+            self.map_id,
             &mut |cx, cy| self.fetch(cx, cy),
             cur,
             dest,

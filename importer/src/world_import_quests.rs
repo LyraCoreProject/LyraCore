@@ -293,6 +293,113 @@ fn with_module_credit_quests(
     Ok(sources)
 }
 
+/// The quests whose reward spell can keep something back when its cast is accepted, which the Module
+/// takes for the delivery (`module/src/quest/reward_spell.rs`). What a Character keeps must not fly
+/// to it, must not come from a spell that this one casts, and an Item must not share the spell with
+/// anything else, because it goes by mail instead of the cast when the bags are full. A script of the
+/// spell runs later, so any script counts. What the Module does itself for a dummy is not seen here.
+fn rewards_that_pay_late(dump: &impl TableRows, entries: &HashSet<u64>) -> Result<Vec<u32>> {
+    const CREATE_ITEM: u32 = 24;
+    const LEARN_SPELL: u32 = 36;
+    const LEARN_PET_SPELL: u32 = 57;
+    // With a skill step, honor, reputation and a skill.
+    const KEPT: [u32; 8] = [
+        QUEST_COMPLETE_EFFECT,
+        CREATE_ITEM,
+        LEARN_SPELL,
+        44,
+        45,
+        LEARN_PET_SPELL,
+        103,
+        118,
+    ];
+    struct Reward {
+        flies: bool,
+        scripted: bool,
+        effects: Vec<u32>,
+        casts: Vec<u32>,
+    }
+    impl Reward {
+        fn gives_to_keep(&self) -> bool {
+            self.effects.iter().any(|effect| KEPT.contains(effect))
+        }
+    }
+    let columns = [
+        "entry",
+        "speed",
+        "effect1",
+        "effect2",
+        "effect3",
+        "effectTriggerSpell1",
+        "effectTriggerSpell2",
+        "effectTriggerSpell3",
+    ];
+    let scripted = dump
+        .columns("spell_scripts", &["id"])?
+        .iter()
+        .map(|row| row.number::<u32>("id"))
+        .collect::<Result<HashSet<_>>>()?;
+    let mut spells = BTreeMap::new();
+    for row in dump.columns("spell_template", &columns)?.iter() {
+        let id: u32 = row.number("entry")?;
+        let mut spell = Reward {
+            flies: row.number::<f32>("speed")? != 0.0,
+            scripted: scripted.contains(&id),
+            effects: Vec::new(),
+            casts: Vec::new(),
+        };
+        for slot in 1..=3 {
+            let effect: u32 = row.number(&format!("effect{slot}"))?;
+            let other: u32 = row.number(&format!("effectTriggerSpell{slot}"))?;
+            if effect != 0 {
+                spell.effects.push(effect);
+            }
+            if other != 0 && !matches!(effect, 0 | LEARN_SPELL | LEARN_PET_SPELL) {
+                spell.casts.push(other);
+            }
+        }
+        spells.insert(id, spell);
+    }
+    let pays_late = |id: u32| {
+        let Some(spell) = spells.get(&id) else {
+            return false;
+        };
+        let creates_more_than_items = spell.effects.contains(&CREATE_ITEM)
+            && spell.effects.iter().any(|&effect| effect != CREATE_ITEM);
+        if spell.scripted || creates_more_than_items || (spell.flies && spell.gives_to_keep()) {
+            return true;
+        }
+        let (mut casts, mut seen) = (spell.casts.clone(), BTreeSet::from([id]));
+        while let Some(child) = casts.pop() {
+            if let Some(child) = spells.get(&child).filter(|_| seen.insert(child)) {
+                if child.scripted || child.gives_to_keep() {
+                    return true;
+                }
+                casts.extend(&child.casts);
+            }
+        }
+        false
+    };
+    let mut quests = Vec::new();
+    for row in dump
+        .columns(
+            "quest_template",
+            &["entry", qt::REW_SPELL, qt::REW_SPELL_CAST],
+        )?
+        .iter()
+    {
+        let (shown, cast): (u32, u32) =
+            (row.number(qt::REW_SPELL)?, row.number(qt::REW_SPELL_CAST)?);
+        if entries.contains(&row.number("entry")?)
+            && pays_late(if cast == 0 { shown } else { cast })
+        {
+            quests.push(row.number("entry")?);
+        }
+    }
+    quests.sort_unstable();
+    Ok(quests)
+}
+
 // Player::CanCompleteQuest checks the event bit even if the grant source
 // is missing. Exploration objectives have a separate area-trigger gate.
 fn event_quests(dump: &impl TableRows, entries: &HashSet<u64>) -> Result<Vec<u32>> {
@@ -636,6 +743,7 @@ pub(super) fn plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<Dump
     let credit_sources = with_module_credit_quests(dump, &creature_ai.quest_event_entries)?;
     let mut without_source = event_quests(dump, &quests.entries)?;
     without_source.retain(|entry| !credit_sources.contains(entry));
+    let pays_late = rewards_that_pay_late(dump, &quests.entries)?;
     let (scripts, script_findings) = script_rows(dump, &givers, &quests.entries, &creature_ai)?;
     let manifest = serde_json::to_string_pretty(&findings(
         dump,
@@ -643,6 +751,7 @@ pub(super) fn plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<Dump
         &item_templates,
         &goober_entries,
         &without_source,
+        &pays_late,
         script_findings,
     )?)?;
     let mut loads = quest_loads(quests, mail);
@@ -665,6 +774,7 @@ fn findings(
     item_templates: &HashSet<u64>,
     goobers: &HashSet<u64>,
     without_source: &[u32],
+    pays_late: &[u32],
     mut counts: BTreeMap<&'static str, usize>,
 ) -> Result<serde_json::Value> {
     let mut add = |code, present| {
@@ -709,13 +819,18 @@ fn findings(
         }
     }
     let mut findings = counts.into_iter().map(|(code, occurrences)| serde_json::json!({"code":code,"classification":"unsupported","occurrences":occurrences})).collect::<Vec<_>>();
-    if !without_source.is_empty() {
-        findings.push(serde_json::json!({
-            "code": "quests.event-credit-without-source",
-            "classification": "unsupported",
-            "occurrences": without_source.len(),
-            "source_ids": without_source,
-        }));
+    for (code, quests) in [
+        ("quests.event-credit-without-source", without_source),
+        ("quests.reward-spell-pays-late", pays_late),
+    ] {
+        if !quests.is_empty() {
+            findings.push(serde_json::json!({
+                "code": code,
+                "classification": "unsupported",
+                "occurrences": quests.len(),
+                "source_ids": quests,
+            }));
+        }
     }
     findings.extend(loot_findings(dump, &["mail_loot_template"])?);
     Ok(

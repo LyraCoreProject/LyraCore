@@ -41,9 +41,8 @@ and calls reducers. The `lyracore-test-support` crate owns that fixture. Standal
 `lyracore-standalone-logs` under the system temp directory.
 
 Upstream SpacetimeDB has no [Shard Start](../CONTEXT.md#realm-topology) and keeps the rows of Volatile
-Tables on disk. The fixture build therefore starts its Shard at the end of `init`, and the Native
-Host refuses to run it. A test that needs a second start empties the tables and calls
-`debug_start_shard`.
+Tables on disk. The fixture build therefore starts its Shard at the end of `init`. A test that needs a
+second start calls `Standalone::start_shard_again`.
 
 Build the Module first, so a build failure shows before any fixture starts. Then run one target:
 
@@ -89,7 +88,7 @@ names. After each shared check, the runner ends its World Sessions, deletes the 
 created and writes back the rows the check recorded with `host.restore()`. Creatures that a check
 spawns stay in the world. The shared checks must pass in the registry order, in the reverse order
 and one at a time. Checks that are not shared (`reload`, `retention`, `volatile-tables`,
-`shard-stop`, `split-shard-stop`, `crash`, `recovery`, `admission-wait`, `slow-readers`,
+`shard-start`, `shard-stop`, `split-shard-stop`, `crash`, `recovery`, `admission-wait`, `slow-readers`,
 `accept-recovery` and the Shard checks) get their own Host; the workflow groups them.
 
 `native-host/check.py` retains Host and transport properties: TCP, the Login Queue, crash recovery,

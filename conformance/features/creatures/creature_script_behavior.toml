@@ -144,7 +144,7 @@ tests = [
     { path = "importer/src/eventai_vmangos_scripts.rs", function = "aura_overrides_and_the_chosen_caster_survive_both_compilers", rung = "unit" },
     { path = "importer/src/eventai_vmangos_scripts.rs", function = "spell_list_threat_scripts_keep_the_cast_target_in_their_own_namespace", rung = "unit" },
     { path = "module/tests/creature_assistance.rs", function = "a_fleeing_caller_runs_to_the_nearest_helper_then_waits_for_the_call", rung = "durable_module" },
-    { path = "module/tests/quest_gossip_scripts.rs", function = "only_a_new_host_runtime_clears_an_untimed_temporary_summon", rung = "durable_module" },
+    { path = "module/tests/quest_gossip_scripts.rs", function = "a_shard_start_clears_an_untimed_temporary_summon", rung = "durable_module" },
     { path = "module/tests/quest_gossip_scripts.rs", function = "command_71_recreates_a_manual_summon_and_keeps_its_script", rung = "durable_module" },
     { path = "module/tests/quest_gossip_scripts.rs", function = "a_hidden_source_summons_and_its_script_continues_on_the_respawn", rung = "durable_module" },
     { path = "module/src/creatures/eventai/mobility.rs", function = "corpse_decay_and_the_summon_clock_are_independent", rung = "unit" },

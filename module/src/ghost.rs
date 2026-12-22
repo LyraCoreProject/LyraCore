@@ -220,10 +220,7 @@ fn apply_ghost_form(ctx: &ReducerContext, character: &WorldEntity) {
     crate::spell::recompute_display(ctx, guid);
 }
 
-pub(crate) fn finish_resurrection(ctx: &ReducerContext, guid: u64) {
-    if let Some(character) = ctx.db.game_world_entity().guid().find(guid) {
-        crate::spell::interrupt_casts_on_life_change(ctx, &character);
-    }
+fn end_death(ctx: &ReducerContext, guid: u64) {
     cancel_release(ctx, guid);
     sweep_delete_game_character_death(ctx, guid);
     let auras = ctx
@@ -234,6 +231,31 @@ pub(crate) fn finish_resurrection(ctx: &ReducerContext, guid: u64) {
         .filter(|a| is_ghost_spell(a.spell_id))
         .collect();
     crate::spell::shed_auras(ctx, auras);
+}
+
+/// Resurrects a dead Character without a unit. It has full health at its next world entry.
+pub(crate) fn resurrect_saved(ctx: &ReducerContext, guid: u64) {
+    use crate::game_character;
+    let Some(mut character) = crate::helpers::character_by_guid(ctx, guid) else {
+        return;
+    };
+    if !character.pending_ghost && death(ctx, guid).is_none() {
+        return;
+    }
+    end_death(ctx, guid);
+    crate::corpse::convert_to_bones(ctx, crate::corpse::corpse_guid_for(guid));
+    crate::spell::clear_resurrect_request_and_option(ctx, guid);
+    character.pending_ghost = false;
+    // `restore_vitals` leaves the fresh vitals of a Character whose saved health is zero.
+    character.health = 0;
+    ctx.db.game_character().guid().update(character);
+}
+
+pub(crate) fn finish_resurrection(ctx: &ReducerContext, guid: u64) {
+    if let Some(character) = ctx.db.game_world_entity().guid().find(guid) {
+        crate::spell::interrupt_casts_on_life_change(ctx, &character);
+    }
+    end_death(ctx, guid);
     crate::spell::recompute_display(ctx, guid);
     if let Some(mut character) = ctx.db.game_world_entity().guid().find(guid) {
         character.dead = false;
@@ -438,13 +460,24 @@ pub(crate) fn save_deferred_graveyard(ctx: &ReducerContext, guid: u64) -> bool {
     true
 }
 
-pub(crate) fn restore_body(ctx: &ReducerContext, entity: &mut WorldEntity) {
-    if let Some(row) = death(ctx, entity.guid) {
-        restore_unreleased(entity, &row);
-        if let Some(due) = row.release_at {
-            schedule_release(ctx, entity.guid, due);
-        }
+/// Restores an unreleased body. Its release waits for as long as the Character was out of the
+/// world since `offline_since`; 0 for one that stayed in it.
+pub(crate) fn restore_body(ctx: &ReducerContext, entity: &mut WorldEntity, offline_since: u64) {
+    let Some(mut row) = death(ctx, entity.guid) else {
+        return;
+    };
+    restore_unreleased(entity, &row);
+    let Some(mut due) = row.release_at else {
+        return;
+    };
+    if offline_since != 0 {
+        let now = crate::time::now(ctx).to_micros_since_unix_epoch();
+        let offline = now.saturating_sub(offline_since as i64).max(0);
+        due += TimeDuration::from_micros(offline);
+        row.release_at = Some(due);
+        save_death(ctx, row);
     }
+    schedule_release(ctx, entity.guid, due);
 }
 
 fn restore_unreleased(entity: &mut WorldEntity, row: &CharacterDeath) {

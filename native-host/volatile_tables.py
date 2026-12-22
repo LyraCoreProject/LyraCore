@@ -26,12 +26,15 @@ def check(host):
     for reducer in ('native_shard_start', 'native_shard_publish'):
         refuses(lambda: host.call(reducer, [[STORED]], operator=False), 'operator only')
         refuses(lambda: host.call(reducer, [[STORED]]), 'only the Host may call this')
-    refuses(lambda: host.call('debug_start_shard'), f'`{CURSOR}` holds rows from before this start')
     check_refused_modules(host)
 
     first = host.character('Volatile')
     host.call('debug_rearm_creature_tick', [IDLE_TICK_MS])
     check_delivery(host, first)
+    # A publish starts the Shard again if its last start committed and what follows a start then failed.
+    write(host, first)
+    host.call('debug_start_shard')
+    assert ticks(host) == [0], 'a second start kept a row of the first'
 
     character, volatile = table_ids(host)
     money, _ = write(host, first)

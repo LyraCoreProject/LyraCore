@@ -335,9 +335,13 @@ pub(crate) fn progress(ctx: &ReducerContext, creature_guid: u64) -> PatrolProgre
 /// Writes `step` on the creature: its cursor, hold and facing, its progress, and the waypoint's
 /// script, which vmangos starts with the creature as both source and target.
 pub(crate) fn take_step(ctx: &ReducerContext, creature_guid: u64, step: PatrolStep) {
-    let Some(mut creature) = ctx.db.game_world_entity().guid().find(creature_guid) else {
-        return;
-    };
+    if let Some(creature) = ctx.db.game_world_entity().guid().find(creature_guid) {
+        apply_step(ctx, creature, step);
+    }
+}
+
+pub(super) fn apply_step(ctx: &ReducerContext, mut creature: crate::WorldEntity, step: PatrolStep) {
+    let creature_guid = creature.guid;
     creature.wp_target = step.cursor;
     if step.hold_ms != 0 {
         creature.leg_ends_ms = crate::time::now_ms_u32(ctx).wrapping_add(step.hold_ms);

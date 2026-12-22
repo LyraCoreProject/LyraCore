@@ -1980,7 +1980,25 @@ pub fn debug_set_money_and_creature_tick(
 #[reducer]
 pub fn debug_start_shard(ctx: &ReducerContext) -> Result<(), String> {
     crate::helpers::require_operator(ctx)?;
-    crate::shard_start::start(ctx)
+    crate::shard_start::start(ctx);
+    Ok(())
+}
+
+/// Makes the Shard Start that the Host calls fail, or last for a number of rounds after its last write,
+/// because a reducer has no clock. The setting is a row, so it outlives the kill of the Host before
+/// that start.
+pub(crate) fn break_shard_start(ctx: &ReducerContext) -> Result<(), String> {
+    let Some(row) = crate::package_config::config_row(ctx, "debug", "ShardStart.Break") else {
+        return Ok(());
+    };
+    let Ok(rounds) = row.value.parse::<u64>() else {
+        return Err("broken by ShardStart.Break".into());
+    };
+    log::info!("the Shard Start is slow");
+    for round in 0..rounds {
+        std::hint::black_box(round);
+    }
+    Ok(())
 }
 
 thread_local! {

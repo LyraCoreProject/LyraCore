@@ -87,7 +87,7 @@ rung = "durable_module"
 # vmangos d9173eca Creature::GetVendorItemCurrentCount and UpdateVendorItemCurrentCount.
 [[tests]]
 path = "module/tests/conformance/buy_in_slot.rs"
-function = "vendor_stock_is_per_spawn_and_only_a_new_runtime_resets_it"
+function = "vendor_stock_is_per_spawn_and_a_shard_start_resets_it"
 rung = "durable_module"
 
 [[tests]]

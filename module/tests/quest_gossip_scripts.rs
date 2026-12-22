@@ -1161,13 +1161,11 @@ fn command_71_recreates_a_manual_summon_and_keeps_its_script() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn only_a_new_host_runtime_clears_an_untimed_temporary_summon() {
-    let (shard, npc) = stage("quest-script-host-runtime");
-    shard.assert_call("native_vendor_stock_runtime", &["91"]);
+fn a_shard_start_clears_an_untimed_temporary_summon() {
+    let (shard, npc) = stage("quest-script-shard-start");
     let [guid] = script_summons(&shard, npc, [Summon::new(0, "with-corpse")], &[]);
-    shard.assert_call("native_vendor_stock_runtime", &["91"]);
     assert_eq!(dead(&shard, &guid), Some(false));
-    shard.assert_call("native_vendor_stock_runtime", &["92"]);
+    shard.start_shard_again();
     assert_eq!(dead(&shard, &guid), None);
     assert!(expiries(&shard, 0).is_empty());
 }

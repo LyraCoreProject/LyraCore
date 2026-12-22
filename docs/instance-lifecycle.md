@@ -160,6 +160,8 @@ It lasts through local world ports and ends at logout or Shard transfer. Each qu
 joined, or a dungeon's graveyard outside, and the Character returns there, or to its home when that
 place refuses it. `world::relocate` reports the teleport, so no caller needs its own check. A
 Character whose World Session ends keeps its queue places for 60 s. A Character enters not AFK.
+A Shard Start ends every battleground without a winner or a Deserter, and whoever was in one is
+alive where it queued.
 
 A world port into or out of a battleground removes a living pet before the Character leaves.
 Hunter pets use their existing save. A permanent summoned pet's entry, spell and vitals travel
