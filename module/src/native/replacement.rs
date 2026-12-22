@@ -235,7 +235,7 @@ pub fn check_away_revocations(
     ctx: &ReducerContext,
     check: AwayRevocationCheck,
 ) -> Result<(), String> {
-    if ctx.sender() != ctx.database_identity() {
+    if !crate::helpers::called_by_host(ctx) {
         return Err("scheduler only".into());
     }
     let aways: Vec<NativeAway> = ctx.db.game_native_away().iter().collect();
@@ -416,7 +416,7 @@ pub fn resend_world_session_end(
     ctx: &ReducerContext,
     end: WorldSessionOwedEnd,
 ) -> Result<(), String> {
-    if ctx.sender() != ctx.database_identity() {
+    if !crate::helpers::called_by_host(ctx) {
         return Err("scheduler only".into());
     }
     let owed = ctx.db.game_world_session_owed_end();
@@ -447,7 +447,7 @@ pub fn retry_world_session_end(
     ctx: &ReducerContext,
     retry: WorldSessionEndRetry,
 ) -> Result<(), String> {
-    if ctx.sender() != ctx.database_identity() {
+    if !crate::helpers::called_by_host(ctx) {
         return Err("scheduler only".into());
     }
     let waits = ctx.db.game_world_session_end_retry();

@@ -87,8 +87,7 @@ pub(crate) fn pass_may_run(ctx: &ReducerContext) -> Result<bool, String> {
 }
 
 fn require_host(ctx: &ReducerContext) -> Result<(), String> {
-    // A publisher can give the database its own identity, but calls over a connection.
-    if ctx.sender() == ctx.database_identity() && ctx.connection_id().is_none() {
+    if crate::helpers::called_by_host(ctx) {
         return Ok(());
     }
     crate::helpers::require_operator(ctx)?;

@@ -2745,8 +2745,9 @@ Scheduled reducers drive every periodic and deferred effect in the game. The sch
 the `scheduled(..)` attributes in `module/src`, each naming its reducer.
 
 `init` inserts the interval rows (`arm_interval_schedules` in `module/src/seed.rs`). Other schedules
-are armed by their own entry points, lazily and idempotently. Scheduled reducers check `ctx.sender()
-== ctx.database_identity()`, so nothing outside can drive them.
+are armed by their own entry points, lazily and idempotently. Scheduled reducers check
+`helpers::called_by_host`: the caller has the database's identity and no connection. So nothing
+outside can drive them, not even a publisher who created the database under their own identity.
 
 In a conformance build the virtual clock drives every scheduled table that is not marked
 `virtual_clock_exempt!`. The build generates that registry; see
