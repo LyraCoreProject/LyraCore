@@ -158,6 +158,7 @@ jobs:
             "shared checks|"
             "Login Queue and development reload|admission-wait reload"
             "recovery|retention volatile-tables shard-start shard-stop split-shard-stop crash recovery slow-readers"
+            "restart|restart"
             "Handoff|handoff realm-shard"
             "continent Shards|continent-shards realm-communication instance-shard instance-allocation character-names package-creation package-deletion package-groups package-guilds package-relocation package-transfer transfer-recovery"
           )
