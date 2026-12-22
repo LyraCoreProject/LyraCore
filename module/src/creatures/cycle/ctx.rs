@@ -2176,6 +2176,7 @@ fn spawning_unselectable_and_feigning_creatures_cannot_initiate_an_attack() {
 
 impl EngageSink for CtxWorld<'_> {
     fn npc_targets(&self, sensor: &Sensor) -> Vec<AggroTarget> {
+        let mut hostile = HashMap::new();
         let radius =
             crate::creatures::ai::combat_active_radius(sensor.aggro_range.unwrap_or_default())
                 + sensor.detect_range_mod.max(0.);
@@ -2194,12 +2195,14 @@ impl EngageSink for CtxWorld<'_> {
                 && u.guid != sensor.guid
                 && super::is_aggro_candidate(u.dead, u.godmode, u.is_flying())
                 && !u.has_trait(constants::creature_traits::INVISIBLE)
-                && (crate::faction::is_hostile(
-                    self.ctx,
-                    sensor.faction_template,
-                    u.faction_template,
-                ) || sensor.guard
-                    && crate::faction::hostile_to_players(self.ctx, u.faction_template))
+                && *hostile.entry(u.faction_template).or_insert_with(|| {
+                    crate::faction::is_hostile(
+                        self.ctx,
+                        sensor.faction_template,
+                        u.faction_template,
+                    ) || sensor.guard
+                        && crate::faction::hostile_to_players(self.ctx, u.faction_template)
+                })
                 && !eventai::movement::returning_home(self.ctx, u.guid)
         })
         .map(|unit| aggro_target(self.ctx, &unit, self.position_of(&unit)))
