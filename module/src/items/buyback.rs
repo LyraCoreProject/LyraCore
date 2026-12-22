@@ -251,7 +251,8 @@ pub(super) fn sell(
     } else {
         None
     };
-    super::lifetime::pause(ctx, row.item_guid, original.guid);
+    let now = crate::time::now(ctx).to_micros_since_unix_epoch();
+    super::lifetime::pause(ctx, row.item_guid, original.guid, now);
     original.sell(ctx, remaining, &row, evicted.as_ref());
     Ok(())
 }

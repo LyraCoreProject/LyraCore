@@ -39,7 +39,10 @@ pub(crate) fn mapped_wander(
     center: Point,
     radius: f32,
 ) -> Option<Vec<(f32, f32, f32)>> {
-    let mesh = local_mesh(ctx, map, center, radius, Slopes::ExcludeSteep)?;
+    let mesh = {
+        let _timer = crate::creatures::cycle::profile::span("idle.mesh");
+        local_mesh(ctx, map, center, radius, Slopes::ExcludeSteep)?
+    };
     let to = if radius < 0.1 {
         center
     } else {
@@ -109,18 +112,21 @@ fn local_mesh(
         // Mesh availability is map-wide. A missing tile on a loaded map
         // fails FindWalkPoly rather than drawing an unrestricted direction.
         let has_polygons = || {
-            cells
-                .filter(generation)
-                .next()
+            // The Host materializes the entire index range before next() returns.
+            (0..1024)
+                .find_map(|x| {
+                    let keys = cell_key(map, x, 0)..=cell_key(map, x, 1023);
+                    cells.filter((generation, keys)).next()
+                })
                 .is_some_and(|row| row.polygons.is_some())
         };
         let loaded = CELL_CACHE.with(|cache| {
             let mut cache = cache.borrow_mut();
             match cache.as_mut() {
-                Some(cache) => *cache
-                    .polygons
-                    .entry(generation)
-                    .or_insert_with(has_polygons),
+                Some(cache) => *cache.polygons.entry(generation).or_insert_with(|| {
+                    let _timer = crate::creatures::cycle::profile::span("idle.mesh_availability");
+                    has_polygons()
+                }),
                 None => has_polygons(),
             }
         });
@@ -130,6 +136,7 @@ fn local_mesh(
                 let keys = cell_key(map, x, *ys.start())..=cell_key(map, x, *ys.end());
                 for cell in cells.filter((generation, keys)) {
                     if let Some(bytes) = cell.polygons.as_deref() {
+                        let _timer = crate::creatures::cycle::profile::span("idle.decode");
                         slopes.add_cell(&mut mesh, bytes)?;
                     }
                 }

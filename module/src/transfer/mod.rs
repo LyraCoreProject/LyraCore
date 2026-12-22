@@ -680,7 +680,8 @@ impl BeginSink for CtxShard<'_> {
         is_in_transit(self.ctx, guid)
     }
     fn freeze_live_entity(&mut self, guid: u64) {
-        crate::items::lifetime::pause_owner(self.ctx, guid);
+        let now = crate::time::now(self.ctx).to_micros_since_unix_epoch();
+        crate::items::lifetime::pause_owner(self.ctx, guid, now);
         crate::SelfResurrectOption::set(self.ctx, guid, None);
         crate::pvp::pause_countdown(self.ctx, guid);
         // Persist vitals, position and ghost state before deleting the live entity.
