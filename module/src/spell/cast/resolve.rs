@@ -2573,6 +2573,7 @@ fn run_spell_effects(
     let mut execute_entries = Vec::new();
     let mut item_grants = 0;
     let mut item_refused = false;
+    let mut refused = 0;
     let mut shield_targets = std::collections::BTreeSet::new();
     let mut slain = std::collections::BTreeSet::new();
     let aura_triggered = matches!(origin, CastOrigin::AuraTriggered { .. });
@@ -2884,6 +2885,9 @@ fn run_spell_effects(
                 {
                     shield_targets.insert(t);
                 }
+                if hit.was_refused() {
+                    refused |= 1 << e.effect_index;
+                }
                 remember_landed_effect(&mut landed, t, e.effect_index);
                 unit_logs.add(t, &hit);
             }
@@ -2997,7 +3001,7 @@ fn run_spell_effects(
         on_unit_hit(ctx, caster_guid, target, spell);
     }
     if let Some(owed) = request.quest_reward {
-        crate::quest::reward_spell::arrived(ctx, owed, spell, &landed);
+        crate::quest::reward_spell::arrived(ctx, owed, spell, &landed, refused);
     }
     if matches!(origin, CastOrigin::Unseen) {
         cast_follow_up(ctx, request, &landed);
@@ -3970,6 +3974,9 @@ fn cast_triggered_with_item_entry(
         .guid()
         .find(caster_guid)
         .ok_or_else(|| format!("caster {caster_guid} not in world"))?;
+    if let Some(owed) = request.quest_reward {
+        crate::quest::reward_spell::check_storage(ctx, owed, request.level, spell)?;
+    }
     let directed = crate::spell::dispel::directed(ctx, &caster, request.target_guid, spell);
     let spell = directed.as_ref().unwrap_or(spell);
     prepare_tonk_console(ctx, &caster, request.spell_id);
@@ -8221,19 +8228,21 @@ fn place_loaded_auras(
     crate::native::aura::relay_scope(ctx, || {
         for e in effects {
             match first_effect_amount.filter(|_| e.effect_index == 0) {
-                Some(amount) => aura_apply_amount(
-                    ctx,
-                    &e,
-                    &hdr,
-                    caster,
-                    target_guid,
-                    target_guid,
-                    level,
-                    amount,
-                    0,
-                    false,
-                    None,
-                ),
+                Some(amount) => {
+                    aura_apply_amount(
+                        ctx,
+                        &e,
+                        &hdr,
+                        caster,
+                        target_guid,
+                        target_guid,
+                        level,
+                        amount,
+                        0,
+                        false,
+                        None,
+                    );
+                }
                 None => aura_apply(
                     ctx,
                     &e,

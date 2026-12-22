@@ -968,7 +968,9 @@ pub(crate) fn resume_saved_auras(ctx: &ReducerContext, guid: u64) {
         super::delayed_script::watch_heartbeat(ctx, &aura, false);
         if let Some(saved) = paused.aura_id().find(aura.id) {
             paused.aura_id().delete(aura.id);
-            if saved.load(ctx, &mut aura) {
+            if saved.load(ctx, &mut aura)
+                && !crate::quest::reward_spell::recasts_at_login(ctx, &aura)
+            {
                 aura.update(ctx);
             } else {
                 Aura::delete_row(ctx, aura.id);
@@ -1416,6 +1418,7 @@ fn shed_in_scope(ctx: &ReducerContext, auras: Vec<Aura>, cause: Shed) {
         let Some(aura) = Aura::delete_row(ctx, aura.id) else {
             continue;
         };
+        crate::quest::reward_spell::aura_removed(ctx, &aura);
         super::source_behavior::wyvern_sting_removed(ctx, &aura);
         super::death_triggers::removed(ctx, &aura, cause);
         super::scripted_aura::removed(ctx, &aura, cause, cast_item);

@@ -178,6 +178,71 @@ fn conjurer_with(shard: &Standalone, change: &str) {
     ));
 }
 
+/// An Aura of 1.5 seconds that casts [`CONJURER`] after one.
+fn late_conjurer(shard: &Standalone) {
+    conjurer(shard);
+    spell(
+        shard,
+        LATE_CONJURER,
+        &[(A_PERIODIC_SELF_TRIGGER, T_SELF, CONJURER)],
+    );
+    shard.assert_sql(&format!(
+        "UPDATE game_spell SET duration_ms = 1500 WHERE spell_id = {LATE_CONJURER}"
+    ));
+    shard.assert_sql(&format!(
+        "UPDATE game_spell_effect SET period_ms = 1000 WHERE spell_id = {LATE_CONJURER}"
+    ));
+}
+
+/// The reward creates five jerky, and the Character has 4 of a stack of 5 and `free` empty slots.
+fn nearly_full_bags(shard: &Standalone, guid: u64, free: usize) {
+    shard.assert_sql(&format!(
+        "UPDATE game_spell_effect SET base_points = 5 WHERE spell_id = {CONJURER}"
+    ));
+    shard.assert_sql(&format!(
+        "UPDATE game_item_template SET max_stack = 1 WHERE entry = {FIXTURE_BLADE}"
+    ));
+    shard.assert_sql(&format!(
+        "UPDATE game_item_template SET max_stack = 5 WHERE entry = {FIXTURE_JERKY}"
+    ));
+    shard.assert_sql(&format!(
+        "DELETE FROM game_item_instance WHERE owner_guid = {guid}"
+    ));
+    grant(shard, guid, FIXTURE_JERKY, "4");
+    for _ in free..15 {
+        grant(shard, guid, FIXTURE_BLADE, "1");
+    }
+}
+
+fn grant(shard: &Standalone, guid: u64, entry: u32, count: &str) {
+    shard.assert_call(
+        "debug_grant_item",
+        &[&guid.to_string(), &entry.to_string(), count],
+    );
+}
+
+fn jerky_stacks(shard: &Standalone, guid: u64) -> Vec<u32> {
+    let mut stacks: Vec<_> = shard
+        .query_rows(&format!(
+            "SELECT stack_count FROM game_item_instance WHERE owner_guid = {guid} AND entry = {FIXTURE_JERKY}"
+        ))
+        .iter()
+        .map(|row| row["stack_count"].parse().unwrap())
+        .collect();
+    stacks.sort_unstable();
+    stacks
+}
+
+fn drop_a_blade(shard: &Standalone, guid: u64) {
+    let blade = shard.query_rows(&format!(
+        "SELECT guid FROM game_item_instance WHERE owner_guid = {guid} AND entry = {FIXTURE_BLADE}"
+    ))[0]["guid"]
+        .clone();
+    shard.assert_sql(&format!(
+        "DELETE FROM game_item_instance WHERE guid = {blade}"
+    ));
+}
+
 fn advance(connection: &mut ReducerConnection, millis: u32) {
     for _ in 0..millis.div_ceil(50) {
         connection
@@ -781,37 +846,42 @@ fn a_reward_in_flight_at_a_login_is_paid_once() {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_reward_that_an_aura_triggers_is_owed_until_the_trigger_fires() {
     let mut stage = stage("quest-reward-trigger", 0, LATE_CONJURER);
-    conjurer(&stage.shard);
-    spell(
-        &stage.shard,
-        LATE_CONJURER,
-        &[(A_PERIODIC_SELF_TRIGGER, T_SELF, CONJURER)],
-    );
-    stage.shard.assert_sql(&format!(
-        "UPDATE game_spell SET duration_ms = 1500 WHERE spell_id = {LATE_CONJURER}"
-    ));
-    stage.shard.assert_sql(&format!(
-        "UPDATE game_spell_effect SET period_ms = 1000 WHERE spell_id = {LATE_CONJURER}"
-    ));
+    late_conjurer(&stage.shard);
     let guid = stage.character;
     let carried = jerky_owned_by(&stage.shard, guid);
     turn_in(&mut stage);
     let Stage {
-        shard, connection, ..
+        shard,
+        mut connection,
+        ..
     } = stage;
     assert_eq!(aura_casters(&shard, guid, LATE_CONJURER).len(), 1);
     assert_eq!(owed(&shard), 1);
 
-    // The login leaves the Aura alone, because its trigger is still to come.
+    // What is left of the Aura is shorter than its interval, so the login casts it anew.
+    advance(&mut connection, 750);
     drop(connection);
     let mut connection = enter(&shard, guid);
     assert_eq!(aura_casters(&shard, guid, LATE_CONJURER).len(), 1);
     assert_eq!(jerky_owned_by(&shard, guid), carried);
     assert_eq!(owed(&shard), 1);
 
-    advance(&mut connection, 2_000);
+    // So does its removal before the trigger.
+    advance(&mut connection, 500);
+    shard.assert_call(
+        "debug_shed_spell_auras",
+        &[&guid.to_string(), &LATE_CONJURER.to_string()],
+    );
+    assert!(aura_casters(&shard, guid, LATE_CONJURER).is_empty());
+    advance(&mut connection, 50);
+    assert_eq!(aura_casters(&shard, guid, LATE_CONJURER).len(), 1);
+    assert_eq!(owed(&shard), 1);
+
+    advance(&mut connection, 1_050);
     assert_eq!(jerky_owned_by(&shard, guid), carried + 1);
     assert_eq!(owed(&shard), 0);
+    advance(&mut connection, 2_000);
+    assert_eq!(jerky_owned_by(&shard, guid), carried + 1);
 }
 
 #[test]
@@ -848,35 +918,87 @@ fn an_owed_reward_that_teaches_and_gives_is_paid_once_at_login() {
 fn a_reward_that_fits_only_in_part_stays_owed_as_a_whole() {
     let mut stage = stage("quest-reward-part", 0, CONJURER);
     conjurer(&stage.shard);
-    let guid = stage.character;
-    stage.shard.assert_sql(&format!(
-        "UPDATE game_spell_effect SET base_points = 5 WHERE spell_id = {CONJURER}"
-    ));
-    stage.shard.assert_sql(&format!(
-        "UPDATE game_item_template SET max_stack = 1 WHERE entry = {FIXTURE_BLADE}"
-    ));
-    stage.shard.assert_sql(&format!(
-        "UPDATE game_item_template SET max_stack = 5 WHERE entry = {FIXTURE_JERKY}"
-    ));
-    stage.shard.assert_sql(&format!(
-        "DELETE FROM game_item_instance WHERE owner_guid = {guid}"
-    ));
-    let grant = |entry: u32, count: &str| {
-        stage.shard.assert_call(
-            "debug_grant_item",
-            &[&guid.to_string(), &entry.to_string(), count],
-        );
-    };
-    grant(FIXTURE_JERKY, "4");
-    for _ in 0..15 {
-        grant(FIXTURE_BLADE, "1");
-    }
+    nearly_full_bags(&stage.shard, stage.character, 0);
 
     turn_in(&mut stage);
-    let stacks = stage.shard.query_rows(&format!(
-        "SELECT stack_count FROM game_item_instance WHERE owner_guid = {guid} AND entry = {FIXTURE_JERKY}"
-    ));
-    assert_eq!(stacks.len(), 1);
-    assert_eq!(stacks[0]["stack_count"], "4");
+    assert_eq!(jerky_stacks(&stage.shard, stage.character), [4]);
     assert_eq!(owed(&stage.shard), 1);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_reward_whose_room_goes_while_it_flies_stays_owed_as_a_whole() {
+    let mut stage = stage("quest-reward-flight-part", 0, CONJURER);
+    conjurer_with(&stage.shard, "speed_yps = 5.0");
+    let guid = stage.character;
+    nearly_full_bags(&stage.shard, guid, 1);
+    turn_in(&mut stage);
+    let Stage {
+        shard,
+        mut connection,
+        ..
+    } = stage;
+
+    grant(&shard, guid, FIXTURE_BLADE, "1");
+    advance(&mut connection, 2_000);
+    assert_eq!(jerky_stacks(&shard, guid), [4]);
+    assert_eq!(owed(&shard), 1);
+
+    drop_a_blade(&shard, guid);
+    drop(connection);
+    let mut connection = enter(&shard, guid);
+    advance(&mut connection, 2_000);
+    assert_eq!(jerky_stacks(&shard, guid), [4, 5]);
+    assert_eq!(owed(&shard), 0);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_reward_that_an_aura_triggers_into_full_bags_stays_owed_as_a_whole() {
+    let mut stage = stage("quest-reward-trigger-part", 0, LATE_CONJURER);
+    late_conjurer(&stage.shard);
+    let guid = stage.character;
+    nearly_full_bags(&stage.shard, guid, 0);
+    turn_in(&mut stage);
+    let Stage {
+        shard,
+        mut connection,
+        ..
+    } = stage;
+
+    advance(&mut connection, 2_000);
+    assert!(aura_casters(&shard, guid, LATE_CONJURER).is_empty());
+    assert_eq!(jerky_stacks(&shard, guid), [4]);
+    assert_eq!(owed(&shard), 1);
+
+    drop_a_blade(&shard, guid);
+    drop(connection);
+    let mut connection = enter(&shard, guid);
+    advance(&mut connection, 1_050);
+    assert_eq!(jerky_stacks(&shard, guid), [4, 5]);
+    assert_eq!(owed(&shard), 0);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_buff_that_the_character_refuses_stays_owed() {
+    let mut stage = stage("quest-reward-refused-buff", 0, SELF_BUFF);
+    buff(&stage.shard, SELF_BUFF, T_SELF);
+    let guid = stage.character;
+    stage.shard.assert_call(
+        "debug_fill_aura_slots",
+        &[&guid.to_string(), "1", "false", "32"],
+    );
+    turn_in(&mut stage);
+    let Stage {
+        shard, connection, ..
+    } = stage;
+    assert!(aura_casters(&shard, guid, SELF_BUFF).is_empty());
+    assert_eq!(owed(&shard), 1);
+
+    shard.assert_sql(&format!("DELETE FROM game_aura WHERE target_guid = {guid}"));
+    drop(connection);
+    let _connection = enter(&shard, guid);
+    assert_eq!(aura_casters(&shard, guid, SELF_BUFF).len(), 1);
+    assert_eq!(owed(&shard), 0);
 }
