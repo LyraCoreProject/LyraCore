@@ -325,14 +325,17 @@ pub(crate) fn arm_creature_tick(ctx: &ReducerContext, interval: spacetimedb::Tim
 }
 
 #[reducer]
-pub fn tick_creatures(ctx: &ReducerContext, schedule: CreatureMoveSchedule) {
-    if !crate::time::scheduler_authorized(ctx) {
-        return;
+pub fn tick_creatures(ctx: &ReducerContext, schedule: CreatureMoveSchedule) -> Result<(), String> {
+    if crate::time::scheduler_authorized(ctx) && crate::shard_start::pass_may_run(ctx)? {
+        crate::pass::run(ctx, || creature_pass(ctx, schedule));
     }
-    crate::pass::run(ctx, || creature_pass(ctx, schedule));
+    Ok(())
 }
 
-#[table(accessor = game_creature_tick_cursor)]
+#[table(
+    accessor = game_creature_tick_cursor,
+    name = "volatile_game_creature_tick_cursor"
+)]
 pub struct CreatureTickCursor {
     #[primary_key]
     pub id: u8,
@@ -343,18 +346,14 @@ crate::outside_table_catalog!(game_creature_tick_cursor);
 
 fn next_tick(ctx: &ReducerContext) -> u64 {
     let cursors = ctx.db.game_creature_tick_cursor();
-    match cursors.id().find(0) {
-        Some(mut cursor) => {
-            let tick = cursor.tick;
-            cursor.tick = tick.wrapping_add(1);
-            cursors.id().update(cursor);
-            tick
-        }
-        None => {
-            cursors.insert(CreatureTickCursor { id: 0, tick: 1 });
-            0
-        }
-    }
+    let mut cursor = cursors
+        .id()
+        .find(0)
+        .expect("a started Shard has a tick cursor");
+    let tick = cursor.tick;
+    cursor.tick = tick.wrapping_add(1);
+    cursors.id().update(cursor);
+    tick
 }
 
 fn creature_pass(ctx: &ReducerContext, schedule: CreatureMoveSchedule) {
