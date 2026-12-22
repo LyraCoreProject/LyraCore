@@ -2160,7 +2160,6 @@ def check_transports(host):
         flags, _, x, y, _, _, carried_by, *offset = struct.unpack('<IIffffQffff', movement)
         assert flags & 0x02000000 and carried_by == transport and offset == [2, 1, 0, 0]
         assert 6997 <= x <= 7019 and abs(y - 6999) < 0.01
-        assert not host.rows(f'SELECT character_guid FROM game_saved_passenger WHERE character_guid = {passenger_guid}')
         assert host.rows(f'SELECT scheduled_id FROM game_transport_carry_schedule WHERE scheduled_id = {entry}')
         host.rest_for_logout(passenger_guid)
         passenger.send(0x4b)
@@ -2171,6 +2170,7 @@ def check_transports(host):
         assert host.rows(f'SELECT map_id, x, y, z FROM game_world_entity WHERE guid = {passenger_guid}') == host.rows(
             f'SELECT home_map, home_x, home_y, home_z FROM game_character WHERE guid = {passenger_guid}')
         assert not host.rows(f'SELECT character_guid FROM game_transport_passenger WHERE character_guid = {passenger_guid}')
+        assert not host.rows(f'SELECT character_guid FROM game_saved_passenger WHERE character_guid = {passenger_guid}')
     finally:
         host.sql(f'DELETE FROM game_transport WHERE entry = {entry}')
         host.sql(f'DELETE FROM game_taxi_path_node WHERE path_id = {path}')

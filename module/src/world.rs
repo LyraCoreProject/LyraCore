@@ -351,8 +351,6 @@ pub struct WorldEntity {
     /// The fatal hit deferred while a priest is in Spirit of Redemption.
     #[default(None::<u64>)]
     pub redemption_killer: Option<u64>,
-    #[default(false)]
-    pub redemption_durability_loss: bool,
     /// Character energy while neither the shown nor reserved pool is energy.
     #[default(0u32)]
     pub hidden_energy: u32,
@@ -479,7 +477,6 @@ impl WorldEntity {
             undetectable_until_ms: 0,
             world_entry_micros: 0,
             redemption_killer: None,
-            redemption_durability_loss: false,
             hidden_energy: 0,
             sheet_track_creatures: 0,
             charm_pet_number: 0,
@@ -886,10 +883,11 @@ fn raid_gate(
     Ok(())
 }
 
-/// Ends the unit's channel, cast, Ground Areas, travelling spells and single-target Auras as it
-/// leaves its partition or the world, as vmangos `Unit::CleanupsBeforeDelete` and
+/// Ends the unit's spirit form, channel, cast, Ground Areas, travelling spells and single-target
+/// Auras as it leaves its partition or the world, as vmangos `Unit::CleanupsBeforeDelete` and
 /// `Unit::RemoveFromWorld` do.
 pub(crate) fn end_spells_before_leaving(ctx: &ReducerContext, unit_guid: u64, world_port: bool) {
+    crate::combat::death::finish_redemption(ctx, unit_guid);
     crate::spell::break_channel(ctx, unit_guid);
     let areas: Vec<crate::GroundArea> = ctx
         .db
@@ -979,7 +977,7 @@ fn relocate(
     // Player::TeleportTo temporarily unsummons the current pet on every far port.
     let port_pet = cross_map || changes_partition;
     if port_pet {
-        crate::battleground::port_pet(ctx, player_guid);
+        crate::creatures::despawn_pets_on_departure(ctx, player_guid);
     }
     if cross_map {
         persist_entity(ctx, &e, false);
@@ -1033,7 +1031,7 @@ fn relocate(
 
     if port_pet && (!cross_map || sessionless) {
         crate::creatures::restore_hunter_pet(ctx, player_guid);
-        crate::battleground::restore_port_pet(ctx, player_guid);
+        crate::creatures::current_summon::restore(ctx, player_guid);
     }
     crate::mount::check_area_auras(ctx, player_guid, map_id, [x, y, z], cross_map);
 
@@ -1084,6 +1082,7 @@ fn relocate(
     if let Some(aboard) = aboard.filter(|_| cross_map && !sessionless) {
         crate::transport::reboard(ctx, aboard.passenger);
     }
+    crate::transport::save(ctx, player_guid, !e.dead);
 
     if changes_partition {
         crate::instance::reconcile_instance_removal(ctx, player_guid);

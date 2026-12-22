@@ -16,7 +16,6 @@ use super::tables::{
     game_battleground_text, Battleground, BattlegroundObject, BattlegroundPlayer,
     BattlegroundQueueGroup, BattlegroundQueuePlayer, BattlegroundScore, BattlegroundTemplate,
 };
-use super::tables::{game_battleground_port_pet, PortPet};
 use super::{elapsed_ms, now_micros, queue};
 use crate::corpse::{corpse_guid_for, game_corpse};
 use crate::creatures::hunter_pet::PetPresence;
@@ -24,7 +23,7 @@ use crate::gameobject::{game_gameobject, game_gameobject_trap};
 use crate::native::battleground as notify;
 use crate::{
     game_character, game_creature_spawn, game_creature_template, game_graveyard, game_group,
-    game_live_pet_kind, game_spell, game_world_entity, WorldEntity,
+    game_live_pet_kind, game_world_entity, WorldEntity,
 };
 
 /// Bits of `Battleground.progress`.
@@ -471,8 +470,10 @@ fn shed_spell(ctx: &ReducerContext, unit_guid: u64, spell_id: u32) {
     }
 }
 
-/// Resurrects a dead Character with full health, as vmangos `ResurrectPlayer(1.0f)`.
+/// Resurrects a dead Character with full health, as vmangos `ResurrectPlayer(1.0f)`, and first
+/// ends its Spirit of Redemption.
 fn revive(ctx: &ReducerContext, character_guid: u64) {
+    crate::combat::death::finish_redemption(ctx, character_guid);
     if let Some(entity) = ctx
         .db
         .game_world_entity()
@@ -782,75 +783,6 @@ pub(crate) fn teleporting(
     });
     if !stays {
         depart(ctx, character_guid, Departure::Deserts, false);
-    }
-}
-
-fn save_for_port(pet: &WorldEntity, creating_spell: u32, duration_ms: u32) -> Option<PortPet> {
-    // SpellDuration.dbc uses -1 (imported as u32::MAX) for permanent demon summons.
-    let permanent = matches!(duration_ms, 0 | u32::MAX);
-    (!pet.dead && pet.health > 0 && permanent).then_some(PortPet {
-        character_guid: pet.owner_guid,
-        entry: pet.entry,
-        creating_spell,
-        health: pet.health,
-        power: pet.shown_pool().current,
-    })
-}
-
-pub(crate) fn port_pet(ctx: &ReducerContext, guid: u64) {
-    if let Some(pet) = crate::creatures::pet_of(ctx, guid).filter(|pet| !pet.dead) {
-        save_current_summon(ctx, &pet);
-    }
-    crate::creatures::despawn_pets_on_departure(ctx, guid);
-}
-
-fn save_current_summon(ctx: &ReducerContext, pet: &WorldEntity) {
-    let kind = ctx.db.game_live_pet_kind().pet_guid().find(pet.guid);
-    if kind.as_ref().is_none_or(|kind| kind.hunter_pet_id == 0) {
-        let spell = kind.map_or(0, |kind| kind.creating_spell);
-        let duration = ctx
-            .db
-            .game_spell()
-            .spell_id()
-            .find(spell)
-            .map_or(0, |row| row.duration_ms);
-        if let Some(saved) = save_for_port(pet, spell, duration) {
-            let table = ctx.db.game_battleground_port_pet();
-            table.character_guid().delete(pet.owner_guid);
-            table.insert(saved);
-            crate::creatures::hunter_pet_aura::save(ctx, 0, pet, false);
-        }
-    }
-}
-
-/// The pending summon belongs to the Character and survives Instance teardown or transfer.
-pub(crate) fn restore_port_pet(ctx: &ReducerContext, guid: u64) {
-    let table = ctx.db.game_battleground_port_pet();
-    let Some(saved) = table.character_guid().find(guid) else {
-        return;
-    };
-    if ctx
-        .db
-        .game_world_entity()
-        .guid()
-        .find(guid)
-        .is_none_or(|owner| owner.dead)
-        || crate::taxi::is_in_flight(ctx, guid)
-    {
-        return;
-    }
-    table.character_guid().delete(guid);
-    if crate::creatures::pet_of(ctx, guid).is_some() {
-        return;
-    }
-    crate::creatures::summon_pet(ctx, guid, saved.entry, saved.creating_spell);
-    if let Some(pet) = crate::creatures::pet_of(ctx, guid) {
-        crate::creatures::hunter_pet_aura::restore(ctx, guid, 0, pet.guid);
-    }
-    if let Some(mut pet) = crate::creatures::pet_of(ctx, guid) {
-        pet.health = saved.health.min(pet.max_health);
-        pet.set_each_pool(|pool| saved.power.min(pool.max));
-        pet.update(ctx);
     }
 }
 
@@ -2147,40 +2079,6 @@ mod tests {
         guide.dead = false;
         guide.instance_id = 0;
         assert_eq!(guide_side(&guide), None);
-    }
-
-    #[test]
-    fn logout_keeps_an_infinite_duration_imps_health_and_mana() {
-        let mut imp = WorldEntity::blank(2, 0, 0, [0.0; 4]);
-        imp.owner_guid = 1;
-        imp.entry = 416;
-        imp.health = 17;
-        imp.set_own_pool(23, 100);
-        let saved = save_for_port(&imp, 688, u32::MAX).unwrap();
-        assert_eq!((saved.health, saved.power), (17, 23));
-        imp.health = 0;
-        assert!(save_for_port(&imp, 688, u32::MAX).is_none());
-    }
-
-    #[test]
-    fn only_a_living_permanent_summon_carries_its_spell_and_health_through_a_port() {
-        let mut pet = WorldEntity::blank(2, 489, 7, [0.0; 4]);
-        pet.owner_guid = 1;
-        pet.entry = 416;
-        pet.health = 17;
-        let saved = save_for_port(&pet, 688, 0).unwrap();
-        assert_eq!(
-            (
-                saved.character_guid,
-                saved.entry,
-                saved.creating_spell,
-                saved.health
-            ),
-            (1, 416, 688, 17)
-        );
-        assert!(save_for_port(&pet, 688, 30_000).is_none());
-        pet.dead = true;
-        assert!(save_for_port(&pet, 688, 0).is_none());
     }
 
     #[test]

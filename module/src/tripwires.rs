@@ -1550,7 +1550,7 @@ mod character_fence_tripwire {
         ("module/src/rest.rs", 1, "the rest-state flip looks up the live mover by guid. The indexed background scan separately checks is_in_transit"),
         ("module/src/talent.rs", 1, "the guid comes from the caller's live entity"),
         ("module/src/trainer.rs", 1, "the learn target repair after a publish reads every Character guid, one behind the Transfer Gate included, and adds missed spellbook rows; no write to the Character row"),
-        ("module/src/gm.rs", 2, "set_gm_level is FENCED (character_by_name); the two raw reads are gm_command's own Account authority probe and its .money write, both on the GM command caller's live-entity guid"),
+        ("module/src/gm.rs", 1, "set_gm_level is FENCED (character_by_name); the raw read is gm_command's own Account authority probe, on the GM command caller's live-entity guid"),
         ("module/src/game_events/mail.rs", 1, "Game Event mail reads the race of every Character the Shard holds; one behind the Transfer Gate still gets its letter, which `insert_letter` routes to its new home — no write to the character"),
     ];
 

@@ -73,9 +73,9 @@ fn selection_pet(ctx: &ReducerContext, guid: u64, class: u8) -> Option<codec::Se
             (pet.creature_entry, pet.display_id, pet.level)
         }
         crate::character::CLASS_WARLOCK => {
-            use crate::character::game_selection_summon;
-            let pet = ctx.db.game_selection_summon().character_guid().find(guid)?;
-            (pet.creature_entry, pet.display_id, pet.level)
+            use crate::creatures::current_summon::game_current_summon;
+            let pet = ctx.db.game_current_summon().character_guid().find(guid)?;
+            (pet.entry, pet.display_id, pet.level)
         }
         _ => return None,
     };

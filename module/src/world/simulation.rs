@@ -144,9 +144,25 @@ impl WorldEntity {
         self.write(ctx, false)
     }
 
-    fn write(mut self, ctx: &ReducerContext, show: bool) -> Self {
+    fn write(self, ctx: &ReducerContext, show: bool) -> Self {
+        let entities = ctx.db.game_world_entity();
+        let old = entities.guid().find(self.guid);
+        let owns_other = self.is_player()
+            && old
+                .as_ref()
+                .is_some_and(|old| crate::character::owned(old) != crate::character::owned(&self));
+        let entity = self.apply(ctx, old, show);
+        if owns_other {
+            // The reactions to this change can rewrite the unit.
+            if let Some(current) = entities.guid().find(entity.guid) {
+                crate::character::checkpoint_entity(ctx, &current);
+            }
+        }
+        entity
+    }
+
+    fn apply(mut self, ctx: &ReducerContext, old: Option<Self>, show: bool) -> Self {
         self.stamp_simulation();
-        let old = ctx.db.game_world_entity().guid().find(self.guid);
         if let Some(previous) = old.as_ref().filter(|_| self.is_player()) {
             crate::pvp::update_contested(ctx, previous, &mut self);
         }

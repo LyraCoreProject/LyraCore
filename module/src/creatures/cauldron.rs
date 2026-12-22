@@ -7,7 +7,8 @@ use super::{
     SummonLocation, TickScope,
 };
 use crate::{
-    combat, game_creature_spawn, game_world_entity, helpers, modifiers, quest, taxi, terrain, time, world, WorldEntity,
+    combat, game_creature_spawn, game_world_entity, helpers, modifiers, quest, taxi, terrain, time,
+    world, WorldEntity,
 };
 use lyracore_shared::{spell::taxonomy::A_FLAG, terrain::CELL_SIZE};
 use spacetimedb::{ReducerContext, TimeDuration, Timestamp};

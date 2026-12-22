@@ -592,10 +592,9 @@ fn call_pet_builds_the_dismissed_pet_from_its_durable_identity() {
     assert_eq!(live["entry"], BOAR);
     assert_eq!(live["level"], "12");
     assert_wounded(&live, saved_health);
-    assert_eq!(
-        saved_vitals(&shard),
-        (0, 0),
-        "the built pet holds its vitals"
+    assert!(
+        saved_vitals(&shard).0 >= saved_health,
+        "the built pet keeps a saved health"
     );
     let called = number::<u64>(&live, "guid");
     assert_ne!(called, hunter_pet);

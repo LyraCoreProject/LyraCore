@@ -54,6 +54,36 @@ fn reconnect_counts_time_before_and_during_disconnect_once() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB CLI and Wasm toolchain"]
+fn a_change_to_what_a_character_owns_saves_the_whole_character() {
+    let mut shard = Standalone::start("disconnect-whole-save");
+    shard.publish_module();
+    shard.assert_call("claim_operator", &[]);
+    shard.assert_call("install_guid_range", &["0"]);
+    shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
+    shard.assert_call("debug_seed_scenario_fixtures", &[]);
+    let (guid, _connection) = enter_viewer(&shard, "Saver");
+    let saved = || {
+        shard
+            .query_rows(&format!(
+                "SELECT money, health, saved_at_micros FROM game_character WHERE guid = {guid}"
+            ))
+            .remove(0)
+    };
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET health = 7 WHERE guid = {guid}"
+    ));
+    assert_ne!(saved()["health"], "7");
+
+    shard.assert_call("debug_set_money", &[&guid.to_string(), "123"]);
+
+    let saved = saved();
+    assert_eq!(saved["money"], "123");
+    assert_eq!(saved["health"], "7", "the health beside that money");
+    assert_eq!(saved["saved_at_micros"], "1800000000000000");
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB CLI and Wasm toolchain"]
 fn abandoned_return_to_selection_stops_the_account_clock() {
     let mut shard = Standalone::start("disconnect-return");
     shard.publish_module();

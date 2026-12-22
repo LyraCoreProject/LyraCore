@@ -275,24 +275,6 @@ pub(crate) fn set_character_level(
             "no live entity or character row for guid {character_guid}"
         ));
     }
-    if let Some(mut e) = live {
-        let changed = e.level != level;
-        e.level = level;
-        e.xp = 0;
-        e.next_level_xp = crate::xp::xp_to_next_level(level);
-        apply_level_stats(ctx, &mut e, race, class, level);
-        if changed {
-            crate::xp::refill_level_pools(&mut e);
-        } else {
-            // Same-level fixture refreshes do not grant a level or fill hidden energy.
-            e.health = e.max_health;
-            let max_power = e.own_pool().max;
-            e.set_own_pool(max_power, max_power);
-        }
-        e.update(ctx);
-        crate::spell::recompute_sheet(ctx, character_guid);
-    }
-
     let chars = ctx.db.game_character();
     if let Some(mut c) = chars.guid().find(character_guid) {
         if u32::from(c.level) != level {
@@ -309,6 +291,23 @@ pub(crate) fn set_character_level(
         c.xp = 0;
         c.next_level_xp = crate::xp::xp_to_next_level(level);
         chars.guid().update(c);
+    }
+    if let Some(mut e) = live {
+        let changed = e.level != level;
+        e.level = level;
+        e.xp = 0;
+        e.next_level_xp = crate::xp::xp_to_next_level(level);
+        apply_level_stats(ctx, &mut e, race, class, level);
+        if changed {
+            crate::xp::refill_level_pools(&mut e);
+        } else {
+            // Same-level fixture refreshes do not grant a level or fill hidden energy.
+            e.health = e.max_health;
+            let max_power = e.own_pool().max;
+            e.set_own_pool(max_power, max_power);
+        }
+        e.update(ctx);
+        crate::spell::recompute_sheet(ctx, character_guid);
     }
     crate::battleground::level_changed(ctx, character_guid, level);
     crate::creatures::owner_levelled(ctx, character_guid, level);

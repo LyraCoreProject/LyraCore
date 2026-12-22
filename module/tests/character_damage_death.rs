@@ -3,9 +3,10 @@ mod support;
 use lyracore_package_delta::fixture_ids::{FIXTURE_BLADE, TEST_WOLF_ENTRY};
 use lyracore_package_delta::packed_spell_effect_id;
 use lyracore_shared::constants::{player_flags, unit_flags};
+use lyracore_shared::form::OWN_POOL;
 use lyracore_shared::spell::taxonomy::{
-    A_FLAG, A_MOD_SPEED, A_PERIODIC_DAMAGE, CAST_FLAG_IGNORE_RESISTANCES, E_DAMAGE,
-    SPELL_ATTR_PASSIVE, T_GROUND_AREA_AT_CASTER, T_SELF, T_TARGET_ENEMY,
+    A_FLAG, A_MOD_SPEED, A_PERIODIC_DAMAGE, A_SHAPESHIFT, CAST_FLAG_IGNORE_RESISTANCES, E_DAMAGE,
+    P_FORM, SPELL_ATTR_PASSIVE, T_GROUND_AREA_AT_CASTER, T_SELF, T_TARGET_ENEMY,
 };
 use support::{fall, number, Field, Standalone};
 
@@ -272,6 +273,78 @@ fn a_slow_falling_character_takes_no_fall_damage() {
     fall(&shard, CHARACTER, 100.0, 10_000, 10);
 
     assert_eq!(health(&shard, CHARACTER), CHARACTER_HEALTH);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_priests_death_is_settled_at_the_blow_and_only_the_body_waits() {
+    const PASSIVE: u32 = 20711;
+    const SPIRIT_FORM: u32 = 27827;
+    const FORM: u32 = 32;
+    const AURA_DUMMY: i32 = 4;
+    let (shard, wolf) = stage("spirit-form-death");
+    let bytes: u32 = number(
+        &shard
+            .query_rows(&format!(
+                "SELECT unit_bytes_0 FROM game_world_entity WHERE guid = {CHARACTER}"
+            ))
+            .remove(0),
+        "unit_bytes_0",
+    );
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET unit_bytes_0 = {} WHERE guid = {CHARACTER}",
+        bytes & !0xff00 | 5 << 8
+    ));
+    shard.insert_row(
+        "game_form",
+        &[
+            ("form_id", &FORM),
+            ("name", &"Spirit of Redemption"),
+            ("spell_id", &SPIRIT_FORM),
+            ("power_type", &OWN_POOL),
+            ("client_form", &FORM),
+        ],
+    );
+    insert_spell(
+        &shard,
+        SPIRIT_FORM,
+        &[("duration_ms", &10_000)],
+        &[
+            ("kind", &A_SHAPESHIFT),
+            ("target", &T_SELF),
+            ("p_0", &FORM),
+            ("p_0_kind", &P_FORM),
+        ],
+    );
+    learn_flag_passive(&shard, PASSIVE, AURA_DUMMY, 0);
+    equip_blade(&shard);
+    let died = || {
+        !shard
+            .query_rows(&format!(
+                "SELECT character_guid FROM game_character_death WHERE character_guid = {CHARACTER}"
+            ))
+            .is_empty()
+    };
+
+    insert_direct_spell(&shard);
+    cast_until(&shard, wolf, DIRECT_FIXTURE, CHARACTER, died);
+
+    assert!(!is_dead(&shard, CHARACTER), "the spirit form still stands");
+    assert_eq!(blade_durability(&shard), BLADE_DURABILITY * 9 / 10);
+
+    shard.assert_call(
+        "debug_shed_spell_auras",
+        &[&CHARACTER.to_string(), &SPIRIT_FORM.to_string()],
+    );
+    shard.assert_call("debug_advance_roll_batch", &["20"]);
+
+    assert_killed(&shard, CHARACTER);
+    assert!(died());
+    assert_eq!(
+        blade_durability(&shard),
+        BLADE_DURABILITY * 9 / 10,
+        "the end of the form costs nothing more"
+    );
 }
 
 /// Teaches a passive whose one effect is the flag aura `aura`, and restores the Character's health.
