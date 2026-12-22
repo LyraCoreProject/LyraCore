@@ -21,6 +21,17 @@ compresses older segments and, outside development mode, older snapshots. Histor
 until the disk fills. Starting again without the variable resumes pruning after a new snapshot.
 It cannot recover deleted files. Keep separate backups.
 
+### Snapshot timing
+
+Look for `Captured snapshot` in the Host log at INFO level. The line gives the database,
+transaction offset, number of present pages, number of distinct blobs and two durations in
+microseconds. `blocked_us` measures how long the
+snapshot held the committed-state lock, which prevents reducers from starting. `total_us`
+includes waiting for the lock, capture, object writes and disk sync. It ends before history
+cleanup. The Host keeps references to the captured pages and blobs while it writes. A
+reducer that changes a pinned page can require another 64 KiB. When the snapshot releases
+the last reference to the old page, the page goes back to the bounded page pool.
+
 ### Space for recovery
 
 On the alpha.5 workload, an uncompressed snapshot occupied about 2 GiB and the log rotated
