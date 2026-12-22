@@ -2174,41 +2174,85 @@ fn spawning_unselectable_and_feigning_creatures_cannot_initiate_an_attack() {
     assert!(!cannot_initiate(0, false));
 }
 
+#[derive(Default)]
+pub(crate) struct SightCells {
+    rows: HashMap<(u32, u64, i64), Vec<WorldEntity>>,
+}
+
+impl CtxWorld<'_> {
+    fn npc_candidates<'a>(
+        &self,
+        sensor: &Sensor,
+        units: impl Iterator<Item = &'a WorldEntity>,
+    ) -> Vec<AggroTarget> {
+        let mut hostile = HashMap::new();
+        units
+            .filter(|u| {
+                !u.is_player()
+                    && u.owner_guid == 0
+                    && u.guid != sensor.guid
+                    && super::is_aggro_candidate(u.dead, u.godmode, u.is_flying())
+                    && !u.has_trait(constants::creature_traits::INVISIBLE)
+                    && *hostile.entry(u.faction_template).or_insert_with(|| {
+                        crate::faction::is_hostile(
+                            self.ctx,
+                            sensor.faction_template,
+                            u.faction_template,
+                        ) || sensor.guard
+                            && crate::faction::hostile_to_players(self.ctx, u.faction_template)
+                    })
+                    && !eventai::movement::returning_home(self.ctx, u.guid)
+            })
+            .map(|unit| aggro_target(self.ctx, unit, self.position_of(unit)))
+            .collect()
+    }
+}
+
 impl EngageSink for CtxWorld<'_> {
     fn npc_targets(&self, sensor: &Sensor) -> Vec<AggroTarget> {
-        let mut hostile = HashMap::new();
         let radius =
             crate::creatures::ai::combat_active_radius(sensor.aggro_range.unwrap_or_default())
                 + sensor.detect_range_mod.max(0.);
-        crate::helpers::area_candidates(
+        let units = crate::helpers::area_candidates(
             self.ctx,
             sensor.map_id,
             sensor.instance_id,
             sensor.at.x,
             sensor.at.y,
             radius,
-        )
-        .into_iter()
-        .filter(|u| {
-            !u.is_player()
-                && u.owner_guid == 0
-                && u.guid != sensor.guid
-                && super::is_aggro_candidate(u.dead, u.godmode, u.is_flying())
-                && !u.has_trait(constants::creature_traits::INVISIBLE)
-                && *hostile.entry(u.faction_template).or_insert_with(|| {
-                    crate::faction::is_hostile(
-                        self.ctx,
-                        sensor.faction_template,
-                        u.faction_template,
-                    ) || sensor.guard
-                        && crate::faction::hostile_to_players(self.ctx, u.faction_template)
-                })
-                && !eventai::movement::returning_home(self.ctx, u.guid)
-        })
-        .map(|unit| aggro_target(self.ctx, &unit, self.position_of(&unit)))
-        .collect()
+        );
+        self.npc_candidates(sensor, units.iter())
     }
 
+    fn npc_targets_in_cells(&self, sensor: &Sensor, cells: &mut SightCells) -> Vec<AggroTarget> {
+        use lyracore_shared::spatial;
+        let radius =
+            crate::creatures::ai::combat_active_radius(sensor.aggro_range.unwrap_or_default())
+                + sensor.detect_range_mod.max(0.);
+        let (x, y) = (sensor.at.x, sensor.at.y);
+        if !crate::helpers::within_area_cell_limit(x, y, radius) {
+            return self.npc_targets(sensor);
+        }
+        let (x0, x1, y0, y1) = spatial::covering_cell_box(x, y, radius);
+        let entities = self.ctx.db.game_world_entity();
+        let mut keys = Vec::new();
+        // Keep the cell and row order of helpers::entities_near, including ties.
+        for gx in x0..=x1 {
+            for gy in y0..=y1 {
+                let key = (
+                    sensor.map_id,
+                    sensor.instance_id,
+                    spatial::grid_cell_id(gx, gy),
+                );
+                cells
+                    .rows
+                    .entry(key)
+                    .or_insert_with(|| entities.by_cell().filter(key).collect());
+                keys.push(key);
+            }
+        }
+        self.npc_candidates(sensor, keys.iter().flat_map(|key| &cells.rows[key]))
+    }
     fn escort_assists(&self, active: &HashSet<u64>) -> Vec<(u64, Vec<u64>)> {
         use crate::creatures::assistance::{escort_enemies, escort_ranges};
         let escorts = escort_ranges(self.ctx, active);
