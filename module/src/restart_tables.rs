@@ -208,6 +208,7 @@ pub(crate) const EMPTIED: &[Group] = &[
             "game_scourge_action",
             "game_shahram",
             "game_silithus_scene",
+            "game_simone_demon",
             "game_simone_pair",
             "game_simone_reveal",
             "game_sirra_summon",
