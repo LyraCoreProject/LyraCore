@@ -246,8 +246,8 @@ two ways.
 - **Its time is `saved_at_micros`, not the time of the start.** Today that function would charge the
   downtime to the player: `items::lifetime::pause_owner` deducts it from an Item that ages only in
   play, so one with ten minutes left would be destroyed after an hour of downtime, and
-  `pause_saved_auras` would end every buff shorter than the downtime. Items, Auras, rest and
-  `last_logout_micros` all take the time of the save. An Aura gets back at most its full duration.
+  `pause_saved_auras` would end every buff shorter than the downtime. Items, Auras, rest, played time
+  and `last_logout_micros` all take the time of the save. An Aura gets back at most its full duration.
   Timed quests and temporary enchantments already measure from `last_logout_micros`, so they follow.
 - **It is not desertion.** `battleground::logged_out` marks a Deserter even without a unit row, so
   this departure leaves the battleground without the debuff. The Character returns to where it
