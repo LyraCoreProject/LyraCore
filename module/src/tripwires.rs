@@ -2534,6 +2534,13 @@ mod creature_teardown_architecture_test {
         ),
         ("game_creature_spline", &[]),
         (
+            "game_creature_tick_cell",
+            &[
+                ("module/src/world/simulation.rs", "delete"),
+                ("module/src/world/simulation.rs", "remove_from_world"),
+            ],
+        ),
+        (
             "game_creature_movement_counter",
             &[(
                 "module/src/native/movement_orders.rs",

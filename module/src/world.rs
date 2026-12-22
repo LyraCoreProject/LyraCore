@@ -130,6 +130,7 @@ pub struct ScaledStats {
 /// narrow index separate so that moving inside a cell leaves it untouched.
 #[table(
     accessor = game_creature_tick_cell,
+    name = "volatile_game_creature_tick_cell",
     index(accessor = by_slice_cell, btree(columns = [map_id, slice, cell]))
 )]
 #[derive(PartialEq, Debug)]
