@@ -19,6 +19,8 @@ struct Search {
 }
 
 thread_local! {
+    #[cfg(test)]
+    static PLANNER_CALLS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
     static SEARCHES: RefCell<HashMap<Query, Search>> = RefCell::default();
 }
 
@@ -50,6 +52,8 @@ pub(super) fn plan(
     }
 
     let mut cells = Vec::new();
+    #[cfg(test)]
+    PLANNER_CALLS.set(PLANNER_CALLS.get() + 1);
     let result = nav::find_leg_in_range_ex(
         &mut |x, y| {
             let cell = fetch(x, y);
@@ -95,11 +99,19 @@ fn a_retried_search_charges_the_same_budget_and_rechecks_walkability() {
     };
     let from = (10., 10.);
     let to = (20., 10.);
+    SEARCHES.with_borrow_mut(HashMap::clear);
+    PLANNER_CALLS.set(0);
     let first = plan(0, &mut wall, from, to, 0., MIN_EXPANSIONS);
     assert_eq!(first.expansions, MIN_EXPANSIONS);
     assert_eq!(plan(0, &mut wall, from, to, 0., MIN_EXPANSIONS), first);
+    assert_eq!(
+        PLANNER_CALLS.get(),
+        1,
+        "the identical retry must reuse the route"
+    );
     assert_eq!(plan(0, &mut wall, from, to, 0., 1).expansions, 1);
     let open = plan(0, &mut |_, _| None, from, to, 0., MIN_EXPANSIONS);
     assert_eq!(open.outcome, nav::LegOutcome::Complete(vec![to]));
     assert_eq!(open.expansions, 0);
+    assert_eq!(PLANNER_CALLS.get(), 3);
 }
