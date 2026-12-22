@@ -126,6 +126,75 @@ pub struct ScaledStats {
     pub intellect: u32,
 }
 
+/// The scheduled sweep visits one GUID slice in each active cell. Keep this
+/// narrow index separate so that moving inside a cell leaves it untouched.
+#[table(
+    accessor = game_creature_tick_cell,
+    index(accessor = by_slice_cell, btree(columns = [map_id, slice, cell]))
+)]
+#[derive(PartialEq, Debug)]
+pub struct CreatureTickCell {
+    #[primary_key]
+    pub creature_guid: u64,
+    pub map_id: u32,
+    pub slice: u32,
+    pub cell: i64,
+}
+
+crate::outside_table_catalog!(game_creature_tick_cell);
+
+impl CreatureTickCell {
+    fn of(unit: &WorldEntity) -> Option<Self> {
+        (unit.instance_id == 0 && !unit.is_player()).then(|| Self {
+            creature_guid: unit.guid,
+            map_id: unit.map_id,
+            slice: crate::creatures::TickSlice::index_for(unit.guid),
+            cell: unit.cell,
+        })
+    }
+
+    fn sync(ctx: &ReducerContext, old: Option<&WorldEntity>, unit: &WorldEntity) {
+        let before = old.and_then(Self::of);
+        let after = Self::of(unit);
+        let backfill = old.is_some_and(|u| !u.simulation_indexed);
+        if before == after && !backfill {
+            return;
+        }
+        let cells = ctx.db.game_creature_tick_cell();
+        match after {
+            Some(row) if before.is_some() && !backfill => {
+                cells.creature_guid().update(row);
+            }
+            Some(row) => {
+                // A simulation backfill or a respawn can follow a direct SQL edit.
+                cells.creature_guid().insert_or_update(row);
+            }
+            None => {
+                cells.creature_guid().delete(unit.guid);
+            }
+        }
+    }
+}
+
+#[test]
+fn creature_tick_cell_follows_partition_and_stored_cell_but_not_pose() {
+    let mut unit = WorldEntity::blank(7, 0, 0, [0.; 4]);
+    unit.place(0., 0., 0., MoveClock::Unchanged).unexplored();
+    let first = CreatureTickCell::of(&unit).unwrap();
+    assert!(crate::creatures::TickSlice::of_tick(3).owns(first.creature_guid));
+    assert_eq!(first.slice, crate::creatures::TickSlice::of_tick(3).index);
+    unit.place(0., 0., 4., MoveClock::At(2)).unexplored();
+    assert_eq!(first, CreatureTickCell::of(&unit).unwrap());
+    unit.place(500., 0., 4., MoveClock::At(3)).unexplored();
+    let moved = CreatureTickCell::of(&unit).unwrap();
+    assert_ne!(first.cell, moved.cell);
+    unit.instance_id = 1;
+    assert!(CreatureTickCell::of(&unit).is_none());
+    unit.instance_id = 0;
+    unit.type_mask |= lyracore_shared::constants::type_mask::PLAYER_BIT;
+    assert!(CreatureTickCell::of(&unit).is_none());
+}
+
 #[derive(Clone, PartialEq)]
 #[table(
     accessor = game_world_entity,
