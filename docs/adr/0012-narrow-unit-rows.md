@@ -2,6 +2,8 @@
 
 Accepted, 2026-11-30. The maintainer accepted every decision as written: decisions 2, 3, 4, 5a
 and 5b are adopted, and decisions 6 and 7 reject the holder table and the dirty-unit set.
+[ADR 0013](./0013-volatile-tables.md) takes unit rows out of the commit log, so from its stage 4 only
+tick cost argues for a narrow row, and the logged bytes below no longer count.
 
 A Shard runs its transactions one at a time on one writer
 ([ADR 0006](./0006-relay-motion-in-the-native-host.md)). Every unit lives in one
