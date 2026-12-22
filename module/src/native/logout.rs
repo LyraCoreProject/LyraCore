@@ -170,14 +170,6 @@ pub(super) fn delay_disconnect(ctx: &ReducerContext, connection_id: ConnectionId
     true
 }
 
-/// At a Shard Start the bodies that waited here are gone.
-pub(super) fn forget_disconnected(ctx: &ReducerContext) {
-    let timers = ctx.db.game_disconnected_character();
-    for timer in timers.iter().collect::<Vec<_>>() {
-        timers.id().delete(timer.id);
-    }
-}
-
 pub(super) fn finish_disconnected(ctx: &ReducerContext, account_id: u64) {
     if let Some(timer) = ctx
         .db

@@ -379,8 +379,7 @@ fn a_restart_ends_the_spirit_form_and_leaves_the_priest_dead() {
         "UPDATE game_character SET online = true WHERE guid = {CHARACTER}"
     ));
 
-    shard.assert_sql("DELETE FROM game_creature_tick_cursor");
-    shard.assert_call("debug_start_shard", &[]);
+    shard.start_shard_again();
     shard.assert_call("debug_restore_sessionless_body", &[&CHARACTER.to_string()]);
 
     assert!(is_dead(&shard, CHARACTER));

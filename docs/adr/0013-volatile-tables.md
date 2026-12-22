@@ -138,24 +138,28 @@ On a split Realm each Shard starts by itself. The reducer refuses every other ca
 
 From stage 3 it does the following, in this order:
 
-1. Empty the tables that stage 4 makes volatile. In stage 4 they join `VOLATILE_TABLES`.
-2. End every World Session, every battleground, and then the stay of every Character that was in
-   the world and is not held by a Transfer (§6). Transfers and Peer Calls keep their own durable
-   retries ([ADR 0010](./0010-peer-call-channel.md)).
-3. Settle the durable rows that named something volatile (§7).
-4. Place the creatures (§5).
-5. End what else the last run of the Realm left: vendor stock, Game Events, mail in transit, the
-   ticket queue and the encounters that count from a restart. Until stage 3 the reducer
-   `native_vendor_stock_runtime` did this when the first player connected. In stage 4
-   `game_vendor_stock` and `game_vendor_grid_watch` become volatile.
-6. Call the new Package hook `on_shard_start`, where a Package settles its own references.
+1. Take every unit away and end every World Session. No later step may see a unit, because in stage
+   4 there is none.
+2. Empty the tables that stage 4 makes volatile, `EMPTIED` in `module/src/restart_tables.rs`. In
+   stage 4 they join `VOLATILE_TABLES`. No later step reads one of them.
+3. Settle the loot, the Auras of creatures and the duels (§7).
+4. End every battleground, and then the stay of every Character that was in the world and is not held
+   by a Transfer (§6). Transfers and Peer Calls keep their own durable retries
+   ([ADR 0010](./0010-peer-call-channel.md)).
+5. Delete the GameObjects that a spell or a script summoned, and release each open chest as its
+   looter would.
+6. Unload every Instance (§5), and bring the encounters in progress back to not started.
+7. Run the Game Event calendar, which decides which creatures and GameObjects show.
+8. Place the creatures of the open world (§5).
+9. Start what else counts from a restart: the Realm list and its statistics, the ticket queue, the
+   ranks of Guilds, the absence of Group leaders, mail in transit and world PvP. Until stage 3 the
+   reducer `native_vendor_stock_runtime` did a part of this when the first player connected.
+10. Call the Package hook `on_shard_start`, where a Package settles its own references.
 
-**`init` writes no live state.** Today it places four living creatures: three in
-`seed_map0_demo_content` and the flight master in `seed_taxi_fixture`. With a volatile unit table,
-Shard Start would empty it again, and the creatures would be gone. From stage 3 `init`
-writes only their spawn rows, and Shard Start places them like any other. The rest of `init` writes
-world data, settings, the seeded Character, who is offline, and the rows of repeating schedules, all
-of which stay durable. What a seed writes to a Volatile Table does not outlast the first start.
+**`init` writes no live state.** It writes the spawn rows of its creatures, and Shard Start places
+them like any other. The rest of `init` writes world data, settings, the seeded Character, who is
+offline, and the rows of repeating schedules, all of which stay durable. What a seed writes to a
+Volatile Table does not outlast the first start.
 
 ### Its budgets
 
@@ -243,10 +247,10 @@ of money, XP or level.
 
 ## 5. Creatures
 
-- **A spawn whose creature was alive** gets a living creature, in the open world and in every copy
-  of an Instance, if the checks in `lifecycle::respawn` allow it (Game Event, population, Instance
-  map, encounter). The start does not write its row. It leaves `life_seq` alone, because no row that
-  holds a life survives (§7). A population keeps its durable selection.
+- **A spawn whose creature was alive** gets a living creature if the checks in `lifecycle::respawn`
+  allow it (disabled spawn, Game Event, population, Instance map, encounter). The start does not
+  write its row. It leaves `life_seq` alone, because no row that holds a life survives (§7). A
+  population keeps its durable selection.
 - **A spawn whose creature was dead** stays empty until its respawn time. If that has passed, the
   creature returns at once. If the corpse was still lying, the start ends it as the decay pass does:
   the place of a pool member is rolled again, and what the corpse held is settled (§6). Since stage
@@ -255,6 +259,14 @@ of money, XP or level.
 - **A spawn that waits for a linked creature** stays due and appears in the ordinary respawn pass.
 - **Summoned units** do not return. An encounter's waves have spawn rows of their own
   (`game_encounter_spawn`), and the start deletes those with the encounter.
+- **No Instance is loaded.** The start unloads each run as the reaper unloads an empty saved raid
+  (`instance::unload_all`), and the next Character to enter loads it again, through the portal, by a
+  summon or by a login inside it. vMaNGOS has no map loaded after a restart either, and a start does
+  not pay for runs that nobody returns to. `game_unloaded_run` keeps the respawn times and the empty
+  chests of a run until then, and its row in `game_instance` and its finished encounters stay as they
+  are, so the doors behind a dead boss are open again (`dungeons::reopen`). Everything else in the
+  run is as on a first visit: a chest that was looted in part is full again. A run counts as empty
+  from the start on, so one that nobody enters is reaped after the usual time.
 
 The respawn time is rolled at death and written to `game_creature_spawn.respawn_at` in the same
 transaction, as vMaNGOS saves it at death (`Creature::SetDeathState`). It lived on the corpse timer
@@ -410,18 +422,26 @@ Operator a setting or a record, if this row vanished?**
 | Corpse timers, taps, kill groups, damage records, threat, AI state, movement | Volatile |
 | Kill credit, XP, reputation, quest progress | Durable, written by the transaction of the death. Nothing is owed to a corpse afterwards |
 | Kill credit for a Character on another Shard | Earned when its own Shard writes it. The Peer Call names a World Session, and `at_holder` refuses it for a later one, so that nobody is paid for a kill from before they logged in. One Host runs every Shard, so only an award in flight at the restart is lost |
-| Loot (`game_corpse_loot` and its eligibility and quest slots) | Mixed. The start mails won Items (§6) and deletes the rows of creature corpses. Loot of a chest or an opened Item stays, or a restart would refill it |
+| Loot (`game_corpse_loot` and its eligibility and quest slots) | Mixed. The start mails won Items (§6) and deletes the rows of creature corpses. Loot of an opened Item, or of a chest in the open world, stays, or a restart would refill it |
 | Loot Rolls and their votes | Volatile. The start releases an Item that was rolled for on a chest; one on a creature corpse goes with it |
 | Player corpses, spirit release and resurrection timers | Durable |
 | Charm, possession, control, guardians, totems, summons | Ended |
 | Auras, spell cooldowns | Mixed. Those of Characters are durable, the rest are deleted |
 | Global cooldowns, school locks | Volatile, for Characters too. A logout deletes them |
-| Instances, saves, lockouts, encounter states | Durable. An encounter in progress becomes not started, as `blackwing_lair::restart` and `molten_core::restart` do for theirs; a finished one stays finished |
+| Instances, saves, lockouts, encounter states | Durable, but the creatures and objects of a run are unloaded (§5). An encounter in progress becomes not started; a finished one stays finished |
 | Battlegrounds | Ended without a winner and without Deserters. A place in a queue is durable and lasts a minute after the start |
-| GameObjects | Durable with their timers, as on vMaNGOS. The start deletes those that a vanished unit owned |
+| GameObjects | Durable with their timers in the open world, as on vMaNGOS. The start deletes those that a unit, a spell or a script put there |
 | Schedules that name a unit, cast, fight or World Session | Volatile |
 | Schedules for auctions, mail, Item expiry, honor, raid resets, Game Events, Transfers and Peer Calls | Durable |
 | World Sessions, AOI Grants, Motion Permits, delivery | Volatile. The start ends each World Session as a lost connection does, and on a split Realm that tells the Realm Shard. When stage 4 empties these tables, the Realm Shard has to learn it in another way |
+
+`module/src/restart_tables.rs` names every table of Core and what the start does with it. A test fails
+for a table that it does not name.
+
+It names no Package table. The start neither empties nor writes one, because Core cannot know what it
+holds. A Package that keeps state about a unit, a cast or a World Session settles it in its own
+`on_shard_start` (§3), and its own tests have to find a reference that it forgot. A Package table
+becomes volatile as a Core table does, by its stored name (§1).
 
 `module/src/restart_tables.rs` names every table of Core and what the start does with it. A test fails
 for a table that it does not name.

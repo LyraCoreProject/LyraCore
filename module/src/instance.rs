@@ -1369,17 +1369,17 @@ pub(crate) fn hosts_instance_populations(ctx: &ReducerContext) -> bool {
 /// DungeonPersistentState outlives its loaded map. Keep source placement
 /// deadlines, never runtime copy ids, so reloading can allocate fresh copies.
 #[derive(spacetimedb::SpacetimeType)]
-pub struct RaidRespawn {
+pub struct SavedRespawn {
     pub source: u64,
     pub at: Timestamp,
 }
 
-#[table(accessor = game_unloaded_raid)]
-pub struct UnloadedRaid {
+#[table(accessor = game_unloaded_run)]
+pub struct UnloadedRun {
     #[primary_key]
     pub instance_id: u64,
-    pub creatures: Vec<RaidRespawn>,
-    pub objects: Vec<RaidRespawn>,
+    pub creatures: Vec<SavedRespawn>,
+    pub objects: Vec<SavedRespawn>,
     #[default(0u8)]
     pub blackwing_done: u8,
     #[default(0u32)]
@@ -1391,17 +1391,36 @@ pub struct UnloadedRaid {
     pub blackwing: Option<blackwing_lair::BlackwingSave>,
 }
 
-crate::outside_table_catalog!(game_unloaded_raid);
+crate::outside_table_catalog!(game_unloaded_run);
 
 pub(crate) fn unloaded(ctx: &ReducerContext, instance: u64) -> bool {
     ctx.db
-        .game_unloaded_raid()
+        .game_unloaded_run()
         .instance_id()
         .find(instance)
         .is_some()
 }
 
-fn unload_raid(ctx: &ReducerContext, run: &GameInstance) {
+/// A restart leaves no map loaded, so every run is unloaded, and the next Character to enter it
+/// loads it again. The run counts as empty from the start on. Returns how many were loaded.
+pub(crate) fn unload_all(ctx: &ReducerContext) -> usize {
+    let hosted = hosts_instance_populations(ctx);
+    let runs = ctx.db.game_instance();
+    let mut count = 0;
+    for mut run in runs.iter().collect::<Vec<_>>() {
+        run.last_empty_at_micros = 0;
+        if hosted && !unloaded(ctx, run.instance_id) {
+            unload_run(ctx, run);
+            count += 1;
+        } else {
+            runs.instance_id().update(run);
+        }
+    }
+    count
+}
+
+fn unload_run(ctx: &ReducerContext, mut run: GameInstance) {
+    run.molten_core_progress = molten_core::saved_progress(run.molten_core_progress);
     let instance_id = run.instance_id;
     let creatures = ctx
         .db
@@ -1409,7 +1428,7 @@ fn unload_raid(ctx: &ReducerContext, run: &GameInstance) {
         .by_instance()
         .filter(instance_id)
         .filter(|spawn| spawn.source_guid != 0 && spawn.respawn_pending(ctx))
-        .map(|spawn| RaidRespawn {
+        .map(|spawn| SavedRespawn {
             source: spawn.source_guid,
             at: spawn.respawn_at,
         })
@@ -1422,13 +1441,13 @@ fn unload_raid(ctx: &ReducerContext, run: &GameInstance) {
         .filter(|object| {
             object.despawned && object.respawn_at_micros > crate::time::now_micros(ctx)
         })
-        .map(|object| RaidRespawn {
-            source: crate::gameobject::raid_respawn_key(ctx, &object),
+        .map(|object| SavedRespawn {
+            source: crate::gameobject::respawn_key(ctx, &object),
             at: Timestamp::from_micros_since_unix_epoch(object.respawn_at_micros as i64),
         })
         .collect();
     let depleted = crate::gameobject::depleted_chests(ctx, instance_id);
-    ctx.db.game_unloaded_raid().insert(UnloadedRaid {
+    ctx.db.game_unloaded_run().insert(UnloadedRun {
         depleted_chests: (!depleted.is_empty()).then_some(depleted),
         blackwing: blackwing_lair::snapshot(ctx, run.map_id, instance_id),
         instance_id,
@@ -1437,7 +1456,8 @@ fn unload_raid(ctx: &ReducerContext, run: &GameInstance) {
         blackwing_done: run.blackwing_done,
         molten_core_progress: run.molten_core_progress,
     });
-    teardown_instance_inner(ctx, run, false);
+    teardown_instance_inner(ctx, &run, false);
+    ctx.db.game_instance().instance_id().update(run);
 }
 
 /// A permanent bind must never fall through to a new run. Recreate a missing
@@ -1451,7 +1471,7 @@ pub(crate) fn restore_saved_run(ctx: &ReducerContext, map: u32, instance: u64) -
     if let Some(run) = instances.instance_id().find(instance) {
         return run.map_id == map && !run.reset_requested;
     }
-    let Some(snapshot) = ctx.db.game_unloaded_raid().instance_id().find(instance) else {
+    let Some(snapshot) = ctx.db.game_unloaded_run().instance_id().find(instance) else {
         return false;
     };
     instances.insert(GameInstance {
@@ -1468,12 +1488,12 @@ pub(crate) fn restore_saved_run(ctx: &ReducerContext, map: u32, instance: u64) -
     true
 }
 
-pub(crate) fn load_raid(ctx: &ReducerContext, map: u32, instance: u64) -> Result<(), String> {
-    let unloaded = ctx.db.game_unloaded_raid();
+pub(crate) fn load_run(ctx: &ReducerContext, map: u32, instance: u64) -> Result<(), String> {
+    let unloaded = ctx.db.game_unloaded_run();
     let Some(snapshot) = unloaded.instance_id().find(instance) else {
         return Ok(());
     };
-    let run = live_instance_for(ctx, instance, map).ok_or("raid is no longer available")?;
+    let run = live_instance_for(ctx, instance, map).ok_or("the run is no longer available")?;
     let deadlines = snapshot
         .creatures
         .into_iter()
@@ -1850,7 +1870,7 @@ pub fn reap_instances(ctx: &ReducerContext, _schedule: InstanceReaperSchedule) {
                     if unloaded(ctx, inst.instance_id) || !hosts_instance_populations(ctx) {
                         continue;
                     }
-                    unload_raid(ctx, &inst);
+                    unload_run(ctx, inst);
                 } else {
                     teardown_instance(ctx, inst.instance_id);
                 }
@@ -1931,7 +1951,7 @@ fn retire_instance(ctx: &ReducerContext, instance_id: u64, delete_row: bool) {
         Retirement::Preserve => {}
         Retirement::Unload => {
             if players_in(ctx, run.map_id, instance_id).is_empty() {
-                unload_raid(ctx, &run);
+                unload_run(ctx, run);
             }
         }
         Retirement::Teardown => teardown_instance_inner(ctx, &run, delete_row),
@@ -1954,12 +1974,9 @@ fn teardown_instance_inner(ctx: &ReducerContext, run: &GameInstance, delete_row:
     }
 
     if delete_row {
-        ctx.db
-            .game_unloaded_raid()
-            .instance_id()
-            .delete(instance_id);
+        ctx.db.game_unloaded_run().instance_id().delete(instance_id);
     }
-    crate::areatrigger::clear_instance_cooldowns(ctx, instance_id);
+    crate::areatrigger::clear_instance_cooldowns(ctx, instance_id, unloaded(ctx, instance_id));
     crate::map_event::clear_instance(ctx, instance_id);
     crate::encounter::script::clear(ctx, instance_id);
     stratholme::clear_instance(ctx, instance_id);

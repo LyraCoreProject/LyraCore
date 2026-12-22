@@ -127,6 +127,47 @@ fn stage_roll(shard: &Standalone, corpse: u64, group: &str, voters: &[(u64, Opti
     }
 }
 
+/// A chest with jerky at the feet of the Character.
+fn spawn_chest(stage: &Stage) -> u64 {
+    const CHEST: u32 = 917_101;
+    stage.shard.insert_row(
+        "game_gameobject_template",
+        &[
+            ("entry", &CHEST),
+            ("type_id", &3),
+            ("name", &"Master chest"),
+            ("lock_id", &super::item_loot::OPENING),
+            ("data_0", &FIXTURE_JERKY),
+        ],
+    );
+    let at = &stage.shard.query_rows(&format!(
+        "SELECT map_id, x, y, z FROM game_world_entity WHERE guid = {}",
+        stage.character
+    ))[0];
+    stage.shard.assert_call(
+        "debug_spawn_gameobject",
+        &[
+            &CHEST.to_string(),
+            "3",
+            "0",
+            "0",
+            &at["map_id"],
+            &at["x"],
+            &at["y"],
+            &at["z"],
+            "0",
+            "0",
+            "0",
+            "0",
+        ],
+    );
+    stage.shard.query_rows(&format!(
+        "SELECT guid FROM game_gameobject WHERE template_entry = {CHEST}"
+    ))[0]["guid"]
+        .parse()
+        .unwrap()
+}
+
 fn vote_body(corpse: u64, vote: u8) -> Vec<u8> {
     let mut body = corpse.to_le_bytes().to_vec();
     body.extend(0u32.to_le_bytes());
@@ -480,6 +521,69 @@ fn a_won_item_that_did_not_fit_comes_by_mail_when_its_corpse_goes() {
     assert_eq!(letters[0]["sender_entry"], TEST_WOLF_ENTRY.to_string());
     assert_eq!(letters[0]["item_entry"], FIXTURE_JERKY.to_string());
     assert_eq!(letters[0]["item_stack_count"], "1");
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_restart_mails_a_won_item_that_did_not_fit() {
+    let mut stage = stage("group-loot-restart-won");
+    let (second, _other) = stage.second_looter();
+    let group = group_with(&stage, &[second]);
+    stage_roll(
+        &stage.shard,
+        stage.corpse,
+        &group,
+        &[(stage.character, None), (second, Some(vote_kind::PASS))],
+    );
+    stage.fill_backpack();
+    assert_failed_award(&mut stage, vote_kind::NEED, 0x32);
+
+    stage.shard.start_shard_again();
+
+    assert_eq!(stage.loot_rows(), 0, "the corpse is gone");
+    let letters = stage
+        .shard
+        .query_rows("SELECT recipient_guid, sender_entry, item_entry FROM game_mail");
+    assert_eq!(letters.len(), 1);
+    assert_eq!(letters[0]["recipient_guid"], stage.character.to_string());
+    assert_eq!(letters[0]["sender_entry"], TEST_WOLF_ENTRY.to_string());
+    assert_eq!(letters[0]["item_entry"], FIXTURE_JERKY.to_string());
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_restart_ends_a_loot_roll_and_frees_the_item_of_a_chest() {
+    let stage = stage("group-loot-restart-roll");
+    let (second, _other) = stage.second_looter();
+    let group = group_with(&stage, &[second]);
+    let chest = spawn_chest(&stage);
+    stage.shard.assert_sql(&format!(
+        "UPDATE game_corpse_loot SET corpse_guid = {chest} WHERE id = {JERKY_ROW}"
+    ));
+    stage_roll(
+        &stage.shard,
+        chest,
+        &group,
+        &[(stage.character, Some(vote_kind::NEED)), (second, None)],
+    );
+
+    stage.shard.start_shard_again();
+
+    for table in ["game_loot_roll", "game_loot_roll_vote"] {
+        assert!(stage
+            .shard
+            .query_rows(&format!("SELECT id FROM {table}"))
+            .is_empty());
+    }
+    let loot = stage
+        .shard
+        .query_rows("SELECT corpse_guid, withheld FROM game_corpse_loot");
+    assert_eq!(loot.len(), 1, "nobody won the item");
+    assert_eq!(
+        (&loot[0]["corpse_guid"], &loot[0]["withheld"][..]),
+        (&chest.to_string(), "false")
+    );
+    assert_eq!(stage.carried(FIXTURE_JERKY), 0);
 }
 
 #[test]
@@ -1108,46 +1212,10 @@ fn disband_does_not_transfer_an_ineligible_looters_rights() {
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_master_can_give_an_open_chests_item_only_to_an_eligible_looter() {
-    const CHEST: u32 = 917_101;
     let mut stage = stage("group-loot-master-chest");
     let (second, _other) = stage.second_looter();
     master_loot_by(&mut stage, &[second]);
-    stage.shard.insert_row(
-        "game_gameobject_template",
-        &[
-            ("entry", &CHEST),
-            ("type_id", &3),
-            ("name", &"Master chest"),
-            ("lock_id", &super::item_loot::OPENING),
-            ("data_0", &FIXTURE_JERKY),
-        ],
-    );
-    let at = &stage.shard.query_rows(&format!(
-        "SELECT map_id, x, y, z FROM game_world_entity WHERE guid = {}",
-        stage.character
-    ))[0];
-    stage.shard.assert_call(
-        "debug_spawn_gameobject",
-        &[
-            &CHEST.to_string(),
-            "3",
-            "0",
-            "0",
-            &at["map_id"],
-            &at["x"],
-            &at["y"],
-            &at["z"],
-            "0",
-            "0",
-            "0",
-            "0",
-        ],
-    );
-    let chest: u64 = stage.shard.query_rows(&format!(
-        "SELECT guid FROM game_gameobject WHERE template_entry = {CHEST}"
-    ))[0]["guid"]
-        .parse()
-        .unwrap();
+    let chest = spawn_chest(&stage);
     super::item_loot::open_chest(&stage.shard, &mut stage.connection, stage.character, chest);
     let refused = master_give(&mut stage.connection, chest, second);
     assert_loot_error(&refused, chest, 14);

@@ -255,7 +255,6 @@ mod remote_bindings;
 pub(crate) use refusal::Refusal;
 mod reputation;
 mod rest;
-#[cfg(test)]
 mod restart_tables;
 
 mod runtime_script;

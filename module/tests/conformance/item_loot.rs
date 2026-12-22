@@ -1906,14 +1906,8 @@ fn northpass_replaces_the_shrine_on_victory_and_cleans_up_on_restart() {
     assert!(shard
         .query_rows("SELECT entry FROM game_plaguelands_tower")
         .is_empty());
-    let placed = || (objects(181899), objects(182106));
-    let before = placed();
     shard.start_shard_again();
-    assert_eq!(
-        placed(),
-        before,
-        "a second start replaced the objects of an unused tower"
-    );
+    assert_eq!((objects(181899).len(), objects(182106).len()), (1, 2));
     // A start without the template of the flags leaves the tower without them, the next one adds them.
     let template = |from: u32, to: u32| {
         shard.assert_sql(&format!(
@@ -2722,6 +2716,38 @@ fn a_disconnect_releases_an_emptied_chest_left_open() {
         lyracore_test_support::POLL_TIMEOUT,
         || despawned(&shard, chest)
     ));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_restart_releases_an_open_chest() {
+    let mut stage = stage("item-loot-chest-restart");
+    stage
+        .shard
+        .assert_call("debug_start_virtual_clock", &[VIRTUAL_START_MICROS]);
+    let chest = stage.spawn_chest_with_jerky(RESPAWNING_CHEST);
+    window(&stage.open_chest(chest), chest);
+
+    stage.shard.start_shard_again();
+
+    let (state, due) = stage.chest_row(chest);
+    assert_eq!(state, "0", "the chest is closed");
+    assert_ne!(due, 0, "a chest with loot left does not stay for ever");
+    assert_eq!(stage.loot_rows(chest), 1);
+
+    stage.connection = enter(&stage.shard, stage.character);
+    stage.connection.drain_packets();
+    window(&stage.open_chest(chest), chest);
+    request(&mut stage.connection, CMSG_AUTOSTORE_LOOT_ITEM, vec![0]);
+    assert_eq!(stage.loot_rows(chest), 0);
+
+    stage.shard.start_shard_again();
+
+    assert!(stage.despawned(chest), "nobody is left to release it");
+    assert_eq!(
+        stage.chest_row(chest).1,
+        stage.virtual_now_micros() + CHEST_RESPAWN_MICROS
+    );
 }
 
 #[test]

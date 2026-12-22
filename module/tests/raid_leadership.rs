@@ -413,3 +413,23 @@ fn a_demoted_assistant_can_no_longer_move_a_member_or_mark_a_target_icon() {
     );
     assert_refused(&realm, TARGET_ICON, 2, 900, 7, "group:not_leader");
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_restart_gives_an_absent_leader_the_whole_delay_again() {
+    let realm = start("leadership-restart");
+    join(&realm, 1, 2);
+    let start = 1_800_000_000_000_000i64;
+    realm.assert_call("debug_start_virtual_clock", &[&start.to_string()]);
+    let absent_since = |now: i64| -> i64 {
+        realm.assert_sql(&format!(
+            "UPDATE game_conformance_clock SET now_micros = {now} WHERE id = 0"
+        ));
+        realm.start_shard_again();
+        realm.query_rows("SELECT since FROM game_group_leader_absence")[0]["since"]
+            .parse()
+            .unwrap()
+    };
+    let later = start + 600_000_000;
+    assert_eq!([start, later].map(absent_since), [start, later]);
+}

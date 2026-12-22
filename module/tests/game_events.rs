@@ -975,16 +975,17 @@ fn event_announcements_default_off_and_send_once_per_start() {
     shard.assert_call("debug_event_start", &[&event]);
     shard.assert_call("debug_run_game_event_pass", &["100"]);
     assert_eq!(messages(), 1);
+    shard.assert_call("set_game_event_announcements", &["false"]);
+    shard.assert_call("debug_event_stop", &[&event]);
+    shard.assert_call("debug_event_start", &[&event]);
+    assert_eq!(messages(), 1);
+    shard.assert_call("set_game_event_announcements", &["true"]);
     // The event becomes active while the Host is down.
     let started = format!("SELECT event_entry FROM game_event_started WHERE event_entry = {event}");
     shard.assert_sql(&started.replace("SELECT event_entry", "DELETE"));
     shard.start_shard_again();
     assert_eq!(shard.query_rows(&started).len(), 1);
-    assert_eq!(messages(), 1, "the start announced an event");
-    shard.assert_call("set_game_event_announcements", &["false"]);
-    shard.assert_call("debug_event_stop", &[&event]);
-    shard.assert_call("debug_event_start", &[&event]);
-    assert_eq!(messages(), 1);
+    assert_eq!(messages(), 0, "the start announced an event");
 }
 
 #[test]

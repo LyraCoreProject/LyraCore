@@ -249,34 +249,6 @@ fn razorgore_broke_egg(ctx: &ReducerContext, razorgore: &WorldEntity, last: bool
     }
 }
 
-// Load restores the raid lockout, but neither DATA_EGG nor an active pull.
-pub(crate) fn restart(ctx: &ReducerContext) {
-    for run in ctx.db.game_instance().by_map().filter(MAP) {
-        let instance = run.instance_id;
-        let state = get_encounter_state(ctx, instance, BOSSES[0]);
-        if !restore_eggs_on_load(run.blackwing_done, state) {
-            continue;
-        }
-        blackwing::stop_waves(ctx, instance);
-        for egg in destroyed_eggs(ctx, instance) {
-            crate::gameobject::respawn(ctx, egg);
-        }
-        if state == ENCOUNTER_IN_PROGRESS {
-            record(
-                ctx,
-                instance,
-                BOSSES[0],
-                crate::encounter::ENCOUNTER_NOT_STARTED,
-            );
-            set_doors(ctx, instance, &[ENTRANCE], true);
-        }
-    }
-}
-
-fn restore_eggs_on_load(done: u8, state: u8) -> bool {
-    done & RAZORGORE == 0 && state != ENCOUNTER_DONE
-}
-
 fn destroyed_eggs(ctx: &ReducerContext, instance_id: u64) -> impl Iterator<Item = GameObject> + '_ {
     ctx.db
         .game_gameobject()
@@ -596,14 +568,6 @@ mod tests {
                 }
             );
         }
-    }
-
-    #[test]
-    fn restart_restores_eggs_only_for_unfinished_razorgore() {
-        assert!(restore_eggs_on_load(0, ENCOUNTER_IN_PROGRESS));
-        assert!(restore_eggs_on_load(VAELASTRASZ, ENCOUNTER_FAILED));
-        assert!(!restore_eggs_on_load(RAZORGORE, ENCOUNTER_IN_PROGRESS));
-        assert!(!restore_eggs_on_load(0, ENCOUNTER_DONE));
     }
 
     #[test]

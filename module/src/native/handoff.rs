@@ -132,6 +132,20 @@ pub(super) fn abandon(ctx: &ReducerContext, connection_id: ConnectionId) {
     super::realm_shard::report_closed(ctx, connection_id, handoff.account_id);
 }
 
+/// A restart ends the connections that the Handoffs wait for, and nothing else of them is left to
+/// abandon. A Handoff that its Transfer still fences waits for the Transfer release.
+pub(super) fn end_at_restart(ctx: &ReducerContext) {
+    let handoffs = ctx.db.game_native_handoff();
+    let waiting = handoffs.iter().filter(|handoff| !fenced(ctx, handoff));
+    for handoff in waiting.collect::<Vec<_>>() {
+        handoffs.connection_id().delete(handoff.connection_id);
+        if let Some(guid) = handoff.character_guid.filter(|_| handoff.transfer_id != 0) {
+            super::transfer::clear_pending_playtest(ctx, guid);
+        }
+        super::realm_shard::report_closed(ctx, handoff.connection_id, handoff.account_id);
+    }
+}
+
 /// Whether a Character Transfer still fences the Handoff, until the Transfer release.
 pub(super) fn fenced(ctx: &ReducerContext, handoff: &NativeHandoff) -> bool {
     handoff.transfer_id != 0

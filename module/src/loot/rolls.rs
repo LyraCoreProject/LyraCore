@@ -693,8 +693,12 @@ pub(super) fn mail_to_winner(ctx: &ReducerContext, row: &CorpseLoot) {
         let object = ctx.db.game_gameobject().guid().find(row.corpse_guid);
         MailSender::Gameobject(object.map_or(0, |object| object.template_entry))
     } else {
+        // A restart takes the unit first.
         let creature = ctx.db.game_world_entity().guid().find(row.corpse_guid);
-        MailSender::Creature(creature.map_or(0, |unit| unit.entry))
+        MailSender::Creature(creature.map_or_else(
+            || lyracore_shared::guid::creature_entry(row.corpse_guid),
+            |unit| unit.entry,
+        ))
     };
     crate::mail::send_item(
         ctx,

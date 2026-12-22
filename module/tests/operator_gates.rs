@@ -86,7 +86,7 @@ fn only_the_database_itself_starts_or_stops_a_shard() {
     let key = json!(vec![1u8; 40]).to_string();
     shard.assert_call("establish_session", &[&account, &key, &identity]);
 
-    // The table is empty, so a call that passed the gate would succeed.
+    // Only a start inserts the first tick.
     shard.assert_sql("DELETE FROM game_creature_tick_cursor");
     let listed: &[&str] = &[r#"["volatile_game_creature_tick_cursor"]"#];
     for (reducer, args) in [
@@ -131,7 +131,7 @@ fn only_the_database_itself_starts_or_stops_a_shard() {
     let started = || shard.query_rows("SELECT * FROM game_creature_tick_cursor");
     assert!(started().is_empty());
 
-    shard.assert_call("debug_start_shard", &[]);
+    shard.start_shard_again();
     assert_eq!(started().len(), 1);
 }
 
@@ -161,7 +161,7 @@ fn a_shard_that_has_not_started_says_so() {
     sleep(Duration::from_secs(2));
     assert_eq!(refusals(), 1, "each firing logs the refusal");
 
-    shard.assert_call("debug_start_shard", &[]);
+    shard.start_shard_again();
     shard.assert_call("debug_repair_after_publish", &[]);
 }
 

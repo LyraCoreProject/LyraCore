@@ -143,6 +143,22 @@ Character is still dead, and can still use a Soulstone. A Character on its way t
 there at its next login. The world's own time runs on: auctions, mail, raid resets and spell
 cooldowns.
 
+The world starts again, as it does on vmangos:
+
+- Every creature stands at its spawn with full health. One that was dead comes back at its respawn
+  time and no sooner.
+- Loot on a creature corpse is gone. An Item that a player had won but could not carry goes to them by
+  mail. An open Loot Roll ends without a winner, and a duel ends.
+- Instances are empty until a Character enters. The run is still theirs: killed bosses stay dead,
+  finished encounters stay finished, and an encounter in progress has not begun. A partly looted
+  dungeon chest is full again.
+- Creatures and GameObjects that a spell or a script summoned are gone.
+- Vendors have their full stock.
+- World PvP is neutral again.
+- A Game Event that an Operator started or stopped returns to its calendar. A scripted event keeps
+  what the Operator set.
+- Uptime and the peak player count count from zero.
+
 ## Move an existing Realm from classic-db to vmangos
 
 Treat this as a world replacement during a maintenance interval. Publishing the Module preserves

@@ -185,7 +185,8 @@ pub(super) fn enter(ctx: &ReducerContext, account_id: u64) {
 
 pub(super) fn leave(ctx: &ReducerContext, account_id: u64) {
     let rows = ctx.db.game_account_play_time();
-    if let Some(row) = rows.account_id().find(account_id) {
+    // The rest of an Account that has left goes on.
+    if let Some(row) = rows.account_id().find(account_id).filter(|row| row.online) {
         leave_at(ctx, row, crate::time::now_secs(ctx));
     }
 }

@@ -85,7 +85,34 @@ fn a_change_to_what_a_character_owns_saves_the_whole_character() {
 #[test]
 #[ignore = "requires the SpacetimeDB CLI and Wasm toolchain"]
 fn abandoned_return_to_selection_stops_the_account_clock() {
-    let mut shard = Standalone::start("disconnect-return");
+    let (shard, socket) = return_to_selection("disconnect-return");
+    drop(socket);
+    assert!(poll_until(Duration::from_secs(5), || shard
+        .query_rows("SELECT connection_id FROM game_native_handoff")
+        .is_empty()));
+    let rows = shard.query_rows("SELECT * FROM game_account_play_time");
+    assert_eq!(rows[0]["online"], "false");
+    assert_eq!(number::<u64>(&rows[0], "played_secs"), 17);
+}
+
+/// `client_disconnected` for the connection of the last run finds nothing to settle.
+#[test]
+#[ignore = "requires the SpacetimeDB CLI and Wasm toolchain"]
+fn a_restart_ends_a_handoff_that_waits_for_its_connection() {
+    let (shard, _socket) = return_to_selection("disconnect-restart");
+    shard.start_shard_again();
+    assert!(shard
+        .query_rows("SELECT connection_id FROM game_native_handoff")
+        .is_empty());
+    let rows = shard.query_rows("SELECT * FROM game_account_play_time");
+    assert_eq!(rows[0]["online"], "false");
+    assert_eq!(number::<u64>(&rows[0], "played_secs"), 12);
+}
+
+/// The World Session of an Account that has played for 12 seconds, and 5 more at `since_secs`, waits
+/// for the socket.
+fn return_to_selection(name: &str) -> (Standalone, support::ReducerConnection) {
+    let mut shard = Standalone::start(name);
     shard.publish_module();
     shard.assert_call("claim_operator", &[]);
     shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
@@ -119,11 +146,5 @@ fn abandoned_return_to_selection_stops_the_account_clock() {
             ("next_secs", &u64::MAX),
         ],
     );
-    drop(socket);
-    assert!(poll_until(Duration::from_secs(5), || shard
-        .query_rows("SELECT connection_id FROM game_native_handoff")
-        .is_empty()));
-    let rows = shard.query_rows("SELECT * FROM game_account_play_time");
-    assert_eq!(rows[0]["online"], "false");
-    assert_eq!(number::<u64>(&rows[0], "played_secs"), 17);
+    (shard, socket)
 }

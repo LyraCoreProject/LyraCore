@@ -49,6 +49,11 @@ pub const fn creature_spawn_id(guid: u64) -> u32 {
     (guid & CREATURE_COMPONENT_MASK as u64) as u32
 }
 
+#[must_use]
+pub const fn creature_entry(guid: u64) -> u32 {
+    ((guid >> 24) & CREATURE_COMPONENT_MASK as u64) as u32
+}
+
 // Bit 47 keeps a Character's pet disjoint from a creature's pet, whose low part is a creature guid
 // with an entry below 2^23.
 pub const CHARACTER_PET_TAG: u64 = 1 << 47;
@@ -117,6 +122,7 @@ mod tests {
     fn a_creature_guid_packs_entry_and_spawn_under_the_unit_high_part() {
         assert_eq!(creature(620, 1), 0xF130_0002_6C00_0001);
         assert_eq!(creature_spawn_id(creature(620, 1)), 1);
+        assert_eq!(creature_entry(creature(620, 1)), 620);
         assert!(is_creature(creature(620, 1)));
     }
 
