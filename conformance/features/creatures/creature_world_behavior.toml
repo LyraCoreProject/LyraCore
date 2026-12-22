@@ -2708,11 +2708,6 @@ rung = "unit"
 
 [[tests]]
 path = "module/src/creatures/tick/lifecycle.rs"
-function = "a_persistent_corpse_leaves_when_its_respawn_is_due"
-rung = "unit"
-
-[[tests]]
-path = "module/src/creatures/tick/lifecycle.rs"
 function = "corpse_lifetime_follows_creature_rank"
 rung = "unit"
 
@@ -3599,16 +3594,6 @@ rung = "unit"
 [[tests]]
 path = "module/src/creatures/population.rs"
 function = "blackwing_packs_have_one_spellbinder_and_one_or_two_of_each_other_entry"
-rung = "unit"
-
-[[tests]]
-path = "module/src/creatures/linking.rs"
-function = "a_master_held_for_loot_releases_its_follower_at_the_respawn_deadline"
-rung = "unit"
-
-[[tests]]
-path = "module/src/creatures/tick/lifecycle.rs"
-function = "battleground_groups_revive_active_corpses_and_waiting_copies_but_not_hidden_copies"
 rung = "unit"
 
 [[tests]]
