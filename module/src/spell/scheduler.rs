@@ -1629,7 +1629,8 @@ fn fire_self_trigger(ctx: &ReducerContext, aura: &Aura) {
             request.original_caster = periodic_credit(attributes, aura.caster_guid);
         }
         if unit.is_player() {
-            request.quest_reward = crate::quest::reward_spell::owed_for(ctx, holder, aura.spell_id);
+            request.quest_reward =
+                crate::quest::reward_spell::pass_to_trigger(ctx, aura, trigger_spell);
         }
         request
     };

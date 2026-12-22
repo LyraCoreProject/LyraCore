@@ -63,12 +63,13 @@ def check(host):
     assert len(turns) == 5, f'a Character never finished a turn: {turns}'
     assert len(+owed) == 4, f'the Host never died with one of these owed: {owed}'
     assert any(row['bank_bag_slots'] for row in rows(host, 'game_character')), 'the shopper never bought a bank slot'
-    pay_with_little_room(host, world, guids)
+    world = pay_with_little_room(host, world, guids)
     pay_the_winner(host, world, guids)
 
 
 def pay_with_little_room(host, world, guids):
-    """Rewards in the air compete for the last room. Each one arrives whole or stays owed."""
+    """Rewards in the air compete for the last room. Each one arrives whole or stays owed, also when
+    the Host dies then. Returns the clients of the new Host."""
     guid = guids['errander']
     fill(host, guid, REWARD + 2)
     before = belongings(state(host))[guid, JERKY]
@@ -79,12 +80,18 @@ def pay_with_little_room(host, world, guids):
     refused = state(host)
     assert len(refused['game_quest_reward_spell']) == 4, 'a reward without room is not owed any more'
     assert belongings(refused)[guid, JERKY] == before + 5 * REWARD, (before, belongings(refused)[guid, JERKY])
+    kill(host)
+    world = enter(host, guids)  # Without room this login cannot pay.
+    recovered = state(host)
+    assert len(recovered['game_quest_reward_spell']) == 4, 'a restart took a refused reward off the books'
+    unchanged(refused, recovered, guids)
     host.sql(f'UPDATE game_item_template SET max_stack = {2 * JERKY_STACK} WHERE entry = {JERKY}')
     world['errander'].close()
     host.wait_until(lambda: not host.rows(f'SELECT guid FROM game_world_entity WHERE guid = {guid}'), 'the errander stayed')
     world['errander'] = host.log_in(guid)
     host.wait_until(lambda: not rows(host, 'game_quest_reward_spell'), 'a login with room did not pay an owed reward spell')
     unchanged(refused, state(host), guids)
+    return world
 
 
 def pay_the_winner(host, world, guids):
@@ -202,14 +209,19 @@ def play_until_killed(host, world, seconds, committed, turns):
         left.update(committed())
 
     over.set()
-    host.restart(read_log)
+    kill(host, read_log)
     if failures:
         raise failures[0]
+    return left
+
+
+def kill(host, before_start=None):
+    """Kills the Host and starts it again without the clients."""
+    host.restart(before_start)
     for client in host.clients:
         client.close()
     host.clients.clear()
     host.await_empty('game_native_player')
-    return left
 
 
 def trade(host, world):

@@ -307,14 +307,15 @@ The departure still has to remove the Aura of the spirit form (27827) from a Pri
   teleports it. If the player left first, only a spell that teaches was repeated at login
   (`recover_reward_spells`); an Item or an Aura was lost. Since stage 2 the turn-in also inserts a row
   in the Character-owned table `game_quest_reward_spell`, and world entry casts what is still there.
-  **The row goes in the transaction that delivers the reward, and one function decides that:**
-  `reward_spell::arrived`, called where the effects of a cast or of its impact have landed on the
-  Character. A cast that was accepted proves nothing, because its target can die or leave before it
-  ends. A spell whose Aura carries the reward has not arrived until that Aura fires, and if the Aura
-  goes first the reward is cast again at once. A reward is paid whole or stays owed as a whole:
-  `check_storage` asks for room for every Item in the transaction that applies the effects, because
-  the bags can fill while the spell flies, and an Aura or a teleport that the Character refuses
-  leaves the debt. World entry repeats a lost lesson only if nothing owes it.
+  **The row names the effects that are owed. Each goes in the transaction that delivers it, and one
+  function decides that:** `reward_spell::arrived`, called where the effects of a cast or of its
+  impact have landed on the Character. A cast that was accepted proves nothing, because its target
+  can die or leave before it ends. The next cast applies only what the row still names, so that a
+  refused Aura does not give the honor beside it twice. An Aura that casts the reward later passes
+  the debt to that spell when it fires, and if the Aura goes first it is cast again at once. An Item
+  comes whole or stays owed: `effects_to_cast` asks for room in the transaction that applies the
+  effects, because the bags can fill while the spell flies. World entry repeats a lost lesson only
+  if nothing owes it.
 - **A won Item.** `settle_roll_grant` leaves the Item on the corpse, reserved for the winner, if the
   winner has full bags after Need or is out of the world. `award_single_roller` does the same. Since
   stage 2 that row is marked as won, and `clear_drops`, which every removal of loot goes through,
@@ -373,7 +374,7 @@ Each stage leaves a Realm that is safe to run. Each is one PR, except stage 2, w
      spells in flight and with corpses that go while they hold a won Item. It reads the last
      committed state from the commit log. After the start, and again after the login, each Character
      must have exactly what it owned and was owed then, no less and no more, and in the end every
-     won Item must have come by mail.
+     won Item must have come by mail. One more kill finds rewards that full bags have refused.
    - *Shard Stop* (§4) and the save every minute. The native check `shard-stop` stops the Host with
      SIGTERM and with SIGINT while Characters move and fight, and finds each at its last position,
      health and power. In `split-shard-stop` one Shard hangs and one fails. The third has saved, and
