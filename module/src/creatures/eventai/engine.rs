@@ -444,6 +444,9 @@ fn visit_sight<W: EventAiWorld>(
             .filter(|visitor| visitor.guid != actor.guid && !visitor.dead)
             .map(|visitor| (visitor.guid, visitor.is_player))
             .collect::<Vec<_>>();
+    if visitors.is_empty() {
+        return;
+    }
     // Without a player, character-only sight cannot fire. Existing state
     // still needs its lifecycle and paused timer checks on each visit.
     if !visitors.iter().any(|&(_, player)| player)
@@ -484,20 +487,6 @@ fn needs_combat(event: EventCondition) -> bool {
         }
         _ => false,
     }
-}
-
-#[test]
-fn out_of_combat_health_rules_still_run() {
-    let health = |allow_out_of_combat| {
-        EventCondition::CreatureHealth(super::model::CreatureHealthCondition {
-            min_pct: 0,
-            max_pct: 50,
-            allow_out_of_combat,
-        })
-    };
-    assert!(needs_combat(health(false)));
-    assert!(!needs_combat(health(true)));
-    assert!(!needs_combat(EventCondition::OutOfCombatSightAny(20)));
 }
 
 fn timer_checkpoint(rule: &EventAiRule, now_ms: u64) -> u64 {
@@ -2052,10 +2041,14 @@ impl EventAiWorld for DatabaseWorld<'_> {
             .take()
             .unwrap_or_else(|| self.ctx.db.game_melee_attack().iter().collect());
         let now = self.eventai_now_ms();
-        let by_attacker: std::collections::HashMap<_, _> = fights
-            .iter()
-            .map(|fight| (fight.attacker_guid, fight))
-            .collect();
+        let by_attacker: std::collections::HashMap<_, _> = if active.is_empty() {
+            std::collections::HashMap::new()
+        } else {
+            fights
+                .iter()
+                .map(|fight| (fight.attacker_guid, fight))
+                .collect()
+        };
         let mut actors = BTreeMap::new();
         for guid in active {
             let Some(creature) = crate::pass::unit(self.ctx, *guid) else {

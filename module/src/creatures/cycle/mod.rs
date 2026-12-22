@@ -1545,6 +1545,7 @@ fn aggro_with_targets<W: EngageSink + IdleSink>(
             additional.push((s.guid, noticed));
         }
     }
+    drop(cells);
     for (caller, enemy) in calls {
         w.sight_guard(caller, enemy);
     }
