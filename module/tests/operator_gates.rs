@@ -117,6 +117,11 @@ fn only_the_database_itself_starts_a_shard() {
             "only the Host may call this",
         );
     }
+    let schedule = r#"{"id":0,"scheduled_at":{"Interval":{"__time_duration_micros__":1000000}}}"#;
+    assert_refused(
+        &shard.call_database(&publisher, "check_away_revocations", &[schedule]),
+        "scheduler only",
+    );
     let started = || shard.query_rows("SELECT * FROM game_creature_tick_cursor");
     assert!(started().is_empty());
 

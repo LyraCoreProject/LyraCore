@@ -9,6 +9,12 @@ pub(crate) fn require_operator(ctx: &ReducerContext) -> Result<(), String> {
     }
 }
 
+/// Whether the Host calls as this database, which it does for a schedule and to start the Shard. A
+/// publisher can create a database under its own identity, but calls over a connection.
+pub(crate) fn called_by_host(ctx: &ReducerContext) -> bool {
+    ctx.sender() == ctx.database_identity() && ctx.connection_id().is_none()
+}
+
 pub(crate) fn acting_entity_by_guid(ctx: &ReducerContext, guid: u64) -> Option<WorldEntity> {
     gate_by_guid(ctx, ctx.db.game_world_entity().guid().find(guid), |e| {
         e.guid
