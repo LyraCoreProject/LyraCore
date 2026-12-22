@@ -1061,7 +1061,7 @@ pub fn expire_pending_selection(
     ctx: &ReducerContext,
     pending: PendingSelection,
 ) -> Result<(), String> {
-    if ctx.sender() != ctx.database_identity() {
+    if !crate::helpers::called_by_host(ctx) {
         return Err("scheduler only".into());
     }
     if ctx
