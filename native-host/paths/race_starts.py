@@ -146,7 +146,10 @@ def target(p, quest, ground, first):
                  if kind == 5 and g in p.points and p.fields[g].get(21) == 6]
         guards = [p.points[g] for g in units if p.fields[g][34] > 10 and p.fields[g].get(46, 0) & 0x1000]
         wanted = {e for e, (_, n) in quest.kills.items() if quest.counts[e] < n}
+        # A camp can have only level-two quest targets away from its fires.
+        fallback = first and math.dist(p.point, ground) <= 20
         candidates = sorted(units, key=lambda g: (
+            p.fields[g][3] not in wanted,
             any(math.dist(p.points[g], guard) < 25 for guard in guards),
             math.dist(ground, p.points[g]) > 150,
             p.fields[g][34] > p.me[34],
@@ -162,7 +165,7 @@ def target(p, quest, ground, first):
             if any(math.dist(p.points[g], trap) < 14 for trap in traps):
                 continue
             entry = f[3]
-            if wanted and entry not in wanted:
+            if wanted and entry not in wanted and not fallback:
                 continue
             if entry not in eligible:
                 body = p.request(0x60, pack('<IQ', entry, g), 0x61, pack('<I', entry))
