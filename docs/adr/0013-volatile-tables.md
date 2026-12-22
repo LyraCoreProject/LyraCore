@@ -291,9 +291,9 @@ them. It differs from a logout in three ways.
   - **Timed quests do not follow by themselves.** Their deadline runs in real time while the
     Character is offline, as on vMaNGOS, so a quest with ten seconds left would be overdue after any
     downtime. The departure moves each deadline: the quest has the time left at the start that it had
-    at the save, in whole seconds as after a logout, and at most its limit. From the start on it runs
-    again. The quests of a Character that had logged out before the Shard went down keep their
-    deadlines, because nothing records when that was.
+    at the save, in whole seconds as after a logout. A Character is saved when it accepts one. From
+    the start on it runs again. The quests of a Character that had logged out before the Shard went
+    down keep their deadlines, because nothing records when that was.
 - **It is not desertion.** `battleground::logged_out` marks a Deserter even without a unit row, so
   the start ends each battleground before the Characters depart. A Character returns to where it
   queued. One that was dead there is alive, as it would be if it had left. Places in a queue stay for
@@ -303,7 +303,7 @@ them. It differs from a logout in three ways.
   until the release runs on from their login, or the release would come before they could choose.
 
 Conjured Items vanish after 15 minutes offline. For that rule, a logout before the last Shard Start
-counts as a logout at that start. The play time limit counts from the start too. What runs in real
+counts as a logout at that start. The play time limit counts up to the last save. What runs in real
 time on vMaNGOS keeps running through a restart: auctions, mail, raid resets, spell cooldowns, and
 Items whose template says real time.
 
@@ -317,8 +317,8 @@ Whatever a login restores, a restart restores: a Hunter pet that was out, as the
 flight whose fare is paid, a saved seat on a ship. A sessionless Character is never online. The start
 takes one that a Package controls as present unless it has left since it last entered through
 `actor::restore_sessionless_body`. It departs like the others,
-and `actor::restore_sessionless_body` resumes its Auras, Items and enchantments. Its Package calls
-that from `on_shard_start` or later.
+and `actor::restore_sessionless_body` resumes its Auras, Items, enchantments, timed quests and rest.
+Its Package calls that from `on_shard_start` or later.
 
 A Character that a Transfer has delivered and that has not entered the World Shard yet has already
 departed from the other one. Its Items stand still, but its buffs and timed quests run through the

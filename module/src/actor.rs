@@ -288,6 +288,9 @@ pub(crate) fn restore_sessionless_body(
     crate::items::lifetime::resume(ctx, character_guid);
     let mut character = crate::helpers::character_by_guid(ctx, character_guid)?;
     character.last_logout_micros = 0;
+    if character.resting {
+        character.rested_since_micros = crate::time::now_micros(ctx);
+    }
     let character = ctx.db.game_character().guid().update(character);
     let mut entity = crate::world::build_player_entity(ctx, &character);
     if character.pending_ghost {
@@ -303,6 +306,7 @@ pub(crate) fn restore_sessionless_body(
     let resume_paused = crate::pvp::countdown_paused(ctx, character_guid);
     crate::pvp::enter_world(ctx, &character, &mut entity, resume_paused);
     entity.insert(ctx);
+    crate::quest::restore_at_login(ctx, character_guid, left_at);
     crate::world::restore_vitals(ctx, &character);
     crate::creatures::restore_hunter_pet(ctx, character_guid);
     crate::creatures::current_summon::restore(ctx, character_guid);

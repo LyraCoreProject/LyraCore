@@ -402,9 +402,9 @@ must check its movement ownership before stopping a leg.
 
 `actor::restore_sessionless_body(ctx, character_guid)` returns an existing body or rebuilds a
 missing one from an available Character row. It preserves released ghost state and removes the
-old movement leg when it rebuilds. Auras, timed Items and temporary enchantments that a departure
-stopped run on from there, as after a login. A Package also puts a new Character into the world with
-it. A Shard Start does not see one whose body the Package inserted itself, so the downtime counts
+old movement leg when it rebuilds. Auras, timed Items, temporary enchantments, timed quests and rest
+that a departure stopped run on from there, as after a login. A Package also puts a new Character
+into the world with it. A Shard Start does not see one whose body the Package inserted itself, so the downtime counts
 against it. A Character row with `health` 0 enters with full vitals. With no body, an absent or
 Transfer-fenced Character returns `None`. The Package checks controller consent and pending Transfer
 Intent policy before calling.
