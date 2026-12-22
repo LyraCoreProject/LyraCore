@@ -9,7 +9,6 @@ use crate::{game_spell, Aura, Spell};
 /// An Aura of a pet at its last save, kept for its next build as vmangos `pet_aura` is.
 #[table(
     accessor = game_hunter_pet_aura,
-    index(accessor = by_pet, btree(columns = [pet_id])),
     index(accessor = by_owner, btree(columns = [owner_guid]))
 )]
 struct HunterPetAura {
@@ -213,7 +212,7 @@ fn decode_saved_aura(bytes: &[u8]) -> Option<(Aura, u64)> {
     rest.is_empty().then(|| (legacy.into(), 0))
 }
 
-pub(super) fn take_saved(ctx: &ReducerContext, owner: u64, pet_id: u64) -> Vec<HunterPetAura> {
+fn take_saved(ctx: &ReducerContext, owner: u64, pet_id: u64) -> Vec<HunterPetAura> {
     let table = ctx.db.game_hunter_pet_aura();
     let saved: Vec<_> = table
         .by_owner()
@@ -265,17 +264,8 @@ pub(crate) fn restore(ctx: &ReducerContext, owner: u64, pet_id: u64, pet_guid: u
     });
 }
 
-pub(super) fn forget(ctx: &ReducerContext, pet_id: u64) {
-    let saved: Vec<u64> = ctx
-        .db
-        .game_hunter_pet_aura()
-        .by_pet()
-        .filter(&pet_id)
-        .map(|row| row.id)
-        .collect();
-    for id in saved {
-        ctx.db.game_hunter_pet_aura().id().delete(id);
-    }
+pub(super) fn forget(ctx: &ReducerContext, owner: u64, pet_id: u64) {
+    take_saved(ctx, owner, pet_id);
 }
 
 /// vmangos saves no passive or channelled Aura, no pet area Aura and no single-target Aura that
