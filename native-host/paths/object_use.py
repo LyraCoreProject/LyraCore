@@ -53,7 +53,7 @@ EXPECTED = {
 GO_STATE, GO_FLAGS, GO_FACING, GO_TYPE = 14, 9, 18, 21
 NO_INTERACT, LOCKED, IN_USE = 0x10, 0x02, 0x01
 STAND_STATE = 138
-OPENING_SPELLS = {5: 3365, 13: 22810}
+OPENING_SPELLS = {5: 3365, 10: 6247, 12: 6477, 13: 22810, 17: 21651}
 USE = 0xb1
 
 
@@ -260,7 +260,8 @@ def available(player, obj, data, locks):
         return any(op == 0x183 and body.startswith(target) and u32(body, 8) > 1
                    for op, body in player.collect())
     if obj.kind == 3:
-        return not obj.flags & LOCKED and opening_spell(data[0], locks) is not None
+        return (not obj.flags & LOCKED and
+                (opening_spell(data[0], locks) is not None or (data[0] == 0 and data[1] != 0)))
     if obj.kind in (0, 1):
         # A door or button with no auto-close cannot be restored by a player.
         return bool(data[2] >> 16) and not obj.flags & LOCKED
@@ -318,7 +319,8 @@ def use(player, obj, data, locks):
         raw = bytes(byte for byte in target if byte)
         mask = sum(1 << i for i, byte in enumerate(target) if byte)
         spell = opening_spell(data[0], locks)
-        player.send(0x12e, pack('<IHB', spell, 0x0800, mask) + raw)
+        if spell is not None:
+            player.send(0x12e, pack('<IHB', spell, 0x0800, mask) + raw)
         observe_until(player, lambda: reply(0x160) is not None
                       or any(op == 0x130 and len(body) > 5 and u32(body) == spell
                              for op, body in packets()), seconds=9)
