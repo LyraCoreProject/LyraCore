@@ -974,6 +974,7 @@ fn sample_route(
     let enabled = nav_enabled(ctx);
     let mut cells = RouteCells::new(ctx, map_id, enabled);
     let mut planned = if enabled {
+        let _timer = crate::creatures::cycle::profile::span("idle.search");
         let (status, expansions, points) =
             cells.search(cur, dest, stop_dist, max_expansions.min(LEG_MAX_EXPANSIONS));
         result.step.status = status;
@@ -1028,6 +1029,7 @@ fn sample_route(
             };
             let sample =
                 sample_walking_step((from.0, from.1), point, remaining.min(spacing), |stepped| {
+                    let floor = crate::creatures::cycle::profile::span("idle.floor");
                     let attempted_z = crate::terrain::walking_z(
                         ctx,
                         map_id,
@@ -1037,6 +1039,8 @@ fn sample_route(
                         from.2,
                         height_on_segment(start, fallback_end, stepped),
                     );
+                    crate::creatures::cycle::profile::end(floor);
+                    let _timer = crate::creatures::cycle::profile::span("idle.collision");
                     let attempted = (stepped.0, stepped.1, attempted_z);
                     let (endpoint, clipping) =
                         step_gate_with_fetch(ctx, map_id, instance_id, from, attempted, &mut fetch);

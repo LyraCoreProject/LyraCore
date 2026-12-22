@@ -44,9 +44,6 @@ use crate::{
 const CHASE_SEARCH_EXPANSIONS: u32 = 4_096;
 const CHASE_TICK_EXPANSIONS: u32 = 32_768;
 
-const PROFILE_PERIOD_MICROS: u64 = 60_000_000;
-const PROFILE_WINDOW_MICROS: u64 = 5_000_000;
-
 fn movement_age_ms(now: u64, received: u64) -> u32 {
     if received == 0 {
         return 0;
@@ -94,7 +91,7 @@ pub(crate) fn charge_projection(
     (lead.x, lead.y, lead.z)
 }
 
-pub(crate) fn run(ctx: &ReducerContext, tick: TickContext) -> CycleOutcome {
+pub(crate) fn run(ctx: &ReducerContext, tick: TickContext, profile: bool) -> CycleOutcome {
     if !crate::world::backfill_simulation(ctx) {
         return CycleOutcome {
             awake: 0,
@@ -110,17 +107,26 @@ pub(crate) fn run(ctx: &ReducerContext, tick: TickContext) -> CycleOutcome {
         ctx,
         regen_window,
         defer_initial_turn: false,
-        profile: tick.now_micros % PROFILE_PERIOD_MICROS < PROFILE_WINDOW_MICROS,
+        profile,
+        chase_stats: RefCell::default(),
+        search_nodes: Default::default(),
         chase_expansions: std::cell::Cell::new(CHASE_TICK_EXPANSIONS / tick.scope.slice().count),
         combat_rows: CombatRows::default(),
         legs: RefCell::new(None),
         caster_ranges: RefCell::default(),
     };
-    crate::vmap::with_query_cache(|| {
+    let outcome = crate::vmap::with_query_cache(|| {
         crate::nav::with_cell_cache(|| {
             eventai::with_definition_cache(|| run_cycle(&mut world, tick))
         })
-    })
+    });
+    if profile {
+        spacetimedb::log::info!(
+            "tick_creatures chase (attacker entry, victim entry): {:?}",
+            world.chase_stats.into_inner()
+        );
+    }
+    outcome
 }
 
 #[derive(Clone, Copy)]
@@ -136,6 +142,8 @@ struct CtxWorld<'a> {
     ctx: &'a ReducerContext,
     regen_window: crate::combat::RegenWindow,
     profile: bool,
+    chase_stats: RefCell<std::collections::BTreeMap<(u32, u32), super::profile::Chase>>,
+    search_nodes: std::cell::Cell<u32>,
     defer_initial_turn: bool,
     chase_expansions: std::cell::Cell<u32>,
     combat_rows: CombatRows,
@@ -814,6 +822,8 @@ impl<'a> CtxWorld<'a> {
             ctx,
             regen_window: crate::combat::RegenWindow::new(crate::time::now_ms(ctx), 0),
             profile: false,
+            chase_stats: RefCell::default(),
+            search_nodes: Default::default(),
             defer_initial_turn: false,
             chase_expansions: std::cell::Cell::new(0),
             combat_rows: CombatRows::default(),
@@ -1859,6 +1869,10 @@ impl IdleSink for CtxWorld<'_> {
         );
         self.chase_expansions
             .set(left.saturating_sub(path.step.expansions));
+        if self.profile {
+            self.search_nodes
+                .set(self.search_nodes.get() + path.step.expansions);
+        }
         let mask = crate::creatures::habitat::of(self.ctx, &c);
         if let Some(blocked) = path.points.iter().position(|&(x, y, _)| {
             !crate::creatures::habitat::accessible(self.ctx, c.map_id, mask, x, y, None)
@@ -1977,6 +1991,7 @@ impl IdleSink for CtxWorld<'_> {
     }
     fn patrol_step(&mut self, guid: u64, step: PatrolStep) {
         self.combat_rows.forget();
+        let _timer = super::profile::span("idle.patrol_write");
         crate::creatures::patrol::take_step(self.ctx, guid, step);
     }
     fn teleport_facing(&mut self, guid: u64, at: Point, facing: Option<f32>) {
@@ -2023,6 +2038,7 @@ impl IdleSink for CtxWorld<'_> {
         gait: Gait,
         held: bool,
     ) {
+        let _timer = super::profile::span("idle.path_write");
         if let Some(e) = crate::pass::unit(self.ctx, guid) {
             let course = if e.movement_flags & lyracore_shared::movement_flags::ON_TRANSPORT != 0
                 && points.len() == 1
@@ -2036,6 +2052,7 @@ impl IdleSink for CtxWorld<'_> {
         }
     }
     fn commit_oriented_leg(&mut self, guid: u64, planned: Leg, final_facing: Option<f32>) {
+        let _timer = super::profile::span("idle.leg_write");
         if let Some(e) = self.ctx.db.game_world_entity().guid().find(guid) {
             let run = planned.gait == Gait::Run;
             let course = if crate::creatures::pet_power::is_character_pet(&e)
@@ -4275,6 +4292,16 @@ impl PursuitSink for CtxWorld<'_> {
     }
     fn movement_ends_cast(&self, guid: u64) -> bool {
         crate::spell::is_casting_a_spell_movement_ends(self.ctx, guid)
+    }
+    fn record_chase(&self, c: &Pursuit, failed: bool) {
+        if self.profile {
+            let entry = |guid| crate::pass::unit(self.ctx, guid).map_or(0, |row| row.entry);
+            let mut stats = self.chase_stats.borrow_mut();
+            let pair = stats.entry((entry(c.guid), entry(c.victim))).or_default();
+            pair.attempts += 1;
+            pair.failures += u32::from(failed);
+            pair.expansions += self.search_nodes.take();
+        }
     }
     fn chase_reachability(&mut self, c: &Pursuit, failed: bool) {
         self.combat_rows.forget();

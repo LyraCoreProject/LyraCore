@@ -39,7 +39,10 @@ pub(crate) fn mapped_wander(
     center: Point,
     radius: f32,
 ) -> Option<Vec<(f32, f32, f32)>> {
-    let mesh = local_mesh(ctx, map, center, radius, Slopes::ExcludeSteep)?;
+    let mesh = {
+        let _timer = crate::creatures::cycle::profile::span("idle.mesh");
+        local_mesh(ctx, map, center, radius, Slopes::ExcludeSteep)?
+    };
     let to = if radius < 0.1 {
         center
     } else {
@@ -130,6 +133,7 @@ fn local_mesh(
                 let keys = cell_key(map, x, *ys.start())..=cell_key(map, x, *ys.end());
                 for cell in cells.filter((generation, keys)) {
                     if let Some(bytes) = cell.polygons.as_deref() {
+                        let _timer = crate::creatures::cycle::profile::span("idle.decode");
                         slopes.add_cell(&mut mesh, bytes)?;
                     }
                 }
