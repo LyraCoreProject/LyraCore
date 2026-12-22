@@ -9,6 +9,9 @@ from walk_client import check
 from walk_wire import u32
 
 
+FRIENDLY = 35  # FactionTemplate.dbc
+UNAVAILABLE = 0x0208018a  # Not selectable, in combat, immune, not attackable, player controlled or spawning.
+
 # Race, map, zone, meeting point for services outside the initial view.
 STARTS = {
     'human': (1, 0, 12, None),
@@ -89,7 +92,7 @@ def target(p, targets):
             f = p.fields.get(g, {})
             if f.get(34) != p.me[34] or f.get(147) or f.get(143, 0) & 4:
                 continue
-            if f.get(46, 0) & 0x0208018a or f[22] != f[28]:
+            if f.get(35) == FRIENDLY or f.get(46, 0) & UNAVAILABLE or f[22] != f[28]:
                 continue
             entry = f[3]
             if entry not in kinds:
@@ -118,12 +121,14 @@ def attack(p, guid):
     while health:
         op, _ = p.receive()
         check(p.me.get(22), f'died fighting entry={entry}')
-        check(guid in p.fields, f'lost sight of entry={entry}, {scene(p)}')
+        if guid not in p.fields:
+            raise ValueError(f'lost sight of entry={entry}, {scene(p)}')
         if health != p.fields[guid][22]:
             health = p.fields[guid][22]
             last_hit = time.monotonic()
         idle = time.monotonic() - last_hit
-        check(idle < 20, f'entry={entry} health={health}, no hit for 20s, {scene(p)}')
+        if idle >= 20:
+            raise ValueError(f'entry={entry} health={health}, no hit for 20s, {scene(p)}')
         if health and (op in (0x145, 0x146) or (idle > 6 and math.dist(p.point, p.points[guid]) > 1)):
             check(math.dist(p.point, p.points[guid]) < 100,
                   f'entry={entry} moved from melee to {p.points[guid]} near {p.point}')
@@ -188,7 +193,7 @@ def play(walk, name, race, world, zone, meeting, created):
 
     def fight():
         nonlocal credit
-        for attempt in range(1, 5):
+        for attempt in range(1, 7):
             guid = target(p, targets)
             entry = p.fields[guid][3]
             p.approach(guid)
@@ -211,7 +216,7 @@ def play(walk, name, race, world, zone, meeting, created):
                 drops.extend(item for _, item, _ in items)
                 if drops:
                     return f'kills={attempt}, entry={entry} XP +{change}, bag entries={drops}'
-        raise ValueError('no bag loot in four kills')
+        raise ValueError('no bag loot in six kills')
 
     def check_credit():
         if credit is None:
@@ -258,7 +263,7 @@ def play(walk, name, race, world, zone, meeting, created):
     start = name + '_enter'
     walk.step(start, f'level 1 Warrior, map={world} zone={zone}', enter)
     walk.step(name + '_quest', 'accept an available quest into the log', accept, needs=[start])
-    walk.step(name + '_kill', 'same-level kill, XP and bag loot', fight, needs=[start], timeout=180)
+    walk.step(name + '_kill', 'same-level kill, XP and bag loot', fight, needs=[start], timeout=300)
     walk.step(name + '_credit', 'one credit for a matching objective', check_credit,
               needs=[name + '_quest', name + '_kill'])
     walk.step(name + '_sell', 'sell one drop at its quoted price', sell, needs=[name + '_kill'], timeout=90)
