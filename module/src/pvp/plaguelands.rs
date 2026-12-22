@@ -617,12 +617,18 @@ pub(crate) fn reset(ctx: &ReducerContext) {
             .delete(row.schedule_id);
         runtime.map_id().delete(0);
     }
+    let enabled = enabled(ctx);
+    let points = ctx.db.game_plaguelands_tower();
     for tower in TOWERS {
+        let unused = points.entry().find(tower.entry).is_none();
+        if enabled && unused && services::is_new(ctx, tower.entry) {
+            continue;
+        }
         services::remove(ctx, tower.entry);
-        ctx.db.game_plaguelands_tower().entry().delete(tower.entry);
+        points.entry().delete(tower.entry);
     }
-    // A new Native Host runtime recreates the map. Keep the capture clock idle until entry.
-    if enabled(ctx) {
+    // The Shard Start recreates the map. Keep the capture clock idle until entry.
+    if enabled {
         services::setup(ctx);
     }
 }

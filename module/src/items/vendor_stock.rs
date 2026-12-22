@@ -2,50 +2,8 @@
 
 use spacetimedb::{rand::Rng, reducer, ReducerContext, Table};
 
-use super::tables::{
-    game_vendor_stock, game_vendor_stock_runtime, VendorStock, VendorStockRuntime,
-};
+use super::tables::{game_vendor_stock, VendorStock};
 use crate::{ItemTemplate, NpcVendor};
-
-#[reducer]
-pub fn native_vendor_stock_runtime(ctx: &ReducerContext, runtime_id: u128) -> Result<(), String> {
-    crate::helpers::require_operator(ctx)?;
-    let runtime = ctx.db.game_vendor_stock_runtime();
-    if runtime
-        .id()
-        .find(0)
-        .is_some_and(|row| row.runtime_id == runtime_id)
-    {
-        return Ok(());
-    }
-    let stock = ctx.db.game_vendor_stock();
-    for row in stock.iter().collect::<Vec<_>>() {
-        stock.key().delete(row.key);
-    }
-    let watches = ctx.db.game_vendor_grid_watch();
-    for row in watches.iter().collect::<Vec<_>>() {
-        watches.id().delete(row.id);
-    }
-    let restarting = runtime.id().delete(0);
-    runtime.insert(VendorStockRuntime { id: 0, runtime_id });
-    // Native Host supplies the same runtime token on every Shard attachment. Only a new
-    // process starts a fresh queue clock, as in the reference TicketMgr constructor.
-    crate::creatures::eventai::mobility::clear_on_restart(ctx);
-    crate::native::logon::refresh_realms(ctx);
-    crate::native::admission::reset_statistics(ctx);
-    crate::instance::blackwing_lair::restart(ctx);
-    crate::instance::molten_core::restart(ctx);
-    if restarting {
-        crate::game_events::restart(ctx);
-    }
-    crate::combat::death::clear_alerts(ctx);
-    crate::native::ticket::record_change(ctx);
-    crate::guild::recover_ranks(ctx);
-    crate::mail_timer::recover_on_startup(ctx);
-    crate::pvp::silithyst::reset(ctx);
-    crate::pvp::plaguelands::reset(ctx);
-    Ok(())
-}
 
 // A vendor's stock belongs to the lifetime of its grid, not to a respawn of the vendor.
 // Only vendors with depleted stock need a watcher. The initial probe follows the first sale.
@@ -62,6 +20,18 @@ pub struct VendorGridWatch {
 }
 
 crate::outside_table_catalog!(game_vendor_grid_watch);
+
+/// No grid is loaded when a Shard starts.
+pub(crate) fn clear(ctx: &ReducerContext) {
+    let stock = ctx.db.game_vendor_stock();
+    for row in stock.iter().collect::<Vec<_>>() {
+        stock.key().delete(row.key);
+    }
+    let watches = ctx.db.game_vendor_grid_watch();
+    for row in watches.iter().collect::<Vec<_>>() {
+        watches.id().delete(row.id);
+    }
+}
 
 const PROBE_SECS: u64 = 30;
 const UNLOAD_SECS: u64 = 300;

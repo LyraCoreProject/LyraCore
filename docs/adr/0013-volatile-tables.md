@@ -63,14 +63,14 @@ only one of them has. This happens three times:
 | --- | --- |
 | The first publish, in the temporary database in which SpacetimeDB tries a new Module (`native_shard_start`) | No database |
 | A republish, before the migration (`native_shard_publish`) | The database and the running Module as they were |
-| Each time the Host opens the database (`native_shard_start`) | A database that is not open |
+| Each time the Host opens the database (`native_shard_start`) | A closed Shard (§3) |
 
 Each time, the Host also requires both reducers of a Module that has a Volatile Table, public and
 with the list as their one argument, and `native_shard_stop` (§4) with none. A Module published
-without `native_shard_start` could not be opened again, and a publish cannot replace a Module that
-does not open. The reducers accept only a call that carries the database identity and no connection,
-because a publisher can create a database under their own identity. `native_shard_publish` runs
-before the migration and could commit a write, so it neither reads nor writes a table.
+without `native_shard_start` could not be opened again. The reducers accept only a call that carries
+the database identity and no connection, because a publisher can create a database under their own
+identity. `native_shard_publish` runs before the migration and could commit a write, so it neither
+reads nor writes a table.
 
 The table behind a view is never volatile, nor is a table of a mounted submodule, whose stored name
 has a namespace.
@@ -99,24 +99,34 @@ argument still reaches it.
 
 Upstream SpacetimeDB, which the durable suites run, treats the table as durable and never calls
 Shard Start. Their Module build (`conformance_test_fixture`) starts its Shard at the end of `init`
-instead. A test can also call `debug_start_shard`. Only the Operator may, it exists only in builds
-with `debug_reducers`, and it refuses a Shard that has started.
+instead. A test can also call `debug_start_shard`, which starts the Shard again on the rows it has.
+Only the Operator may, and it exists only in builds with `debug_reducers`.
 
 ## 3. Shard Start
 
 The Host calls the reducer `native_shard_start` as the database itself, each time it opens the
 database: after `init` for a new one, after replay for an existing one, and after a Module panic
 makes it open the database again. A new database is started once more before that, in the temporary
-database of §1. The Host does not call it on a republish. The order is replay, Shard
-Start, `client_disconnected` for stale connections, schedules, then clients. On a split Realm each
-Shard starts by itself. The reducer refuses every other caller, the Operator too.
+database of §1. The Host does not call it on a republish, except to open a Shard whose start failed.
+The order is replay, Shard Start, `client_disconnected` for stale connections, schedules, then clients.
+On a split Realm each Shard starts by itself. The reducer refuses every other caller, the Operator too.
 
 - **One call is one transaction.** An interrupted start leaves the database as replay left it, so
   the next start begins from the same rows. A crash after the commit repeats the start on its
   result, so each durable write in it must do nothing the second time.
-- It reads durable rows only. It fails if a Volatile Table holds a row, which means that a Host
-  without Volatile Tables wrote the database.
-- If it fails, the Host does not open the database and no player is admitted.
+- **It can run on an open database.** It reads durable rows only, and it empties every Volatile Table
+  before it fills one. Replay leaves them empty, but a publish that repairs a failed start finds what
+  that start committed.
+- **If it fails, the Shard is closed and the Host stays up.** The Host logs what failed. It does not
+  try again, neither for a connection nor for a call, because the same Module would fail on the same
+  rows. The game ports refuse everyone. The closed Shard refuses every reducer call and all SQL,
+  because SQL connects through the Module. HTTP stays open, so an Operator can read its log, see that
+  the Host is healthy, and publish. A publish is the way out: it replaces the Module, runs the whole
+  start of the new one, and the game ports admit players.
+- **The start alone settles the world, not the disconnects after it.** SpacetimeDB then calls
+  `client_disconnected` for each connection of the last run. If that fails, SpacetimeDB rolls it back,
+  drops the connection and goes on, and the Host does not hear of it. So a disconnect after a start
+  must find nothing to do and write nothing.
 - `VOLATILE_TABLES` in `module/src/shard_start.rs` lists every Volatile Table and says how its rows
   come back.
 - **A Shard that has not started says so.** That happens on a Host without
@@ -128,21 +138,24 @@ Shard starts by itself. The reducer refuses every other caller, the Operator too
 
 From stage 3 it does the following, in this order:
 
-1. Empty the tables that stage 4 makes volatile. In stage 4 this becomes the check above.
-2. End the stay of every Character that is online and not held by a Transfer (§6). Transfers and
-   Peer Calls keep their own durable retries ([ADR 0010](./0010-peer-call-channel.md)).
+1. Empty the tables that stage 4 makes volatile. In stage 4 they join `VOLATILE_TABLES`.
+2. End every World Session, every battleground, and then the stay of every Character that was in
+   the world and is not held by a Transfer (§6). Transfers and Peer Calls keep their own durable
+   retries ([ADR 0010](./0010-peer-call-channel.md)).
 3. Settle the durable rows that named something volatile (§7).
 4. Place the creatures (§5).
-5. Do what `native_vendor_stock_runtime` does today. That reducer and `game_vendor_stock_runtime`
-   go; `game_vendor_stock` and `game_vendor_grid_watch` become volatile.
+5. End what else the last run of the Realm left: vendor stock, Game Events, mail in transit, the
+   ticket queue and the encounters that count from a restart. Until stage 3 the reducer
+   `native_vendor_stock_runtime` did this when the first player connected. In stage 4
+   `game_vendor_stock` and `game_vendor_grid_watch` become volatile.
 6. Call the new Package hook `on_shard_start`, where a Package settles its own references.
 
 **`init` writes no live state.** Today it places four living creatures: three in
 `seed_map0_demo_content` and the flight master in `seed_taxi_fixture`. With a volatile unit table,
-Shard Start would find those rows and refuse a new Realm on its first start. From stage 3 `init`
+Shard Start would empty it again, and the creatures would be gone. From stage 3 `init`
 writes only their spawn rows, and Shard Start places them like any other. The rest of `init` writes
 world data, settings, the seeded Character, who is offline, and the rows of repeating schedules, all
-of which stay durable. A seed that breaks this fails every native check at its first publish.
+of which stay durable. What a seed writes to a Volatile Table does not outlast the first start.
 
 ### Its budgets
 
@@ -152,14 +165,26 @@ of which stay durable. A seed that breaks this fails every native check at its f
   world, the Host gives this one reducer more; `EnergyMonitor::reducer_budget` receives the name of
   the function. The start is not split into steps: a world that is half built needs a cursor, and
   every reader of the world would need to know about it.
-- **Admission.** The Host opens a Shard on first use, and what waits for it gives up sooner than a
-  start may take: the native feed and a connecting player after 10 seconds, any other caller after 5
-  to 10 for the Host's lock. The start itself runs on, so a correct restart would turn its first
-  players away. From stage 3 the Host opens every Shard when the process starts. It binds its game
-  ports at once and accepts from them when all Shards have started, so an early player waits in the
-  socket's queue. An HTTP call in that time can still fail with "unable to lock database".
+- **Admission.** What waits for a Shard that opens gives up sooner than a start may take: the native
+  feed and a connecting player after 10 seconds, any other caller after 5 to 10 for the Host's lock.
+  So the Host does not wait for a first use. It opens every Shard when the process starts, side by
+  side ([`open-shards.patch`](../../native-host/open-shards.patch)). It binds its game ports at once
+  and accepts from them when it has tried all Shards, so an early player waits in the socket's queue.
+- **The door.** From then on the ports stay bound, and the Host decides for each new connection. If a
+  Shard is closed, it closes the connection at once. If a publish holds one, the connection waits for
+  it once, for at most 5 seconds, and then the Host decides again. It also decides again when the
+  client proves its password and when it enters the world with a Character, because a connection can
+  stay open before each. So nobody enters a Realm of which a part is missing, and no state that the
+  Host keeps about its Shards can be out of date. Players who are already in the world stay, and so
+  does one whom a Transfer moves. A Module that panicked is gone, and the first refusal makes the
+  Host open its Shard again. An HTTP call while a Shard
+  opens can still fail with "unable to lock database".
 - **Memory.** The transaction holds the whole new world until it commits, and WebAssembly memory
   that the start grows stays allocated. It reads spawns one by one instead of collecting them.
+- **What the Host logs.** For each start that commits: the time in the reducer and the time with the
+  commit, the fuel and its budget, the Wasm memory before and after, and the resident memory of the
+  process and its peak. For one that fails, the reason. When it has tried all Shards, one line for
+  each game port with the time since the process began, or the names of the Shards that are closed.
 
 ## 4. Shard Stop
 
@@ -224,7 +249,9 @@ of money, XP or level.
   holds a life survives (§7). A population keeps its durable selection.
 - **A spawn whose creature was dead** stays empty until its respawn time. If that has passed, the
   creature returns at once. If the corpse was still lying, the start ends it as the decay pass does:
-  the place of a pool member is rolled again, and what the corpse held is settled (§6).
+  the place of a pool member is rolled again, and what the corpse held is settled (§6). Since stage
+  2 a script that removes a corpse ends it the same way. vMaNGOS rolls the place when the respawn is
+  due (`Creature.cpp:882`), so how the corpse went makes no difference there either.
 - **A spawn that waits for a linked creature** stays due and appears in the ordinary respawn pass.
 - **Summoned units** do not return. An encounter's waves have spawn rows of their own
   (`game_encounter_spawn`), and the start deletes those with the encounter.
@@ -251,17 +278,19 @@ first; `AddObjectToRemoveList`, `DeleteLater` and `RemoveFromWorld` do not. A ch
 stage 2:
 
 - `WorldEntity::write` saves the whole Character whenever its money, XP, level, bank slots, death or
-  ghost state, zone or rest changes, in the same transaction. It saves the whole Character so that
-  the copy is always a state the player was in, never new money beside an old level. A teleport and a
-  landing save the whole Character as well. An Architecture Test names every other function that
-  writes one of those columns, each with its reason: the Character has no unit, or the departure in
-  the same transaction saved it, or the transaction ends with the save.
+  ghost state, map, Instance, zone or rest changes, in the same transaction. It saves the whole
+  Character so that the copy is always a state the player was in, never new money beside an old
+  level. A teleport and a landing save the whole Character as well. An Architecture Test names every
+  other function that writes one of those columns, each with its reason: the Character has no unit,
+  or the departure in the same transaction saved it, or the transaction ends with the save. It reads
+  one Module function at a time. It does not see a Package, or a row that a function changes and
+  leaves to its caller, such as `redirect_login` or the PvP Flag in `pvp::save`.
 - The save takes what only a logout used to save: the seat on a Transport, the current summon, and
   the health and Auras of a Hunter pet. The dungeon exit and the deferred graveyard stay with the
   departure, which reads them from the saved Character instead of the unit row.
 - Every save stamps `saved_at_micros`, and a restart counts on from there. So whatever settles an
-  interval of time for a Character ends with a save: a login, a logout and the rest that an inn gives
-  every ten seconds. A new Character has a stamp from the start. The countdown of an Item only shows
+  interval of time for a Character ends with a save: a login, the entry of a sessionless Character, a
+  logout and the rest that an inn gives every ten seconds. A new Character has a stamp from the start. The countdown of an Item only shows
   the time and settles nothing until its owner leaves.
 - An Architecture Test names each `game_world_entity` column that a Character uses as owned, saved
   or derived. A new column fails it until someone decides.
@@ -271,27 +300,57 @@ reputation, mail, guilds, `game_hunter_pet` and player corpses.
 
 ### The departure at a restart
 
-`CharacterDeparture` gets a third kind beside `Logout` and `Transfer`: `Restart`. It runs
-`character::remove_loading_character`, which works without a unit row, and differs from a logout in
-two ways.
+`CharacterDeparture` has a third kind beside `Logout` and `Transfer`: `Restart`. It runs
+`character::remove_loading_character`, which works without a unit row, for every Character that was
+online. Until stage 4 the start deletes the units of Characters first, so that nothing can come from
+them. It differs from a logout in three ways.
 
-- **Its time is `saved_at_micros`, not the time of the start.** Today that function would charge the
-  downtime to the player: `items::lifetime::pause_owner` deducts it from an Item that ages only in
-  play, so one with ten minutes left would be destroyed after an hour of downtime, and
-  `pause_saved_auras` would end every buff shorter than the downtime. Items, Auras, rest, played time
-  and `last_logout_micros` all take the time of the save. An Aura gets back at most its full duration.
-  Timed quests and temporary enchantments already measure from `last_logout_micros`, so they follow.
+- **Its time is `saved_at_micros`, not the time of the start,** or the downtime would count against
+  the player: an Item that ages only in play and has ten minutes left would be gone after an hour of
+  downtime, and so would every shorter buff. Items, Auras, rest, played time and
+  `last_logout_micros` all take the time of the save, and temporary enchantments follow because they
+  measure from `last_logout_micros`.
+  - **What began after the save starts anew.** An Aura and a temporary enchantment get back at most
+    their full duration. An Item is charged up to the save or up to its own last measurement,
+    whichever is later. A split measures the new stack and leaves the old one alone, so after a
+    restart the halves of a stack that was split since the save can differ, by at most the time
+    between two saves. We leave that: neither half has less than it had when the Shard went down, and
+    a common measurement would need a write for every timed Item at each save.
+  - **Timed quests do not follow by themselves.** Their deadline runs in real time while the
+    Character is offline, as on vMaNGOS, so a quest with ten seconds left would be overdue after any
+    downtime. The departure moves each deadline: the quest has the time left at the start that it had
+    at the save, in whole seconds as after a logout. A Character is saved when it accepts one. From
+    the start on it runs again. The quests of a Character that had logged out before the Shard went
+    down keep their deadlines, because nothing records when that was.
 - **It is not desertion.** `battleground::logged_out` marks a Deserter even without a unit row, so
-  this departure leaves the battleground without the debuff. The Character returns to where it
-  queued.
+  the start ends each battleground before the Characters depart. A Character returns to where it
+  queued. One that was dead there is alive, as it would be if it had left. Places in a queue stay for
+  a minute, as after a lost connection.
+- **It does not release the spirit of the dead.** They lie where they died, and a Soulstone or
+  Reincarnation that they could use at that moment is still theirs. What was left of the six minutes
+  until the release runs on from their login, or the release would come before they could choose.
 
 Conjured Items vanish after 15 minutes offline. For that rule, a logout before the last Shard Start
-counts as a logout at that start. What runs in real time on vMaNGOS keeps running through a restart:
-auctions, mail, raid resets, spell cooldowns, and Items whose template says real time.
+counts as a logout at that start. The play time limit counts up to the last save. What runs in real
+time on vMaNGOS keeps running through a restart: auctions, mail, raid resets, spell cooldowns, and
+Items whose template says real time.
 
-Whatever a login restores, a restart restores: a Hunter pet that was out, a flight whose fare is
-paid, a saved seat on a ship. Sessionless Characters depart as well, and their Package puts them
-back from `on_shard_start`.
+**A World Port goes on.** The saved Character is already at its destination, as in vMaNGOS
+(`Player.cpp:16408`), and the next login takes it there, with a Transfer if another Shard holds the
+map. A lost connection returns such a Character to where it left, but that place is known only to the
+World Session, which a restart ends. A Character that is too large for the Transfer goes home or to a
+graveyard on its own Shard.
+
+Whatever a login restores, a restart restores: a Hunter pet that was out, as the last save has it, a
+flight whose fare is paid, a saved seat on a ship. A sessionless Character is never online. The start
+takes one that a Package controls as present unless it has left since it last entered through
+`actor::restore_sessionless_body`. It departs like the others,
+and `actor::restore_sessionless_body` resumes its Auras, Items, enchantments, timed quests and rest.
+Its Package calls that from `on_shard_start` or later.
+
+A Character that a Transfer has delivered and that has not entered the World Shard yet has already
+departed from the other one. Its Items stand still, but its buffs and timed quests run through the
+downtime. That lasts as long as the loading screen.
 
 **The dead stay dead.** A death writes `game_character_death`, and a login restores the body from
 it, so a Character that had not released its spirit lies where it died. That holds for a Priest with
@@ -300,28 +359,35 @@ spirit form ended, and a crash would have dropped all three. In vMaNGOS `Unit::K
 the killing blow (`Unit.cpp:1100`, `1180`, `1199`), and only the body waits; stage 2 does the same.
 The corpse reclaim streak and the release after six minutes are written at the blow too. They count
 from the end of the spirit form, where `Player::KillPlayer` starts them, and that end writes neither.
-The departure still has to remove the Aura of the spirit form (27827) from a Priest it leaves dead.
+The departure removes the Aura of the spirit form (27827) from a Priest it leaves dead, as the end of
+the form does.
 
 ### Rewards that are owed
 
 - **A quest reward that comes later.** A turn-in marks the quest rewarded and casts its spell on the
-  Character. That spell can take a cast time, fly, or put an Aura on the Character whose trigger
-  teleports it. If the player left first, only a spell that teaches was repeated at login
-  (`recover_reward_spells`); an Item or an Aura was lost. Since stage 2 the turn-in also inserts a row
-  in the Character-owned table `game_quest_reward_spell`, and world entry casts what is still there.
-  **The row goes in the transaction that delivers the reward, and one function decides that:**
-  `reward_spell::arrived`, called where the effects of a cast or of its impact have landed on the
-  Character. A cast that was accepted proves nothing, because its target can die or leave before it
-  ends. A spell whose Aura carries the reward has not arrived until that Aura fires. A reward is paid
-  whole or stays owed: before each cast `check_delivery` asks for a living Character with room for
-  every Item that the spell creates. World entry repeats a lost lesson only if nothing owes it.
+  Character, often with a cast time. If the player left first, only a spell that teaches was repeated
+  at login (`recover_reward_spells`), and any other reward was lost. Since stage 2 the turn-in also
+  inserts a row in the Character-owned table `game_quest_reward_spell`, and world entry casts what is
+  still there. **The accepted cast is the delivery** (`reward_spell::cast`): the spells, skill,
+  reputation, honor and Items that it gives and the end of the debt are one transaction. An Item that
+  does not fit whole goes by mail in that transaction instead. A buff or a teleport that comes to
+  nothing after the cast is not owed, because it is no lasting possession.
+
+  That is enough because no reward spell of the World Source gives something to keep in any other way:
+  of 114, 56 only teach, 8 give honor, 7 reputation and one an Item, and the one projectile and the
+  three Auras that cast a second spell carry a buff and teleports. The import reports a quest whose
+  reward breaks this by an effect, a spell that it casts or a script of either
+  (`quests.reward-spell-pays-late`). It does not see what the Module does for a dummy, so a reward
+  that is one has to be read there. Of five, one gives something to keep: Arcane Cloaking (28006)
+  attunes to Naxxramas. vMaNGOS does that with an Aura after two seconds, and we do it with the cast.
 - **A won Item.** `settle_roll_grant` leaves the Item on the corpse, reserved for the winner, if the
   winner has full bags after Need or is out of the world. `award_single_roller` does the same. Since
   stage 2 that row is marked as won, and `clear_drops`, which every removal of loot goes through,
   mails each won Item before it deletes the row. That covers the ordinary decay, which used to lose
   the Item, and the restart, where the start ends each corpse as the decay does. The letter comes
-  from the creature. A Character that is deleted leaves what it had won to the other looters. On a
-  chest a won Item needs nothing, because the chest and its loot are durable.
+  from the creature, and a win of more than one stack comes in a letter for each stack. A Character
+  that is deleted leaves what it had won to the other looters. On a chest a won Item needs nothing,
+  because the chest and its loot are durable.
 - **An open Loot Roll** has decided nothing. It ends without a winner at a restart, because those who
   had not answered yet would lose their chance.
 
@@ -351,11 +417,11 @@ Operator a setting or a record, if this row vanished?**
 | Auras, spell cooldowns | Mixed. Those of Characters are durable, the rest are deleted |
 | Global cooldowns, school locks | Volatile, for Characters too. A logout deletes them |
 | Instances, saves, lockouts, encounter states | Durable. An encounter in progress becomes not started, as `blackwing_lair::restart` and `molten_core::restart` do for theirs; a finished one stays finished |
-| Battlegrounds | Ended without a winner and without Deserters |
+| Battlegrounds | Ended without a winner and without Deserters. A place in a queue is durable and lasts a minute after the start |
 | GameObjects | Durable with their timers, as on vMaNGOS. The start deletes those that a vanished unit owned |
 | Schedules that name a unit, cast, fight or World Session | Volatile |
 | Schedules for auctions, mail, Item expiry, honor, raid resets, Game Events, Transfers and Peer Calls | Durable |
-| World Sessions, AOI Grants, Motion Permits, delivery | Volatile |
+| World Sessions, AOI Grants, Motion Permits, delivery | Volatile. The start ends each World Session as a lost connection does, and on a split Realm that tells the Realm Shard. When stage 4 empties these tables, the Realm Shard has to learn it in another way |
 
 `module/src/restart_tables.rs` names every table of Core and what the start does with it. A test fails
 for a table that it does not name.
@@ -377,10 +443,10 @@ Each stage leaves a Realm that is safe to run. Each is one PR, except stage 2, w
    - *Owned and owed* (§5, §6): the complete save, the respawn time at death, the settled death of a
      Priest, the reward spells and the mailed Items. The native check `crash` kills the Host at
      random moments while Characters loot, trade, level, learn, turn in quests and buy, with reward
-     spells in flight and with corpses that go while they hold a won Item. It reads the last
+     spells still to be cast and with corpses that go while they hold a won Item. It reads the last
      committed state from the commit log. After the start, and again after the login, each Character
      must have exactly what it owned and was owed then, no less and no more, and in the end every
-     won Item must have come by mail.
+     won Item must have come by mail. One more kill leaves rewards that the bags have no room for.
    - *Shard Stop* (§4) and the save every minute. The native check `shard-stop` stops the Host with
      SIGTERM and with SIGINT while Characters move and fight, and finds each at its last position,
      health and power. In `split-shard-stop` one Shard hangs and one fails. The third has saved, and

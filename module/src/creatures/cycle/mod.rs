@@ -525,6 +525,10 @@ pub(crate) trait IdleSink {
     fn ground_wander_path(&self, _c: &IdleCreature, _home: Home) -> Option<Vec<(f32, f32, f32)>> {
         None
     }
+    /// True when the sink handled the launch and pause together.
+    fn try_wander_step(&mut self, _c: &IdleCreature, _leg: Leg, _radius: f32) -> bool {
+        false
+    }
     fn wander_between_senses(&self, _guid: u64) -> bool {
         true
     }
@@ -639,6 +643,9 @@ pub(crate) trait EngageSink {
     fn engage_additional(&mut self, creature: u64, targets: &[u64]);
     fn sight_guard(&mut self, _caller: u64, _target: u64) {}
     fn sensing_creatures(&self, active: &HashSet<u64>) -> Vec<Sensor>;
+    fn sensing_for_targets(&self, active: &HashSet<u64>, _npc_only: bool) -> Vec<Sensor> {
+        self.sensing_creatures(active)
+    }
     fn accessible(&self, _sensor: &Sensor, _at: Point) -> bool {
         true
     }
@@ -1440,12 +1447,6 @@ fn walk_toward_waypoint<W: IdleSink>(w: &mut W, tick: &TickContext, c: &IdleCrea
     w.commit_leg(c.guid, leg);
 }
 
-fn sensing_order(w: &impl EngageSink, active: &HashSet<u64>) -> Vec<Sensor> {
-    let mut candidates = w.sensing_creatures(active);
-    candidates.sort_unstable_by_key(|c| c.guid);
-    candidates
-}
-
 /// Returns the sensors visited and the creatures pulled.
 // Decide every pull before hooks run Package code that can change the candidates.
 fn aggro<W: EngageSink + IdleSink>(
@@ -1466,7 +1467,8 @@ fn aggro_with_targets<W: EngageSink + IdleSink>(
     active: &HashSet<u64>,
     targets: &[AggroTarget],
 ) -> (usize, Vec<u64>) {
-    let sensors = sensing_order(w, active);
+    let mut sensors = w.sensing_for_targets(active, targets.is_empty());
+    sensors.sort_unstable_by_key(|c| c.guid);
     let mut pulls = Vec::new();
     let mut additional = Vec::new();
     let mut spawners = Vec::new();
@@ -1624,6 +1626,18 @@ fn civilians_call_guards_for_their_victim_or_when_unable_to_attack() {
     assert!(guard_candidate(Some(1), true, false, 2));
 }
 
+fn notices_npcs(guard: bool, can_assist: bool, aggro_range: Option<f32>) -> bool {
+    (guard || can_assist) && aggro_range.is_some()
+}
+
+#[test]
+fn without_controlled_targets_only_guards_and_assistants_with_a_range_notice_npcs() {
+    assert!(notices_npcs(true, false, Some(0.0)));
+    assert!(notices_npcs(false, true, Some(20.0)));
+    assert!(!notices_npcs(true, true, None));
+    assert!(!notices_npcs(false, false, Some(20.0)));
+}
+
 fn nearest_noticed<W: EngageSink>(
     w: &W,
     s: &Sensor,
@@ -1638,7 +1652,7 @@ fn nearest_noticed<W: EngageSink>(
     }
     // Creature::EnableMoveInLosEvent also lets BasicAI notice hostile NPCs
     // before they have a victim, including the waves approaching Aynasha.
-    let npcs = if (s.guard || s.can_assist) && s.aggro_range.is_some() {
+    let npcs = if notices_npcs(s.guard, s.can_assist, s.aggro_range) {
         w.npc_targets(s)
     } else {
         Vec::new()
@@ -3095,30 +3109,33 @@ fn loiter<W: IdleSink>(w: &mut W, tick: &TickContext, c: &IdleCreature, home: Ho
             return;
         }
         let dur_ms = chase_math::duration(c.at, &[(x, y, c.at.z)], speed);
-        w.commit_leg(
-            c.guid,
-            Leg {
-                to: (x, y),
-                z_fallback: home.at.z,
-                dur_ms,
-                gait,
-                hold_until_landed: true,
-            },
-        );
+        let leg = Leg {
+            to: (x, y),
+            z_fallback: home.at.z,
+            dur_ms,
+            gait,
+            hold_until_landed: true,
+        };
+        if w.try_wander_step(c, leg, home.wander_yd) {
+            return;
+        }
+        w.commit_leg(c.guid, leg);
         dur_ms
     };
+    let step = wander_hold(w, c, dur_ms, home.wander_yd);
+    w.patrol_step(c.guid, step);
+}
+
+fn wander_hold(w: &impl IdleSink, c: &IdleCreature, dur_ms: u32, radius: f32) -> PatrolStep {
     let mut progress = w.patrol_progress(c.guid);
-    let pause = wander_pause_ms(w, &mut progress, home.wander_yd);
-    w.patrol_step(
-        c.guid,
-        PatrolStep {
-            cursor: c.wp_target,
-            hold_ms: dur_ms.saturating_add(pause),
-            progress,
-            facing: None,
-            script_id: 0,
-        },
-    );
+    let pause = wander_pause_ms(w, &mut progress, radius);
+    PatrolStep {
+        cursor: c.wp_target,
+        hold_ms: dur_ms.saturating_add(pause),
+        progress,
+        facing: None,
+        script_id: 0,
+    }
 }
 
 fn regenerate<W: RegenSink>(w: &mut W, flagged: &[u64]) -> usize {

@@ -135,9 +135,13 @@ exploration or event flag adds an event-credit requirement only when the same sc
 a translated EventAI or script credit source for that quest, or when a quest complete spell that a
 taming rod's channel (`spell_overrides::TAMING_ROD_CASTS`) or an item's use casts completes it, or
 Arathi Basin credits it; the Compatibility Manifest lists each missing
-source under `quests.event-credit-without-source`. The XP rules follow `Quest::XPValue`
-in vmangos. The manifest counts each quest whose `StartScript` or `CompleteScript` the import does
-not keep; [script tables](#script-tables) has the rules.
+source under `quests.event-credit-without-source`. The manifest lists a quest under
+`quests.reward-spell-pays-late` if its reward spell gives a spell, skill, reputation, honor, Item or
+quest credit in a projectile or through another spell that it casts, or an Item beside any other
+effect, or if either spell has a script (`spell_scripts`): the Module takes the accepted cast for
+the delivery. The XP rules follow `Quest::XPValue` in vmangos. The manifest counts each quest whose
+`StartScript` or `CompleteScript` the import does not keep; [script tables](#script-tables) has the
+rules.
 
 The gossip reader imports all source menus as profiles. Accepted EventAI command lists can select
 these profiles. Questgiver GameObjects use `data3` and goobers without a page use `data19`.

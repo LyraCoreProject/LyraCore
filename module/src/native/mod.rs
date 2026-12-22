@@ -663,11 +663,31 @@ pub(crate) fn close(ctx: &ReducerContext) {
     }
 }
 
+/// Ends every World Session that a restart cut off, as the end of its connection would. The
+/// Characters depart in `character::depart_at_restart`.
+pub(crate) fn end_sessions_at_restart(ctx: &ReducerContext) {
+    play_time::restarted(ctx);
+    let connections: Vec<_> = ctx
+        .db
+        .game_native_world_connection()
+        .iter()
+        .map(|connection| connection.connection_id)
+        .collect();
+    for connection_id in connections {
+        end_connection(ctx, connection_id, ConnectionEnd::Restarted);
+    }
+    logout::forget_disconnected(ctx);
+    world::forget_redirected(ctx);
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum ConnectionEnd {
     /// The Module ends the connection and asks the Host to close it.
     Disconnect,
     /// The Host has closed the connection.
     Closed,
+    /// The connection did not outlast the restart of its Shard.
+    Restarted,
 }
 
 fn end_connection(ctx: &ReducerContext, connection_id: ConnectionId, end: ConnectionEnd) {
@@ -678,7 +698,9 @@ fn end_connection(ctx: &ReducerContext, connection_id: ConnectionId, end: Connec
         .find(connection_id);
     let open = connection.is_some();
     if let Some(connection) = connection {
-        teleport::finish_on_close(ctx, &connection);
+        if end != ConnectionEnd::Restarted {
+            teleport::finish_on_close(ctx, &connection);
+        }
         if !handoff::handed_off(ctx, connection_id) {
             if let Some(account) = connection.state.account_id() {
                 play_time::leave(ctx, account);
@@ -705,18 +727,17 @@ fn end_connection(ctx: &ReducerContext, connection_id: ConnectionId, end: Connec
                 authentication_complete: false,
             });
         }
-        ConnectionEnd::Closed => logon::close(ctx, connection_id),
+        ConnectionEnd::Closed | ConnectionEnd::Restarted => logon::close(ctx, connection_id),
     }
     admission::remove(ctx, connection_id);
-    if !matches!(end, ConnectionEnd::Closed)
-        || !open
-        || !logout::delay_disconnect(ctx, connection_id)
-    {
-        world::leave(
+    match end {
+        ConnectionEnd::Restarted => world::detach_restarted(ctx, connection_id),
+        ConnectionEnd::Closed if open && logout::delay_disconnect(ctx, connection_id) => {}
+        ConnectionEnd::Closed | ConnectionEnd::Disconnect => world::leave(
             ctx,
             connection_id,
             crate::character::CharacterDeparture::Logout,
-        );
+        ),
     }
     ctx.db
         .game_native_transfer_pending()

@@ -982,10 +982,9 @@ fn vendor_stock_failed_money_and_storage_leave_stock_unchanged() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn vendor_stock_is_per_spawn_and_only_a_new_runtime_resets_it() {
+fn vendor_stock_is_per_spawn_and_a_shard_start_resets_it() {
     let (shard, mut connection, guid, vendor) = stage("vendor-stock-lifetime");
     stock_offer(&shard);
-    shard.assert_call("native_vendor_stock_runtime", &["123"]);
     ordinary_buy(&mut connection, vendor, 3);
     shard.assert_call(
         "debug_spawn_at_feet",
@@ -1033,14 +1032,15 @@ fn vendor_stock_is_per_spawn_and_only_a_new_runtime_resets_it() {
     stock_ack(&ordinary_buy(&mut connection, vendor, 1), 2);
     drop(connection);
     let mut connection = enter(&shard, guid);
-    shard.assert_call("native_vendor_stock_runtime", &["123"]);
     assert_eq!(listed_stock(&mut connection, vendor), 2);
     stock_time(&shard, 9);
     assert_eq!(listed_stock(&mut connection, vendor), 2);
     stock_time(&shard, 10);
     assert_eq!(listed_stock(&mut connection, vendor), 4);
     assert_eq!(listed_stock(&mut connection, other), 10);
-    shard.assert_call("native_vendor_stock_runtime", &["124"]);
+    drop(connection);
+    shard.start_shard_again();
+    let mut connection = enter(&shard, guid);
     assert_eq!(listed_stock(&mut connection, vendor), 10);
 }
 
@@ -1075,16 +1075,15 @@ fn vendor_stock_unlimited_offers_keep_the_wire_sentinel() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn vendor_stock_restart_replaces_the_runtime_without_spending_stock() {
+fn vendor_stock_restart_refills_without_spending_stock() {
     let fixture = super::fixture_in(Standalone::start_persistent("vendor-stock-restart"));
     let (mut shard, mut connection, guid, vendor) = stage_in(fixture);
     stock_offer(&shard);
-    shard.assert_call("native_vendor_stock_runtime", &["123"]);
     ordinary_buy(&mut connection, vendor, 3);
     assert_eq!(listed_stock(&mut connection, vendor), 4);
     shard.restart_persistent();
     drop(connection);
-    shard.assert_call("native_vendor_stock_runtime", &["124"]);
+    shard.start_shard_again();
     let mut connection = enter(&shard, guid);
     assert_eq!(listed_stock(&mut connection, vendor), 10);
     assert!(shard
