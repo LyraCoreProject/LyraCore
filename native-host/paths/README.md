@@ -25,6 +25,10 @@ when comparing runs. Keep reports out of git.
 Create one file here, for example `clock_check.py`. Use a lowercase Python module name.
 The runner discovers it automatically. Run it with `--paths clock_check`.
 
+Set a module-level `EXCLUSIVE` string with the reason if a path needs the Realm to itself.
+The candidate runner uses it to keep that path out of parallel runs. Check for shared
+creatures, objects and settings as well as dedicated Accounts.
+
 ```python
 from walk_client import check
 from walk_wire import u32

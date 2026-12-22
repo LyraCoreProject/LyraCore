@@ -20,6 +20,8 @@ from headless import packed_guid
 from walk_client import check, operator_command
 from walk_wire import opcode, u32, updates
 
+EXCLUSIVE = 'Opens or consumes shared outdoor doors, traps and containers.'
+
 
 SPOTS = (
     ('northshire', 0, (-8949.95, -132.493, 83.5312)),

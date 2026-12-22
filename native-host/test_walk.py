@@ -2,11 +2,17 @@ from argparse import Namespace
 from struct import pack
 import unittest
 
-from walk import Walk
+from walk import Walk, exclusive_paths
 from walk_wire import updates
 
 
 class WalkTest(unittest.TestCase):
+    def test_candidate_walk_can_find_paths_that_need_the_realm(self):
+        paths = ('first_session', 'race_starts', 'permission_sweep', 'economy')
+        exclusive = exclusive_paths(paths)
+        self.assertEqual(list(exclusive), ['race_starts', 'permission_sweep'])
+        self.assertTrue(all(exclusive.values()))
+
     def test_only_dependents_are_blocked(self):
         rows = []
         args = Namespace(credentials=[('', '')], timeout=2)
