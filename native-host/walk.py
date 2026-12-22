@@ -69,6 +69,16 @@ def write_report(folder, rows):
     (folder / 'walk.md').write_text('\n'.join(lines) + '\n')
 
 
+def exclusive_paths(paths):
+    """Return each path that needs a Realm to itself, with its reason."""
+    exclusive = {}
+    for path in paths:
+        module = importlib.import_module(f'paths.{path}')
+        if reason := getattr(module, 'EXCLUSIVE', None):
+            exclusive[path] = reason
+    return exclusive
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     available = sorted(p.stem for p in Path(__file__).with_name('paths').glob('[a-z]*.py'))

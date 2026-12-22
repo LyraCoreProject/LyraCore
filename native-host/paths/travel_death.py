@@ -17,6 +17,8 @@ from paths.dungeon_raid import FACTORY, attackers
 from walk_client import check
 from walk_wire import u32, updates
 
+EXCLUSIVE = 'Kills attackers near the Goldshire containers, where class_progression needs a living boar.'
+
 FARLEY = 295
 THOR, DUNGAR = 523, 352
 SENTINEL_HILL, STORMWIND = 4, 2
