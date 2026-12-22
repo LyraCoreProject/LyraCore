@@ -1,5 +1,7 @@
 //! The Battleground Queue, as vmangos `BattleGroundQueue` and `RequestBgJoinQueue` at d9173eca.
 
+use std::collections::BTreeSet;
+
 use lyracore_protocol::codec::BattlefieldStatus;
 use lyracore_shared::battleground::{self as shared, group_join, status, QueuedGroup, Side};
 use lyracore_shared::constants::{npc_flags, type_mask, unit_flags};
@@ -1296,6 +1298,23 @@ pub(crate) fn session_ended(ctx: &ReducerContext, character_guid: u64) {
         row.admitted_from = None;
         row.admitted_until_micros = 0;
         ctx.db.game_battleground_queue_player().id().update(row);
+    }
+}
+
+/// A restart ended every World Session, also those of Characters on other Shards that queued here.
+pub(super) fn restarted(ctx: &ReducerContext) {
+    let places = ctx.db.game_battleground_queue_player();
+    let points = ctx.db.game_battleground_entry_point();
+    let queued = places.by_offline_since().filter(0i64);
+    let without_a_place = points
+        .iter()
+        .filter(|point| rows_of(ctx, point.character_guid).is_empty());
+    let characters: BTreeSet<u64> = queued
+        .map(|place| place.character_guid)
+        .chain(without_a_place.map(|point| point.character_guid))
+        .collect();
+    for guid in characters {
+        session_ended(ctx, guid);
     }
 }
 
