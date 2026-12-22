@@ -651,6 +651,15 @@ impl Standalone {
         self.child.id()
     }
 
+    /// Runs the Shard Start as a new Host would, on the rows of the Shard as they are.
+    pub fn start_shard_again(&self) {
+        self.start_shard_again_database(&self.database);
+    }
+
+    pub fn start_shard_again_database(&self, database: &str) {
+        self.assert_call_database(database, "debug_start_shard", &[]);
+    }
+
     pub fn restart_persistent(&mut self) {
         assert!(self.storage == Storage::Disk, "restart needs disk storage");
         assert!(self.published, "restart needs a published Module");

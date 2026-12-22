@@ -82,8 +82,6 @@ fn expired_mail_returns_or_is_deleted_once_and_each_arrival_fires_once() {
     }
 
     // Six expired letters exceed the normal per-sweep limit of five.
-    // A reconnect using the current runtime must leave all six alone.
-    standalone.assert_call("native_vendor_stock_runtime", &["71"]);
     standalone.assert_call("debug_stage_mail_expiry_fixture", &[]);
     let inbox = || {
         standalone
@@ -91,9 +89,7 @@ fn expired_mail_returns_or_is_deleted_once_and_each_arrival_fires_once() {
             .len()
     };
     assert_eq!(inbox(), 8);
-    standalone.assert_call("native_vendor_stock_runtime", &["71"]);
-    assert_eq!(inbox(), 8);
-    standalone.assert_call("native_vendor_stock_runtime", &["72"]);
+    standalone.start_shard_again();
     assert_eq!(inbox(), 2);
     standalone.wait_until_call_succeeds("debug_verify_mail_expiry_fixture", &[]);
 }

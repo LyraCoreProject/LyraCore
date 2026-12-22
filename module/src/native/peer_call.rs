@@ -433,7 +433,11 @@ fn answered(ctx: &ReducerContext, call: &PeerCall, outcome: Outcome) -> Answer {
             }
             Err(error) => error,
         },
-        Some(CallKind::OfflineMaster | CallKind::QuestShare | CallKind::TicketQueue) => {
+        Some(CallKind::TicketQueue) => match decode::<TicketQueue>(&call.payload) {
+            Ok(message) => return message.answered(ctx, outcome),
+            Err(error) => error,
+        },
+        Some(CallKind::OfflineMaster | CallKind::QuestShare) => {
             return match outcome {
                 Outcome::Undelivered(_) => Answer::Resend,
                 _ => Answer::Settled,

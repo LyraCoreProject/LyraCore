@@ -192,10 +192,9 @@ Publishing it over an older one stops with "Cannot remove table `game_creature_t
 contains data" and leaves the old Module running. There is no migration.
 
 Run the Module on the Native Host of the same release. A Host without
-`native-host/volatile-tables.patch` keeps these tables on disk, and the patched Host then refuses to
-open that database. The other Host never starts the Shard either: its log repeats "this Shard has not
-started" once a minute, no creature moves, and `debug_repair_after_publish` fails with the same error.
-Rebuild the Realm on the right Host.
+`native-host/volatile-tables.patch` keeps these tables on disk and never starts the Shard: its log
+repeats "this Shard has not started" once a minute, no creature moves, and `debug_repair_after_publish`
+fails with the same error. Open the Realm with the right Host, whose Shard Start empties the tables.
 
 A publish does not run the Shard Start. After one that adds a Volatile Table, restart the Host before
 you call `debug_repair_after_publish`.
@@ -271,11 +270,8 @@ effect 113 carries flat mana and restores flat health. Older spell rows treat it
 ### Vendor stock migration
 
 `game_npc_vendor` end-appends `restock_seconds` and `stock_flags` with typed zero defaults, and the
-private `game_vendor_stock` and `game_vendor_stock_runtime` tables start empty. Publish the Module
-before starting the updated Native Host: its first connection announces a process identity through
-`native_vendor_stock_runtime`, which an older Module lacks, so the updated Host refuses the
-connection. A new process identity clears stock; reconnects and Module publication within one Host
-process retain it.
+private `game_vendor_stock` table starts empty. A Shard Start clears it; reconnects and Module
+publication within one Host process retain it.
 
 Reimport the `items` Import Family once, with the updated importer and the same `--dbc` directory,
 to gain stock and restock. It is a cold import of the item catalogue, creature loot and vendor

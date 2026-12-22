@@ -1829,7 +1829,6 @@ fn a_silithyst_carrier_leaves_the_next_mound_untouched() {
 fn northpass_replaces_the_shrine_on_victory_and_cleans_up_on_restart() {
     let (shard, guid, _) = fixture("northpass-tower");
     shard.assert_call("debug_start_virtual_clock", &[VIRTUAL_START_MICROS]);
-    shard.assert_call("native_vendor_stock_runtime", &["123"]);
     for (entry, kind) in [
         (181899, 29),
         (182106, 5),
@@ -1897,7 +1896,7 @@ fn northpass_replaces_the_shrine_on_victory_and_cleans_up_on_restart() {
             .len(),
         3
     );
-    shard.assert_call("native_vendor_stock_runtime", &["124"]);
+    shard.start_shard_again();
     // The new map has a neutral tower and its banners before anyone enters the zone.
     assert_eq!(objects(181899).len(), 1);
     assert_eq!(objects(182106).len(), 2);
@@ -1907,14 +1906,31 @@ fn northpass_replaces_the_shrine_on_victory_and_cleans_up_on_restart() {
     assert!(shard
         .query_rows("SELECT entry FROM game_plaguelands_tower")
         .is_empty());
+    let placed = || (objects(181899), objects(182106));
+    let before = placed();
+    shard.start_shard_again();
+    assert_eq!(
+        placed(),
+        before,
+        "a second start replaced the objects of an unused tower"
+    );
+    // A start without the template of the flags leaves the tower without them, the next one adds them.
+    let template = |from: u32, to: u32| {
+        shard.assert_sql(&format!(
+            "UPDATE game_gameobject_template SET entry = {to} WHERE entry = {from}"
+        ));
+        shard.start_shard_again();
+        (objects(181899).len(), objects(182106).len())
+    };
+    assert_eq!(template(182106, 999_106), (1, 0));
+    assert_eq!(template(999_106, 182106), (1, 2));
 }
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn a_new_runtime_resets_silithyst_control_and_scores_but_keeps_the_target() {
-    let stage = stage("silithyst-runtime");
+fn a_shard_start_resets_silithyst_control_and_scores_but_keeps_the_target() {
+    let stage = stage("silithyst-shard-start");
     let shard = &stage.shard;
-    shard.assert_call("native_vendor_stock_runtime", &["123"]);
     for (id, value) in [(2313, 17), (2314, 31), (2317, 80)] {
         shard.insert_row(
             "game_saved_variable",
@@ -1936,10 +1952,9 @@ fn a_new_runtime_resets_silithyst_control_and_scores_but_keeps_the_target() {
             .query_rows("SELECT team FROM game_silithyst_control WHERE map_id = 1")
             .is_empty()
     };
-    shard.assert_call("native_vendor_stock_runtime", &["123"]);
     assert_eq!(scores(), [17, 31, 80]);
     assert!(controlled());
-    shard.assert_call("native_vendor_stock_runtime", &["124"]);
+    shard.start_shard_again();
     assert_eq!(scores(), [0, 0, 80]);
     assert!(!controlled());
 }

@@ -164,7 +164,7 @@ fn report(ctx: &StandaloneEnv, signal: &str, reported: mpsc::Receiver<Stopped>) 
     }
 }
 
-fn shard_name(ctx: &StandaloneEnv, replica_id: u64) -> String {
+pub(super) fn shard_name(ctx: &StandaloneEnv, replica_id: u64) -> String {
     let name = || -> Result<String> {
         let replica = ctx
             .control_db

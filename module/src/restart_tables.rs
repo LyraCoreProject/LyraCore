@@ -1208,8 +1208,4 @@ pub(crate) const KEPT: &[Group] = &[
             "game_table_removal_schedule",
         ],
     ),
-    (
-        "The start reads it to know a new Host process, until the start takes that work over.",
-        &["game_vendor_stock_runtime"],
-    ),
 ];

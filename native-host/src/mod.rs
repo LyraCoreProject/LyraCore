@@ -1,5 +1,5 @@
 use crate::StandaloneEnv;
-use anyhow::{ensure, Context, Result};
+use anyhow::{bail, ensure, Context, Result};
 use spacetimedb::client::{ClientActorId, ClientConfig, ClientConnection, Protocol, WsVersion};
 use spacetimedb::host::{FunctionArgs, ReducerCallError, ReducerOutcome};
 use spacetimedb_auth::identity::ConnectionAuthCtx;
@@ -10,7 +10,8 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::{oneshot, watch};
+use tokio::sync::{oneshot, watch, Semaphore};
+use tokio::task::JoinSet;
 use wow_srp::vanilla_header::ProofSeed;
 
 #[path = "native_feed.rs"]
@@ -22,73 +23,197 @@ mod stop;
 #[path = "native_wire.rs"]
 mod wire;
 
+/// How long a player waits at the door for a publish.
+const PUBLISH_WAIT: Duration = Duration::from_secs(5);
+const CMSG_PLAYER_LOGIN: u32 = 0x003d;
+
 #[derive(Clone, Copy, Debug)]
 enum Listener {
     World,
     Logon,
 }
 
-pub async fn start(ctx: Arc<StandaloneEnv>) -> Result<()> {
-    let stopping = stop::on_signal(ctx.clone()).await?;
-    let mut listeners = Vec::new();
+/// The game ports, on which players can queue but not enter yet.
+pub struct GamePorts {
+    ports: Vec<GamePort>,
+    stopping: stop::Stopping,
+}
+
+struct GamePort {
+    kind: Listener,
+    database: String,
+    listener: TcpListener,
+}
+
+pub async fn start(ctx: Arc<StandaloneEnv>) -> Result<GamePorts> {
+    let stopping = stop::on_signal(ctx).await?;
+    let mut ports = Vec::new();
     for (kind, variable) in [
         (Listener::World, "LYRACORE_NATIVE_WORLD_ADDR"),
         (Listener::Logon, "LYRACORE_NATIVE_LOGON_ADDR"),
     ] {
         if let Ok(address) = std::env::var(variable) {
             let address: SocketAddr = address.parse()?;
-            let database = std::env::var("LYRACORE_NATIVE_DATABASE")?;
-            listeners.push((kind, TcpListener::bind(address).await?, database));
+            ports.push(GamePort {
+                kind,
+                database: std::env::var("LYRACORE_NATIVE_DATABASE")?,
+                listener: TcpListener::bind(address).await?,
+            });
         }
     }
-    for (kind, listener, database) in listeners {
-        accept(ctx.clone(), listener, database, kind, stopping.clone());
+    Ok(GamePorts { ports, stopping })
+}
+
+impl GamePorts {
+    /// Opens every Shard, then answers the players, by `docs/adr/0013-volatile-tables.md`.
+    /// Shards call each other, so the HTTP port must be known by now.
+    pub fn open_shards_and_serve(self, ctx: Arc<StandaloneEnv>, process_start: Instant) {
+        let Self { ports, stopping } = self;
+        tokio::spawn(async move {
+            let serving = serve_ports(ctx, ports, stopping.clone(), process_start);
+            // The stop drops the ports, which closes them.
+            if let Err(error) = stop::unless_begun(&mut stopping.clone(), serving).await {
+                log::error!("the game ports are closed: {error:#}");
+            }
+        });
+    }
+}
+
+async fn serve_ports(
+    ctx: Arc<StandaloneEnv>,
+    ports: Vec<GamePort>,
+    stopping: stop::Stopping,
+    process_start: Instant,
+) -> Result<()> {
+    open_shards(&ctx).await?;
+    // A request that waited for a Shard to open holds it for a moment afterwards.
+    for (replica_id, _) in closed_shards(&ctx)? {
+        ctx.host_controller.until_released(replica_id).await;
+    }
+    let closed: Vec<_> = closed_shards(&ctx)?
+        .iter()
+        .map(|&(replica_id, _)| stop::shard_name(&ctx, replica_id))
+        .collect();
+    if !closed.is_empty() {
+        log::error!(
+            "the game ports refuse every player until these Shards are open: {}",
+            closed.join(", ")
+        );
+    }
+    // Dropping the set ends the tasks and closes the ports.
+    let mut accepting = JoinSet::new();
+    for port in ports {
+        if closed.is_empty() {
+            log::info!(
+                "the {:?} port {} accepts players {:?} after the start of the process",
+                port.kind,
+                port.listener.local_addr()?,
+                process_start.elapsed()
+            );
+        }
+        accepting.spawn(accept(ctx.clone(), port, stopping.clone()));
+    }
+    while accepting.join_next().await.is_some() {}
+    Ok(())
+}
+
+/// The replicas of the Shards that answer no call now, and whether a publish holds them. One that opens
+/// now counts as held.
+fn closed_shards(ctx: &StandaloneEnv) -> Result<Vec<(u64, bool)>> {
+    ctx.host_controller.closed(|| {
+        let replicas = ctx.control_db.get_replicas()?.into_iter();
+        let leaders = replicas.filter(|replica| replica.leader);
+        Ok(leaders.map(|replica| replica.id).collect())
+    })
+}
+
+/// Fails unless a player may enter now: only while every Shard is open, because what a player does on
+/// one can need any other. Waits once if a publish is all that holds the player up.
+async fn admit(ctx: &Arc<StandaloneEnv>) -> Result<()> {
+    let mut closed = closed_shards(ctx)?;
+    if !closed.is_empty() && closed.iter().all(|&(_, held)| held) {
+        let released = async {
+            for (replica_id, _) in closed {
+                ctx.host_controller.until_released(replica_id).await;
+            }
+        };
+        let _ = tokio::time::timeout(PUBLISH_WAIT, released).await;
+        closed = closed_shards(ctx)?;
+    }
+    if closed.is_empty() {
+        return Ok(());
+    }
+    // A Module that panicked is gone, and with the players shut out nobody else may ask for it.
+    static OPENING: Semaphore = Semaphore::const_new(1);
+    if let Ok(opening) = OPENING.try_acquire() {
+        let ctx = ctx.clone();
+        tokio::spawn(async move {
+            let _opening = opening;
+            if let Err(error) = open_shards(&ctx).await {
+                log::error!("cannot open the closed Shards: {error:#}");
+            }
+        });
+    }
+    bail!("a Shard is closed")
+}
+
+/// Opens the closed Shards side by side. It leaves one alone that failed to start, because only a
+/// publish can help that.
+async fn open_shards(ctx: &StandaloneEnv) -> Result<()> {
+    let mut opening = JoinSet::new();
+    for (replica_id, _) in closed_shards(ctx)? {
+        let Some(replica) = ctx.control_db.get_replica_by_id(replica_id)? else {
+            continue;
+        };
+        let Some(database) = ctx.control_db.get_database_by_id(replica.database_id)? else {
+            continue;
+        };
+        let controller = ctx.host_controller.clone();
+        opening.spawn(async move { (replica_id, controller.open(database, replica_id).await) });
+    }
+    while let Some(opened) = opening.join_next().await {
+        let (replica_id, opened) = opened?;
+        if let Err(error) = opened {
+            log::error!(
+                "Shard {} did not open: {error:#}",
+                stop::shard_name(ctx, replica_id)
+            );
+        }
     }
     Ok(())
 }
 
-fn accept(
-    ctx: Arc<StandaloneEnv>,
-    listener: TcpListener,
-    database: String,
-    kind: Listener,
-    mut stopping: stop::Stopping,
-) {
-    let slots = Arc::new(tokio::sync::Semaphore::new(4096));
-    tokio::spawn(async move {
-        let mut retry = Duration::from_millis(100);
-        loop {
-            let accepted = tokio::select! {
-                biased;
-                _ = stop::begun(&mut stopping) => return,
-                accepted = listener.accept() => accepted,
-            };
-            let (socket, _) = match accepted {
-                Ok(pair) => {
-                    retry = Duration::from_millis(100);
-                    pair
-                }
-                Err(error) => {
-                    log::warn!("native {kind:?} accept: {error}; retrying in {retry:?}");
-                    tokio::select! {
-                        _ = stop::begun(&mut stopping) => return,
-                        _ = tokio::time::sleep(retry) => {}
-                    }
-                    retry = (retry * 2).min(Duration::from_secs(2));
-                    continue;
-                }
-            };
-            let Ok(slot) = slots.clone().try_acquire_owned() else {
+async fn accept(ctx: Arc<StandaloneEnv>, port: GamePort, stopping: stop::Stopping) {
+    let GamePort {
+        kind,
+        database,
+        listener,
+    } = port;
+    let slots = Arc::new(Semaphore::new(4096));
+    let mut retry = Duration::from_millis(100);
+    loop {
+        let (socket, _) = match listener.accept().await {
+            Ok(pair) => {
+                retry = Duration::from_millis(100);
+                pair
+            }
+            Err(error) => {
+                log::warn!("native {kind:?} accept: {error}; retrying in {retry:?}");
+                tokio::time::sleep(retry).await;
+                retry = (retry * 2).min(Duration::from_secs(2));
                 continue;
-            };
-            let (ctx, database, stopping) = (ctx.clone(), database.clone(), stopping.clone());
-            tokio::spawn(async move {
-                if let Err(error) = connect(ctx, socket, &database, kind, slot, stopping).await {
-                    log::debug!("native {kind:?} connection: {error:#}");
-                }
-            });
-        }
-    });
+            }
+        };
+        let Ok(slot) = slots.clone().try_acquire_owned() else {
+            continue;
+        };
+        let (ctx, database, stopping) = (ctx.clone(), database.clone(), stopping.clone());
+        tokio::spawn(async move {
+            if let Err(error) = connect(ctx, socket, &database, kind, slot, stopping).await {
+                log::debug!("native {kind:?} connection: {error:#}");
+            }
+        });
+    }
 }
 
 fn config() -> ClientConfig {
@@ -188,11 +313,6 @@ async fn attach(
             connected,
         )
         .await;
-        static RUNTIME_ID: std::sync::OnceLock<u128> = std::sync::OnceLock::new();
-        let runtime_id = *RUNTIME_ID.get_or_init(|| u128::from_le_bytes(entropy()));
-        call(&client, "native_vendor_stock_runtime", &(runtime_id,))
-            .await?
-            .into_result()?;
         Ok::<_, anyhow::Error>(Shard {
             client,
             deliveries,
@@ -214,6 +334,7 @@ async fn connect(
     slot: tokio::sync::OwnedSemaphorePermit,
     stopping: stop::Stopping,
 ) -> Result<()> {
+    admit(&ctx).await?;
     socket.set_nodelay(true)?;
     let database = ctx
         .lookup_database_identity(database)
@@ -232,7 +353,7 @@ async fn connect(
     let shard = shard?;
     let served = match kind {
         Listener::World => serve(&ctx, shard, connection_id, socket, stopping).await,
-        Listener::Logon => serve_logon(shard, socket, stopping).await,
+        Listener::Logon => serve_logon(&ctx, shard, socket, stopping).await,
     };
     if let Err(error) = served {
         log::debug!("native {kind:?} transport: {error:#}");
@@ -307,11 +428,13 @@ async fn serve(
         wire::write_plain(&mut socket, challenge).await?;
         let proof = wire::read_client(&mut socket, None);
         let (opcode, body) = stop::unless_begun(&mut stopping, proof).await?;
+        // The client can take its time, and a Shard may have closed since it connected.
+        admit(ctx).await?;
         request(client, "native_world_receive", &(opcode, body)).await?;
         let reply = deliveries.recv().await.context("native feed closed")?;
         let Some(cipher) = reply.cipher else {
             wire::write_plain(&mut socket, reply).await?;
-            anyhow::bail!("Module did not authorize world encryption");
+            bail!("Module did not authorize world encryption");
         };
         let username = wow_srp::normalized_string::NormalizedString::new(&cipher.username)?;
         let key = cipher
@@ -349,6 +472,10 @@ async fn serve(
             let (opcode, body) = stop::unless_begun(&mut stopping, packet).await?;
             let now = std::time::Instant::now();
             input_activity.send_replace(tokio::time::Instant::now());
+            // The client can stay at the Character list for as long as it likes.
+            if opcode == CMSG_PLAYER_LOGIN {
+                admit(ctx).await?;
+            }
             let (generation, client, feed) = current_rx.borrow().clone();
             if opcode == motion::TIME_SKIPPED {
                 mover.skip_time(feed.permitted_mover(), &body);
@@ -425,6 +552,7 @@ async fn serve(
 }
 
 async fn serve_logon(
+    ctx: &Arc<StandaloneEnv>,
     shard: Shard,
     mut socket: TcpStream,
     mut stopping: stop::Stopping,
@@ -451,6 +579,9 @@ async fn serve_logon(
         let exchange = async {
             let frame = wire::read_logon(&mut socket);
             let frame = stop::unless_begun(&mut stopping, frame).await?;
+            if !authenticated {
+                admit(ctx).await?;
+            }
             request(&client, "native_logon_receive", &(frame, entropy::<32>())).await?;
             let delivery = deliveries.recv().await.context("native feed closed")?;
             wire::write_logon(&mut socket, delivery).await

@@ -13,7 +13,7 @@ known_gaps = []
 tests = [
     # vmangos d9173eca OutdoorPvPSI.cpp:189,224 and Language.h LANG_OPVP_SI_CAPTURE_A/H.
     { path = "module/src/pvp/silithyst.rs", function = "both_victory_strings_use_the_realm_dbc_locale_with_english_fallback", rung = "unit" },
-    { path = "module/tests/conformance/item_loot.rs", function = "a_new_runtime_resets_silithyst_control_and_scores_but_keeps_the_target", rung = "durable_module" },
+    { path = "module/tests/conformance/item_loot.rs", function = "a_shard_start_resets_silithyst_control_and_scores_but_keeps_the_target", rung = "durable_module" },
     { path = "module/src/pvp/silithyst.rs", function = "both_collectors_announce_in_order_and_reset_both_scores", rung = "unit" },
     { path = "module/src/pvp/silithyst.rs", function = "odd_targets_round_the_last_quarter_up", rung = "unit" },
     { path = "module/src/pvp/silithyst.rs", function = "drops_use_three_dimensions_and_the_carriers_bounding_radius", rung = "unit" },

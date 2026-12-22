@@ -1,0 +1,344 @@
+diff --git i/crates/core/src/host/host_controller.rs w/crates/core/src/host/host_controller.rs
+index b7dd8ff..79b3f14 100644
+--- i/crates/core/src/host/host_controller.rs
++++ w/crates/core/src/host/host_controller.rs
+@@ -505,12 +505,54 @@ impl HostController {
+         // We didn't find a running module, so take a write lock.
+         // Since [`tokio::sync::RwLock`] doesn't support upgrading of read locks,
+         // we'll need to check again if a module was added meanwhile.
+-        let Ok(mut guard) = self.acquire_write_lock(replica_id).await else {
++        let Ok(guard) = self.acquire_write_lock(replica_id).await else {
+             bail!(
+                 "unable to lock database {} for initialization",
+                 database.database_identity
+             );
+         };
++        self.launch_locked(guard, database, replica_id).await
++    }
++
++    /// Launches the replica and starts its module, unless that was tried before. Waits for as long as
++    /// it takes, where every other caller gives up on the lock after 5 seconds.
++    pub async fn open(&self, database: Database, replica_id: u64) -> anyhow::Result<()> {
++        let cell = self.hosts.lock().entry(replica_id).or_default().clone();
++        let guard = cell.write_owned().await;
++        self.launch_locked(guard, database, replica_id).await?;
++        Ok(())
++    }
++
++    /// Those of `replicas` whose module has not started, and whether a launch or an update holds them.
++    /// All of it is true at the moment at which `replicas` returns: until then no replica can open,
++    /// close or leave.
++    pub fn closed(&self, replicas: impl FnOnce() -> anyhow::Result<Vec<u64>>) -> anyhow::Result<Vec<(u64, bool)>> {
++        let hosts = self.hosts.lock();
++        let cells: IntMap<u64, _> = hosts
++            .iter()
++            .map(|(id, cell)| (*id, cell.clone().try_read_owned()))
++            .collect();
++        let mut closed = Vec::new();
++        for replica_id in replicas()? {
++            match cells.get(&replica_id) {
++                Some(Ok(host)) if host.as_ref().is_some_and(Host::started) => {}
++                other => closed.push((replica_id, matches!(other, Some(Err(_))))),
++            }
++        }
++        Ok(closed)
++    }
++
++    /// Returns when no launch or update holds the replica, or after 5 seconds.
++    pub async fn until_released(&self, replica_id: u64) {
++        let _ = self.acquire_read_lock(replica_id).await;
++    }
++
++    async fn launch_locked(
++        &self,
++        mut guard: OwnedRwLockWriteGuard<Option<Host>>,
++        database: Database,
++        replica_id: u64,
++    ) -> anyhow::Result<(watch::Receiver<ModuleHost>, Option<BootstrapCompletion>)> {
+         if let Some(host) = &*guard {
+             trace!(
+                 "cached host {}/{} (lock upgrade)",
+@@ -722,7 +764,7 @@ impl HostController {
+         self.update_module_inner(database, replica_id, async move |this, mut host| {
+             let update_result = async {
+                 let installed = host.module.borrow().info.module_hash;
+-                if program.hash == installed && this.runtimes.wasmtime.patched() {
++                if program.hash == installed && this.runtimes.wasmtime.patched() && host.started() {
+                     // The installed program is published whole, so it runs alone from here on.
+                     host.patch_module(
+                         this.runtimes.clone(),
+@@ -739,7 +781,7 @@ impl HostController {
+                     .relational_db()
+                     .with_read_only(Workload::Internal, |tx| crate::db::environment::snapshot(tx))?;
+                 let environment = environment.resulting_values(&previous)?;
+-                if program.hash == module.info.module_hash {
++                if program.hash == module.info.module_hash && host.started() {
+                     if environment == previous {
+                         return Ok(UpdateDatabaseResult::NoUpdateNeeded);
+                     }
+@@ -992,7 +1034,8 @@ impl HostController {
+         // This waits for a publish that is running. The lock is never released, so no later publish
+         // can replace a module that has stopped with one that runs.
+         let host = cell.read_owned().await;
+-        let module = host.as_ref().map(|host| host.module.borrow().clone());
++        let started = host.as_ref().filter(|host| host.started());
++        let module = started.map(|host| host.module.borrow().clone());
+         std::mem::forget(host);
+         let Some(module) = module else {
+             return Ok(None);
+@@ -1355,7 +1398,9 @@ struct Host {
+     idc_client: reqwest::Client,
+     /// IDC actor for the current module. [`ModuleHost::exit`] drains it;
+     /// dropping this handle aborts the task if shutdown cannot finish.
+-    idc_actor: IdcActor,
++    /// `None` if [`start_module`] failed. Such a module is closed, so it answers no call. A publish
++    /// replaces it and starts the new one.
++    idc_actor: Option<IdcActor>,
+ }
+ 
+ /// The reducer that rebuilds what a module keeps in volatile tables.
+@@ -1402,18 +1447,67 @@ async fn call_shard_reducer(module_host: &ModuleHost, reducer: &str) -> anyhow::
+     }
+     let database_identity = info.database_identity;
+     let args = FunctionArgs::Bsatn(spacetimedb_lib::bsatn::to_vec(&(&volatile,))?.into());
++    let wasm_memory = WORKER_METRICS.wasm_memory_bytes.with_label_values(&database_identity);
++    let (wasm_before, resident_before) = (wasm_memory.get(), resident_memory());
++    let called = Instant::now();
+     let result = module_host
+         .call_reducer(database_identity, None, None, None, None, reducer, args)
+         .await?;
+-    let duration = result.execution_duration;
++    let (duration, with_commit) = (result.execution_duration, called.elapsed());
++    let (fuel, budget) = (result.execution_budget_used.get(), FunctionBudget::DEFAULT_BUDGET.get());
+     if let Err(reason) = result.outcome.into_result() {
+         // One message, because the publish route answers with the outermost only.
+         bail!("`{reducer}` failed on {database_identity}: {reason}");
+     }
+-    info!("`{reducer}` took {duration:?} on {database_identity}, volatile tables: {volatile:?}");
++    info!(
++        "`{reducer}` took {duration:?} ({with_commit:?} with its commit) and {fuel} of {budget} units of fuel on \
++         {database_identity}; Wasm memory: {wasm_before} bytes before, {} after; resident memory of the process: \
++         {resident_before} before, {} after; volatile tables: {volatile:?}",
++        wasm_memory.get(),
++        resident_memory(),
++    );
+     Ok(())
+ }
+ 
++/// What this process holds in memory now, and the most that it ever held.
++fn resident_memory() -> String {
++    let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
++    let value = |name: &str| {
++        let line = status.lines().find_map(|line| line.strip_prefix(name));
++        line.map_or("unknown", str::trim)
++    };
++    format!("{} (peak {})", value("VmRSS:"), value("VmHWM:"))
++}
++
++/// Has the module rebuild its volatile tables, then ends the clients of the last run. Stale clients,
++/// schedules and new connections must not reach a module before this. If any of it fails, the next
++/// module does all of it again.
++async fn start_module(module_host: &ModuleHost) -> anyhow::Result<()> {
++    call_shard_reducer(module_host, START_REDUCER).await?;
++
++    // Disconnect dangling clients.
++    // No need to clear view tables here since we do it in `clear_all_clients`.
++    for (identity, connection_id) in module_host.relational_db().connected_clients()? {
++        module_host
++            .call_identity_disconnected(identity, connection_id)
++            .await
++            .with_context(|| {
++                format!(
++                    "Error calling disconnect for {} {} on {}",
++                    identity,
++                    connection_id,
++                    module_host.info().database_identity
++                )
++            })?;
++    }
++    // We should have no clients left, but we do this just in case.
++    // This should only matter if we crashed with something in st_client_credentials,
++    // then restarted with an older version of the code that doesn't use st_client_credentials.
++    // That case would cause some permanently dangling st_client_credentials.
++    // Since we have no clients on startup, this should be safe to do regardless.
++    module_host.clear_all_clients().await
++}
++
+ impl Host {
+     /// Attempt to instantiate a [`Host`] from persistent storage.
+     ///
+@@ -1443,7 +1537,7 @@ impl Host {
+         let (tx_metrics_queue, tx_metrics_recorder_task) = spawn_tx_metrics_recorder(&runtime);
+         let tx_metrics_recorder_task = guard(tx_metrics_recorder_task, |task| task.abort());
+ 
+-        let (db, connected_clients) = match config.storage {
++        let (db, _connected_clients) = match config.storage {
+             db::Storage::Memory => RelationalDB::open(
+                 database.database_identity,
+                 database.owner_identity,
+@@ -1644,43 +1738,34 @@ impl Host {
+             idc_starter,
+         } = launched;
+ 
+-        // Stale clients, schedules and new connections must not reach a module that has not started.
+-        call_shard_reducer(&module_host, START_REDUCER).await?;
+-
+-        // Disconnect dangling clients.
+-        // No need to clear view tables here since we do it in `clear_all_clients`.
+-        for (identity, connection_id) in connected_clients {
+-            module_host
+-                .call_identity_disconnected(identity, connection_id)
+-                .await
+-                .with_context(|| {
+-                    format!(
+-                        "Error calling disconnect for {} {} on {}",
+-                        identity, connection_id, replica_ctx.database_identity
+-                    )
+-                })?;
+-        }
+-        // We should have no clients left, but we do this just in case.
+-        // This should only matter if we crashed with something in st_client_credentials,
+-        // then restarted with an older version of the code that doesn't use st_client_credentials.
+-        // That case would cause some permanently dangling st_client_credentials.
+-        // Since we have no clients on startup, this should be safe to do regardless.
+-        module_host.clear_all_clients().await?;
+-
+-        host_controller.finish_launch(replica_id)?;
+-        scheduler_starter.start(&module_host)?;
+         let idc_config = host_controller
+             .idc_config
+             .get()
+             .ok_or_else(|| anyhow::anyhow!("IDC transport is not configured"))?
+             .clone();
+-        let idc_actor = idc_starter.start(
+-            replica_ctx.relational_db().clone(),
+-            replica_ctx.database_identity,
+-            host_controller.idc_client.clone(),
+-            idc_config.clone(),
+-            module_host.downgrade(),
+-        )?;
++        let idc_actor = match start_module(&module_host).await {
++            Ok(()) => {
++                host_controller.finish_launch(replica_id)?;
++                scheduler_starter.start(&module_host)?;
++                Some(idc_starter.start(
++                    replica_ctx.relational_db().clone(),
++                    replica_ctx.database_identity,
++                    host_controller.idc_client.clone(),
++                    idc_config.clone(),
++                    module_host.downgrade(),
++                )?)
++            }
++            // The first publish has to fail.
++            Err(reason) if program_needs_init => return Err(reason),
++            Err(reason) => {
++                log::error!("{reason:#}. The database answers no call until a publish replaces its module.");
++                // The module waits for the receivers of both.
++                drop(scheduler_starter);
++                drop(idc_starter);
++                module_host.exit().await;
++                None
++            }
++        };
+         let disk_metrics_recorder_task: spacetimedb_runtime::AbortHandle =
+             tokio::spawn(metric_reporter(replica_ctx.clone())).abort_handle().into();
+         let view_cleanup_task = spawn_view_cleanup_loop(replica_ctx.relational_db().clone(), &runtime);
+@@ -1751,6 +1836,11 @@ impl Host {
+         .await
+     }
+ 
++    /// Whether [`start_module`] succeeded.
++    fn started(&self) -> bool {
++        self.idc_actor.is_some()
++    }
++
+     /// Attempt to replace this [`Host`]'s [`ModuleHost`] with a new one running
+     /// the program `program_hash`.
+     ///
+@@ -1808,6 +1898,18 @@ impl Host {
+         )
+         .await?;
+ 
++        if !self.started() && update_result.was_successful() {
++            if let Err(reason) = start_module(&module).await {
++                drop(scheduler_starter);
++                drop(idc_starter);
++                module.exit().await;
++                // The database has the tables of this module now, so the next publish starts from it.
++                self.scheduler = scheduler;
++                self.module.send_replace(module);
++                bail!("the new module is installed, but {reason:#}");
++            }
++        }
++
+         // Only replace the module + scheduler if the update succeeded.
+         // Otherwise, we want the database to continue running with the old state.
+         match update_result {
+@@ -1816,13 +1918,13 @@ impl Host {
+                 scheduler_starter.start(&module)?;
+                 let old_module = self.module.send_replace(module.clone());
+                 old_module.exit().await;
+-                self.idc_actor = idc_starter.start(
++                self.idc_actor = Some(idc_starter.start(
+                     replica_ctx.relational_db().clone(),
+                     replica_ctx.database_identity,
+                     self.idc_client.clone(),
+                     self.idc_config.clone(),
+                     module.downgrade(),
+-                )?;
++                )?);
+             }
+ 
+             // In this case, we need to disconnect all clients connected to the old module
+@@ -1849,13 +1951,13 @@ impl Host {
+                 // Dropping old_watcher afterwards disconnects its remaining watchers.
+                 let old_module = old_watcher.borrow().clone();
+                 old_module.exit().await;
+-                self.idc_actor = idc_starter.start(
++                self.idc_actor = Some(idc_starter.start(
+                     replica_ctx.relational_db().clone(),
+                     replica_ctx.database_identity,
+                     self.idc_client.clone(),
+                     self.idc_config.clone(),
+                     module.downgrade(),
+-                )?;
++                )?);
+             }
+             _ => {}
+         }
+@@ -1878,6 +1980,7 @@ impl Host {
+         on_panic: impl Fn() + Send + Sync + 'static,
+         core: AllocatedJobCore,
+     ) -> anyhow::Result<()> {
++        anyhow::ensure!(self.started(), "a patch cannot start a module; publish it whole");
+         let replica_ctx = &self.replica_ctx;
+         let database_identity = replica_ctx.database_identity;
+         let (scheduler, scheduler_starter) = Scheduler::open(replica_ctx.relational_db().clone());
+@@ -1909,13 +2012,13 @@ impl Host {
+         let old_module = self.module.send_replace(module.clone());
+         keep();
+         old_module.exit().await;
+-        self.idc_actor = idc_starter.start(
++        self.idc_actor = Some(idc_starter.start(
+             replica_ctx.relational_db().clone(),
+             database_identity,
+             self.idc_client.clone(),
+             self.idc_config.clone(),
+             module.downgrade(),
+-        )?;
++        )?);
+         Ok(())
+     }
+ 
+diff --git i/crates/core/src/host/wasmtime/wasmtime_module.rs w/crates/core/src/host/wasmtime/wasmtime_module.rs
+index 2d0e0fb..75c0b33 100644
+--- i/crates/core/src/host/wasmtime/wasmtime_module.rs
++++ w/crates/core/src/host/wasmtime/wasmtime_module.rs
+@@ -479,6 +479,7 @@ fn instantiate_wasmtime_instance(
+         .data_mut()
+         .set_call_view_exports(call_view.clone(), call_view_anon.clone());
+     let call_http_handler = get_call_http_handler(&mut store, &instance);
++    record_memory_size(&mut store);
+ 
+     Ok(WasmtimeInstance {
+         store,

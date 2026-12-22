@@ -952,3 +952,34 @@ fn ticket_settings_and_operator_actions_reach_the_owning_world() {
     assert_eq!(rows(owner, "SELECT id FROM game_closed_gm_ticket").len(), 2);
     assert!(rows(&realm.realm, "SELECT id FROM game_closed_gm_ticket").is_empty());
 }
+
+/// A start changes the ticket queue. It sends no second report while one waits, and the Realm Shard
+/// still learns of the last change.
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn the_realm_learns_the_ticket_queue_of_the_last_shard_start() {
+    let realm = Realm::start("ticket-queue-restart", 1);
+    let world = &realm.worlds[0];
+    let only = |database: &str, column: &str, table: &str| {
+        let rows = realm
+            .shard
+            .query_database_rows(database, &format!("SELECT {column} FROM {table}"));
+        rows.first().map(|row| row[column].clone())
+    };
+    let changed = || only(world, "last_change_micros", "game_gm_ticket_system").unwrap();
+    realm.call(&realm.realm, "debug_set_peer_call_outage", &["true"]);
+    realm.shard.start_shard_again_database(world);
+    let first = changed();
+    realm.shard.start_shard_again_database(world);
+    let last = changed();
+    assert_ne!(first, last);
+    realm.call(&realm.realm, "debug_set_peer_call_outage", &["false"]);
+    assert!(
+        poll_until(Duration::from_secs(60), || {
+            only(&realm.realm, "ages", "game_ticket_queue_ages")
+                .is_some_and(|ages| ages.contains(&last))
+        }),
+        "the Realm Shard has {:?}, not {last}",
+        only(&realm.realm, "ages", "game_ticket_queue_ages")
+    );
+}
