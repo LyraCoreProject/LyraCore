@@ -736,6 +736,47 @@ fn a_character_that_logs_out_dead_in_a_battleground_is_stored_alive_where_it_que
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_restart_ends_a_battleground_and_leaves_everyone_alive_where_they_queued() {
+    let shard = warsong("battleground-restart", 1);
+    deserter_spell(&shard);
+    fill(&shard, 1, 1);
+    let queued = [FILLED, FILLED + 1].map(|guid| place(&shard, guid));
+    shard.assert_call("debug_accept_battleground_invitations", &[]);
+    let instance_id = instance(&shard);
+    shard.assert_call(
+        "debug_skip_battleground_preparation",
+        &[&instance_id.to_string()],
+    );
+    shard.assert_call("debug_set_health", &[&FILLED.to_string(), "0"]);
+
+    shard.assert_sql("DELETE FROM game_creature_tick_cursor");
+    shard.assert_call("debug_start_shard", &[]);
+
+    assert_eq!(battlegrounds(&shard), []);
+    for (guid, (map, _, at)) in [FILLED, FILLED + 1].into_iter().zip(queued) {
+        assert!(player(&shard, guid).is_none());
+        assert_eq!(
+            auras(&shard, guid, DESERTER),
+            0,
+            "a restart is no desertion"
+        );
+        let stored = &shard.query_rows(&format!(
+            "SELECT map_id, x, y, z, pending_ghost FROM game_character WHERE guid = {guid}"
+        ))[0];
+        assert_eq!(number::<u32>(stored, "map_id"), map);
+        assert_eq!(["x", "y", "z"].map(|axis| number::<f32>(stored, axis)), at);
+        assert_eq!(stored["pending_ghost"], "false");
+    }
+    assert!(
+        shard
+            .query_rows("SELECT character_guid FROM game_character_death")
+            .is_empty(),
+        "the dead one is alive again"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_group_queues_as_one_entry_and_a_member_cannot_queue_twice() {
     let shard = warsong("battleground-group-join", 2);
     for guid in [LEADER, MEMBER] {

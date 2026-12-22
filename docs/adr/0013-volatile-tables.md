@@ -129,8 +129,9 @@ Shard starts by itself. The reducer refuses every other caller, the Operator too
 From stage 3 it does the following, in this order:
 
 1. Empty the tables that stage 4 makes volatile. In stage 4 this becomes the check above.
-2. End the stay of every Character that is online and not held by a Transfer (§6). Transfers and
-   Peer Calls keep their own durable retries ([ADR 0010](./0010-peer-call-channel.md)).
+2. End every World Session, every battleground, and then the stay of every Character that was in
+   the world and is not held by a Transfer (§6). Transfers and Peer Calls keep their own durable
+   retries ([ADR 0010](./0010-peer-call-channel.md)).
 3. Settle the durable rows that named something volatile (§7).
 4. Place the creatures (§5).
 5. Do what `native_vendor_stock_runtime` does today. That reducer and `game_vendor_stock_runtime`
@@ -249,11 +250,13 @@ the creature was dead.
 stage 2:
 
 - `WorldEntity::write` saves the whole Character whenever its money, XP, level, bank slots, death or
-  ghost state, zone or rest changes, in the same transaction. It saves the whole Character so that
-  the copy is always a state the player was in, never new money beside an old level. A teleport and a
-  landing save the whole Character as well. An Architecture Test names every other function that
-  writes one of those columns, each with its reason: the Character has no unit, or the departure in
-  the same transaction saved it, or the transaction ends with the save.
+  ghost state, map, Instance, zone or rest changes, in the same transaction. It saves the whole
+  Character so that the copy is always a state the player was in, never new money beside an old
+  level. A teleport and a landing save the whole Character as well. An Architecture Test names every
+  other function that writes one of those columns, each with its reason: the Character has no unit,
+  or the departure in the same transaction saved it, or the transaction ends with the save. It reads
+  one Module function at a time. It does not see a Package, or a row that a function changes and
+  leaves to its caller, such as `redirect_login` or the PvP Flag in `pvp::save`.
 - The save takes what only a logout used to save: the seat on a Transport, the current summon, and
   the health and Auras of a Hunter pet. The dungeon exit and the deferred graveyard stay with the
   departure, which reads them from the saved Character instead of the unit row.
@@ -269,27 +272,50 @@ reputation, mail, guilds, `game_hunter_pet` and player corpses.
 
 ### The departure at a restart
 
-`CharacterDeparture` gets a third kind beside `Logout` and `Transfer`: `Restart`. It runs
-`character::remove_loading_character`, which works without a unit row, and differs from a logout in
-two ways.
+`CharacterDeparture` has a third kind beside `Logout` and `Transfer`: `Restart`. It runs
+`character::remove_loading_character`, which works without a unit row, for every Character that was
+online. Until stage 4 the start deletes the units of Characters first, so that nothing can come from
+them. It differs from a logout in three ways.
 
-- **Its time is `saved_at_micros`, not the time of the start.** Today that function would charge the
-  downtime to the player: `items::lifetime::pause_owner` deducts it from an Item that ages only in
-  play, so one with ten minutes left would be destroyed after an hour of downtime, and
-  `pause_saved_auras` would end every buff shorter than the downtime. Items, Auras, rest, played time
-  and `last_logout_micros` all take the time of the save. An Aura gets back at most its full duration.
-  Timed quests and temporary enchantments already measure from `last_logout_micros`, so they follow.
+- **Its time is `saved_at_micros`, not the time of the start,** or the downtime would count against
+  the player: an Item that ages only in play and has ten minutes left would be gone after an hour of
+  downtime, and so would every shorter buff. Items, Auras, rest, played time and
+  `last_logout_micros` all take the time of the save, and temporary enchantments follow because they
+  measure from `last_logout_micros`.
+  - **What began after the save starts anew.** An Aura gets back at most its full duration. An Item
+    is charged up to the save or up to its own last measurement, whichever is later. A split
+    measures the new stack and leaves the old one alone, so after a restart the halves of a stack
+    that was split since the save can differ, by at most the time between two saves. We leave that:
+    neither half has less than it had when the Shard went down, and a common measurement would need
+    a write for every timed Item at each save.
+  - **Timed quests do not follow by themselves.** Their deadline runs in real time while the
+    Character is offline, as on vMaNGOS, so a quest with ten seconds left would be overdue after any
+    downtime. The departure moves each deadline: the quest has the time left at the start that it had
+    at the save, and at most its limit. From the start on it runs again. The quests of a Character
+    that had logged out before the Shard went down keep their deadlines, because nothing records when
+    that was.
 - **It is not desertion.** `battleground::logged_out` marks a Deserter even without a unit row, so
-  this departure leaves the battleground without the debuff. The Character returns to where it
-  queued.
+  the start ends each battleground before the Characters depart. A Character returns to where it
+  queued. One that was dead there is alive, as it would be if it had left. Places in a queue stay for
+  a minute, as after a lost connection.
+- **It does not release the spirit of the dead.** They lie where they died, and a Soulstone or
+  Reincarnation that they could use at that moment is still theirs. What was left of the six minutes
+  until the release runs on from their login, or the release would come before they could choose.
 
 Conjured Items vanish after 15 minutes offline. For that rule, a logout before the last Shard Start
-counts as a logout at that start. What runs in real time on vMaNGOS keeps running through a restart:
-auctions, mail, raid resets, spell cooldowns, and Items whose template says real time.
+counts as a logout at that start. The play time limit counts from the start too. What runs in real
+time on vMaNGOS keeps running through a restart: auctions, mail, raid resets, spell cooldowns, and
+Items whose template says real time.
 
 Whatever a login restores, a restart restores: a Hunter pet that was out, a flight whose fare is
-paid, a saved seat on a ship. Sessionless Characters depart as well, and their Package puts them
-back from `on_shard_start`.
+paid, a saved seat on a ship. A sessionless Character is never online. The start takes one that a
+Package controls as present unless it has left since it last entered. It departs like the others,
+and `actor::restore_sessionless_body` resumes its Auras, Items and enchantments. Its Package calls
+that from `on_shard_start` or later.
+
+A Character that a Transfer has delivered and that has not entered the World Shard yet has already
+departed from the other one. Its Items stand still, but its buffs and timed quests run through the
+downtime. That lasts as long as the loading screen.
 
 **The dead stay dead.** A death writes `game_character_death`, and a login restores the body from
 it, so a Character that had not released its spirit lies where it died. That holds for a Priest with
@@ -298,7 +324,8 @@ spirit form ended, and a crash would have dropped all three. In vMaNGOS `Unit::K
 the killing blow (`Unit.cpp:1100`, `1180`, `1199`), and only the body waits; stage 2 does the same.
 The corpse reclaim streak and the release after six minutes are written at the blow too. They count
 from the end of the spirit form, where `Player::KillPlayer` starts them, and that end writes neither.
-The departure still has to remove the Aura of the spirit form (27827) from a Priest it leaves dead.
+The departure removes the Aura of the spirit form (27827) from a Priest it leaves dead, as the end of
+the form does.
 
 ### Rewards that are owed
 
@@ -355,11 +382,11 @@ Operator a setting or a record, if this row vanished?**
 | Auras, spell cooldowns | Mixed. Those of Characters are durable, the rest are deleted |
 | Global cooldowns, school locks | Volatile, for Characters too. A logout deletes them |
 | Instances, saves, lockouts, encounter states | Durable. An encounter in progress becomes not started, as `blackwing_lair::restart` and `molten_core::restart` do for theirs; a finished one stays finished |
-| Battlegrounds | Ended without a winner and without Deserters |
+| Battlegrounds | Ended without a winner and without Deserters. A place in a queue is durable and lasts a minute after the start |
 | GameObjects | Durable with their timers, as on vMaNGOS. The start deletes those that a vanished unit owned |
 | Schedules that name a unit, cast, fight or World Session | Volatile |
 | Schedules for auctions, mail, Item expiry, honor, raid resets, Game Events, Transfers and Peer Calls | Durable |
-| World Sessions, AOI Grants, Motion Permits, delivery | Volatile |
+| World Sessions, AOI Grants, Motion Permits, delivery | Volatile. The start ends each World Session as a lost connection does, and on a split Realm that tells the Realm Shard. When stage 4 empties these tables, the Realm Shard has to learn it in another way |
 
 ## 8. Stages
 

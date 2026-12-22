@@ -19,16 +19,18 @@ use super::tables::{
     ItemInstance,
 };
 
-// The reference stores logout and login times in whole seconds.
-fn conjured_items_expired(logout_micros: u64, now_micros: i64) -> bool {
+// The reference stores logout and login times in whole seconds. A logout before the Shard started
+// counts from the start, or the downtime would use up the Items.
+fn conjured_items_expired(logout_micros: u64, started_secs: u64, now_micros: i64) -> bool {
+    let offline_since = (logout_micros / 1_000_000).max(started_secs);
     logout_micros != 0
-        && (now_micros.max(0) as u64 / 1_000_000).saturating_sub(logout_micros / 1_000_000)
-            > 15 * 60
+        && (now_micros.max(0) as u64 / 1_000_000).saturating_sub(offline_since) > 15 * 60
 }
 
 pub(crate) fn expire_conjured_items(ctx: &ReducerContext, owner: u64, logout_micros: u64) -> bool {
     if !conjured_items_expired(
         logout_micros,
+        crate::native::admission::started_secs(ctx),
         crate::time::now(ctx).to_micros_since_unix_epoch(),
     ) {
         return false;
@@ -2163,10 +2165,27 @@ mod tests {
 
     #[test]
     fn conjured_expiry_requires_more_than_fifteen_offline_minutes() {
-        assert!(!super::conjured_items_expired(0, 1_800_000_000));
-        assert!(!super::conjured_items_expired(2_000_000, 1_000_000));
-        assert!(!super::conjured_items_expired(1_000_000, 901_999_999));
-        assert!(super::conjured_items_expired(1_999_999, 902_000_000));
+        assert!(!super::conjured_items_expired(0, 0, 1_800_000_000));
+        assert!(!super::conjured_items_expired(2_000_000, 0, 1_000_000));
+        assert!(!super::conjured_items_expired(1_000_000, 0, 901_999_999));
+        assert!(super::conjured_items_expired(1_999_999, 0, 902_000_000));
+    }
+
+    #[test]
+    fn conjured_items_do_not_expire_while_the_shard_is_down() {
+        let hour = 3_600_000_000;
+        assert!(!super::conjured_items_expired(1_000_000, 3_600, hour));
+        assert!(!super::conjured_items_expired(
+            1_000_000,
+            3_600,
+            hour + 900_999_999
+        ));
+        assert!(super::conjured_items_expired(
+            1_000_000,
+            3_600,
+            hour + 901_000_000
+        ));
+        assert!(!super::conjured_items_expired(0, 3_600, 3 * hour));
     }
 
     use super::limited_to_another_place;
