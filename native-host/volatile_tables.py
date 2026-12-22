@@ -1,6 +1,6 @@
 """Checks that rows of a Volatile Table reach subscribers and nothing on disk, that every Shard Start
-finds the table empty while the durable rows written beside them are intact, and that a Module with
-a Volatile Table its Shard Start does not list is refused."""
+finds the table empty while the durable rows written beside them are intact, and that a Module which
+could not start its Shard is refused."""
 
 import base64
 from contextlib import contextmanager
@@ -28,7 +28,7 @@ def check(host):
         refuses(lambda: host.call(reducer, [[STORED]], operator=False), 'operator only')
         refuses(lambda: host.call(reducer, [[STORED]]), 'only the Host may call this')
     refuses(lambda: host.call('debug_start_shard'), f'`{CURSOR}` holds rows from before this start')
-    check_unlisted_table(host)
+    check_refused_modules(host)
 
     first = host.character('Volatile')
     host.call('debug_rearm_creature_tick', [IDLE_TICK_MS])
@@ -42,8 +42,10 @@ def check(host):
     check_start(host, {first: money}, 'a kill', host.restart)
 
     money, _ = write(host, first)
+    assert host.process.poll() is None, 'the Host stopped by itself'
     host.stop()
-    assert host.process.returncode != -signal.SIGKILL, 'the Host did not exit on SIGTERM within its time'
+    # The Host has no handler for SIGTERM, so the signal itself ends it. `stop` kills a Host that takes too long.
+    assert host.process.returncode == -signal.SIGTERM, host.process.returncode
     check_start(host, {first: money}, 'SIGTERM', host.restart)
 
     money, tick = write(host, first)
@@ -84,14 +86,23 @@ def refuses(attempt, reason):
         raise AssertionError(f'the Host accepted what it should refuse with "{reason}"')
 
 
-def check_unlisted_table(host):
-    """Renames the table in the compiled Module, as any way to declare a Volatile Table ends up there."""
+def check_refused_modules(host):
+    """Changes a name in the compiled Module, where every way to declare a table or a reducer ends up."""
+    replicas = sorted(host.data.glob('replicas/*'))
+    assert len(replicas) == 1, replicas
     unlisted = STORED[:-1] + 'x'
-    wasm = host.module.read_bytes()
-    assert STORED.encode() in wasm
-    wasm = wasm.replace(STORED.encode(), unlisted.encode())
-    for database in (host.database, f'{host.database}-unlisted'):
-        refuses(lambda: host.publish(wasm, database), f'`{unlisted}` is volatile and not listed')
+    for number, (name, changed, reason) in enumerate((
+            (STORED, unlisted, f'`{unlisted}` is volatile and not listed'),
+            ('native_shard_start', 'native_shard_starx', 'the module must declare `native_shard_start`'))):
+        module = host.module.read_bytes()
+        assert name.encode() in module
+        module = module.replace(name.encode(), changed.encode())
+        refuses(lambda: host.publish(module), reason)
+        # The first publish registers the database's name before it tries the Module.
+        new = f'{host.database}-refused-{number}'
+        refuses(lambda: host.publish(module, new), reason)
+        refuses(lambda: host.request(f'/v1/database/{new}'), 'No such database')
+    assert sorted(host.data.glob('replicas/*')) == replicas, 'a refused first publish left a replica'
     assert len(ticks(host)) == 1, 'a refused publish changed the running Shard'
 
 

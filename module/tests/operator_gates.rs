@@ -4,7 +4,7 @@ use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 use serde_json::{json, Map, Value};
-use support::{schema_section, Standalone};
+use support::{module_bytes, schema_section, Standalone};
 
 const OPEN: &[&str] = &["claim_operator"];
 
@@ -68,7 +68,7 @@ fn every_operator_reducer_refuses_an_anonymous_caller() {
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn only_the_database_itself_starts_a_shard() {
-    let mut shard = Standalone::start("shard-start-gate");
+    let mut shard = Standalone::start_persistent("shard-start-gate");
     shard.publish_module();
     shard.assert_call("claim_operator", &[]);
     shard.assert_call("install_guid_range", &["0"]);
@@ -102,6 +102,20 @@ fn only_the_database_itself_starts_a_shard() {
     }
     for reducer in ["native_shard_start", "native_shard_publish"] {
         assert_refused(&shard.call(reducer, listed), "only the Host may call this");
+    }
+
+    // A publisher can create a database under its own identity, and then calls with that identity.
+    let publisher = shard.query_rows("SELECT identity FROM game_operator")[0]["identity"]
+        .trim_start_matches("0x")
+        .to_owned();
+    shard.publish_named_module_bytes(&publisher, module_bytes());
+    shard.assert_call_database(&publisher, "claim_operator", &[]);
+    shard.assert_sql_database(&publisher, "DELETE FROM game_creature_tick_cursor");
+    for reducer in ["native_shard_start", "native_shard_publish"] {
+        assert_refused(
+            &shard.call_database(&publisher, reducer, listed),
+            "only the Host may call this",
+        );
     }
     let started = || shard.query_rows("SELECT * FROM game_creature_tick_cursor");
     assert!(started().is_empty());

@@ -32,8 +32,9 @@ pub fn native_shard_start(
     start(ctx)
 }
 
-/// The Host calls this on the new Module of a republish. The database still has the tables of the
-/// old one, so nothing here may read a table when the Host is the caller.
+/// The Host calls this on the new Module of a republish, before the migration. The database still has
+/// the tables of the old Module, and a write would commit even if the migration then fails. So when
+/// the Host is the caller, this must neither read nor write a table.
 #[reducer]
 pub fn native_shard_publish(
     ctx: &ReducerContext,
@@ -86,7 +87,8 @@ pub(crate) fn pass_may_run(ctx: &ReducerContext) -> Result<bool, String> {
 }
 
 fn require_host(ctx: &ReducerContext) -> Result<(), String> {
-    if ctx.sender() == ctx.database_identity() {
+    // A publisher can give the database its own identity, but calls over a connection.
+    if ctx.sender() == ctx.database_identity() && ctx.connection_id().is_none() {
         return Ok(());
     }
     crate::helpers::require_operator(ctx)?;

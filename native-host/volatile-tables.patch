@@ -1,5 +1,5 @@
 diff --git c/crates/core/src/host/host_controller.rs w/crates/core/src/host/host_controller.rs
-index 879b1cb..017c7c6 100644
+index 879b1cb..3c6b5f9 100644
 --- c/crates/core/src/host/host_controller.rs
 +++ w/crates/core/src/host/host_controller.rs
 @@ -5,7 +5,7 @@ use super::module_host::{
@@ -11,9 +11,12 @@ index 879b1cb..017c7c6 100644
  use crate::client::{ClientActorId, ClientName};
  use crate::config::{ModuleHttpConfig, V8Config, WasmConfig};
  use crate::database_logger::DatabaseLogger;
-@@ -47,10 +47,12 @@ use spacetimedb_datastore::traits::Program;
+@@ -45,12 +45,14 @@ use spacetimedb_datastore::execution_context::Workload;
+ use spacetimedb_datastore::system_tables::ModuleKind;
+ use spacetimedb_datastore::traits::Program;
  use spacetimedb_durability::{self as durability};
- use spacetimedb_lib::{identity::AuthCtx, AlgebraicValue, Identity, Timestamp};
+-use spacetimedb_lib::{identity::AuthCtx, AlgebraicValue, Identity, Timestamp};
++use spacetimedb_lib::{identity::AuthCtx, AlgebraicType, AlgebraicValue, Identity, Timestamp};
  use spacetimedb_paths::server::{ModuleLogsDir, ServerDataDir};
 +use spacetimedb_primitives::TableId;
  use spacetimedb_runtime::AbortHandle;
@@ -57,7 +60,7 @@ index 879b1cb..017c7c6 100644
          Ok(info)
      }
  
-@@ -1277,6 +1283,43 @@ struct Host {
+@@ -1277,6 +1283,53 @@ struct Host {
      idc_actor: IdcActor,
  }
  
@@ -77,11 +80,21 @@ index 879b1cb..017c7c6 100644
 +        .filter(TableSchema::is_volatile)
 +        .map(|schema| schema.table_name.to_string())
 +        .collect();
-+    if module_def.reducer_by_name_with_module(reducer).is_none() {
++    // Both every time, because a module that publishes without its start reducer cannot be opened again.
++    for name in [START_REDUCER, PUBLISH_REDUCER] {
++        let callable = match module_def.reducer(name) {
++            Some(def) => matches!(
++                &def.params.elements[..],
++                [names] if names.algebraic_type == AlgebraicType::array(AlgebraicType::String)
++            ),
++            None => volatile.is_empty(),
++        };
 +        anyhow::ensure!(
-+            volatile.is_empty(),
-+            "the module has the volatile tables {volatile:?} and no reducer `{reducer}`"
++            callable,
++            "the module must declare `{name}` with one `Vec<String>` argument; its volatile tables are {volatile:?}"
 +        );
++    }
++    if module_def.reducer(reducer).is_none() {
 +        return Ok(());
 +    }
 +    let database_identity = info.database_identity;
@@ -101,7 +114,7 @@ index 879b1cb..017c7c6 100644
  impl Host {
      /// Attempt to instantiate a [`Host`] from persistent storage.
      ///
-@@ -1507,6 +1550,9 @@ impl Host {
+@@ -1507,6 +1560,9 @@ impl Host {
              idc_starter,
          } = launched;
  
@@ -111,7 +124,7 @@ index 879b1cb..017c7c6 100644
          // Disconnect dangling clients.
          // No need to clear view tables here since we do it in `clear_all_clients`.
          for (identity, connection_id) in connected_clients {
-@@ -1652,6 +1698,11 @@ impl Host {
+@@ -1652,6 +1708,11 @@ impl Host {
          // Get the old module info to diff against when building a migration plan.
          let old_module_info = self.module.borrow().info.clone();
  
@@ -145,7 +158,7 @@ index b3b5e82..486e9ab 100644
  
  #[derive(Error, Debug, PartialEq, Eq)]
 diff --git c/crates/datastore/src/locking_tx_datastore/committed_state.rs w/crates/datastore/src/locking_tx_datastore/committed_state.rs
-index edf3fe7..94af61f 100644
+index edf3fe7..d9f40b6 100644
 --- c/crates/datastore/src/locking_tx_datastore/committed_state.rs
 +++ w/crates/datastore/src/locking_tx_datastore/committed_state.rs
 @@ -99,6 +99,7 @@ pub struct CommittedState {
@@ -176,24 +189,6 @@ index edf3fe7..94af61f 100644
  
          // If the TX will be logged, record its projected tx offset,
          // then increment the counter.
-@@ -859,7 +866,7 @@ impl CommittedState {
-             }
-             // A table was removed. Add it back.
-             TableRemoved(table_id, table) => {
--                let is_view_table = table.schema.is_view();
-+                let is_ephemeral = table.schema.is_view() || table.schema.is_volatile();
-                 // We don't need to deal with sub-components.
-                 // That is, we don't need to add back indices and such.
-                 // Instead, there will be separate pending schema changes like `IndexRemoved`.
-@@ -867,7 +874,7 @@ impl CommittedState {
-                 self.tables.insert(table_id, table);
- 
-                 // Incase, the table was ephemeral, add it back to that set as well.
--                if is_view_table {
-+                if is_ephemeral {
-                     self.ephemeral_tables.insert(table_id);
-                 }
-             }
 @@ -1028,14 +1035,19 @@ impl CommittedState {
      }
  
@@ -299,19 +294,20 @@ index a4d187e..83c4c80 100644
  use std::sync::Arc;
  
 diff --git c/crates/schema/src/schema.rs w/crates/schema/src/schema.rs
-index 78df10a..5250d7e 100644
+index 78df10a..c3886b4 100644
 --- c/crates/schema/src/schema.rs
 +++ w/crates/schema/src/schema.rs
-@@ -298,6 +298,14 @@ impl TableSchema {
+@@ -298,6 +298,15 @@ impl TableSchema {
          )
      }
  
 +    /// Is this a user table whose rows live in memory only?
++    /// The backing table of a view is never one, whatever its name.
 +    ///
-+    /// This reads nothing but what `st_table` persists,
++    /// This reads nothing but what the system tables persist,
 +    /// so replaying or restoring a database classifies each table as creating it did.
 +    pub fn is_volatile(&self) -> bool {
-+        self.table_type == StTableType::User && self.table_name.is_volatile()
++        self.table_type == StTableType::User && !self.is_view() && self.table_name.is_volatile()
 +    }
 +
      /// Is this the backing table for a view?

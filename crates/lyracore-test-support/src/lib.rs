@@ -613,7 +613,7 @@ impl Standalone {
             )
         };
         let mut path = format!("/v1/database/{database}?host_type=Wasm");
-        let exists = node("GET", &format!("/v1/database/{database}/identity"), &[]).status == 200;
+        let exists = node("GET", &format!("/v1/database/{database}"), &[]).status == 200;
         if exists && policy == MigrationPolicy::Compatible {
             path.push_str("&policy=Compatible");
         } else if exists {
