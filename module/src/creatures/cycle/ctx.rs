@@ -2257,8 +2257,12 @@ impl EngageSink for CtxWorld<'_> {
         crate::creatures::guard_posts::sight(self.ctx, caller, target);
     }
     fn sensing_creatures(&self, active: &HashSet<u64>) -> Vec<Sensor> {
+        self.sensing_for_targets(active, false)
+    }
+    fn sensing_for_targets(&self, active: &HashSet<u64>, npc_only: bool) -> Vec<Sensor> {
         let melee = self.ctx.db.game_melee_attack();
         let templates = self.ctx.db.game_creature_template();
+        let mut by_entry = HashMap::new();
         let mut dungeons = HashMap::new();
         let mut faction_flags = HashMap::new();
         active
@@ -2269,6 +2273,37 @@ impl EngageSink for CtxWorld<'_> {
             .filter(|c| !crate::creatures::blackwing::ignores_sight(self.ctx, c))
             .filter(|c| !crate::creatures::aq_actors::manages_target(self.ctx, c))
             .filter_map(|c| {
+                let template = by_entry
+                    .entry(c.entry)
+                    .or_insert_with(|| templates.entry().find(c.entry))
+                    .as_ref();
+                let guard_range = template
+                    .filter(|t| t.calls_guards)
+                    .map(|t| t.detection_range());
+                let guard =
+                    template.is_some_and(|t| t.traits & constants::creature_traits::GUARD_AI != 0);
+                let flags = *faction_flags.entry(c.faction_template).or_insert_with(|| {
+                    use crate::game_faction_template;
+                    self.ctx
+                        .db
+                        .game_faction_template()
+                        .id()
+                        .find(c.faction_template)
+                        .map_or(0, |f| f.flags)
+                });
+                let can_assist = crate::creatures::assistance::can_assist_players(
+                    template.map_or(0, |t| t.extra_flags),
+                    flags,
+                );
+                let aggro_range = template
+                    .filter(|t| {
+                        t.attacks_on_sight()
+                            && t.traits & constants::creature_traits::NO_PROXIMITY == 0
+                    })
+                    .map(|t| t.detection_range());
+                if npc_only && !super::notices_npcs(guard, can_assist, aggro_range) {
+                    return None;
+                }
                 let victim = melee
                     .attacker_guid()
                     .find(c.guid)
@@ -2276,17 +2311,7 @@ impl EngageSink for CtxWorld<'_> {
                 let dungeon = *dungeons
                     .entry(c.map_id)
                     .or_insert_with(|| crate::instance::dungeon_row(self.ctx, c.map_id).is_some());
-                let template = templates.entry().find(c.entry);
-                let guard_range = template
-                    .as_ref()
-                    .filter(|t| t.calls_guards)
-                    .map(|t| t.detection_range());
-                let guard = template
-                    .as_ref()
-                    .is_some_and(|t| t.traits & constants::creature_traits::GUARD_AI != 0);
-                if template
-                    .as_ref()
-                    .is_some_and(|t| t.creature_type == crate::spell::CRITTER_TYPE)
+                if template.is_some_and(|t| t.creature_type == crate::spell::CRITTER_TYPE)
                     && eventai::mobility::ordinary_critter(self.ctx, c.guid)
                 {
                     return None;
@@ -2304,21 +2329,9 @@ impl EngageSink for CtxWorld<'_> {
                     crate::modifiers::aura_amounts(self.ctx, c.guid),
                     c.level,
                 );
-                let flags = *faction_flags.entry(c.faction_template).or_insert_with(|| {
-                    use crate::game_faction_template;
-                    self.ctx
-                        .db
-                        .game_faction_template()
-                        .id()
-                        .find(c.faction_template)
-                        .map_or(0, |f| f.flags)
-                });
                 Some(Sensor {
                     guard_range,
-                    can_assist: crate::creatures::assistance::can_assist_players(
-                        template.as_ref().map_or(0, |t| t.extra_flags),
-                        flags,
-                    ),
+                    can_assist,
                     entry: c.entry,
                     victim,
                     notices_additional,
@@ -2335,20 +2348,12 @@ impl EngageSink for CtxWorld<'_> {
                     instance_id: c.instance_id,
                     unit_flags: c.unit_flags,
                     guard,
-                    inhabit_type: template.as_ref().map_or(3, |t| t.inhabit_type),
-                    can_alert: template
-                        .as_ref()
-                        .is_some_and(|t| !t.civilian && t.attacks_on_sight()),
+                    inhabit_type: template.map_or(3, |t| t.inhabit_type),
+                    can_alert: template.is_some_and(|t| !t.civilian && t.attacks_on_sight()),
                     flying: template
-                        .as_ref()
                         .is_some_and(|t| t.traits & constants::creature_traits::CAN_FLY != 0),
                     pvp_only: c.has_trait(constants::creature_traits::PVP_PROXIMITY_ONLY),
-                    aggro_range: template
-                        .filter(|t| {
-                            t.attacks_on_sight()
-                                && t.traits & constants::creature_traits::NO_PROXIMITY == 0
-                        })
-                        .map(|t| t.detection_range()),
+                    aggro_range,
                     detect_range_mod,
                     detect_bonus,
                     cannot_act: cannot_initiate(
