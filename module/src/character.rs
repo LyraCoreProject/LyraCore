@@ -1239,6 +1239,16 @@ pub(crate) fn played_at_update(now_secs: u64, session_start_micros: u64, pool: u
     pool.saturating_add(u32::try_from(elapsed_secs).unwrap_or(u32::MAX))
 }
 
+/// Zero is a stopped clock, which only a finished login starts. A login that still builds its unit
+/// and a Character without a World Session are saved too, and neither is playing.
+fn next_played_span(now_micros: i64, session_start_micros: u64, keep_playing: bool) -> u64 {
+    if keep_playing && session_start_micros != 0 {
+        now_micros.max(0) as u64
+    } else {
+        0
+    }
+}
+
 pub(crate) fn persist_entity(ctx: &ReducerContext, entity: &WorldEntity, set_offline: bool) {
     store_entity(ctx, entity, set_offline, false);
 }
@@ -1312,13 +1322,7 @@ fn store_entity(ctx: &ReducerContext, entity: &WorldEntity, set_offline: bool, k
         // Close the played-time span on every persist so relog cannot count it twice.
         c.played_total_secs =
             accrue_played_on_persist(now, c.session_start_micros, c.played_total_secs);
-        // A login that is still rebuilding its unit, or a Character without a World Session, is
-        // not playing.
-        c.session_start_micros = if keep_playing && c.session_start_micros != 0 {
-            now as u64
-        } else {
-            0
-        };
+        c.session_start_micros = next_played_span(now, c.session_start_micros, keep_playing);
         c.resting = entity.resting;
         if set_offline {
             c.online = false;
@@ -1449,6 +1453,7 @@ pub(crate) fn remove_loading_character(
     character.online = false;
     character.last_logout_micros = now as u64;
     character.saved_at_micros = now as u64;
+    character.session_start_micros = 0;
     if departure == CharacterDeparture::Logout {
         character.pending_godmode = false;
         character.pending_run_speed_mult_bp = RUN_SPEED_BP_1X;
@@ -1504,8 +1509,8 @@ pub fn on_disconnect(ctx: &ReducerContext) {
 #[cfg(test)]
 mod tests {
     use super::{
-        accrue_played_on_persist, owned, persisted_gm_playtest, played_at_update, WorldEntity,
-        RUN_SPEED_BP_1X,
+        accrue_played_on_persist, next_played_span, owned, persisted_gm_playtest, played_at_update,
+        WorldEntity, RUN_SPEED_BP_1X,
     };
     use lyracore_shared::constants::player_flags::GHOST;
 
@@ -1600,6 +1605,16 @@ mod tests {
         assert_eq!(accrue_played_on_persist(1_999_999, 2_000_000, 42), 42);
         assert_eq!(accrue_played_on_persist(-1, 2_000_000, 42), 42);
         assert_eq!(accrue_played_on_persist(i64::MAX, 1, 42), u32::MAX);
+    }
+
+    #[test]
+    fn a_save_continues_a_running_clock_and_starts_none() {
+        let (login, save, restart) = (1_000_000, 61_000_000, 3_661_000_000);
+        assert_eq!(next_played_span(save, login, true), save as u64);
+        assert_eq!(next_played_span(save, login, false), 0);
+
+        let stopped = next_played_span(save, 0, true);
+        assert_eq!(accrue_played_on_persist(restart, stopped, 0), 0);
     }
 
     #[test]
