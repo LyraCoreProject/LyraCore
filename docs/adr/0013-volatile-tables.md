@@ -314,9 +314,10 @@ The departure still has to remove the Aura of the spirit form (27827) from a Pri
   That is enough because no reward spell of the World Source gives something to keep in any other way:
   of 114, 56 only teach, 8 give honor, 7 reputation and one an Item, and the one projectile and the
   three Auras that cast a second spell carry a buff and teleports. The import reports a quest whose
-  reward breaks this (`quests.reward-spell-pays-late`). One spell reaches a lasting grant through the
-  Module: Arcane Cloaking (28006) attunes to Naxxramas. vMaNGOS does that with an Aura after two
-  seconds, and we do it with the cast.
+  reward breaks this by an effect, a spell that it casts or a script of either
+  (`quests.reward-spell-pays-late`). It does not see what the Module does for a dummy, so a reward
+  that is one has to be read there. Of five, one gives something to keep: Arcane Cloaking (28006)
+  attunes to Naxxramas. vMaNGOS does that with an Aura after two seconds, and we do it with the cast.
 - **A won Item.** `settle_roll_grant` leaves the Item on the corpse, reserved for the winner, if the
   winner has full bags after Need or is out of the world. `award_single_roller` does the same. Since
   stage 2 that row is marked as won, and `clear_drops`, which every removal of loot goes through,

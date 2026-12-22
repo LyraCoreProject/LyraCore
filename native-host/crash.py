@@ -61,19 +61,22 @@ def check(host):
     assert len(turns) == 5, f'a Character never finished a turn: {turns}'
     assert len(+owed) == 3, f'the Host never died with one of these owed: {owed}'
     assert any(row['bank_bag_slots'] for row in rows(host, 'game_character')), 'the shopper never bought a bank slot'
-    world = pay_without_room(host, world, guids)
+    world = pay_without_room(host, world, guids, committed)
     pay_the_winner(host, world, guids)
 
 
-def pay_without_room(host, world, guids):
-    """Five rewards compete for the room of one, and the Host dies before every cast has ended. The
+def pay_without_room(host, world, guids, committed):
+    """Five rewards compete for the room of one, and the Host dies before a cast has ended. The
     others come by mail, each one whole. Returns the clients of the new Host."""
     guid = guids['errander']
     fill(host, guid, REWARD + 2)
     before = belongings(state(host))[guid, JERKY]
+    host.sql(f'UPDATE game_spell SET cast_time_ms = 60000 WHERE spell_id = {CONJURE}')
     for _ in range(5):
         turn_in(host, world)
-    kill(host)
+    left = {}
+    kill(host, lambda: left.update(committed()))
+    assert len(left['game_quest_reward_spell']) == 5, left['game_quest_reward_spell']
     world = enter(host, guids)
     host.wait_until(lambda: not rows(host, 'game_quest_reward_spell'), 'a login did not pay a reward spell without room')
     paid = state(host)
@@ -92,7 +95,8 @@ def pay_the_winner(host, world, guids):
     host.wait_until(lambda: not any(row['won'] for row in rows(host, 'game_corpse_loot')), 'a won Item stayed on its corpse')
     after = state(host)
     unchanged(before, after, guids)
-    assert all(row['item_stack_count'] <= BLADE_STACK for row in after['game_mail']), after['game_mail']
+    stacks = [row['item_stack_count'] for row in after['game_mail'] if row['item_entry'] == BLADE]
+    assert all(count <= BLADE_STACK for count in stacks), stacks
     while open_letter(host, world['winner']):
         pass
     opened, blades = state(host), (guids['winner'], BLADE)
