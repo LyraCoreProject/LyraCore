@@ -89,6 +89,7 @@ def main():
     sources = {
         'retention': 'crates/engine/src/retention.rs',
         'volatile_tests': 'crates/engine/src/volatile_tests.rs',
+        'ephemeral_tests': 'crates/datastore/src/locking_tx_datastore/ephemeral_tests.rs',
         'compile_cache': 'crates/core/src/host/wasmtime/compile_cache.rs',
         'dev_modules': 'crates/core/src/host/wasmtime/dev_modules.rs',
         'mod': 'crates/standalone/src/native_world.rs',

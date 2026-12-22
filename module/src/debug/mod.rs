@@ -1962,10 +1962,12 @@ pub fn debug_set_money_and_creature_tick(
     use crate::creatures::tick::{game_creature_tick_cursor, CreatureTickCursor};
 
     crate::helpers::require_operator(ctx)?;
+    crate::shard_start::require_started(ctx)?;
     debug_set_money(ctx, character_guid, copper)?;
-    let cursors = ctx.db.game_creature_tick_cursor();
-    cursors.id().delete(0);
-    cursors.insert(CreatureTickCursor { id: 0, tick });
+    ctx.db
+        .game_creature_tick_cursor()
+        .id()
+        .update(CreatureTickCursor { id: 0, tick });
     Ok(())
 }
 

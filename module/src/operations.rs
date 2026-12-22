@@ -6,6 +6,8 @@ use crate::{game_auction, game_auction_expiry, game_aura, game_spell, AuctionExp
 #[reducer]
 pub fn debug_repair_after_publish(ctx: &ReducerContext) -> Result<(), String> {
     crate::helpers::require_operator(ctx)?;
+    // Otherwise the repair would report success on a Shard whose creatures never move.
+    crate::shard_start::require_started(ctx)?;
     crate::items::discard_legacy_buyback(ctx);
     let stealth_remnants = crate::spell::shed_stealth_remnants(ctx);
     let absent_unit_auras = crate::spell::shed_absent_unit_auras(ctx);

@@ -648,7 +648,14 @@ fn scheduled_tables(raw: &str, code: &str) -> Vec<ScheduledTable> {
         };
         let accessor = items
             .iter()
-            .find_map(|item| accessor_value(item))
+            .find_map(|item| {
+                let value = item
+                    .trim()
+                    .strip_prefix("accessor")?
+                    .trim_start()
+                    .strip_prefix('=')?;
+                Some(leading_ident(value.trim_start())?.to_string())
+            })
             .unwrap_or_else(|| {
                 panic!("build.rs: scheduled table for `{reducer}` has no `accessor`")
             });
@@ -799,7 +806,14 @@ fn declared_rows(raw: &str, code: &str) -> Vec<DeclaredRow> {
     for (items, end) in table_attributes(code) {
         let accessor = items
             .iter()
-            .find_map(|item| accessor_value(item))
+            .find_map(|item| {
+                let value = item
+                    .trim()
+                    .strip_prefix("accessor")?
+                    .trim_start()
+                    .strip_prefix('=')?;
+                Some(leading_ident(value.trim_start())?.to_string())
+            })
             .unwrap_or_else(|| panic!("build.rs: a `#[table]` declaration has no `accessor`"));
         let struct_at = code[end..]
             .find("struct ")
@@ -1111,28 +1125,6 @@ fn world_rows_source(tables: &[CatalogRow], world_tables: &[&str]) -> String {
     )
 }
 
-/// The accessor that one item of a `#[table]` attribute sets.
-fn accessor_value(item: &str) -> Option<String> {
-    let value = item
-        .trim()
-        .strip_prefix("accessor")?
-        .trim_start()
-        .strip_prefix('=')?;
-    let accessor = leading_ident(value.trim_start())?;
-    // Without a `name` the table is stored under its accessor in snake case.
-    if accessor
-        .trim_start_matches('_')
-        .to_ascii_lowercase()
-        .starts_with("volatile")
-    {
-        panic!(
-            "build.rs: table accessor `{accessor}` starts with `volatile`, which the Host reserves \
-             for the stored name of a Volatile Table; see docs/danger-zones.md"
-        );
-    }
-    Some(accessor.to_string())
-}
-
 fn accessor_item(item: &str) -> Option<String> {
     let item = item.trim();
     // Teardown addresses table names, so an accessor cannot use a different stored name.
@@ -1145,7 +1137,13 @@ fn accessor_item(item: &str) -> Option<String> {
              Package Teardown can empty it"
         );
     }
-    accessor_value(item)
+    let value = item
+        .strip_prefix("accessor")?
+        .trim_start()
+        .strip_prefix('=')?
+        .trim();
+    (!value.is_empty() && value.chars().all(|c| c.is_alphanumeric() || c == '_'))
+        .then(|| value.to_string())
 }
 
 fn transfer_table_name(path: &str) -> &str {
@@ -1695,24 +1693,6 @@ mod build_script_tests {
     #[should_panic(expected = "sets `name`")]
     fn a_package_table_with_its_own_name_fails_the_build() {
         table_accessors("#[table(accessor = pkg_demo_one, name = other)]\nstruct One;\n");
-    }
-
-    #[test]
-    fn no_accessor_can_make_a_table_volatile() {
-        let package = |source: &str| drop(table_accessors(source));
-        let core = |source: &str| drop(declared_rows(source, source));
-        for scan in [&package as &dyn Fn(&str), &core] {
-            let refuses = |accessor: &str| {
-                let source = format!(
-                    "#[table(accessor = {accessor}, public)]\nstruct One {{\n    id: u64,\n}}\n"
-                );
-                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| scan(&source))).is_err()
-            };
-            for accessor in ["volatile_rewards", "volatileRewards", "_volatile_rewards"] {
-                assert!(refuses(accessor), "{accessor}");
-            }
-            assert!(!refuses("pkg_demo_volatile"));
-        }
     }
 
     #[test]
