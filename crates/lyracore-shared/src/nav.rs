@@ -474,6 +474,37 @@ pub fn find_leg_in_range_ex(
     search_leg(fetch, from, to, stop_dist.max(0.0), max_expansions)
 }
 
+fn visible_waypoint(
+    cache: &mut Cache<impl FnMut(u16, u16) -> Option<NavCellData>>,
+    anchor: (f32, f32),
+    pts: &[(f32, f32)],
+    mut visible: usize,
+) -> usize {
+    let mut j = pts.len() - 1;
+    if line_walkable(cache, anchor, pts[j]) {
+        return j;
+    }
+    let mut stride = 1;
+    while visible + stride < j {
+        let probe = visible + stride;
+        if !line_walkable(cache, anchor, pts[probe]) {
+            j = probe;
+            break;
+        }
+        visible = probe;
+        stride *= 2;
+    }
+    while j - visible > 1 {
+        let probe = visible + (j - visible) / 2;
+        if line_walkable(cache, anchor, pts[probe]) {
+            visible = probe;
+        } else {
+            j = probe;
+        }
+    }
+    visible
+}
+
 fn search_leg(
     fetch: &mut impl FnMut(u16, u16) -> Option<NavCellData>,
     from: (f32, f32),
@@ -636,29 +667,7 @@ fn search_leg(
     let mut anchor = from;
     let mut i = 0;
     while i + 1 < pts.len() {
-        let mut j = pts.len() - 1;
-        if !line_walkable(&mut cache, anchor, pts[j]) {
-            let mut visible = i + 1;
-            let mut stride = 1;
-            while visible + stride < j {
-                let probe = visible + stride;
-                if !line_walkable(&mut cache, anchor, pts[probe]) {
-                    j = probe;
-                    break;
-                }
-                visible = probe;
-                stride *= 2;
-            }
-            while j - visible > 1 {
-                let probe = visible + (j - visible) / 2;
-                if line_walkable(&mut cache, anchor, pts[probe]) {
-                    visible = probe;
-                } else {
-                    j = probe;
-                }
-            }
-            j = visible;
-        }
+        let j = visible_waypoint(&mut cache, anchor, &pts, i + 1);
         path.push(pts[j]);
         anchor = pts[j];
         i = j;
