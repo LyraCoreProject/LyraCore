@@ -10,7 +10,12 @@ use lyracore_shared::spell::taxonomy::{
 
 pub const MAX_COMBO: u32 = 5;
 
-#[table(accessor = game_combo_point, public, index(accessor = by_owner, btree(columns = [owner_guid])))]
+#[table(
+    accessor = game_combo_point,
+    name = "volatile_game_combo_point",
+    public,
+    index(accessor = by_owner, btree(columns = [owner_guid])),
+)]
 pub struct ComboPoint {
     #[primary_key]
     #[auto_inc]

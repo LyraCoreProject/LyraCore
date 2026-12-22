@@ -5,7 +5,7 @@ use crate::{game_melee_attack, game_world_entity, MeleeAttack, WorldEntity};
 /// A Character's Swing Clock, or a creature's unfinished timer between attacks.
 /// Each hand holds the Realm Clock ms it last swung or restarted, 0 for never, and the interval it
 /// then began, 0 for the current one.
-#[table(accessor = game_swing_clock)]
+#[table(accessor = game_swing_clock, name = "volatile_game_swing_clock")]
 pub struct SwingClock {
     #[primary_key]
     pub character_guid: u64,

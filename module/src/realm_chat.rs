@@ -2,7 +2,7 @@ use spacetimedb::{reducer, table, ReducerContext, SpacetimeType, Table, Timestam
 
 use lyracore_shared::chat::{chat_kind, chat_tag, language, speakable_language, ChatRefusal};
 
-#[table(accessor = game_realm_chat_event)]
+#[table(accessor = game_realm_chat_event, name = "volatile_game_realm_chat_event")]
 pub struct RealmChatEvent {
     #[primary_key]
     #[auto_inc]

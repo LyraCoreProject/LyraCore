@@ -31,7 +31,11 @@ fn location([x, y, z, orientation]: [f32; 4]) -> SummonLocation {
     }
 }
 
-#[table(accessor = game_endurance_wave, scheduled(advance_endurance_wave))]
+#[table(
+    accessor = game_endurance_wave,
+    name = "volatile_game_endurance_wave",
+    scheduled(advance_endurance_wave),
+)]
 pub struct EnduranceWave {
     #[primary_key]
     #[auto_inc]

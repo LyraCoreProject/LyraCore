@@ -1,7 +1,7 @@
 import struct
 
 from headless import creates
-from package_groups import package_character, shards
+from package_groups import enter, package_character, shards
 from realm_guild import roster
 
 
@@ -74,8 +74,8 @@ def check(host):
     host.call('debug_package_guild_action', [beta, 'accept', 0], database=west)
     client.close()
     host.restart()
-    for world in worlds:
-        host.rows('SELECT guid FROM game_character', world)
+    enter(host, east, alpha)
+    enter(host, west, beta)
     members([leader, beta])
     invitation(west, beta, False)
     action(west, beta, 'invite', alpha)

@@ -106,7 +106,7 @@ pub enum JeeveeStep {
     Repeat(u8),
 }
 
-#[table(accessor = game_jeevee, scheduled(advance_jeevee))]
+#[table(accessor = game_jeevee, name = "volatile_game_jeevee", scheduled(advance_jeevee))]
 pub struct Jeevee {
     #[primary_key]
     #[auto_inc]

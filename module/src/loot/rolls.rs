@@ -24,7 +24,11 @@ pub struct CorpseLootEligible {
 }
 
 #[derive(Clone)]
-#[table(accessor = game_loot_roll, index(accessor = by_corpse, btree(columns = [corpse_guid])))]
+#[table(
+    accessor = game_loot_roll,
+    name = "volatile_game_loot_roll",
+    index(accessor = by_corpse, btree(columns = [corpse_guid])),
+)]
 pub struct LootRoll {
     #[primary_key]
     #[auto_inc]
@@ -43,7 +47,11 @@ pub struct LootRoll {
 }
 
 #[derive(Clone)]
-#[table(accessor = game_loot_roll_vote, index(accessor = by_roll, btree(columns = [roll_id])))]
+#[table(
+    accessor = game_loot_roll_vote,
+    name = "volatile_game_loot_roll_vote",
+    index(accessor = by_roll, btree(columns = [roll_id])),
+)]
 pub struct LootRollVote {
     #[primary_key]
     #[auto_inc]

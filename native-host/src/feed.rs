@@ -534,8 +534,10 @@ impl Feed {
         let mut permits = Vec::<(MotionPermit, bool)>::new();
         let mut row = |table: &str, bytes: &[u8], insert: bool| -> Result<()> {
             match table {
-                "game_native_motion_permit" => permits.push((bsatn::from_slice(bytes)?, insert)),
-                "game_native_cipher" => {
+                "volatile_game_native_motion_permit" => {
+                    permits.push((bsatn::from_slice(bytes)?, insert))
+                }
+                "volatile_game_native_cipher" => {
                     if insert {
                         let cipher: Cipher = bsatn::from_slice(bytes)?;
                         let delivery = deliveries.entry(cipher.connection_id).or_default();
@@ -543,7 +545,7 @@ impl Feed {
                         delivery.cipher = Some(cipher);
                     }
                 }
-                "game_native_packet" => {
+                "volatile_game_native_packet" => {
                     if insert {
                         packets.push(Arc::new(bsatn::from_slice(bytes)?));
                     }
@@ -858,7 +860,7 @@ mod tests {
                 query_sets: vec![v2::QuerySetUpdate {
                     query_set_id: v2::QuerySetId::new(1),
                     tables: vec![v2::TableUpdate {
-                        table_name: "game_native_packet".into(),
+                        table_name: "volatile_game_native_packet".into(),
                         rows: vec![v2::TableUpdateRows::EventTable(v2::EventTableRows {
                             events,
                         })]
@@ -931,7 +933,7 @@ mod tests {
             )
         };
         let update = v2::TableUpdate {
-            table_name: "game_native_motion_permit".into(),
+            table_name: "volatile_game_native_motion_permit".into(),
             rows: vec![v2::TableUpdateRows::PersistentTable(
                 v2::PersistentTableRows {
                     inserts: rows(insert),

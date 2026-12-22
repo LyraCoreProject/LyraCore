@@ -9,6 +9,7 @@ const SPAWN_EFFECT: u32 = 23235;
 
 #[table(
     accessor = game_pending_battle_standard,
+    name = "volatile_game_pending_battle_standard",
     index(accessor = by_instance, btree(columns = [instance_id]))
 )]
 pub struct PendingBattleStandard {

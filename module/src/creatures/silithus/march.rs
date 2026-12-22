@@ -26,7 +26,7 @@ const ROUTE: [[f32; 4]; 12] = [
     [-8079.99, 1523.19, 2.61, 3.15],
 ];
 
-#[table(accessor = game_saurfang_march)]
+#[table(accessor = game_saurfang_march, name = "volatile_game_saurfang_march")]
 #[derive(Default)]
 pub struct SaurfangMarch {
     #[primary_key]

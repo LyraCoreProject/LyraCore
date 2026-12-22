@@ -58,6 +58,7 @@ impl ClockworkAction {
 
 #[table(
     accessor = game_clockwork,
+    name = "volatile_game_clockwork",
     index(accessor = by_deadline, btree(columns = [deadline_ms]))
 )]
 pub struct Clockwork {

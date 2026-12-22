@@ -35,7 +35,11 @@ pub enum FelwoodStep {
     Leave,
 }
 
-#[table(accessor = game_felwood_escort, scheduled(advance_felwood_escort))]
+#[table(
+    accessor = game_felwood_escort,
+    name = "volatile_game_felwood_escort",
+    scheduled(advance_felwood_escort),
+)]
 pub struct FelwoodEscort {
     #[primary_key]
     #[auto_inc]

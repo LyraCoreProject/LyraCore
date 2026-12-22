@@ -31,7 +31,7 @@ fn roll_health(unit: &mut WorldEntity, roll: impl FnOnce(std::ops::RangeInclusiv
     }
 }
 
-#[table(accessor = game_corrupted_totem,
+#[table(accessor = game_corrupted_totem, name = "volatile_game_corrupted_totem",
     index(accessor = by_due, btree(columns = [due_ms])),
     index(accessor = by_instance, btree(columns = [instance_id])))]
 pub struct CorruptedTotem {
@@ -173,7 +173,11 @@ fn update_totems(ctx: &ReducerContext, scope: &TickScope, now: u64) {
     }
 }
 
-#[table(accessor = game_brood_afflictions, index(accessor = by_due, btree(columns = [due_ms])))]
+#[table(
+    accessor = game_brood_afflictions,
+    name = "volatile_game_brood_afflictions",
+    index(accessor = by_due, btree(columns = [due_ms])),
+)]
 pub struct BroodAfflictions {
     #[primary_key]
     pub creature_guid: u64,

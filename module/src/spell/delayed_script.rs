@@ -22,7 +22,11 @@ pub struct RewardCast {
     pub delay: u32,
 }
 
-#[table(accessor = game_delayed_spell_action, scheduled(run_spell_action))]
+#[table(
+    accessor = game_delayed_spell_action,
+    name = "volatile_game_delayed_spell_action",
+    scheduled(run_spell_action),
+)]
 pub struct DelayedSpellAction {
     #[primary_key]
     #[auto_inc]

@@ -18,7 +18,7 @@ use crate::{
 
 // MasterPlayer counts each mark-read request, even for an already read letter.
 // Listing the inbox refreshes the count from the saved flags.
-#[spacetimedb::table(accessor = game_native_mail_unread)]
+#[spacetimedb::table(accessor = game_native_mail_unread, name = "volatile_game_native_mail_unread")]
 pub struct NativeMailUnread {
     #[primary_key]
     pub connection_id: ConnectionId,

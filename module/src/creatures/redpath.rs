@@ -25,7 +25,11 @@ const LINES: [(u32, u32, u64); 4] = [
     (JOSEPH, 7403, 0),
 ];
 
-#[table(accessor = game_redpath_reunion, index(accessor = by_due, btree(columns = [due_ms])))]
+#[table(
+    accessor = game_redpath_reunion,
+    name = "volatile_game_redpath_reunion",
+    index(accessor = by_due, btree(columns = [due_ms])),
+)]
 pub struct RedpathReunion {
     #[primary_key]
     pub creature_guid: u64,

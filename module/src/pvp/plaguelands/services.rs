@@ -15,7 +15,7 @@ use crate::{
 };
 use spacetimedb::{table, ReducerContext, Table};
 
-#[table(accessor = game_plaguelands_service)]
+#[table(accessor = game_plaguelands_service, name = "volatile_game_plaguelands_service")]
 pub struct Service {
     #[primary_key]
     pub entry: u32,
@@ -26,7 +26,7 @@ pub struct Service {
     pub squad: Vec<u64>,
 }
 
-#[table(accessor = game_plaguelands_banner)]
+#[table(accessor = game_plaguelands_banner, name = "volatile_game_plaguelands_banner")]
 pub struct Banner {
     #[primary_key]
     pub guid: u64,

@@ -26,6 +26,7 @@ pub(crate) use lifecycle::{
 
 #[table(
     accessor = game_creature_spline,
+    name = "volatile_game_creature_spline",
     public,
     index(accessor = by_instance, btree(columns = [instance_id])),
     index(accessor = by_grid, btree(columns = [map_id, instance_id, grid_x, grid_y])),

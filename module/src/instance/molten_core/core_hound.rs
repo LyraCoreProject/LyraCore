@@ -10,7 +10,7 @@ pub(super) const ENTRY: u32 = 11671;
 const PACIFY: u32 = 19951;
 const DELAY_MS: u64 = 10_000;
 
-#[table(accessor = game_core_hound_revival,
+#[table(accessor = game_core_hound_revival, name = "volatile_game_core_hound_revival",
     index(accessor = by_due, btree(columns = [due_ms])))]
 pub struct CoreHoundRevival {
     #[primary_key]

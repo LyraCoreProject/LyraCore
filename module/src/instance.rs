@@ -324,7 +324,11 @@ pub struct InstanceReaperSchedule {
 pub(crate) const INSTANCE_REMOVAL_MICROS: i64 =
     lyracore_shared::instance::INSTANCE_REMOVAL_MS as i64 * 1_000;
 
-#[table(accessor = game_instance_removal, scheduled(expire_instance_removal))]
+#[table(
+    accessor = game_instance_removal,
+    name = "volatile_game_instance_removal",
+    scheduled(expire_instance_removal),
+)]
 pub struct InstanceRemoval {
     #[primary_key]
     #[auto_inc]

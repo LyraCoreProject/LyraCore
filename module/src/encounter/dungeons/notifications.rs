@@ -25,8 +25,12 @@ pub enum InstanceAction {
     Rookery(u8),
 }
 
-#[table(accessor = game_instance_action, scheduled(advance_instance_action),
-    index(accessor = by_instance, btree(columns = [instance_id])))]
+#[table(
+    accessor = game_instance_action,
+    name = "volatile_game_instance_action",
+    scheduled(advance_instance_action),
+    index(accessor = by_instance, btree(columns = [instance_id])),
+)]
 pub struct InstanceTimer {
     #[primary_key]
     #[auto_inc]
@@ -39,7 +43,7 @@ crate::outside_table_catalog!(game_instance_action);
 
 // MoveAbomnationMob removes the selected spawn even if already fighting.
 // The remaining pool survives new aggro notifications and evades.
-#[table(accessor = game_slaughter_abomination,
+#[table(accessor = game_slaughter_abomination, name = "volatile_game_slaughter_abomination",
     index(accessor = by_instance, btree(columns = [instance_id])))]
 pub struct SlaughterAbomination {
     #[primary_key]

@@ -6,7 +6,7 @@ use super::{creature_loot_rows, roll_loot_rows, LootConditions, LootDrop};
 use crate::WorldEntity;
 
 /// The body loot a creature whose template wields its loot rolled as it last took its equipment.
-#[table(accessor = game_creature_wielded_loot)]
+#[table(accessor = game_creature_wielded_loot, name = "volatile_game_creature_wielded_loot")]
 pub struct CreatureWieldedLoot {
     #[primary_key]
     pub creature_guid: u64,

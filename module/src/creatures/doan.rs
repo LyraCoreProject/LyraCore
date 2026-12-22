@@ -26,7 +26,11 @@ pub enum DoanBubble {
     Spent,
 }
 
-#[table(accessor = game_doan, index(accessor = by_instance, btree(columns = [instance_id])))]
+#[table(
+    accessor = game_doan,
+    name = "volatile_game_doan",
+    index(accessor = by_instance, btree(columns = [instance_id])),
+)]
 pub struct Doan {
     #[primary_key]
     pub creature_guid: u64,

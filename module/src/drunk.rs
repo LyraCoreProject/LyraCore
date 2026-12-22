@@ -11,7 +11,7 @@ const SOBERING_STEP: u32 = 256;
 const SOBERING_INTERVAL_MICROS: i64 = 10_000_000;
 const OFFLINE_SOBERING_MICROS: u64 = 15 * 60 * 1_000_000;
 
-#[table(accessor = game_drunk_sobering)]
+#[table(accessor = game_drunk_sobering, name = "volatile_game_drunk_sobering")]
 pub struct DrunkSobering {
     #[primary_key]
     pub character_guid: u64,

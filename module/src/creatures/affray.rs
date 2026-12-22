@@ -24,7 +24,7 @@ const POSITIONS: [(f32, f32, f32); 6] = [
     (-1677., -4334., 1.66),
 ];
 
-#[table(accessor = game_affray)]
+#[table(accessor = game_affray, name = "volatile_game_affray")]
 pub struct Affray {
     #[primary_key]
     pub creature_guid: u64,

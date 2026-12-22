@@ -39,8 +39,12 @@ pub struct PyramidWave {
     pub next_ms: u64,
 }
 
-#[table(accessor = game_zulfarrak_timer, scheduled(advance_zulfarrak),
-    index(accessor = by_instance, btree(columns = [instance])))]
+#[table(
+    accessor = game_zulfarrak_timer,
+    name = "volatile_game_zulfarrak_timer",
+    scheduled(advance_zulfarrak),
+    index(accessor = by_instance, btree(columns = [instance])),
+)]
 pub struct ZulFarrakTimer {
     #[primary_key]
     #[auto_inc]

@@ -111,7 +111,11 @@ pub struct HakkarStep {
     pub action: HakkarAction,
 }
 
-#[table(accessor = game_hakkar_ritual, scheduled(advance_hakkar))]
+#[table(
+    accessor = game_hakkar_ritual,
+    name = "volatile_game_hakkar_ritual",
+    scheduled(advance_hakkar),
+)]
 pub struct HakkarRitual {
     #[primary_key]
     #[auto_inc]

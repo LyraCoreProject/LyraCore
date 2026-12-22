@@ -50,6 +50,7 @@ pub enum WindsorPhase {
 
 #[table(
     accessor = game_windsor,
+    name = "volatile_game_windsor",
     index(accessor = by_due, btree(columns = [wake])),
     index(accessor = by_marshal, btree(columns = [marshal]))
 )]

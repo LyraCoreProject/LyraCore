@@ -132,7 +132,11 @@ fn cast(ctx: &ReducerContext, unit: &crate::WorldEntity, spell: u32) {
     }
 }
 
-#[table(accessor = game_lunar_fortune, scheduled(grant_lunar_fortune))]
+#[table(
+    accessor = game_lunar_fortune,
+    name = "volatile_game_lunar_fortune",
+    scheduled(grant_lunar_fortune),
+)]
 pub struct LunarFortune {
     #[primary_key]
     #[auto_inc]
@@ -173,7 +177,7 @@ const HOME: (f32, f32, f32) = (7542.5, -2870.67, 459.498);
 
 // boss_omen.cpp shares one counter across launchers. Launches during the
 // cooldown count, even while the previous corpse still holds the event open.
-#[table(accessor = game_omen)]
+#[table(accessor = game_omen, name = "volatile_game_omen")]
 #[derive(Default)]
 pub struct Omen {
     #[primary_key]
@@ -278,7 +282,11 @@ fn launch(ctx: &ReducerContext, firework: &crate::WorldEntity) {
     }
 }
 
-#[table(accessor = game_omen_entrance, scheduled(omen_entrance))]
+#[table(
+    accessor = game_omen_entrance,
+    name = "volatile_game_omen_entrance",
+    scheduled(omen_entrance),
+)]
 pub struct OmenEntrance {
     #[primary_key]
     #[auto_inc]

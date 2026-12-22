@@ -9,7 +9,7 @@ pub const KIND_FATIGUE_STOP: u8 = 5;
 pub const KIND_EXHAUSTION_DAMAGE: u8 = 6;
 pub const KIND_BREATH_RECOVER: u8 = 7;
 
-#[table(accessor = game_breath_relay_event, public)]
+#[table(accessor = game_breath_relay_event, name = "volatile_game_breath_relay_event", public)]
 pub struct BreathRelayEvent {
     #[primary_key]
     #[auto_inc]

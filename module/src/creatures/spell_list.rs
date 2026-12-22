@@ -8,7 +8,10 @@ use crate::{
 };
 
 /// A script can choose a list even before combat. Combat stop drops the choice and timers.
-#[table(accessor = game_creature_spell_list_state)]
+#[table(
+    accessor = game_creature_spell_list_state,
+    name = "volatile_game_creature_spell_list_state",
+)]
 pub struct CreatureSpellListState {
     #[primary_key]
     pub creature_guid: u64,
@@ -33,7 +36,11 @@ crate::outside_table_catalog!(game_creature_spell_list_state);
 
 // A 1200 ms AI interval does not divide evenly into movement ticks. Only
 // engaged catalogue casters need a wake between ticks.
-#[table(accessor = game_creature_spell_list_wake, scheduled(wake_creature_spell_list))]
+#[table(
+    accessor = game_creature_spell_list_wake,
+    name = "volatile_game_creature_spell_list_wake",
+    scheduled(wake_creature_spell_list),
+)]
 pub struct CreatureSpellListWake {
     #[primary_key]
     #[auto_inc]

@@ -518,7 +518,7 @@ pub(super) fn advance(ctx: &ReducerContext) -> usize {
 
 // Keep only players near a ready trap on the fast clock. The normal
 // environment pass still covers stationary players and expired cooldowns.
-#[table(accessor = game_trap_approach)]
+#[table(accessor = game_trap_approach, name = "volatile_game_trap_approach")]
 pub struct TrapApproach {
     #[primary_key]
     pub guid: u64,

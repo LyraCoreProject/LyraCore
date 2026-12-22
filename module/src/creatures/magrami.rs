@@ -30,7 +30,11 @@ pub struct SpectreReplacement {
     pub due: u64,
 }
 
-#[table(accessor = game_ghost_magnet, index(accessor = by_due, btree(columns = [due])))]
+#[table(
+    accessor = game_ghost_magnet,
+    name = "volatile_game_ghost_magnet",
+    index(accessor = by_due, btree(columns = [due])),
+)]
 pub struct GhostMagnet {
     #[primary_key]
     pub guid: u64,

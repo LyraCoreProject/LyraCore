@@ -1582,7 +1582,12 @@ pub(crate) enum SpellCastEventKind {
     PercentPeriodicLog = 9,
 }
 
-#[table(accessor = game_spell_cast_event_live, public, event)]
+#[table(
+    accessor = game_spell_cast_event_live,
+    name = "volatile_game_spell_cast_event_live",
+    public,
+    event,
+)]
 pub struct SpellCastEvent {
     #[primary_key]
     #[auto_inc]
@@ -1824,6 +1829,7 @@ impl SpellCastEvent {
 
 #[table(
     accessor = game_global_cooldown,
+    name = "volatile_game_global_cooldown",
     public,
     index(accessor = by_caster_category, btree(columns = [caster_guid, category]))
 )]
@@ -1916,7 +1922,12 @@ crate::character_owned!(transfer, fn sweep_transfer_game_spell_cd(ctx, character
     remint = id,
 });
 
-#[table(accessor = game_school_lockout, public, index(accessor = by_caster, btree(columns = [caster_guid])))]
+#[table(
+    accessor = game_school_lockout,
+    name = "volatile_game_school_lockout",
+    public,
+    index(accessor = by_caster, btree(columns = [caster_guid])),
+)]
 pub struct SchoolLockout {
     #[primary_key]
     #[auto_inc]
@@ -1944,7 +1955,11 @@ pub struct AuraSchedule {
 }
 
 // docs/schema.md#ground-areas gives the rule; `spell/ground_area.rs` holds the pass.
-#[table(accessor = game_ground_area, index(accessor = by_caster, btree(columns = [caster_guid])))]
+#[table(
+    accessor = game_ground_area,
+    name = "volatile_game_ground_area",
+    index(accessor = by_caster, btree(columns = [caster_guid])),
+)]
 #[derive(Clone)]
 pub struct GroundArea {
     #[primary_key]
@@ -1974,8 +1989,11 @@ pub struct GroundArea {
 }
 
 // Client build 5875 draws the ground effect from a DynamicObject CREATE.
-#[table(accessor = game_dynamic_object, public,
-    index(accessor = by_cell, btree(columns = [map_id, instance_id, cell]))
+#[table(
+    accessor = game_dynamic_object,
+    name = "volatile_game_dynamic_object",
+    public,
+    index(accessor = by_cell, btree(columns = [map_id, instance_id, cell])),
 )]
 pub struct DynamicObject {
     #[primary_key]
@@ -2033,6 +2051,7 @@ pub struct GroundAreaSchedule {
 
 #[table(
     accessor = game_pending_cast,
+    name = "volatile_game_pending_cast",
     scheduled(fire_pending_cast),
     index(accessor = by_caster, btree(columns = [caster_guid])),
     index(accessor = by_target, btree(columns = [target_guid]))
@@ -2145,6 +2164,7 @@ pub struct ImpactThreatTarget {
 
 #[table(
     accessor = game_pending_spell_impact,
+    name = "volatile_game_pending_spell_impact",
     scheduled(fire_spell_impact),
     index(accessor = by_caster, btree(columns = [caster_guid]))
 )]
@@ -2219,7 +2239,12 @@ pub struct PendingSpellImpact {
     pub threat_targets: Option<Vec<ImpactThreatTarget>>,
 }
 
-#[table(accessor = game_spell_impact_event_live, public, event)]
+#[table(
+    accessor = game_spell_impact_event_live,
+    name = "volatile_game_spell_impact_event_live",
+    public,
+    event,
+)]
 pub struct SpellImpactEvent {
     #[primary_key]
     #[auto_inc]
@@ -2255,7 +2280,7 @@ pub struct ResurrectionSite {
     pub orientation: f32,
 }
 
-#[table(accessor = game_resurrect_request, public)]
+#[table(accessor = game_resurrect_request, name = "volatile_game_resurrect_request", public)]
 pub struct ResurrectRequest {
     #[primary_key]
     pub target_guid: u64,

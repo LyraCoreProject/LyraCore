@@ -6,7 +6,7 @@ use lyracore_shared::packing::power_type::ENERGY;
 
 const CLOCK_ID: u8 = 0;
 
-#[table(accessor = game_energy_clock)]
+#[table(accessor = game_energy_clock, name = "volatile_game_energy_clock")]
 pub struct EnergyClock {
     #[primary_key]
     pub id: u8,

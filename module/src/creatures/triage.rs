@@ -59,7 +59,11 @@ fn ward(doctor: &WorldEntity) -> Option<&'static Ward> {
     }
 }
 
-#[table(accessor = game_triage, index(accessor = by_last_tick, btree(columns = [last_ms])))]
+#[table(
+    accessor = game_triage,
+    name = "volatile_game_triage",
+    index(accessor = by_last_tick, btree(columns = [last_ms])),
+)]
 pub struct Triage {
     #[primary_key]
     pub creature_guid: u64,

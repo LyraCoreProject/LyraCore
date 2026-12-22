@@ -8,7 +8,11 @@ use super::{
 
 const OFFICER_RANK: u32 = 1;
 
-#[table(accessor = game_guild_invite, index(accessor = by_guild, btree(columns = [guild_id])))]
+#[table(
+    accessor = game_guild_invite,
+    name = "volatile_game_guild_invite",
+    index(accessor = by_guild, btree(columns = [guild_id])),
+)]
 pub struct GuildInvite {
     #[primary_key]
     pub target_guid: u64,

@@ -11,7 +11,7 @@ pub const CHAT_EMOTE: u8 = lyracore_shared::chat::broadcast_chat::EMOTE;
 
 pub(crate) const MAX_CHAT_LEN: usize = 255;
 
-#[table(accessor = game_chat_event_live, public, event)]
+#[table(accessor = game_chat_event_live, name = "volatile_game_chat_event_live", public, event)]
 pub struct ChatEvent {
     #[primary_key]
     #[auto_inc]
@@ -236,7 +236,7 @@ fn write_chat_event(
     Ok(())
 }
 
-#[table(accessor = game_emote_event_live, public, event)]
+#[table(accessor = game_emote_event_live, name = "volatile_game_emote_event_live", public, event)]
 pub struct EmoteEvent {
     #[primary_key]
     #[auto_inc]
@@ -318,7 +318,12 @@ pub(crate) fn emit_emote(
     Ok(())
 }
 
-#[table(accessor = game_system_message_event, public, index(accessor = by_recipient, btree(columns = [recipient_guid])))]
+#[table(
+    accessor = game_system_message_event,
+    name = "volatile_game_system_message_event",
+    public,
+    index(accessor = by_recipient, btree(columns = [recipient_guid])),
+)]
 pub struct SystemMessageEvent {
     #[primary_key]
     #[auto_inc]

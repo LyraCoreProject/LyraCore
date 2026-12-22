@@ -62,7 +62,11 @@ fn only_a_player_drawing_water_draws_three_toxicologists() {
 
 const APPLY_SALVE: u32 = 19512;
 
-#[table(accessor = game_salve_cure, index(accessor = by_due, btree(columns = [due_ms])))]
+#[table(
+    accessor = game_salve_cure,
+    name = "volatile_game_salve_cure",
+    index(accessor = by_due, btree(columns = [due_ms])),
+)]
 pub struct SalveCure {
     #[primary_key]
     pub creature_guid: u64,
@@ -288,7 +292,11 @@ fn alzzin_leash_measures_three_dimensions_from_the_channel_point() {
 }
 
 // instance_dire_maul.cpp: Alzzin wanders normally between visits to the channel point.
-#[table(accessor = game_alzzin_patrol, index(accessor = by_due, btree(columns = [due_ms])))]
+#[table(
+    accessor = game_alzzin_patrol,
+    name = "volatile_game_alzzin_patrol",
+    index(accessor = by_due, btree(columns = [due_ms])),
+)]
 pub struct AlzzinPatrol {
     #[primary_key]
     pub creature_guid: u64,

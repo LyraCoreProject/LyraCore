@@ -11,7 +11,11 @@ const ADRENALINE: u32 = 23620;
 const CASTER_MS: u64 = 15000;
 const TANK_MS: u64 = 45000;
 
-#[table(accessor = game_vaelastrasz, index(accessor = by_due, btree(columns = [due_ms])))]
+#[table(
+    accessor = game_vaelastrasz,
+    name = "volatile_game_vaelastrasz",
+    index(accessor = by_due, btree(columns = [due_ms])),
+)]
 pub struct Vaelastrasz {
     #[primary_key]
     pub creature_guid: u64,

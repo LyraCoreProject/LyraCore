@@ -82,7 +82,7 @@ pub(crate) fn idle_on_evade(ctx: &ReducerContext, guid: u64) -> bool {
     true
 }
 
-#[table(accessor = game_romankhan_hits)]
+#[table(accessor = game_romankhan_hits, name = "volatile_game_romankhan_hits")]
 pub struct RomankhanHits {
     #[primary_key]
     pub guid: u64,
@@ -189,7 +189,7 @@ pub(super) fn reset(ctx: &ReducerContext, unit: &WorldEntity) {
     }
 }
 
-#[table(accessor = game_silithus_scene)]
+#[table(accessor = game_silithus_scene, name = "volatile_game_silithus_scene")]
 #[derive(Default)]
 pub struct SilithusScene {
     #[primary_key]

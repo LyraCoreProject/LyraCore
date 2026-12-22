@@ -25,7 +25,7 @@ pub enum SapphironPhase {
     Landing,
 }
 
-#[table(accessor = game_sapphiron, scheduled(advance_sapphiron))]
+#[table(accessor = game_sapphiron, name = "volatile_game_sapphiron", scheduled(advance_sapphiron))]
 pub struct Sapphiron {
     #[primary_key]
     #[auto_inc]
@@ -47,8 +47,12 @@ pub struct Sapphiron {
 }
 crate::outside_table_catalog!(game_sapphiron);
 
-#[table(accessor = game_sapphiron_blizzard, scheduled(advance_sapphiron_blizzard),
-    index(accessor = by_instance, btree(columns = [instance])))]
+#[table(
+    accessor = game_sapphiron_blizzard,
+    name = "volatile_game_sapphiron_blizzard",
+    scheduled(advance_sapphiron_blizzard),
+    index(accessor = by_instance, btree(columns = [instance])),
+)]
 pub struct SapphironBlizzard {
     #[primary_key]
     #[auto_inc]

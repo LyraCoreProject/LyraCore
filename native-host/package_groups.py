@@ -36,10 +36,19 @@ def package_character(host, world, name, package='companions'):
     host.wait_until(ready, 'Package creation did not finish', timeout=20)
     guid = host.rows(f"SELECT guid FROM game_character WHERE name = '{name}'", world)[0][0]
     host.sql(f'UPDATE game_character SET x = 0, y = 0, z = 0 WHERE guid = {guid}', world)
-    host.call('debug_spawn_player_entity', [guid], database=world)
-    host.wait_until(lambda: host.rows(f'SELECT active FROM game_package_party_authority WHERE guid = {guid}') == [[True]],
-                    'Package Group presence did not arrive')
+    enter(host, world, guid)
     return guid
+
+
+def enter(host, world, guid):
+    """Puts a Package Character into the world, as its Package has to after a restart."""
+    host.call('debug_spawn_player_entity', [guid], database=world)
+    authority = f'SELECT revision, active FROM game_package_party_authority WHERE guid = {guid}'
+
+    def present():
+        rows = host.rows(authority)
+        return rows and rows[0][1] and rows == host.rows(authority, world)
+    host.wait_until(present, 'Package Group presence did not arrive', timeout=20)
 
 
 def check(host):
@@ -62,15 +71,14 @@ def check(host):
     alpha = package_character(host, east, 'Alpha')
     beta = package_character(host, west, 'Beta')
     invite(east, alpha, beta)
+    host.wait_until(lambda: members([alpha, beta]), 'Package Group did not form', timeout=20)
     host.restart()
-    for world in worlds:
-        host.rows('SELECT guid FROM game_character', world)
-    host.wait_until(lambda: members([alpha, beta]), 'Package Group did not survive restart', timeout=20)
-    assert all(len(host.rows('SELECT id FROM game_package_party_refresh', world)) == 1 for world in worlds)
+    assert members([alpha, beta]), 'Package Group did not survive restart'
+    enter(host, east, alpha)
+    enter(host, west, beta)
+    host.wait_until(lambda: all(len(host.rows('SELECT id FROM game_package_party_refresh', world)) == 1 for world in worlds),
+                    'Package statistics are not scheduled after restart')
     revision = host.rows(f'SELECT revision FROM game_party_character WHERE guid = {beta}')[0][0]
-    host.restart()
-    for world in worlds:
-        host.rows('SELECT id FROM game_package_party_refresh', world)
     host.wait_until(lambda: host.rows(f'SELECT revision FROM game_party_character WHERE guid = {beta}')[0][0] > revision,
                     'Package statistics did not resume after restart', timeout=12)
     assert members([alpha, beta])

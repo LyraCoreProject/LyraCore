@@ -51,7 +51,11 @@ pub struct HunterTrap {
     pub caster_level: u32,
 }
 
-#[table(accessor = game_hunter_trap_schedule, scheduled(spring_hunter_traps))]
+#[table(
+    accessor = game_hunter_trap_schedule,
+    name = "volatile_game_hunter_trap_schedule",
+    scheduled(spring_hunter_traps),
+)]
 pub struct HunterTrapSchedule {
     #[primary_key]
     #[auto_inc]

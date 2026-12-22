@@ -12,8 +12,12 @@ const CRYSTAL: u32 = 10415;
 const ACOLYTE: u32 = 10399;
 const QUEST: u32 = 5282;
 
-#[table(accessor = game_stratholme_resident, scheduled(advance_stratholme_resident),
-    index(accessor = by_instance, btree(columns = [instance_id])))]
+#[table(
+    accessor = game_stratholme_resident,
+    name = "volatile_game_stratholme_resident",
+    scheduled(advance_stratholme_resident),
+    index(accessor = by_instance, btree(columns = [instance_id])),
+)]
 pub struct StratholmeResident {
     #[primary_key]
     #[auto_inc]
@@ -29,7 +33,7 @@ pub struct StratholmeResident {
 crate::outside_table_catalog!(game_stratholme_resident);
 
 // hasEvadedOnce belongs to the AI lifetime and survives Reset on evade.
-#[table(accessor = game_stratholme_dancer,
+#[table(accessor = game_stratholme_dancer, name = "volatile_game_stratholme_dancer",
     index(accessor = by_instance, btree(columns = [instance_id])))]
 pub struct StratholmeDancer {
     #[primary_key]

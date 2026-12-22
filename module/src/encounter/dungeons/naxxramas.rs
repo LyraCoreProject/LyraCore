@@ -200,7 +200,11 @@ fn erupt(ctx: &ReducerContext, boss: &WorldEntity, safe: usize, dance: bool) -> 
     true
 }
 
-#[table(accessor = game_heigan_timer, scheduled(advance_heigan))]
+#[table(
+    accessor = game_heigan_timer,
+    name = "volatile_game_heigan_timer",
+    scheduled(advance_heigan),
+)]
 pub struct HeiganTimer {
     #[primary_key]
     #[auto_inc]

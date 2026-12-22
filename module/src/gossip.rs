@@ -67,6 +67,7 @@ pub struct GossipMenuProfileOption {
 
 #[table(
     accessor = game_creature_gossip_menu_override,
+    name = "volatile_game_creature_gossip_menu_override",
     public,
     index(accessor = by_instance, btree(columns = [instance_id]))
 )]

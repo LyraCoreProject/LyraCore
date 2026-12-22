@@ -740,7 +740,7 @@ pub(crate) fn restore_home_and_battleground(
 
 /// A refused login is still loading. The destination must finish fresh-login
 /// bookkeeping even though the client arrives with MSG_MOVE_WORLDPORT_ACK.
-#[table(accessor = game_character_login_redirect)]
+#[table(accessor = game_character_login_redirect, name = "volatile_game_character_login_redirect")]
 pub struct LoginRedirect {
     #[primary_key]
     pub character_guid: u64,
@@ -1469,6 +1469,7 @@ pub(crate) fn depart_at_restart(ctx: &ReducerContext) {
             crate::battleground::queue::session_ended(ctx, guid);
         }
         remove_loading_character(ctx, guid, CharacterDeparture::Restart);
+        crate::native::realm_party::package::presence(ctx, guid);
         if !crate::ghost::save_deferred_graveyard(ctx, guid) {
             save_dungeon_exit(ctx, guid);
         }

@@ -321,7 +321,7 @@ pub struct AuctionRetry {
 
 /// The list request a World Session has in flight; vmangos answers one at a time per session
 /// (`ReceivedAHListRequest`).
-#[table(accessor = game_auction_browse)]
+#[table(accessor = game_auction_browse, name = "volatile_game_auction_browse")]
 pub struct AuctionBrowse {
     #[primary_key]
     pub connection: u128,

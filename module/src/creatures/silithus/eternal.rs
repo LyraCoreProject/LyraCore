@@ -37,7 +37,7 @@ fn summon(
 
 // The temporary corpse is removed immediately. Keep the scene lock on
 // the Tear so the next group still observes SCENE_BLOCK_TIME after a death.
-#[table(accessor = game_crystalline_tear_lock)]
+#[table(accessor = game_crystalline_tear_lock, name = "volatile_game_crystalline_tear_lock")]
 pub struct CrystallineTearLock {
     #[primary_key]
     pub tear: u64,

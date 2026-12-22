@@ -24,6 +24,7 @@ const KEEP_HALF_SPAN: i32 = BOX_HALF_SPAN + 1;
 
 #[table(
     accessor = game_aoi_grant,
+    name = "volatile_game_aoi_grant",
     index(accessor = by_viewer, btree(columns = [viewer_guid, layer, entity_guid])),
     index(accessor = by_subject, btree(columns = [layer, entity_guid]))
 )]
@@ -43,7 +44,7 @@ pub struct AoiGrant {
 
 /// Sparse diagnostic state, one warning per subject until it leaves the world.
 /// Never use this as a visibility decision: the next viewer may succeed.
-#[table(accessor = game_aoi_create_failure)]
+#[table(accessor = game_aoi_create_failure, name = "volatile_game_aoi_create_failure")]
 pub struct AoiCreateFailure {
     #[primary_key]
     pub guid: u64,
@@ -66,6 +67,7 @@ pub(crate) fn discard_unsent(ctx: &ReducerContext, grant: &AoiGrant) -> bool {
 #[derive(Clone, PartialEq, Eq)]
 #[table(
     accessor = game_aoi_viewer,
+    name = "volatile_game_aoi_viewer",
     index(accessor = by_focus, btree(columns = [focus])),
     index(accessor = by_ghost, btree(columns = [map_id, instance_id, is_ghost])),
     index(accessor = by_cell, btree(columns = [map_id, instance_id, cell]))

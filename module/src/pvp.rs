@@ -20,7 +20,11 @@ const AREA_TEAM_HORDE: u32 = 4;
 // Player::UpdatePvPContested counts only time outside PvP combat.
 const CONTESTED_MS: u64 = 30_000;
 
-#[table(accessor = game_contested_pvp_timer, scheduled(expire_contested_pvp))]
+#[table(
+    accessor = game_contested_pvp_timer,
+    name = "volatile_game_contested_pvp_timer",
+    scheduled(expire_contested_pvp),
+)]
 pub struct ContestedPvpTimer {
     #[primary_key]
     #[auto_inc]
@@ -175,7 +179,11 @@ pub fn expire_contested_pvp(ctx: &ReducerContext, timer: ContestedPvpTimer) {
 }
 
 /// The countdown that drops a Character's PvP Flag; [`expire_pvp_flag`] re-arms a held one.
-#[table(accessor = game_pvp_flag_timer, scheduled(expire_pvp_flag))]
+#[table(
+    accessor = game_pvp_flag_timer,
+    name = "volatile_game_pvp_flag_timer",
+    scheduled(expire_pvp_flag),
+)]
 pub struct PvpFlagTimer {
     #[primary_key]
     #[auto_inc]
@@ -193,7 +201,7 @@ pub struct PvpFlagTimer {
 }
 
 /// The countdown time left while a far teleport or a Transfer keeps the Character out of the world.
-#[table(accessor = game_pvp_countdown_pause)]
+#[table(accessor = game_pvp_countdown_pause, name = "volatile_game_pvp_countdown_pause")]
 pub struct PvpCountdownPause {
     #[primary_key]
     pub character_guid: u64,

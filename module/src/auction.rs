@@ -164,6 +164,7 @@ pub struct AuctionExpiry {
 
 #[table(
     accessor = game_auction_notice,
+    name = "volatile_game_auction_notice",
     index(accessor = by_recipient, btree(columns = [recipient_guid]))
 )]
 pub struct AuctionNotice {

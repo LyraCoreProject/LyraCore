@@ -20,7 +20,11 @@ const COUNTDOWN_SECS: u64 = 20;
 const STAND: u8 = 0;
 const SIT: u8 = 1;
 
-#[table(accessor = game_native_logout, scheduled(complete_native_logout))]
+#[table(
+    accessor = game_native_logout,
+    name = "volatile_game_native_logout",
+    scheduled(complete_native_logout),
+)]
 pub struct NativeLogout {
     #[primary_key]
     #[auto_inc]
@@ -116,7 +120,11 @@ pub(super) fn request(
 }
 
 /// A lost socket releases its World Session immediately. Only the body stays for two minutes.
-#[table(accessor = game_disconnected_character, scheduled(expire_disconnected_character))]
+#[table(
+    accessor = game_disconnected_character,
+    name = "volatile_game_disconnected_character",
+    scheduled(expire_disconnected_character),
+)]
 pub struct DisconnectedCharacter {
     #[primary_key]
     #[auto_inc]

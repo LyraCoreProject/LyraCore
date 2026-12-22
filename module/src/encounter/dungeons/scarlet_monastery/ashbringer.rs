@@ -92,8 +92,12 @@ impl AshbringerAction {
     }
 }
 
-#[table(accessor = game_ashbringer_timer, scheduled(advance_ashbringer),
-    index(accessor = by_instance, btree(columns = [instance])))]
+#[table(
+    accessor = game_ashbringer_timer,
+    name = "volatile_game_ashbringer_timer",
+    scheduled(advance_ashbringer),
+    index(accessor = by_instance, btree(columns = [instance])),
+)]
 pub struct AshbringerTimer {
     #[primary_key]
     #[auto_inc]

@@ -30,7 +30,7 @@ const SEQUENCE: &[(i64, Action)] = &[
     (5000, Action::Open),
 ];
 
-#[table(accessor = game_malfurion, scheduled(advance_malfurion))]
+#[table(accessor = game_malfurion, name = "volatile_game_malfurion", scheduled(advance_malfurion))]
 pub struct Malfurion {
     #[primary_key]
     #[auto_inc]

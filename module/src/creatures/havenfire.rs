@@ -110,7 +110,7 @@ pub struct HavenfireActor {
     pub guid: u64,
     pub due_ms: u64,
 }
-#[table(accessor = game_havenfire)]
+#[table(accessor = game_havenfire, name = "volatile_game_havenfire")]
 pub struct Havenfire {
     #[primary_key]
     pub creature_guid: u64,

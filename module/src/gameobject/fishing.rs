@@ -7,7 +7,7 @@ use lyracore_shared::spatial::{covering_cell_box, grid_cell_id};
 const BOBBER: u32 = 35591;
 const SECOND: u64 = 1_000_000;
 
-#[table(accessor = game_fishing_channel)]
+#[table(accessor = game_fishing_channel, name = "volatile_game_fishing_channel")]
 pub struct FishingChannel {
     #[primary_key]
     pub owner_guid: u64,

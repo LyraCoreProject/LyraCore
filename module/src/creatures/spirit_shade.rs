@@ -18,7 +18,11 @@ pub(super) const ENTRY: u32 = 15261;
 const LETHON: u32 = 14888;
 const DARK_OFFERING: u32 = 24804;
 
-#[table(accessor = game_spirit_shade, index(accessor = by_reveal, btree(columns = [reveal_at])))]
+#[table(
+    accessor = game_spirit_shade,
+    name = "volatile_game_spirit_shade",
+    index(accessor = by_reveal, btree(columns = [reveal_at])),
+)]
 pub struct SpiritShade {
     #[primary_key]
     pub creature_guid: u64,

@@ -30,7 +30,11 @@ const MALGEN: u32 = 16052;
 const GNASHJAW: u32 = 16095;
 const HIDDEN: u32 = SPAWNING | PACIFIED | IMMUNE_TO_NPC;
 
-#[table(accessor = game_regional_ai, index(accessor = by_instance, btree(columns = [instance_id])))]
+#[table(
+    accessor = game_regional_ai,
+    name = "volatile_game_regional_ai",
+    index(accessor = by_instance, btree(columns = [instance_id])),
+)]
 pub struct RegionalAi {
     #[primary_key]
     pub creature_guid: u64,

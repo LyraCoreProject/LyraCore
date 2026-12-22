@@ -13,7 +13,7 @@ use crate::{
 };
 
 /// The delays damage has made to a caster's channel, as vmangos `Spell::m_delayAtDamageCount`.
-#[table(accessor = game_channel_delay)]
+#[table(accessor = game_channel_delay, name = "volatile_game_channel_delay")]
 pub struct ChannelDelay {
     #[primary_key]
     pub caster_guid: u64,
@@ -25,7 +25,7 @@ pub struct ChannelDelay {
 
 /// Only the current channel needs its origin after the cast has resolved. The same
 /// spell can be cast directly or triggered (e.g. a ritual owner and a helper).
-#[table(accessor = game_triggered_channel)]
+#[table(accessor = game_triggered_channel, name = "volatile_game_triggered_channel")]
 pub struct TriggeredChannel {
     #[primary_key]
     caster_guid: u64,
@@ -35,7 +35,7 @@ pub struct TriggeredChannel {
 /// The impacts still due from a caster's last non-triggered travelling spell. vmangos keeps that
 /// spell in `CURRENT_GENERIC_SPELL` as `SPELL_STATE_DELAYED` until another generic cast takes the
 /// slot, so only `InterruptNonMeleeSpells(withDelayed = true)` can still cancel it.
-#[table(accessor = game_generic_launch)]
+#[table(accessor = game_generic_launch, name = "volatile_game_generic_launch")]
 pub struct GenericLaunch {
     #[primary_key]
     caster_guid: u64,

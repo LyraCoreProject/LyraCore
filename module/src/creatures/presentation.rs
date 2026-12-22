@@ -345,7 +345,7 @@ pub enum NpcFlagsProjection {
     QuestGiver,
 }
 
-#[table(accessor = game_creature_presentation)]
+#[table(accessor = game_creature_presentation, name = "volatile_game_creature_presentation")]
 pub struct CreaturePresentation {
     #[primary_key]
     pub creature_guid: u64,
@@ -398,7 +398,10 @@ impl CreaturePresentation {
     }
 }
 
-#[table(accessor = game_creature_relay_temporary_faction)]
+#[table(
+    accessor = game_creature_relay_temporary_faction,
+    name = "volatile_game_creature_relay_temporary_faction",
+)]
 pub struct CreatureRelayTemporaryFaction {
     #[primary_key]
     pub creature_guid: u64,

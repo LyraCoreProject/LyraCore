@@ -13,7 +13,11 @@ const WARRIOR: u32 = 16156;
 const STEED: u32 = 16067;
 const RANGE: f32 = 100.0;
 
-#[table(accessor = game_dark_touched, index(accessor = by_instance, btree(columns = [instance_id])))]
+#[table(
+    accessor = game_dark_touched,
+    name = "volatile_game_dark_touched",
+    index(accessor = by_instance, btree(columns = [instance_id])),
+)]
 pub struct DarkTouched {
     #[primary_key]
     pub creature_guid: u64,

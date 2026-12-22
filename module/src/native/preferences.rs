@@ -11,7 +11,7 @@ use super::Rollback;
 use crate::account_data::AccountDataSection;
 
 /// The client can finish writing preferences after its Character has left the world.
-#[table(accessor = game_native_recent_logout)]
+#[table(accessor = game_native_recent_logout, name = "volatile_game_native_recent_logout")]
 pub struct RecentLogout {
     #[primary_key]
     pub connection_id: ConnectionId,

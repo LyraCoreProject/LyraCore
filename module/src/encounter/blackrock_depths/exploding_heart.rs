@@ -6,7 +6,7 @@ const TECHNIQUE: u32 = 27673;
 const EXPLOSION: u32 = 27676;
 
 // Stacking updates the same Aura, so only insertion records the original position.
-#[table(accessor = game_exploding_heart_origin)]
+#[table(accessor = game_exploding_heart_origin, name = "volatile_game_exploding_heart_origin")]
 pub struct ExplodingHeartOrigin {
     #[primary_key]
     pub aura_id: u64,

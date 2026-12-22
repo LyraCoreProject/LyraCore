@@ -23,7 +23,7 @@ use crate::remote_bindings::peer as remote;
 use crate::transfer::{self, game_transfer_in, game_transfer_out, CtxShard};
 use crate::{game_account, game_character, game_session};
 
-#[table(accessor = game_native_transfer_pending)]
+#[table(accessor = game_native_transfer_pending, name = "volatile_game_native_transfer_pending")]
 pub struct NativeTransferPending {
     #[primary_key]
     pub connection_id: ConnectionId,

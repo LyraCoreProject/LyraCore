@@ -129,6 +129,7 @@ pub struct ScaledStats {
 #[derive(Clone, PartialEq)]
 #[table(
     accessor = game_world_entity,
+    name = "volatile_game_world_entity",
     public,
     index(accessor = by_cell, btree(columns = [map_id, instance_id, cell])),
     index(accessor = by_entry, btree(columns = [entry])),
@@ -582,7 +583,7 @@ impl WorldEntity {
     }
 }
 
-#[table(accessor = game_movement_violation)]
+#[table(accessor = game_movement_violation, name = "volatile_game_movement_violation")]
 pub struct MovementViolation {
     #[primary_key]
     #[auto_inc]
@@ -596,7 +597,7 @@ pub struct MovementViolation {
     pub created_at: spacetimedb::Timestamp,
 }
 
-#[table(accessor = game_teleport_event, public)]
+#[table(accessor = game_teleport_event, name = "volatile_game_teleport_event", public)]
 pub struct TeleportEvent {
     #[primary_key]
     #[auto_inc]
@@ -1536,7 +1537,7 @@ pub(crate) fn sweep_expired(ctx: &ReducerContext) {
 pub(crate) const GRAVITY_YD_PER_S2: f32 = 19.29;
 
 /// Player::SaveNoUndermapPosition keeps one point until recall or departure.
-#[table(accessor = game_undermap_position)]
+#[table(accessor = game_undermap_position, name = "volatile_game_undermap_position")]
 pub struct UndermapPosition {
     #[primary_key]
     pub character_guid: u64,
@@ -1660,7 +1661,7 @@ fn check_undermap(ctx: &ReducerContext, mover: &WorldEntity, blocked: bool) -> b
 }
 
 /// The highest accepted airborne sample, including heartbeats below the pose write threshold.
-#[table(accessor = game_fall_peak)]
+#[table(accessor = game_fall_peak, name = "volatile_game_fall_peak")]
 pub struct FallPeak {
     #[primary_key]
     pub character_guid: u64,

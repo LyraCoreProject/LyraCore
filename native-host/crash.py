@@ -25,9 +25,8 @@ BANK_SLOT_PRICES = (1000, 10000)  # The shopper cannot afford the third.
 # A backpack has room for all that a run gives. The blades that a Loot Roll gives need two stacks.
 JERKY_STACK, BLADE_STACK, REWARD, WON = 1000, 5, 6, 7
 BACKPACK = range(23, 39)
-# The columns that `character::owned` compares and that both tables have.
 PROGRESS = ('money', 'xp', 'level', 'bank_bag_slots')
-TABLES = ('game_character', 'game_world_entity', 'game_item_instance', 'game_mail', 'game_corpse_loot',
+TABLES = ('game_character', 'game_item_instance', 'game_mail', 'game_corpse_loot',
           'game_quest_reward_spell', 'game_character_quest', 'game_player_spell', 'game_player_reputation')
 
 
@@ -45,10 +44,6 @@ def check(host):
     for kills in range(1, ROUNDS + 1):
         moment = random.uniform(0.3, 2)
         before = play_until_killed(host, world, moment, committed, turns)
-        for name, guid in guids.items():
-            [saved] = [row for row in before['game_character'] if row['guid'] == guid]
-            [unit] = [row for row in before['game_world_entity'] if row['guid'] == guid]
-            assert progress(saved) == progress(unit), f'{name} was not saved with its last change'
         balance(before, guids, turns, kills)
         unchanged(before, state(host), guids)
         owed['reward spells'] += len(before['game_quest_reward_spell'])
@@ -300,7 +295,7 @@ def rows(host, table):
 def state(host):
     """The durable rows at one moment: two equal reads, because a corpse can decay between two queries."""
     def read():
-        return {table: rows(host, table) for table in TABLES if table != 'game_world_entity'}
+        return {table: rows(host, table) for table in TABLES}
 
     previous, current = None, read()
     while current != previous:

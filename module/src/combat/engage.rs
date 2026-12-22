@@ -13,7 +13,11 @@ pub(crate) const COMBAT_DROP_MS: u64 = 6000;
 // vmangos Unit::Update polls PvE combat state every 1,200 ms.
 const COMBAT_CHECK_MICROS: i64 = 1_200_000;
 
-#[table(accessor = game_combat_check_schedule, scheduled(check_combat))]
+#[table(
+    accessor = game_combat_check_schedule,
+    name = "volatile_game_combat_check_schedule",
+    scheduled(check_combat),
+)]
 pub struct CombatCheckSchedule {
     #[primary_key]
     #[auto_inc]
@@ -597,6 +601,7 @@ pub(crate) fn engage_passive_creature(ctx: &ReducerContext, creature_guid: u64, 
 // helpers that actually took the victim. Each keeps its own spatial anchor.
 #[table(
     accessor = game_creature_group_pursuit,
+    name = "volatile_game_creature_group_pursuit",
     index(accessor = by_pursuit, btree(columns = [pursuit_id]))
 )]
 pub struct CreatureGroupPursuit {
@@ -711,7 +716,11 @@ pub(crate) fn vanish(ctx: &ReducerContext, guid: u64, guards: &[u64]) {
 }
 
 // Unit::DealDamage gives a player a victim on a direct spell hit without arming swings.
-#[table(accessor = game_spell_victim, index(accessor = by_target, btree(columns = [target_guid])))]
+#[table(
+    accessor = game_spell_victim,
+    name = "volatile_game_spell_victim",
+    index(accessor = by_target, btree(columns = [target_guid])),
+)]
 pub struct SpellVictim {
     #[primary_key]
     pub attacker_guid: u64,
@@ -1110,6 +1119,7 @@ pub(crate) fn pvp_permits_help(
 
 #[table(
     accessor = game_melee_attack,
+    name = "volatile_game_melee_attack",
     public,
     index(accessor = by_target, btree(columns = [target_guid])),
     index(accessor = by_swing_check, btree(columns = [swing_check_ms]))
@@ -1481,7 +1491,7 @@ pub const SWING_ERROR_NONE: u8 = 0;
 pub const SWING_ERROR_NOT_IN_RANGE: u8 = 1;
 pub const SWING_ERROR_BAD_FACING: u8 = 2;
 
-#[table(accessor = game_combat_event_live, public, event)]
+#[table(accessor = game_combat_event_live, name = "volatile_game_combat_event_live", public, event)]
 pub struct CombatEvent {
     #[primary_key]
     #[auto_inc]
@@ -1568,7 +1578,11 @@ pub struct MeleeSchedule {
     pub scheduled_at: ScheduleAt,
 }
 
-#[table(accessor = game_ranged_impact_schedule, scheduled(ranged_impact))]
+#[table(
+    accessor = game_ranged_impact_schedule,
+    name = "volatile_game_ranged_impact_schedule",
+    scheduled(ranged_impact),
+)]
 pub struct RangedImpactSchedule {
     #[primary_key]
     #[auto_inc]

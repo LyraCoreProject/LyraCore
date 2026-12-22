@@ -1158,6 +1158,7 @@ impl RelayDefinition {
 
 #[table(
     accessor = game_creature_ai_relay_run,
+    name = "volatile_game_creature_ai_relay_run",
     index(accessor = by_instance, btree(columns = [instance_id])),
     index(accessor = by_source, btree(columns = [source_guid])),
     index(accessor = by_parent, btree(columns = [parent_run_id]))
@@ -1189,6 +1190,7 @@ pub struct RelayRun {
 
 #[table(
     accessor = game_creature_ai_relay_continuation,
+    name = "volatile_game_creature_ai_relay_continuation",
     index(accessor = by_run, btree(columns = [run_id])),
     scheduled(resume_relay_run)
 )]
@@ -1202,6 +1204,7 @@ pub struct RelayContinuation {
 
 #[table(
     accessor = game_creature_ai_relay_arrival,
+    name = "volatile_game_creature_ai_relay_arrival",
     index(accessor = by_instance, btree(columns = [instance_id])),
     index(accessor = by_parent_run, btree(columns = [parent_run_id])),
     index(accessor = by_source, btree(columns = [source_guid])),

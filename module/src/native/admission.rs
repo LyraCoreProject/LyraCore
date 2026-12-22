@@ -23,7 +23,7 @@ pub struct NativeAdmissionLimits {
     pub peak_queued: u32,
 }
 
-#[table(accessor = game_native_admission,
+#[table(accessor = game_native_admission, name = "volatile_game_native_admission",
     index(accessor = by_queue, btree(columns = [admitted, ticket])),
     index(accessor = by_entering, btree(columns = [entering_until_micros]))
 )]
@@ -39,7 +39,11 @@ pub struct NativeAdmission {
     pub entering_until_micros: i64,
 }
 
-#[table(accessor = game_native_admission_tick, scheduled(native_admission_tick))]
+#[table(
+    accessor = game_native_admission_tick,
+    name = "volatile_game_native_admission_tick",
+    scheduled(native_admission_tick),
+)]
 pub struct NativeAdmissionTick {
     #[primary_key]
     pub id: u64,

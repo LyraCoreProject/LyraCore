@@ -213,7 +213,7 @@ pub(crate) fn mirror_timer_damage(max_health: u32, level: u32, roll: u32) -> u32
     (max_health / 5).saturating_add(roll % level.max(1))
 }
 
-#[table(accessor = game_breath_state)]
+#[table(accessor = game_breath_state, name = "volatile_game_breath_state")]
 pub struct BreathState {
     #[primary_key]
     pub entity_guid: u64,
@@ -272,7 +272,7 @@ pub(crate) fn eligible(entity: &WorldEntity) -> bool {
 const MAGMA_DELAY: i64 = 1_000_000;
 const FIRE: u8 = 4;
 
-#[table(accessor = game_magma_state)]
+#[table(accessor = game_magma_state, name = "volatile_game_magma_state")]
 pub struct MagmaState {
     #[primary_key]
     pub entity_guid: u64,
