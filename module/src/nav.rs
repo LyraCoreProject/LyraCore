@@ -496,6 +496,7 @@ struct CellCache {
     settings: Option<Settings>,
     cells: HashMap<CellKey, (Option<NavCellData>, bool)>,
     polygons: HashMap<u64, bool>,
+    terrain: HashMap<(Option<u64>, u64), Option<crate::terrain::TerrainCell>>,
 }
 
 // A route samples the floor, collision and walkability at each step.
@@ -534,6 +535,28 @@ pub(crate) fn with_cell_cache<T>(query: impl FnOnce() -> T) -> T {
     }
     let _restore = RestoreCache(CELL_CACHE.with(|cache| cache.replace(Some(CellCache::default()))));
     crate::geometry_generation::with_active_generations(query)
+}
+
+// A terrain import, fixture change or generation switch runs in another
+// reducer. Cache the raw tile, including absence, but sample each coordinate
+// separately. Dynamic model floors and collisions never enter this cache.
+pub(crate) fn sample_terrain<T>(
+    generation: Option<u64>,
+    key: u64,
+    load: impl FnOnce() -> Option<crate::terrain::TerrainCell>,
+    sample: impl FnOnce(&crate::terrain::TerrainCell) -> Option<T>,
+) -> Option<T> {
+    CELL_CACHE.with_borrow_mut(|cache| {
+        let Some(cache) = cache else {
+            return sample(&load()?);
+        };
+        let tiles = &mut cache.terrain;
+        if tiles.len() >= CELL_CACHE_CELLS && !tiles.contains_key(&(generation, key)) {
+            return sample(&load()?);
+        }
+        let tile = tiles.entry((generation, key)).or_insert_with(load);
+        sample(tile.as_ref()?)
+    })
 }
 
 fn cached_cell(
