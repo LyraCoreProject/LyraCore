@@ -97,7 +97,7 @@ pub(crate) fn scheduler_authorized(ctx: &ReducerContext) -> bool {
         return ctx.sender() != ctx.database_identity()
             && crate::helpers::require_operator(ctx).is_ok();
     }
-    ctx.sender() == ctx.database_identity()
+    crate::helpers::called_by_host(ctx)
 }
 
 #[cfg(feature = "conformance_test_fixture")]

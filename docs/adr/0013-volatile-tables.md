@@ -65,8 +65,15 @@ only one of them has. This happens three times:
 | A republish, before the migration (`native_shard_publish`) | The database and the running Module as they were |
 | Each time the Host opens the database (`native_shard_start`) | A database that is not open |
 
-A Module that has a Volatile Table but not the reducer is refused too. A table of a mounted
-submodule has a namespace in its stored name and is never volatile.
+Each time, the Host also requires both reducers of a Module that has a Volatile Table, with the list
+as their one argument. A Module published without `native_shard_start` could not be opened again, and
+a publish cannot replace a Module that does not open. The reducers accept only a call that carries
+the database identity and no connection, because a publisher can create a database under their own
+identity. `native_shard_publish` runs before the migration and could commit a write, so it neither
+reads nor writes a table.
+
+The table behind a view is never volatile, nor is a table of a mounted submodule, whose stored name
+has a namespace.
 
 A Package table cannot set a `name` today. When a Package first needs a Volatile Table, the build
 accepts exactly `volatile_<accessor>` from it and adds it to the list, and Package Teardown empties
