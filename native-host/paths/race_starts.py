@@ -136,7 +136,7 @@ class Quest:
         self.verify(p)
 
 
-def target(p, quest, ground, first):
+def target(p, quest, ground, first, refused):
     deadline = time.monotonic() + 360
     eligible = {}
     while True:
@@ -147,7 +147,7 @@ def target(p, quest, ground, first):
         wanted = {e for e, (_, n) in quest.kills.items() if quest.counts[e] < n}
         for g in units:
             f = p.fields.get(g, {})
-            if not f.get(34) or abs(f[34] - p.me[34]) > 2:
+            if g in refused or not f.get(34) or abs(f[34] - p.me[34]) > 2:
                 continue
             if f.get(147) or f.get(143, 0) & 4 or math.dist(p.points[g], ground) > 280:
                 continue
@@ -173,7 +173,8 @@ def target(p, quest, ground, first):
                     return g
                 break
         else:
-            check(time.monotonic() < deadline, f'no enemy for quest={quest.id} wanted={wanted}, {scene(p)}')
+            check(time.monotonic() < deadline,
+                  f'no enemy for quest={quest.id} wanted={wanted} refused={refused}, {scene(p)}')
             if math.dist(p.point, ground) > 20:
                 p.move(ground)
             else:
@@ -183,8 +184,6 @@ def target(p, quest, ground, first):
 
 def attack(p, guid, flags):
     entry = p.fields[guid][3]
-    p.target(guid)
-    p.send(0x141, pack('<Q', guid))
     health = p.fields[guid][22]
     last_hit = time.monotonic()
     while health:
@@ -209,7 +208,6 @@ def attack(p, guid, flags):
             fraction = min(1, 5 / max(distance, 0.01))
             p.move(tuple(a + (b - a) * fraction for a, b in zip(p.point, p.points[guid])))
     p.collect()
-    check(pack('<QQ', p.guid, guid) in p.packets(0x143), f'no attack start for entry={entry}')
 
 
 def service(p, flag, role, meeting):
@@ -328,6 +326,7 @@ def play(walk, name, race, world, zone, meeting, ground, created):
         check(identity[:4] == p.identity[:4] and identity[4:6] == (zone, world),
               f'roster race/class/level/zone/map={identity[1:6]}')
         result = p.enter()
+        p.world.socket.settimeout(45)
         initial_health = p.me[28]
         check(p.map == world and p.me[34] == 1, result)
         return f'zone={zone}, {result}'
@@ -362,14 +361,30 @@ def play(walk, name, race, world, zone, meeting, ground, created):
         while p.me[22] < p.me[28] * .8:
             check(p.me[22], 'dead before pull')
             p.receive()
-        guid = target(p, quest, ground, not kills)
-        entry = p.fields[guid][3]
-        level = p.fields[guid][34]
-        before = progress(p)
-        start = len(p.events)
-        flags = [p.fields[guid].get(143, 0)]
+        refused = []
+        while True:
+            guid = target(p, quest, ground, not kills, refused)
+            entry = p.fields[guid][3]
+            level = p.fields[guid][34]
+            before = progress(p)
+            start = len(p.events)
+            flags = [p.fields[guid].get(143, 0)]
+            p.target(guid)
+            p.send(0x141, pack('<Q', guid))
+            packets = p.collect()
+            if (0x143, pack('<QQ', p.guid, guid)) in packets:
+                break
+            # A creature returning home silently refuses AttackSwing.
+            refused.append(guid)
+            check(len(refused) < 4 and guid in p.fields and p.fields[guid].get(22) == p.fields[guid][28]
+                  and not any(op in (0x144, 0x1d0, 0x199) for op, _ in packets),
+                  f'no attack start, entry={entry} guid={guid:#x} flags={flags} refused={refused}')
         evidence = f'entry={entry} level={level} guid={guid:#x}'
+        if refused:
+            evidence += f' refused before attack={refused}'
         try:
+            if any(op in (0x145, 0x146) for op, _ in packets):
+                p.move(p.points[guid])
             attack(p, guid, flags)
             gained = xp_gain(p, before, p.events[start:], guid, levels)
             if p.fields[guid].get(143, 0) & 1 and (not drops or quest.items or len(p.bags()) < 13):
@@ -377,7 +392,7 @@ def play(walk, name, race, world, zone, meeting, ground, created):
                 for _, item, count in items:
                     drops[item] += count
             quest.credit(p, guid, entry, p.events[start:])
-        except ValueError as error:
+        except (ValueError, TimeoutError) as error:
             raise ValueError(f'{evidence} dynamic flags={flags}, {error}') from error
         kills.append(f'{evidence} dynamic flags={flags} XP +{gained}')
 
