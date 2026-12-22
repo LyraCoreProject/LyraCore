@@ -7,6 +7,7 @@ use support::{number, poll_until, Row, Standalone, POLL_TIMEOUT};
 
 const SIMONE: u32 = 14_527;
 const DEMON: u32 = 14_533;
+const PRECIOUS: u32 = 14_528;
 const DEVOURER: u32 = 14_538;
 const CLEANER: u32 = 14_503;
 const MINUTE: i64 = 60_000_000;
@@ -55,6 +56,28 @@ fn spawn(shard: &Standalone, entry: u32) -> u64 {
         .expect("the creature must be in the world")
 }
 
+fn stage_simone(name: &str) -> Standalone {
+    let shard = stage(name);
+    for entry in [SIMONE, DEMON, PRECIOUS, DEVOURER, CLEANER] {
+        shard.insert_row(
+            "game_creature_template",
+            &[
+                ("entry", &entry),
+                ("name", &"Simone fixture"),
+                ("display_id", &1),
+                ("level", &1),
+                ("health", &1_000),
+                ("faction_template", &35),
+                ("creature_type", &3),
+                ("scale", &1.0),
+                ("base_attack_time_ms", &2_000),
+            ],
+        );
+    }
+    shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
+    shard
+}
+
 /// Reveals a new Simone. Returns her guid and the row of the demon that takes her place.
 fn reveal(shard: &Standalone) -> (u64, Row) {
     let simone = spawn(shard, SIMONE);
@@ -77,24 +100,7 @@ fn reveal(shard: &Standalone) -> (u64, Row) {
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn simone_returns_after_the_delay_of_how_her_challenge_ended() {
-    let shard = stage("simone-returns");
-    for entry in [SIMONE, DEMON, DEVOURER, CLEANER] {
-        shard.insert_row(
-            "game_creature_template",
-            &[
-                ("entry", &entry),
-                ("name", &"Simone fixture"),
-                ("display_id", &1),
-                ("level", &1),
-                ("health", &1_000),
-                ("faction_template", &35),
-                ("creature_type", &3),
-                ("scale", &1.0),
-                ("base_attack_time_ms", &2_000),
-            ],
-        );
-    }
-    shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
+    let shard = stage_simone("simone-returns");
 
     let (simone, demon) = reveal(&shard);
     let revealed: i64 = number(&demon, "world_entry_micros");
@@ -122,6 +128,41 @@ fn simone_returns_after_the_delay_of_how_her_challenge_ended() {
     assert_eq!(cleaner.len(), 1, "{cleaner:?}");
     let dismissed: i64 = number(&cleaner[0], "world_entry_micros");
     assert_eq!(respawn_at(&shard, simone) - dismissed, 15 * MINUTE);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn precious_leaves_when_she_evades_after_simone_died() {
+    let shard = stage_simone("simone-precious");
+    spawn(&shard, PRECIOUS);
+    let (_, demon) = reveal(&shard);
+    let devourer = living(&shard, DEVOURER);
+    assert_eq!(devourer.len(), 1, "{devourer:?}");
+
+    shard.assert_call("debug_kill_creature", &["1", &demon["guid"]]);
+    shard.assert_call("debug_engage", &[&devourer[0]["guid"], "1"]);
+    shard.assert_call("debug_add_threat", &[&devourer[0]["guid"], "1", "100"]);
+    shard.assert_call("debug_force_despawn", &[&demon["guid"]]);
+    shard.assert_call("debug_advance_roll_batch", &["40"]);
+    assert!(living(&shard, DEMON).is_empty(), "the corpse stayed");
+    assert_eq!(living(&shard, DEVOURER).len(), 1, "Precious left the fight");
+
+    // Nobody is near her any more, so she evades.
+    let at = &shard.query_rows("SELECT map_id, x, y, z FROM game_world_entity WHERE guid = 1")[0];
+    let far = number::<f32>(at, "x") + 1_000.0;
+    shard.assert_call(
+        "debug_teleport",
+        &[
+            "1",
+            &at["map_id"],
+            &far.to_string(),
+            &at["y"],
+            &at["z"],
+            "0",
+        ],
+    );
+    shard.assert_call("debug_advance_roll_batch", &["700"]);
+    assert!(living(&shard, DEVOURER).is_empty(), "Precious stayed");
 }
 
 #[test]
