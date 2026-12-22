@@ -1,8 +1,7 @@
 use crate::StandaloneEnv;
-use anyhow::{ensure, Context, Result};
+use anyhow::{bail, ensure, Context, Result};
 use spacetimedb::client::{ClientActorId, ClientConfig, ClientConnection, Protocol, WsVersion};
 use spacetimedb::host::{FunctionArgs, ReducerCallError, ReducerOutcome};
-use spacetimedb::messages::control_db::Replica;
 use spacetimedb_auth::identity::ConnectionAuthCtx;
 use spacetimedb_client_api::{ControlStateReadAccess, NodeDelegate};
 use spacetimedb_client_api_messages::websocket::v1;
@@ -26,6 +25,7 @@ mod wire;
 
 /// How long a player waits at the door for a publish.
 const PUBLISH_WAIT: Duration = Duration::from_secs(5);
+const CMSG_PLAYER_LOGIN: u32 = 0x003d;
 
 #[derive(Clone, Copy, Debug)]
 enum Listener {
@@ -88,7 +88,7 @@ async fn serve_ports(
     open_shards(&ctx).await?;
     let closed: Vec<_> = closed_shards(&ctx)?
         .iter()
-        .map(|shard| stop::shard_name(&ctx, shard.replica.id))
+        .map(|&(replica_id, _)| stop::shard_name(&ctx, replica_id))
         .collect();
     if !closed.is_empty() {
         log::error!(
@@ -113,52 +113,59 @@ async fn serve_ports(
     Ok(())
 }
 
-struct ClosedShard {
-    replica: Replica,
-    /// A publish holds it, or it opens now.
-    held: bool,
+/// The replicas of the Shards that answer no call now, and whether a publish holds them. One that opens
+/// now counts as held.
+fn closed_shards(ctx: &StandaloneEnv) -> Result<Vec<(u64, bool)>> {
+    ctx.host_controller.closed(|| {
+        let replicas = ctx.control_db.get_replicas()?.into_iter();
+        let leaders = replicas.filter(|replica| replica.leader);
+        Ok(leaders.map(|replica| replica.id).collect())
+    })
 }
 
-/// The Shards that answer no call now.
-fn closed_shards(ctx: &StandaloneEnv) -> Result<Vec<ClosedShard>> {
-    let mut closed = Vec::new();
-    for replica in ctx.control_db.get_replicas()? {
-        let open = ctx.host_controller.is_open(replica.id);
-        if replica.leader && open != Some(true) {
-            let held = open.is_none();
-            closed.push(ClosedShard { replica, held });
-        }
+/// Fails unless a player may enter now: only while every Shard is open, because what a player does on
+/// one can need any other. Waits once if a publish is all that holds the player up.
+async fn admit(ctx: &Arc<StandaloneEnv>) -> Result<()> {
+    let mut closed = closed_shards(ctx)?;
+    if !closed.is_empty() && closed.iter().all(|&(_, held)| held) {
+        let released = async {
+            for (replica_id, _) in closed {
+                ctx.host_controller.until_released(replica_id).await;
+            }
+        };
+        let _ = tokio::time::timeout(PUBLISH_WAIT, released).await;
+        closed = closed_shards(ctx)?;
     }
-    Ok(closed)
-}
-
-/// Whether a player may enter now: only while every Shard is open, because what a player does on one
-/// can need any other. Waits once if a publish is all that holds the player up.
-async fn admits(ctx: &StandaloneEnv) -> Result<bool> {
-    let closed = closed_shards(ctx)?;
-    if closed.is_empty() || closed.iter().any(|shard| !shard.held) {
-        return Ok(closed.is_empty());
+    if closed.is_empty() {
+        return Ok(());
     }
-    let released = async {
-        for shard in closed {
-            let replica_id = shard.replica.id;
-            ctx.host_controller.until_released(replica_id).await;
-        }
-    };
-    let _ = tokio::time::timeout(PUBLISH_WAIT, released).await;
-    Ok(closed_shards(ctx)?.is_empty())
+    // A Module that panicked is gone, and with the players shut out nobody else may ask for it.
+    static OPENING: Semaphore = Semaphore::const_new(1);
+    if let Ok(opening) = OPENING.try_acquire() {
+        let ctx = ctx.clone();
+        tokio::spawn(async move {
+            let _opening = opening;
+            if let Err(error) = open_shards(&ctx).await {
+                log::error!("cannot open the closed Shards: {error:#}");
+            }
+        });
+    }
+    bail!("a Shard is closed")
 }
 
 /// Opens the closed Shards side by side. It leaves one alone that failed to start, because only a
 /// publish can help that.
 async fn open_shards(ctx: &StandaloneEnv) -> Result<()> {
     let mut opening = JoinSet::new();
-    for ClosedShard { replica, .. } in closed_shards(ctx)? {
+    for (replica_id, _) in closed_shards(ctx)? {
+        let Some(replica) = ctx.control_db.get_replica_by_id(replica_id)? else {
+            continue;
+        };
         let Some(database) = ctx.control_db.get_database_by_id(replica.database_id)? else {
             continue;
         };
         let controller = ctx.host_controller.clone();
-        opening.spawn(async move { (replica.id, controller.open(database, replica.id).await) });
+        opening.spawn(async move { (replica_id, controller.open(database, replica_id).await) });
     }
     while let Some(opened) = opening.join_next().await {
         let (replica_id, opened) = opened?;
@@ -323,15 +330,7 @@ async fn connect(
     slot: tokio::sync::OwnedSemaphorePermit,
     stopping: stop::Stopping,
 ) -> Result<()> {
-    if !admits(&ctx).await? {
-        drop(socket);
-        // A Module that panicked is gone, and with the players shut out nobody else may ask for it.
-        static OPENING: Semaphore = Semaphore::const_new(1);
-        if let Ok(_opening) = OPENING.try_acquire() {
-            open_shards(&ctx).await?;
-        }
-        return Ok(());
-    }
+    admit(&ctx).await?;
     socket.set_nodelay(true)?;
     let database = ctx
         .lookup_database_identity(database)
@@ -426,12 +425,12 @@ async fn serve(
         let proof = wire::read_client(&mut socket, None);
         let (opcode, body) = stop::unless_begun(&mut stopping, proof).await?;
         // The client can take its time, and a Shard may have closed since it connected.
-        ensure!(admits(ctx).await?, "a Shard is closed");
+        admit(ctx).await?;
         request(client, "native_world_receive", &(opcode, body)).await?;
         let reply = deliveries.recv().await.context("native feed closed")?;
         let Some(cipher) = reply.cipher else {
             wire::write_plain(&mut socket, reply).await?;
-            anyhow::bail!("Module did not authorize world encryption");
+            bail!("Module did not authorize world encryption");
         };
         let username = wow_srp::normalized_string::NormalizedString::new(&cipher.username)?;
         let key = cipher
@@ -469,6 +468,10 @@ async fn serve(
             let (opcode, body) = stop::unless_begun(&mut stopping, packet).await?;
             let now = std::time::Instant::now();
             input_activity.send_replace(tokio::time::Instant::now());
+            // The client can stay at the Character list for as long as it likes.
+            if opcode == CMSG_PLAYER_LOGIN {
+                admit(ctx).await?;
+            }
             let (generation, client, feed) = current_rx.borrow().clone();
             if opcode == motion::TIME_SKIPPED {
                 mover.skip_time(feed.permitted_mover(), &body);
@@ -545,7 +548,7 @@ async fn serve(
 }
 
 async fn serve_logon(
-    ctx: &StandaloneEnv,
+    ctx: &Arc<StandaloneEnv>,
     shard: Shard,
     mut socket: TcpStream,
     mut stopping: stop::Stopping,
@@ -573,7 +576,7 @@ async fn serve_logon(
             let frame = wire::read_logon(&mut socket);
             let frame = stop::unless_begun(&mut stopping, frame).await?;
             if !authenticated {
-                ensure!(admits(ctx).await?, "a Shard is closed");
+                admit(ctx).await?;
             }
             request(&client, "native_logon_receive", &(frame, entropy::<32>())).await?;
             let delivery = deliveries.recv().await.context("native feed closed")?;

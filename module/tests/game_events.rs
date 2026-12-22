@@ -823,6 +823,23 @@ fn scripted_event(shard: &Standalone, event_entry: u32) {
     );
 }
 
+fn invasion_template(shard: &Standalone, entry: u32) {
+    shard.insert_row(
+        "game_creature_template",
+        &[
+            ("entry", &entry),
+            ("name", &"Scourge Invasion"),
+            ("level", &60),
+            ("max_level", &60),
+            ("health", &100),
+            ("max_level_health", &100),
+            ("scale", &1),
+            ("base_attack_time_ms", &2000),
+            ("faction_template", &35),
+        ],
+    );
+}
+
 fn active_events(shard: &Standalone) -> Vec<u32> {
     let mut active: Vec<u32> = shard
         .query_rows("SELECT event_entry FROM game_event_started")
@@ -1076,22 +1093,72 @@ fn holding_a_holiday_controls_its_hourly_show() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_restart_replaces_the_mouths_and_the_city_leaders_of_the_invasion() {
+    let (shard, _) = realm("game-event-scourge-restart");
+    for entry in [16995, 16394, 16382, 16383] {
+        invasion_template(&shard, entry);
+    }
+    for entry in [17, 90, 91, 92, 93, 94, 95] {
+        scripted_event(&shard, entry);
+    }
+    shard.assert_call("debug_event_start", &["17"]);
+    for city in [171497, 171519] {
+        shard.assert_sql(&format!(
+            "UPDATE game_saved_variable SET value = 1 WHERE variable_id = {city}"
+        ));
+    }
+    shard.assert_call("debug_run_game_event_pass", &["100"]);
+    let column = |query: &str, column: &str| -> Vec<u64> {
+        let rows = shard.query_rows(query);
+        let mut values: Vec<_> = rows.iter().map(|row| number(row, column)).collect();
+        values.sort_unstable();
+        values
+    };
+    let living = |entries: &[u32]| {
+        let mut guids: Vec<u64> = entries
+            .iter()
+            .flat_map(|entry| {
+                column(
+                    &format!("SELECT guid FROM game_world_entity WHERE entry = {entry}"),
+                    "guid",
+                )
+            })
+            .collect();
+        guids.sort_unstable();
+        guids
+    };
+    let leaders = || column("SELECT leader FROM game_scourge_city", "leader");
+    let mouths = || {
+        column(
+            "SELECT creature_guid FROM game_invasion_mouth",
+            "creature_guid",
+        )
+    };
+    let check = || {
+        assert_eq!((leaders().len(), mouths().len()), (2, 6));
+        assert_eq!(leaders(), living(&[16394, 16382]));
+        assert_eq!(
+            leaders(),
+            column("SELECT leader FROM game_scourge_city_action", "leader")
+        );
+        assert_eq!(mouths(), living(&[16995]));
+        assert_eq!(active_events(&shard), [17, 90, 91, 92, 93, 94, 95]);
+    };
+    check();
+    for _ in 0..2 {
+        let before = (leaders(), mouths());
+        shard.start_shard_again();
+        check();
+        assert!(leaders().iter().all(|guid| !before.0.contains(guid)));
+        assert!(mouths().iter().all(|guid| !before.1.contains(guid)));
+    }
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn scourge_zone_events_resume_saved_counts_and_stop_with_the_campaign() {
     let (shard, at) = realm("game-event-scourge-zones");
-    shard.insert_row(
-        "game_creature_template",
-        &[
-            ("entry", &16995u32),
-            ("name", &"Mouth of Kel'Thuzad"),
-            ("level", &60),
-            ("max_level", &60),
-            ("health", &100),
-            ("max_level_health", &100),
-            ("scale", &1),
-            ("base_attack_time_ms", &2000),
-            ("faction_template", &35),
-        ],
-    );
+    invasion_template(&shard, 16995);
     for (id, line) in [
         (13121, "start"),
         (13125, "start"),
