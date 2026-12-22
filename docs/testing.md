@@ -88,8 +88,9 @@ names. After each shared check, the runner ends its World Sessions, deletes the 
 created and writes back the rows the check recorded with `host.restore()`. Creatures that a check
 spawns stay in the world. The shared checks must pass in the registry order, in the reverse order
 and one at a time. Checks that are not shared (`reload`, `retention`, `volatile-tables`,
-`shard-start`, `shard-stop`, `split-shard-stop`, `crash`, `recovery`, `admission-wait`, `slow-readers`,
-`accept-recovery` and the Shard checks) get their own Host; the workflow groups them.
+`shard-start`, `shard-stop`, `split-shard-stop`, `crash`, `recovery`, `admission-wait`,
+`slow-readers`, `restart`, `accept-recovery` and the Shard checks) get their own Host; the workflow
+groups them.
 
 `native-host/check.py` retains Host and transport properties: TCP, the Login Queue, crash recovery,
 slow readers and World Session replacement. Move gameplay checks into recorded conformance
