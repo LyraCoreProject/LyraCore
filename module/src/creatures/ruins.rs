@@ -175,10 +175,12 @@ pub(super) fn hatchling((x, y, z): (f32, f32, f32)) -> SummonLocation {
 
 pub(super) fn died(ctx: &ReducerContext, death: &crate::hooks::CreatureDeathPayload) {
     crate::encounter::ruins::died(ctx, death);
-    if matches!(death.entry, 15344 | 15387)
-        && crate::instance::run_is_live(ctx, death.instance_id, MAP)
+    if matches!(
+        death.entry,
+        crate::encounter::ruins::NEEDLER | crate::encounter::ruins::WARRIOR
+    ) && crate::instance::run_is_live(ctx, death.instance_id, MAP)
     {
-        let _ = eventai::mobility::schedule_despawn(ctx, death.creature_guid, 3000, 4 * 86400);
+        let _ = eventai::mobility::force_despawn(ctx, death.creature_guid, 3000);
     }
     if matches!(death.entry, RAJAXX | AYAMISS | LARVA | KURINNAXX) {
         forget(ctx, death.creature_guid);

@@ -52,13 +52,13 @@ pub(in crate::encounter) fn spew_larva(ctx: &ReducerContext, instance: u64) -> R
         .filter((13533u32, MARAUDON))
         .find(|spawn| spawn.instance_id == instance)
     {
-        // Zero keeps the spawn's normal respawn roll when the spewer isn't ready.
-        eventai::mobility::schedule_despawn(
-            ctx,
-            larva.guid,
-            0,
-            spew.map_or(0, |(_, delay)| delay),
-        )?;
+        eventai::mobility::force_despawn(ctx, larva.guid, 0)?;
+        let spawns = ctx.db.game_creature_spawn();
+        if let Some((mut spawn, (_, secs))) = spawns.guid().find(larva.guid).zip(spew) {
+            spawn.respawn_at =
+                crate::time::now(ctx) + TimeDuration::from_micros(i64::from(secs) * 1_000_000);
+            spawns.guid().update(spawn);
+        }
     }
     if let Some((guid, _)) = spew {
         crate::native::object::custom_anim(ctx, guid, 0);

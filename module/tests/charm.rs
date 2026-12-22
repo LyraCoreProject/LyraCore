@@ -11,8 +11,8 @@ use lyracore_shared::movement_flags::{FORWARD, ROOT};
 use lyracore_shared::opcodes::movement as m;
 use lyracore_shared::spell::taxonomy::{
     A_CONTROL, A_INERT, CAST_FLAG_ALWAYS_HIT, CAST_FLAG_CHANNELED, CAST_FLAG_IGNORE_RESISTANCES,
-    E_DAMAGE, M_CHARM, M_FEAR, M_POLY, M_STUN, P_MECHANIC, SPELL_ATTR_PASSIVE, T_CASTER_PET,
-    T_SELF, T_TARGET_ENEMY,
+    E_DAMAGE, E_SUMMON_POSSESSED, M_CHARM, M_FEAR, M_POLY, M_STUN, P_ENTRY, P_MECHANIC,
+    SPELL_ATTR_PASSIVE, T_CASTER_PET, T_SELF, T_TARGET_ENEMY,
 };
 use lyracore_test_support::{NativeAudience, NativePacket, ReducerConnection};
 use serde_json::json;
@@ -2046,4 +2046,35 @@ fn warlock_demon_charm_replays_pet_identity_and_clears_the_number() {
     }
     warlock.end_aura(demon, CHARM);
     assert_eq!(fields(&warlock.settled())["field_139"], 0);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn the_pet_that_made_way_for_a_possessed_minion_returns_when_the_possession_ends() {
+    const EYE_OF_KILROGG: u32 = 126;
+    let hunter = charmer("charm-minion-pet");
+    hunter.tame();
+    seed_spell(
+        &hunter.shard,
+        EYE_OF_KILROGG,
+        "Eye of Kilrogg",
+        &[("duration_ms", &45_000)],
+        &[
+            ("kind", &E_SUMMON_POSSESSED),
+            ("target", &T_SELF),
+            ("p_0", &TEST_TAME_BOAR_ENTRY),
+            ("p_0_kind", &P_ENTRY),
+        ],
+    );
+    let pet = || support::live_pet_guid(&hunter.shard, hunter.guid);
+    assert!(pet().is_some());
+
+    hunter.force_cast(hunter.guid, EYE_OF_KILROGG, hunter.guid);
+    let charms = hunter.charms();
+    assert_eq!(charms.len(), 1, "{charms:?}");
+    assert_eq!(pet(), None);
+
+    hunter.end_aura(number(&charms[0], "charmed_guid"), EYE_OF_KILROGG);
+    assert!(hunter.charms().is_empty());
+    assert!(pet().is_some());
 }

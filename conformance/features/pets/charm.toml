@@ -328,3 +328,8 @@ rung = "durable_module"
 path = "module/tests/charm.rs"
 function = "the_last_fear_leg_blocks_steering_until_the_possessed_creature_lands"
 rung = "durable_module"
+
+[[tests]]
+path = "module/tests/charm.rs"
+function = "the_pet_that_made_way_for_a_possessed_minion_returns_when_the_possession_ends"
+rung = "durable_module"

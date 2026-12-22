@@ -1152,6 +1152,12 @@ pub(crate) fn leave(ctx: &ReducerContext, character_guid: u64) {
     }
 }
 
+/// Gives up the seat and its save, which world entry would prefer to any other place.
+pub(crate) fn disembark(ctx: &ReducerContext, character_guid: u64) {
+    leave(ctx, character_guid);
+    forget_saved(ctx, character_guid);
+}
+
 /// Carries a Passenger whose world port ended on a map its Transport has since left.
 pub(crate) fn rejoin(ctx: &ReducerContext, character_guid: u64) {
     let Some(passenger) = passenger(ctx, character_guid) else {

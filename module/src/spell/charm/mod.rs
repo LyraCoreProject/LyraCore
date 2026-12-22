@@ -565,11 +565,7 @@ pub(crate) fn release_dying(ctx: &ReducerContext, unit_guid: u64) -> bool {
         return false;
     };
     release_quietly(ctx, &charm);
-    if let Some(spell) = possessed::creator(
-        Hold::of_row(&charm),
-        charm.spell_id,
-        lyracore_shared::guid::high(charm.charmer_guid) == 0,
-    ) {
+    if let Some(spell) = creating_spell(&charm) {
         let rows = auras_on(ctx, charm.charmer_guid)
             .filter(|a| a.spell_id == spell)
             .collect();
@@ -800,8 +796,26 @@ fn mind_exhaustion(hold: Hold, entry: u32) -> bool {
     hold == Hold::Possession && entry == 16803
 }
 
-/// Restores the unit; `turns_on_charmer` makes a freed creature attack its former charmer.
 fn lift(ctx: &ReducerContext, charm: &Charm, turns_on_charmer: bool) {
+    free(ctx, charm, turns_on_charmer);
+    // vmangos `Player::UnsummonPossessedMinion`: the pet that made way for the minion comes back.
+    if creating_spell(charm).is_some() {
+        crate::creatures::restore_hunter_pet(ctx, charm.charmer_guid);
+        crate::creatures::current_summon::restore(ctx, charm.charmer_guid);
+    }
+}
+
+/// The spell that created the possessed unit for its Player.
+fn creating_spell(charm: &Charm) -> Option<u32> {
+    possessed::creator(
+        Hold::of_row(charm),
+        charm.spell_id,
+        lyracore_shared::guid::high(charm.charmer_guid) == 0,
+    )
+}
+
+/// Restores the unit; `turns_on_charmer` makes a freed creature attack its former charmer.
+fn free(ctx: &ReducerContext, charm: &Charm, turns_on_charmer: bool) {
     if charm.kind == AURA_MOD_CHARM {
         crate::creatures::eventai::mobility::charm_changed(ctx, charm.charmed_guid, false);
     }

@@ -161,10 +161,12 @@ Character casts it. vmangos checks the raw implicit target for 21 or 25, so for 
 caster differs (the `reward_spell_caster`
 [deviation](../conformance/features/quests/quest_reward.toml)).
 
-The turn-in writes the spell to `game_quest_reward_spell` (`module/src/quest/reward_spell.rs`) and
-the cast deletes the row when it succeeds. A logout can interrupt a spell with a cast time, and the
-Item of a spell may not fit in the bags. Then the spell stays owed, and each login casts what is left
-on the Character. The table is Character-owned, and a Transfer carries it.
+The turn-in writes the spell to `game_quest_reward_spell` (`module/src/quest/reward_spell.rs`). The
+row goes in the transaction in which the spell reaches the Character: when its effects land, when its
+projectile lands, or when the Aura that it put on the Character fires. Until then the spell is owed,
+whatever ends the cast: a logout, a death or a restart. It also stays owed as a whole if the bags
+cannot take every Item that it creates. Each world entry casts what is still owed on the Character.
+The table is Character-owned, and a Transfer carries it.
 
 An `E_LEARN_SPELL` effect teaches a Character target its `trigger_spell` and that spell's dependent
 spells, and teaches any other target nothing, as vmangos `Spell::EffectLearnSpell` does. A
@@ -820,12 +822,15 @@ Public. It exists whether or not the Character is online, so an offline Characte
 world machinery.
 
 A **save** copies the whole unit to this row, with the seat on a Transport and the living pet, and
-stamps `saved_at_micros`. A change to the unit's money, XP, level, bank slots, death or ghost state
-saves in the same transaction (`owned` and `WorldEntity::write`), so a crash never takes those back
-([ADR 0013](adr/0013-volatile-tables.md) §6). Everything else on the unit, such as position, health
-and power, is as old as the last save: the periodic one, a logout request or the departure. A new
-`game_world_entity` column fails
-`every_unit_column_of_a_character_is_owned_saved_or_derived` until someone decides which kind it is.
+stamps `saved_at_micros`. A change to the unit's money, XP, level, bank slots, death or ghost state,
+zone or rest saves in the same transaction (`owned` and `WorldEntity::write`), so a crash never takes
+those back ([ADR 0013](adr/0013-volatile-tables.md) §6). A login, a teleport and a landing save too.
+Everything else on the unit, such as position, health and power, is as old as the last save: the
+periodic one, a logout request or the departure. Time that the row has credited, such as rest, ends
+at `saved_at_micros`, so whatever credits more must save. A new `game_world_entity` column fails
+`every_unit_column_of_a_character_is_owned_saved_or_derived` until someone decides which kind it is,
+and a function that writes some of the saved columns itself fails
+`only_the_save_copies_a_part_of_a_unit_to_its_character`.
 
 `rest_state` records the client rest-state byte. Login seeds it from normal and rested XP.
 WorldPort keeps the existing state, so hysteresis lasts through map changes in one World Session.

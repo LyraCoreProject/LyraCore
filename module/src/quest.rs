@@ -2990,7 +2990,8 @@ pub(crate) fn recover_reward_spells(ctx: &ReducerContext, guid: u64, level: u8) 
             continue;
         };
         let id = quest.reward_spell_cast;
-        if id == 0 {
+        // A reward that is still owed is cast by `reward_spell::cast_what_is_owed`.
+        if id == 0 || reward_spell::owed_for(ctx, guid, id).is_some() {
             continue;
         }
         let Ok(teacher) = LoadedSpell::load(ctx, id) else {

@@ -1281,7 +1281,6 @@ struct LandingPosition {
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct FlightEndPlan {
     landing: Option<LandingPosition>,
-    instance_id: u64,
     zone_id: Option<u32>,
 }
 
@@ -1324,21 +1323,8 @@ fn finish_flight(ctx: &ReducerContext, mut player: WorldEntity, plan: FlightEndP
                 crate::terrain::area_at_height(ctx, player.map_id, player.x, player.y, player.z);
             crate::rest::check_rest_state(ctx, &mut player, area.as_ref());
         }
-        player.update(ctx);
-        if let Some(landing) = plan.landing {
-            if let Some(mut character) = crate::helpers::character_by_guid(ctx, character_guid) {
-                character.map_id = landing.map_id;
-                character.x = landing.x;
-                character.y = landing.y;
-                character.z = landing.z;
-                character.orientation = landing.orientation;
-                character.pending_instance_id = plan.instance_id;
-                if let Some(zone_id) = plan.zone_id {
-                    character.zone_id = zone_id;
-                }
-                ctx.db.game_character().guid().update(character);
-            }
-        }
+        let player = player.update(ctx);
+        crate::character::checkpoint_entity(ctx, &player);
     }
     clear_flight_motion(ctx, character_guid);
 }
@@ -1363,7 +1349,6 @@ fn clear_flight(ctx: &ReducerContext, player: WorldEntity) {
         player,
         FlightEndPlan {
             landing: None,
-            instance_id: 0,
             zone_id: None,
         },
     );
@@ -1405,13 +1390,11 @@ fn land_flight(
         destination.y,
         destination.z,
     );
-    let instance_id = player.instance_id;
     finish_flight(
         ctx,
         player,
         FlightEndPlan {
             landing: Some(landing),
-            instance_id,
             zone_id,
         },
     );
@@ -2075,9 +2058,8 @@ fn taxi_pass(ctx: &ReducerContext, schedule: TaxiFlightSchedule) {
     if elapsed >= schedule.zone_due_micros {
         let area = crate::terrain::area_at_height(ctx, player.map_id, player.x, player.y, player.z);
         let left_zone_id = player.zone_id;
-        let zone_id = area.as_ref().map(crate::terrain::zone_of);
-        crate::world::apply_zone_transition(ctx, &mut player, zone_id);
         if let Some(area) = &area {
+            player.zone_id = crate::terrain::zone_of(area);
             crate::rest::check_flight_rest_state(ctx, &mut player, area, left_zone_id);
         }
     }

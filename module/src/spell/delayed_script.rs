@@ -219,11 +219,7 @@ pub(crate) fn run_spell_action(ctx: &ReducerContext, event: DelayedSpellAction) 
     }
     match event.action {
         SpellAction::QuestReward(RewardCast { owed, .. }) => {
-            if units.guid().find(event.target_guid).is_some_and(|target| {
-                crate::helpers::in_same_partition(&target, caster.map_id, caster.instance_id)
-            }) {
-                crate::quest::reward_spell::due(ctx, &caster, owed);
-            }
+            crate::quest::reward_spell::due(ctx, &caster, owed);
         }
         SpellAction::AuraHeartbeat => heartbeat(ctx, caster.guid),
         SpellAction::VictimProc(proc) => proc.fire(ctx, &caster, event.target_guid),

@@ -751,8 +751,15 @@ pub(crate) fn force_despawn(
     schedule_despawn(ctx, creature_guid, delay_ms, 0)
 }
 
-fn despawn_now(ctx: &ReducerContext, guid: u64, respawn_secs: u32) {
+/// `respawn_secs` and the roll that replaces zero belong to the death that this gives a living
+/// creature.
+fn despawn_now(ctx: &ReducerContext, unit: &crate::WorldEntity, respawn_secs: u32) {
     use crate::game_creature_spawn;
+    if unit.dead {
+        crate::creatures::remove_corpse(ctx, unit.guid);
+        return;
+    }
+    let guid = unit.guid;
     crate::creatures::despawn_creature_entity(ctx, guid);
     let spawns = ctx.db.game_creature_spawn();
     if let Some(mut spawn) = spawns.guid().find(guid) {
@@ -798,7 +805,7 @@ pub(crate) fn schedule_despawn(
     // Allow the death event to finish removing auras before teardown.
     let delay_ms = delay_ms.max(u32::from(unit.dead));
     if delay_ms == 0 {
-        despawn_now(ctx, creature_guid, respawn_secs);
+        despawn_now(ctx, &unit, respawn_secs);
         return Ok(());
     }
     ctx.db
@@ -828,14 +835,8 @@ pub fn fire_eventai_forced_despawn(ctx: &ReducerContext, row: CreatureAiForcedDe
     if !crate::time::scheduler_authorized(ctx) {
         return;
     }
-    if ctx
-        .db
-        .game_world_entity()
-        .guid()
-        .find(row.creature_guid)
-        .is_some()
-    {
-        despawn_now(ctx, row.creature_guid, row.respawn_secs);
+    if let Some(unit) = ctx.db.game_world_entity().guid().find(row.creature_guid) {
+        despawn_now(ctx, &unit, row.respawn_secs);
     }
 }
 

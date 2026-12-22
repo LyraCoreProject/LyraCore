@@ -119,7 +119,8 @@ pub struct Character {
     pub form_power_type: u8,
     #[default(0u32)]
     pub hidden_energy: u32,
-    // When the unit was last copied here. A restart takes it for the time of the logout.
+    // When this row was last a whole copy of the Character. Whatever settles an interval of time
+    // (rest, Items, Auras, played time) ends with that copy, because a restart counts on from here.
     #[default(0u64)]
     pub saved_at_micros: u64,
 }
@@ -432,6 +433,7 @@ fn insert_with_start(
     }
     let next_guid = next_character_guid(ctx);
 
+    let now = crate::time::now(ctx).to_micros_since_unix_epoch();
     let config = crate::config::server_config(ctx);
     let level = if account.gm_level > 0 {
         config.start_gm_level
@@ -467,7 +469,7 @@ fn insert_with_start(
         online: false,
         money: config.start_player_money,
         rested_xp: 0,
-        last_logout_micros: crate::time::now(ctx).to_micros_since_unix_epoch() as u64,
+        last_logout_micros: now as u64,
         home_map: sp.map_id,
         home_zone: sp.zone_id,
         home_x: sp.x,
@@ -506,7 +508,7 @@ fn insert_with_start(
         // Sparse fixtures skip the played time before a returning character is saved.
         hidden_energy: if sparse_fixture { 100 } else { 0 },
         level_played_start_secs: 0,
-        saved_at_micros: 0,
+        saved_at_micros: now as u64,
     };
 
     if chars.try_insert(row).is_err() {
@@ -521,7 +523,7 @@ fn insert_with_start(
         .insert(LocalCharacterName {
             character_guid: next_guid,
             folded: name.to_lowercase(),
-            created_micros: crate::time::now(ctx).to_micros_since_unix_epoch(),
+            created_micros: now,
             needs_gm_review: false,
         });
     crate::spell::spellbook::grant_createinfo_spells(
@@ -606,6 +608,7 @@ pub(crate) fn apply_delete_character(
     }
     crate::mail::return_before_deletion(ctx, character_guid);
     crate::mail_text::drop_character_letters(ctx, character_guid);
+    crate::loot::forget_deleted_looter(ctx, character_guid);
     cascade_delete_character(ctx, character_guid);
     crate::native::directory::changed(ctx, account_id, character_guid, false);
     Ok(())
@@ -1102,8 +1105,8 @@ pub(crate) fn apply_player_login(
         let previous_zone = entity.zone_id;
         let was_resting = entity.resting;
         let previous_flags = (entity.unit_flags, entity.player_flags);
-        if resolved_zone.is_some() {
-            crate::world::apply_zone_transition(ctx, &mut entity, resolved_zone);
+        if let Some(zone) = resolved_zone {
+            entity.zone_id = zone;
             crate::rest::check_rest_state(ctx, &mut entity, resolved_area.as_ref());
         } else {
             crate::pvp::update_area(ctx, &mut entity, None);
@@ -1123,6 +1126,10 @@ pub(crate) fn apply_player_login(
     }
     if entry == WorldEntry::Login && refused.is_some() {
         crate::pvp::landed(ctx, character_guid);
+    }
+    // The login has settled the time offline.
+    if let Some(entity) = ctx.db.game_world_entity().guid().find(character_guid) {
+        checkpoint_entity(ctx, &entity);
     }
     crate::hooks::fire_on_login(ctx, &crate::hooks::LoginPayload { character_guid });
     Ok(LoginState {
@@ -1178,6 +1185,7 @@ pub fn debug_delete_character(ctx: &ReducerContext, character_guid: u64) -> Resu
     }
     crate::mail::return_before_deletion(ctx, character_guid);
     crate::mail_text::drop_character_letters(ctx, character_guid);
+    crate::loot::forget_deleted_looter(ctx, character_guid);
     cascade_delete_character(ctx, character_guid);
     Ok(())
 }
@@ -1239,8 +1247,8 @@ pub(crate) fn checkpoint_entity(ctx: &ReducerContext, entity: &WorldEntity) {
     store_entity(ctx, entity, false, true);
 }
 
-/// What a Character owns on its unit row. `WorldEntity::write` saves the Character with every
-/// change to it.
+/// The unit columns that save the whole Character as soon as one changes: what it owns, and its
+/// zone and rest. `WorldEntity::write` compares them.
 pub(crate) fn owned(entity: &WorldEntity) -> impl PartialEq {
     (
         entity.money,
@@ -1250,6 +1258,8 @@ pub(crate) fn owned(entity: &WorldEntity) -> impl PartialEq {
         entity.dead,
         entity.player_flags & lyracore_shared::constants::player_flags::GHOST,
         entity.redemption_killer.is_some(),
+        entity.zone_id,
+        entity.resting,
     )
 }
 
@@ -1268,11 +1278,9 @@ fn store_entity(ctx: &ReducerContext, entity: &WorldEntity, set_offline: bool, k
         c.y = entity.y;
         c.z = entity.z;
         c.orientation = entity.orientation.rem_euclid(std::f32::consts::TAU);
-        if let Some(z) =
+        c.zone_id =
             crate::terrain::zone_id_at_height(ctx, entity.map_id, entity.x, entity.y, entity.z)
-        {
-            c.zone_id = z;
-        }
+                .unwrap_or(entity.zone_id);
         c.level = entity.level as u8;
         c.xp = entity.xp;
         c.next_level_xp = entity.next_level_xp;
@@ -1437,16 +1445,15 @@ pub(crate) fn remove_loading_character(
     let Some(mut character) = crate::helpers::character_by_guid(ctx, guid) else {
         return;
     };
+    let now = crate::time::now(ctx).to_micros_since_unix_epoch();
     character.online = false;
-    character.last_logout_micros = crate::time::now(ctx).to_micros_since_unix_epoch() as u64;
+    character.last_logout_micros = now as u64;
+    character.saved_at_micros = now as u64;
     if departure == CharacterDeparture::Logout {
         character.pending_godmode = false;
         character.pending_run_speed_mult_bp = RUN_SPEED_BP_1X;
     }
-    crate::rest::materialize_on_logout(
-        &mut character,
-        crate::time::now(ctx).to_micros_since_unix_epoch(),
-    );
+    crate::rest::materialize_on_logout(&mut character, now);
     let keep_corpse = character.pending_ghost;
     ctx.db.game_character().guid().update(character);
     finish_logout(ctx, guid, keep_corpse, departure);
@@ -1616,6 +1623,8 @@ mod tests {
             dead,
             player_flags,
             redemption_killer,
+            zone_id,
+            resting,
             // `store_entity` copies what these hold. The Transport seat follows `movement_flags`.
             map_id: _,
             x: _,
@@ -1624,7 +1633,6 @@ mod tests {
             orientation: _,
             instance_id: _,
             movement_flags: _,
-            zone_id: _,
             next_level_xp: _,
             health: _,
             power: _,
@@ -1637,7 +1645,6 @@ mod tests {
             unit_flags: _,
             godmode: _,
             run_speed_mult_bp: _,
-            resting: _,
             // World entry builds these again, or they have no meaning without the unit.
             guid: _,
             owner_identity: _,
@@ -1766,6 +1773,14 @@ mod tests {
             },
             WorldEntity {
                 redemption_killer: redemption_killer.xor(Some(9)),
+                ..unit.clone()
+            },
+            WorldEntity {
+                zone_id: zone_id + 1,
+                ..unit.clone()
+            },
+            WorldEntity {
+                resting: !resting,
                 ..unit.clone()
             },
         ] {

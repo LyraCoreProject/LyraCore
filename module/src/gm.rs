@@ -340,7 +340,8 @@ fn revoke_character_state(ctx: &ReducerContext, mut character: Character, keep_s
             update_area_pvp(ctx, &mut entity);
         }
         if entity != previous {
-            entity.update(ctx);
+            let entity = entity.update(ctx);
+            crate::character::checkpoint_entity(ctx, &entity);
         }
     }
     remove_invisibility_visual(ctx, guid);

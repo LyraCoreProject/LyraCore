@@ -331,6 +331,20 @@ fn a_priests_death_is_settled_at_the_blow_and_only_the_body_waits() {
 
     assert!(!is_dead(&shard, CHARACTER), "the spirit form still stands");
     assert_eq!(blade_durability(&shard), BLADE_DURABILITY * 9 / 10);
+    let timers = || {
+        let release = shard.query_rows(&format!(
+            "SELECT release_at FROM game_character_death WHERE character_guid = {CHARACTER}"
+        ));
+        let streak = shard.query_rows(&format!(
+            "SELECT death_expire_micros FROM game_character WHERE guid = {CHARACTER}"
+        ));
+        (
+            release[0]["release_at"].clone(),
+            number::<i64>(&streak[0], "death_expire_micros"),
+        )
+    };
+    let settled = timers();
+    assert!(settled.1 > 1_800_000_000_000_000);
 
     shard.assert_call(
         "debug_shed_spell_auras",
@@ -345,6 +359,7 @@ fn a_priests_death_is_settled_at_the_blow_and_only_the_body_waits() {
         BLADE_DURABILITY * 9 / 10,
         "the end of the form costs nothing more"
     );
+    assert_eq!(timers(), settled);
 }
 
 /// Teaches a passive whose one effect is the flag aura `aura`, and restores the Character's health.

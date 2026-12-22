@@ -683,6 +683,7 @@ pub(super) fn enter_character(
         // HandleMoveWorldportAckOpcode processes delayed Honorless Target only
         // after the destination CREATEs, battleground raid and UpdateZone.
         crate::pvp::landed(ctx, guid);
+        crate::quest::reward_spell::cast_what_is_owed(ctx, guid);
     }
     if carrier.is_none() {
         crate::transport::rejoin(ctx, guid);

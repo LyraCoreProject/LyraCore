@@ -68,6 +68,8 @@ pub(crate) struct CastRequest {
     pub list_pass_ms: Option<u64>,
     /// An instant custom cast can launch from the Aura holder but credit its damage to the Aura caster.
     pub original_caster: Option<u64>,
+    /// The `game_quest_reward_spell` row that this cast pays when it reaches the Character.
+    pub quest_reward: Option<u64>,
 }
 
 impl CastRequest {
@@ -87,6 +89,7 @@ impl CastRequest {
             cooldown_category: None,
             list_pass_ms: None,
             original_caster: None,
+            quest_reward: None,
         }
     }
 
@@ -2992,6 +2995,9 @@ fn run_spell_effects(
     retain_arrivals(&mut landed, &in_flight);
     for &(target, _) in &landed {
         on_unit_hit(ctx, caster_guid, target, spell);
+    }
+    if let Some(owed) = request.quest_reward {
+        crate::quest::reward_spell::arrived(ctx, owed, spell, &landed);
     }
     if matches!(origin, CastOrigin::Unseen) {
         cast_follow_up(ctx, request, &landed);

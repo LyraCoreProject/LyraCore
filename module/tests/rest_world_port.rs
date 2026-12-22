@@ -1,6 +1,6 @@
 mod support;
 
-use support::{actor, Standalone};
+use support::{actor, number, Standalone};
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
@@ -15,6 +15,11 @@ fn world_port_keeps_rested_state_below_the_login_threshold() {
     shard.assert_call(
         "establish_session",
         &["1", &key, r#"{"__identity__":"0x1"}"#],
+    );
+    // A seat would place the arrival. This Transfer names its destination.
+    shard.insert_row(
+        "game_transport_passenger",
+        &[("character_guid", &1u64), ("transport_entry", &42u32)],
     );
     shard.assert_call(
         "begin_transfer",
@@ -65,10 +70,12 @@ fn first_login_credits_time_since_creation() {
         "create_character",
         &["1", "\"Sleeper\"", "2", "1", "0", "0", "0", "0", "0", "0"],
     );
-    let query = "SELECT guid, last_logout_micros FROM game_character WHERE name = 'Sleeper'";
+    let query = "SELECT guid, last_logout_micros, saved_at_micros FROM game_character \
+        WHERE name = 'Sleeper'";
     let saved = &shard.query_rows(query)[0];
-    let created = saved["last_logout_micros"].parse::<u64>().unwrap();
+    let created = number::<u64>(saved, "last_logout_micros");
     assert!(created > 0);
+    assert_eq!(number::<u64>(saved, "saved_at_micros"), created);
     let guid = &saved["guid"];
     let login = created + 32 * 3600 * 1_000_000;
     shard.assert_call("debug_start_virtual_clock", &[&login.to_string()]);
@@ -79,9 +86,31 @@ fn first_login_credits_time_since_creation() {
     );
     shard.assert_call("gw_player_login", &["1", &actor(guid)]);
     let logged_in = &shard.query_rows(&format!(
-        "SELECT rested_xp, last_logout_micros FROM game_character WHERE guid = {guid}"
+        "SELECT rested_xp, last_logout_micros, saved_at_micros FROM game_character \
+         WHERE guid = {guid}"
     ))[0];
     // Level 1 requires 400 XP. Outside an inn, 32 hours earns 2.5% of that.
     assert_eq!(logged_in["rested_xp"], "10");
     assert_eq!(logged_in["last_logout_micros"], "0");
+    assert_eq!(number::<u64>(logged_in, "saved_at_micros"), login);
+
+    // An hour of rest in an inn is due. A restart counts on from the save, so the credit moves it.
+    let entered = login - 3_600_000_000;
+    shard.assert_sql(&format!(
+        "UPDATE game_character SET resting = true, rested_since_micros = {entered} \
+         WHERE guid = {guid}"
+    ));
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET resting = true WHERE guid = {guid}"
+    ));
+    for _ in 0..20 {
+        shard.assert_call("debug_advance_virtual_clock", &["50000"]);
+    }
+    let rested = &shard.query_rows(&format!(
+        "SELECT rested_xp, rested_since_micros, saved_at_micros FROM game_character \
+         WHERE guid = {guid}"
+    ))[0];
+    assert!(number::<u32>(rested, "rested_xp") > 10);
+    assert!(number::<u64>(rested, "rested_since_micros") > entered);
+    assert!(number::<u64>(rested, "saved_at_micros") > login);
 }
