@@ -240,7 +240,9 @@ fn outcome(
         (29188, E_SCRIPTED, 0) if player_gender(Participant::Target).is_some() => {
             TargetSelfCast(29190)
         }
-        (28006, E_SCRIPTED, 0) if player_gender(Participant::Target).is_some() => Cast(29296),
+        // vMaNGOS casts 29296, an Aura that casts this flag quest after two seconds. The attunement
+        // to Naxxramas has to come with the turn-in, which cannot be repeated.
+        (28006, E_SCRIPTED, 0) if player_gender(Participant::Target).is_some() => Cast(29294),
         // Each effect gets its own inclusive roll. On zero, run the ordinary trigger.
         (15712, E_TRIGGER, 1) if roll(30) != 0 => Nothing,
         (15712, E_TRIGGER, 2) | (6410, E_TRIGGER, 1) if roll(10) != 0 => Nothing,
@@ -1798,7 +1800,7 @@ mod tests {
         );
         assert_eq!(hit(19411, 0, None), TargetSelfCast(20494));
         assert_eq!(hit(20474, 0, None), TargetSelfCast(20495));
-        assert_eq!(hit(28006, 0, Some(0)), Cast(29296));
+        assert_eq!(hit(28006, 0, Some(0)), Cast(29294));
         assert_eq!(hit(28006, 0, None), Continue);
         assert_eq!(hit(27686, 0, Some(1)), TeleportGroup);
         assert_eq!(hit(29182, 0, Some(1)), TargetSelfCast(29181));

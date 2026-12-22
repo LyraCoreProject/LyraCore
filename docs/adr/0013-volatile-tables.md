@@ -224,7 +224,9 @@ of money, XP or level.
   holds a life survives (§7). A population keeps its durable selection.
 - **A spawn whose creature was dead** stays empty until its respawn time. If that has passed, the
   creature returns at once. If the corpse was still lying, the start ends it as the decay pass does:
-  the place of a pool member is rolled again, and what the corpse held is settled (§6).
+  the place of a pool member is rolled again, and what the corpse held is settled (§6). Since stage
+  2 a script that removes a corpse ends it the same way. vMaNGOS rolls the place when the respawn is
+  due (`Creature.cpp:882`), so how the corpse went makes no difference there either.
 - **A spawn that waits for a linked creature** stays due and appears in the ordinary respawn pass.
 - **Summoned units** do not return. An encounter's waves have spawn rows of their own
   (`game_encounter_spawn`), and the start deletes those with the encounter.
@@ -305,23 +307,29 @@ The departure still has to remove the Aura of the spirit form (27827) from a Pri
 ### Rewards that are owed
 
 - **A quest reward that comes later.** A turn-in marks the quest rewarded and casts its spell on the
-  Character. That spell can take a cast time, fly, or put an Aura on the Character whose trigger
-  teleports it. If the player left first, only a spell that teaches was repeated at login
-  (`recover_reward_spells`); an Item or an Aura was lost. Since stage 2 the turn-in also inserts a row
-  in the Character-owned table `game_quest_reward_spell`, and world entry casts what is still there.
-  **The row goes in the transaction that delivers the reward, and one function decides that:**
-  `reward_spell::arrived`, called where the effects of a cast or of its impact have landed on the
-  Character. A cast that was accepted proves nothing, because its target can die or leave before it
-  ends. A spell whose Aura carries the reward has not arrived until that Aura fires. A reward is paid
-  whole or stays owed: before each cast `check_delivery` asks for a living Character with room for
-  every Item that the spell creates. World entry repeats a lost lesson only if nothing owes it.
+  Character, often with a cast time. If the player left first, only a spell that teaches was repeated
+  at login (`recover_reward_spells`), and any other reward was lost. Since stage 2 the turn-in also
+  inserts a row in the Character-owned table `game_quest_reward_spell`, and world entry casts what is
+  still there. **The accepted cast is the delivery** (`reward_spell::cast`): the spells, skill,
+  reputation, honor and Items that it gives and the end of the debt are one transaction. An Item that
+  does not fit whole goes by mail in that transaction instead. A buff or a teleport that comes to
+  nothing after the cast is not owed, because it is no lasting possession.
+
+  That is enough because no reward spell of the World Source gives something to keep in any other way:
+  of 114, 56 only teach, 8 give honor, 7 reputation and one an Item, and the one projectile and the
+  three Auras that cast a second spell carry a buff and teleports. The import reports a quest whose
+  reward breaks this by an effect, a spell that it casts or a script of either
+  (`quests.reward-spell-pays-late`). It does not see what the Module does for a dummy, so a reward
+  that is one has to be read there. Of five, one gives something to keep: Arcane Cloaking (28006)
+  attunes to Naxxramas. vMaNGOS does that with an Aura after two seconds, and we do it with the cast.
 - **A won Item.** `settle_roll_grant` leaves the Item on the corpse, reserved for the winner, if the
   winner has full bags after Need or is out of the world. `award_single_roller` does the same. Since
   stage 2 that row is marked as won, and `clear_drops`, which every removal of loot goes through,
   mails each won Item before it deletes the row. That covers the ordinary decay, which used to lose
   the Item, and the restart, where the start ends each corpse as the decay does. The letter comes
-  from the creature. A Character that is deleted leaves what it had won to the other looters. On a
-  chest a won Item needs nothing, because the chest and its loot are durable.
+  from the creature, and a win of more than one stack comes in a letter for each stack. A Character
+  that is deleted leaves what it had won to the other looters. On a chest a won Item needs nothing,
+  because the chest and its loot are durable.
 - **An open Loot Roll** has decided nothing. It ends without a winner at a restart, because those who
   had not answered yet would lose their chance.
 
@@ -377,10 +385,10 @@ Each stage leaves a Realm that is safe to run. Each is one PR, except stage 2, w
    - *Owned and owed* (§5, §6): the complete save, the respawn time at death, the settled death of a
      Priest, the reward spells and the mailed Items. The native check `crash` kills the Host at
      random moments while Characters loot, trade, level, learn, turn in quests and buy, with reward
-     spells in flight and with corpses that go while they hold a won Item. It reads the last
+     spells still to be cast and with corpses that go while they hold a won Item. It reads the last
      committed state from the commit log. After the start, and again after the login, each Character
      must have exactly what it owned and was owed then, no less and no more, and in the end every
-     won Item must have come by mail.
+     won Item must have come by mail. One more kill leaves rewards that the bags have no room for.
    - *Shard Stop* (§4) and the save every minute. The native check `shard-stop` stops the Host with
      SIGTERM and with SIGINT while Characters move and fight, and finds each at its last position,
      health and power. In `split-shard-stop` one Shard hangs and one fails. The third has saved, and
