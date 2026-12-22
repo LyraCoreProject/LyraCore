@@ -4,7 +4,6 @@ use anyhow::{ensure, Context};
 use spacetimedb_durability::{Durability as _, DurableOffset};
 use spacetimedb_runtime::{sync::watch, Handle};
 use spacetimedb_snapshot::{SnapshotRepository, CURRENT_MODULE_ABI_VERSION};
-use spacetimedb_table::page_pool::PagePool;
 
 use crate::{relational_db::LocalDurability, util::asyncify};
 
@@ -67,10 +66,9 @@ fn retain_snapshots(
         return Ok(None);
     }
     let retained = &offsets[offsets.len() - 2..];
-    let pool = PagePool::new(None);
     for &offset in retained {
         let snapshot = repo
-            .read_snapshot(offset, &pool)
+            .verify_for_retention(offset)
             .with_context(|| format!("validating snapshot {offset}"))?;
         ensure!(
             snapshot.database_identity == repo.database_identity()
@@ -241,6 +239,31 @@ mod tests {
         fs::write(&blocked, saved).unwrap();
         assert_eq!(fixture.log.prune_before(20).unwrap(), 5);
         assert_eq!(fixture.log.min_committed_offset(), Some(18));
+    }
+
+    #[test]
+    fn damage_at_the_end_of_a_previously_verified_blob_blocks_pruning() {
+        let fixture = Fixture::new();
+        let repo = &fixture.repo;
+        let mut bytes = vec![7; 256 * 1024];
+        let mut blobs = HashMapBlobStore::default();
+        let hash = blobs.insert_blob(&bytes);
+        repo.create_snapshot(std::iter::empty(), &blobs, 39)
+            .unwrap()
+            .sync_all()
+            .unwrap();
+        assert_eq!(retain_snapshots(repo, 1, 39).unwrap(), Some(30));
+
+        repo.create_snapshot(std::iter::empty(), &HashMapBlobStore::default(), 44)
+            .unwrap()
+            .sync_all()
+            .unwrap();
+        let objects = SnapshotRepository::object_repo(&repo.snapshot_dir_path(39)).unwrap();
+        *bytes.last_mut().unwrap() ^= 1;
+        fs::write(objects.file_path(&hash.data), bytes).unwrap();
+
+        assert!(retain_snapshots(repo, 1, 47).is_err());
+        assert_eq!(fixture.offsets(), [29, 39, 44]);
     }
 
     #[test]

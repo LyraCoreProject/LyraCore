@@ -167,3 +167,128 @@ index de152b0..4f84875 100644
 
          Ok(Persistence {
              durability,
+diff --git a/crates/snapshot/src/lib.rs b/crates/snapshot/src/lib.rs
+index a92b287..7584ea6 100644
+--- a/crates/snapshot/src/lib.rs
++++ b/crates/snapshot/src/lib.rs
+@@ -344,7 +344,7 @@
+     /// ABI version of the module from which this snapshot was created, as [MAJOR, MINOR].
+     ///
+     /// As of this proposal, [7, 0].
+-    module_abi_version: [u16; 2],
++    pub module_abi_version: [u16; 2],
+
+     /// The transaction offset of the state this snapshot reflects.
+     pub tx_offset: TxOffset,
+@@ -1062,6 +1062,34 @@
+         tx_offset: TxOffset,
+         page_pool: &PagePool,
+     ) -> Result<ReconstructedSnapshot, SnapshotError> {
++        let (snapshot, compress_type, mut read_metrics) = self.read_snapshot_metadata(tx_offset)?;
++        let snapshot_dir = self.snapshot_dir_path(tx_offset);
++        let object_repo = Self::object_repo(&snapshot_dir)?;
++
++        let blob_start = Instant::now();
++        let blob_store = snapshot.reconstruct_blob_store(&object_repo, &mut read_metrics.blob)?;
++        read_metrics.blob.read_time = blob_start.elapsed();
++
++        let page_start = Instant::now();
++        let tables = snapshot.reconstruct_tables(&object_repo, page_pool, &mut read_metrics.page)?;
++        read_metrics.page.read_time = page_start.elapsed();
++
++        Ok(ReconstructedSnapshot {
++            database_identity: snapshot.database_identity,
++            replica_id: snapshot.replica_id,
++            tx_offset: snapshot.tx_offset,
++            module_abi_version: snapshot.module_abi_version,
++            blob_store,
++            tables,
++            compress_type,
++            read_metrics,
++        })
++    }
++
++    fn read_snapshot_metadata(
++        &self,
++        tx_offset: TxOffset,
++    ) -> Result<(Snapshot, CompressType, SnapshotReadMetrics), SnapshotError> {
+         let snapshot_dir = self.snapshot_dir_path(tx_offset);
+         let lockfile = Lockfile::lock_path(&snapshot_dir);
+         if lockfile.try_exists()? {
+@@ -1106,27 +1134,55 @@
+             });
+         }
+
+-        let snapshot_dir = self.snapshot_dir_path(tx_offset);
+-        let object_repo = Self::object_repo(&snapshot_dir)?;
+-
+-        let blob_start = Instant::now();
+-        let blob_store = snapshot.reconstruct_blob_store(&object_repo, &mut read_metrics.blob)?;
+-        read_metrics.blob.read_time = blob_start.elapsed();
+-
+-        let page_start = Instant::now();
+-        let tables = snapshot.reconstruct_tables(&object_repo, page_pool, &mut read_metrics.page)?;
+-        read_metrics.page.read_time = page_start.elapsed();
+-
+-        Ok(ReconstructedSnapshot {
+-            database_identity: snapshot.database_identity,
+-            replica_id: snapshot.replica_id,
+-            tx_offset: snapshot.tx_offset,
+-            module_abi_version: snapshot.module_abi_version,
+-            blob_store,
+-            tables,
+-            compress_type,
+-            read_metrics,
+-        })
++        Ok((snapshot, compress_type, read_metrics))
++    }
++
++    /// Check every object without constructing a second copy of the live database.
++    pub fn verify_for_retention(&self, tx_offset: TxOffset) -> Result<Snapshot, SnapshotError> {
++        let (snapshot, _, _) = self.read_snapshot_metadata(tx_offset)?;
++        let objects = Self::object_repo(&self.snapshot_dir_path(tx_offset))?;
++        for BlobEntry { hash, .. } in &snapshot.blobs {
++            let mut hasher = blake3::Hasher::new();
++            hasher.update_reader(objects.open_entry_reader(&hash.data)?)?;
++            let computed = *hasher.finalize().as_bytes();
++            if computed != hash.data {
++                return Err(SnapshotError::HashMismatch {
++                    ty: ObjectType::Blob(*hash),
++                    expected: hash.data,
++                    computed,
++                    source_repo: objects.root().to_path_buf(),
++                });
++            }
++        }
++
++        // BSATN adds the row bitmap and header to the 64 KiB page.
++        const PAGE_LIMIT: usize = 2 * size_of::<Page>();
++        let mut buf = Vec::with_capacity(PAGE_LIMIT);
++        for hash in snapshot.tables.iter().flat_map(|table| table_present_pages(&table.pages)) {
++            buf.clear();
++            objects
++                .open_entry_reader(hash.as_bytes())?
++                .take(PAGE_LIMIT as u64)
++                .read_to_end(&mut buf)?;
++            if buf.len() == PAGE_LIMIT {
++                return Err(io::Error::new(io::ErrorKind::InvalidData, "oversized snapshot page").into());
++            }
++            let page = bsatn::from_slice::<Page>(&buf).map_err(|cause| SnapshotError::Deserialize {
++                ty: ObjectType::Page(hash),
++                source_repo: objects.root().to_path_buf(),
++                cause,
++            })?;
++            let computed = page.content_hash();
++            if computed != hash {
++                return Err(SnapshotError::HashMismatch {
++                    ty: ObjectType::Page(hash),
++                    expected: *hash.as_bytes(),
++                    computed: *computed.as_bytes(),
++                    source_repo: objects.root().to_path_buf(),
++                });
++            }
++        }
++        Ok(snapshot)
+     }
+
+     /// Read the [`Snapshot`] metadata at `tx_offset` and verify the integrity
