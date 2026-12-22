@@ -783,6 +783,7 @@ fn blackwing_progress_survives_restart_until_raid_reset() {
     shard.assert_call("debug_advance_roll_batch", &["20"]);
     enter(&shard, 1, TO_BLACKWING_LAIR);
     assert_eq!(standing(&shard, 1), (BLACKWING_LAIR, run));
+    assert!(blackwing_eggs(&shard, run).is_empty());
     let restored = scepter(&shard).remove(0);
     assert_eq!(restored["champion_guid"], "1");
     assert_eq!(restored["state"], "1");
@@ -1283,6 +1284,68 @@ fn a_saved_raid_unloads_its_copies_and_rebuilds_them_on_the_next_visit() {
             "SELECT guid FROM game_world_entity WHERE guid = {copy}"
         ))
         .is_empty());
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_character_inside_a_run_at_a_restart_logs_in_and_loads_it() {
+    for (map, trigger) in [(DEADMINES, TO_DEADMINES), (MOLTEN_CORE, TO_MOLTEN_CORE)] {
+        let shard = realm(&format!("restart-inside-{map}"));
+        let raider = create_character(&shard, "1", "Raider");
+        if map == MOLTEN_CORE {
+            join(&shard, 1, raider);
+            group_op(&shard, RAID_CONVERT, 1, 0, 0);
+        }
+        let now = RESET - 7200 * SECOND;
+        shard.assert_call("debug_start_virtual_clock", &[&now.to_string()]);
+        let sources = [3_000_017, 3_000_018]
+            .map(|low| lyracore_package_delta::packed_creature_spawn_guid(TEST_WOLF_ENTRY, low));
+        let [dead, living] = sources;
+        support::load_spawns(
+            &shard,
+            "insert",
+            &sources.map(|guid| {
+                support::world_spawn(guid, TEST_WOLF_ENTRY, map, [100.0, 20.0, 30.0], 0, 3600)
+            }),
+        );
+        enter(&shard, 1, trigger);
+        let inside = standing(&shard, 1);
+        let run = inside.1;
+        let wire = session(&shard, 1);
+        assert_eq!(standing(&shard, 1), inside);
+        let killed = raid_copy(&shard, run, dead);
+        shard.assert_call("debug_kill_creature", &["1", &killed.to_string()]);
+        let copies = || {
+            shard.query_rows(&format!(
+                "SELECT source_guid, respawn_at FROM game_creature_spawn WHERE instance_id = {run}"
+            ))
+        };
+        let due = || {
+            let dead = dead.to_string();
+            let copy = copies().into_iter().find(|row| row["source_guid"] == dead);
+            copy.map(|row| row["respawn_at"].clone())
+        };
+        let (before, loaded) = (due(), copies().len());
+        assert!(before.is_some());
+
+        shard.start_shard_again();
+        assert!(copies().is_empty(), "the start unloads the run");
+        drop(wire);
+        let _wire = session(&shard, 1);
+
+        assert_eq!(standing(&shard, 1), inside, "the login finds its run");
+        assert_eq!(copies().len(), loaded);
+        assert_eq!(due(), before, "the dead one keeps its time");
+        let stands = |source| {
+            let copy = raid_copy(&shard, run, source);
+            !shard
+                .query_rows(&format!(
+                    "SELECT guid FROM game_world_entity WHERE guid = {copy}"
+                ))
+                .is_empty()
+        };
+        assert_eq!([stands(dead), stands(living)], [false, true]);
+    }
 }
 
 #[test]

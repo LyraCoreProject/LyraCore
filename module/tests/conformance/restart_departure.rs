@@ -29,11 +29,6 @@ fn micros(millis: i64) -> i64 {
     CLOCK * 1_000_000 + millis * 1_000
 }
 
-fn restart(shard: &Standalone) {
-    shard.assert_sql("DELETE FROM game_creature_tick_cursor");
-    shard.assert_call("debug_start_shard", &[]);
-}
-
 /// A Character and the content that gives it an Item, a quest and a buff of a minute each.
 fn stage(name: &str) -> (Standalone, u64) {
     let (shard, guid, _) = fixture(name);
@@ -166,7 +161,7 @@ fn an_hour_of_downtime_costs_a_character_in_the_world_no_time() {
     play_until_the_shard_goes_down(&shard, guid);
     assert_eq!(character(&shard, guid)["online"], "true");
 
-    restart(&shard);
+    shard.start_shard_again();
 
     assert_left_at_the_save(&shard, guid);
     let played = shard.query_rows("SELECT played_secs, online FROM game_account_play_time");
@@ -182,7 +177,7 @@ fn an_hour_of_downtime_costs_a_character_in_the_world_no_time() {
         "the World Session ended"
     );
     let left = character(&shard, guid);
-    restart(&shard);
+    shard.start_shard_again();
     assert_eq!(
         character(&shard, guid),
         left,
@@ -213,7 +208,7 @@ fn a_sessionless_character_leaves_at_a_restart_and_resumes_with_its_body() {
     ));
     play_until_the_shard_goes_down(&shard, guid);
 
-    restart(&shard);
+    shard.start_shard_again();
     assert_left_at_the_save(&shard, guid);
 
     call(&shard, "debug_restore_sessionless_body", guid, &[]);
@@ -227,7 +222,7 @@ fn a_sessionless_character_leaves_at_a_restart_and_resumes_with_its_body() {
     );
 
     // A crash before the next save does not give the hour back a second time.
-    restart(&shard);
+    shard.start_shard_again();
     call(&shard, "debug_restore_sessionless_body", guid, &[]);
     assert_resumed(&shard, guid);
 }
@@ -249,7 +244,7 @@ fn a_character_that_was_dead_at_a_restart_enters_dead_and_can_still_resurrect_it
     }
     set_clock(&shard, HOUR);
 
-    restart(&shard);
+    shard.start_shard_again();
     drop(connection);
     let _connection = enter(&shard, guid);
 

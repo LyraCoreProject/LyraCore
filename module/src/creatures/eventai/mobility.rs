@@ -1931,25 +1931,6 @@ pub(crate) fn corpse_changed(ctx: &ReducerContext, guid: u64) {
     }
 }
 
-/// `TemporarySummon::SaveToDB` is empty. The Shard Start calls this.
-pub(crate) fn clear_on_restart(ctx: &ReducerContext) {
-    let table = ctx.db.game_creature_ai_summon_expiry();
-    let guids: Vec<_> = table
-        .iter()
-        .filter(|row| row.guardian_faction.is_none() && row.totem_slot.is_none())
-        .map(|row| row.creature_guid)
-        .collect();
-    for guid in guids {
-        table.creature_guid().delete(guid);
-        // Map unload does not run OnSummonedDespawn scripts in the new process.
-        ctx.db
-            .game_creature_ai_summon_origin()
-            .creature_guid()
-            .delete(guid);
-        crate::creatures::despawn_creature_entity(ctx, guid);
-    }
-}
-
 #[reducer]
 pub fn expire_eventai_summon(ctx: &ReducerContext, expiry: CreatureAiSummonExpiry) {
     if !crate::time::scheduler_authorized(ctx) {

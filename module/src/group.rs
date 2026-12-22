@@ -2645,6 +2645,13 @@ pub(crate) fn leader_presence(ctx: &ReducerContext, guid: u64, online: bool) {
     }
 }
 
+/// vmangos `Group::LoadGroupFromDB`: after a restart each leader has the full delay to come back.
+pub(crate) fn restart_leader_absences(ctx: &ReducerContext) {
+    for group in ctx.db.game_group().iter().collect::<Vec<_>>() {
+        leader_presence(ctx, group.leader_guid, false);
+    }
+}
+
 fn tracks_leader(kind: GroupKind, has_persistent_slots: impl FnOnce() -> bool) -> bool {
     // Group::UpdateOfflineLeader skips BG raids. Their members live in battle seats.
     kind != GroupKind::Raid || has_persistent_slots()

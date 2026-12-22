@@ -1105,22 +1105,11 @@ pub(crate) fn dismiss_with_reagent_refund(ctx: &ReducerContext, owner_guid: u64)
 
 /// Removes the live pet without dismissing it: it returns at world entry.
 pub(crate) fn despawn_pets_on_departure(ctx: &ReducerContext, owner_guid: u64) {
-    remove_pet(ctx, owner_guid, true);
-}
-
-/// Removes the live pet of an owner that left at its last save: it returns as that save has it.
-pub(crate) fn despawn_pets_at_restart(ctx: &ReducerContext, owner_guid: u64) {
-    remove_pet(ctx, owner_guid, false);
-}
-
-fn remove_pet(ctx: &ReducerContext, owner_guid: u64, save: bool) {
     if let Some(pet) = summoned_pet(ctx, owner_guid).filter(|p| p.owner_guid != owner_guid) {
         crate::spell::charm::release(ctx, pet.guid);
     }
     if let Some(pet) = pet_of(ctx, owner_guid) {
-        if save {
-            save_pet(ctx, owner_guid);
-        }
+        save_pet(ctx, owner_guid);
         super::despawn_creature_entity(ctx, pet.guid);
     }
     forget_orders(ctx, owner_guid);

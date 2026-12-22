@@ -28,7 +28,7 @@ pub(crate) use script::{
 };
 pub(crate) use wide::{clear_wide_traps, rebuild_wide_traps, refresh_wide_traps, wide_radius};
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use lyracore_shared::constants::{go_activation, go_type};
 use lyracore_shared::eventai::ScriptTable;
@@ -208,7 +208,7 @@ fn placement_spawn_id(guid: u64) -> Option<u32> {
 }
 
 /// Raid unload deletes pool copies. Only the tagged point key survives a reroll.
-pub(crate) fn raid_respawn_key(ctx: &ReducerContext, object: &GameObject) -> u64 {
+pub(crate) fn respawn_key(ctx: &ReducerContext, object: &GameObject) -> u64 {
     placement_guid(ctx, object).unwrap_or(object.guid)
 }
 
@@ -2188,6 +2188,20 @@ pub(crate) fn chest_loot_released(ctx: &ReducerContext, looter_guid: u64, go_gui
         chest::close(ctx, chest, 0);
     } else {
         chest_emptied(ctx, looter_guid, chest, &template);
+    }
+}
+
+/// Releases each open chest as one of its looters would. A restart has closed their windows.
+pub(crate) fn release_chests_at_restart(ctx: &ReducerContext) {
+    let objects = ctx.db.game_gameobject();
+    let openers = ctx.db.game_corpse_loot_eligible();
+    let open: BTreeMap<u64, u64> = openers
+        .iter()
+        .map(|opener| (opener.corpse_guid, opener.eligible_guid))
+        .filter(|&(source, _)| objects.guid().find(source).is_some_and(|go| go.state == 1))
+        .collect();
+    for (chest, looter) in open {
+        chest_loot_released(ctx, looter, chest);
     }
 }
 

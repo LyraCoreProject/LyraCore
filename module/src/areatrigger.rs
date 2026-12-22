@@ -526,11 +526,16 @@ pub struct AreaTriggerCooldown {
     pub ready_at_secs: u64,
 }
 
-pub(crate) fn clear_instance_cooldowns(ctx: &ReducerContext, instance_id: u64) {
-    ctx.db
-        .game_area_trigger_cooldown()
-        .instance_id()
-        .delete(instance_id);
+/// `unloaded` keeps what vmangos saves with the run: `instance_blackrock_depths::Save` writes
+/// TYPE_BRIDGE.
+pub(crate) fn clear_instance_cooldowns(ctx: &ReducerContext, instance_id: u64, unloaded: bool) {
+    let timers = ctx.db.game_area_trigger_cooldown();
+    let bridge = cooldown_key(instance_id, named::blackrock::BRIDGE_TRIGGER);
+    let saved = timers.key().find(bridge).filter(|_| unloaded);
+    timers.instance_id().delete(instance_id);
+    if let Some(saved) = saved {
+        timers.insert(saved);
+    }
 }
 
 fn cooldown_key(instance_id: u64, trigger_id: u32) -> u128 {

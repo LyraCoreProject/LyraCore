@@ -608,27 +608,9 @@ pub fn update_plaguelands(ctx: &ReducerContext, schedule: PlaguelandsSchedule) {
     }
 }
 
-pub(crate) fn reset(ctx: &ReducerContext) {
-    let runtime = ctx.db.game_plaguelands_runtime();
-    if let Some(row) = runtime.map_id().find(0) {
-        ctx.db
-            .game_plaguelands_schedule()
-            .scheduled_id()
-            .delete(row.schedule_id);
-        runtime.map_id().delete(0);
-    }
-    let enabled = enabled(ctx);
-    let points = ctx.db.game_plaguelands_tower();
-    for tower in TOWERS {
-        let unused = points.entry().find(tower.entry).is_none();
-        if enabled && unused && services::is_new(ctx, tower.entry) {
-            continue;
-        }
-        services::remove(ctx, tower.entry);
-        points.entry().delete(tower.entry);
-    }
-    // The Shard Start recreates the map. Keep the capture clock idle until entry.
-    if enabled {
+/// Puts up the neutral towers of the new map. The capture clock stays idle until a player enters.
+pub(crate) fn restart(ctx: &ReducerContext) {
+    if enabled(ctx) {
         services::setup(ctx);
     }
 }

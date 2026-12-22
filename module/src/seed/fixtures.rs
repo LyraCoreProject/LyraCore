@@ -277,12 +277,11 @@ pub(crate) fn seed_taxi_fixture(ctx: &ReducerContext) {
     };
     let templates = ctx.db.game_creature_template();
     templates.entry().delete(taxi::FLIGHT_MASTER_ENTRY);
-    let template = templates.insert(template);
+    templates.insert(template);
 
-    crate::WorldEntity::delete(ctx, taxi::FLIGHT_MASTER_GUID);
     let spawns = ctx.db.game_creature_spawn();
     spawns.guid().delete(taxi::FLIGHT_MASTER_GUID);
-    let spawn = spawns.insert(CreatureSpawn::temporary(
+    spawns.insert(CreatureSpawn::temporary(
         ctx,
         taxi::FLIGHT_MASTER_GUID,
         taxi::FLIGHT_MASTER_ENTRY,
@@ -290,10 +289,6 @@ pub(crate) fn seed_taxi_fixture(ctx: &ReducerContext) {
         0,
         [taxi::SOURCE_X, taxi::SOURCE_Y, taxi::SOURCE_Z, 0.0],
     ));
-    crate::creatures::insert_creature_entity(
-        ctx,
-        crate::creatures::build_creature_entity(ctx, &spawn, &template, 0, 0),
-    );
 }
 
 pub(crate) fn tempered_blade_template(entry: u32) -> ItemTemplate {

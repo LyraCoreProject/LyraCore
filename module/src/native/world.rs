@@ -904,15 +904,6 @@ pub(super) fn detach_restarted(ctx: &ReducerContext, connection_id: ConnectionId
     }
 }
 
-/// A Character whose login a restart cut off on its way to another map never entered the world, so
-/// it keeps its earlier logout.
-pub(super) fn forget_redirected(ctx: &ReducerContext) {
-    let redirects = ctx.db.game_character_login_redirect();
-    for redirect in redirects.iter().collect::<Vec<_>>() {
-        redirects.character_guid().delete(redirect.character_guid);
-    }
-}
-
 pub(super) fn detach(ctx: &ReducerContext, player: &NativePlayer, departure: CharacterDeparture) {
     let connection_id = player.connection_id;
     let guid = player.character_guid;

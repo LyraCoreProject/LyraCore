@@ -6,7 +6,7 @@ use spacetimedb::{reducer, table, ReducerContext, ScheduleAt, Table, TimeDuratio
 
 pub(super) const DEPTHS: u32 = 230;
 pub(super) const SPIRE: u32 = 229;
-pub(super) const BRIDGE_TRIGGER: u32 = 1786;
+pub(crate) const BRIDGE_TRIGGER: u32 = 1786;
 pub(super) const UBRS_TRIGGER: u32 = 2046;
 
 const GUARDSMAN: u32 = 8891;
