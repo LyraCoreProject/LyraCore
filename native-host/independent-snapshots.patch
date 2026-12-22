@@ -1,5 +1,5 @@
 diff --git i/crates/snapshot/src/lib.rs w/crates/snapshot/src/lib.rs
-index a92b287..b245cf3 100644
+index 7584ea6..d95ae84 100644
 --- i/crates/snapshot/src/lib.rs
 +++ w/crates/snapshot/src/lib.rs
 @@ -283,11 +283,22 @@ struct UnflushedSnapshotInner {
