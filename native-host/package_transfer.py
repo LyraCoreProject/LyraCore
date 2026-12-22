@@ -1,4 +1,4 @@
-from package_groups import package_character, shards
+from package_groups import enter, package_character, shards
 
 
 def check(host):
@@ -127,6 +127,7 @@ def check(host):
         host.rows('SELECT guid FROM game_character', world)
     settled(east, crossing, 1)
     take(east, crossing)
+    enter(host, west, alpha)
     # The outage stands in for an east Shard on an older Module.
     host.call('debug_set_peer_call_outage', [True], database=east)
     returning = request(west, alpha, backward)
@@ -136,10 +137,8 @@ def check(host):
     host.call('debug_set_peer_call_outage', [False], database=east)
     arrived(west, east, alpha, returning)
     take(west, returning)
+    enter(host, east, beta)
     entry = request(east, alpha, entrance)
-    host.restart()
-    for world in worlds:
-        host.rows('SELECT guid FROM game_character', world)
     arrived(east, dungeon, alpha, entry)
     run = host.rows(f'SELECT instance_id FROM game_world_entity WHERE guid = {alpha}', dungeon)[0][0]
     assert run != 0
