@@ -31,10 +31,10 @@ pub(crate) async fn run(
         .await;
         match result {
             Ok(removed) if removed > 0 => {
-                log::info!("Development reload retained two snapshots; removed {removed} commit log segments");
+                log::info!("Replica {replica_id} pruned {removed} commit log segments");
             }
             Ok(_) => {}
-            Err(error) => log::warn!("Development reload history cleanup pass failed: {error:#}"),
+            Err(error) => log::warn!("Replica {replica_id} history cleanup failed: {error:#}"),
         }
     }
 }

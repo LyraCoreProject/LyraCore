@@ -2190,18 +2190,16 @@ After you replace the binary, restart the unit and repeat those checks. Never de
 `/var/lib/lyracore/spacetimedb` during an upgrade: it is the node's database state. The unit binds
 to loopback. Do not change its listen address to expose it.
 
-### SpacetimeDB never deletes its own history
+### Protect the Realm's recovery history
 
-SpacetimeDB 2.7.1 keeps every commit-log segment, snapshot and daily module log until someone
-deletes them. On a busy Shard this fills the disk: on 2026-09-28 the `lyracore` database held
-73 GB of history, and the next deploy had no room to build. The Native Host's own cleanup runs only
-during Development reload.
+The Native Host keeps the two newest valid snapshots and the commit-log segments needed to
+restart from either one. Never delete files under `replicas/` by hand or run an external pruner
+alongside it. A gap in the replay log can prevent recovery.
 
-Never delete files under `replicas/` by hand. A restart needs the newest valid snapshot and every
-segment after it, and a gap between segments stops the database from starting. Deleting a segment
-in the middle, or the newest snapshot, makes the database unrecoverable. Install the pruner, the
-disk monitor and the journald cap from the [disk policy](./operations/disk-policy.md) before
-another sustained bot run.
+Set `LYRACORE_KEEP_FULL_HISTORY=1` before starting the Host if you need to keep all history.
+This can fill the disk even with a few Characters online. In either mode, monitor free space.
+Failed snapshot validation stops that cleanup pass, and daily Module logs need separate
+rotation. See the [disk policy](./operations/disk-policy.md).
 
 ### Hunter pet family scale
 

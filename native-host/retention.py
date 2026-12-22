@@ -1,6 +1,7 @@
 import os
 import struct
 import time
+from unittest.mock import patch
 
 import reload
 
@@ -8,27 +9,47 @@ CONFIG = '[commitlog]\nmax-segment-size = 33554432\n'
 
 
 def check(host):
-    """Runs the reload check on a development Host, then checks history cleanup and recovery,
-    then restarts as a normal Host and checks that it keeps history."""
     reload.run(host)
     host.await_empty('game_native_player')
     check_cleanup(host)
+
     host.restart(dev=False)
-    check_normal(host)
+    old_snapshots, old_segments = history(host)
+    rotate_log(host, 21)
+    check_cleanup(host, [*old_snapshots, old_segments[0]])
+
+    with patch.dict(os.environ, LYRACORE_KEEP_FULL_HISTORY='1'):
+        host.restart()
+    check_full_history(host)
 
 
-def check_cleanup(host):
-    data = host.data
+def rotate_log(host, first):
+    wasm = host.module.read_bytes()
+    for iteration in range(first, first + 6):
+        section = b'\x13native-reload-check' + bytes([iteration])
+        host.publish(wasm + b'\x00' + bytes([len(section)]) + section)
 
-    def files():
-        snapshots = sorted(path for path in data.glob('replicas/*/snapshots/*.snapshot_dir')
-            if (path / (path.stem + '.snapshot_bsatn')).is_file() and not path.with_suffix('.lock').exists())
-        segments = sorted(data.glob('replicas/*/clog/*.log'))
-        return snapshots, segments
 
+def snapshot_file(path):
+    return path / (path.stem + '.snapshot_bsatn')
+
+
+def history(host):
+    snapshots = sorted(path for path in host.data.glob('replicas/*/snapshots/*.snapshot_dir')
+        if snapshot_file(path).is_file() and not path.with_suffix('.lock').exists())
+    segments = sorted(host.data.glob('replicas/*/clog/*.log'))
+    return snapshots, segments
+
+
+def compressed(path):
+    with path.open('rb') as file:
+        return file.read(4) == b'\x28\xb5\x2f\xfd'
+
+
+def check_cleanup(host, obsolete=()):
     for _ in range(300):
-        snapshots, segments = files()
-        if len(snapshots) == 2 and 1 <= len(segments) <= 4:
+        snapshots, segments = history(host)
+        if len(snapshots) == 2 and 1 <= len(segments) <= 4 and not any(path.exists() for path in obsolete):
             older = int(snapshots[0].name.split('.')[0])
             starts = [int(path.name.split('.')[0]) for path in segments]
             if 0 < starts[0] <= older + 1 and (len(starts) == 1 or starts[1] > older + 1):
@@ -36,6 +57,8 @@ def check_cleanup(host):
         time.sleep(0.1)
     else:
         raise AssertionError(f'cleanup did not retain two snapshots and a shortened log: {snapshots}, {segments}')
+    assert not any(compressed(path) for path in segments)
+    assert not any(compressed(snapshot_file(path)) for path in snapshots)
     queries = [
         'SELECT program_hash FROM st_module',
         'SELECT id, username FROM game_account',
@@ -60,8 +83,10 @@ def check_cleanup(host):
     host.restart()
     verify()
 
+    invalid = set(host.data.glob('replicas/*/snapshots/*.invalid_snapshot'))
+
     def damage_latest_snapshot():
-        current, _ = files()
+        current, _ = history(host)
         assert len(current) >= 2
         newest = current[-1] / 'objects'
         older = current[-2] / 'objects'
@@ -79,29 +104,20 @@ def check_cleanup(host):
 
     host.restart(damage_latest_snapshot)
     verify()
-    assert list(data.glob('replicas/*/snapshots/*.invalid_snapshot'))
+    assert set(host.data.glob('replicas/*/snapshots/*.invalid_snapshot')) - invalid
 
 
-def check_normal(host):
-    data = host.data
-    wasm = host.module.read_bytes()
-    old_segments = set(data.glob('replicas/*/clog/*.log'))
-    old_snapshots = set(data.glob('replicas/*/snapshots/*.snapshot_dir'))
-    for iteration in range(21, 27):
-        section = b'\x13native-reload-check' + bytes([iteration])
-        host.publish(wasm + b'\x00' + bytes([len(section)]) + section)
+def check_full_history(host):
+    old_snapshots, old_segments = history(host)
+    assert old_snapshots and old_segments
+    rotate_log(host, 27)
     for _ in range(300):
-        snapshots = set(data.glob('replicas/*/snapshots/*.snapshot_dir'))
-        compressed = []
-        for path in old_segments:
-            if path.exists():
-                with path.open('rb') as segment:
-                    if segment.read(4) == b'\x28\xb5\x2f\xfd':
-                        compressed.append(path)
-        if len(snapshots) > 2 and compressed:
+        snapshots, segments = history(host)
+        if (len(snapshots) > 2 and any(compressed(path) for path in old_segments)
+                and any(compressed(snapshot_file(path)) for path in old_snapshots)):
             break
         time.sleep(0.1)
     else:
-        raise AssertionError('normal Host did not retain and compress history after rotation')
-    assert old_snapshots <= snapshots
-    assert all(path.exists() for path in old_segments)
+        raise AssertionError('full-history Host did not retain and compress history after rotation')
+    assert set(old_snapshots) <= set(snapshots)
+    assert set(old_segments) < set(segments)

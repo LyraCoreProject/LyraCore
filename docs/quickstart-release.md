@@ -76,7 +76,12 @@ Type `yes` after the licensing notice. The default `full-world` import uses the 
 vmangos `db_latest` snapshot and your client's `Data/` folder. For a quicker look, add
 `--world-profile alliance-single`.
 
-Allow about an hour for the full world and at least 8 GiB of disk space for the project.
+Allow about an hour for the full world. Start with **20 GiB free** for the project.
+A full import used 7.4 GiB in one run. For a workload like the alpha test, budget 5–6 GiB
+for recovery history and leave room for the next snapshot, logs and growth.
+The Native Host prunes history automatically. Check free space as the Realm grows.
+The [disk policy](./operations/disk-policy.md) explains the estimate and how to keep full history.
+
 The Realm needs about 4 GiB of memory during import. Leave extra memory for the importer
 and other programs. Collision geometry took about 50 minutes in
 [one measured run](./importing-the-world.md#time-memory-and-disk). Long stages print
