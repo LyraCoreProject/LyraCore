@@ -53,19 +53,8 @@ pub(crate) struct EffectHit {
     pub healed: Option<u32>,
     pub energized: u32,
     pub power_type: u8,
-    /// The unit did not take the Aura, stayed where it was, or is still waiting for the impact.
-    pub not_taken: bool,
 }
 impl EffectHit {
-    pub(super) fn was_taken(&self) -> bool {
-        !self.not_taken && !matches!(self.item, ItemGrantOutcome::Refused)
-    }
-    pub(super) fn in_flight() -> Self {
-        Self {
-            not_taken: true,
-            ..Self::default()
-        }
-    }
     fn logged(entry: ExecuteLog) -> Self {
         Self {
             execute: vec![entry],
@@ -1892,7 +1881,7 @@ pub(crate) fn aura_apply_amount(
     source_item: u64,
     triggered: bool,
     dr: Option<stacking::DrHit>,
-) -> bool {
+) {
     let points = crate::spell::area_aura::own_points(ctx, hdr, caster_guid, target_guid, amount);
     let duration_ms = if hdr.cast_flags & CAST_FLAG_COMBO_FINISHER != 0 {
         let combo = crate::combo::held_points(ctx, caster_guid);
@@ -1906,7 +1895,7 @@ pub(crate) fn aura_apply_amount(
     let duration_ms = match dr {
         Some(hit) => {
             let Some(ms) = hit.duration(duration_ms) else {
-                return false;
+                return;
             };
             ms
         }
@@ -1924,7 +1913,7 @@ pub(crate) fn aura_apply_amount(
         relays_overflow: true,
         triggered,
     };
-    place_aura_with_dr(ctx, e, hdr, &placement, dr, false)
+    place_aura_with_dr(ctx, e, hdr, &placement, dr, false);
 }
 
 fn aura_expiry(ctx: &ReducerContext, duration_ms: u32) -> Timestamp {
@@ -3203,7 +3192,7 @@ fn apply_aura_effect(
 ) -> EffectHit {
     let hit = dr.on_aura(ctx, caster_guid, target_guid);
     let amount = aura_points(ctx, e, hdr, caster_guid, target_guid, points);
-    let placed = aura_apply_amount(
+    aura_apply_amount(
         ctx,
         e,
         hdr,
@@ -3228,10 +3217,7 @@ fn apply_aura_effect(
     {
         break_channel(ctx, target_guid);
     }
-    EffectHit {
-        not_taken: !placed,
-        ..EffectHit::none()
-    }
+    EffectHit::none()
 }
 
 /// `secondary_target` marks a unit after the first that the cast reached.
@@ -3855,11 +3841,8 @@ fn apply_reposition_effect(
             EffectHit::none()
         }
         E_TELEPORT_UNITS => {
-            let moved = teleport_to_spell_position(ctx, e.spell_id, target_guid);
-            EffectHit {
-                not_taken: !moved,
-                ..EffectHit::none()
-            }
+            teleport_to_spell_position(ctx, e.spell_id, target_guid);
+            EffectHit::none()
         }
         E_DISMOUNT => {
             // Older imports only encoded mount dispels, with no parameter.
@@ -3930,7 +3913,7 @@ fn teleport_relative(
     }
 }
 
-fn teleport_to_spell_position(ctx: &ReducerContext, spell_id: u32, target_guid: u64) -> bool {
+fn teleport_to_spell_position(ctx: &ReducerContext, spell_id: u32, target_guid: u64) {
     let Some(to) = ctx
         .db
         .game_spell_target_position()
@@ -3938,24 +3921,23 @@ fn teleport_to_spell_position(ctx: &ReducerContext, spell_id: u32, target_guid: 
         .find(spell_id)
     else {
         log::info!("spell {spell_id} E_TELEPORT_UNITS has no target position");
-        return false;
+        return;
     };
     let Some(mut unit) = ctx.db.game_world_entity().guid().find(target_guid) else {
-        return false;
+        return;
     };
     if !unit.is_player() {
-        let near = unit.map_id == to.map_id;
-        if near {
+        if unit.map_id == to.map_id {
             unit.leg_ends_ms = 0;
             unit.turn(to.orientation);
             unit.place(to.x, to.y, to.z, crate::world::MoveClock::Unchanged)
                 .unexplored();
             crate::creatures::leg::park_facing(ctx, &unit.update(ctx), to.orientation);
         }
-        return near;
+        return;
     }
     if crate::taxi::is_in_flight(ctx, target_guid) {
-        return false;
+        return;
     }
     let pose = [to.x, to.y, to.z, to.orientation];
     let moved = if to.map_id == unit.map_id {
@@ -3963,10 +3945,9 @@ fn teleport_to_spell_position(ctx: &ReducerContext, spell_id: u32, target_guid: 
     } else {
         crate::world::teleport(ctx, target_guid, to.map_id, 0, pose)
     };
-    if let Err(refusal) = &moved {
+    if let Err(refusal) = moved {
         log::info!("spell {spell_id} teleport: {target_guid} stays put: {refusal}");
     }
-    moved.is_ok()
 }
 
 /// vmangos `Spell::DoCreateItem`: another caster's cast fills the bags of the Character it targets.

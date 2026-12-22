@@ -5,8 +5,8 @@ use lyracore_package_delta::{
 };
 use lyracore_shared::constants::npc_flags;
 use lyracore_shared::spell::taxonomy::{
-    A_MOD_STAT, A_PERIODIC_SELF_TRIGGER, E_ADD_HONOR, E_CREATE_ITEM, E_LEARN_SPELL, P_ITEM_ENTRY,
-    P_STAT_ID, STAT_STR, T_AREA_ALLY, T_SELF, T_TARGET_ALLY,
+    A_MOD_STAT, E_ADD_HONOR, E_CREATE_ITEM, E_LEARN_SPELL, P_ITEM_ENTRY, P_STAT_ID, STAT_STR,
+    T_SELF, T_TARGET_ALLY,
 };
 use lyracore_test_support::{ReducerConnection, Standalone};
 
@@ -21,7 +21,6 @@ const TEACHER: u32 = 5_091_303;
 const FIRST_TAUGHT: u32 = 5_091_304;
 const SECOND_TAUGHT: u32 = 5_091_305;
 const CONJURER: u32 = 5_091_306;
-const LATE_CONJURER: u32 = 5_091_307;
 
 const CMSG_QUESTGIVER_REQUEST_REWARD: u32 = 0x18C;
 const CMSG_QUESTGIVER_CHOOSE_REWARD: u32 = 0x18E;
@@ -146,16 +145,12 @@ pub(super) fn buff(shard: &Standalone, spell_id: u32, target: u8) {
 
 fn conjurer(shard: &Standalone) {
     spell(shard, CONJURER, &[]);
-    creates_jerky(shard, CONJURER, 0);
-}
-
-fn creates_jerky(shard: &Standalone, spell_id: u32, index: u8) {
     shard.insert_row(
         "game_spell_effect",
         &[
-            ("id", &packed_spell_effect_id(spell_id, index)),
-            ("spell_id", &spell_id),
-            ("effect_index", &index),
+            ("id", &packed_spell_effect_id(CONJURER, 0)),
+            ("spell_id", &CONJURER),
+            ("effect_index", &0),
             ("kind", &E_CREATE_ITEM),
             ("base_points", &1),
             ("target", &T_TARGET_ALLY),
@@ -178,71 +173,6 @@ fn conjurer_with(shard: &Standalone, change: &str) {
     ));
 }
 
-/// An Aura of 1.5 seconds that casts [`CONJURER`] after one.
-fn late_conjurer(shard: &Standalone) {
-    conjurer(shard);
-    spell(
-        shard,
-        LATE_CONJURER,
-        &[(A_PERIODIC_SELF_TRIGGER, T_TARGET_ALLY, CONJURER)],
-    );
-    shard.assert_sql(&format!(
-        "UPDATE game_spell SET duration_ms = 1500 WHERE spell_id = {LATE_CONJURER}"
-    ));
-    shard.assert_sql(&format!(
-        "UPDATE game_spell_effect SET period_ms = 1000 WHERE spell_id = {LATE_CONJURER}"
-    ));
-}
-
-/// The reward creates five jerky, and the Character has 4 of a stack of 5 and `free` empty slots.
-fn nearly_full_bags(shard: &Standalone, guid: u64, free: usize) {
-    shard.assert_sql(&format!(
-        "UPDATE game_spell_effect SET base_points = 5 WHERE spell_id = {CONJURER}"
-    ));
-    shard.assert_sql(&format!(
-        "UPDATE game_item_template SET max_stack = 1 WHERE entry = {FIXTURE_BLADE}"
-    ));
-    shard.assert_sql(&format!(
-        "UPDATE game_item_template SET max_stack = 5 WHERE entry = {FIXTURE_JERKY}"
-    ));
-    shard.assert_sql(&format!(
-        "DELETE FROM game_item_instance WHERE owner_guid = {guid}"
-    ));
-    grant(shard, guid, FIXTURE_JERKY, "4");
-    for _ in free..15 {
-        grant(shard, guid, FIXTURE_BLADE, "1");
-    }
-}
-
-fn grant(shard: &Standalone, guid: u64, entry: u32, count: &str) {
-    shard.assert_call(
-        "debug_grant_item",
-        &[&guid.to_string(), &entry.to_string(), count],
-    );
-}
-
-fn jerky_stacks(shard: &Standalone, guid: u64) -> Vec<u32> {
-    let mut stacks: Vec<_> = shard
-        .query_rows(&format!(
-            "SELECT stack_count FROM game_item_instance WHERE owner_guid = {guid} AND entry = {FIXTURE_JERKY}"
-        ))
-        .iter()
-        .map(|row| row["stack_count"].parse().unwrap())
-        .collect();
-    stacks.sort_unstable();
-    stacks
-}
-
-fn drop_a_blade(shard: &Standalone, guid: u64) {
-    let blade = shard.query_rows(&format!(
-        "SELECT guid FROM game_item_instance WHERE owner_guid = {guid} AND entry = {FIXTURE_BLADE}"
-    ))[0]["guid"]
-        .clone();
-    shard.assert_sql(&format!(
-        "DELETE FROM game_item_instance WHERE guid = {blade}"
-    ));
-}
-
 fn advance(connection: &mut ReducerConnection, millis: u32) {
     for _ in 0..millis.div_ceil(50) {
         connection
@@ -251,24 +181,9 @@ fn advance(connection: &mut ReducerConnection, millis: u32) {
     }
 }
 
-fn fill_buff_slots(shard: &Standalone, guid: u64) {
-    shard.assert_call(
-        "debug_fill_aura_slots",
-        &[&guid.to_string(), "1", "false", "32"],
-    );
-}
-
-fn free_buff_slots(shard: &Standalone, guid: u64) {
-    shard.assert_sql(&format!("DELETE FROM game_aura WHERE target_guid = {guid}"));
-}
-
 fn turn_in(stage: &mut Stage) -> Vec<(u16, Vec<u8>)> {
-    turn_in_quest(stage, QUEST)
-}
-
-fn turn_in_quest(stage: &mut Stage, quest: u32) -> Vec<(u16, Vec<u8>)> {
     let mut body = stage.giver.to_le_bytes().to_vec();
-    body.extend(quest.to_le_bytes());
+    body.extend(QUEST.to_le_bytes());
     body.extend(0u32.to_le_bytes());
     request(&mut stage.connection, CMSG_QUESTGIVER_CHOOSE_REWARD, body)
 }
@@ -745,49 +660,6 @@ fn a_timed_reward_that_a_logout_interrupts_is_cast_once_at_the_next_login() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn a_reward_item_that_does_not_fit_comes_at_a_login_with_room() {
-    let mut stage = stage("quest-reward-owed-item", 0, CONJURER);
-    conjurer(&stage.shard);
-    let guid = stage.character;
-    stage.shard.assert_sql(&format!(
-        "UPDATE game_item_template SET max_stack = 1 WHERE entry = {FIXTURE_BLADE} OR entry = {FIXTURE_JERKY}"
-    ));
-    stage.shard.assert_sql(&format!(
-        "DELETE FROM game_item_instance WHERE owner_guid = {guid}"
-    ));
-    for _ in 0..16 {
-        stage.shard.assert_call(
-            "debug_grant_item",
-            &[&guid.to_string(), &FIXTURE_BLADE.to_string(), "1"],
-        );
-    }
-
-    turn_in(&mut stage);
-    let Stage {
-        shard, connection, ..
-    } = stage;
-    assert_eq!(jerky_owned_by(&shard, guid), 0);
-    assert_eq!(owed(&shard), 1);
-
-    drop(connection);
-    let connection = enter(&shard, guid);
-    assert_eq!(owed(&shard), 1);
-
-    let blade = shard.query_rows(&format!(
-        "SELECT guid FROM game_item_instance WHERE owner_guid = {guid}"
-    ))[0]["guid"]
-        .clone();
-    shard.assert_sql(&format!(
-        "DELETE FROM game_item_instance WHERE guid = {blade}"
-    ));
-    drop(connection);
-    let _connection = enter(&shard, guid);
-    assert_eq!(jerky_owned_by(&shard, guid), 1);
-    assert_eq!(owed(&shard), 0);
-}
-
-#[test]
-#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_reward_whose_character_dies_before_the_cast_ends_comes_at_a_later_login() {
     let mut stage = stage("quest-reward-owed-dead", 0, CONJURER);
     conjurer_with(&stage.shard, "cast_time_ms = 1000");
@@ -819,339 +691,103 @@ fn a_reward_whose_character_dies_before_the_cast_ends_comes_at_a_later_login() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn a_reward_in_flight_is_owed_until_it_lands() {
-    let mut stage = stage("quest-reward-flight", 0, CONJURER);
-    conjurer_with(&stage.shard, "speed_yps = 5.0");
-    let guid = stage.character;
-    let carried = jerky_owned_by(&stage.shard, guid);
-
-    turn_in(&mut stage);
-    assert_eq!(jerky_owned_by(&stage.shard, guid), carried);
-    assert_eq!(owed(&stage.shard), 1);
-
-    advance(&mut stage.connection, 2_000);
-    assert_eq!(jerky_owned_by(&stage.shard, guid), carried + 1);
-    assert_eq!(owed(&stage.shard), 0);
-}
-
-#[test]
-#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn a_reward_in_flight_at_a_login_is_paid_once() {
-    let mut stage = stage("quest-reward-flight-login", 0, CONJURER);
-    conjurer_with(&stage.shard, "speed_yps = 5.0");
-    let guid = stage.character;
-    let carried = jerky_owned_by(&stage.shard, guid);
-    turn_in(&mut stage);
-    let Stage {
-        shard, connection, ..
-    } = stage;
-    assert_eq!(owed(&shard), 1);
-
-    drop(connection);
-    let mut connection = enter(&shard, guid);
-    assert_eq!(jerky_owned_by(&shard, guid), carried + 1);
-    assert_eq!(owed(&shard), 0);
-
-    // The first missile still arrives, and finds the debt paid.
-    advance(&mut connection, 2_000);
-    assert_eq!(jerky_owned_by(&shard, guid), carried + 1);
-}
-
-#[test]
-#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn a_reward_that_an_aura_triggers_is_owed_until_the_trigger_fires() {
-    let mut stage = stage("quest-reward-trigger", 0, LATE_CONJURER);
-    late_conjurer(&stage.shard);
-    let guid = stage.character;
-    let carried = jerky_owned_by(&stage.shard, guid);
-    turn_in(&mut stage);
-    let Stage {
-        shard,
-        mut connection,
-        ..
-    } = stage;
-    assert_eq!(aura_casters(&shard, guid, LATE_CONJURER).len(), 1);
-    assert_eq!(owed(&shard), 1);
-
-    // What is left of the Aura is shorter than its interval, so the login casts it anew.
-    advance(&mut connection, 750);
-    drop(connection);
-    let mut connection = enter(&shard, guid);
-    assert_eq!(aura_casters(&shard, guid, LATE_CONJURER).len(), 1);
-    assert_eq!(jerky_owned_by(&shard, guid), carried);
-    assert_eq!(owed(&shard), 1);
-
-    // So does its removal before the trigger.
-    advance(&mut connection, 500);
-    shard.assert_call(
-        "debug_shed_spell_auras",
-        &[&guid.to_string(), &LATE_CONJURER.to_string()],
-    );
-    assert!(aura_casters(&shard, guid, LATE_CONJURER).is_empty());
-    advance(&mut connection, 50);
-    assert_eq!(aura_casters(&shard, guid, LATE_CONJURER).len(), 1);
-    assert_eq!(owed(&shard), 1);
-
-    advance(&mut connection, 1_050);
-    assert_eq!(jerky_owned_by(&shard, guid), carried + 1);
-    assert_eq!(owed(&shard), 0);
-    advance(&mut connection, 2_000);
-    assert_eq!(jerky_owned_by(&shard, guid), carried + 1);
-}
-
-#[test]
-#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn an_owed_reward_that_teaches_and_gives_is_paid_once_at_login() {
-    let mut stage = stage("quest-reward-teach-and-give", 0, TEACHER);
+fn an_owed_reward_that_teaches_is_paid_once_at_login() {
+    let mut stage = stage("quest-reward-owed-lesson", 0, TEACHER);
     buff(&stage.shard, FIRST_TAUGHT, T_SELF);
     spell(
         &stage.shard,
         TEACHER,
-        &[(E_LEARN_SPELL, T_TARGET_ALLY, FIRST_TAUGHT)],
+        &[
+            (E_LEARN_SPELL, T_TARGET_ALLY, FIRST_TAUGHT),
+            (E_ADD_HONOR, T_TARGET_ALLY, 0),
+        ],
     );
-    creates_jerky(&stage.shard, TEACHER, 1);
     stage.shard.assert_sql(&format!(
         "UPDATE game_spell SET cast_time_ms = 1000 WHERE spell_id = {TEACHER}"
     ));
-    let guid = stage.character;
-    let carried = jerky_owned_by(&stage.shard, guid);
-    turn_in(&mut stage);
-    let Stage {
-        shard, connection, ..
-    } = stage;
-    assert!(!knows(&shard, guid, FIRST_TAUGHT));
-
-    drop(connection);
-    let _connection = enter(&shard, guid);
-    assert!(knows(&shard, guid, FIRST_TAUGHT));
-    assert_eq!(jerky_owned_by(&shard, guid), carried + 1);
-    assert_eq!(owed(&shard), 0);
-}
-
-#[test]
-#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn a_reward_that_fits_only_in_part_stays_owed_as_a_whole() {
-    let mut stage = stage("quest-reward-part", 0, CONJURER);
-    conjurer(&stage.shard);
-    nearly_full_bags(&stage.shard, stage.character, 0);
-
-    turn_in(&mut stage);
-    assert_eq!(jerky_stacks(&stage.shard, stage.character), [4]);
-    assert_eq!(owed(&stage.shard), 1);
-}
-
-#[test]
-#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn a_reward_whose_room_goes_while_it_flies_stays_owed_as_a_whole() {
-    let mut stage = stage("quest-reward-flight-part", 0, CONJURER);
-    conjurer_with(&stage.shard, "speed_yps = 5.0");
-    let guid = stage.character;
-    nearly_full_bags(&stage.shard, guid, 1);
     turn_in(&mut stage);
     let Stage {
         shard,
-        mut connection,
+        connection,
+        character,
         ..
     } = stage;
+    assert!(!knows(&shard, character, FIRST_TAUGHT));
 
-    grant(&shard, guid, FIXTURE_BLADE, "1");
-    advance(&mut connection, 2_000);
-    assert_eq!(jerky_stacks(&shard, guid), [4]);
-    assert_eq!(owed(&shard), 1);
-
-    drop_a_blade(&shard, guid);
     drop(connection);
-    let mut connection = enter(&shard, guid);
-    advance(&mut connection, 2_000);
-    assert_eq!(jerky_stacks(&shard, guid), [4, 5]);
-    assert_eq!(owed(&shard), 0);
-}
-
-#[test]
-#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn a_reward_that_an_aura_triggers_into_full_bags_stays_owed_as_a_whole() {
-    let mut stage = stage("quest-reward-trigger-part", 0, LATE_CONJURER);
-    late_conjurer(&stage.shard);
-    let guid = stage.character;
-    nearly_full_bags(&stage.shard, guid, 0);
-    turn_in(&mut stage);
-    let Stage {
-        shard,
-        mut connection,
-        ..
-    } = stage;
-
-    advance(&mut connection, 2_000);
-    assert!(aura_casters(&shard, guid, LATE_CONJURER).is_empty());
-    assert_eq!(jerky_stacks(&shard, guid), [4]);
-    assert_eq!(owed(&shard), 1);
-
-    drop_a_blade(&shard, guid);
-    drop(connection);
-    let mut connection = enter(&shard, guid);
-    advance(&mut connection, 1_050);
-    assert_eq!(jerky_stacks(&shard, guid), [4, 5]);
-    assert_eq!(owed(&shard), 0);
-}
-
-#[test]
-#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn a_buff_that_the_character_refuses_stays_owed() {
-    let mut stage = stage("quest-reward-refused-buff", 0, SELF_BUFF);
-    buff(&stage.shard, SELF_BUFF, T_SELF);
-    let guid = stage.character;
-    fill_buff_slots(&stage.shard, guid);
-    turn_in(&mut stage);
-    let Stage {
-        shard, connection, ..
-    } = stage;
-    assert!(aura_casters(&shard, guid, SELF_BUFF).is_empty());
-    assert_eq!(owed(&shard), 1);
-
-    free_buff_slots(&shard, guid);
-    drop(connection);
-    let _connection = enter(&shard, guid);
-    assert_eq!(aura_casters(&shard, guid, SELF_BUFF).len(), 1);
-    assert_eq!(owed(&shard), 0);
-}
-
-#[test]
-#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn a_buff_refused_beside_honor_comes_later_without_the_honor() {
-    let mut stage = stage("quest-reward-honor-and-buff", 0, SELF_BUFF);
-    spell(
-        &stage.shard,
-        SELF_BUFF,
-        &[
-            (E_ADD_HONOR, T_TARGET_ALLY, 0),
-            (A_MOD_STAT, T_TARGET_ALLY, 0),
-        ],
+    let _connection = enter(&shard, character);
+    assert!(knows(&shard, character, FIRST_TAUGHT));
+    assert_eq!(
+        shard.query_rows("SELECT today_honor FROM game_character_honor")[0]["today_honor"],
+        "5"
     );
-    let guid = stage.character;
-    let honor = |shard: &Standalone| {
-        shard.query_rows("SELECT today_honor FROM game_character_honor")[0]["today_honor"].clone()
-    };
-    fill_buff_slots(&stage.shard, guid);
-    turn_in(&mut stage);
-    let Stage {
-        shard, connection, ..
-    } = stage;
-    assert_eq!(honor(&shard), "5");
-    assert!(aura_casters(&shard, guid, SELF_BUFF).is_empty());
-    assert_eq!(owed(&shard), 1);
-
-    free_buff_slots(&shard, guid);
-    drop(connection);
-    let _connection = enter(&shard, guid);
-    assert_eq!(aura_casters(&shard, guid, SELF_BUFF).len(), 1);
-    assert_eq!(honor(&shard), "5");
     assert_eq!(owed(&shard), 0);
 }
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn an_item_beside_an_aura_that_casts_the_rest_is_given_once() {
-    let mut stage = stage("quest-reward-item-and-trigger", 0, LATE_CONJURER);
-    late_conjurer(&stage.shard);
-    creates_jerky(&stage.shard, LATE_CONJURER, 1);
+fn a_reward_item_without_room_for_its_whole_stack_comes_by_mail() {
+    let mut stage = stage("quest-reward-mailed", 0, CONJURER);
+    conjurer_with(&stage.shard, "cast_time_ms = 1000");
     let guid = stage.character;
-    let jerky = |shard: &Standalone| jerky_stacks(shard, guid).iter().sum::<u32>();
-    let carried = jerky(&stage.shard);
-    turn_in(&mut stage);
-    let Stage {
-        shard,
-        mut connection,
-        ..
-    } = stage;
-    assert_eq!(jerky(&shard), carried + 1);
-    assert_eq!(owed(&shard), 1);
-
-    advance(&mut connection, 750);
-    drop(connection);
-    let mut connection = enter(&shard, guid);
-    assert_eq!(jerky(&shard), carried + 1);
-    assert_eq!(owed(&shard), 1);
-
-    advance(&mut connection, 1_050);
-    assert_eq!(jerky(&shard), carried + 2);
-    assert_eq!(owed(&shard), 0);
-}
-
-#[test]
-#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn two_rewards_of_one_aura_that_triggers_come_one_after_the_other() {
-    let mut stage = stage("quest-reward-trigger-twice", 0, LATE_CONJURER);
-    late_conjurer(&stage.shard);
-    let guid = stage.character;
-    let jerky = |shard: &Standalone| jerky_stacks(shard, guid).iter().sum::<u32>();
-    let carried = jerky(&stage.shard);
-    stage.shard.insert_row(
-        "game_quest_reward_spell",
-        &[
-            ("id", &900),
-            ("character_guid", &guid),
-            ("spell_id", &LATE_CONJURER),
-            ("effects", &1),
-        ],
-    );
-    turn_in(&mut stage);
-    assert_eq!(owed(&stage.shard), 2);
-
-    advance(&mut stage.connection, 1_050);
-    assert_eq!(jerky(&stage.shard), carried + 1);
-    assert_eq!(owed(&stage.shard), 1);
-
-    // The first Aura ends after 1.5 seconds, and the second one takes a second to fire.
-    advance(&mut stage.connection, 3_000);
-    assert_eq!(jerky(&stage.shard), carried + 2);
-    assert_eq!(owed(&stage.shard), 0);
-}
-
-#[test]
-#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn a_buff_that_only_another_unit_refuses_is_paid() {
-    const FRIENDS: u32 = 5_091_308;
-    let mut stage = stage("quest-reward-area-buff", 0, SELF_BUFF);
-    let (guid, giver) = (stage.character, stage.giver);
-    buff(&stage.shard, SELF_BUFF, T_AREA_ALLY);
     stage.shard.assert_sql(&format!(
-        "UPDATE game_spell_effect SET radius_yd = 10.0 WHERE spell_id = {SELF_BUFF}"
+        "UPDATE game_spell_effect SET base_points = 5 WHERE spell_id = {CONJURER}"
     ));
-    stage.shard.insert_row(
-        "game_faction_template",
-        &[
-            ("id", &FRIENDS),
-            ("faction", &FRIENDS),
-            ("faction_group", &1),
-            ("friend_group", &1),
-        ],
-    );
-    for unit in [guid, giver] {
+    for (entry, stack) in [(FIXTURE_BLADE, 1), (FIXTURE_JERKY, 5)] {
         stage.shard.assert_sql(&format!(
-            "UPDATE game_world_entity SET faction_template = {FRIENDS} WHERE guid = {unit}"
+            "UPDATE game_item_template SET max_stack = {stack} WHERE entry = {entry}"
         ));
     }
-    fill_buff_slots(&stage.shard, giver);
-    turn_in(&mut stage);
-    advance(&mut stage.connection, 500);
-    assert_eq!(aura_casters(&stage.shard, guid, SELF_BUFF).len(), 1);
-    assert!(aura_casters(&stage.shard, giver, SELF_BUFF).is_empty());
-    assert_eq!(owed(&stage.shard), 0);
+    stage.shard.assert_sql(&format!(
+        "DELETE FROM game_item_instance WHERE owner_guid = {guid}"
+    ));
+    let grant = |shard: &Standalone, entry: u32, count: &str| {
+        shard.assert_call(
+            "debug_grant_item",
+            &[&guid.to_string(), &entry.to_string(), count],
+        );
+    };
+    grant(&stage.shard, FIXTURE_JERKY, "4");
+    for _ in 0..14 {
+        grant(&stage.shard, FIXTURE_BLADE, "1");
+    }
 
-    // With free slots the giver takes it, so the first cast did reach the giver.
-    free_buff_slots(&stage.shard, giver);
-    let second = QUEST + 1;
-    saved_quest(&stage.shard, guid, second, 0, SELF_BUFF, false);
-    stage.shard.insert_row(
-        "game_creature_quest",
-        &[
-            ("id", &u64::from(second)),
-            ("creature_entry", &SCENARIO_QUESTGIVER_ENTRY),
-            ("quest_entry", &second),
-            ("role", &1),
-        ],
+    // The last slot goes during the cast, which leaves room for one of the five.
+    turn_in(&mut stage);
+    grant(&stage.shard, FIXTURE_BLADE, "1");
+    advance(&mut stage.connection, 1_050);
+
+    let stacks = stage.shard.query_rows(&format!(
+        "SELECT stack_count FROM game_item_instance WHERE owner_guid = {guid} AND entry = {FIXTURE_JERKY}"
+    ));
+    assert_eq!(stacks.len(), 1);
+    assert_eq!(stacks[0]["stack_count"], "4");
+    let letters = stage.shard.query_rows(&format!(
+        "SELECT item_entry, item_stack_count, sender_entry FROM game_mail WHERE recipient_guid = {guid}"
+    ));
+    assert_eq!(letters.len(), 1);
+    assert_eq!(
+        ["item_entry", "item_stack_count", "sender_entry"].map(|column| &letters[0][column]),
+        [
+            &FIXTURE_JERKY.to_string(),
+            "5",
+            &SCENARIO_QUESTGIVER_ENTRY.to_string()
+        ]
     );
-    turn_in_quest(&mut stage, second);
-    advance(&mut stage.connection, 500);
-    assert_eq!(aura_casters(&stage.shard, giver, SELF_BUFF).len(), 1);
+    assert_eq!(owed(&stage.shard), 0);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_buff_that_the_character_refuses_is_not_owed() {
+    let mut stage = stage("quest-reward-refused-buff", 0, SELF_BUFF);
+    buff(&stage.shard, SELF_BUFF, T_SELF);
+    stage.shard.assert_call(
+        "debug_fill_aura_slots",
+        &[&stage.character.to_string(), "1", "false", "32"],
+    );
+
+    turn_in(&mut stage);
+    assert!(aura_casters(&stage.shard, stage.character, SELF_BUFF).is_empty());
+    assert_eq!(owed(&stage.shard), 0);
 }

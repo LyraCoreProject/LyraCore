@@ -68,8 +68,6 @@ pub(crate) struct CastRequest {
     pub list_pass_ms: Option<u64>,
     /// An instant custom cast can launch from the Aura holder but credit its damage to the Aura caster.
     pub original_caster: Option<u64>,
-    /// The `game_quest_reward_spell` row that this cast pays when it reaches the Character.
-    pub quest_reward: Option<u64>,
 }
 
 impl CastRequest {
@@ -89,7 +87,6 @@ impl CastRequest {
             cooldown_category: None,
             list_pass_ms: None,
             original_caster: None,
-            quest_reward: None,
         }
     }
 
@@ -1653,12 +1650,6 @@ impl<'a> CastTargets<'a> {
         }
     }
 
-    fn aims(&self, e: &SpellEffect, unit: u64) -> bool {
-        self.selected
-            .get(&e.effect_index)
-            .is_some_and(|units| units.contains(&unit))
-    }
-
     /// The units `e` selected at settle, less any an earlier effect killed if `e` skips the dead.
     fn settled(&self, e: &SpellEffect) -> Vec<u64> {
         let units = self
@@ -2545,7 +2536,7 @@ fn run_spell_effects(
     let selected_effect = super::scripted_effect::selected_effect(hdr.spell_id, |max| {
         super::scripted_effect::caster_roll(ctx, caster_guid, max)
     });
-    let (mut landed, mut taken) = (Vec::new(), Vec::new());
+    let mut landed = Vec::new();
     if hdr.channelled() {
         targets.fire_target_triggers();
         // Spell::SendChannelStart sends the private bar before the public chain.
@@ -2826,7 +2817,7 @@ fn run_spell_effects(
                 };
                 let hit = if flights.defer(ctx, e, selected, t, points, crit) {
                     targets.answered.insert(selected);
-                    EffectHit::in_flight()
+                    EffectHit::default()
                 } else if e.kind != E_DAMAGE && super::targeting::effect_resisted(ctx, t, hdr, e) {
                     continue;
                 } else if let (E_CREATE_ITEM, Some(craft)) =
@@ -2890,9 +2881,6 @@ fn run_spell_effects(
                 {
                     shield_targets.insert(t);
                 }
-                if hit.was_taken() {
-                    remember_landed_effect(&mut taken, t, e.effect_index);
-                }
                 remember_landed_effect(&mut landed, t, e.effect_index);
                 unit_logs.add(t, &hit);
             }
@@ -2902,10 +2890,13 @@ fn run_spell_effects(
         crate::spell::periodic_tick::start_visual(ctx, caster_guid, hdr);
     }
     if let Some(ms) = flights.explicit_flight_ms(ctx) {
-        if effects
-            .iter()
-            .any(|e| targets.aims(e, target_guid) && crate::spell::effect_is_harmful(hdr, e))
-        {
+        if effects.iter().any(|e| {
+            targets
+                .selected
+                .get(&e.effect_index)
+                .is_some_and(|units| units.contains(&target_guid))
+                && crate::spell::effect_is_harmful(hdr, e)
+        }) {
             crate::combat::engage::launch_hostile_missile(ctx, caster_guid, target_guid, ms);
         }
     }
@@ -3001,11 +2992,6 @@ fn run_spell_effects(
     retain_arrivals(&mut landed, &in_flight);
     for &(target, _) in &landed {
         on_unit_hit(ctx, caster_guid, target, spell);
-    }
-    if let Some(owed) = request.quest_reward {
-        crate::quest::reward_spell::arrived(ctx, owed, spell, &taken, |e, unit| {
-            targets.aims(e, unit)
-        });
     }
     if matches!(origin, CastOrigin::Unseen) {
         cast_follow_up(ctx, request, &landed);
@@ -3958,39 +3944,6 @@ pub(in crate::spell) fn cast_triggered_with_origin(
     cast_triggered_with_item_entry(ctx, request, spell, origin, None)
 }
 
-/// The spell with only those effects that the quest reward has still to give.
-fn owed_part_of(
-    ctx: &ReducerContext,
-    request: &CastRequest,
-    owed: u64,
-    spell: &LoadedSpell,
-) -> Result<LoadedSpell, String> {
-    let header = &spell.header;
-    let caster = request.caster_guid;
-    // The highest roll, with the changes that `run_spell_effects` makes to it.
-    let most = |e: &SpellEffect| {
-        let points = effect_amount(
-            e.base_points,
-            e.die_sides,
-            e.per_level,
-            header.effect_level_delta(u32::from(request.level)),
-            e.die_sides.max(1) as u32 - 1,
-        );
-        let points =
-            crate::combo::effect_points(ctx, header, e, caster, request.target_guid, points);
-        crate::spell::spell_modifier::effect_points(ctx, caster, header, e, points)
-    };
-    let owed = crate::quest::reward_spell::effects_to_cast(ctx, owed, spell, most)?;
-    let effects = spell.effects.iter();
-    Ok(LoadedSpell {
-        header: header.clone(),
-        effects: effects
-            .filter(|e| owed & (1 << e.effect_index) != 0)
-            .cloned()
-            .collect(),
-    })
-}
-
 fn cast_triggered_with_item_entry(
     ctx: &ReducerContext,
     request: &CastRequest,
@@ -4011,13 +3964,6 @@ fn cast_triggered_with_item_entry(
         .guid()
         .find(caster_guid)
         .ok_or_else(|| format!("caster {caster_guid} not in world"))?;
-    let owed_part;
-    let spell = if let Some(owed) = request.quest_reward {
-        owed_part = owed_part_of(ctx, request, owed, spell)?;
-        &owed_part
-    } else {
-        spell
-    };
     let directed = crate::spell::dispel::directed(ctx, &caster, request.target_guid, spell);
     let spell = directed.as_ref().unwrap_or(spell);
     prepare_tonk_console(ctx, &caster, request.spell_id);
@@ -8269,21 +8215,19 @@ fn place_loaded_auras(
     crate::native::aura::relay_scope(ctx, || {
         for e in effects {
             match first_effect_amount.filter(|_| e.effect_index == 0) {
-                Some(amount) => {
-                    aura_apply_amount(
-                        ctx,
-                        &e,
-                        &hdr,
-                        caster,
-                        target_guid,
-                        target_guid,
-                        level,
-                        amount,
-                        0,
-                        false,
-                        None,
-                    );
-                }
+                Some(amount) => aura_apply_amount(
+                    ctx,
+                    &e,
+                    &hdr,
+                    caster,
+                    target_guid,
+                    target_guid,
+                    level,
+                    amount,
+                    0,
+                    false,
+                    None,
+                ),
                 None => aura_apply(
                     ctx,
                     &e,

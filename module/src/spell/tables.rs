@@ -968,9 +968,7 @@ pub(crate) fn resume_saved_auras(ctx: &ReducerContext, guid: u64) {
         super::delayed_script::watch_heartbeat(ctx, &aura, false);
         if let Some(saved) = paused.aura_id().find(aura.id) {
             paused.aura_id().delete(aura.id);
-            if saved.load(ctx, &mut aura)
-                && !crate::quest::reward_spell::recasts_at_login(ctx, &aura)
-            {
+            if saved.load(ctx, &mut aura) {
                 aura.update(ctx);
             } else {
                 Aura::delete_row(ctx, aura.id);
@@ -1418,7 +1416,6 @@ fn shed_in_scope(ctx: &ReducerContext, auras: Vec<Aura>, cause: Shed) {
         let Some(aura) = Aura::delete_row(ctx, aura.id) else {
             continue;
         };
-        crate::quest::reward_spell::aura_removed(ctx, &aura);
         super::source_behavior::wyvern_sting_removed(ctx, &aura);
         super::death_triggers::removed(ctx, &aura, cause);
         super::scripted_aura::removed(ctx, &aura, cause, cast_item);
@@ -2113,7 +2110,6 @@ impl PendingCast {
             cooldown_category: self.cooldown_category,
             list_pass_ms: None,
             original_caster: None,
-            quest_reward: None,
         }
     }
 }
@@ -2198,8 +2194,6 @@ pub struct PendingSpellImpact {
     // Harmful threat travels per target. Helpful threat travels with the first arrival.
     #[default(None::<Vec<ImpactThreatTarget>>)]
     pub threat_targets: Option<Vec<ImpactThreatTarget>>,
-    #[default(None::<u64>)]
-    pub quest_reward: Option<u64>,
 }
 
 #[table(accessor = game_spell_impact_event_live, public, event)]

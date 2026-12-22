@@ -303,19 +303,20 @@ The departure still has to remove the Aura of the spirit form (27827) from a Pri
 ### Rewards that are owed
 
 - **A quest reward that comes later.** A turn-in marks the quest rewarded and casts its spell on the
-  Character. That spell can take a cast time, fly, or put an Aura on the Character whose trigger
-  teleports it. If the player left first, only a spell that teaches was repeated at login
-  (`recover_reward_spells`); an Item or an Aura was lost. Since stage 2 the turn-in also inserts a row
-  in the Character-owned table `game_quest_reward_spell`, and world entry casts what is still there.
-  **The row names the effects that are owed. Each goes in the transaction that delivers it, and one
-  function decides that:** `reward_spell::arrived`, called where the effects of a cast or of its
-  impact have landed on the Character. A cast that was accepted proves nothing, because its target
-  can die or leave before it ends. The next cast applies only what the row still names, so that a
-  refused Aura does not give the honor beside it twice. An Aura that casts the reward later passes
-  the debt to that spell when it fires, and if the Aura goes first it is cast again at once. An Item
-  comes whole or stays owed: `effects_to_cast` asks for room in the transaction that applies the
-  effects, because the bags can fill while the spell flies. World entry repeats a lost lesson only
-  if nothing owes it.
+  Character, often with a cast time. If the player left first, only a spell that teaches was repeated
+  at login (`recover_reward_spells`), and any other reward was lost. Since stage 2 the turn-in also
+  inserts a row in the Character-owned table `game_quest_reward_spell`, and world entry casts what is
+  still there. **The accepted cast is the delivery** (`reward_spell::cast`): the spells, skill,
+  reputation, honor and Items that it gives and the end of the debt are one transaction. An Item that
+  does not fit whole goes by mail in that transaction instead. A buff or a teleport that comes to
+  nothing after the cast is not owed, because it is no lasting possession.
+
+  That is enough because no reward spell of the World Source gives something to keep in any other way:
+  of 114, 56 only teach, 8 give honor, 7 reputation and one an Item, and the one projectile and the
+  three Auras that cast a second spell carry a buff and teleports. The import reports a quest whose
+  reward breaks this (`quests.reward-spell-pays-late`). One spell reaches a lasting grant through the
+  Module: Arcane Cloaking (28006) attunes to Naxxramas. vMaNGOS does that with an Aura after two
+  seconds, and we do it with the cast.
 - **A won Item.** `settle_roll_grant` leaves the Item on the corpse, reserved for the winner, if the
   winner has full bags after Need or is out of the world. `award_single_roller` does the same. Since
   stage 2 that row is marked as won, and `clear_drops`, which every removal of loot goes through,
@@ -371,10 +372,10 @@ Each stage leaves a Realm that is safe to run. Each is one PR, except stage 2, w
    - *Owned and owed* (§5, §6): the complete save, the respawn time at death, the settled death of a
      Priest, the reward spells and the mailed Items. The native check `crash` kills the Host at
      random moments while Characters loot, trade, level, learn, turn in quests and buy, with reward
-     spells in flight and with corpses that go while they hold a won Item. It reads the last
+     spells still to be cast and with corpses that go while they hold a won Item. It reads the last
      committed state from the commit log. After the start, and again after the login, each Character
      must have exactly what it owned and was owed then, no less and no more, and in the end every
-     won Item must have come by mail. One more kill finds rewards that full bags have refused.
+     won Item must have come by mail. One more kill leaves rewards that the bags have no room for.
    - *Shard Stop* (§4) and the save every minute. The native check `shard-stop` stops the Host with
      SIGTERM and with SIGINT while Characters move and fight, and finds each at its last position,
      health and power. In `split-shard-stop` one Shard hangs and one fails. The third has saved, and

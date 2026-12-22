@@ -28,8 +28,7 @@ BACKPACK = range(23, 39)
 # The columns that `character::owned` compares and that both tables have.
 PROGRESS = ('money', 'xp', 'level', 'bank_bag_slots')
 TABLES = ('game_character', 'game_world_entity', 'game_item_instance', 'game_mail', 'game_corpse_loot',
-          'game_quest_reward_spell', 'game_character_quest', 'game_player_spell', 'game_player_reputation',
-          'game_pending_spell_impact')
+          'game_quest_reward_spell', 'game_character_quest', 'game_player_spell', 'game_player_reputation')
 
 
 def check(host):
@@ -53,7 +52,6 @@ def check(host):
         balance(before, guids, turns, kills)
         unchanged(before, state(host), guids)
         owed['reward spells'] += len(before['game_quest_reward_spell'])
-        owed['reward spells in flight'] += sum(row['spell_id'] == CONJURE for row in before['game_pending_spell_impact'])
         owed['Items on a corpse'] += sum(row['won'] for row in before['game_corpse_loot'])
         owed['Items in the mail'] += len(before['game_mail'])
         print(f'Killed after {moment:.2f} s. Turns so far: {dict(turns)}; owed so far: {dict(owed)}', flush=True)
@@ -61,36 +59,27 @@ def check(host):
         host.wait_until(lambda: not rows(host, 'game_quest_reward_spell'), 'a login did not pay an owed reward spell')
         unchanged(before, state(host), guids)
     assert len(turns) == 5, f'a Character never finished a turn: {turns}'
-    assert len(+owed) == 4, f'the Host never died with one of these owed: {owed}'
+    assert len(+owed) == 3, f'the Host never died with one of these owed: {owed}'
     assert any(row['bank_bag_slots'] for row in rows(host, 'game_character')), 'the shopper never bought a bank slot'
-    world = pay_with_little_room(host, world, guids)
+    world = pay_without_room(host, world, guids)
     pay_the_winner(host, world, guids)
 
 
-def pay_with_little_room(host, world, guids):
-    """Rewards in the air compete for the last room. Each one arrives whole or stays owed, also when
-    the Host dies then. Returns the clients of the new Host."""
+def pay_without_room(host, world, guids):
+    """Five rewards compete for the room of one, and the Host dies before every cast has ended. The
+    others come by mail, each one whole. Returns the clients of the new Host."""
     guid = guids['errander']
     fill(host, guid, REWARD + 2)
     before = belongings(state(host))[guid, JERKY]
     for _ in range(5):
         turn_in(host, world)
-    host.wait_until(lambda: len(rows(host, 'game_quest_reward_spell')) == 4, 'not one reward of five arrived')
-    time.sleep(2)  # The others land too.
-    refused = state(host)
-    assert len(refused['game_quest_reward_spell']) == 4, 'a reward without room is not owed any more'
-    assert belongings(refused)[guid, JERKY] == before + 5 * REWARD, (before, belongings(refused)[guid, JERKY])
     kill(host)
-    world = enter(host, guids)  # Without room this login cannot pay.
-    recovered = state(host)
-    assert len(recovered['game_quest_reward_spell']) == 4, 'a restart took a refused reward off the books'
-    unchanged(refused, recovered, guids)
-    host.sql(f'UPDATE game_item_template SET max_stack = {2 * JERKY_STACK} WHERE entry = {JERKY}')
-    world['errander'].close()
-    host.wait_until(lambda: not host.rows(f'SELECT guid FROM game_world_entity WHERE guid = {guid}'), 'the errander stayed')
-    world['errander'] = host.log_in(guid)
-    host.wait_until(lambda: not rows(host, 'game_quest_reward_spell'), 'a login with room did not pay an owed reward spell')
-    unchanged(refused, state(host), guids)
+    world = enter(host, guids)
+    host.wait_until(lambda: not rows(host, 'game_quest_reward_spell'), 'a login did not pay a reward spell without room')
+    paid = state(host)
+    letters = [row['item_stack_count'] for row in paid['game_mail'] if row['recipient_guid'] == guid]
+    assert letters == [REWARD] * 4, letters
+    assert belongings(paid)[guid, JERKY] == before + 5 * REWARD, (before, belongings(paid)[guid, JERKY])
     return world
 
 
@@ -126,8 +115,7 @@ def prepare(host):
     spell = {'power_type': 0, 'cost': 0, 'cast_time_ms': 0, 'gcd_ms': 0, 'cooldown_ms': 0, 'range_yd': 30,
         'duration_ms': 0, 'school_mask': 1, 'dispel_type': 0, 'mechanic': 0, 'max_stacks': 0, 'aura_interrupt': 0,
         'attributes': 0, 'spell_level': 1, 'max_level': 0, 'is_negative': False}
-    # A cast, and then a flight of a second.
-    insert(host, None, 'game_spell', spell | {'spell_id': CONJURE, 'name': 'Conjure Jerky', 'cast_time_ms': 400, 'speed_yps': 5.0})
+    insert(host, None, 'game_spell', spell | {'spell_id': CONJURE, 'name': 'Conjure Jerky', 'cast_time_ms': 1000})
     for lesson in LESSONS:
         insert(host, None, 'game_spell', spell | {'spell_id': lesson, 'name': f'Lesson {lesson}'})
     # E_CREATE_ITEM on T_TARGET_ALLY, with P_ITEM_ENTRY.

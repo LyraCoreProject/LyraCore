@@ -7,7 +7,6 @@ use crate::game_group;
 use crate::game_item_template;
 use crate::game_world_entity;
 use crate::group::{loot_method, Group};
-use crate::mail::Letter;
 use lyracore_shared::loot_roll::{event_kind as roll_event_kind, vote_kind};
 use lyracore_shared::mail::MailSender;
 
@@ -690,12 +689,6 @@ pub(crate) fn forget_deleted_looter(ctx: &ReducerContext, guid: u64) {
 
 /// Mails a won Item whose Loot Source goes before its winner took it.
 pub(super) fn mail_to_winner(ctx: &ReducerContext, row: &CorpseLoot) {
-    let template = ctx.db.game_item_template().entry().find(row.item_entry);
-    // A mailbox moves an Item without a template to `game_deleted_mail_item`.
-    let (subject, durability) = template.map_or_else(
-        || (format!("Item {}", row.item_entry), 0),
-        |template| (template.name, template.max_durability),
-    );
     let sender = if lyracore_shared::guid::is_gameobject(row.corpse_guid) {
         let object = ctx.db.game_gameobject().guid().find(row.corpse_guid);
         MailSender::Gameobject(object.map_or(0, |object| object.template_entry))
@@ -703,19 +696,13 @@ pub(super) fn mail_to_winner(ctx: &ReducerContext, row: &CorpseLoot) {
         let creature = ctx.db.game_world_entity().guid().find(row.corpse_guid);
         MailSender::Creature(creature.map_or(0, |unit| unit.entry))
     };
-    let item = crate::items::ItemSnapshot {
-        entry: row.item_entry,
-        stack_count: row.count.max(1),
-        durability,
-        random_property_id: row.random_property_id,
-        ..Default::default()
-    };
-    crate::mail::insert_letter(
+    crate::mail::send_item(
         ctx,
-        Letter {
-            sender,
-            ..Letter::from_character(0, row.reserved_for, subject, String::new(), 0, 0, item)
-        },
+        sender,
+        row.reserved_for,
+        row.item_entry,
+        row.count.max(1),
+        row.random_property_id,
     );
 }
 

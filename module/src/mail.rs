@@ -401,6 +401,37 @@ fn return_delay_secs(has_item: bool, same_account: bool) -> u32 {
 fn after_delay(now_micros: i64, delay_secs: u32) -> i64 {
     now_micros.saturating_add(i64::from(delay_secs) * 1_000_000)
 }
+/// Sends a new Item in a letter that names it.
+pub(crate) fn send_item(
+    ctx: &ReducerContext,
+    sender: MailSender,
+    recipient_guid: u64,
+    entry: u32,
+    count: u32,
+    random_property_id: u32,
+) {
+    let template = ctx.db.game_item_template().entry().find(entry);
+    // A mailbox moves an Item without a template to `game_deleted_mail_item`.
+    let (subject, durability) = template.map_or_else(
+        || (format!("Item {entry}"), 0),
+        |template| (template.name, template.max_durability),
+    );
+    let item = ItemSnapshot {
+        entry,
+        stack_count: count,
+        durability,
+        random_property_id,
+        ..Default::default()
+    };
+    insert_letter(
+        ctx,
+        Letter {
+            sender,
+            ..Letter::from_character(0, recipient_guid, subject, String::new(), 0, 0, item)
+        },
+    );
+}
+
 /// Sends a letter with an attachment that has no GUID yet. A mailbox gives one stack for each
 /// letter, so what is over follows in letters of its own.
 pub(crate) fn insert_letter(ctx: &ReducerContext, mut letter: Letter) -> u64 {

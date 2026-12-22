@@ -161,15 +161,13 @@ Character casts it. vmangos checks the raw implicit target for 21 or 25, so for 
 caster differs (the `reward_spell_caster`
 [deviation](../conformance/features/quests/quest_reward.toml)).
 
-The turn-in writes the spell to `game_quest_reward_spell` (`module/src/quest/reward_spell.rs`), with
-a bit in `effects` for each of its effects. An effect goes from the row in the transaction in which
-the Character takes it: when it lands with the cast or when its projectile lands. An Aura that casts
-the reward later passes the debt on when it fires, as a row for the spell that it casts. The last
-effect takes the row with it. Until then the rest is owed, whatever ends the cast: a logout, a death
-or a restart. An Aura or a teleport that the Character refuses stays owed, and so does an Item stack
-that does not fit whole. Each world entry casts on the Character the effects that are still owed and
-no others, and an Aura that goes before it fires is cast again at once. The table is
-Character-owned, and a Transfer carries it.
+The turn-in writes the spell to `game_quest_reward_spell` (`module/src/quest/reward_spell.rs`), and
+the transaction of the accepted cast deletes the row. Until then the spell is owed, whatever comes
+before the end of the cast time: a logout, a death or a restart. Each world entry casts what is still
+owed on the Character. If the bags cannot take every Item that the spell creates, the Items go by
+mail instead of the cast. The import reports a reward spell for which this is not enough
+([data ingestion](data-ingestion.md), `quests.reward-spell-pays-late`). The table is Character-owned,
+and a Transfer carries it.
 
 An `E_LEARN_SPELL` effect teaches a Character target its `trigger_spell` and that spell's dependent
 spells, and teaches any other target nothing, as vmangos `Spell::EffectLearnSpell` does. A
