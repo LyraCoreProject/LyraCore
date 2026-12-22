@@ -12,6 +12,7 @@ import time
 import traceback
 
 import admission
+import crash
 from eventai_speech import check_eventai_speech
 from headless import (AUTH_CHALLENGE, INSTANT_LOGOUT, Logon, cast, creates, creates_for, destroys, item_pointer, packed_guid, read_exact,
                       gameobject_guid, out_of_range, spell_go_misses, spell_go_parts, spell_id, teleport_ack, values)
@@ -6428,6 +6429,7 @@ ALONE = {
     'reload': (reload.run, {'dev': True, 'seeded': True}),
     'retention': (retention.check, {'dev': True, 'seeded': True, 'config': retention.CONFIG}),
     'volatile-tables': (volatile_tables.check, {'seeded': True, 'config': retention.CONFIG}),
+    'crash': (crash.check, {'seeded': True}),
     'admission-wait': (lambda host: admission.run(host, idle_seconds=92), {'seeded': True}),
     'recovery': (check_recovery, {'seeded': True}),
     'slow-readers': (check_slow_readers, {'seeded': True}),

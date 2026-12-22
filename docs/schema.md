@@ -161,6 +161,11 @@ Character casts it. vmangos checks the raw implicit target for 21 or 25, so for 
 caster differs (the `reward_spell_caster`
 [deviation](../conformance/features/quests/quest_reward.toml)).
 
+The turn-in writes the spell to `game_quest_reward_spell` (`module/src/quest/reward_spell.rs`) and
+the cast deletes the row when it succeeds. A logout can interrupt a spell with a cast time, and the
+Item of a spell may not fit in the bags. Then the spell stays owed, and each login casts what is left
+on the Character. The table is Character-owned, and a Transfer carries it.
+
 An `E_LEARN_SPELL` effect teaches a Character target its `trigger_spell` and that spell's dependent
 spells, and teaches any other target nothing, as vmangos `Spell::EffectLearnSpell` does. A
 grimoire's learn effect aims at the caster's pet, so it imports as `E_SCRIPTED` and teaches nothing.
@@ -453,8 +458,8 @@ that crosses maps. Its one-shot schedule fires at the next map change and arms t
 `game_transport_passenger` is private and holds one row per Passenger with its offset on the
 Transport. Leaving the Transport, a teleport other than its Transport's map crossing, or leaving
 the world deletes the row.
-`game_saved_passenger` holds a living rider's transport entry and relative pose from logout until login.
-For a static elevator, `elevator_guid` identifies the specific spawn on the character's saved map
+`game_saved_passenger` holds the transport entry and relative pose that a living rider had at its
+[last save](#game_character-modulesrccharacterrs). Login puts the rider back there. For a static elevator, `elevator_guid` identifies the specific spawn on the character's saved map
 and instance. Zero preserves the existing ship lookup. An unavailable or changed saved lift sends
 the rider home. Temporary lifts have no durable identity and do not resume after logout.
 The row travels with the Character if the ship moved to a different Shard while the rider was offline.
@@ -551,6 +556,17 @@ two eligible Characters, the tagger stays. `corpse_access` reads the row with th
 The corpse's loot teardown deletes it. A World Shard reads Group membership from its own
 `game_group_member` rows.
 
+`game_corpse_loot.won` marks an Item that a Loot Roll gave to `reserved_for`, who has not taken it,
+because the winner's bags were full or the winner was out of the world. Whatever clears the Loot
+Source first mails such an Item to the winner, from the creature or GameObject and with the Item's
+name as the subject. vmangos deletes it with the corpse.
+
+A creature's death writes its respawn time to `game_creature_spawn.respawn_at` and nowhere else.
+Until the corpse goes, `despawn_at` is set too, and the respawn pass leaves a spawn whose creature
+lies dead to the decay pass. `game_creature_corpse_timer` holds only how long the corpse lies. Some
+scripts set `respawn_at` for a creature that still lives, so a time there does not mean that it is
+dead.
+
 `mount_display_id` carries `UNIT_FIELD_MOUNTDISPLAYID` for both mounted mechanics, and the Module
 decides which one owns it:
 
@@ -631,9 +647,9 @@ In `game_hunter_pet`, `presence` is 1 while the pet is out, including across log
 world entry rebuilds it; 0 after a dismiss, a spirit release or the owner's death, so only Call Pet
 brings it back; 2 once it dies, so only Revive Pet does. Abandon, and a summon with a creature entry
 over a live Hunter pet, delete the row. `display_id` is the pet's model; 0 until the first build,
-which stores the model it chose. `saved_health` holds the health of a living pet that left the
-world; 0 means none is saved, and each build clears it. `saved_power` is retired: nothing writes or
-reads it. A Transfer carries all four columns.
+which stores the model it chose. `saved_health` holds the pet's health at its last save while it
+lived; 0 means none is saved. `saved_power` is retired: nothing writes or reads it. A Transfer
+carries all four columns.
 
 `game_hunter_pet.stable_slot` is 0 for the owner's Current Pet, otherwise the stable slot, 1 or 2,
 that holds it. A stabled pet keeps its row, so its level, XP, name, loyalty and happiness wait
@@ -643,11 +659,19 @@ unchanged; care stops while it is not out, and world entry never builds it. A ne
 by `character_guid`; no row means none. It is private and Character-owned, and a Transfer carries
 it.
 
-A pet's Auras go when it leaves the world. `game_hunter_pet_aura`
-(`module/src/creatures/hunter_pet_aura.rs`) keeps the Auras of a Hunter pet that left, one row per
-Aura, by `pet_id` and `owner_guid`, as vmangos `Pet::_SaveAuras` chooses them: no passive,
-channelled, stealth or pet area Aura, no area Aura copy, no single-target Aura another unit cast,
-and no Aura from an item. `aura` holds the BSATN `Aura` row and `saved_at` when the pet left. The
+`game_current_summon` (`module/src/creatures/current_summon.rs`) holds the permanent summon a
+Character has, such as a Warlock's demon: its entry, spell, model, level, health and power at the
+last save. World entry builds it again, and a Warlock's character screen shows it. The death or
+dismissal of the summon deletes the row; a temporary summon in its place does not, as vmangos
+`UnsummonPetTemporaryIfAny` keeps the pet number.
+
+Every save of a Character saves its living pet too, and so does every departure of the pet. A pet's
+Auras go when it leaves the world. `game_hunter_pet_aura`
+(`module/src/creatures/hunter_pet_aura.rs`) keeps the Auras of the pet's last save, one row per
+Aura, by `owner_guid` and `pet_id`, which is 0 for the current summon. vmangos `Pet::_SaveAuras`
+chooses them: no passive, channelled, stealth or pet area Aura, no area Aura copy and no
+single-target Aura another unit cast. `aura` holds the BSATN `Aura` row, followed by the cast item's
+GUID for an Aura from an item, and `saved_at` the time of the save. The
 next build of the pet restores and deletes them: a positive Aura's times move on by the time away,
 and a negative one keeps its times and the cadence of its ticks, so it is gone if it ran out. A row
 that no longer decodes after `game_aura` gains a column is dropped with a warning. Stabling a live pet, abandon
@@ -794,6 +818,15 @@ byte shows, or else its class default; a dead or ghost unit enters no Form its d
 
 Public. It exists whether or not the Character is online, so an offline Character costs no live
 world machinery.
+
+A **save** copies the whole unit to this row, with the seat on a Transport and the living pet, and
+stamps `saved_at_micros`. A change to the unit's money, XP, level, bank slots, death or ghost state
+saves in the same transaction (`owned` and `WorldEntity::write`), so a crash never takes those back
+([ADR 0013](adr/0013-volatile-tables.md) §6). Everything else on the unit, such as position, health
+and power, is as old as the last save: the periodic one, a logout request or the departure. A new
+`game_world_entity` column fails
+`every_unit_column_of_a_character_is_owned_saved_or_derived` until someone decides which kind it is.
+
 `rest_state` records the client rest-state byte. Login seeds it from normal and rested XP.
 WorldPort keeps the existing state, so hysteresis lasts through map changes in one World Session.
 
@@ -816,7 +849,7 @@ countdown unless `PVP_DESIRED` is set.
 
 #### Saved vitals
 
-Logout, WorldPort and Transfer save health, the own pool (`power`) and the Form's pool
+Each save takes health, the own pool (`power`) and the Form's pool
 (`form_power`, 0 without one). The Form value returns only when `form_power_type` matches
 the shown pool. Older rows default to 255 and discard the untyped value on entry. The Character
 also saves energy independently in `hidden_energy`. World entry restores vitals after Auras and
@@ -1954,8 +1987,6 @@ The other tables are runtime state and belong to the Shard:
   entered rows count as members of the side's Battleground Raid. `raid_id` names that temporary
   `game_group` and `raid_slot` records subgroup and assistant status. A row and a
   `game_battleground_queue_player` row never share a `queue_slot` for one Character.
-- `game_battleground_port_pet` records a summoned pet's entry, spell, health and power while
-  its owner changes maps. This Character-owned row travels in a Transfer and clears on arrival.
 - `game_battleground_opening` names the GameObject of a banner cast or the corpse GUID of
   an insignia cast, keyed by the caster, until the `game_pending_cast` row `scheduled_id`
   completes. A cancelled cast leaves its row until the caster's next opening or the battleground

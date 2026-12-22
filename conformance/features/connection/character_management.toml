@@ -12,7 +12,7 @@ prerequisites = []
 known_gaps = []
 tests = [
     { path = "importer/src/name_policy.rs", function = "name_policy_import_preserves_dbc_boundaries_and_id_order", rung = "unit" },
-    { path = "module/src/character.rs", function = "selection_saves_a_living_summons_native_model_and_level", rung = "unit" },
+    { path = "module/src/creatures/current_summon.rs", function = "a_saved_summon_is_alive_permanent_and_keeps_its_native_model", rung = "unit" },
     { path = "module/src/native/character_names.rs", function = "a_replacement_name_is_reserved_only_for_the_renaming_character", rung = "unit" },
     { path = "module/tests/conformance/auction_offered_item.rs", function = "another_character_on_the_account_counts_toward_the_market_limit", rung = "durable_module" },
     { path = "module/src/native/mod.rs", function = "only_a_successful_rename_invalidates_the_other_players_name_cache", rung = "unit" },
