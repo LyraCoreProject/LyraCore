@@ -2172,7 +2172,46 @@ fn spawning_unselectable_and_feigning_creatures_cannot_initiate_an_attack() {
 
 #[derive(Default)]
 pub(crate) struct SightCells {
-    rows: HashMap<(u32, u64, i64), Vec<WorldEntity>>,
+    rows: HashMap<(u32, u64, i64), Rc<[WorldEntity]>>,
+    retained: usize,
+}
+
+impl SightCells {
+    fn read(
+        &mut self,
+        key: (u32, u64, i64),
+        load: impl FnOnce() -> Rc<[WorldEntity]>,
+    ) -> Rc<[WorldEntity]> {
+        // Bound both sparse scans of empty cells and crowded cells. Overflow
+        // belongs only to the current sensor, in the same order as a cache hit.
+        const MAX_CELLS: usize = 512;
+        const MAX_ROWS: usize = 1024;
+        if let Some(rows) = self.rows.get(&key) {
+            return rows.clone();
+        }
+        let rows = load();
+        if self.rows.len() < MAX_CELLS && self.retained + rows.len() <= MAX_ROWS {
+            self.retained += rows.len();
+            self.rows.insert(key, rows.clone());
+        }
+        rows
+    }
+}
+
+#[test]
+fn full_sight_cache_reads_new_cells_without_retaining_them() {
+    let mut cells = SightCells::default();
+    for cell in 0..512 {
+        cells.read((0, 0, cell), || Rc::from([]));
+    }
+    cells.read((0, 0, 0), || panic!("a cached empty cell was read again"));
+    for guid in [1, 2] {
+        let rows = cells.read((0, 0, 512), || {
+            Rc::from([WorldEntity::blank(guid, 0, 0, [0.; 4])])
+        });
+        assert_eq!(rows[0].guid, guid);
+    }
+    assert_eq!(cells.rows.len(), 512);
 }
 
 impl CtxWorld<'_> {
@@ -2231,7 +2270,7 @@ impl EngageSink for CtxWorld<'_> {
         }
         let (x0, x1, y0, y1) = spatial::covering_cell_box(x, y, radius);
         let entities = self.ctx.db.game_world_entity();
-        let mut keys = Vec::new();
+        let mut scans = Vec::new();
         // Keep the cell and row order of helpers::entities_near, including ties.
         for gx in x0..=x1 {
             for gy in y0..=y1 {
@@ -2240,14 +2279,10 @@ impl EngageSink for CtxWorld<'_> {
                     sensor.instance_id,
                     spatial::grid_cell_id(gx, gy),
                 );
-                cells
-                    .rows
-                    .entry(key)
-                    .or_insert_with(|| entities.by_cell().filter(key).collect());
-                keys.push(key);
+                scans.push(cells.read(key, || entities.by_cell().filter(key).collect()));
             }
         }
-        self.npc_candidates(sensor, keys.iter().flat_map(|key| &cells.rows[key]))
+        self.npc_candidates(sensor, scans.iter().flat_map(|rows| rows.iter()))
     }
     fn escort_assists(&self, active: &HashSet<u64>) -> Vec<(u64, Vec<u64>)> {
         use crate::creatures::assistance::{escort_enemies, escort_ranges};
