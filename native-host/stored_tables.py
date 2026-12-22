@@ -1,4 +1,5 @@
-"""Decodes a Shard's commit log and snapshots into the ids of the tables they hold rows of."""
+"""Decodes a Shard's commit log and snapshots into the ids of the tables they hold rows of, and the
+log into the rows of some tables."""
 
 from collections import defaultdict
 import struct
@@ -8,6 +9,19 @@ from retention import snapshot_file
 # The byte width of each fixed-size type, by its tag in an encoded column type.
 WIDTHS = {5: 1, 6: 1, 7: 1, 8: 2, 9: 2, 10: 4, 11: 4, 12: 8, 13: 8, 14: 16, 15: 16, 16: 32, 17: 32, 18: 4, 19: 8}
 SUM, PRODUCT, ARRAY, STRING = 1, 2, 3, 4
+# The same types with a reader for each that `struct` knows. The wider integers stay bytes.
+READERS = WIDTHS | {tag: struct.Struct('<' + code) for tag, code in
+                    {5: '?', 6: 'b', 7: 'B', 8: 'h', 9: 'H', 10: 'i', 11: 'I', 12: 'q', 13: 'Q', 18: 'f', 19: 'd'}.items()}
+CRC32C = list(range(256))
+for _ in range(8):
+    CRC32C = [crc >> 1 ^ 0x82f63b78 * (crc & 1) for crc in CRC32C]
+
+
+def crc32c(data):
+    crc = 0xffffffff
+    for byte in data:
+        crc = CRC32C[(crc ^ byte) & 0xff] ^ crc >> 8
+    return crc ^ 0xffffffff
 
 
 def row_layouts(host):
@@ -18,16 +32,45 @@ def row_layouts(host):
     return {table: product([layout(encoded, 0)[0] for _, encoded in sorted(rows)]) for table, rows in columns.items()}
 
 
-def layout(encoded, at):
+def last_commit(host, names):
+    """Returns a function that reads the rows of the named tables from the log as its last
+    transaction left them, and returns them as dicts by table. The Host must be up now; the
+    function also works while it is down."""
+    layouts = row_layouts(host)
+    ids = {name: table for table, name in host.rows('SELECT table_id, table_name FROM st_table') if name in names}
+    columns = defaultdict(list)
+    for table, position, name, encoded in host.rows('SELECT table_id, col_pos, col_name, col_type FROM st_column'):
+        columns[table].append((position, name, layout(bytes.fromhex(encoded), 0, READERS)[0]))
+    checked = {}
+
+    def decoded(table, row):
+        at, values = 0, {}
+        for _, name, column in sorted(columns[table], key=lambda column: column[0]):
+            values[name], at = value_of(column, row, at)
+        assert at == len(row), f'{len(row) - at} bytes left of a row of table {table}'
+        return values
+
+    def read():
+        segments = sorted(host.data.glob('replicas/*/clog/*.log'))
+        assert int(segments[0].name.split('.')[0]) == 0, 'the log no longer goes back to the first transaction'
+        rows = {ids[name]: set() for name in names}
+        for _ in logged_transactions(segments, layouts, rows, checked):
+            pass
+        return {name: [decoded(ids[name], row) for row in rows[ids[name]]] for name in names}
+
+    return read
+
+
+def layout(encoded, at, leaves=WIDTHS):
     """Reads one encoded column type. Returns its layout and the offset after it."""
     tag = encoded[at]
     at += 1
-    if tag in WIDTHS:
-        return WIDTHS[tag], at
+    if tag in leaves:
+        return leaves[tag], at
     if tag == STRING:
         return (ARRAY, 1), at
     if tag == ARRAY:
-        element, at = layout(encoded, at)
+        element, at = layout(encoded, at, leaves)
         return (ARRAY, element), at
     assert tag in (SUM, PRODUCT), f'unknown type tag {tag}'
     [count] = struct.unpack_from('<I', encoded, at)
@@ -38,7 +81,7 @@ def layout(encoded, at):
         at += 1
         if named:
             at += 4 + struct.unpack_from('<I', encoded, at)[0]
-        member, at = layout(encoded, at)
+        member, at = layout(encoded, at, leaves)
         members.append(member)
     return ((SUM, members) if tag == SUM else product(members)), at
 
@@ -73,26 +116,62 @@ def end_of(value, data, at):
     return at
 
 
-def logged_transactions(segments, layouts):
-    """Yields the reducer and the changed tables of each transaction in the log segments."""
+def value_of(column, data, at):
+    """Reads one value by a layout made with `READERS`. Returns it and the offset after it."""
+    if isinstance(column, struct.Struct):
+        return column.unpack_from(data, at)[0], at + column.size
+    if isinstance(column, int):
+        return data[at:at + column], at + column
+    values = []
+    if isinstance(column, list):
+        for member in column:
+            value, at = value_of(member, data, at)
+            values.append(value)
+        return values, at
+    kind, inner = column
+    if kind == SUM:
+        return value_of(inner[data[at]], data, at + 1)
+    [count] = struct.unpack_from('<I', data, at)
+    at += 4
+    if isinstance(inner, int):
+        return value_of(count * inner, data, at)
+    for _ in range(count):
+        value, at = value_of(inner, data, at)
+        values.append(value)
+    return values, at
+
+
+def logged_transactions(segments, layouts, rows=None, checked=None):
+    """Yields the reducer and the changed tables of each transaction in the log segments. `rows` maps
+    some table ids to a set of encoded rows, and each transaction changes those sets. `checked` maps
+    a segment to the offset up to which an earlier call found every checksum right."""
+    rows = rows or {}
+    checked = {} if checked is None else checked
     for segment in segments:
         data = segment.read_bytes()
-        assert data[:6] == b'(ds)^2', segment
+        assert data[:8] == b'(ds)^2\x01\x00', segment
         at = 10
         while at + 22 <= len(data):
+            start = at
             _, _, count, length = struct.unpack_from('<QQHI', data, at)
             at += 22
             end = at + length
             if not count or end + 4 > len(data):  # Preallocated space, or a commit the Host still writes.
                 break
+            if end > checked.get(segment, 0):
+                [checksum] = struct.unpack_from('<I', data, end)
+                if crc32c(data[start:end]) != checksum:  # The Host drops a last commit it did not finish.
+                    assert not any(data[end + 4:]), f'{segment}: the commit at {start} is damaged'
+                    break
+                checked[segment] = end
             for _ in range(count):
-                reducer, tables, at = transaction(data, at, layouts)
+                reducer, tables, at = transaction(data, at, layouts, rows)
                 yield reducer, tables
             assert at == end, f'{segment}: a commit ends at {end}, not {at}'
             at += 4
 
 
-def transaction(data, at, layouts):
+def transaction(data, at, layouts, rows):
     flags = data[at]
     at += 1
     reducer, tables = None, set()
@@ -103,17 +182,26 @@ def transaction(data, at, layouts):
     if flags & 0x40:
         at += 1 + data[at]
     if flags & 0x20:
-        for _ in ('inserts', 'deletes'):
+        inserts, deletes = defaultdict(set), defaultdict(set)
+        for changes in (inserts, deletes):
             changed, at = varint(data, at)
             for _ in range(changed):
                 [table] = struct.unpack_from('<I', data, at)
-                rows, at = varint(data, at + 4)
+                count, at = varint(data, at + 4)
                 tables.add(table)
-                for _ in range(rows):
-                    at = end_of(layouts[table], data, at)
+                for _ in range(count):
+                    start, at = at, end_of(layouts[table], data, at)
+                    if table in rows:
+                        changes[table].add(data[start:at])
         truncated, at = varint(data, at)
-        tables.update(struct.unpack_from(f'<{truncated}I', data, at))
+        emptied = struct.unpack_from(f'<{truncated}I', data, at)
+        tables.update(emptied)
         at += 4 * truncated
+        for table in tables & rows.keys():
+            if table in emptied:
+                rows[table].clear()
+            rows[table] -= deletes[table]
+            rows[table] |= inserts[table]
     return reducer, tables, at
 
 

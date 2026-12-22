@@ -879,8 +879,14 @@ fn a_killed_creature_respawns_inside_its_spawns_range() {
     ));
     shard.assert_call("debug_kill_creature", &["1", &wolf.to_string()]);
     let spawn_query = format!("SELECT * FROM game_creature_spawn WHERE guid = {wolf}");
-    let died_micros =
-        micros(&shard.query_rows(&spawn_query)[0], "despawn_at") - CORPSE_DECAY_MICROS;
+    let dead = shard.query_rows(&spawn_query).remove(0);
+    let died_micros = micros(&dead, "despawn_at") - CORPSE_DECAY_MICROS;
+    let respawn_micros = micros(&dead, "respawn_at");
+    let delay_secs = (respawn_micros - died_micros) / 1_000_000;
+    assert!(
+        (MIN_SECS..=MAX_SECS).contains(&delay_secs),
+        "the respawn is {delay_secs} s after the death"
+    );
 
     let body = format!("SELECT guid FROM game_world_entity WHERE guid = {wolf}");
     shard.assert_call("debug_advance_roll_batch", &["4000"]);
@@ -894,11 +900,10 @@ fn a_killed_creature_respawns_inside_its_spawns_range() {
         shard.query_rows(&body).is_empty(),
         "gone after five minutes"
     );
-    let delay_secs =
-        (micros(&shard.query_rows(&spawn_query)[0], "respawn_at") - died_micros) / 1_000_000;
-    assert!(
-        (MIN_SECS..=MAX_SECS).contains(&delay_secs),
-        "the respawn is {delay_secs} s after the death"
+    assert_eq!(
+        micros(&shard.query_rows(&spawn_query)[0], "respawn_at"),
+        respawn_micros,
+        "the decay keeps the time rolled at death"
     );
 }
 

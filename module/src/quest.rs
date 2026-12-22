@@ -2606,7 +2606,7 @@ impl RewardAftermath {
                 ScriptTable::QuestEnd,
             );
         }
-        cast_reward_spell(
+        reward_spell::grant(
             ctx,
             &self.tmpl,
             self.character_guid,
@@ -2990,7 +2990,8 @@ pub(crate) fn recover_reward_spells(ctx: &ReducerContext, guid: u64, level: u8) 
             continue;
         };
         let id = quest.reward_spell_cast;
-        if id == 0 {
+        // A reward that is still owed is cast by `reward_spell::cast_what_is_owed`.
+        if id == 0 || reward_spell::owed_for(ctx, guid, id).is_some() {
             continue;
         }
         let Ok(teacher) = LoadedSpell::load(ctx, id) else {
@@ -3078,79 +3079,6 @@ fn reward_rank_allowed(ctx: &ReducerContext, guid: u64, taught: u32) -> bool {
         }
     }
     true
-}
-
-/// A creature ender casts a learn, create-item or `T_TARGET_ALLY` spell; docs/schema.md has why.
-fn cast_reward_spell(
-    ctx: &ReducerContext,
-    tmpl: &QuestTemplate,
-    character_guid: u64,
-    ender_guid: u64,
-    ender: &GiverKind,
-) {
-    use crate::game_spell_effect;
-    use crate::spell::{E_CREATE_ITEM, E_LEARN_SPELL, T_TARGET_ALLY};
-    let spell_id = if tmpl.reward_spell_cast != 0 {
-        tmpl.reward_spell_cast
-    } else {
-        tmpl.reward_spell
-    };
-    if spell_id == 0 {
-        return;
-    }
-    let ender_casts = matches!(ender, GiverKind::Creature(_))
-        && ctx
-            .db
-            .game_spell_effect()
-            .by_spell()
-            .filter(&spell_id)
-            .any(|e| matches!(e.kind, E_LEARN_SPELL | E_CREATE_ITEM) || e.target == T_TARGET_ALLY);
-    let caster_guid = if ender_casts {
-        ender_guid
-    } else {
-        character_guid
-    };
-    let Some(caster) = ctx.db.game_world_entity().guid().find(caster_guid) else {
-        return;
-    };
-    // Spell::prepare schedules timed triggers without taking a normal cast slot.
-    use crate::game_spell;
-    if let Some(header) = ctx
-        .db
-        .game_spell()
-        .spell_id()
-        .find(spell_id)
-        .filter(|h| !h.channelled())
-    {
-        let delay = crate::spell::spell_modified_value(
-            ctx,
-            caster_guid,
-            crate::spell::SPELLMOD_OP_CASTING_TIME,
-            &header,
-            header.ranked_cast_time(ctx, &caster),
-        );
-        if delay != 0 {
-            use crate::spell::delayed_script::{RewardCast, SpellAction};
-            SpellAction::QuestReward(RewardCast { spell_id, delay }).queue(
-                ctx,
-                caster_guid,
-                character_guid,
-            );
-            return;
-        }
-    }
-    if let Err(reason) = crate::spell::cast_triggered(
-        ctx,
-        caster_guid,
-        spell_id,
-        caster.level as u8,
-        character_guid,
-    ) {
-        spacetimedb::log::info!(
-            "quest {} reward spell {spell_id} from {caster_guid} refused: {reason}",
-            tmpl.entry
-        );
-    }
 }
 
 #[derive(Clone, Copy)]
@@ -4071,8 +3999,12 @@ fn remove_from_log(ctx: &ReducerContext, mut cq: CharacterQuest) {
 
 #[cfg(feature = "debug_reducers")]
 mod fixtures;
+pub(crate) mod reward_spell;
 pub(crate) mod share;
 
+pub(crate) use reward_spell::{
+    sweep_delete_game_quest_reward_spell, sweep_transfer_game_quest_reward_spell,
+};
 pub(crate) use share::{
     apply_push_quest_to_party, sweep_delete_game_quest_share, sweep_transfer_game_quest_share,
 };

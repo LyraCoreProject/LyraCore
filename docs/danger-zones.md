@@ -1209,7 +1209,7 @@ so update both Shards before transferring Characters.
 ### Hunter pet Aura migration
 
 The private Character-owned `game_hunter_pet_aura` table starts empty, so a pet dismissed before
-the publish comes back without its Auras. An older Module left the Aura rows of each unit it
+the publish comes back without its Auras. It holds the Auras of a summoned pet too, under `pet_id` 0. An older Module left the Aura rows of each unit it
 removed alive; `debug_repair_after_publish` sheds every Aura whose unit is neither a Character nor
 in the world.
 

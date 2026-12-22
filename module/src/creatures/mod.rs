@@ -16,6 +16,7 @@ pub(crate) mod blackwing;
 pub(crate) mod breen;
 pub(crate) mod brood_afflictions;
 pub(crate) mod catalogue;
+pub(crate) mod current_summon;
 pub(crate) mod cycle;
 pub(crate) mod daphne;
 pub(crate) mod darkshore_follow;
@@ -203,7 +204,8 @@ pub(crate) use hunter_pet::{
 
 pub(crate) use pet::{
     apply_pet_command, caster_pet, check_caster_pet, despawn_pets, despawn_pets_on_departure,
-    dismiss_live_pet, pet_chase_distance, pet_of, rekey_legacy_character_pets, summon_pet,
+    dismiss_live_pet, pet_chase_distance, pet_of, rekey_legacy_character_pets, save_pet,
+    summon_pet,
 };
 
 #[cfg(test)]
@@ -234,7 +236,11 @@ pub(crate) use spawn::{
 
 pub(crate) use tick::{
     arm_corpse, corpse_looted, corpse_remaining_ms, despawn_creature_entity, hide_spawn_for_events,
-    show_spawn_for_events, source_of,
+    remove_corpse, show_spawn_for_events, source_of,
+};
+
+pub(crate) use current_summon::{
+    sweep_delete_game_current_summon, sweep_transfer_game_current_summon,
 };
 
 pub(crate) use hunter_pet::{

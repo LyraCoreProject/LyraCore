@@ -7,7 +7,9 @@ use crate::game_group;
 use crate::game_item_template;
 use crate::game_world_entity;
 use crate::group::{loot_method, Group};
+use crate::mail::Letter;
 use lyracore_shared::loot_roll::{event_kind as roll_event_kind, vote_kind};
+use lyracore_shared::mail::MailSender;
 
 use super::refused;
 use crate::CorpseLoot;
@@ -353,6 +355,7 @@ fn award_single_roller(ctx: &ReducerContext, mut row: CorpseLoot, winner: u64) {
         row.finish_claim(ctx);
     } else {
         row.reserved_for = winner;
+        row.won = true;
         loot.id().update(row);
     }
 }
@@ -658,7 +661,62 @@ pub(crate) fn settle_roll_grant(
     row.designated_looter_guid = 0;
     row.master_only = false;
     row.reserved_for = unstored_roll_item_reservee(in_world, winning_vote, winner_guid);
+    row.won = row.reserved_for != 0;
     loot.id().update(row);
+}
+
+/// Leaves what a Character won and has not taken to the other looters, with its open votes. A
+/// letter could not reach it any more. Call before its deletion.
+pub(crate) fn forget_deleted_looter(ctx: &ReducerContext, guid: u64) {
+    let votes = ctx.db.game_loot_roll_vote();
+    let cast: Vec<_> = votes
+        .iter()
+        .filter(|vote| vote.voter_guid == guid)
+        .collect();
+    for vote in cast {
+        votes.id().delete(vote.id);
+    }
+    let loot = ctx.db.game_corpse_loot();
+    let won: Vec<_> = loot
+        .iter()
+        .filter(|row| row.won && row.reserved_for == guid)
+        .collect();
+    for mut row in won {
+        row.reserved_for = 0;
+        row.won = false;
+        loot.id().update(row);
+    }
+}
+
+/// Mails a won Item whose Loot Source goes before its winner took it.
+pub(super) fn mail_to_winner(ctx: &ReducerContext, row: &CorpseLoot) {
+    let template = ctx.db.game_item_template().entry().find(row.item_entry);
+    // A mailbox moves an Item without a template to `game_deleted_mail_item`.
+    let (subject, durability) = template.map_or_else(
+        || (format!("Item {}", row.item_entry), 0),
+        |template| (template.name, template.max_durability),
+    );
+    let sender = if lyracore_shared::guid::is_gameobject(row.corpse_guid) {
+        let object = ctx.db.game_gameobject().guid().find(row.corpse_guid);
+        MailSender::Gameobject(object.map_or(0, |object| object.template_entry))
+    } else {
+        let creature = ctx.db.game_world_entity().guid().find(row.corpse_guid);
+        MailSender::Creature(creature.map_or(0, |unit| unit.entry))
+    };
+    let item = crate::items::ItemSnapshot {
+        entry: row.item_entry,
+        stack_count: row.count.max(1),
+        durability,
+        random_property_id: row.random_property_id,
+        ..Default::default()
+    };
+    crate::mail::insert_letter(
+        ctx,
+        Letter {
+            sender,
+            ..Letter::from_character(0, row.reserved_for, subject, String::new(), 0, 0, item)
+        },
+    );
 }
 
 // A winner out of the world keeps the item; vmangos leaves it blocked to every looter.

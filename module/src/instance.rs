@@ -1402,26 +1402,16 @@ pub(crate) fn unloaded(ctx: &ReducerContext, instance: u64) -> bool {
 }
 
 fn unload_raid(ctx: &ReducerContext, run: &GameInstance) {
-    use crate::creatures::tick::game_creature_corpse_timer;
     let instance_id = run.instance_id;
-    let now = crate::time::now(ctx);
     let creatures = ctx
         .db
         .game_creature_spawn()
         .by_instance()
         .filter(instance_id)
-        .filter(|spawn| spawn.source_guid != 0)
-        .filter_map(|spawn| {
-            let at = ctx
-                .db
-                .game_creature_corpse_timer()
-                .creature_guid()
-                .find(spawn.guid)
-                .map_or(spawn.respawn_at, |timer| timer.respawn_at);
-            (at > now && !crate::time::is_never(ctx, at)).then_some(RaidRespawn {
-                source: spawn.source_guid,
-                at,
-            })
+        .filter(|spawn| spawn.source_guid != 0 && spawn.respawn_pending(ctx))
+        .map(|spawn| RaidRespawn {
+            source: spawn.source_guid,
+            at: spawn.respawn_at,
         })
         .collect();
     let objects = ctx

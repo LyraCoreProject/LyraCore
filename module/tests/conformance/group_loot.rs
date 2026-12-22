@@ -1,4 +1,4 @@
-use lyracore_package_delta::fixture_ids::{FIXTURE_BLADE, FIXTURE_JERKY};
+use lyracore_package_delta::fixture_ids::{FIXTURE_BLADE, FIXTURE_JERKY, TEST_WOLF_ENTRY};
 use lyracore_shared::loot_roll::vote_kind;
 use lyracore_test_support::{NativeAudience, ReducerConnection, Standalone};
 use serde_json::json;
@@ -444,6 +444,67 @@ fn a_need_winner_with_full_bags_keeps_the_item_reserved() {
         (stage.character.to_string(), "false".to_string())
     );
     assert!(open_corpse_on(&mut second_connection, stage.corpse).is_empty());
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_won_item_that_did_not_fit_comes_by_mail_when_its_corpse_goes() {
+    let mut stage = stage("group-loot-won-mail");
+    let (second, _other) = stage.second_looter();
+    let group = group_with(&stage, &[second]);
+    stage_roll(
+        &stage.shard,
+        stage.corpse,
+        &group,
+        &[(stage.character, None), (second, Some(vote_kind::PASS))],
+    );
+    stage.fill_backpack();
+    assert_failed_award(&mut stage, vote_kind::NEED, 0x32);
+
+    // The clock starts long after the corpse was due to decay.
+    stage
+        .shard
+        .assert_call("debug_start_virtual_clock", &["2000000000000000"]);
+    stage.shard.assert_call("debug_advance_roll_batch", &["40"]);
+
+    assert_eq!(stage.loot_rows(), 0);
+    let letters = stage.shard.query_rows(
+        "SELECT recipient_guid, sender_entry, item_entry, item_stack_count FROM game_mail",
+    );
+    assert_eq!(letters.len(), 1);
+    assert_eq!(letters[0]["recipient_guid"], stage.character.to_string());
+    assert_eq!(letters[0]["sender_entry"], TEST_WOLF_ENTRY.to_string());
+    assert_eq!(letters[0]["item_entry"], FIXTURE_JERKY.to_string());
+    assert_eq!(letters[0]["item_stack_count"], "1");
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_won_item_whose_winner_is_deleted_goes_to_the_other_looters() {
+    let mut stage = stage("group-loot-deleted-winner");
+    let (second, mut second_connection) = stage.second_looter();
+    let group = group_with(&stage, &[second]);
+    stage_roll(
+        &stage.shard,
+        stage.corpse,
+        &group,
+        &[(stage.character, None), (second, Some(vote_kind::PASS))],
+    );
+    stage.fill_backpack();
+    assert_failed_award(&mut stage, vote_kind::NEED, 0x32);
+    assert!(open_corpse_on(&mut second_connection, stage.corpse).is_empty());
+
+    stage
+        .shard
+        .assert_call("debug_delete_character", &[&stage.character.to_string()]);
+
+    assert_eq!(open_corpse_on(&mut second_connection, stage.corpse), [0]);
+    take(&mut second_connection);
+    assert_eq!(carried_by(&stage.shard, second, FIXTURE_JERKY), 1);
+    assert!(stage
+        .shard
+        .query_rows("SELECT id FROM game_mail")
+        .is_empty());
 }
 
 #[test]

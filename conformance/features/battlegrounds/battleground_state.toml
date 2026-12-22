@@ -397,8 +397,8 @@ rung = "unit"
 
 # vmangos d9173eca Player.cpp:2048,20910-20946 and MovementHandler.cpp:198.
 [[tests]]
-path = "module/src/battleground/battle.rs"
-function = "only_a_living_permanent_summon_carries_its_spell_and_health_through_a_port"
+path = "module/src/creatures/current_summon.rs"
+function = "a_saved_summon_is_alive_permanent_and_keeps_its_native_model"
 rung = "unit"
 
 # vmangos d9173eca SpellEffects.cpp:176,5848-5875

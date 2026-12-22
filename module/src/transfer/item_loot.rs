@@ -104,6 +104,7 @@ mod tests {
                 random_property_id: 17,
                 condition_id: 61,
                 under_threshold: false,
+                won: false,
             },
             slots: Some(QuestSlots {
                 loot_id: 42,

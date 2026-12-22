@@ -389,7 +389,7 @@ pub fn debug_normalize_spawn_timers(ctx: &ReducerContext, limit: u32) -> Result<
         .collect();
     for mut s in pending {
         let entity = entities.guid().find(s.guid);
-        let alive = entity.is_some();
+        let alive = entity.as_ref().is_some_and(|e| !e.dead);
         let is_corpse = entity.map(|e| e.dead).unwrap_or(false);
         let mut touched = false;
         if alive && s.respawn_at <= crate::time::now(ctx) {
@@ -579,6 +579,11 @@ impl CreatureSpawn {
             }
         }
         delay
+    }
+
+    /// A dead creature's spawn until it is due, whether or not the corpse still lies.
+    pub(crate) fn respawn_pending(&self, ctx: &ReducerContext) -> bool {
+        self.respawn_at > crate::time::now(ctx) && !crate::time::is_never(ctx, self.respawn_at)
     }
 
     /// Looted decay uses the range roll before RANDOM_RESPAWN_TIME adjusts the respawn.

@@ -1,12 +1,12 @@
 // vmangos d9173eca Player::RewardQuest and Player::LearnQuestRewardedSpells.
 use lyracore_package_delta::{
-    fixture_ids::{FIXTURE_JERKY, SCENARIO_QUESTGIVER_ENTRY},
+    fixture_ids::{FIXTURE_BLADE, FIXTURE_JERKY, SCENARIO_QUESTGIVER_ENTRY},
     packed_spell_effect_id,
 };
 use lyracore_shared::constants::npc_flags;
 use lyracore_shared::spell::taxonomy::{
-    A_MOD_STAT, E_ADD_HONOR, E_CREATE_ITEM, E_LEARN_SPELL, P_ITEM_ENTRY, P_STAT_ID, STAT_STR,
-    T_SELF, T_TARGET_ALLY,
+    A_MOD_STAT, A_PERIODIC_SELF_TRIGGER, E_ADD_HONOR, E_CREATE_ITEM, E_LEARN_SPELL, P_ITEM_ENTRY,
+    P_STAT_ID, STAT_STR, T_SELF, T_TARGET_ALLY,
 };
 use lyracore_test_support::{ReducerConnection, Standalone};
 
@@ -21,6 +21,7 @@ const TEACHER: u32 = 5_091_303;
 const FIRST_TAUGHT: u32 = 5_091_304;
 const SECOND_TAUGHT: u32 = 5_091_305;
 const CONJURER: u32 = 5_091_306;
+const LATE_CONJURER: u32 = 5_091_307;
 
 const CMSG_QUESTGIVER_REQUEST_REWARD: u32 = 0x18C;
 const CMSG_QUESTGIVER_CHOOSE_REWARD: u32 = 0x18E;
@@ -141,6 +142,48 @@ fn spell(shard: &Standalone, spell_id: u32, effects: &[(u8, u8, u32)]) {
 
 pub(super) fn buff(shard: &Standalone, spell_id: u32, target: u8) {
     spell(shard, spell_id, &[(A_MOD_STAT, target, 0)]);
+}
+
+fn conjurer(shard: &Standalone) {
+    spell(shard, CONJURER, &[]);
+    creates_jerky(shard, CONJURER, 0);
+}
+
+fn creates_jerky(shard: &Standalone, spell_id: u32, index: u8) {
+    shard.insert_row(
+        "game_spell_effect",
+        &[
+            ("id", &packed_spell_effect_id(spell_id, index)),
+            ("spell_id", &spell_id),
+            ("effect_index", &index),
+            ("kind", &E_CREATE_ITEM),
+            ("base_points", &1),
+            ("target", &T_TARGET_ALLY),
+            ("p_0", &FIXTURE_JERKY),
+            ("p_0_kind", &P_ITEM_ENTRY),
+        ],
+    );
+}
+
+fn owed(shard: &Standalone) -> usize {
+    shard
+        .query_rows("SELECT id FROM game_quest_reward_spell")
+        .len()
+}
+
+fn conjurer_with(shard: &Standalone, change: &str) {
+    conjurer(shard);
+    shard.assert_sql(&format!(
+        "UPDATE game_spell SET {change} WHERE spell_id = {CONJURER}"
+    ));
+}
+
+fn advance(connection: &mut ReducerConnection, millis: u32) {
+    for _ in 0..millis.div_ceil(50) {
+        connection
+            .call("debug_advance_virtual_clock", serde_json::json!([50_000]))
+            .unwrap();
+    }
 }
 
 fn turn_in(stage: &mut Stage) -> Vec<(u16, Vec<u8>)> {
@@ -280,19 +323,7 @@ fn the_offer_shows_the_reward_spell_and_the_turn_in_casts_the_reward_cast_spell(
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_create_item_reward_cast_by_the_giver_fills_the_characters_bags() {
     let mut stage = stage("quest-reward-spell-create-item", 0, CONJURER);
-    spell(&stage.shard, CONJURER, &[]);
-    stage.shard.insert_row(
-        "game_spell_effect",
-        &[
-            ("id", &packed_spell_effect_id(CONJURER, 0)),
-            ("spell_id", &CONJURER),
-            ("kind", &E_CREATE_ITEM),
-            ("base_points", &1),
-            ("target", &T_TARGET_ALLY),
-            ("p_0", &FIXTURE_JERKY),
-            ("p_0_kind", &P_ITEM_ENTRY),
-        ],
-    );
+    conjurer(&stage.shard);
     let carried = jerky_owned_by(&stage.shard, stage.character);
 
     turn_in(&mut stage);
@@ -597,4 +628,255 @@ fn a_timed_triggered_reward_waits_for_its_cast_timer() {
         aura_casters(&stage.shard, stage.character, TIMED_BUFF),
         [stage.character.to_string()]
     );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_timed_reward_that_a_logout_interrupts_is_cast_once_at_the_next_login() {
+    let mut stage = stage("quest-reward-owed", 0, TIMED_BUFF);
+    buff(&stage.shard, TIMED_BUFF, T_SELF);
+    turn_in(&mut stage);
+    let Stage {
+        shard,
+        connection,
+        character,
+        ..
+    } = stage;
+    assert!(aura_casters(&shard, character, TIMED_BUFF).is_empty());
+    assert_eq!(owed(&shard), 1);
+
+    drop(connection);
+    let mut connection = enter(&shard, character);
+    assert_eq!(
+        aura_casters(&shard, character, TIMED_BUFF),
+        [character.to_string()]
+    );
+    assert_eq!(owed(&shard), 0);
+
+    connection.drain_packets();
+    for _ in 0..21 {
+        connection
+            .call("debug_advance_virtual_clock", serde_json::json!([50_000]))
+            .unwrap();
+    }
+    let packets = super::buy_in_slot::delivered(&mut connection);
+    assert!(packets.iter().all(|p| p.0 != SMSG_SPELL_GO));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_reward_item_that_does_not_fit_comes_at_a_login_with_room() {
+    let mut stage = stage("quest-reward-owed-item", 0, CONJURER);
+    conjurer(&stage.shard);
+    let guid = stage.character;
+    stage.shard.assert_sql(&format!(
+        "UPDATE game_item_template SET max_stack = 1 WHERE entry = {FIXTURE_BLADE} OR entry = {FIXTURE_JERKY}"
+    ));
+    stage.shard.assert_sql(&format!(
+        "DELETE FROM game_item_instance WHERE owner_guid = {guid}"
+    ));
+    for _ in 0..16 {
+        stage.shard.assert_call(
+            "debug_grant_item",
+            &[&guid.to_string(), &FIXTURE_BLADE.to_string(), "1"],
+        );
+    }
+
+    turn_in(&mut stage);
+    let Stage {
+        shard, connection, ..
+    } = stage;
+    assert_eq!(jerky_owned_by(&shard, guid), 0);
+    assert_eq!(owed(&shard), 1);
+
+    drop(connection);
+    let connection = enter(&shard, guid);
+    assert_eq!(owed(&shard), 1);
+
+    let blade = shard.query_rows(&format!(
+        "SELECT guid FROM game_item_instance WHERE owner_guid = {guid}"
+    ))[0]["guid"]
+        .clone();
+    shard.assert_sql(&format!(
+        "DELETE FROM game_item_instance WHERE guid = {blade}"
+    ));
+    drop(connection);
+    let _connection = enter(&shard, guid);
+    assert_eq!(jerky_owned_by(&shard, guid), 1);
+    assert_eq!(owed(&shard), 0);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_reward_whose_character_dies_before_the_cast_ends_comes_at_a_later_login() {
+    let mut stage = stage("quest-reward-owed-dead", 0, CONJURER);
+    conjurer_with(&stage.shard, "cast_time_ms = 1000");
+    let guid = stage.character;
+    let carried = jerky_owned_by(&stage.shard, guid);
+    turn_in(&mut stage);
+    let Stage {
+        shard,
+        mut connection,
+        ..
+    } = stage;
+
+    let life = |dead: bool, health: u32| {
+        shard.assert_sql(&format!(
+            "UPDATE game_world_entity SET dead = {dead}, health = {health} WHERE guid = {guid}"
+        ));
+    };
+    life(true, 0);
+    advance(&mut connection, 1_050);
+    assert_eq!(jerky_owned_by(&shard, guid), carried);
+    assert_eq!(owed(&shard), 1);
+
+    life(false, 1);
+    drop(connection);
+    let _connection = enter(&shard, guid);
+    assert_eq!(jerky_owned_by(&shard, guid), carried + 1);
+    assert_eq!(owed(&shard), 0);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_reward_in_flight_is_owed_until_it_lands() {
+    let mut stage = stage("quest-reward-flight", 0, CONJURER);
+    conjurer_with(&stage.shard, "speed_yps = 5.0");
+    let guid = stage.character;
+    let carried = jerky_owned_by(&stage.shard, guid);
+
+    turn_in(&mut stage);
+    assert_eq!(jerky_owned_by(&stage.shard, guid), carried);
+    assert_eq!(owed(&stage.shard), 1);
+
+    advance(&mut stage.connection, 2_000);
+    assert_eq!(jerky_owned_by(&stage.shard, guid), carried + 1);
+    assert_eq!(owed(&stage.shard), 0);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_reward_in_flight_at_a_login_is_paid_once() {
+    let mut stage = stage("quest-reward-flight-login", 0, CONJURER);
+    conjurer_with(&stage.shard, "speed_yps = 5.0");
+    let guid = stage.character;
+    let carried = jerky_owned_by(&stage.shard, guid);
+    turn_in(&mut stage);
+    let Stage {
+        shard, connection, ..
+    } = stage;
+    assert_eq!(owed(&shard), 1);
+
+    drop(connection);
+    let mut connection = enter(&shard, guid);
+    assert_eq!(jerky_owned_by(&shard, guid), carried + 1);
+    assert_eq!(owed(&shard), 0);
+
+    // The first missile still arrives, and finds the debt paid.
+    advance(&mut connection, 2_000);
+    assert_eq!(jerky_owned_by(&shard, guid), carried + 1);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_reward_that_an_aura_triggers_is_owed_until_the_trigger_fires() {
+    let mut stage = stage("quest-reward-trigger", 0, LATE_CONJURER);
+    conjurer(&stage.shard);
+    spell(
+        &stage.shard,
+        LATE_CONJURER,
+        &[(A_PERIODIC_SELF_TRIGGER, T_SELF, CONJURER)],
+    );
+    stage.shard.assert_sql(&format!(
+        "UPDATE game_spell SET duration_ms = 1500 WHERE spell_id = {LATE_CONJURER}"
+    ));
+    stage.shard.assert_sql(&format!(
+        "UPDATE game_spell_effect SET period_ms = 1000 WHERE spell_id = {LATE_CONJURER}"
+    ));
+    let guid = stage.character;
+    let carried = jerky_owned_by(&stage.shard, guid);
+    turn_in(&mut stage);
+    let Stage {
+        shard, connection, ..
+    } = stage;
+    assert_eq!(aura_casters(&shard, guid, LATE_CONJURER).len(), 1);
+    assert_eq!(owed(&shard), 1);
+
+    // The login leaves the Aura alone, because its trigger is still to come.
+    drop(connection);
+    let mut connection = enter(&shard, guid);
+    assert_eq!(aura_casters(&shard, guid, LATE_CONJURER).len(), 1);
+    assert_eq!(jerky_owned_by(&shard, guid), carried);
+    assert_eq!(owed(&shard), 1);
+
+    advance(&mut connection, 2_000);
+    assert_eq!(jerky_owned_by(&shard, guid), carried + 1);
+    assert_eq!(owed(&shard), 0);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_owed_reward_that_teaches_and_gives_is_paid_once_at_login() {
+    let mut stage = stage("quest-reward-teach-and-give", 0, TEACHER);
+    buff(&stage.shard, FIRST_TAUGHT, T_SELF);
+    spell(
+        &stage.shard,
+        TEACHER,
+        &[(E_LEARN_SPELL, T_TARGET_ALLY, FIRST_TAUGHT)],
+    );
+    creates_jerky(&stage.shard, TEACHER, 1);
+    stage.shard.assert_sql(&format!(
+        "UPDATE game_spell SET cast_time_ms = 1000 WHERE spell_id = {TEACHER}"
+    ));
+    let guid = stage.character;
+    let carried = jerky_owned_by(&stage.shard, guid);
+    turn_in(&mut stage);
+    let Stage {
+        shard, connection, ..
+    } = stage;
+    assert!(!knows(&shard, guid, FIRST_TAUGHT));
+
+    drop(connection);
+    let _connection = enter(&shard, guid);
+    assert!(knows(&shard, guid, FIRST_TAUGHT));
+    assert_eq!(jerky_owned_by(&shard, guid), carried + 1);
+    assert_eq!(owed(&shard), 0);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_reward_that_fits_only_in_part_stays_owed_as_a_whole() {
+    let mut stage = stage("quest-reward-part", 0, CONJURER);
+    conjurer(&stage.shard);
+    let guid = stage.character;
+    stage.shard.assert_sql(&format!(
+        "UPDATE game_spell_effect SET base_points = 5 WHERE spell_id = {CONJURER}"
+    ));
+    stage.shard.assert_sql(&format!(
+        "UPDATE game_item_template SET max_stack = 1 WHERE entry = {FIXTURE_BLADE}"
+    ));
+    stage.shard.assert_sql(&format!(
+        "UPDATE game_item_template SET max_stack = 5 WHERE entry = {FIXTURE_JERKY}"
+    ));
+    stage.shard.assert_sql(&format!(
+        "DELETE FROM game_item_instance WHERE owner_guid = {guid}"
+    ));
+    let grant = |entry: u32, count: &str| {
+        stage.shard.assert_call(
+            "debug_grant_item",
+            &[&guid.to_string(), &entry.to_string(), count],
+        );
+    };
+    grant(FIXTURE_JERKY, "4");
+    for _ in 0..15 {
+        grant(FIXTURE_BLADE, "1");
+    }
+
+    turn_in(&mut stage);
+    let stacks = stage.shard.query_rows(&format!(
+        "SELECT stack_count FROM game_item_instance WHERE owner_guid = {guid} AND entry = {FIXTURE_JERKY}"
+    ));
+    assert_eq!(stacks.len(), 1);
+    assert_eq!(stacks[0]["stack_count"], "4");
+    assert_eq!(owed(&stage.shard), 1);
 }

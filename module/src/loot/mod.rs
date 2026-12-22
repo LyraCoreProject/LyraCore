@@ -15,7 +15,7 @@ pub(crate) mod rolls;
 
 pub(crate) use rolls::{
     apply_group_loot_rules, apply_master_give, cast_vote_on, force_resolve_rolls_for_disband,
-    master_loot_list, release_designated_rows, sweep_loot_rolls,
+    forget_deleted_looter, master_loot_list, release_designated_rows, sweep_loot_rolls,
 };
 
 pub(crate) mod tag;
@@ -141,6 +141,9 @@ pub struct CorpseLoot {
     // Loot::FillPlayerDependentLoot and Group::MasterLoot only ever set this mark.
     #[default(false)]
     pub under_threshold: bool,
+    // A Loot Roll gave the row to `reserved_for`, who has not taken it.
+    #[default(false)]
+    pub won: bool,
 }
 
 // Loot::FillNonQuestNonFFAConditionalLoot counts a conditional shared drop once,
@@ -761,6 +764,9 @@ fn clear_drops(ctx: &ReducerContext, source: u64) {
     let loot = ctx.db.game_corpse_loot();
     let rows: Vec<_> = loot.by_corpse().filter(source).collect();
     for row in rows {
+        if row.won {
+            rolls::mail_to_winner(ctx, &row);
+        }
         row.remove(ctx);
     }
 }
@@ -892,6 +898,7 @@ pub(crate) fn insert_corpse_rows(
                 withheld: false,
                 random_property_id,
                 condition_id: winner.condition_id,
+                won: false,
             };
             crate::native::query::discovery::mark(ctx, item_entry);
             if unneeded == UnneededQuestDrop::Chest

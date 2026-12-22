@@ -1453,6 +1453,12 @@ pub fn debug_kill_creature(
     }
 }
 
+/// The script command that takes a creature out of the world, alive or dead.
+#[reducer]
+pub fn debug_force_despawn(ctx: &ReducerContext, creature_guid: u64) -> Result<(), String> {
+    crate::creatures::eventai::mobility::force_despawn(ctx, creature_guid, 0)
+}
+
 #[reducer]
 pub fn debug_kill_nearest(
     ctx: &ReducerContext,
