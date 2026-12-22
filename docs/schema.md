@@ -162,11 +162,13 @@ caster differs (the `reward_spell_caster`
 [deviation](../conformance/features/quests/quest_reward.toml)).
 
 The turn-in writes the spell to `game_quest_reward_spell` (`module/src/quest/reward_spell.rs`). The
-row goes in the transaction in which the spell reaches the Character: when its effects land, when its
+row goes in the transaction in which the Character takes the spell: when its effects land, when its
 projectile lands, or when the Aura that it put on the Character fires. Until then the spell is owed,
-whatever ends the cast: a logout, a death or a restart. It also stays owed as a whole if the bags
-cannot take every Item that it creates. Each world entry casts what is still owed on the Character.
-The table is Character-owned, and a Transfer carries it.
+whatever ends the cast: a logout, a death or a restart. If the bags cannot take every Item that the
+spell creates, that transaction gives nothing and the row stays. The row also stays if the Character
+refuses an Aura or the teleport, which a second cast cannot give twice. Each world entry casts what
+is still owed on the Character, and an Aura that goes before it fires is cast again at once. The
+table is Character-owned, and a Transfer carries it.
 
 An `E_LEARN_SPELL` effect teaches a Character target its `trigger_spell` and that spell's dependent
 spells, and teaches any other target nothing, as vmangos `Spell::EffectLearnSpell` does. A
@@ -1148,6 +1150,9 @@ legacy row is a Character mail with no stored flags, visible since creation.
 `game_mail` is the attached Plain Letter's text id; its default 0 means an attachment with no text.
 Expiry is not a column: `lyracore_shared::mail::expires_at_secs` derives it from creation, delivery
 and the cash on delivery price.
+
+A mailbox gives one stack for each letter, so `insert_letter`, which sends everything that the
+Module mails by itself, puts what is over a stack in further letters.
 
 `game_mail_timer` holds each Mail's one Mail Timer, unique by `mail_id`. `insert_letter` arms it at
 the delivery instant of an undelivered Mail and at the expiry of every other Mail. At expiry it

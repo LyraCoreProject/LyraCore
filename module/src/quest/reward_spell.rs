@@ -1,12 +1,16 @@
+use lyracore_shared::spell::taxonomy::E_TELEPORT_UNITS;
 use spacetimedb::{table, ReducerContext, Table};
 
 use super::{GiverKind, QuestTemplate};
 use crate::spell::cast::resolve::cast_trigger_request;
+use crate::spell::delayed_script::{RewardCast, SpellAction};
 use crate::spell::{
-    CastRequest, LoadedSpell, A_PERIODIC_SELF_TRIGGER, E_CREATE_ITEM, E_LEARN_SPELL, T_TARGET_ALLY,
+    CastRequest, LoadedSpell, A_PERIODIC_SELF_TRIGGER, E_CREATE_ITEM, E_LEARN_SPELL, KIND_AURA_BIT,
+    T_TARGET_ALLY,
 };
 use crate::{
-    game_item_template, game_spell, game_spell_effect, game_world_entity, SpellEffect, WorldEntity,
+    game_item_template, game_spell, game_spell_effect, game_world_entity, Aura, SpellEffect,
+    WorldEntity,
 };
 
 /// A quest's reward spell that its Character has not had yet. [`arrived`] deletes the row, and each
@@ -86,7 +90,6 @@ pub(super) fn grant(
             header.ranked_cast_time(ctx, &caster),
         );
         if delay != 0 {
-            use crate::spell::delayed_script::{RewardCast, SpellAction};
             SpellAction::QuestReward(RewardCast {
                 owed: owed.id,
                 delay,
@@ -115,10 +118,6 @@ pub(crate) fn cast_what_is_owed(ctx: &ReducerContext, character_guid: u64) {
     }
 }
 
-pub(crate) fn is_owed(ctx: &ReducerContext, id: u64) -> bool {
-    ctx.db.game_quest_reward_spell().id().find(id).is_some()
-}
-
 /// The debt that a cast of this spell on this Character would pay.
 pub(crate) fn owed_for(ctx: &ReducerContext, character_guid: u64, spell_id: u32) -> Option<u64> {
     ctx.db
@@ -130,27 +129,69 @@ pub(crate) fn owed_for(ctx: &ReducerContext, character_guid: u64, spell_id: u32)
 }
 
 /// The one place that decides that a reward has been delivered, and that deletes a debt. `landed`
-/// holds the units that the spell has reached, each with a bit for every effect.
-pub(crate) fn arrived(ctx: &ReducerContext, id: u64, spell: &LoadedSpell, landed: &[(u64, u8)]) {
+/// holds the units that the spell has reached, each with a bit for every effect, and `refused` has
+/// a bit for each effect that its unit did not take.
+pub(crate) fn arrived(
+    ctx: &ReducerContext,
+    id: u64,
+    spell: &LoadedSpell,
+    landed: &[(u64, u8)],
+    refused: u8,
+) {
     let debts = ctx.db.game_quest_reward_spell();
     let Some(owed) = debts.id().find(id) else {
         return;
     };
     let reached = landed
         .iter()
-        .any(|&(unit, effects)| unit == owed.character_guid && effects != 0);
-    if delivers(&spell.effects, reached) {
+        .find(|(unit, _)| *unit == owed.character_guid)
+        .map_or(0, |&(_, effects)| effects);
+    if delivers(&spell.effects, reached & !refused) {
         debts.id().delete(id);
     }
 }
 
-/// An Aura that casts the reward later delivers nothing itself. Its trigger carries the debt.
-fn delivers(effects: &[SpellEffect], reached: bool) -> bool {
-    effects.is_empty() || (reached && !pays_by_trigger(effects))
+/// `taken` has a bit for each effect that the Character got. An Aura that casts the reward later
+/// delivers nothing itself: its trigger carries the debt. A second cast makes up for an Aura or a
+/// teleport that was refused, but it would give anything else twice.
+fn delivers(effects: &[SpellEffect], taken: u8) -> bool {
+    if pays_by_trigger(effects) {
+        return false;
+    }
+    let took = |e: &&SpellEffect| taken & (1 << e.effect_index) != 0;
+    let (repeatable, kept): (Vec<_>, Vec<_>) = effects
+        .iter()
+        .partition(|e| e.kind & KIND_AURA_BIT != 0 || e.kind == E_TELEPORT_UNITS);
+    if kept.is_empty() {
+        repeatable.iter().all(took)
+    } else {
+        kept.iter().any(took)
+    }
 }
 
 fn pays_by_trigger(effects: &[SpellEffect]) -> bool {
     effects.iter().any(|e| e.kind == A_PERIODIC_SELF_TRIGGER)
+}
+
+/// A resumed Aura starts a whole interval and can end before its trigger, so a login casts the
+/// reward anew.
+pub(crate) fn recasts_at_login(ctx: &ReducerContext, aura: &Aura) -> bool {
+    owed_for(ctx, aura.target_guid, aura.spell_id).is_some()
+        && LoadedSpell::load(ctx, aura.spell_id).is_ok_and(|spell| pays_by_trigger(&spell.effects))
+}
+
+/// An Aura that is removed before its trigger fired is cast again at once.
+pub(crate) fn aura_removed(ctx: &ReducerContext, aura: &Aura) {
+    if aura.eff_kind != A_PERIODIC_SELF_TRIGGER || !crate::spell::scheduler::owes_last_tick(aura) {
+        return;
+    }
+    if let Some(owed) = owed_for(ctx, aura.target_guid, aura.spell_id) {
+        SpellAction::QuestReward(RewardCast { owed, delay: 0 }).queue(
+            ctx,
+            aura.target_guid,
+            aura.target_guid,
+        );
+    }
 }
 
 fn cast(ctx: &ReducerContext, caster: &WorldEntity, owed: QuestRewardSpell) {
@@ -188,19 +229,24 @@ fn check_delivery(
     if pays_by_trigger(&spell.effects) && crate::spell::has_aura(ctx, guid, owed.spell_id) {
         return Err("its Aura has yet to trigger".into());
     }
-    check_storage(ctx, caster, guid, &spell)
+    Ok(())
 }
 
 /// Creating an Item stores only what fits, so the bags must take the most that the spell can give.
-fn check_storage(
+/// Call in the transaction that applies the effects, because they can fill up during the flight.
+pub(crate) fn check_storage(
     ctx: &ReducerContext,
-    caster: &WorldEntity,
-    character_guid: u64,
+    id: u64,
+    level: u8,
     spell: &LoadedSpell,
 ) -> Result<(), String> {
-    let mut bags = crate::items::ItemStoragePlan::read(ctx, character_guid);
+    // A login can have cast the reward again while the first cast was in the air.
+    let Some(owed) = ctx.db.game_quest_reward_spell().id().find(id) else {
+        return Err("the quest reward is paid".into());
+    };
+    let mut bags = crate::items::ItemStoragePlan::read(ctx, owed.character_guid);
     for effect in spell.effects.iter().filter(|e| e.kind == E_CREATE_ITEM) {
-        let entry = crate::spell::warlock::product(ctx, character_guid, effect);
+        let entry = crate::spell::warlock::product(ctx, owed.character_guid, effect);
         let template = ctx
             .db
             .game_item_template()
@@ -211,7 +257,7 @@ fn check_storage(
             effect.base_points,
             effect.die_sides,
             effect.per_level,
-            spell.header.effect_level_delta(caster.level),
+            spell.header.effect_level_delta(u32::from(level)),
             effect.die_sides.max(1) as u32 - 1,
         );
         let count = most_created(points, template.max_stack, template.max_count);
@@ -232,22 +278,32 @@ fn most_created(points: i32, max_stack: u32, max_count: u32) -> u32 {
 }
 
 #[test]
-fn a_reward_is_delivered_when_it_reaches_the_character_and_not_by_an_aura_that_casts_it_later() {
-    let effect = |kind| SpellEffect {
-        kind,
-        ..SpellEffect::blank(1, 0)
+fn a_reward_is_delivered_when_the_character_took_it_and_not_by_an_aura_that_casts_it_later() {
+    use lyracore_shared::spell::taxonomy::{A_CONTROL, A_MOD_STAT, E_ADD_HONOR};
+    let spell = |kinds: &[u8]| -> Vec<_> {
+        (0..)
+            .zip(kinds)
+            .map(|(effect_index, &kind)| SpellEffect {
+                kind,
+                ..SpellEffect::blank(1, effect_index)
+            })
+            .collect()
     };
-    let gift = [effect(E_CREATE_ITEM)];
-    assert!(delivers(&gift, true));
-    assert!(!delivers(&gift, false));
+    let gift = spell(&[E_CREATE_ITEM]);
+    assert!(delivers(&gift, 0b1));
+    assert!(!delivers(&gift, 0));
+    let buffs = spell(&[A_MOD_STAT, A_MOD_STAT]);
+    assert!(delivers(&buffs, 0b11));
+    assert!(!delivers(&buffs, 0b01));
+    assert!(!delivers(&spell(&[E_TELEPORT_UNITS]), 0));
+    // A second cast would pay the honor again.
+    assert!(delivers(&spell(&[E_ADD_HONOR, A_MOD_STAT]), 0b01));
     // Twin Colossals Teleport (12242): a root, and the Aura that teleports three seconds later.
-    let teleport = [
-        effect(crate::spell::A_CONTROL),
-        effect(A_PERIODIC_SELF_TRIGGER),
-    ];
-    assert!(!delivers(&teleport, true));
-    assert!(!delivers(&teleport, false));
-    assert!(delivers(&[], false));
+    assert!(!delivers(
+        &spell(&[A_CONTROL, A_PERIODIC_SELF_TRIGGER]),
+        0b11
+    ));
+    assert!(delivers(&[], 0));
 }
 
 #[test]

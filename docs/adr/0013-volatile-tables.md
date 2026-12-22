@@ -224,7 +224,9 @@ of money, XP or level.
   holds a life survives (§7). A population keeps its durable selection.
 - **A spawn whose creature was dead** stays empty until its respawn time. If that has passed, the
   creature returns at once. If the corpse was still lying, the start ends it as the decay pass does:
-  the place of a pool member is rolled again, and what the corpse held is settled (§6).
+  the place of a pool member is rolled again, and what the corpse held is settled (§6). Since stage
+  2 a script that removes a corpse ends it the same way. vMaNGOS rolls the place when the respawn is
+  due (`Creature.cpp:882`), so how the corpse went makes no difference there either.
 - **A spawn that waits for a linked creature** stays due and appears in the ordinary respawn pass.
 - **Summoned units** do not return. An encounter's waves have spawn rows of their own
   (`game_encounter_spawn`), and the start deletes those with the encounter.
@@ -308,16 +310,19 @@ The departure still has to remove the Aura of the spirit form (27827) from a Pri
   **The row goes in the transaction that delivers the reward, and one function decides that:**
   `reward_spell::arrived`, called where the effects of a cast or of its impact have landed on the
   Character. A cast that was accepted proves nothing, because its target can die or leave before it
-  ends. A spell whose Aura carries the reward has not arrived until that Aura fires. A reward is paid
-  whole or stays owed: before each cast `check_delivery` asks for a living Character with room for
-  every Item that the spell creates. World entry repeats a lost lesson only if nothing owes it.
+  ends. A spell whose Aura carries the reward has not arrived until that Aura fires, and if the Aura
+  goes first the reward is cast again at once. A reward is paid whole or stays owed as a whole:
+  `check_storage` asks for room for every Item in the transaction that applies the effects, because
+  the bags can fill while the spell flies, and an Aura or a teleport that the Character refuses
+  leaves the debt. World entry repeats a lost lesson only if nothing owes it.
 - **A won Item.** `settle_roll_grant` leaves the Item on the corpse, reserved for the winner, if the
   winner has full bags after Need or is out of the world. `award_single_roller` does the same. Since
   stage 2 that row is marked as won, and `clear_drops`, which every removal of loot goes through,
   mails each won Item before it deletes the row. That covers the ordinary decay, which used to lose
   the Item, and the restart, where the start ends each corpse as the decay does. The letter comes
-  from the creature. A Character that is deleted leaves what it had won to the other looters. On a
-  chest a won Item needs nothing, because the chest and its loot are durable.
+  from the creature, and a win of more than one stack comes in a letter for each stack. A Character
+  that is deleted leaves what it had won to the other looters. On a chest a won Item needs nothing,
+  because the chest and its loot are durable.
 - **An open Loot Roll** has decided nothing. It ends without a winner at a restart, because those who
   had not answered yet would lose their chance.
 

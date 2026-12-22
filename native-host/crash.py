@@ -19,7 +19,11 @@ CULL, ERRAND = 5090680, 5090681
 CONJURE = 5090682
 LESSONS = range(5090700, 5090800)
 FACTION = 50900
+MAILBOX = 0xf110000000000b01
 JERKY_PRICE, BLADE_PRICE, ERRAND_MONEY, ERRAND_STANDING, WOLF_MONEY = 10, 25, 7, 10, 17
+BANK_SLOT_PRICES = (1000, 10000)  # The shopper cannot afford the third.
+# A backpack has room for all that a run gives. The blades that a Loot Roll gives need two stacks.
+JERKY_STACK, BLADE_STACK, REWARD, WON = 1000, 5, 6, 7
 BACKPACK = range(23, 39)
 # The columns that `character::owned` compares and that both tables have.
 PROGRESS = ('money', 'xp', 'level', 'bank_bag_slots')
@@ -58,11 +62,33 @@ def check(host):
         unchanged(before, state(host), guids)
     assert len(turns) == 5, f'a Character never finished a turn: {turns}'
     assert len(+owed) == 4, f'the Host never died with one of these owed: {owed}'
-    pay_the_winner(host, guids)
+    assert any(row['bank_bag_slots'] for row in rows(host, 'game_character')), 'the shopper never bought a bank slot'
+    pay_with_little_room(host, world, guids)
+    pay_the_winner(host, world, guids)
 
 
-def pay_the_winner(host, guids):
-    """Every corpse goes. What was won on one has to come by mail."""
+def pay_with_little_room(host, world, guids):
+    """Rewards in the air compete for the last room. Each one arrives whole or stays owed."""
+    guid = guids['errander']
+    fill(host, guid, REWARD + 2)
+    before = belongings(state(host))[guid, JERKY]
+    for _ in range(5):
+        turn_in(host, world)
+    host.wait_until(lambda: len(rows(host, 'game_quest_reward_spell')) == 4, 'not one reward of five arrived')
+    time.sleep(2)  # The others land too.
+    refused = state(host)
+    assert len(refused['game_quest_reward_spell']) == 4, 'a reward without room is not owed any more'
+    assert belongings(refused)[guid, JERKY] == before + 5 * REWARD, (before, belongings(refused)[guid, JERKY])
+    host.sql(f'UPDATE game_item_template SET max_stack = {2 * JERKY_STACK} WHERE entry = {JERKY}')
+    world['errander'].close()
+    host.wait_until(lambda: not host.rows(f'SELECT guid FROM game_world_entity WHERE guid = {guid}'), 'the errander stayed')
+    world['errander'] = host.log_in(guid)
+    host.wait_until(lambda: not rows(host, 'game_quest_reward_spell'), 'a login with room did not pay an owed reward spell')
+    unchanged(refused, state(host), guids)
+
+
+def pay_the_winner(host, world, guids):
+    """Every corpse goes. What was won on one has to come by mail, in stacks that a mailbox gives."""
     before = state(host)
     for corpse in {row['corpse_guid'] for row in before['game_corpse_loot'] if row['won']}:
         with suppress(RuntimeError):  # The corpse can decay first.
@@ -70,8 +96,12 @@ def pay_the_winner(host, guids):
     host.wait_until(lambda: not any(row['won'] for row in rows(host, 'game_corpse_loot')), 'a won Item stayed on its corpse')
     after = state(host)
     unchanged(before, after, guids)
-    mailed = sum(row['item_stack_count'] for row in after['game_mail'] if row['item_entry'] == BLADE)
-    assert mailed == belongings(after)[guids['winner'], BLADE], (mailed, after['game_mail'])
+    assert all(row['item_stack_count'] <= BLADE_STACK for row in after['game_mail']), after['game_mail']
+    while open_letter(host, world['winner']):
+        pass
+    opened, blades = state(host), (guids['winner'], BLADE)
+    assert belongings(opened)[blades] == belongings(after)[blades], 'a letter held more than it gave'
+    assert blades in {(row['owner_guid'], row['entry']) for row in opened['game_item_instance']}, 'no letter was opened'
 
 
 def prepare(host):
@@ -95,13 +125,17 @@ def prepare(host):
         insert(host, None, 'game_spell', spell | {'spell_id': lesson, 'name': f'Lesson {lesson}'})
     # E_CREATE_ITEM on T_TARGET_ALLY, with P_ITEM_ENTRY.
     insert(host, None, 'game_spell_effect', {'id': CONJURE << 2, 'spell_id': CONJURE, 'effect_index': 0, 'kind': 7,
-        'base_points': 1, 'die_sides': 0, 'per_level': 0.0, 'period_ms': 0, 'target': 2, 'radius_yd': 0.0,
+        'base_points': REWARD, 'die_sides': 0, 'per_level': 0.0, 'period_ms': 0, 'target': 2, 'radius_yd': 0.0,
         'chain_targets': 0, 'trigger_spell': 0, 'effect_mechanic': 0, 'p0': JERKY, 'p0_kind': 8, 'p1': 0, 'script_id': 0})
     host.sql(f'DELETE FROM game_creature_loot WHERE creature_entry = {WOLF}')
-    for creature, item in ((WOLF, JERKY), (ELDER, BLADE)):
+    for creature, item, count in ((WOLF, JERKY, 1), (ELDER, BLADE, WON)):
         insert(host, None, 'game_creature_loot', {'id': 5090900 + creature, 'creature_entry': creature,
-            'item_entry': item, 'chance_bp': 10000, 'count': 1, 'group_id': 0})
+            'item_entry': item, 'chance_bp': 10000, 'count': count, 'group_id': 0})
     host.sql(f'UPDATE game_creature_template SET money_min = {WOLF_MONEY}, money_max = {WOLF_MONEY}, level = 1, max_level = 1 WHERE entry = {WOLF}')
+    for item, stack in ((JERKY, JERKY_STACK), (BLADE, BLADE_STACK)):
+        host.sql(f'UPDATE game_item_template SET max_stack = {stack} WHERE entry = {item}')
+    host.call('debug_stage_meeting_stone', [5090611, MAILBOX, 1, 60, 1581, 0, 1300, 1300, 0])
+    host.sql('UPDATE game_gameobject_template SET type_id = 19 WHERE entry = 5090611')
 
 
 def equip(host, guids):
@@ -112,16 +146,23 @@ def equip(host, guids):
         host.call('debug_grant_quest', [guids[name], CULL])
     host.call('debug_stage_meeting_stone_group', [guids['winner'], [guids['passer']], False])
     # With a full backpack the winner of a Loot Roll has to leave the Item on the corpse.
-    used = {slot for [slot] in host.rows(f"SELECT slot FROM game_item_instance WHERE owner_guid = {guids['winner']}")}
-    for slot in BACKPACK:
-        if slot not in used:
-            host.call('debug_grant_item', [guids['winner'], JERKY, 20])
+    fill(host, guids['winner'], 0)
+
+
+def fill(host, guid, room):
+    """Fills the backpack with jerky, with room for this much more of it."""
+    free = len(BACKPACK) * JERKY_STACK - room
+    for slot, entry, count in host.rows(f'SELECT slot, entry, stack_count FROM game_item_instance WHERE owner_guid = {guid}'):
+        if slot in BACKPACK:
+            free -= count if entry == JERKY else JERKY_STACK
+    host.call('debug_grant_item', [guid, JERKY, free])
 
 
 def enter(host, guids):
     world = {name: host.log_in(guid) for name, guid in guids.items()}
     world['giver'] = put_beside(host, 'debug_spawn_at_feet', world['errander'], QUESTGIVER)
     world['vendor'] = put_beside(host, 'debug_spawn_at_feet', world['shopper'], VENDOR)
+    host.sql(f"UPDATE game_world_entity SET npc_flags = 261 WHERE guid = {world['vendor']}")  # A banker too.
     return world
 
 
@@ -193,6 +234,8 @@ def shop(host, world):
     client = world['shopper']
     client.send(0x1a2, struct.pack('<QIBB', world['vendor'], JERKY, 1, 1))
     assert 0x166 in opcodes(client.collect()), 'the vendor sold nothing'
+    if random.random() < 0.1:
+        client.send(0x1b9, struct.pack('<Q', world['vendor']))
     host.call('debug_learn_spell', [client.guid, random.choice(LESSONS)])
 
 
@@ -222,6 +265,22 @@ def roll(host, world):
         assert 0x2a1 in opcodes(client.collect()), 'the blade was not rolled for'
     if random.random() < 0.5:  # The winner had no room for it, and now the corpse goes.
         host.call('debug_force_despawn', [elder])
+    if random.random() < 0.1:
+        open_letter(host, winner)
+
+
+def open_letter(host, client):
+    """Destroys a stack of jerky and takes the blades of a letter instead. Returns whether there were both."""
+    jerky = host.rows(f'SELECT slot FROM game_item_instance WHERE owner_guid = {client.guid} AND entry = {JERKY}')
+    letters = host.rows(f'SELECT id, item_stack_count FROM game_mail WHERE recipient_guid = {client.guid} AND item_entry = {BLADE}')
+    if not jerky or not letters:
+        return False
+    client.send(0x111, bytes([255, jerky[0][0], 0, 0, 0, 0]))
+    mail, count = letters[0]
+    client.send(0x246, struct.pack('<QI', MAILBOX, mail))
+    packets = client.collect()
+    assert (0x239, struct.pack('<IIIII', mail, 2, 0, BLADE, count)) in packets, ('the letter gave nothing', packets)
+    return True
 
 
 def opcodes(packets):
@@ -260,7 +319,7 @@ def belongings(state):
         if row['won']:
             items[row['reserved_for'], row['item_entry']] += row['count']
     for row in state['game_quest_reward_spell']:
-        items[row['character_guid'], JERKY] += 1
+        items[row['character_guid'], JERKY] += REWARD
     return items
 
 
@@ -302,8 +361,12 @@ def balance(state, guids, turns, kills):
     sold = held('buyer', BLADE)
     assert held('seller', BLADE) + sold == 1, 'the traded blade was lost or doubled'
     assert (money['seller'], money['buyer']) == (1000 + sold * BLADE_PRICE, 1000 - sold * BLADE_PRICE), (sold, money)
-    assert money['shopper'] + held('shopper', JERKY) * JERKY_PRICE == 50000, (money, held('shopper', JERKY))
-    errands = held('errander', JERKY)
+    [slots] = [row['bank_bag_slots'] for row in state['game_character'] if row['guid'] == guids['shopper']]
+    spent = held('shopper', JERKY) * JERKY_PRICE + sum(BANK_SLOT_PRICES[:slots])
+    assert money['shopper'] + spent == 50000, (money, held('shopper', JERKY), slots)
+    errands, part = divmod(held('errander', JERKY), REWARD)
+    wins, lost = divmod(held('winner', BLADE), WON)
+    assert (part, lost) == (0, 0), 'a reward or a won Item arrived in part'
     assert money['errander'] == errands * ERRAND_MONEY, (money, errands)
     assert standing.get(guids['errander'], 0) == errands * ERRAND_STANDING, (standing, errands)
     wolves, elders = counts[guids['hunter']][0], counts[guids['winner']][1]
@@ -313,6 +376,6 @@ def balance(state, guids, turns, kills):
                                ('hunt', held('hunter', JERKY), wolves),
                                ('hunt', money['hunter'] // WOLF_MONEY, wolves),
                                ('hunt', wolves, turns['hunt'] + kills),
-                               ('roll', held('winner', BLADE), elders),
+                               ('roll', wins, elders),
                                ('roll', elders, turns['roll'] + kills)):
         assert turns[turn] <= paid <= earned, (turn, turns[turn], paid, earned)

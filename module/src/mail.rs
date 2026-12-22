@@ -401,9 +401,28 @@ fn return_delay_secs(has_item: bool, same_account: bool) -> u32 {
 fn after_delay(now_micros: i64, delay_secs: u32) -> i64 {
     now_micros.saturating_add(i64::from(delay_secs) * 1_000_000)
 }
-pub(crate) fn insert_letter(ctx: &ReducerContext, letter: Letter) -> u64 {
-    insert_letter_with_guid(ctx, 0, None, letter)
-        .expect("a generated attachment has no GUID conflict")
+/// Sends a letter with an attachment that has no GUID yet. A mailbox gives one stack for each
+/// letter, so what is over follows in letters of its own.
+pub(crate) fn insert_letter(ctx: &ReducerContext, mut letter: Letter) -> u64 {
+    let stack = ctx
+        .db
+        .game_item_template()
+        .entry()
+        .find(letter.item.entry)
+        .map_or(u32::MAX, |template| template.max_stack.max(1));
+    let over = letter.item.stack_count.saturating_sub(stack);
+    letter.item.stack_count -= over;
+    let rest = (over != 0).then(|| {
+        let mut rest = letter.clone();
+        (rest.money, rest.cod, rest.item.stack_count) = (0, 0, over);
+        rest
+    });
+    let id = insert_letter_with_guid(ctx, 0, None, letter)
+        .expect("a generated attachment has no GUID conflict");
+    if let Some(rest) = rest {
+        insert_letter(ctx, rest);
+    }
+    id
 }
 
 pub(crate) fn insert_letter_with_guid(

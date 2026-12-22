@@ -476,12 +476,14 @@ pub(crate) fn land_spell_impact(ctx: &ReducerContext, mut impact: PendingSpellIm
         .suppress_follow_up
         .then(|| FollowUpInProgress::enter(ctx.timestamp));
     crate::spell::control::generic_impact_landed(ctx, impact.caster_guid, impact.scheduled_id);
-    // A login can have cast the reward again while this one was in the air.
-    if impact
-        .quest_reward
-        .is_some_and(|owed| !crate::quest::reward_spell::is_owed(ctx, owed))
-    {
-        return;
+    if let Some(owed) = impact.quest_reward {
+        let room = LoadedSpell::load(ctx, impact.spell_id).and_then(|spell| {
+            crate::quest::reward_spell::check_storage(ctx, owed, impact.level, &spell)
+        });
+        if let Err(reason) = room {
+            log::info!("spell {} lands without effect: {reason}", impact.spell_id);
+            return;
+        }
     }
     let entities = ctx.db.game_world_entity();
     let caster = entities.guid().find(impact.caster_guid);
@@ -614,14 +616,14 @@ pub(crate) fn land_spell_impact(ctx: &ReducerContext, mut impact: PendingSpellIm
         }
     }
     let mut logs = UnitLogs::default();
-    let landed = spell.as_ref().map_or(0, |spell| {
+    let (landed, refused) = spell.as_ref().map_or((0, 0), |spell| {
         crate::native::aura::relay_scope(ctx, || {
             apply_impact_effects(ctx, &mut impact, &target, spell, &mut logs)
         })
     });
     if let (Some(owed), Some(spell)) = (impact.quest_reward, &spell) {
         let landed = [(impact.target_guid, landed)];
-        crate::quest::reward_spell::arrived(ctx, owed, spell, &landed);
+        crate::quest::reward_spell::arrived(ctx, owed, spell, &landed, refused);
     }
     if target.dead || target.is_flying() {
         log_absorbed_impact(ctx, &impact);
@@ -660,17 +662,18 @@ fn impact_threat_targets(
         .collect()
 }
 
-/// DoSpellHitOnUnit applies the effects before DoAllEffectOnTarget deals the damage.
+/// DoSpellHitOnUnit applies the effects before DoAllEffectOnTarget deals the damage. Returns a bit
+/// for each effect that landed, and for each of those that the target did not take.
 fn apply_impact_effects(
     ctx: &ReducerContext,
     impact: &mut PendingSpellImpact,
     target: &WorldEntity,
     LoadedSpell { header, effects }: &LoadedSpell,
     logs: &mut UnitLogs,
-) -> u8 {
+) -> (u8, u8) {
     let mut execute_entries = Vec::new();
     let mut burn_damage = 0u32;
-    let mut landed = 0;
+    let (mut landed, mut refused) = (0, 0);
     let mut dr = crate::spell::stacking::DrHits::new(header, effects, impact.aura_triggered);
     for e in effects.iter().filter(|e| impact.lands(e)) {
         let (caster_guid, target_guid) = (impact.caster_guid, impact.target_guid);
@@ -752,6 +755,9 @@ fn apply_impact_effects(
         }
         logs.add(target_guid, &hit);
         landed |= 1 << e.effect_index;
+        if hit.was_refused() {
+            refused |= 1 << e.effect_index;
+        }
     }
 
     crate::native::spell::execute_log(ctx, impact.caster_guid, header.spell_id, &execute_entries);
@@ -774,7 +780,7 @@ fn apply_impact_effects(
             impact.blocked = impact.blocked.saturating_add(hit.blocked);
         }
     }
-    landed
+    (landed, refused)
 }
 
 fn log_evade(ctx: &ReducerContext, impact: &PendingSpellImpact) {
