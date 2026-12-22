@@ -307,6 +307,12 @@ counts as a logout at that start. The play time limit counts from the start too.
 time on vMaNGOS keeps running through a restart: auctions, mail, raid resets, spell cooldowns, and
 Items whose template says real time.
 
+**A World Port goes on.** The saved Character is already at its destination, as in vMaNGOS
+(`Player.cpp:16408`), and the next login takes it there, with a Transfer if another Shard holds the
+map. A lost connection returns such a Character to where it left, but that place is known only to the
+World Session, which a restart ends. A Character that is too large for the Transfer goes home or to a
+graveyard on its own Shard.
+
 Whatever a login restores, a restart restores: a Hunter pet that was out, a flight whose fare is
 paid, a saved seat on a ship. A sessionless Character is never online. The start takes one that a
 Package controls as present unless it has left since it last entered. It departs like the others,

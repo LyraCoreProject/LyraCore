@@ -127,8 +127,9 @@ and power are those of the last save.
 
 The downtime costs the player nothing. Buffs, timed Items, temporary enchantments, timed quests, rest
 and played time go on from the save, conjured Items stay, and nobody gets the Deserter debuff. A dead
-Character is still dead, and can still use a Soulstone. The world's own time runs on: auctions, mail,
-raid resets and spell cooldowns.
+Character is still dead, and can still use a Soulstone. A Character on its way to another map arrives
+there at its next login. The world's own time runs on: auctions, mail, raid resets and spell
+cooldowns.
 
 ## Move an existing Realm from classic-db to vmangos
 

@@ -777,6 +777,30 @@ fn a_restart_ends_a_battleground_and_leaves_everyone_alive_where_they_queued() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_place_in_a_queue_lasts_a_minute_after_a_restart() {
+    let shard = warsong("battleground-restart-queue", 2);
+    fill(&shard, 1, 0);
+    shard.assert_sql(&format!(
+        "UPDATE game_character SET online = true WHERE guid = {FILLED}"
+    ));
+    let places = || {
+        shard
+            .query_rows("SELECT id FROM game_battleground_queue_player")
+            .len()
+    };
+
+    // The tick does not outlast the restart.
+    shard.assert_sql("DELETE FROM game_battleground_tick");
+    shard.assert_sql("DELETE FROM game_creature_tick_cursor");
+    shard.assert_call("debug_start_shard", &[]);
+    advance(&shard, 58);
+    assert_eq!(places(), 1);
+    advance(&shard, 4);
+    assert_eq!(places(), 0);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_group_queues_as_one_entry_and_a_member_cannot_queue_twice() {
     let shard = warsong("battleground-group-join", 2);
     for guid in [LEADER, MEMBER] {

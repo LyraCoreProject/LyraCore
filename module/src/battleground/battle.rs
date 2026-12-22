@@ -12,9 +12,10 @@ use super::rewards::{self, Reward};
 use super::rules::{self, Announcement};
 use super::tables::{
     ensure_tick, game_battleground, game_battleground_object, game_battleground_opening,
-    game_battleground_player, game_battleground_score, game_battleground_spawn,
-    game_battleground_text, Battleground, BattlegroundObject, BattlegroundPlayer,
-    BattlegroundQueueGroup, BattlegroundQueuePlayer, BattlegroundScore, BattlegroundTemplate,
+    game_battleground_player, game_battleground_queue_group, game_battleground_score,
+    game_battleground_spawn, game_battleground_text, Battleground, BattlegroundObject,
+    BattlegroundPlayer, BattlegroundQueueGroup, BattlegroundQueuePlayer, BattlegroundScore,
+    BattlegroundTemplate,
 };
 use super::{elapsed_ms, now_micros, queue};
 use crate::corpse::{corpse_guid_for, game_corpse};
@@ -908,6 +909,10 @@ pub(crate) fn end_all(ctx: &ReducerContext) {
             leave(ctx, guid, Departure::Removed);
         }
         destroy(ctx, &battleground);
+    }
+    // Places in a queue outlast the restart, and only the tick gives them up.
+    if ctx.db.game_battleground_queue_group().count() > 0 {
+        ensure_tick(ctx);
     }
 }
 
