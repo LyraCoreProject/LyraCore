@@ -1,7 +1,7 @@
 //! The Realm tracks the full connection, including character selection. World Shards
 //! inherit the same elapsed time for WorldSession::CheckPlayedTimeLimit warnings.
 use super::{game_native_player, NativePlayer};
-use crate::game_world_entity;
+use crate::{game_character, game_world_entity};
 use lyracore_shared::constants::player_flags::{NO_PLAY_TIME, PARTIAL_PLAY_TIME};
 use spacetimedb::{reducer, table, ReducerContext, Table};
 
@@ -185,28 +185,29 @@ pub(super) fn enter(ctx: &ReducerContext, account_id: u64) {
 
 pub(super) fn leave(ctx: &ReducerContext, account_id: u64) {
     let rows = ctx.db.game_account_play_time();
-    if let Some(mut row) = rows.account_id().find(account_id) {
-        let now = crate::time::now_secs(ctx);
-        row.played_secs = row.elapsed(now);
-        row.since_secs = now;
-        row.online = false;
-        row.next_secs = now.saturating_add(FULL);
-        rows.account_id().update(row);
+    if let Some(row) = rows.account_id().find(account_id) {
+        leave_at(ctx, row, crate::time::now_secs(ctx));
     }
 }
 
-/// Every Account leaves at a Shard Start. What a row had not settled is forgiven, because it could
-/// not tell play from downtime.
+fn leave_at(ctx: &ReducerContext, mut row: AccountPlayTime, at: u64) {
+    row.played_secs = row.elapsed(at);
+    row.since_secs = at;
+    row.online = false;
+    row.next_secs = at.saturating_add(FULL);
+    ctx.db.game_account_play_time().account_id().update(row);
+}
+
+/// Every Account leaves at a Shard Start, as of the last save of its Characters. Nothing else tells
+/// play from downtime.
 pub(super) fn restarted(ctx: &ReducerContext) {
-    let now = crate::time::now_secs(ctx);
+    let characters = ctx.db.game_character();
     let rows = ctx.db.game_account_play_time();
     for row in rows.iter().filter(|row| row.online).collect::<Vec<_>>() {
-        rows.account_id().update(AccountPlayTime {
-            since_secs: now,
-            online: false,
-            next_secs: now.saturating_add(FULL),
-            ..row
-        });
+        let saved = characters.by_account().filter(row.account_id);
+        let last = saved.map(|character| character.saved_at_micros / 1_000_000);
+        let at = last.fold(row.since_secs, u64::max);
+        leave_at(ctx, row, at);
     }
 }
 

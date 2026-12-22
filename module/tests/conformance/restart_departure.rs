@@ -154,12 +154,14 @@ fn assert_resumed(shard: &Standalone, guid: u64) {
         aura[0]["expires_at"].starts_with("2027-01-15T09:01:02.3"),
         "{aura:?}"
     );
+    assert_eq!(quest_deadline(shard, guid), micros(STARTED + 49_000));
 }
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn an_hour_of_downtime_costs_a_character_in_the_world_no_time() {
     let (shard, guid) = stage("restart-departure");
+    shard.assert_call("set_limit_play_time", &["true"]);
     let connection = enter(&shard, guid);
     play_until_the_shard_goes_down(&shard, guid);
     assert_eq!(character(&shard, guid)["online"], "true");
@@ -167,6 +169,12 @@ fn an_hour_of_downtime_costs_a_character_in_the_world_no_time() {
     restart(&shard);
 
     assert_left_at_the_save(&shard, guid);
+    let played = shard.query_rows("SELECT played_secs, online FROM game_account_play_time");
+    assert_eq!(
+        (&played[0]["played_secs"][..], &played[0]["online"][..]),
+        ("10", "false"),
+        "play counts up to the save, and downtime does not: {played:?}"
+    );
     assert!(
         shard
             .query_rows("SELECT connection_id FROM game_native_world_connection")
@@ -185,7 +193,6 @@ fn an_hour_of_downtime_costs_a_character_in_the_world_no_time() {
     drop(connection);
     let _connection = enter(&shard, guid);
     assert_resumed(&shard, guid);
-    assert_eq!(quest_deadline(&shard, guid), micros(STARTED + 49_000));
 }
 
 #[test]
@@ -201,6 +208,9 @@ fn a_sessionless_character_leaves_at_a_restart_and_resumes_with_its_body() {
         .parse()
         .unwrap();
     call(&shard, "debug_restore_sessionless_body", guid, &[]);
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET resting = true WHERE guid = {guid}"
+    ));
     play_until_the_shard_goes_down(&shard, guid);
 
     restart(&shard);
@@ -208,10 +218,12 @@ fn a_sessionless_character_leaves_at_a_restart_and_resumes_with_its_body() {
 
     call(&shard, "debug_restore_sessionless_body", guid, &[]);
     assert_resumed(&shard, guid);
+    let back = character(&shard, guid);
+    assert_eq!(back["last_logout_micros"], "0", "it is in the world again");
     assert_eq!(
-        character(&shard, guid)["last_logout_micros"],
-        "0",
-        "it is in the world again"
+        (&back["resting"][..], &back["rested_since_micros"]),
+        ("true", &micros(STARTED).to_string()),
+        "it rests on from here"
     );
 
     // A crash before the next save does not give the hour back a second time.

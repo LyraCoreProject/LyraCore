@@ -944,16 +944,8 @@ pub(crate) fn restore_at_login(ctx: &ReducerContext, guid: u64, logout: u64) {
 pub(crate) fn restart_deadlines(ctx: &ReducerContext, guid: u64, saved: i64) {
     let now = crate::time::now(ctx).to_micros_since_unix_epoch();
     let quests = ctx.db.game_character_quest();
-    let templates = ctx.db.game_quest_template();
     for mut quest in quests.by_character_active().filter((guid, false, false)) {
-        let limit = templates
-            .entry()
-            .find(quest.quest_entry)
-            .filter(|template| template.limit_time != 0)
-            .map_or(i64::MAX, |template| {
-                i64::from(template.limit_time) * 1_000_000
-            });
-        let deadline = deadline_after_restart(quest.deadline_micros, limit, saved, now);
+        let deadline = deadline_after_restart(quest.deadline_micros, saved, now);
         if deadline != quest.deadline_micros {
             quest.deadline_micros = deadline;
             quests.id().update(quest);
@@ -961,14 +953,13 @@ pub(crate) fn restart_deadlines(ctx: &ReducerContext, guid: u64, saved: i64) {
     }
 }
 
-/// Counts whole seconds from `saved`, as [`restored_deadline`] does at the login after it. `limit`
-/// bounds a quest that was accepted after the save.
-fn deadline_after_restart(deadline: i64, limit: i64, saved: i64, now: i64) -> i64 {
+/// Counts whole seconds from `saved`, as [`restored_deadline`] does at the login after it.
+fn deadline_after_restart(deadline: i64, saved: i64, now: i64) -> i64 {
     const SECOND: i64 = 1_000_000;
     if deadline <= saved || now <= saved {
         return deadline;
     }
-    let left = (deadline - saved).min(limit) / SECOND;
+    let left = (deadline - saved) / SECOND;
     let down = now / SECOND - saved / SECOND;
     saved.saturating_add((down + left) * SECOND)
 }
@@ -2411,6 +2402,12 @@ fn apply_accept_effects(
             quest_entry,
         },
     );
+    if deadline_micros != 0 {
+        // A restart gives a timed quest the time that it had left at the last save.
+        if let Some(unit) = ctx.db.game_world_entity().guid().find(character_guid) {
+            crate::character::checkpoint_entity(ctx, &unit);
+        }
+    }
     Ok(())
 }
 
@@ -2434,7 +2431,17 @@ pub(crate) fn grant_quest_unchecked(
         .guid()
         .find(character_guid)
         .ok_or_else(|| format!("character {character_guid} not in world"))?;
-    apply_accept_effects(ctx, character_guid, quest_entry, &tmpl, None, 0, None).map_err(Into::into)
+    let deadline_micros = accept_deadline(ctx, &tmpl);
+    apply_accept_effects(
+        ctx,
+        character_guid,
+        quest_entry,
+        &tmpl,
+        None,
+        deadline_micros,
+        None,
+    )
+    .map_err(Into::into)
 }
 
 // The importer assigns increasing IDs in RewItemId1..4 order. Use that
@@ -4213,17 +4220,14 @@ mod tests {
     #[test]
     fn a_timed_quest_has_the_time_left_after_a_restart_that_it_had_at_the_save() {
         use super::{deadline_after_restart, restored_deadline};
-        const LIMIT: i64 = 600_000_000;
         let (saved, start) = (10_800_000, 100_100_000);
-        let at_start = |deadline| deadline_after_restart(deadline, LIMIT, saved, start);
+        let at_start = |deadline| deadline_after_restart(deadline, saved, start);
         let at_login = |deadline| restored_deadline(at_start(deadline), saved as u64, start);
         assert_eq!(at_start(0), 0);
         // Whole seconds count, as at a logout. One is not lost to the fractions of the two times.
         assert_eq!(at_login(11_800_000), start + 1_000_000);
         assert_eq!(at_login(12_700_000), start + 1_000_000);
         assert_eq!(at_login(20_800_000), start + 10_000_000);
-        // One that was accepted after the save gets no more than its limit.
-        assert_eq!(at_login(saved + 5_000_000 + LIMIT), start + LIMIT);
         // One that ran out before the save stays overdue.
         assert_eq!(at_start(9_900_000), 9_900_000);
     }
