@@ -167,7 +167,7 @@ def check_stop_while_a_shard_opens(host, shard, hung):
     identity = identity_of(host)
     insert(host, None, 'game_package_config', {'id': 0, 'package_name': 'debug', 'key': 'ShardStart.Break',
         'value': str(SLOW_START)})
-    host.wait_until(lambda: not host.rows('SELECT guid FROM game_native_player'), 'a Character is still logging out')
+    host.wait_until(lambda: not host.rows('SELECT connection_id FROM game_native_player'), 'a Character is still logging out')
     log = reopen(host)
     host.wait_until(lambda: host.answers(hung), 'the hung Shard did not open')
     host.call('debug_break_shard_stop', [True], database=hung)
