@@ -357,8 +357,13 @@ Operator a setting or a record, if this row vanished?**
 | Schedules for auctions, mail, Item expiry, honor, raid resets, Game Events, Transfers and Peer Calls | Durable |
 | World Sessions, AOI Grants, Motion Permits, delivery | Volatile |
 
-`module/src/restart_tables.rs` names every table of the Module and what the start does with it. A test
-fails for a table that it does not name.
+`module/src/restart_tables.rs` names every table of Core and what the start does with it. A test fails
+for a table that it does not name.
+
+It names no Package table. The start neither empties nor writes one, because Core cannot know what it
+holds. A Package that keeps state about a unit, a cast or a World Session settles it in its own
+`on_shard_start` (§3), and its own tests have to find a reference that it forgot. A Package table
+becomes volatile as a Core table does, by its stored name (§1).
 
 ## 8. Stages
 
