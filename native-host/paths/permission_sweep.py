@@ -2,21 +2,18 @@
 
 The first Account stays normal. The second watches and owns what the first tries to take.
 The third is granted GM commands, then loses them.
-Set WALK_REALM_DIR to the local Realm directory containing its ./realm wrapper.
+Set WALK_REALM_DIR to the local Realm directory.
 """
 
 import math
-import os
-from pathlib import Path
 import secrets
 import socket
 from struct import pack, unpack_from
-import subprocess
 import time
 from types import SimpleNamespace
 
 from headless import cast, packed_guid, read_exact, request_header
-from walk_client import check
+from walk_client import check, operator_command
 from walk_wire import opcode, u32
 
 DWARF, WARRIOR = 3, 1
@@ -221,13 +218,8 @@ UNLEARNED = {'fireball': (133, True), 'death_touch': (5, True), 'fortitude': (12
 
 
 def realm(*args):
-    """Run the Realm's own wrapper. Only this run's Characters and Accounts are named to it."""
-    directory = os.getenv('WALK_REALM_DIR')
-    check(directory, 'set WALK_REALM_DIR to the local Realm directory')
-    reply = subprocess.run(['./realm', *args], cwd=Path(directory).expanduser(),
-                           capture_output=True, text=True, timeout=15)
-    check(reply.returncode == 0, f'Realm wrapper {args[0]} exited {reply.returncode}')
-    return reply.stdout
+    """Only this run's Characters and Accounts are named to the operator command."""
+    return operator_command('WALK_REALM_DIR', *args)
 
 
 def system_lines(packets):

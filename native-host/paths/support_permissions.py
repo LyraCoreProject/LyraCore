@@ -1,17 +1,14 @@
 """Walk tickets and World Session administration on two dedicated Accounts.
 
-Set WALK_SUPPORT_REALM_DIR to the local Realm directory containing its ./realm wrapper.
+Set WALK_SUPPORT_REALM_DIR to the local Realm directory.
 """
 
 from contextlib import closing
-import os
-from pathlib import Path
 from struct import pack
-import subprocess
 import time
 
 from headless import Logon
-from walk_client import Client, check
+from walk_client import Client, check, operator_command
 from walk_wire import opcode, u32
 
 CREATE, CREATED = 0x205, 0x206
@@ -27,12 +24,7 @@ ANSWER = b'The quest can be picked up again.'
 
 
 def realm_command(*args):
-    directory = os.getenv('WALK_SUPPORT_REALM_DIR')
-    check(directory, 'set WALK_SUPPORT_REALM_DIR to the local Realm directory')
-    reply = subprocess.run(['./realm', *args], cwd=Path(directory).expanduser(),
-                           capture_output=True, text=True, timeout=8)
-    check(reply.returncode == 0, f'Realm wrapper {args[0]} exited {reply.returncode}')
-    return reply.stdout
+    return operator_command('WALK_SUPPORT_REALM_DIR', *args)
 
 
 def expect_word(client, request, payload, response, code):
