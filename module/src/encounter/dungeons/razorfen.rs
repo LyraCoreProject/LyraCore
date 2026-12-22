@@ -107,7 +107,11 @@ pub enum EscortStep {
     TurnIn,
 }
 
-#[table(accessor = game_razorfen_escort, scheduled(advance_razorfen))]
+#[table(
+    accessor = game_razorfen_escort,
+    name = "volatile_game_razorfen_escort",
+    scheduled(advance_razorfen),
+)]
 pub struct RazorfenEscort {
     #[primary_key]
     #[auto_inc]
@@ -234,7 +238,11 @@ pub(crate) fn aggro(ctx: &ReducerContext, unit: &WorldEntity, target: u64) {
 
 // UpdateEscortAI resets both clocks on evade, and rearms each attempt
 // independently even if the other spell is already being cast.
-#[table(accessor = game_belnistrasz_combat, scheduled(cast_belnistrasz))]
+#[table(
+    accessor = game_belnistrasz_combat,
+    name = "volatile_game_belnistrasz_combat",
+    scheduled(cast_belnistrasz),
+)]
 pub struct BelnistraszCombat {
     #[primary_key]
     #[auto_inc]

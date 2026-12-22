@@ -3,7 +3,7 @@ use spacetimedb::{log, table, ReducerContext, Table};
 #[cfg(feature = "debug_reducers")]
 use spacetimedb::reducer;
 
-#[table(accessor = game_taunt_lock)]
+#[table(accessor = game_taunt_lock, name = "volatile_game_taunt_lock")]
 pub struct TauntLock {
     #[primary_key]
     pub creature_guid: u64,
@@ -22,6 +22,7 @@ use lyracore_shared::spell::taxonomy::{
 
 #[table(
     accessor = game_threat,
+    name = "volatile_game_threat",
     public,
     index(accessor = by_creature, btree(columns = [creature_guid])),
 

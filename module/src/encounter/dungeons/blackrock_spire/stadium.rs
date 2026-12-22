@@ -44,7 +44,11 @@ pub enum StadiumPhase {
     Departure,
 }
 
-#[table(accessor = game_stadium, index(accessor = by_due, btree(columns = [due_ms])))]
+#[table(
+    accessor = game_stadium,
+    name = "volatile_game_stadium",
+    index(accessor = by_due, btree(columns = [due_ms])),
+)]
 pub struct Stadium {
     #[primary_key]
     pub instance_id: u64,

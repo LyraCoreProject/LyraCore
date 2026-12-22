@@ -17,7 +17,11 @@ pub enum DepthsStep {
     Arena(u8),
 }
 
-#[table(accessor = game_depths_timer, scheduled(advance_depths))]
+#[table(
+    accessor = game_depths_timer,
+    name = "volatile_game_depths_timer",
+    scheduled(advance_depths),
+)]
 pub struct DepthsTimer {
     #[primary_key]
     #[auto_inc]

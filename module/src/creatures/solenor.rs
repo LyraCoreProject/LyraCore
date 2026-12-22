@@ -13,7 +13,7 @@ pub(super) const ENTRY: u32 = 14530;
 const FLAME: u32 = 23272;
 const LIFETIME: u64 = 1200000;
 
-#[table(accessor = game_solenor)]
+#[table(accessor = game_solenor, name = "volatile_game_solenor")]
 pub struct Solenor {
     #[primary_key]
     pub creature_guid: u64,

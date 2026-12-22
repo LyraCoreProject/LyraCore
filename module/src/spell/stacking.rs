@@ -33,7 +33,11 @@ pub(crate) const RULE_EXCLUSIVE_PER_CASTER: u8 = 2;
 pub(crate) const RULE_EXCLUSIVE_STRONGER: u8 = 3;
 
 // A hit starts the window even if stacking refuses the holder. Active auras keep it open.
-#[table(accessor = game_dr_state, index(accessor = by_target, btree(columns = [target_guid])))]
+#[table(
+    accessor = game_dr_state,
+    name = "volatile_game_dr_state",
+    index(accessor = by_target, btree(columns = [target_guid])),
+)]
 pub struct DrState {
     #[primary_key]
     #[auto_inc]
@@ -44,7 +48,11 @@ pub struct DrState {
     pub window_expires_micros: i64,
 }
 
-#[table(accessor = game_dr_aura, index(accessor = by_state, btree(columns = [state_id])))]
+#[table(
+    accessor = game_dr_aura,
+    name = "volatile_game_dr_aura",
+    index(accessor = by_state, btree(columns = [state_id])),
+)]
 struct DrAura {
     #[primary_key]
     aura_id: u64,

@@ -179,17 +179,20 @@ publish.
 
 A [Volatile Table](../CONTEXT.md#realm-topology) loses its rows at every restart;
 [ADR 0013](./adr/0013-volatile-tables.md) says which state may live in one. To make a table volatile,
-give it the stored name `volatile_<accessor>` and list it in `VOLATILE_TABLES` in
-`module/src/shard_start.rs`, with a comment that says how its rows come back. The Host compares that
-list with the tables of the compiled Module at every publish and every start. A difference fails the
-publish or keeps the Shard closed, and the error names the table: "`volatile_rewards` is volatile and
-not listed", or "is listed and not volatile". A table whose name starts with `volatile_` by accident,
-in Core or in a Package, needs another accessor.
+give it the stored name `volatile_<accessor>` and list it in `VOLATILE` in
+`module/src/restart_tables.rs`. If a restart must bring its rows back, `module/src/shard_start.rs`
+builds them from durable ones. The Host compares that list with the tables of the compiled Module at
+every publish and every start. A difference fails the publish or keeps the Shard closed, and the error
+names the table: "`volatile_rewards` is volatile and not listed", or "is listed and not volatile". A
+table whose name starts with `volatile_` by accident, in Core or in a Package, needs another accessor.
+
+A subscription update carries the stored name, so the Native Host and any other reader of raw updates
+must expect it for a volatile table. Module code and SQL use the accessor.
 
 That replaces the table, so a Shard whose old table holds a row refuses the publish
 ([Removing a table](#removing-a-table)). **The first release with Volatile Tables needs a new Realm.**
-Publishing it over an older one stops with "Cannot remove table `game_creature_tick_cursor`: table
-contains data" and leaves the old Module running. There is no migration.
+Publishing it over an older one stops with "Cannot remove table `…`: table contains data" and leaves
+the old Module running. There is no migration.
 
 Run the Module on the Native Host of the same release. A Host without
 `native-host/volatile-tables.patch` keeps these tables on disk and never starts the Shard: its log

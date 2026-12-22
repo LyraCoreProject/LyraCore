@@ -3,8 +3,12 @@
 use super::*;
 use spacetimedb::{reducer, table, ScheduleAt, TimeDuration};
 
-#[table(accessor = game_dungeon_speech, scheduled(deliver_dungeon_speech),
-    index(accessor = by_instance, btree(columns = [instance_id])))]
+#[table(
+    accessor = game_dungeon_speech,
+    name = "volatile_game_dungeon_speech",
+    scheduled(deliver_dungeon_speech),
+    index(accessor = by_instance, btree(columns = [instance_id])),
+)]
 pub struct DungeonSpeech {
     #[primary_key]
     #[auto_inc]

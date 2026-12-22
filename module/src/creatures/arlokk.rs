@@ -27,7 +27,11 @@ const PENS: [(f32, f32, f32); 2] = [
     (-11532.997, -1606.484, 41.2979),
 ];
 
-#[table(accessor = game_arlokk, index(accessor = by_due, btree(columns = [due_ms])))]
+#[table(
+    accessor = game_arlokk,
+    name = "volatile_game_arlokk",
+    index(accessor = by_due, btree(columns = [due_ms])),
+)]
 pub struct Arlokk {
     #[primary_key]
     pub creature_guid: u64,
@@ -40,7 +44,7 @@ pub struct Arlokk {
 }
 crate::outside_table_catalog!(game_arlokk);
 
-#[table(accessor = game_zulian_prowler,
+#[table(accessor = game_zulian_prowler, name = "volatile_game_zulian_prowler",
     index(accessor = by_due, btree(columns = [due_ms])),
     index(accessor = by_boss, btree(columns = [boss_guid])))]
 pub struct ZulianProwler {

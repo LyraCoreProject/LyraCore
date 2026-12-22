@@ -27,7 +27,11 @@ pub enum UldamanAction {
     AwaitAwakening,
 }
 
-#[table(accessor = game_uldaman_timer, scheduled(advance_uldaman))]
+#[table(
+    accessor = game_uldaman_timer,
+    name = "volatile_game_uldaman_timer",
+    scheduled(advance_uldaman),
+)]
 pub struct UldamanTimer {
     #[primary_key]
     #[auto_inc]

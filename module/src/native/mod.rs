@@ -248,7 +248,7 @@ impl NativeWorldState {
     }
 }
 
-#[table(accessor = game_native_world_connection)]
+#[table(accessor = game_native_world_connection, name = "volatile_game_native_world_connection")]
 #[derive(Clone)]
 pub struct NativeWorldConnection {
     #[primary_key]
@@ -422,7 +422,7 @@ mod proof {
     }
 }
 
-#[table(accessor = game_native_player,
+#[table(accessor = game_native_player, name = "volatile_game_native_player",
     index(accessor = by_ack, btree(columns = [ack_due_micros])),
     index(accessor = by_save, btree(columns = [next_save_micros])),
     index(accessor = by_open_loot, btree(columns = [open_loot])),
@@ -495,7 +495,7 @@ crate::character_owned!(delete, fn sweep_delete_game_native_player(ctx, characte
 // A World Session belongs to its native connection.
 crate::character_owned!(not_transported, fn sweep_transfer_game_native_player());
 
-#[table(accessor = game_native_cipher)]
+#[table(accessor = game_native_cipher, name = "volatile_game_native_cipher")]
 pub struct NativeCipher {
     #[primary_key]
     pub connection_id: ConnectionId,
@@ -505,7 +505,7 @@ pub struct NativeCipher {
     pub client_proof: Vec<u8>,
 }
 
-#[table(accessor = game_native_packet, event)]
+#[table(accessor = game_native_packet, name = "volatile_game_native_packet", event)]
 pub struct NativePacket {
     #[primary_key]
     #[auto_inc]
@@ -663,36 +663,23 @@ pub(crate) fn close(ctx: &ReducerContext) {
     }
 }
 
-/// Ends the play time of every Account and every Handoff. The World Sessions end with their rows, and
-/// their Characters depart in `character::depart_at_restart`. Only a split Realm needs those rows, to
-/// tell its other Shards which World Sessions have ended. Nothing is left for `client_disconnected` to
-/// settle, which comes for each of these connections after the start.
+/// Settles what outlasts the World Sessions of the last run, whose own rows are gone. The Characters
+/// depart in `character::depart_at_restart`. Nothing is left for `client_disconnected` to settle,
+/// which comes for each of the lost connections after the start.
 pub(crate) fn end_sessions_at_restart(ctx: &ReducerContext) {
     play_time::restarted(ctx);
     handoff::end_at_restart(ctx);
-    if crate::peer::realm_shard(ctx).is_none() && crate::peer::world_shard(ctx).is_none() {
-        return;
-    }
-    preference_sync::stop_deferring(ctx);
-    let connections: Vec<_> = ctx
-        .db
-        .game_native_world_connection()
-        .iter()
-        .map(|connection| connection.connection_id)
-        .collect();
-    for connection_id in connections {
-        end_connection(ctx, connection_id, ConnectionEnd::Restarted);
+    if crate::peer::world_shard(ctx).is_some() {
+        realm_party::restarted(ctx);
+        realm_guild::restarted(ctx);
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
 enum ConnectionEnd {
     /// The Module ends the connection and asks the Host to close it.
     Disconnect,
     /// The Host has closed the connection.
     Closed,
-    /// The connection did not outlast the restart of its Shard.
-    Restarted,
 }
 
 fn end_connection(ctx: &ReducerContext, connection_id: ConnectionId, end: ConnectionEnd) {
@@ -703,9 +690,7 @@ fn end_connection(ctx: &ReducerContext, connection_id: ConnectionId, end: Connec
         .find(connection_id);
     let open = connection.is_some();
     if let Some(connection) = connection {
-        if end != ConnectionEnd::Restarted {
-            teleport::finish_on_close(ctx, &connection);
-        }
+        teleport::finish_on_close(ctx, &connection);
         if !handoff::handed_off(ctx, connection_id) {
             if let Some(account) = connection.state.account_id() {
                 play_time::leave(ctx, account);
@@ -732,17 +717,18 @@ fn end_connection(ctx: &ReducerContext, connection_id: ConnectionId, end: Connec
                 authentication_complete: false,
             });
         }
-        ConnectionEnd::Closed | ConnectionEnd::Restarted => logon::close(ctx, connection_id),
+        ConnectionEnd::Closed => logon::close(ctx, connection_id),
     }
     admission::remove(ctx, connection_id);
-    match end {
-        ConnectionEnd::Restarted => world::detach_restarted(ctx, connection_id),
-        ConnectionEnd::Closed if open && logout::delay_disconnect(ctx, connection_id) => {}
-        ConnectionEnd::Closed | ConnectionEnd::Disconnect => world::leave(
+    if !matches!(end, ConnectionEnd::Closed)
+        || !open
+        || !logout::delay_disconnect(ctx, connection_id)
+    {
+        world::leave(
             ctx,
             connection_id,
             crate::character::CharacterDeparture::Logout,
-        ),
+        );
     }
     ctx.db
         .game_native_transfer_pending()

@@ -41,7 +41,7 @@ pub enum DarkshoreStage {
     Complete,
 }
 
-#[table(accessor = game_darkshore_follow,
+#[table(accessor = game_darkshore_follow, name = "volatile_game_darkshore_follow",
     index(accessor = by_last_tick, btree(columns = [last_ms])))]
 pub struct DarkshoreFollow {
     #[primary_key]

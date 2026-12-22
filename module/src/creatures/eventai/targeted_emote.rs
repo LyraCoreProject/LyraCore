@@ -12,6 +12,7 @@ const PAUSE_MS: u32 = 8_000;
 
 #[table(
     accessor = game_creature_targeted_emote,
+    name = "volatile_game_creature_targeted_emote",
     scheduled(advance_targeted_emote)
 )]
 pub struct TargetedEmote {

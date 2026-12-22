@@ -332,6 +332,7 @@ crate::character_owned!(not_transported, fn sweep_transfer_game_battleground_pla
 /// the battleground goes.
 #[table(
     accessor = game_battleground_score,
+    name = "volatile_game_battleground_score",
     index(accessor = by_instance, btree(columns = [instance_id])),
     index(accessor = by_character, btree(columns = [character_guid]))
 )]
@@ -367,6 +368,7 @@ crate::character_owned!(not_transported, fn sweep_transfer_game_battleground_sco
 /// A Character's open-lock cast at a GameObject its battleground holds, while the cast runs.
 #[table(
     accessor = game_battleground_opening,
+    name = "volatile_game_battleground_opening",
     index(accessor = by_instance, btree(columns = [instance_id]))
 )]
 #[derive(Clone)]
@@ -390,6 +392,7 @@ crate::character_owned!(not_transported, fn sweep_transfer_game_battleground_ope
 /// The Instance copy of a `game_battleground_spawn` row, or a GameObject the rules made.
 #[table(
     accessor = game_battleground_object,
+    name = "volatile_game_battleground_object",
     index(accessor = by_instance, btree(columns = [instance_id])),
     index(accessor = by_event, btree(columns = [instance_id, event])),
     index(accessor = by_copy, btree(columns = [copy])),
@@ -414,6 +417,7 @@ pub struct BattlegroundObject {
 /// One flag of a Warsong Gulch battleground, keyed by `instance_id * 2 + side`.
 #[table(
     accessor = game_warsong_flag,
+    name = "volatile_game_warsong_flag",
     index(accessor = by_instance, btree(columns = [instance_id]))
 )]
 #[derive(Clone)]
@@ -435,7 +439,7 @@ pub struct WarsongFlag {
 
 /// The resources an Arathi Basin battleground gathers toward its next ticks, keyed by its
 /// Instance; `Battleground.alliance_score` and `horde_score` hold the resources themselves.
-#[table(accessor = game_arathi_basin)]
+#[table(accessor = game_arathi_basin, name = "volatile_game_arathi_basin")]
 #[derive(Clone, PartialEq, Eq)]
 pub struct ArathiBasin {
     #[primary_key]
@@ -456,6 +460,7 @@ pub struct ArathiBasin {
 /// One node of an Arathi Basin battleground, keyed by `instance_id * 8 + node`.
 #[table(
     accessor = game_arathi_node,
+    name = "volatile_game_arathi_node",
     index(accessor = by_instance, btree(columns = [instance_id]))
 )]
 #[derive(Clone)]
@@ -473,7 +478,11 @@ pub struct ArathiNode {
 }
 
 /// AV event variants encode owner * 2 + controlled. Permanent ownership changes on expiry.
-#[table(accessor = game_alterac_node, index(accessor = by_instance, btree(columns = [instance_id])))]
+#[table(
+    accessor = game_alterac_node,
+    name = "volatile_game_alterac_node",
+    index(accessor = by_instance, btree(columns = [instance_id])),
+)]
 #[derive(Clone)]
 pub struct AlteracNode {
     #[primary_key]
@@ -487,7 +496,7 @@ pub struct AlteracNode {
     pub defender_tier: u8,
 }
 
-#[table(accessor = game_alterac_valley)]
+#[table(accessor = game_alterac_valley, name = "volatile_game_alterac_valley")]
 #[derive(Clone)]
 pub struct AlteracValley {
     #[primary_key]
@@ -509,7 +518,11 @@ pub struct AlteracValley {
 }
 
 /// Drives every battleground and queue deadline; it exists only while one is pending.
-#[table(accessor = game_battleground_tick, scheduled(tick_battlegrounds))]
+#[table(
+    accessor = game_battleground_tick,
+    name = "volatile_game_battleground_tick",
+    scheduled(tick_battlegrounds),
+)]
 pub struct BattlegroundTick {
     #[primary_key]
     #[auto_inc]

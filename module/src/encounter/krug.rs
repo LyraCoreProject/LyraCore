@@ -38,7 +38,7 @@ const ROUTE: [Point; 16] = [
     (-7547.07, 706.949, -17.7001),
 ];
 
-#[table(accessor = game_krug)]
+#[table(accessor = game_krug, name = "volatile_game_krug")]
 pub struct Krug {
     #[primary_key]
     pub guid: u64,

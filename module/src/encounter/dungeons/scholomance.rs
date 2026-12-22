@@ -31,7 +31,7 @@ pub(super) fn aggro(ctx: &ReducerContext, unit: &WorldEntity) {
     }
 }
 
-#[table(accessor = game_scholomance_phase,
+#[table(accessor = game_scholomance_phase, name = "volatile_game_scholomance_phase",
     index(accessor = by_due, btree(columns = [due_ms])))]
 pub struct ScholomancePhase {
     #[primary_key]

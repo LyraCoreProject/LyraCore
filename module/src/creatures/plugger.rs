@@ -10,7 +10,7 @@ const PICK_POCKET: u32 = 921;
 const PICKPOCKETED: u32 = 5266;
 const DARK_IRON: u32 = 54;
 
-#[table(accessor = game_plugger,
+#[table(accessor = game_plugger, name = "volatile_game_plugger",
     index(accessor = by_last_tick, btree(columns = [last_ms])))]
 pub struct Plugger {
     #[primary_key]

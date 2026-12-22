@@ -12,6 +12,7 @@ const SAY_AGGRO: u32 = 9726;
 
 #[table(
     accessor = game_cleaner,
+    name = "volatile_game_cleaner",
     index(accessor = by_deadline, btree(columns = [deadline_ms]))
 )]
 pub struct Cleaner {

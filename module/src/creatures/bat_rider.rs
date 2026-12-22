@@ -11,7 +11,11 @@ const BATTLE_COMMAND: u32 = 5115;
 const INFECTED_BITE: u32 = 16128;
 const THRASH: u32 = 3391;
 
-#[table(accessor = game_bat_rider, index(accessor = by_instance, btree(columns = [instance_id])))]
+#[table(
+    accessor = game_bat_rider,
+    name = "volatile_game_bat_rider",
+    index(accessor = by_instance, btree(columns = [instance_id])),
+)]
 pub struct BatRider {
     #[primary_key]
     pub creature_guid: u64,

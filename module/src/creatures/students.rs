@@ -20,7 +20,7 @@ const BOSSES: [u64; 2] = [
 ];
 
 // SpellHit survives aura loss and respawns. The formation itself is shared by all runs.
-#[table(accessor = game_scholomance_viewing_room)]
+#[table(accessor = game_scholomance_viewing_room, name = "volatile_game_scholomance_viewing_room")]
 pub struct ViewingRoom {
     #[primary_key]
     pub instance_id: u64,

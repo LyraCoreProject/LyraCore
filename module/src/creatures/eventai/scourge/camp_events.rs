@@ -58,7 +58,11 @@ pub(super) fn stop_channel(ctx: &ReducerContext, guid: u64) {
     set_channel(ctx, guid, None);
 }
 
-#[table(accessor = game_scourge_action, scheduled(scourge_action))]
+#[table(
+    accessor = game_scourge_action,
+    name = "volatile_game_scourge_action",
+    scheduled(scourge_action),
+)]
 pub struct ScourgeAction {
     #[primary_key]
     #[auto_inc]

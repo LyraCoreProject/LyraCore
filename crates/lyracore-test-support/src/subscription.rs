@@ -108,7 +108,7 @@ impl RowTypes {
     fn update(&self, update: &Value) -> Result<Value, String> {
         let mut named = Map::new();
         for table in update["tables"].as_array().ok_or("missing update tables")? {
-            let name = table["table_name"].as_str().ok_or("missing table name")?;
+            let name = crate::accessor(table["table_name"].as_str().ok_or("missing table name")?);
             let kind = self
                 .tables
                 .get(name)
@@ -325,7 +325,7 @@ mod tests {
     }
 
     fn update(deletes: &[&str], inserts: &[&str]) -> Value {
-        json!({"tables": [{"table_name": "game_letter", "updates": [
+        json!({"tables": [{"table_name": "volatile_game_letter", "updates": [
             {"deletes": deletes, "inserts": inserts}
         ]}]})
     }

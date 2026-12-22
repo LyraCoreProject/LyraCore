@@ -26,7 +26,7 @@ use crate::{
     skill::game_player_skill,
 };
 
-#[table(accessor = game_native_world_peer)]
+#[table(accessor = game_native_world_peer, name = "volatile_game_native_world_peer")]
 pub struct WorldPeer {
     #[primary_key]
     pub connection_id: ConnectionId,

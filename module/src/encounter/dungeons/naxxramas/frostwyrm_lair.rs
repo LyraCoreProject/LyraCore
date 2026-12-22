@@ -18,7 +18,11 @@ const BIRTH_RADIUS: f32 = 80.0;
 const OBJECT_RADIUS: f32 = 0.388_888_9;
 const EXCHANGE_DELAY_MS: u64 = 12000;
 
-#[table(accessor = game_sapphiron_birth, scheduled(summon_sapphiron))]
+#[table(
+    accessor = game_sapphiron_birth,
+    name = "volatile_game_sapphiron_birth",
+    scheduled(summon_sapphiron),
+)]
 pub struct SapphironBirth {
     #[primary_key]
     #[auto_inc]
@@ -29,7 +33,11 @@ pub struct SapphironBirth {
 }
 crate::outside_table_catalog!(game_sapphiron_birth);
 
-#[table(accessor = game_kel_thuzad_exchange, scheduled(advance_kel_thuzad_exchange))]
+#[table(
+    accessor = game_kel_thuzad_exchange,
+    name = "volatile_game_kel_thuzad_exchange",
+    scheduled(advance_kel_thuzad_exchange),
+)]
 pub struct KelThuzadExchange {
     #[primary_key]
     #[auto_inc]

@@ -202,7 +202,11 @@ pub(super) fn died(ctx: &ReducerContext, death: &crate::hooks::CreatureDeathPayl
 
 // Each actor has at most one pending callback. Larvae remember their first victim
 // even if another player's Paralyze keeps the route active.
-#[table(accessor = game_ruins_callback, index(accessor = by_due, btree(columns = [due_ms])))]
+#[table(
+    accessor = game_ruins_callback,
+    name = "volatile_game_ruins_callback",
+    index(accessor = by_due, btree(columns = [due_ms])),
+)]
 pub struct RuinsCallback {
     #[primary_key]
     pub creature_guid: u64,

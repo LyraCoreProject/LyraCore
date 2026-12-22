@@ -5,7 +5,11 @@ use crate::gameobject::game_gameobject_template;
 const TUBER: u32 = 20920;
 const INTERACT_COND: u32 = 4;
 
-#[table(accessor = game_snufflenose, index(accessor = by_instance, btree(columns = [instance])))]
+#[table(
+    accessor = game_snufflenose,
+    name = "volatile_game_snufflenose",
+    index(accessor = by_instance, btree(columns = [instance])),
+)]
 pub struct Snufflenose {
     #[primary_key]
     pub actor: u64,
@@ -14,7 +18,11 @@ pub struct Snufflenose {
     pub found: Vec<u64>,
 }
 
-#[table(accessor = game_snufflenose_pause, scheduled(resume_snufflenose))]
+#[table(
+    accessor = game_snufflenose_pause,
+    name = "volatile_game_snufflenose_pause",
+    scheduled(resume_snufflenose),
+)]
 pub struct SnufflenosePause {
     #[primary_key]
     #[auto_inc]

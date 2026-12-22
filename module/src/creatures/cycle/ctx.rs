@@ -4119,7 +4119,7 @@ impl ThreatSink for CtxWorld<'_> {
 }
 
 // ChaseMovementGenerator stops circling a crowded victim after three walks.
-#[spacetimedb::table(accessor = game_creature_spread)]
+#[spacetimedb::table(accessor = game_creature_spread, name = "volatile_game_creature_spread")]
 pub struct CreatureSpread {
     #[primary_key]
     pub creature_guid: u64,
@@ -4540,7 +4540,10 @@ impl RoutSink for CtxWorld<'_> {
 }
 
 // One movement generator per control aura. Its anchor survives completed walks.
-#[spacetimedb::table(accessor = game_creature_control_motion)]
+#[spacetimedb::table(
+    accessor = game_creature_control_motion,
+    name = "volatile_game_creature_control_motion",
+)]
 pub struct CreatureControlMotion {
     #[primary_key]
     pub aura_id: u64,

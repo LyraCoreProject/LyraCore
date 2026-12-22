@@ -7,7 +7,11 @@ use spacetimedb::{table, ReducerContext, Table};
 const MAP: u32 = 229;
 const BOSS: u32 = 9568;
 
-#[table(accessor = game_wyrmthalak, index(accessor = by_instance, btree(columns = [instance_id])))]
+#[table(
+    accessor = game_wyrmthalak,
+    name = "volatile_game_wyrmthalak",
+    index(accessor = by_instance, btree(columns = [instance_id])),
+)]
 pub struct Wyrmthalak {
     #[primary_key]
     pub creature_guid: u64,

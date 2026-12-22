@@ -380,7 +380,11 @@ fn next_session_update(now: i64) -> i64 {
     now.saturating_add(PERIOD - now.rem_euclid(PERIOD))
 }
 
-#[table(accessor = game_battlefield_status_request, scheduled(answer_battlefield_status))]
+#[table(
+    accessor = game_battlefield_status_request,
+    name = "volatile_game_battlefield_status_request",
+    scheduled(answer_battlefield_status),
+)]
 pub struct BattlefieldStatusRequest {
     #[primary_key]
     #[auto_inc]

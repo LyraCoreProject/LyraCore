@@ -24,7 +24,11 @@ pub struct TransportAnimation {
     pub z: f32,
 }
 
-#[table(accessor = game_elevator_passenger, index(accessor = by_elevator, btree(columns = [elevator])))]
+#[table(
+    accessor = game_elevator_passenger,
+    name = "volatile_game_elevator_passenger",
+    index(accessor = by_elevator, btree(columns = [elevator])),
+)]
 pub struct ElevatorPassenger {
     #[primary_key]
     pub character_guid: u64,
@@ -301,6 +305,7 @@ pub struct Transport {
 #[derive(Clone)]
 #[table(
     accessor = game_transport_passenger,
+    name = "volatile_game_transport_passenger",
     index(accessor = by_transport, btree(columns = [transport_entry]))
 )]
 pub struct TransportPassenger {
@@ -370,7 +375,7 @@ pub struct SavedPassenger {
     pub elevator_guid: u64,
 }
 
-#[table(accessor = game_transport_just_boarded)]
+#[table(accessor = game_transport_just_boarded, name = "volatile_game_transport_just_boarded")]
 pub struct TransportJustBoarded {
     #[primary_key]
     pub character_guid: u64,
@@ -378,6 +383,7 @@ pub struct TransportJustBoarded {
 
 #[table(
     accessor = game_transport_carry_schedule,
+    name = "volatile_game_transport_carry_schedule",
     scheduled(carry_transport_passengers)
 )]
 pub struct TransportCarrySchedule {
@@ -404,7 +410,7 @@ pub struct TransportCrossing {
 
 /// The ground a Character walked onto its Transport from, which a refused crossing puts it back
 /// on. Boarding again from aboard, after a login, an arrival or a teleport, deletes it.
-#[table(accessor = game_transport_boarding)]
+#[table(accessor = game_transport_boarding, name = "volatile_game_transport_boarding")]
 pub struct TransportBoarding {
     #[primary_key]
     pub character_guid: u64,

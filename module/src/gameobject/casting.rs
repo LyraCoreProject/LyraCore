@@ -2,7 +2,7 @@
 use super::*;
 use crate::spell::LoadedSpell;
 
-#[table(accessor = game_gameobject_cast,
+#[table(accessor = game_gameobject_cast, name = "volatile_game_gameobject_cast",
     index(accessor = by_due, btree(columns = [due_micros])),
     index(accessor = by_object, btree(columns = [go_guid])))]
 pub struct GameObjectCast {

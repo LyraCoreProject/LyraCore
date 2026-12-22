@@ -802,6 +802,11 @@ pub fn actor(guid: impl std::fmt::Display) -> String {
     format!(r#"{{"guid":{guid},"ownership":null}}"#)
 }
 
+/// The accessor of a table, from the stored name that a subscription update carries.
+pub(crate) fn accessor(stored: &str) -> &str {
+    stored.strip_prefix("volatile_").unwrap_or(stored)
+}
+
 // The V10 Module definition is a list of sections keyed by kind, such as "Reducers".
 pub fn schema_section<'a>(schema: &'a serde_json::Value, kind: &str) -> &'a serde_json::Value {
     schema["sections"]

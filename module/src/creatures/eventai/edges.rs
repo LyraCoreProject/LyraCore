@@ -25,14 +25,20 @@ pub(crate) fn runs_eventai(ctx: &ReducerContext, creature: &WorldEntity) -> bool
         && (creature.owner_guid == 0 || crate::creatures::guardian::is_guardian(ctx, creature.guid))
 }
 
-#[table(accessor = game_creature_ai_reset_deferral)]
+#[table(
+    accessor = game_creature_ai_reset_deferral,
+    name = "volatile_game_creature_ai_reset_deferral",
+)]
 pub struct CreatureAiResetDeferral {
     #[primary_key]
     #[unique]
     pub creature_guid: u64,
 }
 
-#[table(accessor = game_creature_ai_returning_home)]
+#[table(
+    accessor = game_creature_ai_returning_home,
+    name = "volatile_game_creature_ai_returning_home",
+)]
 pub struct CreatureAiReturningHome {
     #[primary_key]
     #[unique]

@@ -13,7 +13,7 @@ use crate::{
 
 // Creature::LoadCreatureAddon keeps the original mount for this life, even
 // after the event that supplied the creating template stops.
-#[table(accessor = game_creature_event_mount)]
+#[table(accessor = game_creature_event_mount, name = "volatile_game_creature_event_mount")]
 pub struct CreatureEventMount {
     #[primary_key]
     pub creature_guid: u64,

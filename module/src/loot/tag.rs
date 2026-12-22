@@ -12,7 +12,7 @@ use crate::{game_corpse_loot_eligible, game_group};
 #[cfg(feature = "debug_reducers")]
 use crate::{game_corpse_loot, game_creature_template, game_group_member};
 
-#[table(accessor = game_creature_quest_tap)]
+#[table(accessor = game_creature_quest_tap, name = "volatile_game_creature_quest_tap")]
 pub struct CreatureQuestTap {
     #[primary_key]
     pub creature_guid: u64,
@@ -21,6 +21,7 @@ pub struct CreatureQuestTap {
 
 #[table(
     accessor = game_creature_quest_tap_member,
+    name = "volatile_game_creature_quest_tap_member",
     index(accessor = by_creature, btree(columns = [creature_guid]))
 )]
 pub struct CreatureQuestTapMember {
@@ -32,7 +33,7 @@ pub struct CreatureQuestTapMember {
 }
 
 // Preserve the original party identity even if both members leave and current rows disappear.
-#[table(accessor = game_creature_loot_tag_group)]
+#[table(accessor = game_creature_loot_tag_group, name = "volatile_game_creature_loot_tag_group")]
 pub struct CreatureLootTagGroup {
     #[primary_key]
     pub creature_guid: u64,
@@ -41,7 +42,7 @@ pub struct CreatureLootTagGroup {
 
 // The Group a creature corpse's kill paid and that kill's looter (vmangos `m_lootRecipientGuid`),
 // for as long as the corpse lasts.
-#[table(accessor = game_corpse_kill_group)]
+#[table(accessor = game_corpse_kill_group, name = "volatile_game_corpse_kill_group")]
 pub struct CorpseKillGroup {
     #[primary_key]
     pub corpse_guid: u64,
@@ -52,7 +53,7 @@ pub struct CorpseKillGroup {
 crate::outside_table_catalog!(game_corpse_kill_group);
 
 /// Unit::DealDamage counts damage independently of threat, including the killing hit.
-#[table(accessor = game_creature_damage_origin)]
+#[table(accessor = game_creature_damage_origin, name = "volatile_game_creature_damage_origin")]
 pub struct CreatureDamageOrigin {
     #[primary_key]
     pub creature_guid: u64,

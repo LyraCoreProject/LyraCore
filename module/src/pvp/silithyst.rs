@@ -14,7 +14,7 @@ const FAVOR: u32 = 30754;
 const ZONES: [u32; 3] = [1377, 3428, 3429];
 const SCORE_IDS: [u32; 3] = [2313, 2314, 2317];
 
-#[table(accessor = game_silithyst_control)]
+#[table(accessor = game_silithyst_control, name = "volatile_game_silithyst_control")]
 pub struct SilithystControl {
     #[primary_key]
     pub map_id: u32,

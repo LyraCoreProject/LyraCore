@@ -6,7 +6,7 @@ use lyracore_shared::movement_flags::ROOT;
 use lyracore_shared::opcodes::movement::{MSG_MOVE_FALL_LAND, MSG_MOVE_START_SWIM};
 
 /// A Character a knock back threw. Its movement is excused from the speed check until it lands.
-#[table(accessor = game_knock_back_flight)]
+#[table(accessor = game_knock_back_flight, name = "volatile_game_knock_back_flight")]
 pub struct KnockBackFlight {
     #[primary_key]
     pub character_guid: u64,

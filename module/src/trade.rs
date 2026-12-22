@@ -74,7 +74,7 @@ fn player_interaction_gate(
     Ok(())
 }
 
-#[table(accessor = game_trade_session,
+#[table(accessor = game_trade_session, name = "volatile_game_trade_session",
         index(accessor = by_initiator, btree(columns = [initiator_guid])),
         index(accessor = by_target, btree(columns = [target_guid])))]
 pub struct TradeSession {
@@ -106,7 +106,11 @@ crate::character_owned!(delete, fn sweep_delete_game_trade_session(ctx, characte
 });
 crate::character_owned!(not_transported, fn sweep_transfer_game_trade_session());
 
-#[table(accessor = game_trade_slot, index(accessor = by_session, btree(columns = [session_id])))]
+#[table(
+    accessor = game_trade_slot,
+    name = "volatile_game_trade_slot",
+    index(accessor = by_session, btree(columns = [session_id])),
+)]
 pub struct TradeSlot {
     #[primary_key]
     #[auto_inc]
@@ -136,7 +140,7 @@ crate::character_owned!(delete, fn sweep_delete_game_trade_slot(ctx, character_g
 });
 crate::character_owned!(not_transported, fn sweep_transfer_game_trade_slot());
 
-#[table(accessor = game_trade_event, public)]
+#[table(accessor = game_trade_event, name = "volatile_game_trade_event", public)]
 pub struct TradeEvent {
     #[primary_key]
     #[auto_inc]

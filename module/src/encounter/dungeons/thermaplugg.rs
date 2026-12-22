@@ -15,7 +15,7 @@ use spacetimedb::{rand::Rng, table};
 pub(crate) const FACES: [u32; 6] = [142211, 142210, 142209, 142208, 142213, 142212];
 const BOMB: u32 = 7915;
 
-#[table(accessor = game_thermaplugg)]
+#[table(accessor = game_thermaplugg, name = "volatile_game_thermaplugg")]
 pub struct Thermaplugg {
     #[primary_key]
     pub instance: u64,

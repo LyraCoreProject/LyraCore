@@ -38,7 +38,7 @@ pub enum NativeLogonState {
     Authenticated { account_id: u64 },
 }
 
-#[table(accessor = game_native_logon_connection)]
+#[table(accessor = game_native_logon_connection, name = "volatile_game_native_logon_connection")]
 pub struct NativeLogonConnection {
     #[primary_key]
     pub connection_id: ConnectionId,
@@ -51,7 +51,11 @@ pub struct NativeLogonConnection {
     pub mac: bool,
 }
 
-#[table(accessor = game_native_logon_address, index(accessor = by_expiry, btree(columns = [expires_micros])))]
+#[table(
+    accessor = game_native_logon_address,
+    name = "volatile_game_native_logon_address",
+    index(accessor = by_expiry, btree(columns = [expires_micros])),
+)]
 pub struct NativeLogonAddress {
     #[primary_key]
     pub peer: String,
@@ -60,7 +64,11 @@ pub struct NativeLogonAddress {
     pub expires_micros: i64,
 }
 
-#[table(accessor = game_native_logon_reaper, scheduled(native_reap_logon_addresses))]
+#[table(
+    accessor = game_native_logon_reaper,
+    name = "volatile_game_native_logon_reaper",
+    scheduled(native_reap_logon_addresses),
+)]
 pub struct NativeLogonReaper {
     #[primary_key]
     pub id: u64,

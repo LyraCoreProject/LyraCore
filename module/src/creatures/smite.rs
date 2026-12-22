@@ -37,7 +37,11 @@ impl SmitePhase {
     }
 }
 
-#[table(accessor = game_smite, index(accessor = by_instance, btree(columns = [instance_id])))]
+#[table(
+    accessor = game_smite,
+    name = "volatile_game_smite",
+    index(accessor = by_instance, btree(columns = [instance_id])),
+)]
 pub struct Smite {
     #[primary_key]
     pub creature_guid: u64,

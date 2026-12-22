@@ -106,6 +106,7 @@ impl From<LegacyPetBar> for PetBar {
 /// The autocast due time of a pet in the world; docs/schema.md#pet-autocast says how it moves.
 #[table(
     accessor = game_pet_autocast,
+    name = "volatile_game_pet_autocast",
     index(accessor = by_due, btree(columns = [due_micros])),
     index(accessor = by_allies_due, btree(columns = [allies_due_micros]))
 )]
@@ -124,7 +125,11 @@ pub(crate) const NEVER_DUE: u64 = u64::MAX;
 
 // One pending wake per pet. A new identity protects a replacement timer
 // when an earlier callback and a cast completion share the same deadline.
-#[table(accessor = game_pet_cast_wake, scheduled(wake_pet_cast))]
+#[table(
+    accessor = game_pet_cast_wake,
+    name = "volatile_game_pet_cast_wake",
+    scheduled(wake_pet_cast),
+)]
 pub struct PetCastWake {
     #[primary_key]
     #[auto_inc]

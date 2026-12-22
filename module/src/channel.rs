@@ -57,7 +57,10 @@ pub struct ChatChannelBan {
     pub character_guid: u64,
 }
 
-#[table(accessor = game_chat_channel_notice_event)]
+#[table(
+    accessor = game_chat_channel_notice_event,
+    name = "volatile_game_chat_channel_notice_event",
+)]
 pub struct ChatChannelNoticeEvent {
     #[primary_key]
     #[auto_inc]

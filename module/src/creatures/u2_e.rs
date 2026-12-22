@@ -27,7 +27,11 @@ const DISEASED: u32 = 16056;
 const ROTTING: u32 = 16057;
 const FORMS: [u32; 8] = [7943, 7944, 7945, 7946, 7942, 7940, 7941, 7743];
 
-#[table(accessor = game_creature_reaction, index(accessor = by_instance, btree(columns = [instance_id])))]
+#[table(
+    accessor = game_creature_reaction,
+    name = "volatile_game_creature_reaction",
+    index(accessor = by_instance, btree(columns = [instance_id])),
+)]
 pub struct CreatureReaction {
     #[primary_key]
     pub creature_guid: u64,

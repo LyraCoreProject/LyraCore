@@ -78,7 +78,11 @@ pub struct TaxiFlightLeg {
     pub path_id: u32,
 }
 
-#[table(accessor = game_taxi_flight_schedule, scheduled(advance_taxi_flight))]
+#[table(
+    accessor = game_taxi_flight_schedule,
+    name = "volatile_game_taxi_flight_schedule",
+    scheduled(advance_taxi_flight),
+)]
 pub struct TaxiFlightSchedule {
     #[primary_key]
     pub scheduled_id: u64,
@@ -88,7 +92,11 @@ pub struct TaxiFlightSchedule {
     pub zone_due_micros: i64,
 }
 
-#[table(accessor = game_taxi_passenger_spline, public)]
+#[table(
+    accessor = game_taxi_passenger_spline,
+    name = "volatile_game_taxi_passenger_spline",
+    public,
+)]
 pub struct TaxiPassengerSpline {
     #[primary_key]
     pub character_guid: u64,
@@ -152,6 +160,7 @@ crate::character_owned!(transfer, fn sweep_transfer_game_character_taxi_node(ctx
 
 #[table(
     accessor = game_taxi_service_reply,
+    name = "volatile_game_taxi_service_reply",
     index(accessor = by_character, btree(columns = [character_guid]))
 )]
 pub struct TaxiServiceReply {

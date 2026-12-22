@@ -54,7 +54,11 @@ fn admission(bytes: &[u8]) -> Result<Admission, String> {
     peer_call::decode(bytes)
 }
 
-#[table(accessor = game_instance_entry, scheduled(expire_instance_entry))]
+#[table(
+    accessor = game_instance_entry,
+    name = "volatile_game_instance_entry",
+    scheduled(expire_instance_entry),
+)]
 pub struct InstanceEntry {
     #[primary_key]
     pub id: u64,

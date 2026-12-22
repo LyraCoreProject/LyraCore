@@ -4316,10 +4316,10 @@ mod restart_table_architecture_test {
 
     use super::character_owned_tripwire::{extract_tables, scanned_files};
     use super::creature_teardown_architecture_test::CLEARED;
-    use crate::restart_tables::{Group, EMPTIED, KEPT, SETTLED};
+    use crate::restart_tables::{Group, KEPT, SETTLED, VOLATILE};
 
     const LISTS: [(&str, &[Group]); 3] =
-        [("EMPTIED", EMPTIED), ("SETTLED", SETTLED), ("KEPT", KEPT)];
+        [("VOLATILE", VOLATILE), ("SETTLED", SETTLED), ("KEPT", KEPT)];
 
     /// Each declared table and the code of its fields.
     fn tables(source: &str) -> BTreeMap<String, String> {
@@ -4329,18 +4329,35 @@ mod restart_table_architecture_test {
             .collect()
     }
 
+    fn sources() -> impl Iterator<Item = String> {
+        let files = scanned_files().into_iter();
+        files
+            .filter(|file| !file.ends_with("tripwires.rs"))
+            .map(|file| {
+                std::fs::read_to_string(&file)
+                    .unwrap_or_else(|e| panic!("cannot read {}: {e}", file.display()))
+            })
+    }
+
     /// Every table of Core. A Package settles its own tables at a restart, so no list names one.
     fn declared() -> BTreeMap<String, String> {
-        scanned_files()
-            .iter()
-            .filter(|file| !file.ends_with("tripwires.rs"))
-            .flat_map(|file| {
-                tables(
-                    &std::fs::read_to_string(file)
-                        .unwrap_or_else(|e| panic!("cannot read {}: {e}", file.display())),
-                )
-            })
+        sources()
+            .flat_map(|source| tables(&source))
             .filter(|(table, _)| !table.starts_with("pkg_"))
+            .collect()
+    }
+
+    /// The accessor and the stored name of each table that declares both.
+    fn stored_names(source: &str) -> BTreeSet<(String, String)> {
+        let source = source.split_whitespace().collect::<Vec<_>>().join(" ");
+        let declarations = source.split("accessor = ").skip(1);
+        declarations
+            .filter_map(|declaration| {
+                let (accessor, rest) = declaration.split_once(", name = \"")?;
+                let (stored, _) = rest.split_once('"')?;
+                let is_name = accessor.chars().all(|c| c.is_alphanumeric() || c == '_');
+                is_name.then(|| (accessor.to_string(), stored.to_string()))
+            })
             .collect()
     }
 
@@ -4384,25 +4401,41 @@ mod restart_table_architecture_test {
         let faults = faults(&declared.keys().map(String::as_str).collect(), &LISTS);
         assert!(
             faults.is_empty(),
-            "`restart_tables.rs` puts every table in one of EMPTIED, SETTLED and KEPT; its first \
+            "`restart_tables.rs` puts every table in one of VOLATILE, SETTLED and KEPT; its first \
              lines and docs/adr/0013-volatile-tables.md §7 say which:\n{}",
             faults.join("\n")
         );
     }
 
+    /// The Host refuses such a Module too, but only when it is published.
+    #[test]
+    fn a_volatile_table_has_the_name_that_makes_it_one() {
+        let listed: BTreeSet<_> = named(VOLATILE)
+            .into_iter()
+            .map(|table| (table.to_string(), format!("volatile_{table}")))
+            .collect();
+        let declared: BTreeSet<_> = sources().flat_map(|source| stored_names(&source)).collect();
+        let wrong: Vec<_> = listed.symmetric_difference(&declared).collect();
+        assert!(
+            wrong.is_empty(),
+            "a table declares `name = \"volatile_<accessor>\"` exactly if `VOLATILE` in \
+             restart_tables.rs lists it: {wrong:?}"
+        );
+    }
+
     #[test]
     fn a_restart_keeps_nothing_that_belongs_to_a_unit() {
-        let emptied = named(EMPTIED);
+        let volatile = named(VOLATILE);
         let lives: Vec<_> = declared()
             .into_iter()
             .filter(|(table, fields)| {
-                fields.contains("life: u64") && !emptied.contains(table.as_str())
+                fields.contains("life: u64") && !volatile.contains(table.as_str())
             })
             .map(|(table, _)| table)
             .collect();
         assert!(
             lives.is_empty(),
-            "a `life` names a unit that a restart ends, so these belong in EMPTIED: {lives:?}"
+            "a `life` names a unit that a restart ends, so these belong in VOLATILE: {lives:?}"
         );
         let kept = named(KEPT);
         let left: Vec<_> = CLEARED
@@ -4413,6 +4446,23 @@ mod restart_table_architecture_test {
         assert!(
             left.is_empty(),
             "the teardown of a creature deletes its rows here, so a restart must too: {left:?}"
+        );
+    }
+
+    #[test]
+    fn the_check_reads_the_stored_name_of_either_layout() {
+        let found = stored_names(
+            "#[table(accessor = game_a, name = \"volatile_game_a\", index(accessor = by_b, btree(columns = [b])))]\n\
+             #[spacetimedb::table(\n    accessor = game_b,\n    name = \"volatile_game_x\",\n    public\n)]\n\
+             #[table(accessor = game_c, index(accessor = by_b, btree(columns = [b])))]",
+        );
+        let pair = |accessor: &str, stored: &str| (accessor.to_string(), stored.to_string());
+        assert_eq!(
+            found,
+            BTreeSet::from([
+                pair("game_a", "volatile_game_a"),
+                pair("game_b", "volatile_game_x")
+            ])
         );
     }
 

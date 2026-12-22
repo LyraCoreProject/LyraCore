@@ -15,7 +15,11 @@ const SILENCE: u32 = 18327;
 const CURSE: u32 = 16867;
 const WAIL: u32 = 16565;
 
-#[table(accessor = game_anastari, index(accessor = by_due, btree(columns = [due_ms])))]
+#[table(
+    accessor = game_anastari,
+    name = "volatile_game_anastari",
+    index(accessor = by_due, btree(columns = [due_ms])),
+)]
 pub struct Anastari {
     #[primary_key]
     pub guid: u64,

@@ -23,7 +23,11 @@ const POSITIONS: [(f32, f32, f32, f32); 3] = [
     (930.4216, -266.4603, -1.6689, 0.5),
 ];
 
-#[table(accessor = game_piznik_defense, index(accessor = by_last_tick, btree(columns = [last_ms])))]
+#[table(
+    accessor = game_piznik_defense,
+    name = "volatile_game_piznik_defense",
+    index(accessor = by_last_tick, btree(columns = [last_ms])),
+)]
 pub struct PiznikDefense {
     #[primary_key]
     pub creature_guid: u64,

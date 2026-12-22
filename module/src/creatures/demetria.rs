@@ -17,7 +17,11 @@ const COUNT: usize = 9;
 const RADIUS: f32 = 3.0;
 const RESURRECT_MS: u64 = 10000;
 
-#[table(accessor = game_demetria, index(accessor = by_due, btree(columns = [due_ms])))]
+#[table(
+    accessor = game_demetria,
+    name = "volatile_game_demetria",
+    index(accessor = by_due, btree(columns = [due_ms])),
+)]
 pub struct Demetria {
     #[primary_key]
     pub creature_guid: u64,
