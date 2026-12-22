@@ -46,7 +46,7 @@ impl ReducerRows {
     fn decode(update: &Value) -> Result<Self, String> {
         let mut rows = Self::default();
         for table in update["tables"].as_array().ok_or("missing update tables")? {
-            let name = table["table_name"].as_str().ok_or("missing table name")?;
+            let name = crate::accessor(table["table_name"].as_str().ok_or("missing table name")?);
             for query in table["updates"].as_array().ok_or("missing query updates")? {
                 for row in query["inserts"].as_array().ok_or("missing inserted rows")? {
                     let row = row.as_str().ok_or("row is not JSON text")?;
@@ -328,7 +328,7 @@ mod tests {
     #[test]
     fn subscribed_rows_preserve_connection_ids_and_packet_bytes() {
         let rows = ReducerRows::decode(&json!({"tables": [{
-            "table_name": "game_native_packet", "updates": [{
+            "table_name": "volatile_game_native_packet", "updates": [{
                 "inserts": ["[1,[0,[340282366920938463463374607431768211454]],[0,477],\"78563412\",false,0,false]"],
                 "deletes": []
             }]
@@ -349,7 +349,7 @@ mod tests {
     fn malformed_subscription_updates_fail_instead_of_becoming_empty_evidence() {
         assert!(ReducerRows::decode(&json!({})).is_err());
         assert!(ReducerRows::decode(&json!({"tables": [{
-            "table_name": "game_native_packet", "updates": [{"inserts": ["[truncated"]}]
+            "table_name": "volatile_game_native_packet", "updates": [{"inserts": ["[truncated"]}]
         }]}))
         .is_err());
     }
@@ -401,7 +401,7 @@ mod tests {
 
     fn update(id: u64) -> Value {
         let row = format!("[{id},[0,[1]],[0,477],\"\",false,0,false]");
-        json!({"tables": [{"table_name": "game_native_packet", "updates": [{"inserts": [row]}]}]})
+        json!({"tables": [{"table_name": "volatile_game_native_packet", "updates": [{"inserts": [row]}]}]})
     }
 
     fn ids(packets: &[NativePacket]) -> Vec<u64> {

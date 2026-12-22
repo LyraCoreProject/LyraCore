@@ -12,7 +12,7 @@ const ENRAGE: u32 = 8269;
 const INIT_EXPLODE: u32 = 25698;
 const POWERS: [u32; 9] = [2147, 9347, 2148, 13022, 19595, 25777, 2834, 21737, 812];
 
-#[table(accessor = game_anubisath)]
+#[table(accessor = game_anubisath, name = "volatile_game_anubisath")]
 pub struct Anubisath {
     #[primary_key]
     pub creature_guid: u64,

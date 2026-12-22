@@ -31,7 +31,11 @@ const DEMON_KILLED_SECS: i64 = 3 * 60 * 60;
 const DEMON_DISMISSED_SECS: i64 = 15 * 60;
 const DEMON_LIFETIME_MS: u64 = 20 * 60 * 1000;
 
-#[table(accessor = game_simone_reveal, index(accessor = by_start, btree(columns = [started_ms])))]
+#[table(
+    accessor = game_simone_reveal,
+    name = "volatile_game_simone_reveal",
+    index(accessor = by_start, btree(columns = [started_ms])),
+)]
 pub struct SimoneReveal {
     #[primary_key]
     pub actor: u64,
@@ -42,7 +46,7 @@ pub struct SimoneReveal {
 }
 crate::outside_table_catalog!(game_simone_reveal);
 
-#[table(accessor = game_simone_pair)]
+#[table(accessor = game_simone_pair, name = "volatile_game_simone_pair")]
 pub struct SimonePair {
     #[primary_key]
     pub demon: u64,
@@ -53,7 +57,7 @@ crate::outside_table_catalog!(game_simone_pair);
 
 /// The challenge that npc_simone_seductressAI judges: one Hunter, alone. The row and the pair
 /// outlive the demon until `judge` finds Precious the Devourer out of combat.
-#[table(accessor = game_simone_demon)]
+#[table(accessor = game_simone_demon, name = "volatile_game_simone_demon")]
 pub struct SimoneDemon {
     #[primary_key]
     pub demon: u64,

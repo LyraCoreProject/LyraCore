@@ -12,7 +12,11 @@ use spacetimedb::{rand::Rng, reducer, table, ReducerContext, ScheduleAt, Table, 
 pub(super) const ENTRY: u32 = 620;
 const QUEST: u32 = 3861;
 
-#[table(accessor = game_chicken_reset, scheduled(expire_chicken))]
+#[table(
+    accessor = game_chicken_reset,
+    name = "volatile_game_chicken_reset",
+    scheduled(expire_chicken),
+)]
 pub struct ChickenReset {
     #[primary_key]
     #[auto_inc]

@@ -20,7 +20,7 @@ const SLIME_BOLT_MS: u64 = BERSERK_MS + 30000;
 const SLIME_BOLT_REPEAT_MS: u64 = 5000;
 const RETRY_MS: u64 = 100;
 
-#[table(accessor = game_patchwerk, scheduled(advance_patchwerk))]
+#[table(accessor = game_patchwerk, name = "volatile_game_patchwerk", scheduled(advance_patchwerk))]
 pub struct Patchwerk {
     #[primary_key]
     #[auto_inc]

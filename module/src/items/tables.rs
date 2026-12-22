@@ -662,7 +662,11 @@ pub struct NpcVendor {
     pub from_template: bool,
 }
 
-#[table(accessor = game_vendor_stock, index(accessor = by_vendor, btree(columns = [vendor_guid])))]
+#[table(
+    accessor = game_vendor_stock,
+    name = "volatile_game_vendor_stock",
+    index(accessor = by_vendor, btree(columns = [vendor_guid])),
+)]
 pub struct VendorStock {
     #[primary_key]
     pub key: u128,

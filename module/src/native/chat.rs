@@ -796,7 +796,7 @@ fn player_not_found(
 
 // The Realm owns staff reply permissions for the lifetime of the World Session.
 // A transfer keeps them, logout and replacement clear them.
-#[table(accessor = game_staff_whisper_reply,
+#[table(accessor = game_staff_whisper_reply, name = "volatile_game_staff_whisper_reply",
     index(accessor = by_staff, btree(columns = [staff]))
 )]
 pub struct StaffWhisperReply {

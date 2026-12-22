@@ -32,7 +32,11 @@ pub enum RagnarosPhase {
     Surrender(u8),
 }
 
-#[table(accessor = game_ragnaros_phase, index(accessor = by_due, btree(columns = [due_ms])))]
+#[table(
+    accessor = game_ragnaros_phase,
+    name = "volatile_game_ragnaros_phase",
+    index(accessor = by_due, btree(columns = [due_ms])),
+)]
 pub struct RagnarosTimer {
     #[primary_key]
     pub creature_guid: u64,

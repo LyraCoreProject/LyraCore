@@ -2,26 +2,15 @@
 //! `docs/adr/0013-volatile-tables.md` gives the rules.
 
 use std::cell::Cell;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use spacetimedb::log_stopwatch::LogStopwatch;
 use spacetimedb::sys::{datastore_clear, table_id_from_name};
 use spacetimedb::{log, reducer, ReducerContext, Table};
 
 use crate::creatures::tick::{game_creature_tick_cursor, CreatureTickCursor};
-use crate::restart_tables::EMPTIED;
-use crate::{game_creature_spawn, game_world_entity};
-
-/// Empties a table and returns how many rows it held.
-type Clear = fn(&ReducerContext) -> u64;
-
-/// Every Volatile Table and how to empty it. The comment on an entry says how its rows come back.
-const VOLATILE_TABLES: &[(&str, Clear)] = &[
-    // The Shard Start inserts the first tick.
-    ("game_creature_tick_cursor", |ctx: &ReducerContext| {
-        ctx.db.game_creature_tick_cursor().clear()
-    }),
-];
+use crate::game_world_entity;
+use crate::restart_tables::VOLATILE;
 
 const REFUSAL_INTERVAL_MICROS: i64 = 60_000_000;
 
@@ -74,17 +63,12 @@ pub fn native_shard_stop(ctx: &ReducerContext) -> Result<(), String> {
 /// Shard stayed closed, and a publish then repaired it.
 pub(crate) fn start(ctx: &ReducerContext) -> Result<(), String> {
     let _all = LogStopwatch::new("shard start");
-    let before = timed("compare before", || living(ctx));
-    timed("sessions", || {
-        // The saved Character is the only copy that a restart keeps, so no step may see a unit.
-        clear("game_world_entity")?;
-        crate::native::end_sessions_at_restart(ctx);
-        Ok::<_, String>(())
-    })?;
-    let emptied = timed("empty", || empty(ctx))?;
+    // First, so that no later step can read a row that a restart of the Host would have lost.
+    timed("volatile tables", || listed().try_for_each(clear))?;
     ctx.db
         .game_creature_tick_cursor()
         .insert(CreatureTickCursor { id: 0, tick: 0 });
+    timed("sessions", || crate::native::end_sessions_at_restart(ctx));
     timed("loot, auras and duels", || {
         crate::loot::settle_at_restart(ctx);
         crate::spell::tables::forget_creatures(ctx);
@@ -94,9 +78,7 @@ pub(crate) fn start(ctx: &ReducerContext) -> Result<(), String> {
         crate::battleground::end_all(ctx);
         crate::character::depart_at_restart(ctx);
         // The departures were the last to ask what held an Aura or a unit.
-        AURA_HOLDERS
-            .iter()
-            .try_for_each(|table| clear(table).map(drop))
+        AURA_HOLDERS.into_iter().try_for_each(clear)
     })?;
     timed("objects", || {
         crate::gameobject::script::remove_summoned(ctx);
@@ -116,10 +98,7 @@ pub(crate) fn start(ctx: &ReducerContext) -> Result<(), String> {
             settle(ctx, &crate::hooks::ShardStartPayload);
         }
     });
-    log::info!(
-        "shard start: {emptied} rows emptied, {unloaded} Instances unloaded, {placed} creatures placed"
-    );
-    timed("compare after", || compare(ctx, &before));
+    log::info!("shard start: {unloaded} Instances unloaded, {placed} creatures placed");
     Ok(())
 }
 
@@ -138,23 +117,16 @@ fn timed<T>(phase: &str, work: impl FnOnce() -> T) -> T {
 }
 
 /// Deletes every row of the table without reading one.
-fn clear(table: &str) -> Result<u64, String> {
+fn clear(table: &str) -> Result<(), String> {
     table_id_from_name(table)
         .and_then(datastore_clear)
+        .map(drop)
         .map_err(|error| format!("could not empty `{table}`: {error}"))
 }
 
-/// Returns how many rows it deleted. The Volatile Tables are among the tables, under another name.
-fn empty(ctx: &ReducerContext) -> Result<u64, String> {
-    let volatile = |name: &str| VOLATILE_TABLES.iter().find(|(table, _)| *table == name);
-    EMPTIED
-        .iter()
-        .flat_map(|(_, tables)| *tables)
-        .map(|table| match volatile(table) {
-            Some((_, clear)) => Ok(clear(ctx)),
-            None => clear(table),
-        })
-        .sum()
+/// The accessor of every Volatile Table.
+fn listed() -> impl Iterator<Item = &'static str> {
+    VOLATILE.iter().flat_map(|(_, tables)| *tables).copied()
 }
 
 /// What vmangos builds anew in each world process.
@@ -167,38 +139,6 @@ fn start_services(ctx: &ReducerContext) {
     crate::mail_timer::recover_on_startup(ctx);
     crate::pvp::silithyst::reset(ctx);
     crate::pvp::plaguelands::restart(ctx);
-}
-
-/// The living creatures of the open world that have a Creature Spawn, and their entries. Until the
-/// units are volatile, a start can compare the ones it placed with the ones that stood there.
-fn living(ctx: &ReducerContext) -> BTreeMap<u64, u32> {
-    let units = ctx.db.game_world_entity();
-    let spawns = ctx.db.game_creature_spawn().by_instance().filter(0u64);
-    spawns
-        .filter_map(|spawn| units.guid().find(spawn.guid))
-        .filter(|unit| !unit.dead)
-        .map(|unit| (unit.guid, unit.entry))
-        .collect()
-}
-
-fn compare(ctx: &ReducerContext, before: &BTreeMap<u64, u32>) {
-    let after = living(ctx);
-    let mut entries: BTreeMap<u32, [u32; 2]> = BTreeMap::new();
-    for (sides, column) in [((before, &after), 0), ((&after, before), 1)] {
-        for (guid, entry) in sides.0 {
-            if !sides.1.contains_key(guid) {
-                entries.entry(*entry).or_default()[column] += 1;
-            }
-        }
-    }
-    log::info!(
-        "shard start: {} creatures stood before and {} stand now",
-        before.len(),
-        after.len()
-    );
-    for (entry, [gone, new]) in entries {
-        log::info!("shard start: creature {entry}: {gone} gone, {new} new");
-    }
 }
 
 /// The first tick shows that the Shard has started, because only [`start`] inserts it.
@@ -239,14 +179,14 @@ fn require_host(ctx: &ReducerContext) -> Result<(), String> {
 }
 
 fn require_listed(volatile_tables: &[String]) -> Result<(), String> {
-    let listed: Vec<_> = VOLATILE_TABLES.iter().map(|(table, _)| *table).collect();
+    let listed: Vec<_> = listed().collect();
     let differences = differences(volatile_tables, &listed);
     if differences.is_empty() {
         return Ok(());
     }
     Err(format!(
-        "the Volatile Tables of this Module are not the ones that `VOLATILE_TABLES` in \
-         module/src/shard_start.rs lists: {}; see docs/danger-zones.md",
+        "the Volatile Tables of this Module are not the ones that `VOLATILE` in \
+         module/src/restart_tables.rs lists: {}; see docs/danger-zones.md",
         differences.join(", ")
     ))
 }

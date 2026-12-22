@@ -18,7 +18,11 @@ const DODDS: u32 = 888;
 const PAIGE: u32 = 499;
 const COMBAT_FACTION: u32 = 56;
 
-#[table(accessor = game_blomberg_call, scheduled(call_watchers))]
+#[table(
+    accessor = game_blomberg_call,
+    name = "volatile_game_blomberg_call",
+    scheduled(call_watchers),
+)]
 pub struct BlombergCall {
     #[primary_key]
     #[auto_inc]
@@ -30,7 +34,7 @@ pub struct BlombergCall {
 }
 crate::outside_table_catalog!(game_blomberg_call);
 
-#[table(accessor = game_blomberg_watch)]
+#[table(accessor = game_blomberg_watch, name = "volatile_game_blomberg_watch")]
 pub struct BlombergWatch {
     #[primary_key]
     pub blomberg: u64,

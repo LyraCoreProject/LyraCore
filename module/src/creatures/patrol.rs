@@ -305,7 +305,7 @@ pub(crate) fn group_dead(ctx: &ReducerContext, member: &crate::WorldEntity, lead
 
 /// What a patrolling creature remembers beyond its cursor. A creature that never arrived at a
 /// waypoint has no row.
-#[table(accessor = game_creature_patrol)]
+#[table(accessor = game_creature_patrol, name = "volatile_game_creature_patrol")]
 pub struct CreaturePatrol {
     #[primary_key]
     pub creature_guid: u64,

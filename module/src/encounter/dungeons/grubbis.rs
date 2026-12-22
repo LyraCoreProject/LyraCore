@@ -27,7 +27,11 @@ const ID: u32 = key(MAP, 0);
 const SOUTH: u32 = 146086;
 const NORTH: u32 = 146085;
 
-#[table(accessor = game_grubbis_escort, scheduled(advance_grubbis))]
+#[table(
+    accessor = game_grubbis_escort,
+    name = "volatile_game_grubbis_escort",
+    scheduled(advance_grubbis),
+)]
 pub struct GrubbisEscort {
     #[primary_key]
     #[auto_inc]

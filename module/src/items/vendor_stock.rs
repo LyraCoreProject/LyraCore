@@ -7,7 +7,11 @@ use crate::{ItemTemplate, NpcVendor};
 
 // A vendor's stock belongs to the lifetime of its grid, not to a respawn of the vendor.
 // Only vendors with depleted stock need a watcher. The initial probe follows the first sale.
-#[spacetimedb::table(accessor = game_vendor_grid_watch, scheduled(check_vendor_grid))]
+#[spacetimedb::table(
+    accessor = game_vendor_grid_watch,
+    name = "volatile_game_vendor_grid_watch",
+    scheduled(check_vendor_grid),
+)]
 pub struct VendorGridWatch {
     #[primary_key]
     #[auto_inc]

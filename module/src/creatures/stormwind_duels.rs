@@ -24,7 +24,7 @@ const DASHEL: u32 = 4961;
 const DIPLOMAT: u32 = 1447;
 const THUG: u32 = 4969;
 
-#[table(accessor = game_dashel_fight)]
+#[table(accessor = game_dashel_fight, name = "volatile_game_dashel_fight")]
 pub struct DashelFight {
     #[primary_key]
     pub actor: u64,
@@ -36,7 +36,11 @@ pub struct DashelFight {
 }
 crate::outside_table_catalog!(game_dashel_fight);
 
-#[table(accessor = game_dashel_dialogue, scheduled(advance_dashel))]
+#[table(
+    accessor = game_dashel_dialogue,
+    name = "volatile_game_dashel_dialogue",
+    scheduled(advance_dashel),
+)]
 pub struct DashelDialogue {
     #[primary_key]
     #[auto_inc]

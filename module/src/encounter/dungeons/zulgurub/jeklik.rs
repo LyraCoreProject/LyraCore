@@ -12,7 +12,7 @@ pub(super) const BOSS: u32 = 14517;
 pub(super) const RIDER: u32 = 14965;
 pub(crate) const LIQUID_FIRE: u32 = 23970;
 
-#[table(accessor = game_jeklik_timer)]
+#[table(accessor = game_jeklik_timer, name = "volatile_game_jeklik_timer")]
 pub struct JeklikTimer {
     #[primary_key]
     pub guid: u64,

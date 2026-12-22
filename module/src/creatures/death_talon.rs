@@ -28,7 +28,11 @@ const BUFFET: u32 = 22433;
 const POWERS: [u32; 5] = [22285, 22287, 22286, 22283, 22288];
 const VULNERABILITIES: [u32; 5] = [22277, 22278, 22279, 22280, 22281];
 
-#[table(accessor = game_death_talon, index(accessor = by_instance, btree(columns = [instance_id])))]
+#[table(
+    accessor = game_death_talon,
+    name = "volatile_game_death_talon",
+    index(accessor = by_instance, btree(columns = [instance_id])),
+)]
 pub struct DeathTalon {
     #[primary_key]
     pub creature_guid: u64,

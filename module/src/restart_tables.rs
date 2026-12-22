@@ -2,16 +2,15 @@
 //! the rule. To add a table, ask: would a player lose something they own or have earned, or an
 //! Operator a setting or a record, if a row vanished?
 //!
-//! - No, and each row names a unit, a World Session, a cast, a fight or a script step: [`EMPTIED`].
+//! - No, and each row names a unit, a World Session, a cast, a fight or a script step: [`VOLATILE`].
 //! - Yes for some rows only, or another step of the start changes the table: [`SETTLED`].
 //! - Otherwise: [`KEPT`].
 
 /// Why these tables belong together, and their names.
 pub(crate) type Group = (&'static str, &'static [&'static str]);
 
-/// The start deletes every row, before anything else, so no other step of the start can read one.
-/// These become Volatile Tables.
-pub(crate) const EMPTIED: &[Group] = &[
+/// The Volatile Tables. Each declares `name = "volatile_<accessor>"`, and the Host starts it empty.
+pub(crate) const VOLATILE: &[Group] = &[
     (
         "Units, and what a unit knows of its own movement.",
         &[
@@ -514,12 +513,14 @@ pub(crate) const SETTLED: &[Group] = &[
         ],
     ),
     (
-        "The departure tells the Realm Shard, or the World Shards, that the Character is \
-         offline.",
+        "The Realm Shard marks the Character of every World Session offline and tells the World \
+         Shards. A World Shard tells it the same of its Package Characters. Each Shard ends its \
+         Handoffs.",
         &[
             "game_character_fact_report",
             "game_character_guild_fact_report",
             "game_guild_character",
+            "game_package_party_authority",
             "game_party_character",
             "game_peer_call",
             "game_peer_call_retry",
@@ -1078,7 +1079,6 @@ pub(crate) const KEPT: &[Group] = &[
             "game_package_character_request",
             "game_package_creation_delivery",
             "game_package_guild_delivery",
-            "game_package_party_authority",
             "game_package_relocation",
             "game_package_relocation_delivery",
             "game_party_command_dispatch_lane",

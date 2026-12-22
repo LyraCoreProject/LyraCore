@@ -28,7 +28,7 @@ pub enum RitualPhase {
     Spent,
 }
 
-#[table(accessor = game_summoning_ritual)]
+#[table(accessor = game_summoning_ritual, name = "volatile_game_summoning_ritual")]
 pub struct SummoningRitual {
     #[primary_key]
     #[auto_inc]
@@ -47,6 +47,7 @@ pub struct SummoningRitual {
 
 #[table(
     accessor = game_summoning_ritual_participant,
+    name = "volatile_game_summoning_ritual_participant",
     index(accessor = by_ritual, btree(columns = [ritual_id]))
 )]
 pub struct RitualParticipant {
@@ -57,6 +58,7 @@ pub struct RitualParticipant {
 
 #[table(
     accessor = game_summoning_ritual_schedule,
+    name = "volatile_game_summoning_ritual_schedule",
     scheduled(advance_summoning_ritual),
     index(accessor = by_ritual, btree(columns = [ritual_id]))
 )]
@@ -68,7 +70,7 @@ pub struct SummoningRitualSchedule {
     pub ritual_id: u64,
 }
 
-#[table(accessor = game_summon_offer)]
+#[table(accessor = game_summon_offer, name = "volatile_game_summon_offer")]
 pub struct SummonOffer {
     #[primary_key]
     pub target_guid: u64,

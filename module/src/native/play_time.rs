@@ -12,7 +12,7 @@ const SMSG_PLAY_TIME_WARNING: u16 = 757;
 
 // CMSG_PLAYED_TIME reads the counters as of the last player update. Record
 // the crossed second once per shard instead of rewriting every Character.
-#[table(accessor = game_player_update_clock)]
+#[table(accessor = game_player_update_clock, name = "volatile_game_player_update_clock")]
 pub struct PlayerUpdateClock {
     #[primary_key]
     pub id: u8,

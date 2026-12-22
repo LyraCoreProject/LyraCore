@@ -17,7 +17,7 @@ pub struct RuneRoom {
     pub guards: Vec<u64>,
 }
 
-#[table(accessor = game_spire_rooms)]
+#[table(accessor = game_spire_rooms, name = "volatile_game_spire_rooms")]
 pub struct SpireRooms {
     #[primary_key]
     pub instance: u64,

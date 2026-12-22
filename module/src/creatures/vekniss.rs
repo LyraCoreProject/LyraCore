@@ -16,7 +16,11 @@ const EMITTERS: [u32; 8] = [87595, 87671, 87610, 87611, 87618, 87627, 87628, 876
 const EMIT_DELAY_MS: u64 = 2500;
 const ASSIST_YD: f32 = 45.0;
 
-#[table(accessor = game_vekniss, index(accessor = by_instance, btree(columns = [instance_id])))]
+#[table(
+    accessor = game_vekniss,
+    name = "volatile_game_vekniss",
+    index(accessor = by_instance, btree(columns = [instance_id])),
+)]
 pub struct Vekniss {
     #[primary_key]
     pub creature_guid: u64,

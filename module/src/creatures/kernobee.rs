@@ -27,7 +27,7 @@ pub enum KernobeeStage {
     Exploded,
 }
 
-#[table(accessor = game_kernobee,
+#[table(accessor = game_kernobee, name = "volatile_game_kernobee",
     index(accessor = by_bomb, btree(columns = [bomb])),
     index(accessor = by_last_tick, btree(columns = [last_ms])))]
 pub struct Kernobee {

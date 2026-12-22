@@ -21,8 +21,12 @@ const MARK_MS: u64 = 12000;
 // A failed DoCastSpellIfCan leaves the timer expired, so the next AI update retries.
 const MARK_RETRY_MS: u64 = 100;
 
-#[table(accessor = game_horseman_mark, scheduled(cast_horseman_mark),
-    index(accessor = by_instance, btree(columns = [instance])))]
+#[table(
+    accessor = game_horseman_mark,
+    name = "volatile_game_horseman_mark",
+    scheduled(cast_horseman_mark),
+    index(accessor = by_instance, btree(columns = [instance])),
+)]
 pub struct HorsemanMark {
     #[primary_key]
     #[auto_inc]

@@ -494,6 +494,24 @@ pub(super) fn record_presence(
     Ok(())
 }
 
+/// Marks every Character of a World Session offline. This Realm Shard no longer knows which World
+/// Sessions there were, and none outlasts a restart.
+pub(super) fn restarted(ctx: &ReducerContext) {
+    let characters = ctx.db.game_party_character();
+    let online = characters
+        .iter()
+        .filter(|row| row.online && row.connection != 0);
+    for mut character in online.collect::<Vec<_>>() {
+        let guid = character.guid;
+        character.online = false;
+        character.stats = None;
+        character.revision = directory::revision(ctx);
+        if let Err(error) = record_presence(ctx, character) {
+            spacetimedb::log::warn!("Group presence of {guid} at a restart: {error}");
+        }
+    }
+}
+
 /// Peer Call kind 7: a Character's Group request, Realm chat line, Meeting Stone request, the
 /// first leg of its Instance reset or a Package Group command, from its World Shard to the Realm
 /// Shard. Nothing is resent, because a resent command could overtake a later one; see

@@ -319,7 +319,11 @@ pub struct RealmCommunicationRequest {
     pub request: Vec<u8>,
 }
 
-#[table(accessor = game_realm_query, scheduled(expire_realm_query))]
+#[table(
+    accessor = game_realm_query,
+    name = "volatile_game_realm_query",
+    scheduled(expire_realm_query),
+)]
 pub struct RealmQuery {
     #[primary_key]
     #[auto_inc]
@@ -333,7 +337,7 @@ crate::virtual_clock_exempt!(game_realm_query);
 
 /// How many World Shards answered query `query_id`, and the matches they counted but did not list.
 /// It is a table of its own: `docs/danger-zones.md#realm-communication-outbox-removal`.
-#[table(accessor = game_realm_query_tally)]
+#[table(accessor = game_realm_query_tally, name = "volatile_game_realm_query_tally")]
 pub struct RealmQueryTally {
     #[primary_key]
     pub query_id: u64,
@@ -1477,7 +1481,11 @@ fn in_transit(ctx: &ReducerContext, fan_out_id: u64, recipient: &Participant, fa
 
 /// A connection this World Shard released to a Transfer target lately: a Fan-out still on its way
 /// here for that connection is handed back, not dropped.
-#[table(accessor = game_world_released_connection, scheduled(forget_released_connection))]
+#[table(
+    accessor = game_world_released_connection,
+    name = "volatile_game_world_released_connection",
+    scheduled(forget_released_connection),
+)]
 pub struct ReleasedConnection {
     #[primary_key]
     #[auto_inc]
@@ -1534,6 +1542,7 @@ fn hand_back(ctx: &ReducerContext, fan_out_id: u64, recipient: Participant) {
 /// A Parked Line: a Realm Chat Line for a Character whose Handoff waits for adoption here.
 #[table(
     accessor = game_world_parked_line,
+    name = "volatile_game_world_parked_line",
     scheduled(expire_parked_line),
     index(accessor = by_recipient, btree(columns = [recipient]))
 )]

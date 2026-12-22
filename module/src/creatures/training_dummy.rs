@@ -21,7 +21,11 @@ pub struct DummyHit {
     second: u64,
 }
 
-#[table(accessor = game_training_dummy, index(accessor = by_due, btree(columns = [due_ms])))]
+#[table(
+    accessor = game_training_dummy,
+    name = "volatile_game_training_dummy",
+    index(accessor = by_due, btree(columns = [due_ms])),
+)]
 pub struct TrainingDummy {
     #[primary_key]
     pub creature_guid: u64,

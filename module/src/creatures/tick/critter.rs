@@ -12,6 +12,7 @@ const ESCAPE_MS: u64 = 30_000;
 
 #[table(
     accessor = game_critter_escape,
+    name = "volatile_game_critter_escape",
     index(accessor = by_evade, btree(columns = [evade_at_ms])),
     index(accessor = by_flight, btree(columns = [flee_until_ms]))
 )]

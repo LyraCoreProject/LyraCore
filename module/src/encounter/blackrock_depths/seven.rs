@@ -27,7 +27,7 @@ impl TombStep {
     }
 }
 
-#[table(accessor = game_tomb_timer, scheduled(advance_tomb))]
+#[table(accessor = game_tomb_timer, name = "volatile_game_tomb_timer", scheduled(advance_tomb))]
 pub struct TombTimer {
     #[primary_key]
     #[auto_inc]

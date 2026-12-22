@@ -15,7 +15,7 @@ fn thanks(entry: u32) -> Option<u32> {
     }
 }
 
-#[table(accessor = game_faulk,
+#[table(accessor = game_faulk, name = "volatile_game_faulk",
     index(accessor = by_last_tick, btree(columns = [last_ms])))]
 pub struct Faulk {
     #[primary_key]

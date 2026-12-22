@@ -189,7 +189,10 @@ impl MovementChange {
 }
 
 // A possessed creature retains its counter when control changes hands.
-#[table(accessor = game_creature_movement_counter)]
+#[table(
+    accessor = game_creature_movement_counter,
+    name = "volatile_game_creature_movement_counter",
+)]
 pub struct CreatureMovementCounter {
     #[primary_key]
     pub creature_guid: u64,

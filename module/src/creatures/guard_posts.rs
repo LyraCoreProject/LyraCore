@@ -10,7 +10,7 @@ use lyracore_shared::{
 };
 use spacetimedb::{table, ReducerContext, Table};
 
-#[table(accessor=game_guard_post)]
+#[table(accessor = game_guard_post, name = "volatile_game_guard_post")]
 pub struct GuardPost {
     #[primary_key]
     pub area: u32,

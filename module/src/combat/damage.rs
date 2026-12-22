@@ -7,7 +7,10 @@ use lyracore_shared::spell::taxonomy::A_DAMAGE_SHIELD;
 
 use super::*;
 
-#[table(accessor = game_creature_lethal_damage_floor)]
+#[table(
+    accessor = game_creature_lethal_damage_floor,
+    name = "volatile_game_creature_lethal_damage_floor",
+)]
 pub struct CreatureLethalDamageFloor {
     #[primary_key]
     #[unique]

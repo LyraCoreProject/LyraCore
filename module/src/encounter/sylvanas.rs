@@ -14,7 +14,7 @@ const BLACK_ARROW: u32 = 20733;
 const MULTI_SHOT: u32 = 20735;
 const SHOOT: u32 = 20463;
 
-#[table(accessor = game_sylvanas)]
+#[table(accessor = game_sylvanas, name = "volatile_game_sylvanas")]
 pub struct Sylvanas {
     #[primary_key]
     pub guid: u64,

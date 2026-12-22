@@ -119,6 +119,7 @@ impl PetPresence {
 #[derive(PartialEq, Eq)]
 #[table(
     accessor = game_hunter_pet_protocol,
+    name = "volatile_game_hunter_pet_protocol",
     public,
     index(accessor = by_owner, btree(columns = [owner_guid]))
 )]
@@ -174,6 +175,7 @@ crate::character_owned!(transfer, fn sweep_transfer_game_hunter_pet_protocol(ctx
 
 #[table(
     accessor = game_live_pet_kind,
+    name = "volatile_game_live_pet_kind",
     index(accessor = by_focus_due, btree(columns = [focus_due_ms]))
 )]
 pub struct LivePetKind {

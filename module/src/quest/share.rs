@@ -17,6 +17,7 @@ const QUEST_SHARE_DISTANCE: f32 = 14.0;
 /// One Quest Share per receiving Character.
 #[table(
     accessor = game_quest_share,
+    name = "volatile_game_quest_share",
     index(accessor = by_sharer, btree(columns = [sharer_guid]))
 )]
 pub struct QuestShare {

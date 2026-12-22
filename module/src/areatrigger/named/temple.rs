@@ -36,7 +36,11 @@ const STEPS: [(u32, Option<u32>, Action, u32); 9] = [
     (VEKNILASH, Some(11710), Action::None, 0),
 ];
 
-#[table(accessor = game_twins_intro, scheduled(advance_twins_intro))]
+#[table(
+    accessor = game_twins_intro,
+    name = "volatile_game_twins_intro",
+    scheduled(advance_twins_intro),
+)]
 pub struct TwinsIntro {
     #[primary_key]
     #[auto_inc]

@@ -18,7 +18,11 @@ const CHARGE: u32 = 22911;
 const WHIRLWIND: u32 = 13736;
 const ARCANE_EXPLOSION: u32 = 19712;
 
-#[table(accessor = game_alterac_command, index(accessor = by_instance, btree(columns = [instance_id])))]
+#[table(
+    accessor = game_alterac_command,
+    name = "volatile_game_alterac_command",
+    index(accessor = by_instance, btree(columns = [instance_id])),
+)]
 pub struct AlteracCommand {
     #[primary_key]
     pub creature_guid: u64,

@@ -347,16 +347,31 @@ pub(super) fn away_ended(ctx: &ReducerContext, away: &NativeAway) {
     else {
         return;
     };
-    let mut facts = row.facts;
-    if !facts.character.online || facts.character.connection != away.connection_id.to_u128() {
+    if row.facts.character.connection == away.connection_id.to_u128() {
+        sign_off(ctx, row.facts);
+    }
+}
+
+/// Signs every member off whose World Session a restart ended.
+pub(super) fn restarted(ctx: &ReducerContext) {
+    for row in ctx.db.game_guild_character().iter().collect::<Vec<_>>() {
+        if row.facts.character.connection != 0 {
+            sign_off(ctx, row.facts);
+        }
+    }
+}
+
+fn sign_off(ctx: &ReducerContext, mut facts: Facts) {
+    if !facts.character.online {
         return;
     }
+    let guid = facts.character.guid;
     facts.character.online = false;
     facts.character.stats = None;
     facts.character.revision = directory::revision(ctx);
     facts.logout_micros = ctx.timestamp.to_micros_since_unix_epoch();
     if let Err(error) = record_presence(ctx, facts) {
-        spacetimedb::log::warn!("guild sign-off of {}: {error}", away.character_guid);
+        spacetimedb::log::warn!("guild sign-off of {guid}: {error}");
     }
 }
 

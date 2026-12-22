@@ -20,7 +20,7 @@ fn advance_fatigue(
     )
 }
 
-#[table(accessor = game_fatigue_state)]
+#[table(accessor = game_fatigue_state, name = "volatile_game_fatigue_state")]
 pub struct FatigueState {
     #[primary_key]
     pub entity_guid: u64,

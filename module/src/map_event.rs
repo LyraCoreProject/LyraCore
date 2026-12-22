@@ -67,7 +67,7 @@ pub struct MapEventValue {
     value: u32,
 }
 
-#[table(accessor = game_scripted_map_event)]
+#[table(accessor = game_scripted_map_event, name = "volatile_game_scripted_map_event")]
 pub struct ScriptedMapEvent {
     #[primary_key]
     pub key: u128,

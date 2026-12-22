@@ -131,7 +131,11 @@ pub struct MemberSnapshot {
     entity: Option<MemberEntity>,
 }
 
-#[table(accessor = game_native_member_stats, scheduled(tick_native_member_stats))]
+#[table(
+    accessor = game_native_member_stats,
+    name = "volatile_game_native_member_stats",
+    scheduled(tick_native_member_stats),
+)]
 pub struct NativeMemberStats {
     #[primary_key]
     #[auto_inc]

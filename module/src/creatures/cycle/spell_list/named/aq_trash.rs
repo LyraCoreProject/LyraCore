@@ -223,7 +223,11 @@ pub(in crate::creatures) fn slay(ctx: &ReducerContext, hunter: u64, victim: u64)
     }
 }
 
-#[table(accessor = game_sandstalker_attack, scheduled(sandstalker_attack))]
+#[table(
+    accessor = game_sandstalker_attack,
+    name = "volatile_game_sandstalker_attack",
+    scheduled(sandstalker_attack),
+)]
 pub struct SandstalkerAttack {
     #[primary_key]
     #[auto_inc]

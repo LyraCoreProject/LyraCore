@@ -174,7 +174,11 @@ fn duration(ctx: &ReducerContext, aura: &Aura) -> Option<Packet> {
 
 // Spell.cpp:4804-4824 and ChannelResetEvent::Abort. Retain the visible
 // channel during the last second of animation, independently of the Aura.
-#[table(accessor = game_native_channel_reset,index(accessor=by_due,btree(columns=[due_micros])))]
+#[table(
+    accessor = game_native_channel_reset,
+    name = "volatile_game_native_channel_reset",
+    index(accessor = by_due, btree(columns = [due_micros])),
+)]
 pub struct NativeChannelReset {
     #[primary_key]
     pub character_guid: u64,

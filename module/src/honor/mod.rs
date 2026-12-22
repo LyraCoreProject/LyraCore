@@ -65,7 +65,7 @@ pub struct VictimKills {
 }
 
 /// vmangos `m_damageTakenHistory`: damage on a Character since it last went 60 s without any.
-#[table(accessor = game_honor_damage)]
+#[table(accessor = game_honor_damage, name = "volatile_game_honor_damage")]
 pub struct HonorDamage {
     #[primary_key]
     pub character_guid: u64,

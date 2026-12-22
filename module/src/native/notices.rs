@@ -9,7 +9,11 @@ use spacetimedb::{reducer, table, ReducerContext, ScheduleAt, Table, TimeDuratio
 use super::game_native_player;
 use crate::{helpers::require_operator, time};
 
-#[table(accessor = game_server_countdown, scheduled(tick_server_countdown))]
+#[table(
+    accessor = game_server_countdown,
+    name = "volatile_game_server_countdown",
+    scheduled(tick_server_countdown),
+)]
 pub struct ServerCountdown {
     #[primary_key]
     pub id: u64,

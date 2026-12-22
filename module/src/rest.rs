@@ -48,7 +48,7 @@ fn in_tavern(ctx: &ReducerContext, mover: &WorldEntity) -> bool {
         })
 }
 
-#[table(accessor = game_rest_state_event, public)]
+#[table(accessor = game_rest_state_event, name = "volatile_game_rest_state_event", public)]
 pub struct RestStateEvent {
     #[primary_key]
     #[auto_inc]

@@ -35,7 +35,11 @@ pub enum TemplePhase {
     Body(stomach::Body),
 }
 
-#[table(accessor = game_temple_fight, index(accessor = by_due, btree(columns = [due_ms])))]
+#[table(
+    accessor = game_temple_fight,
+    name = "volatile_game_temple_fight",
+    index(accessor = by_due, btree(columns = [due_ms])),
+)]
 pub struct TempleFight {
     #[primary_key]
     pub creature_guid: u64,
@@ -54,7 +58,11 @@ pub struct WhisperMute {
     pub remaining_ms: u64,
 }
 
-#[table(accessor = game_cthun_whispers, index(accessor = by_due, btree(columns = [due_ms])))]
+#[table(
+    accessor = game_cthun_whispers,
+    name = "volatile_game_cthun_whispers",
+    index(accessor = by_due, btree(columns = [due_ms])),
+)]
 pub struct CthunWhispers {
     #[primary_key]
     pub instance_id: u64,
@@ -511,7 +519,7 @@ fn eye_step(phase: TemplePhase, start: impl FnOnce() -> bool) -> (TemplePhase, u
 const KNOCKBACK_TRIGGER: u32 = 4036;
 const DIGESTIVE_ACID: u32 = 26476;
 
-#[table(accessor = game_cthun_exit)]
+#[table(accessor = game_cthun_exit, name = "volatile_game_cthun_exit")]
 pub struct CthunExit {
     #[primary_key]
     pub character_guid: u64,

@@ -58,7 +58,11 @@ pub(crate) fn walk_mode(ctx: &ReducerContext, unit: u64, walking: bool) {
     }
 }
 
-#[table(accessor = game_native_camera, scheduled(apply_camera))]
+#[table(
+    accessor = game_native_camera,
+    name = "volatile_game_native_camera",
+    scheduled(apply_camera),
+)]
 pub struct NativeCamera {
     #[primary_key]
     #[auto_inc]

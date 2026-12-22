@@ -95,7 +95,7 @@ impl Capture {
     }
 }
 
-#[table(accessor = game_plaguelands_runtime)]
+#[table(accessor = game_plaguelands_runtime, name = "volatile_game_plaguelands_runtime")]
 pub struct PlaguelandsRuntime {
     #[primary_key]
     pub map_id: u32,
@@ -106,7 +106,7 @@ pub struct PlaguelandsRuntime {
     pub horde: i32,
 }
 
-#[table(accessor = game_plaguelands_tower)]
+#[table(accessor = game_plaguelands_tower, name = "volatile_game_plaguelands_tower")]
 pub struct PlaguelandsTower {
     #[primary_key]
     pub entry: u32,
@@ -120,7 +120,11 @@ pub struct PlaguelandsTower {
     pub fraction: f32,
 }
 
-#[table(accessor = game_plaguelands_schedule, scheduled(update_plaguelands))]
+#[table(
+    accessor = game_plaguelands_schedule,
+    name = "volatile_game_plaguelands_schedule",
+    scheduled(update_plaguelands),
+)]
 pub struct PlaguelandsSchedule {
     #[primary_key]
     #[auto_inc]

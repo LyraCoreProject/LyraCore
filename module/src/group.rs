@@ -132,7 +132,11 @@ pub(crate) fn detach_for_transfer(ctx: &ReducerContext, character_guid: u64) {
     }
 }
 
-#[table(accessor = game_group_invite, index(accessor = by_target, btree(columns = [target_guid])))]
+#[table(
+    accessor = game_group_invite,
+    name = "volatile_game_group_invite",
+    index(accessor = by_target, btree(columns = [target_guid])),
+)]
 pub struct GroupInvite {
     #[primary_key]
     #[auto_inc]
@@ -301,7 +305,7 @@ pub(crate) fn apply_action_for(
 
 use lyracore_shared::group::{event_kind as group_event_kind, leave_cause, GroupRefusal};
 
-#[table(accessor = game_group_event, public)]
+#[table(accessor = game_group_event, name = "volatile_game_group_event", public)]
 pub struct GroupEvent {
     #[primary_key]
     #[auto_inc]
@@ -2586,7 +2590,7 @@ fn random_roll_on(
     Ok(())
 }
 
-#[table(accessor=game_group_leader_absence)]
+#[table(accessor = game_group_leader_absence, name = "volatile_game_group_leader_absence")]
 pub struct LeaderAbsence {
     #[primary_key]
     pub group_id: u64,

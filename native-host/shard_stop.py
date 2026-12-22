@@ -25,6 +25,7 @@ GRACE_SECONDS = 3
 # The latest first save of a World Session: one and a half intervals of the periodic save.
 FIRST_SAVE_SECONDS = 90
 STATE = ('x', 'y', 'z', 'health', 'power')
+KINDS = ('<f', '<f', '<f', '<I', '<I')
 WOLF, BOAR = 51000, 51008
 TAME_BEAST = 50300
 CROWD = 500
@@ -63,13 +64,15 @@ def check_signal(host, shard, signalled, y):
                         'the Characters did not move')
         for guid in guids:
             assert stored(host, guid) != packed(unit(host, guid)), 'the last save already holds this state'
+        health, reached = unit(host, fighter.guid)[3], unit(host, runner.guid)[0]
         elapsed = stop(host, signalled)
     assert host.process.returncode == 0 and elapsed < LIMIT_SECONDS, (host.process.returncode, elapsed)
     assert f'{signalled.name}: stopping every Shard' in host.log_text()
 
-    saved, units, after = shard.last_stop(host)
-    assert set(guids) <= set(saved) and all(saved[guid] == units[guid] for guid in saved), (saved, units)
-    assert saved[fighter.guid][0] == struct.pack('<f', 0.5) and not after, (saved, after)
+    saved, after = shard.last_stop(host)
+    assert set(guids) <= set(saved) and not after, (saved, after)
+    fought, ran = (unpacked(saved[guid]) for guid in guids)
+    assert fought[0] == 0.5 and fought[3] <= health and ran[0] > reached - 0.1, (fought, health, ran, reached)
     host.restart()
     for guid in guids:
         assert stored(host, guid) == saved[guid], guid
@@ -103,10 +106,13 @@ def check_crowd(host, shard):
     [[health_before]] = host.rows(pet_health)
     played = 'SELECT guid, played_total_secs, session_start_micros FROM game_character'
     clocks = {guid: clock for guid, *clock in host.rows(played) if guid in crowd}
+    # Nothing moves or heals a body without a World Session, so this is also its state at the stop.
+    units = {guid: packed(state) for guid, *state in
+             host.rows(f'SELECT guid, {", ".join(STATE)} FROM game_world_entity WHERE entry = 0') if guid in crowd}
     elapsed = stop(host, signal.SIGTERM)
     assert host.process.returncode == 0 and elapsed < LIMIT_SECONDS, (host.process.returncode, elapsed)
-    saved, units, after = shard.last_stop(host)
-    assert set(saved) >= crowd and all(saved[guid] == units[guid] for guid in crowd) and not after, (len(saved), after)
+    saved, after = shard.last_stop(host)
+    assert len(units) == CROWD and units.items() <= saved.items() and not after, (len(units), len(saved), after)
     duration, fuel = re.findall(rf'`{STOP}` took (\S+) and (\d+) units of fuel', host.log_text())[-1]
     print(f'a stop with {len(saved)} Characters took {duration} and {int(fuel) / FUEL:.2%} of the fuel; '
           f'the process ended after {elapsed:.2f} s', flush=True)
@@ -114,7 +120,7 @@ def check_crowd(host, shard):
     host.restart()
     assert struct.unpack('<I', stored(host, wounded)[3]) == (7,)
     [[health]] = host.rows(pet_health)
-    assert health != health_before and struct.pack('<I', health) == units[pet][3], (health_before, health, units[pet])
+    assert 5 <= health < health_before, (health_before, health)
     assert {guid: clock for guid, *clock in host.rows(played) if guid in crowd} == clocks, 'nobody played'
 
 
@@ -192,6 +198,7 @@ def check_packets_during_a_stop(host, shard, hung):
     host.wait_until(lambda: any(opcode == 0xee and packed_guid(body) == runner.guid
         for opcode, body in observer.collect()), 'the observer did not see the movement')
     runner.collect()
+    standing = packed(unit(host, runner.guid))
 
     host.call('debug_break_shard_stop', [True], database=hung)
     saves = len(saves_of(host))
@@ -207,18 +214,15 @@ def check_packets_during_a_stop(host, shard, hung):
     assert not observer.readable(1) and not runner.readable(0), 'the Host read a packet or closed a connection'
     assert host.process.poll() is None, 'the hung Shard did not hold the Host'
     host.process.wait(timeout=2 * LIMIT_SECONDS)
-    saved, units, after = shard.last_stop(host)
-    assert saved[runner.guid] == units[runner.guid] and not after, (saved, units, after)
+    saved, after = shard.last_stop(host)
+    assert saved[runner.guid] == standing and not after, (saved, standing, after)
     host.restart()
-    assert stored(host, runner.guid) == saved[runner.guid]
-    assert saved[runner.guid][0] != struct.pack('<f', 20)
+    assert stored(host, runner.guid) == standing
 
 
 def check_blocked_log(host, shard):
     """Nobody reads the output of the Host, so its first log line of the stop never returns."""
-    # A body from check_crowd, which only the stop can save.
-    guid = min(guid for [guid] in host.rows('SELECT guid FROM game_world_entity WHERE entry = 0'))
-    host.call('debug_set_health', [guid, 9])
+    [[guid]] = host.rows("SELECT guid FROM game_character WHERE name = 'Blitzaa'")
     host.process.kill()
     host.process.wait()
     log = host.log
@@ -227,6 +231,9 @@ def check_blocked_log(host, shard):
         with os.fdopen(writer, 'w') as host.log:
             host.start()
             host.wait_until(host.answers, 'the Shard did not open')
+            # A body without a World Session, which only the stop can save.
+            host.call('debug_spawn_player_entity', [guid])
+            host.call('debug_set_health', [guid, 9])
             # A second open file, because the flag of the first is the Host's too.
             filler = os.open(f'/proc/self/fd/{writer}', os.O_WRONLY | os.O_NONBLOCK)
             for size in (4096, 1):
@@ -240,8 +247,8 @@ def check_blocked_log(host, shard):
         os.close(reader)
     assert host.process.returncode == 1, host.process.returncode
     assert LIMIT_SECONDS <= elapsed < LIMIT_SECONDS + GRACE_SECONDS, elapsed
-    saved, units, after = shard.last_stop(host)
-    assert saved[guid] == units[guid] and saved[guid][3] == struct.pack('<I', 9) and not after, (saved[guid], after)
+    saved, after = shard.last_stop(host)
+    assert saved[guid][3] == struct.pack('<I', 9) and not after, (saved[guid], after)
     host.restart()
     assert stored(host, guid) == saved[guid]
 
@@ -261,8 +268,8 @@ def check_split_realm(host):
     assert host.process.poll() is None, 'the hung Shard did not hold the Host'
     stops = []
     host.restart(before_start=lambda: stops.append(shard.last_stop(host)))
-    [(saved, units, after)] = stops
-    assert guid in saved and saved[guid] == units[guid] and not after, (saved, units, after)
+    [(saved, after)] = stops
+    assert guid in saved and not after, (saved, after)
     assert stored(host, guid, eastern) == saved[guid], 'a kill after the save lost it'
 
     client = host.connect('RECOVERY')
@@ -288,8 +295,8 @@ def check_split_realm(host):
     log = host.log_text()
     for name, reason in ((kalimdor, 'it took longer than 9.5s'), (host.database, 'broken by debug_break_shard_stop')):
         assert re.search(rf'Shard {name} \(\w+\) did not stop, .*{reason}', log), name
-    saved, units, after = shard.last_stop(host)
-    assert guid in saved and saved[guid] == units[guid], (saved, units)
+    saved, after = shard.last_stop(host)
+    assert guid in saved, saved
     # Its fight would have gone on for those 10 seconds.
     assert not after, f'the Shard ran on after its stop: {after}'
     host.restart()
@@ -368,7 +375,11 @@ def stored(host, guid, database=None):
 
 def packed(state):
     """The bytes of each value as the database stores it, because SQL rounds a coordinate for print."""
-    return tuple(struct.pack(kind, value) for kind, value in zip(('<f', '<f', '<f', '<I', '<I'), state))
+    return tuple(struct.pack(kind, value) for kind, value in zip(KINDS, state))
+
+
+def unpacked(state):
+    return [struct.unpack(kind, value)[0] for kind, value in zip(KINDS, state)]
 
 
 class StoredShard:
@@ -380,7 +391,6 @@ class StoredShard:
         self.directory = replicas[[None, *host.databases].index(database)]
         self.layouts = stored_tables.row_layouts(host, database)
         self.characters = stored_tables.reader(host, 'game_character', database)
-        self.units = stored_tables.reader(host, 'game_world_entity', database)
         self.checked = {}
 
     def transactions(self, rows=None):
@@ -391,21 +401,16 @@ class StoredShard:
         return [reducer for reducer, _ in self.transactions() if reducer]
 
     def last_stop(self, host):
-        """The state of each Character that the last Shard Stop in the log saved, the state of each
-        unit then, and the reducers that the log holds after it."""
-        characters, units = self.characters[0], self.units[0]
-        rows = {characters: set(), units: set()}
-        before, saved, live, after = set(), None, None, []
+        """The state of each Character that the last Shard Stop in the log saved, and the reducers that
+        the log holds after it."""
+        characters, read = self.characters
+        rows = {characters: set()}
+        before, saved, after = set(), None, []
         for reducer, _ in self.transactions(rows):
             if reducer == STOP:
-                saved, live, after = rows[characters] - before, set(rows[units]), []
+                saved, after = rows[characters] - before, []
             elif reducer:
                 after.append(reducer)
             before = set(rows[characters])
         assert saved is not None, f'the log holds no {STOP}:\n{host.log_text()[-2000:]}'
-        return states(self.characters, saved), states(self.units, live), after
-
-
-def states(table, rows):
-    _, read = table
-    return {row['guid']: packed(row[name] for name in STATE) for row in map(read, rows)}
+        return {row['guid']: packed(row[name] for name in STATE) for row in map(read, saved)}, after

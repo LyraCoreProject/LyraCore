@@ -73,7 +73,11 @@ crate::virtual_clock_exempt!(game_world_session_owed_end);
 
 /// The revocation check of away World Sessions; it runs only while a World Session is away. See
 /// docs/architecture.md#host-listeners-and-admission for the revocations it ends and its bound.
-#[table(accessor = game_away_revocation_check, scheduled(check_away_revocations))]
+#[table(
+    accessor = game_away_revocation_check,
+    name = "volatile_game_away_revocation_check",
+    scheduled(check_away_revocations),
+)]
 pub struct AwayRevocationCheck {
     #[primary_key]
     pub id: u64,

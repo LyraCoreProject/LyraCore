@@ -13,7 +13,11 @@ const TRAINEE: u32 = 6575;
 const MONASTERY: u32 = 189;
 const COLUMN_SIZE: u8 = 10;
 
-#[table(accessor = game_scarlet_trainee, index(accessor = by_due, btree(columns = [due_ms])))]
+#[table(
+    accessor = game_scarlet_trainee,
+    name = "volatile_game_scarlet_trainee",
+    index(accessor = by_due, btree(columns = [due_ms])),
+)]
 pub struct ScarletTrainee {
     #[primary_key]
     pub guid: u64,

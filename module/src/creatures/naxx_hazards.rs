@@ -53,7 +53,11 @@ const ANUB: u32 = 15956;
 const NEVER: u64 = u64::MAX;
 
 // A shade retains its portal for cleanup without polling it.
-#[table(accessor = game_naxx_hazard, index(accessor = by_due, btree(columns = [due_ms])))]
+#[table(
+    accessor = game_naxx_hazard,
+    name = "volatile_game_naxx_hazard",
+    index(accessor = by_due, btree(columns = [due_ms])),
+)]
 pub struct NaxxHazard {
     #[primary_key]
     pub creature_guid: u64,

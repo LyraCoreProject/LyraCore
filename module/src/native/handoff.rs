@@ -38,7 +38,7 @@ pub struct NativeHandoff {
 
 /// A connection whose Handoff marker this Shard wrote: its World Session now lives on the target,
 /// although the connection stays open here until the Native Host detaches it.
-#[table(accessor = game_native_handed_off)]
+#[table(accessor = game_native_handed_off, name = "volatile_game_native_handed_off")]
 pub struct NativeHandedOff {
     #[primary_key]
     pub connection_id: ConnectionId,

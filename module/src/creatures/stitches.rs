@@ -87,7 +87,7 @@ const ROUTE: [(f32, f32, f32); 66] = [
     (-10560.3, -1187.79, 28.084),
 ];
 
-#[table(accessor = game_sirra_summon)]
+#[table(accessor = game_sirra_summon, name = "volatile_game_sirra_summon")]
 pub struct SirraSummon {
     #[primary_key]
     pub sirra: u64,
@@ -148,7 +148,11 @@ pub(super) fn ended(ctx: &ReducerContext, sirra: u64, actor: u64) {
 
 // The escort ends at point 65, but its surviving watchmen stay until Stitches dies.
 // Summon life numbers remain distinct even when a temporary GUID is reused.
-#[table(accessor = game_stitches_watchman, index(accessor = by_stitches, btree(columns = [stitches])))]
+#[table(
+    accessor = game_stitches_watchman,
+    name = "volatile_game_stitches_watchman",
+    index(accessor = by_stitches, btree(columns = [stitches])),
+)]
 pub struct StitchesWatchman {
     #[primary_key]
     pub life: u64,
@@ -288,7 +292,11 @@ fn summon_watchmen(ctx: &ReducerContext, actor: &crate::WorldEntity, point: u8) 
     }
 }
 
-#[table(accessor = game_stitches_escort, scheduled(advance_stitches))]
+#[table(
+    accessor = game_stitches_escort,
+    name = "volatile_game_stitches_escort",
+    scheduled(advance_stitches),
+)]
 pub struct StitchesEscort {
     #[primary_key]
     #[auto_inc]

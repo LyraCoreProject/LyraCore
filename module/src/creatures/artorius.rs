@@ -29,7 +29,7 @@ fn reveal(entry: u32) -> Option<(Emote, u32)> {
     }
 }
 
-#[table(accessor = game_artorius_reveal)]
+#[table(accessor = game_artorius_reveal, name = "volatile_game_artorius_reveal")]
 pub struct ArtoriusReveal {
     #[primary_key]
     pub actor: u64,

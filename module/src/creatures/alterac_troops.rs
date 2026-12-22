@@ -25,7 +25,11 @@ const INVOCATION: u32 = 11206;
 const STOP: u32 = u32::MAX;
 type Point = (f32, f32, f32);
 
-#[table(accessor = game_alterac_troops, index(accessor = by_instance, btree(columns = [instance_id])))]
+#[table(
+    accessor = game_alterac_troops,
+    name = "volatile_game_alterac_troops",
+    index(accessor = by_instance, btree(columns = [instance_id])),
+)]
 #[derive(Default, PartialEq, Clone)]
 pub struct AlteracTroops {
     #[primary_key]
@@ -49,7 +53,7 @@ pub struct AlteracTroops {
 }
 crate::outside_table_catalog!(game_alterac_troops);
 
-#[table(accessor = game_alterac_supplies)]
+#[table(accessor = game_alterac_supplies, name = "volatile_game_alterac_supplies")]
 #[derive(Default)]
 pub struct AlteracSupplies {
     #[primary_key]

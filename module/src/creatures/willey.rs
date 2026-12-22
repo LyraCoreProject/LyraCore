@@ -20,7 +20,11 @@ const PUMMEL: u32 = 15615;
 const KNOCK_AWAY: u32 = 10101;
 const SHOOT: u32 = 20463;
 
-#[table(accessor = game_willey, index(accessor = by_instance, btree(columns = [instance_id])))]
+#[table(
+    accessor = game_willey,
+    name = "volatile_game_willey",
+    index(accessor = by_instance, btree(columns = [instance_id])),
+)]
 pub struct Willey {
     #[primary_key]
     pub creature_guid: u64,
