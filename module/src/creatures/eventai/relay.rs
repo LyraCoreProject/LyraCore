@@ -5000,8 +5000,9 @@ fn remove_source(ctx: &ReducerContext, scope: (u32, u64), guid: u64) -> Result<(
         .find(guid)
         .filter(|unit| !unit.is_player() && (unit.map_id, unit.instance_id) == scope)
         .ok_or("removal needs a creature or gameobject")?;
-    // AddObjectToRemoveList leaves the source available until this script batch ends.
-    super::mobility::force_despawn(ctx, guid, 1)
+    // AddObjectToRemoveList leaves the source available until this script batch ends. It records no
+    // death, so a living creature gets the time that `time::timer_never` stands for.
+    super::mobility::schedule_despawn(ctx, guid, 1, u32::MAX)
 }
 
 pub(super) fn direct_object_command(

@@ -12,11 +12,11 @@ use super::{
     SummonLocation,
 };
 use crate::{
-    combat, encounter::dungeons::dialogue, game_creature_spawn, game_world_entity, quest, spell,
-    time, world, WorldEntity,
+    combat, encounter::dungeons::dialogue, game_world_entity, quest, spell, time, world,
+    WorldEntity,
 };
 use lyracore_shared::constants::unit_flags::{IMMUNE_TO_NPC, SPAWNING};
-use spacetimedb::{ReducerContext, TimeDuration};
+use spacetimedb::ReducerContext;
 
 pub(crate) const ENTRY: u32 = 4962;
 pub(crate) const MIKHAIL: u32 = 4963;
@@ -26,6 +26,8 @@ const MAILBOX: u8 = 3;
 const GATE: u8 = 9;
 // The outro replaces the next destination and uses the same per-life escort clock.
 const SURRENDERED: u8 = u8::MAX;
+/// He is back at the inn two seconds after he leaves the player.
+const RETURN_SECS: u32 = 2;
 
 const PATH: Route = &[
     ((-3804.22, -830.536, 10.0931), 0),
@@ -279,13 +281,7 @@ pub(super) fn pause(
             Cue::Talk => (1, 1744),
             Cue::Credit => {
                 quest::group_event_happened(ctx, row.player, unit, QUEST);
-                let _ = mobility::force_despawn(ctx, unit.guid, 1000);
-                // Two seconds after despawn, without changing the normal respawn delay.
-                let spawns = ctx.db.game_creature_spawn();
-                if let Some(mut spawn) = spawns.guid().find(unit.guid) {
-                    spawn.respawn_at = time::now(ctx) + TimeDuration::from_micros(3_000_000);
-                    spawns.guid().update(spawn);
-                }
+                let _ = mobility::schedule_despawn(ctx, unit.guid, 1000, RETURN_SECS);
                 return Pause::Finished;
             }
         };

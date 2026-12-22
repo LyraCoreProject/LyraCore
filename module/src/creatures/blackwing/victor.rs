@@ -20,6 +20,8 @@ use spacetimedb::{rand::Rng, table, ReducerContext, Table};
 
 const VICTOR: u32 = 10162;
 const NEFARIAN: u32 = 11583;
+/// SummonedCreatureJustDied: seven days.
+const RETURN_SECS: u32 = 7 * 86_400;
 const GATES: [(f32, f32, f32); 2] = [(-7599.32, -1191.72, 475.545), (-7526.27, -1135.04, 473.445)];
 
 #[table(accessor = game_blackwing_victor, index(accessor = by_due, btree(columns = [due_ms])))]
@@ -226,7 +228,7 @@ pub(super) fn died(ctx: &ReducerContext, unit: &WorldEntity) {
     };
     if unit.guid == row.dragon {
         clear(ctx, unit.instance_id);
-        crate::creatures::despawn_creature_entity(ctx, row.boss);
+        let _ = mobility::schedule_despawn(ctx, row.boss, 0, RETURN_SECS);
     } else if row.slain(unit.guid) {
         if row.killed >= 40 {
             row.due_ms = time::now_ms(ctx);

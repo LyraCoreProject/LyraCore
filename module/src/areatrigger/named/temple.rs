@@ -59,7 +59,7 @@ fn creature(ctx: &ReducerContext, instance_id: u64, entry: u32) -> Option<WorldE
         .min_by_key(|unit| unit.guid)
 }
 
-/// StartedOrDone, after which the script removes the eye at every respawn.
+/// After this, or once the Twins are dead, the script removes the eye at every respawn.
 pub(crate) fn started(ctx: &ReducerContext, instance_id: u64) -> bool {
     super::super::trigger_on_cooldown(ctx, instance_id, TWINS_TRIGGER)
 }

@@ -209,8 +209,8 @@ at death anyway, so this adds no write. A script that removes the corpse early k
 whose creature lies dead to the decay pass.
 
 **A future `respawn_at` always means that the creature is dead or removed.** No script writes one for a
-creature that goes on living. Three write one a few seconds ahead (`deadmines.rs`, `shadowfang.rs`,
-`tapoke.rs`): the first two release a patrol, and the last goes with the removal of its creature.
+creature that goes on living. `deadmines.rs` and `shadowfang.rs` write one at most a minute ahead, to
+release a patrol.
 
 **A creature that a script removes without a time returns at a restart,** unless vMaNGOS would have
 saved a time. `Creature::ForcedDespawn` and `DisappearAndDie` save one, because they kill the creature
