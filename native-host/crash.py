@@ -1,8 +1,9 @@
-"""Kills the Host at random moments while Characters trade, shop, turn in quests, hunt and roll for
-loot. Checks that each Character still has what it owned and was owed at the last committed
-transaction, and that nothing was paid for twice."""
+"""Kills the Host at random moments while Characters trade, shop, learn, turn in quests, hunt and
+roll for loot. Checks that each Character has exactly what it owned and was owed at the last
+committed transaction, that nothing was paid for twice and that what was owed is paid."""
 
 from collections import Counter
+from contextlib import suppress
 import random
 import struct
 import threading
@@ -16,12 +17,15 @@ BLADE, JERKY = 5090050, 5090052
 WOLF, ELDER, QUESTGIVER, VENDOR = 51000, 51002, 51003, 51004
 CULL, ERRAND = 5090680, 5090681
 CONJURE = 5090682
-JERKY_PRICE, BLADE_PRICE, ERRAND_MONEY, WOLF_MONEY = 10, 25, 7, 17
+LESSONS = range(5090700, 5090800)
+FACTION = 50900
+JERKY_PRICE, BLADE_PRICE, ERRAND_MONEY, ERRAND_STANDING, WOLF_MONEY = 10, 25, 7, 10, 17
 BACKPACK = range(23, 39)
 # The columns that `character::owned` compares and that both tables have.
 PROGRESS = ('money', 'xp', 'level', 'bank_bag_slots')
 TABLES = ('game_character', 'game_world_entity', 'game_item_instance', 'game_mail', 'game_corpse_loot',
-          'game_quest_reward_spell', 'game_character_quest')
+          'game_quest_reward_spell', 'game_character_quest', 'game_player_spell', 'game_player_reputation',
+          'game_pending_spell_impact')
 
 
 def check(host):
@@ -35,31 +39,46 @@ def check(host):
     turns, owed = Counter(), Counter()
     world = enter(host, guids)
     equip(host, guids)
-    for _ in range(ROUNDS):
+    for kills in range(1, ROUNDS + 1):
         moment = random.uniform(0.3, 2)
         before = play_until_killed(host, world, moment, committed, turns)
         for name, guid in guids.items():
             [saved] = [row for row in before['game_character'] if row['guid'] == guid]
             [unit] = [row for row in before['game_world_entity'] if row['guid'] == guid]
             assert progress(saved) == progress(unit), f'{name} was not saved with its last change'
-        balance(before, guids)
-        after = {table: rows(host, table) for table in TABLES if table != 'game_world_entity'}
-        nothing_lost(before, after, guids)
-        balance(after, guids)
-        owed['spells'] += len(before['game_quest_reward_spell'])
-        owed['won Items'] += sum(row['won'] for row in before['game_corpse_loot'])
+        balance(before, guids, turns, kills)
+        unchanged(before, state(host), guids)
+        owed['reward spells'] += len(before['game_quest_reward_spell'])
+        owed['reward spells in flight'] += sum(row['spell_id'] == CONJURE for row in before['game_pending_spell_impact'])
+        owed['Items on a corpse'] += sum(row['won'] for row in before['game_corpse_loot'])
+        owed['Items in the mail'] += len(before['game_mail'])
         print(f'Killed after {moment:.2f} s. Turns so far: {dict(turns)}; owed so far: {dict(owed)}', flush=True)
         world = enter(host, guids)
         host.wait_until(lambda: not rows(host, 'game_quest_reward_spell'), 'a login did not pay an owed reward spell')
-        paid = {table: rows(host, table) for table in TABLES if table != 'game_world_entity'}
-        nothing_lost(before, paid, guids)
-        balance(paid, guids)
+        unchanged(before, state(host), guids)
     assert len(turns) == 5, f'a Character never finished a turn: {turns}'
-    assert owed['spells'] and owed['won Items'], f'nobody was owed anything when the Host died: {owed}'
+    assert len(+owed) == 4, f'the Host never died with one of these owed: {owed}'
+    pay_the_winner(host, guids)
+
+
+def pay_the_winner(host, guids):
+    """Every corpse goes. What was won on one has to come by mail."""
+    before = state(host)
+    for corpse in {row['corpse_guid'] for row in before['game_corpse_loot'] if row['won']}:
+        with suppress(RuntimeError):  # The corpse can decay first.
+            host.call('debug_force_despawn', [corpse])
+    host.wait_until(lambda: not any(row['won'] for row in rows(host, 'game_corpse_loot')), 'a won Item stayed on its corpse')
+    after = state(host)
+    unchanged(before, after, guids)
+    mailed = sum(row['item_stack_count'] for row in after['game_mail'] if row['item_entry'] == BLADE)
+    assert mailed == belongings(after)[guids['winner'], BLADE], (mailed, after['game_mail'])
 
 
 def prepare(host):
-    for quest, columns in ((CULL, {}), (ERRAND, {'reward_money': ERRAND_MONEY, 'reward_spell_cast': CONJURE})):
+    # An errand far above the level of its Character is never worth less.
+    errand = {'quest_level': 60, 'reward_money': ERRAND_MONEY, 'reward_spell_cast': CONJURE,
+              'rew_rep_faction_1': FACTION, 'rew_rep_value_1': ERRAND_STANDING}
+    for quest, columns in ((CULL, {}), (ERRAND, errand)):
         insert(host, None, 'game_quest_template', {'entry': quest, 'min_level': 0, 'quest_level': 2,
             'title': f'Quest {quest}', 'reward_money': 0, 'reward_xp': 90, 'repeatable': True} | columns)
     for index, creature in enumerate((WOLF, ELDER)):
@@ -67,10 +86,13 @@ def prepare(host):
             'kind': 0, 'target_entry': creature, 'required_count': 60000})
     for role in (0, 1):  # The creature starts the quest and ends it.
         insert(host, None, 'game_creature_quest', {'id': ERRAND + role, 'creature_entry': QUESTGIVER, 'quest_entry': ERRAND, 'role': role})
-    insert(host, None, 'game_spell', {'spell_id': CONJURE, 'name': 'Conjure Jerky', 'power_type': 0, 'cost': 0,
-        'cast_time_ms': 400, 'gcd_ms': 0, 'cooldown_ms': 0, 'range_yd': 30, 'duration_ms': 0, 'school_mask': 1,
-        'dispel_type': 0, 'mechanic': 0, 'max_stacks': 0, 'aura_interrupt': 0, 'attributes': 0, 'spell_level': 1,
-        'max_level': 0, 'is_negative': False})
+    spell = {'power_type': 0, 'cost': 0, 'cast_time_ms': 0, 'gcd_ms': 0, 'cooldown_ms': 0, 'range_yd': 30,
+        'duration_ms': 0, 'school_mask': 1, 'dispel_type': 0, 'mechanic': 0, 'max_stacks': 0, 'aura_interrupt': 0,
+        'attributes': 0, 'spell_level': 1, 'max_level': 0, 'is_negative': False}
+    # A cast, and then a flight of a second.
+    insert(host, None, 'game_spell', spell | {'spell_id': CONJURE, 'name': 'Conjure Jerky', 'cast_time_ms': 400, 'speed_yps': 5.0})
+    for lesson in LESSONS:
+        insert(host, None, 'game_spell', spell | {'spell_id': lesson, 'name': f'Lesson {lesson}'})
     # E_CREATE_ITEM on T_TARGET_ALLY, with P_ITEM_ENTRY.
     insert(host, None, 'game_spell_effect', {'id': CONJURE << 2, 'spell_id': CONJURE, 'effect_index': 0, 'kind': 7,
         'base_points': 1, 'die_sides': 0, 'per_level': 0.0, 'period_ms': 0, 'target': 2, 'radius_yd': 0.0,
@@ -171,6 +193,7 @@ def shop(host, world):
     client = world['shopper']
     client.send(0x1a2, struct.pack('<QIBB', world['vendor'], JERKY, 1, 1))
     assert 0x166 in opcodes(client.collect()), 'the vendor sold nothing'
+    host.call('debug_learn_spell', [client.guid, random.choice(LESSONS)])
 
 
 def turn_in(host, world):
@@ -197,6 +220,8 @@ def roll(host, world):
     for client, vote in ((passer, 0), (winner, 1)):
         client.send(0x2a0, struct.pack('<QIB', elder, 0, vote))
         assert 0x2a1 in opcodes(client.collect()), 'the blade was not rolled for'
+    if random.random() < 0.5:  # The winner had no room for it, and now the corpse goes.
+        host.call('debug_force_despawn', [elder])
 
 
 def opcodes(packets):
@@ -207,6 +232,17 @@ def rows(host, table):
     [result] = host.sql(f'SELECT * FROM {table}')
     names = [column['name']['some'] for column in result['schema']['elements']]
     return [dict(zip(names, row)) for row in result['rows']]
+
+
+def state(host):
+    """The durable rows at one moment: two equal reads, because a corpse can decay between two queries."""
+    def read():
+        return {table: rows(host, table) for table in TABLES if table != 'game_world_entity'}
+
+    previous, current = None, read()
+    while current != previous:
+        previous, current = current, read()
+    return current
 
 
 def progress(row):
@@ -228,20 +264,37 @@ def belongings(state):
     return items
 
 
-def nothing_lost(before, after, guids):
-    saved, kept = ({row['guid']: progress(row) for row in state['game_character']} for state in (before, after))
-    assert saved == kept, (saved, kept)
-    owned = belongings(before)
-    lost = {key: count for key, count in (owned - belongings(after)).items() if key[0] in guids.values()}
-    assert not lost, f'lost Items by (guid, entry): {lost}'
+def kept(state, guids):
+    """All that a Character must find again, by what it is."""
+    def of(table, *columns):
+        return {(row['character_guid'], *(row[column] for column in columns)) for row in state[table]}
+
+    everything = {
+        'progress': {(row['guid'], *progress(row)) for row in state['game_character']},
+        'Items': {(*key, count) for key, count in belongings(state).items()},
+        'spells': of('game_player_spell', 'spell_id'),
+        'reputation': of('game_player_reputation', 'faction_id', 'standing'),
+        'quests': {(row['character_guid'], row['quest_entry'], row['rewarded'], *row['counts'])
+                   for row in state['game_character_quest']},
+    }
+    return {kind: {row for row in found if row[0] in guids.values()} for kind, found in everything.items()}
 
 
-def balance(state, guids):
-    """Each payment must match what it paid for."""
+def unchanged(before, after, guids):
+    before, after = kept(before, guids), kept(after, guids)
+    for kind in before:
+        assert before[kind] == after[kind], (
+            f'{kind}: lost {before[kind] - after[kind]}, gained {after[kind] - before[kind]}')
+
+
+def balance(state, guids, turns, kills):
+    """Each payment must match what it paid for. A kill can break off one turn of each Character,
+    after it was paid for."""
     money = {name: next(row['money'] for row in state['game_character'] if row['guid'] == guid)
              for name, guid in guids.items()}
     items = belongings(state)
-    kills = {row['character_guid']: row['counts'] for row in state['game_character_quest'] if row['quest_entry'] == CULL}
+    counts = {row['character_guid']: row['counts'] for row in state['game_character_quest'] if row['quest_entry'] == CULL}
+    standing = {row['character_guid']: row['standing'] for row in state['game_player_reputation'] if row['faction_id'] == FACTION}
 
     def held(name, entry):
         return items[guids[name], entry]
@@ -250,8 +303,16 @@ def balance(state, guids):
     assert held('seller', BLADE) + sold == 1, 'the traded blade was lost or doubled'
     assert (money['seller'], money['buyer']) == (1000 + sold * BLADE_PRICE, 1000 - sold * BLADE_PRICE), (sold, money)
     assert money['shopper'] + held('shopper', JERKY) * JERKY_PRICE == 50000, (money, held('shopper', JERKY))
-    assert money['errander'] == held('errander', JERKY) * ERRAND_MONEY, (money, held('errander', JERKY))
-    wolves, elders = kills[guids['hunter']][0], kills[guids['winner']][1]
-    assert money['hunter'] % WOLF_MONEY == 0 and money['hunter'] <= wolves * WOLF_MONEY, (money, wolves)
-    assert held('hunter', JERKY) <= wolves, (held('hunter', JERKY), wolves)
-    assert held('winner', BLADE) <= elders and not held('passer', BLADE), (items, elders)
+    errands = held('errander', JERKY)
+    assert money['errander'] == errands * ERRAND_MONEY, (money, errands)
+    assert standing.get(guids['errander'], 0) == errands * ERRAND_STANDING, (standing, errands)
+    wolves, elders = counts[guids['hunter']][0], counts[guids['winner']][1]
+    assert money['hunter'] % WOLF_MONEY == 0 and not held('passer', BLADE), (money, items)
+    for turn, paid, earned in (('shop', held('shopper', JERKY), turns['shop'] + kills),
+                               ('turn_in', errands, turns['turn_in'] + kills),
+                               ('hunt', held('hunter', JERKY), wolves),
+                               ('hunt', money['hunter'] // WOLF_MONEY, wolves),
+                               ('hunt', wolves, turns['hunt'] + kills),
+                               ('roll', held('winner', BLADE), elders),
+                               ('roll', elders, turns['roll'] + kills)):
+        assert turns[turn] <= paid <= earned, (turn, turns[turn], paid, earned)

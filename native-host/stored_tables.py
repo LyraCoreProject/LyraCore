@@ -12,6 +12,16 @@ SUM, PRODUCT, ARRAY, STRING = 1, 2, 3, 4
 # The same types with a reader for each that `struct` knows. The wider integers stay bytes.
 READERS = WIDTHS | {tag: struct.Struct('<' + code) for tag, code in
                     {5: '?', 6: 'b', 7: 'B', 8: 'h', 9: 'H', 10: 'i', 11: 'I', 12: 'q', 13: 'Q', 18: 'f', 19: 'd'}.items()}
+CRC32C = list(range(256))
+for _ in range(8):
+    CRC32C = [crc >> 1 ^ 0x82f63b78 * (crc & 1) for crc in CRC32C]
+
+
+def crc32c(data):
+    crc = 0xffffffff
+    for byte in data:
+        crc = CRC32C[(crc ^ byte) & 0xff] ^ crc >> 8
+    return crc ^ 0xffffffff
 
 
 def row_layouts(host):
@@ -31,6 +41,7 @@ def last_commit(host, names):
     columns = defaultdict(list)
     for table, position, name, encoded in host.rows('SELECT table_id, col_pos, col_name, col_type FROM st_column'):
         columns[table].append((position, name, layout(bytes.fromhex(encoded), 0, READERS)[0]))
+    checked = {}
 
     def decoded(table, row):
         at, values = 0, {}
@@ -43,7 +54,7 @@ def last_commit(host, names):
         segments = sorted(host.data.glob('replicas/*/clog/*.log'))
         assert int(segments[0].name.split('.')[0]) == 0, 'the log no longer goes back to the first transaction'
         rows = {ids[name]: set() for name in names}
-        for _ in logged_transactions(segments, layouts, rows):
+        for _ in logged_transactions(segments, layouts, rows, checked):
             pass
         return {name: [decoded(ids[name], row) for row in rows[ids[name]]] for name in names}
 
@@ -130,20 +141,29 @@ def value_of(column, data, at):
     return values, at
 
 
-def logged_transactions(segments, layouts, rows=None):
+def logged_transactions(segments, layouts, rows=None, checked=None):
     """Yields the reducer and the changed tables of each transaction in the log segments. `rows` maps
-    some table ids to a set of encoded rows, and each transaction changes those sets."""
+    some table ids to a set of encoded rows, and each transaction changes those sets. `checked` maps
+    a segment to the offset up to which an earlier call found every checksum right."""
     rows = rows or {}
+    checked = {} if checked is None else checked
     for segment in segments:
         data = segment.read_bytes()
-        assert data[:6] == b'(ds)^2', segment
+        assert data[:8] == b'(ds)^2\x01\x00', segment
         at = 10
         while at + 22 <= len(data):
+            start = at
             _, _, count, length = struct.unpack_from('<QQHI', data, at)
             at += 22
             end = at + length
             if not count or end + 4 > len(data):  # Preallocated space, or a commit the Host still writes.
                 break
+            if end > checked.get(segment, 0):
+                [checksum] = struct.unpack_from('<I', data, end)
+                if crc32c(data[start:end]) != checksum:  # The Host drops a last commit it did not finish.
+                    assert not any(data[end + 4:]), f'{segment}: the commit at {start} is damaged'
+                    break
+                checked[segment] = end
             for _ in range(count):
                 reducer, tables, at = transaction(data, at, layouts, rows)
                 yield reducer, tables
