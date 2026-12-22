@@ -1,8 +1,10 @@
 // GM tickets against vmangos d9173eca GMTicketHandler.cpp and TicketCommands.cpp.
 mod support;
 
+use std::time::Duration;
+
 use serde_json::json;
-use support::{actor, number, NativeAudience, ReducerConnection, Row, Standalone};
+use support::{actor, number, poll_until, NativeAudience, ReducerConnection, Row, Standalone};
 
 const CMSG_PING: u32 = 0x01DC;
 const CMSG_LOGOUT_REQUEST: u32 = 0x004B;
@@ -566,12 +568,11 @@ fn a_ticket_moves_with_its_character_and_goes_with_a_deleted_one() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn only_a_new_host_runtime_resets_the_ticket_queue_age() {
-    let shard = realm("ticket-runtime", "0");
+fn a_shard_start_resets_the_ticket_queue_age() {
+    let shard = realm("ticket-shard-start", "0");
     let account = account(&shard, "PLAYER");
     let guid = character(&shard, &account, "Asker");
     shard.assert_call("debug_start_virtual_clock", &["1800000000950000"]);
-    shard.assert_call("native_vendor_stock_runtime", &["123"]);
     let mut connection = login(&shard, guid);
     assert_eq!(
         request(&mut connection, CMSG_GMTICKET_CREATE, submission(1, "Help")),
@@ -586,10 +587,39 @@ fn only_a_new_host_runtime_resets_the_ticket_queue_age() {
         let start = body.len() - 14;
         [0, 4, 8].map(|i| f32::from_le_bytes(body[start + i..start + i + 4].try_into().unwrap()))
     };
-    shard.assert_call("native_vendor_stock_runtime", &["123"]);
     let [modified, oldest, changed] = read(&mut connection);
     assert!(modified > 0.0);
     assert_eq!([oldest, changed], [modified; 2]);
-    shard.assert_call("native_vendor_stock_runtime", &["124"]);
+    shard.start_shard_again();
     assert_eq!(read(&mut connection), [modified, oldest, 0.0]);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_second_shard_start_queues_no_second_report_to_the_realm() {
+    let shard = realm("ticket-start-report", "0");
+    // A Realm Shard that never answers: no database has this identity.
+    let gone = format!(r#"{{"__identity__":"0xc200{}"}}"#, "7".repeat(60));
+    shard.assert_call("operator_add_peer_shard", &[&gone, r#""realm""#]);
+    shard.assert_call(
+        "operator_set_shard_role",
+        &[&format!(r#"{{"some":{{"world":{gone}}}}}"#)],
+    );
+    for _ in 0..2 {
+        shard.start_shard_again();
+        let reports = || {
+            let retries = shard.query_rows("SELECT call FROM game_peer_call_retry");
+            let waiting = retries
+                .iter()
+                .filter(|row| row["call"].contains("kind = 73,"));
+            let queued = shard.query_rows("SELECT id FROM game_peer_call WHERE kind = 73");
+            waiting.count() + queued.len()
+        };
+        // A read of the two tables can fall between the moves of a call from one to the other.
+        assert!(
+            poll_until(Duration::from_secs(10), || (0..3).all(|_| reports() == 1)),
+            "{} reports wait",
+            reports()
+        );
+    }
 }

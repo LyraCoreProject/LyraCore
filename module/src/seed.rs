@@ -44,7 +44,7 @@ pub fn init(ctx: &ReducerContext) {
     crate::client_state::stamp_backfilled(ctx);
     // The durable suites run on a host that has no Shard Start and keeps every table on disk.
     #[cfg(feature = "conformance_test_fixture")]
-    crate::shard_start::start(ctx).expect("a new database has empty Volatile Tables");
+    crate::shard_start::start(ctx);
 }
 
 /// Runs after `seed_curated_content`, which writes the starting spell kit the Tester learns.

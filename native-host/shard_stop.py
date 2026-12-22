@@ -13,6 +13,7 @@ import threading
 import time
 
 from headless import packed_guid
+from realm_petition import insert
 import stored_tables
 import transfer_recovery
 
@@ -29,6 +30,8 @@ TAME_BEAST = 50300
 CROWD = 500
 # `FunctionBudget::DEFAULT_BUDGET` in SpacetimeDB.
 FUEL = 120_000_000_000
+# The rounds of `debug::break_shard_start` for which a slow start lasts. They take some seconds.
+SLOW_START = 2_000_000_000
 
 
 def check(host):
@@ -130,44 +133,51 @@ def check_signals_before_a_shard_is_open(host):
         # Before the Host handles signals nothing is open, and the signal itself ends it.
         assert host.process.returncode in (0, -signal.SIGTERM), (delay, host.process.returncode)
 
-    # Without its cache the Host compiles the Module again, so the Shard opens for many seconds.
-    shutil.rmtree(host.data / 'cache')
-    started = host.log_text().count('`native_shard_start` took')
     host.start()
-    host.wait_until(lambda: host.listens(host.http_port), 'the Host did not start')
-    with opening(host):
-        elapsed = stop(host, signal.SIGINT)
+    host.wait_until(host.answers, 'the Shard did not open')
+    # Without its cache the Host compiles the Module again, so the Shard opens for many seconds.
+    log = reopen(host, before_start=lambda: shutil.rmtree(host.data / 'cache'))
+    elapsed = stop(host, signal.SIGINT)
     assert host.process.returncode == 0 and elapsed < LIMIT_SECONDS / 2, (host.process.returncode, elapsed)
-    assert host.log_text().count('`native_shard_start` took') == started, 'the Shard was open before the signal'
+    assert '`native_shard_start` took' not in log(), 'the Shard was open before the signal'
+    # Requests wait for the Shard all the while, and must not make the Host report it as closed.
     host.restart()
+    host.wait_until(lambda: 'accepts players' in log(), 'the game ports did not open')
 
 
-@contextmanager
-def opening(host):
-    """Has a request open the Shard. The block runs once the Host has begun to, and ends the Host."""
+def reopen(host, before_start=None):
+    """Kills the Host and starts it again. Returns once it has begun to open the Shard, with a function
+    that reads its log from this start on."""
     launch = f'launching module db={identity_of(host)}'
-    launches = host.log_text().count(launch)
-    request = threading.Thread(target=host.answers)
-    request.start()
-    host.wait_until(lambda: host.log_text().count(launch) > launches, 'the Shard did not begin to open',
-                    interval=0.01)
-    yield
-    request.join()
+    host.process.kill()
+    host.process.wait()
+    if before_start:
+        before_start()
+    logged = len(host.log_text())
+
+    def log():
+        return host.log_text()[logged:]
+    host.start()
+    host.wait_until(lambda: launch in log(), 'the Shard did not begin to open', interval=0.01)
+    return log
 
 
 def check_stop_while_a_shard_opens(host, shard, hung):
     """The hung Shard holds the Host for longer than the other one needs to open."""
-    host.process.kill()
-    host.process.wait()
-    host.start()
+    identity = identity_of(host)
+    insert(host, None, 'game_package_config', {'id': 0, 'package_name': 'debug', 'key': 'ShardStart.Break',
+        'value': str(SLOW_START)})
+    host.wait_until(lambda: not host.rows('SELECT guid FROM game_native_player'), 'a Character is still logging out')
+    log = reopen(host)
     host.wait_until(lambda: host.answers(hung), 'the hung Shard did not open')
     host.call('debug_break_shard_stop', [True], database=hung)
     logged = len(shard.reducers())
-    refused = f'failed to init replica {shard.directory.name} for {identity_of(host)}: this host is stopping'
-    with opening(host):
-        stop(host, signal.SIGTERM)
-    assert refused in host.log_text(), 'the Shard opened during the stop'
-    assert not shard.reducers()[logged:], f'the Shard ran during the stop: {shard.reducers()[logged:]}'
+    assert '`native_shard_start` took' in log(), log()
+    assert identity not in ''.join(re.findall('`native_shard_start` took.*', log())), 'the start was not slow'
+    # The start ends in the middle of the stop.
+    stop(host, signal.SIGTERM)
+    assert f'failed to init replica {shard.directory.name} for {identity}: this host is stopping' in log(), log()
+    assert set(shard.reducers()[logged:]) <= {'native_shard_start'}, 'the Shard ran during the stop'
     host.restart()
 
 

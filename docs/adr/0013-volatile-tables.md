@@ -63,14 +63,14 @@ only one of them has. This happens three times:
 | --- | --- |
 | The first publish, in the temporary database in which SpacetimeDB tries a new Module (`native_shard_start`) | No database |
 | A republish, before the migration (`native_shard_publish`) | The database and the running Module as they were |
-| Each time the Host opens the database (`native_shard_start`) | A database that is not open |
+| Each time the Host opens the database (`native_shard_start`) | A closed Shard (§3) |
 
 Each time, the Host also requires both reducers of a Module that has a Volatile Table, public and
 with the list as their one argument, and `native_shard_stop` (§4) with none. A Module published
-without `native_shard_start` could not be opened again, and a publish cannot replace a Module that
-does not open. The reducers accept only a call that carries the database identity and no connection,
-because a publisher can create a database under their own identity. `native_shard_publish` runs
-before the migration and could commit a write, so it neither reads nor writes a table.
+without `native_shard_start` could not be opened again. The reducers accept only a call that carries
+the database identity and no connection, because a publisher can create a database under their own
+identity. `native_shard_publish` runs before the migration and could commit a write, so it neither
+reads nor writes a table.
 
 The table behind a view is never volatile, nor is a table of a mounted submodule, whose stored name
 has a namespace.
@@ -99,24 +99,34 @@ argument still reaches it.
 
 Upstream SpacetimeDB, which the durable suites run, treats the table as durable and never calls
 Shard Start. Their Module build (`conformance_test_fixture`) starts its Shard at the end of `init`
-instead. A test can also call `debug_start_shard`. Only the Operator may, it exists only in builds
-with `debug_reducers`, and it refuses a Shard that has started.
+instead. A test can also call `debug_start_shard`, which starts the Shard again on the rows it has.
+Only the Operator may, and it exists only in builds with `debug_reducers`.
 
 ## 3. Shard Start
 
 The Host calls the reducer `native_shard_start` as the database itself, each time it opens the
 database: after `init` for a new one, after replay for an existing one, and after a Module panic
 makes it open the database again. A new database is started once more before that, in the temporary
-database of §1. The Host does not call it on a republish. The order is replay, Shard
-Start, `client_disconnected` for stale connections, schedules, then clients. On a split Realm each
-Shard starts by itself. The reducer refuses every other caller, the Operator too.
+database of §1. The Host does not call it on a republish, except to open a Shard whose start failed.
+The order is replay, Shard Start, `client_disconnected` for stale connections, schedules, then clients.
+On a split Realm each Shard starts by itself. The reducer refuses every other caller, the Operator too.
 
 - **One call is one transaction.** An interrupted start leaves the database as replay left it, so
   the next start begins from the same rows. A crash after the commit repeats the start on its
   result, so each durable write in it must do nothing the second time.
-- It reads durable rows only. It fails if a Volatile Table holds a row, which means that a Host
-  without Volatile Tables wrote the database.
-- If it fails, the Host does not open the database and no player is admitted.
+- **It can run on an open database.** It reads durable rows only, and it empties every Volatile Table
+  before it fills one. Replay leaves them empty, but a publish that repairs a failed start finds what
+  that start committed.
+- **If it fails, the Shard is closed and the Host stays up.** The Host logs what failed. It does not
+  try again, neither for a connection nor for a call, because the same Module would fail on the same
+  rows. The game ports refuse everyone. The closed Shard refuses every reducer call and all SQL,
+  because SQL connects through the Module. HTTP stays open, so an Operator can read its log, see that
+  the Host is healthy, and publish. A publish is the way out: it replaces the Module, runs the whole
+  start of the new one, and the game ports admit players.
+- **The start alone settles the world, not the disconnects after it.** SpacetimeDB then calls
+  `client_disconnected` for each connection of the last run. If that fails, SpacetimeDB rolls it back,
+  drops the connection and goes on, and the Host does not hear of it. So a disconnect after a start
+  must find nothing to do and write nothing.
 - `VOLATILE_TABLES` in `module/src/shard_start.rs` lists every Volatile Table and says how its rows
   come back.
 - **A Shard that has not started says so.** That happens on a Host without
@@ -128,22 +138,24 @@ Shard starts by itself. The reducer refuses every other caller, the Operator too
 
 From stage 3 it does the following, in this order:
 
-1. Empty the tables that stage 4 makes volatile. In stage 4 this becomes the check above.
+1. Empty the tables that stage 4 makes volatile. In stage 4 they join `VOLATILE_TABLES`.
 2. End every World Session, every battleground, and then the stay of every Character that was in
    the world and is not held by a Transfer (§6). Transfers and Peer Calls keep their own durable
    retries ([ADR 0010](./0010-peer-call-channel.md)).
 3. Settle the durable rows that named something volatile (§7).
 4. Place the creatures (§5).
-5. Do what `native_vendor_stock_runtime` does today. That reducer and `game_vendor_stock_runtime`
-   go; `game_vendor_stock` and `game_vendor_grid_watch` become volatile.
+5. End what else the last run of the Realm left: vendor stock, Game Events, mail in transit, the
+   ticket queue and the encounters that count from a restart. Until stage 3 the reducer
+   `native_vendor_stock_runtime` did this when the first player connected. In stage 4
+   `game_vendor_stock` and `game_vendor_grid_watch` become volatile.
 6. Call the new Package hook `on_shard_start`, where a Package settles its own references.
 
 **`init` writes no live state.** Today it places four living creatures: three in
 `seed_map0_demo_content` and the flight master in `seed_taxi_fixture`. With a volatile unit table,
-Shard Start would find those rows and refuse a new Realm on its first start. From stage 3 `init`
+Shard Start would empty it again, and the creatures would be gone. From stage 3 `init`
 writes only their spawn rows, and Shard Start places them like any other. The rest of `init` writes
 world data, settings, the seeded Character, who is offline, and the rows of repeating schedules, all
-of which stay durable. A seed that breaks this fails every native check at its first publish.
+of which stay durable. What a seed writes to a Volatile Table does not outlast the first start.
 
 ### Its budgets
 
@@ -153,14 +165,26 @@ of which stay durable. A seed that breaks this fails every native check at its f
   world, the Host gives this one reducer more; `EnergyMonitor::reducer_budget` receives the name of
   the function. The start is not split into steps: a world that is half built needs a cursor, and
   every reader of the world would need to know about it.
-- **Admission.** The Host opens a Shard on first use, and what waits for it gives up sooner than a
-  start may take: the native feed and a connecting player after 10 seconds, any other caller after 5
-  to 10 for the Host's lock. The start itself runs on, so a correct restart would turn its first
-  players away. From stage 3 the Host opens every Shard when the process starts. It binds its game
-  ports at once and accepts from them when all Shards have started, so an early player waits in the
-  socket's queue. An HTTP call in that time can still fail with "unable to lock database".
+- **Admission.** What waits for a Shard that opens gives up sooner than a start may take: the native
+  feed and a connecting player after 10 seconds, any other caller after 5 to 10 for the Host's lock.
+  So the Host does not wait for a first use. It opens every Shard when the process starts, side by
+  side ([`open-shards.patch`](../../native-host/open-shards.patch)). It binds its game ports at once
+  and accepts from them when it has tried all Shards, so an early player waits in the socket's queue.
+- **The door.** From then on the ports stay bound, and the Host decides for each new connection. If a
+  Shard is closed, it closes the connection at once. If a publish holds one, the connection waits for
+  it once, for at most 5 seconds, and then the Host decides again. It also decides again when the
+  client proves its password and when it enters the world with a Character, because a connection can
+  stay open before each. So nobody enters a Realm of which a part is missing, and no state that the
+  Host keeps about its Shards can be out of date. Players who are already in the world stay, and so
+  does one whom a Transfer moves. A Module that panicked is gone, and the first refusal makes the
+  Host open its Shard again. An HTTP call while a Shard
+  opens can still fail with "unable to lock database".
 - **Memory.** The transaction holds the whole new world until it commits, and WebAssembly memory
   that the start grows stays allocated. It reads spawns one by one instead of collecting them.
+- **What the Host logs.** For each start that commits: the time in the reducer and the time with the
+  commit, the fuel and its budget, the Wasm memory before and after, and the resident memory of the
+  process and its peak. For one that fails, the reason. When it has tried all Shards, one line for
+  each game port with the time since the process began, or the names of the Shards that are closed.
 
 ## 4. Shard Stop
 

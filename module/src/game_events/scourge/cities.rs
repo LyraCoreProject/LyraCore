@@ -471,6 +471,15 @@ pub(crate) fn removed(ctx: &ReducerContext, leader: u64) {
     }
 }
 
+/// The units are gone after a restart, so nothing else ends the attacks they made.
+pub(super) fn forget_attacks(ctx: &ReducerContext) {
+    for attack in ctx.db.game_scourge_city().iter().collect::<Vec<_>>() {
+        creatures::despawn_creature_entity(ctx, attack.leader);
+        removed(ctx, attack.leader);
+    }
+    ctx.db.game_scourge_city_action().clear();
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

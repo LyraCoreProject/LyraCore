@@ -9,13 +9,14 @@ use spacetimedb::{reducer, ReducerContext, Table};
 use crate::creatures::tick::{game_creature_tick_cursor, CreatureTickCursor};
 use crate::{game_world_entity, WorldEntity};
 
-type RowCount = fn(&ReducerContext) -> u64;
+/// Empties a table and returns how many rows it held.
+type Clear = fn(&ReducerContext) -> u64;
 
-/// Every Volatile Table and its row count. The comment on an entry says how its rows come back.
-const VOLATILE_TABLES: &[(&str, RowCount)] = &[
+/// Every Volatile Table and how to empty it. The comment on an entry says how its rows come back.
+const VOLATILE_TABLES: &[(&str, Clear)] = &[
     // The Shard Start inserts the first tick.
     ("game_creature_tick_cursor", |ctx: &ReducerContext| {
-        ctx.db.game_creature_tick_cursor().count()
+        ctx.db.game_creature_tick_cursor().clear()
     }),
 ];
 
@@ -30,7 +31,10 @@ pub fn native_shard_start(
 ) -> Result<(), String> {
     require_host(ctx)?;
     require_listed(&volatile_tables)?;
-    start(ctx)
+    start(ctx);
+    #[cfg(feature = "debug_reducers")]
+    crate::debug::break_shard_start(ctx)?;
+    Ok(())
 }
 
 /// The Host calls this on the new Module of a republish, before the migration. The database still has
@@ -63,21 +67,37 @@ pub fn native_shard_stop(ctx: &ReducerContext) -> Result<(), String> {
     Ok(())
 }
 
-pub(crate) fn start(ctx: &ReducerContext) -> Result<(), String> {
-    if let Some((table, _)) = VOLATILE_TABLES.iter().find(|(_, rows)| rows(ctx) != 0) {
-        return Err(format!(
-            "`{table}` holds rows from before this start, so a Host without Volatile Tables wrote \
-             this database; start with a new one"
-        ));
+/// Can run again on its own result. The Volatile Tables hold rows if the last start committed but the
+/// Shard stayed closed, and a publish then repaired it.
+pub(crate) fn start(ctx: &ReducerContext) {
+    for (_, clear) in VOLATILE_TABLES {
+        clear(ctx);
     }
     ctx.db
         .game_creature_tick_cursor()
         .insert(CreatureTickCursor { id: 0, tick: 0 });
     end_stays(ctx);
+    end_last_run(ctx);
     for settle in crate::GAME_HOOKS_ON_SHARD_START {
         settle(ctx, &crate::hooks::ShardStartPayload);
     }
-    Ok(())
+}
+
+/// Ends what vmangos holds in the memory of its world process and builds anew in the next.
+fn end_last_run(ctx: &ReducerContext) {
+    crate::items::vendor_stock::clear(ctx);
+    crate::creatures::eventai::mobility::clear_on_restart(ctx);
+    crate::native::logon::refresh_realms(ctx);
+    crate::native::admission::reset_statistics(ctx);
+    crate::instance::blackwing_lair::restart(ctx);
+    crate::instance::molten_core::restart(ctx);
+    crate::game_events::restart(ctx);
+    crate::combat::death::clear_alerts(ctx);
+    crate::native::ticket::restart(ctx);
+    crate::guild::recover_ranks(ctx);
+    crate::mail_timer::recover_on_startup(ctx);
+    crate::pvp::silithyst::reset(ctx);
+    crate::pvp::plaguelands::reset(ctx);
 }
 
 /// Ends whatever kept a Character in the world before this start. The units of Characters go first,

@@ -133,10 +133,6 @@ fn only_the_database_itself_starts_or_stops_a_shard() {
 
     shard.assert_call("debug_start_shard", &[]);
     assert_eq!(started().len(), 1);
-    assert_refused(
-        &shard.call("debug_start_shard", &[]),
-        "holds rows from before this start",
-    );
 }
 
 #[test]

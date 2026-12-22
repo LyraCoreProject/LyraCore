@@ -152,6 +152,36 @@ const SQUAD: [[f32; 4]; 5] = [
     [2542.57, -4770.22, 106.145, 2.42601],
 ];
 
+const NEUTRAL_ART: u32 = 21;
+
+fn has_template(ctx: &ReducerContext, placement: &Placement) -> bool {
+    let templates = ctx.db.game_gameobject_template();
+    templates.entry().find(placement.entry).is_some()
+}
+
+/// Whether the tower stands as [`setup`] would leave it with the templates of now.
+pub(super) fn is_new(ctx: &ReducerContext, entry: u32) -> bool {
+    let Some(i) = BASES.iter().position(|base| base.entry == entry) else {
+        return false;
+    };
+    let flags = FLAGS[2 * i..2 * i + 2].iter();
+    let flags = flags.filter(|flag| has_template(ctx, flag)).count();
+    let objects = ctx.db.game_gameobject();
+    let banners = ctx.db.game_plaguelands_banner();
+    let service = ctx.db.game_plaguelands_service().entry().find(entry);
+    service.is_some_and(|service| {
+        service.objects.is_empty()
+            && service.creatures.is_empty()
+            && service.squad.is_empty()
+            && service.banners.len() == 1 + flags
+            && service.banners.iter().all(|&guid| {
+                let banner = banners.guid().find(guid);
+                banner.is_some_and(|banner| banner.art == NEUTRAL_ART)
+                    && objects.guid().find(guid).is_some()
+            })
+    })
+}
+
 pub(super) fn setup(ctx: &ReducerContext) {
     let services = ctx.db.game_plaguelands_service();
     for i in super::CREATION_ORDER {
@@ -181,10 +211,11 @@ pub(super) fn setup(ctx: &ReducerContext) {
             )
             .collect::<Vec<_>>();
         for &guid in &banners {
-            ctx.db
-                .game_plaguelands_banner()
-                .insert(Banner { guid, art: 21 });
-            object::banner_art(ctx, guid, 21, 2);
+            ctx.db.game_plaguelands_banner().insert(Banner {
+                guid,
+                art: NEUTRAL_ART,
+            });
+            object::banner_art(ctx, guid, NEUTRAL_ART, 2);
         }
         services.insert(Service {
             entry: base.entry,
@@ -375,7 +406,7 @@ pub(super) fn change(ctx: &ReducerContext, point: &PlaguelandsTower, old: u8, so
     service.clear(ctx);
     let side = service_side(point.icon);
     if side != service_side(old) {
-        let (art, animation) = side.map_or((21, 2), |i| [(2, 1), (1, 0)][i]);
+        let (art, animation) = side.map_or((NEUTRAL_ART, 2), |i| [(2, 1), (1, 0)][i]);
         for &guid in &service.banners {
             ctx.db
                 .game_plaguelands_banner()
