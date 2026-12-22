@@ -61,8 +61,7 @@ class Host:
         self.data = run / 'data'
         self.data.mkdir()
         config = ('[logs]\nlevel = "WARN"\n'
-                  'directives = ["spacetimedb_standalone::native_world=debug", "spacetimedb_engine::snapshot=info", '
-                  '"spacetimedb_core::host::host_controller=info"]\n')
+                  'directives = ["spacetimedb_standalone::native_world=debug", "spacetimedb_engine::snapshot=info"]\n')
         (self.data / 'config.toml').write_text(config + self.config)
         self.log_path = run / 'host.log'
         self.log = self.log_path.open('w')

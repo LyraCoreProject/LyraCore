@@ -231,17 +231,24 @@ impl Standalone {
         };
         standalone.wait_for_server();
         drop(startup);
-        standalone.owner_token = standalone.issue_token();
+        (_, standalone.owner_token) = standalone.issue_identity();
         standalone
     }
 
-    fn issue_token(&self) -> String {
-        let issued = self.request("POST", "/v1/identity", None, None, &[]);
-        let token = issued.as_ref().ok().and_then(|body| {
-            let identity: serde_json::Value = serde_json::from_str(body).ok()?;
-            identity["token"].as_str().map(str::to_owned)
+    /// A new identity, in hexadecimal, and the token that calls as it.
+    pub fn issue_identity(&self) -> (String, String) {
+        let response = self.request("POST", "/v1/identity", None, None, &[]);
+        let issued = response.as_ref().ok().and_then(|body| {
+            let issued: serde_json::Value = serde_json::from_str(body).ok()?;
+            let text = |field: &str| issued[field].as_str().map(str::to_owned);
+            text("identity").zip(text("token"))
         });
-        token.unwrap_or_else(|| panic!("the node issued no token: {issued:?}\n{}", self.log_tail()))
+        issued.unwrap_or_else(|| {
+            panic!(
+                "the node issued no identity: {response:?}\n{}",
+                self.log_tail()
+            )
+        })
     }
 
     /// The response body; `Err` holds the node's error text or why it did not answer.
@@ -482,6 +489,10 @@ impl Standalone {
 
     pub fn call_anonymous(&self, reducer: &str, args: &[&str]) -> Output {
         self.call_as(&self.database, reducer, args, None)
+    }
+
+    pub fn call_with_token(&self, token: &str, reducer: &str, args: &[&str]) -> Output {
+        self.call_as(&self.database, reducer, args, Some(token))
     }
 
     pub fn assert_call_anonymous(&self, reducer: &str, args: &[&str]) {

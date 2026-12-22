@@ -1952,13 +1952,12 @@ pub fn debug_set_money(
     Ok(())
 }
 
-/// Takes the complement of the tick, because the commit log keeps reducer arguments.
 #[reducer]
 pub fn debug_set_money_and_creature_tick(
     ctx: &ReducerContext,
     character_guid: u64,
     copper: u32,
-    tick_complement: u64,
+    tick: u64,
 ) -> Result<(), String> {
     use crate::creatures::tick::{game_creature_tick_cursor, CreatureTickCursor};
 
@@ -1966,11 +1965,14 @@ pub fn debug_set_money_and_creature_tick(
     debug_set_money(ctx, character_guid, copper)?;
     let cursors = ctx.db.game_creature_tick_cursor();
     cursors.id().delete(0);
-    cursors.insert(CreatureTickCursor {
-        id: 0,
-        tick: !tick_complement,
-    });
+    cursors.insert(CreatureTickCursor { id: 0, tick });
     Ok(())
+}
+
+#[reducer]
+pub fn debug_start_shard(ctx: &ReducerContext) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
+    crate::shard_start::start(ctx)
 }
 
 /// Removes a spell's Auras from a unit the way any removal path does, refreshing what they derive.

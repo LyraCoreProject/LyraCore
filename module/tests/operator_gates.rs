@@ -62,6 +62,57 @@ fn every_operator_reducer_refuses_an_anonymous_caller() {
     );
 }
 
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn only_the_database_itself_starts_a_shard() {
+    let mut shard = Standalone::start("shard-start-gate");
+    shard.publish_module();
+    shard.assert_call("claim_operator", &[]);
+    shard.assert_call("install_guid_range", &["0"]);
+    let credential = json!(vec![1u8; 32]).to_string();
+    shard.assert_call(
+        "provision_account",
+        &[r#""SHARDSTART""#, &credential, &credential],
+    );
+    let account = shard
+        .query_rows("SELECT id FROM game_account WHERE username = 'SHARDSTART'")
+        .remove(0)["id"]
+        .clone();
+    let (identity, token) = shard.issue_identity();
+    let identity = json!({ "__identity__": format!("0x{identity}") }).to_string();
+    let key = json!(vec![1u8; 40]).to_string();
+    shard.assert_call("establish_session", &[&account, &key, &identity]);
+
+    // The table is empty, so a call that passed the gate would succeed.
+    shard.assert_sql("DELETE FROM game_creature_tick_cursor");
+    for reducer in ["native_shard_start", "debug_start_shard"] {
+        assert_refused(&shard.call_anonymous(reducer, &[]), "operator only");
+        assert_refused(
+            &shard.call_with_token(&token, reducer, &[]),
+            "operator only",
+        );
+    }
+    assert_refused(
+        &shard.call("native_shard_start", &[]),
+        "only the Host starts a Shard",
+    );
+    let started = || shard.query_rows("SELECT * FROM game_creature_tick_cursor");
+    assert!(started().is_empty());
+
+    shard.assert_call("debug_start_shard", &[]);
+    assert_eq!(started().len(), 1);
+    assert_refused(
+        &shard.call("debug_start_shard", &[]),
+        "holds rows from before this start",
+    );
+}
+
+#[track_caller]
+fn assert_refused(output: &std::process::Output, refusal: &str) {
+    let text = output_text(output);
+    assert!(!output.status.success() && text.contains(refusal), "{text}");
+}
+
 // The result reducers of the outboxes that Peer Calls replace, and the channel's own. SpacetimeDB
 // 2.14 lets a database's owner call a result reducer, so each refuses a caller other than the host.
 const HOST_RESULTS: &[&str] = &[
