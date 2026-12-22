@@ -18,7 +18,7 @@ pub enum SpellAction {
 
 #[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
 pub struct RewardCast {
-    pub spell_id: u32,
+    pub owed: u64,
     pub delay: u32,
 }
 
@@ -218,21 +218,11 @@ pub(crate) fn run_spell_action(ctx: &ReducerContext, event: DelayedSpellAction) 
         return;
     }
     match event.action {
-        SpellAction::QuestReward(RewardCast { spell_id, .. }) => {
+        SpellAction::QuestReward(RewardCast { owed, .. }) => {
             if units.guid().find(event.target_guid).is_some_and(|target| {
                 crate::helpers::in_same_partition(&target, caster.map_id, caster.instance_id)
             }) {
-                if let Err(reason) = super::cast_triggered(
-                    ctx,
-                    caster.guid,
-                    spell_id,
-                    caster.level as u8,
-                    event.target_guid,
-                ) {
-                    spacetimedb::log::info!(
-                        "delayed quest reward spell {spell_id} refused: {reason}"
-                    );
-                }
+                crate::quest::reward_spell::due(ctx, &caster, owed);
             }
         }
         SpellAction::AuraHeartbeat => heartbeat(ctx, caster.guid),
