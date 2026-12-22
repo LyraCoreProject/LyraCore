@@ -64,7 +64,7 @@ pub(super) fn save(ctx: &ReducerContext, pet: &WorldEntity) {
 
 pub(super) fn forget(ctx: &ReducerContext, owner: u64) {
     ctx.db.game_current_summon().character_guid().delete(owner);
-    super::hunter_pet_aura::take_saved(ctx, owner, 0);
+    super::hunter_pet_aura::forget(ctx, owner, 0);
 }
 
 /// Builds the saved summon again beside an owner who has no pet out.

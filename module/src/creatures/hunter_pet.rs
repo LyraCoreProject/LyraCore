@@ -470,7 +470,7 @@ fn forget_hunter_pet(ctx: &ReducerContext, owner_guid: u64) {
     if let Some(pet) = hunter_pet_for_owner(ctx, owner_guid) {
         ctx.db.game_hunter_pet().pet_id().delete(pet.pet_id);
         forget_hunter_pet_protocol(ctx, pet.pet_id);
-        super::hunter_pet_aura::forget(ctx, pet.pet_id);
+        super::hunter_pet_aura::forget(ctx, owner_guid, pet.pet_id);
         super::pet_spell::forget_hunter_pet(ctx, owner_guid, pet.pet_id);
     }
     super::pet::forget_orders(ctx, owner_guid);
