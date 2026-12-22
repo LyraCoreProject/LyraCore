@@ -3442,6 +3442,7 @@ fn pick_pocket_collects_once_in_stealth_then_leaves_the_body_loot_intact() {
     const PICK: u32 = 921;
     const STEALTH: u32 = 5_093_094;
     let mut stage = stage("pick-pocket-native");
+    request(&mut stage.connection, 0xfc, vec![]); // The cinematic protects the Rogue from attack.
     let guid = stage.character;
     let shard = &stage.shard;
     shard.assert_sql(&format!(
