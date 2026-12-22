@@ -1410,6 +1410,7 @@ pub(crate) fn nav_step_within(
         };
         (stepped, search.expansions)
     };
+    let _timer = crate::creatures::cycle::profile::span("idle.step_collision");
     (
         step_gate(ctx, map_id, instance_id, cur, stepped, z),
         expansions,

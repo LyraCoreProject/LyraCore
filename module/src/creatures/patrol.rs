@@ -1,7 +1,7 @@
 //! A spawn patrol's state between its waypoints, as vmangos `WaypointMovementGenerator<Creature>`.
 
 use crate::encounter::blackrock_depths::thunderbrew;
-use spacetimedb::{table, ReducerContext, Table};
+use spacetimedb::{table, ReducerContext};
 
 use super::cycle::{Home, PatrolProgress, PatrolStep, Point, Waypoint};
 use crate::{game_creature_spawn, game_creature_waypoint, game_world_entity, CreatureWaypoint};
@@ -349,19 +349,19 @@ pub(super) fn apply_step(ctx: &ReducerContext, mut creature: crate::WorldEntity,
     if let Some(facing) = step.facing {
         super::leg::face(ctx, &mut creature, facing);
     }
+    let entity_write = super::cycle::profile::span("idle.entity_write");
     creature.update(ctx);
+    super::cycle::profile::end(entity_write);
     let row = CreaturePatrol {
         creature_guid,
         reached_waypoint: step.progress.reached,
         wander_ends_ms: step.progress.wander_ends_ms,
         wander_steps: step.progress.wander_steps,
     };
-    let patrols = ctx.db.game_creature_patrol();
-    if patrols.creature_guid().find(creature_guid).is_some() {
-        patrols.creature_guid().update(row);
-    } else {
-        patrols.insert(row);
-    }
+    ctx.db
+        .game_creature_patrol()
+        .creature_guid()
+        .insert_or_update(row);
     if step.script_id != 0 {
         super::start_script(
             ctx,
