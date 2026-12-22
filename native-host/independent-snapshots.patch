@@ -1,12 +1,16 @@
 diff --git i/crates/snapshot/src/lib.rs w/crates/snapshot/src/lib.rs
-index a92b287..1a643e0 100644
+index a92b287..b245cf3 100644
 --- i/crates/snapshot/src/lib.rs
 +++ w/crates/snapshot/src/lib.rs
-@@ -283,11 +283,18 @@ struct UnflushedSnapshotInner {
+@@ -283,11 +283,22 @@ struct UnflushedSnapshotInner {
 
++pub fn keep_full_history() -> bool {
++    std::env::var("LYRACORE_KEEP_FULL_HISTORY").as_deref() == Ok("1")
++}
++
  impl UnflushedSnapshotInner {
      fn sync_all(self) -> Result<SnapshotDirPath, SnapshotError> {
-+        let independent = std::env::var("LYRACORE_NATIVE_DEV").as_deref() == Ok("1");
++        let independent = !keep_full_history() || std::env::var("LYRACORE_NATIVE_DEV").as_deref() == Ok("1");
          // Sync all objects and their parent directories.
          // The paths yielded by the [Snapshot::files] iterator are constructed
          // by [DirTree::file_path], which creates a path with a parent.

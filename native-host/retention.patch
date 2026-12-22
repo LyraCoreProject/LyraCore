@@ -90,16 +90,31 @@ index a38c80f..a4d187e 100644
  pub mod sql;
  pub mod update;
 diff --git a/crates/engine/src/persistence.rs b/crates/engine/src/persistence.rs
-index de152b0..4b1a902 100644
+index de152b0..4f84875 100644
 --- a/crates/engine/src/persistence.rs
 +++ b/crates/engine/src/persistence.rs
-@@ -228,26 +228,42 @@ impl PersistenceProvider for LocalPersistenceProvider {
+@@ -195,12 +195,7 @@ pub trait PersistenceProvider: Send + Sync {
+ /// The standard [PersistenceProvider] for non-replicated databases.
+ ///
+ /// [Persistence] services are provided for the local [ServerDataDir].
+-///
+-/// Note that its [PersistenceProvider::persistence] impl will spawn a
+-/// background task that [compresses] older commitlog segments whenever a
+-/// snapshot is taken.
+-///
+-/// [compresses]: relational_db::snapshot_watching_commitlog_compressor
++/// Pruning and compression must never run concurrently on the same history.
+ pub struct LocalPersistenceProvider {
+     data_dir: Arc<ServerDataDir>,
+     durability: DurabilityConfig,
+@@ -228,26 +223,43 @@ impl PersistenceProvider for LocalPersistenceProvider {
          let snapshot_dir = replica_dir.snapshots();
          let runtime = Handle::tokio_current();
 
 -        let snapshot_worker = asyncify(&runtime, move || {
 +        let development = std::env::var("LYRACORE_NATIVE_DEV").as_deref() == Ok("1");
-+        let compression = if development {
++        let full_history = spacetimedb_snapshot::keep_full_history();
++        let compression = if development || !full_history {
 +            snapshot::Compression::Disabled
 +        } else {
 +            snapshot::Compression::Enabled
@@ -132,7 +147,7 @@ index de152b0..4b1a902 100644
 -            durability.clone(),
 -            runtime.clone(),
 -        ));
-+        if development {
++        if !full_history {
 +            runtime.spawn(crate::retention::run(
 +                snapshot_worker.subscribe(),
 +                repo,
