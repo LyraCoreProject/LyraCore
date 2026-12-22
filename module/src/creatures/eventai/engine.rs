@@ -442,15 +442,62 @@ fn visit_sight<W: EventAiWorld>(
     let visitors =
         super::friendly::visitors(&actor, reach, |r| world.eventai_units_near(&actor, r))
             .filter(|visitor| visitor.guid != actor.guid && !visitor.dead)
-            .map(|visitor| visitor.guid)
+            .map(|visitor| (visitor.guid, visitor.is_player))
             .collect::<Vec<_>>();
-    for visitor in visitors {
+    // Without a player, character-only sight cannot fire. Existing state
+    // still needs its lifecycle and paused timer checks on each visit.
+    if !visitors.iter().any(|&(_, player)| player)
+        && sight.iter().all(|(rule, _)| {
+            matches!(rule.event, EventCondition::OutOfCombatSight(s) if s.character_only)
+                && world
+                    .eventai_rule_state(actor.guid, rule.source_rule_id)
+                    .is_none()
+        })
+    {
+        return;
+    }
+    for (visitor, _) in visitors {
         context.invoker_guid = Some(visitor);
         for &(rule, _) in &sight {
             let state = world.eventai_creature_state(actor.guid);
             evaluate_rule(world, &context, rule, state);
         }
     }
+}
+
+fn needs_combat(event: EventCondition) -> bool {
+    match event {
+        EventCondition::TimedInCombat(_)
+        | EventCondition::CreaturePower(_)
+        | EventCondition::TargetRange(_)
+        | EventCondition::FriendlyHealthDeficit(_)
+        | EventCondition::FriendlyCrowdControlled(_)
+        | EventCondition::TargetHealth(_)
+        | EventCondition::TargetPower(_)
+        | EventCondition::TargetCasting
+        | EventCondition::TargetRooted
+        | EventCondition::TargetAura(_)
+        | EventCondition::TargetMissingAura(_) => true,
+        EventCondition::CreatureHealth(health) => !health.allow_out_of_combat,
+        EventCondition::FriendlyMissingAura(condition) => {
+            condition.selection == super::FriendlyAuraSelection::NearbyWhileEngaged
+        }
+        _ => false,
+    }
+}
+
+#[test]
+fn out_of_combat_health_rules_still_run() {
+    let health = |allow_out_of_combat| {
+        EventCondition::CreatureHealth(super::model::CreatureHealthCondition {
+            min_pct: 0,
+            max_pct: 50,
+            allow_out_of_combat,
+        })
+    };
+    assert!(needs_combat(health(false)));
+    assert!(!needs_combat(health(true)));
+    assert!(!needs_combat(EventCondition::OutOfCombatSightAny(20)));
 }
 
 fn timer_checkpoint(rule: &EventAiRule, now_ms: u64) -> u64 {
@@ -523,14 +570,13 @@ fn evaluate_rule<W: EventAiWorld>(
     if rule.event.kind() != context.kind {
         return;
     }
-    let mut state = world
-        .eventai_rule_state(context.creature_guid, rule.source_rule_id)
-        .filter(|state| {
-            state.lifecycle_id == creature_state.lifecycle_id
-                && state.engagement_id == creature_state.engagement_id
-        });
-    if state.is_none() {
+    let mut state = world.eventai_rule_state(context.creature_guid, rule.source_rule_id);
+    if state.is_some_and(|s| {
+        s.lifecycle_id != creature_state.lifecycle_id
+            || s.engagement_id != creature_state.engagement_id
+    }) {
         world.delete_eventai_rule_state(context.creature_guid, rule.source_rule_id);
+        state = None;
     }
     if let (Some(window), None) = (initial_window(rule, context.engaged), state) {
         let delay = roll_window(world, window.min_ms, window.max_ms);
@@ -571,7 +617,14 @@ fn evaluate_rule<W: EventAiWorld>(
         return;
     }
 
-    if !super::combat::posture_matches(world, context, rule.posture) {
+    // Cooldowns, initial draws and stale-state cleanup above still apply
+    // when combat::condition cannot accept this event outside combat.
+    if !context.engaged && needs_combat(rule.event) {
+        return;
+    }
+    if rule.posture != super::PostureAdmission::Any
+        && !super::combat::posture_matches(world, context, rule.posture)
+    {
         return;
     }
     if rule.execution == ExecutionPolicy::CombatAction
@@ -1908,7 +1961,7 @@ fn random_target(target: super::InstructionTarget) -> bool {
 
 pub(crate) struct DatabaseWorld<'a> {
     ctx: &'a ReducerContext,
-    // Used by the first `eventai_fights` only, which runs before any rule writes.
+    // The cycle collects its actors and fights before any rule writes.
     melee_rows: std::cell::Cell<Option<std::rc::Rc<[crate::MeleeAttack]>>>,
 }
 
@@ -1992,7 +2045,17 @@ impl EventAiWorld for DatabaseWorld<'_> {
     }
 
     fn eventai_cycle_actors(&self, scope: &TickScope, active: &HashSet<u64>) -> Vec<CycleActor> {
-        let fights = self.ctx.db.game_melee_attack();
+        // Snapshot the targets before executing any rules. The same melee
+        // rows supply actors outside active cells and unreachable evades.
+        let fights = self
+            .melee_rows
+            .take()
+            .unwrap_or_else(|| self.ctx.db.game_melee_attack().iter().collect());
+        let now = self.eventai_now_ms();
+        let by_attacker: std::collections::HashMap<_, _> = fights
+            .iter()
+            .map(|fight| (fight.attacker_guid, fight))
+            .collect();
         let mut actors = BTreeMap::new();
         for guid in active {
             let Some(creature) = crate::pass::unit(self.ctx, *guid) else {
@@ -2004,11 +2067,8 @@ impl EventAiWorld for DatabaseWorld<'_> {
             {
                 continue;
             }
-            let fight = fights.attacker_guid().find(creature.guid);
-            if fight
-                .as_ref()
-                .is_some_and(|row| row.unreachable_evade(crate::time::now_ms(self.ctx)))
-            {
+            let fight = by_attacker.get(&creature.guid);
+            if fight.is_some_and(|row| row.unreachable_evade(now)) {
                 continue;
             }
             let target = fight.map(|fight| fight.target_guid);
@@ -2021,6 +2081,7 @@ impl EventAiWorld for DatabaseWorld<'_> {
                 },
             );
         }
+        self.melee_rows.set(Some(fights));
         for fight in self.eventai_fights(scope) {
             actors.entry(fight.creature_guid).or_insert(CycleActor {
                 creature_guid: fight.creature_guid,
@@ -2065,16 +2126,11 @@ impl EventAiWorld for DatabaseWorld<'_> {
     }
 
     fn eventai_unit(&self, guid: u64) -> Option<EventAiUnit> {
-        self.ctx
-            .db
-            .game_world_entity()
-            .guid()
-            .find(guid)
-            .map(|entity| unit_of(self.ctx, &entity))
+        crate::pass::unit(self.ctx, guid).map(|entity| unit_of(self.ctx, &entity))
     }
 
     fn eventai_bounding_radius(&self, guid: u64) -> Option<f32> {
-        let unit = self.ctx.db.game_world_entity().guid().find(guid)?;
+        let unit = crate::pass::unit(self.ctx, guid)?;
         Some(crate::combat::reach::bounding_radius(self.ctx, &unit))
     }
 
