@@ -34,6 +34,7 @@ import package_transfer
 import transfer_recovery
 from instance_reset import check_instance_resets
 import retention
+import volatile_tables
 from spell_source import check_spell_source_behavior
 
 # The guid of the seeded Character Tester, on the TEST Account.
@@ -6426,6 +6427,7 @@ SHARED = named(
 ALONE = {
     'reload': (reload.run, {'dev': True, 'seeded': True}),
     'retention': (retention.check, {'dev': True, 'seeded': True, 'config': retention.CONFIG}),
+    'volatile-tables': (volatile_tables.check, {'seeded': True, 'config': retention.CONFIG}),
     'admission-wait': (lambda host: admission.run(host, idle_seconds=92), {'seeded': True}),
     'recovery': (check_recovery, {'seeded': True}),
     'slow-readers': (check_slow_readers, {'seeded': True}),

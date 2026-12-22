@@ -263,6 +263,7 @@ mod saved_variable;
 mod script_binding;
 mod seed;
 mod sessionless;
+mod shard_start;
 mod skill;
 mod skilldata;
 mod spell;

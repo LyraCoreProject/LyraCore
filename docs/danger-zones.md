@@ -173,6 +173,22 @@ Publish B is client-breaking: batch it with the other drops, with gameplay close
 never held a Shard role never wrote these tables, so there publish A and publish B may be one
 publish.
 
+### Volatile Tables
+
+A [Volatile Table](../CONTEXT.md#realm-topology) loses its rows at every restart;
+[ADR 0013](./adr/0013-volatile-tables.md) says which state may live in one. To make a table volatile,
+give it the stored name `volatile_<accessor>` and list it in `VOLATILE_TABLES` in
+`module/src/shard_start.rs`, with a comment that says how its rows come back.
+
+That replaces the table, so a Shard whose old table holds a row refuses the publish
+([Removing a table](#removing-a-table)). **The first release with Volatile Tables needs a new Realm.**
+Publishing it over an older one stops with "Cannot remove table `game_creature_tick_cursor`: table
+contains data" and leaves the old Module running. There is no migration.
+
+Run the Module on the Native Host of the same release. A Host without
+`native-host/volatile-tables.patch` keeps these tables on disk, and the patched Host then refuses to
+open that database.
+
 ### Restoring a Shard of a split Realm
 
 Restoring any Shard of a split Realm from a backup breaks its delivery streams to and from every
@@ -780,6 +796,9 @@ without an attachment. Publish all World Shards before reopening gameplay becaus
 refuse the new manifest. Riders who logged out before the update have no saved ship or offset.
 
 ### Publishing this release
+
+This release needs a new Realm; see [Volatile Tables](#volatile-tables). The order below was written
+for updating older Shards, which can no longer take it.
 
 This release carries ADR 0010 steps 2, 3 and 4.1, Realm Fan-outs with Parked Lines, and the
 terrain and navigation Geometry Generations. Publish it once, in this order:

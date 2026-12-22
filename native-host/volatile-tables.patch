@@ -1,0 +1,257 @@
+diff --git c/crates/core/src/host/host_controller.rs w/crates/core/src/host/host_controller.rs
+index 879b1cb..e34bd8f 100644
+--- c/crates/core/src/host/host_controller.rs
++++ w/crates/core/src/host/host_controller.rs
+@@ -5,7 +5,7 @@ use super::module_host::{
+ use super::scheduler::SchedulerStarter;
+ use super::v8::V8HeapMetrics;
+ use super::wasmtime::{WasmMemoryBytesMetric, WasmtimeRuntime};
+-use super::{Scheduler, UpdateDatabaseResult};
++use super::{FunctionArgs, Scheduler, UpdateDatabaseResult};
+ use crate::client::{ClientActorId, ClientName};
+ use crate::config::{ModuleHttpConfig, V8Config, WasmConfig};
+ use crate::database_logger::DatabaseLogger;
+@@ -1277,6 +1277,35 @@ struct Host {
+     idc_actor: IdcActor,
+ }
+ 
++/// The reducer that rebuilds what a module keeps in volatile tables, if the module declares it.
++const START_REDUCER: &str = "native_shard_start";
++
++/// Calls [`START_REDUCER`] as the database itself, so that a module can refuse every other caller.
++async fn call_start_reducer(module_host: &ModuleHost, database_identity: Identity) -> anyhow::Result<()> {
++    let module_def = &module_host.info().module_def;
++    if module_def.reducer_by_name_with_module(START_REDUCER).is_none() {
++        return Ok(());
++    }
++    let result = module_host
++        .call_reducer(
++            database_identity,
++            None,
++            None,
++            None,
++            None,
++            START_REDUCER,
++            FunctionArgs::Nullary,
++        )
++        .await?;
++    let duration = result.execution_duration;
++    result
++        .outcome
++        .into_result()
++        .with_context(|| format!("`{START_REDUCER}` failed on {database_identity}"))?;
++    info!("`{START_REDUCER}` took {duration:?} on {database_identity}");
++    Ok(())
++}
++
+ impl Host {
+     /// Attempt to instantiate a [`Host`] from persistent storage.
+     ///
+@@ -1507,6 +1536,9 @@ impl Host {
+             idc_starter,
+         } = launched;
+ 
++        // Stale clients, schedules and new connections must not reach a module that has not started.
++        call_start_reducer(&module_host, replica_ctx.database_identity).await?;
++
+         // Disconnect dangling clients.
+         // No need to clear view tables here since we do it in `clear_all_clients`.
+         for (identity, connection_id) in connected_clients {
+diff --git c/crates/datastore/src/locking_tx_datastore/committed_state.rs w/crates/datastore/src/locking_tx_datastore/committed_state.rs
+index edf3fe7..700330b 100644
+--- c/crates/datastore/src/locking_tx_datastore/committed_state.rs
++++ w/crates/datastore/src/locking_tx_datastore/committed_state.rs
+@@ -99,6 +99,7 @@ pub struct CommittedState {
+     /// These include:
+     ///     - system tables: `st_view_sub`, `st_view_arg`
+     ///     - Tables which back views.
++    ///     - Volatile user tables, see [`TableSchema::is_volatile`].
+     pub(super) ephemeral_tables: EphemeralTables,
+ 
+     /// RNG source for deciding when advancing a sequence should simulate a reallocation.
+@@ -859,7 +860,7 @@ impl CommittedState {
+             }
+             // A table was removed. Add it back.
+             TableRemoved(table_id, table) => {
+-                let is_view_table = table.schema.is_view();
++                let is_ephemeral = table.schema.is_view() || table.schema.is_volatile();
+                 // We don't need to deal with sub-components.
+                 // That is, we don't need to add back indices and such.
+                 // Instead, there will be separate pending schema changes like `IndexRemoved`.
+@@ -867,7 +868,7 @@ impl CommittedState {
+                 self.tables.insert(table_id, table);
+ 
+                 // Incase, the table was ephemeral, add it back to that set as well.
+-                if is_view_table {
++                if is_ephemeral {
+                     self.ephemeral_tables.insert(table_id);
+                 }
+             }
+@@ -1028,14 +1029,19 @@ impl CommittedState {
+     }
+ 
+     /// Returns an iterator over all persistent tables (i.e., non-ephemeral tables)
++    /// and a copy of the blob store that counts only the references these tables hold.
+     #[cfg(feature = "durability")]
+-    pub(super) fn persistent_tables_and_blob_store(&self) -> (impl Iterator<Item = &Table>, &HashMapBlobStore) {
++    pub(super) fn persistent_tables_and_blob_store(&self) -> (impl Iterator<Item = &Table>, HashMapBlobStore) {
++        let mut blobs = self.blob_store.clone();
++        for table in self.ephemeral_tables.iter().filter_map(|id| self.tables.get(id)) {
++            table.release_blobs(&mut blobs);
++        }
+         (
+             self.tables
+                 .iter()
+                 .filter(|(table_id, _)| !self.ephemeral_tables.contains(*table_id))
+                 .map(|(_, table)| table),
+-            &self.blob_store,
++            blobs,
+         )
+     }
+ 
+diff --git c/crates/datastore/src/locking_tx_datastore/datastore.rs w/crates/datastore/src/locking_tx_datastore/datastore.rs
+index ba60f2a..270f37b 100644
+--- c/crates/datastore/src/locking_tx_datastore/datastore.rs
++++ w/crates/datastore/src/locking_tx_datastore/datastore.rs
+@@ -301,7 +301,7 @@ impl Locking {
+             let tables = tables
+                 .map(|table| (table.schema.table_id, table.snapshot_pages()))
+                 .collect::<Vec<_>>();
+-            (tables, blobs.clone())
++            (tables, blobs)
+         };
+         drop(committed_state);
+         let capture = SnapshotCapture {
+diff --git c/crates/datastore/src/locking_tx_datastore/mut_tx.rs w/crates/datastore/src/locking_tx_datastore/mut_tx.rs
+index 8fe827f..c889857 100644
+--- c/crates/datastore/src/locking_tx_datastore/mut_tx.rs
++++ w/crates/datastore/src/locking_tx_datastore/mut_tx.rs
+@@ -1293,6 +1293,9 @@ impl MutTxId {
+     fn create_table_internal(&mut self, schema: Arc<TableSchema>) {
+         // Construct the in memory tables.
+         let table_id = schema.table_id;
++        if schema.is_volatile() {
++            self.committed_state_write_lock.ephemeral_tables.insert(table_id);
++        }
+         let commit_table = Table::new(schema, SquashedOffset::COMMITTED_STATE);
+         let tx_table = commit_table.clone_structure(SquashedOffset::TX_STATE);
+ 
+diff --git c/crates/datastore/src/locking_tx_datastore/replay.rs w/crates/datastore/src/locking_tx_datastore/replay.rs
+index aec7a6a..4b37f5f 100644
+--- c/crates/datastore/src/locking_tx_datastore/replay.rs
++++ w/crates/datastore/src/locking_tx_datastore/replay.rs
+@@ -698,6 +698,12 @@ impl<'cs> ReplayCommittedState<'cs> {
+ 
+     fn ephemeral_tables(&self) -> Result<Vec<TableId>> {
+         let mut tables = vec![ST_VIEW_SUB_ID, ST_VIEW_ARG_ID];
++        tables.extend(
++            self.tables
++                .iter()
++                .filter(|(_, table)| table.get_schema().is_volatile())
++                .map(|(table_id, _)| *table_id),
++        );
+ 
+         let Some(st_view) = self.tables.get(&ST_VIEW_ID) else {
+             return Ok(tables);
+diff --git c/crates/engine/src/lib.rs w/crates/engine/src/lib.rs
+index a4d187e..83c4c80 100644
+--- c/crates/engine/src/lib.rs
++++ w/crates/engine/src/lib.rs
+@@ -9,6 +9,8 @@ pub mod snapshot;
+ pub mod sql;
+ pub mod update;
+ pub mod util;
++#[cfg(test)]
++mod volatile_tests;
+ 
+ use std::sync::Arc;
+ 
+diff --git c/crates/schema/src/schema.rs w/crates/schema/src/schema.rs
+index 78df10a..1982c73 100644
+--- c/crates/schema/src/schema.rs
++++ w/crates/schema/src/schema.rs
+@@ -298,6 +298,14 @@ impl TableSchema {
+         )
+     }
+ 
++    /// Is this a user table whose rows live in memory only?
++    ///
++    /// This reads nothing but what `st_table` persists,
++    /// so replaying or restoring a database classifies each table as creating it did.
++    pub fn is_volatile(&self) -> bool {
++        self.table_type == StTableType::User && self.table_name.starts_with("volatile_")
++    }
++
+     /// Is this the backing table for a view?
+     pub fn is_view(&self) -> bool {
+         self.view_info.is_some()
+diff --git c/crates/table/src/table.rs w/crates/table/src/table.rs
+index ebcf015..795582a 100644
+--- c/crates/table/src/table.rs
++++ w/crates/table/src/table.rs
+@@ -1,7 +1,7 @@
+ use super::{
+     bflatn_from::{serialize_columns_from_page, serialize_row_from_page},
+     bflatn_to::{write_row_to_pages, write_row_to_pages_bsatn, Error},
+-    blob_store::{BlobStore, NullBlobStore},
++    blob_store::{BlobHash, BlobStore, NullBlobStore},
+     eq::eq_row_in_page,
+     eq_to_pv::eq_row_in_page_to_pv,
+     indexes::{Bytes, PageIndex, PageOffset, RowHash, RowPointer, SquashedOffset, PAGE_DATA_SIZE},
+@@ -1694,6 +1694,23 @@ impl Table {
+         (self.num_pages() * PAGE_DATA_SIZE) + (self.blob_store_bytes.0)
+     }
+ 
++    /// Drops the references that the rows of this table hold in `blob_store`,
++    /// which must be a copy of the blob store the table was filled with.
++    ///
++    /// The rows are left as they are, so they can no longer be read through `blob_store`.
++    pub fn release_blobs(&self, blob_store: &mut dyn BlobStore) {
++        if self.blob_store_bytes.0 == 0 {
++            return;
++        }
++        for row in self.scan_rows(&NullBlobStore) {
++            for hash in row.large_blobs() {
++                blob_store
++                    .free_blob(&hash)
++                    .expect("the blob store should hold every blob that a row refers to");
++            }
++        }
++    }
++
+     /// Returns the bytes occupied by this table's allocated physical row pages.
+     pub fn page_bytes(&self) -> u64 {
+         (self.num_pages() * mem::size_of::<Page>()) as u64
+@@ -2039,6 +2056,13 @@ impl<'a> RowRef<'a> {
+     /// as a row may contain multiple references to the same large blob.
+     /// This seems unlikely to occur in practice.
+     fn blob_store_bytes(&self) -> usize {
++        self.large_blobs()
++            .map(|hash| self.blob_store.retrieve_blob(&hash).unwrap().len())
++            .sum()
++    }
++
++    /// Returns the hash of each reference this row holds to an object in the blob store.
++    fn large_blobs(&self) -> impl Iterator<Item = BlobHash> {
+         let row_data = self.get_row_data();
+         let (page, _) = self.page_and_offset();
+         // SAFETY:
+@@ -2046,16 +2070,12 @@ impl<'a> RowRef<'a> {
+         //   of the row's validity and type information's correctness.
+         unsafe { self.table.visitor_prog.visit_var_len(row_data) }
+             .filter(|vlr| vlr.is_large_blob())
+-            .map(|vlr| {
++            .map(move |vlr| {
+                 // SAFETY:
+                 // - Because `vlr.is_large_blob`, it points to exactly one granule.
+                 let granule = unsafe { page.iter_var_len_object(vlr.first_granule) }.next().unwrap();
+-                let blob_hash = granule.blob_hash();
+-                let blob = self.blob_store.retrieve_blob(&blob_hash).unwrap();
+-
+-                blob.len()
++                granule.blob_hash()
+             })
+-            .sum()
+     }
+ }
+ 
