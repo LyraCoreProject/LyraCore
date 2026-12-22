@@ -6,7 +6,7 @@ use spacetimedb::{reducer, table, ReducerContext, ScheduleAt, Table, TimeDuratio
 
 use crate::aoi::game_aoi_viewer;
 use crate::world::{MoveClock, Position};
-use crate::{game_character, game_world_entity, WorldEntity};
+use crate::{game_world_entity, WorldEntity};
 
 pub(crate) mod catalogue;
 pub(crate) use catalogue::{
