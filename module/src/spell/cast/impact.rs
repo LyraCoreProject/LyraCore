@@ -477,12 +477,17 @@ pub(crate) fn land_spell_impact(ctx: &ReducerContext, mut impact: PendingSpellIm
         .then(|| FollowUpInProgress::enter(ctx.timestamp));
     crate::spell::control::generic_impact_landed(ctx, impact.caster_guid, impact.scheduled_id);
     if let Some(owed) = impact.quest_reward {
-        let room = LoadedSpell::load(ctx, impact.spell_id).and_then(|spell| {
-            crate::quest::reward_spell::check_storage(ctx, owed, impact.level, &spell)
+        let effects = LoadedSpell::load(ctx, impact.spell_id).and_then(|spell| {
+            crate::quest::reward_spell::effects_to_cast(ctx, owed, &spell, |e| {
+                impact.points(e.effect_index)
+            })
         });
-        if let Err(reason) = room {
-            log::info!("spell {} lands without effect: {reason}", impact.spell_id);
-            return;
+        match effects {
+            Ok(effects) => impact.effect_mask &= effects,
+            Err(reason) => {
+                log::info!("spell {} lands without effect: {reason}", impact.spell_id);
+                return;
+            }
         }
     }
     let entities = ctx.db.game_world_entity();
@@ -622,8 +627,8 @@ pub(crate) fn land_spell_impact(ctx: &ReducerContext, mut impact: PendingSpellIm
         })
     });
     if let (Some(owed), Some(spell)) = (impact.quest_reward, &spell) {
-        let landed = [(impact.target_guid, landed)];
-        crate::quest::reward_spell::arrived(ctx, owed, spell, &landed, refused);
+        let taken = [(impact.target_guid, landed & !refused)];
+        crate::quest::reward_spell::arrived(ctx, owed, spell, &taken, |_, _| true);
     }
     if target.dead || target.is_flying() {
         log_absorbed_impact(ctx, &impact);
@@ -755,7 +760,7 @@ fn apply_impact_effects(
         }
         logs.add(target_guid, &hit);
         landed |= 1 << e.effect_index;
-        if hit.was_refused() {
+        if !hit.was_taken() {
             refused |= 1 << e.effect_index;
         }
     }

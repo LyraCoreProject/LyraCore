@@ -6,7 +6,7 @@ use lyracore_package_delta::{
 use lyracore_shared::constants::npc_flags;
 use lyracore_shared::spell::taxonomy::{
     A_MOD_STAT, A_PERIODIC_SELF_TRIGGER, E_ADD_HONOR, E_CREATE_ITEM, E_LEARN_SPELL, P_ITEM_ENTRY,
-    P_STAT_ID, STAT_STR, T_SELF, T_TARGET_ALLY,
+    P_STAT_ID, STAT_STR, T_AREA_ALLY, T_SELF, T_TARGET_ALLY,
 };
 use lyracore_test_support::{ReducerConnection, Standalone};
 
@@ -184,7 +184,7 @@ fn late_conjurer(shard: &Standalone) {
     spell(
         shard,
         LATE_CONJURER,
-        &[(A_PERIODIC_SELF_TRIGGER, T_SELF, CONJURER)],
+        &[(A_PERIODIC_SELF_TRIGGER, T_TARGET_ALLY, CONJURER)],
     );
     shard.assert_sql(&format!(
         "UPDATE game_spell SET duration_ms = 1500 WHERE spell_id = {LATE_CONJURER}"
@@ -251,9 +251,24 @@ fn advance(connection: &mut ReducerConnection, millis: u32) {
     }
 }
 
+fn fill_buff_slots(shard: &Standalone, guid: u64) {
+    shard.assert_call(
+        "debug_fill_aura_slots",
+        &[&guid.to_string(), "1", "false", "32"],
+    );
+}
+
+fn free_buff_slots(shard: &Standalone, guid: u64) {
+    shard.assert_sql(&format!("DELETE FROM game_aura WHERE target_guid = {guid}"));
+}
+
 fn turn_in(stage: &mut Stage) -> Vec<(u16, Vec<u8>)> {
+    turn_in_quest(stage, QUEST)
+}
+
+fn turn_in_quest(stage: &mut Stage, quest: u32) -> Vec<(u16, Vec<u8>)> {
     let mut body = stage.giver.to_le_bytes().to_vec();
-    body.extend(QUEST.to_le_bytes());
+    body.extend(quest.to_le_bytes());
     body.extend(0u32.to_le_bytes());
     request(&mut stage.connection, CMSG_QUESTGIVER_CHOOSE_REWARD, body)
 }
@@ -985,10 +1000,7 @@ fn a_buff_that_the_character_refuses_stays_owed() {
     let mut stage = stage("quest-reward-refused-buff", 0, SELF_BUFF);
     buff(&stage.shard, SELF_BUFF, T_SELF);
     let guid = stage.character;
-    stage.shard.assert_call(
-        "debug_fill_aura_slots",
-        &[&guid.to_string(), "1", "false", "32"],
-    );
+    fill_buff_slots(&stage.shard, guid);
     turn_in(&mut stage);
     let Stage {
         shard, connection, ..
@@ -996,9 +1008,150 @@ fn a_buff_that_the_character_refuses_stays_owed() {
     assert!(aura_casters(&shard, guid, SELF_BUFF).is_empty());
     assert_eq!(owed(&shard), 1);
 
-    shard.assert_sql(&format!("DELETE FROM game_aura WHERE target_guid = {guid}"));
+    free_buff_slots(&shard, guid);
     drop(connection);
     let _connection = enter(&shard, guid);
     assert_eq!(aura_casters(&shard, guid, SELF_BUFF).len(), 1);
     assert_eq!(owed(&shard), 0);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_buff_refused_beside_honor_comes_later_without_the_honor() {
+    let mut stage = stage("quest-reward-honor-and-buff", 0, SELF_BUFF);
+    spell(
+        &stage.shard,
+        SELF_BUFF,
+        &[
+            (E_ADD_HONOR, T_TARGET_ALLY, 0),
+            (A_MOD_STAT, T_TARGET_ALLY, 0),
+        ],
+    );
+    let guid = stage.character;
+    let honor = |shard: &Standalone| {
+        shard.query_rows("SELECT today_honor FROM game_character_honor")[0]["today_honor"].clone()
+    };
+    fill_buff_slots(&stage.shard, guid);
+    turn_in(&mut stage);
+    let Stage {
+        shard, connection, ..
+    } = stage;
+    assert_eq!(honor(&shard), "5");
+    assert!(aura_casters(&shard, guid, SELF_BUFF).is_empty());
+    assert_eq!(owed(&shard), 1);
+
+    free_buff_slots(&shard, guid);
+    drop(connection);
+    let _connection = enter(&shard, guid);
+    assert_eq!(aura_casters(&shard, guid, SELF_BUFF).len(), 1);
+    assert_eq!(honor(&shard), "5");
+    assert_eq!(owed(&shard), 0);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_item_beside_an_aura_that_casts_the_rest_is_given_once() {
+    let mut stage = stage("quest-reward-item-and-trigger", 0, LATE_CONJURER);
+    late_conjurer(&stage.shard);
+    creates_jerky(&stage.shard, LATE_CONJURER, 1);
+    let guid = stage.character;
+    let jerky = |shard: &Standalone| jerky_stacks(shard, guid).iter().sum::<u32>();
+    let carried = jerky(&stage.shard);
+    turn_in(&mut stage);
+    let Stage {
+        shard,
+        mut connection,
+        ..
+    } = stage;
+    assert_eq!(jerky(&shard), carried + 1);
+    assert_eq!(owed(&shard), 1);
+
+    advance(&mut connection, 750);
+    drop(connection);
+    let mut connection = enter(&shard, guid);
+    assert_eq!(jerky(&shard), carried + 1);
+    assert_eq!(owed(&shard), 1);
+
+    advance(&mut connection, 1_050);
+    assert_eq!(jerky(&shard), carried + 2);
+    assert_eq!(owed(&shard), 0);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn two_rewards_of_one_aura_that_triggers_come_one_after_the_other() {
+    let mut stage = stage("quest-reward-trigger-twice", 0, LATE_CONJURER);
+    late_conjurer(&stage.shard);
+    let guid = stage.character;
+    let jerky = |shard: &Standalone| jerky_stacks(shard, guid).iter().sum::<u32>();
+    let carried = jerky(&stage.shard);
+    stage.shard.insert_row(
+        "game_quest_reward_spell",
+        &[
+            ("id", &900),
+            ("character_guid", &guid),
+            ("spell_id", &LATE_CONJURER),
+            ("effects", &1),
+        ],
+    );
+    turn_in(&mut stage);
+    assert_eq!(owed(&stage.shard), 2);
+
+    advance(&mut stage.connection, 1_050);
+    assert_eq!(jerky(&stage.shard), carried + 1);
+    assert_eq!(owed(&stage.shard), 1);
+
+    // The first Aura ends after 1.5 seconds, and the second one takes a second to fire.
+    advance(&mut stage.connection, 3_000);
+    assert_eq!(jerky(&stage.shard), carried + 2);
+    assert_eq!(owed(&stage.shard), 0);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_buff_that_only_another_unit_refuses_is_paid() {
+    const FRIENDS: u32 = 5_091_308;
+    let mut stage = stage("quest-reward-area-buff", 0, SELF_BUFF);
+    let (guid, giver) = (stage.character, stage.giver);
+    buff(&stage.shard, SELF_BUFF, T_AREA_ALLY);
+    stage.shard.assert_sql(&format!(
+        "UPDATE game_spell_effect SET radius_yd = 10.0 WHERE spell_id = {SELF_BUFF}"
+    ));
+    stage.shard.insert_row(
+        "game_faction_template",
+        &[
+            ("id", &FRIENDS),
+            ("faction", &FRIENDS),
+            ("faction_group", &1),
+            ("friend_group", &1),
+        ],
+    );
+    for unit in [guid, giver] {
+        stage.shard.assert_sql(&format!(
+            "UPDATE game_world_entity SET faction_template = {FRIENDS} WHERE guid = {unit}"
+        ));
+    }
+    fill_buff_slots(&stage.shard, giver);
+    turn_in(&mut stage);
+    advance(&mut stage.connection, 500);
+    assert_eq!(aura_casters(&stage.shard, guid, SELF_BUFF).len(), 1);
+    assert!(aura_casters(&stage.shard, giver, SELF_BUFF).is_empty());
+    assert_eq!(owed(&stage.shard), 0);
+
+    // With free slots the giver takes it, so the first cast did reach the giver.
+    free_buff_slots(&stage.shard, giver);
+    let second = QUEST + 1;
+    saved_quest(&stage.shard, guid, second, 0, SELF_BUFF, false);
+    stage.shard.insert_row(
+        "game_creature_quest",
+        &[
+            ("id", &u64::from(second)),
+            ("creature_entry", &SCENARIO_QUESTGIVER_ENTRY),
+            ("quest_entry", &second),
+            ("role", &1),
+        ],
+    );
+    turn_in_quest(&mut stage, second);
+    advance(&mut stage.connection, 500);
+    assert_eq!(aura_casters(&stage.shard, giver, SELF_BUFF).len(), 1);
 }

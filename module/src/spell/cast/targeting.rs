@@ -53,12 +53,18 @@ pub(crate) struct EffectHit {
     pub healed: Option<u32>,
     pub energized: u32,
     pub power_type: u8,
-    /// The unit did not take the Aura, or stayed where it was.
-    pub refused: bool,
+    /// The unit did not take the Aura, stayed where it was, or is still waiting for the impact.
+    pub not_taken: bool,
 }
 impl EffectHit {
-    pub(super) fn was_refused(&self) -> bool {
-        self.refused || matches!(self.item, ItemGrantOutcome::Refused)
+    pub(super) fn was_taken(&self) -> bool {
+        !self.not_taken && !matches!(self.item, ItemGrantOutcome::Refused)
+    }
+    pub(super) fn in_flight() -> Self {
+        Self {
+            not_taken: true,
+            ..Self::default()
+        }
     }
     fn logged(entry: ExecuteLog) -> Self {
         Self {
@@ -3223,7 +3229,7 @@ fn apply_aura_effect(
         break_channel(ctx, target_guid);
     }
     EffectHit {
-        refused: !placed,
+        not_taken: !placed,
         ..EffectHit::none()
     }
 }
@@ -3851,7 +3857,7 @@ fn apply_reposition_effect(
         E_TELEPORT_UNITS => {
             let moved = teleport_to_spell_position(ctx, e.spell_id, target_guid);
             EffectHit {
-                refused: !moved,
+                not_taken: !moved,
                 ..EffectHit::none()
             }
         }
