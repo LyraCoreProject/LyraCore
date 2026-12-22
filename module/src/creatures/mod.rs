@@ -236,7 +236,7 @@ pub(crate) use spawn::{
 
 pub(crate) use tick::{
     arm_corpse, corpse_looted, corpse_remaining_ms, despawn_creature_entity, hide_spawn_for_events,
-    show_spawn_for_events, source_of,
+    remove_corpse, show_spawn_for_events, source_of,
 };
 
 pub(crate) use current_summon::{

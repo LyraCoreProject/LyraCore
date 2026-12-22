@@ -66,21 +66,24 @@ pub(super) fn forget(ctx: &ReducerContext, guid: u64) {
     ctx.db.game_item_lifetime().item_guid().delete(guid);
 }
 
+/// Wake on the next change of the displayed whole seconds.
+fn wake(ctx: &ReducerContext, row: &ItemLifetime, now: i64) {
+    let until_change = (row.remaining(now, 0) - 1).rem_euclid(SECOND) + 1;
+    ctx.db.game_item_expiry().item_guid().delete(row.item_guid);
+    ctx.db.game_item_expiry().insert(ItemExpiry {
+        scheduled_id: 0,
+        scheduled_at: crate::time::schedule_time(
+            ctx,
+            Timestamp::from_micros_since_unix_epoch(now.saturating_add(until_change)),
+        ),
+        item_guid: row.item_guid,
+    });
+}
+
 fn save(ctx: &ReducerContext, row: ItemLifetime) {
     forget(ctx, row.item_guid);
     if !row.paused {
-        // Wake on the next change of the displayed whole seconds. A late
-        // callback deducts actual elapsed time, never one tick per wake.
-        let until_change = (row.remaining_micros - 1).rem_euclid(SECOND) + 1;
-        let due = row.measured_at.saturating_add(until_change);
-        ctx.db.game_item_expiry().insert(ItemExpiry {
-            scheduled_id: 0,
-            scheduled_at: crate::time::schedule_time(
-                ctx,
-                Timestamp::from_micros_since_unix_epoch(due),
-            ),
-            item_guid: row.item_guid,
-        });
+        wake(ctx, &row, row.measured_at);
     }
     ctx.db.game_item_lifetime().insert(row);
 }
@@ -234,28 +237,32 @@ pub(crate) fn resume(ctx: &ReducerContext, owner: u64) -> (bool, Vec<(u64, u32)>
 }
 
 #[reducer]
-pub(crate) fn expire_item(ctx: &ReducerContext, wake: ItemExpiry) {
+pub(crate) fn expire_item(ctx: &ReducerContext, expiry: ItemExpiry) {
     if !crate::time::scheduler_authorized(ctx) {
         return;
     }
-    let Some(mut row) = ctx.db.game_item_lifetime().item_guid().find(wake.item_guid) else {
+    let Some(row) = ctx
+        .db
+        .game_item_lifetime()
+        .item_guid()
+        .find(expiry.item_guid)
+    else {
         return;
     };
     if row.paused {
         return;
     }
-    let Some(item) = ctx.db.game_item_instance().guid().find(wake.item_guid) else {
-        forget(ctx, wake.item_guid);
+    let Some(item) = ctx.db.game_item_instance().guid().find(expiry.item_guid) else {
+        forget(ctx, expiry.item_guid);
         return;
     };
     let now = crate::time::now(ctx).to_micros_since_unix_epoch();
-    row.remaining_micros = row.remaining(now, 0);
-    if row.remaining_micros == 0 {
+    if row.remaining(now, 0) == 0 {
         destroy(ctx, &item);
     } else {
-        row.measured_at = now;
+        // The row keeps its last measure: only a departure or an arrival settles the time.
         crate::native::inventory::duration_changed(ctx, &item, row.seconds(now));
-        save(ctx, row);
+        wake(ctx, &row, now);
     }
 }
 

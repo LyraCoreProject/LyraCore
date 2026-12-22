@@ -341,15 +341,21 @@ pub(crate) fn pass_decay(ctx: &ReducerContext) -> usize {
             continue;
         }
 
-        crate::creatures::despawn_creature_entity(ctx, guid);
-        if let Some(mut spawn) = spawns.guid().find(guid) {
-            spawn.despawn_at = crate::time::timer_never(ctx);
-            // A pool place rolls here, at decay; its winner takes the respawn armed at death.
-            crate::creatures::population::reroll_dead_members_place(ctx, &mut spawn);
-            spawns.guid().update(spawn);
-        }
+        remove_corpse(ctx, guid);
     }
     visited
+}
+
+/// The respawn armed at the death stands.
+pub(crate) fn remove_corpse(ctx: &ReducerContext, guid: u64) {
+    despawn_creature_entity(ctx, guid);
+    let spawns = ctx.db.game_creature_spawn();
+    if let Some(mut spawn) = spawns.guid().find(guid) {
+        spawn.despawn_at = crate::time::timer_never(ctx);
+        // A pool place rolls here, at decay; its winner takes that respawn.
+        crate::creatures::population::reroll_dead_members_place(ctx, &mut spawn);
+        spawns.guid().update(spawn);
+    }
 }
 
 /// CreatureGroup::OnLeaveCombat includes a living original leader drawn into a shared evade.

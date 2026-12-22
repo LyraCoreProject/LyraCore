@@ -1,5 +1,5 @@
 use lyracore_shared::constants::{creature_traits, unit_flags};
-use spacetimedb::{table, ReducerContext, Table};
+use spacetimedb::{table, ReducerContext, Table, TimeDuration};
 
 use crate::{
     game_creature_template, game_skinning_loot, game_spell, game_threat, game_world_entity,
@@ -617,9 +617,10 @@ pub(crate) fn kill_player_by_hit(
         ctx,
         victim_guid,
         attacker_guid,
-        durability_loss,
-        false,
-        character_hit,
+        Some(Blow {
+            pvp: character_hit,
+            durability_loss,
+        }),
     )
 }
 
@@ -630,9 +631,10 @@ pub(crate) fn kill_player(ctx: &ReducerContext, victim_guid: u64, killer_guid: u
         ctx,
         victim_guid,
         killer_guid,
-        DurabilityLoss::Applied,
-        false,
-        false,
+        Some(Blow {
+            pvp: false,
+            durability_loss: DurabilityLoss::Applied,
+        }),
     )
 }
 
@@ -642,6 +644,12 @@ enum DurabilityLoss {
     Spared,
 }
 
+#[derive(Clone, Copy)]
+struct Blow {
+    pvp: bool,
+    durability_loss: DurabilityLoss,
+}
+
 /// Unit::Kill settles the death at the blow, and only the body waits for the spirit form to end.
 /// It saves the self-resurrection choice before shedding the priest's Auras.
 fn enter_redemption(ctx: &ReducerContext, victim: &WorldEntity, killer: u64, pvp: bool) -> bool {
@@ -649,15 +657,18 @@ fn enter_redemption(ctx: &ReducerContext, victim: &WorldEntity, killer: u64, pvp
     use crate::game_spell_effect;
     const PRIEST: u8 = 5;
     let guid = victim.guid;
+    let Some(form) = ctx
+        .db
+        .game_spell()
+        .spell_id()
+        .find(27827u32)
+        .filter(|spell| spell.duration_ms > 0 && spell.duration_ms < u32::MAX)
+    else {
+        return false;
+    };
     if victim.class() != PRIEST
         || !crate::spell::has_aura(ctx, guid, 20711)
         || ctx.db.game_form().form_id().find(32u32).is_none()
-        || !ctx
-            .db
-            .game_spell()
-            .spell_id()
-            .find(27827u32)
-            .is_some_and(|spell| spell.duration_ms > 0 && spell.duration_ms < u32::MAX)
         || !ctx
             .db
             .game_spell_effect()
@@ -685,7 +696,9 @@ fn enter_redemption(ctx: &ReducerContext, victim: &WorldEntity, killer: u64, pvp
     else {
         return false;
     };
-    crate::ghost::record_death(ctx, &priest, pvp);
+    let body_at =
+        crate::time::now(ctx) + TimeDuration::from_micros(i64::from(form.duration_ms) * 1_000);
+    crate::ghost::died(ctx, &mut priest, pvp, body_at);
     priest.redemption_killer = Some(killer);
     priest.health = priest.max_health;
     priest.power = priest.max_power;
@@ -711,8 +724,7 @@ pub(crate) fn finish_redemption(ctx: &ReducerContext, guid: u64) -> bool {
     let Some(killer) = priest.redemption_killer else {
         return false;
     };
-    let pvp = crate::ghost::death(ctx, guid).is_some_and(|row| row.pvp);
-    kill_character(ctx, guid, killer, DurabilityLoss::Spared, true, pvp)
+    kill_character(ctx, guid, killer, None)
 }
 
 /// vmangos `Unit::Kill` spares the gear of a Character that dies in a battleground.
@@ -729,13 +741,12 @@ fn lose_durability(ctx: &ReducerContext, victim_guid: u64, loss: DurabilityLoss)
     }
 }
 
+/// A spirit form ends without a `blow`: the one that began it settled all but the body.
 fn kill_character(
     ctx: &ReducerContext,
     victim_guid: u64,
     killer_guid: u64,
-    durability_loss: DurabilityLoss,
-    finishing_spirit: bool,
-    pvp: bool,
+    blow: Option<Blow>,
 ) -> bool {
     let entities = ctx.db.game_world_entity();
     let Some(victim) = entities
@@ -745,7 +756,7 @@ fn kill_character(
     else {
         return false;
     };
-    if !finishing_spirit {
+    if let Some(blow) = blow {
         if victim.redemption_killer.is_some() {
             return false;
         }
@@ -753,8 +764,8 @@ fn kill_character(
             notify_killer(ctx, killer_guid, victim_guid);
             crate::spell::proc::killing_blow(ctx, killer_guid, &victim, true);
         }
-        if enter_redemption(ctx, &victim, killer_guid, pvp) {
-            lose_durability(ctx, victim_guid, durability_loss);
+        if enter_redemption(ctx, &victim, killer_guid, blow.pvp) {
+            lose_durability(ctx, victim_guid, blow.durability_loss);
             return true;
         }
     }
@@ -766,13 +777,15 @@ fn kill_character(
     victim.redemption_killer = None;
     victim.health = 0;
     victim.dead = true;
-    crate::ghost::died(ctx, &mut victim, pvp);
+    if let Some(blow) = blow {
+        crate::ghost::died(ctx, &mut victim, blow.pvp, crate::time::now(ctx));
+    }
     crate::drunk::sober_on_death(&mut victim);
     super::queued_strike::forget(&mut victim);
     victim.combat_until_ms = crate::time::now_ms(ctx);
     let victim = victim.update(ctx);
     // Before the death removes the victim's Auras: Honorless Target denies the honor.
-    if !finishing_spirit {
+    if blow.is_some() {
         crate::honor::character_died(ctx, &victim);
     }
     crate::creatures::blackwing::died(ctx, &victim);
@@ -789,12 +802,14 @@ fn kill_character(
     crate::creatures::pet::dismiss_with_reagent_refund(ctx, victim_guid);
     crate::spell::charm::uncharm(ctx, victim_guid);
     crate::creatures::mini_pet::remove(ctx, victim_guid);
-    if !finishing_spirit {
+    if blow.is_some() {
         crate::spell::record_self_resurrect_option(ctx, victim_guid);
     }
     crate::spell::remove_auras_on_death(ctx, victim_guid);
     crate::native::loot::close_window(ctx, victim_guid);
-    lose_durability(ctx, victim_guid, durability_loss);
+    if let Some(blow) = blow {
+        lose_durability(ctx, victim_guid, blow.durability_loss);
+    }
     crate::hooks::fire_on_death(
         ctx,
         &crate::hooks::DeathPayload {

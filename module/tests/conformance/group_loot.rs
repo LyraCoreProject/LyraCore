@@ -480,6 +480,35 @@ fn a_won_item_that_did_not_fit_comes_by_mail_when_its_corpse_goes() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_won_item_whose_winner_is_deleted_goes_to_the_other_looters() {
+    let mut stage = stage("group-loot-deleted-winner");
+    let (second, mut second_connection) = stage.second_looter();
+    let group = group_with(&stage, &[second]);
+    stage_roll(
+        &stage.shard,
+        stage.corpse,
+        &group,
+        &[(stage.character, None), (second, Some(vote_kind::PASS))],
+    );
+    stage.fill_backpack();
+    assert_failed_award(&mut stage, vote_kind::NEED, 0x32);
+    assert!(open_corpse_on(&mut second_connection, stage.corpse).is_empty());
+
+    stage
+        .shard
+        .assert_call("debug_delete_character", &[&stage.character.to_string()]);
+
+    assert_eq!(open_corpse_on(&mut second_connection, stage.corpse), [0]);
+    take(&mut second_connection);
+    assert_eq!(carried_by(&stage.shard, second, FIXTURE_JERKY), 1);
+    assert!(stage
+        .shard
+        .query_rows("SELECT id FROM game_mail")
+        .is_empty());
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_greed_winner_with_full_bags_frees_the_item_to_every_looter() {
     let mut stage = stage("group-loot-greed-winner-full-bags");
     let (second, mut second_connection) = stage.second_looter();

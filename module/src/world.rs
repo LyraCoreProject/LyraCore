@@ -615,21 +615,6 @@ pub struct TeleportEvent {
     pub cross_map: bool,
 }
 
-pub(crate) fn apply_zone_transition(
-    ctx: &ReducerContext,
-    entity: &mut WorldEntity,
-    resolved: Option<u32>,
-) {
-    let Some(zone) = resolved.filter(|zone| *zone != entity.zone_id) else {
-        return;
-    };
-    entity.zone_id = zone;
-    if let Some(mut character) = crate::helpers::character_by_guid(ctx, entity.guid) {
-        character.zone_id = zone;
-        ctx.db.game_character().guid().update(character);
-    }
-}
-
 /// vmangos `HandleZoneUpdateOpcode`: settles the Character in the zone at its position. Movement
 /// also resolves the zone when a Character changes floors inside a cell.
 pub(crate) fn refresh_zone(ctx: &ReducerContext, character_guid: u64) -> Result<(), String> {
@@ -640,7 +625,7 @@ pub(crate) fn refresh_zone(ctx: &ReducerContext, character_guid: u64) -> Result<
     }
     let at = position(ctx, &entity);
     if let Some(area) = crate::terrain::area_at_height(ctx, entity.map_id, at.x, at.y, at.z) {
-        apply_zone_transition(ctx, &mut entity, Some(crate::terrain::zone_of(&area)));
+        entity.zone_id = crate::terrain::zone_of(&area);
         crate::rest::check_rest_state(ctx, &mut entity, Some(&area));
         entity.update(ctx);
     }
@@ -1035,18 +1020,23 @@ fn relocate(
     }
     crate::mount::check_area_auras(ctx, player_guid, map_id, [x, y, z], cross_map);
 
-    let chars = ctx.db.game_character();
-    if let Some(mut c) = chars.guid().find(player_guid) {
-        c.map_id = map_id;
-        c.x = x;
-        c.y = y;
-        c.z = z;
-        c.orientation = o;
-        c.pending_instance_id = instance_id;
-        if let Some(area) = &destination_area {
-            c.zone_id = crate::terrain::zone_of(area);
+    if cross_map && !sessionless {
+        // The departure has just saved the unit, which is gone. It arrives with nothing else changed.
+        let chars = ctx.db.game_character();
+        if let Some(mut c) = chars.guid().find(player_guid) {
+            c.map_id = map_id;
+            c.x = x;
+            c.y = y;
+            c.z = z;
+            c.orientation = o;
+            c.pending_instance_id = instance_id;
+            if let Some(area) = &destination_area {
+                c.zone_id = crate::terrain::zone_of(area);
+            }
+            chars.guid().update(c);
         }
-        chars.guid().update(c);
+    } else if let Some(arrived) = entities.guid().find(player_guid) {
+        crate::character::checkpoint_entity(ctx, &arrived);
     }
 
     crate::creatures::leg::halt_at(ctx, player_guid, map_id, instance_id, (x, y, z));
@@ -1079,10 +1069,12 @@ fn relocate(
             }
         }
     }
-    if let Some(aboard) = aboard.filter(|_| cross_map && !sessionless) {
-        crate::transport::reboard(ctx, aboard.passenger);
+    if cross_map && !sessionless {
+        if let Some(aboard) = aboard {
+            crate::transport::reboard(ctx, aboard.passenger);
+        }
+        crate::transport::save(ctx, player_guid, !e.dead);
     }
-    crate::transport::save(ctx, player_guid, !e.dead);
 
     if changes_partition {
         crate::instance::reconcile_instance_removal(ctx, player_guid);
@@ -1256,7 +1248,7 @@ fn apply_movement(
     let map_id = mover.map_id;
     let fall_dmg = update_fall(ctx, &mover, old_flags, opcode.into(), movement);
     let relocated = (x, y, z) != (old_x, old_y, old_z);
-    let progression = (mover.level, mover.xp);
+    let unexplored = (mover.level, mover.xp, mover.zone_id);
     crossing.explore(ctx, &mut mover, relocated);
     if mover.is_player() && (move_time_ms / 1000 != old_move_ms / 1000) {
         let area = crate::terrain::area_at_height(ctx, mover.map_id, mover.x, mover.y, mover.z);
@@ -1303,7 +1295,7 @@ fn apply_movement(
         || trap_nearby
         || snapshot_needs_persist(
             opcode,
-            crossing.changed() || progression != (mover.level, mover.xp),
+            crossing.changed() || unexplored != (mover.level, mover.xp, mover.zone_id),
             mover.movement_flags != old_flags,
             in_void
                 || rose

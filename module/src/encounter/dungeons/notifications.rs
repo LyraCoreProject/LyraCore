@@ -210,18 +210,7 @@ pub(crate) fn apply(
             crate::instance::blackwing_lair::grethok(ctx, source, state);
         }
         MaraudonLarvaSpewer if state == ENCOUNTER_IN_PROGRESS => {
-            let ready = ctx
-                .db
-                .game_gameobject()
-                .by_template_scope()
-                .filter((178559u32, 349u32, instance))
-                .find(|go| !go.despawned && go.state == 0);
-            if let Some(go) = ready {
-                crate::native::object::custom_anim(ctx, go.guid, 0);
-                mobility::schedule_despawn(ctx, source.guid, 0, 4)?;
-            } else {
-                mobility::force_despawn(ctx, source.guid, 0)?;
-            }
+            maraudon::spew_larva(ctx, instance)?;
         }
         MaraudonLarvaSpewer => save(0),
         DireMaulKreeg if state == 4 => dire_maul::tribute::died(

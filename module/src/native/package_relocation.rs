@@ -414,6 +414,7 @@ fn begin(
     }
     crate::combat::disengage(ctx, request.guid);
     crate::actor::stop_movement(ctx, request.guid);
+    crate::transport::disembark(ctx, request.guid);
     transfer::apply_begin(
         &mut CtxShard { ctx },
         request.id,

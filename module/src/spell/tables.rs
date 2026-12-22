@@ -2110,6 +2110,7 @@ impl PendingCast {
             cooldown_category: self.cooldown_category,
             list_pass_ms: None,
             original_caster: None,
+            quest_reward: None,
         }
     }
 }
@@ -2194,6 +2195,8 @@ pub struct PendingSpellImpact {
     // Harmful threat travels per target. Helpful threat travels with the first arrival.
     #[default(None::<Vec<ImpactThreatTarget>>)]
     pub threat_targets: Option<Vec<ImpactThreatTarget>>,
+    #[default(None::<u64>)]
+    pub quest_reward: Option<u64>,
 }
 
 #[table(accessor = game_spell_impact_event_live, public, event)]

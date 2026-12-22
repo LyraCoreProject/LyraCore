@@ -13,7 +13,7 @@ pub(super) fn scripted_healthstone(spell: u32) -> bool {
     matches!(spell, 6201 | 6202 | 5699 | 11729 | 11730)
 }
 
-pub(super) fn product(ctx: &ReducerContext, caster: u64, e: &crate::SpellEffect) -> u32 {
+pub(crate) fn product(ctx: &ReducerContext, caster: u64, e: &crate::SpellEffect) -> u32 {
     let base = e.p0.max(0) as u32;
     if !scripted_healthstone(e.spell_id) {
         return base;

@@ -815,6 +815,7 @@ pub fn begin_transfer(
     // End live sessions before fencing Transfer while partner Relays can resolve the Character.
     crate::trade::cancel_trade_for(ctx, character_guid);
     crate::duel::interrupt_duel_for(ctx, character_guid);
+    crate::transport::disembark(ctx, character_guid);
     apply_begin(
         &mut CtxShard { ctx },
         transfer_id,

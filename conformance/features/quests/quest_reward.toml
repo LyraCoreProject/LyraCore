@@ -203,7 +203,7 @@ source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52da
 
 [[deliberate_deviations]]
 id = "owed_reward_spell"
-result = "A reward spell that a logout or a restart interrupts, or whose Item does not fit in the bags, stays owed, and the Character casts it at each login until it succeeds. The Reference Server drops an interrupted cast, except that a login repeats a teaching spell, and gives no Item to full bags."
+result = "A reward spell stays owed until it reaches the Character: until its effects land, its projectile lands or its Aura fires the trigger that pays. If a logout, a death or a restart comes first, or if the bags cannot take every Item that it creates, the Character casts it again at each world entry. The Reference Server drops such a cast, except that a login repeats a teaching spell, and gives full bags no Item and nearly full bags a part of the stack."
 reason = "The turn-in cannot be repeated, so the Character would lose a reward it has earned (ADR 0013)."
 source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp"
 
@@ -256,6 +256,36 @@ rung = "durable_module"
 [[tests]]
 path = "module/tests/conformance/quest_reward_spell.rs"
 function = "a_timed_reward_that_a_logout_interrupts_is_cast_once_at_the_next_login"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/conformance/quest_reward_spell.rs"
+function = "a_reward_whose_character_dies_before_the_cast_ends_comes_at_a_later_login"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/conformance/quest_reward_spell.rs"
+function = "a_reward_in_flight_is_owed_until_it_lands"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/conformance/quest_reward_spell.rs"
+function = "a_reward_in_flight_at_a_login_is_paid_once"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/conformance/quest_reward_spell.rs"
+function = "a_reward_that_an_aura_triggers_is_owed_until_the_trigger_fires"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/conformance/quest_reward_spell.rs"
+function = "an_owed_reward_that_teaches_and_gives_is_paid_once_at_login"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/conformance/quest_reward_spell.rs"
+function = "a_reward_that_fits_only_in_part_stays_owed_as_a_whole"
 rung = "durable_module"
 
 [[tests]]

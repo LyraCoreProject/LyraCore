@@ -71,7 +71,7 @@ impl CellCrossing {
                 crate::exploration::check_area_exploration(ctx, entity, &area);
             }
             // A player can change floors without leaving the horizontal cell.
-            super::apply_zone_transition(ctx, entity, Some(crate::terrain::zone_of(&area)));
+            entity.zone_id = crate::terrain::zone_of(&area);
         }
     }
 

@@ -308,6 +308,9 @@ pub(crate) fn set_character_level(
         }
         e.update(ctx);
         crate::spell::recompute_sheet(ctx, character_guid);
+        if let Some(levelled) = entities.guid().find(character_guid) {
+            crate::character::checkpoint_entity(ctx, &levelled);
+        }
     }
     crate::battleground::level_changed(ctx, character_guid, level);
     crate::creatures::owner_levelled(ctx, character_guid, level);

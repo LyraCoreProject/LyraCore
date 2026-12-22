@@ -204,8 +204,9 @@ of money, XP or level.
 The respawn time is rolled at death and written to `game_creature_spawn.respawn_at` in the same
 transaction, as vMaNGOS saves it at death (`Creature::SetDeathState`). It lived on the corpse timer
 until stage 2 and moved to the spawn row only when the corpse decayed. `arm_corpse` updates that row
-at death anyway, so this adds no write. The respawn pass leaves a spawn whose creature lies dead to
-the decay pass.
+at death anyway, so this adds no write. A script that removes the corpse early keeps the time, because
+`Creature::ForcedDespawn` gives only a living creature a new death. The respawn pass leaves a spawn
+whose creature lies dead to the decay pass.
 
 Stage 3 has to look at two kinds of script. Some remove an Instance creature without arming a timer;
 they have to arm one, or the creature returns. Others arm `respawn_at` for a creature that still
@@ -218,12 +219,18 @@ the creature was dead.
 stage 2:
 
 - `WorldEntity::write` saves the whole Character whenever its money, XP, level, bank slots, death or
-  ghost state changes, in the same transaction. It saves the whole Character so that the copy is
-  always a state the player was in, never new money beside an old level.
+  ghost state, zone or rest changes, in the same transaction. It saves the whole Character so that
+  the copy is always a state the player was in, never new money beside an old level. A teleport and a
+  landing save the whole Character as well. An Architecture Test names every other function that
+  writes one of those columns, each with its reason: the Character has no unit, or the departure in
+  the same transaction saved it, or the transaction ends with the save.
 - The save takes what only a logout used to save: the seat on a Transport, the current summon, and
   the health and Auras of a Hunter pet. The dungeon exit and the deferred graveyard stay with the
   departure, which reads them from the saved Character instead of the unit row.
-- Every save stamps `saved_at_micros`.
+- Every save stamps `saved_at_micros`, and a restart counts on from there. So whatever settles an
+  interval of time for a Character ends with a save: a login, a logout and the rest that an inn gives
+  every ten seconds. A new Character has a stamp from the start. The countdown of an Item only shows
+  the time and settles nothing until its owner leaves.
 - An Architecture Test names each `game_world_entity` column that a Character uses as owned, saved
   or derived. A new column fails it until someone decides.
 
@@ -259,23 +266,30 @@ it, so a Character that had not released its spirit lies where it died. That hol
 Spirit of Redemption too. Honor, durability loss and that row used to wait on the unit until the
 spirit form ended, and a crash would have dropped all three. In vMaNGOS `Unit::Kill` settles them at
 the killing blow (`Unit.cpp:1100`, `1180`, `1199`), and only the body waits; stage 2 does the same.
+The corpse reclaim streak and the release after six minutes are written at the blow too. They count
+from the end of the spirit form, where `Player::KillPlayer` starts them, and that end writes neither.
 The departure still has to remove the Aura of the spirit form (27827) from a Priest it leaves dead.
 
 ### Rewards that are owed
 
-- **A quest reward with a cast time.** A turn-in marks the quest rewarded and queues the spell in
-  `game_delayed_spell_action`, which becomes volatile. If the player left first, only a spell that
-  teaches was repeated at login (`recover_reward_spells`); an Item or an Aura was lost. Since stage 2
-  the turn-in also inserts a row in the Character-owned table `game_quest_reward_spell`, the cast
-  deletes it when it succeeds, and a login casts what is still there on the Character. A cast that
-  creates an Item succeeds even when the Item does not fit, so the reward checks the bags first and
-  stays owed until a login finds room.
+- **A quest reward that comes later.** A turn-in marks the quest rewarded and casts its spell on the
+  Character. That spell can take a cast time, fly, or put an Aura on the Character whose trigger
+  teleports it. If the player left first, only a spell that teaches was repeated at login
+  (`recover_reward_spells`); an Item or an Aura was lost. Since stage 2 the turn-in also inserts a row
+  in the Character-owned table `game_quest_reward_spell`, and world entry casts what is still there.
+  **The row goes in the transaction that delivers the reward, and one function decides that:**
+  `reward_spell::arrived`, called where the effects of a cast or of its impact have landed on the
+  Character. A cast that was accepted proves nothing, because its target can die or leave before it
+  ends. A spell whose Aura carries the reward has not arrived until that Aura fires. A reward is paid
+  whole or stays owed: before each cast `check_delivery` asks for a living Character with room for
+  every Item that the spell creates. World entry repeats a lost lesson only if nothing owes it.
 - **A won Item.** `settle_roll_grant` leaves the Item on the corpse, reserved for the winner, if the
   winner has full bags after Need or is out of the world. `award_single_roller` does the same. Since
   stage 2 that row is marked as won, and `clear_drops`, which every removal of loot goes through,
   mails each won Item before it deletes the row. That covers the ordinary decay, which used to lose
   the Item, and the restart, where the start ends each corpse as the decay does. The letter comes
-  from the creature. On a chest a won Item needs nothing, because the chest and its loot are durable.
+  from the creature. A Character that is deleted leaves what it had won to the other looters. On a
+  chest a won Item needs nothing, because the chest and its loot are durable.
 - **An open Loot Roll** has decided nothing. It ends without a winner at a restart, because those who
   had not answered yet would lose their chance.
 
@@ -322,8 +336,11 @@ Each stage leaves a Realm that is safe to run. Each is one PR, except stage 2, w
    either half can ship first.
    - *Owned and owed* (§5, §6): the complete save, the respawn time at death, the settled death of a
      Priest, the reward spells and the mailed Items. The native check `crash` kills the Host at
-     random moments while Characters loot, trade, level, turn in quests and buy. It reads the last
-     committed state from the commit log and compares what they own and are owed with it.
+     random moments while Characters loot, trade, level, learn, turn in quests and buy, with reward
+     spells in flight and with corpses that go while they hold a won Item. It reads the last
+     committed state from the commit log. After the start, and again after the login, each Character
+     must have exactly what it owned and was owed then, no less and no more, and in the end every
+     won Item must have come by mail.
    - *Shard Stop* (§4) and the save every minute. A native check stops the Host with SIGTERM and
      with SIGINT while Characters move and fight, and finds each at its last position, health and
      power. A Shard that hangs does not keep the process past its 10 seconds.
