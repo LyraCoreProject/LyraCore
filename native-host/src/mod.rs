@@ -24,6 +24,9 @@ mod stop;
 #[path = "native_wire.rs"]
 mod wire;
 
+/// How long a player waits at the door for a publish.
+const PUBLISH_WAIT: Duration = Duration::from_secs(5);
+
 #[derive(Clone, Copy, Debug)]
 enum Listener {
     World,
@@ -85,7 +88,7 @@ async fn serve_ports(
     open_shards(&ctx).await?;
     let closed: Vec<_> = closed_shards(&ctx)?
         .iter()
-        .map(|replica| stop::shard_name(&ctx, replica.id))
+        .map(|shard| stop::shard_name(&ctx, shard.replica.id))
         .collect();
     if !closed.is_empty() {
         log::error!(
@@ -110,24 +113,47 @@ async fn serve_ports(
     Ok(())
 }
 
-/// The Shards that answer no call now: closed, not opened yet, or held by a publish. Players enter
-/// only while there is none, because what they do on one Shard can need any other.
-fn closed_shards(ctx: &StandaloneEnv) -> Result<Vec<Replica>> {
-    let mut replicas = ctx.control_db.get_replicas()?;
-    replicas.retain(|replica| replica.leader && !ctx.host_controller.is_open(replica.id));
-    Ok(replicas)
+struct ClosedShard {
+    replica: Replica,
+    /// A publish holds it, or it opens now.
+    held: bool,
 }
 
-fn require_open_shards(ctx: &StandaloneEnv) -> Result<()> {
-    ensure!(closed_shards(ctx)?.is_empty(), "a Shard is closed");
-    Ok(())
+/// The Shards that answer no call now.
+fn closed_shards(ctx: &StandaloneEnv) -> Result<Vec<ClosedShard>> {
+    let mut closed = Vec::new();
+    for replica in ctx.control_db.get_replicas()? {
+        let open = ctx.host_controller.is_open(replica.id);
+        if replica.leader && open != Some(true) {
+            let held = open.is_none();
+            closed.push(ClosedShard { replica, held });
+        }
+    }
+    Ok(closed)
+}
+
+/// Whether a player may enter now: only while every Shard is open, because what a player does on one
+/// can need any other. Waits once if a publish is all that holds the player up.
+async fn admits(ctx: &StandaloneEnv) -> Result<bool> {
+    let closed = closed_shards(ctx)?;
+    if closed.is_empty() || closed.iter().any(|shard| !shard.held) {
+        return Ok(closed.is_empty());
+    }
+    let released = async {
+        for shard in closed {
+            let replica_id = shard.replica.id;
+            ctx.host_controller.until_released(replica_id).await;
+        }
+    };
+    let _ = tokio::time::timeout(PUBLISH_WAIT, released).await;
+    Ok(closed_shards(ctx)?.is_empty())
 }
 
 /// Opens the closed Shards side by side. It leaves one alone that failed to start, because only a
 /// publish can help that.
 async fn open_shards(ctx: &StandaloneEnv) -> Result<()> {
     let mut opening = JoinSet::new();
-    for replica in closed_shards(ctx)? {
+    for ClosedShard { replica, .. } in closed_shards(ctx)? {
         let Some(database) = ctx.control_db.get_database_by_id(replica.database_id)? else {
             continue;
         };
@@ -297,7 +323,7 @@ async fn connect(
     slot: tokio::sync::OwnedSemaphorePermit,
     stopping: stop::Stopping,
 ) -> Result<()> {
-    if !closed_shards(&ctx)?.is_empty() {
+    if !admits(&ctx).await? {
         drop(socket);
         // A Module that panicked is gone, and with the players shut out nobody else may ask for it.
         static OPENING: Semaphore = Semaphore::const_new(1);
@@ -400,7 +426,7 @@ async fn serve(
         let proof = wire::read_client(&mut socket, None);
         let (opcode, body) = stop::unless_begun(&mut stopping, proof).await?;
         // The client can take its time, and a Shard may have closed since it connected.
-        require_open_shards(ctx)?;
+        ensure!(admits(ctx).await?, "a Shard is closed");
         request(client, "native_world_receive", &(opcode, body)).await?;
         let reply = deliveries.recv().await.context("native feed closed")?;
         let Some(cipher) = reply.cipher else {
@@ -547,7 +573,7 @@ async fn serve_logon(
             let frame = wire::read_logon(&mut socket);
             let frame = stop::unless_begun(&mut stopping, frame).await?;
             if !authenticated {
-                require_open_shards(ctx)?;
+                ensure!(admits(ctx).await?, "a Shard is closed");
             }
             request(&client, "native_logon_receive", &(frame, entropy::<32>())).await?;
             let delivery = deliveries.recv().await.context("native feed closed")?;

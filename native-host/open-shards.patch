@@ -1,8 +1,8 @@
 diff --git i/crates/core/src/host/host_controller.rs w/crates/core/src/host/host_controller.rs
-index b7dd8ff..fecd7fd 100644
+index b7dd8ff..578c666 100644
 --- i/crates/core/src/host/host_controller.rs
 +++ w/crates/core/src/host/host_controller.rs
-@@ -505,12 +505,40 @@ impl HostController {
+@@ -505,12 +505,45 @@ impl HostController {
          // We didn't find a running module, so take a write lock.
          // Since [`tokio::sync::RwLock`] doesn't support upgrading of read locks,
          // we'll need to check again if a module was added meanwhile.
@@ -25,14 +25,19 @@ index b7dd8ff..fecd7fd 100644
 +        Ok(())
 +    }
 +
-+    /// Whether the module of the replica has started. A replica that is being launched or updated
-+    /// counts as closed.
-+    pub fn is_open(&self, replica_id: u64) -> bool {
-+        let cell = self.hosts.lock().get(&replica_id).cloned();
-+        cell.is_some_and(|cell| {
-+            cell.try_read()
-+                .is_ok_and(|host| host.as_ref().is_some_and(Host::started))
-+        })
++    /// Whether the module of the replica has started. `None` while a launch or an update holds the
++    /// replica.
++    pub fn is_open(&self, replica_id: u64) -> Option<bool> {
++        let Some(cell) = self.hosts.lock().get(&replica_id).cloned() else {
++            return Some(false);
++        };
++        let host = cell.try_read().ok()?;
++        Some(host.as_ref().is_some_and(Host::started))
++    }
++
++    /// Returns when no launch or update holds the replica, or after 5 seconds.
++    pub async fn until_released(&self, replica_id: u64) {
++        let _ = self.acquire_read_lock(replica_id).await;
 +    }
 +
 +    async fn launch_locked(
@@ -44,7 +49,7 @@ index b7dd8ff..fecd7fd 100644
          if let Some(host) = &*guard {
              trace!(
                  "cached host {}/{} (lock upgrade)",
-@@ -722,7 +750,7 @@ impl HostController {
+@@ -722,7 +755,7 @@ impl HostController {
          self.update_module_inner(database, replica_id, async move |this, mut host| {
              let update_result = async {
                  let installed = host.module.borrow().info.module_hash;
@@ -53,7 +58,7 @@ index b7dd8ff..fecd7fd 100644
                      // The installed program is published whole, so it runs alone from here on.
                      host.patch_module(
                          this.runtimes.clone(),
-@@ -739,7 +767,7 @@ impl HostController {
+@@ -739,7 +772,7 @@ impl HostController {
                      .relational_db()
                      .with_read_only(Workload::Internal, |tx| crate::db::environment::snapshot(tx))?;
                  let environment = environment.resulting_values(&previous)?;
@@ -62,7 +67,7 @@ index b7dd8ff..fecd7fd 100644
                      if environment == previous {
                          return Ok(UpdateDatabaseResult::NoUpdateNeeded);
                      }
-@@ -992,7 +1020,8 @@ impl HostController {
+@@ -992,7 +1025,8 @@ impl HostController {
          // This waits for a publish that is running. The lock is never released, so no later publish
          // can replace a module that has stopped with one that runs.
          let host = cell.read_owned().await;
@@ -72,7 +77,7 @@ index b7dd8ff..fecd7fd 100644
          std::mem::forget(host);
          let Some(module) = module else {
              return Ok(None);
-@@ -1355,7 +1384,9 @@ struct Host {
+@@ -1355,7 +1389,9 @@ struct Host {
      idc_client: reqwest::Client,
      /// IDC actor for the current module. [`ModuleHost::exit`] drains it;
      /// dropping this handle aborts the task if shutdown cannot finish.
@@ -83,7 +88,7 @@ index b7dd8ff..fecd7fd 100644
  }
  
  /// The reducer that rebuilds what a module keeps in volatile tables.
-@@ -1402,18 +1433,67 @@ async fn call_shard_reducer(module_host: &ModuleHost, reducer: &str) -> anyhow::
+@@ -1402,18 +1438,67 @@ async fn call_shard_reducer(module_host: &ModuleHost, reducer: &str) -> anyhow::
      }
      let database_identity = info.database_identity;
      let args = FunctionArgs::Bsatn(spacetimedb_lib::bsatn::to_vec(&(&volatile,))?.into());
@@ -153,7 +158,7 @@ index b7dd8ff..fecd7fd 100644
  impl Host {
      /// Attempt to instantiate a [`Host`] from persistent storage.
      ///
-@@ -1443,7 +1523,7 @@ impl Host {
+@@ -1443,7 +1528,7 @@ impl Host {
          let (tx_metrics_queue, tx_metrics_recorder_task) = spawn_tx_metrics_recorder(&runtime);
          let tx_metrics_recorder_task = guard(tx_metrics_recorder_task, |task| task.abort());
  
@@ -162,7 +167,7 @@ index b7dd8ff..fecd7fd 100644
              db::Storage::Memory => RelationalDB::open(
                  database.database_identity,
                  database.owner_identity,
-@@ -1644,43 +1724,34 @@ impl Host {
+@@ -1644,43 +1729,34 @@ impl Host {
              idc_starter,
          } = launched;
  
@@ -229,7 +234,7 @@ index b7dd8ff..fecd7fd 100644
          let disk_metrics_recorder_task: spacetimedb_runtime::AbortHandle =
              tokio::spawn(metric_reporter(replica_ctx.clone())).abort_handle().into();
          let view_cleanup_task = spawn_view_cleanup_loop(replica_ctx.relational_db().clone(), &runtime);
-@@ -1751,6 +1822,11 @@ impl Host {
+@@ -1751,6 +1827,11 @@ impl Host {
          .await
      }
  
@@ -241,7 +246,7 @@ index b7dd8ff..fecd7fd 100644
      /// Attempt to replace this [`Host`]'s [`ModuleHost`] with a new one running
      /// the program `program_hash`.
      ///
-@@ -1808,6 +1884,18 @@ impl Host {
+@@ -1808,6 +1889,18 @@ impl Host {
          )
          .await?;
  
@@ -260,7 +265,7 @@ index b7dd8ff..fecd7fd 100644
          // Only replace the module + scheduler if the update succeeded.
          // Otherwise, we want the database to continue running with the old state.
          match update_result {
-@@ -1816,13 +1904,13 @@ impl Host {
+@@ -1816,13 +1909,13 @@ impl Host {
                  scheduler_starter.start(&module)?;
                  let old_module = self.module.send_replace(module.clone());
                  old_module.exit().await;
@@ -276,7 +281,7 @@ index b7dd8ff..fecd7fd 100644
              }
  
              // In this case, we need to disconnect all clients connected to the old module
-@@ -1849,13 +1937,13 @@ impl Host {
+@@ -1849,13 +1942,13 @@ impl Host {
                  // Dropping old_watcher afterwards disconnects its remaining watchers.
                  let old_module = old_watcher.borrow().clone();
                  old_module.exit().await;
@@ -292,7 +297,7 @@ index b7dd8ff..fecd7fd 100644
              }
              _ => {}
          }
-@@ -1878,6 +1966,7 @@ impl Host {
+@@ -1878,6 +1971,7 @@ impl Host {
          on_panic: impl Fn() + Send + Sync + 'static,
          core: AllocatedJobCore,
      ) -> anyhow::Result<()> {
@@ -300,7 +305,7 @@ index b7dd8ff..fecd7fd 100644
          let replica_ctx = &self.replica_ctx;
          let database_identity = replica_ctx.database_identity;
          let (scheduler, scheduler_starter) = Scheduler::open(replica_ctx.relational_db().clone());
-@@ -1909,13 +1998,13 @@ impl Host {
+@@ -1909,13 +2003,13 @@ impl Host {
          let old_module = self.module.send_replace(module.clone());
          keep();
          old_module.exit().await;
