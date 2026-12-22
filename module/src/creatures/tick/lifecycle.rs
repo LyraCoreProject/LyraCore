@@ -9,15 +9,14 @@ use crate::creatures::rest::game_creature_event_mount;
 use crate::creatures::stitches;
 use crate::{game_creature_spawn, game_creature_template, CreatureSpawn};
 
-/// Keep the death's roll separate from the mutable loot deadline. The spawn's respawn index
-/// only takes over once the corpse (including any outstanding rolls) has left the world.
+/// How long a corpse lies. When its creature returns is `CreatureSpawn::respawn_at`.
 #[table(accessor = game_creature_corpse_timer)]
 pub struct CreatureCorpseTimer {
     #[primary_key]
     pub creature_guid: u64,
     pub rank_secs: u32,
     pub base_secs: u32,
-    pub respawn_at: Timestamp,
+    pub died_at: Timestamp,
     pub decay_at: Timestamp,
     #[default(0i64)]
     pub public_skinning_micros: i64,
@@ -56,7 +55,7 @@ impl CreatureCorpseTimer {
             creature_guid,
             rank_secs,
             base_secs,
-            respawn_at: after_ms(now, i64::from(base_secs) * 1_000),
+            died_at: now,
             decay_at: after_ms(now, decay_ms),
             public_skinning_micros: after_ms(now, 5000).to_micros_since_unix_epoch(),
         }
@@ -67,10 +66,10 @@ impl CreatureCorpseTimer {
     }
 
     // Creature::AllLootRemovedFromCorpse with Rate.Corpse.Decay.Looted = 0.
-    fn loot(&mut self, now: Timestamp, skinned: bool) {
+    fn loot(&mut self, now: Timestamp, respawn_at: Timestamp, skinned: bool) {
         let delay_ms = i64::from(self.base_secs) * 1_000 / 3;
         let looted = after_ms(now, delay_ms);
-        self.decay_at = if skinned || self.respawn_at < now {
+        self.decay_at = if skinned || respawn_at < now {
             now
         } else if self.base_secs > self.rank_secs {
             looted
@@ -79,8 +78,9 @@ impl CreatureCorpseTimer {
         };
     }
 
-    fn spawn_deadline(&self) -> Timestamp {
-        self.decay_at.min(self.respawn_at)
+    /// When a summon without a spawn row is due again.
+    pub(crate) fn summon_respawn_at(&self) -> Timestamp {
+        after_ms(self.died_at, i64::from(self.base_secs) * 1_000)
     }
 }
 
@@ -124,13 +124,32 @@ pub(crate) fn arm_corpse(ctx: &ReducerContext, creature: &WorldEntity) {
         let adjusted = crate::encounter::ruins::respawn_seconds(ctx, creature).unwrap_or(adjusted);
         let adjusted = if creature.entry == 7956 { 10 } else { adjusted };
         timer.base_secs = base;
-        timer.respawn_at = after_ms(now, i64::from(adjusted) * 1_000);
-        spawn.despawn_at = timer.spawn_deadline();
+        spawn.respawn_at =
+            if spawn.map_id == 30 && crate::creatures::alterac_command::warmaster(spawn.entry) {
+                crate::time::timer_never(ctx)
+            } else {
+                after_ms(now, i64::from(adjusted) * 1_000)
+            };
+        spawn.despawn_at = timer.decay_at.min(spawn.respawn_at);
         spawns.guid().update(spawn);
     }
     let timers = ctx.db.game_creature_corpse_timer();
     timers.creature_guid().delete(creature.guid);
     timers.insert(timer);
+}
+
+/// Ends the death of a creature that stands up again where it fell.
+pub(crate) fn cancel_corpse(ctx: &ReducerContext, guid: u64) {
+    ctx.db
+        .game_creature_corpse_timer()
+        .creature_guid()
+        .delete(guid);
+    let spawns = ctx.db.game_creature_spawn();
+    if let Some(mut spawn) = spawns.guid().find(guid) {
+        spawn.respawn_at = crate::time::timer_never(ctx);
+        spawn.despawn_at = spawn.respawn_at;
+        spawns.guid().update(spawn);
+    }
 }
 
 pub(crate) fn corpse_looted(ctx: &ReducerContext, guid: u64) {
@@ -147,12 +166,14 @@ pub(crate) fn corpse_looted(ctx: &ReducerContext, guid: u64) {
     {
         return;
     }
-    timer.loot(crate::time::now(ctx), corpse.skinned);
+    let now = crate::time::now(ctx);
     let spawns = ctx.db.game_creature_spawn();
     if let Some(mut spawn) = spawns.guid().find(guid) {
-        spawn.despawn_at = timer.spawn_deadline();
+        timer.loot(now, spawn.respawn_at, corpse.skinned);
+        spawn.despawn_at = timer.decay_at.min(spawn.respawn_at);
         spawns.guid().update(spawn);
     } else {
+        timer.loot(now, timer.summon_respawn_at(), corpse.skinned);
         crate::creatures::eventai::mobility::corpse_changed(ctx, guid);
     }
     timers.creature_guid().update(timer);
@@ -320,31 +341,10 @@ pub(crate) fn pass_decay(ctx: &ReducerContext) -> usize {
             continue;
         }
 
-        let timer = ctx
-            .db
-            .game_creature_corpse_timer()
-            .creature_guid()
-            .find(guid);
         crate::creatures::despawn_creature_entity(ctx, guid);
         if let Some(mut spawn) = spawns.guid().find(guid) {
-            spawn.respawn_at = match timer {
-                _ if spawn.map_id == 30
-                    && crate::creatures::alterac_command::warmaster(spawn.entry) =>
-                {
-                    crate::time::timer_never(ctx)
-                }
-                Some(timer) => timer.respawn_at.max(now_ts),
-                // Corpses already lying at upgrade have only the old one-minute deadline.
-                None if spawn.respawn_secs == 0 && spawn.respawn_max_secs == 0 => {
-                    after_ms(now_ts, crate::combat::RESPAWN_MICROS / 1_000)
-                }
-                None => {
-                    let (_, delay) = spawn.respawn_delays(ctx.random(), ctx.random());
-                    after_ms(spawn.despawn_at, (i64::from(delay) - 60) * 1_000).max(now_ts)
-                }
-            };
             spawn.despawn_at = crate::time::timer_never(ctx);
-            // A pool place rolls here, at decay; its winner takes the respawn armed above.
+            // A pool place rolls here, at decay; its winner takes the respawn armed at death.
             crate::creatures::population::reroll_dead_members_place(ctx, &mut spawn);
             spawns.guid().update(spawn);
         }
@@ -369,19 +369,6 @@ pub(crate) fn respawn_on_evade(ctx: &ReducerContext, member: &WorldEntity) {
     }
 }
 
-// BattleGround::CanBeSpawned: at this pin a creature has at most one event.
-// battle::show_creature removes a hidden copy's corpse and disarms its spawn,
-// so only an active copy can have a pending death deadline.
-fn group_respawn_pending(
-    now: Timestamp,
-    spawn_deadline: Timestamp,
-    corpse: Option<&CreatureCorpseTimer>,
-    disabled: impl FnOnce(Timestamp) -> bool,
-) -> bool {
-    let deadline = corpse.map_or(spawn_deadline, |timer| timer.respawn_at);
-    deadline > now && !disabled(deadline)
-}
-
 fn respawn_group(
     ctx: &ReducerContext,
     member: &CreatureSpawn,
@@ -402,40 +389,33 @@ fn respawn_peers(
 ) {
     let now = crate::time::now(ctx);
     let spawns = ctx.db.game_creature_spawn();
-    let timers = ctx.db.game_creature_corpse_timer();
     for source in sources {
         for mut peer in spawn_and_copies(ctx, source) {
+            // BattleGround::CanBeSpawned: a hidden copy has its respawn off.
             if peer.map_id != member.map_id
                 || peer.instance_id != member.instance_id
                 || peer.guid == member.guid
+                || !peer.respawn_pending(ctx)
             {
                 continue;
             }
-            // During corpse decay the pending respawn belongs to the corpse timer.
-            let corpse = timers.creature_guid().find(peer.guid);
-            if !group_respawn_pending(now, peer.respawn_at, corpse.as_ref(), |deadline| {
-                crate::time::is_never(ctx, deadline)
-            }) {
-                continue;
-            }
-            if let Some(mut timer) = corpse {
+            if let Some(unit) = ctx.db.game_world_entity().guid().find(peer.guid) {
+                if !unit.dead {
+                    continue;
+                }
+                peer.respawn_at = now;
                 if corpse_loot_is_open(ctx, peer.guid) {
-                    timer.respawn_at = now;
-                    timers.creature_guid().update(timer);
                     peer.despawn_at = now;
                     spawns.guid().update(peer);
                     continue;
                 }
                 despawn_creature_entity(ctx, peer.guid);
                 peer.despawn_at = crate::time::timer_never(ctx);
-                peer.respawn_at = now;
                 crate::creatures::population::reroll_dead_members_place(ctx, &mut peer);
                 if crate::time::is_never(ctx, peer.respawn_at) {
                     spawns.guid().update(peer);
                     continue;
                 }
-            } else if ctx.db.game_world_entity().guid().find(peer.guid).is_some() {
-                continue;
             }
             peer.respawn_at = now;
             spawns.guid().update(peer.clone());
@@ -487,6 +467,7 @@ fn place_in_formation(ctx: &ReducerContext, spawn: &mut CreatureSpawn) {
 
 pub(crate) fn pass_respawn(ctx: &ReducerContext) -> usize {
     let now_ts = crate::time::now(ctx);
+    let entities = ctx.db.game_world_entity();
     let spawns = ctx.db.game_creature_spawn();
     let mut visited = 0usize;
     const MAX_RESPAWNS_PER_TICK: usize = 256;
@@ -494,6 +475,13 @@ pub(crate) fn pass_respawn(ctx: &ReducerContext) -> usize {
         .by_respawn_at()
         .filter(..=now_ts)
         .inspect(|_| visited += 1)
+        // Loot can hold a corpse past its respawn; the decay pass removes it first.
+        .filter(|spawn| {
+            !entities
+                .guid()
+                .find(spawn.guid)
+                .is_some_and(|unit| unit.dead)
+        })
         // Leave blocked spawns due without letting them starve later rows.
         .filter(|spawn| crate::creatures::linking::can_spawn(ctx, spawn))
         .take(MAX_RESPAWNS_PER_TICK)
@@ -527,9 +515,7 @@ pub(crate) fn load_creature(
             .filter(|s| s.map_id == map && s.instance_id == instance)
             .max_by_key(|s| ctx.db.game_world_entity().guid().find(s.guid).is_some())?;
         if ctx.db.game_world_entity().guid().find(spawn.guid).is_some()
-            || group_respawn_pending(crate::time::now(ctx), spawn.respawn_at, None, |t| {
-                crate::time::is_never(ctx, t)
-            })
+            || spawn.respawn_pending(ctx)
         {
             return Some(spawn);
         }
@@ -689,7 +675,6 @@ pub(crate) fn show_spawn_for_events(ctx: &ReducerContext, source_guid: u64, show
 }
 
 /// A stopped pool keeps its dead members' respawn times across event starts.
-/// Move a corpse's deadline onto the spawn before despawning clears its timer.
 pub(crate) fn hide_spawn_for_events(ctx: &ReducerContext, source_guid: u64) -> usize {
     let spawns = ctx.db.game_creature_spawn();
     let entities = ctx.db.game_world_entity();
@@ -704,11 +689,7 @@ pub(crate) fn hide_spawn_for_events(ctx: &ReducerContext, source_guid: u64) -> u
             continue;
         }
         let respawn_at = if keep_respawn {
-            ctx.db
-                .game_creature_corpse_timer()
-                .creature_guid()
-                .find(spawn.guid)
-                .map_or(spawn.respawn_at, |timer| timer.respawn_at)
+            spawn.respawn_at
         } else {
             crate::time::timer_never(ctx)
         };
@@ -780,27 +761,13 @@ mod tests {
     }
 
     #[test]
-    fn battleground_groups_revive_active_corpses_and_waiting_copies_but_not_hidden_copies() {
-        let off = at(i64::from(u32::MAX) * 1000);
-        let pending = |deadline, corpse| {
-            group_respawn_pending(at(1000), deadline, corpse, |time| time == off)
-        };
-        let corpse = normal(60);
-        assert!(pending(off, Some(&corpse)));
-        assert!(pending(corpse.respawn_at, None));
-        assert!(!pending(off, None));
-        assert!(!pending(at(1000), None));
-    }
-
-    #[test]
     fn stitches_watchman_decays_in_an_hour_and_loot_uses_a_week() {
         let (corpse, respawn) = stitches::WATCHMAN_DELAYS_SECS;
         let mut timer = CreatureCorpseTimer::new(1, at(5000), corpse, respawn, false);
         assert_eq!(timer.decay_at, at(3_605_000));
-        assert_eq!(timer.respawn_at, at(604_805_000));
-        timer.loot(at(60_000), false);
+        assert_eq!(timer.summon_respawn_at(), at(604_805_000));
+        timer.loot(at(60_000), at(604_805_000), false);
         assert_eq!(timer.decay_at, at(201_660_000));
-        assert_eq!(timer.respawn_at, at(604_805_000));
     }
 
     #[test]
@@ -812,37 +779,24 @@ mod tests {
     }
 
     #[test]
-    fn a_persistent_corpse_leaves_when_its_respawn_is_due() {
-        assert_eq!(normal(0).spawn_deadline(), at(0));
-        assert_eq!(normal(60).spawn_deadline(), at(60_000));
-        assert_eq!(normal(600).spawn_deadline(), at(300_000));
-        let mut late = normal(180);
-        late.loot(at(150_000), false);
-        assert_eq!(late.spawn_deadline(), at(180_000));
-    }
-
-    #[test]
     fn a_looted_corpse_uses_the_base_delay_in_whole_milliseconds() {
         let mut timer = normal(181);
-        timer.respawn_at = at(199_000);
-        timer.loot(at(10_000), false);
+        timer.loot(at(10_000), at(199_000), false);
         assert_eq!(timer.decay_at, at(70_333));
-        assert_eq!(timer.respawn_at, at(199_000));
     }
 
     #[test]
     fn only_a_long_respawn_can_extend_the_remaining_corpse_time() {
         let mut short = normal(300);
-        short.loot(at(290_000), false);
+        short.loot(at(290_000), at(300_000), false);
         assert_eq!(short.decay_at, at(300_000));
         let mut long = normal(600);
-        long.loot(at(290_000), false);
+        long.loot(at(290_000), at(600_000), false);
         assert_eq!(long.decay_at, at(490_000));
-        long.loot(at(300_000), true);
+        long.loot(at(300_000), at(600_000), true);
         assert_eq!(long.decay_at, at(300_000));
-        assert_eq!(long.respawn_at, at(600_000));
         let mut overdue = normal(60);
-        overdue.loot(at(61_000), false);
+        overdue.loot(at(61_000), at(60_000), false);
         assert_eq!(overdue.decay_at, at(61_000));
     }
 }
