@@ -141,6 +141,9 @@ def target(p, quest, ground, first):
     eligible = {}
     while True:
         units = visible(p)
+        # GAMEOBJECT_TYPE_TRAP includes the damaging part of a campfire.
+        traps = [p.points[g] for g, kind in p.types.items()
+                 if kind == 5 and g in p.points and p.fields[g].get(21) == 6]
         guards = [p.points[g] for g in units if p.fields[g][34] > 10 and p.fields[g].get(46, 0) & 0x1000]
         wanted = {e for e, (_, n) in quest.kills.items() if quest.counts[e] < n}
         candidates = sorted(units, key=lambda g: (
@@ -155,6 +158,8 @@ def target(p, quest, ground, first):
             if f.get(147) or f.get(143, 0) & 4 or math.dist(p.points[g], ground) > 280:
                 continue
             if f.get(35) == FRIENDLY or f.get(46, 0) & UNAVAILABLE or f[22] != f[28]:
+                continue
+            if any(math.dist(p.points[g], trap) < 14 for trap in traps):
                 continue
             entry = f[3]
             if wanted and entry not in wanted:
@@ -179,12 +184,11 @@ def target(p, quest, ground, first):
                 p.collect()
 
 
-def attack(p, guid):
+def attack(p, guid, flags):
     entry = p.fields[guid][3]
     p.target(guid)
     p.send(0x141, pack('<Q', guid))
     health = p.fields[guid][22]
-    flags = [p.fields[guid].get(143, 0)]
     last_hit = time.monotonic()
     while health:
         op, _ = p.receive()
@@ -206,7 +210,6 @@ def attack(p, guid):
             p.move(p.points[guid])
     p.collect()
     check(pack('<QQ', p.guid, guid) in p.packets(0x143), f'no attack start for entry={entry}')
-    return flags
 
 
 def service(p, flag, role, meeting):
@@ -363,9 +366,10 @@ def play(walk, name, race, world, zone, meeting, ground, created):
         entry = p.fields[guid][3]
         before = progress(p)
         start = len(p.events)
-        flags = attack(p, guid)
-        evidence = f'entry={entry} guid={guid:#x} dynamic flags={flags}'
+        flags = [p.fields[guid].get(143, 0)]
+        evidence = f'entry={entry} guid={guid:#x}'
         try:
+            attack(p, guid, flags)
             gained = xp_gain(p, before, p.events[start:], guid, levels)
             if p.fields[guid].get(143, 0) & 1 and (not drops or quest.items or len(p.bags()) < 13):
                 _, items = p.loot(guid)
@@ -373,8 +377,8 @@ def play(walk, name, race, world, zone, meeting, ground, created):
                     drops[item] += count
             quest.credit(p, guid, entry, p.events[start:])
         except ValueError as error:
-            raise ValueError(f'{evidence}, {error}') from error
-        kills.append(f'{evidence} XP +{gained}')
+            raise ValueError(f'{evidence} dynamic flags={flags}, {error}') from error
+        kills.append(f'{evidence} dynamic flags={flags} XP +{gained}')
 
     def first_kill():
         fight()
@@ -507,6 +511,17 @@ def run(walk):
             if name in roster and roster[name][0] == guid:
                 p.request(0x38, pack('<Q', guid), 0x3c)
         remaining = set(created.values()).intersection(row[0] for row in p.roster().values())
+        # A dropped connection can keep a body in the world for two minutes.
+        if remaining:
+            for guid in remaining:
+                p.guid = guid
+                p.enter()
+                while p.me.get(46, 0) & 0x80000:
+                    p.receive()
+                p.logout()
+                p.logon()
+                p.request(0x38, pack('<Q', guid), 0x3c)
+            remaining.intersection_update(row[0] for row in p.roster().values())
         check(not remaining, f'failed to delete {len(remaining)} created Characters')
         return f'removed {len(created)} created Characters'
 
@@ -514,4 +529,4 @@ def run(walk):
         for name, start in STARTS.items():
             play(walk, name, *start, created)
     finally:
-        walk.step('cleanup', 'all created Characters removed', cleanup, timeout=60)
+        walk.step('cleanup', 'all created Characters removed', cleanup, timeout=150)
