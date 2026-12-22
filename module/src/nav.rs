@@ -1366,6 +1366,7 @@ pub(crate) fn nav_step_within(
             0,
         )
     } else {
+        let _timer = crate::creatures::cycle::profile::span("idle.step_search");
         let search = lyracore_shared::nav::find_leg_in_range_ex(
             &mut fetcher(ctx, map_id),
             cur,

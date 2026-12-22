@@ -120,10 +120,10 @@ fn local_mesh(
         let loaded = CELL_CACHE.with(|cache| {
             let mut cache = cache.borrow_mut();
             match cache.as_mut() {
-                Some(cache) => *cache
-                    .polygons
-                    .entry(generation)
-                    .or_insert_with(has_polygons),
+                Some(cache) => *cache.polygons.entry(generation).or_insert_with(|| {
+                    let _timer = crate::creatures::cycle::profile::span("idle.mesh_availability");
+                    has_polygons()
+                }),
                 None => has_polygons(),
             }
         });
