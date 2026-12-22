@@ -3,10 +3,19 @@
 use super::{game_native_player, NativePlayer};
 use spacetimedb::ReducerContext;
 
+/// A crash costs a Character at most the position, health and power since its last save. The first
+/// save of a World Session comes after half to one and a half intervals.
+const DEFAULT_INTERVAL_MS: u32 = 60_000;
+
 fn interval(ctx: &ReducerContext) -> i64 {
-    let ms = crate::package_config::config_row(ctx, "world", "PlayerSave.Interval")
-        .and_then(|row| row.value.parse::<u32>().ok())
-        .unwrap_or(900_000);
+    let row = crate::package_config::config_row(ctx, "world", "PlayerSave.Interval");
+    interval_of(row.map(|row| row.value))
+}
+
+fn interval_of(setting: Option<String>) -> i64 {
+    let ms = setting
+        .and_then(|value| value.parse::<u32>().ok())
+        .unwrap_or(DEFAULT_INTERVAL_MS);
     i64::from(ms) * 1000
 }
 
@@ -77,12 +86,14 @@ pub(crate) fn due(ctx: &ReducerContext) {
 
 #[test]
 fn player_save_observes_the_twenty_second_window_and_staff_bypass() {
-    let period = 900_000_000;
-    assert!(!may_save(false, period, 880_000_001));
-    assert!(may_save(false, period, 880_000_000));
+    let period = interval_of(None);
+    assert_eq!(period, 60_000_000);
+    assert_eq!(interval_of(Some("900000".into())), 900_000_000);
+    assert!(!may_save(false, period, 40_000_001));
+    assert!(may_save(false, period, 40_000_000));
     assert!(!may_save(false, 20_000_000, 0));
     assert!(may_save(true, period, period));
     assert!(may_save(false, 0, 0));
     assert_eq!(deadline(100, 0), i64::MAX);
-    assert_eq!(deadline(100, period), 900_000_100);
+    assert_eq!(deadline(100, period), 60_000_100);
 }

@@ -7,7 +7,6 @@ from contextlib import contextmanager
 import json
 import re
 import secrets
-import signal
 import socket
 
 from host import SETTLE_SECONDS
@@ -44,8 +43,8 @@ def check(host):
     money, _ = write(host, first)
     assert host.process.poll() is None, 'the Host stopped by itself'
     host.stop()
-    # The Host has no handler for SIGTERM, so the signal itself ends it. `stop` kills a Host that takes too long.
-    assert host.process.returncode == -signal.SIGTERM, host.process.returncode
+    # The Host ends itself with 0 once every Shard has stopped. `stop` kills a Host that takes too long.
+    assert host.process.returncode == 0, host.process.returncode
     check_start(host, {first: money}, 'SIGTERM', host.restart)
 
     money, tick = write(host, first)
@@ -93,7 +92,8 @@ def check_refused_modules(host):
     unlisted = STORED[:-1] + 'x'
     for number, (name, changed, reason) in enumerate((
             (STORED, unlisted, f'`{unlisted}` is volatile and not listed'),
-            ('native_shard_start', 'native_shard_starx', 'the module must declare `native_shard_start`'))):
+            ('native_shard_start', 'native_shard_starx', 'the module must declare `native_shard_start`'),
+            ('native_shard_stop', 'native_shard_stox', 'the module must declare `native_shard_stop`'))):
         module = host.module.read_bytes()
         assert name.encode() in module
         module = module.replace(name.encode(), changed.encode())
