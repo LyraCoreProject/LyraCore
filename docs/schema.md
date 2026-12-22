@@ -565,9 +565,9 @@ name as the subject. vmangos deletes it with the corpse.
 
 A creature's death writes its respawn time to `game_creature_spawn.respawn_at` and nowhere else.
 Until the corpse goes, `despawn_at` is set too, and the respawn pass leaves a spawn whose creature
-lies dead to the decay pass. `game_creature_corpse_timer` holds only how long the corpse lies. Some
-scripts set `respawn_at` for a creature that still lives, so a time there does not mean that it is
-dead.
+lies dead to the decay pass. `game_creature_corpse_timer` holds only how long the corpse lies. A
+script that removes a creature writes a time only if vmangos would save one. So a future `respawn_at`
+means that the creature is dead or removed, and a removed creature without one returns at a restart.
 
 `mount_display_id` carries `UNIT_FIELD_MOUNTDISPLAYID` for both mounted mechanics, and the Module
 decides which one owns it:

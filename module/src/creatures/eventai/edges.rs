@@ -487,6 +487,7 @@ crate::game_hook!(on_creature_death, fn creature_ai_on_creature_death(ctx, paylo
         piznik::died(ctx, payload.creature_guid, payload.instance_id);
     }
     crate::creatures::felwood::died(ctx, payload.entry, payload.creature_guid);
+    crate::creatures::simone::died(ctx, payload.entry, payload.creature_guid);
     crate::creatures::scripted_text::died(ctx, payload);
     if payload.entry == crate::creatures::remulos::ENTRY {
         crate::creatures::remulos::died(ctx, payload.creature_guid);

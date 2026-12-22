@@ -1,8 +1,5 @@
 //! silithus.cpp npc_solenorAI after Nelson's reveal.
-use super::{
-    cleaner, despawn_creature_entity, eventai::mobility::SummonDespawn, hunter_pet::CLASS_HUNTER,
-    place_temporary_summon, SummonLocation, TickScope,
-};
+use super::{cleaner, despawn_creature_entity, hunter_pet::CLASS_HUNTER, TickScope};
 use crate::{
     combat,
     encounter::dungeons::dialogue,
@@ -66,7 +63,8 @@ pub(super) fn clip(ctx: &ReducerContext, unit: &WorldEntity) {
     }
 }
 
-fn allowed(hunter: u64, target: u64, class: u8, threats: usize) -> bool {
+/// Whether the demon fights on: one Hunter, alone.
+pub(super) fn allowed(hunter: u64, target: u64, class: u8, threats: usize) -> bool {
     class == CLASS_HUNTER && (hunter == 0 || hunter == target) && threats <= 1
 }
 
@@ -94,30 +92,7 @@ pub(super) fn aggro(ctx: &ReducerContext, unit: &WorldEntity, target: u64) {
 fn dismiss(ctx: &ReducerContext, unit: &WorldEntity, triggered: bool) {
     let _ = super::eventai::mobility::remove_guardians(ctx, unit.guid, 14761);
     if triggered {
-        let at = world::position(ctx, unit);
-        let location = SummonLocation {
-            x: at.x,
-            y: at.y,
-            z: at.z,
-            orientation: 0.,
-            lifetime_ms: LIFETIME as u32,
-            despawn: SummonDespawn::TimedOrDead,
-        };
-        if let Ok(cleaner) = place_temporary_summon(ctx, unit, cleaner::ENTRY, location) {
-            for reference in ctx.db.game_threat().by_creature().filter(unit.guid) {
-                let target = reference.source_guid;
-                if ctx
-                    .db
-                    .game_world_entity()
-                    .guid()
-                    .find(target)
-                    .is_some_and(|u| !u.dead)
-                {
-                    threat::engage_without_threat(ctx, cleaner, target);
-                    combat::arm_creature_engagement(ctx, cleaner, target, false);
-                }
-            }
-        }
+        cleaner::call(ctx, unit, &[unit.guid]);
     }
     despawn_creature_entity(ctx, unit.guid);
     let spawns = ctx.db.game_creature_spawn();

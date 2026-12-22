@@ -1,13 +1,14 @@
 //! Temple of Ahn'Qiraj trigger 4047: vmangos d9173eca instance_temple_of_ahnqiraj.cpp
 //! TwinsIntroDialogue, started by DoHandleTempleAreaTrigger once per Instance.
+use crate::creatures::eventai::mobility::force_despawn;
 use crate::encounter::dungeons::dialogue;
-use crate::{game_creature_spawn, game_world_entity, time, WorldEntity};
+use crate::{game_world_entity, time, WorldEntity};
 use spacetimedb::{reducer, table, ReducerContext, ScheduleAt, Table, TimeDuration};
 
 pub(super) const TEMPLE: u32 = 531;
 pub(super) const TWINS_TRIGGER: u32 = 4047;
 
-const MASTERS_EYE: u32 = 15963;
+pub(crate) const MASTERS_EYE: u32 = 15963;
 const VEKNILASH: u32 = 15275;
 const VEKLOR: u32 = 15276;
 const EYE_FACING: f32 = 1.57;
@@ -58,6 +59,11 @@ fn creature(ctx: &ReducerContext, instance_id: u64, entry: u32) -> Option<WorldE
         .min_by_key(|unit| unit.guid)
 }
 
+/// After this, or once the Twins are dead, the script removes the eye at every respawn.
+pub(crate) fn started(ctx: &ReducerContext, instance_id: u64) -> bool {
+    super::super::trigger_on_cooldown(ctx, instance_id, TWINS_TRIGGER)
+}
+
 /// TwinsIntroDialogue::Start. Without the eye and both emperors no dialogue runs and the eye goes
 /// a second later.
 pub(super) fn start(ctx: &ReducerContext, instance_id: u64) {
@@ -68,8 +74,7 @@ pub(super) fn start(ctx: &ReducerContext, instance_id: u64) {
     match eye {
         Some(_) if cast_present => step(ctx, instance_id, 0),
         Some(eye) => {
-            let _ = crate::creatures::eventai::mobility::force_despawn(ctx, eye.guid, 1000);
-            keep_gone(ctx, eye.guid);
+            let _ = force_despawn(ctx, eye.guid, 1000);
         }
         None => {}
     }
@@ -122,20 +127,9 @@ fn act(ctx: &ReducerContext, instance_id: u64, action: Action) {
             }
         }
         Action::DespawnEye => {
-            crate::creatures::despawn_creature_entity(ctx, eye.guid);
-            keep_gone(ctx, eye.guid);
+            let _ = force_despawn(ctx, eye.guid, 0);
         }
         Action::None => {}
-    }
-}
-
-// OnCreatureCreate removes the eye again once the dialogue has started, so it never returns
-// within the Instance.
-fn keep_gone(ctx: &ReducerContext, guid: u64) {
-    let spawns = ctx.db.game_creature_spawn();
-    if let Some(mut spawn) = spawns.guid().find(guid) {
-        spawn.respawn_at = time::timer_never(ctx);
-        spawns.guid().update(spawn);
     }
 }
 
