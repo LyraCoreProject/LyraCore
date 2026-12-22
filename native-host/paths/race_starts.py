@@ -8,6 +8,8 @@ import time
 from walk_client import check
 from walk_wire import u32
 
+EXCLUSIVE = 'Kills and loots shared starter creatures across all eight starts.'
+
 
 FRIENDLY = 35  # FactionTemplate.dbc
 UNAVAILABLE = 0x0208018a  # Not selectable, in combat, immune, not attackable, player controlled or spawning.

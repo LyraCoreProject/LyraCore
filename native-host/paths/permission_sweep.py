@@ -16,6 +16,8 @@ from headless import cast, packed_guid, read_exact, request_header
 from walk_client import check, operator_command
 from walk_wire import opcode, u32
 
+EXCLUSIVE = 'Checks that refused commands leave Realm-wide settings and shared creatures unchanged.'
+
 DWARF, WARRIOR = 3, 1
 VENDOR, GIVER, QUEST = 829, 658, 179  # Adlin Pridedrift, Sten Stoutarm, Dwarven Outfitters
 MAILBOX, CHAIRS = 142102, range(111212, 111228)
