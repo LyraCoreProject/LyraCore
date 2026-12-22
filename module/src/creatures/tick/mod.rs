@@ -477,16 +477,14 @@ fn creature_pass(ctx: &ReducerContext, schedule: CreatureMoveSchedule) {
     crate::areatrigger::named::timed::update_murlocs(ctx, &tick.scope);
     crate::encounter::dungeons::temple::update(ctx, &tick.scope);
     crate::encounter::dungeons::zulgurub::creatures::update(ctx, &tick.scope);
-    let outcome = crate::creatures::cycle::run(ctx, tick);
-
-    log_pass_stats(
-        ctx,
-        &scope_label,
-        cadence,
-        outcome.awake,
-        &outcome.rows_visited,
-        interval_micros,
-    );
+    // A window shorter than the four-second Sense cycle can alias with
+    // the minute period and sample the same movement cadence indefinitely.
+    let profile =
+        now_micros.rem_euclid(ACTIVE_CELL_LOG_PERIOD_MICROS) < interval_micros.max(5_000_000);
+    let outcome = crate::creatures::cycle::run(ctx, tick, profile);
+    if profile {
+        log_pass_stats(&scope_label, cadence, outcome.awake, &outcome.rows_visited);
+    }
 }
 
 const ACTIVE_CELL_LOG_PERIOD_MICROS: i64 = 60_000_000;
@@ -689,17 +687,11 @@ fn scope_label(scope: &TickScope) -> String {
 }
 
 fn log_pass_stats(
-    ctx: &ReducerContext,
     scope_label: &str,
     cadence: TickCadence,
     awake: usize,
     rows_visited: &[(&'static str, u64)],
-    interval_micros: i64,
 ) {
-    let us = crate::time::now(ctx).to_micros_since_unix_epoch();
-    if us.rem_euclid(ACTIVE_CELL_LOG_PERIOD_MICROS) >= interval_micros.max(MOVE_TICK_MICROS) {
-        return;
-    }
     let body = rows_visited
         .iter()
         .map(|(pass, rows)| format!("{pass}={rows}"))
