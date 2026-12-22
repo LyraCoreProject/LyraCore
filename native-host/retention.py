@@ -62,17 +62,22 @@ def check_snapshot_pauses(host, snapshots):
     print(f'Maximum snapshot pause across {len(timings)} snapshots was {max(t[1] for t in timings)} us')
 
 
-def check_cleanup(host, obsolete=()):
+def shortened_history(host, obsolete=()):
+    """Waits until the Host keeps two snapshots and a log that starts after the first transaction,
+    so that a recovery has to load a snapshot. Returns the snapshots and the log segments."""
     for _ in range(300):
         snapshots, segments = history(host)
         if len(snapshots) == 2 and 1 <= len(segments) <= 4 and not any(path.exists() for path in obsolete):
             older = int(snapshots[0].name.split('.')[0])
             starts = [int(path.name.split('.')[0]) for path in segments]
             if 0 < starts[0] <= older + 1 and (len(starts) == 1 or starts[1] > older + 1):
-                break
+                return snapshots, segments
         time.sleep(0.1)
-    else:
-        raise AssertionError(f'cleanup did not retain two snapshots and a shortened log: {snapshots}, {segments}')
+    raise AssertionError(f'cleanup did not retain two snapshots and a shortened log: {snapshots}, {segments}')
+
+
+def check_cleanup(host, obsolete=()):
+    snapshots, segments = shortened_history(host, obsolete)
     check_snapshot_pauses(host, snapshots)
     assert not any(compressed(path) for path in segments)
     assert not any(compressed(snapshot_file(path)) for path in snapshots)
@@ -100,28 +105,32 @@ def check_cleanup(host, obsolete=()):
     host.restart()
     verify()
 
-    invalid = set(host.data.glob('replicas/*/snapshots/*.invalid_snapshot'))
-
-    def damage_latest_snapshot():
-        current, _ = history(host)
-        assert len(current) >= 2
-        newest = current[-1] / 'objects'
-        older = current[-2] / 'objects'
-        common = [(path, older / path.relative_to(newest)) for path in newest.rglob('*')
-            if path.is_file() and (older / path.relative_to(newest)).is_file()]
-        assert common, 'snapshots have no unchanged objects to test'
-        assert all(not os.path.samefile(a, b) for a, b in common), 'retained snapshots share object files'
-        object_file, fallback_file = common[0]
-        expected = fallback_file.read_bytes()
-        with object_file.open('r+b') as damaged:
-            damaged.write(b'damaged snapshot object')
-            damaged.flush()
-            os.fsync(damaged.fileno())
-        assert fallback_file.read_bytes() == expected
-
-    host.restart(damage_latest_snapshot)
+    invalid = invalid_snapshots(host)
+    host.restart(lambda: damage_latest_snapshot(host))
     verify()
-    assert set(host.data.glob('replicas/*/snapshots/*.invalid_snapshot')) - invalid
+    assert invalid_snapshots(host) - invalid
+
+
+def invalid_snapshots(host):
+    return set(host.data.glob('replicas/*/snapshots/*.invalid_snapshot'))
+
+
+def damage_latest_snapshot(host):
+    current, _ = history(host)
+    assert len(current) >= 2
+    newest = current[-1] / 'objects'
+    older = current[-2] / 'objects'
+    common = [(path, older / path.relative_to(newest)) for path in newest.rglob('*')
+        if path.is_file() and (older / path.relative_to(newest)).is_file()]
+    assert common, 'snapshots have no unchanged objects to test'
+    assert all(not os.path.samefile(a, b) for a, b in common), 'retained snapshots share object files'
+    object_file, fallback_file = common[0]
+    expected = fallback_file.read_bytes()
+    with object_file.open('r+b') as damaged:
+        damaged.write(b'damaged snapshot object')
+        damaged.flush()
+        os.fsync(damaged.fileno())
+    assert fallback_file.read_bytes() == expected
 
 
 def check_full_history(host):

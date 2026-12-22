@@ -90,6 +90,8 @@ auto-migrating publish, so this reducer arms the interval schedules `init` arms
 (`arm_interval_schedules` in `module/src/seed.rs`), re-seeds the curated content and fixtures, and
 runs the repairs the migration notes below name; `debug_repair_after_publish` in
 `module/src/operations.rs` lists them. A skipped call looks like a mid-session hang, not an error.
+On a Shard that has not started it changes nothing and fails with "this Shard has not started"; see
+[Volatile Tables](#volatile-tables).
 `lyracore packages apply`, `lyracore import` and `lyracore dev up` call it; `./lyracore publish`
 does not.
 
@@ -172,6 +174,31 @@ publish B, on every Shard:
 Publish B is client-breaking: batch it with the other drops, with gameplay closed. A Shard that
 never held a Shard role never wrote these tables, so there publish A and publish B may be one
 publish.
+
+### Volatile Tables
+
+A [Volatile Table](../CONTEXT.md#realm-topology) loses its rows at every restart;
+[ADR 0013](./adr/0013-volatile-tables.md) says which state may live in one. To make a table volatile,
+give it the stored name `volatile_<accessor>` and list it in `VOLATILE_TABLES` in
+`module/src/shard_start.rs`, with a comment that says how its rows come back. The Host compares that
+list with the tables of the compiled Module at every publish and every start. A difference fails the
+publish or keeps the Shard closed, and the error names the table: "`volatile_rewards` is volatile and
+not listed", or "is listed and not volatile". A table whose name starts with `volatile_` by accident,
+in Core or in a Package, needs another accessor.
+
+That replaces the table, so a Shard whose old table holds a row refuses the publish
+([Removing a table](#removing-a-table)). **The first release with Volatile Tables needs a new Realm.**
+Publishing it over an older one stops with "Cannot remove table `game_creature_tick_cursor`: table
+contains data" and leaves the old Module running. There is no migration.
+
+Run the Module on the Native Host of the same release. A Host without
+`native-host/volatile-tables.patch` keeps these tables on disk, and the patched Host then refuses to
+open that database. The other Host never starts the Shard either: its log repeats "this Shard has not
+started" once a minute, no creature moves, and `debug_repair_after_publish` fails with the same error.
+Rebuild the Realm on the right Host.
+
+A publish does not run the Shard Start. After one that adds a Volatile Table, restart the Host before
+you call `debug_repair_after_publish`.
 
 ### Restoring a Shard of a split Realm
 
@@ -780,6 +807,9 @@ without an attachment. Publish all World Shards before reopening gameplay becaus
 refuse the new manifest. Riders who logged out before the update have no saved ship or offset.
 
 ### Publishing this release
+
+This release needs a new Realm; see [Volatile Tables](#volatile-tables). The order below was written
+for updating older Shards, which can no longer take it.
 
 This release carries ADR 0010 steps 2, 3 and 4.1, Realm Fan-outs with Parked Lines, and the
 terrain and navigation Geometry Generations. Publish it once, in this order:

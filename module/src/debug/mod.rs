@@ -1952,6 +1952,31 @@ pub fn debug_set_money(
     Ok(())
 }
 
+#[reducer]
+pub fn debug_set_money_and_creature_tick(
+    ctx: &ReducerContext,
+    character_guid: u64,
+    copper: u32,
+    tick: u64,
+) -> Result<(), String> {
+    use crate::creatures::tick::{game_creature_tick_cursor, CreatureTickCursor};
+
+    crate::helpers::require_operator(ctx)?;
+    crate::shard_start::require_started(ctx)?;
+    debug_set_money(ctx, character_guid, copper)?;
+    ctx.db
+        .game_creature_tick_cursor()
+        .id()
+        .update(CreatureTickCursor { id: 0, tick });
+    Ok(())
+}
+
+#[reducer]
+pub fn debug_start_shard(ctx: &ReducerContext) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
+    crate::shard_start::start(ctx)
+}
+
 /// Removes a spell's Auras from a unit the way any removal path does, refreshing what they derive.
 #[reducer]
 pub fn debug_shed_spell_auras(
