@@ -107,21 +107,32 @@ pub(crate) fn reclaim_delay(ctx: &ReducerContext, player: &WorldEntity, now: i64
     crate::corpse::reclaim_delay(expiry, now)
 }
 
-pub(crate) fn died(ctx: &ReducerContext, player: &mut WorldEntity, pvp: bool) {
-    let mut row = CharacterDeath::body(player.guid, pvp);
-    let now = crate::time::now(ctx);
+/// Settles a death at the blow: from here on world entry finds a body. vMaNGOS counts the reclaim
+/// streak and the release from `body_at`, when a spirit form has ended.
+pub(crate) fn died(
+    ctx: &ReducerContext,
+    player: &mut WorldEntity,
+    pvp: bool,
+    body_at: spacetimedb::Timestamp,
+) {
     if escalation_enabled(ctx, pvp) {
         player.death_expire_micros = crate::corpse::death_expiry(
             player.death_expire_micros,
-            crate::corpse::reclaim_time(now),
+            crate::corpse::reclaim_time(body_at),
         );
     }
-    if !crate::instance::is_instanceable(ctx, player.map_id) {
-        let due = now + TimeDuration::from_micros(6 * 60 * 1_000_000);
-        row.release_at = Some(due);
+    let release_at = (!crate::instance::is_instanceable(ctx, player.map_id))
+        .then(|| body_at + TimeDuration::from_micros(6 * 60 * 1_000_000));
+    save_death(
+        ctx,
+        CharacterDeath {
+            release_at,
+            ..CharacterDeath::body(player.guid, pvp)
+        },
+    );
+    if let Some(due) = release_at {
         schedule_release(ctx, player.guid, due);
     }
-    save_death(ctx, row);
 }
 
 fn schedule_release(ctx: &ReducerContext, guid: u64, due: spacetimedb::Timestamp) {
@@ -232,11 +243,9 @@ pub(crate) fn finish_resurrection(ctx: &ReducerContext, guid: u64) {
         // vmangos `Player::ResurrectPlayer` runs `UpdateZone`, which a ghost's movement skips here.
         let at = crate::world::position(ctx, &character);
         let area = crate::terrain::area_at_height(ctx, character.map_id, at.x, at.y, at.z);
-        crate::world::apply_zone_transition(
-            ctx,
-            &mut character,
-            area.as_ref().map(crate::terrain::zone_of),
-        );
+        if let Some(area) = &area {
+            character.zone_id = crate::terrain::zone_of(area);
+        }
         crate::pvp::update_area(ctx, &mut character, area.as_ref());
         character.update(ctx);
     }

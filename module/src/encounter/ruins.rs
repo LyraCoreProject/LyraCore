@@ -9,23 +9,30 @@ const RAJAXX: u32 = 15341;
 const ANDOROV: u32 = 15471;
 const ELITE: u32 = 15473;
 const KURINNAXX: u32 = 15348;
+pub(crate) const NEEDLER: u32 = 15344;
+pub(crate) const WARRIOR: u32 = 15387;
+const FOUR_DAYS: u32 = 4 * 86400;
 const DONE: u32 = 3;
 const IN_PROGRESS: u32 = 1;
 
 fn squad_delay(kurinnaxx: u32, rajaxx: u32) -> u32 {
     if kurinnaxx != DONE || rajaxx == IN_PROGRESS {
-        4 * 86400
+        FOUR_DAYS
     } else {
         15 * 60
     }
 }
 
 pub(crate) fn respawn_seconds(ctx: &ReducerContext, unit: &WorldEntity) -> Option<u32> {
-    if unit.map_id != MAP || unit.instance_id == 0 || !matches!(unit.entry, ANDOROV | ELITE) {
+    if unit.map_id != MAP || unit.instance_id == 0 {
         return None;
     }
     let field = |index| get_encounter_data(ctx, unit.instance_id, conditions::key(MAP, index));
-    Some(squad_delay(field(0), field(2)))
+    match unit.entry {
+        ANDOROV | ELITE => Some(squad_delay(field(0), field(2))),
+        NEEDLER | WARRIOR => Some(FOUR_DAYS),
+        _ => None,
+    }
 }
 
 pub(crate) fn died(ctx: &ReducerContext, death: &crate::hooks::CreatureDeathPayload) {

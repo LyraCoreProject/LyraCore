@@ -7,7 +7,8 @@ use super::{
     SummonLocation, TickScope,
 };
 use crate::{
-    combat, game_world_entity, helpers, modifiers, quest, taxi, terrain, time, world, WorldEntity,
+    combat, game_creature_spawn, game_world_entity, helpers, modifiers, quest, taxi, terrain, time,
+    world, WorldEntity,
 };
 use lyracore_shared::{spell::taxonomy::A_FLAG, terrain::CELL_SIZE};
 use spacetimedb::{ReducerContext, TimeDuration, Timestamp};
@@ -134,13 +135,16 @@ pub(super) fn update(ctx: &ReducerContext, scope: &TickScope) {
                 unit.guid
             );
         }
-        // DoDie runs even on summon failure. Decay transfers this life's deadline
-        // to the spawn, leaving its imported respawn range intact.
+        // DoDie runs even on summon failure, and leaves the spawn's imported range intact.
         if combat::force_creature_death(ctx, unit.guid) {
+            let spawns = ctx.db.game_creature_spawn();
+            if let Some(mut spawn) = spawns.guid().find(unit.guid) {
+                spawn.respawn_at = respawn_at(time::now(ctx), spawn.respawn_at);
+                spawns.guid().update(spawn);
+            }
             let timers = ctx.db.game_creature_corpse_timer();
             if let Some(mut timer) = timers.creature_guid().find(unit.guid) {
                 timer.base_secs = timer.base_secs.max(LIFETIME_MS / 1000);
-                timer.respawn_at = respawn_at(time::now(ctx), timer.respawn_at);
                 timers.creature_guid().update(timer);
             }
         }

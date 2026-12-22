@@ -1028,6 +1028,18 @@ pub(crate) fn check_caster_pet(
 pub(crate) fn despawn_pets(ctx: &ReducerContext, owner_guid: u64) {
     despawn_pets_on_departure(ctx, owner_guid);
     super::hunter_pet::dismiss_hunter_pet(ctx, owner_guid);
+    super::current_summon::forget(ctx, owner_guid);
+}
+
+/// Saves the living pet as it is now. An owner without one keeps what the last save left.
+pub(crate) fn save_pet(ctx: &ReducerContext, owner_guid: u64) {
+    let Some(pet) = pet_of(ctx, owner_guid).filter(|pet| !pet.dead) else {
+        return;
+    };
+    match super::live_pet_kind(ctx, pet.guid) {
+        PetKind::Hunter { .. } => super::hunter_pet::save_hunter_pet(ctx, &pet),
+        PetKind::Summoned => super::current_summon::save(ctx, &pet),
+    }
 }
 
 /// Dismiss Pet (SPELL_EFFECT_DISMISS_PET): removes the caster's live pet, Hunter or summoned.
@@ -1091,13 +1103,13 @@ pub(crate) fn dismiss_with_reagent_refund(ctx: &ReducerContext, owner_guid: u64)
     despawn_pets(ctx, owner_guid);
 }
 
-/// Removes the live pet without dismissing it: a Hunter pet left marked out returns at world entry.
+/// Removes the live pet without dismissing it: it returns at world entry.
 pub(crate) fn despawn_pets_on_departure(ctx: &ReducerContext, owner_guid: u64) {
     if let Some(pet) = summoned_pet(ctx, owner_guid).filter(|p| p.owner_guid != owner_guid) {
         crate::spell::charm::release(ctx, pet.guid);
     }
     if let Some(pet) = pet_of(ctx, owner_guid) {
-        super::hunter_pet::save_hunter_pet(ctx, &pet);
+        save_pet(ctx, owner_guid);
         super::despawn_creature_entity(ctx, pet.guid);
     }
     forget_orders(ctx, owner_guid);
@@ -1212,6 +1224,7 @@ pub(crate) fn summon_pet(ctx: &ReducerContext, caster_guid: u64, entry: u32, spe
     super::hunter_pet::delete_replaced_hunter_pet(ctx, caster_guid);
     despawn_pets(ctx, caster_guid);
     create_pet(ctx, &caster, entry, spell_id, None);
+    save_pet(ctx, caster_guid);
 }
 
 // EffectSummon (28) cannot replace the caster's existing pet.
@@ -1260,7 +1273,7 @@ pub(super) fn place_beside(
         .unexplored();
 }
 
-fn create_pet(
+pub(super) fn create_pet(
     ctx: &ReducerContext,
     caster: &WorldEntity,
     entry: u32,

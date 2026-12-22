@@ -73,7 +73,7 @@ pub struct HunterPet {
     /// The pet's model; zero until the first build stores the model it chose.
     #[default(0u32)]
     pub display_id: u32,
-    /// Health when the living pet last left the world; zero builds it at full health.
+    /// Health at the last save of the living pet; zero builds it at full health.
     #[default(0u32)]
     pub saved_health: u32,
     /// Retired: a Hunter pet returns with full focus, so nothing writes or reads it.
@@ -470,7 +470,7 @@ fn forget_hunter_pet(ctx: &ReducerContext, owner_guid: u64) {
     if let Some(pet) = hunter_pet_for_owner(ctx, owner_guid) {
         ctx.db.game_hunter_pet().pet_id().delete(pet.pet_id);
         forget_hunter_pet_protocol(ctx, pet.pet_id);
-        super::hunter_pet_aura::forget(ctx, pet.pet_id);
+        super::hunter_pet_aura::forget(ctx, owner_guid, pet.pet_id);
         super::pet_spell::forget_hunter_pet(ctx, owner_guid, pet.pet_id);
     }
     super::pet::forget_orders(ctx, owner_guid);
@@ -804,12 +804,8 @@ pub(crate) fn resurrect_pet(
         saved.care_updated_at = crate::time::now(ctx);
         saved.loyalty_updated_at = saved.care_updated_at;
         saved.presence = PetPresence::Out.code();
-        saved.saved_health = 0;
         let saved = ctx.db.game_hunter_pet().pet_id().update(saved);
         publish_hunter_pet_protocol(ctx, &saved, pet.guid);
-        // Death-persistent buffs still belong to this unit. Discard the saved
-        // copy that would otherwise be restored by the next Call Pet.
-        super::hunter_pet_aura::forget(ctx, saved.pet_id);
     }
     let at = crate::world::position(ctx, &caster);
     pet.place(
@@ -829,6 +825,7 @@ pub(crate) fn resurrect_pet(
     crate::spell::warlock::clear_sacrifice(ctx, owner.guid);
     super::pet_spell::pet_built(ctx, &pet);
     crate::native::pet::start_following(ctx, &pet);
+    super::pet::save_pet(ctx, owner.guid);
 }
 
 /// Revive Pet: builds the dead pet beside its owner with `health_percent` of its maximum health.
@@ -881,7 +878,7 @@ pub(super) fn dismiss_hunter_pet(ctx: &ReducerContext, owner_guid: u64) {
     }
 }
 
-/// Saves a living Hunter pet's health and Auras before its live entity is removed.
+/// Saves a living Hunter pet's health and Auras.
 pub(super) fn save_hunter_pet(ctx: &ReducerContext, live: &WorldEntity) {
     if live.dead {
         return;
@@ -1246,9 +1243,10 @@ fn materialize(
     pet.care_updated_at = crate::time::now(ctx);
     pet.loyalty_updated_at = pet.care_updated_at;
     pet.presence = PetPresence::Out.code();
-    pet.saved_health = 0;
+    let owner_guid = pet.owner_guid;
     let pet = ctx.db.game_hunter_pet().pet_id().update(pet);
     publish_hunter_pet_protocol(ctx, &pet, pet_guid);
+    super::pet::save_pet(ctx, owner_guid);
 }
 
 /// A built pet's health: Revive Pet's percent, else its saved health, else full health.

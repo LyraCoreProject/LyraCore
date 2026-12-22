@@ -38,7 +38,6 @@ pub(crate) const MANIFEST_EXCLUDE: &[&str] = &[
     "game_trap_approach",
     "game_gm_mode",
     "game_local_character_name",
-    "game_selection_summon",
     "game_charm",
     "game_pet_world_guid",
     "game_character_relocation",
@@ -547,8 +546,9 @@ pub(crate) fn decode_blob(transfer_id: u64, bytes: &[u8]) -> Result<ExportBlob, 
 
 // Defaults for older rows ending before `watched_faction_index`, `rest_state`, `drunk_value`,
 // `hide_equipment_flags`, `pvp_flagged`, `pvp_desired`, `form_power`, `level_played_start_secs`,
-// `last_respec_secs`, `rename_required`, the bind area and rest fraction, or typed power pools.
-const CHARACTER_ROW_SUFFIX: [&[u8]; 12] = [
+// `last_respec_secs`, `rename_required`, the bind area and rest fraction, typed power pools, or
+// `saved_at_micros`.
+const CHARACTER_ROW_SUFFIX: [&[u8]; 13] = [
     &[0xFF, 0xFF, 0xFF, 0xFF],
     &[0],
     &[0, 0],
@@ -561,6 +561,7 @@ const CHARACTER_ROW_SUFFIX: [&[u8]; 12] = [
     &[0],
     &[0; 8],
     &[255, 0, 0, 0, 0],
+    &[0; 8],
 ];
 
 pub(crate) fn decode_character_row(
@@ -599,7 +600,6 @@ pub(crate) const TRANSFER_TABLES_OLD_BLOBS_MAY_LACK: &[&str] = &[
     "game_auction_bid_hold",
     "game_auction_hold",
     "game_battleground_entry_point",
-    "game_battleground_port_pet",
     "game_buyback_item",
     "game_buyback_state",
     "game_character_account_data",
@@ -618,6 +618,7 @@ pub(crate) const TRANSFER_TABLES_OLD_BLOBS_MAY_LACK: &[&str] = &[
     "game_city_protector",
     "game_contested_pvp_timer",
     "game_corpse",
+    "game_current_summon",
     "game_delayed_spell_action",
     "game_dire_maul_visit",
     "game_disconnected_character",
@@ -647,6 +648,7 @@ pub(crate) const TRANSFER_TABLES_OLD_BLOBS_MAY_LACK: &[&str] = &[
     "game_pet_bar",
     "game_pet_state",
     "game_pvp_countdown_pause",
+    "game_quest_reward_spell",
     "game_quest_share",
     "game_raid_lockout",
     "game_reputation_session",

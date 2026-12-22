@@ -15,13 +15,13 @@ pub(crate) mod critter;
 mod lifecycle;
 
 pub(crate) use lifecycle::{
-    game_creature_corpse_timer, load_creature, pass_decay, pass_respawn, respawn_corpse,
-    respawn_on_evade, restore_actor,
+    cancel_corpse, game_creature_corpse_timer, load_creature, pass_decay, pass_respawn,
+    respawn_corpse, respawn_on_evade, restore_actor,
 };
 
 pub(crate) use lifecycle::{
     arm_corpse, corpse_looted, corpse_remaining_ms, despawn_creature_entity, hide_spawn_for_events,
-    show_spawn_for_events, source_of,
+    remove_corpse, show_spawn_for_events, source_of,
 };
 
 #[table(

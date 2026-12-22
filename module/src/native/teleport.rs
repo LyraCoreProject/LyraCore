@@ -391,7 +391,7 @@ fn turn_back(
     restore_origin(ctx, guid, Some(origin));
     let mut landing = [origin.x, origin.y, origin.z, origin.orientation];
     if crate::transport::passenger(ctx, guid).is_some() {
-        crate::transport::leave(ctx, guid);
+        crate::transport::disembark(ctx, guid);
         if let (Some(ground), Some(mut character)) = (
             crate::transport::ashore(ctx, guid, origin.map_id),
             crate::helpers::character_by_guid(ctx, guid),

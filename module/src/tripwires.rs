@@ -1054,7 +1054,7 @@ mod equipped_summary_tripwire {
     const AURA_TABLES: &str = "module/src/spell/tables.rs";
     const AURA_WRITERS: [&str; 3] = ["delete_row", "insert_from_item", "update"];
     const UNIT_ROWS: &str = "module/src/world/simulation.rs";
-    const UNIT_WRITERS: [&str; 3] = ["register", "remove_from_world", "write"];
+    const UNIT_WRITERS: [&str; 3] = ["apply", "register", "remove_from_world"];
     // Writes that change only a temporary enchantment's charges, which no summary reads.
     const CHARGE_ONLY: [&str; 1] = ["spend_one_of_several"];
     // What the summary reads; a new table or helper needs clears on its writers and an audit first.
@@ -1550,7 +1550,7 @@ mod character_fence_tripwire {
         ("module/src/rest.rs", 1, "the rest-state flip looks up the live mover by guid. The indexed background scan separately checks is_in_transit"),
         ("module/src/talent.rs", 1, "the guid comes from the caller's live entity"),
         ("module/src/trainer.rs", 1, "the learn target repair after a publish reads every Character guid, one behind the Transfer Gate included, and adds missed spellbook rows; no write to the Character row"),
-        ("module/src/gm.rs", 2, "set_gm_level is FENCED (character_by_name); the two raw reads are gm_command's own Account authority probe and its .money write, both on the GM command caller's live-entity guid"),
+        ("module/src/gm.rs", 1, "set_gm_level is FENCED (character_by_name); the raw read is gm_command's own Account authority probe, on the GM command caller's live-entity guid"),
         ("module/src/game_events/mail.rs", 1, "Game Event mail reads the race of every Character the Shard holds; one behind the Transfer Gate still gets its letter, which `insert_letter` routes to its new home — no write to the character"),
     ];
 
@@ -2265,15 +2265,15 @@ pub(crate) mod grid_address_writes {
 
     const FIELDS: &[&str] = &[".grid_x", ".grid_y", ".cell"];
 
-    fn is_assignment(code: &str, after: usize) -> bool {
+    pub(super) fn is_assignment(code: &str, after: usize) -> bool {
         let rest = code[after..].trim_start();
-        (rest.starts_with('=') && !rest.starts_with("=="))
+        (rest.starts_with('=') && !rest.starts_with("==") && !rest.starts_with("=>"))
             || rest.starts_with("+=")
             || rest.starts_with("-=")
     }
 
     // `(e.grid_x, e.grid_y) = ...` assigns through its closing parenthesis.
-    fn is_tuple_assignment(code: &str, after: usize) -> bool {
+    pub(super) fn is_tuple_assignment(code: &str, after: usize) -> bool {
         let mut depth = 0usize;
         for (offset, c) in code[after..].char_indices() {
             match c {
@@ -2313,7 +2313,7 @@ pub(crate) mod grid_address_writes {
     }
 
     // A file whose `mod` declaration carries `#[cfg(test)]` holds only test code.
-    fn is_test_only_file(file: &std::path::Path) -> bool {
+    pub(super) fn is_test_only_file(file: &std::path::Path) -> bool {
         let (Some(stem), Some(dir)) = (file.file_stem().and_then(|s| s.to_str()), file.parent())
         else {
             return false;
@@ -4004,5 +4004,299 @@ mod aura_relay_architecture_test {
             "{AURA_WRITERS} writes game_aura at lines {unrelayed:?} outside {WRITERS:?} or \
              without `{RELAY}`; docs/architecture.md#aura-relay"
         );
+    }
+}
+
+#[cfg(test)]
+mod character_save_architecture_test {
+    use super::grid_address_writes::{is_assignment, is_test_only_file, is_tuple_assignment};
+    use crate::test_scan::repo_root;
+    use lyracore_test_support::source_scan::code_only;
+    use std::collections::BTreeSet;
+
+    const SAVE: (&str, &str) = ("module/src/character.rs", "store_entity");
+
+    /// The other functions that write a column of [`SAVE`], and why the row stays a state that the
+    /// Character was in.
+    const WRITERS: &[(&str, &str, &str)] = &[
+        (
+            "module/src/battleground/battle.rs",
+            "rest_at_return_point",
+            NO_UNIT,
+        ),
+        (
+            "module/src/character.rs",
+            "apply_player_login",
+            ENDS_WITH_THE_SAVE,
+        ),
+        ("module/src/character.rs", "recall_to_home", NO_UNIT),
+        (
+            "module/src/character.rs",
+            "remove_loading_character",
+            NO_UNIT,
+        ),
+        (
+            "module/src/character.rs",
+            "save_dungeon_exit",
+            MOVES_THE_SAVED,
+        ),
+        (
+            "module/src/debug/instance.rs",
+            "debug_stage_instance_removal_fixture",
+            FIXTURE,
+        ),
+        (
+            "module/src/debug/meeting_stone.rs",
+            "debug_stage_meeting_stone_character",
+            FIXTURE,
+        ),
+        ("module/src/debug/mod.rs", "debug_set_money", FIXTURE),
+        (
+            "module/src/ghost.rs",
+            "save_deferred_graveyard",
+            MOVES_THE_SAVED,
+        ),
+        (
+            "module/src/gm.rs",
+            "revoke_character_state",
+            ENDS_WITH_THE_SAVE,
+        ),
+        ("module/src/helpers.rs", "credit_purse", NO_UNIT),
+        (
+            "module/src/native/instance_shard.rs",
+            "return_from_reaped",
+            NO_UNIT,
+        ),
+        (
+            "module/src/native/realm_auction.rs",
+            "debit_stored",
+            FIXTURE,
+        ),
+        ("module/src/native/teleport.rs", "restore_origin", NO_UNIT),
+        ("module/src/native/teleport.rs", "turn_back", NO_UNIT),
+        (
+            "module/src/native/transfer.rs",
+            "begin_character",
+            MOVES_THE_SAVED,
+        ),
+        (
+            "module/src/native/transfer.rs",
+            "clear_pending_playtest",
+            NO_UNIT,
+        ),
+        (
+            "module/src/operator_content/characters.rs",
+            "operator_teleport_character",
+            NO_UNIT,
+        ),
+        (
+            "module/src/stats.rs",
+            "set_character_level",
+            ENDS_WITH_THE_SAVE,
+        ),
+        ("module/src/transfer/mod.rs", "import_character", NO_UNIT),
+        ("module/src/world.rs", "relocate", MOVES_THE_SAVED),
+    ];
+    const NO_UNIT: &str = "the Character has no unit, so the row is all there is of it";
+    const ENDS_WITH_THE_SAVE: &str = "its transaction saves the unit afterwards";
+    const MOVES_THE_SAVED: &str = "the departure in its transaction saved the unit, which is gone";
+    const FIXTURE: &str = "it exists only in builds with debug_reducers";
+
+    fn names(c: char) -> bool {
+        c.is_alphanumeric() || c == '_'
+    }
+
+    fn word_at(code: &str) -> &str {
+        &code[..code.find(|c| !names(c)).unwrap_or(code.len())]
+    }
+
+    /// Every function with its body. An array type in a signature holds a `;` of its own.
+    fn functions(code: &str) -> Vec<(&str, &str)> {
+        let mut found = Vec::new();
+        for (at, _) in code.match_indices("fn ") {
+            if code[..at].ends_with(names) {
+                continue;
+            }
+            let signature = &code[at + "fn ".len()..];
+            let (mut nested, mut open, mut braces) = (0, None, 0);
+            for (offset, c) in signature.char_indices() {
+                match (c, open) {
+                    ('(' | '[', None) => nested += 1,
+                    (')' | ']', None) => nested -= 1,
+                    (';', None) if nested == 0 => break,
+                    ('{', _) => {
+                        open.get_or_insert(offset);
+                        braces += 1;
+                    }
+                    ('}', Some(start)) => {
+                        braces -= 1;
+                        if braces == 0 {
+                            found.push((word_at(signature), &signature[start..offset]));
+                            break;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        found
+    }
+
+    fn assigns(body: &str, row: &str, column: &str) -> bool {
+        let field = format!("{row}.{column}");
+        body.match_indices(&field).any(|(at, _)| {
+            let after = at + field.len();
+            !body[..at].ends_with(|c| names(c) || c == '.')
+                && !body[after..].starts_with(names)
+                && (is_assignment(body, after) || is_tuple_assignment(body, after))
+        })
+    }
+
+    /// The columns that the save copies from the unit or stamps with it.
+    fn saved_columns() -> BTreeSet<String> {
+        let (file, save) = SAVE;
+        let source = std::fs::read_to_string(repo_root().join(file)).expect("readable save");
+        let code = code_only(&source);
+        let (_, body) = functions(&code)
+            .into_iter()
+            .find(|(name, _)| *name == save)
+            .expect("the save is a function");
+        body.match_indices("c.")
+            .filter(|(at, _)| !body[..*at].ends_with(|c| names(c) || c == '.'))
+            .map(|(at, _)| word_at(&body[at + 2..]))
+            .filter(|column| assigns(body, "c", column))
+            .map(String::from)
+            .collect()
+    }
+
+    fn partial_writers(source: &str, saved: &BTreeSet<String>) -> Vec<String> {
+        let code = code_only(source);
+        functions(&code)
+            .into_iter()
+            .filter(|(_, body)| body.contains("game_character()"))
+            .filter(|(_, body)| {
+                body.split(".update(").skip(1).any(|argument| {
+                    let row = word_at(argument);
+                    !row.is_empty()
+                        && (body.contains(&format!("{row}.relocate("))
+                            || saved.iter().any(|column| assigns(body, row, column)))
+                })
+            })
+            .map(|(name, _)| name.to_string())
+            .collect()
+    }
+
+    #[test]
+    fn the_scan_finds_the_columns_of_the_save() {
+        let saved = saved_columns();
+        for column in [
+            "map_id",
+            "x",
+            "health",
+            "power",
+            "money",
+            "resting",
+            "zone_id",
+            "saved_at_micros",
+        ] {
+            assert!(saved.contains(column), "{column} is not in {saved:?}");
+        }
+        for column in ["rested_xp", "home_map", "name"] {
+            assert!(!saved.contains(column), "the unit does not hold {column}");
+        }
+    }
+
+    #[test]
+    fn the_scan_finds_a_partial_write_and_ignores_reads_comments_and_other_columns() {
+        let source = r#"
+            fn lands(ctx: &ReducerContext, [x, y]: [f32; 2]) {
+                let chars = ctx.db.game_character();
+                if let Some(mut c) = chars.guid().find(1) {
+                    c.x = x;
+                    chars.guid().update(c);
+                }
+            }
+            fn pays(ctx: &ReducerContext, mut character: Character) {
+                character.money -= 5;
+                ctx.db.game_character().guid().update(character);
+            }
+            fn seats(ctx: &ReducerContext, mut c: Character) {
+                (c.x, c.y) = (1.0, 2.0);
+                ctx.db.game_character().guid().update(c);
+            }
+            fn moves(ctx: &ReducerContext, mut character: Character) {
+                character.relocate(home);
+                ctx.db.game_character().guid().update(character);
+            }
+            fn renames(ctx: &ReducerContext, mut character: Character) {
+                // character.money = 0;
+                if character.money == 0 {
+                    character.name = character.money.to_string();
+                }
+                ctx.db.game_character().guid().update(character);
+            }
+            fn walks(ctx: &ReducerContext, mut unit: WorldEntity) {
+                let owner = ctx.db.game_character().guid().find(unit.guid);
+                unit.x = 1.0;
+                unit.update(ctx);
+            }
+            #[cfg(test)]
+            fn fixture(ctx: &ReducerContext, mut c: Character) {
+                c.money = 1;
+                ctx.db.game_character().guid().update(c);
+            }
+        "#;
+        assert_eq!(
+            partial_writers(source, &saved_columns()),
+            ["lands", "pays", "seats", "moves"]
+        );
+    }
+
+    #[test]
+    fn only_the_save_copies_a_part_of_a_unit_to_its_character() {
+        let saved = saved_columns();
+        let mut found = BTreeSet::new();
+        let root = repo_root();
+        for file in super::character_owned_tripwire::rust_files(&root.join("module/src")) {
+            if file.ends_with("tripwires.rs") || is_test_only_file(&file) {
+                continue;
+            }
+            let path = file
+                .strip_prefix(&root)
+                .expect("a Module source file")
+                .display()
+                .to_string()
+                .replace('\\', "/");
+            let source = std::fs::read_to_string(&file).expect("readable Module source");
+            for function in partial_writers(&source, &saved) {
+                if (path.as_str(), function.as_str()) != SAVE {
+                    found.insert((path.clone(), function));
+                }
+            }
+        }
+        let listed: BTreeSet<_> = WRITERS
+            .iter()
+            .map(|(file, function, _)| (file.to_string(), function.to_string()))
+            .collect();
+        let new: Vec<_> = found.difference(&listed).collect();
+        assert!(
+            new.is_empty(),
+            "a part of a unit beside older columns is a Character that never existed (ADR 0013 \
+             section 6). Write the unit and call `character::checkpoint_entity`: {new:?}"
+        );
+        let stale: Vec<_> = listed.difference(&found).collect();
+        assert!(stale.is_empty(), "no longer partial writers: {stale:?}");
+    }
+
+    #[test]
+    fn no_character_is_created_without_the_time_of_its_save() {
+        for file in super::character_owned_tripwire::rust_files(&repo_root().join("module/src")) {
+            let source = std::fs::read_to_string(&file).expect("readable Module source");
+            assert!(
+                file.ends_with("tripwires.rs") || !source.contains("saved_at_micros: 0"),
+                "{} creates a Character whose restart would count from 1970",
+                file.display()
+            );
+        }
     }
 }

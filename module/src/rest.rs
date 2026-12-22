@@ -140,7 +140,6 @@ fn set_resting(ctx: &ReducerContext, mover: &mut WorldEntity, now_resting: bool)
     let now = crate::time::now(ctx).to_micros_since_unix_epoch();
     let chars = ctx.db.game_character();
     if let Some(mut c) = chars.guid().find(mover.guid) {
-        c.resting = now_resting;
         if now_resting {
             c.rested_since_micros = now as u64;
         } else {
@@ -243,9 +242,10 @@ crate::game_tick_pass!(fn rested_accrue_pass(ctx) {
             }
             if c.rest_state != previous {
                 set_rest_state_byte(&mut entity, c.rest_state);
-                entity.update(ctx);
+                entity = entity.update(ctx);
             }
             chars.guid().update(c);
+            crate::character::checkpoint_entity(ctx, &entity);
         }
     }
 });

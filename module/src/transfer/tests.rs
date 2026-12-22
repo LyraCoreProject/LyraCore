@@ -1164,11 +1164,10 @@ fn the_instance_removal_dies_with_the_source_copy_and_is_not_carried() {
     );
 }
 
-const OLD_BLOBS_MAY_LACK: [&str; 60] = [
+const OLD_BLOBS_MAY_LACK: [&str; 61] = [
     "game_auction_bid_hold",
     "game_auction_hold",
     "game_battleground_entry_point",
-    "game_battleground_port_pet",
     "game_buyback_item",
     "game_buyback_state",
     "game_character_account_data",
@@ -1187,6 +1186,7 @@ const OLD_BLOBS_MAY_LACK: [&str; 60] = [
     "game_city_protector",
     "game_contested_pvp_timer",
     "game_corpse",
+    "game_current_summon",
     "game_delayed_spell_action",
     "game_dire_maul_visit",
     "game_disconnected_character",
@@ -1216,6 +1216,7 @@ const OLD_BLOBS_MAY_LACK: [&str; 60] = [
     "game_pet_bar",
     "game_pet_state",
     "game_pvp_countdown_pause",
+    "game_quest_reward_spell",
     "game_quest_share",
     "game_raid_lockout",
     "game_reputation_session",

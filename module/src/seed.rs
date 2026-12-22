@@ -300,6 +300,7 @@ fn seed_production_core(ctx: &ReducerContext) {
             0
         },
         level_played_start_secs: 0,
+        saved_at_micros: crate::time::now(ctx).to_micros_since_unix_epoch() as u64,
     });
     crate::character::index_character_name(ctx, tester.guid, &tester.name);
     crate::creatures::seed_on_aggro_fixtures(ctx);

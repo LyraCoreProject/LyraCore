@@ -476,17 +476,12 @@ fn root_population(ctx: &ReducerContext, id: u64) -> Option<CreaturePopulation> 
 /// rolling the remaining slots. The copy, if any, owns the chosen entry.
 fn pending_place(ctx: &ReducerContext, source: u64, instance: u64) -> Option<PopulationAssignment> {
     let spawns = ctx.db.game_creature_spawn();
-    let now = crate::time::now(ctx);
     spawns
         .guid()
         .find(source)
         .into_iter()
         .chain(spawns.by_source_guid().filter(source))
-        .find(|spawn| {
-            spawn.instance_id == instance
-                && spawn.respawn_at > now
-                && !crate::time::is_never(ctx, spawn.respawn_at)
-        })
+        .find(|spawn| spawn.instance_id == instance && spawn.respawn_pending(ctx))
         .map(|spawn| PopulationAssignment {
             source_guid: source,
             entry: spawn.entry,

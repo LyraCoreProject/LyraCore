@@ -355,7 +355,7 @@ impl DeckFrame {
     }
 }
 
-/// Offline riders travel with the Character, outside the live carry index.
+/// The seat at the last save. It travels with the Character, outside the live carry index.
 #[table(accessor = game_saved_passenger)]
 pub struct SavedPassenger {
     #[primary_key]
@@ -986,49 +986,47 @@ pub(crate) fn take_just_boarded(ctx: &ReducerContext, guid: u64) -> bool {
         .delete(guid)
 }
 
-pub(crate) fn save_elevator(ctx: &ReducerContext, unit: &WorldEntity) {
-    if unit.dead || unit.movement_flags & ON_TRANSPORT == 0 {
-        return;
-    }
-    let Some((rider, object)) = elevator_on_map(ctx, unit.guid, unit.map_id, unit.instance_id)
-    else {
-        return;
-    };
+fn elevator_seat(ctx: &ReducerContext, guid: u64) -> Option<SavedPassenger> {
+    let unit = ctx
+        .db
+        .game_world_entity()
+        .guid()
+        .find(guid)
+        .filter(|unit| unit.movement_flags & ON_TRANSPORT != 0)?;
+    let (rider, object) = elevator_on_map(ctx, guid, unit.map_id, unit.instance_id)?;
     // Only static spawn counters have a stable identity across logouts.
-    if lyracore_shared::guid::low(rider.elevator)
-        > u64::from(lyracore_package_delta::OPERATOR_SPAWN_ID_CEIL)
-    {
-        return;
-    }
-    forget_saved(ctx, unit.guid);
-    ctx.db.game_saved_passenger().insert(SavedPassenger {
-        character_guid: unit.guid,
+    (lyracore_shared::guid::low(rider.elevator)
+        <= u64::from(lyracore_package_delta::OPERATOR_SPAWN_ID_CEIL))
+    .then_some(SavedPassenger {
+        character_guid: guid,
         transport_entry: object.template_entry,
         elevator_guid: rider.elevator,
         x: rider.x,
         y: rider.y,
         z: rider.z,
         orientation: rider.orientation,
-    });
+    })
 }
 
-pub(crate) fn save(ctx: &ReducerContext, guid: u64) {
-    let Some(row) = passenger(ctx, guid) else {
-        if let Some(unit) = ctx.db.game_world_entity().guid().find(guid) {
-            save_elevator(ctx, &unit);
-        }
-        return;
-    };
+/// Makes the saved seat the one the Character has now. The dead have none.
+pub(crate) fn save(ctx: &ReducerContext, guid: u64, alive: bool) {
     forget_saved(ctx, guid);
-    ctx.db.game_saved_passenger().insert(SavedPassenger {
-        character_guid: guid,
-        transport_entry: row.transport_entry,
-        elevator_guid: 0,
-        x: row.x,
-        y: row.y,
-        z: row.z,
-        orientation: row.orientation,
-    });
+    let seat = match passenger(ctx, guid) {
+        _ if !alive => None,
+        Some(row) => Some(SavedPassenger {
+            character_guid: guid,
+            transport_entry: row.transport_entry,
+            elevator_guid: 0,
+            x: row.x,
+            y: row.y,
+            z: row.z,
+            orientation: row.orientation,
+        }),
+        None => elevator_seat(ctx, guid),
+    };
+    if let Some(seat) = seat {
+        ctx.db.game_saved_passenger().insert(seat);
+    }
 }
 
 fn login_pose(pose: Pose, relative: [f32; 4]) -> Option<[f32; 4]> {
@@ -1125,17 +1123,18 @@ pub(crate) fn forget_saved(ctx: &ReducerContext, guid: u64) {
 }
 
 pub(crate) fn resume(ctx: &ReducerContext, character: &mut crate::character::Character) {
-    if let Some(passenger) = restore(ctx, character) {
-        ctx.db
-            .game_transport_boarding()
-            .character_guid()
-            .delete(character.guid);
-        match passenger {
-            RestoredPassenger::Ship(row) => reboard(ctx, row),
-            RestoredPassenger::Elevator(row) => row.board(ctx),
-        }
+    let Some(passenger) = restore(ctx, character) else {
+        forget_saved(ctx, character.guid);
+        return;
+    };
+    ctx.db
+        .game_transport_boarding()
+        .character_guid()
+        .delete(character.guid);
+    match passenger {
+        RestoredPassenger::Ship(row) => reboard(ctx, row),
+        RestoredPassenger::Elevator(row) => row.board(ctx),
     }
-    forget_saved(ctx, character.guid);
 }
 
 pub(crate) fn leave(ctx: &ReducerContext, character_guid: u64) {
@@ -1151,6 +1150,12 @@ pub(crate) fn leave(ctx: &ReducerContext, character_guid: u64) {
     {
         take_just_boarded(ctx, character_guid);
     }
+}
+
+/// Gives up the seat and its save, which world entry would prefer to any other place.
+pub(crate) fn disembark(ctx: &ReducerContext, character_guid: u64) {
+    leave(ctx, character_guid);
+    forget_saved(ctx, character_guid);
 }
 
 /// Carries a Passenger whose world port ended on a map its Transport has since left.

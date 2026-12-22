@@ -119,6 +119,10 @@ pub struct Character {
     pub form_power_type: u8,
     #[default(0u32)]
     pub hidden_energy: u32,
+    // When this row was last a whole copy of the Character. Whatever settles an interval of time
+    // (rest, Items, Auras, played time) ends with that copy, because a restart counts on from here.
+    #[default(0u64)]
+    pub saved_at_micros: u64,
 }
 
 // The 5875 client refuses a Character list longer than this limit.
@@ -210,56 +214,6 @@ impl From<CreateCharacterRefusal> for String {
 }
 
 pub(crate) const CLASS_WARLOCK: u8 = 9;
-
-/// The current summon shown at selection. Like the local name index this is
-/// only read on the World holding the offline Character.
-#[table(accessor = game_selection_summon)]
-pub struct SelectionSummon {
-    #[primary_key]
-    pub character_guid: u64,
-    pub creature_entry: u32,
-    pub display_id: u32,
-    pub level: u32,
-}
-
-crate::outside_table_catalog!(game_selection_summon);
-crate::character_owned!(delete, fn sweep_delete_game_selection_summon(ctx, character_guid) {
-    ctx.db.game_selection_summon().character_guid().delete(character_guid);
-});
-crate::character_owned!(not_transported, fn sweep_transfer_game_selection_summon());
-
-fn selection_summon(pet: &WorldEntity) -> Option<SelectionSummon> {
-    // Pet::SavePetToDB excludes dead summons and saves the untransformed model.
-    (!pet.dead && pet.health != 0).then_some(SelectionSummon {
-        character_guid: pet.owner_guid,
-        creature_entry: pet.entry,
-        display_id: pet.native_display_id,
-        level: pet.level,
-    })
-}
-
-#[test]
-fn selection_saves_a_living_summons_native_model_and_level() {
-    let mut pet = WorldEntity::blank(1, 0, 0, [0.0; 4]);
-    pet.owner_guid = 42;
-    pet.entry = 416;
-    pet.health = 50;
-    pet.native_display_id = 4449;
-    pet.display_id = 123;
-    pet.level = 17;
-    let saved = selection_summon(&pet).unwrap();
-    assert_eq!(
-        (
-            saved.character_guid,
-            saved.creature_entry,
-            saved.display_id,
-            saved.level
-        ),
-        (42, 416, 4449, 17)
-    );
-    pet.dead = true;
-    assert!(selection_summon(&pet).is_none());
-}
 
 // A Shard-local index. Realm reservations have a different lifetime: they survive Transfer.
 #[table(accessor = game_local_character_name, index(accessor = by_name, btree(columns = [folded])))]
@@ -479,6 +433,7 @@ fn insert_with_start(
     }
     let next_guid = next_character_guid(ctx);
 
+    let now = crate::time::now(ctx).to_micros_since_unix_epoch();
     let config = crate::config::server_config(ctx);
     let level = if account.gm_level > 0 {
         config.start_gm_level
@@ -514,7 +469,7 @@ fn insert_with_start(
         online: false,
         money: config.start_player_money,
         rested_xp: 0,
-        last_logout_micros: crate::time::now(ctx).to_micros_since_unix_epoch() as u64,
+        last_logout_micros: now as u64,
         home_map: sp.map_id,
         home_zone: sp.zone_id,
         home_x: sp.x,
@@ -553,6 +508,7 @@ fn insert_with_start(
         // Sparse fixtures skip the played time before a returning character is saved.
         hidden_energy: if sparse_fixture { 100 } else { 0 },
         level_played_start_secs: 0,
+        saved_at_micros: now as u64,
     };
 
     if chars.try_insert(row).is_err() {
@@ -567,7 +523,7 @@ fn insert_with_start(
         .insert(LocalCharacterName {
             character_guid: next_guid,
             folded: name.to_lowercase(),
-            created_micros: crate::time::now(ctx).to_micros_since_unix_epoch(),
+            created_micros: now,
             needs_gm_review: false,
         });
     crate::spell::spellbook::grant_createinfo_spells(
@@ -652,6 +608,7 @@ pub(crate) fn apply_delete_character(
     }
     crate::mail::return_before_deletion(ctx, character_guid);
     crate::mail_text::drop_character_letters(ctx, character_guid);
+    crate::loot::forget_deleted_looter(ctx, character_guid);
     cascade_delete_character(ctx, character_guid);
     crate::native::directory::changed(ctx, account_id, character_guid, false);
     Ok(())
@@ -976,12 +933,10 @@ pub(crate) fn apply_player_login(
     }
 
     let entities = ctx.db.game_world_entity();
+    crate::combat::death::finish_redemption(ctx, character_guid);
     let replaced = entities.guid().find(character_guid);
     // Persist the previous live entity before replacement so ghost relog cannot lose progression.
     if let Some(stale) = &replaced {
-        if entry == WorldEntry::Login {
-            crate::transport::save_elevator(ctx, stale);
-        }
         persist_entity(ctx, stale, false);
         crate::WorldEntity::remove_from_world(ctx, character_guid);
         character = chars.guid().find(character_guid).unwrap_or(character);
@@ -1023,6 +978,8 @@ pub(crate) fn apply_player_login(
             crate::time::now(ctx).to_micros_since_unix_epoch(),
         );
     }
+    // A save during the rebuild starts from this row.
+    character = chars.guid().update(character);
     let restored_form = entry == WorldEntry::Login
         && replaced.is_none()
         && crate::form::active_form(ctx, character_guid).is_some();
@@ -1101,13 +1058,13 @@ pub(crate) fn apply_player_login(
     });
     crate::world::restore_vitals(ctx, &character);
     crate::spell::recompute_sheet(ctx, character.guid);
-    if crate::spell::scheduler::finish_delayed_resurrection(ctx, character_guid)
-        || (entry == WorldEntry::Login
-            && crate::corpse::revive_ghost_without_corpse(ctx, character_guid))
+    if !crate::spell::scheduler::finish_delayed_resurrection(ctx, character_guid)
+        && entry == WorldEntry::Login
     {
-        character.pending_ghost = false;
+        crate::corpse::revive_ghost_without_corpse(ctx, character_guid);
     }
 
+    character = crate::helpers::character_by_guid(ctx, character_guid).unwrap_or(character);
     let (rested, _) = crate::xp::accrue_rested_on_login(
         crate::time::now(ctx).to_micros_since_unix_epoch(),
         offline_since,
@@ -1148,8 +1105,8 @@ pub(crate) fn apply_player_login(
         let previous_zone = entity.zone_id;
         let was_resting = entity.resting;
         let previous_flags = (entity.unit_flags, entity.player_flags);
-        if resolved_zone.is_some() {
-            crate::world::apply_zone_transition(ctx, &mut entity, resolved_zone);
+        if let Some(zone) = resolved_zone {
+            entity.zone_id = zone;
             crate::rest::check_rest_state(ctx, &mut entity, resolved_area.as_ref());
         } else {
             crate::pvp::update_area(ctx, &mut entity, None);
@@ -1165,10 +1122,14 @@ pub(crate) fn apply_player_login(
     crate::instance::reconcile_instance_removal(ctx, character_guid);
     if entry == WorldEntry::WorldPort {
         crate::creatures::restore_hunter_pet(ctx, character_guid);
-        crate::battleground::restore_port_pet(ctx, character_guid);
+        crate::creatures::current_summon::restore(ctx, character_guid);
     }
     if entry == WorldEntry::Login && refused.is_some() {
         crate::pvp::landed(ctx, character_guid);
+    }
+    // The login has settled the time offline.
+    if let Some(entity) = ctx.db.game_world_entity().guid().find(character_guid) {
+        checkpoint_entity(ctx, &entity);
     }
     crate::hooks::fire_on_login(ctx, &crate::hooks::LoginPayload { character_guid });
     Ok(LoginState {
@@ -1184,8 +1145,9 @@ pub(crate) fn resume_login(ctx: &ReducerContext, guid: u64) -> Result<(), String
     crate::taxi::resume_flight(ctx, guid)?;
     if !crate::taxi::is_in_flight(ctx, guid) {
         crate::creatures::restore_hunter_pet(ctx, guid);
-        crate::battleground::restore_port_pet(ctx, guid);
+        crate::creatures::current_summon::restore(ctx, guid);
     }
+    crate::quest::reward_spell::cast_what_is_owed(ctx, guid);
     Ok(())
 }
 
@@ -1223,6 +1185,7 @@ pub fn debug_delete_character(ctx: &ReducerContext, character_guid: u64) -> Resu
     }
     crate::mail::return_before_deletion(ctx, character_guid);
     crate::mail_text::drop_character_letters(ctx, character_guid);
+    crate::loot::forget_deleted_looter(ctx, character_guid);
     cascade_delete_character(ctx, character_guid);
     Ok(())
 }
@@ -1276,6 +1239,16 @@ pub(crate) fn played_at_update(now_secs: u64, session_start_micros: u64, pool: u
     pool.saturating_add(u32::try_from(elapsed_secs).unwrap_or(u32::MAX))
 }
 
+/// Zero is a stopped clock, which only a finished login starts. A login that still builds its unit
+/// and a Character without a World Session are saved too, and neither is playing.
+fn next_played_span(now_micros: i64, session_start_micros: u64, keep_playing: bool) -> u64 {
+    if keep_playing && session_start_micros != 0 {
+        now_micros.max(0) as u64
+    } else {
+        0
+    }
+}
+
 pub(crate) fn persist_entity(ctx: &ReducerContext, entity: &WorldEntity, set_offline: bool) {
     store_entity(ctx, entity, set_offline, false);
 }
@@ -1284,6 +1257,23 @@ pub(crate) fn checkpoint_entity(ctx: &ReducerContext, entity: &WorldEntity) {
     store_entity(ctx, entity, false, true);
 }
 
+/// The unit columns that save the whole Character as soon as one changes: what it owns, and its
+/// zone and rest. `WorldEntity::write` compares them.
+pub(crate) fn owned(entity: &WorldEntity) -> impl PartialEq {
+    (
+        entity.money,
+        entity.xp,
+        entity.level,
+        entity.bank_bag_slots,
+        entity.dead,
+        entity.player_flags & lyracore_shared::constants::player_flags::GHOST,
+        entity.redemption_killer.is_some(),
+        entity.zone_id,
+        entity.resting,
+    )
+}
+
+/// Copies the whole unit, so that the saved Character is always a state it was in.
 #[expect(
     clippy::disallowed_fields,
     reason = "a Character's saved position is its stored position"
@@ -1291,15 +1281,16 @@ pub(crate) fn checkpoint_entity(ctx: &ReducerContext, entity: &WorldEntity) {
 fn store_entity(ctx: &ReducerContext, entity: &WorldEntity, set_offline: bool, keep_playing: bool) {
     let chars = ctx.db.game_character();
     if let Some(mut c) = chars.guid().find(entity.guid) {
+        let now = crate::time::now(ctx).to_micros_since_unix_epoch();
+        c.saved_at_micros = now as u64;
+        c.map_id = entity.map_id;
         c.x = entity.x;
         c.y = entity.y;
         c.z = entity.z;
         c.orientation = entity.orientation.rem_euclid(std::f32::consts::TAU);
-        if let Some(z) =
+        c.zone_id =
             crate::terrain::zone_id_at_height(ctx, entity.map_id, entity.x, entity.y, entity.z)
-        {
-            c.zone_id = z;
-        }
+                .unwrap_or(entity.zone_id);
         c.level = entity.level as u8;
         c.xp = entity.xp;
         c.next_level_xp = entity.next_level_xp;
@@ -1329,45 +1320,38 @@ fn store_entity(ctx: &ReducerContext, entity: &WorldEntity, set_offline: bool, k
         c.pending_godmode = pending_godmode;
         c.pending_run_speed_mult_bp = pending_speed_bp;
         // Close the played-time span on every persist so relog cannot count it twice.
-        c.played_total_secs = accrue_played_on_persist(
-            crate::time::now(ctx).to_micros_since_unix_epoch(),
-            c.session_start_micros,
-            c.played_total_secs,
-        );
-        c.session_start_micros = if keep_playing {
-            crate::time::now(ctx).to_micros_since_unix_epoch().max(0) as u64
-        } else {
-            0
-        };
+        c.played_total_secs =
+            accrue_played_on_persist(now, c.session_start_micros, c.played_total_secs);
+        c.session_start_micros = next_played_span(now, c.session_start_micros, keep_playing);
         c.resting = entity.resting;
         if set_offline {
             c.online = false;
-            c.last_logout_micros = crate::time::now(ctx).to_micros_since_unix_epoch() as u64;
-            crate::rest::materialize_on_logout(
-                &mut c,
-                crate::time::now(ctx).to_micros_since_unix_epoch(),
-            );
+            c.last_logout_micros = now as u64;
+            crate::rest::materialize_on_logout(&mut c, now);
         }
         chars.guid().update(c);
+        crate::transport::save(ctx, entity.guid, !entity.dead);
+        crate::creatures::save_pet(ctx, entity.guid);
     }
 }
 
 /// WorldSession::LogoutPlayer saves an unbound dungeon visitor outside the run.
-fn save_dungeon_exit(ctx: &ReducerContext, entity: &WorldEntity) {
+fn save_dungeon_exit(ctx: &ReducerContext, guid: u64) {
     use crate::{game_area_trigger, game_areatrigger_teleport};
-    if !crate::instance::is_non_raid_dungeon_map(entity.map_id)
-        || crate::instance::bound_run(ctx, entity.guid, entity.map_id).is_some()
+    let Some(mut character) = crate::helpers::character_by_guid(ctx, guid) else {
+        return;
+    };
+    let map_id = character.map_id;
+    if !crate::instance::is_non_raid_dungeon_map(map_id)
+        || crate::instance::bound_run(ctx, guid, map_id).is_some()
     {
         return;
     }
-    let Some(mut character) = crate::helpers::character_by_guid(ctx, entity.guid) else {
-        return;
-    };
     let exit = ctx
         .db
         .game_map()
         .id()
-        .find(entity.map_id)
+        .find(map_id)
         .and_then(|map| u32::try_from(map.ghost_entrance_map).ok())
         .and_then(|outside| {
             let triggers = ctx.db.game_area_trigger();
@@ -1379,7 +1363,7 @@ fn save_dungeon_exit(ctx: &ReducerContext, entity: &WorldEntity) {
                     triggers
                         .id()
                         .find(portal.trigger_id)
-                        .is_some_and(|trigger| trigger.map_id == entity.map_id)
+                        .is_some_and(|trigger| trigger.map_id == map_id)
                 })
                 .min_by_key(|portal| portal.trigger_id)
         });
@@ -1409,9 +1393,7 @@ pub(crate) fn remove_live_character(
     entity: WorldEntity,
     departure: CharacterDeparture,
 ) {
-    if entity.redemption_killer.is_some() {
-        crate::combat::death::finish_redemption(ctx, entity.guid);
-    }
+    crate::combat::death::finish_redemption(ctx, entity.guid);
     if departure == CharacterDeparture::Logout {
         crate::battleground::logged_out(ctx, entity.guid);
         // vmangos `WorldSession::LogoutPlayer` releases a dead body; an Err means it already left.
@@ -1430,22 +1412,10 @@ pub(crate) fn remove_live_character(
     );
     crate::duel::interrupt_duel_for(ctx, entity.guid);
     persist_entity(ctx, &entity, true);
-    if departure == CharacterDeparture::Logout {
-        if !entity.dead {
-            crate::transport::save(ctx, entity.guid);
-        }
-        if !entity.dead || !crate::ghost::save_deferred_graveyard(ctx, entity.guid) {
-            save_dungeon_exit(ctx, &entity);
-        }
-        if entity.class() == CLASS_WARLOCK {
-            let summons = ctx.db.game_selection_summon();
-            summons.character_guid().delete(entity.guid);
-            if let Some(saved) =
-                crate::creatures::pet_of(ctx, entity.guid).and_then(|pet| selection_summon(&pet))
-            {
-                summons.insert(saved);
-            }
-        }
+    if departure == CharacterDeparture::Logout
+        && (!entity.dead || !crate::ghost::save_deferred_graveyard(ctx, entity.guid))
+    {
+        save_dungeon_exit(ctx, entity.guid);
     }
 
     finish_logout(
@@ -1479,19 +1449,16 @@ pub(crate) fn remove_loading_character(
     let Some(mut character) = crate::helpers::character_by_guid(ctx, guid) else {
         return;
     };
+    let now = crate::time::now(ctx).to_micros_since_unix_epoch();
     character.online = false;
-    character.last_logout_micros = crate::time::now(ctx).to_micros_since_unix_epoch() as u64;
+    character.last_logout_micros = now as u64;
+    character.saved_at_micros = now as u64;
+    character.session_start_micros = 0;
     if departure == CharacterDeparture::Logout {
-        if !character.pending_ghost {
-            crate::transport::save(ctx, guid);
-        }
         character.pending_godmode = false;
         character.pending_run_speed_mult_bp = RUN_SPEED_BP_1X;
     }
-    crate::rest::materialize_on_logout(
-        &mut character,
-        crate::time::now(ctx).to_micros_since_unix_epoch(),
-    );
+    crate::rest::materialize_on_logout(&mut character, now);
     let keep_corpse = character.pending_ghost;
     ctx.db.game_character().guid().update(character);
     finish_logout(ctx, guid, keep_corpse, departure);
@@ -1518,7 +1485,7 @@ fn finish_logout(
         crate::spell::clear_resurrect_request_and_option(ctx, guid);
     }
     crate::spell::break_stealth(ctx, guid);
-    crate::battleground::port_pet(ctx, guid);
+    crate::creatures::despawn_pets_on_departure(ctx, guid);
     if departure == CharacterDeparture::Logout {
         crate::honor::clear_damage_history(ctx, guid);
         crate::items::clear_buyback(ctx, guid);
@@ -1542,8 +1509,10 @@ pub fn on_disconnect(ctx: &ReducerContext) {
 #[cfg(test)]
 mod tests {
     use super::{
-        accrue_played_on_persist, persisted_gm_playtest, played_at_update, RUN_SPEED_BP_1X,
+        accrue_played_on_persist, next_played_span, owned, persisted_gm_playtest, played_at_update,
+        WorldEntity, RUN_SPEED_BP_1X,
     };
+    use lyracore_shared::constants::player_flags::GHOST;
 
     #[test]
     fn missing_race_class_start_refuses_creation_without_trying_human_warrior() {
@@ -1639,12 +1608,205 @@ mod tests {
     }
 
     #[test]
+    fn a_save_continues_a_running_clock_and_starts_none() {
+        let (login, save, restart) = (1_000_000, 61_000_000, 3_661_000_000);
+        assert_eq!(next_played_span(save, login, true), save as u64);
+        assert_eq!(next_played_span(save, login, false), 0);
+
+        let stopped = next_played_span(save, 0, true);
+        assert_eq!(accrue_played_on_persist(restart, stopped, 0), 0);
+    }
+
+    #[test]
     fn accrue_played_folds_elapsed_whole_seconds_into_the_pool() {
         assert_eq!(accrue_played_on_persist(5_000_000, 0, 42), 42);
         let now = 1_000_090_500_000_i64;
         let session_start = 1_000_000_000_000_u64;
         assert_eq!(accrue_played_on_persist(now, session_start, 10), 100);
         assert_eq!(accrue_played_on_persist(1_000_000_500, 1_000_000_000, 0), 0);
+    }
+
+    #[test]
+    fn every_unit_column_of_a_character_is_owned_saved_or_derived() {
+        // A new `WorldEntity` column fails to compile here until it has a place: ADR 0013 section 6.
+        let WorldEntity {
+            // `owned` lists these, and a change to one saves the Character at once.
+            money,
+            xp,
+            level,
+            bank_bag_slots,
+            dead,
+            player_flags,
+            redemption_killer,
+            zone_id,
+            resting,
+            // `store_entity` copies what these hold. The Transport seat follows `movement_flags`.
+            map_id: _,
+            x: _,
+            y: _,
+            z: _,
+            orientation: _,
+            instance_id: _,
+            movement_flags: _,
+            next_level_xp: _,
+            health: _,
+            power: _,
+            unit_bytes_0: _,
+            reserve_power: _,
+            reserve_power_type: _,
+            hidden_energy: _,
+            death_expire_micros: _,
+            player_bytes_3: _,
+            unit_flags: _,
+            godmode: _,
+            run_speed_mult_bp: _,
+            // World entry builds these again, or they have no meaning without the unit.
+            guid: _,
+            owner_identity: _,
+            account_id: _,
+            grid_x: _,
+            grid_y: _,
+            last_move_ms: _,
+            type_mask: _,
+            entry: _,
+            scale_x: _,
+            max_health: _,
+            max_power: _,
+            faction_template: _,
+            display_id: _,
+            native_display_id: _,
+            base_attack_time_ms: _,
+            dynamic_flags: _,
+            player_bytes: _,
+            player_bytes_2: _,
+            target_guid: _,
+            unit_bytes_1: _,
+            strength: _,
+            agility: _,
+            stamina: _,
+            intellect: _,
+            spirit: _,
+            npc_flags: _,
+            armor: _,
+            leg_ends_ms: _,
+            wp_target: _,
+            combat_until_ms: _,
+            pickpocketed: _,
+            next_swing_spell: _,
+            overpower_until_ms: _,
+            revenge_until_ms: _,
+            stance: _,
+            owner_guid: _,
+            skinned: _,
+            mana_regen_paused_until_ms: _,
+            cell: _,
+            sheet_str_bonus: _,
+            sheet_agi_bonus: _,
+            sheet_sta_bonus: _,
+            sheet_int_bonus: _,
+            sheet_spi_bonus: _,
+            sheet_ap_base: _,
+            sheet_ap_mods: _,
+            sheet_dmg_min: _,
+            sheet_dmg_max: _,
+            sheet_crit_bp: _,
+            unit_bytes_2: _,
+            mount_display_id: _,
+            sheet_ranged_ap: _,
+            sheet_ranged_dmg_min: _,
+            sheet_ranged_dmg_max: _,
+            regeneration_pending: _,
+            combat_active: _,
+            simulation_indexed: _,
+            sheet_ap_modifiers: _,
+            sheet_ranged_ap_modifiers: _,
+            sheet_ranged_dmg_min_fraction: _,
+            sheet_ranged_dmg_max_fraction: _,
+            sheet_ranged_crit_bp: _,
+            reserve_max_power: _,
+            sheet_ap_multiplier: _,
+            sheet_ranged_ap_multiplier: _,
+            swing_time_ms: _,
+            off_hand_swing_time_ms: _,
+            emote_state: _,
+            melee_school: _,
+            traits: _,
+            ranged_swing_time_ms: _,
+            defense_target: _,
+            hunter_parry_target: _,
+            hunter_parry_until_ms: _,
+            visibility_milliyards: _,
+            gm_chat: _,
+            gm_invisible: _,
+            aura_state: _,
+            no_kill_reward: _,
+            undetectable_until_ms: _,
+            world_entry_micros: _,
+            sheet_track_resources: _,
+            sheet_block_pct: _,
+            sheet_dodge_pct: _,
+            sheet_parry_pct: _,
+            sheet_dmg_min_fraction: _,
+            sheet_dmg_max_fraction: _,
+            sheet_track_creatures: _,
+            charm_pet_number: _,
+            charm_name_timestamp: _,
+            sheet_scaled_stats: _,
+            sheet_crit_pct: _,
+            sheet_ranged_crit_pct: _,
+            mana_regen_channel: _,
+            sheet_details: _,
+            main_hand_base_cleared: _,
+            movement_received_micros: _,
+        } = WorldEntity::blank(1, 0, 0, [0.0; 4]);
+
+        let unit = WorldEntity::blank(1, 0, 0, [0.0; 4]);
+        for change in [
+            WorldEntity {
+                money: money + 1,
+                ..unit.clone()
+            },
+            WorldEntity {
+                xp: xp + 1,
+                ..unit.clone()
+            },
+            WorldEntity {
+                level: level + 1,
+                ..unit.clone()
+            },
+            WorldEntity {
+                bank_bag_slots: bank_bag_slots + 1,
+                ..unit.clone()
+            },
+            WorldEntity {
+                dead: !dead,
+                ..unit.clone()
+            },
+            WorldEntity {
+                player_flags: player_flags | GHOST,
+                ..unit.clone()
+            },
+            WorldEntity {
+                redemption_killer: redemption_killer.xor(Some(9)),
+                ..unit.clone()
+            },
+            WorldEntity {
+                zone_id: zone_id + 1,
+                ..unit.clone()
+            },
+            WorldEntity {
+                resting: !resting,
+                ..unit.clone()
+            },
+        ] {
+            assert!(owned(&change) != owned(&unit));
+        }
+        assert!(
+            owned(&WorldEntity {
+                health: unit.health + 1,
+                ..unit.clone()
+            }) == owned(&unit)
+        );
     }
 }
 

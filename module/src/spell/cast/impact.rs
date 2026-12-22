@@ -329,6 +329,7 @@ impl<'a> SpellFlights<'a> {
             threat_targets: None,
             raised_by_proc: self.triggered && TriggerLink::innermost_raised_by_proc(reducer),
             heal_crit: None,
+            quest_reward: request.quest_reward,
         }
     }
 }
@@ -475,6 +476,13 @@ pub(crate) fn land_spell_impact(ctx: &ReducerContext, mut impact: PendingSpellIm
         .suppress_follow_up
         .then(|| FollowUpInProgress::enter(ctx.timestamp));
     crate::spell::control::generic_impact_landed(ctx, impact.caster_guid, impact.scheduled_id);
+    // A login can have cast the reward again while this one was in the air.
+    if impact
+        .quest_reward
+        .is_some_and(|owed| !crate::quest::reward_spell::is_owed(ctx, owed))
+    {
+        return;
+    }
     let entities = ctx.db.game_world_entity();
     let caster = entities.guid().find(impact.caster_guid);
     let same_partition = |unit: &WorldEntity| {
@@ -611,6 +619,10 @@ pub(crate) fn land_spell_impact(ctx: &ReducerContext, mut impact: PendingSpellIm
             apply_impact_effects(ctx, &mut impact, &target, spell, &mut logs)
         })
     });
+    if let (Some(owed), Some(spell)) = (impact.quest_reward, &spell) {
+        let landed = [(impact.target_guid, landed)];
+        crate::quest::reward_spell::arrived(ctx, owed, spell, &landed);
+    }
     if target.dead || target.is_flying() {
         log_absorbed_impact(ctx, &impact);
     } else if impact.carries_damage {

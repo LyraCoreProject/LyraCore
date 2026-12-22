@@ -688,7 +688,7 @@ impl BeginSink for CtxShard<'_> {
         if entities.guid().find(guid).is_some() {
             // Direct and Package Transfers can arrive here without a prior TeleportTo.
             crate::world::end_spells_before_leaving(self.ctx, guid, true);
-            crate::battleground::port_pet(self.ctx, guid);
+            crate::creatures::despawn_pets_on_departure(self.ctx, guid);
         }
         // Leaving can remove a form or a modifier and change the saved pools.
         if let Some(e) = entities.guid().find(guid) {
@@ -815,6 +815,7 @@ pub fn begin_transfer(
     // End live sessions before fencing Transfer while partner Relays can resolve the Character.
     crate::trade::cancel_trade_for(ctx, character_guid);
     crate::duel::interrupt_duel_for(ctx, character_guid);
+    crate::transport::disembark(ctx, character_guid);
     apply_begin(
         &mut CtxShard { ctx },
         transfer_id,

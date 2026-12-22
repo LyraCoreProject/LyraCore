@@ -328,25 +328,6 @@ crate::character_owned!(delete, fn sweep_delete_game_battleground_player(ctx, ch
 // A battleground runs on one Shard; a Character that leaves the Shard leaves the battleground.
 crate::character_owned!(not_transported, fn sweep_transfer_game_battleground_player());
 
-/// A living summoned pet removed for a world port. Hunter pets have their own save.
-#[table(accessor = game_battleground_port_pet)]
-pub struct PortPet {
-    #[primary_key]
-    pub character_guid: u64,
-    pub entry: u32,
-    pub creating_spell: u32,
-    pub health: u32,
-    pub power: u32,
-}
-
-crate::character_owned!(delete, fn sweep_delete_game_battleground_port_pet(ctx, character_guid) {
-    ctx.db.game_battleground_port_pet().character_guid().delete(character_guid);
-});
-crate::character_owned!(transfer, fn sweep_transfer_game_battleground_port_pet(ctx, character_guid, io) {
-    table = game_battleground_port_pet,
-    primary_key = character_guid,
-});
-
 /// One scoreboard row as it stood when the battleground ended, which MSG_PVP_LOG_DATA shows until
 /// the battleground goes.
 #[table(
@@ -556,7 +537,6 @@ crate::outside_table_catalog!(
     game_battleground_wait,
     game_battleground,
     game_battleground_player,
-    game_battleground_port_pet,
     game_battleground_score,
     game_battleground_opening,
     game_battleground_object,
