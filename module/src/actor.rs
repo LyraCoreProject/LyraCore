@@ -308,7 +308,10 @@ pub(crate) fn restore_sessionless_body(
     crate::creatures::current_summon::restore(ctx, character_guid);
     ctx.db.game_creature_spline().guid().delete(character_guid);
     crate::pvp::landed(ctx, character_guid);
-    ctx.db.game_world_entity().guid().find(character_guid)
+    let entity = ctx.db.game_world_entity().guid().find(character_guid)?;
+    // The clocks above run from now on, so a restart must count from here.
+    crate::character::checkpoint_entity(ctx, &entity);
+    Some(entity)
 }
 
 pub(crate) fn stop_movement(ctx: &ReducerContext, actor_guid: u64) {

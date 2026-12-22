@@ -1536,7 +1536,7 @@ mod character_fence_tripwire {
         ("module/src/helpers.rs", 2, "`character_by_guid` and `characters_by_name` apply the Transfer Gate to raw Character reads"),
         ("module/src/transfer/mod.rs", 4, "Transfer reads the fenced Character for export, destination materialization, durability checks, and the in-transit Instance census."),
         ("module/src/world.rs", 1, "`teleport` takes a guid already resolved through a fenced live entity"),
-        ("module/src/character.rs", 9, "World entry carries its own `is_in_transit` fence (2 reads); `set_home` and `persist_entity` take a guid resolved through a fenced entity (`begin_transfer` calls `persist_entity`); `debug_delete_character` keeps a raw existence probe so a missing Character stays a no-op while an in-transit one is refused, and `cascade_delete_character`'s raw delete is the sweep that probe guards; creation checks name uniqueness; the deletion Gate distinguishes absence, ownership and the Transfer fence"),
+        ("module/src/character.rs", 10, "World entry carries its own `is_in_transit` fence (2 reads); `set_home` and `persist_entity` take a guid resolved through a fenced entity (`begin_transfer` calls `persist_entity`); `debug_delete_character` keeps a raw existence probe so a missing Character stays a no-op while an in-transit one is refused, and `cascade_delete_character`'s raw delete is the sweep that probe guards; creation checks name uniqueness; the deletion Gate distinguishes absence, ownership and the Transfer fence; `depart_at_restart` scans for the Characters that were in the world and leaves out those that a Transfer holds"),
         ("module/src/group.rs", 1, "the Shard invite Gate refuses a target with no Character row here; no write"),
         ("module/src/instance.rs", 2, "the Group join reset reads the rows a Transfer fence hides, so a fenced joiner on this Shard is reset here and gets no marker"),
         ("module/src/auth.rs", 2, "the guid allocator seeds from every Character guid; `adopt_character_gm_levels` is the Realm-wide repair scan that moves legacy Character GM levels onto Accounts"),
@@ -4021,7 +4021,11 @@ mod character_save_architecture_test {
     /// nor a row that a function changes and leaves to its caller, as
     /// `native::world::redirect_login` and `pvp::save` do.
     const WRITERS: &[(&str, &str, &str)] = &[
-        ("module/src/actor.rs", "restore_sessionless_body", NO_UNIT),
+        (
+            "module/src/actor.rs",
+            "restore_sessionless_body",
+            ENDS_WITH_THE_SAVE,
+        ),
         (
             "module/src/battleground/battle.rs",
             "rest_at_return_point",

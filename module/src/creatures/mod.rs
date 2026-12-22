@@ -203,9 +203,9 @@ pub(crate) use hunter_pet::{
 };
 
 pub(crate) use pet::{
-    apply_pet_command, caster_pet, check_caster_pet, despawn_pets, despawn_pets_on_departure,
-    dismiss_live_pet, pet_chase_distance, pet_of, rekey_legacy_character_pets, save_pet,
-    summon_pet,
+    apply_pet_command, caster_pet, check_caster_pet, despawn_pets, despawn_pets_at_restart,
+    despawn_pets_on_departure, dismiss_live_pet, pet_chase_distance, pet_of,
+    rekey_legacy_character_pets, save_pet, summon_pet,
 };
 
 #[cfg(test)]
