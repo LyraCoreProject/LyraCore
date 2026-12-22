@@ -412,6 +412,47 @@ fn a_false_hp_condition_does_not_consume_a_roll_or_create_rule_state() {
 }
 
 #[test]
+fn out_of_combat_health_rules_still_run() {
+    let health = |id, allow_out_of_combat, emote_id| {
+        let mut rule = condition_rule(
+            id,
+            EventCondition::CreatureHealth(CreatureHealthCondition {
+                min_pct: 0,
+                max_pct: 50,
+                allow_out_of_combat,
+            }),
+        );
+        rule.instructions
+            .push(CreatureInstruction::Emote(EmoteInstruction {
+                emote_id,
+                target: InstructionTarget::SelfActor,
+            }));
+        rule
+    };
+    let subject = EventAiSubject::Entry(ENTRY);
+    let rules = vec![health(1, false, 7), health(2, true, 8)];
+    let mut scenario = Scenario::new(0)
+        .creature(CREATURE, point(0.0))
+        .entry(CREATURE, ENTRY)
+        .hurt(CREATURE, 50)
+        .eventai_native_definition(EventAiDefinition {
+            subject,
+            revision: normalized_revision(subject, &rules),
+            rules,
+        });
+    evaluate(
+        &mut scenario,
+        EventAiRequest::Cycle {
+            scope: &scope(),
+            active: &HashSet::from([CREATURE]),
+        },
+    );
+    assert!(scenario.eventai_state(CREATURE, 1).is_none());
+    assert!(scenario.eventai_state(CREATURE, 2).unwrap().consumed);
+    assert_eq!(scenario.eventai_emotes(), vec![(CREATURE, 0, 8, CREATURE)]);
+}
+
+#[test]
 fn inclusive_hp_endpoints_rearm_a_continuously_true_rule_after_its_cooldown() {
     let mut scenario = world()
         .hurt(CREATURE, 50)

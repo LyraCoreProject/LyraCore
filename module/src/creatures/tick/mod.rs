@@ -612,19 +612,9 @@ pub(crate) fn active_cell_creatures(
                 crate::combat::grid_activation_distance(go.map_id),
             )
         });
-    let cells = active_cells(players.chain(companions).chain(objects).chain(placements));
+    let ranges = active_cell_ranges(players.chain(companions).chain(objects).chain(placements));
     let slice = scope.slice();
-    // A formation can activate many empty cells. Read adjacent cell ids
-    // together through the same (map, instance, cell) index.
-    let mut cells = cells.into_iter().peekable();
-    while let Some((map, instance, first)) = cells.next() {
-        let mut last = first;
-        while cells
-            .next_if(|&(m, i, id)| m == map && i == instance && last.checked_add(1) == Some(id))
-            .is_some()
-        {
-            last += 1;
-        }
+    for (map, instance, first, last) in ranges {
         for creature in entities.by_cell().filter((map, instance, first..=last)) {
             if !creature.is_player() && slice.owns(creature.guid) && awake.insert(creature.guid) {
                 if sense
@@ -828,19 +818,64 @@ fn active_object_center(
     ))
 }
 
-fn active_cells(
+// Merge the columns of the boxes directly in by_cell index order. The low
+// half of a packed cell is unsigned, so a column crossing y=0 has two runs.
+fn active_cell_ranges(
     positions: impl IntoIterator<Item = (u32, u64, f32, f32, f32)>,
-) -> std::collections::BTreeSet<(u32, u64, i64)> {
-    let mut cells = std::collections::BTreeSet::new();
+) -> Vec<(u32, u64, i64, i64)> {
+    let mut ranges = Vec::new();
     for (map, instance, x, y, radius) in positions {
         let (gx0, gx1, gy0, gy1) = spatial::covering_cell_box(x, y, radius);
         for gx in gx0..=gx1 {
-            for gy in gy0..=gy1 {
-                cells.insert((map, instance, spatial::grid_cell_id(gx, gy)));
+            let id = |gy| spatial::grid_cell_id(gx, gy);
+            if gy0 < 0 && gy1 >= 0 {
+                ranges.push((map, instance, id(gy0), id(-1)));
+                ranges.push((map, instance, id(0), id(gy1)));
+            } else {
+                ranges.push((map, instance, id(gy0), id(gy1)));
             }
         }
     }
-    cells
+    ranges.sort_unstable();
+    ranges.dedup_by(|next, prev| {
+        if (next.0, next.1) != (prev.0, prev.1) || next.2 > prev.3.saturating_add(1) {
+            return false;
+        }
+        prev.3 = prev.3.max(next.3);
+        true
+    });
+    ranges
+}
+
+#[cfg(test)]
+fn active_cells(
+    positions: impl IntoIterator<Item = (u32, u64, f32, f32, f32)>,
+) -> Vec<(u32, u64, i64)> {
+    active_cell_ranges(positions)
+        .into_iter()
+        .flat_map(|(map, instance, first, last)| {
+            (first..=last).map(move |cell| (map, instance, cell))
+        })
+        .collect()
+}
+
+#[test]
+fn active_ranges_cover_both_sides_of_the_packed_cell_seam_once() {
+    let edge = spatial::MAP_COORD_MAX;
+    let positions = [(0, 0, 0.0, edge, 100.0), (0, 0, 0.0, edge + 50.0, 100.0)];
+    let mut expected = std::collections::BTreeSet::new();
+    for (map, instance, x, y, radius) in positions {
+        let (x0, x1, y0, y1) = spatial::covering_cell_box(x, y, radius);
+        for gx in x0..=x1 {
+            for gy in y0..=y1 {
+                expected.insert((map, instance, spatial::grid_cell_id(gx, gy)));
+            }
+        }
+    }
+    assert_eq!(
+        active_cells(positions),
+        expected.into_iter().collect::<Vec<_>>()
+    );
 }
 
 #[cfg(test)]
