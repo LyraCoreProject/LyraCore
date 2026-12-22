@@ -94,8 +94,8 @@ fn preload_sources(files: &[PathBuf]) {
     SOURCES.lock().unwrap().extend(loaded);
 }
 
+// The hooks outside the Runtime Script catalogue. A Shard Start has no actor for a script to run on.
 // Fixture observers receive the inserted event, including its generated id.
-// They are compiled hooks only, outside the Runtime Script catalogue.
 fn compiled_hooks() -> impl Iterator<Item = (&'static str, &'static str)> {
     let fixtures = [
         (
@@ -110,6 +110,7 @@ fn compiled_hooks() -> impl Iterator<Item = (&'static str, &'static str)> {
     HOOK_EVENTS
         .iter()
         .map(|h| (h.event.as_str(), h.payload_type.as_str()))
+        .chain([("on_shard_start", "crate::hooks::ShardStartPayload")])
         .chain(
             fixtures
                 .into_iter()

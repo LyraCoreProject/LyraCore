@@ -944,8 +944,8 @@ impl PausedAura {
     }
 }
 
-pub(crate) fn pause_saved_auras(ctx: &ReducerContext, guid: u64) {
-    let now = crate::time::now(ctx);
+/// Stops the Character's Auras as they stood at `at`, or when they were applied if that is later.
+pub(crate) fn pause_saved_auras(ctx: &ReducerContext, guid: u64, at: Timestamp) {
     for mut aura in auras_on(ctx, guid).collect::<Vec<_>>() {
         if super::area_aura::is_copy(ctx, aura.id) || super::ground_area::gave(ctx, aura.id) {
             continue;
@@ -954,7 +954,8 @@ pub(crate) fn pause_saved_auras(ctx: &ReducerContext, guid: u64) {
             continue;
         };
         if !spell.channelled() {
-            if let Some(saved) = PausedAura::pause(&mut aura, now) {
+            let at = at.max(aura.applied_at);
+            if let Some(saved) = PausedAura::pause(&mut aura, at) {
                 ctx.db.game_paused_aura().insert(saved);
                 aura.update(ctx);
             }

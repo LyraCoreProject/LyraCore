@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 use spacetimedb::{reducer, ReducerContext, Table};
 
 use crate::creatures::tick::{game_creature_tick_cursor, CreatureTickCursor};
-use crate::game_world_entity;
+use crate::{game_world_entity, WorldEntity};
 
 type RowCount = fn(&ReducerContext) -> u64;
 
@@ -73,7 +73,30 @@ pub(crate) fn start(ctx: &ReducerContext) -> Result<(), String> {
     ctx.db
         .game_creature_tick_cursor()
         .insert(CreatureTickCursor { id: 0, tick: 0 });
+    end_stays(ctx);
+    for settle in crate::GAME_HOOKS_ON_SHARD_START {
+        settle(ctx, &crate::hooks::ShardStartPayload);
+    }
     Ok(())
+}
+
+/// Ends whatever kept a Character in the world before this start. The units of Characters go first,
+/// because the saved Character is the only copy that a restart keeps.
+fn end_stays(ctx: &ReducerContext) {
+    let units: Vec<u64> = ctx
+        .db
+        .game_world_entity()
+        .by_entry()
+        .filter(0u32)
+        .filter(WorldEntity::is_player)
+        .map(|unit| unit.guid)
+        .collect();
+    for guid in units {
+        WorldEntity::delete(ctx, guid);
+    }
+    crate::native::end_sessions_at_restart(ctx);
+    crate::battleground::end_all(ctx);
+    crate::character::depart_at_restart(ctx);
 }
 
 /// The first tick shows that the Shard has started, because only [`start`] inserts it.

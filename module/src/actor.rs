@@ -276,12 +276,22 @@ pub(crate) fn restore_sessionless_body(
     ctx: &ReducerContext,
     character_guid: u64,
 ) -> Option<crate::tables::WorldEntity> {
+    use crate::game_character;
     use crate::tables::{game_creature_spline, game_world_entity};
 
     if let Ok(entity) = crate::helpers::live_entity(ctx, character_guid) {
         return Some(entity);
     }
-    let character = crate::helpers::character_by_guid(ctx, character_guid)?;
+    let left_at = crate::helpers::character_by_guid(ctx, character_guid)?.last_logout_micros;
+    crate::spell::tables::resume_saved_auras(ctx, character_guid);
+    crate::items::temporary_enchantment::restore_on_entry(ctx, character_guid, left_at);
+    crate::items::lifetime::resume(ctx, character_guid);
+    let mut character = crate::helpers::character_by_guid(ctx, character_guid)?;
+    character.last_logout_micros = 0;
+    if character.resting {
+        character.rested_since_micros = crate::time::now_micros(ctx);
+    }
+    let character = ctx.db.game_character().guid().update(character);
     let mut entity = crate::world::build_player_entity(ctx, &character);
     if character.pending_ghost {
         let (dead, health, player_flags, unit_bytes_1) =
@@ -291,17 +301,21 @@ pub(crate) fn restore_sessionless_body(
         entity.player_flags = player_flags;
         entity.unit_bytes_1 = unit_bytes_1;
     } else {
-        crate::ghost::restore_body(ctx, &mut entity);
+        crate::ghost::restore_body(ctx, &mut entity, left_at);
     }
     let resume_paused = crate::pvp::countdown_paused(ctx, character_guid);
     crate::pvp::enter_world(ctx, &character, &mut entity, resume_paused);
     entity.insert(ctx);
+    crate::quest::restore_at_login(ctx, character_guid, left_at);
     crate::world::restore_vitals(ctx, &character);
     crate::creatures::restore_hunter_pet(ctx, character_guid);
     crate::creatures::current_summon::restore(ctx, character_guid);
     ctx.db.game_creature_spline().guid().delete(character_guid);
     crate::pvp::landed(ctx, character_guid);
-    ctx.db.game_world_entity().guid().find(character_guid)
+    let entity = ctx.db.game_world_entity().guid().find(character_guid)?;
+    // The clocks above run from now on, so a restart must count from here.
+    crate::character::checkpoint_entity(ctx, &entity);
+    Some(entity)
 }
 
 pub(crate) fn stop_movement(ctx: &ReducerContext, actor_guid: u64) {
