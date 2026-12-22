@@ -178,7 +178,9 @@ publish.
 A [Volatile Table](../CONTEXT.md#realm-topology) loses its rows at every restart;
 [ADR 0013](./adr/0013-volatile-tables.md) says which state may live in one. To make a table volatile,
 give it the stored name `volatile_<accessor>` and list it in `VOLATILE_TABLES` in
-`module/src/shard_start.rs`, with a comment that says how its rows come back.
+`module/src/shard_start.rs`, with a comment that says how its rows come back. The build refuses an
+accessor that starts with `volatile`, in Core and in a Package, because a table without a `name` is
+stored under its accessor.
 
 That replaces the table, so a Shard whose old table holds a row refuses the publish
 ([Removing a table](#removing-a-table)). **The first release with Volatile Tables needs a new Realm.**
