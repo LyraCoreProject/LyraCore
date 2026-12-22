@@ -146,22 +146,24 @@ pub(super) fn changed(ctx: &ReducerContext, old: &ItemInstance, item: &ItemInsta
     }
 }
 
-pub(super) fn pause(ctx: &ReducerContext, guid: u64, source: u64) {
+/// Stops the countdown of `source` as it stood at `at`, or when it was last measured if that is
+/// later.
+pub(super) fn pause(ctx: &ReducerContext, guid: u64, source: u64, at: i64) {
     let Some(mut row) = ctx.db.game_item_lifetime().item_guid().find(source) else {
         return;
     };
     if row.paused {
         return;
     }
-    let now = crate::time::now(ctx).to_micros_since_unix_epoch();
+    let at = at.max(row.measured_at);
     row.item_guid = guid;
-    row.remaining_micros = row.remaining(now, 0);
-    row.measured_at = now;
+    row.remaining_micros = row.remaining(at, 0);
+    row.measured_at = at;
     row.paused = true;
     save(ctx, row);
 }
 
-pub(crate) fn pause_owner(ctx: &ReducerContext, owner: u64) {
+pub(crate) fn pause_owner(ctx: &ReducerContext, owner: u64, at: i64) {
     let rows = ctx
         .db
         .game_item_lifetime()
@@ -169,7 +171,7 @@ pub(crate) fn pause_owner(ctx: &ReducerContext, owner: u64) {
         .filter(owner)
         .collect::<Vec<_>>();
     for row in rows {
-        pause(ctx, row.item_guid, row.item_guid);
+        pause(ctx, row.item_guid, row.item_guid, at);
     }
 }
 

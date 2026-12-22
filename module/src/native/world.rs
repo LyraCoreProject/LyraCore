@@ -896,6 +896,23 @@ pub(super) fn leave(
     remove_body(ctx, player.character_guid, player.zone_id, departure);
 }
 
+/// A restart leaves no body to remove.
+pub(super) fn detach_restarted(ctx: &ReducerContext, connection_id: ConnectionId) {
+    let players = ctx.db.game_native_player();
+    if let Some(player) = players.connection_id().find(connection_id) {
+        detach(ctx, &player, CharacterDeparture::Restart);
+    }
+}
+
+/// A Character whose login a restart cut off on its way to another map never entered the world, so
+/// it keeps its earlier logout.
+pub(super) fn forget_redirected(ctx: &ReducerContext) {
+    let redirects = ctx.db.game_character_login_redirect();
+    for redirect in redirects.iter().collect::<Vec<_>>() {
+        redirects.character_guid().delete(redirect.character_guid);
+    }
+}
+
 pub(super) fn detach(ctx: &ReducerContext, player: &NativePlayer, departure: CharacterDeparture) {
     let connection_id = player.connection_id;
     let guid = player.character_guid;
@@ -917,7 +934,10 @@ pub(super) fn detach(ctx: &ReducerContext, player: &NativePlayer, departure: Cha
         super::play_time::leave(ctx, player.account_id);
     }
     super::logout::stop(ctx, connection_id);
-    super::teleport::restore_origin(ctx, guid, player.teleport_origin);
+    // After a restart the next login finishes the World Port from the saved destination.
+    if departure != CharacterDeparture::Restart {
+        super::teleport::restore_origin(ctx, guid, player.teleport_origin);
+    }
     ctx.db
         .game_native_player()
         .connection_id()

@@ -26,6 +26,11 @@ Version 5 also drops the `game_world_entity` indexes `by_map`, `by_grid`, `by_ce
 `by_cell().filter((map_id, instance_id))` and a cell with `by_cell().filter((map_id, instance_id,
 cell))`, and filters by `entry` in memory.
 
+Version 5 also takes every sessionless body out of the world at a Shard Start
+([ADR 0013](adr/0013-volatile-tables.md#the-departure-at-a-restart)). A Package that has bodies
+there restores each one with `actor::restore_sessionless_body`, from the new hook `on_shard_start`
+or later.
+
 The Package API is the part of the Module a Package may name. A Package compiles into the Module
 wasm and can reach any `crate::` path the compiler resolves. This document says which of those paths
 core will keep working, and `cargo test -p lyracore-module --test package_api_lint` reports paths
@@ -75,6 +80,12 @@ them a despawned Character leaves rows behind.
 Handlers are notify-only: they observe the payload and may act through the operations below. There
 is no veto and no fold. The `*Payload` structs in `module/src/hooks.rs` define the events and their
 fields.
+
+`on_shard_start` runs once at the end of every Shard Start, in its transaction and before any other
+reducer. By then no Character is in the world, sessionless ones included, and each Character counts
+as having left at its last save. A Package drops the state of its own that referred to something in
+the world, and can rebuild its Characters' bodies there or in a later pass. A panic in a handler
+fails the start, and the Shard stays closed. Runtime Scripts cannot handle this event.
 
 ### Session-less action consent
 
@@ -391,8 +402,12 @@ must check its movement ownership before stopping a leg.
 
 `actor::restore_sessionless_body(ctx, character_guid)` returns an existing body or rebuilds a
 missing one from an available Character row. It preserves released ghost state and removes the
-old movement leg when it rebuilds. With no body, an absent or Transfer-fenced Character returns
-`None`. The Package checks controller consent and pending Transfer Intent policy before calling.
+old movement leg when it rebuilds. Auras, timed Items, temporary enchantments, timed quests and rest
+that a departure stopped run on from there, as after a login. A Package also puts a new Character
+into the world with it. A Shard Start does not see one whose body the Package inserted itself, so the downtime counts
+against it. A Character row with `health` 0 enters with full vitals. With no body, an absent or
+Transfer-fenced Character returns `None`. The Package checks controller consent and pending Transfer
+Intent policy before calling.
 
 `actor::movement::emit_creature_path(ctx, mover, points, run)` sends the mover along a checked Route
 Path and writes the row. A mover on a leg starts the path from the point that

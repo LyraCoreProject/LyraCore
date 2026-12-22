@@ -41,3 +41,14 @@ pub fn debug_create_package_character(
     crate::package_account::create_package_character(ctx, &package_name, &name, race, class)
         .map(|_| ())
 }
+
+#[reducer]
+pub fn debug_restore_sessionless_body(
+    ctx: &ReducerContext,
+    character_guid: u64,
+) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
+    crate::actor::restore_sessionless_body(ctx, character_guid)
+        .map(|_| ())
+        .ok_or_else(|| "the Character has no body to restore".into())
+}

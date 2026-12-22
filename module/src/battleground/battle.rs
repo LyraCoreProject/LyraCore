@@ -12,9 +12,10 @@ use super::rewards::{self, Reward};
 use super::rules::{self, Announcement};
 use super::tables::{
     ensure_tick, game_battleground, game_battleground_object, game_battleground_opening,
-    game_battleground_player, game_battleground_score, game_battleground_spawn,
-    game_battleground_text, Battleground, BattlegroundObject, BattlegroundPlayer,
-    BattlegroundQueueGroup, BattlegroundQueuePlayer, BattlegroundScore, BattlegroundTemplate,
+    game_battleground_player, game_battleground_queue_group, game_battleground_score,
+    game_battleground_spawn, game_battleground_text, Battleground, BattlegroundObject,
+    BattlegroundPlayer, BattlegroundQueueGroup, BattlegroundQueuePlayer, BattlegroundScore,
+    BattlegroundTemplate,
 };
 use super::{elapsed_ms, now_micros, queue};
 use crate::corpse::{corpse_guid_for, game_corpse};
@@ -890,6 +891,29 @@ pub(crate) fn logged_out(ctx: &ReducerContext, character_guid: u64) {
         join_raid(ctx, battleground, player);
     }
     leave(ctx, character_guid, Departure::Deserts);
+}
+
+/// A restart ends each battleground without a winner and without Deserters. Its Characters have no
+/// unit, and rest where they queued.
+pub(crate) fn end_all(ctx: &ReducerContext) {
+    let battlegrounds = ctx.db.game_battleground();
+    for mut battleground in battlegrounds.iter().collect::<Vec<_>>() {
+        battleground.status = status::WAIT_LEAVE as u8;
+        let battleground = battlegrounds.instance_id().update(battleground);
+        for player in players(ctx, battleground.instance_id) {
+            let guid = player.character_guid;
+            if player.entered {
+                shed_spell(ctx, guid, shared::WAITING_TO_RESURRECT_SPELL);
+                crate::ghost::resurrect_saved(ctx, guid);
+            }
+            leave(ctx, guid, Departure::Removed);
+        }
+        destroy(ctx, &battleground);
+    }
+    // Places in a queue outlast the restart, and only the tick gives them up.
+    if ctx.db.game_battleground_queue_group().count() > 0 {
+        ensure_tick(ctx);
+    }
 }
 
 pub(super) fn forget_character(ctx: &ReducerContext, character_guid: u64) {
