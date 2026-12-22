@@ -100,28 +100,32 @@ def check_cleanup(host, obsolete=()):
     host.restart()
     verify()
 
-    invalid = set(host.data.glob('replicas/*/snapshots/*.invalid_snapshot'))
-
-    def damage_latest_snapshot():
-        current, _ = history(host)
-        assert len(current) >= 2
-        newest = current[-1] / 'objects'
-        older = current[-2] / 'objects'
-        common = [(path, older / path.relative_to(newest)) for path in newest.rglob('*')
-            if path.is_file() and (older / path.relative_to(newest)).is_file()]
-        assert common, 'snapshots have no unchanged objects to test'
-        assert all(not os.path.samefile(a, b) for a, b in common), 'retained snapshots share object files'
-        object_file, fallback_file = common[0]
-        expected = fallback_file.read_bytes()
-        with object_file.open('r+b') as damaged:
-            damaged.write(b'damaged snapshot object')
-            damaged.flush()
-            os.fsync(damaged.fileno())
-        assert fallback_file.read_bytes() == expected
-
-    host.restart(damage_latest_snapshot)
+    invalid = invalid_snapshots(host)
+    host.restart(lambda: damage_latest_snapshot(host))
     verify()
-    assert set(host.data.glob('replicas/*/snapshots/*.invalid_snapshot')) - invalid
+    assert invalid_snapshots(host) - invalid
+
+
+def invalid_snapshots(host):
+    return set(host.data.glob('replicas/*/snapshots/*.invalid_snapshot'))
+
+
+def damage_latest_snapshot(host):
+    current, _ = history(host)
+    assert len(current) >= 2
+    newest = current[-1] / 'objects'
+    older = current[-2] / 'objects'
+    common = [(path, older / path.relative_to(newest)) for path in newest.rglob('*')
+        if path.is_file() and (older / path.relative_to(newest)).is_file()]
+    assert common, 'snapshots have no unchanged objects to test'
+    assert all(not os.path.samefile(a, b) for a, b in common), 'retained snapshots share object files'
+    object_file, fallback_file = common[0]
+    expected = fallback_file.read_bytes()
+    with object_file.open('r+b') as damaged:
+        damaged.write(b'damaged snapshot object')
+        damaged.flush()
+        os.fsync(damaged.fileno())
+    assert fallback_file.read_bytes() == expected
 
 
 def check_full_history(host):

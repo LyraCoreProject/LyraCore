@@ -4006,3 +4006,111 @@ mod aura_relay_architecture_test {
         );
     }
 }
+
+#[cfg(test)]
+mod volatile_table_tripwire {
+    use super::character_owned_tripwire::scanned_files;
+    use lyracore_test_support::source_scan::code_only;
+
+    /// The accessor and the stored name of each table in `source` that sets a stored name.
+    fn stored_names(source: &str) -> Vec<(String, String)> {
+        let code = code_only(source);
+        let mut found = Vec::new();
+        for (at, opening) in code.match_indices("table(") {
+            if !code[..at].ends_with("#[") && !code[..at].ends_with("#[spacetimedb::") {
+                continue;
+            }
+            let start = at + opening.len();
+            let (mut accessor, mut name) = (None, None);
+            let mut item = start;
+            let mut depth = 0;
+            for (offset, byte) in code[start..].bytes().enumerate() {
+                match byte {
+                    b'(' | b'[' => depth += 1,
+                    b')' | b']' if depth > 0 => depth -= 1,
+                    b',' | b')' if depth == 0 => {
+                        // `code` blanks literals in place, so its offsets also hold in `source`.
+                        let end = start + offset;
+                        if let Some((key, value)) = source[item..end].split_once('=') {
+                            match key.trim() {
+                                "accessor" => accessor = Some(value.trim()),
+                                "name" => name = Some(value.trim().trim_matches('"')),
+                                _ => {}
+                            }
+                        }
+                        item = end + 1;
+                        if byte == b')' {
+                            break;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            if let (Some(accessor), Some(name)) = (accessor, name) {
+                found.push((accessor.to_owned(), name.to_owned()));
+            }
+        }
+        found
+    }
+
+    fn violations(declared: &[(String, String)], registered: &[&str]) -> Vec<String> {
+        let mut found = Vec::new();
+        for (accessor, name) in declared {
+            if *name != format!("volatile_{accessor}") {
+                found.push(format!(
+                    "`{accessor}` stores its rows as `{name}`; only `volatile_{accessor}` has a meaning"
+                ));
+            } else if !registered.contains(&accessor.as_str()) {
+                found.push(format!(
+                    "`{accessor}` is volatile and not in `shard_start::VOLATILE_TABLES`"
+                ));
+            }
+        }
+        for table in registered {
+            if !declared.iter().any(|(accessor, _)| accessor == table) {
+                found.push(format!(
+                    "`{table}` is in `shard_start::VOLATILE_TABLES` and not volatile"
+                ));
+            }
+        }
+        found
+    }
+
+    #[test]
+    fn the_shard_start_knows_every_volatile_table() {
+        let declared: Vec<_> = scanned_files()
+            .iter()
+            .flat_map(|path| stored_names(&std::fs::read_to_string(path).expect("module source")))
+            .collect();
+        let registered: Vec<_> = crate::shard_start::VOLATILE_TABLES
+            .iter()
+            .map(|(table, _)| *table)
+            .collect();
+        let found = violations(&declared, &registered);
+        assert!(found.is_empty(), "{}", found.join("\n"));
+    }
+
+    #[test]
+    fn a_volatile_table_out_of_step_with_the_shard_start_is_found() {
+        let source = r#"
+            // #[table(accessor = game_comment, name = "volatile_game_comment")]
+            #[table(accessor = game_durable, index(accessor = by_a, btree(columns = [a, b])))]
+            pub struct Durable {}
+            #[table(name = "volatile_game_known", accessor = game_known, public)]
+            pub struct Known {}
+            #[spacetimedb::table(
+                accessor = game_new,
+                index(accessor = by_a, btree(columns = [a])),
+                name = "volatile_game_new"
+            )]
+            pub struct New {}
+            #[table(accessor = game_typo, name = "volatle_game_typo")]
+            pub struct Typo {}
+        "#;
+        let found = violations(&stored_names(source), &["game_known", "game_durable"]);
+        assert_eq!(found.len(), 3, "{found:?}");
+        for (violation, table) in found.iter().zip(["game_new", "game_typo", "game_durable"]) {
+            assert!(violation.starts_with(&format!("`{table}`")), "{violation}");
+        }
+    }
+}

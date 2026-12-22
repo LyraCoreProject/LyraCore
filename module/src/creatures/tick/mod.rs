@@ -332,7 +332,10 @@ pub fn tick_creatures(ctx: &ReducerContext, schedule: CreatureMoveSchedule) {
     crate::pass::run(ctx, || creature_pass(ctx, schedule));
 }
 
-#[table(accessor = game_creature_tick_cursor)]
+#[table(
+    accessor = game_creature_tick_cursor,
+    name = "volatile_game_creature_tick_cursor"
+)]
 pub struct CreatureTickCursor {
     #[primary_key]
     pub id: u8,
