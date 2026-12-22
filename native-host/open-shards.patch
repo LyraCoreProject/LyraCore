@@ -1,5 +1,5 @@
 diff --git i/crates/core/src/host/host_controller.rs w/crates/core/src/host/host_controller.rs
-index b7dd8ff..ad2120c 100644
+index b7dd8ff..79b3f14 100644
 --- i/crates/core/src/host/host_controller.rs
 +++ w/crates/core/src/host/host_controller.rs
 @@ -505,12 +505,54 @@ impl HostController {
@@ -110,6 +110,11 @@ index b7dd8ff..ad2120c 100644
 -    let duration = result.execution_duration;
 +    let (duration, with_commit) = (result.execution_duration, called.elapsed());
 +    let (fuel, budget) = (result.execution_budget_used.get(), FunctionBudget::DEFAULT_BUDGET.get());
+     if let Err(reason) = result.outcome.into_result() {
+         // One message, because the publish route answers with the outermost only.
+         bail!("`{reducer}` failed on {database_identity}: {reason}");
+     }
+-    info!("`{reducer}` took {duration:?} on {database_identity}, volatile tables: {volatile:?}");
 +    info!(
 +        "`{reducer}` took {duration:?} ({with_commit:?} with its commit) and {fuel} of {budget} units of fuel on \
 +         {database_identity}; Wasm memory: {wasm_before} bytes before, {} after; resident memory of the process: \
@@ -117,11 +122,6 @@ index b7dd8ff..ad2120c 100644
 +        wasm_memory.get(),
 +        resident_memory(),
 +    );
-     if let Err(reason) = result.outcome.into_result() {
-         // One message, because the publish route answers with the outermost only.
-         bail!("`{reducer}` failed on {database_identity}: {reason}");
-     }
--    info!("`{reducer}` took {duration:?} on {database_identity}, volatile tables: {volatile:?}");
      Ok(())
  }
  

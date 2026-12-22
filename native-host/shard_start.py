@@ -76,6 +76,8 @@ def check_failed_start(host, other):
     host.publish(module, other)
     assert host.answers(other), 'the publish did not open the Shard'
     assert lets_in(host)[0], 'the game ports refuse players after the publish'
+    # That publishes the Module which reads the setting, so the next start would fail.
+    break_start(host, 0, database=other)
     check_player_during_a_publish(host, other)
 
     # A Shard that did not start has nothing to save.
