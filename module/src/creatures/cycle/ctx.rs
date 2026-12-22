@@ -2177,7 +2177,7 @@ pub(crate) struct SightCells {
 }
 
 impl SightCells {
-    fn read(
+    fn read_sight_cell(
         &mut self,
         key: (u32, u64, i64),
         load: impl FnOnce() -> Rc<[WorldEntity]>,
@@ -2202,11 +2202,11 @@ impl SightCells {
 fn full_sight_cache_reads_new_cells_without_retaining_them() {
     let mut cells = SightCells::default();
     for cell in 0..512 {
-        cells.read((0, 0, cell), || Rc::from([]));
+        cells.read_sight_cell((0, 0, cell), || Rc::from([]));
     }
-    cells.read((0, 0, 0), || panic!("a cached empty cell was read again"));
+    cells.read_sight_cell((0, 0, 0), || panic!("a cached empty cell was read again"));
     for guid in [1, 2] {
-        let rows = cells.read((0, 0, 512), || {
+        let rows = cells.read_sight_cell((0, 0, 512), || {
             Rc::from([WorldEntity::blank(guid, 0, 0, [0.; 4])])
         });
         assert_eq!(rows[0].guid, guid);
@@ -2279,7 +2279,7 @@ impl EngageSink for CtxWorld<'_> {
                     sensor.instance_id,
                     spatial::grid_cell_id(gx, gy),
                 );
-                scans.push(cells.read(key, || entities.by_cell().filter(key).collect()));
+                scans.push(cells.read_sight_cell(key, || entities.by_cell().filter(key).collect()));
             }
         }
         self.npc_candidates(sensor, scans.iter().flat_map(|rows| rows.iter()))
