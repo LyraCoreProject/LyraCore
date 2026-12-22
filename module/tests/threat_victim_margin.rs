@@ -569,6 +569,10 @@ fn a_taunt_aura_forces_the_creature_onto_its_caster_until_it_fades() {
         fight.shard.assert_sql(&format!(
             "UPDATE game_world_entity SET unit_flags = {flags} WHERE guid = {guid}"
         ));
+        // Tick zero starts a Sense pass across all four slices within half a second.
+        fight
+            .shard
+            .assert_call("debug_set_money_and_creature_tick", &[VICTIM, "0", "0"]);
         fight.advance(ONE_SECOND);
         if guid == CHALLENGER {
             assert_eq!(fight.victim(), VICTIM);
