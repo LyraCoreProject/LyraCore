@@ -57,8 +57,29 @@ index 879b1cb..e34bd8f 100644
          // Disconnect dangling clients.
          // No need to clear view tables here since we do it in `clear_all_clients`.
          for (identity, connection_id) in connected_clients {
+diff --git c/crates/datastore/src/error.rs w/crates/datastore/src/error.rs
+index b3b5e82..486e9ab 100644
+--- c/crates/datastore/src/error.rs
++++ w/crates/datastore/src/error.rs
+@@ -6,6 +6,7 @@ use spacetimedb_sats::product_value::InvalidFieldError;
+ use spacetimedb_sats::raw_identifier::RawNamespacedIdentifier;
+ use spacetimedb_sats::{AlgebraicType, AlgebraicValue};
+ use spacetimedb_schema::def::error::LibError;
++use spacetimedb_schema::table_name::TableName;
+ #[cfg(feature = "durability")]
+ use spacetimedb_snapshot::SnapshotError;
+ use spacetimedb_table::{
+@@ -90,6 +91,8 @@ pub enum TableError {
+         "Table with ID `{0}` attempted to reschema using `alter_event_table_row_type`, but it is not an event table"
+     )]
+     ReschemaNotAnEventTable(TableId),
++    #[error("Renaming table `{0}` to `{1}` would change whether its rows are volatile")]
++    RenameChangesVolatile(TableName, TableName),
+ }
+ 
+ #[derive(Error, Debug, PartialEq, Eq)]
 diff --git c/crates/datastore/src/locking_tx_datastore/committed_state.rs w/crates/datastore/src/locking_tx_datastore/committed_state.rs
-index edf3fe7..700330b 100644
+index edf3fe7..94af61f 100644
 --- c/crates/datastore/src/locking_tx_datastore/committed_state.rs
 +++ w/crates/datastore/src/locking_tx_datastore/committed_state.rs
 @@ -99,6 +99,7 @@ pub struct CommittedState {
@@ -69,7 +90,27 @@ index edf3fe7..700330b 100644
      pub(super) ephemeral_tables: EphemeralTables,
  
      /// RNG source for deciding when advancing a sequence should simulate a reallocation.
-@@ -859,7 +860,7 @@ impl CommittedState {
+@@ -594,6 +595,7 @@ impl CommittedState {
+     ) -> TxData {
+         let mut tx_data = TxData::default();
+         let mut truncates = IntSet::default();
++        let schema_changed = !tx_state.pending_schema_changes.is_empty();
+ 
+         // First, apply deletes. This will free up space in the committed tables.
+         self.merge_apply_deletes(
+@@ -626,6 +628,11 @@ impl CommittedState {
+         // NOTE: This must be called before `tx_consumes_offset`, so that
+         // all-ephemeral transactions do not consume a tx offset.
+         tx_data.set_ephemeral_tables(&self.ephemeral_tables);
++        if schema_changed {
++            let tables = &self.tables;
++            // The deletes of a dropped table were marked above, so its id has no further use.
++            self.ephemeral_tables.retain(|table_id| tables.contains_key(table_id));
++        }
+ 
+         // If the TX will be logged, record its projected tx offset,
+         // then increment the counter.
+@@ -859,7 +866,7 @@ impl CommittedState {
              }
              // A table was removed. Add it back.
              TableRemoved(table_id, table) => {
@@ -78,7 +119,7 @@ index edf3fe7..700330b 100644
                  // We don't need to deal with sub-components.
                  // That is, we don't need to add back indices and such.
                  // Instead, there will be separate pending schema changes like `IndexRemoved`.
-@@ -867,7 +868,7 @@ impl CommittedState {
+@@ -867,7 +874,7 @@ impl CommittedState {
                  self.tables.insert(table_id, table);
  
                  // Incase, the table was ephemeral, add it back to that set as well.
@@ -87,7 +128,7 @@ index edf3fe7..700330b 100644
                      self.ephemeral_tables.insert(table_id);
                  }
              }
-@@ -1028,14 +1029,19 @@ impl CommittedState {
+@@ -1028,14 +1035,19 @@ impl CommittedState {
      }
  
      /// Returns an iterator over all persistent tables (i.e., non-ephemeral tables)
@@ -123,7 +164,7 @@ index ba60f2a..270f37b 100644
          drop(committed_state);
          let capture = SnapshotCapture {
 diff --git c/crates/datastore/src/locking_tx_datastore/mut_tx.rs w/crates/datastore/src/locking_tx_datastore/mut_tx.rs
-index 8fe827f..c889857 100644
+index 8fe827f..585bc2e 100644
 --- c/crates/datastore/src/locking_tx_datastore/mut_tx.rs
 +++ w/crates/datastore/src/locking_tx_datastore/mut_tx.rs
 @@ -1293,6 +1293,9 @@ impl MutTxId {
@@ -136,6 +177,18 @@ index 8fe827f..c889857 100644
          let commit_table = Table::new(schema, SquashedOffset::COMMITTED_STATE);
          let tx_table = commit_table.clone_structure(SquashedOffset::TX_STATE);
  
+@@ -1454,6 +1457,11 @@ impl MutTxId {
+ 
+     // TODO(centril): remove this. It doesn't seem to be used by anything.
+     pub fn rename_table(&mut self, table_id: TableId, new_name: TableName) -> Result<()> {
++        let old_name = self.schema_for_table(table_id)?.table_name.clone();
++        if old_name.is_volatile() != new_name.is_volatile() {
++            // The rows in memory would keep the old treatment until the database is opened again.
++            return Err(TableError::RenameChangesVolatile(old_name, new_name).into());
++        }
+         // Update the table's name in st_tables.
+         self.update_st_table_row(table_id, |st| st.table_name = new_name)
+     }
 diff --git c/crates/datastore/src/locking_tx_datastore/replay.rs w/crates/datastore/src/locking_tx_datastore/replay.rs
 index aec7a6a..4b37f5f 100644
 --- c/crates/datastore/src/locking_tx_datastore/replay.rs
@@ -167,7 +220,7 @@ index a4d187e..83c4c80 100644
  use std::sync::Arc;
  
 diff --git c/crates/schema/src/schema.rs w/crates/schema/src/schema.rs
-index 78df10a..1982c73 100644
+index 78df10a..5250d7e 100644
 --- c/crates/schema/src/schema.rs
 +++ w/crates/schema/src/schema.rs
 @@ -298,6 +298,14 @@ impl TableSchema {
@@ -179,12 +232,30 @@ index 78df10a..1982c73 100644
 +    /// This reads nothing but what `st_table` persists,
 +    /// so replaying or restoring a database classifies each table as creating it did.
 +    pub fn is_volatile(&self) -> bool {
-+        self.table_type == StTableType::User && self.table_name.starts_with("volatile_")
++        self.table_type == StTableType::User && self.table_name.is_volatile()
 +    }
 +
      /// Is this the backing table for a view?
      pub fn is_view(&self) -> bool {
          self.view_info.is_some()
+diff --git c/crates/schema/src/table_name.rs w/crates/schema/src/table_name.rs
+index 31c5372..a5b6ab1 100644
+--- c/crates/schema/src/table_name.rs
++++ w/crates/schema/src/table_name.rs
+@@ -33,6 +33,13 @@ impl TableName {
+         self.0.is_namespaced()
+     }
+ 
++    /// Whether a user table of this name keeps its rows in memory only, see [`TableSchema::is_volatile`].
++    ///
++    /// [`TableSchema::is_volatile`]: crate::schema::TableSchema::is_volatile
++    pub fn is_volatile(&self) -> bool {
++        !self.is_namespaced() && self.starts_with("volatile_")
++    }
++
+     #[cfg(any(test, feature = "test"))]
+     pub fn for_test(name: &str) -> Self {
+         Self(name.split('.').map(Identifier::for_test).collect())
 diff --git c/crates/table/src/table.rs w/crates/table/src/table.rs
 index ebcf015..795582a 100644
 --- c/crates/table/src/table.rs

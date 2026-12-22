@@ -1,7 +1,9 @@
-use std::sync::Arc;
+use std::{collections::BTreeSet, sync::Arc};
 
-use spacetimedb_datastore::traits::TxData;
-use spacetimedb_lib::error::ResultTest;
+use spacetimedb_commitlog::Commitlog;
+use spacetimedb_datastore::locking_tx_datastore::{datastore::Locking, ErrorBehavior};
+use spacetimedb_datastore::{system_tables::ST_TABLE_ID, traits::TxData};
+use spacetimedb_lib::{error::ResultTest, Identity};
 use spacetimedb_primitives::TableId;
 use spacetimedb_sats::{product, AlgebraicType, ProductType, ProductValue};
 use spacetimedb_schema::schema::{ColumnSchema, TableSchema};
@@ -10,6 +12,7 @@ use spacetimedb_snapshot::SnapshotRepository;
 use spacetimedb_table::{blob_store::BlobStore, page_pool::PagePool};
 
 use crate::relational_db::tests_utils::{begin_mut_tx, begin_tx, insert, TestDB};
+use crate::relational_db::Txdata;
 
 fn create_tables(stdb: &TestDB) -> ResultTest<(TableId, TableId)> {
     let schema = |name| {
@@ -45,6 +48,35 @@ fn rows(stdb: &TestDB, table: TableId) -> Vec<ProductValue> {
     rows
 }
 
+/// Closes the database and decodes its log into the tables that each transaction changed.
+fn logged_tables(stdb: TestDB) -> Vec<BTreeSet<TableId>> {
+    let (db, _, runtime, dir) = stdb.into_parts();
+    let runtime = runtime.expect("the database is on disk");
+    runtime
+        .block_on(db.shutdown())
+        .expect("the log should reach the disk");
+    drop(db);
+    let dir = dir.expect("the database is on disk");
+    let log = Commitlog::<Txdata>::open(dir.commit_log(), Default::default(), None)
+        .expect("the log should open");
+    let datastore = Locking::bootstrap(Identity::ZERO, PagePool::new_for_test())
+        .expect("an empty database should open");
+    let mut replay = datastore.replay(|_| (), ErrorBehavior::FailFast);
+    let decoder = &mut replay;
+    let mut logged = Vec::new();
+    for transaction in log.transactions(&decoder) {
+        let transaction = transaction.expect("the log should decode").txdata;
+        let mut tables = BTreeSet::new();
+        if let Some(changes) = transaction.mutations {
+            let changed = changes.inserts.iter().chain(changes.deletes.iter());
+            tables.extend(changed.map(|rows| rows.table_id));
+            tables.extend(changes.truncates.iter().copied());
+        }
+        logged.push(tables);
+    }
+    logged
+}
+
 #[test]
 fn a_volatile_row_stays_out_of_the_log() -> ResultTest<()> {
     let stdb = TestDB::durable_without_snapshot_repo()?;
@@ -64,6 +96,10 @@ fn a_volatile_row_stays_out_of_the_log() -> ResultTest<()> {
     let replayed = commit(&stdb, &[(volatile, "boar")])?;
     assert_eq!(replayed.tx_offset(), None);
     assert_eq!(rows(&stdb, volatile), [product!["boar"]]);
+
+    let logged = logged_tables(stdb);
+    assert!(logged.iter().any(|tables| tables.contains(&durable)));
+    assert!(!logged.iter().any(|tables| tables.contains(&volatile)));
     Ok(())
 }
 
@@ -82,6 +118,10 @@ fn a_volatile_row_and_its_blobs_stay_out_of_a_snapshot() -> ResultTest<()> {
             (volatile, lost.as_str()),
         ],
     )?;
+    assert_eq!(
+        rows(&stdb, volatile),
+        [product![lost.as_str()], product![shared.as_str()]]
+    );
 
     let path = stdb.path().expect("the database is on disk").snapshots();
     let repo = SnapshotRepository::open(path, stdb.database_identity(), 0)?;
@@ -140,5 +180,36 @@ fn a_schema_change_leaves_a_volatile_table_volatile() -> ResultTest<()> {
 
     let stdb = stdb.reopen()?;
     assert!(rows(&stdb, widened).is_empty());
+
+    let mut tx = begin_mut_tx(&stdb);
+    insert(&stdb, &mut tx, widened, &product!["boar", 1u8])?;
+    stdb.commit_tx(tx)?;
+    let mut tx = begin_mut_tx(&stdb);
+    stdb.drop_table(&mut tx, widened)?;
+    stdb.commit_tx(tx)?;
+
+    let logged = logged_tables(stdb);
+    assert!(logged.iter().any(|tables| tables.contains(&ST_TABLE_ID)));
+    for table in [volatile, widened] {
+        assert!(!logged.iter().any(|tables| tables.contains(&table)));
+    }
+    Ok(())
+}
+
+#[test]
+fn a_rename_cannot_change_whether_a_table_is_volatile() -> ResultTest<()> {
+    let stdb = TestDB::in_memory()?;
+    let (volatile, durable) = create_tables(&stdb)?;
+    let mut tx = begin_mut_tx(&stdb);
+    for (table, name, allowed) in [
+        (volatile, "unit", false),
+        (volatile, "volatile_creature", true),
+        (durable, "volatile_character", false),
+        (durable, "volatile_library.character", true),
+    ] {
+        let renamed = stdb.rename_table(&mut tx, table, TableName::for_test(name));
+        assert_eq!(renamed.is_ok(), allowed, "{name}");
+    }
+    let _ = stdb.rollback_mut_tx(tx);
     Ok(())
 }

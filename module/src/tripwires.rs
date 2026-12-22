@@ -4010,16 +4010,14 @@ mod aura_relay_architecture_test {
 #[cfg(test)]
 mod volatile_table_tripwire {
     use super::character_owned_tripwire::scanned_files;
-    use lyracore_test_support::source_scan::code_only;
+    use lyracore_test_support::source_scan::{code_only, without_comments};
 
     /// The accessor and the stored name of each table in `source` that sets a stored name.
     fn stored_names(source: &str) -> Vec<(String, String)> {
-        let code = code_only(source);
+        // Both keep the offsets of `source`; only the second still has the string literals.
+        let (code, text) = (code_only(source), without_comments(source));
         let mut found = Vec::new();
         for (at, opening) in code.match_indices("table(") {
-            if !code[..at].ends_with("#[") && !code[..at].ends_with("#[spacetimedb::") {
-                continue;
-            }
             let start = at + opening.len();
             let (mut accessor, mut name) = (None, None);
             let mut item = start;
@@ -4029,9 +4027,8 @@ mod volatile_table_tripwire {
                     b'(' | b'[' => depth += 1,
                     b')' | b']' if depth > 0 => depth -= 1,
                     b',' | b')' if depth == 0 => {
-                        // `code` blanks literals in place, so its offsets also hold in `source`.
                         let end = start + offset;
-                        if let Some((key, value)) = source[item..end].split_once('=') {
+                        if let Some((key, value)) = text[item..end].split_once('=') {
                             match key.trim() {
                                 "accessor" => accessor = Some(value.trim()),
                                 "name" => name = Some(value.trim().trim_matches('"')),
@@ -4051,6 +4048,16 @@ mod volatile_table_tripwire {
             }
         }
         found
+    }
+
+    /// Whether `source` gives the table attribute another name, which hides its tables from a scan.
+    fn renames_the_attribute(source: &str) -> bool {
+        code_only(source)
+            .split(|c: char| !c.is_alphanumeric() && c != '_')
+            .filter(|word| !word.is_empty())
+            .collect::<Vec<_>>()
+            .windows(2)
+            .any(|words| words == ["table", "as"])
     }
 
     fn violations(declared: &[(String, String)], registered: &[&str]) -> Vec<String> {
@@ -4078,10 +4085,12 @@ mod volatile_table_tripwire {
 
     #[test]
     fn the_shard_start_knows_every_volatile_table() {
-        let declared: Vec<_> = scanned_files()
-            .iter()
-            .flat_map(|path| stored_names(&std::fs::read_to_string(path).expect("module source")))
-            .collect();
+        let mut declared = Vec::new();
+        for path in scanned_files() {
+            let source = std::fs::read_to_string(&path).expect("module source");
+            assert!(!renames_the_attribute(&source), "{}", path.display());
+            declared.extend(stored_names(&source));
+        }
         let registered: Vec<_> = crate::shard_start::VOLATILE_TABLES
             .iter()
             .map(|(table, _)| *table)
@@ -4090,6 +4099,7 @@ mod volatile_table_tripwire {
         assert!(found.is_empty(), "{}", found.join("\n"));
     }
 
+    // `build.rs` refuses an accessor that would give its table the prefix without a `name`.
     #[test]
     fn a_volatile_table_out_of_step_with_the_shard_start_is_found() {
         let source = r#"
@@ -4104,13 +4114,22 @@ mod volatile_table_tripwire {
                 name = "volatile_game_new"
             )]
             pub struct New {}
+            #[cfg_attr(unix, table(
+                // Commas, too.
+                accessor = game_noted,
+                /* and */ name = /* here */ "volatile_game_noted"
+            ))]
+            pub struct Noted {}
             #[table(accessor = game_typo, name = "volatle_game_typo")]
             pub struct Typo {}
         "#;
         let found = violations(&stored_names(source), &["game_known", "game_durable"]);
-        assert_eq!(found.len(), 3, "{found:?}");
-        for (violation, table) in found.iter().zip(["game_new", "game_typo", "game_durable"]) {
+        let tables = ["game_new", "game_noted", "game_typo", "game_durable"];
+        assert_eq!(found.len(), tables.len(), "{found:?}");
+        for (violation, table) in found.iter().zip(tables) {
             assert!(violation.starts_with(&format!("`{table}`")), "{violation}");
         }
+        assert!(!renames_the_attribute(source));
+        assert!(renames_the_attribute("use spacetimedb::{table as rows};"));
     }
 }

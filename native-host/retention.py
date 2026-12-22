@@ -62,17 +62,22 @@ def check_snapshot_pauses(host, snapshots):
     print(f'Maximum snapshot pause across {len(timings)} snapshots was {max(t[1] for t in timings)} us')
 
 
-def check_cleanup(host, obsolete=()):
+def shortened_history(host, obsolete=()):
+    """Waits until the Host keeps two snapshots and a log that starts after the first transaction,
+    so that a recovery has to load a snapshot. Returns the snapshots and the log segments."""
     for _ in range(300):
         snapshots, segments = history(host)
         if len(snapshots) == 2 and 1 <= len(segments) <= 4 and not any(path.exists() for path in obsolete):
             older = int(snapshots[0].name.split('.')[0])
             starts = [int(path.name.split('.')[0]) for path in segments]
             if 0 < starts[0] <= older + 1 and (len(starts) == 1 or starts[1] > older + 1):
-                break
+                return snapshots, segments
         time.sleep(0.1)
-    else:
-        raise AssertionError(f'cleanup did not retain two snapshots and a shortened log: {snapshots}, {segments}')
+    raise AssertionError(f'cleanup did not retain two snapshots and a shortened log: {snapshots}, {segments}')
+
+
+def check_cleanup(host, obsolete=()):
+    snapshots, segments = shortened_history(host, obsolete)
     check_snapshot_pauses(host, snapshots)
     assert not any(compressed(path) for path in segments)
     assert not any(compressed(snapshot_file(path)) for path in snapshots)

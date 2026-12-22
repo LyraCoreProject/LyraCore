@@ -3,27 +3,38 @@
 
 use spacetimedb::{reducer, ReducerContext, Table};
 
-use crate::creatures::tick::game_creature_tick_cursor;
+use crate::creatures::tick::{game_creature_tick_cursor, CreatureTickCursor};
+
+type RowCount = fn(&ReducerContext) -> u64;
 
 /// Every Volatile Table and its row count. The comment on an entry says how its rows come back.
-pub(crate) const VOLATILE_TABLES: &[(&str, fn(&ReducerContext) -> u64)] = &[
-    // The next sliced creature pass inserts the row again.
+pub(crate) const VOLATILE_TABLES: &[(&str, RowCount)] = &[
+    // The Shard Start inserts the first tick, and nothing else inserts the row.
     ("game_creature_tick_cursor", |ctx: &ReducerContext| {
         ctx.db.game_creature_tick_cursor().count()
     }),
 ];
 
-/// The Host calls this before it ends stale connections, starts schedules or admits a client.
+/// The Host calls this as the database itself, before it ends stale connections, starts schedules
+/// or admits a client.
 #[reducer]
 pub fn native_shard_start(ctx: &ReducerContext) -> Result<(), String> {
     if ctx.sender() != ctx.database_identity() {
+        crate::helpers::require_operator(ctx)?;
         return Err("only the Host starts a Shard".into());
     }
-    match VOLATILE_TABLES.iter().find(|(_, rows)| rows(ctx) != 0) {
-        Some((table, _)) => Err(format!(
+    start(ctx)
+}
+
+pub(crate) fn start(ctx: &ReducerContext) -> Result<(), String> {
+    if let Some((table, _)) = VOLATILE_TABLES.iter().find(|(_, rows)| rows(ctx) != 0) {
+        return Err(format!(
             "`{table}` holds rows from before this start, so a Host without Volatile Tables wrote \
              this database; start with a new one"
-        )),
-        None => Ok(()),
+        ));
     }
+    ctx.db
+        .game_creature_tick_cursor()
+        .insert(CreatureTickCursor { id: 0, tick: 0 });
+    Ok(())
 }

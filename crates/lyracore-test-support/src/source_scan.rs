@@ -49,6 +49,11 @@ pub fn files_under(dir: &Path, skip_dirs: &[&str], keep: &dyn Fn(&Path) -> bool)
     out
 }
 
+/// Blanks comments in place, so offsets into `src` hold.
+pub fn without_comments(src: &str) -> String {
+    masked(src, is_comment)
+}
+
 // Inner cfg attributes, cfg_attr and macros are not expanded.
 pub fn code_only(src: &str) -> String {
     without_test_code(&masked(src, |kind| {
@@ -225,7 +230,7 @@ fn body_range(src: &str, signature: &str) -> Range<usize> {
     let code = masked(src, |kind| {
         is_comment(kind) || matches!(kind, TokenKind::Literal { .. })
     });
-    let uncommented = masked(src, is_comment);
+    let uncommented = without_comments(src);
     let start = uncommented
         .match_indices(signature)
         .find(|(start, _)| !matches!(token_at(src, *start), TokenKind::Literal { .. }))
@@ -253,7 +258,7 @@ pub fn body_of(src: &str, signature: &str) -> String {
 }
 
 pub fn code_of(src: &str, signature: &str) -> String {
-    compact(&masked(&body_of(src, signature), is_comment))
+    compact(&without_comments(&body_of(src, signature)))
 }
 
 pub fn shape_of(src: &str, signature: &str) -> String {
