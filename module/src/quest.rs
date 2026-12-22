@@ -961,12 +961,16 @@ pub(crate) fn restart_deadlines(ctx: &ReducerContext, guid: u64, saved: i64) {
     }
 }
 
-/// `limit` bounds a quest that was accepted after the save.
+/// Counts whole seconds from `saved`, as [`restored_deadline`] does at the login after it. `limit`
+/// bounds a quest that was accepted after the save.
 fn deadline_after_restart(deadline: i64, limit: i64, saved: i64, now: i64) -> i64 {
+    const SECOND: i64 = 1_000_000;
     if deadline <= saved || now <= saved {
         return deadline;
     }
-    now.saturating_add((deadline - saved).min(limit))
+    let left = (deadline - saved).min(limit) / SECOND;
+    let down = now / SECOND - saved / SECOND;
+    saved.saturating_add((down + left) * SECOND)
 }
 
 // Player::ItemAddedQuestCheck, KilledMonsterCredit, CastedCreatureOrGO and
@@ -4208,14 +4212,20 @@ mod tests {
 
     #[test]
     fn a_timed_quest_has_the_time_left_after_a_restart_that_it_had_at_the_save() {
-        use super::deadline_after_restart;
-        let (limit, saved, start) = (600, 1_000, 5_000);
-        assert_eq!(deadline_after_restart(0, i64::MAX, saved, start), 0);
-        assert_eq!(deadline_after_restart(1_010, limit, saved, start), 5_010);
+        use super::{deadline_after_restart, restored_deadline};
+        const LIMIT: i64 = 600_000_000;
+        let (saved, start) = (10_800_000, 100_100_000);
+        let at_start = |deadline| deadline_after_restart(deadline, LIMIT, saved, start);
+        let at_login = |deadline| restored_deadline(at_start(deadline), saved as u64, start);
+        assert_eq!(at_start(0), 0);
+        // Whole seconds count, as at a logout. One is not lost to the fractions of the two times.
+        assert_eq!(at_login(11_800_000), start + 1_000_000);
+        assert_eq!(at_login(12_700_000), start + 1_000_000);
+        assert_eq!(at_login(20_800_000), start + 10_000_000);
         // One that was accepted after the save gets no more than its limit.
-        assert_eq!(deadline_after_restart(1_630, limit, saved, start), 5_600);
+        assert_eq!(at_login(saved + 5_000_000 + LIMIT), start + LIMIT);
         // One that ran out before the save stays overdue.
-        assert_eq!(deadline_after_restart(990, limit, saved, start), 990);
+        assert_eq!(at_start(9_900_000), 9_900_000);
     }
 
     #[test]

@@ -261,8 +261,8 @@ stage 2:
   the health and Auras of a Hunter pet. The dungeon exit and the deferred graveyard stay with the
   departure, which reads them from the saved Character instead of the unit row.
 - Every save stamps `saved_at_micros`, and a restart counts on from there. So whatever settles an
-  interval of time for a Character ends with a save: a login, a logout and the rest that an inn gives
-  every ten seconds. A new Character has a stamp from the start. The countdown of an Item only shows
+  interval of time for a Character ends with a save: a login, the entry of a sessionless Character, a
+  logout and the rest that an inn gives every ten seconds. A new Character has a stamp from the start. The countdown of an Item only shows
   the time and settles nothing until its owner leaves.
 - An Architecture Test names each `game_world_entity` column that a Character uses as owned, saved
   or derived. A new column fails it until someone decides.
@@ -282,18 +282,18 @@ them. It differs from a logout in three ways.
   downtime, and so would every shorter buff. Items, Auras, rest, played time and
   `last_logout_micros` all take the time of the save, and temporary enchantments follow because they
   measure from `last_logout_micros`.
-  - **What began after the save starts anew.** An Aura gets back at most its full duration. An Item
-    is charged up to the save or up to its own last measurement, whichever is later. A split
-    measures the new stack and leaves the old one alone, so after a restart the halves of a stack
-    that was split since the save can differ, by at most the time between two saves. We leave that:
-    neither half has less than it had when the Shard went down, and a common measurement would need
-    a write for every timed Item at each save.
+  - **What began after the save starts anew.** An Aura and a temporary enchantment get back at most
+    their full duration. An Item is charged up to the save or up to its own last measurement,
+    whichever is later. A split measures the new stack and leaves the old one alone, so after a
+    restart the halves of a stack that was split since the save can differ, by at most the time
+    between two saves. We leave that: neither half has less than it had when the Shard went down, and
+    a common measurement would need a write for every timed Item at each save.
   - **Timed quests do not follow by themselves.** Their deadline runs in real time while the
     Character is offline, as on vMaNGOS, so a quest with ten seconds left would be overdue after any
     downtime. The departure moves each deadline: the quest has the time left at the start that it had
-    at the save, and at most its limit. From the start on it runs again. The quests of a Character
-    that had logged out before the Shard went down keep their deadlines, because nothing records when
-    that was.
+    at the save, in whole seconds as after a logout, and at most its limit. From the start on it runs
+    again. The quests of a Character that had logged out before the Shard went down keep their
+    deadlines, because nothing records when that was.
 - **It is not desertion.** `battleground::logged_out` marks a Deserter even without a unit row, so
   the start ends each battleground before the Characters depart. A Character returns to where it
   queued. One that was dead there is alive, as it would be if it had left. Places in a queue stay for
@@ -313,9 +313,10 @@ map. A lost connection returns such a Character to where it left, but that place
 World Session, which a restart ends. A Character that is too large for the Transfer goes home or to a
 graveyard on its own Shard.
 
-Whatever a login restores, a restart restores: a Hunter pet that was out, a flight whose fare is
-paid, a saved seat on a ship. A sessionless Character is never online. The start takes one that a
-Package controls as present unless it has left since it last entered. It departs like the others,
+Whatever a login restores, a restart restores: a Hunter pet that was out, as the last save has it, a
+flight whose fare is paid, a saved seat on a ship. A sessionless Character is never online. The start
+takes one that a Package controls as present unless it has left since it last entered through
+`actor::restore_sessionless_body`. It departs like the others,
 and `actor::restore_sessionless_body` resumes its Auras, Items and enchantments. Its Package calls
 that from `on_shard_start` or later.
 

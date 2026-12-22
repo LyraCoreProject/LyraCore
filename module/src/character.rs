@@ -1544,7 +1544,11 @@ fn finish_logout(
         CharacterDeparture::Transfer => {}
     }
     crate::spell::break_stealth(ctx, guid);
-    crate::creatures::despawn_pets_on_departure(ctx, guid);
+    if departure == CharacterDeparture::Restart {
+        crate::creatures::despawn_pets_at_restart(ctx, guid);
+    } else {
+        crate::creatures::despawn_pets_on_departure(ctx, guid);
+    }
     if departure.ends_stay() {
         crate::honor::clear_damage_history(ctx, guid);
         crate::items::clear_buyback(ctx, guid);

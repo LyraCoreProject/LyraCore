@@ -1,28 +1,32 @@
 //! A Shard Start ends the stay of each Character that was in the world, as of its last save
 //! (`docs/adr/0013-volatile-tables.md` §6).
 use lyracore_package_delta::fixture_ids::{FIXTURE_BLADE, FIXTURE_JERKY};
-use lyracore_shared::{constants::player_flags, spell::taxonomy::T_SELF};
+use lyracore_shared::constants::player_flags;
+use lyracore_shared::spell::taxonomy::{E_SELF_RESURRECT, T_SELF};
 use lyracore_test_support::Standalone;
 
-use super::quest_reward_spell::buff;
+use super::quest_reward_spell::{buff, spell};
 use super::{enter, fixture};
 
+/// 2027-01-15T08:00:00Z. The times below are milliseconds after it.
 const CLOCK: i64 = 1_800_000_000;
-const HOUR: i64 = 3_600;
+const HOUR: i64 = 3_600_000;
+const SAVED: i64 = 10_800;
+const STARTED: i64 = HOUR + 13_100;
 const TIMED_QUEST: u32 = 5_091_320;
 const TIMED_BUFF: u32 = 5_091_321;
 const SELF_RESURRECTION: u32 = 3026;
 
 /// Moves the clock without firing a timer, as while the Shard is down.
-fn set_clock(shard: &Standalone, seconds: i64) {
+fn set_clock(shard: &Standalone, millis: i64) {
     shard.assert_sql(&format!(
         "UPDATE game_conformance_clock SET now_micros = {} WHERE id = 0",
-        micros(seconds)
+        micros(millis)
     ));
 }
 
-fn micros(seconds: i64) -> i64 {
-    (CLOCK + seconds) * 1_000_000
+fn micros(millis: i64) -> i64 {
+    CLOCK * 1_000_000 + millis * 1_000
 }
 
 fn restart(shard: &Standalone) {
@@ -64,7 +68,7 @@ fn call(shard: &Standalone, reducer: &str, guid: u64, args: &[u32]) {
     );
 }
 
-/// The two Items' remaining seconds, and whether their countdown is stopped.
+/// The two Items' remaining milliseconds, and whether their countdown is stopped.
 fn item_time(shard: &Standalone, guid: u64) -> [(i64, bool); 2] {
     [FIXTURE_JERKY, FIXTURE_BLADE].map(|entry| {
         let item = shard.query_rows(&format!(
@@ -77,7 +81,7 @@ fn item_time(shard: &Standalone, guid: u64) -> [(i64, bool); 2] {
             ))
             .remove(0);
         (
-            row["remaining_micros"].parse::<i64>().unwrap() / 1_000_000,
+            row["remaining_micros"].parse::<i64>().unwrap() / 1_000,
             row["paused"] == "true",
         )
     })
@@ -98,22 +102,22 @@ fn character(shard: &Standalone, guid: u64) -> std::collections::BTreeMap<String
         .remove(0)
 }
 
-/// Gives the Items, the quest and the buff around a save ten seconds after the first of them, and
-/// leaves the Shard down for an hour from the thirteenth.
+/// Gives an Item, the quest and the buff, saves, gives the other Item, and leaves the Shard down
+/// for an hour. No two of these fall on the same fraction of a second.
 fn play_until_the_shard_goes_down(shard: &Standalone, guid: u64) {
     call(shard, "debug_grant_item", guid, &[FIXTURE_JERKY, 1]);
     call(shard, "debug_grant_quest", guid, &[TIMED_QUEST]);
     call(shard, "debug_force_cast", guid, &[TIMED_BUFF]);
-    set_clock(shard, 10);
+    set_clock(shard, SAVED);
     call(shard, "debug_set_money", guid, &[777]);
-    set_clock(shard, 12);
+    set_clock(shard, 12_500);
     call(shard, "debug_grant_item", guid, &[FIXTURE_BLADE, 1]);
-    set_clock(shard, 13 + HOUR);
+    set_clock(shard, STARTED);
 }
 
 fn assert_left_at_the_save(shard: &Standalone, guid: u64) {
     let left = character(shard, guid);
-    let saved = micros(10).to_string();
+    let saved = micros(SAVED).to_string();
     assert_eq!(
         (&left["online"][..], &left["money"][..]),
         ("false", "777"),
@@ -125,10 +129,14 @@ fn assert_left_at_the_save(shard: &Standalone, guid: u64) {
     );
     assert_eq!(
         item_time(shard, guid),
-        [(50, true), (60, true)],
+        [(49_200, true), (60_000, true)],
         "an Item from after the save keeps the time that it started with"
     );
-    assert_eq!(quest_deadline(shard, guid), micros(13 + HOUR + 50));
+    // Whole seconds count, as at a logout: 49 are left, and 3603 passed.
+    assert_eq!(
+        quest_deadline(shard, guid),
+        micros(SAVED + 3_603_000 + 49_000)
+    );
     assert!(shard
         .query_rows(&format!(
             "SELECT guid FROM game_world_entity WHERE guid = {guid}"
@@ -137,14 +145,13 @@ fn assert_left_at_the_save(shard: &Standalone, guid: u64) {
 }
 
 fn assert_resumed(shard: &Standalone, guid: u64) {
-    assert_eq!(item_time(shard, guid), [(50, false), (60, false)]);
-    assert_eq!(quest_deadline(shard, guid), micros(13 + HOUR + 50));
+    assert_eq!(item_time(shard, guid), [(49_200, false), (60_000, false)]);
     let aura = shard.query_rows(&format!(
         "SELECT expires_at FROM game_aura WHERE target_guid = {guid} AND spell_id = {TIMED_BUFF}"
     ));
-    // The buff had 50 seconds left, and the clock shows 09:00:13.
+    // The buff had 49.2 seconds left, and the clock shows 09:00:13.1.
     assert!(
-        aura[0]["expires_at"].starts_with("2027-01-15T09:01:03"),
+        aura[0]["expires_at"].starts_with("2027-01-15T09:01:02.3"),
         "{aura:?}"
     );
 }
@@ -178,6 +185,7 @@ fn an_hour_of_downtime_costs_a_character_in_the_world_no_time() {
     drop(connection);
     let _connection = enter(&shard, guid);
     assert_resumed(&shard, guid);
+    assert_eq!(quest_deadline(&shard, guid), micros(STARTED + 49_000));
 }
 
 #[test]
@@ -205,6 +213,11 @@ fn a_sessionless_character_leaves_at_a_restart_and_resumes_with_its_body() {
         "0",
         "it is in the world again"
     );
+
+    // A crash before the next save does not give the hour back a second time.
+    restart(&shard);
+    call(&shard, "debug_restore_sessionless_body", guid, &[]);
+    assert_resumed(&shard, guid);
 }
 
 #[test]
@@ -213,10 +226,15 @@ fn a_character_that_was_dead_at_a_restart_enters_dead_and_can_still_resurrect_it
     let (shard, guid) = stage("restart-dead");
     let connection = enter(&shard, guid);
     call(&shard, "debug_set_health", guid, &[0]);
+    spell(&shard, SELF_RESURRECTION, &[(E_SELF_RESURRECT, T_SELF, 0)]);
     shard.insert_row(
         "game_self_resurrect_option",
         &[("character_guid", &guid), ("spell_id", &SELF_RESURRECTION)],
     );
+    // The saved Character decides who was in the world, with or without the rows of its session.
+    for table in ["game_native_player", "game_native_world_connection"] {
+        shard.assert_sql(&format!("DELETE FROM {table}"));
+    }
     set_clock(&shard, HOUR);
 
     restart(&shard);
@@ -241,10 +259,9 @@ fn a_character_that_was_dead_at_a_restart_enters_dead_and_can_still_resurrect_it
         release[0]["release_at"].contains("2027-01-15T09:06:00"),
         "six minutes to use it in: {release:?}"
     );
-    assert_eq!(
-        shard.query_rows(&format!(
-            "SELECT spell_id FROM game_self_resurrect_option WHERE character_guid = {guid}"
-        ))[0]["spell_id"],
-        SELF_RESURRECTION.to_string()
-    );
+    call(&shard, "debug_self_resurrect", guid, &[]);
+    let unit = shard.query_rows(&format!(
+        "SELECT dead FROM game_world_entity WHERE guid = {guid}"
+    ));
+    assert_eq!(unit[0]["dead"], "false");
 }

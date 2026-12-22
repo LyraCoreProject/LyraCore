@@ -275,7 +275,13 @@ fn owner_is_offline(ctx: &ReducerContext, item_guid: u64) -> bool {
 
 // A fresh login restarts the clock with the time left at logout. For a world port
 // UpdateRealTime includes the loading screen, even if the wakeup parked in the meantime.
-fn remaining_on_entry(expires_at: Timestamp, now: Timestamp, offline_since: u64) -> i64 {
+// An enchantment from after `offline_since`, which can be a save, has its whole duration left.
+fn remaining_on_entry(
+    expires_at: Timestamp,
+    duration_ms: u32,
+    now: Timestamp,
+    offline_since: u64,
+) -> i64 {
     let at = if offline_since == 0 {
         now.to_micros_since_unix_epoch()
     } else {
@@ -284,7 +290,7 @@ fn remaining_on_entry(expires_at: Timestamp, now: Timestamp, offline_since: u64)
     expires_at
         .to_micros_since_unix_epoch()
         .saturating_sub(at)
-        .max(0)
+        .clamp(0, i64::from(duration_ms) * 1000)
 }
 
 pub(crate) fn restore_on_entry(ctx: &ReducerContext, owner: u64, offline_since: u64) {
@@ -294,7 +300,7 @@ pub(crate) fn restore_on_entry(ctx: &ReducerContext, owner: u64, offline_since: 
         let Some(mut row) = temporary_enchantment(ctx, item.guid) else {
             continue;
         };
-        let remaining = remaining_on_entry(row.expires_at, now, offline_since);
+        let remaining = remaining_on_entry(row.expires_at, row.duration_ms, now, offline_since);
         if remaining == 0 {
             forget_item(ctx, item.guid);
             super::properties::temporary_defense_changed(ctx, &item, row.enchant_id, 0);
@@ -357,13 +363,22 @@ fn changed(ctx: &ReducerContext, item: &ItemInstance) {
 #[test]
 fn a_parked_enchantment_expires_on_world_port_at_its_original_deadline() {
     let at = Timestamp::from_micros_since_unix_epoch;
-    let expiry = at(2_000_000);
-    assert_eq!(remaining_on_entry(expiry, at(1_999_999), 0), 1);
-    assert_eq!(remaining_on_entry(expiry, at(2_000_000), 0), 0);
-    assert_eq!(remaining_on_entry(expiry, at(3_000_000), 0), 0);
+    let left =
+        |now, offline_since| remaining_on_entry(at(2_000_000), 2_000, at(now), offline_since);
+    assert_eq!(left(1_999_999, 0), 1);
+    assert_eq!(left(2_000_000, 0), 0);
+    assert_eq!(left(3_000_000, 0), 0);
+    assert_eq!(left(3_000_000, 1_500_000), 500_000);
+    assert_eq!(left(3_000_000, 2_000_000), 0);
+}
+
+#[test]
+fn an_enchantment_from_after_the_last_save_returns_with_its_duration_and_no_more() {
+    let at = Timestamp::from_micros_since_unix_epoch;
+    let (saved, minute) = (10_000_000, 60_000_000);
+    let applied = 50_000_000;
     assert_eq!(
-        remaining_on_entry(expiry, at(3_000_000), 1_500_000),
-        500_000
+        remaining_on_entry(at(applied + minute), 60_000, at(900_000_000), saved as u64),
+        minute
     );
-    assert_eq!(remaining_on_entry(expiry, at(3_000_000), 2_000_000), 0);
 }

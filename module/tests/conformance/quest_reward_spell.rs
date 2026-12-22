@@ -104,7 +104,7 @@ fn stage_character(
     }
 }
 
-fn spell(shard: &Standalone, spell_id: u32, effects: &[(u8, u8, u32)]) {
+pub(super) fn spell(shard: &Standalone, spell_id: u32, effects: &[(u8, u8, u32)]) {
     shard.insert_row(
         "game_spell",
         &[
