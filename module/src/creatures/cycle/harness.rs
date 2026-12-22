@@ -7159,6 +7159,19 @@ fn a_victim_past_the_pursuit_cutoff_is_left_alone() {
 }
 
 #[test]
+fn a_victim_beyond_the_pursuit_cutoff_stays_unreachable_until_it_returns() {
+    let mut w = wolf_fighting(p(260.0, 0.0, 10.0)).attacking(WOLF, HUNTER);
+    for (now, distance, failed) in [(0, 260.0, true), (500, 260.0, true), (1_000, 15.0, false)] {
+        w = w.tweak_player(HUNTER, |hunter| hunter.at = p(distance, 0.0, 10.0));
+        let mut chase = w.pursuits(&catch_all()).pop().unwrap();
+        chase.chase_failed = w.last_reachability_failure.take().unwrap_or(false);
+        chase_one(&mut w, now, chase);
+        assert_eq!(w.last_reachability_failure, Some(failed));
+        assert_eq!(w.effects().is_empty(), failed);
+    }
+}
+
+#[test]
 fn a_chase_switches_to_run_mode_once_even_when_its_destination_changes() {
     let mut w = wolf_fighting(p(20.0, 0.0, 10.0)).attacking(WOLF, HUNTER);
     let tick = w.tick(false, catch_all());
