@@ -848,7 +848,10 @@ pub(crate) trait PursuitSink {
         Gait::Run
     }
     fn target_not_reachable(&mut self, _guid: u64) {}
-    fn record_chase(&self, _c: &Pursuit, _failed: bool) {}
+    fn chase_entries(&self, _c: &Pursuit) -> Option<(u32, u32)> {
+        None
+    }
+    fn record_chase(&self, _entries: Option<(u32, u32)>, _failed: bool) {}
     fn chase_reachability(&mut self, _c: &Pursuit, _failed: bool) {}
     fn caster_hold_range(&self, guid: u64) -> f32;
     fn casting(&self, guid: u64) -> bool;
@@ -2241,7 +2244,7 @@ fn chase_one<W: PursuitSink + MotionSink + IdleSink + EngageSink>(
             w.remember_chase(&c, None);
         }
         let failed = chase_allowed(w, c.guid, &c.motion) && !must_stand(w, c.guid, &c.motion);
-        w.record_chase(&c, failed);
+        w.record_chase(w.chase_entries(&c), failed);
         if failed || c.chase_failed {
             w.chase_reachability(&c, failed);
         }
@@ -2270,8 +2273,10 @@ fn chase_one<W: PursuitSink + MotionSink + IdleSink + EngageSink>(
         stand_and_face(w, &c);
         ChaseResult::Clear
     } else {
+        // TargetNotReachable can despawn the attacker inside chase_result.
+        let entries = w.chase_entries(&c);
         let result = chase_result(w, now_ms, &c);
-        w.record_chase(&c, matches!(result, ChaseResult::Unreachable));
+        w.record_chase(entries, matches!(result, ChaseResult::Unreachable));
         result
     };
     if !matches!(result, ChaseResult::Deferred)

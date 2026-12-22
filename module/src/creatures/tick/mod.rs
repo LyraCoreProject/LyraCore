@@ -477,8 +477,10 @@ fn creature_pass(ctx: &ReducerContext, schedule: CreatureMoveSchedule) {
     crate::areatrigger::named::timed::update_murlocs(ctx, &tick.scope);
     crate::encounter::dungeons::temple::update(ctx, &tick.scope);
     crate::encounter::dungeons::zulgurub::creatures::update(ctx, &tick.scope);
-    let profile = now_micros.rem_euclid(ACTIVE_CELL_LOG_PERIOD_MICROS)
-        < interval_micros.max(MOVE_TICK_MICROS);
+    // A window shorter than the four-second Sense cycle can alias with
+    // the minute period and sample the same movement cadence indefinitely.
+    let profile =
+        now_micros.rem_euclid(ACTIVE_CELL_LOG_PERIOD_MICROS) < interval_micros.max(5_000_000);
     let outcome = crate::creatures::cycle::run(ctx, tick, profile);
     if profile {
         log_pass_stats(&scope_label, cadence, outcome.awake, &outcome.rows_visited);

@@ -4293,11 +4293,16 @@ impl PursuitSink for CtxWorld<'_> {
     fn movement_ends_cast(&self, guid: u64) -> bool {
         crate::spell::is_casting_a_spell_movement_ends(self.ctx, guid)
     }
-    fn record_chase(&self, c: &Pursuit, failed: bool) {
-        if self.profile {
+    fn chase_entries(&self, c: &Pursuit) -> Option<(u32, u32)> {
+        self.profile.then(|| {
             let entry = |guid| crate::pass::unit(self.ctx, guid).map_or(0, |row| row.entry);
+            (entry(c.guid), entry(c.victim))
+        })
+    }
+    fn record_chase(&self, entries: Option<(u32, u32)>, failed: bool) {
+        if let Some(entries) = entries {
             let mut stats = self.chase_stats.borrow_mut();
-            let pair = stats.entry((entry(c.guid), entry(c.victim))).or_default();
+            let pair = stats.entry(entries).or_default();
             pair.attempts += 1;
             pair.failures += u32::from(failed);
             pair.expansions += self.search_nodes.take();
