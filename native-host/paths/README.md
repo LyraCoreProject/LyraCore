@@ -1,7 +1,8 @@
 # Walk a Realm
 
 Use Python 3.10+ on Linux and dedicated test Accounts on a running, imported build 5875 Realm.
-Each path creates one new Character on the first Account. Leave room in the roster.
+Most paths create one new Character on the first Account. Leave room in the roster.
+`race_starts` needs eight free slots for its eight Warriors.
 The ownership check needs a second Account. Set the two passwords in Account order.
 
 ```bash
@@ -14,7 +15,8 @@ unset WALK_PASSWORDS
 
 Use `--paths first_session,first_level` for both. Omit it for all paths in filename order.
 The full backpack variant buys and splits a cheap stack if available, then falls back
-to GM chat for filler items if needed. Only `permission_sweep` deletes Characters, and only its own. The command replaces `walk.json`
+to GM chat for filler items if needed. Only `permission_sweep` and `race_starts` delete Characters,
+and each deletes only its own. The command replaces `walk.json`
 and `walk.md` in the output directory and exits 1 on failure. Ignore `elapsed_ms` in JSON
 when comparing runs. Keep reports out of git.
 
