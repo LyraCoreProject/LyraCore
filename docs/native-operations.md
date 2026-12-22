@@ -117,6 +117,11 @@ Host and Module reducer arguments and delivery layouts must match. A change to t
 a maintenance interval: keep native client listeners closed until the matching Module is published.
 Do not run old and new Host binaries against the same data directory.
 
+The Host opens every Shard when it starts, and its game ports accept players when all of them have
+started. If one does not start, the Host logs `Shard <name> is closed`, closes its game ports and
+stays up. A restart does not help, because the same Module fails on the same rows. Publish a Module
+that starts; the ports open within a second, without a restart. SQL reads the Shard in the meantime.
+
 ## Move an existing Realm from classic-db to vmangos
 
 Treat this as a world replacement during a maintenance interval. Publishing the Module preserves

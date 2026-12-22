@@ -44,7 +44,6 @@ tests = [
     { path = "module/src/native/realm_events.rs", function = "a_transfer_refusal_reroutes_the_letter_until_one_world_accepts", rung = "unit" },
     { path = "module/src/native/realm_events.rs", function = "a_clear_fences_delayed_starts_and_breaks_simultaneous_holds_consistently", rung = "unit" },
     { path = "importer/src/dbc.rs", function = "an_event_display_uses_the_native_model_multiplier_before_gender_selection", rung = "unit" },
-    { path = "module/src/game_events.rs", function = "a_resumed_event_announces_once_at_restart", rung = "unit" },
     { path = "module/src/game_events.rs", function = "restart_returns_forced_starts_and_stops_to_the_calendar", rung = "unit" },
     { path = "module/tests/game_events.rs", function = "a_running_instances_copy_of_an_event_object_follows_the_event", rung = "durable_module" },
     { path = "module/tests/quest_gossip_scripts.rs", function = "quest_hello_runs_the_greeting_for_gossip_and_lists_but_skips_a_single_quest", rung = "durable_module" },

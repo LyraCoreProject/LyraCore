@@ -30,7 +30,10 @@ pub fn native_shard_start(
 ) -> Result<(), String> {
     require_host(ctx)?;
     require_listed(&volatile_tables)?;
-    start(ctx)
+    start(ctx)?;
+    #[cfg(feature = "debug_reducers")]
+    crate::debug::break_shard_start(ctx)?;
+    Ok(())
 }
 
 /// The Host calls this on the new Module of a republish, before the migration. The database still has
@@ -73,7 +76,25 @@ pub(crate) fn start(ctx: &ReducerContext) -> Result<(), String> {
     ctx.db
         .game_creature_tick_cursor()
         .insert(CreatureTickCursor { id: 0, tick: 0 });
+    end_last_run(ctx);
     Ok(())
+}
+
+/// Ends what vmangos holds in the memory of its world process and builds anew in the next.
+fn end_last_run(ctx: &ReducerContext) {
+    crate::items::vendor_stock::clear(ctx);
+    crate::creatures::eventai::mobility::clear_on_restart(ctx);
+    crate::native::logon::refresh_realms(ctx);
+    crate::native::admission::reset_statistics(ctx);
+    crate::instance::blackwing_lair::restart(ctx);
+    crate::instance::molten_core::restart(ctx);
+    crate::game_events::restart(ctx);
+    crate::combat::death::clear_alerts(ctx);
+    crate::native::ticket::record_change(ctx);
+    crate::guild::recover_ranks(ctx);
+    crate::mail_timer::recover_on_startup(ctx);
+    crate::pvp::silithyst::reset(ctx);
+    crate::pvp::plaguelands::reset(ctx);
 }
 
 /// The first tick shows that the Shard has started, because only [`start`] inserts it.

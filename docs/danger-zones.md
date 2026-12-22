@@ -271,11 +271,8 @@ effect 113 carries flat mana and restores flat health. Older spell rows treat it
 ### Vendor stock migration
 
 `game_npc_vendor` end-appends `restock_seconds` and `stock_flags` with typed zero defaults, and the
-private `game_vendor_stock` and `game_vendor_stock_runtime` tables start empty. Publish the Module
-before starting the updated Native Host: its first connection announces a process identity through
-`native_vendor_stock_runtime`, which an older Module lacks, so the updated Host refuses the
-connection. A new process identity clears stock; reconnects and Module publication within one Host
-process retain it.
+private `game_vendor_stock` table starts empty. A Shard Start clears it; reconnects and Module
+publication within one Host process retain it.
 
 Reimport the `items` Import Family once, with the updated importer and the same `--dbc` directory,
 to gain stock and restock. It is a cold import of the item catalogue, creature loot and vendor

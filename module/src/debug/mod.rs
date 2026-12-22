@@ -1983,6 +1983,24 @@ pub fn debug_start_shard(ctx: &ReducerContext) -> Result<(), String> {
     crate::shard_start::start(ctx)
 }
 
+/// Makes the Shard Start that the Host calls fail, or hang until a time in microseconds. The setting is
+/// a row, so it outlives the kill of the Host before that start.
+pub(crate) fn break_shard_start(ctx: &ReducerContext) -> Result<(), String> {
+    let Some(row) = crate::package_config::config_row(ctx, "debug", "ShardStart.Break") else {
+        return Ok(());
+    };
+    let Ok(until) = row.value.parse::<i64>() else {
+        return Err("broken by ShardStart.Break".into());
+    };
+    if ctx.timestamp.to_micros_since_unix_epoch() < until {
+        log::info!("the Shard Start hangs");
+        loop {
+            std::hint::black_box(());
+        }
+    }
+    Ok(())
+}
+
 thread_local! {
     static BROKEN_SHARD_STOP: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
 }
