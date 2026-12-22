@@ -5,8 +5,8 @@ use lyracore_package_delta::{
 };
 use lyracore_shared::constants::npc_flags;
 use lyracore_shared::spell::taxonomy::{
-    A_MOD_STAT, E_ADD_HONOR, E_CREATE_ITEM, E_LEARN_SPELL, P_ITEM_ENTRY, P_STAT_ID, STAT_STR,
-    T_SELF, T_TARGET_ALLY,
+    A_MOD_STAT, E_ADD_HONOR, E_CREATE_ITEM, E_LEARN_SPELL, E_QUEST_COMPLETE, E_SCRIPTED,
+    P_ITEM_ENTRY, P_STAT_ID, STAT_STR, T_SELF, T_TARGET_ALLY,
 };
 use lyracore_test_support::{ReducerConnection, Standalone};
 
@@ -233,6 +233,46 @@ fn a_quest_spell_credits_honor_to_the_character_without_a_kill() {
     assert_eq!(rows[0]["week_honor"], "5");
     assert_eq!(rows[0]["today_honorable_kills"], "0");
     assert_eq!(rows[0]["week_honorable_kills"], "0");
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn arcane_cloaking_attunes_to_naxxramas_with_the_turn_in() {
+    const ARCANE_CLOAKING: u32 = 28006;
+    const ENTRY_FLAG: u32 = 29294;
+    const ATTUNED: u32 = 9378;
+    const AUTO_REWARDED: u32 = 0x400;
+    let mut stage = stage("quest-reward-attunement", 0, ARCANE_CLOAKING);
+    let shard = &stage.shard;
+    spell(shard, ARCANE_CLOAKING, &[(E_SCRIPTED, T_SELF, 0)]);
+    spell(shard, ENTRY_FLAG, &[(E_QUEST_COMPLETE, T_SELF, 0)]);
+    shard.assert_sql(&format!(
+        "UPDATE game_spell_effect SET p_0 = {ATTUNED} WHERE spell_id = {ENTRY_FLAG}"
+    ));
+    shard.insert_row(
+        "game_quest_template",
+        &[
+            ("entry", &ATTUNED),
+            ("quest_level", &60),
+            ("title", &"Flag"),
+        ],
+    );
+    shard.insert_row(
+        "game_quest_flags",
+        &[("quest_entry", &ATTUNED), ("flags", &AUTO_REWARDED)],
+    );
+
+    turn_in(&mut stage);
+
+    let attuned = stage.shard.query_rows(&format!(
+        "SELECT character_guid, rewarded FROM game_character_quest WHERE quest_entry = {ATTUNED}"
+    ));
+    assert_eq!(attuned.len(), 1);
+    assert_eq!(
+        (&attuned[0]["character_guid"], &attuned[0]["rewarded"][..]),
+        (&stage.character.to_string(), "true")
+    );
+    assert_eq!(owed(&stage.shard), 0);
 }
 
 #[test]

@@ -119,8 +119,8 @@ pub(super) fn is_owed(ctx: &ReducerContext, character_guid: u64, spell_id: u32) 
 
 /// The accepted cast is the delivery: it teaches the spells and gives the skill, reputation, honor
 /// and Items in this transaction, which also deletes the debt. A buff that the Character refuses is
-/// not owed. The import reports a reward spell that would keep something back
-/// (`quests.reward-spell-pays-late`).
+/// not owed. The import reports a reward spell whose effects, child spells or script give something
+/// later (`quests.reward-spell-pays-late`). It does not see what `scripted_effect` does for a dummy.
 fn cast(ctx: &ReducerContext, caster: &WorldEntity, owed: QuestRewardSpell) {
     let (guid, spell_id) = (owed.character_guid, owed.spell_id);
     let done = check_delivery(ctx, caster, guid)
@@ -140,8 +140,8 @@ fn cast(ctx: &ReducerContext, caster: &WorldEntity, owed: QuestRewardSpell) {
             } else {
                 MailSender::Creature(caster.entry)
             };
-            for (entry, count) in items {
-                crate::mail::send_item(ctx, sender, guid, entry, count, 0);
+            for (entry, count, property) in items {
+                crate::mail::send_item(ctx, sender, guid, entry, count, property);
             }
             Ok(())
         });
@@ -171,14 +171,15 @@ fn check_delivery(
     Ok(())
 }
 
-/// The Items that the spell creates and their most counts, if the bags cannot take them all.
-/// Creating an Item stores only what fits, so these come by mail instead of the cast.
+/// The entry, count and Random Property of each Item that the spell creates, if the bags cannot take
+/// the most that it can create. Creating an Item stores only what fits, so these come by mail
+/// instead of the cast.
 fn items_without_room(
     ctx: &ReducerContext,
     caster: &WorldEntity,
     character_guid: u64,
     spell_id: u32,
-) -> Result<Vec<(u32, u32)>, String> {
+) -> Result<Vec<(u32, u32, u32)>, String> {
     let spell = LoadedSpell::load(ctx, spell_id)?;
     let mut bags = crate::items::ItemStoragePlan::read(ctx, character_guid);
     let (mut items, mut fits) = (Vec::new(), true);
@@ -190,16 +191,27 @@ fn items_without_room(
             .entry()
             .find(entry)
             .ok_or_else(|| format!("no such Item {entry}"))?;
-        let points = crate::spell::effect_amount(
-            effect.base_points,
-            effect.die_sides,
-            effect.per_level,
-            spell.header.effect_level_delta(caster.level),
-            effect.die_sides.max(1) as u32 - 1,
-        );
-        let count = most_created(points, template.max_stack, template.max_count);
-        fits &= bags.grant(ctx, &template, count, false, Some(0)).is_ok();
-        items.push((entry, count));
+        let count = |roll| {
+            let points = crate::spell::effect_amount(
+                effect.base_points,
+                effect.die_sides,
+                effect.per_level,
+                spell.header.effect_level_delta(caster.level),
+                roll,
+            );
+            created(points, template.max_stack, template.max_count)
+        };
+        let highest = effect.die_sides.max(1) as u32 - 1;
+        let property = crate::items::select_property(ctx, &template)?;
+        fits &= bags
+            .grant(ctx, &template, count(highest), false, Some(property))
+            .is_ok();
+        let roll = if highest == 0 {
+            0
+        } else {
+            crate::spell::integer_roll(ctx, character_guid, highest)
+        };
+        items.push((entry, count(roll), property));
     }
     if fits {
         items.clear();
@@ -208,7 +220,7 @@ fn items_without_room(
 }
 
 /// The limits of `ItemStoragePlan::create_item`, apart from the room in the bags.
-fn most_created(points: i32, max_stack: u32, max_count: u32) -> u32 {
+fn created(points: i32, max_stack: u32, max_count: u32) -> u32 {
     let stack = (points.max(1) as u32).min(max_stack.max(1));
     if max_count == 0 {
         stack
@@ -218,10 +230,10 @@ fn most_created(points: i32, max_stack: u32, max_count: u32) -> u32 {
 }
 
 #[test]
-fn a_reward_needs_room_for_the_most_that_its_spell_can_create() {
-    assert_eq!(most_created(1, 1, 0), 1);
-    assert_eq!(most_created(0, 20, 0), 1);
-    assert_eq!(most_created(5, 20, 0), 5);
-    assert_eq!(most_created(30, 20, 0), 20);
-    assert_eq!(most_created(5, 20, 2), 2);
+fn a_reward_creates_at_least_one_item_and_at_most_a_stack() {
+    assert_eq!(created(1, 1, 0), 1);
+    assert_eq!(created(0, 20, 0), 1);
+    assert_eq!(created(5, 20, 0), 5);
+    assert_eq!(created(30, 20, 0), 20);
+    assert_eq!(created(5, 20, 2), 2);
 }

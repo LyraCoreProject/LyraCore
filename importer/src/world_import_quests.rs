@@ -296,7 +296,8 @@ fn with_module_credit_quests(
 /// The quests whose reward spell can keep something back when its cast is accepted, which the Module
 /// takes for the delivery (`module/src/quest/reward_spell.rs`). What a Character keeps must not fly
 /// to it, must not come from a spell that this one casts, and an Item must not share the spell with
-/// anything else, because it goes by mail instead of the cast when the bags are full.
+/// anything else, because it goes by mail instead of the cast when the bags are full. A script of the
+/// spell runs later, so any script counts. What the Module does itself for a dummy is not seen here.
 fn rewards_that_pay_late(dump: &impl TableRows, entries: &HashSet<u64>) -> Result<Vec<u32>> {
     const CREATE_ITEM: u32 = 24;
     const LEARN_SPELL: u32 = 36;
@@ -314,6 +315,7 @@ fn rewards_that_pay_late(dump: &impl TableRows, entries: &HashSet<u64>) -> Resul
     ];
     struct Reward {
         flies: bool,
+        scripted: bool,
         effects: Vec<u32>,
         casts: Vec<u32>,
     }
@@ -332,10 +334,17 @@ fn rewards_that_pay_late(dump: &impl TableRows, entries: &HashSet<u64>) -> Resul
         "effectTriggerSpell2",
         "effectTriggerSpell3",
     ];
+    let scripted = dump
+        .columns("spell_scripts", &["id"])?
+        .iter()
+        .map(|row| row.number::<u32>("id"))
+        .collect::<Result<HashSet<_>>>()?;
     let mut spells = BTreeMap::new();
     for row in dump.columns("spell_template", &columns)?.iter() {
+        let id: u32 = row.number("entry")?;
         let mut spell = Reward {
             flies: row.number::<f32>("speed")? != 0.0,
+            scripted: scripted.contains(&id),
             effects: Vec::new(),
             casts: Vec::new(),
         };
@@ -349,7 +358,7 @@ fn rewards_that_pay_late(dump: &impl TableRows, entries: &HashSet<u64>) -> Resul
                 spell.casts.push(other);
             }
         }
-        spells.insert(row.number::<u32>("entry")?, spell);
+        spells.insert(id, spell);
     }
     let pays_late = |id: u32| {
         let Some(spell) = spells.get(&id) else {
@@ -357,13 +366,13 @@ fn rewards_that_pay_late(dump: &impl TableRows, entries: &HashSet<u64>) -> Resul
         };
         let creates_more_than_items = spell.effects.contains(&CREATE_ITEM)
             && spell.effects.iter().any(|&effect| effect != CREATE_ITEM);
-        if creates_more_than_items || (spell.flies && spell.gives_to_keep()) {
+        if spell.scripted || creates_more_than_items || (spell.flies && spell.gives_to_keep()) {
             return true;
         }
         let (mut casts, mut seen) = (spell.casts.clone(), BTreeSet::from([id]));
         while let Some(child) = casts.pop() {
             if let Some(child) = spells.get(&child).filter(|_| seen.insert(child)) {
-                if child.gives_to_keep() {
+                if child.scripted || child.gives_to_keep() {
                     return true;
                 }
                 casts.extend(&child.casts);
