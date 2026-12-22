@@ -210,6 +210,8 @@ The recovery window and independent snapshots are in [`retention.rs`](../native-
 archive or a disk limit: recovery still needs one readable retained snapshot and the log after it.
 [`volatile-tables.patch`](../native-host/volatile-tables.patch) keeps Volatile Tables out of both and
 calls Shard Start before the Host opens a Shard ([ADR 0013](./adr/0013-volatile-tables.md)).
+[`shard-stop.patch`](../native-host/shard-stop.patch) and [`stop.rs`](../native-host/src/stop.rs) call
+Shard Stop on SIGTERM and SIGINT, before the Host exits.
 Local measurements and their limits are in
 [`development-reload-speed.json`](../native-host/results/development-reload-speed.json),
 [`development-reload-speed-2026-12.json`](../native-host/results/development-reload-speed-2026-12.json) and

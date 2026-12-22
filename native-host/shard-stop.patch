@@ -1,0 +1,251 @@
+diff --git i/crates/core/src/host/host_controller.rs w/crates/core/src/host/host_controller.rs
+index 3c6b5f9..b7dd8ff 100644
+--- i/crates/core/src/host/host_controller.rs
++++ w/crates/core/src/host/host_controller.rs
+@@ -80,6 +80,13 @@ type HostCell = Arc<AsyncRwLock<Option<Host>>>;
+ /// The registry of all running hosts.
+ type Hosts = Arc<Mutex<IntMap<u64, HostCell>>>;
+ 
++/// The replicas that are launching now. Once `stopping` is set, no launch begins and none finishes.
++#[derive(Default)]
++struct Launches {
++    stopping: bool,
++    replicas: IntSet<u64>,
++}
++
+ pub type ExternalDurability = (Arc<dyn Durability<TxData = Txdata>>, DiskSizeFn);
+ 
+ #[async_trait]
+@@ -201,6 +208,7 @@ pub struct HostController {
+     /// Map of all hosts managed by this controller,
+     /// keyed by replica id.
+     hosts: Hosts,
++    launches: Arc<Mutex<Launches>>,
+     /// The root directory for database data.
+     pub data_dir: Arc<ServerDataDir>,
+     /// The default configuration to use for databases created by this
+@@ -381,6 +389,7 @@ impl HostController {
+     ) -> Self {
+         Self {
+             hosts: <_>::default(),
++            launches: <_>::default(),
+             default_config,
+             program_storage,
+             initial_environment_source: None,
+@@ -615,6 +624,7 @@ impl HostController {
+         let Ok(mut guard) = self.acquire_write_lock(replica_id).await else {
+             bail!("unable to lock database {} for update", database.database_identity);
+         };
++        anyhow::ensure!(!self.launches.lock().stopping, "this host is stopping");
+ 
+         // `HostController::clone` is fast,
+         // as all of its fields are either `Copy` or wrapped in `Arc`.
+@@ -953,6 +963,63 @@ impl HostController {
+         self.hosts.lock().keys().copied().collect()
+     }
+ 
++    /// Refuses every later launch and update, and returns the replicas that [`Self::stop_replica`]
++    /// must stop. One that is still launching is not among them: it fails at [`Self::finish_launch`].
++    pub fn begin_stop(&self) -> Vec<u64> {
++        let mut launches = self.launches.lock();
++        launches.stopping = true;
++        let mut replicas = self.managed_replicas();
++        replicas.retain(|replica_id| !launches.replicas.contains(replica_id));
++        replicas.into_iter().collect()
++    }
++
++    /// Must come before the first background work of the replica: a stop waits for a replica that has
++    /// passed this and ignores one that has not.
++    fn finish_launch(&self, replica_id: u64) -> anyhow::Result<()> {
++        let mut launches = self.launches.lock();
++        anyhow::ensure!(!launches.stopping, "this host is stopping");
++        launches.replicas.remove(&replica_id);
++        Ok(())
++    }
++
++    /// Calls [`STOP_REDUCER`] as the last work of the module, and returns when the log on disk holds
++    /// its transaction, if this host has a log. The caller must end the process afterwards.
++    /// Returns what to log instead of logging it: a log that blocks must not delay another replica.
++    pub async fn stop_replica(&self, replica_id: u64) -> anyhow::Result<Option<String>> {
++        let Some(cell) = self.hosts.lock().get(&replica_id).cloned() else {
++            return Ok(None);
++        };
++        // This waits for a publish that is running. The lock is never released, so no later publish
++        // can replace a module that has stopped with one that runs.
++        let host = cell.read_owned().await;
++        let module = host.as_ref().map(|host| host.module.borrow().clone());
++        std::mem::forget(host);
++        let Some(module) = module else {
++            return Ok(None);
++        };
++        if module.info().module_def.reducer(STOP_REDUCER).is_none() {
++            return Ok(None);
++        }
++        let database_identity = module.info().database_identity;
++        let args = FunctionArgs::Bsatn(spacetimedb_lib::bsatn::to_vec(&())?.into());
++        let ReducerCallResultWithTxOffset { result, tx_offset } =
++            module.call_last_reducer(database_identity, STOP_REDUCER, args).await?;
++        let (duration, budget) = (result.execution_duration, result.execution_budget_used);
++        result.outcome.into_result()?;
++        let tx_offset = tx_offset.await?;
++        let stored = match module.durable_tx_offset() {
++            Some(mut durable_offset) => {
++                durable_offset.wait_for(tx_offset).await?;
++                "is on disk"
++            }
++            None => "is lost, because this host keeps everything in memory",
++        };
++        Ok(Some(format!(
++            "`{STOP_REDUCER}` took {duration:?} and {} units of fuel on {database_identity}, and {stored}",
++            budget.get()
++        )))
++    }
++
+     /// On-panic callback passed to [`ModuleHost`]s created by this controller.
+     ///
+     /// Removes the module with the given `replica_id` from this controller.
+@@ -988,6 +1055,14 @@ impl HostController {
+ 
+     async fn try_init_host(&self, database: Database, replica_id: u64) -> anyhow::Result<HostInit> {
+         let database_identity = database.database_identity;
++        {
++            let mut launches = self.launches.lock();
++            anyhow::ensure!(!launches.stopping, "this host is stopping");
++            launches.replicas.insert(replica_id);
++        }
++        defer!({
++            self.launches.lock().replicas.remove(&replica_id);
++        });
+         record_module_host_init_attempt(database_identity);
+ 
+         Host::try_init(self, database, replica_id)
+@@ -1287,6 +1362,8 @@ struct Host {
+ const START_REDUCER: &str = "native_shard_start";
+ /// The reducer that can refuse a module which is about to replace the running one.
+ const PUBLISH_REDUCER: &str = "native_shard_publish";
++/// The reducer that saves what a module keeps in volatile tables, before a planned stop of this host.
++const STOP_REDUCER: &str = "native_shard_stop";
+ 
+ /// Calls `reducer` as the database itself, so that a module can refuse every other caller.
+ /// Its argument is the stored name of every table that this host treats as volatile.
+@@ -1299,18 +1376,25 @@ async fn call_shard_reducer(module_host: &ModuleHost, reducer: &str) -> anyhow::
+         .filter(TableSchema::is_volatile)
+         .map(|schema| schema.table_name.to_string())
+         .collect();
+-    // Both every time, because a module that publishes without its start reducer cannot be opened again.
+-    for name in [START_REDUCER, PUBLISH_REDUCER] {
++    // All of them every time, because a module that publishes without its start reducer cannot be
++    // opened again, and one without its stop reducer loses what its players did last.
++    let names = [AlgebraicType::array(AlgebraicType::String)];
++    for (name, expected, arguments) in [
++        (START_REDUCER, &names[..], "one `Vec<String>` argument"),
++        (PUBLISH_REDUCER, &names[..], "one `Vec<String>` argument"),
++        (STOP_REDUCER, &names[..0], "no argument"),
++    ] {
+         let callable = match module_def.reducer(name) {
+-            Some(def) => matches!(
+-                &def.params.elements[..],
+-                [names] if names.algebraic_type == AlgebraicType::array(AlgebraicType::String)
+-            ),
++            Some(def) => {
++                def.lifecycle.is_none()
++                    && !def.visibility.is_private()
++                    && def.params.elements.iter().map(|param| &param.algebraic_type).eq(expected)
++            }
+             None => volatile.is_empty(),
+         };
+         anyhow::ensure!(
+             callable,
+-            "the module must declare `{name}` with one `Vec<String>` argument; its volatile tables are {volatile:?}"
++            "the module must declare `{name}` as a public reducer with {arguments}; its volatile tables are {volatile:?}"
+         );
+     }
+     if module_def.reducer(reducer).is_none() {
+@@ -1583,6 +1667,7 @@ impl Host {
+         // Since we have no clients on startup, this should be safe to do regardless.
+         module_host.clear_all_clients().await?;
+ 
++        host_controller.finish_launch(replica_id)?;
+         scheduler_starter.start(&module_host)?;
+         let idc_config = host_controller
+             .idc_config
+diff --git i/crates/core/src/host/module_host.rs w/crates/core/src/host/module_host.rs
+index 2ed7de3..32f63ec 100644
+--- i/crates/core/src/host/module_host.rs
++++ w/crates/core/src/host/module_host.rs
+@@ -2894,6 +2894,42 @@ impl ModuleHost {
+         .await
+     }
+ 
++    /// Like [`Self::call_reducer_with_offset`], but nothing runs on the main thread of a Wasm module
++    /// after this reducer. Calls that are queued behind it, or arrive later, never return.
++    pub(super) async fn call_last_reducer(
++        &self,
++        caller_identity: Identity,
++        reducer_name: &str,
++        args: FunctionArgs,
++    ) -> Result<ReducerCallResultWithTxOffset, ReducerCallError> {
++        self.with_reducer_call(
++            caller_identity,
++            None,
++            None,
++            None,
++            None,
++            reducer_name,
++            args,
++            async |PreparedReducerCall { name, params }| {
++                let ModuleHostInner::Wasm(wasm) = &*self.inner else {
++                    return self.call_reducer_with_params_and_offset(&name, params).await;
++                };
++                let (sender, result) = oneshot::channel();
++                wasm.executor.enqueue_sync_job(move |state| {
++                    let result = state.with_instance(|inst| inst.call_reducer_with_offset(params));
++                    let _ = sender.send(result);
++                    loop {
++                        std::thread::park();
++                    }
++                });
++                result
++                    .await
++                    .map_err(|_| ReducerCallError::WorkerError(format!("`{name}` panicked")))
++            },
++        )
++        .await
++    }
++
+     /// Remove acknowledged outcomes in a separate transaction so a reducer rollback
+     /// does not undo cleanup.
+     fn trim_idc_outcomes(
+diff --git i/crates/standalone/src/subcommands/start.rs w/crates/standalone/src/subcommands/start.rs
+index 195e935..6abc53b 100644
+--- i/crates/standalone/src/subcommands/start.rs
++++ w/crates/standalone/src/subcommands/start.rs
+@@ -198,6 +198,7 @@ pub async fn exec(args: &ArgMatches, db_cores: JobCores) -> anyhow::Result<()> {
+         db_cores,
+     )
+     .await?;
++    crate::native_world::start(ctx.clone()).await?;
+     worker_metrics::spawn_jemalloc_stats(listen_addr.clone());
+     let main_rt = tokio::runtime::Handle::current();
+     worker_metrics::spawn_tokio_stats(listen_addr.clone(), "main".to_string(), main_rt.clone());
+@@ -280,19 +281,10 @@ pub async fn exec(args: &ArgMatches, db_cores: JobCores) -> anyhow::Result<()> {
+             _ = axum::serve(tcp, service).with_graceful_shutdown(async move  {
+                 shutdown_notify.notified().await;
+             }) => {},
+-            _ = tokio::signal::ctrl_c() => {
+-                println!("Shutting down servers...");
+-                notify.notify_waiters(); // Notify all tasks
+-            }
+         }
+     } else {
+         log::info!("PostgreSQL wire protocol server disabled");
+-        axum::serve(tcp, service)
+-            .with_graceful_shutdown(async {
+-                tokio::signal::ctrl_c().await.expect("failed to install Ctrl+C handler");
+-                log::info!("Shutting down server...");
+-            })
+-            .await?;
++        axum::serve(tcp, service).await?;
+     }
+ 
+     Ok(())
