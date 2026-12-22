@@ -122,8 +122,11 @@ On a split Realm each Shard starts by itself. The reducer refuses every other ca
   rows. The game ports refuse everyone. The closed Shard refuses every reducer call and all SQL,
   because SQL connects through the Module. HTTP stays open, so an Operator can read its log, see that
   the Host is healthy, and publish. A publish is the way out: it replaces the Module, runs the whole
-  start of the new one, and the game ports admit players. The cleanup of old connections that follows
-  the start counts as a part of it, so if only that fails, the next publish runs both again.
+  start of the new one, and the game ports admit players.
+- **The start alone settles the world, not the disconnects after it.** SpacetimeDB then calls
+  `client_disconnected` for each connection of the last run. If that fails, SpacetimeDB rolls it back,
+  drops the connection and goes on, and the Host does not hear of it. So a disconnect after a start
+  must find nothing to do and write nothing.
 - `VOLATILE_TABLES` in `module/src/shard_start.rs` lists every Volatile Table and says how its rows
   come back.
 - **A Shard that has not started says so.** That happens on a Host without
@@ -169,16 +172,18 @@ of which stay durable. What a seed writes to a Volatile Table does not outlast t
 - **The door.** From then on the ports stay bound, and the Host decides for each new connection. If a
   Shard is closed, it closes the connection at once. If a publish holds one, the connection waits for
   it once, for at most 5 seconds, and then the Host decides again. It also decides again when the
-  client logs in, because a connection can stay open for some seconds before that. So nobody enters a
-  Realm of which a part is missing, and no state that the Host keeps about its Shards can be out of
-  date. Players who are already in the world stay. A Module that panicked is gone, and the first
-  connection that the Host refuses for it makes it open the Shard again. An HTTP call while a Shard
+  client proves its password and when it enters the world with a Character, because a connection can
+  stay open before each. So nobody enters a Realm of which a part is missing, and no state that the
+  Host keeps about its Shards can be out of date. Players who are already in the world stay, and so
+  does one whom a Transfer moves. A Module that panicked is gone, and the first refusal makes the
+  Host open its Shard again. An HTTP call while a Shard
   opens can still fail with "unable to lock database".
 - **Memory.** The transaction holds the whole new world until it commits, and WebAssembly memory
   that the start grows stays allocated. It reads spawns one by one instead of collecting them.
 - **What the Host logs.** For each start: the time in the reducer and the time with the commit, the
   fuel and its budget, the Wasm memory before and after, and the resident memory of the process and
-  its peak. Then one line for each game port when it accepts, with the time since the process began.
+  its peak. When it has tried all Shards, one line for each game port with the time since the process
+  began, or the names of the Shards that are closed.
 
 ## 4. Shard Stop
 

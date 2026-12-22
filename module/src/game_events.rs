@@ -727,6 +727,7 @@ pub(crate) fn restart(ctx: &ReducerContext) {
             overrides.event_entry().delete(row.event_entry);
         }
     }
+    scourge::restart(ctx);
     reconcile_within(ctx, CHANGES_PER_PASS, Pass::Restart);
 }
 

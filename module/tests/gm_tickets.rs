@@ -1,8 +1,10 @@
 // GM tickets against vmangos d9173eca GMTicketHandler.cpp and TicketCommands.cpp.
 mod support;
 
+use std::time::Duration;
+
 use serde_json::json;
-use support::{actor, number, NativeAudience, ReducerConnection, Row, Standalone};
+use support::{actor, number, poll_until, NativeAudience, ReducerConnection, Row, Standalone};
 
 const CMSG_PING: u32 = 0x01DC;
 const CMSG_LOGOUT_REQUEST: u32 = 0x004B;
@@ -605,7 +607,19 @@ fn a_second_shard_start_queues_no_second_report_to_the_realm() {
     );
     for _ in 0..2 {
         shard.start_shard_again();
-        let reports = shard.query_rows("SELECT id FROM game_peer_call WHERE kind = 73");
-        assert_eq!(reports.len(), 1);
+        let reports = || {
+            let retries = shard.query_rows("SELECT call FROM game_peer_call_retry");
+            let waiting = retries
+                .iter()
+                .filter(|row| row["call"].contains("kind = 73,"));
+            let queued = shard.query_rows("SELECT id FROM game_peer_call WHERE kind = 73");
+            waiting.count() + queued.len()
+        };
+        // A read of the two tables can fall between the moves of a call from one to the other.
+        assert!(
+            poll_until(Duration::from_secs(10), || (0..3).all(|_| reports() == 1)),
+            "{} reports wait",
+            reports()
+        );
     }
 }

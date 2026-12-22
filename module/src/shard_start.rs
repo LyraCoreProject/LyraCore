@@ -67,8 +67,8 @@ pub fn native_shard_stop(ctx: &ReducerContext) -> Result<(), String> {
     Ok(())
 }
 
-/// Can run again on its own result. The Volatile Tables hold rows then if the Host published over a
-/// Shard whose last start committed and then failed to end the stale connections.
+/// Can run again on its own result. The Volatile Tables hold rows if the last start committed but the
+/// Shard stayed closed, and a publish then repaired it.
 pub(crate) fn start(ctx: &ReducerContext) {
     for (_, clear) in VOLATILE_TABLES {
         clear(ctx);
