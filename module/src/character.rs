@@ -880,7 +880,8 @@ fn world_entry_entity(
         entity.player_flags = player_flags;
         entity.unit_bytes_1 = unit_bytes_1;
     } else {
-        crate::ghost::restore_body(ctx, &mut entity);
+        let offline_since = entry.offline_since(character.last_logout_micros);
+        crate::ghost::restore_body(ctx, &mut entity, offline_since);
     }
     crate::away::at_world_entry(ctx, &mut entity, entry);
     crate::pvp::enter_world(ctx, character, &mut entity, entry == WorldEntry::WorldPort);
@@ -1257,8 +1258,8 @@ pub(crate) fn checkpoint_entity(ctx: &ReducerContext, entity: &WorldEntity) {
     store_entity(ctx, entity, false, true);
 }
 
-/// The unit columns that save the whole Character as soon as one changes: what it owns, and its
-/// zone and rest. `WorldEntity::write` compares them.
+/// The unit columns that save the whole Character as soon as one changes: what it owns, its
+/// partition, and its zone and rest. `WorldEntity::write` compares them.
 pub(crate) fn owned(entity: &WorldEntity) -> impl PartialEq {
     (
         entity.money,
@@ -1268,6 +1269,8 @@ pub(crate) fn owned(entity: &WorldEntity) -> impl PartialEq {
         entity.dead,
         entity.player_flags & lyracore_shared::constants::player_flags::GHOST,
         entity.redemption_killer.is_some(),
+        entity.map_id,
+        entity.instance_id,
         entity.zone_id,
         entity.resting,
     )
@@ -1423,6 +1426,7 @@ pub(crate) fn remove_live_character(
         entity.guid,
         persisted_pending_ghost(entity.dead, entity.player_flags),
         departure,
+        crate::time::now(ctx).to_micros_since_unix_epoch(),
     );
 }
 
@@ -1430,6 +1434,44 @@ pub(crate) fn remove_live_character(
 pub(crate) enum CharacterDeparture {
     Logout,
     Transfer,
+    /// The Shard restarted. The Character has no unit, and left at its last save.
+    Restart,
+}
+
+impl CharacterDeparture {
+    /// A Transfer continues the stay elsewhere.
+    fn ends_stay(self) -> bool {
+        self != Self::Transfer
+    }
+}
+
+/// Ends the stay of each Character that was in the world when the Shard went down, as of its last
+/// save (`docs/adr/0013-volatile-tables.md` §6). A Transfer settles the Characters that it holds.
+pub(crate) fn depart_at_restart(ctx: &ReducerContext) {
+    use crate::package_account::game_package_account;
+    let packages = ctx.db.game_package_account();
+    let present: Vec<_> = ctx
+        .db
+        .game_character()
+        .iter()
+        .filter(|character| {
+            // A sessionless Character is never online.
+            character.online
+                || (character.last_logout_micros == 0
+                    && packages.account_id().find(character.account_id).is_some())
+        })
+        .map(|character| (character.guid, character.online))
+        .filter(|&(guid, _)| !crate::transfer::is_in_transit(ctx, guid))
+        .collect();
+    for (guid, online) in present {
+        if online {
+            crate::battleground::queue::session_ended(ctx, guid);
+        }
+        remove_loading_character(ctx, guid, CharacterDeparture::Restart);
+        if !crate::ghost::save_deferred_graveyard(ctx, guid) {
+            save_dungeon_exit(ctx, guid);
+        }
+    }
 }
 
 pub(crate) fn remove_loading_character(
@@ -1449,19 +1491,31 @@ pub(crate) fn remove_loading_character(
     let Some(mut character) = crate::helpers::character_by_guid(ctx, guid) else {
         return;
     };
-    let now = crate::time::now(ctx).to_micros_since_unix_epoch();
+    let left_at = match departure {
+        CharacterDeparture::Restart => character.saved_at_micros as i64,
+        CharacterDeparture::Logout | CharacterDeparture::Transfer => {
+            crate::time::now(ctx).to_micros_since_unix_epoch()
+        }
+    };
     character.online = false;
-    character.last_logout_micros = now as u64;
-    character.saved_at_micros = now as u64;
+    character.last_logout_micros = left_at as u64;
+    character.saved_at_micros = left_at as u64;
     character.session_start_micros = 0;
-    if departure == CharacterDeparture::Logout {
+    if departure.ends_stay() {
         character.pending_godmode = false;
         character.pending_run_speed_mult_bp = RUN_SPEED_BP_1X;
     }
-    crate::rest::materialize_on_logout(&mut character, now);
+    crate::rest::materialize_on_logout(&mut character, left_at);
     let keep_corpse = character.pending_ghost;
     ctx.db.game_character().guid().update(character);
-    finish_logout(ctx, guid, keep_corpse, departure);
+    if departure == CharacterDeparture::Restart {
+        crate::quest::restart_deadlines(ctx, guid, left_at);
+        if !keep_corpse && crate::ghost::death(ctx, guid).is_some() {
+            // The body of a Priest whose spirit form the restart ended.
+            crate::spell::remove_auras_on_death(ctx, guid);
+        }
+    }
+    finish_logout(ctx, guid, keep_corpse, departure, left_at);
 }
 
 fn finish_logout(
@@ -1469,30 +1523,38 @@ fn finish_logout(
     guid: u64,
     keep_corpse: bool,
     departure: CharacterDeparture,
+    left_at: i64,
 ) {
-    crate::items::lifetime::pause_owner(ctx, guid);
+    crate::items::lifetime::pause_owner(ctx, guid, left_at);
     crate::gm::end_mode(ctx, guid);
     crate::world::end_spells_before_leaving(ctx, guid, false);
     crate::combat::disengage(ctx, guid);
     crate::trade::cancel_trade_for(ctx, guid);
-    if departure == CharacterDeparture::Logout {
+    if departure.ends_stay() {
         crate::quest::share::forget_quest_shares(ctx, guid);
     }
     if !keep_corpse {
         crate::corpse::delete_resurrectable_corpse(ctx, guid);
     }
-    if departure == CharacterDeparture::Logout {
-        crate::spell::clear_resurrect_request_and_option(ctx, guid);
+    match departure {
+        CharacterDeparture::Logout => crate::spell::clear_resurrect_request_and_option(ctx, guid),
+        // A logout releases the spirit, which gives up self-resurrection. A restart does not.
+        CharacterDeparture::Restart => crate::ResurrectRequest::delete(ctx, guid),
+        CharacterDeparture::Transfer => {}
     }
     crate::spell::break_stealth(ctx, guid);
     crate::creatures::despawn_pets_on_departure(ctx, guid);
-    if departure == CharacterDeparture::Logout {
+    if departure.ends_stay() {
         crate::honor::clear_damage_history(ctx, guid);
         crate::items::clear_buyback(ctx, guid);
-        crate::spell::tables::pause_saved_auras(ctx, guid);
+        crate::spell::tables::pause_saved_auras(
+            ctx,
+            guid,
+            spacetimedb::Timestamp::from_micros_since_unix_epoch(left_at),
+        );
     }
     crate::WorldEntity::delete(ctx, guid);
-    if departure == CharacterDeparture::Logout {
+    if departure.ends_stay() {
         crate::spell::cast::cooldown::save_on_logout(ctx, guid);
     }
 }
@@ -1638,15 +1700,15 @@ mod tests {
             dead,
             player_flags,
             redemption_killer,
+            map_id,
+            instance_id,
             zone_id,
             resting,
             // `store_entity` copies what these hold. The Transport seat follows `movement_flags`.
-            map_id: _,
             x: _,
             y: _,
             z: _,
             orientation: _,
-            instance_id: _,
             movement_flags: _,
             next_level_xp: _,
             health: _,
@@ -1788,6 +1850,14 @@ mod tests {
             },
             WorldEntity {
                 redemption_killer: redemption_killer.xor(Some(9)),
+                ..unit.clone()
+            },
+            WorldEntity {
+                map_id: map_id + 1,
+                ..unit.clone()
+            },
+            WorldEntity {
+                instance_id: instance_id + 1,
                 ..unit.clone()
             },
             WorldEntity {

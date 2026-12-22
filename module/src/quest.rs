@@ -938,6 +938,37 @@ pub(crate) fn restore_at_login(ctx: &ReducerContext, guid: u64, logout: u64) {
     }
 }
 
+/// Moves the deadlines of a Character that was in the world until `saved`, so that each quest has
+/// the time left that it had then. From the start on they run in real time, as for any Character
+/// offline.
+pub(crate) fn restart_deadlines(ctx: &ReducerContext, guid: u64, saved: i64) {
+    let now = crate::time::now(ctx).to_micros_since_unix_epoch();
+    let quests = ctx.db.game_character_quest();
+    let templates = ctx.db.game_quest_template();
+    for mut quest in quests.by_character_active().filter((guid, false, false)) {
+        let limit = templates
+            .entry()
+            .find(quest.quest_entry)
+            .filter(|template| template.limit_time != 0)
+            .map_or(i64::MAX, |template| {
+                i64::from(template.limit_time) * 1_000_000
+            });
+        let deadline = deadline_after_restart(quest.deadline_micros, limit, saved, now);
+        if deadline != quest.deadline_micros {
+            quest.deadline_micros = deadline;
+            quests.id().update(quest);
+        }
+    }
+}
+
+/// `limit` bounds a quest that was accepted after the save.
+fn deadline_after_restart(deadline: i64, limit: i64, saved: i64, now: i64) -> i64 {
+    if deadline <= saved || now <= saved {
+        return deadline;
+    }
+    now.saturating_add((deadline - saved).min(limit))
+}
+
 // Player::ItemAddedQuestCheck, KilledMonsterCredit, CastedCreatureOrGO and
 // TalkedToCreature visit log slots, even when the player has swapped them.
 // Only consult the saved layout when more than one quest is affected.
@@ -4173,6 +4204,18 @@ mod tests {
             restored_deadline(12_800_000, logout, 13_000_000),
             12_000_000
         );
+    }
+
+    #[test]
+    fn a_timed_quest_has_the_time_left_after_a_restart_that_it_had_at_the_save() {
+        use super::deadline_after_restart;
+        let (limit, saved, start) = (600, 1_000, 5_000);
+        assert_eq!(deadline_after_restart(0, i64::MAX, saved, start), 0);
+        assert_eq!(deadline_after_restart(1_010, limit, saved, start), 5_010);
+        // One that was accepted after the save gets no more than its limit.
+        assert_eq!(deadline_after_restart(1_630, limit, saved, start), 5_600);
+        // One that ran out before the save stays overdue.
+        assert_eq!(deadline_after_restart(990, limit, saved, start), 990);
     }
 
     #[test]

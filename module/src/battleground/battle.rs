@@ -892,6 +892,25 @@ pub(crate) fn logged_out(ctx: &ReducerContext, character_guid: u64) {
     leave(ctx, character_guid, Departure::Deserts);
 }
 
+/// A restart ends each battleground without a winner and without Deserters. Its Characters have no
+/// unit, and rest where they queued.
+pub(crate) fn end_all(ctx: &ReducerContext) {
+    let battlegrounds = ctx.db.game_battleground();
+    for mut battleground in battlegrounds.iter().collect::<Vec<_>>() {
+        battleground.status = status::WAIT_LEAVE as u8;
+        let battleground = battlegrounds.instance_id().update(battleground);
+        for player in players(ctx, battleground.instance_id) {
+            let guid = player.character_guid;
+            if player.entered {
+                shed_spell(ctx, guid, shared::WAITING_TO_RESURRECT_SPELL);
+                crate::ghost::resurrect_saved(ctx, guid);
+            }
+            leave(ctx, guid, Departure::Removed);
+        }
+        destroy(ctx, &battleground);
+    }
+}
+
 pub(super) fn forget_character(ctx: &ReducerContext, character_guid: u64) {
     leave(ctx, character_guid, Departure::Removed);
 }

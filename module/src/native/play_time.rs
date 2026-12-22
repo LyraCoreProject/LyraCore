@@ -195,6 +195,17 @@ pub(super) fn leave(ctx: &ReducerContext, account_id: u64) {
     }
 }
 
+/// A row that still runs at a Shard Start would count the downtime as play. It counts from the
+/// start instead, and forgives what it had not settled.
+pub(super) fn restarted(ctx: &ReducerContext) {
+    let now = crate::time::now_secs(ctx);
+    let rows = ctx.db.game_account_play_time();
+    for mut row in rows.iter().filter(|row| row.online).collect::<Vec<_>>() {
+        row.since_secs = now;
+        rows.account_id().update(row);
+    }
+}
+
 pub(crate) fn due(ctx: &ReducerContext) -> usize {
     let now = crate::time::now_secs(ctx);
     player_update(ctx, now);

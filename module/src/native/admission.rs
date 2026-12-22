@@ -269,6 +269,11 @@ pub(crate) fn reset_statistics(ctx: &ReducerContext) {
     save(ctx, state);
 }
 
+/// When this Shard last started, in seconds of the Realm Clock; 0 on one that no Host opened.
+pub(crate) fn started_secs(ctx: &ReducerContext) -> u64 {
+    limits(ctx).started_secs
+}
+
 pub(super) fn statistics(ctx: &ReducerContext) -> (u32, u32, u32, u32, u64) {
     let state = limits(ctx);
     let queued = ctx

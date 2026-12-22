@@ -90,6 +90,8 @@ pub struct LogoutPayload {
     pub character_guid: u64,
 }
 
+pub struct ShardStartPayload;
+
 pub struct GossipSelectPayload {
     pub character_guid: u64,
     pub npc_guid: u64,

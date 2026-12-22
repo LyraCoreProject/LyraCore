@@ -4017,8 +4017,11 @@ mod character_save_architecture_test {
     const SAVE: (&str, &str) = ("module/src/character.rs", "store_entity");
 
     /// The other functions that write a column of [`SAVE`], and why the row stays a state that the
-    /// Character was in.
+    /// Character was in. The scan reads one Module function at a time, so it sees neither a Package
+    /// nor a row that a function changes and leaves to its caller, as
+    /// `native::world::redirect_login` and `pvp::save` do.
     const WRITERS: &[(&str, &str, &str)] = &[
+        ("module/src/actor.rs", "restore_sessionless_body", NO_UNIT),
         (
             "module/src/battleground/battle.rs",
             "rest_at_return_point",
@@ -4051,6 +4054,7 @@ mod character_save_architecture_test {
             FIXTURE,
         ),
         ("module/src/debug/mod.rs", "debug_set_money", FIXTURE),
+        ("module/src/ghost.rs", "resurrect_saved", NO_UNIT),
         (
             "module/src/ghost.rs",
             "save_deferred_graveyard",
