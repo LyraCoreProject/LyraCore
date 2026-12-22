@@ -1,4 +1,4 @@
-use spacetimedb::{ReducerContext, ScheduleAt, Table, TimeDuration, Timestamp};
+use spacetimedb::{log, ReducerContext, ScheduleAt, Table, TimeDuration, Timestamp};
 
 use super::depth::TriggerLink;
 
