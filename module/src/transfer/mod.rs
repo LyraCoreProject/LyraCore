@@ -688,7 +688,7 @@ impl BeginSink for CtxShard<'_> {
         if entities.guid().find(guid).is_some() {
             // Direct and Package Transfers can arrive here without a prior TeleportTo.
             crate::world::end_spells_before_leaving(self.ctx, guid, true);
-            crate::battleground::port_pet(self.ctx, guid);
+            crate::creatures::despawn_pets_on_departure(self.ctx, guid);
         }
         // Leaving can remove a form or a modifier and change the saved pools.
         if let Some(e) = entities.guid().find(guid) {

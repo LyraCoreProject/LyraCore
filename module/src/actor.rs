@@ -298,7 +298,7 @@ pub(crate) fn restore_sessionless_body(
     entity.insert(ctx);
     crate::world::restore_vitals(ctx, &character);
     crate::creatures::restore_hunter_pet(ctx, character_guid);
-    crate::battleground::restore_port_pet(ctx, character_guid);
+    crate::creatures::current_summon::restore(ctx, character_guid);
     ctx.db.game_creature_spline().guid().delete(character_guid);
     crate::pvp::landed(ctx, character_guid);
     ctx.db.game_world_entity().guid().find(character_guid)

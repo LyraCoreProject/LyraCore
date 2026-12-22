@@ -642,13 +642,9 @@ enum DurabilityLoss {
     Spared,
 }
 
-/// Unit::Kill saves the self-resurrection choice before shedding the priest's Auras.
-fn enter_redemption(
-    ctx: &ReducerContext,
-    victim: &WorldEntity,
-    killer: u64,
-    loss: DurabilityLoss,
-) -> bool {
+/// Unit::Kill settles the death at the blow, and only the body waits for the spirit form to end.
+/// It saves the self-resurrection choice before shedding the priest's Auras.
+fn enter_redemption(ctx: &ReducerContext, victim: &WorldEntity, killer: u64, pvp: bool) -> bool {
     use crate::form::game_form;
     use crate::game_spell_effect;
     const PRIEST: u8 = 5;
@@ -673,6 +669,8 @@ fn enter_redemption(
     {
         return false;
     }
+    // Honorless Target, which the death sheds, denies the honor.
+    crate::honor::character_died(ctx, victim);
     crate::spell::interrupt_cast(ctx, guid);
     crate::spell::break_channel(ctx, guid);
     crate::spell::record_self_resurrect_option(ctx, guid);
@@ -687,8 +685,8 @@ fn enter_redemption(
     else {
         return false;
     };
+    crate::ghost::record_death(ctx, &priest, pvp);
     priest.redemption_killer = Some(killer);
-    priest.redemption_durability_loss = loss == DurabilityLoss::Applied;
     priest.health = priest.max_health;
     priest.power = priest.max_power;
     let priest = priest.update(ctx);
@@ -713,18 +711,22 @@ pub(crate) fn finish_redemption(ctx: &ReducerContext, guid: u64) -> bool {
     let Some(killer) = priest.redemption_killer else {
         return false;
     };
-    let loss = if priest.redemption_durability_loss {
-        DurabilityLoss::Applied
-    } else {
-        DurabilityLoss::Spared
-    };
-    let pvp = ctx
-        .db
-        .game_world_entity()
-        .guid()
-        .find(killer)
-        .is_some_and(|attacker| crate::pvp::affecting_character(ctx, &attacker).is_some());
-    kill_character(ctx, guid, killer, loss, true, pvp)
+    let pvp = crate::ghost::death(ctx, guid).is_some_and(|row| row.pvp);
+    kill_character(ctx, guid, killer, DurabilityLoss::Spared, true, pvp)
+}
+
+/// vmangos `Unit::Kill` spares the gear of a Character that dies in a battleground.
+fn lose_durability(ctx: &ReducerContext, victim_guid: u64, loss: DurabilityLoss) {
+    if loss == DurabilityLoss::Applied && !crate::battleground::participates(ctx, victim_guid) {
+        crate::items::apply_death_durability_loss(ctx, victim_guid);
+        crate::group::push_event(
+            ctx,
+            victim_guid,
+            lyracore_shared::group::event_kind::DEATH_DURABILITY,
+            0,
+            String::new(),
+        );
+    }
 }
 
 fn kill_character(
@@ -747,12 +749,12 @@ fn kill_character(
         if victim.redemption_killer.is_some() {
             return false;
         }
-        // Spirit of Redemption defers the corpse, not the kill notification.
         if killer_guid != 0 && killer_guid != victim_guid {
             notify_killer(ctx, killer_guid, victim_guid);
             crate::spell::proc::killing_blow(ctx, killer_guid, &victim, true);
         }
-        if enter_redemption(ctx, &victim, killer_guid, durability_loss) {
+        if enter_redemption(ctx, &victim, killer_guid, pvp) {
+            lose_durability(ctx, victim_guid, durability_loss);
             return true;
         }
     }
@@ -762,7 +764,6 @@ fn kill_character(
         return false;
     };
     victim.redemption_killer = None;
-    victim.redemption_durability_loss = false;
     victim.health = 0;
     victim.dead = true;
     crate::ghost::died(ctx, &mut victim, pvp);
@@ -771,7 +772,9 @@ fn kill_character(
     victim.combat_until_ms = crate::time::now_ms(ctx);
     let victim = victim.update(ctx);
     // Before the death removes the victim's Auras: Honorless Target denies the honor.
-    crate::honor::character_died(ctx, &victim);
+    if !finishing_spirit {
+        crate::honor::character_died(ctx, &victim);
+    }
     crate::creatures::blackwing::died(ctx, &victim);
     crate::creatures::twilight::player_died(ctx, victim_guid);
     crate::creatures::brood_afflictions::reset(ctx, &victim);
@@ -791,19 +794,7 @@ fn kill_character(
     }
     crate::spell::remove_auras_on_death(ctx, victim_guid);
     crate::native::loot::close_window(ctx, victim_guid);
-    // vmangos `Unit::Kill` spares the gear of a Character that dies in a battleground.
-    if durability_loss == DurabilityLoss::Applied
-        && !crate::battleground::participates(ctx, victim_guid)
-    {
-        crate::items::apply_death_durability_loss(ctx, victim_guid);
-        crate::group::push_event(
-            ctx,
-            victim_guid,
-            lyracore_shared::group::event_kind::DEATH_DURABILITY,
-            0,
-            String::new(),
-        );
-    }
+    lose_durability(ctx, victim_guid, durability_loss);
     crate::hooks::fire_on_death(
         ctx,
         &crate::hooks::DeathPayload {

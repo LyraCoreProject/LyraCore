@@ -1218,6 +1218,7 @@ fn insert_character(
         level_played_start_secs: migration
             .played_total_secs
             .saturating_sub(migration.played_level_secs),
+        saved_at_micros: 0,
     });
     Ok(guid)
 }

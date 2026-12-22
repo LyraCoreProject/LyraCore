@@ -461,14 +461,8 @@ pub(crate) fn apply_gm_command(
             crate::stats::set_character_level(ctx, caller.guid, level)?;
         }
         GmCommand::Money(copper) => {
-            let guid = caller.guid;
             caller.money = copper;
             caller.update(ctx);
-            let chars = ctx.db.game_character();
-            if let Some(mut c) = chars.guid().find(guid) {
-                c.money = copper;
-                chars.guid().update(c);
-            }
         }
         GmCommand::Heal => {
             caller.health = caller.max_health;

@@ -108,20 +108,33 @@ pub(crate) fn reclaim_delay(ctx: &ReducerContext, player: &WorldEntity, now: i64
 }
 
 pub(crate) fn died(ctx: &ReducerContext, player: &mut WorldEntity, pvp: bool) {
-    let mut row = CharacterDeath::body(player.guid, pvp);
-    let now = crate::time::now(ctx);
     if escalation_enabled(ctx, pvp) {
         player.death_expire_micros = crate::corpse::death_expiry(
             player.death_expire_micros,
-            crate::corpse::reclaim_time(now),
+            crate::corpse::reclaim_time(crate::time::now(ctx)),
         );
     }
-    if !crate::instance::is_instanceable(ctx, player.map_id) {
-        let due = now + TimeDuration::from_micros(6 * 60 * 1_000_000);
-        row.release_at = Some(due);
+    if let Some(due) = record_death(ctx, player, pvp) {
         schedule_release(ctx, player.guid, due);
     }
-    save_death(ctx, row);
+}
+
+/// From here on world entry finds a body. Returns when its spirit leaves it unasked.
+pub(crate) fn record_death(
+    ctx: &ReducerContext,
+    player: &WorldEntity,
+    pvp: bool,
+) -> Option<spacetimedb::Timestamp> {
+    let release_at = (!crate::instance::is_instanceable(ctx, player.map_id))
+        .then(|| crate::time::now(ctx) + TimeDuration::from_micros(6 * 60 * 1_000_000));
+    save_death(
+        ctx,
+        CharacterDeath {
+            release_at,
+            ..CharacterDeath::body(player.guid, pvp)
+        },
+    );
+    release_at
 }
 
 fn schedule_release(ctx: &ReducerContext, guid: u64, due: spacetimedb::Timestamp) {

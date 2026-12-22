@@ -456,6 +456,7 @@ pub(crate) fn on_pet_death(ctx: &ReducerContext, pet_guid: u64) -> bool {
     super::pet_spell::stop_autocast(ctx, pet_guid);
     super::pet::remember_corpse(ctx, &live, kind.hunter_pet_id);
     if kind.hunter_pet_id == 0 {
+        super::current_summon::forget(ctx, live.owner_guid);
         return true;
     }
     if let Some(mut pet) = ctx.db.game_hunter_pet().pet_id().find(kind.hunter_pet_id) {

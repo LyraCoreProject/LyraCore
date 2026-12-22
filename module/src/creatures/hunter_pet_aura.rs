@@ -6,7 +6,7 @@ use spacetimedb::{table, ReducerContext, Table, Timestamp};
 
 use crate::{game_spell, Aura, Spell};
 
-/// An Aura a current pet left the world with, kept for its next build as vmangos `pet_aura` is.
+/// An Aura of a pet at its last save, kept for its next build as vmangos `pet_aura` is.
 #[table(
     accessor = game_hunter_pet_aura,
     index(accessor = by_pet, btree(columns = [pet_id])),
@@ -213,7 +213,7 @@ fn decode_saved_aura(bytes: &[u8]) -> Option<(Aura, u64)> {
     rest.is_empty().then(|| (legacy.into(), 0))
 }
 
-fn take_saved(ctx: &ReducerContext, owner: u64, pet_id: u64) -> Vec<HunterPetAura> {
+pub(super) fn take_saved(ctx: &ReducerContext, owner: u64, pet_id: u64) -> Vec<HunterPetAura> {
     let table = ctx.db.game_hunter_pet_aura();
     let saved: Vec<_> = table
         .by_owner()
