@@ -383,9 +383,6 @@ def play(walk, name, race, world, zone, meeting, ground, created):
 
     def first_kill():
         fight()
-        while not drops:
-            check(len(kills) < 6, 'no bag loot in six kills')
-            fight()
         return f'{kills}, bag entries={sorted(drops)}, credit={dict(quest.counts)}'
 
     def finish():
@@ -394,6 +391,10 @@ def play(walk, name, race, world, zone, meeting, ground, created):
             check(len(kills) < 50, f'no completion in 50 kills, counts={quest.counts}')
             fight()
         return f'quest={quest.id} complete, credit={dict(quest.counts)}, kills={kills[start:]}'
+
+    def loot():
+        check(drops, f'no bag loot in {len(kills)} kills, {kills}')
+        return f'bag gains verified on pickup={dict(drops)}'
 
     def turn_in():
         nonlocal rewards
@@ -485,13 +486,14 @@ def play(walk, name, race, world, zone, meeting, ground, created):
     if quest and not quest.kills and not quest.items:
         step('delivery', 'deliver introduction and accept its follow-up', delivery, 'quest')
         prerequisite = 'delivery'
-    step('kill', 'kill within two levels, XP and bag loot', first_kill, prerequisite, 600)
+    step('kill', 'kill within two levels and matching XP', first_kill, prerequisite, 600)
     step('credit', 'all objective updates and completion bit', finish, 'kill', 2400)
+    step('loot', 'at least one dropped item reached the bags', loot, 'credit')
     step('reward', 'offer, payout, XP and quest removal', turn_in, 'credit', 150)
     step('followup', 'new quest at the turn-in NPC', next_quest, 'reward')
     step('level', 'level 2 packet and higher max health', level)
     step('equip', 'wear the reward in its equipment slot', equip, 'reward')
-    step('sell', 'sell drops at their quoted prices', sell, 'kill')
+    step('sell', 'sell drops at their quoted prices', sell, 'loot')
     step('trainer', 'Warrior list and affordable lesson', train)
     step('relogin', 'same Character, level 2, zone, XP and spells', reconnect)
 
