@@ -1966,6 +1966,40 @@ impl IdleSink for CtxWorld<'_> {
         }
         Some(points)
     }
+    fn try_wander_step(&mut self, c: &IdleCreature, planned: Leg, radius: f32) -> bool {
+        let Some(unit) = crate::pass::unit(self.ctx, c.guid) else {
+            return false;
+        };
+        // Replans can suppress a pose write. Transports and shades have their own launch rules.
+        if unit.movement_flags & lyracore_shared::movement_flags::ON_TRANSPORT != 0
+            || unit.entry == crate::creatures::spirit_shade::ENTRY
+            || self
+                .ctx
+                .db
+                .game_creature_spline()
+                .guid()
+                .find(c.guid)
+                .is_some()
+        {
+            return false;
+        }
+        let course = leg::Course::on_ground(
+            self.ctx,
+            &unit,
+            planned.to,
+            planned.z_fallback,
+            planned.dur_ms,
+            planned.gait == Gait::Run,
+        )
+        .held_until_landed(true);
+        let mut mover = (*unit).clone();
+        // A refused launch still consumes its pause, just as a separate patrol step does.
+        leg::begin(self.ctx, &mut mover, course);
+        let step = super::wander_hold(self, c, planned.dur_ms, radius);
+        self.combat_rows.forget();
+        crate::creatures::patrol::apply_step(self.ctx, mover, step);
+        true
+    }
     fn wander_between_senses(&self, guid: u64) -> bool {
         use crate::aoi::{game_aoi_grant, WORLD_ENTITY};
         use crate::creatures::patrol::game_creature_patrol;
