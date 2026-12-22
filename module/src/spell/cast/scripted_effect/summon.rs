@@ -7,7 +7,7 @@ use lyracore_protocol::codec::ExecuteLog;
 use spacetimedb::{log, ReducerContext};
 
 use crate::creatures::{
-    eventai::mobility::{place_wild_summon, SummonDespawn},
+    eventai::mobility::{force_despawn, place_wild_summon, SummonDespawn},
     place_temporary_summon, SummonLocation,
 };
 use crate::gameobject::script::ObjectSummon;
@@ -840,9 +840,9 @@ pub(super) fn merge_oozes(ctx: &ReducerContext, caster: u64, target: u64) {
     if let Err(err) = place_temporary_summon(ctx, &unit, 9621, at) {
         log::info!("Merging Oozes summon failed: {err}");
     }
-    crate::creatures::despawn_creature_entity(ctx, caster);
+    let _ = force_despawn(ctx, caster, 0);
     if target != caster {
-        crate::creatures::despawn_creature_entity(ctx, target);
+        let _ = force_despawn(ctx, target, 0);
     }
 }
 

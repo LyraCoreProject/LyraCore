@@ -2,8 +2,9 @@
 use super::{
     despawn_creature_entity,
     eventai::{
-        mobility::SummonDespawn, movement::apply_relay_idle, RelayFlagOperation,
-        RelayForcedMovement, RelayMovement,
+        mobility::{game_creature_ai_summon_origin, schedule_despawn, SummonDespawn},
+        movement::apply_relay_idle,
+        RelayFlagOperation, RelayForcedMovement, RelayMovement,
     },
     place_temporary_summon,
     presentation::apply_relay_npc_flags,
@@ -11,17 +12,21 @@ use super::{
     SummonLocation, TickScope,
 };
 use crate::{
-    combat, game_world_entity, helpers::in_same_partition, quest, time, world, WorldEntity,
+    combat, game_creature_spawn, game_world_entity, helpers::in_same_partition, quest, time, world,
+    WorldEntity,
 };
 use lyracore_protocol::messages::vanilla::Emote;
 use lyracore_shared::{constants::npc_flags::GOSSIP, guid};
-use spacetimedb::{table, ReducerContext, Table};
+use spacetimedb::{table, ReducerContext, Table, TimeDuration};
 
 pub(crate) const ENTRY: u32 = 14527;
 const PRECIOUS: u32 = 14528;
 const DEMON: u32 = 14533;
 const DEVOURER: u32 = 14538;
 const STAVE: u32 = 7636;
+/// Reset gives Simone this respawn delay, and the demon's death replaces it.
+const REVEALED_SECS: u32 = 35 * 60;
+const DEMON_KILLED_SECS: i64 = 3 * 60 * 60;
 
 #[table(accessor = game_simone_reveal, index(accessor = by_start, btree(columns = [started_ms])))]
 pub struct SimoneReveal {
@@ -181,10 +186,32 @@ fn reveal(ctx: &ReducerContext, npc: &WorldEntity) {
         })
         .filter(|(distance, _)| *distance < 100.)
         .min_by(|a, b| a.0.total_cmp(&b.0));
-    despawn_creature_entity(ctx, npc.guid);
+    let _ = schedule_despawn(ctx, npc.guid, 0, REVEALED_SECS);
     if let Some((_, pet)) = precious {
         link(ctx, npc, demon, &pet);
         despawn_creature_entity(ctx, pet.guid);
+    }
+}
+
+/// npc_simone_seductressAI::JustDied sets when the Simone she stood in for returns.
+pub(super) fn died(ctx: &ReducerContext, entry: u32, demon: u64) {
+    if entry != DEMON {
+        return;
+    }
+    let spawns = ctx.db.game_creature_spawn();
+    let simone = ctx
+        .db
+        .game_creature_ai_summon_origin()
+        .creature_guid()
+        .find(demon)
+        .and_then(|origin| spawns.guid().find(origin.summoner_guid))
+        .filter(|spawn| {
+            spawn.entry == ENTRY && ctx.db.game_world_entity().guid().find(spawn.guid).is_none()
+        });
+    if let Some(mut simone) = simone {
+        simone.respawn_at =
+            time::now(ctx) + TimeDuration::from_micros(DEMON_KILLED_SECS * 1_000_000);
+        spawns.guid().update(simone);
     }
 }
 

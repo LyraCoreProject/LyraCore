@@ -208,10 +208,14 @@ at death anyway, so this adds no write. A script that removes the corpse early k
 `Creature::ForcedDespawn` gives only a living creature a new death. The respawn pass leaves a spawn
 whose creature lies dead to the decay pass.
 
-Stage 3 has to look at two kinds of script. Some remove an Instance creature without arming a timer;
-they have to arm one, or the creature returns. Others arm `respawn_at` for a creature that still
-lives (`deadmines.rs`, `shadowfang.rs`, `ruins.rs`, `tapoke.rs`), so a time there does not prove that
-the creature was dead.
+**A future `respawn_at` always means that the creature is dead or removed.** No script writes one for a
+creature that goes on living. Three write one a few seconds ahead (`deadmines.rs`, `shadowfang.rs`,
+`tapoke.rs`): the first two release a patrol, and the last goes with the removal of its creature.
+
+**A creature that a script removes without a time returns at a restart,** unless vMaNGOS would have
+saved a time. `Creature::ForcedDespawn` and `DisappearAndDie` save one, because they kill the creature
+first; `AddObjectToRemoveList`, `DeleteLater` and `RemoveFromWorld` do not. A check in
+`lifecycle::respawn` can still keep it away, as for the minions of a finished encounter.
 
 ## 6. Characters
 

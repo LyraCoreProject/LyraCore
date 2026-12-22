@@ -438,7 +438,7 @@ fn prepare_warders(ctx: &ReducerContext, boss: &WorldEntity) {
             continue;
         };
         if !in_room(spawn.x, spawn.y) {
-            crate::creatures::despawn_creature_entity(ctx, spawn.guid);
+            let _ = crate::creatures::eventai::mobility::force_despawn(ctx, spawn.guid, 0);
         } else if !unit.dead {
             // The visual precedes the five-second cast. Only SpellHit joins combat.
             prepare_wake(ctx, &unit);

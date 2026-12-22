@@ -31,6 +31,7 @@ use super::{
     conditions::key, get_encounter_state, upsert_state_row, ENCOUNTER_DONE, ENCOUNTER_FAILED,
     ENCOUNTER_IN_PROGRESS,
 };
+use crate::areatrigger::named::temple as twins_intro;
 use crate::creatures::{
     eventai::RelayFlagOperation,
     presentation::{apply_relay_faction, apply_relay_unit_flags},
@@ -333,6 +334,9 @@ pub(crate) fn hidden(ctx: &ReducerContext, spawn: &CreatureSpawn) -> bool {
     }
     if spawn.map_id == deadmines::MAP && spawn.instance_id != 0 {
         return deadmines::hidden(ctx, spawn);
+    }
+    if spawn.map_id == AQ && spawn.entry == twins_intro::MASTERS_EYE && spawn.instance_id != 0 {
+        return twins_intro::started(ctx, spawn.instance_id);
     }
     if spawn.map_id == ULDAMAN && spawn.entry == 10120 && !uldaman::in_room(spawn.x, spawn.y) {
         return false;
