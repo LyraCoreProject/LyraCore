@@ -250,10 +250,11 @@ of money, XP or level.
   write its row. It leaves `life_seq` alone, because no row that holds a life survives (§7). A
   population keeps its durable selection.
 - **A spawn whose creature was dead** stays empty until its respawn time. If that has passed, the
-  creature returns at once. If the corpse was still lying, the start ends it as the decay pass does:
-  the place of a pool member is rolled again, and what the corpse held is settled (§6). Since stage
-  2 a script that removes a corpse ends it the same way. vMaNGOS rolls the place when the respawn is
-  due (`Creature.cpp:882`), so how the corpse went makes no difference there either.
+  first respawn pass after the start brings the creature back. If the corpse was still lying, the
+  start ends it as the decay pass does: the place of a pool member is rolled again, and what the
+  corpse held is settled (§6). Since stage 2 a script that removes a corpse ends it the same way.
+  vMaNGOS rolls the place when the respawn is due (`Creature.cpp:882`), so how the corpse went makes
+  no difference there either.
 - **A spawn that waits for a linked creature** stays due and appears in the ordinary respawn pass.
 - **Summoned units** do not return. An encounter's waves have spawn rows of their own
   (`game_encounter_spawn`), and the start deletes those with the encounter.
@@ -426,11 +427,12 @@ Operator a setting or a record, if this row vanished?**
 | Auras, spell cooldowns | Mixed. Those of Characters are durable, the rest are deleted |
 | Global cooldowns, school locks | Volatile, for Characters too. A logout deletes them |
 | Instances, saves, lockouts, encounter states | Durable, but the creatures and objects of a run are unloaded (§5). An encounter in progress becomes not started; a finished one stays finished |
-| Battlegrounds | Ended without a winner and without Deserters. A place in a queue is durable and lasts a minute after the start |
+| Battlegrounds | Ended without a winner and without Deserters. A place in a queue is durable and lasts a minute after the start, also that of a Character on another Shard |
+| Invitations to a Group or a Guild | Volatile. If the answer is still on its way to the Realm Shard at the restart, it is lost too |
 | GameObjects | Durable with their timers in the open world, as on vMaNGOS. The start deletes those that a unit, a spell or a script put there |
 | Schedules that name a unit, cast, fight or World Session | Volatile |
 | Schedules for auctions, mail, Item expiry, honor, raid resets, Game Events, Transfers and Peer Calls | Durable |
-| World Sessions, AOI Grants, Motion Permits, delivery | Volatile. One Host runs every Shard, so a Realm Shard ends its record of all World Sessions at its own start (§3). If only a World Shard starts again, after a Module panic, the Realm Shard keeps the World Sessions that this Shard held until each Account logs in again |
+| World Sessions, AOI Grants, Motion Permits, delivery | Volatile. One Host runs every Shard, so a Realm Shard ends its record of all World Sessions at its own start (§3). If only a World Shard starts again, after a Module panic, the Realm Shard keeps the World Sessions that this Shard held until each Account logs in again. If that Shard runs the Battleground Queues, Characters on other Shards lose their places after a minute |
 
 `module/src/restart_tables.rs` names every table of Core and what the start does with it. A test fails
 for a table that it does not name.

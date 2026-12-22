@@ -4305,6 +4305,8 @@ def check_slow_readers(host):
 
 
 def check_recovery(host):
+    # A kill returns a Character to its last save, which by default is up to a minute old.
+    host.sql("INSERT INTO game_package_config (id,package_name,key,value) VALUES (0,'world','PlayerSave.Interval','1000')")
     account = host.account('RECOVERY', password='PASSWORD')
     logon = Logon(host.logon_port)
     assert logon.challenge('RECOVERY') == 0
@@ -4319,6 +4321,8 @@ def check_recovery(host):
     assert host.rows(f'SELECT id FROM game_chat_channel_member WHERE character_guid = {guid}')
     items = host.rows(f'SELECT guid, entry, stack_count FROM game_item_instance WHERE owner_guid = {guid}')
     assert items
+    host.wait_until(lambda: host.rows(f'SELECT x, y, z FROM game_character WHERE guid = {guid}') == [[1000, 1000, 0]],
+                    'the position was not saved')
     host.restart()
     client.close()
     logon.close()

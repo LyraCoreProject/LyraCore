@@ -382,6 +382,8 @@ fn login_expires_only_conjured_inventory_after_a_long_absence() {
     ));
     shard.assert_call("debug_logout_character", &["1"]);
     shard.assert_sql("UPDATE game_character SET last_logout_micros = 1 WHERE guid = 1");
+    // The absence counts from the last Shard Start at the earliest.
+    shard.assert_sql("UPDATE game_native_admission_limits SET started_secs = 1 WHERE id = 0");
     let key = serde_json::to_string(&vec![7u8; 40]).unwrap();
     shard.assert_call(
         "establish_session",
