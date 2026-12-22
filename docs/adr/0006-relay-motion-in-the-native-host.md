@@ -1,6 +1,7 @@
 # 0006. Relay player motion in the Native Host
 
-Proposed, 2026-11-03.
+Proposed, 2026-11-03. [ADR 0013](./0013-volatile-tables.md) amends decision 5: from its stage 4, a
+Host crash loses a Character's motion since the last save.
 
 A Shard runs its transactions one at a time on one writer thread. On 2026-11-03 the dense Argus
 bench sent about 1,900 movement requests a second at 1,000 players, against about 35 scheduled
