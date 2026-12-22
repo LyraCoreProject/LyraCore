@@ -1890,30 +1890,25 @@ impl IdleSink for CtxWorld<'_> {
         Some(path.points)
     }
     fn navigate(&self, guid: u64, to: (f32, f32), max_step: f32, stop_dist: f32) -> (f32, f32) {
-        self.ctx
-            .db
-            .game_world_entity()
-            .guid()
-            .find(guid)
-            .map_or(to, |c| {
-                let from = self.position_of(&c);
-                if c.movement_flags & lyracore_shared::movement_flags::ON_TRANSPORT != 0 {
-                    return lyracore_shared::movement_path::chase_step(
-                        from.x, from.y, to.0, to.1, max_step, stop_dist,
-                    );
-                }
-                let step = crate::nav::nav_step(
-                    self.ctx,
-                    c.map_id,
-                    c.instance_id,
-                    (from.x, from.y),
-                    to,
-                    max_step,
-                    stop_dist,
-                    from.z,
+        crate::pass::unit(self.ctx, guid).map_or(to, |c| {
+            let from = self.position_of(&c);
+            if c.movement_flags & lyracore_shared::movement_flags::ON_TRANSPORT != 0 {
+                return lyracore_shared::movement_path::chase_step(
+                    from.x, from.y, to.0, to.1, max_step, stop_dist,
                 );
-                crate::creatures::habitat::step(self.ctx, &c, (from.x, from.y), step)
-            })
+            }
+            let step = crate::nav::nav_step(
+                self.ctx,
+                c.map_id,
+                c.instance_id,
+                (from.x, from.y),
+                to,
+                max_step,
+                stop_dist,
+                from.z,
+            );
+            crate::creatures::habitat::step(self.ctx, &c, (from.x, from.y), step)
+        })
     }
     fn roll(&self) -> u32 {
         self.ctx.random()
@@ -1983,6 +1978,7 @@ impl IdleSink for CtxWorld<'_> {
         {
             return false;
         }
+        let _timer = super::profile::span("idle.wander_write");
         let course = leg::Course::on_ground(
             self.ctx,
             &unit,
@@ -2174,41 +2170,120 @@ fn spawning_unselectable_and_feigning_creatures_cannot_initiate_an_attack() {
     assert!(!cannot_initiate(0, false));
 }
 
+#[derive(Default)]
+pub(crate) struct SightCells {
+    rows: HashMap<(u32, u64, i64), Rc<[WorldEntity]>>,
+    retained: usize,
+}
+
+impl SightCells {
+    fn read_sight_cell(
+        &mut self,
+        key: (u32, u64, i64),
+        load: impl FnOnce() -> Rc<[WorldEntity]>,
+    ) -> Rc<[WorldEntity]> {
+        // Bound both sparse scans of empty cells and crowded cells. Overflow
+        // belongs only to the current sensor, in the same order as a cache hit.
+        const MAX_CELLS: usize = 512;
+        const MAX_ROWS: usize = 1024;
+        if let Some(rows) = self.rows.get(&key) {
+            return rows.clone();
+        }
+        let rows = load();
+        if self.rows.len() < MAX_CELLS && self.retained + rows.len() <= MAX_ROWS {
+            self.retained += rows.len();
+            self.rows.insert(key, rows.clone());
+        }
+        rows
+    }
+}
+
+#[test]
+fn full_sight_cache_reads_new_cells_without_retaining_them() {
+    let mut cells = SightCells::default();
+    for cell in 0..512 {
+        cells.read_sight_cell((0, 0, cell), || Rc::from([]));
+    }
+    cells.read_sight_cell((0, 0, 0), || panic!("a cached empty cell was read again"));
+    for guid in [1, 2] {
+        let rows = cells.read_sight_cell((0, 0, 512), || {
+            Rc::from([WorldEntity::blank(guid, 0, 0, [0.; 4])])
+        });
+        assert_eq!(rows[0].guid, guid);
+    }
+    assert_eq!(cells.rows.len(), 512);
+}
+
+impl CtxWorld<'_> {
+    fn npc_candidates<'a>(
+        &self,
+        sensor: &Sensor,
+        units: impl Iterator<Item = &'a WorldEntity>,
+    ) -> Vec<AggroTarget> {
+        let mut hostile = HashMap::new();
+        units
+            .filter(|u| {
+                !u.is_player()
+                    && u.owner_guid == 0
+                    && u.guid != sensor.guid
+                    && super::is_aggro_candidate(u.dead, u.godmode, u.is_flying())
+                    && !u.has_trait(constants::creature_traits::INVISIBLE)
+                    && *hostile.entry(u.faction_template).or_insert_with(|| {
+                        crate::faction::is_hostile(
+                            self.ctx,
+                            sensor.faction_template,
+                            u.faction_template,
+                        ) || sensor.guard
+                            && crate::faction::hostile_to_players(self.ctx, u.faction_template)
+                    })
+                    && !eventai::movement::returning_home(self.ctx, u.guid)
+            })
+            .map(|unit| aggro_target(self.ctx, unit, self.position_of(unit)))
+            .collect()
+    }
+}
+
 impl EngageSink for CtxWorld<'_> {
     fn npc_targets(&self, sensor: &Sensor) -> Vec<AggroTarget> {
-        let mut hostile = HashMap::new();
         let radius =
             crate::creatures::ai::combat_active_radius(sensor.aggro_range.unwrap_or_default())
                 + sensor.detect_range_mod.max(0.);
-        crate::helpers::area_candidates(
+        let units = crate::helpers::area_candidates(
             self.ctx,
             sensor.map_id,
             sensor.instance_id,
             sensor.at.x,
             sensor.at.y,
             radius,
-        )
-        .into_iter()
-        .filter(|u| {
-            !u.is_player()
-                && u.owner_guid == 0
-                && u.guid != sensor.guid
-                && super::is_aggro_candidate(u.dead, u.godmode, u.is_flying())
-                && !u.has_trait(constants::creature_traits::INVISIBLE)
-                && *hostile.entry(u.faction_template).or_insert_with(|| {
-                    crate::faction::is_hostile(
-                        self.ctx,
-                        sensor.faction_template,
-                        u.faction_template,
-                    ) || sensor.guard
-                        && crate::faction::hostile_to_players(self.ctx, u.faction_template)
-                })
-                && !eventai::movement::returning_home(self.ctx, u.guid)
-        })
-        .map(|unit| aggro_target(self.ctx, &unit, self.position_of(&unit)))
-        .collect()
+        );
+        self.npc_candidates(sensor, units.iter())
     }
 
+    fn npc_targets_in_cells(&self, sensor: &Sensor, cells: &mut SightCells) -> Vec<AggroTarget> {
+        use lyracore_shared::spatial;
+        let radius =
+            crate::creatures::ai::combat_active_radius(sensor.aggro_range.unwrap_or_default())
+                + sensor.detect_range_mod.max(0.);
+        let (x, y) = (sensor.at.x, sensor.at.y);
+        if !crate::helpers::within_area_cell_limit(x, y, radius) {
+            return self.npc_targets(sensor);
+        }
+        let (x0, x1, y0, y1) = spatial::covering_cell_box(x, y, radius);
+        let entities = self.ctx.db.game_world_entity();
+        let mut scans = Vec::new();
+        // Keep the cell and row order of helpers::entities_near, including ties.
+        for gx in x0..=x1 {
+            for gy in y0..=y1 {
+                let key = (
+                    sensor.map_id,
+                    sensor.instance_id,
+                    spatial::grid_cell_id(gx, gy),
+                );
+                scans.push(cells.read_sight_cell(key, || entities.by_cell().filter(key).collect()));
+            }
+        }
+        self.npc_candidates(sensor, scans.iter().flat_map(|rows| rows.iter()))
+    }
     fn escort_assists(&self, active: &HashSet<u64>) -> Vec<(u64, Vec<u64>)> {
         use crate::creatures::assistance::{escort_enemies, escort_ranges};
         let escorts = escort_ranges(self.ctx, active);
