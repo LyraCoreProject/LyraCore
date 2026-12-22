@@ -135,10 +135,11 @@ class Host:
             env=env, stdout=self.log, stderr=subprocess.STDOUT)
 
     def stop(self):
+        """Stops the process as `lyracore stop` does, which waits this long, and kills one that takes longer."""
         if self.process and self.process.poll() is None:
             self.process.terminate()
             try:
-                self.process.wait(timeout=10)
+                self.process.wait(timeout=15)
             except subprocess.TimeoutExpired:
                 self.process.kill()
                 self.process.wait()

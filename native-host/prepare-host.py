@@ -20,10 +20,11 @@ def host_toolchain():
     return match[1]
 
 
-# Applied in this order. Later patches change lines that earlier ones add.
+# Applied in this order. Later patches change lines that earlier ones add. No patch touches a
+# file that `changes` in main() edits.
 PATCHES = ('host-lock.patch', 'dev-reload.patch', 'compile-cache.patch', 'cranelift-exception-tables.patch',
     'retention.patch', 'independent-snapshots.patch', 'dev-reload-speed.patch', 'dev-reload-bodies.patch',
-    'dev-reload-patch.patch', 'volatile-tables.patch')
+    'dev-reload-patch.patch', 'volatile-tables.patch', 'shard-stop.patch')
 # Registry crates the patches change. Each is copied to `.lyracore-patched/` at its locked version.
 PATCHED_CRATES = {'cranelift-codegen': '0.126.1', 'wasmtime-internal-cranelift': '39.0.1'}
 
@@ -68,8 +69,6 @@ def main():
     changes = {
         'crates/standalone/Cargo.toml': ('[dependencies]', '[dependencies]\nwow_srp = "=0.7.0"\nspacetimedb-auth.workspace = true'),
         'crates/standalone/src/lib.rs': ('mod control_db;', 'mod control_db;\npub mod native_world;'),
-        'crates/standalone/src/subcommands/start.rs': ('    worker_metrics::spawn_jemalloc_stats',
-            '    crate::native_world::start(ctx.clone()).await?;\n    worker_metrics::spawn_jemalloc_stats'),
     }
     for name, (old, new) in changes.items():
         original = subprocess.check_output(['git', 'show', f'HEAD:{name}'], cwd=checkout, text=True)
@@ -94,6 +93,7 @@ def main():
         'dev_modules': 'crates/core/src/host/wasmtime/dev_modules.rs',
         'mod': 'crates/standalone/src/native_world.rs',
         'feed': 'crates/standalone/src/native_feed.rs',
+        'stop': 'crates/standalone/src/native_stop.rs',
         'wire': 'crates/standalone/src/native_wire.rs',
         'motion': 'crates/standalone/src/native_motion.rs',
         'motion_opcodes': 'crates/standalone/src/native_motion_opcodes.rs',

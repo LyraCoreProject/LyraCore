@@ -65,12 +65,12 @@ only one of them has. This happens three times:
 | A republish, before the migration (`native_shard_publish`) | The database and the running Module as they were |
 | Each time the Host opens the database (`native_shard_start`) | A database that is not open |
 
-Each time, the Host also requires both reducers of a Module that has a Volatile Table, with the list
-as their one argument. A Module published without `native_shard_start` could not be opened again, and
-a publish cannot replace a Module that does not open. The reducers accept only a call that carries
-the database identity and no connection, because a publisher can create a database under their own
-identity. `native_shard_publish` runs before the migration and could commit a write, so it neither
-reads nor writes a table.
+Each time, the Host also requires both reducers of a Module that has a Volatile Table, public and
+with the list as their one argument, and `native_shard_stop` (§4) with none. A Module published
+without `native_shard_start` could not be opened again, and a publish cannot replace a Module that
+does not open. The reducers accept only a call that carries the database identity and no connection,
+because a publisher can create a database under their own identity. `native_shard_publish` runs
+before the migration and could commit a write, so it neither reads nor writes a table.
 
 The table behind a view is never volatile, nor is a table of a mounted submodule, whose stored name
 has a namespace.
@@ -163,17 +163,45 @@ of which stay durable. A seed that breaks this fails every native check at its f
 
 ## 4. Shard Stop
 
-**A planned stop is a crash directly after a save of everybody.** `lyracore stop` sends SIGTERM, and
-today that kills the Host at once: it handles only SIGINT, and nothing saves the players. From stage
-2, on either signal, the Host
+**A planned stop is a crash directly after a save of everybody.** `lyracore stop` sends SIGTERM. On
+that signal and on SIGINT the Host
 
-1. closes its game ports,
-2. calls the reducer `native_shard_stop` on every open Shard, again as the database itself, which
-   saves every Character in the world in one transaction,
-3. closes each database, which flushes its log, and exits.
+1. closes its game ports and reads no further packet from the players it has. Their connections stay
+   open until the process ends, because losing one logs its Character out;
+2. calls the reducer `native_shard_stop` on every open Shard, again as the database itself. It saves
+   every Character in the world in one transaction, the link-dead and those without a World Session
+   too;
+3. waits until the log on disk of each Shard holds that save, and exits.
 
-All of it has 10 seconds, inside the 15 that `lyracore stop` waits. If it takes longer or fails, the
-Host logs that and exits, and those Characters return to their last save.
+All of it has 10 seconds, inside the 15 that `lyracore stop` waits. The Shards stop side by side, and
+each has 9.5 of them. If one takes longer or fails, the Host logs its name and the reason and exits
+with status 1, and its Characters return to their last save. A thread that does nothing else ends the
+process after 10 seconds, so nothing that hangs can delay that. No save waits for the Host's log,
+which can block. A later signal changes nothing.
+
+**What commits after the save must be no worse than a crash straight after the save.** What a player
+owns is durable in the transaction that changes it (§6), so a late commit can cost position, health
+and power at most.
+
+- **The save is the last thing that runs on a Shard.** The thread that runs its reducers does not
+  come back from the stop, so what waited behind it (a packet, a schedule, a call over HTTP or from
+  another Shard) never runs. One case remains: a call that had already chosen the Module which a
+  republish or reload then replaced can still run on the old one.
+- **The Host does not close the databases.** Two tasks commit outside that thread: the delivery of
+  Peer Calls and the cleanup of views. They write only system tables of SpacetimeDB, which a crash
+  leaves in the same state. But a commit to a closed database ends the process at once, perhaps
+  before another Shard has saved.
+- **A Shard that is still opening is left alone,** because no player has reached it. It fails before
+  its schedules and Peer Calls begin. A publish or reload that is running finishes first, and none
+  begins after the signal.
+- **On a split Realm each Shard stops by itself.** A Transfer or a Peer Call between two of them goes
+  on from its durable rows after the restart, as after a crash.
+- **The saved position is the one the Module has.** For a Character that only runs straight on, it
+  trails the client as [ADR 0006](./0006-relay-motion-in-the-native-host.md) decision 5 says.
+- **It costs one row per Character,** and a few more for one with a pet or a seat on a Transport.
+  500 Characters are 500 updates of `game_character`, about a quarter of a megabyte of log. An index
+  finds the players in the world, so neither creatures nor Characters that are offline add to the
+  cost.
 
 The stop does not log anyone out, although vMaNGOS does (`World::Shutdown`). The next Shard Start
 has to do that from durable rows after a crash in any case, so a logout at the stop would be a
@@ -181,9 +209,9 @@ second path with the same purpose, slower, and with a different result for Deser
 player who lies dead. With one path, every restart tests what a crash needs.
 
 **The periodic save (`native/save.rs`) becomes the bound on what a crash costs**, and it covers only
-position, health and power, because stage 2 makes the rest durable as it changes. Its default goes
-from 15 minutes to one. A save logs the old and new `game_character` row, together about half a
-kilobyte, so 500 players cost about 4 kB/s, beside the 780 kB/s that leave the log. The first save
+position, health and power, because stage 2 makes the rest durable as it changes. Its default is one
+minute, where vMaNGOS has 15. A save logs the old and new `game_character` row, together about half
+a kilobyte, so 500 players cost about 4 kB/s, beside the 780 kB/s that leave the log. The first save
 of a World Session still falls at a random point between half an interval and one and a half. An
 Operator can still set `PlayerSave.Interval`; with 0, a crash returns a Character to its last change
 of money, XP or level.
@@ -341,9 +369,10 @@ Each stage leaves a Realm that is safe to run. Each is one PR, except stage 2, w
      committed state from the commit log. After the start, and again after the login, each Character
      must have exactly what it owned and was owed then, no less and no more, and in the end every
      won Item must have come by mail.
-   - *Shard Stop* (§4) and the save every minute. A native check stops the Host with SIGTERM and
-     with SIGINT while Characters move and fight, and finds each at its last position, health and
-     power. A Shard that hangs does not keep the process past its 10 seconds.
+   - *Shard Stop* (§4) and the save every minute. The native check `shard-stop` stops the Host with
+     SIGTERM and with SIGINT while Characters move and fight, and finds each at its last position,
+     health and power. In `split-shard-stop` one Shard hangs and one fails. The third has saved, and
+     the process ends after 10 seconds.
 3. **Shard Start rebuilds the world** (§3 to §7) while its tables are still durable. This is where
    gameplay can break.
    - Checks cover a first start, a kill in each state of §7, a kill during the start, and an hour of

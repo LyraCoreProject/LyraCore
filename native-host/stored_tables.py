@@ -24,12 +24,27 @@ def crc32c(data):
     return crc ^ 0xffffffff
 
 
-def row_layouts(host):
+def row_layouts(host, database=None):
     """Maps each table id to the layout of its rows, which `end_of` can step over."""
     columns = defaultdict(list)
-    for table, position, encoded in host.rows('SELECT table_id, col_pos, col_type FROM st_column'):
+    for table, position, encoded in host.rows('SELECT table_id, col_pos, col_type FROM st_column', database):
         columns[table].append((position, bytes.fromhex(encoded)))
     return {table: product([layout(encoded, 0)[0] for _, encoded in sorted(rows)]) for table, rows in columns.items()}
+
+
+def reader(host, table, database=None):
+    """Returns the table's id and a function that reads one of its encoded rows into a dict."""
+    [[number]] = host.rows(f"SELECT table_id FROM st_table WHERE table_name = '{table}'", database)
+    columns = [(name, layout(bytes.fromhex(encoded), 0, READERS)[0]) for _, name, encoded in
+               sorted(host.rows(f'SELECT col_pos, col_name, col_type FROM st_column WHERE table_id = {number}', database))]
+
+    def read(row):
+        at, values = 0, {}
+        for name, column in columns:
+            values[name], at = value_of(column, row, at)
+        assert at == len(row), f'{len(row) - at} bytes left of a row of {table}'
+        return values
+    return number, read
 
 
 def last_commit(host, names):
@@ -37,26 +52,16 @@ def last_commit(host, names):
     transaction left them, and returns them as dicts by table. The Host must be up now; the
     function also works while it is down."""
     layouts = row_layouts(host)
-    ids = {name: table for table, name in host.rows('SELECT table_id, table_name FROM st_table') if name in names}
-    columns = defaultdict(list)
-    for table, position, name, encoded in host.rows('SELECT table_id, col_pos, col_name, col_type FROM st_column'):
-        columns[table].append((position, name, layout(bytes.fromhex(encoded), 0, READERS)[0]))
+    readers = {name: reader(host, name) for name in names}
     checked = {}
-
-    def decoded(table, row):
-        at, values = 0, {}
-        for _, name, column in sorted(columns[table], key=lambda column: column[0]):
-            values[name], at = value_of(column, row, at)
-        assert at == len(row), f'{len(row) - at} bytes left of a row of table {table}'
-        return values
 
     def read():
         segments = sorted(host.data.glob('replicas/*/clog/*.log'))
         assert int(segments[0].name.split('.')[0]) == 0, 'the log no longer goes back to the first transaction'
-        rows = {ids[name]: set() for name in names}
+        rows = {table: set() for table, _ in readers.values()}
         for _ in logged_transactions(segments, layouts, rows, checked):
             pass
-        return {name: [decoded(ids[name], row) for row in rows[ids[name]]] for name in names}
+        return {name: [decoded(row) for row in rows[table]] for name, (table, decoded) in readers.items()}
 
     return read
 

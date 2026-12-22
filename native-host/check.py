@@ -35,6 +35,7 @@ import package_transfer
 import transfer_recovery
 from instance_reset import check_instance_resets
 import retention
+import shard_stop
 import volatile_tables
 from spell_source import check_spell_source_behavior
 
@@ -6431,6 +6432,8 @@ ALONE = {
     'volatile-tables': (volatile_tables.check, {'seeded': True, 'config': retention.CONFIG}),
     'crash': (crash.check, {'seeded': True}),
     'admission-wait': (lambda host: admission.run(host, idle_seconds=92), {'seeded': True}),
+    'shard-stop': (shard_stop.check, {'seeded': True, 'config': retention.CONFIG}),
+    'split-shard-stop': (shard_stop.check_split_realm, {'seeded': True, 'config': retention.CONFIG}),
     'recovery': (check_recovery, {'seeded': True}),
     'slow-readers': (check_slow_readers, {'seeded': True}),
     'accept-recovery': (check_accept_recovery, {}),
