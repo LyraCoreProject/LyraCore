@@ -135,6 +135,14 @@ pub(in crate::native) fn publish(ctx: &ReducerContext) {
     }
 }
 
+/// Whether a report still waits for the Realm Shard. It names the oldest ticket of now, because every
+/// change to a ticket sends a report.
+pub(super) fn report_waits(ctx: &ReducerContext) -> bool {
+    peer_call::unsettled::<Message>(ctx)
+        .iter()
+        .any(|(_, message)| matches!(message, Message::Report(_)))
+}
+
 fn report_others(ctx: &ReducerContext, target: Identity) {
     let worlds = directory::worlds(ctx);
     let mut ages = Ages::default();

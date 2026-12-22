@@ -654,8 +654,12 @@ impl Standalone {
     /// Runs the Shard Start as a new Host would. It refuses a Shard that has started, which only the
     /// first tick shows.
     pub fn start_shard_again(&self) {
-        self.assert_sql("DELETE FROM game_creature_tick_cursor");
-        self.assert_call("debug_start_shard", &[]);
+        self.start_shard_again_database(&self.database);
+    }
+
+    pub fn start_shard_again_database(&self, database: &str) {
+        self.assert_sql_database(database, "DELETE FROM game_creature_tick_cursor");
+        self.assert_call_database(database, "debug_start_shard", &[]);
     }
 
     pub fn restart_persistent(&mut self) {

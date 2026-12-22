@@ -1906,6 +1906,14 @@ fn northpass_replaces_the_shrine_on_victory_and_cleans_up_on_restart() {
     assert!(shard
         .query_rows("SELECT entry FROM game_plaguelands_tower")
         .is_empty());
+    let placed = || (objects(181899), objects(182106));
+    let before = placed();
+    shard.start_shard_again();
+    assert_eq!(
+        placed(),
+        before,
+        "a second start replaced the objects of an unused tower"
+    );
 }
 
 #[test]

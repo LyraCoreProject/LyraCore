@@ -90,7 +90,7 @@ fn end_last_run(ctx: &ReducerContext) {
     crate::instance::molten_core::restart(ctx);
     crate::game_events::restart(ctx);
     crate::combat::death::clear_alerts(ctx);
-    crate::native::ticket::record_change(ctx);
+    crate::native::ticket::restart(ctx);
     crate::guild::recover_ranks(ctx);
     crate::mail_timer::recover_on_startup(ctx);
     crate::pvp::silithyst::reset(ctx);

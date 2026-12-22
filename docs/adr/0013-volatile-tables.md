@@ -118,9 +118,11 @@ Shard starts by itself. The reducer refuses every other caller, the Operator too
   without Volatile Tables wrote the database.
 - **If it fails, the Shard is closed and the Host stays up.** The Host logs what failed. It does not
   try again, neither for a connection nor for a call, because the same Module would fail on the same
-  rows. The game ports of every Shard stay closed. HTTP and SQL still read the closed Shard, and its
-  reducers answer as those of a Module that does not exist. A publish is the way out: it replaces the
-  Module, starts the new one, and the game ports open.
+  rows. The game ports close. The closed Shard refuses every reducer call and all SQL, because SQL
+  connects through the Module. HTTP stays open, so an Operator can read the log of the Shard, see that
+  the Host is healthy, and publish. A publish is the way out: it replaces the Module, starts the new
+  one, and the game ports open. If the start committed and only the cleanup of old connections after it
+  failed, the new Module repeats the cleanup and not the start.
 - `VOLATILE_TABLES` in `module/src/shard_start.rs` lists every Volatile Table and says how its rows
   come back.
 - **A Shard that has not started says so.** That happens on a Host without
@@ -163,10 +165,11 @@ of which stay durable. A seed that breaks this fails every native check at its f
   So the Host does not wait for a first use. It opens every Shard when the process starts, side by
   side ([`open-shards.patch`](../../native-host/open-shards.patch)). It binds its game ports at once
   and accepts from them when all Shards have started, so an early player waits in the socket's queue.
+  The same holds later: when a Module panics, the Host accepts nobody, opens the Shard again itself,
+  and closes the ports if that fails. While a publish holds a Shard, new players wait as well.
   An HTTP call in that time can still fail with "unable to lock database".
 - **Memory.** The transaction holds the whole new world until it commits, and WebAssembly memory
   that the start grows stays allocated. It reads spawns one by one instead of collecting them.
-
 - **What the Host logs.** For each start: the time in the reducer and the time with the commit, the
   fuel and its budget, the Wasm memory before and after, and the resident memory of the process and
   its peak. Then one line for each game port when it accepts, with the time since the process began.
