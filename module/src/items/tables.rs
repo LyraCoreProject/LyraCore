@@ -672,14 +672,7 @@ pub struct VendorStock {
     pub restock_seconds: u32,
 }
 
-#[table(accessor = game_vendor_stock_runtime)]
-pub struct VendorStockRuntime {
-    #[primary_key]
-    pub id: u8,
-    pub runtime_id: u128,
-}
-
-crate::outside_table_catalog!(game_vendor_stock, game_vendor_stock_runtime);
+crate::outside_table_catalog!(game_vendor_stock);
 
 /// One page of a book, plaque or letter, as vmangos `page_text` holds it; a chain follows
 /// `next_page` until it is 0.

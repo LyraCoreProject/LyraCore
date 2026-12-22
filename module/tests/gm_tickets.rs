@@ -566,12 +566,11 @@ fn a_ticket_moves_with_its_character_and_goes_with_a_deleted_one() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn only_a_new_host_runtime_resets_the_ticket_queue_age() {
-    let shard = realm("ticket-runtime", "0");
+fn a_shard_start_resets_the_ticket_queue_age() {
+    let shard = realm("ticket-shard-start", "0");
     let account = account(&shard, "PLAYER");
     let guid = character(&shard, &account, "Asker");
     shard.assert_call("debug_start_virtual_clock", &["1800000000950000"]);
-    shard.assert_call("native_vendor_stock_runtime", &["123"]);
     let mut connection = login(&shard, guid);
     assert_eq!(
         request(&mut connection, CMSG_GMTICKET_CREATE, submission(1, "Help")),
@@ -586,10 +585,9 @@ fn only_a_new_host_runtime_resets_the_ticket_queue_age() {
         let start = body.len() - 14;
         [0, 4, 8].map(|i| f32::from_le_bytes(body[start + i..start + i + 4].try_into().unwrap()))
     };
-    shard.assert_call("native_vendor_stock_runtime", &["123"]);
     let [modified, oldest, changed] = read(&mut connection);
     assert!(modified > 0.0);
     assert_eq!([oldest, changed], [modified; 2]);
-    shard.assert_call("native_vendor_stock_runtime", &["124"]);
+    shard.start_shard_again();
     assert_eq!(read(&mut connection), [modified, oldest, 0.0]);
 }

@@ -651,6 +651,13 @@ impl Standalone {
         self.child.id()
     }
 
+    /// Runs the Shard Start as a new Host would. It refuses a Shard that has started, which only the
+    /// first tick shows.
+    pub fn start_shard_again(&self) {
+        self.assert_sql("DELETE FROM game_creature_tick_cursor");
+        self.assert_call("debug_start_shard", &[]);
+    }
+
     pub fn restart_persistent(&mut self) {
         assert!(self.storage == Storage::Disk, "restart needs disk storage");
         assert!(self.published, "restart needs a published Module");

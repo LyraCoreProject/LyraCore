@@ -621,7 +621,7 @@ pub(crate) fn reset(ctx: &ReducerContext) {
         services::remove(ctx, tower.entry);
         ctx.db.game_plaguelands_tower().entry().delete(tower.entry);
     }
-    // A new Native Host runtime recreates the map. Keep the capture clock idle until entry.
+    // The Shard Start recreates the map. Keep the capture clock idle until entry.
     if enabled(ctx) {
         services::setup(ctx);
     }

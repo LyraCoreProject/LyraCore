@@ -28,32 +28,124 @@ enum Listener {
     Logon,
 }
 
-pub async fn start(ctx: Arc<StandaloneEnv>) -> Result<()> {
-    let stopping = stop::on_signal(ctx.clone()).await?;
-    let mut listeners = Vec::new();
+/// The game ports, on which players can queue but not enter yet.
+pub struct GamePorts {
+    ports: Vec<GamePort>,
+    stopping: stop::Stopping,
+}
+
+struct GamePort {
+    kind: Listener,
+    address: SocketAddr,
+    database: String,
+    listener: TcpListener,
+}
+
+impl GamePort {
+    async fn bind(kind: Listener, address: SocketAddr, database: String) -> Result<Self> {
+        let listener = TcpListener::bind(address).await?;
+        Ok(Self {
+            kind,
+            address,
+            database,
+            listener,
+        })
+    }
+}
+
+pub async fn start(ctx: Arc<StandaloneEnv>) -> Result<GamePorts> {
+    let stopping = stop::on_signal(ctx).await?;
+    let mut ports = Vec::new();
     for (kind, variable) in [
         (Listener::World, "LYRACORE_NATIVE_WORLD_ADDR"),
         (Listener::Logon, "LYRACORE_NATIVE_LOGON_ADDR"),
     ] {
         if let Ok(address) = std::env::var(variable) {
-            let address: SocketAddr = address.parse()?;
             let database = std::env::var("LYRACORE_NATIVE_DATABASE")?;
-            listeners.push((kind, TcpListener::bind(address).await?, database));
+            ports.push(GamePort::bind(kind, address.parse()?, database).await?);
         }
     }
-    for (kind, listener, database) in listeners {
-        accept(ctx.clone(), listener, database, kind, stopping.clone());
-    }
-    Ok(())
+    Ok(GamePorts { ports, stopping })
 }
 
-fn accept(
-    ctx: Arc<StandaloneEnv>,
-    listener: TcpListener,
-    database: String,
-    kind: Listener,
-    mut stopping: stop::Stopping,
-) {
+impl GamePorts {
+    /// Lets players in once every Shard has started, by `docs/adr/0013-volatile-tables.md`. Shards call
+    /// each other, so the HTTP port must be known by now.
+    pub fn open_shards_and_accept(self, ctx: Arc<StandaloneEnv>, process_start: Instant) {
+        let Self { ports, stopping } = self;
+        tokio::spawn(async move {
+            let opening = open_shards(&ctx, ports);
+            let ports = match stop::unless_begun(&mut stopping.clone(), opening).await {
+                Ok(ports) => ports,
+                Err(error) => return log::error!("the game ports stay closed: {error:#}"),
+            };
+            for port in ports {
+                log::info!(
+                    "the {:?} port {} accepts players {:?} after the start of the process",
+                    port.kind,
+                    port.address,
+                    process_start.elapsed()
+                );
+                accept(ctx.clone(), port, stopping.clone());
+            }
+        });
+    }
+}
+
+/// Opens every Shard, side by side. If one does not start, this closes the game ports, so that no
+/// player waits for it, and binds them again after a publish has started it.
+async fn open_shards(ctx: &StandaloneEnv, ports: Vec<GamePort>) -> Result<Vec<GamePort>> {
+    let mut opening = tokio::task::JoinSet::new();
+    for database in ctx.control_db.get_databases()? {
+        let Some(replica) = ctx.control_db.get_leader_replica_by_database(database.id) else {
+            continue;
+        };
+        let controller = ctx.host_controller.clone();
+        opening.spawn(async move {
+            let opened = controller.open(database, replica.id).await;
+            (replica.id, opened)
+        });
+    }
+    let mut closed = Vec::new();
+    while let Some(opened) = opening.join_next().await {
+        let (replica_id, opened) = opened?;
+        if let Err(error) = opened {
+            log::error!(
+                "Shard {} is closed, and so are the game ports until a publish starts it: {error:#}",
+                stop::shard_name(ctx, replica_id)
+            );
+            closed.push(replica_id);
+        }
+    }
+    if closed.is_empty() {
+        return Ok(ports);
+    }
+    let unbound: Vec<_> = ports
+        .into_iter()
+        .map(|port| (port.kind, port.address, port.database))
+        .collect();
+    while !closed.is_empty() {
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        // A Shard that is gone keeps nobody out.
+        closed.retain(|&replica_id| {
+            !ctx.host_controller.is_open(replica_id)
+                && !matches!(ctx.control_db.get_replica_by_id(replica_id), Ok(None))
+        });
+    }
+    let mut ports = Vec::new();
+    for (kind, address, database) in unbound {
+        ports.push(GamePort::bind(kind, address, database).await?);
+    }
+    Ok(ports)
+}
+
+fn accept(ctx: Arc<StandaloneEnv>, port: GamePort, mut stopping: stop::Stopping) {
+    let GamePort {
+        kind,
+        database,
+        listener,
+        ..
+    } = port;
     let slots = Arc::new(tokio::sync::Semaphore::new(4096));
     tokio::spawn(async move {
         let mut retry = Duration::from_millis(100);
@@ -188,11 +280,6 @@ async fn attach(
             connected,
         )
         .await;
-        static RUNTIME_ID: std::sync::OnceLock<u128> = std::sync::OnceLock::new();
-        let runtime_id = *RUNTIME_ID.get_or_init(|| u128::from_le_bytes(entropy()));
-        call(&client, "native_vendor_stock_runtime", &(runtime_id,))
-            .await?
-            .into_result()?;
         Ok::<_, anyhow::Error>(Shard {
             client,
             deliveries,

@@ -943,8 +943,6 @@ fn omen_minions_stay_until_the_boss_leaves_the_world() {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn event_announcements_default_off_and_send_once_per_start() {
     let (shard, _) = realm("game-event-announcements");
-    // The first attachment records the process token. A change restarts events.
-    shard.assert_call("native_vendor_stock_runtime", &["122"]);
     let (guid, _wire) = support::enter_viewer(&shard, "Herald");
     scripted_event(&shard, FESTIVAL);
     let messages = || {
@@ -960,14 +958,10 @@ fn event_announcements_default_off_and_send_once_per_start() {
     shard.assert_call("debug_event_start", &[&event]);
     shard.assert_call("debug_run_game_event_pass", &["100"]);
     assert_eq!(messages(), 1);
-    shard.assert_call("native_vendor_stock_runtime", &["123"]);
-    assert_eq!(messages(), 2);
-    shard.assert_call("native_vendor_stock_runtime", &["123"]);
-    assert_eq!(messages(), 2, "reattaching the same host is not a restart");
     shard.assert_call("set_game_event_announcements", &["false"]);
     shard.assert_call("debug_event_stop", &[&event]);
     shard.assert_call("debug_event_start", &[&event]);
-    assert_eq!(messages(), 2);
+    assert_eq!(messages(), 1);
 }
 
 #[test]

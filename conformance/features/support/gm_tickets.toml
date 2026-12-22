@@ -23,7 +23,7 @@ tests = [
     { path = "module/src/native/ticket.rs", function = "translated_ticket_notices_keep_name_category_and_number", rung = "unit" },
     { path = "module/tests/gm_tickets.rs", function = "a_bad_replacement_closes_the_answer_only_when_the_queue_is_enabled", rung = "durable_module" },
     { path = "module/tests/gm_tickets.rs", function = "only_an_enabled_online_game_master_receives_ticket_events", rung = "durable_module" },
-    { path = "module/tests/gm_tickets.rs", function = "only_a_new_host_runtime_resets_the_ticket_queue_age", rung = "durable_module" },
+    { path = "module/tests/gm_tickets.rs", function = "a_shard_start_resets_the_ticket_queue_age", rung = "durable_module" },
     { path = "module/tests/gm_tickets.rs", function = "a_character_submits_reads_edits_and_deletes_its_ticket", rung = "durable_module" },
     { path = "module/tests/gm_tickets.rs", function = "a_closed_queue_a_low_level_and_an_unknown_category_take_no_ticket", rung = "durable_module" },
     { path = "module/tests/gm_tickets.rs", function = "an_operator_completes_or_closes_a_ticket_and_the_character_is_told", rung = "durable_module" },
