@@ -104,13 +104,16 @@ jobs:
           echo "targets: ${targets[*]}"
           libtest=(--ignored --test-threads="$(nproc)" --skip deadmines)
           cargo test -p lyracore-module "${args[@]}" "${gate[@]}" --no-run
+          # Every target runs even after one fails, so one run reports every failure.
+          status=0
           if [ "${#args[@]}" -gt 0 ]; then
-            cargo test -p lyracore-module "${args[@]}" -- "${libtest[@]}"
+            cargo test -p lyracore-module "${args[@]}" --no-fail-fast -- "${libtest[@]}" || status=1
           fi
           # These targets replace the fixture Wasm, so they run last and no target pays the rebuild.
           if [ "${#gate[@]}" -gt 0 ]; then
-            cargo test -p lyracore-module "${gate[@]}" -- "${libtest[@]}"
+            cargo test -p lyracore-module "${gate[@]}" --no-fail-fast -- "${libtest[@]}" || status=1
           fi
+          exit "$status"
 
       - name: Check white melee with the merge commit seed
         if: ${{ !cancelled() && github.event_name == 'push' && steps.durable-suite.outputs.conformance == 'true' }}

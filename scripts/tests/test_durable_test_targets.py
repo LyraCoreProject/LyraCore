@@ -59,8 +59,16 @@ class DurableTargetTests(unittest.TestCase):
     def test_the_workflow_runs_the_gate_after_every_other_target(self):
         workflow = WORKFLOW.read_text()
         self.assertLess(
-            workflow.index('cargo test -p lyracore-module "${args[@]}" -- '),
-            workflow.index('cargo test -p lyracore-module "${gate[@]}" -- '),
+            workflow.index('cargo test -p lyracore-module "${args[@]}" --no-fail-fast -- '),
+            workflow.index('cargo test -p lyracore-module "${gate[@]}" --no-fail-fast -- '),
+        )
+
+    def test_a_failed_target_fails_the_step_after_the_gate_has_run(self):
+        workflow = WORKFLOW.read_text()
+        self.assertEqual(workflow.count('-- "${libtest[@]}" || status=1'), 2)
+        self.assertLess(
+            workflow.index('cargo test -p lyracore-module "${gate[@]}" --no-fail-fast -- '),
+            workflow.index('exit "$status"'),
         )
 
     def test_new_targets_are_included_and_deleted_targets_are_not(self):
