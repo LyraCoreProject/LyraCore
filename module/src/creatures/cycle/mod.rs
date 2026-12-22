@@ -22,6 +22,7 @@ mod ctx;
 #[cfg(test)]
 mod harness;
 mod pet_autocast;
+pub(crate) mod profile;
 pub(crate) mod spell_list;
 pub(in crate::creatures) use spell_list::named::{angerforge, aq_trash, gargoyle, lorik};
 
@@ -847,6 +848,10 @@ pub(crate) trait PursuitSink {
         Gait::Run
     }
     fn target_not_reachable(&mut self, _guid: u64) {}
+    fn chase_entries(&self, _c: &Pursuit) -> Option<(u32, u32)> {
+        None
+    }
+    fn record_chase(&self, _entries: Option<(u32, u32)>, _failed: bool) {}
     fn chase_reachability(&mut self, _c: &Pursuit, _failed: bool) {}
     fn caster_hold_range(&self, guid: u64) -> f32;
     fn casting(&self, guid: u64) -> bool;
@@ -1092,10 +1097,10 @@ pub(crate) fn run_cycle<W: CreatureWorld>(w: &mut W, tick: TickContext) -> Cycle
         "combat_enter",
         timed(w, "combat_enter", |w| combat_entry(w, &tick.scope)) as u64,
     ));
-    rows.push((
-        "idle",
-        timed(w, "idle", |w| idle_movement(w, &tick, &active)) as u64,
-    ));
+    rows.push(("idle", {
+        let timer = w.pass_timer("idle");
+        profile::idle(timer.is_some(), || idle_movement(w, &tick, &active)) as u64
+    }));
     if tick.cadence.sense() && global {
         rows.push((
             "regen*",
@@ -2239,6 +2244,7 @@ fn chase_one<W: PursuitSink + MotionSink + IdleSink + EngageSink>(
             w.remember_chase(&c, None);
         }
         let failed = chase_allowed(w, c.guid, &c.motion) && !must_stand(w, c.guid, &c.motion);
+        w.record_chase(w.chase_entries(&c), failed);
         if failed || c.chase_failed {
             w.chase_reachability(&c, failed);
         }
@@ -2267,7 +2273,11 @@ fn chase_one<W: PursuitSink + MotionSink + IdleSink + EngageSink>(
         stand_and_face(w, &c);
         ChaseResult::Clear
     } else {
-        chase_result(w, now_ms, &c)
+        // TargetNotReachable can despawn the attacker inside chase_result.
+        let entries = w.chase_entries(&c);
+        let result = chase_result(w, now_ms, &c);
+        w.record_chase(entries, matches!(result, ChaseResult::Unreachable));
+        result
     };
     if !matches!(result, ChaseResult::Deferred)
         && (changed
@@ -2753,9 +2763,16 @@ fn idle_movement<W: IdleSink + MotionSink + PursuitSink>(
     active: &HashSet<u64>,
 ) -> usize {
     let mut visited = 0usize;
-    for c in idle_order(w, active, Some(&tick.scope)) {
+    let candidates = {
+        let _timer = profile::span("idle.candidates");
+        idle_order(w, active, Some(&tick.scope))
+    };
+    for c in candidates {
         visited += 1;
+        let eligibility = profile::span("idle.eligibility");
         if w.returning_home(c.guid) {
+            profile::end(eligibility);
+            let _timer = profile::span("idle.return");
             return_home(w, tick, &c);
             continue;
         }
@@ -2778,12 +2795,16 @@ fn idle_movement<W: IdleSink + MotionSink + PursuitSink>(
         if c.patrols && held {
             continue;
         }
+        profile::end(eligibility);
+        let formation = profile::span("idle.formation");
         if let Some(slot) = w.formation(c.guid) {
             if !held && !w.patrol_paused(c.guid) {
                 follow_formation(w, tick, &c, slot);
             }
             continue;
         }
+        profile::end(formation);
+        let home_timer = profile::span("idle.home");
         if c.patrols || w.idle_stationary(c.guid) {
             continue;
         }
@@ -2803,6 +2824,8 @@ fn idle_movement<W: IdleSink + MotionSink + PursuitSink>(
         if tick.cadence.sense()
             || (home.wanders && !held && c.leg_ends_ms != 0 && w.wander_between_senses(c.guid))
         {
+            profile::end(home_timer);
+            let _timer = profile::span("idle.loiter");
             loiter(w, tick, &c, home);
         }
     }
