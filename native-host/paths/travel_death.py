@@ -33,9 +33,10 @@ FACTORY_APPROACH = ((-36, -384, 57), (-64, -390, 55), (-94, -399, 58),
 FACTORY_LEVER = 101831
 WATER_BARREL, FOOD_CRATE = 3658, 3719
 # Elwynn has 37 spots for one of these and fills 17 at a time. The Goldshire inn holds one spot.
-# These are the next four, in walking order.
+# These are the next six, in walking order. The third point from the end only splits a long leg.
 CONTAINER_SPOTS = ((-9500.53, 81.37, 57.46), (-9630.97, -53.88, 44.63),
-                   (-9379.27, -115.02, 58.73), (-9307.25, -291.37, 70.43))
+                   (-9379.27, -115.02, 58.73), (-9307.25, -291.37, 70.43),
+                   (-9312, 0, 62), (-9316.71, 290.29, 70.54), (-9258.88, 355.38, 76.69))
 HEARTHSTONE, HEARTH_SPELL = 6948, 8690
 GM, GHOST = 0x08, 0x10
 IN_COMBAT = 0x80000
@@ -341,8 +342,8 @@ def open_container(player):
     spots = iter(CONTAINER_SPOTS)
     while (guid := gameobject(player, WATER_BARREL, FOOD_CRATE)) is None:
         spot = next(spots, None)
-        check(spot is not None, 'no Water Barrel or Food Crate in the five spots nearest '
-              'the Goldshire inn; about 1 Realm in 28 fills none of them')
+        check(spot is not None, 'no Water Barrel or Food Crate in the seven spots nearest '
+              'the Goldshire inn; about 1 Realm in 133 fills none of them')
         player.move(spot)
         clear_container_combat(player)
     found = f'entry={player.fields[guid].get(3)} at {player.points[guid]}'
@@ -569,7 +570,7 @@ def run(walk):
     step('bind', 'confirm Farley as innkeeper and receive the local bind point',
          set_home, needs=['goldshire_inn'])
     step('chest', 'Water Barrel or Food Crate opens a loot window', lambda: chest(player),
-         needs=['goldshire_inn'], timeout=150, assisted=True)
+         needs=['goldshire_inn'], timeout=280, assisted=True)
     step('westfall_roost', 'walk from Sentinel Hill to Thor',
          westfall_roost, needs=['primary'], timeout=45, assisted=True)
     step('learn_westfall', 'learn flight node 4 from Thor',
