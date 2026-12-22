@@ -339,6 +339,14 @@ fn a_direct_share_inherits_whole_seconds_left_at_acceptance() {
     };
     assert_eq!(deadline(SHARER), sharer_deadline);
     assert_eq!(deadline(RECEIVER), now + 50_000 + 7_000_000);
+    let receiver = realm.query_rows(&format!(
+        "SELECT saved_at_micros FROM game_character WHERE guid = {RECEIVER}"
+    ));
+    assert_eq!(
+        receiver[0]["saved_at_micros"],
+        (now + 50_000).to_string(),
+        "a restart counts the seconds left from here"
+    );
 }
 
 #[test]

@@ -74,6 +74,8 @@ mod repair;
 mod reputation;
 #[path = "../../conformance/support/reputation_world.rs"]
 mod reputation_world;
+#[path = "conformance/restart_departure.rs"]
+mod restart_departure;
 #[path = "conformance/rolls.rs"]
 mod rolls;
 #[path = "conformance/skill_unlearning.rs"]

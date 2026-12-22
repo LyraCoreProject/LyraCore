@@ -1628,9 +1628,6 @@ fn fire_self_trigger(ctx: &ReducerContext, aura: &Aura) {
                 .map_or(0, |s| s.attributes);
             request.original_caster = periodic_credit(attributes, aura.caster_guid);
         }
-        if unit.is_player() {
-            request.quest_reward = crate::quest::reward_spell::owed_for(ctx, holder, aura.spell_id);
-        }
         request
     };
     if matches!(aura.spell_id, 25026 | 25027)
@@ -1780,7 +1777,6 @@ pub fn debug_stage_virtual_spell_impact(
             targeted_mask: 0,
             weapon_procs: false,
             threat_targets: None,
-            quest_reward: None,
         });
     Ok(())
 }

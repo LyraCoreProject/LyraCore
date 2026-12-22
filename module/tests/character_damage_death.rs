@@ -20,6 +20,8 @@ const GROUND_AREA_FIXTURE: u32 = 5_123_303;
 const STRIKE_AND_SLOW_FIXTURE: u32 = 5_123_304;
 const SAFE_FALL_FIXTURE: u32 = 5_123_305;
 const SLOW_FALL_FIXTURE: u32 = 5_123_306;
+// Spirit of Redemption.
+const SPIRIT_FORM: u32 = 27827;
 // Spell.dbc EffectApplyAuraName 105 SPELL_AURA_FEATHER_FALL and 144 SPELL_AURA_SAFE_FALL.
 const AURA_FEATHER_FALL: i32 = 105;
 const AURA_SAFE_FALL: i32 = 144;
@@ -275,14 +277,12 @@ fn a_slow_falling_character_takes_no_fall_damage() {
     assert_eq!(health(&shard, CHARACTER), CHARACTER_HEALTH);
 }
 
-#[test]
-#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn a_priests_death_is_settled_at_the_blow_and_only_the_body_waits() {
+/// A Priest that the wolf has killed, and whose spirit form still stands.
+fn priest_in_spirit_form(name: &str) -> Standalone {
     const PASSIVE: u32 = 20711;
-    const SPIRIT_FORM: u32 = 27827;
     const FORM: u32 = 32;
     const AURA_DUMMY: i32 = 4;
-    let (shard, wolf) = stage("spirit-form-death");
+    let (shard, wolf) = stage(name);
     let bytes: u32 = number(
         &shard
             .query_rows(&format!(
@@ -318,18 +318,27 @@ fn a_priests_death_is_settled_at_the_blow_and_only_the_body_waits() {
     );
     learn_flag_passive(&shard, PASSIVE, AURA_DUMMY, 0);
     equip_blade(&shard);
-    let died = || {
-        !shard
-            .query_rows(&format!(
-                "SELECT character_guid FROM game_character_death WHERE character_guid = {CHARACTER}"
-            ))
-            .is_empty()
-    };
 
     insert_direct_spell(&shard);
-    cast_until(&shard, wolf, DIRECT_FIXTURE, CHARACTER, died);
-
+    cast_until(&shard, wolf, DIRECT_FIXTURE, CHARACTER, || {
+        has_death(&shard)
+    });
     assert!(!is_dead(&shard, CHARACTER), "the spirit form still stands");
+    shard
+}
+
+fn has_death(shard: &Standalone) -> bool {
+    !shard
+        .query_rows(&format!(
+            "SELECT character_guid FROM game_character_death WHERE character_guid = {CHARACTER}"
+        ))
+        .is_empty()
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_priests_death_is_settled_at_the_blow_and_only_the_body_waits() {
+    let shard = priest_in_spirit_form("spirit-form-death");
     assert_eq!(blade_durability(&shard), BLADE_DURABILITY * 9 / 10);
     let timers = || {
         let release = shard.query_rows(&format!(
@@ -353,13 +362,37 @@ fn a_priests_death_is_settled_at_the_blow_and_only_the_body_waits() {
     shard.assert_call("debug_advance_roll_batch", &["20"]);
 
     assert_killed(&shard, CHARACTER);
-    assert!(died());
+    assert!(has_death(&shard));
     assert_eq!(
         blade_durability(&shard),
         BLADE_DURABILITY * 9 / 10,
         "the end of the form costs nothing more"
     );
     assert_eq!(timers(), settled);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_restart_ends_the_spirit_form_and_leaves_the_priest_dead() {
+    let shard = priest_in_spirit_form("spirit-form-restart");
+    shard.assert_sql(&format!(
+        "UPDATE game_character SET online = true WHERE guid = {CHARACTER}"
+    ));
+
+    shard.assert_sql("DELETE FROM game_creature_tick_cursor");
+    shard.assert_call("debug_start_shard", &[]);
+    shard.assert_call("debug_restore_sessionless_body", &[&CHARACTER.to_string()]);
+
+    assert!(is_dead(&shard, CHARACTER));
+    assert!(has_death(&shard));
+    assert!(
+        shard
+            .query_rows(&format!(
+                "SELECT id FROM game_aura WHERE target_guid = {CHARACTER} AND spell_id = {SPIRIT_FORM}"
+            ))
+            .is_empty(),
+        "nothing is left to stand the body up"
+    );
 }
 
 /// Teaches a passive whose one effect is the flag aura `aura`, and restores the Character's health.

@@ -1536,7 +1536,7 @@ mod character_fence_tripwire {
         ("module/src/helpers.rs", 2, "`character_by_guid` and `characters_by_name` apply the Transfer Gate to raw Character reads"),
         ("module/src/transfer/mod.rs", 4, "Transfer reads the fenced Character for export, destination materialization, durability checks, and the in-transit Instance census."),
         ("module/src/world.rs", 1, "`teleport` takes a guid already resolved through a fenced live entity"),
-        ("module/src/character.rs", 9, "World entry carries its own `is_in_transit` fence (2 reads); `set_home` and `persist_entity` take a guid resolved through a fenced entity (`begin_transfer` calls `persist_entity`); `debug_delete_character` keeps a raw existence probe so a missing Character stays a no-op while an in-transit one is refused, and `cascade_delete_character`'s raw delete is the sweep that probe guards; creation checks name uniqueness; the deletion Gate distinguishes absence, ownership and the Transfer fence"),
+        ("module/src/character.rs", 10, "World entry carries its own `is_in_transit` fence (2 reads); `set_home` and `persist_entity` take a guid resolved through a fenced entity (`begin_transfer` calls `persist_entity`); `debug_delete_character` keeps a raw existence probe so a missing Character stays a no-op while an in-transit one is refused, and `cascade_delete_character`'s raw delete is the sweep that probe guards; creation checks name uniqueness; the deletion Gate distinguishes absence, ownership and the Transfer fence; `depart_at_restart` scans for the Characters that were in the world and leaves out those that a Transfer holds"),
         ("module/src/group.rs", 1, "the Shard invite Gate refuses a target with no Character row here; no write"),
         ("module/src/instance.rs", 2, "the Group join reset reads the rows a Transfer fence hides, so a fenced joiner on this Shard is reset here and gets no marker"),
         ("module/src/auth.rs", 2, "the guid allocator seeds from every Character guid; `adopt_character_gm_levels` is the Realm-wide repair scan that moves legacy Character GM levels onto Accounts"),
@@ -2515,7 +2515,7 @@ mod creature_teardown_architecture_test {
 
     /// Each table a creature keeps for its life, and the call path from the teardown to the
     /// function that deletes its row. An empty path means the teardown deletes the row itself.
-    const CLEARED: &[(&str, &[(&str, &str)])] = &[
+    pub(super) const CLEARED: &[(&str, &[(&str, &str)])] = &[
         (
             "game_silithus_scene",
             &[("module/src/creatures/silithus.rs", "forget")],
@@ -4017,8 +4017,15 @@ mod character_save_architecture_test {
     const SAVE: (&str, &str) = ("module/src/character.rs", "store_entity");
 
     /// The other functions that write a column of [`SAVE`], and why the row stays a state that the
-    /// Character was in.
+    /// Character was in. The scan reads one Module function at a time, so it sees neither a Package
+    /// nor a row that a function changes and leaves to its caller, as
+    /// `native::world::redirect_login` and `pvp::save` do.
     const WRITERS: &[(&str, &str, &str)] = &[
+        (
+            "module/src/actor.rs",
+            "restore_sessionless_body",
+            ENDS_WITH_THE_SAVE,
+        ),
         (
             "module/src/battleground/battle.rs",
             "rest_at_return_point",
@@ -4051,6 +4058,7 @@ mod character_save_architecture_test {
             FIXTURE,
         ),
         ("module/src/debug/mod.rs", "debug_set_money", FIXTURE),
+        ("module/src/ghost.rs", "resurrect_saved", NO_UNIT),
         (
             "module/src/ghost.rs",
             "save_deferred_graveyard",
@@ -4298,5 +4306,137 @@ mod character_save_architecture_test {
                 file.display()
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod restart_table_architecture_test {
+    use std::collections::{BTreeMap, BTreeSet};
+
+    use super::character_owned_tripwire::{extract_tables, scanned_files};
+    use super::creature_teardown_architecture_test::CLEARED;
+    use crate::restart_tables::{Group, EMPTIED, KEPT, SETTLED};
+
+    const LISTS: [(&str, &[Group]); 3] =
+        [("EMPTIED", EMPTIED), ("SETTLED", SETTLED), ("KEPT", KEPT)];
+
+    /// Each declared table and the code of its fields.
+    fn tables(source: &str) -> BTreeMap<String, String> {
+        extract_tables(&source.replace("#[spacetimedb::table(", "#[table("))
+            .into_iter()
+            .map(|(table, fields, _)| (table, fields))
+            .collect()
+    }
+
+    /// Every table of Core. A Package settles its own tables at a restart, so no list names one.
+    fn declared() -> BTreeMap<String, String> {
+        scanned_files()
+            .iter()
+            .filter(|file| !file.ends_with("tripwires.rs"))
+            .flat_map(|file| {
+                tables(
+                    &std::fs::read_to_string(file)
+                        .unwrap_or_else(|e| panic!("cannot read {}: {e}", file.display())),
+                )
+            })
+            .filter(|(table, _)| !table.starts_with("pkg_"))
+            .collect()
+    }
+
+    fn named(groups: &[Group]) -> BTreeSet<&'static str> {
+        groups
+            .iter()
+            .flat_map(|(_, tables)| *tables)
+            .copied()
+            .collect()
+    }
+
+    /// What is wrong with the lists: a table that none names, a name without a table, and a table
+    /// that is named twice.
+    fn faults(declared: &BTreeSet<&str>, lists: &[(&str, &[Group])]) -> Vec<String> {
+        let mut places: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+        for (list, groups) in lists {
+            for table in groups.iter().flat_map(|(_, tables)| *tables) {
+                places.entry(table).or_default().push(list);
+            }
+        }
+        let unnamed = declared
+            .iter()
+            .filter(|table| !places.contains_key(*table))
+            .map(|table| format!("{table}: no list names it"));
+        let wrong = places.iter().filter_map(|(table, lists)| {
+            if !declared.contains(table) {
+                Some(format!("{table}: no such table"))
+            } else if lists.len() > 1 {
+                Some(format!("{table}: named in {}", lists.join(" and ")))
+            } else {
+                None
+            }
+        });
+        unnamed.chain(wrong).collect()
+    }
+
+    #[test]
+    fn every_table_says_what_a_restart_does_with_it() {
+        let declared = declared();
+        assert!(!declared.is_empty(), "the scan found no table");
+        let faults = faults(&declared.keys().map(String::as_str).collect(), &LISTS);
+        assert!(
+            faults.is_empty(),
+            "`restart_tables.rs` puts every table in one of EMPTIED, SETTLED and KEPT; its first \
+             lines and docs/adr/0013-volatile-tables.md §7 say which:\n{}",
+            faults.join("\n")
+        );
+    }
+
+    #[test]
+    fn a_restart_keeps_nothing_that_belongs_to_a_unit() {
+        let emptied = named(EMPTIED);
+        let lives: Vec<_> = declared()
+            .into_iter()
+            .filter(|(table, fields)| {
+                fields.contains("life: u64") && !emptied.contains(table.as_str())
+            })
+            .map(|(table, _)| table)
+            .collect();
+        assert!(
+            lives.is_empty(),
+            "a `life` names a unit that a restart ends, so these belong in EMPTIED: {lives:?}"
+        );
+        let kept = named(KEPT);
+        let left: Vec<_> = CLEARED
+            .iter()
+            .map(|(table, _)| *table)
+            .filter(|table| kept.contains(table))
+            .collect();
+        assert!(
+            left.is_empty(),
+            "the teardown of a creature deletes its rows here, so a restart must too: {left:?}"
+        );
+    }
+
+    #[test]
+    fn the_check_sees_both_attributes_and_each_fault() {
+        let declared = tables(
+            "#[table(accessor = game_a, scheduled(run))]\npub struct A { pub life: u64 }\n\
+             #[spacetimedb::table(accessor = game_b)]\nstruct B { id: u64 }\n\
+             #[table(accessor = game_c)]\nstruct C { id: u64 }",
+        );
+        assert!(declared["game_a"].contains("life: u64"));
+        let found = faults(
+            &declared.keys().map(String::as_str).collect(),
+            &[
+                ("ONE", &[("", &["game_a", "game_gone"])]),
+                ("TWO", &[("", &["game_a", "game_b"])]),
+            ],
+        );
+        assert_eq!(
+            found,
+            [
+                "game_c: no list names it",
+                "game_a: named in ONE and TWO",
+                "game_gone: no such table"
+            ]
+        );
     }
 }

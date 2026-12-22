@@ -1,4 +1,5 @@
 mod random;
+mod search;
 use crate::geometry_generation::{self, GeometryKind};
 use lyracore_shared::movement_path::chase_step;
 #[cfg(feature = "debug_reducers")]
@@ -817,7 +818,8 @@ impl<'a> RouteCells<'a> {
         if let (Some(cx), Some(cy)) = (cell_index(cur.0), cell_index(cur.1)) {
             self.fetch(cx, cy);
         }
-        let search = nav::find_leg_in_range_ex(
+        let search = search::plan(
+            self.map_id,
             &mut |cx, cy| self.fetch(cx, cy),
             cur,
             dest,
@@ -974,6 +976,7 @@ fn sample_route(
     let enabled = nav_enabled(ctx);
     let mut cells = RouteCells::new(ctx, map_id, enabled);
     let mut planned = if enabled {
+        let _timer = crate::creatures::cycle::profile::span("idle.search");
         let (status, expansions, points) =
             cells.search(cur, dest, stop_dist, max_expansions.min(LEG_MAX_EXPANSIONS));
         result.step.status = status;
@@ -1028,6 +1031,7 @@ fn sample_route(
             };
             let sample =
                 sample_walking_step((from.0, from.1), point, remaining.min(spacing), |stepped| {
+                    let floor = crate::creatures::cycle::profile::span("idle.floor");
                     let attempted_z = crate::terrain::walking_z(
                         ctx,
                         map_id,
@@ -1037,6 +1041,8 @@ fn sample_route(
                         from.2,
                         height_on_segment(start, fallback_end, stepped),
                     );
+                    crate::creatures::cycle::profile::end(floor);
+                    let _timer = crate::creatures::cycle::profile::span("idle.collision");
                     let attempted = (stepped.0, stepped.1, attempted_z);
                     let (endpoint, clipping) =
                         step_gate_with_fetch(ctx, map_id, instance_id, from, attempted, &mut fetch);
@@ -1362,6 +1368,7 @@ pub(crate) fn nav_step_within(
             0,
         )
     } else {
+        let _timer = crate::creatures::cycle::profile::span("idle.step_search");
         let search = lyracore_shared::nav::find_leg_in_range_ex(
             &mut fetcher(ctx, map_id),
             cur,
