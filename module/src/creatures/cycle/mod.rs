@@ -2844,9 +2844,8 @@ fn idle_movement<W: IdleSink + MotionSink + PursuitSink>(
             walk_home(w, tick, &c, home);
             continue;
         }
-        if tick.cadence.sense() {
-            w.reached_home(c.guid);
-        }
+        // Returners already took the return_home branch above. No callback
+        // has run for this candidate since the returning_home check.
         // RandomMovementGenerator has its own initial delay and pauses.
         // Waiting for a four-second sense pass can skip the entire first walk.
         if tick.cadence.sense()
