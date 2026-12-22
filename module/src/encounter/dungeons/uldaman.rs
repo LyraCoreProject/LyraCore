@@ -342,14 +342,18 @@ fn reset_group(ctx: &ReducerContext, instance: u64, entries: &[u32], respawn: bo
             continue;
         }
         ctx.db.game_uldaman_timer().actor().delete(spawn.guid);
-        if ctx.db.game_world_entity().guid().find(spawn.guid).is_some() {
+        let unit = ctx.db.game_world_entity().guid().find(spawn.guid);
+        if !respawn {
+            // DespawnMinion kills the living. The dead keep their corpse and their respawn time.
+            if unit.is_some_and(|unit| !unit.dead) {
+                let _ = crate::creatures::eventai::mobility::force_despawn(ctx, spawn.guid, 0);
+            }
+            continue;
+        }
+        if unit.is_some() {
             crate::creatures::despawn_creature_entity(ctx, spawn.guid);
         }
-        spawn.respawn_at = if respawn {
-            crate::time::now(ctx)
-        } else {
-            crate::time::timer_never(ctx)
-        };
+        spawn.respawn_at = crate::time::now(ctx);
         ctx.db.game_creature_spawn().guid().update(spawn);
     }
 }
@@ -438,7 +442,7 @@ fn prepare_warders(ctx: &ReducerContext, boss: &WorldEntity) {
             continue;
         };
         if !in_room(spawn.x, spawn.y) {
-            crate::creatures::despawn_creature_entity(ctx, spawn.guid);
+            let _ = crate::creatures::eventai::mobility::force_despawn(ctx, spawn.guid, 0);
         } else if !unit.dead {
             // The visual precedes the five-second cast. Only SpellHit joins combat.
             prepare_wake(ctx, &unit);

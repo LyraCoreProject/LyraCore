@@ -95,7 +95,11 @@ fn changes(
             if entry == ANDOROV {
                 result.menu = Some(7047);
                 result.vendor = Some(Add);
-                result.respawn_secs = Some(4 * 24 * 60 * 60);
+                // The script delays him alive or dead. A living creature has no respawn time here:
+                // a restart would read it as his death.
+                if !alive {
+                    result.respawn_secs = Some(4 * 24 * 60 * 60);
+                }
             }
         }
         _ => {}
@@ -270,7 +274,7 @@ mod tests {
                 menu: Some(7047),
                 vendor: Some(Add),
                 immunity: Some(Add),
-                respawn_secs: Some(345600),
+                respawn_secs: None,
             }
         );
         assert_eq!(

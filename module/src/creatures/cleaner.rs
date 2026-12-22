@@ -1,6 +1,9 @@
 //! vmangos npc_the_cleanerAI, src/scripts/world/npcs_special.cpp:941–986.
-use super::{despawn_creature_entity, TickScope};
-use crate::{game_threat, game_world_entity, spell, time, WorldEntity};
+use super::{
+    despawn_creature_entity, eventai::mobility::SummonDespawn, place_temporary_summon,
+    SummonLocation, TickScope,
+};
+use crate::{combat, game_threat, game_world_entity, spell, threat, time, world, WorldEntity};
 use spacetimedb::{table, ReducerContext, Table};
 
 pub(super) const ENTRY: u32 = 14503;
@@ -38,6 +41,37 @@ impl Cleaner {
     // UpdateAI uses timer < diff. A nonempty list never rearms the timer.
     fn due(now: u64) -> std::ops::RangeTo<u64> {
         ..now
+    }
+}
+
+/// DemonDespawn of an epic Hunter demon: he comes for everyone on the threat lists of `hated`.
+pub(super) fn call(ctx: &ReducerContext, demon: &WorldEntity, hated: &[u64]) {
+    let at = world::position(ctx, demon);
+    let location = SummonLocation {
+        x: at.x,
+        y: at.y,
+        z: at.z,
+        orientation: 0.,
+        lifetime_ms: 1_200_000,
+        despawn: SummonDespawn::TimedOrDead,
+    };
+    let Ok(cleaner) = place_temporary_summon(ctx, demon, ENTRY, location) else {
+        return;
+    };
+    for &creature in hated {
+        for reference in ctx.db.game_threat().by_creature().filter(creature) {
+            let target = reference.source_guid;
+            if ctx
+                .db
+                .game_world_entity()
+                .guid()
+                .find(target)
+                .is_some_and(|u| !u.dead)
+            {
+                threat::engage_without_threat(ctx, cleaner, target);
+                combat::arm_creature_engagement(ctx, cleaner, target, false);
+            }
+        }
     }
 }
 
