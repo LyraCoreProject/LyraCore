@@ -51,17 +51,26 @@ data. Module code, SQL and subscription queries use the accessor. **Subscription
 stored name**, so making a subscribed table volatile also changes the names that
 `native-host/src/feed.rs` and `RowTypes` in `lyracore-test-support` match.
 
-**Only that name makes a table volatile.** Without a `name`, SpacetimeDB stores a table under its
-accessor in snake case, so an accessor could take the prefix unnoticed. `module/build.rs` therefore
-refuses every accessor that starts with `volatile`, in Core and in a Package. An Architecture Test
-refuses every `name` other than `volatile_<accessor>`, and compares the declared tables with the
-list that Shard Start reads (§3). The native check compares that list with the `st_table` of a
-running Shard. A table of a mounted submodule has a namespace in its stored name and is never
-volatile.
+**The compiled schema decides which tables are volatile, and the Module must agree.** Rust source
+has more ways to give a table that name than a scan can follow: a `cfg_attr`, a raw string, or no
+`name` at all, because SpacetimeDB then stores the table under its accessor. So nothing scans the
+source. The Host takes the stored names from the schema of the Module it is about to run and gives
+the volatile ones to that Module, which compares them with `VOLATILE_TABLES` in
+`module/src/shard_start.rs`. Unless the two are equal, the Module refuses and names each table that
+only one of them has. This happens three times:
+
+| When | What a refusal leaves |
+| --- | --- |
+| The first publish, in the temporary database in which SpacetimeDB tries a new Module (`native_shard_start`) | No database |
+| A republish, before the migration (`native_shard_publish`) | The database and the running Module as they were |
+| Each time the Host opens the database (`native_shard_start`) | A database that is not open |
+
+A Module that has a Volatile Table but not the reducer is refused too. A table of a mounted
+submodule has a namespace in its stored name and is never volatile.
 
 A Package table cannot set a `name` today. When a Package first needs a Volatile Table, the build
-accepts exactly `volatile_<accessor>` from it, and Package Teardown empties the table by its
-accessor.
+accepts exactly `volatile_<accessor>` from it and adds it to the list, and Package Teardown empties
+the table by its accessor.
 
 ## 2. What the Host does with one
 
@@ -90,7 +99,8 @@ with `debug_reducers`, and it refuses a Shard that has started.
 
 The Host calls the reducer `native_shard_start` as the database itself, each time it opens the
 database: after `init` for a new one, after replay for an existing one, and after a Module panic
-makes it open the database again. It does not call it on a republish. The order is replay, Shard
+makes it open the database again. A new database is started once more before that, in the temporary
+database of §1. The Host does not call it on a republish. The order is replay, Shard
 Start, `client_disconnected` for stale connections, schedules, then clients. On a split Realm each
 Shard starts by itself. The reducer refuses every other caller, the Operator too.
 
@@ -102,6 +112,12 @@ Shard starts by itself. The reducer refuses every other caller, the Operator too
 - If it fails, the Host does not open the database and no player is admitted.
 - `VOLATILE_TABLES` in `module/src/shard_start.rs` lists every Volatile Table and says how its rows
   come back.
+- **A Shard that has not started says so.** That happens on a Host without
+  `volatile-tables.patch`, and after a republish over a Module that had no Volatile Tables.
+  `shard_start::require_started` is the one test for it: the row of the first tick, which only the
+  start inserts. `debug_repair_after_publish` fails with its error instead of arming schedules. The
+  creature pass fails with it once a minute and skips the firings between, because the Host logs
+  each failure.
 
 From stage 3 it does the following, in this order:
 
