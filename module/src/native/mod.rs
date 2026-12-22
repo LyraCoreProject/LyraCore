@@ -663,10 +663,17 @@ pub(crate) fn close(ctx: &ReducerContext) {
     }
 }
 
-/// Ends every World Session that a restart cut off, as the end of its connection would. The
-/// Characters depart in `character::depart_at_restart`.
+/// Ends the play time of every Account and every Handoff. The World Sessions end with their rows, and
+/// their Characters depart in `character::depart_at_restart`. Only a split Realm needs those rows, to
+/// tell its other Shards which World Sessions have ended. Nothing is left for `client_disconnected` to
+/// settle, which comes for each of these connections after the start.
 pub(crate) fn end_sessions_at_restart(ctx: &ReducerContext) {
     play_time::restarted(ctx);
+    handoff::end_at_restart(ctx);
+    if crate::peer::realm_shard(ctx).is_none() && crate::peer::world_shard(ctx).is_none() {
+        return;
+    }
+    preference_sync::stop_deferring(ctx);
     let connections: Vec<_> = ctx
         .db
         .game_native_world_connection()
@@ -676,8 +683,6 @@ pub(crate) fn end_sessions_at_restart(ctx: &ReducerContext) {
     for connection_id in connections {
         end_connection(ctx, connection_id, ConnectionEnd::Restarted);
     }
-    logout::forget_disconnected(ctx);
-    world::forget_redirected(ctx);
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

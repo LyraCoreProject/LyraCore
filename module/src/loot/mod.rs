@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use spacetimedb::{table, ReducerContext, Table};
 
 use crate::actor::{ActionRefusal, ActionRefusalKind};
@@ -800,6 +802,29 @@ pub(crate) fn reap_corpse_loot_family(ctx: &ReducerContext, corpse_guid: u64) {
         .corpse_guid()
         .delete(corpse_guid);
     clear_rolls(ctx, corpse_guid);
+}
+
+/// Ends the loot of every unit, because a restart takes the units, and mails each won Item. Any
+/// other Loot Source keeps its loot. An Item under an open Loot Roll is free for all, because the
+/// votes are gone.
+pub(crate) fn settle_at_restart(ctx: &ReducerContext) {
+    let loot = ctx.db.game_corpse_loot();
+    let openers = ctx.db.game_corpse_loot_eligible();
+    let purses = ctx.db.game_loot_money();
+    let units: BTreeSet<u64> = loot
+        .iter()
+        .map(|row| row.corpse_guid)
+        .chain(openers.iter().map(|row| row.corpse_guid))
+        .chain(purses.iter().map(|row| row.source_guid))
+        .filter(|&source| lyracore_shared::guid::is_unit(source))
+        .collect();
+    for unit in units {
+        reap_corpse_loot_family(ctx, unit);
+    }
+    for mut row in loot.iter().filter(|row| row.withheld).collect::<Vec<_>>() {
+        row.withheld = false;
+        loot.id().update(row);
+    }
 }
 
 fn clear_rolls(ctx: &ReducerContext, corpse_guid: u64) {

@@ -16,9 +16,11 @@ pub(crate) use catalogue::{
 
 #[reducer]
 pub fn restore_taxi_fixture(ctx: &ReducerContext) -> Result<(), String> {
+    use lyracore_shared::constants::taxi_fixture::{FLIGHT_MASTER_GUID, MAP_ID};
     crate::helpers::require_operator(ctx)?;
+    WorldEntity::delete(ctx, FLIGHT_MASTER_GUID);
     crate::seed::seed_taxi_fixture(ctx);
-    Ok(())
+    crate::creatures::tick::load_creature(ctx, MAP_ID, 0, FLIGHT_MASTER_GUID, false)
 }
 
 #[table(

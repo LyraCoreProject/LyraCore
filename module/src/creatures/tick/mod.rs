@@ -21,7 +21,7 @@ pub(crate) use lifecycle::{
 
 pub(crate) use lifecycle::{
     arm_corpse, corpse_looted, corpse_remaining_ms, despawn_creature_entity, hide_spawn_for_events,
-    remove_corpse, show_spawn_for_events, source_of,
+    place_all, remove_corpse, show_spawn_for_events, source_of,
 };
 
 #[table(

@@ -717,7 +717,8 @@ fn release_on_restart(event: Option<&GameEvent>) -> bool {
     event.is_some_and(|event| !event.scripted)
 }
 
-/// The previous start markers suppress duplicate mail.
+/// The previous start markers suppress duplicate mail. A start announces nothing, because it leaves no
+/// World Session.
 pub(crate) fn restart(ctx: &ReducerContext) {
     crate::native::realm_events::restart(ctx);
     let overrides = ctx.db.game_event_override();
@@ -728,14 +729,12 @@ pub(crate) fn restart(ctx: &ReducerContext) {
         }
     }
     scourge::restart(ctx);
-    reconcile_within(ctx, CHANGES_PER_PASS, Pass::Restart);
+    reconcile(ctx);
 }
 
 #[derive(PartialEq)]
 enum Pass {
     Ordinary,
-    /// Announces nothing. The World Sessions that the start still finds have ended.
-    Restart,
     Campaign,
 }
 
@@ -759,7 +758,7 @@ fn reconcile_within(ctx: &ReducerContext, mut budget: usize, pass: Pass) {
         if (90..=95).contains(&event_entry) && was_running != (state == GameEventState::Active) {
             scourge::zone_changed(ctx, event_entry, !was_running);
         }
-        if announce && pass != Pass::Restart && state == GameEventState::Active && !was_running {
+        if announce && state == GameEventState::Active && !was_running {
             announce_start(ctx, event_entry, &mut recipients);
         }
         let status = retarget(

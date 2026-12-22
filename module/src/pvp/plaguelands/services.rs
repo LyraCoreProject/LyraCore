@@ -154,34 +154,6 @@ const SQUAD: [[f32; 4]; 5] = [
 
 const NEUTRAL_ART: u32 = 21;
 
-fn has_template(ctx: &ReducerContext, placement: &Placement) -> bool {
-    let templates = ctx.db.game_gameobject_template();
-    templates.entry().find(placement.entry).is_some()
-}
-
-/// Whether the tower stands as [`setup`] would leave it with the templates of now.
-pub(super) fn is_new(ctx: &ReducerContext, entry: u32) -> bool {
-    let Some(i) = BASES.iter().position(|base| base.entry == entry) else {
-        return false;
-    };
-    let flags = FLAGS[2 * i..2 * i + 2].iter();
-    let flags = flags.filter(|flag| has_template(ctx, flag)).count();
-    let objects = ctx.db.game_gameobject();
-    let banners = ctx.db.game_plaguelands_banner();
-    let service = ctx.db.game_plaguelands_service().entry().find(entry);
-    service.is_some_and(|service| {
-        service.objects.is_empty()
-            && service.creatures.is_empty()
-            && service.squad.is_empty()
-            && service.banners.len() == 1 + flags
-            && service.banners.iter().all(|&guid| {
-                let banner = banners.guid().find(guid);
-                banner.is_some_and(|banner| banner.art == NEUTRAL_ART)
-                    && objects.guid().find(guid).is_some()
-            })
-    })
-}
-
 pub(super) fn setup(ctx: &ReducerContext) {
     let services = ctx.db.game_plaguelands_service();
     for i in super::CREATION_ORDER {
@@ -252,19 +224,6 @@ impl Service {
 
     fn spawn(&mut self, ctx: &ReducerContext, placement: Placement) {
         self.objects.extend(placement.place(ctx));
-    }
-}
-
-pub(super) fn remove(ctx: &ReducerContext, entry: u32) {
-    let services = ctx.db.game_plaguelands_service();
-    if let Some(mut service) = services.entry().find(entry) {
-        service.clear(ctx);
-        dismiss(ctx, service.anchor, &mut service.squad);
-        for guid in service.banners {
-            ctx.db.game_plaguelands_banner().guid().delete(guid);
-            let _ = gameobject::despawn_from_relay(ctx, guid);
-        }
-        services.entry().delete(entry);
     }
 }
 

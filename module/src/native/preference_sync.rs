@@ -173,6 +173,12 @@ pub(super) fn defer_close(ctx: &ReducerContext, connection: ConnectionId) -> boo
     true
 }
 
+/// Lets a restart report each World Session closed at once. No answer can do it later, because the
+/// table is emptied.
+pub(super) fn stop_deferring(ctx: &ReducerContext) {
+    ctx.db.game_pending_preferences().clear();
+}
+
 pub(super) fn answered(ctx: &ReducerContext, update: Update) -> peer_call::Answer {
     let connection = ConnectionId::from_u128(update.connection);
     let pending = ctx.db.game_pending_preferences();
