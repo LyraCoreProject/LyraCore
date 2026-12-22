@@ -1,6 +1,6 @@
 // vmangos d9173eca Player::RewardQuest and Player::LearnQuestRewardedSpells.
 use lyracore_package_delta::{
-    fixture_ids::{FIXTURE_JERKY, SCENARIO_QUESTGIVER_ENTRY},
+    fixture_ids::{FIXTURE_BLADE, FIXTURE_JERKY, SCENARIO_QUESTGIVER_ENTRY},
     packed_spell_effect_id,
 };
 use lyracore_shared::constants::npc_flags;
@@ -143,6 +143,28 @@ pub(super) fn buff(shard: &Standalone, spell_id: u32, target: u8) {
     spell(shard, spell_id, &[(A_MOD_STAT, target, 0)]);
 }
 
+fn conjurer(shard: &Standalone) {
+    spell(shard, CONJURER, &[]);
+    shard.insert_row(
+        "game_spell_effect",
+        &[
+            ("id", &packed_spell_effect_id(CONJURER, 0)),
+            ("spell_id", &CONJURER),
+            ("kind", &E_CREATE_ITEM),
+            ("base_points", &1),
+            ("target", &T_TARGET_ALLY),
+            ("p_0", &FIXTURE_JERKY),
+            ("p_0_kind", &P_ITEM_ENTRY),
+        ],
+    );
+}
+
+fn owed(shard: &Standalone) -> usize {
+    shard
+        .query_rows("SELECT id FROM game_quest_reward_spell")
+        .len()
+}
+
 fn turn_in(stage: &mut Stage) -> Vec<(u16, Vec<u8>)> {
     let mut body = stage.giver.to_le_bytes().to_vec();
     body.extend(QUEST.to_le_bytes());
@@ -280,19 +302,7 @@ fn the_offer_shows_the_reward_spell_and_the_turn_in_casts_the_reward_cast_spell(
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_create_item_reward_cast_by_the_giver_fills_the_characters_bags() {
     let mut stage = stage("quest-reward-spell-create-item", 0, CONJURER);
-    spell(&stage.shard, CONJURER, &[]);
-    stage.shard.insert_row(
-        "game_spell_effect",
-        &[
-            ("id", &packed_spell_effect_id(CONJURER, 0)),
-            ("spell_id", &CONJURER),
-            ("kind", &E_CREATE_ITEM),
-            ("base_points", &1),
-            ("target", &T_TARGET_ALLY),
-            ("p_0", &FIXTURE_JERKY),
-            ("p_0_kind", &P_ITEM_ENTRY),
-        ],
-    );
+    conjurer(&stage.shard);
     let carried = jerky_owned_by(&stage.shard, stage.character);
 
     turn_in(&mut stage);
@@ -597,4 +607,80 @@ fn a_timed_triggered_reward_waits_for_its_cast_timer() {
         aura_casters(&stage.shard, stage.character, TIMED_BUFF),
         [stage.character.to_string()]
     );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_timed_reward_that_a_logout_interrupts_is_cast_once_at_the_next_login() {
+    let mut stage = stage("quest-reward-owed", 0, TIMED_BUFF);
+    buff(&stage.shard, TIMED_BUFF, T_SELF);
+    turn_in(&mut stage);
+    let Stage {
+        shard,
+        connection,
+        character,
+        ..
+    } = stage;
+    assert!(aura_casters(&shard, character, TIMED_BUFF).is_empty());
+    assert_eq!(owed(&shard), 1);
+
+    drop(connection);
+    let mut connection = enter(&shard, character);
+    assert_eq!(
+        aura_casters(&shard, character, TIMED_BUFF),
+        [character.to_string()]
+    );
+    assert_eq!(owed(&shard), 0);
+
+    connection.drain_packets();
+    for _ in 0..21 {
+        connection
+            .call("debug_advance_virtual_clock", serde_json::json!([50_000]))
+            .unwrap();
+    }
+    let packets = super::buy_in_slot::delivered(&mut connection);
+    assert!(packets.iter().all(|p| p.0 != SMSG_SPELL_GO));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_reward_item_that_does_not_fit_comes_at_a_login_with_room() {
+    let mut stage = stage("quest-reward-owed-item", 0, CONJURER);
+    conjurer(&stage.shard);
+    let guid = stage.character;
+    stage.shard.assert_sql(&format!(
+        "UPDATE game_item_template SET max_stack = 1 WHERE entry = {FIXTURE_BLADE} OR entry = {FIXTURE_JERKY}"
+    ));
+    stage.shard.assert_sql(&format!(
+        "DELETE FROM game_item_instance WHERE owner_guid = {guid}"
+    ));
+    for _ in 0..16 {
+        stage.shard.assert_call(
+            "debug_grant_item",
+            &[&guid.to_string(), &FIXTURE_BLADE.to_string(), "1"],
+        );
+    }
+
+    turn_in(&mut stage);
+    let Stage {
+        shard, connection, ..
+    } = stage;
+    assert_eq!(jerky_owned_by(&shard, guid), 0);
+    assert_eq!(owed(&shard), 1);
+
+    drop(connection);
+    let connection = enter(&shard, guid);
+    assert_eq!(owed(&shard), 1);
+
+    let blade = shard.query_rows(&format!(
+        "SELECT guid FROM game_item_instance WHERE owner_guid = {guid}"
+    ))[0]["guid"]
+        .clone();
+    shard.assert_sql(&format!(
+        "DELETE FROM game_item_instance WHERE guid = {blade}"
+    ));
+    drop(connection);
+    let _connection = enter(&shard, guid);
+    assert_eq!(jerky_owned_by(&shard, guid), 1);
+    assert_eq!(owed(&shard), 0);
 }

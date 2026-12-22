@@ -1140,6 +1140,7 @@ pub(crate) fn resume_login(ctx: &ReducerContext, guid: u64) -> Result<(), String
         crate::creatures::restore_hunter_pet(ctx, guid);
         crate::creatures::current_summon::restore(ctx, guid);
     }
+    crate::quest::reward_spell::cast_what_is_owed(ctx, guid);
     Ok(())
 }
 

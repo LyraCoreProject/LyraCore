@@ -648,6 +648,7 @@ pub(crate) const TRANSFER_TABLES_OLD_BLOBS_MAY_LACK: &[&str] = &[
     "game_pet_bar",
     "game_pet_state",
     "game_pvp_countdown_pause",
+    "game_quest_reward_spell",
     "game_quest_share",
     "game_raid_lockout",
     "game_reputation_session",

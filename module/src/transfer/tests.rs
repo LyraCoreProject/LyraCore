@@ -1164,7 +1164,7 @@ fn the_instance_removal_dies_with_the_source_copy_and_is_not_carried() {
     );
 }
 
-const OLD_BLOBS_MAY_LACK: [&str; 60] = [
+const OLD_BLOBS_MAY_LACK: [&str; 61] = [
     "game_auction_bid_hold",
     "game_auction_hold",
     "game_battleground_entry_point",
@@ -1216,6 +1216,7 @@ const OLD_BLOBS_MAY_LACK: [&str; 60] = [
     "game_pet_bar",
     "game_pet_state",
     "game_pvp_countdown_pause",
+    "game_quest_reward_spell",
     "game_quest_share",
     "game_raid_lockout",
     "game_reputation_session",
