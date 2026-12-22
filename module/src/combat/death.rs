@@ -81,13 +81,6 @@ fn alert_due(previous: Option<u64>, now: u64) -> bool {
     previous.is_none_or(|last| now.saturating_sub(last) > 10)
 }
 
-pub(crate) fn clear_alerts(ctx: &ReducerContext) {
-    let alerts = ctx.db.game_area_attack_alert();
-    for row in alerts.iter().collect::<Vec<_>>() {
-        alerts.area_id().delete(row.area_id);
-    }
-}
-
 fn alert_area(terrain: Option<u32>, linked_zone: impl FnOnce() -> Option<u32>) -> u32 {
     terrain.or_else(linked_zone).unwrap_or_default()
 }

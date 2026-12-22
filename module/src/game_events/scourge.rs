@@ -414,13 +414,9 @@ fn counters_changed(previous: Option<&[i32]>, counts: &[i32]) -> bool {
     }
 }
 
-/// Replaces the summons of the last run. A zone event lasts as long as its Mouth has a row, so this
-/// must come before the events are reconciled.
+/// Summons the Mouths again. A zone event lasts as long as its Mouth has a row, so this must come
+/// before the events are reconciled.
 pub(super) fn restart(ctx: &ReducerContext) {
-    cities::forget_attacks(ctx);
-    for row in ctx.db.game_invasion_mouth().iter().collect::<Vec<_>>() {
-        remove(ctx, row);
-    }
     progress(ctx, crate::time::now_secs(ctx) as u32);
 }
 

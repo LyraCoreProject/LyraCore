@@ -75,6 +75,13 @@ after `INSTANCE_EMPTY_REAP_MICROS` empty, or on the next empty observation when 
 clears the stamp. Teardown removes population, encounter state, the dedicated tick row, Character
 bindings, and finally the lease.
 
+A raid that somebody is still bound to is unloaded instead of torn down, and a Shard Start unloads
+every run, the dungeons too ([ADR 0013](adr/0013-volatile-tables.md#5-creatures)). An unloaded run keeps
+its lease, its bindings and its finished encounters. `game_unloaded_run` holds what else must outlast
+the population: the respawn times and the emptied chests. `load_run` brings the population back when
+a Character enters, through the portal, by a summon or by a login inside the run. Whatever else was
+changed there is as new, so a partly looted chest is full again.
+
 `loot::reap_corpse_loot_family` removes a Loot Source's loot. It first resolves the source's open
 Loot Rolls as if their deadline had passed, so a missing vote counts as Pass. A winner who is in the
 world gets the item. A passed item, or one the winner cannot carry, goes with the rest of the loot.

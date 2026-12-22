@@ -853,6 +853,13 @@ pub(crate) fn interrupt_duel_for(ctx: &ReducerContext, character_guid: u64) {
     }
 }
 
+/// A restart ends every Duel without a winner, as the logout of a duelist does.
+pub(crate) fn end_all(ctx: &ReducerContext) {
+    for duel in ctx.db.game_duel().iter().collect::<Vec<_>>() {
+        complete_duel(ctx, duel.id, completion_kind::INTERRUPTED, 0, 0);
+    }
+}
+
 /// vmangos `HandleDuelCancelledOpcode`: a forfeit after the countdown gives the opponent the win.
 fn cancellation_result(duel: &Duel, actor_guid: u64) -> (u8, u64, u64) {
     if duel.state != state::ACTIVE {

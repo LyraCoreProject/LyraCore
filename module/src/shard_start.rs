@@ -2,12 +2,15 @@
 //! `docs/adr/0013-volatile-tables.md` gives the rules.
 
 use std::cell::Cell;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
-use spacetimedb::{reducer, ReducerContext, Table};
+use spacetimedb::log_stopwatch::LogStopwatch;
+use spacetimedb::sys::{datastore_clear, table_id_from_name};
+use spacetimedb::{log, reducer, ReducerContext, Table};
 
 use crate::creatures::tick::{game_creature_tick_cursor, CreatureTickCursor};
-use crate::{game_world_entity, WorldEntity};
+use crate::restart_tables::EMPTIED;
+use crate::{game_creature_spawn, game_world_entity};
 
 /// Empties a table and returns how many rows it held.
 type Clear = fn(&ReducerContext) -> u64;
@@ -31,7 +34,7 @@ pub fn native_shard_start(
 ) -> Result<(), String> {
     require_host(ctx)?;
     require_listed(&volatile_tables)?;
-    start(ctx);
+    start(ctx)?;
     #[cfg(feature = "debug_reducers")]
     crate::debug::break_shard_start(ctx)?;
     Ok(())
@@ -69,54 +72,133 @@ pub fn native_shard_stop(ctx: &ReducerContext) -> Result<(), String> {
 
 /// Can run again on its own result. The Volatile Tables hold rows if the last start committed but the
 /// Shard stayed closed, and a publish then repaired it.
-pub(crate) fn start(ctx: &ReducerContext) {
-    for (_, clear) in VOLATILE_TABLES {
-        clear(ctx);
-    }
+pub(crate) fn start(ctx: &ReducerContext) -> Result<(), String> {
+    let _all = LogStopwatch::new("shard start");
+    let before = timed("compare before", || living(ctx));
+    timed("sessions", || {
+        // The saved Character is the only copy that a restart keeps, so no step may see a unit.
+        clear("game_world_entity")?;
+        crate::native::end_sessions_at_restart(ctx);
+        Ok::<_, String>(())
+    })?;
+    let emptied = timed("empty", || empty(ctx))?;
     ctx.db
         .game_creature_tick_cursor()
         .insert(CreatureTickCursor { id: 0, tick: 0 });
-    end_stays(ctx);
-    end_last_run(ctx);
-    for settle in crate::GAME_HOOKS_ON_SHARD_START {
-        settle(ctx, &crate::hooks::ShardStartPayload);
-    }
+    timed("loot, auras and duels", || {
+        crate::loot::settle_at_restart(ctx);
+        crate::spell::tables::forget_creatures(ctx);
+        crate::duel::end_all(ctx);
+    });
+    timed("departures", || {
+        crate::battleground::end_all(ctx);
+        crate::character::depart_at_restart(ctx);
+        // The departures were the last to ask what held an Aura or a unit.
+        AURA_HOLDERS
+            .iter()
+            .try_for_each(|table| clear(table).map(drop))
+    })?;
+    timed("objects", || {
+        crate::gameobject::script::remove_summoned(ctx);
+        crate::gameobject::release_chests_at_restart(ctx);
+        clear("game_hunter_trap")
+    })?;
+    let unloaded = timed("runs", || {
+        let unloaded = crate::instance::unload_all(ctx);
+        crate::encounter::sweep_encounter_state(ctx, 0);
+        unloaded
+    });
+    timed("events", || crate::game_events::restart(ctx));
+    let placed = timed("creatures", || crate::creatures::place_all(ctx));
+    timed("services", || start_services(ctx));
+    timed("packages", || {
+        for settle in crate::GAME_HOOKS_ON_SHARD_START {
+            settle(ctx, &crate::hooks::ShardStartPayload);
+        }
+    });
+    log::info!(
+        "shard start: {emptied} rows emptied, {unloaded} Instances unloaded, {placed} creatures placed"
+    );
+    timed("compare after", || compare(ctx, &before));
+    Ok(())
 }
 
-/// Ends what vmangos holds in the memory of its world process and builds anew in the next.
-fn end_last_run(ctx: &ReducerContext) {
-    crate::items::vendor_stock::clear(ctx);
-    crate::creatures::eventai::mobility::clear_on_restart(ctx);
+/// What holds an Aura or a unit up. `character::depart_at_restart` reads these tables, and no row
+/// has a meaning after it.
+const AURA_HOLDERS: [&str; 4] = [
+    "game_area_aura_copy",
+    "game_area_aura_source",
+    "game_charm",
+    "game_ground_area_aura",
+];
+
+fn timed<T>(phase: &str, work: impl FnOnce() -> T) -> T {
+    let _stopwatch = LogStopwatch::new(&format!("shard start: {phase}"));
+    work()
+}
+
+/// Deletes every row of the table without reading one.
+fn clear(table: &str) -> Result<u64, String> {
+    table_id_from_name(table)
+        .and_then(datastore_clear)
+        .map_err(|error| format!("could not empty `{table}`: {error}"))
+}
+
+/// Returns how many rows it deleted. The Volatile Tables are among the tables, under another name.
+fn empty(ctx: &ReducerContext) -> Result<u64, String> {
+    let volatile = |name: &str| VOLATILE_TABLES.iter().find(|(table, _)| *table == name);
+    EMPTIED
+        .iter()
+        .flat_map(|(_, tables)| *tables)
+        .map(|table| match volatile(table) {
+            Some((_, clear)) => Ok(clear(ctx)),
+            None => clear(table),
+        })
+        .sum()
+}
+
+/// What vmangos builds anew in each world process.
+fn start_services(ctx: &ReducerContext) {
     crate::native::logon::refresh_realms(ctx);
     crate::native::admission::reset_statistics(ctx);
-    crate::instance::blackwing_lair::restart(ctx);
-    crate::instance::molten_core::restart(ctx);
-    crate::game_events::restart(ctx);
-    crate::combat::death::clear_alerts(ctx);
     crate::native::ticket::restart(ctx);
     crate::guild::recover_ranks(ctx);
+    crate::group::restart_leader_absences(ctx);
     crate::mail_timer::recover_on_startup(ctx);
     crate::pvp::silithyst::reset(ctx);
-    crate::pvp::plaguelands::reset(ctx);
+    crate::pvp::plaguelands::restart(ctx);
 }
 
-/// Ends whatever kept a Character in the world before this start. The units of Characters go first,
-/// because the saved Character is the only copy that a restart keeps.
-fn end_stays(ctx: &ReducerContext) {
-    let units: Vec<u64> = ctx
-        .db
-        .game_world_entity()
-        .by_entry()
-        .filter(0u32)
-        .filter(WorldEntity::is_player)
-        .map(|unit| unit.guid)
-        .collect();
-    for guid in units {
-        WorldEntity::delete(ctx, guid);
+/// The living creatures of the open world that have a Creature Spawn, and their entries. Until the
+/// units are volatile, a start can compare the ones it placed with the ones that stood there.
+fn living(ctx: &ReducerContext) -> BTreeMap<u64, u32> {
+    let units = ctx.db.game_world_entity();
+    let spawns = ctx.db.game_creature_spawn().by_instance().filter(0u64);
+    spawns
+        .filter_map(|spawn| units.guid().find(spawn.guid))
+        .filter(|unit| !unit.dead)
+        .map(|unit| (unit.guid, unit.entry))
+        .collect()
+}
+
+fn compare(ctx: &ReducerContext, before: &BTreeMap<u64, u32>) {
+    let after = living(ctx);
+    let mut entries: BTreeMap<u32, [u32; 2]> = BTreeMap::new();
+    for (sides, column) in [((before, &after), 0), ((&after, before), 1)] {
+        for (guid, entry) in sides.0 {
+            if !sides.1.contains_key(guid) {
+                entries.entry(*entry).or_default()[column] += 1;
+            }
+        }
     }
-    crate::native::end_sessions_at_restart(ctx);
-    crate::battleground::end_all(ctx);
-    crate::character::depart_at_restart(ctx);
+    log::info!(
+        "shard start: {} creatures stood before and {} stand now",
+        before.len(),
+        after.len()
+    );
+    for (entry, [gone, new]) in entries {
+        log::info!("shard start: creature {entry}: {gone} gone, {new} new");
+    }
 }
 
 /// The first tick shows that the Shard has started, because only [`start`] inserts it.

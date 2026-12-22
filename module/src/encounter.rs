@@ -800,11 +800,12 @@ pub(crate) fn sweep_encounter_state(ctx: &ReducerContext, instance_id: u64) {
     despawn_tracked(ctx, &tracked);
     let states = ctx.db.game_encounter_state();
 
-    let unloading_raid = crate::instance::unloaded(ctx, instance_id);
+    // The open world and an unloaded run keep what they finished.
+    let keeps_done = instance_id == 0 || crate::instance::unloaded(ctx, instance_id);
     let stale: Vec<u64> = states
         .by_pair()
         .filter(&instance_id)
-        .filter(|row| !unloading_raid || row.state != ENCOUNTER_DONE)
+        .filter(|row| !keeps_done || row.state != ENCOUNTER_DONE)
         .map(|r| r.id)
         .collect();
     for id in stale {

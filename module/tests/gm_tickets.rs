@@ -590,7 +590,9 @@ fn a_shard_start_resets_the_ticket_queue_age() {
     let [modified, oldest, changed] = read(&mut connection);
     assert!(modified > 0.0);
     assert_eq!([oldest, changed], [modified; 2]);
+    drop(connection);
     shard.start_shard_again();
+    let mut connection = login(&shard, guid);
     assert_eq!(read(&mut connection), [modified, oldest, 0.0]);
 }
 

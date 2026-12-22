@@ -317,8 +317,10 @@ pub(crate) const EMPTIED: &[Group] = &[
         &[
             "game_capital_mouth",
             "game_invasion_mouth",
+            "game_plaguelands_banner",
             "game_plaguelands_runtime",
             "game_plaguelands_schedule",
+            "game_plaguelands_service",
             "game_plaguelands_tower",
             "game_scourge_city",
             "game_scourge_city_action",
@@ -336,6 +338,7 @@ pub(crate) const EMPTIED: &[Group] = &[
             "game_battlefield_status_request",
             "game_cinematic_camera",
             "game_disconnected_character",
+            "game_hunter_pet_protocol",
             "game_native_admission",
             "game_native_admission_tick",
             "game_native_away",
@@ -424,6 +427,7 @@ pub(crate) const EMPTIED: &[Group] = &[
 ];
 
 /// The tables stay durable, and the start may delete, change or insert rows in them.
+#[cfg(test)]
 pub(crate) const SETTLED: &[Group] = &[
     (
         "The start brings an encounter in progress back to not started and deletes the \
@@ -437,9 +441,17 @@ pub(crate) const SETTLED: &[Group] = &[
         ],
     ),
     (
-        "The start sets what an Instance was in the middle of back to not started. What it \
-         finished stays.",
-        &["game_blackwing_victor", "game_instance", "game_scepter_run"],
+        "The start unloads every Instance. What one was in the middle of goes back to not \
+         started, and what it finished stays. `game_unloaded_run` says what was dead or empty in \
+         it, and `game_area_trigger_cooldown` which bosses have been met.",
+        &[
+            "game_area_trigger_cooldown",
+            "game_blackwing_victor",
+            "game_depleted_raid_chest",
+            "game_instance",
+            "game_scepter_run",
+            "game_unloaded_run",
+        ],
     ),
     (
         "The restart departure takes the Character out of the world and ends what a crash cut \
@@ -492,11 +504,6 @@ pub(crate) const SETTLED: &[Group] = &[
         ],
     ),
     (
-        "The live pet that this names is gone. The start clears the name and keeps the Hunter \
-         pet.",
-        &["game_hunter_pet_protocol"],
-    ),
-    (
         "The departure leaves the chat channels and takes a lone seeker out of the Meeting \
          Stone queue.",
         &[
@@ -519,6 +526,7 @@ pub(crate) const SETTLED: &[Group] = &[
             "game_peer_report",
             "game_peer_report_due",
             "game_peer_report_key",
+            "game_world_session_closed",
         ],
     ),
     (
@@ -568,14 +576,8 @@ pub(crate) const SETTLED: &[Group] = &[
         &["game_duel", "game_hunter_trap"],
     ),
     (
-        "World PvP starts again from neutral, and the start replaces the objects of its \
-         towers.",
-        &[
-            "game_plaguelands_banner",
-            "game_plaguelands_service",
-            "game_saved_variable",
-            "game_world_state",
-        ],
+        "World PvP starts again from neutral.",
+        &["game_saved_variable", "game_world_state"],
     ),
     (
         "The start ends every Battleground, and sends its players to the place they entered \
@@ -643,6 +645,7 @@ pub(crate) const SETTLED: &[Group] = &[
 ];
 
 /// The tables stay durable, and the start writes none of them.
+#[cfg(test)]
 pub(crate) const KEPT: &[Group] = &[
     (
         "Imported world data, and what the Operator loads or sets beside it. Only an import or \
@@ -1011,12 +1014,8 @@ pub(crate) const KEPT: &[Group] = &[
         ],
     ),
     (
-        "Saves, bindings and lockouts of Instances, and what is left of a raid that is \
-         unloaded. `game_area_trigger_cooldown` also says which bosses of an Instance have \
-         been met.",
+        "Saves, bindings and lockouts of Instances.",
         &[
-            "game_area_trigger_cooldown",
-            "game_depleted_raid_chest",
             "game_instance_binding",
             "game_instance_placement",
             "game_instance_reset_result",
@@ -1025,7 +1024,6 @@ pub(crate) const KEPT: &[Group] = &[
             "game_raid_group_bind",
             "game_raid_lockout",
             "game_raid_save_member",
-            "game_unloaded_raid",
             "game_world_instance_reset",
         ],
     ),
@@ -1110,7 +1108,6 @@ pub(crate) const KEPT: &[Group] = &[
             "game_world_party_update",
             "game_world_query",
             "game_world_query_answer",
-            "game_world_session_closed",
             "game_world_session_end",
         ],
     ),

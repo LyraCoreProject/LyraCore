@@ -1373,6 +1373,7 @@ mod partition_discipline_tripwire {
         ("module/src/creatures/spawn.rs", 3, "World import replaces authored spawns and entities; timer normalization scans all spawns."),
         ("module/src/go_collider.rs", 1, "Operator reconciliation rebuilds derived colliders for every hosted partition"),
         ("module/src/gameobject.rs", 2, "a base import `game_gameobject` Clear drops every gameobject row before reloading the world; `debug_pick_lock_entry` finds any spawn of one entry"),
+        ("module/src/gameobject/script.rs", 1, "a Shard Start removes every summoned object; only the guid band tells one from a placement"),
         ("module/src/package_import/creatures.rs", 1, "a Package Delta apply clears the whole Package creature range before it writes, so a Package that left the enabled set takes its spawns with it — realm-wide reconciliation, and the band has no index"),
         ("module/src/package_import/gameobjects.rs", 1, "the same whole-band clear for the Package gameobject range"),
         ("module/src/instance.rs", 3, "instance population reads creature and gameobject copy GUID high-water marks and selects source gameobjects for the new instance"),

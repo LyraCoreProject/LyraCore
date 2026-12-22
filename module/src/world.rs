@@ -916,7 +916,7 @@ fn relocate(
     crate::corpse::revive_ghost_bound_for_corpse_map(ctx, player_guid, map_id);
     raid_gate(ctx, player_guid, map_id)?;
     if destination.is_none() && instance_id != 0 {
-        crate::instance::load_raid(ctx, map_id, instance_id).map_err(|error| {
+        crate::instance::load_run(ctx, map_id, instance_id).map_err(|error| {
             crate::actor::ActionRefusal::new(crate::actor::ActionRefusalKind::CannotAct, error)
         })?;
     }

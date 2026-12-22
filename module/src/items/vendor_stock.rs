@@ -21,18 +21,6 @@ pub struct VendorGridWatch {
 
 crate::outside_table_catalog!(game_vendor_grid_watch);
 
-/// No grid is loaded when a Shard starts.
-pub(crate) fn clear(ctx: &ReducerContext) {
-    let stock = ctx.db.game_vendor_stock();
-    for row in stock.iter().collect::<Vec<_>>() {
-        stock.key().delete(row.key);
-    }
-    let watches = ctx.db.game_vendor_grid_watch();
-    for row in watches.iter().collect::<Vec<_>>() {
-        watches.id().delete(row.id);
-    }
-}
-
 const PROBE_SECS: u64 = 30;
 const UNLOAD_SECS: u64 = 300;
 

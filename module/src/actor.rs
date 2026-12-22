@@ -305,6 +305,11 @@ pub(crate) fn restore_sessionless_body(
     }
     let resume_paused = crate::pvp::countdown_paused(ctx, character_guid);
     crate::pvp::enter_world(ctx, &character, &mut entity, resume_paused);
+    if entity.instance_id != 0 {
+        if let Err(reason) = crate::instance::load_run(ctx, entity.map_id, entity.instance_id) {
+            spacetimedb::log::warn!("Character {character_guid} returns to an empty run: {reason}");
+        }
+    }
     entity.insert(ctx);
     crate::quest::restore_at_login(ctx, character_guid, left_at);
     crate::world::restore_vitals(ctx, &character);

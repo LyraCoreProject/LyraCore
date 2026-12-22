@@ -749,8 +749,7 @@ fn a_restart_ends_a_battleground_and_leaves_everyone_alive_where_they_queued() {
     );
     shard.assert_call("debug_set_health", &[&FILLED.to_string(), "0"]);
 
-    shard.assert_sql("DELETE FROM game_creature_tick_cursor");
-    shard.assert_call("debug_start_shard", &[]);
+    shard.start_shard_again();
 
     assert_eq!(battlegrounds(&shard), []);
     for (guid, (map, _, at)) in [FILLED, FILLED + 1].into_iter().zip(queued) {
@@ -789,10 +788,7 @@ fn a_place_in_a_queue_lasts_a_minute_after_a_restart() {
             .len()
     };
 
-    // The tick does not outlast the restart.
-    shard.clear_schedule("game_battleground_tick");
-    shard.assert_sql("DELETE FROM game_creature_tick_cursor");
-    shard.assert_call("debug_start_shard", &[]);
+    shard.start_shard_again();
     advance(&shard, 58);
     assert_eq!(places(), 1);
     advance(&shard, 4);

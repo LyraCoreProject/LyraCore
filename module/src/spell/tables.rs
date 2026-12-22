@@ -1260,6 +1260,28 @@ impl Aura {
     }
 }
 
+/// Deletes the Auras and the cooldowns of every unit that is not a Character. A restart takes those
+/// units.
+pub(crate) fn forget_creatures(ctx: &ReducerContext) {
+    let is_character = |guid| lyracore_shared::guid::high(guid) == 0;
+    let auras = ctx.db.game_aura();
+    let auras: Vec<u64> = auras
+        .iter()
+        .filter(|aura| !is_character(aura.target_guid))
+        .map(|aura| aura.id)
+        .collect();
+    for id in auras {
+        Aura::delete_row(ctx, id);
+    }
+    let cooldowns = ctx.db.game_spell_cd();
+    let rows = cooldowns
+        .iter()
+        .filter(|row| !is_character(row.caster_guid));
+    for row in rows.collect::<Vec<_>>() {
+        cooldowns.id().delete(row.id);
+    }
+}
+
 /// The unit columns an Aura's effect feeds, which must be recomputed when it changes.
 #[derive(Clone, Copy, Default)]
 pub(crate) struct AuraProjections {

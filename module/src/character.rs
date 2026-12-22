@@ -987,7 +987,7 @@ pub(crate) fn apply_player_login(
     let entity = world_entry_entity(ctx, &character, entry);
     let (entered_map, entered_run) = (entity.map_id, entity.instance_id);
     if entered_run != 0 {
-        crate::instance::load_raid(ctx, entered_map, entered_run)?;
+        crate::instance::load_run(ctx, entered_map, entered_run)?;
     }
     entity.insert(ctx);
     if replaced
@@ -1544,9 +1544,8 @@ fn finish_logout(
         CharacterDeparture::Transfer => {}
     }
     crate::spell::break_stealth(ctx, guid);
-    if departure == CharacterDeparture::Restart {
-        crate::creatures::despawn_pets_at_restart(ctx, guid);
-    } else {
+    // A restart has taken the pet, which returns as the last save has it.
+    if departure != CharacterDeparture::Restart {
         crate::creatures::despawn_pets_on_departure(ctx, guid);
     }
     if departure.ends_stay() {

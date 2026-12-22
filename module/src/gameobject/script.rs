@@ -368,6 +368,24 @@ pub(crate) fn is_summon(guid: u64) -> bool {
     banded_local_id(SCRIPT_BAND, guid).is_some()
 }
 
+/// Deletes every object that a script, a spell or a Summoning Ritual put into the world.
+pub(crate) fn remove_summoned(ctx: &ReducerContext) {
+    let bands = [SCRIPT_BAND, super::HUNTER_TRAP_BAND, super::RITUAL_BAND];
+    let objects = ctx.db.game_gameobject();
+    let summoned: Vec<u64> = objects
+        .iter()
+        .map(|object| object.guid)
+        .filter(|&guid| {
+            bands
+                .iter()
+                .any(|&band| banded_local_id(band, guid).is_some())
+        })
+        .collect();
+    for guid in summoned {
+        GameObject::delete(ctx, guid);
+    }
+}
+
 /// The level is captured when the spell takes effect, including for a late viewer.
 pub(crate) fn spell_fields(ctx: &ReducerContext, guid: u64) -> (u64, u32) {
     if let Some(id) = banded_local_id(super::RITUAL_BAND, guid) {

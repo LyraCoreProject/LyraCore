@@ -349,13 +349,16 @@ pub(crate) fn pass_decay(ctx: &ReducerContext) -> usize {
 /// The respawn armed at the death stands.
 pub(crate) fn remove_corpse(ctx: &ReducerContext, guid: u64) {
     despawn_creature_entity(ctx, guid);
-    let spawns = ctx.db.game_creature_spawn();
-    if let Some(mut spawn) = spawns.guid().find(guid) {
-        spawn.despawn_at = crate::time::timer_never(ctx);
-        // A pool place rolls here, at decay; its winner takes that respawn.
-        crate::creatures::population::reroll_dead_members_place(ctx, &mut spawn);
-        spawns.guid().update(spawn);
+    if let Some(spawn) = ctx.db.game_creature_spawn().guid().find(guid) {
+        corpse_gone(ctx, spawn);
     }
+}
+
+fn corpse_gone(ctx: &ReducerContext, mut spawn: CreatureSpawn) {
+    spawn.despawn_at = crate::time::timer_never(ctx);
+    // A pool place rolls here, at decay; its winner takes that respawn.
+    crate::creatures::population::reroll_dead_members_place(ctx, &mut spawn);
+    ctx.db.game_creature_spawn().guid().update(spawn);
 }
 
 /// CreatureGroup::OnLeaveCombat includes a living original leader drawn into a shared evade.
@@ -582,6 +585,77 @@ pub(crate) fn respawn_corpse(ctx: &ReducerContext, guid: u64) {
     }
 }
 
+/// Whether something other than its own timer keeps the spawn empty.
+fn held_back(ctx: &ReducerContext, spawn: &CreatureSpawn) -> bool {
+    (spawn.instance_id == 0 && lyracore_shared::instance::has_instance_population(spawn.map_id))
+        || !crate::game_events::spawn_shows(ctx, source_of(spawn))
+        || crate::battleground::blocks_respawn(ctx, spawn)
+        || crate::instance::blackwing_lair::blocks_respawn(ctx, spawn)
+        || crate::instance::molten_core::blocks_respawn(ctx, spawn)
+        || crate::encounter::dungeons::hidden(ctx, spawn)
+}
+
+/// Puts back every creature of the open world that a restart took, and returns how many. A spawn
+/// row with a respawn time belongs to a creature that was dead, and the respawn pass brings that
+/// one back when it is due. Runs have no spawn rows here, because a restart unloads them.
+pub(crate) fn place_all(ctx: &ReducerContext) -> usize {
+    let spawns = ctx.db.game_creature_spawn();
+    for spawn in spawns.by_instance().filter(0u64).collect::<Vec<_>>() {
+        if !crate::time::is_never(ctx, spawn.despawn_at) {
+            corpse_gone(ctx, spawn);
+        }
+    }
+    // Neighbours share the collision geometry that a placing loads.
+    let mut places: Vec<_> = spawns
+        .by_instance()
+        .filter(0u64)
+        .filter(|spawn| crate::time::is_never(ctx, spawn.respawn_at))
+        .map(|spawn| {
+            let cell = [spawn.x, spawn.y].map(lyracore_shared::terrain::cell_index);
+            (spawn.map_id, cell, spawn.guid)
+        })
+        .collect();
+    places.sort_unstable();
+    crate::vmap::with_query_cache(|| {
+        crate::nav::with_cell_cache(|| {
+            crate::creatures::eventai::with_definition_cache(|| {
+                places
+                    .into_iter()
+                    .filter(|&(_, _, guid)| place(ctx, guid))
+                    .count()
+            })
+        })
+    })
+}
+
+/// The creature keeps the life number of its spawn, because no row that names a life is left.
+fn place(ctx: &ReducerContext, guid: u64) -> bool {
+    let spawns = ctx.db.game_creature_spawn();
+    let Some(mut spawn) = spawns.guid().find(guid) else {
+        return false;
+    };
+    let disabled = lyracore_shared::constants::creature_spawn_flags::DISABLED;
+    if spawn.spawn_flags & disabled != 0
+        || held_back(ctx, &spawn)
+        // Another row of the same source holds the entry that the population chose.
+        || crate::creatures::population::entry_for_spawn(ctx, &spawn) != Some(spawn.entry)
+    {
+        return false;
+    }
+    if !crate::creatures::linking::can_spawn(ctx, &spawn) {
+        spawn.respawn_at = crate::time::now(ctx);
+        spawns.guid().update(spawn);
+        return false;
+    }
+    let Some(template) = ctx.db.game_creature_template().entry().find(spawn.entry) else {
+        return false;
+    };
+    super::spawn::try_insert_creature_entity(
+        ctx,
+        build_creature_entity(ctx, &spawn, &template, ctx.random(), 0),
+    )
+}
+
 fn respawn(
     ctx: &ReducerContext,
     mut spawn: CreatureSpawn,
@@ -591,14 +665,7 @@ fn respawn(
     let entities = ctx.db.game_world_entity();
     let spawns = ctx.db.game_creature_spawn();
     let guid = spawn.guid;
-    if (spawn.instance_id == 0 && lyracore_shared::instance::has_instance_population(spawn.map_id))
-        || entities.guid().find(guid).is_some()
-        || !crate::game_events::spawn_shows(ctx, source_of(&spawn))
-        || crate::battleground::blocks_respawn(ctx, &spawn)
-        || crate::instance::blackwing_lair::blocks_respawn(ctx, &spawn)
-        || crate::instance::molten_core::blocks_respawn(ctx, &spawn)
-        || crate::encounter::dungeons::hidden(ctx, &spawn)
-    {
+    if entities.guid().find(guid).is_some() || held_back(ctx, &spawn) {
         spawn.respawn_at = crate::time::timer_never(ctx);
         spawns.guid().update(spawn);
         return None;

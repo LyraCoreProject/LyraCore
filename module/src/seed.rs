@@ -1,4 +1,3 @@
-use crate::creatures::build_creature_entity;
 use lyracore_package_delta::fixture_ids::{
     BATTERED_BUCKLER, BATTERED_CHEST, COMBAT_INSIGHT_SPELL, DEMO_COPPER_VEIN, DEMO_PEACEBLOOM,
     DEMO_TEMPERED_BLADE, DEMO_TOUGH_JERKY, EATING_SPELL, ENCHANT_MINOR_STAMINA_SPELL,
@@ -44,7 +43,7 @@ pub fn init(ctx: &ReducerContext) {
     crate::client_state::stamp_backfilled(ctx);
     // The durable suites run on a host that has no Shard Start and keeps every table on disk.
     #[cfg(feature = "conformance_test_fixture")]
-    crate::shard_start::start(ctx);
+    crate::shard_start::start(ctx).expect("the Module declares every table that a start empties");
 }
 
 /// Runs after `seed_curated_content`, which writes the starting spell kit the Tester learns.
@@ -313,7 +312,7 @@ fn seed_map0_demo_content(ctx: &ReducerContext) {
     seed_taxi_fixture(ctx);
 
     const CHICKEN_ENTRY: u32 = 620;
-    let chicken_tmpl = ctx.db.game_creature_template().insert(CreatureTemplate {
+    ctx.db.game_creature_template().insert(CreatureTemplate {
         display_id: 304,
         level: 1,
         health: 42,
@@ -329,7 +328,7 @@ fn seed_map0_demo_content(ctx: &ReducerContext) {
 
     let chicken_guid: u64 = packed_creature_spawn_guid(CHICKEN_ENTRY, 1);
 
-    let chicken_spawn = ctx.db.game_creature_spawn().insert(CreatureSpawn {
+    ctx.db.game_creature_spawn().insert(CreatureSpawn {
         guid: chicken_guid,
         entry: CHICKEN_ENTRY,
         map_id: hw::MAP_ID,
@@ -337,17 +336,13 @@ fn seed_map0_demo_content(ctx: &ReducerContext) {
         y: hw::Y,
         z: hw::Z,
         orientation: 0.0,
-        // Disarm timers for the already-live fixture so due-time scans do not revisit it.
+        // The Shard Start places a creature whose spawn has no respawn time.
         respawn_at: crate::time::timer_never(ctx),
         despawn_at: crate::time::timer_never(ctx),
         respawn_secs: 60,
         movement_type: crate::creatures::MOVEMENT_RANDOM,
         ..crate::world_rows::defaulted(chicken_guid)
     });
-    crate::creatures::insert_creature_entity(
-        ctx,
-        build_creature_entity(ctx, &chicken_spawn, &chicken_tmpl, 0, 0),
-    );
 
     for (wx, wy) in [(hw::X + 15.0, hw::Y), (hw::X + 15.0, hw::Y + 8.0)] {
         ctx.db.game_creature_waypoint().insert(CreatureWaypoint {
@@ -409,9 +404,9 @@ fn seed_map0_demo_content(ctx: &ReducerContext) {
         .game_item_template()
         .insert(tough_jerky_template(DEMO_TOUGH_JERKY));
 
-    let wolf_tmpl = ctx.db.game_creature_template().insert(test_wolf_template());
+    ctx.db.game_creature_template().insert(test_wolf_template());
     let wolf_guid: u64 = packed_creature_spawn_guid(TEST_WOLF_ENTRY, 1);
-    let wolf_spawn = ctx.db.game_creature_spawn().insert(CreatureSpawn {
+    ctx.db.game_creature_spawn().insert(CreatureSpawn {
         guid: wolf_guid,
         entry: TEST_WOLF_ENTRY,
         map_id: hw::MAP_ID,
@@ -425,17 +420,12 @@ fn seed_map0_demo_content(ctx: &ReducerContext) {
         movement_type: crate::creatures::MOVEMENT_RANDOM,
         ..crate::world_rows::defaulted(wolf_guid)
     });
-    crate::creatures::insert_creature_entity(
-        ctx,
-        build_creature_entity(ctx, &wolf_spawn, &wolf_tmpl, 0, 0),
-    );
 
-    let trainer_tmpl = ctx
-        .db
+    ctx.db
         .game_creature_template()
         .insert(profession_trainer_template());
     let trainer_guid: u64 = packed_creature_spawn_guid(PROFESSION_TRAINER_ENTRY, 1);
-    let trainer_spawn = ctx.db.game_creature_spawn().insert(CreatureSpawn {
+    ctx.db.game_creature_spawn().insert(CreatureSpawn {
         guid: trainer_guid,
         entry: PROFESSION_TRAINER_ENTRY,
         map_id: hw::MAP_ID,
@@ -449,10 +439,6 @@ fn seed_map0_demo_content(ctx: &ReducerContext) {
         movement_type: crate::creatures::MOVEMENT_IDLE,
         ..crate::world_rows::defaulted(trainer_guid)
     });
-    crate::creatures::insert_creature_entity(
-        ctx,
-        build_creature_entity(ctx, &trainer_spawn, &trainer_tmpl, 0, 0),
-    );
 
     ctx.db.game_item_template().insert(ItemTemplate {
         class: 15,

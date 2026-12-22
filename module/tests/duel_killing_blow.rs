@@ -483,6 +483,14 @@ fn a_duel_ending_removes_the_negative_auras_each_duelist_cast_on_the_other_after
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_restart_ends_a_duel() {
+    let staged = stage_duel("duel-restart", ACTIVE);
+    staged.standalone.start_shard_again();
+    assert!(!duel_exists(&staged.standalone));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_duel_ending_before_its_start_removes_no_aura() {
     let staged = stage_started_duel("duel-end-before-start-keeps-auras");
     let (rival, standalone) = (staged.rival, &staged.standalone);

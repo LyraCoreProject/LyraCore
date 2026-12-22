@@ -191,15 +191,9 @@ pub(crate) fn use_rune(ctx: &ReducerContext, caster: u64, mut go: GameObject) {
     go.update(ctx);
 }
 
-// The saved encounter survives a host restart. DATA_DOMO_SPAWNED does not.
-pub(crate) fn restart(ctx: &ReducerContext) {
-    for mut run in ctx.db.game_instance().by_map().filter(MAP) {
-        if run.molten_core_progress & DOMO_SPAWNED != 0 {
-            ragnaros::clear_instance(ctx, run.instance_id);
-            run.molten_core_progress &= !DOMO_SPAWNED;
-            ctx.db.game_instance().instance_id().update(run);
-        }
-    }
+/// What outlasts an unload of the map: the saved encounters do, and DATA_DOMO_SPAWNED does not.
+pub(super) fn saved_progress(progress: u32) -> u32 {
+    progress & !DOMO_SPAWNED
 }
 
 fn surrender(progress: u32, guards: usize) -> Option<u32> {
@@ -300,7 +294,7 @@ mod tests {
         assert_eq!(surrender(summoned, 1), None);
         let done = surrender(summoned, 0).unwrap();
         assert_eq!(surrender(done, 0), None);
-        let mut loaded = done & !DOMO_SPAWNED;
+        let mut loaded = saved_progress(done);
         assert!(activate(&mut loaded, 0));
         assert_eq!(
             loaded & (DOMO_SPAWNED | MAJORDOMO),
