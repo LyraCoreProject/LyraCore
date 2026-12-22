@@ -1,5 +1,5 @@
 diff --git c/crates/core/src/host/host_controller.rs w/crates/core/src/host/host_controller.rs
-index 879b1cb..e34bd8f 100644
+index 879b1cb..017c7c6 100644
 --- c/crates/core/src/host/host_controller.rs
 +++ w/crates/core/src/host/host_controller.rs
 @@ -5,7 +5,7 @@ use super::module_host::{
@@ -11,52 +11,118 @@ index 879b1cb..e34bd8f 100644
  use crate::client::{ClientActorId, ClientName};
  use crate::config::{ModuleHttpConfig, V8Config, WasmConfig};
  use crate::database_logger::DatabaseLogger;
-@@ -1277,6 +1277,35 @@ struct Host {
+@@ -47,10 +47,12 @@ use spacetimedb_datastore::traits::Program;
+ use spacetimedb_durability::{self as durability};
+ use spacetimedb_lib::{identity::AuthCtx, AlgebraicValue, Identity, Timestamp};
+ use spacetimedb_paths::server::{ModuleLogsDir, ServerDataDir};
++use spacetimedb_primitives::TableId;
+ use spacetimedb_runtime::AbortHandle;
+ use spacetimedb_sats::hash::Hash;
+ use spacetimedb_schema::auto_migrate::{ponder_migrate, AutoMigrateError, MigrationPolicy, PrettyPrintStyle};
+ use spacetimedb_schema::def::{ModuleDef, RawModuleDefVersion};
++use spacetimedb_schema::schema::{Schema, TableSchema};
+ use spacetimedb_table::page_pool::PagePool;
+ use std::future::Future;
+ use std::ops::Deref;
+@@ -579,20 +581,24 @@ impl HostController {
+         )
+         .await?;
+ 
+-        let result = launched
+-            .module_host
+-            .init_database_with_environment(program, environment)
+-            .await;
++        let module_host = &launched.module_host;
++        let result = async {
++            let InitDatabaseResult { reducer, .. } =
++                module_host.init_database_with_environment(program, environment).await?;
++            if let Some(call_result) = reducer {
++                Result::from(call_result)?;
++            }
++            // A module that cannot start must not leave a database that nobody can open.
++            call_shard_reducer(module_host, START_REDUCER).await
++        }
++        .await;
+         let info = launched.module_host.info.clone();
+         // Validation never starts background work. Release its receivers before
+         // waiting for closure, including when initialization failed.
+         drop(launched.scheduler_starter);
+         drop(launched.idc_starter);
+         launched.module_host.exit().await;
+-        let InitDatabaseResult { reducer, .. } = result?;
+-        if let Some(call_result) = reducer {
+-            Result::from(call_result)?;
+-        }
++        result?;
+         Ok(info)
+     }
+ 
+@@ -1277,6 +1283,43 @@ struct Host {
      idc_actor: IdcActor,
  }
  
-+/// The reducer that rebuilds what a module keeps in volatile tables, if the module declares it.
++/// The reducer that rebuilds what a module keeps in volatile tables.
 +const START_REDUCER: &str = "native_shard_start";
++/// The reducer that can refuse a module which is about to replace the running one.
++const PUBLISH_REDUCER: &str = "native_shard_publish";
 +
-+/// Calls [`START_REDUCER`] as the database itself, so that a module can refuse every other caller.
-+async fn call_start_reducer(module_host: &ModuleHost, database_identity: Identity) -> anyhow::Result<()> {
-+    let module_def = &module_host.info().module_def;
-+    if module_def.reducer_by_name_with_module(START_REDUCER).is_none() {
++/// Calls `reducer` as the database itself, so that a module can refuse every other caller.
++/// Its argument is the stored name of every table that this host treats as volatile.
++async fn call_shard_reducer(module_host: &ModuleHost, reducer: &str) -> anyhow::Result<()> {
++    let info = module_host.info();
++    let module_def = &info.module_def;
++    let volatile: Vec<String> = module_def
++        .tables()
++        .map(|table| TableSchema::from_module_def(module_def, table, (), TableId::SENTINEL))
++        .filter(TableSchema::is_volatile)
++        .map(|schema| schema.table_name.to_string())
++        .collect();
++    if module_def.reducer_by_name_with_module(reducer).is_none() {
++        anyhow::ensure!(
++            volatile.is_empty(),
++            "the module has the volatile tables {volatile:?} and no reducer `{reducer}`"
++        );
 +        return Ok(());
 +    }
++    let database_identity = info.database_identity;
++    let args = FunctionArgs::Bsatn(spacetimedb_lib::bsatn::to_vec(&(&volatile,))?.into());
 +    let result = module_host
-+        .call_reducer(
-+            database_identity,
-+            None,
-+            None,
-+            None,
-+            None,
-+            START_REDUCER,
-+            FunctionArgs::Nullary,
-+        )
++        .call_reducer(database_identity, None, None, None, None, reducer, args)
 +        .await?;
 +    let duration = result.execution_duration;
-+    result
-+        .outcome
-+        .into_result()
-+        .with_context(|| format!("`{START_REDUCER}` failed on {database_identity}"))?;
-+    info!("`{START_REDUCER}` took {duration:?} on {database_identity}");
++    if let Err(reason) = result.outcome.into_result() {
++        // One message, because the publish route answers with the outermost only.
++        bail!("`{reducer}` failed on {database_identity}: {reason}");
++    }
++    info!("`{reducer}` took {duration:?} on {database_identity}, volatile tables: {volatile:?}");
 +    Ok(())
 +}
 +
  impl Host {
      /// Attempt to instantiate a [`Host`] from persistent storage.
      ///
-@@ -1507,6 +1536,9 @@ impl Host {
+@@ -1507,6 +1550,9 @@ impl Host {
              idc_starter,
          } = launched;
  
 +        // Stale clients, schedules and new connections must not reach a module that has not started.
-+        call_start_reducer(&module_host, replica_ctx.database_identity).await?;
++        call_shard_reducer(&module_host, START_REDUCER).await?;
 +
          // Disconnect dangling clients.
          // No need to clear view tables here since we do it in `clear_all_clients`.
          for (identity, connection_id) in connected_clients {
+@@ -1652,6 +1698,11 @@ impl Host {
+         // Get the old module info to diff against when building a migration plan.
+         let old_module_info = self.module.borrow().info.clone();
+ 
++        // This precedes the migration, so a refused module leaves the database as it was.
++        if let Err(reason) = call_shard_reducer(&module, PUBLISH_REDUCER).await {
++            return Ok(UpdateDatabaseResult::ErrorExecutingMigration(reason));
++        }
++
+         let update_result = update_module(
+             replica_ctx.relational_db(),
+             &module,
 diff --git c/crates/datastore/src/error.rs w/crates/datastore/src/error.rs
 index b3b5e82..486e9ab 100644
 --- c/crates/datastore/src/error.rs
@@ -163,6 +229,19 @@ index ba60f2a..270f37b 100644
          };
          drop(committed_state);
          let capture = SnapshotCapture {
+diff --git c/crates/datastore/src/locking_tx_datastore/mod.rs w/crates/datastore/src/locking_tx_datastore/mod.rs
+index 59c2ad1..67f8335 100644
+--- c/crates/datastore/src/locking_tx_datastore/mod.rs
++++ w/crates/datastore/src/locking_tx_datastore/mod.rs
+@@ -7,6 +7,8 @@ pub use mut_tx::{FuncCallType, IndexScanPointOrRange, MutTxId, ViewCallInfo, Vie
+ pub mod state_view;
+ pub use state_view::{IterByColEqTx, IterByColRangeTx};
+ pub mod delete_table;
++#[cfg(test)]
++mod ephemeral_tests;
+ #[cfg(feature = "durability")]
+ mod replay;
+ mod time;
 diff --git c/crates/datastore/src/locking_tx_datastore/mut_tx.rs w/crates/datastore/src/locking_tx_datastore/mut_tx.rs
 index 8fe827f..585bc2e 100644
 --- c/crates/datastore/src/locking_tx_datastore/mut_tx.rs

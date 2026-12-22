@@ -1,5 +1,8 @@
 mod support;
 
+use std::thread::sleep;
+use std::time::{Duration, Instant};
+
 use serde_json::{json, Map, Value};
 use support::{schema_section, Standalone};
 
@@ -85,17 +88,21 @@ fn only_the_database_itself_starts_a_shard() {
 
     // The table is empty, so a call that passed the gate would succeed.
     shard.assert_sql("DELETE FROM game_creature_tick_cursor");
-    for reducer in ["native_shard_start", "debug_start_shard"] {
-        assert_refused(&shard.call_anonymous(reducer, &[]), "operator only");
+    let listed: &[&str] = &[r#"["volatile_game_creature_tick_cursor"]"#];
+    for (reducer, args) in [
+        ("native_shard_start", listed),
+        ("native_shard_publish", listed),
+        ("debug_start_shard", &[]),
+    ] {
+        assert_refused(&shard.call_anonymous(reducer, args), "operator only");
         assert_refused(
-            &shard.call_with_token(&token, reducer, &[]),
+            &shard.call_with_token(&token, reducer, args),
             "operator only",
         );
     }
-    assert_refused(
-        &shard.call("native_shard_start", &[]),
-        "only the Host starts a Shard",
-    );
+    for reducer in ["native_shard_start", "native_shard_publish"] {
+        assert_refused(&shard.call(reducer, listed), "only the Host may call this");
+    }
     let started = || shard.query_rows("SELECT * FROM game_creature_tick_cursor");
     assert!(started().is_empty());
 
@@ -105,6 +112,36 @@ fn only_the_database_itself_starts_a_shard() {
         &shard.call("debug_start_shard", &[]),
         "holds rows from before this start",
     );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_shard_that_has_not_started_says_so() {
+    const NOT_STARTED: &str = "this Shard has not started";
+    let mut shard = Standalone::start("shard-not-started");
+    shard.publish_module();
+    shard.assert_call("claim_operator", &[]);
+    shard.assert_sql("DELETE FROM game_creature_tick_cursor");
+
+    assert_refused(&shard.call("debug_repair_after_publish", &[]), NOT_STARTED);
+    let refusals = || {
+        let logs = shard.module_logs(1_000);
+        assert!(logs.status.success(), "{}", output_text(&logs));
+        output_text(&logs)
+            .lines()
+            .filter(|line| line.contains(NOT_STARTED) && line.contains("tick_creatures"))
+            .count()
+    };
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while refusals() == 0 {
+        assert!(Instant::now() < deadline, "the creature pass stays silent");
+        sleep(Duration::from_millis(100));
+    }
+    sleep(Duration::from_secs(2));
+    assert_eq!(refusals(), 1, "each firing logs the refusal");
+
+    shard.assert_call("debug_start_shard", &[]);
+    shard.assert_call("debug_repair_after_publish", &[]);
 }
 
 #[track_caller]

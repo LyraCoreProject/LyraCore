@@ -1,79 +1,104 @@
-"""Checks that rows of a Volatile Table reach subscribers and nothing on disk, and that every Shard
-Start finds the table empty while the durable rows written beside them are intact."""
+"""Checks that rows of a Volatile Table reach subscribers and nothing on disk, that every Shard Start
+finds the table empty while the durable rows written beside them are intact, and that a Module with
+a Volatile Table its Shard Start does not list is refused."""
 
 import base64
 from contextlib import contextmanager
 import json
 import re
 import secrets
+import signal
 import socket
 
-from host import ROOT, SETTLE_SECONDS
+from host import SETTLE_SECONDS
 import retention
 import stored_tables
 
 CURSOR = 'game_creature_tick_cursor'
+STORED = f'volatile_{CURSOR}'
 WRITE = 'debug_set_money_and_creature_tick'
+# At any interval but its own the creature pass leaves the tick alone.
+IDLE_TICK_MS = 600_000
 
 
 def check(host):
     # The Shard Start alone inserts the tick, so the row shows that the first publish ran it.
     assert len(ticks(host)) == 1, 'the first publish did not start the Shard'
-    refuses(host, 'native_shard_start', 'operator only', operator=False)
-    refuses(host, 'native_shard_start', 'only the Host starts a Shard')
-    refuses(host, 'debug_start_shard', f'`{CURSOR}` holds rows from before this start')
+    for reducer in ('native_shard_start', 'native_shard_publish'):
+        refuses(lambda: host.call(reducer, [[STORED]], operator=False), 'operator only')
+        refuses(lambda: host.call(reducer, [[STORED]]), 'only the Host may call this')
+    refuses(lambda: host.call('debug_start_shard'), f'`{CURSOR}` holds rows from before this start')
+    check_unlisted_table(host)
 
-    guid = host.character('Volatile')
-    # With its schedule gone the creature pass stops, so only this check and a Shard Start set the tick.
-    host.sql('DELETE FROM game_creature_move_schedule')
-    check_delivery(host, guid)
+    first = host.character('Volatile')
+    host.call('debug_rearm_creature_tick', [IDLE_TICK_MS])
+    check_delivery(host, first)
 
     character, volatile = table_ids(host)
-    money, _ = write(host, guid)
+    money, _ = write(host, first)
     _, segments = retention.history(host)
     logged = logged_tables(host, segments)
     assert character in logged[WRITE] and not volatile & set().union(*logged.values()), logged
-    check_start(host, guid, money, 'a kill', host.restart)
+    check_start(host, {first: money}, 'a kill', host.restart)
 
-    money, _ = write(host, guid)
+    money, _ = write(host, first)
     host.stop()
-    check_start(host, guid, money, 'SIGTERM', host.restart)
+    assert host.process.returncode != -signal.SIGKILL, 'the Host did not exit on SIGTERM within its time'
+    check_start(host, {first: money}, 'SIGTERM', host.restart)
 
-    money, tick = write(host, guid)
+    money, tick = write(host, first)
     snapshots, segments = retention.history(host)
     retention.rotate_log(host, 33)
     assert ticks(host) == [tick], 'publishing a Module over a running Shard started it again'
-    snapshots, segments = retention.shortened_history(host, [*snapshots, segments[0]])
-    assert not volatile & set().union(*logged_tables(host, segments).values())
+    # Once this write is on disk, so is the segment that the last publish began.
+    host.call('debug_rearm_creature_tick', [IDLE_TICK_MS])
+    host.wait_until(lambda: last_segment_follows_a_snapshot(host), 'the last publish left no snapshot')
+    snapshots, segments = retention.shortened_history(host, [*snapshots, *segments])
+    logged = logged_tables(host, segments)
+    assert not {character, *volatile} & set().union(*logged.values()), logged
     for snapshot in snapshots:
         captured = stored_tables.snapshot_tables(snapshot)
         assert character in captured and not volatile & captured, snapshot
-    check_start(host, guid, money, 'a publish', host.restart)
 
-    money, _ = write(host, guid)
+    # The snapshots alone hold the first Character's money, and the log alone holds the second Character.
+    # So with the newest snapshot damaged the first money can come only from the older one, and the Host
+    # must replay on top of it the last publish and the transactions after that.
+    second = host.character('Logged')
+    logged_money, _ = write(host, second)
+    assert retention.history(host)[0] == snapshots, 'a new snapshot holds the second Character'
     invalid = retention.invalid_snapshots(host)
-    # The log no longer reaches back to the first transaction, so only the older snapshot can recover the money.
-    [_, newest], _ = retention.history(host)
-    check_start(host, guid, money, 'damage to the newest snapshot',
+    check_start(host, {first: money, second: logged_money}, 'damage to the newest snapshot',
         lambda: host.restart(lambda: retention.damage_latest_snapshot(host)))
-    assert [path.stem for path in retention.invalid_snapshots(host) - invalid] == [newest.stem]
+    assert [path.stem for path in retention.invalid_snapshots(host) - invalid] == [snapshots[-1].stem]
 
     host.call('debug_rearm_creature_tick', [125])
     host.wait_until(lambda: ticks(host) > [0], 'the creature pass did not advance the tick')
 
 
-def refuses(host, reducer, reason, operator=True):
+def refuses(attempt, reason):
     try:
-        host.call(reducer, operator=operator)
+        attempt()
     except RuntimeError as error:
         assert reason in str(error), error
     else:
-        raise AssertionError(f'`{reducer}` started a running Shard')
+        raise AssertionError(f'the Host accepted what it should refuse with "{reason}"')
 
 
-def check_start(host, guid, money, cause, restart):
+def check_unlisted_table(host):
+    """Renames the table in the compiled Module, as any way to declare a Volatile Table ends up there."""
+    unlisted = STORED[:-1] + 'x'
+    wasm = host.module.read_bytes()
+    assert STORED.encode() in wasm
+    wasm = wasm.replace(STORED.encode(), unlisted.encode())
+    for database in (host.database, f'{host.database}-unlisted'):
+        refuses(lambda: host.publish(wasm, database), f'`{unlisted}` is volatile and not listed')
+    assert len(ticks(host)) == 1, 'a refused publish changed the running Shard'
+
+
+def check_start(host, money, cause, restart):
     restart()
-    assert host.rows(f'SELECT money FROM game_character WHERE guid = {guid}') == [[money]], cause
+    kept = dict(host.rows('SELECT guid, money FROM game_character'))
+    assert {guid: kept.get(guid) for guid in money} == money, cause
     assert ticks(host) == [0], f'{cause} did not empty the table and start the Shard'
 
 
@@ -82,22 +107,28 @@ def check_delivery(host, guid):
     [before] = ticks(host)
     with subscription(host) as changes:
         assert next(changes) == ([], [before])
+        host.sql(f'DELETE FROM {CURSOR} WHERE id = 0')
+        assert next(changes) == ([before], [])
+        host.call('debug_start_shard')
+        assert next(changes) == ([], [0])
         _, tick = write(host, guid)
-        assert next(changes) == ([before], [tick])
+        assert next(changes) == ([0], [tick])
         host.sql(f'UPDATE {CURSOR} SET tick = {tick + 1} WHERE id = 0')
         assert next(changes) == ([tick], [tick + 1])
-        host.sql(f'DELETE FROM {CURSOR} WHERE id = 0')
-        assert next(changes) == ([tick + 1], [])
 
 
 def table_ids(host):
-    """The ids of the Character table and of every table that the Host treats as volatile."""
+    """The ids of the Character table and of every table that the Host reported as volatile."""
     ids = {name: table for table, name in host.rows('SELECT table_id, table_name FROM st_table')}
-    volatile = {name for name in ids if name.startswith('volatile_')}
-    source = (ROOT / 'module/src/shard_start.rs').read_text()
-    registered = {f'volatile_{table}' for table in re.findall(r'^    \("(\w+)", ', source, re.MULTILINE)}
-    assert volatile == registered, f'the Shard Start knows {registered}, the Host {volatile}'
+    reports = re.findall(r'`native_shard_start` took .* volatile tables: (\[.*\])', host.log_text())
+    volatile = json.loads(reports[-1])
+    assert STORED in volatile, volatile
     return ids['game_character'], {ids[name] for name in volatile}
+
+
+def last_segment_follows_a_snapshot(host):
+    snapshots, segments = retention.history(host)
+    return int(segments[-1].name.split('.')[0]) <= int(snapshots[-1].stem) + 1
 
 
 def write(host, guid):
@@ -145,16 +176,14 @@ def subscription(host):
 
 
 def read_changes(stream):
+    # The full `TransactionUpdate` goes only to a subscriber that called the reducer itself.
+    updates = {'InitialSubscription': 'database_update', 'TransactionUpdateLight': 'update'}
     while True:
         [(kind, body)] = json.loads(read_text(stream)).items()
-        if kind == 'InitialSubscription':
-            update = body['database_update']
-        elif kind == 'TransactionUpdate':
-            update = body['status']['Committed']
-        else:
+        if kind == 'IdentityToken':
             continue
-        [table] = update['tables']
-        assert table['table_name'] == f'volatile_{CURSOR}', table['table_name']
+        [table] = body[updates[kind]]['tables']
+        assert table['table_name'] == STORED, table['table_name']
         rows = {side: [json.loads(row) for change in table['updates'] for row in change[side]]
             for side in ('deletes', 'inserts')}
         yield tuple([row['tick'] if isinstance(row, dict) else row[1] for row in rows[side]]
