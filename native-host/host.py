@@ -21,6 +21,8 @@ MODULE = ROOT / 'target/wasm32-unknown-unknown/release/lyracore_module.wasm'
 Account = namedtuple('Account', 'id username identity')
 SETTLE_SECONDS = 30
 PUBLISH_SECONDS = 600
+# A Host that has the Module only as a development reload, or has lost its cache, compiles it at its start.
+RESTART_SECONDS = 180
 # Transfer waits end before the 30 s stale Escrow reap, which would also clear the state they wait on.
 TRANSFER_SECONDS = 15
 
@@ -154,7 +156,8 @@ class Host:
             self.dev = dev
         self.start()
         for database in (None, *self.databases):
-            self.wait_until(lambda: self.answers(database), f'database {database or self.database} did not recover')
+            self.wait_until(lambda: self.answers(database), f'database {database or self.database} did not recover',
+                            timeout=RESTART_SECONDS)
 
     @property
     def pid(self):

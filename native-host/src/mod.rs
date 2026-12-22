@@ -86,6 +86,10 @@ async fn serve_ports(
     process_start: Instant,
 ) -> Result<()> {
     open_shards(&ctx).await?;
+    // A request that waited for a Shard to open holds it for a moment afterwards.
+    for (replica_id, _) in closed_shards(&ctx)? {
+        ctx.host_controller.until_released(replica_id).await;
+    }
     let closed: Vec<_> = closed_shards(&ctx)?
         .iter()
         .map(|&(replica_id, _)| stop::shard_name(&ctx, replica_id))

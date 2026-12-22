@@ -140,7 +140,9 @@ def check_signals_before_a_shard_is_open(host):
     elapsed = stop(host, signal.SIGINT)
     assert host.process.returncode == 0 and elapsed < LIMIT_SECONDS / 2, (host.process.returncode, elapsed)
     assert '`native_shard_start` took' not in log(), 'the Shard was open before the signal'
+    # Requests wait for the Shard all the while, and must not make the Host report it as closed.
     host.restart()
+    host.wait_until(lambda: 'accepts players' in log(), 'the game ports did not open')
 
 
 def reopen(host, before_start=None):

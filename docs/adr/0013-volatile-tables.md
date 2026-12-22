@@ -180,10 +180,10 @@ of which stay durable. What a seed writes to a Volatile Table does not outlast t
   opens can still fail with "unable to lock database".
 - **Memory.** The transaction holds the whole new world until it commits, and WebAssembly memory
   that the start grows stays allocated. It reads spawns one by one instead of collecting them.
-- **What the Host logs.** For each start: the time in the reducer and the time with the commit, the
-  fuel and its budget, the Wasm memory before and after, and the resident memory of the process and
-  its peak. When it has tried all Shards, one line for each game port with the time since the process
-  began, or the names of the Shards that are closed.
+- **What the Host logs.** For each start that commits: the time in the reducer and the time with the
+  commit, the fuel and its budget, the Wasm memory before and after, and the resident memory of the
+  process and its peak. For one that fails, the reason. When it has tried all Shards, one line for
+  each game port with the time since the process began, or the names of the Shards that are closed.
 
 ## 4. Shard Stop
 
