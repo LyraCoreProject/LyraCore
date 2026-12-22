@@ -8,8 +8,11 @@ use lyracore_shared::constants::creature_spawn_flags;
 use support::{load_spawns, world_spawn, Row, Standalone};
 
 const CLOCK: i64 = 1_800_000_000_000_000;
-const RESPAWN_SECS: u32 = 3_600;
-const DOWNTIME: i64 = 600_000_000;
+const RESPAWN_SECS: u32 = 60;
+const PLAYED_SECS: u32 = 10;
+// The clock afterwards fires all the schedules that it skipped at once, and only so many.
+const DOWNTIME_SECS: u32 = 10;
+const TICKS_PER_SECOND: u32 = 20;
 
 fn unit(shard: &Standalone, guid: u64) -> Option<Row> {
     shard
@@ -26,10 +29,16 @@ fn respawn_at(shard: &Standalone, guid: u64) -> String {
         .clone()
 }
 
-fn set_clock(shard: &Standalone, now: i64) {
+fn set_clock(shard: &Standalone, seconds: u32) {
+    let now = CLOCK + i64::from(seconds) * 1_000_000;
     shard.assert_sql(&format!(
         "UPDATE game_conformance_clock SET now_micros = {now} WHERE id = 0"
     ));
+}
+
+fn advance(shard: &Standalone, seconds: u32) {
+    let ticks = seconds * TICKS_PER_SECOND;
+    shard.assert_call("debug_advance_roll_batch", &[&ticks.to_string()]);
 }
 
 #[test]
@@ -57,14 +66,14 @@ fn a_restart_puts_the_living_back_and_leaves_the_dead_their_respawn_time() {
     });
     spawns[2].spawn_flags = creature_spawn_flags::DISABLED;
     load_spawns(&shard, "insert", &spawns);
-    shard.assert_call("debug_advance_roll_batch", &["200"]);
+    advance(&shard, PLAYED_SECS);
     assert!(unit(&shard, disabled).is_none());
     shard.assert_call("debug_kill_creature", &["1", &dead.to_string()]);
     let due = respawn_at(&shard, dead);
     shard.assert_sql(&format!(
         "UPDATE game_world_entity SET health = 1 WHERE guid = {living}"
     ));
-    set_clock(&shard, CLOCK + DOWNTIME);
+    set_clock(&shard, PLAYED_SECS + DOWNTIME_SECS);
 
     // The second start finds the result of the first.
     for _ in 0..2 {
@@ -76,10 +85,6 @@ fn a_restart_puts_the_living_back_and_leaves_the_dead_their_respawn_time() {
         assert!(unit(&shard, disabled).is_none());
     }
 
-    set_clock(
-        &shard,
-        CLOCK + DOWNTIME + i64::from(RESPAWN_SECS) * 1_000_000,
-    );
-    shard.assert_call("debug_advance_roll_batch", &["20"]);
+    advance(&shard, RESPAWN_SECS);
     assert!(unit(&shard, dead).is_some(), "its time has come");
 }

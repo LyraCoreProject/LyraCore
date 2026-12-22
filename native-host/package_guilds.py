@@ -71,7 +71,9 @@ def check(host):
     host.call('debug_set_sessionless_action_consent', [beta, True], database=west)
     host.wait_until(lambda: host.rows(f'SELECT active FROM game_package_party_authority WHERE guid = {beta}') == [[True]],
                     'restored consent did not reach Realm')
+    # The restart ends an invitation, so the answer has to reach the Realm first.
     host.call('debug_package_guild_action', [beta, 'accept', 0], database=west)
+    members([leader, beta])
     client.close()
     host.restart()
     enter(host, east, alpha)

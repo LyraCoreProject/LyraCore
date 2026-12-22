@@ -910,6 +910,7 @@ pub(crate) fn end_all(ctx: &ReducerContext) {
         }
         destroy(ctx, &battleground);
     }
+    queue::restarted(ctx);
     // Places in a queue outlast the restart, and only the tick gives them up.
     if ctx.db.game_battleground_queue_group().count() > 0 {
         ensure_tick(ctx);
