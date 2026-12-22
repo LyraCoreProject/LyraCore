@@ -144,19 +144,10 @@ def target(p, quest, ground, first):
         # GAMEOBJECT_TYPE_TRAP includes the damaging part of a campfire.
         traps = [p.points[g] for g, kind in p.types.items()
                  if kind == 5 and g in p.points and p.fields[g].get(21) == 6]
-        guards = [p.points[g] for g in units if p.fields[g][34] > 10 and p.fields[g].get(46, 0) & 0x1000]
         wanted = {e for e, (_, n) in quest.kills.items() if quest.counts[e] < n}
-        # A camp can have only level-two quest targets away from its fires.
-        fallback = first and math.dist(p.point, ground) <= 20
-        candidates = sorted(units, key=lambda g: (
-            p.fields[g][3] not in wanted,
-            any(math.dist(p.points[g], guard) < 25 for guard in guards),
-            math.dist(ground, p.points[g]) > 150,
-            p.fields[g][34] > p.me[34],
-        ))
-        for g in candidates:
+        for g in units:
             f = p.fields.get(g, {})
-            if f.get(34) not in (1, 2) or (first and f[34] != p.me[34]):
+            if not f.get(34) or abs(f[34] - p.me[34]) > 2:
                 continue
             if f.get(147) or f.get(143, 0) & 4 or math.dist(p.points[g], ground) > 280:
                 continue
@@ -165,15 +156,18 @@ def target(p, quest, ground, first):
             if any(math.dist(p.points[g], trap) < 14 for trap in traps):
                 continue
             entry = f[3]
-            if wanted and entry not in wanted and not fallback:
+            if wanted and entry not in wanted and not first:
                 continue
             if entry not in eligible:
                 body = p.request(0x60, pack('<IQ', entry, g), 0x61, pack('<I', entry))
                 kind = u32(body, after_strings(body, 4, 5) + 4)
                 words = body[4:].split(b'\0', 1)[0].lower().split()
-                eligible[entry] = kind != 8 and (not quest.items or any(w in quest.text for w in words))
+                eligible[entry] = kind != 8 and (first or not quest.items or any(w in quest.text for w in words))
             if eligible[entry] and g in p.points:
                 p.approach(g)
+                # The creature can finish another movement while we run to its last position.
+                if g in p.points and math.dist(p.point, p.points[g]) > 3:
+                    p.approach(g)
                 now = p.fields.get(g, {})
                 if now.get(22) == f[28] and not now.get(143, 0) & 4:
                     return g
@@ -205,12 +199,15 @@ def attack(p, guid, flags):
             health = p.fields[guid][22]
             last_hit = time.monotonic()
         idle = time.monotonic() - last_hit
+        distance = math.dist(p.point, p.points[guid])
         if idle >= 20:
-            raise ValueError(f'entry={entry} health={health}, no hit for 20s, {scene(p)}')
-        if health and (op in (0x145, 0x146) or (idle > 6 and math.dist(p.point, p.points[guid]) > 1)):
-            check(math.dist(p.point, p.points[guid]) < 100,
-                  f'entry={entry} moved from melee to {p.points[guid]} near {p.point}')
-            p.move(p.points[guid])
+            raise ValueError(f'entry={entry} health={health}, no hit for 20s, '
+                             f'player={p.point} target={p.points[guid]}, {scene(p)}')
+        # Repeated range errors are suppressed until the swing state changes.
+        if health and (distance > 3 or op in (0x145, 0x146) or (idle > 6 and distance > 1)):
+            check(distance < 100, f'entry={entry} moved to {p.points[guid]} from {p.point}')
+            fraction = min(1, 5 / max(distance, 0.01))
+            p.move(tuple(a + (b - a) * fraction for a, b in zip(p.point, p.points[guid])))
     p.collect()
     check(pack('<QQ', p.guid, guid) in p.packets(0x143), f'no attack start for entry={entry}')
 
@@ -367,10 +364,11 @@ def play(walk, name, race, world, zone, meeting, ground, created):
             p.receive()
         guid = target(p, quest, ground, not kills)
         entry = p.fields[guid][3]
+        level = p.fields[guid][34]
         before = progress(p)
         start = len(p.events)
         flags = [p.fields[guid].get(143, 0)]
-        evidence = f'entry={entry} guid={guid:#x}'
+        evidence = f'entry={entry} level={level} guid={guid:#x}'
         try:
             attack(p, guid, flags)
             gained = xp_gain(p, before, p.events[start:], guid, levels)
@@ -487,7 +485,7 @@ def play(walk, name, race, world, zone, meeting, ground, created):
     if quest and not quest.kills and not quest.items:
         step('delivery', 'deliver introduction and accept its follow-up', delivery, 'quest')
         prerequisite = 'delivery'
-    step('kill', 'same-level kill, XP and bag loot', first_kill, prerequisite, 600)
+    step('kill', 'kill within two levels, XP and bag loot', first_kill, prerequisite, 600)
     step('credit', 'all objective updates and completion bit', finish, 'kill', 2400)
     step('reward', 'offer, payout, XP and quest removal', turn_in, 'credit', 150)
     step('followup', 'new quest at the turn-in NPC', next_quest, 'reward')
