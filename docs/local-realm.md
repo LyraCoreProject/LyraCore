@@ -132,13 +132,18 @@ lyracore update
 The command does the following:
 
 1. Stops if the checkout has local edits to tracked files, and names them. Stash them first.
-2. Fetches `origin`.
-3. Stops if your branch has commits that `origin/main` does not have, or if an untracked file is
-   where a new file must go. Other untracked files are left alone.
-4. Moves the checkout to `origin/main` with `git reset --keep` and prints the old and the new commit.
+2. Finds the latest published Release on GitHub and fetches its tag from origin. It uses
+   prereleases while there is no full Release. Add `--prerelease` to include them after that.
+   If no Release has been published, the command stops.
+3. Stops if you are on a branch you made, if the checkout has commits the Release does not have,
+   or if an untracked or ignored file is where a new file must go. Other untracked files are left
+   alone. The old installer checkout of main tracking `origin/main` can still update.
+4. Moves the checkout to the Release tag in detached HEAD and prints the old and new versions
+   and commits.
 
-To replace your commits with `origin/main`, run `lyracore update --reset-mirror`. It first saves your
-commits on a branch named `lyracore-backup/<commit>`.
+To replace rewritten mirror history, run `lyracore update --reset-mirror` from an origin Release
+tag or from the tracked `origin/main` commit. It first saves the current commit on a branch named
+`lyracore-backup/<commit>`. It still refuses local commits and branches you made.
 
 `update` does not restart anything. Run the restart command that it prints:
 
@@ -154,9 +159,14 @@ its own.
 To update without `lyracore update`:
 
 ```bash
-git pull
+tag=v0.1.0-alpha.1 # replace with the published Release tag you want
+git fetch origin tag "$tag"
+git checkout --no-overwrite-ignore --detach "refs/tags/$tag"
 ./lyracore dev down && ./lyracore dev up
 ```
+
+For development on `main`, use `git fetch origin main` and
+`git switch -c development --track origin/main`. Update that branch with Git.
 
 ## Checking a Realm without a client
 

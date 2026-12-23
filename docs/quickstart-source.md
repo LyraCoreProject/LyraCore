@@ -26,10 +26,12 @@ cd LyraCore
 
 With `--source`, the installer sets up a Source Checkout. Without it, the same script asks whether
 you want the Official Release or a Source Checkout.
+Both modes use the same published Release version. Pass `--source --version VERSION` to select an
+exact tag, including when you download `install.sh` from an older tag’s raw URL.
 
 With `--source`, the installer:
 
-- Clones the repository into `./LyraCore`. It refuses to continue if `./LyraCore` already exists.
+- Checks out the Release tag in `./LyraCore`. It refuses to continue if `./LyraCore` already exists.
 - Puts a `lyracore` launcher in `~/.local/bin`.
 - Checks the [requirements](./requirements.md).
 - Offers to install Rust and SpacetimeDB 2.14.0 if they are missing.
