@@ -363,13 +363,15 @@ pub(crate) fn request_aid(ctx: &ReducerContext, boss: &WorldEntity) {
 
 #[reducer]
 pub fn advance_icecrown_aid(ctx: &ReducerContext, timer: IcecrownAid) {
+    if !time::scheduler_authorized(ctx) {
+        return;
+    }
     let mut timer = timer;
-    if !time::scheduler_authorized(ctx)
-        || !ctx
-            .db
-            .game_icecrown_aid()
-            .scheduled_id()
-            .delete(timer.scheduled_id)
+    if !ctx
+        .db
+        .game_icecrown_aid()
+        .scheduled_id()
+        .delete(timer.scheduled_id)
         || get_encounter_state(ctx, timer.instance, ID) != ENCOUNTER_IN_PROGRESS
     {
         return;
@@ -409,13 +411,15 @@ fn next_wave(times: &[u64], count: u32) -> u64 {
 
 #[reducer]
 pub fn advance_kel_thuzad_intro(ctx: &ReducerContext, timer: KelThuzadIntro) {
+    if !time::scheduler_authorized(ctx) {
+        return;
+    }
     let mut timer = timer;
-    if !time::scheduler_authorized(ctx)
-        || !ctx
-            .db
-            .game_kel_thuzad_intro()
-            .scheduled_id()
-            .delete(timer.scheduled_id)
+    if !ctx
+        .db
+        .game_kel_thuzad_intro()
+        .scheduled_id()
+        .delete(timer.scheduled_id)
     {
         return;
     }

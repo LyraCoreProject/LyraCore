@@ -28,6 +28,7 @@ const DOT: u32 = 9_000_032;
 fn damage_heal_and_energize_ticks_each_log_their_outcome() {
     let mut standalone = Standalone::start("periodic-aura-log");
     standalone.publish_module();
+    standalone.assert_call("claim_operator", &[]);
     standalone.clear_schedule("game_creature_move_schedule");
     standalone.clear_schedule("game_melee_schedule");
     standalone.assert_call("debug_spawn_player_entity", &[&CHARACTER.to_string()]);
@@ -185,6 +186,7 @@ const SELF_ENERGIZE: u32 = 509_0101;
 fn a_direct_energize_records_the_power_given_on_the_go() {
     let mut standalone = Standalone::start("energize-log");
     standalone.publish_module();
+    standalone.assert_call("claim_operator", &[]);
     standalone.clear_schedule("game_creature_move_schedule");
     // The melee tick can decay the entire rage grant before we read it.
     standalone.clear_schedule("game_melee_schedule");
@@ -269,6 +271,7 @@ const DAMAGE_CLASS_MAGIC: u8 = 1;
 fn a_resisted_spell_lands_none_of_its_effects_and_reports_the_resist() {
     let mut standalone = Standalone::start("cast-miss");
     standalone.publish_module();
+    standalone.assert_call("claim_operator", &[]);
     standalone.clear_schedule("game_creature_move_schedule");
     standalone.clear_schedule("game_melee_schedule");
     standalone.assert_call("debug_spawn_player_entity", &[&CHARACTER.to_string()]);

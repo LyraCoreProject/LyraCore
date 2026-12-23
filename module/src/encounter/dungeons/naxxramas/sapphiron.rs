@@ -455,13 +455,15 @@ impl Sapphiron {
 
 #[reducer]
 pub fn advance_sapphiron(ctx: &ReducerContext, timer: Sapphiron) {
+    if !time::scheduler_authorized(ctx) {
+        return;
+    }
     let mut timer = timer;
-    if !time::scheduler_authorized(ctx)
-        || !ctx
-            .db
-            .game_sapphiron()
-            .scheduled_id()
-            .delete(timer.scheduled_id)
+    if !ctx
+        .db
+        .game_sapphiron()
+        .scheduled_id()
+        .delete(timer.scheduled_id)
         || !crate::instance::run_is_live(ctx, timer.instance, MAP)
         || get_encounter_state(ctx, timer.instance, ID) != ENCOUNTER_IN_PROGRESS
     {

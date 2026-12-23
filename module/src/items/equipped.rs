@@ -460,6 +460,7 @@ mod fixture {
         path: String,
         slot: u8,
     ) -> Result<(), String> {
+        crate::helpers::require_operator(ctx)?;
         crate::pass::run(ctx, || {
             let held = super::equipped_in_slot(ctx, owner_guid, slot)
                 .ok_or_else(|| format!("no Item in slot {slot}"))?;
@@ -495,6 +496,7 @@ mod fixture {
     /// Refuses when recomputing a Character's sheet would change its stored sheet values.
     #[reducer]
     pub fn debug_audit_sheet(ctx: &ReducerContext, character_guid: u64) -> Result<(), String> {
+        crate::helpers::require_operator(ctx)?;
         let sheet = |guid: u64| {
             ctx.db.game_world_entity().guid().find(guid).map(|e| {
                 format!(
@@ -547,6 +549,7 @@ mod fixture {
         slot: u8,
         value: u32,
     ) -> Result<(), String> {
+        crate::helpers::require_operator(ctx)?;
         let (before, after) = crate::pass::run(ctx, || {
             let before = readings(ctx, owner_guid);
             change_item(ctx, owner_guid, &change, slot, value)?;

@@ -1235,6 +1235,7 @@ pub fn debug_learn_profession(
     skill_line: u32,
     cap: u32,
 ) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     let _ = crate::helpers::live_entity(ctx, character_guid)?;
     learn_profession(ctx, character_guid, skill_line, cap as u16);
     spacetimedb::log::info!(
@@ -1259,6 +1260,7 @@ pub fn debug_learn_profession_from_trainer(
     character_guid: u64,
     profession: u32,
 ) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     let spell_id = match profession {
         x if x == skill_line::COOKING => LEARN_COOKING_SPELL_ID,
         x if x == skill_line::SKINNING => LEARN_SKINNING_SPELL_ID,
@@ -1294,6 +1296,7 @@ pub fn debug_learn_weapon_from_trainer(
     character_guid: u64,
     skill_line: u32,
 ) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     let spell_id = match skill_line {
         x if x == self::skill_line::AXE_1H => LEARN_AXE_1H_SPELL_ID,
         x if x == self::skill_line::POLEARM => LEARN_POLEARM_SPELL_ID,
@@ -1334,6 +1337,7 @@ pub fn debug_learn_riding(
     character_guid: u64,
     rank: u32,
 ) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     let _ = crate::helpers::live_entity(ctx, character_guid)?;
     let rank = u16::try_from(rank).unwrap_or(u16::MAX);
     learn_riding(ctx, character_guid, rank);
@@ -1348,6 +1352,7 @@ pub fn debug_learn_riding_from_trainer(
     character_guid: u64,
     rank: u32,
 ) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     let spell_id = match rank {
         75 => LEARN_APPRENTICE_RIDING_SPELL_ID,
         150 => LEARN_JOURNEYMAN_RIDING_SPELL_ID,
@@ -1494,6 +1499,7 @@ pub fn debug_set_skill(
     skill_line: u32,
     value: u32,
 ) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     let entity = crate::helpers::live_entity(ctx, character_guid)?;
     let cap = skill_cap_for_level(entity.level);
     let current = value.min(cap) as u16;
@@ -1530,6 +1536,7 @@ pub fn debug_set_skill(
 #[cfg(feature = "debug_reducers")]
 #[spacetimedb::reducer]
 pub fn debug_reseed_skills(ctx: &ReducerContext, character_guid: u64) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     // Refuse after Transfer begins because a reseed would miss the exported skill snapshot.
     let ch = crate::helpers::require_character(ctx, character_guid)
         .map_err(|_| format!("no game_character row for guid {character_guid}"))?;

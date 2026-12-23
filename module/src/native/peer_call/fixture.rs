@@ -83,6 +83,17 @@ pub fn debug_queue_peer_call(
     Ok(())
 }
 
+fn check_batch(first: u64, count: u32, bytes_per_row: usize) -> Result<(), String> {
+    // Oversized-message fixtures need more than one Peer Message Ceiling.
+    if count > 16_384
+        || first.checked_add(u64::from(count)).is_none()
+        || bytes_per_row.saturating_mul(count as usize) > 2 * crate::peer::MESSAGE_CEILING_BYTES
+    {
+        return Err("fixture batch exceeds the row, guid or byte limit".into());
+    }
+    Ok(())
+}
+
 /// Queues `count` copies of one call in one transaction, a backlog ahead of what is sent next.
 #[reducer]
 pub fn debug_queue_peer_calls(
@@ -93,6 +104,7 @@ pub fn debug_queue_peer_calls(
     count: u32,
 ) -> Result<(), String> {
     crate::helpers::require_operator(ctx)?;
+    check_batch(0, count, payload.len())?;
     for _ in 0..count {
         ctx.db.game_peer_call().insert(PeerCall {
             id: 0,
@@ -115,6 +127,7 @@ pub fn debug_queue_peer_call_before_channel(
     payload: Vec<u8>,
     retry: bool,
 ) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     use package_creation::{
         game_package_creation_delivery, game_package_creation_retry, PackageCreationDelivery,
         PackageCreationRetry,
@@ -128,7 +141,6 @@ pub fn debug_queue_peer_call_before_channel(
         RelocationRetry,
     };
 
-    crate::helpers::require_operator(ctx)?;
     let (database, message, scheduled_at) =
         (remote::Identity(target), payload, ctx.timestamp.into());
     match (CallKind::of(kind).ok_or("unknown Peer Call kind")?, retry) {
@@ -351,6 +363,7 @@ pub fn debug_report_profiles(
     name: String,
 ) -> Result<(), String> {
     crate::helpers::require_operator(ctx)?;
+    check_batch(first, count, name.len())?;
     for guid in first..first + u64::from(count) {
         report_profile(ctx, guid, &name, false);
     }
@@ -417,8 +430,9 @@ pub fn debug_send_report_twice(
     peer: Identity,
     events: u32,
 ) -> Result<(), String> {
-    use super::{game_peer_report, PeerReport};
     crate::helpers::require_operator(ctx)?;
+    use super::{game_peer_report, PeerReport};
+    check_batch(0, events, 0)?;
     store_group_events(ctx, events, 0, 0);
     super::report::send(ctx, idle_due(ctx, peer)?);
     let sent = (ctx.db.game_peer_report().iter())
@@ -445,6 +459,7 @@ pub fn debug_store_group_events(
     revision: u64,
 ) -> Result<(), String> {
     crate::helpers::require_operator(ctx)?;
+    check_batch(0, count, 0)?;
     store_group_events(ctx, count, recipient, revision);
     Ok(())
 }
@@ -482,6 +497,7 @@ fn store_group_events(ctx: &ReducerContext, count: u32, recipient: u64, revision
 #[reducer]
 pub fn debug_mark_groups(ctx: &ReducerContext, first: u64, count: u32) -> Result<(), String> {
     crate::helpers::require_operator(ctx)?;
+    check_batch(first, count, 0)?;
     let keys: Vec<_> = (first..first + u64::from(count))
         .map(ReportKey::Group)
         .collect();
@@ -497,8 +513,8 @@ pub fn debug_report_guild(
     name: String,
     member: u64,
 ) -> Result<(), String> {
-    use crate::guild::{game_guild, Guild, GuildMember};
     crate::helpers::require_operator(ctx)?;
+    use crate::guild::{game_guild, Guild, GuildMember};
     ctx.db.game_guild().guild_id().delete(guild_id);
     ctx.db.game_guild().insert(Guild {
         guild_id,
@@ -534,8 +550,8 @@ pub fn debug_report_guild(
 /// Disbands guild `guild_id`, removing its members, and reports it.
 #[reducer]
 pub fn debug_disband_guild(ctx: &ReducerContext, guild_id: u32) -> Result<(), String> {
-    use crate::guild::{game_guild, game_guild_member, GuildMember};
     crate::helpers::require_operator(ctx)?;
+    use crate::guild::{game_guild, game_guild_member, GuildMember};
     let members: Vec<_> = (ctx.db.game_guild_member().by_guild().filter(guild_id))
         .map(|member| member.character_guid)
         .collect();
@@ -555,9 +571,9 @@ pub fn debug_report_group(
     group_id: u64,
     members: Vec<u64>,
 ) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     use crate::group::{game_group, game_group_member, Group, GroupMember};
     use crate::native::realm_party::{game_party_character, PartyCharacter};
-    crate::helpers::require_operator(ctx)?;
     let mark = crate::native::realm_party::event_mark(ctx);
     let previous: Vec<_> = ctx
         .db
@@ -621,8 +637,8 @@ pub fn debug_report_package_invitation(
     guid: u64,
     guild_id: u32,
 ) -> Result<(), String> {
-    use crate::guild::membership::{game_guild_invite, GuildInvite};
     crate::helpers::require_operator(ctx)?;
+    use crate::guild::membership::{game_guild_invite, GuildInvite};
     ctx.db.game_guild_invite().target_guid().delete(guid);
     if guild_id != 0 {
         ctx.db.game_guild_invite().insert(GuildInvite {
@@ -646,9 +662,9 @@ pub fn debug_queue_snapshots_before_reports(
     name: String,
     revision: u64,
 ) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     use crate::native::directory::{game_character_profiles, CharacterProfile, CharacterProfiles};
     use crate::native::realm_party::{game_world_party_update, WorldPartyUpdate};
-    crate::helpers::require_operator(ctx)?;
     let profile = CharacterProfile {
         guid,
         account_id: 1,
@@ -791,8 +807,9 @@ pub fn debug_report_character_facts(
     level: u8,
     connection: u128,
 ) -> Result<(), String> {
-    use crate::native::fact_report::{self, CharacterFacts};
     crate::helpers::require_operator(ctx)?;
+    use crate::native::fact_report::{self, CharacterFacts};
+    check_batch(first, count, name.len())?;
     for guid in first..first + u64::from(count) {
         let character = debug_character(ctx, guid, &name, connection);
         if level != 0 {
@@ -827,8 +844,8 @@ pub fn debug_report_package_facts(
     name: String,
     authority_revision: u64,
 ) -> Result<(), String> {
-    use crate::native::{fact_report, package_actor::PackagePartyAuthority};
     crate::helpers::require_operator(ctx)?;
+    use crate::native::{fact_report, package_actor::PackagePartyAuthority};
     let character = debug_character(ctx, guid, &name, 0);
     let authority = PackagePartyAuthority {
         guid,
@@ -849,11 +866,11 @@ pub fn debug_report_package_guild_facts(
     level: u8,
     authority_revision: u64,
 ) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     use crate::native::{
         fact_report::{self, CharacterFacts},
         package_actor::PackagePartyAuthority,
     };
-    crate::helpers::require_operator(ctx)?;
     let authority = PackagePartyAuthority {
         guid,
         world: ctx.database_identity(),
@@ -883,6 +900,7 @@ pub fn debug_change_profiles_in_flight(
     after: String,
 ) -> Result<(), String> {
     crate::helpers::require_operator(ctx)?;
+    check_batch(first, count, before.len().saturating_add(after.len()))?;
     for guid in first..first + u64::from(count) {
         report_profile(ctx, guid, &before, false);
     }
@@ -903,8 +921,8 @@ pub fn debug_queue_presence_before_reports(
     name: String,
     revision: u64,
 ) -> Result<(), String> {
-    use crate::native::realm_party::{game_party_presence, PartyPresence};
     crate::helpers::require_operator(ctx)?;
+    use crate::native::realm_party::{game_party_presence, PartyPresence};
     let character = crate::native::realm_party::PartyCharacter {
         revision,
         ..debug_character(ctx, guid, &name, 0)
@@ -921,8 +939,8 @@ pub fn debug_queue_presence_before_reports(
 /// Makes Account `account_id` a Package's Account on this Shard.
 #[reducer]
 pub fn debug_set_package_account(ctx: &ReducerContext, account_id: u64) -> Result<(), String> {
-    use crate::package_account::{game_package_account, PackageAccount};
     crate::helpers::require_operator(ctx)?;
+    use crate::package_account::{game_package_account, PackageAccount};
     let accounts = ctx.db.game_package_account();
     accounts.account_id().delete(account_id);
     accounts.insert(PackageAccount {
@@ -940,8 +958,8 @@ pub fn debug_set_away(
     connection: u128,
     world: Identity,
 ) -> Result<(), String> {
-    use crate::native::realm_shard::{game_native_away, NativeAway};
     crate::helpers::require_operator(ctx)?;
+    use crate::native::realm_shard::{game_native_away, NativeAway};
     let aways = ctx.db.game_native_away();
     aways.account_id().delete(1);
     aways.insert(NativeAway {
@@ -963,8 +981,9 @@ pub fn debug_set_directory_entries(
     count: u32,
     world: Identity,
 ) -> Result<(), String> {
-    use crate::native::directory::{game_character_directory, CharacterDirectory};
     crate::helpers::require_operator(ctx)?;
+    use crate::native::directory::{game_character_directory, CharacterDirectory};
+    check_batch(first, count, 0)?;
     let directory = ctx.db.game_character_directory();
     for guid in first..first + u64::from(count) {
         directory.guid().delete(guid);
@@ -995,8 +1014,8 @@ pub fn debug_queue_profile_before_calls(
     name: String,
     revision: u64,
 ) -> Result<(), String> {
-    use crate::native::directory::{game_character_profiles, CharacterProfile, CharacterProfiles};
     crate::helpers::require_operator(ctx)?;
+    use crate::native::directory::{game_character_profiles, CharacterProfile, CharacterProfiles};
     let profile = CharacterProfile {
         guid,
         account_id: 1,
@@ -1025,10 +1044,10 @@ pub fn debug_queue_stuck_profiles_retry(
     target: Identity,
     guid: u64,
 ) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     use crate::native::directory::{
         game_character_profiles_retry, CharacterProfile, CharacterProfiles, CharacterProfilesRetry,
     };
-    crate::helpers::require_operator(ctx)?;
     let profile = CharacterProfile {
         guid,
         account_id: 1,
@@ -1095,8 +1114,8 @@ pub fn debug_send_mail_parcel(
     money: u32,
     subject: String,
 ) -> Result<(), String> {
-    use crate::mail::game_mail;
     crate::helpers::require_operator(ctx)?;
+    use crate::mail::game_mail;
     let mail = ctx
         .db
         .game_mail()
@@ -1115,8 +1134,8 @@ pub fn debug_queue_mail_before_calls(
     money: u32,
     subject: String,
 ) -> Result<(), String> {
-    use crate::native::realm_mail::{game_mail_forward, MailForward, MailParcel};
     crate::helpers::require_operator(ctx)?;
+    use crate::native::realm_mail::{game_mail_forward, MailForward, MailParcel};
     let parcel = MailParcel {
         mail: fixture_mail(ctx, recipient, money, subject),
         text: None,
@@ -1142,8 +1161,9 @@ pub fn debug_queue_mail_retry(
     text_bytes: u32,
     readable: bool,
 ) -> Result<(), String> {
-    use crate::native::realm_mail::{game_mail_forward_retry, MailForwardRetry, MailParcel};
     crate::helpers::require_operator(ctx)?;
+    use crate::native::realm_mail::{game_mail_forward_retry, MailForwardRetry, MailParcel};
+    check_batch(0, 1, text_bytes as usize)?;
     let parcel = if readable {
         let mut mail = fixture_mail(ctx, recipient, money, "stuck".into());
         mail.item_text_id = u32::from(text_bytes > 0);
@@ -1213,6 +1233,7 @@ crate::outside_table_catalog!(
 #[reducer]
 pub fn debug_set_who_crowd(ctx: &ReducerContext, first: u64, count: u32) -> Result<(), String> {
     crate::helpers::require_operator(ctx)?;
+    check_batch(first, count, 0)?;
     ctx.db.game_debug_who_crowd().id().delete(0);
     ctx.db.game_debug_who_crowd().insert(WhoCrowd {
         id: 0,
@@ -1315,8 +1336,8 @@ pub fn debug_withhold_answers(ctx: &ReducerContext, withheld: bool) -> Result<()
 /// whenever it is called, as an answer that arrives late.
 #[reducer]
 pub fn debug_answer_late(ctx: &ReducerContext, query_id: u64, matched: u32) -> Result<(), String> {
-    use crate::native::realm_communication::{Message, WorldAnswerCall};
     crate::helpers::require_operator(ctx)?;
+    use crate::native::realm_communication::{Message, WorldAnswerCall};
     let realm = crate::peer::realm_shard(ctx).ok_or("not a World Shard")?;
     let answer = WorldAnswerCall {
         query_id,
@@ -1330,8 +1351,8 @@ pub fn debug_answer_late(ctx: &ReducerContext, query_id: u64, matched: u32) -> R
 /// On the Realm Shard, names fixture Character `guid` `name`, as a created Character's name.
 #[reducer]
 pub fn debug_name_character(ctx: &ReducerContext, guid: u64, name: String) -> Result<(), String> {
-    use crate::native::character_names::{game_character_name, CharacterName};
     crate::helpers::require_operator(ctx)?;
+    use crate::native::character_names::{game_character_name, CharacterName};
     let world = crate::peer::world_shard(ctx).ok_or("not the Realm Shard")?;
     let name = name.to_lowercase();
     ctx.db.game_character_name().name().delete(&name);
@@ -1356,9 +1377,10 @@ pub fn debug_seat_on_world(
     count: u32,
     world: Identity,
 ) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     use crate::native::directory::{game_character_directory, CharacterDirectory};
     use crate::native::realm_shard::{game_native_away, NativeAway};
-    crate::helpers::require_operator(ctx)?;
+    check_batch(first, count, 0)?;
     for guid in first..first + u64::from(count) {
         crate::native::chat::begin_whispers(ctx, guid, crate::auth::gm_level(ctx, guid));
         ctx.db.game_character_directory().guid().delete(guid);
@@ -1389,10 +1411,10 @@ pub fn debug_submit_who(
     actor: u64,
     before_calls: bool,
 ) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     use crate::native::realm_communication::{
         fixture_parts, game_realm_communication_request, Message, RealmCommunicationRequest,
     };
-    crate::helpers::require_operator(ctx)?;
     let realm = crate::peer::realm_shard(ctx).ok_or("not a World Shard")?;
     let request = fixture_parts::who(actor);
     if before_calls {
@@ -1412,8 +1434,8 @@ pub fn debug_submit_who(
 
 #[reducer]
 pub fn debug_staff_whispers(ctx: &ReducerContext, actor: u64, enabled: bool) -> Result<(), String> {
-    use crate::native::realm_communication::{fixture_parts, Message, StaffWhispers};
     crate::helpers::require_operator(ctx)?;
+    use crate::native::realm_communication::{fixture_parts, Message, StaffWhispers};
     let realm = crate::peer::realm_shard(ctx).ok_or("not a World Shard")?;
     super::try_send(
         ctx,
@@ -1434,8 +1456,8 @@ pub fn debug_submit_whisper(
     target_name: String,
     mute_seconds: i64,
 ) -> Result<(), String> {
-    use crate::native::realm_communication::fixture_parts;
     crate::helpers::require_operator(ctx)?;
+    use crate::native::realm_communication::fixture_parts;
     let realm = crate::peer::realm_shard(ctx).ok_or("not a World Shard")?;
     let mute = (mute_seconds > 0).then_some(mute_seconds);
     super::try_send(
@@ -1452,8 +1474,8 @@ pub fn debug_answer_whisper(
     query_id: u64,
     target: u64,
 ) -> Result<(), String> {
-    use crate::native::realm_communication::{fixture_parts, Message, WorldAnswerCall};
     crate::helpers::require_operator(ctx)?;
+    use crate::native::realm_communication::{fixture_parts, Message, WorldAnswerCall};
     let realm = crate::peer::realm_shard(ctx).ok_or("not a World Shard")?;
     super::try_send(
         ctx,
@@ -1476,10 +1498,10 @@ pub fn debug_open_who(
     world: Identity,
     ask_before_calls: bool,
 ) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     use crate::native::realm_communication::{
         fixture_parts, game_realm_query, game_world_query, RealmQuery, WorldQuery,
     };
-    crate::helpers::require_operator(ctx)?;
     let request = fixture_parts::who(actor);
     let bytes = spacetimedb::sats::bsatn::to_vec(&request).map_err(|e| e.to_string())?;
     let query = ctx.db.game_realm_query().insert(RealmQuery {
@@ -1506,10 +1528,10 @@ pub fn debug_open_who(
 /// Answers Realm query `query_id` with no Characters through the outbox from before Peer Calls.
 #[reducer]
 pub fn debug_answer_before_calls(ctx: &ReducerContext, query_id: u64) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     use crate::native::realm_communication::{
         game_world_query_answer, OnlineCharacter, WorldQueryAnswer,
     };
-    crate::helpers::require_operator(ctx)?;
     let realm = crate::peer::realm_shard(ctx).ok_or("not a World Shard")?;
     let none: Vec<OnlineCharacter> = Vec::new();
     crate::peer::queue(
@@ -1531,8 +1553,8 @@ pub fn debug_set_names_ready(
     world: Identity,
     ready: bool,
 ) -> Result<(), String> {
-    use crate::native::character_names::{game_character_names_ready, CharacterNamesReady};
     crate::helpers::require_operator(ctx)?;
+    use crate::native::character_names::{game_character_names_ready, CharacterNamesReady};
     ctx.db.game_character_names_ready().world().delete(world);
     if ready {
         ctx.db
@@ -1583,6 +1605,7 @@ pub(in crate::native) fn admission_padding(ctx: &ReducerContext) -> Vec<u8> {
 #[reducer]
 pub fn debug_set_admission_padding(ctx: &ReducerContext, bytes: u32) -> Result<(), String> {
     crate::helpers::require_operator(ctx)?;
+    check_batch(0, 1, bytes as usize)?;
     ctx.db.game_debug_admission_padding().id().delete(0);
     ctx.db
         .game_debug_admission_padding()
@@ -1603,10 +1626,10 @@ pub fn debug_queue_instance_entry(
     lifetime_seconds: u32,
     package: bool,
 ) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     use crate::native::instance_shard::{
         fixture_parts, game_realm_instance_entry, RealmInstanceEntry,
     };
-    crate::helpers::require_operator(ctx)?;
     let realm = crate::peer::realm_shard(ctx).ok_or("not a World Shard")?;
     let expires =
         ctx.timestamp.to_micros_since_unix_epoch() + i64::from(lifetime_seconds) * 1_000_000;
@@ -1637,8 +1660,8 @@ pub fn debug_hold_instance_entry(
     map: u32,
     expires: i64,
 ) -> Result<(), String> {
-    use crate::native::instance_shard::fixture_parts;
     crate::helpers::require_operator(ctx)?;
+    use crate::native::instance_shard::fixture_parts;
     let request = fixture_parts::admission(id, guid, ctx.database_identity(), map, expires, false);
     fixture_parts::hold(ctx, id, guid, request, expires);
     Ok(())
@@ -1656,10 +1679,10 @@ pub fn debug_admit_before_calls(
     map: u32,
     expires: i64,
 ) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     use crate::native::instance_shard::{
         fixture_parts, game_world_instance_entry, WorldInstanceEntry,
     };
-    crate::helpers::require_operator(ctx)?;
     crate::peer::queue(
         ctx.db.game_world_instance_entry(),
         WorldInstanceEntry {
@@ -1684,10 +1707,10 @@ pub fn debug_refuse_entry_before_calls(
     map: u32,
     expires: i64,
 ) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     use crate::native::instance_shard::{
         fixture_parts, game_instance_entry_answer, InstanceEntryAnswer,
     };
-    crate::helpers::require_operator(ctx)?;
     crate::peer::queue(
         ctx.db.game_instance_entry_answer(),
         InstanceEntryAnswer {
@@ -1713,8 +1736,8 @@ pub fn debug_reset_instances(
     second: Identity,
     second_map: u32,
 ) -> Result<(), String> {
-    use crate::native::instance_shard::fixture_parts;
     crate::helpers::require_operator(ctx)?;
+    use crate::native::instance_shard::fixture_parts;
     let expires = ctx.timestamp.to_micros_since_unix_epoch() + 60_000_000;
     let bindings = vec![
         crate::instance::ResetBinding {
@@ -1747,13 +1770,13 @@ pub fn debug_reset_before_calls(
     map: u32,
     result: bool,
 ) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     use crate::instance::ResetOutcome;
     use crate::native::instance_reset::{
         fixture_reset, game_instance_reset_result, game_world_instance_reset, InstanceResetResult,
         WorldInstanceReset,
     };
     use crate::native::instance_shard::fixture_parts;
-    crate::helpers::require_operator(ctx)?;
     let expires = ctx.timestamp.to_micros_since_unix_epoch() + 60_000_000;
     let request = fixture_reset(
         fixture_parts::actor(actor, world),
@@ -1795,11 +1818,11 @@ pub fn debug_expired_reset_before_calls(
     target: Identity,
     map: u32,
 ) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     use crate::native::instance_reset::{
         fixture_reset, game_world_instance_reset, WorldInstanceReset,
     };
     use crate::native::instance_shard::fixture_parts;
-    crate::helpers::require_operator(ctx)?;
     let expired = ctx.timestamp.to_micros_since_unix_epoch() - 1;
     crate::peer::queue(
         ctx.db.game_world_instance_reset(),
@@ -1929,8 +1952,8 @@ pub fn debug_auction_page(
 /// no longer lists another would.
 #[reducer]
 pub fn debug_forget_peer_shard(ctx: &ReducerContext, database: Identity) -> Result<(), String> {
-    use crate::peer::game_peer_shard;
     crate::helpers::require_operator(ctx)?;
+    use crate::peer::game_peer_shard;
     ctx.db.game_peer_shard().database().delete(database);
     Ok(())
 }
@@ -2106,6 +2129,7 @@ pub fn debug_seat_guild_members(
     count: u32,
     world: Identity,
 ) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     use crate::guild::GuildMember;
     use crate::native::realm_party::{game_party_character, PartyCharacter};
     debug_seat_on_world(ctx, first, count, world)?;
@@ -2147,6 +2171,7 @@ pub fn debug_seat_guild_members(
 #[reducer]
 pub fn debug_world_sessions(ctx: &ReducerContext, first: u64, count: u32) -> Result<(), String> {
     crate::helpers::require_operator(ctx)?;
+    check_batch(first, count, 0)?;
     crate::native::realm_communication::fixture_parts::world_sessions(ctx, first, count);
     Ok(())
 }
@@ -2161,6 +2186,7 @@ pub fn debug_fan_out(
     count: u32,
 ) -> Result<(), String> {
     crate::helpers::require_operator(ctx)?;
+    check_batch(first, count, 0)?;
     let reached =
         crate::native::realm_communication::fixture_parts::fan_out(ctx, speaker, first, count);
     count_outbox_by(ctx, "reached", reached as u64);
@@ -2237,6 +2263,7 @@ pub fn debug_lasting_fan_out_line(
     count: u32,
 ) -> Result<(), String> {
     crate::helpers::require_operator(ctx)?;
+    check_batch(first, count, 0)?;
     crate::native::realm_communication::fixture_parts::lasting_line(ctx, first, count);
     Ok(())
 }
@@ -2246,6 +2273,7 @@ pub fn debug_lasting_fan_out_line(
 #[reducer]
 pub fn debug_await_adoption(ctx: &ReducerContext, first: u64, count: u32) -> Result<(), String> {
     crate::helpers::require_operator(ctx)?;
+    check_batch(first, count, 0)?;
     crate::native::realm_communication::fixture_parts::await_adoption(ctx, first, count);
     Ok(())
 }
@@ -2254,8 +2282,9 @@ pub fn debug_await_adoption(ctx: &ReducerContext, first: u64, count: u32) -> Res
 /// reducer, as `count` kind 7 Chat calls would, so they queue at once.
 #[reducer]
 pub fn debug_guild_lines(ctx: &ReducerContext, speaker: u64, count: u32) -> Result<(), String> {
-    use crate::realm_chat::{RealmChatRequest, SpeakerFacts};
     crate::helpers::require_operator(ctx)?;
+    use crate::realm_chat::{RealmChatRequest, SpeakerFacts};
+    check_batch(0, count, 0)?;
     for line in 0..count {
         crate::realm_chat::apply_chat(
             ctx,

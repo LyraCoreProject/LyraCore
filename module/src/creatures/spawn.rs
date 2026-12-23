@@ -379,7 +379,12 @@ pub fn debug_normalize_spawn_timers(ctx: &ReducerContext, limit: u32) -> Result<
     let spawns = ctx.db.game_creature_spawn();
     let entities = ctx.db.game_world_entity();
     let never = crate::time::timer_never(ctx);
-    let cap = if limit == 0 { u32::MAX } else { limit } as usize;
+    const MAX_BATCH: u32 = 16_384;
+    let cap = if limit == 0 {
+        MAX_BATCH
+    } else {
+        limit.min(MAX_BATCH)
+    } as usize;
 
     let mut changed = 0usize;
     let pending: Vec<CreatureSpawn> = spawns

@@ -241,13 +241,15 @@ fn spawn(ctx: &ReducerContext, instance: u64, wave: usize, attackers: &mut Vec<u
 
 #[reducer]
 pub fn advance_blackfathom(ctx: &ReducerContext, shrine: BlackfathomShrine) {
+    if !time::scheduler_authorized(ctx) {
+        return;
+    }
     let mut shrine = shrine;
-    if !time::scheduler_authorized(ctx)
-        || !ctx
-            .db
-            .game_blackfathom_shrine()
-            .scheduled_id()
-            .delete(shrine.scheduled_id)
+    if !ctx
+        .db
+        .game_blackfathom_shrine()
+        .scheduled_id()
+        .delete(shrine.scheduled_id)
         || !crate::instance::run_is_live(ctx, shrine.instance, MAP)
     {
         return;

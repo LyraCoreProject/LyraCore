@@ -844,6 +844,7 @@ const LOOT_TAG_FIXTURE_ORPHAN_GROUP: u64 = 5_093_865;
 #[spacetimedb::reducer]
 #[allow(clippy::too_many_lines)]
 pub fn debug_verify_loot_tag_fixture(ctx: &ReducerContext) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     let origin = ctx
         .db
         .game_creature_template()

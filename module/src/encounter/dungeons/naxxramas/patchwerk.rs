@@ -182,13 +182,15 @@ fn strike(ctx: &ReducerContext, boss: &WorldEntity, timer: &mut Patchwerk) {
 
 #[reducer]
 pub fn advance_patchwerk(ctx: &ReducerContext, timer: Patchwerk) {
+    if !time::scheduler_authorized(ctx) {
+        return;
+    }
     let mut timer = timer;
-    if !time::scheduler_authorized(ctx)
-        || !ctx
-            .db
-            .game_patchwerk()
-            .scheduled_id()
-            .delete(timer.scheduled_id)
+    if !ctx
+        .db
+        .game_patchwerk()
+        .scheduled_id()
+        .delete(timer.scheduled_id)
         || !crate::instance::run_is_live(ctx, timer.instance, MAP)
         || get_encounter_state(ctx, timer.instance, ID) != ENCOUNTER_IN_PROGRESS
     {
