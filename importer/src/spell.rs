@@ -2679,6 +2679,15 @@ pub(crate) fn world_plan(
     selected_world_plan(source, data_dir, &[], &[])
 }
 
+fn selected_spell_rows(
+    tables: &SpellTables,
+    only: &mut Vec<u32>,
+    trainers: &[(u32, Vec<u32>)],
+    _listed: &std::collections::BTreeSet<u32>,
+) -> Result<(SpellRows, Coverage, Vec<String>)> {
+    derive_spell_rows(tables, only, trainers)
+}
+
 pub(crate) fn selected_world_plan(
     source: &impl crate::dump::TableRows,
     data_dir: &str,
@@ -2699,12 +2708,21 @@ pub(crate) fn selected_world_plan(
         );
     }
     let tables = open_spell_tables(Path::new(data_dir), spells)?;
-    let (mut rows, cov, _) = derive_spell_rows(&tables, only, trainers)?;
+    let mut only = only.to_vec();
+    let mut listed = std::collections::BTreeSet::new();
+    if !trainers.is_empty() {
+        for table in ["npc_trainer", "npc_trainer_template"] {
+            for row in source.columns(table, &["spell"])?.iter() {
+                listed.insert(row.number::<u32>("spell")?);
+            }
+        }
+    }
+    let (mut rows, cov, _) = selected_spell_rows(&tables, &mut only, trainers, &listed)?;
     let replaced: std::collections::HashSet<_> =
         rows.fishing.iter().map(GameSpellEffect::row_id).collect();
     rows.effects
         .retain(|effect| !replaced.contains(&effect.row_id()));
-    let mut loads = spell_loads(&rows, only, !trainers.is_empty());
+    let mut loads = spell_loads(&rows, &only, !trainers.is_empty());
     loads.extend(groups::loads(source, &tables.spells, &rows)?);
 
     Ok(crate::world_import::DumpPlan {
@@ -3658,6 +3676,70 @@ pub(crate) mod tests {
             ),
             (1, E_SKILL, P_SKILL_LINE, 186, 0)
         );
+    }
+
+    #[test]
+    fn class_supplements_import_the_lesson_but_price_the_ability() {
+        let mut tables = fixture_tables();
+        let rank = |id, spell_level| Spell {
+            id,
+            spell_level,
+            ..Spell::default()
+        };
+        let lesson = |id, taught| Spell {
+            id,
+            effect: [36, 0, 0],
+            effect_trigger_spell: [taught, 0, 0],
+            ..Spell::default()
+        };
+        tables.spells = vec![
+            rank(703, 14),
+            rank(1766, 12),
+            rank(331, 1),
+            lesson(1395, 703),
+            lesson(6737, 703),
+            lesson(1771, 1766),
+            Spell {
+                implicit_target_a: [5, 0, 0],
+                ..lesson(123, 331)
+            },
+        ];
+        let mut only = vec![703, 1766, 331];
+        let (rows, _, _) = selected_spell_rows(
+            &tables,
+            &mut only,
+            &[(915, vec![703, 1766]), (3062, vec![331])],
+            &[6737].into(),
+        )
+        .unwrap();
+        let offers: Vec<_> = rows
+            .trainers
+            .iter()
+            .map(|row| {
+                (
+                    row.trainer_entry,
+                    row.spell_id,
+                    row.required_level,
+                    row.cost,
+                )
+            })
+            .collect();
+        assert_eq!(
+            offers,
+            [
+                (915, 6737, 14, 700),
+                (915, 1771, 12, 600),
+                (3062, 331, 1, 50)
+            ]
+        );
+        for (lesson, rank) in [(6737, 703), (1771, 1766)] {
+            assert!(only.contains(&lesson));
+            assert!(rows.headers.iter().any(|row| row.spell_id == lesson));
+            assert!(rows.effects.iter().any(|row| row.spell_id == lesson
+                && row.kind == E_LEARN_SPELL
+                && row.trigger_spell == rank));
+        }
+        assert!(!only.contains(&1395));
     }
 
     #[test]
