@@ -25,14 +25,14 @@ Characters again.
 3. Install the toolchain with `rustup toolchain install 1.97.1`. The Module and the Native Host both
    build with it. Native startup also needs OpenSSL 3 or newer.
 4. Run `./lyracore dev up`. The first run also builds the Native Host.
-5. Run `./lyracore import`, then `./lyracore account create TEST`.
+5. Run `./lyracore import`, then `./lyracore account create ALICE`.
 
 To check login and world entry before you start a client, run the smoke test. It needs imported
 content and an Account. It creates the named Character if it does not exist. Give it the password
 you gave `account create`:
 
 ```bash
-printf 'PASSWORD\n' | ./lyracore dev smoke TEST Tester --password-stdin
+./lyracore dev smoke ALICE Ginger
 ```
 
 Some files change:
