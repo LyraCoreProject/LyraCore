@@ -1628,7 +1628,7 @@ fn apply_plan(shard: &Shard, plan: &VmapPlan) -> Result<()> {
     let output = shard.query_json(
         "vmap",
         &format!(
-            "SELECT state, map_id, expected_chunks, accepted_chunks, expected_bytes, manifest_digest, source_identity, selection_identity FROM game_vmap_generation WHERE id = {generation_id}"
+            "SELECT state, map_id, expected_chunks, accepted_chunks, expected_bytes, manifest_digest, selection_identity FROM game_vmap_generation WHERE id = {generation_id}"
         ),
     )?;
     let existing = serde_json::from_str(&output).context("parse existing vmap generation")?;
@@ -1824,7 +1824,6 @@ fn matching_generation_state(existing: &serde_json::Value, plan: &VmapPlan) -> R
             "accepted_chunks",
             "expected_bytes",
             "manifest_digest",
-            "source_identity",
             "selection_identity",
         ],
     );
@@ -1837,8 +1836,7 @@ fn matching_generation_state(existing: &serde_json::Value, plan: &VmapPlan) -> R
             && row[2].as_u64() == Some(plan.shard_rows as u64)
             && row[4].as_u64() == Some(plan.total_bytes as u64)
             && row[5].as_str() == Some(plan.manifest.as_str())
-            && row[6].as_str() == Some(plan.source_identity.as_str())
-            && row[7].as_str() == Some(plan.selection_identity.as_str()),
+            && row[6].as_str() == Some(plan.selection_identity.as_str()),
         "vmap generation {} has different metadata from the import plan",
         plan.generation_id
     );
@@ -2523,7 +2521,7 @@ mod tests {
         let plan = VmapPlan {
             map_id: 78,
             ownership: VmapOwnership::Spatial,
-            source_identity: "client fixture".into(),
+            source_identity: "client-data-path:/moved/Data".into(),
             selection_identity: "map=78;fixture".into(),
             spool: VmapSpool::new(78).unwrap(),
             keys: vec![],
@@ -2564,7 +2562,7 @@ mod tests {
                 2,
                 123,
                 "0123",
-                "client fixture",
+                "client-data-path:/original/Data",
                 "map=78;fixture"
             ]);
             assert_eq!(
@@ -2577,7 +2575,6 @@ mod tests {
                 (3, serde_json::json!(1)),
                 (4, serde_json::json!(124)),
                 (5, serde_json::json!("different digest")),
-                (6, serde_json::json!("another client")),
                 (7, serde_json::json!("another scope")),
             ] {
                 let mut changed = row.clone();
