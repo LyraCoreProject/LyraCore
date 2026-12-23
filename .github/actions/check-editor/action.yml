@@ -16,25 +16,9 @@ inputs:
 runs:
   using: composite
   steps:
-    - id: revision
-      shell: bash
-      env:
-        MELD: ${{ inputs.meld }}
-      run: |
-        revision=${MELD:-$(cat .lyracore-editor-rev)}
-        [[ "$revision" =~ ^[0-9a-f]{40}$ ]]
-        echo "commit=$revision" >> "$GITHUB_OUTPUT"
-    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+    - uses: ./.github/actions/check-editor/setup
       with:
-        repository: LyraCoreProject/Meld
-        ref: ${{ steps.revision.outputs.commit }}
-        path: meld
-        persist-credentials: false
-    - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
-      with:
-        go-version-file: meld/go.mod
-        cache-dependency-path: meld/go.sum
-    - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        meld: ${{ inputs.meld }}
     - shell: bash
       env:
         HOST: ${{ inputs.host }}
