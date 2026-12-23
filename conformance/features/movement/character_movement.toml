@@ -43,6 +43,11 @@ function = "passengers_short_bodies_and_other_opcodes_stay_with_the_module"
 rung = "unit"
 
 [[tests]]
+path = "module/src/native/motion_permit.rs"
+function = "a_chased_character_sends_every_heartbeat_until_the_last_creature_stops"
+rung = "unit"
+
+[[tests]]
 path = "module/tests/motion_relay.rs"
 function = "each_movement_the_module_relays_reaches_observers_in_the_transaction_that_applies_it"
 rung = "durable_module"

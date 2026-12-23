@@ -12,7 +12,7 @@ import re
 from struct import pack, unpack_from
 import time
 
-from headless import creates_for, out_of_range, packed_guid
+from headless import creates_for, out_of_range, packed_guid, teleport_ack
 from paths.dungeon_raid import FACTORY, attackers
 from walk_client import check
 from walk_wire import u32, updates
@@ -20,6 +20,8 @@ from walk_wire import u32, updates
 EXCLUSIVE = 'Kills attackers near the Goldshire containers, where class_progression needs a living boar.'
 
 FARLEY = 295
+SPIRIT_HEALER = 6491
+VISIBLE_TO_GHOSTS = 2
 THOR, DUNGAR = 523, 352
 SENTINEL_HILL, STORMWIND = 4, 2
 FARE = 110
@@ -270,9 +272,39 @@ def die(player, observer=None):
     return f'health=0 after engaging creature entry=454 at {tuple(round(v, 2) for v in player.point)}'
 
 
+def learn_as_ghost(player, died_at):
+    """Ask what the 1.12 client asks before it acknowledges the teleport to the graveyard.
+
+    It asks once for each: an unanswered creature stays "Unknown" and will not talk to a ghost, and
+    without the corpse's place the client never offers to reclaim it.
+    """
+    healer = player.nearest(SPIRIT_HEALER)
+    check(healer is not None, 'no Spirit Healer visible from the graveyard')
+    player.send(0x60, pack('<IQ', SPIRIT_HEALER, healer))
+    player.send(0x216)
+    replies = player.collect(auto_ack=False)
+    record = next((body for op, body in replies if op == 0x61), b'')
+    # Four names and the subname precede the type flags.
+    texts = record[4:].split(b'\0', 5)
+    check(record[:4] == pack('<I', SPIRIT_HEALER) and texts[0] == b'Spirit Healer'
+          and u32(texts[5]) & VISIBLE_TO_GHOSTS,
+          f'before the teleport acknowledgement, Spirit Healer query response={record.hex()}')
+    corpse = next((body for op, body in replies if op == 0x216), b'')
+    check(len(corpse) == 21 and corpse[0] == 1
+          and math.dist(unpack_from('<3f', corpse, 5), died_at) < 5,
+          f'before the teleport acknowledgement, corpse query response={corpse.hex()}, '
+          f'died at {died_at}')
+
+
 def release(player):
+    died_at = player.point
     player.send(0x15a)
-    transfers = place_from_packets(player, player.collect())
+    packets = player.collect(auto_ack=False)
+    transfers = place_from_packets(player, packets)
+    learn_as_ghost(player, died_at)
+    for op, body in packets:
+        if op == 0xc7 and packed_guid(body) == player.guid:
+            player.send(0xc7, teleport_ack(body))
     acknowledge_death_movement(player)
     check(player.me.get(190, 0) & GHOST and transfers and player.map == 0
           and math.dist(player.point, WESTFALL_GRAVEYARD) < 5,
@@ -302,7 +334,7 @@ def reclaim(player, ready_at):
 
 
 def spirit_healer(player):
-    healer = npc(player, 6491)
+    healer = npc(player, SPIRIT_HEALER)
     gossip_confirm(player, healer, b'life', 0x222)
     equipment = [player.slot(slot) for slot in range(19)]
     before = {item: (fields.get(46, 0), fields[47]) for item in equipment

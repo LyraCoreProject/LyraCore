@@ -196,51 +196,6 @@ dbc_callsite="$(sed -n '/run_checked_step "standalone DBC catalogue import"/,/--
 case "$dbc_callsite" in *"--apply || exit 1"*) dbc_callsite_fatal=yes ;; *) dbc_callsite_fatal=no ;; esac
 chk_eq "standalone DBC call exits import-world.sh on failure" yes "$dbc_callsite_fatal"
 
-echo "[smoke] taxi fixture restore failure propagation and anchor checks:"
-taxi_restore_out="$(
-  bash -c '
-    set -uo pipefail
-    eval "$(sed -n "/# TAXI RESTORE HELPERS BEGIN/,/# TAXI RESTORE HELPERS END/p" importer/scripts/import-world.sh)"
-    call_q() { return 0; }
-    restore_taxi_fixture_or_fail >/dev/null
-    echo "good_status=$?"
-    call_q() { echo "operator denied"; return 17; }
-    bad_log="$(restore_taxi_fixture_or_fail 2>&1)"
-    echo "bad_status=$?"
-    case "$bad_log" in *"ABORT — restore_taxi_fixture failed"*) echo "bad_abort=yes" ;; *) echo "bad_abort=no" ;; esac
-  '
-)"
-trs() { echo "$taxi_restore_out" | grep "^$1=" | cut -d= -f2; }
-chk_eq "successful taxi restore stays successful" 0 "$(trs good_status)"
-chk_eq "failed taxi restore preserves reducer exit status" 17 "$(trs bad_status)"
-chk_eq "failed taxi restore emits an abort" yes "$(trs bad_abort)"
-restore_callsite="$(sed -n '/echo "\[world\] restore taxi fixture"/,/restore_taxi_fixture_or_fail || exit 1/p' importer/scripts/import-world.sh)"
-case "$restore_callsite" in *"restore_taxi_fixture_or_fail || exit 1"*) restore_callsite_fatal=yes ;; *) restore_callsite_fatal=no ;; esac
-chk_eq "taxi restore call exits import-world.sh on failure" yes "$restore_callsite_fatal"
-
-taxi_anchor_out="$(
-  bash -c '
-    set -uo pipefail
-    eval "$(sed -n "/# TAXI FIXTURE VERIFY BEGIN/,/# TAXI FIXTURE VERIFY END/p" importer/scripts/import-world.sh)"
-    n() { case "$1" in *game_taxi_path_node*) echo 3 ;; *) echo 1 ;; esac; }
-    checked=0; fail=0
-    chk() { checked=$((checked + 1)); [ "$3" -ge "$2" ] || fail=1; }
-    verify_taxi_fixture_anchors
-    echo "success_checked=$checked"
-    echo "success_fail=$fail"
-    n() { case "$1" in *game_taxi_path_node*) echo 3 ;; *game_world_entity*) echo 0 ;; *) echo 1 ;; esac; }
-    checked=0; fail=0
-    verify_taxi_fixture_anchors
-    echo "missing_live_checked=$checked"
-    echo "missing_live_fail=$fail"
-  '
-)"
-ta() { echo "$taxi_anchor_out" | grep "^$1=" | cut -d= -f2; }
-chk_eq "taxi verification checks catalogue + template/spawn/live anchors" 7 "$(ta success_checked)"
-chk_eq "complete taxi fixture satisfies every anchor" 0 "$(ta success_fail)"
-chk_eq "taxi verification still runs every anchor after one miss" 7 "$(ta missing_live_checked)"
-chk_eq "missing live flight master fails verification" 1 "$(ta missing_live_fail)"
-
 echo "[smoke] import-world.sh EventAI catalogue verification:"
 eventai_out="$(
   bash -c '

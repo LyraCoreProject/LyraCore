@@ -595,7 +595,6 @@ fn apply_xp(ctx: &ReducerContext, p: &mut WorldEntity, amount: u64) {
     let mut old = crate::stats::level_base(ctx, race, class, p.level);
     while p.level < progression.level {
         p.level += 1;
-        crate::skill::raise_combat_caps(ctx, p.guid, p.level);
         let new = crate::stats::apply_level_stats(ctx, p, race, class, p.level);
         LevelupEvent::send(ctx, p.guid, levelup_event(p, &old, &new));
         old = new;
@@ -611,19 +610,13 @@ fn apply_xp(ctx: &ReducerContext, p: &mut WorldEntity, amount: u64) {
     }
     crate::character::restart_level_played_time(ctx, p.guid);
     p.next_level_xp = progression.next_level_xp;
-    // Keep current power within the base maximum until vitals restore gear and aura bonuses.
-    refill_level_pools(p);
     let entities = ctx.db.game_world_entity();
     if let Some(placeholder) = entities.guid().find(p.guid) {
         let moved = std::mem::replace(p, placeholder);
-        moved.update(ctx);
-        crate::spell::recompute_vitals(ctx, p.guid);
-        crate::spell::recompute_sheet(ctx, p.guid);
-        if let Some(fresh) = entities.guid().find(p.guid) {
-            *p = fresh;
-        }
+        *p = crate::stats::finish_level_change(ctx, moved, true);
+    } else {
+        refill_level_pools(p);
     }
-    refill_level_pools(p);
     crate::creatures::owner_levelled(ctx, p.guid, p.level);
     if p.level >= LEVEL_CAP {
         if let Some(mut character) = crate::helpers::character_by_guid(ctx, p.guid) {

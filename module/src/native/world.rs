@@ -984,17 +984,13 @@ pub(super) fn receive(
             ctx, connection, player, opcode, body,
         )?);
     }
+    // vmangos `WorldSession::Update` drops the requests of a Character that has left its map. One on
+    // the same map asks for its corpse and for the creatures it sees before it acknowledges.
     if player.teleport == Some(super::teleport::NativeTeleport::WorldPort)
-        && opcode == codec::CMSG_LOGOUT_REQUEST_OPCODE
-    {
-        return Ok(());
-    }
-    if player.teleport.is_some()
         && !matches!(
             opcode,
             codec::CMSG_PING_OPCODE
                 | codec::CMSG_PLAYER_LOGOUT_OPCODE
-                | codec::CMSG_LOGOUT_REQUEST_OPCODE
                 | codec::CMSG_LOGOUT_CANCEL_OPCODE
         )
     {
@@ -1012,6 +1008,9 @@ pub(super) fn receive(
     }
     let fall_reset = opcode == codec::CMSG_MOVE_FALL_RESET_OPCODE;
     if fall_reset || lyracore_shared::opcodes::movement::is_slice_move(opcode) {
+        if player.teleport.is_some() {
+            return Ok(());
+        }
         let movement = codec::ClientMovement::decode(body).map_err(|error| error.to_string())?;
         let Some((mover_guid, permitted)) = super::motion_permit::mover(ctx, &player) else {
             return Ok(());
@@ -1093,6 +1092,10 @@ pub(super) fn receive(
     let message =
         lyracore_protocol::world::decode(opcode, body).map_err(|error| error.to_string())?;
     if let Some(receipt) = codec::acknowledged_move(&message) {
+        // Its pose can be from before the teleport; docs/benilla-compatibility.md#movement-controls.
+        if player.teleport.is_some() {
+            return Ok(());
+        }
         return movement_receipt(ctx, player, &message, receipt);
     }
     if let ClientOpcodeMessage::CMSG_MOVE_TIME_SKIPPED(skip) = &message {

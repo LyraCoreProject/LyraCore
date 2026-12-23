@@ -1,3 +1,5 @@
+#[path = "trainer_professions/class_lessons.rs"]
+mod class_lessons;
 mod support;
 
 use lyracore_package_delta::fixture_ids::{FIXTURE_MOUNT_SPELL, PROFESSION_TRAINER_ENTRY};

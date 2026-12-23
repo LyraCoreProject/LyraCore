@@ -2,7 +2,7 @@ use lyracore_shared::movement_flags;
 use lyracore_shared::movement_path::{
     catmull_rom, catmull_rom_slopes, catmull_rom_weights, extrapolated_start,
 };
-use spacetimedb::{reducer, table, ReducerContext, ScheduleAt, Table, TimeDuration};
+use spacetimedb::{table, ReducerContext, ScheduleAt, Table, TimeDuration};
 
 use crate::aoi::game_aoi_viewer;
 use crate::world::{MoveClock, Position};
@@ -13,15 +13,6 @@ pub(crate) use catalogue::{
     game_taxi_node, game_taxi_path, game_taxi_path_node, game_taxi_path_transition, GameTaxiNode,
     GameTaxiPath, GameTaxiPathNode, GameTaxiPathTransition,
 };
-
-#[reducer]
-pub fn restore_taxi_fixture(ctx: &ReducerContext) -> Result<(), String> {
-    use lyracore_shared::constants::taxi_fixture::{FLIGHT_MASTER_GUID, MAP_ID};
-    crate::helpers::require_operator(ctx)?;
-    WorldEntity::delete(ctx, FLIGHT_MASTER_GUID);
-    crate::seed::seed_taxi_fixture(ctx);
-    crate::creatures::tick::load_creature(ctx, MAP_ID, 0, FLIGHT_MASTER_GUID, false)
-}
 
 #[table(
     accessor = game_character_taxi_node,

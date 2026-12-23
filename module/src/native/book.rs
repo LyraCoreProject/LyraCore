@@ -493,6 +493,50 @@ mod cooldown_tests {
     use spacetimedb::Timestamp;
 
     #[test]
+    fn login_reports_hearthstone_and_potion_category_time_after_one_second() {
+        use lyracore_protocol::messages::vanilla::{
+            opcodes::ServerOpcodeMessage, SMSG_INITIAL_SPELLS,
+        };
+
+        let timer = |spell_id, item_id, category, own_ms: i64, shared_ms: i64| {
+            let row = crate::SpellCd {
+                id: spell_id as u64,
+                caster_guid: 1,
+                spell_id,
+                item_id,
+                category,
+                ready_at: Timestamp::from_micros_since_unix_epoch(own_ms * 1000),
+                category_ready_micros: shared_ms * 1000,
+                held_spell_ready_micros: 0,
+            };
+            initial_cooldown(row, 1_000_000).unwrap()
+        };
+        let book = SMSG_INITIAL_SPELLS {
+            unknown1: 0,
+            initial_spells: vec![],
+            cooldowns: vec![
+                timer(8690, 6948, 89, 0, 3_600_000),
+                timer(439, 118, 4, 120_000, 120_000),
+            ],
+        };
+        let packet =
+            super::super::bounded(ServerOpcodeMessage::SMSG_INITIAL_SPELLS(Box::new(book)));
+        assert_eq!(packet.opcode, 0x12a);
+        let mut expected = vec![0, 0, 0, 2, 0];
+        for (spell, item, category, own, shared) in [
+            (8690u16, 6948u16, 89u16, 0u32, 3_599_000u32),
+            (439, 118, 4, 119_000, 119_000),
+        ] {
+            for field in [spell, item, category] {
+                expected.extend(field.to_le_bytes());
+            }
+            expected.extend(own.to_le_bytes());
+            expected.extend(shared.to_le_bytes());
+        }
+        assert_eq!(packet.body, expected);
+    }
+
+    #[test]
     fn login_preserves_the_item_and_encodes_held_recovery() {
         let timer = |end| crate::SpellCd {
             id: 1,
