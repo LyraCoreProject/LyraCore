@@ -1,15 +1,16 @@
-"""Check the Source Checkout's editor command inside a fresh Linux desktop session."""
+"""Check the editor command in a Source Checkout or a Release Project Folder."""
 
+import argparse
 import os
 from pathlib import Path
+import shutil
 import signal
 import subprocess
 import time
 
 
-def wait_for_frontend(cli, logs):
-    # The first launch fetches and builds Meld before starting the desktop.
-    deadline = time.monotonic() + 15 * 60
+def wait_for_frontend(cli, logs, timeout):
+    deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         if cli.poll() is not None:
             raise RuntimeError(f"lyracore editor exited early with status {cli.returncode}")
@@ -19,23 +20,21 @@ def wait_for_frontend(cli, logs):
     raise RuntimeError("Meld did not log its frontend welcome message")
 
 
-def meld_process(cli):
-    revision = Path(".lyracore-editor-rev").read_text().strip()
-    binary = Path(".lyracore/editor", revision, "build/bin/Meld").resolve()
+def meld_process(cli, binary):
     children = Path(f"/proc/{cli.pid}/task/{cli.pid}/children").read_text().split()
     for pid in children:
         process = Path("/proc", pid)
         if (process / "exe").resolve() == binary:
             return process
-    raise RuntimeError("The CLI has no running child from the pinned Meld installation")
+    raise RuntimeError(f"The CLI has no running child from {binary}")
 
 
-def check_desktop(process, client):
+def check_desktop(process, command, settings):
     expected = {
         "MELD_LYRACORE_URL": "http://127.0.0.1:3000",
         "MELD_LYRACORE_DATABASE": "lyracore",
         "MELD_LYRACORE_TOKEN_FILE": Path(".lyracore/native-owner-token").resolve(strict=True),
-        "MELD_WOW_PATH": client.resolve(strict=True),
+        **settings,
     }
     environment = (process / "environ").read_bytes().split(b"\0")
     for name, value in expected.items():
@@ -43,7 +42,7 @@ def check_desktop(process, client):
             raise RuntimeError(f"Meld did not receive the expected {name}")
 
     # The welcome page reads session settings without querying the Realm.
-    subprocess.run(["./lyracore", "sql", "SELECT id FROM game_account"], timeout=15, check=True)
+    subprocess.run([command, "sql", "SELECT id FROM game_account"], timeout=15, check=True)
 
 
 def stop(cli, desktop):
@@ -61,27 +60,47 @@ def stop(cli, desktop):
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--release", type=Path, help="Root of the unpacked Official Release")
+    release = parser.parse_args().release
     scratch = Path(os.environ["RUNNER_TEMP"])
+    if release:
+        command = "lyracore"
+        binary = (release / "libexec/meld").resolve(strict=True)
+        compiler = (release / "libexec/lyracore-importer").resolve(strict=True)
+        settings = {"MELD_LYRACORE_SPELL_COMPILER": compiler}
+        timeout = 60
+    else:
+        command = "./lyracore"
+        revision = Path(".lyracore-editor-rev").read_text().strip()
+        binary = Path(".lyracore/editor", revision, "build/bin/Meld").resolve()
+        settings = {"MELD_WOW_PATH": (scratch / "client").resolve(strict=True)}
+        timeout = 15 * 60  # The first launch fetches and builds Meld.
+
     output = scratch / "meld-desktop"
     output.mkdir()
     cli = subprocess.Popen(
-        ["./lyracore", "editor"], start_new_session=True,
+        [command, "editor"], start_new_session=True,
         env={**os.environ, "XDG_CACHE_HOME": str(output)},
     )
     desktop = None
     try:
         try:
-            wait_for_frontend(cli, output / "Meld/logs")
-            desktop = meld_process(cli)
-            check_desktop(desktop, scratch / "client")
+            wait_for_frontend(cli, output / "Meld/logs", timeout)
+            desktop = meld_process(cli, binary)
+            check_desktop(desktop, command, settings)
             time.sleep(6)  # Match Meld's smoke-linux.sh delay before capturing the window.
         finally:
-            subprocess.run(
-                ["import", "-window", "root", output / "desktop.png"], timeout=10, check=True
-            )
-        if cli.poll() is not None or meld_process(cli) != desktop:
+            if release:
+                # Xvfb's framebuffer gives us a picture without installing ImageMagick.
+                shutil.copyfile(scratch / "Xvfb_screen0", output / "desktop.xwd")
+            else:
+                subprocess.run(
+                    ["import", "-window", "root", output / "desktop.png"], timeout=10, check=True
+                )
+        if cli.poll() is not None or meld_process(cli, binary) != desktop:
             raise RuntimeError("Meld exited after mounting its frontend")
-        print("Meld mounted its frontend with the checkout's client and running Realm")
+        print("Meld mounted its frontend with the project's running Realm")
     finally:
         stop(cli, desktop)
 

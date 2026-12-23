@@ -443,7 +443,11 @@ fn command(mode: &'static str, flags: &mut Flags, shard: &Shard) -> Result<Comma
             id: flags
                 .parsed(mode)?
                 .context("--read-spell-source needs an id")?,
-            dump: flags.required("--dump", mode)?,
+            dump: flags
+                .value("--dump")
+                .or_else(|| std::env::var("MELD_LYRACORE_WORLD_SOURCE").ok())
+                .filter(|path| !path.is_empty())
+                .context("--read-spell-source needs --dump or MELD_LYRACORE_WORLD_SOURCE pointing to the World Source SQLite file")?,
         },
         "--dbc-diff" => {
             flags.switch(mode);
