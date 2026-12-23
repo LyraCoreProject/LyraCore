@@ -38,18 +38,47 @@ Use `--lan` only on a network you trust. It is not a way to host a server.
 
 ## Security
 
-Never expose ports 3000, 3724 or 8085 to the internet, and never port-forward them.
+A LAN Realm is for people you trust. Never expose ports 3000, 3724 or 8085 to the internet, and never
+port-forward them. If you chose another HTTP port, the same applies to it.
 
-- **Port 3000 is an administrative endpoint.** Game clients never use it. A local Realm is
-  published with `debug_reducers`, and debug operations can change Character and world state, so
-  this endpoint must stay private.
-- **There is no TLS.** The logon exchange is the client's original SRP6 from 2004, unencrypted.
-- **The logon port has only the Logon Limiter.** It allows three attempts a
-  connection, ten failed logons an address each minute, and eight open logon connections an
-  address. The session key stored at logon expires after one hour and then refuses new world
-  handshakes; World Sessions already open continue.
+**The HTTP port, 3000 by default,** is for the Operator. Game clients never use it.
 
-Running a Realm for real players is separate hardening work: a build without debug reducers, a
-firewalled port 3000, denial-of-service guards, the realm address, launch order and backups.
-`lyracore dev up` gives you none of it. [danger-zones.md](./danger-zones.md) records the
-deployment requirements.
+- It listens on `127.0.0.1` only, with `--lan` too.
+- It refuses requests from web pages on other sites, and requests that are not addressed to
+  `localhost`, a loopback address or the address it listens on.
+- Only the Operator can create a database through it.
+- Debug commands are still compiled into every alpha. They can change Characters and the world, and
+  each one requires the Operator's identity.
+- Other programs and users on the same machine can still connect to it. Run the Realm on a machine
+  whose users you trust.
+
+**The Operator's credentials** are in the project folder, in `.lyracore`. The CLI creates that folder
+so that only your user can open it, and `lyracore start` corrects an older folder. If it cannot, it
+prints a warning and starts anyway. The folder also holds the Realm's data. Do not share it or put it
+where others can read it.
+
+**The logon and world ports, 3724 and 8085,** are for players.
+
+- **There is no TLS.** The logon exchange is the client's original SRP6 from 2004. After logon only
+  the packet headers are encrypted, so others on the network can read chat and mail.
+- **Logons are limited.** The Logon Limiter allows three attempts a connection, ten failed
+  logons an address each minute, and eight open logon connections an address. The Session key stored
+  at logon expires after one hour and then refuses new world handshakes. World Sessions already open
+  continue.
+- **Players are otherwise not limited, except in chat.** One player who sends too many requests can
+  slow the Realm for everyone.
+- **Movement is trusted.** The Module records movement that looks impossible, but it does not refuse
+  or correct it. A modified client can cheat.
+
+**Accounts** have these rights when you create them:
+
+- No Account has GM commands until you grant them with `lyracore character gm NAME true`. That
+  includes `TEST`, the Account every new Realm has. Nobody can log on to `TEST` until you set its
+  password.
+- Every new Account can use `.speed` and `.tele`, the Alpha Test Tools. The
+  [release notes](./release-notes-0.1.md#what-does-not-work-or-not-yet) say how to turn them off.
+
+A public Realm needs work that LyraCore has not done: checks on movement, limits on what each player
+can send, protection against denial of service, and a build without debug commands.
+[Danger zones](./danger-zones.md) records the deployment requirements.
+[`SECURITY.md`](../SECURITY.md) says how to report a weakness.

@@ -137,6 +137,6 @@ replaces it with the Alliance early game.
 - [CLI command reference](https://github.com/LyraCoreProject/lyracore-cli/blob/main/docs/commands.md)
 
 To contribute, start with [`CONTRIBUTING.md`](../CONTRIBUTING.md). Questions go through
-[`SUPPORT.md`](../SUPPORT.md). Report a security problem through GitHub's private
-[vulnerability reporting](https://github.com/LyraCoreProject/LyraCore/security/advisories/new),
-never in a public issue.
+[`SUPPORT.md`](../SUPPORT.md). Report a security problem in a private message to a
+maintainer on the [LyraCore Discord](https://discord.gg/wxWHS3Tbj), never in a public issue.
+[`SECURITY.md`](../SECURITY.md) says what counts as one.
