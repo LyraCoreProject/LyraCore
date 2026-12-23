@@ -335,11 +335,11 @@ fn collect_slice(
                     bail!("{name} is not a root terrain ADT (split-file format is post-vanilla)");
                 };
                 if tile_matches(&root.mcnk_chunks, tx, ty) {
-                    accepted = Some((root, name.clone()));
+                    accepted = Some(root);
                     break;
                 }
             }
-            let Some((root, which)) = accepted else {
+            let Some(root) = accepted else {
                 if !any_file {
                     println!(
                         "terrain: WARN tile ({tx},{ty}) has no ADT in the client ({} / {}); \
@@ -361,12 +361,15 @@ fn collect_slice(
                 (cell_x_min, cell_x_max, cell_y_min, cell_y_max),
                 &mut rows,
             )?;
-            println!("terrain: {which} → {} cells so far", rows.len());
         }
     }
     if rows.is_empty() {
         bail!("no MCNK cells intersected the slice — bad tile mapping or empty ADTs");
     }
+    println!(
+        "terrain: {map_name} (map {map_id}) — {tiles_read} tiles, {} cells",
+        rows.len()
+    );
     let checked = interp_check(&rows, cx0, cy0)?;
     println!(
         "terrain: slice {} map {map_id} self-check — interpolated z at sample ({cx0:.1},{cy0:.1}) = {checked:.3} (expected ≈ {cz_expect:.3})",
