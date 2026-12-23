@@ -162,7 +162,6 @@ STUB_MODE=repair-fail STUB_ROW_COUNT=150 run_import
 check "repair failure stops the run" test "$code" -ne 0
 check "diagnostics name the reducer and destination" contains "$out" "debug_repair_after_publish against 'lyracore' at http://127.0.0.1:3000 failed (exit 17)"
 check "diagnostics preserve the reducer error" contains "$out" 'repair refused by test operator'
-check "taxi restore cannot mask repair failure" not_contains "$stub_log" 'restore_taxi_fixture'
 check "verification does not run after failed repair" not_contains "$out" 'GameObjects written'
 
 echo

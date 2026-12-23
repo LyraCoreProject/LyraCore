@@ -710,7 +710,7 @@ fn taxi_catalogue(
     let network = taxi_network_nodes(paths, &spell_taxi_path_ids(mount_dump)?);
     let mut warnings = Vec::new();
     let mut node_ids = HashSet::with_capacity(nodes.rows().len());
-    let mut node_rows = Vec::with_capacity(nodes.rows().len() + 2);
+    let mut node_rows = Vec::with_capacity(nodes.rows().len());
     for row in nodes.rows() {
         let id = row.id.id;
         if id >= fixture::STORAGE_ID_FLOOR {
@@ -772,23 +772,13 @@ fn taxi_catalogue(
                 .with("in_taxi_network", network.get(&id).copied().unwrap_or(true)),
         ));
     }
-    for client_node_id in [
-        fixture::SOURCE_CLIENT_NODE_ID,
-        fixture::DESTINATION_CLIENT_NODE_ID,
-    ] {
-        if node_ids.contains(&client_node_id) {
-            bail!(
-                "TaxiNodes.dbc node {client_node_id} collides with a reserved fixture client node id"
-            );
-        }
-    }
     if paths.rows().is_empty() {
         bail!("taxi DBC catalogue is incomplete: TaxiPath=0 rows");
     }
 
     let mut path_ids = HashSet::with_capacity(paths.rows().len());
     let mut route_keys = HashSet::with_capacity(paths.rows().len());
-    let mut path_rows = Vec::with_capacity(paths.rows().len() + 1);
+    let mut path_rows = Vec::with_capacity(paths.rows().len());
     for row in paths.rows() {
         let id = row.id.id;
         let source = row.source_taxi_node.id;
@@ -824,7 +814,7 @@ fn taxi_catalogue(
     let mut point_ids = HashSet::with_capacity(path_nodes.rows().len());
     let mut point_ordinals = HashSet::with_capacity(path_nodes.rows().len());
     let mut paths_with_points = HashSet::with_capacity(paths.rows().len());
-    let mut point_rows = Vec::with_capacity(path_nodes.rows().len() + fixture::POINT_IDS.len());
+    let mut point_rows = Vec::with_capacity(path_nodes.rows().len());
     let mut dangling_points = 0usize;
     for row in path_nodes.rows() {
         let id = row.id.id;
@@ -898,87 +888,6 @@ fn taxi_catalogue(
         paths: path_rows.len(),
         path_nodes: point_rows.len(),
     };
-
-    node_rows.extend([
-        (
-            fixture::SOURCE_NODE_STORAGE_ID,
-            Row::new()
-                .with("id", fixture::SOURCE_NODE_STORAGE_ID)
-                .with("client_node_id", fixture::SOURCE_CLIENT_NODE_ID)
-                .with("map_id", fixture::MAP_ID)
-                .with("x", fixture::SOURCE_X)
-                .with("y", fixture::SOURCE_Y)
-                .with("z", fixture::SOURCE_Z)
-                .with("name", fixture::SOURCE_NAME)
-                .with("mount_display_horde", fixture::MOUNT_DISPLAY_HORDE)
-                .with("mount_display_alliance", fixture::MOUNT_DISPLAY_ALLIANCE)
-                .with("own_mount_horde", true)
-                .with("own_mount_alliance", true)
-                .with("in_taxi_network", true),
-        ),
-        (
-            fixture::DESTINATION_NODE_STORAGE_ID,
-            Row::new()
-                .with("id", fixture::DESTINATION_NODE_STORAGE_ID)
-                .with("client_node_id", fixture::DESTINATION_CLIENT_NODE_ID)
-                .with("map_id", fixture::MAP_ID)
-                .with("x", fixture::DESTINATION_X)
-                .with("y", fixture::DESTINATION_Y)
-                .with("z", fixture::DESTINATION_Z)
-                .with("name", fixture::DESTINATION_NAME)
-                .with("mount_display_horde", fixture::MOUNT_DISPLAY_HORDE)
-                .with("mount_display_alliance", fixture::MOUNT_DISPLAY_ALLIANCE)
-                .with("own_mount_horde", true)
-                .with("own_mount_alliance", true)
-                .with("in_taxi_network", true),
-        ),
-    ]);
-    path_rows.push((
-        fixture::PATH_ID,
-        taxi_path(
-            fixture::PATH_ID,
-            fixture::SOURCE_NODE_STORAGE_ID,
-            fixture::DESTINATION_NODE_STORAGE_ID,
-            fixture::FARE,
-        ),
-    ));
-    for (id, node_index, x, y, z) in [
-        (
-            fixture::POINT_IDS[0],
-            0,
-            fixture::SOURCE_X,
-            fixture::SOURCE_Y,
-            fixture::SOURCE_Z,
-        ),
-        (
-            fixture::POINT_IDS[1],
-            1,
-            fixture::MIDPOINT_X,
-            fixture::MIDPOINT_Y,
-            fixture::MIDPOINT_Z,
-        ),
-        (
-            fixture::POINT_IDS[2],
-            2,
-            fixture::DESTINATION_X,
-            fixture::DESTINATION_Y,
-            fixture::DESTINATION_Z,
-        ),
-    ] {
-        point_rows.push((
-            (fixture::PATH_ID, node_index, id),
-            Row::new()
-                .with("id", id)
-                .with("path_id", fixture::PATH_ID)
-                .with("node_index", node_index)
-                .with("map_id", fixture::MAP_ID)
-                .with("x", x)
-                .with("y", y)
-                .with("z", z)
-                .with("flags", 0)
-                .with("delay_ms", 0),
-        ));
-    }
 
     let transition_rows = taxi_transitions(mount_dump, path_nodes, &mut warnings)?;
     node_rows.sort_by_key(|(id, _)| *id);
@@ -1809,9 +1718,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn taxi_catalogue_is_deterministic_and_restores_the_reserved_fixture() {
-        use lyracore_shared::constants::taxi_fixture as fixture;
-
+    fn taxi_catalogue_does_not_depend_on_dbc_record_order() {
         let (nodes, paths, points) = synthetic_taxi_catalogue();
         let first = catalogue_with_mounts(&nodes, &paths, &points)
             .unwrap()
@@ -1827,45 +1734,6 @@ pub(crate) mod tests {
         assert_eq!(
             first, second,
             "DBC record order must not change emitted SQL"
-        );
-
-        let all = first
-            .iter()
-            .flat_map(TableLoad::text)
-            .collect::<Vec<_>>()
-            .join("\n");
-        for id in [
-            fixture::SOURCE_NODE_STORAGE_ID,
-            fixture::DESTINATION_NODE_STORAGE_ID,
-            fixture::PATH_ID,
-            fixture::POINT_IDS[0],
-            fixture::POINT_IDS[1],
-            fixture::POINT_IDS[2],
-        ] {
-            assert!(
-                all.contains(&id.to_string()),
-                "successful replacement omitted reserved fixture id {id}"
-            );
-        }
-
-        use lyracore_shared::constants::taxi_protocol;
-        assert_eq!(taxi_protocol::CLIENT_NODE_ID_MAX, 8 * u32::BITS);
-        assert_eq!(
-            fixture::DESTINATION_CLIENT_NODE_ID,
-            taxi_protocol::CLIENT_NODE_ID_MAX,
-            "the fixture pins the final representable vanilla taxi-mask bit"
-        );
-        assert!(
-            all.contains(&format!(
-                "id={},client_node_id={},map_id=0,",
-                fixture::SOURCE_NODE_STORAGE_ID,
-                fixture::SOURCE_CLIENT_NODE_ID
-            )) && all.contains(&format!(
-                "id={},client_node_id={},map_id=0,",
-                fixture::DESTINATION_NODE_STORAGE_ID,
-                fixture::DESTINATION_CLIENT_NODE_ID
-            )),
-            "fixture storage ids and client ids must remain separate: {all}"
         );
     }
 
@@ -1957,23 +1825,6 @@ pub(crate) mod tests {
             .to_string()
             .contains("outside the vanilla client taxi-mask range"));
         }
-
-        let wire_collision = DbcTaxiNodes {
-            rows: vec![taxi_node_row(
-                lyracore_shared::constants::taxi_fixture::SOURCE_CLIENT_NODE_ID,
-                "wire collision",
-                [1, 2],
-                0.0,
-            )],
-        };
-        assert!(catalogue_with_mounts(
-            &wire_collision,
-            &DbcTaxiPath { rows: vec![] },
-            &DbcTaxiPathNode { rows: vec![] }
-        )
-        .unwrap_err()
-        .to_string()
-        .contains("reserved fixture client node id"));
     }
 
     #[test]

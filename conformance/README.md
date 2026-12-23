@@ -454,8 +454,7 @@ Deltas. The snapshot has two source tiers:
 
 This distinction preserves the world-building callbacks. `seed::init` and the importer reducers reach
 creature spawning, the EventAI engine, movement, combat and Native Host spell notices, and
-`importer/scripts/import-world.sh` then calls `debug_repair_after_publish` and
-`restore_taxi_fixture`. Tier B changes mean the restored world can differ from a fresh import. Mixed
+`importer/scripts/import-world.sh` then calls `debug_repair_after_publish`. Tier B changes mean the restored world can differ from a fresh import. Mixed
 files that both build the world and run gameplay stay in Tier A in full.
 
 `tests/import_contract.rs` fails when a compiled Module source belongs to neither tier, or when a

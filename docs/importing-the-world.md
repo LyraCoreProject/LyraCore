@@ -1,8 +1,7 @@
 # Importing the world
 
-A new Realm holds a fixture: a few demo creatures, one questgiver, a gather node or two, and a
-flight master with one short test route. On a single Shard, `lyracore import` replaces
-that fixture with `full-world`. This profile imports both continents, all source maps, the
+The world of a new Realm is empty: no creature, object or quest is in it. On a single Shard,
+`lyracore import` fills it with `full-world`. This profile imports both continents, all source maps, the
 creature and quest catalogues, and the available instance content. Some encounters still lack gameplay support.
 
 For a quicker look at the Alliance early game, run this command in a running Realm’s project folder.

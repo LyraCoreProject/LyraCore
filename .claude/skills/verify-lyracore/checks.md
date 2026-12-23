@@ -297,8 +297,8 @@ Setup. A Hunter who knows Tame Beast and has no pet, next to a tameable boar at 
 Tests: `mount.rs`. Scenario: the mount block in `check_world_objects`.
 
 Setup. The reins are item 5090054 (spell 50310, +60% speed, riding skill 75 required). Run
-`call debug_grant_item <guid> 5090054 1`. For the trainer, run `call debug_seed_scenario_fixtures`,
-then `call debug_spawn_at_feet <guid> 51007 3.0` and keep 100 copper. Otherwise skip it with
+`call debug_seed_scenario_fixtures`, then `call debug_grant_item <guid> 5090054 1`. For the trainer,
+run `call debug_spawn_at_feet <guid> 51007 3.0` and keep 100 copper. Otherwise skip it with
 `call debug_learn_riding <guid> 75`.
 
 - Without riding skill the reins give a training refusal and change nothing. Buying the Apprentice
