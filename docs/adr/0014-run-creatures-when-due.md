@@ -1,6 +1,7 @@
 # 0014. Run a creature when it has something to do
 
-Accepted, 2026-12-23, up to stage 2 (§6). Its gain is not measured yet.
+Accepted, 2026-12-23, up to stage 2 (§6). Stage 2 is built and measured. It missed its target, so
+stages 3 to 5 are on hold (§4).
 
 The creature pass visits every awake creature of its slice at every firing, whether or not the
 creature has anything to do. On a full world most of the pass goes on finding that out.
@@ -71,15 +72,28 @@ as before. When a player walks up to one whose pause is over, it sets off within
 of half a second. After that it sets off when it did before. Creatures roll in another order, so
 conformance traces that hold those rolls may need recording again.
 
-## 4. Expected gain
+## 4. Measured gain
 
-An estimate, not a measurement: from 81 ms a firing to about 17 to 25 ms, **3 to 5 times less**.
+Stage 2 against alpha.13 on Argus, 2026-12-23: one full world, no players, 4.5 minutes each, one run
+each, the old Module first. The machine was busier in the second run (load 5.2 against 1.9).
 
-- About 9 ms of idle movement is real work and stays, as does maintenance.
-- The other listed steps, about 68 ms with the rest of idle movement, shrink with the visits: by
-  about 7 times while each creature keeps a beat of 4 seconds, and further with a longer one.
-- Sense firings should gain most, because their wander steps spread over all firings.
-- Combat gains little.
+| | Before | After |
+| --- | ---: | ---: |
+| Move, median ms | 86.1 | 82.9 |
+| Proximity, median ms | 95.4 | 93.3 |
+| Sense, median ms | 193.6 | 93.4 |
+| All firings, weighted mean ms | 105.5 | 91.2 |
+| Idle visits in a Move firing | 1,268 | 386 |
+| Idle movement in a Move firing, mean ms | 31.2 | 31.2 |
+
+- **Spreading the wander steps worked.** The median Sense firing no longer overruns its 125 ms.
+- **Skipping visits did not.** Less than a third of the visits took the same time, so the number of
+  visits is not what idle movement costs. What it does cost is not known.
+- An overrun costs more than its own length. The scheduler counts from the time a firing was due and
+  skips the slots that passed, so a firing that ends 130 ms after it was due is followed by one at
+  250 ms. The share of firings over 125 ms therefore matters more than the median.
+
+Stages 3 and 4 rest on the same assumption as the part that failed. They need a CPU profile first.
 
 ## 5. Rejected
 
@@ -90,13 +104,13 @@ An estimate, not a measurement: from 81 ms a firing to about 17 to 25 ms, **3 to
 
 ## 6. Stages
 
-Each stage ships by itself and is measured on a full-world Realm against the one before it. Work
-stops if stage 2 does not remove most of the idle time on Move firings.
+Each stage ships by itself and is measured on a full-world Realm against the one before it. The rule
+was to stop if stage 2 did not remove most of the idle time on Move firings. It did not (§4).
 
 | Stage | Change |
 | --- | --- |
 | 1 | The counts in §1. Done from existing logs |
-| 2 | Waits and beats for idle movement and patrol |
-| 3 | EventAI timers |
-| 4 | Sight for what moved |
-| 5 | Active cells by change instead of a sweep, and leg landings by due time |
+| 2 | Waits and beats for idle movement and patrol. Built |
+| 3 | EventAI timers. On hold |
+| 4 | Sight for what moved. On hold |
+| 5 | Active cells by change instead of a sweep, and leg landings by due time. On hold |
