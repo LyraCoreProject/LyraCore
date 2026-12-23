@@ -17,6 +17,10 @@ up by hand.
 | openssl | OpenSSL 3 or newer | `dev up` uses this command to create its signing keys. LibreSSL is refused. |
 | wasm-opt | any current (optional) | `spacetime publish` uses it to optimise the Module. Without it, the publish still succeeds and prints `Could not find wasm-opt to optimise the module`. The package is called `binaryen` on Ubuntu, Debian and Homebrew. |
 
+The [World Editor](./world-editor.md#in-a-source-checkout) is optional and needs more tools: make,
+Go and Bun, and on Linux also pkg-config and the GTK 3 and WebKitGTK 4.1 development packages.
+`lyracore editor` checks for them on its first run.
+
 The Native Host builds with the same Rust version, 1.97.1, pinned in
 `native-host/rust-toolchain.toml`. If rustup does not have it, `dev up` installs it.
 

@@ -7,15 +7,36 @@ new look therefore shows in the world at once.
 
 ## Run it
 
-The World Editor currently needs a Source Checkout. The Official Release does not contain it, and
-`lyracore editor` says so in a Release Project Folder.
+The Realm must be running. `lyracore editor` keeps running in the terminal until you close Meld or
+press Ctrl+C.
+
+### On the Official Release
+
+The Official Release contains the editor, so there is nothing to build. In your project folder, run:
+
+```bash
+lyracore start
+lyracore editor
+```
+
+On Linux the editor needs WebKitGTK 4.1. If it is missing, the command names the package to install:
+
+| Distribution | Package |
+| --- | --- |
+| Debian, Ubuntu | `libwebkit2gtk-4.1-0` |
+| Arch | `webkit2gtk-4.1` |
+| Fedora | `webkit2gtk4.1` |
+
+A Custom Release contains the editor only if it was built with [`lyracore build --editor
+DIR`](https://github.com/LyraCoreProject/lyracore-cli/blob/main/docs/commands.md#build). Without it,
+`lyracore editor` says that the Release was built without the World Editor.
+
+### In a Source Checkout
 
 ```bash
 ./lyracore dev up        # or ./lyracore dev watch
 ./lyracore editor
 ```
-
-### Build and requirements
 
 On first use, `lyracore editor` builds the Meld commit pinned in `.lyracore-editor-rev` into
 `.lyracore/editor/<rev>/` with Meld's Makefile. The build takes a few minutes. Later runs start the
@@ -26,7 +47,8 @@ The build needs:
 - Git, make, Go and Bun
 - on Linux, also a C compiler, pkg-config and the GTK 3 and webkit2gtk 4.1 development packages
 
-The command names what is missing before it downloads anything.
+The command checks all of these before it downloads anything, and names the first one that is
+missing.
 
 ### Connection settings
 
@@ -34,10 +56,10 @@ Meld starts connected to the local Realm:
 
 | Setting | Value |
 | --- | --- |
-| Address | `http://127.0.0.1:3000` |
+| Address | `http://127.0.0.1:` and the HTTP port of the project folder or checkout, 3000 by default |
 | Shard | `lyracore` |
 | Owner Token | the path `.lyracore/native-owner-token`; Meld reads the token from that file |
-| Client folder | the parent of the configured `client-data` path (`./lyracore config set client-data PATH`) |
+| Client folder | the parent of the configured `client-data` path (`lyracore config set client-data PATH`) |
 
 Without `client-data`, Meld uses the client folder it already knows. If it knows none, it has no
 client folder until you pick one.
@@ -64,6 +86,8 @@ Play Here and Launch both call
 world is teleported. A logged-out character enters the world at that spot at its next login.
 
 ## With Development reload
+
+This section applies to a Source Checkout.
 
 `lyracore dev watch` publishes the Module again with `clear=false`, so the Operator claim and the
 spawn rows stay. Meld keeps working across a reload. A reload changes Module code, not spawns, so
@@ -209,7 +233,10 @@ another copy. A spell save does not change `patch-3.MPQ`.
 
 ### Spell compiler
 
-The `./lyracore` launcher supplies `MELD_LYRACORE_SPELL_COMPILER`, which names
+In a Release, `lyracore editor` sets `MELD_LYRACORE_SPELL_COMPILER` to the importer that the Release
+contains, unless you set the variable yourself.
+
+In a Source Checkout, the `./lyracore` launcher supplies the variable, which names
 `native-host/editor-spells.py`. A direct Meld launch must set this variable too. The script runs the
 importer from this checkout with Cargo and builds it on first use. This does not change the pinned
 `lyracore-cli`, whose `src/cmd/editor.rs` owns the editor command.
@@ -220,9 +247,10 @@ only for Realm requests.
 ### Spell source rows
 
 The first read of a spell comes from the Operator's World Source, using the newest `spell_template`
-row through build 5875. `native-host/editor-spells.py` reads the World Source path from `.import/vmangos/current.json`.
-To select another local source, set `MELD_LYRACORE_WORLD_SOURCE` to a SQLite path. Use the source that
-was imported into this Realm.
+row through build 5875. That is the world database that the last `lyracore import` fetched. Both a
+Release and a Source Checkout find it through `.import/vmangos/current.json`. Without that database
+the editor still starts, but you cannot edit spells. To select another local source, set
+`MELD_LYRACORE_WORLD_SOURCE` to a SQLite path. Use the source that was imported into this Realm.
 
 Later reads use `game_operator_spell_source` in the Realm, which commits with the compiled save. This
 table retains server-only fields such as `customFlags`, bonus coefficients and script names.
@@ -238,7 +266,7 @@ takes them from its current client chain, including pending files and `patch-4`.
 The importer reads that directory and the edited source rows, reuses the world import compiler, and
 writes JSON on stdout. Diagnostics go to stderr. It touches no database.
 
-The standalone modes are:
+In a Source Checkout, the standalone modes are:
 
 ```bash
 native-host/editor-spells.py --read-spell-source 133
@@ -312,5 +340,5 @@ A [Package](../packages/README.md) without Rust can carry only a spell edit:
    [LyraCoreProject/Meld](https://github.com/LyraCoreProject/Meld).
 2. Write its full SHA to `.lyracore-editor-rev`.
 
-The next `lyracore editor` builds it. Upstream's changes come in by merging `Coldensjo/Meld`'s `main`
-into `lyracore`.
+The next `lyracore editor` in a Source Checkout builds it, and so does the next Official Release
+build. Upstream's changes come in by merging `Coldensjo/Meld`'s `main` into `lyracore`.

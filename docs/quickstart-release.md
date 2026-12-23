@@ -263,6 +263,12 @@ A Release has these limits:
   Package folder yourself.
 - It does not install a Package's client files.
 
+## Edit the world
+
+The Release contains the [World Editor](./world-editor.md) for spawns, items, creatures and spells.
+With the Realm running, run `lyracore editor` in the project folder. It needs [WebKitGTK
+4.1](./world-editor.md#on-the-official-release), and the command names the package if it is missing.
+
 ## Next
 
 - [Playing from another machine](./lan-play.md)
