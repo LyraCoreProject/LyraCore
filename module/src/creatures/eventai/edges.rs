@@ -372,6 +372,8 @@ crate::game_hook!(on_creature_spawn, fn creature_ai_on_creature_spawn(ctx, paylo
         {
             let mut state = super::mobility::initial_state(payload.guid, spawn.life_seq);
             state.active_object = true;
+            // Players in the open world wake cells further than they see, so nobody misses the rest.
+            state.wakes_cells = creature.instance_id != 0;
             state.react_state = super::mobility::initial_react_state(ctx, payload.guid);
             ctx.db.game_creature_ai_state().insert(state);
         }
