@@ -98,13 +98,16 @@ fn an_active_spawn_patrols_without_a_character_nearby() {
     );
     let active = guid::creature(TEST_WOLF_ENTRY, 900_011);
     let ordinary = guid::creature(TEST_WOLF_ENTRY, 900_012);
+    let neighbour = guid::creature(TEST_WOLF_ENTRY, 900_013);
     let mut patroller = world_spawn(active, TEST_WOLF_ENTRY, map, [x + 2000.0, y, z], 2, 0);
     patroller.spawn_flags = creature_spawn_flags::ACTIVE;
     let sleeper = world_spawn(ordinary, TEST_WOLF_ENTRY, map, [x + 3000.0, y, z], 2, 0);
-    load_spawns(&shard, "insert", &[patroller, sleeper]);
+    let beside = world_spawn(neighbour, TEST_WOLF_ENTRY, map, [x + 2020.0, y, z], 2, 0);
+    load_spawns(&shard, "insert", &[patroller, sleeper, beside]);
     for (guid, start, first) in [
         (active, x + 2000.0, FIRST_POINT),
         (ordinary, x + 3000.0, FIRST_POINT + 2),
+        (neighbour, x + 2020.0, FIRST_POINT + 4),
     ] {
         for (id, ahead) in [(first, 5.0f32), (first + 1, 10.0)] {
             waypoint(&shard, guid, id, [start + ahead, y, z], HOUR_MS);
@@ -117,6 +120,16 @@ fn an_active_spawn_patrols_without_a_character_nearby() {
         }
     }
     assert_eq!(reached_waypoint(&shard, active), Some(FIRST_POINT));
+    assert_eq!(number::<u64>(&entity(&shard, ordinary), "wp_target"), 0);
+    assert_eq!(number::<u64>(&entity(&shard, neighbour), "wp_target"), 0);
+
+    // A script that activates a creature also wakes those around it.
+    shard.assert_sql(&format!(
+        "UPDATE game_creature_ai_state SET wakes_cells = true WHERE creature_guid = {active}"
+    ));
+    assert!(advance_until(&shard, || {
+        reached_waypoint(&shard, neighbour) == Some(FIRST_POINT + 4)
+    }));
     assert_eq!(number::<u64>(&entity(&shard, ordinary), "wp_target"), 0);
 }
 

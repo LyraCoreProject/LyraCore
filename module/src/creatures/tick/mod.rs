@@ -599,12 +599,26 @@ pub(crate) fn active_cell_creatures(
         });
     // Map::UpdateCellsAroundObject visits the union once. A creature on another
     // slice can wake this slice's neighbours, so only slice the cell contents.
-    let states = ctx.db.game_creature_ai_state();
-    let objects = states
+    let mut objects = Vec::new();
+    for state in ctx
+        .db
+        .game_creature_ai_state()
         .by_active_object()
         .filter(&true)
-        .filter_map(|state| entities.guid().find(state.creature_guid))
-        .filter_map(|e| active_object_center(scope, &e, || crate::world::position(ctx, &e)));
+    {
+        let guid = state.creature_guid;
+        if state.wakes_cells {
+            objects.extend(
+                entities.guid().find(guid).and_then(|e| {
+                    active_object_center(scope, &e, || crate::world::position(ctx, &e))
+                }),
+            );
+        } else if scope.slice().owns(guid)
+            && crate::pass::unit(ctx, guid).is_some_and(|e| scope.owns(guid, e.instance_id))
+        {
+            awake.insert(guid);
+        }
+    }
     let placements = crate::gameobject::active_placements(ctx, |instance| scope.covers(instance))
         .map(|go| {
             (
