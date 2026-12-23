@@ -88,16 +88,29 @@ fn cell_at(
 ) -> Option<(u16, u16, TerrainCell, bool)> {
     let (cx, cy) = (cell_index(x)?, cell_index(y)?);
     let key = cell_key(map_id, cx, cy);
-    match geometry_generation::active(ctx, GeometryKind::Terrain, map_id) {
+    let generation = geometry_generation::active(ctx, GeometryKind::Terrain, map_id);
+    Some((
+        cx,
+        cy,
+        read_cell(ctx, generation, key)?,
+        generation.is_none(),
+    ))
+}
+
+fn read_cell(ctx: &ReducerContext, generation: Option<u64>, key: u64) -> Option<TerrainCell> {
+    match generation {
         Some(generation_id) => ctx
             .db
             .game_terrain_cell()
             .by_generation_cell()
             .filter((generation_id, key))
-            .next()
-            .map(|cell| (cx, cy, cell, false)),
-        None => ctx.db.game_terrain_chunk().key().find(key).map(|chunk| {
-            let cell = TerrainCell {
+            .next(),
+        None => ctx
+            .db
+            .game_terrain_chunk()
+            .key()
+            .find(key)
+            .map(|chunk| TerrainCell {
                 generation_id: 0,
                 key,
                 heights: chunk.heights,
@@ -107,10 +120,29 @@ fn cell_at(
                 deep_water_tiles: 0,
                 liquid_samples: None,
                 magma_tiles: 0,
-            };
-            (cx, cy, cell, true)
-        }),
+            }),
     }
+}
+
+fn sample_at<T>(
+    ctx: &ReducerContext,
+    map_id: u32,
+    x: f32,
+    y: f32,
+    sample: impl FnOnce(&TerrainCell, u16, u16) -> Option<T>,
+) -> Option<T> {
+    let (cx, cy) = (cell_index(x)?, cell_index(y)?);
+    let key = cell_key(map_id, cx, cy);
+    let generation = geometry_generation::active(ctx, GeometryKind::Terrain, map_id);
+    crate::nav::sample_terrain(
+        generation,
+        key,
+        || {
+            let _timer = crate::creatures::cycle::profile::span("idle.terrain_read");
+            read_cell(ctx, generation, key)
+        },
+        |cell| sample(cell, cx, cy),
+    )
 }
 
 pub(crate) fn has_terrain_cell(ctx: &ReducerContext, map_id: u32, x: f32, y: f32) -> bool {
@@ -151,8 +183,9 @@ pub(crate) fn imported_maps(ctx: &ReducerContext) -> std::collections::HashSet<u
 }
 
 pub(crate) fn ground_z(ctx: &ReducerContext, map_id: u32, x: f32, y: f32) -> Option<f32> {
-    let (cx, cy, cell, _) = cell_at(ctx, map_id, x, y)?;
-    lyracore_shared::terrain::interpolate(&cell.heights, cx, cy, x, y)
+    sample_at(ctx, map_id, x, y, |cell, cx, cy| {
+        lyracore_shared::terrain::interpolate(&cell.heights, cx, cy, x, y)
+    })
 }
 
 pub(crate) fn snap_z(
@@ -214,12 +247,13 @@ pub(crate) fn swimmable_at(
     y: f32,
     z: Option<f32>,
 ) -> Option<bool> {
-    let (cx, cy, cell, _) = cell_at(ctx, map, x, y)?;
-    if !cell.has_liquid {
-        return Some(false);
-    }
-    let ground = lyracore_shared::terrain::interpolate(&cell.heights, cx, cy, x, y)?;
-    Some(swimmable(ground, cell.liquid_level, z))
+    sample_at(ctx, map, x, y, |cell, cx, cy| {
+        if !cell.has_liquid {
+            return Some(false);
+        }
+        let ground = lyracore_shared::terrain::interpolate(&cell.heights, cx, cy, x, y)?;
+        Some(swimmable(ground, cell.liquid_level, z))
+    })
 }
 
 pub(crate) fn swimmable(ground: f32, surface: f32, z: Option<f32>) -> bool {
@@ -239,8 +273,9 @@ fn swimming_requires_depth_and_allows_a_jump_above_the_surface() {
 }
 
 pub(crate) fn liquid_level_at(ctx: &ReducerContext, map_id: u32, x: f32, y: f32) -> Option<f32> {
-    let (cx, cy, cell, _) = cell_at(ctx, map_id, x, y)?;
-    surface(&cell, cx, cy, x, y)
+    sample_at(ctx, map_id, x, y, |cell, cx, cy| {
+        surface(cell, cx, cy, x, y)
+    })
 }
 
 fn surface(cell: &TerrainCell, cx: u16, cy: u16, x: f32, y: f32) -> Option<f32> {
@@ -640,6 +675,25 @@ mod tests {
         assert!(!is_submerged(7.5, Some(10.0), 2.5));
         assert!(is_submerged(7.49, Some(10.0), 2.5));
         assert!(!is_submerged(8.0, Some(10.0), 1.0));
+    }
+
+    #[test]
+    fn terrain_samples_reuse_tiles_and_misses_only_in_the_current_generation_and_query() {
+        use crate::nav::{sample_terrain, with_cell_cache};
+        let key = 123;
+        let area = |tile: &TerrainCell| Some(tile.area_id);
+        let fresh = || Some(cell(key, 145));
+        let unexpected = || -> Option<TerrainCell> { panic!("read the same tile twice") };
+        with_cell_cache(|| {
+            assert_eq!(sample_terrain(None, key, || None, area), None);
+            assert_eq!(sample_terrain(None, key, unexpected, area), None);
+            let found = sample_terrain(Some(1), key, fresh, area);
+            assert!(found.is_some());
+            assert_eq!(sample_terrain(Some(1), key, unexpected, area), found);
+            assert_eq!(sample_terrain(Some(2), key, || None, area), None);
+            assert_eq!(sample_terrain(Some(1), key + 1, || None, area), None);
+        });
+        with_cell_cache(|| assert!(sample_terrain(None, key, fresh, area).is_some()));
     }
 
     #[test]

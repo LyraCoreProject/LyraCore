@@ -1,6 +1,6 @@
 use spacetimedb::{ReducerContext, Table};
 
-use super::{game_world_entity, WorldEntity};
+use super::{game_creature_tick_cell, game_world_entity, CreatureTickCell, WorldEntity};
 
 impl WorldEntity {
     pub(crate) fn delete(ctx: &ReducerContext, guid: impl std::borrow::Borrow<u64>) -> bool {
@@ -30,6 +30,12 @@ impl WorldEntity {
         }
         let removed = ctx.db.game_world_entity().guid().delete(guid);
         crate::pass::forget_unit(guid);
+        if removed {
+            ctx.db
+                .game_creature_tick_cell()
+                .creature_guid()
+                .delete(guid);
+        }
         crate::items::equip::clear(ctx, guid);
         crate::breath::clear(ctx, guid);
         crate::fatigue::clear(ctx, guid);
@@ -105,6 +111,7 @@ impl WorldEntity {
         self.stamp_simulation();
         let entity = ctx.db.game_world_entity().insert(self);
         crate::pass::forget_unit(entity.guid);
+        CreatureTickCell::sync(ctx, None, &entity);
         #[cfg(feature = "conformance_test_fixture")]
         crate::native::debug::record_birth(
             ctx,
@@ -175,6 +182,7 @@ impl WorldEntity {
         }
         let entity = ctx.db.game_world_entity().guid().update(self);
         crate::pass::forget_unit(entity.guid);
+        CreatureTickCell::sync(ctx, old.as_ref(), &entity);
         crate::aoi::entity_changed(ctx, old.as_ref(), &entity);
         if let Some(old) = old {
             if !entity.is_player()

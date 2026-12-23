@@ -85,9 +85,13 @@ pub(crate) struct TickSlice {
 impl TickSlice {
     pub(crate) const WHOLE: TickSlice = TickSlice { index: 0, count: 1 };
 
+    pub(crate) fn index_for(guid: u64) -> u32 {
+        (guid % u64::from(TICK_SLICES)) as u32
+    }
+
     pub(crate) fn of_tick(tick: u64) -> Self {
         TickSlice {
-            index: (tick % u64::from(TICK_SLICES)) as u32,
+            index: Self::index_for(tick),
             count: TICK_SLICES,
         }
     }
