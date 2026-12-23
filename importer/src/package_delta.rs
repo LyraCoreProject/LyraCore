@@ -154,12 +154,27 @@ fn routed_to_this_shard(
     Ok((kept, routed_away))
 }
 
-pub(crate) fn warn_not_reapplied(family: &str) {
-    eprintln!(
-        "{family}: WARNING — enabled Package Deltas were NOT reapplied. The base rows are back \
-         without any Package's claims on them. Re-run with `--packages <enabled packages root>` \
-         (normally `packages/`) to reapply them."
-    );
+pub(crate) fn warn_not_reapplied(families: &[&str]) {
+    match has_deltas(Path::new("packages"), families) {
+        Ok(true) => eprintln!(
+            "WARNING — This import replaced base data without reapplying installed Package Deltas. Run `lyracore packages apply` to restore them."
+        ),
+        Ok(false) => {}
+        Err(error) => eprintln!("WARNING — Could not check installed Package Deltas: {error:#}"),
+    }
+}
+
+fn has_deltas(root: &Path, families: &[&str]) -> Result<bool> {
+    if families.is_empty() || !root.try_exists()? {
+        return Ok(false);
+    }
+    Ok(read_enabled(root)?.iter().any(|artifact| {
+        artifact
+            .delta
+            .claims()
+            .iter()
+            .any(|claim| families.contains(&claim.table().family()))
+    }))
 }
 
 fn read_enabled(root: &Path) -> Result<Vec<Artifact>> {
@@ -353,6 +368,7 @@ mod tests {
     #[test]
     fn artifacts_are_discovered_inside_each_enabled_package() {
         let t = Scratch::new("discover");
+        assert!(!has_deltas(&t.0, &["spell"]).unwrap());
         t.write(
             "zeta/data/.generated/spell.json",
             &update_artifact("example.zeta", REAL_SPELL, "cooldown_ms", 1500),
@@ -364,6 +380,8 @@ mod tests {
 
         let found = read_enabled(&t.0).expect("discovery succeeds");
 
+        assert!(has_deltas(&t.0, &["spell"]).unwrap());
+        assert!(!has_deltas(&t.0, &["items"]).unwrap());
         let packages: Vec<String> = found
             .iter()
             .map(|a| a.delta.package().to_string())
