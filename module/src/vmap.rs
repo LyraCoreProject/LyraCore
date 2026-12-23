@@ -211,14 +211,12 @@ fn same_stage_request(
     expected_chunks: u32,
     expected_bytes: u64,
     manifest_digest: &[u8],
-    source_identity: &str,
     selection_identity: &str,
 ) -> bool {
     row.map_id == map_id
         && row.expected_chunks == expected_chunks
         && row.expected_bytes == expected_bytes
         && row.manifest_digest == manifest_digest
-        && row.source_identity == source_identity
         && row.selection_identity == selection_identity
         && row.state == STAGING
 }
@@ -349,7 +347,6 @@ pub fn stage_vmap_generation(
                 expected_chunks,
                 expected_bytes,
                 &manifest_digest,
-                &source_identity,
                 &selection_identity,
             ) =>
         {
@@ -1712,7 +1709,7 @@ mod tests {
     }
 
     #[test]
-    fn restaging_requires_the_same_provenance_identities() {
+    fn restaging_requires_the_same_manifest_and_selection() {
         let row = VmapGeneration {
             id: 7,
             map_id: 0,
@@ -1730,31 +1727,14 @@ mod tests {
             3,
             12,
             &[0xAA; 32],
-            "client-1.12.1:abc",
             "map=0;cells=0,0..1,1",
         ));
         assert!(
-            !same_stage_request(
-                &row,
-                0,
-                3,
-                12,
-                &[0xAA; 32],
-                "client-1.12.1:def",
-                "map=0;cells=0,0..1,1",
-            ),
-            "a matching payload from a different source cannot resume the generation"
+            !same_stage_request(&row, 0, 3, 12, &[0xBB; 32], "map=0;cells=0,0..1,1"),
+            "a different manifest cannot resume the generation"
         );
         assert!(
-            !same_stage_request(
-                &row,
-                0,
-                3,
-                12,
-                &[0xAA; 32],
-                "client-1.12.1:abc",
-                "map=0;cells=0,0..2,2",
-            ),
+            !same_stage_request(&row, 0, 3, 12, &[0xAA; 32], "map=0;cells=0,0..2,2"),
             "a different coverage selection cannot resume the generation"
         );
     }
