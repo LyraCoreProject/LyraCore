@@ -477,7 +477,7 @@ Each stage leaves a Realm that is safe to run. Each is one PR, except stage 2, w
    - On the full world it measures wall time, fuel, peak memory of the process and of the Module,
      and the time until the first player is in, on a Realm with one Shard and on a split one.
 4. **The tables become volatile, all in one PR:** `game_world_entity`, the `CLEARED` list of the
-   creature teardown test in `module/src/tripwires.rs` except the mixed tables, and every other
+   creature teardown test in `crates/lyracore-source-scan/src/tripwires.rs` except the mixed tables, and every other
    volatile table of §7. Together, because a creature returns under its old guid, and a durable row
    left from its last life would attach to it. The PR changes names only: stage 3 already emptied the
    same tables at each start. The log rate is measured on the full world; the target is a cut of 85%

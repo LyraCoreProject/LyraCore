@@ -148,6 +148,8 @@ mod battleground;
 mod breath;
 mod breath_relay;
 mod bridge;
+#[cfg(test)]
+mod build_scan_strip_tripwire;
 mod fatigue;
 
 mod channel;
@@ -255,7 +257,7 @@ mod remote_bindings;
 pub(crate) use refusal::Refusal;
 mod reputation;
 mod rest;
-mod restart_tables;
+pub mod restart_tables;
 
 mod runtime_script;
 
@@ -276,8 +278,6 @@ mod tables;
 mod talent;
 mod taxi;
 mod terrain;
-#[cfg(test)]
-mod test_scan;
 mod threat;
 mod time;
 mod trade;
@@ -288,9 +288,6 @@ mod tutorial;
 
 mod vmap;
 mod world_rows;
-
-#[cfg(test)]
-mod tripwires;
 
 mod aoi;
 mod native;

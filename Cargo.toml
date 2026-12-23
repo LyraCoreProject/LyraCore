@@ -6,6 +6,7 @@ members = [
     "crates/lyracore-package-delta",
     "crates/lyracore-protocol",
     "crates/lyracore-shared",
+    "crates/lyracore-source-scan",
     "crates/lyracore-test-support",
     "module",
     "importer",
@@ -31,8 +32,23 @@ lyracore-conformance = { path = "conformance" }
 lyracore-http = { path = "crates/lyracore-http" }
 lyracore-shared = { path = "crates/lyracore-shared" }
 lyracore-protocol = { path = "crates/lyracore-protocol" }
+lyracore-source-scan = { path = "crates/lyracore-source-scan" }
 lyracore-test-support = { path = "crates/lyracore-test-support" }
 lyracore-package-delta = { path = "crates/lyracore-package-delta" }
+
+# The Architecture Tests read and parse the whole source many times. Optimized, the run takes a
+# few seconds instead of more than twenty.
+[profile.dev.package.lyracore-source-scan]
+opt-level = 3
+
+[profile.dev.package.rustc_lexer]
+opt-level = 3
+
+[profile.dev.package.syn]
+opt-level = 3
+
+[profile.dev.package.proc-macro2]
+opt-level = 3
 
 [profile.dev-reload]
 inherits = "dev"
