@@ -536,6 +536,9 @@ columns, without `instance_id`. `animation_progress` holds the placement's vmang
 for client updates, including zero. New placements default to 100.
 World placements and pool members retain `spawn_flags`. The `by_spawn_flags`
 index lets resident active placements wake nearby creatures without a player.
+`game_creature_ai_state.active_object` keeps a creature itself awake. Only with `wakes_cells` does it
+also wake the creatures around it. A script's activation sets both, a spawn in the open world only
+the first.
 The update skips placements outside the current instance scope. Disabled objects wait for a script load. Random respawn multiplies the delay by 90 to 110
 percent before dynamic respawn scales it down above 2,500 active sessions.
 `game_gameobject.respawn_min_secs` and `respawn_max_secs` hold a
