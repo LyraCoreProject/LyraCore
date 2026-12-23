@@ -529,6 +529,9 @@ fn begin_creature_attack(
             chase_sample: None,
         },
     );
+    if let Some(owner) = pursuit_owner(&actor, resumed.is_some()) {
+        share_pursuit(ctx, owner, creature_guid);
+    }
     let entities = ctx.db.game_world_entity();
     if let Some(mut creature) = entities.guid().find(creature_guid) {
         // CreatureAI::AttackStart lists the victim before chase and aggro
@@ -601,6 +604,26 @@ pub(crate) fn engage_passive_creature(ctx: &ReducerContext, creature_guid: u64, 
             },
         );
     }
+}
+
+// Creature::OnEnterCombat takes the creature owner's clock. Restarting an
+// attack in the same fight keeps the current group, including later assists.
+fn pursuit_owner(actor: &WorldEntity, restarting: bool) -> Option<u64> {
+    let owner = actor.owner_guid;
+    (!restarting && owner != actor.guid && lyracore_shared::guid::is_unit(owner)).then_some(owner)
+}
+
+#[test]
+fn a_new_creature_attack_links_to_a_creature_owner_only_on_entry() {
+    use lyracore_shared::guid::creature;
+    let mut actor = WorldEntity::blank(creature(1, 1), 0, 0, [0.; 4]);
+    for owner in [0, 1, actor.guid] {
+        actor.owner_guid = owner;
+        assert_eq!(pursuit_owner(&actor, false), None);
+    }
+    actor.owner_guid = creature(2, 2);
+    assert_eq!(pursuit_owner(&actor, false), Some(actor.owner_guid));
+    assert_eq!(pursuit_owner(&actor, true), None);
 }
 
 // CreatureGroup::MemberAssist and AssistDelayEvent share the timer only with

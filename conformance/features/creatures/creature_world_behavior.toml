@@ -116,6 +116,11 @@ function = "arugal_moves_around_the_thundershock_target_after_one_second"
 rung = "unit"
 
 [[tests]]
+path = "module/src/combat/engage.rs"
+function = "a_new_creature_attack_links_to_a_creature_owner_only_on_entry"
+rung = "unit"
+
+[[tests]]
 path = "module/src/combat/damage.rs"
 function = "only_the_creature_receiving_aggression_extends_its_leash"
 rung = "unit"
