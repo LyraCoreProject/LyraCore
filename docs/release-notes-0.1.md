@@ -102,7 +102,8 @@ those edits.
   Character on that Account.
 - **The World Editor window can stay blank.** We saw this on one Linux desktop: KDE on Wayland with
   an NVIDIA card and WebKitGTK 2.54.1. The window opens and shows nothing. The Realm is not affected,
-  and we have not yet confirmed the cause.
+  and we have not yet confirmed the cause. The same build draws correctly in our tests on Linux
+  without an NVIDIA card, with WebKitGTK 2.54.1 and 2.54.5, on X11 and on Wayland.
 - **The player limit is not measured.** Creature updates are scheduled every 125 ms. With 20 players
   moving and fighting on a full world they ran on schedule, and one update took 39 ms at the median
   and 64 ms at the 95th percentile. We have not tested more players than that.
@@ -181,7 +182,7 @@ Look in [Troubleshooting](./troubleshooting.md) first. Then open a
 Remove passwords and anything else private from logs before you post them.
 
 Report a security problem in a private message to a maintainer on the
-[LyraCore Discord](https://discord.gg/wxWHS3Tbj), never in a public issue.
+[LyraCore Discord](https://discord.gg/Gakp3XF3D4), never in a public issue.
 [`SECURITY.md`](../SECURITY.md) says what counts as one.
 [Getting help](../SUPPORT.md) says what we support. LyraCore is maintained by a few people in their
 spare time, so an answer can take a while.
