@@ -3,8 +3,8 @@
 use crate::runtime_script::{ask_event, EffectSink, RuntimeScriptHost, ScriptEvent};
 
 pub(crate) use crate::runtime_script::{EntityView, RuntimeScript};
-pub(crate) use crate::test_scan::read_scanned;
-pub(crate) use lyracore_test_support::source_scan::{code_of, shape_of};
+pub(crate) use lyracore_source_scan::source_scan::{code_of, shape_of};
+pub(crate) use lyracore_source_scan::test_scan::read_scanned;
 
 pub(crate) fn ask_offline(
     event: &str,

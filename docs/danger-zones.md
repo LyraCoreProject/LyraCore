@@ -66,7 +66,7 @@ keep the old database intact. The migration notes below record earlier releases.
    `let entities = ctx.db.game_world_entity();` handle. Use `helpers::entities_near` for a radius
    search and `helpers::in_same_partition` for a membership test. A whole-table scan costs O(world)
    and ignores the map and Instance partition that gameplay depends on.
-   `partition_discipline_tripwire` in `module/src/tripwires.rs` enforces this with a per-file
+   `partition_discipline_tripwire` in `crates/lyracore-source-scan/src/tripwires.rs` enforces this with a per-file
    budget that only shrinks. Raise a budget only for a realm-wide or partition-managing read, with
    a one-line reason.
 8. **Never `.iter()` or `.count()` `game_character_quest` at runtime.** It holds every
@@ -730,7 +730,7 @@ behind it for good.
 `crate::peer::queue` therefore refuses a row whose encoding exceeds the Message Ceiling,
 `MESSAGE_CEILING_BYTES` in `module/src/peer.rs`: 1 MiB. The other half of the 2 MiB keeps the
 receiving reducer's copies of its arguments small and leaves room for a layout change.
-`outbox_ceiling_architecture_test` in `module/src/tripwires.rs` fails when code inserts into an
+`outbox_ceiling_architecture_test` in `crates/lyracore-source-scan/src/tripwires.rs` fails when code inserts into an
 outbox table any other way. Raise the ceiling only together with the Host limit.
 
 A refused message commits nothing on its lane. What else happens depends on the lane:

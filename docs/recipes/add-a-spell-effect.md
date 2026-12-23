@@ -57,7 +57,7 @@ Only when the effect outlives the cast. Add the table in the owning family's mod
   (`module/src/combat/death.rs`), on a new Engagement (`module/src/combat/engage.rs`) and when a
   creature's lifecycle resets (`module/src/creatures/eventai/edges.rs`). Every creature removal
   calls `despawn_creature_entity` (`module/src/creatures/tick/lifecycle.rs`); add a per-creature
-  row to it and to `creature_teardown_architecture_test` in `module/src/tripwires.rs`.
+  row to it and to `creature_teardown_architecture_test` in `crates/lyracore-source-scan/src/tripwires.rs`.
 - Read it where behaviour changes. Distract holds idle movement in the creature behavior cycle's
   `IdleSink` (`module/src/creatures/cycle/ctx.rs`) and faces the point through
   `module/src/creatures/leg.rs`.

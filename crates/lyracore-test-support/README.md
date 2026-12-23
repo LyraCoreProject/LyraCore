@@ -11,7 +11,7 @@ Core checkout used for both builds and evidence. Package-specific setup and asse
 the Package repository.
 
 Durable tests write rows with `Standalone::insert_row`; an Architecture Test in
-`module/src/tripwires.rs` refuses a raw `INSERT INTO` there.
+`crates/lyracore-source-scan/src/tripwires.rs` refuses a raw `INSERT INTO` there.
 
 SpacetimeDB closes a `ReducerConnection` whose client sends nothing for 30 seconds and drops it 10
 seconds later when the client reads nothing; the Module then closes its World Session. A test that
