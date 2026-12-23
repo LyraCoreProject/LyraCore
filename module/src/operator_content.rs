@@ -934,6 +934,41 @@ mod tests {
     use super::*;
 
     #[test]
+    fn meld_requests_decode_as_operator_arguments() {
+        use serde_json::Value;
+        use spacetimedb_sats::serde::deserialize;
+
+        let mut requests: serde_json::Map<String, Value> =
+            serde_json::from_str(include_str!("../tests/fixtures/editor-requests.json")).unwrap();
+        let spells = requests.remove("operator_apply_spell_edits").unwrap();
+        let (edits,): (Vec<spells::SpellEdit>,) = deserialize(spells).unwrap();
+        assert!(!edits.is_empty());
+
+        // The Host publishes lower camel case variant names. The Rust SATS derive uses the identifier.
+        let mut variants = |name: &str| {
+            let mut args = requests.remove(name).unwrap();
+            let edits = args[0].as_array_mut().unwrap();
+            assert!(!edits.is_empty());
+            for edit in edits {
+                let object = edit.as_object_mut().unwrap();
+                assert_eq!(object.len(), 1);
+                let mut key = object.keys().next().unwrap().clone();
+                let fields = object.remove(&key).unwrap();
+                assert!(key.as_bytes()[0].is_ascii_lowercase());
+                key[..1].make_ascii_uppercase();
+                object.insert(key, fields);
+            }
+            args
+        };
+        let _: (Vec<SpawnEdit>,) = deserialize(variants("operator_apply_spawn_edits")).unwrap();
+        let _: (Vec<items::ItemEdit>,) =
+            deserialize(variants("operator_apply_item_edits")).unwrap();
+        let _: (Vec<creatures::CreatureEdit>,) =
+            deserialize(variants("operator_apply_creature_edits")).unwrap();
+        assert!(requests.is_empty(), "unchecked Meld requests: {requests:?}");
+    }
+
+    #[test]
     fn placement_overrides_resources_and_rest_without_changing_identity() {
         let mut spawn: CreatureSpawn = crate::world_rows::defaulted(42);
         let rest = CreatureSpawnRest {
