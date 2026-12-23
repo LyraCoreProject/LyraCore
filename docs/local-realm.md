@@ -97,14 +97,15 @@ git pull
 
 ## Checking a Realm without a client
 
-```bash
-printf 'test123\n' | lyracore dev smoke TEST Tester --password-stdin
-```
-
-This runs a headless build-5875 login against the running Realm: logon, the encrypted world
-handshake, the character list and entering the world. It signs in as the fixture's `TEST` account
-and its `Tester` character, so set that account's password first:
+After you import content, create a player Account. Enter the same password at both prompts.
 
 ```bash
-printf 'test123' | lyracore account create TEST --password-stdin
+lyracore account create ALICE
+lyracore dev smoke ALICE Ginger
 ```
+
+The smoke test creates Ginger if needed, signs in, completes the encrypted world handshake,
+reads the Character list and enters the world. It needs no GM access.
+
+For a separate check that needs GM commands, run `lyracore character gm Ginger true`.
+This grants access to the whole Account. Run `lyracore character gm Ginger false` to revoke it.

@@ -1,10 +1,15 @@
 import os
 from pathlib import Path
+import pty
+import select
 import shlex
 import shutil
+import signal
 import subprocess
 import tempfile
+import time
 import tomllib
+import types
 import unittest
 
 
@@ -44,6 +49,40 @@ REFUSED_OPENSSL = (
     "unknown",
     "",
 )
+
+
+def run_in_terminal(argv, cwd, env, typed, timeout=20):
+    """Runs `argv` with a terminal of its own and types `typed` into it.
+
+    The terminal carries both output streams, so the result has them in `stdout`.
+    """
+    pid, terminal = pty.fork()
+    if pid == 0:
+        os.chdir(cwd)
+        os.execve(argv[0], argv, env)
+    os.write(terminal, typed.encode())
+    output = b""
+    deadline = time.monotonic() + timeout
+    while True:
+        ready, _, _ = select.select([terminal], [], [], max(0, deadline - time.monotonic()))
+        if not ready:
+            os.kill(pid, signal.SIGKILL)
+            break
+        try:
+            chunk = os.read(terminal, 4096)
+        except OSError:
+            # Linux reports the far end closing as an error, not as end of file.
+            break
+        if not chunk:
+            break
+        output += chunk
+    _, status = os.waitpid(pid, 0)
+    os.close(terminal)
+    return types.SimpleNamespace(
+        returncode=os.waitstatus_to_exitcode(status),
+        stdout=output.decode(errors="replace").replace("\r\n", "\n"),
+        stderr="",
+    )
 
 
 class InstallerPrerequisiteTests(unittest.TestCase):
@@ -88,6 +127,8 @@ class InstallerPrerequisiteTests(unittest.TestCase):
                 text=True,
                 capture_output=True,
                 timeout=10,
+                # No terminal of the test runner's may answer a prompt.
+                start_new_session=True,
             )
             self.assertNotIn("TEST: unexpected download", result.stdout + result.stderr)
             self.assertFalse((root / "LyraCore").exists())
@@ -149,11 +190,17 @@ ARCHIVE = f"lyracore-{VERSION}-linux-x86_64"
 
 
 class ReleaseInstallTests(unittest.TestCase):
-    """`install.sh` without --source: the Official Release, with no toolchain."""
+    """`install.sh` for the Official Release, with no toolchain, and its question.
 
-    def install(self, *args, platform="Linux", tamper=False, existing_launcher=None):
+    `typed` runs the installer on a terminal and types that text; without it there is no terminal.
+    """
+
+    def install(self, *args, platform="Linux", tamper=False, existing_launcher=None, typed=None,
+                checkout_exists=False):
         root = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, root)
+        if checkout_exists:
+            (root / "LyraCore").mkdir()
         served = root / "served"
         release = served / ARCHIVE
         (release / "bin").mkdir(parents=True)
@@ -199,17 +246,15 @@ esac""",
             (home / ".local/bin/lyracore").write_text(existing_launcher)
         else:
             home.mkdir()
-        result = subprocess.run(
-            ["/bin/sh", str(INSTALLER), *args],
-            cwd=root,
-            env={**os.environ, "HOME": str(home),
-                 "PATH": f"{tools}:{os.environ['PATH']}"},
-            text=True,
-            capture_output=True,
-            timeout=20,
-        )
+        argv = ["/bin/sh", str(INSTALLER), *args]
+        env = {**os.environ, "HOME": str(home), "PATH": f"{tools}:{os.environ['PATH']}"}
+        if typed is None:
+            result = subprocess.run(argv, cwd=root, env=env, text=True, capture_output=True,
+                                    timeout=20, start_new_session=True)
+        else:
+            result = run_in_terminal(argv, root, env, typed)
         self.assertNotIn("TEST: clone reached", result.stdout)
-        self.assertFalse((root / "LyraCore").exists())
+        self.assertEqual((root / "LyraCore").exists(), checkout_exists)
         link = home / ".local/bin/lyracore"
         installed = home / ".local/share/lyracore/releases" / ARCHIVE
         requested = calls.read_text().splitlines() if calls.exists() else []
@@ -260,6 +305,62 @@ esac""",
         self.assertEqual(result.returncode, 1)
         self.assertIn("--version picks a Release", result.stderr)
         self.assertEqual(requested, [])
+
+    def test_a_terminal_is_asked_which_install_and_enter_takes_the_release(self):
+        result, link, _, _ = self.install(typed="\n")
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn("1  Official Release  Run a Realm.", result.stdout)
+        self.assertIn("2  Source Checkout   Change LyraCore itself.", result.stdout)
+        self.assertIn("Which one? [1]", result.stdout)
+        self.assertTrue(link.is_symlink())
+
+    def test_answer_two_sets_up_a_source_checkout(self):
+        # An existing ./LyraCore is the first thing a Source Checkout refuses, before it looks at
+        # this machine's toolchains.
+        result, link, _, requested = self.install(typed="2\n", checkout_exists=True)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("LyraCore already exists", result.stdout)
+        self.assertEqual(requested, [])
+        self.assertFalse(link.exists())
+
+    def test_another_answer_is_asked_again(self):
+        result, link, _, _ = self.install(typed="maybe\n1\n")
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn("Type 1 or 2.", result.stdout)
+        self.assertEqual(result.stdout.count("Which one? [1]"), 2)
+        self.assertTrue(link.is_symlink())
+
+    def test_a_machine_without_a_release_is_offered_the_source_first(self):
+        result, link, _, requested = self.install(platform="Darwin", typed="1\n")
+        self.assertIn("1  Official Release  Not available for Darwin x86_64 yet.", result.stdout)
+        self.assertIn("Which one? [2]", result.stdout)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("no Official Release for Darwin", result.stdout)
+        self.assertEqual(requested, [])
+        self.assertFalse(link.exists())
+
+    def test_a_flag_answers_the_question(self):
+        # Nothing is typed: a question here would wait until the test times out.
+        for flag in (("--release",), ("--version", VERSION)):
+            with self.subTest(flag=flag):
+                result, link, _, _ = self.install(*flag, typed="")
+                self.assertEqual(result.returncode, 0, result.stdout)
+                self.assertNotIn("Which one?", result.stdout)
+                self.assertTrue(link.is_symlink())
+
+    def test_without_a_terminal_the_release_is_installed_and_the_other_install_is_named(self):
+        result, link, _, _ = self.install()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("Which one?", result.stdout)
+        self.assertIn("For a Source Checkout instead, add --source.", result.stdout)
+        self.assertTrue(link.is_symlink())
+
+    def test_both_installs_at_once_are_refused(self):
+        result, link, _, requested = self.install("--release", "--source")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("two different installs", result.stderr)
+        self.assertEqual(requested, [])
+        self.assertFalse(link.exists())
 
 
 if __name__ == "__main__":

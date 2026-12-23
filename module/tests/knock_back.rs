@@ -233,8 +233,6 @@ fn stage(name: &str) -> Standalone {
     shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
     // The reaper would delete the violations under test.
     shard.clear_schedule("game_event_reaper_schedule");
-    // A GM's Characters log no movement violations, and the seeded Tester's Account is a GM.
-    shard.assert_sql("UPDATE game_account SET gm_level = 0 WHERE username = 'TEST'");
     shard
 }
 

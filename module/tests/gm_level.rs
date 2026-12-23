@@ -24,11 +24,10 @@ fn the_repair_moves_a_character_gm_level_onto_its_account_once() {
     shard.assert_call("install_guid_range", &["0"]);
     assert_eq!(
         tester_gm_levels(&shard),
-        levels("3", "0"),
-        "the seeded Tester's Account is a GM"
+        levels("0", "0"),
+        "the seeded Account and Character start without GM access"
     );
 
-    shard.assert_sql("UPDATE game_account SET gm_level = 0 WHERE username = 'TEST'");
     shard.assert_sql("UPDATE game_character SET gm_level = 2 WHERE guid = 1");
     shard.assert_call("debug_repair_after_publish", &[]);
     assert_eq!(
