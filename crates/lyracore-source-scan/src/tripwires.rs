@@ -4454,8 +4454,6 @@ mod restart_table_architecture_test {
 
 #[cfg(test)]
 mod reducer_caller_architecture_test {
-    use std::path::Path;
-
     use syn::{BinOp, Expr, Item, ItemFn, Stmt, UnOp};
 
     use super::character_owned_tripwire::rust_files;
@@ -4642,7 +4640,7 @@ mod reducer_caller_architecture_test {
     #[test]
     fn every_reducer_checks_its_caller_before_work() {
         let mut faults = Vec::new();
-        for path in rust_files(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src")) {
+        for path in rust_files(&crate::test_scan::repo_root().join("module/src")) {
             let source = std::fs::read_to_string(&path).unwrap();
             if source.contains("reducer") {
                 let file =

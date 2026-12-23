@@ -11,5 +11,8 @@ description = "Private source scans and the Architecture Tests built on them. Bu
 [dependencies]
 rustc_lexer = "0.1.0"
 
+[dev-dependencies]
+syn = { version = "2", features = ["full"] }
+
 [lints]
 workspace = true

@@ -1501,6 +1501,7 @@ name = "lyracore-source-scan"
 version = "0.1.0"
 dependencies = [
  "rustc_lexer",
+ "syn 2.0.119",
 ]
 
 [[package]]
