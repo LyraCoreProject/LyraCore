@@ -84,16 +84,21 @@ each, the old Module first. The machine was busier in the second run (load 5.2 a
 | Sense, median ms | 193.6 | 93.4 |
 | All firings, weighted mean ms | 105.5 | 91.2 |
 | Idle visits in a Move firing | 1,268 | 386 |
+| Legs started in a Move firing | 15 | 75 |
 | Idle movement in a Move firing, mean ms | 31.2 | 31.2 |
 
 - **Spreading the wander steps worked.** The median Sense firing no longer overruns its 125 ms.
-- **Skipping visits did not.** Less than a third of the visits took the same time, so the number of
-  visits is not what idle movement costs. What it does cost is not known.
+- **Skipping visits saved about 10 ms a firing.** On Move firings the 60 wander steps that moved in
+  from Sense cost as much, at about 0.16 ms each, so idle movement took as long as before.
+- **About 14 ms of idle movement in a Move firing follows neither count**, before or after. It is
+  not known what it is. This figure and the two above are derived from the table and the leg counts,
+  not measured directly.
 - An overrun costs more than its own length. The scheduler counts from the time a firing was due and
   skips the slots that passed, so a firing that ends 130 ms after it was due is followed by one at
   250 ms. The share of firings over 125 ms therefore matters more than the median.
 
-Stages 3 and 4 rest on the same assumption as the part that failed. They need a CPU profile first.
+A CPU profile comes before any later stage. It should show what the 14 ms is, and what an EventAI
+visit and the sweep spend their time on.
 
 ## 5. Rejected
 
