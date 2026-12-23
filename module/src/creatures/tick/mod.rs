@@ -142,6 +142,8 @@ impl CreatureSpline {
 
     pub(super) fn store(self, ctx: &ReducerContext, replacing: bool) {
         let _timer = super::cycle::profile::span("idle.spline_store");
+        // A fight can carry a waiting creature from its home and end before the wait does.
+        idle_wait::wake(ctx, self.guid);
         let table = ctx.db.game_creature_spline();
         let row = if replacing {
             table.guid().update(self)
