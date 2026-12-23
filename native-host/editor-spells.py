@@ -21,6 +21,9 @@ def main():
         if not source_path.is_absolute():
             source_path = root / source_path
         args += ['--dump', str(source_path.resolve())]
+    importer = os.environ.get('MELD_LYRACORE_IMPORTER')
+    if importer:
+        os.execv(importer, [importer, *args])
     cargo = shutil.which('cargo') or str(Path.home() / '.cargo/bin/cargo')
     os.chdir(root)
     os.execv(cargo, [cargo, 'run', '--quiet', '--locked', '-p', 'lyracore-importer',

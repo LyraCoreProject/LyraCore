@@ -1,0 +1,44 @@
+name: Check the World Editor
+description: Save through Meld and read the edits again after a Native Host restart.
+inputs:
+  host:
+    description: Native Host binary
+    required: true
+  module:
+    description: Module wasm
+    required: true
+  importer:
+    description: Spell compiler binary
+    required: true
+  meld:
+    description: Override the pinned Meld commit for a manual run
+    required: false
+runs:
+  using: composite
+  steps:
+    - id: revision
+      shell: bash
+      env:
+        MELD: ${{ inputs.meld }}
+      run: |
+        revision=${MELD:-$(cat .lyracore-editor-rev)}
+        [[ "$revision" =~ ^[0-9a-f]{40}$ ]]
+        echo "commit=$revision" >> "$GITHUB_OUTPUT"
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        repository: LyraCoreProject/Meld
+        ref: ${{ steps.revision.outputs.commit }}
+        path: meld
+        persist-credentials: false
+    - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+      with:
+        go-version-file: meld/go.mod
+        cache-dependency-path: meld/go.sum
+    - shell: bash
+      env:
+        HOST: ${{ inputs.host }}
+        MODULE: ${{ inputs.module }}
+        IMPORTER: ${{ inputs.importer }}
+      run: |
+        python3 native-host/editor.py --host "$HOST" --module "$MODULE" --importer "$IMPORTER" --meld meld
+        diff -u module/tests/fixtures/editor-requests.json meld/internal/vmangos/testdata/lyracore-requests.json
