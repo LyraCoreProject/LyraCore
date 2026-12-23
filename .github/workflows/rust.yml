@@ -21,82 +21,45 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Check formatting
-        run: cargo fmt --all -- --check
-      # SpacetimeDB scans comments and test code for forbidden print macros.
-      - name: Check for print macros in Module source
-        run: |
-          roots=(module/src)
-          for source in packages/*/src; do
-            [ ! -d "$source" ] || roots+=("$source")
-          done
-          status=0
-          grep -rnE --include='*.rs' 'e?print(ln)?!' "${roots[@]}" || status=$?
-          [ "$status" -eq 1 ]
-      - name: Check docs links, the docs index, the glossary and source comments
-        run: python3 -B -m unittest scripts/tests/test_docs.py scripts/tests/test_glossary.py scripts/tests/test_source_comments.py scripts/tests/test_skills.py
+      - run: scripts/check fmt
 
-  rust:
+  check:
+    name: ${{ matrix.stage }}
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        stage: [clippy, module-tests, tools]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          key: ${{ matrix.stage }}
+      - uses: ./.github/actions/setup-spacetime
+      - run: scripts/check ${{ matrix.stage }}
+
+  packages:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
       - uses: ./.github/actions/setup-spacetime
-      - name: Run clippy
-        run: cargo clippy --workspace --all-targets --all-features -- -D warnings
-      - name: Check the Module builds for Wasm
-        run: cargo check --target wasm32-unknown-unknown -p lyracore-module --features=debug_reducers
-      - run: cargo test -p lyracore-conformance -- --nocapture
-      - name: Check audit tools and replay the committed audit report
-        run: cargo test -p lyracore-conformance --example scoreboard --example audit --example run --example baseline
-      - run: python3 -B -m unittest discover -s conformance/tests -p 'test_*.py'
-      - run: python3 -B -m unittest discover -s native-host -p 'test_*.py'
-      - run: python3 -B -m unittest discover -s scripts/tests -p 'test_issue_claims.py'
-      - run: cargo test -p lyracore-protocol --example benilla_inventory
-      - run: bash importer/scripts/import-world-sql-test.sh
-      - run: bash importer/scripts/import-manifest-smoke.sh
-      - run: python3 -m unittest discover -s importer/scripts/tests -v
-      - run: cargo test -p lyracore-importer
-      - run: cargo test -p lyracore-migrator
-      - run: cargo test -p lyracore-module --lib --features=debug_reducers
-      - run: cargo test -p lyracore-module --test build_script
-      - run: cargo test -p lyracore-module --test native_debug_gate
-      - run: cargo test -p lyracore-module --test native_conformance
-      - run: cargo test -p lyracore-module --test notification_tables
-      - run: cargo test -p lyracore-module --test package_api_lint
-      - run: cargo test -p lyracore-package-delta
-      - run: cargo test -p lyracore-protocol
-      - run: cargo test -p lyracore-shared
-      - run: cargo test -p lyracore-test-support
       - id: packages-ref
         timeout-minutes: 2
         env:
           BRANCH: ${{ github.head_ref || github.ref_name }}
           BASE_BRANCH: ${{ github.base_ref }}
         run: |
-          candidates=("$BRANCH" "$BASE_BRANCH")
-          for candidate in "${candidates[@]}"; do
-            [ -n "$candidate" ] || continue
-            if paired=$(git ls-remote --exit-code --heads https://github.com/LyraCoreProject/packages "refs/heads/$candidate"); then
-              echo "ref=${paired%%[[:space:]]*}" >> "$GITHUB_OUTPUT"
-              exit 0
-            else
-              status=$?
-              [ "$status" -eq 2 ] || exit "$status"
-            fi
-          done
-          echo "ref=main" >> "$GITHUB_OUTPUT"
+          ref=$(scripts/packages-ref)
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: LyraCoreProject/packages
           ref: ${{ steps.packages-ref.outputs.ref }}
           path: official-packages
           persist-credentials: false
-      # Last, because the linked Packages join the Module build.
-      - name: Install the official Packages
-        run: for package in official-packages/*/; do ln -s "$PWD/$package" packages/; done
-      - run: cargo test -p lyracore-module --test package_api_lint
-      # The tripwires read packages/*/src once the Packages are linked, so Package writes are checked.
-      - run: "cargo test -p lyracore-module --lib --features=debug_reducers -- tripwires::"
-      - run: cargo check --target wasm32-unknown-unknown -p lyracore-module --features=debug_reducers
+      - run: scripts/check packages
+        env:
+          LYRACORE_OFFICIAL_PACKAGES: official-packages
