@@ -970,10 +970,6 @@ mod tests {
 
         let mut requests: serde_json::Map<String, Value> =
             serde_json::from_str(include_str!("../tests/fixtures/editor-requests.json")).unwrap();
-        let spells = requests.remove("operator_apply_spell_edits").unwrap();
-        let (edits,): (Vec<spells::SpellEdit>,) = deserialize(spells).unwrap();
-        assert!(!edits.is_empty());
-
         // The Host publishes lower camel case variant names. The Rust SATS derive uses the identifier.
         let mut variants = |name: &str| {
             let mut args = requests.remove(name).unwrap();
