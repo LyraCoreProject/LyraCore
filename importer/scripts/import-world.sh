@@ -51,18 +51,6 @@ run_checked_step() {
 }
 # CHECKED IMPORT HELPERS END
 
-# TAXI RESTORE HELPERS BEGIN
-restore_taxi_fixture_or_fail() {
-  local output status
-  output="$(call_q restore_taxi_fixture 2>&1)"; status=$?
-  if [ "$status" -ne 0 ]; then
-    echo "[world] ABORT — restore_taxi_fixture failed against '${DB:-lyracore}' at ${SPACETIME_SERVER:-http://127.0.0.1:3000} (exit $status)" >&2
-    echo "        A failed query is not the same as zero rows; refusing to verify partial import data." >&2
-    [ -z "$output" ] || printf '%s\n' "$output" >&2
-    return "$status"
-  fi
-}
-# TAXI RESTORE HELPERS END
 INCLUDE_MAPS="${INCLUDE_MAPS-}"
 # CENTER must be inside the scope, with Z within 2 yards of the real ground height.
 CENTER="${CENTER:-}"
@@ -226,17 +214,12 @@ echo "[world] curated spell-import (functional 1-20 trainer offerings + castable
 run_checked_step "curated class spells into $DB" "import applied|error|abort" 1 \
   env DB="$DB" SPACETIME_SERVER="$SPACETIME_SERVER" \
   importer/scripts/import-class-spells.sh "$DBC" || exit 1
-echo "[world] repair (re-arm creature tick + re-seed fixtures/schedules)"
+echo "[world] repair (re-arm schedules + re-seed curated rows)"
 run_checked_step "debug_repair_after_publish against '$DB' at $SPACETIME_SERVER" \
   "repair|schedule" 2 call_q debug_repair_after_publish || {
     echo "        Skipping verification because repair failed. A failed query is not the same as zero rows." >&2
     exit 1
   }
-# Restore map-0 fixtures only when this shard owns map 0.
-if [ "$MAP" = 0 ]; then
-  echo "[world] restore taxi fixture"
-  restore_taxi_fixture_or_fail || exit 1
-fi
 
 fail=0
 # This file carries SQL failures out of command substitutions to the parent shell.
@@ -419,17 +402,6 @@ verify_profile_corridors() {
       ;;
   esac
 }
-# TAXI FIXTURE VERIFY BEGIN
-verify_taxi_fixture_anchors() {
-  chk "reserved taxi source storage/wire node" 1 "$(n "SELECT id FROM game_taxi_node WHERE id=5090100 AND client_node_id=255 AND map_id=0")"
-  chk "reserved taxi destination storage/wire node" 1 "$(n "SELECT id FROM game_taxi_node WHERE id=5090101 AND client_node_id=256 AND map_id=0")"
-  chk "reserved directed taxi route" 1 "$(n "SELECT id FROM game_taxi_path WHERE id=5090102 AND source_node_id=5090100 AND destination_node_id=5090101 AND fare=25")"
-  chk "reserved ordered taxi geometry" 3 "$(n "SELECT id FROM game_taxi_path_node WHERE path_id=5090102 AND map_id=0")"
-  chk "reserved flight-master template" 1 "$(n "SELECT entry FROM game_creature_template WHERE entry=51006 AND npc_flags=9")"
-  chk "reserved flight-master spawn" 1 "$(n "SELECT guid FROM game_creature_spawn WHERE guid=17379391817761423361 AND entry=51006 AND map_id=0")"
-  chk "reserved live flight-master entity" 1 "$(n "SELECT guid FROM game_world_entity WHERE guid=17379391817761423361 AND entry=51006 AND map_id=0")"
-}
-# TAXI FIXTURE VERIFY END
 echo "[world] assertions (map $MAP → $DB):"
 if [ -z "$WORLD_PROFILE" ] && [ "$SLICE" != 0 ]; then
   echo "  ..    named Human and Deadmines checks SKIPPED — custom legacy slice"
@@ -438,7 +410,6 @@ elif [ "$WORLD_PROFILE" = alliance-kalimdor ]; then
 elif { [ "$WORLD_PROFILE" = instances ] || [ "$WORLD_PROFILE" = full-instances ]; }; then
   echo "  ..    open-world corridor checks SKIPPED — instance profiles have no continent terrain"
 fi
-[ "$MAP" != 0 ] || verify_taxi_fixture_anchors
 verify_alliance_creation_data
 [ -z "$WORLD_PROFILE" ] || verify_profile_corridors
 if [ "$WORLD_PROFILE" != instances ] && [ "$WORLD_PROFILE" != full-instances ]; then
@@ -550,7 +521,7 @@ verify_eventai_catalogue
 chk "areas imported (game_area) [V]"                 "$FLOOR_AREAS" "$(n "SELECT id FROM game_area")"
 chk "area triggers imported (game_area_trigger) [V]"  "$FLOOR_AREA_TRIGGERS" "$(n "SELECT id FROM game_area_trigger")"
 chk "graveyards imported (game_graveyard) [V]"         "$FLOOR_GRAVEYARDS" "$(n "SELECT id FROM game_graveyard")"
-# IDs at or above 5090000 belong to the reserved taxi fixture.
+# IDs at or above 5090000 belong to the fixtures of a Module built for tests.
 chk "taxi nodes imported from vmangos"            "$FLOOR_TAXI_NODES" "$(n "SELECT id FROM game_taxi_node WHERE id < 5090000")"
 chk "directed taxi paths imported from TaxiPath.dbc"    "$FLOOR_TAXI_PATHS" "$(n "SELECT id FROM game_taxi_path WHERE id < 5090000")"
 chk "taxi path points imported from TaxiPathNode.dbc"   "$FLOOR_TAXI_PATH_NODES" "$(n "SELECT id FROM game_taxi_path_node WHERE id < 5090000")"

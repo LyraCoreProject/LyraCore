@@ -2004,7 +2004,7 @@ pub fn debug_sweep_slice_lens(ctx: &ReducerContext) -> Result<(), String> {
 #[reducer]
 pub fn debug_seed_scenario_fixtures(ctx: &ReducerContext) -> Result<(), String> {
     crate::helpers::require_operator(ctx)?;
-    crate::seed::seed_curated_content(ctx);
+    crate::seed::seed_curated_fixtures(ctx);
     crate::seed::seed_scenario_fixtures(ctx);
     let quest = ctx
         .db
