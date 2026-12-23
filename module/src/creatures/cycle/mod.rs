@@ -11,7 +11,8 @@ use super::cast_condition;
 use super::eventai::{EventAiRequest, MovementInform};
 use super::pet;
 use super::tick::cadence::{
-    TickCadence, TickScope, MOVE_TICK_MICROS, MOVE_TICK_SECS, SENSE_EVERY_N_TICKS,
+    IdleBeat, TickCadence, TickScope, TickSlice, MOVE_TICK_MICROS, MOVE_TICK_SECS,
+    SENSE_EVERY_N_TICKS,
 };
 use super::tick::TickSweep;
 use crate::combat::reach::{in_melee_reach, standing_reach_yd, MeleeBody, DEFAULT_COMBAT_REACH_YD};
@@ -275,7 +276,16 @@ pub(crate) struct TickContext {
     pub tick_secs: f32,
     pub cadence: TickCadence,
     pub sense_secs: f32,
+    /// Set on the sliced world pass, the only one that lets idle creatures wait.
+    pub beat: Option<IdleBeat>,
     pub scope: TickScope,
+}
+
+impl TickContext {
+    fn idle_beat(&self, guid: u64) -> bool {
+        self.beat
+            .map_or(self.cadence.sense(), |beat| beat.visits(guid))
+    }
 }
 
 pub(crate) struct CycleOutcome {
@@ -458,6 +468,9 @@ pub(crate) trait IdleSink {
     }
     fn idle_creatures(&self, active: &HashSet<u64>) -> Vec<IdleCreature>;
     fn sleeping_returns(&self, active: &HashSet<u64>, scope: &TickScope) -> HashSet<u64>;
+    /// The creatures of `slice` with nothing to do at `now_ms`.
+    fn idle_waiting(&self, slice: TickSlice, now_ms: u64) -> HashSet<u64>;
+    fn wait_idle(&mut self, guid: u64, until_ms: u64);
     fn route_of(&self, guid: u64) -> Vec<Waypoint>;
     fn script_repeat(&self, guid: u64) -> Option<bool>;
     fn finish_script_path(&mut self, guid: u64);
@@ -1233,7 +1246,7 @@ fn moves_itself<W: IdleSink + MotionSink>(w: &W, guid: u64) -> bool {
 
 fn patrol<W: IdleSink + MotionSink>(w: &mut W, tick: &TickContext, active: &HashSet<u64>) -> usize {
     let mut visited = 0usize;
-    for c in idle_order(w, active, None) {
+    for c in idle_order(w, &idle_visits(w, tick, active), None) {
         if !c.patrols {
             continue;
         }
@@ -2794,70 +2807,141 @@ fn idle_movement<W: IdleSink + MotionSink + PursuitSink>(
     let mut visited = 0usize;
     let candidates = {
         let _timer = profile::span("idle.candidates");
-        idle_order(w, active, Some(&tick.scope))
+        idle_order(w, &idle_visits(w, tick, active), Some(&tick.scope))
     };
     for c in candidates {
         visited += 1;
-        let eligibility = profile::span("idle.eligibility");
-        if w.returning_home(c.guid) {
-            profile::end(eligibility);
-            let _timer = profile::span("idle.return");
-            return_home(w, tick, &c);
-            continue;
-        }
-        if !moves_itself(w, c.guid) {
-            continue;
-        }
-        if let Some(orientation) = w.pending_facing(c.guid) {
-            w.face(c.guid, c.at, orientation);
-            w.clear_pending_facing(c.guid);
-            continue;
-        }
-        if leg_in_flight(tick.now_ms, c.leg_ends_ms) && w.script_leg_active(c.guid) {
-            continue;
-        }
-        if let Some(target) = w.follow_target_at(c.guid) {
-            follow_authored(w, tick, &c, target);
-            continue;
-        }
-        let held = leg_in_flight(tick.now_ms, c.leg_ends_ms);
-        if c.patrols && held {
-            continue;
-        }
-        profile::end(eligibility);
-        let formation = profile::span("idle.formation");
-        if let Some(slot) = w.formation(c.guid) {
-            if !held && !w.patrol_paused(c.guid) {
-                follow_formation(w, tick, &c, slot);
+        let wait = idle_step(w, tick, &c);
+        if tick.beat.is_some() {
+            if let Some(wait) = wait {
+                w.wait_idle(c.guid, wait.until_ms(tick, &c));
             }
-            continue;
-        }
-        profile::end(formation);
-        let home_timer = profile::span("idle.home");
-        if c.patrols || w.idle_stationary(c.guid) {
-            continue;
-        }
-        let Some(home) = w.home_of(c.guid) else {
-            continue;
-        };
-        let (hdx, hdy) = (home.at.x - c.at.x, home.at.y - c.at.y);
-        if hdx * hdx + hdy * hdy > crate::creatures::rest::home_leash_sq(home.wander_yd) {
-            walk_home(w, tick, &c, home);
-            continue;
-        }
-        // Returners already took the return_home branch above. No callback
-        // has run for this candidate since the returning_home check.
-        // RandomMovementGenerator has its own initial delay and pauses.
-        // Waiting for a four-second sense pass can skip the entire first walk.
-        if tick.cadence.sense()
-            || (home.wanders && !held && c.leg_ends_ms != 0 && w.wander_between_senses(c.guid))
-        {
-            profile::end(home_timer);
-            let _timer = profile::span("idle.loiter");
-            loiter(w, tick, &c, home);
         }
     }
     visited
+}
+
+/// Why idle movement can skip a creature for a while.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum IdleWait {
+    LegEnd,
+    Beat,
+}
+
+impl IdleWait {
+    // A second past the Sense period, so a late firing does not end the wait before the beat.
+    // The limit also drops the rows of creatures that fell asleep out of the index range.
+    const BEAT_MS: u64 = MOVE_TICK_MICROS as u64 * SENSE_EVERY_N_TICKS as u64 / 1000 + 1000;
+
+    fn until_ms(self, tick: &TickContext, c: &IdleCreature) -> u64 {
+        let left = match self {
+            Self::LegEnd => u64::from(c.leg_ends_ms.saturating_sub(tick.now_ms)),
+            Self::Beat => Self::BEAT_MS,
+        };
+        tick.now_micros / 1000 + left.min(Self::BEAT_MS)
+    }
+}
+
+/// The awake creatures that idle movement visits at this firing. A creature on its beat is
+/// visited even while it waits, so a missed wake-up lasts at most one Sense period.
+fn idle_visits<'a>(
+    w: &impl IdleSink,
+    tick: &TickContext,
+    active: &'a HashSet<u64>,
+) -> std::borrow::Cow<'a, HashSet<u64>> {
+    let Some(beat) = tick.beat else {
+        return std::borrow::Cow::Borrowed(active);
+    };
+    let waiting = w.idle_waiting(tick.scope.slice(), tick.now_micros / 1000);
+    std::borrow::Cow::Owned(
+        active
+            .iter()
+            .copied()
+            .filter(|guid| beat.visits(*guid) || !waiting.contains(guid))
+            .collect(),
+    )
+}
+
+/// Moves one idle creature. Returns how long it can be skipped, or `None` to visit it again at
+/// the next firing.
+fn idle_step<W: IdleSink + MotionSink + PursuitSink>(
+    w: &mut W,
+    tick: &TickContext,
+    c: &IdleCreature,
+) -> Option<IdleWait> {
+    let eligibility = profile::span("idle.eligibility");
+    if w.returning_home(c.guid) {
+        profile::end(eligibility);
+        let _timer = profile::span("idle.return");
+        return_home(w, tick, c);
+        return None;
+    }
+    if !moves_itself(w, c.guid) {
+        return None;
+    }
+    if let Some(orientation) = w.pending_facing(c.guid) {
+        w.face(c.guid, c.at, orientation);
+        w.clear_pending_facing(c.guid);
+        return None;
+    }
+    let held = leg_in_flight(tick.now_ms, c.leg_ends_ms);
+    if held && w.script_leg_active(c.guid) {
+        return None;
+    }
+    if let Some(target) = w.follow_target_at(c.guid) {
+        follow_authored(w, tick, c, target);
+        return None;
+    }
+    if c.patrols && held {
+        return Some(IdleWait::LegEnd);
+    }
+    profile::end(eligibility);
+    let formation = profile::span("idle.formation");
+    if let Some(slot) = w.formation(c.guid) {
+        if !held && !w.patrol_paused(c.guid) {
+            follow_formation(w, tick, c, slot);
+        }
+        return None;
+    }
+    profile::end(formation);
+    let home_timer = profile::span("idle.home");
+    if c.patrols {
+        return None;
+    }
+    if w.idle_stationary(c.guid) {
+        // A distraction also pauses patrols, and its end turns the creature back.
+        return (!w.patrol_paused(c.guid)).then_some(IdleWait::Beat);
+    }
+    let Some(home) = w.home_of(c.guid) else {
+        return Some(IdleWait::Beat);
+    };
+    let (hdx, hdy) = (home.at.x - c.at.x, home.at.y - c.at.y);
+    if hdx * hdx + hdy * hdy > crate::creatures::rest::home_leash_sq(home.wander_yd) {
+        walk_home(w, tick, c, home);
+        return None;
+    }
+    if !home.wanders {
+        return Some(IdleWait::Beat);
+    }
+    // Returners already took the return_home branch above. No callback
+    // has run for this candidate since the returning_home check.
+    // RandomMovementGenerator has its own initial delay and pauses.
+    // Waiting for a four-second beat can skip the entire first walk.
+    let between_beats = c.leg_ends_ms != 0 && w.wander_between_senses(c.guid);
+    if held {
+        return Some(if between_beats {
+            IdleWait::LegEnd
+        } else {
+            IdleWait::Beat
+        });
+    }
+    if !between_beats && !tick.idle_beat(c.guid) {
+        return Some(IdleWait::Beat);
+    }
+    profile::end(home_timer);
+    let _timer = profile::span("idle.loiter");
+    loiter(w, tick, c, home);
+    None
 }
 
 /// PatrolMovementGenerator::StartMove rotates the slot by the final segment

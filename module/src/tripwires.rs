@@ -2541,6 +2541,14 @@ mod creature_teardown_architecture_test {
             ],
         ),
         (
+            "game_creature_idle_wait",
+            &[
+                ("module/src/world/simulation.rs", "delete"),
+                ("module/src/world/simulation.rs", "remove_from_world"),
+                ("module/src/creatures/tick/idle_wait.rs", "wake"),
+            ],
+        ),
+        (
             "game_creature_movement_counter",
             &[(
                 "module/src/native/movement_orders.rs",
