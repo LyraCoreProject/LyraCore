@@ -116,6 +116,11 @@ function = "arugal_moves_around_the_thundershock_target_after_one_second"
 rung = "unit"
 
 [[tests]]
+path = "module/src/combat/damage.rs"
+function = "only_the_creature_receiving_aggression_extends_its_leash"
+rung = "unit"
+
+[[tests]]
 path = "module/src/combat/leash.rs"
 function = "the_threat_boundary_excludes_the_radius_itself_on_either_axis"
 rung = "unit"

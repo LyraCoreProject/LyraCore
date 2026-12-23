@@ -428,7 +428,7 @@ fn notify(ctx: &ReducerContext, precious: u64, target: Option<u64>) {
             |guid, who| {
                 let _ = combat::apply_start_attack(ctx, guid, who);
             },
-            |guid| combat::refresh_leash(ctx, guid, 0),
+            |guid| combat::refresh_leash(ctx, guid),
         );
     }
 }

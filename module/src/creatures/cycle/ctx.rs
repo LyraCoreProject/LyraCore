@@ -3650,7 +3650,7 @@ impl SpellListSink for CtxWorld<'_> {
     }
     fn taerar_leash(&mut self, guid: u64) {
         self.combat_rows.forget();
-        crate::combat::engage::refresh_leash(self.ctx, guid, 0);
+        crate::combat::engage::refresh_leash(self.ctx, guid);
     }
     fn paralyzed(&mut self, guid: u64) {
         self.combat_rows.forget();
