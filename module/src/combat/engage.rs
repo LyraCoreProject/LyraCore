@@ -644,37 +644,28 @@ fn share_pursuit(ctx: &ReducerContext, caller: u64, helper: u64) {
     });
 }
 
-pub(crate) fn refresh_leash(ctx: &ReducerContext, guid_a: u64, guid_b: u64) {
+pub(crate) fn refresh_leash(ctx: &ReducerContext, guid: u64) {
     let melee = ctx.db.game_melee_attack();
-    let entities = ctx.db.game_world_entity();
-    let now_ms = crate::time::now_ms_u32(ctx);
-    for guid in [guid_a, guid_b] {
-        let (Some(mut row), Some(e)) =
-            (melee.attacker_guid().find(guid), entities.guid().find(guid))
-        else {
-            continue;
-        };
-        if e.is_player() {
-            continue;
-        }
-        let deadline = crate::combat::pursuit_deadline_ms(now_ms);
-        row.pursuit_ends_ms = deadline;
-        crate::MeleeAttack::update(ctx, row);
+    let Some(mut row) = melee.attacker_guid().find(guid) else {
+        return;
+    };
+    let deadline = crate::combat::pursuit_deadline_ms(crate::time::now_ms_u32(ctx));
+    row.pursuit_ends_ms = deadline;
+    crate::MeleeAttack::update(ctx, row);
 
-        let pursuits = ctx.db.game_creature_group_pursuit();
-        let Some(group) = pursuits.creature_guid().find(guid) else {
+    let pursuits = ctx.db.game_creature_group_pursuit();
+    let Some(group) = pursuits.creature_guid().find(guid) else {
+        return;
+    };
+    for member in pursuits.by_pursuit().filter(group.pursuit_id) {
+        if member.creature_guid == guid {
+            continue;
+        }
+        let Some(mut peer) = melee.attacker_guid().find(member.creature_guid) else {
             continue;
         };
-        for member in pursuits.by_pursuit().filter(group.pursuit_id) {
-            if member.creature_guid == guid {
-                continue;
-            }
-            let Some(mut peer) = melee.attacker_guid().find(member.creature_guid) else {
-                continue;
-            };
-            peer.pursuit_ends_ms = deadline;
-            crate::MeleeAttack::update(ctx, peer);
-        }
+        peer.pursuit_ends_ms = deadline;
+        crate::MeleeAttack::update(ctx, peer);
     }
 }
 

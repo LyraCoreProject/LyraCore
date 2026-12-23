@@ -56,7 +56,7 @@ fn leash_pass(ctx: &ReducerContext) {
             .map(|row| row.attacker_guid)
             .collect();
         for guid in held {
-            super::refresh_leash(ctx, guid, 0);
+            super::refresh_leash(ctx, guid);
         }
     }
     let mut evaders = Vec::new();
