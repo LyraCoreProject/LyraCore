@@ -38,7 +38,7 @@ usage() {
     cat <<'USAGE'
 Usage: sh install.sh [--help]
        sh install.sh --release [--version VERSION]
-       sh install.sh --source [--yes]
+       sh install.sh --source [--version VERSION] [--yes]
 
 LyraCore installs in one of two ways. With neither --release nor --source, the script asks which
 one you want. When there is no terminal to ask on, it installs the Official Release.
@@ -47,7 +47,7 @@ With --release, downloads the LyraCore Official Release for this machine, checks
 unpacks it into ~/.local/share/lyracore/ (or $LYRACORE_HOME) and links ~/.local/bin/lyracore to it.
 It installs no toolchain. Choose it to run a Realm.
 
-With --source, clones LyraCore into ./LyraCore, checks its prerequisites, offers to install Rust
+With --source, checks out a Release tag in ./LyraCore, checks its prerequisites, offers to install Rust
 and SpacetimeDB, and installs the `lyracore` launcher into $HOME/.local/bin. It never overwrites an
 existing ./LyraCore. Choose it to change LyraCore itself, to use a Package that contains Rust, or
 to build your own Release.
@@ -55,8 +55,8 @@ to build your own Release.
 Neither runs sudo.
 
   --release          install the Official Release without asking
-  --version VERSION  the Release to install, such as 0.1.0-alpha.1 (default: the newest);
-                     implies --release
+  --version VERSION  the Release to install, such as 0.1.0-alpha.1 (default: the newest full
+                     Release, or newest prerelease until then); implies --release unless --source is set
   --source           set up a Source Checkout without asking
   --yes, -y          with --source: assume yes to every prompt (required for a run without a
                      terminal that has anything left to install)
@@ -71,6 +71,32 @@ USAGE
 release_platform() {
     case $os-$arch in
         Linux-x86_64 | Linux-amd64) echo linux-x86_64 ;;
+    esac
+}
+
+# Both installation modes select the same published Release unless given a version.
+release_api() {
+    curl -q -sSL --max-time 30 --write-out '\n%{http_code}' \
+        "https://api.github.com/repos/$RELEASE_REPO/releases$1"
+}
+
+resolve_version() {
+    version=$release_version
+    if [ -z "$version" ]; then
+        have curl || fail "curl is required to find the newest Release"
+        reply=$(release_api /latest) || fail "cannot read LyraCore Releases from GitHub"
+        status=$(printf '%s\n' "$reply" | tail -n 1)
+        if [ "$status" = 404 ]; then
+            reply=$(release_api '?per_page=1') || fail "cannot read LyraCore Releases from GitHub"
+            status=$(printf '%s\n' "$reply" | tail -n 1)
+        fi
+        [ "$status" = 200 ] || fail "GitHub could not list LyraCore Releases (HTTP $status)"
+        version=$(printf '%s\n' "$reply" |
+            sed -n 's/^ *"tag_name": *"v\([0-9][^"]*\)".*/\1/p' | head -n 1)
+        [ -n "$version" ] || fail "No LyraCore Release has been published yet."
+    fi
+    case $version in
+        [!0-9]* | *[!0-9A-Za-z.+-]* | "") fail "'$version' is not a Release version" ;;
     esac
 }
 
@@ -92,17 +118,7 @@ install_release() {
         fail "sha256sum or shasum is required to check the download"
     fi
 
-    version=$release_version
-    if [ -z "$version" ]; then
-        # The newest Release, prereleases included: every 0.1 Release is an alpha.
-        version=$(curl -sSfL "https://api.github.com/repos/$RELEASE_REPO/releases?per_page=1" |
-            sed -n 's/^ *"tag_name": *"v\{0,1\}\([^"]*\)".*/\1/p' | head -n 1) ||
-            fail "cannot read the newest Release from $RELEASES_URL"
-        [ -n "$version" ] || fail "$RELEASES_URL lists no Release yet"
-    fi
-    case $version in
-        *[!0-9A-Za-z.+-]* | "") fail "'$version' is not a Release version" ;;
-    esac
+    resolve_version
 
     name=lyracore-$version-$platform
     release=$RELEASE_ROOT/releases/$name
@@ -263,13 +279,14 @@ if [ "$mode" = release ]; then
     install_release
     exit 0
 fi
-[ -z "$release_version" ] || fail "--version picks a Release; a Source Checkout clones main"
 
 # Refuse an existing checkout before installing prerequisites.
 if [ -e "$TARGET_DIR" ]; then
     fail "$(pwd)/$TARGET_DIR already exists — nothing was changed.
   Move or remove it, or run the installer from another directory."
 fi
+
+resolve_version
 
 say "LyraCore installer — checking prerequisites (nothing here runs sudo)."
 
@@ -510,8 +527,12 @@ if [ -n "$recommended" ]; then
 fi
 
 say ""
-say "Cloning $REPO_URL into $(pwd)/$TARGET_DIR ..."
-git clone "$REPO_URL" "$TARGET_DIR" || fail "git clone failed"
+tag=refs/tags/v$version
+git ls-remote --exit-code --tags "$REPO_URL" "$tag" >/dev/null ||
+    fail "cannot find Release tag v$version in the LyraCore repository"
+say "Cloning Release v$version into $(pwd)/$TARGET_DIR ..."
+git clone --no-checkout "$REPO_URL" "$TARGET_DIR" || fail "git clone failed"
+git -C "$TARGET_DIR" checkout --detach "$tag" || fail "cannot check out Release v$version"
 
 if [ -e "$LAUNCHER" ] && ! grep -Fq "$LAUNCHER_MARKER" "$LAUNCHER" 2>/dev/null; then
     fail "$LAUNCHER already exists and was not written by this installer — leaving it alone.

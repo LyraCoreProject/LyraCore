@@ -97,7 +97,7 @@ class InstallerPrerequisiteTests(unittest.TestCase):
             spacetime_calls = root / "spacetime-calls"
             commands = {
                 "uname": f'case "$1" in -s) echo {platform};; *) echo x86_64;; esac',
-                "git": 'echo "TEST: clone reached"; exit 1',
+                "git": 'if [ "$1" = ls-remote ]; then echo "TEST: tag $*" >&2; exit 0; fi; echo "TEST: clone reached"; exit 1',
                 "curl": 'echo "TEST: unexpected download"; exit 99',
                 **({"cc": "exit 0"} if compiler else {}),
                 **({"python3": "exit 0"} if python else {}),
@@ -121,7 +121,7 @@ class InstallerPrerequisiteTests(unittest.TestCase):
             for name in ("sed", "head"):
                 (tools / name).symlink_to(shutil.which(name))
             result = subprocess.run(
-                ["/bin/sh", str(INSTALLER), "--source", "--yes"],
+                ["/bin/sh", str(INSTALLER), "--source", "--yes", "--version", "v0.1.0-alpha.7"],
                 cwd=root,
                 env={**os.environ, "HOME": str(home), "PATH": str(tools)},
                 text=True,
@@ -143,6 +143,10 @@ class InstallerPrerequisiteTests(unittest.TestCase):
                 self.assertIn("OpenSSL 3 or newer command", result.stderr)
                 self.assertIn("sudo apt-get install -y openssl", result.stderr)
                 self.assertNotIn("TEST: clone reached", result.stdout)
+
+    def test_source_version_selects_the_exact_tag_without_a_release_api_request(self):
+        result = self.run_installer(ACCEPTED_OPENSSL[0])
+        self.assertIn("refs/tags/v0.1.0-alpha.7", result.stderr)
 
     def test_supported_openssl_passes_prerequisites(self):
         for platform in ("Linux", "Darwin"):
@@ -196,7 +200,7 @@ class ReleaseInstallTests(unittest.TestCase):
     """
 
     def install(self, *args, platform="Linux", tamper=False, existing_launcher=None, typed=None,
-                checkout_exists=False):
+                checkout_exists=False, published=True, stable=False):
         root = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, root)
         if checkout_exists:
@@ -217,6 +221,16 @@ class ReleaseInstallTests(unittest.TestCase):
         tools = root / "tools"
         tools.mkdir()
         calls = root / "calls"
+        latest = rf"""printf '{{
+  "tag_name": "v{VERSION}"
+}}
+200'""" if stable else "printf '{}\n404'"
+        listed = rf"""printf '[
+  {{
+    "tag_name": "v{VERSION}"
+  }}
+]
+200'""" if published else "printf '[]\n200'"
         fakes = {
             "uname": f'case "$1" in -s) echo {platform};; *) echo x86_64;; esac',
             # Serves the archive and a GitHub API answer; records every URL it is asked for.
@@ -229,7 +243,8 @@ done
 url=$arg
 echo "$url" >> {shlex.quote(str(calls))}
 case $url in
-*api.github.com*) printf '[\\n  {{\\n    "tag_name": "v{VERSION}",\\n' ;;
+*/releases/latest) {latest} ;;
+*api.github.com*) {listed} ;;
 *) cp "{served}/${{url##*/}}" "$out" ;;
 esac""",
             "git": 'echo "TEST: clone reached"; exit 1',
@@ -300,11 +315,20 @@ esac""",
         self.assertFalse(link.is_symlink())
         self.assertFalse(any(url.endswith(".tar.gz") for url in requested))
 
-    def test_version_belongs_to_the_release_install_only(self):
-        result, _, _, requested = self.install("--source", "--version", VERSION)
-        self.assertEqual(result.returncode, 1)
-        self.assertIn("--version picks a Release", result.stderr)
-        self.assertEqual(requested, [])
+    def test_full_release_is_preferred_over_prereleases(self):
+        result, _, _, requested = self.install("--release", stable=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(sum("api.github.com" in url for url in requested), 1)
+        self.assertTrue(requested[0].endswith("/releases/latest"))
+
+    def test_both_install_modes_refuse_an_empty_release_list(self):
+        for mode in ("--source", "--release"):
+            with self.subTest(mode=mode):
+                result, link, _, requested = self.install(mode, published=False)
+                self.assertEqual(result.returncode, 1)
+                self.assertIn("No LyraCore Release has been published yet.", result.stderr)
+                self.assertFalse(link.exists())
+                self.assertEqual(len(requested), 2)
 
     def test_a_terminal_is_asked_which_install_and_enter_takes_the_release(self):
         result, link, _, _ = self.install(typed="\n")
