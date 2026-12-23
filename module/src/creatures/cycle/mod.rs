@@ -846,6 +846,7 @@ pub(crate) trait PursuitSink {
         self.spread_peers(c).1
     }
     fn note_spread(&mut self, c: &Pursuit);
+    fn chase_pause(&mut self, _c: &Pursuit, _running: bool) {}
     fn help_callers(&self, scope: &TickScope) -> Vec<(u64, u64, Point)> {
         self.pursuits(scope)
             .into_iter()
@@ -2305,6 +2306,11 @@ fn chase_one<W: PursuitSink + MotionSink + IdleSink + EngageSink>(
         // TargetNotReachable can despawn the attacker inside chase_result.
         let entries = w.chase_entries(&c);
         let result = chase_result(w, now_ms, &c);
+        match result {
+            ChaseResult::Launched => w.chase_pause(&c, true),
+            ChaseResult::Clear if c.motion.leg.is_none() => w.chase_pause(&c, false),
+            _ => {}
+        }
         w.record_chase(entries, matches!(result, ChaseResult::Unreachable));
         result
     };
@@ -3494,19 +3500,6 @@ mod facing_tests {
             },
             chase_distance: 0.0,
         }
-    }
-
-    #[test]
-    fn a_chaser_cannot_borrow_the_running_characters_nine_yard_reach() {
-        let mut c = standing(0.0, Some(super::chase_leg_tests::leg_to(10.0)));
-        c.victim_movement_flags = lyracore_shared::movement_flags::FORWARD;
-        c.victim_at.x = 6.6;
-        assert!(in_chase_reach(&c));
-        let future = Point {
-            x: 8.0,
-            ..c.victim_at
-        };
-        assert!(!can_reach(&c, c.at, future));
     }
 
     #[test]

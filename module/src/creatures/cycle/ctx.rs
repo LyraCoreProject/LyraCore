@@ -4199,7 +4199,8 @@ impl ThreatSink for CtxWorld<'_> {
     }
 }
 
-// ChaseMovementGenerator stops circling a crowded victim after three walks.
+// A finalized chase can spread up to three times and renews pursuit every five seconds.
+// Each clock is independent of the other.
 #[spacetimedb::table(accessor = game_creature_spread, name = "volatile_game_creature_spread")]
 pub struct CreatureSpread {
     #[primary_key]
@@ -4207,6 +4208,44 @@ pub struct CreatureSpread {
     pub victim: u64,
     pub attempts: u8,
     pub next_ms: u64,
+    #[default(0u64)]
+    pub next_leash_ms: u64,
+}
+
+impl CreatureSpread {
+    fn new(c: &Pursuit) -> Self {
+        Self {
+            creature_guid: c.guid,
+            victim: c.victim,
+            attempts: 0,
+            next_ms: 0,
+            next_leash_ms: 0,
+        }
+    }
+
+    fn stopped(&mut self, now: u64) -> bool {
+        let due = self.next_leash_ms != 0 && now >= self.next_leash_ms;
+        if due || self.next_leash_ms == 0 {
+            self.next_leash_ms = now + 5_000;
+        }
+        due
+    }
+}
+
+#[test]
+fn a_finalized_chase_refreshes_pursuit_every_five_seconds() {
+    let mut state = CreatureSpread {
+        creature_guid: 1,
+        victim: 2,
+        attempts: 0,
+        next_ms: 0,
+        next_leash_ms: 0,
+    };
+    assert!(!state.stopped(10_000));
+    assert!(!state.stopped(14_999));
+    assert!(state.stopped(15_000));
+    assert!(!state.stopped(19_999));
+    assert!(state.stopped(20_000));
 }
 
 crate::outside_table_catalog!(game_creature_spread);
@@ -4321,20 +4360,45 @@ impl PursuitSink for CtxWorld<'_> {
             self.combat_rows.forget();
         }
     }
+    fn chase_pause(&mut self, c: &Pursuit, running: bool) {
+        let spreads = self.ctx.db.game_creature_spread();
+        if running {
+            // A short run can land before the next snapshot sees its spline.
+            spreads.creature_guid().delete(c.guid);
+            return;
+        }
+        let now = crate::time::now_ms(self.ctx);
+        let previous = spreads.creature_guid().find(c.guid);
+        let existed = previous.is_some();
+        let mut state = previous
+            .filter(|s| s.victim == c.victim)
+            .unwrap_or_else(|| CreatureSpread::new(c));
+        if c.chase_sample.is_none() {
+            state.next_leash_ms = 0;
+        }
+        if state.next_leash_ms > now {
+            return;
+        }
+        if state.stopped(now) {
+            self.combat_rows.forget();
+            crate::combat::refresh_leash(self.ctx, c.guid);
+        }
+        if existed {
+            spreads.creature_guid().update(state);
+        } else {
+            spreads.insert(state);
+        }
+    }
     fn note_spread(&mut self, c: &Pursuit) {
         let spreads = self.ctx.db.game_creature_spread();
         let previous = spreads.creature_guid().find(c.guid);
-        let attempts = previous
-            .as_ref()
+        let existed = previous.is_some();
+        let mut state = previous
             .filter(|s| s.victim == c.victim)
-            .map_or(0, |s| s.attempts);
-        let state = CreatureSpread {
-            creature_guid: c.guid,
-            victim: c.victim,
-            attempts: attempts + 1,
-            next_ms: crate::time::now_ms(self.ctx) + 2500 + u64::from(self.roll() % 1001),
-        };
-        if previous.is_some() {
+            .unwrap_or_else(|| CreatureSpread::new(c));
+        state.attempts += 1;
+        state.next_ms = crate::time::now_ms(self.ctx) + 2500 + u64::from(self.roll() % 1001);
+        if existed {
             spreads.creature_guid().update(state);
         } else {
             spreads.insert(state);
