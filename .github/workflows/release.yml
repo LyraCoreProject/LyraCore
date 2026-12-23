@@ -60,9 +60,27 @@ jobs:
           workspaces: |
             . -> target
             .lyracore/native-host/SpacetimeDB -> target
+      # The Release records the Official Packages commit that pairs with this branch, the one the
+      # `packages` check tests, so `lyracore packages add NAME` installs a collection that matches.
+      # Drop the release/0.1 fallback when that branch has merged to main in both repositories.
+      - id: packages-ref
+        timeout-minutes: 2
+        env:
+          BRANCH: ${{ github.head_ref || github.ref_name }}
+          BASE_BRANCH: ${{ github.base_ref || 'release/0.1' }}
+        run: |
+          ref=$(scripts/packages-ref)
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: LyraCoreProject/packages
+          ref: ${{ steps.packages-ref.outputs.ref }}
+          path: official-packages
+          persist-credentials: false
       - name: Build the Release
         env:
           VERSION: ${{ steps.version.outputs.version }}
+          LYRACORE_OFFICIAL_PACKAGES: official-packages
         run: ./lyracore build --version "$VERSION" --out "$RUNNER_TEMP/release"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
