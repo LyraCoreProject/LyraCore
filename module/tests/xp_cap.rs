@@ -5,6 +5,69 @@ use support::Standalone;
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn setting_level_updates_learned_skill_caps_in_the_open_session() {
+    use lyracore_protocol::codec::update_mask::idx;
+    use serde_json::json;
+    use support::{enter_viewer, number, object_updates};
+
+    let mut shard = Standalone::start("level-skills");
+    shard.publish_module();
+    shard.assert_call("claim_operator", &[]);
+    shard.assert_call("install_guid_range", &["0"]);
+    shard.assert_call("debug_seed_scenario_fixtures", &[]);
+    let (guid, mut client) = enter_viewer(&shard, "Learner");
+    let connection = client.connection_id();
+    client.call("debug_set_level", json!([guid, 4])).unwrap();
+
+    // Locate the packed current/maximum word for each skill in this session's slot order.
+    let mut skills = Vec::new();
+    for (line, current) in [(173, 13u64), (95, 17)] {
+        let learned = client
+            .call("debug_set_skill", json!([guid, line, current]))
+            .unwrap();
+        let updates = object_updates(learned.packets(), connection, guid);
+        let field = (0..idx::SKILL_SLOTS)
+            .map(|slot| format!("field_{}", idx::PLAYER_SKILL_INFO_1_1 + 3 * slot + 1))
+            .find(|key| {
+                updates.iter().any(|(kind, fields)| {
+                    *kind == 0 && fields.get(key) == Some(&((20 << 16) | current))
+                })
+            })
+            .expect("learning Daggers or Defense sends its rank and cap");
+        skills.push((line, current, field));
+    }
+
+    for (level, cap, points) in [(14, 70u64, 5), (4, 20, 0)] {
+        let changed = client
+            .call("debug_set_level", json!([guid, level]))
+            .unwrap();
+        let updates = object_updates(changed.packets(), connection, guid);
+        let talent_field = format!("field_{}", idx::PLAYER_CHARACTER_POINTS1);
+        assert!(updates
+            .iter()
+            .any(|(kind, fields)| { *kind == 0 && fields.get(&talent_field) == Some(&points) }));
+        for (line, current, field) in &skills {
+            let rows = shard.query_rows(&format!(
+                "SELECT current, max_rank FROM game_player_skill WHERE character_guid = {guid} AND skill_line = {line}"
+            ));
+            assert_eq!(number::<u64>(&rows[0], "current"), *current);
+            assert_eq!(number::<u64>(&rows[0], "max_rank"), cap);
+            let sent = updates
+                .iter()
+                .rev()
+                .filter(|(kind, _)| *kind == 0)
+                .find_map(|(_, fields)| fields.get(field).copied());
+            assert_eq!(
+                sent,
+                Some((cap << 16) | *current),
+                "skill {line} at level {level}"
+            );
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn the_level_cap_keeps_excess_xp_and_preserves_rested_xp_on_later_kills() {
     let mut standalone = Standalone::start("xp-cap");
     standalone.publish_module();
