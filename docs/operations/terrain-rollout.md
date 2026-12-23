@@ -34,8 +34,10 @@ generation for the map, so the publish does not change terrain under running Cha
    Import terrain for each map the Realm's profile names. A map the profile no longer names keeps
    its rows, and `remove_legacy_terrain` refuses it, because readers still use them. Either import
    that map's terrain with a profile that names it, or, when the Realm needs no terrain there,
-   delete the rows with SQL in a maintenance window. The deep-water key holds the map in its top 32
-   bits, so map `<m>`'s rows lie from `<m> * 4294967296` up to the next map's start:
+   delete the rows with SQL in a maintenance window. The import replaces every map its profile
+   names, so do not use one that covers another map of the Realm less fully. The deep-water key
+   holds the map in its top 32 bits, so map `<m>`'s rows lie from `<m> * 4294967296` up to the next
+   map's start:
 
    ```bash
    spacetime sql --server "$SPACETIME_SERVER" lyracore "DELETE FROM game_terrain_chunk WHERE map_id = <m>"
@@ -48,14 +50,18 @@ generation for the map, so the publish does not change terrain under running Cha
 ## Import
 
 Set `CLIENT_DATA` to the client's `Data` directory and `SPACETIME_SERVER` to the Realm's loopback
-HTTP URI. Use the Realm's World Import Profile.
+HTTP URI. Set `WORLD_PROFILE` to the Realm's World Import Profile: `full-world`, unless its world
+was imported with another `--world-profile`. The import replaces the whole generation of each map
+the profile names, so a smaller profile leaves its maps with less terrain or navigation than the
+Realm needs. The dry run prints the cells of the new generation and of the one it replaces: compare
+them before you apply.
 
 1. Dry run. It reads the Shard and writes nothing. It prints, per map, the generation it would
    stage, its cells, append calls and bytes, the active generation it replaces, any discarded or
    abandoned staging generation, and the legacy rows it would delete.
 
    ```bash
-   lyracore-importer --terrain "$CLIENT_DATA" --world-profile alliance-single \
+   lyracore-importer --terrain "$CLIENT_DATA" --world-profile "$WORLD_PROFILE" \
      --server "$SPACETIME_SERVER" --db lyracore
    ```
 
@@ -70,7 +76,7 @@ HTTP URI. Use the Realm's World Import Profile.
    6.3 MB for each discard call and about 10 MB for each legacy sweep call.
 
    ```bash
-   lyracore-importer --terrain "$CLIENT_DATA" --world-profile alliance-single --apply \
+   lyracore-importer --terrain "$CLIENT_DATA" --world-profile "$WORLD_PROFILE" --apply \
      --server "$SPACETIME_SERVER" --db lyracore
    ```
 
@@ -88,9 +94,9 @@ navigation import activates a generation for the map; the publish adds `game_nav
 no column, so it disconnects no client.
 
 ```bash
-lyracore-importer --nav "$CLIENT_DATA" --world-profile alliance-single \
+lyracore-importer --nav "$CLIENT_DATA" --world-profile "$WORLD_PROFILE" \
   --server "$SPACETIME_SERVER" --db lyracore
-lyracore-importer --nav "$CLIENT_DATA" --world-profile alliance-single --apply \
+lyracore-importer --nav "$CLIENT_DATA" --world-profile "$WORLD_PROFILE" --apply \
   --server "$SPACETIME_SERVER" --db lyracore
 ```
 
@@ -109,11 +115,11 @@ lyracore-importer --nav "$CLIENT_DATA" --world-profile alliance-single --apply \
   spacetime sql --server "$SPACETIME_SERVER" lyracore "SELECT map_id FROM game_nav_chunk" | sort -u
   ```
 
-  For a map the profile no longer names, import its navigation with a profile that names it, or,
-  when the Realm needs no navigation there, delete its rows in a maintenance window:
-  `DELETE FROM game_nav_chunk WHERE map_id = <m>`. One SQL statement is one transaction, so a
-  continent's legacy navigation (roughly 100 MB or more) deletes at once; import instead when the
-  map is that large.
+  For a map the profile no longer names, import its navigation with a profile that names it and
+  covers no other map of the Realm less fully, or, when the Realm needs no navigation there, delete
+  its rows in a maintenance window: `DELETE FROM game_nav_chunk WHERE map_id = <m>`. One SQL
+  statement is one transaction, so a continent's legacy navigation (roughly 100 MB or more) deletes
+  at once; import instead when the map is that large.
 - A navigation activation leaves Navigation Coverage as it is: coverage reads no navigation row.
   A terrain activation marks it stale and the terrain import derives it again
   ([Navigation Coverage](../data-ingestion.md#navigation-coverage)).
