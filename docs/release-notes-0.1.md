@@ -56,7 +56,8 @@ objects it visits and no others. An Operator's commands helped to kill the raid 
 tests entry, saves and boss state, not raid difficulty. With fewer than 20 players on each side the
 script only joins and leaves the queue for Alterac Valley.
 
-You can add quests, Items, creatures, spells and scripts with [Packages](../packages/README.md). The
+You can add and change spells, and add scripts, with [Packages](../packages/README.md). A Package cannot
+add or change quests, Items or creatures this way. Only Rust code in a Package can do more on the server, and the
 Official Release refuses a Package that contains Rust code. For that you need a
 [Source Checkout](./quickstart-source.md), which can build a Custom Release.
 

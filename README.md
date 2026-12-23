@@ -28,8 +28,8 @@ the question in advance. Both sections below use the `install.sh` that you downl
 
 ### Run LyraCore
 
-Download the Official Release. You can still change the server with Packages: quests, items,
-creatures, spells and scripts, without touching the source.
+Download the Official Release. Without touching the source, you can still use Packages to add or
+change spells and to add scripts. They cannot add or change quests, items or creatures.
 
 ```bash
 sh install.sh --release
@@ -70,18 +70,22 @@ challenge or during the handshake.
 ## Packages
 
 A Package is a folder under `packages/` that adds content to the realm. It can hold Runtime Scripts
-in TypeScript or Lua, data changes, client addons, Rust code, or any mix of these.
+in TypeScript or Lua, spell changes, client addons, Rust code, or any mix of these.
 
 ```bash
-lyracore packages new my-package    # start your own
-lyracore packages add playerbots    # install an official one
-lyracore packages apply             # build and activate enabled Packages
+lyracore packages add example-script    # install an official one
+lyracore packages apply                 # build and activate enabled Packages
 ```
+
+These commands work on the Official Release and in a Source Checkout. Two others need a Source
+Checkout: `lyracore packages new my-package` starts your own Package, and
+`lyracore packages add playerbots` installs Playerbots, which contains Rust code.
 
 The official Packages live in [LyraCoreProject/packages](https://github.com/LyraCoreProject/packages).
 [Applying packages](./packages/README.md#applying-packages) explains what the command changes.
-[`docs/package-api.md`](./docs/package-api.md) lists what a Package's Rust code may call. A Package
-with Rust changes the Module, so it needs the source and `lyracore build`.
+[`docs/package-api.md`](./docs/package-api.md) lists what a Package's Rust code may call. Only a
+Package with Rust can change more than spells and scripts on the server. It changes the Module, so it
+needs the source. `lyracore build` makes a Custom Release that carries it.
 
 ## Architecture
 

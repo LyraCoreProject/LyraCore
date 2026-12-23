@@ -23,7 +23,8 @@ lyracore import --world-profile alliance-single --client-data /path/to/WoW-1.12.
 ```
 
 `alliance-single` includes Elwynn, Westfall, Redridge, Dun Morogh, Loch Modan, Teldrassil,
-Darkshore, the Deadmines and the Deeprun Tram.
+Darkshore, the Deadmines and the Deeprun Tram. On a Realm that already has the full world, it replaces
+that world with the smaller one.
 
 To check the maps from the last import, run `lyracore import check`.
 
@@ -165,6 +166,10 @@ A new import removes World Editor edits to spawns, patrols, gameobjects and impo
 and spells. Items, creatures and spells made in the editor stay. See
 [World Editor](./world-editor.md).
 
+A new import also removes the changes that a Package made to imported spells. Run
+`lyracore packages apply --force-all` after the import to apply them again. Without `--force-all`, the
+command skips them if the import used the same snapshot as before.
+
 ## Licensing
 
 GPL-2.0 migrations from `vmangos/core` are applied on top of base data from
@@ -179,7 +184,8 @@ lyracore import vmaps
 ```
 
 In a Source Checkout, `lyracore import` leaves collision off and prints no command. Approve the
-geometry with the [vmap rollout](./operations/vmap-rollout.md).
+geometry with the [vmap rollout](./operations/vmap-rollout.md). The import has already loaded the
+geometry, so skip that page's Import commands.
 
 ### First import
 
