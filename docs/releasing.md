@@ -37,10 +37,42 @@ manual run with a version, and on a pull request that changes the workflow.
 
 The archive is the run's artifact. The workflow publishes no GitHub Release.
 
+[`scripts/publish-release`](../scripts/publish-release) publishes the archive of a run you choose.
+
 ## Ship an alpha
 
-1. Run the workflow on `main` with the version, and check both jobs pass.
-2. Tag that commit `v<version>` and push the tag. The workflow runs again and keeps the archive.
-3. Make the GitHub Release by hand from the tag and attach the archive and its `.sha256`.
+The 0.1 alphas ship from the branch `release/0.1`. You need `gh`, logged in with write access to
+the repository, and a checkout of that branch.
+
+1. **Set the version.** Put `v<version>` in the `install.sh` URL under Quickstart in
+   [`README.md`](../README.md). It is the only place that holds the version, and the quickstarts
+   link to it. Bring the [release notes](./release-notes-0.1.md) up to date. Merge both into
+   `release/0.1`. The URL works once step 5 has pushed the tag.
+2. **Build.** Run the workflow on the branch, then check that both jobs pass:
+
+   ```sh
+   gh workflow run release.yml --ref release/0.1 -f version=<version>
+   gh run list --workflow release.yml --branch release/0.1
+   ```
+
+3. **Test the archive** that the run made. This is the file that players get.
+4. **Do a dry run** with the id of that run:
+
+   ```sh
+   git pull
+   scripts/publish-release <version> <run id>
+   ```
+
+   The script downloads the archive to `target/publish-release/` and checks it against its
+   `.sha256`, the version and the commit of the run. It writes the text of the Release page from the
+   release notes in your checkout, then prints the commands that publish. Read the text and the
+   commands. The script refuses a run that did not succeed and a tag that exists.
+5. **Publish.** Run the same command with `--yes`. It tags the commit that the run built, pushes the
+   tag and creates the GitHub Release as a prerelease, with the archive and its `.sha256`.
+6. **Install it** with the README's commands on a machine that has no LyraCore.
+
+The tag starts the workflow again. Its archive is not the one you published, so ignore that run. If
+a command fails after the tag is pushed, the script prints the commands that are left. Run those by
+hand, because the script refuses the tag from then on.
 
 An alpha has no update path. A new alpha needs a new project folder and a new `lyracore import`.
