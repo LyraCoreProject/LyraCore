@@ -1,0 +1,174 @@
+# LyraCore 0.1 release notes (alpha)
+
+LyraCore is a World of Warcraft 1.12.1 server written in Rust on
+[SpacetimeDB](https://spacetimedb.com/). 0.1 is its first bundled binary Release: one archive with
+everything a Realm needs, so you install no compiler and no database. You connect with an unmodified
+1.12.1 client, build 5875.
+
+This is an alpha for trying LyraCore on your own machine or a network you trust. It is not secure
+enough for a public Realm. You can expect missing and wrong behavior, and you will have to start a
+new Realm for each new alpha.
+
+To install it, follow [Run the Official Release](./quickstart-release.md).
+
+## What you need
+
+- Linux x86_64 with glibc 2.35 or later, such as Ubuntu 22.04 or Debian 12. There is no macOS or
+  Windows build. On Windows you can run the Linux Release in WSL2, which we do not test on every
+  change. See the [Windows guide](./windows.md).
+- OpenSSL 3 or newer, and `python3` for the world import.
+- Your own 1.12.1 client. LyraCore ships no game client and no game data.
+- 20 GiB of free disk to start with, and about 4 GiB of memory for the Realm during the import, plus
+  memory for the importer.
+- About an hour for the full import. It reads your client's `Data/` folder and downloads the
+  vMaNGOS world database.
+
+Each import takes the newest vMaNGOS snapshot, so your world can differ from the one we tested.
+The importer skips values it does not know and lists them under `World Source findings` at the end.
+The older snapshot behind `lyracore import --pinned` may stop being downloadable after 27 December
+2026. [Importing the world](./importing-the-world.md) covers both.
+
+## What works
+
+A script played twelve paths against the release candidate on a full imported world. In the final
+runs 648 steps passed and none failed. For 177 of those steps an Operator helped to set up the
+situation, for example with a teleport, a level or an Item.
+
+| Path | What the script did |
+| --- | --- |
+| First session | Create a Character, enter the world, log out and come back |
+| First level | Take, finish and turn in the first quests in Northshire; fight, loot and sell to a vendor |
+| Race starts | Play a new Warrior of each race through a starting quest and up to level 2 |
+| Class progression | Train a Warlock, spend and reset talents, command an Imp, reconnect |
+| Two players | Group, share a quest, roll for loot, chat, form a guild, use a meeting stone |
+| Travel and death | Bind at an inn, fly, take a zeppelin, use a Hearthstone, die and recover |
+| Economy | Trade, send mail with and without cash on delivery, bid, buy out and cancel auctions |
+| PvP | Duel, make an honorable kill, queue for and play battlegrounds |
+| Dungeon and raid | Fight in the Deadmines, wipe and retry; kill two bosses in Zul'Gurub and keep the raid save |
+| Object use | Click doors, chests, levers and other objects at landmarks |
+| Support | Submit and answer a ticket, kick a player, ban and unban an Account |
+| Permission sweep | Try staff actions from a normal Account and check that they are refused |
+
+The script speaks the client's protocol and checks what the server sends back. It does not draw
+anything, so it says nothing about how the game looks. It covers the classes, quests, bosses and
+objects it visits and no others. An Operator's commands helped to kill the raid bosses, so that path
+tests entry, saves and boss state, not raid difficulty. With fewer than 20 players on each side the
+script only joins and leaves the queue for Alterac Valley.
+
+You can add quests, Items, creatures, spells and scripts with [Packages](../packages/README.md). The
+Official Release refuses a Package that contains Rust code. For that you need a
+[Source Checkout](./quickstart-source.md), which can build a Custom Release.
+
+## What does not work, or not yet
+
+- **It is not verified against vMaNGOS.** We use vMaNGOS as the reference to find gaps, and we have
+  not shown that the two behave alike. The [Feature Ledger](../conformance/README.md) records the
+  gaps we know about, by system.
+- **Dungeons and raids are uneven.** The import brings in the available instance content, but some
+  encounters have no gameplay support yet.
+- **You cannot upgrade.** No alpha updates a Realm in place, and a Realm made with an earlier
+  alpha cannot be carried over. Make a new project folder, start a fresh Realm and import again.
+- **A Realm has one Shard.** Split Realms, with several Shards, are not supported in 0.1.
+- **Debug commands are on.** Alpha Releases run with debug reducers, which can change Characters and
+  the world. Keep the HTTP port private. It is 3000 unless you chose another one.
+- **Every new Account can use `.speed` and `.tele`.** These Alpha Test Tools let any player run faster
+  and teleport to a fixed list of outdoor places. To turn them off for one Account, run these in the
+  project folder, with the Account name in capitals:
+
+  ```bash
+  lyracore sql "SELECT id FROM game_account WHERE username = 'NAME'"
+  lyracore sql "UPDATE game_account SET alpha_test_tools = false WHERE id = <id>"
+  ```
+
+  All other staff commands need a grant from `lyracore character gm NAME true`, which covers every
+  Character on that Account.
+- **There is no encryption beyond the client's own.** Never expose the HTTP, logon or world port to
+  the internet. Read [Security](./lan-play.md#security) before you let another machine in.
+- **Creatures react late under load.** Creature updates are scheduled every 125 ms. With 18 players
+  online on a full world they ran about every 160 ms. We have not measured a player limit.
+
+### Known issue: `lyracore stop` always reports success
+
+`lyracore stop` asks the Host to save every Character and exit. The Host allows itself 10 seconds. If
+the save fails or takes longer, the Host gives up, but the command still prints that the Realm
+stopped. The Characters then return to their last periodic save, as after a crash. After a stop, run
+`lyracore logs` and look for a line that says a Shard `did not stop`.
+
+## What a restart does
+
+On a full world a restart takes about 11 seconds to rebuild the world and place about 50,770
+creatures. Players could connect between 24 and 51 seconds after the process started.
+
+**Characters keep what they own.** Money, Items, experience, quest progress and anything else a
+player gains or spends is saved at once, and so is a death or a change of map. Position inside a
+map, health and power are saved periodically. After a crash they return to the last save. The
+first save comes 30 to 90 seconds after login and the next ones every minute. `lyracore stop` saves
+everybody first.
+
+The downtime costs a player nothing on buffs, timed Items, timed quests or rest. Auctions, mail, raid
+resets and spell cooldowns keep running while the Realm is down.
+
+**The world starts again from its spawn data.**
+
+- Creatures stand at their spawns with full health. A dead creature stays dead until its respawn
+  time.
+- Loot on creature corpses is gone. If a player had won an Item and could not carry it, it arrives by
+  mail. Open loot rolls end without a winner.
+- Duels and battlegrounds end. Nobody gets the Deserter debuff.
+- Every Instance is unloaded, and the next Character to enter loads it fresh. Killed bosses stay
+  dead and finished encounters stay finished. An encounter in progress starts over, and a partly
+  looted dungeon chest is full again.
+- Summoned creatures and objects are gone, vendors have full stock and world PvP is neutral.
+- A Game Event that you started or stopped by hand returns to its calendar. Scripted events keep what
+  you set.
+- Uptime and the peak player count start from zero.
+
+[What a restart ends](./native-operations.md#what-a-restart-ends) has the full rules.
+
+## Disk use and snapshots
+
+Creature movement, fights and other simulation state now stay in memory. With nobody online, that cut
+the history a full-world Realm writes from about 880 kB/s to about 68 kB/s.
+
+The Host takes snapshots of the database while the Realm runs. Each one paused the Realm for 7 to
+18 ms in our measurements. The Host keeps the two newest and removes older history itself, but not
+the daily Module logs. The [disk policy](./operations/disk-policy.md) says how to keep all history.
+Snapshots on the same disk are not backups, so keep your own.
+
+## Where LyraCore differs from vMaNGOS on purpose
+
+These are the deliberate differences a player or an Operator is most likely to notice. The Feature
+Ledger lists all of them under `deliberate_deviations`.
+
+- A quest's reward spell is delivered even if the player logs out, dies or the Realm restarts before
+  its cast ends. An Item it creates that does not fit in the bags comes by mail.
+- An Item that a player won in a loot roll but could not take is mailed when the corpse goes. When a
+  Greed winner who is online has no room, the Item is free for every looter, as on vMaNGOS.
+- A player can take a failed quest again without abandoning it first.
+- A ghost can enter Blackrock Depths or Blackrock Spire to reach a corpse in Molten Core or Blackwing
+  Lair.
+- Raids reset at 04:00 UTC on a fixed calendar. Seven-day raids reset on Thursdays.
+- Honor updates within a minute after midnight, UTC by default, without a restart.
+- An equipped Item cannot be put up for auction. An Item that has used some of its charges cannot be
+  mailed or auctioned.
+
+## Report a problem
+
+Look in [Troubleshooting](./troubleshooting.md) first. Then open a
+[GitHub issue](https://github.com/LyraCoreProject/LyraCore/issues) with:
+
+- the Release version, which is part of the folder name under `~/.local/share/lyracore/releases/`;
+- what you did, what you expected and what happened, with the exact error text;
+- the output of `lyracore status` and the lines around the failure from `lyracore logs`;
+- the World Profile you imported and the snapshot commit from `World Source findings`, if the
+  problem is in the world;
+- your Linux distribution, and the client build if a client was involved.
+
+The bug form also asks for `lyracore doctor` output and a commit. `doctor` works only in a Source
+Checkout, so write "Official Release" there and give the version. Remove passwords and anything else
+private from logs before you post them.
+
+Report a security problem in a private message to a maintainer on the
+[LyraCore Discord](https://discord.gg/wxWHS3Tbj), never in a public issue.
+[Getting help](../SUPPORT.md) says what we support. LyraCore is maintained by a few people in their
+spare time, so an answer can take a while.
