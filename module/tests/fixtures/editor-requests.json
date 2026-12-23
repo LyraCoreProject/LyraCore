@@ -1,0 +1,435 @@
+{
+  "operator_apply_creature_edits": [
+    [
+      {
+        "createCreature": {
+          "fields": {
+            "name": "Forest keeper",
+            "subname": "Watch",
+            "display_id": 100,
+            "level": 10,
+            "health": 250,
+            "faction_template": 35,
+            "npc_flags": 129,
+            "unit_flags": 33554496,
+            "creature_type": 7,
+            "creature_family": 1,
+            "type_flags": 4,
+            "rank": 1,
+            "scale": 1.25,
+            "base_attack_time_ms": 2000,
+            "money_min": 1,
+            "money_max": 12,
+            "max_level": 12,
+            "max_level_health": 320,
+            "aggro_range": 17,
+            "damage_min": 5,
+            "damage_max": 10,
+            "armor": 50,
+            "pickpocket_loot_id": 22,
+            "skin_loot_id": 42,
+            "trainer_type": 2,
+            "trainer_class": 8,
+            "trainer_race": 4,
+            "trainer_spell": 17,
+            "mount_display_id": 2404,
+            "aura_1": 11,
+            "aura_2": 12,
+            "aura_3": 13,
+            "aura_4": 14,
+            "damage_school": 2,
+            "immunity_flags": 114,
+            "spawn_spell_id": 133,
+            "traits": 2147483649
+          }
+        }
+      },
+      {
+        "updateCreature": {
+          "entry": 5200500,
+          "fields": {
+            "name": "Forest keeper",
+            "subname": "Watch",
+            "display_id": 100,
+            "level": 10,
+            "health": 250,
+            "faction_template": 35,
+            "npc_flags": 129,
+            "unit_flags": 33554496,
+            "creature_type": 7,
+            "creature_family": 1,
+            "type_flags": 4,
+            "rank": 1,
+            "scale": 1.25,
+            "base_attack_time_ms": 2000,
+            "money_min": 1,
+            "money_max": 12,
+            "max_level": 12,
+            "max_level_health": 320,
+            "aggro_range": 17,
+            "damage_min": 5,
+            "damage_max": 10,
+            "armor": 50,
+            "pickpocket_loot_id": 22,
+            "skin_loot_id": 42,
+            "trainer_type": 2,
+            "trainer_class": 8,
+            "trainer_race": 4,
+            "trainer_spell": 17,
+            "mount_display_id": 2404,
+            "aura_1": 11,
+            "aura_2": 12,
+            "aura_3": 13,
+            "aura_4": 14,
+            "damage_school": 2,
+            "immunity_flags": 114,
+            "spawn_spell_id": 133,
+            "traits": 2147483649
+          }
+        }
+      },
+      {
+        "setCreatureDisplays": {
+          "entry": 5200500,
+          "displays": [
+            {
+              "display_id": 100,
+              "scale": 1.25,
+              "weight": 1,
+              "gender": 1,
+              "bounding_radius": 0.5
+            }
+          ]
+        }
+      },
+      {
+        "setCreatureSpellList": {
+          "creature_entry": 5200500,
+          "list_id": 901,
+          "slots": []
+        }
+      },
+      {
+        "setCreatureLoot": {
+          "creature_entry": 5200500,
+          "rows": [
+            {
+              "item_entry": 25,
+              "chance_bp": 400,
+              "min_count": 1,
+              "count": 3,
+              "group_id": 2,
+              "condition_id": 7,
+              "quest_only": true
+            }
+          ]
+        }
+      },
+      {
+        "setPickpocketLoot": {
+          "creature_entry": 5200500,
+          "rows": [
+            {
+              "item_entry": 25,
+              "chance_bp": 400,
+              "min_count": 1,
+              "count": 3,
+              "group_id": 2,
+              "condition_id": 7,
+              "quest_only": true
+            }
+          ]
+        }
+      },
+      {
+        "setSkinningLoot": {
+          "skin_loot_id": 5200500,
+          "rows": [
+            {
+              "item_entry": 25,
+              "chance_bp": 400,
+              "min_count": 1,
+              "count": 3,
+              "group_id": 2,
+              "condition_id": 7
+            }
+          ]
+        }
+      },
+      {
+        "setCreatureSpells": {
+          "creature_entry": 5200500,
+          "spells": [
+            {
+              "spell_id": 133,
+              "priority": 10,
+              "condition": 0,
+              "condition_value": 0
+            },
+            {
+              "spell_id": 17,
+              "priority": 20,
+              "condition": 3,
+              "condition_value": 0
+            }
+          ]
+        }
+      },
+      {
+        "setCreatureCast": {
+          "creature_entry": 5200500,
+          "spell_id": {
+            "some": 133
+          }
+        }
+      },
+      {
+        "setCreatureSpells": {
+          "creature_entry": 5200500,
+          "spells": []
+        }
+      },
+      {
+        "setCreatureCast": {
+          "creature_entry": 5200500,
+          "spell_id": null
+        }
+      }
+    ]
+  ],
+  "operator_apply_item_edits": [
+    [
+      {
+        "createItem": {
+          "fields": {
+            "class": 2,
+            "subclass": 7,
+            "name": "Meld blade",
+            "display_id": 1542,
+            "quality": 3,
+            "inventory_type": 21,
+            "item_level": 60,
+            "required_level": 55,
+            "max_durability": 90,
+            "buy_price": 20000,
+            "sell_price": 4000,
+            "max_stack": 1,
+            "damage_min": 35.5,
+            "damage_max": 72.25,
+            "delay_ms": 2400,
+            "stat_strength": 12,
+            "stat_agility": 8,
+            "stat_stamina": 10,
+            "stat_intellect": -2,
+            "stat_spirit": 3,
+            "stat_crit": 125,
+            "stat_hit": 75,
+            "stat_armor": 150,
+            "block_value": 7,
+            "restores_power": true,
+            "spellid_1": 123,
+            "spelltrigger_1": 1,
+            "spellid_2": 456,
+            "spelltrigger_2": 2,
+            "container_slots": 4,
+            "sheath": 3,
+            "bonding": 2,
+            "holy_res": 1,
+            "fire_res": 2,
+            "nature_res": 3,
+            "frost_res": 4,
+            "shadow_res": 5,
+            "arcane_res": 6,
+            "spellid_3": 789,
+            "spelltrigger_3": 0,
+            "spellid_4": 1000,
+            "spelltrigger_4": 1,
+            "spellid_5": 1001,
+            "spelltrigger_5": 2,
+            "required_skill": 43,
+            "required_skill_rank": 250,
+            "required_reputation_faction": 72,
+            "required_reputation_rank": 4,
+            "max_count": 1,
+            "item_flags": 64,
+            "page_text": 22,
+            "start_quest": 33,
+            "bag_family": 4,
+            "buy_count": 1,
+            "food_type": 0,
+            "allowed_class": 1503,
+            "allowed_race": 255,
+            "random_property": 88
+          }
+        }
+      },
+      {
+        "updateItem": {
+          "entry": 5200500,
+          "fields": {
+            "class": 2,
+            "subclass": 7,
+            "name": "Meld blade",
+            "display_id": 1542,
+            "quality": 3,
+            "inventory_type": 21,
+            "item_level": 60,
+            "required_level": 55,
+            "max_durability": 90,
+            "buy_price": 20000,
+            "sell_price": 4000,
+            "max_stack": 1,
+            "damage_min": 35.5,
+            "damage_max": 72.25,
+            "delay_ms": 2400,
+            "stat_strength": 12,
+            "stat_agility": 8,
+            "stat_stamina": 10,
+            "stat_intellect": -2,
+            "stat_spirit": 3,
+            "stat_crit": 125,
+            "stat_hit": 75,
+            "stat_armor": 150,
+            "block_value": 7,
+            "restores_power": true,
+            "spellid_1": 123,
+            "spelltrigger_1": 1,
+            "spellid_2": 456,
+            "spelltrigger_2": 2,
+            "container_slots": 4,
+            "sheath": 3,
+            "bonding": 2,
+            "holy_res": 1,
+            "fire_res": 2,
+            "nature_res": 3,
+            "frost_res": 4,
+            "shadow_res": 5,
+            "arcane_res": 6,
+            "spellid_3": 789,
+            "spelltrigger_3": 0,
+            "spellid_4": 1000,
+            "spelltrigger_4": 1,
+            "spellid_5": 1001,
+            "spelltrigger_5": 2,
+            "required_skill": 43,
+            "required_skill_rank": 250,
+            "required_reputation_faction": 72,
+            "required_reputation_rank": 4,
+            "max_count": 1,
+            "item_flags": 64,
+            "page_text": 22,
+            "start_quest": 33,
+            "bag_family": 4,
+            "buy_count": 1,
+            "food_type": 0,
+            "allowed_class": 1503,
+            "allowed_race": 255,
+            "random_property": 88
+          }
+        }
+      },
+      {
+        "setConditionalVendorOffers": {
+          "creature_entry": 5200500,
+          "offers": [
+            {
+              "item_entry": 25,
+              "max_count": 3,
+              "condition_id": 7
+            }
+          ]
+        }
+      }
+    ]
+  ],
+  "operator_apply_spawn_edits": [
+    [
+      {
+        "createGameObject": {
+          "template_entry": 1731,
+          "map_id": 0,
+          "x": 7,
+          "y": 8,
+          "z": 9,
+          "orientation": 0,
+          "state": 1,
+          "rotation_0": 0,
+          "rotation_1": 0,
+          "rotation_2": 0,
+          "rotation_3": 1
+        }
+      },
+      {
+        "updateGameObject": {
+          "fields": {
+            "template_entry": 1731,
+            "map_id": 0,
+            "x": 7,
+            "y": 8,
+            "z": 9,
+            "orientation": 0,
+            "state": 0,
+            "rotation_0": 0,
+            "rotation_1": 0,
+            "rotation_2": 0,
+            "rotation_3": 1
+          },
+          "guid": 17370383762768003074
+        }
+      },
+      {
+        "deleteGameObject": 17370383762768003074
+      },
+      {
+        "createCreature": {
+          "entry": 5200500,
+          "placement": {
+            "map_id": 0,
+            "x": 1,
+            "y": 2,
+            "z": 3,
+            "orientation": 0,
+            "movement_type": 0,
+            "respawn_secs": 300,
+            "rest": null
+          }
+        }
+      },
+      {
+        "updateCreature": {
+          "guid": 17379478211934552065,
+          "placement": {
+            "map_id": 0,
+            "x": 1,
+            "y": 2,
+            "z": 3,
+            "orientation": 0,
+            "movement_type": 0,
+            "respawn_secs": 300,
+            "rest": null
+          }
+        }
+      },
+      {
+        "setCreatureWaypoints": {
+          "guid": 17379478211934552065,
+          "points": [
+            {
+              "wait_ms": 200,
+              "orientation": 1.5,
+              "wander_yd": 2,
+              "script_id": 8,
+              "source_point": 9,
+              "x": 4,
+              "y": 5,
+              "z": 6
+            }
+          ]
+        }
+      },
+      {
+        "deleteCreature": 17379478211934552065
+      }
+    ]
+  ]
+}
