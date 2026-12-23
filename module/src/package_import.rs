@@ -415,6 +415,21 @@ fn check_update_targets(
     Ok(())
 }
 
+pub(crate) fn invalidate_spell_provenance(ctx: &ReducerContext) {
+    let imports = ctx.db.game_package_import();
+    let stale: Vec<_> = imports
+        .iter()
+        .filter(|row| {
+            row.family == lyracore_package_delta::SPELL_FAMILY && !row.artifact_hash.is_empty()
+        })
+        .collect();
+    for mut row in stale {
+        // Keep the record so apply can also clean up rows from Packages that were disabled.
+        row.artifact_hash.clear();
+        imports.id().update(row);
+    }
+}
+
 fn stamp_provenance(ctx: &ReducerContext, family: Family, packages: &[PlannedPackage]) {
     let family = family.as_str();
     let base_source_sha = ctx
