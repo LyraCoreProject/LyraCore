@@ -18,14 +18,15 @@ install no compiler and no database. To change core systems instead, see
 ## 1. Install
 
 ```bash
-curl -sSfL https://raw.githubusercontent.com/LyraCoreProject/LyraCore/main/install.sh | sh
+curl -sSfL https://raw.githubusercontent.com/LyraCoreProject/LyraCore/main/install.sh | sh -s -- --release
 ```
 
-The script downloads the newest Official Release from
+Without `--release`, the script asks whether you want the Official Release or a Source Checkout.
+With it, the script downloads the newest Official Release from
 [GitHub Releases](https://github.com/LyraCoreProject/LyraCore/releases), checks its SHA-256, unpacks
 it into `~/.local/share/lyracore/` and links `~/.local/bin/lyracore` to it. It never runs `sudo`.
-`sh -s -- --version 0.1.0-alpha.1` picks a Release. To read the script first, download it and run
-`sh install.sh`.
+`sh -s -- --version 0.1.0-alpha.1` picks a Release by its version. To read the script first,
+download it and run `sh install.sh --release`.
 
 Run `command -v lyracore`. If it does not print the link you just installed, run
 `export PATH="$HOME/.local/bin:$PATH"` in this shell and add it to your shell profile.

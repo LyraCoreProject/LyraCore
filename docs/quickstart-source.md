@@ -18,8 +18,9 @@ curl -sSfL https://raw.githubusercontent.com/LyraCoreProject/LyraCore/main/insta
 cd LyraCore
 ```
 
-Without `--source`, the same script installs the Official Release instead. With it, the installer clones the repository into `./LyraCore` and puts a `lyracore` launcher in
-`~/.local/bin`. It checks the [requirements](./requirements.md) and offers to install Rust and
+Without `--source`, the same script asks whether you want the Official Release or a Source
+Checkout. With it, the installer clones the repository into `./LyraCore` and puts a `lyracore`
+launcher in `~/.local/bin`. It checks the [requirements](./requirements.md) and offers to install Rust and
 SpacetimeDB 2.14.0 if they are missing. It never runs `sudo`. A missing system package prints the
 `apt-get` line for you to run. It refuses a `./LyraCore` that already exists.
 
