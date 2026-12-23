@@ -55,6 +55,10 @@ cd my-realm
 
 The project folder holds this Realm's data, keys and Packages. Run every later command inside it.
 
+When you back up the Realm, include `.lyracore/native-owner-token` and `.lyracore/native-jwt/` with the
+data. Never delete `native-owner-token`: it is the Operator credential of this Realm. If every copy
+is lost, you cannot start this Realm again and must make a new one and import again.
+
 ## 3. Start the Realm
 
 Check that ports 3724 and 8085 and your chosen HTTP port are free before you start.

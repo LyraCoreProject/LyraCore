@@ -7,13 +7,15 @@ sources in `scripts/`, Datascript sources in `datascripts/`, or generated artifa
 
 Start with the Reference Package ladder in the
 [Official Package Collection](https://github.com/LyraCoreProject/packages#packages), then use
-`./lyracore packages new NAME [--from RUNG]` or `./lyracore packages add NAME`. Both fetch the
-collection tag matching the Package API version in [`docs/package-api.md`](../docs/package-api.md);
-a missing tag refuses the operation. A folder or Git URL passed to `packages add` keeps its own
+`./lyracore packages new NAME [--from RUNG]` or `./lyracore packages add NAME`. In a Source Checkout
+both fetch the collection tag matching the Package API version in
+[`docs/package-api.md`](../docs/package-api.md). In a project folder, `packages add NAME` fetches the
+collection commit that the Release was tested with, or that tag if the Release records no commit.
+A missing tag or commit refuses the operation. A folder or Git URL passed to `packages add` keeps its own
 source rules. Review a Package as you would a Core patch: its Rust is trusted Module code.
 
-A Release's project folder has a `packages/` folder too, for Packages without Rust. Add them from a
-folder or Git URL and run `lyracore packages apply`. Rust Packages, `packages new` and `client sync`
+A Release's project folder has a `packages/` folder too, for Packages without Rust. Add them by
+name, or from a folder or Git URL, and run `lyracore packages apply`. Rust Packages, `packages new` and `client sync`
 need a Source Checkout. `lyracore build` there makes a Custom Release with your Rust Packages, and you
 make a new project folder for it.
 
@@ -48,7 +50,7 @@ a disagreement between recorded identities, legacy directives and an existing ar
 Rust Packages seed Package Config with `crate::package::ensure_config_default` and read it through
 `game_package_config`. On a running Realm, `packages disable` asks for confirmation and runs Package
 Teardown, which deletes the Package's table rows and its Package Config. It then moves the folder to
-`.lyracore/packages-disabled/`. On a stopped Realm it only moves the folder. For a Package that is not
-compiled into the running Module, such as one without Rust, stop the Realm first. `packages enable` moves it
-back. Folder location is the enabled
+`.lyracore/packages-disabled/`. On a stopped Realm it only moves the folder. For a Package without
+Rust it also only moves the folder, whether the Realm runs or not: data, Package Config and Runtime
+Scripts already applied to the Realm stay in place. `packages enable` moves the folder back. Folder location is the enabled
 state. Run `packages apply` after either command.
