@@ -164,6 +164,67 @@ jobs:
           importer: target/debug/lyracore-importer
           meld: ${{ inputs.meld }}
 
+  editor-command:
+    if: >-
+      github.event_name == 'push' ||
+      (github.event.action == 'labeled' && github.event.label.name == 'full-ci')
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      CARGO_BUILD_JOBS: 2
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Linux build and desktop test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config libssl-dev openssl python3 git curl \
+            libgtk-3-dev libwebkit2gtk-4.1-dev \
+            xvfb xauth dbus-daemon imagemagick libgl1-mesa-dri
+      - uses: ./.github/actions/setup-spacetime
+      - uses: ./.github/actions/setup-host-toolchain
+      # dev up builds the checkout's Host and Module itself. Cache both Cargo targets.
+      - run: python3 native-host/prepare-host.py --checkout "$HOST_CHECKOUT"
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          workspaces: |
+            . -> target
+            .lyracore/native-host/SpacetimeDB -> target
+      - uses: ./.github/actions/check-editor/setup
+      - id: realm
+        run: ./lyracore dev up
+      - name: Configure a synthetic client from the pinned Meld
+        run: |
+          data="$RUNNER_TEMP/client/Data"
+          (cd meld && go run ./cmd/meld-realm-fixture "$data")
+          for archive in dbc terrain model wmo; do
+            cp "$data/base.MPQ" "$data/$archive.MPQ"
+          done
+          ./lyracore config set client-data "$data"
+      - name: Launch ./lyracore editor and check the desktop
+        id: desktop
+        env:
+          MELD_DEBUG_LOG: "1"
+          LIBGL_ALWAYS_SOFTWARE: "1"
+          WEBKIT_DISABLE_DMABUF_RENDERER: "1"
+        run: |
+          # Keep the Go build cache when the desktop gets a fresh XDG cache.
+          export GOCACHE="$(go env GOCACHE)"
+          dbus-run-session -- xvfb-run -a -s '-screen 0 1600x900x24' \
+            python3 .github/actions/check-editor/desktop.py
+      - if: always() && steps.realm.outcome != 'skipped'
+        run: ./lyracore dev down
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always() && steps.desktop.outcome != 'skipped'
+        with:
+          name: meld-desktop
+          path: |
+            ${{ runner.temp }}/meld-desktop/desktop.png
+            ${{ runner.temp }}/meld-desktop/Meld/logs/*.log
+          if-no-files-found: error
+
   checks:
     if: >-
       github.event_name == 'push' ||
