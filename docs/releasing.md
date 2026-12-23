@@ -14,9 +14,11 @@ In a Source Checkout with the toolchains [requirements.md](./requirements.md) li
 
 It builds for the machine it runs on: the Native Host, the Module with `debug_reducers` and the
 enabled Packages' Rust, the importer, a private `spacetime` CLI, the Bun that
-[`datascripts/bun-downloads.json`](../datascripts/bun-downloads.json) pins, and the licences. The
-archive and its `.sha256` go to `target/lyracore-release/`. A Release built this way from a
-changed checkout is a [Custom Release](../CONTEXT.md#releases).
+[`datascripts/bun-downloads.json`](../datascripts/bun-downloads.json) pins, and the licences. It
+contains the [World Editor](./world-editor.md) only with `--editor DIR`, where `DIR` holds a built
+`Meld`, its `LICENSE` and its `THIRD_PARTY_NOTICES.md`. The archive and its `.sha256` go to
+`target/lyracore-release/`. A Release built this way from a changed checkout is a [Custom
+Release](../CONTEXT.md#releases).
 
 To ship a new Bun, change `engines.bun` in `datascripts/package.json` and the version, the four
 archive digests and the `LICENSE.md` digest in `bun-downloads.json` together. Bun publishes the
@@ -28,12 +30,14 @@ archive digests in `SHASUMS256.txt` beside each release.
 [Official Release](../CONTEXT.md#releases) for Linux x86_64. It runs on a `v*` tag, on a
 manual run with a version, and on a pull request that changes the workflow.
 
-1. `build` runs `./lyracore build` on a clean checkout on Ubuntu 22.04, so the Release runs on glibc
-   2.35 and later.
-2. `clean-machine` takes only the archive to a runner with Rust removed and no SpacetimeDB or Bun.
+1. `meld` builds the World Editor from the commit in `.lyracore-editor-rev`, on Ubuntu 22.04.
+2. `build` runs `./lyracore build --editor` on a clean checkout on Ubuntu 22.04, so the Release runs
+   on glibc 2.35 and later.
+3. `editor` checks the World Editor against the Native Host, Module and importer in the archive.
+4. `clean-machine` takes the archive to a runner with Rust and Go removed and no SpacetimeDB or Bun.
    It checks the digest, makes a project folder, runs `start` and `account create`, checks that the
-   world listener sends a 1.12.1 authentication challenge, checks that `dev up` is refused, and stops
-   the Realm.
+   world listener sends a 1.12.1 authentication challenge, checks that `dev up` is refused, installs
+   WebKitGTK 4.1, starts the bundled World Editor, and stops the Realm.
 
 The archive is the run's artifact. The workflow publishes no GitHub Release.
 
@@ -48,7 +52,7 @@ the repository, and a checkout of that branch.
    [`README.md`](../README.md). It is the only place that holds the version, and the quickstarts
    link to it. Bring the [release notes](./release-notes-0.1.md) up to date. Merge both into
    `release/0.1`. The URL works once step 5 has pushed the tag.
-2. **Build.** Run the workflow on the branch, then check that both jobs pass:
+2. **Build.** Run the workflow on the branch, then check that all jobs pass:
 
    ```sh
    gh workflow run release.yml --ref release/0.1 -f version=<version>

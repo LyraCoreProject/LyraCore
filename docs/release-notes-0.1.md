@@ -17,6 +17,8 @@ To install it, follow [Run the Official Release](./quickstart-release.md).
   Windows build. On Windows you can run the Linux Release in WSL2, which we do not test on every
   change. See the [Windows guide](./windows.md).
 - OpenSSL 3 or newer, and `python3` for the world import.
+- WebKitGTK 4.1, only if you use the World Editor. `lyracore editor` names the package if it is
+  missing.
 - Your own 1.12.1 client. LyraCore ships no game client and no game data.
 - 20 GiB of free disk to start with, and about 4 GiB of memory for the Realm during the import, plus
   memory for the importer.
@@ -60,6 +62,10 @@ You can add and change spells, and add scripts, with [Packages](../packages/READ
 add or change quests, Items or creatures this way. Only Rust code in a Package can do more on the server, and the
 Official Release refuses a Package that contains Rust code. For that you need a
 [Source Checkout](./quickstart-source.md), which can build a Custom Release.
+
+The Release contains the [World Editor](./world-editor.md). With `lyracore editor` you can edit
+spawns, items, creatures and spells on your running Realm. A new `lyracore import` removes most of
+those edits.
 
 ## What does not work, or not yet
 
