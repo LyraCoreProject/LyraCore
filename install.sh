@@ -20,6 +20,7 @@ RELEASE_ROOT=${LYRACORE_HOME:-$HOME/.local/share/lyracore}
 assume_yes=0
 mode=''
 release_version=''
+include_prereleases=0
 # Retain the PATH inherited by this installer for the final shell instructions.
 original_path=${PATH:-}
 os=$(uname -s)
@@ -37,8 +38,8 @@ have() { command -v "$1" >/dev/null 2>&1; }
 usage() {
     cat <<'USAGE'
 Usage: sh install.sh [--help]
-       sh install.sh --release [--version VERSION]
-       sh install.sh --source [--version VERSION] [--yes]
+       sh install.sh --release [--version VERSION] [--prerelease]
+       sh install.sh --source [--version VERSION] [--prerelease] [--yes]
 
 LyraCore installs in one of two ways. With neither --release nor --source, the script asks which
 one you want. When there is no terminal to ask on, it installs the Official Release.
@@ -57,6 +58,7 @@ Neither runs sudo.
   --release          install the Official Release without asking
   --version VERSION  the Release to install, such as 0.1.0-alpha.1 (default: the newest full
                      Release, or newest prerelease until then); implies --release unless --source is set
+  --prerelease       include prereleases even when a full Release exists; --version takes priority
   --source           set up a Source Checkout without asking
   --yes, -y          with --source: assume yes to every prompt (required for a run without a
                      terminal that has anything left to install)
@@ -84,8 +86,11 @@ resolve_version() {
     version=$release_version
     if [ -z "$version" ]; then
         have curl || fail "curl is required to find the newest Release"
-        reply=$(release_api /latest) || fail "cannot read LyraCore Releases from GitHub"
-        status=$(printf '%s\n' "$reply" | tail -n 1)
+        status=404
+        if [ "$include_prereleases" -eq 0 ]; then
+            reply=$(release_api /latest) || fail "cannot read LyraCore Releases from GitHub"
+            status=$(printf '%s\n' "$reply" | tail -n 1)
+        fi
         if [ "$status" = 404 ]; then
             reply=$(release_api '?per_page=1') || fail "cannot read LyraCore Releases from GitHub"
             status=$(printf '%s\n' "$reply" | tail -n 1)
@@ -257,6 +262,7 @@ while [ $# -gt 0 ]; do
             release_version=${2#v}
             shift
             ;;
+        --prerelease) include_prereleases=1 ;;
         -y | --yes) assume_yes=1 ;;
         -h | --help)
             usage
