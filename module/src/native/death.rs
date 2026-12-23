@@ -52,7 +52,8 @@ pub(super) fn receive(
             crate::ghost::do_repop(ctx, guid)
         }
         ClientOpcodeMessage::MSG_CORPSE_QUERY => {
-            let viewer = super::actor(ctx, guid)?;
+            // The client asks once, as it becomes a ghost and before it acknowledges the teleport.
+            let viewer = super::available_entity(ctx, guid)?;
             let location = ctx
                 .db
                 .game_corpse()

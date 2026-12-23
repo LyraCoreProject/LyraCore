@@ -108,8 +108,8 @@ class Client:
                 self.pending = None
                 return body
 
-    def collect(self):
-        packets = self.world.collect()
+    def collect(self, auto_ack=True):
+        packets = self.world.collect(auto_ack)
         for packet in packets:
             self.observe(*packet)
         return packets
