@@ -1,8 +1,9 @@
 name: Docs site
 
 # The public site at lyracoreproject.github.io copies its docs pages from this repository when it
-# builds. This starts that build when one of those pages changes on main. The list of published
-# pages is scripts/pull-docs.mjs in LyraCoreProject/LyraCoreProject.github.io.
+# builds. This starts that build when one of those pages changes on main, and when a GitHub Release
+# is published or changed. The list of published pages is scripts/pull-docs.mjs in
+# LyraCoreProject/LyraCoreProject.github.io.
 
 on:
   push:
@@ -10,6 +11,9 @@ on:
     paths:
       - docs/**
       - packages/README.md
+  # The site's Releases page is built from GitHub Releases, so a release rebuilds it too.
+  release:
+    types: [published, edited, deleted, released]
   workflow_dispatch:
 
 permissions: {}

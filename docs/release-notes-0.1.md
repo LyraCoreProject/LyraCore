@@ -92,8 +92,9 @@ Official Release refuses a Package that contains Rust code. For that you need a
 
   All other staff commands need a grant from `lyracore character gm NAME true`, which covers every
   Character on that Account.
-- **Creatures react late under load.** Creature updates are scheduled every 125 ms. With 18 players
-  online on a full world they ran about every 160 ms. We have not measured a player limit.
+- **The player limit is not measured.** Creature updates are scheduled every 125 ms. With 20 players
+  moving and fighting on a full world they ran on schedule, and one update took 39 ms at the median
+  and 64 ms at the 95th percentile. We have not tested more players than that.
 
 ## What a restart does
 
