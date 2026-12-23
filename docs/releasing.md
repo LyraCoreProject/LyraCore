@@ -70,6 +70,11 @@ the repository, and a checkout of that branch.
 5. **Publish.** Run the same command with `--yes`. It tags the commit that the run built, pushes the
    tag and creates the GitHub Release as a prerelease, with the archive and its `.sha256`.
 6. **Install it** with the README's commands on a machine that has no LyraCore.
+7. **Move the Official Packages tag.** In a Source Checkout, `lyracore packages add NAME` takes the
+   collection at the tag `api-v<N>` in `LyraCoreProject/packages`. That repository's CI moves the tag
+   on a green push to its `main`. Merge the packages branch that pairs with the release into its
+   `main`, then check that the tag names the commit in `official_packages_commit` in the Release's
+   `release.json`. A Release is not affected: it installs from that commit.
 
 The tag starts the workflow again. Its archive is not the one you published, so ignore that run. If
 a command fails after the tag is pushed, the script prints the commands that are left. Run those by
