@@ -1,19 +1,21 @@
 # Requirements
 
-`install.sh --source` checks everything on this page and offers to install Rust and SpacetimeDB for you.
-Read it when the installer or `lyracore doctor` reports something missing, or to set up by hand.
+`install.sh --source` checks that these tools are present, and that OpenSSL and SpacetimeDB have the
+right version. It offers to install Rust, SpacetimeDB and `wasm-opt` for you.
+Read this page when the installer or `lyracore doctor` reports something missing, or to set up by hand.
 
 | Requirement | Version | Notes |
 | --- | --- | --- |
 | Rust | 1.97.1 | Installed through rustup. `rust-toolchain.toml` pins the version, and rustup fetches it with the `wasm32-unknown-unknown` target on the first `cargo` command in the checkout. Nothing lower builds. |
 | SpacetimeDB CLI | exactly 2.14.0 | `module/Cargo.toml` pins `spacetimedb = "=2.14.0"`. |
 | git, curl, a C toolchain | any current | For cloning, the SpacetimeDB installer and linking the Native Host. |
-| python3 | 3.11 or newer | `dev up` runs `native-host/prepare-host.py` to build the Host. |
+| python3 | 3.11 or newer | `dev up` runs `native-host/prepare-host.py` to build the Host. `lyracore import` also needs `python3`. Neither checks the version. The repository's own test scripts need 3.11. |
 | openssl | OpenSSL 3 or newer | `dev up` creates its signing keys with this command. LibreSSL is refused. |
 | wasm-opt | any current, optional | `spacetime publish` uses it to optimise the Module. Without it the publish succeeds and prints `Could not find wasm-opt to optimise the module`. The package is `binaryen` on Ubuntu, Debian and Homebrew. |
 
 The Native Host builds with the same Rust 1.97.1, pinned in `native-host/rust-toolchain.toml`. If
-rustup does not have it, `dev up` installs it.
+rustup does not have it, `dev up` installs it. The first `dev up` also downloads SpacetimeDB's source
+and the Rust crates, so it needs an internet connection.
 
 ## Ubuntu 24.04
 
@@ -49,7 +51,8 @@ openssl version
 Keep that `PATH` line in your shell configuration. `openssl version` must report OpenSSL 3 or
 newer.
 
-The Command Line Tools `python3` is older than 3.11. Install a current one:
+The Command Line Tools `python3` is older than 3.11, which the repository's test scripts need. Install
+a current one:
 
 ```bash
 brew install python
@@ -75,12 +78,16 @@ spacetime --version                          # expect: spacetimedb tool version 
 The installer's old `--version` flag was removed upstream and now fails with "unexpected
 argument".
 
+Do not run `spacetime version upgrade`, even if `doctor` suggests it. It installs a newer version, and
+`dev up` accepts only 2.14.0. `doctor` does not report a newer version as wrong.
+
 ## What you do not need
 
-- A spacetimedb.com account. If you already use SpacetimeDB, `dev up` reuses that identity.
-  Otherwise it creates one on your own local node.
-- A world database or extracted client data. The Realm starts with a fixture you can log in to.
-  [Importing the world](./importing-the-world.md) is a later, optional step.
+- A spacetimedb.com account. The Native Host makes the Operator's identity at its first start and
+  keeps the token in `.lyracore/native-owner-token`. It does not use a SpacetimeDB login that you
+  already have.
+- A world database or extracted client data. The Realm starts with an empty world, where you can log
+  in with a Human Warrior. [Importing the world](./importing-the-world.md) is a later, optional step.
 - A game client on the same machine. It can run on
   [another machine on your network](./lan-play.md).
 
@@ -98,7 +105,9 @@ start the cached binary.
 
 ## `lyracore` and `./lyracore`
 
-They run the same thing. The `lyracore` launcher in `~/.local/bin` looks upward from your current
+With the launcher that `install.sh --source` installs, they run the same thing. If you installed the
+Official Release, `lyracore` belongs to that Release and does not run a checkout: use `./lyracore`
+there. The `lyracore` launcher in `~/.local/bin` that `install.sh --source` writes looks upward from your current
 directory for a checkout and runs that checkout's `./lyracore`.
 
 - `lyracore` works from the checkout root and from any directory inside it.
