@@ -7381,6 +7381,25 @@ fn a_chaser_does_not_replan_until_500ms_after_a_launch() {
 }
 
 #[test]
+fn a_chaser_cannot_borrow_the_running_characters_nine_yard_reach() {
+    let start = p(14.0, 0.0, 10.0);
+    let mut w = wolf_fighting(start)
+        .kiting(HUNTER, start)
+        .attacking(WOLF, HUNTER);
+    let tick = w.tick(false, catch_all());
+    chase(&mut w, &tick);
+    assert_eq!(w.effects().len(), 1);
+    w.advance_clock(500_000);
+
+    // In reach now, but 200 ms at 7 yd/s puts the runner 8 yd away.
+    let runner = p(w.drawn(WOLF).x + 6.6, 0.0, 10.0);
+    w = w.kiting(HUNTER, runner);
+    let tick = w.tick(false, catch_all());
+    chase(&mut w, &tick);
+    assert_eq!(w.effects().len(), 2, "the wolf must re-aim its running leg");
+}
+
+#[test]
 fn a_victim_moving_inside_reach_is_never_run_into_or_past_from_any_approach() {
     for bearing in APPROACHES {
         let victim = p(3.0 * bearing.cos(), 3.0 * bearing.sin(), 10.0);

@@ -5,6 +5,7 @@ use crate::spell::{SpellCastEventKind, SCHOOL_MASK_PHYSICAL};
 use crate::{game_item_template, game_spell, game_world_entity, SpellCastEvent, WorldEntity};
 
 use super::folds::SwingRoll;
+use super::leash::LeashAction;
 use super::reach::{in_melee_reach, placed, MeleeBody, Placed};
 use super::swing_clock::{parry_haste, Hand, HandStamp, SwingClock};
 use super::*;
@@ -59,7 +60,6 @@ fn leash_pass(ctx: &ReducerContext) {
             super::refresh_leash(ctx, guid);
         }
     }
-    use super::leash::LeashAction;
     let mut decisions = Vec::new();
     let mut chasers = Vec::new();
     let mut routs = Vec::new();
