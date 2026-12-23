@@ -96,6 +96,7 @@ struct ModelRows {
     empty: usize,
     oversized: usize,
     unreadable: usize,
+    first_read_error: Option<anyhow::Error>,
 }
 
 impl ModelRows {
@@ -103,27 +104,24 @@ impl ModelRows {
         let tris = match mesh {
             Ok(tris) if tris.is_empty() => {
                 self.empty += 1;
-                eprintln!(
-                    "go-models: WARN entry {} model {model_name} produced zero bounding tris, skipping",
-                    t.entry
-                );
                 return;
             }
             Ok(tris) => tris,
             Err(error) => {
                 self.unreadable += 1;
-                eprintln!(
-                    "go-models: WARN entry {} display {} model {model_name} unreadable or malformed, skipping: {error:#}",
-                    t.entry, t.display_id
-                );
+                self.first_read_error.get_or_insert_with(|| {
+                    error.context(format!(
+                        "entry {} display {} model {model_name}",
+                        t.entry, t.display_id
+                    ))
+                });
                 return;
             }
         };
         let blob = match encode_capped(t.entry, model_name, &tris) {
             Ok(blob) => blob,
-            Err(error) => {
+            Err(_) => {
                 self.oversized += 1;
-                eprintln!("go-models: WARN display {} skipped: {error}", t.display_id);
                 return;
             }
         };
@@ -148,8 +146,12 @@ impl ModelRows {
         const MAX_UNREADABLE_PERCENT: usize = 3;
         let eligible = self.rows.len() + self.unreadable;
         if self.unreadable * 100 > eligible * MAX_UNREADABLE_PERCENT {
+            let example = self
+                .first_read_error
+                .map(|error| format!(" First failed model: {error:#}"))
+                .unwrap_or_default();
             bail!(
-                "go-models: {} of {eligible} eligible models are unreadable or malformed (more than {MAX_UNREADABLE_PERCENT}%). The client archives are probably damaged. Use an intact client copy.",
+                "go-models: {} of {eligible} eligible models are unreadable or malformed (more than {MAX_UNREADABLE_PERCENT}%). The client archives are probably damaged. Use an intact client copy.{example}",
                 self.unreadable
             );
         }
@@ -176,20 +178,11 @@ pub(crate) fn model_rows(
     let (mut skipped_missing_display, mut skipped_wmo) = (0u32, 0u32);
     for t in &templates {
         let Some(display) = display_info.get(GameObjectDisplayInfoKey::new(t.display_id)) else {
-            eprintln!(
-                "go-models: WARN entry {} display {} not found, skipping",
-                t.entry, t.display_id
-            );
             skipped_missing_display += 1;
             continue;
         };
         let model_name = display.model_name.as_str();
         if model_name.to_ascii_lowercase().ends_with(".wmo") {
-            eprintln!(
-                "go-models: WARN entry {} display {} resolves to a WMO ({model_name}), skipping \
-                 (M2-only slice — WMO parsing is out of scope)",
-                t.entry, t.display_id
-            );
             skipped_wmo += 1;
             continue;
         }
@@ -197,9 +190,14 @@ pub(crate) fn model_rows(
         models.add(t, model_name, mesh);
     }
 
+    let impact = if models.rows.len() < templates.len() {
+        ". Skipped templates have no imported dynamic collision mesh"
+    } else {
+        ""
+    };
     eprintln!(
         "go-models: {}/{} DOOR/BUTTON/CHEST/GOOBER template(s) resolved ({skipped_missing_display} missing \
-         display, {skipped_wmo} WMO skipped, {} oversized, {} empty, {} unreadable or malformed)",
+         display, {skipped_wmo} WMO skipped, {} oversized, {} empty, {} unreadable or malformed){impact}.",
         models.rows.len(),
         templates.len(),
         models.oversized,
@@ -230,7 +228,7 @@ pub(crate) fn run(
         return Ok(());
     }
     if rows.is_empty() {
-        bail!("go-models: nothing resolved to import — check the warnings above");
+        bail!("go-models: nothing resolved to import — see the model counts above");
     }
 
     let count = rows.len();
@@ -390,6 +388,7 @@ pub(crate) mod tests {
             unreadable: 3,
             oversized: 2,
             empty: 463,
+            ..ModelRows::default()
         };
         assert_eq!(models.finish().unwrap().len(), 97);
     }
@@ -401,6 +400,7 @@ pub(crate) mod tests {
             unreadable: 3,
             oversized: 2,
             empty: 463,
+            ..ModelRows::default()
         };
         let error = models.finish().unwrap_err().to_string();
         assert!(error.contains("3 of 99 eligible models"), "{error}");
