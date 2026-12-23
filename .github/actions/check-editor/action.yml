@@ -1,5 +1,5 @@
 name: Check the World Editor
-description: Save through Meld and read the edits again after a Native Host restart.
+description: Save through Meld, read the edits after a restart, and exercise the Realm editor in Chrome.
 inputs:
   host:
     description: Native Host binary
@@ -34,11 +34,17 @@ runs:
       with:
         go-version-file: meld/go.mod
         cache-dependency-path: meld/go.sum
+    - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
     - shell: bash
       env:
         HOST: ${{ inputs.host }}
         MODULE: ${{ inputs.module }}
         IMPORTER: ${{ inputs.importer }}
       run: |
-        python3 native-host/editor.py --host "$HOST" --module "$MODULE" --importer "$IMPORTER" --meld meld
+        python3 native-host/editor.py --host "$HOST" --module "$MODULE" --importer "$IMPORTER" --meld meld --screenshots "$RUNNER_TEMP/meld-realm-browser"
         diff -u module/tests/fixtures/editor-requests.json meld/internal/vmangos/testdata/lyracore-requests.json
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      if: always()
+      with:
+        name: meld-realm-browser
+        path: ${{ runner.temp }}/meld-realm-browser/
