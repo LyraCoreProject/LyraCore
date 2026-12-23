@@ -102,8 +102,8 @@ those edits.
   lyracore sql "UPDATE game_account SET alpha_test_tools = false WHERE id = <id>"
   ```
 
-  All other staff commands need a grant from `lyracore character gm NAME true`, which covers every
-  Character on that Account.
+  All other [staff commands](./commands.md#gm-level-1-and-above) need a grant from
+  `lyracore character gm NAME true`, which covers every Character on that Account.
 - **The World Editor window can stay blank.** We saw this on one Linux desktop: KDE on Wayland with
   an NVIDIA card and WebKitGTK 2.54.1. The window opens and shows nothing. The Realm is not affected,
   and we have not yet confirmed the cause. The same build draws correctly in our tests on Linux
