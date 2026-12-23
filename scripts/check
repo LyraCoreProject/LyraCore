@@ -1,0 +1,135 @@
+#!/usr/bin/env bash
+# scripts/check [--dry-run] STAGE...
+# scripts/check --list
+#
+# Runs the fast checks. Each stage is one job of .github/workflows/rust.yml, and that job runs only
+# this script, so a stage that passes here passes there. --dry-run prints a stage's commands.
+# The `packages` stage needs LYRACORE_OFFICIAL_PACKAGES, a checkout of LyraCoreProject/packages. It
+# links each Package into packages/ and removes the links when it ends.
+set -euo pipefail
+
+STAGES=(fmt clippy module-tests packages tools)
+dry_run=false
+
+step() {
+  if $dry_run; then
+    echo "$*"
+    return
+  fi
+  local started=$SECONDS
+  if [[ ${GITHUB_ACTIONS:-} == true ]]; then echo "::group::$*"; else echo "==> $*"; fi
+  if ! "$@"; then
+    echo "scripts/check: FAILED after $((SECONDS - started))s: $*" >&2
+    exit 1
+  fi
+  if [[ ${GITHUB_ACTIONS:-} == true ]]; then echo "::endgroup::"; fi
+  echo "passed in $((SECONDS - started))s: $*"
+}
+
+# SpacetimeDB scans comments and test code for forbidden print macros.
+no_print_macros() {
+  local roots=(module/src) source status=0
+  for source in packages/*/src; do
+    [[ ! -d $source ]] || roots+=("$source")
+  done
+  grep -rnE --include='*.rs' 'e?print(ln)?!' "${roots[@]}" || status=$?
+  [[ $status -eq 1 ]]
+}
+
+linked=()
+unlink_packages() {
+  local link
+  for link in "${linked[@]}"; do
+    rm -f -- "$link"
+  done
+}
+
+link_packages() {
+  local source=${LYRACORE_OFFICIAL_PACKAGES:-} package link
+  [[ -n $source && -d $source ]] || {
+    echo "scripts/check: packages needs LYRACORE_OFFICIAL_PACKAGES, a checkout of LyraCoreProject/packages" >&2
+    return 2
+  }
+  source=$(cd -- "$source" && pwd)
+  trap unlink_packages EXIT
+  for package in "$source"/*/; do
+    link=packages/$(basename -- "$package")
+    if [[ -e $link || -L $link ]]; then
+      echo "scripts/check: $link is already installed; left as it is"
+      continue
+    fi
+    ln -s -- "${package%/}" "$link" || return 1
+    linked+=("$link")
+  done
+}
+
+stage_fmt() {
+  step cargo fmt --all -- --check
+  step no_print_macros
+  step python3 -B -m unittest scripts/tests/test_docs.py scripts/tests/test_glossary.py \
+    scripts/tests/test_source_comments.py scripts/tests/test_skills.py scripts/tests/test_check.py
+}
+
+stage_clippy() {
+  step cargo clippy --workspace --all-targets --all-features -- -D warnings
+  step cargo check --target wasm32-unknown-unknown -p lyracore-module --features=debug_reducers
+}
+
+stage_module_tests() {
+  step cargo test -p lyracore-module --lib --features=debug_reducers
+  step cargo test -p lyracore-module --test build_script
+  step cargo test -p lyracore-module --test native_debug_gate
+  step cargo test -p lyracore-module --test native_conformance
+  step cargo test -p lyracore-module --test notification_tables
+  step cargo test -p lyracore-module --test package_api_lint
+}
+
+# The linked Packages join the Module build, so nothing else shares this stage.
+stage_packages() {
+  step link_packages
+  step cargo test -p lyracore-module --test package_api_lint
+  # The tripwires read packages/*/src once the Packages are linked, so Package writes are checked.
+  step cargo test -p lyracore-module --lib --features=debug_reducers -- tripwires::
+  step cargo check --target wasm32-unknown-unknown -p lyracore-module --features=debug_reducers
+}
+
+stage_tools() {
+  step cargo test -p lyracore-conformance -- --nocapture
+  step cargo test -p lyracore-conformance --example scoreboard --example audit --example run --example baseline
+  step python3 -B -m unittest discover -s conformance/tests -p 'test_*.py'
+  step python3 -B -m unittest discover -s native-host -p 'test_*.py'
+  step python3 -B -m unittest discover -s scripts/tests -p 'test_issue_claims.py'
+  step cargo test -p lyracore-protocol --example benilla_inventory
+  step bash importer/scripts/import-world-sql-test.sh
+  step bash importer/scripts/import-manifest-smoke.sh
+  step python3 -m unittest discover -s importer/scripts/tests -v
+  step cargo test -p lyracore-importer
+  step cargo test -p lyracore-migrator
+  step cargo test -p lyracore-package-delta
+  step cargo test -p lyracore-protocol
+  step cargo test -p lyracore-shared
+  step cargo test -p lyracore-test-support
+}
+
+usage() {
+  echo "usage: scripts/check [--dry-run] STAGE...   stages: ${STAGES[*]}" >&2
+  exit 2
+}
+
+if [[ ${1:-} == --list ]]; then
+  printf '%s\n' "${STAGES[@]}"
+  exit 0
+fi
+if [[ ${1:-} == --dry-run ]]; then
+  dry_run=true
+  shift
+fi
+[[ $# -gt 0 ]] || usage
+for stage in "$@"; do
+  [[ " ${STAGES[*]} " == *" $stage "* ]] || usage
+done
+
+cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
+for stage in "$@"; do
+  "stage_${stage//-/_}"
+done
