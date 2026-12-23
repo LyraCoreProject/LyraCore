@@ -397,6 +397,9 @@ fn creature_pass(ctx: &ReducerContext, schedule: CreatureMoveSchedule) {
         tick_secs: tick_secs_for_interval(period_micros),
         cadence,
         sense_secs: sense_period_secs_for_interval(period_micros),
+        beat: tick_number.map(|tick| IdleBeat {
+            cycle: tick / u64::from(slice.count),
+        }),
         scope,
     };
     let scope_label = scope_label(&tick.scope);

@@ -180,8 +180,8 @@ pub(crate) use simone::{precious_aggro, precious_damaged};
 pub(crate) use solenor::doom_damaged;
 pub(crate) use spell_list::melee_enabled;
 pub(crate) use tick::cadence::{
-    sense_period_secs_for_interval, tick_secs_for_interval, TickCadence, TickScope, TickSlice,
-    GLOBAL_TICK_INSTANCE, MOVE_TICK_MICROS, SLICED_TICK_MICROS,
+    sense_period_secs_for_interval, tick_secs_for_interval, IdleBeat, TickCadence, TickScope,
+    TickSlice, GLOBAL_TICK_INSTANCE, MOVE_TICK_MICROS, SLICED_TICK_MICROS,
 };
 #[cfg(test)]
 pub(crate) use tick::cadence::{MOVE_TICK_SECS, SENSE_EVERY_N_TICKS};
