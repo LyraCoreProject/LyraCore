@@ -4,5 +4,5 @@ contact_links:
     url: https://github.com/LyraCoreProject/LyraCore/blob/main/docs/troubleshooting.md
     about: One entry per known failure mode, keyed to the exact message it prints. Check here first.
   - name: Report a security vulnerability
-    url: https://discord.gg/wxWHS3Tbj
+    url: https://discord.gg/Gakp3XF3D4
     about: Send a private message to a maintainer on the LyraCore Discord. Do not report security problems in a public issue. SECURITY.md lists what counts as one and what is already known.

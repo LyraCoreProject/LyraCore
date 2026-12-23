@@ -185,5 +185,5 @@ creatures, objects or quests. To fill the world, see
 - To contribute, start with [`CONTRIBUTING.md`](../CONTRIBUTING.md).
 - Questions go through [`SUPPORT.md`](../SUPPORT.md).
 - Report a security problem in a private message to a maintainer on the
-  [LyraCore Discord](https://discord.gg/wxWHS3Tbj), never in a public issue.
+  [LyraCore Discord](https://discord.gg/Gakp3XF3D4), never in a public issue.
   [`SECURITY.md`](../SECURITY.md) says what counts as a security problem.

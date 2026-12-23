@@ -28,7 +28,7 @@ Packages whose author you trust.
 
 ## Report a vulnerability
 
-Send a private message to a maintainer on the [LyraCore Discord](https://discord.gg/wxWHS3Tbj).
+Send a private message to a maintainer on the [LyraCore Discord](https://discord.gg/Gakp3XF3D4).
 Do not post it in a channel, an issue or a pull request. Say which Release or commit you run, what someone
 can do, and how you found it. LyraCore is maintained by a few people in their spare time, so an
 answer can take a while.
