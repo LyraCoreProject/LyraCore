@@ -4499,3 +4499,239 @@ mod restart_table_architecture_test {
         );
     }
 }
+
+#[cfg(test)]
+mod reducer_caller_architecture_test {
+    use std::path::Path;
+
+    use syn::{BinOp, Expr, Item, ItemFn, Stmt, UnOp};
+
+    use super::character_owned_tripwire::rust_files;
+
+    const OPEN: &[(&str, &str)] = &[
+        ("claim_operator", ""), // The first claim establishes the Operator.
+        ("init", "init"),       // SpacetimeDB creates the Shard before there is an Operator.
+        ("on_disconnect", "client_disconnected"), // The Host ends a client connection.
+    ];
+
+    fn call(expr: &Expr) -> Option<String> {
+        let Expr::Call(call) = expr else { return None };
+        let Expr::Path(path) = call.func.as_ref() else {
+            return None;
+        };
+        let Expr::Path(context) = call.args.first()? else {
+            return None;
+        };
+        context
+            .path
+            .is_ident("ctx")
+            .then(|| path.path.segments.last().unwrap().ident.to_string())
+    }
+
+    fn checked_result(expr: &Expr) -> Option<String> {
+        let Expr::Try(check) = expr else { return None };
+        if !check.attrs.is_empty() {
+            return None;
+        }
+        let mut inner = check.expr.as_ref();
+        if let Expr::MethodCall(map) = inner {
+            if map.method != "map_err" {
+                return None;
+            }
+            inner = &map.receiver;
+        }
+        call(inner)
+    }
+
+    fn condition(expr: &Expr, positive: bool) -> Option<String> {
+        match expr {
+            Expr::Binary(test)
+                if matches!(
+                    (&test.op, positive),
+                    (BinOp::And(_), true) | (BinOp::Or(_), false)
+                ) =>
+            {
+                condition(&test.left, positive)
+            }
+            Expr::Unary(test) if !positive && matches!(test.op, UnOp::Not(_)) => call(&test.expr),
+            Expr::MethodCall(test) if !positive && test.method == "is_err" => call(&test.receiver),
+            _ if positive => call(expr),
+            _ => None,
+        }
+    }
+
+    fn guarded(function: &ItemFn) -> bool {
+        let name = function.sig.ident.to_string();
+        let mut statements = function
+            .block
+            .stmts
+            .iter()
+            .filter(|s| !matches!(s, Stmt::Item(Item::Use(_))));
+        let Some(first) = statements.next() else {
+            return false;
+        };
+        let expr = match first {
+            Stmt::Expr(expr, _) => expr,
+            Stmt::Local(local) => {
+                let Some(init) = &local.init else {
+                    return false;
+                };
+                &init.expr
+            }
+            _ => return false,
+        };
+        let check = checked_result(expr);
+        if check.as_deref() == Some("require_operator") {
+            return true;
+        }
+        if name.starts_with("debug_") {
+            return false;
+        }
+        if let Some(check) = check {
+            return matches!(
+                check.as_str(),
+                "require_vmap_import"
+                    | "require_host"
+                    | "require_host_result"
+                    | "connection_id"
+                    | "require_world"
+                    | "require_sender"
+                    | "require_forwarder"
+                    | "require_profile_sender"
+                    | "require_world_peer"
+            );
+        }
+        if let Expr::If(test) = expr {
+            if matches!(
+                test.then_branch.stmts.first(),
+                Some(Stmt::Expr(Expr::Return(_), _))
+            ) {
+                return matches!(
+                    condition(&test.cond, false).as_deref(),
+                    Some(
+                        "scheduler_authorized"
+                            | "called_by_host"
+                            | "require_host_result"
+                            | "is_peer"
+                    )
+                );
+            }
+            // Positive scheduler checks enclose all work. A final Ok(()) is harmless.
+            return condition(&test.cond, true).as_deref() == Some("scheduler_authorized")
+                && test.else_branch.is_none()
+                && statements.all(|stmt| {
+                    matches!(stmt, Stmt::Expr(Expr::Call(ok), None)
+                    if matches!(ok.func.as_ref(), Expr::Path(path) if path.path.is_ident("Ok"))
+                    && matches!(ok.args.first(), Some(Expr::Tuple(unit)) if unit.elems.is_empty()))
+                });
+        }
+        // These entry points return a shared handler's Result. The handler checks the caller.
+        matches!(first, Stmt::Expr(_, None))
+            && matches!(
+                (name.as_str(), call(expr).as_deref()),
+                ("establish_session", Some("establish_session_with_locale"))
+                    | ("idc_native_transfer_release", Some("release"))
+                    | ("idc_world_instance_reset", Some("reset"))
+                    | ("idc_realm_instance_entry", Some("request_entry"))
+                    | ("idc_world_instance_entry", Some("admit"))
+                    | (
+                        "idc_instance_entry_answer" | "idc_world_auction_answer",
+                        Some("answer")
+                    )
+                    | ("idc_realm_auction_request", Some("request"))
+                    | (
+                        "operator_create_creature_spawn"
+                            | "operator_update_creature_spawn"
+                            | "operator_delete_creature_spawn"
+                            | "operator_set_creature_waypoints"
+                            | "operator_create_gameobject"
+                            | "operator_update_gameobject"
+                            | "operator_delete_gameobject",
+                        Some("apply_one")
+                    )
+                    | (
+                        "operator_set_battleground_queue_randomization"
+                            | "operator_set_battleground_balanced_invitations",
+                        Some("configure_queue")
+                    )
+            )
+    }
+
+    fn inspect(items: &[Item], faults: &mut Vec<String>) {
+        for item in items {
+            if let Item::Mod(module) = item {
+                if let Some((_, items)) = &module.content {
+                    inspect(items, faults);
+                }
+            }
+            let Item::Fn(function) = item else { continue };
+            for attr in &function.attrs {
+                if attr
+                    .path()
+                    .segments
+                    .last()
+                    .is_none_or(|s| s.ident != "reducer")
+                {
+                    continue;
+                }
+                let name = function.sig.ident.to_string();
+                let kind = match &attr.meta {
+                    syn::Meta::Path(_) => String::new(),
+                    syn::Meta::List(list) => list.tokens.to_string(),
+                    _ => panic!("unexpected reducer attribute on {name}"),
+                };
+                if !OPEN.contains(&(name.as_str(), kind.as_str())) && !guarded(function) {
+                    faults.push(name.clone());
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn every_reducer_checks_its_caller_before_work() {
+        let mut faults = Vec::new();
+        for path in rust_files(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src")) {
+            let source = std::fs::read_to_string(&path).unwrap();
+            if source.contains("reducer") {
+                let file =
+                    syn::parse_file(&source).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+                inspect(&file.items, &mut faults);
+            }
+        }
+        assert!(
+            faults.is_empty(),
+            "missing initial caller checks: {faults:?}"
+        );
+    }
+
+    #[test]
+    fn an_ignored_late_or_conditional_check_does_not_guard_a_reducer() {
+        let file = syn::parse_file(
+            r#"
+            mod inner {
+                #[spacetimedb::reducer] fn missing() { /* require_operator(ctx)?; */ }
+                #[reducer] fn ignored() { let _ = require_operator(ctx); }
+                #[reducer] fn late() { write(ctx); require_operator(ctx)?; }
+                #[reducer] fn conditional() { if flag { require_operator(ctx)?; } }
+                #[reducer] fn compiled_out() { #[cfg(test)] require_operator(ctx)?; }
+                #[reducer] fn init() {}
+                #[reducer] fn guarded() { crate::helpers::require_operator(ctx)?; write(ctx); }
+            }
+        "#,
+        )
+        .unwrap();
+        let mut faults = Vec::new();
+        inspect(&file.items, &mut faults);
+        assert_eq!(
+            faults,
+            [
+                "missing",
+                "ignored",
+                "late",
+                "conditional",
+                "compiled_out",
+                "init"
+            ]
+        );
+    }
+}

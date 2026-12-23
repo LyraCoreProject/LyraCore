@@ -16,6 +16,7 @@ const WORLD_TICK: Duration = Duration::from_millis(500);
 fn scheduled_visits_preserve_state_then_clean_a_reloaded_definition() {
     let mut standalone = Standalone::start("eventai-revision");
     standalone.publish_module();
+    standalone.assert_call("claim_operator", &[]);
     standalone.assert_call("debug_spawn_player_entity", &[&PLAYER_GUID.to_string()]);
 
     let first_rules = format!(

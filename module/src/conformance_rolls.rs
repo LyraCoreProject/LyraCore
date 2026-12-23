@@ -207,9 +207,9 @@ mod fixture {
         seed: u64,
         stream: u64,
     ) -> Result<(), String> {
+        crate::helpers::require_operator(ctx)?;
         use crate::{game_spell, game_spell_effect};
 
-        crate::helpers::require_operator(ctx)?;
         if !matches!(target_level, 60 | 63) || !crate::time::is_virtual(ctx) {
             return Err("spell rolls need a virtual clock and target level 60 or 63".into());
         }
@@ -416,9 +416,9 @@ mod fixture {
         seed: u64,
         stream: u64,
     ) -> Result<(), String> {
+        crate::helpers::require_operator(ctx)?;
         use crate::stats::{class_level_key, game_crit_per_agility, CritPerAgility};
 
-        crate::helpers::require_operator(ctx)?;
         prepare_white_melee(ctx, character_guid, target_guid, target_level, seed, stream)?;
         hold_passive(ctx, target_guid);
         // The pinned player_crit_per_agility row (5, 60, 20); curated seeds hold only warriors.
@@ -481,9 +481,9 @@ mod fixture {
         seed: u64,
         stream: u64,
     ) -> Result<(), String> {
+        crate::helpers::require_operator(ctx)?;
         use lyracore_shared::spell::taxonomy::{CAST_FLAG_REFUSES_SELF_CAST, P_RAW};
 
-        crate::helpers::require_operator(ctx)?;
         prepare_white_melee(ctx, character_guid, target_guid, target_level, seed, stream)?;
         hold_passive(ctx, target_guid);
         // Item 2947 translates a pinned row; ADR 0007 explains the stack.

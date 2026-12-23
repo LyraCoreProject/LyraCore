@@ -793,8 +793,11 @@ fn update_escort(
 
 #[reducer]
 pub fn advance_ignatz(ctx: &ReducerContext, row: IgnatzEscort) {
+    if !crate::time::scheduler_authorized(ctx) {
+        return;
+    }
     let escorts = ctx.db.game_ignatz_escort();
-    if !crate::time::scheduler_authorized(ctx) || !escorts.scheduled_id().delete(row.scheduled_id) {
+    if !escorts.scheduled_id().delete(row.scheduled_id) {
         return;
     }
     let mut row = row;

@@ -304,6 +304,7 @@ pub fn debug_set_spell_form_masks(
     required: u32,
     excluded: u32,
 ) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     let mut spell = ctx
         .db
         .game_spell()

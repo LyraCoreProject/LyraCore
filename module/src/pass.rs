@@ -317,6 +317,7 @@ mod fixture {
         unit_guid: u64,
         writer: String,
     ) -> Result<(), String> {
+        crate::helpers::require_operator(ctx)?;
         let write: fn(&ReducerContext, Aura) = match writer.as_str() {
             "insert" => |ctx, aura| {
                 Aura {
@@ -372,6 +373,7 @@ mod fixture {
         unit_guid: u64,
         other_guid: u64,
     ) -> Result<(), String> {
+        crate::helpers::require_operator(ctx)?;
         super::run(ctx, || {
             let charged = |guid: u64| -> Vec<u8> {
                 super::auras_on(ctx, guid)
@@ -421,6 +423,7 @@ mod fixture {
         unit_guid: u64,
         writer: String,
     ) -> Result<(), String> {
+        crate::helpers::require_operator(ctx)?;
         let write: fn(&ReducerContext, crate::WorldEntity) = match writer.as_str() {
             "update" => |ctx, row| {
                 crate::WorldEntity {

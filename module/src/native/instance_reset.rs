@@ -261,7 +261,7 @@ pub fn idc_instance_reset_result(
     request: Vec<u8>,
     result: Vec<u8>,
 ) -> Result<(), String> {
-    if realm_shard(ctx).is_none() || !crate::peer::is_peer(ctx, ctx.sender()) {
+    if !crate::peer::is_peer(ctx, ctx.sender()) || realm_shard(ctx).is_none() {
         return Err("caller is not a Peer Shard".into());
     }
     let result: Option<Vec<ResetOutcome>> =
@@ -274,7 +274,7 @@ pub(super) fn reset_result(
     request: Vec<u8>,
     result: Option<Vec<ResetOutcome>>,
 ) -> Result<(), String> {
-    if realm_shard(ctx).is_none() || !crate::peer::is_peer(ctx, ctx.sender()) {
+    if !crate::peer::is_peer(ctx, ctx.sender()) || realm_shard(ctx).is_none() {
         return Err("caller is not a Peer Shard".into());
     }
     let reset: Reset = peer_call::decode(&request)?;

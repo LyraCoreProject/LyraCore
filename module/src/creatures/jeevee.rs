@@ -264,9 +264,12 @@ fn arrive(ctx: &ReducerContext, mut unit: WorldEntity, row: &mut Jeevee, stop: &
 
 #[reducer]
 pub fn advance_jeevee(ctx: &ReducerContext, row: Jeevee) {
+    if !time::scheduler_authorized(ctx) {
+        return;
+    }
     let mut row = row;
     let timers = ctx.db.game_jeevee();
-    if !time::scheduler_authorized(ctx) || !timers.scheduled_id().delete(row.scheduled_id) {
+    if !timers.scheduled_id().delete(row.scheduled_id) {
         return;
     }
     let Some(unit) = ctx

@@ -352,7 +352,7 @@ fn counts(end: &WorldSessionOwedEnd, call: &WorldSessionEnd) -> bool {
 }
 
 /// The World Shard accepted `call`.
-fn accepted(ctx: &ReducerContext, call: &WorldSessionEnd) {
+pub(super) fn accepted(ctx: &ReducerContext, call: &WorldSessionEnd) {
     let owed = ctx.db.game_world_session_owed_end();
     let Some(end) = owed
         .connection()
@@ -406,13 +406,15 @@ pub fn world_session_end_answered(
     ctx: &ReducerContext,
     call: WorldSessionEnd,
     result: Result<(), String>,
-) {
+) -> Result<(), String> {
+    crate::peer::require_host_result(ctx)?;
     match result {
         Ok(()) => accepted(ctx, &call),
         Err(error) => {
             spacetimedb::log::warn!("World Shard refused to end a World Session: {error}")
         }
     }
+    Ok(())
 }
 
 #[reducer]

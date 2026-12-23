@@ -1227,6 +1227,7 @@ pub fn debug_add_threat(
     source_guid: u64,
     amount: i64,
 ) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     add_threat(ctx, creature_guid, source_guid, amount);
     Ok(())
 }

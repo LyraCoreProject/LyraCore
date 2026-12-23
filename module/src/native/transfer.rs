@@ -524,6 +524,7 @@ pub fn idc_native_transfer(
     origin: Vec<u8>,
     world_port: bool,
 ) -> Result<(), String> {
+    require_world_peer(ctx, realm)?;
     let _ = origin;
     import_arrival(
         ctx,

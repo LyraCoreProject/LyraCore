@@ -30,6 +30,7 @@ const GATE_SPELL_COST: u32 = 40;
 fn an_enabled_scripted_effect_heals_the_resolved_target_and_credits_xp_to_the_caster() {
     let mut standalone = Standalone::start("scripted-effect-heal");
     standalone.publish_module();
+    standalone.assert_call("claim_operator", &[]);
     standalone.assert_call("debug_spawn_player_entity", &[&PLAYER.to_string()]);
     prevent_scheduled_regeneration(&standalone, PLAYER);
     give_mana_pool(&standalone, PLAYER);
@@ -96,6 +97,7 @@ fn an_enabled_scripted_effect_heals_the_resolved_target_and_credits_xp_to_the_ca
 fn a_scripted_effect_with_script_id_zero_stays_the_vanilla_no_op() {
     let mut standalone = Standalone::start("scripted-effect-noop");
     standalone.publish_module();
+    standalone.assert_call("claim_operator", &[]);
     standalone.assert_call("debug_spawn_player_entity", &[&PLAYER.to_string()]);
 
     insert_spell(
@@ -143,6 +145,7 @@ fn a_scripted_effect_with_script_id_zero_stays_the_vanilla_no_op() {
 fn a_missing_or_disabled_script_refuses_the_cast_before_any_cost_is_spent() {
     let mut standalone = Standalone::start("scripted-effect-gate");
     standalone.publish_module();
+    standalone.assert_call("claim_operator", &[]);
     standalone.assert_call("debug_spawn_player_entity", &[&PLAYER.to_string()]);
     prevent_scheduled_regeneration(&standalone, PLAYER);
     give_mana_pool(&standalone, PLAYER);
@@ -236,6 +239,7 @@ fn a_missing_or_disabled_script_refuses_the_cast_before_any_cost_is_spent() {
 fn a_failing_scripted_effect_discards_only_its_own_staged_effects() {
     let mut standalone = Standalone::start("scripted-effect-partial-failure");
     standalone.publish_module();
+    standalone.assert_call("claim_operator", &[]);
     standalone.assert_call("debug_spawn_player_entity", &[&PLAYER.to_string()]);
 
     insert_spell(
@@ -307,6 +311,7 @@ fn a_failing_scripted_effect_discards_only_its_own_staged_effects() {
 fn cooldown_resets_clear_only_eligible_spells_and_start_their_own_timers() {
     let mut shard = Standalone::start("spell-cooldown-resets");
     shard.publish_module();
+    shard.assert_call("claim_operator", &[]);
     shard.assert_call("debug_spawn_player_entity", &["1"]);
     let cast = |id: u32, family: u8, school: u8| {
         insert_spell(&shard, id, "Cooldown fixture", 0);
@@ -422,6 +427,7 @@ fn wyvern_sting_removal_casts_the_matching_damage_aura_from_the_player() {
 fn zero_mana_full_health_sets_both_vitals_on_the_caster() {
     let mut shard = Standalone::start("zero-mana-full-health");
     shard.publish_module();
+    shard.assert_call("claim_operator", &[]);
     shard.assert_call("debug_spawn_player_entity", &["1"]);
     prevent_scheduled_regeneration(&shard, PLAYER);
     give_mana_pool(&shard, PLAYER);
@@ -600,6 +606,7 @@ fn a_multi_effect_hex_fires_each_removal_spell_once() {
 fn snowball_accepts_self_without_a_group_until_resistant() {
     let mut shard = Standalone::start("snowball-resistance");
     shard.publish_module();
+    shard.assert_call("claim_operator", &[]);
     shard.assert_call("debug_spawn_player_entity", &["1"]);
     insert_spell(&shard, 21343, "Snowball", 0);
     insert_effect(&shard, 21343, 0, E_SCRIPTED.into(), 0, T_SELF.into(), 0);
@@ -637,6 +644,7 @@ fn both_dragon_auras_trigger_both_marks_and_strip_bandage_and_stealth() {
 
     let mut shard = Standalone::start("dragon-marks");
     shard.publish_module();
+    shard.assert_call("claim_operator", &[]);
     shard.assert_call("debug_spawn_player_entity", &["1"]);
     // SpellEffects.cpp 1297: the dragon casts on a seated victim who triggers the marks.
     let dragon = spawn_wolf(&shard).to_string();
@@ -683,6 +691,7 @@ fn both_dragon_auras_trigger_both_marks_and_strip_bandage_and_stealth() {
 fn wondervolt_clears_all_old_forms_and_rolls_one_self_cast() {
     let mut shard = Standalone::start("winter-wondervolt");
     shard.publish_module();
+    shard.assert_call("claim_operator", &[]);
     shard.assert_call("debug_spawn_player_entity", &["1"]);
     insert_spell(&shard, 26275, "Winter Wondervolt", 0);
     insert_effect(
@@ -730,6 +739,7 @@ fn wondervolt_clears_all_old_forms_and_rolls_one_self_cast() {
 fn raid_drains_restore_twice_the_actual_loss_except_on_self() {
     let mut shard = Standalone::start("raid-drains");
     shard.publish_module();
+    shard.assert_call("claim_operator", &[]);
     shard.assert_call("debug_spawn_player_entity", &["1"]);
     let wolf = spawn_wolf(&shard);
     for guid in [PLAYER, wolf] {
@@ -768,6 +778,7 @@ fn summon_template(shard: &Standalone, entry: u32) {
 fn wild_ice_block_is_unowned_and_placed_at_the_caster() {
     let mut shard = Standalone::start("ice-block");
     shard.publish_module();
+    shard.assert_call("claim_operator", &[]);
     shard.assert_call("debug_spawn_player_entity", &["1"]);
     summon_template(&shard, 181247);
     insert_spell(&shard, 28535, "Summon Ice Block", 0);
