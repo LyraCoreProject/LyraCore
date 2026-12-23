@@ -11,7 +11,7 @@ use super::cast_condition;
 use super::eventai::{EventAiRequest, MovementInform};
 use super::pet;
 use super::tick::cadence::{
-    TickCadence, TickScope, MOVE_TICK_MICROS, MOVE_TICK_SECS, SENSE_EVERY_N_TICKS,
+    IdleBeat, TickCadence, TickScope, MOVE_TICK_MICROS, MOVE_TICK_SECS, SENSE_EVERY_N_TICKS,
 };
 use super::tick::TickSweep;
 use crate::combat::reach::{in_melee_reach, standing_reach_yd, MeleeBody, DEFAULT_COMBAT_REACH_YD};
@@ -275,7 +275,16 @@ pub(crate) struct TickContext {
     pub tick_secs: f32,
     pub cadence: TickCadence,
     pub sense_secs: f32,
+    /// `None` on a pass that is not sliced. Its idle creatures set off in the Sense firing.
+    pub beat: Option<IdleBeat>,
     pub scope: TickScope,
+}
+
+impl TickContext {
+    fn idle_beat(&self, guid: u64) -> bool {
+        self.beat
+            .map_or(self.cadence.sense(), |beat| beat.is_due(guid))
+    }
 }
 
 pub(crate) struct CycleOutcome {
@@ -2850,8 +2859,8 @@ fn idle_movement<W: IdleSink + MotionSink + PursuitSink>(
         // Returners already took the return_home branch above. No callback
         // has run for this candidate since the returning_home check.
         // RandomMovementGenerator has its own initial delay and pauses.
-        // Waiting for a four-second sense pass can skip the entire first walk.
-        if tick.cadence.sense()
+        // Waiting for a four-second beat can skip the entire first walk.
+        if tick.idle_beat(c.guid)
             || (home.wanders && !held && c.leg_ends_ms != 0 && w.wander_between_senses(c.guid))
         {
             profile::end(home_timer);

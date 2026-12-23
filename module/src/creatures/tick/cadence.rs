@@ -101,6 +101,20 @@ impl TickSlice {
     }
 }
 
+/// Gives each creature its own cycle in a Sense period. When all wanderers of a slice set off in its
+/// Sense firing, that firing overruns its slot and the scheduler skips the next one.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct IdleBeat {
+    pub cycle: u64,
+}
+
+impl IdleBeat {
+    pub(crate) fn is_due(self, guid: u64) -> bool {
+        let phase = guid / u64::from(TICK_SLICES) % SENSE_EVERY_N_TICKS as u64;
+        self.cycle % SENSE_EVERY_N_TICKS as u64 == phase
+    }
+}
+
 #[derive(Clone)]
 pub(crate) enum TickScope {
     CatchAll {
@@ -223,6 +237,20 @@ mod tests {
             SLICED_TICK_MICROS * i64::from(TICK_SLICES),
             MOVE_TICK_MICROS
         );
+    }
+
+    #[test]
+    fn idle_beats_give_each_cycle_of_a_sense_period_an_equal_share_of_a_slice() {
+        let period = SENSE_EVERY_N_TICKS as u64;
+        let slice: Vec<u64> = (0..period * 10)
+            .map(|n| n * u64::from(TICK_SLICES))
+            .collect();
+        for cycle in 0..period {
+            let due = slice
+                .iter()
+                .filter(|&&guid| IdleBeat { cycle }.is_due(guid));
+            assert_eq!(due.count(), 10);
+        }
     }
 
     #[test]
