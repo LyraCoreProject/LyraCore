@@ -1,6 +1,6 @@
 # Security
 
-LyraCore 0.1 is an alpha. It is made for one machine, or a home network of people you trust. It is
+LyraCore 0.1 is an early release. It is made for one machine, or a home network of people you trust. It is
 not made for a public Realm.
 
 ## What 0.1 supports
@@ -21,7 +21,7 @@ A public Realm is not safe for three reasons:
 
 [Security on a LAN](./docs/lan-play.md#security) says what each port does and refuses.
 
-Fixes go into the next alpha. We do not patch older ones.
+Fixes go into the next release. We do not patch older ones.
 
 A Package's Rust code runs inside the Module, and its Datascripts run on your machine. Install only
 Packages whose author you trust.
@@ -35,7 +35,7 @@ answer can take a while.
 
 ## What counts
 
-We treat these as vulnerabilities, in an alpha too:
+We treat these as vulnerabilities, in an early release too:
 
 - a web page, or a player on the LAN, can change another player's Character, Items, money or mail;
 - a player gets GM commands or other Operator rights without a grant;
@@ -48,7 +48,7 @@ We know about these, and they are documented. Do not report them as vulnerabilit
 - movement cheats with a modified client;
 - a player or a stranger who slows or fills a Realm with traffic;
 - chat and mail that can be read on the network;
-- `.speed` and `.tele`, which every new Account has in an alpha;
+- `.speed` and `.tele`, which every new Account has in 0.1;
 - anything that needs the Operator's own files or credentials.
 
 If you are not sure, report it privately.

@@ -10,7 +10,7 @@ and publishing. [The Package API](./package-api.md) is the authority for the Pac
 | [CONTRIBUTING.md](../CONTRIBUTING.md) | Reference | You file an issue or open a pull request (issue shape, what gets in) |
 | [quickstart.md](./quickstart.md) | How-to | You choose between the Official Release and the source |
 | [quickstart-release.md](./quickstart-release.md) | How-to | You run a Realm from the Official Release and connect a client |
-| [release-notes-0.1.md](./release-notes-0.1.md) | Reference | You decide whether to run the 0.1 alpha, or want its known limits |
+| [release-notes-0.1.md](./release-notes-0.1.md) | Reference | You decide whether to run 0.1, or want its known limits |
 | [quickstart-source.md](./quickstart-source.md) | How-to | You set up a Source Checkout, run a local Realm and connect a client |
 | [requirements.md](./requirements.md) | Reference | The installer or `doctor` reports something missing, or you set up by hand |
 | [importing-the-world.md](./importing-the-world.md) | How-to | You replace the fixture with the imported world |
