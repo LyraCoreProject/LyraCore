@@ -288,11 +288,10 @@ pickpocket loot that name an item made in the editor. Make the other edits again
 
 A [Package](../packages/README.md) without Rust can carry only a spell edit:
 
-- An import also removes a Package's changes to imported spells. Run `lyracore packages apply --force-all`
-  after the import to apply them again. Without `--force-all`, the command skips them if the import used
-  the same snapshot as before.
-- When `packages apply` applies spell changes, or runs with `--force-all`, it first loads all imported spells again. This removes
-  World Editor edits to imported spells.
+- An import also removes a Package's changes to imported spells. Run `lyracore packages apply` after the
+  import to apply them again.
+- When `packages apply` applies spell changes, or runs with `--force-all`, it first loads all imported
+  spells again. This removes World Editor edits to imported spells.
 
 ## Known gaps
 
