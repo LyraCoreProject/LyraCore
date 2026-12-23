@@ -24,8 +24,9 @@ default (see [Client data](#client-data)).
 
 ## Unit tier
 
-`.github/workflows/rust.yml` runs it. No SpacetimeDB node runs. Run the failing step from the
-workflow. The wasm check builds the feature set `lyracore publish` builds, so keep
+`.github/workflows/rust.yml` runs it as four jobs side by side: `clippy`, `module`, `packages` and
+`tools`. One push reports every job that fails. No SpacetimeDB node runs. Run the failing step from
+the workflow. The wasm check builds the feature set `lyracore publish` builds, so keep
 `--features=debug_reducers` on it.
 
 CI also builds the Module with every Official Package installed, so a core change that breaks one

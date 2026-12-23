@@ -36,9 +36,9 @@ jobs:
       - name: Check docs links, the docs index, the glossary and source comments
         run: python3 -B -m unittest scripts/tests/test_docs.py scripts/tests/test_glossary.py scripts/tests/test_source_comments.py scripts/tests/test_skills.py
 
-  rust:
+  clippy:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
@@ -47,28 +47,29 @@ jobs:
         run: cargo clippy --workspace --all-targets --all-features -- -D warnings
       - name: Check the Module builds for Wasm
         run: cargo check --target wasm32-unknown-unknown -p lyracore-module --features=debug_reducers
-      - run: cargo test -p lyracore-conformance -- --nocapture
-      - name: Check audit tools and replay the committed audit report
-        run: cargo test -p lyracore-conformance --example scoreboard --example audit --example run --example baseline
-      - run: python3 -B -m unittest discover -s conformance/tests -p 'test_*.py'
-      - run: python3 -B -m unittest discover -s native-host -p 'test_*.py'
-      - run: python3 -B -m unittest discover -s scripts/tests -p 'test_issue_claims.py'
-      - run: cargo test -p lyracore-protocol --example benilla_inventory
-      - run: bash importer/scripts/import-world-sql-test.sh
-      - run: bash importer/scripts/import-manifest-smoke.sh
-      - run: python3 -m unittest discover -s importer/scripts/tests -v
-      - run: cargo test -p lyracore-importer
-      - run: cargo test -p lyracore-migrator
+
+  module:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+      - uses: ./.github/actions/setup-spacetime
       - run: cargo test -p lyracore-module --lib --features=debug_reducers
       - run: cargo test -p lyracore-module --test build_script
       - run: cargo test -p lyracore-module --test native_debug_gate
       - run: cargo test -p lyracore-module --test native_conformance
       - run: cargo test -p lyracore-module --test notification_tables
       - run: cargo test -p lyracore-module --test package_api_lint
-      - run: cargo test -p lyracore-package-delta
-      - run: cargo test -p lyracore-protocol
-      - run: cargo test -p lyracore-shared
-      - run: cargo test -p lyracore-test-support
+
+  # Its own job, because the linked Packages join the Module build.
+  packages:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+      - uses: ./.github/actions/setup-spacetime
       - id: packages-ref
         timeout-minutes: 2
         env:
@@ -93,10 +94,33 @@ jobs:
           ref: ${{ steps.packages-ref.outputs.ref }}
           path: official-packages
           persist-credentials: false
-      # Last, because the linked Packages join the Module build.
       - name: Install the official Packages
         run: for package in official-packages/*/; do ln -s "$PWD/$package" packages/; done
       - run: cargo test -p lyracore-module --test package_api_lint
       # The tripwires read packages/*/src once the Packages are linked, so Package writes are checked.
       - run: "cargo test -p lyracore-module --lib --features=debug_reducers -- tripwires::"
       - run: cargo check --target wasm32-unknown-unknown -p lyracore-module --features=debug_reducers
+
+  tools:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+      - uses: ./.github/actions/setup-spacetime
+      - run: cargo test -p lyracore-conformance -- --nocapture
+      - name: Check audit tools and replay the committed audit report
+        run: cargo test -p lyracore-conformance --example scoreboard --example audit --example run --example baseline
+      - run: python3 -B -m unittest discover -s conformance/tests -p 'test_*.py'
+      - run: python3 -B -m unittest discover -s native-host -p 'test_*.py'
+      - run: python3 -B -m unittest discover -s scripts/tests -p 'test_issue_claims.py'
+      - run: cargo test -p lyracore-protocol --example benilla_inventory
+      - run: bash importer/scripts/import-world-sql-test.sh
+      - run: bash importer/scripts/import-manifest-smoke.sh
+      - run: python3 -m unittest discover -s importer/scripts/tests -v
+      - run: cargo test -p lyracore-importer
+      - run: cargo test -p lyracore-migrator
+      - run: cargo test -p lyracore-package-delta
+      - run: cargo test -p lyracore-protocol
+      - run: cargo test -p lyracore-shared
+      - run: cargo test -p lyracore-test-support
