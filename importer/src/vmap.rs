@@ -777,7 +777,7 @@ fn build_plan(
     let mut world_tris = 0usize;
     let mut wmo_tris = 0usize;
     let areas = wmo_areas(chain)?;
-    for (i, placement) in placements.iter().enumerate() {
+    for placement in &placements {
         let mesh = crate::nav::load_mesh(chain, placement)?;
         let mut spool_error = None;
         for_each_placement_tri(&areas, placement, &mesh, conv, |tri| {
@@ -799,14 +799,11 @@ fn build_plan(
         if let Some(err) = spool_error {
             return Err(err).with_context(|| format!("spooling placement {}", placement.name));
         }
-        if (i + 1) % 100 == 0 {
-            println!(
-                "vmap: transformed {}/{} placements",
-                i + 1,
-                placements.len()
-            );
-        }
     }
+    println!(
+        "vmap: map {map_id} transformed {} placements",
+        placements.len()
+    );
 
     finish_plan(
         map_id,
