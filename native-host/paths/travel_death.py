@@ -59,12 +59,19 @@ def place_from_packets(player, packets):
     return transfers
 
 
+def require_alive(player, where):
+    health = player.me.get(22, 0)
+    ghost = bool(player.me.get(190, 0) & GHOST)
+    check(health and not ghost, f'Character dead {where}, health={health}, ghost={ghost}')
+
+
 def stage(player, name, map_id, point):
     start = len(player.events)
     player.chat('.tele ' + name)
     transfers = place_from_packets(player, player.events[start:])
     check(transfers and player.map == map_id and math.dist(player.point, point) < 3,
           f'.tele {name} landed at {transfers}')
+    require_alive(player, f'after staging at {name}')
     return f'map={player.map}, xyz={tuple(round(v, 2) for v in player.point)}'
 
 
@@ -129,16 +136,18 @@ def hearth_request(player):
 
 
 def take_hearth(player, home):
+    require_alive(player, 'before Hearthstone use')
     start = player.point
     check(player.map != home[0] or math.dist(start, home[2]) > 50,
           f'Hearthstone must be tested away from the bind point, at {start}')
     item = hearth_request(player)
     while True:
         transfers = place_from_packets(player, player.collect())
+        items = ['YOU_ARE_DEAD' if body[0] == 0x26 else hex(body[0]) for body in player.packets(0x112)]
+        errors = [body.hex() for body in player.packets(0x130) if len(body) > 5]
+        check(not items and not errors, f'Hearthstone item refusals={items}, cast failures={errors}')
         if transfers:
             break
-        errors = [body.hex() for body in player.packets(0x130) if len(body) > 5]
-        check(not errors and not player.packets(0x112), f'Hearthstone cast failures={errors}')
         time.sleep(0.25)
     map_id, point = transfers[-1]
     check(map_id == home[0] and math.dist(point, home[2]) < 4,
@@ -157,6 +166,7 @@ def take_hearth(player, home):
 
 
 def learn_taxi(player, entry, node):
+    require_alive(player, f'before learning node {node}')
     master = npc(player, entry)
     target = pack('<Q', master)
     initial = player.request(0x1aa, target, 0x1ab, target)
@@ -227,6 +237,7 @@ def acknowledge_death_movement(player):
 
 
 def die(player, observer=None):
+    require_alive(player, 'before moving to the Young Goretusk')
     player.move((-10541, 1199, 32.3))
     # Young Goretusks also spawn away from the graveyard. Stay near this one so
     # a living observer at the graveyard witnesses both sides of the release.
@@ -236,6 +247,7 @@ def die(player, observer=None):
             break
         time.sleep(1)
         player.collect()
+    require_alive(player, 'before attacking the Young Goretusk')
     player.approach(target)
     player.send(0x141, pack('<Q', target))
     attack = pack('<QQ', target, player.guid)
@@ -321,7 +333,7 @@ def clear_container_combat(player):
     player.collect()
     deadline = time.monotonic() + 10
     while player.me.get(46, 0) & IN_COMBAT:
-        check(player.me.get(22, 0), 'Character died near the container')
+        require_alive(player, 'near the container')
         check(time.monotonic() < deadline, 'Character still in combat near the container')
         for guid in sorted(attackers(player)):
             if player.types.get(guid) == 3 and player.fields[guid].get(22):
@@ -330,6 +342,7 @@ def clear_container_combat(player):
         if player.me.get(46, 0) & IN_COMBAT:
             time.sleep(0.25)
             player.collect()
+    require_alive(player, 'near the container')
 
 
 def chest(player):
@@ -363,6 +376,7 @@ def open_container(player):
         player.send(0x12e, opening)
         while True:
             player.collect()
+            require_alive(player, 'while opening the container')
             packets = player.events[start:]
             contents = [body for op, body in packets if op == 0x160 and body.startswith(target)]
             errors = [body for op, body in packets if op == 0x130 and len(body) > 5]
@@ -469,6 +483,13 @@ def run(walk):
     flight_balance = flight_start = None
     ready_at = None
 
+    def living_needs(*needs):
+        if player.guid in player.fields and (not player.me.get(22) or player.me.get(190, 0) & GHOST):
+            for name in reversed(walk.results):
+                if walk.results[name] == 'fail':
+                    return [*needs, name]
+        return list(needs)
+
     def primary():
         check(len(names) == 2 and all(names), 'set WALK_TRAVEL_CHARACTERS to two fresh GM fixtures')
         return enter(player, names[0])
@@ -574,11 +595,11 @@ def run(walk):
     step('chest', 'Water Barrel or Food Crate opens a loot window', lambda: chest(player),
          needs=['goldshire_inn'], timeout=280, assisted=True)
     step('westfall_roost', 'walk from Sentinel Hill to Thor',
-         westfall_roost, needs=['primary'], timeout=45, assisted=True)
+         westfall_roost, needs=living_needs('primary'), timeout=45, assisted=True)
     step('learn_westfall', 'learn flight node 4 from Thor',
          lambda: learn_taxi(player, THOR, SENTINEL_HILL), needs=['westfall_roost'], timeout=45)
     step('stormwind_roost', 'walk from Stormwind gates to the flight master', stormwind,
-         needs=['primary'], timeout=85, assisted=True)
+         needs=living_needs('primary'), timeout=85, assisted=True)
     step('learn_stormwind', 'learn the Stormwind flight node',
          lambda: learn_taxi(player, DUNGAR, STORMWIND), needs=['stormwind_roost'], timeout=35)
     step('taxi_arrival', 'land at Sentinel Hill with one 110 copper fare charged',
@@ -588,11 +609,11 @@ def run(walk):
     step('taxi_resume', 'reconnect in flight, finish in Stormwind with the same balance',
          resume_flight, needs=['taxi_disconnect'], timeout=135)
     step('hearth_origin', 'start the Hearthstone test outside the bind area', hearth_origin,
-         needs=['bind'])
+         needs=living_needs('bind'))
     step('hearth', 'land at the bind point and receive a cooldown refusal on reuse',
          lambda: take_hearth(player, home), needs=['hearth_origin'], timeout=22)
     step('death_setup', 'put both Characters near the Westfall graveyard', death_setup,
-         needs=['observer', 'provisions'], timeout=40, assisted=True)
+         needs=living_needs('observer', 'provisions'), timeout=40, assisted=True)
     step('die', 'fall to a Young Goretusk near Sentinel Hill',
          lambda: die(player, observer), needs=['death_setup'], timeout=105)
     step('release', 'ghost transferred to Sentinel Hill graveyard with reclaim timer',
@@ -608,7 +629,7 @@ def run(walk):
     step('spirit_healer', 'resurrect with sickness and lose 25% of Item maximum durability',
          lambda: spirit_healer(player), needs=['release_again'])
     step('deadmines_mouth', 'walk from the Westfall coast to the Deadmines portal',
-         lambda: deadmines_mouth(player), needs=['provisions'], timeout=130, assisted=True)
+         lambda: deadmines_mouth(player), needs=living_needs('provisions'), timeout=130, assisted=True)
     step('deadmines_enter', 'entrance trigger transfers the Character to map 36',
          lambda: portal(player, 78, DEADMINES_ENTRANCE, 36), needs=['deadmines_mouth'])
     step('second_instance_mouth', 'walk the observer to the Deadmines portal',

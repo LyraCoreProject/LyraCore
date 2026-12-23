@@ -108,61 +108,48 @@ def reward(p):
     return f'SMSG_QUESTGIVER_QUEST_COMPLETE XP +{xp}, copper +{delta}, standing {gains}, items {dict(items)}'
 
 
-def fill_backpack(p):
-    free = 16 - len(p.bags())
-    if not free:
-        return
-    vendors = [g for g, kind in p.types.items()
-               if kind == 3 and p.fields[g].get(147, 0) & 4 and p.fields[g].get(22)]
-    for vendor in vendors:
-        if vendor not in p.points:
-            continue
-        p.approach(vendor)
-        stock = p.request(0x19e, pack('<Q', vendor), 0x19f, pack('<Q', vendor))
-        for i in range(stock[8]):
-            _, entry, _, available, price, _, bundle = unpack_from('<7I', stock, 9 + i*28)
-            if available and bundle >= free and price <= p.me.get(1176, 0):
-                p.buy(vendor, entry)
-                for dest in range(23, 39):
-                    if p.slot(dest):
-                        continue
-                    source = next(slot for slot, g in p.bags().items()
-                                  if p.fields[g][3] == entry and p.fields[g][14] > 1)
-                    p.send(0x10e, bytes([255, source, 255, dest, 1]))
-                    p.collect()
-                    check(p.slot(dest), f'could not split item {entry} into slot {dest}')
-                return
-    p.chat(f'.additem 25 {free}')
+def full_bags(p, kills):
+    while True:
+        guid = kills[-1]
+        if p.fields[guid].get(143, 0) & 1:
+            money, items = p.open_loot(guid)
+            if items:
+                break
+            p.loot(guid, (money, items))
+        check(len(kills) < 10, 'no item dropped in ten kills')
+        kills.append(kill(p, len(kills) + 1)[0])
 
-
-def full_bags(p):
-    fill_backpack(p)
-    check(len(p.bags()) == 16 and not any(p.slot(i) for i in range(19, 23)),
-          f'backpack slots filled={len(p.bags())}/16, check GM permission')
-    travel(p)
-    for _ in range(8):
-        rest(p)
-        guid = find(p, VERMIN)
-        p.attack_until_dead(guid)
-        if not p.fields[guid].get(143, 0) & 1:
-            continue
-        _, items = p.open_loot(guid)
-        for slot, entry, count in items:
-            if p.count(entry):
-                continue
-            before = wealth(p)
-            p.send(0x108, bytes([slot]))
-            packets = p.collect()
-            errors = [body[0] for op, body in packets if op == 0x112]
-            check(errors == [50] and before == wealth(p) and not any(op == 0x162 for op, _ in packets),
-                  f'entry={entry} inventory errors={errors}')
-            p.release(guid)
-            _, remaining = p.open_loot(guid)
-            check((slot, entry, count) in remaining, f'entry={entry} missing on reopen')
-            p.release(guid)
-            return f'SMSG_INVENTORY_CHANGE_FAILURE 50, entry={entry} still on corpse'
+    slot, entry, count = items[0]
+    # Remove matching starter stacks so even a food drop needs a free slot.
+    for index, item in p.bags().items():
+        if p.fields[item][3] == entry:
+            p.send(0x111, bytes([255, index, 0, 0, 0, 0]))
+    p.collect()
+    original = p.bags()
+    check(not p.count(entry), f'backpack still contains entry={entry}')
+    try:
+        # Worn Shortsword (25) takes one slot per sword.
+        if len(original) < 16:
+            p.chat(f'.additem 25 {16 - len(original)}')
+        check(len(p.bags()) == 16 and not any(p.slot(i) for i in range(19, 23)),
+              f'backpack slots filled={len(p.bags())}/16, check GM permission')
+        before = wealth(p)
+        p.send(0x108, bytes([slot]))
+        packets = p.collect()
+        errors = [body[0] for op, body in packets if op == 0x112]
+        check(errors == [50] and before == wealth(p) and not any(op == 0x162 for op, _ in packets),
+              f'entry={entry} inventory errors={errors}')
         p.release(guid)
-    raise ValueError('no new item type dropped in eight kills')
+        _, remaining = p.open_loot(guid)
+        check((slot, entry, count) in remaining, f'entry={entry} missing on reopen')
+        p.release(guid)
+        return f'SMSG_INVENTORY_CHANGE_FAILURE 50, entry={entry} still on corpse'
+    finally:
+        for index, item in p.bags().items():
+            if index not in original and p.fields[item][3] == 25:
+                p.send(0x111, bytes([255, index, 1, 0, 0, 0]))
+        p.collect()
+        check(p.bags() == original, 'failed to remove backpack filler')
 
 
 def run(walk):
@@ -269,11 +256,11 @@ def run(walk):
     step('reaccept', 'quest available again', accept, needs=['abandon'])
     step('travel', 'reach visible Kobold Vermin', lambda: travel(p), needs=['reaccept'], timeout=60)
     step('fight', 'one kill, one credit and matching XP', fight, needs=['travel'], timeout=100)
+    step('full_bags', 'inventory full, loot stays on corpse', lambda: full_bags(p, kills),
+         needs=['fight'], timeout=600)
     step('loot', 'loot reaches bags and purse once', loot, needs=['fight'], timeout=600)
     step('sell', 'one drop sold for its quoted value', sell, needs=['loot'], timeout=90)
     step('equip', 'move weapon to backpack and equip it', equip, needs=['fight'])
     step('objective', 'ten single credits with matching XP', finish, needs=['fight'], timeout=720)
     step('reward', 'one completion, XP, money, items and reputation', turn_in, needs=['objective'], timeout=90)
     step('repeat', 'replay pays nothing', repeat, needs=['reward'])
-    step('full_bags', 'inventory full, loot stays on corpse', lambda: full_bags(p),
-         needs=['objective'], timeout=600)
