@@ -1,12 +1,29 @@
 # Chat commands in 0.1
 
-| Using chat commands | Details |
-| --- | --- |
-| Where to type | Use **Say** and start with a single dot. Commands for every player also accept `!`, as in `!server info`. Alpha Test Tools and staff commands require the dot in Say. |
-| Arguments | Replace capitals with your values. Brackets mean optional. For `on/off`, type either `on` or `off`. Keep the quotes around a Guild name. |
-| In-game help | `.commands` and `.help` print the vMaNGOS command table filtered by your Account's GM level. It lists more commands than LyraCore runs and can omit working ones, including `.speed` and `.tele`. |
-| Unsupported commands | `.help account` lists `lock`. In Say, `.account lock` replies `permission denied` at GM level 0 and `unknown command: .account` at GM level 3. With `!account lock` the reply is `There is no such command`. |
-| Operator settings | [Grant GM access to an Account](./quickstart-release.md#5-create-an-account) or [turn off Alpha Test Tools](./release-notes-0.1.md#what-does-not-work-or-not-yet). Each GM level below includes the lower levels. |
+This page lists every chat command that works in 0.1 and who can use it. Each one was sent to a
+Realm running the 0.1.0 Release, and the replies quoted here are the ones it gave.
+
+- **Where to type:** in **Say**, starting with a single dot. Commands for every player also accept
+  `!`, as in `!server info`. Alpha Test Tools and staff commands need the dot.
+- **Arguments:** replace capitals with your values. Brackets mean optional. For `on/off`, type `on`
+  or `off`. Keep the quotes around a Guild name.
+- **GM levels:** each level includes the commands of the levels below it. To give an Account GM
+  commands, see [Create an account](./quickstart-release.md#5-create-an-account). To turn Alpha Test
+  Tools off for an Account, see the
+  [release notes](./release-notes-0.1.md#what-does-not-work-or-not-yet).
+
+## What `.commands` and `.help` show
+
+`.commands` and `.help` print the vMaNGOS command table, filtered by your Account's GM level. That
+table is not the list on this page:
+
+- It names commands that LyraCore does not run. `.help account` lists `lock`, for example. In Say,
+  `.account lock` replies `permission denied` at GM level 0 and `unknown command: .account` at GM
+  level 3. `!account lock` replies `There is no such command`.
+- It leaves out some commands that work, including `.speed` and `.tele`.
+- It lists `kick` and `ban`, and 0.1 has no chat command for either. An Operator bans an Account or
+  ends its session with SQL:
+  [Ban an Account or end its Session](./native-operations.md#ban-an-account-or-end-its-session).
 
 ## Every player
 
