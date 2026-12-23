@@ -13,6 +13,7 @@ use crate::world::game_creature_tick_cell;
 
 pub(crate) mod cadence;
 pub(crate) mod critter;
+pub(crate) mod idle_wait;
 mod lifecycle;
 
 pub(crate) use lifecycle::{
@@ -141,6 +142,8 @@ impl CreatureSpline {
 
     pub(super) fn store(self, ctx: &ReducerContext, replacing: bool) {
         let _timer = super::cycle::profile::span("idle.spline_store");
+        // A fight can carry a waiting creature from its home and end before the wait does.
+        idle_wait::wake(ctx, self.guid);
         let table = ctx.db.game_creature_spline();
         let row = if replacing {
             table.guid().update(self)
@@ -397,6 +400,9 @@ fn creature_pass(ctx: &ReducerContext, schedule: CreatureMoveSchedule) {
         tick_secs: tick_secs_for_interval(period_micros),
         cadence,
         sense_secs: sense_period_secs_for_interval(period_micros),
+        beat: tick_number.map(|tick| IdleBeat {
+            cycle: tick / u64::from(slice.count),
+        }),
         scope,
     };
     let scope_label = scope_label(&tick.scope);

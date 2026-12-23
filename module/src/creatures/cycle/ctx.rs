@@ -30,7 +30,7 @@ use crate::creatures::pet_spell::{self, AutocastState, Autocasts};
 use crate::creatures::spell_list::{self, game_creature_spell_list_state, CreatureSpellListState};
 use crate::creatures::tick::critter::game_critter_escape;
 use crate::creatures::tick::{self, CreatureSpline, TickSweep};
-use crate::creatures::TickScope;
+use crate::creatures::{TickScope, TickSlice};
 use crate::threat::ThreatEntry;
 use crate::world::{MoveClock, Position};
 use crate::{
@@ -1463,6 +1463,24 @@ impl IdleSink for CtxWorld<'_> {
                     .is_some_and(|unit| scope.covers(unit.instance_id))
             })
             .collect()
+    }
+    fn idle_waiting(&self, slice: TickSlice, now_ms: u64) -> HashSet<u64> {
+        tick::idle_wait::waiting(self.ctx, slice, now_ms)
+    }
+    fn wait_idle(&mut self, c: &IdleCreature, until_ms: u64) {
+        // A script that ran for an earlier candidate can have moved or removed this one.
+        let unchanged = crate::pass::unit(self.ctx, c.guid)
+            .is_some_and(|u| u.leg_ends_ms == c.leg_ends_ms && u.wp_target == c.wp_target);
+        if unchanged {
+            tick::idle_wait::wait(self.ctx, c.guid, until_ms);
+        }
+    }
+    fn wake_idle(&mut self, guid: u64) {
+        tick::idle_wait::wake(self.ctx, guid);
+    }
+    fn on_leg(&self, guid: u64) -> bool {
+        let legs = self.ctx.db.game_creature_spline();
+        legs.guid().find(guid).is_some_and(|leg| leg.dur_ms > 0)
     }
     fn idle_creatures(&self, active: &HashSet<u64>) -> Vec<IdleCreature> {
         let waypoints = self.ctx.db.game_creature_waypoint();

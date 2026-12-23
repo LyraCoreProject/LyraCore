@@ -2502,6 +2502,14 @@ mod creature_teardown_architecture_test {
             ],
         ),
         (
+            "game_creature_idle_wait",
+            &[
+                ("module/src/world/simulation.rs", "delete"),
+                ("module/src/world/simulation.rs", "remove_from_world"),
+                ("module/src/creatures/tick/idle_wait.rs", "wake"),
+            ],
+        ),
+        (
             "game_creature_movement_counter",
             &[(
                 "module/src/native/movement_orders.rs",
@@ -3335,6 +3343,8 @@ mod combat_rows_forget_tripwire {
         "store_list_timers",
         "teleport_facing",
         "turn", // Only changes orientation, like face without a spline.
+        "wait_idle",
+        "wake_idle",
         "watch_autocast",
     ];
 

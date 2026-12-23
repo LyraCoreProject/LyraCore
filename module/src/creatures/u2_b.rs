@@ -137,6 +137,7 @@ fn store(ctx: &ReducerContext, instance_id: u64, row: CreatureFormation) {
         options: row.options,
         respawn_in_formation: row.respawn_in_formation,
     });
+    super::tick::idle_wait::wake(ctx, creature_guid);
 }
 
 fn reset_motion(ctx: &ReducerContext, guid: u64) {

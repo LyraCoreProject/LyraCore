@@ -101,6 +101,19 @@ impl TickSlice {
     }
 }
 
+/// Gives each creature its own cycle in a Sense period, so wanderers do not all set off at once.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct IdleBeat {
+    pub cycle: u64,
+}
+
+impl IdleBeat {
+    pub(crate) fn visits(self, guid: u64) -> bool {
+        let phase = guid / u64::from(TICK_SLICES) % SENSE_EVERY_N_TICKS as u64;
+        self.cycle % SENSE_EVERY_N_TICKS as u64 == phase
+    }
+}
+
 #[derive(Clone)]
 pub(crate) enum TickScope {
     CatchAll {
@@ -223,6 +236,20 @@ mod tests {
             SLICED_TICK_MICROS * i64::from(TICK_SLICES),
             MOVE_TICK_MICROS
         );
+    }
+
+    #[test]
+    fn idle_beats_visit_each_creature_once_a_sense_period_and_spread_the_visits() {
+        let period = SENSE_EVERY_N_TICKS as u64;
+        let slice: Vec<u64> = (0..period * 10)
+            .map(|n| n * u64::from(TICK_SLICES))
+            .collect();
+        for cycle in 0..period {
+            let visited = slice
+                .iter()
+                .filter(|&&guid| IdleBeat { cycle }.visits(guid));
+            assert_eq!(visited.count(), 10);
+        }
     }
 
     #[test]

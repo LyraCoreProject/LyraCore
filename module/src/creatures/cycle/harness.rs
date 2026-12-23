@@ -203,6 +203,8 @@ struct Scenario {
     formation_resets: HashMap<u64, Point>,
     routes: RefCell<HashMap<u64, Vec<Waypoint>>>,
     patrols: RefCell<HashMap<u64, PatrolProgress>>,
+    idle_waits: HashMap<u64, u64>,
+    never_waits: bool,
     movement_scripts: RefCell<Vec<(u64, u32)>>,
     homes: RefCell<HashMap<u64, Home>>,
     respawn_points: HashMap<u64, Point>,
@@ -1229,6 +1231,7 @@ impl Scenario {
             cadence,
             sense_secs: crate::creatures::MOVE_TICK_SECS
                 * crate::creatures::SENSE_EVERY_N_TICKS as f32,
+            beat: None,
             scope,
         }
     }
@@ -1241,6 +1244,7 @@ impl Scenario {
             tick_secs: crate::creatures::tick_secs_for_interval(interval_micros),
             cadence: TickCadence::for_interval(now_micros as i64, interval_micros),
             sense_secs: crate::creatures::sense_period_secs_for_interval(interval_micros),
+            beat: None,
             scope,
         }
     }
@@ -3538,6 +3542,25 @@ impl IdleSink for Scenario {
             })
             .collect()
     }
+    fn idle_waiting(&self, _slice: TickSlice, now_ms: u64) -> HashSet<u64> {
+        self.idle_waits
+            .iter()
+            .filter(|&(_, &until_ms)| until_ms > now_ms)
+            .map(|(&guid, _)| guid)
+            .collect()
+    }
+    fn wait_idle(&mut self, c: &IdleCreature, until_ms: u64) {
+        if !self.never_waits {
+            self.idle_waits.insert(c.guid, until_ms);
+        }
+    }
+    fn wake_idle(&mut self, guid: u64) {
+        self.idle_waits.remove(&guid);
+    }
+    fn on_leg(&self, guid: u64) -> bool {
+        let legs = self.legs.borrow();
+        legs.iter().any(|leg| leg.guid == guid && leg.dur_ms > 0)
+    }
     fn idle_creatures(&self, active: &HashSet<u64>) -> Vec<IdleCreature> {
         let creatures = self.creatures.borrow();
         let routes = self.routes.borrow();
@@ -5696,6 +5719,95 @@ fn loitering_waits_for_a_sense_firing_but_walking_home_does_not() {
         (0, 1),
         "the hop chance rolls per sense firing; the walk home steps every firing"
     );
+}
+
+/// When a wanderer, a patroller and a sentry set off in one minute, and how many visits that took.
+fn idle_minute(never_waits: bool) -> (Vec<(u64, MoveEffect)>, u64) {
+    const PATROLLER: u64 = WOLF + 4;
+    const SENTRY: u64 = WOLF + 8;
+    let mut w = idle_wolf(p(0.0, 0.0, 10.0), true)
+        .creature(PATROLLER, p(50.0, 0.0, 10.0))
+        .route(
+            PATROLLER,
+            &[(1, p(50.0, 0.0, 10.0)), (2, p(50.0, 20.0, 10.0))],
+        )
+        .creature(SENTRY, p(100.0, 0.0, 10.0))
+        .home(SENTRY, p(100.0, 0.0, 10.0), false)
+        .awake([WOLF, PATROLLER, SENTRY])
+        .rolls((0..1000u32).map(|n| n.wrapping_mul(2_654_435_761)));
+    w.never_waits = never_waits;
+    let (mut departures, mut visits) = (Vec::new(), 0);
+    for cycle in 0..120 {
+        let tick = TickContext {
+            beat: Some(IdleBeat { cycle }),
+            ..w.tick(false, catch_all())
+        };
+        let outcome = run_cycle(&mut w, tick);
+        visits += outcome
+            .rows_visited
+            .iter()
+            .filter(|(step, _)| *step == "idle")
+            .map(|(_, rows)| rows)
+            .sum::<u64>();
+        for effect in w.effects().into_iter().skip(departures.len()) {
+            departures.push((cycle, effect));
+        }
+        w.advance_clock(500_000);
+    }
+    (departures, visits)
+}
+
+#[test]
+fn creatures_that_wait_set_off_when_those_visited_at_every_firing_do() {
+    let (every_firing, all_visits) = idle_minute(true);
+    let (waiting, visits) = idle_minute(false);
+    assert!(every_firing.len() > 10, "{every_firing:?}");
+    assert_eq!(waiting, every_firing);
+    assert_eq!(all_visits, 3 * 120);
+    assert!(visits < all_visits / 2, "{visits} of {all_visits} visits");
+}
+
+#[test]
+fn a_creature_nobody_woke_moves_at_every_firing_from_its_beat_on() {
+    let mut w = idle_wolf(p(0.0, 0.0, 10.0), false);
+    let mut steps = Vec::new();
+    for cycle in 0..8 {
+        let beat = IdleBeat { cycle };
+        let tick = TickContext {
+            beat: Some(beat),
+            ..w.tick(false, catch_all())
+        };
+        run_cycle(&mut w, tick);
+        steps.push((beat.visits(WOLF), w.effects().len()));
+        if cycle == 0 {
+            w = w.home(WOLF, p(100.0, 0.0, 10.0), false);
+        }
+        w.advance_clock(500_000);
+    }
+    let beat = steps.iter().position(|(on_beat, _)| *on_beat).unwrap();
+    assert!(beat > 0, "the wait must start before the beat");
+    let moved: Vec<_> = steps.iter().map(|(_, effects)| *effects).collect();
+    let expected: Vec<_> = (0..8)
+        .map(|cycle| (cycle + 1usize).saturating_sub(beat))
+        .collect();
+    assert_eq!(moved, expected);
+}
+
+#[test]
+fn a_creature_that_runs_on_after_its_fight_turns_home_without_a_wait() {
+    let home = p(0.0, 0.0, 10.0);
+    let mut w = idle_wolf(home, false).flying(WOLF, home, p(20.0, 0.0, 10.0), HALF_WAY, 3_000);
+    // At 2.5 seconds it passes the leash of 15 yards. Its next beat is at 5.5 seconds.
+    for cycle in 0..6 {
+        assert_eq!(w.effects().len(), 0, "cycle {cycle}");
+        let tick = TickContext {
+            beat: Some(IdleBeat { cycle }),
+            ..w.tick(false, catch_all())
+        };
+        run_cycle(&mut w, tick);
+        w.advance_clock(500_000);
+    }
+    assert_eq!(w.effects().len(), 1);
 }
 
 #[test]

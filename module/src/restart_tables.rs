@@ -19,6 +19,7 @@ pub const VOLATILE: &[Group] = &[
         "Units, and what a unit knows of its own movement.",
         &[
             "game_creature_corpse_timer",
+            "game_creature_idle_wait",
             "game_creature_movement_counter",
             "game_creature_spline",
             "game_creature_tick_cell",

@@ -59,5 +59,6 @@ and publishing. [The Package API](./package-api.md) is the authority for the Pac
 | [adr/0011-load-world-data-through-one-row-loader.md](./adr/0011-load-world-data-through-one-row-loader.md) | Decision record | You change how the importer, Package Deltas or the Operator Content API write world-data rows |
 | [adr/0012-narrow-unit-rows.md](./adr/0012-narrow-unit-rows.md) | Decision record | You change how `game_world_entity` is written, the creature advance pass or how combat reads modifiers |
 | [adr/0013-volatile-tables.md](./adr/0013-volatile-tables.md) | Decision record | You add a table, or change what a restart keeps or how the world is rebuilt |
+| [adr/0014-run-creatures-when-due.md](./adr/0014-run-creatures-when-due.md) | Decision record | You change idle creature movement, or start one by a row that idle movement reads |
 | [adr/](./adr/) | Decision records | You want the reason behind a standing decision |
 | [verify-lyracore checks](../.claude/skills/verify-lyracore/checks.md) | Checklist | A change needs a check on a real 1.12.1 client |
