@@ -31,8 +31,9 @@ TAME_BEAST = 50300
 CROWD = 500
 # `FunctionBudget::DEFAULT_BUDGET` in SpacetimeDB.
 FUEL = 120_000_000_000
-# The rounds of `debug::break_shard_start` for which a slow start lasts. They take some seconds.
-SLOW_START = 2_000_000_000
+# The rounds of `debug::break_shard_start` for which a slow start lasts: 2 to 5 seconds, and half of the
+# fuel. Another Shard whose Module the Host loads only after this one has to open in that time.
+SLOW_START = 8_000_000_000
 
 
 def check(host):
