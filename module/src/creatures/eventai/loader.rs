@@ -2379,6 +2379,7 @@ pub fn debug_stage_eventai_revision_fixture(
     target_guid: u64,
     packed: String,
 ) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     load_definition_batch(ctx, &packed, true)?;
 
     let entities = ctx.db.game_world_entity();
@@ -2440,6 +2441,7 @@ pub fn debug_verify_eventai_revision_fixture(
     source_rule_id: u64,
     expect_rule_state: bool,
 ) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     let definition = super::combat::definition_for(ctx, creature_guid);
     let [rule] = definition.rules.as_slice() else {
         return Err(format!(

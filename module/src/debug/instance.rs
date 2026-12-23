@@ -95,17 +95,20 @@ pub fn debug_reset_instance(ctx: &ReducerContext, character_guid: u64) -> Result
 }
 
 #[reducer]
-pub fn debug_nav_probe(ctx: &ReducerContext, map: u32, x: f32, y: f32) {
+pub fn debug_nav_probe(ctx: &ReducerContext, map: u32, x: f32, y: f32) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     let walk = crate::nav::walkable(ctx, map, x, y);
     let obs = crate::nav::obstruction_top(ctx, map, x, y);
     let ground = crate::terrain::ground_z(ctx, map, x, y);
     log::info!(
         "nav probe ({x:.1},{y:.1}) map {map}: walkable={walk:?} obstruction_top={obs:?} ground_z={ground:?}"
     );
+    Ok(())
 }
 
 #[reducer]
 pub fn debug_set_nav_enabled(ctx: &ReducerContext, enabled: bool) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     let mut c = crate::config::server_config(ctx);
     c.nav_enabled = enabled;
     crate::config::save_server_config(ctx, c);
@@ -113,7 +116,15 @@ pub fn debug_set_nav_enabled(ctx: &ReducerContext, enabled: bool) -> Result<(), 
 }
 
 #[reducer]
-pub fn debug_nav_leg(ctx: &ReducerContext, map: u32, x0: f32, y0: f32, x1: f32, y1: f32) {
+pub fn debug_nav_leg(
+    ctx: &ReducerContext,
+    map: u32,
+    x0: f32,
+    y0: f32,
+    x1: f32,
+    y1: f32,
+) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     let enabled = crate::nav::nav_enabled(ctx);
     let z0 = crate::terrain::ground_z(ctx, map, x0, y0).unwrap_or(0.0);
     let z1 = crate::terrain::ground_z(ctx, map, x1, y1).unwrap_or(0.0);
@@ -124,15 +135,18 @@ pub fn debug_nav_leg(ctx: &ReducerContext, map: u32, x0: f32, y0: f32, x1: f32, 
         "nav leg ({x0:.1},{y0:.1})->({x1:.1},{y1:.1}) map {map}: nav_enabled={enabled} first_step=({:.2},{:.2}) has_los={los} raw={raw}",
         step.0, step.1
     );
+    Ok(())
 }
 
 #[reducer]
 pub fn debug_set_vmap_enabled(ctx: &ReducerContext, enabled: bool) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     crate::vmap::set_vmap_enabled(ctx, enabled)
 }
 
 #[reducer]
 pub fn debug_set_nav_coverage_enabled(ctx: &ReducerContext, enabled: bool) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     let mut c = crate::config::server_config(ctx);
     c.nav_coverage_enabled = enabled;
     crate::config::save_server_config(ctx, c);
@@ -144,6 +158,7 @@ pub fn debug_set_movement_height_checks_enabled(
     ctx: &ReducerContext,
     enabled: bool,
 ) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     let mut c = crate::config::server_config(ctx);
     c.movement_height_checks_enabled = enabled;
     crate::config::save_server_config(ctx, c);
@@ -161,8 +176,9 @@ pub fn debug_vmap_ray(
     x1: f32,
     y1: f32,
     z1: f32,
-) {
-    debug_vmap_ray_instance(ctx, map, x0, y0, z0, x1, y1, z1, 0);
+) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
+    debug_vmap_ray_instance(ctx, map, x0, y0, z0, x1, y1, z1, 0)
 }
 
 #[reducer]
@@ -177,7 +193,8 @@ pub fn debug_vmap_ray_instance(
     y1: f32,
     z1: f32,
     instance_id: u64,
-) {
+) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     let enabled = crate::vmap::rays_enabled(ctx);
     let a = [x0, y0, z0];
     let b = [x1, y1, z1];
@@ -185,10 +202,18 @@ pub fn debug_vmap_ray_instance(
     log::info!(
         "vmap ray ({x0:.1},{y0:.1},{z0:.1})->({x1:.1},{y1:.1},{z1:.1}) map {map} instance {instance_id}: vmap_enabled={enabled} los={los:?} collision={collision:?}"
     );
+    Ok(())
 }
 
 #[reducer]
-pub fn debug_floor_probe(ctx: &ReducerContext, map: u32, x: f32, y: f32, probe_z: f32) {
+pub fn debug_floor_probe(
+    ctx: &ReducerContext,
+    map: u32,
+    x: f32,
+    y: f32,
+    probe_z: f32,
+) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     let enabled = crate::vmap::vmap_enabled(ctx, map);
     let ground = crate::terrain::ground_z(ctx, map, x, y);
     let floor = crate::vmap::probe_floor_z(ctx, map, 0, x, y, probe_z);
@@ -196,10 +221,18 @@ pub fn debug_floor_probe(ctx: &ReducerContext, map: u32, x: f32, y: f32, probe_z
     log::info!(
         "floor probe ({x:.1},{y:.1}) map {map} probe_z={probe_z:.2}: vmap_enabled={enabled} ground_z={ground:?} floor_z={floor:?} snap_z={snapped:.2}"
     );
+    Ok(())
 }
 
 #[reducer]
-pub fn debug_vmap_area_info(ctx: &ReducerContext, map: u32, x: f32, y: f32, z: f32) {
+pub fn debug_vmap_area_info(
+    ctx: &ReducerContext,
+    map: u32,
+    x: f32,
+    y: f32,
+    z: f32,
+) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     let enabled = crate::vmap::vmap_enabled(ctx, map);
     let info = crate::vmap::area_info(ctx, map, x, y, z);
     log::info!(
@@ -207,6 +240,7 @@ pub fn debug_vmap_area_info(ctx: &ReducerContext, map: u32, x: f32, y: f32, z: f
         info.map(|i| i.group_id),
         info.map(|i| i.indoor)
     );
+    Ok(())
 }
 
 #[reducer]
@@ -607,12 +641,12 @@ pub fn debug_assert_unreachable_goal_stops_at_wall(
     ctx: &ReducerContext,
     character_guid: u64,
 ) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     use lyracore_shared::nav::{
         obs_raise, sub_center, walk_set, OBS_BYTES, OBS_DIM, OBS_NONE, WALK_BYTES, WALK_DIM,
     };
     use lyracore_shared::terrain::cell_index;
 
-    crate::helpers::require_operator(ctx)?;
     let start = ctx
         .db
         .game_world_entity()
@@ -696,6 +730,43 @@ pub fn debug_assert_unreachable_goal_stops_at_wall(
     Ok(())
 }
 
+fn benchmark_origins(
+    ctx: &ReducerContext,
+    map: u32,
+    [min_x, min_y, max_x, max_y]: [f32; 4],
+    directions: u32,
+    radius: f32,
+) -> Result<Vec<(f32, f32, f32)>, String> {
+    use lyracore_shared::constants;
+    if !(1..=256).contains(&directions) || !(0.0..=500.0).contains(&radius) {
+        return Err("benchmark needs 1 to 256 directions and a radius up to 500 yards".into());
+    }
+
+    let (cx, cy) = ((min_x + max_x) / 2.0, (min_y + max_y) / 2.0);
+    let half_diag = (((max_x - min_x) / 2.0).powi(2) + ((max_y - min_y) / 2.0).powi(2)).sqrt();
+    if !cx.is_finite() || !cy.is_finite() || !(0.0..=2048.0).contains(&half_diag) {
+        return Err("benchmark area must fit within a 2048 yard radius".into());
+    }
+    let max_origins = 100_000 / directions as usize;
+    let creatures: Vec<(f32, f32, f32)> =
+        crate::helpers::entities_near(ctx, map, 0, cx, cy, half_diag)
+            .into_iter()
+            .filter(|e| {
+                e.type_mask == constants::type_mask::CREATURE
+                    && e.x >= min_x
+                    && e.x <= max_x
+                    && e.y >= min_y
+                    && e.y <= max_y
+            })
+            .map(|e| (e.x, e.y, e.z))
+            .take(1 + max_origins)
+            .collect();
+    if creatures.len() > max_origins {
+        return Err("benchmark exceeds 100000 queries".into());
+    }
+    Ok(creatures)
+}
+
 #[reducer]
 #[allow(clippy::too_many_arguments)]
 pub fn debug_bench_los(
@@ -708,30 +779,16 @@ pub fn debug_bench_los(
     directions: u32,
     radius: f32,
     exact: bool,
-) {
-    use lyracore_shared::constants;
+) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     use std::f32::consts::TAU;
-
-    let (cx, cy) = ((min_x + max_x) / 2.0, (min_y + max_y) / 2.0);
-    let half_diag = (((max_x - min_x) / 2.0).powi(2) + ((max_y - min_y) / 2.0).powi(2)).sqrt();
-    let creatures: Vec<(f32, f32, f32)> =
-        crate::helpers::entities_near(ctx, map, 0, cx, cy, half_diag)
-            .into_iter()
-            .filter(|e| {
-                e.type_mask == constants::type_mask::CREATURE
-                    && e.x >= min_x
-                    && e.x <= max_x
-                    && e.y >= min_y
-                    && e.y <= max_y
-            })
-            .map(|e| (e.x, e.y, e.z))
-            .collect();
+    let creatures = benchmark_origins(ctx, map, [min_x, min_y, max_x, max_y], directions, radius)?;
 
     let mut queries = 0u32;
     let mut hits = 0u32;
     for (cx, cy, cz) in &creatures {
         for d in 0..directions {
-            let angle = TAU * (d as f32) / (directions.max(1) as f32);
+            let angle = TAU * (d as f32) / (directions as f32);
             let (bx, by, bz) = (cx + radius * angle.cos(), cy + radius * angle.sin(), *cz);
             let blocked = if exact {
                 crate::vmap::los_ray(ctx, map, 0, [*cx, *cy, *cz], [bx, by, bz]).is_some()
@@ -748,6 +805,7 @@ pub fn debug_bench_los(
         "debug_bench_los map={map} exact={exact} creatures={} directions={directions} radius={radius:.1} queries={queries} hits={hits}",
         creatures.len()
     );
+    Ok(())
 }
 
 #[reducer]
@@ -761,30 +819,16 @@ pub fn debug_bench_collision_gate(
     max_y: f32,
     directions: u32,
     radius: f32,
-) {
-    use lyracore_shared::constants;
+) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     use std::f32::consts::TAU;
-
-    let (cx, cy) = ((min_x + max_x) / 2.0, (min_y + max_y) / 2.0);
-    let half_diag = (((max_x - min_x) / 2.0).powi(2) + ((max_y - min_y) / 2.0).powi(2)).sqrt();
-    let creatures: Vec<(f32, f32, f32)> =
-        crate::helpers::entities_near(ctx, map, 0, cx, cy, half_diag)
-            .into_iter()
-            .filter(|e| {
-                e.type_mask == constants::type_mask::CREATURE
-                    && e.x >= min_x
-                    && e.x <= max_x
-                    && e.y >= min_y
-                    && e.y <= max_y
-            })
-            .map(|e| (e.x, e.y, e.z))
-            .collect();
+    let creatures = benchmark_origins(ctx, map, [min_x, min_y, max_x, max_y], directions, radius)?;
 
     let mut queries = 0u32;
     let mut gated = 0u32;
     for (cx, cy, cz) in &creatures {
         for d in 0..directions {
-            let angle = TAU * (d as f32) / (directions.max(1) as f32);
+            let angle = TAU * (d as f32) / (directions as f32);
             let dest = (cx + radius * angle.cos(), cy + radius * angle.sin());
             let stepped = crate::nav::nav_step(ctx, map, 0, (*cx, *cy), dest, radius, 0.0, *cz);
             queries += 1;
@@ -797,6 +841,7 @@ pub fn debug_bench_collision_gate(
         "debug_bench_collision_gate map={map} creatures={} directions={directions} radius={radius:.1} queries={queries} gated={gated}",
         creatures.len()
     );
+    Ok(())
 }
 
 #[reducer]
@@ -804,6 +849,7 @@ pub fn debug_grant_default_actions(
     ctx: &ReducerContext,
     character_name: String,
 ) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     let c = crate::helpers::character_by_name(ctx, &character_name)
         .ok_or_else(|| format!("no character named {character_name}"))?;
     crate::action_bar::grant_createinfo_actions(ctx, c.guid, c.race, c.class);
@@ -812,7 +858,8 @@ pub fn debug_grant_default_actions(
 }
 
 #[reducer]
-pub fn debug_backfill_go_grid(ctx: &ReducerContext) {
+pub fn debug_backfill_go_grid(ctx: &ReducerContext) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     let gos = ctx.db.game_gameobject();
     let all: Vec<u64> = gos.iter().map(|g| g.guid).collect();
     let mut n = 0u32;
@@ -832,6 +879,7 @@ pub fn debug_backfill_go_grid(ctx: &ReducerContext) {
         }
     }
     log::info!("debug_backfill_go_grid: {n} rows stamped");
+    Ok(())
 }
 
 const REMOVAL_FIXTURE_INSTANCE: u64 = 509_295_100;
@@ -852,8 +900,8 @@ pub fn debug_stage_instance_removal_fixture(
     ctx: &ReducerContext,
     party_id: u64,
 ) -> Result<(), String> {
-    use crate::{game_account, game_character};
     crate::helpers::require_operator(ctx)?;
+    use crate::{game_account, game_character};
     let instances = ctx.db.game_instance();
     instances.instance_id().delete(REMOVAL_FIXTURE_INSTANCE);
     instances.insert(crate::GameInstance {
@@ -910,8 +958,8 @@ pub fn debug_stage_instance_removal_fixture(
 
 #[reducer]
 pub fn debug_hold_instance_removals(ctx: &ReducerContext) -> Result<(), String> {
-    use crate::game_instance_removal;
     crate::helpers::require_operator(ctx)?;
+    use crate::game_instance_removal;
     const DAY_MICROS: i64 = 24 * 60 * 60 * 1_000_000;
     let due = spacetimedb::Timestamp::from_micros_since_unix_epoch(
         crate::time::now(ctx).to_micros_since_unix_epoch() + DAY_MICROS,
@@ -931,8 +979,8 @@ pub fn debug_expire_instance_removal(
     ctx: &ReducerContext,
     character_guid: u64,
 ) -> Result<(), String> {
-    use crate::game_instance_removal;
     crate::helpers::require_operator(ctx)?;
+    use crate::game_instance_removal;
     let removal = ctx
         .db
         .game_instance_removal()

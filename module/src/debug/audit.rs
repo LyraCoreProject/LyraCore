@@ -5,7 +5,8 @@ use crate::{
 };
 
 #[reducer]
-pub fn debug_audit_class_kits(ctx: &ReducerContext) {
+pub fn debug_audit_class_kits(ctx: &ReducerContext) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     use crate::game_trainer_spell;
     use crate::spell::{A_FLAG, E_SCRIPTED};
     const TRAINERS: &[(&str, u32)] = &[
@@ -102,10 +103,12 @@ pub fn debug_audit_class_kits(ctx: &ReducerContext) {
         }
     }
     log::info!("=== END CLASS-KIT AUDIT ===");
+    Ok(())
 }
 
 #[reducer]
-pub fn debug_audit_quest_chains(ctx: &ReducerContext) {
+pub fn debug_audit_quest_chains(ctx: &ReducerContext) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     use crate::quest::quest_role;
     use crate::{
         game_creature_quest, game_gameobject_quest, game_quest_objective, game_quest_reward_item,
@@ -201,4 +204,5 @@ pub fn debug_audit_quest_chains(ctx: &ReducerContext) {
         log::info!("    BROKEN L{lvl:<2} q{entry:<5} [{reasons}] {title}");
     }
     log::info!("=== END QUEST-CHAIN AUDIT ===");
+    Ok(())
 }

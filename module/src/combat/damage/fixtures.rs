@@ -8,6 +8,7 @@ pub fn debug_stage_lethal_damage_floor_fixture(
     ctx: &ReducerContext,
     creature_guid: u64,
 ) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     let entities = ctx.db.game_world_entity();
     let mut creature = entities
         .guid()
@@ -33,6 +34,7 @@ pub fn debug_set_lethal_damage_floor_fixture(
     creature_guid: u64,
     enabled: bool,
 ) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     let revision = crate::creatures::current_definition_revision(ctx, creature_guid);
     set_lethal_damage_floor(ctx, creature_guid, revision.value, enabled)
         .then_some(())
@@ -47,6 +49,7 @@ pub fn debug_replace_definition_then_apply_damage_floor_fixture(
     packed_definition: String,
     rolled: u32,
 ) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     crate::creatures::replace_definition_for_debug(ctx, &packed_definition)?;
     debug_apply_lethal_damage_floor_fixture(ctx, attacker_guid, target_guid, rolled)
 }
@@ -59,6 +62,7 @@ pub fn debug_stage_ranged_lethal_damage_floor_fixture(
     damage: u32,
     delay_ms: u32,
 ) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     ctx.db
         .game_world_entity()
         .guid()
@@ -96,6 +100,7 @@ pub fn debug_set_lethal_damage_floor_health_fixture(
     creature_guid: u64,
     health: u32,
 ) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     let entities = ctx.db.game_world_entity();
     let mut creature = entities
         .guid()
@@ -116,6 +121,7 @@ pub fn debug_apply_lethal_damage_floor_fixture(
     target_guid: u64,
     rolled: u32,
 ) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     let target = ctx
         .db
         .game_world_entity()
@@ -147,6 +153,7 @@ pub fn debug_force_lethal_damage_floor_fixture(
     ctx: &ReducerContext,
     creature_guid: u64,
 ) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     force_creature_death(ctx, creature_guid)
         .then_some(())
         .ok_or_else(|| "fixture ForceDeath did not kill a live creature".to_string())
@@ -157,6 +164,7 @@ pub fn debug_respawn_lethal_damage_floor_fixture(
     ctx: &ReducerContext,
     creature_guid: u64,
 ) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     let entities = ctx.db.game_world_entity();
     if !crate::WorldEntity::delete(ctx, creature_guid) {
         return Err("fixture creature does not exist".to_string());
@@ -187,6 +195,7 @@ pub fn debug_verify_lethal_damage_floor_fixture(
     expected_notification: bool,
     expected_absorb: i32,
 ) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     let creature = ctx
         .db
         .game_world_entity()

@@ -299,9 +299,9 @@ pub fn debug_native_handoff(
     account_id: u64,
     database: Identity,
 ) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     use lyracore_protocol::messages::vanilla::{opcodes::ServerOpcodeMessage, SMSG_PONG};
 
-    crate::helpers::require_operator(ctx)?;
     let connection_id = ctx
         .db
         .game_native_world_connection()

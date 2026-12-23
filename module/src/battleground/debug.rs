@@ -10,6 +10,7 @@ use crate::game_character;
 /// Operator equivalent of BattleGroundMgr::ToggleTesting, effective on the next queue update.
 #[reducer]
 pub fn debug_set_battleground_testing(ctx: &ReducerContext, enabled: bool) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     let mut announcement = None;
     super::tables::configure_queue(ctx, |settings| {
         announcement = testing_announcement(settings.testing, enabled);
@@ -63,6 +64,9 @@ pub fn debug_fill_battleground_queue(
 ) -> Result<(), String> {
     crate::helpers::require_operator(ctx)?;
     super::playable_on(ctx, map_id).ok_or("no playable battleground uses that map")?;
+    if alliance.saturating_add(horde) > 1024 {
+        return Err("cannot stage more than 1024 units".into());
+    }
     let mut guid = FILL_GUID_FLOOR;
     for (count, race, tag) in [(alliance, HUMAN, "Bga"), (horde, ORC, "Bgh")] {
         for _ in 0..count {

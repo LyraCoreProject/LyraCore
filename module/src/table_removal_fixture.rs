@@ -21,4 +21,12 @@ pub struct TableRemovalSchedule {
 }
 
 #[reducer]
-pub fn tick_table_removal(_ctx: &ReducerContext, _schedule: TableRemovalSchedule) {}
+pub fn tick_table_removal(
+    ctx: &ReducerContext,
+    _schedule: TableRemovalSchedule,
+) -> Result<(), String> {
+    if !crate::time::scheduler_authorized(ctx) {
+        return Err("scheduler only".into());
+    }
+    Ok(())
+}

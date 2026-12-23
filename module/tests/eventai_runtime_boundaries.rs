@@ -8,8 +8,9 @@ use support::{poll_until, Standalone, POLL_TIMEOUT};
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn empty_relay_catalogue_and_spell_guardian_cleanup_apply_through_real_reducers() {
     let mut standalone = Standalone::start("eventai-runtime-boundaries");
-    standalone.publish_module_anonymous();
-    standalone.assert_call_anonymous("debug_verify_eventai_spell_guardian_cleanup", &[]);
+    standalone.publish_module();
+    standalone.assert_call("claim_operator", &[]);
+    standalone.assert_call("debug_verify_eventai_spell_guardian_cleanup", &[]);
 }
 
 #[test]
@@ -17,6 +18,7 @@ fn empty_relay_catalogue_and_spell_guardian_cleanup_apply_through_real_reducers(
 fn obsolete_callbacks_leave_replacement_summons_and_living_summons_expire_naturally() {
     let mut standalone = Standalone::start("eventai-summon-expiry-boundaries");
     standalone.publish_module();
+    standalone.assert_call("claim_operator", &[]);
     standalone.assert_call("debug_verify_eventai_summon_expiry", &[]);
 
     let natural = standalone

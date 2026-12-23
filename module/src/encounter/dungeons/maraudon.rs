@@ -533,14 +533,16 @@ fn reset_escort(ctx: &ReducerContext, timer: MaraudonTimer) {
 
 #[reducer]
 pub fn advance_maraudon(ctx: &ReducerContext, timer: MaraudonTimer) {
+    if !crate::time::scheduler_authorized(ctx) {
+        return;
+    }
     use MaraudonStep::*;
     let mut timer = timer;
-    if !crate::time::scheduler_authorized(ctx)
-        || !ctx
-            .db
-            .game_maraudon_timer()
-            .scheduled_id()
-            .delete(timer.scheduled_id)
+    if !ctx
+        .db
+        .game_maraudon_timer()
+        .scheduled_id()
+        .delete(timer.scheduled_id)
         || !crate::instance::run_is_live(ctx, timer.instance, MARAUDON)
     {
         return;

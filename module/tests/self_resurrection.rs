@@ -585,6 +585,7 @@ fn ankh(shard: &Standalone) {
 fn start(name: &str) -> Standalone {
     let mut standalone = Standalone::start(name);
     standalone.publish_module();
+    standalone.assert_call("claim_operator", &[]);
     standalone.assert_call("debug_spawn_player_entity", &[&PLAYER.to_string()]);
     standalone.assert_sql(&format!(
         "UPDATE game_world_entity SET simulation_indexed = false, max_health = 1000, health = 1000 WHERE guid = {PLAYER}"

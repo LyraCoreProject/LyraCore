@@ -41,13 +41,18 @@ pub struct DebugReadout {
 }
 
 #[reducer]
-pub fn debug_compute_swing(ctx: &ReducerContext, attacker_guid: u64, target_guid: u64) {
+pub fn debug_compute_swing(
+    ctx: &ReducerContext,
+    attacker_guid: u64,
+    target_guid: u64,
+) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     let entities = ctx.db.game_world_entity();
     let (Some(attacker), Some(target)) = (
         entities.guid().find(attacker_guid),
         entities.guid().find(target_guid),
     ) else {
-        return;
+        return Ok(());
     };
     let (bmin, bmax) = crate::combat::swing_range_ctx(ctx, &attacker);
     let eff_armor = crate::modifiers::effective_armor(ctx, &target);
@@ -149,6 +154,7 @@ pub fn debug_compute_swing(ctx: &ReducerContext, attacker_guid: u64, target_guid
             defender_defense_skill: 0,
         });
     }
+    Ok(())
 }
 
 #[reducer]
@@ -157,16 +163,17 @@ pub fn debug_compute_spell(
     caster_guid: u64,
     target_guid: u64,
     spell_id: u32,
-) {
+) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     let entities = ctx.db.game_world_entity();
     let (Some(caster), Some(target)) = (
         entities.guid().find(caster_guid),
         entities.guid().find(target_guid),
     ) else {
-        return;
+        return Ok(());
     };
     let Some(hdr) = ctx.db.game_spell().spell_id().find(spell_id) else {
-        return;
+        return Ok(());
     };
     let spell_miss_bp = crate::spell::magic_miss_bp(
         crate::skill::level_for_opponent(ctx, &caster, target.level),
@@ -181,7 +188,7 @@ pub fn debug_compute_spell(
         .filter(&spell_id)
         .find(|e| e.kind == crate::spell::E_DAMAGE)
     else {
-        return;
+        return Ok(());
     };
     let scaled = crate::spell::bonuses::spell_damage_done_float(
         ctx,
@@ -247,4 +254,5 @@ pub fn debug_compute_spell(
         attacker_weapon_skill: 0,
         defender_defense_skill: 0,
     });
+    Ok(())
 }

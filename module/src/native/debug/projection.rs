@@ -370,6 +370,7 @@ pub fn debug_native_project(
     full: bool,
     advance_micros: u64,
 ) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     if advance_micros != 0 {
         crate::time::debug_advance_virtual_clock(
             ctx,

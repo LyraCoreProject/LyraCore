@@ -560,9 +560,11 @@ fn elapsed(timer: &mut u64, diff: u64) -> bool {
 
 #[reducer]
 pub fn advance_grubbis(ctx: &ReducerContext, row: GrubbisEscort) {
+    if !time::scheduler_authorized(ctx) {
+        return;
+    }
     let rows = ctx.db.game_grubbis_escort();
-    if !time::scheduler_authorized(ctx)
-        || !rows.scheduled_id().delete(row.scheduled_id)
+    if !rows.scheduled_id().delete(row.scheduled_id)
         || !crate::instance::run_is_live(ctx, row.instance, MAP)
         || creatures::current_life_seq(ctx, row.actor) != row.life
     {
