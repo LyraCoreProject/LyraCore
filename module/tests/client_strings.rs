@@ -338,7 +338,8 @@ fn a_send_over_the_client_limits_is_dropped_unanswered_and_stores_nothing() {
             "the refused send charged postage"
         );
     }
-    // The seeded sender is a GM and receives the staff notice, but no mail result.
+    room.shard
+        .assert_call("set_gm_level", &[r#""Tester""#, "3"]);
     let excessive = priced(GOLD_10_000 + 1);
     assert_eq!(room.send("Dear", "", &excessive), [0x96]); // SMSG_MESSAGECHAT
     room.shard.assert_call("set_gm_level", &["\"Tester\"", "0"]);

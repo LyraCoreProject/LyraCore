@@ -28,8 +28,6 @@ fn fixture(name: &str) -> (Standalone, [f32; 3]) {
     shard.assert_call("debug_spawn_player_entity", &[CHARACTER]);
     // The reaper would delete the violations under test.
     shard.clear_schedule("game_event_reaper_schedule");
-    // A GM's Characters log no movement violations, and the seeded Tester's Account is a GM.
-    shard.assert_sql("UPDATE game_account SET gm_level = 0 WHERE username = 'TEST'");
     let rows = shard.query_rows("SELECT x, y, z FROM game_world_entity WHERE guid = 1");
     let [x, y, z] = ["x", "y", "z"].map(|axis| number(&rows[0], axis));
     (shard, [x, y, z])
