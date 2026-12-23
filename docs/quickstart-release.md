@@ -15,9 +15,9 @@ want to change core systems, follow [Build from source](./quickstart-source.md) 
     inside Ubuntu.
 - **OpenSSL 3 or newer** on your PATH. `lyracore start` uses it to create keys.
 - **`python3`**, for the world import.
-- **Alpha status:**
+- **Early release:**
   - The debug commands are compiled in. Only the Operator can call them.
-  - A new alpha has no update path. It needs a new project folder and a new import.
+  - A new Release has no update path. It needs a new project folder and a new import.
   - A project folder runs only with the Release that made it. Installing another Release makes
     `lyracore` run the new one, so stop the old Realm before you install.
   - If a [service](#keep-the-realm-running) starts your Realm, put the new project folder's path in
@@ -137,7 +137,7 @@ The default import is `full-world`. It uses the current vmangos `db_latest` snap
 - **Time:** allow 15 to 30 minutes for the full world on 8 to 12 cores, and longer on fewer. We
   measured 13 minutes on 12 cores and about 30 on 8.
 - **Disk:** start with **20 GiB free** for the project. A full import used 7.4 GiB in one run. For a
-  workload like the alpha test, budget 5 to 6 GiB for recovery history and leave room for the next
+  workload like our test, budget 5 to 6 GiB for recovery history and leave room for the next
   snapshot, logs and growth.
 - **History pruning:** the Native Host prunes history automatically. Check free space as the Realm
   grows. The [disk policy](./operations/disk-policy.md) explains the estimate and how to keep full
@@ -186,7 +186,7 @@ Account names grant no privileges. To give an Account GM commands:
 
 The grant covers every Character on the Account.
 
-**In this alpha, every new Account can use `.speed` and `.tele`.** The
+**In 0.1, every new Account can use `.speed` and `.tele`.** The
 [release notes](./release-notes-0.1.md#what-does-not-work-or-not-yet) say how to turn them off.
 
 ## 6. Log in

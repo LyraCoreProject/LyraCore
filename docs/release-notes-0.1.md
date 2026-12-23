@@ -1,13 +1,13 @@
-# LyraCore 0.1 release notes (alpha)
+# LyraCore 0.1 release notes
 
 LyraCore is a World of Warcraft 1.12.1 server written in Rust on
 [SpacetimeDB](https://spacetimedb.com/). 0.1 is its first bundled binary Release: one archive with
 everything a Realm needs, so you install no compiler and no database. You connect with an unmodified
 1.12.1 client, build 5875.
 
-This is an alpha for your own machine, or a home network of people you trust. Do not host a public
+This is an early release for your own machine, or a home network of people you trust. Do not host a public
 Realm with it. You can expect missing and wrong behavior, and you will have to start a new Realm for
-each new alpha.
+each new release.
 
 To install it, follow [Run the Official Release](./quickstart-release.md).
 
@@ -32,11 +32,13 @@ The older snapshot behind `lyracore import --pinned` may stop being downloadable
 
 ## What works
 
-A script played twelve paths on a full imported world, against the candidate 0.1.0-alpha.17. In the
-final runs 647 steps passed and none failed. For 178 of those steps an Operator helped to set up the
-situation, for example with a teleport, a level or an Item. Two steps in the Deadmines failed at
-their first attempt, after the Character died in a fight, and passed when the script ran the path
-again.
+A script played twelve paths on a full imported world, against a release candidate. Later changes
+touched the world import, the installer, the Package tools and the World Editor, not the rules of
+play. The last candidate before the release then passed a shorter walk of three of these paths, with
+75 steps and no failure. In the full walk's final runs 647 steps passed and none failed. For 178 of
+those steps an Operator helped to set up the situation, for example with a teleport, a level or an
+Item. Two steps in the Deadmines failed at their first attempt, after the Character died in a fight,
+and passed when the script ran the path again.
 
 | Path | What the script did |
 | --- | --- |
@@ -77,8 +79,8 @@ those edits.
   gaps we know about, by system.
 - **Dungeons and raids are uneven.** The import brings in the available instance content, but some
   encounters have no gameplay support yet.
-- **You cannot upgrade.** No alpha updates a Realm in place, and a Realm made with an earlier
-  alpha cannot be carried over. Make a new project folder, start a fresh Realm and import again.
+- **You cannot upgrade.** 0.1 updates no Realm in place, and a Realm made with an earlier
+  build cannot be carried over. Make a new project folder, start a fresh Realm and import again.
 - **A Realm has one Shard.** Split Realms, with several Shards, are not supported in 0.1.
 - **It is not safe for a public Realm.** A modified client can cheat its movement, because the Module
   records impossible movement but does not refuse it. One player can slow the Realm for everyone,

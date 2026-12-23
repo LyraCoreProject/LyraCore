@@ -1,6 +1,6 @@
 # Getting help
 
-LyraCore is an alpha, maintained by a few people in their spare time. There is no support contract
+LyraCore 0.1 is an early release, maintained by a few people in their spare time. There is no support contract
 and no hosted service.
 
 ## Look here first

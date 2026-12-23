@@ -56,7 +56,7 @@ to build your own Release.
 Neither runs sudo.
 
   --release          install the Official Release without asking
-  --version VERSION  the Release to install, such as 0.1.0-alpha.1 (default: the newest full
+  --version VERSION  the Release to install, such as 0.1.0 (default: the newest full
                      Release, or newest prerelease until then); implies --release unless --source is set
   --prerelease       include prereleases even when a full Release exists; --version takes priority
   --source           set up a Source Checkout without asking
@@ -258,7 +258,7 @@ while [ $# -gt 0 ]; do
         --release) pick release ;;
         --source) pick source ;;
         --version)
-            [ $# -ge 2 ] || fail "--version needs a value, such as 0.1.0-alpha.1"
+            [ $# -ge 2 ] || fail "--version needs a value, such as 0.1.0"
             release_version=${2#v}
             shift
             ;;
