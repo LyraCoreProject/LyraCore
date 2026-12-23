@@ -887,14 +887,14 @@ pub(crate) fn apply_trainer_buy(
     spell_id: u32,
 ) -> Result<(), TrainerRefusal> {
     match buy(ctx, caster_guid, trainer_guid, spell_id)? {
-        Training::Learned => Ok(()),
+        Training::Learned { .. } => Ok(()),
         Training::CastFailed => Err(TrainerRefusal::Unavailable),
     }
 }
 
 /// A failed cast commits the interaction interrupts and dismount. Earlier refusals roll back.
 pub(crate) enum Training {
-    Learned,
+    Learned { direct: bool },
     CastFailed,
 }
 
@@ -996,9 +996,9 @@ pub(crate) fn buy(
         .guid()
         .find(caster_guid)
         .ok_or_else(|| refused(TrainerRefusal::Unavailable, "buyer left world"))?;
-    // A direct grant has no teaching spell. Showing a cast would make the
-    // trainer appear to use the purchased ability on the buyer.
-    if !offer.direct() && !cast_offer(ctx, &trainer, &buyer, spell_id, offer.effects, check_sight) {
+    // Casting a direct grant would aim the purchased ability at the buyer.
+    let direct = offer.direct();
+    if !direct && !cast_offer(ctx, &trainer, &buyer, spell_id, offer.effects, check_sight) {
         return Ok(Training::CastFailed);
     }
     let old_money = buyer.money;
@@ -1016,7 +1016,7 @@ pub(crate) fn buy(
             crate::spell::learn_from_effect(ctx, caster_guid, spell);
         }
     });
-    Ok(Training::Learned)
+    Ok(Training::Learned { direct })
 }
 
 #[cfg(test)]
