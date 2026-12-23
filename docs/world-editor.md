@@ -7,6 +7,9 @@ new look shows in the world at once.
 
 ## Run it
 
+The World Editor needs a Source Checkout for now. The Official Release does not contain it, and in a
+Release Project Folder `lyracore editor` says so.
+
 ```bash
 ./lyracore dev up        # or ./lyracore dev watch
 ./lyracore editor
@@ -14,7 +17,8 @@ new look shows in the world at once.
 
 `lyracore editor` builds the Meld commit pinned in `.lyracore-editor-rev` into
 `.lyracore/editor/<rev>/` on first use with Meld's Makefile. That takes a few minutes and needs Git,
-make, Go and Bun, and on Linux the GTK 3 and webkit2gtk 4.1 development packages. Later runs start the
+make, Go and Bun, and on Linux a C compiler, pkg-config and the GTK 3 and webkit2gtk 4.1 development
+packages. The command names what is missing before it downloads anything. Later runs start the
 installed build.
 
 Meld starts connected to the local Realm: `http://127.0.0.1:3000`, the `lyracore` Shard, and the path
@@ -44,8 +48,12 @@ Save Spawns sends the region's edits as one `operator_apply_spawn_edits` call, o
 Refusal rolls back the whole save, and Meld shows its message.
 
 - A creature changed to another entry is deleted and created again, because its guid holds the entry.
+  Its patrol moves with it. Its event links, formation, addon values and respawn range are dropped,
+  and the save message says so.
 - The Realm gives new spawns their guids, so Meld reads the region again after a save that added any.
-  A new creature's patrol is saved by the next save, once it has a guid.
+  A new creature's patrol goes in a second call. If that call fails, Meld says so and keeps the
+  patrol for the next save.
+- An edited patrol keeps the wait, facing, wander distance and script of the points you did not change.
 - Fields a spawn edit cannot carry (scale, equipment and pose, wander distance, formations, pools)
   are listed as not written.
 - A region shows only the pooled gameobjects their pools rolled. Saving one moves its pool member
@@ -65,6 +73,8 @@ Refusal rolls back the whole save, and Meld shows its message.
 - A creature save calls `operator_apply_creature_edits` with the template, its display rows and its
   spell list. The Realm respawns the live creatures of that entry, so they come back with the edit.
 - New items and creatures get entries in the Operator Template Range. Meld has no delete for either.
+- A creature that uses an imported spell list shows it read-only. A creature with its own spells can be
+  edited, and clearing them brings an imported list back.
 - A new creature has no mechanic or school immunity, even one made from a boss, so it can be
   stunned. An edit keeps a creature's own immunity. See [creature templates](./operator-content-api.md#creature-templates).
 - Fields the Realm has no column for are listed as not written. Meld's
@@ -74,16 +84,22 @@ Refusal rolls back the whole save, and Meld shows its message.
 [Item Refusals and limits](./operator-content-api.md#item-refusals-and-limits) and
 [Creature templates](./operator-content-api.md#creature-templates) give the limits.
 
-Saved edits change the live database only. `lyracore import` removes them. To keep an edit across an
+Saved edits survive a restart: the Realm rebuilds its creatures from the edited rows. They change the
+live database only. A new `lyracore import` removes edits to spawns, patrols, gameobjects and imported
+creatures, items and spells; items, creatures and spells made in the editor stay. To keep an edit across an
 import, put it in a Package ([durability](./operator-content-api.md#durability)).
 
 ## Known gaps
 
 - On a Realm, Meld writes its terrain and client file edits to `patch-4.MPQ`, beside the
   `patch-3.MPQ` that `lyracore client sync` writes. The terrain import does not read patches above
-  `patch-2.MPQ`, so terrain edits do not reach the Realm.
-- The gameobject, quest, gossip and object loot editors do not write a Realm yet. On a Realm they say
-  so and save nothing.
+  `patch-2.MPQ`, so terrain edits do not reach the Realm: creatures keep walking on the old ground,
+  and new water or buildings mean nothing to it. Meld says so after a compile.
+- A map made with File › New World cannot be published to a Realm.
+- These have no Realm support yet, and say so before you start: gameobject templates and loot, quests,
+  gossip and pages, zones, portals, flight paths, graveyards, transports, lifts, and accounts and
+  characters. On a Realm Meld ignores a saved VMaNGOS folder and refuses an external database, so
+  nothing you save there can reach another server.
 
 ## Change the pinned build
 

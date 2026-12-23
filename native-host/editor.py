@@ -6,6 +6,8 @@ import os
 from pathlib import Path
 import sqlite3
 import subprocess
+import time
+from urllib.request import urlopen
 
 from host import Host, ROOT
 
@@ -79,10 +81,100 @@ def run_phase(meld, env, phase):
     return passed
 
 
+def run_browser(host, meld, env, run, shots):
+    """Drive the packaged editor and verify the writes from outside the browser."""
+    shots.mkdir(parents=True, exist_ok=True)
+    item = int(json.loads(Path(env['LYRA_STATE']).read_text())['Item'])
+    creature = 5080102  # Scout, left untouched by the Go tests.
+    local = run / 'editor-home'
+    local.mkdir()
+    client = run / 'editor-client'
+    binary = run / 'Meld-page'
+    page = 'http://127.0.0.1:34115'
+    browser_env = dict(env, CGO_ENABLED='0', HOME=str(local),
+                       XDG_CONFIG_HOME=str(local / 'config'), XDG_CACHE_HOME=str(local / 'cache'),
+                       XDG_DATA_HOME=str(local / 'data'), XDG_STATE_HOME=str(local / 'state'),
+                       MELD_WOW_PATH=str(client), MELD_LYRACORE_URL=env['LYRA_URL'],
+                       MELD_LYRACORE_DATABASE=env['LYRA_DATABASE'],
+                       MELD_LYRACORE_TOKEN_FILE=env['LYRA_TOKEN_FILE'],
+                       WAILS_SERVER_HOST='127.0.0.1', MELD_URL=page + '/?nosave&nosession&defaults',
+                       PROBE_REALM_DISPOSABLE='1', PROBE_REALM_ITEM=str(item), PROBE_TIMEOUT='75')
+    deadline = time.monotonic() + 240
+
+    def remaining():
+        return max(1, deadline - time.monotonic())
+
+    def build(command, cwd=meld):
+        # Keep the runner's shared Bun and Go caches for the build.
+        subprocess.run(command, cwd=cwd, env=dict(env, CGO_ENABLED='0'), check=True, timeout=remaining())
+
+    build(['bun', 'install', '--frozen-lockfile'], meld / 'frontend')
+    build(['bun', 'run', 'build'], meld / 'frontend')
+    build(['go', 'build', '-tags', 'server', '-o', str(binary), '.'])
+    build(['go', 'run', './cmd/meld-realm-fixture', str(client)])
+    with (shots / 'server.log').open('w') as log:
+        proc = subprocess.Popen([str(binary)], cwd=meld, env=browser_env, stdout=log, stderr=subprocess.STDOUT)
+        try:
+            for _ in range(40):
+                if proc.poll() is not None:
+                    raise RuntimeError(f'Meld browser server exited with status {proc.returncode}')
+                try:
+                    with urlopen(page + '/meld/backend.js', timeout=1) as response:
+                        if b'window.__meldServerMode = true' in response.read():
+                            break
+                except OSError:
+                    pass
+                time.sleep(0.25)
+            else:
+                raise RuntimeError('Meld browser server did not start')
+
+            # Chrome's first launch with this HOME prepares the font cache.
+            chrome = ['google-chrome', '--headless=new', f'--user-data-dir={run / "warm-chrome"}']
+            subprocess.run([*chrome, '--dump-dom', 'about:blank'], env=browser_env,
+                           stdout=subprocess.DEVNULL, check=True, timeout=min(45, remaining()))
+            with (shots / 'probe.log').open('w') as probe_log:
+                result = subprocess.run(
+                    ['bun', 'frontend/probes/run.mjs', '--page-only', 'realm-editor', '--shot', str(shots)],
+                    cwd=meld, env=browser_env, stdout=probe_log, stderr=subprocess.STDOUT, timeout=remaining())
+            print((shots / 'probe.log').read_text(), flush=True)
+            result.check_returncode()
+        except (RuntimeError, subprocess.SubprocessError):
+            if not any(shots.glob('*.png')) and proc.poll() is None and remaining() > 1:
+                diagnostic = shots / 'browser-diagnostic.png'
+                with (shots / 'browser-diagnostic.log').open('w') as log:
+                    try:
+                        subprocess.run(
+                            [*chrome, '--use-angle=swiftshader', '--enable-unsafe-swiftshader',
+                             '--window-size=1400,900', '--timeout=10000',
+                             f'--screenshot={diagnostic}', browser_env['MELD_URL']],
+                            env=browser_env, stdout=log, stderr=subprocess.STDOUT, timeout=min(20, remaining()))
+                    except subprocess.TimeoutExpired:
+                        pass
+            raise
+        finally:
+            proc.terminate()
+            try:
+                proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait()
+
+    expected = ['menu-file', 'menu-tools', 'menu-world', 'item-saved', 'creature-saved', 'creature-spells', 'creature-looks']
+    for name in expected:
+        if not (shots / f'realm-editor-{name}.png').stat().st_size:
+            raise RuntimeError(f'Empty Realm editor screenshot: {name}')
+    if host.rows(f'SELECT name FROM game_item_template WHERE entry = {item}') != [['Realm browser probe item']]:
+        raise RuntimeError(f'Browser item save did not persist for entry {item}')
+    if host.rows(f'SELECT level,max_level FROM game_creature_template WHERE entry = {creature}') != [[11, 11]]:
+        raise RuntimeError(f'Browser creature save did not persist for entry {creature}')
+    print(f'Meld browser saves confirmed by SQL for item {item} and creature {creature}', flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ['host', 'module', 'meld', 'importer']:
         parser.add_argument('--' + name, type=Path, required=True)
+    parser.add_argument('--screenshots', type=Path)
     args = parser.parse_args()
     with Host(args.host.resolve(), args.module) as host:
         seed(host)
@@ -99,6 +191,8 @@ def main():
         read = run_phase(args.meld, env, 'read')
         if written != read:
             raise RuntimeError(f'live tests differed across restart: {written ^ read}')
+        if args.screenshots:
+            run_browser(host, args.meld.resolve(), env, run.resolve(), args.screenshots.resolve())
 
 
 if __name__ == '__main__':
