@@ -16,7 +16,7 @@ import time
 
 from headless import cast
 from walk_client import check
-from walk_wire import u32
+from walk_wire import u32, updates
 
 
 def enter(p, race):
@@ -106,10 +106,14 @@ def duels(walk, a, b):
         before = [rewards(p) for p in (a, b)]
         flag = accept(a, b)
         a.send(0x141, pack('<Q', b.guid))
-        a.wait(0x16a)
+        b.wait(0x16a)
+        health = b.me.get(22)
         completed(a, b, flag, 0)
         check(pack('<QQ', a.guid, b.guid) in a.packets(0x143), 'attack never started')
-        check(b.me.get(22) == 1, f'loser health={b.me.get(22)}')
+        if health != 1:
+            history = [fields[22] for body in b.packets(0xa9)
+                       for guid, _, _, fields in updates(body) if guid == b.guid and fields and 22 in fields]
+            raise ValueError(f'loser health={health} at completion, health updates={history}')
         check(before == [rewards(p) for p in (a, b)] and not any(p.packets(0x28c) for p in (a, b)),
               'duel changed level, XP, copper, standing, bags or honor')
         return 'teams 2/1, one win, loser at 1 HP, no rewards'

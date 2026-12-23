@@ -253,26 +253,30 @@ def pool(party, solo):
 
 
 def cast_hit(p, spell, target=0, *, allow_melee_miss=False):
-    if target:
-        aimed_at = p.points[target]
-        face(p, target)
-    p.send(0x12e, cast(spell, target))
-    packets = p.collect()
-    # UNIT_NOT_INFRONT can arrive with the movement that took the target behind us.
-    if target and (0x130, pack('<IBB', spell, 2, 0x7c)) in packets:
-        if p.points[target] == aimed_at:
-            face(p, target, math.pi)
-        else:
-            # Taunt can chase. Kick must land before the enemy finishes casting.
-            if spell == 355 and math.dist(p.point, p.points[target]) > 4:
-                p.approach(target)
+    refusals = []
+    attempts = 3 if spell == 355 else 2
+    positional = {pack('<IBB', spell, 2, 0x7c)}
+    if spell == 355:
+        positional.add(pack('<IBB', spell, 2, 0x59))
+    for attempt in range(attempts):
+        if target:
             face(p, target)
+            aim = p.point, p.points[target]
         p.send(0x12e, cast(spell, target))
         packets = p.collect()
+        errors = [body for op, body in packets if op == 0x130 and len(body) > 5 and u32(body) == spell]
+        if not target or len(errors) != 1 or errors[0] not in positional:
+            break
+        refusals.append((errors[0].hex(), aim, p.points.get(target)))
+        if attempt + 1 == attempts:
+            break
+        if spell == 355:
+            p.collect()
+            p.approach(target)
     results = [b.hex() for op, b in packets if op == 0x130 and u32(b) == spell]
     go = next((b for op, b in packets if op == 0x132 and spell_id(b) == spell
                and packed_guid(b) == p.guid), None)
-    check(go, f'no spell go for {spell}, results={results}')
+    check(go, f'no spell go for {spell}, results={results}, refusals (result, aim, latest)={refusals}')
     if target:
         hits, misses, _ = spell_go_parts(go)
         # SPELL_MISS_MISS, SPELL_MISS_DODGE, SPELL_MISS_PARRY.
@@ -343,6 +347,7 @@ def pack_attack(players):
 
 def taunt(tank):
     g = tank.evoker
+    tank.collect()
     tank.approach(g)
     before = len(tank.events)
     cast_hit(tank, 355, g)
@@ -358,30 +363,46 @@ def evoker_flamestrike(guid, op, body):
 def interrupt(p):
     g = p.evoker
     missed = 0
+    repulled = False
+    cancel = (0x2a6, pack('<QI', g, FLAMESTRIKE))
     try:
         for _ in range(KICK_ATTEMPTS):
+            phase = 'approach'
             p.approach(g)
+            phase = 'first Flamestrike'
             # Quick Flame Ward is Physical. Flamestrike is the Evoker's Fire spell.
             while True:
                 op, body = p.receive()
                 if op == 0x131 and evoker_flamestrike(g, op, body):
                     break
+                if not repulled and not p.fields.get(g, {}).get(46, 0) & 0x80000:
+                    check(p.fields.get(g, {}).get(22), 'Evoker dead or out of sight before Kick')
+                    phase = 're-engage'
+                    p.approach(g)
+                    start(p, g)
+                    p.wait(0x143, pack('<QQ', g, p.guid))
+                    p.send(0x142)
+                    repulled = True
+                    phase = 'Flamestrike after re-engaging'
+            phase = 'Kick response'
             begin = len(p.events)
             sent_at = time.monotonic()
             if cast_hit(p, 1766, g, allow_melee_miss=True):
                 break
             missed += 1
             if missed < KICK_ATTEMPTS:
+                phase = 'Kick cooldown'
                 time.sleep(KICK_COOLDOWN_SECONDS)
         else:
             raise ValueError(f'Kick never landed after {missed} misses')
 
         after = p.events[begin:]
-        check((0x2a6, pack('<QI', g, FLAMESTRIKE)) in after,
+        check(cancel in after,
               f'Kick landed after {missed} misses but Flamestrike was not cancelled')
         check(not any(evoker_flamestrike(g, op, body) for op, body in after),
               'Evoker started or completed Flamestrike during the Kick exchange')
 
+        phase = 'next Flamestrike'
         # Time from before the Kick request bounds the duration observable on the client.
         while True:
             op, body = p.receive()
@@ -393,12 +414,18 @@ def interrupt(p):
                 return (f'Kick cancelled Flamestrike after {missed} missed Kicks, '
                         f'next Flamestrike observed {elapsed:.2f}s after the Kick request')
     except TimeoutError as error:
-        raise TimeoutError(f'interrupt timed out after {missed} Kick misses: {error}') from error
+        casts = sorted({(packed_guid(body), spell_id(body), hex(op))
+                        for op, body in p.events if op in (0x131, 0x132)})
+        evoker = p.fields.get(g, {})
+        raise TimeoutError(f'{phase}, {missed} Kick misses, Evoker={g}, health={evoker.get(22)}, '
+                           f'in combat={bool(evoker.get(46, 0) & 0x80000)}, repulled={repulled}, '
+                           f'cancelled={cancel in p.events}, casts (caster, spell, opcode)={casts}, '
+                           f'{error}') from error
 
 
-def face(p, g, offset=0):
+def face(p, g):
     x, y, _ = p.points[g]
-    angle = (math.atan2(y - p.point[1], x - p.point[0]) + offset) % math.tau
+    angle = math.atan2(y - p.point[1], x - p.point[0]) % math.tau
     p.send(0xda, pack('<IIffffI', 0, stamp(), *p.point, angle, 0))
 
 
