@@ -290,7 +290,7 @@ def check_split_realm(host):
     host.process.send_signal(signal.SIGINT)
     host.process.wait(timeout=2 * LIMIT_SECONDS)
     elapsed = time.monotonic() - started
-    assert host.process.returncode == 1, host.process.returncode
+    assert host.process.returncode == 1 and unsaved(host), host.process.returncode
     assert SHARD_LIMIT_SECONDS <= elapsed < LIMIT_SECONDS + GRACE_SECONDS, elapsed
     log = host.log_text()
     for name, reason in ((kalimdor, 'it took longer than 9.5s'), (host.database, 'broken by debug_break_shard_stop')):
@@ -305,10 +305,18 @@ def check_split_realm(host):
 
 def stop(host, signalled):
     """Returns the seconds until the process ended."""
+    assert unsaved(host), 'nothing would tell that this Host was killed'
     started = time.monotonic()
     host.process.send_signal(signalled)
     host.process.wait(timeout=2 * LIMIT_SECONDS)
-    return time.monotonic() - started
+    elapsed = time.monotonic() - started
+    assert unsaved(host) == (host.process.returncode != 0), host.process.returncode
+    return elapsed
+
+
+def unsaved(host):
+    """What `lyracore stop` reads once the process is gone."""
+    return (host.data / 'unsaved').exists()
 
 
 def refuses(port):
