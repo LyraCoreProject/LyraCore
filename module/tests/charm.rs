@@ -552,6 +552,23 @@ impl Charmer {
         self.send(CMSG_SET_ACTIVE_MOVER, unit.to_le_bytes().to_vec());
     }
 
+    fn assert_body_moves_while_attacked_by(&mut self, boar: u64) {
+        assert_eq!(self.melee_target(boar), Some(self.guid));
+        assert_eq!(self.permitted_mover(), None, "the Module handles the chase");
+
+        let boar_at = position(&self.unit(boar));
+        let (x, y, z) = position(&self.unit(self.guid));
+        let destination = (x + 3.5, y, z);
+        self.time += 500;
+        self.send(
+            m::MSG_MOVE_HEARTBEAT,
+            movement_info(FORWARD, self.time, destination),
+        );
+        assert_eq!(position(&self.unit(self.guid)), destination);
+        assert_eq!(position(&self.unit(boar)), boar_at);
+        assert_eq!(self.permitted_mover(), None);
+    }
+
     /// Sends a stop at `at` with a later client time than the last movement.
     fn stop_at(&mut self, at: (f32, f32, f32)) {
         self.time += 100;
@@ -1153,6 +1170,12 @@ fn a_possessor_moves_the_creature_only_after_its_client_takes_the_mover() {
     priest.stop_at(stray);
     assert_eq!(position(&priest.unit(priest.guid)), body_at);
     priest.take_mover(priest.guid);
+    priest.assert_body_moves_while_attacked_by(boar);
+
+    priest
+        .shard
+        .assert_call("debug_set_health", &[&boar.to_string(), "0"]);
+    assert_eq!(priest.melee_target(boar), None);
     assert_eq!(priest.permitted_mover(), Some(priest.guid));
 }
 
@@ -1870,7 +1893,7 @@ fn an_empty_mover_stops_input_and_a_wrong_mover_selects_the_server_mover() {
     priest.end_aura(boar, POSSESS);
     assert_eq!(priest.permitted_mover(), None);
     priest.take_mover(boar);
-    assert_eq!(priest.permitted_mover(), Some(priest.guid));
+    priest.assert_body_moves_while_attacked_by(boar);
 }
 
 #[test]
