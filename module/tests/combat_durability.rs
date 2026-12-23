@@ -204,9 +204,9 @@ fn a_killing_blow_wears_nothing() {
 fn a_duel_ending_hit_wears_like_any_other_damaging_hit() {
     let mut standalone = Standalone::start("combat-durability-duel-ending-hit");
     standalone.publish_module();
+    standalone.assert_call("claim_operator", &[]);
     standalone.clear_schedule("game_creature_move_schedule");
     standalone.clear_schedule("game_event_reaper_schedule");
-    standalone.assert_call("claim_operator", &[]);
     standalone.assert_call("install_guid_range", &["0"]);
     standalone.assert_call("debug_seed_scenario_fixtures", &[]);
     standalone.assert_call("debug_spawn_player_entity", &[&PLAYER.to_string()]);

@@ -5297,6 +5297,7 @@ pub fn debug_pick_lock_entry(
     character_guid: u64,
     go_entry: u32,
 ) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     let go = ctx
         .db
         .game_gameobject()

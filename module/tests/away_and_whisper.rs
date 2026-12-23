@@ -173,7 +173,7 @@ fn realm_whisper_writes_the_vanilla_lines() {
             "SELECT id FROM game_realm_chat_event WHERE speaker_guid = 300 OR speaker_guid = 301"
         )
         .is_empty());
-    // The seeded Tester is staff. Either endpoint can admit the whisper.
+    realm.assert_call("set_gm_level", &[r#""Tester""#, "3"]);
     realm.assert_call("realm_whisper", &[&actor("1"), &whisper(301, ORC, 0)]);
     realm.assert_call("realm_whisper", &[&actor("300"), &whisper(1, ORC, 0)]);
     realm.assert_call("set_gm_level", &[r#""Tester""#, "0"]);

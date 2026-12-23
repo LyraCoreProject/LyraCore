@@ -98,9 +98,9 @@ fn a_completion_reaches_5_yd_further_than_its_start() {
 fn fixture(name: &str) -> Standalone {
     let mut shard = Standalone::start(name);
     shard.publish_module();
+    shard.assert_call("claim_operator", &[]);
     shard.clear_schedule("game_creature_move_schedule");
     shard.clear_schedule("game_melee_schedule");
-    shard.assert_call("claim_operator", &[]);
     shard.assert_sql("UPDATE game_character SET class = 8 WHERE guid = 1");
     shard.assert_call("debug_spawn_player_entity", &["1"]);
     shard.assert_call("debug_learn_spell", &["1", FIREBALL]);

@@ -1,9 +1,8 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use lyracore_test_support::source_scan::files_under;
-
-use crate::test_scan::repo_root;
+use lyracore_source_scan::source_scan::files_under;
+use lyracore_source_scan::test_scan::repo_root;
 
 const PUBLISH_NEEDLE: &str = "spacetime publish";
 

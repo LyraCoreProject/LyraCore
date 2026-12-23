@@ -256,9 +256,6 @@ pub(super) fn decode<T: for<'de> Deserialize<'de>>(payload: &[u8]) -> Result<T, 
 // A Refusal starts with `REFUSAL`; any other error leaves the call Undelivered.
 fn apply(ctx: &ReducerContext, kind: u16, payload: &[u8]) -> Result<(), String> {
     let refused = |reason: String| format!("{REFUSAL}{reason}");
-    if !is_peer(ctx, ctx.sender()) {
-        return Err(refused("caller is not a Peer Shard".into()));
-    }
     #[cfg(feature = "package_test_fixture")]
     if fixture::unknown(ctx, kind) {
         return Err(format!("unknown Peer Call kind {kind}"));
@@ -306,6 +303,9 @@ pub fn idc_peer_call(
     payload: Vec<u8>,
     attempt: u32,
 ) -> Result<(), String> {
+    if !is_peer(ctx, ctx.sender()) {
+        return Err(format!("{REFUSAL}caller is not a Peer Shard"));
+    }
     // The sender's resend count; the receiver applies every attempt alike.
     let _ = attempt;
     #[cfg(feature = "package_test_fixture")]
@@ -333,6 +333,9 @@ pub(super) const PEER_REPORT_ROW_OVERHEAD_BYTES: usize = 64;
 
 #[reducer]
 pub fn idc_peer_report(ctx: &ReducerContext, kind: u16, payload: Vec<u8>) -> Result<(), String> {
+    if !is_peer(ctx, ctx.sender()) {
+        return Err(format!("{REFUSAL}caller is not a Peer Shard"));
+    }
     #[cfg(feature = "package_test_fixture")]
     if fixture::outage(ctx) {
         return Err("this Shard runs no Peer Reports during a debug outage".into());

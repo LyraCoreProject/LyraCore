@@ -51,9 +51,9 @@ struct StagedDuel {
 fn stage_duel(name: &str, state: u8) -> StagedDuel {
     let mut standalone = Standalone::start(name);
     standalone.publish_module();
+    standalone.assert_call("claim_operator", &[]);
     standalone.clear_schedule("game_creature_move_schedule");
     standalone.clear_schedule("game_event_reaper_schedule");
-    standalone.assert_call("claim_operator", &[]);
     standalone.assert_call("install_guid_range", &["0"]);
     standalone.assert_call("debug_seed_scenario_fixtures", &[]);
     standalone.assert_call("debug_spawn_player_entity", &[&PLAYER.to_string()]);

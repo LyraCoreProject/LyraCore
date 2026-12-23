@@ -60,6 +60,7 @@ class Host:
         self.private.chmod(0o600)
         subprocess.run(['openssl', 'ec', '-in', str(self.private), '-pubout', '-out', str(self.public)], check=True, capture_output=True)
         self.database = f'disposable-native-{time.time_ns()}'
+        self.operator_token = run / 'operator-token'
         self.data = run / 'data'
         self.data.mkdir()
         config = ('[logs]\nlevel = "WARN"\n'
@@ -128,7 +129,8 @@ class Host:
 
     def start(self):
         env = dict(os.environ, LYRACORE_NATIVE_WORLD_ADDR=f'127.0.0.1:{self.world_port}',
-            LYRACORE_NATIVE_LOGON_ADDR=f'127.0.0.1:{self.logon_port}', LYRACORE_NATIVE_DATABASE=self.database)
+            LYRACORE_NATIVE_LOGON_ADDR=f'127.0.0.1:{self.logon_port}', LYRACORE_NATIVE_DATABASE=self.database,
+            LYRACORE_NATIVE_OPERATOR_TOKEN=str(self.operator_token))
         if self.dev:
             env['LYRACORE_NATIVE_DEV'] = '1'
         self.process = subprocess.Popen([str(self.binary), 'start', '--listen-addr', f'127.0.0.1:{self.http_port}',
@@ -179,8 +181,10 @@ class Host:
             raise RuntimeError(f'{path}: HTTP {error.code}: {error.read().decode()}') from error
 
     def identify(self):
+        """Reads the Operator's token, which the Host writes at its first start. False until the Host answers."""
         try:
-            self.token = json.loads(self.request('/v1/identity', b'', 'POST'))['token']
+            self.token = self.operator_token.read_text()
+            self.request('/v1/ping')
         except (OSError, RuntimeError):
             return False
         return True

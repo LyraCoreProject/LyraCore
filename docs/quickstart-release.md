@@ -9,23 +9,26 @@ install no compiler and no database. To change core systems instead, see
   [Windows guide](./windows.md) first, then this page inside Ubuntu.
 - **OpenSSL 3 or newer** on your PATH, for the keys that `lyracore start` creates.
 - **`python3`**, for the world import.
-- **Alpha.** The Realm runs with its debug commands on. A new alpha has no update path: it needs a new
-  project folder and a new import. The [0.1 release notes](./release-notes-0.1.md) say what works and
-  what does not.
+- **Alpha.** The debug commands are compiled in, and only the Operator can call them. A new alpha has
+  no update path: it needs a new project folder and a new import. The
+  [0.1 release notes](./release-notes-0.1.md) say what works and what does not.
 - **Local only.** Everything binds to `127.0.0.1`. Read [Security](./lan-play.md#security) before you
   open a port.
 
 ## 1. Install
 
+Download `install.sh` with the `curl` command in the [README](../README.md#quickstart). You can read
+the script before you run it.
+
 ```bash
-curl -sSfL https://raw.githubusercontent.com/LyraCoreProject/LyraCore/main/install.sh | sh
+sh install.sh --release
 ```
 
-The script downloads the newest Official Release from
+Without `--release`, the script asks whether you want the Official Release or a Source Checkout.
+With it, the script downloads the newest Official Release from
 [GitHub Releases](https://github.com/LyraCoreProject/LyraCore/releases), checks its SHA-256, unpacks
 it into `~/.local/share/lyracore/` and links `~/.local/bin/lyracore` to it. It never runs `sudo`.
-`sh -s -- --version 0.1.0-alpha.1` picks a Release. To read the script first, download it and run
-`sh install.sh`.
+`sh install.sh --version <version>` picks a Release by its version.
 
 Run `command -v lyracore`. If it does not print the link you just installed, run
 `export PATH="$HOME/.local/bin:$PATH"` in this shell and add it to your shell profile.
@@ -61,6 +64,11 @@ for HTTP to start, time for the Module to publish, then up to five minutes for t
 `lyracore stop` stops it and keeps its data.
 `lyracore status` and `lyracore logs` show what runs.
 
+`start` returns when the Realm is ready and leaves it running in the background. You can close the
+terminal. The Realm does not start again after a reboot, and logging out can end it, depending on
+your system. To [keep it running](#keep-the-realm-running), set up the service below once the world
+is imported.
+
 | Port | What listens |
 | --- | --- |
 | `127.0.0.1:3724` | Logon, where the client connects first |
@@ -77,16 +85,19 @@ Type `yes` after the licensing notice. The default `full-world` import uses the 
 vmangos `db_latest` snapshot and your client's `Data/` folder. For a quicker look, add
 `--world-profile alliance-single`.
 
-Allow about an hour for the full world. Start with **20 GiB free** for the project.
+Allow 15 to 30 minutes for the full world on 8 to 12 cores, and longer on fewer. We measured 13
+minutes on 12 cores and about 30 on 8. Start with **20 GiB free** for the project.
 A full import used 7.4 GiB in one run. For a workload like the alpha test, budget 5–6 GiB
 for recovery history and leave room for the next snapshot, logs and growth.
 The Native Host prunes history automatically. Check free space as the Realm grows.
 The [disk policy](./operations/disk-policy.md) explains the estimate and how to keep full history.
 
 The Realm needs about 4 GiB of memory during import. Leave extra memory for the importer
-and other programs. Collision geometry took about 50 minutes in
-[one measured run](./importing-the-world.md#time-memory-and-disk). Long stages print
-their name and elapsed time every 30 seconds.
+and other programs. Long stages print their name and elapsed time every 30 seconds.
+[Time, memory and disk](./importing-the-world.md#time-memory-and-disk) has the measurements.
+
+A finished import ends by saying that it is complete and that the content checks passed. Counts of
+quest givers without quests or vendors without goods before that do not mean that it failed.
 
 Read `World Source findings` at the end for the snapshot commit and any content skipped
 because of new upstream values. Run `lyracore import check` to confirm readiness.
@@ -114,6 +125,42 @@ GM commands after you create it, run `lyracore character gm NAME true` in the pr
 2. Start the client, log in with the account from step 5, pick the realm and create a character.
 
 The client's login screen must show build 5875.
+
+## Keep the Realm running
+
+On Linux with systemd, let a user service start and stop the Realm. It then survives a logout and
+starts again after a reboot.
+
+1. Create `~/.config/systemd/user/lyracore.service`, with the full path of your project folder:
+
+   ```ini
+   [Unit]
+   Description=LyraCore Realm
+
+   [Service]
+   Type=oneshot
+   RemainAfterExit=yes
+   WorkingDirectory=/home/you/my-realm
+   ExecStart=%h/.local/bin/lyracore start
+   ExecStop=%h/.local/bin/lyracore stop
+
+   [Install]
+   WantedBy=default.target
+   ```
+
+2. Stop the Realm that you started by hand, then hand it to the service:
+
+   ```bash
+   lyracore stop
+   loginctl enable-linger
+   systemctl --user daemon-reload
+   systemctl --user enable --now lyracore
+   ```
+
+`enable-linger` lets your services run while you are logged out. From now on, use
+`systemctl --user stop lyracore` and `systemctl --user start lyracore`. The service does not restart
+a Realm that crashes, and systemd still calls it active then. `lyracore status` in the project folder
+shows whether the Realm runs.
 
 ## Change the server with Packages
 

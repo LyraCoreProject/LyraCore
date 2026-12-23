@@ -43,6 +43,7 @@ const TAKEN_MELEE_PROC_FLAGS: u32 = 0x8;
 fn a_periodic_kill_commits_the_death_and_an_unrelated_heal() {
     let mut standalone = Standalone::start("aura-tick-death");
     standalone.publish_module();
+    standalone.assert_call("claim_operator", &[]);
     standalone.clear_schedule("game_creature_move_schedule");
     standalone.clear_schedule("game_melee_schedule");
     standalone.assert_call("debug_spawn_player_entity", &[&CHARACTER.to_string()]);
@@ -375,6 +376,7 @@ fn stage_buffed_character(
 ) -> Standalone {
     let mut standalone = Standalone::start(name);
     standalone.publish_module();
+    standalone.assert_call("claim_operator", &[]);
     standalone.clear_schedule("game_creature_move_schedule");
     standalone.clear_schedule("game_melee_schedule");
     standalone.assert_call("debug_spawn_player_entity", &[&CHARACTER.to_string()]);

@@ -267,18 +267,46 @@ impl SourceProfile {
             .flat_map(|t| t.findings.values())
             .map(BTreeMap::len)
             .sum::<usize>();
-        let tables = checked
-            .iter()
-            .filter(|(_, t)| !t.findings.is_empty())
-            .map(|(name, _)| name.as_str())
-            .collect::<Vec<_>>();
         let commit = if commit.is_empty() { "unknown" } else { commit };
-        let affected = if tables.is_empty() {
-            "none".into()
-        } else {
-            tables.join(", ")
-        };
-        format!("World Source findings for {commit}: unapproved values={count}, affected tables={affected}")
+        let prefix = format!("World Source findings for {commit}");
+        if count == 0 {
+            return format!("{prefix}: no unsupported values found.");
+        }
+        let mut affected = Vec::new();
+        let mut omissions = 0;
+        for table in checked.keys() {
+            let ids = self.skipped_ids(table);
+            if ids.is_empty() {
+                continue;
+            }
+            omissions += ids.len();
+            let names = ids
+                .iter()
+                .filter_map(|id| match (table.as_str(), *id) {
+                    ("areatrigger_scripts", 762) => Some("Morridune summon"),
+                    ("creature_movement_scripts", 799803 | 799807) => {
+                        Some("Emi Shortfuse cave-ins")
+                    }
+                    ("gameobject_scripts", 32384..=32386) => {
+                        Some("Sparklematic 5200 animation and reuse delay")
+                    }
+                    ("gameobject_scripts", 32930..=32933) => Some("Fires of Aku'mai"),
+                    _ => None,
+                })
+                .collect::<BTreeSet<_>>();
+            if names.is_empty() {
+                affected.push(table.clone());
+            } else {
+                affected.push(format!(
+                    "{table} ({})",
+                    names.into_iter().collect::<Vec<_>>().join(", ")
+                ));
+            }
+        }
+        format!(
+            "{prefix}: You can continue. Unsupported values: {count}. Script or condition IDs skipped: {omissions}. Affected tables: {}. Some interactions may be incomplete.",
+            affected.join(", ")
+        )
     }
 }
 

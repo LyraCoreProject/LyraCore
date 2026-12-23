@@ -9,6 +9,7 @@ pub fn debug_set_honor(
     week_honorable_kills: u32,
     week_honor: u32,
 ) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     crate::helpers::require_character(ctx, character_guid)?;
     crate::honor::debug_set(
         ctx,
@@ -22,12 +23,16 @@ pub fn debug_set_honor(
 
 /// Ages every Character's honor by one day: today's kills and honor become yesterday's.
 #[reducer]
-pub fn debug_roll_honor_day(ctx: &ReducerContext) {
+pub fn debug_roll_honor_day(ctx: &ReducerContext) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     crate::honor::debug_roll_day(ctx);
+    Ok(())
 }
 
 /// Runs the weekly honor pass now: standings, rank points and ranks for every Character.
 #[reducer]
-pub fn debug_roll_honor_week(ctx: &ReducerContext) {
+pub fn debug_roll_honor_week(ctx: &ReducerContext) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     crate::honor::debug_roll_week(ctx);
+    Ok(())
 }

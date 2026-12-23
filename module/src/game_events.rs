@@ -1039,12 +1039,14 @@ fn hold(ctx: &ReducerContext, event_entry: u32, running: bool) -> Result<(), Str
 /// Runs the event until `debug_event_clear` or a scheduled event’s restart.
 #[reducer]
 pub fn debug_event_start(ctx: &ReducerContext, event_entry: u32) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     hold(ctx, event_entry, true)
 }
 
 /// Stops the event until `debug_event_clear` or a scheduled event’s restart.
 #[reducer]
 pub fn debug_event_stop(ctx: &ReducerContext, event_entry: u32) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     hold(ctx, event_entry, false)
 }
 

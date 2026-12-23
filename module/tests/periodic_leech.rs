@@ -43,6 +43,7 @@ impl Drain {
 fn stage_drain(name: &str, drain: &Drain) -> Standalone {
     let mut standalone = Standalone::start(name);
     standalone.publish_module();
+    standalone.assert_call("claim_operator", &[]);
     standalone.clear_schedule("game_creature_move_schedule");
     standalone.clear_schedule("game_melee_schedule");
     standalone.assert_call("debug_spawn_player_entity", &[&CHARACTER.to_string()]);

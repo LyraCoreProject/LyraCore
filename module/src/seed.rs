@@ -231,7 +231,7 @@ fn seed_production_core(ctx: &ReducerContext) {
         identity: None,
         banned: false,
         alpha_test_tools: true,
-        gm_level: 3,
+        gm_level: 0,
     });
 
     let tester = ctx.db.game_character().insert(Character {

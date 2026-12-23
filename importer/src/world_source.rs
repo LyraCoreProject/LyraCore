@@ -918,8 +918,23 @@ mod tests {
         );
         assert_eq!(
             source.findings_summary("abc"),
-            "World Source findings for abc: unapproved values=1, affected tables=generic_scripts"
+            "World Source findings for abc: You can continue. Unsupported values: 1. Script or condition IDs skipped: 1. Affected tables: generic_scripts. Some interactions may be incomplete."
         );
+    }
+
+    #[test]
+    fn source_summary_counts_the_omitted_trigger_once_for_three_unknown_values() {
+        let source = script_fixture(
+            "areatrigger_scripts",
+            "INSERT INTO areatrigger_scripts(id,command) VALUES (762,10),(762,37);",
+        );
+        assert_eq!(
+            source.skipped_ids("areatrigger_scripts").unwrap(),
+            BTreeSet::from([762])
+        );
+        let summary = source.findings_summary("abc");
+        assert!(summary.contains("Unsupported values: 3. Script or condition IDs skipped: 1."));
+        assert!(summary.contains("Morridune summon"));
     }
 
     #[test]

@@ -14,6 +14,7 @@ const ENERGY_TICK: Duration = Duration::from_secs(2);
 fn rogue_at_zero_energy(name: &str) -> Standalone {
     let mut shard = Standalone::start(name);
     shard.publish_module();
+    shard.assert_call("claim_operator", &[]);
     shard.assert_call("debug_spawn_player_entity", &[&PLAYER.to_string()]);
     shard.assert_call("debug_set_level", &[&PLAYER.to_string(), "60"]);
     let player = shard

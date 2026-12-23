@@ -13,27 +13,25 @@ server without the toolchains, use the [Official Release](./quickstart-release.m
 
 ## 1. Install
 
+Download `install.sh` with the `curl` command in the [README](../README.md#quickstart). You can read
+the script before you run it.
+
 ```bash
-curl -sSfL https://raw.githubusercontent.com/LyraCoreProject/LyraCore/main/install.sh | sh -s -- --source
+sh install.sh --source
 cd LyraCore
 ```
 
-Without `--source`, the same script installs the Official Release instead. With it, the installer clones the repository into `./LyraCore` and puts a `lyracore` launcher in
-`~/.local/bin`. It checks the [requirements](./requirements.md) and offers to install Rust and
+Without `--source`, the same script asks whether you want the Official Release or a Source
+Checkout. With it, the installer clones the repository into `./LyraCore` and puts a `lyracore`
+launcher in `~/.local/bin`. It checks the [requirements](./requirements.md) and offers to install Rust and
 SpacetimeDB 2.14.0 if they are missing. It never runs `sudo`. A missing system package prints the
 `apt-get` line for you to run. It refuses a `./LyraCore` that already exists.
 
-A piped run cannot prompt. If something is still missing, answer every prompt in advance:
+A run without a terminal cannot prompt. If something is still missing, answer every prompt in
+advance:
 
 ```bash
-curl -sSfL https://raw.githubusercontent.com/LyraCoreProject/LyraCore/main/install.sh | sh -s -- --source --yes
-```
-
-To read the script before you run it:
-
-```bash
-curl -sSfLO https://raw.githubusercontent.com/LyraCoreProject/LyraCore/main/install.sh
-less install.sh && sh install.sh --source
+sh install.sh --source --yes
 ```
 
 To set up with a plain `git clone`, see
@@ -136,6 +134,6 @@ replaces it with the Alliance early game.
 - [CLI command reference](https://github.com/LyraCoreProject/lyracore-cli/blob/main/docs/commands.md)
 
 To contribute, start with [`CONTRIBUTING.md`](../CONTRIBUTING.md). Questions go through
-[`SUPPORT.md`](../SUPPORT.md). Report a security problem through GitHub's private
-[vulnerability reporting](https://github.com/LyraCoreProject/LyraCore/security/advisories/new),
-never in a public issue.
+[`SUPPORT.md`](../SUPPORT.md). Report a security problem in a private message to a
+maintainer on the [LyraCore Discord](https://discord.gg/wxWHS3Tbj), never in a public issue.
+[`SECURITY.md`](../SECURITY.md) says what counts as one.

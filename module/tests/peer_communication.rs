@@ -441,6 +441,7 @@ fn a_muted_whisper_checks_the_online_targets_realm_rank_and_acceptance() {
     ] {
         let realm = Realm::start(name);
         let target = if staff {
+            realm.call(&realm.realm, "set_gm_level", &[r#""Tester""#, "3"]);
             // Fixture Participants use their Account id as their Character guid.
             realm.shard.query_database_rows(
                 &realm.realm,

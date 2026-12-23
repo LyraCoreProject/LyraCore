@@ -8,7 +8,7 @@ use lyracore_shared::condition::ConditionKind;
 use lyracore_shared::faction::{TEAM_ALLIANCE, TEAM_HORDE};
 use support::Standalone;
 
-/// The seeded Human Tester, whose Account the tests lower to GM level 0.
+/// The seeded Human Tester.
 const CHARACTER: u64 = 1;
 /// Holds while the Character carries `FIXTURE_BLADE`.
 const CARRIES_BLADE: u32 = 931_001;

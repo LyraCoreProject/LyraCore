@@ -1,8 +1,8 @@
 use std::io::Write;
 
-pub(crate) use lyracore_test_support::source_scan::in_comment as on_comment_line;
+pub use crate::source_scan::in_comment as on_comment_line;
 
-pub(crate) fn line_of(content: &str, byte_idx: usize) -> usize {
+pub fn line_of(content: &str, byte_idx: usize) -> usize {
     content[..byte_idx].matches('\n').count() + 1
 }
 
@@ -20,12 +20,12 @@ fn is_standalone_ident(content: &str, byte_idx: usize, name: &str) -> bool {
     before_ok && after_ok
 }
 
-pub(crate) fn raw_table_reads(
+pub fn raw_table_reads(
     content: &str,
     accessors: &[&'static str],
     opens: impl Fn(&str, usize) -> bool,
 ) -> Vec<(usize, &'static str)> {
-    let code = lyracore_test_support::source_scan::code_only(content);
+    let code = crate::source_scan::code_only(content);
     let content = code.as_str();
     let mut out = Vec::new();
     let mut handles = Vec::new();
@@ -92,10 +92,11 @@ pub(crate) fn raw_table_reads(
     out
 }
 
-pub(crate) fn repo_root() -> std::path::PathBuf {
+pub fn repo_root() -> std::path::PathBuf {
     std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .expect("module/ has a parent (the repo root)")
+        .ancestors()
+        .nth(2)
+        .expect("this crate is two directories below the repo root")
         .to_path_buf()
 }
 
@@ -109,11 +110,11 @@ fn optional_owner(rel: &str) -> Option<String> {
     }
 }
 
-pub(crate) fn is_installed(rel: &str) -> bool {
+pub fn is_installed(rel: &str) -> bool {
     optional_owner(rel).is_none_or(|dir| repo_root().join(dir).is_dir())
 }
 
-pub(crate) fn read_scanned(rel: &str) -> Option<String> {
+pub fn read_scanned(rel: &str) -> Option<String> {
     match std::fs::read_to_string(repo_root().join(rel)) {
         Ok(src) => Some(src),
         Err(_) if !is_installed(rel) => {
@@ -187,11 +188,14 @@ rows.insert(entity);
 
     #[test]
     fn read_scanned_reads_a_shipped_file() {
-        let src = read_scanned("module/src/test_scan.rs")
-            .expect("module/ is never optional, so this can never be skipped");
+        let src = read_scanned("crates/lyracore-source-scan/src/test_scan.rs")
+            .expect("crates/ is never optional, so this can never be skipped");
         assert_eq!(
             src,
-            std::fs::read_to_string(repo_root().join("module/src/test_scan.rs")).unwrap()
+            std::fs::read_to_string(
+                repo_root().join("crates/lyracore-source-scan/src/test_scan.rs")
+            )
+            .unwrap()
         );
     }
 

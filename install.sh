@@ -2,10 +2,10 @@
 # POSIX sh is required before any toolchain is installed.
 set -eu
 
-# Two installs: the Official Release (the default) or a Source Checkout (--source).
+# Two installs: the Official Release (--release) or a Source Checkout (--source). With neither, a
+# terminal is asked which; without a terminal it is the Official Release.
 
 REPO_URL=https://github.com/LyraCoreProject/LyraCore.git
-REPO_URL_RAW=https://raw.githubusercontent.com/LyraCoreProject/LyraCore/main/install.sh
 TARGET_DIR=LyraCore
 SPACETIME_VERSION=2.14.0
 BINARYEN_VERSION=131
@@ -18,7 +18,7 @@ RELEASES_URL=https://github.com/$RELEASE_REPO/releases
 RELEASE_ROOT=${LYRACORE_HOME:-$HOME/.local/share/lyracore}
 
 assume_yes=0
-mode=release
+mode=''
 release_version=''
 # Retain the PATH inherited by this installer for the final shell instructions.
 original_path=${PATH:-}
@@ -36,23 +36,30 @@ have() { command -v "$1" >/dev/null 2>&1; }
 
 usage() {
     cat <<'USAGE'
-Usage: sh install.sh [--version VERSION] [--help]
-       sh install.sh --source [--yes] [--help]
+Usage: sh install.sh [--help]
+       sh install.sh --release [--version VERSION]
+       sh install.sh --source [--yes]
 
-Without --source, downloads the LyraCore Official Release for this machine, checks its SHA-256,
+LyraCore installs in one of two ways. With neither --release nor --source, the script asks which
+one you want. When there is no terminal to ask on, it installs the Official Release.
+
+With --release, downloads the LyraCore Official Release for this machine, checks its SHA-256,
 unpacks it into ~/.local/share/lyracore/ (or $LYRACORE_HOME) and links ~/.local/bin/lyracore to it.
-It installs no toolchain.
+It installs no toolchain. Choose it to run a Realm.
 
-With --source, clones LyraCore into ./LyraCore to change core systems, checks its prerequisites,
-offers to install Rust and SpacetimeDB, and installs the `lyracore` launcher into
-$HOME/.local/bin. It never overwrites an existing ./LyraCore.
+With --source, clones LyraCore into ./LyraCore, checks its prerequisites, offers to install Rust
+and SpacetimeDB, and installs the `lyracore` launcher into $HOME/.local/bin. It never overwrites an
+existing ./LyraCore. Choose it to change LyraCore itself, to use a Package that contains Rust, or
+to build your own Release.
 
 Neither runs sudo.
 
-  --version VERSION  the Release to install, such as 0.1.0-alpha.1 (default: the newest)
-  --source           set up a Source Checkout instead of the Release
-  --yes, -y          with --source: assume yes to every prompt (required for a non-interactive
-                     `curl | sh` run that has anything left to install)
+  --release          install the Official Release without asking
+  --version VERSION  the Release to install, such as 0.1.0-alpha.1 (default: the newest);
+                     implies --release
+  --source           set up a Source Checkout without asking
+  --yes, -y          with --source: assume yes to every prompt (required for a run without a
+                     terminal that has anything left to install)
   --help, -h         print this and exit
 
 LYRACORE_DOWNLOAD_URL names another folder to download the Release archive from, such as a
@@ -60,15 +67,19 @@ file:// URL for a Release you built or took from a workflow run.
 USAGE
 }
 
-install_release() {
+# The platform name in an Official Release's archive, or nothing when this machine has none.
+release_platform() {
     case $os-$arch in
-        Linux-x86_64 | Linux-amd64) platform=linux-x86_64 ;;
-        *)
-            fail "there is no Official Release for $os $arch yet. Set up a Source Checkout and run
-  \`lyracore build\` to make a Release for this machine:
-  curl -sSfL $REPO_URL_RAW | sh -s -- --source"
-            ;;
+        Linux-x86_64 | Linux-amd64) echo linux-x86_64 ;;
     esac
+}
+
+install_release() {
+    platform=$(release_platform)
+    [ -n "$platform" ] ||
+        fail "there is no Official Release for $os $arch yet. Set up a Source Checkout and run
+  \`lyracore build\` to make a Release for this machine:
+  sh install.sh --source"
 
     for tool in curl tar; do
         have "$tool" || fail "$tool is required"
@@ -148,9 +159,8 @@ confirm() {
     fi
     # Opening /dev/tty detects a controlling terminal; a readable device node does not.
     if ! (exec </dev/tty) 2>/dev/null; then
-        fail "no terminal to prompt on (a piped \`curl | sh\` run) and --yes was not given.
-  Re-run as: curl -sSfL $REPO_URL_RAW | sh -s -- --source --yes
-  ...or download it first and run \`sh install.sh --source\`, which can prompt."
+        fail "no terminal to prompt on and --yes was not given.
+  Re-run as: sh install.sh --source --yes"
     fi
     printf '%s [y/N] ' "$1"
     read -r reply </dev/tty || reply=n
@@ -177,9 +187,55 @@ confirm_optional() {
     esac
 }
 
+pick() {
+    [ -z "$mode" ] || [ "$mode" = "$1" ] ||
+        fail "--release and --source are two different installs. Give one of them."
+    mode=$1
+}
+
+# Asks which install to run. Only a terminal can answer, so a run without one keeps the install
+# this script made before it asked: the Official Release.
+choose_install() {
+    if [ "$assume_yes" -eq 1 ] || ! (exec </dev/tty) 2>/dev/null; then
+        mode=release
+        say "Installing the Official Release. For a Source Checkout instead, add --source."
+        return
+    fi
+    say "LyraCore installs in one of two ways:"
+    say ""
+    if [ -n "$(release_platform)" ]; then
+        say "  1  Official Release  Run a Realm. A ready-built server: nothing to compile and no"
+        say "                       database to install. You change the game with Packages."
+        default=1
+    else
+        say "  1  Official Release  Not available for $os $arch yet."
+        default=2
+    fi
+    say "  2  Source Checkout   Change LyraCore itself. Clones the code and sets up Rust and"
+    say "                       SpacetimeDB. Needed for a Package that contains Rust, and to build"
+    say "                       your own Release."
+    say ""
+    while :; do
+        printf 'Which one? [%s] ' "$default"
+        read -r reply </dev/tty ||
+            fail "no answer — nothing was changed. Re-run with --release or --source."
+        case ${reply:-$default} in
+            1 | [rR]*) mode=release ;;
+            2 | [sS]*) mode=source ;;
+            *)
+                say "Type 1 or 2."
+                continue
+                ;;
+        esac
+        break
+    done
+    say ""
+}
+
 while [ $# -gt 0 ]; do
     case $1 in
-        --source) mode=source ;;
+        --release) pick release ;;
+        --source) pick source ;;
         --version)
             [ $# -ge 2 ] || fail "--version needs a value, such as 0.1.0-alpha.1"
             release_version=${2#v}
@@ -198,6 +254,10 @@ while [ $# -gt 0 ]; do
     esac
     shift
 done
+
+# A version names a Release, so it answers the question.
+[ -z "$release_version" ] || [ -n "$mode" ] || mode=release
+[ -n "$mode" ] || choose_install
 
 if [ "$mode" = release ]; then
     install_release

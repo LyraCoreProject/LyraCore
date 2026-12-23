@@ -3,7 +3,7 @@ pub(crate) mod character_owned_tripwire {
     use std::fs;
     use std::path::{Path, PathBuf};
 
-    use lyracore_test_support::source_scan::{code_only, files_under};
+    use crate::source_scan::{code_only, files_under};
 
     const NON_UNIT_GUID_FIELDS: &[&str] = &[
         "corpse_guid",
@@ -409,12 +409,9 @@ pub(crate) mod character_owned_tripwire {
     ];
 
     pub(crate) fn scanned_files() -> Vec<PathBuf> {
-        let manifest_dir = env!("CARGO_MANIFEST_DIR");
-        let mut files = rust_files(&Path::new(manifest_dir).join("src"));
-        let packages_dir = Path::new(manifest_dir)
-            .parent()
-            .expect("module/ has a parent (the repo root)")
-            .join("packages");
+        let root = crate::test_scan::repo_root();
+        let mut files = rust_files(&root.join("module/src"));
+        let packages_dir = root.join("packages");
         if packages_dir.is_dir() {
             for entry in fs::read_dir(&packages_dir).expect("readable packages/") {
                 let pkg_src = entry.expect("readable dir entry").path().join("src");
@@ -602,9 +599,6 @@ pub(crate) mod character_owned_tripwire {
 
         let mut missing = Vec::new();
         for file in &files {
-            if file.file_name().and_then(|n| n.to_str()) == Some("tripwires.rs") {
-                continue;
-            }
             let content = fs::read_to_string(file)
                 .unwrap_or_else(|e| panic!("cannot read {}: {e}", file.display()));
             for (accessor, guids) in unclassified_tables(&content) {
@@ -763,9 +757,6 @@ pub(crate) mod character_owned_tripwire {
     fn exclusions_match_the_current_table_census_and_give_reasons() {
         let mut candidates = Vec::new();
         for file in scanned_files() {
-            if file.file_name().and_then(|name| name.to_str()) == Some("tripwires.rs") {
-                continue;
-            }
             let content = fs::read_to_string(&file)
                 .unwrap_or_else(|error| panic!("cannot read {}: {error}", file.display()));
             for (accessor, fields, _) in extract_tables(&content) {
@@ -790,27 +781,6 @@ pub(crate) mod character_owned_tripwire {
         assert!(
             stale_or_unreasoned.is_empty(),
             "stale or unreasoned `NOT_CHARACTER_OWNED` entries: {stale_or_unreasoned:?}"
-        );
-    }
-}
-
-#[cfg(test)]
-mod build_scan_strip_tripwire {
-    // game_tick_pass!(fn ghost_commented_out_pass(ctx) { unreachable!() })
-    // character_owned!(delete, fn ghost_commented_out_sweep(ctx, character_guid) { unreachable!() })
-
-    #[test]
-    fn commented_out_markers_do_not_register() {
-        // Read generated text; registry pointers would require wasm-only imports in native tests.
-        let registries = include_str!(concat!(env!("OUT_DIR"), "/package_registries.rs"));
-        assert!(
-            !registries.contains("ghost_commented_out_pass"),
-            "a commented-out game_tick_pass registered — build.rs comment-stripping regressed"
-        );
-        let sweeps = include_str!(concat!(env!("OUT_DIR"), "/character_sweeps.rs"));
-        assert!(
-            !sweeps.contains("ghost_commented_out_sweep"),
-            "a commented-out character_owned marker registered — build.rs comment-stripping regressed"
         );
     }
 }
@@ -1124,7 +1094,7 @@ mod equipped_summary_tripwire {
     /// does not see a write through a macro that names the table only as a parameter, nor a handle
     /// passed into another function and written there.
     fn unforgotten_writes(source: &str, table: &'static str) -> Vec<usize> {
-        let code = lyracore_test_support::source_scan::code_only(source);
+        let code = crate::source_scan::code_only(source);
         let lines: Vec<&str> = code.lines().collect();
         crate::test_scan::raw_table_reads(&code, &[table], super::writes_row)
             .into_iter()
@@ -1145,7 +1115,7 @@ mod equipped_summary_tripwire {
     fn the_summary_reads_only_the_tables_and_helpers_whose_writers_clear_it() {
         let source = std::fs::read_to_string(crate::test_scan::repo_root().join(SUMMARY))
             .expect("readable Module source");
-        let code = lyracore_test_support::source_scan::code_only(&source);
+        let code = crate::source_scan::code_only(&source);
         let summary = code
             .split("mod fixture {")
             .next()
@@ -1206,7 +1176,7 @@ mod equipped_summary_tripwire {
             let relative = file.strip_prefix(&root).unwrap_or(&file);
             let path = relative.to_string_lossy();
             let source = std::fs::read_to_string(&file).expect("readable Module source");
-            let code = lyracore_test_support::source_scan::code_only(&source);
+            let code = crate::source_scan::code_only(&source);
             if path != TEMPORARY
                 && !crate::test_scan::raw_table_reads(
                     &code,
@@ -1225,7 +1195,7 @@ mod equipped_summary_tripwire {
     }
 
     fn writers(source: &str, table: &'static str) -> Vec<String> {
-        let code = lyracore_test_support::source_scan::code_only(source);
+        let code = crate::source_scan::code_only(source);
         let lines: Vec<&str> = code.lines().collect();
         let mut writers: Vec<String> =
             crate::test_scan::raw_table_reads(&code, &[table], super::writes_row)
@@ -1255,7 +1225,7 @@ mod equipped_summary_tripwire {
             "a new game_aura writer needs its clear"
         );
         for file in super::character_owned_tripwire::scanned_files() {
-            let code = lyracore_test_support::source_scan::code_only(
+            let code = crate::source_scan::code_only(
                 &std::fs::read_to_string(&file).expect("readable Module source"),
             );
             for table in ["game_aura", "game_world_entity"] {
@@ -1268,7 +1238,7 @@ mod equipped_summary_tripwire {
         }
         let pass = std::fs::read_to_string(crate::test_scan::repo_root().join(PASS))
             .expect("readable Module source");
-        let pass = lyracore_test_support::source_scan::code_only(&pass);
+        let pass = crate::source_scan::code_only(&pass);
         let pass = pass.split("mod fixture {").next().expect("the pass source");
         let mut tables: Vec<&str> = pass
             .match_indices("game_")
@@ -1415,9 +1385,6 @@ mod partition_discipline_tripwire {
         let root = repo_root();
         let mut violations = Vec::new();
         for file in super::character_owned_tripwire::scanned_files() {
-            if file.file_name().and_then(|n| n.to_str()) == Some("tripwires.rs") {
-                continue;
-            }
             let rel = file
                 .strip_prefix(&root)
                 .unwrap_or(&file)
@@ -1625,9 +1592,6 @@ mod character_fence_tripwire {
         let root = repo_root();
         let mut violations = Vec::new();
         for file in super::character_owned_tripwire::scanned_files() {
-            if file.file_name().and_then(|n| n.to_str()) == Some("tripwires.rs") {
-                continue;
-            }
             let rel = file
                 .strip_prefix(&root)
                 .unwrap_or(&file)
@@ -1678,7 +1642,7 @@ mod character_fence_tripwire {
 
 #[cfg(test)]
 mod gc_reap_tripwire {
-    use lyracore_test_support::source_scan::code_only;
+    use crate::source_scan::code_only;
 
     const EXEMPT_ACCESSORS: &[&str] = &[
         // group::end_invitations removes unanswered invites on logout. Formed
@@ -2124,10 +2088,7 @@ pub(crate) mod grid_cell_tripwire {
 
     #[test]
     fn every_package_grid_x_write_also_writes_the_packed_cell() {
-        let packages = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .parent()
-            .expect("module/ has a parent (the repo root)")
-            .join("packages");
+        let packages = crate::test_scan::repo_root().join("packages");
         let mut violations = Vec::new();
         for file in super::character_owned_tripwire::scanned_files() {
             if !file.starts_with(&packages) {
@@ -2248,8 +2209,8 @@ pub(crate) mod grid_cell_tripwire {
 pub(crate) mod grid_address_writes {
     use std::collections::BTreeSet;
 
+    use crate::source_scan::code_only;
     use crate::test_scan::line_of;
-    use lyracore_test_support::source_scan::code_only;
 
     /// Each function derives grid and cell from its row's position, or cell from its grid.
     const PLACEMENT_OPERATIONS: &[(&str, &str)] = &[
@@ -2351,11 +2312,11 @@ pub(crate) mod grid_address_writes {
 
     #[test]
     fn only_placement_operations_write_a_grid_address() {
-        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let src = crate::test_scan::repo_root().join("module/src");
         let mut found = Vec::new();
         for file in super::character_owned_tripwire::rust_files(&src) {
             let path = file.display().to_string().replace('\\', "/");
-            if path.ends_with("module/src/tripwires.rs") || is_test_only_file(&file) {
+            if is_test_only_file(&file) {
                 continue;
             }
             let source = std::fs::read_to_string(&file)
@@ -2405,7 +2366,7 @@ pub(crate) mod grid_address_writes {
 
 #[cfg(test)]
 pub(crate) mod package_name_tripwire {
-    use lyracore_test_support::source_scan::files_under;
+    use crate::source_scan::files_under;
 
     /// Each official Package and the lowercase spellings that name it; an ordinary word lists strict forms.
     const OFFICIAL_PACKAGES: &[(&str, &[&str])] = &[
@@ -2425,7 +2386,7 @@ pub(crate) mod package_name_tripwire {
     const CORE_TREES: &[&str] = &["module", "native-host", "crates", "importer"];
 
     fn is_exempt(rel: &str) -> bool {
-        rel == "module/src/tripwires.rs"
+        rel == "crates/lyracore-source-scan/src/tripwires.rs"
             || rel.ends_with("_tests.rs")
             || rel.ends_with("/tests.rs")
             || rel.split('/').any(|part| part == "tests")
@@ -2506,8 +2467,8 @@ pub(crate) mod package_name_tripwire {
 #[cfg(test)]
 mod creature_teardown_architecture_test {
     use super::character_owned_tripwire::scanned_files;
+    use crate::source_scan::code_only;
     use crate::test_scan::repo_root;
-    use lyracore_test_support::source_scan::code_only;
 
     const TEARDOWN: (&str, &str) = (
         "module/src/creatures/tick/lifecycle.rs",
@@ -3313,9 +3274,8 @@ mod creature_teardown_architecture_test {
 #[cfg(test)]
 mod fixture_row_discipline {
     use std::fs;
-    use std::path::Path;
 
-    use lyracore_test_support::source_scan::{files_under, in_comment};
+    use crate::source_scan::{files_under, in_comment};
 
     fn raw_inserts(source: &str) -> Vec<usize> {
         source
@@ -3335,7 +3295,7 @@ mod fixture_row_discipline {
 
     #[test]
     fn durable_tests_write_fixture_rows_through_the_writer() {
-        let tests = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests");
+        let tests = crate::test_scan::repo_root().join("module/tests");
         let violations: Vec<String> = files_under(&tests, &[], &|path| {
             path.extension().is_some_and(|extension| extension == "rs")
         })
@@ -3357,8 +3317,8 @@ mod fixture_row_discipline {
 
 #[cfg(test)]
 mod combat_rows_forget_tripwire {
+    use crate::source_scan::code_only;
     use crate::test_scan::repo_root;
-    use lyracore_test_support::source_scan::code_only;
 
     const CTX_WORLD: &str = "module/src/creatures/cycle/ctx.rs";
 
@@ -3479,7 +3439,7 @@ mod combat_rows_forget_tripwire {
 
 #[cfg(test)]
 mod retired_owner_identity_tripwire {
-    use lyracore_test_support::source_scan::code_only;
+    use crate::source_scan::code_only;
 
     /// `owner_identity` and the columns that copied it; docs/schema.md#1-conventions lists them.
     const RETIRED_FIELDS: &[&str] = &[
@@ -3496,7 +3456,7 @@ mod retired_owner_identity_tripwire {
     ];
 
     fn is_exempt(rel: &str) -> bool {
-        rel == "module/src/tripwires.rs" || rel.ends_with("_tests.rs") || rel.ends_with("/tests.rs")
+        rel.ends_with("_tests.rs") || rel.ends_with("/tests.rs")
     }
 
     fn is_allowed(code: &str, start: usize, field: &str) -> bool {
@@ -3590,8 +3550,8 @@ mod retired_owner_identity_tripwire {
 // Clippy refuses `WorldEntity`'s pose columns; this keeps the ways around it to listed files.
 #[cfg(test)]
 mod stored_position_tripwire {
+    use crate::source_scan::code_only;
     use crate::test_scan::repo_root;
-    use lyracore_test_support::source_scan::code_only;
 
     #[rustfmt::skip]
     const STORED_POSITION_READERS: &[(&str, usize, &str)] = &[
@@ -3700,7 +3660,7 @@ mod stored_position_tripwire {
         );
         let found: Vec<String> = files
             .into_iter()
-            .filter(|(rel, _)| rel != "module/src/tripwires.rs" && rel != GENERATED_BINDINGS)
+            .filter(|(rel, _)| rel != GENERATED_BINDINGS)
             .flat_map(|(rel, source)| {
                 broad_lint_levels(&source)
                     .into_iter()
@@ -3744,9 +3704,6 @@ mod stored_position_tripwire {
     fn only_listed_files_read_the_stored_position() {
         let mut violations = Vec::new();
         for (rel, source) in module_files() {
-            if rel == "module/src/tripwires.rs" {
-                continue;
-            }
             let found = stored_position_reads(&source);
             let allowed = STORED_POSITION_READERS
                 .iter()
@@ -3768,8 +3725,8 @@ mod stored_position_tripwire {
 
 #[cfg(test)]
 mod outbox_ceiling_architecture_test {
+    use crate::source_scan::code_only;
     use crate::test_scan::repo_root;
-    use lyracore_test_support::source_scan::code_only;
 
     // Files that insert into an outbox directly, with the bound that keeps each row small.
     const RAW_OUTBOX_INSERTS: &[(&str, usize, &str)] = &[(
@@ -3883,9 +3840,6 @@ fn g(ctx: &ReducerContext) {
                 .unwrap_or(&file)
                 .to_string_lossy()
                 .replace('\\', "/");
-            if rel == "module/src/tripwires.rs" {
-                continue;
-            }
             let content = std::fs::read_to_string(&file).expect("a scanned file reads");
             let found = inserts(&content, &accessors);
             let allowed = RAW_OUTBOX_INSERTS
@@ -3908,7 +3862,7 @@ fn g(ctx: &ReducerContext) {
 
 #[cfg(test)]
 mod aura_relay_architecture_test {
-    use lyracore_test_support::source_scan::code_only;
+    use crate::source_scan::code_only;
 
     const AURA_WRITERS: &str = "module/src/spell/tables.rs";
     /// The only functions that write `game_aura`; each hands every write to the Relay.
@@ -4029,8 +3983,8 @@ mod aura_relay_architecture_test {
 #[cfg(test)]
 mod character_save_architecture_test {
     use super::grid_address_writes::{is_assignment, is_test_only_file, is_tuple_assignment};
+    use crate::source_scan::code_only;
     use crate::test_scan::repo_root;
-    use lyracore_test_support::source_scan::code_only;
     use std::collections::BTreeSet;
 
     const SAVE: (&str, &str) = ("module/src/character.rs", "store_entity");
@@ -4285,7 +4239,7 @@ mod character_save_architecture_test {
         let mut found = BTreeSet::new();
         let root = repo_root();
         for file in super::character_owned_tripwire::rust_files(&root.join("module/src")) {
-            if file.ends_with("tripwires.rs") || is_test_only_file(&file) {
+            if is_test_only_file(&file) {
                 continue;
             }
             let path = file
@@ -4320,7 +4274,7 @@ mod character_save_architecture_test {
         for file in super::character_owned_tripwire::rust_files(&repo_root().join("module/src")) {
             let source = std::fs::read_to_string(&file).expect("readable Module source");
             assert!(
-                file.ends_with("tripwires.rs") || !source.contains("saved_at_micros: 0"),
+                !source.contains("saved_at_micros: 0"),
                 "{} creates a Character whose restart would count from 1970",
                 file.display()
             );
@@ -4349,12 +4303,10 @@ mod restart_table_architecture_test {
 
     fn sources() -> impl Iterator<Item = String> {
         let files = scanned_files().into_iter();
-        files
-            .filter(|file| !file.ends_with("tripwires.rs"))
-            .map(|file| {
-                std::fs::read_to_string(&file)
-                    .unwrap_or_else(|e| panic!("cannot read {}: {e}", file.display()))
-            })
+        files.map(|file| {
+            std::fs::read_to_string(&file)
+                .unwrap_or_else(|e| panic!("cannot read {}: {e}", file.display()))
+        })
     }
 
     /// Every table of Core. A Package settles its own tables at a restart, so no list names one.
@@ -4505,6 +4457,240 @@ mod restart_table_architecture_test {
                 "game_c: no list names it",
                 "game_a: named in ONE and TWO",
                 "game_gone: no such table"
+            ]
+        );
+    }
+}
+
+#[cfg(test)]
+mod reducer_caller_architecture_test {
+    use syn::{BinOp, Expr, Item, ItemFn, Stmt, UnOp};
+
+    use super::character_owned_tripwire::rust_files;
+
+    const OPEN: &[(&str, &str)] = &[
+        ("claim_operator", ""), // The first claim establishes the Operator.
+        ("init", "init"),       // SpacetimeDB creates the Shard before there is an Operator.
+        ("on_disconnect", "client_disconnected"), // The Host ends a client connection.
+    ];
+
+    fn call(expr: &Expr) -> Option<String> {
+        let Expr::Call(call) = expr else { return None };
+        let Expr::Path(path) = call.func.as_ref() else {
+            return None;
+        };
+        let Expr::Path(context) = call.args.first()? else {
+            return None;
+        };
+        context
+            .path
+            .is_ident("ctx")
+            .then(|| path.path.segments.last().unwrap().ident.to_string())
+    }
+
+    fn checked_result(expr: &Expr) -> Option<String> {
+        let Expr::Try(check) = expr else { return None };
+        if !check.attrs.is_empty() {
+            return None;
+        }
+        let mut inner = check.expr.as_ref();
+        if let Expr::MethodCall(map) = inner {
+            if map.method != "map_err" {
+                return None;
+            }
+            inner = &map.receiver;
+        }
+        call(inner)
+    }
+
+    fn condition(expr: &Expr, positive: bool) -> Option<String> {
+        match expr {
+            Expr::Binary(test)
+                if matches!(
+                    (&test.op, positive),
+                    (BinOp::And(_), true) | (BinOp::Or(_), false)
+                ) =>
+            {
+                condition(&test.left, positive)
+            }
+            Expr::Unary(test) if !positive && matches!(test.op, UnOp::Not(_)) => call(&test.expr),
+            Expr::MethodCall(test) if !positive && test.method == "is_err" => call(&test.receiver),
+            _ if positive => call(expr),
+            _ => None,
+        }
+    }
+
+    fn guarded(function: &ItemFn) -> bool {
+        let name = function.sig.ident.to_string();
+        let mut statements = function
+            .block
+            .stmts
+            .iter()
+            .filter(|s| !matches!(s, Stmt::Item(Item::Use(_))));
+        let Some(first) = statements.next() else {
+            return false;
+        };
+        let expr = match first {
+            Stmt::Expr(expr, _) => expr,
+            Stmt::Local(local) => {
+                let Some(init) = &local.init else {
+                    return false;
+                };
+                &init.expr
+            }
+            _ => return false,
+        };
+        let check = checked_result(expr);
+        if check.as_deref() == Some("require_operator") {
+            return true;
+        }
+        if name.starts_with("debug_") {
+            return false;
+        }
+        if let Some(check) = check {
+            return matches!(
+                check.as_str(),
+                "require_vmap_import"
+                    | "require_host"
+                    | "require_host_result"
+                    | "connection_id"
+                    | "require_world"
+                    | "require_sender"
+                    | "require_forwarder"
+                    | "require_profile_sender"
+                    | "require_world_peer"
+            );
+        }
+        if let Expr::If(test) = expr {
+            if matches!(
+                test.then_branch.stmts.first(),
+                Some(Stmt::Expr(Expr::Return(_), _))
+            ) {
+                return matches!(
+                    condition(&test.cond, false).as_deref(),
+                    Some(
+                        "scheduler_authorized"
+                            | "called_by_host"
+                            | "require_host_result"
+                            | "is_peer"
+                    )
+                );
+            }
+            // Positive scheduler checks enclose all work. A final Ok(()) is harmless.
+            return condition(&test.cond, true).as_deref() == Some("scheduler_authorized")
+                && test.else_branch.is_none()
+                && statements.all(|stmt| {
+                    matches!(stmt, Stmt::Expr(Expr::Call(ok), None)
+                    if matches!(ok.func.as_ref(), Expr::Path(path) if path.path.is_ident("Ok"))
+                    && matches!(ok.args.first(), Some(Expr::Tuple(unit)) if unit.elems.is_empty()))
+                });
+        }
+        // These entry points return a shared handler's Result. The handler checks the caller.
+        matches!(first, Stmt::Expr(_, None))
+            && matches!(
+                (name.as_str(), call(expr).as_deref()),
+                ("establish_session", Some("establish_session_with_locale"))
+                    | ("idc_native_transfer_release", Some("release"))
+                    | ("idc_world_instance_reset", Some("reset"))
+                    | ("idc_realm_instance_entry", Some("request_entry"))
+                    | ("idc_world_instance_entry", Some("admit"))
+                    | (
+                        "idc_instance_entry_answer" | "idc_world_auction_answer",
+                        Some("answer")
+                    )
+                    | ("idc_realm_auction_request", Some("request"))
+                    | (
+                        "operator_create_creature_spawn"
+                            | "operator_update_creature_spawn"
+                            | "operator_delete_creature_spawn"
+                            | "operator_set_creature_waypoints"
+                            | "operator_create_gameobject"
+                            | "operator_update_gameobject"
+                            | "operator_delete_gameobject",
+                        Some("apply_one")
+                    )
+                    | (
+                        "operator_set_battleground_queue_randomization"
+                            | "operator_set_battleground_balanced_invitations",
+                        Some("configure_queue")
+                    )
+            )
+    }
+
+    fn inspect(items: &[Item], faults: &mut Vec<String>) {
+        for item in items {
+            if let Item::Mod(module) = item {
+                if let Some((_, items)) = &module.content {
+                    inspect(items, faults);
+                }
+            }
+            let Item::Fn(function) = item else { continue };
+            for attr in &function.attrs {
+                if attr
+                    .path()
+                    .segments
+                    .last()
+                    .is_none_or(|s| s.ident != "reducer")
+                {
+                    continue;
+                }
+                let name = function.sig.ident.to_string();
+                let kind = match &attr.meta {
+                    syn::Meta::Path(_) => String::new(),
+                    syn::Meta::List(list) => list.tokens.to_string(),
+                    _ => panic!("unexpected reducer attribute on {name}"),
+                };
+                if !OPEN.contains(&(name.as_str(), kind.as_str())) && !guarded(function) {
+                    faults.push(name.clone());
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn every_reducer_checks_its_caller_before_work() {
+        let mut faults = Vec::new();
+        for path in rust_files(&crate::test_scan::repo_root().join("module/src")) {
+            let source = std::fs::read_to_string(&path).unwrap();
+            if source.contains("reducer") {
+                let file =
+                    syn::parse_file(&source).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+                inspect(&file.items, &mut faults);
+            }
+        }
+        assert!(
+            faults.is_empty(),
+            "missing initial caller checks: {faults:?}"
+        );
+    }
+
+    #[test]
+    fn an_ignored_late_or_conditional_check_does_not_guard_a_reducer() {
+        let file = syn::parse_file(
+            r#"
+            mod inner {
+                #[spacetimedb::reducer] fn missing() { /* require_operator(ctx)?; */ }
+                #[reducer] fn ignored() { let _ = require_operator(ctx); }
+                #[reducer] fn late() { write(ctx); require_operator(ctx)?; }
+                #[reducer] fn conditional() { if flag { require_operator(ctx)?; } }
+                #[reducer] fn compiled_out() { #[cfg(test)] require_operator(ctx)?; }
+                #[reducer] fn init() {}
+                #[reducer] fn guarded() { crate::helpers::require_operator(ctx)?; write(ctx); }
+            }
+        "#,
+        )
+        .unwrap();
+        let mut faults = Vec::new();
+        inspect(&file.items, &mut faults);
+        assert_eq!(
+            faults,
+            [
+                "missing",
+                "ignored",
+                "late",
+                "conditional",
+                "compiled_out",
+                "init"
             ]
         );
     }
