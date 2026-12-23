@@ -158,7 +158,8 @@ keeps these settings.
 
 Use `SetItemWrapper` with `entry` and `wrapped_gift` to choose the gift template for paper
 with the wrapper flag (`0x200`). The gift must exist and differ from the paper. Zero restores
-the imported mapping. Package Deltas can claim `wrapped_gift` on `game_item_template`.
+the imported mapping. The Package Delta format can claim `wrapped_gift` on `game_item_template`, but
+0.1 cannot apply that claim.
 
 There is no item delete. Instances, loot, quests and vendors can refer to an item.
 
@@ -313,7 +314,7 @@ Spawn reducers refuse:
   bit (bit 46), and a `game_gameobject` row with `instance_id = 0`. This stops a tool from
   despawning a player, a pet, a summon or an Instance creature.
 - A spawn identifier in the Package Creature Range or the Package Gameobject Range. Those rows belong
-  to a Package, and the next `packages apply` writes them again.
+  to a Package.
 - A coordinate or rotation that is not finite, an `x` or `y` outside the terrain grid
   (`lyracore_shared::terrain::cell_index`), or a `z` beyond `MAP_COORD_MAX`.
 - A map that the realm does not hold. A map is known when it has creature spawns or gameobject spawns
@@ -363,11 +364,11 @@ The edits change the live database only. They are not a Package and they are not
 data:
 
 - `lyracore import` deletes every spawn and loads the import again, so it removes these edits.
-- `packages apply` clears and writes only the Package bands, so it does not touch these edits, and
-  these reducers refuse to edit the rows it writes.
+- `packages apply` writes no spawns, so it does not touch these edits. These reducers refuse to edit a
+  spawn that belongs to a Package.
 
-To keep an edit across a new import, put it in a Package. Exporting live edits to a Package is
-separate work.
+In 0.1 nothing keeps a spawn edit across a new import. `packages apply` applies only spell claims and
+Script Artifacts, so a Package without Rust cannot carry the edit. Make it again after the import.
 
 ## Item Refusals and limits
 

@@ -824,8 +824,8 @@ band's floor sits two decimal orders above the highest identifier a real client 
 clear of every reserved band. An apply clears the whole band before it writes.
 
 In 0.1, `lyracore packages apply` applies only `game_spell` and `game_spell_effect` claims and Script
-Artifacts, and refuses to run while an enabled Package claims another table. Claims on the other tables
-are replayed only by running `lyracore-importer` for that Import Family with `--packages packages/`.
+Artifacts, and refuses to run while an enabled Package claims another table. 0.1 has no supported way to
+apply claims on other tables to a Realm. The sections below also give the rules for those tables.
 
 The Operator Spawn Range, 14,000,000 to 14,999,999, is not a Package band. It holds the creature and
 gameobject spawn identifiers that the [Operator Content API](./operator-content-api.md) allocates. It

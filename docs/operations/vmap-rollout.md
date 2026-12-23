@@ -17,7 +17,9 @@ applying geometry. Leave it off through the probes and approval below.
 - Set `CLIENT_DATA` to the approved 1.12.1 client's `Data` directory, and `SPACETIME_SERVER` to the
   Realm's loopback HTTP URI. `importer/manifests/world-profiles.json` owns the canonical profiles, so
   do not copy their rectangles here.
-- Use the Realm's World Import Profile. `alliance-single` covers both continent corridors and the
+- Set `WORLD_PROFILE` to the Realm's World Import Profile: `full-world`, unless its world was imported
+  with another `--world-profile`. A smaller profile replaces the collision of its maps with less than
+  the Realm needs. `alliance-single` covers both continent corridors and the
   `deadmines-entry-exit` Instance Vmap Slice (Map 36, cells x 511 to 513 and y 522 to 524). The slice
   supplies no terrain, Navigation Coverage or collision for the rest of Deadmines.
 - Record the module and importer commit, the client-data identity, the maintenance window, the
@@ -34,9 +36,9 @@ applying geometry. Leave it off through the probes and approval below.
    generations inline ([superseded generations](#superseded-generations)).
 
    ```bash
-   lyracore-importer --vmap "$CLIENT_DATA" --world-profile alliance-single \
+   lyracore-importer --vmap "$CLIENT_DATA" --world-profile "$WORLD_PROFILE" \
      --server "$SPACETIME_SERVER" --db lyracore
-   lyracore-importer --vmap "$CLIENT_DATA" --world-profile alliance-single --apply \
+   lyracore-importer --vmap "$CLIENT_DATA" --world-profile "$WORLD_PROFILE" --apply \
      --server "$SPACETIME_SERVER" --db lyracore
    ```
 
@@ -45,7 +47,7 @@ applying geometry. Leave it off through the probes and approval below.
    format support against the same archive before applying. Do not drop the doodad or substitute a
    flat floor. Any remaining static geometry finding blocks `--apply`.
 2. Record each map's active generation: profile, id, source and selection identity, chunk count,
-   bytes and digest. The Map 36 selection must name `deadmines-entry-exit` and the 3 by 3 collar.
+   bytes and digest. With `alliance-single`, the Map 36 selection must name `deadmines-entry-exit` and the 3 by 3 collar.
 
    ```bash
    lyracore-importer --vmap-status --map 0 --server "$SPACETIME_SERVER" --db lyracore

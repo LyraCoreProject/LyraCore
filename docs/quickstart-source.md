@@ -172,7 +172,7 @@ creatures, objects or quests. To fill the world, see
 
 - [Importing the world](./importing-the-world.md)
 - [Development reload](./development-reload.md): change Module code while you stay logged in.
-- [Packages](../packages/README.md): add your own scripts and data.
+- [Packages](../packages/README.md): add your own scripts, spell changes and Rust code.
 - [World Editor](./world-editor.md)
 - [Playing from another machine](./lan-play.md)
 - [Running a local Realm](./local-realm.md): everyday commands and updates.
