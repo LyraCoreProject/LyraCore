@@ -400,30 +400,33 @@ pub(super) fn reached_home(ctx: &ReducerContext, actor: u64) {
 }
 
 fn respond(
-    demon: &WorldEntity,
+    partner: &WorldEntity,
     target: Option<u64>,
     attack: impl FnOnce(u64, u64),
     extend: impl FnOnce(u64),
 ) {
-    if demon.dead || demon.entry != DEMON {
+    if partner.dead {
         return;
     }
-    match target {
-        Some(who) => attack(demon.guid, who),
-        None => extend(demon.guid),
+    match (partner.entry, target) {
+        (DEMON, Some(who)) => attack(partner.guid, who),
+        (DEMON | DEVOURER, None) => extend(partner.guid),
+        _ => {}
     }
 }
 
-fn notify(ctx: &ReducerContext, precious: u64, target: Option<u64>) {
-    if guid::low(precious) >> 24 != u64::from(DEVOURER) {
-        return;
-    }
-    let Some(pair) = ctx.db.game_simone_pair().precious().find(precious) else {
-        return;
+fn notify(ctx: &ReducerContext, actor: u64, target: Option<u64>) {
+    // Both DamageTaken callbacks extend the other creature's leash.
+    // Only pulling Precious makes the partner attack.
+    let pairs = ctx.db.game_simone_pair();
+    let partner = match guid::creature_entry(actor) {
+        DEVOURER => pairs.precious().find(actor).map(|pair| pair.demon),
+        DEMON if target.is_none() => pairs.demon().find(actor).map(|pair| pair.precious),
+        _ => return,
     };
-    if let Some(demon) = ctx.db.game_world_entity().guid().find(pair.demon) {
+    if let Some(unit) = partner.and_then(|guid| ctx.db.game_world_entity().guid().find(guid)) {
         respond(
-            &demon,
+            &unit,
             target,
             |guid, who| {
                 let _ = combat::apply_start_attack(ctx, guid, who);
@@ -493,6 +496,25 @@ mod tests {
         }
         assert_eq!(attacks, [(42, 7)]);
         assert_eq!(extensions, [42]);
+    }
+
+    #[test]
+    fn damaging_simone_also_extends_living_precious_but_does_not_start_an_attack() {
+        let mut precious = WorldEntity::blank(33, 0, 0, [0.; 4]);
+        precious.entry = DEVOURER;
+        let mut extensions = vec![];
+        for dead in [false, true] {
+            precious.dead = dead;
+            for target in [Some(7), None] {
+                respond(
+                    &precious,
+                    target,
+                    |_, _| panic!(),
+                    |guid| extensions.push(guid),
+                );
+            }
+        }
+        assert_eq!(extensions, [33]);
     }
 
     #[test]
