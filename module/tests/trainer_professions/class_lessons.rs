@@ -66,6 +66,95 @@ fn install_lesson(shard: &Standalone, spell: u32, taught: u32, name: &str) {
     }
 }
 
+fn purchase(wire: &mut support::ReducerConnection, npc: &str, spell: u32) -> Vec<(u16, u32)> {
+    use wow_world_messages::vanilla::opcodes::ServerOpcodeMessage;
+    let trainer = npc.parse::<u64>().unwrap();
+    let mut request = trainer.to_le_bytes().to_vec();
+    request.extend(spell.to_le_bytes());
+    let reply = wire
+        .call(
+            "native_world_receive",
+            json!([CMSG_TRAINER_BUY_SPELL, request]),
+        )
+        .unwrap();
+    assert!(
+        reply.packets().iter().any(|packet| {
+            packet.opcode == Some(SMSG_TRAINER_BUY_SUCCEEDED) && packet.body == request
+        }),
+        "purchase of {spell}"
+    );
+
+    let mut casts = Vec::new();
+    for packet in reply.packets() {
+        let Some(opcode @ (0x131 | 0x132)) = packet.opcode else {
+            continue;
+        };
+        let mut frame = u16::try_from(packet.body.len() + 2)
+            .unwrap()
+            .to_be_bytes()
+            .to_vec();
+        frame.extend(opcode.to_le_bytes());
+        frame.extend(&packet.body);
+        let (caster, id) =
+            match ServerOpcodeMessage::read_unencrypted(&mut frame.as_slice()).unwrap() {
+                ServerOpcodeMessage::SMSG_SPELL_START(cast) => (cast.caster, cast.spell),
+                ServerOpcodeMessage::SMSG_SPELL_GO(cast) => (cast.caster, cast.spell),
+                _ => unreachable!(),
+            };
+        if caster == wow_world_messages::Guid::new(trainer) {
+            casts.push((opcode, id));
+        }
+    }
+    casts.sort_unstable();
+    casts
+}
+
+#[test]
+#[ignore = "requires the local SpacetimeDB 2.14.0 CLI and debug Module"]
+fn a_direct_grant_teaches_garrote_without_showing_an_attack() {
+    let (shard, npc) = fixture("direct-garrote");
+    // Trainer 915 has only the supplement even when other trainers sell 6737.
+    install_lesson(&shard, 6737, 703, "Garrote");
+    shard.insert_row(
+        "game_spell",
+        &[
+            ("spell_id", &703),
+            ("name", &"Garrote"),
+            (
+                "cast_flags",
+                &(CAST_FLAG_REQ_BEHIND | CAST_FLAG_REQ_STEALTH),
+            ),
+        ],
+    );
+    shard.insert_row(
+        "game_spell_effect",
+        &[
+            ("id", &packed_spell_effect_id(703, 0)),
+            ("spell_id", &703),
+            ("kind", &lyracore_shared::spell::taxonomy::A_PERIODIC_DAMAGE),
+            ("target", &T_TARGET_ENEMY),
+        ],
+    );
+    shard.insert_row(
+        "game_trainer_spell",
+        &[
+            ("id", &5_200_059),
+            ("trainer_entry", &PROFESSION_TRAINER_ENTRY),
+            ("spell_id", &703),
+            ("cost", &700),
+            ("required_level", &14),
+        ],
+    );
+    let mut wire = open_world(&shard);
+    set_race_and_class(&shard, HUMAN, 4);
+    shard.assert_sql(&format!("UPDATE game_creature_template SET trainer_type = 0, trainer_class = 4 WHERE entry = {PROFESSION_TRAINER_ENTRY}"));
+    shard.assert_sql("UPDATE game_world_entity SET level = 14, money = 700 WHERE guid = 1");
+    assert_eq!(listed_among(&mut wire, &npc, &[703, 6737]), [703]);
+    assert!(purchase(&mut wire, &npc, 703).is_empty());
+    assert!(knows(&shard, 703));
+    assert_eq!(money(&shard), 0);
+}
+
 #[test]
 #[ignore = "requires the local SpacetimeDB 2.14.0 CLI and debug Module"]
 fn every_early_class_lesson_and_every_rank_with_combat_gates_can_be_bought_as_listed() {
@@ -73,7 +162,9 @@ fn every_early_class_lesson_and_every_rank_with_combat_gates_can_be_bought_as_li
     let mut wire = open_world(&shard);
     let mut current_class = 0;
     let mut installed = std::collections::HashSet::new();
-    for &Lesson(class, level, cost, spell, taught, previous, name) in LESSONS {
+    for (index, &Lesson(class, level, cost, spell, taught, previous, name)) in
+        LESSONS.iter().enumerate()
+    {
         if current_class != class {
             current_class = class;
             let race = match class {
@@ -124,22 +215,20 @@ fn every_early_class_lesson_and_every_rank_with_combat_gates_can_be_bought_as_li
         shard.assert_sql(&format!(
             "UPDATE game_world_entity SET level = {level}, money = {cost} WHERE guid = 1"
         ));
-        let (_, state, price, _, _, required) = listed_entry(&mut wire, &npc, spell);
+        // The supplement's direct grant must not compete with the listed lesson.
+        offer(&shard, 5_200_000 + index as u32, taught, 0, 0);
+        let list = listed(&mut wire, &npc);
+        assert!(!list.iter().any(|row| row.0 == taught), "{name} {taught}");
+        let &(_, state, price, _, _, required) = list.iter().find(|row| row.0 == spell).unwrap();
         assert_eq!((state, price, required), (0, cost, level), "{name} {spell}");
-
-        let mut request = npc.parse::<u64>().unwrap().to_le_bytes().to_vec();
-        request.extend(spell.to_le_bytes());
-        let reply = wire
-            .call(
-                "native_world_receive",
-                json!([CMSG_TRAINER_BUY_SPELL, request]),
-            )
-            .unwrap();
-        assert!(
-            reply.packets().iter().any(|packet| {
-                packet.opcode == Some(SMSG_TRAINER_BUY_SUCCEEDED) && packet.body == request
-            }),
-            "class {class}, level {level}, {name} {spell} -> {taught}"
+        if spell == 6737 {
+            refused_purchase(&shard, &mut wire, &npc, taught, TRAIN_FAIL_UNAVAILABLE);
+            assert!(!knows(&shard, taught));
+        }
+        assert_eq!(
+            purchase(&mut wire, &npc, spell),
+            [(0x131, spell), (0x132, spell)],
+            "{name} {spell} -> {taught}"
         );
         assert_eq!(money(&shard), 0, "{name} {spell}");
         assert!(knows(&shard, taught), "{name} {spell} -> {taught}");

@@ -87,9 +87,67 @@ pub(crate) fn prerequisite_met(required_spell: u32, knows_required: bool) -> boo
     required_spell == 0 || knows_required
 }
 
-pub(crate) struct Assessment {
+pub(crate) struct Offer {
+    pub row: TrainerSpell,
     learn_targets: Vec<u32>,
     effects: Vec<crate::SpellEffect>,
+}
+
+impl Offer {
+    pub(crate) fn teaches_pet(&self) -> bool {
+        self.effects.iter().any(teaches_the_pet)
+    }
+
+    fn direct(&self) -> bool {
+        self.learn_targets.contains(&self.row.spell_id) && !self.teaches_pet()
+    }
+}
+
+// The class supplement can sell an ability that a World Source lesson already
+// teaches. Use the same price and requirements for the list and the purchase.
+pub(crate) fn offers(ctx: &ReducerContext, entry: u32) -> Vec<Offer> {
+    let by_spell = ctx.db.game_spell_effect().by_spell();
+    let mut offers: Vec<_> = ctx
+        .db
+        .game_trainer_spell()
+        .by_trainer()
+        .filter(entry)
+        .map(|row| {
+            let effects: Vec<_> = by_spell.filter(row.spell_id).collect();
+            let learn_targets = lyracore_shared::trainer::learn_targets(
+                row.spell_id,
+                effects.iter().map(shared_learn_effect),
+            );
+            Offer {
+                row,
+                effects,
+                learn_targets,
+            }
+        })
+        .collect();
+    select_offers(&mut offers);
+    offers
+}
+
+fn select_offers(offers: &mut Vec<Offer>) {
+    // Prefer a teaching spell to a direct grant, including for its second effect.
+    offers.sort_unstable_by_key(|offer| (offer.direct(), offer.row.id));
+    let mut taught = HashSet::new();
+    offers.retain(|offer| {
+        if offer.teaches_pet() {
+            return true;
+        }
+        if offer.learn_targets.iter().any(|id| taught.contains(id)) {
+            return false;
+        }
+        taught.extend(offer.learn_targets.iter().copied());
+        true
+    });
+    // Preserve the importer's direct NPC then template order.
+    offers.sort_unstable_by_key(|offer| offer.row.id);
+}
+
+pub(crate) struct Assessment {
     pub required_level: u8,
     pub known: bool,
     pub skill_line: u32,
@@ -97,12 +155,6 @@ pub(crate) struct Assessment {
     pub previous_spell: u32,
     pub required_spell: u32,
     pub gates: OfferingGates,
-}
-
-impl Assessment {
-    pub(crate) fn teaches_pet(&self) -> bool {
-        self.effects.iter().any(teaches_the_pet)
-    }
 }
 
 pub(crate) struct Trainee {
@@ -155,19 +207,10 @@ impl Trainee {
         &self,
         ctx: &ReducerContext,
         learner: &WorldEntity,
-        offered: &TrainerSpell,
+        offer: &Offer,
     ) -> Result<Assessment, TrainerRefusal> {
-        let effects: Vec<_> = ctx
-            .db
-            .game_spell_effect()
-            .by_spell()
-            .filter(offered.spell_id)
-            .collect();
-        let learn_targets = lyracore_shared::trainer::learn_targets(
-            offered.spell_id,
-            effects.iter().map(shared_learn_effect),
-        );
-        let learn_target = learn_targets[0];
+        let offered = &offer.row;
+        let learn_target = offer.learn_targets[0];
         if !open_to_learner(ctx, learner, learn_target) {
             return Err(TrainerRefusal::ClosedToCharacter);
         }
@@ -220,8 +263,6 @@ impl Trainee {
             .filter(|&&held| is_primary_profession_line(held))
             .count();
         Ok(Assessment {
-            learn_targets,
-            effects,
             // LoadTrainers has already substituted the wrapper level for a zero reqlevel.
             // GetTrainerSpellState falls back once more to the first taught spell.
             required_level: if offered.required_level == 0 {
@@ -810,11 +851,7 @@ fn cast_offer(
     } else {
         trainer
     };
-    // Curated direct grants teach the offered ability itself. Only a learning wrapper
-    // is cast here, so never check the taught ability's combat or reagent requirements.
-    if let Some(mut header) =
-        header.filter(|_| effects.iter().any(|e| learn_target_trigger(e).is_some()))
-    {
+    if let Some(mut header) = header {
         // The fallback grid can mistake the ceiling over a cellar for a wall.
         if !check_sight {
             header.attributes_ex_2 |= crate::spell::tables::SPELL_ATTR_EX2_IGNORE_LINE_OF_SIGHT;
@@ -893,12 +930,9 @@ pub(crate) fn buy(
             "buyer outside trainer's line of sight",
         ));
     }
-    let offered = ctx
-        .db
-        .game_trainer_spell()
-        .by_trainer()
-        .filter(&trainer.entry)
-        .find(|s| s.spell_id == spell_id)
+    let offer = offers(ctx, trainer.entry)
+        .into_iter()
+        .find(|offer| offer.row.spell_id == spell_id)
         .ok_or_else(|| {
             refused(
                 TrainerRefusal::NotOffered,
@@ -907,8 +941,9 @@ pub(crate) fn buy(
         })?;
 
     let assessment = Trainee::load(ctx, caster_guid)
-        .assess(ctx, &caster, &offered)
+        .assess(ctx, &caster, &offer)
         .map_err(|reason| refused(reason, "offer unavailable to this buyer at this trainer"))?;
+    let offered = &offer.row;
     let profession_line = assessment.skill_line;
     let is_weapon_learn =
         profession_line != 0 && crate::skill::is_combat_skill_line(profession_line);
@@ -961,14 +996,9 @@ pub(crate) fn buy(
         .guid()
         .find(caster_guid)
         .ok_or_else(|| refused(TrainerRefusal::Unavailable, "buyer left world"))?;
-    if !cast_offer(
-        ctx,
-        &trainer,
-        &buyer,
-        spell_id,
-        assessment.effects,
-        check_sight,
-    ) {
+    // A direct grant has no teaching spell. Showing a cast would make the
+    // trainer appear to use the purchased ability on the buyer.
+    if !offer.direct() && !cast_offer(ctx, &trainer, &buyer, spell_id, offer.effects, check_sight) {
         return Ok(Training::CastFailed);
     }
     let old_money = buyer.money;
@@ -982,7 +1012,7 @@ pub(crate) fn buy(
             BuyGrant::Riding(tier) => crate::skill::learn_riding(ctx, caster_guid, tier as u16),
             BuyGrant::Spell => {}
         }
-        for spell in assessment.learn_targets {
+        for spell in offer.learn_targets {
             crate::spell::learn_from_effect(ctx, caster_guid, spell);
         }
     });
@@ -992,6 +1022,35 @@ pub(crate) fn buy(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lessons_take_precedence_over_direct_grants_of_any_rank_they_teach() {
+        let offer = |id, spell_id, targets: &[u32]| Offer {
+            row: TrainerSpell {
+                spell_id,
+                ..crate::world_rows::defaulted(id)
+            },
+            learn_targets: targets.to_vec(),
+            effects: Vec::new(),
+        };
+        let mut rows = vec![
+            offer(1, 703, &[703]),
+            offer(2, 1766, &[1766]),
+            offer(3, 6737, &[703]),
+            offer(4, 1395, &[703]),
+            offer(5, 21084, &[21084]),
+            offer(6, 10321, &[20271, 21084]),
+        ];
+        select_offers(&mut rows);
+        assert_eq!(
+            rows.iter()
+                .map(|offer| offer.row.spell_id)
+                .collect::<Vec<_>>(),
+            [1766, 6737, 10321]
+        );
+        assert!(rows[0].direct());
+        assert!(!rows[1].direct());
+    }
 
     #[test]
     fn old_lessons_lose_combat_overrides_but_keep_their_own_requirements() {
