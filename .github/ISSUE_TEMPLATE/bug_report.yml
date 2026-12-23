@@ -14,7 +14,7 @@ body:
           [LyraCore Discord](https://discord.gg/Gakp3XF3D4). Do not open a public issue.
 
         Public/VPS hosting, native Windows (use WSL2), non-5875 clients, and requests for game data
-        are out of scope for this alpha and will be closed as such (`SUPPORT.md` has the full list).
+        are out of scope for this release and will be closed as such (`SUPPORT.md` has the full list).
 
   - type: textarea
     id: what-happened
@@ -43,7 +43,7 @@ body:
     attributes:
       label: Release version or commit
       description: "For a Release, the version in the name of its folder under `~/.local/share/lyracore/releases/`, or of the folder you unpacked. For a Source Checkout, `git rev-parse --short HEAD`."
-      placeholder: "0.1.0-alpha.1, or 0403c73 (main)"
+      placeholder: "0.1.0, or 0403c73 (main)"
     validations:
       required: true
 

@@ -8,7 +8,7 @@ body:
         An issue is for a proposal you can state as a change. Gameplay that 1.12.1 does not have
         belongs in a Package; see [Building on top](https://github.com/LyraCoreProject/LyraCore/blob/main/CONTRIBUTING.md#building-on-top).
 
-        Out of scope for this alpha, and closed as such: public/VPS hosting as a supported product,
+        Out of scope for this release, and closed as such: public/VPS hosting as a supported product,
         native Windows support (WSL2 is supported), clients other than build 5875, and anything
         requiring redistributed game data (`SUPPORT.md` has the full list).
 
