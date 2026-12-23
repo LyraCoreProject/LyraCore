@@ -843,14 +843,17 @@ pub(crate) fn grant_combat_skill_on_learn(
     }
 }
 
-pub(crate) fn raise_combat_caps(ctx: &ReducerContext, guid: u64, new_level: u32) {
-    let Some(entity) = ctx.db.game_world_entity().guid().find(guid) else {
-        return;
+pub(crate) fn sync_level_caps(ctx: &ReducerContext, guid: u64, race: u8, class: u8, level: u32) {
+    let owner = SkillOwner {
+        guid,
+        race,
+        class,
+        level,
     };
-    let cap = skill_cap_for_level(new_level) as u16;
+    let cap = skill_cap_for_level(level) as u16;
     let skills = ctx.db.game_player_skill();
     for mut row in skills.by_character().filter(&guid).collect::<Vec<_>>() {
-        let always_max = skill_flags(ctx, SkillOwner::from(&entity), row.skill_line)
+        let always_max = skill_flags(ctx, owner, row.skill_line)
             .is_some_and(|flags| maximized_level_skill(row.skill_line, flags));
         let tracks_level = is_combat_skill_line(row.skill_line)
             || matches!(
@@ -1488,7 +1491,7 @@ pub(crate) fn ensure_player_skills(
             }
         }
     }
-    raise_combat_caps(ctx, guid, level);
+    sync_level_caps(ctx, guid, owner.race, class, level);
 }
 
 #[cfg(feature = "debug_reducers")]
