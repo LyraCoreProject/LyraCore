@@ -500,6 +500,12 @@ fn begin_creature_attack(
     if melee.attacker_guid().find(creature_guid).is_some() {
         return false;
     }
+    // A first hit can put the defender in combat before it has an attack row to refresh.
+    let pursuit_ends_ms = match resumed {
+        Some(attack) => attack.pursuit_ends_ms,
+        None if actor.in_combat() => super::leash::last_protected_ms(crate::time::now_ms(ctx)),
+        None => 0,
+    };
     crate::MeleeAttack::insert(
         ctx,
         MeleeAttack {
@@ -511,7 +517,7 @@ fn begin_creature_attack(
             rout_ends_ms: resumed.map_or(0, |a| a.rout_ends_ms),
             rout_remaining_ms: resumed.and_then(|a| a.rout_remaining_ms),
             rout_resume_ms: resumed.map_or(0, |a| a.rout_resume_ms),
-            pursuit_ends_ms: resumed.map_or(0, |a| a.pursuit_ends_ms),
+            pursuit_ends_ms,
             leash_x: 0.0,
             leash_y: 0.0,
             swing_error: 0,
@@ -523,6 +529,9 @@ fn begin_creature_attack(
             chase_sample: None,
         },
     );
+    if let Some(owner) = pursuit_owner(&actor, resumed.is_some()) {
+        share_pursuit(ctx, owner, creature_guid);
+    }
     let entities = ctx.db.game_world_entity();
     if let Some(mut creature) = entities.guid().find(creature_guid) {
         // CreatureAI::AttackStart lists the victim before chase and aggro
@@ -597,6 +606,26 @@ pub(crate) fn engage_passive_creature(ctx: &ReducerContext, creature_guid: u64, 
     }
 }
 
+// Creature::OnEnterCombat takes the creature owner's clock. Restarting an
+// attack in the same fight keeps the current group, including later assists.
+fn pursuit_owner(actor: &WorldEntity, restarting: bool) -> Option<u64> {
+    let owner = actor.owner_guid;
+    (!restarting && owner != actor.guid && lyracore_shared::guid::is_unit(owner)).then_some(owner)
+}
+
+#[test]
+fn a_new_creature_attack_links_to_a_creature_owner_only_on_entry() {
+    use lyracore_shared::guid::creature;
+    let mut actor = WorldEntity::blank(creature(1, 1), 0, 0, [0.; 4]);
+    for owner in [0, 1, actor.guid] {
+        actor.owner_guid = owner;
+        assert_eq!(pursuit_owner(&actor, false), None);
+    }
+    actor.owner_guid = creature(2, 2);
+    assert_eq!(pursuit_owner(&actor, false), Some(actor.owner_guid));
+    assert_eq!(pursuit_owner(&actor, true), None);
+}
+
 // CreatureGroup::MemberAssist and AssistDelayEvent share the timer only with
 // helpers that actually took the victim. Each keeps its own spatial anchor.
 #[table(
@@ -614,7 +643,11 @@ pub struct CreatureGroupPursuit {
 crate::outside_table_catalog!(game_creature_group_pursuit);
 
 pub(crate) fn link_delayed_assistant(ctx: &ReducerContext, caller: u64, helper: u64) {
-    // AttackStart callbacks can end either fight before delayed assistance returns.
+    share_pursuit(ctx, caller, helper);
+}
+
+fn share_pursuit(ctx: &ReducerContext, caller: u64, helper: u64) {
+    // AttackStart callbacks can end either fight before assistance returns.
     let melee = ctx.db.game_melee_attack();
     let (Some(leader), Some(mut member)) = (
         melee.attacker_guid().find(caller),
@@ -622,14 +655,10 @@ pub(crate) fn link_delayed_assistant(ctx: &ReducerContext, caller: u64, helper: 
     ) else {
         return;
     };
-    if member.pursuit_ends_ms != leader.pursuit_ends_ms {
+    if leader.pursuit_ends_ms != 0 && member.pursuit_ends_ms != leader.pursuit_ends_ms {
         member.pursuit_ends_ms = leader.pursuit_ends_ms;
         crate::MeleeAttack::update(ctx, member);
     }
-    share_pursuit(ctx, caller, helper);
-}
-
-fn share_pursuit(ctx: &ReducerContext, caller: u64, helper: u64) {
     let pursuits = ctx.db.game_creature_group_pursuit();
     let group = pursuits.creature_guid().find(caller).unwrap_or_else(|| {
         pursuits.insert(CreatureGroupPursuit {
@@ -642,39 +671,33 @@ fn share_pursuit(ctx: &ReducerContext, caller: u64, helper: u64) {
         creature_guid: helper,
         pursuit_id: group.pursuit_id,
     });
+    if leader.pursuit_ends_ms == 0 {
+        refresh_leash(ctx, caller);
+    }
 }
 
-pub(crate) fn refresh_leash(ctx: &ReducerContext, guid_a: u64, guid_b: u64) {
+pub(crate) fn refresh_leash(ctx: &ReducerContext, guid: u64) {
     let melee = ctx.db.game_melee_attack();
-    let entities = ctx.db.game_world_entity();
-    let now_ms = crate::time::now_ms_u32(ctx);
-    for guid in [guid_a, guid_b] {
-        let (Some(mut row), Some(e)) =
-            (melee.attacker_guid().find(guid), entities.guid().find(guid))
-        else {
-            continue;
-        };
-        if e.is_player() {
-            continue;
-        }
-        let deadline = crate::combat::pursuit_deadline_ms(now_ms);
-        row.pursuit_ends_ms = deadline;
-        crate::MeleeAttack::update(ctx, row);
+    let Some(mut row) = melee.attacker_guid().find(guid) else {
+        return;
+    };
+    let deadline = super::leash::last_protected_ms(crate::time::now_ms(ctx));
+    row.pursuit_ends_ms = deadline;
+    crate::MeleeAttack::update(ctx, row);
 
-        let pursuits = ctx.db.game_creature_group_pursuit();
-        let Some(group) = pursuits.creature_guid().find(guid) else {
+    let pursuits = ctx.db.game_creature_group_pursuit();
+    let Some(group) = pursuits.creature_guid().find(guid) else {
+        return;
+    };
+    for member in pursuits.by_pursuit().filter(group.pursuit_id) {
+        if member.creature_guid == guid {
+            continue;
+        }
+        let Some(mut peer) = melee.attacker_guid().find(member.creature_guid) else {
             continue;
         };
-        for member in pursuits.by_pursuit().filter(group.pursuit_id) {
-            if member.creature_guid == guid {
-                continue;
-            }
-            let Some(mut peer) = melee.attacker_guid().find(member.creature_guid) else {
-                continue;
-            };
-            peer.pursuit_ends_ms = deadline;
-            crate::MeleeAttack::update(ctx, peer);
-        }
+        peer.pursuit_ends_ms = deadline;
+        crate::MeleeAttack::update(ctx, peer);
     }
 }
 

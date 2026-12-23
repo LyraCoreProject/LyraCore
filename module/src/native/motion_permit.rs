@@ -62,7 +62,7 @@ pub(super) fn mover(ctx: &ReducerContext, player: &NativePlayer) -> Option<(u64,
     }
 }
 
-/// A held permit is re-checked only when the Transport flag may change.
+/// Movement itself can change a held permit only on boarding or leaving a Transport.
 pub(super) fn moved(ctx: &ReducerContext, guid: u64, permitted: bool, boarding_may_change: bool) {
     if permitted && !boarding_may_change {
         return;
@@ -172,6 +172,33 @@ fn confirmed_mover(ctx: &ReducerContext, connection_id: ConnectionId, guid: u64)
     (client_mover == mover_guid || client_mover == guid).then_some(client_mover)
 }
 
+fn may_sample_heartbeats(mut attackers: impl Iterator<Item = u64>) -> bool {
+    !attackers.any(lyracore_shared::guid::is_unit)
+}
+
+#[test]
+fn a_chased_character_sends_every_heartbeat_until_the_last_creature_stops() {
+    let wolf = lyracore_shared::guid::creature(299, 1);
+    let kobold = lyracore_shared::guid::creature(6, 2);
+    assert!(!may_sample_heartbeats([wolf, kobold].into_iter()));
+    assert!(!may_sample_heartbeats([2, kobold].into_iter()));
+    assert!(may_sample_heartbeats([2].into_iter()));
+    assert!(may_sample_heartbeats(std::iter::empty()));
+}
+
+fn can_relay(ctx: &ReducerContext, guid: u64) -> bool {
+    use crate::game_melee_attack;
+
+    // A skipped half-second heartbeat can hide 3.5 yd of separation from a swing.
+    may_sample_heartbeats(
+        ctx.db
+            .game_melee_attack()
+            .by_target()
+            .filter(guid)
+            .map(|row| row.attacker_guid),
+    )
+}
+
 /// The confirmed mover, while it moves freely.
 fn free_mover(ctx: &ReducerContext, connection_id: ConnectionId, guid: u64) -> Option<u64> {
     let mover_guid = confirmed_mover(ctx, connection_id, guid)?;
@@ -181,11 +208,12 @@ fn free_mover(ctx: &ReducerContext, connection_id: ConnectionId, guid: u64) -> O
         && mover.movement_flags & ON_TRANSPORT == 0
         && !crate::taxi::is_in_flight(ctx, guid)
         && !crate::spell::is_movement_blocked(ctx, mover_guid)
-        && !crate::spell::charm::moves_on_its_own(ctx, &mover);
+        && !crate::spell::charm::moves_on_its_own(ctx, &mover)
+        && (mover_guid != guid || can_relay(ctx, guid));
     free.then_some(mover_guid)
 }
 
-/// Holds the permit while the World Session's mover moves freely and withdraws it otherwise.
+/// Recheck all permit conditions when any one of them changes.
 fn refresh(ctx: &ReducerContext, player: &NativePlayer, permit: Option<NativeMotionPermit>) {
     let (connection_id, guid) = (player.connection_id, player.character_guid);
     let mover = if player.teleport.is_some() {

@@ -846,6 +846,7 @@ pub(crate) trait PursuitSink {
         self.spread_peers(c).1
     }
     fn note_spread(&mut self, c: &Pursuit);
+    fn chase_pause(&mut self, _c: &Pursuit, _running: bool) {}
     fn help_callers(&self, scope: &TickScope) -> Vec<(u64, u64, Point)> {
         self.pursuits(scope)
             .into_iter()
@@ -2305,6 +2306,11 @@ fn chase_one<W: PursuitSink + MotionSink + IdleSink + EngageSink>(
         // TargetNotReachable can despawn the attacker inside chase_result.
         let entries = w.chase_entries(&c);
         let result = chase_result(w, now_ms, &c);
+        match result {
+            ChaseResult::Launched => w.chase_pause(&c, true),
+            ChaseResult::Clear if c.motion.leg.is_none() => w.chase_pause(&c, false),
+            _ => {}
+        }
         w.record_chase(entries, matches!(result, ChaseResult::Unreachable));
         result
     };
@@ -2464,7 +2470,7 @@ fn chase_result<W: PursuitSink + MotionSink + IdleSink + EngageSink>(
     // _setTargetLocation skips the launch in reach. Only an actual
     // overlap above interrupts a running melee spline.
     if in_chase_reach(c)
-        && (c.predicted.is_none() || can_reach(c, c.at, future, true))
+        && (c.predicted.is_none() || can_reach(c, c.at, future))
         && ((!c.chase_failed
             && c.chase_sample.is_some_and(|s| {
                 !s.changed((c.victim_at.x, c.victim_at.y, c.victim_at.z), victim_moving)
@@ -2559,14 +2565,14 @@ fn counts_toward_evade(
 }
 
 fn in_chase_reach(c: &Pursuit) -> bool {
-    can_reach(c, c.at, c.victim_at, false)
+    can_reach(c, c.at, c.victim_at)
 }
 
 fn in_reach_from(c: &Pursuit, at: Point) -> bool {
-    can_reach(c, at, c.victim_at, false)
+    can_reach(c, at, c.victim_at)
 }
 
-fn can_reach(c: &Pursuit, at: Point, target: Point, future: bool) -> bool {
+fn can_reach(c: &Pursuit, at: Point, target: Point) -> bool {
     let owner = MeleeBody {
         x: at.x,
         y: at.y,
@@ -2583,11 +2589,7 @@ fn can_reach(c: &Pursuit, at: Point, target: Point, future: bool) -> bool {
         is_character: c.victim_is_character,
         moving: crate::combat::reach::moving_without_walking(c.victim_movement_flags),
     };
-    if future {
-        in_melee_reach(&victim, &owner)
-    } else {
-        in_melee_reach(&owner, &victim)
-    }
+    in_melee_reach(&owner, &victim)
 }
 
 fn commit_chase_leg<W: MotionSink + IdleSink + PursuitSink>(

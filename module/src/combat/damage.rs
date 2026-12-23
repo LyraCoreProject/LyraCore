@@ -604,6 +604,9 @@ pub(crate) fn apply_hit(
     if attacker.is_some() && attacker_guid != target_guid && (dmg != 0 || damage.absorbed != 0) {
         crate::creatures::aq_actors::attacked(ctx, &target);
     }
+    if weapon && !target.godmode {
+        refresh_victim_leash(ctx, attacker_guid, target_guid);
+    }
     if dmg == 0 && !damage.lethal_prevented {
         if damage.avoided > 0 {
             // Unit::DealDamage truncates 75% of the prevented damage before Player::RewardRage.
@@ -635,8 +638,6 @@ pub(crate) fn apply_hit(
     let target_is_player = target.is_player();
     if damage.lethal_prevented && dmg == 0 {
         super::wear::wear_for_landed_damage(ctx, attacker.as_ref(), target_guid, target_is_player);
-        // A lethal floor still refreshes pursuit so the scripted fight cannot evade.
-        refresh_leash(ctx, attacker_guid, target_guid);
         commit_death_prevention(ctx, target_guid, attacker_guid);
         return miss;
     }
@@ -762,7 +763,6 @@ pub(crate) fn apply_hit(
         commit_death_prevention(ctx, target_guid, attacker_guid);
     }
     if weapon {
-        refresh_leash(ctx, attacker_guid, target_guid);
         engage_passive_creature(ctx, target_guid, attacker_guid);
     }
 
@@ -1042,9 +1042,29 @@ fn spell_has_damage_shield(ctx: &ReducerContext, spell_id: u32) -> bool {
         .any(|effect| effect.kind == A_DAMAGE_SHIELD)
 }
 
+fn leash_recipient(aggressor: u64, victim: u64) -> Option<u64> {
+    (aggressor != victim && lyracore_shared::guid::is_unit(victim)).then_some(victim)
+}
+
+fn refresh_victim_leash(ctx: &ReducerContext, aggressor: u64, victim: u64) {
+    if let Some(guid) = leash_recipient(aggressor, victim) {
+        refresh_leash(ctx, guid);
+    }
+}
+
+#[test]
+fn only_the_creature_receiving_aggression_extends_its_leash() {
+    let wolf = lyracore_shared::guid::creature(1, 1);
+    let boar = lyracore_shared::guid::creature(2, 1);
+    assert_eq!(leash_recipient(wolf, 1), None);
+    assert_eq!(leash_recipient(1, wolf), Some(wolf));
+    assert_eq!(leash_recipient(wolf, boar), Some(boar));
+    assert_eq!(leash_recipient(wolf, wolf), None);
+}
+
 /// vmangos `SetInCombatWithAggressor` and `SetInCombatWithVictim`.
 pub(crate) fn engage_hit_units(ctx: &ReducerContext, attacker_guid: u64, target_guid: u64) {
-    refresh_leash(ctx, attacker_guid, target_guid);
+    refresh_victim_leash(ctx, attacker_guid, target_guid);
     engage_passive_creature(ctx, target_guid, attacker_guid);
     super::engage::enter_hit_combat(ctx, attacker_guid, target_guid);
     crate::creatures::pet::attacked_by(ctx, target_guid, attacker_guid);

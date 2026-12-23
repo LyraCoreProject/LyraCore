@@ -3332,6 +3332,7 @@ mod combat_rows_forget_tripwire {
         "retry_escape_at",
         "set_autocast_due",
         "start_running", // Only changes WALK_MODE and broadcasts the gait.
+        "stopped",       // Only advances CreatureSpread.next_leash_ms on the local copy.
         "store_list_timers",
         "teleport_facing",
         "turn", // Only changes orientation, like face without a spline.

@@ -39,6 +39,13 @@ The `packages` stage builds the Module with every Official Package installed, so
 breaks one fails before the Package's next publish. It needs `LYRACORE_OFFICIAL_PACKAGES`, a checkout
 of `LyraCoreProject/packages`; `scripts/packages-ref` prints the ref that pairs with your branch.
 
+The Module unit tests decode Meld's example requests from
+`module/tests/fixtures/editor-requests.json` with the SATS JSON decoder. When an Operator edit
+changes, update Meld and regenerate the examples in that checkout with
+`go test ./internal/vmangos -run TestLyraCoreRequests -update`. Copy
+`internal/vmangos/testdata/lyracore-requests.json` to the Module fixture and update
+`.lyracore-editor-rev` to the Meld commit that carries it.
+
 ## Durable tier
 
 `.github/workflows/module-durable.yml` runs it. Durable tests in `module/tests/` are `#[ignore]`d
@@ -119,6 +126,23 @@ unit-cost run and what each value means.
 
 The independent Benilla codec checks and opcode inventory are described in
 [`benilla-compatibility.md`](./benilla-compatibility.md).
+
+### World Editor
+
+The Native Host and Release workflows run the `editor` job against the pinned Meld commit.
+Native Host also accepts a different full Meld commit SHA on manual runs. Release checks the
+Host, Module and importer from the archive. Both jobs compare the request fixture with Meld's copy.
+
+To reproduce the job, use the Go version in Meld's `go.mod` and run
+
+```sh
+python3 native-host/editor.py --host <host> --module <module.wasm> --importer <lyracore-importer> --meld <Meld-checkout>
+```
+
+The driver creates a Disposable Host and a one-row World Source. Meld uses synthetic client
+tables to open a region, save edits and verify a refused batch. The driver kills the Host,
+starts it on the same data and runs the read checks again. A skipped live test fails the job.
+This checks the Go backend. The desktop and the game client need separate checks.
 
 ## Conformance
 
