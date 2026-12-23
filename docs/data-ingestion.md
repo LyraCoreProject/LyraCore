@@ -27,7 +27,8 @@ emit a plan. The importer never executes source SQL or scripts.
 
 `--family` selects one Import Family. Without it, `--dump <sqlite> --dbc <client Data>` builds the
 combined import, including spells, the reference catalogues and every world family. Full profiles
-share global catalogues; spatial rows follow the selected World Import Scope.
+share global catalogues; spatial rows follow the selected World Import Scope. Most
+families need [the Realm's profile](#reimport-with-the-realms-profile) on every reimport.
 
 A standalone `spellmeta` replacement also requires the client's Data directory. It reads
 `Talent.dbc` so higher talent ranks inherit their first rank's proc mask. Use the same snapshot
@@ -236,6 +237,25 @@ WORLD_PROFILE=full-world DBC=/path/to/client/Data \
   bash importer/scripts/import-world.sh
 ```
 
+### Reimport with the Realm's profile
+
+Pass the Realm's own World Import Profile with every reimport: `--world-profile full-world`, unless
+its world was imported with another one. A family import clears the rows its family owns on the
+whole Shard, then loads only what the scope selects. Without `--world-profile` or another spatial
+flag, the importer selects map 0 within 180 yards of Northshire, so one `--family creatures --apply`
+leaves a full world with the creatures around Northshire and no others. A smaller profile shrinks
+the world to that profile in the same way. On a split Realm, use the profile of the Shard.
+
+This applies to `creatures`, `gameobjects`, `events`, `items`, `loot`, `gossip`, `quests`,
+`trainers`, `casts`, `creature-ai` and `battlegrounds`, and to `--terrain`, `--nav` and `--vmap`,
+which replace each map they name. The `spell`, `spellmeta`, `dbc`, `globals` and `pets` families,
+`--talents` and `--go-models` load the same rows with any profile.
+
+`import-world.sh` takes the profile from `WORLD_PROFILE`. Without it the script selects a small
+default slice, and stops before it writes when the database holds other maps.
+
+### Before a base import
+
 Run a base import with play stopped. On a populated Shard the first creature-spawn call of a
 reimport despawns every live creature and holds the Shard while it runs.
 
@@ -374,7 +394,8 @@ is `vmangos-4641790`; its column and value contracts apply to every family. Run 
 
 ```sh
 ./target/release/lyracore-importer \
-  --dump "$DUMP" --source-sha "$SOURCE_SHA" --family creature-ai
+  --dump "$DUMP" --source-sha "$SOURCE_SHA" --family creature-ai \
+  --world-profile "$WORLD_PROFILE"
 ```
 
 The dry run prints the complete scoped Compatibility Manifest. Apply checks the same plan before
