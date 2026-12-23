@@ -6,8 +6,6 @@ build 5875. LyraCore does not ship a game client or any game data.
 This project is not affiliated with, endorsed by or sponsored by Blizzard Entertainment, Inc.
 *World of Warcraft* is a trademark of Blizzard Entertainment, Inc.
 
-Choose the path that matches your goal.
-
 ## I want to run LyraCore
 
 Download the Official Release. You can still change the server without touching the source by using
