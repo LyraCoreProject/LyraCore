@@ -165,7 +165,7 @@ It writes one row through the running Module. A Rust constant still needs a code
 `lyracore packages apply` is a separate workflow from the watcher. It:
 
 - builds Package artifacts that are missing or stale
-- applies Package Deltas and Runtime Scripts
+- applies spell Package Deltas and Runtime Scripts
 - builds and publishes the Module when an installed Package has Rust source or a Package Teardown is
   pending
 

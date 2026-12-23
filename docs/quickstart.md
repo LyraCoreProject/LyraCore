@@ -11,7 +11,8 @@ Choose the path that matches your goal.
 ## I want to run LyraCore
 
 Download the Official Release. You can still change the server without touching the source by using
-Packages. Packages can change quests, items, creatures, spells and scripts.
+Packages. A Package can add or change spells and add scripts. It cannot add or change quests, items or
+creatures.
 
 → [Run the Official Release](./quickstart-release.md)
 

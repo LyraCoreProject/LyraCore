@@ -245,7 +245,8 @@ active.
 
 ## Change the server with Packages
 
-A Package adds or changes quests, items, creatures, spells and scripts. In the project folder, run:
+On an Official Release, a Package can add or change spells and add scripts. It cannot add or change
+quests, items or creatures. In the project folder, run:
 
 ```bash
 lyracore packages add <folder, git URL or name>
