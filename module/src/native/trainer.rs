@@ -50,13 +50,23 @@ pub(super) fn list(
         }
     };
     crate::spell::interrupt_on_npc_interaction(ctx, guid);
+    send_list(ctx, connection, &character, &trainer)
+}
+
+fn send_list(
+    ctx: &ReducerContext,
+    connection: ConnectionId,
+    character: &crate::WorldEntity,
+    trainer: &crate::WorldEntity,
+) -> Result<(), Refusal> {
+    let guid = character.guid;
     let trainee = crate::trainer::Trainee::load(ctx, guid);
-    let price_modifier = crate::trainer::trainer_price_modifier(ctx, guid, &trainer);
+    let price_modifier = crate::trainer::trainer_price_modifier(ctx, guid, trainer);
     let spells: Vec<_> = crate::trainer::offers(ctx, trainer.entry)
         .into_iter()
         .filter(|offer| !offer.teaches_pet())
         .filter_map(|offer| {
-            let assessment = trainee.assess(ctx, &character, &offer).ok()?;
+            let assessment = trainee.assess(ctx, character, &offer).ok()?;
             let row = offer.row;
             Some(codec::TrainerSpellView {
                 spell_id: row.spell_id,
@@ -162,13 +172,26 @@ pub(super) fn receive(
                         refusal.as_tag(),
                     )
                 })?;
-            let reply = match training {
-                Training::Learned => ServerOpcodeMessage::SMSG_TRAINER_BUY_SUCCEEDED(Box::new(
-                    codec::build_trainer_buy_succeeded(c.guid.guid(), c.id),
-                )),
-                Training::CastFailed => buy_failed(TrainingFailureReason::Unavailable),
-            };
-            Ok(super::send(ctx, connection, reply, false)?)
+            match training {
+                Training::Learned { direct } => {
+                    let reply = ServerOpcodeMessage::SMSG_TRAINER_BUY_SUCCEEDED(Box::new(
+                        codec::build_trainer_buy_succeeded(c.guid.guid(), c.id),
+                    ));
+                    super::send(ctx, connection, reply, false)?;
+                    // Build 5875 resets rows without learn effects on learned-spell and coin updates.
+                    if direct {
+                        let trainer = super::available_entity(ctx, c.guid.guid())?;
+                        send_list(ctx, connection, &character, &trainer)?;
+                    }
+                    Ok(())
+                }
+                Training::CastFailed => Ok(super::send(
+                    ctx,
+                    connection,
+                    buy_failed(TrainingFailureReason::Unavailable),
+                    false,
+                )?),
+            }
         }
         ClientOpcodeMessage::CMSG_SET_ACTION_BUTTON(c) => {
             let actor = super::actor(ctx, guid)?;
