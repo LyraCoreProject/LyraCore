@@ -206,6 +206,11 @@ with status 1, and its Characters return to their last save. A thread that does 
 process after 10 seconds, so nothing that hangs can delay that. No save waits for the Host's log,
 which can block. A later signal changes nothing.
 
+`lyracore stop` cannot read that status, because it did not start the Host. So a file `unsaved` lies
+in the data directory while the Host runs, and only a stop that saved every Shard removes it. If the
+file is there when the process is gone, `lyracore stop` says that Characters can return to their last
+save, and fails.
+
 **What commits after the save must be no worse than a crash straight after the save.** What a player
 owns is durable in the transaction that changes it (§6), so a late commit can cost position, health
 and power at most.

@@ -31,8 +31,9 @@ TAME_BEAST = 50300
 CROWD = 500
 # `FunctionBudget::DEFAULT_BUDGET` in SpacetimeDB.
 FUEL = 120_000_000_000
-# The rounds of `debug::break_shard_start` for which a slow start lasts. They take some seconds.
-SLOW_START = 2_000_000_000
+# The rounds of `debug::break_shard_start` for which a slow start lasts: 2 to 5 seconds, and half of the
+# fuel. Another Shard whose Module the Host loads only after this one has to open in that time.
+SLOW_START = 8_000_000_000
 
 
 def check(host):
@@ -290,7 +291,7 @@ def check_split_realm(host):
     host.process.send_signal(signal.SIGINT)
     host.process.wait(timeout=2 * LIMIT_SECONDS)
     elapsed = time.monotonic() - started
-    assert host.process.returncode == 1, host.process.returncode
+    assert host.process.returncode == 1 and unsaved(host), host.process.returncode
     assert SHARD_LIMIT_SECONDS <= elapsed < LIMIT_SECONDS + GRACE_SECONDS, elapsed
     log = host.log_text()
     for name, reason in ((kalimdor, 'it took longer than 9.5s'), (host.database, 'broken by debug_break_shard_stop')):
@@ -305,10 +306,18 @@ def check_split_realm(host):
 
 def stop(host, signalled):
     """Returns the seconds until the process ended."""
+    assert unsaved(host), 'nothing would tell that this Host was killed'
     started = time.monotonic()
     host.process.send_signal(signalled)
     host.process.wait(timeout=2 * LIMIT_SECONDS)
-    return time.monotonic() - started
+    elapsed = time.monotonic() - started
+    assert unsaved(host) == (host.process.returncode != 0), host.process.returncode
+    return elapsed
+
+
+def unsaved(host):
+    """What `lyracore stop` reads once the process is gone."""
+    return (host.data / 'unsaved').exists()
 
 
 def refuses(port):
