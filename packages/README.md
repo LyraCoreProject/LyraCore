@@ -1,54 +1,131 @@
 # Packages
 
-Each folder here is an enabled Package. The build compiles its `src/` into the Module, and
-`lyracore client sync` installs its `client/` half. A Package can also contain Runtime Script
-sources in `scripts/`, Datascript sources in `datascripts/`, or generated artifacts in
-`data/.generated/`. Any one of these is enough. Core ships no enabled Packages.
+Each folder in `packages/` is an enabled Package. Core ships no enabled Packages.
+
+A Package contains at least one of the following. Any one is enough.
+
+| Path | Contents | Handled by |
+| --- | --- | --- |
+| `src/` | Rust source | The build compiles it into the Module. |
+| `client/` | The client half of the Package | `lyracore client sync` installs it. |
+| `scripts/` | Runtime Script sources | See [Runtime Scripts](#runtime-scripts). |
+| `datascripts/` | Datascript sources | See [Building source](#building-source). |
+| `data/.generated/` | Generated artifacts | See [Building source](#building-source). |
+
+Review a Package as you would a Core patch, because its Rust is trusted Module code.
+
+## Getting a Package
 
 Start with the Reference Package ladder in the
-[Official Package Collection](https://github.com/LyraCoreProject/packages#packages), then use
-`./lyracore packages new NAME [--from RUNG]` or `./lyracore packages add NAME`. Both fetch the
-collection tag matching the Package API version in [`docs/package-api.md`](../docs/package-api.md);
-a missing tag refuses the operation. A folder or Git URL passed to `packages add` keeps its own
-source rules. Review a Package as you would a Core patch: its Rust is trusted Module code.
+[Official Package Collection](https://github.com/LyraCoreProject/packages#packages). Then run one of:
 
-A Release's project folder has a `packages/` folder too, for Packages without Rust. Add them from a
-folder or Git URL and run `lyracore packages apply`. Rust Packages, `packages new` and `client sync`
-need a Source Checkout. `lyracore build` there makes a Custom Release with your Rust Packages, and you
-make a new project folder for it.
+```sh
+./lyracore packages new NAME [--from RUNG]
+./lyracore packages add NAME
+```
+
+What these commands fetch from the collection depends on where you run them:
+
+- **Source Checkout:** both commands fetch the collection tag that matches the Package API version in
+  [`docs/package-api.md`](../docs/package-api.md).
+- **Project folder:** `packages add NAME` fetches the collection commit that the Release was tested
+  with. If the Release records no commit, it fetches the matching tag.
+
+If the tag or commit is missing, the operation is refused.
+
+`packages add` also accepts a folder or a Git URL. Those keep their own source rules.
+
+## Source Checkouts and Releases
+
+A Release's project folder also has a `packages/` folder, for Packages without Rust. Add them by
+name, or from a folder or Git URL, then run `lyracore packages apply`.
+
+Rust Packages, `packages new` and `client sync` need a Source Checkout. Running `lyracore build` in a
+Source Checkout makes a Custom Release that includes your Rust Packages. Make a new project folder for
+that Custom Release.
 
 ## Applying packages
 
-The Realm must be running: `./lyracore dev up`, or `lyracore start` in a project folder. After creating,
-installing or changing a Package, run `./lyracore packages apply`. It shows its plan and asks for `yes`;
-`--yes` answers in advance. It builds
-missing or stale artifacts, publishes the Module when Rust Packages or pending Package Teardown
-need it, and applies spell Package Deltas and Script Artifacts. A Datascript build needs Bun and a
-Base Snapshot, which is built from the vmangos snapshot and your own client data. Run `lyracore import`
-first. `--check` validates the plan without Realm writes. Client
-content uses `lyracore client sync` separately. For flags and retry behavior, see the
+After you create, install or change a Package, run:
+
+```sh
+./lyracore packages apply
+```
+
+The Realm must be running. Start it with `./lyracore dev up`, or with `lyracore start` in a project
+folder.
+
+`packages apply` then:
+
+1. Builds missing or stale artifacts.
+2. Shows its plan and asks for `yes`.
+3. Publishes the Module, if Rust Packages or a pending Package Teardown need it.
+4. Applies spell Package Deltas and Script Artifacts.
+
+| Flag | Effect |
+| --- | --- |
+| `--yes` | Answers the confirmation in advance. |
+| `--check` | Validates the plan without writing to the Realm. |
+
+Client content is not part of `packages apply`. Install it separately with `lyracore client sync`.
+
+For flags and retry behavior, see the
 [CLI commands](https://github.com/LyraCoreProject/lyracore-cli/blob/main/docs/commands.md).
+
+### Datascript requirements
+
+A Datascript build needs Bun and a Base Snapshot. The Base Snapshot is built from the vmangos
+snapshot and your own client data. Run `lyracore import` first.
 
 ## Building source
 
-`lyracore packages build` builds artifacts without applying them. Datascript Package Deltas and
-Build Identities stay local under `data/.generated/`. Never commit a Package Delta to the
-collection.
+To build artifacts without applying them, run `lyracore packages build`.
 
-Runtime Scripts use `scripts/*.ts` or `scripts/*.lua`. Each file declares one named function and
-one unconditional top-level Event Binding, for example `events.player.onLogin(welcome)`. The event
-catalogue (`datascripts/runtime-scripts/events.json`) generates the TypeScript and Lua editor
-declarations. `packages build` records stable Script Identities in the Package-root
-`script-ids.json` and emits a Script Artifact; commit both, and the `script.identity` file beside the
-artifact, with the sources. A filename change
-creates a new Script Identity, and the full script name must fit the Script Artifact format's
-64-character limit. Existing `@event` and `@id` Script Directives still build; the builder refuses
-a disagreement between recorded identities, legacy directives and an existing artifact.
+Datascript Package Deltas and Build Identities stay local under `data/.generated/`. Never commit a
+Package Delta to the collection.
+
+### Runtime Scripts
+
+Runtime Scripts are `scripts/*.ts` or `scripts/*.lua` files. Each file declares:
+
+- one named function
+- one unconditional top-level Event Binding, for example `events.player.onLogin(welcome)`
+
+The event catalogue, `datascripts/runtime-scripts/events.json`, generates the TypeScript and Lua
+editor declarations.
+
+`packages build` records stable Script Identities in `script-ids.json` at the Package root, and emits
+a Script Artifact. Commit all of the following with the sources:
+
+- `script-ids.json`
+- the Script Artifact
+- the `script.identity` file beside the artifact
+
+Naming rules:
+
+- Changing a filename creates a new Script Identity.
+- The full script name must fit the 64-character limit of the Script Artifact format.
+
+Existing `@event` and `@id` Script Directives still build. The builder refuses to build if the
+recorded identities, the legacy directives and an existing artifact disagree.
+
+## Package Config
 
 Rust Packages seed Package Config with `crate::package::ensure_config_default` and read it through
-`game_package_config`. On a running Realm, `packages disable` asks for confirmation and runs Package
-Teardown, which deletes the Package's table rows and its Package Config. It then moves the folder to
-`.lyracore/packages-disabled/`. On a stopped Realm it only moves the folder. For a Package that is not
-compiled into the running Module, such as one without Rust, stop the Realm first. `packages enable` moves it
-back. Folder location is the enabled
-state. Run `packages apply` after either command.
+`game_package_config`.
+
+## Disabling and enabling
+
+A Package's folder location is its enabled state. Run `packages apply` after `packages disable` or
+`packages enable`.
+
+`packages disable` moves the folder to `.lyracore/packages-disabled/`. What else it does depends on
+the Package and the Realm:
+
+| Package | Realm | Behavior |
+| --- | --- | --- |
+| Rust | Running | Asks for confirmation, runs Package Teardown, then moves the folder. Package Teardown deletes the Package's table rows and its Package Config. |
+| Rust | Stopped | Only moves the folder. |
+| Without Rust | Running or stopped | Only moves the folder. Data, Package Config and Runtime Scripts already applied to the Realm stay in place. |
+
+`packages enable` moves the folder back.
