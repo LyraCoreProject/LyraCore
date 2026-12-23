@@ -15,7 +15,16 @@ and no hosted service.
 | You want to change something | [`CONTRIBUTING.md`](./CONTRIBUTING.md). |
 | Where world content comes from | [`docs/data-ingestion.md`](./docs/data-ingestion.md). |
 
-Before you report a problem, run:
+Before you report a problem with a Release, run these in the project folder:
+
+```bash
+lyracore status
+lyracore logs
+```
+
+`status` shows what runs. `logs` shows the Host and Module log. A Release has no `doctor` command.
+
+In a Source Checkout, run:
 
 ```bash
 ./lyracore doctor
@@ -25,15 +34,15 @@ Before you report a problem, run:
 `doctor` finds a wrong toolchain version or a port held by another process. `dev status` finds a
 running stack whose node has no published Module.
 
-If you use a coding agent, start it in the checkout and ask it to read and follow
+If you use a coding agent with a Source Checkout, start it there and ask it to read and follow
 [`docs/triage.md`](./docs/triage.md). It diagnoses the problem on your machine, searches existing
 issues, and drafts a report for you to approve.
 
 ## Where to ask
 
 Use [GitHub Issues](https://github.com/LyraCoreProject/LyraCore/issues) for bugs, questions and
-proposals. For a bug, give the quickstart step you were on, your `./lyracore doctor` output and the
-log that shows the failure. For a question, say what you expected and what you saw.
+proposals. For a bug, give the quickstart step you were on and the log that shows the failure. Add the
+Release version, or for a Source Checkout the commit and your `./lyracore doctor` output. For a question, say what you expected and what you saw.
 
 Report a security problem in a private message to a maintainer on the
 [LyraCore Discord](https://discord.gg/wxWHS3Tbj). Do not post it in a channel or a public issue.
@@ -45,6 +54,8 @@ This repository and that Discord server are the only official channels.
 
 We support:
 
+- The Official Release on Linux x86_64, as [`docs/quickstart-release.md`](./docs/quickstart-release.md)
+  describes. The [release notes](./docs/release-notes-0.1.md) list its known limits.
 - The local development fixture on Linux and macOS: `./lyracore` and everything
   [`docs/quickstart-source.md`](./docs/quickstart-source.md) describes.
 - WSL2 with Ubuntu on Windows, as [`docs/windows.md`](./docs/windows.md) describes. The maintainers
