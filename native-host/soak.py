@@ -190,6 +190,12 @@ def positions(cli, players):
     return result
 
 
+def host_log(realm):
+    # Since lyracore-cli #117 the Host writes one log a day beside the Realm's other logs.
+    daily = sorted((realm/'.lyracore/logs/realm').glob('host.*.log'))
+    return daily[-1] if daily else realm/'.lyracore/native-data/logs/spacetime-standalone.log'
+
+
 def measure(realm, cli, endpoint, players, minutes, pid):
     root = realm/'.lyracore/native-data'
     replica = root/'replicas/1'
@@ -204,7 +210,7 @@ def measure(realm, cli, endpoint, players, minutes, pid):
     missing = set()
     counters = metrics(endpoint)
     before = segment_sizes(replica)
-    path = root/'logs/spacetime-standalone.log'
+    path = host_log(realm)
     with path.open('rb') as log:
         log.seek(0, 2)
         start = time.time()
