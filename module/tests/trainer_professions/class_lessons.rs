@@ -84,6 +84,19 @@ fn purchase(wire: &mut support::ReducerConnection, npc: &str, spell: u32) -> Vec
         "purchase of {spell}"
     );
 
+    if let Some(list) = reply
+        .packets()
+        .iter()
+        .find(|p| p.opcode == Some(SMSG_TRAINER_LIST))
+    {
+        let rows = &list.body[TRAINER_LIST_HEADER_BYTES..];
+        let row = rows
+            .chunks_exact(TRAINER_SPELL_BYTES)
+            .find(|row| row[..4] == spell.to_le_bytes())
+            .unwrap();
+        assert_eq!(row[4], 2);
+    }
+
     let mut casts = Vec::new();
     for packet in reply.packets() {
         let Some(opcode @ (0x131 | 0x132)) = packet.opcode else {
@@ -105,6 +118,14 @@ fn purchase(wire: &mut support::ReducerConnection, npc: &str, spell: u32) -> Vec
             casts.push((opcode, id));
         }
     }
+    assert_eq!(
+        reply
+            .packets()
+            .iter()
+            .any(|p| p.opcode == Some(SMSG_TRAINER_LIST)),
+        casts.is_empty(),
+        "only a direct purchase needs a fresh list"
+    );
     casts.sort_unstable();
     casts
 }
@@ -113,7 +134,7 @@ fn purchase(wire: &mut support::ReducerConnection, npc: &str, spell: u32) -> Vec
 #[ignore = "requires the local SpacetimeDB 2.14.0 CLI and debug Module"]
 fn a_direct_grant_teaches_garrote_without_showing_an_attack() {
     let (shard, npc) = fixture("direct-garrote");
-    // Trainer 915 has only the supplement even when other trainers sell 6737.
+    // A Realm imported before lesson selection can still have a direct offer.
     install_lesson(&shard, 6737, 703, "Garrote");
     shard.insert_row(
         "game_spell",
@@ -148,11 +169,12 @@ fn a_direct_grant_teaches_garrote_without_showing_an_attack() {
     let mut wire = open_world(&shard);
     set_race_and_class(&shard, HUMAN, 4);
     shard.assert_sql(&format!("UPDATE game_creature_template SET trainer_type = 0, trainer_class = 4 WHERE entry = {PROFESSION_TRAINER_ENTRY}"));
-    shard.assert_sql("UPDATE game_world_entity SET level = 14, money = 700 WHERE guid = 1");
+    shard.assert_sql("UPDATE game_world_entity SET level = 14, money = 1400 WHERE guid = 1");
     assert_eq!(listed_among(&mut wire, &npc, &[703, 6737]), [703]);
     assert!(purchase(&mut wire, &npc, 703).is_empty());
     assert!(knows(&shard, 703));
-    assert_eq!(money(&shard), 0);
+    assert_eq!(money(&shard), 700);
+    refused_purchase(&shard, &mut wire, &npc, 703, TRAIN_FAIL_NOT_ENOUGH_SKILL);
 }
 
 #[test]
