@@ -47,7 +47,13 @@ pub fn load_rows(
     rows: Vec<u8>,
 ) -> Result<(), String> {
     require_operator(ctx)?;
-    base_import::load(ctx, &family, &table, mode, &rows)
+    let replaced_spell_rows =
+        family == lyracore_package_delta::SPELL_FAMILY && mode != LoadMode::Insert;
+    base_import::load(ctx, &family, &table, mode, &rows)?;
+    if replaced_spell_rows {
+        crate::package_import::invalidate_spell_provenance(ctx);
+    }
+    Ok(())
 }
 
 /// Decodes the BSATN of `Vec<R>` and refuses bytes left after the last row, which

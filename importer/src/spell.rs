@@ -4888,6 +4888,77 @@ pub(crate) mod tests {
     }
 
     #[test]
+    #[ignore = "requires SpacetimeDB and a published Module Wasm"]
+    fn same_snapshot_spell_reimport_invalidates_package_apply_and_a_reapply_restores_the_edit() {
+        let mut shard = crate::standalone_support::Standalone::start("reimport-package-spell");
+        shard.publish_module();
+        shard.assert_call("claim_operator", &[]);
+
+        let loads = sample_loads();
+        let load = loads
+            .iter()
+            .find(|load| load.table == "game_spell")
+            .unwrap();
+        let max_stacks = || {
+            shard.query_rows("SELECT max_stacks FROM game_spell WHERE spell_id = 133")[0]
+                ["max_stacks"]
+                .clone()
+        };
+        let artifact_hash = || {
+            shard.query_rows("SELECT artifact_hash FROM game_package_import WHERE family = 'spell'")
+                [0]["artifact_hash"]
+                .clone()
+        };
+        let load_base = || {
+            crate::load::load_into(&shard, std::slice::from_ref(load));
+            shard.assert_call(
+                "stamp_import_meta",
+                &[
+                    r#""spell""#,
+                    r#""0123456789012345678901234567890123456789""#,
+                    r#""same-snapshot-file""#,
+                    "1",
+                ],
+            );
+        };
+        let artifact = serde_json::json!({
+            "version": 1,
+            "package": "bolt",
+            "source_hash": "a".repeat(64),
+            "claims": [{
+                "table": "game_spell", "key": {"spell_id": 133}, "operation": "update",
+                "fields": {"max_stacks": {"type": "u8", "value": 7}},
+            }],
+        });
+        let apply = || {
+            shard.assert_call(
+                "apply_package_deltas",
+                &[
+                    r#""spell""#,
+                    &serde_json::to_string(&artifact.to_string()).unwrap(),
+                ],
+            )
+        };
+
+        load_base();
+        let base_stacks = max_stacks();
+        assert_ne!(base_stacks, "7");
+        apply();
+        assert_eq!(max_stacks(), "7");
+        let applied = artifact_hash();
+        assert!(!applied.is_empty());
+
+        load_base();
+        assert_eq!(max_stacks(), base_stacks);
+        // Unchanged artifact and source SHA cannot certify the rows that the load replaced.
+        assert_eq!(artifact_hash(), "");
+
+        apply();
+        assert_eq!(max_stacks(), "7");
+        assert_eq!(artifact_hash(), applied);
+    }
+
+    #[test]
     #[ignore = "requires LYRACORE_VMANGOS_SQLITE, LYRACORE_TEST_DBC, SpacetimeDB and Wasm"]
     fn actual_imported_friendly_spells_affect_the_selected_ally() {
         use crate::standalone_support::poll_until;
