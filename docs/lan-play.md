@@ -93,7 +93,7 @@ The HTTP port is for the Operator. Game clients never use it.
 - Browsers do not mark a plain `GET`, such as a request for an image. The port answers such a request,
   but the web page cannot read the answer.
 - Only the Operator can create a database through it.
-- Debug commands are still compiled into every alpha. They can change Characters and the world, and
+- Debug commands are still compiled into every 0.1 Release. They can change Characters and the world, and
   each one requires the Operator's identity.
 - A Package that contains Rust can add commands of its own. Core does not check those commands, so read
   them before you run a Source Checkout, or build a Custom Release, with such a Package.

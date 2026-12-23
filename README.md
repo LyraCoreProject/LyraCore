@@ -6,7 +6,7 @@ LyraCore is a World of Warcraft 1.12.1 server written in Rust on [SpacetimeDB](h
 All game state and rules live in the database. You add content with Packages, without editing core
 files, and players connect with an unmodified client.
 
-> **An alpha for people you trust.**
+> **An early release for people you trust.**
 > Run LyraCore on your own machine, or on a home network of people you trust. Do not host a public
 > Realm: a modified client can cheat its movement, one player can slow the Realm for everyone, and
 > traffic is not encrypted beyond the client's own packet headers. Never expose the HTTP, logon or
@@ -18,7 +18,7 @@ files, and players connect with an unmodified client.
 You need a World of Warcraft 1.12.1 client, build 5875. None is distributed here.
 
 ```bash
-curl -sSfLO https://raw.githubusercontent.com/LyraCoreProject/LyraCore/v0.1.0-alpha.20/install.sh
+curl -sSfLO https://raw.githubusercontent.com/LyraCoreProject/LyraCore/v0.1.0/install.sh
 sh install.sh
 ```
 

@@ -9,7 +9,7 @@ describes the archive's contents and the commands a project folder runs.
 In a Source Checkout with the toolchains [requirements.md](./requirements.md) lists:
 
 ```sh
-./lyracore build --version 0.1.0-alpha.1
+./lyracore build --version 0.1.0
 ```
 
 It builds for the machine it runs on: the Native Host, the Module with `debug_reducers` and the
@@ -43,9 +43,9 @@ The archive is the run's artifact. The workflow publishes no GitHub Release.
 
 [`scripts/publish-release`](../scripts/publish-release) publishes the archive of a run you choose.
 
-## Ship an alpha
+## Ship a release
 
-The 0.1 alphas ship from the branch `release/0.1`. You need `gh`, logged in with write access to
+The 0.1 releases ship from the branch `release/0.1`. You need `gh`, logged in with write access to
 the repository, and a checkout of that branch.
 
 1. **Set the version.** Put `v<version>` in the `install.sh` URL under Quickstart in
@@ -72,7 +72,8 @@ the repository, and a checkout of that branch.
    release notes in your checkout, then prints the commands that publish. Read the text and the
    commands. The script refuses a run that did not succeed and a tag that exists.
 5. **Publish.** Run the same command with `--yes`. It tags the commit that the run built, pushes the
-   tag and creates the GitHub Release as a prerelease, with the archive and its `.sha256`.
+   tag and creates the GitHub Release with the archive and its `.sha256`. A version with a suffix,
+   such as `0.2.0-rc.1`, is published as a prerelease.
 6. **Install it** with the README's commands on a machine that has no LyraCore.
 7. **Move the Official Packages tag.** In a Source Checkout, `lyracore packages add NAME` takes the
    collection at the tag `api-v<N>` in `LyraCoreProject/packages`. That repository's CI moves the tag
@@ -84,4 +85,4 @@ The tag starts the workflow again. Its archive is not the one you published, so 
 a command fails after the tag is pushed, the script prints the commands that are left. Run those by
 hand, because the script refuses the tag from then on.
 
-An alpha has no update path. A new alpha needs a new project folder and a new `lyracore import`.
+A release has no update path yet. A new release needs a new project folder and a new `lyracore import`.
