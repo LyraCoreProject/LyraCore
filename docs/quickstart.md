@@ -1,20 +1,26 @@
 # Quickstart
 
-LyraCore is a World of Warcraft 1.12.1 server. You bring your own 1.12.1 client, build 5875.
-LyraCore ships no game client and no game data. This project is not affiliated with, endorsed by or
-sponsored by Blizzard Entertainment, Inc.; *World of Warcraft* is their trademark.
+LyraCore is a server for World of Warcraft 1.12.1. To use it, you need your own 1.12.1 client,
+build 5875. LyraCore does not ship a game client or any game data.
+
+This project is not affiliated with, endorsed by or sponsored by Blizzard Entertainment, Inc.
+*World of Warcraft* is a trademark of Blizzard Entertainment, Inc.
+
+Choose the path that matches your goal.
 
 ## I want to run LyraCore
 
-Download the Official Release. You can still change the server with Packages: quests, items,
-creatures, spells and scripts, without touching the source.
+Download the Official Release. You can still change the server without touching the source by using
+Packages. Packages can change quests, items, creatures, spells and scripts.
 
 → [Run the Official Release](./quickstart-release.md)
 
 ## I want to change core systems
 
-Clone the source. When you are done, `lyracore build` turns your work into a Release you can run on
-a server or share. A Release runs on the operating system and processor type it was built on. On Linux
-it also needs the same glibc version or a newer one.
+Clone the source and make your changes. Then run `lyracore build` to turn your work into a Release,
+which you can run on a server or share.
+
+A Release runs on the operating system and processor type it was built on. On Linux, it also needs
+the same glibc version as the build machine, or a newer one.
 
 → [Build from source](./quickstart-source.md)
