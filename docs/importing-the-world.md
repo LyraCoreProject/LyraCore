@@ -167,8 +167,7 @@ and spells. Items, creatures and spells made in the editor stay. See
 [World Editor](./world-editor.md).
 
 A new import also removes the changes that a Package made to imported spells. Run
-`lyracore packages apply --force-all` after the import to apply them again. Without `--force-all`, the
-command skips them if the import used the same snapshot as before.
+`lyracore packages apply` after the import to apply them again. Package scripts stay in place.
 
 ## Licensing
 
