@@ -757,7 +757,7 @@ first and the script identifier breaks a tie, so every Shard runs one plan in on
 
 The first number returned in dispatch order is the answer. Later scripts still run and still stage what
 they stage. With no answer (nothing bound, nothing returning a number, or every script failing) the
-caller keeps its own fallback. That is what makes a Runtime Script an override rather than a dependency.
+caller keeps its own fallback. The Package therefore works with no script bound.
 
 ### The Host
 
