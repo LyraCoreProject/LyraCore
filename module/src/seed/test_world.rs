@@ -14,7 +14,7 @@ use lyracore_package_delta::fixture_ids::{
     DEMO_TOUGH_JERKY, PROFESSION_TRAINER_ENTRY, RECRUITS_TUNIC, SUSPICIOUS_LEVER, TEST_WOLF_ENTRY,
 };
 use lyracore_package_delta::{packed_creature_spawn_guid, packed_gameobject_spawn_guid};
-use lyracore_shared::constants::{self, start_human_warrior as hw};
+use lyracore_shared::constants::start_human_warrior as hw;
 use spacetimedb::{ReducerContext, Table};
 
 use super::fixtures::{
