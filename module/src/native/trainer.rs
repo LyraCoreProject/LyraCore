@@ -10,7 +10,7 @@ use spacetimedb::{ConnectionId, ReducerContext};
 
 use super::{Rollback, Unhandled};
 use crate::{
-    trainer::{game_trainer_greeting, game_trainer_spell, TrainerDenial, Training},
+    trainer::{game_trainer_greeting, TrainerDenial, Training},
     Refusal,
 };
 
@@ -49,20 +49,15 @@ pub(super) fn list(
             return Err(error.to_string().into());
         }
     };
-    let by_trainer = ctx.db.game_trainer_spell().by_trainer();
-    let mut offers: Vec<_> = by_trainer.filter(trainer.entry).collect();
-    // Import assigns ids in direct then template order.
-    offers.sort_unstable_by_key(|row| row.id);
     crate::spell::interrupt_on_npc_interaction(ctx, guid);
     let trainee = crate::trainer::Trainee::load(ctx, guid);
     let price_modifier = crate::trainer::trainer_price_modifier(ctx, guid, &trainer);
-    let spells: Vec<_> = offers
+    let spells: Vec<_> = crate::trainer::offers(ctx, trainer.entry)
         .into_iter()
-        .filter_map(|row| {
-            let assessment = trainee.assess(ctx, &character, &row).ok()?;
-            if assessment.teaches_pet() {
-                return None;
-            }
+        .filter(|offer| !offer.teaches_pet())
+        .filter_map(|offer| {
+            let assessment = trainee.assess(ctx, &character, &offer).ok()?;
+            let row = offer.row;
             Some(codec::TrainerSpellView {
                 spell_id: row.spell_id,
                 cost: crate::reputation::discounted(row.cost, price_modifier),
