@@ -30,10 +30,11 @@ The older snapshot behind `lyracore import --pinned` may stop being downloadable
 
 ## What works
 
-A script played twelve paths on a full imported world, against the candidate 0.1.0-alpha.11. The
-server has changed since then. In the final runs 648 steps passed and none failed. For 177 of those
-steps an Operator helped to set up the situation, for example with a teleport, a level or an Item.
-Four steps failed at their first attempt and passed when the script ran them again.
+A script played twelve paths on a full imported world, against the candidate 0.1.0-alpha.17. In the
+final runs 647 steps passed and none failed. For 178 of those steps an Operator helped to set up the
+situation, for example with a teleport, a level or an Item. Two steps in the Deadmines failed at
+their first attempt, after the Character died in a fight, and passed when the script ran the path
+again.
 
 | Path | What the script did |
 | --- | --- |
