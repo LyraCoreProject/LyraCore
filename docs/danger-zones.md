@@ -4,8 +4,11 @@ This page is the authority for the traps below and for schema migration rules. E
 real debugging time at least once. A change that crosses a line in §1 needs a human review before
 it ships, whoever wrote it.
 
-This release needs a fresh database and a World import. Use a new database name and
-keep the old database intact. The migration notes below record earlier releases.
+This release needs a fresh database and a World import. Use a new database name and keep the old
+database intact. The migration notes below record earlier releases. Where a note says to reimport an
+Import Family, pass [the Realm's
+`--world-profile`](data-ingestion.md#reimport-with-the-realms-profile): without it, most families
+clear their rows for the whole world and load only the area around Northshire.
 
 ## 1. Do-not-touch traps
 
@@ -317,8 +320,8 @@ No column is added and no table removed, so World Sessions stay connected, and
 `debug_repair_after_publish` has nothing to arm. On a Realm of one Shard a publish alone opens the
 Arathi Basin queue and gives Warsong Gulch Marks of Honor and capture reputation; a battleground
 that ended before the publish shows an empty final scoreboard until it closes. Then import
-`--family battlegrounds` for the seven Arathi Basin `broadcast_text` lines; until then those lines
-are missing and the Module logs each one.
+`--family battlegrounds`, with the Realm's `--world-profile`, for the seven Arathi Basin
+`broadcast_text` lines; until then those lines are missing and the Module logs each one.
 
 ### Attack time migration
 
@@ -358,12 +361,12 @@ Then, with play stopped as for any base import and with the updated importer:
 2. Reimport `spell` with `--dbc` for the four new `game_spell.aura_interrupt` bits ([Aura interrupt
    bits](schema.md#aura-interrupt-bits)). Until then a flag carrier keeps its flag when it mounts,
    stealths or gains a school immunity.
-3. Import `--family battlegrounds`, or run the full `import-world.sh`, which does both. The family
-   names flags, gates, buffs and spirit guides by the guids the `creatures`, `gameobjects` and `dbc`
-   families already wrote, so those must come from the same World Source and a World Import Scope
-   that holds map 489. On a narrower scope the family reports each missing spawn as
-   `battleground_event_spawn_absent`; widen the scope and reimport `creatures` and `gameobjects`
-   first.
+3. Import `--family battlegrounds` with the Realm's `--world-profile`, or run the full
+   `import-world.sh` with it in `WORLD_PROFILE`, which does both. The family names flags, gates,
+   buffs and spirit guides by the guids the `creatures`, `gameobjects` and `dbc` families already
+   wrote, so those must come from the same World Source and a World Import Scope that holds map 489.
+   On a narrower scope the family reports each missing spawn as `battleground_event_spawn_absent`;
+   widen the scope and reimport `creatures` and `gameobjects` first.
 
 ### Buyback migration
 
@@ -457,7 +460,9 @@ The private `game_event`, `game_event_link`, `game_event_pool`, `game_event_stat
 A publish alone changes nothing a player sees. Call `debug_repair_after_publish`, which arms the
 Game Event pass.
 
-Then import in one of these orders, with the updated importer:
+Then import in one of these orders, with the updated importer and [the Realm's
+`--world-profile`](data-ingestion.md#reimport-with-the-realms-profile) (`WORLD_PROFILE` for the
+script):
 
 1. The full `import-world.sh` run. Its links are written before the spawn batches, so every spawn
    and pool comes up in its event's state.
@@ -489,15 +494,15 @@ migration](#vendor-stock-migration)), `loot` for fishing loot, `gossip` for goss
 
 The private `game_event_creature_data` table starts empty, and `game_event_status` gains
 `next_creature_data_id`, end-appended with default `u64::MAX`, so an older status has no creature
-data work left. Run `--family events` again with the updated importer (a `creatures` or
-`gameobjects` import also writes it); the next minute passes bring each living creature with a row
-to its running events' data.
+data work left. Run `--family events` again with the updated importer and the Realm's
+`--world-profile` (a `creatures` or `gameobjects` import also writes it); the next minute passes
+bring each living creature with a row to its running events' data.
 
 ### Game event mail migration
 
 The private `game_event_mail` and `game_event_started` tables start empty. Run `--family events`
-again with the updated importer. An imported row for an event that is already running sends
-nothing until the event's next start, as vmangos does.
+again with the updated importer and the Realm's `--world-profile`. An imported row for an event that
+is already running sends nothing until the event's next start, as vmangos does.
 
 ### Game event mailing migration
 
@@ -508,8 +513,8 @@ mail rows leaves a queued mailing as it was.
 ### Game event quest and vendor migration
 
 The private `game_event_quest` table starts empty, so every quest is offered, as before. Run
-`--family events` again with the updated importer. A vendor offer's event now rides on its
-condition; see [condition migration](#condition-migration).
+`--family events` again with the updated importer and the Realm's `--world-profile`. A vendor
+offer's event now rides on its condition; see [condition migration](#condition-migration).
 
 ### Chest money and item loot migration
 
@@ -663,11 +668,12 @@ The Module appends `SetSpellList` to `CreatureInstruction` and encodes the relay
 [`steps_bsatn_v1`](#relay-definition-migration). Existing rows keep their variant numbers.
 No spell list backfill is needed.
 
-Publish the Module first. On each Shard reimport `--family casts` to load lists that only
-scripts name, then `--family creature-ai` with the same importer and the usual Package replay.
-See the [Flat Cast replacement rules](data-ingestion.md#full-source-import) before reimporting.
-The Module rejects missing lists at definition load. An older Module refuses the new
-instructions. Until the scripts are reimported, previously refused rules stay out.
+Publish the Module first. On each Shard reimport `--family casts` to load lists that only scripts
+name, then `--family creature-ai`, both with the same importer, the Realm's `--world-profile` and
+the usual Package replay. See the [Flat Cast replacement
+rules](data-ingestion.md#full-source-import) before reimporting. The Module rejects missing lists at
+definition load. An older Module refuses the new instructions. Until the scripts are reimported,
+previously refused rules stay out.
 
 ### Creature template equipment migration
 
@@ -1828,10 +1834,11 @@ spell or is a breadcrumb. No `debug_repair_after_publish` is needed.
 
 ### Elemental totem migration
 
-`game_creature_ai_summon_expiry` gains `totem_slot` at the end with default `None`. Existing
-summons keep their expiry rules. The new column disconnects clients during publish. For a scoped
-world, reimport `--family creatures` to include totem templates without world spawns. On every
-world, reimport `--family spell` to replace the scripted rows for effects 87 through 90.
+`game_creature_ai_summon_expiry` gains `totem_slot` at the end with default `None`. Existing summons
+keep their expiry rules. The new column disconnects clients during publish. For a scoped world,
+reimport `--family creatures` with its `--world-profile` to include totem templates without world
+spawns. On every world, reimport `--family spell` to replace the scripted rows for effects 87
+through 90.
 
 ### Quest and gossip script migration
 
@@ -1841,12 +1848,13 @@ The private `game_quest_script` and `game_gossip_script` tables start empty.
 `TurnToTarget` in the new column. The added columns disconnect every client, so publish as
 a planned update with gameplay closed. The publish deletes no data.
 
-Reimport with one command: `--family creature-ai` with the updated importer, and `--packages` as
-for a `quests` or `gossip` import. It writes the `quests` and `gossip` families in the same run and
-replays their Package Deltas, so the Relay Definitions, the quest event requirements and the rows
-that start the scripts arrive together. The run is not one transaction: if it fails part-way,
-rerun it. A `quests` or `gossip` import alone writes no event requirement. A split Realm reimports
-on each Shard. See [script tables](data-ingestion.md#script-tables).
+Reimport with one command: `--family creature-ai` with the updated importer, the Realm's
+`--world-profile`, and `--packages` as for a `quests` or `gossip` import. It writes the `quests` and
+`gossip` families in the same run and replays their Package Deltas, so the Relay Definitions, the
+quest event requirements and the rows that start the scripts arrive together. The run is not one
+transaction: if it fails part-way, rerun it. A `quests` or `gossip` import alone writes no event
+requirement. A split Realm reimports on each Shard. See [script
+tables](data-ingestion.md#script-tables).
 
 ### Quest availability migration
 
@@ -1920,10 +1928,10 @@ and `CreatureInstruction` gains `RuledSummon` and `RuledSpawnAtActor`, all after
 variants and without changing either type's size. The publish deletes no data, disconnects no client
 and needs no `debug_repair_after_publish`.
 
-Reimport with `--family creature-ai` and the updated importer, as for the [quest and gossip script
-migration](#quest-and-gossip-script-migration), on each Shard of a split Realm. Until then an EventAI
-summon leaves at death as before and the newly translated scripts stay out. A Module older than the
-importer refuses the new definitions.
+Reimport with `--family creature-ai`, the Realm's `--world-profile` and the updated importer, as for
+the [quest and gossip script migration](#quest-and-gossip-script-migration), on each Shard of a
+split Realm. Until then an EventAI summon leaves at death as before and the newly translated scripts
+stay out. A Module older than the importer refuses the new definitions.
 
 ### Relay definition migration
 
@@ -1943,12 +1951,12 @@ reimport. Check the installed revision before upgrading.
 `CreatureInstruction` gains `ForcedCast` after the existing variants with an existing payload.
 New relay definitions encode `ForcedCastWithOptions` in `steps_bsatn_v1`.
 
-Reimport with `--family creature-ai` and the updated importer on each Shard of a split Realm. Until
-then every stored EventAI and Relay cast is unforced, so it makes the `Creature::TryToCast` checks,
-and the casts with `CF_FORCE_CAST` stay out. Run the importer and the Module from the same revision:
-the importer writes a 13-field `cast` and a 6-field `cast-options` step. An older Module refuses
-them, and this Module refuses an older importer's 12-field and 5-field steps, so the whole import
-fails.
+Reimport with `--family creature-ai`, the Realm's `--world-profile` and the updated importer on each
+Shard of a split Realm. Until then every stored EventAI and Relay cast is unforced, so it makes the
+`Creature::TryToCast` checks, and the casts with `CF_FORCE_CAST` stay out. Run the importer and the
+Module from the same revision: the importer writes a 13-field `cast` and a 6-field `cast-options`
+step. An older Module refuses them, and this Module refuses an older importer's 12-field and 5-field
+steps, so the whole import fails.
 
 ### Taxi multi-hop migration
 
