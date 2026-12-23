@@ -43,6 +43,51 @@ class ContainerTest(unittest.TestCase):
         release.assert_called_once_with(3)
 
 
+class ReleaseTest(unittest.TestCase):
+    CORPSE = (-10541.0, 1199.0, 32.0)
+    HEALER = 7
+
+    def release(self, answers_before_ack):
+        player = Client(None, '', '')
+        player.guid, player.map, player.point = 1, 0, self.CORPSE
+        player.fields = {1: {}}
+        inbox = []
+        teleport = b'\x01\x01' + pack('<IIIffff', 5, 0, 0, *travel_death.WESTFALL_GRAVEYARD, 0)
+        record = (pack('<I', travel_death.SPIRIT_HEALER) + b'Spirit Healer\0\0\0\0\0'
+                  + pack('<I', travel_death.VISIBLE_TO_GHOSTS))
+        answers = {0x60: (0x61, record), 0x216: (0x216, pack('<BI3fI', 1, 0, *self.CORPSE, 0))}
+        acknowledged = []
+
+        def send(op, body=b''):
+            if op == 0x15a:
+                player.me[190] = travel_death.GHOST
+                player.types[self.HEALER] = 3
+                player.fields[self.HEALER] = {3: travel_death.SPIRIT_HEALER, 22: 100}
+                player.points[self.HEALER] = travel_death.WESTFALL_GRAVEYARD
+                inbox.extend([(0x269, pack('<I', 30_000)), (0xc7, teleport)])
+            elif op == 0xc7:
+                acknowledged.append(body)
+            elif op in answers and (answers_before_ack or acknowledged):
+                inbox.append(answers[op])
+
+        def collect(auto_ack=True):
+            packets, inbox[:] = inbox[:], []
+            return packets
+
+        player.world = Mock()
+        player.world.send.side_effect = send
+        player.world.collect.side_effect = collect
+        travel_death.release(player)
+        return acknowledged
+
+    def test_a_ghost_learns_its_corpse_and_healer_before_the_acknowledgement(self):
+        self.assertEqual(self.release(answers_before_ack=True), [pack('<QII', 1, 5, 0)])
+
+    def test_queries_dropped_during_the_teleport_fail_the_release(self):
+        with self.assertRaisesRegex(ValueError, 'Spirit Healer query response='):
+            self.release(answers_before_ack=False)
+
+
 class ChannelTest(unittest.TestCase):
     def test_missed_channel_does_not_count_against_the_landed_channel(self):
         spell = class_progression.DRAIN

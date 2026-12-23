@@ -1277,11 +1277,15 @@ fn creature_guids(shard: &Standalone) -> Vec<String> {
         .collect()
 }
 
-fn spirit_healer(shard: &Standalone, offset: f32) -> String {
+fn spirit_healer(shard: &Standalone, beside: &str, offset: f32) -> String {
     let before = creature_guids(shard);
     shard.assert_call(
         "debug_spawn_at_feet",
-        &["1", &SPIRIT_HEALER_ENTRY.to_string(), &offset.to_string()],
+        &[
+            beside,
+            &SPIRIT_HEALER_ENTRY.to_string(),
+            &offset.to_string(),
+        ],
     );
     let healer = creature_guids(shard)
         .into_iter()
@@ -1334,7 +1338,7 @@ fn a_ghost_chooses_a_spirit_healer_in_reach_and_pays_its_penalties() {
         ],
     );
     shard.assert_call("debug_set_level", &["1", "15"]);
-    let beside_the_living = spirit_healer(&shard, 2.0);
+    let beside_the_living = spirit_healer(&shard, "1", 2.0);
     assert!(
         !select_spirit_healer(&shard, &beside_the_living),
         "a living Character cannot choose the resurrection"
@@ -1347,8 +1351,8 @@ fn a_ghost_chooses_a_spirit_healer_in_reach_and_pays_its_penalties() {
         "UPDATE game_item_instance SET slot = 15, durability = 100 WHERE owner_guid = 1 AND entry = {BLADE}"
     ));
     release(&shard);
-    let healer = spirit_healer(&shard, 2.0);
-    let distant = spirit_healer(&shard, 30.0);
+    let healer = spirit_healer(&shard, "1", 2.0);
+    let distant = spirit_healer(&shard, "1", 30.0);
 
     assert!(
         !select_spirit_healer(&shard, &distant),
@@ -1385,6 +1389,90 @@ fn a_ghost_chooses_a_spirit_healer_in_reach_and_pays_its_penalties() {
             .success(),
         "a living Character cannot be resurrected again"
     );
+}
+
+/// Build 5875 asks once for each creature record, and once for its corpse as it becomes a ghost. Both
+/// requests precede the movement tick that acknowledges the teleport, and it repeats neither.
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_released_ghost_learns_its_corpse_and_its_spirit_healer_before_it_acknowledges_the_teleport() {
+    const CMSG_CREATURE_QUERY: u32 = 0x60;
+    const SMSG_CREATURE_QUERY_RESPONSE: u32 = 0x61;
+    const MSG_MOVE_TELEPORT_ACK: u32 = 0xc7;
+    const CMSG_REPOP_REQUEST: u32 = 0x15a;
+    const MSG_CORPSE_QUERY: u32 = 0x216;
+    const CMSG_SPIRIT_HEALER_ACTIVATE: u32 = 0x21c;
+    // The client lets a ghost talk only to a creature whose record has this type flag.
+    const VISIBLE_TO_GHOSTS: u32 = 2;
+    const NORTHSHIRE_GRAVEYARD: u32 = 105;
+
+    let shard = fixture("ghost-client-queries", 1);
+    shard.assert_sql(&format!(
+        "UPDATE game_creature_template SET type_flags = {VISIBLE_TO_GHOSTS} WHERE entry = {SPIRIT_HEALER_ENTRY}"
+    ));
+    let (guid, mut wire) = enter_viewer(&shard, "Walker");
+    let row = || {
+        shard
+            .query_rows(&format!(
+                "SELECT * FROM game_world_entity WHERE guid = {guid}"
+            ))
+            .remove(0)
+    };
+    let died_at = ["x", "y", "z"].map(|axis| number::<f32>(&row(), axis));
+    link_graveyard(&shard, died_at, NORTHSHIRE_GRAVEYARD);
+    shard.assert_call("debug_set_health", &[&guid.to_string(), "0"]);
+    let mut reply = |request: u32, body: &[u8], response: u32| {
+        wire.call("native_world_receive", json!([request, body]))
+            .unwrap()
+            .packets()
+            .iter()
+            .find(|packet| packet.opcode.map(u32::from) == Some(response))
+            .map(|packet| packet.body.clone())
+    };
+    let teleport = reply(CMSG_REPOP_REQUEST, &[], MSG_MOVE_TELEPORT_ACK)
+        .expect("a near teleport to the graveyard");
+    let healer: u64 = spirit_healer(&shard, &guid.to_string(), 2.0)
+        .parse()
+        .unwrap();
+
+    let mut query = SPIRIT_HEALER_ENTRY.to_le_bytes().to_vec();
+    query.extend(healer.to_le_bytes());
+    let record = reply(CMSG_CREATURE_QUERY, &query, SMSG_CREATURE_QUERY_RESPONSE)
+        .expect("the Spirit Healer's record");
+    assert_eq!(&record[..4], &SPIRIT_HEALER_ENTRY.to_le_bytes());
+    // Four names and the subname precede the type flags.
+    let mut parts = record[4..].splitn(6, |&byte| byte == 0);
+    assert!(!parts.next().unwrap().is_empty(), "a name");
+    assert_eq!(
+        &parts.nth(4).unwrap()[..4],
+        &VISIBLE_TO_GHOSTS.to_le_bytes()
+    );
+
+    let mut corpse = vec![1];
+    corpse.extend(0u32.to_le_bytes());
+    corpse.extend(died_at.into_iter().flat_map(f32::to_le_bytes));
+    corpse.extend(0u32.to_le_bytes());
+    assert_eq!(
+        reply(MSG_CORPSE_QUERY, &[], MSG_CORPSE_QUERY),
+        Some(corpse),
+        "the corpse where the Character died"
+    );
+    assert_ne!(
+        shard.query_rows("SELECT teleport FROM game_native_player")[0]["teleport"],
+        "(none = ())"
+    );
+
+    let counter = 1 + teleport[0].count_ones() as usize;
+    let mut ack = guid.to_le_bytes().to_vec();
+    ack.extend(&teleport[counter..counter + 4]);
+    ack.extend(0u32.to_le_bytes());
+    reply(MSG_MOVE_TELEPORT_ACK, &ack, MSG_MOVE_TELEPORT_ACK);
+    reply(
+        CMSG_SPIRIT_HEALER_ACTIVATE,
+        &healer.to_le_bytes(),
+        CMSG_SPIRIT_HEALER_ACTIVATE,
+    );
+    assert_eq!(row()["dead"], "false");
 }
 
 #[test]
