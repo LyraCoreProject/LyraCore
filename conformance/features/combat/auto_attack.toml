@@ -16,7 +16,7 @@ scenarios = [
   "wyvern_break",
 ]
 deliberate_deviations = [
-  { id = "moving_character_reach_floor", result = "A moving Character that swings at a moving unit other than a Character reaches at least 9 yd. vmangos gives a normal pair 5 + 2.66 = 7.66 yd.", reason = "A creature's stored position moves to its rendered point once per 0.5 s movement tick, and swings run every 100 ms. A creature that flees at run speed is then up to 3.5 yd behind where the client draws it, so a Character at its rendered back needs 5 + 3.5 yd. A Character's position follows its own client movement, so two Characters keep 7.66 yd.", source = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Object.cpp#L1890" },
+  { id = "moving_character_reach_floor", result = "A moving Character that swings at a moving unit other than a Character reaches at least 9 yd. vmangos gives a normal pair 5 + 2.66 = 7.66 yd.", reason = "The extra margin lets a Character stay in contact with a fleeing creature between movement updates. Only a running leg still in flight qualifies. A creature that tests a Character’s current or predicted position uses the ordinary reach.", source = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Object.cpp#L1890" },
 ]
 prerequisites = []
 tests = [
@@ -87,6 +87,8 @@ tests = [
     { path = "module/tests/conformance/queued_strikes.rs", function = "a_dodged_queued_strike_sends_its_go_miss_then_a_dodge_swing", rung = "durable_module" },
     { path = "module/tests/conformance/queued_strikes.rs", function = "a_glancing_queued_strike_sends_go_then_a_glancing_swing_then_its_damage_log", rung = "durable_module" },
     { path = "module/tests/conformance/queued_strikes.rs", function = "a_fully_blocked_queued_strike_still_sends_its_swing_and_a_damage_log", rung = "durable_module" },
+    { path = "module/src/combat/reach.rs", function = "a_landed_chaser_loses_leeway_before_its_leg_row_is_removed", rung = "unit" },
+    { path = "module/src/creatures/cycle/mod.rs", function = "a_chaser_cannot_borrow_the_running_characters_nine_yard_reach", rung = "unit" },
     { path = "module/src/combat/reach.rs", function = "only_a_unit_moving_without_walking_or_backing_up_gets_leeway", rung = "unit" },
     { path = "module/tests/melee_reach.rs", function = "a_character_running_at_a_running_creature_swings_from_the_leeway_reach", rung = "durable_module" },
     { path = "module/tests/melee_reach.rs", function = "a_character_that_has_stopped_gets_no_leeway", rung = "durable_module" },
