@@ -6,7 +6,6 @@ set -eu
 # terminal is asked which; without a terminal it is the Official Release.
 
 REPO_URL=https://github.com/LyraCoreProject/LyraCore.git
-REPO_URL_RAW=https://raw.githubusercontent.com/LyraCoreProject/LyraCore/main/install.sh
 TARGET_DIR=LyraCore
 SPACETIME_VERSION=2.14.0
 BINARYEN_VERSION=131
@@ -59,8 +58,8 @@ Neither runs sudo.
   --version VERSION  the Release to install, such as 0.1.0-alpha.1 (default: the newest);
                      implies --release
   --source           set up a Source Checkout without asking
-  --yes, -y          with --source: assume yes to every prompt (required for a non-interactive
-                     `curl | sh` run that has anything left to install)
+  --yes, -y          with --source: assume yes to every prompt (required for a run without a
+                     terminal that has anything left to install)
   --help, -h         print this and exit
 
 LYRACORE_DOWNLOAD_URL names another folder to download the Release archive from, such as a
@@ -80,7 +79,7 @@ install_release() {
     [ -n "$platform" ] ||
         fail "there is no Official Release for $os $arch yet. Set up a Source Checkout and run
   \`lyracore build\` to make a Release for this machine:
-  curl -sSfL $REPO_URL_RAW | sh -s -- --source"
+  sh install.sh --source"
 
     for tool in curl tar; do
         have "$tool" || fail "$tool is required"
@@ -160,9 +159,8 @@ confirm() {
     fi
     # Opening /dev/tty detects a controlling terminal; a readable device node does not.
     if ! (exec </dev/tty) 2>/dev/null; then
-        fail "no terminal to prompt on (a piped \`curl | sh\` run) and --yes was not given.
-  Re-run as: curl -sSfL $REPO_URL_RAW | sh -s -- --source --yes
-  ...or download it first and run \`sh install.sh --source\`, which can prompt."
+        fail "no terminal to prompt on and --yes was not given.
+  Re-run as: sh install.sh --source --yes"
     fi
     printf '%s [y/N] ' "$1"
     read -r reply </dev/tty || reply=n

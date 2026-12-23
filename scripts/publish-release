@@ -1,0 +1,169 @@
+#!/usr/bin/env python3
+"""Publish the archive of a finished Release workflow run as a GitHub Release.
+
+Without --yes this is a dry run: it downloads and checks the archive, writes the release notes, and
+prints the commands. With --yes it also runs them. docs/releasing.md says when to run it.
+"""
+
+import argparse
+import hashlib
+import json
+import posixpath
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+import tarfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+REPO = "LyraCoreProject/LyraCore"
+WORKFLOW = ".github/workflows/release.yml"
+PLATFORM = "linux-x86_64"
+NOTES = "docs/release-notes-0.1.md"
+
+
+class Refused(Exception):
+    pass
+
+
+def output(*command):
+    result = subprocess.run(command, cwd=ROOT, text=True, capture_output=True)
+    if result.returncode:
+        raise Refused(f"`{shlex.join(command)}` failed: {result.stderr.strip()}")
+    return result.stdout
+
+
+def check_tag_is_free(tag):
+    origin = output("git", "remote", "get-url", "origin").strip()
+    if not re.search(rf"[/:]{REPO}(\.git)?$", origin, re.IGNORECASE):
+        raise Refused(f"origin is {origin}, not {REPO}")
+    if output("git", "tag", "--list", tag).strip():
+        raise Refused(f"the tag {tag} already exists in this checkout")
+    if output("git", "ls-remote", "origin", f"refs/tags/{tag}").strip():
+        raise Refused(f"the tag {tag} already exists on GitHub")
+
+
+def check_run(run_id, name):
+    """The commit that a successful run built, when the run holds the artifact `name`."""
+    run = json.loads(output("gh", "api", f"repos/{REPO}/actions/runs/{run_id}"))
+    if run["path"].split("@")[0] != WORKFLOW:
+        raise Refused(f"run {run_id} is not a run of {WORKFLOW}")
+    # A pull request can change the workflow, and with it what the artifact holds.
+    if run["event"] not in ("workflow_dispatch", "push"):
+        raise Refused(f"run {run_id} was started by {run['event']}, not by hand or a tag")
+    if run["conclusion"] != "success":
+        raise Refused(f"run {run_id} did not succeed: {run['conclusion'] or run['status']}")
+    found = json.loads(output("gh", "api", f"repos/{REPO}/actions/runs/{run_id}/artifacts"))
+    names = [artifact["name"] for artifact in found["artifacts"] if not artifact["expired"]]
+    if name not in names:
+        raise Refused(f"run {run_id} has no artifact {name}. It has: {', '.join(names) or 'none'}")
+    return run["head_sha"], run["head_branch"]
+
+
+def check_archive(archive, checksum, name, version, commit):
+    """What install.sh checks, and that the archive is this version of this commit."""
+    for path in (archive, checksum):
+        if not path.is_file():
+            raise Refused(f"the artifact holds no {path.name}")
+    with archive.open("rb") as stream:
+        digest = hashlib.file_digest(stream, "sha256").hexdigest()
+    if checksum.read_text().split() != [digest, archive.name]:
+        raise Refused(f"{archive.name} has SHA-256 {digest}, which {checksum.name} does not say")
+    with tarfile.open(archive) as tar:
+        try:
+            launcher = tar.getmember(f"{name}/bin/lyracore")
+            manifest = json.load(tar.extractfile(f"{name}/release.json"))
+        except KeyError as error:
+            raise Refused(f"{archive.name}: {error.args[0]}") from None
+    if not launcher.mode & 0o100:
+        raise Refused(f"{name}/bin/lyracore is not executable")
+    for key, expected in (("version", version), ("core_commit", commit)):
+        if manifest[key] != expected:
+            raise Refused(f"release.json says {key} {manifest[key]}, not {expected}")
+    return digest
+
+
+def release_page_text(text, tag):
+    """Notes for a Release page, where relative links are dead and each line break shows."""
+
+    def absolute(match):
+        path = posixpath.normpath(posixpath.join(posixpath.dirname(NOTES), match[1]))
+        return f"](https://github.com/{REPO}/blob/{tag}/{path}{match[2] or ''})"
+
+    lines = []
+    fenced = False
+    joinable = False
+    for line in text.splitlines():
+        content = line.strip()
+        fence = content.startswith("```")
+        starts_block = re.match(r"([-*+] |\d{1,2}[.)] |#|\||>|```)", content)
+        if joinable and content and not starts_block:
+            lines[-1] += " " + content
+        else:
+            lines.append(line)
+        fenced ^= fence
+        joinable = bool(content) and not (fenced or fence or content.startswith(("#", "|")))
+    return re.sub(r"\]\((\.\.?/[^)#]*)(#[^)]*)?\)", absolute, "\n".join(lines) + "\n")
+
+
+def publish(version, run_id, yes):
+    if not re.fullmatch(r"\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?", version):
+        raise Refused(f"'{version}' is not a Release version, such as 0.1.0-alpha.1")
+    tag = f"v{version}"
+    name = f"lyracore-{version}-{PLATFORM}"
+    check_tag_is_free(tag)
+    commit, branch = check_run(run_id, name)
+    readme = output("git", "show", f"{commit}:README.md")
+
+    folder = ROOT / "target/publish-release" / tag
+    shutil.rmtree(folder, ignore_errors=True)
+    folder.mkdir(parents=True)
+    print(f"Downloading {name} from run {run_id}...", flush=True)
+    output("gh", "run", "download", str(run_id), "--repo", REPO, "--name", name, "--dir", str(folder))
+    archive = folder / f"{name}.tar.gz"
+    checksum = folder / f"{name}.tar.gz.sha256"
+    digest = check_archive(archive, checksum, name, version, commit)
+    notes = folder / "release-notes.md"
+    notes.write_text(release_page_text((ROOT / NOTES).read_text(encoding="utf-8"), tag), encoding="utf-8")
+
+    print(f"Commit   {commit} ({branch})")
+    print(f"SHA-256  {digest}")
+    print(f"Notes    {notes}, from {NOTES} in this checkout")
+    if f"/{tag}/install.sh" not in readme:
+        print(f"Warning: README.md at that commit does not fetch install.sh from {tag}.")
+
+    commands = [
+        ["git", "tag", tag, commit],
+        ["git", "push", "origin", f"refs/tags/{tag}"],
+        ["gh", "release", "create", tag, "--repo", REPO, "--verify-tag"]
+        + (["--prerelease"] if "-" in version else [])
+        + ["--title", f"LyraCore {version}", "--notes-file", str(notes), str(archive), str(checksum)],
+    ]
+    print("\nRunning:" if yes else "\nDry run. With --yes, this script runs:")
+    for index, command in enumerate(commands):
+        print(f"  {shlex.join(command)}", flush=True)
+        if yes and subprocess.run(command, cwd=ROOT).returncode:
+            rest = "\n".join(f"  {shlex.join(left)}" for left in commands[index:])
+            raise Refused(f"that command failed. Fix the cause, then run the rest by hand:\n{rest}")
+    if yes:
+        print(f"\nPublished https://github.com/{REPO}/releases/tag/{tag}")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
+    parser.add_argument("version", help="the Release version, such as 0.1.0-alpha.1")
+    parser.add_argument("run_id", type=int, help="the Release workflow run that built it")
+    parser.add_argument("--yes", action="store_true", help="push the tag and publish the Release")
+    args = parser.parse_args()
+    try:
+        publish(args.version.removeprefix("v"), args.run_id, args.yes)
+    except Refused as error:
+        print(f"publish-release: {error}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
