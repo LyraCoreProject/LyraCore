@@ -103,6 +103,7 @@ fn start(ctx: &ReducerContext, unit: &WorldEntity, player: u64) -> bool {
         saved: 0,
         lost: 0,
     });
+    super::tick::idle_wait::wake(ctx, unit.guid);
     let _ = apply_relay_npc_flags(ctx, unit.guid, u32::MAX, RelayFlagOperation::Remove);
     true
 }

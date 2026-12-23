@@ -50,24 +50,24 @@ A firing is due every 125 ms, so the median Sense firing is already late.
    formation, is distracted or has just started a leg is visited at every firing, as before.
 3. **A wait ends at a known time**: the end of the leg or pause, later the next EventAI timer.
 4. **A change from outside ends the wait**: a new leg, waypoint, entry or map in
-   `WorldEntity::update`, a changed movement intent, a scripted follow. Each goes through one writer.
-5. **Each creature has its own beat**, one cycle in the eight of a Sense period, and is visited on it
-   even while it waits. A forgotten wake-up therefore shows as a creature up to 4 seconds late, not
-   as a frozen one. The beat also replaces the shared Sense firing as the moment an unobserved
-   creature may start to wander, which spreads those 450 steps over eight firings.
-6. **Sight will run for what moved.** A unit that moves makes the creatures near it look, at most once
-   a second (`PROXIMITY_PERIOD_MICROS`).
+   `WorldEntity::update`, a changed movement intent, a scripted follow, a joined group. **New code
+   that makes an idle creature move by any other row must call `idle_wait::wake`.**
+5. **Each creature has its own beat**, one cycle in the eight of a Sense period, and is visited on
+   it even while it waits. If it then has something to do, its wait ends. A forgotten wake-up
+   therefore shows as a creature up to 4 seconds late, not as a frozen one. The beat also replaces
+   the shared Sense firing as the moment an unobserved creature may start to wander, which spreads
+   those 450 steps over eight firings.
+6. **Sight will run for what moved.** A unit that moves makes the creatures near it look, at most
+   once a second (`PROXIMITY_PERIOD_MICROS`).
 7. **Only the sliced world pass uses waits and beats.** A pass at any other interval visits every
    creature, as the durable suites that arm one expect.
 
 ## 3. What changes for players and tests
 
 An unobserved creature starts to wander on its own beat instead of together with its slice, as often
-as before. An observed one sets off when it did before; a test compares a minute of both. Creatures
-roll in another order, so conformance traces that hold those rolls may need recording again.
-
-A follow that starts without a changed intent, such as a quest escort with its own table, can start up
-to 4 seconds late if the creature was waiting.
+as before. When a player walks up to one whose pause is over, it sets off within 4 seconds instead
+of half a second. After that it sets off when it did before. Creatures roll in another order, so
+conformance traces that hold those rolls may need recording again.
 
 ## 4. Expected gain
 
@@ -88,8 +88,8 @@ An estimate, not a measurement: from 81 ms a firing to about 17 to 25 ms, **3 to
 
 ## 6. Stages
 
-Each stage ships by itself and is measured on a full-world Realm against the one before it. Work stops
-if stage 2 does not remove most of the idle time on Move firings.
+Each stage ships by itself and is measured on a full-world Realm against the one before it. Work
+stops if stage 2 does not remove most of the idle time on Move firings.
 
 | Stage | Change |
 | --- | --- |

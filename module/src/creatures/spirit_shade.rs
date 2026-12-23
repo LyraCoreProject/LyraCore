@@ -178,6 +178,7 @@ pub(super) fn update(ctx: &ReducerContext, scope: &TickScope) {
         } else {
             row.reveal_at = 0;
             rows.creature_guid().update(row);
+            super::tick::idle_wait::wake(ctx, guid);
         }
         crate::aoi::refresh_entity(ctx, guid);
         if offer {

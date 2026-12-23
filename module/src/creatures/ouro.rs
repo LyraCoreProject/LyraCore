@@ -200,6 +200,7 @@ fn update_mounds(ctx: &ReducerContext, scope: &TickScope, now: u64) {
                 leg::stop(ctx, &mut mound);
                 mound.leg_ends_ms = 0;
                 mound.update(ctx);
+                super::tick::idle_wait::wake(ctx, guid);
             }
             rows.creature_guid().update(row);
         }

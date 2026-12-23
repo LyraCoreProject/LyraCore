@@ -470,7 +470,8 @@ pub(crate) trait IdleSink {
     fn sleeping_returns(&self, active: &HashSet<u64>, scope: &TickScope) -> HashSet<u64>;
     /// The creatures of `slice` with nothing to do at `now_ms`.
     fn idle_waiting(&self, slice: TickSlice, now_ms: u64) -> HashSet<u64>;
-    fn wait_idle(&mut self, guid: u64, until_ms: u64);
+    fn wait_idle(&mut self, c: &IdleCreature, until_ms: u64);
+    fn wake_idle(&mut self, guid: u64);
     fn route_of(&self, guid: u64) -> Vec<Waypoint>;
     fn script_repeat(&self, guid: u64) -> Option<bool>;
     fn finish_script_path(&mut self, guid: u64);
@@ -2812,10 +2813,14 @@ fn idle_movement<W: IdleSink + MotionSink + PursuitSink>(
     for c in candidates {
         visited += 1;
         let wait = idle_step(w, tick, &c);
-        if tick.beat.is_some() {
-            if let Some(wait) = wait {
-                w.wait_idle(c.guid, wait.until_ms(tick, &c));
-            }
+        let Some(beat) = tick.beat else {
+            continue;
+        };
+        match wait {
+            Some(wait) => w.wait_idle(&c, wait.until_ms(tick, &c)),
+            // Only a creature on its beat can still have a wait to end.
+            None if beat.visits(c.guid) => w.wake_idle(c.guid),
+            None => {}
         }
     }
     visited
@@ -2830,7 +2835,6 @@ enum IdleWait {
 
 impl IdleWait {
     // A second past the Sense period, so a late firing does not end the wait before the beat.
-    // The limit also drops the rows of creatures that fell asleep out of the index range.
     const BEAT_MS: u64 = MOVE_TICK_MICROS as u64 * SENSE_EVERY_N_TICKS as u64 / 1000 + 1000;
 
     fn until_ms(self, tick: &TickContext, c: &IdleCreature) -> u64 {
@@ -2842,8 +2846,7 @@ impl IdleWait {
     }
 }
 
-/// The awake creatures that idle movement visits at this firing. A creature on its beat is
-/// visited even while it waits, so a missed wake-up lasts at most one Sense period.
+/// The awake creatures that do not wait, and those on their beat.
 fn idle_visits<'a>(
     w: &impl IdleSink,
     tick: &TickContext,
@@ -2862,8 +2865,7 @@ fn idle_visits<'a>(
     )
 }
 
-/// Moves one idle creature. Returns how long it can be skipped, or `None` to visit it again at
-/// the next firing.
+/// Moves one idle creature. `None` visits it again at the next firing.
 fn idle_step<W: IdleSink + MotionSink + PursuitSink>(
     w: &mut W,
     tick: &TickContext,

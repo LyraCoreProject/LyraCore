@@ -90,6 +90,8 @@ pub(crate) fn accept(ctx: &ReducerContext, guid: u64, player: u64, quest: u32) {
         bomb_guid,
         time::now_ms(ctx),
     ));
+    super::tick::idle_wait::wake(ctx, guid);
+    super::tick::idle_wait::wake(ctx, bomb_guid);
 }
 
 // A paused follower holds its position instead of resuming the spawn patrol or walking home.
