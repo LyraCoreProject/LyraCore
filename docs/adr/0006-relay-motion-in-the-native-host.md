@@ -19,7 +19,10 @@ transaction: keep the fast path out of the database and cross into it on purpose
    to skip.
 2. A Motion Permit, one Module row per World Session, allows the relay. The Module holds it while
    the Character moves on foot and freely: alive or a ghost, not on a taxi, a Transport or a
-   loading screen, and not held in place. It withdraws the permit in the transaction that ends any
+   loading screen, and not held in place. While a creature or pet attacks the Character, every
+   heartbeat must reach the Module for chase and melee checks. The Module checks the permit again
+   for both victims when the attacker switches targets and for the last victim when it stops.
+   It withdraws the permit in the transaction that ends any
    of those, and when the World Session leaves the world. Without a permit, movement takes the
    Module path, which relays each movement in the transaction that applies it (since 2026-11-29;
    it was staged for a 50 ms motion tick before). A Host relay can overtake a Module relay only
