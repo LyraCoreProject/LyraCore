@@ -6,13 +6,15 @@ import json
 import math
 from pathlib import Path
 import re
-from statistics import median
+from statistics import mean, median
 from struct import pack
 import threading
 import time
+from urllib.request import ProxyHandler, build_opener
 
 from paths.first_level import CAMP_ROAD, vermin
 from paths.race_starts import STARTS, attack, visible
+from unit_bench import delta, parse_metrics
 from walk_client import Client, check
 
 
@@ -71,7 +73,7 @@ def growth(before, after):
 
 
 def passes(directory, start, end):
-    durations, intervals = [], []
+    durations, pairs = [], []
     previous = sweep = None
     for path in sorted(directory.glob('*.log')):
         if path.stat().st_mtime < start:
@@ -90,18 +92,72 @@ def passes(directory, start, end):
                     sweep = stamp - float(match[1]) * {'ns': 1e-9, 'µs': 1e-6, 'ms': .001, 's': 1}[match[2]]
                 if not message.startswith('tick_creatures pass rows-visited:'):
                     continue
-                part = re.search(r'scope=global\(slice (\d+)/(\d+)', message)
+                part = re.search(r'scope=global\(slice (\d+)/(\d+).* cadence=(\w+)', message)
                 if part and sweep is not None and sweep >= start:
-                    index, slices = map(int, part.groups())
-                    durations.append((stamp - sweep) * 1000)
+                    index, slices = int(part[1]), int(part[2])
+                    duration = round((stamp - sweep) * 1000, 3)
+                    durations.append(duration)
                     # The Module profiles the first five seconds of each minute.
                     if previous:
-                        last, prior = previous
+                        last, prior, kind, cost = previous
                         if last // 60 == sweep // 60 and (prior + 1) % slices == index:
-                            intervals.append((sweep - last) * 1000)
-                    previous = sweep, index
+                            pairs.append((kind, cost, round((sweep - last) * 1000, 3)))
+                    previous = sweep, index, part[3], duration
                 sweep = None
-    return durations, intervals
+    return durations, pairs
+
+
+def scheduler_rows(pairs):
+    rows = ['## Scheduled firings', '',
+            'A gap ≥187.5 ms counts once against the preceding pass. The prediction uses the first',
+            '125 ms boundary strictly after that pass, assuming it started on time. Only consecutive',
+            'global slices within the same profile window contribute to either mean.', '',
+            '| Preceding pass | Intervals | Skipped ≥1 slot | Predicted mean ms | Observed mean ms |',
+            '|---|---:|---:|---:|---:|']
+    for kind in ('All', 'Move', 'Proximity', 'Sense'):
+        sample = [(duration, gap) for name, duration, gap in pairs if kind in ('All', name)]
+        if not sample:
+            rows.append(f'| {kind} | 0 | — | — | — |')
+            continue
+        skipped = sum(gap >= 187.5 for _, gap in sample)
+        predicted = mean((math.floor(duration / 125) + 1) * 125 for duration, _ in sample)
+        observed = mean(gap for _, gap in sample)
+        rows.append(f'| {kind} | {len(sample)} | {skipped} | {predicted:.2f} | {observed:.2f} |')
+    return rows
+
+
+def metrics(endpoint):
+    url = f'http://{endpoint.host}:{endpoint.http_port}/v1/metrics'
+    try:
+        with build_opener(ProxyHandler({})).open(url, timeout=10) as response:
+            return parse_metrics(response.read().decode())
+    except (OSError, ValueError):
+        return {}
+
+
+def executor_rows(before, after):
+    if not before or not after:
+        return []
+    wasm, total, calls = Counter(), Counter(), Counter()
+    for (name, labels), value in delta(before, after).items():
+        reducer = dict(labels).get('reducer')
+        if not reducer:
+            continue
+        if name.removesuffix('_total') == 'reducer_wasm_time_usec':
+            wasm[reducer] += value / 1e6
+        if name == 'spacetime_reducer_plus_query_duration_sec_sum':
+            total[reducer] += value
+        if name == 'spacetime_reducer_plus_query_duration_sec_count':
+            calls[reducer] += value
+    if (calls['tick_creatures'] <= 0 or wasm['tick_creatures'] <= 0
+            or any(value < 0 for group in (wasm, calls, total) for value in group.values())):
+        return []
+    rows = ['## Reducer execution', '', 'Counter differences include short calls. The two times overlap.',
+            '', '| Reducer | Calls | Wasm seconds | Reducer plus query seconds |', '|---|---:|---:|---:|']
+    for name in sorted(calls.keys() | wasm.keys(), key=lambda key: -wasm[key]):
+        if calls[name] or wasm[name]:
+            rows.append(f'| `{name}` | {calls[name]:.0f} | {wasm[name]:.6f} | {total[name]:.6f} |')
+    return rows
 
 
 def host_errors(log):
@@ -134,7 +190,7 @@ def positions(cli, players):
     return result
 
 
-def measure(realm, cli, players, minutes, pid):
+def measure(realm, cli, endpoint, players, minutes, pid):
     root = realm/'.lyracore/native-data'
     replica = root/'replicas/1'
     stats = [Counter() for p in players]
@@ -146,6 +202,7 @@ def measure(realm, cli, players, minutes, pid):
     prior = positions(cli, players)
     check(len(prior) == len(players), 'incomplete login')
     missing = set()
+    counters = metrics(endpoint)
     before = segment_sizes(replica)
     path = root/'logs/spacetime-standalone.log'
     with path.open('rb') as log:
@@ -178,13 +235,14 @@ def measure(realm, cli, players, minutes, pid):
             rate = growth(before, segment_sizes(replica)) / elapsed / 1000
             check(path.samefile(f'/proc/self/fd/{log.fileno()}') and log.tell() <= path.stat().st_size,
                   'Host log rotated or truncated')
+            executor = executor_rows(counters, metrics(endpoint))
             errors, panics = host_errors(log)
         finally:
             stop.set()
             deadline = time.monotonic() + 30
             for thread in threads:
                 thread.join(max(0, deadline - time.monotonic()))
-    durations, intervals = passes(replica/'module_logs', start, end)
+    durations, pairs = passes(replica/'module_logs', start, end)
     totals = sum(stats, Counter())
     failures = {k: v for k, v in totals.items() if k not in ('legs', 'kills', 'populated', 'disconnects')}
     stalled = sum(t.is_alive() for t in threads)
@@ -200,13 +258,14 @@ def measure(realm, cli, players, minutes, pid):
                      f'{populated}/{n} saw creatures'),
         'Combat': (fighters > 0, f'{fighters} players finished {totals["kills"]} fights (minimum 1)'),
         'Global pass duration': timing(durations),
-        'Global firing interval': timing(intervals),
+        'Global firing interval': timing([gap for _, _, gap in pairs]),
+        'Reducer counters': (bool(executor), 'see execution table' if executor else 'missing or reset'),
         'Host RSS': (max(rss) <= 4096, f'median {median(rss):.1f}, peak {max(rss):.1f} MiB (limit 4096)'),
         'Commit log': (0 < rate <= .15 * 903.7, f'{rate:.2f} kB/s (positive, ≤135.555)'),
         'Host errors or reducer failures': (errors == 0, f'{errors} lines (limit 0)'),
         'Host panics': (panics == 0, f'{panics} lines (limit 0)'),
         'Disconnects or socket timeouts': (not totals['disconnects'], f'{totals["disconnects"]} (limit 0)'),
-    }
+    }, scheduler_rows(pairs) + [''] + executor
 
 
 def run(realm, cli, endpoint, credentials, minutes, pid):
@@ -220,7 +279,7 @@ def run(realm, cli, endpoint, credentials, minutes, pid):
             p.create(race, 1)
             p.enter()
             check(p.map == world, 'unexpected map')
-        return measure(realm, cli, players, minutes, pid)
+        return measure(realm, cli, endpoint, players, minutes, pid)
     finally:
         for p in players:
             p.close()
