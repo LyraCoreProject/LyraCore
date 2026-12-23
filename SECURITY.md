@@ -1,0 +1,54 @@
+# Security
+
+LyraCore 0.1 is an alpha. It is made for one machine, or a home network of people you trust. It is
+not made for a public Realm.
+
+## What 0.1 supports
+
+| Use | Supported |
+| --- | --- |
+| A Realm and a client on your own machine | Yes |
+| Players on a private LAN whom you trust, with `--lan` | Yes |
+| A Realm on a machine whose other users you do not trust | No |
+| A public Realm, a VPS, or any port open to the internet | No |
+
+A public Realm is not safe for three reasons:
+
+- The Module trusts the client's movement, so a modified client can cheat.
+- One player can slow the Realm for everyone. Only logons and chat have limits.
+- Traffic is not encrypted beyond the client's own packet headers. Others on the network can read
+  chat and mail.
+
+[Security on a LAN](./docs/lan-play.md#security) says what each port does and refuses.
+
+Fixes go into the next alpha. We do not patch older ones.
+
+A Package's Rust code runs inside the Module, and its Datascripts run on your machine. Install only
+Packages whose author you trust.
+
+## Report a vulnerability
+
+Send a private message to a maintainer on the [LyraCore Discord](https://discord.gg/wxWHS3Tbj).
+Do not post it in a channel, an issue or a pull request. Say which Release or commit you run, what someone
+can do, and how you found it. LyraCore is maintained by a few people in their spare time, so an
+answer can take a while.
+
+## What counts
+
+We treat these as vulnerabilities, in an alpha too:
+
+- a web page, or a player on the LAN, can change another player's Character, Items, money or mail;
+- a player gets GM commands or other Operator rights without a grant;
+- someone who is not the Operator can change the Realm through the HTTP port;
+- someone can log on to an Account without its password, or read its verifier or Session key;
+- a client, a web page or an imported file can run code on the Operator's machine.
+
+We know about these, and they are documented. Do not report them as vulnerabilities:
+
+- movement cheats with a modified client;
+- a player or a stranger who slows or fills a Realm with traffic;
+- chat and mail that can be read on the network;
+- `.speed` and `.tele`, which every new Account has in an alpha;
+- anything that needs the Operator's own files or credentials.
+
+If you are not sure, report it privately.
