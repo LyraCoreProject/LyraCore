@@ -66,10 +66,9 @@ pub(crate) fn changes_idle_movement(old: &WorldEntity, new: &WorldEntity) -> boo
 
 #[test]
 fn a_new_leg_wakes_a_waiting_creature_and_a_cell_crossing_does_not() {
-    let old = WorldEntity::blank(lyracore_shared::guid::creature(1, 7), 0, 0, [0.; 4]);
-    let mut moved = old.clone();
-    moved.x += 100.0;
-    moved.cell += 1;
+    let at = |x| WorldEntity::blank(lyracore_shared::guid::creature(1, 7), 0, 0, [x, 0., 0., 0.]);
+    let (old, mut moved) = (at(0.0), at(100.0));
+    assert_ne!(old.cell, moved.cell);
     assert!(!changes_idle_movement(&old, &moved));
     moved.leg_ends_ms += 1;
     assert!(changes_idle_movement(&old, &moved));
