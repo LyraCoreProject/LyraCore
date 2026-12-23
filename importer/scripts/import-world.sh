@@ -478,7 +478,7 @@ chk "vendors (npc_vendor)"              "$FLOOR_VENDORS" "$(n "SELECT item_entry
 echo "[world] service coverage (flagged NPCs that actually provide their service):"
 if ! command -v python3 >/dev/null 2>&1; then
   echo "  SKIP: service-coverage audit needs python3 (not found on PATH) — install it and re-run this"
-  echo "        script to get trainer/vendor/questgiver dead-NPC coverage; this does not fail the import."
+  echo "        script to check which NPCs offer services. The import can continue without this check."
 else
 COV=$(python3 - "$DB" "$SPACETIME_SERVER" <<'PYEOF'
 import subprocess, sys
@@ -494,23 +494,18 @@ spawned = {int(r[0]) for r in rows("SELECT entry FROM game_world_entity WHERE ow
 teach = {int(r[0]) for r in rows("SELECT trainer_entry FROM game_trainer_spell") if r[0].strip().isdigit()}
 sell  = {int(r[0]) for r in rows("SELECT creature_entry FROM game_npc_vendor") if r[0].strip().isdigit()}
 give  = {int(r[0]) for r in rows("SELECT creature_entry FROM game_creature_quest") if r[0].strip().isdigit()}
-KNOWN_EMPTY = {2485: "portal trainer (teleports not curated yet)",
-               4732: "riding trainer (189 mounts)",
-               2879: "pet trainer (188 pet system)",
-               15351: "PvP-rank reward vendor (no honor system yet)"}
-def audit(label, bit, providers):
+KNOWN_EMPTY = {2485, 4732, 2879, 15351}
+def audit(label, service, bit, providers):
     flagged = {e for e in spawned if e in tmpl and tmpl[e][0] & bit}
     ok = flagged & providers
-    dead = sorted(flagged - providers - set(KNOWN_EMPTY))
-    known = sorted((flagged - providers) & set(KNOWN_EMPTY))
-    names = ", ".join(f"{tmpl[e][1]}({e})" for e in dead[:12]) + (" …" if len(dead) > 12 else "")
-    mark = "ok   " if not dead else "GAP  "
-    extra = f" known-empty={len(known)} ({', '.join(KNOWN_EMPTY[e] for e in known)})" if known else ""
-    print(f"  {mark} {label}: flagged+spawned={len(flagged)} providing={len(ok)} dead={len(dead)}{extra}" + (f": {names}" if dead else ""))
+    missing = flagged - providers - KNOWN_EMPTY
+    known = (flagged - providers) & KNOWN_EMPTY
+    extra = f", {len(known)} expected to offer none" if known else ""
+    print(f"  {label} ({len(flagged)} marked) — {len(ok)} with {service}, {len(missing)} without {service}{extra}")
     return len(ok)
-t = audit("trainers (npc_flags&0x10 vs game_trainer_spell)", 0x10, teach)
-v = audit("vendors (npc_flags&0x4 vs game_npc_vendor)", 0x4, sell)
-q = audit("questgivers (npc_flags&0x2 vs game_creature_quest; quiet ones may be off-level content)", 0x2, give)
+t = audit("Trainers", "spells", 0x10, teach)
+v = audit("Vendors", "goods", 0x4, sell)
+q = audit("Quest givers", "quests", 0x2, give)
 print(f"COUNTS {t} {v} {q}")
 PYEOF
 )
@@ -616,4 +611,4 @@ else
   echo "  ok    one continent per database: spatial rows only on map(s) $(echo "$EXPECTED_MAPS" | tr '\n' ' ')"
 fi
 
-if [ "$fail" = 0 ]; then echo "[world] OK — all 1-20 blockers present"; else echo "[world] REGRESSION — see FAILs above"; exit 1; fi
+if [ "$fail" = 0 ]; then echo "[world] Import complete. All required checks passed. The imported World is ready to use."; else echo "[world] REGRESSION — see FAILs above"; exit 1; fi
