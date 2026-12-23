@@ -186,7 +186,8 @@ Account names grant no privileges. To give an Account GM commands:
 
 The grant covers every Character on the Account.
 
-**In 0.1, every new Account can use `.speed` and `.tele`.** The
+**In 0.1, every new Account can use
+[`.speed` and `.tele`](./commands.md#alpha-test-tools-or-gm-level-1-and-above).** The
 [release notes](./release-notes-0.1.md#what-does-not-work-or-not-yet) say how to turn them off.
 
 ## 6. Log in
