@@ -3557,6 +3557,10 @@ impl IdleSink for Scenario {
     fn wake_idle(&mut self, guid: u64) {
         self.idle_waits.remove(&guid);
     }
+    fn on_leg(&self, guid: u64) -> bool {
+        let legs = self.legs.borrow();
+        legs.iter().any(|leg| leg.guid == guid && leg.dur_ms > 0)
+    }
     fn idle_creatures(&self, active: &HashSet<u64>) -> Vec<IdleCreature> {
         let creatures = self.creatures.borrow();
         let routes = self.routes.borrow();
@@ -5787,6 +5791,23 @@ fn a_creature_nobody_woke_moves_at_every_firing_from_its_beat_on() {
         .map(|cycle| (cycle + 1usize).saturating_sub(beat))
         .collect();
     assert_eq!(moved, expected);
+}
+
+#[test]
+fn a_creature_that_runs_on_after_its_fight_turns_home_without_a_wait() {
+    let home = p(0.0, 0.0, 10.0);
+    let mut w = idle_wolf(home, false).flying(WOLF, home, p(20.0, 0.0, 10.0), HALF_WAY, 3_000);
+    // At 2.5 seconds it passes the leash of 15 yards. Its next beat is at 5.5 seconds.
+    for cycle in 0..6 {
+        assert_eq!(w.effects().len(), 0, "cycle {cycle}");
+        let tick = TickContext {
+            beat: Some(IdleBeat { cycle }),
+            ..w.tick(false, catch_all())
+        };
+        run_cycle(&mut w, tick);
+        w.advance_clock(500_000);
+    }
+    assert_eq!(w.effects().len(), 1);
 }
 
 #[test]
