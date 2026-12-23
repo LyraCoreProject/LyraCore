@@ -8,7 +8,7 @@
 # links each Package into packages/ and removes the links when it ends.
 set -euo pipefail
 
-STAGES=(fmt clippy module packages tools)
+STAGES=(fmt clippy module-tests packages tools)
 dry_run=false
 
 step() {
@@ -75,7 +75,7 @@ stage_clippy() {
   step cargo check --target wasm32-unknown-unknown -p lyracore-module --features=debug_reducers
 }
 
-stage_module() {
+stage_module_tests() {
   step cargo test -p lyracore-module --lib --features=debug_reducers
   step cargo test -p lyracore-module --test build_script
   step cargo test -p lyracore-module --test native_debug_gate
@@ -131,5 +131,5 @@ done
 
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 for stage in "$@"; do
-  "stage_$stage"
+  "stage_${stage//-/_}"
 done

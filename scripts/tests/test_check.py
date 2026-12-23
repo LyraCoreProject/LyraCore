@@ -8,7 +8,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 CHECK = ROOT / 'scripts/check'
-STAGES = ['fmt', 'clippy', 'module', 'packages', 'tools']
+STAGES = ['fmt', 'clippy', 'module-tests', 'packages', 'tools']
 
 
 def check(*args, cwd=ROOT, env=None):
@@ -68,7 +68,7 @@ class Run(unittest.TestCase):
 
     def test_a_failed_command_stops_the_stage_and_is_named(self):
         env = self.cargo('echo "$*" >> "$SEEN"; [[ $1 != check ]]')
-        result = check('clippy', 'module', cwd=self.directory, env=env)
+        result = check('clippy', 'module-tests', cwd=self.directory, env=env)
         self.assertEqual(result.returncode, 1)
         self.assertIn('FAILED', result.stderr)
         self.assertIn('cargo check --target wasm32-unknown-unknown', result.stderr)
