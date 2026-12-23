@@ -5,12 +5,17 @@ install no compiler and no database. To change core systems instead, see
 [Build from source](./quickstart-source.md).
 
 - **Linux x86_64 with glibc 2.35 or later**, such as Ubuntu 22.04, Debian 12 or Fedora 36 and later.
-  Other machines can build their own Release from a Source Checkout. On Windows, follow the
-  [Windows guide](./windows.md) first, then this page inside Ubuntu.
+  Other Linux (glibc) and macOS machines, x86_64 or arm64, can build their own Release from a Source
+  Checkout. On Windows, install WSL2 and Ubuntu with
+  [step 1 of the Windows guide](./windows.md#1-install-wsl2-and-ubuntu), then follow this page inside
+  Ubuntu.
 - **OpenSSL 3 or newer** on your PATH, for the keys that `lyracore start` creates.
 - **`python3`**, for the world import.
 - **Alpha.** The debug commands are compiled in, and only the Operator can call them. A new alpha has
-  no update path: it needs a new project folder and a new import. The
+  no update path: it needs a new project folder and a new import. A project folder runs only with the
+  Release that made it, and installing another Release makes `lyracore` run the new one. Stop the old
+  Realm before you do that. If a [service](#keep-the-realm-running) starts your Realm, put the new
+  folder's path in it. The
   [0.1 release notes](./release-notes-0.1.md) say what works and what does not.
 - **Local only.** Everything binds to `127.0.0.1`. Read [Security](./lan-play.md#security) before you
   open a port.
@@ -60,9 +65,16 @@ lyracore start
 
 `start` runs the Release's SpacetimeDB and publishes the Realm. It reports success only after the
 world listener sends a WoW authentication challenge. On a slow machine, allow up to five minutes
-for HTTP to start, time for the Module to publish, then up to five minutes for the world listener.
-`lyracore stop` stops it and keeps its data.
-`lyracore status` and `lyracore logs` show what runs.
+for the database to open, time for the Module to publish, then up to five minutes for the world
+listener.
+
+`lyracore stop` saves every Character and stops the Realm. If it says that it did not save every
+Character, read the log it names. The next start keeps Accounts, Characters and the imported world,
+and places every creature again from its spawn data.
+[What a restart ends](./native-operations.md#what-a-restart-ends) lists what does not survive.
+
+`lyracore status` shows what runs. `lyracore logs` shows the end of the Host's logs, which are in
+`.lyracore/logs/`.
 
 `start` returns when the Realm is ready and leaves it running in the background. You can close the
 terminal. The Realm does not start again after a reboot, and logging out can end it, depending on
@@ -99,6 +111,10 @@ and other programs. Long stages print their name and elapsed time every 30 secon
 A finished import ends by saying that it is complete and that the content checks passed. Counts of
 quest givers without quests or vendors without goods before that do not mean that it failed.
 
+The first import turns collision on, and another import refuses to run while it is on. To import
+again, first run the `set_vmap_enabled false` command that the refusal prints. Collision then stays off until
+you run the `set_vmap_enabled true` command that the import prints.
+
 Read `World Source findings` at the end for the snapshot commit and any content skipped
 because of new upstream values. Run `lyracore import check` to confirm readiness.
 [Importing the world](./importing-the-world.md#which-snapshot-it-uses) explains the
@@ -111,8 +127,12 @@ lyracore account create admin
 ```
 
 Use 1 to 16 printable ASCII characters for the password. Case does not matter. Running the
-command again sets a new password. Account names grant no privileges. To give a character
-GM commands after you create it, run `lyracore character gm NAME true` in the project folder.
+command again sets a new password. Account names grant no privileges. To give an Account GM
+commands, create a Character on it, then run `lyracore character gm NAME true` in the project folder
+with the name of that Character. The grant covers every Character on the Account.
+
+In this alpha every new Account can use `.speed` and `.tele`. The
+[release notes](./release-notes-0.1.md#what-does-not-work-or-not-yet) say how to turn them off.
 
 ## 6. Log in
 
@@ -160,7 +180,8 @@ starts again after a reboot.
 `enable-linger` lets your services run while you are logged out. From now on, use
 `systemctl --user stop lyracore` and `systemctl --user start lyracore`. The service does not restart
 a Realm that crashes, and systemd still calls it active then. `lyracore status` in the project folder
-shows whether the Realm runs.
+shows whether the Realm runs. After a crash, use `systemctl --user restart lyracore`, because `start`
+does nothing while systemd calls the service active.
 
 ## Change the server with Packages
 
@@ -174,6 +195,9 @@ lyracore packages apply
 [Packages](../packages/README.md) says how to write one. A Package with Rust code changes the
 Module itself. A Release cannot compile it, so it refuses the Package. Use
 [Build from source](./quickstart-source.md) and `lyracore build` for that.
+
+`lyracore packages new` and `lyracore client sync` also need a Source Checkout. With a Release, make
+the Package folder yourself. A Release does not install a Package's client files.
 
 ## Next
 
