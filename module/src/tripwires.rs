@@ -3383,6 +3383,8 @@ mod combat_rows_forget_tripwire {
         "store_list_timers",
         "teleport_facing",
         "turn", // Only changes orientation, like face without a spline.
+        "wait_idle",
+        "wake_idle",
         "watch_autocast",
     ];
 
