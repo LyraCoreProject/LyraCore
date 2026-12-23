@@ -981,9 +981,12 @@ fn advance(
 
 #[reducer]
 pub fn advance_remulos(ctx: &ReducerContext, row: RemulosEscort) {
+    if !time::scheduler_authorized(ctx) {
+        return;
+    }
     use RemulosStep::*;
     let escorts = ctx.db.game_remulos_escort();
-    if !time::scheduler_authorized(ctx) || !escorts.scheduled_id().delete(row.scheduled_id) {
+    if !escorts.scheduled_id().delete(row.scheduled_id) {
         return;
     }
     let Some(keeper) = ctx

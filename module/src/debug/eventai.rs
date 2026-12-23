@@ -10,6 +10,7 @@ const FIXTURE_OWNER_GUID: u64 = packed_creature_spawn_guid(FIXTURE_OWNER_ENTRY, 
 
 #[reducer]
 pub fn debug_verify_eventai_spell_guardian_cleanup(ctx: &ReducerContext) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     crate::creatures::replace_relay_catalogue_for_debug(ctx, "")?;
     let owner = ctx
         .db
@@ -138,6 +139,7 @@ pub fn debug_verify_eventai_spell_guardian_cleanup(ctx: &ReducerContext) -> Resu
 
 #[reducer]
 pub fn debug_verify_eventai_summon_expiry(ctx: &ReducerContext) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     let owner = ctx
         .db
         .game_world_entity()

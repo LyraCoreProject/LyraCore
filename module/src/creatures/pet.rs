@@ -937,13 +937,16 @@ pub fn debug_pet_command(
     data: u32,
     target_guid: u64,
 ) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     Ok(apply_pet_command(ctx, owner_guid, data, target_guid)?)
 }
 
 #[cfg(feature = "debug_reducers")]
 #[reducer]
-pub fn debug_dismiss_pet(ctx: &ReducerContext, owner_guid: u64) {
+pub fn debug_dismiss_pet(ctx: &ReducerContext, owner_guid: u64) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     dismiss_live_pet(ctx, owner_guid);
+    Ok(())
 }
 
 /// The summoner retains the pet slot even while another unit commands it.

@@ -51,6 +51,9 @@ pub fn debug_encounter_spawn_wave(
     orientation: f32,
 ) -> Result<(), String> {
     crate::helpers::require_operator(ctx)?;
+    if count > 1024 {
+        return Err("cannot stage more than 1024 units".into());
+    }
     let entries = vec![entry; count as usize];
     let guids = crate::encounter::spawn_wave(
         ctx,
@@ -128,8 +131,8 @@ pub fn debug_sweep_encounter_state(ctx: &ReducerContext, instance_id: u64) -> Re
 
 #[reducer]
 pub fn debug_stadium_finale(ctx: &ReducerContext, instance: u64) -> Result<(), String> {
-    use crate::encounter::dungeons::blackrock_spire::stadium::{self, game_stadium, StadiumPhase};
     crate::helpers::require_operator(ctx)?;
+    use crate::encounter::dungeons::blackrock_spire::stadium::{self, game_stadium, StadiumPhase};
     stadium::enter(ctx, instance);
     let rows = ctx.db.game_stadium();
     let mut arena = rows

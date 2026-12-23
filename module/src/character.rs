@@ -1168,6 +1168,7 @@ pub(crate) fn cascade_delete_character(ctx: &ReducerContext, character_guid: u64
 #[cfg(feature = "debug_reducers")]
 #[reducer]
 pub fn debug_delete_character(ctx: &ReducerContext, character_guid: u64) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     if crate::native::realm_auction::pending(ctx, character_guid) {
         return Err("CHAR_AUCTION_TRANSACTION_PENDING".into());
     }

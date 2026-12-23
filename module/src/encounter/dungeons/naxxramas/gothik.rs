@@ -587,13 +587,15 @@ fn ground(ctx: &ReducerContext, boss: &WorldEntity, gate: Position, t: &mut Goth
 
 #[reducer]
 pub fn advance_gothik(ctx: &ReducerContext, timer: GothikTimer) {
+    if !time::scheduler_authorized(ctx) {
+        return;
+    }
     let mut t = timer;
-    if !time::scheduler_authorized(ctx)
-        || !ctx
-            .db
-            .game_gothik_timer()
-            .scheduled_id()
-            .delete(t.scheduled_id)
+    if !ctx
+        .db
+        .game_gothik_timer()
+        .scheduled_id()
+        .delete(t.scheduled_id)
         || !crate::instance::run_is_live(ctx, t.instance_id, MAP)
         || get_encounter_state(ctx, t.instance_id, ID) != ENCOUNTER_IN_PROGRESS
     {

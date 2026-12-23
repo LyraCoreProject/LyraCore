@@ -523,13 +523,15 @@ fn mana_user_in_range(ctx: &ReducerContext, boss: &WorldEntity) -> bool {
 
 #[reducer]
 pub fn advance_heigan(ctx: &ReducerContext, timer: HeiganTimer) {
+    if !time::scheduler_authorized(ctx) {
+        return;
+    }
     let mut timer = timer;
-    if !time::scheduler_authorized(ctx)
-        || !ctx
-            .db
-            .game_heigan_timer()
-            .scheduled_id()
-            .delete(timer.scheduled_id)
+    if !ctx
+        .db
+        .game_heigan_timer()
+        .scheduled_id()
+        .delete(timer.scheduled_id)
         || !crate::instance::run_is_live(ctx, timer.instance_id, MAP)
         || get_encounter_state(ctx, timer.instance_id, HEIGAN) != ENCOUNTER_IN_PROGRESS
     {

@@ -108,6 +108,7 @@ pub fn debug_explore_at(
     x: f32,
     y: f32,
 ) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     let mut e = crate::helpers::live_entity(ctx, guid)?;
     e.map_id = map_id;
     e.x = x;

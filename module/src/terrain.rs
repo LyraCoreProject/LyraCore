@@ -342,6 +342,7 @@ fn terrain_liquid(
 #[cfg(feature = "debug_reducers")]
 #[reducer]
 pub fn debug_check_submerged(ctx: &ReducerContext, guid: u64) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     let entity = crate::helpers::live_entity(ctx, guid)?;
     if !entity.is_player() {
         return Err(format!("guid {guid} is not a player"));

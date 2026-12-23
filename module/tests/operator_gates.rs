@@ -8,8 +8,6 @@ use support::{module_bytes, schema_section, Standalone};
 
 const OPEN: &[&str] = &["claim_operator"];
 
-const OPEN_PREFIX: &str = "debug_";
-
 const GATE_REFUSALS: &[&str] = &[
     "operator only",
     "loot:boundary_operator_rejected",
@@ -25,8 +23,24 @@ fn every_operator_reducer_refuses_an_anonymous_caller() {
     shard.assert_call("install_guid_range", &["0"]);
     shard.assert_call("debug_spawn_player_entity", &["1"]);
 
+    for (name, args) in [
+        (
+            "debug_bench_los",
+            &["0", "0", "0", "1", "1", "257", "1", "false"][..],
+        ),
+        (
+            "debug_bench_collision_gate",
+            &["0", "0", "0", "1", "1", "257", "1"][..],
+        ),
+    ] {
+        assert_refused(&shard.call(name, args), "1 to 256 directions");
+    }
+
     let gated = operator_reducers(&shard.describe());
     for known in [
+        "debug_grant_item",
+        "debug_delete_character",
+        "debug_bench_los",
         "gw_player_login",
         "realm_mail_send",
         "set_realm_address",
@@ -171,9 +185,13 @@ fn assert_refused(output: &std::process::Output, refusal: &str) {
     assert!(!output.status.success() && text.contains(refusal), "{text}");
 }
 
-// The result reducers of the outboxes that Peer Calls replace, and the channel's own. SpacetimeDB
-// 2.14 lets a database's owner call a result reducer, so each refuses a caller other than the host.
+// SpacetimeDB 2.14 lets a database's owner call a result reducer.
 const HOST_RESULTS: &[&str] = &[
+    "peer_hello_answered",
+    "world_session_end_answered",
+    "selection_answered",
+    "world_entry_answered",
+    "return_answered",
     "peer_call_answered",
     "package_creation_answered",
     "package_guild_answered",
@@ -262,7 +280,6 @@ fn operator_reducers(schema: &Value) -> Vec<(String, Vec<String>)> {
             let callable = reducer["visibility"].get("ClientCallable").is_some();
             let open = !callable
                 || OPEN.contains(&name)
-                || name.starts_with(OPEN_PREFIX)
                 || scheduled.contains(&name)
                 || lifecycle.contains(&name);
             let args = reducer["params"]["elements"]

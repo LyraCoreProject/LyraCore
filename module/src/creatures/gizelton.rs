@@ -447,9 +447,12 @@ impl Caravan {
 
 #[reducer]
 pub fn advance_gizelton(ctx: &ReducerContext, row: Caravan) {
+    if !time::scheduler_authorized(ctx) {
+        return;
+    }
     let mut row = row;
     let table = ctx.db.game_gizelton_caravan();
-    if !time::scheduler_authorized(ctx) || !table.scheduled_id().delete(row.scheduled_id) {
+    if !table.scheduled_id().delete(row.scheduled_id) {
         return;
     }
     let Some(cork) = ctx

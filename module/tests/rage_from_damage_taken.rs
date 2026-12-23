@@ -22,6 +22,7 @@ const PERIODIC_LOG: u8 = 6;
 fn a_warrior_gains_rage_from_spell_and_periodic_damage_taken() {
     let mut standalone = Standalone::start("rage-from-damage-taken");
     standalone.publish_module();
+    standalone.assert_call("claim_operator", &[]);
     standalone.clear_schedule("game_creature_move_schedule");
     standalone.clear_schedule("game_melee_schedule");
     standalone.assert_call("debug_spawn_player_entity", &[&WARRIOR.to_string()]);

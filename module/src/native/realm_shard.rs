@@ -222,10 +222,11 @@ pub fn selection_answered(
     ctx: &ReducerContext,
     request: SelectionRequest,
     result: Result<(), String>,
-) {
+) -> Result<(), String> {
+    crate::peer::require_host_result(ctx)?;
     let connection_id = ConnectionId::from_u128(request.connection);
     let Err(error) = result else {
-        return;
+        return Ok(());
     };
     // IDC retries Transport Loss; this callback carries the receiver's durable outcome.
     if matches!(
@@ -239,7 +240,7 @@ pub fn selection_answered(
         if request.opcode == CMSG_CHAR_ENUM_OPCODE || super::rollback::replies_in(&error).is_none()
         {
             fail_selection(ctx, request.selection_id);
-            return;
+            return Ok(());
         }
         ctx.db
             .game_pending_selection()
@@ -251,14 +252,15 @@ pub fn selection_answered(
         if at_selection(ctx, connection_id).is_some() {
             super::disconnect(ctx, connection_id);
         }
-        return;
+        return Ok(());
     };
     if at_selection(ctx, connection_id).is_none() {
-        return;
+        return Ok(());
     }
     for (opcode, body) in packets {
         super::send_raw(ctx, connection_id, opcode, body, false);
     }
+    Ok(())
 }
 
 #[table(accessor = game_world_entry, outbox(remote::idc_world_entry))]
@@ -354,7 +356,12 @@ fn entering(pending: &PendingSelection, world: Identity, now: Timestamp) -> bool
 const RENAME_REQUIRED: &str = "Character name requires a rename";
 
 #[reducer(on_result(game_world_entry))]
-pub fn world_entry_answered(ctx: &ReducerContext, entry: WorldEntry, result: Result<(), String>) {
+pub fn world_entry_answered(
+    ctx: &ReducerContext,
+    entry: WorldEntry,
+    result: Result<(), String>,
+) -> Result<(), String> {
+    crate::peer::require_host_result(ctx)?;
     let connection_id = ConnectionId::from_u128(entry.connection);
     // An IDC error rolls back the World Shard transaction. Commit the rename
     // separately, even when the requesting connection has already gone away.
@@ -373,10 +380,10 @@ pub fn world_entry_answered(ctx: &ReducerContext, entry: WorldEntry, result: Res
         }
     }
     let Some(connection) = at_selection(ctx, connection_id) else {
-        return;
+        return Ok(());
     };
     let NativeWorldState::CharacterSelection { account_id } = connection.state else {
-        return;
+        return Ok(());
     };
     if !ctx
         .db
@@ -385,7 +392,7 @@ pub fn world_entry_answered(ctx: &ReducerContext, entry: WorldEntry, result: Res
         .find(connection_id)
         .is_some_and(|pending| entering(&pending, entry.database.0, ctx.timestamp))
     {
-        return;
+        return Ok(());
     }
     if let Err(error) = result {
         cancel_selection(ctx, connection_id);
@@ -398,7 +405,7 @@ pub fn world_entry_answered(ctx: &ReducerContext, entry: WorldEntry, result: Res
             ),
             false,
         );
-        return;
+        return Ok(());
     }
     let aways = ctx.db.game_native_away();
     if let Some(previous) = aways.account_id().find(account_id) {
@@ -429,6 +436,7 @@ pub fn world_entry_answered(ctx: &ReducerContext, entry: WorldEntry, result: Res
     });
     super::replacement::arm_revocation_check(ctx);
     super::handoff::write_marker(ctx, connection_id, entry.database.0);
+    Ok(())
 }
 
 #[table(accessor = game_account_update, outbox(remote::idc_account_update))]
@@ -765,10 +773,15 @@ fn queue_return(
 }
 
 #[reducer(on_result(game_return_to_selection))]
-pub fn return_answered(ctx: &ReducerContext, call: ReturnToSelection, result: Result<(), String>) {
+pub fn return_answered(
+    ctx: &ReducerContext,
+    call: ReturnToSelection,
+    result: Result<(), String>,
+) -> Result<(), String> {
+    crate::peer::require_host_result(ctx)?;
     let connection_id = ConnectionId::from_u128(call.connection);
     if at_selection(ctx, connection_id).is_none() {
-        return;
+        return Ok(());
     }
     match result {
         Ok(()) => super::handoff::write_marker(ctx, connection_id, call.database.0),
@@ -777,6 +790,7 @@ pub fn return_answered(ctx: &ReducerContext, call: ReturnToSelection, result: Re
             super::disconnect(ctx, connection_id);
         }
     }
+    Ok(())
 }
 
 #[table(accessor = game_world_session_closed, outbox(remote::idc_world_session_closed))]

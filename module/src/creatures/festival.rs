@@ -325,12 +325,15 @@ fn emerge(ctx: &ReducerContext, guid: u64) {
 
 #[reducer]
 pub fn omen_entrance(ctx: &ReducerContext, row: OmenEntrance) {
+    if !crate::time::scheduler_authorized(ctx) {
+        return;
+    }
     use super::eventai::{
         movement, DefaultMovement, IdleMovementIntent, MovementOperation, RandomMovementIntent,
         SoundPlayback,
     };
     let guid = row.creature_guid;
-    if !crate::time::scheduler_authorized(ctx) || super::current_life_seq(ctx, guid) != row.life {
+    if super::current_life_seq(ctx, guid) != row.life {
         return;
     }
     let Some(unit) = ctx

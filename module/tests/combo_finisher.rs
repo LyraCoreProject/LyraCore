@@ -25,6 +25,7 @@ const DAMAGE_CLASS_MELEE: u8 = 2;
 fn stage_finisher(name: &str) -> (Standalone, u64) {
     let mut standalone = Standalone::start(name);
     standalone.publish_module();
+    standalone.assert_call("claim_operator", &[]);
     standalone.clear_schedule("game_creature_move_schedule");
     standalone.clear_schedule("game_melee_schedule");
     standalone.assert_call("debug_spawn_player_entity", &[&CHARACTER.to_string()]);
