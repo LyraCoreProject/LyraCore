@@ -17,6 +17,7 @@ from eventai_speech import check_eventai_speech
 from headless import (AUTH_CHALLENGE, INSTANT_LOGOUT, Logon, cast, creates, creates_for, destroys, item_pointer, packed_guid, read_exact,
                       gameobject_guid, out_of_range, spell_go_misses, spell_go_parts, spell_id, teleport_ack, values)
 from host import MODULE, TRANSFER_SECONDS, Host
+from http_door import check_http_door
 from operator_items import check_operator_items
 from operator_spells import check_operator_spells
 from operator_characters import check_operator_characters
@@ -6429,6 +6430,7 @@ SHARED = named(
     check_auctions, check_pets, check_areatriggers, check_world_objects, check_transports, check_transport_crossings, check_addon, check_chat, check_eventai_speech,
     check_sessionless_movement, check_charge_movement, check_logon_limits, check_decoder_bounds,
     check_session_expiry, check_gm_commands, check_who_bounds, check_session_revocation, check_combo_points,
+    check_http_door,
 ) | {'admission': admission.run}
 
 # Each of these checks gets its own Host, built from these options.
