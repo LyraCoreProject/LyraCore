@@ -73,6 +73,31 @@ jobs:
           if-no-files-found: error
           compression-level: 0
 
+  editor:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      NAME: ${{ needs.build.outputs.name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.build.outputs.name }}
+          path: ${{ runner.temp }}/download
+      - name: Check and unpack the archive
+        working-directory: ${{ runner.temp }}/download
+        run: |
+          sha256sum -c "$NAME.tar.gz.sha256"
+          tar -xzf "$NAME.tar.gz" -C "$RUNNER_TEMP"
+      - uses: ./.github/actions/check-editor
+        with:
+          host: ${{ runner.temp }}/${{ env.NAME }}/libexec/spacetimedb-standalone
+          module: ${{ runner.temp }}/${{ env.NAME }}/share/module.wasm
+          importer: ${{ runner.temp }}/${{ env.NAME }}/libexec/lyracore-importer
+
   # A Release user's machine: the archive and python3, nothing else. No checkout on purpose.
   clean-machine:
     needs: build
