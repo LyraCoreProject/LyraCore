@@ -49,9 +49,10 @@ A firing is due every 125 ms, so the median Sense firing is already late.
 2. **Only a creature known to be quiet waits.** One that fights, follows, returns home, keeps a
    formation, is distracted or has just started a leg is visited at every firing, as before.
 3. **A wait ends at a known time**: the end of the leg or pause, later the next EventAI timer.
-4. **A change from outside ends the wait**: a new leg, waypoint, entry or map in
-   `WorldEntity::update`, a changed movement intent, a scripted follow, a joined group. **New code
-   that makes an idle creature move by any other row must call `idle_wait::wake`.**
+4. **A change from outside ends the wait**: any new leg or turn (`CreatureSpline::store`), a new
+   waypoint, entry or map in `WorldEntity::update`, a changed movement intent, a scripted follow, a
+   joined group. **New code that makes an idle creature move by any other row must call
+   `idle_wait::wake`.**
 5. **Each creature has its own beat**, one cycle in the eight of a Sense period, and is visited on
    it even while it waits. If it then has something to do, its wait ends. A forgotten wake-up
    therefore shows as a creature up to 4 seconds late, not as a frozen one. The beat also replaces
