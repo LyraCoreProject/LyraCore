@@ -5,4 +5,4 @@ contact_links:
     about: One entry per known failure mode, keyed to the exact message it prints. Check here first.
   - name: Report a security vulnerability
     url: https://discord.gg/wxWHS3Tbj
-    about: Send a private message to a maintainer on the LyraCore Discord. Do not report security problems in a public issue. This alpha supports local development only, and some weaknesses are known and accepted for it.
+    about: Send a private message to a maintainer on the LyraCore Discord. Do not report security problems in a public issue. SECURITY.md lists what counts as one and what is already known.

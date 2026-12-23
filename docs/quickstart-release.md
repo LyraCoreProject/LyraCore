@@ -9,9 +9,9 @@ install no compiler and no database. To change core systems instead, see
   [Windows guide](./windows.md) first, then this page inside Ubuntu.
 - **OpenSSL 3 or newer** on your PATH, for the keys that `lyracore start` creates.
 - **`python3`**, for the world import.
-- **Alpha.** The Realm runs with its debug commands on. A new alpha has no update path: it needs a new
-  project folder and a new import. The [0.1 release notes](./release-notes-0.1.md) say what works and
-  what does not.
+- **Alpha.** The debug commands are compiled in, and only the Operator can call them. A new alpha has
+  no update path: it needs a new project folder and a new import. The
+  [0.1 release notes](./release-notes-0.1.md) say what works and what does not.
 - **Local only.** Everything binds to `127.0.0.1`. Read [Security](./lan-play.md#security) before you
   open a port.
 
