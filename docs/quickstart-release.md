@@ -137,7 +137,7 @@ The default import is `full-world`. It uses the current vmangos `db_latest` snap
 - **Time:** allow 15 to 30 minutes for the full world on 8 to 12 cores, and longer on fewer. We
   measured 13 minutes on 12 cores and about 30 on 8.
 - **Disk:** start with **20 GiB free** for the project. A full import used 7.4 GiB in one run. For a
-  workload like the alpha test, budget 5–6 GiB for recovery history and leave room for the next
+  workload like the alpha test, budget 5 to 6 GiB for recovery history and leave room for the next
   snapshot, logs and growth.
 - **History pruning:** the Native Host prunes history automatically. Check free space as the Realm
   grows. The [disk policy](./operations/disk-policy.md) explains the estimate and how to keep full
