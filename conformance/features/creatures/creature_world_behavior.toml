@@ -122,6 +122,16 @@ rung = "unit"
 
 [[tests]]
 path = "module/src/combat/leash.rs"
+function = "an_unextended_pursuit_starts_its_clock_only_outside_the_threat_area"
+rung = "unit"
+
+[[tests]]
+path = "module/src/combat/leash.rs"
+function = "an_expired_chase_checks_threat_before_the_next_swing"
+rung = "unit"
+
+[[tests]]
+path = "module/src/combat/leash.rs"
 function = "the_threat_boundary_excludes_the_radius_itself_on_either_axis"
 rung = "unit"
 
