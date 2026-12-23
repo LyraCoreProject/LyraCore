@@ -38,8 +38,10 @@ want to change core systems, follow [Build from source](./quickstart-source.md) 
 
 With `--release`, the script:
 
-1. Downloads the newest Official Release from
+1. Downloads the newest full Official Release from
    [GitHub Releases](https://github.com/LyraCoreProject/LyraCore/releases).
+   It uses the newest prerelease while there is no full Release. Add `--prerelease` to include
+   prereleases after that, or `--version VERSION` to select an exact Release.
 2. Checks its SHA-256.
 3. Unpacks it into `~/.local/share/lyracore/`.
 4. Links `~/.local/bin/lyracore` to it.
