@@ -79,6 +79,8 @@ user cache folder.
 
 - **Refusal.** A Refusal rolls back the whole save, and Meld shows its message. Your edits stay in the
   editor. Correct the edit that the message names, or leave it out, and save again.
+- **Realm not reachable.** If Meld cannot connect, it sends nothing and your edits stay in the editor.
+  Check the connection and save again.
 - **During a save.** Meld takes no spawn edits, undo or redo. After the save it reads the region
   again, keeps the edits you left out, and clears the undo steps for spawns.
 - **Lost answer.** If the Realm's answer is lost, Meld reads the region again and lists the edits to
@@ -112,8 +114,10 @@ user cache folder.
 - A new, brushed or pasted creature that moves at random wanders 6 yards. A pasted respawn range
   becomes its minimum. A new gameobject takes its template's respawn time. Meld lists each value that
   it did not write.
-- A pasted spawn is a plain new one. It gets no pose, mount, auras, starting health, event link,
-  formation or pool from the spawn you copied, and Meld does not say so.
+- A pasted spawn carries only its placement and patrol, and Meld says so after the paste. It gets no
+  pose, mount, auras, starting health, event link, formation or pool from the spawn you copied.
+- A new creature cannot use cyclic movement. A pasted cyclic creature gets waypoint movement if it has a
+  patrol, and otherwise stands idle. The save message says which.
 - Meld shows 0 for the wander distance of a creature that is already on the Realm. The Realm keeps the
   stored distance.
 - A gameobject's respawn time and a creature's respawn range are read-only. A creature with one fixed
@@ -163,21 +167,26 @@ See [Item Refusals and limits](./operator-content-api.md#item-refusals-and-limit
 
 New items and creatures get entries in the Operator Template Range. Meld has no delete for either.
 
-A copied item does not take the following from the base item, and Meld does not list them:
+Meld refuses to copy an item that has spell charges, such as a potion or scroll with a limited number
+of uses. The copy would have unlimited uses.
 
+A copied item does not take the following from the base item. After the copy, Meld lists those that the
+base item had:
+
+- damage school
+- spell proc rates
+- spell cooldown categories
 - lock
 - contained money
-- spell charges
-- cooldown categories
 - required spell
 - required honor rank
 - duration
+- extra flags
 - wrapped gift
 
-Without its spell charges, a copied potion or scroll is never used up.
-
-A copied creature takes the base creature's looks, displayed stats and spells. It does not take its
-death loot, shop, mana, speeds, leash or guard behaviour, and Meld does not list them.
+A copied creature keeps the base creature's looks, basic stats, money, spells and skinning list. It does
+not take its death loot, pickpocket loot or shop. Mana, movement speeds, leash range and the flag for
+calling guards use the Realm's defaults. Meld says so before and after the copy.
 
 A new creature has no mechanic or school immunity, even one made from a boss, so it can be stunned.
 An edit keeps a creature's own immunity. See
