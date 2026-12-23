@@ -1,3 +1,4 @@
+import json
 import os
 from pathlib import Path
 import pty
@@ -85,9 +86,27 @@ def run_in_terminal(argv, cwd, env, typed, timeout=20):
     )
 
 
+VERSION = "0.1.0-alpha.1"
+FULL_VERSION = "0.1.0"
+NEWER_PRERELEASE = "0.2.0-alpha.1"
+ARCHIVE = f"lyracore-{VERSION}-linux-x86_64"
+
+
+def api_response(value, status):
+    body = shlex.quote(json.dumps(value, indent=2))
+    return f"printf '%s\\n%s' {body} {status}"
+
+
+def release_responses(stable=False, published=True):
+    latest = api_response({"tag_name": f"v{FULL_VERSION}"}, 200) if stable else api_response({}, 404)
+    newest = NEWER_PRERELEASE if stable else VERSION
+    listed = api_response([{"tag_name": f"v{newest}"}] if published else [], 200)
+    return latest, listed
+
+
 class InstallerPrerequisiteTests(unittest.TestCase):
     def run_installer(self, banner, platform="Linux", openssl_status=0, compiler=True,
-                      python=True):
+                      python=True, version="v0.1.0-alpha.7", stable=False, prerelease=False):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             tools = root / "tools"
@@ -95,10 +114,19 @@ class InstallerPrerequisiteTests(unittest.TestCase):
             home = root / "home"
             home.mkdir()
             spacetime_calls = root / "spacetime-calls"
+            latest, listed = release_responses(stable)
+            curl = f"""
+for url; do :; done
+case $url in
+*/releases/latest) {latest} ;;
+*api.github.com*) {listed} ;;
+*) echo "TEST: unexpected download"; exit 99 ;;
+esac
+""" if version is None else 'echo "TEST: unexpected download"; exit 99'
             commands = {
                 "uname": f'case "$1" in -s) echo {platform};; *) echo x86_64;; esac',
                 "git": 'if [ "$1" = ls-remote ]; then echo "TEST: tag $*" >&2; exit 0; fi; echo "TEST: clone reached"; exit 1',
-                "curl": 'echo "TEST: unexpected download"; exit 99',
+                "curl": curl,
                 **({"cc": "exit 0"} if compiler else {}),
                 **({"python3": "exit 0"} if python else {}),
                 "pkg-config": "exit 0",
@@ -118,10 +146,15 @@ class InstallerPrerequisiteTests(unittest.TestCase):
                 path = tools / name
                 path.write_text("#!/bin/sh\n" + body + "\n")
                 path.chmod(0o755)
-            for name in ("sed", "head"):
+            for name in ("sed", "head", "tail"):
                 (tools / name).symlink_to(shutil.which(name))
+            flags = ["--source", "--yes"]
+            if version is not None:
+                flags += ["--version", version]
+            if prerelease:
+                flags.append("--prerelease")
             result = subprocess.run(
-                ["/bin/sh", str(INSTALLER), "--source", "--yes", "--version", "v0.1.0-alpha.7"],
+                ["/bin/sh", str(INSTALLER), *flags],
                 cwd=root,
                 env={**os.environ, "HOME": str(home), "PATH": str(tools)},
                 text=True,
@@ -147,6 +180,18 @@ class InstallerPrerequisiteTests(unittest.TestCase):
     def test_source_version_selects_the_exact_tag_without_a_release_api_request(self):
         result = self.run_installer(ACCEPTED_OPENSSL[0])
         self.assertIn("refs/tags/v0.1.0-alpha.7", result.stderr)
+
+    def test_source_uses_the_same_release_selection(self):
+        for stable, prerelease, expected in (
+            (False, False, VERSION),
+            (True, False, FULL_VERSION),
+            (True, True, NEWER_PRERELEASE),
+        ):
+            with self.subTest(stable=stable, prerelease=prerelease):
+                result = self.run_installer(
+                    ACCEPTED_OPENSSL[0], version=None, stable=stable, prerelease=prerelease
+                )
+                self.assertIn(f"refs/tags/v{expected}", result.stderr)
 
     def test_supported_openssl_passes_prerequisites(self):
         for platform in ("Linux", "Darwin"):
@@ -189,10 +234,6 @@ class InstallerPrerequisiteTests(unittest.TestCase):
 
 
 
-VERSION = "0.1.0-alpha.1"
-ARCHIVE = f"lyracore-{VERSION}-linux-x86_64"
-
-
 class ReleaseInstallTests(unittest.TestCase):
     """`install.sh` for the Official Release, with no toolchain, and its question.
 
@@ -200,37 +241,29 @@ class ReleaseInstallTests(unittest.TestCase):
     """
 
     def install(self, *args, platform="Linux", tamper=False, existing_launcher=None, typed=None,
-                checkout_exists=False, published=True, stable=False):
+                checkout_exists=False, published=True, stable=False, archive_version=VERSION):
         root = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, root)
         if checkout_exists:
             (root / "LyraCore").mkdir()
         served = root / "served"
-        release = served / ARCHIVE
+        archive = f"lyracore-{archive_version}-linux-x86_64"
+        release = served / archive
         (release / "bin").mkdir(parents=True)
         launcher = release / "bin" / "lyracore"
         launcher.write_text("#!/bin/sh\necho release launcher\n")
         launcher.chmod(0o755)
-        subprocess.run(["tar", "-czf", f"{ARCHIVE}.tar.gz", ARCHIVE], cwd=served, check=True)
-        digest = subprocess.run(["sha256sum", f"{ARCHIVE}.tar.gz"], cwd=served, check=True,
+        subprocess.run(["tar", "-czf", f"{archive}.tar.gz", archive], cwd=served, check=True)
+        digest = subprocess.run(["sha256sum", f"{archive}.tar.gz"], cwd=served, check=True,
                                 capture_output=True, text=True).stdout
         if tamper:
             digest = "0" * 64 + digest[64:]
-        (served / f"{ARCHIVE}.tar.gz.sha256").write_text(digest)
+        (served / f"{archive}.tar.gz.sha256").write_text(digest)
 
         tools = root / "tools"
         tools.mkdir()
         calls = root / "calls"
-        latest = rf"""printf '{{
-  "tag_name": "v{VERSION}"
-}}
-200'""" if stable else "printf '{}\n404'"
-        listed = rf"""printf '[
-  {{
-    "tag_name": "v{VERSION}"
-  }}
-]
-200'""" if published else "printf '[]\n200'"
+        latest, listed = release_responses(stable, published)
         fakes = {
             "uname": f'case "$1" in -s) echo {platform};; *) echo x86_64;; esac',
             # Serves the archive and a GitHub API answer; records every URL it is asked for.
@@ -271,7 +304,7 @@ esac""",
         self.assertNotIn("TEST: clone reached", result.stdout)
         self.assertEqual((root / "LyraCore").exists(), checkout_exists)
         link = home / ".local/bin/lyracore"
-        installed = home / ".local/share/lyracore/releases" / ARCHIVE
+        installed = home / ".local/share/lyracore/releases" / archive
         requested = calls.read_text().splitlines() if calls.exists() else []
         return result, link, installed, requested
 
@@ -281,14 +314,15 @@ esac""",
         self.assertTrue(link.is_symlink())
         self.assertEqual(link.resolve(), (installed / "bin/lyracore").resolve())
         self.assertIn("lyracore init my-realm", result.stdout)
-        self.assertTrue(requested[0].startswith("https://api.github.com/"))
+        self.assertTrue(requested[0].endswith("/releases/latest"))
+        self.assertTrue(requested[1].endswith("/releases?per_page=1"))
         self.assertIn(
             f"https://github.com/LyraCoreProject/LyraCore/releases/download/v{VERSION}/{ARCHIVE}.tar.gz",
             requested,
         )
 
     def test_version_picks_a_release_without_asking_github_for_the_newest(self):
-        result, link, _, requested = self.install("--version", f"v{VERSION}")
+        result, link, _, requested = self.install("--version", f"v{VERSION}", "--prerelease")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertTrue(link.is_symlink())
         self.assertFalse(any("api.github.com" in url for url in requested))
@@ -315,11 +349,20 @@ esac""",
         self.assertFalse(link.is_symlink())
         self.assertFalse(any(url.endswith(".tar.gz") for url in requested))
 
-    def test_full_release_is_preferred_over_prereleases(self):
-        result, _, _, requested = self.install("--release", stable=True)
+    def test_full_release_is_preferred_over_a_newer_prerelease(self):
+        result, _, _, requested = self.install("--release", stable=True, archive_version=FULL_VERSION)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(sum("api.github.com" in url for url in requested), 1)
         self.assertTrue(requested[0].endswith("/releases/latest"))
+        self.assertIn(f"/download/v{FULL_VERSION}/", requested[1])
+
+    def test_prerelease_flag_opts_into_a_newer_prerelease(self):
+        result, _, _, requested = self.install(
+            "--release", "--prerelease", stable=True, archive_version=NEWER_PRERELEASE
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(requested[0].endswith("/releases?per_page=1"))
+        self.assertIn(f"/download/v{NEWER_PRERELEASE}/", requested[1])
 
     def test_both_install_modes_refuse_an_empty_release_list(self):
         for mode in ("--source", "--release"):

@@ -42,6 +42,8 @@ lyracore account create admin                     # a login for your client
 The Official Release runs on Linux x86_64 with glibc 2.35 or later and needs only `python3`, for
 the import. Point your client's `realmlist.wtf` at `127.0.0.1` and log in.
 [Run the Official Release](./docs/quickstart-release.md) has every step.
+The installer selects the newest full Release, or the newest prerelease while there is no full
+Release. Use `--prerelease` to include prereleases, or `--version VERSION` to select an exact version.
 
 ### Change core systems
 
@@ -55,7 +57,7 @@ lyracore doctor    # is this machine ready?
 lyracore dev up    # build and start the local Realm
 ```
 
-With `--source`, the script clones LyraCore into the current folder and offers to install Rust,
+With `--source`, the script checks out the same selected Release tag and offers to install Rust,
 SpacetimeDB 2.14.0 and `wasm-opt`. Nothing needs root. On Windows, use WSL2 with Ubuntu; see
 [`docs/windows.md`](docs/windows.md). [Build from source](./docs/quickstart-source.md) has every
 step, and [importing the world](./docs/importing-the-world.md) says what the import loads and how
