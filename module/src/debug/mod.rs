@@ -1991,7 +1991,7 @@ pub fn debug_cast_spell(
 }
 
 #[reducer]
-pub fn debug_sweep_slice_lens(_ctx: &ReducerContext) -> Result<(), String> {
+pub fn debug_sweep_slice_lens(ctx: &ReducerContext) -> Result<(), String> {
     crate::helpers::require_operator(ctx)?;
     let delete_len = crate::CHARACTER_OWNED_DELETE_SWEEPS.len();
     log::info!("debug_sweep_slice_lens: CHARACTER_OWNED_DELETE_SWEEPS={delete_len}");
