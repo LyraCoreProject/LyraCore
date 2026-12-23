@@ -115,13 +115,21 @@ that made it. If it still fails, [report it](../SUPPORT.md) with the full output
 
 ## `lyracore start` or `dev up` says `is not authorized to perform action`
 
-The credential in `.lyracore/` does not belong to the Realm's Operator. Restore the
+The credential in `.lyracore/` does not belong to the Realm's Operator. Commands that call the Realm,
+such as `lyracore account create`, then end with:
+
+```text
+lyracore already has a different Operator identity. Keep the token file at <path>. Restore the original Operator credential from a backup before retrying. A newly issued token does not recover access to an existing Realm.
+```
+
+The first word is the name of the database. Restore the
 `.lyracore/native-owner-token` and the `.lyracore/native-jwt/` folder that published this Realm. The
 next start writes `.lyracore/native-cli.toml` again from the token.
 
-Never delete `native-owner-token`, even if a message tells you to. The Host then makes a token for a
+Never delete `native-owner-token`. The Host then makes a token for a
 new identity, which does not own your Realm. Deleting the file does not reset the Realm's ownership.
 Without a copy of the old token you cannot start this Realm again: make a new one and import again.
+Back up `native-owner-token` and `native-jwt/` together with the Realm's data.
 
 ## Still stuck
 

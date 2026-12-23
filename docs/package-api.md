@@ -18,7 +18,7 @@ Version 5 is a draft for the vmangos World Source switch. Packages CI moves its 
 `api-v5`, to each `main` commit that passes the compatibility checks.
 
 A breaking change within version 5 lands as a LyraCore change and then a paired collection change.
-Until the collection change is on `main` and CI moves the tag, `lyracore packages add` installs a
+Until the collection change is on `main` and CI moves the tag, `lyracore packages add` in a Source Checkout installs a
 collection that may not compile against Core.
 
 ### Owner Identity retired
@@ -373,7 +373,7 @@ asynchronous relocation automatically.
 
 `teardown_package(package_name)` is an Operator reducer. Run it before a Package leaves the build.
 `lyracore packages disable` runs it on every Shard while the Realm is running. When the Realm is down,
-`disable` only moves the folder.
+or when the Package has no Rust, `disable` only moves the folder.
 
 In one transaction, teardown does these steps:
 

@@ -161,6 +161,10 @@ The import clears and reloads whole families of content, so afterwards the Shard
 imported world. A new Realm has no world content, so import before playing. A fresh database is
 empty until you import again.
 
+A new import removes World Editor edits to spawns, patrols, gameobjects and imported creatures, items
+and spells. Items, creatures and spells made in the editor stay. See
+[World Editor](./world-editor.md).
+
 ## Licensing
 
 GPL-2.0 migrations from `vmangos/core` are applied on top of base data from
