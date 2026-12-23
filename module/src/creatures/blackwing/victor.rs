@@ -338,7 +338,7 @@ pub(super) fn update(ctx: &ReducerContext, scope: &TickScope, now: u64) {
                 row.dragon = guid;
                 rows.instance_id().update(row);
             }
-            mobility::change_state(ctx, guid, |s| s.active_object = true);
+            let _ = mobility::set_active_object(ctx, guid, true);
             if let Some(dragon) = units.guid().find(guid) {
                 cast(ctx, &dragon, 17131);
             }

@@ -148,6 +148,9 @@ pub struct CreatureAiState {
     /// rows keep the template default and their encounter's melee gate.
     #[default(None::<bool>)]
     pub melee_explicit: Option<bool>,
+    /// This active object also keeps the creatures around it awake, as a player does.
+    #[default(false)]
+    pub wakes_cells: bool,
 }
 
 impl CreatureAiState {

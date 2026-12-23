@@ -45,6 +45,12 @@ reason = "vmangos WaypointMovementGenerator::GetResetPosition reads a last reach
 source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/MotionGenerators/WaypointMovementGenerator.cpp"
 
 [[deliberate_deviations]]
+id = "active_spawns_wake_only_themselves"
+result = "In the open world, a creature that its spawn flag or its moving formation makes an active object is updated without a player nearby, but the creatures around it are not. They do not wander, run timed out-of-combat scripts or notice a passing patrol until a player, a player's companion, an active GameObject or a creature that a script activated comes near. They still answer an attack. The Reference Server updates every creature in the cells around each active object. Dungeons, battlegrounds, Cork Gizelton and Grunt Gargal follow the Reference Server."
+reason = "A player wakes creatures about as far away as they normally see them, so few differences can be seen: a creature may stand at its spawn point instead of having wandered, and one that is visible from further away stands still until the player comes nearer. On a full world 692 such creatures kept about 5,300 awake with nobody online, about 90 percent of all creatures that each update visited, and with 20 players the updates ran at little more than half their rate."
+source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Maps/Map.cpp"
+
+[[deliberate_deviations]]
 id = "pool_replacement_comes_up_at_once"
 result = "A creature that takes a pool place comes up as soon as the place is its to fill: at once from a member a Game Event hides, at once into an empty place as an event stop returns it, and from a dead member at that member's respawn time. The Reference Server does so where a Character has the area loaded; elsewhere it saves a replacement a respawn time one respawn delay away. The place of a dead member is rolled as its corpse goes, not as it respawns, so a member an event returns between the two cannot win that roll. It is also rolled where no Character is near, while the Reference Server, if the area unloads first, brings the dead member itself back when it loads again."
 reason = "The Module has no unloaded areas, so a replacement has one timing: the one a Character who is there sees."

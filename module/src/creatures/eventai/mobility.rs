@@ -477,6 +477,7 @@ pub(super) fn initial_state(creature_guid: u64, lifecycle_id: u64) -> CreatureAi
         ranged_posture_active: false,
         definition_revision: 0,
         active_object: false,
+        wakes_cells: false,
         react_state: 2,
         melee_enabled: true,
         melee_explicit: None,
@@ -558,7 +559,11 @@ pub(crate) fn set_active_object(
         .find(creature_guid)
         .filter(|entity| !entity.is_player() && !entity.dead)
         .ok_or_else(|| format!("active-object creature {creature_guid} is unavailable"))?;
-    change_state(ctx, creature_guid, |state| state.active_object = active);
+    // A script can count on the creatures around its actor.
+    change_state(ctx, creature_guid, |state| {
+        state.active_object = active;
+        state.wakes_cells = active;
+    });
     Ok(())
 }
 
