@@ -4,8 +4,15 @@ LyraCore does not run on native Windows. Run the Realm in WSL2 with Ubuntu and k
 client on Windows. This page covers what differs on WSL2. For everything else, follow the
 [quickstart](quickstart-source.md) inside Ubuntu.
 
+To run a server without the toolchains, do step 1 here, then follow
+[Run the Official Release](quickstart-release.md) inside Ubuntu, and connect the client as step 3
+shows. The Release needs an x86_64 processor. Keep the project folder in your Linux home directory.
+It needs no checkout and no compiler, only
+`sudo apt-get install -y curl openssl python3`.
+
 The maintainers do not test this route on every change. If a step fails, open an issue with the
-exact error and your `./lyracore doctor` output.
+exact error and your `./lyracore doctor` output. With a Release, send the output of `lyracore status`
+and `lyracore logs` instead.
 
 ## 1. Install WSL2 and Ubuntu
 
@@ -47,17 +54,18 @@ lyracore config set client-data "$(wslpath 'C:\Games\World of Warcraft\Data')"
 lyracore import
 ```
 
-The client data can stay on Windows. Only the checkout must be in the Linux file system.
+The client data can stay on Windows. Only the checkout or project folder must be in the Linux file system.
 
 ## Troubleshooting
 
 ### `./lyracore` fails with Windows line endings
 
 The checkout has Windows line endings if `./lyracore` prints
+`cannot execute: required file not found` or
 `/bin/sh^M: bad interpreter: No such file or directory`. With `sh ./lyracore`, the same checkout
-prints `set: Illegal option -`, `$'\r': command not found`, or
-`.lyracore-cli-rev must hold one 40-character lowercase hex commit SHA`. Git for Windows made that
-clone. Make a new clone inside Ubuntu, in `~`.
+prints `set: Illegal option -` or
+`.lyracore-cli-rev must hold one 40-character lowercase hex commit SHA`. A Windows program changed the
+files, or the clone is older than 25 October 2026. Make a new clone inside Ubuntu, in `~`.
 
 ### The build is very slow, or fails with permission errors
 
@@ -66,10 +74,11 @@ new clone in `~`.
 
 ### The client says "Unable to connect"
 
-Check the Realm in **Ubuntu** with `lyracore dev status`. If it is healthy, check that
+Check the Realm in **Ubuntu** with `lyracore dev status`, or `lyracore status` in the project folder of
+a Release. If it is healthy, check that
 `realmlist.wtf` says `127.0.0.1` and that no other Windows program uses port 3724 or 8085.
 
-A VPN or a custom `.wslconfig` can stop the forwarding of `127.0.0.1`. On Windows 11, set
+A VPN or a custom `.wslconfig` can stop the forwarding of `127.0.0.1`. On Windows 11 22H2 or later, set
 `networkingMode=mirrored` under `[wsl2]` in `%UserProfile%\.wslconfig`, then run `wsl --shutdown`
 in **PowerShell** and start Ubuntu again.
 
