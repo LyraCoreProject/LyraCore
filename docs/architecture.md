@@ -248,8 +248,10 @@ leave the following word unnamed; it grants no access to text.
 
 **Teleports and AreaTriggers.** The decoder uses the unpacked acknowledgement GUID in build 5875, as
 [CMaNGOS](https://github.com/cmangos/mangos-classic/blob/master/src/game/MotionGenerators/MovementHandler.cpp#L240)
-reads it. Client AreaTrigger requests allow five yards beyond the volume because the request can
-precede the next movement update, as in
+reads it. Until the client acknowledges a same-map teleport, the Module ignores its movement. Other
+requests meet their own Gates, because the client asks for its corpse and for the creatures it sees
+before it acknowledges, and it asks once. Client AreaTrigger requests allow five yards beyond the
+volume because the request can precede the next movement update, as in
 [VMaNGOS's range Gate](https://github.com/vmangos/core/blob/development/src/game/Handlers/MiscHandler.cpp#L585-L589).
 The same margin applies when asynchronous Instance admission completes. Sessionless crossings and
 content geometry use the exact volume.
