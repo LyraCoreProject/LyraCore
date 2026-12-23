@@ -1,5 +1,5 @@
 name: Bug report
-description: Something in the local development fixture does not work as documented.
+description: Something in a Realm from the Official Release or a Source Checkout does not work.
 labels: ["bug"]
 body:
   - type: markdown
@@ -27,20 +27,40 @@ body:
     validations:
       required: true
 
+  - type: dropdown
+    id: install
+    attributes:
+      label: How you run LyraCore
+      options:
+        - Official Release (`install.sh` or a downloaded archive)
+        - Custom Release (made with `lyracore build`)
+        - Source Checkout (`./lyracore dev up`)
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Release version or commit
+      description: "For a Release, the version in the name of its folder under `~/.local/share/lyracore/releases/`, or of the folder you unpacked. For a Source Checkout, `git rev-parse --short HEAD`."
+      placeholder: "0.1.0-alpha.1, or 0403c73 (main)"
+    validations:
+      required: true
+
   - type: input
     id: step
     attributes:
       label: Which quickstart step were you on
-      description: The section of `docs/quickstart.md` you had reached, or the exact command you ran.
-      placeholder: "3. Start the Realm — lyracore dev up"
+      description: The section of the quickstart you had reached, or the exact command you ran.
+      placeholder: "3. Start the Realm — lyracore start"
     validations:
       required: true
 
   - type: textarea
     id: doctor
     attributes:
-      label: "`./lyracore doctor` output"
-      description: Run it from the checkout and paste the whole block. This is the single most useful thing in the report — it settles toolchain versions and port conflicts in one shot.
+      label: "`./lyracore doctor` output (Source Checkout only)"
+      description: Leave this empty for a Release, which has no `doctor`. In a Source Checkout, paste the whole block. It settles toolchain versions and port conflicts in one shot.
       render: text
       placeholder: |
         $ ./lyracore doctor
@@ -48,13 +68,13 @@ body:
           ✓ Rust             1.97.1 (requires 1.97.1)
           ...
     validations:
-      required: true
+      required: false
 
   - type: textarea
     id: status
     attributes:
-      label: "`./lyracore dev status` output"
-      description: If the failure involves a running stack. It distinguishes a healthy-but-unpublished node, a foreign process on one of the ports, and your own stack.
+      label: "`lyracore status` output"
+      description: Add this if the failure involves a running Realm. In a Source Checkout, run `./lyracore dev status`. It distinguishes a healthy-but-unpublished node, a foreign process on one of the ports, and your own stack.
       render: text
     validations:
       required: false
@@ -63,7 +83,7 @@ body:
     id: logs
     attributes:
       label: Relevant log lines
-      description: "`./lyracore dev logs spacetime` (`.lyracore/logs/`). The last 20–30 lines around the failure, not the whole file."
+      description: "`lyracore logs`, or `./lyracore dev logs spacetime` in a Source Checkout (`.lyracore/logs/`). Remove passwords and anything else private. The last 20–30 lines around the failure, not the whole file."
       render: text
     validations:
       required: false
@@ -72,11 +92,11 @@ body:
     id: repro
     attributes:
       label: Steps to reproduce
-      description: From a fresh checkout if you can. A `dev down --forget` → `dev up` clean-retry result is worth a paragraph of description.
+      description: From a new project folder or a fresh checkout if you can.
       placeholder: |
-        1. git clone ... && cd lyracore
-        2. ./lyracore dev up
-        3. ./lyracore account create TEST
+        1. lyracore init my-realm && cd my-realm
+        2. lyracore start
+        3. lyracore account create TEST
         4. ...
     validations:
       required: true
@@ -93,23 +113,14 @@ body:
     validations:
       required: true
 
-  - type: input
-    id: commit
-    attributes:
-      label: Commit
-      description: "`git rev-parse --short HEAD`, plus the tag or release if you are on one."
-      placeholder: "0403c73 (main)"
-    validations:
-      required: true
-
   - type: dropdown
     id: world
     attributes:
       label: Which world were you running
-      description: The seeded fixture is what CI and the maintainers run. A failure that only appears after your own import is a different, still-worth-filing, class of bug.
+      description: For an imported world, add the World Profile and the snapshot commit from `World Source findings` to the steps above.
       options:
         - The seeded fixture (no import — the default)
-        - After running my own content import
+        - The imported world (`lyracore import`)
         - Not applicable
     validations:
       required: true
@@ -119,8 +130,8 @@ body:
     attributes:
       label: How was the stack reachable
       options:
-        - Loopback (`./lyracore dev up`)
-        - Private LAN (`./lyracore dev up --lan <ip>`)
+        - Loopback (the default)
+        - Private LAN (`--lan <ip>`)
         - Something else
     validations:
       required: true
