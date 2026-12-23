@@ -3549,10 +3549,13 @@ impl IdleSink for Scenario {
             .map(|(&guid, _)| guid)
             .collect()
     }
-    fn wait_idle(&mut self, guid: u64, until_ms: u64) {
+    fn wait_idle(&mut self, c: &IdleCreature, until_ms: u64) {
         if !self.never_waits {
-            self.idle_waits.insert(guid, until_ms);
+            self.idle_waits.insert(c.guid, until_ms);
         }
+    }
+    fn wake_idle(&mut self, guid: u64) {
+        self.idle_waits.remove(&guid);
     }
     fn idle_creatures(&self, active: &HashSet<u64>) -> Vec<IdleCreature> {
         let creatures = self.creatures.borrow();
@@ -5714,8 +5717,7 @@ fn loitering_waits_for_a_sense_firing_but_walking_home_does_not() {
     );
 }
 
-/// Runs a wanderer, a patroller and a sentry for a minute of beats. Returns when each set off, and
-/// how many visits idle movement made.
+/// When a wanderer, a patroller and a sentry set off in one minute, and how many visits that took.
 fn idle_minute(never_waits: bool) -> (Vec<(u64, MoveEffect)>, u64) {
     const PATROLLER: u64 = WOLF + 4;
     const SENTRY: u64 = WOLF + 8;
@@ -5759,6 +5761,32 @@ fn creatures_that_wait_set_off_when_those_visited_at_every_firing_do() {
     assert_eq!(waiting, every_firing);
     assert_eq!(all_visits, 3 * 120);
     assert!(visits < all_visits / 2, "{visits} of {all_visits} visits");
+}
+
+#[test]
+fn a_creature_nobody_woke_moves_at_every_firing_from_its_beat_on() {
+    let mut w = idle_wolf(p(0.0, 0.0, 10.0), false);
+    let mut steps = Vec::new();
+    for cycle in 0..8 {
+        let beat = IdleBeat { cycle };
+        let tick = TickContext {
+            beat: Some(beat),
+            ..w.tick(false, catch_all())
+        };
+        run_cycle(&mut w, tick);
+        steps.push((beat.visits(WOLF), w.effects().len()));
+        if cycle == 0 {
+            w = w.home(WOLF, p(100.0, 0.0, 10.0), false);
+        }
+        w.advance_clock(500_000);
+    }
+    let beat = steps.iter().position(|(on_beat, _)| *on_beat).unwrap();
+    assert!(beat > 0, "the wait must start before the beat");
+    let moved: Vec<_> = steps.iter().map(|(_, effects)| *effects).collect();
+    let expected: Vec<_> = (0..8)
+        .map(|cycle| (cycle + 1usize).saturating_sub(beat))
+        .collect();
+    assert_eq!(moved, expected);
 }
 
 #[test]

@@ -1467,8 +1467,16 @@ impl IdleSink for CtxWorld<'_> {
     fn idle_waiting(&self, slice: TickSlice, now_ms: u64) -> HashSet<u64> {
         tick::idle_wait::waiting(self.ctx, slice, now_ms)
     }
-    fn wait_idle(&mut self, guid: u64, until_ms: u64) {
-        tick::idle_wait::wait(self.ctx, guid, until_ms);
+    fn wait_idle(&mut self, c: &IdleCreature, until_ms: u64) {
+        // A script that ran for an earlier candidate can have moved or removed this one.
+        let unchanged = crate::pass::unit(self.ctx, c.guid)
+            .is_some_and(|u| u.leg_ends_ms == c.leg_ends_ms && u.wp_target == c.wp_target);
+        if unchanged {
+            tick::idle_wait::wait(self.ctx, c.guid, until_ms);
+        }
+    }
+    fn wake_idle(&mut self, guid: u64) {
+        tick::idle_wait::wake(self.ctx, guid);
     }
     fn idle_creatures(&self, active: &HashSet<u64>) -> Vec<IdleCreature> {
         let waypoints = self.ctx.db.game_creature_waypoint();

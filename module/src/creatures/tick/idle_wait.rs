@@ -50,8 +50,7 @@ pub(crate) fn wake(ctx: &ReducerContext, creature_guid: u64) {
         .delete(creature_guid);
 }
 
-/// The unit columns that idle movement decides on. A pose alone does not count: a creature
-/// that crosses a cell mid-leg still has nothing to do.
+/// A pose alone does not count: a creature that crosses a cell mid-leg still has nothing to do.
 pub(crate) fn changes_idle_movement(old: &WorldEntity, new: &WorldEntity) -> bool {
     let of = |unit: &WorldEntity| {
         (

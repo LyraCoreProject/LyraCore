@@ -101,8 +101,7 @@ impl TickSlice {
     }
 }
 
-/// Spreads idle visits over a Sense period: each creature has its own cycle in it, so a slice's
-/// wanderers do not all set off in one firing.
+/// Gives each creature its own cycle in a Sense period, so wanderers do not all set off at once.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct IdleBeat {
     pub cycle: u64,
