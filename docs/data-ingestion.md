@@ -593,8 +593,9 @@ or `import_nav_chunks`, which the Module no longer has, so its first call fails 
 fixture with fake ids would show blank tooltips, or collide with a real id that a later import
 brings in. So the fixture reuses real vanilla ids and, for a few rows, real names and coordinates:
 
-The items, spells, gameobjects, graveyards, start position and taxi fixture are listed in
-`module/src/seed.rs`; [Schema](./schema.md#7-the-seeded-fixture) gives the taxi id rules.
+The items, spells, graveyards and start position are listed in `module/src/seed.rs`. Only a Module
+built for tests adds the creatures, gameobjects and taxi fixture of `module/src/seed/test_world.rs`;
+[Schema](./schema.md#7-the-seeded-fixture) gives the taxi id rules.
 
 Each row is typed by hand, from facts about the 1.12.1 client and the public game world, not copied
 from a third-party database. Content at the scale of a world import, hundreds of creature

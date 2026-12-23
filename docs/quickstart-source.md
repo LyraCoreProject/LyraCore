@@ -117,9 +117,8 @@ client's Direct3D 9 backend. No macOS client setup is tested; on macOS, run the 
 
 ## What you logged in to
 
-The new Realm holds a fixture, not a zone: a few demo creatures, one questgiver, a gather node or
-two, and a flight master with one short test route. [Importing the world](./importing-the-world.md)
-replaces it with the Alliance early game.
+The world of the new Realm is empty. You can create a Human Warrior and walk, but no creature,
+object or quest is there. [Importing the world](./importing-the-world.md) fills it.
 
 ## Next
 

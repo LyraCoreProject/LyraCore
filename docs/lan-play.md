@@ -74,9 +74,8 @@ where others can read it.
 
 **Accounts** have these rights when you create them:
 
-- No Account has GM commands until you grant them with `lyracore character gm NAME true`. That
-  includes `TEST`, the Account every new Realm has. Nobody can log on to `TEST` until you set its
-  password.
+- No Account has GM commands until you grant them with `lyracore character gm NAME true`. A new
+  Realm has no Account until you create one.
 - Every new Account can use `.speed` and `.tele`, the Alpha Test Tools. The
   [release notes](./release-notes-0.1.md#what-does-not-work-or-not-yet) say how to turn them off.
 
