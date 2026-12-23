@@ -32,7 +32,8 @@ The older snapshot behind `lyracore import --pinned` may stop being downloadable
 
 A script played twelve paths against the release candidate on a full imported world. In the final
 runs 648 steps passed and none failed. For 177 of those steps an Operator helped to set up the
-situation, for example with a teleport, a level or an Item.
+situation, for example with a teleport, a level or an Item. Four steps failed at their first attempt
+and passed when the script ran them again.
 
 | Path | What the script did |
 | --- | --- |
@@ -164,9 +165,7 @@ Look in [Troubleshooting](./troubleshooting.md) first. Then open a
   problem is in the world;
 - your Linux distribution, and the client build if a client was involved.
 
-The bug form also asks for `lyracore doctor` output and a commit. `doctor` works only in a Source
-Checkout, so write "Official Release" there and give the version. Remove passwords and anything else
-private from logs before you post them.
+Remove passwords and anything else private from logs before you post them.
 
 Report a security problem in a private message to a maintainer on the
 [LyraCore Discord](https://discord.gg/wxWHS3Tbj), never in a public issue.
