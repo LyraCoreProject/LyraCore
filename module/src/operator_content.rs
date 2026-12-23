@@ -361,7 +361,7 @@ fn create_creature(
     {
         return Err(format!("creature template {entry} does not exist"));
     }
-    check_creature_placement(ctx, &placement)?;
+    check_creature_placement(ctx, &placement, None)?;
     let guid = packed_creature_spawn_guid(entry, ids.next_creature_spawn_id(ctx)?);
     let mut spawn = CreatureSpawn {
         guid,
@@ -388,7 +388,7 @@ fn create_creature(
 fn update_creature(ctx: &ReducerContext, update: CreatureSpawnUpdate) -> Result<String, String> {
     let CreatureSpawnUpdate { guid, placement } = update;
     let old = authored_creature_spawn(ctx, guid)?;
-    check_creature_placement(ctx, &placement)?;
+    check_creature_placement(ctx, &placement, Some(old.movement_type))?;
     retire_live_creature(ctx, guid);
     let mut spawn = old.clone();
     place_creature(ctx, &mut spawn, &placement);
@@ -482,16 +482,45 @@ fn create_gameobject(
     ))
 }
 
+fn gameobject_update_fields(
+    ctx: &ReducerContext,
+    old: &GameObject,
+    mut fields: GameObjectSpawnFields,
+) -> Result<GameObjectSpawnFields, String> {
+    use crate::gameobject::{door_or_button_active, opened_phase, ChestPhase};
+    use lyracore_shared::constants::go_type;
+
+    if fields.state == old.state {
+        let kind = ctx
+            .db
+            .game_gameobject_template()
+            .entry()
+            .find(old.template_entry)
+            .map(|template| template.type_id);
+        fields.state = match kind {
+            Some(go_type::DOOR | go_type::BUTTON) if door_or_button_active(ctx, old.guid) => {
+                u8::from(old.state == 0)
+            }
+            Some(go_type::DOOR | go_type::BUTTON) => old.state,
+            _ if old.respawn_at_micros != 0 => 0,
+            Some(go_type::CHEST) if opened_phase(ctx, old) == ChestPhase::Opened => 0,
+            _ => old.state,
+        };
+    }
+    check_gameobject_fields(ctx, &fields)?;
+    Ok(fields)
+}
+
 fn update_gameobject(
     ctx: &ReducerContext,
     update: GameObjectSpawnUpdate,
 ) -> Result<String, String> {
     let GameObjectSpawnUpdate { guid, fields } = update;
     if let Some(member) = crate::gameobject::world_pool_member(ctx, guid) {
-        return update_pool_member(ctx, guid, member, &fields);
+        return update_pool_member(ctx, guid, member, fields);
     }
     let old = authored_gameobject(ctx, guid)?;
-    check_gameobject_fields(ctx, &fields)?;
+    let fields = gameobject_update_fields(ctx, &old, fields)?;
     crate::gameobject::despawn_from_relay(ctx, guid)?;
     let respawn_range = (old.respawn_min_secs, old.respawn_max_secs);
     let go = insert_gameobject(
@@ -514,7 +543,7 @@ fn update_pool_member(
     ctx: &ReducerContext,
     guid: u64,
     mut member: GameObjectPoolMember,
-    fields: &GameObjectSpawnFields,
+    fields: GameObjectSpawnFields,
 ) -> Result<String, String> {
     let old = ctx
         .db
@@ -528,7 +557,7 @@ fn update_pool_member(
             member.pool_id
         ));
     }
-    check_gameobject_fields(ctx, fields)?;
+    let fields = gameobject_update_fields(ctx, &old, fields)?;
     member.template_entry = fields.template_entry;
     member.x = fields.x;
     member.y = fields.y;
@@ -550,7 +579,7 @@ fn update_pool_member(
     let go = insert_gameobject(
         ctx,
         guid,
-        fields,
+        &fields,
         respawn_range,
         animation_progress,
         spawn_flags,
@@ -624,6 +653,7 @@ fn authored_gameobject(ctx: &ReducerContext, guid: u64) -> Result<GameObject, St
 fn check_creature_placement(
     ctx: &ReducerContext,
     placement: &CreatureSpawnPlacement,
+    previous_movement: Option<u8>,
 ) -> Result<(), String> {
     check_position(placement.x, placement.y, placement.z, placement.orientation)?;
     if let Some(rest) = placement.rest {
@@ -647,14 +677,14 @@ fn check_creature_placement(
         }
     }
     check_map(ctx, placement.map_id, placement.x, placement.y)?;
-    if ![MOVEMENT_IDLE, MOVEMENT_RANDOM, MOVEMENT_WAYPOINT].contains(&placement.movement_type) {
-        return Err(format!(
-            "movement type {} is not idle ({MOVEMENT_IDLE}), random ({MOVEMENT_RANDOM}) or \
-             waypoint ({MOVEMENT_WAYPOINT})",
-            placement.movement_type
-        ));
+    match placement.movement_type {
+        MOVEMENT_IDLE | MOVEMENT_RANDOM | MOVEMENT_WAYPOINT => Ok(()),
+        3 if previous_movement == Some(3) => Ok(()),
+        other => Err(format!(
+            "cannot set movement type {other}: expected idle ({MOVEMENT_IDLE}), random ({MOVEMENT_RANDOM}) or \
+             waypoint ({MOVEMENT_WAYPOINT})"
+        )),
     }
-    Ok(())
 }
 
 fn check_gameobject_fields(
