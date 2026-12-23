@@ -72,7 +72,7 @@ challenge or during the handshake.
 ## Packages
 
 A Package is a folder under `packages/` that adds content to the realm. It can hold Runtime Scripts
-in TypeScript or Lua, spell changes, client addons, Rust code, or any mix of these.
+in TypeScript, spell changes, client addons, Rust code, or any mix of these.
 
 ```bash
 lyracore packages add example-script    # install an official one

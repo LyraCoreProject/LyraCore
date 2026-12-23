@@ -90,13 +90,12 @@ Package Delta to the collection.
 
 ### Runtime Scripts
 
-Runtime Scripts are `scripts/*.ts` or `scripts/*.lua` files. Each file declares:
+Write Runtime Scripts in TypeScript, as `scripts/*.ts` files. Each file declares:
 
 - one named function
 - one unconditional top-level Event Binding, for example `events.player.onLogin(welcome)`
 
-The event catalogue, `datascripts/runtime-scripts/events.json`, generates the TypeScript and Lua
-editor declarations.
+The event catalogue, `datascripts/runtime-scripts/events.json`, generates the editor declarations.
 
 `packages build` records stable Script Identities in `script-ids.json` at the Package root, and emits
 a Script Artifact. Commit all of the following with the sources:
@@ -110,7 +109,8 @@ Naming rules:
 - Changing a filename creates a new Script Identity.
 - The full script name must fit the 64-character limit of the Script Artifact format.
 
-Existing `@event` and `@id` Script Directives still build. The builder refuses to build if the
+In 0.1, `scripts/*.lua` files and the older `@event` and `@id` Script Directives still build. Both
+will be removed in 0.2, so do not use them in new scripts. The builder refuses to build if the
 recorded identities, the legacy directives and an existing artifact disagree.
 
 ## Package Config
