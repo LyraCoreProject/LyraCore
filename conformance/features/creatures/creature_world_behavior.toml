@@ -116,6 +116,31 @@ function = "arugal_moves_around_the_thundershock_target_after_one_second"
 rung = "unit"
 
 [[tests]]
+path = "module/src/combat/engage.rs"
+function = "a_new_creature_attack_links_to_a_creature_owner_only_on_entry"
+rung = "unit"
+
+[[tests]]
+path = "module/src/combat/damage.rs"
+function = "only_the_creature_receiving_aggression_extends_its_leash"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/ctx.rs"
+function = "a_finalized_chase_refreshes_pursuit_every_five_seconds"
+rung = "unit"
+
+[[tests]]
+path = "module/src/combat/leash.rs"
+function = "an_unextended_pursuit_starts_its_clock_only_outside_the_threat_area"
+rung = "unit"
+
+[[tests]]
+path = "module/src/combat/leash.rs"
+function = "an_expired_chase_checks_threat_before_the_next_swing"
+rung = "unit"
+
+[[tests]]
 path = "module/src/combat/leash.rs"
 function = "the_threat_boundary_excludes_the_radius_itself_on_either_axis"
 rung = "unit"

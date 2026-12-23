@@ -44,21 +44,13 @@ impl MeleeBody {
         unit: &WorldEntity,
         leg: Option<CreatureSpline>,
     ) -> Self {
-        let moving = moving_without_walking(if unit.is_player() {
-            unit.movement_flags
-        } else {
-            leg.as_ref()
-                .map_or(0, |leg| leg_movement_flags(leg.dur_ms, leg.run))
-        });
-        let at = crate::world::position_on_leg(unit, leg.as_ref(), crate::time::now_micros(ctx));
-        Self {
-            x: at.x,
-            y: at.y,
-            z: at.z,
-            combat_reach: combat_reach(ctx, unit),
-            is_character: unit.is_player(),
-            moving,
-        }
+        place_on_leg(
+            unit,
+            leg.as_ref(),
+            crate::time::now_micros(ctx),
+            combat_reach(ctx, unit),
+        )
+        .body
     }
 }
 
@@ -71,11 +63,38 @@ pub(crate) struct Placed {
 
 pub(crate) fn placed(ctx: &ReducerContext, unit: &WorldEntity) -> Placed {
     let leg = ctx.db.game_creature_spline().guid().find(unit.guid);
-    let now_micros = crate::time::now_micros(ctx);
+    place_on_leg(
+        unit,
+        leg.as_ref(),
+        crate::time::now_micros(ctx),
+        combat_reach(ctx, unit),
+    )
+}
+
+fn place_on_leg(
+    unit: &WorldEntity,
+    leg: Option<&CreatureSpline>,
+    now_micros: u64,
+    combat_reach: f32,
+) -> Placed {
+    let at = crate::world::position_on_leg(unit, leg, now_micros);
+    let in_flight = crate::world::leg_in_flight(unit, leg, now_micros);
+    let moving = if unit.is_player() {
+        moving_without_walking(unit.movement_flags)
+    } else {
+        in_flight && leg.is_some_and(|s| s.run)
+    };
     Placed {
-        at: crate::world::position_on_leg(unit, leg.as_ref(), now_micros),
-        in_flight: crate::world::leg_in_flight(unit, leg.as_ref(), now_micros),
-        body: MeleeBody::on_leg(ctx, unit, leg),
+        body: MeleeBody {
+            x: at.x,
+            y: at.y,
+            z: at.z,
+            combat_reach,
+            is_character: unit.is_player(),
+            moving,
+        },
+        at,
+        in_flight,
     }
 }
 
@@ -84,8 +103,7 @@ pub(crate) const fn moving_without_walking(movement_flags: u32) -> bool {
     movement_flags & MASK_MOVING != 0 && movement_flags & (WALK_MODE | BACKWARD) == 0
 }
 
-/// The flags a creature's stored leg stands for. The row stays until the next 500 ms movement
-/// firing, so a landed leg still reads as moving while its stored position lags the client's.
+/// The leg’s gait alone does not establish whether it has landed.
 pub(crate) const fn leg_movement_flags(dur_ms: u32, run: bool) -> u32 {
     match (dur_ms > 0, run) {
         (false, _) => 0,
@@ -310,6 +328,45 @@ mod tests {
             let flags = leg_movement_flags(dur_ms, run);
             assert_eq!(moving_without_walking(flags), expected, "{case}");
         }
+    }
+
+    #[test]
+    fn a_landed_chaser_loses_leeway_before_its_leg_row_is_removed() {
+        let wolf = crate::helpers::tests::entity(lyracore_shared::guid::creature(1, 1), 0, 0, 0, 0);
+        let leg = CreatureSpline {
+            guid: wolf.guid,
+            start_micros: 1_000_000,
+            dur_ms: 1_000,
+            sx: 0.,
+            sy: 0.,
+            sz: 0.,
+            dx: 7.,
+            dy: 0.,
+            dz: 0.,
+            map_id: 0,
+            instance_id: 0,
+            grid_x: 0,
+            grid_y: 0,
+            spline_id: 1,
+            run: true,
+            cell: wolf.cell,
+            facing: false,
+            facing_angle: 0.,
+            path: None,
+            back_off_from: 0,
+            inform_point: None,
+            flying: false,
+            ignore_ground: false,
+            scripted_point: false,
+            charge_victim: 0,
+            walk_speed: 2.5,
+        };
+        let chaser = |now| place_on_leg(&wolf, Some(&leg), now, 1.5).body;
+        let runner = moving(character(13.));
+        assert!(in_melee_reach(&chaser(1_999_999), &runner));
+        assert_eq!(chaser(2_000_000).x, 7.);
+        assert!(!in_melee_reach(&chaser(2_000_000), &runner));
+        assert!(in_melee_reach(&chaser(2_100_000), &moving(character(11.9))));
     }
 
     #[test]
