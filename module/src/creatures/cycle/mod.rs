@@ -2464,7 +2464,7 @@ fn chase_result<W: PursuitSink + MotionSink + IdleSink + EngageSink>(
     // _setTargetLocation skips the launch in reach. Only an actual
     // overlap above interrupts a running melee spline.
     if in_chase_reach(c)
-        && (c.predicted.is_none() || can_reach(c, c.at, future, true))
+        && (c.predicted.is_none() || can_reach(c, c.at, future))
         && ((!c.chase_failed
             && c.chase_sample.is_some_and(|s| {
                 !s.changed((c.victim_at.x, c.victim_at.y, c.victim_at.z), victim_moving)
@@ -2559,14 +2559,14 @@ fn counts_toward_evade(
 }
 
 fn in_chase_reach(c: &Pursuit) -> bool {
-    can_reach(c, c.at, c.victim_at, false)
+    can_reach(c, c.at, c.victim_at)
 }
 
 fn in_reach_from(c: &Pursuit, at: Point) -> bool {
-    can_reach(c, at, c.victim_at, false)
+    can_reach(c, at, c.victim_at)
 }
 
-fn can_reach(c: &Pursuit, at: Point, target: Point, future: bool) -> bool {
+fn can_reach(c: &Pursuit, at: Point, target: Point) -> bool {
     let owner = MeleeBody {
         x: at.x,
         y: at.y,
@@ -2583,11 +2583,7 @@ fn can_reach(c: &Pursuit, at: Point, target: Point, future: bool) -> bool {
         is_character: c.victim_is_character,
         moving: crate::combat::reach::moving_without_walking(c.victim_movement_flags),
     };
-    if future {
-        in_melee_reach(&victim, &owner)
-    } else {
-        in_melee_reach(&owner, &victim)
-    }
+    in_melee_reach(&owner, &victim)
 }
 
 fn commit_chase_leg<W: MotionSink + IdleSink + PursuitSink>(
@@ -3498,6 +3494,19 @@ mod facing_tests {
             },
             chase_distance: 0.0,
         }
+    }
+
+    #[test]
+    fn a_chaser_cannot_borrow_the_running_characters_nine_yard_reach() {
+        let mut c = standing(0.0, Some(super::chase_leg_tests::leg_to(10.0)));
+        c.victim_movement_flags = lyracore_shared::movement_flags::FORWARD;
+        c.victim_at.x = 6.6;
+        assert!(in_chase_reach(&c));
+        let future = Point {
+            x: 8.0,
+            ..c.victim_at
+        };
+        assert!(!can_reach(&c, c.at, future));
     }
 
     #[test]
