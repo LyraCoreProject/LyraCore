@@ -102,6 +102,114 @@ fn refusal(shard: &Standalone, reducer: &str, args: &[&str]) -> String {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn moving_a_cyclic_spawn_keeps_its_movement_type() {
+    let shard = realm("operator-content-cyclic");
+    let (map, x, y, z) = chicken_home(&shard);
+    let mut moved = placement(map, x + 5.0, y, z);
+    moved["movement_type"] = json!(3);
+    let args = moved.to_string();
+    let error = refusal(
+        &shard,
+        "operator_create_creature_spawn",
+        &[&CHICKEN_ENTRY.to_string(), &args],
+    );
+    assert!(error.contains("movement type 3"), "{error}");
+
+    shard.assert_sql(&format!(
+        "UPDATE game_creature_spawn SET movement_type = 3 WHERE guid = {CHICKEN}"
+    ));
+    shard.assert_call(
+        "operator_update_creature_spawn",
+        &[&CHICKEN.to_string(), &args],
+    );
+    let spawn = spawn_row(&shard, CHICKEN).unwrap();
+    assert_eq!(number::<u8>(&spawn, "movement_type"), 3);
+    assert_eq!(number::<f32>(&spawn, "x"), x + 5.0);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_spawn_placement_requires_an_explicit_rest_field() {
+    let shard = realm("operator-content-rest");
+    let (map, x, y, z) = chicken_home(&shard);
+    let mut moved = placement(map, x + 5.0, y, z);
+    moved.as_object_mut().unwrap().remove("rest");
+    refusal(
+        &shard,
+        "operator_update_creature_spawn",
+        &[&CHICKEN.to_string(), &moved.to_string()],
+    );
+    assert_eq!(number::<f32>(&spawn_row(&shard, CHICKEN).unwrap(), "x"), x);
+    moved["rest"] = Value::Null;
+    shard.assert_call(
+        "operator_update_creature_spawn",
+        &[&CHICKEN.to_string(), &moved.to_string()],
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn moving_an_active_door_restores_its_original_pose() {
+    let shard = realm("operator-content-door");
+    let (map, x, y, z) = chicken_home(&shard);
+    shard.assert_sql("UPDATE game_gameobject_template SET type_id = 0 WHERE entry = 50100");
+    for (live, resting) in [(1, 0), (0, 1), (2, 0)] {
+        shard.assert_sql(&format!(
+            "UPDATE game_gameobject SET state = {live} WHERE guid = {CHEST}"
+        ));
+        shard.insert_row("game_active_door_or_button", &[("guid", &CHEST)]);
+        let mut fields = chest_fields(map, x, y, z);
+        fields["state"] = json!(live);
+        shard.assert_call(
+            "operator_update_gameobject",
+            &[&CHEST.to_string(), &fields.to_string()],
+        );
+        assert_eq!(
+            number::<u8>(&gameobject_row(&shard, CHEST).unwrap(), "state"),
+            resting
+        );
+        assert!(shard
+            .query_rows(&format!(
+                "SELECT guid FROM game_active_door_or_button WHERE guid = {CHEST}"
+            ))
+            .is_empty());
+    }
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn moving_an_open_chest_clears_its_pose_even_after_restart() {
+    let mut shard = Standalone::start_persistent("operator-content-open-chest");
+    shard.publish_module();
+    shard.assert_call("claim_operator", &[]);
+    let (map, x, y, z) = chicken_home(&shard);
+    let mut fields = chest_fields(map, x, y, z);
+    fields["state"] = json!(1);
+    for deadline in [0_u64, 9_000_000_000_000_000] {
+        shard.assert_sql(&format!("UPDATE game_gameobject SET state = 1, respawn_at_micros = {deadline} WHERE guid = {CHEST}"));
+        if deadline == 0 {
+            shard.insert_row(
+                "game_corpse_loot_eligible",
+                &[("corpse_guid", &CHEST), ("eligible_guid", &CHICKEN)],
+            );
+        }
+        shard.assert_call(
+            "operator_update_gameobject",
+            &[&CHEST.to_string(), &fields.to_string()],
+        );
+        let moved = gameobject_row(&shard, CHEST).unwrap();
+        assert_eq!(number::<u8>(&moved, "state"), 0);
+        assert_eq!(number::<u64>(&moved, "respawn_at_micros"), 0);
+    }
+    shard.restart_persistent();
+    assert_eq!(
+        number::<u8>(&gameobject_row(&shard, CHEST).unwrap(), "state"),
+        0
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn an_updated_creature_spawn_respawns_at_its_new_place_in_a_new_life() {
     let shard = realm("operator-content-update");
     let (map_id, x, y, z) = chicken_home(&shard);
