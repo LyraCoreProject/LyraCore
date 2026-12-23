@@ -413,6 +413,15 @@ fn aura_interrupt_bits(raw: u32) -> u16 {
         })
 }
 
+// A lesson shares the ability's name. Only the ability gets its combat overrides.
+fn named_overrides(spell: &Spell) -> Option<&'static NamedSpell> {
+    const EFFECT_LEARN_SPELL: i32 = 36;
+    if spell.effect.contains(&EFFECT_LEARN_SPELL) {
+        return None;
+    }
+    spell_overrides::named(&spell.name)
+}
+
 // The parent carries both the child heal's modifier mask and its coefficient.
 fn collapsed_child<'a>(overrides: Option<&NamedSpell>, spells: &'a [Spell]) -> Option<&'a Spell> {
     overrides
@@ -1050,7 +1059,7 @@ fn push_spell_header_row(
     } = acc;
     let spell_id = s.id;
     let name = s.name.clone();
-    let overrides = spell_overrides::named(&name);
+    let overrides = named_overrides(s);
     let power_type = s.power_type as u8;
     let cost = s.mana_cost;
     let auto_repeat = is_ranged_auto_repeat(s.attributes_ex2, overrides);
@@ -1730,7 +1739,7 @@ fn push_spell_effect_rows(
             enters_combat,
             points_per_combo: s.effect_points_per_combo[i],
             bonus_coefficient: if effect_id == 77 && kind == E_HEAL {
-                let heal = collapsed_child(spell_overrides::named(name), &dbc.spells).unwrap_or(s);
+                let heal = collapsed_child(header.overrides, &dbc.spells).unwrap_or(s);
                 spell_bonus_coefficient(heal, dbc, i, kind)
             } else {
                 spell_bonus_coefficient(s, dbc, i, kind)
@@ -1812,7 +1821,7 @@ fn spell_bonus_coefficient(s: &Spell, dbc: &SpellTables, index: usize, kind: u8)
         return explicit;
     }
     let periodic = matches!(kind, A_PERIODIC_DAMAGE | A_PERIODIC_HEAL);
-    let channeled = is_channeled(s.attributes_ex1, spell_overrides::named(&s.name));
+    let channeled = is_channeled(s.attributes_ex1, named_overrides(s));
     let duration = dbc
         .durations
         .get(SpellDurationKey::new(s.duration))
@@ -2104,7 +2113,9 @@ fn resolve_effect_kind(
             )
         }
     };
-    let kind = correct_script_effect_kind(name, kind, aura);
+    let kind = header.overrides.map_or(kind, |rule| {
+        correct_script_effect_kind(rule.name, kind, aura)
+    });
     let friend_or_foe = spell_overrides::friend_or_foe_cast(s.id).filter(|_| kind == E_SCRIPTED);
     let kind = if friend_or_foe.is_some() {
         E_CAST_FRIEND_OR_FOE
@@ -3647,6 +3658,47 @@ pub(crate) mod tests {
             ),
             (1, E_SKILL, P_SKILL_LINE, 186, 0)
         );
+    }
+
+    #[test]
+    fn lessons_never_inherit_the_named_ability_overrides() {
+        let mut tables = fixture_tables();
+        tables.spells = spell_overrides::NAMED_SPELLS
+            .iter()
+            .enumerate()
+            .map(|(i, rule)| Spell {
+                id: 50_000 + i as u32,
+                name: rule.name.into(),
+                effect: [36, 0, 0],
+                effect_trigger_spell: [53, 0, 0],
+                targets: TARGET_FLAG_UNIT_ALLY,
+                ..Spell::default()
+            })
+            .collect();
+        let (rows, _, _) = derive_spell_rows(&tables, &[], &[]).unwrap();
+        assert_eq!(rows.effects.len(), tables.spells.len());
+        for (spell, effect) in rows.headers.iter().zip(&rows.effects) {
+            assert_eq!(spell.cast_flags, 0, "{}", spell.name);
+            assert_eq!(
+                (effect.kind, effect.target, effect.trigger_spell),
+                (E_LEARN_SPELL, T_TARGET_ALLY, 53),
+                "{}",
+                spell.name
+            );
+            assert!(!effect.enters_combat, "{}", spell.name);
+        }
+
+        let backstab = Spell {
+            id: 53,
+            name: "Backstab".into(),
+            effect: [121, 31, 80],
+            ..Spell::default()
+        };
+        tables.spells = vec![backstab];
+        let (rows, _, _) = derive_spell_rows(&tables, &[], &[]).unwrap();
+        use lyracore_shared::spell::taxonomy::{CAST_FLAG_REQ_BEHIND, CAST_FLAG_REQ_DAGGER};
+        let gates = CAST_FLAG_REQ_BEHIND | CAST_FLAG_REQ_DAGGER;
+        assert_eq!(rows.headers[0].cast_flags & gates, gates);
     }
 
     #[test]

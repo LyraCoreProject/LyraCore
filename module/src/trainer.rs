@@ -762,6 +762,28 @@ pub(crate) fn trainer_price_modifier(
     )
 }
 
+// Older imports applied name-based combat overrides to lessons. Repair the local
+// copy for Spell::prepare, keeping the lesson's own attributes and cast checks.
+fn prepare_lesson(lesson: &mut crate::spell::LoadedSpell) {
+    use lyracore_shared::spell::taxonomy::{
+        CAST_FLAG_INCAP_OPENER, CAST_FLAG_REQ_BEHIND, CAST_FLAG_REQ_DAGGER,
+        CAST_FLAG_REQ_OVERPOWER, CAST_FLAG_REQ_REVENGE, CAST_FLAG_REQ_STEALTH, E_LEARN_SPELL,
+        T_TARGET_ALLY, T_TARGET_ENEMY,
+    };
+    lesson.header.cast_flags &= !(CAST_FLAG_REQ_BEHIND
+        | CAST_FLAG_REQ_DAGGER
+        | CAST_FLAG_REQ_STEALTH
+        | CAST_FLAG_INCAP_OPENER
+        | CAST_FLAG_REQ_OVERPOWER
+        | CAST_FLAG_REQ_REVENGE);
+    // Slice and Dice also redirected its learn effect to an enemy.
+    for effect in &mut lesson.effects {
+        if effect.kind == E_LEARN_SPELL && effect.target == T_TARGET_ENEMY {
+            effect.target = T_TARGET_ALLY;
+        }
+    }
+}
+
 /// vmangos `HandleTrainerBuySpellOpcode` charges only after the learning spell prepares.
 fn cast_offer(
     ctx: &ReducerContext,
@@ -773,6 +795,10 @@ fn cast_offer(
 ) -> bool {
     const SELF_CAST_VISUAL: u32 = 222;
     if effects.iter().any(teaches_the_pet) {
+        refused(
+            TrainerRefusal::Unavailable,
+            &format!("lesson {spell} teaches a pet"),
+        );
         return false;
     }
     let header = ctx.db.game_spell().spell_id().find(spell);
@@ -793,16 +819,22 @@ fn cast_offer(
         if !check_sight {
             header.attributes_ex_2 |= crate::spell::tables::SPELL_ATTR_EX2_IGNORE_LINE_OF_SIGHT;
         }
-        let learning = crate::spell::LoadedSpell { header, effects };
-        if crate::spell::check_cast_start_gates(
+        let mut learning = crate::spell::LoadedSpell { header, effects };
+        prepare_lesson(&mut learning);
+        if let Err(error) = crate::spell::check_cast_start_gates(
             ctx,
             caster,
             &learning,
             buyer.guid,
             crate::spell::CreatureSpellCasterAdmission::Living,
-        )
-        .is_err()
-        {
+        ) {
+            refused(
+                TrainerRefusal::Unavailable,
+                &format!(
+                    "trainer {} could not cast lesson {spell} on {}: {error}",
+                    trainer.entry, buyer.guid
+                ),
+            );
             return false;
         }
     }
@@ -960,6 +992,31 @@ pub(crate) fn buy(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn old_lessons_lose_combat_overrides_but_keep_their_own_requirements() {
+        use lyracore_shared::spell::taxonomy::{
+            CAST_FLAG_ITEM_TARGET, CAST_FLAG_REQ_BEHIND, CAST_FLAG_REQ_DAGGER, E_LEARN_SPELL,
+            T_TARGET_ALLY,
+        };
+        let mut lesson = crate::spell::LoadedSpell {
+            header: crate::Spell {
+                cast_flags: CAST_FLAG_REQ_BEHIND | CAST_FLAG_REQ_DAGGER | CAST_FLAG_ITEM_TARGET,
+                min_target_level: 4,
+                ..crate::Spell::blank(2592, "Backstab")
+            },
+            effects: vec![crate::SpellEffect {
+                kind: E_LEARN_SPELL,
+                target: T_TARGET_ALLY,
+                trigger_spell: 53,
+                ..crate::SpellEffect::blank(2592, 0)
+            }],
+        };
+        prepare_lesson(&mut lesson);
+        assert_eq!(lesson.header.cast_flags, CAST_FLAG_ITEM_TARGET);
+        assert_eq!(lesson.header.min_target_level, 4);
+        assert_eq!(lesson.effects[0].trigger_spell, 53);
+    }
 
     #[test]
     fn trainers_recognize_profession_lines_in_current_and_legacy_skill_effects() {
