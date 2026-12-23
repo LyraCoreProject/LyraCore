@@ -289,7 +289,7 @@ esac""",
         result, link, _, requested = self.install(platform="Darwin")
         self.assertEqual(result.returncode, 1)
         self.assertIn("no Official Release for Darwin", result.stderr)
-        self.assertIn("sh -s -- --source", result.stderr)
+        self.assertIn("sh install.sh --source", result.stderr)
         self.assertEqual(requested, [])
         self.assertFalse(link.exists())
 
