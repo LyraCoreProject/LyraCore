@@ -1478,6 +1478,10 @@ impl IdleSink for CtxWorld<'_> {
     fn wake_idle(&mut self, guid: u64) {
         tick::idle_wait::wake(self.ctx, guid);
     }
+    fn on_leg(&self, guid: u64) -> bool {
+        let legs = self.ctx.db.game_creature_spline();
+        legs.guid().find(guid).is_some_and(|leg| leg.dur_ms > 0)
+    }
     fn idle_creatures(&self, active: &HashSet<u64>) -> Vec<IdleCreature> {
         let waypoints = self.ctx.db.game_creature_waypoint();
         // A no-threat spell can start flight without creating a combat reference.

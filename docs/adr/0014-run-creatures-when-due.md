@@ -48,7 +48,8 @@ A firing is due every 125 ms, so the median Sense firing is already late.
    Volatile Table). A creature without a row is visited, so a lost row costs time and not behaviour.
 2. **Only a creature known to be quiet waits.** One that fights, follows, returns home, keeps a
    formation, is distracted or has just started a leg is visited at every firing, as before.
-3. **A wait ends at a known time**: the end of the leg or pause, later the next EventAI timer.
+3. **A wait ends at a known time**: the end of the leg or pause, later the next EventAI timer. A
+   creature still on a leg from a fight does not wait, because the leg can carry it off its post.
 4. **A change from outside ends the wait**: any new leg or turn (`CreatureSpline::store`), a new
    waypoint, entry or map in `WorldEntity::update`, a changed movement intent, a scripted follow, a
    joined group. **New code that makes an idle creature move by any other row must call
