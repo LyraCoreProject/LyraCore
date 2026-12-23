@@ -100,6 +100,9 @@ those edits.
 
   All other staff commands need a grant from `lyracore character gm NAME true`, which covers every
   Character on that Account.
+- **The World Editor window can stay blank.** We saw this on one Linux desktop: KDE on Wayland with
+  an NVIDIA card and WebKitGTK 2.54.1. The window opens and shows nothing. The Realm is not affected,
+  and we have not yet confirmed the cause.
 - **The player limit is not measured.** Creature updates are scheduled every 125 ms. With 20 players
   moving and fighting on a full world they ran on schedule, and one update took 39 ms at the median
   and 64 ms at the 95th percentile. We have not tested more players than that.
