@@ -1983,22 +1983,54 @@ mod tests {
     }
 
     #[test]
-    fn instant_item_cast_names_the_item_and_acknowledges_the_player_before_go() {
-        let item = 0x4000_0000_0000_0021;
-        let packets = launch_messages(&event(), None, GoTargets::Unit, false, Some(item));
-        let [(EventAudience::Everyone, start), (EventAudience::Source, result), (EventAudience::Everyone, go)] =
-            packets.as_slice()
-        else {
-            panic!("expected START, private result and GO");
-        };
-        assert_eq!(
-            [start.opcode, result.opcode, go.opcode],
-            [0x131, 0x130, 0x132]
-        );
-        assert_eq!(result.body, codec::build_cast_result_ok(event().spell_id));
-        for spell in [start, go] {
-            // Packed item 0x4000000000000021, then packed Character 1.
-            assert_eq!(&spell.body[..5], &[0x81, 0x21, 0x40, 1, 1]);
+    fn hearthstone_and_minor_healing_potion_name_the_item_at_start_and_go() {
+        let item = Some(0x4000_0000_0000_0021);
+        for (spell, cast_ms, cooldown_ms) in [(8690, 10_000, 3_600_000), (439, 0, 120_000)] {
+            let mut row = event();
+            row.spell_id = spell;
+            row.cast_time_ms = cast_ms;
+            row.cooldown_ms = cooldown_ms;
+            let mut packets = Vec::new();
+            // The Hearthstone announces START separately, before the completion tick.
+            if cast_ms != 0 {
+                packets.push((
+                    EventAudience::Everyone,
+                    spell_start(&row, None, item, None, false, None),
+                ));
+                row.is_completion = true;
+            }
+            let targets = GoTargets::Units {
+                results: vec![(1, None)],
+                ground_point: None,
+                reflect_result: 0,
+            };
+            packets.extend(launch_messages(&row, None, targets, false, item));
+            let [(EventAudience::Everyone, start), (EventAudience::Source, result), (EventAudience::Everyone, go)] =
+                packets.as_slice()
+            else {
+                panic!("expected START, private result and GO for {spell}");
+            };
+            assert_eq!(
+                [start.opcode, result.opcode, go.opcode],
+                [0x131, 0x130, 0x132]
+            );
+            // Packed item and caster, then the spell. Both casts use TARGET_FLAG_SELF.
+            let prefix = [&[0x81, 0x21, 0x40, 1, 1][..], &spell.to_le_bytes()].concat();
+            assert_eq!(
+                start.body,
+                [prefix.as_slice(), &[2, 0], &cast_ms.to_le_bytes(), &[0, 0]].concat()
+            );
+            assert_eq!(result.body, [&spell.to_le_bytes()[..], &[0]].concat());
+            assert_eq!(
+                go.body,
+                [
+                    prefix.as_slice(),
+                    &[0, 1, 1],
+                    &1u64.to_le_bytes(),
+                    &[0, 0, 0]
+                ]
+                .concat()
+            );
         }
     }
 
