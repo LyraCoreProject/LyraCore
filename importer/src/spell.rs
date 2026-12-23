@@ -4,7 +4,7 @@ mod groups;
 #[path = "spell_player_paths.rs"]
 mod player_paths;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[cfg(test)]
 #[path = "spell_aura_test_support.rs"]
@@ -103,6 +103,7 @@ const SCHOOL_MASK_PHYSICAL: u8 = 1;
 const EFFECT_INSTAKILL: i32 = 1;
 const EFFECT_SCHOOL_DAMAGE: i32 = 2;
 const EFFECT_HEALTH_LEECH: i32 = 9;
+const EFFECT_LEARN_SPELL: i32 = 36;
 const EFFECT_NORMALIZED_WEAPON_DAMAGE: i32 = 121;
 const EFFECT_WEAPON_PERCENT_DAMAGE: i32 = 31;
 const WEAPON_DAMAGE_FULL_PCT: i32 = 100;
@@ -415,7 +416,6 @@ fn aura_interrupt_bits(raw: u32) -> u16 {
 
 // A lesson shares the ability's name. Only the ability gets its combat overrides.
 fn named_overrides(spell: &Spell) -> Option<&'static NamedSpell> {
-    const EFFECT_LEARN_SPELL: i32 = 36;
     if spell.effect.contains(&EFFECT_LEARN_SPELL) {
         return None;
     }
@@ -741,7 +741,7 @@ fn unit_selection_target(selection: i32, chain_targets: u32, is_negative: bool) 
 }
 
 fn teaches_caster_pet(effect_id: i32, target_a: i32) -> bool {
-    effect_id == 36 && target_a == TARGET_UNIT_CASTER_PET
+    effect_id == EFFECT_LEARN_SPELL && target_a == TARGET_UNIT_CASTER_PET
 }
 
 const LOCATION_TARGET_CODES: [i32; 19] = [
@@ -2679,13 +2679,96 @@ pub(crate) fn world_plan(
     selected_world_plan(source, data_dir, &[], &[])
 }
 
+fn class_lesson_targets(spell: &Spell) -> Option<Vec<u32>> {
+    let mut targets = Vec::new();
+    for (i, &kind) in spell.effect.iter().enumerate() {
+        if kind == 0 {
+            continue;
+        }
+        if kind != EFFECT_LEARN_SPELL || teaches_caster_pet(kind, spell.implicit_target_a[i]) {
+            return None;
+        }
+        targets.push(spell.effect_trigger_spell[i]);
+    }
+    (!targets.is_empty()).then_some(targets)
+}
+
 fn selected_spell_rows(
     tables: &SpellTables,
     only: &mut Vec<u32>,
     trainers: &[(u32, Vec<u32>)],
-    _listed: &std::collections::BTreeSet<u32>,
+    listed: &BTreeSet<u32>,
 ) -> Result<(SpellRows, Coverage, Vec<String>)> {
-    derive_spell_rows(tables, only, trainers)
+    if trainers.is_empty() {
+        return derive_spell_rows(tables, only, trainers);
+    }
+
+    let mut lessons = BTreeMap::<u32, Vec<_>>::new();
+    for spell in &tables.spells {
+        if let Some(targets) = class_lesson_targets(spell) {
+            lessons
+                .entry(targets[0])
+                .or_default()
+                .push((spell.id, targets));
+        }
+    }
+
+    let mut chosen = BTreeMap::new();
+    let mut offers = Vec::new();
+    for (entry, ranks) in trainers {
+        let mut ids = Vec::new();
+        for &rank in ranks {
+            // Bear Form also teaches Growl and Maul. Never add an unrequested ability.
+            let lesson = lessons.get(&rank).and_then(|candidates| {
+                candidates
+                    .iter()
+                    .filter(|(_, targets)| targets.iter().all(|id| ranks.contains(id)))
+                    .min_by_key(|(id, targets)| (targets.len(), !listed.contains(id), *id))
+            });
+            if let Some(&(id, _)) = lesson {
+                chosen.insert(id, rank);
+                ids.push(id);
+            } else {
+                ids.push(rank);
+            }
+        }
+        offers.push((*entry, ids));
+    }
+    if !only.is_empty() {
+        only.extend(chosen.keys().copied());
+        only.sort_unstable();
+        only.dedup();
+    }
+    let (rows, coverage, samples) = derive_spell_rows(tables, only, &offers)?;
+    for (lesson, rank) in chosen {
+        ensure!(
+            rows.effects.iter().any(|effect| effect.spell_id == lesson
+                && effect.kind == E_LEARN_SPELL
+                && effect.trigger_spell == rank),
+            "trainer lesson {lesson} did not import its learn effect for {rank}"
+        );
+    }
+    let taught: BTreeSet<_> = lessons
+        .values()
+        .flatten()
+        .flat_map(|(_, targets)| targets.iter().copied())
+        .collect();
+    let imported_lessons: BTreeSet<_> = rows
+        .effects
+        .iter()
+        .filter(|effect| effect.kind == E_LEARN_SPELL && effect.trigger_spell != 0)
+        .map(|effect| effect.spell_id)
+        .collect();
+    let direct_with_lesson = rows
+        .trainers
+        .iter()
+        .filter(|row| !imported_lessons.contains(&row.spell_id) && taught.contains(&row.spell_id))
+        .count();
+    ensure!(
+        direct_with_lesson == 0,
+        "{direct_with_lesson} direct trainer offers still have a teaching spell"
+    );
+    Ok((rows, coverage, samples))
 }
 
 pub(crate) fn selected_world_plan(
@@ -2709,7 +2792,7 @@ pub(crate) fn selected_world_plan(
     }
     let tables = open_spell_tables(Path::new(data_dir), spells)?;
     let mut only = only.to_vec();
-    let mut listed = std::collections::BTreeSet::new();
+    let mut listed = BTreeSet::new();
     if !trainers.is_empty() {
         for table in ["npc_trainer", "npc_trainer_template"] {
             for row in source.columns(table, &["spell"])?.iter() {
@@ -3696,6 +3779,17 @@ pub(crate) mod tests {
             rank(703, 14),
             rank(1766, 12),
             rank(331, 1),
+            rank(5487, 10),
+            rank(6795, 10),
+            rank(6807, 10),
+            Spell {
+                id: 5488,
+                effect: [36, 36, 36],
+                effect_trigger_spell: [5487, 6795, 6807],
+                ..Spell::default()
+            },
+            lesson(6796, 6795),
+            lesson(6810, 6807),
             lesson(1395, 703),
             lesson(6737, 703),
             lesson(1771, 1766),
@@ -3704,11 +3798,15 @@ pub(crate) mod tests {
                 ..lesson(123, 331)
             },
         ];
-        let mut only = vec![703, 1766, 331];
+        let mut only = vec![703, 1766, 331, 5487, 6795, 6807];
         let (rows, _, _) = selected_spell_rows(
             &tables,
             &mut only,
-            &[(915, vec![703, 1766]), (3062, vec![331])],
+            &[
+                (915, vec![703, 1766]),
+                (3062, vec![331]),
+                (3033, vec![5487, 6795, 6807]),
+            ],
             &[6737].into(),
         )
         .unwrap();
@@ -3729,7 +3827,10 @@ pub(crate) mod tests {
             [
                 (915, 6737, 14, 700),
                 (915, 1771, 12, 600),
-                (3062, 331, 1, 50)
+                (3062, 331, 1, 50),
+                (3033, 5488, 10, 500),
+                (3033, 6796, 10, 500),
+                (3033, 6810, 10, 500),
             ]
         );
         for (lesson, rank) in [(6737, 703), (1771, 1766)] {

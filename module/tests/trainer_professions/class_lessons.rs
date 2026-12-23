@@ -77,25 +77,12 @@ fn purchase(wire: &mut support::ReducerConnection, npc: &str, spell: u32) -> Vec
             json!([CMSG_TRAINER_BUY_SPELL, request]),
         )
         .unwrap();
-    assert!(
-        reply.packets().iter().any(|packet| {
-            packet.opcode == Some(SMSG_TRAINER_BUY_SUCCEEDED) && packet.body == request
-        }),
-        "purchase of {spell}"
-    );
-
-    if let Some(list) = reply
+    let success = reply
         .packets()
         .iter()
-        .find(|p| p.opcode == Some(SMSG_TRAINER_LIST))
-    {
-        let rows = &list.body[TRAINER_LIST_HEADER_BYTES..];
-        let row = rows
-            .chunks_exact(TRAINER_SPELL_BYTES)
-            .find(|row| row[..4] == spell.to_le_bytes())
-            .unwrap();
-        assert_eq!(row[4], 2);
-    }
+        .find(|p| p.opcode == Some(SMSG_TRAINER_BUY_SUCCEEDED))
+        .unwrap_or_else(|| panic!("purchase of {spell}"));
+    assert_eq!(success.body, request);
 
     let mut casts = Vec::new();
     for packet in reply.packets() {
@@ -118,14 +105,22 @@ fn purchase(wire: &mut support::ReducerConnection, npc: &str, spell: u32) -> Vec
             casts.push((opcode, id));
         }
     }
-    assert_eq!(
-        reply
-            .packets()
-            .iter()
-            .any(|p| p.opcode == Some(SMSG_TRAINER_LIST)),
-        casts.is_empty(),
-        "only a direct purchase needs a fresh list"
-    );
+    let refresh = reply
+        .packets()
+        .iter()
+        .find(|p| p.opcode == Some(SMSG_TRAINER_LIST));
+    if casts.is_empty() {
+        let list = refresh.expect("a direct grant refreshes the list");
+        assert!(list.id > success.id);
+        let rows = &list.body[TRAINER_LIST_HEADER_BYTES..];
+        let row = rows
+            .chunks_exact(TRAINER_SPELL_BYTES)
+            .find(|row| row[..4] == spell.to_le_bytes())
+            .unwrap();
+        assert_eq!(row[4], 2);
+    } else {
+        assert!(refresh.is_none());
+    }
     casts.sort_unstable();
     casts
 }
