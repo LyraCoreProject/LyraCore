@@ -137,7 +137,7 @@ The command does the following:
    If no Release has been published, the command stops.
 3. Stops if you are on a branch you made, if the checkout has commits the Release does not have,
    or if an untracked or ignored file is where a new file must go. Other untracked files are left
-   alone. The old installer checkout of main tracking `origin/main` can still update.
+   alone. A checkout of `main` that an older installer made can still update.
 4. Moves the checkout to the Release tag in detached HEAD and prints the old and new versions
    and commits.
 

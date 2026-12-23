@@ -27,7 +27,7 @@ cd LyraCore
 With `--source`, the installer sets up a Source Checkout. Without it, the same script asks whether
 you want the Official Release or a Source Checkout.
 Both modes use the same published Release version. Pass `--source --version VERSION` to select an
-exact tag, including when you download `install.sh` from an older tag’s raw URL.
+exact tag, including when you download `install.sh` from an older tag's raw URL.
 
 With `--source`, the installer:
 

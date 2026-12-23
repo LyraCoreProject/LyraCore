@@ -16,7 +16,7 @@ source maps, the creature and quest catalogues, and the available instance conte
 still lack gameplay support.
 
 For a quicker look at the Alliance early game, use the smaller `alliance-single` profile. Run this
-command in a running Realm’s project folder:
+command in a running Realm's project folder:
 
 ```bash
 lyracore import --world-profile alliance-single --client-data /path/to/WoW-1.12.1/Data
@@ -158,9 +158,8 @@ local file passes the same SQLite checks.
 
 ## What it replaces
 
-The import clears and reloads whole families of content, so afterwards the Shard holds the
-imported world. A new Realm has no world content, so import before playing. A fresh database is
-empty until you import again.
+The import clears and reloads whole families of content. Afterwards the Shard holds the imported
+world.
 
 A new import removes World Editor edits to spawns, patrols, gameobjects and imported creatures, items
 and spells. Items, creatures and spells made in the editor stay. See

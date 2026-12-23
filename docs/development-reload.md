@@ -46,14 +46,12 @@ whole Module. The client stays connected in both cases.
 
 Most edits change what functions do: a formula, a condition or a new branch. For such an edit under
 `module/src`, the watcher builds only the functions you changed, and the Native Host loads them into
-the Module it runs. No Module is installed and nothing is written to the database, so the change is
-there when you look back at the game. The watcher prints `Building N changed function(s)...`, and
-then the time the reload took on your machine.
+the Module it runs. No Module is installed and nothing is written to the database. The watcher prints
+`Building N changed function(s)...`, and then the time the reload took on your machine.
 
 - A new helper function is part of the same reload when only changed functions of the same file call
   it.
-- A type error in a changed body comes back as a compiler error just as quickly, and the Realm keeps
-  the code it had.
+- A type error in a changed body comes back as a compiler error, and the Realm keeps the code it had.
 - A name that the compiler cannot find starts a whole build before the error is final.
 
 ### Whole builds
@@ -87,8 +85,7 @@ To patch functions, the watcher builds from a copy of the Module source in which
 public. That build does not report a use of a private item from another module. `lyracore
 preflight`, the tests and CI do report it.
 
-`lyracore dev watch --whole` builds your own files as one crate on every edit, as the watcher did
-before.
+`lyracore dev watch --whole` builds your own files as one crate on every edit.
 
 ## What it reloads
 
