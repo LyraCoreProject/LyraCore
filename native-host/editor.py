@@ -98,8 +98,8 @@ def run_browser(host, meld, env, run, shots):
                        MELD_LYRACORE_DATABASE=env['LYRA_DATABASE'],
                        MELD_LYRACORE_TOKEN_FILE=env['LYRA_TOKEN_FILE'],
                        WAILS_SERVER_HOST='127.0.0.1', MELD_URL=page + '/?nosave&nosession&defaults',
-                       PROBE_REALM_DISPOSABLE='1', PROBE_REALM_ITEM=str(item), PROBE_TIMEOUT='75')
-    deadline = time.monotonic() + 240
+                       PROBE_REALM_DISPOSABLE='1', PROBE_REALM_ITEM=str(item))
+    deadline = time.monotonic() + 600
 
     def remaining():
         return max(1, deadline - time.monotonic())

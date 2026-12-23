@@ -50,12 +50,17 @@ Refusal rolls back the whole save, and Meld shows its message.
 - A creature changed to another entry is deleted and created again, because its guid holds the entry.
   Its patrol moves with it. Its event links, formation, addon values and respawn range are dropped,
   and the save message says so.
-- The Realm gives new spawns their guids, so Meld reads the region again after a save that added any.
-  A new creature's patrol goes in a second call. If that call fails, Meld says so and keeps the
+- Meld takes no spawn edits, undo or redo during a save. Then it reads the region again, keeps the
+  edits you left out, and clears the undo steps for spawns.
+- If the Realm's answer is lost, Meld reads the region again and lists the edits to check. It does
+  not send them a second time.
+- A new creature's patrol goes in a second call. If that call fails, Meld says so and keeps the
   patrol for the next save.
 - An edited patrol keeps the wait, facing, wander distance and script of the points you did not change.
 - Fields a spawn edit cannot carry (scale, equipment and pose, wander distance, formations, pools)
   are listed as not written.
+- A gameobject's respawn time and a creature's respawn range are read-only. A creature with one fixed
+  respawn time can be changed.
 - A region shows only the pooled gameobjects their pools rolled. Saving one moves its pool member
   within its map, so later rolls stand at the new place. Moving one to another map or deleting one
   is refused, because the import owns the pool.
