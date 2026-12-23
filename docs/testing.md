@@ -24,15 +24,16 @@ default (see [Client data](#client-data)).
 
 ## Unit tier
 
-`.github/workflows/rust.yml` runs it as four jobs side by side: `clippy`, `module`, `packages` and
-`tools`. One push reports every job that fails. No SpacetimeDB node runs. Run the failing step from
-the workflow. The wasm check builds the feature set `lyracore publish` builds, so keep
-`--features=debug_reducers` on it.
+`scripts/check` holds its commands in five stages: `fmt`, `clippy`, `module`, `packages` and `tools`.
+`.github/workflows/rust.yml` runs each stage as one job, side by side, so one push reports every
+stage that fails. `scripts/check module` runs a stage where you are, and `scripts/check --dry-run
+module` prints its commands, so that you can run the one that failed. No SpacetimeDB node runs. The
+wasm check builds the feature set `lyracore publish` builds, so keep `--features=debug_reducers` on
+it.
 
-CI also builds the Module with every Official Package installed, so a core change that breaks one
-fails before the Package's next publish. To run the same check, link each Package from a checkout of
-`LyraCoreProject/packages` into `packages/`, run `cargo test -p lyracore-module --test package_api_lint`,
-and repeat the wasm check.
+The `packages` stage builds the Module with every Official Package installed, so a core change that
+breaks one fails before the Package's next publish. It needs `LYRACORE_OFFICIAL_PACKAGES`, a checkout
+of `LyraCoreProject/packages`; `scripts/packages-ref` prints the ref that pairs with your branch.
 
 ## Durable tier
 
