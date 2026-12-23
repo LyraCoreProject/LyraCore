@@ -303,10 +303,17 @@ class Client:
         return u32(body, 9), [unpack_from('<BII', body, 14 + i*22) for i in range(body[13])]
 
     def release(self, guid):
-        self.request(0x15f, pack('<Q', guid), 0x161, pack('<QB', guid, 1))
+        target = pack('<Q', guid)
+        ack = pack('<QB', guid, 1)
+        for op, body in reversed(self.events):
+            if op == 0x160 and body.startswith(target):
+                break
+            if op == 0x161 and body.startswith(ack):
+                return
+        self.request(0x15f, target, 0x161, ack)
 
-    def loot(self, guid):
-        money, items = self.open_loot(guid)
+    def loot(self, guid, opened=None):
+        money, items = self.open_loot(guid) if opened is None else opened
         if money:
             before = self.me.get(1176, 0)
             self.send(0x15e)
