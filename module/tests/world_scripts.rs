@@ -105,7 +105,6 @@ fn an_active_spawn_patrols_without_a_character_nearby() {
     let beside = world_spawn(neighbour, TEST_WOLF_ENTRY, map, [x + 2020.0, y, z], 2, 0);
     load_spawns(&shard, "insert", &[patroller, sleeper, beside]);
     for (guid, start, first) in [
-        (active, x + 2000.0, FIRST_POINT),
         (ordinary, x + 3000.0, FIRST_POINT + 2),
         (neighbour, x + 2020.0, FIRST_POINT + 4),
     ] {
@@ -113,6 +112,17 @@ fn an_active_spawn_patrols_without_a_character_nearby() {
             waypoint(&shard, guid, id, [start + ahead, y, z], HOUR_MS);
         }
     }
+    // The patroller wakes its neighbour only from its second point on, where its script activates it.
+    waypoint(&shard, active, FIRST_POINT, [x + 2005.0, y, z], 0);
+    waypoint(&shard, active, SECOND_POINT, [x + 2045.0, y, z], HOUR_MS);
+    shard.assert_sql(&format!(
+        "UPDATE game_creature_waypoint SET script_id = 1 WHERE id = {SECOND_POINT}"
+    ));
+    let packed = format!(
+        "{},1;0,0,0,source>optional-selected,set-active:1",
+        ScriptTable::CreatureMovement as u8
+    );
+    shard.assert_call("debug_load_scripts", &[&format!("{packed:?}")]);
     for _ in 0..10 {
         shard.assert_call("debug_advance_roll_batch", &["20"]);
         if reached_waypoint(&shard, active) == Some(FIRST_POINT) {
@@ -123,10 +133,6 @@ fn an_active_spawn_patrols_without_a_character_nearby() {
     assert_eq!(number::<u64>(&entity(&shard, ordinary), "wp_target"), 0);
     assert_eq!(number::<u64>(&entity(&shard, neighbour), "wp_target"), 0);
 
-    // A script that activates a creature also wakes those around it.
-    shard.assert_sql(&format!(
-        "UPDATE game_creature_ai_state SET wakes_cells = true WHERE creature_guid = {active}"
-    ));
     assert!(advance_until(&shard, || {
         reached_waypoint(&shard, neighbour) == Some(FIRST_POINT + 4)
     }));

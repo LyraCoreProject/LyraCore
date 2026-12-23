@@ -293,6 +293,22 @@ crate::game_hook!(on_aggro, fn creature_ai_on_aggro(ctx, payload) {
     crate::creatures::spell_list::first_pass(ctx, payload.creature_guid);
 });
 
+/// vmangos wakes the cells around every active object. In the open world that kept about 5,300
+/// creatures awake with nobody online, so there an active spawn wakes only itself. Two are exceptions,
+/// because they move creatures that would stay behind asleep: Cork Gizelton leads a summoned caravan and Grunt Gargal sends Warlord Goretooth on his round.
+fn active_spawn_wakes_cells(instance_id: u64, entry: u32) -> bool {
+    const GRUNT_GARGAL: u32 = 9086;
+    instance_id != 0 || matches!(entry, crate::creatures::gizelton::CORK | GRUNT_GARGAL)
+}
+
+#[test]
+fn active_spawns_wake_cells_in_instances_and_where_they_move_their_neighbours() {
+    assert!(!active_spawn_wakes_cells(0, 721));
+    assert!(active_spawn_wakes_cells(3, 721));
+    assert!(active_spawn_wakes_cells(0, 11_625));
+    assert!(active_spawn_wakes_cells(0, 9086));
+}
+
 crate::game_hook!(on_creature_spawn, fn creature_ai_on_creature_spawn(ctx, payload) {
     let Some(creature) = ctx.db.game_world_entity().guid().find(payload.guid) else {
         return;
@@ -372,8 +388,7 @@ crate::game_hook!(on_creature_spawn, fn creature_ai_on_creature_spawn(ctx, paylo
         {
             let mut state = super::mobility::initial_state(payload.guid, spawn.life_seq);
             state.active_object = true;
-            // Players in the open world wake cells further than they see, so nobody misses the rest.
-            state.wakes_cells = creature.instance_id != 0;
+            state.wakes_cells = active_spawn_wakes_cells(creature.instance_id, creature.entry);
             state.react_state = super::mobility::initial_react_state(ctx, payload.guid);
             ctx.db.game_creature_ai_state().insert(state);
         }
