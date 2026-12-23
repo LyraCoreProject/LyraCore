@@ -145,7 +145,7 @@ when** replace **Fix direction**.
 
 Open an issue with the bug template: what you did, what you saw, and your Release version, or the
 commit and `./lyracore doctor` output of a Source Checkout. If you know what 1.12.1 does instead, say so. Report a security problem in a private
-message to a maintainer on the [LyraCore Discord](https://discord.gg/wxWHS3Tbj), never in a public
+message to a maintainer on the [LyraCore Discord](https://discord.gg/Gakp3XF3D4), never in a public
 issue. [`SUPPORT.md`](SUPPORT.md) says what is in scope.
 
 ## Working with an AI agent

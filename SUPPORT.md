@@ -45,7 +45,7 @@ proposals. For a bug, give the quickstart step you were on and the log that show
 Release version, or for a Source Checkout the commit and your `./lyracore doctor` output. For a question, say what you expected and what you saw.
 
 Report a security problem in a private message to a maintainer on the
-[LyraCore Discord](https://discord.gg/wxWHS3Tbj). Do not post it in a channel or a public issue.
+[LyraCore Discord](https://discord.gg/Gakp3XF3D4). Do not post it in a channel or a public issue.
 [`SECURITY.md`](./SECURITY.md) says what counts as one.
 Report harassment or abuse the same way.
 
