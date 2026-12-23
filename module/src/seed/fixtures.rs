@@ -1,19 +1,20 @@
 use lyracore_package_delta::fixture_ids::{
     FIXTURE_BLADE, FIXTURE_DAZED_SPELL, FIXTURE_JERKY, FIXTURE_MOUNT_SPELL, FIXTURE_REINS,
     LEARN_AXE_1H_SPELL_ID, LEARN_POLEARM_SPELL_ID, PROFESSION_TRAINER_ENTRY, RIDING_TRAINER_ENTRY,
-    SCENARIO_QUEST, SCENARIO_QUESTGIVER_ENTRY, SCENARIO_VENDOR_ENTRY, TEST_POWER_WORD_SHIELD_SPELL,
+    SCENARIO_QUEST, SCENARIO_QUESTGIVER_ENTRY, SCENARIO_VENDOR_ENTRY, TEST_CONJURE_SPELL,
+    TEST_FEAR_SPELL, TEST_FIRE_WARD_SPELL, TEST_POLY_SPELL, TEST_POWER_WORD_SHIELD_SPELL,
     TEST_PROC_CHARGES, TEST_PROC_COIN, TEST_PROC_COOLDOWN, TEST_PROC_MARK, TEST_PROC_PPM,
-    TEST_PROC_ZAP, TEST_REGENERATION_SPELL, TEST_TAME_BEAST_SPELL, TEST_TAME_BOAR_ENTRY,
+    TEST_PROC_ZAP, TEST_REGENERATION_SPELL, TEST_ROOT_SPELL, TEST_SNARE_SPELL,
+    TEST_STUN_IMMUNITY_SPELL, TEST_STUN_SPELL, TEST_TAME_BEAST_SPELL, TEST_TAME_BOAR_ENTRY,
     TEST_WOLF_ELDER_ENTRY, TEST_WOLF_ENTRY, WEAPON_MASTER_ENTRY,
 };
 use spacetimedb::{ReducerContext, Table};
 
 use crate::{
-    game_createinfo_spell, game_creature_family, game_creature_spawn, game_creature_template,
-    game_faction, game_item_template, game_spell, game_spell_effect, game_spell_follow_up,
-    game_spell_proc_event, game_taxi_node, game_taxi_path, game_taxi_path_node, CreateinfoSpell,
-    CreatureFamily, CreatureSpawn, CreatureTemplate, Faction, GameTaxiNode, GameTaxiPath,
-    GameTaxiPathNode, ItemTemplate, Spell, SpellEffect, SpellProcEvent,
+    game_createinfo_spell, game_creature_family, game_creature_template, game_faction,
+    game_item_template, game_spell, game_spell_effect, game_spell_follow_up, game_spell_proc_event,
+    CreateinfoSpell, CreatureFamily, CreatureTemplate, Faction, ItemTemplate, Spell, SpellEffect,
+    SpellProcEvent,
 };
 
 const TEST_TAME_BOAR_FAMILY: u32 = 5;
@@ -175,122 +176,6 @@ pub(crate) fn seed_hunter_tame_fixture(ctx: &ReducerContext) {
     );
 }
 
-pub(crate) fn seed_taxi_fixture(ctx: &ReducerContext) {
-    use lyracore_shared::constants::taxi_fixture as taxi;
-
-    let points = ctx.db.game_taxi_path_node();
-    for id in taxi::POINT_IDS {
-        points.id().delete(id);
-    }
-    ctx.db.game_taxi_path().id().delete(taxi::PATH_ID);
-    ctx.db
-        .game_taxi_node()
-        .id()
-        .delete(taxi::SOURCE_NODE_STORAGE_ID);
-    ctx.db
-        .game_taxi_node()
-        .id()
-        .delete(taxi::DESTINATION_NODE_STORAGE_ID);
-
-    ctx.db.game_taxi_node().insert(GameTaxiNode {
-        id: taxi::SOURCE_NODE_STORAGE_ID,
-        client_node_id: taxi::SOURCE_CLIENT_NODE_ID,
-        map_id: taxi::MAP_ID,
-        x: taxi::SOURCE_X,
-        y: taxi::SOURCE_Y,
-        z: taxi::SOURCE_Z,
-        name: taxi::SOURCE_NAME.to_string(),
-        mount_display_horde: taxi::MOUNT_DISPLAY_HORDE,
-        mount_display_alliance: taxi::MOUNT_DISPLAY_ALLIANCE,
-        own_mount_horde: true,
-        own_mount_alliance: true,
-        in_taxi_network: true,
-    });
-    ctx.db.game_taxi_node().insert(GameTaxiNode {
-        id: taxi::DESTINATION_NODE_STORAGE_ID,
-        client_node_id: taxi::DESTINATION_CLIENT_NODE_ID,
-        map_id: taxi::MAP_ID,
-        x: taxi::DESTINATION_X,
-        y: taxi::DESTINATION_Y,
-        z: taxi::DESTINATION_Z,
-        name: taxi::DESTINATION_NAME.to_string(),
-        mount_display_horde: taxi::MOUNT_DISPLAY_HORDE,
-        mount_display_alliance: taxi::MOUNT_DISPLAY_ALLIANCE,
-        own_mount_horde: true,
-        own_mount_alliance: true,
-        in_taxi_network: true,
-    });
-    ctx.db.game_taxi_path().insert(GameTaxiPath {
-        id: taxi::PATH_ID,
-        source_node_id: taxi::SOURCE_NODE_STORAGE_ID,
-        destination_node_id: taxi::DESTINATION_NODE_STORAGE_ID,
-        fare: taxi::FARE,
-    });
-    for (id, node_index, x, y, z) in [
-        (
-            taxi::POINT_IDS[0],
-            0,
-            taxi::SOURCE_X,
-            taxi::SOURCE_Y,
-            taxi::SOURCE_Z,
-        ),
-        (
-            taxi::POINT_IDS[1],
-            1,
-            taxi::MIDPOINT_X,
-            taxi::MIDPOINT_Y,
-            taxi::MIDPOINT_Z,
-        ),
-        (
-            taxi::POINT_IDS[2],
-            2,
-            taxi::DESTINATION_X,
-            taxi::DESTINATION_Y,
-            taxi::DESTINATION_Z,
-        ),
-    ] {
-        points.insert(GameTaxiPathNode {
-            id,
-            path_id: taxi::PATH_ID,
-            node_index,
-            map_id: taxi::MAP_ID,
-            x,
-            y,
-            z,
-            flags: 0,
-            delay_ms: 0,
-        });
-    }
-
-    let template = CreatureTemplate {
-        subname: "Flight Master".to_string(),
-        display_id: 3167,
-        level: 30,
-        health: 1500,
-        faction_template: 35,
-        npc_flags: lyracore_shared::constants::npc_flags::GOSSIP
-            | lyracore_shared::constants::npc_flags::TAXI,
-        creature_type: 7,
-        scale: 1.0,
-        base_attack_time_ms: 2000,
-        ..CreatureTemplate::blank(taxi::FLIGHT_MASTER_ENTRY, "Test Flight Master")
-    };
-    let templates = ctx.db.game_creature_template();
-    templates.entry().delete(taxi::FLIGHT_MASTER_ENTRY);
-    templates.insert(template);
-
-    let spawns = ctx.db.game_creature_spawn();
-    spawns.guid().delete(taxi::FLIGHT_MASTER_GUID);
-    spawns.insert(CreatureSpawn::temporary(
-        ctx,
-        taxi::FLIGHT_MASTER_GUID,
-        taxi::FLIGHT_MASTER_ENTRY,
-        taxi::MAP_ID,
-        0,
-        [taxi::SOURCE_X, taxi::SOURCE_Y, taxi::SOURCE_Z, 0.0],
-    ));
-}
-
 pub(crate) fn tempered_blade_template(entry: u32) -> ItemTemplate {
     ItemTemplate {
         class: 2,
@@ -378,6 +263,106 @@ pub(crate) fn seed_weakened_soul(ctx: &ReducerContext) {
             ..SpellEffect::blank(6788, 1)
         },
     );
+}
+
+pub(crate) fn seed_test_spells(ctx: &ReducerContext) {
+    // The effect is its kind, base points, target, p0 and the kind of p0.
+    for (spell_id, name, duration_ms, school_mask, is_negative, effect) in [
+        (
+            TEST_FIRE_WARD_SPELL,
+            "Test Fire Ward",
+            600_000,
+            4,
+            false,
+            (0xA1, 6, 2, 4, 2),
+        ),
+        (
+            TEST_SNARE_SPELL,
+            "Test Snare",
+            600_000,
+            1,
+            true,
+            (0xA4, -40, 1, 0, 6),
+        ),
+        (
+            TEST_STUN_SPELL,
+            "Test Stun",
+            600_000,
+            1,
+            true,
+            (0xB0, 0, 1, 1, 3),
+        ),
+        (
+            TEST_ROOT_SPELL,
+            "Test Root",
+            600_000,
+            1,
+            true,
+            (0xB0, 0, 1, 2, 3),
+        ),
+        (
+            TEST_FEAR_SPELL,
+            "Test Fear",
+            8_000,
+            1,
+            true,
+            (0xB0, 0, 1, 3, 3),
+        ),
+        (
+            TEST_POLY_SPELL,
+            "Test Poly",
+            10_000,
+            1,
+            true,
+            (0xB0, 0, 1, 4, 3),
+        ),
+        (
+            TEST_STUN_IMMUNITY_SPELL,
+            "Test Stun Immunity",
+            600_000,
+            1,
+            false,
+            (0xB1, 0, 2, 1, 3),
+        ),
+        (
+            TEST_CONJURE_SPELL,
+            "Test Conjure",
+            0,
+            1,
+            false,
+            (0x07, 2, 0, 5349, 8),
+        ),
+    ] {
+        if ctx.db.game_spell().spell_id().find(spell_id).is_some() {
+            continue;
+        }
+        let (range_yd, max_stacks) = if spell_id == TEST_CONJURE_SPELL {
+            (0, 0)
+        } else {
+            (30, 1)
+        };
+        ctx.db.game_spell().insert(Spell {
+            range_yd,
+            duration_ms,
+            school_mask,
+            max_stacks,
+            is_negative,
+            ..Spell::blank(spell_id, name)
+        });
+        let (kind, base_points, target, p0, p0_kind) = effect;
+        upsert_effect(
+            ctx,
+            SpellEffect {
+                kind,
+                base_points,
+                target,
+                p0,
+                p0_kind,
+                equip_supported: kind == 0xA1,
+                ..SpellEffect::blank(spell_id, 0)
+            },
+        );
+    }
 }
 
 pub(crate) fn seed_pw_shield_fixture(ctx: &ReducerContext) {

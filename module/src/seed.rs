@@ -1,42 +1,41 @@
 use lyracore_package_delta::fixture_ids::{
-    BATTERED_BUCKLER, BATTERED_CHEST, COMBAT_INSIGHT_SPELL, DEMO_COPPER_VEIN, DEMO_PEACEBLOOM,
-    DEMO_TEMPERED_BLADE, DEMO_TOUGH_JERKY, EATING_SPELL, ENCHANT_MINOR_STAMINA_SPELL,
-    ENCHANT_MINOR_STRENGTH_SPELL, HEAVY_LINEN_BANDAGE_SPELL, LESSER_HEALING_SPELL,
-    LINEN_BANDAGE_SPELL, MINOR_HEALING_SPELL, MINOR_MANA_POTION_SPELL, PROFESSION_TRAINER_ENTRY,
-    QUICKENING_SPELL, RECRUITS_TUNIC, REFRESHING_WATER_SPELL, ROUGH_COPPER_BOMB_SPELL,
-    SUSPICIOUS_LEVER, TEST_CONJURE_SPELL, TEST_FEAR_SPELL, TEST_FIRE_WARD_SPELL, TEST_POLY_SPELL,
-    TEST_ROOT_SPELL, TEST_SNARE_SPELL, TEST_STUN_IMMUNITY_SPELL, TEST_STUN_SPELL, TEST_WOLF_ENTRY,
+    COMBAT_INSIGHT_SPELL, EATING_SPELL, ENCHANT_MINOR_STAMINA_SPELL, ENCHANT_MINOR_STRENGTH_SPELL,
+    HEAVY_LINEN_BANDAGE_SPELL, LESSER_HEALING_SPELL, LINEN_BANDAGE_SPELL, MINOR_HEALING_SPELL,
+    MINOR_MANA_POTION_SPELL, QUICKENING_SPELL, REFRESHING_WATER_SPELL, ROUGH_COPPER_BOMB_SPELL,
     WELL_FED_SPELL,
 };
-use lyracore_package_delta::{
-    packed_creature_spawn_guid, packed_gameobject_spawn_guid, packed_race_class_id,
-    packed_spell_effect_id,
-};
+use lyracore_package_delta::{packed_race_class_id, packed_spell_effect_id};
 use lyracore_package_delta::{DBC_FAMILY, GLOBALS_FAMILY, ITEM_FAMILY, SPELL_FAMILY};
 use lyracore_shared::constants;
 use spacetimedb::{reducer, ReducerContext, Table, TimeDuration};
 
+use crate::{game_alpha_test_tools_enrollment, AlphaTestToolsEnrollment};
 use crate::{
-    game_account, game_aura_schedule, game_breath_schedule, game_character, game_creature_loot,
-    game_creature_spawn, game_creature_template, game_creature_waypoint, game_duel_schedule,
-    game_event_reaper_schedule, game_gameobject_pool, game_gameobject_pool_member,
-    game_gameobject_template, game_gateway_lease_reaper_schedule, game_graveyard,
-    game_graveyard_zone, game_ground_area_schedule, game_instance_reaper_schedule,
-    game_item_template, game_melee_schedule, game_pet_care_schedule, game_realm, game_spell,
-    game_spell_effect, game_spell_follow_up, game_start_position, Account, AuraSchedule,
-    BreathSchedule, Character, CreatureLoot, CreatureSpawn, CreatureTemplate, CreatureWaypoint,
-    EventReaperSchedule, GameObject, GameObjectPool, GameObjectPoolMember, GameObjectTemplate,
+    game_aura_schedule, game_breath_schedule, game_duel_schedule, game_event_reaper_schedule,
+    game_gateway_lease_reaper_schedule, game_graveyard, game_graveyard_zone,
+    game_ground_area_schedule, game_instance_reaper_schedule, game_item_template,
+    game_melee_schedule, game_pet_care_schedule, game_realm, game_spell, game_spell_effect,
+    game_spell_follow_up, game_start_position, AuraSchedule, BreathSchedule, EventReaperSchedule,
     GraveyardLoc, GraveyardZone, GroundAreaSchedule, ItemTemplate, MeleeSchedule, PetCareSchedule,
     Realm, Spell, SpellEffect, StartPosition, EVENT_TTL_MICROS,
 };
-use crate::{game_alpha_test_tools_enrollment, AlphaTestToolsEnrollment};
+
+/// A Module built for tests. A Release has `debug_reducers` alone, and its Realms start without
+/// fixtures.
+const TEST_BUILD: bool = cfg!(any(
+    feature = "package_test_fixture",
+    feature = "conformance_test_fixture"
+));
 
 #[reducer(init)]
 pub fn init(ctx: &ReducerContext) {
     seed_production_core(ctx);
-    seed_map0_demo_content(ctx);
+    seed_starter_items(ctx);
+    crate::weather::seed_weather_weights(ctx);
     seed_spell_registry(ctx);
-    grant_tester_kit(ctx);
+    if TEST_BUILD {
+        test_world::seed(ctx);
+    }
     crate::items::seed_compatibility_enchantments(ctx);
     crate::native::query::discovery::initialize(ctx);
     arm_interval_schedules(ctx);
@@ -46,43 +45,36 @@ pub fn init(ctx: &ReducerContext) {
     crate::shard_start::start(ctx).expect("the Module declares every table that a start empties");
 }
 
-/// Runs after `seed_curated_content`, which writes the starting spell kit the Tester learns.
-fn grant_tester_kit(ctx: &ReducerContext) {
-    use constants::start_human_warrior as hw;
-    crate::spell::spellbook::grant_createinfo_spells(
-        ctx,
-        1,
-        hw::RACE,
-        hw::CLASS,
-        crate::skill::SkillStart::Starting,
-    );
-    crate::action_bar::grant_createinfo_actions(ctx, 1, hw::RACE, hw::CLASS);
-}
-
 struct CuratedSeed {
     /// The importer family whose import replaces these rows; `None` seeds on every Shard.
     imported_by: Option<&'static str>,
+    /// Only tests use these rows.
+    fixture: bool,
     write: fn(&ReducerContext),
 }
 
 const CURATED_SEEDS: &[CuratedSeed] = &[
     real(SPELL_FAMILY, seed_weakened_soul),
-    always(seed_pw_shield_fixture),
-    always(seed_fixture_catalogue),
-    real(GLOBALS_FAMILY, seed_hunter_tame_kit),
+    fixture(seed_test_spells),
+    fixture(seed_pw_shield_fixture),
+    fixture(seed_fixture_catalogue),
+    CuratedSeed {
+        fixture: true,
+        ..real(GLOBALS_FAMILY, seed_hunter_tame_kit)
+    },
     real(DBC_FAMILY, seed_boar_family),
-    always(seed_hunter_tame_fixture),
+    fixture(seed_hunter_tame_fixture),
     real(SPELL_FAMILY, seed_stacking_probe_fixture),
     real(ITEM_FAMILY, seed_soul_shard_item),
     real(SPELL_FAMILY, seed_drain_soul_fixture),
     real(SPELL_FAMILY, seed_frost_armor_fixture),
-    always(seed_test_proc_fixtures),
+    fixture(seed_test_proc_fixtures),
     real(SPELL_FAMILY, seed_mana_burn_fixture),
     real(SPELL_FAMILY, seed_demon_skin_fixture),
-    always(seed_regen_fixture),
+    fixture(seed_regen_fixture),
     real(SPELL_FAMILY, seed_stealth_fixture),
     real(DBC_FAMILY, seed_riding_skill_line),
-    always(seed_mount_fixture),
+    fixture(seed_mount_fixture),
     real(GLOBALS_FAMILY, seed_createinfo_spells),
     // The talent import carries no family stamp; a spell import brings the real talent spells.
     real(SPELL_FAMILY, crate::talent::seed_talents),
@@ -94,6 +86,7 @@ const CURATED_SEEDS: &[CuratedSeed] = &[
 const fn real(family: &'static str, write: fn(&ReducerContext)) -> CuratedSeed {
     CuratedSeed {
         imported_by: Some(family),
+        fixture: false,
         write,
     }
 }
@@ -101,13 +94,34 @@ const fn real(family: &'static str, write: fn(&ReducerContext)) -> CuratedSeed {
 const fn always(write: fn(&ReducerContext)) -> CuratedSeed {
     CuratedSeed {
         imported_by: None,
+        fixture: false,
         write,
     }
 }
 
-/// Curated rows and fixtures; see docs/danger-zones.md "After every publish" for the import rule.
+const fn fixture(write: fn(&ReducerContext)) -> CuratedSeed {
+    CuratedSeed {
+        fixture: true,
+        ..always(write)
+    }
+}
+
+/// Curated rows; see docs/danger-zones.md "After every publish" for the import rule.
 pub(crate) fn seed_curated_content(ctx: &ReducerContext) {
+    seed_curated(ctx, TEST_BUILD);
+}
+
+/// The fixtures that [`seed_scenario_fixtures`] builds on, in any build.
+#[cfg(feature = "debug_reducers")]
+pub(crate) fn seed_curated_fixtures(ctx: &ReducerContext) {
+    seed_curated(ctx, true);
+}
+
+fn seed_curated(ctx: &ReducerContext, fixtures: bool) {
     for seed in CURATED_SEEDS {
+        if seed.fixture && !fixtures {
+            continue;
+        }
         if seed
             .imported_by
             .is_some_and(|family| crate::import_meta::is_imported(ctx, family))
@@ -222,222 +236,27 @@ fn seed_production_core(ctx: &ReducerContext) {
             faction: ALLIANCE_FACTION,
         });
     }
-
-    let account = ctx.db.game_account().insert(Account {
-        id: 0,
-        username: "TEST".to_string(),
-        salt: vec![0u8; 32],
-        verifier: vec![0u8; 32],
-        identity: None,
-        banned: false,
-        alpha_test_tools: true,
-        gm_level: 0,
-    });
-
-    let tester = ctx.db.game_character().insert(Character {
-        guid: 1,
-        account_id: account.id,
-        owner_identity: crate::tables::RETIRED_OWNER_IDENTITY,
-        name: "Tester".to_string(),
-        race: hw::RACE,
-        class: hw::CLASS,
-        gender: 0,
-        skin: 0,
-        face: 0,
-        hair_style: 0,
-        hair_color: 0,
-        facial_hair: 0,
-        level: 1,
-        xp: 0,
-        next_level_xp: crate::xp::xp_to_next_level(1),
-        map_id: hw::MAP_ID,
-        zone_id: hw::ZONE_ID,
-        x: hw::X,
-        y: hw::Y,
-        z: hw::Z,
-        orientation: hw::ORIENTATION,
-        first_login: true,
-        online: false,
-        money: 0,
-        rested_xp: 0,
-        last_logout_micros: 0,
-        home_map: hw::MAP_ID,
-        home_zone: hw::ZONE_ID,
-        home_x: hw::X,
-        home_y: hw::Y,
-        home_z: hw::Z,
-        played_total_secs: 0,
-        session_start_micros: 0,
-        health: 0,
-        power: 0,
-        respec_count: 0,
-        last_respec_secs: 0,
-        rename_required: false,
-        home_area: 0,
-        rested_fraction: 0.0,
-        death_expire_micros: 0,
-        pending_instance_id: 0,
-        gm_level: 0,
-        pending_ghost: false,
-        resting: false,
-        rested_since_micros: 0,
-        pending_godmode: false,
-        pending_run_speed_mult_bp: crate::character::RUN_SPEED_BP_1X,
-        bank_bag_slots: 0,
-        watched_faction_index: -1,
-        rest_state: lyracore_shared::packing::REST_STATE_NORMAL,
-        drunk_value: 0,
-        hide_equipment_flags: 0,
-        pvp_flagged: false,
-        pvp_desired: false,
-        form_power: 0,
-        form_power_type: u8::MAX,
-        // Tester is already staged for play, like sparse operator fixtures.
-        hidden_energy: if cfg!(feature = "debug_reducers") {
-            100
-        } else {
-            0
-        },
-        level_played_start_secs: 0,
-        saved_at_micros: crate::time::now(ctx).to_micros_since_unix_epoch() as u64,
-    });
-    crate::character::index_character_name(ctx, tester.guid, &tester.name);
-    crate::creatures::seed_on_aggro_fixtures(ctx);
 }
 
-#[allow(clippy::too_many_lines)]
-fn seed_map0_demo_content(ctx: &ReducerContext) {
-    use constants::start_human_warrior as hw;
-
-    seed_taxi_fixture(ctx);
-
-    const CHICKEN_ENTRY: u32 = 620;
-    ctx.db.game_creature_template().insert(CreatureTemplate {
-        display_id: 304,
-        level: 1,
-        health: 42,
-        faction_template: 14,
-        creature_type: 8,
-        scale: 1.0,
-        base_attack_time_ms: 1500,
-        money_min: 5,
-        money_max: 20,
-        aggro_range: 8,
-        ..CreatureTemplate::blank(CHICKEN_ENTRY, "Chicken")
-    });
-
-    let chicken_guid: u64 = packed_creature_spawn_guid(CHICKEN_ENTRY, 1);
-
-    ctx.db.game_creature_spawn().insert(CreatureSpawn {
-        guid: chicken_guid,
-        entry: CHICKEN_ENTRY,
-        map_id: hw::MAP_ID,
-        x: hw::X + 15.0,
-        y: hw::Y,
-        z: hw::Z,
-        orientation: 0.0,
-        // The Shard Start places a creature whose spawn has no respawn time.
-        respawn_at: crate::time::timer_never(ctx),
-        despawn_at: crate::time::timer_never(ctx),
-        respawn_secs: 60,
-        movement_type: crate::creatures::MOVEMENT_RANDOM,
-        ..crate::world_rows::defaulted(chicken_guid)
-    });
-
-    for (wx, wy) in [(hw::X + 15.0, hw::Y), (hw::X + 15.0, hw::Y + 8.0)] {
-        ctx.db.game_creature_waypoint().insert(CreatureWaypoint {
-            id: 0,
-            creature_guid: chicken_guid,
-            x: wx,
-            y: wy,
-            z: hw::Z,
-            wait_ms: 0,
-            orientation: 0.0,
-            wander_yd: 0.0,
-            script_id: 0,
-            source_point: 0,
-        });
-    }
-
-    {
-        use constants::starter_item as si;
-        ctx.db.game_item_template().insert(ItemTemplate {
-            class: si::CLASS_WEAPON,
-            subclass: si::SUBCLASS_SWORD_1H,
-            display_id: si::DISPLAY_ID,
-            quality: si::QUALITY_POOR,
-            inventory_type: si::INVTYPE_WEAPON_MAINHAND,
-            item_level: si::ITEM_LEVEL,
-            required_level: si::REQUIRED_LEVEL,
-            max_durability: si::MAX_DURABILITY,
-            buy_price: si::BUY_PRICE,
-            sell_price: si::SELL_PRICE,
-            max_stack: 1,
-            damage_min: si::DAMAGE_MIN,
-            damage_max: si::DAMAGE_MAX,
-            delay_ms: si::DELAY_MS,
-            bonding: crate::items::bonding::BIND_ON_PICKUP,
-            ..ItemTemplate::blank(si::ENTRY, "Worn Shortsword")
-        });
-    }
-
-    ctx.db
-        .game_item_template()
-        .insert(tempered_blade_template(DEMO_TEMPERED_BLADE));
-
+fn seed_starter_items(ctx: &ReducerContext) {
+    use constants::starter_item as si;
     ctx.db.game_item_template().insert(ItemTemplate {
-        class: 4,
-        subclass: 1,
-        display_id: 1542,
-        quality: 1,
-        inventory_type: 5,
-        item_level: 5,
-        required_level: 1,
-        max_durability: 40,
-        buy_price: 200,
-        sell_price: 40,
+        class: si::CLASS_WEAPON,
+        subclass: si::SUBCLASS_SWORD_1H,
+        display_id: si::DISPLAY_ID,
+        quality: si::QUALITY_POOR,
+        inventory_type: si::INVTYPE_WEAPON_MAINHAND,
+        item_level: si::ITEM_LEVEL,
+        required_level: si::REQUIRED_LEVEL,
+        max_durability: si::MAX_DURABILITY,
+        buy_price: si::BUY_PRICE,
+        sell_price: si::SELL_PRICE,
         max_stack: 1,
-        bonding: crate::items::bonding::NONE,
-        ..ItemTemplate::blank(RECRUITS_TUNIC, "Recruit's Tunic")
-    });
-    ctx.db
-        .game_item_template()
-        .insert(tough_jerky_template(DEMO_TOUGH_JERKY));
-
-    ctx.db.game_creature_template().insert(test_wolf_template());
-    let wolf_guid: u64 = packed_creature_spawn_guid(TEST_WOLF_ENTRY, 1);
-    ctx.db.game_creature_spawn().insert(CreatureSpawn {
-        guid: wolf_guid,
-        entry: TEST_WOLF_ENTRY,
-        map_id: hw::MAP_ID,
-        x: hw::X + 10.0,
-        y: hw::Y + 5.0,
-        z: hw::Z,
-        orientation: 0.0,
-        respawn_at: crate::time::timer_never(ctx),
-        despawn_at: crate::time::timer_never(ctx),
-        respawn_secs: 60,
-        movement_type: crate::creatures::MOVEMENT_RANDOM,
-        ..crate::world_rows::defaulted(wolf_guid)
-    });
-
-    ctx.db
-        .game_creature_template()
-        .insert(profession_trainer_template());
-    let trainer_guid: u64 = packed_creature_spawn_guid(PROFESSION_TRAINER_ENTRY, 1);
-    ctx.db.game_creature_spawn().insert(CreatureSpawn {
-        guid: trainer_guid,
-        entry: PROFESSION_TRAINER_ENTRY,
-        map_id: hw::MAP_ID,
-        x: hw::X - 5.0,
-        y: hw::Y + 5.0,
-        z: hw::Z,
-        orientation: 0.0,
-        respawn_at: crate::time::timer_never(ctx),
-        despawn_at: crate::time::timer_never(ctx),
-        respawn_secs: 60,
-        movement_type: crate::creatures::MOVEMENT_IDLE,
-        ..crate::world_rows::defaulted(trainer_guid)
+        damage_min: si::DAMAGE_MIN,
+        damage_max: si::DAMAGE_MAX,
+        delay_ms: si::DELAY_MS,
+        bonding: crate::items::bonding::BIND_ON_PICKUP,
+        ..ItemTemplate::blank(si::ENTRY, "Worn Shortsword")
     });
 
     ctx.db.game_item_template().insert(ItemTemplate {
@@ -452,332 +271,6 @@ fn seed_map0_demo_content(ctx: &ReducerContext) {
         bonding: crate::items::bonding::BIND_ON_PICKUP,
         ..ItemTemplate::blank(constants::starter_item::HEARTHSTONE_ENTRY, "Hearthstone")
     });
-
-    ctx.db.game_item_template().insert(ItemTemplate {
-        class: 4,
-        subclass: 6,
-        display_id: 1542,
-        quality: 1,
-        inventory_type: 14,
-        item_level: 5,
-        required_level: 1,
-        max_durability: 60,
-        buy_price: 300,
-        sell_price: 60,
-        max_stack: 1,
-        block_value: 25,
-        bonding: crate::items::bonding::NONE,
-        ..ItemTemplate::blank(BATTERED_BUCKLER, "Battered Buckler")
-    });
-
-    ctx.db.game_creature_loot().insert(CreatureLoot {
-        id: 0,
-        creature_entry: CHICKEN_ENTRY,
-        item_entry: DEMO_TOUGH_JERKY,
-        chance_bp: 10000,
-        count: 1,
-        group_id: 0,
-        quest_only: false,
-        min_count: 0,
-        event_entry: 0,
-        event_reversed: false,
-        equal_chance: false,
-        condition_id: 0,
-    });
-    ctx.db.game_creature_loot().insert(CreatureLoot {
-        id: 0,
-        creature_entry: CHICKEN_ENTRY,
-        item_entry: RECRUITS_TUNIC,
-        chance_bp: 5000,
-        count: 1,
-        group_id: 0,
-        quest_only: false,
-        min_count: 0,
-        event_entry: 0,
-        event_reversed: false,
-        equal_chance: false,
-        condition_id: 0,
-    });
-    ctx.db.game_creature_loot().insert(CreatureLoot {
-        id: 0,
-        creature_entry: CHICKEN_ENTRY,
-        item_entry: 769,
-        chance_bp: 10000,
-        count: 1,
-        group_id: 0,
-        quest_only: false,
-        min_count: 0,
-        event_entry: 0,
-        event_reversed: false,
-        equal_chance: false,
-        condition_id: 0,
-    });
-
-    ctx.db
-        .game_gameobject_template()
-        .insert(GameObjectTemplate {
-            entry: BATTERED_CHEST,
-            type_id: lyracore_shared::constants::go_type::CHEST,
-            display_id: 259,
-            name: "Battered Chest".to_string(),
-            data0: DEMO_TOUGH_JERKY,
-            data1: 0,
-            gather_skill_line: 0,
-            respawn_secs: 0,
-            gather_gray: 0,
-            lock_id: 0,
-            size: 0.0,
-            money_min: 0,
-            money_max: 0,
-            flags: 0,
-            bound_min_x: 0.0,
-            bound_min_y: 0.0,
-            bound_min_z: 0.0,
-            bound_max_x: 0.0,
-            bound_max_y: 0.0,
-            bound_max_z: 0.0,
-        });
-    GameObject {
-        guid: packed_gameobject_spawn_guid(1),
-        template_entry: BATTERED_CHEST,
-        map_id: hw::MAP_ID,
-        x: hw::X + 5.0,
-        y: hw::Y,
-        z: hw::Z,
-        orientation: 0.0,
-        state: 0,
-        created_at: crate::time::now(ctx),
-        respawn_at_micros: 0,
-        instance_id: 0,
-        grid_x: 0,
-        grid_y: 0,
-        cell: 0,
-        rotation_0: 0.0,
-        rotation_1: 0.0,
-        rotation_2: 0.0,
-        rotation_3: 0.0,
-        animation_progress: 100,
-        respawn_min_secs: 0,
-        respawn_max_secs: 0,
-        spawn_flags: 0,
-        despawned: false,
-    }
-    .insert(ctx);
-    ctx.db
-        .game_gameobject_template()
-        .insert(GameObjectTemplate {
-            entry: SUSPICIOUS_LEVER,
-            type_id: lyracore_shared::constants::go_type::GOOBER,
-            display_id: 259,
-            name: "Suspicious Lever".to_string(),
-            data0: 0,
-            data1: 0,
-            gather_skill_line: 0,
-            respawn_secs: 0,
-            gather_gray: 0,
-            lock_id: 0,
-            size: 0.0,
-            money_min: 0,
-            money_max: 0,
-            flags: 0,
-            bound_min_x: 0.0,
-            bound_min_y: 0.0,
-            bound_min_z: 0.0,
-            bound_max_x: 0.0,
-            bound_max_y: 0.0,
-            bound_max_z: 0.0,
-        });
-    GameObject {
-        guid: packed_gameobject_spawn_guid(2),
-        template_entry: SUSPICIOUS_LEVER,
-        map_id: hw::MAP_ID,
-        x: hw::X + 8.0,
-        y: hw::Y,
-        z: hw::Z,
-        orientation: 0.0,
-        state: 0,
-        created_at: crate::time::now(ctx),
-        respawn_at_micros: 0,
-        instance_id: 0,
-        grid_x: 0,
-        grid_y: 0,
-        cell: 0,
-        rotation_0: 0.0,
-        rotation_1: 0.0,
-        rotation_2: 0.0,
-        rotation_3: 0.0,
-        animation_progress: 100,
-        respawn_min_secs: 0,
-        respawn_max_secs: 0,
-        spawn_flags: 0,
-        despawned: false,
-    }
-    .insert(ctx);
-
-    ctx.db
-        .game_gameobject_template()
-        .insert(GameObjectTemplate {
-            entry: DEMO_COPPER_VEIN,
-            type_id: lyracore_shared::constants::go_type::GATHER,
-            display_id: 259,
-            name: "Copper Vein".to_string(),
-            data0: 2770,
-            data1: 1,
-            gather_skill_line: crate::skill::skill_line::MINING,
-            respawn_secs: 0,
-            gather_gray: 0,
-            lock_id: 0,
-            size: 0.0,
-            money_min: 0,
-            money_max: 0,
-            flags: 0,
-            bound_min_x: 0.0,
-            bound_min_y: 0.0,
-            bound_min_z: 0.0,
-            bound_max_x: 0.0,
-            bound_max_y: 0.0,
-            bound_max_z: 0.0,
-        });
-    GameObject {
-        guid: packed_gameobject_spawn_guid(3),
-        template_entry: DEMO_COPPER_VEIN,
-        map_id: hw::MAP_ID,
-        x: hw::X + 6.0,
-        y: hw::Y,
-        z: hw::Z,
-        orientation: 0.0,
-        state: 0,
-        created_at: crate::time::now(ctx),
-        respawn_at_micros: 0,
-        instance_id: 0,
-        grid_x: 0,
-        grid_y: 0,
-        cell: 0,
-        rotation_0: 0.0,
-        rotation_1: 0.0,
-        rotation_2: 0.0,
-        rotation_3: 0.0,
-        animation_progress: 100,
-        respawn_min_secs: 0,
-        respawn_max_secs: 0,
-        spawn_flags: 0,
-        despawned: false,
-    }
-    .insert(ctx);
-    ctx.db
-        .game_gameobject_template()
-        .insert(GameObjectTemplate {
-            entry: DEMO_PEACEBLOOM,
-            type_id: lyracore_shared::constants::go_type::GATHER,
-            display_id: 259,
-            name: "Peacebloom".to_string(),
-            data0: 2447,
-            data1: 1,
-            gather_skill_line: crate::skill::skill_line::HERBALISM,
-            respawn_secs: 0,
-            gather_gray: 0,
-            lock_id: 0,
-            size: 0.0,
-            money_min: 0,
-            money_max: 0,
-            flags: 0,
-            bound_min_x: 0.0,
-            bound_min_y: 0.0,
-            bound_min_z: 0.0,
-            bound_max_x: 0.0,
-            bound_max_y: 0.0,
-            bound_max_z: 0.0,
-        });
-    GameObject {
-        guid: packed_gameobject_spawn_guid(4),
-        template_entry: DEMO_PEACEBLOOM,
-        map_id: hw::MAP_ID,
-        x: hw::X + 7.0,
-        y: hw::Y,
-        z: hw::Z,
-        orientation: 0.0,
-        state: 0,
-        created_at: crate::time::now(ctx),
-        respawn_at_micros: 0,
-        instance_id: 0,
-        grid_x: 0,
-        grid_y: 0,
-        cell: 0,
-        rotation_0: 0.0,
-        rotation_1: 0.0,
-        rotation_2: 0.0,
-        rotation_3: 0.0,
-        animation_progress: 100,
-        respawn_min_secs: 0,
-        respawn_max_secs: 0,
-        spawn_flags: 0,
-        despawned: false,
-    }
-    .insert(ctx);
-
-    for (e, name, item, req) in [
-        (1731u32, "Copper Vein", 2770u32, 1u32),
-        (1732u32, "Tin Vein", 2771u32, 65u32),
-    ] {
-        if ctx.db.game_gameobject_template().entry().find(e).is_none() {
-            ctx.db
-                .game_gameobject_template()
-                .insert(GameObjectTemplate {
-                    entry: e,
-                    type_id: lyracore_shared::constants::go_type::GATHER,
-                    display_id: 259,
-                    name: name.to_string(),
-                    data0: item,
-                    data1: req,
-                    gather_skill_line: crate::skill::skill_line::MINING,
-                    respawn_secs: 300,
-                    gather_gray: 0,
-                    lock_id: 0,
-                    size: 0.0,
-                    money_min: 0,
-                    money_max: 0,
-                    flags: 0,
-                    bound_min_x: 0.0,
-                    bound_min_y: 0.0,
-                    bound_min_z: 0.0,
-                    bound_max_x: 0.0,
-                    bound_max_y: 0.0,
-                    bound_max_z: 0.0,
-                });
-        }
-    }
-    const TIER_POOL_ID: u32 = 2;
-    ctx.db.game_gameobject_pool().insert(GameObjectPool {
-        pool_id: TIER_POOL_ID,
-        max_active: 1,
-        in_place: true,
-    });
-    for (entry, weight) in [(1731u32, 85u32), (1732u32, 15u32)] {
-        ctx.db
-            .game_gameobject_pool_member()
-            .insert(GameObjectPoolMember {
-                point_id: 0,
-                pool_id: TIER_POOL_ID,
-                template_entry: entry,
-                map_id: hw::MAP_ID,
-                x: -9620.11,
-                y: -46.3336,
-                z: 47.3641,
-                orientation: 2.04204,
-                weight,
-                rotation_0: 0.0,
-                rotation_1: 0.0,
-                rotation_2: 0.0,
-                rotation_3: 0.0,
-                animation_progress: 100,
-                respawn_min_secs: 0,
-                respawn_max_secs: 0,
-                spawn_flags: 0,
-            });
-    }
-    crate::gameobject::arm_pool(ctx, TIER_POOL_ID);
-
-    crate::weather::seed_weather_weights(ctx);
 }
 
 // vmangos SharedDefines.h MECHANIC_BANDAGE.
@@ -909,21 +402,6 @@ fn seed_spell_registry(ctx: &ReducerContext) {
     effect(588, 0, 0xA1, 2000, 0, 0, 1, 2);
 
     spell(
-        TEST_FIRE_WARD_SPELL,
-        "Test Fire Ward",
-        0,
-        0,
-        0,
-        30,
-        600000,
-        4,
-        0,
-        false,
-        1,
-    );
-    effect(TEST_FIRE_WARD_SPELL, 0, 0xA1, 6, 0, 2, 4, 2);
-
-    spell(
         COMBAT_INSIGHT_SPELL,
         "Combat Insight",
         0,
@@ -953,36 +431,6 @@ fn seed_spell_registry(ctx: &ReducerContext) {
         1,
     );
     effect(QUICKENING_SPELL, 0, 0xA4, 50, 0, 0, 1, 6);
-
-    spell(
-        TEST_SNARE_SPELL,
-        "Test Snare",
-        0,
-        0,
-        0,
-        30,
-        600000,
-        1,
-        0,
-        true,
-        1,
-    );
-    effect(TEST_SNARE_SPELL, 0, 0xA4, -40, 0, 1, 0, 6);
-
-    spell(
-        TEST_CONJURE_SPELL,
-        "Test Conjure",
-        0,
-        0,
-        0,
-        0,
-        0,
-        1,
-        0,
-        false,
-        0,
-    );
-    effect(TEST_CONJURE_SPELL, 0, 0x07, 2, 0, 0, 5349, 8);
 
     seed_curated_content(ctx);
 
@@ -1107,81 +555,6 @@ fn seed_spell_registry(ctx: &ReducerContext) {
         ..Spell::blank(8690, "Hearthstone")
     });
     effect(8690, 0, crate::spell::E_RECALL_HOME, 0, 0, 0, 0, 0);
-
-    spell(
-        TEST_STUN_SPELL,
-        "Test Stun",
-        0,
-        0,
-        0,
-        30,
-        600000,
-        1,
-        0,
-        true,
-        1,
-    );
-    effect(TEST_STUN_SPELL, 0, 0xB0, 0, 0, 1, 1, 3);
-
-    spell(
-        TEST_ROOT_SPELL,
-        "Test Root",
-        0,
-        0,
-        0,
-        30,
-        600000,
-        1,
-        0,
-        true,
-        1,
-    );
-    effect(TEST_ROOT_SPELL, 0, 0xB0, 0, 0, 1, 2, 3);
-
-    spell(
-        TEST_FEAR_SPELL,
-        "Test Fear",
-        0,
-        0,
-        0,
-        30,
-        8000,
-        1,
-        0,
-        true,
-        1,
-    );
-    effect(TEST_FEAR_SPELL, 0, 0xB0, 0, 0, 1, 3, 3);
-
-    spell(
-        TEST_POLY_SPELL,
-        "Test Poly",
-        0,
-        0,
-        0,
-        30,
-        10000,
-        1,
-        0,
-        true,
-        1,
-    );
-    effect(TEST_POLY_SPELL, 0, 0xB0, 0, 0, 1, 4, 3);
-
-    spell(
-        TEST_STUN_IMMUNITY_SPELL,
-        "Test Stun Immunity",
-        0,
-        0,
-        0,
-        30,
-        600000,
-        1,
-        0,
-        false,
-        1,
-    );
-    effect(TEST_STUN_IMMUNITY_SPELL, 0, 0xB1, 0, 0, 2, 1, 3);
 
     spell(355, "Taunt", 1, 0, 0, 30, 3_000, 1, 0, true, 0);
     effect(355, 0, 0x06, 0, 0, 1, 0, 0);
@@ -1511,19 +884,18 @@ pub(crate) fn arm_interval_schedules(ctx: &ReducerContext) -> u64 {
 }
 
 mod fixtures;
-#[cfg(feature = "debug_reducers")]
-pub(crate) use fixtures::seed_scenario_fixtures;
-#[cfg(feature = "debug_reducers")]
-pub(crate) use fixtures::FIXTURE_FACTION;
+mod test_world;
 use fixtures::{
-    profession_trainer_template, seed_boar_family, seed_demon_skin_fixture,
-    seed_drain_soul_fixture, seed_fixture_catalogue, seed_frost_armor_fixture,
-    seed_hunter_tame_fixture, seed_hunter_tame_kit, seed_mana_burn_fixture, seed_mount_fixture,
-    seed_pw_shield_fixture, seed_regen_fixture, seed_riding_skill_line, seed_soul_shard_item,
-    seed_stacking_probe_fixture, seed_stealth_fixture, seed_test_proc_fixtures, seed_weakened_soul,
-    test_wolf_template,
+    seed_boar_family, seed_demon_skin_fixture, seed_drain_soul_fixture, seed_fixture_catalogue,
+    seed_frost_armor_fixture, seed_hunter_tame_fixture, seed_hunter_tame_kit,
+    seed_mana_burn_fixture, seed_mount_fixture, seed_pw_shield_fixture, seed_regen_fixture,
+    seed_riding_skill_line, seed_soul_shard_item, seed_stacking_probe_fixture,
+    seed_stealth_fixture, seed_test_proc_fixtures, seed_test_spells, seed_weakened_soul,
 };
-pub(crate) use fixtures::{seed_taxi_fixture, tempered_blade_template, tough_jerky_template};
+#[cfg(feature = "debug_reducers")]
+pub(crate) use fixtures::{
+    seed_scenario_fixtures, tempered_blade_template, tough_jerky_template, FIXTURE_FACTION,
+};
 
 fn seed_createinfo_spells(ctx: &ReducerContext) {
     use crate::spell::spellbook::game_createinfo_spell;
