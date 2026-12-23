@@ -1229,6 +1229,7 @@ impl Scenario {
             cadence,
             sense_secs: crate::creatures::MOVE_TICK_SECS
                 * crate::creatures::SENSE_EVERY_N_TICKS as f32,
+            beat: None,
             scope,
         }
     }
@@ -1241,6 +1242,7 @@ impl Scenario {
             tick_secs: crate::creatures::tick_secs_for_interval(interval_micros),
             cadence: TickCadence::for_interval(now_micros as i64, interval_micros),
             sense_secs: crate::creatures::sense_period_secs_for_interval(interval_micros),
+            beat: None,
             scope,
         }
     }
@@ -5696,6 +5698,30 @@ fn loitering_waits_for_a_sense_firing_but_walking_home_does_not() {
         (0, 1),
         "the hop chance rolls per sense firing; the walk home steps every firing"
     );
+}
+
+#[test]
+fn the_wanderers_of_a_slice_set_off_one_beat_at_a_time() {
+    let wolves: Vec<u64> = (0..8).map(|n| WOLF + n * 4).collect();
+    let mut w = Scenario::new(HALF_WAY)
+        .awake(wolves.clone())
+        .rolls((1..1000u32).map(|n| n.wrapping_mul(2_654_435_761)));
+    for (n, &wolf) in wolves.iter().enumerate() {
+        let home = p(n as f32 * 50.0, 0.0, 10.0);
+        w = w.creature(wolf, home).home(wolf, home, true);
+    }
+    // The clock stands still, so a wolf that set off stays on its leg.
+    let departed: Vec<usize> = (0..8)
+        .map(|cycle| {
+            let tick = TickContext {
+                beat: Some(IdleBeat { cycle }),
+                ..w.tick(cycle == 0, catch_all())
+            };
+            run_cycle(&mut w, tick);
+            w.effects().len()
+        })
+        .collect();
+    assert_eq!(departed, [1, 2, 3, 4, 5, 6, 7, 8]);
 }
 
 #[test]
