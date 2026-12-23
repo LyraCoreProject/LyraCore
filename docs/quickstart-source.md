@@ -1,38 +1,51 @@
 # Build from source
 
-A Source Checkout, a local Realm and a 1.12.1 client logged in to it, in five steps. To run a
-server without the toolchains, use the [Official Release](./quickstart-release.md) instead.
+In five steps, this page gives you a Source Checkout, a local Realm and a 1.12.1 client logged in to
+it. To run a server without the toolchains, use the [Official Release](./quickstart-release.md)
+instead.
+
+Before you start:
 
 - **You bring the client.** LyraCore ships no game client and no game data. You need your own World
   of Warcraft client, version 1.12.1, build 5875. This project is not affiliated with, endorsed by
   or sponsored by Blizzard Entertainment, Inc.; *World of Warcraft* is their trademark.
-- **Linux and macOS.** On Windows, follow the [Windows guide](./windows.md) first, then this page inside
-  Ubuntu.
-- **Local development only.** Everything here binds to `127.0.0.1`. Read
+- **Linux and macOS are supported.** On Windows, follow the [Windows guide](./windows.md) first, then
+  follow this page inside Ubuntu.
+- **This setup is for local development only.** Everything here binds to `127.0.0.1`. Read
   [Security](./lan-play.md#security) before you open a port.
 
 ## 1. Install
 
 Download `install.sh` with the `curl` command in the [README](../README.md#quickstart). You can read
-the script before you run it.
+the script before you run it. Then run:
 
 ```bash
 sh install.sh --source
 cd LyraCore
 ```
 
-Without `--source`, the same script asks whether you want the Official Release or a Source
-Checkout. With it, the installer clones the repository into `./LyraCore` and puts a `lyracore`
-launcher in `~/.local/bin`. It checks the [requirements](./requirements.md) and offers to install Rust and
-SpacetimeDB 2.14.0 if they are missing. It never runs `sudo`. If a system package is missing, it
-prints what to install and stops: an `apt-get` line on Ubuntu and Debian, `brew` or `xcode-select`
-lines on macOS. Install it and run the installer again. The installer refuses a `./LyraCore` that
-already exists.
+With `--source`, the installer sets up a Source Checkout. Without it, the same script asks whether
+you want the Official Release or a Source Checkout.
+
+With `--source`, the installer:
+
+- Clones the repository into `./LyraCore`. It refuses to continue if `./LyraCore` already exists.
+- Puts a `lyracore` launcher in `~/.local/bin`.
+- Checks the [requirements](./requirements.md).
+- Offers to install Rust and SpacetimeDB 2.14.0 if they are missing.
+
+It never runs `sudo`. If a system package is missing, it prints what to install and stops: an
+`apt-get` line on Ubuntu and Debian, or `brew` or `xcode-select` lines on macOS. Install the package
+and run the installer again.
 
 If the installer tells you to start a new shell, do that before step 2.
 
-If the Official Release is installed, the installer keeps its `lyracore` launcher and ends with an
-error after the clone. The checkout is ready. Use `./lyracore` in it instead of `lyracore`.
+### If the Official Release is already installed
+
+The installer keeps the Official Release's `lyracore` launcher and ends with an error after the
+clone. The checkout is ready. Inside it, use `./lyracore` instead of `lyracore`.
+
+### Run without a terminal
 
 A run without a terminal cannot prompt. If something is still missing, answer every prompt in
 advance:
@@ -40,6 +53,8 @@ advance:
 ```bash
 sh install.sh --source --yes
 ```
+
+### Set up without the installer
 
 To set up with a plain `git clone`, see
 [Without the installer](./requirements.md#without-the-installer).
@@ -50,8 +65,8 @@ To set up with a plain `git clone`, see
 lyracore doctor
 ```
 
-The output starts and ends like this. The lines between are for optional tools, the client data, and
-the Python, Rust toolchain and OpenSSL that build and start the Native Host.
+The output starts and ends as shown below. The omitted lines cover optional tools, the client data,
+and the Python, Rust toolchain and OpenSSL that build and start the Native Host.
 
 ```text
   ✓ project layout   /home/you/LyraCore
@@ -67,11 +82,14 @@ the Python, Rust toolchain and OpenSSL that build and start the Native Host.
 doctor: ready for `lyracore dev up`.
 ```
 
-A `✗` line blocks `dev up` and says how to fix it. A `⚠` line is information: a busy port is
-usually your own stack, and a new machine has no Bun and no client data path yet. `dev up` needs
-exactly SpacetimeDB 2.14.0, but `doctor` also accepts a newer version, so check that line yourself.
-[Troubleshooting](./troubleshooting.md#doctor-says-a-version-is-wrong)
-covers the version errors.
+| Mark | Meaning |
+| --- | --- |
+| `✗` | Blocks `dev up`. The line says how to fix the problem. |
+| `⚠` | Information only. A busy port is usually your own stack, and a new machine has no Bun and no client data path yet. |
+
+**Check the SpacetimeDB line in the `doctor` output yourself.** `dev up` needs exactly SpacetimeDB 2.14.0, but `doctor`
+also accepts a newer version. For version errors, see
+[Troubleshooting](./troubleshooting.md#doctor-says-a-version-is-wrong).
 
 ## 3. Start the Realm
 
@@ -79,9 +97,12 @@ covers the version errors.
 lyracore dev up
 ```
 
-The first run downloads and compiles SpacetimeDB for the Native Host, so it needs the internet and
-takes much longer than later runs. It compiles with three jobs at a time. Set `CARGO_BUILD_JOBS` to
-change that. It then starts one SpacetimeDB process and publishes one Shard named `lyracore`.
+The first run downloads and compiles SpacetimeDB for the Native Host. It therefore needs the internet
+and takes much longer than later runs. Compilation uses three jobs at a time; set `CARGO_BUILD_JOBS`
+to change that.
+
+`dev up` then starts one SpacetimeDB process and publishes one Shard named `lyracore`. These ports
+listen:
 
 | Port | What listens |
 | --- | --- |
@@ -90,8 +111,11 @@ change that. It then starts one SpacetimeDB process and publishes one Shard name
 | `127.0.0.1:3000` | HTTP, for the CLI and the World Editor |
 
 `dev up` reports success only after it has read a WoW authentication challenge from the world
-listener. Running it again reuses a healthy Realm. `lyracore dev down` saves every Character and stops
-the process. The next start keeps the Realm's data and places every creature again from its spawn data. [Running a local Realm](./local-realm.md) lists the files to keep.
+listener. Running it again reuses a healthy Realm.
+
+To stop the Realm, run `lyracore dev down`. It saves every Character and stops the process. The next
+start keeps the Realm's data and places every creature again from its spawn data.
+[Running a local Realm](./local-realm.md) lists the files to keep.
 
 ## 4. Create an account
 
@@ -102,11 +126,12 @@ lyracore account create admin
 The command asks for a password at a hidden prompt.
 
 - The password is at most 16 bytes, which is the 1.12.1 client's own limit.
-- The client uppercases the name and the password, so `admin` becomes `ADMIN` and the password is
-  not case-sensitive. Use ASCII only.
-- Running the command again for the same name sets a new password.
+- The client uppercases the name and the password. As a result, `admin` becomes `ADMIN` and the
+  password is not case-sensitive.
+- Use ASCII only.
+- To set a new password, run the command again for the same name.
 
-For a script, pass the password on stdin. It is never accepted as an argument:
+For a script, pass the password on stdin. The command never accepts a password as an argument.
 
 ```bash
 printf 'secret' | lyracore account create admin --password-stdin
@@ -124,17 +149,22 @@ printf 'secret' | lyracore account create admin --password-stdin
 2. Start the client and log in with the account from step 4.
 3. Pick the realm and create a character.
 
-The client's login screen shows its build number, and it must read 5875. The Realm refuses any other
+### Client build
+
+The client's login screen shows its build number, which must read 5875. The Realm refuses any other
 build at logon and answers that the game version is not valid.
 
-A client on the same Linux machine runs under a recent Wine. If frames dip, use DXVK with the
-client's Direct3D 9 backend. No macOS client setup is tested; on macOS, run the client on
-[another machine](./lan-play.md).
+### Client platform
+
+- **Linux:** a client on the same machine runs under a recent Wine. If frames dip, use DXVK with the
+  client's Direct3D 9 backend.
+- **macOS:** no client setup is tested. Run the client on [another machine](./lan-play.md).
 
 ## What you logged in to
 
-The world of the new Realm is empty. You can create a Human Warrior and walk, but no creature,
-object or quest is there. [Importing the world](./importing-the-world.md) fills it.
+The world of the new Realm is empty. You can create a Human Warrior and walk, but there are no
+creatures, objects or quests. To fill the world, see
+[Importing the world](./importing-the-world.md).
 
 ## Next
 
@@ -148,7 +178,10 @@ object or quest is there. [Importing the world](./importing-the-world.md) fills 
 - [Making a Release](./releasing.md): `lyracore build` turns your checkout into a Release.
 - [CLI command reference](https://github.com/LyraCoreProject/lyracore-cli/blob/main/docs/commands.md)
 
-To contribute, start with [`CONTRIBUTING.md`](../CONTRIBUTING.md). Questions go through
-[`SUPPORT.md`](../SUPPORT.md). Report a security problem in a private message to a
-maintainer on the [LyraCore Discord](https://discord.gg/wxWHS3Tbj), never in a public issue.
-[`SECURITY.md`](../SECURITY.md) says what counts as one.
+## Contributing and support
+
+- To contribute, start with [`CONTRIBUTING.md`](../CONTRIBUTING.md).
+- Questions go through [`SUPPORT.md`](../SUPPORT.md).
+- Report a security problem in a private message to a maintainer on the
+  [LyraCore Discord](https://discord.gg/wxWHS3Tbj), never in a public issue.
+  [`SECURITY.md`](../SECURITY.md) says what counts as a security problem.
