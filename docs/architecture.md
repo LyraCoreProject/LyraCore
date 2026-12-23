@@ -302,7 +302,7 @@ loses it no longer receives it.
 
 The Module owns Characters, Accounts, inventory, groups, guilds, Mail and auction state in one
 Shard, or in the World Shard of a Realm that has a Realm Shard. Spatial reads use the indexed partition helpers, and AOI uses map, Instance and cell indexes.
-Whole-world scans are limited by the Architecture Tests in `module/src/tripwires.rs`.
+Whole-world scans are limited by the Architecture Tests in `crates/lyracore-source-scan/src/tripwires.rs`.
 [`schema.md`](./schema.md) maps the tables.
 
 Native connection, cipher and delivery tables are private. The Host connects in process as the

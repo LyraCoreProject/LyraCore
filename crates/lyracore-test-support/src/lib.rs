@@ -6,7 +6,6 @@ mod fixture_rows;
 mod module_wasm;
 mod native_packet;
 mod reducer_connection;
-pub mod source_scan;
 mod subscription;
 
 pub use fixture_rows::Field;

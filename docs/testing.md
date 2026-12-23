@@ -24,12 +24,16 @@ default (see [Client data](#client-data)).
 
 ## Unit tier
 
-`scripts/check` holds its commands in five stages: `fmt`, `clippy`, `module-tests`, `packages` and
-`tools`. `.github/workflows/rust.yml` runs each stage as one job, side by side, so one push reports
-every stage that fails. `scripts/check clippy` runs a stage where you are, and `scripts/check
---dry-run clippy` prints its commands, so that you can run the one that failed. No SpacetimeDB node
-runs. The wasm check builds the feature set `lyracore publish` builds, so keep
+`scripts/check` holds its commands in six stages: `fmt`, `scans`, `clippy`, `module-tests`,
+`packages` and `tools`. `.github/workflows/rust.yml` runs them in five jobs, side by side, so one
+push reports every stage that fails. `scripts/check clippy` runs a stage where you are, and
+`scripts/check --dry-run clippy` prints its commands, so that you can run the one that failed. No
+SpacetimeDB node runs. The wasm check builds the feature set `lyracore publish` builds, so keep
 `--features=debug_reducers` on it.
+
+`scans` runs the Architecture Tests in `crates/lyracore-source-scan`. They read the source as text
+and build nothing of the Module, so the stage takes seconds. Run `scripts/check fmt scans` before
+every push.
 
 The `packages` stage builds the Module with every Official Package installed, so a core change that
 breaks one fails before the Package's next publish. It needs `LYRACORE_OFFICIAL_PACKAGES`, a checkout
@@ -177,7 +181,8 @@ presentation or world capacity.
 
 | Check | Command or source | Establishes |
 | --- | --- | --- |
-| Module and protocol tests | `cargo test -p lyracore-module --lib --features=debug_reducers`, `cargo test -p lyracore-protocol` | Gameplay calculations, packet layouts and Architecture Tests |
+| Architecture Tests | `scripts/check scans` | Structural rules of the source that no behavior test can see |
+| Module and protocol tests | `cargo test -p lyracore-module --lib --features=debug_reducers`, `cargo test -p lyracore-protocol` | Gameplay calculations and packet layouts |
 | Durable Module tests | `module/tests/` with `--ignored` | Transactions in disposable Shards |
 | Build and schema | `./lyracore preflight` | The publish feature set and offline schema extraction |
 | Native protocol | `native-host/check.py --host <binary>` | TCP authentication, requests, committed state and emitted packets |

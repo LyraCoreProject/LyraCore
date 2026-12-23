@@ -8,7 +8,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 CHECK = ROOT / 'scripts/check'
-STAGES = ['fmt', 'clippy', 'module-tests', 'packages', 'tools']
+STAGES = ['fmt', 'scans', 'clippy', 'module-tests', 'packages', 'tools']
 
 
 def check(*args, cwd=ROOT, env=None):
@@ -20,13 +20,14 @@ class Stages(unittest.TestCase):
     def test_the_list_names_every_stage(self):
         self.assertEqual(check('--list').stdout.split(), STAGES)
 
-    def test_each_stage_is_one_job_of_the_rust_workflow(self):
+    def test_one_job_of_the_rust_workflow_runs_each_stage(self):
         workflow = (ROOT / '.github/workflows/rust.yml').read_text()
         matrix = workflow.split('stage: [', 1)[1].split(']', 1)[0].split(', ')
-        named = [line.split('scripts/check ', 1)[1] for line in workflow.splitlines()
-                 if 'run: scripts/check ' in line]
-        self.assertEqual(sorted(matrix + [stage for stage in named if '$' not in stage]), sorted(STAGES))
-        self.assertIn('${{ matrix.stage }}', named)
+        runs = [line.split('scripts/check ', 1)[1] for line in workflow.splitlines()
+                if 'run: scripts/check ' in line]
+        named = [stage for run in runs if '$' not in run for stage in run.split()]
+        self.assertEqual(sorted(matrix + named), sorted(STAGES))
+        self.assertIn('${{ matrix.stage }}', runs)
 
     def test_the_rust_workflow_runs_cargo_only_through_the_script(self):
         workflow = (ROOT / '.github/workflows/rust.yml').read_text()
@@ -79,7 +80,7 @@ class Run(unittest.TestCase):
         env['LYRACORE_OFFICIAL_PACKAGES'] = self.official('dungeons', 'playerbots')
         result = check('packages', cwd=self.directory, env=env)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(self.seen.read_text().split(), ['dungeons', 'playerbots'] * 3)
+        self.assertEqual(self.seen.read_text().split(), ['dungeons', 'playerbots'] * 4)
         self.assertEqual(os.listdir(self.directory / 'packages'), [])
 
     def test_packages_are_unlinked_after_a_failure(self):

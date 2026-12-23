@@ -2,13 +2,14 @@
 # scripts/check [--dry-run] STAGE...
 # scripts/check --list
 #
-# Runs the fast checks. Each stage is one job of .github/workflows/rust.yml, and that job runs only
+# Runs the fast checks. One job of .github/workflows/rust.yml runs each stage, and it runs only
 # this script, so a stage that passes here passes there. --dry-run prints a stage's commands.
+# `fmt` and `scans` build nothing of the Module: run both before every push.
 # The `packages` stage needs LYRACORE_OFFICIAL_PACKAGES, a checkout of LyraCoreProject/packages. It
 # links each Package into packages/ and removes the links when it ends.
 set -euo pipefail
 
-STAGES=(fmt clippy module-tests packages tools)
+STAGES=(fmt scans clippy module-tests packages tools)
 dry_run=false
 
 step() {
@@ -70,6 +71,11 @@ stage_fmt() {
     scripts/tests/test_source_comments.py scripts/tests/test_skills.py scripts/tests/test_check.py
 }
 
+# The Architecture Tests. They read module/src and packages/*/src as text.
+stage_scans() {
+  step cargo test -p lyracore-source-scan
+}
+
 stage_clippy() {
   step cargo clippy --workspace --all-targets --all-features -- -D warnings
   step cargo check --target wasm32-unknown-unknown -p lyracore-module --features=debug_reducers
@@ -88,8 +94,11 @@ stage_module_tests() {
 stage_packages() {
   step link_packages
   step cargo test -p lyracore-module --test package_api_lint
-  # The tripwires read packages/*/src once the Packages are linked, so Package writes are checked.
-  step cargo test -p lyracore-module --lib --features=debug_reducers -- tripwires::
+  # The Architecture Tests read packages/*/src once the Packages are linked, so Package writes are
+  # checked.
+  step cargo test -p lyracore-source-scan
+  # This builds the Packages' tests against this Core, and checks the build script's scan of them.
+  step cargo test -p lyracore-module --lib --features=debug_reducers -- build_scan_strip_tripwire::
   step cargo check --target wasm32-unknown-unknown -p lyracore-module --features=debug_reducers
 }
 
