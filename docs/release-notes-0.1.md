@@ -30,10 +30,10 @@ The older snapshot behind `lyracore import --pinned` may stop being downloadable
 
 ## What works
 
-A script played twelve paths against the release candidate on a full imported world. In the final
-runs 648 steps passed and none failed. For 177 of those steps an Operator helped to set up the
-situation, for example with a teleport, a level or an Item. Four steps failed at their first attempt
-and passed when the script ran them again.
+A script played twelve paths on a full imported world, against the candidate 0.1.0-alpha.11. The
+server has changed since then. In the final runs 648 steps passed and none failed. For 177 of those
+steps an Operator helped to set up the situation, for example with a teleport, a level or an Item.
+Four steps failed at their first attempt and passed when the script ran them again.
 
 | Path | What the script did |
 | --- | --- |
