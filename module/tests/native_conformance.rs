@@ -1043,7 +1043,8 @@ fn a_missing_near_teleport_ack_holds_only_movement_until_it_expires() {
     let step = |connection: &mut ReducerConnection, time: u32| {
         let mut movement = 0u32.to_le_bytes().to_vec();
         movement.extend(time.to_le_bytes());
-        for value in [21f32, 0.0, 0.0, 0.0] {
+        // A heartbeat within PERSIST_MAX_DRIFT_YD of the stored position is not stored.
+        for value in [25f32, 0.0, 0.0, 0.0] {
             movement.extend(value.to_le_bytes());
         }
         movement.extend(0u32.to_le_bytes());
@@ -1070,7 +1071,7 @@ fn a_missing_near_teleport_ack_holds_only_movement_until_it_expires() {
         "(none = ())"
     );
     step(&mut connection, 2000);
-    assert_eq!(x(), 21.0);
+    assert_eq!(x(), 25.0);
 }
 
 #[test]
