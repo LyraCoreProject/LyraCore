@@ -789,10 +789,13 @@ kind.
 ### Event Bindings
 
 Each source file binds one named function to an event, for example `events.player.onLogin(welcome)`. The
-function takes the event payload and may return a numeric Script Answer. TypeScript and Lua use the same
-Event Binding names. TypeScript declarations and Lua editor definitions come from the catalogue in
-`datascripts/runtime-scripts/events.json`. Login and level-up guarantee `event.player`; level-up carries
-its attained level in `newLevel`. Other fields follow each event's declaration.
+function takes the event payload and may return a numeric Script Answer. Editor declarations come from
+the catalogue in `datascripts/runtime-scripts/events.json`. Login and level-up guarantee
+`event.player`; level-up carries its attained level in `newLevel`. Other fields follow each event's
+declaration.
+
+TypeScript is the supported source language. In 0.1, Lua source files and the older `@event` and `@id`
+directives still build, and 0.2 removes both. The Module keeps running Lua, which the toolchain emits.
 
 ### Script Identities
 
