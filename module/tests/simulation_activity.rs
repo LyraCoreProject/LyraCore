@@ -9,6 +9,26 @@ use support::{
 
 #[test]
 #[ignore = "requires a healthy machine with the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn despawning_a_creature_removes_its_tick_cell() {
+    let mut shard = Standalone::start("simulation-tick-cell-despawn");
+    let wolf = lone_wolf(&mut shard);
+    let guid = number::<u64>(&wolf, "guid").to_string();
+    let tick_cell =
+        format!("SELECT creature_guid FROM game_creature_tick_cell WHERE creature_guid = {guid}");
+    assert_eq!(shard.query_rows(&tick_cell).len(), 1);
+
+    shard.assert_call("debug_force_despawn", &[&guid]);
+
+    assert!(shard
+        .query_rows(&format!(
+            "SELECT guid FROM game_world_entity WHERE guid = {guid}"
+        ))
+        .is_empty());
+    assert!(shard.query_rows(&tick_cell).is_empty());
+}
+
+#[test]
+#[ignore = "requires a healthy machine with the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn migration_defaults_are_repaired_before_recovery_outside_active_cells() {
     let mut shard = Standalone::start("simulation-backfill");
     let wolf = lone_wolf(&mut shard);

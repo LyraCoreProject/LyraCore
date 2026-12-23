@@ -1907,6 +1907,7 @@ impl IdleSink for CtxWorld<'_> {
                 stop_dist,
                 from.z,
             );
+            let _timer = super::profile::span("idle.step_habitat");
             crate::creatures::habitat::step(self.ctx, &c, (from.x, from.y), step)
         })
     }
@@ -1979,6 +1980,7 @@ impl IdleSink for CtxWorld<'_> {
             return false;
         }
         let _timer = super::profile::span("idle.wander_write");
+        let floor = super::profile::span("idle.wander_floor");
         let course = leg::Course::on_ground(
             self.ctx,
             &unit,
@@ -1988,9 +1990,13 @@ impl IdleSink for CtxWorld<'_> {
             planned.gait == Gait::Run,
         )
         .held_until_landed(true);
+        super::profile::end(floor);
+        let spline = super::profile::span("idle.wander_spline");
         let mut mover = (*unit).clone();
         // A refused launch still consumes its pause, just as a separate patrol step does.
         leg::begin(self.ctx, &mut mover, course);
+        super::profile::end(spline);
+        let _rows = super::profile::span("idle.wander_rows");
         let step = super::wander_hold(self, c, planned.dur_ms, radius);
         self.combat_rows.forget();
         crate::creatures::patrol::apply_step(self.ctx, mover, step);

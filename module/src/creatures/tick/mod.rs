@@ -9,6 +9,7 @@ use crate::{
 use super::*;
 use crate::encounter::dungeons::blackrock_spire;
 use crate::game_creature_template;
+use crate::world::game_creature_tick_cell;
 
 pub(crate) mod cadence;
 pub(crate) mod critter;
@@ -139,6 +140,7 @@ impl CreatureSpline {
     }
 
     pub(super) fn store(self, ctx: &ReducerContext, replacing: bool) {
+        let _timer = super::cycle::profile::span("idle.spline_store");
         let table = ctx.db.game_creature_spline();
         let row = if replacing {
             table.guid().update(self)
@@ -615,7 +617,21 @@ pub(crate) fn active_cell_creatures(
         });
     let ranges = active_cell_ranges(players.chain(companions).chain(objects).chain(placements));
     let slice = scope.slice();
+    let cells = ctx.db.game_creature_tick_cell();
     for (map, instance, first, last) in ranges {
+        // Instance sweeps can trigger Immolate in cell order. Keep their
+        // original scan, as well as the unsliced sweep.
+        if instance == 0 && slice.count == cadence::TICK_SLICES {
+            for row in cells
+                .by_slice_cell()
+                .filter((map, slice.index, first..=last))
+            {
+                if crate::pass::unit(ctx, row.creature_guid).is_some() {
+                    awake.insert(row.creature_guid);
+                }
+            }
+            continue;
+        }
         for creature in entities.by_cell().filter((map, instance, first..=last)) {
             if !creature.is_player() && slice.owns(creature.guid) && awake.insert(creature.guid) {
                 if sense

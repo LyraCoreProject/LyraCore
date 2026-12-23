@@ -17,6 +17,7 @@ pub(crate) const VOLATILE: &[Group] = &[
             "game_creature_corpse_timer",
             "game_creature_movement_counter",
             "game_creature_spline",
+            "game_creature_tick_cell",
             "game_creature_tick_cursor",
             "game_elevator_passenger",
             "game_fall_peak",
