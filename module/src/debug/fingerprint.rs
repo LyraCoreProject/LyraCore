@@ -48,7 +48,8 @@ macro_rules! fold_family {
 }
 
 #[reducer]
-pub fn debug_catalogue_fingerprint(ctx: &ReducerContext) {
+pub fn debug_catalogue_fingerprint(ctx: &ReducerContext) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     use std::collections::hash_map::DefaultHasher;
     use std::hash::Hasher;
 
@@ -128,4 +129,5 @@ pub fn debug_catalogue_fingerprint(ctx: &ReducerContext) {
     }
 
     log::info!("debug_catalogue_fingerprint: recomputed 3 families (spells, items, dbc_reference)");
+    Ok(())
 }

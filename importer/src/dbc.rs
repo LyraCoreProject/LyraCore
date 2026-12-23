@@ -825,7 +825,7 @@ fn taxi_catalogue(
     let mut point_ordinals = HashSet::with_capacity(path_nodes.rows().len());
     let mut paths_with_points = HashSet::with_capacity(paths.rows().len());
     let mut point_rows = Vec::with_capacity(path_nodes.rows().len() + fixture::POINT_IDS.len());
-    let mut dangling_points = Vec::new();
+    let mut dangling_points = 0usize;
     for row in path_nodes.rows() {
         let id = row.id.id;
         let path_id = row.taxi_path.id;
@@ -867,7 +867,7 @@ fn taxi_catalogue(
             )
         })?;
         if !path_ids.contains(&path_id) {
-            dangling_points.push((id, path_id));
+            dangling_points += 1;
             continue;
         }
         paths_with_points.insert(path_id);
@@ -999,13 +999,14 @@ fn taxi_catalogue(
         ),
         catalogue("game_taxi_path_transition", transition_rows),
     ];
-    dangling_points.sort_unstable();
     warnings.sort_unstable();
-    warnings.extend(dangling_points.into_iter().map(|(id, path_id)| {
-        format!("dbc: WARN TaxiPathNode.dbc point {id} references missing path {path_id}; omitted")
-    }));
+    if dangling_points != 0 {
+        warnings.push(format!(
+            "dbc: Skipped {dangling_points} unmatched TaxiPathNode.dbc entries. All points for existing routes were kept."
+        ));
+    }
     warnings.extend(empty_paths.into_iter().map(|path_id| {
-        format!("dbc: WARN TaxiPath.dbc path {path_id} has no TaxiPathNode.dbc points; omitted")
+        format!("dbc: Flight path {path_id} is unavailable because TaxiPathNode.dbc has no points for it.")
     }));
     Ok(TaxiCatalogue {
         loads,
@@ -1747,6 +1748,7 @@ pub(crate) mod tests {
     fn taxi_catalogue_keeps_valid_geometry_when_a_point_references_an_absent_path() {
         let (nodes, paths, mut points) = synthetic_taxi_catalogue();
         points.rows.push(taxi_point_row(5221, 248, 0, 40.0, 0, 0));
+        points.rows.push(taxi_point_row(10906, 403, 0, 40.0, 0, 0));
 
         let TaxiCatalogue {
             loads,
@@ -1757,7 +1759,7 @@ pub(crate) mod tests {
         assert_eq!(counts.path_nodes, 3);
         assert_eq!(
             warnings,
-            ["dbc: WARN TaxiPathNode.dbc point 5221 references missing path 248; omitted"]
+            ["dbc: Skipped 2 unmatched TaxiPathNode.dbc entries. All points for existing routes were kept."]
         );
         assert!(rows_of(&loads, "game_taxi_path")
             .contains(&"id=70,source_node_id=10,destination_node_id=20,fare=125".into()));
@@ -1790,7 +1792,7 @@ pub(crate) mod tests {
         );
         assert_eq!(
             warnings,
-            ["dbc: WARN TaxiPath.dbc path 472 has no TaxiPathNode.dbc points; omitted"]
+            ["dbc: Flight path 472 is unavailable because TaxiPathNode.dbc has no points for it."]
         );
         let paths = rows_of(&loads, "game_taxi_path").join("\n");
         assert!(

@@ -127,10 +127,16 @@ pub struct PeerHello {
 
 // A refusal leaves the listing as it is: the other Shard's own hello may have confirmed it already.
 #[reducer(on_result(game_peer_hello))]
-pub fn peer_hello_answered(ctx: &ReducerContext, hello: PeerHello, result: Result<(), String>) {
+pub fn peer_hello_answered(
+    ctx: &ReducerContext,
+    hello: PeerHello,
+    result: Result<(), String>,
+) -> Result<(), String> {
+    crate::peer::require_host_result(ctx)?;
     if result.is_ok() {
         confirm(ctx, hello.database.0);
     }
+    Ok(())
 }
 
 /// Lists `database` as a Peer Shard and sends it a hello, which confirms the listing once that

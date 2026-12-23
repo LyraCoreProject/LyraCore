@@ -1740,21 +1740,24 @@ pub(crate) fn family_active(args: &WorldImportArgs, name: &str) -> bool {
     }
 }
 
-fn run_package_stage(args: &WorldImportArgs, family: &str) -> Result<()> {
-    let quest_event_reload =
-        family == "creature-ai" && args.world_profile.is_some() && family_active(args, "quests");
-    // No Package claims Game Event, pet or battleground rows.
-    if (!writes_family(args, family) && !quest_event_reload)
-        || matches!(
-            family,
-            game_events::FAMILY | vmangos_pets::FAMILY | battlegrounds::FAMILY
-        )
-    {
-        return Ok(());
-    }
-    match &args.packages {
-        Some(root) => package_delta::reapply(&args.scope, args.apply, &args.shard, family, root)?,
-        None => package_delta::warn_not_reapplied(family),
+fn run_package_stages(args: &WorldImportArgs) -> Result<()> {
+    let families = FAMILIES.iter().copied().chain(["spell"]).filter(|&family| {
+        let quest_event_reload = family == "creature-ai"
+            && args.world_profile.is_some()
+            && family_active(args, "quests");
+        // No Package claims Game Event, pet or battleground rows.
+        (writes_family(args, family) || quest_event_reload)
+            && !matches!(
+                family,
+                game_events::FAMILY | vmangos_pets::FAMILY | battlegrounds::FAMILY
+            )
+    });
+    if let Some(root) = &args.packages {
+        for family in families {
+            package_delta::reapply(&args.scope, args.apply, &args.shard, family, root)?;
+        }
+    } else if args.apply {
+        package_delta::warn_not_reapplied(&families.collect::<Vec<_>>());
     }
     Ok(())
 }
@@ -4168,12 +4171,7 @@ pub(crate) fn emit_plan(
                 args.shard.db,
             );
         }
-        for family in FAMILIES {
-            run_package_stage(args, family)?;
-        }
-        if family_active(args, "spell") {
-            run_package_stage(args, "spell")?;
-        }
+        run_package_stages(args)?;
         return Ok(());
     }
 
@@ -4258,12 +4256,7 @@ pub(crate) fn emit_plan(
             .with_context(|| format!("stamp_import_meta({family})"))?;
     }
 
-    for family in FAMILIES {
-        run_package_stage(args, family)?;
-    }
-    if family_active(args, "spell") {
-        run_package_stage(args, "spell")?;
-    }
+    run_package_stages(args)?;
     Ok(())
 }
 

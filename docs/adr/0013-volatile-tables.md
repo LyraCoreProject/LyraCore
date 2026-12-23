@@ -206,6 +206,11 @@ with status 1, and its Characters return to their last save. A thread that does 
 process after 10 seconds, so nothing that hangs can delay that. No save waits for the Host's log,
 which can block. A later signal changes nothing.
 
+`lyracore stop` cannot read that status, because it did not start the Host. So a file `unsaved` lies
+in the data directory while the Host runs, and only a stop that saved every Shard removes it. If the
+file is there when the process is gone, `lyracore stop` says that Characters can return to their last
+save, and fails.
+
 **What commits after the save must be no worse than a crash straight after the save.** What a player
 owns is durable in the transaction that changes it (§6), so a late commit can cost position, health
 and power at most.
@@ -472,7 +477,7 @@ Each stage leaves a Realm that is safe to run. Each is one PR, except stage 2, w
    - On the full world it measures wall time, fuel, peak memory of the process and of the Module,
      and the time until the first player is in, on a Realm with one Shard and on a split one.
 4. **The tables become volatile, all in one PR:** `game_world_entity`, the `CLEARED` list of the
-   creature teardown test in `module/src/tripwires.rs` except the mixed tables, and every other
+   creature teardown test in `crates/lyracore-source-scan/src/tripwires.rs` except the mixed tables, and every other
    volatile table of §7. Together, because a creature returns under its old guid, and a durable row
    left from its last life would attach to it. The PR changes names only: stage 3 already emptied the
    same tables at each start. The log rate is measured on the full world; the target is a cut of 85%

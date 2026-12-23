@@ -22,6 +22,9 @@ Record these facts before a write:
 - Native Host executable, service manager, data directory, key paths and log source.
 - Explicit loopback HTTP URI and the one Shard name.
 - `LYRACORE_NATIVE_DATABASE`, `LYRACORE_NATIVE_LOGON_ADDR` and `LYRACORE_NATIVE_WORLD_ADDR`.
+- `LYRACORE_NATIVE_OPERATOR_TOKEN`, the path of the file with the Operator's token. The Host writes
+  the file at its first start if there is none. Only the owner of that token can create a database,
+  so a Host without this variable can only update the databases it has.
 - Published `game_realm.address`, the private publisher configuration path and file permissions.
 - Any other Realm on the machine, so its processes, ports and data stay outside the operation.
 
@@ -39,6 +42,11 @@ spacetime --config-path .lyracore/native-cli.toml list -s <http-uri>
 spacetime --config-path .lyracore/native-cli.toml sql -s <http-uri> <shard> \
   "SELECT id, name, address FROM game_realm"
 ```
+
+The HTTP port refuses a request from a web page unless a loopback address served the page. It also
+refuses a request that names the Host by anything but `localhost`, a loopback address or the address
+that `--listen-addr` gives. With `--listen-addr 0.0.0.0:<port>`, every IP address passes. An SSH
+tunnel to the loopback port works.
 
 A loopback world address works only for a local client or an SSH tunnel. A remote client needs a
 reachable advertised world address as well as reachable listeners. Stop if the configured Shard,

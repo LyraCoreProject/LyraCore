@@ -92,6 +92,7 @@ fn zone_speech_resolves_terrain_imported_after_the_creature_spawn() {
 fn authored_auto_attack_switch_controls_real_scheduled_swings() {
     let mut shard = Standalone::start("full-world-eventai");
     shard.publish_module();
+    shard.assert_call("claim_operator", &[]);
     shard.assert_call("debug_spawn_player_entity", &["1"]);
     let creature = shard
         .query_rows(&format!(

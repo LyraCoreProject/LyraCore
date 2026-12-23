@@ -214,9 +214,9 @@ fn health(shard: &Standalone) -> u32 {
 fn stage(name: &str) -> Standalone {
     let mut shard = Standalone::start(name);
     shard.publish_module();
+    shard.assert_call("claim_operator", &[]);
     shard.clear_schedule("game_creature_move_schedule");
     shard.clear_schedule("game_melee_schedule");
-    shard.assert_call("claim_operator", &[]);
     shard.assert_call("install_guid_range", &["0"]);
     shard.assert_call("debug_spawn_player_entity", &[PLAYER]);
     shard.assert_sql(

@@ -23,6 +23,7 @@ impl Swing {
     fn start(name: &str) -> Self {
         let mut shard = Standalone::start(name);
         shard.publish_module();
+        shard.assert_call("claim_operator", &[]);
         shard.assert_call("debug_spawn_player_entity", &[&PLAYER.to_string()]);
         shard.assert_call(
             "debug_spawn_at_feet",
@@ -87,7 +88,6 @@ impl Swing {
             .pop()
             .expect("the wolf must be live");
         let (x, y, z) = leg_destination(&wolf);
-        self.shard.assert_call("claim_operator", &[]);
         self.shard.assert_call(
             "debug_encounter_move",
             &[

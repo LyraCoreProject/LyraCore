@@ -13,6 +13,7 @@ const BAD_FACING: u8 = 2;
 fn a_due_swing_records_out_of_range_and_bad_facing_and_a_landed_swing_clears_it() {
     let mut standalone = Standalone::start("swing-error");
     standalone.publish_module();
+    standalone.assert_call("claim_operator", &[]);
     standalone.assert_call("debug_spawn_player_entity", &[&PLAYER.to_string()]);
     let wolf = spawn_wolf(&standalone, 20.0);
     standalone.assert_sql(&format!(

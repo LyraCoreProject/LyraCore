@@ -15,6 +15,9 @@ use tokio::time::{timeout_at, Instant};
 const LIMIT: Duration = Duration::from_secs(10);
 /// How long the Shards have together. The rest is for the report of one that did not stop.
 const SHARD_LIMIT: Duration = Duration::from_millis(9500);
+/// This file lies in the data directory while the Host runs, and only a stop that saved every Shard
+/// removes it. `lyracore stop` looks for it, because it cannot read the exit status of the Host.
+const UNSAVED: &str = "unsaved";
 
 unsafe extern "C" {
     /// Ends the process at once. `std::process::exit` first runs exit handlers, which can block.
@@ -69,7 +72,13 @@ pub(super) async fn on_signal(ctx: Arc<StandaloneEnv>) -> Result<Stopping> {
                 }
             };
             runtime.block_on(async move {
-                let (mut terminate, mut interrupt) = match signals() {
+                let unsaved = ctx.data_dir().0.join(UNSAVED);
+                // Not before the handlers: until then a signal ends the Host, and nothing is open.
+                let prepared = signals().and_then(|signals| {
+                    std::fs::write(&unsaved, "")?;
+                    Ok(signals)
+                });
+                let (mut terminate, mut interrupt) = match prepared {
                     Ok(signals) => signals,
                     Err(error) => {
                         let _ = installed.send(Err(error));
@@ -98,6 +107,7 @@ pub(super) async fn on_signal(ctx: Arc<StandaloneEnv>) -> Result<Stopping> {
                 if let Ok(reporter) = reporter {
                     let _ = reporter.join();
                 }
+                let saved = saved && std::fs::remove_file(&unsaved).is_ok();
                 // Returning would wait for every thread, and a Shard that hangs never gives its
                 // thread back. The databases stay open: another task that still commits to a closed
                 // one ends the process before the other Shards have saved.
@@ -107,7 +117,7 @@ pub(super) async fn on_signal(ctx: Arc<StandaloneEnv>) -> Result<Stopping> {
     ready
         .await
         .context("the Shard Stop thread ended")?
-        .context("cannot handle signals")?;
+        .context("cannot prepare the Shard Stop")?;
     Ok(receiver)
 }
 

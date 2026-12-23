@@ -139,6 +139,7 @@ pub(super) fn close(ctx: &ReducerContext, connection_id: ConnectionId) {
 /// World entry as a 1.12 client leaves it: logged in, with its Character named as its mover.
 #[reducer]
 pub fn debug_native_enter_world(ctx: &ReducerContext, character_guid: u64) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     debug_native_enter_world_unconfirmed(ctx, character_guid)?;
     let connection_id = super::connection_id(ctx)?;
     let player = ctx
@@ -158,6 +159,7 @@ pub fn debug_native_enter_world_unconfirmed(
     ctx: &ReducerContext,
     character_guid: u64,
 ) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     let connection_id = super::connection_id(ctx)?;
     let connection = ctx
         .db
@@ -205,8 +207,8 @@ pub fn debug_native_away_round_trip(
     account_id: u64,
     connection: u128,
 ) -> Result<(), String> {
-    use super::realm_shard::game_native_away;
     crate::helpers::require_operator(ctx)?;
+    use super::realm_shard::game_native_away;
     let world = ctx
         .db
         .game_native_away()
@@ -229,15 +231,14 @@ pub fn debug_late_world_session_end_answer(
 ) -> Result<(), String> {
     crate::helpers::require_operator(ctx)?;
     let world = crate::peer::world_shard(ctx).ok_or("this Shard has no World Shard")?;
-    super::replacement::world_session_end_answered(
+    super::replacement::accepted(
         ctx,
-        super::replacement::WorldSessionEnd {
+        &super::replacement::WorldSessionEnd {
             id: u64::MAX,
             database: crate::remote_bindings::peer::Identity(world),
             connection,
             account_id,
         },
-        Ok(()),
     );
     Ok(())
 }

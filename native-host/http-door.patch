@@ -1,0 +1,102 @@
+diff --git i/crates/client-api/src/lib.rs w/crates/client-api/src/lib.rs
+index 0480f66..8a952a8 100644
+--- i/crates/client-api/src/lib.rs
++++ w/crates/client-api/src/lib.rs
+@@ -26,6 +26,7 @@ use thiserror::Error;
+ use tokio::sync::watch;
+ 
+ pub mod auth;
++pub mod http_door;
+ pub mod routes;
+ pub mod util;
+ 
+diff --git i/crates/client-api/src/routes/database.rs w/crates/client-api/src/routes/database.rs
+index ebd2e56..b0ae5cb 100644
+--- i/crates/client-api/src/routes/database.rs
++++ w/crates/client-api/src/routes/database.rs
+@@ -3,15 +3,16 @@ use spacetimedb_lib::environment::{EnvironmentMap, EnvironmentRemove, Environmen
+ 
+ use std::borrow::Cow;
+ use std::future::Future;
++use std::io;
+ use std::num::NonZeroU8;
+ use std::str::FromStr;
+ use std::time::Duration;
+-use std::{env, io};
+ 
+ use crate::auth::{
+     anon_auth_middleware, IdcCallerIdentity, SpacetimeAuth, SpacetimeEnergyUsed, SpacetimeExecutionDurationMicros,
+     SpacetimeIdentity, SpacetimeIdentityToken,
+ };
++use crate::http_door::allow_creation;
+ use crate::routes::subscribe::generate_random_connection_id;
+ use crate::util::serde::humantime_duration;
+ pub use crate::util::{ByteStringBody, NameOrIdentity};
+@@ -65,38 +66,6 @@ use tokio::time::timeout;
+ 
+ use super::subscribe::{handle_websocket, HasWebSocketOptions};
+ 
+-fn require_spacetime_auth_for_creation() -> Option<String> {
+-    // If the string is a non-empty value, return the string to be used as the required issuer
+-    // TODO(cloutiertyler): This env var replaces TEMP_REQUIRE_SPACETIME_AUTH,
+-    // we should remove that one in the future. We may eventually remove
+-    // the below restriction entirely as well in Maincloud.
+-    match env::var("TEMP_SPACETIMEAUTH_ISSUER_REQUIRED_TO_PUBLISH") {
+-        Ok(v) if !v.is_empty() => Some(v),
+-        _ => None,
+-    }
+-}
+-
+-// A hacky function to let us restrict database creation on maincloud.
+-fn allow_creation(auth: &SpacetimeAuth) -> Result<(), ErrorResponse> {
+-    let Some(required_issuer) = require_spacetime_auth_for_creation() else {
+-        return Ok(());
+-    };
+-    let issuer = auth.claims.issuer.trim_end_matches('/');
+-    if issuer == required_issuer {
+-        Ok(())
+-    } else {
+-        log::trace!(
+-            "Rejecting creation request because auth issuer is {} and required issuer is {}",
+-            auth.claims.issuer,
+-            required_issuer
+-        );
+-        Err((
+-            StatusCode::UNAUTHORIZED,
+-            "To create a database, you must be logged in with a SpacetimeDB account.",
+-        )
+-            .into())
+-    }
+-}
+ #[derive(Deserialize)]
+ pub struct CallParams {
+     reducer: String,
+diff --git i/crates/standalone/src/subcommands/start.rs w/crates/standalone/src/subcommands/start.rs
+index b17d169..4376d15 100644
+--- i/crates/standalone/src/subcommands/start.rs
++++ w/crates/standalone/src/subcommands/start.rs
+@@ -16,6 +16,7 @@ use spacetimedb::db::{self, Storage};
+ use spacetimedb::startup::{self, TracingOptions};
+ use spacetimedb::util::jobs::JobCores;
+ use spacetimedb::worker_metrics;
++use spacetimedb_client_api::http_door;
+ use spacetimedb_client_api::routes::database::DatabaseRoutes;
+ use spacetimedb_client_api::routes::router;
+ use spacetimedb_client_api::routes::subscribe::WebSocketOptions;
+@@ -199,6 +200,7 @@ pub async fn exec(args: &ArgMatches, db_cores: JobCores) -> anyhow::Result<()> {
+         db_cores,
+     )
+     .await?;
++    http_door::know_operator(&*ctx).await?;
+     let game_ports = crate::native_world::start(ctx.clone()).await?;
+     worker_metrics::spawn_jemalloc_stats(listen_addr.clone());
+     let main_rt = tokio::runtime::Handle::current();
+@@ -266,6 +268,8 @@ pub async fn exec(args: &ArgMatches, db_cores: JobCores) -> anyhow::Result<()> {
+     ))?;
+     socket2::SockRef::from(&tcp).set_nodelay(true)?;
+     let local_addr = tcp.local_addr()?;
++    let refuse_other_sites = axum::middleware::from_fn_with_state(local_addr.ip(), http_door::refuse_other_sites);
++    let service = service.layer(refuse_other_sites);
+     ctx.configure_idc(local_addr.port())?;
+     game_ports.open_shards_and_serve(ctx.clone(), process_start);
+     log::info!("Starting SpacetimeDB listening on {local_addr}");

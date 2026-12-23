@@ -27,7 +27,7 @@ say: invariants, why a column exists and ordering rules.
   column after the Rust field, so a retired column keeps its field name. Every `owner_identity`
   column, and each column that copied it, is retired: new rows write
   `crate::tables::RETIRED_OWNER_IDENTITY` and nothing reads it. `retired_owner_identity_tripwire` in
-  `module/src/tripwires.rs` names them and refuses any other use of their field names.
+  `crates/lyracore-source-scan/src/tripwires.rs` names them and refuses any other use of their field names.
   `game_party_character.identity` is retired by convention only, because its name is too generic to
   scan.
 

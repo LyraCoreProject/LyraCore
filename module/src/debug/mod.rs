@@ -41,6 +41,7 @@ pub fn debug_teleport(
     z: f32,
     o: f32,
 ) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     if ctx
         .db
         .game_world_entity()
@@ -67,6 +68,7 @@ pub fn debug_bot_transfer(
     o: f32,
     reason: String,
 ) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     if ctx
         .db
         .game_world_entity()
@@ -105,11 +107,13 @@ pub fn debug_apply_damage(
     amount: u32,
     attacker_guid: u64,
 ) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     crate::package_fixture::apply_damage(ctx, target_guid, amount, attacker_guid)
 }
 
 #[reducer]
 pub fn debug_set_health(ctx: &ReducerContext, guid: u64, health: u32) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     let entities = ctx.db.game_world_entity();
     let mut e = entities
         .guid()
@@ -160,16 +164,19 @@ pub fn debug_age_corpse(
 
 #[reducer]
 pub fn debug_repop(ctx: &ReducerContext, character_guid: u64) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     Ok(crate::actor::repop(ctx, character_guid)?)
 }
 
 #[reducer]
 pub fn debug_spirit_healer_res(ctx: &ReducerContext, character_guid: u64) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     Ok(crate::actor::spirit_res(ctx, character_guid)?)
 }
 
 #[reducer]
 pub fn debug_self_resurrect(ctx: &ReducerContext, character_guid: u64) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     Ok(crate::actor::self_resurrect(ctx, character_guid)?)
 }
 
@@ -179,6 +186,7 @@ pub fn debug_resurrect_response(
     character_guid: u64,
     accept: bool,
 ) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     Ok(crate::spell::do_resurrect_response(
         ctx,
         character_guid,
@@ -193,6 +201,7 @@ pub fn debug_spawn_at_feet(
     creature_entry: u32,
     offset: f32,
 ) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     spawn_at_feet(ctx, character_guid, creature_entry, offset).map(|_| ())
 }
 
@@ -205,6 +214,7 @@ pub fn debug_spawn_corpse_at_feet(
     creature_entry: u32,
     offset: f32,
 ) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     let creature = spawn_at_feet(ctx, character_guid, creature_entry, offset)?;
     if !crate::loot::tag::record_first_threat(ctx, creature, character_guid) {
         return Err(format!(
@@ -229,6 +239,7 @@ pub fn debug_grant_pet(
     character_guid: u64,
     creature_entry: u32,
 ) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     let beast = spawn_at_feet(ctx, character_guid, creature_entry, PET_BEAST_OFFSET)?;
     crate::creatures::hunter_pet::tame_creature(ctx, character_guid, beast, 13481)
         .map_err(|refusal| refusal.to_string())?;
@@ -307,6 +318,7 @@ pub fn debug_spawn_gameobject_at_feet(
     gameobject_entry: u32,
     offset: f32,
 ) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     let player = ctx
         .db
         .game_world_entity()
@@ -374,6 +386,7 @@ pub fn debug_register_aoi_viewer(ctx: &ReducerContext, character_guid: u64) -> R
 
 #[reducer]
 pub fn debug_spawn_player_entity(ctx: &ReducerContext, character_guid: u64) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     let entities = ctx.db.game_world_entity();
     if entities.guid().find(character_guid).is_some() {
         log::info!("debug_spawn_player_entity: guid {character_guid} already live (no-op)");
@@ -401,6 +414,7 @@ pub fn debug_force_cast(
     character_guid: u64,
     spell_id: u32,
 ) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     let e = crate::helpers::live_entity(ctx, character_guid)?;
     crate::spell::resolve_cast(
         ctx,
@@ -430,6 +444,7 @@ pub fn debug_force_cast_at(
     spell_id: u32,
     target_guid: u64,
 ) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     resolve_debug_cast_at(ctx, caster_guid, spell_id, target_guid)
 }
 
@@ -439,12 +454,14 @@ pub fn debug_set_level(
     character_guid: u64,
     level: u32,
 ) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     crate::helpers::require_character(ctx, character_guid)?;
     crate::stats::set_character_level(ctx, character_guid, level)
 }
 
 #[reducer]
 pub fn debug_clear_creatures(ctx: &ReducerContext, map_id: u32) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     let entities = ctx.db.game_world_entity();
     let guids: Vec<u64> = entities
         .iter()
@@ -467,6 +484,7 @@ pub fn debug_spawn_ground_area(
     caster_guid: u64,
     spell_id: u32,
 ) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     crate::helpers::live_entity(ctx, caster_guid).map_err(|_| "caster not in world")?;
     let hdr = ctx
         .db
@@ -491,10 +509,10 @@ pub fn debug_spawn_ground_area(
 #[cfg(feature = "package_test_fixture")]
 #[reducer]
 pub fn debug_raise_wall(ctx: &ReducerContext, unit_guid: u64, ahead_yd: f32) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     use lyracore_shared::nav::{obs_raise, sub_index, OBS_BYTES, OBS_DIM, OBS_NONE, WALK_BYTES};
     use lyracore_shared::terrain::cell_index;
 
-    crate::helpers::require_operator(ctx)?;
     let unit = crate::helpers::live_entity(ctx, unit_guid).map_err(|_| "unit not in world")?;
     let wall_x = unit.x + ahead_yd;
     let (cx, cy) = (
@@ -527,6 +545,7 @@ pub fn debug_raise_wall(ctx: &ReducerContext, unit_guid: u64, ahead_yd: f32) -> 
 
 #[reducer]
 pub fn debug_use_item(ctx: &ReducerContext, character_guid: u64, slot: u8) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     crate::actor::use_item(ctx, character_guid, slot).map_err(crate::items::refused)
 }
 
@@ -537,6 +556,7 @@ pub fn debug_use_item_on_item(
     slot: u8,
     target_slot: u8,
 ) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     let target = crate::items::item_in_slot(ctx, character_guid, target_slot)
         .ok_or_else(|| format!("no item in slot {target_slot}"))?;
     crate::items::apply_item_use_on(
@@ -558,24 +578,28 @@ pub fn debug_grant_item(
     entry: u32,
     count: u32,
 ) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     crate::items::grant_item(ctx, character_guid, entry, count)
 }
 
 /// Chooses `item` as the Character's ammunition without the checks of Set Ammo.
 #[reducer]
 pub fn debug_set_ammo(ctx: &ReducerContext, character_guid: u64, item: u32) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     crate::client_state::set_ammo(ctx, character_guid, item);
     Ok(())
 }
 
 #[reducer]
 pub fn debug_bind_home(ctx: &ReducerContext, character_guid: u64) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     crate::character::set_home(ctx, character_guid)?;
     Ok(())
 }
 
 #[reducer]
 pub fn debug_use_hearthstone(ctx: &ReducerContext, character_guid: u64) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     crate::character::recall_to_home(ctx, character_guid).map_err(|refusal| refusal.to_string())
 }
 
@@ -586,6 +610,7 @@ pub fn debug_move_item(
     from_slot: u8,
     to_slot: u8,
 ) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     crate::items::apply_item_move(ctx, character_guid, from_slot, to_slot)
         .map_err(crate::items::refused)
 }
@@ -596,6 +621,7 @@ pub fn debug_equip_item(
     character_guid: u64,
     from_slot: u8,
 ) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     crate::actor::equip_item(ctx, character_guid, from_slot).map_err(crate::items::refused)
 }
 
@@ -605,6 +631,7 @@ pub fn debug_unequip_item(
     character_guid: u64,
     from_slot: u8,
 ) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     crate::items::apply_unequip_item(ctx, character_guid, from_slot).map_err(crate::items::refused)
 }
 
@@ -614,6 +641,7 @@ pub fn debug_auto_bank_item(
     character_guid: u64,
     slot: u8,
 ) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     crate::items::apply_auto_bank_item(ctx, character_guid, slot)
 }
 
@@ -623,6 +651,7 @@ pub fn debug_repair_item(
     character_guid: u64,
     slot: u8,
 ) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     crate::items::apply_repair_item(ctx, character_guid, slot)
 }
 
@@ -633,6 +662,7 @@ pub fn debug_sell_item(
     vendor_guid: u64,
     slot: u8,
 ) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     crate::actor::sell_item(ctx, character_guid, vendor_guid, slot).map_err(String::from)
 }
 
@@ -642,6 +672,7 @@ pub fn debug_enter_areatrigger(
     character_guid: u64,
     trigger_id: u32,
 ) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     crate::areatrigger::apply_enter_areatrigger(ctx, character_guid, trigger_id);
     Ok(())
 }
@@ -680,6 +711,7 @@ pub fn debug_use_gameobject(
     character_guid: u64,
     go_guid: u64,
 ) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     crate::actor::use_gameobject(ctx, character_guid, go_guid)
 }
 
@@ -720,12 +752,14 @@ pub fn debug_accept_summon(
     character_guid: u64,
     summoner_guid: u64,
 ) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     let _ = summoner_guid; // The client echoes it, but the active offer decides the destination.
     crate::summoning_ritual::accept(ctx, character_guid).map_err(String::from)
 }
 
 #[reducer]
 pub fn debug_cancel_cast(ctx: &ReducerContext, character_guid: u64) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     let caster = crate::helpers::live_entity(ctx, character_guid)?;
     crate::spell::do_cancel_cast(ctx, caster.guid, 0);
     Ok(())
@@ -737,6 +771,7 @@ pub fn debug_use_gameobject_entry(
     character_guid: u64,
     go_entry: u32,
 ) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     let go = ctx
         .db
         .game_gameobject()
@@ -763,6 +798,7 @@ pub fn debug_spawn_gameobject(
     respawn_secs: u32,
     gather_gray: u32,
 ) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     crate::gameobject::spawn_standalone(
         ctx,
         crate::gameobject::GameObjectTemplate {
@@ -795,6 +831,7 @@ pub fn debug_spawn_gameobject(
 
 #[reducer]
 pub fn debug_force_gameobject_respawn(ctx: &ReducerContext, go_entry: u32) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     let go = ctx
         .db
         .game_gameobject()
@@ -913,6 +950,7 @@ pub fn debug_force_pool_reroll(
     pool_id: u32,
     gathered_guid: u64,
 ) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     if ctx
         .db
         .game_gameobject_pool()
@@ -934,6 +972,7 @@ pub fn debug_buy_item(
     item_entry: u32,
     count: u32,
 ) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     crate::actor::buy_item(ctx, character_guid, vendor_guid, item_entry, count)
         .map_err(String::from)
 }
@@ -944,6 +983,7 @@ pub fn debug_buy_bank_slot(
     character_guid: u64,
     banker_guid: u64,
 ) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     crate::items::apply_buy_bank_slot(ctx, character_guid, banker_guid).map_err(String::from)
 }
 
@@ -955,6 +995,7 @@ pub fn debug_split_item(
     count: u32,
     to_slot: u8,
 ) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     crate::items::apply_item_split(ctx, character_guid, slot, count, to_slot)
         .map_err(crate::items::refused)
 }
@@ -965,6 +1006,7 @@ pub fn debug_engage(
     attacker_guid: u64,
     target_guid: u64,
 ) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     let melee = ctx.db.game_melee_attack();
     let row = crate::MeleeAttack {
         attacker_guid,
@@ -1006,6 +1048,7 @@ pub fn debug_cast_at(
     spell_id: u32,
     target_guid: u64,
 ) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     resolve_debug_cast_at(ctx, caster_guid, spell_id, target_guid)
 }
 
@@ -1016,6 +1059,7 @@ pub fn debug_begin_cast(
     spell_id: u32,
     target_guid: u64,
 ) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     let e = crate::helpers::live_entity(ctx, caster_guid)?;
     crate::spell::begin_cast(
         ctx,
@@ -1035,6 +1079,7 @@ pub fn debug_cast_spell_at(
     y: f32,
     z: f32,
 ) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     let e = crate::helpers::live_entity(ctx, caster_guid)?;
     let target = if target_guid == 0 {
         caster_guid
@@ -1060,6 +1105,7 @@ pub fn debug_fill_aura_slots(
     debuff: bool,
     count: u8,
 ) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     let range_len = if debuff {
         constants::tracer_spell::AURA_SLOTS - constants::tracer_spell::BUFF_SLOT_COUNT
     } else {
@@ -1131,6 +1177,7 @@ pub fn debug_log_vendor_discount(
     player_guid: u64,
     faction_template_id: u32,
 ) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     let modifier = crate::items::vendor_price_modifier(ctx, player_guid, faction_template_id);
     log::info!("debug_log_vendor_discount: player {player_guid} faction_template {faction_template_id} → price x{modifier}");
     Ok(())
@@ -1149,6 +1196,7 @@ pub fn debug_score_movement(
     old_move_ms: u32,
     move_time_ms: u32,
 ) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     let mover = ctx
         .db
         .game_world_entity()
@@ -1183,6 +1231,7 @@ pub fn debug_take_loot(
     corpse_guid: u64,
     loot_slot: u8,
 ) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     crate::actor::take_loot(ctx, character_guid, corpse_guid, loot_slot)
 }
 
@@ -1192,6 +1241,7 @@ pub fn debug_equip_weapon(
     character_guid: u64,
     item_entry: u32,
 ) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     equip_into(
         ctx,
         character_guid,
@@ -1206,6 +1256,7 @@ pub fn debug_equip_offhand(
     character_guid: u64,
     item_entry: u32,
 ) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     equip_into(
         ctx,
         character_guid,
@@ -1272,6 +1323,7 @@ pub fn debug_accept_quest(
     giver_guid: u64,
     quest_entry: u32,
 ) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     // Commits a refusal that ends a Quest Share, as the native accept does.
     crate::actor::accept_quest(ctx, character_guid, giver_guid, quest_entry).or_else(|refusal| {
         crate::quest::share::end_after_refused_accept(ctx, character_guid)
@@ -1288,6 +1340,7 @@ pub fn debug_stress_relay(
     item_entry: u32,
     junk_rows: u32,
 ) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     if junk_rows > 0 {
         spacetimedb::log::warn!(
             "debug_stress_relay: ignoring junk_rows={junk_rows} — the game_creature_move_event \
@@ -1305,6 +1358,7 @@ pub fn debug_grant_quest(
     character_guid: u64,
     quest_entry: u32,
 ) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     crate::actor::stage_quest(ctx, character_guid, quest_entry)
 }
 
@@ -1314,6 +1368,7 @@ pub fn debug_expire_quest(
     character_guid: u64,
     quest_entry: u32,
 ) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     crate::helpers::require_character(ctx, character_guid)?;
     crate::quest::debug_force_expire(ctx, character_guid, quest_entry)
 }
@@ -1324,6 +1379,7 @@ pub fn debug_push_quest(
     character_guid: u64,
     quest_entry: u32,
 ) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     Ok(crate::quest::apply_push_quest_to_party(
         ctx,
         character_guid,
@@ -1337,6 +1393,7 @@ pub fn debug_answer_quest_share(
     character_guid: u64,
     answer: u8,
 ) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     crate::helpers::require_character(ctx, character_guid)?;
     crate::quest::share::answer_quest_share(ctx, character_guid, answer);
     Ok(())
@@ -1352,6 +1409,7 @@ pub fn debug_gossip_select(
     source_menu_id: u32,
     selected_action: u32,
 ) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     crate::gossip::apply_gossip_select(
         ctx,
         character_guid,
@@ -1375,6 +1433,7 @@ pub fn debug_turn_in_quest(
     quest_entry: u32,
     reward_index: u32,
 ) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     crate::actor::turn_in_quest(ctx, character_guid, giver_guid, quest_entry, reward_index)
 }
 
@@ -1446,6 +1505,7 @@ pub fn debug_kill_creature(
     killer_guid: u64,
     target_guid: u64,
 ) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     if crate::loot::tag::fixture_kill(ctx, target_guid, killer_guid) {
         Ok(())
     } else {
@@ -1456,6 +1516,7 @@ pub fn debug_kill_creature(
 /// The script command that takes a creature out of the world, alive or dead.
 #[reducer]
 pub fn debug_force_despawn(ctx: &ReducerContext, creature_guid: u64) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     crate::creatures::eventai::mobility::force_despawn(ctx, creature_guid, 0)
 }
 
@@ -1465,6 +1526,7 @@ pub fn debug_kill_nearest(
     killer_guid: u64,
     creature_entry: u32,
 ) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     let killer = crate::helpers::live_entity(ctx, killer_guid)
         .map_err(|_| format!("killer {killer_guid} not in world"))?;
     let target_guid = crate::helpers::nearest_entity(ctx, &killer, |e| {
@@ -1481,6 +1543,7 @@ pub fn debug_kill_nearest(
 
 #[reducer]
 pub fn debug_skin_nearest(ctx: &ReducerContext, character_guid: u64) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     let looter = crate::helpers::live_entity(ctx, character_guid)
         .map_err(|_| format!("skinner {character_guid} not in world"))?;
     let corpse_guid = crate::helpers::nearest_entity(ctx, &looter, |e| {
@@ -1500,11 +1563,13 @@ pub fn debug_skin_nearest(ctx: &ReducerContext, character_guid: u64) -> Result<(
 
 #[reducer]
 pub fn debug_fish(ctx: &ReducerContext, character_guid: u64) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     Ok(crate::professions::apply_fish(ctx, character_guid)?)
 }
 
 #[reducer]
 pub fn debug_disenchant(ctx: &ReducerContext, character_guid: u64, slot: u8) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     Ok(crate::professions::apply_disenchant(
         ctx,
         character_guid,
@@ -1519,6 +1584,7 @@ pub fn debug_enchant_item(
     target_slot: u8,
     enchant_id: u32,
 ) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     Ok(crate::professions::apply_enchant_item(
         ctx,
         character_guid,
@@ -1533,6 +1599,7 @@ pub fn debug_ranged_attack_nearest(
     attacker_guid: u64,
     spell_id: u32,
 ) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     let attacker = crate::helpers::live_entity(ctx, attacker_guid)
         .map_err(|_| format!("attacker {attacker_guid} not in world"))?;
     let target_guid = crate::helpers::nearest_entity(ctx, &attacker, |e| {
@@ -1563,6 +1630,7 @@ pub fn debug_learn_spell(
     character_guid: u64,
     spell_id: u32,
 ) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     let _ = crate::helpers::live_entity(ctx, character_guid)?;
     crate::spell::learn_spell(ctx, character_guid, spell_id);
     Ok(())
@@ -1570,6 +1638,7 @@ pub fn debug_learn_spell(
 
 #[reducer]
 pub fn debug_set_xp_rate(ctx: &ReducerContext, rate: f32) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     let rate = rate.max(0.0);
     let mut c = crate::config::server_config(ctx);
     c.xp_rate = rate;
@@ -1651,6 +1720,7 @@ pub fn debug_backfill_cell_ids(ctx: &ReducerContext) -> Result<(), String> {
 
 #[reducer]
 pub fn debug_regrid(ctx: &ReducerContext) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     let entities = ctx.db.game_world_entity();
     let updates: Vec<u64> = entities
         .iter()
@@ -1680,6 +1750,7 @@ pub fn debug_grant_reputation(
     faction_id: u32,
     amount: i32,
 ) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     crate::helpers::require_character(ctx, character_guid)?;
     crate::reputation::grant_reputation(ctx, character_guid, faction_id, amount);
     Ok(())
@@ -1692,6 +1763,7 @@ pub fn debug_buy_trainer_spell(
     trainer_entry: u32,
     spell_id: u32,
 ) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     let trainer = ctx
         .db
         .game_world_entity()
@@ -1708,6 +1780,7 @@ pub fn debug_learn_talent(
     character_guid: u64,
     talent_id: u32,
 ) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     let _ = crate::helpers::live_entity(ctx, character_guid)?;
     Ok(crate::talent::do_learn_talent(ctx, character_guid, talent_id).map(|_| ())?)
 }
@@ -1718,6 +1791,7 @@ pub fn debug_reset_talents(
     character_guid: u64,
     trainer_guid: u64,
 ) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     crate::talent::do_reset_talents(ctx, character_guid, trainer_guid)?.into_result()
 }
 
@@ -1731,6 +1805,7 @@ pub fn debug_arm_instance_tick(
     instance_id: u64,
     tick_ms: u64,
 ) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     if instance_id == crate::creatures::GLOBAL_TICK_INSTANCE {
         return Err(
             "instance_id u64::MAX is the catch-all sentinel — use debug_rearm_creature_tick".into(),
@@ -1764,6 +1839,7 @@ pub fn debug_arm_instance_tick(
 
 #[reducer]
 pub fn debug_disarm_instance_tick(ctx: &ReducerContext, instance_id: u64) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     if instance_id == crate::creatures::GLOBAL_TICK_INSTANCE {
         return Err("refusing to delete the load-bearing catch-all row".into());
     }
@@ -1785,6 +1861,7 @@ pub fn debug_disarm_instance_tick(ctx: &ReducerContext, instance_id: u64) -> Res
 // SpacetimeDB 2.14 refuses SQL writes to scheduled tables, so durable tests stop schedules here.
 #[reducer]
 pub fn debug_clear_schedule(ctx: &ReducerContext, table: String) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     use crate::battleground::tables::game_battleground_tick;
     use crate::game_events::game_event_schedule;
     use crate::honor::game_honor_roll_schedule;
@@ -1831,6 +1908,7 @@ pub fn debug_clear_schedule(ctx: &ReducerContext, table: String) -> Result<(), S
 
 #[reducer]
 pub fn debug_rearm_creature_tick(ctx: &ReducerContext, tick_ms: u64) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     if !(INSTANCE_TICK_MS_FLOOR..=INSTANCE_TICK_MS_CEIL).contains(&tick_ms) {
         return Err(format!(
             "tick_ms {tick_ms} outside {INSTANCE_TICK_MS_FLOOR}..={INSTANCE_TICK_MS_CEIL}"
@@ -1849,6 +1927,7 @@ pub fn debug_reassign_pending_casts(
     from_guid: u64,
     to_guid: u64,
 ) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     use crate::game_pending_cast;
     let casts = ctx.db.game_pending_cast();
     let rows: Vec<_> = casts.by_caster().filter(from_guid).collect();
@@ -1861,6 +1940,7 @@ pub fn debug_reassign_pending_casts(
 
 #[reducer]
 pub fn debug_verify_combat_regen(ctx: &ReducerContext, character_guid: u64) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     let e = crate::helpers::live_entity(ctx, character_guid)?;
     let pct = crate::modifiers::combat_health_regen_pct(ctx, character_guid);
     let pct_u32 = pct.max(0) as u32;
@@ -1892,6 +1972,7 @@ pub fn debug_cast_spell(
     spell_id: u32,
     target_guid: u64,
 ) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     let e = crate::helpers::live_entity(ctx, character_guid)?;
     if !crate::spell::knows_spell(ctx, character_guid, spell_id) {
         return Err(format!("spell {spell_id} is not in the caster's spellbook"));
@@ -1910,7 +1991,8 @@ pub fn debug_cast_spell(
 }
 
 #[reducer]
-pub fn debug_sweep_slice_lens(_ctx: &ReducerContext) -> Result<(), String> {
+pub fn debug_sweep_slice_lens(ctx: &ReducerContext) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     let delete_len = crate::CHARACTER_OWNED_DELETE_SWEEPS.len();
     log::info!("debug_sweep_slice_lens: CHARACTER_OWNED_DELETE_SWEEPS={delete_len}");
     if delete_len == 0 {
@@ -1920,7 +2002,8 @@ pub fn debug_sweep_slice_lens(_ctx: &ReducerContext) -> Result<(), String> {
 }
 
 #[reducer]
-pub fn debug_seed_scenario_fixtures(ctx: &ReducerContext) {
+pub fn debug_seed_scenario_fixtures(ctx: &ReducerContext) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     crate::seed::seed_curated_content(ctx);
     crate::seed::seed_scenario_fixtures(ctx);
     let quest = ctx
@@ -1938,6 +2021,7 @@ pub fn debug_seed_scenario_fixtures(ctx: &ReducerContext) {
     .filter(|e| ctx.db.game_creature_template().entry().find(**e).is_some())
     .count() as u64;
     crate::import_meta::stamp(ctx, "debug_seed_scenario_fixtures", "", "", quest + npcs);
+    Ok(())
 }
 
 #[reducer]
@@ -1946,6 +2030,7 @@ pub fn debug_set_money(
     character_guid: u64,
     copper: u32,
 ) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     let chars = ctx.db.game_character();
     let mut c = crate::helpers::require_character(ctx, character_guid)?;
     c.money = copper;
@@ -1965,9 +2050,9 @@ pub fn debug_set_money_and_creature_tick(
     copper: u32,
     tick: u64,
 ) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     use crate::creatures::tick::{game_creature_tick_cursor, CreatureTickCursor};
 
-    crate::helpers::require_operator(ctx)?;
     crate::shard_start::require_started(ctx)?;
     debug_set_money(ctx, character_guid, copper)?;
     ctx.db
@@ -2040,6 +2125,7 @@ pub fn debug_shed_spell_auras(
 
 #[reducer]
 pub fn debug_set_power(ctx: &ReducerContext, guid: u64, power: u32) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     let entities = ctx.db.game_world_entity();
     let mut e = entities
         .guid()

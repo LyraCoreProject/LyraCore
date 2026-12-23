@@ -1391,8 +1391,6 @@ fn a_ghost_chooses_a_spirit_healer_in_reach_and_pays_its_penalties() {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn falling_below_the_void_threshold_halves_current_health_and_returns_to_the_graveyard() {
     let shard = fixture("movement-void", 1);
-    // The seeded account is a GM and exempt from void damage.
-    shard.assert_sql("UPDATE game_account SET gm_level = 0 WHERE username = 'TEST'");
     shard.insert_row(
         "game_graveyard",
         &[

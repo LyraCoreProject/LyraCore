@@ -196,6 +196,7 @@ fn a_queued_strike_fizzles_into_a_white_swing_when_the_rage_is_gone() {
 fn a_queued_raptor_strike_spends_mana_and_starts_its_cooldown_when_the_swing_fires() {
     let mut standalone = Standalone::start("queued-raptor-strike");
     standalone.publish_module();
+    standalone.assert_call("claim_operator", &[]);
     stage_on_next_swing_spell(
         &standalone,
         QueuedStrike {
@@ -256,6 +257,7 @@ fn a_queued_raptor_strike_spends_mana_and_starts_its_cooldown_when_the_swing_fir
 fn a_queued_strike_raises_the_victims_melee_ability_proc_and_a_white_swing_does_not() {
     let mut standalone = Standalone::start("queued-strike-ability-proc");
     standalone.publish_module();
+    standalone.assert_call("claim_operator", &[]);
     stage_on_next_swing_spell(
         &standalone,
         QueuedStrike::rage(HEROIC_STRIKE, "Heroic Strike", HEROIC_STRIKE_COST),
@@ -343,6 +345,7 @@ fn a_dodged_heroic_strike_gives_back_82_percent_of_its_rage() {
 fn a_queued_cleave_strikes_its_victim_and_the_enemy_in_reach_but_not_one_beyond() {
     let mut standalone = Standalone::start("queued-cleave-chain");
     standalone.publish_module();
+    standalone.assert_call("claim_operator", &[]);
     stage_on_next_swing_spell(
         &standalone,
         QueuedStrike::rage(CLEAVE, "Cleave", CLEAVE_COST),
@@ -454,6 +457,7 @@ fn wolf_health(standalone: &Standalone, wolf: u64) -> u32 {
 fn leaving_bear_form_interrupts_a_queued_maul() {
     let mut standalone = Standalone::start("queued-maul-stance");
     standalone.publish_module();
+    standalone.assert_call("claim_operator", &[]);
     stage_on_next_swing_spell(
         &standalone,
         QueuedStrike {
@@ -461,7 +465,6 @@ fn leaving_bear_form_interrupts_a_queued_maul() {
             ..QueuedStrike::rage(MAUL, "Maul", MAUL_COST)
         },
     );
-    standalone.assert_call("claim_operator", &[]);
     standalone.assert_call("debug_seed_druid_forms", &[]);
     standalone.assert_call("debug_spawn_player_entity", &["1"]);
     standalone.assert_sql(&format!(
@@ -533,6 +536,7 @@ fn assert_form_change_interrupts_maul(standalone: &Standalone, from: u32, to: Op
 fn death_drops_a_queued_raptor_strike() {
     let mut standalone = Standalone::start("queued-strike-death");
     standalone.publish_module();
+    standalone.assert_call("claim_operator", &[]);
     stage_on_next_swing_spell(
         &standalone,
         QueuedStrike {
@@ -575,6 +579,7 @@ fn death_drops_a_queued_raptor_strike() {
 fn a_queued_strike_under_a_free_cost_modifier_is_free_and_spends_it_at_the_swing() {
     let mut standalone = Standalone::start("queued-strike-cost-modifier");
     standalone.publish_module();
+    standalone.assert_call("claim_operator", &[]);
     stage_on_next_swing_spell(
         &standalone,
         QueuedStrike {
@@ -622,6 +627,7 @@ fn a_queued_strike_under_a_free_cost_modifier_is_free_and_spends_it_at_the_swing
 fn a_queued_raptor_strike_ends_with_its_attack() {
     let mut standalone = Standalone::start("queued-strike-attack-end");
     standalone.publish_module();
+    standalone.assert_call("claim_operator", &[]);
     stage_on_next_swing_spell(
         &standalone,
         QueuedStrike {
@@ -670,6 +676,7 @@ fn ending_auto_shot_keeps_a_queued_raptor_strike() {
     const AUTO_SHOT: u32 = 75;
     let mut standalone = Standalone::start("queued-strike-auto-shot");
     standalone.publish_module();
+    standalone.assert_call("claim_operator", &[]);
     stage_on_next_swing_spell(
         &standalone,
         QueuedStrike {
@@ -849,6 +856,7 @@ fn an_evading_creature_drops_its_queued_strike() {
     const STRIKE: u32 = 11976;
     let mut standalone = Standalone::start("queued-strike-evade");
     standalone.publish_module();
+    standalone.assert_call("claim_operator", &[]);
     standalone.assert_call("debug_spawn_player_entity", &["1"]);
     standalone.assert_sql(&format!(
         "UPDATE game_world_entity SET godmode = true WHERE guid = {PLAYER}"

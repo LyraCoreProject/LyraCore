@@ -5,12 +5,16 @@
 //! - No, and each row names a unit, a World Session, a cast, a fight or a script step: [`VOLATILE`].
 //! - Yes for some rows only, or another step of the start changes the table: [`SETTLED`].
 //! - Otherwise: [`KEPT`].
+//!
+//! The Architecture Tests in `crates/lyracore-source-scan` compile this file themselves and check
+//! the lists against the declared tables. They alone read `SETTLED` and `KEPT`, so the items are
+//! `pub`: the Module would otherwise report those two unused.
 
 /// Why these tables belong together, and their names.
-pub(crate) type Group = (&'static str, &'static [&'static str]);
+pub type Group = (&'static str, &'static [&'static str]);
 
 /// The Volatile Tables. Each declares `name = "volatile_<accessor>"`, and the Host starts it empty.
-pub(crate) const VOLATILE: &[Group] = &[
+pub const VOLATILE: &[Group] = &[
     (
         "Units, and what a unit knows of its own movement.",
         &[
@@ -429,7 +433,7 @@ pub(crate) const VOLATILE: &[Group] = &[
 
 /// The tables stay durable, and the start may delete, change or insert rows in them.
 #[cfg(test)]
-pub(crate) const SETTLED: &[Group] = &[
+pub const SETTLED: &[Group] = &[
     (
         "The start brings an encounter in progress back to not started and deletes the \
          Creature Spawn rows of its waves. It may roll the place of a dead pool member again. \
@@ -649,7 +653,7 @@ pub(crate) const SETTLED: &[Group] = &[
 
 /// The tables stay durable, and the start writes none of them.
 #[cfg(test)]
-pub(crate) const KEPT: &[Group] = &[
+pub const KEPT: &[Group] = &[
     (
         "Imported world data, and what the Operator loads or sets beside it. Only an import or \
          an Operator writes it.",

@@ -6,12 +6,25 @@ LyraCore is a World of Warcraft 1.12.1 server written in Rust on [SpacetimeDB](h
 All game state and rules live in the database. You add content with Packages, without editing core
 files, and players connect with an unmodified client.
 
-> **Not ready for deployment.**
-> LyraCore is in an early phase of development and is not secure. Do not use it for a public realm.
+> **An alpha for people you trust.**
+> Run LyraCore on your own machine, or on a home network of people you trust. Do not host a public
+> Realm: a modified client can cheat its movement, one player can slow the Realm for everyone, and
+> traffic is not encrypted beyond the client's own packet headers. Never expose the HTTP, logon or
+> world port (3000, 3724 and 8085 by default) to the internet. [`SECURITY.md`](./SECURITY.md) says
+> what is and is not safe.
 
 ## Quickstart
 
 You need a World of Warcraft 1.12.1 client, build 5875. None is distributed here.
+
+```bash
+curl -sSfLO https://raw.githubusercontent.com/LyraCoreProject/LyraCore/v0.1.0-alpha.15/install.sh
+sh install.sh
+```
+
+The installer asks which of two installs you want. The Official Release runs a Realm with nothing
+to compile. A Source Checkout is for changing LyraCore itself. `--release` and `--source` answer
+the question in advance. Both sections below use the `install.sh` that you downloaded here.
 
 ### Run LyraCore
 
@@ -19,7 +32,7 @@ Download the Official Release. You can still change the server with Packages: qu
 creatures, spells and scripts, without touching the source.
 
 ```bash
-curl -sSfL https://raw.githubusercontent.com/LyraCoreProject/LyraCore/main/install.sh | sh
+sh install.sh --release
 lyracore init my-realm && cd my-realm
 lyracore start                                    # start the Realm
 lyracore import --client-data <client Data folder> # the world, from vmangos and your client
@@ -36,7 +49,7 @@ Clone the source. When you are done, `lyracore build` turns your work into a Rel
 a server or share.
 
 ```bash
-curl -sSfL https://raw.githubusercontent.com/LyraCoreProject/LyraCore/main/install.sh | sh -s -- --source
+sh install.sh --source
 cd LyraCore
 lyracore doctor    # is this machine ready?
 lyracore dev up    # build and start the local Realm

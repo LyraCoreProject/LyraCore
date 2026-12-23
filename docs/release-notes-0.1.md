@@ -5,9 +5,9 @@ LyraCore is a World of Warcraft 1.12.1 server written in Rust on
 everything a Realm needs, so you install no compiler and no database. You connect with an unmodified
 1.12.1 client, build 5875.
 
-This is an alpha for trying LyraCore on your own machine or a network you trust. It is not secure
-enough for a public Realm. You can expect missing and wrong behavior, and you will have to start a
-new Realm for each new alpha.
+This is an alpha for your own machine, or a home network of people you trust. Do not host a public
+Realm with it. You can expect missing and wrong behavior, and you will have to start a new Realm for
+each new alpha.
 
 To install it, follow [Run the Official Release](./quickstart-release.md).
 
@@ -20,8 +20,8 @@ To install it, follow [Run the Official Release](./quickstart-release.md).
 - Your own 1.12.1 client. LyraCore ships no game client and no game data.
 - 20 GiB of free disk to start with, and about 4 GiB of memory for the Realm during the import, plus
   memory for the importer.
-- About an hour for the full import. It reads your client's `Data/` folder and downloads the
-  vMaNGOS world database.
+- 15 to 30 minutes for the full import on 8 to 12 cores, and longer on fewer. It reads your client's
+  `Data/` folder and downloads the vMaNGOS world database.
 
 Each import takes the newest vMaNGOS snapshot, so your world can differ from the one we tested.
 The importer skips values it does not know and lists them under `World Source findings` at the end.
@@ -30,10 +30,10 @@ The older snapshot behind `lyracore import --pinned` may stop being downloadable
 
 ## What works
 
-A script played twelve paths against the release candidate on a full imported world. In the final
-runs 648 steps passed and none failed. For 177 of those steps an Operator helped to set up the
-situation, for example with a teleport, a level or an Item. Four steps failed at their first attempt
-and passed when the script ran them again.
+A script played twelve paths on a full imported world, against the candidate 0.1.0-alpha.11. The
+server has changed since then. In the final runs 648 steps passed and none failed. For 177 of those
+steps an Operator helped to set up the situation, for example with a teleport, a level or an Item.
+Four steps failed at their first attempt and passed when the script ran them again.
 
 | Path | What the script did |
 | --- | --- |
@@ -70,8 +70,17 @@ Official Release refuses a Package that contains Rust code. For that you need a
 - **You cannot upgrade.** No alpha updates a Realm in place, and a Realm made with an earlier
   alpha cannot be carried over. Make a new project folder, start a fresh Realm and import again.
 - **A Realm has one Shard.** Split Realms, with several Shards, are not supported in 0.1.
-- **Debug commands are on.** Alpha Releases run with debug reducers, which can change Characters and
-  the world. Keep the HTTP port private. It is 3000 unless you chose another one.
+- **It is not safe for a public Realm.** A modified client can cheat its movement, because the Module
+  records impossible movement but does not refuse it. One player can slow the Realm for everyone,
+  because only logons and chat have limits. Traffic is not encrypted beyond the client's own
+  packet headers, so others on the network can read chat and mail. Never expose the HTTP, logon or
+  world port to the internet. Read [Security](./lan-play.md#security) before you let another machine
+  in.
+- **Debug commands are compiled in.** They can change Characters and the world, and each one requires
+  the Operator's identity. The HTTP port they use, 3000 unless you chose another one, listens on your
+  own machine only. It refuses web pages on other sites, and only the Operator can create a database
+  through it. Other users of the same machine can still connect to it, so do not run a Realm on a
+  machine you share with people you do not trust.
 - **Every new Account can use `.speed` and `.tele`.** These Alpha Test Tools let any player run faster
   and teleport to a fixed list of outdoor places. To turn them off for one Account, run these in the
   project folder, with the Account name in capitals:
@@ -82,18 +91,10 @@ Official Release refuses a Package that contains Rust code. For that you need a
   ```
 
   All other staff commands need a grant from `lyracore character gm NAME true`, which covers every
-  Character on that Account.
-- **There is no encryption beyond the client's own.** Never expose the HTTP, logon or world port to
-  the internet. Read [Security](./lan-play.md#security) before you let another machine in.
+  Character on that Account. The Account `TEST`, which every new Realm has, starts without that grant
+  and without a usable password.
 - **Creatures react late under load.** Creature updates are scheduled every 125 ms. With 18 players
   online on a full world they ran about every 160 ms. We have not measured a player limit.
-
-### Known issue: `lyracore stop` always reports success
-
-`lyracore stop` asks the Host to save every Character and exit. The Host allows itself 10 seconds. If
-the save fails or takes longer, the Host gives up, but the command still prints that the Realm
-stopped. The Characters then return to their last periodic save, as after a crash. After a stop, run
-`lyracore logs` and look for a line that says a Shard `did not stop`.
 
 ## What a restart does
 
@@ -104,7 +105,8 @@ creatures. Players could connect between 24 and 51 seconds after the process sta
 player gains or spends is saved at once, and so is a death or a change of map. Position inside a
 map, health and power are saved periodically. After a crash they return to the last save. The
 first save comes 30 to 90 seconds after login and the next ones every minute. `lyracore stop` saves
-everybody first.
+everybody first. If the Host does not confirm that it saved every Character, the command says so, names
+the log to read and exits with status 1.
 
 The downtime costs a player nothing on buffs, timed Items, timed quests or rest. Auctions, mail, raid
 resets and spell cooldowns keep running while the Realm is down.
@@ -169,5 +171,6 @@ Remove passwords and anything else private from logs before you post them.
 
 Report a security problem in a private message to a maintainer on the
 [LyraCore Discord](https://discord.gg/wxWHS3Tbj), never in a public issue.
+[`SECURITY.md`](../SECURITY.md) says what counts as one.
 [Getting help](../SUPPORT.md) says what we support. LyraCore is maintained by a few people in their
 spare time, so an answer can take a while.

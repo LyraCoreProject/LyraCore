@@ -594,14 +594,19 @@ crate::outside_table_catalog!(
 );
 crate::virtual_clock_exempt!(game_character_profiles_retry);
 
-#[reducer]
-pub fn idc_character_profiles(ctx: &ReducerContext, profiles: Vec<u8>) -> Result<(), String> {
+fn require_profile_sender(ctx: &ReducerContext) -> Result<bool, String> {
     let realm = world_shard(ctx).is_some();
     if realm {
         require_world(ctx)?;
     } else {
         crate::peer::require_sender(ctx, realm_shard(ctx))?;
     }
+    Ok(realm)
+}
+
+#[reducer]
+pub fn idc_character_profiles(ctx: &ReducerContext, profiles: Vec<u8>) -> Result<(), String> {
+    let realm = require_profile_sender(ctx)?;
     let report: ProfileReport = bsatn::from_slice(&profiles)
         .or_else(|_| {
             bsatn::from_slice::<Vec<CharacterProfile>>(&profiles).map(|profiles| ProfileReport {

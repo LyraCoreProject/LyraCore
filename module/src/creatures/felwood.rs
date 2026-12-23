@@ -222,8 +222,11 @@ fn in_range(ctx: &ReducerContext, unit: &WorldEntity, player: u64) -> bool {
 
 #[reducer]
 pub fn advance_felwood_escort(ctx: &ReducerContext, row: FelwoodEscort) {
+    if !time::scheduler_authorized(ctx) {
+        return;
+    }
     let escorts = ctx.db.game_felwood_escort();
-    if !time::scheduler_authorized(ctx) || !escorts.scheduled_id().delete(row.scheduled_id) {
+    if !escorts.scheduled_id().delete(row.scheduled_id) {
         return;
     }
     let mut row = row;

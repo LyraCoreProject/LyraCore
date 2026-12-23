@@ -413,8 +413,11 @@ fn next(point: u8) -> Option<(u8, u64)> {
 
 #[reducer]
 pub fn advance_stitches(ctx: &ReducerContext, row: StitchesEscort) {
+    if !time::scheduler_authorized(ctx) {
+        return;
+    }
     let escorts = ctx.db.game_stitches_escort();
-    if !time::scheduler_authorized(ctx) || !escorts.scheduled_id().delete(row.scheduled_id) {
+    if !escorts.scheduled_id().delete(row.scheduled_id) {
         return;
     }
     let mut row = row;

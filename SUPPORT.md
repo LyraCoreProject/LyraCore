@@ -46,6 +46,7 @@ Release version, or for a Source Checkout the commit and your `./lyracore doctor
 
 Report a security problem in a private message to a maintainer on the
 [LyraCore Discord](https://discord.gg/wxWHS3Tbj). Do not post it in a channel or a public issue.
+[`SECURITY.md`](./SECURITY.md) says what counts as one.
 Report harassment or abuse the same way.
 
 This repository and that Discord server are the only official channels.
@@ -66,7 +67,7 @@ We support:
 
 We close these as out of scope:
 
-- Public or VPS hosting. The [`README.md`](./README.md) says why.
+- Public or VPS hosting. [`SECURITY.md`](./SECURITY.md) says why.
 - Native Windows, Git Bash, and WSL 1. Use WSL2.
 - A client that is not build 5875, or a modified or launcher-patched client.
 - Requests for game data: a client, MPQ or DBC files, or a world database dump. This project

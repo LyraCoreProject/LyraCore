@@ -300,9 +300,12 @@ fn rotation(
 
 #[reducer]
 pub fn cast_belnistrasz(ctx: &ReducerContext, row: BelnistraszCombat) {
+    if !crate::time::scheduler_authorized(ctx) {
+        return;
+    }
     let mut row = row;
     let timers = ctx.db.game_belnistrasz_combat();
-    if !crate::time::scheduler_authorized(ctx) || !timers.scheduled_id().delete(row.scheduled_id) {
+    if !timers.scheduled_id().delete(row.scheduled_id) {
         return;
     }
     let Some(unit) = ctx
@@ -482,13 +485,15 @@ fn walk(ctx: &ReducerContext, unit: &WorldEntity, row: &mut RazorfenEscort, poin
 
 #[reducer]
 pub fn advance_razorfen(ctx: &ReducerContext, row: RazorfenEscort) {
+    if !crate::time::scheduler_authorized(ctx) {
+        return;
+    }
     let mut row = row;
-    if !crate::time::scheduler_authorized(ctx)
-        || !ctx
-            .db
-            .game_razorfen_escort()
-            .scheduled_id()
-            .delete(row.scheduled_id)
+    if !ctx
+        .db
+        .game_razorfen_escort()
+        .scheduled_id()
+        .delete(row.scheduled_id)
     {
         return;
     }

@@ -144,8 +144,10 @@ fn is_seeded_entry(entry: u32) -> bool {
 
 #[cfg(feature = "debug_reducers")]
 #[spacetimedb::reducer]
-pub fn debug_seed_creature_ai_fixtures(ctx: &ReducerContext) {
+pub fn debug_seed_creature_ai_fixtures(ctx: &ReducerContext) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
     seed_on_aggro_fixtures(ctx);
+    Ok(())
 }
 
 #[cfg(test)]

@@ -614,9 +614,11 @@ fn combat(ctx: &ReducerContext, row: &mut NaralexEscort, unit: &WorldEntity, now
 
 #[reducer]
 pub fn advance_naralex(ctx: &ReducerContext, row: NaralexEscort) {
+    if !time::scheduler_authorized(ctx) {
+        return;
+    }
     let rows = ctx.db.game_naralex_escort();
-    if !time::scheduler_authorized(ctx)
-        || !rows.scheduled_id().delete(row.scheduled_id)
+    if !rows.scheduled_id().delete(row.scheduled_id)
         || !crate::instance::run_is_live(ctx, row.instance, MAP)
         || creatures::current_life_seq(ctx, row.actor) != row.life
     {
