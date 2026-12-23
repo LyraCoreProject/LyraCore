@@ -1131,7 +1131,7 @@ fn either_trial_account_refuses_the_invitation_before_a_trade_exists() {
     ));
     f.shard
         .assert_call("set_restrict_unverified_accounts", &["true"]);
-    // Tester has staff access. Only the partner is restricted.
+    f.shard.assert_call("set_gm_level", &[r#""Tester""#, "3"]);
     f.shard.assert_call("gw_initiate_trade", &[ACTOR, &f.other]);
     assert_eq!(f.events("1", event_kind::TRIAL_ACCOUNT).len(), 1);
     assert!(f

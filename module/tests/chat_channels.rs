@@ -577,7 +577,7 @@ fn silent_gm_joins_and_leaves_keep_personal_notices() {
         })
     };
 
-    // Tester starts at GM level 3. Announcements are enabled by default.
+    realm.assert_call("set_gm_level", &[r#""Tester""#, "3"]);
     let joined = [(JOINED, 1, vec![2]), (YOU_JOINED, 0, vec![1])];
     let left = [(YOU_LEFT, 0, vec![1]), (LEFT, 1, vec![2])];
     assert_eq!(notices(JOIN), joined);
