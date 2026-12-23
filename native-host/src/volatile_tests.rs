@@ -106,6 +106,15 @@ fn a_volatile_row_stays_out_of_the_log() -> ResultTest<()> {
 #[test]
 fn a_volatile_row_and_its_blobs_stay_out_of_a_snapshot() -> ResultTest<()> {
     let stdb = TestDB::durable()?;
+    // A new database asks its worker for one snapshot, at whatever offset the worker then finds. It
+    // must finish before the test takes its own in the same directory.
+    let mut snapshots = stdb
+        .subscribe_to_snapshots()
+        .expect("the database takes snapshots");
+    stdb.runtime()
+        .expect("the database is on disk")
+        .block_on(snapshots.wait_for(Option::is_some))
+        .expect("the snapshot worker should run");
     let (volatile, durable) = create_tables(&stdb)?;
     // Values this long live in the blob store, which every table shares.
     let [shared, owned, lost] = ["shared", "owned", "lost"].map(|word| word.repeat(1024));
