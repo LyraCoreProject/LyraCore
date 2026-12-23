@@ -60,6 +60,47 @@ The fixture's `TEST` account has no usable password until you set one this way.
 `account create` needs a running Realm and the Operator credential that Realm was published
 with.
 
+## `lyracore start` fails with "Local module schema inspection failed"
+
+Before `start` publishes the Module, a helper process compiles the Release's Module file to read its
+tables. It never opens your Realm's data, so this failure does not mean that the Realm is damaged.
+
+**Tell a crash from a bad Module.** If the helper rejected the Module, its reason follows the
+message. If it crashed, usually no reason follows, or the message says that the process crashed or names a
+signal. To run the helper by itself:
+
+```bash
+cd ~/.local/share/lyracore/releases/lyracore-<version>-linux-x86_64
+libexec/spacetimedb-standalone extract-schema share/module.wasm --host-type wasm >/dev/null
+echo $?
+```
+
+`0` means that it worked. A number above 128 means that a signal ended it: 139 is a segmentation
+fault. Run it several times. If the same file sometimes works and sometimes crashes, suspect the
+machine, not the Module.
+
+**Look for hardware errors.** The helper loads every CPU core, so a faulty core can crash it:
+
+```bash
+journalctl -k -b | grep -iE 'mce|machine check|hardware error|segfault'
+```
+
+On one machine this showed machine-check errors from faulty cores. If the errors name a CPU, keep
+the Realm off it. Here, cores 0 to 7 are the healthy ones:
+
+```bash
+lyracore stop
+taskset -c 0-7 lyracore start
+```
+
+This got that machine's Realm running. It does not repair the CPU, and other programs can still fail
+on the bad cores. Stop first, because the Host can still be running after the failed start and would
+keep all its cores. Run `lyracore import` with the same `taskset` prefix. In a
+[service](./quickstart-release.md#keep-the-realm-running), add `CPUAffinity=0-7` under `[Service]`.
+
+If there are no hardware errors and it fails every time, install the Release again. If it still
+fails, [report it](../SUPPORT.md) with the full output.
+
 ## `dev up` says `operator already claimed`
 
 The credential in `.lyracore/` does not match the Shard's Operator. Restore the
