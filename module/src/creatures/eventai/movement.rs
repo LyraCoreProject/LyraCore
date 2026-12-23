@@ -133,7 +133,7 @@ pub(crate) fn restore_bottom(ctx: &ReducerContext, guid: u64) {
         return;
     };
     intent.restore(base);
-    table.creature_guid().update(intent);
+    store(ctx, intent);
     crate::creatures::patrol::forget(ctx, guid);
     crate::creatures::patrol::take_step(
         ctx,
@@ -574,15 +574,18 @@ pub(crate) fn apply(
         MovementOperation::SetRangedMode(_) | MovementOperation::Evade(_) => return false,
     }
 
-    match table.creature_guid().find(creature_guid) {
-        Some(_) => {
-            table.creature_guid().update(intent);
-        }
-        None => {
-            table.insert(intent);
-        }
-    }
+    store(ctx, intent);
     true
+}
+
+/// The one writer of a movement intent, so that each change wakes an idle creature.
+fn store(ctx: &ReducerContext, intent: CreatureAiMovementIntent) {
+    let creature_guid = intent.creature_guid;
+    ctx.db
+        .game_creature_ai_movement_intent()
+        .creature_guid()
+        .insert_or_update(intent);
+    crate::creatures::tick::idle_wait::wake(ctx, creature_guid);
 }
 
 fn resolve_path(
@@ -722,7 +725,7 @@ pub(crate) fn initialize_group_motion(ctx: &ReducerContext, guid: u64) {
         intent.path_id = 0;
         intent.script_origin = 0;
         intent.script_repeat = false;
-        table.creature_guid().update(intent);
+        store(ctx, intent);
     }
 }
 
@@ -754,7 +757,7 @@ pub(crate) fn finish_script_path(ctx: &ReducerContext, guid: u64) {
             intent.idle_active = false;
             intent.idle = AuthoredIdleMovement::InheritSpawn;
         }
-        table.creature_guid().update(intent);
+        store(ctx, intent);
     }
 }
 
@@ -1008,7 +1011,7 @@ pub(in crate::creatures) fn resume_combat_movement(ctx: &ReducerContext, guid: u
         .filter(|i| i.combat_movement_active && !i.combat_movement_enabled)
     {
         intent.combat_movement_enabled = true;
-        table.creature_guid().update(intent);
+        store(ctx, intent);
     }
 }
 
@@ -1097,7 +1100,7 @@ pub(crate) fn clear_facing(ctx: &ReducerContext, creature_guid: u64) {
         intent.facing_pending = false;
         intent.facing_reset = false;
         intent.facing_target_guid = 0;
-        table.creature_guid().update(intent);
+        store(ctx, intent);
     }
 }
 
@@ -1107,7 +1110,7 @@ pub(crate) fn reset_engagement(ctx: &ReducerContext, creature_guid: u64) {
         if intent.immobilized_combat_only {
             intent.immobilized = false;
             intent.immobilized_combat_only = false;
-            table.creature_guid().update(intent);
+            store(ctx, intent);
         }
     }
 }
@@ -1117,6 +1120,7 @@ pub(crate) fn reset_revision(ctx: &ReducerContext, creature_guid: u64) {
         .game_creature_ai_movement_intent()
         .creature_guid()
         .delete(creature_guid);
+    crate::creatures::tick::idle_wait::wake(ctx, creature_guid);
 }
 
 pub(crate) fn drop_lifecycle(ctx: &ReducerContext, creature_guid: u64) {
@@ -1180,6 +1184,7 @@ pub(super) fn targeted(
         chase,
         escort_guid,
     });
+    crate::creatures::tick::idle_wait::wake(ctx, creature_guid);
     true
 }
 
@@ -1232,6 +1237,7 @@ pub(super) fn escort(ctx: &ReducerContext, guid: u64, leader: Option<u64>) -> bo
     }
     follows.creature_guid().delete(guid);
     follows.insert(row);
+    crate::creatures::tick::idle_wait::wake(ctx, guid);
     true
 }
 
@@ -1260,6 +1266,7 @@ pub(super) fn resume_escort(ctx: &ReducerContext, guid: u64) -> bool {
     }
     end_return(ctx, guid);
     follows.creature_guid().update(row);
+    crate::creatures::tick::idle_wait::wake(ctx, guid);
     true
 }
 

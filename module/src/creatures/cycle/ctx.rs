@@ -30,7 +30,7 @@ use crate::creatures::pet_spell::{self, AutocastState, Autocasts};
 use crate::creatures::spell_list::{self, game_creature_spell_list_state, CreatureSpellListState};
 use crate::creatures::tick::critter::game_critter_escape;
 use crate::creatures::tick::{self, CreatureSpline, TickSweep};
-use crate::creatures::TickScope;
+use crate::creatures::{TickScope, TickSlice};
 use crate::threat::ThreatEntry;
 use crate::world::{MoveClock, Position};
 use crate::{
@@ -1463,6 +1463,12 @@ impl IdleSink for CtxWorld<'_> {
                     .is_some_and(|unit| scope.covers(unit.instance_id))
             })
             .collect()
+    }
+    fn idle_waiting(&self, slice: TickSlice, now_ms: u64) -> HashSet<u64> {
+        tick::idle_wait::waiting(self.ctx, slice, now_ms)
+    }
+    fn wait_idle(&mut self, guid: u64, until_ms: u64) {
+        tick::idle_wait::wait(self.ctx, guid, until_ms);
     }
     fn idle_creatures(&self, active: &HashSet<u64>) -> Vec<IdleCreature> {
         let waypoints = self.ctx.db.game_creature_waypoint();

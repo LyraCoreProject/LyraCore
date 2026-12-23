@@ -35,6 +35,7 @@ impl WorldEntity {
                 .game_creature_tick_cell()
                 .creature_guid()
                 .delete(guid);
+            crate::creatures::tick::idle_wait::wake(ctx, guid);
         }
         crate::items::equip::clear(ctx, guid);
         crate::breath::clear(ctx, guid);
@@ -185,6 +186,9 @@ impl WorldEntity {
         CreatureTickCell::sync(ctx, old.as_ref(), &entity);
         crate::aoi::entity_changed(ctx, old.as_ref(), &entity);
         if let Some(old) = old {
+            if crate::creatures::tick::idle_wait::changes_idle_movement(&old, &entity) {
+                crate::creatures::tick::idle_wait::wake(ctx, entity.guid);
+            }
             if !entity.is_player()
                 && ((old.in_combat() && !entity.in_combat()) || (!old.dead && entity.dead))
             {
