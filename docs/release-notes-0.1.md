@@ -20,8 +20,8 @@ To install it, follow [Run the Official Release](./quickstart-release.md).
 - Your own 1.12.1 client. LyraCore ships no game client and no game data.
 - 20 GiB of free disk to start with, and about 4 GiB of memory for the Realm during the import, plus
   memory for the importer.
-- About an hour for the full import. It reads your client's `Data/` folder and downloads the
-  vMaNGOS world database.
+- 15 to 30 minutes for the full import on 8 to 12 cores, and longer on fewer. It reads your client's
+  `Data/` folder and downloads the vMaNGOS world database.
 
 Each import takes the newest vMaNGOS snapshot, so your world can differ from the one we tested.
 The importer skips values it does not know and lists them under `World Source findings` at the end.

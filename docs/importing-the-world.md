@@ -43,15 +43,14 @@ For a scripted run, `--accept` answers the consent question in advance.
 
 ## Time, memory and disk
 
-Allow about an hour for `full-world`. Reserve about 4 GiB of memory for the Realm, plus
+Allow 15 to 30 minutes for `full-world` on 8 to 12 cores, and longer on fewer. Two measured runs took
+13 minutes on 12 cores and about 30 on 8. Reserve about 4 GiB of memory for the Realm, plus
 memory for the importer and your other programs. Allow at least 8 GiB of disk space for
 the project, separate from the client and the Release.
 
-In one manual run of the Release importer, the full world took 65 minutes. Collision
-geometry took about 50 minutes and verification took about 10. The Host peaked at
-3,760 MiB of resident memory. The importer used up to 3,395 MiB during the earlier
-content stage. The project used 7.4 GiB of disk. The run passed 100 checks across
-39 maps. Times and sizes depend on your machine and snapshot.
+In an earlier, slower run of the Release importer, the Host peaked at 3,760 MiB of resident
+memory. The importer used up to 3,395 MiB during the content stage. The project used 7.4 GiB of
+disk. The run passed 100 checks across 39 maps. Times and sizes depend on your machine and snapshot.
 
 During long stages, `lyracore import` prints the stage name and elapsed time every
 30 seconds. You can leave it running while it processes collision geometry.
