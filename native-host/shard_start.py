@@ -9,7 +9,7 @@ import time
 
 from host import SETTLE_SECONDS
 from realm_petition import insert
-from shard_stop import FUEL, SLOW_START, reopen, stop
+from shard_stop import FUEL, SLOW_START, identity_of, reopen, stop
 
 MEASURED = re.compile(
     r'`native_shard_start` took \S+ \(\S+ with its commit\) and (\d+) of (\d+) units of fuel on (\w+); '
@@ -35,14 +35,14 @@ def check(host):
 def check_player_who_comes_early(host, other):
     break_start(host, SLOW_START)
     log = reopen(host)
-    host.wait_until(lambda: host.answers(other), 'one Shard waited for the other')
     with socket.create_connection(('127.0.0.1', host.world_port), timeout=SETTLE_SECONDS) as player:
         assert not ACCEPTS.search(log()), 'the game ports accepted players before every Shard had started'
         assert player.recv(4), 'the Host closed the connection of an early player'
         assert len(ACCEPTS.findall(log())) == 2, 'the Host served a player before every Shard had started'
     lines = log()
     starts = list(MEASURED.finditer(lines))
-    assert len(starts) == 2 and len({start[3] for start in starts}) == 2, lines
+    assert [start[3] for start in starts] == [identity_of(host, other), identity_of(host)], (
+        f'one Shard waited for the other: {lines}')
     for start in starts:
         fuel, budget, _, wasm_before, wasm_after, resident, peak, resident_after, peak_after = start.groups()
         assert 0 < int(fuel) < int(budget) == FUEL, start[0]
