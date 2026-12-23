@@ -49,6 +49,8 @@ port-forward them. If you chose another HTTP port, the same applies to it.
 - Only the Operator can create a database through it.
 - Debug commands are still compiled into every alpha. They can change Characters and the world, and
   each one requires the Operator's identity.
+  A Package that contains Rust can add commands of its own. Core does not check those, so read
+  them before you build a Custom Release with such a Package.
 - Other programs and users on the same machine can still connect to it. Run the Realm on a machine
   whose users you trust.
 
