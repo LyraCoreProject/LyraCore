@@ -14,6 +14,7 @@ creatures, spells and scripts, without touching the source.
 ## I want to change core systems
 
 Clone the source. When you are done, `lyracore build` turns your work into a Release you can run on
-a server or share.
+a server or share. A Release runs on the operating system and processor type it was built on. On Linux
+it also needs the same glibc version or a newer one.
 
 → [Build from source](./quickstart-source.md)

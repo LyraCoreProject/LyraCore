@@ -3,7 +3,8 @@
 Version 5 is a draft for the vmangos World Source switch. Packages CI moves its collection tag,
 `api-v5`, to each `main` commit that passes the compatibility checks. A breaking change within
 version 5 lands as a LyraCore change and then a paired collection change. Until the collection
-change merges, `lyracore packages add` installs a collection that does not compile against Core.
+change is on `main` and CI moves the tag, `lyracore packages add` installs a collection that may not
+compile against Core.
 
 Version 5 also retires the `owner_identity` column (see [schema conventions](schema.md#1-conventions)).
 `character_owned!` has no `restamp` form. `package::character::build_player_entity` and
@@ -17,9 +18,10 @@ its numeric key still exists. Recheck the entry, map and position, then rebuild 
 and its evidence against the new Import Revision. Package and Operator
 identifier ranges keep their values.
 
-Version 5 also adds `actor::position` (Action observations). A unit on a leg will stop writing its
-stored position as it moves ([ADR 0012](adr/0012-narrow-unit-rows.md) §4), so a Package that asks
-where a unit is reads `actor::position` instead of `WorldEntity`'s `x`, `y`, `z` and `orientation`.
+Version 5 also adds `actor::position` (Action observations). The stored
+position of a creature on a leg changes only when the leg crosses a cell or a Character's sight
+boundary, lands, halts or is replaced ([ADR 0012](adr/0012-narrow-unit-rows.md) §4), so a Package
+that asks where a unit is reads `actor::position` instead of `WorldEntity`'s `x`, `y`, `z` and `orientation`.
 
 Version 5 also drops the `game_world_entity` indexes `by_map`, `by_grid`, `by_cell_entry` and
 `by_regeneration_type` (ADR 0012 §1). A Package reads a partition with
@@ -39,6 +41,10 @@ outside that contract.
 This is a contract, not a tutorial. Read `packages/README.md` for how a Package is installed and
 [the Reference Packages](https://github.com/LyraCoreProject/packages#packages) for working examples.
 
+A Package with Rust needs a Source Checkout. A Release cannot compile Rust, so it refuses the Package.
+To run one on a Release, add the Package to a Source Checkout and run `lyracore build`, which makes a
+Custom Release that carries it.
+
 ## Compatibility promise
 
 **May be relied on.** Everything listed below keeps working across core changes at this version. A
@@ -46,9 +52,9 @@ hook event keeps its name and its payload fields. A listed operation keeps its n
 order and its Refusal behaviour. A table accessor keeps its name.
 
 **May move with notice.** The surface grows by addition: a new hook event, a new payload field, a new
-operation. A change that breaks a Package bumps this version, and the pull request that bumps it
-says what broke. An `_Avoid_` rename or a module split may move a path, and the lint below is what
-makes that visible at build time rather than at run time.
+operation. A change that breaks a Package bumps this version, except while version 5 is a draft, and
+the pull request that bumps it says what broke. An `_Avoid_` rename or a module split may move a path.
+The build then fails, and the lint below names the new path where it knows it.
 
 **Never promised.** Every `crate::` root not listed here. Row layouts of tables a Package does not
 own. The order core operations run in, beyond the ordering stated below. Anything reached through
@@ -73,7 +79,7 @@ entries: `game_hook!`, `game_tick_pass!`, `game_client_command!`, `character_own
 `module/src/lib.rs` shows.
 
 A Package table that is keyed by `character_guid` needs a `delete` marker and a transport arm. Without
-them a despawned Character leaves rows behind.
+them a deleted Character leaves rows behind, and a Transfer does not carry its rows.
 
 ### Hook catalogue
 
@@ -85,19 +91,24 @@ fields.
 reducer. By then no Character is in the world, sessionless ones included, and each Character counts
 as having left at its last save. A Package drops the state of its own that referred to something in
 the world, and can rebuild its Characters' bodies there or in a later pass. A panic in a handler
-fails the start, and the Shard stays closed. Runtime Scripts cannot handle this event.
+fails the start, and the Shard stays closed. While one Shard is closed, the game ports refuse every
+player. The Host does not try again: publish a corrected Module to open the Shard. Runtime Scripts
+cannot handle this event.
+
+A publish over a running Shard is not a Shard Start. A Package added that way first gets this event at
+the next restart, so do first-time setup in a tick pass.
 
 ### Session-less action consent
 
 `actor::set_sessionless_action_consent(ctx, character_guid, allowed)` records a core-owned consent
 projection during bot setup or controller selection. Call it for repeated selection too. Each call
-clears that Character's unclaimed Group Intents and last completed Character Relocation. Do not call
+clears that Character's last completed Character Relocation. Do not call
 it on decision ticks. Absent consent permits sessionless actions.
 
 Core checks current consent before local invite, leave and automatic acceptance operations. The
 consent Gate and group action run in one transaction. Suppressed consent leaves an incoming
 invitation unanswered. `emit_bot_invite_intent` and `emit_bot_leave_intent` apply these operations
-directly and create no Group Intent. A group invariant failure aborts the transaction because those
+directly. A group invariant failure aborts the transaction because those
 Package operations return no outcome.
 
 On a World Shard, these verbs submit durable requests to the Realm for Characters on Package-owned
@@ -110,7 +121,10 @@ Building or removing a live Package Character and changing its consent publish G
 Each change advances a durable authority revision. The Realm refuses an older revision after it
 observes the newer one. A request already admitted by the Realm is not undone by a later consent
 change. Invitations to a Package Character return to its World for a fresh consent Gate before
-automatic acceptance. A delayed acceptance names its inviter and cannot accept a different invite.
+automatic acceptance. A delayed automatic acceptance names the invitation and its inviter and cannot
+accept a different one. `accept_group_invite` names neither: it accepts the invitation that is pending
+when it reaches the Realm. A Shard Start ends every pending Group and guild invitation, so a Package
+that keeps state about an invitation drops it in `on_shard_start`.
 
 Publish all Shards before using this path. After upgrading Worlds that already have live Package
 Characters, call `operator_report_package_groups` on each World to publish their current presence.
@@ -134,8 +148,9 @@ This does not grant a Package guild creation or GM rights. No World Session is c
 
 Guild presence shares the Group authority revision and consent fence. Body and consent changes
 publish presence; level and zone changes refresh roster details without advancing that fence.
-Expired, declined and disbanded invitations clear the World's projection. A retained revision keeps
-a delayed invitation from restoring a cleared one. Pending delivery survives a Host restart. A
+Accepted, declined and disbanded invitations clear the World's projection. A retained revision keeps
+a delayed invitation from restoring a cleared one. A Shard Start ends every pending guild invitation.
+Other queued guild messages survive it. A
 pending invitation follows its Character: when guild presence first arrives from another World
 Shard, as after a Package relocation, the Realm Shard reports the invitation to that Shard.
 
@@ -146,9 +161,11 @@ presence and restores pending guild invitations. Existing table layouts are unch
 ### Package-owned Accounts
 
 `package::create_character(ctx, package_name, name, race, class) -> Result<u64, String>`
-creates a Character with no Session and returns its guid. It applies the Refusals a client-created
-Character meets: `NAME_IN_USE` for a taken name, `INVALID_RACE_CLASS` for a pair the imported
-CharBaseInfo does not list, and the guid range Refusal. These Refusals write nothing. Synchronous
+creates a Character with no Session and returns its guid. It refuses with `NAME_IN_USE` for a taken
+name, `INVALID_RACE_CLASS` for a pair the imported CharBaseInfo does not list, `CHAR_CREATE_DISABLED`
+for a disabled faction, `CHAR_CREATE_PVP_TEAMS_VIOLATION` for a second faction on one Account of a PvP
+Realm, and the guid range Refusal. It does not apply the name policy for client-created Characters, so
+check the name yourself. These Refusals write nothing. Synchronous
 Package creation requires a single-Shard Realm; a World Shard refuses it because creation must
 reserve a name on the Realm Shard first.
 
@@ -157,7 +174,7 @@ When every owned Account is full, Core creates a new Account without credentials
 reach it. `game_package_account` records `package_name` as its owner. That record is a Core table,
 so it stays when the Package is disabled. Pass the Package's own name.
 
-The Character starts at level 1 at its race and class start position, with zero gender and
+The Character starts at the Realm's starting level (1 by default) at its race and class start position, with zero gender and
 appearance bytes. The Package places it, levels it and builds its live entity.
 
 ### Package Character deletion
@@ -185,7 +202,7 @@ not notify the Realm and is also used for source cleanup during Transfer. Packag
 `package::request_character(ctx, package_name, name, race, class) -> Result<u64, String>`
 returns a durable request id. Call it on the World Shard that owns the race/class start map. Retain
 that id in Package state; do not submit the same creation again on each tick. The Realm reserves the
-name and selects a Package-owned Account, counting pending creations toward its ten-Character limit
+name and selects a Package-owned Account, counting pending creations toward the Realm's Character limit (ten by default)
 across all Worlds. The World creates the Character without a Session. It uses the same starting
 state and creation Gates as synchronous creation. On a single-Shard Realm, creation finishes in
 the requesting transaction.
@@ -205,7 +222,7 @@ Operator [abandons it](character-transfer.md#abandoning-a-peer-call), and the re
 `Refused`. When the Operator removes the Realm from a World's Peer Shards after that World
 applied its Grant, the World settles the request as `Created`, because the Character exists there.
 The Realm then has no directory entry for the Character. Its guid-0 name reservation still counts
-toward the ten-Character limit and refuses Realm Teardown. After the Operator adds the Peer Shard
+toward the Realm's Character limit and refuses Realm Teardown. After the Operator adds the Peer Shard
 again, run `operator_report_character_profiles` on the World to complete the Realm's records.
 The Package must wait for `Created` before placing or activating the Character. Creation does not
 move Package tables, activate Group presence, or enable guild or cross-Shard relocation operations.
@@ -258,10 +275,11 @@ use asynchronous relocation automatically.
 ### Package Teardown
 
 `teardown_package(package_name)` is an Operator reducer. Run it before a Package leaves the build.
-`lyracore packages disable` runs it. In one transaction, teardown does these steps:
+`lyracore packages disable` runs it on every Shard while the Realm is running. When the Realm is down
+it only moves the folder. In one transaction, teardown does these steps:
 
 - It makes each Character of the Package a Dormant Character. The Character goes offline and loses
-  its live entity, its Sessionless Action Consent and its pending Transfer and Group Intents. Its
+  its live entity, its Sessionless Action Consent and any pending Transfer Intent. Its
   Account and Character rows stay.
 - It empties every table the Package declares.
 - It deletes the Package's Package Config rows.
@@ -284,14 +302,19 @@ Characters stay Dormant.
 ### Encounter kernel
 
 `crate::package::encounter` holds the encounter state machine and the choreography verbs a Package
-drives it with. Core ships no encounter content; the kernel exists for Packages.
+drives it with. Core ships its own encounter scripts on the same state machine. A handler that a
+Package registers with `encounter_package!` gets that binding's encounter notifications instead of
+Core's script, so it must do all of that script's work. Core still records the encounter state, and Core
+code that a map script or creature script calls directly still runs. Two Packages that handle one
+binding fail with an error.
 
 `EncounterSignal::Reset` requests the not-started state after an evade. It does not install a
 handler or reset Package state on its own. Encounter handlers must handle added signals with a
 wildcard arm, as with effect kinds.
 
 `move_to_point` sends the creature on one leg from the point the client draws it at. The creature's
-stored position stays at the leg's start until the leg crosses a cell, and reaches the destination
+stored position stays at the leg's start until the leg crosses a cell or a Character's sight boundary,
+and reaches the destination
 when the leg lands, so a Package that needs the arrival schedules it from the leg, as a relay
 arrival does, and does not read the destination from the row at once.
 
@@ -342,10 +365,10 @@ partition. Enemy facts cover hostile creatures with current party melee, cast, t
 evidence. Hostile Characters are excluded because PvP party assistance is outside this contract. An
 absent membership returns `Ok(None)`. Party facts cover every Raid member, whatever the Subgroup.
 
-A membership whose Group row is missing returns `MissingGroup`. `FightLimit` reports more than 40
-members, 24 incoming melee or threat rows for one member, one pending cast for one member, or 24
-aggregate enemy GUIDs. For each retained enemy, the read permits 80 threat sources, 64 control
-auras, and three effects on a pending spell. Either failure returns `PartyFactsUnavailable`, so a
+A membership whose Group row is missing returns `MissingGroup`. `FightLimit` reports more
+members than the Group's kind holds (5 in a Party, 40 in a Raid), 24 incoming melee or threat rows for one member, one pending cast for one member, or 24
+aggregate enemy GUIDs. For each retained enemy, the read permits 80 threat sources, 64 Auras
+of any kind, and three effects on a pending spell. Either failure returns `PartyFactsUnavailable`, so a
 Package can hold party control instead of acting from an arbitrary prefix.
 
 ### Action observations
@@ -353,8 +376,8 @@ Package can hold party control instead of acting from an arbitrary prefix.
 `actor::request_attack` returns `AttackStart::Armed` or `AlreadyArmed`. The latter keeps the current
 melee swing timer. After either result, an in-range Character turns toward the exact admitted target when Core's facing Gate would block its swing,
 unless an active movement leg still owns its position and facing. Both results mean an engagement
-was accepted; neither proves a hit. The existing `actor::attack` and client operations retain their
-re-arm behavior.
+was accepted; neither proves a hit. `actor::attack` and client operations use the same rule: an attack on the
+current melee target changes nothing.
 
 `actor::request_accept_quest` and `request_turn_in_quest` complete synchronously. They return
 `Result<(), ActionRefusal>`, with the same core Gates and effects as the client operations. They
@@ -368,7 +391,8 @@ opaque refusal; Package policy must not classify its text.
 Character, is at its Leg Position: the point the client draws on that leg. Any other unit is at its
 stored position. Use it wherever a Package means where a unit is: range, facing, a movement goal or
 progress along a leg. The stored columns of a unit on a leg hold where the unit was last written:
-for a creature the leg's start or the last cell it entered, for a Character the previous advance
+for a creature the leg's start, the last cell it entered or the last point where it came into or left
+a Character's sight, for a Character the previous advance
 firing. It costs one primary-key seek.
 
 `actor::movement::route_step` accepts the same arguments as `nav_step` and returns a `RouteStep`. Its `status`
@@ -389,7 +413,7 @@ those cells' derivation, not world coverage or the presence of imported terrain 
 geometry. A Package must measure actual position on later observations to establish advancement
 or arrival; the proposed endpoint cannot establish either.
 
-`actor::sessionless_action_gate(ctx, character_guid)` checks current Account Claim and Fence ownership, Character availability, and World Session status before Package gameplay. It permits a missing live entity so Legacy can restore a body. Group admission also requires a live entity and current controller consent.
+`actor::sessionless_action_gate(ctx, character_guid)` checks current Account Claim and Fence ownership, Character availability, and World Session status before Package gameplay. It permits a missing live entity so Legacy can restore a body. Group admission also requires a live entity and current controller consent. The Gate also refuses a Character with a pending Transfer Intent, with the kind `TransferPending`.
 
 `actor::sessionless_movement_gate(ctx, character_guid)` adds current controller consent and a live,
 living body to that authority check. A pending cast or movement-suppressing crowd control refuses
@@ -415,7 +439,8 @@ Path and writes the row. A mover on a leg starts the path from the point that
 client back.
 
 `actor::enter_sessionless_areatrigger` rechecks the current body, the `area_trigger_route` volume,
-the exact existing dungeon instance lease, and a live party member in the expected partition. It
+the exact existing dungeon instance lease, and, for a dungeon, another party member who is in the
+expected partition by live body or by certified partition record. It
 applies the imported landing and records a completed Character Relocation in the same transaction. A
 Character with a Raid Lockout of the map goes to its lockout's run instead of the expected one. The
 returned id names that completed relocation. A repeat for the same controller generation,
@@ -423,8 +448,9 @@ AreaTrigger and destination, or that lockout's run, returns the same id while th
 in the run it reached. Only the latest relocation remains. A Refusal leaves the Character, Instance
 binding and relocation unchanged. On a split Realm, a destination owned by another World is refused
 with `OtherPartition`; this synchronous verb does not queue a cross-Shard Transfer. With map
-assignments configured, a destination without an owner is also refused. Cross-map requests wait for
-Character transactions to settle. These Gates run before Instance admission or a receipt write.
+assignments configured, a destination without an owner is also refused. A cross-map request is
+refused with `CannotAct` while a guild or Auction payment of the Character still awaits its Realm
+result. These Gates run before Instance admission or a receipt write.
 No Transfer Intent or Escrow is created. `area_trigger_route` exposes the source center and
 containment rule for candidate movement.
 
@@ -436,16 +462,19 @@ An Operator-tunable value, seeded by `crate::package::ensure_config_default` and
 ### Package fixtures (debug only)
 
 `crate::package::fixture` exists only in a Module built with `debug_reducers`. It holds the setup and
-observation steps a Package's own debug fixtures need; `module/src/package_fixture.rs` lists them. A release build has no such root.
+observation steps a Package's own debug fixtures need; `module/src/package_fixture.rs` lists them. A Module built without `debug_reducers` has no such root. Every Release and every Module
+that `lyracore` publishes is built with it, so a Release contains code gated on `debug_reducers`. A
+fixture reducer must check its caller with `crate::package::require_operator`.
 
 Name this root only from a Package file whose first non-blank line is
 `#![cfg(feature = "debug_reducers")]`. The lint refuses it anywhere else, and no exemption clears
-it, because a release build would compile that file without the root.
+it, because a build without `debug_reducers` would compile that file without the root.
 
 A Package Fixture can register `on_fixture_spell_cast` and `on_fixture_spell_impact` with
 `game_hook!` in a debug-only file. Each observer receives the live event row immediately after
 insertion, including its assigned ID. Filter cast events by kind to distinguish launch from start
-or interruption. These observers are absent from release builds and the Runtime Script catalogue.
+or interruption. These observers are absent from a Module built without `debug_reducers` and
+from the Runtime Script catalogue.
 
 ### Package tests (test only)
 
@@ -478,8 +507,8 @@ of character-keyed tables.
 Imported creature stats include rank. Core uses `game_creature_level_stats` for the selected
 level while the template endpoints match those rows. Keep these Core-owned rows when editing a
 template. When an edit changes the endpoints, Core interpolates template health and uses template
-damage and armor directly, without another rank multiplier. Hunter pets outside the template's
-level range retain level scaling without another rank multiplier.
+damage and armor directly, without another rank multiplier. A Hunter pet takes health, armor and
+damage from its level, not from its creature template, so a template edit does not change them.
 
 Templates without imported level rows, including Package-invented templates, supply base health
 and melee damage. Core applies its rank multiplier to those values.
@@ -532,8 +561,9 @@ identify it. `docs/runtime-script-host.md` describes the Host that runs it.
 exposes one of its own decisions to a Runtime Script without a new core seam. A Package fires its own
 event and reads back a Script Answer with
 `crate::script_binding::ask(ctx, event, actor_guid, target_guid) -> Option<f64>`. Core hook events
-reach bound scripts on their own. A Package may only bind and fire events it ships; the artifact
-parser enforces this against the artifact's own Package identity.
+reach bound scripts on their own. A Package must fire only events it ships; nothing
+enforces this. A script may bind only to a hook event or to an event of its own Package, and the
+artifact parser enforces that against the artifact's own Package identity.
 
 **Event Binding and order.** A script binds to a name from the Module's hook catalogue or to a
 Package Event of the shipping Package. The author-time build refuses anything else. Several scripts
@@ -554,7 +584,7 @@ fuel, a misused Host Operation or any other failure produces a Script Diagnostic
 Runtime Script, the event, the failure kind (syntax, runtime or fuel) and a truncated message, and
 discards every Staged Effect.
 
-**Script Artifacts.** A Script Artifact holds the Package identity, the source revision, and one
+**Script Artifacts.** A Script Artifact holds the Package identity, the source hash, and one
 whole row per script: identifier, name, Event Binding, priority, enabled state and Lua. A Runtime
 Script has no base import, so the Package owns the whole row, and two Packages meeting on one row is
 a collision rather than a merge. Script Artifacts and Package Deltas both live in
@@ -589,6 +619,10 @@ family also owns the Package Form Range.
 above the highest identifier a real client holds for its tables, clear of every reserved band. An
 apply clears the whole band before it writes.
 
+In 0.1, `lyracore packages apply` applies only `game_spell` and `game_spell_effect` claims and Script
+Artifacts, and refuses to run while an enabled Package claims another table. Claims on the other tables
+are replayed only by running `lyracore-importer` for that Import Family with `--packages packages/`.
+
 The Operator Spawn Range, 14,000,000 to 14,999,999, is not a Package band. It holds the creature and
 gameobject spawn identifiers that the [Operator Content API](./operator-content-api.md) allocates.
 It shares its numbers with the Package Spell Metadata Range, but a spawn identifier and a
@@ -610,21 +644,21 @@ identifier must fit 24 bits.
   quest, but cannot insert a row for one. The base import writes a flags row for every quest it
   imports, so an update needs a Realm whose quests were imported on or after 2026-11-04. A quests
   reimport restores the base flags before the Package replay writes its claims.
-- **Loot.** No loot table's owning entity (a creature, a gameobject or a zone) is ever
-  Package-invented, so the band checks a loot row's own identifier. The four loot tables
+- **Loot.** A loot table's owner can be an imported creature, gameobject or zone, so the band checks a
+  loot row's own identifier. The four loot tables
   (pickpocket, gameobject or chest, skinning, fishing) share the band; each has its own primary-key
   space, so they cannot collide.
 - **Casts.** `game_creature_cast` has no insert band. It and `game_creature_spell` hold a
   creature's Flat Cast. A creature whose entry has a row in either
   casts from those rows and not from its imported [Spell List](schema.md#creature-spell-lists),
   so a `game_creature_spell` claim replaces the list of that creature. The `casts` import writes
-  no `game_creature_cast` row, so an `update` claim on that table finds a row only where an
-  Operator set one. A Package can update an existing `game_creature_spell_list` link or insert
+  no `game_creature_cast` row, so an `update` claim on that table finds only the row of an Operator
+  template. The import deletes the others before it replays the claims. A Package can update an existing `game_creature_spell_list` link or insert
   one for a Package creature. It can update slots or insert `game_creature_spell_list_slot` rows
   with packed ids in the Package Cast Range. The key is `list_id * 8 + slot - 1` for slots 1 through 8.
   Apply the creature and spell templates before the casts.
 - **Trainers.** The loot shape. The curated trainer overrides at 5,200,000
-  (`CURATED_TRAINER_ID_BASE`) are a reserved band this range clears, not a Package range.
+  (`CURATED_TRAINER_ID_FLOOR`) are a reserved band this range clears, not a Package range.
 - **Gossip.** One band covers `game_npc_text`, `game_npc_text_slot`, `game_gossip_option`,
   `game_gossip_menu_profile` and `game_gossip_menu_profile_option`. `game_gossip_menu` has no band:
   its key names a creature template, so every insert on it is refused. A satisfied World Source
@@ -635,17 +669,18 @@ identifier must fit 24 bits.
   `game_class_level_stats`, `game_level_stats` and `game_start_position` key on a race, class and
   level the client fixes, and `game_areatrigger_teleport` keys on an `AreaTrigger.dbc` trigger id.
 - **Spell metadata.** `game_spell_chain` and `game_spell_proc_event` key on a spell identifier, so an
-  insert there takes the Package Spell Range. A metadata row cannot outlive the `game_spell` row it
-  describes.
+  insert there takes the Package Spell Range. A `spellmeta` apply refuses a row whose `game_spell` row
+  does not exist. A `spell` apply that removes the spell leaves the metadata row until the next
+  `spellmeta` import.
 - **Creatures.** A creature spawn's durable guid packs the template entry and the spawn identifier
   into 24-bit fields, so the whole band must fit inside one. The seeded creature fixtures at 51,000
   to 51,999 are Fixture-Reserved Identifiers no Package may tune. `game_creature_waypoint` is not
   claimable: it names its creature by spawn guid and carries no map, so a Spatial Claim on it could
   not be routed.
 - **Gameobjects.** Template `entry` and trap `entry` share one identifier space on purpose: a trap
-  row describes the template of the same entry. The two gameobject pool tables are not claimable,
-  because no base import writes either, so a claim on one would have no family reload to replay
-  after.
+  row describes the template of the same entry. The gameobject pool tables
+  (`game_gameobject_pool`, `game_gameobject_pool_member` and `game_gameobject_pool_link`) are not
+  claimable, because the `gameobjects` import owns their rows.
 - **Form.** A Form's own id space, so a Form, its passives (`game_form_spell`) and its rows in
   spells' Form Sets (`game_spell_form`) are Package-owned exactly when the Form is. A Package may
   tune an imported Form's columns but not add passives to it. `alliance_display_id`,

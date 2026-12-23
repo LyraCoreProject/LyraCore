@@ -598,11 +598,11 @@ if [ "$path_ready" -eq 1 ]; then
     esac
     say "  cd $TARGET_DIR"
     say "  lyracore doctor        # check prerequisites"
-    say "  lyracore dev up        # start the seeded local realm"
+    say "  lyracore dev up        # start the local Realm"
 else
     say "  cd $TARGET_DIR"
     say "  ./lyracore doctor      # check prerequisites"
-    say "  ./lyracore dev up      # start the seeded local realm"
+    say "  ./lyracore dev up      # start the local Realm"
 fi
 say ""
 say "The first CLI command compiles the pinned development CLI (a minute or two); later runs are"

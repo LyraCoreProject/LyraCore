@@ -24,8 +24,15 @@ cd LyraCore
 Without `--source`, the same script asks whether you want the Official Release or a Source
 Checkout. With it, the installer clones the repository into `./LyraCore` and puts a `lyracore`
 launcher in `~/.local/bin`. It checks the [requirements](./requirements.md) and offers to install Rust and
-SpacetimeDB 2.14.0 if they are missing. It never runs `sudo`. A missing system package prints the
-`apt-get` line for you to run. It refuses a `./LyraCore` that already exists.
+SpacetimeDB 2.14.0 if they are missing. It never runs `sudo`. If a system package is missing, it
+prints what to install and stops: an `apt-get` line on Ubuntu and Debian, `brew` or `xcode-select`
+lines on macOS. Install it and run the installer again. The installer refuses a `./LyraCore` that
+already exists.
+
+If the installer tells you to start a new shell, do that before step 2.
+
+If the Official Release is installed, the installer keeps its `lyracore` launcher and ends with an
+error after the clone. The checkout is ready. Use `./lyracore` in it instead of `lyracore`.
 
 A run without a terminal cannot prompt. If something is still missing, answer every prompt in
 advance:
@@ -43,19 +50,27 @@ To set up with a plain `git clone`, see
 lyracore doctor
 ```
 
+The output starts and ends like this. The lines between are for optional tools, the client data, and
+the Python, Rust toolchain and OpenSSL that build and start the Native Host.
+
 ```text
   ✓ project layout   /home/you/LyraCore
   ✓ Rust             1.97.1 (requires 1.97.1)
   ✓ Cargo            cargo 1.97.1 (c980f4866 2026-06-30)
   ✓ SpacetimeDB      2.14.0 (requires 2.14.0)
+  ...
   ✓ WASM target      wasm32-unknown-unknown installed
+  ...
   ✓ ports            3000, 3724, 8085 free
+  ...
 
 doctor: ready for `lyracore dev up`.
 ```
 
 A `✗` line blocks `dev up` and says how to fix it. A `⚠` line is information: a busy port is
-usually your own stack. [Troubleshooting](./troubleshooting.md#doctor-says-a-version-is-wrong)
+usually your own stack, and a new machine has no Bun and no client data path yet. `dev up` needs
+exactly SpacetimeDB 2.14.0, but `doctor` also accepts a newer version, so check that line yourself.
+[Troubleshooting](./troubleshooting.md#doctor-says-a-version-is-wrong)
 covers the version errors.
 
 ## 3. Start the Realm
@@ -64,8 +79,9 @@ covers the version errors.
 lyracore dev up
 ```
 
-The first run builds the Native Host. It then starts one SpacetimeDB process and publishes one
-Shard named `lyracore`.
+The first run downloads and compiles SpacetimeDB for the Native Host, so it needs the internet and
+takes much longer than later runs. It compiles with three jobs at a time. Set `CARGO_BUILD_JOBS` to
+change that. It then starts one SpacetimeDB process and publishes one Shard named `lyracore`.
 
 | Port | What listens |
 | --- | --- |
@@ -74,8 +90,8 @@ Shard named `lyracore`.
 | `127.0.0.1:3000` | HTTP, for the CLI and the World Editor |
 
 `dev up` reports success only after it has read a WoW authentication challenge from the world
-listener. Running it again reuses a healthy Realm. `lyracore dev down` stops the process and keeps
-its data. [Running a local Realm](./local-realm.md) lists the files to keep.
+listener. Running it again reuses a healthy Realm. `lyracore dev down` saves every Character and stops
+the process. The next start keeps the Realm's data and places every creature again from its spawn data. [Running a local Realm](./local-realm.md) lists the files to keep.
 
 ## 4. Create an account
 
@@ -108,8 +124,8 @@ printf 'secret' | lyracore account create admin --password-stdin
 2. Start the client and log in with the account from step 4.
 3. Pick the realm and create a character.
 
-The client's login screen shows its build number, and it must read 5875. Other builds fail at the
-logon challenge or drop during the handshake, with no error message.
+The client's login screen shows its build number, and it must read 5875. The Realm refuses any other
+build at logon and answers that the game version is not valid.
 
 A client on the same Linux machine runs under a recent Wine. If frames dip, use DXVK with the
 client's Direct3D 9 backend. No macOS client setup is tested; on macOS, run the client on
