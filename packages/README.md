@@ -62,6 +62,10 @@ folder.
 3. Publishes the Module, if Rust Packages or a pending Package Teardown need it.
 4. Applies spell Package Deltas and Script Artifacts.
 
+It applies no other game data, and refuses to run while an enabled Package claims another table. So a
+Package cannot add or change quests, items or creatures this way. Only a Package with Rust can do more
+on the server.
+
 | Flag | Effect |
 | --- | --- |
 | `--yes` | Answers the confirmation in advance. |

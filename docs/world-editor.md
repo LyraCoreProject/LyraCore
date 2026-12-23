@@ -271,8 +271,19 @@ The edits change the live database only. A new `lyracore import` has these effec
 So an item, creature or spell made in the editor stays, but its placed spawns do not. A creature
 copied from a base with an imported spell list also loses that list.
 
-To keep an edit across an import, put it in a Package
+Until a new import, an edit stays in the Realm, where the Operator Content API saved it. The exception is
+an edit to an imported spell, as the list below says. In 0.1 nothing keeps an edit to a spawn, patrol,
+gameobject, imported creature or imported item across a new import, except shop offers, death loot and
+pickpocket loot that name an item made in the editor. Make the other edits again after the import
 ([durability](./operator-content-api.md#spawn-durability)).
+
+A [Package](../packages/README.md) without Rust can carry only a spell edit:
+
+- An import also removes a Package's changes to imported spells. Run `lyracore packages apply --force-all`
+  after the import to apply them again. Without `--force-all`, the command skips them if the import used
+  the same snapshot as before.
+- When `packages apply` applies spell changes, or runs with `--force-all`, it first loads all imported spells again. This removes
+  World Editor edits to imported spells.
 
 ## Known gaps
 
