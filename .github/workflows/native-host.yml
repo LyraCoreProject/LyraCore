@@ -1,6 +1,12 @@
 name: Native Host
 
 on:
+  workflow_dispatch:
+    inputs:
+      meld:
+        description: Full Meld commit SHA (defaults to .lyracore-editor-rev)
+        required: false
+        type: string
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review, labeled]
     paths-ignore:
@@ -34,7 +40,7 @@ env:
 jobs:
   host:
     if: >-
-      github.event_name == 'push' ||
+      github.event_name == 'push' || github.event_name == 'workflow_dispatch' ||
       (github.event.action == 'labeled' && github.event.label.name == 'full-ci')
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -72,7 +78,7 @@ jobs:
   host-tests:
     if: >-
       github.event_name == 'push' ||
-      (!github.event.pull_request.draft &&
+      (github.event_name == 'pull_request' && !github.event.pull_request.draft &&
       (github.event.action != 'labeled' || github.event.label.name == 'full-ci'))
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -112,7 +118,7 @@ jobs:
 
   module:
     if: >-
-      github.event_name == 'push' ||
+      github.event_name == 'push' || github.event_name == 'workflow_dispatch' ||
       (github.event.action == 'labeled' && github.event.label.name == 'full-ci')
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -130,6 +136,33 @@ jobs:
           name: native-module
           path: target/wasm32-unknown-unknown/release/lyracore_module.wasm
           if-no-files-found: error
+
+  editor:
+    needs: [host, module]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: native-host
+          path: ${{ runner.temp }}/host
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: native-module
+          path: ${{ runner.temp }}/module
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+      - name: Build the spell compiler
+        run: cargo build --locked -p lyracore-importer --bin lyracore-importer
+      - run: chmod +x "$RUNNER_TEMP/host/spacetimedb-standalone"
+      - uses: ./.github/actions/check-editor
+        with:
+          host: ${{ runner.temp }}/host/spacetimedb-standalone
+          module: ${{ runner.temp }}/module/lyracore_module.wasm
+          importer: target/debug/lyracore-importer
+          meld: ${{ inputs.meld }}
 
   checks:
     if: >-

@@ -1017,7 +1017,8 @@ fn missing_template_queries_reply_with_only_the_flagged_entry() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn a_missing_near_teleport_ack_expires_and_world_requests_resume() {
+fn a_missing_near_teleport_ack_holds_only_movement_until_it_expires() {
+    const HEARTBEAT: u32 = 0xee;
     let (shard, guid, _) = fixture("native-teleport-expiry");
     let mut connection = enter(&shard, guid);
     connection.drain_packets();
@@ -1027,19 +1028,40 @@ fn a_missing_near_teleport_ack_expires_and_world_requests_resume() {
     );
     connection.drain_packets();
 
-    let mut query = || {
+    let x = || {
+        shard.query_rows(&format!(
+            "SELECT x FROM game_world_entity WHERE guid = {guid}"
+        ))[0]["x"]
+            .parse::<f32>()
+            .unwrap()
+    };
+    let query = |connection: &mut ReducerConnection| {
         connection
             .call("native_world_receive", json!([0x1ceu32, Vec::<u8>::new()]))
             .unwrap()
     };
-    assert!(query().packets().is_empty());
+    let step = |connection: &mut ReducerConnection, time: u32| {
+        let mut movement = 0u32.to_le_bytes().to_vec();
+        movement.extend(time.to_le_bytes());
+        // A heartbeat within PERSIST_MAX_DRIFT_YD of the stored position is not stored.
+        for value in [25f32, 0.0, 0.0, 0.0] {
+            movement.extend(value.to_le_bytes());
+        }
+        movement.extend(0u32.to_le_bytes());
+        connection
+            .call("native_world_receive", json!([HEARTBEAT, movement]))
+            .unwrap();
+    };
+    let answered = |packets: &[NativePacket]| packets.iter().any(|p| p.opcode == Some(463));
+
+    assert!(answered(query(&mut connection).packets()));
+    step(&mut connection, 1000);
+    assert_eq!(x(), 20.0, "movement waits for the acknowledgement");
+
     std::thread::sleep(Duration::from_secs(21));
-    let response = query();
-    assert!(response
-        .packets()
-        .iter()
-        .any(|packet| packet.opcode == Some(463)));
-    let has_heartbeat = |packet: &NativePacket| packet.opcode == Some(238);
+    let response = query(&mut connection);
+    assert!(answered(response.packets()));
+    let has_heartbeat = |packet: &NativePacket| packet.opcode == Some(HEARTBEAT as u16);
     assert!(
         response.packets().iter().any(has_heartbeat)
             || connection.drain_packets().iter().any(has_heartbeat)
@@ -1048,6 +1070,8 @@ fn a_missing_near_teleport_ack_expires_and_world_requests_resume() {
         shard.query_rows("SELECT teleport FROM game_native_player")[0]["teleport"],
         "(none = ())"
     );
+    step(&mut connection, 2000);
+    assert_eq!(x(), 25.0);
 }
 
 #[test]

@@ -117,6 +117,46 @@ fn debug_reducers_build_does_not_export_conformance_entry() {
     }
 }
 
+/// A Release builds its Module with `debug_reducers` alone.
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_realm_from_a_release_starts_without_fixtures() {
+    use lyracore_test_support::{module_bytes_with_features, Standalone};
+
+    let mut shard = Standalone::start("release-seed");
+    shard.publish_module_bytes(&module_bytes_with_features("debug_reducers"));
+    for table in [
+        "game_account",
+        "game_character",
+        "game_creature_spawn",
+        "game_creature_template",
+        "game_gameobject",
+        "game_gameobject_pool",
+        "game_gameobject_template",
+        "game_guild",
+        "game_item_instance",
+        "game_mail",
+        "game_taxi_node",
+        "game_taxi_path",
+        "game_world_entity",
+    ] {
+        let rows = shard.query_rows(&format!("SELECT * FROM {table}"));
+        assert!(rows.is_empty(), "{table}: {rows:?}");
+    }
+    let items = shard.query_rows("SELECT entry FROM game_item_template WHERE entry >= 50000");
+    assert!(items.is_empty(), "{items:?}");
+    let spells = shard.query_rows("SELECT spell_id, name FROM game_spell WHERE spell_id >= 50000");
+    assert!(
+        !spells.iter().any(|spell| spell["name"].contains("Test ")),
+        "{spells:?}"
+    );
+
+    shard.assert_call("claim_operator", &[]);
+    shard.assert_call("debug_seed_scenario_fixtures", &[]);
+    let reins = shard.query_rows("SELECT entry FROM game_item_template WHERE entry = 5090054");
+    assert_eq!(reins.len(), 1);
+}
+
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn default_build_does_not_export_taxi_discovery() {

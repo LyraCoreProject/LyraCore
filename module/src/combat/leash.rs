@@ -26,12 +26,42 @@ pub(super) fn remember_start(ctx: &ReducerContext, creature: &WorldEntity) {
     });
 }
 
-pub(crate) fn pursuit_deadline_ms(now_ms: u32) -> u32 {
+// Creature::IsOutOfThreatArea compares whole seconds strictly, including across the u32 wrap.
+pub(super) fn last_protected_ms(now_ms: u64) -> u32 {
+    pursuit_deadline_ms((now_ms - now_ms % 1000 + 999) as u32)
+}
+
+fn pursuit_deadline_ms(now_ms: u32) -> u32 {
     now_ms.wrapping_add(PURSUIT_WINDOW_MS).max(1)
 }
 
 pub(crate) fn expired(now: u32, deadline: u32) -> bool {
     deadline != 0 && now.wrapping_sub(deadline) as i32 > 0
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(super) enum LeashAction {
+    Seed,
+    Evade,
+    SelectVictim,
+}
+
+pub(super) fn check_pursuit(
+    now: u32,
+    deadline: u32,
+    direct: bool,
+    outside: impl FnOnce() -> bool,
+) -> Option<LeashAction> {
+    if (deadline != 0 && !expired(now, deadline)) || !outside() {
+        return None;
+    }
+    Some(if deadline == 0 {
+        LeashAction::Seed
+    } else if direct {
+        LeashAction::Evade
+    } else {
+        LeashAction::SelectVictim
+    })
 }
 
 // Creature::Update samples UNIT_STATE_NO_FREE_MOVE on each three-second combat pulse.
@@ -151,6 +181,30 @@ fn beyond_threat_area(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_unextended_pursuit_starts_its_clock_only_outside_the_threat_area() {
+        assert_eq!(check_pursuit(10_000, 0, false, || false), None);
+        assert_eq!(
+            check_pursuit(20_000, 0, false, || true),
+            Some(LeashAction::Seed)
+        );
+    }
+
+    #[test]
+    fn an_expired_chase_checks_threat_before_the_next_swing() {
+        let deadline = last_protected_ms(10_500);
+        assert_eq!(check_pursuit(22_999, deadline, false, || panic!()), None);
+        assert_eq!(
+            check_pursuit(23_000, deadline, false, || true),
+            Some(LeashAction::SelectVictim)
+        );
+        assert_eq!(
+            check_pursuit(23_000, deadline, true, || true),
+            Some(LeashAction::Evade)
+        );
+        assert_eq!(check_pursuit(23_000, deadline, false, || false), None);
+    }
 
     #[test]
     fn control_and_active_flight_extend_pursuit_until_they_end() {

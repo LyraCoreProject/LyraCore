@@ -242,6 +242,7 @@ pub(crate) fn apply_level_stats(
     class: u8,
     level: u32,
 ) -> LevelBase {
+    crate::skill::sync_level_caps(ctx, e.guid, race, class, level);
     let base = level_base(ctx, race, class, level);
     (e.strength, e.agility, e.stamina, e.intellect, e.spirit) = base.attributes;
     let effective_stamina =
@@ -255,6 +256,38 @@ pub(crate) fn apply_level_stats(
     );
     e.set_own_pool(e.own_pool().current, base.power);
     base
+}
+
+// Gear and aura modifiers read the persisted level and base attributes.
+pub(crate) fn finish_level_change(
+    ctx: &ReducerContext,
+    mut entity: WorldEntity,
+    changed: bool,
+) -> WorldEntity {
+    let refill = |unit: &mut WorldEntity| {
+        if changed {
+            crate::xp::refill_level_pools(unit);
+        } else {
+            // Same-level fixture refreshes do not grant a level or fill hidden energy.
+            unit.health = unit.max_health;
+            let max_power = unit.own_pool().max;
+            unit.set_own_pool(max_power, max_power);
+        }
+    };
+    // Keep current power within the base maximum until vitals restore gear and aura bonuses.
+    refill(&mut entity);
+    let guid = entity.guid;
+    let saved = entity.update(ctx);
+    crate::spell::recompute_vitals(ctx, guid);
+    crate::spell::recompute_sheet(ctx, guid);
+    let mut levelled = ctx
+        .db
+        .game_world_entity()
+        .guid()
+        .find(guid)
+        .unwrap_or(saved);
+    refill(&mut levelled);
+    levelled
 }
 
 pub(crate) fn set_character_level(
@@ -298,19 +331,12 @@ pub(crate) fn set_character_level(
         e.xp = 0;
         e.next_level_xp = crate::xp::xp_to_next_level(level);
         apply_level_stats(ctx, &mut e, race, class, level);
-        if changed {
-            crate::xp::refill_level_pools(&mut e);
-        } else {
-            // Same-level fixture refreshes do not grant a level or fill hidden energy.
-            e.health = e.max_health;
-            let max_power = e.own_pool().max;
-            e.set_own_pool(max_power, max_power);
-        }
-        e.update(ctx);
-        crate::spell::recompute_sheet(ctx, character_guid);
+        finish_level_change(ctx, e, changed).update(ctx);
         if let Some(levelled) = entities.guid().find(character_guid) {
             crate::character::checkpoint_entity(ctx, &levelled);
         }
+    } else {
+        crate::skill::sync_level_caps(ctx, character_guid, race, class, level);
     }
     crate::battleground::level_changed(ctx, character_guid, level);
     crate::creatures::owner_levelled(ctx, character_guid, level);

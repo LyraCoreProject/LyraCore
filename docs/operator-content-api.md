@@ -39,7 +39,18 @@ safe as that claim. Claim the Operator immediately after each publish.
 
 The argument and `SpawnEdit` types are in `module/src/operator_content.rs`.
 
-JSON names enum variants in camelCase.
+### JSON arguments
+
+Send an array of arguments in parameter order. Use camelCase for enum variants and snake_case
+for fields. For spawns, waypoints, items, creatures and spells, send exactly the fields of each
+reducer input type, including nested rows, zero values and empty lists. Missing or extra fields
+return HTTP 400 before the reducer runs. An `Option` field is required even when its value is
+absent. Send `null` for none or an object such as `{"some":133}` for a value.
+
+`CreatureSpawnPlacement` requires `map_id`, `x`, `y`, `z`, `orientation`, `movement_type`,
+`respawn_secs` and `rest`. Send `"rest": null` to keep the spawn's rest values on update.
+`GameObjectSpawnFields` requires `template_entry`, `map_id`, `x`, `y`, `z`, `orientation`,
+`state` and `rotation_0` through `rotation_3`.
 
 ## Character teleport
 
@@ -233,9 +244,10 @@ one). A creature that was dead or waiting to respawn comes back at once.
 population copies and the copies in running Instances), the waypoints, and the spawn row.
 
 **Waypoints.** The Module replaces the `game_creature_waypoint` rows of the spawn and respawns the
-creature like an update, so the new patrol starts from its first point. Each point supplies
+creature like an update, so the new patrol starts from its first point. Each point requires
 `x`, `y`, `z`, `wait_ms`, `orientation`, `wander_yd`, `script_id` and `source_point`. Use zero
-for an unauthored source point or no arrival script.
+for an unauthored source point or no arrival script. Send all eight fields back unchanged
+when moving only the spawn's home and resubmitting its patrol.
 
 **Creature create.** The Module writes the row with `respawn_at` set to now. The next respawn pass
 makes the creature.
@@ -249,7 +261,9 @@ Instance.
 **Gameobject update.** The Module removes the old object the way a Relay despawn does
 (`despawn_from_relay`): its loot, open Loot Windows, unlock state, trap cooldown, collider and row.
 Then it writes the new row, calculates `grid_x`, `grid_y` and `cell`, and registers the collider
-again. The guid stays.
+again. The guid stays. When an update echoes the live state of an active door or button,
+the Module restores its resting pose before saving. An open chest or another timed object
+returns to state 0 when its live state is echoed. This also applies to pooled updates.
 
 **Gameobject delete.** The same removal, without a new row. Copies in running Instances stay until
 the Instance resets.
@@ -306,9 +320,10 @@ Spawn reducers refuse:
   at instance zero, or when a terrain or navigation chunk covers the position.
 - A creature entry or gameobject template that does not exist, and a creature entry wider than 24
   bits.
-- A `movement_type` other than 0 (idle), 1 (random) or 2 (waypoint). Imported spawns keep the
-  source's value 2. Only 1 makes the creature wander; a patrol comes from the waypoints.
-- A gameobject `state` other than 0 or 1.
+- A `movement_type` other than 0 (idle), 1 (random) or 2 (waypoint), except that an update
+  can keep 3 (cyclic) on a spawn that already has it. Send the stored type on a move even
+  when the spawn has waypoints.
+- A gameobject `state` other than 0 or 1, except an echoed active door or button pose of 2.
 - A delete of a creature spawn that is a member of a population group. The group's selection names
   its members, and the import owns the group. An update of a member is allowed.
 - A delete of a gameobject a pool rolled. The import owns the pool. An update is allowed; see
@@ -445,24 +460,22 @@ empty `spells` and a `null` cast, returns it to the list. Each slot uses the ful
 `id = list_id * 8 + slot - 1` for slots 1 through 8. A `casts` reimport replaces the lists and links.
 
 The JSON variant names use camelCase; payload fields use snake_case. Send the array as the
-reducer's sole argument. All fields are required, including zero values. The examples below are
-complete JSON payloads. Use a faction template, items and spells present in the target Realm.
+reducer's sole argument. All fields are required, including zero values. Use a faction template, items and spells present in the target Realm.
 
 ### Fields and lists
 
 `CreatureFields` contains every `game_creature_template` column except `entry`,
 `mechanic_immune_mask`, `call_for_help_range`, `school_immune_mask`, `mana`, `max_level_mana`,
-`unit_class`, `civilian`, `racial_leader`, `mount_display_id`, `aura_1` to `aura_4`,
-`damage_school`, `immunity_flags`, `spawn_spell_id`, `traits`, `run_speed_rate`, `walk_speed_rate`, `totem_spell_id`, `xp_multiplier`, `aggro_shortfall`,
-`visibility_mod`, `combat_ping`, `force_raid_combat`, `calls_guards`, `training_dummy`, `creator_loot`,
-`no_owner_threat`, `inhabit_type`, `extra_flags` and `leash_range`.
-A new template has no separate combat leash. Updates preserve the imported range.
-A created template has no mechanic or school immunity, a call for help range of 5 yards, no mana and unit class 0, is neither
-a civilian nor a racial leader, deals physical melee damage, and has no mount, Auras, spawn spell,
-immunity flags or traits, and an update keeps the template's own. A template copied from an
-imported boss, such as Meld's new creature from a base, can therefore be stunned, feared and
-polymorphed. A client that builds `CreatureFields` from a `game_creature_template` row leaves those
-columns out.
+`unit_class`, `civilian`, `racial_leader`, `run_speed_rate`, `walk_speed_rate`, `totem_spell_id`,
+`xp_multiplier`, `aggro_shortfall`, `visibility_mod`, `combat_ping`, `force_raid_combat`, `calls_guards`,
+`training_dummy`, `creator_loot`, `no_owner_threat`, `inhabit_type`, `extra_flags`, `leash_range`
+and `movement_type`. Changing `aggro_range` resets `aggro_shortfall` to zero.
+
+Both create and update require `trainer_race`, `trainer_spell`, `mount_display_id`, `aura_1`
+through `aura_4`, `damage_school`, `immunity_flags`, `spawn_spell_id` and `traits` along with
+the other editable fields. Copy unchanged values from the current template on update.
+A new template has no separate combat leash, mechanic or school immunity, or mana. Its call
+for help range is 5 yards, its unit class is 0 and both honor flags are false.
 
 The first empty-range allocation is 5,200,500. Later allocations use the highest existing creature
 entry in 5,200,500 through 5,999,999 plus one. Item entries have their own high-water mark. Read
@@ -612,7 +625,8 @@ SpellSourceField { name: String, value: String }
 ```
 
 The compiled types are the complete table row types from `spell/tables.rs`, `trainer.rs` and
-`creatures/eventai/tables.rs`. Every field is required, including deterministic child keys,
+`creatures/eventai/tables.rs`. Send all seven `SpellEdit` fields, including empty child lists. Every row field is required,
+including deterministic child keys,
 `max_duration_ms` and `points_per_combo`. The source fields retain the full editable
 `spell_template` row, including `entry` and `build`. The private `game_operator_spell_source`
 table stores them in the same transaction as the compiled rows.

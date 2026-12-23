@@ -107,8 +107,9 @@ show that spawn there until the Instance resets.
 
 Imported content wins over the re-seed. A seed that writes real ids skips once the importer has
 stamped its family in `game_import_meta`; `seed_curated_content` in `module/src/seed.rs` holds the
-list. Fixtures on Fixture-Reserved Identifiers and the `SPELL_GROUPS` rules are written on every
-Shard; the importer does not import spell groups.
+list. The `SPELL_GROUPS` rules are written on every Shard; the importer does not import spell groups.
+Fixtures on Fixture-Reserved Identifiers are written only by a Module built for tests and by
+`debug_seed_scenario_fixtures`.
 
 ### Removing a table
 

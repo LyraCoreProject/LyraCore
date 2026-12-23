@@ -264,6 +264,7 @@ tests = [
     { path = "module/src/creatures/artorius.rs", function = "artorius_roars_once_at_five_seconds_and_transforms_strictly_after_ten", rung = "unit" },
     { path = "module/src/creatures/simone.rs", function = "simone_shouts_once_at_five_seconds_and_reveals_strictly_after_ten", rung = "unit" },
     { path = "module/src/creatures/simone.rs", function = "precious_pull_and_damage_reach_only_living_simone", rung = "unit" },
+    { path = "module/src/creatures/simone.rs", function = "damaging_simone_also_extends_living_precious_but_does_not_start_an_attack", rung = "unit" },
     { path = "module/src/creatures/simone.rs", function = "homecoming_keeps_living_precious_and_removes_the_corpse_before_replacement", rung = "unit" },
     { path = "module/src/creatures/blackwing.rs", function = "final_egg_resets_threat_even_when_the_controller_has_left", rung = "unit" },
     { path = "module/src/creatures/blackwing/victor.rs", function = "victor_hides_and_summons_once_at_forty_and_stops_waves_at_forty_two", rung = "unit" },

@@ -5,6 +5,7 @@ use std::path::Path;
 
 use anyhow::{bail, ensure, Context, Result};
 use lyracore_package_delta::ids::{CURATED_TRAINER_ID_CEIL, CURATED_TRAINER_ID_FLOOR};
+use lyracore_shared::import_sql::canonical;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use wow_dbc::{DbcTable, Indexable};
@@ -140,6 +141,17 @@ fn check_spells(spells: &[crate::spell_dbc::Spell], tables: &SpellTables) -> Res
     Ok(ids)
 }
 
+/// A row as the reducer reads it: SpacetimeDB publishes the field `p0` as `p_0`.
+fn published(row: &impl serde::Serialize) -> Result<Value> {
+    let Value::Object(fields) = serde_json::to_value(row)? else {
+        bail!("a compiled row is not an object");
+    };
+    Ok(fields
+        .into_iter()
+        .map(|(name, value)| (canonical(&name), value))
+        .collect())
+}
+
 fn compile(
     source: Vec<BTreeMap<String, String>>,
     mut tables: SpellTables,
@@ -172,7 +184,7 @@ fn compile(
         .chain(&rows.fishing)
         .filter(|e| ids.contains(&e.spell_id))
     {
-        let mut value = serde_json::to_value(effect)?;
+        let mut value = published(effect)?;
         value["id"] = json!(effect.row_id());
         effects.insert(effect.row_id(), value);
     }
@@ -198,7 +210,7 @@ fn compile(
         }).collect::<Result<Vec<_>>>()?;
         edits.push(json!({
             "create": false,
-            "spell": header,
+            "spell": published(header)?,
             "effects": effects.values().filter(|e| e["spell_id"] == id).collect::<Vec<_>>(),
             "reagents": rows.reagents.iter().filter(|r| r.spell_id == id).collect::<Vec<_>>(),
             "metadata": rows.eventai_metadata.iter().filter(|r| r.spell_id == id).collect::<Vec<_>>(),
@@ -418,6 +430,8 @@ mod tests {
         assert_eq!(edits[0]["effects"][0]["points_per_combo"], 2.5);
         assert_eq!(edits[0]["spell"]["range_yd"], 30);
         assert_eq!(edits[0]["effects"][0]["base_points"], 20);
+        assert!(edits[0]["effects"][0]["p_0"].is_number());
+        assert!(edits[0]["effects"][0].get("p0").is_none());
         assert_eq!(edits[0]["reagents"][0]["item_entry"], 123);
         assert_eq!(edits[0]["reagents"][0]["count"], 2);
         assert!(edits[0]["effects"]

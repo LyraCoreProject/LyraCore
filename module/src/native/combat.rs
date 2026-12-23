@@ -341,6 +341,14 @@ pub(crate) fn engagement_changed(
 ) {
     let stance = |row: &MeleeAttack| (row.target_guid, row.ranged_spell_id);
     if old.map(stance) != row.map(stance) {
+        for attack in old.into_iter().chain(row) {
+            if lyracore_shared::guid::is_unit(attack.attacker_guid)
+                && attack.target_guid != 0
+                && lyracore_shared::guid::high(attack.target_guid) == 0
+            {
+                super::motion_permit::refresh_character(ctx, attack.target_guid);
+            }
+        }
         if let Some(attacker) = row
             .or(old)
             .filter(|attack| !lyracore_shared::guid::is_unit(attack.attacker_guid))

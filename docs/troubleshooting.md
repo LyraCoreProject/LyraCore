@@ -55,8 +55,6 @@ between the two machines. [Playing from another machine](./lan-play.md) has the 
 Run `lyracore account create <NAME>` again. For an existing account it sets a new password. The
 name is uppercased and the password is at most 16 bytes.
 
-The fixture's `TEST` account has no usable password until you set one this way.
-
 `account create` needs a running Realm and the Operator credential that Realm was published
 with.
 

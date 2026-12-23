@@ -2814,9 +2814,11 @@ go through them. The two rules that crash the client are in [danger zones](./dan
 
 ## 7. The seeded fixture
 
-`init` (`module/src/seed.rs`) seeds the realm row, start positions, race and class base info, the
-config rows, the scheduled rows and the static fixtures the tests depend on, all in one
-transaction, so a partial seed never persists.
+`init` (`module/src/seed.rs`) seeds the realm row, a start position, graveyards, starter items and
+spells, the config rows and the scheduled rows, all in one transaction, so a partial seed never
+persists. A Module built with `package_test_fixture` or `conformance_test_fixture` also seeds what the
+tests depend on: `module/src/seed/test_world.rs` holds the `TEST` Account, its Character `Tester`, and
+the creatures and objects near the Human start. A Release has none of these.
 
 - `game_realm.address` is seeded to `127.0.0.1:8085`. `./lyracore dev up` sets it for the local
   Realm, and `--lan` sets the private address. A deployment records and sets the advertised
@@ -2826,9 +2828,7 @@ transaction, so a partial seed never persists.
 - The taxi fixture reserves the 5090000+ storage namespace for two nodes, one directed route, three
   ordered points and a nearby `GOSSIP|TAXI` flight master. Its wire ids 255 and 256 fit the vanilla
   taxi mask and have their own unique index. They support headless protocol tests. An unmodified
-  client has no map entries for them, so visual flights use imported nodes. The DBC pass always
-  restores the catalogue rows; the map-0 world import restores and verifies the NPC after it
-  replaces spatial content.
+  client has no map entries for them, so visual flights use imported nodes. An import removes them.
 
 Real world content is not seeded. It comes from the importer; see
 [`data-ingestion.md`](./data-ingestion.md).

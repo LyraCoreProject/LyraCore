@@ -32,10 +32,10 @@ create dedicated fixtures within the authorized scope. Keep host access details 
 of tracked files and published evidence.
 
 Provision a dedicated Account through `./lyracore account create NAME --password-stdin`. Creating
-an existing Account resets its password. Use a new name unless that reset is intended. The seeded
-`TEST` Account owns `Tester`, a level 1 Human Warrior in Northshire. Grant GM only if the specific
-check needs it. The content check must pass before treating a seeded fixture as a populated-world
-test. Report incompatible installed Packages rather than silently replacing them.
+an existing Account resets its password. Use a new name unless that reset is intended. A new Realm
+has no Account and no Character, so create both; the examples below use the Account `TEST` and its
+Character `Tester`. Grant GM only if the specific check needs it. The content check must pass before
+treating a Realm as a populated world. Report incompatible installed Packages rather than silently replacing them.
 
 ## Drive Benilla
 
@@ -51,7 +51,7 @@ WOW_LIVE_SHOT_AT=28 \
   .claude/skills/verify-lyracore/drive-benilla.sh 35
 ```
 
-The example credentials belong only to the local fixture. Supply deployed credentials privately.
+The example credentials belong only to a local Realm. Supply deployed credentials privately.
 For a nondefault endpoint, set `WOW_HOST` to the authorized logon address. The advertised world
 address must also be reachable, directly or through the test tunnel.
 
