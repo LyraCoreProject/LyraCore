@@ -59,9 +59,9 @@ fn leash_pass(ctx: &ReducerContext) {
             super::refresh_leash(ctx, guid);
         }
     }
-    let mut evaders = Vec::new();
+    use super::leash::LeashAction;
+    let mut decisions = Vec::new();
     let mut chasers = Vec::new();
-    let mut seeds = Vec::new();
     let mut routs = Vec::new();
     for atk in melee.iter() {
         // A Character's attack has no leash; its guid says so before any read.
@@ -76,7 +76,12 @@ fn leash_pass(ctx: &ReducerContext) {
         }
         // Creature::Update checks the template leash every three seconds (100 ms melee tick).
         if pulse && super::leash::outside_template_leash(ctx, &attacker) {
-            evaders.push((attacker.guid, atk.target_guid, atk.pursuit_ends_ms));
+            decisions.push((
+                attacker.guid,
+                atk.target_guid,
+                atk.pursuit_ends_ms,
+                LeashAction::Evade,
+            ));
             continue;
         }
         let Some(target) = crate::pass::unit(ctx, atk.target_guid) else {
@@ -101,34 +106,30 @@ fn leash_pass(ctx: &ReducerContext) {
         if attacker.has_trait(lyracore_shared::constants::creature_traits::NO_LEASH_EVADE) {
             continue;
         }
-        if atk.pursuit_ends_ms == 0 {
-            seeds.push(atk.attacker_guid);
-            continue;
-        }
-        // ThreatContainer checks contenders in order. Only pets and actors
-        // without a threat list use the attack victim directly here.
-        if (attacker.has_character_owner()
-            || attacker.has_trait(lyracore_shared::constants::creature_traits::NO_THREAT_LIST))
-            && super::leash::expired(now_ms, atk.pursuit_ends_ms)
-            && super::leash::outside_threat_area(ctx, &attacker)(&target)
+        let direct = attacker.has_character_owner()
+            || attacker.has_trait(lyracore_shared::constants::creature_traits::NO_THREAT_LIST);
+        if let Some(action) =
+            super::leash::check_pursuit(now_ms, atk.pursuit_ends_ms, direct, || {
+                super::leash::outside_threat_area(ctx, &attacker)(&target)
+            })
         {
-            evaders.push((atk.attacker_guid, atk.target_guid, atk.pursuit_ends_ms));
+            decisions.push((attacker.guid, atk.target_guid, atk.pursuit_ends_ms, action));
         }
     }
-    for creature in seeds {
-        if let Some(mut row) = melee.attacker_guid().find(creature) {
-            row.pursuit_ends_ms = crate::combat::pursuit_deadline_ms(now_ms);
-            crate::MeleeAttack::update(ctx, row);
-        }
-    }
-    for (creature, victim, deadline) in evaders {
+    for (creature, victim, deadline, action) in decisions {
         // A peer's evade can already have ended or replaced this fight.
         if melee
             .attacker_guid()
             .find(creature)
             .is_some_and(|row| row.target_guid == victim && row.pursuit_ends_ms == deadline)
         {
-            evade(ctx, creature);
+            match action {
+                LeashAction::Seed => super::refresh_leash(ctx, creature),
+                LeashAction::Evade => evade(ctx, creature),
+                LeashAction::SelectVictim => {
+                    crate::creatures::cycle::reselect_victim(ctx, creature)
+                }
+            }
         }
     }
     for (guid, victim, deadline) in routs {
