@@ -1,30 +1,48 @@
 # Playing from another machine
 
-`lyracore dev up` listens on `127.0.0.1` only, so a client on another machine cannot reach it.
+Without `--lan`, a Realm listens on `127.0.0.1` only, so a client on another machine cannot reach it.
 `--lan` binds the logon and world listeners to one of this machine's private addresses.
 
+In the project folder of a Release:
+
 ```bash
-lyracore dev down                       # listener addresses change only on a restart
-lyracore dev up --lan 192.168.1.50      # find yours with `ip addr` (Linux) or `ifconfig` (macOS)
+lyracore stop                           # listener addresses change only on a restart
+lyracore start --lan 192.168.1.50       # find yours with `ip addr` (Linux) or `ifconfig` (macOS)
 ```
+
+In a Source Checkout:
+
+```bash
+lyracore dev down
+lyracore dev up --lan 192.168.1.50
+```
+
+When the Realm is ready, the start prints its address and the folder that holds its data:
 
 ```text
-✓ dev stack is up.
-  LAN mode: clients on this network use realmlist 192.168.1.50. SpacetimeDB stays on
-  127.0.0.1 — only the logon and world ports are reachable from the LAN.
+Native Realm is ready on 192.168.1.50. State: /home/you/my-realm/.lyracore/native-data
 ```
 
-On the client machine, `realmlist.wtf` becomes:
+Give `--lan` at every start. Without it, the Realm listens on `127.0.0.1` again. If a
+[systemd service](./quickstart-release.md#keep-the-realm-running) starts your Realm, add
+`--lan 192.168.1.50` to its `ExecStart` line. Then run `systemctl --user daemon-reload` and restart the
+service.
+
+On every client machine, `realmlist.wtf` becomes:
 
 ```text
 set realmlist "192.168.1.50"
 ```
 
+A client on the Realm's own machine needs this address too. With `--lan`, the game ports do not answer
+on `127.0.0.1`.
+
 `--lan` does two things. It binds logon `3724` and world `8085` to the address, and it makes the
 realm list advertise that address. Without the second, a client on another machine logs in and is
 then told to open its world connection to its own `127.0.0.1`.
 
-- The HTTP endpoint stays on `127.0.0.1:3000` in every mode.
+- The HTTP endpoint stays on `127.0.0.1` in every mode, on port 3000 unless you chose another one with
+  `lyracore init --http-port`.
 - Only private addresses are accepted: `10.0.0.0/8`, `172.16.0.0/12` and `192.168.0.0/16`. A
   public address or `0.0.0.0` is refused:
 
@@ -33,6 +51,9 @@ then told to open its world connection to its own `127.0.0.1`.
   ```
 
 - Ports `3724` and `8085` must be open between the two machines.
+- On WSL2, `--lan` needs mirrored networking, so that Ubuntu has the PC's own LAN address. The
+  [Windows guide](./windows.md#the-client-says-unable-to-connect) shows the setting. We have not tested
+  this.
 
 Use `--lan` only on a network you trust. It is not a way to host a server.
 
@@ -44,13 +65,15 @@ port-forward them. If you chose another HTTP port, the same applies to it.
 **The HTTP port, 3000 by default,** is for the Operator. Game clients never use it.
 
 - It listens on `127.0.0.1` only, with `--lan` too.
-- It refuses requests from web pages on other sites, and requests that are not addressed to
-  `localhost`, a loopback address or the address it listens on.
+- It refuses a request that the browser marks as coming from a web page on another site, and requests
+  that are not addressed to `localhost`, a loopback address or the address it listens on. Browsers do
+  not mark a plain `GET`, such as one for an image. The port answers it, but the page cannot read the
+  answer.
 - Only the Operator can create a database through it.
 - Debug commands are still compiled into every alpha. They can change Characters and the world, and
   each one requires the Operator's identity.
   A Package that contains Rust can add commands of its own. Core does not check those, so read
-  them before you build a Custom Release with such a Package.
+  them before you run a Source Checkout or build a Custom Release with such a Package.
 - Other programs and users on the same machine can still connect to it. Run the Realm on a machine
   whose users you trust.
 
@@ -69,17 +92,18 @@ where others can read it.
   continue.
 - **Players are otherwise not limited, except in chat.** One player who sends too many requests can
   slow the Realm for everyone.
-- **Movement is trusted.** The Module records movement that looks impossible, but it does not refuse
-  or correct it. A modified client can cheat.
+- **Movement is trusted.** The Module does not refuse or correct movement that looks impossible. It
+  notes it in a table for about a second and keeps no log. A modified client can cheat.
 
 **Accounts** have these rights when you create them:
 
-- No Account has GM commands until you grant them with `lyracore character gm NAME true`. A new
+- No Account has GM commands until you grant them with `lyracore character gm NAME true`. NAME is the
+  name of a Character, and the grant covers every Character on its Account. `false` takes it back. A new
   Realm has no Account until you create one.
 - Every new Account can use `.speed` and `.tele`, the Alpha Test Tools. The
   [release notes](./release-notes-0.1.md#what-does-not-work-or-not-yet) say how to turn them off.
 
 A public Realm needs work that LyraCore has not done: checks on movement, limits on what each player
 can send, protection against denial of service, and a build without debug commands.
-[Danger zones](./danger-zones.md) records the deployment requirements.
+[Operate a native Realm](./native-operations.md) has the deployment steps for a private Realm.
 [`SECURITY.md`](../SECURITY.md) says how to report a weakness.
