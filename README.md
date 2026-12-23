@@ -13,13 +13,21 @@ files, and players connect with an unmodified client.
 
 You need a World of Warcraft 1.12.1 client, build 5875. None is distributed here.
 
+```bash
+curl -sSfL https://raw.githubusercontent.com/LyraCoreProject/LyraCore/main/install.sh | sh
+```
+
+The installer asks which of two installs you want. The Official Release runs a Realm with nothing
+to compile. A Source Checkout is for changing LyraCore itself. `--release` and `--source` answer
+the question in advance, as the commands below do.
+
 ### Run LyraCore
 
 Download the Official Release. You can still change the server with Packages: quests, items,
 creatures, spells and scripts, without touching the source.
 
 ```bash
-curl -sSfL https://raw.githubusercontent.com/LyraCoreProject/LyraCore/main/install.sh | sh
+curl -sSfL https://raw.githubusercontent.com/LyraCoreProject/LyraCore/main/install.sh | sh -s -- --release
 lyracore init my-realm && cd my-realm
 lyracore start                                    # start the Realm
 lyracore import --client-data <client Data folder> # the world, from vmangos and your client
