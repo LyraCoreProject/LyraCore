@@ -177,6 +177,7 @@ jobs:
       - name: Remove Rust and keep the runner's development tools off PATH
         run: |
           rm -rf "${CARGO_HOME:-$HOME/.cargo}" "${RUSTUP_HOME:-$HOME/.rustup}"
+          sudo rm -f /usr/bin/go /usr/bin/gofmt  # The runner image links its Go here.
           export PATH=/usr/bin:/bin
           echo "PATH=$PATH" >> "$GITHUB_ENV"
           for tool in cargo rustc rustup go spacetime spacetimedb-standalone bun; do
