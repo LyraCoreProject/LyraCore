@@ -11,8 +11,12 @@ mkdir -p "$out"
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 
-lock=${LYRACORE_BUILD_LOCK:-$HOME/.cache/lyracore-build.lock}
-flock -o "$lock" cargo build --release -q -p benilla --manifest-path "$BENILLA_DIR/Cargo.toml" ||
+# macOS has no flock; the lock matters only when several builds share one machine.
+locked=()
+if command -v flock >/dev/null; then
+    locked=(flock -o "${LYRACORE_BUILD_LOCK:-$HOME/.cache/lyracore-build.lock}")
+fi
+${locked[@]+"${locked[@]}"} cargo build --release -q -p benilla --manifest-path "$BENILLA_DIR/Cargo.toml" ||
     { echo "drive-benilla: Benilla did not build" >&2; exit 1; }
 
 cd "$BENILLA_DIR" || exit 1

@@ -20,8 +20,7 @@ When a change needs a real-client check for a feature, read [checks.md](checks.m
 ## Choose the target
 
 For local work, record `./lyracore dev status` and `./lyracore packages list`, then start the Realm as
-[the quickstart](../../../docs/quickstart-source.md) says (wrap `./lyracore dev up` in
-`flock -o ~/.cache/lyracore-build.lock`). Another checkout can own the default ports; inspect its
+[the quickstart](../../../docs/quickstart-source.md) says. Another checkout can own the default ports; inspect its
 process identity before starting or stopping anything. Inspect actual socket ownership as well.
 
 A deployed Realm requires the user's authorization. Use the `lyracore-operator` skill and
@@ -39,7 +38,8 @@ treating a Realm as a populated world. Report incompatible installed Packages ra
 
 ## Drive Benilla
 
-Set `BENILLA_DIR` to the client checkout and `WOW_DATA` to its 1.12.1 data. The client needs a
+[Benilla](https://github.com/samwhosung/benilla) is an independent open-source client for build 5875. Set
+`BENILLA_DIR` to a checkout of it and `WOW_DATA` to its 1.12.1 data. The client needs a
 working display. `drive-benilla.sh` builds it and stores the evidence under `EVIDENCE`.
 
 ```bash

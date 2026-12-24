@@ -1,58 +1,40 @@
 <!--
-Delete any section that does not apply. The two a reviewer actually needs are "What you verified"
-and "What you did NOT verify" — an honest gap is cheaper than a discovered one.
-Traps that will break a realm: docs/danger-zones.md.
+Delete any section that does not apply. A reviewer needs "What and why", "What you verified" and "What
+you did NOT verify" most. An honest gap costs less than one we discover.
+CONTRIBUTING.md has the steps.
 -->
 
 ## What and why
 
-<!-- What changed, and the problem it solves. Link the issue: `Closes #N`, or `Refs #N` if this
-     only moves it forward. -->
-
-Closes #
+<!-- The problem, then the change that solves it. For behaviour of the game, say what 1.12.1 does and how
+     you know. Link the issue if there is one: `Closes #N`, or `Refs #N` if this only moves it forward. -->
 
 ## What you verified
 
-<!-- CI runs fmt, clippy and the unit checks on every push, and the durable and native checks
-     once the `full-ci` label is added (see .github/workflows). Do not run them locally; link the
-     green run. List here what CI does not cover. -->
+<!-- CI runs the checks on this pull request, so do not repeat them here. List what you tested yourself,
+     such as the test that failed before your change. From a fork, `./conformance/evidence --pr <number>` adds
+     that proof at the end of this description. -->
 
-- [ ] CI is green: <link to the run>
+- [ ] I reviewed the comments as `CODING_STANDARDS.md` says under "Comment review". Scope and result:
 
-Other checks:
-
-- [ ] Comment review per `CODING_STANDARDS.md#comment-review`: state the scope and result.
-- [ ] Module or schema changes: a plain `spacetime publish` against your local stack migrates cleanly (**never** `publish -c`)
-- [ ] `shellcheck --severity=warning` on any shell script you changed
-
-Higher rungs, if the change reaches them — no rung substitutes for another
-(*unit-test green is not suite green is not played green is not measured green*):
-
-- [ ] Server state checked with `spacetime sql` — the transaction really did it
-- [ ] Wire-level behavior verified against your local realm with a 1.12.1 client
-- [ ] Watched on a real build-5875 client
+<!-- If the change reaches them, say which of these you did. One does not stand in for another.
+     - Read the server's stored state after the action.
+     - Watched the action on a real build-5875 client.
+     - Published a schema change over an existing local Realm (never with `-c`, which deletes the data). -->
 
 ## What you did NOT verify
 
-<!-- Say it plainly. "Not run on macOS", "no live stack, so the wire path is untested",
-     "needs a human eyeball on the client". The last one means this PR does not close
-     the issue. -->
+<!-- Say it plainly: "Not run on macOS", "needs a person to look at the client". -->
 
 ## Risk
 
-<!-- Blast radius: which tier (Module / native Host / importer / CLI / docs), and what breaks if this is
-     wrong. -->
+<!-- Which part it touches (Module, Native Host, importer, documents), and what breaks if it is wrong. -->
 
-- [ ] **Schema change** — a new column is END-appended with `#[default(...)]` (which cannot default
-      a `String`); native delivery type changes have passed the native protocol check.
-      See `docs/danger-zones.md` §1.2.
-- [ ] **Protocol change** — the 5875 wire format is fixed; note what a real client does with this.
-- [ ] Touches `packages/` — remember a Tier-1 package is trusted module code, reviewed like a patch
-      to `module/`.
-- [ ] Documentation only.
+- [ ] It changes a table or a type that the Native Host shares. I followed `docs/danger-zones.md`,
+      section 1.
+- [ ] It changes what the client receives.
 
 ## Notes for the reviewer
 
-<!-- Where to look first, anything you are unsure about, and anything you deliberately left out of
-     scope. If the change was substantially machine-generated, say so here — it tells the reviewer
-     where to look. -->
+<!-- Where to look first, what you are unsure about, and what you left out on purpose. If an AI agent made
+     the change, name the model and the tool. -->

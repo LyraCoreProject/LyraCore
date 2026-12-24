@@ -1,13 +1,15 @@
 ---
 name: climb-conformance
-description: Climb a 1.12 Behavior from ranked conformance work as an implementer, scenario author or data importer.
+description: For maintainers. Climb a 1.12 Behavior from ranked conformance work as an implementer, scenario author or data importer. From a fork, use contribute-fix.
 metadata:
     harness: [claude, codex]
 ---
 
 # Climb conformance
 
-Take one role for one Behavior. Whoever dispatches the work assigns the scenario author and implementer to different people or agents. The core PR description names the Behavior and your role, and links its harness PR if one exists. Read the [Feature Ledger](../../../conformance/README.md) and [verification steps](../../../docs/testing.md#conformance) before changing evidence. When the scoreboard reports an unclaimed opcode, add a ledger entry before taking ranked work.
+This is the maintainers' way through ranked work. A contributor with a fork uses [contribute-fix](../contribute-fix/SKILL.md) instead.
+
+Take one role for one Behavior. The scenario author and the implementer are different people or agents. The core PR description names the Behavior and your role, and links its harness PR if one exists. Read the [Feature Ledger](../../../conformance/README.md) and [verification steps](../../../docs/testing.md#conformance) before changing evidence. When the scoreboard reports an unclaimed opcode, add a ledger entry before taking ranked work.
 
 ## Implementer
 
@@ -41,13 +43,11 @@ When setup cannot be repaired or no fix matches the Reference Server, stop and h
 1. Run `./conformance/scoreboard --json`. Take its first open item with `kind = "scenario_author"`. Read its Feature Ledger TOML and vmangos source reference.
 2. In the harness repository, write a TOML scenario with Fixture Verbs, steps, checkpoints and Equivalence Rules. Follow [scenario format and verb additions](https://github.com/LyraCoreProject/wire-harness/blob/f58d550eb316557b64290f61da26339aa9e09ceb/docs/scenarios.md). Add a needed Fixture Verb to the scenario model and both adapters, with their tests, before recording.
    Register the scenario and its trace in `src/catalogue.rs` as [adding a scenario](https://github.com/LyraCoreProject/wire-harness/blob/f58d550eb316557b64290f61da26339aa9e09ceb/CONTRIBUTING.md#adding-a-scenario) describes.
-3. Prepare the local Reference Server as its [adapter README](https://github.com/LyraCoreProject/wire-harness/blob/f58d550eb316557b64290f61da26339aa9e09ceb/adapters/vmangos/README.md) directs. Build `vanilla-wire`, then run the checked recorder. It captures and compares two samples:
+3. Prepare the local Reference Server as its [adapter README](https://github.com/LyraCoreProject/wire-harness/blob/f58d550eb316557b64290f61da26339aa9e09ceb/adapters/vmangos/README.md) directs. Build `vanilla-wire`, then run the checked recorder, which needs Docker. It captures and compares two samples:
 
    ```sh
    cargo build --locked --bin vanilla-wire
-   newgrp docker <<'DOCKER'
    adapters/vmangos/reference.sh record-checked scenarios/<scenario>.toml traces/<scenario>.json
-   DOCKER
    ```
 
 4. Review the scrubbed Golden Trace and open a PR into the harness repository's `main` branch. After it merges, harness CI tags the tested commit. Do not tag by hand. The [automated pin proposal](../../../conformance/README.md#automated-harness-pin-proposals) then moves the core pin; never change `.wire-harness-rev` by hand. After that proposal merges, make one ledger-only core PR: it adds the Behavior's `scenarios` entry and the `known_gaps` the scenario shows, and changes only Feature Ledger TOMLs, never `.wire-harness-rev`, `Cargo.lock` or the Tier 1 baseline. Add no tier 1 test: the scenario stays [unmeasured](../../../conformance/README.md#scenario-catalogue-and-tier-1) until the implementer wires it, and its Behavior is not done before then.
