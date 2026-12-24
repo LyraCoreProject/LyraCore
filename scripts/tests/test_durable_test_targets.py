@@ -114,16 +114,15 @@ class RefreshTests(unittest.TestCase):
                 step("Build the module wasm", "00:00", "01:30"),
                 step("Check populated items reimports", "01:30", "02:00"),
                 step("Produce the conformance scoreboard", "02:00", "02:20"),
-                step("Verify the populated Module upgrade", "02:20", "03:00"),
+                step("Check coverage preparation after a terrain change", "02:20", "03:00"),
             ],
         }
         self.assertEqual(refresher.job_extra_seconds(job), 70)
 
-    def test_every_step_the_workflow_pins_to_a_shard_is_counted_or_a_cache_miss_step(self):
+    def test_counted_steps_match_the_steps_the_workflow_pins_to_a_shard(self):
         pinned = re.findall(r"- name: (.+)\n(?:\s+id: .+\n)?\s+if: matrix\.shard == \d+", WORKFLOW.read_text())
-        cache_miss = {"Check out the populated-upgrade baseline", "Build the populated-upgrade baseline"}
         self.assertTrue(pinned)
-        self.assertLessEqual(set(pinned), refresher.SHARD_STEPS | cache_miss)
+        self.assertEqual(set(pinned), refresher.SHARD_STEPS)
 
     def test_a_log_without_a_targets_line_is_refused(self):
         with self.assertRaisesRegex(ValueError, "targets"):

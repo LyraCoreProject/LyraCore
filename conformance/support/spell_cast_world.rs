@@ -1,4 +1,4 @@
-// See conformance/README.md#scenario-batch-s1-data for provenance and scope.
+// See conformance/README.md#corpse-interaction-and-spell-cast-data for provenance and scope.
 pub const STATEMENTS: &[&str] = &[
     "DELETE FROM game_creature_level_stats WHERE entry = 6128",
     "DELETE FROM game_creature_defense WHERE entry = 6128",

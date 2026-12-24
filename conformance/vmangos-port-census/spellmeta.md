@@ -1,6 +1,6 @@
 # spellmeta census
 
-This census predates the vmangos port and cannot be regenerated: the importer no longer has a census mode.
+This [archived census](README.md) describes the importer at the time of the vmangos port.
 
 vmangos commit: `464179081673cfd240f7ffe7f0daf96bca0b5a70`. Classic SHA-256: `d2083bcd2670451279cbf93af138eadae04c6d183a4cd0ff0357047e4a565de6`. SQLite SHA-256: `a8ce8ecc8e9c9d00dfe23321d0763cf8aee19677c836f1e1b9acc15fb1fbd5c9`.
 
@@ -56,7 +56,7 @@ Removed (16): 12284, 12322, 12701, 12702, 12703, 12704, 12999, 13000, 13001, 130
 
 ## Compatibility Manifest
 
-Production findings, with source keys omitted here. The import prints the full findings. The approved-value Source Profile gate is due in S6c.
+These findings predate the Source Profile checks. The census omits source keys.
 
 ```json
 {

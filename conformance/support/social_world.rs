@@ -1,4 +1,4 @@
-// See conformance/README.md#climb-lane-l12-data for provenance and scope.
+// See conformance/README.md#social-and-query-data for provenance and scope.
 pub const FACTIONS: &[&str] = &[
     "DELETE FROM game_faction_template WHERE id = 1",
     "DELETE FROM game_faction_template WHERE id = 12",

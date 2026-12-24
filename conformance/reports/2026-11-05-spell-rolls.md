@@ -95,11 +95,11 @@ produces missing-sample findings and cannot become binomial rate evidence.
 The main workflow replays this scenario once with the first 16 hexadecimal digits of the merge
 SHA, after the public runs. It uses the union of held public signatures, normalized by level and
 seed slot, through the existing white-melee policy. A new signature calls for revert, without
-retry. This future merge sample cannot run before the merge exists.
+retry. This measurement excluded the merge sample.
 
 Harness PR [#55](https://github.com/LyraCoreProject/wire-harness/pull/55) merged as
 `004d8d740dbbc5d06548b6710d6ede0f682c3807`. Every main CI job passed and CI published
-`v0.2.0-conformance.19` at that commit. All three core pins advance together. The only accepted
+`v0.2.0-conformance.19` at that commit. The measurement used that release. The only accepted
 Reference Server replacement is the 12,433-byte Golden Trace with SHA-256
 `958c3f88f01d229477a7376bad28881fdba5c3d31e3bcd62f68d62533d97239f`; ADR 0007 retains both
 reference samples and the single approved exception. There was no new Reference Server capture.
@@ -128,7 +128,7 @@ The unmodified Tier 1 report has SHA-256
 `94946f0dccb860336ab32ca329a3a690e18156c2b593c66a00e3857836560af4`.
 
 `./conformance/baseline` regenerated the complete baseline from that report while checked out
-at the tested commit, then the task branch was restored. Only the 17 existing harness revisions
+at the tested commit. Only the 17 existing harness revisions
 changed; the new scenario already used conformance.19. No signature or scenario hash changed.
 No generated report or baseline was hand-edited. The remaining fast-CI compatibility fixes
 change evidence validation and its tests, not the Module or comparator outcomes.

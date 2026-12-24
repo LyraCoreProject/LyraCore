@@ -17,8 +17,9 @@ Rust tests, including Tier 1 macro declarations, and plain Python `unittest.Test
 The inventory uses Python 3 to parse Python source without importing it. It records source
 presence and never runs the named evidence tests.
 
-The [20 December ledger review](reports/2026-12-20-ledger.md) lists open findings,
-changes awaiting comparison and evidence counts by system.
+The [0.1 release ledger](reports/0.1-release-ledger.md) lists candidate fixes and outstanding
+checks. The [20 December review](reports/2026-12-20-ledger.md) records earlier findings
+and evidence counts by system.
 
 ## Schema version 1
 
@@ -246,7 +247,7 @@ pilot; nothing merges automatically. The reasons for the slow lane are in
 `features/`, `tier1-baseline.json` and `support/properties/` stay open, because a fix changes them.
 
 The workflow uses `pull_request_target`, runs only code from the base commit, and never checks out,
-imports or runs pull request content. It takes effect after it lands on `main`.
+imports or runs pull request content.
 
 ## White melee roll rates
 
@@ -260,10 +261,10 @@ signature cannot detect further worsening within that category.
 ## Direct-damage spell roll rates
 
 `spell_direct_damage_outcomes` extends [ADR 0007](../docs/adr/0007-statistical-roll-conformance.md).
-Partial counts cannot claim parity. The ledger's `known_gaps` hold its open findings.
+The [measurement report](reports/2026-11-05-spell-rolls.md) explains why a partial sample
+cannot establish parity.
 
 ## Taxi data
-
 
 `taxi_single_hop` uses the harness's money, known-flight-node and creature Fixture Verbs. The
 Operator transport calls the same debug reducers as the wire adapter. `debug_learn_taxi_node`
@@ -335,7 +336,7 @@ An implementer whose tier 1 result passes but whose audit reports differences re
 `./conformance/audit --scenario <id> --check`. An audit-only difference usually also means the tier 1
 fixture misses something; a scenario author can fix that fixture. After an improvement, run
 `./conformance/baseline <scenario>`, then review the changed signatures. Evidence refresh items use
-the full audit command, which chooses an unused report name; audit history is append-only.
+the command the scoreboard prints, which has an unused report name; audit history is append-only.
 
 The default tier 1 input is `.lyracore/conformance/tier1.json`. The latest audit is the JSON report
 under `conformance/reports/` with the greatest `recorded_at_unix_ms`, so those JSON files are live
@@ -471,10 +472,13 @@ Prepare the pinned Reference Server once with the harness's
 Stop it before a full audit. The full runner requires a clean core working tree and free Reference
 Server ports 13724 and 18085, and loopback ports 3000, 3724 and 8085.
 Pass the client Data path directly, or set it with `./lyracore config set client-data PATH`.
-All Docker commands run inside a `newgrp docker` heredoc:
+The wrapper runs the audit under `newgrp docker`. The report name defaults to today's date.
+
+The current CLI pin has not had its isolation review, so audits and scenario checks stop with an
+error until `REVIEWED_CLI_REVISION` in `conformance/audit.py` is updated.
 
 ```bash
-./conformance/audit --date 2026-10-28-c5 --client-data /path/to/client/Data
+./conformance/audit --client-data /path/to/client/Data
 ./conformance/scoreboard
 ```
 
@@ -588,7 +592,7 @@ copied mapping. Raw 5, 29 and 96 are not blanket support for Blink or Charge. Th
 kind-coverage count, not a check of parameters, targeting, quests, talents or complete spell
 behavior. Dispatch is `module/src/spell/cast/targeting.rs::apply_effect`.
 
-## Climb lane L12 data
+## Social and query data
 
 Tier 1 seeds the social, mail, ticket, page, query and meeting stone scenarios from
 `support/social_world.rs`, over the transaction world and the warrior stance Forms. Values come
@@ -618,14 +622,11 @@ Tier 1 uses `support/transaction_world.rs`, `support/character_world.rs` and
 come from the read-only SQLite snapshot at database commit
 `464179081673cfd240f7ffe7f0daf96bca0b5a70`. All text is fixture-authored.
 
-The vendor table stores restock seconds and offer flags but not condition links, so the fixture rows
-carry them. `ObjectMgr::IsVendorItemValid` ignores a limited offer with no restock time, so a zero
-restock would drop it from the Reference Server's list. Item 14526 uses condition 4000, content-patch
-equality with zero, so patch 10 must hide its offer (`Player::IsVendorItemVisible` and
-`CONDITION_WOW_PATCH` at pinned source `d9173eca`). The fixture omits that offer because
-`game_npc_vendor` cannot retain a condition link. This does not implement vendor conditions in
-gameplay; that gap remains in the ledger.
-The baselines record differences from unsupported data and gameplay without weakening comparison.
+The fixture includes restock times and offer flags. `ObjectMgr::IsVendorItemValid` ignores a
+limited offer with no restock time. The fixture omits the offer for item 14526 because
+condition 4000 requires content patch 0, so patch 10 hides it (`Player::IsVendorItemVisible`
+and `CONDITION_WOW_PATCH` at pinned source `d9173eca`). The [vendor tests](features/vendors/vendor_offers.toml)
+cover conditional sales separately.
 
 ## Skill unlearning data
 
@@ -649,7 +650,7 @@ Tier 1 seeds `talent_learning` from `support/trainer_world.rs`, for the warrior 
 them, and the spells of their ranks and Untalent Visual Effect (14867) from the World Source snapshot
 named below, converted as `spell.rs` converts them.
 
-## Scenario batch S1 data
+## Corpse, interaction and spell cast data
 
 Tier 1 seeds the scenarios of harness PRs #56–#61 from `support/corpse_world.rs`,
 `support/gameobject_world.rs`, `support/gossip_world.rs`, `support/spell_cast_world.rs` and
@@ -688,9 +689,9 @@ The seeds are smaller than an import, and each omission is inert for its scenari
   the SkillRaceClassInfo rows of their skill lines.
 - The four cast spells carry the header columns the cast path reads, and no form rows, reagents
   or spell metadata.
-- The gossip trainers carry no trainer offers: LyraCore shows the training option without them.
-- The wrong-class trainers 925 and 198 carry none of their 6 offers each. `validate_trainer_interaction`
-  refuses a Character of another class before the list or a purchase reads any offer.
+- The gossip fixture gives trainers 914 and 5484 one offer each. The trainer fixture does the
+  same for wrong-class trainers 925 and 198. `serves_pupil` requires a nonempty list before
+  it checks the Character's class and selects a refusal message.
 
 These are approved tier 1 fixtures, not imported world data or gameplay changes.
 
@@ -718,14 +719,15 @@ because no scenario fights them.
 
 ## Pet data
 
-Tier 1 seeds the pet scenarios from `support/pet_world.rs` on top of `support/transaction_world.rs`
-and `support/character_world.rs`, from the same World Source snapshot and 1.12 client DBCs as the
-S1 data, converted as the importer converts it: the Young Wolf (299), the Stable Master (6749) and
-the totem (13838) as `world_import_creatures.rs`,
-its CreatureFamily row as `dbc.rs`, Hunter pet level stats (entry 1) as `world_import_pets.rs`,
-their and the dwarf's faction templates as `dbc_source.rs`, the dwarf Hunter's start position,
-CharStartOutfit.dbc items with `playercreateinfo_item` counts and level 1 and 60 stats as
-`world_import.rs`, and the item templates the transaction seed lacks. The wolf's family passives
+Tier 1 adds `support/pet_world.rs` to the transaction and Character fixtures. It uses the same
+World Source snapshot and client DBCs as the [interaction fixtures](#corpse-interaction-and-spell-cast-data).
+The seed follows `world_import_creatures.rs` for the Young Wolf (299), Stable Master (6749)
+and totem (13838), `dbc.rs` for the CreatureFamily row, `world_import_pets.rs` for Hunter pet
+level stats (entry 1) and `dbc_source.rs` for faction templates. It follows `world_import.rs`
+for the dwarf Hunter's start position, CharStartOutfit.dbc items with `playercreateinfo_item`
+counts and level 1 and 60 stats. It also supplies item templates missing from the transaction seed.
+
+The wolf's family passives
 (vmangos `Pet::LearnPetPassives`) are its SkillLineAbility rows learned with the skill, as `dbc.rs`
 reads them, with their spell headers and no cast flags. Spell 17223 includes its five percent
 base armor effect for the retrieved wolf's CREATE. The remaining passives have no effect rows.
