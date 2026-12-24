@@ -183,6 +183,34 @@ Ledger lists all of them under `deliberate_deviations`.
 - An equipped Item cannot be put up for auction. An Item that has used some of its charges cannot be
   mailed or auctioned.
 
+## Licences
+
+LyraCore's own programs and Module are under MIT or Apache 2.0, at your option. A Release also
+contains the work of others:
+
+- **SpacetimeDB 2.14, modified by LyraCore.** SpacetimeDB is under the
+  [Business Source License 1.1](https://github.com/clockworklabs/SpacetimeDB/blob/v2.14.0/LICENSE.txt),
+  which is not an open source licence. Its Additional Use Grant says:
+
+  > You may make use of the Licensed Work provided your application or service uses the Licensed
+  > Work with no more than one SpacetimeDB instance in production and provided that you do not use
+  > the Licensed Work for a Database Service.
+  >
+  > A “Database Service” is a commercial offering that allows third parties (other than your
+  > employees and contractors) to access the functionality of the Licensed Work by creating tables
+  > whose schemas are controlled by such third parties.
+
+  If you run a Realm for others, read the licence. A Release has it in
+  `licenses/SpacetimeDB-LICENSE.txt`.
+- **Bun and the World Editor (Meld).** Each is under its own licence.
+
+The folder `licenses/` in a Release lists every third-party component and says where the source of
+the copyleft parts is.
+
+The files [`native-host/*.patch`](../native-host) in this repository contain SpacetimeDB source,
+which stays under the Business Source License. Three of them also contain Cranelift and Wasmtime
+source, which stays under Apache 2.0 with the LLVM exception.
+
 ## Report a problem
 
 Look in [Troubleshooting](./troubleshooting.md) first. Then open a

@@ -26,6 +26,10 @@ Fixes go into the next release. We do not patch older ones.
 A Package's Rust code runs inside the Module, and its Datascripts run on your machine. Install only
 Packages whose author you trust.
 
+The Host runs the Module as WebAssembly with Wasmtime 39. LyraCore 0.1 does not treat a Module as
+untrusted code. Publish only a Module that you built from source you trust. Only the Operator can
+publish one.
+
 ## Report a vulnerability
 
 Send a private message to a maintainer on the [LyraCore Discord](https://discord.gg/Gakp3XF3D4).
