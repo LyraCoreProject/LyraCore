@@ -35,7 +35,7 @@ The older snapshot behind `lyracore import --pinned` may stop being downloadable
 A script played twelve paths on a full imported world, against a release candidate. Later changes
 touched the world import, the installer, the Package tools and the World Editor, not the rules of
 play. The last candidate before the release then passed a shorter walk of three of these paths, with
-75 steps and no failure. In the full walk's final runs 647 steps passed and none failed. For 178 of
+78 steps and no failure. In the full walk's final runs 825 steps passed and none failed. For 178 of
 those steps an Operator helped to set up the situation, for example with a teleport, a level or an
 Item. Two steps in the Deadmines failed at their first attempt, after the Character died in a fight,
 and passed when the script ran the path again.
