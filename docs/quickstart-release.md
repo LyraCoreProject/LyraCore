@@ -361,8 +361,10 @@ contains the work of others:
   `licenses/SpacetimeDB-LICENSE.txt`.
 - **Bun and the World Editor (Meld).** Each is under its own licence.
 
-The folder `licenses/` in a Release lists every third-party component and says where the source of
-the copyleft parts is.
+The folder `licenses/` in a Release lists the Rust crates and npm packages by name and version. It
+holds the licence texts of the native libraries and the World Editor's own notices, and says where
+the source of the copyleft parts is. Bun is included as its upstream binary, with its own licence
+file. We do not claim a complete list of what that binary contains.
 
 The files [`native-host/*.patch`](../native-host) in this repository contain SpacetimeDB source,
 which stays under the Business Source License. Three of them also contain Cranelift and Wasmtime
