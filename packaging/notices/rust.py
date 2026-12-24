@@ -21,11 +21,13 @@ def output(root, *args):
 
 def verify_cargo():
     cargo = Path(output(".", "rustup", "which", "--toolchain", TOOLCHAIN, "cargo"))
-    if sha256(cargo.read_bytes()).hexdigest() != CARGO_SHA256:
+    host = output(".", cargo, "-vV").split("host: ")[1].splitlines()[0]
+    if host == LINUX and sha256(cargo.read_bytes()).hexdigest() != CARGO_SHA256:
         raise ValueError(f"expected official Linux x86_64 Cargo {TOOLCHAIN} at {cargo}")
     for directory in [".", "native-host"]:
         if f'channel = "{TOOLCHAIN}"' not in Path(directory, "rust-toolchain.toml").read_text():
             raise ValueError("review Rust.txt and the Cargo digest for the new Rust version")
+    return host
 
 
 def graph(root, packages, target=LINUX, features=()):
@@ -68,12 +70,12 @@ def graph(root, packages, target=LINUX, features=()):
 
 
 def inventory(cli, host, features):
-    verify_cargo()
+    target = verify_cargo()
     return dict([
-        *graph(cli, ["lyracore-cli"]),
-        *graph(".", ["lyracore-importer", "lyracore-package-delta"]),
+        *graph(cli, ["lyracore-cli"], target),
+        *graph(".", ["lyracore-importer", "lyracore-package-delta"], target),
         *graph(".", ["lyracore-module"], WASM, ["--features", features]),
-        *graph(host, ["spacetimedb-standalone", "spacetimedb-cli"]),
+        *graph(host, ["spacetimedb-standalone", "spacetimedb-cli"], target),
     ])
 
 
@@ -186,4 +188,4 @@ def render(programs, bun=False):
             rows.append(f"| {package['name']} | {package['version']} | {declared} | {selected} | {', '.join(refs)} |")
         sections.extend([f"## {program}", "\n".join(rows)])
     sections.extend(f"## Text {i}\n\n````text\n{text}\n````" for text, i in appendix.items())
-    return "\n\n".join(sections) + "\n"
+    return "\n".join(line.rstrip() for line in "\n\n".join(sections).splitlines()) + "\n"
