@@ -439,8 +439,8 @@ mod realm_address_tests {
     #[test]
     fn a_valid_address_is_accepted_and_trimmed() {
         assert_eq!(
-            validate_realm_address("  159.69.88.70:8085\n"),
-            Ok("159.69.88.70:8085".to_string())
+            validate_realm_address("  203.0.113.7:8085\n"),
+            Ok("203.0.113.7:8085".to_string())
         );
         assert_eq!(
             validate_realm_address("realm.example.com:8085"),
