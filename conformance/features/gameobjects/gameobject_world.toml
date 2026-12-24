@@ -21,7 +21,7 @@ tests = [
     { path = "module/src/gameobject.rs", function = "random_respawn_rolls_before_scaling_above_realm_population", rung = "unit" },
     { path = "module/src/gameobject/lifecycle/rifts.rs", function = "each_rift_replenishes_only_its_own_zone", rung = "unit" },
     { path = "module/src/game_events/invasions.rs", function = "rifts_consume_fifty_kills_or_an_hour_once_and_stop_at_boss", rung = "unit" },
-    { path = "module/src/gameobject/lifecycle/fireworks.rs", function = "speakers_cheer_at_the_edges_and_fire_ten_big_rockets_after_midnight", rung = "unit" },
+    { path = "module/src/gameobject/lifecycle/fireworks.rs", function = "speakers_cheer_at_show_boundaries_and_once_after_midnight", rung = "unit" },
     { path = "importer/src/world_import_gameobjects_tests.rs", function = "vmangos_gameobjects_select_versions_and_keep_disabled_spawns_hidden", rung = "unit" },
     { path = "module/src/creatures/dire_maul_reactions.rs", function = "fixed_trap_only_catches_slipkik_inside_two_surface_yards", rung = "unit" },
     { path = "module/src/creatures/redpath.rs", function = "joseph_stops_a_yard_beyond_both_models_without_backtracking", rung = "unit" },
@@ -125,6 +125,12 @@ description = "G01 Script command 9 accepts a named fishing hole where the refer
 path = "importer/src/eventai_vmangos_scripts.rs"
 symbol = "gameobject_command"
 evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/ScriptMgr.cpp#L345-L358"
+
+[[known_gaps]]
+description = "G02 Holiday fireworks shows do not launch rockets in 0.1. Launch positions are absent and will come from imported world data or a Package."
+path = "module/src/gameobject/lifecycle/fireworks.rs"
+symbol = "pulse"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/scripts/world/fireworks_show.cpp"
 
 [vmangos]
 commit = "d9173eca3ea08dd985c52dabbcc826898d1d0b77"
