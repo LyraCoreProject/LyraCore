@@ -1527,7 +1527,8 @@ visible slots. Repair applies the same rule to stored cast auras.
 The caster's own Aura of such a spell is the source. Two private tables in
 `module/src/spell/area_aura.rs` hold the links: `game_area_aura_source` lists the source Aura ids
 and `game_area_aura_copy` maps each copy to its source. The Aura insert and delete paths keep both
-current. Each Aura pass, once a second, follows vmangos `AreaAura::Update`:
+current. Each area Aura pass, `tick_ground_areas` ten times a second while a source or a Ground Area
+exists, follows vmangos `AreaAura::Update`:
 
 - A party Aura reaches the living members of the owner's Subgroup within the effect radius, and
   their pets. It skips a dead member, a member in a Duel with someone else, an unfriendly one, and
@@ -1552,6 +1553,10 @@ current. Each Aura pass, once a second, follows vmangos `AreaAura::Update`:
   entry, and a refresh of the Aura, records it again, so a Character's own Aura spreads again after
   login. A pet leaves the world without its Auras. A Character Transfer moves the sources and leaves
   the copies behind.
+- A source whose caster no Character owns gives out no copies while the creature tick leaves the
+  caster asleep, as vmangos updates no unit in an inactive cell. Its copies stay on sleeping units,
+  and the pass still checks a copy on an awake one. The first pass after the caster wakes brings all
+  copies up to date.
 - A totem's own party Aura holds no amount, as vmangos gives it `SPELL_AURA_NONE`; its copies take
   the effect's base points.
 
@@ -2301,7 +2306,7 @@ more and is gone. The tick due at an Aura's end lands on that end's map update, 
 refresh, death, Transfer or new cast after it cannot lose the tick. The table holds no Character's
 rows.
 
-The Aura pass, `game_aura_schedule` once a second, sheds expired Auras, spreads area Auras, runs
+The Aura pass, `game_aura_schedule` once a second, sheds expired Auras, runs
 channel range checks and charm heartbeats, and deals any periodic tick still overdue, as after the
 publish that adds the wake. A Ground Area's Auras tick in the Ground Area pass.
 

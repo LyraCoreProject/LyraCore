@@ -4,6 +4,7 @@ use lyracore_package_delta::fixture_ids::TEST_WOLF_ENTRY;
 use lyracore_package_delta::packed_spell_effect_id;
 use lyracore_shared::constants::{type_mask, unit_flags};
 use lyracore_shared::guid;
+use lyracore_shared::spatial::cell_id_at;
 use lyracore_shared::spell::taxonomy::{
     A_MOD_STAT, CAST_FLAG_AREA_AURA, CAST_FLAG_CHANNELED, CAST_FLAG_PET_AREA_AURA, E_SUMMON_PET,
     P_ENTRY, P_STAT_ID, SPELL_ATTR_PASSIVE, STAT_STR, TOTEM_TYPE, T_SELF, T_TARGET_ALLY,
@@ -41,8 +42,13 @@ const CHANNELLED_AURA: u32 = 5_137_410;
 const DISMISS: &str = "117440515";
 const TOTEM: u64 = guid::compose(guid::UNIT, 13_742);
 const TRANSFER: &str = "513740";
-// One Aura pass: game_aura_schedule runs every second, 20 ticks of the 50 ms virtual clock.
+// A second of the 50 ms virtual clock: ten area Aura passes and one tick_auras pass.
 const AURA_PASS_TICKS: &str = "20";
+const ONE_AREA_AURA_PASS_TICKS: &str = "2";
+const PACK_LEADER: u64 = guid::compose(guid::UNIT, 13_744);
+const PACKMATE: u64 = guid::compose(guid::UNIT, 13_745);
+// Far past the cells a Character keeps awake.
+const ASLEEP_YD: f32 = 1_000.0;
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
@@ -527,6 +533,120 @@ fn a_channelled_party_aura_runs_on_when_a_members_copy_goes() {
     );
 }
 
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_sleeping_creature_spreads_its_party_aura_one_pass_after_it_wakes() {
+    let shard = stage("creature-aura-waking");
+    pack(&shard);
+    teleport_character(&shard, ASLEEP_YD);
+    cast(&shard, PACK_LEADER, PARTY_AURA);
+    pass(&shard);
+    assert!(
+        auras(&shard, PACKMATE).is_empty(),
+        "vmangos updates no area Aura in an inactive cell"
+    );
+
+    teleport_character(&shard, -ASLEEP_YD);
+    shard.assert_call("debug_advance_roll_batch", &[ONE_AREA_AURA_PASS_TICKS]);
+    assert_eq!(
+        auras(&shard, PACKMATE),
+        vec![(PARTY_AURA, PACK_LEADER, PARTY_AURA_POINTS)]
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_active_creature_spreads_its_party_aura_with_nobody_near() {
+    let shard = stage("creature-aura-active");
+    pack(&shard);
+    shard.insert_row(
+        "game_creature_ai_state",
+        &[
+            ("creature_guid", &PACK_LEADER),
+            ("active_object", &true),
+            ("wakes_cells", &false),
+        ],
+    );
+    teleport_character(&shard, ASLEEP_YD);
+    cast(&shard, PACK_LEADER, PARTY_AURA);
+    pass(&shard);
+    assert_eq!(
+        auras(&shard, PACKMATE),
+        vec![(PARTY_AURA, PACK_LEADER, PARTY_AURA_POINTS)]
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn copies_go_at_once_when_a_sleeping_creature_loses_its_aura_or_dies() {
+    let shard = stage("creature-aura-asleep-end");
+    pack(&shard);
+    let spread_then_sleep = || {
+        cast(&shard, PACK_LEADER, PARTY_AURA);
+        pass(&shard);
+        teleport_character(&shard, ASLEEP_YD);
+        pass(&shard);
+        assert_eq!(
+            auras(&shard, PACKMATE),
+            vec![(PARTY_AURA, PACK_LEADER, PARTY_AURA_POINTS)],
+            "a sleeping pack keeps the copies it has"
+        );
+    };
+    spread_then_sleep();
+    shard.assert_call(
+        "debug_shed_spell_auras",
+        &[&PACK_LEADER.to_string(), &PARTY_AURA.to_string()],
+    );
+    assert!(auras(&shard, PACKMATE).is_empty());
+
+    teleport_character(&shard, -ASLEEP_YD);
+    spread_then_sleep();
+    shard.assert_call(
+        "debug_kill_creature",
+        &[&CHARACTER.to_string(), &PACK_LEADER.to_string()],
+    );
+    assert!(auras(&shard, PACKMATE).is_empty());
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_character_who_leaves_a_creature_asleep_loses_its_copy() {
+    let shard = stage("creature-aura-left-behind");
+    pack(&shard);
+    cast(&shard, PACK_LEADER, PARTY_AURA);
+    pass(&shard);
+    assert_eq!(
+        auras(&shard, CHARACTER),
+        vec![(PARTY_AURA, PACK_LEADER, PARTY_AURA_POINTS)],
+        "the Character shares the creature's faction template"
+    );
+
+    teleport_character(&shard, ASLEEP_YD);
+    shard.assert_call("debug_advance_roll_batch", &[ONE_AREA_AURA_PASS_TICKS]);
+    assert!(auras(&shard, CHARACTER).is_empty());
+}
+
+/// Two creatures of the Character's faction template that no Character owns.
+fn pack(shard: &Standalone) {
+    creature(shard, PACK_LEADER, 0, 3.0);
+    creature(shard, PACKMATE, 0, 6.0);
+}
+
+fn teleport_character(shard: &Standalone, yards: f32) {
+    let (map_id, x, y, z) = caster_position(shard);
+    shard.assert_call(
+        "debug_teleport",
+        &[
+            &CHARACTER.to_string(),
+            &map_id.to_string(),
+            &(x + yards).to_string(),
+            &y.to_string(),
+            &z.to_string(),
+            "0",
+        ],
+    );
+}
+
 fn stage(name: &str) -> Standalone {
     let mut shard = Standalone::start(name);
     shard.publish_module();
@@ -739,6 +859,7 @@ fn creature(shard: &Standalone, creature_guid: u64, owner: u64, offset: f32) -> 
             ("x", &(x + offset)),
             ("y", &y),
             ("z", &z),
+            ("cell", &cell_id_at(x + offset, y)),
             ("type_mask", &type_mask::CREATURE),
             ("entry", &TEST_WOLF_ENTRY),
             ("scale_x", &1.0f32),

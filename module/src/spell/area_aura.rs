@@ -4,6 +4,7 @@ use lyracore_shared::spell::taxonomy::{CAST_FLAG_AREA_AURA, CAST_FLAG_PET_AREA_A
 use spacetimedb::{table, ReducerContext, Table};
 
 use crate::combat::reach::bounding_radius;
+use crate::creatures::tick::AwakeCells;
 use crate::spell::cast::{aura_points, place_aura, AuraPlacement};
 use crate::spell::tables::SPELL_ATTR_EX3_ONLY_ON_PLAYER;
 use crate::spell::SPELL_ATTR_PASSIVE;
@@ -174,9 +175,11 @@ pub(crate) fn spread(ctx: &ReducerContext) {
         .iter()
         .map(|source| source.aura_id)
         .collect();
+    let cells = std::cell::LazyCell::new(|| AwakeCells::read(ctx));
+    let awake = |unit: &WorldEntity| cells.contains(ctx, unit);
     for aura_id in sources {
         match ctx.db.game_aura().id().find(aura_id) {
-            Some(source) => keep_in_step(ctx, &source),
+            Some(source) => keep_in_step(ctx, &source, awake),
             None => {
                 ctx.db.game_area_aura_source().aura_id().delete(aura_id);
             }
@@ -260,8 +263,25 @@ pub(super) fn synchronize(source: &Aura, copy: &mut Aura) -> bool {
 }
 
 // A source whose caster left the world stops being one until the caster enters it again.
-fn keep_in_step(ctx: &ReducerContext, source: &Aura) {
-    let caster = ctx.db.game_world_entity().guid().find(source.caster_guid);
+fn keep_in_step(ctx: &ReducerContext, source: &Aura, awake: impl Fn(&WorldEntity) -> bool) {
+    let entities = ctx.db.game_world_entity();
+    let caster = entities.guid().find(source.caster_guid);
+    let asleep = caster
+        .as_ref()
+        .is_some_and(|caster| reaches_creature_group(ctx, caster) && !awake(caster));
+    let mut copies = copies_of(ctx, source.id);
+    if asleep {
+        // A holder can leave a sleeping caster behind, as by a teleport.
+        copies.retain(|copy| {
+            entities
+                .guid()
+                .find(copy.target_guid)
+                .is_none_or(|holder| awake(&holder))
+        });
+        if copies.is_empty() {
+            return;
+        }
+    }
     let spell = ctx.db.game_spell().spell_id().find(source.spell_id);
     let reach = spell.as_ref().and_then(reach_of);
     let effect = ctx.db.game_spell_effect().id().find(source.effect_id);
@@ -278,7 +298,7 @@ fn keep_in_step(ctx: &ReducerContext, source: &Aura) {
         caster,
         reach,
     };
-    let (kept, leaving): (Vec<Aura>, Vec<Aura>) = copies_of(ctx, source.id)
+    let (kept, leaving): (Vec<Aura>, Vec<Aura>) = copies
         .into_iter()
         .partition(|copy| keeps_copy(ctx, &area, copy.target_guid));
     crate::spell::shed_auras(ctx, leaving);
@@ -290,6 +310,9 @@ fn keep_in_step(ctx: &ReducerContext, source: &Aura) {
         if synchronize(source, &mut copy) {
             copy.update(ctx);
         }
+    }
+    if asleep {
+        return;
     }
     // vmangos passes over a unit only when it holds the rank its level takes now, so a member
     // who levels past its copy's rank gets the higher one.
