@@ -2,7 +2,6 @@
 use super::*;
 pub(crate) mod dusty_rug;
 mod fireworks;
-mod positions;
 mod rifts;
 
 #[derive(spacetimedb::SpacetimeType, Clone, Debug, PartialEq, Eq)]

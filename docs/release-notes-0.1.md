@@ -111,6 +111,7 @@ those edits.
 - **The player limit is not measured.** Creature updates are scheduled every 125 ms. With 20 players
   moving and fighting on a full world they ran on schedule, and one update took 39 ms at the median
   and 64 ms at the 95th percentile. We have not tested more players than that.
+- Holiday fireworks shows do not launch rockets.
 
 ## What a restart does
 
