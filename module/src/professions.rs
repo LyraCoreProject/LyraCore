@@ -279,8 +279,7 @@ fn require_gear(ctx: &ReducerContext, entry: u32) -> Result<(), String> {
     Ok(())
 }
 
-// The gateway and debug reducers supply no recipe spell. Native casts train
-// through the actual SkillLineAbility after the item operation succeeds.
+// Native casts train via SkillLineAbility after success. Direct calls have no recipe spell.
 pub(crate) fn apply_disenchant(
     ctx: &ReducerContext,
     guid: u64,

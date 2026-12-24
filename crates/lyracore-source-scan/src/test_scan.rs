@@ -100,7 +100,7 @@ pub fn repo_root() -> std::path::PathBuf {
         .to_path_buf()
 }
 
-// A missing file is optional only when its entire owning Package or private tooling root is absent.
+// Skip a missing file only when its owning Package or its `scripts/` root is absent.
 fn optional_owner(rel: &str) -> Option<String> {
     let mut segs = rel.split('/');
     match segs.next()? {

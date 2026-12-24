@@ -1998,10 +1998,7 @@ fn casts(
     Ok(())
 }
 
-/// A creatures reimport keeps the display rows of Operator templates. Before this importer, the
-/// Operator Content API numbered a new display row just above the highest stored id, so an import
-/// that adds creatures can reach a kept `(id, entry)`; the import then refuses to run before its
-/// first write and names the creatures whose displays must move.
+/// Refuse before the first write and name Operator creatures whose display IDs overlap the import.
 pub(super) fn require_kept_display_ids_clear(
     loads: &[TableLoad],
     kept: impl FnOnce() -> Result<Vec<(u64, u32)>>,

@@ -1988,8 +1988,7 @@ fn spawn_load(
     .at_most(SPAWNS_PER_CALL)
 }
 
-// About 12 µs a spawn and 32 µs a placement (AOI and collider) on 2026-12-02's laptop, so one
-// call inserts for under 70 ms; a reimport's first call also clears, as `main`'s did.
+// At ~12 µs/spawn and ~32 µs/placement, inserts take <70 ms per batch, excluding the clear.
 const SPAWNS_PER_CALL: usize = 5_000;
 const PLACEMENTS_PER_CALL: usize = 2_000;
 
@@ -4260,8 +4259,7 @@ pub(crate) fn emit_plan(
     Ok(())
 }
 
-/// One load of every table ADR 0011 step 5 moved in the world families, built by the families'
-/// own builders from their test fixtures.
+/// One fixture load per table built by the world families in ADR 0011, step 5.
 #[cfg(test)]
 pub(crate) fn world_sample_loads() -> Vec<TableLoad> {
     let mut loads = loot_tests::sample_loads();
