@@ -1,0 +1,53 @@
+# Source access
+
+## Covered Rust sources
+
+The following archives contain the exact crate sources under their original terms.
+You can download them without charge. The covered files retain their source rights.
+See MPL-2.0.txt and CDDL-1.0.txt for the full licences.
+
+@CRATES@
+
+## Bun 1.4.3
+
+The unmodified executable comes from bun-v1.4.3, commit
+[c6da4a4d3010e5553438c60f6bd76d981976867c](https://github.com/oven-sh/bun/archive/c6da4a4d3010e5553438c60f6bd76d981976867c.tar.gz).
+It statically links JavaScriptCore and WebCore from WebKit (LGPL 2.0)
+and TinyCC (LGPL 2.1). See LGPL-2.0.txt and LGPL-2.1.txt. The build pins are:
+
+- [oven-sh/WebKit 0c06faadf65bf8e8c8ad3a5a8aca83e1e9ed653f](https://github.com/oven-sh/WebKit/archive/0c06faadf65bf8e8c8ad3a5a8aca83e1e9ed653f.tar.gz)
+  in [webkit.ts](https://github.com/oven-sh/bun/blob/bun-v1.4.3/scripts/build/deps/webkit.ts).
+- [oven-sh/tinycc 05f0fafaa3be31e31d7b4b5c17dc60f62c991171](https://github.com/oven-sh/tinycc/archive/05f0fafaa3be31e31d7b4b5c17dc60f62c991171.tar.gz)
+  in [tinycc.ts](https://github.com/oven-sh/bun/blob/bun-v1.4.3/scripts/build/deps/tinycc.ts)
+  with [tcc.h.patch](https://github.com/oven-sh/bun/blob/bun-v1.4.3/patches/tinycc/tcc.h.patch).
+
+Follow [Bun's build instructions](https://github.com/oven-sh/bun/blob/bun-v1.4.3/CONTRIBUTING.md)
+in that source tree. Bun-LICENSE.md gives these commands to rebuild with a local WebKit:
+
+```sh
+git clone https://github.com/oven-sh/WebKit vendor/WebKit
+bun sync-webkit-source
+bun run build:local
+```
+
+Apply your WebKit changes after the sync step. This archive does not include
+relinkable object files or a verified relink kit. For Bun's zstd we choose BSD over GPLv2.
+
+## Modified SpacetimeDB 2.14.0
+
+Upstream is [Clockwork Laboratories' 7c3ee551755dc0152d9e0b0d5241fff939d3eda0](https://github.com/clockworklabs/SpacetimeDB/archive/7c3ee551755dc0152d9e0b0d5241fff939d3eda0.tar.gz).
+The LyraCore release tag v@VERSION@ identifies the [native-host directory](https://github.com/LyraCoreProject/LyraCore/tree/v@VERSION@/native-host).
+See `native-host/*.patch` and `native-host/prepare-host.py` for the patches,
+manifest edits and copied sources. For this build see also
+[the exact Core revision](https://github.com/LyraCoreProject/LyraCore/tree/@CORE@/native-host).
+
+The Native Host includes two modified crates under Apache-2.0 WITH LLVM-exception
+(see Apache-2.0-LLVM.txt). LyraCore changed cranelift-codegen 0.126.1 in
+`cranelift-exception-tables.patch`, `dev-reload-bodies.patch` and `dev-reload-speed.patch`.
+The last two also change wasmtime-internal-cranelift 39.0.1.
+
+At build time the [LyraCore CLI](https://github.com/LyraCoreProject/lyracore-cli/blob/@CLI@/src/cmd/build.rs)
+applies `patch_schema_diagnostics` to `crates/cli/src/schema_extract.rs` in
+`spacetime` (see also `src/cmd/build/schema_diagnostics.rs`). It applies
+`patch_release_host_logs` to `crates/core/src/startup.rs` and
+`crates/standalone/src/native_stop.rs` for the Host.
