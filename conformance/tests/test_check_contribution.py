@@ -218,7 +218,7 @@ class LaneTests(unittest.TestCase):
         self.assertEqual(verdict.findings, ())
 
     def test_maintainer_only_paths_are_slow(self):
-        for path in (".github/workflows/rust.yml", ".claude/skills/x/SKILL.md", ".codex/a",
+        for path in (".github/workflows/rust.yml", ".claude/skills/x/SKILL.md", ".codex/a", ".agents/a",
                      ".cargo/config.toml", "AGENTS.md", "CLAUDE.md", "CODING_STANDARDS.md",
                      "CONTRIBUTING.md", "LICENSE-MIT", ".wire-harness-rev", ".lyracore-cli-rev",
                      "rust-toolchain.toml", "install.sh", "lyracore", "deploy/realm.service",
@@ -329,6 +329,25 @@ class LaneTests(unittest.TestCase):
                 mixed = dataclasses.replace(facts, changed_paths=changed)
                 self.assertIs(check.decide(mixed).lane, check.Lane.FAILED)
         incomplete = dataclasses.replace(facts, paths_complete=False)
+        self.assertIs(check.decide(incomplete).lane, check.Lane.FAILED)
+
+    def test_a_pull_request_without_testable_rust_is_slow_and_needs_no_evidence(self):
+        facts = dataclasses.replace(Contribution().facts(), body="A new importer option.", files={})
+        for changed in (("scripts/check",), ("docs/quickstart.md", "lyracore-icon.svg"),
+                        ("conformance/features/weather.toml",), ("native-host/src/relay.rs",),
+                        ("native-host/src/relay.rs", "native-host/README.md")):
+            with self.subTest(changed=changed):
+                verdict = check.decide(dataclasses.replace(facts, changed_paths=changed))
+                self.assertIs(verdict.lane, check.Lane.SLOW)
+                self.assertEqual(kinds(verdict), ["no_rust_change"])
+                text = check.render(verdict, PR)
+                self.assertNotIn("evidence is valid", text)
+                self.assertIn("needs no evidence", text)
+        for changed in (("scripts/check", "module/src/weather.rs"), ("importer/src/main.rs",)):
+            with self.subTest(changed=changed):
+                rust = dataclasses.replace(facts, changed_paths=changed)
+                self.assertEqual(kinds(check.decide(rust)), ["missing_evidence"])
+        incomplete = dataclasses.replace(facts, changed_paths=("scripts/check",), paths_complete=False)
         self.assertIs(check.decide(incomplete).lane, check.Lane.FAILED)
 
     def test_dependency_manifests_are_slow(self):
@@ -445,7 +464,7 @@ class RenderTests(unittest.TestCase):
         self.assertIn("weather_stays_calm", text)
 
     def test_every_finding_renders_a_sentence(self):
-        for kind in ("maintainer_author", "missing_evidence", "malformed_evidence", "wrong_head",
+        for kind in ("maintainer_author", "markdown_only", "no_rust_change", "missing_evidence", "malformed_evidence", "wrong_head",
                      "wrong_merge_base", "test_not_passing", "scenario_exit", "scenario_digest",
                      "baseline_unreadable", "incomplete_file_list", "uninspected",
                      "maintainer_path", "deliberate_deviation", "unreadable_ledger", "schema",

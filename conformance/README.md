@@ -235,6 +235,9 @@ The `Contribution check` workflow judges a pull request whose author cannot writ
 repository. For an author who can, and for a pull request that changes only Markdown, it reports
 "not applicable" and passes. A maintainer can run it by hand with a pull request number.
 
+A pull request that changes no Rust file outside `native-host/` needs no evidence, because the
+evidence command has no test to run for it. The check passes and names the slow lane.
+
 The check fails when the description has no evidence section, a malformed one or more than one;
 when the evidence `head` or `merge_base` is wrong; when a test does not pass at the head; or when a
 scenario did not exit 0 or its `signature_digest` differs from the head's `tier1-baseline.json`.
