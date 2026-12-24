@@ -34,13 +34,12 @@ the last reference to the old page, the page goes back to the bounded page pool.
 
 ### Space for recovery
 
-On the alpha.5 workload, an uncompressed snapshot occupied about 2 GiB and the log rotated
-about every 19 minutes. With the default 1 GiB segment size, expect about 5–6 GiB of history
-after cleanup and between rotations. That covers two snapshots, about one full segment and
-the growing segment. Allow space for a third snapshot during rotation, the rest of the project,
-and growth. This estimate is not a quota. Large transactions, slow or failed cleanup, locked
-or invalid snapshots and daily Module logs can use more space. Monitor free space and rotate
-logs separately.
+On a full world with an earlier build, an uncompressed snapshot occupied about 2 GiB and the log
+rotated about every 19 minutes. With the default 1 GiB segment size, expect about 5–6 GiB of history
+after cleanup and between rotations. That covers two snapshots, about one full segment and the
+growing segment. Allow space for a third snapshot during rotation, the rest of the project, and
+growth. This estimate is not a quota. Large transactions, slow or failed cleanup, locked or invalid
+snapshots and daily Module logs can use more space. Monitor free space and rotate logs separately.
 
 ## Legacy deployments with an external pruner
 

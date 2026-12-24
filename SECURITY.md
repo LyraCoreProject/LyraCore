@@ -41,6 +41,8 @@ We treat these as vulnerabilities, in an early release too:
 - a player gets GM commands or other Operator rights without a grant;
 - someone who is not the Operator can change the Realm through the HTTP port;
 - someone can log on to an Account without its password, or read its verifier or Session key;
+- a player or a stranger can stop the Realm or damage its data with a few messages, rather than with
+  a flood of traffic;
 - a client, a web page or an imported file can run code on the Operator's machine.
 
 We know about these, and they are documented. Do not report them as vulnerabilities:
@@ -48,6 +50,8 @@ We know about these, and they are documented. Do not report them as vulnerabilit
 - movement cheats with a modified client;
 - a player or a stranger who slows or fills a Realm with traffic;
 - chat and mail that can be read on the network;
+- programs and users on the same machine that can read Characters, mail and nearby chat through the
+  HTTP port;
 - `.speed` and `.tele`, which every new Account has in 0.1;
 - anything that needs the Operator's own files or credentials.
 

@@ -14,15 +14,15 @@ To install it, follow [Run the Official Release](./quickstart-release.md).
 ## What you need
 
 - Linux x86_64 with glibc 2.35 or later, such as Ubuntu 22.04 or Debian 12. There is no macOS or
-  Windows build. On Windows you can run the Linux Release in WSL2, which we do not test on every
-  change. See the [Windows guide](./windows.md).
+  Windows build. On Windows you can run the Linux Release in WSL2, but we have not tested that route
+  yet. See the [Windows guide](./windows.md).
 - OpenSSL 3 or newer, and `python3` for the world import.
 - WebKitGTK 4.1, only if you use the World Editor. `lyracore editor` names the package if it is
   missing.
 - Your own 1.12.1 client. LyraCore ships no game client and no game data.
-- 20 GiB of free disk to start with, and about 4 GiB of memory for the Realm during the import, plus
-  memory for the importer.
-- 15 to 30 minutes for the full import on 8 to 12 cores, and longer on fewer. It reads your client's
+- 20 GiB of free disk to start with. The installed Release takes about 390 MB of its own.
+- 8 GiB of memory is enough, also during the import.
+- About 15 minutes for the full import on 8 cores, and longer on fewer. It reads your client's
   `Data/` folder and downloads the vMaNGOS world database.
 
 Each import takes the newest vMaNGOS snapshot, so your world can differ from the one we tested.
@@ -81,6 +81,7 @@ those edits.
   encounters have no gameplay support yet.
 - **You cannot upgrade.** 0.1 updates no Realm in place, and a Realm made with an earlier
   build cannot be carried over. Make a new project folder, start a fresh Realm and import again.
+  Accounts and Characters made with 0.1 will not carry over to 0.2.
 - **A Realm has one Shard.** Split Realms, with several Shards, are not supported in 0.1.
 - **It is not safe for a public Realm.** A modified client can cheat its movement, because the Module
   records impossible movement but does not refuse it. One player can slow the Realm for everyone,
@@ -94,8 +95,15 @@ those edits.
   through it. Other users of the same machine can still connect to it, so do not run a Realm on a
   machine you share with people you do not trust.
 - **Every new Account can use `.speed` and `.tele`.** These Alpha Test Tools let any player run faster
-  and teleport to a fixed list of outdoor places. To turn them off for one Account, run these in the
-  project folder, with the Account name in capitals:
+  and teleport to a fixed list of outdoor places. To turn them off for every Account that you create
+  from now on, run this in the project folder before you create Accounts for other people:
+
+  ```bash
+  lyracore sql "UPDATE game_alpha_test_tools_enrollment SET enabled = false WHERE id = 0"
+  ```
+
+  Accounts that exist already keep the tools until you turn them off one by one. To do that, run
+  these, with the Account name in capitals:
 
   ```bash
   lyracore sql "SELECT id FROM game_account WHERE username = 'NAME'"
@@ -103,7 +111,7 @@ those edits.
   ```
 
   All other [staff commands](./commands.md#gm-level-1-and-above) need a grant from
-  `lyracore character gm NAME true`, which covers every Character on that Account.
+  `lyracore character gm NAME true`, which gives GM level 3 to every Character on that Account.
 - **The World Editor window can stay blank.** We saw this on one Linux desktop: KDE on Wayland with
   an NVIDIA card and WebKitGTK 2.54.1. The window opens and shows nothing. The Realm is not affected,
   and we have not yet confirmed the cause. The same build draws correctly in our tests on Linux

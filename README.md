@@ -6,6 +6,8 @@ LyraCore is a World of Warcraft 1.12.1 server written in Rust on [SpacetimeDB](h
 All game state and rules live in the database. You add content with Packages, without editing core
 files, and players connect with an unmodified client.
 
+[Website](https://lyracoreproject.github.io/) · [Docs](https://lyracoreproject.github.io/docs/) · [Discord](https://discord.gg/Gakp3XF3D4)
+
 > **An early release for people you trust.**
 > Run LyraCore on your own machine, or on a home network of people you trust. Do not host a public
 > Realm: a modified client can cheat its movement, one player can slow the Realm for everyone, and
@@ -19,29 +21,40 @@ You need a World of Warcraft 1.12.1 client, build 5875. None is distributed here
 
 ```bash
 curl -sSfLO https://raw.githubusercontent.com/LyraCoreProject/LyraCore/v0.1.0/install.sh
-sh install.sh
 ```
 
-The installer asks which of two installs you want. The Official Release runs a Realm with nothing
-to compile. A Source Checkout is for changing LyraCore itself. `--release` and `--source` answer
-the question in advance. Both sections below use the `install.sh` that you downloaded here.
+This downloads the installer and runs nothing. You can read it first. Then choose one of the two
+installs below. The Official Release runs a Realm with nothing to compile. A Source Checkout is for
+changing LyraCore itself.
 
 ### Run LyraCore
 
 Download the Official Release. Without touching the source, you can still use Packages to add or
-change spells and to add scripts. They cannot add or change quests, items or creatures.
+change spells and to add scripts. They cannot add or change quests, items or creatures. The
+[World Editor](./docs/world-editor.md), which the Release contains, moves spawns and edits items,
+creatures and spells.
 
 ```bash
 sh install.sh --release
 lyracore init my-realm && cd my-realm
-lyracore start                                    # start the Realm
-lyracore import --client-data <client Data folder> # the world, from vmangos and your client
-lyracore account create admin                     # a login for your client
+lyracore start                                               # start the Realm
+lyracore import --client-data "/path/to/WoW-1.12.1/Data"     # the world, from vmangos and your client
+lyracore account create admin                                # a login for your client
 ```
 
-The Official Release runs on Linux x86_64 with glibc 2.35 or later and needs only `python3`, for
-the import. Point your client's `realmlist.wtf` at `127.0.0.1` and log in.
-[Run the Official Release](./docs/quickstart-release.md) has every step.
+The Official Release runs on Linux x86_64 with glibc 2.35 or later. The installer needs `curl`,
+`tar`, and `sha256sum` or `shasum`. The Realm needs `openssl` 3 or newer to start, and `python3` for
+the import. Each new Release needs a fresh Realm and a fresh import. On Windows, run it in WSL2: see
+[`docs/windows.md`](docs/windows.md).
+
+If your shell does not find `lyracore`, run `export PATH="$HOME/.local/bin:$PATH"` and add that line
+to your shell profile.
+
+Point your client's `realmlist.wtf` at `127.0.0.1` and log in.
+[Run the Official Release](./docs/quickstart-release.md) has every step. The
+[0.1 release notes](./docs/release-notes-0.1.md) say what does not work yet, and
+[Chat commands](./docs/commands.md) lists the player and GM commands.
+
 The installer selects the newest full Release, or the newest prerelease while there is no full
 Release. Use `--prerelease` to include prereleases, or `--version VERSION` to select an exact version.
 
@@ -91,9 +104,9 @@ needs the source. `lyracore build` makes a Custom Release that carries it.
 
 ## Architecture
 
-Unmodified WoW 1.12.1 clients connect to the Native Host's logon and world TCP listeners.
-The SpacetimeDB Module owns authentication decisions, request handling, gameplay, AOI and packet
-construction. The host handles sockets, entropy, framing, ciphers and ordered delivery.
+Unmodified WoW 1.12.1 clients connect to the Native Host's logon and world TCP listeners. The
+SpacetimeDB Module owns authentication decisions, request handling, gameplay, area of interest (AOI)
+and packet construction. The host handles sockets, entropy, framing, ciphers and ordered delivery.
 One Shard holds the Realm's Accounts, Characters, maps, Instances and shared state.
 
 ```mermaid
@@ -106,10 +119,7 @@ flowchart TD
     end
 ```
 
-The native runtime is the local development default. The Gateway crate has been removed. [`docs/architecture.md`](./docs/architecture.md#native-host-migration) records coverage
-and the remaining work. Existing multi-Shard Realm data requires a separate migration.
-To move a local Realm, a branch or a Package from the Gateway, read
-[`docs/migrating-to-native-host.md`](./docs/migrating-to-native-host.md).
+[`docs/architecture.md`](./docs/architecture.md) has the details.
 
 ## Contributing
 
@@ -124,7 +134,7 @@ start the agent in that folder and paste:
 Follow .claude/skills/contribute-fix/SKILL.md from start to finish: set up this machine, claim an open task, fix it and open the pull request.
 ```
 
-It claims an open issue, fixes it and opens the pull request.
+It claims a known gap or an issue labelled `ready-for-agent`, fixes it and opens the pull request.
 [`CONTRIBUTING.md`](CONTRIBUTING.md#lending-your-agent) has the details.
 
 ## Credits

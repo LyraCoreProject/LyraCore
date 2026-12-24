@@ -7,9 +7,11 @@ Realm running the 0.1.0 Release, and the replies quoted here are the ones it gav
   `!`, as in `!server info`. Alpha Test Tools and staff commands need the dot.
 - **Arguments:** replace capitals with your values. Brackets mean optional. For `on/off`, type `on`
   or `off`. Keep the quotes around a Guild name.
-- **GM levels:** each level includes the commands of the levels below it. To give an Account GM
-  commands, see [Create an account](./quickstart-release.md#5-create-an-account). To turn Alpha Test
-  Tools off for an Account, see the
+- **GM levels:** each level includes the commands of the levels below it. The Operator gives them.
+  `lyracore character gm NAME true` gives the Account of the Character `NAME` level 3, and `false`
+  gives it level 0. [Create an account](./quickstart-release.md#5-create-an-account) says what
+  level 3 allows. For any other level, see [Set another GM level](#set-another-gm-level).
+- **Alpha Test Tools:** to turn them off, see the
   [release notes](./release-notes-0.1.md#what-does-not-work-or-not-yet).
 
 ## What `.commands` and `.help` show
@@ -118,7 +120,23 @@ where the command says `NUMBER`. Examples of `CATEGORY` are `quest` and `item`.
 
 ## GM level 6 and above
 
+`lyracore character gm` never gives level 6. The Operator sets it with SQL, as
+[Set another GM level](#set-another-gm-level) shows.
+
 | Command | Effect or reply |
 | --- | --- |
 | `.ticket togglesystem` | Switches ticket submissions off or on for the Realm. Replies `Tickets are now disabled` or `Tickets are now allowed`. |
 | `.ticket reset` | **Deletes all closed tickets** and restarts numbering at 1. Requires an empty open queue. |
+
+## Set another GM level
+
+No `lyracore` command or chat command gives a level other than 3 or 0. The Operator writes the level
+with SQL, in the project folder, with the Account name in capitals:
+
+```bash
+lyracore sql "UPDATE game_account SET gm_level = 6 WHERE username = 'NAME'"
+```
+
+`lyracore character gm NAME true` sets the Account back to level 3. To take GM commands away, use
+`lyracore character gm NAME false`, not SQL. It also turns off GM mode and the other GM settings on
+the Account's Characters.

@@ -13,6 +13,11 @@ data migration first; see [Multi-Shard Realms](migrating-to-native-host.md#multi
 `./lyracore dev up` creates an isolated native data directory; it is not a production service
 manager.
 
+LyraCore 0.1 is not safe on the internet. Keep the HTTP port on `127.0.0.1` and reach it through an
+SSH tunnel. Bind the logon and world ports to loopback or to a private network of people you trust.
+If you start the Host yourself, always give `--listen-addr`: without it, the HTTP port listens on
+every network. See [Security](./lan-play.md#security).
+
 ## Establish the target
 
 Use a reviewed service unit and its configuration, or an Operator-supplied launch configuration.
@@ -45,12 +50,11 @@ spacetime --config-path .lyracore/native-cli.toml sql -s <http-uri> <shard> \
 
 The HTTP port refuses a request from a web page unless a loopback address served the page. It also
 refuses a request that names the Host by anything but `localhost`, a loopback address or the address
-that `--listen-addr` gives. With `--listen-addr 0.0.0.0:<port>`, every IP address passes. An SSH
-tunnel to the loopback port works.
+that `--listen-addr` gives. An SSH tunnel to the loopback port works.
 
-A loopback world address works only for a local client or an SSH tunnel. A remote client needs a
-reachable advertised world address as well as reachable listeners. Stop if the configured Shard,
-process or node differs from the intended target.
+A loopback world address works only for a local client or an SSH tunnel. A client on another machine
+of your private network needs an advertised world address and listeners that it can reach there.
+Stop if the configured Shard, process or node differs from the intended target.
 
 ## Prepare the update
 
@@ -200,24 +204,26 @@ those Character records. The unsupported behavior ledger lists the accepted ques
 
 ## Ban an Account or end its Session
 
-There is no ban reducer. Write the Account or Session row with SQL on the Shard that holds logon:
-the one Shard of a single-Shard Realm, or the Realm Shard of a split Realm. Find the Account id
-by name first.
+There is no ban command. Write the Account or Session row with SQL. Run these in the project folder
+or the Source Checkout, with the Account name in capitals. The first one prints the id that the
+others need:
 
 ```bash
-spacetime --config-path .lyracore/native-cli.toml sql -s <http-uri> <shard> \
-  "SELECT id FROM game_account WHERE username = 'NAME'"
-spacetime --config-path .lyracore/native-cli.toml sql -s <http-uri> <shard> \
-  "UPDATE game_account SET banned = true WHERE id = <id>"
+lyracore sql "SELECT id FROM game_account WHERE username = 'NAME'"
+lyracore sql "UPDATE game_account SET banned = true WHERE id = <id>"
 ```
 
 A banned Account fails its next logon proof. To unban, set `banned = false`. To end the World
 Session without a ban, delete the Session instead; the player can log on again at once:
 
 ```bash
-spacetime --config-path .lyracore/native-cli.toml sql -s <http-uri> <shard> \
-  "DELETE FROM game_session WHERE account_id = <id>"
+lyracore sql "DELETE FROM game_session WHERE account_id = <id>"
 ```
+
+`lyracore sql` writes to the live Realm at once and has no undo. It uses the Shard `lyracore` of the
+local Realm. For a Shard with another name, use the private configuration as in
+[Establish the target](#establish-the-target). On a split Realm, write to the Realm Shard, which
+holds logon.
 
 A live World Session ends without a restart. On a single Shard, and at Character selection on a
 split Realm, the Gate refuses its next request and the Host closes it; a client sends a request at

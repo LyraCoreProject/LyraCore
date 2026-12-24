@@ -210,13 +210,14 @@ class PublishReleaseTests(unittest.TestCase):
 
 
 class InstallCommandTests(unittest.TestCase):
-    def test_only_the_readme_holds_the_version_of_the_install_script(self):
+    def test_two_pages_hold_the_same_version_of_the_install_script(self):
         holders = []
         for path in [*ROOT.glob("*.md"), *ROOT.glob("docs/**/*.md"), ROOT / "install.sh"]:
             urls = re.findall(r"raw\.githubusercontent\.com/LyraCoreProject/LyraCore/(\S+)/install\.sh",
                               path.read_text(encoding="utf-8"))
             holders += [(path.name, ref) for ref in urls]
-        self.assertEqual([name for name, _ in holders], ["README.md"])
+        self.assertEqual([name for name, _ in holders], ["README.md", "quickstart-release.md"])
+        self.assertEqual(holders[0][1], holders[1][1])
         self.assertRegex(holders[0][1], r"^v\d+\.\d+\.\d+")
 
 

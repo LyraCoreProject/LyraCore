@@ -10,7 +10,8 @@ This project is not affiliated with, endorsed by or sponsored by Blizzard Entert
 
 Download the Official Release. You can still change the server without touching the source by using
 Packages. A Package can add or change spells and add scripts. It cannot add or change quests, items or
-creatures.
+creatures. To move spawns and edit items, creatures and spells, use the
+[World Editor](./world-editor.md), which the Release contains.
 
 → [Run the Official Release](./quickstart-release.md)
 
