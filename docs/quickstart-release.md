@@ -10,15 +10,17 @@ files: you need your own 1.12.1 client.
 
 ## Requirements and limits
 
-- **Operating system:** Linux x86_64 with glibc 2.35 or later, such as Ubuntu 22.04, Debian 12 or
-  Fedora 36 and later.
+- **Operating system:** the Official Release requires Linux x86_64 with glibc 2.35 or newer, such as
+  Ubuntu 22.04, Debian 12 or Fedora 36 and later. On Windows, use WSL2.
   - Other Linux (glibc) and macOS machines, x86_64 or arm64, can build their own Release from a
     Source Checkout.
   - On Windows, install WSL2 and Ubuntu with
     [step 1 of the Windows guide](./windows.md#1-install-wsl2-and-ubuntu), then follow this page
     inside Ubuntu.
-- **OpenSSL 3 or newer** on your PATH. `lyracore start` uses it to create keys.
-- **`python3`**, for the world import.
+- **To install:** `curl`, `tar`, `gzip` and either `sha256sum` (coreutils) or `shasum`.
+- **To run:** `lyracore start` requires OpenSSL 3 or newer and `ps` (package `procps` on Debian and
+  Ubuntu, `procps-ng` on Fedora). `lyracore import` requires Python 3. The installer warns if these
+  are missing.
 - **Early release:**
   - The debug commands are compiled in. Only the Operator can call them.
   - A Realm cannot be updated. A new Release needs a new project folder and a new import. Accounts
@@ -48,19 +50,24 @@ files: you need your own 1.12.1 client.
 
 With `--release`, the script:
 
-1. Downloads the newest full Official Release from
+1. Checks this machine. If the Release cannot run here, or a tool that the script needs is missing,
+   it stops and changes nothing.
+2. Downloads the newest full Official Release from
    [GitHub Releases](https://github.com/LyraCoreProject/LyraCore/releases).
    It uses the newest prerelease while there is no full Release. Add `--prerelease` to include
    prereleases after that, or `--version VERSION` to select an exact Release.
-2. Checks its SHA-256.
-3. Unpacks it into `~/.local/share/lyracore/`.
-4. Links `~/.local/bin/lyracore` to it.
+3. Checks its SHA-256.
+4. Unpacks it into `~/.local/share/lyracore/`.
+5. Links `~/.local/bin/lyracore` to it.
 
 The script never runs `sudo`. Without `--release`, it asks whether you want the Official Release or a
 Source Checkout. To install a specific Release, run `sh install.sh --version <version>`.
 
 Then run `command -v lyracore`. If it does not print the link you just installed, run
 `export PATH="$HOME/.local/bin:$PATH"` in this shell and add that line to your shell profile.
+
+If GitHub refuses to list the Releases, see
+[Troubleshooting](./troubleshooting.md#the-installer-cannot-list-the-releases).
 
 ### Install by hand
 
@@ -312,7 +319,8 @@ Deleting the project folder deletes the Realm, with every Account and Character.
    systemctl --user daemon-reload
    ```
 
-2. In the project folder, run `lyracore stop`.
+2. If the Realm is running, run `lyracore stop` in the project folder. Skip this step if you never
+   started it.
 3. Delete the project folder. It also holds the downloaded world database, in `.import/`.
 4. Delete the installed Releases and the link:
 
@@ -321,7 +329,10 @@ Deleting the project folder deletes the Realm, with every Account and Character.
    rm ~/.local/bin/lyracore
    ```
 
-5. If you added the `PATH` line to your shell profile only for LyraCore, remove it.
+   If you set `LYRACORE_HOME`, remove the Releases from that folder instead.
+5. Run `rmdir ~/.local/share/lyracore` to remove the folder if it is empty. Run `hash -r` or open a
+   new shell so that the shell forgets the launcher.
+6. If you added the `PATH` line to your shell profile only for LyraCore, remove it.
 
 If you used the World Editor, its files are in the `Meld` folder of your user cache folder, usually
 `~/.cache/Meld`.

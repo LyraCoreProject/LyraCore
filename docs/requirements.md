@@ -6,6 +6,14 @@ have the right version. It offers to install Rust, SpacetimeDB and `wasm-opt` fo
 Read this page if the installer or `lyracore doctor` reports something missing, or if you want to set
 up by hand.
 
+The rest of this page is about a Source Checkout. The Official Release needs only this:
+
+- The Official Release requires Linux x86_64 with glibc 2.35 or newer. On Windows, use WSL2.
+- Install `curl`, `tar`, `gzip` and either `sha256sum` (coreutils) or `shasum`.
+- `lyracore start` requires OpenSSL 3 or newer and `ps` (package `procps` on Debian and Ubuntu,
+  `procps-ng` on Fedora). `lyracore import` requires Python 3. The installer warns if these are
+  missing.
+
 ## Tools
 
 | Requirement | Version | Notes |

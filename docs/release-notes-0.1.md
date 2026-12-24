@@ -17,10 +17,10 @@ files: you need your own 1.12.1 client.
 
 ## What you need
 
-- Linux x86_64 with glibc 2.35 or later, such as Ubuntu 22.04 or Debian 12. There is no macOS or
+- Linux x86_64 with glibc 2.35 or newer, such as Ubuntu 22.04 or Debian 12. There is no macOS or
   Windows build. On Windows you can run the Linux Release in WSL2, but we have not tested that route
   yet. See the [Windows guide](./windows.md).
-- OpenSSL 3 or newer, and `python3` for the world import.
+- OpenSSL 3 or newer and `ps` to start a Realm, and Python 3 for the world import.
 - WebKitGTK 4.1, only if you use the World Editor. `lyracore editor` names the package if it is
   missing.
 - Your own 1.12.1 client. LyraCore ships no game client and no game data.

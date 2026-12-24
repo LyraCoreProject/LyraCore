@@ -42,10 +42,13 @@ lyracore import --client-data "/path/to/WoW-1.12.1/Data"     # the world, from v
 lyracore account create admin                                # a login for your client
 ```
 
-The Official Release runs on Linux x86_64 with glibc 2.35 or later. The installer needs `curl`,
-`tar`, and `sha256sum` or `shasum`. The Realm needs `openssl` 3 or newer to start, and `python3` for
-the import. Each new Release needs a fresh Realm and a fresh import. On Windows, run it in WSL2: see
-[`docs/windows.md`](docs/windows.md).
+- The Official Release requires Linux x86_64 with glibc 2.35 or newer. On Windows, use WSL2: see
+  [`docs/windows.md`](docs/windows.md).
+- Install `curl`, `tar`, `gzip` and either `sha256sum` (coreutils) or `shasum`.
+- `lyracore start` requires OpenSSL 3 or newer and `ps` (package `procps` on Debian and Ubuntu,
+  `procps-ng` on Fedora). `lyracore import` requires Python 3. The installer warns if these are
+  missing.
+- Each new Release needs a fresh Realm and a fresh import.
 
 If your shell does not find `lyracore`, run `export PATH="$HOME/.local/bin:$PATH"` and add that line
 to your shell profile.

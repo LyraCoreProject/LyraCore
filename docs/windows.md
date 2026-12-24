@@ -28,7 +28,7 @@ The Release requires an x86_64 processor. It needs no checkout and no compiler, 
 
 ```bash
 sudo apt-get update
-sudo apt-get install -y curl openssl python3
+sudo apt-get install -y curl openssl procps python3
 ```
 
 Ubuntu asks for the password of the Linux user you made. It shows nothing while you type.
@@ -68,7 +68,8 @@ If a step fails, open an issue with the exact error and the diagnostic output fo
 
 2. Restart Windows if it asks.
 3. Open **Ubuntu** from the Start menu and create your Linux user.
-4. Check that the `VERSION` column of `wsl --list --verbose` says `2`. If it says `1`, run:
+4. Check that the `VERSION` column of `wsl --list --verbose` says `2`. The LyraCore installer
+   refuses WSL1. If it says `1`, run:
 
    ```powershell
    wsl --set-version Ubuntu-24.04 2
