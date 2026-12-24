@@ -1,20 +1,21 @@
 # Cross-repo LyraCore CLI changes
 
-`./lyracore` is a pinned shim. Its Rust source lives in the sibling `lyracore-cli` repository, not
-in this checkout. `.lyracore-cli-rev` selects the commit installed on the shim's next invocation.
+`./lyracore` is a small launcher. The command's Rust source is in
+[`LyraCoreProject/lyracore-cli`](https://github.com/LyraCoreProject/lyracore-cli), not in this checkout.
+`.lyracore-cli-rev` names the CLI commit that the launcher builds on its next run.
 
-When command behaviour belongs in the CLI:
+A change to a command is therefore two pull requests: one in `lyracore-cli`, then one here that moves the
+pin.
 
-1. Fetch the sibling repository. Preserve its current branch and working tree; make a fresh
-   worktree from `origin/main` for the change.
-2. Implement and test through the CLI's `ProcessRunner` / `ProcessInspector` seams and fake
-   adapters. Production checks must remain read-only unless the command explicitly owns a mutation.
-3. Run `cargo test` and `cargo +1.85 check` in the CLI worktree.
-4. Commit and push the CLI change so the full commit SHA is reachable from the CLI remote. Then
-   update `.lyracore-cli-rev` in this repository to that SHA.
-5. Invoke `./lyracore --help`, then the changed command's safe argument validation from this
-   checkout. Verify it installs and exposes the pinned behaviour before claiming the integration
-   works.
+1. Clone `lyracore-cli`, or your fork of it, and branch from its newest `main`.
+2. Implement and test through the CLI's `ProcessRunner` and `ProcessInspector` seams and their fake
+   adapters. A check must stay read-only unless the command explicitly owns a mutation.
+3. Run `cargo test` and `cargo +1.85 check` in the CLI checkout.
+4. Open the pull request there. The pin can name only a commit that is in the `lyracore-cli` repository
+   itself, so a change from a fork must merge first.
+5. Set `.lyracore-cli-rev` here to the full SHA of that commit. Run `./lyracore --help`, then the changed
+   command with safe arguments. Check that it installs and shows the new behaviour before you say that it
+   works. A contributor can leave this step to a maintainer.
 
-Treat `.lyracore/cli/<rev>/` as an installed cache. Editing it produces an unreviewable local binary
-that disappears on the next pin change.
+`.lyracore/cli/<rev>/` is an installed cache. An edit there cannot be reviewed, and disappears when the pin
+moves.

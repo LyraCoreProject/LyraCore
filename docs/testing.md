@@ -1,50 +1,123 @@
 # Testing
 
-Every check runs on GitHub's runners. Rust and Runtime Scripts run on draft pull requests, forks
-included. Module durable and the Native Host checks take about half an hour, so a PR runs them
-once, when the `full-ci` label is added, subject to the path filters in the workflows. Later
-pushes skip them; to run them on a new head, remove the label and add it again. This page tells you
-how to reproduce a CI failure: run the failing step from the workflow, not every command. A green
-unit tier does not prove the durable tier, and neither proves what a real client shows.
+CI runs every check, so you need to run very little yourself: the test for your change, and
+`scripts/check fmt scans` before a push. This page says what runs on a pull request, how to run one test,
+and what each tier covers.
+
+## What runs on a pull request
+
+Every check runs on GitHub's runners, for a fork too. All but `host-tests` also run on a draft. The times
+are what recent runs took.
+
+| Check | When it runs | Time |
+| --- | --- | --- |
+| PR title | Each push and title edit | Seconds |
+| Rust (`fmt`, `clippy`, `module-tests`, `packages`, `tools`) | Each push | 10 to 15 minutes |
+| Runtime Scripts | Each push | 1 minute |
+| Contribution check | Each push and description edit, for an author who cannot write to this repository | Under a minute |
+| Conformance ratchet | Each push | Under a minute |
+| Native Host, job `host-tests` | Each push while the pull request is not a draft | Up to 20 minutes |
+| Module durable tests | The `full-ci` label | 45 to 70 minutes |
+| Native Host, the other jobs | The `full-ci` label | About 30 minutes |
+
+- **Only a maintainer can add the `full-ci` label.** They add it after review, once. Later pushes do not
+  start these checks again.
+- **On your first pull request, GitHub holds most workflows until a maintainer approves them.** Until then
+  they are listed as waiting for approval. Nothing is wrong with your change.
+- **`Startup failure` is not about your change.** GitHub did not start the workflow because of a repository
+  setting. Leave it to a maintainer.
+- Path filters skip checks that a change cannot affect. The Native Host and Module durable checks skip a
+  change to documents, for example. The workflows in `.github/workflows/` hold the filters.
+
+When a check fails, read its log, find the step that failed and run only that step. `scripts/check
+--dry-run STAGE` prints the commands of a Rust job.
 
 ## Prerequisites
 
-- Rust through rustup. `rust-toolchain.toml` pins the toolchain, and rustup installs it on the first
-  `cargo` call in the checkout.
-- On Linux, a C toolchain, `pkg-config` and the OpenSSL headers (`build-essential pkg-config
-  libssl-dev` on Ubuntu). macOS needs only the Xcode Command Line Tools.
-- For the durable tier and schema checks: the SpacetimeDB CLI on `PATH` as `spacetime`, at the
-  version `.github/actions/setup-spacetime` installs, with the matching standalone.
-  [`quickstart-source.md`](./quickstart-source.md) gives the install. Durable test fixtures also accept
-  `SPACETIME_BIN` to locate the CLI.
+[`requirements.md`](./requirements.md) says how to install these.
+
+- Rust through rustup. `rust-toolchain.toml` pins the toolchain and the Wasm target, and rustup installs
+  them on the first `cargo` call in the checkout.
+- On Linux, a C toolchain, `pkg-config` and the OpenSSL headers. macOS needs only the Xcode Command Line
+  Tools.
+- Python 3.11 or newer, for `scripts/check fmt` and the conformance commands.
+- For durable tests, conformance scenarios and schema checks: the SpacetimeDB CLI, exactly 2.14.0, on
+  `PATH` as `spacetime`. Durable test fixtures also accept `SPACETIME_BIN` to locate it.
 - For the Runtime Script check: Bun, at the version `.github/workflows/runtime-scripts.yml` installs.
 
-None of the tiers needs your own client or a world database. Tests that do need one are ignored by
-default (see [Client data](#client-data)).
+No tier needs a game client or a world database. Tests that do need one are ignored by default (see
+[Client data](#client-data)).
+
+## Run one test
+
+| You changed | Crate | Tests |
+| --- | --- | --- |
+| `module/src/` | `lyracore-module` | Unit tests beside the source, durable tests in `module/tests/` |
+| `crates/<name>/` | `<name>` | Beside the source, and in `tests/` where the crate has one |
+| `importer/` | `lyracore-importer` | Beside the source, and in `importer/tests/` |
+| `migrator/` | `lyracore-migrator` | Beside the source |
+| `datascripts/` | none | `bun install --frozen-lockfile`, then `bun test`, in that folder |
+| `scripts/`, `conformance/*.py` | none | `python3 -B -m unittest discover -s scripts/tests`, or `-s conformance/tests` |
+| A shell script | none | `shellcheck --severity=warning <file>` |
+| `native-host/` | none | See [Native protocol tier](#native-protocol-tier) |
+
+**A unit test of the Module** runs without a database. The second command runs one test by its full path,
+which the first one prints:
+
+```bash
+cargo test -p lyracore-module --lib --features debug_reducers -- --list | grep loot
+cargo test -p lyracore-module --lib --features debug_reducers -- --exact <path::name>
+```
+
+**A durable test** publishes the Module to its own SpacetimeDB on a free port and calls reducers. It needs
+no running Realm. These tests are ignored by default, so pass `--include-ignored`. The first word is the
+file name without `.rs`:
+
+```bash
+cargo test -p lyracore-module --test weather -- --include-ignored --exact \
+  forced_weather_is_per_zone_and_a_refusal_leaves_every_row_unchanged
+```
+
+**A test of another crate:** `cargo test -p lyracore-protocol <part of the name>`.
+
+**A conformance scenario** compares the packets that the Module sends with a recording of the reference
+server: `./conformance/run two_character_visibility`. On a clean GitHub runner this took 8 minutes on
+Ubuntu and 13 on macOS, from the clone and the toolchain to the result. It exits 0 when the machine is set
+up correctly.
+
+To add a durable test, create `module/tests/<behavior>.rs` in the shape of a small neighbour such as
+`module/tests/weather.rs`. Cargo finds a new file by itself.
 
 ## Unit tier
 
-`scripts/check` holds its commands in six stages: `fmt`, `scans`, `clippy`, `module-tests`,
-`packages` and `tools`. `.github/workflows/rust.yml` runs them in five jobs, side by side, so one
-push reports every stage that fails. `scripts/check clippy` runs a stage where you are, and
-`scripts/check --dry-run clippy` prints its commands, so that you can run the one that failed. No
-SpacetimeDB node runs. The wasm check builds the feature set `lyracore publish` builds, so keep
-`--features=debug_reducers` on it.
+`scripts/check` holds its commands in six stages: `fmt`, `scans`, `clippy`, `module-tests`, `packages` and
+`tools`. `.github/workflows/rust.yml` runs them in five jobs, side by side, so one push reports every stage
+that fails. No SpacetimeDB node runs. The wasm check builds the feature set `lyracore publish` builds, so
+keep `--features=debug_reducers` on it.
 
-`scans` runs the Architecture Tests in `crates/lyracore-source-scan`. They read the source as text
-and build nothing of the Module, so the stage takes seconds. Run `scripts/check fmt scans` before
-every push.
+`scans` runs the Architecture Tests in `crates/lyracore-source-scan`. They read the source as text and build
+nothing of the Module, so the stage takes seconds after its first build. Run `scripts/check fmt scans`
+before every push.
 
-The `packages` stage builds the Module with every Official Package installed, so a core change that
-breaks one fails before the Package's next publish. It needs `LYRACORE_OFFICIAL_PACKAGES`, a checkout
-of `LyraCoreProject/packages`; `scripts/packages-ref` prints the ref that pairs with your branch.
+### The `packages` stage
 
-The Module unit tests decode Meld's example requests from
-`module/tests/fixtures/editor-requests.json` with the SATS JSON decoder. When an Operator edit
-changes, update Meld and regenerate the examples in that checkout with
-`go test ./internal/vmangos -run TestLyraCoreRequests -update`. Copy
-`internal/vmangos/testdata/lyracore-requests.json` to the Module fixture and update
-`.lyracore-editor-rev` to the Meld commit that carries it.
+This stage builds the Module with every Official Package installed, so a Core change that breaks one fails
+before the Package's next publish. It needs `LYRACORE_OFFICIAL_PACKAGES`, a checkout of
+`LyraCoreProject/packages`; `scripts/packages-ref` prints the ref that pairs with your branch.
+
+A Core change that breaks an Official Package needs a paired change in that repository, on a branch with
+the same name as yours. A new field in a row struct that a Package builds is one example. CI looks for that
+branch only in `LyraCoreProject/packages` itself. From a fork, open a pull request there too, link the two,
+and ask a maintainer to push the paired branch. The `packages` job stays red until they do.
+
+### World Editor fixture
+
+The Module unit tests decode example requests of the World Editor, Meld, from
+`module/tests/fixtures/editor-requests.json` with the SATS JSON decoder. When an Operator edit changes, update
+[Meld](https://github.com/LyraCoreProject/Meld/tree/lyracore) and regenerate the examples in that checkout
+with `go test ./internal/vmangos -run TestLyraCoreRequests -update`. Copy
+`internal/vmangos/testdata/lyracore-requests.json` to the Module fixture and update `.lyracore-editor-rev` to
+the Meld commit that carries it.
 
 ## Durable tier
 
@@ -57,7 +130,8 @@ Upstream SpacetimeDB has no [Shard Start](../CONTEXT.md#realm-topology) and keep
 Tables on disk. The fixture build therefore starts its Shard at the end of `init`. A test that needs a
 second start calls `Standalone::start_shard_again`.
 
-Build the Module first, so a build failure shows before any fixture starts. Then run one target:
+CI builds the Module first, so a build failure shows before any fixture starts. To run a whole target the
+same way:
 
 ```bash
 cargo build --release --target wasm32-unknown-unknown -p lyracore-module --features=debug_reducers,package_test_fixture,conformance_test_fixture
@@ -154,11 +228,11 @@ publication excludes it. `native_debug_gate` checks that native fixture entry st
 feature: it builds with only `debug_reducers`, the feature set `lyracore publish` uses, and checks
 that the Module does not export fixture entry.
 
-For each new or changed Behavior, whoever dispatches the work assigns the scenario author and
-implementer to different people or agents. The scenario author records the scenario in a harness
-PR. The implementer's core PR description names the Behavior and role, and links that harness PR
-if one exists. An implementer reports suspected scenario defects to the author. Implementation work
-never edits the scenario, Golden Trace or Equivalence Rules to obtain a pass.
+A scenario and the code that passes it come from different people or agents. In a batch, whoever
+dispatches the work assigns both roles. The scenario author records the scenario in a harness PR. The
+implementer's core PR names the Behavior, and links that harness PR if one exists. An implementer reports
+suspected scenario defects to the author. A pull request from a fork needs no new scenario. Implementation work never edits the scenario, Golden Trace or
+Equivalence Rules to obtain a pass.
 
 After you change one scenario's signatures, run `./conformance/baseline <scenario>` and review the
 baseline diff in the same PR as the Behavior change.

@@ -1,6 +1,6 @@
 ---
 name: pr-review
-description: Finish a contributor's PR with adversarial review, evidence-backed confidence and a contributor reply. Use when asked to take a PR through completion; a read-only review reports findings without edits.
+description: For maintainers. Finish a contributor's PR with adversarial review, evidence-backed confidence and a contributor reply. Use when asked to take a PR through completion; a read-only review reports findings without edits.
 metadata:
     harness: [claude, codex]
 ---
@@ -24,14 +24,15 @@ base already supplies any part of the fix.
 
 Use an isolated worktree when the current branch or working changes belong to another task.
 Keep the contributor's commits and authorship intact. Track additions separately so the final
-reply can credit each contribution. Register the PR with the thread when the app supports it.
+reply can credit each contribution.
 
 Push, comment, merge, or close only within the user's authorization. Prepare the concrete result
 before asking for any missing permission.
 
 ## Challenge the solution
 
-Use an independent adversarial subagent, following the subagent rules in `AGENTS.md`. If delegation
+Use an independent adversarial subagent, following the subagent rules in
+[`docs/agents/maintainer.md`](../../../docs/agents/maintainer.md). If delegation
 is unavailable, report that limit and perform a separate review pass yourself without claiming
 independence.
 
@@ -55,8 +56,7 @@ same behavior. Avoid manufacturing extra changes for the thank-you message.
 
 Return the finished implementation and new evidence to an independent review round. Include the
 original brief, prior findings, your responses, and unresolved objections. Review the combined
-result, including your additions. With T3 delegation, create a new delegated task per round and
-retain its task ID. After two repair rounds without convergence, stop and explain the concrete
+result, including your additions. After two repair rounds without convergence, stop and explain the concrete
 disagreement or missing evidence. Further rounds need new evidence or direction.
 
 ## Choose and run the checks
@@ -89,8 +89,7 @@ Decide which workflows need to run, and say why:
 
 Keep test results tied to the code that ran. A passing PR run does not cover unpushed additions.
 Record local commands, outcomes, and material gaps. Use the verification ladder in
-`docs/testing.md#verification-ladder`; a lower rung does not prove a higher one. If asked to monitor CI and the
-app provides a PR watcher, use it instead of polling.
+`docs/testing.md#verification-ladder`; a lower rung does not prove a higher one.
 
 ## Decide whether it is ready
 
@@ -110,10 +109,7 @@ describing it as merged or closed.
 
 ## Reply to the contributor
 
-Use the tone of
-[samwhosung's reply on benilla #803](https://github.com/samwhosung/benilla/pull/803#issuecomment-6049493781):
-specific credit, a short account of the additions, and the observable result. Read that example
-when calibrating the voice; its technical details and merged status belong to that PR alone.
+Give specific credit, a short account of the additions, and the observable result.
 
 Thank the contributor for the concrete diagnosis, implementation, or evidence that helped.
 Explain what their work established. Describe the changes you added and why they matter, with
@@ -122,7 +118,7 @@ End with the actual status and resulting behavior. If nothing needed changing, s
 
 Keep this a short maintainer reply, not a transcript of agent rounds or a list of demands.
 Distinguish local additions from published code. When publication is outside scope, show the complete
-draft directly in the current thread. Include it before any request for publication approval. Save
+draft in your reply to the user. Include it before any request for publication approval. Save
 the draft as a separate file only when the user requests one.
 Before posting, check for an existing reply to avoid duplicates. Preserve actual newlines with
 structured comment tools or `gh pr comment --body-file`. Report the posted comment's URL, or the
