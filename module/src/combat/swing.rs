@@ -146,9 +146,7 @@ fn leash_pass(ctx: &ReducerContext) {
     }
 }
 
-// FleeingMovementGenerator.cpp:200–232. Only active time consumes the
-// timer. An old build could leave an expired deadline on a live attack
-// forever, so only finalize a timer observed running on this build.
+// FleeingMovementGenerator.cpp:200–232 counts active time. Only armed timers restart attacks.
 pub(crate) fn update_rout(ctx: &ReducerContext, mut attack: MeleeAttack, now: u32) {
     let guid = attack.attacker_guid;
     let paused = attack.rout_remaining_ms.unwrap_or(0);

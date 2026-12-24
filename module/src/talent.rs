@@ -97,8 +97,7 @@ pub(crate) fn validate_learn(
     if current_rank >= max_rank {
         return Err("talent already at max rank".to_string());
     }
-    // CMSG_LEARN_TALENT indexes the rank array from zero. Profile and gateway
-    // callers ask for the next rank by omitting the index.
+    // CMSG_LEARN_TALENT uses a zero-based rank index. An omitted index selects the next rank.
     let index = requested.unwrap_or(u32::from(current_rank));
     if index >= u32::from(max_rank.min(5)) {
         return Err("invalid talent rank".to_string());
