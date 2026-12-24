@@ -26,7 +26,7 @@ LEDGER = "conformance/features/"
 
 # "dir/" matches every path below it, others are globs; only these patterns ignore case.
 MAINTAINER_ONLY_PATHS = (
-    ".github/", ".claude/", ".codex/", ".cargo/", ".gitattributes", ".gitmodules",
+    ".github/", ".claude/", ".codex/", ".agents/", ".cargo/", ".gitattributes", ".gitmodules",
     "AGENTS.md", "CLAUDE.md", "CODING_STANDARDS.md", "CONTRIBUTING.md", "SUPPORT.md", "LICENSE-*",
     ".wire-harness-rev", ".lyracore-cli-rev", ".lyracore-editor-rev", "rust-toolchain.toml",
     "clippy.toml", "install.sh", "lyracore", "lyracore-icon*.svg", "deploy/", "scripts/",
@@ -34,6 +34,8 @@ MAINTAINER_ONLY_PATHS = (
 )
 CONTRIBUTOR_PATHS = ("conformance/features/", "conformance/tier1-baseline.json",
                      "conformance/support/properties/")
+# The evidence command cannot run a Native Host test, so Rust below this path has no test to show.
+UNTESTABLE_RUST = "native-host/"
 DEPENDENCY_FILES = frozenset({"cargo.toml", "cargo.lock", "package.json", "bun.lock"})
 SCHEMA_DECLARATION = re.compile(r"#\s*!?\s*\[[^\]]{0,200}?\btable\b|\bSpacetimeType\b|\btable\s+as\b")
 
@@ -233,6 +235,10 @@ def decide(facts):
     if (facts.paths_complete and facts.changed_paths
             and all(path.lower().endswith(".md") for path in facts.changed_paths)):
         return Verdict(Lane.NOT_APPLICABLE, (Finding("markdown_only"),))
+    if (facts.paths_complete and facts.changed_paths
+            and not any(path.endswith(".rs") and not path.startswith(UNTESTABLE_RUST)
+                        for path in facts.changed_paths)):
+        return Verdict(Lane.SLOW, (Finding("no_rust_change"),))
     try:
         document = evidence.extract(facts.body)
     except evidence.EvidenceError as error:
@@ -270,6 +276,9 @@ def _sentence(finding, pr_number):
             f"The author has {code(values[0])} permission on this repository, so this check does "
             "not apply."),
         "markdown_only": lambda: "It changes only Markdown, so it needs no evidence.",
+        "no_rust_change": lambda: (
+            f"It changes no Rust file outside `{UNTESTABLE_RUST}`, so no test can show the change. "
+            "It needs no evidence."),
         "missing_evidence": lambda: (
             f"The description has no evidence section: run `./conformance/evidence --test PACKAGE "
             f"TARGET NAME --pr {pr_number}`, with `--scenario ID` for each scenario the fix changes."),
@@ -319,7 +328,9 @@ def render(verdict, pr_number, manual=False):
     if verdict.lane is Lane.FAILED:
         lines += ["Fix each item. The check runs again when you push or edit the description.", ""]
     elif verdict.lane is Lane.SLOW:
-        lines += ["The evidence is valid. A maintainer reviews this pull request in the slow lane because:", ""]
+        valid = "" if any(finding.kind == "no_rust_change" for finding in verdict.findings) \
+            else "The evidence is valid. "
+        lines += [f"{valid}A maintainer reviews this pull request in the slow lane because:", ""]
     elif verdict.lane is Lane.FAST:
         lines += ["The evidence is valid and nothing needs a slow review. A maintainer reviews this "
                   "pull request in the fast lane. You need to do nothing more now."]
