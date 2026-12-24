@@ -179,6 +179,13 @@ and one at a time. Checks that are not shared (`reload`, `retention`, `volatile-
 `slow-readers`, `restart`, `accept-recovery` and the Shard checks) get their own Host; the workflow
 groups them.
 
+Each Disposable Host compiles the Module on its first publish unless it shares a compile cache. Set
+`LYRACORE_CHECK_WASM_CACHE` to an empty directory and run `check.py --warm-cache` once; every later
+Host of the run then takes the compiled code from it, as the workflow does. A development Host (`reload`,
+`retention`) and the Hosts of `shard-stop` and `split-shard-stop`, which delete the cache to stop the Host
+while it compiles, pass `own_cache` or `dev` and keep an empty cache of their own. Use a new directory for
+each run.
+
 `native-host/check.py` retains Host and transport properties: TCP, the Login Queue, crash recovery,
 slow readers and World Session replacement. Move gameplay checks into recorded conformance
 scenarios one Behavior at a time as that Behavior enters the Feature Ledger. Remove a gameplay
