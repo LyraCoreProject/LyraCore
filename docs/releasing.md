@@ -58,8 +58,10 @@ the repository, and a checkout of that branch.
 
    Bring the [release notes](./release-notes-0.1.md) up to date. Merge all of it into `release/0.1`.
    The URLs work once step 5 has pushed the tag.
-2. **Build.** Run the workflow on the branch, then check that all jobs pass. The build fails when
-   the archive's `licenses/` folder is incomplete.
+2. **Build.** Run the workflow on the branch, then check that all jobs pass. `lyracore build` writes
+   the archive's `licenses/` folder. With `--editor`, which the workflow uses, it then unpacks the archive,
+   checks the folder against the locked build inputs, and writes the `.sha256` only if the check
+   passes. So the build fails when the folder is incomplete. No separate workflow step does this.
 
    ```sh
    gh workflow run release.yml --ref release/0.1 -f version=<version>
