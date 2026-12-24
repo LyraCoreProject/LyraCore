@@ -1,6 +1,6 @@
 # Globals census
 
-This census predates the vmangos port and cannot be regenerated: the importer no longer has a census mode.
+This [archived census](README.md) describes the importer at the time of the vmangos port.
 
 vmangos commit: `464179081673cfd240f7ffe7f0daf96bca0b5a70`. Classic SQL SHA-256: `d2083bcd2670451279cbf93af138eadae04c6d183a4cd0ff0357047e4a565de6`. SQLite SHA-256: `a8ce8ecc8e9c9d00dfe23321d0763cf8aee19677c836f1e1b9acc15fb1fbd5c9`.
 
@@ -303,7 +303,7 @@ Removed: none.
 
 Selection removes 0 vmangos rows. After selection and import deduplication, the sources differ by 0 added and 0 removed keys.
 
-CharStartOutfit overlap and duplicate extras remove 0 classic-db rows and 302 selected vmangos rows. The current import emits one extra per race, class and positive item id; it does not multiply rows by `amount`.
+CharStartOutfit overlap and duplicate extras remove 0 classic-db rows and 302 selected vmangos rows. The import plan emitted one extra per race, class and positive item id without multiplying rows by `amount`.
 
 ## game_areatrigger_teleport
 
@@ -569,11 +569,11 @@ Floors come from `importer/scripts/import-manifest.sh`. Creation-item floors inc
 
 ## Compatibility Manifest
 
-The existing EventAI Compatibility Manifest is classic-db-only. A vmangos Source Profile and its approved value gate are due in S6c; this census does not claim a passed gate.
+The EventAI Compatibility Manifest covered only classic-db at the time. This census predates the vmangos Source Profile checks.
 
-The globals builders use every column read by today's globals import, with `ghost_zone` and `spell` mapped to their classic-db counterparts. No missing consumed column was found.
+The globals builders used every column the globals import read at the time, with `ghost_zone` and `spell` mapped to their classic-db counterparts. No missing consumed column was found.
 
-Selected vmangos portals have 16 nonzero `required_condition` values. Today's Module portal catalogue has no condition field. The census counts these portals at current import parity and records the condition as unsupported. The source has 16 WOW_PATCH conditions; their values pass the shared selection module's bounds checks. S3g must translate conditions before gameplay can use them.
+Selected vmangos portals have 16 nonzero `required_condition` values. The Module portal catalogue had no condition field at the time. The census counted these portals and recorded the condition as unsupported. The source has 16 WOW_PATCH conditions; their values pass the shared selection module's bounds checks.
 
 The production globals Compatibility Manifest reports:
 

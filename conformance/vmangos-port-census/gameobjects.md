@@ -1,6 +1,6 @@
 # gameobjects census
 
-This census predates the vmangos port and cannot be regenerated: the importer no longer has a census mode.
+This [archived census](README.md) describes the importer at the time of the vmangos port.
 
 vmangos commit: `464179081673cfd240f7ffe7f0daf96bca0b5a70`. Classic SHA-256: `d2083bcd2670451279cbf93af138eadae04c6d183a4cd0ff0357047e4a565de6`. SQLite SHA-256: `a8ce8ecc8e9c9d00dfe23321d0763cf8aee19677c836f1e1b9acc15fb1fbd5c9`.
 
@@ -76,7 +76,7 @@ Removed (0): none.
 
 ## Consumed floors
 
-Minimums come from `importer/scripts/import-manifest.sh`. These are planned rows. Spawn coverage also needs the creatures family, due in S4.
+These planned counts use the minimums from `importer/scripts/import-manifest.sh` at the time of the census. Spawn coverage also requires the creatures family.
 
 | Floor | Minimum | Classic | vmangos |
 | --- | ---: | ---: | ---: |
@@ -85,11 +85,11 @@ Minimums come from `importer/scripts/import-manifest.sh`. These are planned rows
 | CORRIDOR_GAMEOBJECTS map 0 | 1 | 23804 | 25406 |
 | CORRIDOR_GAMEOBJECTS map 1 | 1 | 16022 | 23580 |
 
-The script's `GATHER_NODE_GO` query counts every GameObject spawn. Actual authored gather-node spawns are 6602 classic and 5635 vmangos. The corridor floors apply only to the profile's included continents. These are planned counts; a Realm import remains a later integration check.
+The script's `GATHER_NODE_GO` query counts every GameObject spawn. Actual authored gather-node spawns are 6602 classic and 5635 vmangos. The corridor floors apply only to the profile's included continents. The census measured planned counts only.
 
 ## Compatibility Manifest
 
-Production findings, with source keys omitted here. The import prints the full findings. The approved-value Source Profile gate is due in S6c.
+These findings predate the Source Profile checks. The census omits source keys.
 
 ```json
 {

@@ -21,7 +21,6 @@ SHARD_STEPS = {
     "Check populated items reimports",
     "Check coverage preparation after a terrain change",
     "Check load_rows tables and world reimports",
-    "Verify the populated Module upgrade",
 }
 JOB_NAME = re.compile(r"durable \((\d+)\)")
 LOG_LINE = re.compile(r"^\ufeff?(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d+)Z (.*)")

@@ -1,5 +1,5 @@
 // Every faction with a reputation list id, converted as `dbc_source.rs` converts the World Source.
-// See conformance/README.md#scenario-batch-s1-data for the source snapshot.
+// See conformance/README.md#corpse-interaction-and-spell-cast-data for the source snapshot.
 pub const STORMWIND: &str = "INSERT INTO game_faction (faction_id,reputation_index,base_standing,base_standing_2,base_standing_3,base_standing_4,base_race_mask_1,base_race_mask_2,base_race_mask_3,base_race_mask_4,base_class_mask_1,base_class_mask_2,base_class_mask_3,base_class_mask_4,reputation_flags_1,reputation_flags_2,reputation_flags_3,reputation_flags_4) VALUES (72,19,3100,-42000,4000,0,76,178,1,0,0,0,0,0,17,6,17,0)";
 pub const THUNDER_BLUFF: &str = "INSERT INTO game_faction (faction_id,reputation_index,base_standing,base_standing_2,base_standing_3,base_standing_4,base_race_mask_1,base_race_mask_2,base_race_mask_3,base_race_mask_4,base_class_mask_1,base_class_mask_2,base_class_mask_3,base_class_mask_4,reputation_flags_1,reputation_flags_2,reputation_flags_3,reputation_flags_4) VALUES (81,16,3100,-42000,500,4000,130,77,16,32,0,0,0,0,17,6,17,17)";
 

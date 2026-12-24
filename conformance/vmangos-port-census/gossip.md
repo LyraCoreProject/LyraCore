@@ -1,6 +1,6 @@
 # gossip census
 
-This census predates the vmangos port and cannot be regenerated: the importer no longer has a census mode.
+This [archived census](README.md) describes the importer at the time of the vmangos port.
 
 vmangos commit: `464179081673cfd240f7ffe7f0daf96bca0b5a70`. Classic SHA-256: `d2083bcd2670451279cbf93af138eadae04c6d183a4cd0ff0357047e4a565de6`. SQLite SHA-256: `a8ce8ecc8e9c9d00dfe23321d0763cf8aee19677c836f1e1b9acc15fb1fbd5c9`.
 
@@ -79,19 +79,19 @@ Removed (300): 10212, 10216, 10266, 10276, 10277, 10299, 10300, 10301, 10305, 10
 - `gossip_menu`: 3253 selected source rows.
 - `gossip_menu_option`: 2654 selected source rows.
 - `conditions`: 1882 selected source rows.
-- Creature greetings and options follow selected creature menu links. Scoped entries use selected spawn choices and forced entries; S6 adds EventAI dependency closure.
-- vmangos imports every menu as an addressable profile. Classic-db keeps its four relay profiles. Source script menu targets use this catalogue; script execution is due in S6.
+- Creature greetings and options follow selected creature menu links. Scoped entries use selected spawn choices and forced entries. The census excludes EventAI dependency closure.
+- vmangos imports every menu as an addressable profile. Classic-db keeps its four relay profiles. Source script menu targets use this catalogue. The census does not test script execution.
 - Text and weighted-slot differences follow source broadcast references and unconditional greetings. The last unconditional greeting wins. Dynamic greeting conditions remain unsupported, so a conditional-only menu uses the source default 0xffffff. Gendered strings, literal NULL text and Unicode are preserved.
 - Questgiver placeholder options are omitted, as in classic-db. Creature options apply source NPC flag masks and menu-zero fallback. Profile options cannot store those masks. Gossip submenus use the addressable profiles and evaluate their option conditions. Talent reset requires a class trainer of the Character's class. Unsupported actions and payment/input gates cannot be clicked. POIs, confirmations and source script delivery remain unsupported.
 - Condition rows cover the full source table. The importer maps supported source meanings into LyraCore kinds, resolves patch conditions at patch 10 and marks other source kinds unavailable. Unknown conditions stay unavailable through NOT and OR. Stored codes stay compatible with the classic-db baseline.
 
 ## Consumed floors
 
-The import manifest defines no gossip-specific count floor. Creature-service coverage remains for S4.
+The import manifest defines no gossip-specific count floor. The census does not measure creature services.
 
 ## Compatibility Manifest
 
-Production findings, with source keys omitted here. The import prints the full findings. The approved-value Source Profile gate is due in S6c.
+These findings predate the Source Profile checks. The census omits source keys.
 
 ```json
 {

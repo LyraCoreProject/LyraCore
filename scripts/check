@@ -2,9 +2,7 @@
 # scripts/check [--dry-run] STAGE...
 # scripts/check --list
 #
-# Runs the fast checks. One job of .github/workflows/rust.yml runs each stage, and it runs only
-# this script, so a stage that passes here passes there. --dry-run prints a stage's commands.
-# `fmt` and `scans` build nothing of the Module: run both before every push.
+# .github/workflows/rust.yml runs these stages. --dry-run prints their commands.
 # The `packages` stage needs LYRACORE_OFFICIAL_PACKAGES, a checkout of LyraCoreProject/packages. It
 # links each Package into packages/ and removes the links when it ends.
 set -euo pipefail

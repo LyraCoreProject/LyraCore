@@ -160,12 +160,9 @@ containers. Its guard also removes spawned targets on setup failure.
 
 The first slice measures Tier 1 rolls. TCP audits explicitly report a missing roll sample rather
 than treating small start/stop witnesses as rate evidence. No stock build-5875 client was run.
-The future merge-SHA run cannot be executed before that merge exists. Harness PR #53 merged as
-`55252ab4caf50d125c00cffb44969cbf26b892a5` and passed its main CI run. CI published
-`v0.2.0-conformance.18` at that exact commit. `.wire-harness-rev`, the workspace `wire-client`
-revision and `Cargo.lock` now pin that released commit. The harness checkout is back on `main`.
-The durable workflow retains its Markdown, `docs/**` and `.claude/**` push filters from #971;
-those pushes cannot change gameplay and do not need another merge-seed measurement.
+The merge-seed run requires a merge commit and was outside this measurement.
+Harness PR #53 merged as `55252ab4caf50d125c00cffb44969cbf26b892a5` and passed its main CI run.
+CI published `v0.2.0-conformance.18` at that commit. The measurement used that release.
 
 The new tables, reducers and scheduler batching exist only under `conformance_test_fixture`.
 Production random draw count, order and modulo reduction remain unchanged. Existing schedule
@@ -173,9 +170,8 @@ callbacks still execute at their deadlines; equal virtual deadlines retain table
 The fixture uses a 50 ms attack interval so each ordinary 100 ms melee tick is ready; the
 Reference Server retains 2000 ms unarmed attacks. Attack cadence is outside this slice.
 
-Finalization fetched `origin` and confirmed main `ddead53d9cd5c403f03c6a324d2611e49153cdef`
-was already merged. `git diff --stat origin/main` was reviewed. All 17 scenarios were replayed
-locally at the released harness pin. The first pass completed every comparison with zero property
+The local replay covered all 17 scenarios at the released harness pin with Core changes
+through `ddead53d9cd5c403f03c6a324d2611e49153cdef`. The first pass completed every comparison with zero property
 violations and failed only the expected stale harness provenance checks. `./conformance/baseline`
 regenerated all entries from that result. Every signature set is unchanged; only harness provenance
 advanced. The final run passed all 17 scenario comparisons and the inactive merge-seed entry point

@@ -1,4 +1,4 @@
-// See conformance/README.md#scenario-batch-s1-data for provenance and scope.
+// See conformance/README.md#corpse-interaction-and-spell-cast-data for provenance and scope.
 pub const STATEMENTS: &[&str] = &[
     // Gossip checks for a nonempty training list before testing the Character's class.
     // One build-5875 offer each from npc_trainer_template 23 (warrior) and 8 (priest).
