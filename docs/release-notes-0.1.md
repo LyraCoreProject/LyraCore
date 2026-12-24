@@ -70,6 +70,9 @@ add or change quests, Items or creatures this way. Only Rust code in a Package c
 Official Release refuses a Package that contains Rust code. For that you need a
 [Source Checkout](./quickstart-source.md), which can build a Custom Release.
 
+[Live reload](./development-reload.md) of Rust code also needs a Source Checkout. In the project
+folder of a Release, `lyracore dev watch` is refused.
+
 Write scripts in TypeScript. Lua script files still build in 0.1 and will be removed in 0.2.
 
 The Release contains the [World Editor](./world-editor.md). With `lyracore editor` you can edit

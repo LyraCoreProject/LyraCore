@@ -11,14 +11,18 @@ This project is not affiliated with, endorsed by or sponsored by Blizzard Entert
 Download the Official Release. You can still change the server without touching the source by using
 Packages. A Package can add or change spells and add scripts. It cannot add or change quests, items or
 creatures. To move spawns and edit items, creatures and spells, use the
-[World Editor](./world-editor.md), which the Release contains.
+[World Editor](./world-editor.md), which the Release contains. Live reload of Rust code is not part
+of the Release. It needs the source.
 
 → [Run the Official Release](./quickstart-release.md)
 
 ## I want to change core systems
 
-Clone the source and make your changes. Then run `lyracore build` to turn your work into a Release,
-which you can run on a server or share.
+Clone the source and make your changes. With [`lyracore dev watch`](./development-reload.md), most
+Rust changes go into the running Realm when you save, while you stay logged in. A change that the
+Realm cannot load this way, such as a new table column, needs a restart, which logs players out.
+
+Then run `lyracore build` to turn your work into a Release, which you can run on a server or share.
 
 A Release runs on the operating system and processor type it was built on. On Linux, it also needs
 the same glibc version as the build machine, or a newer one.

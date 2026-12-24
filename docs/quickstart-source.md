@@ -4,6 +4,9 @@ In five steps, this page gives you a Source Checkout, a local Realm and a 1.12.1
 it. To run a server without the toolchains, use the [Official Release](./quickstart-release.md)
 instead.
 
+This is also the install for [live reload](./development-reload.md). When you save a Rust file, most
+changes go into the running Realm while you stay logged in.
+
 Before you start:
 
 - **You bring the client.** LyraCore ships no game client and no game data. You need your own World
