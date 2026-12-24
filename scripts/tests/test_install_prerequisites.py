@@ -98,7 +98,9 @@ def api_response(value, status):
 
 
 def release_responses(stable=False, published=True):
-    latest = api_response({"tag_name": f"v{FULL_VERSION}"}, 200) if stable else api_response({}, 404)
+    latest = "echo https://github.com/LyraCoreProject/LyraCore/releases"
+    if stable:
+        latest += f"/tag/v{FULL_VERSION}"
     newest = NEWER_PRERELEASE if stable else VERSION
     listed = api_response([{"tag_name": f"v{newest}"}] if published else [], 200)
     return latest, listed
@@ -118,7 +120,7 @@ class InstallerPrerequisiteTests(unittest.TestCase):
             curl = f"""
 for url; do :; done
 case $url in
-*/releases/latest) {latest} ;;
+https://github.com/LyraCoreProject/LyraCore/releases/latest) {latest} ;;
 *api.github.com*) {listed} ;;
 *) echo "TEST: unexpected download"; exit 99 ;;
 esac
@@ -241,7 +243,9 @@ class ReleaseInstallTests(unittest.TestCase):
     """
 
     def install(self, *args, platform="Linux", tamper=False, existing_launcher=None, typed=None,
-                checkout_exists=False, published=True, stable=False, archive_version=VERSION):
+                checkout_exists=False, published=True, stable=False, archive_version=VERSION,
+                kernel="6.1", libc="glibc 2.35", ldd="", missing=(), old_link=None,
+                broken=False, limited=False, openssl="OpenSSL 3.0.0", redirect=None, broken_tar=False):
         root = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, root)
         if checkout_exists:
@@ -251,7 +255,7 @@ class ReleaseInstallTests(unittest.TestCase):
         release = served / archive
         (release / "bin").mkdir(parents=True)
         launcher = release / "bin" / "lyracore"
-        launcher.write_text("#!/bin/sh\necho release launcher\n")
+        launcher.write_text("#!/bin/sh\n" + ("exit 42" if broken else 'test "$1" = --help') + "\n")
         launcher.chmod(0o755)
         subprocess.run(["tar", "-czf", f"{archive}.tar.gz", archive], cwd=served, check=True)
         digest = subprocess.run(["sha256sum", f"{archive}.tar.gz"], cwd=served, check=True,
@@ -264,10 +268,20 @@ class ReleaseInstallTests(unittest.TestCase):
         tools.mkdir()
         calls = root / "calls"
         latest, listed = release_responses(stable, published)
+        if limited:
+            listed = api_response({}, 403)
+        if redirect is not None:
+            latest = f"echo {shlex.quote(redirect)}"
         fakes = {
-            "uname": f'case "$1" in -s) echo {platform};; *) echo x86_64;; esac',
-            # Serves the archive and a GitHub API answer; records every URL it is asked for.
+            "uname": f'case "$1" in -s) echo {platform};; -r) echo {kernel};; *) echo x86_64;; esac',
+            "getconf": f"echo {shlex.quote(libc)}",
+            "ldd": f"echo {shlex.quote(ldd)} >&2",
+            "openssl": f"echo {shlex.quote(openssl)}",
+            "ps": "exit 0",
+            "python3": "exit 0",
+            "shasum": 'exec "' + shutil.which("sha256sum") + '" "$3"',
             "curl": f"""
+echo "$*" >> {shlex.quote(str(root / 'args'))}
 out=''
 for arg; do
 case $prev in -o) out=$arg ;; esac
@@ -276,7 +290,7 @@ done
 url=$arg
 echo "$url" >> {shlex.quote(str(calls))}
 case $url in
-*/releases/latest) {latest} ;;
+https://github.com/LyraCoreProject/LyraCore/releases/latest) {latest} ;;
 *api.github.com*) {listed} ;;
 *) cp "{served}/${{url##*/}}" "$out" ;;
 esac""",
@@ -284,7 +298,16 @@ esac""",
             "cargo": "exit 99",
             "spacetime": "exit 99",
         }
+        commands = "tar gzip sha256sum cut head tail sed mkdir mktemp cp mv ln rm readlink grep"
+        for name in commands.split():
+            if name not in missing:
+                (tools / name).symlink_to(shutil.which(name))
+        if broken_tar:
+            (tools / "tar").unlink()
+            fakes["tar"] = "exit 1"
         for name, body in fakes.items():
+            if name in missing:
+                continue
             path = tools / name
             path.write_text("#!/bin/sh\n" + body + "\n")
             path.chmod(0o755)
@@ -294,8 +317,11 @@ esac""",
             (home / ".local/bin/lyracore").write_text(existing_launcher)
         else:
             home.mkdir()
+        if old_link:
+            (home / ".local/bin").mkdir(parents=True)
+            (home / ".local/bin/lyracore").symlink_to(home / old_link)
         argv = ["/bin/sh", str(INSTALLER), *args]
-        env = {**os.environ, "HOME": str(home), "PATH": f"{tools}:{os.environ['PATH']}"}
+        env = {**os.environ, "HOME": str(home), "PATH": str(tools), "LYRACORE_HOME": "", "LYRACORE_DOWNLOAD_URL": ""}
         if typed is None:
             result = subprocess.run(argv, cwd=root, env=env, text=True, capture_output=True,
                                     timeout=20, start_new_session=True)
@@ -307,6 +333,100 @@ esac""",
         installed = home / ".local/share/lyracore/releases" / archive
         requested = calls.read_text().splitlines() if calls.exists() else []
         return result, link, installed, requested
+
+    def test_libc_refusal_leaves_home_empty(self):
+        for libc, ldd, expected in (
+            ("glibc 2.31", "", "glibc 2.31"), ("glibc 2.34", "", "glibc 2.34"),
+            ("", "musl libc (x86_64)", "musl"), ("", "", "could not be identified"),
+        ):
+            with self.subTest(libc=libc, ldd=ldd):
+                result, link, _, calls = self.install(libc=libc, ldd=ldd)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("glibc 2.35 or newer", result.stderr)
+                self.assertIn(expected, result.stderr)
+                self.assertEqual(calls, [])
+                self.assertFalse(link.parents[1].exists())
+
+    def test_windows_shells_and_wsl1_refuse_both_modes(self):
+        for platform in ("Linux", "MINGW64_NT", "MSYS_NT", "CYGWIN_NT"):
+            for mode in ("--source", "--release"):
+                with self.subTest(platform=platform, mode=mode):
+                    result, _, _, calls = self.install(mode, platform=platform, kernel="4.4-Microsoft")
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn("WSL2", result.stderr)
+                    self.assertIn("docs/windows.md", result.stderr)
+                    self.assertEqual(calls, [])
+
+    def test_wsl2_and_ldd_fallback(self):
+        result, _, _, _ = self.install(kernel="5.15-microsoft-standard-WSL2", libc="",
+                                       ldd="ldd (GNU libc) 2.36")
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_install_tools_are_required_before_lookup(self):
+        for missing in (("curl",), ("tar",), ("gzip",), ("sha256sum", "shasum")):
+            with self.subTest(missing=missing):
+                result, _, _, calls = self.install(missing=missing)
+                self.assertIn("coreutils" if len(missing) == 2 else missing[0], result.stderr)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(calls, [])
+
+        result, _, _, calls = self.install(broken_tar=True)
+        self.assertIn("tar with gzip support", result.stderr)
+        self.assertEqual(calls, [])
+
+    def test_source_leaves_dangling_links_alone(self):
+        result, link, _, calls = self.install("--source", old_link="other")
+        self.assertIn("leaving it alone", result.stderr)
+        self.assertTrue(link.is_symlink())
+        self.assertEqual(calls, [])
+
+    def test_runtime_tools_are_optional_and_shasum_suffices(self):
+        result, _, _, _ = self.install(missing=("openssl", "ps", "python3", "sha256sum"))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.count("Note:"), 3)
+        for package in ("openssl", "procps ", "procps-ng", "python3"):
+            self.assertIn(package, result.stdout)
+        result, _, _, _ = self.install(openssl="OpenSSL 1.1.1")
+        self.assertEqual(result.returncode, 0)
+        self.assertIn("OpenSSL 3", result.stdout)
+        self.assertEqual(result.stdout.count("Note:"), 1)
+
+    def test_only_release_links_are_replaced_after_validation(self):
+        old = ".local/share/lyracore/releases/lyracore-old/bin/lyracore"
+        for target in ("other", old.replace("old", "old/../../other")):
+            result, link, _, calls = self.install(old_link=target)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(link.readlink(), link.parents[2] / target)
+            self.assertFalse(any(url.endswith(".tar.gz") for url in calls))
+        result, link, installed, _ = self.install(old_link=old, broken=True)
+        self.assertEqual(result.returncode, 42)
+        self.assertNotIn("Installed", result.stdout)
+        self.assertEqual(link.readlink(), link.parents[2] / old)
+        self.assertFalse(installed.exists())
+        self.assertFalse(list(installed.parents[1].glob(".download.*")))
+        result, link, installed, _ = self.install(old_link=old)
+        self.assertEqual(result.returncode, 0)
+        self.assertEqual(link.readlink(), installed / "bin/lyracore")
+
+    def test_lookup_errors(self):
+        result, _, _, calls = self.install(redirect="https://example.org/tag/v1")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(len(calls), 1)
+        result, _, _, _ = self.install(limited=True)
+        self.assertIn("HTTP 403", result.stderr)
+        self.assertIn("limits anonymous requests", result.stderr)
+        self.assertIn("sh install.sh --release --version VERSION", result.stderr)
+        self.assertIn("https://github.com/LyraCoreProject/LyraCore/releases", result.stderr)
+        self.assertNotIn(FULL_VERSION, result.stderr)
+
+    def test_progress_only_for_archive_on_terminal(self):
+        for typed, option in ((None, "--silent"), ("", "--progress-bar")):
+            result, link, _, calls = self.install("--version", VERSION, typed=typed)
+            self.assertEqual(result.returncode, 0)
+            self.assertEqual(len(calls), 2)
+            archive, checksum = (link.parents[3] / "args").read_text().splitlines()
+            self.assertIn(option, archive)
+            self.assertNotIn("--progress-bar", checksum)
 
     def test_the_default_installs_the_newest_release_and_links_it(self):
         result, link, installed, requested = self.install()
@@ -352,7 +472,7 @@ esac""",
     def test_full_release_is_preferred_over_a_newer_prerelease(self):
         result, _, _, requested = self.install("--release", stable=True, archive_version=FULL_VERSION)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(sum("api.github.com" in url for url in requested), 1)
+        self.assertEqual(sum("api.github.com" in url for url in requested), 0)
         self.assertTrue(requested[0].endswith("/releases/latest"))
         self.assertIn(f"/download/v{FULL_VERSION}/", requested[1])
 

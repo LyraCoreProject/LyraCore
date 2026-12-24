@@ -56,7 +56,7 @@ to build your own Release.
 Neither runs sudo.
 
   --release          install the Official Release without asking
-  --version VERSION  the Release to install, such as 0.1.0 (default: the newest full
+  --version VERSION  the Release to install (default: the newest full
                      Release, or newest prerelease until then); implies --release unless --source is set
   --prerelease       include prereleases even when a full Release exists; --version takes priority
   --source           set up a Source Checkout without asking
@@ -76,26 +76,94 @@ release_platform() {
     esac
 }
 
-# Both installation modes select the same published Release unless given a version.
-release_api() {
-    curl -q -sSL --max-time 30 --write-out '\n%{http_code}' \
-        "https://api.github.com/repos/$RELEASE_REPO/releases$1"
+supported_openssl() {
+    openssl_banner='not found'
+    if have openssl && openssl_banner=$(openssl version 2>/dev/null); then
+        case "$openssl_banner" in
+            'OpenSSL '*)
+                openssl_version=${openssl_banner#OpenSSL }
+                openssl_version=${openssl_version%% *}
+                openssl_core=${openssl_version%%[-+]*}
+                openssl_suffix=${openssl_version#"$openssl_core"}
+                openssl_major=${openssl_core%%.*}
+                openssl_rest=${openssl_core#*.}
+                openssl_minor=${openssl_rest%%.*}
+                openssl_patch=${openssl_rest#*.}
+                case "$openssl_major:$openssl_minor:$openssl_patch" in
+                    *[!0-9:]* | :* | *::* | *:) ;;
+                    *)
+                        openssl_suffix_ok=1
+                        if [ -n "$openssl_suffix" ]; then
+                            case "${openssl_suffix#?}" in
+                                '' | *[!abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._~+-]*)
+                                    openssl_suffix_ok=0
+                                    ;;
+                            esac
+                        fi
+                        if [ "$openssl_suffix_ok" -eq 1 ] &&
+                           [ "$openssl_core" != "$openssl_rest" ] &&
+                           [ "$openssl_rest" != "$openssl_patch" ] &&
+                           [ "$openssl_major" -ge 3 ] 2>/dev/null; then
+                            return 0
+                        fi
+                        ;;
+                esac
+                ;;
+        esac
+    fi
+    return 1
 }
 
+check_libc() {
+    requirement="LyraCore is built for linux x86_64 with glibc 2.35 or newer"
+    libc=$(getconf GNU_LIBC_VERSION 2>/dev/null || true)
+    case $libc in
+        "glibc "*) ;;
+        *)
+            banner=$(LC_ALL=C ldd --version 2>&1 || true)
+            case $banner in
+                *musl*) fail "$requirement, but this machine has musl." ;;
+                *GLIBC* | *"GNU libc"*)
+                    first=$(printf '%s\n' "$banner" | head -n 1)
+                    libc="glibc ${first##* }" ;;
+                *) fail "$requirement, but this machine's C library could not be identified." ;;
+            esac
+            ;;
+    esac
+    number=${libc#glibc }
+    major=${number%%.*}
+    minor=${number#*.}
+    minor=${minor%%.*}
+    if [ "$major" -gt 2 ] 2>/dev/null ||
+        { [ "$major" = 2 ] && [ "$minor" -ge 35 ] 2>/dev/null; }; then
+        return
+    fi
+    fail "$requirement, but this machine has $libc."
+}
+
+# GitHub redirects to the Releases page until the first full Release exists.
 resolve_version() {
     version=$release_version
+    if [ -z "$version" ] && ! have curl; then
+        fail "Install the curl package to find the newest Release."
+    fi
+    if [ -z "$version" ] && [ "$include_prereleases" -eq 0 ]; then
+        latest=$(curl -q -sS --max-time 30 -o /dev/null --write-out '%{redirect_url}' \
+            "$RELEASES_URL/latest") || fail "cannot read LyraCore Releases from GitHub"
+        case $latest in
+            "$RELEASES_URL"/tag/v*) version=${latest#"$RELEASES_URL"/tag/v} ;;
+            "$RELEASES_URL" | "$RELEASES_URL"/) ;;
+            *) fail "GitHub did not redirect to a LyraCore Release." ;;
+        esac
+    fi
     if [ -z "$version" ]; then
-        have curl || fail "curl is required to find the newest Release"
-        status=404
-        if [ "$include_prereleases" -eq 0 ]; then
-            reply=$(release_api /latest) || fail "cannot read LyraCore Releases from GitHub"
-            status=$(printf '%s\n' "$reply" | tail -n 1)
-        fi
-        if [ "$status" = 404 ]; then
-            reply=$(release_api '?per_page=1') || fail "cannot read LyraCore Releases from GitHub"
-            status=$(printf '%s\n' "$reply" | tail -n 1)
-        fi
-        [ "$status" = 200 ] || fail "GitHub could not list LyraCore Releases (HTTP $status)"
+        reply=$(curl -q -sSL --max-time 30 --write-out '\n%{http_code}' \
+            "https://api.github.com/repos/$RELEASE_REPO/releases?per_page=1") ||
+            fail "cannot read LyraCore Releases from GitHub"
+        status=$(printf '%s\n' "$reply" | tail -n 1)
+        [ "$status" = 200 ] || fail "GitHub could not list LyraCore Releases (HTTP $status).
+GitHub limits anonymous requests. The Releases page lists the available versions at $RELEASES_URL
+To skip the lookup, run sh install.sh --release --version VERSION"
         version=$(printf '%s\n' "$reply" |
             sed -n 's/^ *"tag_name": *"v\([0-9][^"]*\)".*/\1/p' | head -n 1)
         [ -n "$version" ] || fail "No LyraCore Release has been published yet."
@@ -112,15 +180,18 @@ install_release() {
   \`lyracore build\` to make a Release for this machine:
   sh install.sh --source"
 
-    for tool in curl tar; do
-        have "$tool" || fail "$tool is required"
+    check_libc
+    for tool in curl tar gzip; do
+        have "$tool" || fail "Install the $tool package."
     done
+    tar -czf /dev/null -T /dev/null 2>/dev/null ||
+        fail "Install tar with gzip support and the gzip package."
     if have sha256sum; then
         sha256() { sha256sum "$1" | cut -d' ' -f1; }
     elif have shasum; then
         sha256() { shasum -a 256 "$1" | cut -d' ' -f1; }
     else
-        fail "sha256sum or shasum is required to check the download"
+        fail "Install coreutils for sha256sum or libdigest-sha-perl for shasum."
     fi
 
     resolve_version
@@ -130,9 +201,18 @@ install_release() {
     [ -e "$release" ] && fail "$release already exists — nothing was changed.
   Remove it to install it again."
 
-    if [ -e "$LAUNCHER" ] && [ ! -L "$LAUNCHER" ]; then
+    if [ -L "$LAUNCHER" ]; then
+        target=$(readlink "$LAUNCHER")
+        old=${target#"$RELEASE_ROOT/releases/lyracore-"}
+        old=${old%"/bin/lyracore"}
+        case $old in
+            "" | */*) fail "$LAUNCHER is not a link to a LyraCore Release — nothing was changed." ;;
+        esac
+        [ "$target" = "$RELEASE_ROOT/releases/lyracore-$old/bin/lyracore" ] ||
+            fail "$LAUNCHER is not a link to a LyraCore Release — nothing was changed."
+    elif [ -e "$LAUNCHER" ]; then
         fail "$LAUNCHER exists and is not a link to a Release — nothing was changed.
-  It is the Source Checkout launcher from \`install.sh --source\`. Move it away to use a Release."
+  Move it away first if you used install.sh --source."
     fi
 
     mkdir -p "$RELEASE_ROOT/releases" "$BIN_DIR"
@@ -141,9 +221,13 @@ install_release() {
 
     say "Downloading LyraCore $version for $platform..."
     base=${LYRACORE_DOWNLOAD_URL:-$RELEASES_URL/download/v$version}
-    curl -sSfL -o "$work/$name.tar.gz" "$base/$name.tar.gz" ||
+    progress=--silent
+    if [ -t 2 ]; then
+        progress=--progress-bar
+    fi
+    curl -q "$progress" -SfL -o "$work/$name.tar.gz" "$base/$name.tar.gz" ||
         fail "cannot download $base/$name.tar.gz"
-    curl -sSfL -o "$work/$name.tar.gz.sha256" "$base/$name.tar.gz.sha256" ||
+    curl -q -sSfL -o "$work/$name.tar.gz.sha256" "$base/$name.tar.gz.sha256" ||
         fail "cannot download $base/$name.tar.gz.sha256"
     expected=$(cut -d' ' -f1 "$work/$name.tar.gz.sha256")
     actual=$(sha256 "$work/$name.tar.gz")
@@ -151,15 +235,15 @@ install_release() {
 
     tar -xzf "$work/$name.tar.gz" -C "$work"
     [ -x "$work/$name/bin/lyracore" ] || fail "the archive holds no $name/bin/lyracore"
+    "$work/$name/bin/lyracore" --help >/dev/null
     mv "$work/$name" "$release"
     ln -sfn "$release/bin/lyracore" "$LAUNCHER"
     say "Installed $release"
     say "Linked $LAUNCHER"
 
-    # The launcher checks the machine against the Release's manifest.
-    "$LAUNCHER" --help >/dev/null
-
-    have python3 || say "Note: \`lyracore import\` needs python3. Install Python 3 before you import the world."
+    supported_openssl || say 'Note: `lyracore start` needs OpenSSL 3 or newer. Install the openssl package.'
+    have ps || say 'Note: `lyracore start` needs ps. Install procps on Debian or Ubuntu, or procps-ng on Fedora.'
+    have python3 || say 'Note: `lyracore import` needs Python 3. Install the python3 package.'
 
     if [ "$(command -v lyracore || true)" != "$LAUNCHER" ]; then
         say "To use $LAUNCHER, run this in your shell and add it to your shell profile:
@@ -258,7 +342,7 @@ while [ $# -gt 0 ]; do
         --release) pick release ;;
         --source) pick source ;;
         --version)
-            [ $# -ge 2 ] || fail "--version needs a value, such as 0.1.0"
+            [ $# -ge 2 ] || fail "--version needs a value. See $RELEASES_URL for available versions."
             release_version=${2#v}
             shift
             ;;
@@ -277,6 +361,17 @@ while [ $# -gt 0 ]; do
     shift
 done
 
+case $os in
+    MINGW* | MSYS* | CYGWIN*)
+        fail "Run the installer in WSL2 as described in docs/windows.md." ;;
+    Linux)
+        case $(uname -r) in
+            *WSL2* | *wsl2*) ;;
+            *Microsoft* | *microsoft*)
+                fail "Convert your distribution to WSL2 as described in docs/windows.md." ;;
+        esac ;;
+esac
+
 # A version names a Release, so it answers the question.
 [ -z "$release_version" ] || [ -n "$mode" ] || mode=release
 [ -n "$mode" ] || choose_install
@@ -290,6 +385,12 @@ fi
 if [ -e "$TARGET_DIR" ]; then
     fail "$(pwd)/$TARGET_DIR already exists — nothing was changed.
   Move or remove it, or run the installer from another directory."
+fi
+
+if [ -L "$LAUNCHER" ] ||
+    { [ -e "$LAUNCHER" ] && ! grep -Fq "$LAUNCHER_MARKER" "$LAUNCHER" 2>/dev/null; }; then
+    fail "$LAUNCHER already exists and was not written by this installer — leaving it alone.
+  Remove it yourself if you want the launcher, or just use ./lyracore inside the checkout."
 fi
 
 resolve_version
@@ -321,42 +422,9 @@ have git || want git git
 have curl || want curl curl
 have python3 || want python3 python3
 
-need_openssl=1
-openssl_banner='not found'
-if have openssl && openssl_banner=$(openssl version 2>/dev/null); then
-    case "$openssl_banner" in
-        'OpenSSL '*)
-            openssl_version=${openssl_banner#OpenSSL }
-            openssl_version=${openssl_version%% *}
-            openssl_core=${openssl_version%%[-+]*}
-            openssl_suffix=${openssl_version#"$openssl_core"}
-            openssl_major=${openssl_core%%.*}
-            openssl_rest=${openssl_core#*.}
-            openssl_minor=${openssl_rest%%.*}
-            openssl_patch=${openssl_rest#*.}
-            case "$openssl_major:$openssl_minor:$openssl_patch" in
-                *[!0-9:]* | :* | *::* | *:) ;;
-                *)
-                    openssl_suffix_ok=1
-                    if [ -n "$openssl_suffix" ]; then
-                        case "${openssl_suffix#?}" in
-                            '' | *[!abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._~+-]*)
-                                openssl_suffix_ok=0
-                                ;;
-                        esac
-                    fi
-                    if [ "$openssl_suffix_ok" -eq 1 ] &&
-                       [ "$openssl_core" != "$openssl_rest" ] &&
-                       [ "$openssl_rest" != "$openssl_patch" ] &&
-                       [ "$openssl_major" -ge 3 ] 2>/dev/null; then
-                        need_openssl=0
-                    fi
-                    ;;
-            esac
-            ;;
-    esac
-fi
-if [ "$need_openssl" -eq 1 ]; then
+need_openssl=0
+if ! supported_openssl; then
+    need_openssl=1
     want "OpenSSL 3 or newer command" openssl
     note "OpenSSL command: ${openssl_banner:-unavailable}"
 fi
@@ -539,11 +607,6 @@ git ls-remote --exit-code --tags "$REPO_URL" "$tag" >/dev/null ||
 say "Cloning Release v$version into $(pwd)/$TARGET_DIR ..."
 git clone --no-checkout "$REPO_URL" "$TARGET_DIR" || fail "git clone failed"
 git -C "$TARGET_DIR" checkout --detach "$tag" || fail "cannot check out Release v$version"
-
-if [ -e "$LAUNCHER" ] && ! grep -Fq "$LAUNCHER_MARKER" "$LAUNCHER" 2>/dev/null; then
-    fail "$LAUNCHER already exists and was not written by this installer — leaving it alone.
-  Remove it yourself if you want the launcher, or just use ./lyracore inside the checkout."
-fi
 
 mkdir -p "$BIN_DIR"
 {
