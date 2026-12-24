@@ -47,8 +47,9 @@ table is not the list on this page:
 
 ## Alpha Test Tools or GM level 1 and above
 
-New Accounts have Alpha Test Tools on. With the tools off and GM level 0, both commands reply
-`permission denied`.
+A new Account takes the Realm's setting for Alpha Test Tools, which starts on. With the tools off and
+GM level 0, both commands reply `permission denied`. At GM level 1 or higher, both work even with the
+tools off.
 
 | Command | Effect or reply |
 | --- | --- |

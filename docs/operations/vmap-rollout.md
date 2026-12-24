@@ -9,6 +9,11 @@ keep their stored setting and a missing row still disables checks. Before the fi
 turn it off with `set_vmap_enabled false` during maintenance and verify it is off before
 applying geometry. Leave it off through the probes and approval below.
 
+On a Release, the first `lyracore import` into a fresh Realm does this rollout without the probes: once
+it has verified the world, it approves the geometry and turns the checks on. `vmap_enabled` is then
+true, and that Realm does not need this page. To probe the geometry before the checks turn on, import
+with `--no-vmap-approval` and start at step 2 of [Import](#import).
+
 ## Before you start
 
 - The Realm has one Shard, `lyracore`. It holds terrain and nav chunks for maps 0 and 1 and has

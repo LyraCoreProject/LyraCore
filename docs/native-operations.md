@@ -213,8 +213,13 @@ lyracore sql "SELECT id FROM game_account WHERE username = 'NAME'"
 lyracore sql "UPDATE game_account SET banned = true WHERE id = <id>"
 ```
 
-A banned Account fails its next logon proof. To unban, set `banned = false`. To end the World
-Session without a ban, delete the Session instead; the player can log on again at once:
+A banned Account cannot log on: the Realm refuses it at the logon challenge, the first step. If you
+set the ban after a client passed the challenge, the Realm refuses the proof that follows, with the
+reply for a wrong password. A World Session that is already open also ends, as described below. To
+unban, set `banned = false`.
+
+To end the World Session without a ban, delete the Session instead; the player can log on again at
+once:
 
 ```bash
 lyracore sql "DELETE FROM game_session WHERE account_id = <id>"
