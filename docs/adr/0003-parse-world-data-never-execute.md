@@ -2,7 +2,8 @@
 
 ## Status
 
-Accepted, 2026-06-17.
+Accepted, 2026-06-17. [ADR 0004](./0004-import-world-data-from-vmangos.md) applies this rule to read-only SQLite.
+The MySQL dump below was the original World Source.
 
 ## Context
 

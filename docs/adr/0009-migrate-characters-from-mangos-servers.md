@@ -2,7 +2,8 @@
 
 ## Status
 
-Proposed, 2026-11-09.
+Proposed, 2026-11-09. [Character Migration](../character-migration.md) describes the implemented
+tool, the full set of reducers and the state each source can supply.
 
 ## Context
 
@@ -22,11 +23,11 @@ skips the reference checks a foreign source needs.
 
 ## Decision
 
-1. The Module owns two Operator reducers, `migrate_account` and `migrate_character`. Their
+1. The two main Operator reducers are `migrate_account` and `migrate_character`. Their
    arguments are `SpacetimeType` structs in the vanilla shape of the data, not LyraCore rows. The
    Module translates bag positions, talent rank spells, earned reputation and taxi node ids,
    checks every reference against its catalogues and writes one Character in one transaction.
-   Any refusal leaves no Account, Character or record.
+   A refusal rolls back that call. An Account created by an earlier call remains.
 2. A Character gets new guids. `game_character_migration` records its Migration Source label and
    source guid, and outlives the Character. A rerun of the same source Character changes nothing,
    even after the player deleted the migrated Character.
@@ -44,7 +45,7 @@ skips the reference checks a foreign source needs.
 
 - The reducer arguments are a public contract. A change to them changes the tool in the same
   change.
-- State that the Module cannot hold where the source kept it, such as Items in bank bags, moves to
-  a free slot or refuses the Character. It is never dropped without a line in the report.
-- Source state without a LyraCore equivalent, such as Auras, cooldowns and Instance bindings, is
-  dropped and named in the report.
+- An Item beyond slot 35 of a bag moves to a compatible free slot. If none is available, the
+  Character is refused. It is never dropped without a line in the report.
+- Character Auras, cooldowns and Instance bindings stay behind. The active Hunter pet can keep
+  its saved Auras and running spell cooldowns.

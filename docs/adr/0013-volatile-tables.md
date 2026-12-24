@@ -1,8 +1,8 @@
 # 0013. Keep simulation state in Volatile Tables
 
-Accepted, 2026-12-22. Stages 1 to 4 (§8) are built. [Rulings](#rulings) says who decided what.
+Accepted, 2026-12-22. Stages 1 to 4 (§8) are built.
 
-SpacetimeDB writes every row change to the commit log, the creature simulation included. A
+Before this change, SpacetimeDB logged every row change, including the creature simulation. A
 full-world Realm with almost nobody in it logged 0.88 MB/s on 2026-12-22, and 79% of that was
 `game_world_entity`: one creature update logs 1,088 bytes, the old row and the new. That fills a
 1 GiB log segment in 20 minutes, and each new segment forces a snapshot of about 2.1 GB. vMaNGOS
@@ -14,27 +14,24 @@ snapshot. After a restart they are empty, and the Module rebuilds the world from
 
 ## Rulings
 
-The owner made the first two rulings and left the rest to the two agents on this work, with the best
-experience for players as the test.
-
-| Ruling | Decided by |
-| --- | --- |
-| Creatures restart at their spawn with no memory: position, movement, AI state, threat, combat, taps and timers are gone | Owner, 2026-12-22 |
-| Realms from before 0.1 may start fresh. No migration, no upgrade in place | Owner |
-| A restart never loses or duplicates what a player owns or has earned: money, Items, XP and level, quest progress and credit, mail, guild state, spells, reputation, permanent pets, player corpses. It is durable in the transaction that changes it; a periodic save is not enough | Coordinating agent |
-| A reward that has been decided is owed durably. It arrives at the latest when the Character next enters the world (§6) | Coordinating agent |
-| A dead creature stays dead until its respawn time, in the open world as in an Instance (§5). A restart must not hand out world bosses and rare spawns | Coordinating agent |
-| Loot that nobody has claimed or won is lost with its creature corpse, as on vMaNGOS. An encounter in progress resets | Coordinating agent |
-| A planned stop saves every online Character first. Only a crash returns one to an older save (§4) | Coordinating agent |
-| A restart is not an ordinary logout: downtime and the restart itself never count against a player (§6) | Coordinating agent |
-| A kill award on its way to another Shard is lost if that Shard restarts first (§7) | Coordinating agent |
-| On the full world, Shard Start adds at most 60 seconds to a restart | Coordinating agent; not measured |
-| A planned stop saves the Characters but leaves their logout to the next Shard Start (§4). The coordinating agent had asked for both before the Host exits | Implementing agent |
-| The periodic save runs every minute by default instead of every 15 (§4) | Implementing agent |
-| A creature's respawn time lives on its spawn row from the moment it dies, and nowhere else (§5) | Implementing agent |
-| A won Item that is still on a creature corpse goes to its winner by mail whenever the corpse goes, not only at a restart (§6). vMaNGOS loses it | Implementing agent |
-| Honor, durability loss and the death itself are written by the killing blow, for a Priest who becomes a Spirit of Redemption too (§6), as in vMaNGOS `Unit::Kill` | Implementing agent |
-| The Host opens every Shard before it serves players (§3) | Implementing agent |
+- Creatures return to their spawns. They lose position, movement, AI state, threat, combat, taps
+  and timers. A dead creature stays dead until the respawn time recorded on its spawn row, even
+  in an Instance (§5). This also protects rare spawns and world bosses.
+- Realms from before 0.1 start fresh. There is no migration or upgrade in place.
+- The transaction that changes what a player owns or earns saves it durably. This covers money,
+  Items, XP, level, quest progress and credit, mail, guild state, spells, reputation, permanent
+  pets and player corpses. A periodic save alone would lose or duplicate rewards.
+- A decided reward is due by the next world entry (§6). Whenever a creature corpse disappears,
+  the winner of an Item still on it gets it by mail. vMaNGOS loses that Item. As on vMaNGOS,
+  unclaimed and unwon loot disappears and an encounter in progress resets.
+- The killing blow records honor, durability loss and death, even for a Priest who becomes a Spirit
+  of Redemption (§6), as in vMaNGOS `Unit::Kill`.
+- A planned stop saves every online Character. Logout runs at the next Shard Start. Only a crash
+  can return a Character to an older save. The default save interval fell from 15 minutes to one
+  minute (§4). A restart and its downtime never count against a player as an ordinary logout (§6).
+- A kill award in transit is lost if the receiving Shard restarts before it arrives (§7).
+- The Host opens every Shard before it serves players (§3). The target for the extra restart time
+  on a full world is at most 60 seconds. This target was not measured.
 
 ## 1. Declaring a Volatile Table
 

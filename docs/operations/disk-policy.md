@@ -86,9 +86,9 @@ The scripts and units live in the `deploy/` directory of the
 
 Review `deploy/disk-guard.example.json` against the named host and approved node, then install that
 configuration at `/etc/lyracore/disk-guard.json`. Its `databases` list must hold only `lyracore`;
-the example may still list the retired World Shard, Instance Pool and Realm-core databases, and its
-CLI path is pinned. No credential belongs in this file; the service account retains its existing
-SpacetimeDB login.
+remove the retired World Shard, Instance Pool and Realm-core databases from the example. Set
+`spacetime` to the CLI executable for that deployment. Keep credentials out of this file.
+The service account retains its existing SpacetimeDB login.
 
 ```bash
 sudo install -d /opt/lyracore/bin
@@ -137,8 +137,8 @@ deleted. Do not capture commands that print credentials.
 Cap journald at 500M, because the Native Host logs continuously and the default cap is 4 GB. Put
 `SystemMaxUse=500M` under `[Journal]` in `/etc/systemd/journald.conf.d/lyracore.conf` and restart
 `systemd-journald`. Preserve durable incident summaries, revisions, hashes and selected
-acceptance evidence outside routine retention. Historical `/home/lyracore/deploy-logs` directories
-are not routine captures and are never deleted by these scripts. Copy closed evidence off host,
+acceptance evidence outside routine retention. These scripts leave older deployment logs outside the
+routine capture directory untouched. Copy closed evidence off host,
 verify the copy by checksum, then retire only the verified local directory. Keep current captures
 and evidence still needed for an active acceptance session.
 

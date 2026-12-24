@@ -5,7 +5,7 @@ wasm and can reach any `crate::` path the compiler resolves. This document says 
 core will keep working. `cargo test -p lyracore-module --test package_api_lint` reports paths
 outside that contract.
 
-This is a contract, not a tutorial. Read `packages/README.md` for how a Package is installed and
+See [Packages](../packages/README.md) for installation instructions and
 [the Reference Packages](https://github.com/LyraCoreProject/packages#packages) for working examples.
 
 A Package with Rust needs a Source Checkout. A Release cannot compile Rust, so it refuses the Package.
@@ -14,12 +14,14 @@ Custom Release that carries the Package.
 
 ## Version 5 changes
 
-Version 5 is a draft for the vmangos World Source switch. Packages CI moves its collection tag,
-`api-v5`, to each `main` commit that passes the compatibility checks.
+LyraCore 0.1 uses version 5 for the vmangos World Source. The Official Release installs the
+collection commit recorded in `release.json`. A Source Checkout selects the `api-v5` tag from this
+page's heading. Packages CI moves that tag to each `main` commit that passes the compatibility
+checks.
 
-A breaking change within version 5 lands as a LyraCore change and then a paired collection change.
-Until the collection change is on `main` and CI moves the tag, `lyracore packages add` in a Source Checkout installs a
-collection that may not compile against Core.
+While version 5 is a draft, a breaking change lands in LyraCore first, then in the collection.
+Until the collection change is on `main` and CI moves the tag, `lyracore packages add` in a
+Source Checkout can install a collection that fails to compile against Core.
 
 ### Owner Identity retired
 
@@ -560,9 +562,9 @@ endpoint cannot establish either.
 
 #### Sessionless Gates and movement
 
-`actor::sessionless_action_gate(ctx, character_guid)` checks current Account Claim and Fence ownership,
-Character availability, and World Session status before Package gameplay. It permits a missing live
-entity so Legacy can restore a body. Group admission also requires a live entity and current controller
+`actor::sessionless_action_gate(ctx, character_guid)` refuses a live Account Claim, an unavailable
+Character or a Character with a World Session. It permits a missing live entity so the playerbots
+Package can restore a body. Group admission also requires a live entity and current controller
 consent. The Gate also refuses a Character with a pending Transfer Intent, with the kind
 `TransferPending`.
 

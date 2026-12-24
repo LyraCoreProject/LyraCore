@@ -1,6 +1,6 @@
 # 0005. Measure 1.12.1 results with independent recordings
 
-Accepted design, 2026-10-27. Implementation proceeds in milestones.
+Accepted design, 2026-10-27. The milestones below record the implementation.
 
 LyraCore needs evidence that its systems behave like 1.12.1. A test written by the implementer can
 repeat the implementation's mistake. We compare client-visible results with recordings from vmangos,
@@ -73,7 +73,7 @@ using a separate scenario author and independent decoders.
     their recorded replacements cover them.
 16. For later Behavior implementation, one author writes and records the scenario in a harness PR.
     A different implementer makes tier 1 pass in core. Nobody performs both roles for one Behavior.
-    Record both assignments and the harness PR in the implementation brief. The implementer
+    In the core PR, name the Behavior and role and link the harness PR. The implementer
     reports suspected scenario defects to the author and never changes a scenario, Golden Trace
     or Equivalence Rule to obtain a pass. [Testing](../testing.md#conformance) records these roles.
 
@@ -81,9 +81,11 @@ For roll rates only, [ADR 0007](0007-statistical-roll-conformance.md) permits so
 
 ## Two verification tiers
 
-Tier 1 runs on every core change in CI, including the taxi comparison.
+Tier 1, including the taxi comparison, runs as `native_conformance` in the
+[durable workflow](../../.github/workflows/module-durable.yml). On a pull request the
+`full-ci` label triggers it once, subject to path filters.
 It drives the Module through native reducers and compares emitted packets with Golden Traces.
-It bypasses WoW TCP, SRP and the header cipher. The initial mechanism test must prove that an
+It bypasses WoW TCP, SRP and the header cipher. The initial mechanism test showed that an
 Operator WebSocket connection can enter the world through a feature-gated debug reducer,
 call `native_world_receive`, and subscribe to `game_native_packet`.
 The tier 1 runner compares `connection_identity`, `taxi_single_hop`, `bank_slot_purchase` and
@@ -91,8 +93,7 @@ The tier 1 runner compares `connection_identity`, `taxi_single_hop`, `bank_slot_
 connections and a shared virtual clock.
 The taxi fixture holds path 6 with 28 vertices, nodes 2 and 4, and a minimal flight-master
 template. The Feature Ledger records known gameplay gaps. Each scenario's rule and data signature
-sets must
-equal the committed tier 1 baseline. A changed set requires regeneration from the comparator
+sets must equal the committed tier 1 baseline. A changed set requires regeneration from the comparator
 result in the same PR. The baseline does not change classification, scoreboard status or audit
 findings.
 
@@ -111,8 +112,9 @@ the Native Host.
 
 The Module currently requires the Operator and a connection id in
 [`native/mod.rs`](../../module/src/native/mod.rs). `native_world_open` starts in `AwaitingProof`;
-`game_native_packet` is a private event table. The durable fixture now offers a synchronous Operator WebSocket
-connection in `lyracore-test-support`. It uses SpacetimeDB 2.7.1's JSON protocol. A CLI subscription
+`game_native_packet` is a private event table. The durable fixture offers a synchronous Operator
+WebSocket connection in `lyracore-test-support`. The first version used SpacetimeDB 2.7.1’s JSON
+protocol. A CLI subscription
 cannot submit reducer calls on its existing connection, and the SDK would require generated
 Module bindings. Each call returns its own subscribed inserts. The connection also buffers every
 subscribed `game_native_packet` insert across transactions, including scheduled reducers and other

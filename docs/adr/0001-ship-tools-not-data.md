@@ -2,7 +2,8 @@
 
 ## Status
 
-Accepted, 2026-06-17.
+Accepted, 2026-06-17. The distribution rule still applies. [ADR 0004](./0004-import-world-data-from-vmangos.md)
+replaced the classic-db source described below with vmangos.
 
 ## Context
 

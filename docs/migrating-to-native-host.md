@@ -19,42 +19,31 @@ The new runtime does not read data from the old one. Your local Accounts and Cha
 old SpacetimeDB data and do not come across. Plan to import content and create Accounts and
 Characters again.
 
-1. Pull `main`. `./lyracore` installs the pinned CLI on its next run.
-2. Stop the old runtime with `./lyracore dev down`. Native startup refuses while a recorded legacy
-   runtime is live, and it refuses an unrelated process on port 3000, 3724 or 8085.
-3. Install the toolchain with `rustup toolchain install 1.97.1`. The Module and the Native Host both
-   build with it. Native startup also needs OpenSSL 3 or newer.
+1. Keep the old data intact. Use a [0.1 Source Checkout](./quickstart-source.md) for the new
+   Realm. `./lyracore` installs the pinned CLI on its next run.
+2. In the old checkout, stop the runtime with `./lyracore dev down`. Native startup refuses a
+   running legacy Realm or an unrelated process on port 3000, 3724 or 8085.
+3. In the new checkout, check the [requirements](./requirements.md) with `./lyracore doctor`.
+   Both the Module and the Native Host use Rust 1.97.1. Install it with
+   `rustup toolchain install 1.97.1`. Check for SpacetimeDB CLI 2.14.0 and OpenSSL 3 or newer.
 4. Run `./lyracore dev up`. The first run also builds the Native Host.
-5. Run `./lyracore import`, then `./lyracore account create ALICE`.
+5. [Import the world](./importing-the-world.md) with `./lyracore import`, then run
+   `./lyracore account create ALICE`.
 
-To check login and world entry before you start a client, run the smoke test. It needs imported
-content and an Account. It creates the named Character if it does not exist. Give it the password
-you gave `account create`:
+To [check login and world entry](./local-realm.md#checking-a-realm-without-a-client), run
+`./lyracore dev smoke ALICE Ginger` with the Account password. The check creates Ginger if needed.
 
-```bash
-./lyracore dev smoke ALICE Ginger
-```
-
-Some files change:
-
-- `.lyracore/native-data/` holds the Realm data. Keep it across restarts.
-- `.lyracore/native-owner-token` and `.lyracore/native-cli.toml` replace `.lyracore/coordinator-token`.
-- `.lyracore/native-jwt/` holds the local signing keys. `.lyracore/native-host/` holds the Host
-  source and build.
-- All output goes to `.lyracore/logs/spacetime.log`.
-- `dev up` publishes one Shard, `lyracore`.
-
-For Module code changes, use `./lyracore dev watch`. It hot-reloads each saved change into the
-running Host and keeps your client connected. If a Host started by `dev up` is running, stop it
-with `./lyracore dev down` first. See [Development reload](./development-reload.md).
+Keep the [Realm data, Operator identity and signing keys](./local-realm.md#files-to-keep) together.
+`.lyracore/native-owner-token` and `.lyracore/native-cli.toml` replace `.lyracore/coordinator-token`.
+The Host builds in `.lyracore/native-host/` and logs to `.lyracore/logs/spacetime.log`.
+`dev up` publishes a single Shard, `lyracore`. For [development reload](./development-reload.md),
+stop the Host with `./lyracore dev down` before starting `./lyracore dev watch`.
 
 ## Branches that change the Gateway
 
-A default rebase follows the moved files. It applies some of your changes to the new files, and it
-can move files your branch added into `module/src/native/` or the protocol crate, where they do
-not build. [Port a branch](#port-a-branch) turns off rename detection, so each Gateway file you
-changed gives a delete/modify conflict. Then port each change by hand. Do not restore the deleted
-files.
+A default rebase can move Gateway changes into the Module or protocol crate where they do not
+build. [Port a branch](#port-a-branch) turns off rename detection so you can port the changes by
+hand. Do not restore the deleted files.
 
 ### Where the code went
 
@@ -86,14 +75,13 @@ These handlers have new names. `char.rs` is `character.rs`, `gameobject.rs` is `
 `inventory.rs` and `weather.rs` is `environment.rs`. Vendor and bank requests are in `economy.rs`.
 Melee is in `combat.rs`. Casts are in `cast.rs`.
 
-To find the handler for an opcode, read the start of `receive` in `native/world.rs` first. It routes
-movement, teleport acknowledgements, auction browsing, reputation and addon chat on the raw opcode
-number, before it decodes the packet. Search there for the hex opcode or its `*_OPCODE` constant.
-During a teleport, `receive` drops every opcode except `CMSG_PING`, `CMSG_PLAYER_LOGOUT` and
-`CMSG_LOGOUT_REQUEST`. It routes the other requests by `ClientOpcodeMessage` variant: each Protocol
-Family's `claims` lists the variants its `receive` handles, so
-`grep -rn CMSG_YOUR_OPCODE module/src/native/` finds the family. Opcodes the Realm ignores or
-answers as unavailable are in `native/unavailable.rs`.
+For the dispatch order, see [Add an opcode](./recipes/add-an-opcode.md#4-dispatch-and-deliver).
+Check the raw opcode routes at the start of `receive` in `module/src/native/world.rs` before
+searching for the `ClientOpcodeMessage` variant. These routes include movement, teleport
+acknowledgements, auction browsing, reputation and addon chat. After handling teleport
+acknowledgements, a pending `WorldPort` drops all requests except `CMSG_PING`, `CMSG_PLAYER_LOGOUT`
+and `CMSG_LOGOUT_CANCEL`. A same-map teleport has no such filter. Check `native/unavailable.rs`
+for requests the Realm ignores or answers as unavailable.
 
 ### Patterns
 
@@ -123,8 +111,8 @@ file under `module/src/native/` and call it by that path. The function selects t
 Character, use `send_to_character` or `send_raw_to_character` in `native/mod.rs`. For nearby
 observers, use `visibility::broadcast`.
 
-**Gateway Verb.** The `gw_*` reducers in `module/src/gw.rs` still exist, and the maintainers are
-deleting them. Durable tests and `native-host/check.py` call them as the Operator. The native runtime does not call them. If your
+**Gateway Verb.** Durable tests and `native-host/check.py` call the remaining `gw_*` reducers
+in `module/src/gw.rs` as the Operator. The native runtime does not call them. If your
 branch adds a `gw_*` reducer only so the Gateway can call it, put that logic in the native handler
 instead. A change to a `gw_*` argument list is a schema change. `dev watch` refuses it.
 
@@ -133,18 +121,19 @@ so it cannot use threads, sockets or the system clock.
 
 ### Port a branch
 
-Commit or stash your work first. The rebase removes the Gateway changes from your commits, so save
-them before you start.
+Commit or stash your work first, then fetch the target with `git fetch origin release/0.1`.
+The rebase removes Gateway changes from your commits, so save them before you start.
 
 1. Make a backup branch: `git branch backup/my-branch HEAD`.
-2. Save the Gateway diff outside the repository:
-   `git diff $(git merge-base HEAD origin/main) HEAD -- gateway/ > /tmp/my-branch-gateway.diff`.
-3. Run `git rebase -X no-renames origin/main`. At each stop, run
+2. Save the Gateway diff outside the repository. Choose an unused filename and check that the
+   saved diff contains your changes before continuing.
+   `git diff $(git merge-base HEAD origin/release/0.1) HEAD -- gateway/ > "$HOME/my-branch-gateway.diff"`.
+3. Run `git rebase -X no-renames origin/release/0.1`. At each stop, run
    `git rm -r -f -q --ignore-unmatch gateway/`, resolve the other conflicts as usual, then run
    `git rebase --continue`. Git drops a commit that changed
    only `gateway/`. If it stops on an empty commit, run `git rebase --skip`.
-4. After the rebase, `git ls-files gateway/` must print nothing. Read `git diff --stat origin/main HEAD`
-   and check that it lists only your own changes.
+4. After the rebase, `git ls-files gateway/` must print nothing. Check that
+   `git diff --stat origin/release/0.1 HEAD` lists only your changes.
 5. For each hunk in the saved diff, find the new location in the table. Read the new code, then make
    the same change in a new commit.
 6. Move Gateway tests to the matching Module tests. If a test checks wire bytes or packet order,
@@ -154,15 +143,15 @@ them before you start.
 The runtime change already includes some fixes. Before you port a change, read the new handler.
 For example, the native Module already asks a Spirit Healer to confirm before it resurrects a ghost.
 
-If you already merged the new `main` into your branch, the merge dropped your Gateway changes, and
+If you already merged the target branch into your branch, the merge dropped your Gateway changes, and
 step 2 saves an empty diff. Save the changes from your own commits instead:
-`git log --full-history --no-merges -p origin/main..HEAD -- gateway/ > /tmp/my-branch-gateway.diff`.
+`git log --full-history --no-merges -p origin/release/0.1..HEAD -- gateway/ > "$HOME/my-branch-gateway.diff"`.
 The rebase in step 3 replays those commits, so the steps still apply.
 
 ## Package changes
 
-Package function signatures do not change. Some behaviour does change. The Package API lint does
-not report these changes. [package-api.md](./package-api.md) gives the full contract.
+The Gateway removal kept the following Package signatures but changed their behaviour. The
+Package API lint does not report these changes. [package-api.md](./package-api.md) gives the full contract.
 
 - `emit_bot_invite_intent` and `emit_bot_leave_intent` change the group in the same transaction.
   They create no Group Intent. A group invariant failure aborts the transaction.
@@ -185,5 +174,5 @@ action is complete when the call returns.
 Do not update a Realm that has players. This change has no migration for durable state from
 several Shards, pending Escrows and Holds, Gateway leases or Account Claims. When old leases and
 Account Claims expire, the Module despawns their Characters and can remove channel memberships. A
-separate reviewed migration must come first. Until then, keep the Realm on commit `8cf70a66`, the
-last `main` commit before the Native Host.
+separate reviewed migration must come first. Keep the old deployment intact. Commit `8cf70a66` was
+the last `main` commit before the Native Host.

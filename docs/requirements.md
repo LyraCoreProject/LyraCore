@@ -113,8 +113,11 @@ argument".
 
 ## Without the installer
 
+For the 0.1 branch, run the following commands. For the exact source of a published Release,
+replace `release/0.1` with its tag.
+
 ```bash
-git clone https://github.com/LyraCoreProject/LyraCore.git LyraCore
+git clone --branch release/0.1 https://github.com/LyraCoreProject/LyraCore.git LyraCore
 cd LyraCore
 ./lyracore doctor
 ```
