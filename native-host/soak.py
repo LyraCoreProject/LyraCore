@@ -1,4 +1,4 @@
-"""Moving-player soak for the candidate walk launcher."""
+"""Measure movement, combat and Native Host load during a player soak test."""
 
 from collections import Counter
 from itertools import cycle
@@ -191,7 +191,6 @@ def positions(cli, players):
 
 
 def host_log(realm):
-    # Since lyracore-cli #117 the Host writes one log a day beside the Realm's other logs.
     daily = sorted((realm/'.lyracore/logs/realm').glob('host.*.log'))
     return daily[-1] if daily else realm/'.lyracore/native-data/logs/spacetime-standalone.log'
 
