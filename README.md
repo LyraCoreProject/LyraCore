@@ -25,7 +25,9 @@ curl -sSfLO https://raw.githubusercontent.com/LyraCoreProject/LyraCore/v0.1.0/in
 
 This downloads the installer and runs nothing. You can read it first. Then choose one of the two
 installs below. The Official Release runs a Realm with nothing to compile. A Source Checkout is for
-changing LyraCore itself.
+changing LyraCore itself. Only a Source Checkout has
+[live reload](./docs/development-reload.md): `lyracore dev watch` puts most Rust changes into the
+running Realm when you save.
 
 ### Run LyraCore
 

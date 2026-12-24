@@ -294,6 +294,9 @@ lyracore packages apply
 
 A Release has these limits:
 
+- It has no live reload of Rust code. `lyracore dev watch` compiles Rust, so it needs a
+  [Source Checkout](./quickstart-source.md). `lyracore packages apply` and the World Editor still
+  change spells, scripts, spawns, items and creatures in the running Realm.
 - It refuses a Package with Rust code. Such a Package changes the Module itself, and a Release cannot
   compile it. Use [Build from source](./quickstart-source.md) and `lyracore build` for that.
 - `lyracore packages new` and `lyracore client sync` need a Source Checkout. With a Release, make the
