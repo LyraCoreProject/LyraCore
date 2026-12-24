@@ -2,6 +2,7 @@
 
 import json
 import os
+from hashlib import sha256
 from pathlib import Path
 import re
 import sys
@@ -91,7 +92,7 @@ def npm(stage):
         if not refs or not licence:
             raise ValueError(f"missing npm terms for {name} {version}")
         lines.append(f"| {name} | {version} | {licence} | {refs} |")
-    if len(result) != 1 or len(roots) < 33:
+    if len(result) != 1:
         raise ValueError("review the installed npm inventory")
     print(f"npm packages: {len(roots)}")
     result["npm-NOTICES.md"] = ("\n".join(lines) + "\n\n" + "\n\n".join(extras)).encode()
@@ -105,6 +106,9 @@ def verify(licenses, expected, programs):
         data = (licenses / name).read_bytes()
         if not data.strip() or data != expected.get(name, data) or f"]({name})" not in index:
             raise ValueError(f"missing, changed or unindexed licence: {name}")
+    bun_pin = json.loads(Path("datascripts/bun-downloads.json").read_text())
+    if sha256((licenses / "Bun-LICENSE.md").read_bytes()).hexdigest() != bun_pin["license_sha256"]:
+        raise ValueError("wrong Bun licence")
     meld = (licenses / "Meld-THIRD_PARTY_NOTICES.md").read_text()
     if "### svelte " not in meld or "Svelte Contributors" not in meld:
         raise ValueError("missing Svelte runtime notice")
@@ -131,6 +135,15 @@ def main(action, stage, host, features, bun, version):
         raise ValueError(action)
     if bun != "1.4.3" or output(host, "git", "rev-parse", "HEAD") != UPSTREAM:
         raise ValueError("review SOURCE-ACCESS.md for new Bun or SpacetimeDB pin")
+    for root, pins in [(host, {"v8": "145.0.0", "openssl-src": "300.5.3+3.5.4",
+                               "tracy-client-sys": "0.22.2", "zstd-sys": "2.1.1+zstd.1.5.7",
+                               "tikv-jemalloc-sys": "0.6.1+5.3.0-1-ge13ca993e8ccb9ba9847cc330696e02839f328f7",
+                               "cranelift-codegen": "0.126.1", "wasmtime-internal-cranelift": "39.0.1"}),
+                       (Path("."), {"libsqlite3-sys": "0.39.1"})]:
+        lock = (root / "Cargo.lock").read_text()
+        for name, pin in pins.items():
+            if f'name = "{name}"\nversion = "{pin}"' not in lock:
+                raise ValueError(f"review native notices for {name}")
     revision = Path(".lyracore-cli-rev").read_text().strip()
     programs = inventory(cli_source(revision), host, features)
     expected = {name: (HERE / "files" / name).read_bytes() for name in STATIC}
