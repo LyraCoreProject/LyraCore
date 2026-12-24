@@ -96,23 +96,43 @@ Everything is in the project folder. The Realm's data is in `.lyracore/native-da
 in `.lyracore/native-owner-token` and `.lyracore/native-jwt/`, and the logs are in
 `.lyracore/logs/`.
 
-Stop the Realm before you copy the folder. From the folder that holds `my-realm`, run:
+Stop the Realm before you copy the folder. If a [service](#keep-the-realm-running) runs it, stop it
+with `systemctl --user stop lyracore` first. Then, from the folder that holds `my-realm`, run:
 
 ```bash
-(cd my-realm && lyracore stop) && tar -czf my-realm-backup.tar.gz my-realm
+(cd my-realm && lyracore stop) && (umask 077 && tar -czf my-realm-backup.tar.gz my-realm)
 ```
 
-If a [service](#keep-the-realm-running) runs the Realm, stop it with
-`systemctl --user stop lyracore` first.
-
-To restore, stop the Realm, move the damaged folder away and unpack the archive in the same place. A
-backup works only with the Release that made the project folder.
+This puts the archive next to the project folder. Keep it outside that folder, and give each backup a
+new name. `umask 077` makes a new archive readable only by you.
 
 **Keep backups private.** They hold the Operator's credentials, the signing keys and the data that
 protects every player's password.
 
 **Never delete `native-owner-token`.** It is the Operator credential of this Realm. If every copy is
 lost, you cannot start this Realm again. You must make a new one and import again.
+
+### Restore a backup
+
+A backup works only with the Release that made the project folder. A restore loses everything that
+happened in the Realm after the backup.
+
+1. Stop the Realm the way you run it: `lyracore stop` in the project folder, or
+   `systemctl --user stop lyracore` for a service. If a damaged Realm makes this report an error,
+   continue only when `lyracore status` shows that nothing runs.
+2. In the folder that holds `my-realm`, move the current folder aside and unpack the archive, so that
+   the project folder is back at its original path:
+
+   ```bash
+   mv my-realm my-realm-old
+   tar -xzf my-realm-backup.tar.gz
+   ```
+
+3. Start the Realm the same way as before: `lyracore start` in `my-realm`, or
+   `systemctl --user start lyracore`. A terminal that was open in the old folder is now in
+   `my-realm-old`, so change to `my-realm` first.
+4. Run `lyracore status` in `my-realm`, then log in and check your Characters.
+5. Keep `my-realm-old` until you have checked the restored Realm. Then delete it.
 
 ## 3. Start the Realm
 
@@ -222,9 +242,9 @@ and money, set levels, become invulnerable and change the XP rate for the whole 
 to someone you would trust with every Character. It does not give access to the Operator's
 credentials. [Chat commands](./commands.md) lists what each level can do.
 
-**In 0.1, every new Account can use
-[`.speed` and `.tele`](./commands.md#alpha-test-tools-or-gm-level-1-and-above).** The
-[release notes](./release-notes-0.1.md#what-does-not-work-or-not-yet) say how to turn them off.
+**In 0.1, a new Account can use
+[`.speed` and `.tele`](./commands.md#alpha-test-tools-or-gm-level-1-and-above) unless you turn that
+off.** The [release notes](./release-notes-0.1.md#what-does-not-work-or-not-yet) say how.
 
 ## 6. Log in
 
@@ -322,23 +342,34 @@ Deleting the project folder deletes the Realm, with every Account and Character.
    systemctl --user daemon-reload
    ```
 
+   The service setup also ran `loginctl enable-linger`. To undo that, run `loginctl disable-linger`,
+   but only if no other user service of yours must run while you are logged out.
 2. If the Realm is running, run `lyracore stop` in the project folder. Skip this step if you never
    started it.
 3. Delete the project folder. It also holds the downloaded world database, in `.import/`.
-4. Delete the installed Releases and the link:
+4. Delete the installed Releases and the link. **This deletes every installed Release**, and another
+   project folder cannot run without the Release that made it:
 
    ```bash
    rm -r ~/.local/share/lyracore/releases
    rm ~/.local/bin/lyracore
    ```
 
-   If you set `LYRACORE_HOME`, remove the Releases from that folder instead.
-5. Run `rmdir ~/.local/share/lyracore` to remove the folder if it is empty. Run `hash -r` or open a
-   new shell so that the shell forgets the launcher.
+   - To delete only one Release, delete its folder in `releases/`. Keep the link if
+     `readlink ~/.local/bin/lyracore` shows a Release that you keep.
+   - If you set `LYRACORE_HOME` when you installed, the Releases are in `$LYRACORE_HOME/releases`.
+   - If you [installed by hand](#install-by-hand), delete the folder that you unpacked, and any link
+     to it that you made.
+5. Run `rmdir ~/.local/share/lyracore`, or `rmdir "$LYRACORE_HOME"` if you set it, to remove the folder
+   if it is empty. Run `hash -r` or open a new shell so that the shell forgets the launcher.
 6. If you added the `PATH` line to your shell profile only for LyraCore, remove it.
+7. If you used the World Editor, delete its cache and its settings. The cache also holds a copy of
+   each spawn edit that you saved. If you use Meld without LyraCore too, keep both folders, because it
+   shares them.
 
-If you used the World Editor, its files are in the `Meld` folder of your user cache folder, usually
-`~/.cache/Meld`.
+   ```bash
+   rm -r ~/.cache/Meld ~/.config/Meld
+   ```
 
 ## Licences
 

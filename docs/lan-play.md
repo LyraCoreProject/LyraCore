@@ -162,10 +162,10 @@ A new Realm has no Account until you create one. A new Account has these rights:
   level 3: the player can create Items and money, set levels, become invulnerable and change the XP
   rate for the whole Realm. Grant it only to someone you would trust with every Character. It does
   not give access to the Operator's credentials. Use `false` to take it back.
-- **Alpha Test Tools.** Every new Account can use `.speed` and `.tele`. The [release
-  notes](./release-notes-0.1.md#what-does-not-work-or-not-yet) say how to turn them off, for one
-  Account or for every Account you create from then on. Do it before you create Accounts for other
-  people.
+- **Alpha Test Tools.** A new Account can use `.speed` and `.tele` unless you turn that off for new
+  Accounts first. Do it before you create Accounts for other people. The [release
+  notes](./release-notes-0.1.md#what-does-not-work-or-not-yet) say how, and how to take the tools
+  from Accounts that exist.
 
 To remove a player,
 [ban the Account or end its Session](./native-operations.md#ban-an-account-or-end-its-session).

@@ -101,24 +101,38 @@ those edits.
   own machine only. It refuses web pages on other sites, and only the Operator can create a database
   through it. Other users of the same machine can still connect to it, so do not run a Realm on a
   machine you share with people you do not trust.
-- **Every new Account can use `.speed` and `.tele`.** These Alpha Test Tools let any player run faster
-  and teleport to a fixed list of outdoor places. To turn them off for every Account that you create
-  from now on, run this in the project folder before you create Accounts for other people:
+- **A new Account can use `.speed` and `.tele` unless you turn that off.** These Alpha Test Tools let
+  any player run faster and teleport to a fixed list of outdoor places. A Realm setting, on at first,
+  decides whether a new Account gets them. To create Accounts without them, run this in the project
+  folder first:
 
   ```bash
   lyracore sql "UPDATE game_alpha_test_tools_enrollment SET enabled = false WHERE id = 0"
   ```
 
-  Accounts that exist already keep the tools until you turn them off one by one. To do that, run
-  these, with the Account name in capitals:
+  This changes only Accounts that you create afterwards. Accounts that exist keep what they have. If
+  you turn the setting on again, an Account created while it was off stays without the tools.
+
+  To take the tools from every Account that exists, run:
+
+  ```bash
+  lyracore sql "UPDATE game_account SET alpha_test_tools = false WHERE alpha_test_tools = true"
+  ```
+
+  To take them from one Account, run these, with the Account name in capitals:
 
   ```bash
   lyracore sql "SELECT id FROM game_account WHERE username = 'NAME'"
   lyracore sql "UPDATE game_account SET alpha_test_tools = false WHERE id = <id>"
   ```
 
-  All other [staff commands](./commands.md#gm-level-1-and-above) need a grant from
-  `lyracore character gm NAME true`, which gives GM level 3 to every Character on that Account.
+  Both changes work at once, also for players who are online. A speed that a player has already set
+  can last until the Character logs out. An Account with GM level 1 or higher can use `.speed` and
+  `.tele` even without the tools.
+- **Staff commands need a GM level.** `lyracore character gm NAME true` sets the Account of the
+  Character `NAME` to GM level 3, and `false` sets it to 0. Some commands need level 6, which you
+  [set with SQL](./commands.md#set-another-gm-level). [Chat commands](./commands.md) lists the level
+  that each command needs.
 - **The World Editor window can stay blank.** We saw this on one Linux desktop: KDE on Wayland with
   an NVIDIA card and WebKitGTK 2.54.1. The window opens and shows nothing. The Realm is not affected,
   and we have not yet confirmed the cause. The same build draws correctly in our tests on Linux

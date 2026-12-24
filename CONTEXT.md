@@ -375,8 +375,9 @@ Account-owned authority for a limited set of alpha testing dot-commands. The Mod
 the Account for every command and applies the final Gate.
 
 **GM level**:
-Account-owned authority for every dot-command. Any nonzero level grants all of them. It also lets
-each Character on the Account create a Guild with `.guild create`, stay in another party's
+Account-owned authority for staff dot-commands. Each command needs a certain level, and a higher
+level includes the commands of the lower ones ([Chat commands](docs/commands.md)). Any nonzero level
+also lets each Character on the Account create a Guild with `.guild create`, stay in another party's
 Instance, chat past the Chat Flood Limiter and move without logging movement violations. The
 Operator sets it with `set_gm_level`, which takes a Character name and writes that Character's
 Account. Godmode (`.god`), not the GM level, keeps creatures from choosing a Character as a target.
