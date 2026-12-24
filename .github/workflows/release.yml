@@ -198,7 +198,7 @@ jobs:
           lyracore start
       - name: Create an Account
         working-directory: ${{ runner.temp }}/realm
-        run: printf 'release-check' | lyracore account create RELEASECHECK --password-stdin
+        run: od -An -N6 -tx1 /dev/urandom | tr -d " \n" | lyracore account create RELEASECHECK --password-stdin
       - name: Check that the world listener sends a 1.12.1 authentication challenge
         run: |
           python3 - <<'PY'
