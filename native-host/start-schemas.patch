@@ -1,0 +1,250 @@
+diff --git a/crates/datastore/src/locking_tx_datastore/datastore.rs b/crates/datastore/src/locking_tx_datastore/datastore.rs
+index 270f37b..d828e10 100644
+--- a/crates/datastore/src/locking_tx_datastore/datastore.rs
++++ b/crates/datastore/src/locking_tx_datastore/datastore.rs
+@@ -5,7 +5,7 @@ use super::{
+ use crate::db_metrics::DB_METRICS;
+ use crate::execution_context::{Workload, WorkloadType};
+ #[cfg(feature = "durability")]
+-use crate::locking_tx_datastore::replay::{ErrorBehavior, Replay};
++use crate::locking_tx_datastore::replay::{ColumnAliases, ErrorBehavior, Replay};
+ #[cfg(feature = "durability")]
+ use crate::system_tables::system_table_schema;
+ use crate::traits::TxOffset;
+@@ -199,13 +199,18 @@ impl Locking {
+ 
+         // Note that `tables` is a `BTreeMap`, and so iterates in increasing order.
+         // This means that we will instantiate and populate the system tables before any user tables.
++        let mut aliases = None;
+         for (table_id, pages) in tables {
+             let schema = match system_table_schema(table_id) {
+                 Some(schema) => Arc::new(schema),
+-                // In this case, `schema_for_table` will never see a cached schema,
+-                // as the committed state is newly constructed and we have not accessed this schema yet.
+-                // As such, this call will compute and save the schema from `st_table` and friends.
+-                None => committed_state.schema_for_table(table_id)?,
++                // The system tables, restored first, describe this table.
++                None => {
++                    let aliases = match &aliases {
++                        Some(aliases) => aliases,
++                        None => aliases.insert(ColumnAliases::read(&*committed_state)?),
++                    };
++                    Arc::new(aliases.schema_for_table(&*committed_state, table_id)?)
++                }
+             };
+             let (table, blob_store, _) = committed_state.get_table_and_blob_store_or_create(table_id, &schema);
+             unsafe {
+diff --git a/crates/datastore/src/locking_tx_datastore/replay.rs b/crates/datastore/src/locking_tx_datastore/replay.rs
+index 4b37f5f..09df341 100644
+--- a/crates/datastore/src/locking_tx_datastore/replay.rs
++++ b/crates/datastore/src/locking_tx_datastore/replay.rs
+@@ -4,9 +4,10 @@ use crate::db_metrics::DB_METRICS;
+ use crate::error::{DatastoreError, IndexError, TableError, ViewError};
+ use crate::locking_tx_datastore::state_view::{iter_st_column_for_table, StateView};
+ use crate::system_tables::{
+-    is_built_in_meta_row, table_id_is_reserved, StColumnRow, StConstraintData, StConstraintRow, StEventTableFields,
+-    StFields as _, StIndexRow, StSequenceFields, StTableFields, StTableRow, StViewRow, ST_COLUMN_ID, ST_CONSTRAINT_ID,
+-    ST_EVENT_TABLE_ID, ST_INDEX_ID, ST_SEQUENCE_ID, ST_TABLE_ID, ST_VIEW_ARG_ID, ST_VIEW_ID, ST_VIEW_SUB_ID,
++    is_built_in_meta_row, table_id_is_reserved, StColumnAccessorRow, StColumnRow, StConstraintData, StConstraintRow,
++    StEventTableFields, StFields as _, StIndexRow, StSequenceFields, StTableFields, StTableRow, StViewRow,
++    ST_COLUMN_ACCESSOR_ID, ST_COLUMN_ID, ST_CONSTRAINT_ID, ST_EVENT_TABLE_ID, ST_INDEX_ID, ST_SEQUENCE_ID, ST_TABLE_ID,
++    ST_VIEW_ARG_ID, ST_VIEW_ID, ST_VIEW_SUB_ID,
+ };
+ use anyhow::{anyhow, Context};
+ use core::cell::RefMut;
+@@ -24,6 +25,7 @@ use spacetimedb_sats::algebraic_value::de::ValueDeserializer;
+ use spacetimedb_sats::buffer::BufReader;
+ use spacetimedb_sats::{bsatn, AlgebraicValue, Deserialize, ProductValue};
+ use spacetimedb_schema::def::IndexAlgorithm;
++use spacetimedb_schema::identifier::Identifier;
+ use spacetimedb_schema::schema::{ColumnSchema, TableSchema};
+ use spacetimedb_schema::table_name::TableName;
+ use spacetimedb_table::indexes::RowPointer;
+@@ -33,6 +35,35 @@ use std::io;
+ use std::sync::Arc;
+ use thiserror::Error;
+ 
++/// `st_column_accessor` in memory: before indexes exist, each lookup in the table scans all of it.
++#[derive(Default)]
++pub(super) struct ColumnAliases(HashMap<Box<str>, HashMap<Identifier, Identifier>>);
++
++impl ColumnAliases {
++    pub(super) fn read(state: &impl StateView) -> Result<Self> {
++        let mut aliases = Self::default();
++        let rows = match state.iter(ST_COLUMN_ACCESSOR_ID) {
++            Ok(rows) => rows,
++            // `migrate_system_tables` has yet to add the table to an old snapshot.
++            Err(DatastoreError::Table(TableError::IdNotFound(..))) => return Ok(aliases),
++            Err(e) => return Err(e),
++        };
++        for row in rows {
++            let row = StColumnAccessorRow::try_from(row)?;
++            let columns = aliases.0.entry(row.table_name.as_ref().into()).or_default();
++            columns.entry(row.col_name).or_insert(row.accessor_name);
++        }
++        Ok(aliases)
++    }
++
++    /// Equals [`StateView::schema_for_table_raw`] while `state` keeps the aliases read from it.
++    pub(super) fn schema_for_table(&self, state: &impl StateView, table_id: TableId) -> Result<TableSchema> {
++        state.schema_for_table_with(table_id, |table, column| {
++            Ok(self.0.get(table).and_then(|columns| columns.get(column)).cloned())
++        })
++    }
++}
++
+ pub fn apply_history(
+     datastore: &Locking,
+     database_identity: Identity,
+@@ -509,8 +540,9 @@ impl<'cs> ReplayCommittedState<'cs> {
+         // `build_missing_tables` must be called before indexes.
+         // Honestly this should maybe just be one big procedure.
+         // See John Carmack's philosophy on this.
+-        self.reschema_tables()?;
+-        self.build_missing_tables()?;
++        let aliases = ColumnAliases::read(self)?;
++        self.reschema_tables(&aliases)?;
++        self.build_missing_tables(&aliases)?;
+         self.build_indexes()?;
+         self.collect_ephemeral_tables()?;
+         self.rebuild_datastore_page_bytes();
+@@ -725,11 +757,11 @@ impl<'cs> ReplayCommittedState<'cs> {
+     /// inserts and deletes into the system tables
+     /// might not be reflected in the schemas of the built tables.
+     /// So we must re-schema every built table.
+-    pub(super) fn reschema_tables(&mut self) -> Result<()> {
++    pub(super) fn reschema_tables(&mut self, aliases: &ColumnAliases) -> Result<()> {
+         // For already built tables, we need to reschema them to account for constraints et al.
+         let mut schemas = Vec::with_capacity(self.tables.len());
+         for table_id in self.tables.keys().copied() {
+-            schemas.push(self.schema_for_table_raw(table_id)?);
++            schemas.push(aliases.schema_for_table(self, table_id)?);
+         }
+         for (table, schema) in self.tables.values_mut().zip(schemas) {
+             table.with_mut_schema(|s| *s = schema);
+@@ -740,7 +772,7 @@ impl<'cs> ReplayCommittedState<'cs> {
+     /// After replaying all old transactions, tables which have rows will
+     /// have been created in memory, but tables with no rows will not have
+     /// been created. This function ensures that they are created.
+-    pub(super) fn build_missing_tables(&mut self) -> Result<()> {
++    pub(super) fn build_missing_tables(&mut self, aliases: &ColumnAliases) -> Result<()> {
+         // Find all ids of tables that are in `st_tables` but haven't been built.
+         let table_ids = self
+             .get_table(ST_TABLE_ID)
+@@ -752,8 +784,8 @@ impl<'cs> ReplayCommittedState<'cs> {
+ 
+         // Construct their schemas and insert tables for them.
+         for table_id in table_ids {
+-            let schema = self.schema_for_table(table_id)?;
+-            self.create_table(table_id, schema);
++            let schema = aliases.schema_for_table(self, table_id)?;
++            self.create_table(table_id, Arc::new(schema));
+         }
+         Ok(())
+     }
+@@ -1150,7 +1182,7 @@ mod tests {
+     use spacetimedb_execution::dml::MutDatastore as _;
+     use spacetimedb_lib::db::auth::{StAccess, StTableType};
+     use spacetimedb_lib::error::ResultTest;
+-    use spacetimedb_sats::{product, AlgebraicType};
++    use spacetimedb_sats::{product, AlgebraicType, ProductType};
+     use spacetimedb_table::page_pool::PagePool;
+ 
+     use super::*;
+@@ -1234,6 +1266,53 @@ mod tests {
+         Ok(())
+     }
+ 
++    #[test]
++    fn column_aliases_read_in_one_scan_rebuild_every_schema() -> ResultTest<()> {
++        let datastore = Locking::bootstrap(Identity::ZERO, PagePool::new_for_test())?;
++        let mut tx = begin_mut_tx(&datastore);
++        let mut created = Vec::new();
++        for (name, aliases) in [
++            ("a", [Some("id_a"), None]),
++            ("b", [None, Some("kind_b")]),
++            ("c", [None, None]),
++        ] {
++            let mut schema = TableSchema::from_product_type(ProductType::from([
++                ("id", AlgebraicType::U32),
++                ("kind", AlgebraicType::String),
++            ]));
++            schema.table_name = TableName::for_test(name);
++            for (column, alias) in schema.columns.iter_mut().zip(aliases) {
++                column.alias = alias.map(Identifier::for_test);
++            }
++            created.push((datastore.create_table_mut_tx(&mut tx, schema)?, aliases));
++        }
++        commit(&datastore, tx)?;
++
++        let mut state = ReplayCommittedState::new(datastore.committed_state.write());
++        let aliases = ColumnAliases::read(&state)?;
++        let tables = state.tables.keys().copied().collect::<Vec<_>>();
++        for table_id in tables {
++            let looked_up = state.schema_for_table_raw(table_id)?;
++            assert_eq!(aliases.schema_for_table(&state, table_id)?, looked_up);
++        }
++
++        let (rebuilt, missing) = (created[0].0, created[1].0);
++        let table = state.tables.get_mut(&rebuilt).unwrap();
++        table.with_mut_schema(|schema| schema.columns[0].alias = None);
++        state.tables.remove(&missing);
++        state.rebuild_state_after_replay()?;
++        for (table_id, expected) in created {
++            let schema = state.get_schema(table_id).unwrap();
++            let found = schema.columns.iter().map(|column| column.alias.as_deref());
++            assert_eq!(found.collect::<Vec<_>>(), expected);
++        }
++
++        state.tables.remove(&ST_COLUMN_ACCESSOR_ID);
++        let schema = ColumnAliases::read(&state)?.schema_for_table(&state, rebuilt)?;
++        assert!(schema.columns.iter().all(|column| column.alias.is_none()));
++        Ok(())
++    }
++
+     /// Regression test for orphaned `st_event_table` rows.
+     ///
+     /// Prior versions of `MutTxId::drop_table` did not delete a dropped event table's
+diff --git a/crates/datastore/src/locking_tx_datastore/state_view.rs b/crates/datastore/src/locking_tx_datastore/state_view.rs
+index b75f2c6..9a59d01 100644
+--- a/crates/datastore/src/locking_tx_datastore/state_view.rs
++++ b/crates/datastore/src/locking_tx_datastore/state_view.rs
+@@ -18,6 +18,7 @@ use core::ops::RangeBounds;
+ use spacetimedb_lib::ConnectionId;
+ use spacetimedb_primitives::{col_list, ColList, TableId};
+ use spacetimedb_sats::{product, AlgebraicValue};
++use spacetimedb_schema::identifier::Identifier;
+ use spacetimedb_schema::schema::{ColumnSchema, IndexSchema, OutboxSchema, TableSchema, ViewDefInfo};
+ use spacetimedb_table::table::IndexScanPointIter;
+ use spacetimedb_table::{
+@@ -192,6 +193,18 @@ pub trait StateView {
+ 
+     /// Reads the schema information for the specified `table_id` directly from the database.
+     fn schema_for_table_raw(&self, table_id: TableId) -> Result<TableSchema> {
++        self.schema_for_table_with(table_id, |table, column| {
++            let row = self.find_st_column_accessor_row(table, column)?;
++            Ok(row.map(|row| row.accessor_name))
++        })
++    }
++
++    /// Like [`Self::schema_for_table_raw`], with column aliases from `alias_of(table, column)`.
++    fn schema_for_table_with(
++        &self,
++        table_id: TableId,
++        alias_of: impl Fn(&str, &str) -> Result<Option<Identifier>>,
++    ) -> Result<TableSchema> {
+         // Look up the table_name for the table in question.
+         let row = self.find_st_table_row(table_id)?;
+         let table_name = row.table_name;
+@@ -205,10 +218,7 @@ pub trait StateView {
+             .map(|row_ref| {
+                 let row = StColumnRow::try_from(row_ref)?;
+                 let mut column_schema = ColumnSchema::from(row);
+-                let alias = self
+-                    .find_st_column_accessor_row(table_name.as_ref(), &column_schema.col_name)?
+-                    .map(|row| row.accessor_name);
+-                column_schema.alias = alias;
++                column_schema.alias = alias_of(table_name.as_ref(), &column_schema.col_name)?;
+                 Ok(column_schema)
+             })
+             .collect::<Result<Vec<_>>>()?;
