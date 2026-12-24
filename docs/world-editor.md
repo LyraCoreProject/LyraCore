@@ -75,6 +75,16 @@ These settings apply to that Meld session only and change nothing in Meld's own 
 The status line says "live now" when the Realm has taken the edits. The Item Editor and the Creature
 Editor save to the Realm the same way. While a save runs, the Saving bar reads "Updating the realm".
 
+### Shared sessions
+
+File › Host Session lets other people edit your open map. While a session runs, Meld accepts
+connections on port 34180 on every network your machine is on, not only on `127.0.0.1`. The
+connection is not encrypted. Anyone who has the code can edit the map, and your next save writes
+their edits to your Realm.
+
+Host a session only on a private network, with people you trust. Do not open or forward its port to
+the internet, even though the dialog mentions it. End the session when you are done.
+
 ### Play and build from the editor
 
 - Game › Play Here moves the Game Login's character to the spot under the camera.

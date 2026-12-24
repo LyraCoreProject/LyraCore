@@ -64,12 +64,15 @@ clients changed by a patch or a launcher.
 The client reached the logon port but not the world port. Open port 8085 between the two machines,
 not only port 3724.
 
-A related cause is forwarding port 3724 to a Realm that was started without `--lan`. The realm list
-of such a Realm still advertises `127.0.0.1`, so a client on another machine dials itself. Stop the
-Realm, then start it with the private address of the machine that runs it:
+The same happens when the Realm was started without `--lan`. Its realm list advertises `127.0.0.1`,
+so a client on another machine dials itself. Stop the Realm, then start it with the private address
+of the machine that runs it:
 
 - In a project folder: `lyracore start --lan <this machine's private address>`
 - In a Source Checkout: `lyracore dev up --lan <this machine's private address>`
+
+Both machines must be on the same private network. Do not forward these ports on your router:
+[a Realm on the internet is not safe](./lan-play.md#security).
 
 [Playing from another machine](./lan-play.md) has the steps.
 

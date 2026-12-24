@@ -62,11 +62,11 @@ Plan for the following:
 
 | Resource | Allowance |
 | --- | --- |
-| Time | With `full-world`, 15 to 30 minutes on 8 to 12 cores, longer on fewer |
-| Memory | About 4 GiB for the Realm, plus memory for the importer and your other programs |
+| Time | With `full-world`, about 15 minutes on 8 cores, longer on fewer |
+| Memory | 8 GiB of memory is enough |
 | Free disk space | Start with 20 GiB for the project, separate from the client and the Release |
 
-Two measured runs took 13 minutes on 12 cores and about 30 minutes on 8.
+Collision geometry takes about 10 of the 15 minutes.
 
 An earlier, slower run of the Release importer passed 100 checks across 39 maps and measured:
 
@@ -208,6 +208,8 @@ If the Realm has player Characters or previous collision data,
 
 - for first approval, call `approve_initial_vmap_import` with the active generation IDs;
 - to restore collision, call `set_vmap_enabled true`.
+
+On a Release, the import prints the full command for the call that your Realm needs.
 
 ## More options
 

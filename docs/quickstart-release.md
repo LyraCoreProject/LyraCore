@@ -17,19 +17,25 @@ want to change core systems, follow [Build from source](./quickstart-source.md) 
 - **`python3`**, for the world import.
 - **Early release:**
   - The debug commands are compiled in. Only the Operator can call them.
-  - A new Release has no update path. It needs a new project folder and a new import.
+  - A Realm cannot be updated. A new Release needs a new project folder and a new import. Accounts
+    and Characters made with 0.1 will not carry over to 0.2.
   - A project folder runs only with the Release that made it. Installing another Release makes
     `lyracore` run the new one, so stop the old Realm before you install.
   - If a [service](#keep-the-realm-running) starts your Realm, put the new project folder's path in
     the service.
   - The [0.1 release notes](./release-notes-0.1.md) list what works and what does not.
-- **Local only:** everything binds to `127.0.0.1`. Read [Security](./lan-play.md#security) before you
-  open a port.
+- **Local only:** everything binds to `127.0.0.1`. You can let people you trust [play over your home
+  network](./lan-play.md). Do not run 0.1 on a rented server or forward its ports to the internet:
+  [it is not safe there](../SECURITY.md).
 
 ## 1. Install
 
-1. Download `install.sh` with the `curl` command in the [README](../README.md#quickstart). You can
-   read the script before you run it.
+1. Download the installer. You can read it before you run it.
+
+   ```bash
+   curl -sSfLO https://raw.githubusercontent.com/LyraCoreProject/LyraCore/v0.1.0/install.sh
+   ```
+
 2. Run it:
 
    ```bash
@@ -75,8 +81,24 @@ The project folder holds this Realm's data, keys and Packages. Run every later c
 
 ### What to back up
 
-When you back up the Realm, include `.lyracore/native-owner-token` and `.lyracore/native-jwt/` with the
-data.
+Everything is in the project folder. The Realm's data is in `.lyracore/native-data/`, its keys are
+in `.lyracore/native-owner-token` and `.lyracore/native-jwt/`, and the logs are in
+`.lyracore/logs/`.
+
+Stop the Realm before you copy the folder. From the folder that holds `my-realm`, run:
+
+```bash
+(cd my-realm && lyracore stop) && tar -czf my-realm-backup.tar.gz my-realm
+```
+
+If a [service](#keep-the-realm-running) runs the Realm, stop it with
+`systemctl --user stop lyracore` first.
+
+To restore, stop the Realm, move the damaged folder away and unpack the archive in the same place. A
+backup works only with the Release that made the project folder.
+
+**Keep backups private.** They hold the Operator's credentials, the signing keys and the data that
+protects every player's password.
 
 **Never delete `native-owner-token`.** It is the Operator credential of this Realm. If every copy is
 lost, you cannot start this Realm again. You must make a new one and import again.
@@ -134,16 +156,16 @@ The default import is `full-world`. It uses the current vmangos `db_latest` snap
 
 ### Time, disk and memory
 
-- **Time:** allow 15 to 30 minutes for the full world on 8 to 12 cores, and longer on fewer. We
-  measured 13 minutes on 12 cores and about 30 on 8.
+- **Time:** the full world takes about 15 minutes on 8 cores, and longer on fewer. About 10 of those
+  minutes go to collision geometry.
 - **Disk:** start with **20 GiB free** for the project. A full import used 7.4 GiB in one run. For a
   workload like our test, budget 5 to 6 GiB for recovery history and leave room for the next
   snapshot, logs and growth.
 - **History pruning:** the Native Host prunes history automatically. Check free space as the Realm
   grows. The [disk policy](./operations/disk-policy.md) explains the estimate and how to keep full
   history.
-- **Memory:** the Realm needs about 4 GiB during import. Leave extra memory for the importer and other
-  programs.
+- **Memory:** 8 GiB of memory is enough. During the import the Realm peaked at 3.7 GiB, and the
+  importer used up to 3.4 GiB.
 
 Long stages print their name and elapsed time every 30 seconds.
 [Time, memory and disk](./importing-the-world.md#time-memory-and-disk) has the measurements.
@@ -184,7 +206,10 @@ Account names grant no privileges. To give an Account GM commands:
 2. In the project folder, run `lyracore character gm NAME true`, where `NAME` is the name of that
    Character.
 
-The grant covers every Character on the Account.
+The grant covers every Character on the Account. It gives GM level 3. The player can create Items
+and money, set levels, become invulnerable and change the XP rate for the whole Realm. Grant it only
+to someone you would trust with every Character. It does not give access to the Operator's
+credentials. [Chat commands](./commands.md) lists what each level can do.
 
 **In 0.1, every new Account can use
 [`.speed` and `.tele`](./commands.md#alpha-test-tools-or-gm-level-1-and-above).** The
@@ -269,6 +294,33 @@ A Release has these limits:
 The Release contains the [World Editor](./world-editor.md) for spawns, items, creatures and spells.
 With the Realm running, run `lyracore editor` in the project folder. It needs [WebKitGTK
 4.1](./world-editor.md#on-the-official-release), and the command names the package if it is missing.
+
+## Uninstall
+
+Deleting the project folder deletes the Realm, with every Account and Character. Make a
+[backup](#what-to-back-up) first if you want to keep them.
+
+1. If you made a [service](#keep-the-realm-running), stop it and remove it:
+
+   ```bash
+   systemctl --user disable --now lyracore
+   rm ~/.config/systemd/user/lyracore.service
+   systemctl --user daemon-reload
+   ```
+
+2. In the project folder, run `lyracore stop`.
+3. Delete the project folder. It also holds the downloaded world database, in `.import/`.
+4. Delete the installed Releases and the link:
+
+   ```bash
+   rm -r ~/.local/share/lyracore/releases
+   rm ~/.local/bin/lyracore
+   ```
+
+5. If you added the `PATH` line to your shell profile only for LyraCore, remove it.
+
+If you used the World Editor, its files are in the `Meld` folder of your user cache folder, usually
+`~/.cache/Meld`.
 
 ## Next
 
