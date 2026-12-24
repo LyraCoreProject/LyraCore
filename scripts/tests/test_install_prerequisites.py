@@ -415,7 +415,9 @@ esac""",
         result, _, _, _ = self.install(limited=True)
         self.assertIn("HTTP 403", result.stderr)
         self.assertIn("limits anonymous requests", result.stderr)
-        self.assertIn("sh install.sh --release --version 0.1.0", result.stderr)
+        self.assertIn("sh install.sh --release --version VERSION", result.stderr)
+        self.assertIn("https://github.com/LyraCoreProject/LyraCore/releases", result.stderr)
+        self.assertNotIn(FULL_VERSION, result.stderr)
 
     def test_progress_only_for_archive_on_terminal(self):
         for typed, option in ((None, "--silent"), ("", "--progress-bar")):

@@ -56,7 +56,7 @@ to build your own Release.
 Neither runs sudo.
 
   --release          install the Official Release without asking
-  --version VERSION  the Release to install, such as 0.1.0 (default: the newest full
+  --version VERSION  the Release to install (default: the newest full
                      Release, or newest prerelease until then); implies --release unless --source is set
   --prerelease       include prereleases even when a full Release exists; --version takes priority
   --source           set up a Source Checkout without asking
@@ -162,7 +162,8 @@ resolve_version() {
             fail "cannot read LyraCore Releases from GitHub"
         status=$(printf '%s\n' "$reply" | tail -n 1)
         [ "$status" = 200 ] || fail "GitHub could not list LyraCore Releases (HTTP $status).
-GitHub limits anonymous requests. Run sh install.sh --release --version 0.1.0 to skip the lookup."
+GitHub limits anonymous requests. The Releases page lists the available versions at $RELEASES_URL
+To skip the lookup, run sh install.sh --release --version VERSION"
         version=$(printf '%s\n' "$reply" |
             sed -n 's/^ *"tag_name": *"v\([0-9][^"]*\)".*/\1/p' | head -n 1)
         [ -n "$version" ] || fail "No LyraCore Release has been published yet."
@@ -341,7 +342,7 @@ while [ $# -gt 0 ]; do
         --release) pick release ;;
         --source) pick source ;;
         --version)
-            [ $# -ge 2 ] || fail "--version needs a value, such as 0.1.0"
+            [ $# -ge 2 ] || fail "--version needs a value. See $RELEASES_URL for available versions."
             release_version=${2#v}
             shift
             ;;
