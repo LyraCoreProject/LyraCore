@@ -164,10 +164,37 @@ jobs:
           importer: target/debug/lyracore-importer
           meld: ${{ inputs.meld }}
 
-  editor-command:
+  # editor-command builds its own Host and Module, half an hour of work. The `editor` and `checks` jobs
+  # already run this commit's Host and Module, so a pull request needs it only for a change to the command,
+  # the Host's build or the editor.
+  editor-inputs:
     if: >-
       github.event_name == 'push' ||
       (github.event.action == 'labeled' && github.event.label.name == 'full-ci')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      changed: ${{ steps.diff.outputs.changed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      # A pull request checks out its merge commit, whose first parent is the base branch.
+      - id: diff
+        run: |
+          changed=true
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] && git diff --quiet HEAD^1 HEAD -- \
+            .github/workflows/native-host.yml .github/actions .lyracore-cli-rev .lyracore-editor-rev \
+            lyracore native-host deploy Cargo.toml rust-toolchain.toml .cargo
+          then
+            changed=false
+          fi
+          echo "changed=$changed" >> "$GITHUB_OUTPUT"
+
+  editor-command:
+    needs: editor-inputs
+    if: needs.editor-inputs.outputs.changed == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
