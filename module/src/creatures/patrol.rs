@@ -186,7 +186,8 @@ fn a_shared_evade_counts_as_the_leaders_only_when_the_leader_can_evade() {
 }
 
 fn summoned_squad(ctx: &ReducerContext, guid: u64) -> Option<(CreatureFormation, Vec<u64>)> {
-    summoned_squad_of(ctx, &crate::pass::unit(ctx, guid)?)
+    let unit = crate::pass::unit(ctx, guid)?;
+    summoned_squad_of(ctx, &unit)
 }
 
 fn summoned_squad_of(
