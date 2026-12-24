@@ -59,14 +59,16 @@ the repository, and a checkout of that branch.
 
    Bring the [release notes](./release-notes-0.1.md) up to date. Merge all of it into `release/0.1`.
    The URLs work once step 5 has pushed the tag.
-2. **Build.** Run the workflow on the branch, then check that all jobs pass:
+2. **Build.** Run the workflow on the branch, then check that all jobs pass. The build fails when
+   the archive's `licenses/` folder is incomplete.
 
    ```sh
    gh workflow run release.yml --ref release/0.1 -f version=<version>
    gh run list --workflow release.yml --branch release/0.1
    ```
 
-3. **Test the archive** that the run made. This is the file that players get.
+3. **Test the archive** that the run made. This is the file that players get. Also check the list of
+   third-party versions in its `licenses/` folder for security advisories, before each release.
 4. **Do a dry run** with the id of that run:
 
    ```sh
