@@ -30,7 +30,7 @@ change most often needs:
 | You want to | Do this |
 | --- | --- |
 | Report a bug | [Open an issue](#reporting-a-bug). |
-| Fix a bug | Search the [issues](https://github.com/LyraCoreProject/LyraCore/issues) and pull requests for it. If an issue is labelled `ready-for-agent`, [claim it](#picking-a-task). If someone already works on it, comment there instead of starting a second fix. A small bug needs no issue: [make the change](#making-a-change) and describe the bug in the pull request. |
+| Fix a bug | Search the [issues](https://github.com/LyraCoreProject/LyraCore/issues) and pull requests for it. If an issue is labelled `ready-for-agent`, [claim it](#picking-a-task). If an open issue has no such label and nobody works on it, comment that you are taking it, then [make the change](#making-a-change). If someone already works on it, comment there instead of starting a second fix. A small bug needs no issue: [make the change](#making-a-change) and describe the bug in the pull request. |
 | Close a known gap between LyraCore and 1.12.1 | [Pick a gap and claim it](#picking-a-task). |
 | Write a Package | [Build on top](#building-on-top). A Package needs no change here. |
 | Correct a document | [Make the change](#making-a-change). It needs no issue and no evidence. |
@@ -62,7 +62,8 @@ If a maintainer or an issue names another branch, use that one.
 ## What does not
 
 - **New Core code that names a specific 1.12 creature, place or quest,** such as a boss fight. It
-  belongs in a Package. See [where the project is going](#where-the-project-is-going).
+  belongs in a Package. A fix to such code that is already in Core is welcome. See
+  [where the project is going](#where-the-project-is-going).
 - **Gameplay that 1.12.1 does not have.** It belongs in a Package too.
 - **Anything from a WoW client or a world database:** MPQ or DBC files, models, maps or a database
   dump. Everyone imports their own.
@@ -76,8 +77,9 @@ Core is the engine: the rules that hold for every creature, place and quest. The
 belongs in Packages. Core still holds a lot of code for single bosses, dungeons and quests, and 0.2
 starts to move it out, dungeons and raids first. Please add no more of it.
 
-0.2 also changes how a Package is written. A Package will describe a boss in TypeScript, and it will be
-able to add and change quests, items and creatures. Open an issue before you start on one of these, so
+0.2 also changes how a Package is written. We plan for a Package to describe a boss in TypeScript, and
+later to add and change quests, items and creatures. 0.2 may not run a Realm made with 0.1. Open an
+issue before you start on one of these, so
 that you do not build it twice.
 
 ## Making a change
@@ -87,7 +89,9 @@ To change code, install what [`docs/requirements.md`](docs/requirements.md) list
 says what is missing. Most tests need no game client and no world import.
 
 The commands below use the [GitHub CLI](https://cli.github.com/), signed in with `gh auth login`. You
-can fork and open the pull request on the website instead.
+can fork and open the pull request on the website instead. Then run
+`git remote add upstream https://github.com/LyraCoreProject/LyraCore.git` in your clone, run
+`./conformance/evidence` without `--pr`, and paste what it prints at the end of the description.
 
 1. **Fork and clone.** The clone has your fork as `origin` and this repository as `upstream`.
 
@@ -123,7 +127,8 @@ can fork and open the pull request on the website instead.
    git push -u origin fix/loot-window
    ```
 
-   `git commit -a` leaves out new files. Add those with `git add` first.
+   `git commit -a` leaves out new files. Add those with `git add` first. For a change to documents
+   only, skip the first two commands. CI runs them.
 
 5. **Open a draft pull request** and fill in the template.
 
@@ -137,7 +142,8 @@ can fork and open the pull request on the website instead.
    you changed. Leave "Allow edits by maintainers" ticked. Say which AI model and tool made the change, if
    one did.
 
-6. **Add the evidence document**, as the next section says. A change to Markdown files only needs none.
+6. **Add the evidence document**, as the next section says. A change that touches no Rust file outside
+   `native-host/` needs none.
 
 7. **Wait for the checks and fix what fails.** On your first pull request GitHub holds most checks
    until a maintainer approves the run. The fast checks then take about a quarter of an hour. You need
@@ -150,8 +156,8 @@ can fork and open the pull request on the website instead.
 
 ### The evidence document
 
-A pull request from outside the project that changes more than Markdown carries an evidence document
-at the end of its description. It shows that your test fails without your change and passes with it.
+A pull request from outside the project that changes a Rust file outside `native-host/` carries an
+evidence document at the end of its description. It shows that your test fails without your change and passes with it.
 Commit and push first, then run this with your own test and pull request number:
 
 ```bash
@@ -174,9 +180,9 @@ The Contribution check reads the document and names a review lane:
   changed test, a schema change or a fix that no scenario measures. This is a normal result.
 - **Failed:** each item says what to run.
 
-Some changes have no Rust test to name, for example one to a workflow, a Python script or the Native
-Host. The check then fails. Say in the description how you tested the change instead. A maintainer can
-review and merge it anyway.
+A change that touches no Rust file outside `native-host/`, such as one to a workflow, a Python script or
+the Native Host, needs no evidence document. The check passes and names the slow lane. Say in the
+description how you tested the change.
 
 ## Picking a task
 
@@ -204,7 +210,9 @@ and gaps marked `needs_real_client = true`.
 other people hold.
 
 **To claim a gap**, open a blank issue whose title is `/claim <gap id>`, such as
-`/claim periodic_leech-3fa2c1d0`. The body is ignored. A workflow answers on the issue:
+`/claim periodic_leech-3fa2c1d0`. The body is ignored. Add any comment to the issue straight away:
+GitHub can assign it to you only after you comment. If nothing answers within fifteen minutes, the gap
+is not claimed yet; the workflow tries again once a day. A workflow answers on the issue:
 
 - It accepts: it rewrites the issue to describe the gap, assigns it to you and labels it. Keep the
   first line that it wrote, which marks the gap as held.
@@ -233,7 +241,7 @@ these are welcome.
 3. The code follows [`CODING_STANDARDS.md`](CODING_STANDARDS.md) and uses the glossary terms.
 4. A schema change follows [`docs/danger-zones.md`](docs/danger-zones.md).
 
-A maintainer reads the change, checks it against 1.12.1 and runs it. They may finish it on your branch
+A maintainer reads the change, checks it against 1.12.1 and may run it. They may finish it on your branch
 with a rebase, a fix or a test. Fix what a review finds, or reply with the reason you disagree. LyraCore
 is maintained by a few people in their spare time, so an answer can take a while.
 

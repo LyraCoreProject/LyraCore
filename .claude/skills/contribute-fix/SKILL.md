@@ -71,10 +71,13 @@ decide. When no task fits, tell the contributor that no task is open and stop.
 ## 3. Claim it
 
 ```sh
-gh issue create --repo LyraCoreProject/LyraCore --title '/claim <gap id>' --body ''
+url=$(gh issue create --repo LyraCoreProject/LyraCore --title '/claim <gap id>' --body '')
+gh issue comment "$url" --body 'I want to take this gap.'
 ```
 
-It prints the new issue's URL; its number is the `N` in later steps. The claim workflow replies on that
+The comment matters: GitHub can assign the issue to an outside account only after that account comments.
+
+`$url` is the new issue's URL; its number is the `N` in later steps. The claim workflow replies on that
 issue within a few minutes.
 
 - **"Claimed."** The gap is yours. Leave the first line that the workflow wrote in the issue.
@@ -137,7 +140,7 @@ Run it once to see it fail, with the command in
 ## 7. Open the pull request
 
 1. Commit everything with a conventional commit title, and push to the fork: `git push -u origin <topic>`.
-2. Write the description with [file-pr](../file-pr/SKILL.md). It says `Closes #N`, states the 1.12.1 result
+2. Write the description with [file-pr](../file-pr/SKILL.md). It says `Closes #N` when there is an issue, states the 1.12.1 result
    with its Reference Server link, and names the model and tool that made the change.
 3. Open it as a draft, within 24 hours of the claim:
 
@@ -147,6 +150,8 @@ Run it once to see it fail, with the command in
    ```
 
 ## 8. Produce the evidence document
+
+Skip this step when the pull request changes no Rust file outside `native-host/`.
 
 ```sh
 ./conformance/evidence --base upstream/main \

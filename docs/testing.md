@@ -6,7 +6,8 @@ and what each tier covers.
 
 ## What runs on a pull request
 
-Every check runs on GitHub's runners, for a fork and for a draft too. The times are what recent runs took.
+Every check runs on GitHub's runners, for a fork too. All but `host-tests` also run on a draft. The times
+are what recent runs took.
 
 | Check | When it runs | Time |
 | --- | --- | --- |
@@ -21,7 +22,7 @@ Every check runs on GitHub's runners, for a fork and for a draft too. The times 
 
 - **Only a maintainer can add the `full-ci` label.** They add it after review, once. Later pushes do not
   start these checks again.
-- **On your first pull request, GitHub holds the workflows until a maintainer approves them.** Until then
+- **On your first pull request, GitHub holds most workflows until a maintainer approves them.** Until then
   they are listed as waiting for approval. Nothing is wrong with your change.
 - **`Startup failure` is not about your change.** GitHub did not start the workflow because of a repository
   setting. Leave it to a maintainer.
@@ -230,7 +231,7 @@ that the Module does not export fixture entry.
 A scenario and the code that passes it come from different people or agents. In a batch, whoever
 dispatches the work assigns both roles. The scenario author records the scenario in a harness PR. The
 implementer's core PR names the Behavior, and links that harness PR if one exists. An implementer reports
-suspected scenario defects to the author. Implementation work never edits the scenario, Golden Trace or
+suspected scenario defects to the author. A pull request from a fork needs no new scenario. Implementation work never edits the scenario, Golden Trace or
 Equivalence Rules to obtain a pass.
 
 After you change one scenario's signatures, run `./conformance/baseline <scenario>` and review the

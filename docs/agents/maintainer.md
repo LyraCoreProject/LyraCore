@@ -28,7 +28,11 @@ These rules bind an agent that works for a maintainer: someone who can push to
 - The [Contribution check](../../conformance/README.md#contribution-check) needs `pull_request_target`,
   which GitHub blocks in a public repository unless an Actions policy allows it. While it is blocked, the
   check and the signature ratchet end in `Startup failure`. Run the check by hand:
-  `gh workflow run contribution-check.yml -f pr=<number>`.
+  `gh workflow run contribution-check.yml -f pr=<number>`. That run writes only a job summary, so the
+  contributor sees no comment. The `ratchet` check has no manual run and `main` requires it. Until the
+  policy allows it, run
+  `python3 conformance/check_ratchet.py --base <merge-base baseline> --current <head baseline> --labels <labels JSON>`
+  as `conformance-ratchet.yml` does. An organization admin then merges with the ruleset bypass.
 - The `conformance-accept-signature` label accepts an added rule signature. Apply it only when every
   flagged signature is explained in the pull request.
 - A contributor cannot push the paired branch that a

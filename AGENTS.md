@@ -7,9 +7,11 @@ The rules on this page hold for every agent. Read the page for your job as well:
 
 - **You change something from a fork:** [`CONTRIBUTING.md`](CONTRIBUTING.md). To close a known gap,
   follow [`contribute-fix`](.claude/skills/contribute-fix/SKILL.md).
-- **You work for a maintainer:** [`docs/agents/maintainer.md`](docs/agents/maintainer.md). Your user is a
-  maintainer when `gh repo view LyraCoreProject/LyraCore --json viewerPermission` prints `WRITE`,
-  `MAINTAIN` or `ADMIN`.
+- **You work for a maintainer:** read [`docs/agents/maintainer.md`](docs/agents/maintainer.md) before you
+  do anything else. It holds the rules for subagents, the `full-ci` label and Realm operations. Your user
+  is a maintainer when they say so, or when
+  `gh repo view LyraCoreProject/LyraCore --json viewerPermission` prints `WRITE`, `MAINTAIN` or `ADMIN`.
+  If the command fails, ask.
 - **You help someone whose Realm does not work:** [`docs/triage.md`](docs/triage.md).
 
 ## Code
@@ -21,8 +23,8 @@ The rules on this page hold for every agent. Read the page for your job as well:
   ([why](CONTRIBUTING.md#where-the-project-is-going)).
 - Boy scout rule: fix defects in code you already change. Exceptions: a fix that spreads to other files,
   or that changes behaviour the user must weigh. Name those in one line and carry on. Fix everything
-  else, even when it feels too big. That feeling reads high. A pull request from a fork stays one
-  change: name the other defects in its description.
+  else, even when it feels too big. That feeling reads high. From a fork, fix only what your change needs
+  and name the other defects in the description.
 - CI runs the checks on every push. Run `cargo fmt --all` and `scripts/check fmt scans` before you push,
   then fix what CI reports. Run one test locally to see a new test fail before your fix, to reproduce a
   CI failure, or to produce the evidence document. Do not run whole suites.
@@ -30,7 +32,7 @@ The rules on this page hold for every agent. Read the page for your job as well:
 - Commit nothing from a game client or a world database. Copy or translate no code from another
   emulator.
 - Keep cargo target dirs, worktrees, clones and other large scratch output out of `/tmp` and
-  `/dev/shm`, which are often RAM-backed. A throwaway build uses
+  `/dev/shm`, which are often RAM-backed. A throwaway, baseline or review build uses
   `CARGO_TARGET_DIR="$HOME/.cache/lyracore-scratch/<task>/target"` and puts its checkout under
   `$HOME/.cache/lyracore-scratch/<task>/`. Delete that directory when the task is done. Other builds
   keep the default `./target`.
@@ -40,7 +42,8 @@ The rules on this page hold for every agent. Read the page for your job as well:
 - A question is a request for an answer. When a message asks rather than instructs ("how hard would it
   be", "why does", "should we", "can X do Y"), answer it and edit nothing. When the change is obvious
   and trivial, answer first, offer the change, and ask before you make it.
-- Touch a Realm that has players, or a live database, only when the user tells you to or confirms it.
+- Touch production, a Realm that has players, or a live database only when the user tells you to or
+  confirms it.
   Before you touch anything adjacent to one, name it.
 
 ## Issues and pull requests
