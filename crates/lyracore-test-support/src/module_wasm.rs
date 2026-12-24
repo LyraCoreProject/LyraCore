@@ -1,10 +1,18 @@
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 
+/// The fixture Module. `LYRACORE_TEST_FIXTURE_MODULE` names one that is already built, as in CI, where one
+/// job builds it for every shard.
 pub fn module_bytes() -> &'static [u8] {
-    module_bytes_with_features("debug_reducers,package_test_fixture,conformance_test_fixture")
+    static FIXTURE: OnceLock<&'static [u8]> = OnceLock::new();
+    FIXTURE.get_or_init(|| match std::env::var_os("LYRACORE_TEST_FIXTURE_MODULE") {
+        Some(path) => read_module(Path::new(&path)).leak(),
+        None => module_bytes_with_features(
+            "debug_reducers,package_test_fixture,conformance_test_fixture",
+        ),
+    })
 }
 
 /// Every feature set shares one Cargo output, so a build replaces the one before it. Holding the bytes
@@ -36,7 +44,12 @@ fn build_module(features: &str) -> Vec<u8> {
             features,
         ],
     );
-    let bytes = std::fs::read(&wasm).expect("the test Module output is missing");
+    read_module(&wasm)
+}
+
+fn read_module(path: &Path) -> Vec<u8> {
+    let bytes = std::fs::read(path)
+        .unwrap_or_else(|error| panic!("the test Module {} is missing: {error}", path.display()));
     assert!(bytes.starts_with(b"\0asm"), "the built module is not Wasm");
     bytes
 }
