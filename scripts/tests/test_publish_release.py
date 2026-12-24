@@ -129,7 +129,8 @@ class PublishReleaseTests(unittest.TestCase):
         served.mkdir()
         fake = self.here / "bin/curl"
         fake.write_text(f'#!/bin/sh\nfor url; do :; done\necho "$url" >> "{served}/urls"\n'
-                        f'cp "{self.here}/artifact/${{url##*/}}" "$3"\n')
+                        f'while [ "$1" != -o ]; do shift; done\n'
+                        f'cp "{self.here}/artifact/${{url##*/}}" "$2"\n')
         fake.chmod(0o755)
         home = self.here / "home"
         home.mkdir()
