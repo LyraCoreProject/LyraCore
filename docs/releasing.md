@@ -48,11 +48,14 @@ The archive is the run's artifact. The workflow publishes no GitHub Release.
 The 0.1 releases ship from the branch `release/0.1`. You need `gh`, logged in with write access to
 the repository, and a checkout of that branch.
 
-1. **Set the version.** Put `v<version>` in four places:
+1. **Set the version.** Put the new version in six places:
    - the `install.sh` URL under Quickstart in [`README.md`](../README.md)
    - the same URL in [step 1 of the release quickstart](./quickstart-release.md#1-install)
    - the `git clone` command in [Without the installer](./requirements.md#without-the-installer)
    - the `tag=` line in [Updating the checkout](./local-realm.md#updating-the-checkout)
+   - the `--version` command in
+     [Troubleshooting](./troubleshooting.md#the-installer-cannot-list-the-releases)
+   - the same command in the message that `install.sh` prints when GitHub refuses the lookup
 
    Bring the [release notes](./release-notes-0.1.md) up to date. Merge all of it into `release/0.1`.
    The URLs work once step 5 has pushed the tag.

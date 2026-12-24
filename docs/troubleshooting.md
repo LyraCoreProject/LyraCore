@@ -3,6 +3,11 @@
 This page lists the known failures of a local Realm, one section for each. For a problem on
 Windows, read the [Windows guide](./windows.md) as well.
 
+## The installer cannot list the Releases
+
+`install.sh` says that GitHub could not list LyraCore Releases. If GitHub limits anonymous requests,
+run `sh install.sh --release --version 0.1.0` to skip the Release lookup.
+
 ## `doctor` says a version is wrong
 
 ```text
