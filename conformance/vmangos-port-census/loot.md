@@ -59,11 +59,11 @@ Removed (11): 100001, 100008, 10077, 14750, 14887, 2565, 2831, 3854, 5982, 8437,
 - Chest loot follows every selected chest template except the eight authored gather nodes. Fishing imports every selected zone. Both retain source membership after patch selection and reference expansion.
 - vmangos zero-chance group members share the probability left by explicit members. Classic-db keeps its existing omission of direct zero-chance rows for byte parity. Forbidden items are removed before reference weights are expanded, so forbidden children do not take a share of the remaining reference weight. Direct quest-only drops retain the sign as a separate flag where the Module table supports it.
 - The census counted item-container and disenchant tables as unsupported. It assigned mail loot to quests.
-- Reference group-zero entries roll independently, group selectors select only the named group, and maxcount repeats each reference. Largest-remainder allocation keeps grouped shares within the reference chance. The manifest retains variable counts, runtime conditions and quest-only fishing or skinning drops. Scoped creature selections exclude EventAI dependency closure.
+- Reference group-zero entries roll independently, group selectors select only the named group, and maxcount repeats each reference. Largest-remainder allocation keeps grouped shares within the reference chance. The manifest retains variable counts, runtime conditions and quest-only fishing or skinning drops. The census excludes EventAI dependency closure for scoped creature selections.
 
 ## Consumed floors
 
-These planned counts use the minimums from `importer/scripts/import-manifest.sh` at the time of the census. Spawn coverage also requires the creatures family.
+Minimums come from `importer/scripts/import-manifest.sh` at the time of the census. The counts are planned rows. Spawn coverage also requires the creatures family.
 
 | Floor | Minimum | Classic | vmangos |
 | --- | ---: | ---: | ---: |

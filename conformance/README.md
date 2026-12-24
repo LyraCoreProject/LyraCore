@@ -336,7 +336,7 @@ An implementer whose tier 1 result passes but whose audit reports differences re
 `./conformance/audit --scenario <id> --check`. An audit-only difference usually also means the tier 1
 fixture misses something; a scenario author can fix that fixture. After an improvement, run
 `./conformance/baseline <scenario>`, then review the changed signatures. Evidence refresh items use
-the full audit command, which chooses an unused report name; audit history is append-only.
+the command the scoreboard prints, which has an unused report name; audit history is append-only.
 
 The default tier 1 input is `.lyracore/conformance/tier1.json`. The latest audit is the JSON report
 under `conformance/reports/` with the greatest `recorded_at_unix_ms`, so those JSON files are live
@@ -473,6 +473,9 @@ Stop it before a full audit. The full runner requires a clean core working tree 
 Server ports 13724 and 18085, and loopback ports 3000, 3724 and 8085.
 Pass the client Data path directly, or set it with `./lyracore config set client-data PATH`.
 The wrapper runs the audit under `newgrp docker`. The report name defaults to today's date.
+
+The current CLI pin has not had its isolation review, so audits and scenario checks stop with an
+error until `REVIEWED_CLI_REVISION` in `conformance/audit.py` is updated.
 
 ```bash
 ./conformance/audit --client-data /path/to/client/Data

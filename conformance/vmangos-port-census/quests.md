@@ -135,7 +135,7 @@ Removed (6): 2399, 7221, 7222, 7704, 8793, 8794.
 
 ## Consumed floors
 
-These planned counts use the minimums from `importer/scripts/import-manifest.sh` at the time of the census. Spawn coverage also requires the creatures family.
+Minimums come from `importer/scripts/import-manifest.sh` at the time of the census. The counts are planned rows. Spawn coverage also requires the creatures family.
 
 | Floor | Minimum | Classic | vmangos |
 | --- | ---: | ---: | ---: |

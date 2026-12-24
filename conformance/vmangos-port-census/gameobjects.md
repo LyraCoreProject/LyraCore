@@ -76,7 +76,7 @@ Removed (0): none.
 
 ## Consumed floors
 
-These planned counts use the minimums from `importer/scripts/import-manifest.sh` at the time of the census. Spawn coverage also requires the creatures family.
+Minimums come from `importer/scripts/import-manifest.sh` at the time of the census. The counts are planned rows. Spawn coverage also requires the creatures family.
 
 | Floor | Minimum | Classic | vmangos |
 | --- | ---: | ---: | ---: |
