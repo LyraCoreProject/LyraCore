@@ -19,7 +19,7 @@ collection commit recorded in `release.json`. A Source Checkout selects the `api
 page's heading. Packages CI moves that tag to each `main` commit that passes the compatibility
 checks.
 
-While version 5 is a draft, a breaking change lands in LyraCore first, then in the collection.
+Version 5 is still a draft in 0.1. A breaking change lands in LyraCore first, then in the collection.
 Until the collection change is on `main` and CI moves the tag, `lyracore packages add` in a
 Source Checkout can install a collection that fails to compile against Core.
 

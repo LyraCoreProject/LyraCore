@@ -4,8 +4,6 @@ The Gateway is gone. The Native Host accepts WoW connections, and the Module han
 Relay and Refusal. [The architecture](./architecture.md#native-host-migration)
 describes the new runtime. This page tells you what to change in your checkout, branch or Package.
 
-Agents can do most of this work. Run `/migrate-native-host` in Claude Code from your checkout.
-
 | You have | Read |
 | --- | --- |
 | A local development Realm | [Local Realm](#local-realm) |
@@ -80,7 +78,7 @@ Check the raw opcode routes at the start of `receive` in `module/src/native/worl
 searching for the `ClientOpcodeMessage` variant. These routes include movement, teleport
 acknowledgements, auction browsing, reputation and addon chat. After handling teleport
 acknowledgements, a pending `WorldPort` drops all requests except `CMSG_PING`, `CMSG_PLAYER_LOGOUT`
-and `CMSG_LOGOUT_CANCEL`. A same-map teleport has no such filter. Check `native/unavailable.rs`
+and `CMSG_LOGOUT_CANCEL`. A same-map teleport drops only movement. Check `native/unavailable.rs`
 for requests the Realm ignores or answers as unavailable.
 
 ### Patterns
@@ -121,19 +119,19 @@ so it cannot use threads, sockets or the system clock.
 
 ### Port a branch
 
-Commit or stash your work first, then fetch the target with `git fetch origin release/0.1`.
+Commit or stash your work first, then run `git fetch origin main`.
 The rebase removes Gateway changes from your commits, so save them before you start.
 
 1. Make a backup branch: `git branch backup/my-branch HEAD`.
 2. Save the Gateway diff outside the repository. Choose an unused filename and check that the
    saved diff contains your changes before continuing.
-   `git diff $(git merge-base HEAD origin/release/0.1) HEAD -- gateway/ > "$HOME/my-branch-gateway.diff"`.
-3. Run `git rebase -X no-renames origin/release/0.1`. At each stop, run
+   `git diff $(git merge-base HEAD origin/main) HEAD -- gateway/ > "$HOME/my-branch-gateway.diff"`.
+3. Run `git rebase -X no-renames origin/main`. At each stop, run
    `git rm -r -f -q --ignore-unmatch gateway/`, resolve the other conflicts as usual, then run
    `git rebase --continue`. Git drops a commit that changed
    only `gateway/`. If it stops on an empty commit, run `git rebase --skip`.
 4. After the rebase, `git ls-files gateway/` must print nothing. Check that
-   `git diff --stat origin/release/0.1 HEAD` lists only your changes.
+   `git diff --stat origin/main HEAD` lists only your changes.
 5. For each hunk in the saved diff, find the new location in the table. Read the new code, then make
    the same change in a new commit.
 6. Move Gateway tests to the matching Module tests. If a test checks wire bytes or packet order,
@@ -145,7 +143,7 @@ For example, the native Module already asks a Spirit Healer to confirm before it
 
 If you already merged the target branch into your branch, the merge dropped your Gateway changes, and
 step 2 saves an empty diff. Save the changes from your own commits instead:
-`git log --full-history --no-merges -p origin/release/0.1..HEAD -- gateway/ > "$HOME/my-branch-gateway.diff"`.
+`git log --full-history --no-merges -p origin/main..HEAD -- gateway/ > "$HOME/my-branch-gateway.diff"`.
 The rebase in step 3 replays those commits, so the steps still apply.
 
 ## Package changes

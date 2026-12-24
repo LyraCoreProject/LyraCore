@@ -23,9 +23,10 @@ skips the reference checks a foreign source needs.
 
 ## Decision
 
-1. The two main Operator reducers are `migrate_account` and `migrate_character`. Their
-   arguments are `SpacetimeType` structs in the vanilla shape of the data, not LyraCore rows. The
-   Module translates bag positions, talent rank spells, earned reputation and taxi node ids,
+1. The Module owns the migration reducers. The two main ones are `migrate_account` and
+   `migrate_character`. Both require the Operator. Their arguments are `SpacetimeType` structs in
+   the vanilla shape of the data, not LyraCore rows. The Module translates bag positions,
+   talent rank spells, earned reputation and taxi node ids,
    checks every reference against its catalogues and writes one Character in one transaction.
    A refusal rolls back that call. An Account created by an earlier call remains.
 2. A Character gets new guids. `game_character_migration` records its Migration Source label and

@@ -675,8 +675,12 @@ The steps below map the decisions to the implementation in `module/src/native/`.
 [`peer_call.rs`](../../module/src/native/peer_call.rs) for the current kinds. The upgrade rule
 in [decision 6](#6-upgrade-keep-drain-drop) applies separately to each kind.
 
-0. **Deletions** (decision 11). Removing empty tables requires a client-breaking publish with
-   gameplay closed. See [Removing a table](../danger-zones.md#removing-a-table).
+Publish A of steps 1 to 4 is built. Publish B, which deletes the old outboxes, receivers and
+retry tables, is still open for all four.
+
+0. **Deletions** (decision 11). Done; [#1463](https://github.com/LyraCoreProject/LyraCore/pull/1463)
+   removed the outboxes. Removing empty tables requires a client-breaking publish with gameplay
+   closed. See [Removing a table](../danger-zones.md#removing-a-table).
 1. **Channel and Package kinds** (decisions 1, 3, 4 and 5). [#1471](https://github.com/LyraCoreProject/LyraCore/pull/1471)
    introduced the channel. The old Package delivery and retry tables still exist so earlier calls
    can drain. New retries use `game_peer_call_retry`. The Package API still retries a refused
@@ -734,7 +738,7 @@ Found in step 4.1; not done there.
 - [Removing a table](../danger-zones.md#removing-a-table) answers the original questions about
   client-breaking publishes. A drop ends the Shard's World Sessions, `spacetime publish --yes`
   accepts it and the outbox's `st_outbound_stream` rows remain. Check acknowledgements first.
-- Whether two outbox tables may name the same remote reducer.
+- Not determined: whether two outbox tables may name the same remote reducer.
 - Round-trip time of one Peer Call between hosts. Measured in step 2 on one standalone Host with a
   Realm Shard and one World Shard: about 610 calls/s with 100 B or 2 KB payloads (round trip
   1.6 ms mean, 3.2 ms p99), 456 calls/s with 64 KiB (2.2 ms). Calls queued at once arrive one round
