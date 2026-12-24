@@ -22,6 +22,10 @@ applying geometry. Leave it off through the probes and approval below.
   the Realm needs. `alliance-single` covers both continent corridors and the
   `deadmines-entry-exit` Instance Vmap Slice (Map 36, cells x 511 to 513 and y 522 to 524). The slice
   supplies no terrain, Navigation Coverage or collision for the rest of Deadmines.
+- Run `lyracore sql` in the project folder or the Source Checkout. On a Release, `spacetime` is not
+  on your PATH: `lyracore import` prints the Release's own command, up to the `--`. Use it in place
+  of `spacetime call --server "$SPACETIME_SERVER" lyracore --` on this page. `lyracore-importer` is
+  in the Release's `libexec/` folder.
 - Record the module and importer commit, the client-data identity, the maintenance window, the
   operator and the importer output.
 
@@ -57,7 +61,7 @@ applying geometry. Leave it off through the probes and approval below.
 3. Confirm the Gate is off. A missing config row counts as false. Record that and insert nothing.
 
    ```bash
-   spacetime sql --server "$SPACETIME_SERVER" lyracore "SELECT vmap_enabled FROM game_config WHERE id = 0"
+   lyracore sql "SELECT vmap_enabled FROM game_config WHERE id = 0"
    ```
 
 ## Probe
@@ -142,7 +146,7 @@ content, leaves an abandoned generation in state 0 or 1 that nothing reads and t
 not delete. Find both, with the chunk bytes each holds:
 
 ```bash
-spacetime sql --server "$SPACETIME_SERVER" lyracore "SELECT id, map_id, state, expected_bytes FROM game_vmap_generation WHERE state <> 2"
+lyracore sql "SELECT id, map_id, state, expected_bytes FROM game_vmap_generation WHERE state <> 2"
 ```
 
 A state 0 row, or briefly a state 1 row between verify and activate, can also be an import running

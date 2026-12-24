@@ -11,18 +11,22 @@ each new release.
 
 To install it, follow [Run the Official Release](./quickstart-release.md).
 
+LyraCore is not affiliated with, endorsed by or sponsored by Blizzard Entertainment, Inc. World of
+Warcraft is a trademark of Blizzard Entertainment, Inc. LyraCore ships no game client and no game
+files: you need your own 1.12.1 client.
+
 ## What you need
 
-- Linux x86_64 with glibc 2.35 or later, such as Ubuntu 22.04 or Debian 12. There is no macOS or
-  Windows build. On Windows you can run the Linux Release in WSL2, which we do not test on every
-  change. See the [Windows guide](./windows.md).
-- OpenSSL 3 or newer, and `python3` for the world import.
+- Linux x86_64 with glibc 2.35 or newer, such as Ubuntu 22.04 or Debian 12. There is no macOS or
+  Windows build. On Windows you can run the Linux Release in WSL2, but we have not tested that route
+  yet. See the [Windows guide](./windows.md).
+- OpenSSL 3 or newer and `ps` to start a Realm, and Python 3 for the world import.
 - WebKitGTK 4.1, only if you use the World Editor. `lyracore editor` names the package if it is
   missing.
 - Your own 1.12.1 client. LyraCore ships no game client and no game data.
-- 20 GiB of free disk to start with, and about 4 GiB of memory for the Realm during the import, plus
-  memory for the importer.
-- 15 to 30 minutes for the full import on 8 to 12 cores, and longer on fewer. It reads your client's
+- 20 GiB of free disk to start with. The installed Release takes about 390 MB of its own.
+- 8 GiB of memory is enough, also during the import.
+- About 15 minutes for the full import on 8 cores, and longer on fewer. It reads your client's
   `Data/` folder and downloads the vMaNGOS world database.
 
 Each import takes the newest vMaNGOS snapshot, so your world can differ from the one we tested.
@@ -66,6 +70,9 @@ add or change quests, Items or creatures this way. Only Rust code in a Package c
 Official Release refuses a Package that contains Rust code. For that you need a
 [Source Checkout](./quickstart-source.md), which can build a Custom Release.
 
+[Live reload](./development-reload.md) of Rust code also needs a Source Checkout. In the project
+folder of a Release, `lyracore dev watch` is refused.
+
 Write scripts in TypeScript. Lua script files still build in 0.1 and will be removed in 0.2.
 
 The Release contains the [World Editor](./world-editor.md). With `lyracore editor` you can edit
@@ -81,6 +88,7 @@ those edits.
   encounters have no gameplay support yet.
 - **You cannot upgrade.** 0.1 updates no Realm in place, and a Realm made with an earlier
   build cannot be carried over. Make a new project folder, start a fresh Realm and import again.
+  Accounts and Characters made with 0.1 will not carry over to 0.2.
 - **A Realm has one Shard.** Split Realms, with several Shards, are not supported in 0.1.
 - **It is not safe for a public Realm.** A modified client can cheat its movement, because the Module
   records impossible movement but does not refuse it. One player can slow the Realm for everyone,
@@ -94,8 +102,15 @@ those edits.
   through it. Other users of the same machine can still connect to it, so do not run a Realm on a
   machine you share with people you do not trust.
 - **Every new Account can use `.speed` and `.tele`.** These Alpha Test Tools let any player run faster
-  and teleport to a fixed list of outdoor places. To turn them off for one Account, run these in the
-  project folder, with the Account name in capitals:
+  and teleport to a fixed list of outdoor places. To turn them off for every Account that you create
+  from now on, run this in the project folder before you create Accounts for other people:
+
+  ```bash
+  lyracore sql "UPDATE game_alpha_test_tools_enrollment SET enabled = false WHERE id = 0"
+  ```
+
+  Accounts that exist already keep the tools until you turn them off one by one. To do that, run
+  these, with the Account name in capitals:
 
   ```bash
   lyracore sql "SELECT id FROM game_account WHERE username = 'NAME'"
@@ -103,7 +118,7 @@ those edits.
   ```
 
   All other [staff commands](./commands.md#gm-level-1-and-above) need a grant from
-  `lyracore character gm NAME true`, which covers every Character on that Account.
+  `lyracore character gm NAME true`, which gives GM level 3 to every Character on that Account.
 - **The World Editor window can stay blank.** We saw this on one Linux desktop: KDE on Wayland with
   an NVIDIA card and WebKitGTK 2.54.1. The window opens and shows nothing. The Realm is not affected,
   and we have not yet confirmed the cause. The same build draws correctly in our tests on Linux
@@ -171,6 +186,36 @@ Ledger lists all of them under `deliberate_deviations`.
 - Honor updates within a minute after midnight, UTC by default, without a restart.
 - An equipped Item cannot be put up for auction. An Item that has used some of its charges cannot be
   mailed or auctioned.
+
+## Licences
+
+LyraCore's own programs and Module are under MIT or Apache 2.0, at your option. A Release also
+contains the work of others:
+
+- **SpacetimeDB 2.14, modified by LyraCore.** SpacetimeDB is under the
+  [Business Source License 1.1](https://github.com/clockworklabs/SpacetimeDB/blob/v2.14.0/LICENSE.txt),
+  which is not an open source licence. Its Additional Use Grant says:
+
+  > You may make use of the Licensed Work provided your application or service uses the Licensed
+  > Work with no more than one SpacetimeDB instance in production and provided that you do not use
+  > the Licensed Work for a Database Service.
+  >
+  > A “Database Service” is a commercial offering that allows third parties (other than your
+  > employees and contractors) to access the functionality of the Licensed Work by creating tables
+  > whose schemas are controlled by such third parties.
+
+  If you run a Realm for others, read the licence. A Release has it in
+  `licenses/SpacetimeDB-LICENSE.txt`.
+- **Bun and the World Editor (Meld).** Each is under its own licence.
+
+The folder `licenses/` in a Release lists the Rust crates and npm packages by name and version. It
+holds the licence texts of the native libraries and the World Editor's own notices, and says where
+the source of the copyleft parts is. Bun is included as its upstream binary, with its own licence
+file. We do not claim a complete list of what that binary contains.
+
+The files [`native-host/*.patch`](../native-host) in this repository contain SpacetimeDB source,
+which stays under the Business Source License. Three of them also contain Cranelift and Wasmtime
+source, which stays under Apache 2.0 with the LLVM exception.
 
 ## Report a problem
 

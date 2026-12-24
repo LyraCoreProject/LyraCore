@@ -6,6 +6,14 @@ have the right version. It offers to install Rust, SpacetimeDB and `wasm-opt` fo
 Read this page if the installer or `lyracore doctor` reports something missing, or if you want to set
 up by hand.
 
+The rest of this page is about a Source Checkout. The Official Release needs only this:
+
+- The Official Release requires Linux x86_64 with glibc 2.35 or newer. On Windows, use WSL2.
+- Install `curl`, `tar`, `gzip` and either `sha256sum` (coreutils) or `shasum`.
+- `lyracore start` requires OpenSSL 3 or newer and `ps` (package `procps` on Debian and Ubuntu,
+  `procps-ng` on Fedora). `lyracore import` requires Python 3. The installer warns if these are
+  missing.
+
 ## Tools
 
 | Requirement | Version | Notes |
@@ -20,6 +28,10 @@ up by hand.
 The [World Editor](./world-editor.md#in-a-source-checkout) is optional and needs more tools: make,
 Go and Bun, and on Linux also pkg-config and the GTK 3 and WebKitGTK 4.1 development packages.
 `lyracore editor` checks for them on its first run.
+
+For a Realm with the full world, 8 GiB of memory is enough, also during the import.
+[Time, memory and disk](./importing-the-world.md#time-memory-and-disk) says how much disk space to
+leave free.
 
 The Native Host builds with the same Rust version, 1.97.1, pinned in
 `native-host/rust-toolchain.toml`. If rustup does not have it, `dev up` installs it.

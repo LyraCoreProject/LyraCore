@@ -71,6 +71,9 @@ If a maintainer or an issue names another branch, use that one.
   GPL, and LyraCore is licensed under MIT or Apache 2.0.
 - **Big or mixed changes.** Send one change per pull request, small enough to read in one sitting.
 
+Unless you say otherwise, any contribution you submit is licensed under MIT OR Apache-2.0, without
+additional terms.
+
 ### Where the project is going
 
 Core is the engine: the rules that hold for every creature, place and quest. The content of 1.12

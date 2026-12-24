@@ -4,32 +4,44 @@ This guide takes you from nothing to a Realm that runs from the Official Release
 imported and a 1.12.1 client logged in. You do not need to install a compiler or a database. If you
 want to change core systems, follow [Build from source](./quickstart-source.md) instead.
 
+LyraCore is not affiliated with, endorsed by or sponsored by Blizzard Entertainment, Inc. World of
+Warcraft is a trademark of Blizzard Entertainment, Inc. LyraCore ships no game client and no game
+files: you need your own 1.12.1 client.
+
 ## Requirements and limits
 
-- **Operating system:** Linux x86_64 with glibc 2.35 or later, such as Ubuntu 22.04, Debian 12 or
-  Fedora 36 and later.
+- **Operating system:** the Official Release requires Linux x86_64 with glibc 2.35 or newer, such as
+  Ubuntu 22.04, Debian 12 or Fedora 36 and later. On Windows, use WSL2.
   - Other Linux (glibc) and macOS machines, x86_64 or arm64, can build their own Release from a
     Source Checkout.
   - On Windows, install WSL2 and Ubuntu with
     [step 1 of the Windows guide](./windows.md#1-install-wsl2-and-ubuntu), then follow this page
     inside Ubuntu.
-- **OpenSSL 3 or newer** on your PATH. `lyracore start` uses it to create keys.
-- **`python3`**, for the world import.
+- **To install:** `curl`, `tar`, `gzip` and either `sha256sum` (coreutils) or `shasum`.
+- **To run:** `lyracore start` requires OpenSSL 3 or newer and `ps` (package `procps` on Debian and
+  Ubuntu, `procps-ng` on Fedora). `lyracore import` requires Python 3. The installer warns if these
+  are missing.
 - **Early release:**
   - The debug commands are compiled in. Only the Operator can call them.
-  - A new Release has no update path. It needs a new project folder and a new import.
+  - A Realm cannot be updated. A new Release needs a new project folder and a new import. Accounts
+    and Characters made with 0.1 will not carry over to 0.2.
   - A project folder runs only with the Release that made it. Installing another Release makes
     `lyracore` run the new one, so stop the old Realm before you install.
   - If a [service](#keep-the-realm-running) starts your Realm, put the new project folder's path in
     the service.
   - The [0.1 release notes](./release-notes-0.1.md) list what works and what does not.
-- **Local only:** everything binds to `127.0.0.1`. Read [Security](./lan-play.md#security) before you
-  open a port.
+- **Local only:** everything binds to `127.0.0.1`. You can let people you trust [play over your home
+  network](./lan-play.md). Do not run 0.1 on a rented server or forward its ports to the internet:
+  [it is not safe there](../SECURITY.md).
 
 ## 1. Install
 
-1. Download `install.sh` with the `curl` command in the [README](../README.md#quickstart). You can
-   read the script before you run it.
+1. Download the installer. You can read it before you run it.
+
+   ```bash
+   curl -sSfLO https://raw.githubusercontent.com/LyraCoreProject/LyraCore/v0.1.0/install.sh
+   ```
+
 2. Run it:
 
    ```bash
@@ -38,19 +50,24 @@ want to change core systems, follow [Build from source](./quickstart-source.md) 
 
 With `--release`, the script:
 
-1. Downloads the newest full Official Release from
+1. Checks this machine. If the Release cannot run here, or a tool that the script needs is missing,
+   it stops and changes nothing.
+2. Downloads the newest full Official Release from
    [GitHub Releases](https://github.com/LyraCoreProject/LyraCore/releases).
    It uses the newest prerelease while there is no full Release. Add `--prerelease` to include
    prereleases after that, or `--version VERSION` to select an exact Release.
-2. Checks its SHA-256.
-3. Unpacks it into `~/.local/share/lyracore/`.
-4. Links `~/.local/bin/lyracore` to it.
+3. Checks its SHA-256.
+4. Unpacks it into `~/.local/share/lyracore/`.
+5. Links `~/.local/bin/lyracore` to it.
 
 The script never runs `sudo`. Without `--release`, it asks whether you want the Official Release or a
 Source Checkout. To install a specific Release, run `sh install.sh --version <version>`.
 
 Then run `command -v lyracore`. If it does not print the link you just installed, run
 `export PATH="$HOME/.local/bin:$PATH"` in this shell and add that line to your shell profile.
+
+If GitHub refuses to list the Releases, see
+[Troubleshooting](./troubleshooting.md#the-installer-cannot-list-the-releases).
 
 ### Install by hand
 
@@ -75,8 +92,24 @@ The project folder holds this Realm's data, keys and Packages. Run every later c
 
 ### What to back up
 
-When you back up the Realm, include `.lyracore/native-owner-token` and `.lyracore/native-jwt/` with the
-data.
+Everything is in the project folder. The Realm's data is in `.lyracore/native-data/`, its keys are
+in `.lyracore/native-owner-token` and `.lyracore/native-jwt/`, and the logs are in
+`.lyracore/logs/`.
+
+Stop the Realm before you copy the folder. From the folder that holds `my-realm`, run:
+
+```bash
+(cd my-realm && lyracore stop) && tar -czf my-realm-backup.tar.gz my-realm
+```
+
+If a [service](#keep-the-realm-running) runs the Realm, stop it with
+`systemctl --user stop lyracore` first.
+
+To restore, stop the Realm, move the damaged folder away and unpack the archive in the same place. A
+backup works only with the Release that made the project folder.
+
+**Keep backups private.** They hold the Operator's credentials, the signing keys and the data that
+protects every player's password.
 
 **Never delete `native-owner-token`.** It is the Operator credential of this Realm. If every copy is
 lost, you cannot start this Realm again. You must make a new one and import again.
@@ -134,16 +167,16 @@ The default import is `full-world`. It uses the current vmangos `db_latest` snap
 
 ### Time, disk and memory
 
-- **Time:** allow 15 to 30 minutes for the full world on 8 to 12 cores, and longer on fewer. We
-  measured 13 minutes on 12 cores and about 30 on 8.
+- **Time:** the full world takes about 15 minutes on 8 cores, and longer on fewer. About 10 of those
+  minutes go to collision geometry.
 - **Disk:** start with **20 GiB free** for the project. A full import used 7.4 GiB in one run. For a
   workload like our test, budget 5 to 6 GiB for recovery history and leave room for the next
   snapshot, logs and growth.
 - **History pruning:** the Native Host prunes history automatically. Check free space as the Realm
   grows. The [disk policy](./operations/disk-policy.md) explains the estimate and how to keep full
   history.
-- **Memory:** the Realm needs about 4 GiB during import. Leave extra memory for the importer and other
-  programs.
+- **Memory:** 8 GiB of memory is enough. During the import the Realm peaked at 3.7 GiB, and the
+  importer used up to 3.4 GiB.
 
 Long stages print their name and elapsed time every 30 seconds.
 [Time, memory and disk](./importing-the-world.md#time-memory-and-disk) has the measurements.
@@ -184,7 +217,10 @@ Account names grant no privileges. To give an Account GM commands:
 2. In the project folder, run `lyracore character gm NAME true`, where `NAME` is the name of that
    Character.
 
-The grant covers every Character on the Account.
+The grant covers every Character on the Account. It gives GM level 3. The player can create Items
+and money, set levels, become invulnerable and change the XP rate for the whole Realm. Grant it only
+to someone you would trust with every Character. It does not give access to the Operator's
+credentials. [Chat commands](./commands.md) lists what each level can do.
 
 **In 0.1, every new Account can use
 [`.speed` and `.tele`](./commands.md#alpha-test-tools-or-gm-level-1-and-above).** The
@@ -258,6 +294,9 @@ lyracore packages apply
 
 A Release has these limits:
 
+- It has no live reload of Rust code. `lyracore dev watch` compiles Rust, so it needs a
+  [Source Checkout](./quickstart-source.md). `lyracore packages apply` and the World Editor still
+  change spells, scripts, spawns, items and creatures in the running Realm.
 - It refuses a Package with Rust code. Such a Package changes the Module itself, and a Release cannot
   compile it. Use [Build from source](./quickstart-source.md) and `lyracore build` for that.
 - `lyracore packages new` and `lyracore client sync` need a Source Checkout. With a Release, make the
@@ -269,6 +308,67 @@ A Release has these limits:
 The Release contains the [World Editor](./world-editor.md) for spawns, items, creatures and spells.
 With the Realm running, run `lyracore editor` in the project folder. It needs [WebKitGTK
 4.1](./world-editor.md#on-the-official-release), and the command names the package if it is missing.
+
+## Uninstall
+
+Deleting the project folder deletes the Realm, with every Account and Character. Make a
+[backup](#what-to-back-up) first if you want to keep them.
+
+1. If you made a [service](#keep-the-realm-running), stop it and remove it:
+
+   ```bash
+   systemctl --user disable --now lyracore
+   rm ~/.config/systemd/user/lyracore.service
+   systemctl --user daemon-reload
+   ```
+
+2. If the Realm is running, run `lyracore stop` in the project folder. Skip this step if you never
+   started it.
+3. Delete the project folder. It also holds the downloaded world database, in `.import/`.
+4. Delete the installed Releases and the link:
+
+   ```bash
+   rm -r ~/.local/share/lyracore/releases
+   rm ~/.local/bin/lyracore
+   ```
+
+   If you set `LYRACORE_HOME`, remove the Releases from that folder instead.
+5. Run `rmdir ~/.local/share/lyracore` to remove the folder if it is empty. Run `hash -r` or open a
+   new shell so that the shell forgets the launcher.
+6. If you added the `PATH` line to your shell profile only for LyraCore, remove it.
+
+If you used the World Editor, its files are in the `Meld` folder of your user cache folder, usually
+`~/.cache/Meld`.
+
+## Licences
+
+LyraCore's own programs and Module are under MIT or Apache 2.0, at your option. A Release also
+contains the work of others:
+
+- **SpacetimeDB 2.14, modified by LyraCore.** SpacetimeDB is under the
+  [Business Source License 1.1](https://github.com/clockworklabs/SpacetimeDB/blob/v2.14.0/LICENSE.txt),
+  which is not an open source licence. Its Additional Use Grant says:
+
+  > You may make use of the Licensed Work provided your application or service uses the Licensed
+  > Work with no more than one SpacetimeDB instance in production and provided that you do not use
+  > the Licensed Work for a Database Service.
+  >
+  > A “Database Service” is a commercial offering that allows third parties (other than your
+  > employees and contractors) to access the functionality of the Licensed Work by creating tables
+  > whose schemas are controlled by such third parties.
+
+  If you run a Realm for others, read the licence. A Release has it in
+  `licenses/SpacetimeDB-LICENSE.txt`.
+- **Bun and the World Editor (Meld).** Each is under its own licence.
+
+The folder `licenses/` in a Release lists the Rust crates and npm packages by name and version. It
+holds the licence texts of the native libraries and the World Editor's own notices, and says where
+the source of the copyleft parts is. Bun is included as its upstream binary, with its own licence
+file. We do not claim a complete list of what that binary contains.
+
+The files [`native-host/*.patch`](../native-host) in this repository contain SpacetimeDB source,
+which stays under the Business Source License. Three of them also contain Cranelift and Wasmtime
+source, which stays under Apache 2.0 with the LLVM exception.
 
 ## Next
 

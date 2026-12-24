@@ -6,6 +6,8 @@ LyraCore is a World of Warcraft 1.12.1 server written in Rust on [SpacetimeDB](h
 All game state and rules live in the database. You add content with Packages, without editing core
 files, and players connect with an unmodified client.
 
+[Website](https://lyracoreproject.github.io/) · [Docs](https://lyracoreproject.github.io/docs/) · [Discord](https://discord.gg/Gakp3XF3D4)
+
 > **An early release for people you trust.**
 > Run LyraCore on your own machine, or on a home network of people you trust. Do not host a public
 > Realm: a modified client can cheat its movement, one player can slow the Realm for everyone, and
@@ -19,29 +21,45 @@ You need a World of Warcraft 1.12.1 client, build 5875. None is distributed here
 
 ```bash
 curl -sSfLO https://raw.githubusercontent.com/LyraCoreProject/LyraCore/v0.1.0/install.sh
-sh install.sh
 ```
 
-The installer asks which of two installs you want. The Official Release runs a Realm with nothing
-to compile. A Source Checkout is for changing LyraCore itself. `--release` and `--source` answer
-the question in advance. Both sections below use the `install.sh` that you downloaded here.
+This downloads the installer and runs nothing. You can read it first. Then choose one of the two
+installs below. The Official Release runs a Realm with nothing to compile. A Source Checkout is for
+changing LyraCore itself. Only a Source Checkout has
+[live reload](./docs/development-reload.md): `lyracore dev watch` puts most Rust changes into the
+running Realm when you save.
 
 ### Run LyraCore
 
 Download the Official Release. Without touching the source, you can still use Packages to add or
-change spells and to add scripts. They cannot add or change quests, items or creatures.
+change spells and to add scripts. They cannot add or change quests, items or creatures. The
+[World Editor](./docs/world-editor.md), which the Release contains, moves spawns and edits items,
+creatures and spells.
 
 ```bash
 sh install.sh --release
 lyracore init my-realm && cd my-realm
-lyracore start                                    # start the Realm
-lyracore import --client-data <client Data folder> # the world, from vmangos and your client
-lyracore account create admin                     # a login for your client
+lyracore start                                               # start the Realm
+lyracore import --client-data "/path/to/WoW-1.12.1/Data"     # the world, from vmangos and your client
+lyracore account create admin                                # a login for your client
 ```
 
-The Official Release runs on Linux x86_64 with glibc 2.35 or later and needs only `python3`, for
-the import. Point your client's `realmlist.wtf` at `127.0.0.1` and log in.
-[Run the Official Release](./docs/quickstart-release.md) has every step.
+- The Official Release requires Linux x86_64 with glibc 2.35 or newer. On Windows, use WSL2: see
+  [`docs/windows.md`](docs/windows.md).
+- Install `curl`, `tar`, `gzip` and either `sha256sum` (coreutils) or `shasum`.
+- `lyracore start` requires OpenSSL 3 or newer and `ps` (package `procps` on Debian and Ubuntu,
+  `procps-ng` on Fedora). `lyracore import` requires Python 3. The installer warns if these are
+  missing.
+- Each new Release needs a fresh Realm and a fresh import.
+
+If your shell does not find `lyracore`, run `export PATH="$HOME/.local/bin:$PATH"` and add that line
+to your shell profile.
+
+Point your client's `realmlist.wtf` at `127.0.0.1` and log in.
+[Run the Official Release](./docs/quickstart-release.md) has every step. The
+[0.1 release notes](./docs/release-notes-0.1.md) say what does not work yet, and
+[Chat commands](./docs/commands.md) lists the player and GM commands.
+
 The installer selects the newest full Release, or the newest prerelease while there is no full
 Release. Use `--prerelease` to include prereleases, or `--version VERSION` to select an exact version.
 
@@ -91,9 +109,9 @@ needs the source. `lyracore build` makes a Custom Release that carries it.
 
 ## Architecture
 
-Unmodified WoW 1.12.1 clients connect to the Native Host's logon and world TCP listeners.
-The SpacetimeDB Module owns authentication decisions, request handling, gameplay, AOI and packet
-construction. The host handles sockets, entropy, framing, ciphers and ordered delivery.
+Unmodified WoW 1.12.1 clients connect to the Native Host's logon and world TCP listeners. The
+SpacetimeDB Module owns authentication decisions, request handling, gameplay, area of interest (AOI)
+and packet construction. The host handles sockets, entropy, framing, ciphers and ordered delivery.
 One Shard holds the Realm's Accounts, Characters, maps, Instances and shared state.
 
 ```mermaid
@@ -106,10 +124,7 @@ flowchart TD
     end
 ```
 
-The native runtime is the local development default. The Gateway crate has been removed. [`docs/architecture.md`](./docs/architecture.md#native-host-migration) records coverage
-and the remaining work. Existing multi-Shard Realm data requires a separate migration.
-To move a local Realm, a branch or a Package from the Gateway, read
-[`docs/migrating-to-native-host.md`](./docs/migrating-to-native-host.md).
+[`docs/architecture.md`](./docs/architecture.md) has the details.
 
 ## Contributing
 
@@ -124,7 +139,7 @@ start the agent in that folder and paste:
 Follow .claude/skills/contribute-fix/SKILL.md from start to finish: set up this machine, claim an open task, fix it and open the pull request.
 ```
 
-It claims an open issue, fixes it and opens the pull request.
+It claims a known gap or an issue labelled `ready-for-agent`, fixes it and opens the pull request.
 [`CONTRIBUTING.md`](CONTRIBUTING.md#lending-your-agent) has the details.
 
 ## Credits
@@ -134,6 +149,36 @@ knowledge and data from other projects: [wowdev.wiki](https://wowdev.wiki) for w
 gtker crates as dependencies, and vMaNGOS, cMaNGOS and mangoszero as references for which packets
 a client needs and in what order. Without these projects, none of this would be possible.
 
+LyraCore is not affiliated with, endorsed by or sponsored by Blizzard Entertainment, Inc. World of
+Warcraft is a trademark of Blizzard Entertainment, Inc. LyraCore ships no game client and no game
+files: you need your own 1.12.1 client.
+
 ## License
 
-Dual-licensed under [MIT](./LICENSE-MIT) or [Apache 2.0](./LICENSE-APACHE), at your option.
+LyraCore's own programs and Module are under [MIT](./LICENSE-MIT) or [Apache 2.0](./LICENSE-APACHE),
+at your option. A Release also contains the work of others:
+
+- **SpacetimeDB 2.14, modified by LyraCore.** SpacetimeDB is under the
+  [Business Source License 1.1](https://github.com/clockworklabs/SpacetimeDB/blob/v2.14.0/LICENSE.txt),
+  which is not an open source licence. Its Additional Use Grant says:
+
+  > You may make use of the Licensed Work provided your application or service uses the Licensed
+  > Work with no more than one SpacetimeDB instance in production and provided that you do not use
+  > the Licensed Work for a Database Service.
+  >
+  > A “Database Service” is a commercial offering that allows third parties (other than your
+  > employees and contractors) to access the functionality of the Licensed Work by creating tables
+  > whose schemas are controlled by such third parties.
+
+  If you run a Realm for others, read the licence. A Release has it in
+  `licenses/SpacetimeDB-LICENSE.txt`.
+- **Bun and the World Editor (Meld).** Each is under its own licence.
+
+The folder `licenses/` in a Release lists the Rust crates and npm packages by name and version. It
+holds the licence texts of the native libraries and the World Editor's own notices, and says where
+the source of the copyleft parts is. Bun is included as its upstream binary, with its own licence
+file. We do not claim a complete list of what that binary contains.
+
+The files [`native-host/*.patch`](./native-host) in this repository contain SpacetimeDB source,
+which stays under the Business Source License. Three of them also contain Cranelift and Wasmtime
+source, which stays under Apache 2.0 with the LLVM exception.

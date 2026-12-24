@@ -48,18 +48,29 @@ The archive is the run's artifact. The workflow publishes no GitHub Release.
 The 0.1 releases ship from the branch `release/0.1`. You need `gh`, logged in with write access to
 the repository, and a checkout of that branch.
 
-1. **Set the version.** Put `v<version>` in the `install.sh` URL under Quickstart in
-   [`README.md`](../README.md). It is the only place that holds the version, and the quickstarts
-   link to it. Bring the [release notes](./release-notes-0.1.md) up to date. Merge both into
-   `release/0.1`. The URL works once step 5 has pushed the tag.
-2. **Build.** Run the workflow on the branch, then check that all jobs pass:
+1. **Set the version.** Put the new version in five places:
+   - the `install.sh` URL under Quickstart in [`README.md`](../README.md)
+   - the same URL in [step 1 of the release quickstart](./quickstart-release.md#1-install)
+   - the `git clone` command in [Without the installer](./requirements.md#without-the-installer)
+   - the `tag=` line in [Updating the checkout](./local-realm.md#updating-the-checkout)
+   - the `--version` command in
+     [Troubleshooting](./troubleshooting.md#the-installer-cannot-list-the-releases)
+
+   Bring the [release notes](./release-notes-0.1.md) up to date. Merge all of it into `release/0.1`.
+   The URLs work once step 5 has pushed the tag.
+2. **Build.** Run the workflow on the branch, then check that all jobs pass. `lyracore build` writes
+   the archive's `licenses/` folder. With `--editor`, which the workflow uses, it then unpacks the
+   archive, checks the folder against the locked build inputs, and writes the `.sha256` only if the
+   check passes. So the build fails when the folder is incomplete. No separate workflow step does
+   this.
 
    ```sh
    gh workflow run release.yml --ref release/0.1 -f version=<version>
    gh run list --workflow release.yml --branch release/0.1
    ```
 
-3. **Test the archive** that the run made. This is the file that players get.
+3. **Test the archive** that the run made. This is the file that players get. Also check the list of
+   third-party versions in its `licenses/` folder for security advisories, before each release.
 4. **Do a dry run** with the id of that run:
 
    ```sh
@@ -74,12 +85,26 @@ the repository, and a checkout of that branch.
 5. **Publish.** Run the same command with `--yes`. It tags the commit that the run built, pushes the
    tag and creates the GitHub Release with the archive and its `.sha256`. A version with a suffix,
    such as `0.2.0-rc.1`, is published as a prerelease.
-6. **Install it** with the README's commands on a machine that has no LyraCore.
-7. **Move the Official Packages tag.** In a Source Checkout, `lyracore packages add NAME` takes the
-   collection at the tag `api-v<N>` in `LyraCoreProject/packages`. That repository's CI moves the tag
-   on a green push to its `main`. Merge the packages branch that pairs with the release into its
-   `main`, then check that the tag names the commit in `official_packages_commit` in the Release's
-   `release.json`. A Release is not affected: it installs from that commit.
+6. **Move the Official Packages tag.** In a Source Checkout, `lyracore packages add NAME` takes the
+   collection at the tag `api-v<N>` in `LyraCoreProject/packages`. That repository's CI moves the
+   tag on a green push to its `main`. Merge the packages branch that pairs with the release into its
+   `main`. Do this before you move LyraCore's `main`, because the `packages` job there reads
+   Packages `main`. Then compare the tag with `official_packages_commit` in the Release's
+   `release.json`. They must name the same commit, or differ only under `.github/` and in lock files
+   that only tests use:
+
+   ```sh
+   # in a checkout of LyraCoreProject/packages
+   git diff --stat <official_packages_commit> api-v<N>
+   ```
+
+   A Release is not affected: it installs from its own commit.
+7. **Update `main`.** Fast-forward `main` of LyraCore to the commit that the tag names, and `main`
+   of `lyracore-cli` to the commit in `.lyracore-cli-rev`. GitHub shows the README, the security
+   policy and the issue forms from `main`. Then open the README, [`SECURITY.md`](../SECURITY.md) and
+   the Discord invite on `main` in a browser that is signed out, and check that the links to them
+   work.
+8. **Install it** with the README's commands on a machine that has no LyraCore.
 
 The tag starts the workflow again. Its archive is not the one you published, so ignore that run. If
 a command fails after the tag is pushed, the script prints the commands that are left. Run those by

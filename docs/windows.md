@@ -1,5 +1,8 @@
 # LyraCore on Windows
 
+> We have not tested the Windows route ourselves yet. If a step fails, please
+> [report it](#reporting-problems).
+
 LyraCore does not run on native Windows. Run the Realm in WSL2 with Ubuntu, and keep the game
 client on Windows.
 
@@ -12,20 +15,42 @@ To run a server without installing the toolchains:
 
 1. [Install WSL2 and Ubuntu](#1-install-wsl2-and-ubuntu) (step 1 below).
 2. Follow [Run the Official Release](quickstart-release.md) inside Ubuntu.
-3. [Connect the client](#3-connect-the-client-on-windows) as step 3 below shows.
+3. For the import, give the path of your Windows client. Ubuntu sees the Windows drives under
+   `/mnt`, so `C:\` is `/mnt/c`, and `wslpath` converts a path for you:
+
+   ```bash
+   lyracore import --client-data "$(wslpath 'C:\Games\World of Warcraft\Data')"
+   ```
+
+4. [Connect the client](#3-connect-the-client-on-windows) as step 3 below shows.
 
 The Release requires an x86_64 processor. It needs no checkout and no compiler, only these packages:
 
 ```bash
-sudo apt-get install -y curl openssl python3
+sudo apt-get update
+sudo apt-get install -y curl openssl procps python3
 ```
+
+Ubuntu asks for the password of the Linux user you made. It shows nothing while you type.
 
 Keep the project folder in your Linux home directory.
 
+### While the Realm runs
+
+**Keep an Ubuntu window open.** Windows can stop Ubuntu, and the Realm with it, after the last
+Ubuntu window closes, even if you set up the systemd service. Run `lyracore stop` before you close
+the last window or shut down Windows.
+
+**Check the memory limit.** By default, WSL2 gets half of the PC's memory, and 8 GiB is enough for
+the full import. On a PC with less than 16 GB, do one of these before you import:
+
+- Set `memory=8GB` under `[wsl2]` in `%UserProfile%\.wslconfig`, then run `wsl --shutdown` in
+  **PowerShell** and start Ubuntu again.
+- Import the smaller world: add `--world-profile alliance-single` to the import command.
+
 ## Reporting problems
 
-The maintainers do not test the WSL2 route on every change. If a step fails, open an issue with the
-exact error and the diagnostic output for your setup:
+If a step fails, open an issue with the exact error and the diagnostic output for your setup:
 
 | Setup | Output to include |
 | --- | --- |
@@ -43,7 +68,8 @@ exact error and the diagnostic output for your setup:
 
 2. Restart Windows if it asks.
 3. Open **Ubuntu** from the Start menu and create your Linux user.
-4. Check that the `VERSION` column of `wsl --list --verbose` says `2`. If it says `1`, run:
+4. Check that the `VERSION` column of `wsl --list --verbose` says `2`. The LyraCore installer
+   refuses WSL1. If it says `1`, run:
 
    ```powershell
    wsl --set-version Ubuntu-24.04 2
