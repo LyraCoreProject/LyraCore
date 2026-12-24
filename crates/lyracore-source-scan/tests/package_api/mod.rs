@@ -1,17 +1,15 @@
 mod contract;
 mod paths;
-#[path = "../../../../module/build_support/source.rs"]
-mod source;
 
 use std::fmt;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use crate::build_script::source::{collect_rs_files, file_gate, strip_source};
 pub use contract::Contract;
 use contract::Verdict;
 pub use contract::ROOTS;
 pub use paths::UnsupportedSyntax;
-use source::{collect_rs_files, file_gate, strip_source};
 
 pub const VERSION: u32 = 5;
 const PACKAGE_API_EXEMPT: &str = "// package-api: exempt";

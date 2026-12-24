@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
 use super::paths::{tokens, tree_leaves, RootedPath};
-use super::source::{strip_source, DEBUG_REDUCERS_FILE_CFG, TEST_FILE_CFG};
+use crate::build_script::source::{strip_source, DEBUG_REDUCERS_FILE_CFG, TEST_FILE_CFG};
 
 pub const ROOTS: &[&str] = &["actor", "hooks", "package", "tables", "script_binding"];
 

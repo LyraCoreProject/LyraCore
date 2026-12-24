@@ -7,7 +7,7 @@ use std::sync::{Arc, LazyLock, Mutex};
 
 #[allow(dead_code)]
 #[path = "build_support/source.rs"]
-mod source;
+pub(crate) mod source;
 
 use source::{collect_rs_files, file_gate, strip_source, DEBUG_REDUCERS_FILE_CFG};
 
