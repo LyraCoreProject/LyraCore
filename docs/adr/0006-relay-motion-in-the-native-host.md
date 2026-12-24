@@ -76,7 +76,7 @@ transaction: keep the fast path out of the database and cross into it on purpose
 ## Evidence
 
 The A/B runs used a disposable Host seeded from the 2026-11-03 nightly backup, with the
-Realm, World and Instance Shards of the live Realm. Main is `90ae629d`; the change also rebuilds a
+Realm, World and Instance Shards of the live Realm. Main is `e9253fe7`; the change also rebuilds a
 moving entity's Grants only for viewers in cells that enter or leave its reach. Observer movement
 lag is client-measured, p95; writer is the World Shard's.
 

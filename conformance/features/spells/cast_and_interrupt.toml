@@ -30,7 +30,7 @@ path = "module/src/native/aura.rs"
 function = "natural_channel_end_delays_only_the_visual_reset"
 rung = "unit"
 
-# GitHub run 49527891164 passed on e93d627f2.
+# GitHub run 49527891164 passed on 1a8412d8b.
 [[tests]]
 path = "module/tests/conformance/cast_rules.rs"
 function = "an_expired_channel_resets_after_one_second_unless_recast"
@@ -2379,7 +2379,7 @@ path = "module/src/spell/cast/rules.rs"
 function = "maximum_target_level_is_inclusive_and_zero_removes_the_cap"
 rung = "unit"
 
-# GitHub 49513428212 confirmed the emote and stand-state reruns on b4445a3ca.
+# GitHub 49513428212 confirmed the emote and stand-state reruns on ab8bc769f.
 [[tests]]
 path = "module/tests/conformance/chat_emotes.rs"
 function = "only_allowed_animations_interrupt_channels_and_auras"
@@ -2427,7 +2427,7 @@ rung = "unit"
 
 [[tests]]
 path = "module/tests/conformance/item_loot.rs"
-# GitHub 49518118477 passed the chest and disenchant checks on 023593e33.
+# GitHub 49518118477 passed the chest and disenchant checks on 6113cad03.
 function = "an_in_use_chest_refuses_opening_without_giving_loot"
 rung = "durable_module"
 
@@ -2436,8 +2436,8 @@ path = "module/tests/conformance/item_loot.rs"
 function = "prohibited_disenchant_reports_the_spell_failure_and_keeps_the_item"
 rung = "durable_module"
 
-# GitHub run 49514747691 verified cast rules, skinning, pet orders and Throw at 4b5d820ee.
-# GitHub run 49521157135 verified explicit self and summon destinations on 912ebb7dd.
+# GitHub run 49514747691 verified cast rules, skinning, pet orders and Throw at 46a0c2122.
+# GitHub run 49521157135 verified explicit self and summon destinations on 3a0ec4a04.
 [[tests]]
 path = "module/src/native/spell.rs"
 function = "explicit_self_keeps_the_unit_bit_on_both_packets"
@@ -2458,13 +2458,13 @@ path = "module/tests/conformance/item_equip.rs"
 function = "crimson_snake_adds_the_minion_point_at_launch_and_logs_the_spawned_pet"
 rung = "durable_module"
 
-# GitHub run 49527891164 passed on e93d627f2.
+# GitHub run 49527891164 passed on 1a8412d8b.
 [[tests]]
 path = "module/tests/conformance/cast_rules.rs"
 function = "family_and_aura_target_refusals_leave_no_launch_or_aura"
 rung = "durable_module"
 
-# 7185c065c passed 114/114 including the World Great Rage potion fixture.
+# 03b8756c5 passed 114/114 including the World Great Rage potion fixture.
 [[tests]]
 path = "module/tests/spell_flight.rs"
 function = "a_travelling_spells_slow_lands_with_its_damage_not_at_launch"
@@ -2550,7 +2550,7 @@ path = "module/tests/conformance/item_loot.rs"
 function = "fissures_launch_at_the_object_and_report_the_damage_to_their_viewers"
 rung = "durable_module"
 
-# The GitHub run at fbd3897da passed the next six tests, including mount and food after the delivery wait fix.
+# The GitHub run at 5e190bfe9 passed the next six tests, including mount and food after the delivery wait fix.
 [[tests]]
 path = "module/tests/conformance/cast_rules.rs"
 function = "a_channel_starts_once_before_announcing_the_chain"

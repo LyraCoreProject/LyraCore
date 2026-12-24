@@ -1,7 +1,7 @@
 {
   "recorded_at": "2026-12-09",
   "core_base": "96b136145",
-  "cli_revision": "0e2cb65",
+  "cli_revision": "313f758",
   "machine": "Intel i7-7820HQ, 4 cores, 16 GB, no SHA extensions",
   "scope": "One local Realm without imported content, started by the real `lyracore dev watch`; no World Session open; no recording",
   "before": "development-reload-speed-2026-12.json, real_cli_watch: build 19 to 20 s, publish 6 to 8 s, 26.4 to 27.2 s an edit",

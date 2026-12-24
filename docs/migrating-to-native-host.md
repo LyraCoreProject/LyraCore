@@ -172,5 +172,5 @@ action is complete when the call returns.
 Do not update a Realm that has players. This change has no migration for durable state from
 several Shards, pending Escrows and Holds, Gateway leases or Account Claims. When old leases and
 Account Claims expire, the Module despawns their Characters and can remove channel memberships. A
-separate reviewed migration must come first. Keep the old deployment intact. Commit `8cf70a66` was
+separate reviewed migration must come first. Keep the old deployment intact. Commit `1fb94a38` was
 the last `main` commit before the Native Host.

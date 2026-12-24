@@ -1,9 +1,9 @@
 {
   "schema_version": 2,
   "tier": "conformance_audit",
-  "core_commit": "79be5827feafc84ba9edde77ac005f846abe8993",
+  "core_commit": "200e4dc1f6e457f473bbfd990dd620817e0838ed",
   "working_tree_dirty": false,
-  "harness_revision": "bc83d81cc1992fd1b522cab38c2ea048b5c6db23",
+  "harness_revision": "572e1e9dd5ff2b6160236d4add0440c1f52634da",
   "recorded_at_unix_ms": 1793170500480,
   "scenarios": [
     {
@@ -18,7 +18,7 @@
       },
       "capture": {
         "sha256": "d3777ab252aaf6faff2b192470504f85f43e249c3a15bd142e81b402fa765b00",
-        "core_commit": "79be5827feafc84ba9edde77ac005f846abe8993",
+        "core_commit": "200e4dc1f6e457f473bbfd990dd620817e0838ed",
         "native_host_sha256": "b1f567a7103f3381f031898510e1cca993a9f5de3dfdcd210b3bed64e7c961f2",
         "module_sha256": "29ca166fcc0a5e9bfd81e7414578665976b3e7e71b50f973d873dc2a56f75dab"
       },
@@ -4446,7 +4446,7 @@
       },
       "capture": {
         "sha256": "a41d149925d9426ad73ce2c03cd73ce8f3ef0f4760dfcdb5070708cc8353c7ff",
-        "core_commit": "79be5827feafc84ba9edde77ac005f846abe8993",
+        "core_commit": "200e4dc1f6e457f473bbfd990dd620817e0838ed",
         "native_host_sha256": "b1f567a7103f3381f031898510e1cca993a9f5de3dfdcd210b3bed64e7c961f2",
         "module_sha256": "29ca166fcc0a5e9bfd81e7414578665976b3e7e71b50f973d873dc2a56f75dab"
       },

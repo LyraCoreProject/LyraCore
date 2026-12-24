@@ -1,4 +1,4 @@
-vmangos_d9173eca_5875	function	line	SpellCastResult	Core_ecee6be98	Core_after_audit
+vmangos_d9173eca_5875	function	line	SpellCastResult	Core_24b2042d6	Core_after_audit
 Spell.cpp	CheckPetCast	6490	SPELL_FAILED_CASTER_DEAD	pet_spell::cast_by_command pet life, casting, owner life	pet_spell::cast_by_command pet life, casting, owner life
 Spell.cpp	CheckPetCast	6494	SPELL_FAILED_SPELL_IN_PROGRESS	pet_spell::cast_by_command pet life, casting, owner life	pet_spell::cast_by_command pet life, casting, owner life
 Spell.cpp	CheckPetCast	6497	SPELL_FAILED_AFFECTING_COMBAT	gap NonCombat after owner and target	pet_combat_blocks

@@ -471,7 +471,7 @@ built world. `world_origin: snapshot` means both source tiers match; it does not
 into a full audit.
 
 Prepare the pinned Reference Server once with the harness's
-[setup instructions](https://github.com/LyraCoreProject/wire-harness/blob/f58d550eb316557b64290f61da26339aa9e09ceb/adapters/vmangos/README.md).
+[setup instructions](https://github.com/LyraCoreProject/wire-harness/blob/a4b85e96229435959c39dfdfbd832b612f679e45/adapters/vmangos/README.md).
 Stop it before a full audit. The full runner requires a clean core working tree and free Reference
 Server ports 13724 and 18085, and loopback ports 3000, 3724 and 8085.
 Pass the client Data path directly, or set it with `./lyracore config set client-data PATH`.
@@ -566,7 +566,7 @@ gap) and every dimension covers at least 95% of its weight.
 
 ### Random outcomes that still need packet evidence
 
-- **Combat outcomes.** At harness revision `6aca9e346`, the two
+- **Combat outcomes.** At harness revision `d11583b51`, the two
   [roll diagnostics](../docs/adr/0007-statistical-roll-conformance.md) count 243 white misses
   and 434 full spell resists across levels 60 and 63. Their blocks retain counts without
   the individual outcome packets. [The combat measure](combat_breadth.py) excludes roll
@@ -575,7 +575,7 @@ gap) and every dimension covers at least 95% of its weight.
   or ability followed by Quick Shots (6150) on the shooter. Auto Shot and Arcane Shot
   exercise different trigger kinds. [The proc measure](proc_breadth.py) requires an observed
   trigger. Learning the talent or casting Quick Shots directly gives no credit.
-- **Loot rules.** At harness revision `46d61732c`, `loot_dig_rat` records a drop from
+- **Loot rules.** At harness revision `91e5fa288`, `loot_dig_rat` records a drop from
   reference 30119 and checks the item and display together. It accepts item 5051 with
   display 7107 or item 5052 with display 6705. This establishes an equal-share drop
   without measuring its frequency. [The loot rule measure](loot_rule_breadth.py)

@@ -16,9 +16,9 @@ Each send path below writes only when the Shard has a Shard role, or for the hel
 Peer Shard. On a single-Shard Realm without peers these tables should therefore be empty. Count
 their rows before any publish that drops one.
 
-## Facts checked at `66def171d`
+## Facts checked at `3cd1a1fa7`
 
-The cross-Shard files are unchanged since `0bad76bbd`, where the review ran. "The layer" below is
+The cross-Shard files are unchanged since `2c9b89ade`, where the review ran. "The layer" below is
 `peer.rs` and `native/{transfer, package_relocation, package_creation, package_guild, realm_party,
 realm_party/package, realm_guild, directory, realm_shard, realm_mail, realm_auction, realm_petition,
 realm_communication, instance_shard, instance_reset, replacement, handoff, package_actor,
@@ -38,8 +38,8 @@ instance_allocation, character_names}.rs`.
 | Transfer and Package relocation implement Import, Moved, Release twice | Confirmed. `package_relocation.rs:474` calls `idc_native_transfer_moved` as a plain function |
 | `game_character_directory_update` and `game_selection_reply` have no inserter | Confirmed: nothing inserts either, and no test or script names their receivers |
 | The legacy profile decode is migration-only | Wrong, found in step 0. The bare `Vec<CharacterProfile>` decode in `idc_character_profiles` is live: `send_changes` (`directory.rs:304`) and `publish_profiles` (`:534`) still send that layout, and only `report_characters` sends a `ProfileReport`. A second fallback exists: `instance_shard.rs:43-71` decoded two older admission layouts, and the party leg decoded a bare snapshot, three in all |
-| The Operator migration reducers serve split Realms that do not exist | Partly wrong. They also split a populated single-Shard Realm in place. Native Host checks call them: `operator_import_guild` in `realm_guild.py` and as a fixture in `package_deletion.py`, plus `realm_petition.py:66` and `instance_allocation.py:91`. `realm_auction.py:107` called one at `66def171d`; it no longer does |
-| 12 `#[default]` columns for rows from before | Confirmed: `transfer.rs:57`, `realm_shard.rs:34-40,99`, `replacement.rs:63-66`, `handoff.rs:27-35`. The newest came in `41de8ceb0`, on 2026-11-25 |
+| The Operator migration reducers serve split Realms that do not exist | Partly wrong. They also split a populated single-Shard Realm in place. Native Host checks call them: `operator_import_guild` in `realm_guild.py` and as a fixture in `package_deletion.py`, plus `realm_petition.py:66` and `instance_allocation.py:91`. `realm_auction.py:107` called one at `3cd1a1fa7`; it no longer does |
+| 12 `#[default]` columns for rows from before | Confirmed: `transfer.rs:57`, `realm_shard.rs:34-40,99`, `replacement.rs:63-66`, `handoff.rs:27-35`. The newest came in `6ef45171d`, on 2026-11-25 |
 | The Realm keeps per-Character facts in three tables fed by three separate outboxes | Confirmed: `game_character_profile`, `game_party_character`, `game_guild_character`. The guild row embeds the Group row's `PartyCharacter` |
 | `game_auction_transaction` and `game_guild_transaction` share the payment-saga shape | Confirmed in shape. Their keys, answers and after-settlement work differ ([decision 10](#10-no-shared-payment-saga)) |
 | SpacetimeDB 2.14.0 can drop an empty table | Confirmed, with a cost that ADR 0008 did not know about ([delivery](#how-2140-delivers-an-outbox)) |
@@ -72,7 +72,7 @@ From the `spacetimedb-*-2.14.0` crates under `~/.cargo/registry/src/`:
 ## Inventory
 
 Checked again for step 2 at `b0585a9df` (the request, reply and saga rows; the other tables are as
-checked at `66def171d`). Fate refers to the steps. "Error policy" is what the sender does with `Err` today. R is the Realm
+checked at `3cd1a1fa7`). Fate refers to the steps. "Error policy" is what the sender does with `Err` today. R is the Realm
 Shard and W a World Shard. Lines refer to `module/src/native/`; a bare `:line` is in the file named
 first in its row. The Ownership moves rows give lines as of step 4.3.
 
@@ -475,7 +475,7 @@ For part 2, found in part 1:
 Transfer and Package relocation move a Character by the same three legs. Import goes to the target,
 and an accepted Import confirms the source's Transfer fence. Moved goes to the Realm, which applies
 `plan_move`. Release goes to the target. Today the two copies hold about 950 lines without their
-debug fixtures (`transfer.rs:72-858`, `package_relocation.rs:302-616`; lines at `2374d2b8f`).
+debug fixtures (`transfer.rs:72-858`, `package_relocation.rs:302-616`; lines at `c044e0d8d`).
 
 Proposed: one `Transfer` call kind with `Import`, `Moved` and `Release` messages and a Traveller.
 `Traveller::WorldSession` carries the connection, seeds, proof, Session, teleport counter, origin
@@ -627,7 +627,7 @@ change. `game_auction_retry` keeps only `Settle` after step 2.
 | `game_selection_reply` and `idc_selection_reply` (`realm_shard.rs:1106-1116,1131-1144`), and its sentence in `docs/schema.md:283` | Always, for the same reason |
 | The legacy profile decode, `directory.rs:461-468` | Not in step 0: it is the live decode for `send_changes` and `publish_profiles`, which still send a bare `Vec<CharacterProfile>`. Step 3 replaces those senders and the decode |
 | The three older admission layouts, `instance_shard.rs:43-71` and the bare-snapshot party leg | No World Shard runs a Module older than `Admission` and `AdmissionParty`. With no split Realm, this always holds. Done in [#1463](https://github.com/LyraCoreProject/LyraCore/pull/1463): `instance_shard.rs:36-52` holds only `Admission` and `AdmissionParty` |
-| The 12 `#[default]` attributes above | Deferred until the upgrade floor reaches `41de8ceb0` (2026-11-25). `auto_migrate.rs:921` reads a default only for an added column, so removing an attribute changes no stored layout. But a Shard on a Module older than `41de8ceb0` lacks some of these columns, and its publish to a Module without the attributes refuses with "Adding a column … requires a default value annotation". Remove them when no Realm, a contributor's local Realm included, can still run a Module older than `41de8ceb0` |
+| The 12 `#[default]` attributes above | Deferred until the upgrade floor reaches `6ef45171d` (2026-11-25). `auto_migrate.rs:921` reads a default only for an added column, so removing an attribute changes no stored layout. But a Shard on a Module older than `6ef45171d` lacks some of these columns, and its publish to a Module without the attributes refuses with "Adding a column … requires a default value annotation". Remove them when no Realm, a contributor's local Realm included, can still run a Module older than `6ef45171d` |
 | `operator_import_guild`, `operator_report_guild_characters`, `operator_route_auctions`, `operator_report_guild_petitions`, `operator_route_mail`, `operator_adopt_instance_placement`, and their import paths: about 480 Rust lines, 762 lines with their checks and documents | The maintainer rules out splitting a populated Realm in place, so a future split gets its own reviewed migration, as [migrating to the Native Host](../migrating-to-native-host.md#multi-shard-realms) already requires. `operator_set_shard_role` refuses a World role to a Shard that holds guilds, guild petitions or Listings. `operator_adopt_instance_placement` also served adding the first Instance host to a running split Realm; the closed-gameplay procedure in [Instance lifecycle](../instance-lifecycle.md#add-instance-hosts) replaces it. The reducers' Native Host checks and the `package_deletion.py` guild fixture are rewritten in the same change. The `ListingImport` and `Operation::Import` variants stay, because removing `Operation::Import` renumbers a typed column |
 
 Step 0 also regenerates the bindings with `scripts/idc-bindings.py`. Dropping the two dead outboxes

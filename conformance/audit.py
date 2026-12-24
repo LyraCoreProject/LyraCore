@@ -25,7 +25,7 @@ from workspace import check_spacetime_version, harness_pin, scratch
 ROOT = Path(__file__).resolve().parent.parent
 SCRATCH = scratch('m5c', 'LYRACORE_AUDIT_SCRATCH')
 REFERENCE = scratch('reference-server')
-REVIEWED_CLI_REVISION = '30814fe814edbfa3a143102f93008080482df6a6'
+REVIEWED_CLI_REVISION = '1c079672808e9fb7763d9d46399053a18ffd74b3'
 SCENARIO_CACHE = SCRATCH / 'scenario-audit'
 SNAPSHOT_STORE = Path.home() / '.cache/lyracore/conformance-worlds'
 

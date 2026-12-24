@@ -1,7 +1,7 @@
 {
   "recorded_at": "2026-10-24",
-  "core_base": "6fa83fee6ef1803b65cddbe1fcbefd54dd27df8d",
-  "cli_base": "b1f7d83d695f21268af2e236ddf5c2def4d496dc",
+  "core_base": "d5fd4c3da834dfc3196f90a97dc12f7fabb1ab94",
+  "cli_base": "2bd9d8fdab1aba009bca8476501646e534d24fbb",
   "scope": "Disposable local Realms with minimal fixtures and Headless Clients; five Cargo jobs; no recording",
   "host_toolchain": "1.97.1",
   "module_toolchain": "1.93.0",
@@ -88,7 +88,7 @@
     "Long edit runs that fill the FIFO cache were not timed; eviction can recompile frequently used functions.",
     "The real watcher run precedes the final HTTP error-message repair; the final CLI has focused HTTP tests."
   ],
-  "cli_revision": "af05d02336b722acd6a70295a67da3f2b8477c07",
+  "cli_revision": "456d16b4f6b60f11bc2bafb310fa6490b76a9d80",
   "runtime_cli_sha256": "0ded9fa29ec308c1ed1d84cb535a8bfa61c8cca2aa69c1e943df6c0da6f514c8",
   "final_cli_sha256": "d83b38b42c3eb9dd4bdba11ea310180dfc4739372e07cd4b3409ea90134f4c22"
 }

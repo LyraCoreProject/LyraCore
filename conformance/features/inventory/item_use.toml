@@ -15,7 +15,7 @@ scenarios = [
 prerequisites = []
 tests = [
     { path = "module/tests/conformance/item_equip.rs", function = "an_item_places_its_transmitted_object_at_the_advertised_point", rung = "durable_module" },
-    # GitHub run 49521157135 verified scroll acknowledgement and consumed-item ordering on 912ebb7dd.
+    # GitHub run 49521157135 verified scroll acknowledgement and consumed-item ordering on 3a0ec4a04.
     { path = "module/tests/conformance/item_equip.rs", function = "agility_scroll_acknowledges_once_before_go_and_destroys_before_slot_clear", rung = "durable_module" },
     # GitHub run 49517014767 passed.
     { path = "module/tests/conformance/item_equip.rs", function = "an_immediate_product_needs_its_own_slot_before_the_last_charge_disappears", rung = "durable_module" },

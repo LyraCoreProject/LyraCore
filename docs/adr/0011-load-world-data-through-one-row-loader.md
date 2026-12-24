@@ -4,7 +4,7 @@
 
 Accepted, 2026-11-30: the maintainer accepted decisions 1 to 6, 8 and 9 as written. Decision 7 and
 its step 9 are not decided, and no other step depends on them. Every count and line below was
-checked against `main` at `66def171d`. The review that prompted this ADR used `0bad76bbd`; none of
+checked against `main` at `3cd1a1fa7`. The review that prompted this ADR used `2c9b89ade`; none of
 the files cited here changed between them. Each section ends with its decision, and
 [Decisions](#decisions) lists them.
 

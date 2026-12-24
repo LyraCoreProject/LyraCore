@@ -14,7 +14,7 @@ every swing. At the time of the review, the repository had no benchmark for this
 
 This record decides a benchmark first, then changes that need no schema migration, then new
 narrow tables. Each numbered section ends in its decision. Counts come from the code at
-`a16683649`. They are counts, not measurements.
+`668435075`. They are counts, not measurements.
 
 ## 1. What the row holds today
 
@@ -150,7 +150,7 @@ largest by busy time, with its rows written as supporting detail.
 Shape A is rejected: reads outnumber writes, and it multiplies them.
 
 **The gate after step 6** (measured 2026-12-03 at `67d508067`, the head of #1515 on `main` at
-`fa498a791`; the full §2 benchmark, plain and `--outfit`, `--repeat 2`, results
+`6cbf3640a`; the full §2 benchmark, plain and `--outfit`, `--repeat 2`, results
 `native-host/results/unit-cost/2026-12-03-67d508067-*.json`). Three reducers carry the work. Busy
 time per second, the two identical runs side by side:
 
@@ -363,8 +363,8 @@ The `sheet_*` columns become the Character part of the row and retire as in §3.
 reads the row, and the sheet VALUES Relay moves to the builder, so a movement write no longer
 compares sheet values.
 
-Step 6 measured the folds before building the projection (`main` at `64c383248`, results
-`native-host/results/unit-cost/2026-12-02-64c383248-*.json`):
+Step 6 measured the folds before building the projection (`main` at `a9328591b`, results
+`native-host/results/unit-cost/2026-12-02-a9328591b-*.json`):
 
 - In the `combat` phase, `tick_melee` CPU per firing is 1.62 and 1.55 ms without `--outfit` and
   5.45 and 4.49 ms with it (spread between identical runs 4% and 18%): 3.4 ms more per firing,
@@ -742,7 +742,7 @@ writes it was derived from. Neither is chosen here.
 
 ## Checked claims
 
-The review that prompted this record made these claims at `0bad76bbd`.
+The review that prompted this record made these claims at `2c9b89ade`.
 
 | Claim | Result |
 | --- | --- |

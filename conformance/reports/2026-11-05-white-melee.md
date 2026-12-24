@@ -161,7 +161,7 @@ containers. Its guard also removes spawned targets on setup failure.
 The first slice measures Tier 1 rolls. TCP audits explicitly report a missing roll sample rather
 than treating small start/stop witnesses as rate evidence. No stock build-5875 client was run.
 The merge-seed run requires a merge commit and was outside this measurement.
-Harness PR #53 merged as `55252ab4caf50d125c00cffb44969cbf26b892a5` and passed its main CI run.
+Harness PR #53 merged as `5eb97afce7e3476db6eea3c5464df61cc0357051` and passed its main CI run.
 CI published `v0.2.0-conformance.18` at that commit. The measurement used that release.
 
 The new tables, reducers and scheduler batching exist only under `conformance_test_fixture`.
@@ -171,7 +171,7 @@ The fixture uses a 50 ms attack interval so each ordinary 100 ms melee tick is r
 Reference Server retains 2000 ms unarmed attacks. Attack cadence is outside this slice.
 
 The local replay covered all 17 scenarios at the released harness pin with Core changes
-through `ddead53d9cd5c403f03c6a324d2611e49153cdef`. The first pass completed every comparison with zero property
+through `8b0ed4ee7e821a70169d05a4e9a9e93d2fb19ac8`. The first pass completed every comparison with zero property
 violations and failed only the expected stale harness provenance checks. `./conformance/baseline`
 regenerated all entries from that result. Every signature set is unchanged; only harness provenance
 advanced. The final run passed all 17 scenario comparisons and the inactive merge-seed entry point
