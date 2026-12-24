@@ -1,6 +1,7 @@
 {
   "name": "lyracore-script-compiler",
   "private": true,
+  "license": "(MIT OR Apache-2.0)",
   "dependencies": {
     "luaparse": "0.3.1",
     "typescript": "6.0.2",
