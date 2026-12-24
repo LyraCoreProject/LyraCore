@@ -262,7 +262,9 @@ different seed, comparator sensitivity and actual gameplay-rate sensitivity thro
 
 ## Seeds and exact test
 
-PRs run public fixed seeds `0x4c79726100000001` and `0x4c79726100000002`. Every gameplay-relevant push to `main`
+The [durable workflow](../../.github/workflows/module-durable.yml) runs public fixed seeds
+`0x4c79726100000001` and `0x4c79726100000002` on eligible pull requests when they receive the
+`full-ci` label. Every gameplay-relevant push to `main`
 runs a third seed derived deterministically from the merge commit SHA, which does not exist before
 merge. It runs in the durable job that already runs tier 1. No secret or isolated controller is
 needed. Interpret the first 16 hexadecimal SHA digits as a big-endian u64 seed. A failure is found just after merge and handled by revert. Never retry until green.

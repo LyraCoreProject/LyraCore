@@ -8,7 +8,11 @@ and `migrator/` holds the tool that reads the source.
 ## Running a migration
 
 `lyracore-migrator` reads the Migration Source and calls the reducers. It runs in two steps, so
-you can read the report before anything changes.
+you can read the report before anything changes. Build it in a [Source Checkout](./quickstart-source.md)
+with `cargo build --locked --release -p lyracore-migrator`. The binary is
+`target/release/lyracore-migrator`. It runs `spacetime` from your PATH. For a local Native Host,
+set `LYRACORE_SPACETIME_CONFIG_PATH` to the path of the destination Realm's
+[`.lyracore/native-cli.toml`](./local-realm.md#files-to-keep) for both steps.
 
 1. Import the world into the Realm first. A plan only keeps content that the Shard's catalogues
    hold.
@@ -19,9 +23,14 @@ you can read the report before anything changes.
    database in one transaction and never executes source SQL. Pass the URLs with
    `--realmd` and `--characters`, or in `LYRACORE_MIGRATION_REALMD_URL` and
    `LYRACORE_MIGRATION_CHARACTERS_URL` to keep the password off the command line.
-4. Write a plan:
+4. Write the plan to a new file in the private, git-ignored `.lyracore/` directory.
 
-   Run `lyracore-migrator plan` with `--source-kind`, `--source`, `--server`, `--database` and `--out`.
+   ```sh
+   target/release/lyracore-migrator plan --source-kind vmangos --source old-realm \
+     --server http://127.0.0.1:3000 --database lyracore --out .lyracore/migration-plan.json
+   ```
+
+   Use `--source-kind cmangos` for cmangos. Set the server and database to your destination.
 
    `--source` is the Migration Source label. Use the same label on every run against this source.
    `--account NAME` limits the plan to named Accounts and can repeat.
@@ -31,9 +40,12 @@ you can read the report before anything changes.
    migration changes, such as a Character that arrives at its home bind or a temporary ban that
    becomes permanent. `skipped` means the Character is already migrated. Fix refusals before you
    apply: a Character that does not migrate loses its place in what other Characters bring.
-6. Apply the plan:
+6. Apply the plan you reviewed to the same destination.
 
-   Run `lyracore-migrator apply` on the plan.
+   ```sh
+   target/release/lyracore-migrator apply --server http://127.0.0.1:3000 \
+     --database lyracore .lyracore/migration-plan.json
+   ```
 
    Each Character is one reducer call. A refusal is printed and the next Character continues.
    Fix the cause, write a new plan and apply it again. Migrated Characters are skipped. `apply`
@@ -62,6 +74,7 @@ The reducers are Operator-only and refuse on a Shard with a Shard role.
 - `migrate_tutorials` and `migrate_account_data` apply the tutorial words and each saved section
   once after Character creation. The tool splits a section across two hex arguments to keep each
   below the command line limit. A rerun leaves subsequent client edits and erasures intact.
+- `migrate_honor_victims` links repeat kills to migrated victims after Character creation.
 
 `game_character_migration` is private and keyed by `<source>/<source guid>`. The source label is 1
 to 64 ASCII letters, digits, hyphens or underscores. A second call with a recorded key returns
@@ -123,6 +136,11 @@ letter with the lowest item guid keeps the copper and the cash on delivery price
 `game_mail_migration` records `<source>/<mail id>/<item guid>`, with item guid 0 for a letter
 without an Item, so a rerun changes nothing. A refused letter leaves nothing behind. An attachment
 whose `item_instance` row is missing is dropped with a finding.
+
+After letters, `apply` calls `migrate_restoration` for pending Item restorations from vmangos
+`character_deleted_items`. Each arrives by Mail with a stack between one and the template maximum.
+The key `<source>/<row id>/restoration` prevents duplicate deliveries. An unknown Item stays pending
+at the source and appears in the report. A refused recipient defers the restoration.
 
 ## Friends and ignores
 

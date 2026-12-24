@@ -5,15 +5,16 @@ are adopted, and decision 10 rejects a shared payment saga. Decision 11 includes
 migration reducers, so splitting a populated Realm in place needs its own reviewed migration.
 
 A Realm with a Realm Shard and World Shards calls between Shards through SpacetimeDB outbox tables
-and `idc_` reducers ([architecture](../architecture.md#world-sessions-and-communication)). Each
-feature declares its own outbox, receiver, result reducer and retry table. This record moves most
-of them onto two shared tables and deletes the dead ones. [Steps](#steps) names the decisions each
-pull request needs.
+and `idc_` reducers ([architecture](../architecture.md#world-sessions-and-communication)). Originally each
+feature declared its own outbox, receiver, result reducer and retry table. This record explains
+the move to shared [Peer Calls](../architecture.md#peer-calls) and
+[Peer Reports](../architecture.md#peer-reports). The inventory describes the earlier design.
 
-No split Realm is deployed. [Native operations](../native-operations.md) says "A Realm runs one
-Native Host and one Shard", and `deploy/systemd/` holds one unit. Each send path below writes only
-when the Shard has a Shard role, or for the hello when it lists a Peer Shard. On a deployed Realm
-these tables should therefore be empty; count them before any publish that drops one.
+At the time of the review, no split Realm was deployed. [Native operations](../native-operations.md)
+describes a single Shard on one Native Host, and `deploy/systemd/` holds one unit.
+Each send path below writes only when the Shard has a Shard role, or for the hello when it lists a
+Peer Shard. On a single-Shard Realm without peers these tables should therefore be empty. Count
+their rows before any publish that drops one.
 
 ## Facts checked at `66def171d`
 
@@ -642,8 +643,8 @@ is a client-breaking publish ([decision 6](#6-upgrade-keep-drain-drop)).
 | The pairs differ on purpose | Still holds. Each difference becomes a match arm. Delivery retries move to the channel. Domain waits stay: the Mail reroute, auction settlement, guild transactions, World Session end and the delivery lane's reroute |
 | Fences differ per feature | Still holds. [Decision 7](#7-level-triggered-peer-reports) keeps every comparison |
 
-If this is accepted, ADR 0008's retry decision is superseded for the kinds that move, and its fence
-decision stands.
+The shared channel supersedes ADR 0008's retry decision for the kinds that move. Its revision
+fences still apply.
 
 ## Counts
 
@@ -670,16 +671,31 @@ apart from an older peer.
 
 ## Steps
 
-Each step is one independently mergeable pull request. The `.py` checks run through
-`native-host/check.py`; the `.rs` tests are under `module/tests/`.
+The steps below map the decisions to the implementation in `module/src/native/`. See
+[`peer_call.rs`](../../module/src/native/peer_call.rs) for the current kinds. The upgrade rule
+in [decision 6](#6-upgrade-keep-drain-drop) applies separately to each kind.
 
-| Step | Decisions | Owns | Tests | Upgrade |
-| --- | --- | --- | --- | --- |
-| 0. Deletions | 11 | `native/directory.rs`, `native/realm_shard.rs`, `native/instance_shard.rs`, `native/handoff.rs`, `native/replacement.rs`, `native/transfer.rs`, `remote_bindings/`, `docs/schema.md`. With the Operator reducers: `native/realm_guild.rs`, `native/realm_auction.rs`, `native/realm_petition.rs`, `native/realm_mail.rs`, `native/instance_allocation.rs`, the matching `native-host/*.py` and `docs/architecture.md`, `docs/instance-lifecycle.md` | `peer_shards.rs`; `realm_shard`, `handoff`, `character-names`, `instance-shard` in `check.py`. `additive_upgrade.rs` cannot reach these tables: its baseline `859c7257` has none of them. With the Operator reducers: `realm_guild.py`, `realm_auction.py`, `realm_petition.py`, `instance_allocation.py`, `package_deletion.py` | One client-breaking publish with gameplay closed; the dead tables are empty everywhere |
-| 1. Channel and Package kinds. Publish A done in [#1471](https://github.com/LyraCoreProject/LyraCore/pull/1471); publish B open | 1, 3, 4, 5 | New `native/peer_call.rs`; `native/package_creation.rs`, `native/package_guild.rs`, `native/package_relocation.rs`, `peer.rs`, `docs/character-transfer.md` | `peer_shards.rs`: its retry tests move from the three Package retry tables to `game_peer_call_retry`; `package_creation.py`, `package_guilds.py`, `package_relocation.py`, `package_transfer.py` | Decision 6. `docs/package-api.md` stays true: a refused result still retries while its target is a Peer Shard |
-| 2. Requests and answers, one pull request per kind: 2.1 Mail, 2.2 Communication, 2.3 Instance, 2.4 Auction, 2.5 Guild, 2.6 Party | 2, 5 | `native/realm_party.rs`, `native/realm_guild.rs`, `native/realm_petition.rs`, `native/realm_communication.rs`, `native/realm_auction.rs`, `native/instance_shard.rs`, `native/instance_reset.rs`, `native/realm_mail.rs`; each adds its kind to `native/peer_call.rs` | `petition_reconcile.rs`, `dungeon_run_binding.rs`, `peer_mail.rs`, `peer_communication.rs`, `peer_instance.rs`, `peer_auction.rs`; the `check.py` checks `realm-communication` (which runs `realm_guild.py`, `realm_petition.py`, `realm_mail.py`, `realm_auction.py` and `realm_meeting_stone.py`), `instance-shard`, `instance-allocation`, `package-groups` and `package-deletion`. The shared `instance-resets` check runs on one Shard and reaches no outbox | Decision 6, per kind |
-| 3. Peer Reports. Part 1, the report lane and the Realm's reports, publish A open; part 2, Character facts, open | 3, 7, 9 | `native/realm_party.rs`, `native/realm_guild.rs`, `native/directory.rs`, `native/member_stats.rs`, `native/package_guild.rs`, `native/peer_call.rs` | `character_names.py`, which reads `game_peer_call_retry`; `instance_shard.py` and `realm_meeting_stone.py`, which read `game_party_projection_retry`; `realm_guild.py`, `package_groups.py`; a new durable test showing that a refused World Shard holds one due row and that a later change sends one report | Decision 6 |
-| 4. One Transfer saga. 4.1, hardening, done in [#1505](https://github.com/LyraCoreProject/LyraCore/pull/1505); 4.2, the Package Traveller on kind 13, and 4.3, the World Session Traveller on kind 13, open | 8 | `native/transfer.rs`, `native/package_relocation.rs`, `native/handoff.rs`, `peer.rs`, `docs/character-transfer.md`; 4.1 adds `native/transfer_resolve.rs` | `peer_shards.rs` removal tests; `transfer_resolve.rs`; `package_transfer.py`, `package_relocation.py`, `transfer_recovery.py`, the Transfer and teleport checks in `check.py` | Decision 6. Publish A keeps the old receivers, so a Transfer in flight finishes; publish B needs the old Transfer outboxes and retry tables empty, not the source and arrival fences |
+Publish A of steps 1 to 4 is built. Publish B, which deletes the old outboxes, receivers and
+retry tables, is still open for all four.
+
+0. **Deletions** (decision 11). Done; [#1463](https://github.com/LyraCoreProject/LyraCore/pull/1463)
+   removed the outboxes. Removing empty tables requires a client-breaking publish with gameplay
+   closed. See [Removing a table](../danger-zones.md#removing-a-table).
+1. **Channel and Package kinds** (decisions 1, 3, 4 and 5). [#1471](https://github.com/LyraCoreProject/LyraCore/pull/1471)
+   introduced the channel. The old Package delivery and retry tables still exist so earlier calls
+   can drain. New retries use `game_peer_call_retry`. The Package API still retries a refused
+   result while its target remains a Peer Shard.
+2. **Requests and answers** (decisions 2 and 5). The sequence was Mail, Communication, Instance,
+   Auction, Guild and Party. The `peer_*` tests under `module/tests/` and the Realm and Instance
+   checks in `native-host/check.py` cover cross-Shard calls. The single-Shard `instance-resets`
+   check reaches no outbox.
+3. **Peer Reports** (decisions 3, 7 and 9). `realm_report.rs` and `fact_report.rs` carry the Realm's
+   reports and Character facts. See `module/tests/peer_reports.rs` for retries and later updates.
+4. **One Transfer saga** (decision 8). Step 4.1 added `transfer_resolve.rs` in
+   [#1505](https://github.com/LyraCoreProject/LyraCore/pull/1505). Steps 4.2 and 4.3 put the Package
+   and World Session Travellers on kind 13 in `transfer_call.rs`. Publish A keeps old receivers so
+   a Transfer in flight can finish. Publish B needs the old Transfer outboxes and retry tables
+   empty. The source and arrival fences can remain. See [Character Transfer](../character-transfer.md).
 
 ### Notes for later steps
 
@@ -689,10 +705,9 @@ Found in step 1; not done there.
   Module's Account sent to an older one drops its new columns silently, and an older Module's
   Account sent to a newer one fails the decode, which is a permanent Refused. Decision 5 meant to
   remove that for an older peer. Give the Account its own layout rule before Accounts change.
-- Guild presence requests (one per `details_changed`) must become Peer Reports before step 2 puts
-  player commands on the call lane, or they delay those commands. Done in step 3, part 2a.
-- A refused Package guild invitation keeps its own retry row, which resends every 30 s with no end,
-  until step 3 makes it a Peer Report.
+- Guild presence requests moved to Peer Reports in step 3, part 2a so they cannot delay player
+  commands. New Package guild invitations also use Peer Reports. The old invitation path retried
+  every 30 seconds without a limit.
 
 Found in step 4.1; not done there.
 
@@ -718,13 +733,12 @@ Found in step 4.1; not done there.
   and guild functions keep their signatures, and `docs/package-api.md` needs no edit.
 - [ADR 0008](./0008-per-feature-cross-shard-retries.md)'s revision fences.
 
-## Not determined
+## Verification limits and follow-up
 
-- Whether the Native Host's World Sessions survive a client-breaking publish. They survive only if
-  the Host's connections are not among the clients that the drop disconnects. The durable drop test
-  under way should answer this.
-- Whether `spacetime publish --yes`, as `./lyracore` runs it, acknowledges a client-breaking plan.
-- Whether two outbox tables may name the same remote reducer.
+- [Removing a table](../danger-zones.md#removing-a-table) answers the original questions about
+  client-breaking publishes. A drop ends the Shard's World Sessions, `spacetime publish --yes`
+  accepts it and the outbox's `st_outbound_stream` rows remain. Check acknowledgements first.
+- Not determined: whether two outbox tables may name the same remote reducer.
 - Round-trip time of one Peer Call between hosts. Measured in step 2 on one standalone Host with a
   Realm Shard and one World Shard: about 610 calls/s with 100 B or 2 KB payloads (round trip
   1.6 ms mean, 3.2 ms p99), 456 calls/s with 64 KiB (2.2 ms). Calls queued at once arrive one round
@@ -842,9 +856,7 @@ Found in step 4.1; not done there.
   A Realm with Shards on different hosts must measure its round trip before it relies on one lane of
   either kind. Step 4.1 measured large calls (Transfer Imports of up to 975 KB) on one node; see
   [decision 8](#8-one-transfer-saga).
-- Whether dropping an outbox table removes its `st_outbound_stream` rows.
-- Row counts of the old tables on the production Shard. This proposal read no production state.
-- The pinned Host revision. `native-host/prepare-host.py` pins `7c3ee551`. The local Host checkout
-  is at `08e1aba` with local changes and has no IDC actor, so delivery semantics above come from the
-  Module's 2.14.0 crates only. Step 3 read the IDC route and its body limit from `client-api` and
-  `standalone` at `7c3ee551`.
+- The review did not count rows on deployed Shards. Check each Shard before a drop.
+- The delivery semantics above come from the Module's 2.14.0 crates. Step 3 checked the IDC route
+  and body limit in `client-api` and `standalone` at the Host revision `7c3ee551` pinned by
+  [`prepare-host.py`](../../native-host/prepare-host.py).

@@ -8,7 +8,7 @@ Accepted, 2026-10-27. Supersedes [ADR 0002](./0002-opt-in-pinned-classic-db-pull
 
 ## Context
 
-The planned 1.12 conformance checks use vmangos packet traces as their reference. Using vmangos as
+The 1.12 conformance checks use vmangos packet traces as their reference. Using vmangos as
 the World Source lets those checks compare gameplay against content from the same project.
 vmangos replaces its `db_latest` release in place, so an old release asset may disappear.
 The maintainer accepts that loss of byte reproducibility.
@@ -67,8 +67,8 @@ GameObject script dispatch remains unsupported.
   LyraCore distributes tools and no world or client data.
 - A changed snapshot can stop an import until its column contract or values receive review.
   An admitted snapshot remains traceable through Import Revisions.
-- Source spawn identifiers change. Package API version 5 is an unreleased draft requiring spatial
-  claims to be rebuilt against the new Import Revision. The maintainer owns collection tagging.
+- Source spawn identifiers change. [Package API version 5](../package-api.md#spawn-identifiers-from-vmangos)
+  requires rebuilding Spatial Claims against the new Import Revision. The maintainer owns collection tagging.
   This port does not migrate a deployed Realm.
 - Generated censuses explain count and identity differences. Import floors use those measurements;
   passing a floor does not establish complete gameplay or client acceptance.
