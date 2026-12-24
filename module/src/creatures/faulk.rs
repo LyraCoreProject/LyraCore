@@ -23,36 +23,46 @@ pub struct Faulk {
     pub instance_id: u64,
     pub last_ms: u64,
     pub remaining_ms: u64,
+    // Keep the published column for compatibility. WorldEntity owns the life state.
     pub revived: bool,
 }
 crate::outside_table_catalog!(game_faulk);
 
 impl Faulk {
-    fn reset(unit: &mut WorldEntity, now: u64) -> Self {
+    fn reset(unit: &mut WorldEntity) -> Self {
+        unit.dead = true;
+        unit.health = 0;
         unit.unit_bytes_1 = (unit.unit_bytes_1 & !0xff) | DEAD_POSE;
         unit.dynamic_flags = unit_dynamic_flags::DEAD;
         Self {
             creature_guid: unit.guid,
             instance_id: unit.instance_id,
-            last_ms: now,
-            remaining_ms: 120_000,
+            last_ms: u64::MAX,
+            remaining_ms: 0,
             revived: false,
         }
     }
 
-    fn hit(&mut self, unit: &mut WorldEntity, spell: u32) -> Option<u32> {
-        if spell != SYMBOL_OF_LIFE || self.revived {
+    fn hit(&mut self, unit: &mut WorldEntity, spell: u32, now: u64) -> Option<u32> {
+        if spell != SYMBOL_OF_LIFE || !unit.dead {
             return None;
         }
         let text = thanks(unit.entry)?;
+        self.last_ms = now;
+        self.remaining_ms = 120_000;
         self.revived = true;
+        unit.dead = false;
+        unit.health = unit.max_health;
         unit.unit_bytes_1 &= !0xff;
         unit.dynamic_flags = 0;
         Some(text)
     }
 
-    // Unit::IsStandingUp includes the dead pose. SpellHit never restarts lifeTimer.
     fn expired(&mut self, unit: &WorldEntity, now: u64) -> bool {
+        if unit.dead {
+            self.last_ms = u64::MAX;
+            return false;
+        }
         let elapsed = now.saturating_sub(self.last_ms);
         self.last_ms = now;
         if !unit.is_standing_up() {
@@ -78,9 +88,7 @@ pub(super) fn reset(ctx: &ReducerContext, creature: &WorldEntity) -> bool {
         return false;
     };
     forget(ctx, unit.guid);
-    ctx.db
-        .game_faulk()
-        .insert(Faulk::reset(&mut unit, time::now_ms(ctx)));
+    ctx.db.game_faulk().insert(Faulk::reset(&mut unit));
     unit.update(ctx);
     true
 }
@@ -96,7 +104,7 @@ pub(super) fn spell_hit(ctx: &ReducerContext, target: &WorldEntity, caster: u64,
     let Some(mut unit) = ctx.db.game_world_entity().guid().find(target.guid) else {
         return;
     };
-    if let Some(text) = row.hit(&mut unit, spell) {
+    if let Some(text) = row.hit(&mut unit, spell, time::now_ms(ctx)) {
         rows.creature_guid().update(row);
         dialogue::say_to(ctx, unit.update(ctx), text, caster);
     }
@@ -122,12 +130,6 @@ pub(super) fn update(ctx: &ReducerContext, scope: &TickScope) {
             forget(ctx, guid);
             continue;
         };
-        // Keep SpellHit state until corpse removal, but only run UpdateAI while alive.
-        if unit.dead {
-            row.last_ms = u64::MAX;
-            rows.creature_guid().update(row);
-            continue;
-        }
         if row.expired(&unit, now) {
             crate::combat::swing::evade_one(ctx, guid);
         } else {
@@ -141,48 +143,47 @@ mod tests {
     use super::*;
 
     #[test]
-    fn symbol_of_life_restores_each_faulk_once_per_reset_without_resurrecting_a_corpse() {
+    fn symbol_of_life_revives_each_default_corpse_once_per_reset() {
         for (entry, text) in [(6177, 2281), (6172, 2283)] {
             let mut unit = crate::helpers::tests::entity(1, 0, 0, 341, 341);
             unit.entry = entry;
-            unit.unit_bytes_1 = 0x0123_4508;
-            unit.dynamic_flags = unit_dynamic_flags::TAPPED;
-            let mut row = Faulk::reset(&mut unit, 0);
-            assert_eq!(unit.unit_bytes_1, 0x0123_4507);
-            assert_eq!(unit.dynamic_flags, unit_dynamic_flags::DEAD);
-            assert!(!unit.dead);
-            assert_eq!(unit.health, 1);
-            assert_eq!(row.hit(&mut unit, 8592), None);
-            assert_eq!(row.hit(&mut unit, 8593), Some(text));
-            assert_eq!(unit.unit_bytes_1, 0x0123_4500);
-            assert_eq!(unit.dynamic_flags, 0);
-            assert_eq!(row.hit(&mut unit, 8593), None);
-            let mut row = Faulk::reset(&mut unit, 120_001);
-            assert_eq!(row.hit(&mut unit, 8593), Some(text));
-            let mut row = Faulk::reset(&mut unit, 240_002);
+            unit.max_health = 200;
             unit.dead = true;
             unit.health = 0;
-            assert_eq!(row.hit(&mut unit, 8593), Some(text));
-            assert_eq!(unit.unit_bytes_1, 0x0123_4500);
-            assert_eq!(unit.dynamic_flags, 0);
-            assert!(unit.dead);
-            assert_eq!(unit.health, 0);
-            assert_eq!(row.hit(&mut unit, 8593), None);
+            unit.unit_bytes_1 = 0x0123_4508;
+            unit.dynamic_flags = unit_dynamic_flags::TAPPED;
+            for now in [0, 120_001] {
+                let mut row = Faulk::reset(&mut unit);
+                assert!(unit.dead);
+                assert_eq!(unit.health, 0);
+                assert_eq!(unit.unit_bytes_1, 0x0123_4507);
+                assert_eq!(unit.dynamic_flags, unit_dynamic_flags::DEAD);
+                assert_eq!(row.hit(&mut unit, 8592, now), None);
+                assert_eq!(row.hit(&mut unit, 8593, now), Some(text));
+                assert!(!unit.dead);
+                assert_eq!(unit.health, 200);
+                assert_eq!(unit.unit_bytes_1, 0x0123_4500);
+                assert_eq!(unit.dynamic_flags, 0);
+                assert_eq!(row.hit(&mut unit, 8593, now), None);
+            }
         }
     }
 
     #[test]
-    fn dead_pose_counts_sitting_pauses_and_only_a_strict_overrun_evades() {
+    fn only_standing_time_after_revival_counts_toward_the_two_minute_limit() {
         let mut unit = crate::helpers::tests::entity(1, 0, 0, 341, 341);
         unit.entry = 6177;
-        let mut row = Faulk::reset(&mut unit, 100);
+        unit.dead = true;
+        unit.health = 0;
+        let mut row = Faulk::reset(&mut unit);
         assert!(!row.expired(&unit, 90_100));
-        assert_eq!(row.hit(&mut unit, 8593), Some(2281));
+        assert_eq!(row.hit(&mut unit, 8593, 90_100), Some(2281));
+        assert!(!row.expired(&unit, 150_100));
+        assert_eq!(row.hit(&mut unit, 8593, 150_100), None);
         unit.unit_bytes_1 = 1;
-        assert!(!row.expired(&unit, 100_100));
+        assert!(!row.expired(&unit, 160_100));
         unit.unit_bytes_1 = 0;
-        assert!(!row.expired(&unit, 130_100));
-        assert_eq!(row.remaining_ms, 0);
-        assert!(row.expired(&unit, 130_101));
+        assert!(!row.expired(&unit, 220_100));
+        assert!(row.expired(&unit, 220_101));
     }
 }

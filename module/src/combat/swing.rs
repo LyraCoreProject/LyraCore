@@ -215,7 +215,7 @@ pub(crate) fn finish_evade(ctx: &ReducerContext, creature: u64) {
     if let Some(mut c) = ctx.db.game_world_entity().guid().find(creature) {
         let regenerates =
             !c.has_trait(lyracore_shared::constants::creature_traits::NO_REGENERATION);
-        if regenerates && c.health != c.max_health {
+        if !c.dead && regenerates && c.health != c.max_health {
             c.health = c.max_health;
             c.update(ctx);
         }
