@@ -11,6 +11,10 @@ each new release.
 
 To install it, follow [Run the Official Release](./quickstart-release.md).
 
+LyraCore is not affiliated with, endorsed by or sponsored by Blizzard Entertainment, Inc. World of
+Warcraft is a trademark of Blizzard Entertainment, Inc. LyraCore ships no game client and no game
+files: you need your own 1.12.1 client.
+
 ## What you need
 
 - Linux x86_64 with glibc 2.35 or later, such as Ubuntu 22.04 or Debian 12. There is no macOS or

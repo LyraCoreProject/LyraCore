@@ -144,6 +144,10 @@ knowledge and data from other projects: [wowdev.wiki](https://wowdev.wiki) for w
 gtker crates as dependencies, and vMaNGOS, cMaNGOS and mangoszero as references for which packets
 a client needs and in what order. Without these projects, none of this would be possible.
 
+LyraCore is not affiliated with, endorsed by or sponsored by Blizzard Entertainment, Inc. World of
+Warcraft is a trademark of Blizzard Entertainment, Inc. LyraCore ships no game client and no game
+files: you need your own 1.12.1 client.
+
 ## License
 
 Dual-licensed under [MIT](./LICENSE-MIT) or [Apache 2.0](./LICENSE-APACHE), at your option.
