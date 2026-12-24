@@ -1935,14 +1935,14 @@ stay out. A Module older than the importer refuses the new definitions.
 
 ### Relay definition migration
 
-The `steps` column of `game_creature_ai_relay_definition` keeps the layout from `859c7257`.
+The `steps` column of `game_creature_ai_relay_definition` keeps the layout from `e5eeac35`.
 Existing rows default to `None` in the appended `steps_bsatn_v1` column and remain executable
 without a backfill. New imports store the complete BSATN step vector in that column and leave
 `steps` empty. Runs retain their definition ID, catalogue version and next step across reimports.
 Keep the v1 variant order and payload layouts stable, including nested types. A change to an
 existing tag or payload needs a versioned decoder for retained definitions.
 
-A Shard published with the larger typed `steps` layout (including `45925a88a`) needs a separate
+A Shard published with the larger typed `steps` layout (including `050634d2d`) needs a separate
 reviewed migration. SpacetimeDB cannot shrink those nested enums on publish, even after a
 reimport. Check the installed revision before upgrading.
 

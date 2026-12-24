@@ -466,7 +466,7 @@ path = "module/src/encounter/dungeons/blackrock_spire/stadium.rs"
 function = "only_the_current_gyths_rider_can_advance_or_reset_the_arena"
 rung = "unit"
 
-# Passed at a937db726 in https://github.com/LyraCoreProject/LyraCore/actions/runs/49518675371
+# Passed at 50e49878d in https://github.com/LyraCoreProject/LyraCore/actions/runs/49518675371
 [[tests]]
 path = "module/tests/scripted_spell_effect.rs"
 function = "gyth_evades_with_his_rider_and_the_old_riders_death_cannot_finish_a_retry"

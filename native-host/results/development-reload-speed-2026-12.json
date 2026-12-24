@@ -1,7 +1,7 @@
 {
   "recorded_at": "2026-12-09",
-  "core_base": "2415154fb",
-  "cli_revision": "def561c",
+  "core_base": "db750e6c0",
+  "cli_revision": "02f9628",
   "machine": "Intel i7-7820HQ, 4 cores, 16 GB, no SHA extensions; a CI runner shares it",
   "scope": "Disposable local Realms without imported content; three Cargo jobs for the Host; no recording",
   "edit": "One added statement in module/src/chat.rs",

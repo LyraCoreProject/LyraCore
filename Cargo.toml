@@ -27,7 +27,7 @@ publish = false
 too_many_lines = "warn"
 
 [workspace.dependencies]
-wire-client = { git = "https://github.com/LyraCoreProject/wire-harness", rev = "dc846e1489e94487084000d8e893c35abc3118c4" }
+wire-client = { git = "https://github.com/LyraCoreProject/wire-harness", rev = "645b27e17f8329f8e67573c063f52eb678ea2c08" }
 lyracore-conformance = { path = "conformance" }
 lyracore-http = { path = "crates/lyracore-http" }
 lyracore-shared = { path = "crates/lyracore-shared" }
@@ -70,4 +70,4 @@ opt-level = 3
 
 # The fork builds flate2 without C zlib, which macOS cannot archive for wasm32.
 [patch.crates-io]
-wow_world_messages = { git = "https://github.com/LyraCoreProject/wow_world_messages", rev = "260dc92ee2d2f8a9bf1f2c5f4088124c1efc39c0" }
+wow_world_messages = { git = "https://github.com/LyraCoreProject/wow_world_messages", rev = "111f37aed698b2f24cf529d21a08180254237fed" }

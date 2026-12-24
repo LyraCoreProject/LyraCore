@@ -1,4 +1,4 @@
-//! Diagnostic samples only. The pinned wire-harness comparator (dc846e1,
+//! Diagnostic samples only. The pinned wire-harness comparator (645b27e,
 //! src/compare.rs:3084–3100) reports `white_melee_sample` for every TCP
 //! candidate, even with a valid roll_check. This collector accepts an arbitrary
 //! pair and swing count. It cannot attest to the level 60 and 63 fixtures or

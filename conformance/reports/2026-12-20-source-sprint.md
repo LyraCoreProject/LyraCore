@@ -10,8 +10,8 @@ source evidence for adding a delay.
 References use [vMaNGOS d9173eca](https://github.com/vmangos/core/tree/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src).
 The left column uses paths below its `src/game`, except script filenames under
 `src/scripts/eastern_kingdoms`. The middle column describes LyraCore before
-the batch at `2f1ddd50f`, relative to `module/src`. The right links to the
-implementation introduced in `412ec5e30`.
+the batch at `976be4e88`, relative to `module/src`. The right links to the
+implementation introduced in `88cd4f061`.
 
 | Reference behavior | Earlier LyraCore behavior | Implementation and remaining check |
 | --- | --- | --- |
@@ -28,21 +28,21 @@ The focused [Judgement of Justice regression](../../module/tests/paladin_judgeme
 also caught a fleeing creature moving after a root landed. In vMaNGOS,
 `Objects/Unit.cpp:7187–7203,9077–9100` stops interruptible motion immediately,
 while `Movement/FleeingMovementGenerator.cpp:213–230` pauses the timer. In
-LyraCore at `412ec5e30`, `creatures/tick/mod.rs:628–650` paused the clock but
+LyraCore at `88cd4f061`, `creatures/tick/mod.rs:628–650` paused the clock but
 left the current leg to the movement update. The [landing handler](../../module/src/creatures/tick/mod.rs)
 now [stops the leg where the creature is drawn](../../module/src/creatures/leg.rs)
-in `d0b5a05ba`. Forced and finished legs are exempt. The original assertion
+in `ea7fa9aa9`. Forced and finished legs are exempt. The original assertion
 also sampled the creature 50 ms after cast, potentially before impact.
 See `Spells/Spell.cpp:829–857` and [batch selection](../../module/src/spell/cast/impact.rs).
-In `877aca103` the test requires the root to land within one 400 ms batch,
+In `fbea1841e` the test requires the root to land within one 400 ms batch,
 then checks position and the paused deadline for the full eight seconds.
 
 Following the outgoing packet inventory uncovered one more difference.
 When script command 58 clears all pet cooldowns,
 `Maps/ScriptCommands.cpp:1746–1752`, `Objects/Pet.cpp:2332–2337`,
 `Objects/Player.cpp:20992–20997` and `Server/Packets/Spell.cpp:284–292`
-send the owner the pet GUID. LyraCore at `d0b5a05ba` returned after clearing
-the timers in `spell/cast/cooldown.rs:667–690`. In `fd6934444`, the
+send the owner the pet GUID. LyraCore at `ea7fa9aa9` returned after clearing
+the timers in `spell/cast/cooldown.rs:667–690`. In `5e0b9f9b2`, the
 [reset](../../module/src/spell/cast/cooldown.rs) sends an
 [owner notification](../../module/src/native/pet.rs). The existing
 [pet button regression](../../module/tests/pet_spells.rs) checks the server

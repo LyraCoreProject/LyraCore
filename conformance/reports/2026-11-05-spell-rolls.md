@@ -98,7 +98,7 @@ seed slot, through the existing white-melee policy. A new signature calls for re
 retry. This measurement excluded the merge sample.
 
 Harness PR [#55](https://github.com/LyraCoreProject/wire-harness/pull/55) merged as
-`004d8d740dbbc5d06548b6710d6ede0f682c3807`. Every main CI job passed and CI published
+`1ea1fe5dc790249d53714aa41ba42a1f5a5334b1`. Every main CI job passed and CI published
 `v0.2.0-conformance.19` at that commit. The measurement used that release. The only accepted
 Reference Server replacement is the 12,433-byte Golden Trace with SHA-256
 `958c3f88f01d229477a7376bad28881fdba5c3d31e3bcd62f68d62533d97239f`; ADR 0007 retains both
@@ -112,7 +112,7 @@ or establish that a later gameplay change produces a complete sample.
 
 ## Final baseline and focused verification
 
-The branch was rebased onto main `e210e089`, including vendor #1005 and Character-deletion
+The branch was rebased onto main `f795414c`, including vendor #1005 and Character-deletion
 #1007. The new missing-sample control passed. `./conformance/run spell_direct_damage_outcomes
 --json` then exited zero: the four held findings matched, `conforms` remained false and rates
 remained unmeasured. The two new evidence-validation controls also passed. They accept only

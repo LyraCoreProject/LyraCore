@@ -1,6 +1,6 @@
 # Spell packets for build 5875
 
-This source audit compares LyraCore at `ecee6be98` with [vmangos/core d9173eca](https://github.com/vmangos/core/tree/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game), using default settings and the 1.12.1 branches. It covers server bodies and delivery. It does not establish live client behavior. The singular path `conformance/audit` is the repository's executable.
+This source audit compares LyraCore at `24b2042d6` with [vmangos/core d9173eca](https://github.com/vmangos/core/tree/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game), using default settings and the 1.12.1 branches. It covers server bodies and delivery. It does not establish live client behavior. The singular path `conformance/audit` is the repository's executable.
 
 Reference paths below are relative to `src/game`. **S** means `Spells/Spell.cpp`, **W** means `Server/Packets/Spell.cpp`, and object files are in `Objects/`. LyraCore paths are relative to `module/src` except **codec**, which means `crates/lyracore-protocol/src/codec/combat.rs`. Spell IDs, display IDs, inventory types, timers and arguments are little-endian u32. Times are milliseconds. A GUID is a full u64 unless marked packed. Packed GUIDs have a byte mask followed by nonzero bytes in low-to-high order.
 

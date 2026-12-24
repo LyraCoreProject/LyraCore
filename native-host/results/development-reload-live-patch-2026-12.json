@@ -1,7 +1,7 @@
 {
   "recorded_at": "2026-12-09",
-  "core_base": "50ac74ea8",
-  "cli_revision": "d8ddb73",
+  "core_base": "7d5afe06b",
+  "cli_revision": "1991b47",
   "machine": "Intel i7-7820HQ, 4 cores, 16 GB, no SHA extensions",
   "scope": "One local Realm without imported content, started by the real `lyracore dev watch`; no World Session open; no recording",
   "before": "development-reload-patch-2026-12.json, body_edits: build 1.6 to 2.0 s, publish 3.0 to 3.8 s, about 5 s an edit",
@@ -80,7 +80,7 @@
   "swap_between_watch_and_up": "with a patched edit saved: `dev up` against the running development Host changed nothing and the patch kept running; `dev down` then `dev up` built and published the release Module, which ran the edit; `dev down` then `dev watch` published a whole build that ran the edit, and the next edit was a patch",
   "second_machine": {
     "machine": "Intel i7-14700K, 20 cores",
-    "core": "22b7f31e1",
+    "core": "d25a2eb16",
     "body_edits_save_to_installed_seconds": [
       0.54,
       0.27,

@@ -41,9 +41,9 @@ When setup cannot be repaired or no fix matches the Reference Server, stop and h
 ## Scenario author
 
 1. Run `./conformance/scoreboard --json`. Take its first open item with `kind = "scenario_author"`. Read its Feature Ledger TOML and vmangos source reference.
-2. In the harness repository, write a TOML scenario with Fixture Verbs, steps, checkpoints and Equivalence Rules. Follow [scenario format and verb additions](https://github.com/LyraCoreProject/wire-harness/blob/f58d550eb316557b64290f61da26339aa9e09ceb/docs/scenarios.md). Add a needed Fixture Verb to the scenario model and both adapters, with their tests, before recording.
-   Register the scenario and its trace in `src/catalogue.rs` as [adding a scenario](https://github.com/LyraCoreProject/wire-harness/blob/f58d550eb316557b64290f61da26339aa9e09ceb/CONTRIBUTING.md#adding-a-scenario) describes.
-3. Prepare the local Reference Server as its [adapter README](https://github.com/LyraCoreProject/wire-harness/blob/f58d550eb316557b64290f61da26339aa9e09ceb/adapters/vmangos/README.md) directs. Build `vanilla-wire`, then run the checked recorder, which needs Docker. It captures and compares two samples:
+2. In the harness repository, write a TOML scenario with Fixture Verbs, steps, checkpoints and Equivalence Rules. Follow [scenario format and verb additions](https://github.com/LyraCoreProject/wire-harness/blob/a4b85e96229435959c39dfdfbd832b612f679e45/docs/scenarios.md). Add a needed Fixture Verb to the scenario model and both adapters, with their tests, before recording.
+   Register the scenario and its trace in `src/catalogue.rs` as [adding a scenario](https://github.com/LyraCoreProject/wire-harness/blob/a4b85e96229435959c39dfdfbd832b612f679e45/CONTRIBUTING.md#adding-a-scenario) describes.
+3. Prepare the local Reference Server as its [adapter README](https://github.com/LyraCoreProject/wire-harness/blob/a4b85e96229435959c39dfdfbd832b612f679e45/adapters/vmangos/README.md) directs. Build `vanilla-wire`, then run the checked recorder, which needs Docker. It captures and compares two samples:
 
    ```sh
    cargo build --locked --bin vanilla-wire

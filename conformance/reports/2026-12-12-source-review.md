@@ -1,8 +1,8 @@
 # Source-first review, 12 December 2026
 
 The review found **301 additional gaps across 49 Behaviors** when comparing LyraCore
-`c16fa4b8f` with [vmangos d9173eca](https://github.com/vmangos/core/tree/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src).
-The [Feature Ledger](../features) at `05e6bbd14` includes those findings. It has 139 Behaviors
+`6d626e5be` with [vmangos d9173eca](https://github.com/vmangos/core/tree/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src).
+The [Feature Ledger](../features) at `22d604331` includes those findings. It has 139 Behaviors
 and 2,637 open entries, including questions that require a real client. A single missing rule
 can explain many cases. The count does not estimate implementation effort.
 
@@ -11,7 +11,7 @@ can repeat one Account count across Realms. [Server notices](../features/world/s
 include restart countdowns, cancellations and optional automatic announcements. Neither has
 a Golden Trace. The other three Behaviors without recordings are client security, instance
 encounter state and restart recovery. The [Behavior report](behavior-coverage.md) links the
-303 recordings at harness `46d61732c` to 134 Behaviors.
+303 recordings at harness `91e5fa288` to 134 Behaviors.
 
 ## Source scope
 

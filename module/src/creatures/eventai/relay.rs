@@ -1053,7 +1053,7 @@ pub struct RelayStep {
     pub instruction: RelayInstruction,
 }
 
-// Frozen steps column from 859c7257. Even appending a variant can grow a sum
+// Frozen steps column from e5eeac35. Even appending a variant can grow a sum
 // beyond SpacetimeDB's in-place migration limit. Keep the shared payloads
 // stable and add new commands and selectors only to the runtime enums.
 #[derive(spacetimedb::SpacetimeType, Clone)]
