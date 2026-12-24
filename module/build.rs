@@ -123,6 +123,24 @@ static HOOK_EVENTS: LazyLock<Vec<HookEvent>> = LazyLock::new(|| {
         .expect("the checked-in Runtime Script event catalogue must have valid rows")
 });
 
+/// The Module's Rust files in the order the generated registries list them.
+pub(crate) fn core_sources(src_dir: &Path) -> Vec<PathBuf> {
+    let mut files = Vec::new();
+    collect_rs_files(src_dir, &mut files);
+    files.sort();
+    preload_sources(&files);
+    files
+}
+
+/// The generated half of `crate::tables`. The Package API lint reads it too, without a Module build.
+pub(crate) fn core_table_catalog(src_dir: &Path, files: &[PathBuf]) -> String {
+    let catalog: Vec<CatalogRow> = files
+        .iter()
+        .flat_map(|file| catalog_rows(src_dir, file))
+        .collect();
+    table_catalog_source(&catalog)
+}
+
 #[allow(clippy::too_many_lines)]
 fn main() {
     let manifest_dir =
@@ -144,10 +162,7 @@ fn main() {
 
     let mut registries = Registries::default();
 
-    let mut files = Vec::new();
-    collect_rs_files(&src_dir, &mut files);
-    files.sort();
-    preload_sources(&files);
+    let files = core_sources(&src_dir);
     for file in &files {
         let prefix = core_module_path(&src_dir, file);
         scan_file(file, &src_dir, false, &prefix, &mut registries);
@@ -207,14 +222,10 @@ fn main() {
 
     let out_dir = std::env::var("OUT_DIR").expect("OUT_DIR is set by cargo");
 
-    let catalog: Vec<CatalogRow> = files
-        .iter()
-        .flat_map(|file| catalog_rows(&src_dir, file))
-        .collect();
     write_out(
         &out_dir,
         "table_catalog.rs",
-        &table_catalog_source(&catalog),
+        &core_table_catalog(&src_dir, &files),
     );
     let world_tables: Vec<&str> = lyracore_package_delta::Table::ALL
         .iter()
@@ -1827,7 +1838,7 @@ mod build_script_tests {
 
     #[test]
     fn the_table_catalog_covers_every_table_declaration() {
-        let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../module/src");
         let mut files = Vec::new();
         collect_rs_files(&src, &mut files);
         let mut uncovered = Vec::new();

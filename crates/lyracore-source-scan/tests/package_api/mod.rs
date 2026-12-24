@@ -1,6 +1,6 @@
 mod contract;
 mod paths;
-#[path = "../../build_support/source.rs"]
+#[path = "../../../../module/build_support/source.rs"]
 mod source;
 
 use std::fmt;
