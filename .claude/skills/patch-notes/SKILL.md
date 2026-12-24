@@ -1,6 +1,6 @@
 ---
 name: patch-notes
-description: Draft a community-Discord patch-notes post from merged pull requests.
+description: For maintainers. Draft a community-Discord patch-notes post from merged pull requests.
 disable-model-invocation: true
 ---
 

@@ -44,10 +44,9 @@ Use [GitHub Issues](https://github.com/LyraCoreProject/LyraCore/issues) for bugs
 proposals. For a bug, give the quickstart step you were on and the log that shows the failure. Add the
 Release version, or for a Source Checkout the commit and your `./lyracore doctor` output. For a question, say what you expected and what you saw.
 
-Report a security problem in a private message to a maintainer on the
-[LyraCore Discord](https://discord.gg/Gakp3XF3D4). Do not post it in a channel or a public issue.
-[`SECURITY.md`](./SECURITY.md) says what counts as one.
-Report harassment or abuse the same way.
+Never report a security problem in a channel or a public issue. [`SECURITY.md`](./SECURITY.md) says how
+to report one and what counts. Report harassment or abuse in a private message to a maintainer on the
+[LyraCore Discord](https://discord.gg/Gakp3XF3D4).
 
 This repository and that Discord server are the only official channels.
 
@@ -83,5 +82,5 @@ We work through [issues](https://github.com/LyraCoreProject/LyraCore/issues) by 
 issue with **How to check** waits for a person with a real game client, and we have fewer of those
 than engineers.
 
-A pull request is the fastest way to get a fix. [`CONTRIBUTING.md`](./CONTRIBUTING.md) says how we
-judge one.
+A pull request is the fastest way to get a fix. [`CONTRIBUTING.md`](./CONTRIBUTING.md) says how to make
+one and how we judge it.

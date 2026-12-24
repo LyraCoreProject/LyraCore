@@ -5,8 +5,9 @@ body:
   - type: markdown
     attributes:
       value: |
-        An issue is for a proposal you can state as a change. Gameplay that 1.12.1 does not have
-        belongs in a Package; see [Building on top](https://github.com/LyraCoreProject/LyraCore/blob/main/CONTRIBUTING.md#building-on-top).
+        An issue is for a proposal you can state as a change. Gameplay that 1.12.1 does not have, and
+        code for one specific creature, place or quest, belong in a Package; see
+        [Building on top](https://github.com/LyraCoreProject/LyraCore/blob/main/CONTRIBUTING.md#building-on-top).
 
         Out of scope for this release, and closed as such: public/VPS hosting as a supported product,
         native Windows support (WSL2 is supported), clients other than build 5875, and anything
@@ -33,11 +34,12 @@ body:
     attributes:
       label: Which part
       options:
-        - Module (SpacetimeDB tables/reducers — game state and logic)
-        - Gateway (the 1.12.1 wire protocol tier)
+        - Module (game state, rules and packets)
+        - Native Host (sockets and transport)
         - Importer / world data
-        - "`./lyracore` development CLI"
-        - Packages (`packages/<name>`, the extension point)
+        - "The `lyracore` command"
+        - Packages and the Package API
+        - World Editor
         - Documentation
         - Tooling / CI
         - Not sure
@@ -48,7 +50,7 @@ body:
     id: alternatives
     attributes:
       label: Alternatives you considered
-      description: Including doing nothing, or doing it in a package instead of the core. `packages/` compiles into the module with no core edits, and is often the right home for gameplay content.
+      description: Including doing nothing, or doing it in a Package instead of Core.
     validations:
       required: false
 
@@ -56,7 +58,7 @@ body:
     id: verification
     attributes:
       label: How would this be verified
-      description: "Which rung of the ladder proves it: a unit test, `spacetime sql` server state, a wire-harness assertion, or a human on a real client? A feature that can only be confirmed by eye costs a scarce resource here, so say so up front."
+      description: "What would prove it: a test, the server's stored state, the packets it sends, or a person at a real client? Say so when only a person can confirm it, because few of us have a client at hand."
     validations:
       required: false
 
