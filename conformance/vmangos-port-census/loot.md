@@ -1,6 +1,6 @@
 # loot census
 
-This census predates the vmangos port and cannot be regenerated: the importer no longer has a census mode.
+This [archived census](README.md) describes the importer at the time of the vmangos port.
 
 vmangos commit: `464179081673cfd240f7ffe7f0daf96bca0b5a70`. Classic SHA-256: `d2083bcd2670451279cbf93af138eadae04c6d183a4cd0ff0357047e4a565de6`. SQLite SHA-256: `a8ce8ecc8e9c9d00dfe23321d0763cf8aee19677c836f1e1b9acc15fb1fbd5c9`.
 
@@ -58,12 +58,12 @@ Removed (11): 100001, 100008, 10077, 14750, 14887, 2565, 2831, 3854, 5982, 8437,
 - Pickpocket differences follow selected creature-to-loot links and source drops. Skinning imports distinct loot ids shared by those creatures.
 - Chest loot follows every selected chest template except the eight authored gather nodes. Fishing imports every selected zone. Both retain source membership after patch selection and reference expansion.
 - vmangos zero-chance group members share the probability left by explicit members. Classic-db keeps its existing omission of direct zero-chance rows for byte parity. Forbidden items are removed before reference weights are expanded, so forbidden children do not take a share of the remaining reference weight. Direct quest-only drops retain the sign as a separate flag where the Module table supports it.
-- Item-container and disenchant tables have no World Source import path in the current Module; they are counted in unsupported findings. Mail loot belongs to quests and is integrated in S3f.
-- Reference group-zero entries roll independently, group selectors select only the named group, and maxcount repeats each reference. Largest-remainder allocation keeps grouped shares within the reference chance. The manifest retains variable counts, runtime conditions and quest-only fishing or skinning drops. S6 supplies EventAI dependency closure for scoped creature selections.
+- The census counted item-container and disenchant tables as unsupported. It assigned mail loot to quests.
+- Reference group-zero entries roll independently, group selectors select only the named group, and maxcount repeats each reference. Largest-remainder allocation keeps grouped shares within the reference chance. The manifest retains variable counts, runtime conditions and quest-only fishing or skinning drops. The census excludes EventAI dependency closure for scoped creature selections.
 
 ## Consumed floors
 
-Minimums come from `importer/scripts/import-manifest.sh`. These are planned rows. Spawn coverage also needs the creatures family, due in S4.
+Minimums come from `importer/scripts/import-manifest.sh` at the time of the census. The counts are planned rows. Spawn coverage also requires the creatures family.
 
 | Floor | Minimum | Classic | vmangos |
 | --- | ---: | ---: | ---: |
@@ -72,11 +72,11 @@ Minimums come from `importer/scripts/import-manifest.sh`. These are planned rows
 | GAMEOBJECT_CHEST_LOOT | 1 | 4792 | 13851 |
 | FISHING_LOOT | 1 | 1198 | 2484 |
 
-`CREATURES_WITH_PICKPOCKET`, `CREATURES_WITH_SKIN` and `DEADMINES_NAMED_LOOT` depend on the creatures family and its spawned entities. Their minimum is one, one and two respectively; verify them after S4.
+`CREATURES_WITH_PICKPOCKET`, `CREATURES_WITH_SKIN` and `DEADMINES_NAMED_LOOT` depend on the creatures family and its spawned entities. Their minimum is one, one and two respectively.
 
 ## Compatibility Manifest
 
-Production findings, with source keys omitted here. The import prints the full findings. The approved-value Source Profile gate is due in S6c.
+These findings predate the Source Profile checks. The census omits source keys.
 
 ```json
 {

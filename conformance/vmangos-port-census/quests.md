@@ -1,6 +1,6 @@
 # quests census
 
-This census predates the vmangos port and cannot be regenerated: the importer no longer has a census mode.
+This [archived census](README.md) describes the importer at the time of the vmangos port.
 
 vmangos commit: `464179081673cfd240f7ffe7f0daf96bca0b5a70`. Classic SHA-256: `d2083bcd2670451279cbf93af138eadae04c6d183a4cd0ff0357047e4a565de6`. SQLite SHA-256: `a8ce8ecc8e9c9d00dfe23321d0763cf8aee19677c836f1e1b9acc15fb1fbd5c9`.
 
@@ -126,16 +126,16 @@ Removed (6): 2399, 7221, 7222, 7704, 8793, 8794.
 - `gameobject_involvedrelation`: selection keeps 209 of 209 source rows.
 - `areatrigger_involvedrelation`: selection keeps 50 of 50 source rows.
 - `mail_loot_template`: selection keeps 72 of 72 source rows.
-- Quest templates and text follow selected giver relations in the profile's shared quest catalogue. Full profiles use the full catalogue; other canonical profiles share the starter and instance catalogue. Relations emitted into a Realm use local enabled spawn choices. S6 still owns EventAI dependency closure.
+- Quest templates and text follow selected giver relations in the profile's shared quest catalogue. Full profiles use the full catalogue; other canonical profiles share the starter and instance catalogue. Relations emitted into a Realm use local enabled spawn choices. The census excludes EventAI dependency closure.
 - Objective differences follow selected quest targets and items available from the catalogue's creature loot, chests and vendors. Forbidden items are removed. Unavailable collect targets and non-goober GameObject targets remain omitted and are counted in the manifest. Cast and area-trigger objectives follow their selected relations.
 - Fixed and choice reward differences follow selected quest rows. Learn rewards use a single-effect learn wrapper from selected source spells. Other reward casts are unsupported.
 - Mail differences follow quest-template mail IDs, delays and money. vmangos reads no classic-db quest-end script table. Used mail loot must be one unconditional item with 100% chance and no reference.
-- Event requirements come from source exploration/event flags, except quests whose area-trigger objective already supplies that completion gate. Source script/event delivery remains for S6; the manifest reports those requirements. Classic-db derives its event requirements from the current EventAI plan.
+- Event requirements come from source exploration/event flags, except quests whose area-trigger objective already supplies that completion gate. The manifest records these requirements without checking script or event delivery. Classic-db derives its event requirements from its EventAI plan.
 - vmangos supplies explicit `RewXP`. The Module cannot distinguish zero XP from its fallback calculation; the manifest counts that limit, along with unrepresented prerequisites, scripts, flags and extra reputation fields.
 
 ## Consumed floors
 
-Minimums come from `importer/scripts/import-manifest.sh`. These are planned rows. Spawn coverage also needs the creatures family, due in S4.
+Minimums come from `importer/scripts/import-manifest.sh` at the time of the census. The counts are planned rows. Spawn coverage also requires the creatures family.
 
 | Floor | Minimum | Classic | vmangos |
 | --- | ---: | ---: | ---: |
@@ -144,11 +144,11 @@ Minimums come from `importer/scripts/import-manifest.sh`. These are planned rows
 | QUESTS_L10_20 | 1 | 675 | 679 |
 | QUESTS_CHAINED | 1 | 1429 | 1418 |
 
-`QUESTGIVER_COVERAGE` minimum 190 and `CORRIDOR_QUEST_LEVEL_BAND` minimum 1 need spawned creatures at the script's locations; verify them with S4.
+`QUESTGIVER_COVERAGE` minimum 190 and `CORRIDOR_QUEST_LEVEL_BAND` minimum 1 need spawned creatures at the script's locations.
 
 ## Compatibility Manifest
 
-Production findings, with source keys omitted here. The import prints the full findings. The approved-value Source Profile gate is due in S6c.
+These findings predate the Source Profile checks. The census omits source keys.
 
 ```json
 {

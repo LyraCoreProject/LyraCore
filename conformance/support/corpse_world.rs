@@ -1,4 +1,4 @@
-// See conformance/README.md#scenario-batch-s1-data for provenance and scope.
+// See conformance/README.md#corpse-interaction-and-spell-cast-data for provenance and scope.
 pub const STATEMENTS: &[&str] = &[
     "UPDATE game_realm SET realm_type = 1 WHERE id = 1",
     "INSERT INTO game_area (id,map_id,parent_area_id,area_bit,flags,exploration_level,faction_group,name) VALUES (876,1,0,-1,0,0,0,'GM Island')",

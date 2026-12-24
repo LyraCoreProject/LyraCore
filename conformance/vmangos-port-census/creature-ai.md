@@ -1,6 +1,6 @@
 # creature-ai census
 
-This census predates the vmangos port and cannot be regenerated: the importer no longer has a census mode.
+This [archived census](README.md) describes the importer at the time of the vmangos port.
 
 vmangos commit: ``. Classic SHA-256: `d2083bcd2670451279cbf93af138eadae04c6d183a4cd0ff0357047e4a565de6`. SQLite SHA-256: `a8ce8ecc8e9c9d00dfe23321d0763cf8aee19677c836f1e1b9acc15fb1fbd5c9`.
 
@@ -304,7 +304,7 @@ These are selected source rows, before reachability and compatibility filtering.
 
 - The sources have different event populations and numbering. vmangos supplies entry rules for EventAI templates; classic-db also supplies spawn-GUID rules. Profile scope and accepted template dependencies determine subjects.
 - A vmangos event carries up to three ordered command lists. Unsupported commands, targets, conditions or dependencies drop the complete rule. The source and emitted counts therefore measure different things.
-- Only generic scripts reachable from accepted EventAI roots become relays. The other six delayed-script families have no current classic importer dispatcher; quest-end mail already uses the vmangos quest columns.
+- Only generic scripts reachable from accepted EventAI roots become relays. The other six delayed-script families had no classic importer dispatcher. Quest-end mail used the vmangos quest columns.
 - Broadcast membership follows accepted talk and flee instructions. Plain summons retain their explicit locations or use the actor position. Summon flags, limits, scripts and unsupported lifetime modes remain refused; accepted lifetime differences are reported. World-state names remain unsupported. Event-credit requirements for vmangos quests belong to the quests family; classic-db derives them from accepted AI instructions.
 
 ## Consumed floors

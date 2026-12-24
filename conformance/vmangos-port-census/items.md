@@ -1,6 +1,6 @@
 # items census
 
-This census predates the vmangos port and cannot be regenerated: the importer no longer has a census mode.
+This [archived census](README.md) describes the importer at the time of the vmangos port.
 
 vmangos commit: `464179081673cfd240f7ffe7f0daf96bca0b5a70`. Classic SHA-256: `d2083bcd2670451279cbf93af138eadae04c6d183a4cd0ff0357047e4a565de6`. SQLite SHA-256: `a8ce8ecc8e9c9d00dfe23321d0763cf8aee19677c836f1e1b9acc15fb1fbd5c9`.
 
@@ -77,21 +77,21 @@ Removed (5): 15165, 2910, 4453, 5052, 6930.
 - Property Pool differences come from the selected enchantment members. vmangos stores four decimal places, so its weights use a common scale of 10,000; classic-db keeps its scale of 100.
 - Random Properties and enchantment effects use the same client tables in both sources.
 - The unused restores_power flag is false for vmangos. Item on-use spells retain food and drink behavior; classic-db keeps its existing output.
-- Full-world selects all creature templates. Scoped profiles select spawn choices and forced entries; EventAI dependency closure remains due in S6.
+- Full-world selects all creature templates. Scoped profiles select spawn choices and forced entries. The census excludes EventAI dependency closure.
 
 ## Consumed floors
 
-Minimums come from `importer/scripts/import-manifest.sh`. These are planned rows. Spawn coverage also needs the creatures family, due in S4.
+Minimums come from `importer/scripts/import-manifest.sh` at the time of the census. The counts are planned rows. Spawn coverage also requires the creatures family.
 
 | Floor | Minimum | Classic | vmangos |
 | --- | ---: | ---: | ---: |
 | VENDORS | 280 | 13113 | 13651 |
 
-`VENDOR_COVERAGE` minimum 125 and `SENTINEL_HILL_VENDOR` minimum 1 require spawned entities. Their Realm counts cannot be proved by an items-only plan; recheck with the creatures family in S4.
+`VENDOR_COVERAGE` minimum 125 and `SENTINEL_HILL_VENDOR` minimum 1 require spawned entities. Their Realm counts cannot be proved by an items-only plan.
 
 ## Compatibility Manifest
 
-Production findings, with source keys omitted here. The import prints the full findings. The approved-value Source Profile gate is due in S6c.
+These findings predate the Source Profile checks. The census omits source keys.
 
 ```json
 {
