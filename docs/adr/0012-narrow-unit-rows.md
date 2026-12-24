@@ -10,7 +10,7 @@ A Shard runs its transactions one at a time on one writer
 `game_world_entity` row. A row update logs the old and the new row in full and changes an entry in
 every index of the table. So a creature step, a health change and a movement sample each rewrite 91
 columns and 12 indexes. Combat then derives each modifier again from the unit's Auras and Items on
-every swing. Nothing in the repository measures what this costs.
+every swing. At the time of the review, the repository had no benchmark for this cost.
 
 This record decides a benchmark first, then changes that need no schema migration, then new
 narrow tables. Each numbered section ends in its decision. Counts come from the code at
@@ -74,7 +74,7 @@ What exists:
 | `native-host/load.py`, result `native-host/results/full-module-1000.json` | Character movement through the Native Host: delivery latency, Host CPU and memory | Creatures, combat, reducer durations, rows written. The result is from 2026-10-23, before the Host relay of ADR 0006, so it measured a Module path that a permitted mover no longer takes |
 | `module/tests/operator_creature_benchmark.py` | `tick_creatures` duration from `/v1/metrics`, and template-edit cost | Its spawns stand at (10000, 10000), away from Characters, so they sleep |
 | The creature cycle's pass timers (`creatures/cycle/ctx.rs:33`) | A log line per pass for 5 s of each minute | Rows and bytes |
-| The ADR 0006 runs on Argus | Production scale | Not reproducible on a laptop. The raw reports are on Argus only |
+| The [ADR 0006 runs](./0006-relay-motion-in-the-native-host.md#evidence) | Production scale | Not reproducible on a laptop. Only summary results are published |
 
 SpacetimeDB 2.14 already exposes at `/v1/metrics` the counters a benchmark needs, labelled by
 reducer and table: `spacetime_num_rows_inserted_total`, `spacetime_num_rows_deleted_total`,
@@ -588,7 +588,7 @@ Aura VALUES when the row has a visible slot (`changed` in `native/aura.rs`).
 
 | Contract | What it says | Effect |
 | --- | --- | --- |
-| [Package API](../package-api.md) | The `game_world_entity`, `game_aura` and `game_item_instance` accessors keep their names. Row layouts are not promised. Version 5 is an unreleased draft | The Official Packages read about 30 `WorldEntity` columns (`x` 286 times, `health` 82), write it through `WorldEntity::update` in fixtures, and read `game_item_instance().by_owner_guid()`. §3 and §4 need a same-named `LyraCoreProject/packages` branch, which CI pairs (`scripts/packages-ref`), and a note in version 5 |
+| [Package API](../package-api.md) | The `game_world_entity`, `game_aura` and `game_item_instance` accessors keep their names. Row layouts are not promised. Version 5 was a draft at the time of this review | The Official Packages read about 30 `WorldEntity` columns (`x` 286 times, `health` 82), write it through `WorldEntity::update` in fixtures, and read `game_item_instance().by_owner_guid()`. §3 and §4 need a same-named `LyraCoreProject/packages` branch, which CI pairs (`scripts/packages-ref`), and a note in version 5 |
 | [Character Transfer](../character-transfer.md) | The live unit leaves the world before a Transfer. `game_aura` is a hot manifest table | `game_world_entity` and the new tables do not travel. Only a holder table (§6) would touch Transfer |
 | Public tables | `game_world_entity`, `game_aura`, `game_creature_spline` and `game_item_instance` are public | The Native Host subscribes only to `game_native_cipher`, `game_native_packet` and `game_native_motion_permit` (`native-host/src/feed.rs:803`). Durable tests, the native check and conformance support name `game_world_entity` 1,206 times in 177 files, mostly in SQL |
 | [Danger zones](../danger-zones.md) | Additive migrations, defaults that are valid values, repair after every publish | Below |
@@ -641,7 +641,7 @@ describes a design, not a plan.
 
 ## 10. Steps
 
-Each step is one pull request that merges alone. Steps 1 to 4 change no schema.
+This table records the original implementation sequence and checks. Steps 1 to 4 changed no schema.
 
 | # | Change | Files | Tests | Upgrade |
 | --- | --- | --- | --- | --- |

@@ -274,44 +274,35 @@ counts for steps 3, 4 and 5 are estimates from the files named; the rest are cou
 
 ## 8. Steps
 
-Each step is one pull request that merges on its own. The steps that need no design come first.
+The inventory above describes the original writers. Steps 1 to 8 record how they changed.
+[Data ingestion](../data-ingestion.md) describes the current import procedure.
 
-1. **Build the importer in release mode.** Owns `importer/scripts/import-world.sh`,
-   `importer/scripts/import-world-sql-test.sh` and the `target/debug` path in
-   `docs/data-ingestion.md`. Tests: `import-world-sql-test.sh`. Operator: none.
-2. **Delete superseded vmap generations, and remove `import_vmap_chunks`.** Owns
-   `module/src/vmap.rs` and `docs/operations/vmap-rollout.md`. Tests: the vmap unit tests and a
-   durable test that activates two generations and counts chunks. Operator: rows of generations
-   discarded before the upgrade stay until the Operator calls the reducer this step adds to delete
-   them, once after publish.
-3. **One HTTP connection for the importer.** Owns `importer/src/shard.rs`, a shared HTTP module
-   moved out of `crates/lyracore-test-support/src/http.rs`, and the importer's CLI flags. Tests:
-   importer unit tests against a local listener that records each request;
-   `importer/tests/items_reimport.rs`. Operator: none; the flags stay the same.
-4. **Reflected rows.** Owns `module/src/world_rows.rs`, the generated dispatch in `module/build.rs`,
-   `module/src/package_import/*.rs`, `crates/lyracore-package-delta/src/schema.rs` and its generated
-   `claim_columns.rs`, `datascripts/lib/schema.ts`, `docs/package-delta-format.md` and
-   `docs/module-build.md`. The `blank()` constructors keep their names and call
-   `world_rows::defaulted`, so call sites and Packages do not change. Starts with the WASM spike.
-   Tests: `module/tests/package_delta_references.rs`, the Package Delta crate tests, the catalogue
-   test, `datascripts` `bun test` and `tsc --noEmit`. Operator: none; Package Deltas replay
-   unchanged. Done in [#1470](https://github.com/LyraCoreProject/LyraCore/pull/1470).
-5. **`load_rows` for the base import.** Owns `module/src/world_rows.rs` (the reducer), the importer
-   family builders that call `push_insert`, the spawn and model packers and the Module parsers they
-   feed, and `docs/data-ingestion.md`. Tests: importer unit tests on encoded rows,
-   `importer/tests/items_reimport.rs`, `module/tests/full_world_eventai.rs`, the native checks that
-   import a world. The packed-string reducers go in the same pull request. Operator: publish, then
-   import with the matching importer; stored rows stay valid, so no reimport is needed.
-   Split by family group: the first pull request adds `load_rows` and the row builder and moves
-   the `items` family; the second moves the client catalogues (`dbc`, `--talents`, `globals`);
-   the third moves the world families without composite columns (`loot`, `gossip`, `quests`,
-   `trainers`, `casts`, `spellmeta`, the `creature-ai` tables outside EventAI and `pets`); the
-   fourth moves the `creatures`, `gameobjects` and `events` families, whose population selections
-   and Game Event statuses the importer only clears, so no row needs array or enum encoding; the
-   fifth moves the `spell` family and adds the `scoped` `LoadMode`, whose first batch deletes only
-   the owned rows of the keys it lists, for `--only` spells, Forms and spell groups; then the
-   spawns and models, which removes the packed-string reducers. The
-   reducer takes the Import Family as its first argument, `load_rows(family, table, mode, rows)`,
+1. **Release build.** `importer/scripts/import-world.sh` uses the release importer.
+   `import-world-sql-test.sh` checks the script.
+2. **Superseded vmap generations.** The staged import replaced `import_vmap_chunks`.
+   `module/tests/vmap_generation_removal.rs` checks the cleanup.
+   [Vmap rollout](../operations/vmap-rollout.md#superseded-generations) covers earlier generations.
+3. **HTTP.** [The importer](../../importer/src/shard.rs) shares
+   [the HTTP client](../../crates/lyracore-http/) with the test support crate. The CLI flags stayed
+   the same. Importer tests use a local listener and `importer/tests/items_reimport.rs`.
+4. **Reflected rows.** [#1470](https://github.com/LyraCoreProject/LyraCore/pull/1470) added generated
+   dispatch in `module/build.rs` and reflected rows in `module/src/world_rows.rs`. The `blank()`
+   constructors keep their names and call `world_rows::defaulted`. Existing Package Deltas replay
+   unchanged. See [Package Delta format](../package-delta-format.md) and [Module build](../module-build.md).
+5. **`load_rows` for the base import.** Publish the Module before using the matching importer.
+   Stored rows stay valid, so no reimport is needed. The importer tests cover encoded rows.
+   Integration checks include `items_reimport.rs` and `module/tests/full_world_eventai.rs`.
+   The first pull request added `load_rows` and the row builder and moved the `items` family.
+   The second moved the client catalogues (`dbc`, `--talents`, `globals`). The third moved the world
+   families without composite columns (`loot`, `gossip`, `quests`, `trainers`, `casts`, `spellmeta`,
+   the `creature-ai` tables outside EventAI and `pets`). The fourth moved `creatures`, `gameobjects`
+   and `events`. The importer only clears their population selections and Game Event statuses,
+   so no row needs array or enum encoding. The fifth moved the `spell` family and added the
+   `scoped` `LoadMode`. Its first batch deletes only the owned rows of the keys it lists for
+   `--only` spells, Forms and spell groups. The last moved spawns and models and removed their
+   packed-string reducers.
+
+   The reducer takes the Import Family first, `load_rows(family, table, mode, rows)`,
    because two families load disjoint slices of one table (`game_start_item`: the `dbc` family
    below id 1,000,000, the `globals` family from it). SpacetimeDB 2.14 publishes `LoadMode`'s
    variants as `clear`, `insert` and `scoped`, and column names in snake case (`value_1`, where the SQL
@@ -326,50 +317,36 @@ Each step is one pull request that merges on its own. The steps that need no des
    [#1497](https://github.com/LyraCoreProject/LyraCore/pull/1497),
    [#1501](https://github.com/LyraCoreProject/LyraCore/pull/1501) and
    [#1503](https://github.com/LyraCoreProject/LyraCore/pull/1503).
-6. **Spell Base Snapshot from reflected rows.** Owns `importer/src/spell_snapshot.rs` and
-   `importer/src/spell.rs`. Tests: the snapshot tests in `spell.rs` and the `datascripts` tests.
-   Operator: none. The catalogue test that writes `claim_columns.rs` also writes
+6. **Spell Base Snapshot from reflected rows.** The catalogue test that writes `claim_columns.rs` also writes
    `importer/src/spell_rows.rs`: the `game_spell` and `game_spell_effect` rows as typed structs
    with every reflected column, less the effect's packed `id`, which the importer derives from the
    spell and the index. The Base Snapshot writes their claimable columns, so it names exactly what
    `claim-columns.json` lists, and `load_rows` gets every column. A new column stops the importer
    from building until the spell import sets it. The snapshot from the pinned World Source did not
    change by one byte. Done in [#1507](https://github.com/LyraCoreProject/LyraCore/pull/1507).
-7. **Geometry Generations for terrain and navigation.** Owns `module/src/terrain.rs`,
-   `module/src/nav.rs`, `module/src/geometry_generation.rs`, `importer/src/terrain.rs`,
-   `importer/src/nav.rs`, `import-world.sh` and [danger zones](../danger-zones.md). Tests: terrain
-   and navigation unit tests, `module/tests/terrain_generation.rs`, `module/tests/zone_transition.rs`,
-   `module/tests/fatigue.rs`, `module/tests/go_collision.rs`, `module/tests/navigation_generation.rs`.
-   Done in two pull requests, terrain first: [#1492](https://github.com/LyraCoreProject/LyraCore/pull/1492)
+7. **Geometry Generations for terrain and navigation.** The terrain and navigation changes landed
+   in that order in [#1492](https://github.com/LyraCoreProject/LyraCore/pull/1492)
    and [#1495](https://github.com/LyraCoreProject/LyraCore/pull/1495).
-   The terrain one: one lifecycle for both kinds (`stage_geometry_generation`,
-   `activate_geometry_generation`, `discard_geometry_generation`) and `append_terrain_cells`, which
-   takes BSATN through the importer's HTTP client in `LOAD_BATCH_BYTES` batches. Activation writes
-   three rows whatever the map's size and bumps the navigation revision once; discard deletes in
-   bounded batches. A map with no active terrain generation still reads `game_terrain_chunk`, so a
+   Both use one lifecycle (`stage_geometry_generation`, `activate_geometry_generation` and
+   `discard_geometry_generation`). Terrain uses `append_terrain_cells` and navigation uses
+   `append_navigation_cells`. Both take BSATN through the importer's HTTP client in
+   `LOAD_BATCH_BYTES` batches. Activation writes three rows whatever the map's size and bumps
+   the navigation revision once. Discard deletes in bounded batches.
+   A map with no active terrain generation still reads `game_terrain_chunk`, so a
    publish without a reimport keeps the Shard's terrain instead of leaving it without any; the
    terrain import deletes a map's legacy rows once its generation is active, and a later release
    deletes their declarations ([legacy terrain](../danger-zones.md#legacy-terrain)). Operator:
    publish; reimport terrain in a maintenance window
-   ([terrain rollout](../operations/terrain-rollout.md)). The navigation one adds kind code 1,
-   `append_navigation_cells` and `remove_legacy_navigation` on the same lifecycle, with the same
-   legacy read of `game_nav_chunk` ([legacy navigation](../danger-zones.md#legacy-navigation)).
+   ([terrain rollout](../operations/terrain-rollout.md)). Navigation added kind code 1 and
+   `remove_legacy_navigation`, with the same legacy read of `game_nav_chunk`
+   ([legacy navigation](../danger-zones.md#legacy-navigation)).
    Each activation is a moment running units see navigation change, once per map. A terrain
    activation marks the map's Navigation Coverage stale, and the terrain import derives it again
    from the new heights ([data ingestion](../data-ingestion.md#navigation-coverage)).
-8. **Test writers off the defaults file.** Owns `crates/lyracore-shared/src/import_sql.rs`,
-   `import_sql_defaults.txt`, `crates/lyracore-test-support`, `native-host/host.py`,
-   `native-host/sql_defaults.py` and danger zones §1 item 2. Tests: every durable test and native
-   check that writes fixture rows. Operator: none. Done: `assert_sql`, `insert_row` and `host.sql`
-   read defaults from the published definition, once per database. The file (133 lines) and its
-   importer reader stay for the SQL families not yet on `load_rows`, and go with step 5's last pull
-   request.
-9. **Optional: full-row Operator item and creature edits.** Owns
-   `module/src/operator_content/items.rs`, `creatures.rs` and `docs/operator-content-api.md`, paired
-   with a World Editor branch. New reducers sit beside the old ones until the `.lyracore-editor-rev`
-   pin moves. Tests: `module/tests/operator_items.rs`, `operator_creatures.rs`,
-   `native-host/operator_items.py`, `operator_creatures.py`. Operator: update the World Editor with
-   the Realm.
+8. **Test writers.** `assert_sql`, `insert_row` and `host.sql` read defaults from the published
+   definition once per database. The last SQL import in step 5 retired `import_sql_defaults.txt`.
+9. **Optional full-row Operator item and creature edits.** Decision 7 remains open. This would
+   require a paired World Editor change, with the old reducers available until the editor pin moves.
 
 ## Decisions
 
@@ -386,8 +363,8 @@ Each step is one pull request that merges on its own. The steps that need no des
 
 ## Bug found while checking
 
-`activate_vmap_generation` (`module/src/vmap.rs:400`) marks the previous active generation
-`DISCARDED` but keeps its chunks, receipts, indoor cells and coverage.
-`discard_vmap_generation` (`vmap.rs:415`) returns early for a `DISCARDED` generation, so no reducer
-ever deletes those rows. Each vmap reimport of a map leaves the previous generation's rows in the
-Shard. Step 2 fixes it.
+Before step 2, `activate_vmap_generation` marked the previous generation discarded, but
+`discard_vmap_generation` returned early for a discarded generation. Its chunks, receipts, indoor
+cells and coverage stayed in the Shard after every reimport. [The reducers](../../module/src/vmap.rs)
+now remove these rows in bounded batches. [The importer](../../importer/src/vmap.rs) calls
+`remove_discarded_vmap_generation` until the generation is gone.

@@ -2,7 +2,8 @@
 
 ## Status
 
-Accepted, 2026-06-17.
+Accepted, 2026-06-17. Superseded by [ADR 0004](./0004-import-world-data-from-vmangos.md). The classic-db script,
+lock and Source Profile below have been retired.
 
 ## Context
 

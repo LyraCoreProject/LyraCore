@@ -322,10 +322,9 @@ batches, never per-packet traffic.
 A Realm can split into a Realm Shard and World Shards on the same Native Host. The Native Host's
 logon and world listeners point at the Realm Shard, which keeps logon, Accounts, Sessions and the
 Login Queue. `ShardRole::Realm { world }` names its default World Shard. Without any role, a Shard
-still holds the whole Realm, including Argus. The Operator procedure is in
-[the native operations guide](./native-operations.md). Once a World Shard has explicit map
-assignments, creation and world entry refuse maps it does not own, so existing Characters must
-already be on their owning World Shard before enabling assignments. A map has one owner, and
+holds the whole Realm. [Native operations](./native-operations.md) covers that single-Shard setup.
+Once a World Shard has explicit map assignments, creation and world entry refuse maps it does
+not own. Move existing Characters to their owning World Shard before enabling assignments. A map has one owner, and
 reassignment is refused. The Realm Shard has no world import: the Operator gives it
 `operator_set_character_start_map` routes from the World Shards' `game_start_position` rows, and a
 missing route returns a Character-create Refusal. The World Shard still applies the gameplay rules.

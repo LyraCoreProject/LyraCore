@@ -1,20 +1,20 @@
 # 0008. Cross-Shard retries and revision fences stay per feature
 
-Accepted, 2026-11-11.
+Accepted, 2026-11-11. [ADR 0010](./0010-peer-call-channel.md#adr-0008) supersedes the retry
+decision for calls that use the shared channel. Revision fences remain specific to each feature.
 
-`module/src/native/` holds twelve scheduled retry tables, each paired with a reducer that
-re-inserts a refused cross-Shard call, and about a dozen hand-written revision comparisons. They
-look like one mechanism copied many times. An architecture review on 2026-11-11 proposed one shared
-retry module and one fence helper, and the proposal was rejected. Each feature keeps its own retry
-table and reducer, and each stream chooses its own fence comparison.
+In November 2026, `module/src/native/` held twelve scheduled retry tables, each paired with a
+reducer that reinserted a refused cross-Shard call, and about a dozen hand-written revision
+comparisons. The review rejected a shared retry module and fence helper. Each feature kept its
+retry table and reducer, and each stream chose its own fence comparison.
 
 ## Why the retries stay separate
 
 - A retry table stores its feature's typed outbox row, and each outbox table binds one remote
   reducer. A shared retry needs a new table that names its target outbox by kind and dispatches on
   it.
-- Removing a table aborts publish ([danger zones](../danger-zones.md)). The twelve tables would
-  move to `module/src/retired.rs` after a drain. They would not go away.
+- At the time, removing a table aborted publish. The twelve tables would have needed to stay
+  after a drain. See the [change in SpacetimeDB 2.14](#what-would-reopen-this).
 - `module/build.rs` finds scheduled tables by scanning source text for the virtual clock registry
   and the table catalogue. A macro that generated the table and reducer pair would be invisible to
   it.

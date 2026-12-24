@@ -988,7 +988,7 @@ Publish B deletes the five outboxes, their receivers and result reducers.
 Realm chat lines and guild events that every member gets alike go as one `game_world_fan_out` row
 per World Shard ([Fan-out](../CONTEXT.md#chat)) instead of one `game_world_delivery` row per
 recipient, and a crossing Character's lines are handed back or parked ([Parked
-Lines](../CONTEXT.md#chat)). Over main every table this adds is new and private:
+Lines](../CONTEXT.md#chat)). The Fan-out change added these private tables:
 `game_realm_fan_out`, `game_world_fan_out`, `game_realm_fan_out_retry`, `game_realm_fan_out_lane`,
 `game_realm_handed_back`, `game_realm_fan_out_reaper`, `game_world_released_connection` and
 `game_world_parked_line`, with the reducer `idc_world_fan_out` and the scheduled reducers

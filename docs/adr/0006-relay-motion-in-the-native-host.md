@@ -1,10 +1,11 @@
 # 0006. Relay player motion in the Native Host
 
-Proposed, 2026-11-03. [ADR 0013](./0013-volatile-tables.md) amends decision 5: from its stage 4, a
-Host crash loses a Character's motion since the last save.
+Proposed, 2026-11-03. Implemented in the [Native Host and Module](../architecture.md#native-host-migration).
+[ADR 0013](./0013-volatile-tables.md) amends decision 5. From stage 4, a Host crash loses a
+Character's motion since the last save.
 
-A Shard runs its transactions one at a time on one writer thread. On 2026-11-03 the dense Argus
-bench sent about 1,900 movement requests a second at 1,000 players, against about 35 scheduled
+A Shard runs its transactions one at a time on one writer thread. On 2026-11-03 the dense
+benchmark sent about 1,900 movement requests a second at 1,000 players, against about 35 scheduled
 ticks. Batching those requests in the Host cut transactions 16 times but writer time only
 6%: the cost is the Module's work for each heartbeat, not the transaction around it. Player motion
 is the largest stream of requests and the one with the least gameplay in it, so it leaves the
@@ -39,8 +40,9 @@ transaction: keep the fast path out of the database and cross into it on purpose
 5. The Module's position for a moving Character can trail the client by up to one sample. It
    already trailed by up to 4 yards before this change, because heartbeats within that drift did
    not write the entity. The sample drift matches it, so Range Gates such as the 9-yard melee
-   leeway keep their existing tolerance. A Host crash loses at most the
-   motion since the last sample, which the client corrects on its next movement.
+   leeway keep their existing tolerance. Originally a crash lost at most the motion
+   since the last sample. Under [ADR 0013](./0013-volatile-tables.md), a crash loses motion since
+   the last save.
 6. Host relays use the delivery path of Module packets, including Coalescible Motion thinning for
    slow readers. The Host wakes writers for queued relays every 20 ms, so one write carries many
    movers instead of one socket write per heartbeat per recipient. A connection keeps at most one
@@ -62,18 +64,18 @@ transaction: keep the fast path out of the database and cross into it on purpose
 
 ## Rejected
 
-- **Batching movement requests without the Host relay.** Measured on Argus: 16 times fewer
-  transactions, 6% less writer time, and 10 to 25% later movement for observers.
+- **Batching movement requests without the Host relay.** Batching cut the transaction count
+  by a factor of 16 and writer time by 6%. Movement reached observers 10 to 25% later.
 - **A separate database for movement or combat.** Combat, spells and aggro read positions in the
   same transaction as the rest of the game. Splitting them by function trades the writer limit for
   stale reads without cross-database rollback. Region Shards remain the way to add writers.
-- **AOI derivation in the Host now.** AOI Grants grow with the square of a crowd and are durable
-  rows. Moving their calculation out of the writer is the next lever, decided after this one is
-  measured in production.
+- **AOI derivation in the Host now.** AOI Grants grow with the square of a crowd. Moving
+  their calculation out of the writer was deferred pending measurements. The rows were durable
+  at the time of this decision and are now volatile under ADR 0013.
 
 ## Evidence
 
-The A/B runs used a disposable Host on Argus seeded from the 2026-11-03 nightly backup, with the
+The A/B runs used a disposable Host seeded from the 2026-11-03 nightly backup, with the
 Realm, World and Instance Shards of the live Realm. Main is `90ae629d`; the change also rebuilds a
 moving entity's Grants only for viewers in cells that enter or leave its reach. Observer movement
 lag is client-measured, p95; writer is the World Shard's.
@@ -91,4 +93,4 @@ of drift instead of 8. With those changes and Grants kept one cell beyond the AO
 measured 72 ms at 43% writer, and spread 800 measured 25 ms at 86%.
 
 In the spread runs creature AI keeps the writer busy, and movement lag no longer depends on it.
-Raw reports are in `~/LyraCore-native/.lyracore/sidecar-20261103/` on Argus.
+The repository does not include the raw reports.
