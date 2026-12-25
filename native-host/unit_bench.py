@@ -22,7 +22,7 @@ import time
 
 from headless import AUTH_CHALLENGE, KEY, auth_session
 from host import MODULE, Host
-from load import Client, usage
+from load import Client, keep_alive, usage
 
 TRACKED_REDUCERS = ('tick_creatures', 'tick_melee', 'native_world_motion', 'native_world_receive')
 DURATION = 'spacetime_reducer_plus_query_duration_sec'
@@ -671,6 +671,7 @@ async def run(host, args):
     entry = create_template(host, args.outfit)
     creatures = spawn_creatures(host, entry, layout)
     clients = []
+    pings = asyncio.create_task(keep_alive(clients))
     try:
         for index, place in enumerate(layout.characters):
             clients.append(await log_in(host, index, place))
@@ -723,6 +724,7 @@ async def run(host, args):
             phases[name] = phase
         return phases, missing_metrics(samples)
     finally:
+        pings.cancel()
         await asyncio.gather(*(client.close() for client in clients), return_exceptions=True)
 
 
