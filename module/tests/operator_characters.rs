@@ -175,14 +175,21 @@ fn unknown_names_instance_maps_unloaded_maps_and_outside_coordinates_refuse() {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn ambiguous_case_insensitive_names_refuse_even_an_exact_spelling() {
     let shard = realm("operator-character-ambiguous");
-    let account = shard.query_rows("SELECT account_id FROM game_character WHERE guid = 1")[0]
-        ["account_id"]
-        .clone();
+    create(&shard, "Othername");
+    shard.assert_sql("UPDATE game_character SET name = 'tester' WHERE name = 'Othername'");
+    // An index without rows is what a Shard older than the name index has.
+    shard.assert_sql("DELETE FROM game_local_character_name");
+    refused(&shard, ARGS, "is ambiguous ignoring ASCII case");
+}
+
+fn create(shard: &Standalone, name: &str) {
+    let account =
+        &shard.query_rows("SELECT account_id FROM game_character WHERE guid = 1")[0]["account_id"];
     shard.assert_call(
         "create_character",
         &[
-            &account,
-            "\"Othername\"",
+            account,
+            &format!("{name:?}"),
             "1",
             "1",
             "0",
@@ -193,8 +200,53 @@ fn ambiguous_case_insensitive_names_refuse_even_an_exact_spelling() {
             "0",
         ],
     );
-    shard.assert_sql("UPDATE game_character SET name = 'tester' WHERE name = 'Othername'");
-    refused(&shard, ARGS, "is ambiguous ignoring ASCII case");
+}
+
+fn teleport_named(shard: &Standalone, name: &str, x: &str) {
+    shard.assert_call(
+        "operator_teleport_character",
+        &[&format!("{name:?}"), "1", x, "100", "10.5", "1.25"],
+    );
+}
+
+fn saved_x(shard: &Standalone, name: &str) -> f32 {
+    let rows = shard.query_rows(&format!(
+        "SELECT x FROM game_character WHERE name = '{name}'"
+    ));
+    number(&rows[0], "x")
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_name_matches_whatever_ascii_case_is_stored_and_no_other_letter_folds() {
+    let shard = realm("operator-character-name-case");
+    create(&shard, "mIxEd");
+    create(&shard, "Élodie");
+    refused(
+        &shard,
+        &["\"élodie\"", "1", "100", "100", "10.5", "1.25"],
+        "does not exist or is in Transfer",
+    );
+    teleport_named(&shard, "MiXeD", "97");
+    assert_eq!(saved_x(&shard, "mIxEd"), 97.0);
+    teleport_named(&shard, "ÉLODIE", "98");
+    assert_eq!(saved_x(&shard, "Élodie"), 98.0);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn the_repair_after_a_publish_finds_a_character_renamed_by_hand() {
+    let shard = realm("operator-character-name-repair");
+    create(&shard, "Before");
+    shard.assert_sql("UPDATE game_character SET name = 'After' WHERE name = 'Before'");
+    shard.assert_call("debug_repair_after_publish", &[]);
+    refused(
+        &shard,
+        &["\"Before\"", "1", "100", "100", "10.5", "1.25"],
+        "does not exist or is in Transfer",
+    );
+    teleport_named(&shard, "aFTER", "99");
+    assert_eq!(saved_x(&shard, "After"), 99.0);
 }
 
 #[test]

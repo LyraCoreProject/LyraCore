@@ -1,5 +1,5 @@
 use crate::{game_character, game_operator, game_world_entity, Character, WorldEntity};
-use spacetimedb::{ReducerContext, Table};
+use spacetimedb::ReducerContext;
 
 pub(crate) fn require_operator(ctx: &ReducerContext) -> Result<(), String> {
     match ctx.db.game_operator().id().find(0) {
@@ -76,15 +76,10 @@ pub(crate) fn characters_by_name<'a>(
     ctx: &'a ReducerContext,
     name: &'a str,
 ) -> impl Iterator<Item = Character> + 'a {
-    let characters: Vec<_> = ctx
-        .db
-        .game_character()
-        .iter()
-        .filter(|character| character.name.eq_ignore_ascii_case(name))
-        .collect();
-    characters
+    crate::character::guids_by_folded_name(ctx, name)
         .into_iter()
-        .filter_map(move |character| gate_by_guid(ctx, Some(character), |character| character.guid))
+        .filter_map(|guid| character_by_guid(ctx, guid))
+        .filter(move |character| character.name.eq_ignore_ascii_case(name))
 }
 
 fn gate_by_guid<T>(

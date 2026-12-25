@@ -49,6 +49,7 @@ pub fn debug_repair_after_publish(ctx: &ReducerContext) -> Result<(), String> {
     let client_state = crate::client_state::backfill(ctx);
     let learn_targets = crate::trainer::repair_missed_learn_targets(ctx);
     let legacy_pets = crate::creatures::rekey_legacy_character_pets(ctx);
+    let character_names = crate::character::repair_name_index(ctx);
 
     let repaired = stealth_remnants
         + absent_unit_auras
@@ -67,7 +68,8 @@ pub fn debug_repair_after_publish(ctx: &ReducerContext) -> Result<(), String> {
         + ground_area_effects
         + client_state
         + learn_targets
-        + legacy_pets;
+        + legacy_pets
+        + character_names;
     crate::import_meta::stamp(ctx, "debug_repair_after_publish", "", "", repaired);
     log::info!(
         "debug_repair_after_publish: {stealth_remnants} Stealth remnant Aura(s), \
@@ -79,7 +81,8 @@ pub fn debug_repair_after_publish(ctx: &ReducerContext) -> Result<(), String> {
          {summoned_copies} summoned Instance copy(ies), \
          {area_aura_sources} area Aura source(s), {ground_area_effects} Ground Area effect(s), \
          {client_state} client state row(s), \
-         {learn_targets} trainer learn target(s), {legacy_pets} legacy-guid pet(s)"
+         {learn_targets} trainer learn target(s), {legacy_pets} legacy-guid pet(s), \
+         {character_names} Character name index row(s)"
     );
     Ok(())
 }
