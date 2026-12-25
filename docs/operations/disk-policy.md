@@ -78,6 +78,9 @@ readable snapshot and one segment of every Shard that it opened, and the limit i
 the Host starts, a line counts only the Shards opened so far. The last line has the full number. A deleted
 database counts until the Host restarts. The Host only warns. It does not refuse players or stop bots.
 
+The default log settings show this warning. If `[logs]` in `config.toml` has your own `directives`, add
+`"spacetimedb_engine=warn"` to them. The Host ignores `level` when there are directives.
+
 ### Recover from a full disk
 
 A failed write to the commit log or to a Module log ends the Host. Its log then shows a panic with the operating system's
