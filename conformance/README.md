@@ -489,8 +489,9 @@ cell could be mistaken for its fixture spawn during setup. Neither core command 
 Golden Traces from a harness checkout.
 
 The command writes `conformance/reports/<date>.md`, `<date>.json` and `<date>.traces/`. Audit
-history is append-only: each run needs a new date or suffix, such as `2026-10-28-c6`. An old
-capture may be dropped; git history keeps it. Rule
+history is append-only: each run needs a new date or suffix, such as `2026-10-28-c6`. Never
+delete the `.json` of a run: the next run is compared with it. Its `.md` and `.traces/` may go once
+`.wire-harness-rev` names another revision, because git history keeps them. Rule
 differences are audit findings and do not make the command fail; missing captures, infrastructure
 errors and invalid evidence do. No scenario is skipped, including taxi. Real-client fields,
 Equivalence Rules and Deliberate Deviations are untouched.
