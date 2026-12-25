@@ -522,15 +522,111 @@ pub(super) fn companion_enabled(unit: &WorldEntity, owner: &WorldEntity) -> bool
         && (owner.mount_display_id == 0 || !super::pet_power::is_character_pet(unit))
 }
 
+/// Map, Instance, position and radius of something that keeps the cells around it awake.
+type WakeCenter = (u32, u64, f32, f32, f32);
+/// Map, Instance, and the first and last cell of a run.
+type CellRange = (u32, u64, i64, i64);
+
+fn characters(ctx: &ReducerContext) -> impl Iterator<Item = WorldEntity> {
+    ctx.db
+        .game_world_entity()
+        .by_entry()
+        .filter(&0u32)
+        .filter(|e| e.is_player())
+}
+
+/// The cells that Characters, active placements and `others` keep awake.
+fn awake_ranges(
+    ctx: &ReducerContext,
+    scope: &TickScope,
+    radius: f32,
+    characters: impl IntoIterator<Item = WorldEntity>,
+    others: impl IntoIterator<Item = WakeCenter>,
+) -> Vec<CellRange> {
+    let consents = ctx.db.game_sessionless_action_consent();
+    let package_controlled = |guid: u64| consents.character_guid().find(guid).is_some();
+    let now_ms = crate::time::now_ms_u32(ctx);
+    let players = characters
+        .into_iter()
+        .filter(|e| scope.covers(e.instance_id))
+        .filter(|e| !is_idle_bot(e, now_ms, || package_controlled(e.guid)))
+        .map(|e| {
+            let at = crate::world::Position::stored(&e);
+            (e.map_id, e.instance_id, at.x, at.y, radius)
+        });
+    let placements = crate::gameobject::active_placements(ctx, |instance| scope.covers(instance))
+        .map(|go| {
+            (
+                go.map_id,
+                go.instance_id,
+                go.x,
+                go.y,
+                crate::combat::grid_activation_distance(go.map_id),
+            )
+        });
+    active_cell_ranges(players.chain(others).chain(placements))
+}
+
+/// The cells the creature tick runs, over every tick scope and slice.
+pub(crate) struct AwakeCells(Vec<CellRange>);
+
+impl AwakeCells {
+    pub(crate) fn read(ctx: &ReducerContext) -> Self {
+        let scope = TickScope::CatchAll {
+            dedicated: std::collections::HashSet::new(),
+            slice: cadence::TickSlice::WHOLE,
+        };
+        let entities = ctx.db.game_world_entity();
+        let radius = active_cell_radius(ctx);
+        let characters: Vec<WorldEntity> = characters(ctx).collect();
+        let mut others = Vec::new();
+        for owner in &characters {
+            for unit in entities.by_owner_guid().filter(owner.guid) {
+                if is_proximity_companion(&unit) && companion_enabled(&unit, owner) {
+                    let at = crate::world::position(ctx, &unit);
+                    others.push((unit.map_id, unit.instance_id, at.x, at.y, radius));
+                }
+            }
+        }
+        others.extend(
+            ctx.db
+                .game_creature_ai_state()
+                .by_active_object()
+                .filter(&true)
+                .filter(|state| state.wakes_cells)
+                .filter_map(|state| entities.guid().find(state.creature_guid))
+                .filter_map(|e| {
+                    active_object_center(&scope, &e, || crate::world::position(ctx, &e))
+                }),
+        );
+        Self(awake_ranges(ctx, &scope, radius, characters, others))
+    }
+
+    pub(crate) fn contains(&self, ctx: &ReducerContext, unit: &WorldEntity) -> bool {
+        in_ranges(&self.0, (unit.map_id, unit.instance_id, unit.cell))
+            || ctx
+                .db
+                .game_creature_ai_state()
+                .creature_guid()
+                .find(unit.guid)
+                .is_some_and(|state| state.active_object)
+    }
+}
+
+/// `ranges` are sorted and disjoint, as `active_cell_ranges` returns them.
+fn in_ranges(ranges: &[CellRange], (map, instance, cell): (u32, u64, i64)) -> bool {
+    let after = ranges.partition_point(|&(m, i, first, _)| (m, i, first) <= (map, instance, cell));
+    ranges[..after]
+        .last()
+        .is_some_and(|&(m, i, _, last)| (m, i) == (map, instance) && cell <= last)
+}
+
 pub(crate) fn active_cell_creatures(
     ctx: &ReducerContext,
     scope: &TickScope,
     sense: bool,
 ) -> TickSweep {
     let entities = ctx.db.game_world_entity();
-    let consents = ctx.db.game_sessionless_action_consent();
-    let package_controlled = |guid: u64| consents.character_guid().find(guid).is_some();
-    let now_ms = crate::time::now_ms_u32(ctx);
     let radius = active_cell_radius(ctx);
     let mut awake = std::collections::HashSet::new();
     let mut beasts = Vec::new();
@@ -591,15 +687,6 @@ pub(crate) fn active_cell_creatures(
         );
     }
 
-    let players = entities
-        .by_entry()
-        .filter(&0u32)
-        .filter(|e| e.is_player() && scope.covers(e.instance_id))
-        .filter(|e| !is_idle_bot(e, now_ms, || package_controlled(e.guid)))
-        .map(|e| {
-            let at = crate::world::Position::stored(&e);
-            (e.map_id, e.instance_id, at.x, at.y, radius)
-        });
     // Map::UpdateCellsAroundObject visits the union once. A creature on another
     // slice can wake this slice's neighbours, so only slice the cell contents.
     let mut objects = Vec::new();
@@ -622,17 +709,8 @@ pub(crate) fn active_cell_creatures(
             awake.insert(guid);
         }
     }
-    let placements = crate::gameobject::active_placements(ctx, |instance| scope.covers(instance))
-        .map(|go| {
-            (
-                go.map_id,
-                go.instance_id,
-                go.x,
-                go.y,
-                crate::combat::grid_activation_distance(go.map_id),
-            )
-        });
-    let ranges = active_cell_ranges(players.chain(companions).chain(objects).chain(placements));
+    companions.extend(objects);
+    let ranges = awake_ranges(ctx, scope, radius, characters(ctx), companions);
     let slice = scope.slice();
     let cells = ctx.db.game_creature_tick_cell();
     for (map, instance, first, last) in ranges {
@@ -838,7 +916,7 @@ fn active_object_center(
     scope: &TickScope,
     e: &WorldEntity,
     position: impl FnOnce() -> crate::world::Position,
-) -> Option<(u32, u64, f32, f32, f32)> {
+) -> Option<WakeCenter> {
     if e.is_player() || !scope.covers(e.instance_id) {
         return None;
     }
@@ -854,9 +932,7 @@ fn active_object_center(
 
 // Merge the columns of the boxes directly in by_cell index order. The low
 // half of a packed cell is unsigned, so a column crossing y=0 has two runs.
-fn active_cell_ranges(
-    positions: impl IntoIterator<Item = (u32, u64, f32, f32, f32)>,
-) -> Vec<(u32, u64, i64, i64)> {
+fn active_cell_ranges(positions: impl IntoIterator<Item = WakeCenter>) -> Vec<CellRange> {
     let mut ranges = Vec::new();
     for (map, instance, x, y, radius) in positions {
         let (gx0, gx1, gy0, gy1) = spatial::covering_cell_box(x, y, radius);
@@ -910,6 +986,26 @@ fn active_ranges_cover_both_sides_of_the_packed_cell_seam_once() {
         active_cells(positions),
         expected.into_iter().collect::<Vec<_>>()
     );
+}
+
+#[test]
+fn a_unit_is_awake_only_inside_a_range_of_its_own_map_and_instance() {
+    let ranges = [(0, 0, -9, -7), (0, 0, 4, 6), (0, 7, 5, 5), (1, 0, 5, 5)];
+    for awake in [(0, 0, -9), (0, 0, -7), (0, 0, 6), (0, 7, 5), (1, 0, 5)] {
+        assert!(in_ranges(&ranges, awake), "{awake:?}");
+    }
+    for asleep in [
+        (0, 0, -10),
+        (0, 0, -6),
+        (0, 0, 7),
+        (0, 7, 4),
+        (0, 7, 6),
+        (1, 7, 5),
+        (2, 0, 5),
+    ] {
+        assert!(!in_ranges(&ranges, asleep), "{asleep:?}");
+    }
+    assert!(!in_ranges(&[], (0, 0, 0)));
 }
 
 #[cfg(test)]
