@@ -251,10 +251,17 @@ install_release() {
     fi
 
     say "
-Next:
+Next, for a new Realm:
   lyracore init my-realm
   cd my-realm
   lyracore start"
+    for other in "$RELEASE_ROOT/releases"/lyracore-*; do
+        [ "$other" = "$release" ] && continue
+        say "
+A Realm that you already have keeps its Release. To move it to $version, run this in its project folder:
+  lyracore update"
+        break
+    done
 }
 
 confirm() {
