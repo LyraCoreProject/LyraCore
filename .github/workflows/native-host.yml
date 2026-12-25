@@ -75,11 +75,37 @@ jobs:
           path: spacetimedb-standalone
           if-no-files-found: error
 
-  host-tests:
+  # A pull request that changes none of the files host-tests compiles from skips that job. Name the same
+  # files here and in the job's pass marker.
+  host-inputs:
     if: >-
       github.event_name == 'push' ||
       (github.event_name == 'pull_request' && !github.event.pull_request.draft &&
       (github.event.action != 'labeled' || github.event.label.name == 'full-ci'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      changed: ${{ steps.diff.outputs.changed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      # A pull request checks out its merge commit, whose first parent is the base branch.
+      - id: diff
+        run: |
+          changed=true
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] && git diff --quiet HEAD^1 HEAD -- \
+            .github/workflows/native-host.yml native-host/prepare-host.py native-host/rust-toolchain.toml \
+            'native-host/*.patch' native-host/src crates/lyracore-shared/src/movement_flags.rs
+          then
+            changed=false
+          fi
+          echo "changed=$changed" >> "$GITHUB_OUTPUT"
+
+  host-tests:
+    needs: host-inputs
+    if: needs.host-inputs.outputs.changed == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -101,10 +127,6 @@ jobs:
         run: rustfmt +"$HOST_TOOLCHAIN" --edition 2021 --config skip_children=true --check native-host/src/*.rs
       - if: steps.passed.outputs.cache-hit != 'true'
         run: python3 native-host/prepare-host.py --checkout "$HOST_CHECKOUT"
-      - if: steps.passed.outputs.cache-hit != 'true'
-        uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
-        with:
-          workspaces: .lyracore/native-host/SpacetimeDB -> target
       # One command, because each package selection resolves different features and rebuilds.
       - name: Check cached compilation, the reload contract, recovery history retention, Volatile Tables, the HTTP port, delivery routing, motion relay and the Module row layouts
         if: steps.passed.outputs.cache-hit != 'true'
