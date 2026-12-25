@@ -1282,7 +1282,7 @@ GUID, display fields and policy from listing time. The GUID identifies the selle
 Only the Mail with the Item takes its GUID and flags. The Auction House bot reserves a GUID when
 it creates a Listing and has no prior inventory row.
 `game_auction_operation_receipt` makes a repeated sell request idempotent and keeps the snapshot for
-expiry. `game_auction_expiry` is a private one-shot schedule at the listing's original deadline; it
+expiry; [Old records](#old-records) says when it goes. `game_auction_expiry` is a private one-shot schedule at the listing's original deadline; it
 returns an unbid item or settles a winning bid, then does nothing when replayed. Native requests
 create no `game_auction_hold` or `game_auction_bid_hold` rows. Those are legacy Gateway rows.
 Listings and bids survive Character deletion. Settlement skips mail and notices for deleted recipients.
@@ -1303,6 +1303,47 @@ pending Character deletion finishes. `game_auction_browse` is private World stat
 connection: the one list request a World Session has in flight, deleted when its page or failure
 arrives and swept after 30 s. The failure contracts are in [Auctions across World
 Shards](architecture.md#auctions-across-world-shards).
+
+### Old records
+
+`module/src/record_cleanup.rs` deletes old rows from five tables that nothing else shrinks:
+
+| Table | A row goes |
+| --- | --- |
+| `game_auction_operation_receipt` | 30 days after the Listing's deadline, if the Listing is closed |
+| `game_auction_sale` | At the age that the Operator sets |
+| `game_mail_transaction` | At the age that the Operator sets |
+| `game_mail_spam_log` | At the age that the Operator sets |
+| `game_trade_transaction` | At the age that the Operator sets |
+
+Without a setting, a log row stays for ever.
+[Limit the age of transaction logs](native-operations.md#limit-the-age-of-transaction-logs) has the
+settings.
+
+Once a minute, each table gets one walk. It looks up at most 200 ids, oldest first, and stops at the
+first row that is too young, so a table loses at most 288,000 rows a day. `game_record_cleanup` keeps
+the id where the next walk starts. The walk finds each id by primary key. It does not scan a range with
+`take`, because the Host reads the whole range of an index scan before the Module sees the first row.
+
+A receipt's key is an operation id. The receipts of a Realm Shard have ids from the GUID ranges of several
+World Shards, so the key does not give their age. `game_auction_receipt_order` numbers the receipts in the
+order in which the Shard stored them, and the walk follows it. `debug_repair_after_publish` adds the
+receipts that a Shard stored before this table existed. Until it runs, those receipts stay.
+
+**Why 30 days is safe.** A receipt has two uses. An open Listing needs it to settle, so the receipt of an
+open Listing stays at any age. The other use is a sell request that arrives again:
+
+- A client can send its sell packet twice in one World Session, seconds apart. While the Listing is open,
+  the receipt answers with the same Listing. When it is closed, the request is refused, because the Item
+  is no longer in the seller's bags. That refusal is the same with and without a receipt.
+- The Host sends a Peer Call again until the target answers, also after a restart of either Shard. The
+  target knows the last sequence that it applied on that lane and does not run the reducer again. The
+  Module never sends a sell request again itself: a request that fails is refunded. So the receipt is only
+  a second guard here, and a repeat can be as late as the longest Host outage: hours, or days at most.
+- The Realm Shard's answer can come late or twice. The World Shard applies it only to an open
+  `game_auction_transaction`, not by its receipt.
+- A backup is a recovery path for a split Realm only if every Shard comes from one quiet point without
+  waiting outbox rows, so a restored outbox brings no old request.
 
 ### Guilds (`module/src/guild/`)
 

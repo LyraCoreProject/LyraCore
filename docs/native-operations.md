@@ -237,6 +237,34 @@ about 5 seconds, when the Realm Shard's revocation check sees the write. Do not 
 on a World Shard: the Realm Shard replaces its copies when it next sends the Account.
 [Host, listeners and admission](architecture.md#host-listeners-and-admission) gives the rules.
 
+## Limit the age of transaction logs
+
+A Realm can log auction sales, mail with money or an Item, and trades. Each log is off until you set
+`LogsDB.Transactions` to `true` for `auction`, `mail` or `trade`. The log of refused mail spam is always
+on. All rows stay in memory and in each snapshot, and by default they stay for ever.
+
+To delete old rows, set the number of days to keep. Call this on each Shard that has the log:
+
+```bash
+spacetime --config-path .lyracore/native-cli.toml call -s <http-uri> <shard> \
+  set_package_config '"mail"' '"LogsDB.Transactions.KeepDays"' '"90"' true
+```
+
+| Package name | Key | Log |
+| --- | --- | --- |
+| `auction` | `LogsDB.Transactions.KeepDays` | `game_auction_sale` |
+| `mail` | `LogsDB.Transactions.KeepDays` | `game_mail_transaction` |
+| `mail` | `MailSpam.KeepDays` | `game_mail_spam_log` |
+| `trade` | `LogsDB.Transactions.KeepDays` | `game_trade_transaction` |
+
+The setting works without a restart. `0`, or a value that is not a whole number, keeps every row. The
+Realm deletes at most 200 rows of each log a minute, so a large old log takes some days to shrink.
+Deleted rows are gone: export the log first if you need it.
+
+Auction receipts need no setting. They go 30 days after the Listing's deadline. After the update that
+brings this cleanup, `debug_repair_after_publish` must run once on each Shard, or the older receipts
+stay ([Old records](schema.md#old-records)).
+
 ## Verify the result
 
 Record the new PID, executable hash, start time, restart count and listener ownership. HTTP health
