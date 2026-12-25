@@ -16,7 +16,7 @@ are what recent runs took.
 | Runtime Scripts | Each push | 1 minute |
 | Contribution check | Each push and description edit, for an author who cannot write to this repository | Under a minute |
 | Conformance ratchet | Each push | Under a minute |
-| Native Host, job `host-tests` | Each push while the pull request is not a draft | Up to 20 minutes |
+| Native Host, job `host-tests` | Each push, unless the pull request is a draft or changes none of the files the Host builds from | Up to 20 minutes |
 | Module durable tests | The `full-ci` label | 45 to 70 minutes |
 | Native Host, the other jobs | The `full-ci` label | About 30 minutes |
 
