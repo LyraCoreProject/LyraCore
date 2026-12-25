@@ -12,7 +12,7 @@ prerequisites = []
 tests = [
     { path = "module/tests/conformance/tier1.rs", function = "readable_pages_matches_its_golden_trace", rung = "durable_module" },
     { path = "importer/src/world_import_locales.rs", function = "quest_two_and_greetings_keep_independent_translations", rung = "unit" },
-    { path = "crates/lyracore-protocol/src/world.rs", function = "goober_page_is_word_seven_of_the_template_query", rung = "unit" },
+    { path = "crates/lyracore-protocol/src/world.rs", function = "gameobject_query_carries_all_24_build_5875_data_words", rung = "unit" },
     { path = "module/tests/page_text.rs", function = "a_page_query_answers_every_page_of_the_chain_in_order", rung = "durable_module" },
     { path = "module/tests/page_text.rs", function = "a_missing_page_reads_as_item_page_missing_and_ends_the_chain", rung = "durable_module" },
     { path = "module/tests/page_text.rs", function = "reading_a_book_opens_its_page_and_a_character_below_its_level_is_refused", rung = "durable_module" },
