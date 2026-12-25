@@ -59,7 +59,11 @@ pub(crate) fn check_follow(ctx: &ReducerContext, row: PetFollowCheck) {
         .scheduled_id()
         .delete(row.scheduled_id);
     if let Some(pet) = ctx.db.game_world_entity().guid().find(row.pet_guid) {
-        super::cycle::refresh_follow(ctx, pet.guid, pet.instance_id);
+        crate::vmap::with_query_cache(|| {
+            crate::nav::with_cell_cache(|| {
+                super::cycle::refresh_follow(ctx, pet.guid, pet.instance_id);
+            });
+        });
         if ctx
             .db
             .game_world_entity()
