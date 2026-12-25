@@ -187,6 +187,9 @@ and one at a time. Checks that are not shared (`reload`, `retention`, `volatile-
 `connections`, `split-crowd`, `slow-readers`, `restart`, `accept-recovery` and the Shard checks) get their
 own Host; the workflow groups them.
 
+`python3 native-host/full_disk.py --host <binary>` runs a Disposable Host on a volume of 1 GiB and fills
+it. It needs Linux with user namespaces and no root access. The workflow does not run it.
+
 Each Disposable Host compiles the Module on its first publish unless it shares a compile cache. Set
 `LYRACORE_CHECK_WASM_CACHE` to an empty directory and run `check.py --warm-cache` once; every later
 Host of the run then takes the compiled code from it, as the workflow does. A development Host (`reload`,
