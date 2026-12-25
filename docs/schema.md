@@ -2906,11 +2906,15 @@ weather, item lifetimes, summon ends, relay scripts, Peer Calls and Character Tr
 
 `module/src/doze.rs` holds the rule. `WorldEntity::register` ends the doze in the transaction that
 places the Character, and the first creature pass follows within 125 ms.
-`debug_repair_after_publish` ends it too, and an empty Shard dozes again 60 seconds later. A change
-of pace deletes the timer row and inserts it with a new `scheduled_id`. **Never update a repeating
-timer in place in a transaction that can fail:** after the rollback the timer stays silent until a
-restart. A Shard whose creature pass has another interval, or that runs on the virtual clock of a
-conformance build, never dozes.
+`debug_repair_after_publish` ends it too. So does a respawn pass that fills its batch of 256, as after
+an import into an empty world; spawns that something else blocks do not count. An empty Shard dozes
+again 60 seconds later. At full pace a Shard looks for a Character once a second, so the doze starts 60
+to 61 seconds after the last one left.
+
+A change of pace deletes the timer row and inserts it with a new `scheduled_id`. **Never update a
+repeating timer in place in a transaction that can fail:** after the rollback the timer stays silent
+until a restart. A Shard whose creature pass has another interval, or that runs on the virtual clock of
+a conformance build, never dozes.
 
 ## 6. Descriptor field indices
 

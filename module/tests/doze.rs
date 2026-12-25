@@ -147,3 +147,40 @@ fn a_letter_an_auction_and_a_respawn_come_due_in_a_dozing_shard() {
     assert!(poll_until(2 * ONE_PASS, respawned));
     assert!(dozes(&shard));
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_dozing_shard_wakes_to_bring_up_a_full_batch_of_creatures() {
+    const COPIES: u64 = 300;
+    let (shard, _) = realm(Standalone::start("doze-respawns"));
+    let wolves = wolves_beside(&shard, "1", &[9.0, 12.0]);
+    let (master, wolf) = (&wolves[0], &wolves[1]);
+    // The copies of `wolf` cannot come up while its linked master waits for its own respawn.
+    shard.assert_sql(&format!(
+        "UPDATE game_creature_spawn SET respawn_secs = 3600 WHERE guid = {master}"
+    ));
+    shard.assert_call("debug_kill_creature", &["1", master]);
+    shard.assert_sql(&format!(
+        "INSERT INTO game_creature_spawn_link (source_guid, master_guid, requires_ready) \
+         VALUES ({wolf}, {master}, true)"
+    ));
+    leave(&shard);
+    shard.assert_call("debug_doze", &[]);
+    shard.assert_call("debug_queue_respawns", &[wolf, &COPIES.to_string()]);
+    let first: u64 = wolf.parse::<u64>().unwrap() + 1;
+    let copies = format!(
+        "SELECT guid FROM game_world_entity WHERE guid >= {first} AND guid < {}",
+        first + COPIES
+    );
+    let copies_up = || shard.query_rows(&copies).len() as u64;
+
+    std::thread::sleep(ONE_PASS);
+    assert_eq!(copies_up(), 0);
+    assert!(dozes(&shard), "blocked spawns do not keep the Shard awake");
+
+    shard.assert_sql(&format!(
+        "DELETE FROM game_creature_spawn_link WHERE source_guid = {wolf}"
+    ));
+    assert!(poll_until(ONE_PASS, || at_full_pace(&shard)));
+    assert!(poll_until(ONE_PASS, || copies_up() == COPIES));
+}

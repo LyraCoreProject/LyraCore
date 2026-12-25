@@ -145,14 +145,25 @@ the Shard answers no SQL and no reducer, but `GET /v1/database/<name>/logs` retu
 
 ### Going back to 0.1.0
 
-A later 0.1 Module lets parts of an unwatched world rest, in ways that the 0.1.0 Module does not know.
-To publish the 0.1.0 Module over the same data, do these steps in this order:
+**To go back, restore a copy from before the update.** Everything that players did since then is lost.
+Do not publish the 0.1.0 Module over the data of a later 0.1 Release. That Release has tables that
+0.1.0 does not have, and SpacetimeDB refuses to drop a table that holds rows, so the publish fails.
 
-1. Publish the 0.1.0 Module to every Shard.
-2. Call `debug_repair_after_publish` on every Shard. It arms the creature, melee and Aura timers that a
-   [dozing Shard](schema.md#a-dozing-shard) had slowed or removed.
-3. Restart the Native Host once. Until then, sleeping patrols are missing from the world, and some
-   creatures do not pulse their Auras. The restart ends every World Session, as the next section says.
+- **After a successful `lyracore update` of a project folder,** the copy is in
+  `.lyracore/backups/previous/`. It holds `native-data`, `native-jwt`, `native-owner-token` and
+  `project.json`. It holds no Packages and no other files of the folder. The next successful update
+  replaces it. To go back, stop the Realm, replace these four parts in `.lyracore/` with those of the
+  copy, and start the Realm with the 0.1.0 Release, which must be installed.
+- **If the update fails,** it puts the copy back itself. For an update that stopped halfway, follow
+  [Return to the copy](https://github.com/LyraCoreProject/lyracore-cli/blob/main/docs/commands.md#return-to-the-copy).
+- **With a backup of your own,** follow [Restore a backup](quickstart-release.md#restore-a-backup) for a
+  project folder, or [Prove recovery before publication](#prove-recovery-before-publication) for a
+  deployment.
+
+An Operator who builds an older Module that accepts the current schema can publish it over the data.
+Then call `debug_repair_after_publish` on every Shard, which arms the creature, melee and Aura timers
+that a [dozing Shard](schema.md#a-dozing-shard) had slowed or removed. After that, restart the Native
+Host once. Until the restart, sleeping patrols are missing and some creatures do not pulse their Auras.
 
 ### What a restart ends
 

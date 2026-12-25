@@ -4296,6 +4296,16 @@ function = "a_letter_an_auction_and_a_respawn_come_due_in_a_dozing_shard"
 rung = "durable_module"
 
 [[tests]]
+path = "module/tests/doze.rs"
+function = "a_dozing_shard_wakes_to_bring_up_a_full_batch_of_creatures"
+rung = "durable_module"
+
+[[tests]]
+path = "module/src/doze.rs"
+function = "a_shard_dozes_60_to_61_seconds_after_its_last_character"
+rung = "unit"
+
+[[tests]]
 path = "module/src/creatures/cycle/harness.rs"
 function = "a_dozing_pass_ends_a_leg_and_sets_no_creature_off"
 rung = "unit"
