@@ -3,8 +3,9 @@ use std::collections::HashSet;
 use spacetimedb::ReducerContext;
 use spacetimedb::{table, Table};
 
+use super::engine::{evaluate, EventAiWorld};
 use super::mobility::game_creature_ai_summon_origin;
-use super::{EventAiRequest, EventContext, EventKind};
+use super::{CreatureState, DefinitionRevision, EventAiRequest, EventContext, EventKind};
 use crate::creatures::cycle::{aq_trash, formation_slot, Home, Point};
 use crate::creatures::patrol;
 use crate::creatures::tick::CreaturePathPoint;
@@ -310,7 +311,7 @@ fn active_spawns_wake_cells_in_instances_and_where_they_move_their_neighbours() 
 }
 
 crate::game_hook!(on_creature_spawn, fn creature_ai_on_creature_spawn(ctx, payload) {
-    let Some(creature) = ctx.db.game_world_entity().guid().find(payload.guid) else {
+    let Some(creature) = crate::pass::unit(ctx, payload.guid) else {
         return;
     };
     if creature.dead {
@@ -441,15 +442,9 @@ crate::game_hook!(on_creature_spawn, fn creature_ai_on_creature_spawn(ctx, paylo
     crate::creatures::viscidus::created(ctx, &creature);
 crate::creatures::naxx_hazards::created(ctx, &creature);
     super::scourge::created(ctx, &creature);
-    evaluate_edge(
-        ctx,
-        EventKind::OnSpawn,
-        payload.guid,
-        None,
-        None,
-        None,
-        false,
-    );
+    evaluate_spawn(&mut super::engine::DatabaseWorld::new(ctx), payload.guid, || {
+        edge_context(ctx, EventKind::OnSpawn, payload.guid, None, None, None, false)
+    });
     crate::creatures::ruins::reset(ctx, &creature);
 });
 
@@ -1690,6 +1685,25 @@ fn end_engagement(ctx: &ReducerContext, creature_guid: u64, reset_phase: bool) {
             state.engagement_id = engagement_id;
             rule_state.id().update(state);
         }
+    }
+}
+
+/// Evaluates `OnSpawn` for a new creature. Without a rule for it and without AI state, the result
+/// of that is only the adopted definition revision, so this does no more than adopt it.
+pub(crate) fn evaluate_spawn<W: EventAiWorld>(
+    world: &mut W,
+    creature_guid: u64,
+    context: impl FnOnce() -> EventContext,
+) {
+    let definition = world.eventai_definition(creature_guid);
+    let has_spawn_rule = definition
+        .rules
+        .iter()
+        .any(|rule| rule.event.kind() == EventKind::OnSpawn);
+    if has_spawn_rule || world.eventai_creature_state(creature_guid) != CreatureState::default() {
+        evaluate(world, EventAiRequest::Edge(context()));
+    } else if definition.revision != DefinitionRevision::default() {
+        world.adopt_eventai_revision(creature_guid, definition.revision);
     }
 }
 
