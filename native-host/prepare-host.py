@@ -109,7 +109,7 @@ def main():
             shutil.copyfile(source, target)
     if args.build:
         env = dict(os.environ, CARGO_BUILD_JOBS=os.environ.get('CARGO_BUILD_JOBS', '3'),
-            CARGO_PROFILE_RELEASE_DEBUG='0', CARGO_PROFILE_RELEASE_LTO='false')
+            CARGO_PROFILE_RELEASE_DEBUG='0')
         subprocess.run(['cargo', f'+{host_toolchain()}', 'build', '--release', '--locked', '-p', 'spacetimedb-standalone'], cwd=checkout, env=env, check=True)
     print(checkout / 'target/release/spacetimedb-standalone')
 
