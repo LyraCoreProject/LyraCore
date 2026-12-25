@@ -166,6 +166,36 @@ spacetime call --server "$SPACETIME_SERVER" lyracore -- discard_vmap_generation 
 Deleting rows does not shrink history already written: older snapshots and commit-log segments keep
 the rows until the [history pruner](./disk-policy.md#history-pruner) deletes them.
 
+## Chunk formats
+
+The importer writes each chunk in the shared corners format, which needs much less memory than the
+format of the 0.1.0 importer ([schema](../schema.md#game_vmap_generation_chunk-modulesrcvmaprs)). The
+Module reads both, so a Realm that keeps its old rows works as before. It gains the memory only after
+a new vmap import, which makes a new generation with a new id for each map. If the old generation had
+Navigation Coverage, prepare it again, as after any new generation.
+
+The 0.1.0 Module cannot read the new format. It refuses such a chunk at import. A Realm that goes back to
+0.1.0 with new rows has no static collision until its geometry is imported again with the 0.1.0 importer.
+
+### Query time
+
+This compares one line of sight query over a synthetic building in both formats. It needs no Realm:
+
+```bash
+cargo test --release -p lyracore-shared collision_query_time -- --ignored --nocapture
+```
+
+This packs the whole stock world from a client, checks that both formats give the same triangles, and
+prints their size and decode time. It writes no Realm. The spool needs a few GB under `TMPDIR`:
+
+```bash
+LYRACORE_CLIENT_DATA="$CLIENT_DATA" cargo test --release -p lyracore-importer \
+  --bin lyracore-importer stock_collision_formats -- --ignored --nocapture
+```
+
+On a Realm, `debug_bench_los` with `exact` true times the same queries in the Module. Run it before and
+after the new import.
+
 ## Movement height checks
 
 The Flight and Under-world movement violations (kinds 5 and 6 in `game_movement_violation`) cast a

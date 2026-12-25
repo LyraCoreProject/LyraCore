@@ -1,6 +1,6 @@
 use anyhow::{bail, Context, Result};
 use lyracore_shared::terrain::cell_key;
-use lyracore_shared::vmap::{encode, TriClass, VmapTri, HEADER_BYTES, TRI_BYTES};
+use lyracore_shared::vmap::{encode_shared_corners, TriClass, VmapTri};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs::{self, File, OpenOptions};
@@ -200,9 +200,16 @@ impl VmapSpool {
     }
 
     fn for_each_shard(&self, key: u64, mut emit: impl FnMut(Vec<u8>) -> Result<()>) -> Result<()> {
+        self.for_each_shard_tris(key, |tris| emit(encode_shared_corners(tris)))
+    }
+
+    fn for_each_shard_tris(
+        &self,
+        key: u64,
+        mut emit: impl FnMut(&[VmapTri]) -> Result<()>,
+    ) -> Result<()> {
         let mut file = std::io::BufReader::new(File::open(self.path(key))?);
-        let per_shard = ((MAX_ROW_TRI_BYTES - HEADER_BYTES) / TRI_BYTES).max(1);
-        let mut tris = Vec::with_capacity(per_shard);
+        let mut tris = Vec::with_capacity(SHARD_TRIANGLES);
         loop {
             let mut bytes = [0u8; SPOOL_RECORD_BYTES];
             match file.read(&mut bytes[..1])? {
@@ -239,13 +246,13 @@ impl VmapSpool {
                 tag => bail!("invalid vmap spool class {tag}"),
             };
             tris.push(VmapTri { verts, class });
-            if tris.len() == per_shard {
-                emit(encode(&tris))?;
+            if tris.len() == SHARD_TRIANGLES {
+                emit(&tris)?;
                 tris.clear();
             }
         }
         if !tris.is_empty() {
-            emit(encode(&tris))?;
+            emit(&tris)?;
         }
         Ok(())
     }
@@ -1863,7 +1870,7 @@ const APPEND_BATCH_BYTES: usize = 1024 * 1024;
 const COVERAGE_BATCH_BYTES: usize = 28_000;
 
 // Splits a cell into stored shard rows; another value changes generation ids and manifests.
-const MAX_ROW_TRI_BYTES: usize = 20_000;
+const SHARD_TRIANGLES: usize = 444;
 
 // The 45-byte spool records occupy at most 22.5 MB per Instance Vmap Slice.
 const MAX_INSTANCE_SELECTED_TRI_REFS: usize = 500_000;
@@ -2169,6 +2176,84 @@ mod tests {
             );
             assert!(plan.world_tris > 0);
         }
+        Ok(())
+    }
+
+    #[derive(Default)]
+    struct FormatTotals {
+        rows: usize,
+        triangles: usize,
+        full_bytes: usize,
+        shared_bytes: usize,
+        full_decode: std::time::Duration,
+        shared_decode: std::time::Duration,
+    }
+
+    fn compare_formats(plan: &VmapPlan, totals: &mut FormatTotals) -> Result<()> {
+        let bits = |tris: &[VmapTri]| {
+            tris.iter()
+                .map(|t| (t.verts.map(|v| v.map(f32::to_bits)), t.class))
+                .collect::<Vec<_>>()
+        };
+        let timed = |blob: &[u8], spent: &mut std::time::Duration| {
+            let start = std::time::Instant::now();
+            let tris = lyracore_shared::vmap::decode(blob).unwrap();
+            *spent += start.elapsed();
+            tris
+        };
+        for &key in &plan.keys {
+            plan.spool.for_each_shard_tris(key, |tris| {
+                let full = lyracore_shared::vmap::encode(tris);
+                let shared = encode_shared_corners(tris);
+                let from_full = timed(&full, &mut totals.full_decode);
+                let from_shared = timed(&shared, &mut totals.shared_decode);
+                anyhow::ensure!(
+                    bits(&from_full) == bits(tris) && bits(&from_shared) == bits(tris),
+                    "map {} cell {key} differs between the formats",
+                    plan.map_id
+                );
+                totals.rows += 1;
+                totals.triangles += tris.len();
+                totals.full_bytes += full.len();
+                totals.shared_bytes += shared.len();
+                Ok(())
+            })?;
+        }
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "requires the Operator's LYRACORE_CLIENT_DATA"]
+    fn stock_collision_formats_hold_the_same_triangles() -> Result<()> {
+        use crate::world_import_scope::{WorldImportProfile, WorldImportScope};
+        let data =
+            PathBuf::from(std::env::var_os("LYRACORE_CLIENT_DATA").context("missing client data")?);
+        let mut chain = crate::collision::open_geometry_chain(&data)?;
+        let scope = WorldImportScope::canonical(WorldImportProfile::parse("full-world")?)?;
+        let maps = scope
+            .whole_maps
+            .iter()
+            .map(|&map| u32::try_from(map))
+            .collect::<Result<_, _>>()?;
+        let mut totals = FormatTotals::default();
+        for plan in whole_instance_plans(&mut chain, &data, maps, "stock")? {
+            compare_formats(&plan, &mut totals)?;
+        }
+        for slice in &scope.bounded_slices {
+            let plan = build_plan(&mut chain, slice.map_id, &[slice], "stock", true)?;
+            compare_formats(&plan, &mut totals)?;
+        }
+        let nanos = |spent: std::time::Duration| spent.as_nanos() as f64 / totals.triangles as f64;
+        println!(
+            "rows={} triangles={} full_bytes={} shared_bytes={} full_ns_per_triangle={:.1} shared_ns_per_triangle={:.1}",
+            totals.rows,
+            totals.triangles,
+            totals.full_bytes,
+            totals.shared_bytes,
+            nanos(totals.full_decode),
+            nanos(totals.shared_decode),
+        );
+        assert!(totals.shared_bytes * 3 < totals.full_bytes);
         Ok(())
     }
 
@@ -2501,13 +2586,16 @@ mod tests {
     }
 
     #[test]
-    fn a_dense_cell_splits_into_byte_capped_shards_that_reassemble_exactly() {
+    fn a_dense_cell_splits_into_capped_shards_that_reassemble_exactly() {
         let tris: Vec<VmapTri> = (0..444 * 3 + 7)
             .map(|i| tri_at(0.0, 0.0, i as f32, 1.0, TriClass::M2))
             .collect();
         let shards = spooled_shards(80, 1, &tris);
-        let sizes: Vec<usize> = shards.iter().map(Vec::len).collect();
-        assert_eq!(sizes, [19_985, 19_985, 19_985, 320]);
+        let counts: Vec<usize> = shards
+            .iter()
+            .map(|blob| lyracore_shared::vmap::triangle_count(blob).unwrap())
+            .collect();
+        assert_eq!(counts, [444, 444, 444, 7]);
         let reassembled: Vec<VmapTri> = shards
             .iter()
             .flat_map(|blob| lyracore_shared::vmap::decode(blob).unwrap())
@@ -2906,7 +2994,7 @@ mod tests {
     fn append_batches_fill_to_the_byte_cap_and_keep_every_row_in_order() {
         let rows: Vec<String> = (0..60)
             .map(|ordinal| {
-                let blob = vec![0xab; MAX_ROW_TRI_BYTES];
+                let blob = vec![0xab; 20_000];
                 format!("{ordinal},1,65535,65535,{}", crate::load::hex_text(&blob))
             })
             .collect();
