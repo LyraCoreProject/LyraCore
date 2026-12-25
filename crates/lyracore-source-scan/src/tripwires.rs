@@ -1043,8 +1043,9 @@ mod equipped_summary_tripwire {
         "ops::resistance_template",
         "temporary_enchant_id",
     ];
-    const SCOPES: [&str; 5] = [
+    const SCOPES: [&str; 6] = [
         "module/src/combat/swing.rs",
+        "module/src/creatures/tick/lifecycle.rs",
         "module/src/creatures/tick/mod.rs",
         "module/src/spell/cast/resolve.rs",
         "module/src/spell/effects.rs",
