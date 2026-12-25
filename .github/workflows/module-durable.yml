@@ -33,11 +33,33 @@ permissions:
 # A PR runs these jobs once, when the full-ci label is added.
 # Later pushes skip them; remove the label and add it again to rerun them. Pushes to main run them too.
 jobs:
-  durable:
+  # The shards test one fixture Module, so one job builds it for all of them.
+  module:
     if: >-
       github.event_name == 'push' ||
       (github.event.action == 'labeled' && github.event.label.name == 'full-ci')
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+      - name: Build the module wasm
+        run: cargo build --release --target wasm32-unknown-unknown -p lyracore-module --features=debug_reducers,package_test_fixture,conformance_test_fixture
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: fixture-module
+          path: target/wasm32-unknown-unknown/release/lyracore_module.wasm
+          if-no-files-found: error
+          retention-days: 7
+
+  durable:
+    needs: module
+    runs-on: ubuntu-latest
+    env:
+      # The Module that the `module` job built.
+      LYRACORE_TEST_FIXTURE_MODULE: ${{ github.workspace }}/fixture-module/lyracore_module.wasm
     # Shard 2 runs native_conformance alone. Main also repeats the roll checks with the merge seed.
     timeout-minutes: ${{ matrix.shard == 2 && (github.event_name == 'push' && 120 || 90) || 60 }}
     strategy:
@@ -57,12 +79,14 @@ jobs:
         if: matrix.shard == 0
         run: python3 -m unittest discover -s scripts/tests
 
-      - name: Build the module wasm
-        run: cargo build --release --target wasm32-unknown-unknown -p lyracore-module --features=debug_reducers,package_test_fixture,conformance_test_fixture
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: fixture-module
+          path: fixture-module
 
       - name: Check the IDC bindings match the Module's idc_ reducers
         if: matrix.shard == 0
-        run: python3 scripts/idc-bindings.py target/wasm32-unknown-unknown/release/lyracore_module.wasm --check
+        run: python3 scripts/idc-bindings.py "$LYRACORE_TEST_FIXTURE_MODULE" --check
 
       - name: Check populated items reimports
         if: matrix.shard == 0
@@ -91,29 +115,17 @@ jobs:
           mapfile -t targets < <(python3 scripts/durable-test-targets.py "${{ matrix.shard }}")
           [ "${#targets[@]}" -gt 0 ]
           args=()
-          gate=()
           for target in "${targets[@]}"; do
-            case "$target" in
-              native_debug_gate) gate+=(--test "$target") ;;
-              *) args+=(--test "$target") ;;
-            esac
+            args+=(--test "$target")
             if [ "$target" = native_conformance ]; then
               echo "conformance=true" >> "$GITHUB_OUTPUT"
             fi
           done
           echo "targets: ${targets[*]}"
-          libtest=(--ignored --test-threads="$(nproc)" --skip deadmines)
-          cargo test -p lyracore-module "${args[@]}" "${gate[@]}" --no-run
+          cargo test -p lyracore-module "${args[@]}" --no-run
           # Every target runs even after one fails, so one run reports every failure.
-          status=0
-          if [ "${#args[@]}" -gt 0 ]; then
-            cargo test -p lyracore-module "${args[@]}" --no-fail-fast -- "${libtest[@]}" || status=1
-          fi
-          # These targets replace the fixture Wasm, so they run last and no target pays the rebuild.
-          if [ "${#gate[@]}" -gt 0 ]; then
-            cargo test -p lyracore-module "${gate[@]}" --no-fail-fast -- "${libtest[@]}" || status=1
-          fi
-          exit "$status"
+          cargo test -p lyracore-module "${args[@]}" --no-fail-fast -- \
+            --ignored --test-threads="$(nproc)" --skip deadmines
 
       - name: Check white melee with the merge commit seed
         if: ${{ !cancelled() && github.event_name == 'push' && steps.durable-suite.outputs.conformance == 'true' }}

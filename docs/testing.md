@@ -143,9 +143,10 @@ The Deadmines targets need the separately installed dungeons Package, so CI skip
 `scripts/durable-test-targets.py` assigns targets to the CI jobs by the durations in
 `.github/durable-test-seconds.json`; refresh them with `scripts/durable-test-seconds.py RUN_ID...`; its
 `--help` says how. One job owns `native_conformance`, whose weight is set by hand in that file.
-`native_debug_gate` builds the Module with other features, and this replaces the fixture build, so
-the workflow runs it in the last group and no other target rebuilds the fixture. Keep a step that
-needs the fixture build out of that group, or expect about 100 seconds more.
+The workflow builds the fixture Module in one job. The other jobs read it from
+`LYRACORE_TEST_FIXTURE_MODULE`; without that variable a test builds the Module itself.
+`native_debug_gate` always builds the Module, with other features, and this replaces the fixture in
+`target`. After it, a local run without the variable builds the fixture again.
 
 The `debug_accelerate_session_reaper` control is for disposable test instances; its shorter interval
 persists if used on an existing Shard.
