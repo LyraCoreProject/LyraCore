@@ -46,14 +46,13 @@ pub(crate) fn forget_removed_packages(ctx: &ReducerContext) {
 #[reducer]
 pub fn teardown_package(ctx: &ReducerContext, package_name: String) -> Result<(), String> {
     crate::helpers::require_operator(ctx)?;
-    let ident = ident(&package_name);
     let package = crate::GAME_PACKAGES
         .iter()
-        .find(|package| package.name == ident)
+        .find(|package| package.name == ident(&package_name))
         .ok_or_else(|| format!("{package_name} is not a Package this build compiles"))?;
     crate::native::package_creation::require_settled(ctx, &package_name)?;
     crate::native::package_relocation::require_settled(ctx, &package_name)?;
-    let characters = package_characters(ctx, package, &package_name);
+    let characters = package_characters(ctx, package);
     if let Some(guid) = characters.iter().find(|&&guid| crossing(ctx, guid)) {
         return Err(format!(
             "Character {guid} is crossing between Shards; retry the teardown once it arrives"
@@ -65,11 +64,11 @@ pub fn teardown_package(ctx: &ReducerContext, package_name: String) -> Result<()
         .db
         .game_package_teardown()
         .package_name()
-        .find(ident.clone())
+        .find(package.name.to_string())
         .is_none()
     {
         ctx.db.game_package_teardown().insert(PackageTeardown {
-            package_name: ident.clone(),
+            package_name: package.name.to_string(),
         });
     }
     crate::native::package_creation::clear_results(ctx, &package_name);
@@ -82,8 +81,8 @@ pub fn teardown_package(ctx: &ReducerContext, package_name: String) -> Result<()
     }
     let config = ctx.db.game_package_config();
     for row in config
-        .by_package_key()
-        .filter(package_name.as_str())
+        .iter()
+        .filter(|row| ident(&row.package_name) == package.name)
         .collect::<Vec<_>>()
     {
         config.id().delete(row.id);
@@ -92,17 +91,13 @@ pub fn teardown_package(ctx: &ReducerContext, package_name: String) -> Result<()
     Ok(())
 }
 
-fn package_characters(
-    ctx: &ReducerContext,
-    package: &InstalledPackage,
-    package_name: &str,
-) -> Vec<u64> {
+fn package_characters(ctx: &ReducerContext, package: &InstalledPackage) -> Vec<u64> {
     let mut guids: Vec<u64> = package.characters.map_or_else(Vec::new, |read| read(ctx));
     for account in ctx
         .db
         .game_package_account()
-        .package_name()
-        .filter(package_name)
+        .iter()
+        .filter(|account| ident(&account.package_name) == package.name)
     {
         guids.extend(
             ctx.db
