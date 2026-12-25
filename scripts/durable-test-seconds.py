@@ -81,6 +81,8 @@ def measure_run(run):
         sys.exit(f"run {run} did not succeed")
     targets, extra = {}, {}
     for job in data["jobs"]:
+        if job["name"] == "scoreboard":
+            continue
         name = JOB_NAME.fullmatch(job["name"])
         if name is None:
             sys.exit(f"run {run} has a job named {job['name']!r}, not 'durable (N)'")

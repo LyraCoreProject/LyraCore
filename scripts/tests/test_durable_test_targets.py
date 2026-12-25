@@ -5,6 +5,7 @@ import subprocess
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -139,6 +140,16 @@ class RefreshTests(unittest.TestCase):
             "a.rs", "native_conformance.rs"
         )
         self.assertEqual(refresher.suite_target_seconds(log), {})
+
+    def test_a_run_is_measured_without_its_scoreboard_job(self):
+        jobs = [
+            {"name": "durable (0)", "databaseId": 1, "steps": []},
+            {"name": "scoreboard", "databaseId": 2, "steps": []},
+        ]
+        log = "2026-01-01T00:00:00.0000000Z targets: white_melee_outcomes\n"
+        replies = [json.dumps({"conclusion": "success", "jobs": jobs}), log]
+        with mock.patch.object(refresher, "gh", side_effect=replies):
+            self.assertEqual(refresher.measure_run(1), ({}, [0]))
 
     def test_a_target_runs_until_the_next_one_starts_and_the_last_until_its_step_ends(self):
         seconds = refresher.suite_target_seconds(SUITE_LOG)
