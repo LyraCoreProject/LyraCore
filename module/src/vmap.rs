@@ -1011,26 +1011,34 @@ pub(crate) fn imported_geometry(ctx: &ReducerContext, map_id: u32, whole: bool) 
         || whole_instance_ready(
             map_id,
             &active.selection_identity,
-            ctx.db
-                .game_vmap_generation_chunk()
-                .by_generation()
-                .filter(&active.id)
-                .map(|chunk| triangle_count(&chunk.blob).unwrap_or(0)),
+            active.expected_chunks,
+            active.expected_bytes,
+            || {
+                ctx.db
+                    .game_vmap_generation_chunk()
+                    .by_generation()
+                    .filter(&active.id)
+                    .map(|chunk| triangle_count(&chunk.blob).unwrap_or(0))
+                    .sum()
+            },
         )
 }
 
+// The Host reads the whole index range before the first row, so count rows only when few bytes hold them.
 fn whole_instance_ready(
     map_id: u32,
     selection: &str,
-    mut chunk_triangles: impl Iterator<Item = usize>,
+    chunks: u32,
+    bytes: u64,
+    count_triangles: impl FnOnce() -> usize,
 ) -> bool {
-    use lyracore_shared::vmap::{whole_instance_selection, MIN_INSTANCE_TRIANGLES};
-    let mut total = 0;
+    use lyracore_shared::vmap::{
+        whole_instance_selection, HEADER_BYTES, MAX_TRI_BYTES, MIN_INSTANCE_TRIANGLES,
+    };
+    let enough_bytes =
+        u64::from(chunks) * HEADER_BYTES as u64 + (MIN_INSTANCE_TRIANGLES * MAX_TRI_BYTES) as u64;
     selection == whole_instance_selection(map_id)
-        && chunk_triangles.any(|triangles| {
-            total += triangles;
-            total >= MIN_INSTANCE_TRIANGLES
-        })
+        && (bytes >= enough_bytes || count_triangles() >= MIN_INSTANCE_TRIANGLES)
 }
 
 pub(crate) fn active_generation_id(ctx: &ReducerContext, map_id: u32) -> Option<u64> {
@@ -1484,18 +1492,18 @@ mod tests {
     #[test]
     fn whole_instance_readiness_rejects_an_entrance_slice_wrong_map_and_tiny_generation() {
         let selection = "map=36;whole-instance";
-        let ready = |map_id, selection: &str, chunks: &[usize]| {
-            whole_instance_ready(map_id, selection, chunks.iter().copied())
-        };
-        assert!(ready(36, selection, &[100]));
-        assert!(ready(36, selection, &[40, 60]));
-        assert!(!ready(36, selection, &[40, 59]));
-        assert!(!ready(36, selection, &[]));
-        assert!(!ready(33, selection, &[100]));
-        assert!(!ready(
+        let unread = || panic!("enough bytes need no row read");
+        assert!(whole_instance_ready(36, selection, 2, 5_010, unread));
+        assert!(whole_instance_ready(36, selection, 2, 5_009, || 100));
+        assert!(whole_instance_ready(36, selection, 1, 1_300, || 100));
+        assert!(!whole_instance_ready(36, selection, 2, 4_465, || 99));
+        assert!(!whole_instance_ready(33, selection, 1, 180_000, unread));
+        assert!(!whole_instance_ready(
             36,
             "map=36;instance-slice=deadmines-entry-exit",
-            &[4_000]
+            9,
+            180_000,
+            unread
         ));
     }
 

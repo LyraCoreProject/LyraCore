@@ -36,6 +36,8 @@ const CLASS_BYTES: usize = 1 + 4 + 4;
 const CORNER_BYTES: usize = 3 * 4;
 // Full corners triangle layout: class, nine f32 coordinates.
 pub const TRI_BYTES: usize = CLASS_BYTES + 3 * CORNER_BYTES;
+// The most a triangle takes in either format: a run of its own and three new corners.
+pub const MAX_TRI_BYTES: usize = CLASS_BYTES + 2 + 3 * (1 + CORNER_BYTES);
 // Header layout: version u8, triangle count u32 little-endian.
 pub const HEADER_BYTES: usize = 5;
 
@@ -731,6 +733,24 @@ mod tests {
         assert_eq!(decode(&encode_shared_corners(&[])).unwrap(), []);
     }
 
+    #[test]
+    fn a_triangle_that_shares_nothing_takes_the_most_bytes() {
+        let tris: Vec<VmapTri> = (0..100u32)
+            .map(|group_id| {
+                tri(
+                    group_id as f32,
+                    TriClass::Liquid {
+                        group_id,
+                        magma: false,
+                    },
+                )
+            })
+            .collect();
+        let most = HEADER_BYTES + tris.len() * MAX_TRI_BYTES;
+        assert_eq!(encode_shared_corners(&tris).len(), most);
+        assert!(encode(&tris).len() < most);
+    }
+
     fn assert_formats_agree(tris: &[VmapTri]) {
         let bits = |tris: &[VmapTri]| {
             tris.iter()
@@ -760,7 +780,7 @@ mod tests {
             },
             _ => TriClass::Liquid {
                 group_id: id,
-                magma: id % 2 == 0,
+                magma: id.is_multiple_of(2),
             },
         }
     }
