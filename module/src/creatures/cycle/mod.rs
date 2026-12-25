@@ -5,7 +5,7 @@ use spacetimedb::log;
 use super::ai::{
     aggro_radius, feared_flee_step, finite_point, flee_step, hp_pct_below, is_aggro_candidate,
     leg_in_flight, leg_toward, nearest_waypoint_idx, next_waypoint_idx, spline_t, stealth_response,
-    wander_point, StealthResponse, CHASE_LEASH_SQ, FLEE_LEG_YD, WANDER_RADIUS,
+    wait_ends_ms, wander_point, StealthResponse, CHASE_LEASH_SQ, FLEE_LEG_YD, WANDER_RADIUS,
 };
 use super::cast_condition;
 use super::eventai::{EventAiRequest, MovementInform};
@@ -1337,7 +1337,7 @@ fn patrol_destination<W: IdleSink + MotionSink>(
             facing: here.facing,
             progress: PatrolProgress {
                 reached: here.id,
-                wander_ends_ms: wanders.then(|| tick.now_ms.wrapping_add(here.wait_ms)),
+                wander_ends_ms: wanders.then(|| wait_ends_ms(tick.now_ms, here.wait_ms)),
                 wander_steps: 0,
             },
             script_id: here.script_id,
