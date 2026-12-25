@@ -139,8 +139,22 @@ fn scaled_pool(current: u32, old: u32, new: u32) -> u32 {
     ((new as f32 * percent / 100.0) as u32).min(new)
 }
 
+thread_local! {
+    static HELD_SHEET: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) };
+}
+
+/// Computes the unit's sheet once, after `body`. Until then its sheet columns are out of date.
+pub(crate) fn recompute_sheet_once(ctx: &ReducerContext, unit_guid: u64, body: impl FnOnce()) {
+    let outer = HELD_SHEET.replace(Some(unit_guid));
+    body();
+    HELD_SHEET.set(outer);
+    recompute_sheet(ctx, unit_guid);
+}
+
 pub(crate) fn recompute_sheet(ctx: &ReducerContext, unit_guid: u64) {
-    crate::pass::run(ctx, || write_sheet(ctx, unit_guid));
+    if HELD_SHEET.get() != Some(unit_guid) {
+        crate::pass::run(ctx, || write_sheet(ctx, unit_guid));
+    }
 }
 
 fn write_sheet(ctx: &ReducerContext, unit_guid: u64) {
