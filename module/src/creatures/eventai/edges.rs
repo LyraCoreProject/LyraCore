@@ -823,7 +823,6 @@ pub(crate) fn movement_inform(
         return false;
     };
     if let super::MovementInform::Waypoint(point) = arrival {
-        crate::encounter::blackrock_depths::grimstone_arrived(ctx, &creature, point);
         if demetria::arrived(ctx, &creature, point) {
             return true;
         }
