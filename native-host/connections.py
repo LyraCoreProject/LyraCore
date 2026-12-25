@@ -5,6 +5,7 @@ import time
 from headless import creates
 
 HEARTBEAT = 0xee
+CHAR_CREATE = 0x36
 LOGIN = 0x3d
 LOGIN_FAILED = 0x41
 CROWD = 50
@@ -22,39 +23,79 @@ def check(host):
 
 
 def check_crowd(host):
-    """A crowd enters at once. One client leaves and one is refused, and neither holds up the rest."""
     stayed = host.enter_world('Stayed', at=(0, 0, 0, 0))
-    names = [f'Crowd{chr(97 + index // 26)}{chr(97 + index % 26)}' for index in range(CROWD)]
-    crowd = [(host.character(name, at=(0, 5, 0, 0)), host.connect(name.upper())) for name in names]
-    host.account('REFUSED')
-    refused = host.connect('REFUSED')
-    for client in [refused, *(client for _, client in crowd)]:
-        opcode, body = client.read()
-        assert (opcode, body[:1]) == (0x1ee, b'\x0c'), (hex(opcode), body.hex())
-    stayed.collect()
+    crowd = [(host.character(name, at=(0, 5, 0, 0)), host.connect(name.upper())) for name in crowd_names()]
+    for _, client in crowd:
+        admitted(client)
+    enter_at_once(host, stayed, crowd)
 
-    left = crowd.pop(CROWD // 2)
+
+def check_split_crowd(host):
+    """The crowd selects its Characters on the Realm Shard and enters the World Shard by Handoff."""
+    world = host.add_database()
+    host.call('debug_seed_scenario_fixtures', database=world)
+    host.call('native_set_world_settings', ['Welcome to LyraCore.', True, 1, False], database=world)
+    host.call('operator_add_peer_shard', [host.identity(world), 'world'])
+    host.call('operator_add_peer_shard', [host.identity(), 'realm'], database=world)
+    host.call('operator_set_shard_role', [{'some': {'realm': host.identity(world)}}])
+    host.call('operator_set_shard_role', [{'some': {'world': host.identity()}}], database=world)
+    host.wait_until(lambda: len(host.rows('SELECT world FROM game_character_names_ready')) == 1,
+                    'World names did not arrive', timeout=20)
+
+    def select(name):
+        host.account(name.upper())
+        client = admitted(host.connect(name.upper()))
+        client.send(CHAR_CREATE, name.encode() + b'\0' + bytes([1, 1, 0, 0, 0, 0, 0, 0, 0]))
+        assert client.read() == (0x3a, b'\x2e')
+        guid = host.rows(f"SELECT guid FROM game_character WHERE name = '{name}'", world)[0][0]
+        host.sql(f'UPDATE game_character SET x = 0, y = 0, z = 0 WHERE guid = {guid}', world)
+        return guid, client
+
+    guid, stayed = select('Stayed')
+    stayed.send(LOGIN, struct.pack('<Q', guid))
+    while guid not in creates([stayed.read()]):
+        pass
+    enter_at_once(host, stayed, [select(name) for name in crowd_names()])
+
+
+def crowd_names():
+    return [f'Crowd{chr(97 + index // 26)}{chr(97 + index % 26)}' for index in range(CROWD)]
+
+
+def admitted(client):
+    opcode, body = client.read()
+    assert (opcode, body[:1]) == (0x1ee, b'\x0c'), (hex(opcode), body.hex())
+    return client
+
+
+def enter_at_once(host, stayed, crowd):
+    """One client of the crowd leaves and one is refused. Neither holds up the rest."""
+    host.account('REFUSED')
+    refused = admitted(host.connect('REFUSED'))
+    stayed.collect()
+    left_guid, left = crowd.pop(CROWD // 2)
     started = time.monotonic()
     for guid, client in crowd[:CROWD // 2]:
         client.send(LOGIN, struct.pack('<Q', guid))
-    left[1].send(LOGIN, struct.pack('<Q', left[0]))
-    left[1].close()
+    left.send(LOGIN, struct.pack('<Q', left_guid))
+    left.close()
     refused.send(LOGIN, struct.pack('<Q', 0xffffff))
     for guid, client in crowd[CROWD // 2:]:
         client.send(LOGIN, struct.pack('<Q', guid))
 
-    guids = {guid for guid, _ in crowd}
-    pings, seen = [], set()
-    while not guids <= seen:
+    missing = {guid for guid, _ in crowd}
+    pings = []
+    while True:
         pinged = time.monotonic()
-        seen.update(creates(stayed.collect()))
+        missing.difference_update(creates(stayed.collect()))
+        if not missing:
+            break
         pings.append(time.monotonic() - pinged)
-        assert time.monotonic() - started < 20, f'{len(guids - seen)} of {len(guids)} Characters did not enter'
-    elapsed = time.monotonic() - started
-    print(f'{len(guids)} Characters entered in {elapsed:.2f} s; '
-          f'the longest ping of the player who stayed took {max(pings) * 1000:.0f} ms', flush=True)
-    # Without turns, a ping waits behind every entry of the crowd.
-    assert max(pings) < max(0.25, elapsed / 2), pings
+        assert time.monotonic() - started < 20, f'{len(missing)} of {len(crowd)} Characters did not enter'
+    # Without turns, the first ping waits behind the whole crowd.
+    assert len(pings) >= 5, f'the player who stayed had {len(pings)} pings answered while the crowd entered'
+    print(f'{len(crowd)} Characters entered in {time.monotonic() - started:.2f} s; the player who stayed had '
+          f'{len(pings)} pings answered meanwhile, the slowest in {max(pings) * 1000:.0f} ms', flush=True)
     for guid, client in crowd:
         assert guid in creates(client.collect()), guid
     assert any(opcode == LOGIN_FAILED for opcode, _ in refused.collect())
@@ -63,15 +104,23 @@ def check_crowd(host):
 def check_silence(host):
     """A client that takes output but sends nothing is, to the Host, one whose link is gone. One that loads
     a far teleport is silent for as long and stays."""
+    def settled(name):
+        """A client whose answer to a far teleport has ended the longer limit of its login."""
+        client = host.enter_world(name, at=(0, 5, 0, 0))
+        for map_id, x in ((1, 20), (0, 5)):
+            host.call('debug_teleport', [client.guid, map_id, x, 0, 0, 0])
+            assert client.guid in creates(client.collect()), 'the far teleport did not finish'
+        return client
+
     host.account('SELECTING')
-    selecting = host.connect('SELECTING')
-    assert selecting.read()[0] == 0x1ee
+    selecting = admitted(host.connect('SELECTING'))
+    selecting.collect()
     mover = host.enter_world('Mover', at=(0, 0, 0, 0))
-    idle = host.enter_world('Idle', at=(0, 5, 0, 0))
-    loading = host.enter_world('Loading', at=(0, 5, 0, 0))
+    idle = settled('Idle')
+    loading = settled('Loading')
     host.call('debug_teleport', [loading.guid, 1, 20, 0, 0, 0])
     assert any(opcode == NEW_WORLD for opcode, _ in loading.collect(auto_ack=False))
-    silent = host.enter_world('Silent', at=(0, 5, 0, 0))
+    silent = settled('Silent')
     silent.socket.settimeout(30)
     started = time.monotonic()
     received = []

@@ -28,39 +28,55 @@ const PUBLISH_WAIT: Duration = Duration::from_secs(5);
 const CMSG_PLAYER_LOGIN: u32 = 0x003d;
 const SMSG_NEW_WORLD: u16 = 0x003e;
 const MSG_MOVE_WORLDPORT_ACK: u32 = 0x00dc;
-/// How long a client may send nothing. Build 5875 sends CMSG_PING every 30 s, in the Login Queue too.
+const SMSG_AUTH_RESPONSE: u16 = 0x01ee;
+const AUTH_WAIT_QUEUE: u8 = 0x1b;
+/// How long a client may send nothing. Build 5875 sends CMSG_PING every 30 s.
 const SILENCE_LIMIT: Duration = Duration::from_secs(90);
-/// The same at a login or a far teleport, because a client that loads the world sends no ping.
+/// The same while the client loads a world, when it sends no ping, and for its first packet.
 const LOADING_LIMIT: Duration = Duration::from_secs(300);
+/// How long an entry waits for its turn. A Handoff waits 30 s for its adoption.
+const ENTRY_TURN_LIMIT: Duration = Duration::from_secs(10);
 
-/// When a World Session ends, unless its client sends something. Output cannot move the deadline: the
-/// system also takes writes for a peer that is gone.
-struct Silence {
-    until: tokio::time::Instant,
-    /// The client has yet to answer SMSG_NEW_WORLD. Until then its other packets do not count.
-    transferring: bool,
+/// How long the client may still send nothing. Output does not extend it: the system also takes
+/// writes for a peer that is gone.
+#[derive(Clone, Copy)]
+enum Silence {
+    /// In the Login Queue, where not every client pings. The queue position goes out every second.
+    Queued,
+    Until(tokio::time::Instant),
+    /// The client can still ping between CMSG_PLAYER_LOGIN and its loading screen.
+    LoggingIn(tokio::time::Instant),
+    /// Until MSG_MOVE_WORLDPORT_ACK, which the client sends once it has loaded the world.
+    Transferring(tokio::time::Instant),
 }
 
 impl Silence {
-    fn new(now: tokio::time::Instant) -> Self {
-        Self {
-            until: now + SILENCE_LIMIT,
-            transferring: false,
+    fn deadline(self) -> Option<tokio::time::Instant> {
+        match self {
+            Self::Queued => None,
+            Self::Until(end) | Self::LoggingIn(end) | Self::Transferring(end) => Some(end),
         }
     }
 
     fn heard(&mut self, opcode: u32, now: tokio::time::Instant) {
-        self.transferring &= !matches!(opcode, CMSG_PLAYER_LOGIN | MSG_MOVE_WORLDPORT_ACK);
-        if opcode == CMSG_PLAYER_LOGIN {
-            self.until = now + LOADING_LIMIT;
-        } else if !self.transferring {
-            self.until = now + SILENCE_LIMIT;
-        }
+        *self = match *self {
+            Self::Queued => Self::Queued,
+            _ if opcode == CMSG_PLAYER_LOGIN => Self::LoggingIn(now + LOADING_LIMIT),
+            Self::LoggingIn(end) => Self::LoggingIn(end.max(now + SILENCE_LIMIT)),
+            Self::Transferring(end) if opcode != MSG_MOVE_WORLDPORT_ACK => Self::Transferring(end),
+            _ => Self::Until(now + SILENCE_LIMIT),
+        };
     }
 
-    fn transfer(&mut self, now: tokio::time::Instant) {
-        self.until = now + LOADING_LIMIT;
-        self.transferring = true;
+    /// Returns whether the packet changed the limit.
+    fn sent(&mut self, opcode: Option<u16>, body: &[u8], now: tokio::time::Instant) -> bool {
+        *self = match (opcode, body) {
+            (Some(SMSG_AUTH_RESPONSE), [AUTH_WAIT_QUEUE, ..]) => Self::Queued,
+            (Some(SMSG_AUTH_RESPONSE), _) => Self::Until(now + LOADING_LIMIT),
+            (Some(SMSG_NEW_WORLD), _) => Self::Transferring(now + LOADING_LIMIT),
+            _ => return false,
+        };
+        true
     }
 }
 
@@ -488,16 +504,21 @@ async fn serve(
             .into_server_header_crypto(&username, key, proof, cipher.client_seed)
             .map_err(|_| anyhow::anyhow!("Module cipher does not match the connection proof"))?;
         let (mut encrypt, decrypt) = crypto.split();
+        let now = tokio::time::Instant::now();
+        let mut silence = Silence::Until(now + SILENCE_LIMIT);
+        for packet in &reply.packets {
+            silence.sent(packet.opcode, &packet.body, now);
+        }
         wire::write_encrypted(&mut socket, &mut encrypt, reply.packets).await?;
-        Ok::<_, anyhow::Error>((encrypt, decrypt, cipher))
+        Ok::<_, anyhow::Error>((encrypt, decrypt, cipher, silence))
     };
-    let (mut encrypt, mut decrypt, established) = tokio::select! {
+    let (mut encrypt, mut decrypt, established, silence) = tokio::select! {
         result = tokio::time::timeout(Duration::from_secs(10), handshake) => result??,
         _ = closed => return Ok(()),
     };
     let (mut reader, mut writer) = socket.into_split();
-    let (silence, mut silence_rx) = watch::channel(Silence::new(tokio::time::Instant::now()));
-    let transfers = silence.clone();
+    let (silence, mut silence_rx) = watch::channel(silence);
+    let output_silence = silence.clone();
     // A request that was in flight to the Shard before a Handoff may fail once that Shard lets go.
     let (current, current_rx) = watch::channel((0u64, shard.client.clone(), shard.feed.clone()));
     let mut idle_stopping = stopping.clone();
@@ -515,7 +536,7 @@ async fn serve(
             }
             let (generation, client, feed) = current_rx.borrow().clone();
             let _turn = match opcode {
-                CMSG_PLAYER_LOGIN => Some(feed.entry_turn().await),
+                CMSG_PLAYER_LOGIN => feed.entry_turn(ENTRY_TURN_LIMIT).await,
                 _ => None,
             };
             if opcode == motion::TIME_SKIPPED {
@@ -568,17 +589,17 @@ async fn serve(
             // Packets after the marker belong to the World Session this Shard no longer holds.
             packets.truncate(handoff.unwrap_or(packets.len()));
             // Before the write, so that the answer cannot come first.
-            if packets
-                .iter()
-                .any(|packet| packet.opcode == Some(SMSG_NEW_WORLD))
-            {
-                transfers.send_modify(|silence| silence.transfer(tokio::time::Instant::now()));
-            }
+            let now = tokio::time::Instant::now();
+            output_silence.send_if_modified(|silence| {
+                packets.iter().fold(false, |changed, packet| {
+                    silence.sent(packet.opcode, &packet.body, now) || changed
+                })
+            });
             wire::write_encrypted(&mut writer, &mut encrypt, packets).await?;
             if let Some(database) = target {
                 let next = attach(ctx, database, connection_id).await?;
                 {
-                    let _turn = next.feed.entry_turn().await;
+                    let _turn = next.feed.entry_turn(ENTRY_TURN_LIMIT).await;
                     request(&next.client, "native_world_adopt", &()).await?;
                 }
                 request(&next.client, "native_world_peer", &(peer.as_str(),)).await?;
@@ -591,11 +612,16 @@ async fn serve(
     };
     let idle = async move {
         loop {
-            let deadline = silence_rx.borrow_and_update().until;
-            let heard = tokio::time::timeout_at(deadline, silence_rx.changed());
-            stop::unless_begun(&mut idle_stopping, heard)
-                .await
-                .context("the client went silent")??;
+            let deadline = silence_rx.borrow_and_update().deadline();
+            let changed = async {
+                match deadline {
+                    Some(end) => tokio::time::timeout_at(end, silence_rx.changed())
+                        .await
+                        .context("the client went silent"),
+                    None => Ok(silence_rx.changed().await),
+                }
+            };
+            stop::unless_begun(&mut idle_stopping, changed).await??;
         }
         #[allow(unreachable_code)]
         Ok::<(), anyhow::Error>(())
@@ -650,31 +676,59 @@ mod tests {
     use super::*;
 
     const CMSG_PING: u32 = 0x01dc;
+    const AUTH_OK: u8 = 0x0c;
 
-    #[test]
-    fn a_far_teleport_has_the_longer_limit_until_the_client_answers_it() {
-        let sent = tokio::time::Instant::now();
-        let later = |seconds| sent + Duration::from_secs(seconds);
-        let mut silence = Silence::new(sent);
-        silence.transfer(sent);
-        assert_eq!(silence.until, later(300));
-        silence.heard(CMSG_PING, later(20));
-        assert_eq!(silence.until, later(300));
-        silence.heard(MSG_MOVE_WORLDPORT_ACK, later(100));
-        assert_eq!(silence.until, later(190));
-        silence.heard(CMSG_PING, later(130));
-        assert_eq!(silence.until, later(220));
+    fn clock() -> impl Fn(u64) -> tokio::time::Instant {
+        let start = tokio::time::Instant::now();
+        move |seconds| start + Duration::from_secs(seconds)
     }
 
     #[test]
-    fn a_login_has_the_longer_limit_until_the_next_packet() {
-        let sent = tokio::time::Instant::now();
-        let later = |seconds| sent + Duration::from_secs(seconds);
-        let mut silence = Silence::new(sent);
-        silence.transfer(sent);
-        silence.heard(CMSG_PLAYER_LOGIN, later(10));
-        assert_eq!(silence.until, later(310));
-        silence.heard(CMSG_PING, later(40));
-        assert_eq!(silence.until, later(130));
+    fn a_client_in_the_login_queue_has_no_limit_until_it_is_admitted() {
+        let at = clock();
+        let mut silence = Silence::Until(at(90));
+        assert!(silence.sent(
+            Some(SMSG_AUTH_RESPONSE),
+            &[AUTH_WAIT_QUEUE, 2, 0, 0, 0],
+            at(0)
+        ));
+        assert_eq!(silence.deadline(), None);
+        silence.heard(CMSG_PING, at(30));
+        assert_eq!(silence.deadline(), None);
+        assert!(silence.sent(Some(SMSG_AUTH_RESPONSE), &[AUTH_OK], at(1000)));
+        assert_eq!(silence.deadline(), Some(at(1300)));
+        silence.heard(CMSG_PING, at(1010));
+        assert_eq!(silence.deadline(), Some(at(1100)));
+    }
+
+    #[test]
+    fn a_far_teleport_has_the_longer_limit_until_the_client_answers_it() {
+        let at = clock();
+        let mut silence = Silence::Until(at(90));
+        assert!(silence.sent(Some(SMSG_NEW_WORLD), &[], at(0)));
+        assert_eq!(silence.deadline(), Some(at(300)));
+        silence.heard(CMSG_PING, at(250));
+        assert_eq!(silence.deadline(), Some(at(300)));
+        silence.heard(MSG_MOVE_WORLDPORT_ACK, at(260));
+        assert_eq!(silence.deadline(), Some(at(350)));
+    }
+
+    #[test]
+    fn a_ping_after_a_login_does_not_shorten_the_longer_limit() {
+        let at = clock();
+        let mut silence = Silence::Until(at(90));
+        silence.heard(CMSG_PLAYER_LOGIN, at(10));
+        silence.heard(CMSG_PING, at(40));
+        assert_eq!(silence.deadline(), Some(at(310)));
+        silence.heard(CMSG_PING, at(300));
+        assert_eq!(silence.deadline(), Some(at(390)));
+    }
+
+    #[test]
+    fn other_output_does_not_change_the_limit() {
+        let at = clock();
+        let mut silence = Silence::Until(at(90));
+        assert!(!silence.sent(Some(0x00a9), &[1], at(80)));
+        assert_eq!(silence.deadline(), Some(at(90)));
     }
 }
