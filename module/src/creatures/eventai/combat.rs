@@ -857,6 +857,9 @@ impl ComposedDefinition {
 #[derive(Default)]
 struct DefinitionCache {
     entries: HashMap<u32, Option<EventAiDefinition>>,
+    // For a creature without rules of its own: the subject alone tells two of an entry apart, and
+    // nothing reads it after the composition.
+    shared: HashMap<u32, ComposedDefinition>,
     // A creature's spawn source guid, the other input to its definition, is fixed for its life.
     creatures: HashMap<(u64, u32), ComposedDefinition>,
 }
@@ -904,19 +907,33 @@ fn composed_definition(ctx: &ReducerContext, creature_guid: u64) -> ComposedDefi
             if let Some(composed) = cache.creatures.get(&key) {
                 return composed.clone();
             }
-            let entries = &mut cache.entries;
-            let composed = ComposedDefinition::of(compose_definition(ctx, &creature, |entry| {
-                entries
-                    .entry(entry)
-                    .or_insert_with(|| entry_definition(ctx, entry))
-                    .clone()
-            }));
+            let ai_entry = ai_entry(ctx, &creature);
+            let of_entry = cache
+                .entries
+                .entry(ai_entry)
+                .or_insert_with(|| entry_definition(ctx, ai_entry));
+            let compose = |own| {
+                let rows = of_entry.iter().cloned().chain(own).collect();
+                ComposedDefinition::of(EventAiDefinition::compose(creature_guid, rows))
+            };
+            let composed = match own_definition(ctx, creature_guid) {
+                None => cache
+                    .shared
+                    .entry(ai_entry)
+                    .or_insert_with(|| compose(None))
+                    .clone(),
+                own => compose(own),
+            };
             cache.creatures.insert(key, composed.clone());
             composed
         }
-        None => ComposedDefinition::of(compose_definition(ctx, &creature, |entry| {
-            entry_definition(ctx, entry)
-        })),
+        None => {
+            let rows = entry_definition(ctx, ai_entry(ctx, &creature))
+                .into_iter()
+                .chain(own_definition(ctx, creature_guid))
+                .collect();
+            ComposedDefinition::of(EventAiDefinition::compose(creature_guid, rows))
+        }
     })
 }
 
@@ -956,31 +973,28 @@ fn restore_definition(
     }
 }
 
-fn compose_definition(
-    ctx: &ReducerContext,
-    creature: &crate::WorldEntity,
-    entry_definition: impl FnOnce(u32) -> Option<EventAiDefinition>,
-) -> EventAiDefinition {
-    let definitions = ctx.db.game_creature_ai_definition();
-    let mut rows = Vec::with_capacity(2);
-    let ai_entry = ctx
-        .db
+fn ai_entry(ctx: &ReducerContext, creature: &crate::WorldEntity) -> u32 {
+    ctx.db
         .game_creature_ai_state()
         .creature_guid()
         .find(creature.guid)
         .map(|state| state.original_ai_entry)
         .filter(|entry| *entry != 0)
-        .unwrap_or(creature.entry);
-    rows.extend(entry_definition(ai_entry));
+        .unwrap_or(creature.entry)
+}
+
+/// The definition of this one creature, or of the spawn that it stands for.
+fn own_definition(ctx: &ReducerContext, creature_guid: u64) -> Option<EventAiDefinition> {
+    let definitions = ctx.db.game_creature_ai_definition();
     let source_guid = ctx
         .db
         .game_creature_spawn()
         .guid()
-        .find(creature.guid)
+        .find(creature_guid)
         .map_or(0, |spawn| spawn.source_guid);
-    let guid_definition = definitions
+    definitions
         .by_guid()
-        .filter(&creature.guid)
+        .filter(&creature_guid)
         .min_by_key(|row| row.id)
         .or_else(|| {
             (source_guid != 0)
@@ -991,15 +1005,8 @@ fn compose_definition(
                         .min_by_key(|row| row.id)
                 })
                 .flatten()
-        });
-    if let Some(row) = guid_definition {
-        rows.push(restore_definition(
-            ctx,
-            EventAiSubject::Guid(row.creature_guid),
-            row,
-        ));
-    }
-    EventAiDefinition::compose(creature.guid, rows)
+        })
+        .map(|row| restore_definition(ctx, EventAiSubject::Guid(row.creature_guid), row))
 }
 
 fn in_inclusive_pct(value: u32, max: u32, min_pct: u32, max_pct: u32) -> bool {

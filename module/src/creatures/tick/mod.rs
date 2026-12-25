@@ -125,7 +125,8 @@ impl CreatureSpline {
     pub(crate) fn repair_cell(mut self, ctx: &ReducerContext) {
         self.stamp_cell();
         // Repairing an index must not restart the client's current spline.
-        ctx.db.game_creature_spline().guid().update(self);
+        let leg = ctx.db.game_creature_spline().guid().update(self);
+        crate::aoi::held::touched(ctx, leg.guid, None);
     }
 
     #[cfg(feature = "debug_reducers")]
@@ -147,6 +148,7 @@ impl CreatureSpline {
         } else {
             table.insert(self)
         };
+        crate::aoi::held::touched(ctx, row.guid, None);
         // The server retains the destination, inform and clock of the whole route.
         // Only the live movement packet stops at the wire boundary.
         let mut packet = row;
@@ -948,20 +950,16 @@ fn active_object_center(
     ))
 }
 
-// Merge the columns of the boxes directly in by_cell index order. The low
-// half of a packed cell is unsigned, so a column crossing y=0 has two runs.
+// Merge the columns of the boxes directly in by_cell index order.
 fn active_cell_ranges(positions: impl IntoIterator<Item = WakeCenter>) -> Vec<CellRange> {
     let mut ranges = Vec::new();
     for (map, instance, x, y, radius) in positions {
         let (gx0, gx1, gy0, gy1) = spatial::covering_cell_box(x, y, radius);
         for gx in gx0..=gx1 {
-            let id = |gy| spatial::grid_cell_id(gx, gy);
-            if gy0 < 0 && gy1 >= 0 {
-                ranges.push((map, instance, id(gy0), id(-1)));
-                ranges.push((map, instance, id(0), id(gy1)));
-            } else {
-                ranges.push((map, instance, id(gy0), id(gy1)));
-            }
+            ranges.extend(
+                spatial::column_ranges(gx, gy0, gy1)
+                    .map(|cells| (map, instance, *cells.start(), *cells.end())),
+            );
         }
     }
     ranges.sort_unstable();

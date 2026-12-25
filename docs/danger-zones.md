@@ -1,12 +1,17 @@
 # Danger zones
 
 This page is the authority for the traps below and for schema migration rules. Each entry cost
-real debugging time at least once. A change that crosses a line in §1 needs a human review before
+real debugging time at least once. A change that breaks a rule in §1 needs a human review before
 it ships, whoever wrote it.
 
-This release needs a fresh database and a World import. Use a new database name and keep the old
-database intact. The migration notes below record earlier releases. Where a note says to reimport an
-Import Family, pass [the Realm's
+A patch release, such as 0.1.1, must take over the Realm that an earlier release of its line made,
+so each change to it follows [Changes inside a release line](#changes-inside-a-release-line). A new
+line, such as 0.2, may need a fresh database and a World import. A Realm from before 0.1.0 needs
+both. Then use a new database name and keep the old database intact.
+
+The migration notes below record what each change did, and "this release" in a note means the
+release that carried the change. Most notes are from before 0.1.0, when a new release needed a new
+database. Where a note says to reimport an Import Family, pass [the Realm's
 `--world-profile`](data-ingestion.md#reimport-with-the-realms-profile): without it, most families
 clear their rows for the whole world and load only the area around Northshire.
 
@@ -78,6 +83,34 @@ clear their rows for the whole world and load only the area around Northshire.
    too: its `CHARACTER_QUEST_WHITELIST` is empty, and only a startup, Operator or repair site may
    join it, with its reason.
 
+### Changes inside a release line
+
+A [Release Line](../CONTEXT.md#releases) is the releases that share the first two version numbers.
+Any release of a line must take over a Realm that any earlier release of the line made, with no
+release or Operator step in between: an Operator can go from 0.1.0 to 0.1.3 and never run 0.1.1.
+A review refuses a change that breaks one of these rules.
+
+- **Schema.** A patch adds tables, and END-appended columns with a default (traps 2 and 6). It
+  removes or renames no table or column, moves or retypes no column, and makes no existing table
+  volatile. A table that a patch retires stays declared, `debug_repair_after_publish` empties it,
+  and the next line drops it ([Removing a table](#removing-a-table)). A patch adds a
+  [Volatile Table](#volatile-tables) only if the Module works while the table is empty, because an
+  update does not run the Shard Start after the publish.
+- **Data.** Every transform of existing rows is in `debug_repair_after_publish`. `lyracore start`
+  and `lyracore dev up` call it at each start, so a second run of a transform must change nothing.
+- **Native Host.** It opens the data directory of every earlier release of the line. With the
+  earlier Module it gets far enough for the publish to replace that Module, and then the Realm
+  serves play without a second start. A change of the disk format or of the SpacetimeDB version
+  waits for the next line.
+- **World data.** The new Module is correct on rows that the first importer of the line wrote, with
+  each new column at its default. No patch needs a reimport. A fix that takes effect only after a
+  reimport names its Import Family in the release notes, and the Operator chooses whether to import.
+- **Project folder and Packages.** The CLI reads the state that an earlier release of the line
+  wrote in `.lyracore/`. The Package API version stays.
+
+Any change that breaks a rule above goes to the next line, with a line for the migration guide of
+that line.
+
 ### Changing the World Source
 
 A classic-db to vmangos re-import replaces world content and changes spawn guids. Rebuild Package
@@ -95,8 +128,8 @@ runs the repairs the migration notes below name; `debug_repair_after_publish` in
 `module/src/operations.rs` lists them. A skipped call looks like a mid-session hang, not an error.
 On a Shard that has not started it changes nothing and fails with "this Shard has not started"; see
 [Volatile Tables](#volatile-tables).
-`lyracore packages apply`, `lyracore import` and `lyracore dev up` call it; `./lyracore publish`
-does not.
+`lyracore start`, `lyracore dev up`, `lyracore import` and `lyracore packages apply` call it;
+`./lyracore publish` does not.
 
 Its chest step stamps a respawn time only on a chest whose template has `respawn_secs` above 0. An
 imported chest has none until the `gameobjects` Import Family is reimported with the current
@@ -138,8 +171,13 @@ Remove a table in two releases. One release is enough only when no Module that a
 run writes the table, so that it is already empty on every Shard. Count the table's rows on every
 Shard before that publish.
 
-1. Release N stops every write to the table and adds it to `empty_retired_tables` in
-   `module/src/operations.rs`. If the table has a `character_owned!(delete, …)` sweep, release N
+A patch release never deletes a declaration ([Changes inside a release
+line](#changes-inside-a-release-line)). So a patch can be release N below, and release N+1 belongs
+to a later line. The migration guide of that line must say that a Realm runs release N, or a later
+release of its line, first.
+
+1. Release N stops every write to the table and adds a step to `debug_repair_after_publish` that
+   deletes its rows. If the table has a `character_owned!(delete, …)` sweep, release N
    also adds it to `TRANSFER_TABLES_OLD_BLOBS_MAY_LACK` in `module/src/transfer/transport.rs`; see
    Character Transfer below. Publish release N to every Shard and call `debug_repair_after_publish`
    on each, which deletes any rows the table still holds.
@@ -194,17 +232,17 @@ A subscription update carries the stored name, so the Native Host and any other 
 must expect it for a volatile table. Module code and SQL use the accessor.
 
 That replaces the table, so a Shard whose old table holds a row refuses the publish
-([Removing a table](#removing-a-table)). **The first release with Volatile Tables needs a new Realm.**
-Publishing it over an older one stops with "Cannot remove table `…`: table contains data" and leaves
-the old Module running. There is no migration.
+([Removing a table](#removing-a-table)). **0.1.0 is the first release with Volatile Tables, so a Realm
+from before it cannot move to it.** A publish over such a Realm stops with "Cannot remove table `…`:
+table contains data" and leaves the old Module running. There is no migration.
 
 Run the Module on the Native Host of the same release. A Host without
 `native-host/volatile-tables.patch` keeps these tables on disk and never starts the Shard: its log
 repeats "this Shard has not started" once a minute, no creature moves, and `debug_repair_after_publish`
 fails with the same error. Open the Realm with the right Host, whose Shard Start empties the tables.
 
-A publish does not run the Shard Start. After one that adds a Volatile Table, restart the Host before
-you call `debug_repair_after_publish`.
+A publish does not run the Shard Start. After one that adds a Volatile Table that the Shard Start
+fills, restart the Host before you call `debug_repair_after_publish`.
 
 ### Restoring a Shard of a split Realm
 
@@ -2126,6 +2164,10 @@ table changes, so World Sessions stay connected.
 - **`spacetime sql`:** no `ORDER BY`, no `IN` or subqueries, no `Timestamp` or `Identity`
   literal. On 2.5 a range filter on a single column could wrongly return 0 rows; use a histogram
   or `COUNT`. To load a `Timestamp` column, go through a reducer that stamps `ctx.timestamp`.
+- **A raw SQL edit of a unit, a leg or an Aura shows late.** The Module holds what a sight check asks
+  of the units near players (`module/src/aoi/held.rs`) and does not see the edit. It reads the rows
+  again within 10 seconds, and shows the change at the next move of a player or the unit. Tests that
+  edit these rows call `debug_forget_sight`; `Standalone::assert_sql` and `Host.sql` do so.
 - **`spacetime sql` prints whole floats without a decimal point.** A regex that reads a coordinate
   back needs `-?[0-9]+(\.[0-9]+)?`, or a Character parked at exactly `x=-8890.0` fails every
   "did it arrive" poll.
@@ -2235,9 +2277,10 @@ restart from either one. Never delete files under `replicas/` by hand or run an 
 alongside it. A gap in the replay log can prevent recovery.
 
 Set `LYRACORE_KEEP_FULL_HISTORY=1` before starting the Host if you need to keep all history.
-This can fill the disk even with a few Characters online. In either mode, monitor free space.
-Failed snapshot validation stops that cleanup pass, and daily Module logs need separate
-rotation. See the [disk policy](./operations/disk-policy.md).
+This can fill the disk even with a few Characters online. It also keeps all Module logs, which the
+Host otherwise deletes after 14 days. In either mode, watch the Host log for the low disk space
+warning. Failed snapshot validation stops that cleanup pass.
+See the [disk policy](./operations/disk-policy.md).
 
 ### Hunter pet family scale
 

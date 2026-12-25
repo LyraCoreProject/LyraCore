@@ -1307,6 +1307,7 @@ impl MotionSink for CtxWorld<'_> {
     }
     fn drop_leg(&mut self, guid: u64) {
         self.ctx.db.game_creature_spline().guid().delete(guid);
+        crate::aoi::held::touched(self.ctx, guid, None);
         if let Some(owner) = crate::spell::charm::possessor_of(self.ctx, guid) {
             crate::native::motion_permit::refresh_character(self.ctx, owner);
         }
@@ -1918,6 +1919,12 @@ impl IdleSink for CtxWorld<'_> {
         let entities = self.ctx.db.game_world_entity();
         if let Some(mut e) = entities.guid().find(guid) {
             e.wp_target = waypoint_id;
+            e.update(self.ctx);
+        }
+    }
+    fn hold_idle(&mut self, guid: u64, hold_ms: u32) {
+        if let Some(mut e) = self.ctx.db.game_world_entity().guid().find(guid) {
+            e.leg_ends_ms = crate::time::now_ms_u32(self.ctx).wrapping_add(hold_ms);
             e.update(self.ctx);
         }
     }

@@ -1367,10 +1367,9 @@ fn a_following_pet_replans_when_its_owner_reverses_between_sense_ticks() {
     let (x, y, z) = hunter.stored_position(hunter.guid);
     for offset in [15.0, -15.0] {
         let target = (x + offset, y, z);
-        hunter.shard.assert_sql(&format!(
-            "UPDATE game_world_entity SET x = {} WHERE guid = {}",
-            target.0, hunter.guid
-        ));
+        hunter
+            .shard
+            .move_viewer(hunter.guid, &format!("x = {}", target.0));
         hunter.advance_seconds(1);
         assert!(distance(hunter.pet_destination(), target) < 4.0);
     }

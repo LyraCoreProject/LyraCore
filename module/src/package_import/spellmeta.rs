@@ -8,7 +8,9 @@ use lyracore_package_delta::{
 };
 
 use crate::world_rows::defaulted;
-use crate::{game_spell, game_spell_chain, game_spell_learn, game_spell_proc_event};
+use crate::{
+    game_spell, game_spell_chain, game_spell_learn, game_spell_proc_event, SpellProcEvent,
+};
 
 use super::{insert_claimed, updated, ClaimOps};
 
@@ -163,6 +165,18 @@ fn clear_package_range(ctx: &ReducerContext) {
     }
 }
 
+// The masks of an imported row are per effect. A claimed `family_flags` is for every effect.
+fn updated_proc_event(
+    row: &TracedRow,
+    stored: Option<SpellProcEvent>,
+) -> Result<SpellProcEvent, String> {
+    let mut event = updated(row, stored)?;
+    if row.fields().contains_key("family_flags") {
+        event.effect_masks = false;
+    }
+    Ok(event)
+}
+
 fn write_row(ctx: &ReducerContext, row: &TracedRow) -> Result<(), String> {
     let id = row.row_id();
     match (row.table(), row.operation()) {
@@ -189,7 +203,7 @@ fn write_row(ctx: &ReducerContext, row: &TracedRow) -> Result<(), String> {
         (ClaimTable::SpellProcEvent, Operation::Update) => {
             let overlays = ctx.db.game_spell_proc_event();
             let stored = overlays.spell_id().find(id as u32);
-            overlays.spell_id().update(updated(row, stored)?);
+            overlays.spell_id().update(updated_proc_event(row, stored)?);
         }
         (other, _) => unreachable!(
             "`check_claims_belong_to` refuses a non-spellmeta row before the spellmeta family's \
@@ -254,5 +268,33 @@ mod tests {
         .expect("plan builds");
 
         assert!(!in_package_range(&plan.rows[0]));
+    }
+
+    #[test]
+    fn a_claim_on_the_proc_family_flags_replaces_the_mask_of_every_effect() {
+        let update = |fields: &str| {
+            let claim = format!(
+                r#"{{"table":"game_spell_proc_event","key":{{"spell_id":{REAL_SPELL}}},"operation":"update","fields":{fields}}}"#
+            );
+            let plan = plan(&[artifact("example.tuner", &claim)]).expect("plan builds");
+            let imported = SpellProcEvent {
+                family_flags: 5,
+                effect_masks: true,
+                mask_0: 5,
+                mask_1: 99,
+                ..defaulted(REAL_SPELL)
+            };
+            let event = updated_proc_event(&plan.rows[0], Some(imported)).expect("row builds");
+            (event.family_flags, event.icd_ms, event.effect_masks)
+        };
+
+        assert_eq!(
+            update(r#"{"family_flags":{"type":"u64","value":"64"}}"#),
+            (64, 0, false)
+        );
+        assert_eq!(
+            update(r#"{"icd_ms":{"type":"u32","value":3000}}"#),
+            (5, 3000, true)
+        );
     }
 }

@@ -455,6 +455,68 @@ fn login_recasts_only_rewarded_teachers_with_a_missing_lesson() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn login_teaches_a_lost_lesson_and_one_that_a_quest_import_adds_to_a_rewarded_quest() {
+    const LATER_TEACHER: u32 = 5_091_308;
+    const LOADED_TEACHER: u32 = 5_091_309;
+    const THIRD_TAUGHT: u32 = 5_091_310;
+    const LATER_QUEST: u32 = QUEST + 1;
+    const LOADED_QUEST: u32 = QUEST + 2;
+    let (shard, guid, _) = fixture("quest-reward-later-lesson");
+    shard.assert_call("debug_spawn_player_entity", &[&guid.to_string()]);
+    for (teacher, lesson) in [
+        (TEACHER, FIRST_TAUGHT),
+        (LATER_TEACHER, SECOND_TAUGHT),
+        (LOADED_TEACHER, THIRD_TAUGHT),
+    ] {
+        buff(&shard, lesson, T_SELF);
+        spell(&shard, teacher, &[(E_LEARN_SPELL, T_TARGET_ALLY, lesson)]);
+    }
+    saved_quest(&shard, guid, QUEST, 0, TEACHER, true);
+    saved_quest(&shard, guid, LATER_QUEST, 0, 0, true);
+    saved_quest(&shard, guid, LOADED_QUEST, 0, 0, true);
+    let lessons =
+        || [FIRST_TAUGHT, SECOND_TAUGHT, THIRD_TAUGHT].map(|lesson| knows(&shard, guid, lesson));
+    let gives = |quest: u32, teacher: u32| {
+        shard.assert_sql(&format!(
+            "UPDATE game_quest_template SET reward_spell_cast = {teacher} WHERE entry = {quest}"
+        ));
+    };
+
+    let connection = enter(&shard, guid);
+    assert_eq!(lessons(), [true, false, false]);
+
+    drop(connection);
+    shard.assert_sql(&format!(
+        "DELETE FROM game_player_spell WHERE spell_id = {FIRST_TAUGHT}"
+    ));
+    let connection = enter(&shard, guid);
+    assert_eq!(lessons(), [true, false, false]);
+
+    drop(connection);
+    gives(LATER_QUEST, LATER_TEACHER);
+    shard.assert_call("stamp_import_meta", &["\"quests\"", "\"\"", "\"\"", "3"]);
+    let connection = enter(&shard, guid);
+    assert_eq!(lessons(), [true, true, false]);
+
+    // An import that stops after its rows leaves no stamp.
+    drop(connection);
+    gives(LOADED_QUEST, LOADED_TEACHER);
+    let no_rows = "\"00000000\"";
+    shard.assert_call(
+        "load_rows",
+        &[
+            "\"quests\"",
+            "\"game_quest_template\"",
+            r#"{"insert":[]}"#,
+            no_rows,
+        ],
+    );
+    let _connection = enter(&shard, guid);
+    assert_eq!(lessons(), [true, true, true]);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn login_requires_the_first_rank_and_only_upgrades_a_known_specialization() {
     let (shard, guid, _) = fixture("quest-reward-ranks");
     shard.assert_call("debug_spawn_player_entity", &[&guid.to_string()]);

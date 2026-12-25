@@ -761,6 +761,7 @@ mod tests {
 
     #[test]
     fn each_kind_keeps_the_payload_layout_its_number_names() {
+        let mut unpinned = CallKind::ALL.to_vec();
         for (kind, layout, pinned) in [
             (
                 CallKind::PackageCreation,
@@ -914,6 +915,26 @@ mod tests {
                 layout::<realm_report::RealmReport>(),
                 "(revision:U64,profiles:[(guid:U64,account_id:U64,world:(__identity__:U256),revision:U64,name:String,race:U8,class:U8,gender:U8,deleted:Bool)],guilds:[(guild_id:U32,guild:<some:(guild_id:U32,name_key:String,name:String,leader_guid:U64,team:U32,motd:String,info:String,emblem_style:U32,emblem_color:U32,border_style:U32,border_color:U32,background_color:U32,created_micros:I64)|none:()>,ranks:[(id:U64,guild_id:U32,rank_id:U32,name:String,rights:U32)])],memberships:[(guid:U64,revision:U64,guild_id:U32,member:<some:(character_guid:U64,guild_id:U32,rank_id:U32,name:String,public_note:String,officer_note:String,realm_account_id:U64,joined_micros:I64)|none:()>)],group:(characters:[(guid:U64,account_id:U64,connection:U128,world:(__identity__:U256),name:String,race:U8,class:U8,chat_tag:U8,identity:(__identity__:U256),online:Bool,stats:<some:(health:U32,max_health:U32,power:U32,max_power:U32,unit_bytes_0:U32,level:U32,zone_id:U32,x:F32,y:F32,dead:Bool,player_flags:U32,auras:[(slot:U8,spell_id:U32)],pet:<some:(guid:U64,name:String,display_id:U32,health:U32,max_health:U32,power:U32,max_power:U32,unit_bytes_0:U32,auras:[(slot:U8,spell_id:U32)])|none:()>)|none:()>,revision:U64)],rosters:[(group_id:U64,leader:U64,loot_method:U8,loot_threshold:U8,master:U64,kind:U8,members:[(guid:U64,raid_slot:U8)],icons:[(icon:U8,target:U64)],disband:<some:(group_id:U64,members:[U64],survivor:<some:U64|none:()>)|none:()>)],absent:[U64],events:[(id:U64,recipient:U64,connection:U128,kind:U8,other:U64,payload:String,expires_micros:I64,revision:U64)]),invitations:[(guid:U64,revision:U64,invitation:<some:(guild_id:U32,inviter_guid:U64,created_micros:I64)|none:()>)])",
             ),
+            (
+                CallKind::RankedRealmReport,
+                layout::<realm_report::RankedRealmReport>(),
+                "(report:(revision:U64,profiles:[(guid:U64,account_id:U64,world:(__identity__:U256),revision:U64,name:String,race:U8,class:U8,gender:U8,deleted:Bool)],guilds:[(guild_id:U32,guild:<some:(guild_id:U32,name_key:String,name:String,leader_guid:U64,team:U32,motd:String,info:String,emblem_style:U32,emblem_color:U32,border_style:U32,border_color:U32,background_color:U32,created_micros:I64)|none:()>,ranks:[(id:U64,guild_id:U32,rank_id:U32,name:String,rights:U32)])],memberships:[(guid:U64,revision:U64,guild_id:U32,member:<some:(character_guid:U64,guild_id:U32,rank_id:U32,name:String,public_note:String,officer_note:String,realm_account_id:U64,joined_micros:I64)|none:()>)],group:(characters:[(guid:U64,account_id:U64,connection:U128,world:(__identity__:U256),name:String,race:U8,class:U8,chat_tag:U8,identity:(__identity__:U256),online:Bool,stats:<some:(health:U32,max_health:U32,power:U32,max_power:U32,unit_bytes_0:U32,level:U32,zone_id:U32,x:F32,y:F32,dead:Bool,player_flags:U32,auras:[(slot:U8,spell_id:U32)],pet:<some:(guid:U64,name:String,display_id:U32,health:U32,max_health:U32,power:U32,max_power:U32,unit_bytes_0:U32,auras:[(slot:U8,spell_id:U32)])|none:()>)|none:()>,revision:U64)],rosters:[(group_id:U64,leader:U64,loot_method:U8,loot_threshold:U8,master:U64,kind:U8,members:[(guid:U64,raid_slot:U8)],icons:[(icon:U8,target:U64)],disband:<some:(group_id:U64,members:[U64],survivor:<some:U64|none:()>)|none:()>)],absent:[U64],events:[(id:U64,recipient:U64,connection:U128,kind:U8,other:U64,payload:String,expires_micros:I64,revision:U64)]),invitations:[(guid:U64,revision:U64,invitation:<some:(guild_id:U32,inviter_guid:U64,created_micros:I64)|none:()>)]),ranks:[(account_id:U64,security:U8)])",
+            ),
+            (
+                CallKind::WhoQuery,
+                layout::<realm_communication::WhoQuery>(),
+                "(call:(query_id:U64,request:(actor:(account_id:U64,connection:U128,guid:U64),command:<Who:(team:U32,min_level:U8,max_level:U8,name:String,guild:String,races:U32,classes:U32,zones:[U32],search:[String])|Whisper:(speaker:(race:U8,chat_tag:U8),language:U32,message:String,target_name:String)>)),security:U8,locale:U8)",
+            ),
+            (
+                CallKind::QuestShare,
+                layout::<crate::native::quest::remote::Message>(),
+                "(starter:U64,starter_session:U128,receiver:U64,receiver_session:U128,quest:U32,offered:U64,action:<Verify:()|Decision:Bool|Answer:U8>)",
+            ),
+            (
+                CallKind::TicketQueue,
+                layout::<TicketQueue>(),
+                "<Report:(source:(__identity__:U256),revision:U64,ages:(first:<some:(created:U64,modified:U64)|none:()>,changed:U64))|Policy:(id:U8,revision:U64,origin:(__identity__:U256),enabled:Bool,min_level:U32)|Resolve:(guid:U64,name:String,operator:(__identity__:U256),issued:U64,answer:<some:String|none:()>)>",
+            ),
         ] {
             assert_eq!(
                 layout, pinned,
@@ -923,7 +944,9 @@ mod tests {
                  `game_mail` row, which waiting Mail parcels store too: drain them first, as \
                  docs/danger-zones.md#mail-layout-changes says."
             );
+            unpinned.retain(|other| *other != kind);
         }
+        assert!(unpinned.is_empty(), "no layout is pinned for {unpinned:?}");
     }
 
     #[test]

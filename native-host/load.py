@@ -131,11 +131,21 @@ class Client:
             await asyncio.gather(self.task, return_exceptions=True)
 
 
+async def keep_alive(clients):
+    """Pings as a client does: the Host ends a World Session after 90 s without a packet."""
+    while True:
+        await asyncio.sleep(30)
+        for client in clients:
+            if client.task:  # Set once the World Session is authenticated.
+                client.send(0x1dc, struct.pack('<II', 0, 0))
+
+
 async def run(host, count, seconds, frequency, group_size):
     pid = host.pid
     module_hash = hashlib.sha256(host.module.read_bytes()).hexdigest()
     metrics = {'started': None, 'received_movements': 0, 'motion_ms': []}
     clients = []
+    pings = asyncio.create_task(keep_alive(clients))
     try:
         for index in range(count):
             digits, value = [], index
@@ -227,6 +237,7 @@ async def run(host, count, seconds, frequency, group_size):
         assert result['closed_clients'] == 0, 'native clients closed during movement load'
         assert result['final_positions_received'] == result['final_positions_expected'], 'missing final observer positions'
     finally:
+        pings.cancel()
         await asyncio.gather(*(client.close() for client in clients), return_exceptions=True)
 
 

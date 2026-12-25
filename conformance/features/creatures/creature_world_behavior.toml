@@ -51,16 +51,16 @@ reason = "A player cannot see a hidden object, and the scene that shows it wakes
 source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Maps/Map.cpp"
 
 [[deliberate_deviations]]
-id = "unseen_patrols_sleep"
-result = "In the open world, a creature that its spawn flag or its moving formation makes an active object is not updated while no player, player's companion or camera is within about 150 yards of its group. A patrol goes on by a timetable that its waypoints, waits and gaits give, and stands where the timetable says when a player comes. While nobody is near it starts no fight with another creature, and its speech, gestures, sounds and spells on itself are skipped. The Reference Server updates it all the time. A group whose scripts do more than that stays awake: an escort's quest giver that stands or wanders, a yell or a zone sound, a summon, a wander at a waypoint, a spell on another."
-reason = "A player cannot see or hear what is skipped, and a woken patrol walks on, waits and turns as one that never slept. What a player can notice: two patrols that would have fought out of sight are both alive. On a full world with nobody online this left 118 of 715 such creatures awake."
-source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Maps/Map.cpp"
-
-[[deliberate_deviations]]
 id = "pool_replacement_comes_up_at_once"
 result = "A creature that takes a pool place comes up as soon as the place is its to fill: at once from a member a Game Event hides, at once into an empty place as an event stop returns it, and from a dead member at that member's respawn time. The Reference Server does so where a Character has the area loaded; elsewhere it saves a replacement a respawn time one respawn delay away. The place of a dead member is rolled as its corpse goes, not as it respawns, so a member an event returns between the two cannot win that roll. It is also rolled where no Character is near, while the Reference Server, if the area unloads first, brings the dead member itself back when it loads again."
 reason = "The Module has no unloaded areas, so a replacement has one timing: the one a Character who is there sees."
 source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Maps/Pool/PoolManager.cpp"
+
+[[deliberate_deviations]]
+id = "unseen_patrols_sleep"
+result = "In the open world, a creature that its spawn flag or its moving formation makes an active object is not updated while no player, player's companion or camera is within about 150 yards of its group. A patrol goes on by a timetable that its waypoints, waits and gaits give, and stands where the timetable says when a player comes. While nobody is near it starts no fight with another creature, and its speech, gestures, sounds and spells on itself are skipped. The Reference Server updates it all the time. A group whose scripts do more than that stays awake: an escort's quest giver that stands or wanders, a yell or a zone sound, a summon, a wander at a waypoint, a spell on another."
+reason = "A player cannot see or hear what is skipped, and a woken patrol walks on, waits and turns as one that never slept. What a player can notice: two patrols that would have fought out of sight are both alive. On a full world with nobody online this left 118 of 715 such creatures awake."
+source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Maps/Map.cpp"
 
 [[tests]]
 path = "module/src/creatures/spell_list.rs"
@@ -3599,6 +3599,71 @@ function = "formation_options_apply_to_retained_members_on_the_leaders_map"
 rung = "unit"
 
 [[tests]]
+path = "module/tests/patrol_sleep.rs"
+function = "a_sleeping_patrol_wakes_where_an_awake_one_walks"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/patrol_sleep.rs"
+function = "a_character_that_enters_beside_a_sleeping_patrol_sees_it_at_once"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/patrol_sleep.rs"
+function = "a_kill_wakes_the_group_until_the_member_lives_again"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/patrol_sleep.rs"
+function = "a_patrol_goes_home_from_a_fight_before_it_sleeps"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/patrol_sleep.rs"
+function = "a_restart_and_an_import_start_a_sleeping_patrol_over"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/patrol_sleep.rs"
+function = "a_patrol_that_is_heard_from_afar_never_sleeps"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/patrol_sleep.rs"
+function = "a_camera_keeps_a_patrol_awake_far_from_its_character"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/patrol_sleep.rs"
+function = "a_script_moves_a_sleeping_patrol_from_where_its_timetable_puts_it"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/patrol_sleep.rs"
+function = "a_write_to_a_sleeping_unit_wakes_its_group_first"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/patrol_sleep.rs"
+function = "a_member_that_comes_up_wakes_its_sleeping_leader"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/patrol_sleep.rs"
+function = "a_follower_that_comes_up_as_another_entry_sleeps_with_its_leader"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/patrol_sleep.rs"
+function = "a_patrol_ends_its_script_before_it_sleeps"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/patrol_sleep.rs"
+function = "a_patrol_that_another_module_instance_put_to_sleep_wakes"
+rung = "durable_module"
+
+[[tests]]
 path = "module/src/creatures/patrol.rs"
 function = "a_shared_evade_counts_as_the_leaders_only_when_the_leader_can_evade"
 rung = "unit"
@@ -4273,69 +4338,4 @@ rung = "unit"
 [[tests]]
 path = "module/tests/guardians.rs"
 function = "a_guardian_without_a_lifetime_runs_no_timer_and_leaves_an_owner_out_of_range"
-rung = "durable_module"
-
-[[tests]]
-path = "module/tests/patrol_sleep.rs"
-function = "a_sleeping_patrol_wakes_where_an_awake_one_walks"
-rung = "durable_module"
-
-[[tests]]
-path = "module/tests/patrol_sleep.rs"
-function = "a_character_that_enters_beside_a_sleeping_patrol_sees_it_at_once"
-rung = "durable_module"
-
-[[tests]]
-path = "module/tests/patrol_sleep.rs"
-function = "a_kill_wakes_the_group_until_the_member_lives_again"
-rung = "durable_module"
-
-[[tests]]
-path = "module/tests/patrol_sleep.rs"
-function = "a_patrol_goes_home_from_a_fight_before_it_sleeps"
-rung = "durable_module"
-
-[[tests]]
-path = "module/tests/patrol_sleep.rs"
-function = "a_restart_and_an_import_start_a_sleeping_patrol_over"
-rung = "durable_module"
-
-[[tests]]
-path = "module/tests/patrol_sleep.rs"
-function = "a_patrol_that_is_heard_from_afar_never_sleeps"
-rung = "durable_module"
-
-[[tests]]
-path = "module/tests/patrol_sleep.rs"
-function = "a_camera_keeps_a_patrol_awake_far_from_its_character"
-rung = "durable_module"
-
-[[tests]]
-path = "module/tests/patrol_sleep.rs"
-function = "a_script_moves_a_sleeping_patrol_from_where_its_timetable_puts_it"
-rung = "durable_module"
-
-[[tests]]
-path = "module/tests/patrol_sleep.rs"
-function = "a_write_to_a_sleeping_unit_wakes_its_group_first"
-rung = "durable_module"
-
-[[tests]]
-path = "module/tests/patrol_sleep.rs"
-function = "a_member_that_comes_up_wakes_its_sleeping_leader"
-rung = "durable_module"
-
-[[tests]]
-path = "module/tests/patrol_sleep.rs"
-function = "a_follower_that_comes_up_as_another_entry_sleeps_with_its_leader"
-rung = "durable_module"
-
-[[tests]]
-path = "module/tests/patrol_sleep.rs"
-function = "a_patrol_ends_its_script_before_it_sleeps"
-rung = "durable_module"
-
-[[tests]]
-path = "module/tests/patrol_sleep.rs"
-function = "a_patrol_that_another_module_instance_put_to_sleep_wakes"
 rung = "durable_module"

@@ -1115,11 +1115,7 @@ pub fn debug_send_mail_parcel(
     subject: String,
 ) -> Result<(), String> {
     crate::helpers::require_operator(ctx)?;
-    use crate::mail::game_mail;
-    let mail = ctx
-        .db
-        .game_mail()
-        .insert(fixture_mail(ctx, recipient, money, subject));
+    let mail = crate::mail::store_letter(ctx, fixture_mail(ctx, recipient, money, subject));
     crate::mail::deliver_or_route(ctx, &mail);
     Ok(())
 }

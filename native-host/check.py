@@ -13,6 +13,7 @@ import time
 import traceback
 
 import admission
+import connections
 import crash
 from eventai_speech import check_eventai_speech
 from headless import (AUTH_CHALLENGE, INSTANT_LOGOUT, Logon, cast, creates, creates_for, destroys, item_pointer, packed_guid, read_exact,
@@ -6442,6 +6443,8 @@ ALONE = {
     'volatile-tables': (volatile_tables.check, {'seeded': True, 'config': retention.CONFIG}),
     'crash': (crash.check, {'seeded': True}),
     'admission-wait': (lambda host: admission.run(host, idle_seconds=92), {'seeded': True}),
+    'connections': (connections.check, {'seeded': True}),
+    'split-crowd': (connections.check_split_crowd, {'seeded': True}),
     'shard-start': (shard_start.check, {'seeded': True}),
     # These stop the Host while it compiles the Module, so they delete the cache and need it empty.
     'shard-stop': (shard_stop.check, {'seeded': True, 'config': retention.CONFIG, 'own_cache': True}),
