@@ -36,11 +36,13 @@ impl WorldEntity {
                 .creature_guid()
                 .delete(guid);
         }
-        crate::items::equip::clear(ctx, guid);
-        crate::breath::clear(ctx, guid);
-        crate::fatigue::clear(ctx, guid);
-        crate::combo::forget(ctx, guid);
-        crate::transport::leave(ctx, guid);
+        crate::aoi::leave_cell(guid, || {
+            crate::items::equip::clear(ctx, guid);
+            crate::breath::clear(ctx, guid);
+            crate::fatigue::clear(ctx, guid);
+            crate::combo::forget(ctx, guid);
+            crate::transport::leave(ctx, guid);
+        });
         crate::aoi::entity_removed(ctx, guid);
         if removed {
             crate::native::realm_party::package::presence(ctx, guid);

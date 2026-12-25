@@ -79,6 +79,22 @@ pub(super) fn subject(ctx: &ReducerContext, entity: &WorldEntity, wanted: &BTree
     assert_eq!(*wanted, full, "AOI AUDIT: viewers of unit {}", entity.guid);
 }
 
+/// Every write of a viewer's unit leaves its stored cell within the hysteresis of the body.
+pub(super) fn stored_cell(ctx: &ReducerContext, entity: &WorldEntity) {
+    let Some(viewer) = ctx.db.game_aoi_viewer().guid().find(entity.guid) else {
+        return;
+    };
+    assert!(
+        !viewer.looks_from_body(ctx)
+            || (viewer.map_id, viewer.instance_id) == (entity.map_id, entity.instance_id)
+                // Tests move units by SQL without their cell.
+                && (viewer.cell == entity.cell
+                    || near_cell(viewer.cell, entity.x, entity.y, AOI_HYSTERESIS_YD)),
+        "AOI AUDIT: stored cell of viewer {}",
+        entity.guid
+    );
+}
+
 pub(super) fn leg(ctx: &ReducerContext, entity: &WorldEntity, crosses: bool) {
     let full = viewers(ctx, entity)
         .into_iter()
