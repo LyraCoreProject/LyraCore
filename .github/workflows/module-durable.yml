@@ -38,12 +38,12 @@ jobs:
       github.event_name == 'push' ||
       (github.event.action == 'labeled' && github.event.label.name == 'full-ci')
     runs-on: ubuntu-latest
-    # Shard 2 runs native_conformance alone. Main also repeats the roll checks with the merge seed.
-    timeout-minutes: ${{ matrix.shard == 2 && (github.event_name == 'push' && 120 || 90) || 60 }}
+    # Main also repeats the roll checks with the merge seed.
+    timeout-minutes: ${{ github.event_name == 'push' && 90 || 60 }}
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3]
+        shard: [0, 1, 2, 3, 4, 5]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -85,15 +85,21 @@ jobs:
         run: cargo test -p lyracore-module --test gm_level -- --ignored
 
       # Each test owns a standalone process; one thread per core keeps memory use in bounds.
-      - name: Run the durable suite, shard ${{ matrix.shard }} of 4
+      - name: Run the durable suite, shard ${{ matrix.shard }} of 6
         id: durable-suite
         run: |
           mapfile -t targets < <(python3 scripts/durable-test-targets.py "${{ matrix.shard }}")
           [ "${#targets[@]}" -gt 0 ]
           args=()
           gate=()
+          libtest=(--ignored --test-threads="$(nproc)" --skip deadmines)
           for target in "${targets[@]}"; do
             case "$target" in
+              white_melee_outcomes)
+                args+=(--test native_conformance)
+                libtest+=(--exact tier1::white_melee_outcomes_matches_its_golden_trace)
+                echo "rolls=true" >> "$GITHUB_OUTPUT"
+                ;;
               native_debug_gate | table_removal) gate+=(--test "$target") ;;
               *) args+=(--test "$target") ;;
             esac
@@ -101,8 +107,10 @@ jobs:
               echo "conformance=true" >> "$GITHUB_OUTPUT"
             fi
           done
+          if [ "${targets[*]}" != white_melee_outcomes ]; then
+            libtest+=(--skip tier1::white_melee_outcomes_matches_its_golden_trace)
+          fi
           echo "targets: ${targets[*]}"
-          libtest=(--ignored --test-threads="$(nproc)" --skip deadmines)
           cargo test -p lyracore-module "${args[@]}" "${gate[@]}" --no-run
           # Every target runs even after one fails, so one run reports every failure.
           status=0
@@ -116,7 +124,7 @@ jobs:
           exit "$status"
 
       - name: Check white melee with the merge commit seed
-        if: ${{ !cancelled() && github.event_name == 'push' && steps.durable-suite.outputs.conformance == 'true' }}
+        if: ${{ !cancelled() && github.event_name == 'push' && steps.durable-suite.outputs.rolls == 'true' }}
         env:
           LYRACORE_ROLL_MERGE_SHA: ${{ github.sha }}
         run: cargo test -p lyracore-module --test native_conformance tier1::white_melee_outcomes_merge_seed -- --ignored --exact --test-threads=1 --nocapture
@@ -127,22 +135,15 @@ jobs:
           LYRACORE_ROLL_MERGE_SHA: ${{ github.sha }}
         run: cargo test -p lyracore-module --test native_conformance tier1::spell_direct_damage_outcomes_merge_seed -- --ignored --exact --test-threads=1 --nocapture
 
-      - name: Produce the conformance scoreboard
-        if: ${{ !cancelled() && github.event_name == 'push' && steps.durable-suite.outputs.conformance == 'true' }}
-        run: |
-          mkdir -p "$RUNNER_TEMP/conformance-scoreboard"
-          cp .lyracore/conformance/tier1.json "$RUNNER_TEMP/conformance-scoreboard/tier1.json"
-          ./conformance/scoreboard --json --tier1 .lyracore/conformance/tier1.json > "$RUNNER_TEMP/conformance-scoreboard/scoreboard.json"
-          ./conformance/scoreboard --summary --tier1 .lyracore/conformance/tier1.json >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Upload the conformance scoreboard and tier 1 evidence
-        if: ${{ !cancelled() && github.event_name == 'push' && steps.durable-suite.outputs.conformance == 'true' }}
+      - name: Upload this shard's tier 1 evidence
+        if: ${{ !cancelled() && github.event_name == 'push' && (steps.durable-suite.outputs.conformance == 'true' || steps.durable-suite.outputs.rolls == 'true') }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: conformance-scoreboard-${{ github.sha }}
-          path: ${{ runner.temp }}/conformance-scoreboard/
+          name: tier1-evidence-${{ matrix.shard }}
+          path: .lyracore/conformance/tier1.json
+          include-hidden-files: true
           if-no-files-found: error
-          retention-days: 90
+          retention-days: 7
 
       - name: Upload the standalone logs and tier 1 evidence
         if: failure()
@@ -153,3 +154,36 @@ jobs:
             /tmp/lyracore-standalone-logs
             .lyracore/conformance/tier1.json
           if-no-files-found: ignore
+
+  scoreboard:
+    needs: durable
+    if: ${{ !cancelled() && github.event_name == 'push' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: tier1-evidence-*
+          path: ${{ runner.temp }}/tier1-evidence
+      - name: Produce the conformance scoreboard
+        run: |
+          out="$RUNNER_TEMP/conformance-scoreboard"
+          mkdir -p "$out"
+          # Two shards run tier 1 scenarios of one commit, so their reports differ only in `scenarios`.
+          jq -s '.[0] + {scenarios: (map(.scenarios) | add | sort_by(.id))}' \
+            "$RUNNER_TEMP"/tier1-evidence/*/tier1.json > "$out/tier1.json"
+          ./conformance/scoreboard --json --tier1 "$out/tier1.json" > "$out/scoreboard.json"
+          ./conformance/scoreboard --summary --tier1 "$out/tier1.json" >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload the conformance scoreboard and tier 1 evidence
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: conformance-scoreboard-${{ github.sha }}
+          path: ${{ runner.temp }}/conformance-scoreboard/
+          if-no-files-found: error
+          retention-days: 90

@@ -141,7 +141,8 @@ cargo test -p lyracore-module --test weather -- --ignored
 The Deadmines targets need the separately installed dungeons Package, so CI skips them.
 `scripts/durable-test-targets.py` assigns targets to the CI jobs by the durations in
 `.github/durable-test-seconds.json`; refresh them with `scripts/durable-test-seconds.py RUN_ID...`; its
-`--help` says how. One job owns `native_conformance`, whose weight is set by hand in that file.
+`--help` says how. The last job runs only the white melee rolls of `native_conformance`, one test of about
+25 minutes; the other jobs skip it. On `main`, a `scoreboard` job joins the tier 1 evidence of both.
 `native_debug_gate` builds the Module with other features, and this replaces the fixture build, so
 the workflow runs it in the last group and no other target rebuilds the fixture. Keep a step that
 needs the fixture build out of that group, or expect about 100 seconds more.

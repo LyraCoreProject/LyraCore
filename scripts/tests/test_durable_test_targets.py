@@ -36,11 +36,9 @@ class DurableTargetTests(unittest.TestCase):
             )
             targets = result.stdout.splitlines()
             self.assertTrue(targets)
-            # Only shard 2 has the longer native conformance timeout.
-            if job == 2:
-                self.assertEqual(targets, ["native_conformance"])
             selected.extend(targets)
-        expected = [path.stem for path in (ROOT / "module/tests").glob("*.rs")]
+        self.assertEqual(targets, [selector.ROLLS])
+        expected = [path.stem for path in (ROOT / "module/tests").glob("*.rs")] + [selector.ROLLS]
         self.assertCountEqual(selected, expected)
 
     def test_the_workflow_runs_one_job_per_shard_the_script_assigns(self):
@@ -50,6 +48,14 @@ class DurableTargetTests(unittest.TestCase):
             [int(shard) for shard in matrix.split(",")], list(range(len(JOB_SECONDS)))
         )
         self.assertIn(f"shard ${{{{ matrix.shard }}}} of {len(JOB_SECONDS)}", workflow)
+
+    def test_the_white_melee_rolls_run_in_their_own_job_and_no_other(self):
+        workflow = WORKFLOW.read_text()
+        name = f"tier1::{selector.ROLLS}_matches_its_golden_trace"
+        self.assertIn(f"{selector.ROLLS})", workflow)
+        self.assertIn(f"libtest+=(--exact {name})", workflow)
+        self.assertIn(f"libtest+=(--skip {name})", workflow)
+        self.assertIn(f"fn {selector.ROLLS}_matches_its_golden_trace(", (ROOT / "module/tests/conformance/tier1.rs").read_text())
 
     def test_every_step_pinned_to_a_shard_names_a_shard_that_exists(self):
         pinned = {int(shard) for shard in re.findall(r"matrix\.shard == (\d+)", WORKFLOW.read_text())}
@@ -127,6 +133,12 @@ class RefreshTests(unittest.TestCase):
     def test_a_log_without_a_targets_line_is_refused(self):
         with self.assertRaisesRegex(ValueError, "targets"):
             refresher.suite_target_seconds("2026-11-18T10:00:00.0000000Z nothing here")
+
+    def test_the_rolls_job_does_not_set_the_weight_of_native_conformance(self):
+        log = SUITE_LOG.replace("targets: a c b", f"targets: {selector.ROLLS}").replace(
+            "a.rs", "native_conformance.rs"
+        )
+        self.assertEqual(refresher.suite_target_seconds(log), {})
 
     def test_a_target_runs_until_the_next_one_starts_and_the_last_until_its_step_ends(self):
         seconds = refresher.suite_target_seconds(SUITE_LOG)
