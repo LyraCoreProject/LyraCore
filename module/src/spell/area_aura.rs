@@ -10,7 +10,7 @@ use crate::spell::tables::{game_ground_area_schedule, SPELL_ATTR_EX3_ONLY_ON_PLA
 use crate::spell::SPELL_ATTR_PASSIVE;
 use crate::{
     game_aura, game_spell, game_spell_chain, game_spell_effect, game_world_entity, Aura, Spell,
-    WorldEntity,
+    SpellEffect, WorldEntity,
 };
 
 #[table(accessor = game_area_aura_source)]
@@ -341,16 +341,38 @@ fn keep_in_step(ctx: &ReducerContext, source: &Aura, awake: impl Fn(&WorldEntity
         return true;
     }
     // vmangos passes over a unit only when it holds the rank its level takes now, so a member
-    // who levels past its copy's rank gets the higher one.
-    for unit in gains(ctx, &area) {
-        let rank_held = holders.get(&unit.guid).is_some_and(|&held| {
-            rank_for(ctx, &spell, reach, &unit).is_none_or(|rank| rank.spell_id == held)
-        });
-        if !rank_held {
-            give_copy(ctx, source, &spell, reach, &unit);
-        }
+    // who levels past its copy's rank gets the higher one. The caster holds the source itself.
+    let settled = |unit: &WorldEntity| {
+        unit.guid == source.target_guid
+            || holders.get(&unit.guid).is_some_and(|&held| {
+                rank_for(ctx, &spell, reach, unit).is_none_or(|rank| rank.spell_id == held)
+            })
+    };
+    let gaining = gains(ctx, &area, settled);
+    #[cfg(feature = "conformance_test_fixture")]
+    audit_gains(ctx, source, &spell, &area, &gaining);
+    for unit in gaining {
+        give_copy(ctx, source, &spell, reach, &unit);
     }
     true
+}
+
+/// Fixture builds check every unit in reach, and compare who takes a copy.
+#[cfg(feature = "conformance_test_fixture")]
+fn audit_gains(
+    ctx: &ReducerContext,
+    source: &Aura,
+    spell: &Spell,
+    area: &Area,
+    gaining: &[WorldEntity],
+) {
+    let takers = |units: &[WorldEntity]| -> Vec<u64> {
+        let takes =
+            |unit: &&WorldEntity| rank_to_give(ctx, source, spell, area.reach, unit).is_some();
+        units.iter().filter(takes).map(|unit| unit.guid).collect()
+    };
+    let every = gains(ctx, area, |_| false);
+    assert_eq!(takers(gaining), takers(&every), "area Aura {}", source.id);
 }
 
 /// The rank of `spell` a unit takes: vmangos `SelectAuraRankForLevel` for a party Aura.
@@ -400,7 +422,12 @@ fn subgroup_of(ctx: &ReducerContext, character_guid: u64) -> Option<(u64, u8)> {
     })
 }
 
-fn gains(ctx: &ReducerContext, area: &Area) -> Vec<WorldEntity> {
+/// The units in reach that vmangos gives a copy, without the `settled` ones.
+fn gains(
+    ctx: &ReducerContext,
+    area: &Area,
+    settled: impl Fn(&WorldEntity) -> bool,
+) -> Vec<WorldEntity> {
     let caster = &area.caster;
     // vmangos `GetCharmerOrOwner`, else the caster itself.
     let owner = Some(caster.owner_guid)
@@ -429,11 +456,13 @@ fn gains(ctx: &ReducerContext, area: &Area) -> Vec<WorldEntity> {
         {
             Some(members) => members
                 .into_iter()
-                .filter(|member| member_gains(ctx, area, owner_guid, member))
-                .flat_map(|member| {
+                .filter_map(|member| {
                     let pet = crate::creatures::pet_of(ctx, member.guid);
-                    std::iter::once(member).chain(pet)
+                    let wanted = !settled(&member) || pet.as_ref().is_some_and(|pet| !settled(pet));
+                    (wanted && member_gains(ctx, area, owner_guid, &member))
+                        .then(|| std::iter::once(member).chain(pet))
                 })
+                .flatten()
                 .collect(),
             None => owner
                 .into_iter()
@@ -442,7 +471,10 @@ fn gains(ctx: &ReducerContext, area: &Area) -> Vec<WorldEntity> {
         },
     };
     units.retain(|unit| {
-        !unit.dead && area.within(ctx, unit) && crate::combat::flags_allow_help(ctx, caster, unit)
+        !settled(unit)
+            && !unit.dead
+            && area.within(ctx, unit)
+            && crate::combat::flags_allow_help(ctx, caster, unit)
     });
     units
 }
@@ -565,12 +597,17 @@ fn keeps_copy(ctx: &ReducerContext, area: &Area, target_guid: u64) -> bool {
     }
 }
 
-fn give_copy(ctx: &ReducerContext, source: &Aura, spell: &Spell, reach: Reach, unit: &WorldEntity) {
-    let Some(rank) = rank_for(ctx, spell, reach, unit) else {
-        return;
-    };
+/// The rank and effect that `unit` takes from `source`, and its weaker Auras that make way.
+fn rank_to_give(
+    ctx: &ReducerContext,
+    source: &Aura,
+    spell: &Spell,
+    reach: Reach,
+    unit: &WorldEntity,
+) -> Option<(Spell, SpellEffect, Vec<Aura>)> {
+    let rank = rank_for(ctx, spell, reach, unit)?;
     if rank.attributes_ex_3 & SPELL_ATTR_EX3_ONLY_ON_PLAYER != 0 && !unit.is_player() {
-        return;
+        return None;
     }
     let index = effect_index(source.effect_id);
     let held = family_on(ctx, unit.guid, &rank, index);
@@ -578,13 +615,21 @@ fn give_copy(ctx: &ReducerContext, source: &Aura, spell: &Spell, reach: Reach, u
     // vmangos `RemoveNoStackAurasDueToAuraHolder` keeps a rank at least as high, the unit's own
     // included, and removes a lower one, the unit's own too.
     if held.iter().any(|(_, strength)| *strength >= incoming) {
-        return;
+        return None;
     }
     let id = lyracore_package_delta::packed_spell_effect_id(rank.spell_id, index);
-    let Some(effect) = ctx.db.game_spell_effect().id().find(id) else {
+    let effect = ctx.db.game_spell_effect().id().find(id)?;
+    Some((
+        rank,
+        effect,
+        held.into_iter().map(|(aura, _)| aura).collect(),
+    ))
+}
+
+fn give_copy(ctx: &ReducerContext, source: &Aura, spell: &Spell, reach: Reach, unit: &WorldEntity) {
+    let Some((rank, effect, weaker)) = rank_to_give(ctx, source, spell, reach, unit) else {
         return;
     };
-    let weaker = held.into_iter().map(|(aura, _)| aura).collect();
     crate::spell::shed_auras(ctx, weaker);
     // vmangos recalculates a lower rank's base points; a totem's own Aura holds none to pass on.
     let points = if rank.spell_id == spell.spell_id && !holds_inert(ctx, spell, source.caster_guid)
