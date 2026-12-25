@@ -383,7 +383,7 @@ fn check_values(
         });
         if tolerant.is_some() {
             error["action"] =
-                json!("Please report this snapshot and try lyracore import --pinned.");
+                json!("Please report this snapshot. To use the tested one, run lyracore import without --latest.");
         }
         bail!("{error}");
     }
