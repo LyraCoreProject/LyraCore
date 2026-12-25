@@ -81,15 +81,15 @@ During long stages, `lyracore import` prints the stage name and elapsed time eve
 
 ## What it does
 
-1. Downloads and verifies the current vmangos SQLite archive by default. With `--pinned`,
-   it verifies a cached file, a local copy or the pinned download.
+1. Gets the tested vmangos SQLite snapshot from its cache, your own copy or a download, and verifies
+   it. With `--latest`, it downloads the newest snapshot instead.
 2. Checks the client path.
 3. Checks the Source Profile against the downloaded snapshot:
    - A script or condition with a value outside the profile is skipped. The
      `World Source findings` line at the end of the import counts these and names the tables.
    - The import stops if a required table or column is missing, a column has an incompatible type,
-     or another table holds a value outside the profile. In the last case, try
-     `lyracore import --pinned` and report the error with the snapshot commit.
+     or another table holds a value outside the profile. This can happen with `--latest`. Report the
+     error with the snapshot commit, and run `lyracore import` without `--latest`.
 4. Loads world content, terrain, navigation and collision geometry.
 5. Loads talents and, for `full-world`, supplemental class trainer offerings.
 6. Checks the global catalogues, the starting areas, caster spells and the Deadmines.
@@ -118,43 +118,70 @@ oversized meshes do not count toward this limit.
 
 ## Which snapshot it uses
 
-By default, each import fetches the SQLite archive currently attached to the
-[vmangos `db_latest` release](https://github.com/vmangos/core/releases/tag/db_latest).
-Upstream replaces this archive, so two imports can use different commits.
+Each LyraCore version names one vmangos snapshot that it was tested with, and `lyracore import` uses
+that one. This version uses vmangos commit `ead6b75560daf600249b8a91ca2e7c2ccbbbabb5` of 26 November
+2026. The commit and the digests are in:
 
-The CLI verifies the archive against GitHub's SHA-256 digest, prints the commit and records it
-with the SQLite file location in `.import/vmangos/current.json`. Each import keeps its own
-selection throughout the run. If GitHub rate-limits the optional commit comparison, the CLI warns
-you and continues with the verified download.
+- `share/importer/vmangos.lock` in the Release;
+- `importer/scripts/vmangos.lock` in a Source Checkout.
+
+The first import downloads the snapshot's GitHub Actions artifact through nightly.link. It checks the
+artifact's SHA-256 before extraction, and the SQLite file's SHA-256 and migration fingerprint before
+use. Later imports in the same project folder verify the cached file and download nothing.
+
+The CLI prints the commit and records it with the SQLite file location in
+`.import/vmangos/current.json`. Each import keeps its own selection throughout the run.
 
 Look for `World Source findings` at the end of the import. Each Shard's summary gives the
 commit, the number of findings and the affected tables. For example, an unrecognized script
 command can cause the importer to skip that entire script. The rest of the world can still pass
 its checks. For details, review the Source Profile report earlier in the output.
 
-### Try the pinned snapshot
+### Keep your copy of the snapshot
 
-Run `lyracore import --pinned` to request vmangos commit
-`464179081673cfd240f7ffe7f0daf96bca0b5a70`. The commit is recorded in:
+GitHub deletes this snapshot on 24 February 2027. After that date, a new project folder cannot download
+it. Your first import keeps a verified copy of about 146 MB in the project folder:
 
-- `share/importer/vmangos.lock` in the Release;
-- `importer/scripts/vmangos.lock` in a Source Checkout.
-
-This option verifies a cached SQLite file or downloads the GitHub Actions artifact through
-nightly.link. It checks the artifact's SHA-256 before extraction, and verifies the SQLite file's
-SHA-256 and migration fingerprint before use.
-
-GitHub lists December 27, 2026 as the artifact expiry date. If the artifact is unavailable, run
-without `--pinned` to get the latest snapshot.
-
-To use your own copy of the exact pinned file, run:
-
-```bash
-LYRACORE_VMANGOS_SQLITE=/path/to/mangos.sqlite lyracore import --pinned
+```text
+.import/vmangos/<commit>-<digest>/mangos.sqlite
 ```
 
-The local file takes precedence over the cache. The CLI replaces the cached copy only after the
-local file passes the same SQLite checks.
+The copy is worth keeping. To use it in another project folder, run the import there with the path to
+the file:
+
+```bash
+LYRACORE_VMANGOS_SQLITE=/path/to/mangos.sqlite lyracore import
+```
+
+This file takes precedence over the cache and the download. The CLI checks its SHA-256 and migration
+fingerprint, then copies it into the new project folder. A different snapshot is refused.
+
+If the snapshot is gone and you have no copy, use `lyracore import --latest`.
+
+### Use the newest snapshot
+
+`lyracore import --latest` downloads the SQLite archive that is now attached to the
+[vmangos `db_latest` release](https://github.com/vmangos/core/releases/tag/db_latest). Upstream
+replaces this archive, so two imports can use different commits. The CLI verifies the archive against
+GitHub's SHA-256 digest. If GitHub rate-limits the optional commit comparison, the CLI warns you and
+continues with the verified download.
+
+This snapshot is not tested with your version of LyraCore, and parts of the world can be broken. One
+known fault: from 27 November 2026, vmangos has new scripts for the last escort in Wailing Caverns, and
+from 13 December for the one in Gnomeregan. LyraCore does not support these scripts yet.
+
+`--pinned` selected the tested snapshot in 0.1.0. The CLI still accepts it, but it changes nothing.
+
+### An escort in Wailing Caverns or Gnomeregan does not start
+
+In 0.1.0, `lyracore import` took the newest snapshot. If you talk to the Disciple of Naralex or to
+Blastmaster Emi Shortfuse and nothing happens, your world probably comes from a snapshot with the new
+scripts. Import the tested snapshot to repair it:
+
+1. Check that `lyracore --version` prints 0.1.1 or later.
+2. Read [What it replaces](#what-it-replaces). The import removes some World Editor changes.
+3. Turn collision off, as [Importing again or refreshing](#importing-again-or-refreshing) describes.
+4. Run `lyracore import`, then turn collision on again.
 
 ## What it replaces
 

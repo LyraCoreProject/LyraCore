@@ -56,6 +56,13 @@ the repository, and a checkout of that branch.
    - the `--version` command in
      [Troubleshooting](./troubleshooting.md#the-installer-cannot-list-the-releases)
 
+   Check how long GitHub keeps the world snapshot that this release imports. If the command fails,
+   [lock a newer one](#lock-a-newer-world-snapshot):
+
+   ```sh
+   python3 importer/scripts/check-snapshot-expiry.py --days 60
+   ```
+
    Bring the [release notes](./release-notes-0.1.md) up to date. Merge all of it into `release/0.1`.
    The URLs work once step 5 has pushed the tag.
 2. **Build.** Run the workflow on the branch, then check that all jobs pass. `lyracore build` writes
@@ -111,3 +118,30 @@ a command fails after the tag is pushed, the script prints the commands that are
 hand, because the script refuses the tag from then on.
 
 A release has no update path yet. A new release needs a new project folder and a new `lyracore import`.
+
+## Lock a newer world snapshot
+
+`lyracore import` uses the vMaNGOS snapshot in
+[`vmangos.lock`](../importer/scripts/vmangos.lock). It is a GitHub Actions artifact, and GitHub deletes
+it 90 days after vMaNGOS built it. A weekly workflow, `world-snapshot-expiry.yml`, fails when fewer than
+30 days are left.
+
+1. List the newest artifacts, with their id, commit, SHA-256 digest and end date:
+
+   ```sh
+   gh api 'repos/vmangos/core/actions/artifacts?name=development-sqlite-dump&per_page=20' \
+     --jq '.artifacts[] | [.id, .workflow_run.head_sha, .digest, .expires_at] | @tsv'
+   ```
+
+2. Download one from `https://nightly.link/vmangos/core/actions/artifacts/<id>.zip`. Compute the SHA-256
+   digests of the zip file and of `mangos.sqlite` inside it, and read the highest id and the row count of
+   its `migrations` table. Put all values in `vmangos.lock` together.
+3. Read what vMaNGOS changed since the old commit. A reworked dungeon or escort can lose a script that
+   LyraCore depends on, and the importer does not always report that.
+4. Run a full import on a test Realm, then `lyracore import check`. Compare the `World Source findings`
+   with those of the old snapshot, and play the content that changed.
+5. Update `commit` and `locked_rows` in
+   [`vmangos-4641790.json`](../importer/manifests/vmangos-4641790.json), and the commit and dates in
+   [Importing the world](./importing-the-world.md#which-snapshot-it-uses) and the release notes.
+
+If no newer snapshot works with this version, keep the lock and give the end date in the release notes.
