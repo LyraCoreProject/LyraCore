@@ -14,6 +14,7 @@ use wow_mpq::PatchChain;
 use crate::collision::{offset_to_index, resolve_name};
 use crate::geometry_generation::{require_module, Kind, Plan};
 use crate::load::Row;
+use crate::vmap::apply_full;
 
 // ADT placement origin offset in yards.
 const PLACE_K: f32 = 32.0 * ADT_SIZE;
@@ -367,28 +368,6 @@ pub(crate) struct Convention {
     pub(crate) offset_deg: f32,
 }
 
-fn apply(
-    conv: Convention,
-    rot_deg: [f32; 3],
-    scale: f32,
-    pos_w: [f32; 3],
-    v: [f32; 3],
-) -> [f32; 3] {
-    let l = if conv.shuffle {
-        [-v[2], -v[0], v[1]]
-    } else {
-        v
-    };
-    let l = [l[0] * scale, l[1] * scale, l[2] * scale];
-    let theta = (conv.sign * rot_deg[1] + conv.offset_deg).to_radians();
-    let (s, c) = theta.sin_cos();
-    [
-        pos_w[0] + c * l[0] - s * l[1],
-        pos_w[1] + s * l[0] + c * l[1],
-        pos_w[2] + l[2],
-    ]
-}
-
 pub(crate) fn aabb(points: impl Iterator<Item = [f32; 3]>) -> ([f32; 3], [f32; 3]) {
     let (mut lo, mut hi) = ([f32::MAX; 3], [f32::MIN; 3]);
     for p in points {
@@ -460,7 +439,7 @@ fn calibration(samples: &[(&Placement, Vec<[f32; 3]>)]) -> Result<Calibration> {
             let (got_lo, got_hi) = aabb(
                 calibration_points
                     .iter()
-                    .map(|v| apply(conv, p.rotation, p.scale, pos_w, *v)),
+                    .map(|v| apply_full(conv, p.rotation, p.scale, pos_w, *v)),
             );
             let mut e = 0.0f32;
             for k in 0..3 {
@@ -484,7 +463,7 @@ fn calibration(samples: &[(&Placement, Vec<[f32; 3]>)]) -> Result<Calibration> {
                 let (got_lo, got_hi) = aabb(
                     calibration_points
                         .iter()
-                        .map(|v| apply(conv, p.rotation, p.scale, pos_w, *v)),
+                        .map(|v| apply_full(conv, p.rotation, p.scale, pos_w, *v)),
                 );
                 let mut e = 0.0f32;
                 for k in 0..3 {
@@ -1029,13 +1008,8 @@ fn rasterize_slice(
     let mut world_tris: Vec<VmapTri> = Vec::new();
     for p in &placements {
         let pos_w = place_pos(p.position);
-        let transform = |t: &Tri| -> Tri {
-            [
-                apply(conv, p.rotation, p.scale, pos_w, t[0]),
-                apply(conv, p.rotation, p.scale, pos_w, t[1]),
-                apply(conv, p.rotation, p.scale, pos_w, t[2]),
-            ]
-        };
+        let transform =
+            |t: &Tri| -> Tri { t.map(|v| apply_full(conv, p.rotation, p.scale, pos_w, v)) };
         match &meshes[&p.name] {
             Mesh::Wmo(rows) => {
                 world_tris.extend(rows.iter().filter(|w| w.liquid.is_none()).map(|w| VmapTri {
@@ -1301,6 +1275,20 @@ mod tests {
 
         let selected = calibration(&[(&placement, authored)]).expect("authored bounds fit");
         assert_eq!(selected.convention, expected);
+        assert!(selected.q25_error_yards < 0.002);
+    }
+
+    #[test]
+    fn a_model_that_lies_on_its_side_fits_its_authored_bounds() {
+        let authored = mohd_calibration_points([-1.0, -2.0, 0.0], [1.0, 2.0, 10.0]).unwrap();
+        let mut placement = test_placement(true);
+        // Rolled by 90 degrees at the world origin, the 10 yard height points along world +y.
+        placement.position = [PLACE_K, 0.0, PLACE_K];
+        placement.rotation = [0.0, 0.0, 90.0];
+        placement.bounds_min = Some([PLACE_K - 10.0, -2.0, PLACE_K - 1.0]);
+        placement.bounds_max = Some([PLACE_K, 2.0, PLACE_K + 1.0]);
+
+        let selected = calibration(&[(&placement, authored)]).unwrap();
         assert!(selected.q25_error_yards < 0.002);
     }
 
