@@ -119,6 +119,19 @@ CREATE sets the packet's transport byte.
 A VALUES block carries exactly the fields its builder sets, zero or not. A builder must not set
 `OBJECT_FIELD_TYPE`; the writer checks this only in debug builds.
 
+The Native Host joins neighbouring updates of one Delivery and sends them as one
+`SMSG_COMPRESSED_UPDATE_OBJECT` (0x1F6): the u32 size of the plain body, then that body as a zlib
+stream. `native-host/src/update_object.rs` holds the rules:
+
+- It joins only packets with one CREATE or VALUES block, up to 16 KiB. The joined body has the sum of
+  the block counts, and the transport byte when one packet has it.
+- An object appears once in a joined body. Build 5875 writes every block of a packet before it
+  notifies any of them, so a second block for the same object would change what the first one shows.
+- An out-of-range list stays in its own packet. The client reads that list only as the first block.
+- Another opcode ends the joined update, so the order of the packets does not change.
+- Fewer than 512 bytes of updates, and updates that do not shrink, go out plain. The Host never waits
+  for more packets.
+
 ## Missing gameplay and deliberate responses
 
 `module/src/native/unavailable.rs` and `module/src/native/battleground.rs` define the responses for
