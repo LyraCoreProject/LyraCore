@@ -220,12 +220,15 @@ movement violation: Character Runner (7), speed, 57 time(s) in a minute, largest
 
 The number after the name is the Character's guid. The place is where the largest violation ended.
 
+A Shard logs at most 60 of these lines a minute. After such a minute, one more line gives the number that
+it left out. Many Characters with the same kind at the same time are a sign of a fault in LyraCore.
+
 | Kind | What the largest value means |
 | --- | --- |
 | `speed` | The speed, as a multiple of the speed that the Character may run |
 | `teleport` | The distance that one movement crossed |
 | `fall` | How much further the Character dropped than its fall time allows |
-| `gravity flag` | The movement flags, such as hover, slow fall or fly, that the client claimed without an Aura |
+| `gravity flag` | All the movement flags, such as hover, slow fall or fly, that the client claimed without an Aura |
 | `flight` | The height above the highest surface under the Character |
 | `under world` | The depth below the terrain, with no surface under the Character |
 
