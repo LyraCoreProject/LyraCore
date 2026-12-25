@@ -281,9 +281,12 @@ def restlessness(*reads):
 
 
 def failing_copy(release, data):
-    """A copy of an installed Release, one version later, whose publish succeeds and then reports a failure."""
+    """A copy of an installed Release whose publish succeeds and then reports a failure.
+
+    An update moves the `lyracore` link to a later version than the link names. This one comes before
+    every other prerelease of the same version, so the link stays when the check deletes the copy."""
     manifest = json.loads((release / 'release.json').read_text())
-    version = manifest['version'] + ('.fails' if '-' in manifest['version'] else '-fails')
+    version = manifest['version'].split('-')[0] + '-0.fails'
     copy = release.with_name(f'lyracore-{version}-{PLATFORM}')
     shutil.copytree(release, copy, copy_function=os.link)
     # The copy shares its files with the original, so replace them and never write into one.
@@ -343,10 +346,12 @@ def check(realm, old_archive, new_archive):
 
     step('An update that fails after its publish')
     failing, version = failing_copy(new, realm.state / 'native-data')
+    link = os.readlink(realm.binary)
     code, _ = realm.run(failing / 'bin/lyracore', 'update', '--version', version, cwd=realm.folder)
     assert code != 0, 'the update reported success although its publish failed'
     assert (realm.state / 'backups/failed/native-data' / MARKER).is_file(), 'the update failed before or in its publish, or did not keep the data that it left'
     assert not (realm.state / 'native-data' / MARKER).exists(), 'the data of the failed update is still in use'
+    assert os.readlink(realm.binary) == link, 'the failed update moved the `lyracore` link'
     shutil.rmtree(failing)
     realm.require_runs(old)
     assert realm.module_hash() == old_module, 'the Realm runs another Module than before'

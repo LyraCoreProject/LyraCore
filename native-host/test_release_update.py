@@ -3,6 +3,7 @@ import copy
 import io
 import json
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -108,13 +109,15 @@ class FailingCopyTest(unittest.TestCase):
         tool.chmod(0o755)
         return release
 
-    def test_its_version_is_later_than_the_first_release_and_differs_from_the_original(self):
-        for version, expected in (('0.1.1', '0.1.1-fails'), ('0.1.1-pr.5.2', '0.1.1-pr.5.2.fails')):
-            failing, found = release_update.failing_copy(self.installed(version), self.data)
-            self.assertEqual(found, expected)
-            self.assertEqual(failing.name, f'lyracore-{expected}-linux-x86_64')
-            # The launcher reads this file with sed, one field on each line.
-            self.assertIn(f'\n  "version": "{expected}",\n', (failing / 'release.json').read_text())
+    def test_its_version_comes_before_every_candidate_so_an_update_leaves_the_link(self):
+        for version in ('0.1.1', '0.1.1-pr.5.2', '0.1.1-rc.1'):
+            with self.subTest(version):
+                failing, found = release_update.failing_copy(self.installed(version), self.data)
+                self.assertEqual(found, '0.1.1-0.fails')
+                self.assertEqual(failing.name, 'lyracore-0.1.1-0.fails-linux-x86_64')
+                # The launcher reads this file with sed, one field on each line.
+                self.assertIn('\n  "version": "0.1.1-0.fails",\n', (failing / 'release.json').read_text())
+                shutil.rmtree(failing)
 
     def test_it_publishes_leaves_the_marker_and_reports_a_failure(self):
         release = self.installed('0.1.1')
@@ -148,7 +151,13 @@ class FakeRealm(Realm):
         (release / 'libexec').mkdir(parents=True)
         (release / 'libexec/spacetime').touch()
         (release / 'release.json').write_text(json.dumps({'version': release_update.version_of(archive), 'core_commit': 'c'}))
+        self.link_to(release)
         return release
+
+    def link_to(self, release):
+        self.binary.parent.mkdir(parents=True, exist_ok=True)
+        self.binary.unlink(missing_ok=True)
+        self.binary.symlink_to(release / 'bin/lyracore')
 
     def run(self, program, *arguments, **options):
         data = self.state / 'native-data'
@@ -166,6 +175,8 @@ class FakeRealm(Realm):
                 (data / MARKER).touch()
             if self.fault == 'restores other rows':
                 self.lose_a_row()
+            if self.fault == 'moves the link':
+                self.link_to(program.parent.parent)
             self.restart_host()
             return (0 if self.fault == 'hides the failure' else 1), ''
         elif arguments == ('update',):
@@ -232,6 +243,7 @@ class CheckTest(unittest.TestCase):
                 ('hides the failure', 'reported success'),
                 ('refuses before the publish', 'before or in its publish'),
                 ('keeps the failed data', 'still in use'),
+                ('moves the link', 'moved the `lyracore` link'),
                 ('restores other rows', 'The failed update changed stored rows'),
                 ('publishes nothing', 'did not publish'),
                 ('loses a row', 'The update changed stored rows'),
