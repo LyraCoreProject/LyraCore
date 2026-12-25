@@ -1,0 +1,237 @@
+diff --git a/crates/core/src/host/instance_env.rs b/crates/core/src/host/instance_env.rs
+index 6d09185..8798826 100644
+--- a/crates/core/src/host/instance_env.rs
++++ b/crates/core/src/host/instance_env.rs
+@@ -1,5 +1,5 @@
+ use super::idc_actor::IdcActorSender;
+-use super::scheduler::{get_schedule_from_row, scheduled_row_hash, ScheduleError, Scheduler};
++use super::scheduler::{get_schedule_from_row, scheduled_row_hash, ArmedTimer, ScheduleError, Scheduler};
+ use crate::database_logger::{BacktraceFrame, BacktraceProvider, LogLevel, ModuleBacktrace, Record};
+ use crate::db::relational_db::{MutTx, RelationalDB};
+ use crate::error::{DBError, DatastoreError, IndexError, NodesError};
+@@ -103,6 +103,8 @@ unsafe impl Send for InstanceEnv {}
+ pub struct TxSlot {
+     // Wrapped in Mutex for interior mutability.
+     inner: Arc<Mutex<Option<MutTxId>>>,
++    /// The timers that the tx armed. After a rollback they stay here until the next tx clears them.
++    timers: Arc<Mutex<Vec<ArmedTimer>>>,
+ }
+ 
+ /// The maximum number of chunks stored in a single [`ChunkPool`].
+@@ -528,7 +530,8 @@ impl InstanceEnv {
+             .map_err(|e| NodesError::ScheduleError(ScheduleError::DecodingError(e)))?;
+         let row_hash =
+             scheduled_row_hash(&row_ref).map_err(|e| NodesError::ScheduleError(ScheduleError::DecodingError(e)))?;
+-        self.scheduler
++        let timer = self
++            .scheduler
+             .schedule(
+                 table_id,
+                 schedule_id,
+@@ -540,6 +543,7 @@ impl InstanceEnv {
+                 self.start_time,
+             )
+             .map_err(NodesError::ScheduleError)?;
++        self.tx.timers.lock().push(timer);
+ 
+         Ok(())
+     }
+@@ -862,6 +866,7 @@ impl InstanceEnv {
+         let tx = self
+             .relational_db()
+             .begin_mut_tx(IsolationLevel::Serializable, Workload::Procedure);
++        self.tx.clear_timers();
+         self.tx.set_raw(tx);
+         self.in_anon_tx = true;
+ 
+@@ -917,6 +922,7 @@ impl InstanceEnv {
+             execution_budget_used: FunctionBudget::ZERO,
+             host_execution_duration: Duration::from_millis(0),
+         };
++        self.tx.send_timers();
+         // Commit the tx and broadcast it.
+         let event = commit_and_broadcast_event(&subs, None, event, tx);
+         self.procedure_last_tx_offset = Some(event.tx_offset);
+@@ -1476,6 +1482,17 @@ impl TxSlot {
+     pub fn take(&self) -> Result<MutTxId, GetTxError> {
+         self.inner.lock().take().ok_or(GetTxError)
+     }
++
++    /// Forgets the timers of an earlier tx that did not commit.
++    pub(super) fn clear_timers(&self) {
++        self.timers.lock().clear();
++    }
++
++    /// Puts the timers of the tx in the queue. Call it when nothing can refuse the commit any more, but
++    /// before the commit frees the tx lock: a later tx may arm the same timer, and the last message wins.
++    pub(super) fn send_timers(&self) {
++        self.timers.lock().drain(..).for_each(ArmedTimer::send);
++    }
+ }
+ 
+ #[derive(Debug)]
+@@ -1896,6 +1913,57 @@ pub(super) mod test {
+         result
+     }
+ 
++    #[test]
++    fn a_timer_reaches_the_queue_only_when_its_transaction_commits() -> Result<()> {
++        use spacetimedb_lib::{db::auth::StTableType, ScheduleAt, TimeDuration};
++        use spacetimedb_schema::schema::{ColumnSchema, ScheduleSchema, TableSchema};
++        use spacetimedb_schema::table_name::TableName;
++
++        let db = relational_db()?;
++        let (mut env, _runtime) = instance_env(db.clone())?;
++        let (scheduler, queue) = Scheduler::open(db.clone());
++        env.scheduler = scheduler;
++        let timers = with_auto_commit(&db, |tx| {
++            db.create_table(
++                tx,
++                TableSchema::new(
++                    TableId::SENTINEL,
++                    TableName::for_test("timers"),
++                    None,
++                    vec![
++                        ColumnSchema::for_test(0, "id", AlgebraicType::U64),
++                        ColumnSchema::for_test(1, "at", ScheduleAt::get_type()),
++                    ],
++                    vec![],
++                    vec![],
++                    vec![],
++                    StTableType::User,
++                    StAccess::Public,
++                    Some(ScheduleSchema::for_test("schedule", "reducer", 1)),
++                    Some(ColId(0)),
++                    false,
++                    None,
++                    None,
++                ),
++            )
++        })?;
++        let mut row = to_vec(&(1u64, ScheduleAt::Interval(TimeDuration::from_micros(42))))?;
++
++        env.start_mutable_tx()?;
++        env.insert(timers, &mut row)?;
++        env.abort_mutable_tx()?;
++        env.start_mutable_tx()?;
++        env.commit_mutable_tx()?;
++        assert_eq!(queue.sent(), 0);
++
++        env.start_mutable_tx()?;
++        env.insert(timers, &mut row)?;
++        assert_eq!(queue.sent(), 0);
++        env.commit_mutable_tx()?;
++        assert_eq!(queue.sent(), 1);
++        Ok(())
++    }
++
+     /// Generate a `ProductValue` for use in [create_table_with_index]
+     fn product_row(i: usize) -> ProductValue {
+         let str = i.to_string();
+diff --git a/crates/core/src/host/scheduler.rs b/crates/core/src/host/scheduler.rs
+index 5e39b3d..8036ebc 100644
+--- a/crates/core/src/host/scheduler.rs
++++ b/crates/core/src/host/scheduler.rs
+@@ -77,6 +77,21 @@ pub struct SchedulerStarter {
+     db: Arc<RelationalDB>,
+ }
+ 
++/// A timer that a transaction armed. It goes in the queue only if the transaction commits.
++#[must_use]
++pub(super) struct ArmedTimer {
++    scheduler: Scheduler,
++    message: SchedulerMessage,
++}
++
++impl ArmedTimer {
++    pub(super) fn send(self) {
++        // if the actor has exited, it's fine to ignore; it means that the host actor calling
++        // schedule will exit soon as well, and it'll be scheduled to run when the module host restarts
++        let _ = self.scheduler.tx.send(MsgOrExit::Msg(self.message));
++    }
++}
++
+ impl Scheduler {
+     pub fn open(db: Arc<RelationalDB>) -> (Self, SchedulerStarter) {
+         let (tx, rx) = mpsc::unbounded_channel();
+@@ -85,6 +100,11 @@ impl Scheduler {
+ }
+ 
+ impl SchedulerStarter {
++    #[cfg(test)]
++    pub(super) fn sent(&self) -> usize {
++        self.rx.len()
++    }
++
+     // TODO(cloutiertyler): This whole start dance is scuffed, but I don't have
+     // time to make it better right now.
+     pub fn start(mut self, module_host: &ModuleHost) -> anyhow::Result<()> {
+@@ -216,7 +236,7 @@ impl Scheduler {
+         function_name: Arc<str>,
+         row_hash: Hash,
+         fn_start: Timestamp,
+-    ) -> Result<(), ScheduleError> {
++    ) -> Result<ArmedTimer, ScheduleError> {
+         // if `Timestamp::now()` is properly monotonic, use it; otherwise, use
+         // the start of the reducer run as "now" for purposes of scheduling
+         // TODO(procedure-tx): when we do `with_tx` in a procedure,
+@@ -239,22 +259,21 @@ impl Scheduler {
+         let effective_at = schedule_at.to_timestamp_from(now);
+         let real_at = Instant::now() + delay;
+ 
+-        // if the actor has exited, it's fine to ignore; it means that the host actor calling
+-        // schedule will exit soon as well, and it'll be scheduled to run when the module host restarts
+-        let _ = self.tx.send(MsgOrExit::Msg(SchedulerMessage::Schedule {
+-            id: ScheduledFunctionId {
+-                table_id,
+-                schedule_id,
+-                id_column,
+-                at_column,
++        Ok(ArmedTimer {
++            scheduler: self.clone(),
++            message: SchedulerMessage::Schedule {
++                id: ScheduledFunctionId {
++                    table_id,
++                    schedule_id,
++                    id_column,
++                    at_column,
++                },
++                function_name,
++                row_hash,
++                effective_at,
++                real_at,
+             },
+-            function_name,
+-            row_hash,
+-            effective_at,
+-            real_at,
+-        }));
+-
+-        Ok(())
++        })
+     }
+ 
+     pub fn volatile_nonatomic_schedule_immediate(&self, function_name: String, args: FunctionArgs) {
+diff --git a/crates/core/src/host/wasm_common/module_host_actor.rs b/crates/core/src/host/wasm_common/module_host_actor.rs
+index 810dce6..0241423 100644
+--- a/crates/core/src/host/wasm_common/module_host_actor.rs
++++ b/crates/core/src/host/wasm_common/module_host_actor.rs
+@@ -1223,6 +1223,7 @@ impl InstanceCommon {
+         let vm_metrics = self.vm_metrics.get_for_reducer_id(reducer_id);
+         let _guard = vm_metrics.timer_guard_for_reducer_plus_query(tx.timer);
+ 
++        tx_slot.clear_timers();
+         let (mut tx, result) = tx_slot.set(tx, || {
+             self.call_function(caller_identity, reducer_name, |budget| inst.call_reducer(op, budget))
+         });
+@@ -1307,7 +1308,9 @@ impl InstanceCommon {
+             ViewOutcome::Failed(err) => EventStatus::FailedInternal(err),
+             ViewOutcome::Success => status,
+         };
+-        if !matches!(status, EventStatus::Committed(_)) {
++        if matches!(status, EventStatus::Committed(_)) {
++            tx_slot.send_timers();
++        } else {
+             reducer_return_value = None;
+         }
+ 
