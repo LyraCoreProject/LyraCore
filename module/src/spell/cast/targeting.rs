@@ -955,11 +955,8 @@ pub(crate) fn select_targets(
                     let visible = e.target != T_CHAIN_ENEMY
                         || (c.detectable_at(crate::time::now_ms(ctx))
                             && !crate::aoi::hidden_from_viewers(ctx, c)
-                            && crate::aoi::AoiViewer::of(ctx, &caster).sees_entity(
-                                ctx,
-                                c,
-                                crate::aoi::Concealment::of(ctx, c),
-                            ));
+                            && crate::aoi::AoiViewer::of(ctx, &caster)
+                                .sees_entity(ctx, &crate::aoi::Subject::of(c)));
                     (
                         visible && crate::combat::area_may_harm(ctx, &caster, c),
                         false,

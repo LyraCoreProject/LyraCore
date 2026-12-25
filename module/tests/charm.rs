@@ -1618,6 +1618,48 @@ fn a_feared_possessed_creature_flees_on_its_own_and_its_possessor_steers_it_afte
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_possessor_sees_from_where_the_leg_of_its_creature_draws_it() {
+    let mut priest = charmer("possession-leg-sight");
+    let boar = priest.boar(5, CHARM_LEVEL_CAP);
+    priest.cast(POSSESS, boar);
+    priest.take_mover(boar);
+    let (x, y, z) = position(&priest.unit(boar));
+    priest.stop_at((x + 2.0, y, z));
+    let [ahead, y, z] = [x + 12.0, y, z].map(|axis| axis.to_string());
+    priest.shard.assert_call(
+        "debug_encounter_move",
+        &[&boar.to_string(), &ahead, &y, &z, "false"],
+    );
+    let viewer = &priest.shard.query_rows(&format!(
+        "SELECT focus, remote FROM game_aoi_viewer WHERE guid = {}",
+        priest.guid
+    ))[0];
+    assert_eq!(
+        (&viewer["focus"][..], &viewer["remote"][..]),
+        ("0", "false"),
+        "a stored move of the creature leaves only its cell in the viewer row"
+    );
+    // The stored position trails the leg until the next creature pass.
+    let drawn = x + 130.0;
+    priest.shard.assert_sql(&format!(
+        "UPDATE game_creature_spline SET sx = {drawn}, dx = {drawn}, dur_ms = 600000 \
+         WHERE guid = {boar}"
+    ));
+
+    let beside_the_body = priest.boar(1, CHARM_LEVEL_CAP);
+
+    assert!(priest
+        .shard
+        .query_rows(&format!(
+            "SELECT id FROM game_aoi_grant WHERE viewer_guid = {} AND layer = 0 \
+             AND entity_guid = {beside_the_body}",
+            priest.guid
+        ))
+        .is_empty());
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_possessed_creature_keeps_its_rest_until_its_possessor_first_moves_it() {
     const SITTING: u32 = 1;
     const WORKING: u32 = 69;

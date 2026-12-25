@@ -576,10 +576,12 @@ mod tests {
     #[test]
     fn long_sight_uses_a_focus_instead_of_an_area_spell() {
         use lyracore_shared::guid;
+        const AREA_SPELL: u32 = 10;
         let focus = guid::compose(guid::DYNAMIC_OBJECT, guid::SIGHT_FOCUS_TAG | 9);
         let create =
-            sent(&build_dynamicobject_create_object(focus, 9, 6197, 7., 3., 0., 0.).packet());
+            sent(&build_dynamicobject_create_object(focus, 9, AREA_SPELL, 7., 3., 0., 8.).packet());
         assert_eq!(create.field(idx::DYNAMICOBJECT_BYTES), Some(2));
+        assert_eq!(create.float(idx::DYNAMICOBJECT_RADIUS), None);
     }
 
     #[test]

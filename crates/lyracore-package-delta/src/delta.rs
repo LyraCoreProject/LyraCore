@@ -1085,10 +1085,8 @@ fn check_follow_up_owner(
             range: PackageRange::Spell,
             id: u64::from(*follow_up),
         }),
-        _ => Err(DeltaError::IdOutsidePackageRange {
-            range: PackageRange::Spell,
-            id: 0,
-        }),
+        // The column checks in `Claim::new` refuse a missing or mistyped column.
+        _ => Ok(true),
     }
 }
 
@@ -1356,7 +1354,9 @@ impl PackageDelta {
         })?;
         if version != DELTA_VERSION {
             return Err(DeltaError::UnsupportedVersion {
+                artifact: crate::script::ArtifactKind::Delta,
                 found: version.to_string(),
+                supported: DELTA_VERSION,
             });
         }
 

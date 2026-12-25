@@ -681,11 +681,6 @@ pub(super) fn expire_due(ctx: &ReducerContext, now: Timestamp) {
         // The catch-up pass still owes a tick older than the indexed wake.
         .filter(|a| !owes_last_tick(a) && !ground_area::gave(ctx, a.id))
         .collect();
-    log::debug!(
-        "tick_auras: expiry index scan visited {} of {} total aura rows",
-        expired.len(),
-        auras.count()
-    );
     // Player::UpdateMirrorTimers runs before Unit::Update removes expired holders.
     // This is a direct self hit for current health, with no absorb or durability loss.
     for aura in expired.iter().filter(|a| successful_feign(a)) {
