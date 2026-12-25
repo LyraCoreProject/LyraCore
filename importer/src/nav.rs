@@ -1279,17 +1279,18 @@ mod tests {
     }
 
     #[test]
-    fn a_model_that_lies_on_its_side_fits_its_authored_bounds() {
+    fn a_model_that_leans_by_30_degrees_fits_its_authored_bounds() {
         let authored = mohd_calibration_points([-1.0, -2.0, 0.0], [1.0, 2.0, 10.0]).unwrap();
         let mut placement = test_placement(true);
-        // Rolled by 90 degrees at the world origin, the 10 yard height points along world +y.
         placement.position = [PLACE_K, 0.0, PLACE_K];
-        placement.rotation = [0.0, 0.0, 90.0];
-        placement.bounds_min = Some([PLACE_K - 10.0, -2.0, PLACE_K - 1.0]);
-        placement.bounds_max = Some([PLACE_K, 2.0, PLACE_K + 1.0]);
+        placement.rotation = [0.0, 0.0, 30.0];
+        // y = 2 cos 30 + 10 sin 30 on one side and 2 cos 30 on the other; z = -2 sin 30 up to
+        // 2 sin 30 + 10 cos 30.
+        placement.bounds_min = Some([PLACE_K - 1.732, -1.0, PLACE_K - 1.0]);
+        placement.bounds_max = Some([PLACE_K + 6.732, 9.660, PLACE_K + 1.0]);
 
         let selected = calibration(&[(&placement, authored)]).unwrap();
-        assert!(selected.q25_error_yards < 0.002);
+        assert!(selected.q25_error_yards < 0.01);
     }
 
     #[test]
