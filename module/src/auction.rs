@@ -2,6 +2,8 @@ pub(crate) mod bot;
 pub(crate) mod native;
 pub(crate) mod realm;
 
+use std::collections::HashSet;
+
 use spacetimedb::{reducer, table, ReducerContext, ScheduleAt, Table, Timestamp};
 
 use lyracore_shared::auction::{auction_cut, auction_notice, bid_increment, AuctionRefusal};
@@ -98,8 +100,20 @@ pub(crate) fn lock_listing(ctx: &ReducerContext, auction_id: u32, address: u128)
     }
 }
 
-pub(crate) fn available_for(lock: Option<AuctionLock>, address: u128) -> bool {
-    lock.is_none_or(|lock| lock.address == address)
+impl AuctionLock {
+    fn hides_from(&self, address: u128) -> bool {
+        self.address != address
+    }
+}
+
+/// The Auctions that only other addresses can see yet.
+pub(crate) fn locked_against(ctx: &ReducerContext, address: u128) -> HashSet<u32> {
+    ctx.db
+        .game_auction_lock()
+        .iter()
+        .filter(|lock| lock.hides_from(address))
+        .map(|lock| lock.auction_id)
+        .collect()
 }
 
 fn unlock_before(now_seconds: i64) -> std::ops::RangeTo<i64> {
