@@ -335,9 +335,10 @@ pub fn set_realm_address(ctx: &ReducerContext, address: String) -> Result<(), St
     require_operator(ctx)?;
     let address = validate_realm_address(&address)?;
     let realms = ctx.db.game_realm();
+    // Other rows can describe external Realms. The first one is this Realm.
     let mut realm = realms
         .iter()
-        .next()
+        .min_by_key(|realm| realm.id)
         .ok_or_else(|| "no game_realm row on this database".to_string())?;
     let previous = std::mem::replace(&mut realm.address, address.clone());
     realms.id().update(realm);

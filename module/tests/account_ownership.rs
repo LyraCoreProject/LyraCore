@@ -96,3 +96,43 @@ fn party_requests_answer_only_to_the_current_account_claim() {
     assert_eq!(current_invites.len(), 1);
     assert_eq!(current_invites[0]["target_guid"], "3");
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn creating_an_account_and_changing_its_password_are_separate() {
+    let mut shard = Standalone::start("account-password");
+    shard.publish_module();
+    shard.assert_call("claim_operator", &[]);
+    shard.assert_call("install_guid_range", &["0"]);
+    let credential = |byte: u8| serde_json::json!(vec![byte; 32]).to_string();
+    let (first, second) = (credential(1), credential(2));
+    let accounts = || shard.query_rows("SELECT * FROM game_account WHERE username = 'MIKE'");
+
+    refused(
+        &shard,
+        "set_account_password",
+        &[r#""MIKE""#, &first, &first],
+        "no Account has this name",
+    );
+    assert!(accounts().is_empty());
+
+    shard.assert_call("create_account", &[r#""MIKE""#, &first, &first]);
+    let created = accounts();
+    assert_eq!(created.len(), 1);
+    for name in [r#""MIKE""#, r#""mike""#] {
+        refused(
+            &shard,
+            "create_account",
+            &[name, &second, &second],
+            "an Account with this name exists",
+        );
+    }
+    assert_eq!(accounts(), created);
+
+    shard.assert_call("set_account_password", &[r#""MIKE""#, &second, &second]);
+    let changed = accounts();
+    assert_eq!(changed.len(), 1);
+    assert_eq!(changed[0]["id"], created[0]["id"]);
+    assert_ne!(changed[0]["salt"], created[0]["salt"]);
+    assert_ne!(changed[0]["verifier"], created[0]["verifier"]);
+}

@@ -23,12 +23,8 @@ files: you need your own 1.12.1 client.
   are missing.
 - **Early release:**
   - The debug commands are compiled in. Only the Operator can call them.
-  - A Realm cannot be updated. A new Release needs a new project folder and a new import. Accounts
-    and Characters made with 0.1 will not carry over to 0.2.
-  - A project folder runs only with the Release that made it. Installing another Release makes
-    `lyracore` run the new one, so stop the old Realm before you install.
-  - If a [service](#keep-the-realm-running) starts your Realm, put the new project folder's path in
-    the service.
+  - You can [update a Realm](#update-the-realm) to a later 0.1 Release, such as 0.1.1. A Realm made
+    with 0.1 cannot move to 0.2. The migration guide of 0.2 will say what you can carry over.
   - The [0.1 release notes](./release-notes-0.1.md) list what works and what does not.
 - **Local only:** everything binds to `127.0.0.1`. You can let people you trust [play over your home
   network](./lan-play.md). Do not run 0.1 on a rented server or forward its ports to the internet:
@@ -114,7 +110,8 @@ lost, you cannot start this Realm again. You must make a new one and import agai
 
 ### Restore a backup
 
-A backup works only with the Release that made the project folder. A restore loses everything that
+A backup runs with the Release that ran the Realm when you made it, so that Release must be installed.
+After the restore you can [update the Realm](#update-the-realm) again. A restore loses everything that
 happened in the Realm after the backup.
 
 1. Stop the Realm the way you run it: `lyracore stop` in the project folder, or
@@ -229,8 +226,13 @@ again:
 lyracore account create admin
 ```
 
-The password must be 1 to 16 printable ASCII characters. Case does not matter. Running the command
-again sets a new password.
+The password must be 1 to 16 printable ASCII characters. Case does not matter in names and passwords,
+so `admin` and `ADMIN` are the same Account. The command refuses a name that exists. To set a new
+password for an Account, run:
+
+```bash
+lyracore account password admin
+```
 
 Account names grant no privileges. To give an Account GM commands:
 
@@ -247,6 +249,20 @@ credentials. [Chat commands](./commands.md) lists what each level can do.
 [`.speed` and `.tele`](./commands.md#alpha-test-tools-or-gm-level-1-and-above) unless you turn that
 off.** The [release notes](./release-notes-0.1.md#what-does-not-work-or-not-yet) say how.
 
+### Change the Realm's name and type
+
+The realm list in the client shows a new Realm as "LyraCore", with the type PvE. To change both, run
+this in the project folder while the Realm runs:
+
+```bash
+lyracore sql "UPDATE game_realm SET name = 'Friday', realm_type = 1 WHERE id = 1"
+```
+
+The types are 0 for PvE, 1 for PvP, 6 for RP and 8 for RP-PvP. The type also sets the PvP rules of the
+open world. With type 1 or 8, an Account can create Characters of only one faction. The change applies
+at once, and the realm list follows within 20 seconds. The name, type and time zone stay when you
+restart the Realm.
+
 ## 6. Log in
 
 1. In the client folder, open `realmlist.wtf`. Make it contain exactly:
@@ -261,7 +277,8 @@ off.** The [release notes](./release-notes-0.1.md#what-does-not-work-or-not-yet)
 ## Keep the Realm running
 
 On Linux with systemd, a user service can start and stop the Realm. The Realm then survives a logout
-and starts again after a reboot.
+and starts again after a reboot or a crash. In the project folder, `lyracore --version` must show 0.1.1
+or later. 0.1.0 does not have the `--foreground` option.
 
 1. Create `~/.config/systemd/user/lyracore.service`. Set `WorkingDirectory` to the full path of your
    project folder:
@@ -269,13 +286,17 @@ and starts again after a reboot.
    ```ini
    [Unit]
    Description=LyraCore Realm
+   StartLimitIntervalSec=1h
+   StartLimitBurst=5
 
    [Service]
-   Type=oneshot
-   RemainAfterExit=yes
+   Type=notify
+   TimeoutStartSec=30min
    WorkingDirectory=/home/you/my-realm
-   ExecStart=%h/.local/bin/lyracore start
+   ExecStart=%h/.local/bin/lyracore start --foreground
    ExecStop=%h/.local/bin/lyracore stop
+   Restart=on-failure
+   RestartSec=10
 
    [Install]
    WantedBy=default.target
@@ -290,16 +311,100 @@ and starts again after a reboot.
    systemctl --user enable --now lyracore
    ```
 
-`enable-linger` lets your services run while you are logged out.
+`enable-linger` lets your services run while you are logged out. If a start takes longer than 30 minutes,
+systemd stops it and tries again. `lyracore start` itself waits up to five minutes for the database and
+up to five minutes for the world listener, so a longer start normally means a publish that hangs.
 
 From now on, use `systemctl --user stop lyracore` and `systemctl --user start lyracore`.
 
 ### Crashes
 
-The service does not restart a Realm that crashes, and systemd still calls the service active after a
-crash. To see whether the Realm runs, use `lyracore status` in the project folder. After a crash, use
-`systemctl --user restart lyracore`, because `start` does nothing while systemd calls the service
-active.
+If the Realm crashes, the service starts it again after 10 seconds. A Character can then be back at its
+last save, up to a minute and a half earlier.
+
+`systemctl --user stop lyracore` saves every Character and causes no restart. `lyracore stop` does the
+same after the Realm has started. Do not use it while the service is still starting, because the service
+can then start the Realm again.
+
+The service starts the Realm at most five times in an hour. Your own starts count too. After that, it
+stops trying, and `systemctl --user status lyracore` shows it as failed. This prevents endless restarts
+of a Realm with a full disk or damaged data.
+
+1. Read `journalctl --user -u lyracore` and `lyracore logs`, and correct the cause. The console output of
+   the five runs before the last one is in `.lyracore/logs/spacetime.log.1` to `spacetime.log.5`.
+2. Run `systemctl --user reset-failed lyracore`.
+3. Run `systemctl --user start lyracore`.
+
+### Replace the service from 0.1.0
+
+The service that this page described for 0.1.0 has `Type=oneshot`. It still works, but it does not
+restart a Realm that crashes. To replace it:
+
+1. Install the newest Release with the commands in [step 1](#1-install).
+2. In the project folder, stop the service and update the Realm. A folder that still runs 0.1.0 refuses
+   the new service's command:
+
+   ```bash
+   systemctl --user stop lyracore
+   lyracore update
+   ```
+
+3. Write the new `lyracore.service` from above. Keep your `WorkingDirectory`. If your `ExecStart` line
+   has `--lan`, keep that option too.
+4. Run `systemctl --user daemon-reload`, then `systemctl --user start lyracore`.
+
+## Update the Realm
+
+An update moves a Realm to a later Release with the same first two version numbers, such as from 0.1.1
+to 0.1.2. It keeps your Accounts, Characters, imported world, Packages and World Editor edits.
+
+**If your Realm runs 0.1.0,** install the newest Release first, with the commands in
+[step 1](#1-install). 0.1.0 cannot download an update itself. You need not stop the Realm for the
+install: a project folder keeps its own Release until you update it.
+
+1. See what the update will do. This changes nothing:
+
+   ```bash
+   lyracore update --check
+   ```
+
+2. Update, in the project folder:
+
+   ```bash
+   lyracore update
+   ```
+
+3. Log in and check your Characters.
+
+If a [service](#keep-the-realm-running) runs the Realm, the update prints three commands and stops. Run
+those instead. They stop the service, update the Realm and start the service again.
+
+The update downloads the newest Release if you do not have it, and checks its SHA-256. Then it stops
+the Realm, copies the Realm's data and keys, and starts the new Release. Players cannot log in during
+this. The update asks for enough free disk for the copy plus 2 GiB before it stops anything. At the end
+the Realm runs or stands still, as it did before.
+
+**If the update fails,** it puts the copy back and starts the old Release again if the Realm ran before.
+The message says why, and where the logs are. It also names the folder that holds the data that the
+failed update left. No update deletes that folder, so delete it when you do not need it.
+
+**If the update is interrupted,** for example by a power failure, run `lyracore update` again. It goes on
+with the new Release and keeps the data that is there now, because your players can have used the Realm
+since the interruption. It puts the copy back only if it had already begun to do that. If a step fails, the
+message says where the copy is and what to do.
+
+The copy stays in `.lyracore/backups/previous/` until the next successful update replaces it. It is on
+the same disk, so it does not replace [your own backup](#what-to-back-up). You can delete it after you
+have checked the Realm.
+
+Let other commands in the project folder end before you update, such as `lyracore import` or
+`lyracore packages apply`. The update refuses to begin while one of them runs, but it cannot see the
+commands of 0.1.0.
+
+Keep the old Release until every project folder has moved to a later one. `lyracore --version` in a
+project folder shows which Release runs it. The
+[command reference](https://github.com/LyraCoreProject/lyracore-cli/blob/main/docs/commands.md#update-a-project-folder)
+lists every step.
 
 ## Change the server with Packages
 
@@ -349,7 +454,7 @@ Deleting the project folder deletes the Realm, with every Account and Character.
    started it.
 3. Delete the project folder. It also holds the downloaded world database, in `.import/`.
 4. Delete the installed Releases and the link. **This deletes every installed Release**, and another
-   project folder cannot run without the Release that made it:
+   project folder cannot run without its Release:
 
    ```bash
    rm -r ~/.local/share/lyracore/releases
