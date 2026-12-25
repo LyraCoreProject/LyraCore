@@ -1,5 +1,5 @@
 diff --git a/crates/table/src/static_layout.rs b/crates/table/src/static_layout.rs
-index de633e2..6387820 100644
+index de633e2..b3bb6b5 100644
 --- a/crates/table/src/static_layout.rs
 +++ b/crates/table/src/static_layout.rs
 @@ -20,16 +20,24 @@
@@ -161,7 +161,7 @@ index de633e2..6387820 100644
  
      fn assert_expected_layout(ty: ProductType, bsatn_length: u16, fields: &[(u16, u16, u16)]) {
          let expected_layout = StaticLayout {
-@@ -691,4 +811,184 @@ mod test {
+@@ -691,4 +811,196 @@ mod test {
              assert_eq!(slow_path, fast_path);
          }
      }
@@ -317,37 +317,49 @@ index de633e2..6387820 100644
 +
 +    #[test]
 +    fn mixed_layout_follows_the_columns_of_the_table() {
-+        let row_type = |sum| ProductType::from([AlgebraicType::U8, sum, AlgebraicType::U64]);
++        // The string keeps the row type without a `StaticLayout`, so each layout here is a `MixedLayout`.
++        let row_type = |sum| ProductType::from([AlgebraicType::U8, sum, AlgebraicType::U64, AlgebraicType::String]);
 +        let old = row_type(AlgebraicType::sum([AlgebraicType::U32, AlgebraicType::I32]));
 +        let new = row_type(AlgebraicType::sum([
 +            AlgebraicType::U32,
 +            AlgebraicType::I32,
 +            AlgebraicType::unit(),
 +        ]));
++        let layout_of = |ty: &ProductType| MixedLayout::for_row_type(&ty.clone().into()).unwrap();
++        let (old_layout, new_layout) = (layout_of(&old), layout_of(&new));
++        assert_ne!(old_layout, new_layout);
 +
 +        let pool = PagePool::new_for_test();
 +        let mut blob_store = HashMapBlobStore::default();
-+        let mut table: Table = crate::table::test::table(old);
-+        let old_val = product![1u8, SumValue::new(1, 2i32), 3u64];
-+        let ptr = table.insert(&pool, &mut blob_store, &old_val).unwrap().1.pointer();
-+        assert!(table.static_layout().is_some());
++        let old_val = product![1u8, SumValue::new(1, 2i32), 3u64, "four"];
++        let mut changed: Table = crate::table::test::table(old);
++        let mut committed = changed.clone_structure(SquashedOffset::COMMITTED_STATE);
++        let [changed_ptr, committed_ptr] = [&mut changed, &mut committed].map(|table| {
++            assert_eq!(table.mixed_layout(), Some(&old_layout));
++            table.insert(&pool, &mut blob_store, &old_val).unwrap().1.pointer()
++        });
 +
 +        // A new variant without a payload ends the constant BSATN length of the column.
-+        table
++        changed
 +            .change_columns_to(TableSchema::from_product_type(new).columns.clone())
 +            .unwrap();
-+        assert!(table.static_layout().is_none());
-+        assert_encodes_same(table.get_row_ref(&blob_store, ptr).unwrap(), &old_val);
++        // SAFETY: `committed` has the columns that `changed` had, and those could change to the new ones.
++        unsafe { committed.set_layout_and_schema_to(&changed) };
++        for (table, ptr) in [(&changed, changed_ptr), (&committed, committed_ptr)] {
++            assert_encodes_same(table.get_row_ref(&blob_store, ptr).unwrap(), &old_val);
++        }
 +
-+        let new_val = product![1u8, SumValue::new(2, ProductValue::from([])), 3u64];
-+        for mut table in [table.clone_structure(SquashedOffset::COMMITTED_STATE), table] {
++        let new_val = product![1u8, SumValue::new(2, ProductValue::from([])), 3u64, "four"];
++        let cloned = changed.clone_structure(SquashedOffset::COMMITTED_STATE);
++        for mut table in [changed, committed, cloned] {
++            assert_eq!(table.mixed_layout(), Some(&new_layout));
 +            let (_, row) = table.insert(&pool, &mut blob_store, &new_val).unwrap();
 +            assert_encodes_same(row, &new_val);
 +        }
 +    }
  }
 diff --git a/crates/table/src/table.rs b/crates/table/src/table.rs
-index 795582a..42586da 100644
+index ebcf015..679cdd8 100644
 --- a/crates/table/src/table.rs
 +++ b/crates/table/src/table.rs
 @@ -14,7 +14,7 @@ use super::{
@@ -486,7 +498,7 @@ index 795582a..42586da 100644
  
          // Clone the index structure. The table is empty, so no need to `build_from_rows`.
          for (&index_id, index) in self.indexes.iter() {
-@@ -2092,7 +2124,7 @@ impl Serialize for RowRef<'_> {
+@@ -2072,7 +2104,7 @@ impl Serialize for RowRef<'_> {
  impl ToBsatn for RowRef<'_> {
      /// BSATN-encode the row referred to by `self` into a freshly-allocated `Vec<u8>`.
      ///
@@ -495,7 +507,7 @@ index 795582a..42586da 100644
      /// and may therefore be faster than calling [`bsatn::to_vec`].
      fn to_bsatn_vec(&self) -> Result<Vec<u8>, BsatnError> {
          if let Some(static_layout) = self.static_layout() {
-@@ -2103,14 +2135,16 @@ impl ToBsatn for RowRef<'_> {
+@@ -2083,14 +2115,16 @@ impl ToBsatn for RowRef<'_> {
              //   of row's validity and type information's correctness.
              Ok(unsafe { static_layout.serialize_row_into_vec(row) })
          } else {
@@ -514,7 +526,7 @@ index 795582a..42586da 100644
      /// and may therefore be faster than calling [`bsatn::to_writer`].
      fn to_bsatn_extend(&self, buf: &mut (impl BufWriter + BufReservedFill)) -> Result<(), BsatnError> {
          if let Some(static_layout) = self.static_layout() {
-@@ -2123,6 +2157,14 @@ impl ToBsatn for RowRef<'_> {
+@@ -2103,6 +2137,14 @@ impl ToBsatn for RowRef<'_> {
                  static_layout.serialize_row_extend(buf, row);
              }
              Ok(())
@@ -529,7 +541,7 @@ index 795582a..42586da 100644
          } else {
              // Use the slower, but more general, `bsatn_from` serializer to write the row.
              bsatn::to_writer(buf, self)
-@@ -2463,6 +2505,7 @@ impl Table {
+@@ -2443,6 +2485,7 @@ impl Table {
          schema: Arc<TableSchema>,
          row_layout: RowTypeLayout,
          static_layout: Option<(StaticLayout, StaticBsatnValidator)>,
@@ -537,7 +549,7 @@ index 795582a..42586da 100644
          visitor_prog: VarLenVisitorProgram,
          squashed_offset: SquashedOffset,
          pointer_map: Option<PointerMap>,
-@@ -2471,6 +2514,7 @@ impl Table {
+@@ -2451,6 +2494,7 @@ impl Table {
              inner: TableInner {
                  row_layout,
                  static_layout,
@@ -545,7 +557,7 @@ index 795582a..42586da 100644
                  visitor_prog,
                  pages: Pages::default(),
              },
-@@ -2524,7 +2568,7 @@ impl Table {
+@@ -2504,10 +2548,15 @@ impl Table {
      }
  
      #[cfg(test)]
@@ -554,3 +566,11 @@ index 795582a..42586da 100644
          &mut self.inner.pages
      }
  
++    #[cfg(test)]
++    pub(crate) fn mixed_layout(&self) -> Option<&MixedLayout> {
++        self.inner.mixed_layout.as_deref()
++    }
++
+     pub fn snapshot_pages(&self) -> Vec<Option<super::pages::SharedPage>> {
+         self.pages().to_vec()
+     }
