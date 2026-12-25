@@ -1,3 +1,6 @@
+use std::cell::RefCell;
+use std::collections::BTreeMap;
+
 use lyracore_shared::movement_flags::{
     AIRBORNE, FIXED_Z, FLYING, HOVER, LEVITATING, ON_TRANSPORT, SAFE_FALL, SWIMMING,
 };
@@ -80,8 +83,96 @@ impl MovementDelta {
     }
 }
 
-/// Records every implausible part of a Character's movement as a `game_movement_violation` row.
-/// It never corrects or refuses the movement.
+const LOG_WINDOW_MICROS: u64 = 60_000_000;
+
+/// The violations of one kind by one Character since `since_micros`.
+struct Tally {
+    name: String,
+    since_micros: u64,
+    count: u32,
+    largest: f32,
+    map_id: u32,
+    /// Where the largest violation ended.
+    at: [f32; 3],
+}
+
+impl Tally {
+    fn line(&self, guid: u64, kind: u8) -> String {
+        let largest = self.largest;
+        let (kind, largest) = match kind {
+            MOVE_VIOLATION_SPEED => ("speed", format!("{largest:.1} times the run speed")),
+            MOVE_VIOLATION_TELEPORT => ("teleport", format!("{largest:.1} yd")),
+            MOVE_VIOLATION_FALL => ("fall", format!("{largest:.1} yd too far")),
+            MOVE_VIOLATION_GRAVITY_FLAG => ("gravity flag", format!("{:#x}", largest as u32)),
+            MOVE_VIOLATION_FLIGHT => ("flight", format!("{largest:.1} yd high")),
+            MOVE_VIOLATION_UNDER_WORLD => ("under world", format!("{largest:.1} yd deep")),
+            _ => ("unknown", format!("{largest}")),
+        };
+        let [x, y, z] = self.at;
+        format!(
+            "movement violation: Character {} ({guid}), {kind}, {} time(s) in a minute, largest \
+             {largest}, at map {} ({x:.1}, {y:.1}, {z:.1})",
+            self.name, self.count, self.map_id
+        )
+    }
+}
+
+/// The open tallies by Character guid and violation kind.
+struct Tallies(BTreeMap<(u64, u8), Tally>);
+
+impl Tallies {
+    fn add(
+        &mut self,
+        (guid, kind): (u64, u8),
+        magnitude: f32,
+        map_id: u32,
+        at: [f32; 3],
+        now_micros: u64,
+        name: impl FnOnce() -> String,
+    ) {
+        let tally = self.0.entry((guid, kind)).or_insert_with(|| Tally {
+            name: name(),
+            since_micros: now_micros,
+            count: 0,
+            largest: magnitude,
+            map_id,
+            at,
+        });
+        tally.count = tally.count.saturating_add(1);
+        if magnitude > tally.largest {
+            (tally.largest, tally.map_id, tally.at) = (magnitude, map_id, at);
+        }
+    }
+
+    /// Closes each tally that is a minute old and returns its log line.
+    fn close_due(&mut self, now_micros: u64) -> Vec<String> {
+        let mut lines = Vec::new();
+        self.0.retain(|&(guid, kind), tally| {
+            let open = now_micros.saturating_sub(tally.since_micros) < LOG_WINDOW_MICROS;
+            if !open {
+                lines.push(tally.line(guid, kind));
+            }
+            open
+        });
+        lines
+    }
+}
+
+// Every reducer runs in one Module instance. A restart or a panic loses at most a minute of tallies.
+thread_local! {
+    static TALLIES: RefCell<Tallies> = const { RefCell::new(Tallies(BTreeMap::new())) };
+}
+
+/// Logs one line for each Character and kind of violation, at most once a minute.
+pub(super) fn log_violations(ctx: &ReducerContext) {
+    let now_micros = crate::time::now_micros(ctx);
+    for line in TALLIES.with_borrow_mut(|tallies| tallies.close_due(now_micros)) {
+        spacetimedb::log::warn!("{line}");
+    }
+}
+
+/// Records every implausible part of a Character's movement as a `game_movement_violation` row,
+/// and counts it for `log_violations`. It never corrects or refuses the movement.
 pub(crate) fn score_and_log_movement(
     ctx: &ReducerContext,
     mover: &WorldEntity,
@@ -104,7 +195,16 @@ pub(crate) fn score_and_log_movement(
         return;
     }
     let created_at = crate::time::now(ctx);
+    let now_micros = crate::time::now_micros(ctx);
+    let name = || {
+        crate::helpers::character_by_guid(ctx, guid)
+            .map_or_else(|| "unknown".to_string(), |character| character.name)
+    };
     for (kind, magnitude) in violations {
+        let at = [delta.x, delta.y, delta.z];
+        TALLIES.with_borrow_mut(|tallies| {
+            tallies.add((guid, kind), magnitude, mover.map_id, at, now_micros, name);
+        });
         ctx.db.game_movement_violation().insert(MovementViolation {
             id: 0,
             guid,
@@ -365,6 +465,65 @@ mod tests {
 
     fn open() -> CollisionFloor {
         CollisionFloor::Open
+    }
+
+    const SECOND: u64 = 1_000_000;
+
+    fn add(tallies: &mut Tallies, key: (u64, u8), magnitude: f32, second: u64) {
+        let at = [magnitude, 0.0, 0.0];
+        tallies.add(key, magnitude, 1, at, second * SECOND, || "Runner".into());
+    }
+
+    #[test]
+    fn a_minute_of_speed_violations_gives_one_line_with_the_count_and_the_largest() {
+        let mut tallies = Tallies(BTreeMap::new());
+        for (second, magnitude) in [(0, 2.0), (10, 3.5), (59, 2.5)] {
+            add(&mut tallies, (7, MOVE_VIOLATION_SPEED), magnitude, second);
+            assert!(tallies.close_due(second * SECOND).is_empty());
+        }
+        assert_eq!(
+            tallies.close_due(60 * SECOND),
+            [
+                "movement violation: Character Runner (7), speed, 3 time(s) in a minute, largest \
+              3.5 times the run speed, at map 1 (3.5, 0.0, 0.0)"
+            ]
+        );
+        assert!(tallies.close_due(200 * SECOND).is_empty(), "no new line");
+    }
+
+    #[test]
+    fn a_later_violation_waits_a_full_minute_after_the_last_line() {
+        let mut tallies = Tallies(BTreeMap::new());
+        add(&mut tallies, (7, MOVE_VIOLATION_SPEED), 9.0, 0);
+        assert_eq!(tallies.close_due(60 * SECOND).len(), 1);
+        add(&mut tallies, (7, MOVE_VIOLATION_SPEED), 2.0, 61);
+        assert!(tallies.close_due(120 * SECOND).is_empty());
+        let lines = tallies.close_due(121 * SECOND);
+        assert_eq!(lines.len(), 1);
+        assert!(lines[0].contains("1 time(s)"), "{lines:?}");
+        assert!(
+            lines[0].contains("largest 2.0"),
+            "the last minute's largest is gone: {lines:?}"
+        );
+    }
+
+    #[test]
+    fn each_character_and_kind_has_its_own_line() {
+        let mut tallies = Tallies(BTreeMap::new());
+        add(&mut tallies, (7, MOVE_VIOLATION_SPEED), 2.0, 0);
+        add(&mut tallies, (7, MOVE_VIOLATION_TELEPORT), 80.0, 0);
+        add(
+            &mut tallies,
+            (8, MOVE_VIOLATION_GRAVITY_FLAG),
+            SAFE_FALL as f32,
+            0,
+        );
+        let lines = tallies.close_due(60 * SECOND);
+        assert_eq!(lines.len(), 3);
+        assert!(lines[0].contains("(7), speed, 1 time(s)"), "{lines:?}");
+        assert!(lines[1].contains("(7), teleport, 1 time(s)"), "{lines:?}");
+        assert!(lines[2].contains("(8), gravity flag"), "{lines:?}");
+        assert!(lines[2].contains("largest 0x20000000"), "{lines:?}");
     }
 
     #[test]

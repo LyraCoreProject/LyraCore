@@ -81,6 +81,55 @@ fn a_zero_client_time_does_not_turn_the_teleport_check_off() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_minute_of_teleports_gives_one_log_line_and_a_gm_character_gives_none() {
+    const START: i64 = 1_800_000_000_000_000;
+    let (shard, [x, y, z]) = fixture("movement-violation-log");
+    shard.assert_call("debug_start_virtual_clock", &[&START.to_string()]);
+    let reap_after = |seconds: i64| {
+        shard.assert_sql(&format!(
+            "UPDATE game_conformance_clock SET now_micros = {} WHERE id = 0",
+            START + seconds * 1_000_000
+        ));
+        shard.assert_call(
+            "reap_movement_events",
+            &[r#"{"scheduled_id":0,"scheduled_at":{"Interval":{"__time_duration_micros__":1000000}}}"#],
+        );
+    };
+    let lines = || -> Vec<String> {
+        String::from_utf8_lossy(&shard.module_logs(1_000).stdout)
+            .lines()
+            .filter(|line| line.contains("movement violation:"))
+            .map(str::to_string)
+            .collect()
+    };
+
+    send_move(&shard, START_FORWARD, FORWARD, [x, y, z], 1_000);
+    send_move(&shard, HEARTBEAT, FORWARD, [x + 100.0, y, z], 1_500);
+    send_move(&shard, HEARTBEAT, FORWARD, [x + 250.0, y, z], 2_000);
+    send_move(&shard, HEARTBEAT, FORWARD, [x + 330.0, y, z], 2_500);
+    assert_eq!(violations(&shard), vec![MOVE_VIOLATION_TELEPORT; 3]);
+    reap_after(59);
+    assert!(lines().is_empty());
+    reap_after(60);
+    reap_after(200);
+    let logged = lines();
+    assert_eq!(logged.len(), 1, "{logged:?}");
+    let name = &shard.query_rows("SELECT name FROM game_character WHERE guid = 1")[0]["name"];
+    for part in [
+        format!("Character {name} (1), teleport, 3 time(s) in a minute"),
+        "largest 150.0 yd".to_string(),
+    ] {
+        assert!(logged[0].contains(&part), "{part}: {logged:?}");
+    }
+
+    shard.assert_sql("UPDATE game_account SET gm_level = 1 WHERE username = 'TEST'");
+    send_move(&shard, HEARTBEAT, FORWARD, [x + 500.0, y, z], 3_000);
+    reap_after(300);
+    assert_eq!(lines(), logged);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_landing_further_down_than_its_fall_time_allows_is_a_fall_violation() {
     let (shard, [x, y, z]) = fixture("movement-violation-fall");
     send_move(&shard, START_FORWARD, FORWARD, [x, y, z], 1_000);

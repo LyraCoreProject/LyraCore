@@ -237,6 +237,42 @@ about 5 seconds, when the Realm Shard's revocation check sees the write. Do not 
 on a World Shard: the Realm Shard replaces its copies when it next sends the Account.
 [Host, listeners and admission](architecture.md#host-listeners-and-admission) gives the rules.
 
+## Find impossible movement
+
+The Module trusts the client's movement, but it notices movement that is not possible in the game. For
+each Character and kind of violation it logs one line a minute at most. To list the lines, read the
+Module log of the Shard. On a split Realm, read the log of each World Shard:
+
+```bash
+spacetime --config-path .lyracore/native-cli.toml logs -s <http-uri> <shard> | grep 'movement violation'
+```
+
+A line looks like this. It comes about a minute after the first violation that it counts:
+
+```text
+movement violation: Character Runner (7), speed, 57 time(s) in a minute, largest 3.5 times the run speed, at map 1 (1629.4, -4373.4, 31.2)
+```
+
+The number after the name is the Character's guid. The place is where the largest violation ended.
+
+| Kind | What the largest value means |
+| --- | --- |
+| `speed` | The speed, as a multiple of the speed that the Character may run |
+| `teleport` | The distance that one movement crossed |
+| `fall` | How much further the Character dropped than its fall time allows |
+| `gravity flag` | The movement flags, such as hover, slow fall or fly, that the client claimed without an Aura |
+| `flight` | The height above the highest surface under the Character |
+| `under world` | The depth below the terrain, with no surface under the Character |
+
+The last two kinds need the
+[movement height checks](operations/vmap-rollout.md#movement-height-checks), which are off by default.
+
+**A line alone does not prove cheating.** A slow connection or a fault in LyraCore can cause one. Look for
+a Character with many lines, watch it in the game, and read
+[Ban an Account](#ban-an-account-or-end-its-session) before you act. The Module does not refuse the
+movement. A flight path, a transport or a knock back gives no line for the speed that it causes, and a
+Character of a GM Account gives no line at all.
+
 ## Verify the result
 
 Record the new PID, executable hash, start time, restart count and listener ownership. HTTP health
