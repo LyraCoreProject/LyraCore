@@ -572,7 +572,22 @@ pub(crate) fn run(
         plan.require_route_support()?;
     }
     let mut coverage_notices = Vec::new();
-    for plan in &plans {
+    let applied = apply_plans(shard, &plans, &mut coverage_notices);
+    // A rerun cannot find these again: the generation that had the coverage is gone.
+    for notice in coverage_notices {
+        println!("vmap: {notice}");
+    }
+    applied?;
+    println!("vmap: applied.");
+    Ok(())
+}
+
+fn apply_plans(
+    shard: &Shard,
+    plans: &[VmapPlan],
+    coverage_notices: &mut Vec<String>,
+) -> Result<()> {
+    for plan in plans {
         if plan.ownership != VmapOwnership::Spatial {
             preflight_instance_ownership(shard, plan.map_id)?;
         }
@@ -592,16 +607,12 @@ pub(crate) fn run(
         }
         remove_discarded_generations(shard, plan.map_id)?;
     }
-    print_instance_summary(&plans);
-    for plan in &plans {
+    print_instance_summary(plans);
+    for plan in plans {
         for notice in unfinished_generations(shard, plan)? {
             println!("vmap: {notice}");
         }
     }
-    for notice in coverage_notices {
-        println!("vmap: {notice}");
-    }
-    println!("vmap: applied.");
     Ok(())
 }
 
@@ -1766,6 +1777,9 @@ fn generations_in_state(shard: &Shard, map_id: u32, state: u64) -> Result<Vec<(u
         .collect()
 }
 
+const COMMAND_FORMS: &str =
+    "(the full command for a Release is in docs/operations/vmap-rollout.md#printed-commands)";
+
 // Nothing here can tell an abandoned import from one that still runs, so this only names it.
 fn unfinished_generations(shard: &Shard, plan: &VmapPlan) -> Result<Vec<String>> {
     let map_id = plan.map_id;
@@ -1774,7 +1788,7 @@ fn unfinished_generations(shard: &Shard, plan: &VmapPlan) -> Result<Vec<String>>
         for (id, expected_bytes) in generations_in_state(shard, map_id, state)? {
             if id != plan.generation_id {
                 notices.push(format!(
-                    "map {map_id}: unfinished generation {id} ({expected_bytes} chunk bytes when complete) is not this run's, and collision cannot be turned on while it exists; once no other import of map {map_id} runs, discard it with: spacetime call --server {} {} -- discard_vmap_generation {id}",
+                    "map {map_id}: unfinished generation {id} ({expected_bytes} chunk bytes when complete) is not this run's, and collision cannot be turned on while it exists; once no other import of map {map_id} runs, discard it with: spacetime call --server {} {} -- discard_vmap_generation {id} {COMMAND_FORMS}",
                     shard.server, shard.db
                 ));
             }
@@ -1801,7 +1815,7 @@ fn replaces_coverage(shard: &Shard, plan: &VmapPlan) -> Result<bool> {
 
 fn coverage_notice(shard: &Shard, plan: &VmapPlan) -> String {
     format!(
-        "map {}: the replaced generation takes its Navigation Coverage with it; after the import, derive it again with: lyracore-importer --vmap-prepare-coverage {} --apply --server {} --db {}",
+        "map {}: the replaced generation takes its Navigation Coverage with it; after the import, derive it again with: lyracore-importer --vmap-prepare-coverage {} --apply --server {} --db {} {COMMAND_FORMS}",
         plan.map_id, plan.generation_id, shard.server, shard.db
     )
 }
@@ -2813,7 +2827,10 @@ mod tests {
                 "spacetime call --server {} realm -- discard_vmap_generation {id}",
                 shard.server
             );
-            assert!(notice.ends_with(&command), "{notice}");
+            assert!(
+                notice.ends_with(&format!("{command} {COMMAND_FORMS}")),
+                "{notice}"
+            );
         }
     }
 
@@ -2849,6 +2866,50 @@ mod tests {
             manifest(json!([])),
             generations(json!([])),
         ]));
+    }
+
+    #[test]
+    fn a_failed_import_keeps_the_coverage_notices_of_the_maps_before_it() {
+        let plans = [fixture_plan(), fixture_plan()];
+        let plan = &plans[0];
+        let generations = |rows| sql_reply(&["id", "expected_bytes"], rows);
+        let manifest = |rows| sql_reply(&["complete"], rows);
+        let active = sql_reply(
+            &[
+                "state",
+                "map_id",
+                "expected_chunks",
+                "accepted_chunks",
+                "expected_bytes",
+                "manifest_digest",
+                "selection_identity",
+            ],
+            json!([[
+                ACTIVE,
+                plan.map_id,
+                plan.shard_rows,
+                plan.shard_rows,
+                plan.total_bytes,
+                plan.manifest,
+                plan.selection_identity
+            ]]),
+        );
+        let (shard, _requests) = node_with(vec![
+            manifest(json!([])),
+            generations(json!([[7001, 10]])),
+            manifest(json!([[true]])),
+            generations(json!([])),
+            active,
+            generations(json!([])),
+            (530, "the second map fails".into()),
+        ]);
+        let mut notices = Vec::new();
+        let error = apply_plans(&shard, &plans, &mut notices).unwrap_err();
+        assert!(
+            format!("{error:#}").contains("the second map fails"),
+            "{error:#}"
+        );
+        assert_eq!(notices, [coverage_notice(&shard, plan)]);
     }
 
     #[test]

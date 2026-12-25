@@ -28,11 +28,30 @@ with `--no-vmap-approval` and start at step 2 of [Import](#import).
   `deadmines-entry-exit` Instance Vmap Slice (Map 36, cells x 511 to 513 and y 522 to 524). The slice
   supplies no terrain, Navigation Coverage or collision for the rest of Deadmines.
 - Run `lyracore sql` in the project folder or the Source Checkout. On a Release, `spacetime` is not
-  on your PATH: `lyracore import` prints the Release's own command, up to the `--`. Use it in place
-  of `spacetime call --server "$SPACETIME_SERVER" lyracore --` on this page. `lyracore-importer` is
-  in the Release's `libexec/` folder.
+  on your PATH, and `lyracore-importer` is in the Release's `libexec/` folder.
+  [Printed commands](#printed-commands) has the form to use for both, here and in the importer's
+  messages.
 - Record the module and importer commit, the client-data identity, the maintenance window, the
   operator and the importer output.
+
+## Printed commands
+
+This page and the importer give the short form of `spacetime` and `lyracore-importer` commands. Both
+need the Realm's Operator token, which is in `.lyracore/native-cli.toml` in the project folder.
+
+On a Release, set `RELEASE` to the folder that holds its `release.json`. Then run the commands in the
+project folder in this form:
+
+```bash
+"$RELEASE/libexec/spacetime" --config-path .lyracore/native-cli.toml \
+  call --server "$SPACETIME_SERVER" lyracore -- discard_vmap_generation <id>
+
+LYRACORE_SPACETIME_CONFIG_PATH=.lyracore/native-cli.toml "$RELEASE/libexec/lyracore-importer" \
+  --vmap-prepare-coverage <new id> --apply --server "$SPACETIME_SERVER" --db lyracore
+```
+
+In a Source Checkout, add the same `--config-path` and `LYRACORE_SPACETIME_CONFIG_PATH` to your own
+`spacetime` and `lyracore-importer`.
 
 ## Import
 
@@ -176,7 +195,8 @@ the chunk format, such as the one from 0.1.0: the same client data then gives an
 
 The dry run and the end of an `--apply` name each unfinished generation of the imported maps that is not
 their own, with the command that discards it. The importer discards none itself, because it can belong to
-an import that is still running. Once no import of that map runs, use the printed command. One call lifts
+an import that is still running. Once no import of that map runs, use the command in its
+[full form](#printed-commands). One call lifts
 the refusal; the next import of the map deletes the rows that are left.
 
 ```bash
@@ -192,7 +212,8 @@ a new vmap import, which makes a new generation with a new id for each map.
 
 That import deletes the old generation with its Navigation Coverage. `nav_coverage_enabled` stays on, but
 walkability on the map then reads navigation without coverage. The importer prints this command for each
-such map, after the map and again at the end. Run it when the import has finished:
+such map, after the map and again at the end, also when a later map fails. Run it in its
+[full form](#printed-commands) when the import has finished:
 
 ```bash
 lyracore-importer --vmap-prepare-coverage <new id> --apply --server "$SPACETIME_SERVER" --db lyracore

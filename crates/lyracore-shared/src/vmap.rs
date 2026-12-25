@@ -561,6 +561,119 @@ mod tests {
     }
 
     #[test]
+    fn full_corners_keep_the_bytes_that_0_1_0_wrote() {
+        let tris = [
+            VmapTri {
+                verts: [[1.0, 2.0, 0.5], [-1.0, 0.0, 0.5], [1.0, -2.0, -0.5]],
+                class: TriClass::Wmo {
+                    group_id: 0x0001_0203,
+                    mogp_flags: 0x2008,
+                },
+            },
+            tri(1.0, TriClass::M2),
+            tri(
+                2.0,
+                TriClass::Liquid {
+                    group_id: 7,
+                    magma: true,
+                },
+            ),
+        ];
+        #[rustfmt::skip]
+        let blob = [
+            1, 3, 0, 0, 0,
+            0, 3, 2, 1, 0, 8, 0x20, 0, 0,
+            0, 0, 0x80, 0x3f, 0, 0, 0, 0x40, 0, 0, 0, 0x3f,
+            0, 0, 0x80, 0xbf, 0, 0, 0, 0, 0, 0, 0, 0x3f,
+            0, 0, 0x80, 0x3f, 0, 0, 0, 0xc0, 0, 0, 0, 0xbf,
+            1, 0, 0, 0, 0, 0, 0, 0, 0,
+            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x80, 0x3f,
+            0, 0, 0x80, 0x3f, 0, 0, 0, 0, 0, 0, 0x80, 0x3f,
+            0, 0, 0, 0, 0, 0, 0x80, 0x3f, 0, 0, 0x80, 0x3f,
+            2, 7, 0, 0, 0, 1, 0, 0, 0,
+            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x40,
+            0, 0, 0x80, 0x3f, 0, 0, 0, 0, 0, 0, 0, 0x40,
+            0, 0, 0, 0, 0, 0, 0x80, 0x3f, 0, 0, 0, 0x40,
+        ];
+        assert_eq!(encode(&tris), blob);
+        assert_eq!(decode(&blob).unwrap(), tris);
+        assert_eq!(decode(&[&blob[..], &[0xaa, 0xbb]].concat()).unwrap(), tris);
+    }
+
+    #[test]
+    fn shared_corners_keep_their_bytes() {
+        let magma = TriClass::Liquid {
+            group_id: 7,
+            magma: true,
+        };
+        let wmo = TriClass::Wmo {
+            group_id: 0x0001_0203,
+            mogp_flags: 0x2008,
+        };
+        let [a, b, c] = tri(1.0, wmo).verts;
+        let tris = [
+            tri(1.0, wmo),
+            VmapTri {
+                verts: [c, b, [1.0, 1.0, 1.0]],
+                class: wmo,
+            },
+            VmapTri {
+                verts: [a, b, c],
+                class: TriClass::M2,
+            },
+            tri(2.0, magma),
+        ];
+        #[rustfmt::skip]
+        let blob = [
+            2, 4, 0, 0, 0,
+            7, 0, 0, 0,
+            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x80, 0x3f,
+            0, 0, 0x80, 0x3f, 0, 0, 0, 0, 0, 0, 0x80, 0x3f,
+            0, 0, 0, 0, 0, 0, 0x80, 0x3f, 0, 0, 0x80, 0x3f,
+            0, 0, 0x80, 0x3f, 0, 0, 0x80, 0x3f, 0, 0, 0x80, 0x3f,
+            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x40,
+            0, 0, 0x80, 0x3f, 0, 0, 0, 0, 0, 0, 0, 0x40,
+            0, 0, 0, 0, 0, 0, 0x80, 0x3f, 0, 0, 0, 0x40,
+            0, 3, 2, 1, 0, 8, 0x20, 0, 0, 2, 0,
+            0, 0, 0, 1, 2, 0,
+            1, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0,
+            4, 3, 2,
+            2, 7, 0, 0, 0, 1, 0, 0, 0, 1, 0,
+            0, 0, 0,
+        ];
+        assert_eq!(encode_shared_corners(&tris), blob);
+        assert_eq!(decode(&blob).unwrap(), tris);
+        assert_eq!(decode(&[&blob[..], &[0xaa, 0xbb]].concat()).unwrap(), tris);
+    }
+
+    #[test]
+    fn a_shared_corner_too_far_back_for_a_code_is_stored_by_its_place() {
+        let corner = |place: usize| [place as f32, 0.0, 0.0];
+        let mut tris: Vec<VmapTri> = (0..86)
+            .map(|t| VmapTri {
+                verts: [corner(3 * t), corner(3 * t + 1), corner(3 * t + 2)],
+                class: TriClass::M2,
+            })
+            .collect();
+        tris.push(VmapTri {
+            verts: [corner(3), corner(4), corner(258)],
+            class: TriClass::M2,
+        });
+
+        let mut blob = vec![2, 87, 0, 0, 0, 3, 1, 0, 0];
+        for place in 0..259 {
+            blob.extend((place as f32).to_le_bytes());
+            blob.extend([0; 8]);
+        }
+        blob.extend([1, 0, 0, 0, 0, 0, 0, 0, 0, 87, 0]);
+        blob.extend([0; 3 * 86]);
+        // 255 back is the first distance that needs a place, 254 the last that has a code.
+        blob.extend([255, 3, 0, 254, 0]);
+        assert_eq!(encode_shared_corners(&tris), blob);
+        assert_eq!(decode(&blob).unwrap(), tris);
+    }
+
+    #[test]
     fn model_water_requires_a_matching_floor_and_never_blocks_movement() {
         let floor = tri(
             2.0,
