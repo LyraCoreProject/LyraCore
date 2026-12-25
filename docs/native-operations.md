@@ -202,41 +202,6 @@ those Character records. The unsupported behavior ledger lists the accepted ques
 6. Recreate Instances through fresh entry and verify Character reconnect, quests, inventory,
    credits and the imported content census. Reopen clients only after those checks pass.
 
-## Ban an Account or end its Session
-
-There is no ban command. Write the Account or Session row with SQL. Run these in the project folder
-or the Source Checkout, with the Account name in capitals. The first one prints the id that the
-others need:
-
-```bash
-lyracore sql "SELECT id FROM game_account WHERE username = 'NAME'"
-lyracore sql "UPDATE game_account SET banned = true WHERE id = <id>"
-```
-
-A banned Account cannot log on: the Realm refuses it at the logon challenge, the first step. If you
-set the ban after a client passed the challenge, the Realm refuses the proof that follows, with the
-reply for a wrong password. A World Session that is already open also ends, as described below. To
-unban, set `banned = false`.
-
-To end the World Session without a ban, delete the Session instead; the player can log on again at
-once:
-
-```bash
-lyracore sql "DELETE FROM game_session WHERE account_id = <id>"
-```
-
-`lyracore sql` writes to the live Realm at once and has no undo. It uses the Shard `lyracore` of the
-local Realm. For a Shard with another name, use the private configuration as in
-[Establish the target](#establish-the-target). On a split Realm, write to the Realm Shard, which
-holds logon.
-
-A live World Session ends without a restart. On a single Shard, and at Character selection on a
-split Realm, the Gate refuses its next request and the Host closes it; a client sends a request at
-least every 30 seconds. On a split Realm, a World Session in the world on a World Shard ends within
-about 5 seconds, when the Realm Shard's revocation check sees the write. Do not write these rows
-on a World Shard: the Realm Shard replaces its copies when it next sends the Account.
-[Host, listeners and admission](architecture.md#host-listeners-and-admission) gives the rules.
-
 ## Find impossible movement
 
 The Module trusts the client's movement, but it notices movement that is not possible in the game. For
@@ -272,6 +237,41 @@ a Character with many lines, watch it in the game, and read
 [Ban an Account](#ban-an-account-or-end-its-session) before you act. The Module does not refuse the
 movement. A flight path, a transport or a knock back gives no line for the speed that it causes, and a
 Character of a GM Account gives no line at all.
+
+## Ban an Account or end its Session
+
+There is no ban command. Write the Account or Session row with SQL. Run these in the project folder
+or the Source Checkout, with the Account name in capitals. The first one prints the id that the
+others need:
+
+```bash
+lyracore sql "SELECT id FROM game_account WHERE username = 'NAME'"
+lyracore sql "UPDATE game_account SET banned = true WHERE id = <id>"
+```
+
+A banned Account cannot log on: the Realm refuses it at the logon challenge, the first step. If you
+set the ban after a client passed the challenge, the Realm refuses the proof that follows, with the
+reply for a wrong password. A World Session that is already open also ends, as described below. To
+unban, set `banned = false`.
+
+To end the World Session without a ban, delete the Session instead; the player can log on again at
+once:
+
+```bash
+lyracore sql "DELETE FROM game_session WHERE account_id = <id>"
+```
+
+`lyracore sql` writes to the live Realm at once and has no undo. It uses the Shard `lyracore` of the
+local Realm. For a Shard with another name, use the private configuration as in
+[Establish the target](#establish-the-target). On a split Realm, write to the Realm Shard, which
+holds logon.
+
+A live World Session ends without a restart. On a single Shard, and at Character selection on a
+split Realm, the Gate refuses its next request and the Host closes it; a client sends a request at
+least every 30 seconds. On a split Realm, a World Session in the world on a World Shard ends within
+about 5 seconds, when the Realm Shard's revocation check sees the write. Do not write these rows
+on a World Shard: the Realm Shard replaces its copies when it next sends the Account.
+[Host, listeners and admission](architecture.md#host-listeners-and-admission) gives the rules.
 
 ## Verify the result
 
