@@ -384,6 +384,9 @@ fn creature_pass(ctx: &ReducerContext, schedule: CreatureMoveSchedule) {
         Some(tick) => TickCadence::of_cycle(tick / u64::from(slice.count), period_micros),
         None => TickCadence::for_interval(now_micros, interval_micros),
     };
+    if slice.index == 0 {
+        super::eventai::mobility::dismiss_lost_guardians(ctx, |instance| scope.covers(instance));
+    }
     if slice.index == 0 && cadence.proximity() {
         if scope.covers(0) {
             super::riggle::reconcile(ctx);
@@ -410,7 +413,6 @@ fn creature_pass(ctx: &ReducerContext, schedule: CreatureMoveSchedule) {
     if cadence.proximity() {
         super::eventai::saurfang::update(ctx, &tick.scope);
         super::andorhal::update(ctx, &tick.scope);
-        super::cauldron::update(ctx, &tick.scope);
         crate::quest::named::fallen_sky_lords(ctx, &tick.scope);
     }
     super::darkshore_follow::update(ctx, &tick.scope);

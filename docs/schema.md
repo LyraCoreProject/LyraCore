@@ -538,7 +538,8 @@ Never `.iter()` this table or the other spatial tables; see [danger zones](./dan
 columns, without `instance_id`. `animation_progress` holds the placement's vmangos `animprogress`
 for client updates, including zero. New placements default to 100.
 World placements and pool members retain `spawn_flags`. The `by_spawn_flags`
-index lets resident active placements wake nearby creatures without a player.
+index lets resident active placements wake nearby creatures without a player. In the open world a
+hidden placement wakes them only while a scene shows it.
 `game_creature_ai_state.active_object` keeps a creature itself awake. Only with `wakes_cells` does it
 also wake the creatures around it. A script's activation sets both, a spawn in the open world only
 the first.
