@@ -1,6 +1,6 @@
 use wow_world_messages::vanilla::{WeatherChangeType, WeatherType, SMSG_WEATHER};
 
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ZoneWeatherView {
     pub weather_type: u8,
     pub intensity: f32,
@@ -127,13 +127,5 @@ mod tests {
             build_weather(sky(2, f32::NAN), WeatherChangeType::Smooth).grade,
             0.0
         );
-    }
-
-    #[test]
-    fn the_default_view_is_fine_weather() {
-        let msg = build_weather(ZoneWeatherView::default(), WeatherChangeType::Instant);
-        assert_eq!(msg.weather_type, WeatherType::Fine);
-        assert_eq!(msg.grade, 0.0);
-        assert_eq!(msg.sound_id, 0);
     }
 }

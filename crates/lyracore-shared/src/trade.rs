@@ -18,7 +18,6 @@ pub mod event_kind {
     pub const INV_FULL_SELF: u8 = 15;
     pub const INV_FULL_PARTNER: u8 = 16;
     pub const GOLD_FAIL_SELF: u8 = 17;
-    pub const GOLD_FAIL_PARTNER: u8 = 18;
     pub const YOU_STUNNED: u8 = 19;
     pub const TARGET_STUNNED: u8 = 20;
     pub const YOU_LOGOUT: u8 = 21;

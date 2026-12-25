@@ -136,7 +136,6 @@ pub mod event_kind {
     pub const LEADER_IS: u8 = 6;
     pub const LEADER_CHANGED: u8 = 7;
     pub const DISBANDED: u8 = 8;
-    pub const TABARD_CHANGED: u8 = 9;
     pub const SIGNED_ON: u8 = 12;
     pub const SIGNED_OFF: u8 = 13;
     pub const INVITE: u8 = 0x40;
