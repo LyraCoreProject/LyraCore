@@ -261,6 +261,11 @@ The setting works without a restart. `0`, or a value that is not a whole number,
 Realm deletes at most 200 rows of each log a minute, so a large old log takes some days to shrink.
 Deleted rows are gone: export the log first if you need it.
 
+The age comes from the clock of the Host machine, so check that the clock is right before you set a number
+of days. A clock that runs ahead deletes rows too early. After you set such a clock back, the rows from
+that time have a date in the future. They stop the cleanup of their log until that date plus the number
+of days. No row is lost by that, but the log grows.
+
 Auction receipts need no setting. They go 30 days after the Listing's deadline. After the update that
 brings this cleanup, `debug_repair_after_publish` must run once on each Shard, or the older receipts
 stay ([Old records](schema.md#old-records)).

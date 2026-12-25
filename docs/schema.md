@@ -1330,6 +1330,12 @@ World Shards, so the key does not give their age. `game_auction_receipt_order` n
 order in which the Shard stored them, and the walk follows it. `debug_repair_after_publish` adds the
 receipts that a Shard stored before this table existed. Until it runs, those receipts stay.
 
+**A wrong clock.** The age is the time on the Host's clock less the time in the row. While the clock runs
+ahead, the walk deletes rows too early. Those rows are gone. A row that the Shard stored in that time
+keeps its later time, and the walk waits at it, so that row and all rows after it stay until the right
+clock passes that time plus the age. The walk does not step over such a row, because it counts on every
+row being at its cursor or above it.
+
 **Why 30 days is safe.** A receipt has two uses. An open Listing needs it to settle, so the receipt of an
 open Listing stays at any age. The other use is a sell request that arrives again:
 
