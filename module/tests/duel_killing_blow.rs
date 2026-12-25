@@ -109,6 +109,7 @@ fn stage_duel(name: &str, state: u8) -> StagedDuel {
             ("created_at_micros", &i64::MAX),
         ],
     );
+    standalone.assert_call("debug_arm_duel_tick", &[]);
     wire.drain_packets();
     StagedDuel {
         standalone,
@@ -479,6 +480,22 @@ fn a_duel_ending_removes_the_negative_auras_each_duelist_cast_on_the_other_after
         auras_from(standalone, PLAYER, rival).is_empty(),
         "the winner's negative Aura leaves the loser too"
     );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn the_duel_tick_stops_once_no_duel_is_left() {
+    let staged = stage_duel("duel-tick-stops", ACTIVE);
+    let shard = &staged.standalone;
+    let ticks = || {
+        shard
+            .query_rows("SELECT scheduled_id FROM game_duel_schedule")
+            .len()
+    };
+    std::thread::sleep(Duration::from_secs(1));
+    assert_eq!(ticks(), 1, "the tick runs while the Duel does");
+    shard.assert_sql("DELETE FROM game_duel");
+    assert!(support::poll_until(PACKET_WAIT, || ticks() == 0));
 }
 
 #[test]

@@ -5131,6 +5131,10 @@ impl CreatureWorld for CtxWorld<'_> {
     fn awake_creatures(&self, scope: &TickScope, sense: bool) -> TickSweep {
         tick::active_cell_creatures(self.ctx, scope, sense)
     }
+    fn run_relocation_scripts(&mut self, awake: &HashSet<u64>) {
+        self.combat_rows.forget();
+        crate::creatures::cauldron::update(self.ctx, awake);
+    }
     fn run_due_world_maintenance(&mut self) -> Vec<(&'static str, u64)> {
         self.combat_rows.forget();
         vec![

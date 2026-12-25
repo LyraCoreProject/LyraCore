@@ -1011,6 +1011,8 @@ pub(crate) trait CreatureWorld:
     + SpellListSink
 {
     fn awake_creatures(&self, scope: &TickScope, sense: bool) -> TickSweep;
+    /// Creatures whose script answers a player coming near.
+    fn run_relocation_scripts(&mut self, _awake: &HashSet<u64>) {}
     fn run_due_world_maintenance(&mut self) -> Vec<(&'static str, u64)>;
     fn evaluate_eventai(&mut self, request: EventAiRequest<'_>) -> u64;
     fn run_package_passes(&mut self);
@@ -1064,6 +1066,7 @@ pub(crate) fn run_cycle<W: CreatureWorld>(w: &mut W, tick: TickContext) -> Cycle
         rows.extend(maintenance);
     }
     let pulled = if tick.cadence.proximity() {
+        w.run_relocation_scripts(&active);
         let (seen, pulled) = timed(w, "aggro", |w| aggro(w, &tick.scope, &active));
         rows.push(("aggro", seen as u64));
         pulled

@@ -1906,6 +1906,14 @@ pub fn debug_clear_schedule(ctx: &ReducerContext, table: String) -> Result<(), S
     Ok(())
 }
 
+/// A Duel row that a test writes by SQL starts no tick.
+#[reducer]
+pub fn debug_arm_duel_tick(ctx: &ReducerContext) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
+    crate::duel::arm_tick(ctx);
+    Ok(())
+}
+
 #[reducer]
 pub fn debug_rearm_creature_tick(ctx: &ReducerContext, tick_ms: u64) -> Result<(), String> {
     crate::helpers::require_operator(ctx)?;

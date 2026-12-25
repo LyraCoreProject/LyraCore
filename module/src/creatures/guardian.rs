@@ -242,7 +242,7 @@ pub(crate) fn die(ctx: &ReducerContext, guid: u64) -> bool {
         return false;
     };
     let expiries = ctx.db.game_creature_ai_summon_expiry();
-    let Some(mut expiry) = expiries
+    let Some(expiry) = expiries
         .creature_guid()
         .find(entity.guid)
         .filter(|row| row.guardian_faction.is_some())
@@ -257,9 +257,8 @@ pub(crate) fn die(ctx: &ReducerContext, guid: u64) -> bool {
         entity.unit_flags |= lyracore_shared::constants::unit_flags::STUNNED;
     }
     entity = entity.update(ctx);
-    expiry.remaining_ms = if entity.entry == 2675 { 5000 } else { 15_000 };
-    expiry.last_checked_ms = crate::time::now_ms(ctx);
-    expiries.scheduled_id().update(expiry);
+    let corpse_ms = if entity.entry == 2675 { 5000 } else { 15_000 };
+    super::eventai::mobility::restart_guardian_timer(ctx, expiry, corpse_ms);
     crate::spell::break_channel(ctx, entity.guid);
     crate::spell::remove_auras_on_death(ctx, entity.guid);
     true

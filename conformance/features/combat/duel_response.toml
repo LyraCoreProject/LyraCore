@@ -112,6 +112,11 @@ rung = "durable_module"
 
 [[tests]]
 path = "module/tests/duel_killing_blow.rs"
+function = "the_duel_tick_stops_once_no_duel_is_left"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/duel_killing_blow.rs"
 function = "a_duelist_teleporting_to_another_map_flees_and_the_opponent_wins"
 rung = "durable_module"
 
