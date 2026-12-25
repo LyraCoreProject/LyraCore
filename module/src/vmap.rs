@@ -1,5 +1,5 @@
 use lyracore_shared::terrain::cell_key;
-use lyracore_shared::vmap::{decode, RayFlavor, VmapTri};
+use lyracore_shared::vmap::{decode, triangle_count, RayFlavor, VmapTri};
 use spacetimedb::{reducer, table, ReducerContext, Table};
 use std::{cell::RefCell, collections::BTreeMap, rc::Rc};
 
@@ -1011,18 +1011,26 @@ pub(crate) fn imported_geometry(ctx: &ReducerContext, map_id: u32, whole: bool) 
         || whole_instance_ready(
             map_id,
             &active.selection_identity,
-            active.expected_chunks,
-            active.expected_bytes,
+            ctx.db
+                .game_vmap_generation_chunk()
+                .by_generation()
+                .filter(&active.id)
+                .map(|chunk| triangle_count(&chunk.blob).unwrap_or(0)),
         )
 }
 
-fn whole_instance_ready(map_id: u32, selection: &str, chunks: u32, bytes: u64) -> bool {
-    use lyracore_shared::vmap::{
-        whole_instance_selection, HEADER_BYTES, MIN_INSTANCE_TRIANGLES, TRI_BYTES,
-    };
-    let header_bytes = u64::from(chunks) * HEADER_BYTES as u64;
+fn whole_instance_ready(
+    map_id: u32,
+    selection: &str,
+    mut chunk_triangles: impl Iterator<Item = usize>,
+) -> bool {
+    use lyracore_shared::vmap::{whole_instance_selection, MIN_INSTANCE_TRIANGLES};
+    let mut total = 0;
     selection == whole_instance_selection(map_id)
-        && bytes >= header_bytes + (MIN_INSTANCE_TRIANGLES * TRI_BYTES) as u64
+        && chunk_triangles.any(|triangles| {
+            total += triangles;
+            total >= MIN_INSTANCE_TRIANGLES
+        })
 }
 
 pub(crate) fn active_generation_id(ctx: &ReducerContext, map_id: u32) -> Option<u64> {
@@ -1476,14 +1484,18 @@ mod tests {
     #[test]
     fn whole_instance_readiness_rejects_an_entrance_slice_wrong_map_and_tiny_generation() {
         let selection = "map=36;whole-instance";
-        assert!(whole_instance_ready(36, selection, 1, 4505));
-        assert!(!whole_instance_ready(36, selection, 2, 4465));
-        assert!(!whole_instance_ready(33, selection, 1, 4505));
-        assert!(!whole_instance_ready(
+        let ready = |map_id, selection: &str, chunks: &[usize]| {
+            whole_instance_ready(map_id, selection, chunks.iter().copied())
+        };
+        assert!(ready(36, selection, &[100]));
+        assert!(ready(36, selection, &[40, 60]));
+        assert!(!ready(36, selection, &[40, 59]));
+        assert!(!ready(36, selection, &[]));
+        assert!(!ready(33, selection, &[100]));
+        assert!(!ready(
             36,
             "map=36;instance-slice=deadmines-entry-exit",
-            9,
-            180000
+            &[4_000]
         ));
     }
 
