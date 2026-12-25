@@ -1501,7 +1501,7 @@ mod character_fence_tripwire {
         ("module/src/native/package_relocation.rs", 1, "a refused Package relocation Import checks that its escrowed Character row, which the Transfer Gate hides, still exists before it aborts the Escrow; no write"),
         ("module/src/native/transfer.rs", 1, "a Transfer's result reads the Account of its escrowed Character, which the Transfer Gate hides, before it confirms; no write"),
         ("module/src/native/transfer_resolve.rs", 1, "a target asked about a Transfer looks for any copy of its Character, fenced ones included, before it answers never; no write"),
-        ("module/src/helpers.rs", 2, "`character_by_guid` and `characters_by_name` apply the Transfer Gate to raw Character reads"),
+        ("module/src/helpers.rs", 1, "`character_by_guid` applies the Transfer Gate to raw Character reads"),
         ("module/src/transfer/mod.rs", 4, "Transfer reads the fenced Character for export, destination materialization, durability checks, and the in-transit Instance census."),
         ("module/src/world.rs", 1, "`teleport` takes a guid already resolved through a fenced live entity"),
         ("module/src/character.rs", 10, "World entry carries its own `is_in_transit` fence (2 reads); `set_home` and `persist_entity` take a guid resolved through a fenced entity (`begin_transfer` calls `persist_entity`); `debug_delete_character` keeps a raw existence probe so a missing Character stays a no-op while an in-transit one is refused, and `cascade_delete_character`'s raw delete is the sweep that probe guards; creation checks name uniqueness; the deletion Gate distinguishes absence, ownership and the Transfer fence; `depart_at_restart` scans for the Characters that were in the world and leaves out those that a Transfer holds"),
@@ -3324,6 +3324,7 @@ mod combat_rows_forget_tripwire {
         "drop_leg",
         "face",
         "halt",
+        "hold_idle", // Only changes leg_ends_ms, like a waypoint stay.
         "note_spread",
         "queue_mound_player", // Only changes the target queue in game_ouro_mound.
         "reached_owner",      // Only clears command_follow on game_pet_command.

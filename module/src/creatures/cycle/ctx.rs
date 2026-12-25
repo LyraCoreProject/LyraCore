@@ -1921,6 +1921,12 @@ impl IdleSink for CtxWorld<'_> {
             e.update(self.ctx);
         }
     }
+    fn hold_idle(&mut self, guid: u64, hold_ms: u32) {
+        if let Some(mut e) = self.ctx.db.game_world_entity().guid().find(guid) {
+            e.leg_ends_ms = crate::time::now_ms_u32(self.ctx).wrapping_add(hold_ms);
+            e.update(self.ctx);
+        }
+    }
     fn ground_wander_path(&self, c: &IdleCreature, home: Home) -> Option<Vec<(f32, f32, f32)>> {
         use crate::creatures::habitat;
         if !crate::nav::nav_enabled(self.ctx) {
@@ -5130,6 +5136,10 @@ impl PetAutocastSink for CtxWorld<'_> {
 impl CreatureWorld for CtxWorld<'_> {
     fn awake_creatures(&self, scope: &TickScope, sense: bool) -> TickSweep {
         tick::active_cell_creatures(self.ctx, scope, sense)
+    }
+    fn run_relocation_scripts(&mut self, awake: &HashSet<u64>) {
+        self.combat_rows.forget();
+        crate::creatures::cauldron::update(self.ctx, awake);
     }
     fn run_due_world_maintenance(&mut self) -> Vec<(&'static str, u64)> {
         self.combat_rows.forget();

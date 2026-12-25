@@ -2,6 +2,8 @@ pub(crate) mod bot;
 pub(crate) mod native;
 pub(crate) mod realm;
 
+use std::collections::HashSet;
+
 use spacetimedb::{reducer, table, ReducerContext, ScheduleAt, Table, Timestamp};
 
 use lyracore_shared::auction::{auction_cut, auction_notice, bid_increment, AuctionRefusal};
@@ -11,6 +13,7 @@ use crate::import_meta::game_import_meta;
 use crate::items::dynflags::{self, DynFlags};
 use crate::items::DetachedItem;
 use crate::mail::game_mail;
+use crate::record_cleanup::Visit;
 use crate::{game_faction_template, game_item_instance, game_item_template};
 
 #[table(accessor = game_auction_house, public)]
@@ -98,8 +101,20 @@ pub(crate) fn lock_listing(ctx: &ReducerContext, auction_id: u32, address: u128)
     }
 }
 
-pub(crate) fn available_for(lock: Option<AuctionLock>, address: u128) -> bool {
-    lock.is_none_or(|lock| lock.address == address)
+impl AuctionLock {
+    fn hides_from(&self, address: u128) -> bool {
+        self.address != address
+    }
+}
+
+/// The Auctions that only other addresses can see yet.
+pub(crate) fn locked_against(ctx: &ReducerContext, address: u128) -> HashSet<u32> {
+    ctx.db
+        .game_auction_lock()
+        .iter()
+        .filter(|lock| lock.hides_from(address))
+        .map(|lock| lock.auction_id)
+        .collect()
 }
 
 fn unlock_before(now_seconds: i64) -> std::ops::RangeTo<i64> {
@@ -147,6 +162,90 @@ pub struct AuctionOperationReceipt {
     pub random_property_id: u32,
     #[default(0u32)]
     pub item_text_id: u32,
+}
+
+/// The receipts of this Shard in the order it stored them: operation ids come from several Shards.
+#[table(accessor = game_auction_receipt_order)]
+pub struct AuctionReceiptOrder {
+    #[primary_key]
+    #[auto_inc]
+    pub id: u64,
+    pub operation_id: u64,
+}
+crate::outside_table_catalog!(game_auction_receipt_order);
+
+// docs/schema.md#old-records says why no repeated request can come this long after a Listing ends.
+const RECEIPT_KEPT_MICROS: i64 = 30 * 24 * 60 * MICROS_PER_MINUTE;
+
+/// Fails, and stores nothing, when this Shard holds a receipt of the same operation.
+pub(crate) fn store_receipt(
+    ctx: &ReducerContext,
+    receipt: AuctionOperationReceipt,
+) -> Result<(), String> {
+    let operation_id = receipt.operation_id;
+    ctx.db
+        .game_auction_operation_receipt()
+        .try_insert(receipt)?;
+    order_receipt(ctx, operation_id);
+    Ok(())
+}
+
+fn order_receipt(ctx: &ReducerContext, operation_id: u64) {
+    ctx.db
+        .game_auction_receipt_order()
+        .insert(AuctionReceiptOrder {
+            id: 0,
+            operation_id,
+        });
+}
+
+/// Orders the receipts from before `game_auction_receipt_order`; returns how many it found.
+pub(crate) fn order_stored_receipts(ctx: &ReducerContext) -> u64 {
+    let receipts = ctx.db.game_auction_operation_receipt();
+    let order = ctx.db.game_auction_receipt_order();
+    if order.count() == receipts.count() {
+        return 0;
+    }
+    let ordered: HashSet<u64> = order.iter().map(|row| row.operation_id).collect();
+    let mut missing: Vec<(i64, u64)> = receipts
+        .iter()
+        .filter(|receipt| !ordered.contains(&receipt.operation_id))
+        .map(|receipt| (receipt.expires_micros, receipt.operation_id))
+        .collect();
+    missing.sort_unstable();
+    for &(_, operation_id) in &missing {
+        order_receipt(ctx, operation_id);
+    }
+    missing.len() as u64
+}
+
+/// Deletes the receipt at `id` of the order if it is old and its Listing is closed.
+pub(crate) fn visit_receipt(ctx: &ReducerContext, id: u64) -> Visit {
+    let order = ctx.db.game_auction_receipt_order();
+    let Some(row) = order.id().find(id) else {
+        return Visit::Absent;
+    };
+    let receipts = ctx.db.game_auction_operation_receipt();
+    if let Some(receipt) = receipts.operation_id().find(row.operation_id) {
+        let now = crate::time::now(ctx).to_micros_since_unix_epoch();
+        if receipt.expires_micros.saturating_add(RECEIPT_KEPT_MICROS) > now {
+            return Visit::Kept;
+        }
+        let open = ctx
+            .db
+            .game_auction()
+            .id()
+            .find(receipt.auction_id)
+            .is_some_and(|auction| auction.listing_operation_id == receipt.operation_id);
+        if open {
+            // Settlement needs the receipt, so it goes to the end of the order.
+            order_receipt(ctx, receipt.operation_id);
+        } else {
+            receipts.operation_id().delete(receipt.operation_id);
+        }
+    }
+    order.id().delete(id);
+    Visit::Removed
 }
 
 #[table(
@@ -1283,10 +1382,8 @@ impl LocalListingSink for CtxSource<'_> {
         let auction_id = insert_active_auction(self.ctx, &listing);
         let session = crate::native::auction::search_session(self.ctx, listing.request.seller_guid);
         lock_listing(self.ctx, auction_id, session.address);
-        self.ctx
-            .db
-            .game_auction_operation_receipt()
-            .insert(receipt_from_listing(listing, auction_id));
+        store_receipt(self.ctx, receipt_from_listing(listing, auction_id))
+            .expect("a new Listing has a new operation id");
         auction_id
     }
 }

@@ -11,7 +11,7 @@ use spacetimedb::{reducer, ReducerContext, Table, TimeDuration};
 
 use crate::{game_alpha_test_tools_enrollment, AlphaTestToolsEnrollment};
 use crate::{
-    game_aura_schedule, game_breath_schedule, game_duel_schedule, game_event_reaper_schedule,
+    game_aura_schedule, game_breath_schedule, game_event_reaper_schedule,
     game_gateway_lease_reaper_schedule, game_graveyard, game_graveyard_zone,
     game_ground_area_schedule, game_instance_reaper_schedule, game_item_template,
     game_melee_schedule, game_pet_care_schedule, game_realm, game_spell, game_spell_effect,
@@ -850,12 +850,6 @@ pub(crate) fn arm_interval_schedules(ctx: &ReducerContext) -> u64 {
     armed += arm(ctx.db.game_breath_schedule(), Ensure, || BreathSchedule {
         scheduled_id: 0,
         scheduled_at: every(1_000_000),
-    });
-    armed += arm(ctx.db.game_duel_schedule(), Ensure, || {
-        crate::duel::DuelSchedule {
-            scheduled_id: 0,
-            scheduled_at: every(crate::duel::DUEL_TICK_MICROS),
-        }
     });
     armed += arm(ctx.db.game_ground_area_schedule(), Rearm, || {
         GroundAreaSchedule {

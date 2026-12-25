@@ -1,8 +1,11 @@
+import contextlib
 import hashlib
 import secrets
 import select
 import socket
 import struct
+import threading
+import time
 import zlib
 
 KEY = bytes([0x57] * 40)
@@ -137,6 +140,7 @@ class World:
     """One World Session. `guid` is the Character it entered, or None."""
 
     compressed_updates = 0
+    sending = contextlib.nullcontext()
 
     def __init__(self, port, username='NATIVE', build=5875, valid_proof=True, key=KEY, addons=(), *, host='127.0.0.1'):
         self.socket = socket.create_connection((host, port), timeout=10)
@@ -170,12 +174,25 @@ class World:
         return opcode, body
 
     def send(self, opcode, body=b''):
-        self.socket.sendall(self.encrypt.encrypt(request_header(opcode, len(body))) + body)
+        with self.sending:
+            self.socket.sendall(self.encrypt.encrypt(request_header(opcode, len(body))) + body)
 
     def fence(self):
         sequence = secrets.randbits(32)
         self.send(0x1dc, struct.pack('<II', sequence, 0))
         return sequence
+
+    def keep_alive(self):
+        """Pings from a thread every 30 s until the connection closes, as a client does."""
+        self.sending = threading.Lock()
+
+        def ping():
+            with contextlib.suppress(OSError):
+                while True:
+                    time.sleep(30)
+                    self.fence()
+
+        threading.Thread(target=ping, daemon=True).start()
 
     def readable(self, seconds):
         # poll, because select refuses the descriptors above 1024 that exhaustion checks reach.

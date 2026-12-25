@@ -52,4 +52,21 @@ fn scheduled_bid_expiry_settles_once_and_a_callback_replay_is_a_no_op() {
     ] {
         standalone.assert_call(reducer, &[]);
     }
+
+    let operations = |table: &str| {
+        let mut ids: Vec<_> = standalone
+            .query_rows(&format!("SELECT operation_id FROM {table}"))
+            .into_iter()
+            .map(|row| row["operation_id"].clone())
+            .collect();
+        ids.sort();
+        ids
+    };
+    let receipts = operations("game_auction_operation_receipt");
+    assert!(!receipts.is_empty());
+    assert_eq!(
+        operations("game_auction_receipt_order"),
+        receipts,
+        "the repair orders each receipt from before the order once"
+    );
 }

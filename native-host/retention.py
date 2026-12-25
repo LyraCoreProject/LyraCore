@@ -104,11 +104,39 @@ def check_cleanup(host, obsolete=()):
 
     host.restart()
     verify()
+    check_unreadable_snapshots(host, verify)
 
     invalid = invalid_snapshots(host)
     host.restart(lambda: damage_latest_snapshot(host))
     verify()
     assert invalid_snapshots(host) - invalid
+
+
+def check_unreadable_snapshots(host, verify):
+    """A missing object leaves its snapshot in place, and the Host opens the older one. When no snapshot
+    can be read, the Shard stays closed: the log no longer holds its first rows."""
+    invalid = invalid_snapshots(host)
+    snapshots, _ = shortened_history(host)
+    lost = [sorted(path for path in (snapshot / 'objects').rglob('*') if path.is_file())[0] for snapshot in snapshots]
+    saved = [path.read_bytes() for path in lost]
+
+    def put_back():
+        for path, content in zip(lost, saved):
+            path.write_bytes(content)
+
+    host.restart(lost[-1].unlink)
+    verify()
+    host.process.kill()
+    host.process.wait(timeout=10)
+    lost[0].unlink()
+    log_start = len(host.log_text())
+    host.start()
+    host.wait_until(lambda: 'No connected snapshot found' in host.log_text()[log_start:],
+        'the Host did not report that no snapshot is readable', timeout=60)
+    assert not host.answers(), 'a Shard without a readable snapshot answered'
+    host.restart(put_back)
+    verify()
+    assert invalid_snapshots(host) == invalid, 'a read error marked a snapshot invalid'
 
 
 def invalid_snapshots(host):

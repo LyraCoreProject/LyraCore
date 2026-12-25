@@ -12,12 +12,6 @@ required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["creature_world_behavior"]
 prerequisites = []
 
-[[known_gaps]]
-description = "W02 Active GameObject placements can wake cells in vMaNGOS. The creature tick builds its cell union from players, companions and active creatures only. Trap arming and inactive-grid checks already consider active placements."
-path = "module/src/creatures/tick/mod.rs"
-symbol = "active_cell_creatures"
-evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Maps/Map.cpp#L815-L835"
-
 [vmangos]
 commit = "464179081673cfd240f7ffe7f0daf96bca0b5a70"
 path = "src/game/Objects/Creature.cpp"
@@ -48,6 +42,12 @@ source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52da
 id = "active_spawns_wake_only_themselves"
 result = "In the open world, a creature that its spawn flag or its moving formation makes an active object is updated without a player nearby, but the creatures around it are not. They do not wander, run timed out-of-combat scripts or notice a passing patrol until a player, a player's companion, an active GameObject or a creature that a script activated comes near. They still answer an attack. The Reference Server updates every creature in the cells around each active object. Dungeons, battlegrounds, Cork Gizelton and Grunt Gargal follow the Reference Server."
 reason = "A player wakes creatures about as far away as they normally see them, so few differences can be seen: a creature may stand at its spawn point instead of having wandered, and one that is visible from further away stands still until the player comes nearer. On a full world 692 such creatures kept about 5,300 awake with nobody online, about 90 percent of all creatures that each update visited, and with 20 players the updates ran at little more than half their rate."
+source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Maps/Map.cpp"
+
+[[deliberate_deviations]]
+id = "hidden_active_objects_wake_nothing"
+result = "In the open world, an active GameObject that is hidden wakes no creatures. They start again when a scene shows the object or a player comes near. The Reference Server keeps the creatures around such an object updated all the time. An active object that is not hidden wakes the creatures around it as on the Reference Server."
+reason = "A player cannot see a hidden object, and the scene that shows it wakes its surroundings. On a full world 22 hidden objects kept about 170 creatures awake with nobody online, almost all of them in Booty Bay and on Yojamba Isle. A player who comes there can find a guard at another point of its round."
 source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Maps/Map.cpp"
 
 [[deliberate_deviations]]
@@ -4258,3 +4258,13 @@ rung = "durable_module"
 path = "module/src/gameobject.rs"
 function = "only_resident_active_placements_in_this_tick_scope_wake_creatures"
 rung = "unit"
+
+[[tests]]
+path = "module/src/gameobject.rs"
+function = "a_hidden_open_world_placement_wakes_creatures_only_while_a_scene_shows_it"
+rung = "unit"
+
+[[tests]]
+path = "module/tests/guardians.rs"
+function = "a_guardian_without_a_lifetime_runs_no_timer_and_leaves_an_owner_out_of_range"
+rung = "durable_module"

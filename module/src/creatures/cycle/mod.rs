@@ -530,6 +530,8 @@ pub(crate) trait IdleSink {
         800 + u64::from(self.roll() % 701)
     }
     fn aim_at_waypoint(&mut self, guid: u64, waypoint_id: u64);
+    /// Makes the idle passes leave a still creature alone for `hold_ms`, as a waypoint stay does.
+    fn hold_idle(&mut self, guid: u64, hold_ms: u32);
     fn patrol_progress(&self, guid: u64) -> PatrolProgress;
     fn ground_wander_path(&self, _c: &IdleCreature, _home: Home) -> Option<Vec<(f32, f32, f32)>> {
         None
@@ -1011,6 +1013,8 @@ pub(crate) trait CreatureWorld:
     + SpellListSink
 {
     fn awake_creatures(&self, scope: &TickScope, sense: bool) -> TickSweep;
+    /// Creatures whose script answers a player coming near.
+    fn run_relocation_scripts(&mut self, _awake: &HashSet<u64>) {}
     fn run_due_world_maintenance(&mut self) -> Vec<(&'static str, u64)>;
     fn evaluate_eventai(&mut self, request: EventAiRequest<'_>) -> u64;
     fn run_package_passes(&mut self);
@@ -1064,6 +1068,7 @@ pub(crate) fn run_cycle<W: CreatureWorld>(w: &mut W, tick: TickContext) -> Cycle
         rows.extend(maintenance);
     }
     let pulled = if tick.cadence.proximity() {
+        w.run_relocation_scripts(&active);
         let (seen, pulled) = timed(w, "aggro", |w| aggro(w, &tick.scope, &active));
         rows.push(("aggro", seen as u64));
         pulled
@@ -2871,6 +2876,9 @@ fn idle_movement<W: IdleSink + MotionSink + PursuitSink>(
     visited
 }
 
+/// How long a formation member without a route waits before it searches the same leader leg again.
+const FORMATION_RETRY_MS: u64 = 3_000;
+
 /// PatrolMovementGenerator::StartMove rotates the slot by the final segment
 /// of the leader's spline and caps a late follower at 130% of its run speed.
 fn follow_formation<W: IdleSink + MotionSink>(
@@ -2907,6 +2915,9 @@ fn follow_formation<W: IdleSink + MotionSink>(
     let speed = (distance / remaining).min(1.3 * w.speed_of(c.guid, Gait::Run));
     let step = w.navigate(c.guid, target, distance, 0.0);
     let Some((x, y, dur_ms)) = leg_toward((c.at.x, c.at.y), step, speed) else {
+        // The next leg moves the slot, so wait no longer than this leg was planned to last.
+        let leg_left_ms = (end - tick.now_micros) / 1000;
+        w.hold_idle(c.guid, leg_left_ms.min(FORMATION_RETRY_MS) as u32);
         return;
     };
     w.commit_oriented_leg(

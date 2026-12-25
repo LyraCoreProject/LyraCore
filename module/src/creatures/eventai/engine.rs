@@ -336,15 +336,10 @@ pub(crate) fn evaluate<W: EventAiWorld>(world: &mut W, request: EventAiRequest<'
             .iter()
             .map(|rule| rule.instructions.len() as u64)
             .sum::<u64>();
-        let creature_state = world.eventai_creature_state(creature_guid);
-        let legacy_state_without_definition = definition.rules.is_empty()
-            && definition.revision == DefinitionRevision::default()
-            && (creature_state.phase != 0
-                || creature_state.ranged_posture_active
-                || creature_state.ranged_distance != 0.0
-                || creature_state.ranged_angle != 0.0);
-        if creature_state.definition_revision != definition.revision
-            || legacy_state_without_definition
+        if world
+            .eventai_creature_state(creature_guid)
+            .definition_revision
+            != definition.revision
         {
             world.adopt_eventai_revision(creature_guid, definition.revision);
         }
