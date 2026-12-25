@@ -107,6 +107,7 @@ mod tests {
     use spacetimedb_lib::Identity;
     use spacetimedb_paths::server::{CommitLogDir, SnapshotsPath};
     use spacetimedb_paths::FromPathUnchecked;
+    use spacetimedb_snapshot::{ReconstructedSnapshot, Snapshot, SnapshotError};
     use spacetimedb_table::blob_store::{BlobHash, BlobStore, HashMapBlobStore};
 
     struct Fixture {
@@ -227,6 +228,159 @@ mod tests {
         assert_eq!(page.content_hash(), hash);
         assert_eq!(page.unmodified_hash(), Some(&hash));
         assert_eq!(restored.blob_store.num_blobs(), 1);
+    }
+
+    /// A snapshot at offset 39 of many blobs and three tables. Each table has an absent page, and the
+    /// last has no other. Returns the hash of every page, in order.
+    fn wide_snapshot(fixture: &Fixture) -> (Vec<Option<[u8; 32]>>, HashMapBlobStore) {
+        use spacetimedb_sats::{product, AlgebraicType, ProductType};
+        use spacetimedb_schema::schema::TableSchema;
+        use spacetimedb_table::{indexes::SquashedOffset, page_pool::PagePool, table::Table};
+
+        let pool = PagePool::new_for_test();
+        let mut blobs = HashMapBlobStore::default();
+        let mut pages = Vec::new();
+        let tables: Vec<_> = [(1u32, 20_000u64), (2, 3_000), (3, 0)]
+            .into_iter()
+            .map(|(id, rows)| {
+                let columns = [("id", AlgebraicType::U64), ("data", AlgebraicType::String)];
+                let mut schema = TableSchema::from_product_type(ProductType::from(columns));
+                schema.table_id = id.into();
+                let mut table = Table::new(schema.into(), SquashedOffset::COMMITTED_STATE);
+                for row in 0..rows {
+                    // Every tenth value is long enough for the blob store.
+                    let long = if row % 10 == 0 { 2048 } else { 8 };
+                    let data = format!("{id}-{row}-{}", "x".repeat(long));
+                    let row = product![row, data.into_boxed_str()];
+                    table.insert(&pool, &mut blobs, &row).unwrap();
+                }
+                let mut slots = table.snapshot_pages();
+                slots.insert(slots.len() / 2, None);
+                pages.extend(slots.iter().map(|page| {
+                    let page = page.as_ref()?;
+                    Some(*page.save_or_get_content_hash().as_bytes())
+                }));
+                (table.schema.table_id, slots, pool.clone())
+            })
+            .collect();
+        fixture
+            .repo
+            .create_snapshot(tables.into_iter(), &blobs, 39)
+            .unwrap()
+            .sync_all()
+            .unwrap();
+        (pages, blobs)
+    }
+
+    fn read(repo: &SnapshotRepository) -> Result<ReconstructedSnapshot, SnapshotError> {
+        repo.read_snapshot(39, &spacetimedb_table::page_pool::PagePool::new_for_test())
+    }
+
+    #[test]
+    fn a_wide_snapshot_reads_back_every_page_in_order_and_every_blob() {
+        let fixture = Fixture::new();
+        let (pages, blobs) = wide_snapshot(&fixture);
+        assert!(pages.len() > 20 && blobs.distinct_blobs() > 2_000);
+        let restored = read(&fixture.repo).unwrap();
+        let ids: Vec<u32> = restored.tables.keys().map(|id| id.0).collect();
+        assert_eq!(ids, [1, 2, 3]);
+        assert_eq!(restored.tables[&3.into()].len(), 1);
+        let restored_pages = restored.tables.values().flatten().map(|page| {
+            let page = page.as_ref()?;
+            Some(*page.content_hash().as_bytes())
+        });
+        assert_eq!(restored_pages.collect::<Vec<_>>(), pages);
+        assert!(restored.blob_store == blobs);
+
+        let directory = fixture.repo.snapshot_dir_path(39);
+        let objects = SnapshotRepository::object_repo(&directory).unwrap();
+        let (snapshot, _) = Snapshot::read_from_file(&directory.snapshot_file(39)).unwrap();
+        let sizes = snapshot
+            .files(&objects)
+            .map(|(_, path)| fs::metadata(path).unwrap().len());
+        let metrics = restored.read_metrics;
+        assert_eq!(
+            metrics.blob.disk_bytes + metrics.page.disk_bytes,
+            sizes.sum::<u64>()
+        );
+    }
+
+    #[test]
+    fn a_damaged_object_fails_as_a_read_error_or_as_corruption() {
+        use std::path::Path;
+        type Damage = fn(&Path);
+        let missing: Damage = |path| fs::remove_file(path).unwrap();
+        // Opens, and then fails to read, as a bad sector does.
+        let unreadable: Damage = |path| {
+            fs::remove_file(path).unwrap();
+            fs::create_dir(path).unwrap();
+        };
+        let truncated: Damage = |path| {
+            let length = fs::metadata(path).unwrap().len();
+            let file = fs::OpenOptions::new().write(true).open(path).unwrap();
+            file.set_len(length - 1).unwrap();
+        };
+        let flipped: Damage = |path| {
+            let mut bytes = fs::read(path).unwrap();
+            let last = bytes.len() - 1;
+            bytes[last] ^= 1;
+            fs::write(path, bytes).unwrap();
+        };
+        // The start keeps a snapshot after a read error, and marks it invalid after corruption.
+        let corrupt = |error: &SnapshotError| match error {
+            SnapshotError::ReadObject { .. } | SnapshotError::Io(_) => false,
+            SnapshotError::HashMismatch { .. } | SnapshotError::Deserialize { .. } => true,
+            other => panic!("{other}"),
+        };
+
+        let fixture = Fixture::new();
+        let (pages, blobs) = wide_snapshot(&fixture);
+        let directory = fixture.repo.snapshot_dir_path(39);
+        let objects = SnapshotRepository::object_repo(&directory).unwrap();
+        let (snapshot, _) = Snapshot::read_from_file(&directory.snapshot_file(39)).unwrap();
+        // In the order in which the snapshot lists them: all blobs, then all pages.
+        let files: Vec<_> = snapshot.files(&objects).map(|(_, path)| path).collect();
+        let first_page = blobs.distinct_blobs();
+        assert_eq!(files.len(), first_page + pages.iter().flatten().count());
+        let metadata = directory.snapshot_file(39).0;
+
+        let check = |damages: &[(&Path, Damage)], expected: bool| {
+            let saved: Vec<_> = damages
+                .iter()
+                .map(|(path, _)| fs::read(path).unwrap())
+                .collect();
+            damages.iter().for_each(|(path, damage)| damage(path));
+            let error = read(&fixture.repo)
+                .err()
+                .expect("a damaged snapshot opened");
+            assert_eq!(corrupt(&error), expected, "{error}");
+            for ((path, _), bytes) in damages.iter().zip(saved) {
+                let _ = fs::remove_dir(path);
+                fs::write(path, bytes).unwrap();
+            }
+        };
+        for path in [
+            &files[0],
+            &files[first_page / 2],
+            &files[first_page],
+            files.last().unwrap(),
+            &metadata,
+        ] {
+            check(&[(path, missing)], false);
+            check(&[(path, unreadable)], false);
+            check(&[(path, flipped)], true);
+        }
+        for path in [&files[first_page / 2], &files[first_page]] {
+            check(&[(path, truncated)], true);
+        }
+        // With several damaged objects the first one listed decides, whichever thread reads fastest.
+        for _ in 0..20 {
+            for at in [0, first_page / 2, first_page - 1, first_page] {
+                check(&[(&files[at], missing), (&files[at + 1], flipped)], false);
+                check(&[(&files[at], flipped), (&files[at + 1], missing)], true);
+            }
+        }
+        read(&fixture.repo).unwrap();
     }
 
     #[test]

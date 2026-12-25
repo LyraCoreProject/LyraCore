@@ -208,6 +208,8 @@ The recovery window and independent snapshots are in [`retention.rs`](../native-
 [`retention.patch`](../native-host/retention.patch) and
 [`independent-snapshots.patch`](../native-host/independent-snapshots.patch). The window is not an
 archive or a disk limit: recovery still needs one readable retained snapshot and the log after it.
+[`parallel-snapshot-reads.patch`](../native-host/parallel-snapshot-reads.patch) reads the files of a
+snapshot on 16 threads, because a disk that has not cached them answers one at a time slowly.
 [`volatile-tables.patch`](../native-host/volatile-tables.patch) keeps Volatile Tables out of both and
 calls Shard Start before the Host opens a Shard ([ADR 0013](./adr/0013-volatile-tables.md)).
 [`shard-stop.patch`](../native-host/shard-stop.patch) and [`stop.rs`](../native-host/src/stop.rs) call
