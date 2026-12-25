@@ -446,10 +446,15 @@ esac""",
         )
 
     def test_a_second_release_names_the_update_command(self):
-        result, _, _, _ = self.install(other_release="lyracore-0.0.9-linux-x86_64")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn(f"To move it to {VERSION}", result.stdout)
-        self.assertEqual(result.stdout.count("lyracore update"), 1)
+        line = VERSION.rsplit("-")[0].rsplit(".", 1)[0]
+        for made_by, can_move in ((f"{line}.0", True), (f"{line}.7", True), (f"{line}.7-rc.1", True),
+                                  (f"{line}.0-alpha.0", False), ("9.9.0", False),
+                                  ("custom-01234567", False)):
+            with self.subTest(made_by=made_by):
+                result, _, _, _ = self.install(other_release=f"lyracore-{made_by}-linux-x86_64")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(f"To move it to {VERSION}" in result.stdout, can_move)
+                self.assertEqual(result.stdout.count("lyracore update"), int(can_move))
 
     def test_version_picks_a_release_without_asking_github_for_the_newest(self):
         result, link, _, requested = self.install("--version", f"v{VERSION}", "--prerelease")

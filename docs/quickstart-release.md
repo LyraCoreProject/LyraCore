@@ -329,8 +329,12 @@ this. The update asks for enough free disk for the copy plus 2 GiB before it sto
 the Realm runs or stands still, as it did before.
 
 **If the update fails,** it puts the copy back and starts the old Release again if the Realm ran before.
-The message says why, and where the logs are. **If it is interrupted,** for example by a power failure,
-run `lyracore update` again. It finishes the update or puts the copy back.
+The message says why, and where the logs are. It also names the folder that holds the data that the
+failed update left. No update deletes that folder, so delete it when you do not need it.
+
+**If the update is interrupted,** for example by a power failure, run `lyracore update` again. If the new
+Release had already opened the Realm, the update never goes back to the copy, because your players can have
+used the Realm since. If it had not, the update finishes or puts the copy back.
 
 The copy stays in `.lyracore/backups/previous/` until the next successful update replaces it. It is on
 the same disk, so it does not replace [your own backup](#what-to-back-up). You can delete it after you

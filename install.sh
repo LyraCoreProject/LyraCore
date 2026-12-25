@@ -255,8 +255,17 @@ Next, for a new Realm:
   lyracore init my-realm
   cd my-realm
   lyracore start"
+    line=${version#*.}
+    line=${version%%.*}.${line%%.*}
     for other in "$RELEASE_ROOT/releases"/lyracore-*; do
         [ "$other" = "$release" ] && continue
+        made_by=${other##*/lyracore-}
+        # `lyracore update` refuses a Realm of another line or of a prerelease such as 0.1.0-rc.1.
+        case ${made_by%-"$platform"} in
+            "$line".0-*) continue ;;
+            "$line".*) ;;
+            *) continue ;;
+        esac
         say "
 A Realm that you already have keeps its Release. To move it to $version, run this in its project folder:
   lyracore update"
