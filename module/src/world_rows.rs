@@ -50,6 +50,7 @@ pub fn load_rows(
     let replaced_spell_rows =
         family == lyracore_package_delta::SPELL_FAMILY && mode != LoadMode::Insert;
     base_import::load(ctx, &family, &table, mode, &rows)?;
+    crate::aoi::held::forget(ctx);
     if family == lyracore_package_delta::QUEST_FAMILY {
         crate::quest::reward_casts::forget();
     }

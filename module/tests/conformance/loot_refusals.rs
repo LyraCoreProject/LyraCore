@@ -716,10 +716,7 @@ fn a_take_from_a_vanished_creature_corpse_answers_a_loot_error() {
 fn a_take_from_a_creature_corpse_out_of_reach_answers_too_far() {
     let mut stage = stage("loot-take-out-of-reach");
     stage.open_corpse();
-    stage.shard.assert_sql(&format!(
-        "UPDATE game_world_entity SET x = 500 WHERE guid = {}",
-        stage.character
-    ));
+    stage.shard.move_viewer(stage.character, "x = 500");
 
     let packets = stage.take(0);
 
@@ -858,10 +855,7 @@ fn money_out_of_reach_is_silent_and_stays_on_the_corpse() {
         stage.corpse
     ));
     stage.open_corpse();
-    stage.shard.assert_sql(&format!(
-        "UPDATE game_world_entity SET x = 500 WHERE guid = {}",
-        stage.character
-    ));
+    stage.shard.move_viewer(stage.character, "x = 500");
 
     assert!(request(&mut stage.connection, CMSG_LOOT_MONEY, Vec::new()).is_empty());
     assert_eq!(stage.corpse_money(), "17");

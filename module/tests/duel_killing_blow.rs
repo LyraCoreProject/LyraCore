@@ -691,10 +691,7 @@ fn an_unanswered_challenge_warns_and_ends_in_flight_after_ten_seconds() {
     shard.assert_call("debug_start_virtual_clock", &[&CLOCK_START.to_string()]);
     let flag = shard.query_rows("SELECT flag_x FROM game_duel");
     let x = number::<f32>(&flag[0], "flag_x");
-    shard.assert_sql(&format!(
-        "UPDATE game_world_entity SET x = {} WHERE guid = {PLAYER}",
-        x + 80.0
-    ));
+    shard.move_viewer(PLAYER, &format!("x = {}", x + 80.0));
     shard.assert_call("debug_advance_roll_batch", &["5"]);
     let warnings = wait_for_packet(&mut staged.wire, |p| {
         p.opcode == Some(SMSG_DUEL_OUTOFBOUNDS)
