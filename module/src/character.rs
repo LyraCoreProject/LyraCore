@@ -943,6 +943,21 @@ fn login_character(
     Ok(character)
 }
 
+/// Applies talents, passives and missed reward spells, then the Form that they change.
+fn restore_known_spells(ctx: &ReducerContext, guid: u64, level: u8, entry: WorldEntry) {
+    crate::native::aura::relay_scope(ctx, || {
+        // A reward spell is a real cast and can read the sheet, so the sheet is complete before it.
+        crate::spell::recompute_sheet_once(ctx, guid, || {
+            crate::talent::apply_learned_talents(ctx, guid, level as u32);
+            crate::spell::apply_known_passives(ctx, guid, level);
+        });
+        if entry == WorldEntry::Login {
+            crate::quest::recover_reward_spells(ctx, guid, level);
+        }
+        crate::form::project_form(ctx, guid);
+    });
+}
+
 pub(crate) fn apply_player_login(
     ctx: &ReducerContext,
     account: &crate::Account,
@@ -1074,17 +1089,7 @@ pub(crate) fn apply_player_login(
         crate::quest::restore_at_login(ctx, character_guid, offline_since);
     }
 
-    crate::native::aura::relay_scope(ctx, || {
-        // A reward spell is a real cast and can read the sheet, so the sheet is complete before it.
-        crate::spell::recompute_sheet_once(ctx, character.guid, || {
-            crate::talent::apply_learned_talents(ctx, character.guid, character.level as u32);
-            crate::spell::apply_known_passives(ctx, character.guid, character.level);
-        });
-        if entry == WorldEntry::Login {
-            crate::quest::recover_reward_spells(ctx, character_guid, character.level);
-        }
-        crate::form::project_form(ctx, character.guid);
-    });
+    restore_known_spells(ctx, character.guid, character.level, entry);
     crate::world::restore_vitals(ctx, &character);
     crate::spell::recompute_sheet(ctx, character.guid);
     if !crate::spell::scheduler::finish_delayed_resurrection(ctx, character_guid)
