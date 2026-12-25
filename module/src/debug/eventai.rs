@@ -150,6 +150,12 @@ pub fn debug_verify_eventai_summon_expiry(ctx: &ReducerContext) -> Result<(), St
 }
 
 #[reducer]
+pub fn debug_verify_relay_catalogue_reap(ctx: &ReducerContext) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
+    crate::creatures::verify_catalogue_reap_for_debug(ctx, FIXTURE_OWNER_GUID)
+}
+
+#[reducer]
 pub fn debug_start_relay_move(
     ctx: &ReducerContext,
     source_guid: u64,

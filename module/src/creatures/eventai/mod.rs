@@ -120,7 +120,7 @@ pub(crate) use relay::{
 #[cfg(feature = "debug_reducers")]
 pub(crate) use relay::{
     replace_relay_catalogue_for_debug, replace_relays_for_debug, replace_scripts_for_debug,
-    replace_single_relay_for_debug,
+    replace_single_relay_for_debug, verify_catalogue_reap_for_debug,
 };
 
 use spacetimedb::ReducerContext;
