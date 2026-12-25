@@ -100,8 +100,8 @@ Present the diagnosis and let the person choose: fix it now, report it, both, or
 
 A fix that changes the machine needs the person's approval before you run it. Show the exact
 commands and say what each one does. These commands change state: `dev up`, `dev down`, `update`,
-`publish`, `import`, `packages apply`, `account create`, `character gm`, `config set`, and any file
-deletion. Never run `spacetime publish -c`. It wipes the Shard and the claimed Operator identity.
+`publish`, `import`, `packages apply`, `account create`, `account password`, `character gm`,
+`config set`, and any file deletion. Never run `spacetime publish -c`. It wipes the Shard and the claimed Operator identity.
 
 A code change is a contribution, and [`CONTRIBUTING.md`](../CONTRIBUTING.md) applies to it. Finish
 the report first when the person wants both.
