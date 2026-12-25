@@ -4,8 +4,8 @@
 //! again when they can have changed. A write only names its unit ([`touched`]). The next scan reads
 //! that unit's rows, and so does the first scan of a later call, because the call that wrote them
 //! can have failed since: the database rolls back, and this memory does not. A new instance (after
-//! a trap, a publish or a reload) starts with nothing. What no writer reports, such as an edit by
-//! SQL, lasts [`HOLD_MICROS`] at most.
+//! a trap, a publish or a reload) starts with nothing, and holds nothing between scans for
+//! [`OVERLAP_MICROS`]. What no writer reports, such as an edit by SQL, lasts [`HOLD_MICROS`] at most.
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -20,6 +20,8 @@ type CellKey = (u32, u64, i64);
 /// A held cell is read again after this long.
 const HOLD_MICROS: u64 = 10_000_000;
 const SWEEP_MICROS: u64 = 1_000_000;
+/// After a publish, queued calls of the old instance still write, and this memory misses them.
+const OVERLAP_MICROS: i64 = 2_000_000;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(super) struct Footprint {
@@ -55,6 +57,9 @@ struct Held {
     unsettled: HashSet<u64>,
     forgotten: Option<Timestamp>,
     swept: Option<Timestamp>,
+    /// The first scan of this instance, and whether [`OVERLAP_MICROS`] have passed since.
+    first_scan: Option<Timestamp>,
+    alone: bool,
 }
 
 thread_local! {
@@ -137,6 +142,14 @@ impl Held {
 
     /// The units to read again before a scan. Those the running call wrote stay in the list.
     fn unsettled(&mut self, call: Timestamp) -> HashSet<u64> {
+        if !self.alone {
+            // Also in the scan that ends the overlap, because the scans before it filled the cells.
+            self.drop_cells();
+            // With a direction: a queued call with an older timestamp must not end the overlap.
+            let first = *self.first_scan.get_or_insert(call);
+            let [now, first] = [call, first].map(Timestamp::to_micros_since_unix_epoch);
+            self.alone = now - first >= OVERLAP_MICROS;
+        }
         if let Some(forgetting) = self.forgotten {
             // The call that forgets can fail too, so nothing that it reads outlives one scan.
             self.drop_cells();
@@ -433,7 +446,10 @@ mod tests {
     }
 
     fn holding() -> Held {
-        let mut held = Held::default();
+        let mut held = Held {
+            alone: true,
+            ..Held::default()
+        };
         held.load(HOME, call(0), vec![at(0.)]);
         held.load(AWAY, call(0), Vec::new());
         held
@@ -505,6 +521,26 @@ mod tests {
         held.load(HOME, call(1), vec![at(0.)]);
         held.unsettled(call(3));
         assert!(held.cell(call(3), &HOME).is_some());
+    }
+
+    #[test]
+    fn a_new_instance_holds_nothing_while_the_old_one_can_write() {
+        let mut held = Held::default();
+        let start = 20 * OVERLAP_MICROS;
+        // The last one was queued long before the first scan.
+        for scan in [start, start + 1, start + OVERLAP_MICROS - 1, 0] {
+            held.unsettled(call(scan));
+            assert_eq!(held.cell(call(scan), &HOME), None);
+            held.load(HOME, call(scan), vec![at(0.)]);
+        }
+        let end = start + OVERLAP_MICROS;
+        held.unsettled(call(end));
+        assert_eq!(held.cell(call(end), &HOME), None);
+        held.load(HOME, call(end), vec![at(90.)]);
+        for scan in [end + 1, start] {
+            held.unsettled(call(scan));
+            assert_eq!(held.cell(call(scan), &HOME), Some(&[at(90.)][..]));
+        }
     }
 
     #[test]

@@ -1,11 +1,15 @@
 //! What a viewer scan holds in Module memory follows each write. Fixture builds compare every scan
 //! with a full read, so a scan that trusts an old copy traps; see `module/src/aoi/audit.rs`.
 
+use std::time::Duration;
+
 use super::fan_out::character;
 use super::support::Standalone;
 use super::{fixture, grants, teleport};
 
 const STEALTH: u32 = 1784;
+/// A new Module Instance holds nothing between scans for this long.
+const OVERLAP: Duration = Duration::from_secs(2);
 
 fn write(shard: &Standalone, unit: &str, write: &str, hold_first: bool, fail: bool) {
     let args = ["1", unit, write, bool_arg(hold_first), bool_arg(fail)];
@@ -32,6 +36,8 @@ fn quiet_wolf(name: &str) -> (Standalone, String) {
     shard.assert_sql(&format!(
         "DELETE FROM game_creature_spawn WHERE guid = {wolf}"
     ));
+    teleport(&shard, "-41");
+    std::thread::sleep(OVERLAP);
     teleport(&shard, "-40");
     assert_eq!(grants(&shard, &wolf, 0).len(), 1);
     (shard, wolf)
