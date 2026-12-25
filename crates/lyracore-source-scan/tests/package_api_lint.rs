@@ -1,25 +1,34 @@
+//! The Package API lint and the tests of the Module's build script. Both read the source as text, so
+//! they live here and need no Module build.
+
+#[allow(dead_code)]
+#[path = "../../../module/build.rs"]
+mod build_script;
 mod package_api;
 
 use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
 
 use package_api::{check_inventory, check_source, Contract, Diagnostic, Finding};
 
-fn manifest_dir() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+fn core_root() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
 fn contract() -> Contract {
-    let hand_catalog =
-        std::fs::read_to_string(manifest_dir().join("src/tables.rs")).expect("read src/tables.rs");
-    Contract::from_catalog(&format!(
-        "{hand_catalog}{}",
-        include_str!(concat!(env!("OUT_DIR"), "/table_catalog.rs"))
-    ))
+    static CATALOG: LazyLock<String> = LazyLock::new(|| {
+        let src = core_root().join("module/src");
+        let hand_catalog =
+            std::fs::read_to_string(src.join("tables.rs")).expect("read src/tables.rs");
+        let generated = build_script::core_table_catalog(&src, &build_script::core_sources(&src));
+        format!("{hand_catalog}{generated}")
+    });
+    Contract::from_catalog(&CATALOG)
 }
 
 #[test]
 fn the_documented_version_and_roots_match_the_lint() {
-    let document = std::fs::read_to_string(manifest_dir().join("../docs/package-api.md"))
+    let document = std::fs::read_to_string(core_root().join("docs/package-api.md"))
         .expect("read the Package API contract");
     assert_eq!(
         document.lines().next(),
@@ -135,7 +144,7 @@ fn comment_lines_follow_multiline_literals_and_nested_block_comments() {
 
 #[test]
 fn enabled_packages_use_package_api() {
-    let packages = manifest_dir().join("../packages");
+    let packages = core_root().join("packages");
     if let Err(diagnostics) = check_inventory(&contract(), &packages) {
         let lines: Vec<String> = diagnostics.iter().map(Diagnostic::to_string).collect();
         panic!(
@@ -199,7 +208,7 @@ fn a_glob_in_the_table_catalog_is_refused() {
 
 #[test]
 fn the_fixture_inventory_reports_each_finding_with_its_location() {
-    let fixtures = manifest_dir().join("tests/package_api/fixtures");
+    let fixtures = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/package_api/fixtures");
     let diagnostics = check_inventory(&contract(), &fixtures).expect_err("denied has findings");
     let lines: Vec<String> = diagnostics.iter().map(Diagnostic::to_string).collect();
     let outside = format!(
