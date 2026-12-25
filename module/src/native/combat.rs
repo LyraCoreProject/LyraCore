@@ -241,7 +241,6 @@ pub(crate) fn combat_event(ctx: &ReducerContext, event: &CombatEvent, swing: cod
             event.damage,
             event.hit_info,
             event.blocked_amount,
-            0,
             codec::WhiteSwing {
                 school: event.school,
                 resisted: event.resisted,

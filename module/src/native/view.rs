@@ -203,7 +203,6 @@ pub(super) fn entity(ctx: &ReducerContext, e: &WorldEntity) -> codec::EntityView
     codec::EntityView {
         guid: e.guid,
         map_id: e.map_id,
-        instance_id: e.instance_id,
         watched_faction_index: character.as_ref().map(|c| c.watched_faction_index),
         zone_id: if e.zone_id != 0 {
             e.zone_id

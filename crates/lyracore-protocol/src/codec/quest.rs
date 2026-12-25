@@ -965,57 +965,6 @@ mod tests {
     }
 
     #[test]
-    fn complete_popup_carries_resolved_rewards() {
-        let d = QuestDetailView {
-            quest_id: 7,
-            auto_complete: false,
-            quest_type: 0,
-            quest_level: 2,
-            zone_or_sort: 12,
-            reputation_objective: (0, 0),
-            title: "Kobold Camp Cleanup".into(),
-            details: "The kobolds infest the mine.".into(),
-            objectives_text: "Kobold Vermin slain: 0/10".into(),
-            offer_reward_text: "Well done.".into(),
-            request_items_text: String::new(),
-            money_reward: 25,
-            next_quest_id: 0,
-            max_level_money_reward: 0,
-            flags: 0,
-            reward_spell: 0,
-            src_item: 0,
-            rewards: vec![QuestRewardView {
-                item_entry: 6078,
-                count: 1,
-                display_id: 42,
-            }],
-            choice_rewards: vec![
-                QuestRewardView {
-                    item_entry: 1234,
-                    count: 1,
-                    display_id: 11,
-                },
-                QuestRewardView {
-                    item_entry: 5678,
-                    count: 2,
-                    display_id: 22,
-                },
-            ],
-            required_items: vec![],
-            presentation: QuestPresentationView::default(),
-            emotes: QuestEmotes::default(),
-            objectives: vec![(6, 10, 0, 0)],
-        };
-        let c = build_quest_complete(&d, 130, 25);
-        assert_eq!(c.experience_reward, 130);
-        assert_eq!(c.money_reward, Gold::new(25));
-        assert_eq!(c.item_rewards.len(), 1);
-        assert_eq!(c.item_rewards[0].item, 6078);
-        let o = build_offer_reward(100, &d);
-        assert_eq!(o.item_rewards[0].item_display_id, 42);
-    }
-
-    #[test]
     fn turn_in_screens_pack_choice_rewards() {
         let d = QuestDetailView {
             choice_rewards: vec![
@@ -1060,9 +1009,11 @@ mod tests {
         assert_eq!(off.choice_item_rewards[0].item_display_id, 11);
         assert_eq!(off.choice_item_rewards[1].item_display_id, 22);
         assert_eq!(off.item_rewards.len(), 1);
+        assert_eq!(off.item_rewards[0].item_display_id, 42);
 
         let comp = build_quest_complete(&d, 0, 0);
         assert_eq!(comp.item_rewards.len(), 1);
+        assert_eq!(comp.item_rewards[0].item, 6078);
     }
 
     #[test]

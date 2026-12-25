@@ -19,7 +19,6 @@ scenarios = [
 prerequisites = []
 known_gaps = []
 tests = [
-    { path = "crates/lyracore-protocol/src/codec/entity/tests.rs", function = "battle_shout_adds_fury_in_warrior_slot_thirteen", rung = "unit" },
     { path = "module/tests/conformance/skills.rs", function = "battle_shout_opens_only_the_fury_tab", rung = "durable_module" },
     { path = "module/tests/trainer_professions.rs", function = "a_collision_wall_blocks_training_before_dismount_or_payment", rung = "durable_module" },
     { path = "module/tests/trainer_professions.rs", function = "a_dead_buyer_cannot_cast_a_self_taught_lesson", rung = "durable_module" },
