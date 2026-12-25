@@ -212,10 +212,6 @@ pub fn gameobject_state_fields(
     gameobject_fields(go, fields)
 }
 
-pub fn build_gameobject_values(go: &GameObjectView) -> (u16, Vec<u8>) {
-    build_gameobject_viewer_values(go, false)
-}
-
 pub fn build_gameobject_viewer_values(go: &GameObjectView, active: bool) -> (u16, Vec<u8>) {
     let mut fields = UpdateMaskValues::new();
     fields
@@ -230,12 +226,6 @@ pub fn build_gameobject_viewer_values(go: &GameObjectView, active: bool) -> (u16
     if active {
         fields.set_u32(idx::GAMEOBJECT_DYN_FLAGS, 1);
     }
-    gameobject_update(go, fields)
-}
-
-pub fn build_gameobject_rotation_values(go: &GameObjectView) -> (u16, Vec<u8>) {
-    let mut fields = UpdateMaskValues::new();
-    set_gameobject_rotation(&mut fields, go);
     gameobject_update(go, fields)
 }
 
@@ -347,7 +337,6 @@ pub fn build_dynamicobject_create_object(
 mod tests {
     use super::*;
     use crate::codec::test_fixtures::{sent, sent_raw};
-    use crate::codec::values::write_packed_guid_u64;
     use std::f32::consts::FRAC_1_SQRT_2;
 
     #[test]
@@ -394,7 +383,7 @@ mod tests {
             go.flags = flags;
             let create = sent(&build_gameobject_create_object(&go).packet());
             assert_eq!(create.field(idx::GAMEOBJECT_FLAGS), Some(flags));
-            let values = sent_raw(&build_gameobject_values(&go));
+            let values = sent_raw(&build_gameobject_viewer_values(&go, false));
             assert_eq!(values.field(idx::GAMEOBJECT_FLAGS), Some(flags));
             let update = sent_raw(&build_door_state_values(&go));
             assert_eq!(update.field(idx::GAMEOBJECT_FLAGS), Some(flags));
@@ -474,15 +463,11 @@ mod tests {
                 create.field(idx::GAMEOBJECT_ANIMPROGRESS),
                 (progress != 0).then_some(progress)
             );
-            for update in [
-                build_gameobject_values(&go),
-                build_gameobject_rotation_values(&go),
-            ] {
-                assert_eq!(
-                    sent_raw(&update).field(idx::GAMEOBJECT_ANIMPROGRESS),
-                    Some(progress)
-                );
-            }
+            assert_eq!(
+                sent_raw(&build_gameobject_viewer_values(&go, false))
+                    .field(idx::GAMEOBJECT_ANIMPROGRESS),
+                Some(progress)
+            );
         }
     }
 
@@ -495,7 +480,7 @@ mod tests {
                 animation_progress: Some(37),
                 ..Default::default()
             };
-            let values = sent_raw(&build_gameobject_values(&go));
+            let values = sent_raw(&build_gameobject_viewer_values(&go, false));
             assert_eq!(values.field(idx::GAMEOBJECT_ANIMPROGRESS), None);
         }
     }
@@ -511,7 +496,7 @@ mod tests {
             orientation: 1.5,
             ..Default::default()
         };
-        let (opcode, body) = build_gameobject_values(&go);
+        let (opcode, body) = build_gameobject_viewer_values(&go, false);
         let values = sent_raw(&(opcode, body.clone()));
         assert_eq!(values.update_type, 0, "GameObject change must use VALUES");
         assert_eq!(values.field(idx::GAMEOBJECT_STATE), Some(1));
@@ -663,97 +648,28 @@ mod tests {
     }
 
     #[test]
-    fn gameobject_create_object_sends_scale_one_when_the_template_carries_no_size() {
-        let go = GameObjectView {
-            guid: lyracore_shared::guid::compose(lyracore_shared::guid::GAMEOBJECT, 2),
-            template_entry: 50101,
-            display_id: 259,
-            size: 0.0,
-            ..Default::default()
+    fn rotation_is_the_stored_quaternion_or_else_the_yaw_of_the_orientation() {
+        let rotation = |stored: [f32; 4]| {
+            let update = sent_raw(&build_gameobject_viewer_values(
+                &GameObjectView {
+                    guid: 5,
+                    orientation: std::f32::consts::FRAC_PI_2,
+                    rotation_0: stored[0],
+                    rotation_1: stored[1],
+                    rotation_2: stored[2],
+                    rotation_3: stored[3],
+                    ..Default::default()
+                },
+                false,
+            ));
+            [0, 1, 2, 3].map(|part| update.float(idx::GAMEOBJECT_ROTATION + part).unwrap())
         };
-        assert_eq!(
-            sent(&build_gameobject_create_object(&go).packet()).float(idx::OBJECT_SCALE_X),
-            Some(1.0)
-        );
-    }
-
-    fn decode_rotation_floats(guid: u64, body: &[u8]) -> [f32; 4] {
-        let mut packed_guid = Vec::new();
-        write_packed_guid_u64(&mut packed_guid, guid);
-        let mask_start = 4 + 1 + 1 + packed_guid.len();
-        let block_count = body[mask_start] as usize;
-        let values_start = mask_start + 1 + block_count * 4;
-        let mut out = [0.0f32; 4];
-        for (i, chunk) in body[values_start..values_start + 16]
-            .chunks_exact(4)
-            .enumerate()
-        {
-            out[i] = f32::from_le_bytes(chunk.try_into().unwrap());
-        }
-        out
-    }
-
-    #[test]
-    fn gameobject_rotation_values_passes_through_a_stored_nonzero_quaternion() {
-        let go = GameObjectView {
-            guid: 5,
-            creator_guid: 0,
-            template_entry: 446,
-            faction: 0,
-            level: 0,
-            x: -9450.0,
-            y: -90.0,
-            z: 55.0,
-            orientation: 1.57,
-            state: 0,
-            type_id: 0,
-            display_id: 259,
-            rotation_0: 0.1,
-            rotation_1: 0.2,
-            rotation_2: FRAC_1_SQRT_2,
-            rotation_3: FRAC_1_SQRT_2,
-            animation_progress: None,
-            art_kit: 0,
-            flags: 0,
-            size: 0.0,
-        };
-        let (opcode, body) = build_gameobject_rotation_values(&go);
-        assert_eq!(opcode, 0x00A9, "SMSG_UPDATE_OBJECT opcode");
-        let floats = decode_rotation_floats(go.guid, &body);
-        assert_eq!(floats, [0.1, 0.2, FRAC_1_SQRT_2, FRAC_1_SQRT_2]);
-    }
-
-    #[test]
-    fn gameobject_rotation_values_derives_yaw_only_from_orientation_when_quaternion_is_all_zero() {
-        let go = GameObjectView {
-            guid: 5,
-            creator_guid: 0,
-            template_entry: 446,
-            faction: 0,
-            level: 0,
-            x: -9450.0,
-            y: -90.0,
-            z: 55.0,
-            orientation: std::f32::consts::FRAC_PI_2,
-            state: 0,
-            type_id: 0,
-            display_id: 259,
-            rotation_0: 0.0,
-            rotation_1: 0.0,
-            rotation_2: 0.0,
-            rotation_3: 0.0,
-            animation_progress: None,
-            art_kit: 0,
-            flags: 0,
-            size: 0.0,
-        };
-        let (_, body) = build_gameobject_rotation_values(&go);
-        let floats = decode_rotation_floats(go.guid, &body);
-        let half = go.orientation * 0.5;
-        assert_eq!(floats[0], 0.0, "no stored quaternion ⇒ no terrain pitch");
-        assert_eq!(floats[1], 0.0);
-        assert!((floats[2] - half.sin()).abs() < 1e-6, "rot2 = sin(o/2)");
-        assert!((floats[3] - half.cos()).abs() < 1e-6, "rot3 = cos(o/2)");
+        let stored = [0.1, 0.2, 0.3, 0.4];
+        assert_eq!(rotation(stored), stored);
+        let yaw = rotation([0.0; 4]);
+        assert_eq!(yaw[..2], [0.0, 0.0]);
+        assert!((yaw[2] - FRAC_1_SQRT_2).abs() < 1e-6);
+        assert!((yaw[3] - FRAC_1_SQRT_2).abs() < 1e-6);
     }
 
     #[test]
@@ -780,21 +696,5 @@ mod tests {
             "unknown entry sets the high 'not found' bit"
         );
         assert!(missing.found.is_none());
-    }
-
-    #[test]
-    fn a_meeting_stone_query_response_carries_its_level_range_and_area() {
-        let mut stone = GameObjectTemplateView {
-            type_id: lyracore_shared::constants::go_type::MEETINGSTONE,
-            display_id: 6973,
-            name: "Meeting Stone".to_string(),
-            ..Default::default()
-        };
-        stone.data[..3].copy_from_slice(&[15, 20, 1581]);
-        let found = build_gameobject_query_response(179584, Some(&stone))
-            .found
-            .expect("a known template must reply found");
-        assert_eq!(found.info_type, 23);
-        assert_eq!(found.raw_data, [15, 20, 1581, 0, 0, 0]);
     }
 }

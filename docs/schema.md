@@ -2388,7 +2388,8 @@ pulses are held, because nobody sees them.
   that holds a copy, is awake.
 
 An older Module leaves a held tick alone. After a publish back to one without a Host restart, such a
-creature does not pulse until it respawns.
+creature does not pulse until it respawns. A timed Aura that casts a spell at each tick, and was held,
+does not end before the respawn or the restart either.
 
 ### Channel per-second cost
 
@@ -2793,6 +2794,21 @@ Queries read only the map's active generation. A discarded row means rows of tha
 remain; `remove_discarded_vmap_generation` and `discard_vmap_generation` delete them in bounded
 batches, and a call that finds no other row left deletes the generation row
 ([superseded generations](./operations/vmap-rollout.md#superseded-generations)).
+
+### `game_vmap_generation_chunk` (`module/src/vmap.rs`)
+
+One row holds up to 444 triangles of one cell of a vmap generation. `shard_ordinal` orders the rows of
+a cell. The first byte of `blob` is its format and the next four are the triangle count. Values are
+little-endian. A class is a tag `u8` (0 WMO, 1 M2, 2 model liquid), a group id `u32` and the MOGP flags
+`u32`, and a corner is three `f32`. `lyracore_shared::vmap::decode` reads both formats and gives the
+same triangles, in the same order and with the same bits.
+
+- Format 1, full corners: each triangle is a class and its three corners. The importer of 0.1.0 wrote it,
+  and `game_go_model` still uses it.
+- Format 2, shared corners: a `u32` corner count, the list of corners, each once and in the order of first
+  use, then runs of triangles with one class. A run is the class, a `u16` triangle count and one code `u8`
+  for each corner. Code 0 takes the next unused corner of the list. Codes 1 to 254 name a used corner,
+  counted back from the next unused one. Code 255 is followed by a `u16` index into the list.
 
 ### Terrain and navigation (`module/src/geometry_generation.rs`, `module/src/terrain.rs`, `module/src/nav.rs`)
 
