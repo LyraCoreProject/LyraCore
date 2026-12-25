@@ -4334,3 +4334,8 @@ rung = "durable_module"
 path = "module/tests/patrol_sleep.rs"
 function = "a_patrol_ends_its_script_before_it_sleeps"
 rung = "durable_module"
+
+[[tests]]
+path = "module/tests/patrol_sleep.rs"
+function = "a_patrol_that_another_module_instance_put_to_sleep_wakes"
+rung = "durable_module"

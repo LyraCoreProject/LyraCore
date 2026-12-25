@@ -114,17 +114,36 @@ fn stored_cursor(leader: &WorldEntity) -> Cursor {
     }
 }
 
+fn sleeping_leaders(ctx: &ReducerContext) -> Vec<WorldEntity> {
+    let of_map = |map: u32| {
+        let cell = (map, 0u64, SLEEPING_LEADER);
+        ctx.db.game_world_entity().by_cell().filter(cell)
+    };
+    [0u32, 1].into_iter().flat_map(of_map).collect()
+}
+
+/// Whether the memory holds each sleeping leader with the cursor of its row.
+fn memory_matches(ctx: &ReducerContext) -> bool {
+    let rows = sleeping_leaders(ctx);
+    with_sleepers(ctx, |held| {
+        rows.iter().all(|row| {
+            held.get(&row.guid).is_some_and(|sleeper| {
+                let cursor = stored_cursor(row);
+                sleeper
+                    .as_ref()
+                    .is_none_or(|asleep| asleep.cursor == cursor)
+            })
+        })
+    })
+}
+
 fn with_sleepers<T>(
     ctx: &ReducerContext,
     read: impl FnOnce(&mut BTreeMap<u64, Option<Sleeper>>) -> T,
 ) -> T {
     if SLEEPERS.with_borrow(Option::is_none) {
-        let units = ctx.db.game_world_entity();
-        let rows = [0u32, 1].into_iter().flat_map(|map| {
-            let sleeping = (map, 0u64, SLEEPING_LEADER);
-            units.by_cell().filter(sleeping).collect::<Vec<_>>()
-        });
-        let sleepers = rows
+        let sleepers = sleeping_leaders(ctx)
+            .into_iter()
             .map(|row| (row.guid, Sleeper::of(ctx, &row, stored_cursor(&row))))
             .collect();
         SLEEPERS.set(Some(sleepers));
@@ -243,6 +262,11 @@ fn wake_near(ctx: &ReducerContext, watched: &[WakeCenter], margin: f32) -> Vec<u
 /// Runs with the first slice of each creature tick, two times a second. `watched` holds what a
 /// Character sees or could see soon.
 pub(super) fn pass(ctx: &ReducerContext, watched: &[WakeCenter], sense: bool) {
+    // Calls that the Module before a publish still had in its queue can commit after this one has
+    // read the rows.
+    if sense && !memory_matches(ctx) {
+        SLEEPERS.take();
+    }
     let woken = wake_near(ctx, watched, WAKE_MARGIN_YD);
     with_sleepers(ctx, |held| {
         for leader in woken {
@@ -477,6 +501,10 @@ impl WorldEntity {
 /// Refuses a sleeper that something acts on. A writer that skips the unit row skips the wake too.
 #[cfg(feature = "conformance_test_fixture")]
 fn audit(ctx: &ReducerContext) {
+    assert!(
+        memory_matches(ctx),
+        "a sleeping leader is not in memory as its row says"
+    );
     let sleeping = [0u32, 1].into_iter().flat_map(|map| {
         let cells = (map, 0u64, SLEEPING_LEADER..=SLEEPING_FOLLOWER);
         ctx.db.game_world_entity().by_cell().filter(cells)

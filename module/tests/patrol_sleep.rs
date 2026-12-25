@@ -344,6 +344,40 @@ fn a_patrol_ends_its_script_before_it_sleeps() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_patrol_that_another_module_instance_put_to_sleep_wakes() {
+    let shard = world("patrol-sleep-instance");
+    spawn_group(&shard, 0, &[]);
+    fall_asleep(&shard);
+    let asleep = [LEADER, FOLLOWER].map(|guid| (guid, unit(&shard, guid).unwrap()));
+    stand(&shard, 2060.0);
+    advance(&shard, 1);
+    assert_eq!(group_sleeps(&shard), [false, false]);
+    stand(&shard, 0.0);
+
+    // Raw SQL puts the group to sleep again behind the back of the Module's memory.
+    for (guid, row) in &asleep {
+        let (cell, next, leaves) = (&row["cell"], &row["wp_target"], &row["leg_ends_ms"]);
+        for sql in [
+            format!("DELETE FROM game_creature_spline WHERE guid = {guid}"),
+            format!(
+                "UPDATE game_creature_ai_state SET active_object = false WHERE creature_guid = {guid}"
+            ),
+            format!(
+                "UPDATE game_world_entity SET cell = {cell}, wp_target = {next}, \
+                 leg_ends_ms = {leaves} WHERE guid = {guid}"
+            ),
+        ] {
+            shard.assert_sql(&sql);
+        }
+    }
+    assert_eq!(group_sleeps(&shard), [true, true]);
+    advance(&shard, WALK_SECS);
+    stand(&shard, 2060.0);
+    assert_waits_at_last_point(&shard);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_restart_and_an_import_start_a_sleeping_patrol_over() {
     let shard = world("patrol-sleep-restart");
     spawn_group(&shard, 0, &[]);
