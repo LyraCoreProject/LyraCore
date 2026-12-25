@@ -422,8 +422,9 @@ fn a_chance_miss_costs_the_opportunity_and_not_the_rule() {
 #[test]
 fn a_placed_creature_ends_as_after_a_full_evaluation_of_its_spawn() {
     let on_aggro = || row(1, 1, 0, EVENT_ON_AGGRO, ACTION_SAY, 100, 1, 0, [1, 0, 0]);
-    let on_spawn = |chance_pct| {
-        row(
+    let on_spawn = |chance_pct| CreatureAiEvent {
+        target_policy: TARGET_SELF,
+        ..row(
             2,
             2,
             0,
@@ -488,6 +489,8 @@ fn a_placed_creature_ends_as_after_a_full_evaluation_of_its_spawn() {
     );
     let spoke = place(&rule_sets[2], None, false);
     assert_eq!(spoke.2.len(), 1);
+    let missed_its_chance = place(&rule_sets[3], None, false);
+    assert_eq!(missed_its_chance.3, [49, 48, 47], "the chance takes a draw");
 }
 
 #[test]
