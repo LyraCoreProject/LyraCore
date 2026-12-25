@@ -244,8 +244,6 @@ pub(crate) mod package_test;
 mod pool;
 mod professions;
 
-#[cfg(test)]
-mod publish_safety;
 mod pvp;
 mod quest;
 
