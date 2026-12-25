@@ -755,7 +755,8 @@ pub struct Aura {
     pub amount_remaining: i32,
     #[default(0)]
     pub stacks: u8,
-    // Unix microseconds; zero means no pending tick.
+    // Unix microseconds; zero means no pending tick. Negative: held at this time in a sleeping
+    // cell, docs/schema.md#sleeping-auras.
     #[default(0i64)]
     pub next_tick_micros: i64,
     // Cast target for channels; missile target for periodic triggers.

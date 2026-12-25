@@ -1531,8 +1531,8 @@ visible slots. Repair applies the same rule to stored cast auras.
 The caster's own Aura of such a spell is the source. Two private tables in
 `module/src/spell/area_aura.rs` hold the links: `game_area_aura_source` lists the source Aura ids
 and `game_area_aura_copy` maps each copy to its source. The Aura insert and delete paths keep both
-current. Each area Aura pass, `tick_ground_areas` ten times a second while a source or a Ground Area
-exists, follows vmangos `AreaAura::Update`:
+current. Each area Aura pass, `tick_ground_areas` ten times a second while a source is awake or a
+Ground Area exists, follows vmangos `AreaAura::Update`:
 
 - A party Aura reaches the living members of the owner's Subgroup within the effect radius, and
   their pets. It skips a dead member, a member in a Duel with someone else, an unfriendly one, and
@@ -1560,7 +1560,8 @@ exists, follows vmangos `AreaAura::Update`:
 - A source whose caster no Character owns gives out no copies while the creature tick leaves the
   caster asleep, as vmangos updates no unit in an inactive cell. Its copies stay on sleeping units,
   and the pass still checks a copy on an awake one. The first pass after the caster wakes brings all
-  copies up to date.
+  copies up to date. When every source is asleep the pass stops, and
+  [Sleeping Auras](#sleeping-auras) starts it again.
 - A totem's own party Aura holds no amount, as vmangos gives it `SPELL_AURA_NONE`; its copies take
   the effect's base points.
 
@@ -2313,6 +2314,26 @@ rows.
 The Aura pass, `game_aura_schedule` once a second, sheds expired Auras, runs
 channel range checks and charm heartbeats, and deals any periodic tick still overdue, as after the
 publish that adds the wake. A Ground Area's Auras tick in the Ground Area pass.
+
+### Sleeping Auras
+
+Once a second the Aura pass compares the cell of each creature that has a ticking Aura of its own
+with the awake cells: those that the creature tick runs, and those that a Character sees through a
+remote camera (`module/src/spell/sleep.rs`). An active object in a sleeping cell runs on, but its
+pulses are held, because nobody sees them.
+
+- **Held:** in a sleeping cell, `game_aura.next_tick_micros` becomes the negative of the due
+  time. No timer reads it, and the Aura still ends on time.
+- **Resumed:** in an awake cell the tick returns on its old beat, up to one second after the cell
+  woke. Missed ticks are not dealt.
+- **What is held:** an Aura that a creature without a Character owner cast on itself, if the spell it
+  casts at each tick has only effects that strike enemies, or if its ticks do nothing, as on a
+  channel at itself. A pulse that changes the creature itself, such as Phasing Stealth, goes on.
+- **Area Auras:** the same pass starts the area Aura pass again when a source's caster, or a unit
+  that holds a copy, is awake.
+
+An older Module leaves a held tick alone. After a publish back to one without a Host restart, such a
+creature does not pulse until it respawns.
 
 ### Channel per-second cost
 

@@ -616,7 +616,7 @@ pub(crate) fn is_periodic_effect(aura: &Aura) -> bool {
             | A_PERIODIC_SELF_TRIGGER
     ) || scripted_aura::periodic(aura))
         && aura.period_ms > 0
-        && aura.next_tick_micros != 0
+        && aura.next_tick_micros > 0
 }
 
 /// vmangos `Aura::Update` ticks at `m_periodicTimer == 0`, so a periodic effect's tick due no later
@@ -655,6 +655,7 @@ fn tick_auras_in_scope(ctx: &ReducerContext) {
     let now = crate::time::now(ctx);
     let now_micros = now.to_micros_since_unix_epoch();
     let auras = ctx.db.game_aura();
+    super::sleep::follow(ctx, now_micros);
 
     let mut due: Vec<Aura> = auras
         .by_next_tick()
@@ -1691,15 +1692,15 @@ pub fn tick_ground_areas(ctx: &ReducerContext, _schedule: GroundAreaSchedule) {
     if !crate::time::scheduler_authorized(ctx) {
         return;
     }
-    crate::vmap::with_query_cache(|| {
+    let spreading = crate::vmap::with_query_cache(|| {
         crate::nav::with_cell_cache(|| {
             crate::native::aura::relay_scope(ctx, || {
                 ground_area::run_pass(ctx);
-                area_aura::spread(ctx);
-            });
-        });
+                area_aura::spread(ctx)
+            })
+        })
     });
-    if !ground_area::any_placed(ctx) && !area_aura::has_sources(ctx) {
+    if !ground_area::any_placed(ctx) && !spreading {
         let schedules = ctx.db.game_ground_area_schedule();
         let ids: Vec<u64> = schedules.iter().map(|s| s.scheduled_id).collect();
         for id in ids {
@@ -2025,6 +2026,8 @@ mod expiry_tests {
         }
         let never_placed = periodic(A_PERIODIC_DAMAGE, 0);
         assert!(!owes_last_tick(&never_placed));
+        let held_asleep = periodic(A_PERIODIC_SELF_TRIGGER, -10_000_000);
+        assert!(!owes_last_tick(&held_asleep) && !needs_tick_wake(&held_asleep));
     }
 
     #[test]

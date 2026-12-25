@@ -26,6 +26,13 @@ pub fn grid_cell_of_id(id: i64) -> (i32, i32) {
     ((id >> 32) as i32, (id as u32) as i32)
 }
 
+/// The point in the middle of a packed cell.
+pub fn cell_center(cell: i64) -> (f32, f32) {
+    let (gx, gy) = grid_cell_of_id(cell);
+    let center = |g: i32| MAP_COORD_MAX - (g as f32 + 0.5) * GRID_CELL_SIZE;
+    (center(gx), center(gy))
+}
+
 /// Whether (x, y) lies inside `cell` widened by `margin` yards on every side.
 pub fn near_cell(cell: i64, x: f32, y: f32, margin: f32) -> bool {
     let (gx, gy) = grid_cell_of_id(cell);

@@ -51,6 +51,12 @@ reason = "A player cannot see a hidden object, and the scene that shows it wakes
 source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Maps/Map.cpp"
 
 [[deliberate_deviations]]
+id = "sleeping_creatures_hold_their_harmful_pulses"
+result = "A creature that casts a harmful spell around itself at an interval, such as Fire Shield or Disease Cloud, stops while its cell is asleep: no player, player's companion or remote camera is near. An active creature stops its pulses there too, although it moves and fights on. It goes on within a second of waking, on the beat it had, and deals no missed pulse. Creatures of another faction beside it take no harm from it while nobody is near. The Reference Server also stops in an inactive cell, but not for an active creature, and deals one overdue pulse as soon as the cell wakes."
+reason = "Nobody can see the pulses or the creatures they hit. A player wakes a creature from about as far away as they normally see it, much further than a pulse reaches. A pulse that changes the creature itself, such as Phasing Stealth, goes on, because a player could find the creature changed. On a full world with nobody online, about 290 such creatures cast about 96 times a second."
+source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Maps/Map.cpp"
+
+[[deliberate_deviations]]
 id = "pool_replacement_comes_up_at_once"
 result = "A creature that takes a pool place comes up as soon as the place is its to fill: at once from a member a Game Event hides, at once into an empty place as an event stop returns it, and from a dead member at that member's respawn time. The Reference Server does so where a Character has the area loaded; elsewhere it saves a replacement a respawn time one respawn delay away. The place of a dead member is rolled as its corpse goes, not as it respawns, so a member an event returns between the two cannot win that roll. It is also rolled where no Character is near, while the Reference Server, if the area unloads first, brings the dead member itself back when it loads again."
 reason = "The Module has no unloaded areas, so a replacement has one timing: the one a Character who is there sees."
@@ -4267,4 +4273,9 @@ rung = "unit"
 [[tests]]
 path = "module/tests/guardians.rs"
 function = "a_guardian_without_a_lifetime_runs_no_timer_and_leaves_an_owner_out_of_range"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/sleeping_auras.rs"
+function = "a_creatures_pulse_waits_while_it_sleeps_and_keeps_its_beat"
 rung = "durable_module"

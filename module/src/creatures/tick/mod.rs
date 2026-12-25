@@ -7,6 +7,7 @@ use crate::{
 };
 
 use super::*;
+use crate::aoi::game_aoi_viewer;
 use crate::encounter::dungeons::blackrock_spire;
 use crate::game_creature_template;
 use crate::world::game_creature_tick_cell;
@@ -569,7 +570,8 @@ fn awake_ranges(
     active_cell_ranges(players.chain(others).chain(placements))
 }
 
-/// The cells the creature tick runs, over every tick scope and slice.
+/// The cells the creature tick runs, over every tick scope and slice, and those around what a
+/// Character sees through a remote camera.
 pub(crate) struct AwakeCells(Vec<CellRange>);
 
 impl AwakeCells {
@@ -581,8 +583,14 @@ impl AwakeCells {
         let entities = ctx.db.game_world_entity();
         let radius = active_cell_radius(ctx);
         let characters: Vec<WorldEntity> = characters(ctx).collect();
+        let viewers = ctx.db.game_aoi_viewer();
         let mut others = Vec::new();
         for owner in &characters {
+            let camera = viewers.guid().find(owner.guid);
+            if let Some(camera) = camera.filter(|camera| camera.cell != owner.cell) {
+                let (x, y) = spatial::cell_center(camera.cell);
+                others.push((camera.map_id, camera.instance_id, x, y, radius));
+            }
             for unit in entities.by_owner_guid().filter(owner.guid) {
                 if is_proximity_companion(&unit) && companion_enabled(&unit, owner) {
                     let at = crate::world::position(ctx, &unit);
@@ -612,6 +620,19 @@ impl AwakeCells {
                 .creature_guid()
                 .find(unit.guid)
                 .is_some_and(|state| state.active_object)
+    }
+
+    /// Whether the creature stands in an awake cell. An active object in a sleeping cell does not:
+    /// it runs, but nobody sees it.
+    pub(crate) fn cover(&self, ctx: &ReducerContext, creature_guid: u64) -> bool {
+        // The small row of the open world saves a read of the whole unit.
+        let row = ctx.db.game_creature_tick_cell().creature_guid();
+        let at = row.find(creature_guid).map(|at| (at.map_id, 0, at.cell));
+        let at = at.or_else(|| {
+            let unit = ctx.db.game_world_entity().guid().find(creature_guid)?;
+            Some((unit.map_id, unit.instance_id, unit.cell))
+        });
+        at.is_some_and(|at| in_ranges(&self.0, at))
     }
 }
 
