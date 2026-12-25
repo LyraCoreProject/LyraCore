@@ -785,28 +785,44 @@ pub(crate) mod character_owned_tripwire {
     }
 }
 
-/// Whether the code after a table handle writes a row: an insert, an update or delete through any
-/// index, a whole-row delete, or the handle passed to another function.
 #[cfg(test)]
-fn writes_row(source: &str, offset: usize) -> bool {
-    let tail: String = source[offset..]
+fn tail(source: &str, offset: usize) -> String {
+    source[offset..]
         .chars()
         .take(96)
         .filter(|c| !c.is_whitespace())
-        .collect();
-    let through_index = tail
-        .strip_prefix('.')
-        .and_then(|rest| rest.split_once("()."))
-        .is_some_and(|(index, call)| {
+        .collect()
+}
+
+/// Whether the code after a table handle calls one of `methods` on the table, or one of `indexed`
+/// through any of its indexes.
+#[cfg(test)]
+fn calls(tail: &str, methods: &[&str], indexed: &[&str]) -> bool {
+    let Some(rest) = tail.strip_prefix('.') else {
+        return false;
+    };
+    methods.iter().any(|method| rest.starts_with(method))
+        || rest.split_once("().").is_some_and(|(index, call)| {
             index.chars().all(|c| c.is_alphanumeric() || c == '_')
-                && ["update(", "try_update(", "delete("]
-                    .iter()
-                    .any(|write| call.starts_with(write))
-        });
-    through_index
-        || [".insert(", ".try_insert(", ".delete(", ")", ","]
-            .iter()
-            .any(|write| tail.starts_with(write))
+                && indexed.iter().any(|method| call.starts_with(method))
+        })
+}
+
+/// Whether the code after a table handle writes a row: any write of SpacetimeDB 2.14, on the table
+/// or through an index, or the handle passed to another function.
+#[cfg(test)]
+fn writes_row(source: &str, offset: usize) -> bool {
+    let tail = tail(source, offset);
+    calls(
+        &tail,
+        &["insert(", "try_insert(", "delete(", "clear("],
+        &[
+            "update(",
+            "insert_or_update(",
+            "try_insert_or_update(",
+            "delete(",
+        ],
+    ) || tail.starts_with([')', ','])
 }
 
 #[cfg(test)]
@@ -858,26 +874,22 @@ mod native_delivery_write_discipline {
             &source,
             &["game_mail"],
             |source, offset| {
-                let tail: String = source[offset..]
-                    .chars()
-                    .take(16)
-                    .filter(|c| !c.is_whitespace())
-                    .collect();
-                tail.starts_with(".insert(") || tail.starts_with(".try_insert(")
+                super::calls(
+                    &super::tail(source, offset),
+                    &["insert(", "try_insert("],
+                    &["insert_or_update(", "try_insert_or_update("],
+                )
             },
         ));
         writes.extend(crate::test_scan::raw_table_reads(
             &source,
             &["game_creature_spline"],
             |source, offset| {
-                let tail: String = source[offset..]
-                    .chars()
-                    .take(96)
-                    .filter(|c| !c.is_whitespace())
-                    .collect();
-                tail.starts_with(".insert(")
-                    || tail.starts_with(".try_insert(")
-                    || tail.starts_with(".guid().update(")
+                super::calls(
+                    &super::tail(source, offset),
+                    &["insert(", "try_insert("],
+                    &["update(", "insert_or_update(", "try_insert_or_update("],
+                )
             },
         ));
         writes
@@ -956,6 +968,29 @@ mod native_delivery_write_discipline {
             }
         "#;
         assert_eq!(raw_writes(source).len(), 54);
+    }
+
+    #[test]
+    fn the_scan_knows_every_method_that_stores_a_row() {
+        const INSERTS: [&str; 4] = [
+            "insert(row)",
+            "try_insert(row)",
+            "id().insert_or_update(row)",
+            "id().try_insert_or_update(row)",
+        ];
+        for table in [
+            "game_world_entity",
+            "game_aura",
+            "game_creature_spline",
+            "game_mail",
+        ] {
+            let update = (table != "game_mail").then_some("id().update(row)");
+            for write in INSERTS.into_iter().chain(update) {
+                let source =
+                    format!("fn f(ctx: &ReducerContext) {{\n ctx.db.{table}().{write};\n}}");
+                assert_eq!(raw_writes(&source), [(2, table)], "{table}().{write}");
+            }
+        }
     }
 
     #[test]
@@ -1091,9 +1126,13 @@ mod equipped_summary_tripwire {
     }
 
     /// Raw writes their table's clear (`clears`) does not follow; lexical, so any owner passes. It
-    /// does not see a write through a macro that names the table only as a parameter, nor a handle
-    /// passed into another function and written there.
+    /// does not see a write through a macro that names the table only as a parameter, through an
+    /// index bound to a name, nor a handle passed into another function and written there.
     fn unforgotten_writes(source: &str, table: &'static str) -> Vec<usize> {
+        writes_without(clears(table), source, table)
+    }
+
+    fn writes_without(clears: &[&str], source: &str, table: &'static str) -> Vec<usize> {
         let code = crate::source_scan::code_only(source);
         let lines: Vec<&str> = code.lines().collect();
         crate::test_scan::raw_table_reads(&code, &[table], super::writes_row)
@@ -1106,7 +1145,7 @@ mod equipped_summary_tripwire {
                 !lines[line..]
                     .iter()
                     .take_while(|rest| !ends_function(rest))
-                    .any(|rest| clears(table).iter().any(|clear| rest.contains(clear)))
+                    .any(|rest| clears.iter().any(|clear| rest.contains(clear)))
             })
             .collect()
     }
@@ -1166,6 +1205,23 @@ mod equipped_summary_tripwire {
             "an Item, Aura or unit-row write must drop what the pass holds of it: {}",
             violations.join(", ")
         );
+    }
+
+    // A viewer scan trusts its copy of a unit until a write names the unit.
+    const SIGHT: [&str; 1] = ["aoi::held::touched("];
+
+    #[test]
+    fn writes_name_the_unit_that_a_viewer_scan_holds() {
+        let root = crate::test_scan::repo_root();
+        for (file, table) in [
+            (AURA_TABLES, "game_aura"),
+            (UNIT_ROWS, "game_world_entity"),
+            ("module/src/creatures/tick/mod.rs", "game_creature_spline"),
+        ] {
+            let source = std::fs::read_to_string(root.join(file)).expect("readable Module source");
+            let lines = writes_without(&SIGHT, &source, table);
+            assert!(lines.is_empty(), "{file}:{lines:?} writes {table} silently");
+        }
     }
 
     #[test]
@@ -1264,6 +1320,28 @@ mod equipped_summary_tripwire {
     }
 
     #[test]
+    fn the_scan_finds_every_write_that_names_no_unit() {
+        for table in ["game_aura", "game_world_entity", "game_creature_spline"] {
+            for write in [
+                "insert(row)",
+                "try_insert(row)",
+                "delete(row)",
+                "clear()",
+                "id().update(row)",
+                "id().insert_or_update(row)",
+                "id().try_insert_or_update(row)",
+                "id().delete(7)",
+            ] {
+                let write = format!("ctx.db.{table}().{write};");
+                let silent = format!("fn f(ctx: &ReducerContext) {{\n {write}\n}}");
+                assert_eq!(writes_without(&SIGHT, &silent, table), [2], "{write}");
+                let named = silent.replace(";", ";\n crate::aoi::held::touched(ctx, 7, None);");
+                assert!(writes_without(&SIGHT, &named, table).is_empty(), "{write}");
+            }
+        }
+    }
+
+    #[test]
     fn the_scan_finds_a_write_without_a_forget() {
         let source = r#"
             fn kept(ctx: &ReducerContext) {
@@ -1320,6 +1398,10 @@ mod equipped_summary_tripwire {
             }
         "#;
         assert_eq!(unforgotten_writes(units, "game_world_entity"), vec![3]);
+        assert_eq!(
+            writes_without(&SIGHT, units, "game_world_entity"),
+            vec![3, 7]
+        );
         let swept = "crate::character_owned!(transfer, fn sweep(ctx, guid, io) {\n    table = game_aura,\n});";
         assert!(aura_writers(swept).contains(&"character_owned! table = game_aura".to_string()));
     }

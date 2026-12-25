@@ -65,6 +65,7 @@ pub(crate) fn start(ctx: &ReducerContext) -> Result<(), String> {
     let _all = LogStopwatch::new("shard start");
     // First, so that no later step can read a row that a restart of the Host would have lost.
     timed("volatile tables", || listed().try_for_each(clear))?;
+    crate::aoi::held::forget(ctx);
     ctx.db
         .game_creature_tick_cursor()
         .insert(CreatureTickCursor { id: 0, tick: 0 });
