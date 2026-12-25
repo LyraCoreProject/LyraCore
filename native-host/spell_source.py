@@ -150,7 +150,8 @@ def check_spell_source_behavior(host):
         host.call('debug_teleport', [b, 0, 8005, 9000, 0, 0])
 
     for flags, turner in [(0x80, a), (0x40, b)]:
-        delayed = spell(flags=flags, cast_time_ms=500, cost=3)
+        # Long enough that a loaded runner still reads the cast before it completes.
+        delayed = spell(flags=flags, cast_time_ms=3000, cost=3)
         host.call('debug_teleport', [a, 0, 8000, 9000, 0, 0])
         host.call('debug_teleport', [b, 0, 8005, 9000, 0, 0])
         host.sql(f'UPDATE game_world_entity SET power = 100, max_power = 100 WHERE guid = {a}')

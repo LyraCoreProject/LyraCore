@@ -132,6 +132,10 @@ def check(host, worlds, character, received):
     point(western)
     host.wait_until(lambda: parked(western) == 3, 'the kept lines were not parked on the target')
     say(third, GUILD, 'ignored')
+    # The Realm Shard refuses this line if the logout below overtakes it.
+    echoes = []
+    host.wait_until(lambda: echoes.extend(speaker.collect()) or heard(echoes, ['ignored']),
+                    'the guild did not hear the ignored line')
     spoken = [({28: PARTY, 29: RAID_WARNING}.get(number, GUILD), f'park {number:02}') for number in range(1, 30)]
     for kind, message in spoken:
         say(speaker, kind, message)
