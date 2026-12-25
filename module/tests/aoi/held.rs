@@ -108,8 +108,10 @@ fn a_character_enters_and_leaves_stealth_between_the_moves_of_another() {
     };
     let stealth = STEALTH.to_string();
 
-    assert!(seen_after_a_move("-41"));
     for _ in 0..2 {
+        shard.assert_sql("DELETE FROM game_global_cooldown");
+        // An edit by SQL drops the held cells, and this move fills them again.
+        assert!(seen_after_a_move("-41"));
         shard.assert_call("debug_force_cast", &[&sneak, &stealth]);
         assert!(!seen_after_a_move("-40"));
         write(&shard, &sneak, "unveil", true, true);
