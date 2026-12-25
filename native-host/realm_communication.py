@@ -17,6 +17,9 @@ def check(host):
     for shard in worlds:
         host.call('debug_seed_scenario_fixtures', database=shard)
         host.ensure_home_map(shard)
+        # A fast runner sends the eleven whispers below in one second, which would mute the speaker.
+        host.sql("INSERT INTO game_package_config (id,package_name,key,value) "
+                 "VALUES (0,'chat','ChatFlood.MessageCount','0')", shard)
         host.sql('DELETE FROM game_character WHERE guid = 1', shard)
         host.call('operator_add_peer_shard', [host.identity(shard), shard])
         host.call('operator_add_peer_shard', [host.identity(), 'realm'], database=shard)
