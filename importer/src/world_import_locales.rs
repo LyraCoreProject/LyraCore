@@ -59,6 +59,10 @@ const SOURCES: &[LocaleSource<'static>] = &[
     ),
 ];
 
+const LOCALE_COLUMNS: [&str; 8] = [
+    "loc_1", "loc_2", "loc_3", "loc_4", "loc_5", "loc_6", "loc_7", "loc_8",
+];
+
 pub(super) fn load(dump: &(impl TableRows + ?Sized), client: Option<&str>) -> Result<TableLoad> {
     let mut rows = Vec::new();
     for &(table, id, fields) in SOURCES {
@@ -81,21 +85,21 @@ pub(super) fn load(dump: &(impl TableRows + ?Sized), client: Option<&str>) -> Re
                     let text = record.optional_text("content_default")?.unwrap_or_default();
                     let mut base = Row::new()
                         .with("id", key(SYSTEM_DEFAULT, entry))
-                        .with("loc_1", text);
-                    for index in 2..=8 {
-                        base = base.with(format!("loc_{index}"), "");
+                        .with(LOCALE_COLUMNS[0], text);
+                    for &name in &LOCALE_COLUMNS[1..] {
+                        base = base.with(name, "");
                     }
                     rows.push(base);
                 }
                 let mut row = Row::new().with("id", key(field, entry));
                 let mut present = false;
-                for (i, column) in columns.iter().enumerate() {
+                for (column, name) in columns.iter().zip(LOCALE_COLUMNS) {
                     let text = record.optional_text(column)?.unwrap_or_default();
                     present |= !text.is_empty();
-                    row = row.with(format!("loc_{}", i + 1), text);
+                    row = row.with(name, text);
                 }
-                for slot in slots + 1..=8 {
-                    row = row.with(format!("loc_{slot}"), "");
+                for &name in &LOCALE_COLUMNS[slots..] {
+                    row = row.with(name, "");
                 }
                 if present {
                     rows.push(row);
@@ -111,7 +115,7 @@ pub(super) fn load(dump: &(impl TableRows + ?Sized), client: Option<&str>) -> Re
             let suffix = &property.suffix;
             let mut row = Row::new().with("id", key(PROPERTY_SUFFIX, property.id.id));
             // The DBC has seven non-English columns. Missing translations use internalName.
-            for (index, text) in [
+            for (text, name) in [
                 &suffix.ko_kr,
                 &suffix.fr_fr,
                 &suffix.de_de,
@@ -122,14 +126,14 @@ pub(super) fn load(dump: &(impl TableRows + ?Sized), client: Option<&str>) -> Re
                 &property.name,
             ]
             .into_iter()
-            .enumerate()
+            .zip(LOCALE_COLUMNS)
             {
                 let value = if text.is_empty() {
                     &property.name
                 } else {
                     text
                 };
-                row = row.with(format!("loc_{}", index + 1), value.as_str());
+                row = row.with(name, value.as_str());
             }
             rows.push(row);
         }
