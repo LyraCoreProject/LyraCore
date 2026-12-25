@@ -1592,6 +1592,7 @@ pub(crate) fn stand_up_on_damage(ctx: &ReducerContext, target_guid: u64) {
 
 pub(crate) fn sweep_expired(ctx: &ReducerContext) {
     crate::gc::reap_expired!(ctx, game_movement_violation, crate::EVENT_TTL_MICROS);
+    plausibility::log_violations(ctx);
     let cutoff = crate::time::now(ctx).to_micros_since_unix_epoch() - crate::EVENT_TTL_MICROS;
     let teleports = ctx.db.game_teleport_event();
     let stale: Vec<u64> = teleports

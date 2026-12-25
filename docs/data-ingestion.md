@@ -41,7 +41,7 @@ lyracore-importer --server "$SERVER" --db "$DB" --dump "$DUMP" --dbc "$CLIENT_DA
 
 The rules of each family are in `importer/src/world_import_*.rs`, `world_source.rs` and
 `vmangos_profile.rs`. A dry run prints the Compatibility Manifest: every source value the Module
-cannot express, with a finding code. The [migration censuses](../conformance/vmangos-port-census/README.md)
+cannot express, with a finding code. The [migration censuses](https://github.com/LyraCoreProject/LyraCore/blob/c267656731ef94d2553cd42fe69f7e7dafbd090a/conformance/vmangos-port-census/README.md)
 compare production plans, not observations of a Realm. The consumed floors are in
 [`vmangos-floors.md`](../importer/manifests/vmangos-floors.md). The
 [Feature Ledger](../conformance/README.md) records known gaps, including creatures whose behavior
@@ -162,22 +162,25 @@ supporting a new meaning.
 ## Fetching the vmangos snapshot
 
 After consent, `lyracore import` runs `python3 importer/scripts/pull-vmangos.py` with the project
-output path. Run directly, the script defaults to the checkout's ignored `.import/vmangos/`. It reads
-the current `db_latest` release through GitHub's API, resolves the commit in the SQLite asset name to
-a full SHA, downloads that asset through the asset API, and checks GitHub's SHA-256 digest before
-extraction. It reads only
-`sqlite-dump/mangos.sqlite` from the zip. Other members are ignored, and a duplicate or symlink
+output path and `--locked`, which fetches the snapshot that `vmangos.lock` names. See
+[Which snapshot it uses](./importing-the-world.md#which-snapshot-it-uses) for the verified cache, local
+copies and the date when GitHub deletes the snapshot.
+
+For `lyracore import --latest`, the CLI leaves out `--locked`. The script then reads the current
+`db_latest` release through GitHub's API, resolves the commit in the SQLite asset name to a full SHA,
+downloads that asset through the asset API, and checks GitHub's SHA-256 digest before extraction.
+
+The script reads only `sqlite-dump/mangos.sqlite` from the zip. Other members are ignored, and a duplicate or symlink
 SQLite member fails the fetch. The migrations query opens SQLite read-only with trusted schemas
 disabled.
 
-For `lyracore import --pinned`, the CLI passes `--locked` to the script. This optional download
-can expire. See [Which snapshot it uses](./importing-the-world.md#which-snapshot-it-uses)
-for the verified cache and local copy options.
+Run directly, the script defaults to the checkout's ignored `.import/vmangos/`.
 
 `importer/scripts/vmangos.lock` version 2 pins the repository, accepted commit, GitHub Actions
 artifact ID and SHA-256, extracted SQLite SHA-256 and migration fingerprint. The fingerprint is
-the highest migration ID and row count. To update the pin, review the new artifact and these
-values together. The legacy `--accept-lock` switch only writes version 1 locks.
+the highest migration ID and row count. To update the pin, follow
+[Lock a newer world snapshot](./releasing.md#lock-a-newer-world-snapshot). The legacy
+`--accept-lock` switch only writes version 1 locks.
 
 The script writes `.import/vmangos/current.json` with the SQLite path, the actual commit and
 whether the accepted lock matches. The CLI uses the report printed by its own fetch for
@@ -831,7 +834,7 @@ options and creature-group flags also have separate masks. Approved
 values can still be unsupported by the Module; those receive Compatibility Manifest findings.
 The Release importer skips a whole script or a single condition when it encounters an unapproved
 value there. Unapproved values in other tables stop the import. Report those values with the
-snapshot commit and try `lyracore import --pinned`. Missing tables, missing required columns and
+snapshot commit and import the locked snapshot. Missing tables, missing required columns and
 changes to a required column's SQLite affinity still stop the import.
 
 The Source Profile report groups `unapproved` findings by table, column and value. Each finding

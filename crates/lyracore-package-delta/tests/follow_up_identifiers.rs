@@ -2,7 +2,7 @@ mod common;
 
 use common::{artifact, spell_follow_up_claim, PACKAGE_SPELL, REAL_SPELL};
 use lyracore_package_delta::ids::PackageRange;
-use lyracore_package_delta::{DeltaError, PackageDelta, SPELL_FAMILY};
+use lyracore_package_delta::{DeltaError, FieldType, PackageDelta, Table, SPELL_FAMILY};
 
 #[test]
 fn a_package_spell_may_follow_up_with_any_spell() {
@@ -41,6 +41,42 @@ fn an_imported_spell_refuses_an_imported_follow_up_spell() {
             DeltaError::IdOutsidePackageRange {
                 range: PackageRange::Spell,
                 id: 25771
+            },
+            "{operation}"
+        );
+    }
+}
+
+#[test]
+fn a_bad_follow_up_column_on_an_imported_spell_is_refused_by_name() {
+    let refuse = |operation: &str, fields: &str| {
+        let claim = format!(
+            r#"{{"table":"game_spell_follow_up","key":{{"spell_id":{REAL_SPELL}}},"operation":"{operation}","fields":{{{fields}}}}}"#
+        );
+        PackageDelta::parse(&artifact("example.bubble", &claim)).expect_err("the claim is refused")
+    };
+    let table = Table::SpellFollowUp;
+    let field = "follow_up_spell_id".to_owned();
+
+    assert_eq!(refuse("update", ""), DeltaError::EmptyUpdate { table });
+    assert_eq!(
+        refuse("insert", ""),
+        DeltaError::IncompleteInsert {
+            table,
+            missing: vec![field.clone()]
+        }
+    );
+    for operation in ["insert", "update"] {
+        assert_eq!(
+            refuse(
+                operation,
+                r#""follow_up_spell_id":{"type":"u16","value":5}"#
+            ),
+            DeltaError::FieldTypeMismatch {
+                table,
+                field: field.clone(),
+                expected: FieldType::U32,
+                found: FieldType::U16,
             },
             "{operation}"
         );

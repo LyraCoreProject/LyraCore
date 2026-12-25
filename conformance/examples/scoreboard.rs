@@ -421,7 +421,7 @@ fn scoreboard_summary(data: &ScoreboardData<'_>) -> Result<ScoreboardSummary> {
             data.revision,
             None,
         )?,
-        data_coverage: data::coverage(data.ledger)?,
+        data_coverage: data::coverage(data.ledger),
         open_work_by_kind,
         unlisted_scenarios: unlisted_scenarios(data.ledger),
     })
@@ -496,29 +496,6 @@ fn print_summary(data: &ScoreboardData<'_>) -> Result<()> {
             );
         }
     }
-    for (system, coverage) in &summary.data_coverage.systems {
-        for (path, census) in &coverage.port_census {
-            println!("\n{system}: {path} (archived production plan; see report for source identity and scope).");
-            for (table, rows) in &census.planned_import_rows_by_table {
-                println!("- {table}: {rows} planned import rows");
-            }
-            if let Some(findings) = census.manifest["findings"].as_array() {
-                let mut occurrences = BTreeMap::<&str, u64>::new();
-                for finding in findings {
-                    let classification = finding["classification"]
-                        .as_str()
-                        .context("finding classification")?;
-                    *occurrences.entry(classification).or_default() += finding["occurrences"]
-                        .as_u64()
-                        .context("finding occurrences")?;
-                }
-                for (classification, count) in occurrences {
-                    println!("- {classification}: {count} finding occurrences (codes in --json and census)");
-                }
-            }
-        }
-    }
-    println!("\nPlanned rows and finding occurrences have different units and may overlap; no coverage percentage is inferred.");
     println!("\nSignature totals include stale recorded evidence; absent evidence is unmeasured.");
     Ok(())
 }
@@ -1042,7 +1019,7 @@ status = "unverified"
 description = "Missing creature data"
 path = "importer/src/world_import_creatures.rs"
 symbol = "test"
-evidence = "conformance/vmangos-port-census/creatures.md"
+evidence = "importer gap evidence"
 "#;
         sources.push((
             "sample/import.toml",
