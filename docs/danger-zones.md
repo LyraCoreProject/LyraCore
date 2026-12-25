@@ -2235,9 +2235,10 @@ restart from either one. Never delete files under `replicas/` by hand or run an 
 alongside it. A gap in the replay log can prevent recovery.
 
 Set `LYRACORE_KEEP_FULL_HISTORY=1` before starting the Host if you need to keep all history.
-This can fill the disk even with a few Characters online. In either mode, monitor free space.
-Failed snapshot validation stops that cleanup pass, and daily Module logs need separate
-rotation. See the [disk policy](./operations/disk-policy.md).
+This can fill the disk even with a few Characters online. It also keeps all Module logs, which the
+Host otherwise deletes after 14 days. In either mode, watch the Host log for the low disk space
+warning. Failed snapshot validation stops that cleanup pass.
+See the [disk policy](./operations/disk-policy.md).
 
 ### Hunter pet family scale
 

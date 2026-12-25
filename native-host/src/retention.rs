@@ -1,17 +1,30 @@
-use std::{fs, sync::Arc};
+use std::{
+    fs, io,
+    path::{Path, PathBuf},
+    sync::Arc,
+    time::Duration,
+};
 
 use anyhow::{ensure, Context};
 use spacetimedb_durability::{Durability as _, DurableOffset};
+use spacetimedb_fs_utils::{available_space, lockfile::Lockfile};
+use spacetimedb_paths::server::{ModuleLogsDir, NaiveDate};
 use spacetimedb_runtime::{sync::watch, Handle};
-use spacetimedb_snapshot::{SnapshotRepository, CURRENT_MODULE_ABI_VERSION};
+use spacetimedb_snapshot::{keep_full_history, SnapshotRepository, CURRENT_MODULE_ABI_VERSION};
 
 use crate::{relational_db::LocalDurability, util::asyncify};
 
+const MODULE_LOG_DAYS: &str = "LYRACORE_MODULE_LOG_DAYS";
+const DEFAULT_MODULE_LOG_DAYS: u32 = 14;
+const DISK_CHECK_PERIOD: Duration = Duration::from_secs(60 * 60);
+
+/// Sends each snapshot offset to `cleaned` after its cleanup, whether or not that succeeded.
 pub(crate) async fn run(
     mut snapshots: watch::Receiver<Option<u64>>,
     repo: Arc<SnapshotRepository>,
     replica_id: u64,
     durability: LocalDurability,
+    cleaned: watch::Sender<Option<u64>>,
     runtime: Handle,
 ) {
     snapshots.borrow_and_update();
@@ -35,7 +48,194 @@ pub(crate) async fn run(
             Ok(_) => {}
             Err(error) => log::warn!("Replica {replica_id} history cleanup failed: {error:#}"),
         }
+        cleaned.send_replace(Some(offset));
     }
+}
+
+/// Deletes old Module logs and warns about low disk space: at once, after each change of the recovery
+/// history, and every hour. Ends when the sender of `history_changed` is gone.
+pub(crate) async fn watch_disk(
+    mut history_changed: watch::Receiver<Option<u64>>,
+    repo: Arc<SnapshotRepository>,
+    replica_id: u64,
+    module_logs: ModuleLogsDir,
+    segment_size: u64,
+    runtime: Handle,
+) {
+    let log_days = if keep_full_history() {
+        None
+    } else {
+        let setting = std::env::var_os(MODULE_LOG_DAYS);
+        module_log_days(
+            setting
+                .as_ref()
+                .map(|days| days.to_string_lossy())
+                .as_deref(),
+        )
+    };
+    loop {
+        let repo = repo.clone();
+        let module_logs = module_logs.clone();
+        asyncify(&runtime, move || {
+            if let Some(days) = log_days {
+                let today = module_logs.clone().today().date();
+                if let Err(error) = remove_old_module_logs(&module_logs, today, days) {
+                    log::warn!("Replica {replica_id} Module log cleanup failed: {error}");
+                }
+            }
+            match low_disk_space(&repo, segment_size) {
+                Ok(Some((free, needed))) => log::warn!(
+                    "Replica {replica_id} is low on disk space: {} MiB free, {} MiB needed. A full disk \
+                     stops the Realm. Free some space now",
+                    free >> 20,
+                    needed >> 20,
+                ),
+                Ok(None) => {}
+                Err(error) => log::warn!("Replica {replica_id} disk space check failed: {error:#}"),
+            }
+        })
+        .await;
+        let changed = history_changed.changed();
+        if let Ok(Err(_)) = runtime.timeout(DISK_CHECK_PERIOD, changed).await {
+            return;
+        }
+    }
+}
+
+/// The free and the needed bytes, if the volume has too little space.
+fn low_disk_space(
+    repo: &SnapshotRepository,
+    segment_size: u64,
+) -> anyhow::Result<Option<(u64, u64)>> {
+    // An unreadable snapshot must not hide the warning.
+    let snapshot_size = repo
+        .latest_snapshot()?
+        .and_then(|offset| repo.size_on_disk_snapshot(offset).ok())
+        .map_or(0, |size| size.total_size);
+    let free = available_space(snapshots_path(repo)?)?;
+    let needed = needed_disk_space(snapshot_size, segment_size);
+    Ok((free < needed).then_some((free, needed)))
+}
+
+/// Cleanup frees nothing before one more snapshot and one more log segment are complete. Twice that
+/// size warns while the next round still fits.
+fn needed_disk_space(snapshot_size: u64, segment_size: u64) -> u64 {
+    snapshot_size.saturating_add(segment_size).saturating_mul(2)
+}
+
+/// How many days to keep Module logs, or nothing to keep them all.
+fn module_log_days(setting: Option<&str>) -> Option<u32> {
+    let Some(setting) = setting else {
+        return Some(DEFAULT_MODULE_LOG_DAYS);
+    };
+    let days = setting.parse().ok();
+    if days.is_none() {
+        log::warn!(
+            "{MODULE_LOG_DAYS}={setting:?} is not a number of days. The Host keeps all Module logs"
+        );
+    }
+    days
+}
+
+/// Deletes the logs dated more than `days` before `today`, and no other file. Keeps the newest one,
+/// which a logger that is silent since then still reads.
+fn remove_old_module_logs(logs: &ModuleLogsDir, today: NaiveDate, days: u32) -> io::Result<()> {
+    let entries = match logs.read_dir() {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+        entries => entries?,
+    };
+    let mut dated = Vec::new();
+    for entry in entries {
+        let entry = entry?;
+        let path = entry.path();
+        if path.extension().is_none_or(|extension| extension != "log") {
+            continue;
+        }
+        let date = path
+            .file_stem()
+            .and_then(|stem| stem.to_str()?.parse::<NaiveDate>().ok())
+            .filter(|date| logs.clone().logfile(*date).0 == path);
+        let Some(date) = date.filter(|_| entry.file_type().is_ok_and(|kind| kind.is_file())) else {
+            log::warn!("Keeping {}: not a dated Module log", path.display());
+            continue;
+        };
+        dated.push((date, path));
+    }
+    let newest = dated.iter().map(|(date, _)| *date).max();
+    for (date, path) in dated {
+        if Some(date) != newest && (today - date).num_days() > i64::from(days) {
+            fs::remove_file(&path)?;
+            log::info!("Deleted the old Module log {}", path.display());
+        }
+    }
+    Ok(())
+}
+
+/// Deletes snapshots that a crash or a full disk interrupted, if a newer complete one exists. Call it
+/// before the database can take a snapshot. A failure only leaves files behind.
+pub(crate) fn remove_unfinished_snapshots(repo: &SnapshotRepository) {
+    if let Err(error) = try_remove_unfinished_snapshots(repo) {
+        log::warn!("Cleanup of unfinished snapshots failed: {error:#}");
+    }
+}
+
+fn try_remove_unfinished_snapshots(repo: &SnapshotRepository) -> anyhow::Result<()> {
+    let newest = repo.latest_snapshot()?;
+    for entry in fs::read_dir(snapshots_path(repo)?)? {
+        let path = entry?.path();
+        if path
+            .extension()
+            .is_none_or(|extension| extension != "snapshot_dir")
+        {
+            continue;
+        }
+        let offset = path
+            .file_stem()
+            .and_then(|stem| stem.to_str()?.parse::<u64>().ok())
+            .filter(|offset| repo.snapshot_dir_path(*offset).0 == path);
+        let lock = Lockfile::lock_path(&path);
+        if let Some(offset) = offset {
+            let file = repo.snapshot_dir_path(offset).snapshot_file(offset);
+            if file.0.try_exists()? && !lock.try_exists()? {
+                continue;
+            }
+        }
+        let is_older = offset.is_some_and(|offset| newest.is_some_and(|newest| offset < newest));
+        if !is_older || !holds_only_objects(&path)? {
+            log::warn!(
+                "Keeping {}: not a complete snapshot, and not certain to be an old unfinished one",
+                path.display()
+            );
+            continue;
+        }
+        fs::remove_dir_all(&path).with_context(|| format!("deleting {}", path.display()))?;
+        match fs::remove_file(&lock) {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error.into()),
+            _ => log::info!("Deleted the unfinished snapshot {}", path.display()),
+        }
+    }
+    Ok(())
+}
+
+/// Whether `path` is a snapshot directory that never got its snapshot file, which is written last.
+fn holds_only_objects(path: &Path) -> io::Result<bool> {
+    if !fs::symlink_metadata(path)?.is_dir() {
+        return Ok(false);
+    }
+    for entry in fs::read_dir(path)? {
+        if entry?.file_name() != "objects" {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+fn snapshots_path(repo: &SnapshotRepository) -> anyhow::Result<PathBuf> {
+    let directory = repo.snapshot_dir_path(0).0;
+    let parent = directory
+        .parent()
+        .context("snapshot directory has no parent")?;
+    Ok(parent.to_path_buf())
 }
 
 async fn next_durable_snapshot(
@@ -83,13 +283,9 @@ fn retain_snapshots(
     let first_required = oldest_retained
         .checked_add(1)
         .context("snapshot offset overflow")?;
-    let directory = repo.snapshot_dir_path(oldest_retained);
-    let parent = directory
-        .0
-        .parent()
-        .context("snapshot directory has no parent")?;
+    let parent = snapshots_path(repo)?;
     // Persist snapshot names and removed lockfiles before deleting any recovery history.
-    fs::File::open(parent)?.sync_all()?;
+    fs::File::open(&parent)?.sync_all()?;
     for offset in offsets
         .into_iter()
         .take_while(|offset| *offset < oldest_retained)
@@ -406,6 +602,114 @@ mod tests {
         assert_eq!(replayed, (20..48).collect::<Vec<_>>());
         assert_eq!(reopened.prune_before(u64::MAX).unwrap(), 9);
         assert_eq!(reopened.existing_segment_offsets().unwrap(), [45]);
+    }
+
+    #[test]
+    fn an_unfinished_snapshot_goes_only_when_a_newer_complete_one_exists() {
+        let fixture = Fixture::new();
+        let unfinished = |offset: u64, locked: bool| {
+            let path = fixture.repo.snapshot_dir_path(offset).0;
+            fs::create_dir_all(path.join("objects/ab")).unwrap();
+            fs::write(path.join("objects/ab/cdef"), b"object").unwrap();
+            if locked {
+                fs::write(Lockfile::lock_path(&path), b"").unwrap();
+            }
+            path
+        };
+        let deleted = [unfinished(5, true), unfinished(15, false)];
+        let foreign = unfinished(6, true);
+        fs::write(foreign.join("notes.txt"), b"mine").unwrap();
+        let newer = unfinished(35, true);
+        let oddly_named = foreign.with_file_name("7.snapshot_dir");
+        fs::create_dir(&oddly_named).unwrap();
+        // A crash during compression leaves a lockfile beside a snapshot that is still readable.
+        let compressing = fixture.repo.snapshot_dir_path(9).0;
+        fs::write(Lockfile::lock_path(&compressing), b"").unwrap();
+
+        remove_unfinished_snapshots(&fixture.repo);
+
+        for path in deleted {
+            assert!(!path.exists() && !Lockfile::lock_path(&path).exists());
+        }
+        for path in [foreign, newer, oddly_named, compressing.clone()] {
+            assert!(path.exists(), "{}", path.display());
+        }
+        fs::remove_file(Lockfile::lock_path(&compressing)).unwrap();
+        assert_eq!(fixture.offsets(), [9, 19, 29]);
+    }
+
+    #[test]
+    fn an_unfinished_snapshot_stays_without_a_complete_one() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = SnapshotsPath::from_path_unchecked(directory.path());
+        let repo = SnapshotRepository::open(root, Identity::ZERO, 1).unwrap();
+        repo.snapshot_dir_path(5).create().unwrap();
+        remove_unfinished_snapshots(&repo);
+        assert!(repo.snapshot_dir_path(5).0.exists());
+    }
+
+    #[test]
+    fn only_module_logs_dated_before_the_kept_days_go() {
+        let directory = tempfile::tempdir().unwrap();
+        let logs = ModuleLogsDir::from_path_unchecked(directory.path().join("module_logs"));
+        let today: NaiveDate = "2026-03-10".parse().unwrap();
+        remove_old_module_logs(&logs, today, 14).unwrap();
+
+        logs.create().unwrap();
+        let old = ["2025-12-31.log", "2026-02-23.log"];
+        let kept = [
+            "2026-02-24.log",
+            "2026-03-10.log",
+            "2026-03-11.log",
+            "2025-1-2.log",
+            "2025-13-01.log",
+            "2025-01-01.log.gz",
+            "notes.log",
+        ];
+        for name in old.iter().chain(&kept) {
+            fs::write(logs.0.join(name), b"line").unwrap();
+        }
+        fs::create_dir(logs.0.join("2025-01-01.log")).unwrap();
+
+        remove_old_module_logs(&logs, today, 14).unwrap();
+        for name in old {
+            assert!(!logs.0.join(name).exists(), "{name}");
+        }
+        for name in kept.iter().chain(&["2025-01-01.log"]) {
+            assert!(logs.0.join(name).exists(), "{name}");
+        }
+    }
+
+    #[test]
+    fn the_newest_module_log_stays_however_old_it_is() {
+        let directory = tempfile::tempdir().unwrap();
+        let logs = ModuleLogsDir::from_path_unchecked(directory.path());
+        for name in ["2026-01-01.log", "2026-01-02.log"] {
+            fs::write(logs.0.join(name), b"line").unwrap();
+        }
+        remove_old_module_logs(&logs, "2026-03-10".parse().unwrap(), 0).unwrap();
+        assert!(!logs.0.join("2026-01-01.log").exists());
+        assert!(logs.0.join("2026-01-02.log").exists());
+    }
+
+    #[test]
+    fn an_unreadable_number_of_days_keeps_all_module_logs() {
+        assert_eq!(module_log_days(None), Some(14));
+        assert_eq!(module_log_days(Some("0")), Some(0));
+        assert_eq!(module_log_days(Some("90")), Some(90));
+        for setting in ["", "-1", "two weeks"] {
+            assert_eq!(module_log_days(Some(setting)), None, "{setting}");
+        }
+    }
+
+    #[test]
+    fn low_disk_space_counts_the_newest_snapshot_and_the_segment_size() {
+        const GIB: u64 = 1 << 30;
+        assert_eq!(needed_disk_space(2 * GIB, GIB), 6 * GIB);
+        let fixture = Fixture::new();
+        assert_eq!(low_disk_space(&fixture.repo, 0).unwrap(), None);
+        let (free, needed) = low_disk_space(&fixture.repo, u64::MAX).unwrap().unwrap();
+        assert!(free > 0 && needed == u64::MAX);
     }
 
     #[tokio::test]
