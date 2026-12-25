@@ -4671,3 +4671,461 @@ mod reducer_caller_architecture_test {
         );
     }
 }
+
+#[cfg(test)]
+mod unit_row_tripwire {
+    use syn::{Item, Type};
+
+    const COLUMNS: usize = 125;
+
+    /// Columns whose size varies, which #1981 moves to their own tables.
+    const VARYING: &[(&str, &str)] = &[
+        ("redemption_killer", "who killed a Spirit of Redemption"),
+        ("sheet_scaled_stats", "talent-scaled sheet values"),
+        ("sheet_details", "character sheet details"),
+    ];
+
+    const FIXED_SIZE: &[&str] = &[
+        "bool",
+        "u8",
+        "u16",
+        "u32",
+        "u64",
+        "u128",
+        "i8",
+        "i16",
+        "i32",
+        "i64",
+        "i128",
+        "f32",
+        "f64",
+        "Identity",
+        "ConnectionId",
+        "Timestamp",
+    ];
+
+    /// The number of `WorldEntity` columns, and those without a type in `FIXED_SIZE`.
+    fn columns(source: &str) -> (usize, Vec<String>) {
+        let file = syn::parse_file(source).expect("the source parses");
+        let row = (file.items.iter())
+            .find_map(|item| match item {
+                Item::Struct(row) if row.ident == "WorldEntity" => Some(row),
+                _ => None,
+            })
+            .expect("the source declares WorldEntity");
+        let varying = row.fields.iter().filter(|field| {
+            !matches!(&field.ty, Type::Path(ty) if ty.path.segments.last()
+                .is_some_and(|name| FIXED_SIZE.contains(&name.ident.to_string().as_str())))
+        });
+        let varying = varying.map(|field| field.ident.as_ref().unwrap().to_string());
+        (row.fields.len(), varying.collect())
+    }
+
+    #[test]
+    fn the_unit_row_grows_no_wider() {
+        let path = crate::test_scan::repo_root().join("module/src/world.rs");
+        let (count, varying) = columns(&std::fs::read_to_string(path).unwrap());
+        assert_eq!(
+            count, COLUMNS,
+            "WorldEntity has {count} columns, not {COLUMNS}. Every step, hit and movement sample \
+             rewrites the whole row, so docs/adr/0012-narrow-unit-rows.md makes it narrower. Does \
+             the value belong in its own table? If the row must hold it, or lost a column, change \
+             COLUMNS."
+        );
+        let listed: Vec<_> = VARYING.iter().map(|(column, _)| *column).collect();
+        assert_eq!(
+            varying, listed,
+            "The WorldEntity columns whose type is not in FIXED_SIZE differ from VARYING. A column \
+             that varies in size belongs in its own table: docs/adr/0012-narrow-unit-rows.md."
+        );
+    }
+
+    #[test]
+    fn the_scan_counts_columns_and_finds_types_that_vary_in_size() {
+        let source = "struct Other { a: u8 }\n\
+                      pub struct WorldEntity {\n    #[primary_key]\n    pub guid: u64,\n    \
+                      pub owner: spacetimedb::Identity,\n    pub killer: Option<u64>,\n    \
+                      // pub gone: String,\n    pub auras: Vec<u8>,\n    pub sheet: Sheet,\n}\n";
+        let (count, varying) = columns(source);
+        assert_eq!(count, 5);
+        assert_eq!(varying, ["killer", "auras", "sheet"]);
+    }
+}
+
+#[cfg(test)]
+mod creature_script_tripwire {
+    use std::cell::RefCell;
+    use std::collections::{BTreeSet, HashMap};
+    use std::rc::Rc;
+
+    use rustc_lexer::TokenKind;
+
+    use crate::source_scan::code_only;
+
+    /// The modules that hold shared creature code; their submodules belong to them.
+    const SHARED_CODE: [&str; 4] = ["creatures::cycle", "creatures::tick", "combat", "aoi"];
+
+    const FAMILIES: [&str; 3] = ["creatures", "encounter", "instance"];
+
+    /// Modules under `FAMILIES` that serve every creature. Any other module is a script.
+    #[rustfmt::skip]
+    const SHARED_MODULES: &[&str] = &[
+        "creatures::ai", "creatures::assistance", "creatures::catalogue",
+        "creatures::current_summon", "creatures::cycle", "creatures::distraction",
+        "creatures::event_data", "creatures::eventai", "creatures::guard_posts",
+        "creatures::guardian", "creatures::habitat", "creatures::hostile_summon",
+        "creatures::hunter_pet", "creatures::hunter_pet_aura", "creatures::leg",
+        "creatures::linking", "creatures::mini_pet", "creatures::patrol", "creatures::pet",
+        "creatures::pet_care", "creatures::pet_power", "creatures::pet_progression",
+        "creatures::pet_spell", "creatures::pet_stats", "creatures::pet_training",
+        "creatures::population", "creatures::presentation", "creatures::rest", "creatures::spawn",
+        "creatures::spell_list", "creatures::stable", "creatures::tick", "creatures::totem",
+        "encounter::conditions", "encounter::script",
+    ];
+
+    /// Files of shared code that name scripts, and how often. #1982 lowers these.
+    #[rustfmt::skip]
+    const SCRIPT_PATHS: &[(&str, usize, &str)] = &[
+        ("creatures::tick", 76, "the start of a tick updates each script in turn"),
+        ("creatures::tick::lifecycle", 74, "spawn, reset and removal prepare or forget each script in turn"),
+        ("creatures::cycle", 14, "Ouro, the death talons, Alterac and Naxxramas units choose whom they notice"),
+        ("creatures::cycle::ctx", 97, "scripts choose targets, hold movement and block swings or casts"),
+        ("creatures::cycle::ctx::instance_target", 2, "dungeon and `u2_b` scripts choose targets"),
+        ("creatures::cycle::spell_list::named", 2, "Ahn'Qiraj and dungeon scripts own whole Spell Lists"),
+        ("creatures::cycle::spell_list::named::alterac", 9, "the casts of the Alterac commanders"),
+        ("creatures::cycle::spell_list::named::aq_trash", 2, "the casts of Ahn'Qiraj trash"),
+        ("creatures::cycle::spell_list::named::gordok_brute", 1, "the casts of the Gordok brutes"),
+        ("creatures::cycle::spell_list::named::kalimdor", 7, "the casts of Ahn'Qiraj creatures"),
+        ("creatures::cycle::spell_list::named::nightmare", 7, "the casts of the Dragons of Nightmare"),
+        ("creatures::cycle::spell_list::named::noxxion", 1, "the casts of Noxxion"),
+        ("combat::damage", 17, "scripts change or react to damage"),
+        ("combat::death", 16, "scripts react to a death"),
+        ("combat::engage", 7, "scripts refuse or react to a fight"),
+        ("combat::swing", 20, "scripts hold, replace or react to a swing"),
+        ("aoi", 11, "scripts hide units or decide who sees them"),
+    ];
+
+    type Path = Vec<String>;
+
+    /// What the production code of one module names.
+    #[derive(Default)]
+    struct Names {
+        modules: BTreeSet<String>,
+        imports: HashMap<String, Path>,
+        globs: Vec<Path>,
+        paths: Vec<Path>,
+    }
+
+    impl Names {
+        fn read(source: &str) -> Self {
+            let code = code_only(source);
+            let mut at = 0;
+            let tokens: Vec<&str> = rustc_lexer::tokenize(&code)
+                .filter_map(|token| {
+                    at += token.len;
+                    (token.kind != TokenKind::Whitespace).then(|| &code[at - token.len..at])
+                })
+                .collect();
+            let mut names = Self::default();
+            let mut i = 0;
+            while i < tokens.len() {
+                let before = |back: usize| i.checked_sub(back).map(|i| tokens[i]);
+                let continues = matches!(
+                    (before(2), before(1)),
+                    (Some(":"), Some(":")) | (None, Some("."))
+                ) || (before(1) == Some(".") && before(2) != Some("."));
+                match tokens[i] {
+                    // `use<..>` in a return type names no path.
+                    "use" if tokens[i + 1] != "<" => {
+                        i += 1;
+                        names.import(&tokens, &mut i, &[]);
+                    }
+                    "mod" => {
+                        names.modules.insert(tokens[i + 1].to_string());
+                        i += 2;
+                    }
+                    name if is_name(name) && !continues => {
+                        let mut path = vec![name.to_string()];
+                        i += 1;
+                        while let Some([":", ":", next]) = tokens.get(i..i + 3) {
+                            if !is_name(next) {
+                                break;
+                            }
+                            path.push(next.to_string());
+                            i += 3;
+                        }
+                        names.paths.push(path);
+                    }
+                    _ => i += 1,
+                }
+            }
+            names
+        }
+
+        /// Reads one branch of a `use` tree, up to the `,`, `}` or `;` after it.
+        fn import(&mut self, tokens: &[&str], i: &mut usize, prefix: &[String]) {
+            let mut path = prefix.to_vec();
+            loop {
+                match tokens[*i] {
+                    "{" => {
+                        *i += 1;
+                        while tokens[*i] != "}" {
+                            assert_ne!(tokens[*i], ";", "a `use` tree has no end");
+                            self.import(tokens, i, &path);
+                            *i += usize::from(tokens[*i] == ",");
+                        }
+                        *i += 1;
+                        return;
+                    }
+                    "*" => {
+                        *i += 1;
+                        self.paths.push(path.clone());
+                        self.globs.push(path);
+                        return;
+                    }
+                    "," | "}" | ";" | "as" => {
+                        let renamed = tokens[*i] == "as";
+                        let name = if renamed {
+                            Some(tokens[*i + 1].to_string())
+                        } else {
+                            path.last().cloned()
+                        };
+                        *i += 2 * usize::from(renamed);
+                        self.paths.push(path.clone());
+                        self.imports.extend(name.map(|name| (name, path)));
+                        return;
+                    }
+                    ":" => {}
+                    "self" if !path.is_empty() => {}
+                    name => path.push(name.to_string()),
+                }
+                *i += 1;
+            }
+        }
+    }
+
+    fn is_name(token: &str) -> bool {
+        token.starts_with(|c: char| c.is_alphabetic() || c == '_')
+    }
+
+    fn path(text: &str) -> Path {
+        text.split("::").map(str::to_string).collect()
+    }
+
+    /// The Module's source, read by module path as each path leads into it.
+    struct Tree<'a> {
+        read: &'a dyn Fn(&str) -> Option<String>,
+        names: RefCell<HashMap<Path, Option<Rc<Names>>>>,
+        imported: RefCell<HashMap<(Path, String), Option<Path>>>,
+    }
+
+    impl<'a> Tree<'a> {
+        fn new(read: &'a dyn Fn(&str) -> Option<String>) -> Self {
+            Self {
+                read,
+                names: RefCell::default(),
+                imported: RefCell::default(),
+            }
+        }
+
+        fn names(&self, module: &[String]) -> Option<Rc<Names>> {
+            if let Some(known) = self.names.borrow().get(module) {
+                return known.clone();
+            }
+            let names = (self.read)(&module.join("::")).map(|source| Rc::new(Names::read(&source)));
+            self.names
+                .borrow_mut()
+                .insert(module.to_vec(), names.clone());
+            names
+        }
+
+        /// The absolute path that `path`, written in `module`, names once every `use` on its way is
+        /// followed. A local, a prelude name or another crate has none.
+        fn resolve(&self, module: &[String], path: &[String]) -> Option<Path> {
+            let mut at = module.to_vec();
+            let mut rest = path;
+            let bare = !matches!(rest.first()?.as_str(), "crate" | "self" | "super");
+            while let Some(anchor) = rest.first() {
+                match anchor.as_str() {
+                    "crate" => at.clear(),
+                    "self" => {}
+                    "super" => drop(at.pop()),
+                    _ => break,
+                }
+                rest = &rest[1..];
+            }
+            for (i, name) in rest.iter().enumerate() {
+                let declared = (self.names(&at)).is_none_or(|names| names.modules.contains(name));
+                if !declared {
+                    if let Some(target) = self.imported(&at, name) {
+                        at = target;
+                        continue;
+                    }
+                    if bare && i == 0 {
+                        return None;
+                    }
+                }
+                at.push(name.clone());
+            }
+            Some(at)
+        }
+
+        /// What a `use` in `module` gives the name, directly or through a glob.
+        fn imported(&self, module: &[String], name: &str) -> Option<Path> {
+            let key = (module.to_vec(), name.to_string());
+            if let Some(known) = self.imported.borrow().get(&key) {
+                return known.clone();
+            }
+            // An import that leads back to itself finds this entry.
+            self.imported.borrow_mut().insert(key.clone(), None);
+            let names = self.names(module)?;
+            let target = match names.imports.get(name) {
+                Some(path) => self.resolve(module, path),
+                None => names.globs.iter().find_map(|glob| {
+                    let mut from = self.resolve(module, glob)?;
+                    if self.names(&from)?.modules.contains(name) {
+                        from.push(name.to_string());
+                        return Some(from);
+                    }
+                    self.imported(&from, name)
+                }),
+            };
+            self.imported.borrow_mut().insert(key, target.clone());
+            target
+        }
+
+        /// The script each path of `module` leads to, once per mention.
+        fn scripts(&self, module: &[String]) -> Vec<String> {
+            let Some(names) = self.names(module) else {
+                return Vec::new();
+            };
+            (names.paths.iter())
+                .filter_map(|path| {
+                    let target = self.resolve(module, path)?;
+                    let [family, script, ..] = target.as_slice() else {
+                        return None;
+                    };
+                    let name = format!("{family}::{script}");
+                    let is_module = || {
+                        self.names(&target[..1])
+                            .is_some_and(|names| names.modules.contains(script))
+                    };
+                    (FAMILIES.contains(&family.as_str())
+                        && !SHARED_MODULES.contains(&name.as_str())
+                        && is_module())
+                    .then_some(name)
+                })
+                .collect()
+        }
+
+        /// `module` and its submodules that have a file of their own. Test modules are none of them.
+        fn with_submodules(&self, module: Path) -> Vec<Path> {
+            let Some(names) = self.names(&module) else {
+                return Vec::new();
+            };
+            let submodules = names.modules.iter().flat_map(|name| {
+                let mut submodule = module.clone();
+                submodule.push(name.clone());
+                self.with_submodules(submodule)
+            });
+            let submodules: Vec<_> = submodules.collect();
+            std::iter::once(module).chain(submodules).collect()
+        }
+    }
+
+    fn read_module(module: &str) -> Option<String> {
+        let source = crate::test_scan::repo_root().join("module/src");
+        let file = module.replace("::", "/");
+        let files = if module.is_empty() {
+            vec!["lib.rs".to_string()]
+        } else {
+            vec![format!("{file}.rs"), format!("{file}/mod.rs")]
+        };
+        files
+            .iter()
+            .find_map(|file| std::fs::read_to_string(source.join(file)).ok())
+    }
+
+    #[test]
+    fn shared_creature_code_names_no_new_script() {
+        let tree = Tree::new(&read_module);
+        let mut wrong = Vec::new();
+        let mut budgets: HashMap<&str, usize> = SCRIPT_PATHS
+            .iter()
+            .map(|(module, budget, _)| (*module, *budget))
+            .collect();
+        for root in SHARED_CODE {
+            let modules = tree.with_submodules(path(root));
+            assert!(!modules.is_empty(), "{root} is gone");
+            for module in modules {
+                let scripts = tree.scripts(&module);
+                let module = module.join("::");
+                let budget = budgets.remove(module.as_str()).unwrap_or(0);
+                if scripts.len() != budget {
+                    wrong.push(format!(
+                        "{module}: {} paths into scripts, budget {budget}: {}",
+                        scripts.len(),
+                        scripts.join(", ")
+                    ));
+                }
+            }
+        }
+        wrong.extend(
+            budgets
+                .keys()
+                .map(|module| format!("{module}: no such module")),
+        );
+        assert!(
+            wrong.is_empty(),
+            "shared creature code names scripts in other places than SCRIPT_PATHS says:\n  {}\nCall \
+             a hook that the script implements, or move the rule into data, so that shared code \
+             names no boss. A module that serves every creature goes in SHARED_MODULES. Lower a \
+             budget when a path goes.",
+            wrong.join("\n  ")
+        );
+    }
+
+    #[test]
+    fn the_scan_follows_each_way_to_a_script_but_not_comments_tests_or_shared_modules() {
+        let read = |module: &str| {
+            let source = match module {
+                "" => "mod creatures;",
+                "creatures" => {
+                    "pub(crate) mod cycle; mod boss; mod raid; pub(crate) use raid::raid_hit;"
+                }
+                "creatures::cycle" => {
+                    "mod ctx; #[cfg(test)] mod harness; use super::boss as chief;"
+                }
+                "creatures::cycle::ctx" => {
+                    "use crate::creatures::{boss, cycle::{self, step}, raid::{Phase, rage as roar}};
+                     use super::*;
+                     fn f(ctx: &ReducerContext, boss_guid: u64) {
+                         crate::creatures::boss::holds(ctx);
+                         super::super::boss::holds(ctx);
+                         self::boss::holds(ctx);
+                         if matches!(phase, Phase::Two) { roar(ctx); }
+                         crate::creatures::raid_hit(ctx);
+                         chief::holds(ctx);
+                         cycle::step(ctx); step(ctx); ctx.boss(boss_guid); std::mem::take(ctx);
+                         // crate::creatures::boss::holds(ctx);
+                         log(\"crate::creatures::boss::holds\");
+                     }
+                     #[cfg(test)] mod tests { fn g() { crate::creatures::boss::holds(ctx); } }"
+                }
+                _ => return None,
+            };
+            Some(source.to_string())
+        };
+        let tree = Tree::new(&read);
+        let count = |scripts: &[String], name: &str| scripts.iter().filter(|s| *s == name).count();
+        let scripts = tree.scripts(&path("creatures::cycle::ctx"));
+        assert_eq!(count(&scripts, "creatures::boss"), 5, "{scripts:?}");
+        assert_eq!(count(&scripts, "creatures::raid"), 5, "{scripts:?}");
+        assert_eq!(scripts.len(), 10, "{scripts:?}");
+        assert_eq!(tree.scripts(&path("creatures::cycle")), ["creatures::boss"]);
+        assert_eq!(
+            tree.with_submodules(path("creatures::cycle")),
+            [path("creatures::cycle"), path("creatures::cycle::ctx")]
+        );
+    }
+}
