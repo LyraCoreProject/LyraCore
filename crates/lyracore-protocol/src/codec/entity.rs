@@ -23,6 +23,7 @@ use wow_world_messages::Guid;
 pub struct EntityView {
     pub guid: u64,
     pub map_id: u32,
+    pub instance_id: u64,
     pub zone_id: u32,
     pub watched_faction_index: Option<i32>,
     pub x: f32,
