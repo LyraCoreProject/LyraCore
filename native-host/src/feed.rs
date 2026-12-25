@@ -1110,13 +1110,32 @@ mod tests {
         assert!(mover.relay(0x0ee, &[2]));
         tokio::task::yield_now().await;
         assert!(take(&deliveries).is_none());
-        tokio::time::sleep(RELAY_FLUSH * 2).await;
+        // Then `send_relays` has nothing to do, so only the end of the feed can wake it.
+        tokio::time::sleep(RELAY_FLUSH * 4).await;
         assert_eq!(take(&deliveries).unwrap().packets[0].body[2], 2);
         drop(lifetime);
         tokio::time::timeout(Duration::from_secs(5), sending)
             .await
             .unwrap()
             .unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_relay_goes_out_after_a_permit_change_sent_the_queued_ones() {
+        let (feed, _viewer, deliveries) = granted_feed(&[SUBJECT]);
+        let (mover, _mover_deliveries) = feed.register(OTHER_VIEWER).unwrap();
+        permit(&feed, OTHER_VIEWER, SUBJECT, true);
+        let sending = tokio::spawn(send_relays(feed.clone()));
+        assert!(mover.relay(0x0ee, &[1]));
+        permit(&feed, OTHER_VIEWER, SUBJECT, true);
+        assert_eq!(take(&deliveries).unwrap().packets[0].body[2], 1);
+        // `send_relays` wakes for the first relay and finds an empty queue.
+        tokio::time::sleep(RELAY_FLUSH * 4).await;
+        assert!(take(&deliveries).is_none());
+        assert!(mover.relay(0x0ee, &[2]));
+        tokio::task::yield_now().await;
+        assert_eq!(take(&deliveries).unwrap().packets[0].body[2], 2);
+        sending.abort();
     }
 
     #[test]

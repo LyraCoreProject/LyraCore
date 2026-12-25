@@ -29,7 +29,7 @@ index 433af84..ececacf 100644
          let queries = ComputedQueries {
              updates,
 diff --git a/crates/engine/src/lib.rs b/crates/engine/src/lib.rs
-index 83c4c80..aa014fa 100644
+index 83c4c80..9189079 100644
 --- a/crates/engine/src/lib.rs
 +++ b/crates/engine/src/lib.rs
 @@ -113,8 +113,8 @@ fn record_metrics(
@@ -53,6 +53,34 @@ index 83c4c80..aa014fa 100644
                  handle_clone.sleep(TX_METRICS_RECORDING_INTERVAL).await;
                  loop {
                      match rx.try_recv() {
+@@ -143,3 +144,27 @@ pub fn spawn_tx_metrics_recorder(
+         .abort_handle();
+     (MetricsRecorderQueue { tx }, abort_handle)
+ }
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[tokio::test]
++    async fn the_metrics_recorder_wakes_after_a_quiet_time_and_ends_with_its_senders() {
++        let recorders = || tokio::runtime::Handle::current().metrics().num_alive_tasks();
++        let counters = Arc::new(EnumMap::from_fn(|workload| {
++            ExecutionCounters::new(&workload, &Identity::ZERO)
++        }));
++        let (queue, _) = spawn_tx_metrics_recorder(&spacetimedb_runtime::Handle::tokio_current());
++        for _ in 0..2 {
++            queue.send_metrics(None, None, None, None, counters.clone());
++            tokio::time::sleep(TX_METRICS_RECORDING_INTERVAL * 3).await;
++            // The recorder took the message and dropped its counters.
++            assert_eq!(Arc::strong_count(&counters), 1);
++        }
++        assert_eq!(recorders(), 1);
++        drop(queue);
++        tokio::time::sleep(TX_METRICS_RECORDING_INTERVAL).await;
++        assert_eq!(recorders(), 0);
++    }
++}
 diff --git a/crates/standalone/src/control_db.rs b/crates/standalone/src/control_db.rs
 index 0c9e467..5ff2d42 100644
 --- a/crates/standalone/src/control_db.rs
