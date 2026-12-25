@@ -230,7 +230,11 @@ impl Standalone {
         };
         standalone.wait_for_server();
         drop(startup);
-        (_, standalone.owner_token) = standalone.issue_identity();
+        standalone.owner_token = match native_host() {
+            Some(_) => fs::read_to_string(standalone.data_dir.join(OPERATOR_TOKEN))
+                .expect("the Native Host wrote no Operator token"),
+            None => standalone.issue_identity().1,
+        };
         standalone
     }
 
@@ -329,7 +333,7 @@ impl Standalone {
 
     pub fn publish_module_bytes(&mut self, wasm: &[u8]) {
         let database = self.database.clone();
-        self.publish(&database, wasm, true);
+        self.publish(&database, wasm);
     }
 
     /// `Err` holds the node's refusal; under `BreakClients` a node that plans no migration panics.
@@ -339,13 +343,7 @@ impl Standalone {
         policy: MigrationPolicy,
     ) -> Result<(), String> {
         let database = self.database.clone();
-        self.try_publish(&database, wasm, true, policy)
-    }
-
-    /// Publishes without a token, so the Shard's owner is an identity nobody holds.
-    pub fn publish_module_anonymous(&mut self) {
-        let database = self.database.clone();
-        self.publish(&database, module_bytes(), false);
+        self.try_publish(&database, wasm, policy)
     }
 
     pub fn publish_named_module_bytes(&mut self, database: &str, wasm: &[u8]) {
@@ -353,7 +351,7 @@ impl Standalone {
             self.storage == Storage::Disk,
             "named databases need durable storage"
         );
-        self.publish(database, wasm, true);
+        self.publish(database, wasm);
     }
 
     pub fn describe(&self) -> serde_json::Value {
@@ -586,9 +584,8 @@ impl Standalone {
         );
     }
 
-    fn publish(&mut self, database: &str, wasm: &[u8], owned: bool) {
-        if let Err(refusal) = self.try_publish(database, wasm, owned, MigrationPolicy::BreakClients)
-        {
+    fn publish(&mut self, database: &str, wasm: &[u8]) {
+        if let Err(refusal) = self.try_publish(database, wasm, MigrationPolicy::BreakClients) {
             panic!("{refusal}\n{}", self.log_tail());
         }
     }
@@ -597,10 +594,9 @@ impl Standalone {
         &mut self,
         database: &str,
         wasm: &[u8],
-        owned: bool,
         policy: MigrationPolicy,
     ) -> Result<(), String> {
-        let token = owned.then_some(self.owner_token.as_str());
+        let token = Some(self.owner_token.as_str());
         let node = |method: &str, path: &str, body: &[u8]| {
             lyracore_http::request(&self.address, method, path, token, None, body).unwrap_or_else(
                 |error| {
@@ -750,6 +746,14 @@ impl Drop for Standalone {
     }
 }
 
+/// The Native Host that runs the fixtures in place of the upstream standalone, if one is named.
+fn native_host() -> Option<OsString> {
+    std::env::var_os("LYRACORE_TEST_NATIVE_HOST").filter(|path| !path.is_empty())
+}
+
+/// The file in a data directory where a Native Host leaves the Operator's token.
+const OPERATOR_TOKEN: &str = "operator-token";
+
 fn spawn_node(
     spacetime: &OsString,
     cli_config: &Path,
@@ -765,19 +769,32 @@ fn spawn_node(
         .open(log_path)
         .expect("failed to open the standalone log");
     let log_err = log.try_clone().expect("failed to share the standalone log");
-    let mut command = Command::new(spacetime);
-    command
-        .args(["--config-path", cli_config.to_str().unwrap()])
-        .args([
-            "start",
-            "--listen-addr",
-            address,
-            "--data-dir",
-            data_dir.to_str().unwrap(),
-            "--jwt-key-dir",
-            signing_key_dir.to_str().unwrap(),
-            "--non-interactive",
-        ]);
+    let mut command = match native_host() {
+        Some(host) => {
+            let mut command = Command::new(host);
+            // Development reload loads a published Module once, where upstream loads it four times.
+            command.env("LYRACORE_NATIVE_DEV", "1").env(
+                "LYRACORE_NATIVE_OPERATOR_TOKEN",
+                data_dir.join(OPERATOR_TOKEN),
+            );
+            command
+        }
+        None => {
+            let mut command = Command::new(spacetime);
+            command.args(["--config-path", cli_config.to_str().unwrap()]);
+            command
+        }
+    };
+    command.args([
+        "start",
+        "--listen-addr",
+        address,
+        "--data-dir",
+        data_dir.to_str().unwrap(),
+        "--jwt-key-dir",
+        signing_key_dir.to_str().unwrap(),
+        "--non-interactive",
+    ]);
     if storage == Storage::Memory {
         command.arg("--in-memory");
     }

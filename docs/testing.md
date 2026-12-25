@@ -130,6 +130,12 @@ Upstream SpacetimeDB has no [Shard Start](../CONTEXT.md#realm-topology) and keep
 Tables on disk. The fixture build therefore starts its Shard at the end of `init`. A test that needs a
 second start calls `Standalone::start_shard_again`.
 
+`LYRACORE_TEST_NATIVE_HOST` names a [Native Host](#native-protocol-tier) binary that runs the fixtures in
+place of upstream. It loads a published Module once, where upstream loads it four times, so the tests take
+about a third less time. It also does a Shard Start of its own when a test restarts it. CI uses the binary
+that `native-host.yml` last built from the same inputs, and upstream when there is none. A test must pass
+on both.
+
 CI builds the Module first, so a build failure shows before any fixture starts. To run a whole target the
 same way:
 

@@ -222,7 +222,8 @@ impl DevModules {
 /// Leaves `bytes` at `file` and removes the programs stored before it, by any build.
 fn store(file: &Path, bytes: &[u8]) {
     let Some(dir) = file.parent() else { return };
-    let partial = file.with_extension("partial");
+    // Hosts that share this directory can store the same program at the same time.
+    let partial = file.with_extension(format!("{}.partial", std::process::id()));
     let written = std::fs::create_dir_all(dir)
         .and_then(|()| std::fs::write(&partial, bytes))
         .and_then(|()| std::fs::rename(&partial, file));
