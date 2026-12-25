@@ -132,8 +132,10 @@ impl Held {
     fn touch(&mut self, call: Timestamp, guid: u64, cell: Option<CellKey>) {
         self.sweep(call);
         if self.call != Some(call) {
-            let near = self.touched.drain().filter(|&(_, near)| near);
-            self.unsettled.extend(near.map(|(guid, _)| guid));
+            // `drain` would keep the capacity of the largest call.
+            let earlier = std::mem::take(&mut self.touched).into_iter();
+            self.unsettled
+                .extend(earlier.filter(|unit| unit.1).map(|unit| unit.0));
             self.call = Some(call);
         }
         *self.touched.entry(guid).or_default() |=

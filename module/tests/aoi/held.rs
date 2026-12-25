@@ -96,6 +96,31 @@ fn a_new_leg_and_a_new_veil_reach_the_next_scan() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB CLI and Wasm toolchain"]
+fn a_character_enters_and_leaves_stealth_between_the_moves_of_another() {
+    let (shard, _) = quiet_wolf("aoi-held-stealth");
+    let sneak = character(&shard, "Sneak", 1, 1, 0).to_string();
+    shard.assert_call("debug_spawn_player_entity", &[&sneak]);
+    // A wolf that attacks would end Stealth.
+    shard.assert_call("debug_clear_creatures", &["0"]);
+    let seen_after_a_move = |x: &str| {
+        teleport(&shard, x);
+        grants(&shard, &sneak, 0).len() == 1
+    };
+    let stealth = STEALTH.to_string();
+
+    assert!(seen_after_a_move("-41"));
+    for _ in 0..2 {
+        shard.assert_call("debug_force_cast", &[&sneak, &stealth]);
+        assert!(!seen_after_a_move("-40"));
+        write(&shard, &sneak, "unveil", true, true);
+        assert!(!seen_after_a_move("-41"), "Stealth ended in a failed call");
+        shard.assert_call("debug_shed_spell_auras", &[&sneak, &stealth]);
+        assert!(seen_after_a_move("-40"));
+    }
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB CLI and Wasm toolchain"]
 fn an_edit_by_sql_drops_what_is_held() {
     let (shard, wolf) = quiet_wolf("aoi-held-sql");
     shard.assert_sql(&format!(
