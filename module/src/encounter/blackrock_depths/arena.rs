@@ -198,11 +198,12 @@ fn finish(ctx: &ReducerContext, i: u64) {
         {
             crate::quest::credit_kill(ctx, p.guid, 16166, 0);
         }
+        // ScriptedInstance::DoRespawnGameObject defaults to one minute.
         let _ = crate::gameobject::summon_from_relay(
             ctx,
             (MAP, i),
             packed_gameobject_spawn_guid(399068),
-            0,
+            60,
         );
     }
 }

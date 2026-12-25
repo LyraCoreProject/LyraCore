@@ -129,9 +129,8 @@ pub(super) fn update(ctx: &ReducerContext) {
             expires_micros: created_micros + i64::from(duration_minutes) * MICROS_PER_MINUTE,
         };
         let auction_id = insert_active_auction(ctx, &listing);
-        ctx.db
-            .game_auction_operation_receipt()
-            .insert(receipt_from_listing(listing, auction_id));
+        store_receipt(ctx, receipt_from_listing(listing, auction_id))
+            .expect("a new Listing has a new operation id");
     }
 }
 

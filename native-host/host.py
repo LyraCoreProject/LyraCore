@@ -71,9 +71,10 @@ class Host:
         self.data = run / 'data'
         self.data.mkdir()
         self.share_compile_cache()
+        # The Host ignores `level` when there are directives, so each target that a check reads needs one.
         config = ('[logs]\nlevel = "WARN"\n'
                   'directives = ["spacetimedb_standalone::native_world=debug", "spacetimedb_engine::snapshot=info", '
-                  '"spacetimedb::host::host_controller=info"]\n')
+                  '"spacetimedb_engine::retention=warn", "spacetimedb::host::host_controller=info"]\n')
         (self.data / 'config.toml').write_text(config + self.config)
         self.log_path = run / 'host.log'
         self.log = self.log_path.open('w')
