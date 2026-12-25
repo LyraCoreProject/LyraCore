@@ -143,6 +143,17 @@ same rows. Publish a Module that starts; the ports admit players at once, withou
 the Shard answers no SQL and no reducer, but `GET /v1/database/<name>/logs` returns its log and
 `/v1/ping` shows the Host is up.
 
+### Going back to 0.1.0
+
+A later 0.1 Module lets parts of an unwatched world rest, in ways that the 0.1.0 Module does not know.
+To publish the 0.1.0 Module over the same data, do these steps in this order:
+
+1. Publish the 0.1.0 Module to every Shard.
+2. Call `debug_repair_after_publish` on every Shard. It arms the creature, melee and Aura timers that a
+   [dozing Shard](schema.md#a-dozing-shard) had slowed or removed.
+3. Restart the Native Host once. Until then, sleeping patrols are missing from the world, and some
+   creatures do not pulse their Auras. The restart ends every World Session, as the next section says.
+
 ### What a restart ends
 
 A Host start, and a restart of the Module after a panic, is a Shard Start

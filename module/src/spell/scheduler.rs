@@ -648,6 +648,10 @@ pub fn tick_auras(ctx: &ReducerContext, _schedule: AuraSchedule) {
     if !crate::time::scheduler_authorized(ctx) {
         return;
     }
+    aura_pass(ctx);
+}
+
+pub(crate) fn aura_pass(ctx: &ReducerContext) {
     crate::native::aura::relay_scope(ctx, || tick_auras_in_scope(ctx));
 }
 

@@ -1230,6 +1230,7 @@ impl Scenario {
             sense_secs: crate::creatures::MOVE_TICK_SECS
                 * crate::creatures::SENSE_EVERY_N_TICKS as f32,
             beat: None,
+            dozing: false,
             scope,
         }
     }
@@ -1243,6 +1244,7 @@ impl Scenario {
             cadence: TickCadence::for_interval(now_micros as i64, interval_micros),
             sense_secs: crate::creatures::sense_period_secs_for_interval(interval_micros),
             beat: None,
+            dozing: false,
             scope,
         }
     }
@@ -5668,6 +5670,27 @@ fn a_ground_wanderer_rests_after_landing_then_takes_short_steps() {
         w.at(WOLF).leg_ends_ms,
         (HALF_WAY / 1000) as u32 + 6401 + 2401 + 50
     );
+}
+
+#[test]
+fn a_dozing_pass_ends_a_leg_and_sets_no_creature_off() {
+    let mut w = idle_wolf(p(0.0, 0.0, 10.0), true)
+        .wander_distance(WOLF, WANDER_RADIUS)
+        .rolls([0, u32::MAX, 0, 2, 0, 0]);
+    fire(&mut w, 0);
+    assert!(w.has_leg(WOLF));
+    for _ in 0..3 {
+        w.now_micros.set(w.now_micros.get() + 4_000_000);
+        let tick = TickContext {
+            dozing: true,
+            ..w.tick(true, catch_all())
+        };
+        run_cycle(&mut w, tick);
+    }
+    assert!(!w.has_leg(WOLF));
+    assert_eq!(w.effects().len(), 1);
+    fire(&mut w, 0);
+    assert_eq!(w.effects().len(), 2, "the first pass after the doze");
 }
 
 #[test]

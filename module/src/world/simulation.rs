@@ -110,6 +110,9 @@ impl WorldEntity {
         self.world_entry_micros = crate::time::now(ctx).to_micros_since_unix_epoch();
         self.stamp_simulation();
         let entity = ctx.db.game_world_entity().insert(self);
+        if entity.is_player() {
+            crate::doze::wake(ctx);
+        }
         crate::pass::forget_unit(entity.guid);
         CreatureTickCell::sync(ctx, None, &entity);
         #[cfg(feature = "conformance_test_fixture")]

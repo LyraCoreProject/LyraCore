@@ -2812,7 +2812,35 @@ In a conformance build the virtual clock drives every scheduled table that is no
 
 Packages get a periodic hook without a table of their own: `game_tick_pass!` runs at the end of
 each catch-all `tick_creatures` firing of slice 0, every 500 ms, after all core passes, and must
-quantize itself for a slower cadence.
+quantize itself for a slower cadence. In a [dozing Shard](#a-dozing-shard) it runs every 4 seconds.
+
+<a id="a-dozing-shard"></a>
+### A dozing Shard
+
+A Shard dozes when no Character body has been in it for 60 seconds. A bot and a Character whose
+connection dropped have a body, so they keep it awake.
+
+In a dozing Shard the catch-all row of `game_creature_move_schedule` fires every 4 seconds, and
+`game_melee_schedule` and `game_aura_schedule` have no row. The slow creature pass does only this:
+
+- It ends the legs that are under way. After that, creatures stand still and do not fight.
+- It runs the scripts that Core steps in this pass, so a scene plays on and leaves no backlog.
+- It runs due work: respawns, corpse decay, regeneration, GameObject timers and scripts, and the
+  Aura pass.
+- It runs the Package tick passes.
+- It asks again whether a Character is here, so a missed wake lasts at most 4 seconds.
+
+So a respawn, a corpse's decay or a GameObject's reset can come up to 4 seconds late. Every other
+timer keeps its pace: Mail, Auctions, Game Events, transports, raid resets, Instance removal, honor,
+weather, item lifetimes, summon ends, relay scripts, Peer Calls and Character Transfer.
+
+`module/src/doze.rs` holds the rule. `WorldEntity::register` ends the doze in the transaction that
+places the Character, and the first creature pass follows within 125 ms.
+`debug_repair_after_publish` ends it too, and an empty Shard dozes again 60 seconds later. A change
+of pace deletes the timer row and inserts it with a new `scheduled_id`. **Never update a repeating
+timer in place in a transaction that can fail:** after the rollback the timer stays silent until a
+restart. A Shard whose creature pass has another interval, or that runs on the virtual clock of a
+conformance build, never dozes.
 
 ## 6. Descriptor field indices
 

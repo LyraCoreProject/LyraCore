@@ -51,6 +51,12 @@ reason = "A player cannot see a hidden object, and the scene that shows it wakes
 source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Maps/Map.cpp"
 
 [[deliberate_deviations]]
+id = "an_empty_shard_dozes"
+result = "When no Character has been in a Shard for 60 seconds, its creatures end the walk they are on and then stand still until a Character enters. They do not patrol, fight or run their combat AI. A respawn, a corpse's decay, a GameObject's reset or the end of an Aura comes up to 4 seconds late. The Reference Server keeps updating the areas that active objects hold loaded, and it does not update any other area."
+reason = "Nobody is there to see it. The transaction that places a Character starts everything again, and the first creature pass follows within 125 milliseconds, before the client has shown the world. A patrol goes on from where it stood."
+source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Maps/Map.cpp"
+
+[[deliberate_deviations]]
 id = "pool_replacement_comes_up_at_once"
 result = "A creature that takes a pool place comes up as soon as the place is its to fill: at once from a member a Game Event hides, at once into an empty place as an event stop returns it, and from a dead member at that member's respawn time. The Reference Server does so where a Character has the area loaded; elsewhere it saves a replacement a respawn time one respawn delay away. The place of a dead member is rolled as its corpse goes, not as it respawns, so a member an event returns between the two cannot win that roll. It is also rolled where no Character is near, while the Reference Server, if the area unloads first, brings the dead member itself back when it loads again."
 reason = "The Module has no unloaded areas, so a replacement has one timing: the one a Character who is there sees."
@@ -4268,3 +4274,28 @@ rung = "unit"
 path = "module/tests/guardians.rs"
 function = "a_guardian_without_a_lifetime_runs_no_timer_and_leaves_an_owner_out_of_range"
 rung = "durable_module"
+
+[[tests]]
+path = "module/tests/doze.rs"
+function = "a_shard_dozes_a_minute_after_its_last_character"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/doze.rs"
+function = "a_failed_world_entry_leaves_every_timer_of_a_dozing_shard_running"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/doze.rs"
+function = "a_dozing_shard_survives_a_restart_and_a_repair_wakes_it"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/doze.rs"
+function = "a_letter_an_auction_and_a_respawn_come_due_in_a_dozing_shard"
+rung = "durable_module"
+
+[[tests]]
+path = "module/src/creatures/cycle/harness.rs"
+function = "a_dozing_pass_ends_a_leg_and_sets_no_creature_off"
+rung = "unit"
