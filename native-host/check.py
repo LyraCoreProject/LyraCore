@@ -16,7 +16,7 @@ import admission
 import crash
 from eventai_speech import check_eventai_speech
 from headless import (AUTH_CHALLENGE, INSTANT_LOGOUT, Logon, cast, creates, creates_for, destroys, item_pointer, packed_guid, read_exact,
-                      gameobject_guid, out_of_range, spell_go_misses, spell_go_parts, spell_id, teleport_ack, values)
+                      gameobject_guid, out_of_range, spell_go_misses, spell_go_parts, spell_id, teleport_ack, update_blocks, values)
 from host import CACHE_ENV, MODULE, TRANSFER_SECONDS, Host, warm_compile_cache
 from http_door import check_http_door
 from operator_items import check_operator_items
@@ -247,9 +247,9 @@ def check_charge_movement(host):
 
 def assert_turned_to_bones(packets, corpse):
     """vmangos Map::RemoveCorpses: DESTROY the body, then CREATE_OBJECT2 bones with CORPSE_FIELD_FLAGS 0x05."""
-    seen = [(opcode, body[5] if opcode == 0xa9 else None) for opcode, body in packets
-            if (opcode == 0xaa and corpse in destroys([(opcode, body)])) or corpse in creates([(opcode, body)])]
-    assert seen == [(0xaa, None), (0xa9, 3)], seen
+    seen = [(index, None) for index, packet in enumerate(packets) if corpse in destroys([packet])]
+    seen += [(index, block[0]) for index, block in creates_for(packets, corpse)]
+    assert [kind for _, kind in sorted(seen)] == [None, 3], seen
     assert values(packets, corpse, create=True)[35] == 0x05
     assert not any(opcode == 0x216 for opcode, _ in packets)
 
@@ -1590,7 +1590,7 @@ def check_duels(host):
             for participant in [first_guid, second_guid]:
                 fields = values(received, participant)
                 assert fields[188] | fields[189] << 32 == flag
-            assert received.index((0x167, struct.pack('<QQ', flag, first_guid))) > next(i for i, (opcode, body) in enumerate(received) if opcode == 0xa9 and body[5] in (2, 3) and packed_guid(body[6:]) == flag)
+            assert received.index((0x167, struct.pack('<QQ', flag, first_guid))) > creates_for(received, flag)[0][0]
         observed = watcher.collect()
         assert not duel_packets(observed) and flag not in creates(observed)
         return flag
@@ -2040,11 +2040,10 @@ def check_transports(host):
     transport = (0x1FC0 << 48) | entry
 
     def transport_create(packets):
-        for index, (opcode, body) in enumerate(packets):
-            if opcode == 0xa9 and body[5] in (2, 3) and packed_guid(body[6:]) == transport:
-                offset = 7 + body[6].bit_count()
-                assert body[4] == 1 and body[offset:offset + 2] == bytes([5, 0x52])
-                return index, struct.unpack_from('<I', body, offset + 2 + 16 + 4)[0]
+        for index, block in creates_for(packets, transport):
+            offset = 2 + block[1].bit_count()
+            assert packets[index][1][4] == 1 and block[offset:offset + 2] == bytes([5, 0x52])
+            return index, struct.unpack_from('<I', block, offset + 2 + 16 + 4)[0]
         return None
 
     def peer_movement(packets, guid):
@@ -5233,6 +5232,20 @@ def check_aoi(host):
     assert creates(peer.collect()).count(guid) == 1
 
 
+def check_compressed_updates(host):
+    client = host.enter_world('Native', at=(0, 0, 0, 0))
+    wolves = [spawn(host, client.guid, 51000, distance) for distance in range(30, 54, 2)]
+    client.collect()
+    peer = host.enter_world('Peer', at=(0, 10, 0, 0))
+    assert peer.compressed_updates, 'world entry sent no compressed update'
+    assert {packed_guid(block[1:]) for _, block in update_blocks(peer.entered)} >= {client.guid, peer.guid, *wolves}
+    received = peer.compressed_updates
+    for wolf in wolves:
+        host.call('debug_regrant_unit', [wolf, False, 0, 1])
+        assert creates_for(peer.collect(), wolf)[0][1] == creates_for(peer.entered, wolf)[0][1]
+    assert peer.compressed_updates == received, 'a lone CREATE was compressed'
+
+
 def check_auras(host):
     client, peer = native_and_peer(host, at=(0, 0, 0, 0))
     peer_guid = peer.guid
@@ -6424,7 +6437,7 @@ def named(*checks):
 # These checks share one seeded Host and run in this order, with reset() after each.
 SHARED = named(
     check_operator_reducers, check_operator_items, check_operator_spells, check_operator_creatures, check_operator_characters, check_logon, check_character_create, check_queries, check_inspection, check_visibility,
-    check_inventory, check_creature_catalogue, check_pet_level_scaling, check_spell_source_behavior, check_gossip_submenus, check_enchantments, check_quest_chain, check_quest_items, check_group_loot, check_aoi, check_auras, check_ground_cast_go, check_melee,
+    check_inventory, check_creature_catalogue, check_pet_level_scaling, check_spell_source_behavior, check_gossip_submenus, check_enchantments, check_quest_chain, check_quest_items, check_group_loot, check_aoi, check_compressed_updates, check_auras, check_ground_cast_go, check_melee,
     check_casting, check_progression, check_taxi, check_death, check_environment, check_fatigue, check_social,
     check_channels, check_party, check_instance_resets,
     check_member_stats, check_guild, check_petitions, check_trade, check_duels, check_meeting_stones, check_mail,
