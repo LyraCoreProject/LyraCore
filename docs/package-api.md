@@ -2,7 +2,7 @@
 
 The Package API is the part of the Module a Package may name. A Package compiles into the Module
 wasm and can reach any `crate::` path the compiler resolves. This document says which of those paths
-core will keep working. `cargo test -p lyracore-module --test package_api_lint` reports paths
+core will keep working. `cargo test -p lyracore-source-scan --test package_api_lint` reports paths
 outside that contract.
 
 See [Packages](../packages/README.md) for installation instructions and
@@ -705,7 +705,7 @@ operation and import tables from `crate::tables`. The lint names the replacement
 
 ## The lint
 
-`cargo test -p lyracore-module --test package_api_lint` reads every Rust file under `packages/*/src/`
+`cargo test -p lyracore-source-scan --test package_api_lint` reads every Rust file under `packages/*/src/`
 and fails when a path reaches a crate root outside the [list above](#module-roots). Core `src/` is never
 linted. CI runs the lint with the Official Packages installed.
 
