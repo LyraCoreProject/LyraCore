@@ -10,6 +10,8 @@ LOGIN_FAILED = 0x41
 CROWD = 50
 SILENCE_SECONDS = 90
 PING_SECONDS = 30
+NEW_WORLD = 0x3e
+WORLD_PORT_ACK = 0xdc
 
 
 def check(host):
@@ -59,12 +61,16 @@ def check_crowd(host):
 
 
 def check_silence(host):
-    """A client that takes output but sends nothing is, to the Host, one whose link is gone."""
+    """A client that takes output but sends nothing is, to the Host, one whose link is gone. One that loads
+    a far teleport is silent for as long and stays."""
     host.account('SELECTING')
     selecting = host.connect('SELECTING')
     assert selecting.read()[0] == 0x1ee
     mover = host.enter_world('Mover', at=(0, 0, 0, 0))
     idle = host.enter_world('Idle', at=(0, 5, 0, 0))
+    loading = host.enter_world('Loading', at=(0, 5, 0, 0))
+    host.call('debug_teleport', [loading.guid, 1, 20, 0, 0, 0])
+    assert any(opcode == NEW_WORLD for opcode, _ in loading.collect(auto_ack=False))
     silent = host.enter_world('Silent', at=(0, 5, 0, 0))
     silent.socket.settimeout(30)
     started = time.monotonic()
@@ -102,5 +108,7 @@ def check_silence(host):
     time.sleep(5)
     for client in (idle, selecting):
         client.collect()
+    loading.send(WORLD_PORT_ACK)
+    assert loading.guid in creates(loading.collect()), 'the far teleport did not finish'
     host.wait_until(lambda: sorted(host.rows('SELECT character_guid FROM game_native_player'))
-                    == sorted([[mover.guid], [idle.guid]]), 'the silent World Session did not end alone')
+                    == sorted([[mover.guid], [idle.guid], [loading.guid]]), 'the silent World Session did not end alone')

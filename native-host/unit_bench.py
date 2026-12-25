@@ -22,7 +22,7 @@ import time
 
 from headless import AUTH_CHALLENGE, KEY, auth_session
 from host import MODULE, Host
-from load import Client, usage
+from load import Client, keep_alive, usage
 
 TRACKED_REDUCERS = ('tick_creatures', 'tick_melee', 'native_world_motion', 'native_world_receive')
 DURATION = 'spacetime_reducer_plus_query_duration_sec'
@@ -69,7 +69,6 @@ MOVEMENT_IDLE, MOVEMENT_RANDOM = 0, 1
 SPAWN_BATCH = 256
 # World opcodes: MSG_MOVE_START_FORWARD, MSG_MOVE_STOP, MSG_MOVE_HEARTBEAT, CMSG_ATTACKSTOP.
 START_FORWARD, STOP, HEARTBEAT, ATTACK_STOP = 0xb5, 0xb7, 0xee, 0x142
-PING = 0x1dc
 MOVEFLAG_FORWARD = 0x1
 FACING_CREATURE = math.pi / 2
 # One client clock for every movement the benchmark sends; the Module drops a movement older than the last.
@@ -663,14 +662,6 @@ async def end_combat(host, clients):
     host.sql('DELETE FROM game_melee_attack')
     host.sql('DELETE FROM game_threat')
     host.sql(f'UPDATE game_world_entity SET health = {HEALTH}, power = 0, regeneration_pending = false WHERE max_health = {HEALTH}')
-
-
-async def keep_alive(clients):
-    """Pings as a client does: the Host ends a World Session after 90 s without a packet."""
-    while True:
-        await asyncio.sleep(30)
-        for client in clients:
-            client.send(PING, struct.pack('<II', 0, 0))
 
 
 async def run(host, args):
