@@ -2388,7 +2388,8 @@ pulses are held, because nobody sees them.
   that holds a copy, is awake.
 
 An older Module leaves a held tick alone. After a publish back to one without a Host restart, such a
-creature does not pulse until it respawns.
+creature does not pulse until it respawns. A timed Aura that casts a spell at each tick, and was held,
+does not end before the respawn or the restart either.
 
 ### Channel per-second cost
 
