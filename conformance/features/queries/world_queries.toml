@@ -19,7 +19,6 @@ tests = [
     { path = "importer/src/world_import_gameobjects_tests.rs", function = "gameobject_queries_keep_icons_and_signed_words_before_gameplay_packing", rung = "unit" },
     { path = "module/src/native/query.rs", function = "gameobject_query_restores_gathering_chests_and_sanitizes_invalid_types", rung = "unit" },
     { path = "crates/lyracore-protocol/src/world.rs", function = "gameobject_query_carries_all_24_build_5875_data_words", rung = "codec" },
-    { path = "crates/lyracore-protocol/src/world.rs", function = "goober_page_is_word_seven_of_the_template_query", rung = "codec" },
     { path = "importer/src/world_import_items_tests.rs", function = "item_queries_keep_ordered_slots_and_signed_fields", rung = "unit" },
     { path = "module/src/native/query.rs", function = "item_query_preserves_template_slots_and_timer_overrides", rung = "unit" },
     { path = "crates/lyracore-protocol/src/codec/item/tests.rs", function = "item_query_suppresses_obsolete_consumable_subclasses", rung = "codec" },

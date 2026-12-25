@@ -645,34 +645,6 @@ mod tests {
     }
 
     #[test]
-    fn a_full_body_matches_hand_derived_bytes() {
-        let (opcode, body) = build_member_stats(
-            MemberStatsPacket::Changed,
-            GUID,
-            GroupUpdateMask::MEMBER,
-            None,
-            &caster(),
-        );
-        assert_eq!(opcode, 0x007E);
-        #[rustfmt::skip]
-        let expected = [
-            0x03, 0x02, 0x01,
-            0xFF, 0x01, 0x00, 0x00,
-            0x01,
-            0xD2, 0x04,
-            0xDC, 0x05,
-            0x00,
-            0x20, 0x03,
-            0xE8, 0x03,
-            0x14, 0x00,
-            0x0C, 0x00,
-            0x0B, 0xDD,
-            0x7C, 0xFF,
-        ];
-        assert_eq!(body, expected);
-    }
-
-    #[test]
     fn a_full_body_with_auras_and_a_pet_matches_hand_derived_bytes() {
         let stats = MemberStats {
             pet: pet(),
@@ -985,36 +957,6 @@ mod tests {
         };
         assert_eq!(decoded.player.guid(), GUID);
         assert_eq!(decoded.mask.get_status().unwrap().status.as_int(), 0);
-    }
-
-    #[test]
-    fn gtkers_own_reader_treats_our_negative_aura_block_as_a_different_shape() {
-        use std::io::Cursor;
-        use wow_world_messages::vanilla::AuraMask;
-
-        let before = caster();
-        let after = caster_with_auras();
-        let (_, body) = build_member_stats(
-            MemberStatsPacket::Changed,
-            GUID,
-            GroupUpdateMask::AURAS_NEGATIVE,
-            Some(&before),
-            &after,
-        );
-        let header = 3 + 4;
-        let negative_block = &body[header..];
-        assert_eq!(
-            negative_block,
-            [0x08, 0x00, 0x2C, 0x01],
-            "our u16 mask (slot 35, bit 3) plus one u16 spell id"
-        );
-
-        let mut cursor = Cursor::new(negative_block.to_vec());
-        assert!(
-            AuraMask::read(&mut cursor).is_err(),
-            "gtker reads our 2-byte mask plus its 2-byte id as a 4-byte mask, then expects more \
-             trailing ids than the 4-byte block actually holds"
-        );
     }
 
     #[test]

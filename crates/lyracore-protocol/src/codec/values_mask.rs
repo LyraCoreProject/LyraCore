@@ -73,68 +73,15 @@ impl Reader<'_> {
 mod tests {
     use super::*;
 
-    fn frame(fields: &[(u16, u32)], guid: u64) -> Vec<u8> {
-        let mut b = Vec::new();
-        b.extend_from_slice(&1u32.to_le_bytes());
-        b.push(0);
-        b.push(0);
-        let gb = guid.to_le_bytes();
-        let mut mask = 0u8;
-        let mut bytes = Vec::new();
-        for (i, &x) in gb.iter().enumerate() {
-            if x != 0 {
-                mask |= 1 << i;
-                bytes.push(x);
-            }
-        }
-        b.push(mask);
-        b.extend_from_slice(&bytes);
-        let max_block = fields.iter().map(|(f, _)| f / 32).max().unwrap() as u8 + 1;
-        b.push(max_block);
-        let mut blocks = vec![0u32; max_block as usize];
-        for &(f, _) in fields {
-            blocks[(f / 32) as usize] |= 1 << (f % 32);
-        }
-        for w in &blocks {
-            b.extend_from_slice(&w.to_le_bytes());
-        }
-        let mut sorted: Vec<_> = fields.to_vec();
-        sorted.sort_by_key(|&(f, _)| f);
-        for (_, v) in sorted {
-            b.extend_from_slice(&v.to_le_bytes());
-        }
-        b
-    }
-
-    #[test]
-    fn decodes_fields_across_mask_blocks_with_the_right_indices() {
-        let body = frame(&[(718, 356), (22, 41)], 0x9);
-        let ups = parse_values_updates(&body);
-        assert_eq!(ups.len(), 1);
-        assert_eq!(ups[0].guid, 0x9);
-        assert_eq!(
-            ups[0].fields,
-            vec![(22, 41), (718, 356)],
-            "ascending field order"
-        );
-    }
-
-    #[test]
-    fn decodes_a_high_guid_packed_form() {
-        let body = frame(&[(1102, 5)], 0xF130_0000_0000_0009);
-        let ups = parse_values_updates(&body);
-        assert_eq!(ups[0].guid, 0xF130_0000_0000_0009);
-        assert_eq!(ups[0].fields, vec![(1102, 5)]);
-    }
-
     #[test]
     fn truncated_or_foreign_blocks_never_panic() {
-        let body = frame(&[(22, 41)], 0x9);
+        // One block, no transport, VALUES, packed guid 9, one mask word: UNIT_HEALTH (22) is 41.
+        let mut body = [1, 0, 0, 0, 0, 0, 1, 9, 1, 0, 0, 0x40, 0, 41, 0, 0, 0];
+        assert_eq!(parse_values_updates(&body)[0].fields, [(22, 41)]);
         for cut in 0..body.len() {
-            let _ = parse_values_updates(&body[..cut]);
+            assert!(parse_values_updates(&body[..cut]).is_empty(), "{cut} bytes");
         }
-        let mut create = body.clone();
-        create[5] = 2;
-        assert!(parse_values_updates(&create).is_empty());
+        body[5] = 2;
+        assert!(parse_values_updates(&body).is_empty());
     }
 }

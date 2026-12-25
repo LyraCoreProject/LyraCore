@@ -1131,11 +1131,15 @@ fn fixture_entry_preserves_login_credentials_and_refuses_the_old_fixture_key() {
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_later_transaction_delivers_packets_without_another_client_request() {
+    use lyracore_protocol::codec::build_values_update_raw;
+    use lyracore_protocol::codec::update_mask::{idx, UpdateMaskValues};
     let (shard, guid, _) = fixture("native-conformance-later");
     let mut connection = enter(&shard, guid);
     assert!(!connection.drain_packets().is_empty());
     shard.assert_call("debug_set_money", &[&guid.to_string(), "12345"]);
-    let (_, expected) = lyracore_protocol::codec::build_coinage_values(guid, 12345);
+    let mut money = UpdateMaskValues::new();
+    money.set_u32(idx::PLAYER_FIELD_COINAGE, 12345);
+    let (_, expected) = build_values_update_raw(guid, &money);
     let deadline = std::time::Instant::now() + Duration::from_secs(5);
     let mut rows = Vec::new();
     while std::time::Instant::now() < deadline {
