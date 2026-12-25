@@ -104,7 +104,7 @@ class FetchTests(unittest.TestCase):
             get.assert_called_once_with("https://nightly.link/vmangos/core/actions/artifacts/88.zip",
                                         "application/octet-stream")
             Path(report["sqlite_path"]).write_bytes(b"changed")
-            with self.assertRaisesRegex(ValueError, "SQLite SHA-256"):
+            with self.assertRaisesRegex(ValueError, "SQLite SHA-256.*Delete .*mangos.sqlite and run the import"):
                 FETCH.fetch_locked(self.output, self.lock)
 
     def test_locked_fetch_refuses_changed_artifact_and_local_substitute(self):
@@ -139,9 +139,25 @@ class FetchTests(unittest.TestCase):
         self.pin()
         gone = HTTPError("https://nightly.link/", 410, "Gone", {}, None)
         with patch.object(FETCH, "request", side_effect=gone), self.assertRaisesRegex(
-                ValueError, "expired.*without --pinned.*LYRACORE_VMANGOS_SQLITE"):
+                ValueError, "expired.*LYRACORE_VMANGOS_SQLITE.*--latest") as raised:
             FETCH.fetch_locked(self.output, self.lock)
+        self.assertNotIn("--pinned", str(raised.exception))
         self.assertFalse((self.output / "current.json").exists())
+
+    def test_a_copy_from_another_project_replaces_an_expired_download(self):
+        data = self.pin()
+        with patch.dict(os.environ, {"LYRACORE_VMANGOS_SQLITE": ""}), \
+                patch.object(FETCH, "request", return_value=io.BytesIO(data)):
+            kept = FETCH.fetch_locked(self.output, self.lock)["sqlite_path"]
+        gone = HTTPError("https://nightly.link/", 404, "Not Found", {}, None)
+        with patch.dict(os.environ, {"LYRACORE_VMANGOS_SQLITE": kept}), \
+                patch.object(FETCH, "request", side_effect=gone):
+            report = FETCH.fetch_locked(self.root / "other-project", self.lock)
+        self.assertEqual(Path(report["sqlite_path"]).read_bytes(), self.sqlite)
+        self.assertNotEqual(report["sqlite_path"], kept)
+
+    def test_the_shipped_lock_names_a_downloadable_artifact(self):
+        self.assertEqual(FETCH.read_lock(FETCH.DEFAULT_LOCK)["format_version"], 2)
 
     def test_latest_does_not_depend_on_the_pinned_commit_still_being_reachable(self):
         self.pin()

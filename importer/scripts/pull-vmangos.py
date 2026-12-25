@@ -221,7 +221,10 @@ def fetch_locked(output, lock_path):
             destination.mkdir(exist_ok=True)
             os.replace(staged, sqlite)
     else:
-        verify_locked(sqlite, lock)
+        try:
+            verify_locked(sqlite, lock)
+        except (ValueError, sqlite3.Error) as error:
+            raise ValueError(f"{error}. Delete {sqlite} and run the import again") from error
     report = {**lock, "sqlite_path": str(sqlite), "matches_accepted_lock": True,
               "comparison_to_previous_lock": "matches", "source_profile_gate": "not evaluated by fetch"}
     write_json(output / "current.json", report)
@@ -240,9 +243,11 @@ def download_locked(lock, staging, sqlite):
     # specific public GitHub Actions artifact without a GitHub access token.
     artifact = staging / "artifact.zip"
     url = f"https://nightly.link/{REPOSITORY}/actions/artifacts/{lock['artifact_id']}.zip"
-    recovery = ("Run lyracore import without --pinned to use db_latest, or set "
-                "LYRACORE_VMANGOS_SQLITE to a local copy of the pinned SQLite file "
-                "and retry with --pinned. The copy must match the pinned SHA-256 digest.")
+    recovery = ("There are two ways forward. If you have a copy of this mangos.sqlite, for example "
+                "in the .import/vmangos folder of another project, set LYRACORE_VMANGOS_SQLITE to its "
+                "path and run lyracore import again. The copy must match the locked SHA-256 digest. "
+                "Without a copy, run lyracore import --latest. It takes the newest snapshot, "
+                "which is not tested with this version of LyraCore.")
     try:
         with request(url, "application/octet-stream") as source, artifact.open("xb") as target:
             while chunk := source.read(1024 * 1024):
@@ -250,7 +255,7 @@ def download_locked(lock, staging, sqlite):
                     raise ValueError("SQLite artifact exceeds 512 MiB")
                 target.write(chunk)
     except OSError as error:
-        raise ValueError(f"The pinned vmangos artifact for {lock['commit']} is unavailable "
+        raise ValueError(f"The tested vmangos snapshot for {lock['commit']} is unavailable "
                          f"and may have expired ({error}). {recovery}") from error
     if digest(artifact) != lock["artifact_sha256"]:
         raise ValueError(f"SQLite artifact SHA-256 digest differs from the accepted lock. {recovery}")
@@ -339,11 +344,11 @@ def fetch(output, lock_path=DEFAULT_LOCK, accept_lock=False):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Fetch the current vmangos SQLite snapshot without executing source SQL.")
+    parser = argparse.ArgumentParser(description="Fetch a vmangos SQLite snapshot without executing source SQL. Takes the newest one by default.")
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
     parser.add_argument("--lock", type=Path, default=DEFAULT_LOCK)
     mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--locked", action="store_true", help="require the exact accepted SQLite snapshot")
+    mode.add_argument("--locked", action="store_true", help="fetch the exact snapshot that vmangos.lock names")
     mode.add_argument("--accept-lock", action="store_true",
                       help="replace a version 1 lock after verification")
     args = parser.parse_args()
