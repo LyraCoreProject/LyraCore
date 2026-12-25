@@ -387,7 +387,7 @@ impl TableRows for WorldSource {
             .path()
             .filter(|path| !path.is_empty())
             .context("World Source has no file to hash")?;
-        crate::dump::sha256_hex(&std::fs::read(path)?)
+        crate::dump::sha256_file(Path::new(path))
     }
 }
 
