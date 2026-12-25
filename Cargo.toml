@@ -36,6 +36,11 @@ lyracore-source-scan = { path = "crates/lyracore-source-scan" }
 lyracore-test-support = { path = "crates/lyracore-test-support" }
 lyracore-package-delta = { path = "crates/lyracore-package-delta" }
 
+# Backtraces keep their file and line numbers. Full debug info adds half to the build directory and only
+# serves a debugger; set `CARGO_PROFILE_DEV_DEBUG=full` for a debugging session.
+[profile.dev]
+debug = "line-tables-only"
+
 # The Architecture Tests read and parse the whole source many times. Optimized, the run takes a
 # few seconds instead of more than twenty.
 [profile.dev.package.lyracore-source-scan]
