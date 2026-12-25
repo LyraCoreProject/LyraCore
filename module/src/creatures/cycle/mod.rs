@@ -279,6 +279,8 @@ pub(crate) struct TickContext {
     pub sense_secs: f32,
     /// `None` on a pass that is not sliced. Its idle creatures set off in the Sense firing.
     pub beat: Option<IdleBeat>,
+    /// Only due work runs: nobody is in the Shard to see a creature act.
+    pub dozing: bool,
     pub scope: TickScope,
 }
 
@@ -1047,6 +1049,9 @@ fn timed<W: CreatureWorld, T>(w: &mut W, pass: &'static str, f: impl FnOnce(&mut
 }
 
 pub(crate) fn run_cycle<W: CreatureWorld>(w: &mut W, tick: TickContext) -> CycleOutcome {
+    if tick.dozing {
+        return run_due_work(w, &tick);
+    }
     let TickSweep {
         active,
         pets,
@@ -1161,6 +1166,18 @@ pub(crate) fn run_cycle<W: CreatureWorld>(w: &mut W, tick: TickContext) -> Cycle
 
     CycleOutcome {
         awake: active.len(),
+        rows_visited: rows,
+    }
+}
+
+/// Creatures end the leg they are on and then stand still.
+fn run_due_work<W: CreatureWorld>(w: &mut W, tick: &TickContext) -> CycleOutcome {
+    let mut rows = vec![("advance", advance_legs(w, tick) as u64)];
+    rows.extend(w.run_due_world_maintenance());
+    rows.push(("regen*", regenerate(w, &[]) as u64));
+    w.run_package_passes();
+    CycleOutcome {
+        awake: 0,
         rows_visited: rows,
     }
 }
