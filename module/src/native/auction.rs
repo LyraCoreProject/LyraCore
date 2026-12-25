@@ -1,3 +1,5 @@
+use std::collections::{HashMap, HashSet};
+
 use lyracore_protocol::{
     codec,
     messages::{
@@ -630,6 +632,22 @@ fn known_recipe(ctx: &ReducerContext, viewer: &Viewer, item: &crate::ItemTemplat
             })
 }
 
+fn view(row: auctions::Auction) -> codec::AuctionView {
+    codec::AuctionView {
+        id: row.id,
+        item_entry: row.item_entry,
+        item_stack_count: row.item_stack_count,
+        item_enchant_id: row.item_enchant_id,
+        owner_guid: row.owner_guid,
+        start_bid: row.start_bid,
+        buyout: row.buyout,
+        highest_bidder_guid: row.highest_bidder_guid,
+        highest_bid: row.highest_bid,
+        expires_at_micros: row.expires_at.to_micros_since_unix_epoch(),
+        random_property_id: row.random_property_id,
+    }
+}
+
 fn page_for(
     ctx: &ReducerContext,
     viewer: &Viewer,
@@ -638,37 +656,45 @@ fn page_for(
     query: Query,
     session: SearchSession,
 ) -> (Vec<codec::AuctionView>, u32) {
-    use crate::auction::game_auction_lock;
-    use lyracore_shared::constants::localized_text::{ITEM, PROPERTY_SUFFIX};
-    let available = |id| {
-        auctions::available_for(
-            ctx.db.game_auction_lock().auction_id().find(id),
-            session.address,
-        )
-    };
-    // BuildListAuctionItems advances the unfiltered iterator before skipping locked rows.
-    let unfiltered = matches!(&query, Query::Browse(r) if r.name.is_empty()
-        && r.minimum_level.is_none() && r.maximum_level.is_none()
-        && r.item_class.is_none() && r.item_subclass.is_none() && r.quality.is_none()
-        && r.inventory_type.is_none() && !r.usable_only);
     let guid = viewer.guid;
-    let (mut rows, offset) = match &query {
+    let now = crate::time::now(ctx).to_micros_since_unix_epoch();
+    let listed = |row: &auctions::Auction| {
+        auctions::known_house(ctx, row.house)
+            && market_of(row.house) == market_of(house)
+            && row.expires_at.to_micros_since_unix_epoch() > now
+    };
+    let (rows, offset) = match query {
         Query::Browse(request) => {
             let auctions = ctx.db.game_auction();
             let houses = auctions.by_house();
-            let rows = match market_of(house) {
-                AuctionMarket::Alliance => houses.filter(1u32..=3).collect::<Vec<_>>(),
-                AuctionMarket::Horde => houses.filter(4u32..=6).collect(),
+            let rows: Box<dyn Iterator<Item = _>> = match market_of(house) {
+                AuctionMarket::Alliance => Box::new(houses.filter(1u32..=3)),
+                AuctionMarket::Horde => Box::new(houses.filter(4u32..=6)),
                 AuctionMarket::Neutral => {
-                    houses.filter(0u32).chain(houses.filter(7u32..)).collect()
+                    Box::new(houses.filter(0u32).chain(houses.filter(7u32..)))
                 }
             };
-            (rows, request.offset)
+            return browse_page(
+                rows.filter(listed),
+                &request,
+                guid,
+                session.locale,
+                &auctions::locked_against(ctx, session.address),
+                item_search(ctx, viewer, eligibility, &request, session.locale),
+                |property| suffix(ctx, session.locale, property),
+            );
         }
-        Query::Owner(offset) => (
-            ctx.db.game_auction().by_owner().filter(guid).collect(),
-            *offset,
-        ),
+        Query::Owner(offset) => {
+            let mut rows: Vec<_> = ctx
+                .db
+                .game_auction()
+                .by_owner()
+                .filter(guid)
+                .filter(listed)
+                .collect();
+            rows.sort_unstable_by_key(|row| row.id);
+            (rows, offset)
+        }
         Query::Bidder(offset, refresh) => {
             // vmangos counts refreshes in request order, even repeats, before current bids.
             let mut bids = ctx
@@ -682,10 +708,94 @@ fn page_for(
                 .iter()
                 .filter_map(|id| ctx.db.game_auction().id().find(*id))
                 .chain(bids)
+                .filter(listed)
                 .collect();
-            (rows, *offset)
+            (rows, offset)
         }
     };
+    let total = u32::try_from(rows.len()).unwrap_or(u32::MAX);
+    let page = rows.into_iter().skip(offset as usize).take(PAGE);
+    (page.map(view).collect(), total)
+}
+
+const PAGE: usize = 50;
+
+/// One page of the matching Listings, and their count. It asks `item` once per Item entry.
+fn browse_page(
+    listings: impl Iterator<Item = auctions::Auction>,
+    request: &codec::AuctionBrowseRequest,
+    viewer: u64,
+    locale: u8,
+    locked: &HashSet<u32>,
+    item: impl Fn(u32) -> Option<String>,
+    suffix: impl Fn(u32) -> Option<String>,
+) -> (Vec<codec::AuctionView>, u32) {
+    // BuildListAuctionItems advances the unfiltered iterator before skipping locked rows.
+    let unfiltered = request.name.is_empty()
+        && request.minimum_level.is_none()
+        && request.maximum_level.is_none()
+        && request.item_class.is_none()
+        && request.item_subclass.is_none()
+        && request.quality.is_none()
+        && request.inventory_type.is_none()
+        && !request.usable_only;
+    let search = request.name.to_lowercase();
+    let mut items = HashMap::new();
+    let mut names = HashMap::new();
+    let mut rows: Vec<_> = listings
+        .filter(|row| {
+            if request.usable_only && row.item_soulbound && row.owner_guid != viewer {
+                return false;
+            }
+            let name = items
+                .entry(row.item_entry)
+                .or_insert_with(|| item(row.item_entry));
+            let Some(name) = name else {
+                return false;
+            };
+            let property = row.random_property_id;
+            let named = search.is_empty()
+                || *names.entry((row.item_entry, property)).or_insert_with(|| {
+                    matches_name(locale, name, &search, || {
+                        (property != 0).then(|| suffix(property)).flatten()
+                    })
+                });
+            named && (unfiltered || !locked.contains(&row.id))
+        })
+        .map(view)
+        .collect();
+    rows.sort_unstable_by_key(|row| (row.buyout, row.id));
+    let total = u32::try_from(rows.len()).unwrap_or(u32::MAX);
+    let page = rows
+        .into_iter()
+        .skip(request.offset as usize)
+        .filter(|row| !unfiltered || !locked.contains(&row.id))
+        .take(PAGE)
+        .collect();
+    (page, total)
+}
+
+fn suffix(ctx: &ReducerContext, locale: u8, property: u32) -> Option<String> {
+    use lyracore_shared::constants::localized_text::PROPERTY_SUFFIX;
+    let row = ctx
+        .db
+        .game_item_random_property()
+        .property_id()
+        .find(property)?;
+    let mut suffix = row.suffix;
+    super::locale::apply(ctx, locale, PROPERTY_SUFFIX, property, &mut suffix);
+    Some(suffix)
+}
+
+/// Names an Item that passes every filter of `request` except the name.
+fn item_search<'a>(
+    ctx: &'a ReducerContext,
+    viewer: &'a Viewer,
+    eligibility: Option<&'a Eligibility>,
+    request: &'a codec::AuctionBrowseRequest,
+    locale: u8,
+) -> impl Fn(u32) -> Option<String> + 'a {
+    use lyracore_shared::constants::localized_text::ITEM;
     let proficiency = codec::learned_proficiency(viewer.class, &viewer.learned);
     let base_standing = |id: u32, race| {
         ctx.db
@@ -695,113 +805,42 @@ fn page_for(
             .filter(|faction| faction.reputation_index >= 0)
             .map(|faction| faction.base_standing_for(race, viewer.class))
     };
-    let name = if let Query::Browse(request) = &query {
-        request.name.to_lowercase()
-    } else {
-        String::new()
-    };
-    let now = crate::time::now(ctx).to_micros_since_unix_epoch();
-    rows.retain(|row| {
-        if !auctions::known_house(ctx, row.house)
-            || market_of(row.house) != market_of(house)
-            || row.expires_at.to_micros_since_unix_epoch() <= now
-        {
-            return false;
+    move |entry| {
+        let mut item = ctx.db.game_item_template().entry().find(entry)?;
+        let passes = in_category(request, &item)
+            && (!request.usable_only
+                || (meets_requirements(viewer, eligibility, proficiency, &item, base_standing)
+                    && !known_recipe(ctx, viewer, &item)));
+        if !passes {
+            return None;
         }
-        let Query::Browse(request) = &query else {
-            return true;
-        };
-        if !unfiltered && !available(row.id) {
-            return false;
+        if !request.name.is_empty() && !item.name.is_empty() {
+            super::locale::apply(ctx, locale, ITEM, entry, &mut item.name);
         }
-        ctx.db
-            .game_item_template()
-            .entry()
-            .find(row.item_entry)
-            .is_some_and(|mut item| {
-                if !name.is_empty() {
-                    if item.name.is_empty() {
-                        return false;
-                    }
-                    super::locale::apply(ctx, session.locale, ITEM, row.item_entry, &mut item.name);
-                }
-                const CHEST: u32 = 5;
-                const ROBE: u8 = 20;
-                request.minimum_level.is_none_or(|minimum| {
-                    item.required_level >= minimum
-                        && request
-                            .maximum_level
-                            .is_none_or(|maximum| item.required_level <= maximum)
-                }) && request.inventory_type.is_none_or(|wanted| {
-                    u32::from(item.inventory_type) == wanted
-                        || (wanted == CHEST && item.inventory_type == ROBE)
-                }) && request
-                    .item_class
-                    .is_none_or(|wanted| u32::from(item.class) == wanted)
-                    && request
-                        .item_subclass
-                        .is_none_or(|wanted| u32::from(item.subclass) == wanted)
-                    && request
-                        .quality
-                        .is_none_or(|wanted| u32::from(item.quality) >= wanted)
-                    && (!request.usable_only
-                        || ((!row.item_soulbound || row.owner_guid == viewer.guid)
-                            && meets_requirements(
-                                viewer,
-                                eligibility,
-                                proficiency,
-                                &item,
-                                base_standing,
-                            )
-                            && !known_recipe(ctx, viewer, &item)))
-                    && matches_name(session.locale, &item.name, &name, || {
-                        if row.random_property_id == 0 {
-                            return None;
-                        }
-                        ctx.db
-                            .game_item_random_property()
-                            .property_id()
-                            .find(row.random_property_id)
-                            .map(|mut property| {
-                                super::locale::apply(
-                                    ctx,
-                                    session.locale,
-                                    PROPERTY_SUFFIX,
-                                    row.random_property_id,
-                                    &mut property.suffix,
-                                );
-                                property.suffix
-                            })
-                    })
-            })
-    });
-    match query {
-        Query::Browse(_) => rows.sort_unstable_by_key(|row| (row.buyout, row.id)),
-        Query::Owner(_) => rows.sort_unstable_by_key(|row| row.id),
-        Query::Bidder(..) => {}
+        Some(item.name)
     }
-    let total = u32::try_from(rows.len()).unwrap_or(u32::MAX);
-    (
-        rows.into_iter()
-            .skip(offset as usize)
-            .filter(|row| !unfiltered || available(row.id))
-            .take(50)
-            .map(|row| codec::AuctionView {
-                id: row.id,
-                item_entry: row.item_entry,
-                item_stack_count: row.item_stack_count,
-                item_enchant_id: row.item_enchant_id,
-                owner_guid: row.owner_guid,
-                start_bid: row.start_bid,
-                buyout: row.buyout,
-                highest_bidder_guid: row.highest_bidder_guid,
-                highest_bid: row.highest_bid,
-                expires_at_micros: row.expires_at.to_micros_since_unix_epoch(),
-                random_property_id: row.random_property_id,
-            })
-            .collect(),
-        total,
-    )
+}
+
+fn in_category(request: &codec::AuctionBrowseRequest, item: &crate::ItemTemplate) -> bool {
+    const CHEST: u32 = 5;
+    const ROBE: u8 = 20;
+    // A maximum level counts only beside a minimum.
+    request.minimum_level.is_none_or(|minimum| {
+        item.required_level >= minimum
+            && request
+                .maximum_level
+                .is_none_or(|maximum| item.required_level <= maximum)
+    }) && request.inventory_type.is_none_or(|wanted| {
+        u32::from(item.inventory_type) == wanted || (wanted == CHEST && item.inventory_type == ROBE)
+    }) && request
+        .item_class
+        .is_none_or(|wanted| u32::from(item.class) == wanted)
+        && request
+            .item_subclass
+            .is_none_or(|wanted| u32::from(item.subclass) == wanted)
+        && request
+            .quality
+            .is_none_or(|wanted| u32::from(item.quality) >= wanted)
 }
 
 pub(crate) fn notice(ctx: &ReducerContext, row: &AuctionNotice) {
@@ -1050,6 +1089,239 @@ mod tests {
         assert!(matches_name(2, "Épée", "épée de l’ours", || Some(
             "de l’Ours".into()
         )));
+    }
+
+    const LOCALE: u8 = 1;
+
+    struct Market {
+        listings: Vec<auctions::Auction>,
+        items: HashMap<u32, crate::ItemTemplate>,
+        suffixes: HashMap<u32, String>,
+        locked: HashSet<u32>,
+        viewer: Viewer,
+    }
+
+    impl Market {
+        fn random(roll: &mut impl FnMut(u32) -> u32) -> Self {
+            const WORDS: [&str; 5] = ["Robe", "Blade", "Épée", "곰", ""];
+            let items = (1..=30)
+                .filter(|entry| entry % 10 != 0)
+                .map(|entry| {
+                    let name = WORDS[roll(5) as usize];
+                    let mut item = crate::ItemTemplate::blank(entry, name);
+                    item.class = [2, 4][roll(2) as usize];
+                    item.subclass = roll(3) as u8;
+                    item.quality = roll(4) as u8;
+                    item.required_level = roll(4) as u8 * 10;
+                    item.inventory_type = [5, 20, 1][roll(3) as usize];
+                    item.allowed_class = [1, 2, 3][roll(3) as usize];
+                    (entry, item)
+                })
+                .collect();
+            let suffixes = [(1, "of the Robe"), (2, "of the Bear"), (3, "")]
+                .map(|(id, suffix)| (id, suffix.to_owned()))
+                .into();
+            let listings: Vec<_> = (1..=roll(400))
+                .map(|id| auctions::Auction {
+                    id,
+                    item_entry: 1 + roll(30),
+                    item_soulbound: roll(4) == 0,
+                    owner_guid: 40 + u64::from(roll(4)),
+                    buyout: roll(20) * 100,
+                    random_property_id: roll(5),
+                    ..listing()
+                })
+                .collect();
+            let locked = (1..=400).filter(|_| roll(5) == 0).collect();
+            let viewer = Viewer {
+                guid: 42,
+                level: 25,
+                class: 1,
+                learned: vec![],
+            };
+            Self {
+                listings,
+                items,
+                suffixes,
+                locked,
+                viewer,
+            }
+        }
+
+        fn usable(&self, item: &crate::ItemTemplate) -> bool {
+            let proficiency = codec::learned_proficiency(self.viewer.class, &[]);
+            meets_requirements(&self.viewer, None, proficiency, item, |_, _| None)
+        }
+
+        fn page(
+            &self,
+            request: &codec::AuctionBrowseRequest,
+            read: impl Fn(u32),
+        ) -> (Vec<u32>, u32) {
+            let (rows, total) = browse_page(
+                self.listings.iter().rev().cloned(),
+                request,
+                self.viewer.guid,
+                LOCALE,
+                &self.locked,
+                |entry| {
+                    read(entry);
+                    let item = self.items.get(&entry)?;
+                    (in_category(request, item) && (!request.usable_only || self.usable(item)))
+                        .then(|| item.name.clone())
+                },
+                |property| self.suffixes.get(&property).cloned(),
+            );
+            (rows.iter().map(|row| row.id).collect(), total)
+        }
+
+        /// The rule for one Listing, with nothing remembered from another one.
+        fn matches(&self, request: &codec::AuctionBrowseRequest, row: &auctions::Auction) -> bool {
+            let Some(item) = self.items.get(&row.item_entry) else {
+                return false;
+            };
+            let level = request.minimum_level.is_none_or(|minimum| {
+                (minimum..=request.maximum_level.unwrap_or(u8::MAX)).contains(&item.required_level)
+            });
+            let slot = match request.inventory_type {
+                Some(5) => [5, 20].contains(&item.inventory_type),
+                Some(slot) => slot == u32::from(item.inventory_type),
+                None => true,
+            };
+            let kind = [
+                (request.item_class, item.class),
+                (request.item_subclass, item.subclass),
+            ]
+            .iter()
+            .all(|(wanted, held)| wanted.is_none_or(|wanted| wanted == u32::from(*held)));
+            let quality = u32::from(item.quality) >= request.quality.unwrap_or(0);
+            let usable = !request.usable_only
+                || (self.usable(item)
+                    && (!row.item_soulbound || row.owner_guid == self.viewer.guid));
+            let full = match self.suffixes.get(&row.random_property_id) {
+                Some(suffix) if !suffix.is_empty() => format!("{suffix} {}", item.name),
+                _ => item.name.clone(),
+            };
+            let named = request.name.is_empty()
+                || (!item.name.is_empty()
+                    && full.to_lowercase().contains(&request.name.to_lowercase()));
+            level && slot && kind && quality && usable && named
+        }
+    }
+
+    fn listing() -> auctions::Auction {
+        auctions::Auction {
+            id: 0,
+            listing_operation_id: 0,
+            house: 1,
+            owner_guid: 0,
+            item_guid: 0,
+            item_entry: 0,
+            item_stack_count: 1,
+            item_durability: 0,
+            item_enchant_id: 0,
+            item_soulbound: false,
+            start_bid: 1,
+            buyout: 0,
+            highest_bidder_guid: 0,
+            highest_bid: 0,
+            deposit: 0,
+            created_at: spacetimedb::Timestamp::UNIX_EPOCH,
+            expires_at: spacetimedb::Timestamp::UNIX_EPOCH,
+            revision: 0,
+            deposit_rate: 0,
+            consignment_rate: 0,
+            random_property_id: 0,
+            item_text_id: 0,
+        }
+    }
+
+    fn any_listing(offset: u32) -> codec::AuctionBrowseRequest {
+        codec::AuctionBrowseRequest {
+            auctioneer_guid: 1,
+            offset,
+            name: String::new(),
+            minimum_level: None,
+            maximum_level: None,
+            inventory_type: None,
+            item_class: None,
+            item_subclass: None,
+            quality: None,
+            usable_only: false,
+        }
+    }
+
+    fn dice() -> impl FnMut(u32) -> u32 {
+        let mut state = 0x9e37_79b9_7f4a_7c15u64;
+        move |sides| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            (state >> 32) as u32 % sides
+        }
+    }
+
+    #[test]
+    fn a_page_holds_the_listings_that_each_match_on_their_own() {
+        const SEARCHES: [&str; 7] = ["robe", "BEAR", "of the", "robe b", "épée", "곰", "zz"];
+        let mut roll = dice();
+        let (mut filtered, mut paged) = (0, 0);
+        for _ in 0..1_000 {
+            let market = Market::random(&mut roll);
+            let mut maybe =
+                |values: &[u32]| (roll(3) == 0).then(|| values[roll(values.len() as u32) as usize]);
+            let all = any_listing(maybe(&[1, 50, 100, 1_000]).unwrap_or(0));
+            let request = match maybe(&[0]) {
+                Some(_) => all,
+                None => codec::AuctionBrowseRequest {
+                    name: maybe(&[0, 1, 2, 3, 4, 5, 6])
+                        .map(|name| SEARCHES[name as usize].to_owned())
+                        .unwrap_or_default(),
+                    minimum_level: maybe(&[10, 20]).map(|level| level as u8),
+                    maximum_level: maybe(&[10, 20]).map(|level| level as u8),
+                    inventory_type: maybe(&[1, 5, 20]),
+                    item_class: maybe(&[2, 4]),
+                    item_subclass: maybe(&[0, 1, 2]),
+                    quality: maybe(&[0, 1, 3]),
+                    usable_only: maybe(&[1]).is_some(),
+                    ..all
+                },
+            };
+            let unfiltered = request == any_listing(request.offset);
+            let hidden = |id: &u32| market.locked.contains(id);
+            let mut expected: Vec<_> = market
+                .listings
+                .iter()
+                .filter(|row| market.matches(&request, row) && (unfiltered || !hidden(&row.id)))
+                .map(|row| (row.buyout, row.id))
+                .collect();
+            expected.sort_unstable();
+            let total = expected.len() as u32;
+            let mut ids: Vec<_> = expected.iter().map(|(_, id)| *id).collect();
+            ids.drain(..ids.len().min(request.offset as usize));
+            ids.retain(|id| !unfiltered || !hidden(id));
+            ids.truncate(50);
+            filtered += u32::from(!unfiltered && !ids.is_empty());
+            paged += u32::from(request.offset > 0 && !ids.is_empty());
+            assert_eq!(market.page(&request, |_| {}), (ids, total), "{request:?}");
+        }
+        assert!(filtered > 100 && paged > 50, "{filtered} {paged}");
+    }
+
+    #[test]
+    fn a_page_reads_each_item_once() {
+        let mut market = Market::random(&mut dice());
+        market.listings = (1..=500)
+            .map(|id| auctions::Auction {
+                id,
+                item_entry: 1 + id % 7,
+                ..listing()
+            })
+            .collect();
+        let reads = std::cell::RefCell::new(Vec::new());
+        market.page(&any_listing(0), |entry| reads.borrow_mut().push(entry));
+        reads.borrow_mut().sort_unstable();
+        assert_eq!(*reads.borrow(), [1, 2, 3, 4, 5, 6, 7]);
     }
 
     #[test]
