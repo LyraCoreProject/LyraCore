@@ -152,6 +152,6 @@ If no newer snapshot works with this version, keep the lock and accept its end d
 "accepted_end": { "date": "2027-02-24", "reason": "why no newer snapshot works" }
 ```
 
-The weekly workflow and the check before a release then pass until that date. They fail again when the
-snapshot is gone or when the lock names an artifact with another end date. Remove `accepted_end` when you
-lock a newer snapshot.
+The weekly workflow and the check before a release then pass until fewer than 14 days are left. They fail
+again for the last two weeks, or when the lock names an artifact with another end date. Remove
+`accepted_end` when you lock a newer snapshot.

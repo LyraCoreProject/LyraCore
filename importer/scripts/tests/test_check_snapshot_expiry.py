@@ -48,12 +48,15 @@ class ExpiryTests(unittest.TestCase):
         self.assertEqual(self.run_check(LIVE, "--today", "2027-01-20", "--days", "60")[0], 1)
         self.assertEqual(self.run_check(LIVE, "--today", "2026-12-25", "--days", "60")[0], 0)
 
-    def test_an_accepted_end_date_passes_until_that_day_and_gives_the_reason(self):
+    def test_an_accepted_end_date_passes_until_the_last_two_weeks_and_gives_the_reason(self):
         lock = {**LOCK, "accepted_end": ACCEPTED}
-        for today in ["2027-01-26", "2027-02-24"]:
+        for today in ["2027-01-26", "2027-02-10"]:
             code, text = self.run_check(LIVE, "--today", today, "--days", "60", lock=lock)
             self.assertEqual(code, 0)
             self.assertIn(ACCEPTED["reason"], text)
+        code, text = self.run_check(LIVE, "--today", "2027-02-11", lock=lock)
+        self.assertEqual(code, 1)
+        self.assertIn("last warning", text)
         self.assertEqual(self.run_check(LIVE, "--today", "2027-02-25", lock=lock)[0], 1)
         self.assertEqual(self.run_check({**LIVE, "expired": True}, "--today", "2027-02-01", lock=lock)[0], 1)
 

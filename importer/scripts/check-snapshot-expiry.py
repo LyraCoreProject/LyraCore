@@ -11,6 +11,8 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 DEFAULT_LOCK = Path(__file__).resolve().with_name("vmangos.lock")
+# An accepted end date is silent until this many days are left, so there is still time to act.
+LAST_WARNING_DAYS = 14
 REMEDY = "Lock a newer tested snapshot. The steps are in docs/releasing.md."
 
 
@@ -46,6 +48,8 @@ def check(lock, artifact, minimum_days, today):
     # The acceptance holds for one end date, so it cannot carry over to another artifact.
     if not accepted or accepted["date"] != f"{end:%Y-%m-%d}" or not accepted["reason"]:
         raise ValueError(f"{report} At least {minimum_days} days must be left. {REMEDY}")
+    if left < LAST_WARNING_DAYS:
+        raise ValueError(f"{report} This is the last warning. {REMEDY}")
     return f"{report} vmangos.lock accepts this end date: {accepted['reason']}"
 
 
