@@ -105,7 +105,9 @@ class FailingCopyTest(unittest.TestCase):
         (release / 'libexec').mkdir(parents=True)
         (release / 'release.json').write_text(json.dumps({'version': version, 'os': 'linux'}, indent=2))
         tool = release / 'libexec/spacetime'
-        tool.write_text(f'#!/bin/sh\necho "$@" >> "{self.calls}"\n')
+        # Like the real one, it needs the Host's program beside it.
+        tool.write_text(f'#!/bin/sh\n[ -e "${{0%/*}}/spacetimedb-standalone" ] || exit 2\necho "$@" >> "{self.calls}"\n')
+        (release / 'libexec/spacetimedb-standalone').touch()
         tool.chmod(0o755)
         return release
 

@@ -293,8 +293,8 @@ def failing_copy(release, data):
     (copy / 'release.json').unlink()
     (copy / 'release.json').write_text(json.dumps(manifest | {'version': version}, indent=2) + '\n')
     tool = copy / 'libexec/spacetime'
-    real = copy / 'libexec/real/spacetime'
-    real.parent.mkdir()
+    # It must stay in this folder, where it looks for the Host's program.
+    real = tool.with_name('spacetime-real')
     tool.rename(real)
     tool.write_text(f'''#!/bin/sh
 {shlex.quote(str(real))} "$@" || exit
