@@ -50,6 +50,11 @@ thread_local! {
     static HELD: RefCell<Option<Held>> = const { RefCell::new(None) };
 }
 
+/// Drops the set. Each loader write calls it, because a load that stops early changes no stamp.
+pub(crate) fn forget() {
+    HELD.set(None);
+}
+
 /// The entries of the quests whose `reward_spell_cast` is not 0.
 pub(super) fn quests(ctx: &ReducerContext) -> Rc<HashSet<u32>> {
     held_or_read(QuestContent::read(ctx), || {
@@ -123,5 +128,18 @@ mod tests {
             let held = held_or_read(content, || panic!("{content:?} was read twice"));
             assert_eq!(*held, stored);
         }
+    }
+
+    #[test]
+    fn the_quests_are_read_again_after_a_write_that_no_stamp_follows() {
+        let content = QuestContent {
+            imported_at: None,
+            packages_applied_at: None,
+            quests: 2,
+        };
+        held_or_read(content, || HashSet::from([1]));
+        forget();
+        let read = held_or_read(content, || HashSet::from([2]));
+        assert_eq!(*read, HashSet::from([2]));
     }
 }

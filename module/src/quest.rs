@@ -4042,7 +4042,7 @@ fn remove_from_log(ctx: &ReducerContext, mut cq: CharacterQuest) {
 
 #[cfg(feature = "debug_reducers")]
 mod fixtures;
-mod reward_casts;
+pub(crate) mod reward_casts;
 pub(crate) mod reward_spell;
 pub(crate) mod share;
 

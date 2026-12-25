@@ -550,18 +550,13 @@ pub(crate) fn apply_learned_talents(ctx: &ReducerContext, guid: u64, level: u32)
         .filter(|t| t.rank >= 1)
         .map(|t| (t.talent_id, t.rank))
         .collect();
-    if learned.is_empty() {
-        return;
+    for (talent_id, rank) in learned {
+        let Some(def) = talents.talent_id().find(talent_id) else {
+            spacetimedb::log::warn!("apply_learned_talents: character {guid} knows talent {talent_id} rank {rank} but no such talent exists (replaced by an import?) — skipping; respec clears it");
+            continue;
+        };
+        apply_talent_rank(ctx, &def, guid, rank, level as u8);
     }
-    crate::spell::recompute_sheet_once(ctx, guid, || {
-        for (talent_id, rank) in learned {
-            let Some(def) = talents.talent_id().find(talent_id) else {
-                spacetimedb::log::warn!("apply_learned_talents: character {guid} knows talent {talent_id} rank {rank} but no such talent exists (replaced by an import?) — skipping; respec clears it");
-                continue;
-            };
-            apply_talent_rank(ctx, &def, guid, rank, level as u8);
-        }
-    });
 }
 
 const RESPEC_MONTH_SECS: u64 = 30 * 24 * 60 * 60;

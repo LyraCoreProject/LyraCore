@@ -171,10 +171,11 @@ and a Transfer carries it.
 
 A login also casts the `reward_spell_cast` of each rewarded quest that still teaches the Character
 something. The Module keeps the set of quests with a `reward_spell_cast` in memory
-(`module/src/quest/reward_casts.rs`). It reads the set again when the quest import stamp in
+(`module/src/quest/reward_casts.rs`). Each `load_rows` call of the quest family and each apply of
+quest Packages clears the set. A login also reads the set again when the quest import stamp in
 `game_import_meta`, the apply time of the quest Packages in `game_package_import` or the number of
 quests differs from the last read. A SQL `UPDATE` that gives a stored quest its first
-`reward_spell_cast` changes none of these, so it takes effect at the next import, apply or restart.
+`reward_spell_cast` does none of this, so it takes effect at the next import, apply or restart.
 
 An `E_LEARN_SPELL` effect teaches a Character target its `trigger_spell` and that spell's dependent
 spells, and teaches any other target nothing, as vmangos `Spell::EffectLearnSpell` does. A

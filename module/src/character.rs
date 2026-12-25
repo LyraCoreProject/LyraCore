@@ -1075,9 +1075,11 @@ pub(crate) fn apply_player_login(
     }
 
     crate::native::aura::relay_scope(ctx, || {
-        crate::talent::apply_learned_talents(ctx, character.guid, character.level as u32);
-
-        crate::spell::apply_known_passives(ctx, character.guid, character.level);
+        // A reward spell is a real cast and can read the sheet, so the sheet is complete before it.
+        crate::spell::recompute_sheet_once(ctx, character.guid, || {
+            crate::talent::apply_learned_talents(ctx, character.guid, character.level as u32);
+            crate::spell::apply_known_passives(ctx, character.guid, character.level);
+        });
         if entry == WorldEntry::Login {
             crate::quest::recover_reward_spells(ctx, character_guid, character.level);
         }

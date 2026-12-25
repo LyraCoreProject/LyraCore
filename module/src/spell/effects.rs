@@ -1,3 +1,5 @@
+use std::cell::Cell;
+
 use spacetimedb::ReducerContext;
 
 use crate::game_world_entity;
@@ -140,20 +142,24 @@ fn scaled_pool(current: u32, old: u32, new: u32) -> u32 {
 }
 
 thread_local! {
-    static HELD_SHEET: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) };
+    /// The unit whose sheet `recompute_sheet_once` holds, and whether the sheet is out of date.
+    static HELD_SHEET: Cell<Option<(u64, bool)>> = const { Cell::new(None) };
 }
 
-/// Computes the unit's sheet once, after `body`. Until then its sheet columns are out of date.
+/// Computes the unit's sheet once, after `body`, if `body` changes it. Until then its sheet columns
+/// are out of date.
 pub(crate) fn recompute_sheet_once(ctx: &ReducerContext, unit_guid: u64, body: impl FnOnce()) {
-    let outer = HELD_SHEET.replace(Some(unit_guid));
+    let outer = HELD_SHEET.replace(Some((unit_guid, false)));
     body();
-    HELD_SHEET.set(outer);
-    recompute_sheet(ctx, unit_guid);
+    if let Some((_, true)) = HELD_SHEET.replace(outer) {
+        recompute_sheet(ctx, unit_guid);
+    }
 }
 
 pub(crate) fn recompute_sheet(ctx: &ReducerContext, unit_guid: u64) {
-    if HELD_SHEET.get() != Some(unit_guid) {
-        crate::pass::run(ctx, || write_sheet(ctx, unit_guid));
+    match HELD_SHEET.get() {
+        Some((held, _)) if held == unit_guid => HELD_SHEET.set(Some((held, true))),
+        _ => crate::pass::run(ctx, || write_sheet(ctx, unit_guid)),
     }
 }
 
@@ -170,6 +176,8 @@ fn write_sheet(ctx: &ReducerContext, unit_guid: u64) {
         }
         return;
     }
+    #[cfg(feature = "conformance_test_fixture")]
+    fixture::COMPUTED.set(fixture::COMPUTED.get() + 1);
     let eff_str =
         crate::modifiers::effective_stat(ctx, &e, lyracore_shared::spell::taxonomy::STAT_STR);
     let eff_agi =
@@ -545,6 +553,41 @@ fn absorb_with_shields(
     }
     shed_auras(ctx, depleted);
     drain.remaining_damage
+}
+
+#[cfg(feature = "conformance_test_fixture")]
+mod fixture {
+    use std::cell::Cell;
+
+    use spacetimedb::{reducer, ReducerContext};
+
+    use crate::character::{apply_player_login, WorldEntry};
+    use crate::game_account;
+
+    thread_local! {
+        pub(super) static COMPUTED: Cell<u32> = const { Cell::new(0) };
+    }
+
+    /// Enters the world as after a World Port and logs how many Character sheets that computes.
+    #[reducer]
+    pub fn debug_count_entry_sheets(
+        ctx: &ReducerContext,
+        character_guid: u64,
+    ) -> Result<(), String> {
+        crate::helpers::require_operator(ctx)?;
+        let character = crate::helpers::character_by_guid(ctx, character_guid)
+            .ok_or("Character no longer exists")?;
+        let account = ctx
+            .db
+            .game_account()
+            .id()
+            .find(character.account_id)
+            .ok_or("Account no longer exists")?;
+        COMPUTED.set(0);
+        apply_player_login(ctx, &account, character_guid, WorldEntry::WorldPort)?;
+        spacetimedb::log::info!("sheet computations: {}", COMPUTED.get());
+        Ok(())
+    }
 }
 
 #[cfg(test)]
