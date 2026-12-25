@@ -8,8 +8,6 @@ pub mod queue_status {
     pub const LEAVE_QUEUE: u8 = 0;
     pub const JOINED_QUEUE: u8 = 1;
     pub const PARTY_MEMBER_LEFT_LFG: u8 = 2;
-    pub const PARTY_MEMBER_REMOVED_PARTY_REMOVED: u8 = 3;
-    pub const LOOKING_FOR_NEW_PARTY_IN_QUEUE: u8 = 4;
     pub const NONE: u8 = 5;
 }
 
