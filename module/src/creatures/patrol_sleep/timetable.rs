@@ -1,5 +1,6 @@
 //! Where a leader is on its route at a given time, as a ship's timetable says for the ship.
 
+use crate::creatures::ai::{leg_in_flight, wait_ends_ms, LONGEST_LEG_MS};
 use crate::creatures::cycle::{Point, Waypoint};
 
 /// A sleeping leader that stands further than this from its timetable is not on its route.
@@ -77,17 +78,18 @@ impl Timetable {
         let mut stops = Vec::with_capacity(route.len());
         for (i, wp) in route.iter().enumerate() {
             runs = gaits[i].unwrap_or(runs);
+            let wait_ms = wp.wait_ms.min(LONGEST_LEG_MS);
             stops.push(Stop {
                 id: wp.id,
                 at: wp.at,
                 facing: wp.facing,
-                wait_ms: wp.wait_ms,
+                wait_ms,
                 runs,
                 arrive_ms: clock,
             });
             let speed = if runs { pace.run } else { pace.walk };
             let leg = yards(wp.at, route[(i + 1) % route.len()].at) / speed;
-            clock += u64::from(wp.wait_ms) + (leg * 1000.0) as u64;
+            clock += u64::from(wait_ms) + (leg * 1000.0) as u64;
         }
         let bound = |pick: fn(&Waypoint) -> f32, best: fn(f32, f32) -> f32| {
             route.iter().map(pick).reduce(best).unwrap_or_default()
@@ -136,7 +138,11 @@ impl Timetable {
         let leaves = self.leaves(i);
         let cursor = Cursor {
             next: next.id,
-            leaves_ms: now_ms.wrapping_add((leaves as i64 - time as i64) as u32),
+            leaves_ms: if time <= leaves {
+                wait_ends_ms(now_ms, (leaves - time) as u32)
+            } else {
+                now_ms.wrapping_sub((time - leaves) as u32)
+            },
         };
         let (at, heading, facing, walked_yd) = if time <= leaves {
             let heading = toward(self.stops[(i + count - 1) % count].at, here.at);
@@ -182,7 +188,8 @@ impl Timetable {
     ) -> Option<Cursor> {
         let (from, leg_ms) = self.leg_to(next)?;
         let left_ms = leg_ends_ms.wrapping_sub(now_ms);
-        let rests = !walks && left_ms != 0 && left_ms <= self.stops[from].wait_ms;
+        let rests =
+            !walks && leg_in_flight(now_ms, leg_ends_ms) && left_ms <= self.stops[from].wait_ms;
         let leaves_ms = if rests {
             leg_ends_ms
         } else {
@@ -259,6 +266,77 @@ mod tests {
             let later = now.wrapping_add(61_000);
             assert_eq!(table.place(place.cursor, later), table.place(start, later));
         }
+    }
+
+    #[test]
+    fn a_sleep_across_the_clock_wrap_keeps_walks_and_waits_apart() {
+        let table = there_and_back([None, None]);
+        let start = Cursor {
+            next: 7,
+            leaves_ms: 0u32.wrapping_sub(44_000),
+        };
+        let at = |now| table.place(start, now).unwrap();
+        // The rest lasts from 4 s before the wrap to 4 s after it.
+        for (now, x, waits) in [
+            (0u32.wrapping_sub(24_000), 50.0, false),
+            (0u32.wrapping_sub(2_000), 100.0, true),
+            (0, 100.0, true),
+            (2_000, 100.0, true),
+            (24_000, 50.0, false),
+        ] {
+            let place = at(now);
+            assert_eq!(place.at.x, x, "at {now}");
+            assert_eq!(leg_in_flight(now, place.cursor.leaves_ms), waits, "{now}");
+        }
+    }
+
+    #[test]
+    fn a_rest_that_ends_as_the_clock_reads_zero_still_runs() {
+        let table = there_and_back([None, None]);
+        let start = Cursor {
+            next: 7,
+            leaves_ms: 0u32.wrapping_sub(48_000),
+        };
+        let now = 0u32.wrapping_sub(3_000);
+        let place = table.place(start, now).unwrap();
+        assert_eq!((place.at.x, place.cursor.leaves_ms), (100.0, 1));
+        assert!(leg_in_flight(now, place.cursor.leaves_ms));
+        // Zero in the row of an awake leader is no wait.
+        let at = Point {
+            x: 100.0,
+            y: 0.0,
+            z: 0.0,
+        };
+        let cursor = table.cursor(4, at, false, 0, now).unwrap();
+        assert_eq!(cursor.leaves_ms, now);
+    }
+
+    #[test]
+    fn a_sleep_of_thirty_days_ends_on_the_timetable() {
+        const DAYS_MS: u32 = 30 * 24 * 60 * 60 * 1000;
+        let table = there_and_back([None, None]);
+        for leaves_ms in [1_000, u32::MAX / 2, u32::MAX - 5_000] {
+            let start = Cursor { next: 7, leaves_ms };
+            // Thirty days are 29,454 rounds and 48 s, the end of the rest.
+            let before = leaves_ms.wrapping_add(DAYS_MS - 5_000);
+            let rests = table.place(start, before).unwrap();
+            assert_eq!(rests.at.x, 100.0);
+            assert_eq!(rests.cursor.leaves_ms.wrapping_sub(before), 5_000);
+            assert!(leg_in_flight(before, rests.cursor.leaves_ms));
+            let after = leaves_ms.wrapping_add(DAYS_MS + 20_000);
+            let walks = table.place(start, after).unwrap();
+            assert_eq!(walks.at.x, 50.0);
+            assert!(!leg_in_flight(after, walks.cursor.leaves_ms));
+        }
+    }
+
+    #[test]
+    fn a_wait_is_as_long_as_that_of_an_awake_leader() {
+        let route = [stop(4, 0.0, 0.0, 0), stop(7, 100.0, 0.0, u32::MAX)];
+        let table = Timetable::build(&route, &[None; 2], false, PACE).unwrap();
+        let place = table.at_time(40_000, 7);
+        assert_eq!(place.cursor.leaves_ms, wait_ends_ms(7, u32::MAX));
+        assert!(leg_in_flight(7, place.cursor.leaves_ms));
     }
 
     #[test]
