@@ -94,7 +94,7 @@ jobs:
           gate=()
           for target in "${targets[@]}"; do
             case "$target" in
-              native_debug_gate | table_removal) gate+=(--test "$target") ;;
+              native_debug_gate) gate+=(--test "$target") ;;
               *) args+=(--test "$target") ;;
             esac
             if [ "$target" = native_conformance ]; then

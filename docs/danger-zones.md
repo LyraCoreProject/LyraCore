@@ -132,7 +132,7 @@ row never sent a message.
 Dropping a table puts a disconnect of every client in the plan, so the plan is client-breaking and
 ends every World Session on the Shard. `policy=Compatible` refuses it; `./lyracore dev watch` sends
 that policy. `./lyracore publish` runs `spacetime publish --yes`, which accepts the drop.
-`module/tests/table_removal.rs` publishes each case.
+`module/tests/native_debug_gate.rs` publishes each case.
 
 Remove a table in two releases. One release is enough only when no Module that a Shard may still
 run writes the table, so that it is already empty on every Shard. Count the table's rows on every

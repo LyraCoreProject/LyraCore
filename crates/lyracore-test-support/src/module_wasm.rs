@@ -1,15 +1,29 @@
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::process::Command;
-use std::sync::OnceLock;
+use std::sync::Mutex;
 
 pub fn module_bytes() -> &'static [u8] {
-    static WASM: OnceLock<Vec<u8>> = OnceLock::new();
-    WASM.get_or_init(|| {
-        module_bytes_with_features("debug_reducers,package_test_fixture,conformance_test_fixture")
-    })
+    module_bytes_with_features("debug_reducers,package_test_fixture,conformance_test_fixture")
 }
 
-pub fn module_bytes_with_features(features: &str) -> Vec<u8> {
+/// Every feature set shares one Cargo output, so a build replaces the one before it. Holding the bytes
+/// keeps tests that alternate between feature sets from building either twice.
+pub fn module_bytes_with_features(features: &str) -> &'static [u8] {
+    static BUILT: Mutex<BTreeMap<String, &'static [u8]>> = Mutex::new(BTreeMap::new());
+    // A failed build panics under the lock and inserts nothing, so the map stays whole.
+    let mut built = BUILT
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some(bytes) = built.get(features) {
+        return bytes;
+    }
+    let bytes: &'static [u8] = build_module(features).leak();
+    built.insert(features.to_owned(), bytes);
+    bytes
+}
+
+fn build_module(features: &str) -> Vec<u8> {
     let wasm = build_artifact(
         "lyracore-module",
         "lyracore_module",
