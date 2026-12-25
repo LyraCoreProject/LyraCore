@@ -1,7 +1,7 @@
 {
   "format_version": 1,
   "name": "vmangos-4641790",
-  "commit": "464179081673cfd240f7ffe7f0daf96bca0b5a70",
+  "commit": "ead6b75560daf600249b8a91ca2e7c2ccbbbabb5",
   "tables": {
     "auctionhousebot": {
       "columns": {
@@ -335,7 +335,7 @@
           "value4"
         ]
       },
-      "locked_rows": 1882,
+      "locked_rows": 1884,
       "bits": {
         "flags": 3
       },
@@ -431,7 +431,7 @@
           "wander_distance"
         ]
       },
-      "locked_rows": 66243,
+      "locked_rows": 66244,
       "bits": {
         "spawn_flags": 255
       }
@@ -452,7 +452,7 @@
           "auras"
         ]
       },
-      "locked_rows": 3425
+      "locked_rows": 3427
     },
     "creature_ai_events": {
       "columns": {
@@ -473,7 +473,7 @@
           "id"
         ]
       },
-      "locked_rows": 6179,
+      "locked_rows": 6180,
       "bits": {
         "event_flags": 15
       },
@@ -544,7 +544,7 @@
           "z"
         ]
       },
-      "locked_rows": 7331,
+      "locked_rows": 7335,
       "bits": {
         "data_flags": 31
       },
@@ -847,7 +847,7 @@
           "dist"
         ]
       },
-      "locked_rows": 5781
+      "locked_rows": 5776
     },
     "creature_groups_entry_limit": {
       "columns": {
@@ -879,7 +879,7 @@
           "master_guid"
         ]
       },
-      "locked_rows": 407
+      "locked_rows": 419
     },
     "creature_linking_template": {
       "columns": {
@@ -928,7 +928,7 @@
           "wander_distance"
         ]
       },
-      "locked_rows": 76370
+      "locked_rows": 76569
     },
     "creature_movement_scripts": {
       "columns": {
@@ -1315,7 +1315,7 @@
           "targetParam2_8"
         ]
       },
-      "locked_rows": 2645,
+      "locked_rows": 2646,
       "bits": {
         "castFlags_1": 511,
         "castFlags_2": 511,
@@ -1897,7 +1897,7 @@
           "visibility_mod"
         ]
       },
-      "locked_rows": 56639,
+      "locked_rows": 56640,
       "bits": {
         "spawn_flags": 15
       }
@@ -2153,7 +2153,7 @@
           "z"
         ]
       },
-      "locked_rows": 3057,
+      "locked_rows": 3061,
       "bits": {
         "data_flags": 31
       },
@@ -2337,7 +2337,7 @@
           "text_id"
         ]
       },
-      "locked_rows": 3253
+      "locked_rows": 3254
     },
     "gossip_menu_option": {
       "columns": {
@@ -2358,7 +2358,7 @@
           "option_text"
         ]
       },
-      "locked_rows": 2654
+      "locked_rows": 2655
     },
     "gossip_scripts": {
       "columns": {
@@ -2388,7 +2388,7 @@
           "z"
         ]
       },
-      "locked_rows": 522,
+      "locked_rows": 523,
       "bits": {
         "data_flags": 15
       },
@@ -3405,7 +3405,7 @@
           "chance"
         ]
       },
-      "locked_rows": 29466,
+      "locked_rows": 29475,
       "bits": {
         "flags": 0
       }
@@ -3439,7 +3439,7 @@
           "chance"
         ]
       },
-      "locked_rows": 5583,
+      "locked_rows": 5591,
       "bits": {
         "flags": 0
       }
@@ -3454,7 +3454,7 @@
           "patch_min"
         ]
       },
-      "locked_rows": 7440,
+      "locked_rows": 7451,
       "bits": {
         "flags": 0
       }
@@ -3680,7 +3680,7 @@
           "z"
         ]
       },
-      "locked_rows": 666,
+      "locked_rows": 670,
       "bits": {
         "data_flags": 15
       },

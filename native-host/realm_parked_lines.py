@@ -23,7 +23,7 @@ def check(host, worlds, character, received):
     eastern, western = worlds
     _, speaker, speaker_guid = character('Parkspeaker', 1)
     crosser_account, crosser, crosser_guid = character('Parkcrosser', 0)
-    _, third, third_guid = character('Parkthird', 1)
+    third_account, third, third_guid = character('Parkthird', 1)
     host.wait_until(lambda: all(host.rows(f'SELECT online FROM game_party_character WHERE guid = {guid}') == [[True]]
                                 for guid in (speaker_guid, crosser_guid, third_guid)),
                     'presence did not reach the Realm')
@@ -132,10 +132,6 @@ def check(host, worlds, character, received):
     point(western)
     host.wait_until(lambda: parked(western) == 3, 'the kept lines were not parked on the target')
     say(third, GUILD, 'ignored')
-    # The Realm Shard refuses this line if the logout below overtakes it.
-    echoes = []
-    host.wait_until(lambda: echoes.extend(speaker.collect()) or heard(echoes, ['ignored']),
-                    'the guild did not hear the ignored line')
     spoken = [({28: PARTY, 29: RAID_WARNING}.get(number, GUILD), f'park {number:02}') for number in range(1, 30)]
     for kind, message in spoken:
         say(speaker, kind, message)
@@ -248,5 +244,87 @@ def check(host, worlds, character, received):
     settled()
     for shard in worlds:
         assert parked(shard) == 0
+    check_lines_before_the_end(host, western, speaker, third_account, third, third_guid, received)
+    settled()
     speaker.send(0x4b)
     received(speaker, 0x4d)
+
+
+def check_lines_before_the_end(host, world, speaker, account, client, guid, received):
+    """A guild and a party line behind a waiting queue reach the members when their speaker, at
+    Character selection on `client`, logs in, speaks and at once logs out or closes its connection."""
+
+    def enter():
+        client.send(0x3d, struct.pack('<Q', guid))
+        packets = []
+        while guid not in creates(packets):
+            packets.append(client.read())
+        client.collect()
+        host.wait_until(lambda: host.rows(f'SELECT online FROM game_party_character WHERE guid = {guid}') == [[True]],
+                        'presence did not reach the Realm')
+
+    def waiting():
+        return len(host.rows('SELECT id FROM game_peer_call WHERE kind = 7', world))
+
+    def end_behind_queue(lines, end):
+        speaker.collect()
+        # Preference writes of no World Session: the Realm Shard refuses each, and nothing resends them.
+        update = struct.pack('<QQ16xQB', 0, 0, 1, 2)
+        host.call('debug_queue_peer_calls', [host.identity(), 69, list(update), 200], database=world)
+        for kind, message in lines:
+            say(client, kind, message)
+        end()
+        host.wait_until(lambda: not host.rows(f'SELECT connection_id FROM game_native_player WHERE character_guid = {guid}', world),
+                        'the World Session did not end', interval=0)
+        assert waiting(), 'no line waited when the World Session ended'
+
+    def heard_once(lines):
+        messages = [message for _, message in lines]
+        packets = []
+        while True:
+            # Read in this order: the record may go only once no line waits.
+            held = away()
+            if not waiting():
+                break
+            assert held, 'the end of the World Session overtook a waiting line'
+        host.wait_until(lambda: packets.extend(speaker.collect()) or len(heard(packets, messages)) >= len(lines),
+                        'a line sent before the World Session ended was lost')
+        return lambda: packets.extend(speaker.collect()) or heard(packets, messages) == lines
+
+    def away():
+        return host.rows(f'SELECT connection_id FROM game_native_away WHERE account_id = {account.id}')
+
+    enter()
+    speaker.send(0x6e, b'Parkthird\0')
+    received(client, 0x6f)
+    client.send(0x72)
+    host.wait_until(lambda: [guid] in host.rows('SELECT character_guid FROM game_group_member', world),
+                    'the group did not settle')
+
+    lines = [(GUILD, 'guild then logout'), (PARTY, 'party then logout')]
+    end_behind_queue(lines, lambda: client.send(0x4b))
+    once = heard_once(lines)
+    received(client, 0x4d)
+    assert not away(), 'the logout left an away World Session'
+    assert once(), 'a line before the logout was not heard exactly once'
+
+    def close():
+        # A closed socket can drop what the Host has not read yet.
+        host.wait_until(lambda: waiting() == 2, 'the lines did not reach the queue', interval=0)
+        client.close()
+
+    # The same Character comes back on another connection while the lines still wait.
+    enter()
+    lines = [(GUILD, 'guild then close'), (PARTY, 'party then close')]
+    end_behind_queue(lines, close)
+    client = host.connect(account.username)
+    once = heard_once(lines)
+    opcode, body = client.read()
+    while (opcode, body[:1]) != (0x1ee, b'\x0c'):
+        opcode, body = client.read()
+    enter()
+    assert once(), 'a line before the close was not heard exactly once'
+    say(client, GUILD, 'guild from the new connection')
+    received(client, 0x96)
+    client.send(0x4b)
+    received(client, 0x4d)

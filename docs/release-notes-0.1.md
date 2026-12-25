@@ -29,10 +29,12 @@ files: you need your own 1.12.1 client.
 - About 15 minutes for the full import on 8 cores, and longer on fewer. It reads your client's
   `Data/` folder and downloads the vMaNGOS world database.
 
-Each import takes the newest vMaNGOS snapshot, so your world can differ from the one we tested.
-The importer skips values it does not know and lists them under `World Source findings` at the end.
-The older snapshot behind `lyracore import --pinned` may stop being downloadable after 27 December
-2026. [Importing the world](./importing-the-world.md) covers both.
+From 0.1.1, `lyracore import` takes the vMaNGOS snapshot of 26 November 2026, which GitHub keeps until
+24 February 2027. In 0.1.0 it took the newest snapshot, which `lyracore import --latest` still does.
+Newer snapshots break the last escorts in Wailing Caverns and Gnomeregan. If yours do not start,
+[import the world again](./importing-the-world.md#an-escort-in-wailing-caverns-or-gnomeregan-does-not-start).
+[Importing the world](./importing-the-world.md#keep-your-copy-of-the-snapshot) explains how to keep the
+snapshot for later.
 
 ## What works
 

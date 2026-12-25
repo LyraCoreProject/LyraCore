@@ -1,7 +1,6 @@
 //! The base import's row builder: rows named by column, encoded as BSATN against the published
 //! Module definition for its `load_rows` reducer. ADR 0011 §3 and §4 hold the design.
 
-use std::borrow::Cow;
 use std::collections::BTreeMap;
 
 use anyhow::{bail, Context, Result};
@@ -121,7 +120,14 @@ pub(crate) fn texts(rows: &[Row]) -> Vec<String> {
 
 /// One row named by column. A column it leaves out takes its published default.
 #[derive(Debug, Clone, PartialEq, Default)]
-pub(crate) struct Row(Vec<(Cow<'static, str>, Value)>);
+pub(crate) struct Row(Vec<(&'static str, Value)>);
+
+/// Allocates exactly the listed cells; build a table of many rows this way.
+impl<const N: usize> From<[(&'static str, Value); N]> for Row {
+    fn from(cells: [(&'static str, Value); N]) -> Self {
+        Self(cells.into())
+    }
+}
 
 impl Row {
     pub(crate) fn new() -> Self {
@@ -129,12 +135,8 @@ impl Row {
     }
 
     #[must_use]
-    pub(crate) fn with(
-        mut self,
-        column: impl Into<Cow<'static, str>>,
-        value: impl Into<Value>,
-    ) -> Self {
-        self.0.push((column.into(), value.into()));
+    pub(crate) fn with(mut self, column: &'static str, value: impl Into<Value>) -> Self {
+        self.0.push((column, value.into()));
         self
     }
 
@@ -142,7 +144,7 @@ impl Row {
     #[cfg(test)]
     #[must_use]
     pub(crate) fn set(mut self, column: &'static str, value: impl Into<Value>) -> Self {
-        self.0.retain(|(name, _)| name != column);
+        self.0.retain(|(name, _)| *name != column);
         self.with(column, value)
     }
 
@@ -150,7 +152,7 @@ impl Row {
         let (_, old) = self
             .0
             .iter_mut()
-            .find(|(name, _)| name == column)
+            .find(|(name, _)| *name == column)
             .expect("existing column");
         *old = value.into();
     }
@@ -181,7 +183,7 @@ impl Row {
     pub(crate) fn get(&self, column: &str) -> Option<&Value> {
         self.0
             .iter()
-            .find_map(|(name, value)| (name == column).then_some(value))
+            .find_map(|(name, value)| (*name == column).then_some(value))
     }
 }
 
@@ -205,7 +207,11 @@ pub(crate) fn row_count(loads: &[TableLoad]) -> u64 {
 }
 
 impl TableLoad {
-    pub(crate) fn new(family: &'static str, table: &'static str, rows: Vec<Row>) -> Self {
+    pub(crate) fn new(family: &'static str, table: &'static str, mut rows: Vec<Row>) -> Self {
+        // The plan holds every table's rows at once, so the spare capacity `with` leaves adds up.
+        for row in &mut rows {
+            row.0.shrink_to_fit();
+        }
         Self {
             family,
             table,
@@ -276,7 +282,7 @@ impl TableLoad {
                 let (columns, values): (Vec<_>, Vec<_>) = row
                     .0
                     .iter()
-                    .map(|(column, value)| (column.as_ref(), value_text(value)))
+                    .map(|(column, value)| (*column, value_text(value)))
                     .unzip();
                 format!(
                     "INSERT INTO {} ({}) VALUES ({})",
@@ -813,6 +819,16 @@ mod tests {
         assert_eq!(bytes, [0, 1, 0, 0, 0, 0, 0, 128, 63]);
     }
     use std::collections::BTreeSet;
+
+    #[test]
+    fn a_planned_row_holds_no_more_than_48_bytes_a_cell() {
+        assert!(size_of::<(&'static str, Value)>() <= 48);
+        let grown = (0..5).fold(Row::new(), |row, n: u32| row.with("entry", n));
+        let load = demo(vec![grown]);
+        assert_eq!(load.rows[0].0.capacity(), 5);
+        let listed = Row::from([("entry", 1u32.into()), ("bonus", 2i8.into())]);
+        assert_eq!(listed.0.capacity(), 2);
+    }
 
     fn definition(load_rows: Option<(&[&str], &[&str])>) -> Json {
         let column =

@@ -1,7 +1,9 @@
 # Operate a native Realm
 
-> This release needs a fresh database and a World import. Keep the previous database intact.
-> Use the update procedure below only within this release.
+> Use the update procedure below only within one release line, such as from 0.1.0 to 0.1.1;
+> [Changes inside a release line](danger-zones.md#changes-inside-a-release-line) says what a patch
+> may change. A new line may need a fresh database and a World import. Then keep the previous
+> database intact.
 
 This runbook updates a deployed Realm. A Realm runs one Native Host and one Shard. The Host owns
 the HTTP, logon and world listeners. The Module owns Accounts, gameplay, AOI and packet
@@ -202,6 +204,45 @@ those Character records. The unsupported behavior ledger lists the accepted ques
 6. Recreate Instances through fresh entry and verify Character reconnect, quests, inventory,
    credits and the imported content census. Reopen clients only after those checks pass.
 
+## Find impossible movement
+
+The Module trusts the client's movement, but it notices movement that is not possible in the game. For
+each Character and kind of violation it logs one line a minute at most. To list the lines, read the
+Module log of the Shard. On a split Realm, read the log of each World Shard:
+
+```bash
+spacetime --config-path .lyracore/native-cli.toml logs -s <http-uri> <shard> | grep 'movement violation'
+```
+
+A line looks like this. It comes about a minute after the first violation that it counts:
+
+```text
+movement violation: Character Runner (7), speed, 57 time(s) in a minute, largest 3.5 times the run speed, at map 1 (1629.4, -4373.4, 31.2)
+```
+
+The number after the name is the Character's guid. The place is where the largest violation ended.
+
+A Shard logs at most 60 of these lines a minute. After such a minute, one more line gives the number that
+it left out. Many Characters with the same kind at the same time are a sign of a fault in LyraCore.
+
+| Kind | What the largest value means |
+| --- | --- |
+| `speed` | The speed, as a multiple of the speed that the Character may run |
+| `teleport` | The distance that one movement crossed |
+| `fall` | How much further the Character dropped than its fall time allows |
+| `gravity flag` | All the movement flags, such as hover, slow fall or fly, that the client claimed without an Aura |
+| `flight` | The height above the highest surface under the Character |
+| `under world` | The depth below the terrain, with no surface under the Character |
+
+The last two kinds need the
+[movement height checks](operations/vmap-rollout.md#movement-height-checks), which are off by default.
+
+**A line alone does not prove cheating.** A slow connection or a fault in LyraCore can cause one. Look for
+a Character with many lines, watch it in the game, and read
+[Ban an Account](#ban-an-account-or-end-its-session) before you act. The Module does not refuse the
+movement. A flight path, a transport or a knock back gives no line for the speed that it causes, and a
+Character of a GM Account gives no line at all.
+
 ## Ban an Account or end its Session
 
 There is no ban command. Write the Account or Session row with SQL. Run these in the project folder
@@ -236,6 +277,39 @@ least every 30 seconds. On a split Realm, a World Session in the world on a Worl
 about 5 seconds, when the Realm Shard's revocation check sees the write. Do not write these rows
 on a World Shard: the Realm Shard replaces its copies when it next sends the Account.
 [Host, listeners and admission](architecture.md#host-listeners-and-admission) gives the rules.
+
+## Limit the age of transaction logs
+
+A Realm can log auction sales, mail with money or an Item, and trades. Each log is off until you set
+`LogsDB.Transactions` to `true` for `auction`, `mail` or `trade`. The log of refused mail spam is always
+on. All rows stay in memory and in each snapshot, and by default they stay for ever.
+
+To delete old rows, set the number of days to keep. Call this on each Shard that has the log:
+
+```bash
+spacetime --config-path .lyracore/native-cli.toml call -s <http-uri> <shard> \
+  set_package_config '"mail"' '"LogsDB.Transactions.KeepDays"' '"90"' true
+```
+
+| Package name | Key | Log |
+| --- | --- | --- |
+| `auction` | `LogsDB.Transactions.KeepDays` | `game_auction_sale` |
+| `mail` | `LogsDB.Transactions.KeepDays` | `game_mail_transaction` |
+| `mail` | `MailSpam.KeepDays` | `game_mail_spam_log` |
+| `trade` | `LogsDB.Transactions.KeepDays` | `game_trade_transaction` |
+
+The setting works without a restart. `0`, or a value that is not a whole number, keeps every row. The
+Realm deletes at most 200 rows of each log a minute, so a large old log takes some days to shrink.
+Deleted rows are gone: export the log first if you need it.
+
+The age comes from the clock of the Host machine, so check that the clock is right before you set a number
+of days. A clock that runs ahead deletes rows too early. After you set such a clock back, the rows from
+that time have a date in the future. They stop the cleanup of their log until that date plus the number
+of days. No row is lost by that, but the log grows.
+
+Auction receipts need no setting. They go 30 days after the Listing's deadline. After the update that
+brings this cleanup, `debug_repair_after_publish` must run once on each Shard, or the older receipts
+stay ([Old records](schema.md#old-records)).
 
 ## Verify the result
 
