@@ -339,7 +339,7 @@ fn cli_config_path() -> Result<PathBuf> {
 }
 
 // axum's default request body limit, which the node keeps on its call and SQL routes.
-const NODE_BODY_LIMIT: usize = 2 * 1024 * 1024;
+pub(crate) const NODE_BODY_LIMIT: usize = 2 * 1024 * 1024;
 
 // The call route takes JSON only, so a batch travels as hex at twice its size; 4 KiB is left
 // for the other arguments.
