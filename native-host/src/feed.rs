@@ -378,7 +378,12 @@ impl Router {
 }
 
 #[derive(Default)]
-pub(super) struct Feed(Mutex<State>, tokio::sync::Mutex<()>);
+pub(super) struct Feed(
+    Mutex<State>,
+    tokio::sync::Mutex<()>,
+    /// Wakes `send_relays`: the first relay is queued, or the `Feed` closed.
+    tokio::sync::Notify,
+);
 
 pub(super) struct Registration {
     feed: Arc<Feed>,
@@ -449,6 +454,9 @@ impl Registration {
         match replaced {
             Some(index) => state.relays[index] = relay,
             None => {
+                if state.relays.is_empty() {
+                    self.feed.2.notify_one();
+                }
                 state
                     .last_relay
                     .insert(self.connection_id, state.relays.len());
@@ -491,11 +499,20 @@ impl Drop for FeedLifetime {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         state.closed = true;
         state.clients.clear();
+        self.0 .2.notify_one();
+    }
+}
+
+/// Sends a relay at once, or `RELAY_FLUSH` after the last ones, so one write carries many movers.
+async fn send_relays(feed: Arc<Feed>) {
+    while !feed.closed() {
+        feed.2.notified().await;
+        feed.flush_relays();
+        tokio::time::sleep(RELAY_FLUSH).await;
     }
 }
 
 impl Feed {
-    // Routes queued Host relays together, so one write carries many movers.
     fn flush_relays(&self) {
         self.0
             .lock()
@@ -757,18 +774,7 @@ async fn create(ctx: Arc<StandaloneEnv>, database: Identity, owner: Identity) ->
         .await?;
     ready_rx.await?;
     ensure!(keep.send(()).is_ok(), "native output subscription stopped");
-    let flushing = Arc::downgrade(&feed);
-    tokio::spawn(async move {
-        let mut interval = tokio::time::interval(RELAY_FLUSH);
-        interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-        loop {
-            interval.tick().await;
-            let Some(feed) = flushing.upgrade() else {
-                return;
-            };
-            feed.flush_relays();
-        }
-    });
+    tokio::spawn(send_relays(feed.clone()));
     Ok(feed)
 }
 
@@ -1089,6 +1095,28 @@ mod tests {
         assert_eq!(heartbeat(0.0), [1, 1]);
         assert_eq!(heartbeat(0.1), [1, 1]);
         assert_eq!(heartbeat(0.5), [1, 1]);
+    }
+
+    #[tokio::test]
+    async fn a_relay_goes_out_at_once_and_the_next_one_waits_for_the_interval() {
+        let (feed, _viewer, deliveries) = granted_feed(&[SUBJECT]);
+        let (mover, _mover_deliveries) = feed.register(OTHER_VIEWER).unwrap();
+        permit(&feed, OTHER_VIEWER, SUBJECT, true);
+        let lifetime = FeedLifetime(feed.clone());
+        let sending = tokio::spawn(send_relays(feed.clone()));
+        assert!(mover.relay(0x0ee, &[1]));
+        tokio::task::yield_now().await;
+        assert_eq!(take(&deliveries).unwrap().packets.len(), 1);
+        assert!(mover.relay(0x0ee, &[2]));
+        tokio::task::yield_now().await;
+        assert!(take(&deliveries).is_none());
+        tokio::time::sleep(RELAY_FLUSH * 2).await;
+        assert_eq!(take(&deliveries).unwrap().packets[0].body[2], 2);
+        drop(lifetime);
+        tokio::time::timeout(Duration::from_secs(5), sending)
+            .await
+            .unwrap()
+            .unwrap();
     }
 
     #[test]
