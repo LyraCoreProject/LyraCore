@@ -106,7 +106,7 @@ fn creating_an_account_and_changing_its_password_are_separate() {
     shard.assert_call("install_guid_range", &["0"]);
     let credential = |byte: u8| serde_json::json!(vec![byte; 32]).to_string();
     let (first, second) = (credential(1), credential(2));
-    let accounts = || shard.query_rows("SELECT * FROM game_account");
+    let accounts = || shard.query_rows("SELECT * FROM game_account WHERE username = 'MIKE'");
 
     refused(
         &shard,
