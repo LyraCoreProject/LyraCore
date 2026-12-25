@@ -23,12 +23,8 @@ files: you need your own 1.12.1 client.
   are missing.
 - **Early release:**
   - The debug commands are compiled in. Only the Operator can call them.
-  - A Realm cannot be updated. A new Release needs a new project folder and a new import. Accounts
-    and Characters made with 0.1 will not carry over to 0.2.
-  - A project folder runs only with the Release that made it. Installing another Release makes
-    `lyracore` run the new one, so stop the old Realm before you install.
-  - If a [service](#keep-the-realm-running) starts your Realm, put the new project folder's path in
-    the service.
+  - You can [update a Realm](#update-the-realm) to a later 0.1 Release, such as 0.1.1. A Realm made
+    with 0.1 cannot move to 0.2. The migration guide of 0.2 will say what you can carry over.
   - The [0.1 release notes](./release-notes-0.1.md) list what works and what does not.
 - **Local only:** everything binds to `127.0.0.1`. You can let people you trust [play over your home
   network](./lan-play.md). Do not run 0.1 on a rented server or forward its ports to the internet:
@@ -114,7 +110,8 @@ lost, you cannot start this Realm again. You must make a new one and import agai
 
 ### Restore a backup
 
-A backup works only with the Release that made the project folder. A restore loses everything that
+A backup runs with the Release that ran the Realm when you made it, so that Release must be installed.
+After the restore you can [update the Realm](#update-the-realm) again. A restore loses everything that
 happened in the Realm after the backup.
 
 1. Stop the Realm the way you run it: `lyracore stop` in the project folder, or
@@ -356,6 +353,59 @@ restart a Realm that crashes. To replace it:
    has `--lan`, keep that option too.
 4. Run `systemctl --user daemon-reload`, then `systemctl --user start lyracore`.
 
+## Update the Realm
+
+An update moves a Realm to a later Release with the same first two version numbers, such as from 0.1.1
+to 0.1.2. It keeps your Accounts, Characters, imported world, Packages and World Editor edits.
+
+**If your Realm runs 0.1.0,** install the newest Release first, with the commands in
+[step 1](#1-install). 0.1.0 cannot download an update itself. You need not stop the Realm for the
+install: a project folder keeps its own Release until you update it.
+
+1. See what the update will do. This changes nothing:
+
+   ```bash
+   lyracore update --check
+   ```
+
+2. Update, in the project folder:
+
+   ```bash
+   lyracore update
+   ```
+
+3. Log in and check your Characters.
+
+If a [service](#keep-the-realm-running) runs the Realm, the update prints three commands and stops. Run
+those instead. They stop the service, update the Realm and start the service again.
+
+The update downloads the newest Release if you do not have it, and checks its SHA-256. Then it stops
+the Realm, copies the Realm's data and keys, and starts the new Release. Players cannot log in during
+this. The update asks for enough free disk for the copy plus 2 GiB before it stops anything. At the end
+the Realm runs or stands still, as it did before.
+
+**If the update fails,** it puts the copy back and starts the old Release again if the Realm ran before.
+The message says why, and where the logs are. It also names the folder that holds the data that the
+failed update left. No update deletes that folder, so delete it when you do not need it.
+
+**If the update is interrupted,** for example by a power failure, run `lyracore update` again. It goes on
+with the new Release and keeps the data that is there now, because your players can have used the Realm
+since the interruption. It puts the copy back only if it had already begun to do that. If a step fails, the
+message says where the copy is and what to do.
+
+The copy stays in `.lyracore/backups/previous/` until the next successful update replaces it. It is on
+the same disk, so it does not replace [your own backup](#what-to-back-up). You can delete it after you
+have checked the Realm.
+
+Let other commands in the project folder end before you update, such as `lyracore import` or
+`lyracore packages apply`. The update refuses to begin while one of them runs, but it cannot see the
+commands of 0.1.0.
+
+Keep the old Release until every project folder has moved to a later one. `lyracore --version` in a
+project folder shows which Release runs it. The
+[command reference](https://github.com/LyraCoreProject/lyracore-cli/blob/main/docs/commands.md#update-a-project-folder)
+lists every step.
+
 ## Change the server with Packages
 
 On an Official Release, a Package can add or change spells and add scripts. It cannot add or change
@@ -404,7 +454,7 @@ Deleting the project folder deletes the Realm, with every Account and Character.
    started it.
 3. Delete the project folder. It also holds the downloaded world database, in `.import/`.
 4. Delete the installed Releases and the link. **This deletes every installed Release**, and another
-   project folder cannot run without the Release that made it:
+   project folder cannot run without its Release:
 
    ```bash
    rm -r ~/.local/share/lyracore/releases
