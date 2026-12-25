@@ -220,8 +220,9 @@ Shard Stop on SIGTERM and SIGINT, before the Host exits.
 keeps the Host up when one of them does not start.
 Local measurements and their limits are in
 [`development-reload-speed.json`](../native-host/results/development-reload-speed.json),
-[`development-reload-speed-2026-12.json`](../native-host/results/development-reload-speed-2026-12.json) and
-[`development-reload-patch-2026-12.json`](../native-host/results/development-reload-patch-2026-12.json).
+[`development-reload-speed-2026-12.json`](../native-host/results/development-reload-speed-2026-12.json),
+[`development-reload-patch-2026-12.json`](../native-host/results/development-reload-patch-2026-12.json) and
+[`development-reload-live-patch-2026-12.json`](../native-host/results/development-reload-live-patch-2026-12.json).
 
 ### Native protocol coverage
 
