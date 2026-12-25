@@ -825,8 +825,8 @@ mod tests {
     use lyracore_shared::opcodes::movement as movement_opcodes;
     use wow_world_messages::vanilla::opcodes::ServerOpcodeMessage;
     use wow_world_messages::vanilla::{
-        MovementInfo, MovementInfo_MovementFlags, SMSG_MONSTER_MOVE_MonsterMoveType, ServerMessage,
-        SplineFlag, Vector3d,
+        MovementInfo, MovementInfo_MovementFlags, SMSG_MONSTER_MOVE_MonsterMoveType, SplineFlag,
+        Vector3d,
     };
 
     #[test]

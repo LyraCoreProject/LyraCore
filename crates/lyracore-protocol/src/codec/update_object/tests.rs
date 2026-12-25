@@ -7,8 +7,7 @@ use crate::codec::entity::{
 };
 use crate::codec::gameobject::{
     build_dynamicobject_create_object, build_gameobject_create_object,
-    build_gameobject_rotation_values, build_gameobject_values, build_transport_create_object,
-    GameObjectView, TransportView,
+    build_gameobject_viewer_values, build_transport_create_object, GameObjectView, TransportView,
 };
 use crate::codec::item::{build_item_create_object, ItemInstanceView};
 use crate::codec::pet::{

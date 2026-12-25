@@ -534,7 +534,6 @@ pub fn build_self_create_object(
     learned_skills: &[SkillView],
     quests: &[update_mask::QuestLogSlot],
 ) -> Result<ObjectCreate> {
-    let slots = skill_slot_layout(learned_skills);
     anyhow::ensure!(
         quests
             .iter()
