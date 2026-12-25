@@ -193,5 +193,6 @@ Host in memory. A full world needs about 3 GB for the Host.
 
 ## Still stuck
 
-[`SUPPORT.md`](../SUPPORT.md) says where to ask. [triage.md](./triage.md) is the runbook that an
-agent follows to diagnose a local problem.
+[`SUPPORT.md`](../SUPPORT.md) says where to ask, and has a sentence that you can
+[give to your coding agent](../SUPPORT.md#let-your-coding-agent-look-into-it). The agent then looks for the
+cause on your machine and drafts a report.

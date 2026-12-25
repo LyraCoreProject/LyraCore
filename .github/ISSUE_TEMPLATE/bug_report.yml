@@ -5,12 +5,15 @@ body:
   - type: markdown
     attributes:
       value: |
-        Before filing, two things save everyone a round trip:
+        Before filing, three things save everyone a round trip:
 
         - **[`docs/troubleshooting.md`](https://github.com/LyraCoreProject/LyraCore/blob/main/docs/troubleshooting.md)**
           has one troubleshooting entry per known failure mode, keyed to the exact message each one prints. Version mismatches, busy ports, `UNREACHABLE`
           databases, "Unable to connect", and wrong-build clients are all in there.
-        - **Security problems do not go here.** Do not open a public issue.
+        - **[Your coding agent](https://github.com/LyraCoreProject/LyraCore/blob/main/SUPPORT.md#let-your-coding-agent-look-into-it)**,
+          if you use one, can find the cause and write this report for you.
+        - **Security problems do not go here.** That includes a crash or an Item duplication that a player
+          can repeat. Do not open a public issue.
           [`SECURITY.md`](https://github.com/LyraCoreProject/LyraCore/blob/main/SECURITY.md) says how to
           report one.
 

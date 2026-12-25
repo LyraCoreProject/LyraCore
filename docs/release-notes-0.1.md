@@ -233,7 +233,8 @@ source, which stays under Apache 2.0 with the LLVM exception.
 
 ## Report a problem
 
-Look in [Troubleshooting](./troubleshooting.md) first. Then open a
+Look in [Troubleshooting](./troubleshooting.md) first. If you use a coding agent, it can
+[look for the cause and draft the report](../SUPPORT.md#let-your-coding-agent-look-into-it). Otherwise open a
 [GitHub issue](https://github.com/LyraCoreProject/LyraCore/issues) with:
 
 - the Release version, which is part of the folder name under `~/.local/share/lyracore/releases/`;

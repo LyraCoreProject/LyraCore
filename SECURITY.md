@@ -47,6 +47,7 @@ We treat these as vulnerabilities, in an early release too:
 - someone can log on to an Account without its password, or read its verifier or Session key;
 - a player or a stranger can stop the Realm or damage its data with a few messages, rather than with
   a flood of traffic;
+- a player can crash the Realm, or duplicate Items or money, with steps that work again and again;
 - a client, a web page or an imported file can run code on the Operator's machine.
 
 We know about these, and they are documented. Do not report them as vulnerabilities:

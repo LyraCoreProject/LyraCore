@@ -26,7 +26,8 @@ and publishing. [The Package API](./package-api.md) is the authority for the Pac
 | [local-realm.md](./local-realm.md) | Reference | You run, update or check a local Realm, or need its files and Operator identity |
 | [troubleshooting.md](./troubleshooting.md) | Runbook | `doctor` fails, or the client does not connect or log in |
 | [windows.md](./windows.md) | How-to | You run the Realm in WSL2 on Windows |
-| [triage.md](./triage.md) | Runbook | An agent helps a user diagnose a local problem |
+| [triage.md](./triage.md) | Runbook | An agent helps someone with a problem: it finds the cause and drafts a report |
+| [agents/triage-cases.md](./agents/triage-cases.md) | Verification | You change the triage playbook and check that agents still follow it |
 | [danger-zones.md](./danger-zones.md) | Reference, authority | You change a schema, publish, or touch a §1 trap |
 | [architecture.md](./architecture.md) | Reference | You need to know where a responsibility lives |
 | [schema.md](./schema.md) | Reference | You add or change a table |
