@@ -300,6 +300,7 @@ pub(crate) mod character_owned_tripwire {
         (
             &[
                 "game_channel_delay",
+                "game_creature_dead_callback_cast_admission",
                 "game_dynamic_object",
                 "game_generic_launch",
                 "game_global_cooldown",
@@ -429,8 +430,13 @@ pub(crate) mod character_owned_tripwire {
         })
     }
 
+    /// Production code in which every table attribute is written `#[table(`.
+    pub(super) fn table_code(content: &str) -> String {
+        code_only(content).replace("#[spacetimedb::table(", "#[table(")
+    }
+
     pub(super) fn extract_tables(content: &str) -> Vec<(String, String, bool)> {
-        let code = code_only(content);
+        let code = table_code(content);
         let mut out = Vec::new();
         let mut search_from = 0usize;
         while let Some(rel) = code[search_from..].find("#[table(") {
@@ -635,7 +641,7 @@ pub(crate) mod character_owned_tripwire {
     #[test]
     fn an_unclassified_bare_guid_table_fails_the_scanner() {
         let source = r#"
-            #[table(accessor = game_unclassified)]
+            #[spacetimedb::table(accessor = game_unclassified)]
             pub struct Unclassified {
                 pub guid: u64,
             }
@@ -1339,7 +1345,7 @@ mod partition_discipline_tripwire {
 
     const WHITELIST: &[(&str, usize, &str)] = &[
         ("module/src/debug/mod.rs", 11, "Debug fixture and Operator migration reducers inspect the whole Shard, including the DynamicObject cell backfill."),
-        ("module/src/debug/instance.rs", 3, "Debug fixture setup and floor validation inspect template populations and guid allocation."),
+        ("module/src/debug/instance.rs", 1, "The GameObject grid backfill reads every placement."),
         ("module/src/creatures/spawn.rs", 3, "World import replaces authored spawns and entities; timer normalization scans all spawns."),
         ("module/src/go_collider.rs", 1, "Operator reconciliation rebuilds derived colliders for every hosted partition"),
         ("module/src/gameobject.rs", 2, "a base import `game_gameobject` Clear drops every gameobject row before reloading the world; `debug_pick_lock_entry` finds any spawn of one entry"),
@@ -2466,7 +2472,7 @@ pub(crate) mod package_name_tripwire {
 
 #[cfg(test)]
 mod creature_teardown_architecture_test {
-    use super::character_owned_tripwire::scanned_files;
+    use super::character_owned_tripwire::{extract_tables, scanned_files};
     use crate::source_scan::code_only;
     use crate::test_scan::repo_root;
 
@@ -3108,6 +3114,9 @@ mod creature_teardown_architecture_test {
     ),(
         "game_creature_ai_reset_deferral",
         "death dispatch marker, removed when the dispatch finishes",
+    ),(
+        "game_creature_spread",
+        "the next global pass of the creature cycle deletes it, because the teardown ends its attack",
     )];
 
     fn body<'a>(code: &'a str, function: &str) -> Option<&'a str> {
@@ -3148,50 +3157,25 @@ mod creature_teardown_architecture_test {
             .to_string()
     }
 
-    fn creature_keyed(code: &str) -> Vec<String> {
-        let mut tables = Vec::new();
-        for (at, _) in code.match_indices("#[table(") {
-            let declaration = &code[at..];
-            let Some(accessor) = declaration["#[table(".len()..]
-                .trim_start()
-                .strip_prefix("accessor")
-                .and_then(|rest| rest.trim_start().strip_prefix('='))
-                .and_then(|rest| {
-                    rest.trim_start()
-                        .split(|c: char| !(c.is_alphanumeric() || c == '_'))
-                        .next()
-                })
-            else {
-                continue;
-            };
-            let Some(fields) = declaration
-                .find("pub struct")
-                .and_then(|s| declaration[s..].find('{').map(|o| s + o))
-            else {
-                continue;
-            };
-            let struct_body = &declaration[fields..];
-            let struct_body = &struct_body[..struct_body.find('}').unwrap_or(struct_body.len())];
-            let primary = struct_body
-                .split("#[primary_key]")
-                .nth(1)
-                .and_then(|rest| rest.split("pub ").nth(1))
-                .and_then(|field| field.split(':').next())
-                .unwrap_or_default();
-            if matches!(primary, "creature_guid" | "pet_guid") {
-                tables.push(accessor.to_string());
-            }
-        }
-        tables
+    fn creature_keyed(source: &str) -> Vec<String> {
+        extract_tables(source)
+            .into_iter()
+            .filter(|(_, fields, _)| {
+                let primary = fields
+                    .split_once("#[primary_key]")
+                    .and_then(|(_, rest)| rest.split(':').next())
+                    .and_then(|field| field.split_whitespace().last());
+                matches!(primary, Some("creature_guid" | "pet_guid"))
+            })
+            .map(|(accessor, _, _)| accessor)
+            .collect()
     }
 
     fn creature_keyed_tables() -> Vec<String> {
         scanned_files()
             .iter()
             .flat_map(|file| {
-                creature_keyed(&code_only(
-                    &std::fs::read_to_string(file).expect("readable source"),
-                ))
+                creature_keyed(&std::fs::read_to_string(file).expect("readable source"))
             })
             .collect()
     }
@@ -3243,6 +3227,11 @@ mod creature_teardown_architecture_test {
                 #[primary_key]
                 pub creature_guid: u64,
             }
+            #[spacetimedb::table(accessor = game_qualified)]
+            struct Qualified {
+                #[primary_key]
+                creature_guid: u64,
+            }
             #[table(accessor = game_other)]
             pub struct Other {
                 #[primary_key]
@@ -3255,7 +3244,7 @@ mod creature_teardown_architecture_test {
                 ctx.db.game_kept().creature_guid().delete(guid);
             }
         "#;
-        assert_eq!(creature_keyed(source), ["game_kept"]);
+        assert_eq!(creature_keyed(source), ["game_kept", "game_qualified"]);
         let teardown = body(source, "teardown").expect("teardown body");
         assert!(calls(teardown, "clear_kept"));
         assert!(!calls(teardown, "kept"));
@@ -3716,7 +3705,6 @@ mod stored_position_tripwire {
 
 #[cfg(test)]
 mod outbox_ceiling_architecture_test {
-    use crate::source_scan::code_only;
     use crate::test_scan::repo_root;
 
     // Files that insert into an outbox directly, with the bound that keeps each row small.
@@ -3727,12 +3715,9 @@ mod outbox_ceiling_architecture_test {
     )];
 
     fn outbox_accessors(content: &str) -> Vec<String> {
-        let code = code_only(content);
+        let code = super::character_owned_tripwire::table_code(content);
         let mut accessors = Vec::new();
-        let opens = code
-            .match_indices("#[table(")
-            .chain(code.match_indices("#[spacetimedb::table("));
-        for (start, open) in opens {
+        for (start, open) in code.match_indices("#[table(") {
             let rest = &code[start + open.len()..];
             let attributes = &rest[..rest.find(")]").expect("a table attribute closes")];
             if !attributes.contains("outbox(") {
@@ -4286,7 +4271,7 @@ mod restart_table_architecture_test {
 
     /// Each declared table and the code of its fields.
     fn tables(source: &str) -> BTreeMap<String, String> {
-        extract_tables(&source.replace("#[spacetimedb::table(", "#[table("))
+        extract_tables(source)
             .into_iter()
             .map(|(table, fields, _)| (table, fields))
             .collect()

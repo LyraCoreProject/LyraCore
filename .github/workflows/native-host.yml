@@ -133,8 +133,8 @@ jobs:
         working-directory: ${{ env.HOST_CHECKOUT }}
         run: |
           cargo +"$HOST_TOOLCHAIN" test --release --locked \
-            -p spacetimedb-client-api -p spacetimedb-core -p spacetimedb-datastore -p spacetimedb-engine -p spacetimedb-schema -p spacetimedb-standalone --lib \
-            -- host::wasmtime::compile_cache::tests development_reload retention::tests volatile_tests:: ephemeral_tests:: http_door:: native_world::
+            -p spacetimedb-client-api -p spacetimedb-core -p spacetimedb-datastore -p spacetimedb-engine -p spacetimedb-schema -p spacetimedb-standalone -p wasmtime-internal-cranelift --lib \
+            -- host::wasmtime::compile_cache::tests body_cache::tests development_reload retention::tests volatile_tests:: ephemeral_tests:: http_door:: native_world::
       - if: steps.passed.outputs.cache-hit != 'true'
         run: touch .native-host-tests-passed
 

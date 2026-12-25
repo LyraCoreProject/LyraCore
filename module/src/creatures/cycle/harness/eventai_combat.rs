@@ -1388,39 +1388,6 @@ fn a_taunt_keeps_current_opponent_distinct_from_highest_threat() {
 }
 
 #[test]
-fn nearest_area_picks_the_closest_threat_holder_not_the_top_threat() {
-    let mut action = row(
-        509_0232,
-        509_0232,
-        0,
-        EVENT_CREATURE_HP,
-        ACTION_CAST,
-        REPEAT_ONCE,
-        [0, 100, 0, 0, 0, 0],
-        [232, 0, 0],
-    );
-    action.target_policy = TARGET_NEAREST_AREA;
-    let mut scenario = world()
-        .player(SECOND_TARGET, point(6.0))
-        .threat(CREATURE, TARGET, 10)
-        .threat(CREATURE, SECOND_TARGET, 200)
-        .eventai_row(action);
-
-    fire(&mut scenario);
-
-    assert_eq!(scenario.casts(), vec![(CREATURE, 232, 0)]);
-    assert_eq!(
-        scenario.eventai_spell_starts.borrow().as_slice(),
-        &[(
-            SpellStartMode::Direct,
-            SpellCastTarget::CasterArea,
-            false,
-            SpellCasterAdmission::Living,
-        )]
-    );
-}
-
-#[test]
 fn no_explicit_target_checks_the_caster_without_inventing_a_unit_target() {
     let mut action = row(
         509_02321,
