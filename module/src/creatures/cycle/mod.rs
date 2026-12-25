@@ -37,7 +37,9 @@ pub(crate) use ctx::{
     start_follow, start_pet_chase, stealth_relocated, stop_on_stored_leg, unforced_cast_refused,
     visit_autocaster,
 };
-pub(in crate::creatures) use ctx::{selectable_for_attack, set_chase_mode, temporary_arrived};
+pub(in crate::creatures) use ctx::{
+    runs_when_idle, selectable_for_attack, set_chase_mode, temporary_arrived,
+};
 pub(crate) use pet_autocast::PetAutocastSink;
 pub(crate) use spell_list::{ListCaster, ListSlot, ListTimers, ListUnit, SpellListSink, Stance};
 
@@ -1219,7 +1221,7 @@ fn advance_legs<W: MotionSink>(w: &mut W, tick: &TickContext) -> usize {
 // The client refuses zero-length legs below the waypoint arrival threshold.
 const WAYPOINT_ARRIVE_YD: f32 = 0.5;
 
-const PATROL_DISPLACED_SQ: f32 = 1600.0;
+pub(super) const PATROL_DISPLACED_YD: f32 = 40.0;
 
 // Wander legs span the sense cadence, rather than one movement firing.
 const WANDER_HOP_SECS: f32 = MOVE_TICK_SECS * SENSE_EVERY_N_TICKS as f32;
@@ -1445,7 +1447,7 @@ fn walk_toward_waypoint<W: IdleSink>(w: &mut W, tick: &TickContext, c: &IdleCrea
     }
     let gait = w.idle_gait(c.guid, Gait::Walk);
     let speed = w.speed_of(c.guid, gait);
-    let leg = if dist_sq <= PATROL_DISPLACED_SQ {
+    let leg = if dist_sq <= PATROL_DISPLACED_YD * PATROL_DISPLACED_YD {
         Leg {
             to: (to.x, to.y),
             z_fallback: to.z,

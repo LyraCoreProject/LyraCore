@@ -14,6 +14,8 @@ impl WorldEntity {
 
     /// A character rebuild checks for a partition change after reinsertion.
     pub(crate) fn remove_from_world(ctx: &ReducerContext, guid: u64) -> bool {
+        // Its group cannot sleep on without it.
+        crate::creatures::patrol_sleep::awake_unit(ctx, guid);
         // Before the row goes, so an interrupted ritual cast is addressed at its caster.
         crate::summoning_ritual::character_left(ctx, guid);
         crate::gameobject::script::remove_owned(ctx, guid);
@@ -155,9 +157,22 @@ impl WorldEntity {
         self.write(ctx, false)
     }
 
-    fn write(self, ctx: &ReducerContext, show: bool) -> Self {
+    /// Puts a sleeping patrol's unit back in the world. Every other write wakes its unit first.
+    pub(crate) fn wake(self, ctx: &ReducerContext) -> Self {
+        let old = ctx.db.game_world_entity().guid().find(self.guid);
+        self.apply(ctx, old, true)
+    }
+
+    fn write(mut self, ctx: &ReducerContext, show: bool) -> Self {
         let entities = ctx.db.game_world_entity();
-        let old = entities.guid().find(self.guid);
+        let mut old = entities.guid().find(self.guid);
+        if old.as_ref().is_some_and(Self::sleeps) {
+            crate::creatures::patrol_sleep::awake_unit(ctx, self.guid);
+            old = entities.guid().find(self.guid);
+            if let Some(woken) = old.as_ref().filter(|_| self.sleeps()) {
+                self.stand_where(woken);
+            }
+        }
         let owns_other = self.is_player()
             && old
                 .as_ref()

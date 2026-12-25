@@ -28,7 +28,22 @@ impl MoveClock {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct CellCrossing(bool);
 
+/// The cells of sleeping patrols, outside every map. Leaders have their own, so that one index range
+/// lists them.
+pub(crate) const SLEEPING_LEADER: i64 = i64::MIN;
+pub(crate) const SLEEPING_FOLLOWER: i64 = i64::MIN + 1;
+
 impl WorldEntity {
+    /// Whether the unit is part of a sleeping patrol, which only its timetable places.
+    pub(crate) fn sleeps(&self) -> bool {
+        self.cell <= SLEEPING_FOLLOWER
+    }
+
+    /// Takes the unit out of its cell, so that no reader that goes by cell finds it at its old place.
+    pub(crate) fn sleep_in(&mut self, cell: i64) {
+        self.cell = cell;
+    }
+
     pub(crate) fn place(&mut self, x: f32, y: f32, z: f32, clock: MoveClock) -> CellCrossing {
         // Terrain cells are smaller than the visibility grid and have different boundaries.
         let terrain_changed = self.is_player()

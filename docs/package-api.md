@@ -59,7 +59,8 @@ Version 5 drops the `game_world_entity` indexes `by_map`, `by_grid`, `by_cell_en
 - a partition with `by_cell().filter((map_id, instance_id))`;
 - a cell with `by_cell().filter((map_id, instance_id, cell))`.
 
-It filters by `entry` in memory.
+It filters by `entry` in memory. A search by cell does not find a
+[sleeping patrol](#sleeping-patrols).
 
 ### Sessionless bodies at a Shard Start
 
@@ -525,16 +526,35 @@ with `x`, `y`, `z` and `orientation`. `point()` gives `(x, y, z)`. `dist_sq(&oth
 
 - A unit on a leg, a creature or a Package Character, is at its Leg Position: the point the client draws
   on that leg.
+- A unit of a [sleeping patrol](#sleeping-patrols) is where the timetable of its patrol puts it.
 - Any other unit is at its stored position.
 
 Use it wherever a Package means where a unit is: range, facing, a movement goal or progress along a leg.
-The stored columns of a unit on a leg hold where the unit was last written:
+The stored columns of a sleeping unit hold where it fell asleep. Those of a unit on a leg hold where the
+unit was last written:
 
 - for a creature, the leg's start, the last cell it entered or the last point where it came into or left
   a Character's sight;
 - for a Character, the previous advance firing.
 
-The call costs one primary-key seek.
+The call costs one primary-key seek, and a few more for a sleeping unit.
+
+#### Sleeping patrols
+
+In the open world, a patrol and its followers sleep while no Character, companion or camera is near
+([schema](schema.md)). They are in no cell of the map, so a search by cell does not find them.
+
+- A Package that knows the guid finds the row by guid and reads `actor::position`. The unit sleeps on.
+- A Package that looks for creatures around a Character searches by cell. A Character that moves or
+  fights wakes each patrol that comes within about 150 yards, so the search finds it.
+- A Package that needs every creature of a map reads the partition with
+  `by_cell().filter((map_id, instance_id))`, which returns sleeping units too, and asks
+  `actor::position` for each. This reads the whole map, so do it rarely.
+- A write through an operation of `actor` or through `WorldEntity::update` wakes the patrol first.
+
+A Character that a Package controls wakes no patrol after it has stood still for 30 seconds out of
+combat. A patrol then passes it asleep and does not attack it. If the Package wants that encounter, it
+moves the Character.
 
 #### Movement planning
 

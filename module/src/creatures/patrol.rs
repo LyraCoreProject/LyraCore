@@ -311,6 +311,19 @@ pub(crate) fn living_peer(
         })
 }
 
+/// The unit that an authored spawn of the open world is now. A population can bring it up as a copy
+/// with another entry.
+pub(super) fn unit_of(ctx: &ReducerContext, source: u64) -> Option<u64> {
+    let copies = ctx.db.game_creature_spawn().by_source_guid().filter(source);
+    std::iter::once(source)
+        .chain(
+            copies
+                .filter(|spawn| spawn.instance_id == 0)
+                .map(|spawn| spawn.guid),
+        )
+        .find(|&guid| crate::pass::unit(ctx, guid).is_some())
+}
+
 pub(crate) fn group_dead(ctx: &ReducerContext, member: &crate::WorldEntity, leader: u64) -> bool {
     !members(ctx, member.instance_id, leader)
         .into_iter()

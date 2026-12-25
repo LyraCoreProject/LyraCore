@@ -188,7 +188,7 @@ pub(crate) fn wander_point(
 
 /// The longest leg or wait. The World Source has waits of up to an hour. An end that nobody cleared
 /// looks unfinished again for this long at the close of each 49.7-day clock turn.
-const LONGEST_LEG_MS: u32 = 12 * 60 * 60 * 1000;
+pub(crate) const LONGEST_LEG_MS: u32 = 12 * 60 * 60 * 1000;
 
 /// Whether a leg or wait still runs. The clock wraps, so an end that is too far ahead lies in the
 /// past, and zero is no leg.
