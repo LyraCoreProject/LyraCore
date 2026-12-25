@@ -169,6 +169,14 @@ mail instead of the cast. The import reports a reward spell for which this is no
 ([data ingestion](data-ingestion.md), `quests.reward-spell-pays-late`). The table is Character-owned,
 and a Transfer carries it.
 
+A login also casts the `reward_spell_cast` of each rewarded quest that still teaches the Character
+something. The Module keeps the set of quests with a `reward_spell_cast` in memory
+(`module/src/quest/reward_casts.rs`). Each `load_rows` call of the quest family and each apply of
+quest Packages clears the set. A login also reads the set again when the quest import stamp in
+`game_import_meta`, the apply time of the quest Packages in `game_package_import` or the number of
+quests differs from the last read. A SQL `UPDATE` that gives a stored quest its first
+`reward_spell_cast` does none of this, so it takes effect at the next import, apply or restart.
+
 An `E_LEARN_SPELL` effect teaches a Character target its `trigger_spell` and that spell's dependent
 spells, and teaches any other target nothing, as vmangos `Spell::EffectLearnSpell` does. A
 grimoire's learn effect aims at the caster's pet, so it imports as `E_SCRIPTED` and teaches nothing.
@@ -1072,9 +1080,9 @@ account data a client saves with CMSG_UPDATE_ACCOUNT_DATA, as the uncompressed t
 the global settings, bindings and macros (types 0, 2 and 4) per Account, the others per Character.
 Transfer carries the Character's row. On a split Realm the World Session inherits the Realm's
 global sections and tutorial words on entry and carries them through Transfer. Peer Call 69 writes
-changes back. `game_pending_preferences` tracks the last write per connection so logout waits
-for it. At selection, the Realm uses `game_native_recent_logout` to route late Character sections
-to their World until the next authenticated selection request.
+changes back. `game_pending_preferences` tracks the last write or Realm Chat Line per connection so
+the end of the World Session waits for it. At selection, the Realm uses `game_native_recent_logout`
+to route late Character sections to their World until the next authenticated selection request.
 
 `game_chat_channel` is one Chat Channel, keyed by team and lowercase name, with the creator's
 spelling, owner, password and flags. `game_chat_channel_member` is one Channel Membership; its `id`
@@ -1282,7 +1290,7 @@ GUID, display fields and policy from listing time. The GUID identifies the selle
 Only the Mail with the Item takes its GUID and flags. The Auction House bot reserves a GUID when
 it creates a Listing and has no prior inventory row.
 `game_auction_operation_receipt` makes a repeated sell request idempotent and keeps the snapshot for
-expiry. `game_auction_expiry` is a private one-shot schedule at the listing's original deadline; it
+expiry; [Old records](#old-records) says when it goes. `game_auction_expiry` is a private one-shot schedule at the listing's original deadline; it
 returns an unbid item or settles a winning bid, then does nothing when replayed. Native requests
 create no `game_auction_hold` or `game_auction_bid_hold` rows. Those are legacy Gateway rows.
 Listings and bids survive Character deletion. Settlement skips mail and notices for deleted recipients.
@@ -1303,6 +1311,53 @@ pending Character deletion finishes. `game_auction_browse` is private World stat
 connection: the one list request a World Session has in flight, deleted when its page or failure
 arrives and swept after 30 s. The failure contracts are in [Auctions across World
 Shards](architecture.md#auctions-across-world-shards).
+
+### Old records
+
+`module/src/record_cleanup.rs` deletes old rows from five tables that nothing else shrinks:
+
+| Table | A row goes |
+| --- | --- |
+| `game_auction_operation_receipt` | 30 days after the Listing's deadline, if the Listing is closed |
+| `game_auction_sale` | At the age that the Operator sets |
+| `game_mail_transaction` | At the age that the Operator sets |
+| `game_mail_spam_log` | At the age that the Operator sets |
+| `game_trade_transaction` | At the age that the Operator sets |
+
+Without a setting, a log row stays for ever.
+[Limit the age of transaction logs](native-operations.md#limit-the-age-of-transaction-logs) has the
+settings.
+
+Once a minute, each table gets one walk. It looks up at most 200 ids, oldest first, and stops at the
+first row that is too young, so a table loses at most 288,000 rows a day. `game_record_cleanup` keeps
+the id where the next walk starts. The walk finds each id by primary key. It does not scan a range with
+`take`, because the Host reads the whole range of an index scan before the Module sees the first row.
+
+A receipt's key is an operation id. The receipts of a Realm Shard have ids from the GUID ranges of several
+World Shards, so the key does not give their age. `game_auction_receipt_order` numbers the receipts in the
+order in which the Shard stored them, and the walk follows it. `debug_repair_after_publish` adds the
+receipts that a Shard stored before this table existed. Until it runs, those receipts stay.
+
+**A wrong clock.** The age is the time on the Host's clock less the time in the row. While the clock runs
+ahead, the walk deletes rows too early. Those rows are gone. A row that the Shard stored in that time
+keeps its later time, and the walk waits at it, so that row and all rows after it stay until the right
+clock passes that time plus the age. The walk does not step over such a row, because it counts on every
+row being at its cursor or above it.
+
+**Why 30 days is safe.** A receipt has two uses. An open Listing needs it to settle, so the receipt of an
+open Listing stays at any age. The other use is a sell request that arrives again:
+
+- A client can send its sell packet twice in one World Session, seconds apart. While the Listing is open,
+  the receipt answers with the same Listing. When it is closed, the request is refused, because the Item
+  is no longer in the seller's bags. That refusal is the same with and without a receipt.
+- The Host sends a Peer Call again until the target answers, also after a restart of either Shard. The
+  target knows the last sequence that it applied on that lane and does not run the reducer again. The
+  Module never sends a sell request again itself: a request that fails is refunded. So the receipt is only
+  a second guard here, and a repeat can be as late as the longest Host outage: hours, or days at most.
+- The Realm Shard's answer can come late or twice. The World Shard applies it only to an open
+  `game_auction_transaction`, not by its receipt.
+- A backup is a recovery path for a split Realm only if every Shard comes from one quiet point without
+  waiting outbox rows, so a restored outbox brings no old request.
 
 ### Guilds (`module/src/guild/`)
 

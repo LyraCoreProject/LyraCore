@@ -960,7 +960,7 @@ mod tests {
         assert_eq!(finding["table"], "gameobject_template");
         assert_eq!(finding["column"], "flags");
         assert_eq!(finding["values"], serde_json::json!([128]));
-        assert!(error.contains("report") && error.contains("--pinned"));
+        assert!(error.contains("report") && error.contains("without --latest"));
 
         let report = profiled_fixture(sql, Mode::Report);
         let rows = report.raw_rows("gameobject_template").unwrap();

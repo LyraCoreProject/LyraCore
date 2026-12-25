@@ -645,6 +645,95 @@ fn auction_item_identity_survives_a_failed_buyout_and_collection_on_another_shar
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_repeated_sale_and_answer_change_nothing_after_both_shards_delete_their_receipts() {
+    let realm = Realm::start("auction-receipts-deleted");
+    let sword = realm.in_world_with_sword(&realm.second, SELLER);
+    let seller = SELLER.to_string();
+    let sale = [seller.as_str(), sword.as_str(), "100", "500"];
+    realm.call(&realm.second, "debug_auction_list_from_bags", &sale);
+    realm.settled();
+    let receipts = "SELECT operation_id FROM game_auction_operation_receipt";
+    let operation = realm
+        .value(&realm.realm, receipts, "operation_id")
+        .expect("the Realm Shard holds the receipt");
+    assert_eq!(
+        realm.value(&realm.second, receipts, "operation_id"),
+        Some(operation.clone())
+    );
+    realm.bid(&realm.listing().unwrap(), 500, false);
+    realm.settled();
+    realm.mail_settled();
+    realm.eventually("the sale did not reach both Characters by Mail", || {
+        realm.mail(&realm.first, BUYER, &format!("item_entry = {SWORD}")) == 1
+            && realm.mail(&realm.second, SELLER, "money > 0") == 1
+    });
+
+    let holding = [&realm.realm, &realm.second];
+    for database in holding {
+        realm.shard.assert_sql_database(
+            database,
+            "UPDATE game_auction_operation_receipt SET expires_micros = 0",
+        );
+    }
+    // The walk over the receipts runs in one second of each minute.
+    let deleted = poll_until(Duration::from_secs(90), || {
+        holding.iter().all(|database| {
+            realm.call(
+                database,
+                "reap_movement_events",
+                &[r#"{"scheduled_id":0,"scheduled_at":{"Interval":{"__time_duration_micros__":1000000}}}"#],
+            );
+            realm.count(database, receipts) == 0
+        })
+    });
+    assert!(deleted, "a receipt was left behind");
+
+    let everything = || {
+        let mut rows = Vec::new();
+        for database in [&realm.realm, &realm.first, &realm.second] {
+            for query in [
+                "SELECT id FROM game_auction",
+                "SELECT guid, owner_guid FROM game_item_instance",
+                "SELECT item_guid FROM game_detached_item",
+                "SELECT mail_id, item_guid FROM game_mail_item_guid",
+                "SELECT id, recipient_guid, item_entry, money FROM game_mail",
+            ] {
+                let mut found = realm.shard.query_database_rows(database, query);
+                found.sort();
+                rows.push((database, query, found));
+            }
+        }
+        let purses = (
+            realm.money(&realm.first, BUYER),
+            realm.live_money(&realm.second, SELLER),
+        );
+        (rows, purses)
+    };
+    let before = everything();
+    assert_eq!(before.1, (START - 500, START - DEPOSIT));
+
+    let repeated = realm
+        .shard
+        .call_database(&realm.second, "debug_auction_list_from_bags", &sale);
+    assert!(!repeated.status.success(), "the sword was sold twice");
+    realm.call(
+        &realm.realm,
+        "debug_auction_answer",
+        &[
+            &realm.id(&realm.second),
+            &operation,
+            &seller,
+            &DEPOSIT.to_string(),
+            "false",
+        ],
+    );
+    realm.settled();
+    std::thread::sleep(Duration::from_secs(2));
+    assert_eq!(everything(), before);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn an_answer_the_world_shard_cannot_run_resends_settles_once_and_a_duplicate_changes_nothing() {
     let realm = Realm::start("auction-answer-resent");
     let listing = realm.list(&realm.second.clone(), SELLER, 0, false);
