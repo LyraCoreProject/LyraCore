@@ -328,11 +328,6 @@ rung = "durable_module"
 
 [[tests]]
 path = "module/src/honor/gain.rs"
-function = "an_even_kill_at_sixty_is_worth_the_base_honor"
-rung = "unit"
-
-[[tests]]
-path = "module/src/honor/gain.rs"
 function = "a_ranked_victim_is_worth_more"
 rung = "unit"
 

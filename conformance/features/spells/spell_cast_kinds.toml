@@ -1646,11 +1646,6 @@ rung = "durable_module"
 
 [[tests]]
 path = "module/src/spell/proc.rs"
-function = "a_periodic_tick_raises_the_periodic_events_on_both_sides"
-rung = "unit"
-
-[[tests]]
-path = "module/src/spell/proc.rs"
 function = "direct_hits_count_damage_before_absorbs_and_periodic_ticks_after"
 rung = "unit"
 

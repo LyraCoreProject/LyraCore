@@ -12,7 +12,7 @@ prerequisites = []
 tests = [
     { path = "module/tests/trained_passives.rs", function = "learning_an_active_talent_and_entering_the_world_do_not_cast_it", rung = "durable_module" },
     { path = "module/tests/trained_passives.rs", function = "a_paid_reset_removes_the_triggered_aura_but_keeps_its_independent_spell", rung = "durable_module" },
-    { path = "module/src/creatures/pet.rs", function = "a_paid_talent_reset_returns_the_voidwalkers_soul_shard_once", rung = "unit" },
+    { path = "module/src/creatures/pet.rs", function = "flight_refunds_try_each_summon_reagent_in_slot_order_even_after_a_full_bag", rung = "unit" },
     { path = "crates/lyracore-protocol/src/codec/values/tests.rs", function = "talent_reset_combines_points_and_coinage", rung = "unit" },
     { path = "module/src/talent.rs", function = "requested_rank_is_zero_based_and_costs_only_the_difference", rung = "unit" },
     { path = "module/src/talent.rs", function = "talent_spells_count_without_rows_and_empty_slots_never_count", rung = "unit" },
