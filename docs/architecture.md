@@ -218,6 +218,9 @@ calls Shard Start before the Host opens a Shard ([ADR 0013](./adr/0013-volatile-
 Shard Stop on SIGTERM and SIGINT, before the Host exits.
 [`open-shards.patch`](../native-host/open-shards.patch) opens every Shard when the process starts and
 keeps the Host up when one of them does not start.
+[`mixed-row-encoding.patch`](../native-host/mixed-row-encoding.patch) copies the columns of a fixed
+length in one go when the Module reads a row, also when other columns vary in length, as an `Option` or
+a string does. The bytes are the same.
 Local measurements and their limits are in
 [`development-reload-speed.json`](../native-host/results/development-reload-speed.json),
 [`development-reload-speed-2026-12.json`](../native-host/results/development-reload-speed-2026-12.json),
