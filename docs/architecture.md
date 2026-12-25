@@ -224,7 +224,8 @@ a string does. The bytes are the same.
 [`idle-wakeups.patch`](../native-host/idle-wakeups.patch) lets the Host's own tasks sleep while they
 have nothing to do.
 [`timer-rollback.patch`](../native-host/timer-rollback.patch) puts a timer in the queue when its
-transaction commits, so a call that changes a timer and then fails leaves the timer as it was.
+transaction commits, so a call that changes a timer and then fails leaves the timer as it was. A
+timer that a later call changed also keeps the newer entry when its own firing ends.
 Local measurements and their limits are in
 [`development-reload-speed.json`](../native-host/results/development-reload-speed.json),
 [`development-reload-speed-2026-12.json`](../native-host/results/development-reload-speed-2026-12.json),

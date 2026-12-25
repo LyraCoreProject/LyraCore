@@ -129,7 +129,7 @@ index 6d09185..8798826 100644
      fn product_row(i: usize) -> ProductValue {
          let str = i.to_string();
 diff --git a/crates/core/src/host/scheduler.rs b/crates/core/src/host/scheduler.rs
-index 5e39b3d..8036ebc 100644
+index 5e39b3d..2a741ca 100644
 --- a/crates/core/src/host/scheduler.rs
 +++ b/crates/core/src/host/scheduler.rs
 @@ -77,6 +77,21 @@ pub struct SchedulerStarter {
@@ -212,6 +212,74 @@ index 5e39b3d..8036ebc 100644
      }
  
      pub fn volatile_nonatomic_schedule_immediate(&self, function_name: String, args: FunctionArgs) {
+@@ -436,7 +455,9 @@ impl SchedulerActor {
+                     ..
+                 } = item
+                 {
+-                    self.insert_scheduled(
++                    reschedule_queue_item(
++                        &mut self.queue,
++                        &mut self.queued_ids,
+                         QueueItem::Id {
+                             id,
+                             function_name,
+@@ -474,6 +495,21 @@ fn insert_scheduled_queue_item(
+     }
+ }
+ 
++/// Queues the next firing of an interval row, unless a transaction armed the row again after this firing.
++/// Its message can come first, and it has the newer row.
++fn reschedule_queue_item(
++    queue: &mut DelayQueue<QueueItem>,
++    queued_ids: &mut HashMap<ScheduledFunctionId, Key>,
++    item: QueueItem,
++    real_at: Instant,
++) {
++    if let QueueItem::Id { id, .. } = item
++        && !queued_ids.contains_key(&id)
++    {
++        insert_scheduled_queue_item(queue, queued_ids, item, real_at);
++    }
++}
++
+ fn call_scheduled_function(module_host: ModuleHost, item: QueueItem) -> ScheduledFunctionFuture {
+     async move {
+         let params = ScheduledFunctionParams(item.clone());
+@@ -1085,4 +1121,34 @@ mod tests {
+         assert_eq!(queue.len(), 1);
+         assert_eq!(queued_ids.len(), 1);
+     }
++
++    #[tokio::test]
++    async fn a_timer_that_changed_after_its_firing_keeps_the_newer_queue_entry() {
++        let mut queue = DelayQueue::new();
++        let mut queued_ids = HashMap::new();
++        let id = ScheduledFunctionId {
++            table_id: TableId(1),
++            schedule_id: 1,
++            id_column: ColId(0),
++            at_column: ColId(1),
++        };
++        let item = |row_hash| QueueItem::Id {
++            id,
++            function_name: Arc::from("tick"),
++            at: ts(1_000),
++            row_hash,
++        };
++        let (fired, changed) = (hash_bytes(b"fired"), hash_bytes(b"changed"));
++
++        insert_scheduled_queue_item(&mut queue, &mut queued_ids, item(changed), Instant::now());
++        reschedule_queue_item(&mut queue, &mut queued_ids, item(fired), Instant::now());
++
++        assert_eq!(queue.len(), 1);
++        let entry = queue.next().await.unwrap().into_inner();
++        assert!(matches!(entry, QueueItem::Id { row_hash, .. } if row_hash == changed));
++
++        queued_ids.clear();
++        reschedule_queue_item(&mut queue, &mut queued_ids, item(fired), Instant::now());
++        assert_eq!(queue.len(), 1);
++    }
+ }
 diff --git a/crates/core/src/host/wasm_common/module_host_actor.rs b/crates/core/src/host/wasm_common/module_host_actor.rs
 index 810dce6..0241423 100644
 --- a/crates/core/src/host/wasm_common/module_host_actor.rs
