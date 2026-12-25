@@ -760,7 +760,7 @@ mod tests {
             },
             _ => TriClass::Liquid {
                 group_id: id,
-                magma: id % 2 == 0,
+                magma: id.is_multiple_of(2),
             },
         }
     }
