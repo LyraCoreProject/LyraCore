@@ -107,7 +107,7 @@ fn a_totem_replaces_only_its_owners_element_and_expires_independently() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn a_summoned_totem_never_avoids_an_attack_whatever_its_template_type() {
+fn a_summoned_totem_has_no_base_avoidance_whatever_its_template_type() {
     const SUMMON: u32 = 5_153_421;
     let mut shard = Standalone::start("totem-avoidance");
     shard.publish_module();
@@ -124,6 +124,9 @@ fn a_summoned_totem_never_avoids_an_attack_whatever_its_template_type() {
     shard.assert_sql(
         "UPDATE game_world_entity SET level = 60, x = 0, y = 0, orientation = 0 WHERE guid = 1",
     );
+    // Skill equal to the target's keeps the base chances; a deficit adds dodge on top of any base.
+    shard.assert_call("debug_set_skill", &["1", "162", "300"]);
+    shard.assert_call("debug_set_skill", &["1", "95", "300"]);
     let avoidance = |owner: u64| {
         let guid = &shard.query_rows(&format!(
             "SELECT guid FROM game_world_entity WHERE entry = {TEST_WOLF_ENTRY} AND owner_guid = {owner}"
@@ -136,8 +139,7 @@ fn a_summoned_totem_never_avoids_an_attack_whatever_its_template_type() {
         let row = &shard.query_rows("SELECT * FROM game_debug_readout WHERE key = 'swing'")[0];
         ["dodge_bp", "parry_bp", "block_bp"].map(|field| row[field].parse::<u32>().unwrap())
     };
-    let wild = avoidance(0);
-    assert!(wild.iter().all(|chance| *chance > 0), "{wild:?}");
+    assert_eq!(avoidance(0), [500, 500, 500]);
     assert_eq!(avoidance(1), [0, 0, 0]);
 }
 
