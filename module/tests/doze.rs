@@ -160,14 +160,19 @@ fn a_dozing_shard_wakes_to_bring_up_a_full_batch_of_creatures() {
         "UPDATE game_creature_spawn SET respawn_secs = 3600 WHERE guid = {master}"
     ));
     shard.assert_call("debug_kill_creature", &["1", master]);
-    shard.assert_sql(&format!(
-        "INSERT INTO game_creature_spawn_link (source_guid, master_guid, requires_ready) \
-         VALUES ({wolf}, {master}, true)"
-    ));
+    let wolf_guid: u64 = wolf.parse().unwrap();
+    shard.insert_row(
+        "game_creature_spawn_link",
+        &[
+            ("source_guid", &wolf_guid),
+            ("master_guid", &master.parse::<u64>().unwrap()),
+            ("requires_ready", &true),
+        ],
+    );
     leave(&shard);
     shard.assert_call("debug_doze", &[]);
     shard.assert_call("debug_queue_respawns", &[wolf, &COPIES.to_string()]);
-    let first: u64 = wolf.parse::<u64>().unwrap() + 1;
+    let first = wolf_guid + 1;
     let copies = format!(
         "SELECT guid FROM game_world_entity WHERE guid >= {first} AND guid < {}",
         first + COPIES
