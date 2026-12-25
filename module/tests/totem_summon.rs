@@ -105,6 +105,42 @@ fn a_totem_replaces_only_its_owners_element_and_expires_independently() {
     assert_removed(&shard, second[0].1);
 }
 
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_summoned_totem_never_avoids_an_attack_whatever_its_template_type() {
+    const SUMMON: u32 = 5_153_421;
+    let mut shard = Standalone::start("totem-avoidance");
+    shard.publish_module();
+    shard.assert_call("claim_operator", &[]);
+    shard.assert_call("install_guid_range", &["0"]);
+    shard.assert_call("debug_seed_scenario_fixtures", &[]);
+    shard.assert_call("debug_spawn_player_entity", &["1"]);
+    shard.assert_call(
+        "debug_spawn_at_feet",
+        &["1", &TEST_WOLF_ENTRY.to_string(), "2"],
+    );
+    summon_spell(&shard, SUMMON, 0, 5, 600_000);
+    cast(&shard, 1, SUMMON);
+    shard.assert_sql(
+        "UPDATE game_world_entity SET level = 60, x = 0, y = 0, orientation = 0 WHERE guid = 1",
+    );
+    let avoidance = |owner: u64| {
+        let guid = &shard.query_rows(&format!(
+            "SELECT guid FROM game_world_entity WHERE entry = {TEST_WOLF_ENTRY} AND owner_guid = {owner}"
+        ))[0]["guid"];
+        // Parry and block need the defender to face the attacker.
+        shard.assert_sql(&format!(
+            "UPDATE game_world_entity SET simulation_indexed = false, level = 60, x = 2, y = 0, orientation = 3.1415927 WHERE guid = {guid}"
+        ));
+        shard.assert_call("debug_compute_swing", &["1", guid]);
+        let row = &shard.query_rows("SELECT * FROM game_debug_readout WHERE key = 'swing'")[0];
+        ["dodge_bp", "parry_bp", "block_bp"].map(|field| row[field].parse::<u32>().unwrap())
+    };
+    let wild = avoidance(0);
+    assert!(wild.iter().all(|chance| *chance > 0), "{wild:?}");
+    assert_eq!(avoidance(1), [0, 0, 0]);
+}
+
 fn summon_spell(shard: &Standalone, spell: u32, slot: i32, health: i32, duration: u32) {
     shard.insert_row(
         "game_spell",
