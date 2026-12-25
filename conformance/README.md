@@ -387,11 +387,7 @@ Behavior rename cannot invalidate old reports.
 ### Data coverage
 
 `summary.data_coverage` reports ledger gap totals (`behavior` and `data_import`) and, per system,
-the `port_census` reports linked from importer gap evidence (`scoreboard/data.rs` reads
-`conformance/vmangos-port-census/*.md` named in gap `evidence`). These are archived planned rows, not
-a measurement of a running Realm or the current importer. Reports can appear under several systems;
-do not sum them across systems. Missing census evidence gives an empty report map, not zero
-unsupported rows.
+the gap counts by source path.
 
 ## Conformance Audit
 
@@ -493,7 +489,8 @@ cell could be mistaken for its fixture spawn during setup. Neither core command 
 Golden Traces from a harness checkout.
 
 The command writes `conformance/reports/<date>.md`, `<date>.json` and `<date>.traces/`. Audit
-history is append-only: each run needs a new date or suffix, such as `2026-10-28-c6`. Rule
+history is append-only: each run needs a new date or suffix, such as `2026-10-28-c6`. An old
+capture may be dropped; git history keeps it. Rule
 differences are audit findings and do not make the command fail; missing captures, infrastructure
 errors and invalid evidence do. No scenario is skipped, including taxi. Real-client fields,
 Equivalence Rules and Deliberate Deviations are untouched.
