@@ -420,6 +420,77 @@ fn a_chance_miss_costs_the_opportunity_and_not_the_rule() {
 }
 
 #[test]
+fn a_placed_creature_ends_as_after_a_full_evaluation_of_its_spawn() {
+    let on_aggro = || row(1, 1, 0, EVENT_ON_AGGRO, ACTION_SAY, 100, 1, 0, [1, 0, 0]);
+    let on_spawn = |chance_pct| {
+        row(
+            2,
+            2,
+            0,
+            EVENT_ON_SPAWN,
+            ACTION_SAY,
+            chance_pct,
+            1,
+            0,
+            [2, 0, 0],
+        )
+    };
+    let rule_sets = [
+        vec![],
+        vec![on_aggro()],
+        vec![on_spawn(100)],
+        vec![on_aggro(), on_spawn(1)],
+    ];
+    let place = |rows: &[CreatureAiEvent], phase: Option<u8>, full: bool| {
+        let mut scenario = rows
+            .iter()
+            .cloned()
+            .fold(scenario(), Scenario::eventai_row)
+            .eventai_broadcast(1, "aggro", 0)
+            .eventai_broadcast(2, "spawn", 0)
+            .rolls([50, 49, 48, 47]);
+        if let Some(phase) = phase {
+            scenario.set_eventai_phase(CREATURE, phase);
+        }
+        let context = EventContext::empty(EventKind::OnSpawn, CREATURE, 1_000);
+        if full {
+            evaluate(&mut scenario, EventAiRequest::Edge(context));
+        } else {
+            evaluate_spawn(&mut scenario, CREATURE, || context);
+        }
+        let state = scenario
+            .eventai_creature_state
+            .borrow()
+            .get(&CREATURE)
+            .copied();
+        let rolls_left: Vec<_> = scenario.rolls.borrow().iter().copied().collect();
+        (
+            state,
+            [1, 2].map(|rule| scenario.eventai_state(CREATURE, rule)),
+            scenario.eventai_speech(),
+            rolls_left,
+        )
+    };
+    for rows in &rule_sets {
+        for phase in [None, Some(0), Some(3)] {
+            assert_eq!(place(rows, phase, false), place(rows, phase, true));
+        }
+    }
+    let without_rules = place(&rule_sets[0], None, false);
+    assert!(without_rules.0.is_none());
+    let aggro_only = place(&rule_sets[1], None, false);
+    assert_ne!(
+        aggro_only
+            .0
+            .expect("it adopts its rules")
+            .definition_revision,
+        DefinitionRevision::default()
+    );
+    let spoke = place(&rule_sets[2], None, false);
+    assert_eq!(spoke.2.len(), 1);
+}
+
+#[test]
 fn an_inverted_repeat_window_is_refused_instead_of_rolled() {
     let mut inverted = row(
         20,
