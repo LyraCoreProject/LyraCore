@@ -358,7 +358,7 @@ pub(super) fn apply_step(ctx: &ReducerContext, mut creature: crate::WorldEntity,
     let creature_guid = creature.guid;
     creature.wp_target = step.cursor;
     if step.hold_ms != 0 {
-        creature.leg_ends_ms = crate::time::now_ms_u32(ctx).wrapping_add(step.hold_ms);
+        creature.leg_ends_ms = super::ai::wait_ends_ms(crate::time::now_ms_u32(ctx), step.hold_ms);
     }
     if let Some(facing) = step.facing {
         super::leg::face(ctx, &mut creature, facing);
