@@ -378,7 +378,7 @@ impl Router {
 }
 
 #[derive(Default)]
-pub(super) struct Feed(Mutex<State>);
+pub(super) struct Feed(Mutex<State>, tokio::sync::Mutex<()>);
 
 pub(super) struct Registration {
     feed: Arc<Feed>,
@@ -386,6 +386,11 @@ pub(super) struct Registration {
 }
 
 impl Registration {
+    /// Hold it while a Character enters the Shard's world. The Shard runs other requests in between.
+    pub(super) async fn entry_turn(&self) -> tokio::sync::MutexGuard<'_, ()> {
+        self.feed.1.lock().await
+    }
+
     pub(super) fn permitted_mover(&self) -> Option<u64> {
         self.feed
             .0
@@ -1397,6 +1402,34 @@ mod tests {
             assert_eq!(bsatn::from_slice::<Packet>(fixture).unwrap(), expected);
             assert_eq!(bsatn::to_vec(&expected).unwrap(), fixture);
         }
+    }
+
+    #[tokio::test]
+    async fn world_entries_run_one_at_a_time_and_one_that_gives_up_holds_up_nobody() {
+        async fn waits(entry: std::pin::Pin<&mut impl std::future::Future>) -> bool {
+            tokio::select! {
+                biased;
+                _ = entry => false,
+                _ = std::future::ready(()) => true,
+            }
+        }
+        let feed = Arc::new(Feed::default());
+        let [first, second, third, fourth] =
+            [1, 2, 3, 4].map(|id| feed.register(ConnectionId::from_u128(id)).unwrap().0);
+        let entering = first.entry_turn().await;
+        let mut gave_up = Box::pin(second.entry_turn());
+        let mut next = Box::pin(third.entry_turn());
+        let mut last = Box::pin(fourth.entry_turn());
+        assert!(waits(gave_up.as_mut()).await);
+        assert!(waits(next.as_mut()).await);
+        assert!(waits(last.as_mut()).await);
+        drop(gave_up);
+        drop(entering);
+        assert!(waits(last.as_mut()).await);
+        let entering = next.await;
+        assert!(waits(last.as_mut()).await);
+        drop(entering);
+        assert!(!waits(last.as_mut()).await);
     }
 
     fn shard(byte: u8) -> Identity {

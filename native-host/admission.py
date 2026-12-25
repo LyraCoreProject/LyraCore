@@ -22,8 +22,14 @@ def run(host, idle_seconds=0):
         assert client.addon_info == bytes([1, 0, 0])
         return client
 
+    def read(client):
+        packet = client.read()
+        while packet[0] == 0x1dd:
+            packet = client.read()
+        return packet
+
     def expect_auth(client, position, *, initial=False):
-        opcode, body = client.read()
+        opcode, body = read(client)
         assert opcode == 0x1ee, hex(opcode)
         result = b'\x1b' if position else b'\x0c'
         billing = bytes(9) if initial else b''
@@ -33,7 +39,7 @@ def run(host, idle_seconds=0):
     def admitted(client, timeout=5, positions=None):
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
-            opcode, body = client.read()
+            opcode, body = read(client)
             assert opcode == 0x1ee
             if body[0] == 0x0c:
                 assert body == b'\x0c', body.hex()
@@ -93,6 +99,7 @@ def run(host, idle_seconds=0):
         deadline = time.monotonic() + max(1.1, idle_seconds)
         while time.monotonic() < deadline:
             expect_auth(next_client, 1)
+            next_client.fence()
             assert not first.collect()
         first.close()
         admitted(next_client)

@@ -69,6 +69,7 @@ MOVEMENT_IDLE, MOVEMENT_RANDOM = 0, 1
 SPAWN_BATCH = 256
 # World opcodes: MSG_MOVE_START_FORWARD, MSG_MOVE_STOP, MSG_MOVE_HEARTBEAT, CMSG_ATTACKSTOP.
 START_FORWARD, STOP, HEARTBEAT, ATTACK_STOP = 0xb5, 0xb7, 0xee, 0x142
+PING = 0x1dc
 MOVEFLAG_FORWARD = 0x1
 FACING_CREATURE = math.pi / 2
 # One client clock for every movement the benchmark sends; the Module drops a movement older than the last.
@@ -664,6 +665,14 @@ async def end_combat(host, clients):
     host.sql(f'UPDATE game_world_entity SET health = {HEALTH}, power = 0, regeneration_pending = false WHERE max_health = {HEALTH}')
 
 
+async def keep_alive(clients):
+    """Pings as a client does: the Host ends a World Session after 90 s without a packet."""
+    while True:
+        await asyncio.sleep(30)
+        for client in clients:
+            client.send(PING, struct.pack('<II', 0, 0))
+
+
 async def run(host, args):
     database = host.identity()['__identity__'].removeprefix('0x').lower()
     layout = Layout(args)
@@ -671,6 +680,7 @@ async def run(host, args):
     entry = create_template(host, args.outfit)
     creatures = spawn_creatures(host, entry, layout)
     clients = []
+    pings = asyncio.create_task(keep_alive(clients))
     try:
         for index, place in enumerate(layout.characters):
             clients.append(await log_in(host, index, place))
@@ -723,6 +733,7 @@ async def run(host, args):
             phases[name] = phase
         return phases, missing_metrics(samples)
     finally:
+        pings.cancel()
         await asyncio.gather(*(client.close() for client in clients), return_exceptions=True)
 
 

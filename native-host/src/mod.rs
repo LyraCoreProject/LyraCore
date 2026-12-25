@@ -26,6 +26,10 @@ mod wire;
 /// How long a player waits at the door for a publish.
 const PUBLISH_WAIT: Duration = Duration::from_secs(5);
 const CMSG_PLAYER_LOGIN: u32 = 0x003d;
+/// How long a client may send nothing. Build 5875 sends CMSG_PING every 30 s, in the Login Queue too.
+const SILENCE_LIMIT: Duration = Duration::from_secs(90);
+/// The same after CMSG_PLAYER_LOGIN, because a client that loads the world sends no ping.
+const LOADING_LIMIT: Duration = Duration::from_secs(300);
 
 #[derive(Clone, Copy, Debug)]
 enum Listener {
@@ -459,10 +463,11 @@ async fn serve(
         _ = closed => return Ok(()),
     };
     let (mut reader, mut writer) = socket.into_split();
-    let (activity, mut activity_rx) = watch::channel(tokio::time::Instant::now());
+    // Only input moves this deadline: the system also takes writes for a peer that is gone.
+    let (silent_until, mut silent_until_rx) =
+        watch::channel(tokio::time::Instant::now() + SILENCE_LIMIT);
     // A request that was in flight to the Shard before a Handoff may fail once that Shard lets go.
     let (current, current_rx) = watch::channel((0u64, shard.client.clone(), shard.feed.clone()));
-    let input_activity = activity.clone();
     let mut idle_stopping = stopping.clone();
     let input = async move {
         let mut mover = motion::Mover::default();
@@ -471,12 +476,20 @@ async fn serve(
             let packet = wire::read_client(&mut reader, Some(&mut decrypt));
             let (opcode, body) = stop::unless_begun(&mut stopping, packet).await?;
             let now = std::time::Instant::now();
-            input_activity.send_replace(tokio::time::Instant::now());
+            let limit = match opcode {
+                CMSG_PLAYER_LOGIN => LOADING_LIMIT,
+                _ => SILENCE_LIMIT,
+            };
+            silent_until.send_replace(tokio::time::Instant::now() + limit);
             // The client can stay at the Character list for as long as it likes.
             if opcode == CMSG_PLAYER_LOGIN {
                 admit(ctx).await?;
             }
             let (generation, client, feed) = current_rx.borrow().clone();
+            let _turn = match opcode {
+                CMSG_PLAYER_LOGIN => Some(feed.entry_turn().await),
+                _ => None,
+            };
             if opcode == motion::TIME_SKIPPED {
                 mover.skip_time(feed.permitted_mover(), &body);
             }
@@ -527,10 +540,12 @@ async fn serve(
             // Packets after the marker belong to the World Session this Shard no longer holds.
             packets.truncate(handoff.unwrap_or(packets.len()));
             wire::write_encrypted(&mut writer, &mut encrypt, packets).await?;
-            activity.send_replace(tokio::time::Instant::now());
             if let Some(database) = target {
                 let next = attach(ctx, database, connection_id).await?;
-                request(&next.client, "native_world_adopt", &()).await?;
+                {
+                    let _turn = next.feed.entry_turn().await;
+                    request(&next.client, "native_world_adopt", &()).await?;
+                }
                 request(&next.client, "native_world_peer", &(peer.as_str(),)).await?;
                 generation += 1;
                 current.send_replace((generation, next.client.clone(), next.feed.clone()));
@@ -541,9 +556,11 @@ async fn serve(
     };
     let idle = async move {
         loop {
-            let deadline = *activity_rx.borrow_and_update() + Duration::from_secs(90);
-            let active = tokio::time::timeout_at(deadline, activity_rx.changed());
-            stop::unless_begun(&mut idle_stopping, active).await??;
+            let deadline = *silent_until_rx.borrow_and_update();
+            let heard = tokio::time::timeout_at(deadline, silent_until_rx.changed());
+            stop::unless_begun(&mut idle_stopping, heard)
+                .await
+                .context("the client went silent")??;
         }
         #[allow(unreachable_code)]
         Ok::<(), anyhow::Error>(())
