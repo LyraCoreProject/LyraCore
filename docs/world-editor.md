@@ -60,9 +60,15 @@ Meld starts connected to the local Realm:
 | Shard | `lyracore` |
 | Owner Token | the path `.lyracore/native-owner-token`; Meld reads the token from that file |
 | Client folder | the parent of the configured `client-data` path (`lyracore config set client-data PATH`) |
+| Meld project | `editor/` in a Release project folder, `.lyracore/editor-project/` in a Source Checkout |
 
 Without `client-data`, Meld uses the client folder it already knows. If it knows none, it has no
 client folder until you pick one.
+
+Each Realm has its own Meld project. Meld creates it on the first start and opens it again each time,
+and the maps you save go there. You can open another project that uses the same client. Meld refuses one
+that uses a different client. When `client-data` is set, change the client with `lyracore config set
+client-data PATH`, not in Meld's Preferences.
 
 These settings apply to that Meld session only and change nothing in Meld's own config.
 

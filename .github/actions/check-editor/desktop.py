@@ -1,6 +1,7 @@
 """Check the editor command in a Source Checkout or a Release Project Folder."""
 
 import argparse
+import json
 import os
 from pathlib import Path
 import shutil
@@ -29,8 +30,9 @@ def meld_process(cli, binary):
     raise RuntimeError(f"The CLI has no running child from {binary}")
 
 
-def check_desktop(process, command, settings):
+def check_desktop(process, command, project, settings):
     expected = {
+        "MELD_LYRACORE_PROJECT": project,
         "MELD_LYRACORE_URL": "http://127.0.0.1:3000",
         "MELD_LYRACORE_DATABASE": "lyracore",
         "MELD_LYRACORE_TOKEN_FILE": Path(".lyracore/native-owner-token").resolve(strict=True),
@@ -40,6 +42,10 @@ def check_desktop(process, command, settings):
     for name, value in expected.items():
         if f"{name}={value}".encode() not in environment:
             raise RuntimeError(f"Meld did not receive the expected {name}")
+
+    saved = json.loads((project / "meld-project.json").read_text())
+    if saved != {"name": "LyraCore Realm", "clientPath": str(settings.get("MELD_WOW_PATH", ""))}:
+        raise RuntimeError(f"Meld wrote an unexpected Realm project: {saved}")
 
     # The welcome page reads session settings without querying the Realm.
     subprocess.run([command, "sql", "SELECT id FROM game_account"], timeout=15, check=True)
@@ -68,12 +74,14 @@ def main():
         command = "lyracore"
         binary = (release / "libexec/meld").resolve(strict=True)
         compiler = (release / "libexec/lyracore-importer").resolve(strict=True)
+        project = Path("editor").resolve()
         settings = {"MELD_LYRACORE_SPELL_COMPILER": compiler}
         timeout = 60
     else:
         command = "./lyracore"
         revision = Path(".lyracore-editor-rev").read_text().strip()
         binary = Path(".lyracore/editor", revision, "build/bin/Meld").resolve()
+        project = Path(".lyracore/editor-project").resolve()
         settings = {"MELD_WOW_PATH": (scratch / "client").resolve(strict=True)}
         timeout = 15 * 60  # The first launch fetches and builds Meld.
 
@@ -88,7 +96,7 @@ def main():
         try:
             wait_for_frontend(cli, output / "Meld/logs", timeout)
             desktop = meld_process(cli, binary)
-            check_desktop(desktop, command, settings)
+            check_desktop(desktop, command, project, settings)
             time.sleep(6)  # Match Meld's smoke-linux.sh delay before capturing the window.
         finally:
             if release:
