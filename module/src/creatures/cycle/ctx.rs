@@ -1483,14 +1483,14 @@ impl IdleSink for CtxWorld<'_> {
             .filter(|c| c.entry != 11492 || !crate::creatures::u2_d::channeling(self.ctx, c.guid))
             .map(|c| {
                 let authored = eventai::movement::intent_of(self.ctx, &c);
-                let spawn_patrol = waypoints.by_creature().filter(&c.guid).next().is_some();
-                let patrols = authored.as_ref().map_or(spawn_patrol, |intent| {
-                    if !intent.idle_active {
-                        spawn_patrol
-                    } else {
+                // The Host reads a creature's whole route to answer this, so ask only when it decides.
+                let spawn_patrol = || waypoints.by_creature().filter(&c.guid).next().is_some();
+                let patrols = match &authored {
+                    Some(intent) if intent.idle_active => {
                         intent.idle == AuthoredIdleMovement::Patrol
                     }
-                });
+                    _ => spawn_patrol(),
+                };
                 IdleCreature {
                     guid: c.guid,
                     at: self.point_of(&c),

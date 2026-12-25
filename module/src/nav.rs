@@ -64,7 +64,7 @@ pub struct NavigationInputs {
     pub coverage_generation: Option<u64>,
 }
 
-pub(crate) fn inputs(ctx: &ReducerContext, map_id: u32) -> NavigationInputs {
+fn imported_revision(ctx: &ReducerContext) -> Option<u64> {
     let revision = || {
         ctx.db
             .game_navigation_revision()
@@ -72,12 +72,15 @@ pub(crate) fn inputs(ctx: &ReducerContext, map_id: u32) -> NavigationInputs {
             .find(0)
             .map(|r| r.revision)
     };
-    let imported_revision = CELL_CACHE.with(|cache| match cache.borrow().as_ref() {
+    CELL_CACHE.with(|cache| match cache.borrow().as_ref() {
         Some(cache) => *cache.revision.get_or_init(revision),
         None => revision(),
-    });
+    })
+}
+
+pub(crate) fn inputs(ctx: &ReducerContext, map_id: u32) -> NavigationInputs {
     NavigationInputs {
-        imported_revision,
+        imported_revision: imported_revision(ctx),
         navigation_enabled: nav_enabled(ctx),
         collision_enabled: crate::vmap::rays_enabled(ctx),
         coverage_enabled: nav_coverage_enabled(ctx),
@@ -495,7 +498,6 @@ struct CellCache {
     coverage: HashMap<u32, Option<u64>>,
     settings: Option<Settings>,
     cells: HashMap<CellKey, (Option<NavCellData>, bool)>,
-    polygons: HashMap<u64, bool>,
     terrain: HashMap<(Option<u64>, u64), Option<crate::terrain::TerrainCell>>,
 }
 

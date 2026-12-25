@@ -187,7 +187,14 @@ fn a_shared_evade_counts_as_the_leaders_only_when_the_leader_can_evade() {
 
 fn summoned_squad(ctx: &ReducerContext, guid: u64) -> Option<(CreatureFormation, Vec<u64>)> {
     let unit = crate::pass::unit(ctx, guid)?;
-    let entry = unit.entry;
+    summoned_squad_of(ctx, &unit)
+}
+
+fn summoned_squad_of(
+    ctx: &ReducerContext,
+    unit: &crate::WorldEntity,
+) -> Option<(CreatureFormation, Vec<u64>)> {
+    let (guid, entry) = (unit.guid, unit.entry);
     match entry {
         thunderbrew::HURLEY | thunderbrew::CRONY => thunderbrew::squad(ctx, guid, unit.instance_id),
         super::demetria::DEMETRIA | super::demetria::TROOPER => {
@@ -205,6 +212,13 @@ fn summoned_squad(ctx: &ReducerContext, guid: u64) -> Option<(CreatureFormation,
 pub(crate) fn group_leader(ctx: &ReducerContext, guid: u64) -> Option<u64> {
     slot(ctx, guid)
         .or_else(|| summoned_squad(ctx, guid).map(|(member, _)| member))
+        .map(|member| member.leader_guid)
+}
+
+/// `group_leader` for a unit whose row the caller holds.
+pub(crate) fn group_leader_of(ctx: &ReducerContext, unit: &crate::WorldEntity) -> Option<u64> {
+    slot(ctx, unit.guid)
+        .or_else(|| summoned_squad_of(ctx, unit).map(|(member, _)| member))
         .map(|member| member.leader_guid)
 }
 
