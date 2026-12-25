@@ -107,12 +107,37 @@ pub struct NavCellData {
 
 type CachedTile = ((u16, u16), Option<NavCellData>);
 
+/// Hashes the path search's grid coordinates. A search looks up every neighbour it reaches, and SipHash
+/// cost more than the lookups. Nothing iterates these maps, so the hash cannot change a route.
+#[derive(Default)]
+struct GridHasher(u64);
+
+impl std::hash::Hasher for GridHasher {
+    fn finish(&self) -> u64 {
+        // A multiplication mixes upwards only, and the map also reads the low bits.
+        self.0 ^ (self.0 >> 32)
+    }
+    fn write(&mut self, bytes: &[u8]) {
+        for &byte in bytes {
+            self.write_u32(u32::from(byte));
+        }
+    }
+    fn write_u16(&mut self, value: u16) {
+        self.write_u32(u32::from(value));
+    }
+    fn write_u32(&mut self, value: u32) {
+        self.0 = (self.0.rotate_left(29) ^ u64::from(value)).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    }
+}
+
+type GridMap<K, V> = std::collections::HashMap<K, V, std::hash::BuildHasherDefault<GridHasher>>;
+
 struct Cache<'a, F: FnMut(u16, u16) -> Option<NavCellData>> {
     fetch: &'a mut F,
     // Neighbouring nodes usually share a tile. Keep a slot for each tile
     // touching a corner and fall back to the full map on longer routes.
     nearby: [Option<CachedTile>; 4],
-    seen: std::collections::HashMap<(u16, u16), Option<NavCellData>>,
+    seen: GridMap<(u16, u16), Option<NavCellData>>,
 }
 
 impl<'a, F: FnMut(u16, u16) -> Option<NavCellData>> Cache<'a, F> {
@@ -120,7 +145,7 @@ impl<'a, F: FnMut(u16, u16) -> Option<NavCellData>> Cache<'a, F> {
         Self {
             fetch,
             nearby: [const { None }; 4],
-            seen: std::collections::HashMap::new(),
+            seen: GridMap::default(),
         }
     }
     fn get(&mut self, cx: u16, cy: u16) -> Option<&NavCellData> {
@@ -565,7 +590,7 @@ fn search_leg(
         });
     // A 5/4 heuristic weight trades shortest paths for fewer expansions.
     use std::cmp::Reverse;
-    use std::collections::{BinaryHeap, HashMap};
+    use std::collections::BinaryHeap;
     let h = |x: u32, y: u32| {
         let (dx, dy) = (
             (x as i64 - tx as i64).unsigned_abs(),
@@ -577,7 +602,7 @@ fn search_leg(
     let priority = |cost, x, y| cost * 4 + remaining(x, y) * 5;
     let mut open: BinaryHeap<Reverse<(u64, u64, u32, u32)>> = BinaryHeap::new();
     // Record a node's cost and predecessor together on the same lookup.
-    let mut reached = HashMap::new();
+    let mut reached = GridMap::default();
     reached.insert((sx, sy), (0u64, (sx, sy)));
     open.push(Reverse((priority(0, sx, sy), h(sx, sy), sx, sy)));
     let mut expanded = 0u32;
@@ -700,6 +725,32 @@ fn search_leg(
 mod runtime_tests {
     use super::*;
     use crate::terrain::cell_index;
+
+    #[test]
+    fn neighbouring_grid_nodes_spread_over_the_hash_bits_a_map_reads() {
+        use std::hash::BuildHasher;
+        let hashes = std::hash::BuildHasherDefault::<GridHasher>::default();
+        let side = 64u32;
+        let (mut buckets, mut tags) = (vec![0u32; 1 << 13], [0u32; 128]);
+        for x in 0..side {
+            for y in 0..side {
+                // The Module is 32-bit: its maps pick a bucket by the low bits and tag it with bits 25 to 31.
+                let hash = hashes.hash_one((60_000 + x, 61_000 + y)) as u32;
+                buckets[hash as usize & 0x1FFF] += 1;
+                tags[(hash >> 25) as usize] += 1;
+            }
+        }
+        // 4,096 nodes over 8,192 buckets; a random hash fills one bucket with about six.
+        assert!(
+            buckets.iter().max().unwrap() <= &8,
+            "{:?}",
+            buckets.iter().max()
+        );
+        assert!(
+            tags.iter().all(|&count| count < 4 * side * side / 128),
+            "{tags:?}"
+        );
+    }
 
     #[test]
     fn rounded_prefix_retains_a_walkable_movement_step() {
