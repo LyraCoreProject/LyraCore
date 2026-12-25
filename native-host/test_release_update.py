@@ -1,0 +1,225 @@
+import copy
+import json
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import release_update
+from release_update import MARKER, Realm, Refused, Table, differences, restless_columns
+
+
+def tables(**rows):
+    return {name: Table(['id', 'money', 'seen'], list(rows)) for name, rows in rows.items()}
+
+
+class StoredRowsTest(unittest.TestCase):
+    def test_new_tables_new_columns_and_another_order_are_no_difference(self):
+        before = tables(purse=[[1, 10, 0], [2, 20, 0]])
+        after = {'purse': Table(['id', 'money', 'seen', 'bank'], [[2, 20, 0, 5], [1, 10, 0, 5]]), 'added': Table(['id'], [[1]])}
+        self.assertEqual(differences(before, after, {}), [])
+
+    def test_every_loss_names_its_table(self):
+        before = tables(purse=[[1, 10, 0]])
+        for after, reason in (
+                ({}, 'the table purse is gone'),
+                ({'purse': Table(['id', 'money'], [[1, 10]])}, 'purse lost its columns seen'),
+                (tables(purse=[]), 'purse had 1 rows and has 0'),
+                (tables(purse=[[1, 0, 0]]), 'after [1, 0, 0]'),
+                (tables(purse=[[1, 10, 0], [1, 10, 0]]), 'purse had 1 rows and has 2')):
+            with self.subTest(reason):
+                [found] = differences(before, after, {})
+                self.assertIn(reason, found)
+
+    def test_a_column_that_a_restart_changes_is_not_compared_and_the_others_are(self):
+        first, second = tables(purse=[[1, 10, 100]], calm=[[1, 1, 1]]), tables(purse=[[1, 10, 200]], calm=[[1, 1, 1]])
+        ignored = restless_columns(first, second)
+        self.assertEqual(ignored, {'purse': {'seen'}})
+        self.assertEqual(differences(second, tables(purse=[[1, 10, 300]], calm=[[1, 1, 1]]), ignored), [])
+        self.assertEqual(len(differences(second, tables(purse=[[1, 9, 300]], calm=[[1, 1, 1]]), ignored)), 1)
+
+    def test_a_table_that_keeps_nothing_to_compare_never_counts_as_kept_data(self):
+        full = {name: Table(list(columns), [[1] * len(columns)]) for name, columns in release_update.OWNED.items()}
+        release_update.restlessness(full, full)
+        emptied = full | {'game_item_instance': full['game_item_instance']._replace(rows=[])}
+        with self.assertRaisesRegex(AssertionError, 'game_item_instance is empty'):
+            release_update.restlessness(emptied, emptied)
+        richer = full | {'game_character': Table(full['game_character'].columns, [[1, 1, 1, 1, 2]])}
+        with self.assertRaisesRegex(AssertionError, 'a restart changes game_character'):
+            release_update.restlessness(full, richer)
+
+
+class ReleaseTest(unittest.TestCase):
+    def test_the_record_names_the_first_release_of_a_line(self):
+        digest, name = release_update.RECORD.read_text().split()
+        self.assertRegex(digest, '^[0-9a-f]{64}$')
+        self.assertTrue(release_update.begins_a_line(release_update.version_of(Path(name))))
+
+    def test_only_a_later_release_of_the_line_takes_over_a_realm(self):
+        for new in ('0.1.1', '0.1.1-pr.5.2', '0.1.10'):
+            release_update.require_same_line('0.1.0', new)
+        for new in ('0.1.0', '0.1.0-rc.1', '0.2.1', '1.1.1', '0.0.1'):
+            with self.subTest(new), self.assertRaisesRegex(Refused, 'first-release.sha256'):
+                release_update.require_same_line('0.1.0', new)
+
+    def test_a_first_release_has_nothing_to_take_over(self):
+        self.assertTrue(release_update.begins_a_line('0.0.0-pr.5.2'))
+        self.assertTrue(release_update.begins_a_line('0.2.0-rc.1'))
+        self.assertFalse(release_update.begins_a_line('0.1.1-pr.5.2'))
+
+    def test_an_archive_with_another_name_is_refused(self):
+        with self.assertRaises(Refused):
+            release_update.version_of(Path('release.tar.gz'))
+
+
+class FailingCopyTest(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.data = Path(directory.name) / "the realm's data"
+        self.data.mkdir()
+        self.calls = Path(directory.name) / 'calls'
+
+    def installed(self, version):
+        release = self.data.parent / f'lyracore-{version}-linux-x86_64'
+        (release / 'libexec').mkdir(parents=True)
+        (release / 'release.json').write_text(json.dumps({'version': version, 'os': 'linux'}, indent=2))
+        tool = release / 'libexec/spacetime'
+        tool.write_text(f'#!/bin/sh\necho "$@" >> "{self.calls}"\n')
+        tool.chmod(0o755)
+        return release
+
+    def test_its_version_is_later_than_the_first_release_and_differs_from_the_original(self):
+        for version, expected in (('0.1.1', '0.1.1-fails'), ('0.1.1-pr.5.2', '0.1.1-pr.5.2.fails')):
+            failing, found = release_update.failing_copy(self.installed(version), self.data)
+            self.assertEqual(found, expected)
+            self.assertEqual(failing.name, f'lyracore-{expected}-linux-x86_64')
+            # The launcher reads this file with sed, one field on each line.
+            self.assertIn(f'\n  "version": "{expected}",\n', (failing / 'release.json').read_text())
+
+    def test_it_publishes_leaves_the_marker_and_reports_a_failure(self):
+        release = self.installed('0.1.1')
+        failing, _ = release_update.failing_copy(release, self.data)
+        run = lambda folder, *words: subprocess.run([folder / 'libexec/spacetime', *words], capture_output=True).returncode
+        self.assertEqual(run(failing, '--config-path', 'x', 'sql', 'SELECT 1'), 0)
+        self.assertFalse((self.data / MARKER).exists())
+        self.assertEqual(run(failing, '--config-path', 'x', 'publish', 'lyracore'), 1)
+        self.assertTrue((self.data / MARKER).exists())
+        self.assertEqual(run(release, 'publish', 'lyracore'), 0)
+        self.assertEqual(self.calls.read_text().splitlines(),
+                         ['--config-path x sql SELECT 1', '--config-path x publish lyracore', 'publish lyracore'])
+        self.assertIn('"version": "0.1.1"', (release / 'release.json').read_text())
+
+
+OLD, NEW = (Path(f'lyracore-{version}-linux-x86_64.tar.gz') for version in ('0.1.0', '0.1.1'))
+
+
+class FakeRealm(Realm):
+    """Stands in for the installed `lyracore` and its Realm. `fault` names what the update does wrong."""
+
+    def __init__(self, work, fault=None):
+        super().__init__(work)
+        self.fault = fault
+        self.host = 1
+        self.published = 'old'
+        self.tables = {name: Table([*columns, 'seen'], [[1] * len(columns) + [0]]) for name, columns in release_update.OWNED.items()}
+
+    def install(self, archive):
+        release = self.releases / archive.name.removesuffix('.tar.gz')
+        (release / 'libexec').mkdir(parents=True)
+        (release / 'libexec/spacetime').touch()
+        (release / 'release.json').write_text(json.dumps({'version': release_update.version_of(archive), 'core_commit': 'c'}))
+        return release
+
+    def run(self, program, *arguments, **options):
+        data = self.state / 'native-data'
+        if arguments[0] == 'init':
+            data.mkdir(parents=True)
+            self.record('0.1.0')
+        elif arguments[0] in ('start', 'stop'):
+            self.restart_host()
+        elif 'fails' in str(program):
+            if self.fault != 'refuses before the publish':
+                failed = self.state / 'backups/failed/native-data'
+                failed.mkdir(parents=True)
+                (failed / MARKER).touch()
+            if self.fault == 'keeps the failed data':
+                (data / MARKER).touch()
+            if self.fault == 'restores other rows':
+                self.lose_a_row()
+            self.restart_host()
+            return (0 if self.fault == 'hides the failure' else 1), ''
+        elif arguments == ('update',):
+            (self.state / 'backups/previous').mkdir()
+            self.record('0.1.1')
+            self.restart_host()
+            self.published = 'old' if self.fault == 'publishes nothing' else 'new'
+            if self.fault == 'loses a row':
+                self.lose_a_row()
+        elif arguments[0] == 'update' and self.fault == 'restarts a Realm that is up to date':
+            self.restart_host()
+        return 0, ''
+
+    def record(self, version):
+        (self.state / 'project.json').write_text(json.dumps({'release': version, 'core_commit': 'c'}))
+
+    def start(self):
+        self.lyracore('start')
+
+    def restart_host(self):
+        self.host += 1
+        self.tables = {name: Table(table.columns, [[*row[:-1], self.host] for row in table.rows]) for name, table in self.tables.items()}
+
+    def lose_a_row(self):
+        self.tables = self.tables | {'game_item_instance': Table(self.tables['game_item_instance'].columns, [])}
+
+    def rows(self, query, database=None):
+        return [['c']] if 'st_module' not in query else [[self.published]]
+
+    def host_pid(self):
+        return self.host
+
+    def require_runs(self, release):
+        version = json.loads((self.state / 'project.json').read_text())['release']
+        assert release.name == f'lyracore-{version}-linux-x86_64'
+
+    def call(self, *_, **options):
+        pass
+
+    ensure_home_map = play = call
+
+    def session_key(self):
+        return b''
+
+    def connect(self, *_, **options):
+        answers = iter([(0x1ee, b''), (0x3a, b'\x2e')])
+        client = unittest.mock.Mock()
+        client.read = lambda: next(answers)
+        return client
+
+
+class CheckTest(unittest.TestCase):
+    def check(self, fault=None):
+        with tempfile.TemporaryDirectory() as directory, \
+                patch.object(release_update, 'stored_rows', lambda realm: copy.deepcopy(realm.tables)):
+            release_update.check(FakeRealm(Path(directory), fault), OLD, NEW)
+
+    def test_a_good_update_passes(self):
+        self.check()
+
+    def test_each_fault_of_an_update_fails_the_check(self):
+        for fault, reason in (
+                ('hides the failure', 'reported success'),
+                ('refuses before the publish', 'before its publish'),
+                ('keeps the failed data', 'still in use'),
+                ('restores other rows', 'The failed update changed stored rows'),
+                ('publishes nothing', 'did not publish'),
+                ('loses a row', 'The update changed stored rows'),
+                ('restarts a Realm that is up to date', 'restarted the Host')):
+            with self.subTest(fault), self.assertRaisesRegex(AssertionError, reason):
+                self.check(fault)
+
+
+if __name__ == '__main__':
+    unittest.main()

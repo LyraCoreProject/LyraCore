@@ -1,0 +1,415 @@
+"""Checks that `lyracore update` moves a Realm that an earlier Release made to a later one of its line.
+
+It installs both archives in a home folder of its own and plays through their real `lyracore`: an
+update that fails after its publish, then one that succeeds, then one with nothing to do.
+docs/releasing.md says when it runs.
+"""
+
+import argparse
+from collections import Counter, namedtuple
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import shlex
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import tempfile
+import traceback
+import urllib.request
+
+from headless import Logon, creates
+from host import ROOT, Host, free_port
+
+RECORD = ROOT / 'packaging/first-release.sha256'
+DOWNLOADS = 'https://github.com/LyraCoreProject/LyraCore/releases/download'
+PLATFORM = 'linux-x86_64'
+WORLD_PORT, LOGON_PORT = 8085, 3724
+ACCOUNT, CHARACTER = 'UPDATECHECK', 'Updated'
+# An Item of the scenario fixtures.
+JERKY = 5090052
+COMMAND_SECONDS = 900
+LOG_LINES = 60
+# Written into the Realm's data by the update that must fail.
+MARKER = 'written-by-the-failed-update'
+# These must hold rows, and a restart must not change these columns, or the check would prove nothing.
+OWNED = {'game_account': ('id', 'username', 'salt', 'verifier'),
+         'game_character': ('guid', 'account_id', 'name', 'level', 'money'),
+         'game_item_instance': ('guid', 'owner_guid', 'entry', 'slot', 'stack_count')}
+# The repair after a publish counts its own changes here.
+WRITTEN_BY_THE_UPDATE = {'game_import_meta': {'row_count'}}
+
+Table = namedtuple('Table', 'columns rows')
+
+
+class Refused(Exception):
+    pass
+
+
+def version_of(archive):
+    match = re.fullmatch(rf'lyracore-(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)-{PLATFORM}\.tar\.gz', archive.name)
+    if not match:
+        raise Refused(f'{archive.name} is not named lyracore-VERSION-{PLATFORM}.tar.gz')
+    return match[1]
+
+
+def numbers(version):
+    return tuple(int(number) for number in version.split('-')[0].split('.'))
+
+
+def begins_a_line(version):
+    return numbers(version)[2] == 0
+
+
+def require_same_line(old, new):
+    if numbers(new)[:2] != numbers(old)[:2] or numbers(new) <= numbers(old):
+        raise Refused(f'LyraCore {new} is not a later release of the line of {old}, so no Realm moves to it. '
+                      f'{RECORD.relative_to(ROOT)} names the first Release of the line.')
+
+
+def recorded_archive():
+    return Path(RECORD.read_text().split()[1])
+
+
+def download_first_release(folder):
+    """The installer compares the archive with the digest in the record."""
+    name = recorded_archive()
+    archive = folder / name
+    url = f'{DOWNLOADS}/v{version_of(name)}/{name}'
+    print(f'Downloading {url}', flush=True)
+    urllib.request.urlretrieve(url, archive)
+    shutil.copy(RECORD, folder / f'{name}.sha256')
+    return archive
+
+
+class Realm(Host):
+    """The Realm of a project folder. The installed `lyracore` starts and stops its Host."""
+
+    def __init__(self, work):
+        self.home = work / 'home'
+        self.releases = self.home / '.local/share/lyracore/releases'
+        super().__init__(self.home / '.local/bin/lyracore')
+        self.folder = work / 'realm'
+        self.state = self.folder / '.lyracore'
+        self.database = 'lyracore'
+        self.http_port, self.world_port, self.logon_port = free_port(), WORLD_PORT, LOGON_PORT
+        self.password = secrets.token_hex(6)
+        self.home.mkdir(parents=True)
+
+    def run(self, *command, **options):
+        """Runs a command as the Operator and returns its exit code and output, which it also prints."""
+        env = {name: value for name, value in os.environ.items()
+               if not name.startswith(('LYRACORE_', 'SPACETIME', 'XDG_'))}
+        env |= {'HOME': str(self.home), 'PATH': f'{self.binary.parent}:{env["PATH"]}'} | options.pop('env', {})
+        options.setdefault('stdin', subprocess.DEVNULL)
+        print(f'$ {shlex.join(map(str, command))}', flush=True)
+        # A file, because the Host could keep a pipe open after the command ends.
+        with tempfile.TemporaryFile('w+') as output:
+            code = subprocess.run([*map(str, command)], env=env, stdout=output, stderr=subprocess.STDOUT,
+                                  timeout=COMMAND_SECONDS, **options).returncode
+            output.seek(0)
+            text = output.read()
+        print(text, end='', flush=True)
+        return code, text
+
+    def lyracore(self, *arguments, **options):
+        code, text = self.run(self.binary, *arguments, cwd=self.folder, **options)
+        assert code == 0, f'`lyracore {" ".join(arguments)}` ended with {code}'
+        return text
+
+    def install(self, archive):
+        version = version_of(archive)
+        code, _ = self.run('sh', ROOT / 'install.sh', '--release', '--version', version,
+                           env={'LYRACORE_DOWNLOAD_URL': archive.resolve().parent.as_uri()})
+        assert code == 0, f'LyraCore {version} was not installed'
+        return self.releases / f'lyracore-{version}-{PLATFORM}'
+
+    def create(self):
+        code, _ = self.run(self.binary, 'init', self.folder, '--http-port', self.http_port)
+        assert code == 0, 'the project folder was not made'
+
+    def start(self):
+        self.lyracore('start')
+        self.token = (self.state / 'native-owner-token').read_text().strip()
+
+    def stop(self):
+        self.lyracore('stop')
+
+    def host_pid(self):
+        """The Host that `lyracore` recorded, or None when it does not run."""
+        try:
+            record = json.loads((self.state / 'state.json').read_text())['spacetime']
+            running = record and Path(os.readlink(f'/proc/{record["pid"]}/exe')).is_relative_to(self.releases.resolve())
+        except OSError:
+            return None
+        return record['pid'] if running else None
+
+    def require_runs(self, release):
+        """The Host of `release` runs, and the folder names that Release."""
+        pid = self.host_pid()
+        assert pid, 'the Realm does not run'
+        host = Path(os.readlink(f'/proc/{pid}/exe'))
+        assert host.is_relative_to(release.resolve()), f'{host} runs, not the Host of {release.name}'
+        manifest = json.loads((release / 'release.json').read_text())
+        project = json.loads((self.state / 'project.json').read_text())
+        assert [project[key] for key in ('release', 'core_commit')] == [manifest[key] for key in ('version', 'core_commit')], project
+        self.lyracore('status')
+
+    def module_hash(self):
+        return self.rows('SELECT program_hash FROM st_module')
+
+    def session_key(self):
+        logon = Logon(self.logon_port)
+        try:
+            assert logon.challenge(ACCOUNT) == 0, 'the login server does not know the Account'
+            status, key = logon.prove(self.password)
+        finally:
+            logon.close()
+        assert status == 0, f'the login server refused the password with {status}'
+        return key
+
+    def play(self, guid, items=(), visit=lambda: None):
+        """Logs in with the Account's password, enters the world and leaves it again."""
+        client = self.log_in(guid, key=self.session_key())
+        missing = set(items) - set(creates(client.entered))
+        assert not missing, f'the Character entered the world without its Items {missing}'
+        visit()
+        client.collect()
+        client.close()
+        self.clients.clear()
+        self.await_empty('game_native_player')
+
+    def settled_rows(self):
+        """The stored rows just after a start, which is when the check reads them after an update too."""
+        self.stop()
+        self.start()
+        return stored_rows(self)
+
+    def end(self):
+        """Stops the Host whatever state the folder is in."""
+        if self.host_pid():
+            self.run(self.binary, 'stop', cwd=self.folder)
+        if pid := self.host_pid():
+            os.kill(pid, signal.SIGKILL)
+
+    def print_logs(self):
+        for log in sorted((self.state / 'logs').glob('*.log')):
+            print(f'--- the end of {log.name}')
+            print('\n'.join(log.read_text(errors='replace').splitlines()[-LOG_LINES:]), flush=True)
+
+
+def stored_rows(realm):
+    """The durable tables by name. A timer has no rows here, because each start may arm it again."""
+    tables = {}
+    for [name] in realm.rows('SELECT table_name FROM st_table'):
+        if name.startswith(('st_', 'volatile_')):
+            continue
+        [result] = realm.sql(f'SELECT * FROM {name}')
+        columns = [element['name']['some'] for element in result['schema']['elements']]
+        tables[name] = Table(columns, [] if 'scheduled_at' in columns else result['rows'])
+    return tables
+
+
+def projected(table, columns):
+    """How often each row occurs, cut down to `columns`."""
+    places = [table.columns.index(column) for column in columns]
+    return Counter(json.dumps([row[place] for place in places]) for row in table.rows)
+
+
+def restless_columns(first, second):
+    """The columns that a restart changes without an update, by table."""
+    restless = {name: {column for column in table.columns if projected(table, [column]) != projected(second[name], [column])}
+                for name, table in first.items()}
+    return {name: columns for name, columns in restless.items() if columns}
+
+
+def differences(before, after, ignored):
+    """What `after` no longer holds of `before`, one text for each table. New tables and columns are allowed."""
+    found = []
+    for name, table in before.items():
+        if name not in after:
+            found.append(f'the table {name} is gone')
+            continue
+        lost = [column for column in table.columns if column not in after[name].columns]
+        if lost:
+            found.append(f'{name} lost its columns {", ".join(lost)}')
+            continue
+        columns = [column for column in table.columns if column not in ignored.get(name, ())]
+        old, new = projected(table, columns), projected(after[name], columns)
+        if columns and old != new:
+            examples = [f'\n    {word} {row}' for word, rows in (('before', old - new), ('after', new - old)) for row in list(rows)[:3]]
+            found.append(f'{name} had {len(table.rows)} rows and has {len(after[name].rows)}. '
+                         f'Columns {", ".join(columns)}:{"".join(examples)}')
+    return found
+
+
+def require_same(before, after, ignored, what):
+    found = differences(before, after, ignored)
+    assert not found, f'{what} changed stored rows:\n  ' + '\n  '.join(found)
+    print(f'{what} kept {sum(len(table.rows) for table in before.values())} rows in {len(before)} tables.', flush=True)
+
+
+def restlessness(first, second):
+    """The columns that the comparisons leave out. Refuses a Realm on which they would prove nothing."""
+    ignored = restless_columns(first, second)
+    for name, columns in OWNED.items():
+        assert second[name].rows, f'{name} is empty'
+        assert not ignored.get(name, set()) & set(columns), f'a restart changes {name}: {ignored[name]}'
+    print('A restart without an update changes these columns, so they are not compared:')
+    for name, columns in sorted(ignored.items()):
+        print(f'  {name}: {", ".join(sorted(columns))}', flush=True)
+    return {name: ignored.get(name, set()) | WRITTEN_BY_THE_UPDATE.get(name, set())
+            for name in ignored.keys() | WRITTEN_BY_THE_UPDATE.keys()}
+
+
+def failing_copy(release, data):
+    """A copy of an installed Release, one version later, whose publish succeeds and then reports a failure."""
+    manifest = json.loads((release / 'release.json').read_text())
+    version = manifest['version'] + ('.fails' if '-' in manifest['version'] else '-fails')
+    copy = release.with_name(f'lyracore-{version}-{PLATFORM}')
+    shutil.copytree(release, copy, copy_function=os.link)
+    # The copy shares its files with the original, so replace them and never write into one.
+    (copy / 'release.json').unlink()
+    (copy / 'release.json').write_text(json.dumps(manifest | {'version': version}, indent=2) + '\n')
+    tool = copy / 'libexec/spacetime'
+    real = copy / 'libexec/real/spacetime'
+    real.parent.mkdir()
+    tool.rename(real)
+    tool.write_text(f'''#!/bin/sh
+{shlex.quote(str(real))} "$@" || exit
+case " $* " in
+    *" publish "*)
+        : > {shlex.quote(str(data / MARKER))}
+        echo 'The update check reports this publish as failed.' >&2
+        exit 1 ;;
+esac
+''')
+    tool.chmod(0o755)
+    return copy, version
+
+
+def step(text):
+    print(f'\n== {text}', flush=True)
+
+
+def check(realm, old_archive, new_archive):
+    step(f'A Realm of LyraCore {version_of(old_archive)}')
+    old = realm.install(old_archive)
+    realm.create()
+    realm.start()
+    realm.lyracore('account', 'create', ACCOUNT, '--password-stdin', stdin=password_input(realm.password))
+    realm.call('debug_seed_scenario_fixtures')
+    realm.ensure_home_map()
+    client = realm.connect(ACCOUNT, key=realm.session_key())
+    assert client.read()[0] == 0x1ee
+    client.send(0x36, CHARACTER.encode() + bytes([0, 1, 1, 0, 0, 0, 0, 0, 0, 0]))
+    assert client.read() == (0x3a, b'\x2e'), 'the Character was not created'
+    client.close()
+    [[guid]] = realm.rows(f"SELECT guid FROM game_character WHERE name = '{CHARACTER}'")
+
+    def earn():
+        realm.call('debug_grant_item', [guid, JERKY, 6])
+        realm.call('debug_set_money', [guid, 12345])
+    realm.play(guid, visit=earn)
+    items = {item for [item] in realm.rows(f'SELECT guid FROM game_item_instance WHERE owner_guid = {guid}')}
+    old_module = realm.module_hash()
+
+    step(f'LyraCore {version_of(new_archive)} is installed beside it')
+    new = realm.install(new_archive)
+    first, before = realm.settled_rows(), realm.settled_rows()
+    ignored = restlessness(first, before)
+    realm.require_runs(old)
+
+    step('An update that fails after its publish')
+    failing, version = failing_copy(new, realm.state / 'native-data')
+    code, _ = realm.run(failing / 'bin/lyracore', 'update', '--version', version, cwd=realm.folder)
+    assert code != 0, 'the update reported success although its publish failed'
+    assert (realm.state / 'backups/failed/native-data' / MARKER).is_file(), 'the update failed before its publish, or did not keep the data it left'
+    assert not (realm.state / 'native-data' / MARKER).exists(), 'the data of the failed update is still in use'
+    shutil.rmtree(failing)
+    realm.require_runs(old)
+    assert realm.module_hash() == old_module, 'the Realm runs another Module than before'
+    after = stored_rows(realm)
+    assert {name: table.columns for name, table in after.items()} == {name: table.columns for name, table in before.items()}, 'the tables are not those from before'
+    require_same(before, after, ignored, 'The failed update')
+    realm.play(guid, items)
+
+    step(f'The update to LyraCore {version_of(new_archive)}')
+    before = realm.settled_rows()
+    realm.lyracore('update')
+    realm.require_runs(new)
+    assert realm.module_hash() != old_module, 'the update did not publish the new Module'
+    after = stored_rows(realm)
+    require_same(before, after, ignored, 'The update')
+
+    step('A second update')
+    host, project = realm.host_pid(), (realm.state / 'project.json').read_text()
+    backup = (realm.state / 'backups/previous').stat().st_ino
+    # Without --version, a later release on GitHub would be installed and used.
+    realm.lyracore('update', '--version', version_of(new_archive))
+    assert realm.host_pid() == host, 'the second update restarted the Host'
+    assert (realm.state / 'project.json').read_text() == project
+    assert (realm.state / 'backups/previous').stat().st_ino == backup, 'the second update replaced the backup'
+    require_same(after, stored_rows(realm), ignored, 'The second update')
+    realm.play(guid, items)
+    realm.stop()
+
+
+def password_input(password):
+    file = tempfile.TemporaryFile()
+    file.write(password.encode() + b'\n')
+    file.seek(0)
+    return file
+
+
+def require_free_ports():
+    for port in (WORLD_PORT, LOGON_PORT):
+        with socket.socket() as probe:
+            if probe.connect_ex(('127.0.0.1', port)) == 0:
+                raise Refused(f'a program already uses port {port}. If it is a Realm, use another machine or stop it first.')
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument('candidate', type=Path, help='the archive of the later Release, with its .sha256 beside it')
+    parser.add_argument('--from', dest='earlier', type=Path, metavar='ARCHIVE',
+                        help=f'the archive of the earlier Release, with its .sha256 beside it (default: download the one in {RECORD.relative_to(ROOT)})')
+    parser.add_argument('--work', type=Path, default=Path.home() / '.cache/lyracore-scratch/release-update',
+                        help='a folder that does not exist yet; a failed check leaves it (default: %(default)s)')
+    args = parser.parse_args()
+    try:
+        candidate = version_of(args.candidate)
+        if not args.earlier and begins_a_line(candidate):
+            print(f'LyraCore {candidate} begins a line, so no Realm moves to it. Nothing to check.')
+            return 0
+        require_same_line(version_of(args.earlier or recorded_archive()), candidate)
+        require_free_ports()
+        if args.work.exists():
+            raise Refused(f'{args.work} exists. Delete it, or give another --work.')
+        args.work.mkdir(parents=True)
+        work = args.work.resolve()
+        earlier = args.earlier or download_first_release(work)
+    except Refused as error:
+        print(f'release_update: {error}', file=sys.stderr)
+        return 2
+    realm = Realm(work)
+    try:
+        check(realm, earlier, args.candidate)
+    except Exception as error:
+        traceback.print_exc(file=sys.stdout)
+        realm.print_logs()
+        print(f'\nFAILED: {error}\nThe Realm is in {work}.')
+        return 1
+    finally:
+        realm.end()
+    shutil.rmtree(work)
+    print('\nPASSED')
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

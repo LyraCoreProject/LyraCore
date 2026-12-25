@@ -28,7 +28,7 @@ archive digests in `SHASUMS256.txt` beside each release.
 
 [`.github/workflows/release.yml`](../.github/workflows/release.yml) makes the
 [Official Release](../CONTEXT.md#releases) for Linux x86_64. It runs on a `v*` tag, on a
-manual run with a version, and on a pull request that changes the workflow.
+manual run with a version, and on a pull request that changes the workflow or the update check.
 
 1. `meld` builds the World Editor from the commit in `.lyracore-editor-rev`, on Ubuntu 22.04.
 2. `build` runs `./lyracore build --editor` on a clean checkout on Ubuntu 22.04, so the Release runs
@@ -38,6 +38,13 @@ manual run with a version, and on a pull request that changes the workflow.
    It checks the digest, makes a project folder, runs `start` and `account create`, checks that the
    world listener sends a 1.12.1 authentication challenge, checks that `dev up` is refused, installs
    WebKitGTK 4.1, starts the bundled World Editor, and stops the Realm.
+5. `update` moves a Realm from the first Release of the line to this one with `lyracore update`, after an
+   update that fails. [`packaging/first-release.sha256`](../packaging/first-release.sha256) names that
+   first Release. Replace the line in it when a new line, such as 0.2, has its first Release. The check
+   needs ports 3724 and 8085. To run it by hand on two archives, each with its `.sha256` beside it:
+   `python3 native-host/release_update.py NEW.tar.gz --from OLD.tar.gz`. It has no imported world, so
+   before you publish a patch, also update a copy of a 0.1.0 project folder that has a full world and a
+   played Character, then run `lyracore import check` in it.
 
 The archive is the run's artifact. The workflow publishes no GitHub Release.
 
