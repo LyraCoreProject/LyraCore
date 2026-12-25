@@ -522,6 +522,14 @@ fn a_member_that_comes_up_wakes_its_sleeping_leader() {
     ));
     shard.assert_call("debug_force_despawn", &[&FOLLOWER.to_string()]);
     assert!(!sleeps(&shard, LEADER));
+    assert!(
+        shard
+            .query_rows(&format!(
+                "SELECT creature_guid FROM game_creature_ai_state WHERE creature_guid = {FOLLOWER}"
+            ))
+            .is_empty(),
+        "a unit that left keeps nobody awake"
+    );
     advance_until(&shard, "the leader sleeps without its follower", || {
         sleeps(&shard, LEADER)
     });

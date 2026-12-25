@@ -196,6 +196,8 @@ pub(crate) fn corpse_remaining_ms(ctx: &ReducerContext, guid: u64) -> u32 {
 pub(crate) fn despawn_creature_entity(ctx: &ReducerContext, guid: u64) {
     use crate::areatrigger::named::timed::game_murloc_wave;
     use crate::encounter::dungeons::uldaman::game_uldaman_timer;
+    // Waking writes the rows of a life, so it comes before the code that clears them.
+    crate::creatures::patrol_sleep::awake_unit(ctx, guid);
     ctx.db.game_murloc_wave().creature_guid().delete(guid);
     ctx.db.game_uldaman_timer().actor().delete(guid);
     crate::creatures::aq_actors::corpse_removed(ctx, guid);
