@@ -3024,8 +3024,9 @@ pub(crate) fn recover_reward_spells(ctx: &ReducerContext, guid: u64, level: u8) 
     use crate::spell::{knows_spell, LoadedSpell, E_LEARN_SPELL};
 
     let quests = ctx.db.game_quest_template();
+    let casting = reward_casts::quests(ctx);
     for row in ctx.db.game_character_quest().by_character().filter(guid) {
-        if !row.reward_recorded(ctx) {
+        if !casting.contains(&row.quest_entry) || !row.reward_recorded(ctx) {
             continue;
         }
         let Some(quest) = quests.entry().find(row.quest_entry) else {
@@ -4041,6 +4042,7 @@ fn remove_from_log(ctx: &ReducerContext, mut cq: CharacterQuest) {
 
 #[cfg(feature = "debug_reducers")]
 mod fixtures;
+mod reward_casts;
 pub(crate) mod reward_spell;
 pub(crate) mod share;
 
