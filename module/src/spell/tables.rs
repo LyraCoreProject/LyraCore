@@ -1122,11 +1122,12 @@ impl Aura {
     }
 
     fn changes_sight(&self) -> bool {
-        // Stealth, invisibility, Hunter's Mark and stealth level.
-        matches!(
-            super::control::source_aura(self.eff_kind, self.eff_p1),
-            Some(16 | 18 | 68 | 154)
-        ) || self.spell_id == crate::npc_interaction::CREATURE_GHOST_AURA
+        // Hunter's Mark and stealth level.
+        self.veils()
+            || matches!(
+                super::control::source_aura(self.eff_kind, self.eff_p1),
+                Some(68 | 154)
+            )
     }
 
     fn changes_detection(&self) -> bool {
