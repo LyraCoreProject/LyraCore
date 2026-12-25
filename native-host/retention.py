@@ -47,11 +47,11 @@ def leave_behind(host):
 
     logs = root.parent / 'module_logs'
     today = datetime.datetime.now(datetime.timezone.utc).date()
-    dated = {days: logs / f'{today - datetime.timedelta(days=days)}.log' for days in (400, 16, 12, 1)}
+    dated = {days: logs / f'{today - datetime.timedelta(days=days)}.log' for days in (400, 16, 12, 2, 1)}
     notes = logs / 'notes.log'
     for path in (*dated.values(), notes):
         path.write_text('line\n')
-    return [*unfinished, lock, dated[400], dated[16]], [foreign, dated[12], dated[1], notes]
+    return [*unfinished, lock, dated[400], dated[16]], [foreign, dated[12], dated[2], dated[1], notes]
 
 
 def check_leftovers(host):

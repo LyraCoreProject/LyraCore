@@ -1,7 +1,8 @@
 use std::{
+    collections::BTreeMap,
     fs, io,
     path::{Path, PathBuf},
-    sync::Arc,
+    sync::{Arc, Mutex, PoisonError},
     time::Duration,
 };
 
@@ -16,7 +17,12 @@ use crate::{relational_db::LocalDurability, util::asyncify};
 
 const MODULE_LOG_DAYS: &str = "LYRACORE_MODULE_LOG_DAYS";
 const DEFAULT_MODULE_LOG_DAYS: u32 = 14;
+/// The newest logs stay whatever their date, so that a wrong clock cannot delete them all.
+const KEPT_MODULE_LOGS: usize = 3;
 const DISK_CHECK_PERIOD: Duration = Duration::from_secs(60 * 60);
+
+/// The bytes that each opened replica writes before its next cleanup. All replicas share one volume.
+static NEXT_ROUNDS: Mutex<BTreeMap<u64, u64>> = Mutex::new(BTreeMap::new());
 
 /// Sends each snapshot offset to `cleaned` after its cleanup, whether or not that succeeded.
 pub(crate) async fn run(
@@ -83,15 +89,8 @@ pub(crate) async fn watch_disk(
                     log::warn!("Replica {replica_id} Module log cleanup failed: {error}");
                 }
             }
-            match low_disk_space(&repo, segment_size) {
-                Ok(Some((free, needed))) => log::warn!(
-                    "Replica {replica_id} is low on disk space: {} MiB free, {} MiB needed. A full disk \
-                     stops the Realm. Free some space now",
-                    free >> 20,
-                    needed >> 20,
-                ),
-                Ok(None) => {}
-                Err(error) => log::warn!("Replica {replica_id} disk space check failed: {error:#}"),
+            if let Err(error) = warn_of_low_disk_space(&repo, replica_id, segment_size) {
+                log::warn!("Replica {replica_id} disk space check failed: {error:#}");
             }
         })
         .await;
@@ -102,25 +101,47 @@ pub(crate) async fn watch_disk(
     }
 }
 
-/// The free and the needed bytes, if the volume has too little space.
-fn low_disk_space(
+/// `lyracore status` reads this line. Do not change its form.
+fn warn_of_low_disk_space(
     repo: &SnapshotRepository,
+    replica_id: u64,
     segment_size: u64,
-) -> anyhow::Result<Option<(u64, u64)>> {
-    // An unreadable snapshot must not hide the warning.
-    let snapshot_size = repo
-        .latest_snapshot()?
-        .and_then(|offset| repo.size_on_disk_snapshot(offset).ok())
-        .map_or(0, |size| size.total_size);
+) -> anyhow::Result<()> {
+    let next_round = newest_readable_snapshot_size(repo)?.saturating_add(segment_size);
+    // Held until the line is written, so that the last line of a start counts every replica.
+    let mut next_rounds = NEXT_ROUNDS.lock().unwrap_or_else(PoisonError::into_inner);
+    next_rounds.insert(replica_id, next_round);
+    let needed = needed_disk_space(&next_rounds);
     let free = available_space(snapshots_path(repo)?)?;
-    let needed = needed_disk_space(snapshot_size, segment_size);
-    Ok((free < needed).then_some((free, needed)))
+    if free < needed {
+        log::warn!(
+            "Replica {replica_id} is low on disk space: {} MiB free, {} MiB needed. A full disk \
+             stops the Realm. Free some space now",
+            free >> 20,
+            needed >> 20,
+        );
+    }
+    Ok(())
 }
 
-/// Cleanup frees nothing before one more snapshot and one more log segment are complete. Twice that
-/// size warns while the next round still fits.
-fn needed_disk_space(snapshot_size: u64, segment_size: u64) -> u64 {
-    snapshot_size.saturating_add(segment_size).saturating_mul(2)
+/// A full disk can cut the newest snapshot short, which must not make the next one look small.
+fn newest_readable_snapshot_size(repo: &SnapshotRepository) -> anyhow::Result<u64> {
+    let mut offsets: Vec<_> = repo.all_snapshots()?.collect();
+    offsets.sort_unstable();
+    Ok(offsets
+        .into_iter()
+        .rev()
+        .find_map(|offset| repo.size_on_disk_snapshot(offset).ok())
+        .map_or(0, |size| size.total_size))
+}
+
+/// Cleanup frees nothing before one more snapshot and one more log segment of a replica are complete.
+/// Twice that size warns while the next round still fits.
+fn needed_disk_space(next_rounds: &BTreeMap<u64, u64>) -> u64 {
+    next_rounds
+        .values()
+        .fold(0u64, |sum, round| sum.saturating_add(*round))
+        .saturating_mul(2)
 }
 
 /// How many days to keep Module logs, or nothing to keep them all.
@@ -137,8 +158,7 @@ fn module_log_days(setting: Option<&str>) -> Option<u32> {
     days
 }
 
-/// Deletes the logs dated more than `days` before `today`, and no other file. Keeps the newest one,
-/// which a logger that is silent since then still reads.
+/// Deletes the logs dated more than `days` before `today`, and no other file.
 fn remove_old_module_logs(logs: &ModuleLogsDir, today: NaiveDate, days: u32) -> io::Result<()> {
     let entries = match logs.read_dir() {
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
@@ -161,9 +181,9 @@ fn remove_old_module_logs(logs: &ModuleLogsDir, today: NaiveDate, days: u32) -> 
         };
         dated.push((date, path));
     }
-    let newest = dated.iter().map(|(date, _)| *date).max();
-    for (date, path) in dated {
-        if Some(date) != newest && (today - date).num_days() > i64::from(days) {
+    dated.sort_unstable();
+    for (date, path) in dated.into_iter().rev().skip(KEPT_MODULE_LOGS) {
+        if (today - date).num_days() > i64::from(days) {
             fs::remove_file(&path)?;
             log::info!("Deleted the old Module log {}", path.display());
         }
@@ -681,15 +701,16 @@ mod tests {
     }
 
     #[test]
-    fn the_newest_module_log_stays_however_old_it_is() {
+    fn the_newest_module_logs_stay_when_the_clock_is_far_ahead() {
         let directory = tempfile::tempdir().unwrap();
         let logs = ModuleLogsDir::from_path_unchecked(directory.path());
-        for name in ["2026-01-01.log", "2026-01-02.log"] {
-            fs::write(logs.0.join(name), b"line").unwrap();
+        let log = |day: u32| logs.0.join(format!("2026-01-0{day}.log"));
+        for day in 1..=5 {
+            fs::write(log(day), b"line").unwrap();
         }
-        remove_old_module_logs(&logs, "2026-03-10".parse().unwrap(), 0).unwrap();
-        assert!(!logs.0.join("2026-01-01.log").exists());
-        assert!(logs.0.join("2026-01-02.log").exists());
+        remove_old_module_logs(&logs, "2036-03-10".parse().unwrap(), 14).unwrap();
+        let kept: Vec<_> = (1..=5).filter(|day| log(*day).exists()).collect();
+        assert_eq!(kept, [3, 4, 5]);
     }
 
     #[test]
@@ -703,13 +724,23 @@ mod tests {
     }
 
     #[test]
-    fn low_disk_space_counts_the_newest_snapshot_and_the_segment_size() {
+    fn the_needed_space_counts_the_next_round_of_every_replica() {
         const GIB: u64 = 1 << 30;
-        assert_eq!(needed_disk_space(2 * GIB, GIB), 6 * GIB);
+        let four_shards = (1..=4).map(|replica| (replica, 3 * GIB)).collect();
+        assert_eq!(needed_disk_space(&four_shards), 24 * GIB);
+        assert_eq!(needed_disk_space(&[(1, u64::MAX), (2, 1)].into()), u64::MAX);
+    }
+
+    #[test]
+    fn a_cut_snapshot_file_counts_as_the_readable_snapshot_before_it() {
         let fixture = Fixture::new();
-        assert_eq!(low_disk_space(&fixture.repo, 0).unwrap(), None);
-        let (free, needed) = low_disk_space(&fixture.repo, u64::MAX).unwrap().unwrap();
-        assert!(free > 0 && needed == u64::MAX);
+        let before = fixture.repo.size_on_disk_snapshot(19).unwrap().total_size;
+        assert!(before > 0);
+        fs::write(fixture.repo.snapshot_dir_path(29).snapshot_file(29), b"").unwrap();
+        assert_eq!(
+            newest_readable_snapshot_size(&fixture.repo).unwrap(),
+            before
+        );
     }
 
     #[tokio::test]

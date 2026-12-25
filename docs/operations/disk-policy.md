@@ -33,8 +33,8 @@ the next complete snapshot. `LYRACORE_KEEP_FULL_HISTORY=1` keeps them all.
 
 The Host starts a new Module log each day (UTC), at `replicas/<id>/module_logs/<date>.log`. It deletes a
 log when its date is more than 14 days before today. It looks when a Shard opens, after each history
-cleanup and every hour. It always keeps the newest log and never touches a file whose name is not a
-date.
+cleanup and every hour. It always keeps the three newest logs, so that a wrong clock cannot delete them
+all, and never touches a file whose name is not a date.
 
 Set `LYRACORE_MODULE_LOG_DAYS` to another number of days when you start the Realm. A value that is not
 a whole number keeps all logs and writes a warning. `LYRACORE_KEEP_FULL_HISTORY=1` also keeps them all.
@@ -71,10 +71,12 @@ history cleanup and every hour. Below the limit it writes this warning to the Ho
 Replica 1 is low on disk space: 5120 MiB free, 6250 MiB needed. A full disk stops the Realm. Free some space now
 ```
 
-The limit is twice the size of the newest snapshot plus one log segment. Cleanup frees old history only
-after one more snapshot and one more segment are complete, so half the limit is the least that the Realm
-needs to continue. With a 2 GiB snapshot and the default 1 GiB segment the limit is 6 GiB. The Host only
-warns. It does not refuse players or stop bots.
+Cleanup frees old history of a Shard only after one more snapshot and one more log segment are complete.
+All Shards of the Host share the volume and can do this at the same time. So the Host adds the newest
+readable snapshot and one segment of every Shard that it opened, and the limit is twice that sum. With a
+2 GiB snapshot and the default 1 GiB segment the limit is 6 GiB for one Shard and 24 GiB for four. While
+the Host starts, a line counts only the Shards opened so far. The last line has the full number. A deleted
+database counts until the Host restarts. The Host only warns. It does not refuse players or stop bots.
 
 ### Recover from a full disk
 
@@ -83,14 +85,22 @@ A failed write to the commit log or to a Module log ends the Host. Its log then 
 
 1. Stop the Realm, so that nothing restarts the Host while you work.
 2. Free space outside `replicas/` first, or make the volume larger. Free at least the limit above.
-3. If that is not enough, two kinds of files under `replicas/` hold no recovery history that the Host
-   uses. You can delete a Module log of an earlier day. You can also move a folder whose name ends in
-   `.invalid_snapshot` to another disk. The Host renames a damaged snapshot to that name and does not
-   read it again. Keep everything under `clog/` and every `.snapshot_dir` folder.
+3. If that is not enough, three kinds of files under `replicas/` hold no recovery history that the Host
+   uses. Touch them only while the Realm is stopped:
+   - You can delete an unfinished snapshot: a folder `snapshots/<number>.snapshot_dir` that has no
+     `<number>.snapshot_bsatn` file in it. Delete `<number>.lock` with it. A full disk usually leaves one
+     that is newer than the newest complete snapshot. The Host then keeps it at each start, and the next
+     snapshot may not fit until you delete it.
+   - You can delete a Module log of an earlier day.
+   - You can move a folder whose name ends in `.invalid_snapshot` to another disk. The Host renames a
+     damaged snapshot to that name and does not read it again.
+
+   Keep everything under `clog/` and every `.snapshot_dir` folder that has its `.snapshot_bsatn` file.
 4. Start the Realm. The Host opens the newest readable snapshot and replays the log after it.
 5. Look in the Host log for the low disk space warning and for unfinished snapshots that it kept.
 
-This procedure comes from the code. Nobody has filled a disk to test it.
+`python3 native-host/full_disk.py --host <binary>` fills a small volume under a Disposable Host and starts
+it again. It does not test the deletion of files by hand.
 
 ## Legacy deployments with an external pruner
 
