@@ -245,7 +245,8 @@ class ReleaseInstallTests(unittest.TestCase):
     def install(self, *args, platform="Linux", tamper=False, existing_launcher=None, typed=None,
                 checkout_exists=False, published=True, stable=False, archive_version=VERSION,
                 kernel="6.1", libc="glibc 2.35", ldd="", missing=(), old_link=None,
-                broken=False, limited=False, openssl="OpenSSL 3.0.0", redirect=None, broken_tar=False):
+                broken=False, limited=False, openssl="OpenSSL 3.0.0", redirect=None, broken_tar=False,
+                other_release=None):
         root = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, root)
         if checkout_exists:
@@ -320,6 +321,8 @@ esac""",
         if old_link:
             (home / ".local/bin").mkdir(parents=True)
             (home / ".local/bin/lyracore").symlink_to(home / old_link)
+        if other_release:
+            (home / ".local/share/lyracore/releases" / other_release).mkdir(parents=True)
         argv = ["/bin/sh", str(INSTALLER), *args]
         env = {**os.environ, "HOME": str(home), "PATH": str(tools), "LYRACORE_HOME": "", "LYRACORE_DOWNLOAD_URL": ""}
         if typed is None:
@@ -434,12 +437,24 @@ esac""",
         self.assertTrue(link.is_symlink())
         self.assertEqual(link.resolve(), (installed / "bin/lyracore").resolve())
         self.assertIn("lyracore init my-realm", result.stdout)
+        self.assertNotIn("lyracore update", result.stdout)
         self.assertTrue(requested[0].endswith("/releases/latest"))
         self.assertTrue(requested[1].endswith("/releases?per_page=1"))
         self.assertIn(
             f"https://github.com/LyraCoreProject/LyraCore/releases/download/v{VERSION}/{ARCHIVE}.tar.gz",
             requested,
         )
+
+    def test_a_second_release_names_the_update_command(self):
+        line = VERSION.rsplit("-")[0].rsplit(".", 1)[0]
+        for made_by, can_move in ((f"{line}.0", True), (f"{line}.7", True), (f"{line}.7-rc.1", True),
+                                  (f"{line}.0-alpha.0", False), ("9.9.0", False),
+                                  ("custom-01234567", False)):
+            with self.subTest(made_by=made_by):
+                result, _, _, _ = self.install(other_release=f"lyracore-{made_by}-linux-x86_64")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(f"To move it to {VERSION}" in result.stdout, can_move)
+                self.assertEqual(result.stdout.count("lyracore update"), int(can_move))
 
     def test_version_picks_a_release_without_asking_github_for_the_newest(self):
         result, link, _, requested = self.install("--version", f"v{VERSION}", "--prerelease")
