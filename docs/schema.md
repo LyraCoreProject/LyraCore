@@ -2728,10 +2728,10 @@ same triangles, in the same order and with the same bits.
 
 - Format 1, full corners: each triangle is a class and its three corners. The importer of 0.1.0 wrote it,
   and `game_go_model` still uses it.
-- Format 2, shared corners: runs of triangles with one class. A run is the class, a `u16` triangle count
-  and one code `u8` for each corner. Code 0 is followed by a new corner, which joins the blob's corner
-  list. Codes 1 to 254 name an earlier corner, counted back from the end of that list. Code 255 is
-  followed by a `u16` index into the list.
+- Format 2, shared corners: a `u32` corner count, the list of corners, each once and in the order of first
+  use, then runs of triangles with one class. A run is the class, a `u16` triangle count and one code `u8`
+  for each corner. Code 0 takes the next unused corner of the list. Codes 1 to 254 name a used corner,
+  counted back from the next unused one. Code 255 is followed by a `u16` index into the list.
 
 ### Terrain and navigation (`module/src/geometry_generation.rs`, `module/src/terrain.rs`, `module/src/nav.rs`)
 

@@ -1033,10 +1033,10 @@ fn whole_instance_ready(
     count_triangles: impl FnOnce() -> usize,
 ) -> bool {
     use lyracore_shared::vmap::{
-        whole_instance_selection, HEADER_BYTES, MAX_TRI_BYTES, MIN_INSTANCE_TRIANGLES,
+        whole_instance_selection, MAX_HEADER_BYTES, MAX_TRI_BYTES, MIN_INSTANCE_TRIANGLES,
     };
-    let enough_bytes =
-        u64::from(chunks) * HEADER_BYTES as u64 + (MIN_INSTANCE_TRIANGLES * MAX_TRI_BYTES) as u64;
+    let enough_bytes = u64::from(chunks) * MAX_HEADER_BYTES as u64
+        + (MIN_INSTANCE_TRIANGLES * MAX_TRI_BYTES) as u64;
     selection == whole_instance_selection(map_id)
         && (bytes >= enough_bytes || count_triangles() >= MIN_INSTANCE_TRIANGLES)
 }
@@ -1493,8 +1493,8 @@ mod tests {
     fn whole_instance_readiness_rejects_an_entrance_slice_wrong_map_and_tiny_generation() {
         let selection = "map=36;whole-instance";
         let unread = || panic!("enough bytes need no row read");
-        assert!(whole_instance_ready(36, selection, 2, 5_010, unread));
-        assert!(whole_instance_ready(36, selection, 2, 5_009, || 100));
+        assert!(whole_instance_ready(36, selection, 2, 5_018, unread));
+        assert!(whole_instance_ready(36, selection, 2, 5_017, || 100));
         assert!(whole_instance_ready(36, selection, 1, 1_300, || 100));
         assert!(!whole_instance_ready(36, selection, 2, 4_465, || 99));
         assert!(!whole_instance_ready(33, selection, 1, 180_000, unread));
