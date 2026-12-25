@@ -23,6 +23,9 @@ SETTLE_SECONDS = 30
 PUBLISH_SECONDS = 600
 # A Host that has the Module only as a development reload, or has lost its cache, compiles it at its start.
 RESTART_SECONDS = 180
+# A directory of compiled Modules that every Host of one run shares, so the first compile serves the rest.
+# Leave it unset for each Host to compile into its own data directory.
+CACHE_ENV = 'LYRACORE_CHECK_WASM_CACHE'
 # Transfer waits end before the 30 s stale Escrow reap, which would also clear the state they wait on.
 TRANSFER_SECONDS = 15
 
@@ -36,14 +39,17 @@ def free_port():
 class Host:
     """A Native Host on free local ports with its own data directory, the Module published and
     the Operator claimed. Use it as a context manager; it stops the process and deletes the data
-    on exit."""
+    on exit. A Host that compiles the Module the same way shares the compiled code through `CACHE_ENV`.
+    A development Host, or one with `own_cache`, keeps an empty cache of its own, for checks that depend
+    on compiling or on losing the compiled code."""
 
-    def __init__(self, binary, module=MODULE, dev=False, seeded=False, config=''):
+    def __init__(self, binary, module=MODULE, dev=False, seeded=False, config='', own_cache=False):
         self.binary = Path(binary)
         self.module = Path(module)
         self.dev = dev
         self.seeded = seeded
         self.config = config
+        self.own_cache = own_cache
         self.clients = []
         self.restorations = []
         self.identities = 0
@@ -63,6 +69,7 @@ class Host:
         self.operator_token = run / 'operator-token'
         self.data = run / 'data'
         self.data.mkdir()
+        self.share_compile_cache()
         config = ('[logs]\nlevel = "WARN"\n'
                   'directives = ["spacetimedb_standalone::native_world=debug", "spacetimedb_engine::snapshot=info", '
                   '"spacetimedb::host::host_controller=info"]\n')
@@ -82,6 +89,15 @@ class Host:
             self.__exit__(None, None, None)
             raise
         return self
+
+    def share_compile_cache(self):
+        """Wasmtime keys each entry by Module and compiler and writes it whole, so Hosts can fill one cache at once."""
+        shared = os.environ.get(CACHE_ENV)
+        if not shared or self.dev or self.own_cache:
+            return
+        Path(shared).mkdir(parents=True, exist_ok=True)
+        (self.data / 'cache').mkdir()
+        (self.data / 'cache/wasmtime').symlink_to(Path(shared).resolve())
 
     def ensure_home_map(self, database=None):
         # A transferred character can have a home on either continent.
@@ -343,3 +359,16 @@ class Host:
             elif columns:
                 values = ', '.join(f'{column} = {json.dumps(value)}' for column, value in zip(columns, rows[0]))
                 self.sql(f'UPDATE {table} SET {values} WHERE {condition}')
+
+
+def warm_compile_cache(binary, module=MODULE):
+    """Publishes the Module on a Host once, so the Hosts that follow take its compiled code from the shared cache.
+    A cache that stays empty only costs the later Hosts their own compile, so it does not fail the run."""
+    shared = Path(os.environ[CACHE_ENV])
+    with Host(binary, module) as host:
+        try:
+            # The cache writes in the background, so the Host must live until the file is there.
+            host.wait_until(lambda: any(path.is_file() and not path.name.startswith('.') for path in shared.rglob('*')),
+                            'the Host stored no compiled Module', timeout=60)
+        except AssertionError as error:
+            print(f'warning: {error}', flush=True)
