@@ -19,6 +19,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import time
 import traceback
 import urllib.request
 
@@ -34,6 +35,8 @@ ACCOUNT, CHARACTER = 'UPDATECHECK', 'Updated'
 JERKY = 5090052
 COMMAND_SECONDS = 900
 LOG_LINES = 60
+# Longer than the minute between two firings of the honor, Instance and Game Event timers.
+IDLE_SECONDS = 65
 # Written into the Realm's data by the update that must fail.
 MARKER = 'written-by-the-failed-update'
 # These must hold rows, and a restart must not change these columns, or the check would prove nothing.
@@ -239,8 +242,12 @@ def differences(before, after, ignored):
             found.append(f'{name} lost its columns {", ".join(lost)}')
             continue
         columns = [column for column in table.columns if column not in ignored.get(name, ())]
+        if not columns:
+            if table.rows and not after[name].rows:
+                found.append(f'{name} had {len(table.rows)} rows and is empty')
+            continue
         old, new = projected(table, columns), projected(after[name], columns)
-        if columns and old != new:
+        if old != new:
             examples = [f'\n    {word} {row}' for word, rows in (('before', old - new), ('after', new - old)) for row in list(rows)[:3]]
             found.append(f'{name} had {len(table.rows)} rows and has {len(after[name].rows)}. '
                          f'Columns {", ".join(columns)}:{"".join(examples)}')
@@ -253,15 +260,22 @@ def require_same(before, after, ignored, what):
     print(f'{what} kept {sum(len(table.rows) for table in before.values())} rows in {len(before)} tables.', flush=True)
 
 
-def restlessness(first, second):
-    """The columns that the comparisons leave out. Refuses a Realm on which they would prove nothing."""
-    ignored = restless_columns(first, second)
+def restlessness(*reads):
+    """The columns that change between two reads without an update, which the comparisons leave out.
+    Refuses a Realm on which the comparisons would prove nothing."""
+    ignored = {}
+    for first, second in zip(reads, reads[1:]):
+        for name, columns in restless_columns(first, second).items():
+            ignored.setdefault(name, set()).update(columns)
+    last = reads[-1]
     for name, columns in OWNED.items():
-        assert second[name].rows, f'{name} is empty'
-        assert not ignored.get(name, set()) & set(columns), f'a restart changes {name}: {ignored[name]}'
-    print('A restart without an update changes these columns, so they are not compared:')
-    for name, columns in sorted(ignored.items()):
-        print(f'  {name}: {", ".join(sorted(columns))}', flush=True)
+        assert last[name].rows, f'{name} is empty'
+        assert not ignored.get(name, set()) & set(columns), f'{name} changes without an update: {ignored[name]}'
+    whole = {name for name, columns in ignored.items() if columns >= set(last[name].columns)}
+    print('These columns change without an update, so they are not compared:')
+    for name in sorted(ignored.keys() - whole):
+        print(f'  {name}: {", ".join(sorted(ignored[name]))}')
+    print(f'These tables are not compared. Those with rows must keep some: {", ".join(sorted(whole)) or "none"}', flush=True)
     return {name: ignored.get(name, set()) | WRITTEN_BY_THE_UPDATE.get(name, set())
             for name in ignored.keys() | WRITTEN_BY_THE_UPDATE.keys()}
 
@@ -320,15 +334,18 @@ def check(realm, old_archive, new_archive):
 
     step(f'LyraCore {version_of(new_archive)} is installed beside it')
     new = realm.install(new_archive)
-    first, before = realm.settled_rows(), realm.settled_rows()
-    ignored = restlessness(first, before)
+    started = realm.settled_rows()
+    print(f'Leaving the Realm idle for {IDLE_SECONDS} s, to see what its timers change.', flush=True)
+    time.sleep(IDLE_SECONDS)
+    idle, before = stored_rows(realm), realm.settled_rows()
+    ignored = restlessness(started, idle, before)
     realm.require_runs(old)
 
     step('An update that fails after its publish')
     failing, version = failing_copy(new, realm.state / 'native-data')
     code, _ = realm.run(failing / 'bin/lyracore', 'update', '--version', version, cwd=realm.folder)
     assert code != 0, 'the update reported success although its publish failed'
-    assert (realm.state / 'backups/failed/native-data' / MARKER).is_file(), 'the update failed before its publish, or did not keep the data it left'
+    assert (realm.state / 'backups/failed/native-data' / MARKER).is_file(), 'the update failed before or in its publish, or did not keep the data that it left'
     assert not (realm.state / 'native-data' / MARKER).exists(), 'the data of the failed update is still in use'
     shutil.rmtree(failing)
     realm.require_runs(old)

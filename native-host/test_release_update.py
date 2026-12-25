@@ -1,4 +1,6 @@
+from contextlib import redirect_stdout
 import copy
+import io
 import json
 from pathlib import Path
 import subprocess
@@ -39,6 +41,22 @@ class StoredRowsTest(unittest.TestCase):
         self.assertEqual(differences(second, tables(purse=[[1, 10, 300]], calm=[[1, 1, 1]]), ignored), [])
         self.assertEqual(len(differences(second, tables(purse=[[1, 9, 300]], calm=[[1, 1, 1]]), ignored)), 1)
 
+    def test_a_table_whose_row_count_changes_by_itself_may_not_become_empty(self):
+        ten, eleven = tables(purse=[[row, 1, 0] for row in range(10)]), tables(purse=[[row, 1, 0] for row in range(11)])
+        ignored = {'purse': set(eleven['purse'].columns)}
+        self.assertEqual(differences(eleven, ten, ignored), [])
+        self.assertEqual(differences(eleven, tables(purse=[]), ignored), ['purse had 11 rows and is empty'])
+
+    def test_a_column_that_changes_between_any_two_reads_is_left_out(self):
+        owned = {name: Table(list(columns), [[1] * len(columns)]) for name, columns in release_update.OWNED.items()}
+        started, idle, restarted = (owned | tables(clock=[[1, tick, start]], events=[[1, 1, 1]] * rows)
+                                    for tick, start, rows in ((0, 0, 1), (1, 0, 2), (1, 1, 2)))
+        output = io.StringIO()
+        with redirect_stdout(output):
+            ignored = release_update.restlessness(started, idle, restarted)
+        self.assertEqual(ignored['clock'], {'money', 'seen'})
+        self.assertIn('not compared. Those with rows must keep some: events\n', output.getvalue())
+
     def test_a_table_that_keeps_nothing_to_compare_never_counts_as_kept_data(self):
         full = {name: Table(list(columns), [[1] * len(columns)]) for name, columns in release_update.OWNED.items()}
         release_update.restlessness(full, full)
@@ -46,7 +64,7 @@ class StoredRowsTest(unittest.TestCase):
         with self.assertRaisesRegex(AssertionError, 'game_item_instance is empty'):
             release_update.restlessness(emptied, emptied)
         richer = full | {'game_character': Table(full['game_character'].columns, [[1, 1, 1, 1, 2]])}
-        with self.assertRaisesRegex(AssertionError, 'a restart changes game_character'):
+        with self.assertRaisesRegex(AssertionError, 'game_character changes without an update'):
             release_update.restlessness(full, richer)
 
 
@@ -202,6 +220,7 @@ class FakeRealm(Realm):
 class CheckTest(unittest.TestCase):
     def check(self, fault=None):
         with tempfile.TemporaryDirectory() as directory, \
+                patch.object(release_update, 'IDLE_SECONDS', 0), \
                 patch.object(release_update, 'stored_rows', lambda realm: copy.deepcopy(realm.tables)):
             release_update.check(FakeRealm(Path(directory), fault), OLD, NEW)
 
@@ -211,7 +230,7 @@ class CheckTest(unittest.TestCase):
     def test_each_fault_of_an_update_fails_the_check(self):
         for fault, reason in (
                 ('hides the failure', 'reported success'),
-                ('refuses before the publish', 'before its publish'),
+                ('refuses before the publish', 'before or in its publish'),
                 ('keeps the failed data', 'still in use'),
                 ('restores other rows', 'The failed update changed stored rows'),
                 ('publishes nothing', 'did not publish'),
