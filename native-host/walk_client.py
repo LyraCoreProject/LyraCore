@@ -88,6 +88,7 @@ class Client:
         self.world = World(self.args.port, self.account, key=key, host=self.args.host)
         op, body = self.receive()
         check(op == 0x1ee and body[0] == 12, f'{opcode(op)} status={body[0]}')
+        self.world.keep_alive()
         return f'CMD_REALM_LIST count={len(realms)}, SMSG_AUTH_RESPONSE OK'
 
     def send(self, op, body=b''):
@@ -119,6 +120,8 @@ class Client:
         return self.wait(reply, prefix)
 
     def observe(self, op, body):
+        if op == 0x1dd:
+            return
         self.events.append((op, body))
         if op == 0xa9:
             for guid, kind, point, fields in updates(body):
