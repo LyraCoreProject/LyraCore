@@ -4,6 +4,7 @@ use super::edges::game_creature_ai_returning_home;
 use super::mobility::game_creature_ai_summon_origin;
 use super::{DefinitionRevision, HomePose, IdleMovementIntent, MovementOperation, WalkingMode};
 use super::{RelayForcedMovement, RelayMovement};
+use crate::creatures::ai::{leg_in_flight, wait_ends_ms};
 use crate::creatures::patrol::game_creature_script_waypoint;
 use crate::creatures::tick::game_creature_spline;
 use crate::{game_creature_spawn, game_creature_waypoint, game_world_entity};
@@ -241,8 +242,14 @@ impl HomePose {
 }
 
 fn interaction_deadline(now: u32, waiting_until: u32, flags: u32) -> Option<u32> {
-    (flags & lyracore_shared::constants::creature_extra::NO_MOVEMENT_PAUSE == 0)
-        .then(|| waiting_until.max(now.saturating_add(180_000)))
+    (flags & lyracore_shared::constants::creature_extra::NO_MOVEMENT_PAUSE == 0).then(|| {
+        let left_ms = if leg_in_flight(now, waiting_until) {
+            waiting_until.wrapping_sub(now)
+        } else {
+            0
+        };
+        wait_ends_ms(now, left_ms.max(180_000))
+    })
 }
 
 /// Creature::PauseOutOfCombatMovement pauses the current random or waypoint generator.
@@ -318,6 +325,15 @@ fn interaction_extends_short_waits_and_respects_no_movement_pause() {
     assert_eq!(interaction_deadline(200, 500, 0), Some(180200));
     assert_eq!(interaction_deadline(200, 200000, 0), Some(200000));
     assert_eq!(interaction_deadline(200, 500, 32), None);
+}
+
+#[test]
+fn an_interaction_pauses_a_creature_across_the_clock_wrap() {
+    let before = u32::MAX - 999;
+    assert_eq!(interaction_deadline(before, 0, 0), Some(179_000));
+    assert_eq!(interaction_deadline(before, 500, 0), Some(179_000));
+    assert_eq!(interaction_deadline(before, 200_000, 0), Some(200_000));
+    assert_eq!(interaction_deadline(1_000, before, 0), Some(181_000));
 }
 
 fn same_idle(
@@ -504,7 +520,7 @@ pub(crate) fn apply(
             end_return(ctx, creature_guid);
             replace_motion(ctx, creature_guid);
             creature.wp_target = cursor;
-            creature.leg_ends_ms = crate::time::now_ms_u32(ctx).wrapping_add(start.delay_ms);
+            creature.leg_ends_ms = wait_ends_ms(crate::time::now_ms_u32(ctx), start.delay_ms);
             creature.update(ctx);
             intent.idle_active = true;
             intent.idle = if route.is_some() {
