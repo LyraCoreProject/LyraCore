@@ -1,6 +1,5 @@
-use anyhow::{bail, Context, Result};
+use anyhow::Result;
 use std::borrow::Cow;
-use std::process::Command;
 
 pub(crate) mod gmo {
     pub const MENU_ID: &str = "menu_id";
@@ -295,27 +294,23 @@ pub(crate) fn field<'a>(row: &'a crate::world_source::Row, column: &str) -> Resu
     row.raw(column)
 }
 
-pub(crate) fn sha256_hex(bytes: &[u8]) -> Result<String> {
-    use std::io::Write;
-    let mut child = Command::new("sha256sum")
-        .stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::piped())
-        .spawn()
-        .context("spawn sha256sum (is it on PATH?)")?;
-    child
-        .stdin
-        .take()
-        .context("sha256sum: no stdin handle")?
-        .write_all(bytes)
-        .context("write dump bytes to sha256sum stdin")?;
-    let out = child.wait_with_output().context("wait for sha256sum")?;
-    if !out.status.success() {
-        bail!("sha256sum failed: {}", String::from_utf8_lossy(&out.stderr));
-    }
-    let stdout = String::from_utf8_lossy(&out.stdout);
-    let digest = stdout
-        .split_whitespace()
-        .next()
-        .with_context(|| format!("sha256sum produced no output: {stdout:?}"))?;
-    Ok(digest.to_string())
+/// Hashes `path` as a stream, so the importer never holds the whole file.
+pub(crate) fn sha256_file(path: &std::path::Path) -> Result<String> {
+    use sha2::{Digest, Sha256};
+    let mut hasher = Sha256::new();
+    std::io::copy(&mut std::fs::File::open(path)?, &mut hasher)?;
+    Ok(format!("{:x}", hasher.finalize()))
+}
+
+#[test]
+fn a_file_hash_is_the_sha256_of_its_bytes() {
+    let path = std::env::temp_dir().join(format!("lyracore-sha256-{}", std::process::id()));
+    std::fs::write(&path, "abc").unwrap();
+    let digest = sha256_file(&path);
+    std::fs::remove_file(&path).unwrap();
+    // The FIPS 180-2 example digest.
+    assert_eq!(
+        digest.unwrap(),
+        "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    );
 }

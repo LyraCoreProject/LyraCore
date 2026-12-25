@@ -261,6 +261,11 @@ rung = "durable_module"
 
 [[tests]]
 path = "module/tests/conformance/quest_reward_spell.rs"
+function = "login_teaches_a_lost_lesson_and_one_that_a_quest_import_adds_to_a_rewarded_quest"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/conformance/quest_reward_spell.rs"
 function = "a_timed_reward_that_a_logout_interrupts_is_cast_once_at_the_next_login"
 rung = "durable_module"
 

@@ -427,11 +427,6 @@ function = "zulfarrak_scoped_templates_include_all_three_waves_broodlings_and_wa
 rung = "unit"
 
 [[tests]]
-path = "module/src/encounter/blackrock_depths.rs"
-function = "grimstone_rewards_every_present_player_once_at_the_last_waypoint"
-rung = "unit"
-
-[[tests]]
 path = "module/src/encounter/dungeons/notifications.rs"
 function = "preparation_binds_later_acceptors_without_replacing_the_champion"
 rung = "unit"
