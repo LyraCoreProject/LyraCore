@@ -3406,6 +3406,7 @@ mod combat_rows_forget_tripwire {
         "drop_leg",
         "face",
         "halt",
+        "hold_idle", // Only changes leg_ends_ms, like a waypoint stay.
         "note_spread",
         "queue_mound_player", // Only changes the target queue in game_ouro_mound.
         "reached_owner",      // Only clears command_follow on game_pet_command.

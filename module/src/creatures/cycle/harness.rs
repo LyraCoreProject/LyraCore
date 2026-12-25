@@ -210,6 +210,7 @@ struct Scenario {
     rolls: RefCell<VecDeque<u32>>,
     ground: Cell<Option<f32>>,
     detours: RefCell<HashMap<u64, (f32, f32)>>,
+    searches: RefCell<Vec<u64>>,
     effects: RefCell<Vec<MoveEffect>>,
     last_carrier: RefCell<HashMap<u64, (u64, MoveEffect)>>,
     players: RefCell<Vec<AggroTarget>>,
@@ -3746,6 +3747,7 @@ impl IdleSink for Scenario {
         }
     }
     fn navigate(&self, guid: u64, to: (f32, f32), max_step: f32, stop_dist: f32) -> (f32, f32) {
+        self.searches.borrow_mut().push(guid);
         let from = self.drawn(guid);
         match self.detours.borrow().get(&guid) {
             Some(corner) => chase_step(from.x, from.y, corner.0, corner.1, max_step, 0.0),
@@ -3764,6 +3766,12 @@ impl IdleSink for Scenario {
     fn aim_at_waypoint(&mut self, guid: u64, waypoint_id: u64) {
         if let Some(c) = self.creatures.borrow_mut().get_mut(&guid) {
             c.wp_target = waypoint_id;
+        }
+    }
+    fn hold_idle(&mut self, guid: u64, hold_ms: u32) {
+        let now_ms = (self.now_micros.get() / 1000) as u32;
+        if let Some(c) = self.creatures.borrow_mut().get_mut(&guid) {
+            c.leg_ends_ms = now_ms.wrapping_add(hold_ms);
         }
     }
     fn patrol_progress(&self, guid: u64) -> PatrolProgress {
@@ -5209,6 +5217,50 @@ fn a_formation_rotates_with_the_leader_and_arrives_on_its_clock() {
     assert_eq!(effects[1].dest, p(-3.0, 10.0, 10.0));
     assert_eq!(effects[1].dur_ms, effects[0].dur_ms);
     assert_eq!(w.at(PACK_MATE).wp_target, 0);
+}
+
+/// A leader on a leg of `leader_yd`, with a member that finds no route from where it stands.
+fn stuck_formation_member(leader_yd: f32) -> Scenario {
+    formation_patrol()
+        .route(
+            WOLF,
+            &[(1, p(0.0, 0.0, 10.0)), (2, p(0.0, leader_yd, 10.0))],
+        )
+        .detour(PACK_MATE, (-3.0, 0.0))
+}
+
+fn member_searches_after(w: &mut Scenario, micros: u64) -> usize {
+    w.advance_clock(micros);
+    w.searches.borrow_mut().clear();
+    let tick = w.tick(true, catch_all());
+    run_cycle(w, tick);
+    let searches = w.searches.borrow();
+    searches.iter().filter(|&&guid| guid == PACK_MATE).count()
+}
+
+#[test]
+fn a_formation_member_without_a_route_searches_every_three_seconds_and_then_rejoins() {
+    let mut w = stuck_formation_member(40.0);
+    let firings: Vec<usize> = (0..13)
+        .map(|n| member_searches_after(&mut w, if n == 0 { 0 } else { 500_000 }))
+        .collect();
+    assert_eq!(firings, [1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1]);
+    assert!(!w.has_leg(PACK_MATE));
+
+    w.detours.borrow_mut().remove(&PACK_MATE);
+    assert_eq!(member_searches_after(&mut w, 2_999_000), 0);
+    assert_eq!(member_searches_after(&mut w, 1_000), 1);
+    assert!(w.has_leg(PACK_MATE));
+}
+
+#[test]
+fn a_formation_member_without_a_route_searches_again_when_its_leader_starts_a_new_leg() {
+    let mut w = stuck_formation_member(5.0);
+    assert_eq!(member_searches_after(&mut w, 0), 1);
+    assert_eq!(member_searches_after(&mut w, 1_999_000), 0);
+    w.detours.borrow_mut().remove(&PACK_MATE);
+    assert_eq!(member_searches_after(&mut w, 1_000), 1);
+    assert!(w.has_leg(PACK_MATE));
 }
 
 #[test]
