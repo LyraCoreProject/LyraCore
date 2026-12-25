@@ -332,13 +332,18 @@ the Realm runs or stands still, as it did before.
 The message says why, and where the logs are. It also names the folder that holds the data that the
 failed update left. No update deletes that folder, so delete it when you do not need it.
 
-**If the update is interrupted,** for example by a power failure, run `lyracore update` again. If the new
-Release had already opened the Realm, the update never goes back to the copy, because your players can have
-used the Realm since. If it had not, the update finishes or puts the copy back.
+**If the update is interrupted,** for example by a power failure, run `lyracore update` again. It goes on
+with the new Release and keeps the data that is there now, because your players can have used the Realm
+since the interruption. It puts the copy back only if it had already begun to do that. If a step fails, the
+message says where the copy is and what to do.
 
 The copy stays in `.lyracore/backups/previous/` until the next successful update replaces it. It is on
 the same disk, so it does not replace [your own backup](#what-to-back-up). You can delete it after you
 have checked the Realm.
+
+Let other commands in the project folder end before you update, such as `lyracore import` or
+`lyracore packages apply`. The update refuses to begin while one of them runs, but it cannot see the
+commands of 0.1.0.
 
 Keep the old Release until every project folder has moved to a later one. `lyracore --version` in a
 project folder shows which Release runs it. The
