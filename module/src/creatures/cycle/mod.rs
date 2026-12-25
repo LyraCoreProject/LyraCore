@@ -2915,7 +2915,7 @@ fn follow_formation<W: IdleSink + MotionSink>(
     let speed = (distance / remaining).min(1.3 * w.speed_of(c.guid, Gait::Run));
     let step = w.navigate(c.guid, target, distance, 0.0);
     let Some((x, y, dur_ms)) = leg_toward((c.at.x, c.at.y), step, speed) else {
-        // The slot moves with the leader's next leg, so the wait never outlasts this one.
+        // The next leg moves the slot, so wait no longer than this leg was planned to last.
         let leg_left_ms = (end - tick.now_micros) / 1000;
         w.hold_idle(c.guid, leg_left_ms.min(FORMATION_RETRY_MS) as u32);
         return;
