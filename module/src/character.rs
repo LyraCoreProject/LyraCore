@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use lyracore_package_delta::packed_race_class_id;
 use spacetimedb::{reducer, table, Identity, ReducerContext, Table};
 
@@ -249,21 +251,45 @@ pub(crate) fn index_character_name(ctx: &ReducerContext, guid: u64, name: &str) 
     names.insert(row);
 }
 
-pub(crate) fn name_in_use(ctx: &ReducerContext, name: &str) -> bool {
+/// Rebuilds the name index from every stored Character, escrowed ones included.
+pub(crate) fn repair_name_index(ctx: &ReducerContext) -> u64 {
     let names = ctx.db.game_local_character_name();
-    let characters = ctx.db.game_character();
-    // Existing Shards predate this index. Include escrowed Characters and preserve every
-    // legacy spelling even if two old rows fold to the same key.
-    if names.count() != characters.count() {
-        for character in characters.iter() {
+    let mut indexed: BTreeMap<u64, String> = names
+        .iter()
+        .map(|row| (row.character_guid, row.folded))
+        .collect();
+    let mut changed = 0;
+    for character in ctx.db.game_character().iter() {
+        if indexed.remove(&character.guid) != Some(character.name.to_lowercase()) {
             index_character_name(ctx, character.guid, &character.name);
+            changed += 1;
         }
     }
-    names
+    for guid in indexed.into_keys() {
+        names.character_guid().delete(guid);
+        changed += 1;
+    }
+    changed
+}
+
+/// Folds letters outside ASCII too, and includes Characters behind the Transfer Gate.
+pub(crate) fn guids_by_folded_name(ctx: &ReducerContext, name: &str) -> Vec<u64> {
+    let names = ctx.db.game_local_character_name();
+    // A Shard older than this index lacks its rows.
+    if names.count() != ctx.db.game_character().count() {
+        repair_name_index(ctx);
+    }
+    let mut guids: Vec<_> = names
         .by_name()
         .filter(&name.to_lowercase())
-        .next()
-        .is_some()
+        .map(|row| row.character_guid)
+        .collect();
+    guids.sort_unstable();
+    guids
+}
+
+pub(crate) fn name_in_use(ctx: &ReducerContext, name: &str) -> bool {
+    !guids_by_folded_name(ctx, name).is_empty()
 }
 
 pub(crate) fn check_new_character(

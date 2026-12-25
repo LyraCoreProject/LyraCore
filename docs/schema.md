@@ -284,9 +284,12 @@ counts. `game_native_handed_off` holds one row per connection whose Handoff mark
 until the connection closes here or this Shard adopts it again.
 
 `game_local_character_name` indexes lowercased names by Character GUID on the Shard holding the
-Character. Creation and rename check this index, including Characters in escrow. The first check
-after an upgrade fills missing rows from the local Characters. Transfer rebuilds the destination
-entry from the arriving Character and removes the source entry on deletion.
+Character. Creation, rename and every lookup of a Character by name read this index, including
+Characters in escrow. A lookup then keeps the names that differ only in ASCII case and applies the
+Transfer Gate. When the row counts of the index and `game_character` differ, the next check or lookup
+rebuilds the index from the local Characters; `debug_repair_after_publish` always does. After a rename
+by SQL, call that repair, or the Shard still finds the Character by its old name only. Transfer
+rebuilds the destination entry from the arriving Character and removes the source entry on deletion.
 
 `game_character_name` is a private Realm table keyed by the lowercased name. A pending row has guid
 zero. Its selection id is nonzero for native creation and zero for Package creation; a completed row
