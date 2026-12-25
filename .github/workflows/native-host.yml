@@ -63,6 +63,7 @@ jobs:
       - if: steps.cache.outputs.cache-hit != 'true'
         uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
+          save-if: ${{ github.event_name == 'push' }}
           workspaces: .lyracore/native-host/SpacetimeDB -> target
       - name: Build the native Host
         if: steps.cache.outputs.cache-hit != 'true'
@@ -104,6 +105,7 @@ jobs:
       - if: steps.passed.outputs.cache-hit != 'true'
         uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
+          save-if: ${{ github.event_name == 'push' }}
           workspaces: .lyracore/native-host/SpacetimeDB -> target
       # One command, because each package selection resolves different features and rebuilds.
       - name: Check cached compilation, the reload contract, recovery history retention, Volatile Tables, the HTTP port, delivery routing, motion relay and the Module row layouts
@@ -127,6 +129,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          save-if: ${{ github.event_name == 'push' }}
       - name: Build the Module
         run: cargo build --locked --release --target wasm32-unknown-unknown -p lyracore-module --features=debug_reducers,package_test_fixture
       - name: Check the Module links no native code
@@ -154,6 +158,8 @@ jobs:
           name: native-module
           path: ${{ runner.temp }}/module
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          save-if: ${{ github.event_name == 'push' }}
       - name: Build the spell compiler
         run: cargo build --locked -p lyracore-importer --bin lyracore-importer
       - run: chmod +x "$RUNNER_TEMP/host/spacetimedb-standalone"
@@ -189,6 +195,7 @@ jobs:
       - run: python3 native-host/prepare-host.py --checkout "$HOST_CHECKOUT"
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
+          save-if: ${{ github.event_name == 'push' }}
           workspaces: |
             . -> target
             .lyracore/native-host/SpacetimeDB -> target
