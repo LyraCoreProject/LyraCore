@@ -157,6 +157,8 @@ def main(action, stage, host, features, bun, version):
         for name in ["LICENSE-MIT", "LICENSE-APACHE"]:
             expected[name] = Path(name).read_bytes()
         expected["SpacetimeDB-LICENSE.txt"] = (host / "LICENSE.txt").read_bytes()
+        if Path("native-host/SpacetimeDB-LICENSE.txt").read_bytes() != expected["SpacetimeDB-LICENSE.txt"]:
+            raise ValueError("native-host/SpacetimeDB-LICENSE.txt is not the pinned SpacetimeDB's licence")
         verify(licenses, expected, programs)
 
 

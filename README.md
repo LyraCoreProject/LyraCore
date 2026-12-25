@@ -180,5 +180,7 @@ the source of the copyleft parts is. Bun is included as its upstream binary, wit
 file. We do not claim a complete list of what that binary contains.
 
 The files [`native-host/*.patch`](./native-host) in this repository contain SpacetimeDB source,
-which stays under the Business Source License. Three of them also contain Cranelift and Wasmtime
-source, which stays under Apache 2.0 with the LLVM exception.
+which stays under the Business Source License. Its full text is in
+[`native-host/SpacetimeDB-LICENSE.txt`](./native-host/SpacetimeDB-LICENSE.txt). Three of the patch
+files also contain Cranelift and Wasmtime source, which stays under Apache 2.0 with the LLVM
+exception.
