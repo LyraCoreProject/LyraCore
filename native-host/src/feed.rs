@@ -378,7 +378,7 @@ impl Router {
 }
 
 #[derive(Default)]
-pub(super) struct Feed(Mutex<State>);
+pub(super) struct Feed(Mutex<State>, tokio::sync::Mutex<()>);
 
 pub(super) struct Registration {
     feed: Arc<Feed>,
@@ -386,6 +386,15 @@ pub(super) struct Registration {
 }
 
 impl Registration {
+    /// Hold it while a Character enters the Shard's world. The Shard runs other requests in between.
+    /// After `limit` the Character enters without a turn.
+    pub(super) async fn entry_turn(
+        &self,
+        limit: Duration,
+    ) -> Option<tokio::sync::MutexGuard<'_, ()>> {
+        tokio::time::timeout(limit, self.feed.1.lock()).await.ok()
+    }
+
     pub(super) fn permitted_mover(&self) -> Option<u64> {
         self.feed
             .0
@@ -1397,6 +1406,44 @@ mod tests {
             assert_eq!(bsatn::from_slice::<Packet>(fixture).unwrap(), expected);
             assert_eq!(bsatn::to_vec(&expected).unwrap(), fixture);
         }
+    }
+
+    #[tokio::test]
+    async fn world_entries_run_one_at_a_time_and_one_that_gives_up_holds_up_nobody() {
+        const LIMIT: Duration = Duration::from_secs(60);
+        async fn waits(entry: std::pin::Pin<&mut impl std::future::Future>) -> bool {
+            tokio::select! {
+                biased;
+                _ = entry => false,
+                _ = std::future::ready(()) => true,
+            }
+        }
+        let feed = Arc::new(Feed::default());
+        let [first, second, third, fourth] =
+            [1, 2, 3, 4].map(|id| feed.register(ConnectionId::from_u128(id)).unwrap().0);
+        let entering = first.entry_turn(LIMIT).await;
+        let mut gave_up = Box::pin(second.entry_turn(LIMIT));
+        let mut next = Box::pin(third.entry_turn(LIMIT));
+        let mut last = Box::pin(fourth.entry_turn(LIMIT));
+        assert!(waits(gave_up.as_mut()).await);
+        assert!(waits(next.as_mut()).await);
+        assert!(waits(last.as_mut()).await);
+        drop(gave_up);
+        drop(entering);
+        assert!(waits(last.as_mut()).await);
+        let entering = next.await;
+        assert!(waits(last.as_mut()).await);
+        drop(entering);
+        assert!(!waits(last.as_mut()).await);
+    }
+
+    #[tokio::test]
+    async fn a_world_entry_that_never_ends_holds_up_the_next_one_only_for_the_limit() {
+        let feed = Arc::new(Feed::default());
+        let [first, second] =
+            [1, 2].map(|id| feed.register(ConnectionId::from_u128(id)).unwrap().0);
+        let _entering = first.entry_turn(Duration::from_secs(60)).await.unwrap();
+        assert!(second.entry_turn(Duration::from_millis(1)).await.is_none());
     }
 
     fn shard(byte: u8) -> Identity {
