@@ -186,6 +186,11 @@ the old token, you cannot start this Realm again: you have to make a new Realm a
 
 Back up `native-owner-token` and `native-jwt/` together with the Realm's data.
 
+## The Realm stalls for a moment at each snapshot
+
+Check whether the machine has moved Native Host memory to swap. Free enough RAM to keep the
+Host in memory. A full world needs about 3 GB for the Host.
+
 ## Still stuck
 
 [`SUPPORT.md`](../SUPPORT.md) says where to ask. [triage.md](./triage.md) is the runbook that an

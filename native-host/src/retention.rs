@@ -107,7 +107,7 @@ mod tests {
     use spacetimedb_lib::Identity;
     use spacetimedb_paths::server::{CommitLogDir, SnapshotsPath};
     use spacetimedb_paths::FromPathUnchecked;
-    use spacetimedb_table::blob_store::{BlobStore, HashMapBlobStore};
+    use spacetimedb_table::blob_store::{BlobHash, BlobStore, HashMapBlobStore};
 
     struct Fixture {
         _directory: tempfile::TempDir,
@@ -161,6 +161,18 @@ mod tests {
             offsets.sort_unstable();
             offsets
         }
+    }
+
+    #[test]
+    fn snapshot_capture_keeps_the_original_blob_allocation_from_restore() {
+        let bytes = vec![7; 4096].into_boxed_slice();
+        let original = bytes.as_ptr();
+        let hash = BlobHash::hash_from_bytes(&bytes);
+        let mut blobs = HashMapBlobStore::default();
+        blobs.insert_with_uses(&hash, 1, bytes);
+
+        let captured = blobs.clone();
+        assert_eq!(captured.retrieve_blob(&hash).unwrap().as_ptr(), original);
     }
 
     #[test]
