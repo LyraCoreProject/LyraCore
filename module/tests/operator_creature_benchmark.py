@@ -119,19 +119,10 @@ if __name__ == '__main__':
     if sys.argv[1] == '--native-host':
         sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'native-host'))
         from host import Host
+        from operator_creatures import creature_fields
         with Host(sys.argv[2], seeded=True) as host:
             server, shard, token = f'http://127.0.0.1:{host.http_port}', host.database, host.token
-            template = host.sql('SELECT * FROM game_creature_template WHERE entry = 620')[0]
-            fields = dict(zip([column['name']['some'] for column in template['schema']['elements']],
-                              template['rows'][0]))
-            for kept in ('entry', 'mechanic_immune_mask', 'call_for_help_range', 'school_immune_mask',
-                         'mana', 'max_level_mana', 'unit_class', 'civilian', 'racial_leader',
-                         'mount_display_id', 'aura_1', 'aura_2', 'aura_3', 'aura_4',
-                         'damage_school', 'immunity_flags', 'spawn_spell_id', 'traits',
-                         'run_speed_rate', 'walk_speed_rate', 'totem_spell_id', 'xp_multiplier', 'aggro_shortfall', 'visibility_mod',
-                         'combat_ping', 'force_raid_combat', 'calls_guards', 'training_dummy',
-                         'creator_loot', 'no_owner_threat', 'inhabit_type', 'extra_flags', 'leash_range', 'movement_type'):
-                del fields[kept]
+            fields = creature_fields(host)
             host.sql('INSERT INTO game_faction_template (id,faction,faction_group,friend_group,enemy_group,enemy_0,enemy_1,enemy_2,enemy_3,friend_0,friend_1,friend_2,friend_3) VALUES (50909,0,0,0,0,0,0,0,0,0,0,0,0)')
             fields['faction_template'] = 50909
             fields['max_level'] = fields['level']

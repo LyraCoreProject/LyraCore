@@ -226,8 +226,13 @@ again:
 lyracore account create admin
 ```
 
-The password must be 1 to 16 printable ASCII characters. Case does not matter. Running the command
-again sets a new password.
+The password must be 1 to 16 printable ASCII characters. Case does not matter in names and passwords,
+so `admin` and `ADMIN` are the same Account. The command refuses a name that exists. To set a new
+password for an Account, run:
+
+```bash
+lyracore account password admin
+```
 
 Account names grant no privileges. To give an Account GM commands:
 
@@ -244,6 +249,20 @@ credentials. [Chat commands](./commands.md) lists what each level can do.
 [`.speed` and `.tele`](./commands.md#alpha-test-tools-or-gm-level-1-and-above) unless you turn that
 off.** The [release notes](./release-notes-0.1.md#what-does-not-work-or-not-yet) say how.
 
+### Change the Realm's name and type
+
+The realm list in the client shows a new Realm as "LyraCore", with the type PvE. To change both, run
+this in the project folder while the Realm runs:
+
+```bash
+lyracore sql "UPDATE game_realm SET name = 'Friday', realm_type = 1 WHERE id = 1"
+```
+
+The types are 0 for PvE, 1 for PvP, 6 for RP and 8 for RP-PvP. The type also sets the PvP rules of the
+open world. With type 1 or 8, an Account can create Characters of only one faction. The change applies
+at once, and the realm list follows within 20 seconds. The name, type and time zone stay when you
+restart the Realm.
+
 ## 6. Log in
 
 1. In the client folder, open `realmlist.wtf`. Make it contain exactly:
@@ -258,7 +277,8 @@ off.** The [release notes](./release-notes-0.1.md#what-does-not-work-or-not-yet)
 ## Keep the Realm running
 
 On Linux with systemd, a user service can start and stop the Realm. The Realm then survives a logout
-and starts again after a reboot.
+and starts again after a reboot or a crash. In the project folder, `lyracore --version` must show 0.1.1
+or later. 0.1.0 does not have the `--foreground` option.
 
 1. Create `~/.config/systemd/user/lyracore.service`. Set `WorkingDirectory` to the full path of your
    project folder:
@@ -266,13 +286,17 @@ and starts again after a reboot.
    ```ini
    [Unit]
    Description=LyraCore Realm
+   StartLimitIntervalSec=1h
+   StartLimitBurst=5
 
    [Service]
-   Type=oneshot
-   RemainAfterExit=yes
+   Type=notify
+   TimeoutStartSec=30min
    WorkingDirectory=/home/you/my-realm
-   ExecStart=%h/.local/bin/lyracore start
+   ExecStart=%h/.local/bin/lyracore start --foreground
    ExecStop=%h/.local/bin/lyracore stop
+   Restart=on-failure
+   RestartSec=10
 
    [Install]
    WantedBy=default.target
@@ -287,16 +311,47 @@ and starts again after a reboot.
    systemctl --user enable --now lyracore
    ```
 
-`enable-linger` lets your services run while you are logged out.
+`enable-linger` lets your services run while you are logged out. If a start takes longer than 30 minutes,
+systemd stops it and tries again. `lyracore start` itself waits up to five minutes for the database and
+up to five minutes for the world listener, so a longer start normally means a publish that hangs.
 
 From now on, use `systemctl --user stop lyracore` and `systemctl --user start lyracore`.
 
 ### Crashes
 
-The service does not restart a Realm that crashes, and systemd still calls the service active after a
-crash. To see whether the Realm runs, use `lyracore status` in the project folder. After a crash, use
-`systemctl --user restart lyracore`, because `start` does nothing while systemd calls the service
-active.
+If the Realm crashes, the service starts it again after 10 seconds. A Character can then be back at its
+last save, up to a minute and a half earlier.
+
+`systemctl --user stop lyracore` saves every Character and causes no restart. `lyracore stop` does the
+same after the Realm has started. Do not use it while the service is still starting, because the service
+can then start the Realm again.
+
+The service starts the Realm at most five times in an hour. Your own starts count too. After that, it
+stops trying, and `systemctl --user status lyracore` shows it as failed. This prevents endless restarts
+of a Realm with a full disk or damaged data.
+
+1. Read `journalctl --user -u lyracore` and `lyracore logs`, and correct the cause. The console output of
+   the five runs before the last one is in `.lyracore/logs/spacetime.log.1` to `spacetime.log.5`.
+2. Run `systemctl --user reset-failed lyracore`.
+3. Run `systemctl --user start lyracore`.
+
+### Replace the service from 0.1.0
+
+The service that this page described for 0.1.0 has `Type=oneshot`. It still works, but it does not
+restart a Realm that crashes. To replace it:
+
+1. Install the newest Release with the commands in [step 1](#1-install).
+2. In the project folder, stop the service and update the Realm. A folder that still runs 0.1.0 refuses
+   the new service's command:
+
+   ```bash
+   systemctl --user stop lyracore
+   lyracore update
+   ```
+
+3. Write the new `lyracore.service` from above. Keep your `WorkingDirectory`. If your `ExecStart` line
+   has `--lan`, keep that option too.
+4. Run `systemctl --user daemon-reload`, then `systemctl --user start lyracore`.
 
 ## Update the Realm
 

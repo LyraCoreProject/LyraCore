@@ -41,7 +41,7 @@ lyracore-importer --server "$SERVER" --db "$DB" --dump "$DUMP" --dbc "$CLIENT_DA
 
 The rules of each family are in `importer/src/world_import_*.rs`, `world_source.rs` and
 `vmangos_profile.rs`. A dry run prints the Compatibility Manifest: every source value the Module
-cannot express, with a finding code. The [migration censuses](../conformance/vmangos-port-census/README.md)
+cannot express, with a finding code. The [migration censuses](https://github.com/LyraCoreProject/LyraCore/blob/c267656731ef94d2553cd42fe69f7e7dafbd090a/conformance/vmangos-port-census/README.md)
 compare production plans, not observations of a Realm. The consumed floors are in
 [`vmangos-floors.md`](../importer/manifests/vmangos-floors.md). The
 [Feature Ledger](../conformance/README.md) records known gaps, including creatures whose behavior
@@ -565,8 +565,9 @@ and [legacy navigation](danger-zones.md#legacy-navigation) have the removal plan
 
 `prepare_vmap_nav_coverage` derives a vmap generation's Navigation Coverage from its staged
 triangles and the terrain heights active when it runs, and skips a cell that already has coverage.
-The vmap generation id is a digest of the model triangles only, so a terrain import that changes
-heights leaves the same vmap generation active. A navigation activation changes nothing here:
+The vmap generation id is a digest of the stored chunks: the model triangles and the
+[format](schema.md#game_vmap_generation_chunk-modulesrcvmaprs) that packs them. A terrain import that
+changes heights leaves the same vmap generation active. A navigation activation changes nothing here:
 coverage reads no navigation row.
 
 A terrain activation marks the coverage manifests of its map's verified and active vmap

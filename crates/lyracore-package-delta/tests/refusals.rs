@@ -23,10 +23,8 @@ fn an_unknown_version_is_refused() {
         format!(r#"{{"version":2,"package":"example.pkg","source_hash":"{HASH_A}","claims":[]}}"#);
 
     assert_eq!(
-        refuse(&json),
-        DeltaError::UnsupportedVersion {
-            found: "2".to_owned()
-        }
+        refuse(&json).to_string(),
+        "unsupported version 2 for a Package Delta; this build implements version 1"
     );
 }
 

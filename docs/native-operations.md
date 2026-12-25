@@ -204,6 +204,12 @@ those Character records. The unsupported behavior ledger lists the accepted ques
 6. Recreate Instances through fresh entry and verify Character reconnect, quests, inventory,
    credits and the imported content census. Reopen clients only after those checks pass.
 
+## Edit a creature or Character in the World with SQL
+
+A raw SQL edit of `game_world_entity`, `game_creature_spline` or `game_aura` can take up to 10
+seconds to change who sees the unit. Even then, players see the change only when they or the unit
+next move. Edits through the commands and the World Editor have no such delay.
+
 ## Find impossible movement
 
 The Module trusts the client's movement, but it notices movement that is not possible in the game. For

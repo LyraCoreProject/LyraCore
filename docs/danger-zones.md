@@ -2164,6 +2164,10 @@ table changes, so World Sessions stay connected.
 - **`spacetime sql`:** no `ORDER BY`, no `IN` or subqueries, no `Timestamp` or `Identity`
   literal. On 2.5 a range filter on a single column could wrongly return 0 rows; use a histogram
   or `COUNT`. To load a `Timestamp` column, go through a reducer that stamps `ctx.timestamp`.
+- **A raw SQL edit of a unit, a leg or an Aura shows late.** The Module holds what a sight check asks
+  of the units near players (`module/src/aoi/held.rs`) and does not see the edit. It reads the rows
+  again within 10 seconds, and shows the change at the next move of a player or the unit. Tests that
+  edit these rows call `debug_forget_sight`; `Standalone::assert_sql` and `Host.sql` do so.
 - **`spacetime sql` prints whole floats without a decimal point.** A regex that reads a coordinate
   back needs `-?[0-9]+(\.[0-9]+)?`, or a Character parked at exactly `x=-8890.0` fails every
   "did it arrive" poll.
@@ -2273,9 +2277,10 @@ restart from either one. Never delete files under `replicas/` by hand or run an 
 alongside it. A gap in the replay log can prevent recovery.
 
 Set `LYRACORE_KEEP_FULL_HISTORY=1` before starting the Host if you need to keep all history.
-This can fill the disk even with a few Characters online. In either mode, monitor free space.
-Failed snapshot validation stops that cleanup pass, and daily Module logs need separate
-rotation. See the [disk policy](./operations/disk-policy.md).
+This can fill the disk even with a few Characters online. It also keeps all Module logs, which the
+Host otherwise deletes after 14 days. In either mode, watch the Host log for the low disk space
+warning. Failed snapshot validation stops that cleanup pass.
+See the [disk policy](./operations/disk-policy.md).
 
 ### Hunter pet family scale
 

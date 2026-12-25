@@ -430,9 +430,7 @@ fn an_outdoor_death_sends_the_release_timer_and_a_dungeon_death_clears_it() {
         "game_map",
         &[("id", &5100123), ("map_type", &1), ("name", &"Dungeon")],
     );
-    shard.assert_sql(&format!(
-        "UPDATE game_world_entity SET map_id = 5100123 WHERE guid = {guid}"
-    ));
+    shard.move_viewer(guid, "map_id = 5100123");
     let died = wire.call("debug_set_health", json!([guid, 0])).unwrap();
     assert_eq!(
         release_timer(died.packets(), wire.connection_id(), guid),

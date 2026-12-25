@@ -274,9 +274,7 @@ fn finish_activation(
         ctx,
         connection,
         ServerOpcodeMessage::SMSG_ACTIVATETAXIREPLY(codec::build_activate_taxi_reply(
-            codec::TaxiActivationResult {
-                result_code: reply.result_code,
-            },
+            reply.result_code,
         )),
         false,
     )?;

@@ -1,7 +1,7 @@
 mod support;
 
 use lyracore_shared::terrain::cell_key;
-use lyracore_shared::vmap::{encode, TriClass, VmapTri};
+use lyracore_shared::vmap::{encode, encode_shared_corners, TriClass, VmapTri};
 use support::{refused, Standalone};
 
 const MAP: u32 = 0;
@@ -24,7 +24,7 @@ struct Chunk {
     blob: Vec<u8>,
 }
 
-fn indoor_wall_at(x: f32) -> Chunk {
+fn indoor_wall_at(x: f32, encode: fn(&[VmapTri]) -> Vec<u8>) -> Chunk {
     Chunk {
         cell_x: WALL_CELL,
         cell_y: WALL_CELL,
@@ -170,7 +170,7 @@ fn superseded_and_abandoned_generations_are_removed_in_bounded_calls() {
     let mut shard = Standalone::start("vmap-generation-removal");
     shard.publish_module();
     shard.assert_call("claim_operator", &[]);
-    let first: Vec<Chunk> = std::iter::once(indoor_wall_at(10.0))
+    let first: Vec<Chunk> = std::iter::once(indoor_wall_at(10.0, encode))
         .chain(distant_bulk())
         .collect();
     let first_id = FIRST.to_string();
@@ -190,7 +190,11 @@ fn superseded_and_abandoned_generations_are_removed_in_bounded_calls() {
         "not discarded",
     );
 
-    import_generation(&shard, SECOND, &[indoor_wall_at(12.0)]);
+    import_generation(
+        &shard,
+        SECOND,
+        &[indoor_wall_at(12.0, encode_shared_corners)],
+    );
     let second_rows = rows_of(&shard, SECOND);
     assert!(second_rows.iter().all(|(_, rows)| *rows > 0));
     assert_eq!(generation_state(&shard, FIRST).as_deref(), Some("3"));
@@ -224,7 +228,12 @@ fn superseded_and_abandoned_generations_are_removed_in_bounded_calls() {
     assert_eq!(generation_state(&shard, SECOND), None);
     assert_eq!(rows_of(&shard, SECOND), no_rows());
 
-    stage(&shard, STAGING, &[indoor_wall_at(14.0)], 2);
+    stage(
+        &shard,
+        STAGING,
+        &[indoor_wall_at(14.0, encode_shared_corners)],
+        2,
+    );
     let staging_id = STAGING.to_string();
     refused(
         &shard,

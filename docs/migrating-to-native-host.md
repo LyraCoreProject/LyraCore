@@ -123,28 +123,41 @@ Commit or stash your work first, then run `git fetch origin main`.
 The rebase removes Gateway changes from your commits, so save them before you start.
 
 1. Make a backup branch: `git branch backup/my-branch HEAD`.
-2. Save the Gateway diff outside the repository. Choose an unused filename and check that the
+2. Run `git merge-base HEAD origin/main`. If it prints a commit, go to step 3. If it prints nothing,
+   your branch is older than 24 December 2026. On that day the history was rewritten: every commit
+   got a new ID, and the files stayed the same. In Bash, print the newest `main` commit in your
+   branch and the commit with the same files in the new history:
+
+   ```bash
+   awk 'NR==FNR{new[$1]=$2;next} $1 in new{print $2, new[$1]; exit}' \
+     <(git log --format='%T %H' origin/main) <(git log --format='%T %H' HEAD)
+   ```
+
+   Move your commits to the new history with `git rebase --onto <second ID> <first ID>`. Then
+   `git merge-base HEAD origin/main` prints the second ID.
+3. Save the Gateway diff outside the repository. Choose an unused filename and check that the
    saved diff contains your changes before continuing.
    `git diff $(git merge-base HEAD origin/main) HEAD -- gateway/ > "$HOME/my-branch-gateway.diff"`.
-3. Run `git rebase -X no-renames origin/main`. At each stop, run
+4. Run `git rebase -X no-renames origin/main`. At each stop, run
    `git rm -r -f -q --ignore-unmatch gateway/`, resolve the other conflicts as usual, then run
    `git rebase --continue`. Git drops a commit that changed
    only `gateway/`. If it stops on an empty commit, run `git rebase --skip`.
-4. After the rebase, `git ls-files gateway/` must print nothing. Check that
+5. After the rebase, `git ls-files gateway/` must print nothing. Check that
    `git diff --stat origin/main HEAD` lists only your changes.
-5. For each hunk in the saved diff, find the new location in the table. Read the new code, then make
+6. For each hunk in the saved diff, find the new location in the table. Read the new code, then make
    the same change in a new commit.
-6. Move Gateway tests to the matching Module tests. If a test checks wire bytes or packet order,
+7. Move Gateway tests to the matching Module tests. If a test checks wire bytes or packet order,
    add a check to `native-host/check.py` as [testing.md](./testing.md#native-protocol-tier) describes.
-7. Run the checks in [testing.md](./testing.md), including the native protocol check.
+8. Run the checks in [testing.md](./testing.md), including the native protocol check.
 
 The runtime change already includes some fixes. Before you port a change, read the new handler.
 For example, the native Module already asks a Spirit Healer to confirm before it resurrects a ghost.
 
 If you already merged the target branch into your branch, the merge dropped your Gateway changes, and
-step 2 saves an empty diff. Save the changes from your own commits instead:
+step 3 saves an empty diff. Save the changes from your own commits instead:
 `git log --full-history --no-merges -p origin/main..HEAD -- gateway/ > "$HOME/my-branch-gateway.diff"`.
-The rebase in step 3 replays those commits, so the steps still apply.
+The rebase in step 4 replays those commits, so the steps still apply. If step 2 printed two IDs, save
+the changes before you move your commits, with the first ID in place of `origin/main`.
 
 ## Package changes
 

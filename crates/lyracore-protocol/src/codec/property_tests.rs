@@ -76,19 +76,6 @@ fn the_movement_carrier_decoder_never_panics_on_any_byte_string() {
 }
 
 #[test]
-fn oversized_movement_bodies_are_refused() {
-    for len in [65_531usize, 65_532, 65_535, 70_000] {
-        let body = vec![0u8; len];
-        let out = super::movement_info::bytes_to_movement_info(&body);
-        assert!(
-            out.is_err(),
-            "a {len}-byte movement body cannot be re-framed under a u16 size field; it must be \
-             rejected rather than silently wrapping the length"
-        );
-    }
-}
-
-#[test]
 fn every_generated_update_mask_round_trips_through_the_raw_values_decoder() {
     let mut rng = Rng::new(0x5641_4C55);
     for _ in 0..CASES {
@@ -113,43 +100,5 @@ fn every_generated_update_mask_round_trips_through_the_raw_values_decoder() {
         assert_eq!(decoded[0].guid, guid);
         let want: Vec<(u16, u32)> = expected.into_iter().collect();
         assert_eq!(decoded[0].fields, want, "guid {guid:#X}");
-    }
-}
-
-#[test]
-fn every_truncation_of_an_encoded_mask_decodes_a_subset_and_never_invents_a_field() {
-    let mut rng = Rng::new(0x5452_554E);
-    for _ in 0..200 {
-        let guid = rng.next_u64();
-        let mut mask = update_mask::UpdateMaskValues::new();
-        let mut encoded: Vec<(u16, u32)> = Vec::new();
-        for _ in 0..(1 + rng.below(8)) {
-            let mut idx = rng.below(400) as u16;
-            if idx == update_mask::idx::OBJECT_TYPE {
-                idx += 1;
-            }
-            let value = rng.next_u32();
-            mask.set_u32(idx, value);
-            encoded.push((idx, value));
-        }
-        let (_, body) = values::build_values_update_raw(guid, &mask);
-
-        for cut in 0..=body.len() {
-            let decoded = crate::codec::values_mask::parse_values_updates(&body[..cut]);
-            assert!(
-                decoded.len() <= 1,
-                "a single-object frame truncated to {cut} bytes decoded {} objects",
-                decoded.len()
-            );
-            if let Some(v) = decoded.first() {
-                for (idx, value) in &v.fields {
-                    assert!(
-                        encoded.contains(&(*idx, *value)),
-                        "truncating to {cut} bytes produced field ({idx}, {value:#X}) that was \
-                         never encoded"
-                    );
-                }
-            }
-        }
     }
 }

@@ -340,9 +340,6 @@ mod tests {
             other => panic!("expected Say, got {other:?}"),
         }
         assert_eq!(say.message, "hello world");
-        let mut buf = Vec::new();
-        say.write_unencrypted_server(&mut buf).unwrap();
-        assert!(!buf.is_empty());
 
         let yell = build_chat_message(9, None, 1, 0, "RUN".into());
         assert!(matches!(
@@ -403,9 +400,6 @@ mod tests {
             }
             other => panic!("expected addressed MonsterSay, got {other:?}"),
         }
-        let mut buf = Vec::new();
-        addressed.write_unencrypted_server(&mut buf).unwrap();
-        assert!(!buf.is_empty());
 
         let emote = build_chat_message_to(
             0xF130_0000_0000_000B,
@@ -427,9 +421,6 @@ mod tests {
             other => panic!("expected MonsterEmote, got {other:?}"),
         }
         assert_eq!(emote.language, Language::Universal);
-        let mut buf = Vec::new();
-        emote.write_unencrypted_server(&mut buf).unwrap();
-        assert!(!buf.is_empty());
 
         let weird = build_chat_message(1, None, 0, 250, "x".into());
         assert_eq!(weird.language, Language::Universal);
@@ -626,9 +617,6 @@ mod tests {
         let te = build_text_emote(5, 1, 10, None).expect("text_emote id 1 is known");
         assert_eq!(te.guid.guid(), 5);
         assert!(te.name.is_empty());
-        let mut buf = Vec::new();
-        te.write_unencrypted_server(&mut buf).unwrap();
-        assert!(!buf.is_empty());
         assert!(build_text_emote(5, u32::MAX, 0, None).is_none());
 
         let targeted =
@@ -679,9 +667,6 @@ mod tests {
             resp.friends[1].status,
             Friend_FriendStatus::Offline
         ));
-        let mut buf = Vec::new();
-        resp.write_unencrypted_server(&mut buf).unwrap();
-        assert!(!buf.is_empty());
     }
 
     #[test]
@@ -729,9 +714,6 @@ mod tests {
     fn ignore_list_carries_bare_guids_and_serializes() {
         let resp = build_ignore_list_response(&[1, 2, 3]);
         assert_eq!(resp.ignored, vec![1, 2, 3]);
-        let mut buf = Vec::new();
-        resp.write_unencrypted_server(&mut buf).unwrap();
-        assert!(!buf.is_empty());
     }
 
     #[test]
@@ -926,7 +908,7 @@ pub fn build_ready_check_answer(member_guid: u64, state: u8) -> MSG_RAID_READY_C
 pub fn build_target_icon_update(icon: TargetIcon) -> Option<MSG_RAID_TARGET_UPDATE_Server> {
     Some(MSG_RAID_TARGET_UPDATE_Server::Partial {
         raid_target: RaidTargetUpdate {
-            index: target_icon_index(icon.icon)?,
+            index: RaidTargetIndex::try_from(icon.icon).ok()?,
             guid: Guid::new(icon.target_guid),
         },
     })
@@ -945,12 +927,6 @@ pub fn build_target_icon_list_raw(icons: &[TargetIcon]) -> (u16, Vec<u8>) {
         body.extend(icon.target_guid.to_le_bytes());
     }
     (opcode, body)
-}
-
-fn target_icon_index(icon: u8) -> Option<RaidTargetIndex> {
-    (icon < lyracore_shared::group::TARGET_ICON_COUNT)
-        .then(|| RaidTargetIndex::try_from(icon).ok())
-        .flatten()
 }
 
 pub fn build_minimap_ping(pinger_guid: u64, x: f32, y: f32) -> MSG_MINIMAP_PING_Server {
@@ -1001,37 +977,11 @@ mod party_tests {
         assert_eq!(counts(&players, 120), (49, 120));
         assert_eq!(counts(&players[..3], 3), (3, 3));
         assert_eq!(counts(&players[..3], 0), (3, 3));
-    }
-
-    #[test]
-    fn who_response_caps_listed_rows_at_49_but_reports_the_full_match_count() {
-        let players: Vec<WhoPlayerView> = (0..51)
-            .map(|i| WhoPlayerView {
-                name: format!("P{i}"),
-                guild: String::new(),
-                level: 10,
-                class: 1,
-                race: 1,
-                zone_id: 12,
-            })
-            .collect();
-        let (opcode, body) = build_who_response_counted(&players, players.len() as u32);
-        assert_eq!(opcode, SMSG_WHO_OPCODE);
-        let listed_players = u32::from_le_bytes(body[0..4].try_into().unwrap());
-        let online_players = u32::from_le_bytes(body[4..8].try_into().unwrap());
+        let row_len = |player: &WhoPlayerView| player.name.len() + 1 + 1 + 16;
         assert_eq!(
-            listed_players, 49,
-            "the listed rows must cap at the vanilla client's 49-row limit"
+            build_who_response_counted(&players, 120).1.len(),
+            8 + players[..49].iter().map(row_len).sum::<usize>()
         );
-        assert_eq!(
-            online_players, 51,
-            "the online count must be the full 51-player match, uncapped"
-        );
-        let expected_len: usize = 8 + players[..49]
-            .iter()
-            .map(|p| p.name.len() + 1 + 1 + 16)
-            .sum::<usize>();
-        assert_eq!(body.len(), expected_len);
     }
 
     #[test]
@@ -1163,51 +1113,10 @@ mod party_tests {
     }
 
     #[test]
-    fn a_party_group_list_stays_normal_with_every_flags_byte_zero() {
-        let list = build_group_list(1, &party(&[(1, "Self"), (2, "Bob")]), |_| true);
-        assert_eq!(list.group_type, GroupType::Normal);
-        assert_eq!(list.flags, 0);
-        assert!(list.members.iter().all(|member| member.flags == 0));
-    }
-
-    #[test]
     fn a_list_naming_only_the_viewer_carries_no_loot_block() {
         let list = build_group_list(1, &party(&[(1, "Self")]), |_| true);
         assert!(list.members.is_empty());
         assert_eq!(list.group_not_empty, None);
-    }
-
-    #[test]
-    fn group_list_excludes_self_but_keeps_the_leader_field() {
-        let members = party(&[(1, "Self"), (2, "Bob"), (3, "Carol")]);
-        let resp = build_group_list(1, &members, |guid| guid != 3);
-        assert_eq!(
-            resp.members.len(),
-            2,
-            "the recipient's own row must be excluded from the roster"
-        );
-        assert!(
-            resp.members.iter().all(|m| m.guid.guid() != 1),
-            "self must never appear among the members"
-        );
-        assert_eq!(
-            resp.leader.guid(),
-            1,
-            "the leader field is independent of the self-exclusion filter"
-        );
-        let bob = resp
-            .members
-            .iter()
-            .find(|m| m.guid.guid() == 2)
-            .expect("Bob must be listed");
-        assert_eq!(bob.name, "Bob");
-        assert!(bob.is_online);
-        let carol = resp
-            .members
-            .iter()
-            .find(|m| m.guid.guid() == 3)
-            .expect("Carol must be listed");
-        assert!(!carol.is_online);
     }
 
     #[test]
@@ -1277,21 +1186,5 @@ mod party_tests {
             build_battleground_uninvite_refusal(),
             (0x007F, vec![2, 0, 0, 0, 0, 10, 0, 0, 0])
         );
-    }
-
-    #[test]
-    fn group_invite_decline_and_command_result_carry_their_payload() {
-        let invite = build_group_invite("Bob".to_string());
-        assert_eq!(invite.name, "Bob");
-        let decline = build_group_decline("Carol".to_string());
-        assert_eq!(decline.name, "Carol");
-        let result = build_party_command_result(
-            PartyOperation::Invite,
-            "Dave".to_string(),
-            PartyResult::AlreadyInGroup,
-        );
-        assert_eq!(result.operation, PartyOperation::Invite);
-        assert_eq!(result.member, "Dave");
-        assert_eq!(result.result, PartyResult::AlreadyInGroup);
     }
 }

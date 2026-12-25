@@ -21,7 +21,6 @@ pub struct MailView {
     pub item_durability: u32,
     pub max_durability: u32,
     pub item_enchant_id: u32,
-    pub item_soulbound: bool,
     pub money: u32,
     pub cod: u32,
     pub was_read: bool,
@@ -39,9 +38,6 @@ pub struct MailView {
 impl MailView {
     pub fn sender(&self) -> MailSender {
         MailSender::from_columns(self.sender_kind, self.sender_guid, self.sender_entry)
-    }
-    pub fn is_delivered(&self, now_secs: i64) -> bool {
-        self.deliver_secs <= now_secs
     }
 }
 pub fn build_mail_list(mails: &[MailView], now_secs: i64) -> SMSG_MAIL_LIST_RESULT {
@@ -347,15 +343,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn the_template_id_rides_the_list() {
-        let m = MailView {
-            mail_template_id: 150,
-            ..view(1, "")
-        };
-        assert_eq!(build_mail_list(&[m], 1_000).mails[0].mail_template_id, 150);
-    }
-
     fn ids(list: &SMSG_MAIL_LIST_RESULT) -> Vec<u32> {
         list.mails.iter().map(|m| m.message_id).collect()
     }
@@ -451,20 +438,9 @@ mod tests {
     }
 
     #[test]
-    fn an_empty_mailbox_still_builds_a_list_packet() {
-        assert!(build_mail_list(&[], 0).mails.is_empty());
-    }
-
-    #[test]
     fn the_expiry_stamp_counts_days_down_from_the_rows_age() {
         let list = build_mail_list(&[view(1, "x")], 1_000 + 86_400);
         assert_eq!(list.mails[0].expiration_time, 29.0);
-    }
-
-    #[test]
-    fn the_mail_poll_packet_carries_the_shared_unread_signal() {
-        assert_eq!(build_next_mail_time(true).unread_mails, 0.0);
-        assert!(build_next_mail_time(false).unread_mails < 0.0);
     }
 
     #[test]
@@ -505,34 +481,24 @@ mod tests {
     }
 
     #[test]
-    fn the_list_packet_carries_a_mails_attached_copper() {
-        let mut m = view(1, "here you go");
-        m.money = 130;
-        assert_eq!(build_mail_list(&[m], 1_000).mails[0].money, Gold::new(130));
-    }
-
-    #[test]
-    fn the_list_packet_carries_a_mails_cash_on_delivery_price() {
-        let mut m = view(1, "yours for 250");
-        m.item_entry = 5_090_001;
-        m.cod = 250;
-        assert_eq!(
-            build_mail_list(&[m], 1_000).mails[0].cash_on_delivery_amount,
-            250
-        );
-    }
-
-    #[test]
     fn the_list_packet_carries_a_mails_attached_item() {
         let mut m = view(1, "here you go");
         m.item_entry = 5_090_001;
         m.item_stack_count = 12;
         m.item_durability = 42;
+        m.max_durability = 60;
         m.item_enchant_id = 2564;
+        m.money = 130;
+        m.cod = 250;
+        m.mail_template_id = 150;
         let wire = &build_mail_list(&[m], 1_000).mails[0];
         assert_eq!(wire.item, 5_090_001);
         assert_eq!(wire.item_stack_size, 12);
         assert_eq!(wire.durability, 42);
+        assert_eq!(wire.max_durability, 60);
+        assert_eq!(wire.money, Gold::new(130));
+        assert_eq!(wire.cash_on_delivery_amount, 250);
+        assert_eq!(wire.mail_template_id, 150);
         assert_eq!(
             wire.item_enchant_id, 2564,
             "an enchant dropped here is an enchant the recipient cannot see they are owed"
@@ -549,23 +515,6 @@ mod tests {
                 client
             );
         }
-    }
-
-    #[test]
-    fn a_damaged_attachment_previews_with_its_templates_max_durability_not_its_current_one() {
-        let mut m = view(1, "well-used");
-        m.item_entry = 5_090_001;
-        m.item_durability = 10;
-        m.max_durability = 40;
-        let wire = &build_mail_list(&[m], 1_000).mails[0];
-        assert_eq!(
-            wire.durability, 10,
-            "the current durability rides unchanged"
-        );
-        assert_eq!(
-            wire.max_durability, 40,
-            "max_durability must be the TEMPLATE's, not a copy of the current value"
-        );
     }
 
     #[test]

@@ -201,7 +201,7 @@ pub(crate) fn serving_npc(
 /// vmangos `Unit::IsVisibleForDead`: a creature a dead Character can talk to.
 pub(crate) fn visible_to_dead(ctx: &ReducerContext, npc: &WorldEntity) -> bool {
     !npc.is_player()
-        && (npc.npc_flags & SPIRIT_SERVICE != 0
+        && (serves_spirits(npc)
             || ctx
                 .db
                 .game_creature_template()
@@ -210,11 +210,14 @@ pub(crate) fn visible_to_dead(ctx: &ReducerContext, npc: &WorldEntity) -> bool {
                 .is_some_and(|template| template.type_flags & TYPE_FLAG_VISIBLE_TO_GHOSTS != 0))
 }
 
+pub(crate) fn serves_spirits(npc: &WorldEntity) -> bool {
+    npc.npc_flags & SPIRIT_SERVICE != 0
+}
+
 /// vmangos `Unit::IsInvisibleForAlive`.
 pub(crate) fn invisible_to_living(ctx: &ReducerContext, npc: &WorldEntity) -> bool {
     !npc.is_player()
-        && (npc.npc_flags & SPIRIT_SERVICE != 0
-            || crate::spell::has_aura(ctx, npc.guid, CREATURE_GHOST_AURA))
+        && (serves_spirits(npc) || crate::spell::has_aura(ctx, npc.guid, CREATURE_GHOST_AURA))
 }
 
 /// Finds an NPC within reach that offers `service`, for requests that name no NPC.
