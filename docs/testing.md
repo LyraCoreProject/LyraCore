@@ -96,8 +96,9 @@ that fails. No SpacetimeDB node runs. The wasm check builds the feature set `lyr
 keep `--features=debug_reducers` on it.
 
 `scans` runs the Architecture Tests in `crates/lyracore-source-scan`. They read the source as text and build
-nothing of the Module, so the stage takes seconds after its first build. Run `scripts/check fmt scans`
-before every push.
+nothing of the Module, so the stage takes seconds after its first build. Run
+`scripts/check fmt scans` before every push. The `lyracore` launcher runs the column-name test from this
+crate before `preflight` and `publish`, so that check does not build the Module.
 
 ### The `packages` stage
 
