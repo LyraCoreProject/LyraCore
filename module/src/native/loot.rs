@@ -643,7 +643,7 @@ pub(super) fn receive(
             let target = c.player.guid();
             match crate::loot::apply_master_give(ctx, guid, corpse, c.slot_id, target) {
                 Ok(()) => Ok(()),
-                Err(reason) => master_refusal(ctx, connection, corpse, target, reason),
+                Err(reason) => master_refusal(ctx, connection, c.loot.guid(), target, reason),
             }
         }
         other => return Err(Unhandled::Declined(other)),
@@ -654,7 +654,7 @@ pub(super) fn receive(
 fn master_refusal(
     ctx: &ReducerContext,
     connection: ConnectionId,
-    corpse: u64,
+    client_corpse: u64,
     target: u64,
     reason: LootRefusal,
 ) -> Result<(), Rollback> {
@@ -663,7 +663,7 @@ fn master_refusal(
         LootRefusal::NothingToLoot => {
             return Err(Rollback::messages(
                 [
-                    release_response(corpse),
+                    release_response(client_corpse),
                     inventory_failure(codec::build_inventory_refusal(
                         ItemRefusal::ItemNotFound,
                         0,
@@ -700,14 +700,13 @@ fn master_refusal(
                 )
             };
             roll_storage_failure(ctx, target, cause);
-            let (opcode, body) =
-                codec::build_loot_error_response(super::object::client_id(ctx, corpse), error);
+            let (opcode, body) = codec::build_loot_error_response(client_corpse, error);
             super::send_raw(ctx, connection, opcode, body, false);
             return Ok(());
         }
         _ => LootMethodError::DidntKill,
     };
-    Err(loot_error(corpse, error, reason))
+    Err(loot_error(client_corpse, error, reason))
 }
 
 pub(crate) fn roll_storage_failure(

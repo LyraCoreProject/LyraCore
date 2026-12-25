@@ -650,7 +650,8 @@ pub(super) fn submit(
                 ))
             }
         };
-        return send(
+        let revision = character.revision;
+        let sent = send(
             ctx,
             Message::Chat(ChatCall {
                 character,
@@ -658,7 +659,9 @@ pub(super) fn submit(
                 language,
                 message,
             }),
-        );
+        )?;
+        super::preference_sync::hold_end(ctx, connection, revision);
+        return Ok(sent);
     }
     let (opcode, body) = client_frame(message)?;
     let character = sender(ctx, connection, guid)?;
@@ -1089,7 +1092,18 @@ pub(super) fn answered(
         Outcome::Refused(reason) | Outcome::Undelivered(reason) => Err(reason),
         Outcome::Abandoned(abandonment) => Err(abandonment.reason("not a Peer Shard")),
     };
+    let line = match &message {
+        Message::Chat(ChatCall { character, .. }) => Some((
+            ConnectionId::from_u128(character.connection),
+            character.account_id,
+            character.revision,
+        )),
+        _ => None,
+    };
     settled(ctx, message, result);
+    if let Some((connection, account_id, revision)) = line {
+        super::preference_sync::settled(ctx, connection, account_id, revision);
+    }
     super::peer_call::Answer::Settled
 }
 
@@ -1150,6 +1164,17 @@ pub fn realm_party_command_answered(
         Err(error) => spacetimedb::log::error!("Group request {} is unreadable: {error}", call.id),
     }
     Ok(())
+}
+
+/// The connection and revision of each Realm Chat Line that this World Shard has no answer to yet.
+pub(super) fn unsettled_lines(ctx: &ReducerContext) -> Vec<(u128, u64)> {
+    super::peer_call::unsettled::<Message>(ctx)
+        .into_iter()
+        .filter_map(|(_, message)| match message {
+            Message::Chat(call) => Some((call.character.connection, call.character.revision)),
+            _ => None,
+        })
+        .collect()
 }
 
 /// Party work that removing `shard` would strand: kind 7 calls to it and rows from before them.

@@ -1,5 +1,7 @@
+import datetime
 import os
 import re
+import shutil
 import struct
 import time
 from unittest.mock import patch
@@ -15,13 +17,70 @@ def check(host):
     check_cleanup(host)
 
     host.restart(dev=False)
+    check_leftovers(host)
+    check_low_disk_warning(host)
     old_snapshots, old_segments = history(host)
     rotate_log(host, 21)
     check_cleanup(host, [*old_snapshots, old_segments[0]])
 
     with patch.dict(os.environ, LYRACORE_KEEP_FULL_HISTORY='1'):
-        host.restart()
+        leftovers = []
+        host.restart(lambda: leftovers.append(leave_behind(host)))
     check_full_history(host)
+    [(useless, kept)] = leftovers
+    assert all(path.exists() for path in (*useless, *kept)), 'a full-history Host deleted something'
+
+
+def leave_behind(host):
+    """Writes what a long run and an interrupted snapshot leave. Returns the paths that the next start
+    deletes and those that it keeps."""
+    [root] = host.data.glob('replicas/*/snapshots')
+    unfinished = [root / f'{offset:020}.snapshot_dir' for offset in (1, 2)]
+    for path in unfinished:
+        (path / 'objects/ab').mkdir(parents=True)
+        (path / 'objects/ab/cdef').write_bytes(b'object')
+    lock = unfinished[0].with_suffix('.lock')
+    lock.touch()
+    foreign = root / f'{3:020}.snapshot_dir'
+    foreign.mkdir()
+    (foreign / 'notes.txt').write_text('not a snapshot')
+
+    logs = root.parent / 'module_logs'
+    today = datetime.datetime.now(datetime.timezone.utc).date()
+    dated = {days: logs / f'{today - datetime.timedelta(days=days)}.log' for days in (400, 16, 12, 2, 1)}
+    notes = logs / 'notes.log'
+    for path in (*dated.values(), notes):
+        path.write_text('line\n')
+    return [*unfinished, lock, dated[400], dated[16]], [foreign, dated[12], dated[2], dated[1], notes]
+
+
+def check_leftovers(host):
+    snapshots, _ = history(host)
+    assert int(snapshots[-1].stem) > 3, 'the unfinished snapshots must be older than a complete one'
+    leftovers = []
+    host.restart(lambda: leftovers.append(leave_behind(host)))
+    [(useless, kept)] = leftovers
+    host.wait_until(lambda: not any(path.exists() for path in useless), f'the Host kept some of {useless}')
+    assert all(path.exists() for path in (*kept, snapshots[-1]))
+    today = datetime.datetime.now(datetime.timezone.utc).date()
+    assert (kept[1].parent / f'{today}.log').is_file(), "today's Module log is gone"
+    shutil.rmtree(kept[0])
+
+
+def check_low_disk_warning(host):
+    """A log segment as large as the free space makes any volume too small for the next one."""
+    config = host.data / 'config.toml'
+    ordinary = config.read_text()
+    log_start = len(host.log_text())
+
+    def grow_segments():
+        size = shutil.disk_usage(host.data).free
+        config.write_text(re.sub(r'max-segment-size = \d+', f'max-segment-size = {size}', ordinary))
+
+    host.restart(grow_segments)
+    host.wait_until(lambda: re.search(r'is low on disk space: \d+ MiB free, \d+ MiB needed', host.log_text()[log_start:]),
+        'the Host did not warn about low disk space')
+    host.restart(lambda: config.write_text(ordinary))
 
 
 def rotate_log(host, first):

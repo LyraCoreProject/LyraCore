@@ -300,6 +300,7 @@ pub(crate) mod character_owned_tripwire {
         (
             &[
                 "game_channel_delay",
+                "game_creature_dead_callback_cast_admission",
                 "game_dynamic_object",
                 "game_generic_launch",
                 "game_global_cooldown",
@@ -429,8 +430,13 @@ pub(crate) mod character_owned_tripwire {
         })
     }
 
+    /// Production code in which every table attribute is written `#[table(`.
+    pub(super) fn table_code(content: &str) -> String {
+        code_only(content).replace("#[spacetimedb::table(", "#[table(")
+    }
+
     pub(super) fn extract_tables(content: &str) -> Vec<(String, String, bool)> {
-        let code = code_only(content);
+        let code = table_code(content);
         let mut out = Vec::new();
         let mut search_from = 0usize;
         while let Some(rel) = code[search_from..].find("#[table(") {
@@ -635,7 +641,7 @@ pub(crate) mod character_owned_tripwire {
     #[test]
     fn an_unclassified_bare_guid_table_fails_the_scanner() {
         let source = r#"
-            #[table(accessor = game_unclassified)]
+            #[spacetimedb::table(accessor = game_unclassified)]
             pub struct Unclassified {
                 pub guid: u64,
             }
@@ -1339,7 +1345,7 @@ mod partition_discipline_tripwire {
 
     const WHITELIST: &[(&str, usize, &str)] = &[
         ("module/src/debug/mod.rs", 11, "Debug fixture and Operator migration reducers inspect the whole Shard, including the DynamicObject cell backfill."),
-        ("module/src/debug/instance.rs", 3, "Debug fixture setup and floor validation inspect template populations and guid allocation."),
+        ("module/src/debug/instance.rs", 1, "The GameObject grid backfill reads every placement."),
         ("module/src/creatures/spawn.rs", 3, "World import replaces authored spawns and entities; timer normalization scans all spawns."),
         ("module/src/go_collider.rs", 1, "Operator reconciliation rebuilds derived colliders for every hosted partition"),
         ("module/src/gameobject.rs", 2, "a base import `game_gameobject` Clear drops every gameobject row before reloading the world; `debug_pick_lock_entry` finds any spawn of one entry"),
@@ -2466,7 +2472,7 @@ pub(crate) mod package_name_tripwire {
 
 #[cfg(test)]
 mod creature_teardown_architecture_test {
-    use super::character_owned_tripwire::scanned_files;
+    use super::character_owned_tripwire::{extract_tables, scanned_files};
     use crate::source_scan::code_only;
     use crate::test_scan::repo_root;
 
@@ -3108,6 +3114,9 @@ mod creature_teardown_architecture_test {
     ),(
         "game_creature_ai_reset_deferral",
         "death dispatch marker, removed when the dispatch finishes",
+    ),(
+        "game_creature_spread",
+        "the next global pass of the creature cycle deletes it, because the teardown ends its attack",
     )];
 
     fn body<'a>(code: &'a str, function: &str) -> Option<&'a str> {
@@ -3148,50 +3157,25 @@ mod creature_teardown_architecture_test {
             .to_string()
     }
 
-    fn creature_keyed(code: &str) -> Vec<String> {
-        let mut tables = Vec::new();
-        for (at, _) in code.match_indices("#[table(") {
-            let declaration = &code[at..];
-            let Some(accessor) = declaration["#[table(".len()..]
-                .trim_start()
-                .strip_prefix("accessor")
-                .and_then(|rest| rest.trim_start().strip_prefix('='))
-                .and_then(|rest| {
-                    rest.trim_start()
-                        .split(|c: char| !(c.is_alphanumeric() || c == '_'))
-                        .next()
-                })
-            else {
-                continue;
-            };
-            let Some(fields) = declaration
-                .find("pub struct")
-                .and_then(|s| declaration[s..].find('{').map(|o| s + o))
-            else {
-                continue;
-            };
-            let struct_body = &declaration[fields..];
-            let struct_body = &struct_body[..struct_body.find('}').unwrap_or(struct_body.len())];
-            let primary = struct_body
-                .split("#[primary_key]")
-                .nth(1)
-                .and_then(|rest| rest.split("pub ").nth(1))
-                .and_then(|field| field.split(':').next())
-                .unwrap_or_default();
-            if matches!(primary, "creature_guid" | "pet_guid") {
-                tables.push(accessor.to_string());
-            }
-        }
-        tables
+    fn creature_keyed(source: &str) -> Vec<String> {
+        extract_tables(source)
+            .into_iter()
+            .filter(|(_, fields, _)| {
+                let primary = fields
+                    .split_once("#[primary_key]")
+                    .and_then(|(_, rest)| rest.split(':').next())
+                    .and_then(|field| field.split_whitespace().last());
+                matches!(primary, Some("creature_guid" | "pet_guid"))
+            })
+            .map(|(accessor, _, _)| accessor)
+            .collect()
     }
 
     fn creature_keyed_tables() -> Vec<String> {
         scanned_files()
             .iter()
             .flat_map(|file| {
-                creature_keyed(&code_only(
-                    &std::fs::read_to_string(file).expect("readable source"),
-                ))
+                creature_keyed(&std::fs::read_to_string(file).expect("readable source"))
             })
             .collect()
     }
@@ -3243,6 +3227,11 @@ mod creature_teardown_architecture_test {
                 #[primary_key]
                 pub creature_guid: u64,
             }
+            #[spacetimedb::table(accessor = game_qualified)]
+            struct Qualified {
+                #[primary_key]
+                creature_guid: u64,
+            }
             #[table(accessor = game_other)]
             pub struct Other {
                 #[primary_key]
@@ -3255,7 +3244,7 @@ mod creature_teardown_architecture_test {
                 ctx.db.game_kept().creature_guid().delete(guid);
             }
         "#;
-        assert_eq!(creature_keyed(source), ["game_kept"]);
+        assert_eq!(creature_keyed(source), ["game_kept", "game_qualified"]);
         let teardown = body(source, "teardown").expect("teardown body");
         assert!(calls(teardown, "clear_kept"));
         assert!(!calls(teardown, "kept"));
@@ -3324,6 +3313,7 @@ mod combat_rows_forget_tripwire {
         "drop_leg",
         "face",
         "halt",
+        "hold_idle", // Only changes leg_ends_ms, like a waypoint stay.
         "note_spread",
         "queue_mound_player", // Only changes the target queue in game_ouro_mound.
         "reached_owner",      // Only clears command_follow on game_pet_command.
@@ -3716,7 +3706,6 @@ mod stored_position_tripwire {
 
 #[cfg(test)]
 mod outbox_ceiling_architecture_test {
-    use crate::source_scan::code_only;
     use crate::test_scan::repo_root;
 
     // Files that insert into an outbox directly, with the bound that keeps each row small.
@@ -3727,12 +3716,9 @@ mod outbox_ceiling_architecture_test {
     )];
 
     fn outbox_accessors(content: &str) -> Vec<String> {
-        let code = code_only(content);
+        let code = super::character_owned_tripwire::table_code(content);
         let mut accessors = Vec::new();
-        let opens = code
-            .match_indices("#[table(")
-            .chain(code.match_indices("#[spacetimedb::table("));
-        for (start, open) in opens {
+        for (start, open) in code.match_indices("#[table(") {
             let rest = &code[start + open.len()..];
             let attributes = &rest[..rest.find(")]").expect("a table attribute closes")];
             if !attributes.contains("outbox(") {
@@ -4286,7 +4272,7 @@ mod restart_table_architecture_test {
 
     /// Each declared table and the code of its fields.
     fn tables(source: &str) -> BTreeMap<String, String> {
-        extract_tables(&source.replace("#[spacetimedb::table(", "#[table("))
+        extract_tables(source)
             .into_iter()
             .map(|(table, fields, _)| (table, fields))
             .collect()
@@ -4684,5 +4670,765 @@ mod reducer_caller_architecture_test {
                 "init"
             ]
         );
+    }
+}
+
+#[cfg(test)]
+mod unit_row_tripwire {
+    use syn::{Item, Type};
+
+    const COLUMNS: usize = 125;
+
+    /// Columns whose size varies, which #1981 moves to their own tables.
+    const VARYING: &[(&str, &str)] = &[
+        ("redemption_killer", "who killed a Spirit of Redemption"),
+        ("sheet_scaled_stats", "talent-scaled sheet values"),
+        ("sheet_details", "character sheet details"),
+    ];
+
+    const FIXED_SIZE: &[&str] = &[
+        "bool",
+        "u8",
+        "u16",
+        "u32",
+        "u64",
+        "u128",
+        "i8",
+        "i16",
+        "i32",
+        "i64",
+        "i128",
+        "f32",
+        "f64",
+        "Identity",
+        "ConnectionId",
+        "Timestamp",
+    ];
+
+    /// The number of `WorldEntity` columns, and those without a type in `FIXED_SIZE`.
+    fn columns(source: &str) -> (usize, Vec<String>) {
+        let file = syn::parse_file(source).expect("the source parses");
+        let row = (file.items.iter())
+            .find_map(|item| match item {
+                Item::Struct(row) if row.ident == "WorldEntity" => Some(row),
+                _ => None,
+            })
+            .expect("the source declares WorldEntity");
+        let varying = row.fields.iter().filter(|field| {
+            !matches!(&field.ty, Type::Path(ty) if ty.path.segments.last()
+                .is_some_and(|name| FIXED_SIZE.contains(&name.ident.to_string().as_str())))
+        });
+        let varying = varying.map(|field| field.ident.as_ref().unwrap().to_string());
+        (row.fields.len(), varying.collect())
+    }
+
+    #[test]
+    fn the_unit_row_grows_no_wider() {
+        let path = crate::test_scan::repo_root().join("module/src/world.rs");
+        let (count, varying) = columns(&std::fs::read_to_string(path).unwrap());
+        assert_eq!(
+            count, COLUMNS,
+            "WorldEntity has {count} columns, not {COLUMNS}. Every step, hit and movement sample \
+             rewrites the whole row, so docs/adr/0012-narrow-unit-rows.md makes it narrower. Does \
+             the value belong in its own table? If the row must hold it, or lost a column, change \
+             COLUMNS."
+        );
+        let listed: Vec<_> = VARYING.iter().map(|(column, _)| *column).collect();
+        assert_eq!(
+            varying, listed,
+            "The WorldEntity columns whose type is not in FIXED_SIZE differ from VARYING. A column \
+             that varies in size belongs in its own table: docs/adr/0012-narrow-unit-rows.md."
+        );
+    }
+
+    #[test]
+    fn the_scan_counts_columns_and_finds_types_that_vary_in_size() {
+        let source = "struct Other { a: u8 }\n\
+                      pub struct WorldEntity {\n    #[primary_key]\n    pub guid: u64,\n    \
+                      pub owner: spacetimedb::Identity,\n    pub killer: Option<u64>,\n    \
+                      // pub gone: String,\n    pub auras: Vec<u8>,\n    pub sheet: Sheet,\n}\n";
+        let (count, varying) = columns(source);
+        assert_eq!(count, 5);
+        assert_eq!(varying, ["killer", "auras", "sheet"]);
+    }
+}
+
+#[cfg(test)]
+mod creature_script_tripwire {
+    use std::cell::RefCell;
+    use std::collections::{BTreeSet, HashMap};
+    use std::rc::Rc;
+
+    use rustc_lexer::TokenKind;
+
+    use crate::source_scan::code_only;
+
+    /// The modules that hold shared creature code; their submodules belong to them.
+    const SHARED_CODE: [&str; 4] = ["creatures::cycle", "creatures::tick", "combat", "aoi"];
+
+    const FAMILIES: [&str; 3] = ["creatures", "encounter", "instance"];
+
+    /// Modules under `FAMILIES` that serve every creature. Any other module is a script.
+    #[rustfmt::skip]
+    const SHARED_MODULES: &[&str] = &[
+        "creatures::ai", "creatures::assistance", "creatures::catalogue",
+        "creatures::current_summon", "creatures::cycle", "creatures::distraction",
+        "creatures::event_data", "creatures::eventai", "creatures::guard_posts",
+        "creatures::guardian", "creatures::habitat", "creatures::hostile_summon",
+        "creatures::hunter_pet", "creatures::hunter_pet_aura", "creatures::leg",
+        "creatures::linking", "creatures::mini_pet", "creatures::patrol", "creatures::patrol_sleep",
+        "creatures::pet",
+        "creatures::pet_care", "creatures::pet_power", "creatures::pet_progression",
+        "creatures::pet_spell", "creatures::pet_stats", "creatures::pet_training",
+        "creatures::population", "creatures::presentation", "creatures::rest", "creatures::spawn",
+        "creatures::spell_list", "creatures::stable", "creatures::tick", "creatures::totem",
+        "encounter::conditions", "encounter::script",
+    ];
+
+    /// The scripts that each file of shared code names, one on each line. #1982 empties these.
+    #[rustfmt::skip]
+    const NAMED_SCRIPTS: &[(&str, &str, &[&str])] = &[
+        ("creatures::tick", "the start of a tick updates each script in turn", &[
+            "creatures::affray",
+            "creatures::alterac_command",
+            "creatures::alterac_troops",
+            "creatures::andorhal",
+            "creatures::aq_actors",
+            "creatures::arlokk",
+            "creatures::artorius",
+            "creatures::bat_rider",
+            "creatures::battle_standards",
+            "creatures::blackwing",
+            "creatures::brood_afflictions",
+            "creatures::cleaner",
+            "creatures::clockwork",
+            "creatures::dark_touched",
+            "creatures::darkshore_follow",
+            "creatures::darters",
+            "creatures::dathrohan",
+            "creatures::death_talon",
+            "creatures::demetria",
+            "creatures::doan",
+            "creatures::faulk",
+            "creatures::guardian_scripts",
+            "creatures::havenfire",
+            "creatures::kernobee",
+            "creatures::magrami",
+            "creatures::maleki",
+            "creatures::mandokir",
+            "creatures::maws",
+            "creatures::minion_casts",
+            "creatures::naxx_hazards",
+            "creatures::nefarian",
+            "creatures::nightmare",
+            "creatures::obsidion",
+            "creatures::onyxia",
+            "creatures::ouro",
+            "creatures::piznik",
+            "creatures::plugger",
+            "creatures::quest_releases",
+            "creatures::redpath",
+            "creatures::regional_ai",
+            "creatures::renataki",
+            "creatures::riggle",
+            "creatures::ruins",
+            "creatures::scarlet_trainees",
+            "creatures::shahram",
+            "creatures::silithus",
+            "creatures::simone",
+            "creatures::smite",
+            "creatures::solenor",
+            "creatures::spirit_shade",
+            "creatures::stratholme_named",
+            "creatures::training_dummy",
+            "creatures::triage",
+            "creatures::u2_d",
+            "creatures::u2_e",
+            "creatures::unbagwa",
+            "creatures::vaelastrasz",
+            "creatures::vekniss",
+            "creatures::venoxis",
+            "creatures::viscidus",
+            "creatures::willey",
+            "creatures::windsor",
+            "creatures::wing_buffet",
+            "creatures::wyrmthalak",
+            "encounter::dungeons",
+            "encounter::foulweald",
+            "encounter::krug",
+            "encounter::sylvanas",
+            "instance::molten_core",
+        ]),
+        ("creatures::tick::lifecycle", "spawn, reset and removal prepare or forget each script in turn", &[
+            "creatures::affray",
+            "creatures::alterac_command",
+            "creatures::aq_actors",
+            "creatures::bat_rider",
+            "creatures::battle_standards",
+            "creatures::blackwing",
+            "creatures::brood_afflictions",
+            "creatures::cleaner",
+            "creatures::clockwork",
+            "creatures::dark_touched",
+            "creatures::darkshore_follow",
+            "creatures::darters",
+            "creatures::dathrohan",
+            "creatures::demetria",
+            "creatures::doan",
+            "creatures::faulk",
+            "creatures::festival",
+            "creatures::gizelton",
+            "creatures::gothik_adds",
+            "creatures::havenfire",
+            "creatures::kernobee",
+            "creatures::maleki",
+            "creatures::minion_casts",
+            "creatures::naxx_hazards",
+            "creatures::nefarian",
+            "creatures::obsidion",
+            "creatures::onyxia",
+            "creatures::ouro",
+            "creatures::piznik",
+            "creatures::plugger",
+            "creatures::quest_releases",
+            "creatures::shahram",
+            "creatures::silithus",
+            "creatures::simone",
+            "creatures::smite",
+            "creatures::solenor",
+            "creatures::spirit_shade",
+            "creatures::stitches",
+            "creatures::training_dummy",
+            "creatures::triage",
+            "creatures::u2_b",
+            "creatures::u2_c",
+            "creatures::u2_d",
+            "creatures::u2_e",
+            "creatures::unbagwa",
+            "creatures::vaelastrasz",
+            "creatures::vekniss",
+            "creatures::venoxis",
+            "creatures::willey",
+            "creatures::wyrmthalak",
+            "encounter::dungeons",
+            "encounter::foulweald",
+            "encounter::krug",
+            "encounter::ruins",
+            "encounter::sylvanas",
+            "instance::blackwing_lair",
+            "instance::molten_core",
+            "instance::stratholme",
+        ]),
+        ("creatures::cycle", "Ouro, the death talons, Alterac and Naxxramas units choose whom they notice", &[
+            "creatures::alterac_command",
+            "creatures::alterac_troops",
+            "creatures::death_talon",
+            "creatures::ouro",
+            "creatures::u2_e",
+            "encounter::dungeons",
+        ]),
+        ("creatures::cycle::ctx", "scripts choose targets, hold movement and block swings or casts", &[
+            "creatures::ahnqiraj",
+            "creatures::alterac_command",
+            "creatures::alterac_troops",
+            "creatures::aq_actors",
+            "creatures::bat_rider",
+            "creatures::blackwing",
+            "creatures::cauldron",
+            "creatures::daphne",
+            "creatures::darkshore_follow",
+            "creatures::dire_maul_brute",
+            "creatures::dire_maul_reactions",
+            "creatures::guardian_scripts",
+            "creatures::kernobee",
+            "creatures::minion_casts",
+            "creatures::naxx_hazards",
+            "creatures::nightmare",
+            "creatures::obsidion",
+            "creatures::onyxia",
+            "creatures::ouro",
+            "creatures::quest_releases",
+            "creatures::regional_ai",
+            "creatures::renataki",
+            "creatures::ruins",
+            "creatures::silithus",
+            "creatures::smite",
+            "creatures::spirit_shade",
+            "creatures::stratholme_named",
+            "creatures::target_dummy",
+            "creatures::twilight",
+            "creatures::twins",
+            "creatures::u2_c",
+            "creatures::u2_d",
+            "creatures::u2_e",
+            "encounter::dungeons",
+            "instance::molten_core",
+        ]),
+        ("creatures::cycle::ctx::instance_target", "dungeon and `u2_b` scripts choose targets", &[
+            "creatures::u2_b",
+            "encounter::dungeons",
+        ]),
+        ("creatures::cycle::spell_list::named", "Ahn'Qiraj and dungeon scripts own whole Spell Lists", &[
+            "creatures::ahnqiraj",
+            "encounter::dungeons",
+        ]),
+        ("creatures::cycle::spell_list::named::alterac", "the casts of the Alterac commanders", &[
+            "creatures::alterac_command",
+        ]),
+        ("creatures::cycle::spell_list::named::aq_trash", "the casts of Ahn'Qiraj trash", &[
+            "creatures::ahnqiraj",
+        ]),
+        ("creatures::cycle::spell_list::named::gordok_brute", "the casts of the Gordok brutes", &[
+            "creatures::dire_maul_brute",
+        ]),
+        ("creatures::cycle::spell_list::named::kalimdor", "the casts of Ahn'Qiraj creatures", &[
+            "creatures::ahnqiraj",
+        ]),
+        ("creatures::cycle::spell_list::named::nightmare", "the casts of the Dragons of Nightmare", &[
+            "creatures::nightmare",
+        ]),
+        ("creatures::cycle::spell_list::named::noxxion", "the casts of Noxxion", &[
+            "encounter::dungeons",
+        ]),
+        ("combat::damage", "scripts change or react to damage", &[
+            "creatures::anubisath",
+            "creatures::aq_actors",
+            "creatures::dire_maul_reactions",
+            "creatures::maws",
+            "creatures::minion_casts",
+            "creatures::ruins",
+            "creatures::stormwind_duels",
+            "creatures::tapoke",
+            "creatures::training_dummy",
+            "creatures::twins",
+            "creatures::u2_e",
+            "creatures::vekniss",
+            "encounter::dungeons",
+            "instance::molten_core",
+        ]),
+        ("combat::death", "scripts react to a death", &[
+            "creatures::aq_actors",
+            "creatures::blackwing",
+            "creatures::breen",
+            "creatures::brood_afflictions",
+            "creatures::mandokir",
+            "creatures::nefarian",
+            "creatures::onyxia",
+            "creatures::ouro",
+            "creatures::regional_ai",
+            "creatures::twilight",
+            "encounter::dungeons",
+            "instance::blackwing_lair",
+            "instance::molten_core",
+        ]),
+        ("combat::engage", "scripts refuse or react to a fight", &[
+            "creatures::aq_actors",
+            "creatures::didier",
+            "creatures::ignatz",
+            "creatures::naxx_hazards",
+            "creatures::training_dummy",
+        ]),
+        ("combat::swing", "scripts hold, replace or react to a swing", &[
+            "creatures::aq_actors",
+            "creatures::doan",
+            "creatures::nefarian",
+            "creatures::obsidion",
+            "creatures::onyxia",
+            "creatures::ouro",
+            "creatures::regional_ai",
+            "creatures::renataki",
+            "creatures::silithus",
+            "creatures::smite",
+            "creatures::stratholme_named",
+            "creatures::viscidus",
+            "encounter::dungeons",
+            "instance::molten_core",
+        ]),
+        ("aoi", "scripts hide units or decide who sees them", &[
+            "creatures::aq_actors",
+            "creatures::blackwing",
+            "creatures::malfurion",
+            "creatures::ouro",
+            "creatures::regional_ai",
+            "creatures::renataki",
+            "creatures::spirit_shade",
+            "creatures::stratholme_named",
+            "creatures::viscidus",
+            "encounter::blackrock_depths",
+            "encounter::dungeons",
+        ]),
+    ];
+
+    type Path = Vec<String>;
+
+    /// What the production code of one module names.
+    #[derive(Default)]
+    struct Names {
+        modules: BTreeSet<String>,
+        inline: HashMap<String, String>,
+        imports: HashMap<String, Path>,
+        globs: Vec<Path>,
+        paths: Vec<Path>,
+    }
+
+    impl Names {
+        fn read(source: &str) -> Self {
+            let code = code_only(source);
+            let mut at = 0;
+            let tokens: Vec<&str> = rustc_lexer::tokenize(&code)
+                .filter_map(|token| {
+                    at += token.len;
+                    let text = &code[at - token.len..at];
+                    (token.kind != TokenKind::Whitespace)
+                        .then(|| text.strip_prefix("r#").unwrap_or(text))
+                })
+                .collect();
+            let mut names = Self::default();
+            let mut i = 0;
+            while i < tokens.len() {
+                let before = |back: usize| i.checked_sub(back).map(|i| tokens[i]);
+                let continues = matches!(
+                    (before(2), before(1)),
+                    (Some(":"), Some(":")) | (None, Some("."))
+                ) || (before(1) == Some(".") && before(2) != Some("."));
+                match tokens[i] {
+                    // `use<..>` in a return type names no path.
+                    "use" if tokens[i + 1] != "<" => {
+                        i += 1;
+                        names.import(&tokens, &mut i, &[]);
+                    }
+                    "mod" => {
+                        let name = tokens[i + 1].to_string();
+                        i += 2;
+                        if tokens[i] == "{" {
+                            let body = i + 1;
+                            let mut depth = 1;
+                            while depth > 0 {
+                                i += 1;
+                                depth += i32::from(tokens[i] == "{") - i32::from(tokens[i] == "}");
+                            }
+                            (names.inline).insert(name.clone(), tokens[body..i].join(" "));
+                        }
+                        names.modules.insert(name);
+                    }
+                    name if is_name(name) && !continues => {
+                        let mut path = vec![name.to_string()];
+                        i += 1;
+                        while let Some([":", ":", next]) = tokens.get(i..i + 3) {
+                            if !is_name(next) && *next != "$" {
+                                break;
+                            }
+                            path.push(next.to_string());
+                            i += 3;
+                        }
+                        names.paths.push(path);
+                    }
+                    _ => i += 1,
+                }
+            }
+            names
+        }
+
+        /// Reads one branch of a `use` tree, up to the `,`, `}` or `;` after it.
+        fn import(&mut self, tokens: &[&str], i: &mut usize, prefix: &[String]) {
+            let mut path = prefix.to_vec();
+            loop {
+                match tokens[*i] {
+                    "{" => {
+                        *i += 1;
+                        while tokens[*i] != "}" {
+                            assert_ne!(tokens[*i], ";", "a `use` tree has no end");
+                            self.import(tokens, i, &path);
+                            *i += usize::from(tokens[*i] == ",");
+                        }
+                        *i += 1;
+                        return;
+                    }
+                    "*" => {
+                        *i += 1;
+                        self.paths.push(path.clone());
+                        self.globs.push(path);
+                        return;
+                    }
+                    "," | "}" | ";" | "as" => {
+                        let renamed = tokens[*i] == "as";
+                        let name = if renamed {
+                            Some(tokens[*i + 1].to_string())
+                        } else {
+                            path.last().cloned()
+                        };
+                        *i += 2 * usize::from(renamed);
+                        self.paths.push(path.clone());
+                        self.imports.extend(name.map(|name| (name, path)));
+                        return;
+                    }
+                    ":" => {}
+                    "self" if !path.is_empty() => {}
+                    name => path.push(name.to_string()),
+                }
+                *i += 1;
+            }
+        }
+    }
+
+    fn is_name(token: &str) -> bool {
+        token.starts_with(|c: char| c.is_alphabetic() || c == '_')
+    }
+
+    fn path(text: &str) -> Path {
+        text.split("::").map(str::to_string).collect()
+    }
+
+    /// The Module's source, read by module path as each path leads into it.
+    struct Tree<'a> {
+        read: &'a dyn Fn(&str) -> Option<String>,
+        names: RefCell<HashMap<Path, Option<Rc<Names>>>>,
+        imported: RefCell<HashMap<(Path, String), Option<Path>>>,
+    }
+
+    impl<'a> Tree<'a> {
+        fn new(read: &'a dyn Fn(&str) -> Option<String>) -> Self {
+            Self {
+                read,
+                names: RefCell::default(),
+                imported: RefCell::default(),
+            }
+        }
+
+        fn names(&self, module: &[String]) -> Option<Rc<Names>> {
+            if let Some(known) = self.names.borrow().get(module) {
+                return known.clone();
+            }
+            let inline = module.split_last().and_then(|(name, parent)| {
+                self.names(parent)
+                    .and_then(|names| names.inline.get(name).cloned())
+            });
+            let source = inline.or_else(|| (self.read)(&module.join("::")));
+            let names = source.map(|source| Rc::new(Names::read(&source)));
+            self.names
+                .borrow_mut()
+                .insert(module.to_vec(), names.clone());
+            names
+        }
+
+        /// The absolute path that `path`, written in `module`, names once every `use` on its way is
+        /// followed. A local, a prelude name or another crate has none.
+        fn resolve(&self, module: &[String], path: &[String]) -> Option<Path> {
+            let mut at = module.to_vec();
+            let mut rest = path;
+            let bare = !matches!(rest.first()?.as_str(), "crate" | "self" | "super");
+            while let Some(anchor) = rest.first() {
+                match anchor.as_str() {
+                    "crate" => at.clear(),
+                    "self" => {}
+                    "super" => drop(at.pop()),
+                    _ => break,
+                }
+                rest = &rest[1..];
+            }
+            for (i, name) in rest.iter().enumerate() {
+                let declared = (self.names(&at)).is_none_or(|names| names.modules.contains(name));
+                if !declared {
+                    if let Some(target) = self.imported(&at, name) {
+                        at = target;
+                        continue;
+                    }
+                    if bare && i == 0 {
+                        return None;
+                    }
+                }
+                at.push(name.clone());
+            }
+            Some(at)
+        }
+
+        /// What a `use` in `module` gives the name, directly or through a glob.
+        fn imported(&self, module: &[String], name: &str) -> Option<Path> {
+            let key = (module.to_vec(), name.to_string());
+            if let Some(known) = self.imported.borrow().get(&key) {
+                return known.clone();
+            }
+            // An import that leads back to itself finds this entry.
+            self.imported.borrow_mut().insert(key.clone(), None);
+            let names = self.names(module)?;
+            let target = match names.imports.get(name) {
+                Some(path) => self.resolve(module, path),
+                None => names.globs.iter().find_map(|glob| {
+                    let mut from = self.resolve(module, glob)?;
+                    if self.names(&from)?.modules.contains(name) {
+                        from.push(name.to_string());
+                        return Some(from);
+                    }
+                    self.imported(&from, name)
+                }),
+            };
+            self.imported.borrow_mut().insert(key, target.clone());
+            target
+        }
+
+        /// The scripts that the paths of `module` lead to. A module that a macro fills in is
+        /// `creatures::$`, which NAMED_SCRIPTS never holds.
+        fn scripts(&self, module: &[String]) -> BTreeSet<String> {
+            let Some(names) = self.names(module) else {
+                return BTreeSet::new();
+            };
+            (names.paths.iter())
+                .filter_map(|path| {
+                    let target = self.resolve(module, path)?;
+                    let [family, script, ..] = target.as_slice() else {
+                        return None;
+                    };
+                    let name = format!("{family}::{script}");
+                    let is_module = || {
+                        script == "$"
+                            || self
+                                .names(&target[..1])
+                                .is_some_and(|names| names.modules.contains(script))
+                    };
+                    (FAMILIES.contains(&family.as_str())
+                        && !SHARED_MODULES.contains(&name.as_str())
+                        && is_module())
+                    .then_some(name)
+                })
+                .collect()
+        }
+
+        /// `module` and its submodules, without test modules.
+        fn with_submodules(&self, module: Path) -> Vec<Path> {
+            let Some(names) = self.names(&module) else {
+                return Vec::new();
+            };
+            let submodules = names.modules.iter().flat_map(|name| {
+                let mut submodule = module.clone();
+                submodule.push(name.clone());
+                self.with_submodules(submodule)
+            });
+            let submodules: Vec<_> = submodules.collect();
+            std::iter::once(module).chain(submodules).collect()
+        }
+    }
+
+    fn read_module(module: &str) -> Option<String> {
+        let source = crate::test_scan::repo_root().join("module/src");
+        let file = module.replace("::", "/");
+        let files = if module.is_empty() {
+            vec!["lib.rs".to_string()]
+        } else {
+            vec![format!("{file}.rs"), format!("{file}/mod.rs")]
+        };
+        files
+            .iter()
+            .find_map(|file| std::fs::read_to_string(source.join(file)).ok())
+    }
+
+    // A function in a shared module or in `creatures/mod.rs` that calls a script hides it.
+    #[test]
+    fn shared_creature_code_names_no_new_script() {
+        let tree = Tree::new(&read_module);
+        let mut wrong = Vec::new();
+        let mut listed: HashMap<&str, &[&str]> = NAMED_SCRIPTS
+            .iter()
+            .map(|(module, _, scripts)| (*module, *scripts))
+            .collect();
+        for root in SHARED_CODE {
+            let modules = tree.with_submodules(path(root));
+            assert!(!modules.is_empty(), "{root} is gone");
+            for module in modules {
+                let named = tree.scripts(&module);
+                let module = module.join("::");
+                let listed = listed.remove(module.as_str()).unwrap_or_default();
+                let listed: BTreeSet<_> = listed.iter().map(|name| name.to_string()).collect();
+                wrong.extend(
+                    (named.difference(&listed)).map(|script| format!("{module} names {script}")),
+                );
+                wrong.extend(
+                    (listed.difference(&named))
+                        .map(|script| format!("{module} no longer names {script}")),
+                );
+            }
+        }
+        wrong.extend((listed.keys()).map(|module| format!("{module} is gone")));
+        assert!(
+            wrong.is_empty(),
+            "shared creature code names other scripts than NAMED_SCRIPTS says:\n  {}\nCall a hook \
+             that the script implements, or move the rule into data, so that shared code names no \
+             boss. A module that serves every creature goes in SHARED_MODULES. Remove a script \
+             from NAMED_SCRIPTS when its last path goes.",
+            wrong.join("\n  ")
+        );
+    }
+
+    /// The scripts that `code` names when it is the source of `creatures::cycle::ctx`.
+    fn planted(code: &str) -> Vec<String> {
+        let read = |module: &str| {
+            let source = match module {
+                "" => "mod creatures;",
+                "creatures" => {
+                    "pub(crate) mod cycle; mod boss; mod raid; pub(crate) use raid::raid_hit;"
+                }
+                "creatures::cycle" => {
+                    "mod ctx; #[cfg(test)] mod harness; use super::boss as chief;"
+                }
+                "creatures::cycle::ctx" => code,
+                _ => return None,
+            };
+            Some(source.to_string())
+        };
+        let tree = Tree::new(&read);
+        (tree.with_submodules(path("creatures::cycle::ctx")).iter())
+            .flat_map(|module| tree.scripts(module))
+            .collect()
+    }
+
+    #[test]
+    fn the_scan_follows_each_way_to_a_script() {
+        for code in [
+            "fn f() { crate::creatures::boss::holds(ctx); }",
+            "fn f() { super::super::boss::holds(ctx); }",
+            "fn f() { crate::creatures::r#boss::holds(ctx); }",
+            "use crate::creatures::{cycle::{self, step}, boss};",
+            "use crate::creatures::boss::{Phase, rage as roar};",
+            "use super::*; fn f() { chief::holds(ctx); }",
+            "use super::*; fn f() { self::chief::holds(ctx); }",
+            "mod inner { fn f() { super::super::super::boss::holds(ctx); } }",
+            "mod inner { use super::*; fn f() { crate::creatures::boss::holds(ctx); } }",
+        ] {
+            assert_eq!(planted(code), ["creatures::boss"], "{code}");
+        }
+        assert_eq!(
+            planted("fn f() { crate::creatures::raid_hit(ctx); }"),
+            ["creatures::raid"]
+        );
+        for code in [
+            "macro_rules! each { ($b:ident) => { crate::creatures::$b::holds(ctx) } }",
+            "macro_rules! each { ($b:ident) => { use crate::creatures::$b; } }",
+        ] {
+            assert_eq!(planted(code), ["creatures::$"], "{code}");
+        }
+    }
+
+    #[test]
+    fn the_scan_ignores_comments_tests_and_shared_modules() {
+        for code in [
+            "// crate::creatures::boss::holds(ctx);",
+            "fn f() { log(\"crate::creatures::boss::holds\"); }",
+            "#[cfg(test)] mod tests { fn g() { crate::creatures::boss::holds(ctx); } }",
+            "use crate::creatures::cycle::{self, step}; fn f() { cycle::step(ctx); step(ctx); }",
+            "fn f(ctx: &ReducerContext) { ctx.boss(boss_guid); std::mem::take(ctx); }",
+        ] {
+            assert!(planted(code).is_empty(), "{code}");
+        }
+    }
+
+    #[test]
+    fn a_scan_leaves_out_test_modules() {
+        let read = |module: &str| match module {
+            "" => Some("mod aoi;".to_string()),
+            "aoi" => Some("mod grid; #[cfg(test)] mod harness;".to_string()),
+            "aoi::grid" | "aoi::harness" => Some(String::new()),
+            _ => None,
+        };
+        let modules = Tree::new(&read).with_submodules(path("aoi"));
+        assert_eq!(modules, [path("aoi"), path("aoi::grid")]);
     }
 }

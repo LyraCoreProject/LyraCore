@@ -1,6 +1,5 @@
-use anyhow::{bail, Context, Result};
+use anyhow::Result;
 use std::borrow::Cow;
-use std::process::Command;
 
 pub(crate) mod gmo {
     pub const MENU_ID: &str = "menu_id";
@@ -295,25 +294,12 @@ pub(crate) fn field<'a>(row: &'a crate::world_source::Row, column: &str) -> Resu
     row.raw(column)
 }
 
-/// Hashes `path` as the child's standard input, so the importer never holds the whole file.
+/// Hashes `path` as a stream, so the importer never holds the whole file.
 pub(crate) fn sha256_file(path: &std::path::Path) -> Result<String> {
-    let out = Command::new("sha256sum")
-        .stdin(std::fs::File::open(path)?)
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped())
-        .spawn()
-        .context("spawn sha256sum (is it on PATH?)")?
-        .wait_with_output()
-        .context("wait for sha256sum")?;
-    if !out.status.success() {
-        bail!("sha256sum failed: {}", String::from_utf8_lossy(&out.stderr));
-    }
-    let stdout = String::from_utf8_lossy(&out.stdout);
-    let digest = stdout
-        .split_whitespace()
-        .next()
-        .with_context(|| format!("sha256sum produced no output: {stdout:?}"))?;
-    Ok(digest.to_string())
+    use sha2::{Digest, Sha256};
+    let mut hasher = Sha256::new();
+    std::io::copy(&mut std::fs::File::open(path)?, &mut hasher)?;
+    Ok(format!("{:x}", hasher.finalize()))
 }
 
 #[test]

@@ -3,18 +3,25 @@ import struct
 from headless import creates, destroys
 
 
-def check_operator_creatures(host):
-    client = host.enter_world('Crteditor', at=(0, 20, 0, 0))
-    host.account('CREATURESELECT')
-    selection = host.connect('CREATURESELECT')
-    assert selection.read()[0] == 0x1ee
+def creature_fields(host):
+    """The editable fields of the seeded creature template."""
     template = host.sql('SELECT * FROM game_creature_template WHERE entry = 620')[0]
     fields = dict(zip([column['name']['some'] for column in template['schema']['elements']], template['rows'][0]))
+    # The columns `CreatureFields` in module/src/operator_content/creatures.rs does not edit.
     for kept in ('entry', 'mechanic_immune_mask', 'call_for_help_range', 'school_immune_mask', 'mana', 'max_level_mana', 'unit_class', 'civilian', 'racial_leader',
                  'run_speed_rate', 'walk_speed_rate', 'totem_spell_id', 'xp_multiplier', 'aggro_shortfall', 'visibility_mod',
                  'combat_ping', 'force_raid_combat', 'calls_guards', 'training_dummy',
                  'creator_loot', 'no_owner_threat', 'inhabit_type', 'extra_flags', 'leash_range', 'movement_type'):
         del fields[kept]
+    return fields
+
+
+def check_operator_creatures(host):
+    client = host.enter_world('Crteditor', at=(0, 20, 0, 0))
+    host.account('CREATURESELECT')
+    selection = host.connect('CREATURESELECT')
+    assert selection.read()[0] == 0x1ee
+    fields = creature_fields(host)
     host.restore('game_faction_template', 'id = 50909')
     if not host.rows('SELECT id FROM game_faction_template WHERE id = 50909'):
         host.sql('INSERT INTO game_faction_template (id,faction,faction_group,friend_group,enemy_group,enemy_0,enemy_1,enemy_2,enemy_3,friend_0,friend_1,friend_2,friend_3) VALUES (50909,0,0,0,0,0,0,0,0,0,0,0,0)')
