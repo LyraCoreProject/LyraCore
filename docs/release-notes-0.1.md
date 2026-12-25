@@ -6,8 +6,8 @@ everything a Realm needs, so you install no compiler and no database. You connec
 1.12.1 client, build 5875.
 
 This is an early release for your own machine, or a home network of people you trust. Do not host a public
-Realm with it. You can expect missing and wrong behavior, and you will have to start a new Realm for
-each new release.
+Realm with it. You can expect missing and wrong behavior. A Realm can move to a later 0.1 release, but
+not to 0.2.
 
 To install it, follow [Run the Official Release](./quickstart-release.md).
 
@@ -88,9 +88,14 @@ those edits.
   gaps we know about, by system.
 - **Dungeons and raids are uneven.** The import brings in the available instance content, but some
   encounters have no gameplay support yet.
-- **You cannot upgrade.** 0.1 updates no Realm in place, and a Realm made with an earlier
-  build cannot be carried over. Make a new project folder, start a fresh Realm and import again.
-  Accounts and Characters made with 0.1 will not carry over to 0.2.
+- **You can update only inside 0.1.** From 0.1.1, `lyracore update` in the project folder moves a Realm
+  to a later 0.1 release. From 0.1.0 it takes two steps:
+  1. [Install the newest Release](./quickstart-release.md#1-install). The Realm can stay up.
+  2. Run `lyracore update` in the project folder.
+
+  Accounts, Characters and the imported world stay. If the update fails, it puts the data back.
+  [Update the Realm](./quickstart-release.md#update-the-realm) has the details. A Realm made with a
+  build before 0.1.0 cannot be carried over, and a 0.1 Realm cannot move to 0.2.
 - **A Realm has one Shard.** Split Realms, with several Shards, are not supported in 0.1.
 - **It is not safe for a public Realm.** A modified client can cheat its movement, because the Module
   records impossible movement but does not refuse it. One player can slow the Realm for everyone,

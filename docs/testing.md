@@ -178,6 +178,9 @@ builds the Host with `python3 native-host/prepare-host.py --checkout .lyracore/n
 and the Module as the workflow's `module` job does, then runs
 `python3 native-host/check.py --host <binary> [CHECK...]`.
 
+The Host build uses link-time optimisation. While you edit Host code, set
+`CARGO_PROFILE_RELEASE_LTO=false` for a faster rebuild. Do not measure performance on that Host.
+
 `check.py` runs named checks. Without names it runs every shared check on one seeded Disposable
 Host; `--list` prints the names. Checks run in the order of the registry, not the order of the
 names. After each shared check, the runner ends its World Sessions, deletes the Characters it

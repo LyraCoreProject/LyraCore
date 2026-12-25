@@ -125,7 +125,13 @@ The tag starts the workflow again. Its archive is not the one you published, so 
 a command fails after the tag is pushed, the script prints the commands that are left. Run those by
 hand, because the script refuses the tag from then on.
 
-A release has no update path yet. A new release needs a new project folder and a new `lyracore import`.
+## After a release
+
+`lyracore update` in a project folder finds the newest full release of its line in the list of GitHub
+Releases. It downloads the archive and its `.sha256` from there, so keep both under their names and never
+replace an archive. A Realm moves only to a later release with the same first two version numbers. A
+version with a suffix is a prerelease, and only `lyracore update --prerelease` or `--version` selects
+it.
 
 ## Lock a newer world snapshot
 
