@@ -587,6 +587,7 @@ fn stun_and_fear_pause_swings_without_ending_the_attack() {
     for (name, mechanic, source) in [("stun", M_STUN, 12), ("fear", M_FEAR, 7)] {
         let fight = Fight::start(&format!("swing-pause-{name}"));
         let wolf = fight.near[0];
+        let events = fight.watch();
         fight.attack(wolf);
         let spell = 5091952;
         fight.stage_self_aura(spell, name, (A_CONTROL, 0, mechanic, P_MECHANIC));
@@ -597,6 +598,8 @@ fn stun_and_fear_pause_swings_without_ending_the_attack() {
         fight.advance(200);
         assert_eq!(fight.attack_target(fight.warrior), Some(wolf));
         assert!(stops(&fight).is_empty(), "{name}");
+        let swings = melee_swing_times(&fight, &events);
+        assert!(swings.is_empty(), "{name}: {swings:?}");
     }
 }
 

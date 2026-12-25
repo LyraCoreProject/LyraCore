@@ -182,8 +182,8 @@ lyracore import --client-data /path/to/WoW-1.12.1/Data
 
 Type `yes` after the licensing notice.
 
-The default import is `full-world`. It uses the current vmangos `db_latest` snapshot and your client's
-`Data/` folder. For a quicker look, add `--world-profile alliance-single`.
+The default import is `full-world`. It uses the vmangos snapshot that this version was tested with and
+your client's `Data/` folder. For a quicker look, add `--world-profile alliance-single`.
 
 ### Time, disk and memory
 
@@ -210,8 +210,9 @@ not mean that the import failed.
 Read `World Source findings` at the end for the snapshot commit and any content skipped because of new
 upstream values. Run `lyracore import check` to confirm readiness.
 
-[Importing the world](./importing-the-world.md#which-snapshot-it-uses) explains the optional `--pinned`
-snapshot and when its download expires.
+GitHub deletes the tested snapshot after 90 days.
+[Importing the world](./importing-the-world.md#which-snapshot-it-uses) gives the date. It also explains
+how to keep your copy, and how to import the newest snapshot instead.
 
 ### Import again
 

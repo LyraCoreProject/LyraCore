@@ -96,7 +96,7 @@ tests = [
     { path = "module/src/gameobject/named_use.rs", function = "each_button_addresses_one_face_in_script_order", rung = "unit" },
     { path = "module/src/gameobject.rs", function = "capture_point_starts_nonzero_slots_in_order_including_repeats", rung = "unit" },
     { path = "importer/src/world_import_gameobjects_tests.rs", function = "capture_point_keeps_all_eight_event_slots_separate_from_other_uses", rung = "unit" },
-    { path = "crates/lyracore-protocol/src/world.rs", function = "goober_page_is_word_seven_of_the_template_query", rung = "unit" },
+    { path = "crates/lyracore-protocol/src/world.rs", function = "gameobject_query_carries_all_24_build_5875_data_words", rung = "unit" },
     { path = "module/src/encounter/dungeons/uldaman.rs", function = "keystone_remembers_the_first_user_through_the_seal_animation", rung = "unit" },
     { path = "importer/src/world_import_gameobjects_tests.rs", function = "use_spells_keep_goober_events_and_spellcaster_charges_separate", rung = "unit" },
     { path = "importer/src/spell.rs", function = "aura_interrupt_keeps_the_flags_the_module_acts_on", rung = "unit" },

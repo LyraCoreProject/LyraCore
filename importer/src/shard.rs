@@ -346,14 +346,14 @@ pub(crate) const NODE_BODY_LIMIT: usize = 2 * 1024 * 1024;
 pub(crate) const LOAD_BATCH_BYTES: usize = (NODE_BODY_LIMIT - 4096) / 2;
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::load::Row;
     use std::io::{Read, Write};
     use std::net::TcpListener;
     use std::sync::mpsc;
 
-    fn definition() -> Value {
+    pub(crate) fn definition() -> Value {
         let column = |name: &str| json!({"name": {"some": name}, "algebraic_type": {"U32": []}});
         json!({"sections": [
             {"Typespace": {"types": [
@@ -380,7 +380,7 @@ mod tests {
     }
 
     /// A node that answers each request in turn from `replies` and records what it received.
-    fn node(replies: Vec<(u16, String)>) -> (Shard, mpsc::Receiver<String>) {
+    pub(crate) fn node(replies: Vec<(u16, String)>) -> (Shard, mpsc::Receiver<String>) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap().to_string();
         let (sent, received) = mpsc::channel();

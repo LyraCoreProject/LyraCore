@@ -43,16 +43,13 @@ pub(crate) fn record_birth(
     cell: i64,
 ) {
     let entity = ctx.db.game_world_entity().guid().find(guid);
-    let concealment = entity
-        .as_ref()
-        .map(|entity| crate::aoi::Concealment::of(ctx, entity))
-        .unwrap_or_default();
+    let subject = entity.as_ref().map(crate::aoi::Subject::of);
     let viewers = crate::aoi::sight_viewers(ctx, map_id, instance_id, cell)
         .filter(|viewer| {
             super::world_session(ctx, viewer.guid).is_some()
-                && entity
+                && subject
                     .as_ref()
-                    .is_none_or(|entity| viewer.sees_entity(ctx, entity, concealment))
+                    .is_none_or(|subject| viewer.sees_entity(ctx, subject))
         })
         .map(|viewer| viewer.guid)
         .collect();

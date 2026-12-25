@@ -22,7 +22,8 @@ import time
 
 from headless import AUTH_CHALLENGE, KEY, auth_session
 from host import MODULE, Host
-from load import Client, usage
+from load import Client, keep_alive, usage
+from operator_creatures import creature_fields
 
 TRACKED_REDUCERS = ('tick_creatures', 'tick_melee', 'native_world_motion', 'native_world_receive')
 DURATION = 'spacetime_reducer_plus_query_duration_sec'
@@ -350,17 +351,7 @@ def host_metadata(host, binary):
 
 def create_template(host, outfit=False):
     """The benchmark creature template; outfitted, a level 60 that hits as hard as a level 60 does."""
-    template = host.sql('SELECT * FROM game_creature_template WHERE entry = 620')[0]
-    fields = dict(zip([column['name']['some'] for column in template['schema']['elements']], template['rows'][0]))
-    # The columns `CreatureFields` in module/src/operator_content/creatures.rs does not edit.
-    for dropped in ('entry', 'mechanic_immune_mask', 'call_for_help_range', 'school_immune_mask',
-                    'mana', 'max_level_mana', 'unit_class', 'civilian', 'racial_leader',
-                    'mount_display_id', 'aura_1', 'aura_2', 'aura_3', 'aura_4',
-                    'damage_school', 'immunity_flags', 'spawn_spell_id', 'traits',
-                    'run_speed_rate', 'walk_speed_rate', 'totem_spell_id', 'xp_multiplier', 'aggro_shortfall', 'visibility_mod',
-                 'combat_ping', 'force_raid_combat', 'calls_guards', 'training_dummy',
-                 'creator_loot', 'no_owner_threat', 'inhabit_type', 'extra_flags', 'leash_range', 'movement_type'):
-        del fields[dropped]
+    fields = creature_fields(host)
     host.sql(f'INSERT INTO game_faction_template (id,faction,faction_group,friend_group,enemy_group,enemy_0,enemy_1,enemy_2,enemy_3,'
              f'friend_0,friend_1,friend_2,friend_3) VALUES ({NEUTRAL_FACTION_TEMPLATE},0,0,0,0,0,0,0,0,0,0,0,0)')
     fields.update(health=HEALTH, max_level_health=HEALTH, max_level=fields['level'], faction_template=NEUTRAL_FACTION_TEMPLATE)
@@ -671,6 +662,7 @@ async def run(host, args):
     entry = create_template(host, args.outfit)
     creatures = spawn_creatures(host, entry, layout)
     clients = []
+    pings = asyncio.create_task(keep_alive(clients))
     try:
         for index, place in enumerate(layout.characters):
             clients.append(await log_in(host, index, place))
@@ -723,6 +715,7 @@ async def run(host, args):
             phases[name] = phase
         return phases, missing_metrics(samples)
     finally:
+        pings.cancel()
         await asyncio.gather(*(client.close() for client in clients), return_exceptions=True)
 
 
@@ -765,7 +758,7 @@ def benchmark(args):
             guard.kill()
             guard.wait()
     parameters = {key: getattr(args, key) for key in ('characters', 'creatures', 'groups', 'group_spacing', 'radius',
-                  'pairs', 'warmup', 'seconds', 'repeat', 'hz', 'speed', 'run_length')}
+                  'pairs', 'warmup', 'seconds', 'repeat', 'hz', 'speed', 'run_length', 'circle_radius')}
     if args.outfit:
         parameters['outfit'] = True
     if args.raid:

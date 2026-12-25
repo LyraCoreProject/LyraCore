@@ -17,7 +17,7 @@ pub(crate) const CRIT_MULT: u32 = 2;
 pub(super) const PARRY_BP: u32 = 500;
 pub(super) const BLOCK_BP: u32 = 500;
 const UNARMED_BASE_MIN: u32 = 1;
-const UNARMED_BASE_MAX: u32 = 3;
+const UNARMED_BASE_MAX: u32 = 2;
 const AP_PER_DPS: u32 = 14;
 
 fn agility_offset_bp(class: u8) -> i32 {
@@ -179,7 +179,7 @@ pub(super) fn weapon_sheet_range(
     weapon: Option<(u32, u32, u32)>,
     unarmed_ms: u32,
 ) -> [f32; 2] {
-    let (min, max, delay) = weapon.unwrap_or((1, 2, unarmed_ms));
+    let (min, max, delay) = weapon.unwrap_or((UNARMED_BASE_MIN, UNARMED_BASE_MAX, unarmed_ms));
     let bonus = ap / AP_PER_DPS as f32 * (delay as f32 / 1000.0);
     [min as f32 + bonus, max as f32 + bonus]
 }
@@ -861,7 +861,7 @@ mod tests {
     fn player_swing_range_scales_with_stats_and_stays_sane() {
         let unarmed =
             |str: u32, level: u32, t: u32| player_swing_range_ap(warrior_ap(str, level), t);
-        assert_eq!(unarmed(23, 1, 2000), (5, 7));
+        assert_eq!(unarmed(23, 1, 2000), (5, 6));
         let (lo, hi) = unarmed(23, 1, 2000);
         assert_eq!(hi - lo, UNARMED_BASE_MAX - UNARMED_BASE_MIN);
         let (slo, shi) = unarmed(60, 20, 2000);
@@ -873,7 +873,7 @@ mod tests {
 
     #[test]
     fn ap_explicit_cores_take_stat_derived_ap_and_scale_with_ap() {
-        assert_eq!(player_swing_range_ap(warrior_ap(23, 1), 2000), (5, 7));
+        assert_eq!(player_swing_range_ap(warrior_ap(23, 1), 2000), (5, 6));
         assert_eq!(weapon_swing_range_ap(warrior_ap(23, 1), 1, 3, 1900), (4, 6));
         let base_ap = warrior_ap(23, 1);
         let (lo, hi) = player_swing_range_ap(base_ap, 2000);

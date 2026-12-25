@@ -90,7 +90,7 @@ jobs:
 
       - name: Check populated items reimports
         if: matrix.shard == 0
-        run: cargo test -p lyracore-importer --test items_reimport -- --ignored --test-threads=1
+        run: cargo test -p lyracore-importer --test items_reimport --test globals_reimport -- --ignored --test-threads=1
 
       - name: Check coverage preparation after a terrain change
         if: matrix.shard == 0
@@ -103,6 +103,7 @@ jobs:
           cargo test -p lyracore-importer --bin lyracore-importer -- --ignored --test-threads=1
           load::tests:: world_import::reimport_tests::
           world_import::gameobjects_tests::imported_open_chest_can_be_looted
+          spell::tests::same_snapshot_spell_reimport_invalidates_package_apply_and_a_reapply_restores_the_edit
 
       # The Native Host loads a published Module once, and upstream four times. This is the binary that
       # native-host.yml built from the same inputs. Without one the tests run on upstream, only slower.

@@ -83,11 +83,13 @@ for the same Account and joins behind existing waiters. When the older one is aw
 waits. The Realm Shard then owes the World Shard that holds the older one the end of that
 connection (`idc_end_world_session`) and sends it. The World Shard ends only that connection or its
 Handoff and reports the World Session closed; when it holds nothing of the connection, it only
-accepts the end. The report, or the accepted end, removes the away record and the Login Queue
-admits the ticket. The ticket waits at most 90 seconds, and not at all when the away record names a
-Shard that is not a Peer Shard. At the bound the Realm Shard drops the away record and admits the
-ticket. The bound belongs to the away World Session, not to one ticket: a newer ticket of the
-Account keeps the time left.
+accepts the end. It refuses the end of a closed connection whose report still waits for the answer to
+a Realm Chat Line or preference write ([below](#world-sessions-and-communication)): that report
+follows. The report, or the accepted end, removes the away record and the Login Queue admits the
+ticket. The ticket waits at most 90 seconds, and not at all when the away record names a Shard that
+is not a Peer Shard. At the bound the Realm Shard drops the away record and admits the ticket. The
+bound belongs to the away World Session, not to one ticket: a newer ticket of the Account keeps the
+time left.
 
 An owed end lasts past the bound, one row per connection (`game_world_session_owed_end`). It goes
 out again every 30 seconds until the World Shard accepts the send it counts, reports the World
@@ -216,10 +218,14 @@ calls Shard Start before the Host opens a Shard ([ADR 0013](./adr/0013-volatile-
 Shard Stop on SIGTERM and SIGINT, before the Host exits.
 [`open-shards.patch`](../native-host/open-shards.patch) opens every Shard when the process starts and
 keeps the Host up when one of them does not start.
+[`mixed-row-encoding.patch`](../native-host/mixed-row-encoding.patch) copies the columns of a fixed
+length in one go when the Module reads a row, also when other columns vary in length, as an `Option` or
+a string does. The bytes are the same.
 Local measurements and their limits are in
 [`development-reload-speed.json`](../native-host/results/development-reload-speed.json),
-[`development-reload-speed-2026-12.json`](../native-host/results/development-reload-speed-2026-12.json) and
-[`development-reload-patch-2026-12.json`](../native-host/results/development-reload-patch-2026-12.json).
+[`development-reload-speed-2026-12.json`](../native-host/results/development-reload-speed-2026-12.json),
+[`development-reload-patch-2026-12.json`](../native-host/results/development-reload-patch-2026-12.json) and
+[`development-reload-live-patch-2026-12.json`](../native-host/results/development-reload-live-patch-2026-12.json).
 
 ### Native protocol coverage
 
@@ -546,6 +552,14 @@ as vmangos delivers to every Group or guild member's session:
   numbers go. At adoption it sends them in sequence order, with the ignore Gate, so lines that came
   straight and lines that came back arrive in the order spoken.
 
+The Realm Shard takes a line only while its away record names the speaker's connection, Character and
+World Shard. The lines use `game_peer_call`. A logout and a closed connection use outboxes of their
+own, which can be faster. So a World Shard sends the end of a World Session only after the Realm
+Shard answered the last line of that connection (`game_pending_preferences`, which preference writes
+use too). Calls to the Realm Shard are answered in the order sent, so that answer covers every
+earlier line, and a Character that comes back on another connection does so after them. A logout
+right after a line waits for the calls queued ahead of it.
+
 Each line reaches a recipient at most once: each recipient is in one Fan-out, a refused Fan-out
 committed nothing, a hand-back is never resent, and a kept or parked line is deleted in the
 transaction that sends it on. A handed-back line that reaches the target after adoption goes at
@@ -561,7 +575,9 @@ includes a crossing longer than 15 seconds; a line past the 8 MB or Parked Line 
 older than a Handoff's 30-second wait; a line for a World Session that ends, as a Transfer that
 turns back does; a hand-back the Realm Shard refuses or cannot run; and the lines spoken during a
 login, until the World Shard's report of the Character reaches the Realm Shard after adoption
-(Feature Ledger, `chat_messages`). Guild events are not kept: vmangos sends them only to a
+(Feature Ledger, `chat_messages`); and a line still queued when the Realm Shard itself ends the
+World Session, for a newer connection of the Account or a revocation, because the accepted end
+removes the away record first. Guild events are not kept: vmangos sends them only to a
 Character in the world.
 
 A Fan-out is sent again only after its World Shard refused it whole, every 250 ms for at most 15

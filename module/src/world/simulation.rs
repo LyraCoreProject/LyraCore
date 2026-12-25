@@ -30,17 +30,20 @@ impl WorldEntity {
         }
         let removed = ctx.db.game_world_entity().guid().delete(guid);
         crate::pass::forget_unit(guid);
+        crate::aoi::held::touched(ctx, guid, None);
         if removed {
             ctx.db
                 .game_creature_tick_cell()
                 .creature_guid()
                 .delete(guid);
         }
-        crate::items::equip::clear(ctx, guid);
-        crate::breath::clear(ctx, guid);
-        crate::fatigue::clear(ctx, guid);
-        crate::combo::forget(ctx, guid);
-        crate::transport::leave(ctx, guid);
+        crate::aoi::leave_cell(guid, || {
+            crate::items::equip::clear(ctx, guid);
+            crate::breath::clear(ctx, guid);
+            crate::fatigue::clear(ctx, guid);
+            crate::combo::forget(ctx, guid);
+            crate::transport::leave(ctx, guid);
+        });
         crate::aoi::entity_removed(ctx, guid);
         if removed {
             crate::native::realm_party::package::presence(ctx, guid);
@@ -115,6 +118,7 @@ impl WorldEntity {
         }
         crate::pass::forget_unit(entity.guid);
         CreatureTickCell::sync(ctx, None, &entity);
+        crate::aoi::held::touched(ctx, entity.guid, Some(&entity));
         #[cfg(feature = "conformance_test_fixture")]
         crate::native::debug::record_birth(
             ctx,
@@ -186,6 +190,7 @@ impl WorldEntity {
         let entity = ctx.db.game_world_entity().guid().update(self);
         crate::pass::forget_unit(entity.guid);
         CreatureTickCell::sync(ctx, old.as_ref(), &entity);
+        crate::aoi::held::touched(ctx, entity.guid, Some(&entity));
         crate::aoi::entity_changed(ctx, old.as_ref(), &entity);
         if let Some(old) = old {
             if !entity.is_player()

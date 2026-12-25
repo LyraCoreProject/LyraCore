@@ -251,6 +251,7 @@ mod quest;
 mod raid_lockout;
 mod realm_chat;
 mod realm_core;
+mod record_cleanup;
 mod refusal;
 mod remote_bindings;
 pub(crate) use refusal::Refusal;

@@ -1095,16 +1095,12 @@ mod rule_tests {
             prev_chain: vec![2, 3],
             ..requirements(false)
         };
-        let failed = QuestStanding {
-            active: false,
-            ..ACTIVE
-        };
         assert_eq!(accept(&quest, &History::default()), Ok(()));
         assert_eq!(
             accept(&quest, &History::default().with(2, REWARDED)),
             Ok(())
         );
-        assert_eq!(accept(&quest, &History::default().with(3, failed)), Ok(()));
+        assert_eq!(accept(&quest, &History::default().with(3, FAILED)), Ok(()));
         for earlier in [2, 3] {
             let history = History::default().with(earlier, ACTIVE);
             assert_eq!(

@@ -1505,13 +1505,15 @@ pub(crate) fn load_run(ctx: &ReducerContext, map: u32, instance: u64) -> Result<
         .filter(|row| row.at > crate::time::now(ctx))
         .map(|row| (row.source, row.at))
         .collect();
-    populate_instance(
-        ctx,
-        instance,
-        map,
-        &deadlines,
-        snapshot.depleted_chests.as_deref().unwrap_or_default(),
-    )?;
+    crate::creatures::eventai::with_definition_cache(|| {
+        populate_instance(
+            ctx,
+            instance,
+            map,
+            &deadlines,
+            snapshot.depleted_chests.as_deref().unwrap_or_default(),
+        )
+    })?;
     if let Some(blackwing) = snapshot.blackwing {
         blackwing.restore(ctx, instance);
     }
@@ -1552,7 +1554,9 @@ pub(crate) fn create_instance(
         return Ok(instance_id);
     }
 
-    populate_instance(ctx, instance_id, map_id, &HashMap::new(), &[])?;
+    crate::creatures::eventai::with_definition_cache(|| {
+        populate_instance(ctx, instance_id, map_id, &HashMap::new(), &[])
+    })?;
     Ok(instance_id)
 }
 
