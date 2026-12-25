@@ -233,8 +233,10 @@ fn a_holder_takes_the_higher_rank_that_a_new_level_allows() {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_stronger_aura_that_arrives_later_replaces_a_held_copy() {
     let shard = stage("party-aura-stronger");
-    let shaman = character(&shard, "Shaman", 5.0);
-    let mate = character(&shard, "Mate", 10.0);
+    // The stronger Aura does not reach the weaker caster, whose own Aura would else take the copy
+    // with it.
+    let shaman = character(&shard, "Shaman", 50.0);
+    let mate = character(&shard, "Mate", 25.0);
     shard.assert_sql(&format!(
         "UPDATE game_world_entity SET level = 60 WHERE guid = {shaman}"
     ));
@@ -251,6 +253,10 @@ fn a_stronger_aura_that_arrives_later_replaces_a_held_copy() {
     assert_eq!(
         auras(&shard, mate),
         vec![(STRONG_TOTEM_AURA, shaman, STRONG_TOTEM_POINTS)]
+    );
+    assert_eq!(
+        auras(&shard, CHARACTER),
+        vec![(WEAK_TOTEM_AURA, CHARACTER, WEAK_TOTEM_POINTS)]
     );
 }
 
