@@ -104,6 +104,16 @@ jobs:
           load::tests:: world_import::reimport_tests::
           world_import::gameobjects_tests::imported_open_chest_can_be_looted
 
+      # The Native Host loads a published Module once, and upstream four times. This is the binary that
+      # native-host.yml built from the same inputs. Without one the tests run on upstream, only slower.
+      - id: native-host
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: spacetimedb-standalone
+          key: native-host-${{ hashFiles('native-host/prepare-host.py', 'native-host/rust-toolchain.toml', 'native-host/*.patch', 'native-host/src/**', 'crates/lyracore-shared/src/movement_flags.rs') }}
+      - if: steps.native-host.outputs.cache-hit == 'true'
+        run: echo "LYRACORE_TEST_NATIVE_HOST=$GITHUB_WORKSPACE/spacetimedb-standalone" >> "$GITHUB_ENV"
+
       # The first publish compiles the Module into the shared Wasm cache; do it once here.
       - name: Warm the Module compile caches
         run: cargo test -p lyracore-module --test gm_level -- --ignored
