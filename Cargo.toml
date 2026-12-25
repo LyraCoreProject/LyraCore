@@ -55,6 +55,26 @@ opt-level = 3
 [profile.dev.package.proc-macro2]
 opt-level = 3
 
+# The conformance evidence tests load the Feature Ledger and parse and hash the Golden Traces again in
+# each test. `lyracore-conformance` stays out: every change recompiles it, which costs more than it saves.
+[profile.dev.package.wire-client]
+opt-level = 3
+
+[profile.dev.package.serde_json]
+opt-level = 3
+
+[profile.dev.package.sha2]
+opt-level = 3
+
+[profile.dev.package.toml]
+opt-level = 3
+
+[profile.dev.package.toml_edit]
+opt-level = 3
+
+[profile.dev.package.winnow]
+opt-level = 3
+
 [profile.dev-reload]
 inherits = "dev"
 opt-level = 1
