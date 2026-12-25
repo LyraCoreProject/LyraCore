@@ -1,5 +1,7 @@
 #[path = "aoi/fan_out.rs"]
 mod fan_out;
+#[path = "aoi/held.rs"]
+mod held;
 #[path = "aoi/random_walk.rs"]
 mod random_walk;
 mod support;

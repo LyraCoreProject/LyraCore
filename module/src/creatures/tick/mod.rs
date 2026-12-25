@@ -125,7 +125,8 @@ impl CreatureSpline {
     pub(crate) fn repair_cell(mut self, ctx: &ReducerContext) {
         self.stamp_cell();
         // Repairing an index must not restart the client's current spline.
-        ctx.db.game_creature_spline().guid().update(self);
+        let leg = ctx.db.game_creature_spline().guid().update(self);
+        crate::aoi::held::touched(ctx, leg.guid, None);
     }
 
     #[cfg(feature = "debug_reducers")]
@@ -147,6 +148,7 @@ impl CreatureSpline {
         } else {
             table.insert(self)
         };
+        crate::aoi::held::touched(ctx, row.guid, None);
         // The server retains the destination, inform and clock of the whole route.
         // Only the live movement packet stops at the wire boundary.
         let mut packet = row;

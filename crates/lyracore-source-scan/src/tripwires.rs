@@ -1094,6 +1094,10 @@ mod equipped_summary_tripwire {
     /// does not see a write through a macro that names the table only as a parameter, nor a handle
     /// passed into another function and written there.
     fn unforgotten_writes(source: &str, table: &'static str) -> Vec<usize> {
+        writes_without(clears(table), source, table)
+    }
+
+    fn writes_without(clears: &[&str], source: &str, table: &'static str) -> Vec<usize> {
         let code = crate::source_scan::code_only(source);
         let lines: Vec<&str> = code.lines().collect();
         crate::test_scan::raw_table_reads(&code, &[table], super::writes_row)
@@ -1106,7 +1110,7 @@ mod equipped_summary_tripwire {
                 !lines[line..]
                     .iter()
                     .take_while(|rest| !ends_function(rest))
-                    .any(|rest| clears(table).iter().any(|clear| rest.contains(clear)))
+                    .any(|rest| clears.iter().any(|clear| rest.contains(clear)))
             })
             .collect()
     }
@@ -1166,6 +1170,23 @@ mod equipped_summary_tripwire {
             "an Item, Aura or unit-row write must drop what the pass holds of it: {}",
             violations.join(", ")
         );
+    }
+
+    // A viewer scan trusts its copy of a unit until a write names the unit.
+    const SIGHT: [&str; 1] = ["aoi::held::touched("];
+
+    #[test]
+    fn writes_name_the_unit_that_a_viewer_scan_holds() {
+        let root = crate::test_scan::repo_root();
+        for (file, table) in [
+            (AURA_TABLES, "game_aura"),
+            (UNIT_ROWS, "game_world_entity"),
+            ("module/src/creatures/tick/mod.rs", "game_creature_spline"),
+        ] {
+            let source = std::fs::read_to_string(root.join(file)).expect("readable Module source");
+            let lines = writes_without(&SIGHT, &source, table);
+            assert!(lines.is_empty(), "{file}:{lines:?} writes {table} silently");
+        }
     }
 
     #[test]
@@ -1320,6 +1341,10 @@ mod equipped_summary_tripwire {
             }
         "#;
         assert_eq!(unforgotten_writes(units, "game_world_entity"), vec![3]);
+        assert_eq!(
+            writes_without(&SIGHT, units, "game_world_entity"),
+            vec![3, 7]
+        );
         let swept = "crate::character_owned!(transfer, fn sweep(ctx, guid, io) {\n    table = game_aura,\n});";
         assert!(aura_writers(swept).contains(&"character_owned! table = game_aura".to_string()));
     }

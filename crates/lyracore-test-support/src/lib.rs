@@ -543,6 +543,16 @@ impl Standalone {
         if let Err(error) = self.sql(database, &query, Some(&self.owner_token)) {
             panic!("SQL failed: {error}\n{query}\n{}", self.log_tail());
         }
+        // The Module does not see an edit by SQL, so it drops what it holds of the units.
+        const FORGET: &str = "debug_forget_sight";
+        let schema = self.published_schema(database);
+        if schema.reducers.contains_key(FORGET) {
+            let forgotten = self.call_database(database, FORGET, &[]);
+            // Nobody has entered the World before the claim, so the Module holds nothing.
+            if !String::from_utf8_lossy(&forgotten.stderr).contains("operator not claimed") {
+                self.assert_ok(&forgotten);
+            }
+        }
     }
 
     pub fn query_rows(&self, query: &str) -> Vec<BTreeMap<String, String>> {

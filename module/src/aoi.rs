@@ -1,7 +1,7 @@
 #![expect(clippy::disallowed_fields, reason = "AOI grants from the stored cell")]
 
 use std::cell::{OnceCell, RefCell};
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet};
 use std::ops::RangeInclusive;
 
 use lyracore_shared::constants::player_flags::GHOST;
@@ -21,6 +21,8 @@ use crate::{game_dynamic_object, DynamicObject};
 #[cfg(feature = "conformance_test_fixture")]
 #[path = "aoi/audit.rs"]
 mod audit;
+#[path = "aoi/held.rs"]
+pub(crate) mod held;
 
 pub(crate) const WORLD_ENTITY: u8 = 0;
 pub(crate) const GAME_OBJECT: u8 = 1;
@@ -137,6 +139,10 @@ impl<'a> Subject<'a> {
         *self.at.get_or_init(|| position(ctx, self.unit))
     }
 
+    fn radius(&self, ctx: &ReducerContext) -> f32 {
+        *self.radius.get_or_init(|| bounding_radius(ctx, self.unit))
+    }
+
     fn hidden(&self, ctx: &ReducerContext) -> bool {
         *self
             .hidden
@@ -169,22 +175,46 @@ impl<'a> Subject<'a> {
     }
 }
 
+type RowTest = fn(&WorldEntity) -> bool;
+type WorldTest = fn(&ReducerContext, &WorldEntity) -> bool;
+
+/// Scripts that hide a unit by more than its row: which units one can hide, and whether it does.
+const SCRIPTED: [(RowTest, WorldTest); 7] = {
+    use crate::creatures::{aq_actors, blackwing::victor, malfurion, ouro, spirit_shade, viscidus};
+    use crate::encounter::blackrock_depths::arena;
+    [
+        (arena::may_hide, arena::hidden),
+        (aq_actors::may_hide, aq_actors::hidden),
+        (malfurion::may_hide, malfurion::hidden),
+        (spirit_shade::may_hide, spirit_shade::hidden),
+        (victor::may_hide, victor::hidden),
+        (viscidus::boss, viscidus::hidden),
+        (ouro::submerged, ouro::hidden),
+    ]
+};
+
+/// Overrides that the row of the unit decides alone.
+const OF_ROW: [RowTest; 7] = [
+    crate::creatures::regional_ai::hidden,
+    crate::encounter::dungeons::scholomance::hidden,
+    crate::gameobject::endurance::hidden,
+    crate::creatures::renataki::hidden,
+    crate::creatures::stratholme_named::anastari::hidden,
+    crate::areatrigger::named::timed::hidden_murkdeep,
+    invisible_trigger,
+];
+
 /// Script and GM visibility overrides apply independently of aura detection.
 pub(crate) fn hidden_from_viewers(ctx: &ReducerContext, entity: &WorldEntity) -> bool {
-    crate::encounter::blackrock_depths::arena::hidden(ctx, entity)
-        || crate::creatures::regional_ai::hidden(entity)
-        || crate::creatures::aq_actors::hidden(ctx, entity)
-        || crate::encounter::dungeons::scholomance::hidden(entity)
-        || crate::gameobject::endurance::hidden(entity)
-        || crate::creatures::malfurion::hidden(ctx, entity)
-        || crate::creatures::renataki::hidden(entity)
-        || crate::creatures::stratholme_named::anastari::hidden(entity)
-        || crate::creatures::spirit_shade::hidden(ctx, entity)
-        || crate::creatures::blackwing::victor::hidden(ctx, entity)
-        || crate::creatures::viscidus::hidden(ctx, entity)
-        || crate::creatures::ouro::hidden(ctx, entity)
-        || crate::areatrigger::named::timed::hidden_murkdeep(entity)
-        || invisible_trigger(entity)
+    OF_ROW.iter().any(|hidden| hidden(entity))
+        || SCRIPTED
+            .iter()
+            .any(|(may, hidden)| may(entity) && hidden(ctx, entity))
+}
+
+/// Whether [`hidden_from_viewers`] can be true while the row of the unit stays as it is.
+fn may_hide_from_viewers(entity: &WorldEntity) -> bool {
+    OF_ROW.iter().any(|hidden| hidden(entity)) || SCRIPTED.iter().any(|(may, _)| may(entity))
 }
 
 /// vmangos `Creature::IsVisibleInGridForPlayer`: a CREATURE_FLAG_EXTRA_INVISIBLE creature is
@@ -256,14 +286,12 @@ impl AoiViewer {
     }
 }
 
-// Use one camera position and one model lookup throughout a viewer pass.
+// Use one camera position throughout a viewer pass.
 struct Sight {
     viewer: WorldEntity,
     eye: Position,
     radius: f32,
     gm: bool,
-    // Keyed by display, scale bits and `is_player`.
-    radii: RefCell<HashMap<(u32, u32, bool), f32>>,
 }
 
 impl Sight {
@@ -298,19 +326,6 @@ impl Sight {
             viewer,
             eye,
             radius,
-            radii: RefCell::default(),
-        })
-    }
-
-    fn radius_of(&self, ctx: &ReducerContext, subject: &Subject) -> f32 {
-        *subject.radius.get_or_init(|| {
-            let unit = subject.unit;
-            let model = (unit.display_id, unit.scale_x.to_bits(), unit.is_player());
-            *self
-                .radii
-                .borrow_mut()
-                .entry(model)
-                .or_insert_with(|| bounding_radius(ctx, unit))
         })
     }
 
@@ -331,8 +346,7 @@ impl Sight {
         };
         let (dx, dy) = (self.eye.x - at.x, self.eye.y - at.y);
         let near = distance + self.radius;
-        if !within_range(dx, dy, near) && !within_range(dx, dy, near + self.radius_of(ctx, subject))
-        {
+        if !within_range(dx, dy, near) && !within_range(dx, dy, near + subject.radius(ctx)) {
             return false;
         }
         if subject.hidden(ctx)
@@ -1265,22 +1279,18 @@ fn refresh_viewer_scope(ctx: &ReducerContext, viewer: &AoiViewer, entering: bool
         .map(|grant| ((grant.layer, grant.entity_guid), grant))
         .collect();
     let mut wanted = BTreeSet::from([(WORLD_ENTITY, viewer.guid)]);
-    let mut unit = |entity: WorldEntity| {
-        // A spline may be anywhere in its stored cell. Skip expensive model
-        // and aura reads for cells outside the circle even at their near edge.
+    // A spline may be anywhere in its stored cell. Skip expensive model
+    // and aura reads for cells outside the circle even at their near edge.
+    let sees = |entity: &WorldEntity| {
         let limit =
             creature_range(viewer.map_id, entity.visibility_milliyards, true) + 2. * GRID_CELL_SIZE;
-        if (view.eye.x - entity.x)
-            .abs()
-            .max((view.eye.y - entity.y).abs())
-            > limit
-        {
-            return;
-        }
-        let key = (WORLD_ENTITY, entity.guid);
-        if view.sees(ctx, &Subject::of(&entity), existing.contains_key(&key)) {
-            wanted.insert(key);
-        }
+        let (dx, dy) = (view.eye.x - entity.x, view.eye.y - entity.y);
+        dx.abs().max(dy.abs()) <= limit
+            && view.sees(
+                ctx,
+                &Subject::of(entity),
+                existing.contains_key(&(WORLD_ENTITY, entity.guid)),
+            )
     };
     let cells = |padding: f32| {
         let radius = object_range(viewer.map_id, 0., true) + view.radius + padding;
@@ -1288,24 +1298,21 @@ fn refresh_viewer_scope(ctx: &ReducerContext, viewer: &AoiViewer, entering: bool
             .flat_map(|(x, low, high)| column_ranges(x, low, high))
             .map(|cells| (viewer.map_id, viewer.instance_id, cells))
     };
+    let units = ctx.db.game_world_entity();
     // Unit display radii vary. Objects use the fixed world-object radius.
-    for cells in cells(GRID_CELL_SIZE) {
-        for entity in ctx
-            .db
-            .game_world_entity()
-            .by_cell()
-            .filter(cells)
-            .filter(|e| e.visibility_milliyards == 0)
+    let here = (viewer.map_id, viewer.instance_id) == (view.viewer.map_id, view.viewer.instance_id);
+    for near in held::units_in(ctx, cells(GRID_CELL_SIZE).filter(|_| here)) {
+        let key = (WORLD_ENTITY, near.guid);
+        if view
+            .of_footprint(&near, existing.contains_key(&key))
+            .unwrap_or_else(|| units.guid().find(near.guid).is_some_and(|unit| sees(&unit)))
         {
-            unit(entity);
+            wanted.insert(key);
         }
     }
-    for entity in ctx.db.game_world_entity().by_visibility().filter((
-        viewer.map_id,
-        viewer.instance_id,
-        1u32..,
-    )) {
-        unit(entity);
+    let far = (viewer.map_id, viewer.instance_id, 1u32..);
+    for entity in units.by_visibility().filter(far).filter(sees) {
+        wanted.insert((WORLD_ENTITY, entity.guid));
     }
     for cells in cells(OBJECT_RADIUS) {
         for object in ctx.db.game_gameobject().by_cell().filter(cells.clone()) {
