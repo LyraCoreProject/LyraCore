@@ -179,10 +179,6 @@ pub fn debug_verify_relay_arrival_placement(
         .iter()
         .find(|arrival| arrival.source_guid == source_guid)
         .ok_or_else(|| "the relay scheduled no arrival".to_string())?;
-    ctx.db
-        .game_creature_ai_relay_arrival()
-        .scheduled_id()
-        .delete(arrival.scheduled_id);
     let destination = (arrival.x, arrival.y, arrival.z);
     crate::creatures::run_relay_arrival(ctx, arrival);
 

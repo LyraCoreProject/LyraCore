@@ -1354,20 +1354,29 @@ pub(crate) fn verify_catalogue_reap_for_debug(
 ) -> Result<(), String> {
     const AT_ONCE: u32 = 90_106;
     const WAITING: u32 = 90_107;
+    const TERMINATED: u32 = 90_108;
+    const REPLACED: u32 = 90_109;
     let definitions = ctx.db.game_creature_ai_relay_definition();
     let load = |stand_state: u8| {
-        let packed = [(AT_ONCE, 0), (WAITING, 60_000)]
-            .map(|(id, offset_ms)| {
-                let steps = format!("{offset_ms},0,0,source>source,set-stand-state:{stand_state}");
-                let version = encoded_definition_version(
-                    &id.to_string(),
-                    "parallel",
-                    "map-or-instance",
-                    &steps,
-                );
-                format!("{id}@{version}@parallel@map-or-instance@{steps}")
-            })
-            .join("\n");
+        let stand = format!("set-stand-state:{stand_state}");
+        let packed = [
+            (AT_ONCE, "parallel", 0, stand.as_str()),
+            (WAITING, "parallel", 60_000, stand.as_str()),
+            (
+                TERMINATED,
+                "parallel",
+                60_000,
+                "terminate-if-present:source",
+            ),
+            (REPLACED, "replace", 60_000, stand.as_str()),
+        ]
+        .map(|(id, concurrency, offset_ms, instruction)| {
+            let steps = format!("{offset_ms},0,0,source>source,{instruction}");
+            let version =
+                encoded_definition_version(&id.to_string(), concurrency, "map-or-instance", &steps);
+            format!("{id}@{version}@{concurrency}@map-or-instance@{steps}")
+        })
+        .join("\n");
         load_definition_catalogue(ctx, &packed)?;
         current_catalogue_version(ctx).ok_or("the fixture catalogue is empty".to_string())
     };
@@ -1376,6 +1385,13 @@ pub(crate) fn verify_catalogue_reap_for_debug(
             return Ok(());
         }
         Err(format!("{what}: expected present = {present}"))
+    };
+    let runs = ctx.db.game_creature_ai_relay_run();
+    let run_when_due = |run_id: u64| {
+        let mut run = runs.id().find(run_id).ok_or("the waiting run is gone")?;
+        run.started_at = Timestamp::UNIX_EPOCH;
+        runs.id().update(run);
+        advance_run(ctx, run_id)
     };
 
     let old = load(1)?;
@@ -1401,14 +1417,67 @@ pub(crate) fn verify_catalogue_reap_for_debug(
         true,
     )?;
 
-    let runs = ctx.db.game_creature_ai_relay_run();
-    let mut run = runs.id().find(old_run).ok_or("the old run is gone")?;
-    run.started_at = Timestamp::UNIX_EPOCH;
-    runs.id().update(run);
-    advance_run(ctx, old_run)?;
+    run_when_due(old_run)?;
     expect("the old catalogue after its last run", old, false)?;
     expect("an unused version after a scan", UNUSED, false)?;
-    expect("the current catalogue", new, true)
+    expect("the current catalogue", new, true)?;
+
+    let old = new;
+    let terminated = start_imported_relay(ctx, TERMINATED, source_guid, 0, 1, old)?;
+    let new = load(4)?;
+    expect("the catalogue of a run to terminate", old, true)?;
+    run_when_due(terminated)?;
+    expect("the old catalogue after a terminated run", old, false)?;
+
+    let old = new;
+    let source = ctx
+        .db
+        .game_world_entity()
+        .guid()
+        .find(source_guid)
+        .ok_or("the fixture source is missing")?;
+    let (x, y, z) = crate::world::position(ctx, &source).point();
+    let arrival = ctx
+        .db
+        .game_creature_ai_relay_arrival()
+        .insert(RelayArrival {
+            scheduled_id: 0,
+            scheduled_at: crate::time::schedule_time(
+                ctx,
+                crate::time::now(ctx) + std::time::Duration::from_secs(60),
+            ),
+            map_id: source.map_id,
+            instance_id: source.instance_id,
+            source_guid,
+            selected_guid: 0,
+            parent_run_id: 0,
+            relay_id: AT_ONCE,
+            catalogue_version: old,
+            lifetime: RelayLifetime::MapOrInstance,
+            saved_random_state: 1,
+            spline_id: 0,
+            x,
+            y,
+            z,
+        });
+    let new = load(5)?;
+    expect("the catalogue of a waiting arrival", old, true)?;
+    // As at the Host, the fired row is still in its table.
+    run_relay_arrival(ctx, arrival);
+    expect("the old catalogue after its last arrival", old, false)?;
+
+    let old = new;
+    start_imported_relay(ctx, REPLACED, source_guid, 0, 1, old)?;
+    let new = load(6)?;
+    start_imported_relay(ctx, REPLACED, source_guid, 0, 2, old)?;
+    expect("the catalogue of a replacement run", old, true)?;
+    start_imported_relay(ctx, REPLACED, source_guid, 0, 3, new)?;
+    expect(
+        "the old catalogue after its last run is replaced",
+        old,
+        false,
+    )?;
+    expect("the current catalogue at the end", new, true)
 }
 
 /// Replaces the catalogue. A line is `table,script_id;steps`; `table` indexes `ScriptTable::ALL`.
@@ -3054,7 +3123,7 @@ fn run_due_steps(ctx: &ReducerContext, run_id: u64) -> Result<(), String> {
                     let terminate_now = termination_matches(terminate.when, present);
                     if terminate_now {
                         cancel_run_tree(ctx, run_id);
-                        return Ok(());
+                        reap_after_use(ctx, [fresh.catalogue_use()]);
                     }
                     Ok(())
                 }
