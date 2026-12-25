@@ -1166,6 +1166,17 @@ pub fn realm_party_command_answered(
     Ok(())
 }
 
+/// The connection and revision of each Realm Chat Line that this World Shard has no answer to yet.
+pub(super) fn unsettled_lines(ctx: &ReducerContext) -> Vec<(u128, u64)> {
+    super::peer_call::unsettled::<Message>(ctx)
+        .into_iter()
+        .filter_map(|(_, message)| match message {
+            Message::Chat(call) => Some((call.character.connection, call.character.revision)),
+            _ => None,
+        })
+        .collect()
+}
+
 /// Party work that removing `shard` would strand: kind 7 calls to it and rows from before them.
 pub(crate) fn pending_toward(ctx: &ReducerContext, shard: Identity) -> usize {
     super::peer_call::unsettled::<Message>(ctx)

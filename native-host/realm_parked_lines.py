@@ -281,6 +281,12 @@ def check_lines_before_the_end(host, world, speaker, account, client, guid, rece
     def heard_once(lines):
         messages = [message for _, message in lines]
         packets = []
+        while True:
+            # Read in this order: the record may go only once no line waits.
+            held = away()
+            if not waiting():
+                break
+            assert held, 'the end of the World Session overtook a waiting line'
         host.wait_until(lambda: packets.extend(speaker.collect()) or len(heard(packets, messages)) >= len(lines),
                         'a line sent before the World Session ended was lost')
         return lambda: packets.extend(speaker.collect()) or heard(packets, messages) == lines

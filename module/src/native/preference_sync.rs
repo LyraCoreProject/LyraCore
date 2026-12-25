@@ -161,31 +161,41 @@ pub(super) fn publish_returning(
     }
 }
 
-pub(super) fn pending(ctx: &ReducerContext, connection: ConnectionId) -> bool {
-    ctx.db
+/// The call the end of the World Session waits for. The Host drops a call whose result reducer
+/// traps, so a record without its call holds nothing.
+fn held(ctx: &ReducerContext, connection: ConnectionId) -> Option<PendingPreferences> {
+    let row = ctx
+        .db
         .game_pending_preferences()
         .connection_id()
-        .find(connection)
-        .is_some()
+        .find(connection)?;
+    let call = (connection.to_u128(), row.revision);
+    let unsettled = peer_call::unsettled::<Update>(ctx)
+        .iter()
+        .any(|(_, update)| (update.connection, update.revision) == call)
+        || super::realm_party::unsettled_lines(ctx).contains(&call);
+    unsettled.then_some(row)
+}
+
+pub(super) fn pending(ctx: &ReducerContext, connection: ConnectionId) -> bool {
+    held(ctx, connection).is_some()
 }
 
 pub(super) fn defer_close(ctx: &ReducerContext, connection: ConnectionId) -> bool {
-    let pending = ctx.db.game_pending_preferences();
-    let Some(mut row) = pending.connection_id().find(connection) else {
+    let Some(mut row) = held(ctx, connection) else {
         return false;
     };
     row.closed = true;
-    pending.connection_id().update(row);
+    ctx.db
+        .game_pending_preferences()
+        .connection_id()
+        .update(row);
     true
 }
 
 /// Whether the connection closed here and its report still waits for the last call's answer.
 pub(super) fn close_deferred(ctx: &ReducerContext, connection: ConnectionId) -> bool {
-    ctx.db
-        .game_pending_preferences()
-        .connection_id()
-        .find(connection)
-        .is_some_and(|row| row.closed)
+    held(ctx, connection).is_some_and(|row| row.closed)
 }
 
 /// The call `hold_end` recorded with `revision` has its answer. Sends the end that waited for it.
