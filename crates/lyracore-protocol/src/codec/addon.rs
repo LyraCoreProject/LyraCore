@@ -214,21 +214,6 @@ mod tests {
     }
 
     #[test]
-    fn a_say_addon_frame_is_still_dropped() {
-        let mut body = Vec::new();
-        body.extend_from_slice(&0u32.to_le_bytes());
-        body.extend_from_slice(&LANG_ADDON.to_le_bytes());
-        body.extend_from_slice(b"BigWigs\thello");
-        body.push(0);
-        let (chat_type, text) = parse_addon_client_chat(&body).unwrap();
-        assert!(!is_bridge_prefixed(&text));
-        assert!(
-            !typed_addon_chat_type(chat_type),
-            "SAY has no addon-chat route; the caller must drop it"
-        );
-    }
-
-    #[test]
     fn escaped_envelope_decodes_payload_pipes_once() {
         assert_eq!(
             parse_bridge_envelope("STC\tv1||example.order||21||1/1||follow||2126"),

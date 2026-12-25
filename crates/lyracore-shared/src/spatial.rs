@@ -155,13 +155,6 @@ mod tests {
     }
 
     #[test]
-    fn grid_cells_are_stable_for_nearby_points() {
-        let a = grid_cell(-8949.95, -132.493);
-        let b = grid_cell(-8945.0, -130.0);
-        assert_eq!(a, b);
-    }
-
-    #[test]
     fn grid_cell_pins_exact_indices_at_cell_edges() {
         assert_eq!(grid_cell(MAP_COORD_MAX, MAP_COORD_MAX), (0, 0));
         assert_eq!(

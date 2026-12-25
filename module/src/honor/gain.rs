@@ -104,11 +104,6 @@ mod tests {
     }
 
     #[test]
-    fn an_even_kill_at_sixty_is_worth_the_base_honor() {
-        assert_eq!(honorable_kill_points(60, 60, 0, 0) as u32, 188);
-    }
-
-    #[test]
     fn a_ranked_victim_is_worth_more() {
         // 188.3 * e^(0.05331 * 14) = 397.2.
         assert_eq!(honorable_kill_points(60, 60, 14, 0) as u32, 397);

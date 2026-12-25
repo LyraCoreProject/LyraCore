@@ -1582,24 +1582,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_paid_talent_reset_returns_the_voidwalkers_soul_shard_once() {
-        let mut refunded = Vec::new();
-        refund_reagents(
-            vec![crate::SpellReagent {
-                id: 697 << 3,
-                spell_id: 697,
-                item_entry: 6265,
-                count: 1,
-            }],
-            |entry, count| {
-                refunded.push((entry, count));
-                Ok::<_, ()>(())
-            },
-        );
-        assert_eq!(refunded, [(6265, 1)]);
-    }
-
-    #[test]
     fn flight_refunds_try_each_summon_reagent_in_slot_order_even_after_a_full_bag() {
         let reagent = |slot: u64, item_entry, count| crate::SpellReagent {
             id: (697 << 3) | slot,

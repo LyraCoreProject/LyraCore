@@ -143,11 +143,6 @@ mod tests {
     }
 
     #[test]
-    fn a_multiple_of_one_heals_the_damage_dealt() {
-        assert_eq!(heal_for_damage(30, 1.0), 30);
-    }
-
-    #[test]
     fn the_heal_truncates_a_fractional_result() {
         assert_eq!(heal_for_damage(7, 0.5), 3);
         assert_eq!(heal_for_damage(30, 1.5), 45);

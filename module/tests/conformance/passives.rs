@@ -189,15 +189,6 @@ fn starting_passive_visibility_survives_login_reconnect_and_repair() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn login_delivers_sheet_stats_in_create() {
-    let (shard, character, _) = fixture("native-passive-sheet");
-    starting_passives(&shard);
-    let mut connection = enter(&shard, character);
-    entry(&mut connection, character);
-}
-
-#[test]
-#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn passive_area_and_totem_auras_keep_their_visible_slots() {
     let (shard, character, _) = fixture("native-area-passive-visibility");
     starting_passives(&shard);

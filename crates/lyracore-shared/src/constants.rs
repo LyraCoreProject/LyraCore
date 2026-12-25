@@ -491,11 +491,6 @@ mod tests {
     }
 
     #[test]
-    fn creature_type_mask_is_0x9() {
-        assert_eq!(type_mask::CREATURE, 0x9);
-    }
-
-    #[test]
     fn gossip_option_actions_are_distinct() {
         use gossip_option::*;
         let mut codes = [

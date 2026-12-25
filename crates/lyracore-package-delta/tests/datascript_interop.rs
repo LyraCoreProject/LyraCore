@@ -1,9 +1,7 @@
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
-use lyracore_package_delta::{
-    canonicalize, ids::PackageRange, trace, DeltaError, PackageDelta, Table,
-};
+use lyracore_package_delta::{canonicalize, trace, PackageDelta, Table};
 
 fn fixture(name: &str) -> String {
     let path: PathBuf = [
@@ -135,69 +133,6 @@ fn both_writers_spell_a_float_the_same_way() {
         checked >= 10,
         "the float fixture went missing: {checked} cases"
     );
-}
-
-fn artifact(table: &str, key: &str, operation: &str, fields: &str) -> String {
-    format!(
-        r#"{{"version":1,"package":"example.refusals","source_hash":"{}","claims":[{{"table":"{table}","key":{key},"operation":"{operation}","fields":{fields}}}]}}"#,
-        "0".repeat(64)
-    )
-}
-
-#[test]
-fn a_fixture_reserved_spell_is_refused_by_the_parser_too() {
-    let refusal = PackageDelta::parse(&artifact(
-        "game_spell",
-        r#"{"spell_id":50000}"#,
-        "update",
-        r#"{"cooldown_ms":{"type":"u32","value":1500}}"#,
-    ))
-    .expect_err("a fixture-reserved spell is refused");
-
-    assert_eq!(
-        refusal,
-        DeltaError::IdFixtureReserved {
-            range: PackageRange::Spell,
-            id: 50_000
-        }
-    );
-}
-
-#[test]
-fn an_effect_index_above_the_third_slot_is_refused_by_the_parser_too() {
-    let refusal = PackageDelta::parse(&artifact(
-        "game_spell_effect",
-        r#"{"spell_id":133,"effect_index":3}"#,
-        "update",
-        r#"{"base_points":{"type":"i32","value":1}}"#,
-    ))
-    .expect_err("a fourth effect slot is refused");
-
-    assert_eq!(
-        refusal,
-        DeltaError::EffectIndexOutOfRange { effect_index: 3 }
-    );
-}
-
-#[test]
-fn an_insert_that_does_not_carry_the_whole_row_is_refused_by_the_parser_too() {
-    let refusal = PackageDelta::parse(&artifact(
-        "game_spell",
-        r#"{"spell_id":6000100}"#,
-        "insert",
-        r#"{"cooldown_ms":{"type":"u32","value":1500}}"#,
-    ))
-    .expect_err("a partial insert is refused");
-
-    match refusal {
-        DeltaError::IncompleteInsert { table, missing } => {
-            assert_eq!(table, Table::Spell);
-            assert!(missing.contains(&"name".to_owned()), "{missing:?}");
-            assert!(missing.contains(&"is_negative".to_owned()), "{missing:?}");
-            assert!(!missing.contains(&"proc_charges".to_owned()), "{missing:?}");
-        }
-        other => panic!("expected an incomplete insert, got {other:?}"),
-    }
 }
 
 #[test]

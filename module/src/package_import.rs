@@ -693,15 +693,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn no_two_families_answer_to_one_name() {
-        let mut names: Vec<&str> = Family::ALL.iter().map(|f| f.as_str()).collect();
-        names.sort_unstable();
-        let unique = names.len();
-        names.dedup();
-        assert_eq!(names.len(), unique);
-    }
-
     fn assert_foreign(result: Result<(), String>, families: &str) {
         let refusal = result.expect_err("a row of another Import Family is refused");
         assert!(

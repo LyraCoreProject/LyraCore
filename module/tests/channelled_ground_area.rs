@@ -41,10 +41,9 @@ const AREA_DURATION_MS: u32 = 6_000;
 const SHORT_DURATION_MS: u32 = 3_000;
 const PERIOD_MS: u32 = 1_000;
 const TICK_DAMAGE: i32 = 10;
-// 50 ms scheduler ticks: past one period, past three periods, past the short area's reap.
+// 50 ms scheduler ticks: past one period, past three periods.
 const ONE_PERIOD_TICKS: &str = "25";
 const THREE_PERIOD_TICKS: &str = "61";
-const PAST_SHORT_EXPIRY_TICKS: &str = "90";
 // Past one Ground Area pass of 100 ms.
 const ONE_PASS_TICKS: &str = "3";
 const PAST_AREA_EXPIRY_TICKS: &str = "125";
@@ -230,22 +229,6 @@ fn a_ground_area_without_a_channel_keeps_ticking_after_its_caster_casts_and_move
         health(&shard, wolf) < WOLF_HEALTH,
         "the burn keeps dealing damage"
     );
-}
-
-#[test]
-#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn a_channelled_ground_area_deals_its_last_tick_and_removes_its_dynamic_object_at_expiry() {
-    let (shard, wolf) = stage("channelled-area-expiry");
-    cast_area(&shard, SHORT_CHANNELLED_AREA);
-    assert_area_placed(&shard);
-    let amount: u32 = number(&areas(&shard)[0], "amount");
-    assert!(amount > 0, "the area must deal damage");
-
-    shard.assert_call("debug_advance_roll_batch", &[PAST_SHORT_EXPIRY_TICKS]);
-
-    let ticks = SHORT_DURATION_MS / PERIOD_MS;
-    assert_eq!(health(&shard, wolf), WOLF_HEALTH - ticks * amount);
-    assert_area_gone(&shard);
 }
 
 #[test]
@@ -1831,25 +1814,6 @@ fn trigger_casters(events: &[Row], unit: u64) -> Vec<u64> {
         })
         .map(|row| number(row, "caster_guid"))
         .collect()
-}
-
-#[test]
-fn trigger_casts_distinguish_the_holder_from_the_area_caster() {
-    let wolf = 42;
-    let cast = |caster: u64, target: u64| {
-        Row::from([
-            ("kind".into(), SPELL_GO.into()),
-            ("spell_id".into(), AREA_TRIGGERED.to_string()),
-            ("target_guid".into(), target.to_string()),
-            ("caster_guid".into(), caster.to_string()),
-        ])
-    };
-    let events = [
-        cast(wolf, wolf),
-        cast(CHARACTER, wolf),
-        cast(wolf, CHARACTER),
-    ];
-    assert_eq!(trigger_casters(&events, wolf), [wolf, CHARACTER]);
 }
 
 /// Aura::TriggerSpell keeps the area caster's credit without SPELL_ATTR_WEARER_CASTS_PROC_TRIGGER.

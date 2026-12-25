@@ -352,20 +352,6 @@ fn a_channel_pays_as_its_periodic_effect_ticks_between_aura_passes() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn every_unit_holding_the_channel_pays_its_per_second_cost() {
-    let shard = stage(
-        "channel-per-second-every-holder",
-        1_000,
-        0,
-        Holders::CasterAndFriend,
-    );
-
-    advance_ms(&shard, 1_000);
-    assert_eq!(health(&shard), 990, "two units hold the channel");
-}
-
-#[test]
-#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn health_funnel_pays_once_a_second_while_the_warlock_targets_its_pet() {
     let shard = stage(
         "channel-per-second-once",

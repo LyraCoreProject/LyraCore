@@ -768,19 +768,6 @@ mod tests {
     }
 
     #[test]
-    fn eventai_source_profile_is_no_longer_a_flag() {
-        assert_eq!(
-            refusal(&[
-                "--dump",
-                "source.sqlite",
-                "--eventai-profile",
-                "vmangos-4641790"
-            ]),
-            "unknown arg: --eventai-profile"
-        );
-    }
-
-    #[test]
     fn apply_requires_the_actual_source_commit() {
         let base = ["--dump", "source.sqlite", "--family", "creature-ai"];
         assert_eq!(

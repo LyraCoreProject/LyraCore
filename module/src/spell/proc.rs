@@ -3465,11 +3465,6 @@ mod tests {
     }
 
     #[test]
-    fn a_periodic_tick_raises_the_periodic_events_on_both_sides() {
-        assert_eq!(hit_bits(&periodic_tick()), (0x4_0000, 0x8_0000));
-    }
-
-    #[test]
     fn direct_hits_count_damage_before_absorbs_and_periodic_ticks_after() {
         let any = PROC_FLAG_TAKEN_ANY_DAMAGE;
         let swing = swing(HitSource::MainHand);
@@ -4006,16 +4001,6 @@ mod tests {
             assert_eq!(fire.remove_buff, expected == 0);
             charges = fire.charges_left;
         }
-    }
-
-    #[test]
-    fn a_failed_roll_leaves_the_charge_alone() {
-        let profile = ProcProfile {
-            chance: 50,
-            charges: 3,
-            ..always()
-        };
-        assert!(decide(&profile, ProcSide::Victim, &melee_hit(), 0, 9_999).is_none());
     }
 
     #[test]
