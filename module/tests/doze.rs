@@ -137,6 +137,8 @@ fn a_letter_an_auction_and_a_respawn_come_due_in_a_dozing_shard() {
     };
     assert!(!respawned());
 
+    // It deletes the auction notices after a second, and the letters take two.
+    shard.clear_schedule("game_event_reaper_schedule");
     shard.assert_call("debug_stage_mail_expiry_fixture", &[]);
     shard.assert_call("debug_stage_auction_expiry_fixture", &[]);
     // Old letters go back in a half-hourly sweep. A delayed letter has its own timer.
