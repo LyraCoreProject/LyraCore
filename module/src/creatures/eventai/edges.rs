@@ -293,10 +293,16 @@ crate::game_hook!(on_aggro, fn creature_ai_on_aggro(ctx, payload) {
     crate::creatures::spell_list::first_pass(ctx, payload.creature_guid);
 });
 
+/// Whether a script or the way home still moves the creature.
+pub(in crate::creatures) fn acts(ctx: &ReducerContext, guid: u64) -> bool {
+    let returning = ctx.db.game_creature_ai_returning_home();
+    returning.creature_guid().find(guid).is_some() || super::relay::runs_script(ctx, guid)
+}
+
 /// vmangos wakes the cells around every active object. In the open world that kept about 5,300
 /// creatures awake with nobody online, so there an active spawn wakes only itself. Two are exceptions,
 /// because they move creatures that would stay behind asleep: Cork Gizelton leads a summoned caravan and Grunt Gargal sends Warlord Goretooth on his round.
-fn active_spawn_wakes_cells(instance_id: u64, entry: u32) -> bool {
+pub(in crate::creatures) fn active_spawn_wakes_cells(instance_id: u64, entry: u32) -> bool {
     const GRUNT_GARGAL: u32 = 9086;
     instance_id != 0 || matches!(entry, crate::creatures::gizelton::CORK | GRUNT_GARGAL)
 }
@@ -382,10 +388,7 @@ crate::game_hook!(on_creature_spawn, fn creature_ai_on_creature_spawn(ctx, paylo
     aq_trash::reset(ctx, &creature);
     // Creature::LoadFromDB and AddToWorld set the initial state before OnSpawn scripts.
     if let Some(spawn) = ctx.db.game_creature_spawn().guid().find(payload.guid) {
-        if spawn.spawn_flags & lyracore_shared::constants::creature_spawn_flags::ACTIVE != 0
-            || patrol::slot(ctx, payload.guid)
-                .is_some_and(|slot| slot.moves_in_formation())
-        {
+        if crate::creatures::patrol_sleep::starts_awake(ctx, &spawn) {
             let mut state = super::mobility::initial_state(payload.guid, spawn.life_seq);
             state.active_object = true;
             state.wakes_cells = active_spawn_wakes_cells(creature.instance_id, creature.entry);

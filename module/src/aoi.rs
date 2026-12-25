@@ -1129,10 +1129,23 @@ fn refresh_viewer(ctx: &ReducerContext, viewer: &AoiViewer) {
     refresh_viewer_scope(ctx, viewer, false);
 }
 
+/// Where each viewer looks from that does not look from its own body.
+pub(crate) fn remote_eyes(ctx: &ReducerContext) -> Vec<(u32, u64, Position)> {
+    let viewers = ctx.db.game_aoi_viewer();
+    let remote = viewers.iter().filter(|viewer| viewer.remote);
+    remote
+        .filter_map(|viewer| {
+            let eye = Sight::new(ctx, &viewer)?.eye;
+            Some((viewer.map_id, viewer.instance_id, eye))
+        })
+        .collect()
+}
+
 fn refresh_viewer_scope(ctx: &ReducerContext, viewer: &AoiViewer, entering: bool) {
     let Some(view) = Sight::new(ctx, viewer) else {
         return;
     };
+    crate::creatures::patrol_sleep::wake_in_sight(ctx, viewer.map_id, viewer.instance_id, view.eye);
     let grants = ctx.db.game_aoi_grant();
     let existing: BTreeMap<_, _> = grants
         .by_viewer()

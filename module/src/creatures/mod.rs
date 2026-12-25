@@ -61,6 +61,7 @@ pub(crate) mod omarion;
 pub(crate) mod onyxia;
 pub(crate) mod ouro;
 pub(crate) mod patrol;
+pub(crate) mod patrol_sleep;
 pub(crate) mod pet;
 pub(crate) mod pet_care;
 pub(crate) mod pet_power;

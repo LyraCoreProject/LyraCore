@@ -50,6 +50,7 @@ pub fn load_rows(
     let replaced_spell_rows =
         family == lyracore_package_delta::SPELL_FAMILY && mode != LoadMode::Insert;
     base_import::load(ctx, &family, &table, mode, &rows)?;
+    crate::creatures::patrol_sleep::forget_imported();
     if replaced_spell_rows {
         crate::package_import::invalidate_spell_provenance(ctx);
     }
