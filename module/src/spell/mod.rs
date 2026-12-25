@@ -100,7 +100,7 @@ pub(crate) use control::{hidden_by_auras, hidden_without_detection};
 pub use control::{BuffStatus, BuffUnavailableReason, ControlReadError, UnitControl};
 pub(crate) use dispel::{check_dispel_target, dispel_target};
 pub(crate) use effects::{
-    absorb_incoming, arm_spell_retaliation, recompute_sheet, recompute_vitals,
+    absorb_incoming, arm_spell_retaliation, recompute_sheet, recompute_sheet_once, recompute_vitals,
 };
 #[cfg(test)]
 pub(crate) use formulas::absorb_draw;
