@@ -562,8 +562,9 @@ and [legacy navigation](danger-zones.md#legacy-navigation) have the removal plan
 
 `prepare_vmap_nav_coverage` derives a vmap generation's Navigation Coverage from its staged
 triangles and the terrain heights active when it runs, and skips a cell that already has coverage.
-The vmap generation id is a digest of the model triangles only, so a terrain import that changes
-heights leaves the same vmap generation active. A navigation activation changes nothing here:
+The vmap generation id is a digest of the stored chunks: the model triangles and the
+[format](schema.md#game_vmap_generation_chunk-modulesrcvmaprs) that packs them. A terrain import that
+changes heights leaves the same vmap generation active. A navigation activation changes nothing here:
 coverage reads no navigation row.
 
 A terrain activation marks the coverage manifests of its map's verified and active vmap

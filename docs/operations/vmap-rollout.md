@@ -36,8 +36,9 @@ with `--no-vmap-approval` and start at step 2 of [Import](#import).
 
 ## Import
 
-1. Publish the Module from the same checkout first. Dry run, then apply. A retry resumes the same
-   generation and adds no duplicate chunk rows. `--apply` deletes every discarded generation of each
+1. Publish the Module from the same checkout first. Dry run, then apply. A retry with the same importer
+   version, client data and profile resumes the same generation and adds no duplicate chunk rows. Any
+   other run makes a new generation and names each [unfinished one](#unfinished-generations). `--apply` deletes every discarded generation of each
    map it imports, before and after it activates the new one, and so also deletes the map's active
    generation once a new one replaces it. The dry run lists those generations, the active one that
    will be replaced, and their chunk bytes, and deletes nothing. The first `--apply` after an
@@ -166,15 +167,39 @@ spacetime call --server "$SPACETIME_SERVER" lyracore -- discard_vmap_generation 
 Deleting rows does not shrink history already written: older snapshots and commit-log segments keep
 the rows until the [history pruner](./disk-policy.md#history-pruner) deletes them.
 
+## Unfinished generations
+
+An import that stops early leaves its generation staging (state 0) or verified (state 1). While one
+exists, `approve_initial_vmap_import` and `set_vmap_enabled true` refuse with "finish or discard pending
+vmap imports". Run the same import again to finish it. This does not work after an update that changes
+the chunk format, such as the one from 0.1.0: the same client data then gives another id.
+
+The dry run and the end of an `--apply` name each unfinished generation of the imported maps that is not
+their own, with the command that discards it. The importer discards none itself, because it can belong to
+an import that is still running. Once no import of that map runs, use the printed command. One call lifts
+the refusal; the next import of the map deletes the rows that are left.
+
+```bash
+spacetime call --server "$SPACETIME_SERVER" lyracore -- discard_vmap_generation <id>
+```
+
 ## Chunk formats
 
 The importer writes each chunk in the shared corners format, which needs much less memory than the
 format of the 0.1.0 importer ([schema](../schema.md#game_vmap_generation_chunk-modulesrcvmaprs)). The
 Module reads both, so a Realm that keeps its old rows works as before. It gains the memory only after
-a new vmap import, which makes a new generation with a new id for each map. If the old generation had
-Navigation Coverage, prepare it again, as after any new generation.
+a new vmap import, which makes a new generation with a new id for each map.
 
-The 0.1.0 Module cannot read the new format. It refuses such a chunk at import. A Realm that goes back to
+That import deletes the old generation with its Navigation Coverage. `nav_coverage_enabled` stays on, but
+walkability on the map then reads navigation without coverage. The importer prints this command for each
+such map, after the map and again at the end. Run it when the import has finished:
+
+```bash
+lyracore-importer --vmap-prepare-coverage <new id> --apply --server "$SPACETIME_SERVER" --db lyracore
+```
+
+The 0.1.0 Module cannot read the new format. It refuses the first append of such an import, and the
+importer then tells you to publish the matching Module. A Realm that goes back to
 0.1.0 with new rows has no static collision until its geometry is imported again with the 0.1.0 importer.
 
 ### Query time

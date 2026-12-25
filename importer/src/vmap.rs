@@ -559,12 +559,19 @@ pub(crate) fn run(
         println!("-- DRY RUN: would stage, append, verify, and activate each map generation, then delete each map's discarded generations");
         for plan in &plans {
             print_generations_to_delete(shard, plan)?;
+            if replaces_coverage(shard, plan)? {
+                println!("-- DRY RUN: {}", coverage_notice(shard, plan));
+            }
+            for notice in unfinished_generations(shard, plan)? {
+                println!("-- DRY RUN: {notice}");
+            }
         }
         return Ok(());
     }
     for plan in &plans {
         plan.require_route_support()?;
     }
+    let mut coverage_notices = Vec::new();
     for plan in &plans {
         if plan.ownership != VmapOwnership::Spatial {
             preflight_instance_ownership(shard, plan.map_id)?;
@@ -574,11 +581,26 @@ pub(crate) fn run(
             remove_discarded_generations(shard, plan.map_id)?;
             continue;
         }
+        // Ask first: the coverage goes with the generation that this run deletes.
+        let replaces_coverage = replaces_coverage(shard, plan)?;
         remove_discarded_generations(shard, plan.map_id)?;
         apply_plan(shard, plan)?;
+        if replaces_coverage {
+            let notice = coverage_notice(shard, plan);
+            println!("vmap: {notice}");
+            coverage_notices.push(notice);
+        }
         remove_discarded_generations(shard, plan.map_id)?;
     }
     print_instance_summary(&plans);
+    for plan in &plans {
+        for notice in unfinished_generations(shard, plan)? {
+            println!("vmap: {notice}");
+        }
+    }
+    for notice in coverage_notices {
+        println!("vmap: {notice}");
+    }
     println!("vmap: applied.");
     Ok(())
 }
@@ -1648,7 +1670,7 @@ fn apply_plan(shard: &Shard, plan: &VmapPlan) -> Result<()> {
             shard.call_reducer_args("activate_vmap_generation", &[json!(plan.generation_id)])?;
             return Ok(());
         }
-        Some(0) | None => {}
+        Some(STAGING) | None => {}
         Some(state) => bail!("vmap generation {generation_id} cannot resume from state {state}"),
     }
     let map_id = plan.map_id.to_string();
@@ -1681,10 +1703,7 @@ fn apply_plan(shard: &Shard, plan: &VmapPlan) -> Result<()> {
             let hex = crate::load::hex_text(&blob);
             let row = format!("{ordinal},{map_id},{cell_x},{cell_y},{hex}");
             if let Some(full) = push_chunk_row(&mut current, &row) {
-                shard.call_reducer_args(
-                    "append_vmap_generation_chunks",
-                    &[json!(plan.generation_id), json!(full)],
-                )?;
+                append_chunks(shard, plan.generation_id, &full)?;
                 batches += 1;
             }
             ordinal += 1;
@@ -1692,16 +1711,28 @@ fn apply_plan(shard: &Shard, plan: &VmapPlan) -> Result<()> {
         })?;
     }
     if !current.is_empty() {
-        shard.call_reducer_args(
-            "append_vmap_generation_chunks",
-            &[json!(plan.generation_id), json!(current)],
-        )?;
+        append_chunks(shard, plan.generation_id, &current)?;
         batches += 1;
     }
     shard.call_reducer_args("verify_vmap_generation", &[json!(plan.generation_id)])?;
     shard.call_reducer_args("activate_vmap_generation", &[json!(plan.generation_id)])?;
     println!("vmap: activated generation {generation_id} after {batches} batch(es), skipping {skipped} already-accepted shard row(s)");
     Ok(())
+}
+
+fn append_chunks(shard: &Shard, generation_id: u64, packed: &str) -> Result<()> {
+    shard
+        .call_reducer_args(
+            "append_vmap_generation_chunks",
+            &[json!(generation_id), json!(packed)],
+        )
+        .map_err(|error| {
+            if format!("{error:#}").contains("VersionMismatch") {
+                error.context("the Shard's Module cannot read this importer's chunk format: publish the Module from this importer's checkout, then run the import again")
+            } else {
+                error
+            }
+        })
 }
 
 /// Adds `row` to the `open` batch, first taking out and returning a batch without room for it.
@@ -1733,6 +1764,46 @@ fn generations_in_state(shard: &Shard, map_id: u32, state: u64) -> Result<Vec<(u
             ))
         })
         .collect()
+}
+
+// Nothing here can tell an abandoned import from one that still runs, so this only names it.
+fn unfinished_generations(shard: &Shard, plan: &VmapPlan) -> Result<Vec<String>> {
+    let map_id = plan.map_id;
+    let mut notices = Vec::new();
+    for state in [STAGING, VERIFIED] {
+        for (id, expected_bytes) in generations_in_state(shard, map_id, state)? {
+            if id != plan.generation_id {
+                notices.push(format!(
+                    "map {map_id}: unfinished generation {id} ({expected_bytes} chunk bytes when complete) is not this run's, and collision cannot be turned on while it exists; once no other import of map {map_id} runs, discard it with: spacetime call --server {} {} -- discard_vmap_generation {id}",
+                    shard.server, shard.db
+                ));
+            }
+        }
+    }
+    Ok(notices)
+}
+
+/// Whether the plan's generation has no Navigation Coverage and takes the place of one that has.
+fn replaces_coverage(shard: &Shard, plan: &VmapPlan) -> Result<bool> {
+    if coverage_manifest_complete(shard, plan.generation_id)?.is_some() {
+        return Ok(false);
+    }
+    // A run that stopped after activation leaves the replaced generation discarded.
+    for state in [ACTIVE, DISCARDED] {
+        for (id, _) in generations_in_state(shard, plan.map_id, state)? {
+            if coverage_manifest_complete(shard, id)?.is_some() {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
+}
+
+fn coverage_notice(shard: &Shard, plan: &VmapPlan) -> String {
+    format!(
+        "map {}: the replaced generation takes its Navigation Coverage with it; after the import, derive it again with: lyracore-importer --vmap-prepare-coverage {} --apply --server {} --db {}",
+        plan.map_id, plan.generation_id, shard.server, shard.db
+    )
 }
 
 fn print_generations_to_delete(shard: &Shard, plan: &VmapPlan) -> Result<()> {
@@ -1880,6 +1951,7 @@ struct GenerationInfo {
     state: u64,
 }
 
+const STAGING: u64 = 0;
 const VERIFIED: u64 = 1;
 const ACTIVE: u64 = 2;
 const DISCARDED: u64 = 3;
@@ -2695,6 +2767,100 @@ mod tests {
                 );
             }
         }
+    }
+
+    fn sql_reply(columns: &[&str], rows: Value) -> (u16, String) {
+        let elements: Vec<Value> = columns
+            .iter()
+            .map(|name| json!({"name": {"some": name}}))
+            .collect();
+        let body = json!([{"schema": {"elements": elements}, "rows": rows}]);
+        (200, body.to_string())
+    }
+
+    // The node stops when its request receiver is dropped, so a caller keeps it.
+    fn node_with(mut replies: Vec<(u16, String)>) -> (Shard, std::sync::mpsc::Receiver<String>) {
+        replies.insert(0, (200, crate::shard::tests::definition().to_string()));
+        crate::shard::tests::node(replies)
+    }
+
+    fn fixture_plan() -> VmapPlan {
+        let spool = VmapSpool::new(78).unwrap();
+        finish_plan(
+            78,
+            "test",
+            "map=78;fixture".into(),
+            spool,
+            0,
+            0,
+            VmapOwnership::Spatial,
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn unfinished_generations_of_other_imports_come_with_the_command_that_discards_them() {
+        let plan = fixture_plan();
+        let columns = ["id", "expected_bytes"];
+        let (shard, _requests) = node_with(vec![
+            sql_reply(&columns, json!([[7003, 4096], [plan.generation_id, 10]])),
+            sql_reply(&columns, json!([[7004, 8192]])),
+        ]);
+        let notices = unfinished_generations(&shard, &plan).unwrap();
+        assert_eq!(notices.len(), 2);
+        for (notice, id) in notices.iter().zip([7003, 7004]) {
+            let command = format!(
+                "spacetime call --server {} realm -- discard_vmap_generation {id}",
+                shard.server
+            );
+            assert!(notice.ends_with(&command), "{notice}");
+        }
+    }
+
+    #[test]
+    fn replaced_navigation_coverage_is_noticed_until_the_new_generation_has_its_own() {
+        let plan = fixture_plan();
+        let generations = |rows| sql_reply(&["id", "expected_bytes"], rows);
+        let manifest = |rows| sql_reply(&["complete"], rows);
+        let replaces = |replies| {
+            let (shard, _requests) = node_with(replies);
+            replaces_coverage(&shard, &plan).unwrap()
+        };
+
+        assert!(replaces(vec![
+            manifest(json!([])),
+            generations(json!([[7001, 10]])),
+            manifest(json!([[true]])),
+        ]));
+        assert!(
+            replaces(vec![
+                manifest(json!([])),
+                generations(json!([[plan.generation_id, 10]])),
+                manifest(json!([])),
+                generations(json!([[7001, 10]])),
+                manifest(json!([[true]])),
+            ]),
+            "a run that stopped after activation"
+        );
+        assert!(!replaces(vec![manifest(json!([[true]]))]));
+        assert!(!replaces(vec![
+            manifest(json!([])),
+            generations(json!([[7001, 10]])),
+            manifest(json!([])),
+            generations(json!([])),
+        ]));
+    }
+
+    #[test]
+    fn a_module_that_cannot_read_the_chunks_asks_for_the_matching_module() {
+        let append = |reply: &str| {
+            let (shard, _requests) = node_with(vec![(530, reply.into())]);
+            format!("{:#}", append_chunks(&shard, 1, "").unwrap_err())
+        };
+        let refusal = append("invalid vmap chunk: VersionMismatch(2)");
+        assert!(refusal.contains("publish the Module"), "{refusal}");
+        assert!(refusal.contains("VersionMismatch(2)"), "{refusal}");
+        assert!(!append("vmap generation is not staging").contains("publish the Module"));
     }
 
     #[test]
