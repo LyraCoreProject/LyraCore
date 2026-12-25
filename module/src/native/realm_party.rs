@@ -650,7 +650,8 @@ pub(super) fn submit(
                 ))
             }
         };
-        return send(
+        let revision = character.revision;
+        let sent = send(
             ctx,
             Message::Chat(ChatCall {
                 character,
@@ -658,7 +659,9 @@ pub(super) fn submit(
                 language,
                 message,
             }),
-        );
+        )?;
+        super::preference_sync::hold_end(ctx, connection, revision);
+        return Ok(sent);
     }
     let (opcode, body) = client_frame(message)?;
     let character = sender(ctx, connection, guid)?;
@@ -1089,7 +1092,18 @@ pub(super) fn answered(
         Outcome::Refused(reason) | Outcome::Undelivered(reason) => Err(reason),
         Outcome::Abandoned(abandonment) => Err(abandonment.reason("not a Peer Shard")),
     };
+    let line = match &message {
+        Message::Chat(ChatCall { character, .. }) => Some((
+            ConnectionId::from_u128(character.connection),
+            character.account_id,
+            character.revision,
+        )),
+        _ => None,
+    };
     settled(ctx, message, result);
+    if let Some((connection, account_id, revision)) = line {
+        super::preference_sync::settled(ctx, connection, account_id, revision);
+    }
     super::peer_call::Answer::Settled
 }
 

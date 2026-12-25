@@ -91,8 +91,8 @@ impl peer_call::Call for Update {
     }
 }
 
-// Return and close use separate IDC streams. Let the last ordered preference write
-// finish first, so dropping the away record cannot invalidate it.
+/// The last preference write or Realm Chat Line of a World Session. Return and close use separate
+/// IDC streams, so they wait for its answer: the Realm Shard refuses it without the away record.
 #[table(accessor = game_pending_preferences, name = "volatile_game_pending_preferences")]
 pub struct PendingPreferences {
     #[primary_key]
@@ -111,13 +111,7 @@ pub(super) fn publish(ctx: &ReducerContext, guid: u64, change: Change) {
     };
     let connection_id = player.connection_id;
     let revision = directory::revision(ctx);
-    let pending = ctx.db.game_pending_preferences();
-    pending.connection_id().delete(connection_id);
-    pending.insert(PendingPreferences {
-        connection_id,
-        revision,
-        closed: false,
-    });
+    hold_end(ctx, connection_id, revision);
     peer_call::send(
         ctx,
         realm,
@@ -129,6 +123,18 @@ pub(super) fn publish(ctx: &ReducerContext, guid: u64, change: Change) {
             change,
         },
     );
+}
+
+/// Makes the end of the World Session wait until `settled` gets `revision`. Peer Calls to the Realm
+/// Shard are answered in order, so the answer to the last one covers those before it.
+pub(super) fn hold_end(ctx: &ReducerContext, connection_id: ConnectionId, revision: u64) {
+    let pending = ctx.db.game_pending_preferences();
+    pending.connection_id().delete(connection_id);
+    pending.insert(PendingPreferences {
+        connection_id,
+        revision,
+        closed: false,
+    });
 }
 
 // The player row is already gone. A write that races the return may reach the Realm
@@ -173,21 +179,41 @@ pub(super) fn defer_close(ctx: &ReducerContext, connection: ConnectionId) -> boo
     true
 }
 
-pub(super) fn answered(ctx: &ReducerContext, update: Update) -> peer_call::Answer {
-    let connection = ConnectionId::from_u128(update.connection);
-    let pending = ctx.db.game_pending_preferences();
-    if let Some(row) = pending
+/// Whether the connection closed here and its report still waits for the last call's answer.
+pub(super) fn close_deferred(ctx: &ReducerContext, connection: ConnectionId) -> bool {
+    ctx.db
+        .game_pending_preferences()
         .connection_id()
         .find(connection)
-        .filter(|row| row.revision == update.revision)
-    {
-        pending.connection_id().delete(connection);
-        if row.closed {
-            realm_shard::report_closed(ctx, connection, update.account);
-        } else if realm_shard::returning(ctx, connection) {
-            realm_shard::resume_return(ctx, connection, update.account);
-        }
+        .is_some_and(|row| row.closed)
+}
+
+/// The call `hold_end` recorded with `revision` has its answer. Sends the end that waited for it.
+pub(super) fn settled(
+    ctx: &ReducerContext,
+    connection: ConnectionId,
+    account_id: u64,
+    revision: u64,
+) {
+    let pending = ctx.db.game_pending_preferences();
+    let Some(row) = pending
+        .connection_id()
+        .find(connection)
+        .filter(|row| row.revision == revision)
+    else {
+        return;
+    };
+    pending.connection_id().delete(connection);
+    if row.closed {
+        realm_shard::report_closed(ctx, connection, account_id);
+    } else if realm_shard::returning(ctx, connection) {
+        realm_shard::resume_return(ctx, connection, account_id);
     }
+}
+
+pub(super) fn answered(ctx: &ReducerContext, update: Update) -> peer_call::Answer {
+    let connection = ConnectionId::from_u128(update.connection);
+    settled(ctx, connection, update.account, update.revision);
     // A retry after a newer write could undo it. IDC already retries transport loss.
     peer_call::Answer::Settled
 }

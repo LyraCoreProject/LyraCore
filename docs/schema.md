@@ -1072,9 +1072,9 @@ account data a client saves with CMSG_UPDATE_ACCOUNT_DATA, as the uncompressed t
 the global settings, bindings and macros (types 0, 2 and 4) per Account, the others per Character.
 Transfer carries the Character's row. On a split Realm the World Session inherits the Realm's
 global sections and tutorial words on entry and carries them through Transfer. Peer Call 69 writes
-changes back. `game_pending_preferences` tracks the last write per connection so logout waits
-for it. At selection, the Realm uses `game_native_recent_logout` to route late Character sections
-to their World until the next authenticated selection request.
+changes back. `game_pending_preferences` tracks the last write or Realm Chat Line per connection so
+the end of the World Session waits for it. At selection, the Realm uses `game_native_recent_logout`
+to route late Character sections to their World until the next authenticated selection request.
 
 `game_chat_channel` is one Chat Channel, keyed by team and lowercase name, with the creator's
 spelling, owner, password and flags. `game_chat_channel_member` is one Channel Membership; its `id`
