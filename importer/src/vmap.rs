@@ -1671,20 +1671,15 @@ fn apply_plan(shard: &Shard, plan: &VmapPlan) -> Result<()> {
             }
             let cell_x = ((key >> 16) & 0xFFFF) as u16;
             let cell_y = (key & 0xFFFF) as u16;
-            let hex: String = blob.iter().map(|b| format!("{b:02x}")).collect();
+            let hex = crate::load::hex_text(&blob);
             let row = format!("{ordinal},{map_id},{cell_x},{cell_y},{hex}");
-            if !current.is_empty() && current.len() + row.len() + 1 > BATCH_BYTES {
+            if let Some(full) = push_chunk_row(&mut current, &row) {
                 shard.call_reducer_args(
                     "append_vmap_generation_chunks",
-                    &[json!(plan.generation_id), json!(current)],
+                    &[json!(plan.generation_id), json!(full)],
                 )?;
                 batches += 1;
-                current.clear();
             }
-            if !current.is_empty() {
-                current.push(';');
-            }
-            current.push_str(&row);
             ordinal += 1;
             Ok(())
         })?;
@@ -1700,6 +1695,17 @@ fn apply_plan(shard: &Shard, plan: &VmapPlan) -> Result<()> {
     shard.call_reducer_args("activate_vmap_generation", &[json!(plan.generation_id)])?;
     println!("vmap: activated generation {generation_id} after {batches} batch(es), skipping {skipped} already-accepted shard row(s)");
     Ok(())
+}
+
+/// Adds `row` to the `open` batch, first taking out and returning a batch without room for it.
+fn push_chunk_row(open: &mut String, row: &str) -> Option<String> {
+    let full = (!open.is_empty() && open.len() + 1 + row.len() > APPEND_BATCH_BYTES)
+        .then(|| std::mem::take(open));
+    if !open.is_empty() {
+        open.push(';');
+    }
+    open.push_str(row);
+    full
 }
 
 fn generations_in_state(shard: &Shard, map_id: u32, state: u64) -> Result<Vec<(u64, u64)>> {
@@ -1850,9 +1856,13 @@ fn matching_generation_state(existing: &serde_json::Value, plan: &VmapPlan) -> R
     Ok(Some(state))
 }
 
-const BATCH_BYTES: usize = 28_000;
+// Packed text needs no JSON escapes, so a batch stays well under the node's 2 MiB body limit.
+const APPEND_BATCH_BYTES: usize = 1024 * 1024;
 
-// Hex-encoded rows must remain below the Linux argv-string limit of about 128 KB.
+// Each covered cell costs the reducer time, so this bounds one transaction, not one request body.
+const COVERAGE_BATCH_BYTES: usize = 28_000;
+
+// Splits a cell into stored shard rows; another value changes generation ids and manifests.
 const MAX_ROW_TRI_BYTES: usize = 20_000;
 
 // The 45-byte spool records occupy at most 22.5 MB per Instance Vmap Slice.
@@ -1939,7 +1949,7 @@ fn coverage_batches(cells: &[(u16, u16)]) -> Vec<Value> {
     for &(x, y) in cells {
         let entry = json!({"cell_x": x, "cell_y": y});
         let entry_bytes = entry.to_string().len() + 1;
-        if !cur.is_empty() && cur_bytes + entry_bytes > BATCH_BYTES {
+        if !cur.is_empty() && cur_bytes + entry_bytes > COVERAGE_BATCH_BYTES {
             batches.push(Value::Array(std::mem::take(&mut cur)));
             cur_bytes = 1;
         }
@@ -2893,6 +2903,31 @@ mod tests {
     }
 
     #[test]
+    fn append_batches_fill_to_the_byte_cap_and_keep_every_row_in_order() {
+        let rows: Vec<String> = (0..60)
+            .map(|ordinal| {
+                let blob = vec![0xab; MAX_ROW_TRI_BYTES];
+                format!("{ordinal},1,65535,65535,{}", crate::load::hex_text(&blob))
+            })
+            .collect();
+        let mut open = String::new();
+        let mut batches: Vec<String> = rows
+            .iter()
+            .filter_map(|row| push_chunk_row(&mut open, row))
+            .collect();
+        batches.push(open);
+
+        // 26 rows of about 40,020 bytes fit in 1 MiB.
+        let counts: Vec<_> = batches.iter().map(|b| b.split(';').count()).collect();
+        assert_eq!(counts, [26, 26, 8]);
+        assert_eq!(batches.join(";"), rows.join(";"));
+        for batch in &batches {
+            let body = serde_json::to_vec(&[json!(u64::MAX), json!(batch)]).unwrap();
+            assert!(body.len() <= crate::shard::NODE_BODY_LIMIT);
+        }
+    }
+
+    #[test]
     fn coverage_batches_split_a_fixture_larger_than_one_batch_and_reassemble_exactly() {
         let cells: Vec<(u16, u16)> = (0..2000u32)
             .map(|i| (i as u16, (i * 7 % 997) as u16))
@@ -2902,8 +2937,8 @@ mod tests {
         for b in &batches {
             let bytes = b.to_string().len();
             assert!(
-                bytes <= BATCH_BYTES,
-                "batch exceeds the byte cap: {bytes} > {BATCH_BYTES}"
+                bytes <= COVERAGE_BATCH_BYTES,
+                "batch exceeds the byte cap: {bytes} > {COVERAGE_BATCH_BYTES}"
             );
         }
         let mut reassembled: Vec<(u16, u16)> = batches
