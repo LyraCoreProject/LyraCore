@@ -39,10 +39,10 @@ fn an_unknown_version_is_refused() {
     );
 
     assert_eq!(
-        ScriptArtifact::parse(&json).expect_err("the artifact is refused"),
-        DeltaError::UnsupportedVersion {
-            found: "9".to_owned()
-        }
+        ScriptArtifact::parse(&json)
+            .expect_err("the artifact is refused")
+            .to_string(),
+        "unsupported version 9 for a Script Artifact; this build implements version 1"
     );
 }
 

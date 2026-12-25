@@ -6,7 +6,7 @@ use crate::ids::{
     PACKAGE_SCRIPT_ID_FLOOR,
 };
 use crate::schema::{FieldType, Table};
-use crate::script::HOOK_EVENT_NAMES;
+use crate::script::{ArtifactKind, HOOK_EVENT_NAMES};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DeltaError {
@@ -16,7 +16,9 @@ pub enum DeltaError {
         found: String,
     },
     UnsupportedVersion {
+        artifact: ArtifactKind,
         found: String,
+        supported: u64,
     },
     MissingMember {
         path: String,
@@ -233,10 +235,13 @@ fn fmt_general(err: &DeltaError, f: &mut fmt::Formatter<'_>) -> fmt::Result {
             "these bytes are {found}, not {expected}; one Package ships each artifact kind in \
              its own file and each is read by its own parser"
         ),
-        DeltaError::UnsupportedVersion { found } => write!(
+        DeltaError::UnsupportedVersion {
+            artifact,
+            found,
+            supported,
+        } => write!(
             f,
-            "unsupported Package Delta version {found}; this build implements version {}",
-            crate::delta::DELTA_VERSION
+            "unsupported version {found} for {artifact}; this build implements version {supported}"
         ),
         DeltaError::MissingMember { path } => write!(f, "missing member `{path}`"),
         DeltaError::UnexpectedMember { path, member } => {
