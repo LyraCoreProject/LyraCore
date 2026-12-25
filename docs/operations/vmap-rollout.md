@@ -28,16 +28,36 @@ with `--no-vmap-approval` and start at step 2 of [Import](#import).
   `deadmines-entry-exit` Instance Vmap Slice (Map 36, cells x 511 to 513 and y 522 to 524). The slice
   supplies no terrain, Navigation Coverage or collision for the rest of Deadmines.
 - Run `lyracore sql` in the project folder or the Source Checkout. On a Release, `spacetime` is not
-  on your PATH: `lyracore import` prints the Release's own command, up to the `--`. Use it in place
-  of `spacetime call --server "$SPACETIME_SERVER" lyracore --` on this page. `lyracore-importer` is
-  in the Release's `libexec/` folder.
+  on your PATH, and `lyracore-importer` is in the Release's `libexec/` folder.
+  [Printed commands](#printed-commands) has the form to use for both, here and in the importer's
+  messages.
 - Record the module and importer commit, the client-data identity, the maintenance window, the
   operator and the importer output.
 
+## Printed commands
+
+This page and the importer give the short form of `spacetime` and `lyracore-importer` commands. Both
+need the Realm's Operator token, which is in `.lyracore/native-cli.toml` in the project folder.
+
+On a Release, set `RELEASE` to the folder that holds its `release.json`. Then run the commands in the
+project folder in this form:
+
+```bash
+"$RELEASE/libexec/spacetime" --config-path .lyracore/native-cli.toml \
+  call --server "$SPACETIME_SERVER" lyracore -- discard_vmap_generation <id>
+
+LYRACORE_SPACETIME_CONFIG_PATH=.lyracore/native-cli.toml "$RELEASE/libexec/lyracore-importer" \
+  --vmap-prepare-coverage <new id> --apply --server "$SPACETIME_SERVER" --db lyracore
+```
+
+In a Source Checkout, add the same `--config-path` and `LYRACORE_SPACETIME_CONFIG_PATH` to your own
+`spacetime` and `lyracore-importer`.
+
 ## Import
 
-1. Publish the Module from the same checkout first. Dry run, then apply. A retry resumes the same
-   generation and adds no duplicate chunk rows. `--apply` deletes every discarded generation of each
+1. Publish the Module from the same checkout first. Dry run, then apply. A retry with the same importer
+   version, client data and profile resumes the same generation and adds no duplicate chunk rows. Any
+   other run makes a new generation and names each [unfinished one](#unfinished-generations). `--apply` deletes every discarded generation of each
    map it imports, before and after it activates the new one, and so also deletes the map's active
    generation once a new one replaces it. The dry run lists those generations, the active one that
    will be replaced, and their chunk bytes, and deletes nothing. The first `--apply` after an
@@ -165,6 +185,62 @@ spacetime call --server "$SPACETIME_SERVER" lyracore -- discard_vmap_generation 
 
 Deleting rows does not shrink history already written: older snapshots and commit-log segments keep
 the rows until the [history pruner](./disk-policy.md#history-pruner) deletes them.
+
+## Unfinished generations
+
+An import that stops early leaves its generation staging (state 0) or verified (state 1). While one
+exists, `approve_initial_vmap_import` and `set_vmap_enabled true` refuse with "finish or discard pending
+vmap imports". Run the same import again to finish it. This does not work after an update that changes
+the chunk format, such as the one from 0.1.0: the same client data then gives another id.
+
+The dry run and the end of an `--apply` name each unfinished generation of the imported maps that is not
+their own, with the command that discards it. The importer discards none itself, because it can belong to
+an import that is still running. Once no import of that map runs, use the command in its
+[full form](#printed-commands). One call lifts
+the refusal; the next import of the map deletes the rows that are left.
+
+```bash
+spacetime call --server "$SPACETIME_SERVER" lyracore -- discard_vmap_generation <id>
+```
+
+## Chunk formats
+
+The importer writes each chunk in the shared corners format, which needs much less memory than the
+format of the 0.1.0 importer ([schema](../schema.md#game_vmap_generation_chunk-modulesrcvmaprs)). The
+Module reads both, so a Realm that keeps its old rows works as before. It gains the memory only after
+a new vmap import, which makes a new generation with a new id for each map.
+
+That import deletes the old generation with its Navigation Coverage. `nav_coverage_enabled` stays on, but
+walkability on the map then reads navigation without coverage. The importer prints this command for each
+such map, after the map and again at the end, also when a later map fails. Run it in its
+[full form](#printed-commands) when the import has finished:
+
+```bash
+lyracore-importer --vmap-prepare-coverage <new id> --apply --server "$SPACETIME_SERVER" --db lyracore
+```
+
+The 0.1.0 Module cannot read the new format. It refuses the first append of such an import, and the
+importer then tells you to publish the matching Module. A Realm that goes back to
+0.1.0 with new rows has no static collision until its geometry is imported again with the 0.1.0 importer.
+
+### Query time
+
+This compares one line of sight query over a synthetic building in both formats. It needs no Realm:
+
+```bash
+cargo test --release -p lyracore-shared collision_query_time -- --ignored --nocapture
+```
+
+This packs the whole stock world from a client, checks that both formats give the same triangles, and
+prints their size and decode time. It writes no Realm. The spool needs a few GB under `TMPDIR`:
+
+```bash
+LYRACORE_CLIENT_DATA="$CLIENT_DATA" cargo test --release -p lyracore-importer \
+  --bin lyracore-importer stock_collision_formats -- --ignored --nocapture
+```
+
+On a Realm, `debug_bench_los` with `exact` true times the same queries in the Module. Run it before and
+after the new import.
 
 ## Movement height checks
 
