@@ -399,9 +399,9 @@ fn gains(ctx: &ReducerContext, area: &Area) -> Vec<WorldEntity> {
 
 /// vmangos `AnyCreatureGroupMembersInObjectRangeCheck` also admits a member's summons.
 fn creature_group_units(ctx: &ReducerContext, area: &Area) -> Vec<WorldEntity> {
-    use crate::creatures::patrol::group_leader;
+    use crate::creatures::patrol::group_leader_of;
     let caster = &area.caster;
-    let group = group_leader(ctx, caster.guid);
+    let group = group_leader_of(ctx, caster);
     crate::helpers::area_candidates(
         ctx,
         caster.map_id,
@@ -423,13 +423,13 @@ fn belongs_to_group(
     caster: &WorldEntity,
     unit: &WorldEntity,
 ) -> bool {
-    use crate::creatures::patrol::group_leader;
+    use crate::creatures::patrol::{group_leader, group_leader_of};
     creature_group_member(
         group,
         unit.faction_template == caster.faction_template,
         |leader| {
             !unit.is_player()
-                && (group_leader(ctx, unit.guid) == Some(leader)
+                && (group_leader_of(ctx, unit) == Some(leader)
                     || (unit.owner_guid != 0 && group_leader(ctx, unit.owner_guid) == Some(leader)))
         },
     )
