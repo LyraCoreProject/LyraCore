@@ -270,6 +270,11 @@ jobs:
       - name: Run the native checks
         run: |
           chmod +x "$RUNNER_TEMP/host/spacetimedb-standalone"
+          # Every Host of this run takes the Module's compiled code from one cache, so one Host compiles it
+          # before the groups start. Checks that need their own empty cache keep one.
+          export LYRACORE_CHECK_WASM_CACHE="$RUNNER_TEMP/wasmtime-cache"
+          python3 native-host/check.py --host "$RUNNER_TEMP/host/spacetimedb-standalone" \
+            --module "$RUNNER_TEMP/module/lyracore_module.wasm" --warm-cache
           groups=(
             "shared checks|"
             "Login Queue and development reload|admission-wait reload"
