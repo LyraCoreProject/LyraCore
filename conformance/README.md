@@ -356,8 +356,7 @@ uncommitted changes shows `unverified (dirty tree)` and contributes no pass to s
 Real-client cells come only from the ledger, never from a report.
 
 Counts use unique opcode values; the denominator is every row of `client-requests-5875.tsv`.
-Neither opcode claims nor the unavailable count (from `module/src/native/unavailable.rs`) prove
-conformance.
+Opcode claims do not prove conformance.
 
 ### Result schema version 2
 
