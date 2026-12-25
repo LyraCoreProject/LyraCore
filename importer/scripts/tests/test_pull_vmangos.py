@@ -144,6 +144,25 @@ class FetchTests(unittest.TestCase):
         self.assertNotIn("--pinned", str(raised.exception))
         self.assertFalse((self.output / "current.json").exists())
 
+    def test_an_unusable_local_file_names_the_variable_and_the_way_out(self):
+        self.pin()
+        wrong = self.root / "old.sqlite"
+        wrong.write_bytes(b"older snapshot")
+        for path in [wrong, self.root / "absent.sqlite"]:
+            with self.subTest(path=path), patch.dict(os.environ, {"LYRACORE_VMANGOS_SQLITE": str(path)}), \
+                    self.assertRaises(ValueError) as raised:
+                FETCH.fetch_locked(self.output, self.lock)
+            message = str(raised.exception)
+            self.assertIn(f"LYRACORE_VMANGOS_SQLITE is set to {path}", message)
+            self.assertIn("Unset LYRACORE_VMANGOS_SQLITE", message)
+            self.assertNotIn(".fetch-", message)
+
+    def test_an_accepted_end_date_stays_out_of_the_fetch_report(self):
+        self.pin()
+        FETCH.write_json(self.lock, {**FETCH.read_lock(self.lock), "accepted_end": {"date": "2027-02-24"}})
+        with patch.dict(os.environ, {"LYRACORE_VMANGOS_SQLITE": str(self.root / "fixture.sqlite")}):
+            self.assertNotIn("accepted_end", FETCH.fetch_locked(self.output, self.lock))
+
     def test_a_copy_from_another_project_replaces_an_expired_download(self):
         data = self.pin()
         with patch.dict(os.environ, {"LYRACORE_VMANGOS_SQLITE": ""}), \

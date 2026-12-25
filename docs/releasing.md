@@ -56,8 +56,9 @@ the repository, and a checkout of that branch.
    - the `--version` command in
      [Troubleshooting](./troubleshooting.md#the-installer-cannot-list-the-releases)
 
-   Check how long GitHub keeps the world snapshot that this release imports. If the command fails,
-   [lock a newer one](#lock-a-newer-world-snapshot):
+   Check how long GitHub keeps the world snapshot that this release imports. Its end date must be in the
+   release notes. If the command fails,
+   [lock a newer one or accept the date](#lock-a-newer-world-snapshot):
 
    ```sh
    python3 importer/scripts/check-snapshot-expiry.py --days 60
@@ -124,7 +125,7 @@ A release has no update path yet. A new release needs a new project folder and a
 `lyracore import` uses the vMaNGOS snapshot in
 [`vmangos.lock`](../importer/scripts/vmangos.lock). It is a GitHub Actions artifact, and GitHub deletes
 it 90 days after vMaNGOS built it. A weekly workflow, `world-snapshot-expiry.yml`, fails when fewer than
-30 days are left.
+30 days are left and nobody accepted the end date.
 
 1. List the newest artifacts, with their id, commit, SHA-256 digest and end date:
 
@@ -144,4 +145,13 @@ it 90 days after vMaNGOS built it. A weekly workflow, `world-snapshot-expiry.yml
    [`vmangos-4641790.json`](../importer/manifests/vmangos-4641790.json), and the commit and dates in
    [Importing the world](./importing-the-world.md#which-snapshot-it-uses) and the release notes.
 
-If no newer snapshot works with this version, keep the lock and give the end date in the release notes.
+If no newer snapshot works with this version, keep the lock and accept its end date. Add this to
+`vmangos.lock`, with the end date in UTC, and give the date in the release notes:
+
+```json
+"accepted_end": { "date": "2027-02-24", "reason": "why no newer snapshot works" }
+```
+
+The weekly workflow and the check before a release then pass until that date. They fail again when the
+snapshot is gone or when the lock names an artifact with another end date. Remove `accepted_end` when you
+lock a newer snapshot.

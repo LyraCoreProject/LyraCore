@@ -154,7 +154,8 @@ LYRACORE_VMANGOS_SQLITE=/path/to/mangos.sqlite lyracore import
 ```
 
 This file takes precedence over the cache and the download. The CLI checks its SHA-256 and migration
-fingerprint, then copies it into the new project folder. A different snapshot is refused.
+fingerprint, then copies it into the new project folder. A different snapshot is refused. If a new
+LyraCore version refuses your file, unset the variable.
 
 If the snapshot is gone and you have no copy, use `lyracore import --latest`.
 
@@ -171,6 +172,7 @@ known fault: from 27 November 2026, vmangos has new scripts for the last escort 
 from 13 December for the one in Gnomeregan. LyraCore does not support these scripts yet.
 
 `--pinned` selected the tested snapshot in 0.1.0. The CLI still accepts it, but it changes nothing.
+You cannot combine it with `--latest`.
 
 ### An escort in Wailing Caverns or Gnomeregan does not start
 

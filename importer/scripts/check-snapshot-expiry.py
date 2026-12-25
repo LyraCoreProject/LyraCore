@@ -30,16 +30,23 @@ def read_artifact(repository, artifact_id):
 
 
 def check(lock, artifact, minimum_days, today):
-    """Return a report line, or raise ValueError when too few days are left."""
+    """Return a report line, or raise ValueError when a maintainer must decide something."""
     commit = lock["commit"]
+    gone = ValueError(f"The tested vmangos snapshot {commit} is gone from GitHub. {REMEDY}")
     if artifact.get("expired"):
-        raise ValueError(f"The tested vmangos snapshot {commit} is gone from GitHub. {REMEDY}")
+        raise gone
     end = datetime.fromisoformat(artifact["expires_at"].replace("Z", "+00:00"))
     left = (end.date() - today).days
+    if left < 0:
+        raise gone
     report = f"GitHub deletes the tested vmangos snapshot {commit} on {end:%Y-%m-%d}, in {left} days."
-    if left < minimum_days:
+    if left >= minimum_days:
+        return report
+    accepted = lock.get("accepted_end")
+    # The acceptance holds for one end date, so it cannot carry over to another artifact.
+    if not accepted or accepted["date"] != f"{end:%Y-%m-%d}" or not accepted["reason"]:
         raise ValueError(f"{report} At least {minimum_days} days must be left. {REMEDY}")
-    return report
+    return f"{report} vmangos.lock accepts this end date: {accepted['reason']}"
 
 
 def main():

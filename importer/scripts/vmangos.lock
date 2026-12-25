@@ -1,4 +1,8 @@
 {
+  "accepted_end": {
+    "date": "2027-02-24",
+    "reason": "Newer vmangos snapshots break the last escorts in Wailing Caverns and Gnomeregan."
+  },
   "artifact_id": 15078402993,
   "artifact_sha256": "6da3cc13db7b9b68339407af9ccfc3e24cf7f209773889737d0ff7289c8c4b80",
   "commit": "ead6b75560daf600249b8a91ca2e7c2ccbbbabb5",
