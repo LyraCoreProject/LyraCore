@@ -83,11 +83,11 @@ Both machines must be on the same private network. Do not forward these ports on
 
 ## Login rejected, or wrong password
 
-Run `lyracore account create <NAME>` again. For an existing account, this sets a new password. The
-name is uppercased, and the password is at most 16 bytes.
+Run `lyracore account password <NAME>` to set a new password. The name is uppercased, and the password
+is at most 16 bytes.
 
-`account create` needs a running Realm and the Operator credential that the Realm was published
-with.
+`account create` and `account password` need a running Realm and the Operator credential that the
+Realm was published with.
 
 After ten failed logins from one address in a minute, the Realm refuses that address until the
 minute is over. Wait a minute, then try again.

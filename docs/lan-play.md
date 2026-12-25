@@ -56,6 +56,9 @@ player:
 lyracore account create NAME
 ```
 
+The command refuses a name that exists. To set a new password for a player, run
+`lyracore account password NAME`.
+
 You set each player's password, so ask them for one that they use nowhere else.
 
 ## Configure the clients
