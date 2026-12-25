@@ -102,7 +102,8 @@ fn a_restart_gives_each_creature_the_script_state_of_its_first_life() {
     shard.assert_call("debug_start_virtual_clock", &[&CLOCK.to_string()]);
     let guids = [3_000_017, 3_000_018, 3_000_019]
         .map(|low| packed_creature_spawn_guid(TEST_WOLF_ENTRY, low));
-    let [first, second, with_spawn_rule] = guids;
+    // Placed first, so a leak of its own rule would reach the other two.
+    let [with_spawn_rule, second, third] = guids;
     let rules = [
         encode_definition(
             &format!("entry:{TEST_WOLF_ENTRY}"),
@@ -144,7 +145,7 @@ fn a_restart_gives_each_creature_the_script_state_of_its_first_life() {
         let at = guids.iter().position(|&placed| placed == guid).unwrap();
         first_life[at][0]["phase"].clone()
     };
-    assert_eq!([first, second, with_spawn_rule].map(phase), ["0", "0", "3"]);
+    assert_eq!([with_spawn_rule, second, third].map(phase), ["3", "0", "0"]);
     set_clock(&shard, PLAYED_SECS + DOWNTIME_SECS);
     shard.start_shard_again();
     assert_eq!(states(), first_life);
