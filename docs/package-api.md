@@ -114,6 +114,12 @@ entries:
 
 Write each exactly as its `macro_rules!` in `module/src/lib.rs` shows.
 
+A `game_tick_pass!` runs every 500 ms. In a World Shard that no Character has been in for 60 seconds, it
+runs every 4 seconds until a Character enters. So measure time with the clock, and never count passes.
+Creatures stand still in such a Shard: a pass can place or remove one, but its movement and combat AI
+wait for a Character. A Character that the Package itself places also counts.
+[A dozing Shard](./schema.md#a-dozing-shard) has the full rule.
+
 A Package table that is keyed by `character_guid` needs a `delete` marker and a transport arm. Without
 them, a deleted Character leaves rows behind, and a Transfer does not carry its rows.
 

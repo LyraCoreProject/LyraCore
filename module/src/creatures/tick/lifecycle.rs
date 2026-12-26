@@ -497,6 +497,10 @@ pub(crate) fn pass_respawn(ctx: &ReducerContext) -> usize {
         .filter(|spawn| crate::creatures::linking::can_spawn(ctx, spawn))
         .take(MAX_RESPAWNS_PER_TICK)
         .collect();
+    if due.len() == MAX_RESPAWNS_PER_TICK {
+        // More creatures wait, as after an import. A dozing Shard would bring them up too slowly.
+        crate::doze::wake(ctx);
+    }
     let mut next_waypoint_id = None;
     for spawn in due {
         let Some(spawn) = respawn(ctx, spawn, &mut next_waypoint_id, false) else {

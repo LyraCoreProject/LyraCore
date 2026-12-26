@@ -120,8 +120,8 @@ pub(crate) use rolls::magic_miss_bp;
 pub(crate) use rolls::{can_crit, has_crit_effect, integer_roll};
 pub(crate) use scheduler::is_due_for_expiry;
 pub(crate) use scheduler::{
-    apply_cast_spell_at, do_cancel_aura, do_cancel_cast, do_cast_spell, do_resurrect_response,
-    fire_pending_cast, interrupt_non_melee_spells,
+    apply_cast_spell_at, aura_pass, do_cancel_aura, do_cancel_cast, do_cast_spell,
+    do_resurrect_response, fire_pending_cast, interrupt_non_melee_spells,
 };
 pub use scheduler::{fire_spell_impact, tick_auras, tick_ground_areas};
 pub(crate) use school_immunity::{
