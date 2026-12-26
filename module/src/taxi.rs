@@ -1227,7 +1227,7 @@ pub(crate) fn resume_flight(ctx: &ReducerContext, character_guid: u64) -> Result
     Ok(())
 }
 
-/// Arms the route clock at the next tick a reader needs; a caller arms it as its last write.
+/// Arms the route clock at the next tick a reader needs.
 /// docs/danger-zones.md#taxi-route-clock-migration says why it is an interval row.
 fn arm_route_clock(
     ctx: &ReducerContext,

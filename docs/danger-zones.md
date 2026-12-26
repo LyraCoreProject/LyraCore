@@ -1824,9 +1824,9 @@ the wait to the next due tick.
 The row stays an interval because SpacetimeDB 2.14 deletes a fired one-shot row even when the
 reducer traps, which would leave the flyer hanging in the air until it logs in again. A trapped
 firing rolls back its rewrite, so the interval row keeps its old wait and fires again after it. A
-rewritten row has a new hash, so the scheduler queues only the new wait. A firing rewrites the row
-as its last write: the scheduler takes a rewrite's queue entry before the transaction commits, and a
-trap after the rewrite can leave that stale entry in place of the retry.
+rewritten row has a new hash, so the scheduler queues only the new wait. An unpatched Host queues
+the new wait during the call, and a rollback then stops the timer.
+[`timer-rollback.patch`](../native-host/timer-rollback.patch) queues it only if the call commits.
 
 ### Trainer learn target migration
 
