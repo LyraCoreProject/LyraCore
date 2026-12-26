@@ -333,7 +333,13 @@ pub(crate) fn arm_creature_tick(ctx: &ReducerContext, interval: spacetimedb::Tim
 #[reducer]
 pub fn tick_creatures(ctx: &ReducerContext, schedule: CreatureMoveSchedule) -> Result<(), String> {
     if crate::time::scheduler_authorized(ctx) && crate::shard_start::pass_may_run(ctx)? {
-        crate::pass::run(ctx, || creature_pass(ctx, schedule));
+        crate::pass::run(ctx, || {
+            creature_pass(ctx, &schedule);
+            if crate::doze::dozing(&schedule) {
+                crate::doze::advance_objects(ctx);
+            }
+        });
+        crate::doze::settle(ctx, &schedule);
     }
     Ok(())
 }
@@ -362,7 +368,7 @@ fn next_tick(ctx: &ReducerContext) -> u64 {
     tick
 }
 
-fn creature_pass(ctx: &ReducerContext, schedule: CreatureMoveSchedule) {
+fn creature_pass(ctx: &ReducerContext, schedule: &CreatureMoveSchedule) {
     let interval_micros = match &schedule.scheduled_at {
         ScheduleAt::Interval(d) => d.to_micros(),
         ScheduleAt::Time(_) => MOVE_TICK_MICROS,
@@ -406,6 +412,7 @@ fn creature_pass(ctx: &ReducerContext, schedule: CreatureMoveSchedule) {
         beat: tick_number.map(|tick| IdleBeat {
             cycle: tick / u64::from(slice.count),
         }),
+        dozing: crate::doze::dozing(schedule),
         scope,
     };
     let scope_label = scope_label(&tick.scope);
@@ -583,6 +590,11 @@ fn awake_ranges(
 pub(crate) struct AwakeCells(Vec<CellRange>);
 
 impl AwakeCells {
+    /// Whether a Character is in this Shard, in any Instance and with or without a World Session.
+    pub(crate) fn character_here(ctx: &ReducerContext) -> bool {
+        characters(ctx).next().is_some()
+    }
+
     pub(crate) fn read(ctx: &ReducerContext) -> Self {
         let scope = TickScope::CatchAll {
             dedicated: std::collections::HashSet::new(),
