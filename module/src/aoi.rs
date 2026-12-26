@@ -309,11 +309,7 @@ impl Sight {
             radius = bounding_radius(ctx, &focus);
         } else if camera.remote {
             // Cinematic waypoints store only their cell.
-            let (x, y) = grid_cell_of_id(camera.cell);
-            let center = |n: i32| {
-                lyracore_shared::spatial::MAP_COORD_MAX - (n as f32 + 0.5) * GRID_CELL_SIZE
-            };
-            (eye.x, eye.y) = (center(x), center(y));
+            (eye.x, eye.y) = lyracore_shared::spatial::cell_center(camera.cell);
         } else if let Some(target) = crate::native::charm::possession_focus(ctx, &viewer) {
             eye = position(ctx, &target);
             radius = bounding_radius(ctx, &target);

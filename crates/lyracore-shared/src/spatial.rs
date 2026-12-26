@@ -27,6 +27,13 @@ pub fn grid_cell_of_id(id: i64) -> (i32, i32) {
     ((id >> 32) as i32, (id as u32) as i32)
 }
 
+/// The point in the middle of a packed cell.
+pub fn cell_center(cell: i64) -> (f32, f32) {
+    let (gx, gy) = grid_cell_of_id(cell);
+    let center = |g: i32| MAP_COORD_MAX - (g as f32 + 0.5) * GRID_CELL_SIZE;
+    (center(gx), center(gy))
+}
+
 /// In index order: negative rows sort last, so a column that crosses row 0 has two ranges.
 pub fn column_ranges(gx: i32, gy0: i32, gy1: i32) -> impl Iterator<Item = RangeInclusive<i64>> {
     let split = gy0 < 0 && gy1 >= 0;
