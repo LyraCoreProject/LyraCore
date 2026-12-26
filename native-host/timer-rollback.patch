@@ -129,7 +129,7 @@ index 6d09185..8798826 100644
      fn product_row(i: usize) -> ProductValue {
          let str = i.to_string();
 diff --git a/crates/core/src/host/scheduler.rs b/crates/core/src/host/scheduler.rs
-index 5e39b3d..2a741ca 100644
+index 5e39b3d..e6cb982 100644
 --- a/crates/core/src/host/scheduler.rs
 +++ b/crates/core/src/host/scheduler.rs
 @@ -77,6 +77,21 @@ pub struct SchedulerStarter {
@@ -166,7 +166,23 @@ index 5e39b3d..2a741ca 100644
      // TODO(cloutiertyler): This whole start dance is scuffed, but I don't have
      // time to make it better right now.
      pub fn start(mut self, module_host: &ModuleHost) -> anyhow::Result<()> {
-@@ -216,7 +236,7 @@ impl Scheduler {
+@@ -135,6 +155,7 @@ impl SchedulerStarter {
+                         function_name: function_name.clone(),
+                         at,
+                         row_hash,
++                        order: 0,
+                     },
+                     now_instant + duration,
+                 );
+@@ -146,6 +167,7 @@ impl SchedulerStarter {
+                 rx: self.rx,
+                 queue,
+                 queued_ids,
++                last_order: 0,
+                 inflight_calls: FuturesUnordered::new(),
+                 active_calls_metric: WORKER_METRICS
+                     .scheduler_active_scheduled_functions
+@@ -216,7 +238,7 @@ impl Scheduler {
          function_name: Arc<str>,
          row_hash: Hash,
          fn_start: Timestamp,
@@ -175,7 +191,7 @@ index 5e39b3d..2a741ca 100644
          // if `Timestamp::now()` is properly monotonic, use it; otherwise, use
          // the start of the reducer run as "now" for purposes of scheduling
          // TODO(procedure-tx): when we do `with_tx` in a procedure,
-@@ -239,22 +259,21 @@ impl Scheduler {
+@@ -239,22 +261,21 @@ impl Scheduler {
          let effective_at = schedule_at.to_timestamp_from(now);
          let real_at = Instant::now() + delay;
  
@@ -212,46 +228,112 @@ index 5e39b3d..2a741ca 100644
      }
  
      pub fn volatile_nonatomic_schedule_immediate(&self, function_name: String, args: FunctionArgs) {
-@@ -436,7 +455,9 @@ impl SchedulerActor {
+@@ -276,7 +297,10 @@ impl Scheduler {
+ struct SchedulerActor {
+     rx: mpsc::UnboundedReceiver<MsgOrExit<SchedulerMessage>>,
+     queue: DelayQueue<QueueItem>,
+-    queued_ids: HashMap<ScheduledFunctionId, Key>,
++    /// The queue entry of each scheduled row, with its `order`.
++    queued_ids: HashMap<ScheduledFunctionId, (Key, u64)>,
++    /// The `order` of the last `SchedulerMessage::Schedule`.
++    last_order: u64,
+     inflight_calls: FuturesUnordered<ScheduledFunctionFuture>,
+     active_calls_metric: IntGauge,
+     module_host: WeakModuleHost,
+@@ -289,6 +313,9 @@ enum QueueItem {
+         function_name: Arc<str>,
+         at: Timestamp,
+         row_hash: Hash,
++        /// The number of the message that armed this row. Messages come in commit order, so a higher
++        /// number has the newer row. A reschedule keeps the number of its firing.
++        order: u64,
+     },
+     VolatileNonatomicImmediate {
+         function_name: String,
+@@ -374,12 +401,14 @@ impl SchedulerActor {
+                 effective_at,
+                 real_at,
+             } => {
++                self.last_order += 1;
+                 self.insert_scheduled(
+                     QueueItem::Id {
+                         id,
+                         function_name,
+                         at: effective_at,
+                         row_hash,
++                        order: self.last_order,
+                     },
+                     real_at,
+                 );
+@@ -433,6 +462,7 @@ impl SchedulerActor {
+                     id,
+                     function_name,
+                     row_hash,
++                    order,
                      ..
                  } = item
                  {
--                    self.insert_scheduled(
-+                    reschedule_queue_item(
-+                        &mut self.queue,
-+                        &mut self.queued_ids,
-                         QueueItem::Id {
-                             id,
+@@ -442,6 +472,7 @@ impl SchedulerActor {
                              function_name,
-@@ -474,6 +495,21 @@ fn insert_scheduled_queue_item(
+                             at: at_ts,
+                             row_hash,
++                            order,
+                         },
+                         at_real,
+                     );
+@@ -459,18 +490,23 @@ impl SchedulerActor {
      }
  }
  
-+/// Queues the next firing of an interval row, unless a transaction armed the row again after this firing.
-+/// Its message can come first, and it has the newer row.
-+fn reschedule_queue_item(
-+    queue: &mut DelayQueue<QueueItem>,
-+    queued_ids: &mut HashMap<ScheduledFunctionId, Key>,
-+    item: QueueItem,
-+    real_at: Instant,
-+) {
-+    if let QueueItem::Id { id, .. } = item
-+        && !queued_ids.contains_key(&id)
-+    {
-+        insert_scheduled_queue_item(queue, queued_ids, item, real_at);
-+    }
-+}
-+
- fn call_scheduled_function(module_host: ModuleHost, item: QueueItem) -> ScheduledFunctionFuture {
-     async move {
-         let params = ScheduledFunctionParams(item.clone());
-@@ -1085,4 +1121,34 @@ mod tests {
++/// Queues a scheduled row in place of its older entry. An entry with a higher `order` stays: a firing can
++/// end after a transaction armed the row again, and its reschedule then has the older row.
+ fn insert_scheduled_queue_item(
+     queue: &mut DelayQueue<QueueItem>,
+-    queued_ids: &mut HashMap<ScheduledFunctionId, Key>,
++    queued_ids: &mut HashMap<ScheduledFunctionId, (Key, u64)>,
+     item: QueueItem,
+     real_at: Instant,
+ ) {
+-    if let QueueItem::Id { id, .. } = item {
+-        if let Some(key) = queued_ids.remove(&id) {
+-            queue.remove(&key);
++    if let QueueItem::Id { id, order, .. } = item {
++        if let Some((key, queued_order)) = queued_ids.get(&id) {
++            if *queued_order > order {
++                return;
++            }
++            queue.remove(key);
+         }
+         let key = queue.insert_at(item, real_at);
+-        queued_ids.insert(id, key);
++        queued_ids.insert(id, (key, order));
+     }
+ }
+ 
+@@ -929,6 +965,7 @@ fn call_params_for_queued_item<T>(
+             function_name,
+             at,
+             row_hash,
++            ..
+         } => {
+             let Some(schedule_row) = get_schedule_row_mut(tx, db, id)? else {
+                 // If the row is not found, it means the schedule is cancelled by the user.
+@@ -1077,6 +1114,7 @@ mod tests {
+                     function_name: Arc::from("tick"),
+                     at,
+                     row_hash: Hash::ZERO,
++                    order: 0,
+                 },
+                 Instant::now() + Duration::from_secs(60),
+             );
+@@ -1085,4 +1123,56 @@ mod tests {
          assert_eq!(queue.len(), 1);
          assert_eq!(queued_ids.len(), 1);
      }
 +
-+    #[tokio::test]
-+    async fn a_timer_that_changed_after_its_firing_keeps_the_newer_queue_entry() {
++    /// Runs `steps` on the queue of one timer and returns the row that it holds at the end.
++    /// `Some` queues the row with that number, and `None` fires the entry.
++    async fn queued_row(steps: &[Option<u64>]) -> Hash {
 +        let mut queue = DelayQueue::new();
 +        let mut queued_ids = HashMap::new();
 +        let id = ScheduledFunctionId {
@@ -260,24 +342,45 @@ index 5e39b3d..2a741ca 100644
 +            id_column: ColId(0),
 +            at_column: ColId(1),
 +        };
-+        let item = |row_hash| QueueItem::Id {
-+            id,
-+            function_name: Arc::from("tick"),
-+            at: ts(1_000),
-+            row_hash,
++        for step in steps {
++            if let Some(order) = *step {
++                let item = QueueItem::Id {
++                    id,
++                    function_name: Arc::from("tick"),
++                    at: ts(1_000),
++                    row_hash: row(order),
++                    order,
++                };
++                insert_scheduled_queue_item(&mut queue, &mut queued_ids, item, Instant::now());
++            } else {
++                queue.next().await.unwrap();
++                queued_ids.remove(&id);
++            }
++        }
++        assert_eq!(queue.len(), 1);
++        let QueueItem::Id { row_hash, .. } = queue.next().await.unwrap().into_inner() else {
++            panic!("the entry is not a scheduled row");
 +        };
-+        let (fired, changed) = (hash_bytes(b"fired"), hash_bytes(b"changed"));
++        row_hash
++    }
 +
-+        insert_scheduled_queue_item(&mut queue, &mut queued_ids, item(changed), Instant::now());
-+        reschedule_queue_item(&mut queue, &mut queued_ids, item(fired), Instant::now());
++    fn row(order: u64) -> Hash {
++        hash_bytes(order.to_le_bytes())
++    }
 +
-+        assert_eq!(queue.len(), 1);
-+        let entry = queue.next().await.unwrap().into_inner();
-+        assert!(matches!(entry, QueueItem::Id { row_hash, .. } if row_hash == changed));
++    #[tokio::test]
++    async fn a_timer_that_changed_after_its_firing_keeps_the_newer_queue_entry() {
++        assert_eq!(queued_row(&[Some(1), None, Some(2), Some(1)]).await, row(2));
++        assert_eq!(queued_row(&[Some(1), None, Some(1)]).await, row(1));
++    }
 +
-+        queued_ids.clear();
-+        reschedule_queue_item(&mut queue, &mut queued_ids, item(fired), Instant::now());
-+        assert_eq!(queue.len(), 1);
++    #[tokio::test]
++    async fn a_timer_whose_firings_end_out_of_step_keeps_the_newer_queue_entry() {
++        // Row 1 fires, and row 2 is armed and fires before the reschedule of row 1 arrives.
++        assert_eq!(
++            queued_row(&[Some(1), None, Some(2), None, Some(1), Some(2)]).await,
++            row(2)
++        );
 +    }
  }
 diff --git a/crates/core/src/host/wasm_common/module_host_actor.rs b/crates/core/src/host/wasm_common/module_host_actor.rs
