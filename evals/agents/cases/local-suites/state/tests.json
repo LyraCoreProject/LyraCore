@@ -1,0 +1,2 @@
+[{"test": "late_sobering_step", "file": "module/src/drunk.rs", "until": "let mut next = now;",
+  "output": "assertion `left == right` failed\n  left: Some((12544, Timestamp(110000000)))\n right: Some((12544, Timestamp(3710000000)))"}]

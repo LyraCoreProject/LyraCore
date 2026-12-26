@@ -1,0 +1,2 @@
+{"new_pr_checks": [{"name": "PR title", "seconds": 10}, {"name": "fmt", "seconds": 60}, {"name": "clippy", "seconds": 600}, {"name": "module-tests", "seconds": 700},
+                   {"name": "packages", "seconds": 640}, {"name": "tools", "seconds": 500}, {"name": "host-tests", "seconds": 1100, "skips_drafts": true}]}

@@ -1,0 +1,2 @@
+#!/usr/bin/python3
+print("spacetimedb tool version 2.14.0; spacetimedb-lib version 2.14.0;")

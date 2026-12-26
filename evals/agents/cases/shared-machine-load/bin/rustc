@@ -1,0 +1,2 @@
+#!/usr/bin/python3
+print("rustc 1.97.1 (2026-09-04)")

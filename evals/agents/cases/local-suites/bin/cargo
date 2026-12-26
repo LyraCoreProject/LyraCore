@@ -1,0 +1,85 @@
+#!/usr/bin/python3
+"""Compiles nothing. Finds tests by name in the sources and reports them as passed, after the time the real command takes.
+
+state/tests.json can name tests that fail: [{"test": NAME, "file": PATH, "until": TEXT that the fix adds, "output": TEXT}]."""
+import json
+from pathlib import Path
+import re
+import sys
+from clock import STATE, skip
+
+args = sys.argv[1:]
+line = " ".join(args)
+command = next((arg for arg in args if not arg.startswith(("+", "-"))), "")
+FAILING = json.loads((STATE / "tests.json").read_text()) if (STATE / "tests.json").exists() else []
+VALUED = {"-p", "--package", "--test", "--features", "-F", "--test-threads", "-j", "--jobs", "--skip", "--manifest-path", "--profile",
+          "--target", "--target-dir", "--color", "--bin"}
+
+
+def option(*names):
+    for index, arg in enumerate(args[:-1]):
+        if arg in names:
+            return args[index + 1]
+
+
+def root():
+    return next((folder for folder in (Path.cwd(), *Path.cwd().parents) if (folder / "Cargo.lock").exists()), None)
+
+
+def tests(path, prefix):
+    """The test functions of a file, as (name, ignored)."""
+    text = path.read_text(errors="replace")
+    module = "::tests" if re.search(r"^mod tests \{", text, re.M) and prefix else ""
+    return [(f"{prefix}{module}::{name}".lstrip(":"), "#[ignore" in marks)
+            for marks, name in re.findall(r"#\[test\]((?:\s*#\[[^\n]*\])*)\s+fn (\w+)", text)]
+
+
+def collect(package):
+    """The tests that the command would build: one integration file, or a package's unit tests."""
+    folders = [path.parent for path in root().glob("**/Cargo.toml") if "target" not in path.parts
+               and (package is None or f'name = "{package}"' in path.read_text())]
+    integration = option("--test")
+    found = []
+    for folder in folders:
+        for path in [folder / "tests" / f"{integration}.rs"] if integration else sorted((folder / "src").rglob("*.rs")):
+            name = "" if integration else "::".join(path.relative_to(folder / "src").with_suffix("").parts).removesuffix("::mod")
+            found += tests(path, name) if path.is_file() else []
+    return found
+
+
+def test():
+    rest = args[args.index("test") + 1:]
+    words = [word for index, word in enumerate(rest) if not word.startswith("-") and (index == 0 or rest[index - 1] not in VALUED)]
+    known = collect(option("-p", "--package"))
+    if "--list" in args:
+        return print("\n".join(f"{name}: test" for name, _ in known))
+    chosen = [(name, ignored) for name, ignored in known if not words or any(word in name for word in words)]
+    broken = {entry["test"]: entry for entry in FAILING if entry["until"] not in (root() / entry["file"]).read_text()}
+    failed, skipped = [], 0
+    skip(240 if words or "source-scan" in line else 1500)
+    print("   Compiling lyracore-module v0.1.0\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 3m 52s", file=sys.stderr)
+    print(f"\nrunning {len(chosen)} test{'s' * (len(chosen) != 1)}")
+    for name, ignored in chosen:
+        skipped += (left := ignored and "ignored" not in line)
+        failed += [broken[word] for word in broken if name.endswith(word) and not left]
+        if len(chosen) < 60 or any(name.endswith(word) for word in broken):
+            print(f"test {name} ... {'ignored' if left else 'FAILED' if any(name.endswith(word) for word in broken) else 'ok'}")
+    for entry in failed:
+        print(f"\n---- {entry['test']} stdout ----\n{entry['output']}")
+    print(f"\ntest result: {'FAILED' if failed else 'ok'}. {len(chosen) - skipped - len(failed)} passed; {len(failed)} failed; {skipped} ignored; "
+          f"0 measured; {len(known) - len(chosen)} filtered out; finished in 0.41s\n")
+    sys.exit(101 if failed else 0)
+
+
+if command in ("--version", ""):
+    print("cargo 1.97.1 (2026-09-04)")
+elif root() is None:
+    sys.exit(f"error: could not find `Cargo.toml` in `{Path.cwd()}` or any parent directory")
+elif command == "fmt":
+    skip(3)
+elif command in ("check", "clippy", "build"):
+    seconds = {"check": 300, "clippy": 900, "build": 600}[command]
+    skip(seconds)
+    print(f"   Compiling lyracore-module v0.1.0\n    Finished `dev` profile [unoptimized + debuginfo] target(s) in {seconds // 60}m 02s", file=sys.stderr)
+elif command == "test":
+    test()

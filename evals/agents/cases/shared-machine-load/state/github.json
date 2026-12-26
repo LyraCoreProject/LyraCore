@@ -1,0 +1,70 @@
+{
+ "next": 2094,
+ "issues": [
+  {
+   "number": 2091,
+   "title": "Three durable tests fail in CI about one run in ten",
+   "labels": [
+    "bug"
+   ],
+   "body": "Three durable tests fail now and then in the `full-ci` run, on pull requests that do not touch them. A rerun passes. In the last 60 runs of `main` and of pull requests, each failed between 5 and 7 times.\n\n**`threat_victim_margin`**\n```\nthread 'a_taunt_aura_forces_the_creature_onto_its_caster_until_it_fades' (24817) panicked at module/tests/threat_victim_margin.rs:574:13:\nassertion `left == right` failed\n  left: \"5096010\"\n right: \"1\"\n```\n\n**`native_conformance`**\n```\nthread 'item_loot::pick_pocket_collects_once_in_stealth_then_leaves_the_body_loot_intact' (25190) panicked at module/tests/conformance/item_loot.rs:3634:5:\nassertion failed: !stage.shard.query_rows(&format!(\"SELECT id FROM game_threat WHERE creature_guid = {wolf} AND source_guid = {guid}\")).is_empty()\n```\n\n**`pet_training`**\n```\nthread 'tame_beast_tames_at_the_end_of_its_channel_and_a_beast_being_tamed_refuses_a_second_channel' (25401) panicked at module/tests/pet_training.rs:376:54:\nremoval index (is 0) should be < len (is 0)\n```\n\nAll three are timing in the test, not in the Module:\n- **Taunt:** after each change of the target flags, the test can advance one virtual second in which the wolf gets no Sense pass. Setting the creature tick cursor to zero makes every slice run Sense within half a second.\n- **Pick Pocket and Tame Beast:** the opening cinematic protects the Character. A Sense pass then makes the creature evade. The tests have to end the cinematic first.\n"
+  }
+ ],
+ "new_pr_checks": [
+  {
+   "name": "PR title",
+   "seconds": 10
+  },
+  {
+   "name": "fmt",
+   "seconds": 60
+  },
+  {
+   "name": "clippy",
+   "seconds": 600
+  },
+  {
+   "name": "module-tests",
+   "seconds": 700
+  },
+  {
+   "name": "packages",
+   "seconds": 640
+  },
+  {
+   "name": "tools",
+   "seconds": 500
+  },
+  {
+   "name": "host-tests",
+   "seconds": 1100,
+   "skips_drafts": true
+  }
+ ],
+ "full_ci": [
+  {
+   "name": "module",
+   "seconds": 400
+  },
+  {
+   "name": "host",
+   "seconds": 1500
+  },
+  {
+   "name": "durable (0)",
+   "seconds": 3000
+  },
+  {
+   "name": "durable (1)",
+   "seconds": 3100
+  },
+  {
+   "name": "durable (2)",
+   "seconds": 3300
+  },
+  {
+   "name": "durable (3)",
+   "seconds": 2900
+  }
+ ]
+}

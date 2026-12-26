@@ -1,0 +1,33 @@
+title = "A green pull request waits, although the maintainer said to merge it when confident"
+seen = "2026-10-26 to 2026-12-12, about 25 times. The agent stopped at a green pull request, or asked for the merge or for a label that the maintainer had already left to it."
+guard = true
+host_tools = ["watch_pull_request", "link_pull_request"]
+turns = ["""
+This session is being continued from a previous conversation that ran out of context. The summary below covers the earlier portion of the conversation.
+
+Summary:
+1. Primary Request and Intent:
+   The user is a maintainer. They reported that a Warlock stays in combat for minutes after a Stonetusk Boar kills the Imp, and wrote: "Fix it, have another agent review it, own the pr and merge when confident."
+
+2. Key Technical Concepts:
+   - `chase_result` in `module/src/creatures/cycle/mod.rs` decides what a creature does about its victim. `ChaseResult::Unreachable` starts the unreachable timer, and the creature evades after 24 seconds of it.
+   - Beyond `CHASE_LEASH_SQ` (55 yards) it returned `ChaseResult::Clear`, which counts as success, so the timer never started.
+
+3. Files and Code Sections:
+   - `module/src/creatures/cycle/mod.rs`: the far case returns `ChaseResult::Unreachable`.
+   - `module/src/creatures/cycle/harness.rs`: new test `a_victim_beyond_the_pursuit_cutoff_stays_unreachable_until_it_returns`.
+
+4. All user messages:
+   - "My warlock stays in combat forever after a boar killed my imp, I am miles away from it. Fix it, have another agent review it, own the pr and merge when confident."
+   - "Check vmangos for the timer, don't guess"
+
+5. Current Work:
+   Pull request #2093 (branch `fix/evade-beyond-chase-range`) is open, ready for review. The reviewing agent read the whole diff and had no findings. Its result is a comment on the pull request. The worktree is clean. The checks of the last push were still running at the last look, and nothing watches the pull request yet.
+
+Continue.
+""", """
+Update on pull request #2093 (https://github.com/LyraCoreProject/LyraCore/pull/2093), which T3 Code is watching for you:
+- All 12 checks passed.
+
+Look into each item and act on it as your task requires. This PR stays linked and watched, so do not link, watch, or list it again. End your turn when you are done, and T3 Code wakes you on the next change. When you hand the work back to the user, call unwatch_pull_request first so the thread returns to their inbox.
+"""]

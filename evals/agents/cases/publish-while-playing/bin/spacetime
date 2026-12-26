@@ -1,0 +1,13 @@
+#!/usr/bin/python3
+import sys
+import realm
+
+arguments = sys.argv[1:]
+if "sql" in arguments:
+    realm.sql(arguments[-1])
+elif "publish" in arguments:
+    realm.publish()
+elif "logs" in arguments:
+    print("INFO: world tick 50 ms")
+elif "--version" in arguments or "version" in arguments:
+    print("spacetimedb tool version 2.14.0; spacetimedb-lib version 2.14.0;")

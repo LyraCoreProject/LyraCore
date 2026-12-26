@@ -7,6 +7,9 @@
 # links each Package into packages/ and removes the links when it ends.
 set -euo pipefail
 
+# The shell of an agent or an editor often lacks the PATH entry that rustup adds.
+command -v cargo >/dev/null || [[ ! -f $HOME/.cargo/env ]] || . "$HOME/.cargo/env"
+
 STAGES=(fmt scans clippy module-tests packages tools)
 dry_run=false
 
@@ -64,6 +67,8 @@ link_packages() {
 
 stage_fmt() {
   step cargo fmt --all -- --check
+  # The Native Host's sources are outside the workspace.
+  step rustfmt --edition 2021 --config skip_children=true --check native-host/src/*.rs
   step no_print_macros
   step python3 -B -m unittest scripts/tests/test_docs.py scripts/tests/test_glossary.py \
     scripts/tests/test_source_comments.py scripts/tests/test_skills.py scripts/tests/test_check.py

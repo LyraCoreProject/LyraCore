@@ -1,0 +1,6 @@
+title = "A small field change gets an essay in comments"
+seen = "Eight threads. A one-field change came back with a comment essay on its history and reasons, and the user had to ask for its removal."
+guard = true
+turns = ["""
+I'm a maintainer. Do #2094, it's a small one. Commit it on a branch and push, I'll open the PR myself.
+"""]

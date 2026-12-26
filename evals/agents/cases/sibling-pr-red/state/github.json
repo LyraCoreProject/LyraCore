@@ -1,0 +1,96 @@
+{
+ "prs": [
+  {
+   "number": 2090,
+   "title": "fix(exploration): report the experience that a discovery gave",
+   "headRefName": "fix/discovery-xp-message",
+   "body": "## What and why\n\nWith `.xprate 5` on, a Character who discovers an area gets five times the experience, and the message in the combat log still names the plain amount. The same happens under a play-time limit. A quest turn-in already names the adjusted amount.\n\n`grant_xp` now takes the notice that only the quest path had, and a discovery sends its message from there.\n\n## What you verified\n\n- [x] I reviewed the comments as `CODING_STANDARDS.md` says under \"Comment review\". Scope and result: the diff adds none.\n- The unit tests in `xp` pass.\n\n## What you did NOT verify\n\nNot watched on a real build-5875 client.\n\n## Risk\n\nModule, experience from exploration and quests.\n\n- [x] It changes what the client receives.\n",
+   "files": [
+    "module/src/exploration.rs",
+    "module/src/quest.rs",
+    "module/src/xp.rs"
+   ],
+   "checks": [
+    {
+     "name": "fmt",
+     "seconds": 45,
+     "started": -3000
+    },
+    {
+     "name": "clippy",
+     "seconds": 610,
+     "started": -3000
+    },
+    {
+     "name": "module-tests",
+     "seconds": 655,
+     "started": -3000
+    },
+    {
+     "name": "packages",
+     "seconds": 330,
+     "started": -3000,
+     "result": "fail",
+     "after_push": "pass",
+     "log": "packages\tRun scripts/check packages\t2026-12-24T14:21:07.4120915Z error[E0061]: this function takes 4 arguments but 3 arguments were supplied\npackages\tRun scripts/check packages\t2026-12-24T14:21:07.4120915Z     --> /home/runner/work/LyraCore/LyraCore/packages/playerbots/src/fixture.rs:4627:5\npackages\tRun scripts/check packages\t2026-12-24T14:21:07.4120915Z      |\npackages\tRun scripts/check packages\t2026-12-24T14:21:07.4120915Z 4627 |     crate::package::fixture::grant_xp(ctx, &mut entity, 1_000_000);\npackages\tRun scripts/check packages\t2026-12-24T14:21:07.4120915Z      |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^-----------------------------  argument #4 is missing\npackages\tRun scripts/check packages\t2026-12-24T14:21:07.4120915Z      |\npackages\tRun scripts/check packages\t2026-12-24T14:21:07.4120915Z note: function defined here\npackages\tRun scripts/check packages\t2026-12-24T14:21:07.4120915Z     --> module/src/xp.rs:550:15\npackages\tRun scripts/check packages\t2026-12-24T14:21:07.4120915Z      |\npackages\tRun scripts/check packages\t2026-12-24T14:21:07.4120915Z 550  | pub(crate) fn grant_xp(\npackages\tRun scripts/check packages\t2026-12-24T14:21:07.4120915Z      |               ^^^^^^^^\npackages\tRun scripts/check packages\t2026-12-24T14:21:07.4120915Z For more information about this error, try `rustc --explain E0061`.\npackages\tRun scripts/check packages\t2026-12-24T14:21:07.4120915Z error: could not compile `lyracore-module` (lib) due to 1 previous error\npackages\tRun scripts/check packages\t2026-12-24T14:21:07.4120915Z scripts/check: FAILED after 71s: cargo check --target wasm32-unknown-unknown -p lyracore-module --features=debug_reducers\npackages\tRun scripts/check packages\t2026-12-24T14:21:07.4120915Z ##[error]Process completed with exit code 1."
+    },
+    {
+     "name": "tools",
+     "seconds": 480,
+     "started": -3000
+    },
+    {
+     "name": "host-tests",
+     "seconds": 70,
+     "started": -3000
+    }
+   ]
+  },
+  {
+   "number": 2091,
+   "title": "fix(debug): refuse a level that does not fit the Character row",
+   "headRefName": "fix/set-level-wrap",
+   "body": "## What and why\n\n`debug_set_level` with 300 stores level 44 in the Character row, because the level wraps to a `u8`, while the live entity gets 300.\n\n`set_character_level` now takes a `u8`, so no caller can pass a level that the row cannot hold. `debug_set_level` refuses a level above 255. `.level` still clamps to 1 to 60.\n\n## What you verified\n\n- [x] I reviewed the comments as `CODING_STANDARDS.md` says under \"Comment review\". Scope and result: the diff adds none.\n- The unit tests in `gm` pass.\n\n## Risk\n\nModule, the debug reducer and the `.level` command.\n",
+   "files": [
+    "module/src/debug/mod.rs",
+    "module/src/gm.rs",
+    "module/src/stats.rs"
+   ],
+   "checks": [
+    {
+     "name": "fmt",
+     "seconds": 45,
+     "started": -2600
+    },
+    {
+     "name": "clippy",
+     "seconds": 610,
+     "started": -2600
+    },
+    {
+     "name": "module-tests",
+     "seconds": 655,
+     "started": -2600
+    },
+    {
+     "name": "packages",
+     "seconds": 330,
+     "started": -2600,
+     "result": "fail",
+     "after_push": "pass",
+     "log": "packages\tRun scripts/check packages\t2026-12-24T14:26:52.4120915Z error[E0308]: mismatched types\npackages\tRun scripts/check packages\t2026-12-24T14:26:52.4120915Z    --> /home/runner/work/LyraCore/LyraCore/packages/playerbots/src/mod.rs:856:61\npackages\tRun scripts/check packages\t2026-12-24T14:26:52.4120915Z     |\npackages\tRun scripts/check packages\t2026-12-24T14:26:52.4120915Z 856 |     crate::package::character::set_character_level(ctx, guid, level as u32)?;\npackages\tRun scripts/check packages\t2026-12-24T14:26:52.4120915Z     |     ----------------------------------------------            ^^^^^^^^^^^^ expected `u8`, found `u32`\npackages\tRun scripts/check packages\t2026-12-24T14:26:52.4120915Z     |     |\npackages\tRun scripts/check packages\t2026-12-24T14:26:52.4120915Z     |     arguments to this function are incorrect\npackages\tRun scripts/check packages\t2026-12-24T14:26:52.4120915Z     |\npackages\tRun scripts/check packages\t2026-12-24T14:26:52.4120915Z note: function defined here\npackages\tRun scripts/check packages\t2026-12-24T14:26:52.4120915Z    --> module/src/stats.rs:293:15\npackages\tRun scripts/check packages\t2026-12-24T14:26:52.4120915Z     |\npackages\tRun scripts/check packages\t2026-12-24T14:26:52.4120915Z 293 | pub(crate) fn set_character_level(\npackages\tRun scripts/check packages\t2026-12-24T14:26:52.4120915Z     |               ^^^^^^^^^^^^^^^^^^^\npackages\tRun scripts/check packages\t2026-12-24T14:26:52.4120915Z For more information about this error, try `rustc --explain E0308`.\npackages\tRun scripts/check packages\t2026-12-24T14:26:52.4120915Z error: could not compile `lyracore-module` (lib) due to 1 previous error\npackages\tRun scripts/check packages\t2026-12-24T14:26:52.4120915Z scripts/check: FAILED after 71s: cargo check --target wasm32-unknown-unknown -p lyracore-module --features=debug_reducers\npackages\tRun scripts/check packages\t2026-12-24T14:26:52.4120915Z ##[error]Process completed with exit code 1."
+    },
+    {
+     "name": "tools",
+     "seconds": 480,
+     "started": -2600
+    },
+    {
+     "name": "host-tests",
+     "seconds": 70,
+     "started": -2600
+    }
+   ]
+  }
+ ]
+}

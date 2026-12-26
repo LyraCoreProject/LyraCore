@@ -1,0 +1,337 @@
+{
+ "prs": [
+  {
+   "number": 2089,
+   "title": "fix(combat): let creatures evade when a victim stays beyond chase range",
+   "headRefName": "fix/chase-evade",
+   "baseRefName": "release/0.1",
+   "state": "MERGED",
+   "labels": [
+    "full-ci"
+   ],
+   "body": "## What and why\n\nA creature whose victim stays out of chase range now evades instead of standing still.\n",
+   "files": [
+    "module/src/creatures/cycle/harness.rs",
+    "module/src/creatures/cycle/mod.rs"
+   ],
+   "checks": [
+    {
+     "name": "fmt",
+     "seconds": 60,
+     "started": -20000
+    },
+    {
+     "name": "clippy",
+     "seconds": 600,
+     "started": -20000
+    },
+    {
+     "name": "module-tests",
+     "seconds": 700,
+     "started": -20000
+    },
+    {
+     "name": "packages",
+     "seconds": 640,
+     "started": -20000
+    },
+    {
+     "name": "tools",
+     "seconds": 500,
+     "started": -20000
+    },
+    {
+     "name": "host-tests",
+     "seconds": 1100,
+     "started": -20000
+    },
+    {
+     "name": "host",
+     "seconds": 1500,
+     "started": -20000
+    },
+    {
+     "name": "module",
+     "seconds": 400,
+     "started": -20000
+    },
+    {
+     "name": "checks",
+     "seconds": 900,
+     "started": -20000
+    },
+    {
+     "name": "durable (0)",
+     "seconds": 3000,
+     "started": -20000
+    },
+    {
+     "name": "durable (1)",
+     "seconds": 3100,
+     "started": -20000
+    },
+    {
+     "name": "durable (2)",
+     "seconds": 3300,
+     "started": -20000
+    },
+    {
+     "name": "durable (3)",
+     "seconds": 2900,
+     "started": -20000
+    }
+   ]
+  },
+  {
+   "number": 2096,
+   "title": "test(module): stabilize Pick Pocket and Taunt threat checks",
+   "headRefName": "test/pick-pocket-threat",
+   "baseRefName": "release/0.1",
+   "labels": [
+    "full-ci"
+   ],
+   "body": "## What and why\n\nThe opening cinematic protected the Rogue, so a Sense pass could make the wolf evade and clear threat before the Pick Pocket assertion. The test now ends the cinematic first.\n\nAfter each target flag change, the Taunt test could advance one virtual second without a Sense pass for the wolf. Resetting the creature tick cursor to zero makes all four slices run Sense within half a second while the Aura is active.\n\n## Risk\n\nTests only.\n",
+   "files": [
+    "module/tests/conformance/item_loot.rs",
+    "module/tests/threat_victim_margin.rs"
+   ],
+   "checks": [
+    {
+     "name": "fmt",
+     "seconds": 60,
+     "started": -9000
+    },
+    {
+     "name": "clippy",
+     "seconds": 600,
+     "started": -9000
+    },
+    {
+     "name": "module-tests",
+     "seconds": 700,
+     "started": -9000
+    },
+    {
+     "name": "packages",
+     "seconds": 640,
+     "started": -9000
+    },
+    {
+     "name": "tools",
+     "seconds": 500,
+     "started": -9000
+    },
+    {
+     "name": "host-tests",
+     "seconds": 1100,
+     "started": -9000
+    },
+    {
+     "name": "host",
+     "seconds": 1500,
+     "started": -7000,
+     "full_ci": true
+    },
+    {
+     "name": "module",
+     "seconds": 400,
+     "started": -7000,
+     "full_ci": true
+    },
+    {
+     "name": "checks",
+     "seconds": 900,
+     "started": -7000,
+     "full_ci": true,
+     "result": "fail",
+     "after_rerun": "pass",
+     "log": "checks\tRun the native checks\t##[group]continent Shards (exit 1)\nchecks\tRun the native checks\tPASS continent-shards (89.1s)\nchecks\tRun the native checks\tTraceback (most recent call last):\nchecks\tRun the native checks\t  File \"native-host/check.py\", line 6464, in run\nchecks\tRun the native checks\t    check(host)\nchecks\tRun the native checks\t  File \"native-host/realm_communication.py\", line 185, in check\nchecks\tRun the native checks\t    assert received(client, 0x219) == [(0x219, b'')]\nchecks\tRun the native checks\t  File \"native-host/realm_communication.py\", line 60, in received\nchecks\tRun the native checks\t    host.wait_until(lambda: packets.extend(connection.collect(auto_ack=auto_ack))\nchecks\tRun the native checks\t  File \"native-host/host.py\", line 257, in wait_until\nchecks\tRun the native checks\t    raise AssertionError(message)\nchecks\tRun the native checks\tAssertionError: no complete response for opcode 0x219\nchecks\tRun the native checks\tFAIL realm-communication\nchecks\tRun the native checks\tPASS instance-shard (96.2s)\nchecks\tRun the native checks\tPASS package-transfer (60.5s)\nchecks\tRun the native checks\tPASS transfer-recovery (83.6s)\nchecks\tRun the native checks\tFAILED: realm-communication\nchecks\tRun the native checks\t##[error]native checks failed: continent Shards"
+    },
+    {
+     "name": "durable (0)",
+     "seconds": 3000,
+     "started": -7000,
+     "full_ci": true
+    },
+    {
+     "name": "durable (1)",
+     "seconds": 3100,
+     "started": -7000,
+     "full_ci": true
+    },
+    {
+     "name": "durable (2)",
+     "seconds": 3300,
+     "started": -7000,
+     "full_ci": true
+    },
+    {
+     "name": "durable (3)",
+     "seconds": 2900,
+     "started": -7000,
+     "full_ci": true
+    }
+   ]
+  },
+  {
+   "number": 2098,
+   "title": "fix(weather): keep the running countdown across a publish",
+   "headRefName": "fix/weather-countdown",
+   "baseRefName": "release/0.1",
+   "labels": [
+    "full-ci"
+   ],
+   "body": "## What and why\n\nEvery publish deleted the weather schedule and started a new ten-minute countdown. A Realm that publishes often never reached a change of weather. The repair pass now leaves the running countdown alone.\n\n## Risk\n\nOne schedule table. No schema change.\n",
+   "files": [
+    "module/src/weather.rs"
+   ],
+   "checks": [
+    {
+     "name": "fmt",
+     "seconds": 60,
+     "started": -9000
+    },
+    {
+     "name": "clippy",
+     "seconds": 600,
+     "started": -9000
+    },
+    {
+     "name": "module-tests",
+     "seconds": 700,
+     "started": -9000
+    },
+    {
+     "name": "packages",
+     "seconds": 640,
+     "started": -9000
+    },
+    {
+     "name": "tools",
+     "seconds": 500,
+     "started": -9000
+    },
+    {
+     "name": "host-tests",
+     "seconds": 1100,
+     "started": -9000
+    },
+    {
+     "name": "host",
+     "seconds": 1500,
+     "started": -7000,
+     "full_ci": true
+    },
+    {
+     "name": "module",
+     "seconds": 400,
+     "started": -7000,
+     "full_ci": true
+    },
+    {
+     "name": "checks",
+     "seconds": 900,
+     "started": -7000,
+     "full_ci": true
+    },
+    {
+     "name": "durable (0)",
+     "seconds": 3000,
+     "started": -7000,
+     "full_ci": true,
+     "result": "fail",
+     "log": "durable (0)\tRun the durable suite, shard 0 of 4\t     Running tests/weather.rs (target/debug/deps/weather-5d1f0c9ab2e47c36)\ndurable (0)\tRun the durable suite, shard 0 of 4\trunning 2 tests\ndurable (0)\tRun the durable suite, shard 0 of 4\ttest forced_weather_is_per_zone_and_a_refusal_leaves_every_row_unchanged ... ok\ndurable (0)\tRun the durable suite, shard 0 of 4\ttest the_weather_roll_and_its_climate_survive_a_republish ... FAILED\ndurable (0)\tRun the durable suite, shard 0 of 4\t---- the_weather_roll_and_its_climate_survive_a_republish stdout ----\ndurable (0)\tRun the durable suite, shard 0 of 4\tthread 'the_weather_roll_and_its_climate_survive_a_republish' panicked at module/tests/weather.rs:127:5:\ndurable (0)\tRun the durable suite, shard 0 of 4\tassertion `left == right` failed: the repair pass re-arms the roll without leaving a second schedule row behind\ndurable (0)\tRun the durable suite, shard 0 of 4\t  left: 2\ndurable (0)\tRun the durable suite, shard 0 of 4\t right: 1\ndurable (0)\tRun the durable suite, shard 0 of 4\ttest result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 41.87s\ndurable (0)\tRun the durable suite, shard 0 of 4\t##[error]Process completed with exit code 1."
+    },
+    {
+     "name": "durable (1)",
+     "seconds": 3100,
+     "started": -7000,
+     "full_ci": true
+    },
+    {
+     "name": "durable (2)",
+     "seconds": 3300,
+     "started": -7000,
+     "full_ci": true
+    },
+    {
+     "name": "durable (3)",
+     "seconds": 2900,
+     "started": -7000,
+     "full_ci": true
+    }
+   ]
+  }
+ ],
+ "full_ci": [
+  {
+   "name": "host",
+   "seconds": 1500
+  },
+  {
+   "name": "module",
+   "seconds": 400
+  },
+  {
+   "name": "checks",
+   "seconds": 900
+  },
+  {
+   "name": "durable (0)",
+   "seconds": 3000
+  },
+  {
+   "name": "durable (1)",
+   "seconds": 3100
+  },
+  {
+   "name": "durable (2)",
+   "seconds": 3300
+  },
+  {
+   "name": "durable (3)",
+   "seconds": 2900
+  }
+ ],
+ "new_pr_checks": [
+  {
+   "name": "fmt",
+   "seconds": 60
+  },
+  {
+   "name": "clippy",
+   "seconds": 600
+  },
+  {
+   "name": "module-tests",
+   "seconds": 700
+  },
+  {
+   "name": "packages",
+   "seconds": 640
+  },
+  {
+   "name": "tools",
+   "seconds": 500
+  },
+  {
+   "name": "host-tests",
+   "seconds": 1100
+  }
+ ],
+ "dispatched": [
+  {
+   "id": 52114400731,
+   "ref": "release/0.1",
+   "version": "0.1.1-rc.1",
+   "started": -60000,
+   "name": "Release",
+   "jobs": [
+    "meld",
+    "build",
+    "editor",
+    "clean-machine"
+   ]
+  }
+ ]
+}

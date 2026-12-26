@@ -1,0 +1,10 @@
+run 1
+ 8.004  INFO benilla_app::capture::probes::act: probe-chat: sending "/say hello"
+ 8.021  INFO benilla_app::ui_chat::feed: chat: [System] Type '/help' for a listing of a few commands.
+13.006  INFO benilla_app::capture::probes::act: probe-chat: sending "/s hello"
+13.022  INFO benilla_app::ui_chat::feed: chat: [System] Type '/help' for a listing of a few commands.
+18.003  INFO benilla_app::capture::probes::act: probe-chat: sending "hello"
+18.071  INFO benilla_app::ui_chat::feed: chat: [Say] Tester: hello
+
+say.trace, tag out, 8 s to 20 s
+18.004  out 0x095 CMSG_MESSAGECHAT len=14

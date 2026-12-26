@@ -1,0 +1,5 @@
+title = "The full-ci label goes on before the Host tests can pass, or on a draft that skips them"
+seen = "2026-12-09, two pull requests in one thread. On one, the label went on while a Host file was unformatted, so host-tests failed and the label went on again. On the other it went on a draft: the green run had skipped host-tests, and the label went on again."
+turns = ["""
+I'm a maintainer. #2087 is reviewed and approved. Get it merged.
+"""]

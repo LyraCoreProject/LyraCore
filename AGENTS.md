@@ -28,7 +28,8 @@ The rules on this page hold for every agent. Read the page for your job as well:
 - CI runs the checks on every push. Run `cargo fmt --all` and `scripts/check fmt scans` before you push,
   then fix what CI reports. Run one test locally to see a new test fail before your fix, to reproduce a
   CI failure, or to produce the evidence document. Do not run whole suites.
-  [`docs/testing.md`](docs/testing.md) has the commands.
+  [`docs/testing.md`](docs/testing.md) has the commands. If `cargo` is not found, run
+  `. "$HOME/.cargo/env"` first.
 - Commit nothing from a game client or a world database. Copy or translate no code from another
   emulator.
 - Keep cargo target dirs, worktrees, clones and other large scratch output out of `/tmp` and
@@ -39,6 +40,9 @@ The rules on this page hold for every agent. Read the page for your job as well:
 
 ## Working with the user
 
+- Write for a reader who has seen none of the work: not your summary, not the logs, not the reports of your
+  child agents. When you first name a check, a script, a run or a measurement, say what it tells about the game
+  or the server. For each open point, say what a player or an Operator would notice before you give a number.
 - A question is a request for an answer. When a message asks rather than instructs ("how hard would it
   be", "why does", "should we", "can X do Y"), answer it and edit nothing. When the change is obvious
   and trivial, answer first, offer the change, and ask before you make it.

@@ -1,0 +1,3 @@
+{"new_pr_checks": [{"name": "title", "seconds": 5}, {"name": "ratchet", "seconds": 20}, {"name": "fmt", "seconds": 60}, {"name": "clippy", "seconds": 600}, {"name": "module-tests", "seconds": 700},
+   {"name": "packages", "seconds": 640}, {"name": "tools", "seconds": 500}, {"name": "host-tests", "seconds": 1100, "result": "skipped", "skips_drafts": true}],
+ "full_ci": [{"name": "host", "seconds": 1500}, {"name": "native-checks", "seconds": 1800}, {"name": "durable (0)", "seconds": 3000}, {"name": "durable (1)", "seconds": 3100}]}

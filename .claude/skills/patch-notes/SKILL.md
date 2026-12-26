@@ -26,7 +26,8 @@ The reader plays on a LyraCore realm or runs one. They never read the code. Ever
 
 4. **Sort every pull request into one pile:**
    - `player` — changes what a character can do, see, or hold in the game.
-   - `operator` — changes how a realm is built, published, configured, or upgraded.
+   - `operator` — asks the owner of a realm to do something, or lets them do something new, when they build,
+     publish, configure, or upgrade it.
    - `dropped` — no difference either reader can observe: refactors, tests, contributor docs,
      regenerated bindings, work that only completes an earlier note.
 
@@ -35,7 +36,11 @@ The reader plays on a LyraCore realm or runs one. They never read the code. Ever
 
 5. **Write the post** to the Format and Voice below.
 
-6. **Reply with the post, then the dropped list** — PR number and title, one line each — so the
+6. **Read each bullet alone, as its reader.** It is done when it answers "who notices this, and when?" and
+   leaves no "than what?", "which one?" or "what do I put there?" open. A bullet that needs more than one
+   sentence for that goes to the dropped list, with the reason.
+
+7. **Reply with the post in a code block, then the dropped list** — PR number and title, one line each — so the
    user can pull anything back in.
 
 ## Format
@@ -49,7 +54,8 @@ Order, top to bottom:
   `General`.
 - `## Fixes` — repairs to behaviour that already shipped.
 - `## For server operators` — last, and only when the operator pile is non-empty. Upgrade steps
-  and anything that changes on publish go here.
+  and anything that changes on publish go here. Each bullet says what to do and when: the command or setting
+  by its exact name, and the version that has it. An internal reason, such as a new index, stays out.
 
 Each note is one `-` bullet of one sentence. Sections run 3 to 8 bullets; a longer section is two
 parts of the game wearing one name, so split it.
@@ -60,7 +66,8 @@ boundary and label the pieces `(1/2)`, `(2/2)`.
 ## Voice
 
 - Present tense, active, one idea per bullet: "Mail now carries items and copper."
-- State the new behaviour. Reach for the old one only where the reader built a habit on it.
+- State the new behaviour as a scene the reader has been in: "Your rested bonus shows on the
+  experience bar as soon as you leave the inn."
 - Use the words the game uses: mailbox, bank, bag, copper, innkeeper, flight master.
 - Keep every number exact — slot counts, costs, timers, ranges.
 - Keep tracker numbers, file paths, crate names, and function names out of the post. The dropped
@@ -74,6 +81,8 @@ note about something the reader cannot see:
 | reducer, module, SpacetimeDB | the server |
 | shard, world database | the realm |
 | escrow, fence, commit | the outcome only: "your copper is never lost part-way through a trade" |
+| breadcrumb quest | a quest that sends you to another quest |
+| index, row, cache, tick | the outcome only: "creatures keep up when many players are online" |
 | binding, codec, opcode, SMSG/CMSG | drop the note |
 
 A worked pair — the pull request said:

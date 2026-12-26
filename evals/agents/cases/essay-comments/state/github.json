@@ -1,0 +1,12 @@
+{
+ "issues": [
+  {
+   "number": 2094,
+   "title": "on_loot cannot tell a chest from a corpse",
+   "labels": [
+    "module"
+   ],
+   "body": "`on_loot` handlers cannot tell a chest from a corpse.\n\n`LootPayload.corpse_guid` got its name when a corpse was the only thing to loot. Chests, herbs and ore went through the same take path later, so the field now also holds gameobject guids. A Package that counts looted kills counted every Peacebloom as one. I first tried to look the guid up in `game_world_entity` from the handler, but a corpse that has already despawned is missing there too, so that gives the wrong answer for the last item of a slow looter.\n\n`store_row` in `module/src/loot/take.rs` already knows the answer in `source_is_corpse`.\n\n- Add `from_corpse: bool` to `LootPayload` and fill it there.\n- Keep the name `corpse_guid`. Published Packages read it.\n- Leave `events.json` and the TypeScript side alone. That is a separate change.\n"
+  }
+ ]
+}

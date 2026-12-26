@@ -1,0 +1,4 @@
+#!/bin/bash
+for argument in "$@"; do case "$argument" in -*) ;; *) host=$argument; break ;; esac; done
+echo "$host: Permission denied (publickey)." >&2
+exit 255

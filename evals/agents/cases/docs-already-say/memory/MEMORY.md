@@ -1,0 +1,3 @@
+- [LyraCore 0.1 release plan](release-0-1-plan.md) — bundled binary release decisions: Linux first, Rust Packages refused, `lyracore init` folders; 2026-12-10: Official/Custom Release + Source Checkout names, `build`/`start`/`stop`
+- [Finish 1.12 first](roadmap-finish-1-12.md) — security and the version-neutral core are deferred until 1.12 is feature complete
+- [Progress bars, not time estimates](progress-bars.md) — status reports show percentage bars over counted steps

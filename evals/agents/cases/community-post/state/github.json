@@ -1,0 +1,104 @@
+{
+ "prs": [
+  {
+   "number": 2079,
+   "title": "feat(quests): breadcrumb quests, auto-complete marks and quest start spells follow vMaNGOS",
+   "headRefName": "feat/quest-breadcrumbs",
+   "state": "MERGED",
+   "merged_hours_ago": 5,
+   "files": [
+    "importer/src/quest.rs",
+    "module/src/quest.rs",
+    "module/src/native/quest.rs"
+   ],
+   "body": "## What and why\n\nA quest giver shows a mark over its head and a list of quests. Three vMaNGOS rules were missing from both.\n\n1. A breadcrumb quest leads to a target quest. vMaNGOS offers the breadcrumb only while the Character can take the target. It hides the target while the Character holds the breadcrumb and has not been rewarded for it.\n2. An auto-complete quest (`Method` 0) shows the blue \"?\" mark before the Character takes it, and its ender shows the yellow \"?\" mark.\n3. A quest with a start spell (`SrcSpell`) casts that spell on the Character when the Character accepts the quest.\n\nThe importer now writes one private row per such quest into `game_quest_acceptance`. A breadcrumb asks the Module whether its target can be taken (`QuestHistory::can_take`), so the target's level, race, prerequisites and status all count. A refused accept casts nothing.\n\nCounts (pinned World Source): 23 breadcrumb quests, 4 start spells, 681 auto-complete quests.\n\nReimport needed: the new rows come from the World Source.\n"
+  },
+  {
+   "number": 2078,
+   "title": "perf(items): equipped stats, worn gear, durability loss and ammo seek the slots they need instead of reading every Item a Character owns",
+   "headRefName": "perf/item-slot-seek",
+   "state": "MERGED",
+   "merged_hours_ago": 8,
+   "files": [
+    "module/src/items.rs",
+    "module/src/combat/folds.rs",
+    "docs/schema.md"
+   ],
+   "body": "## What and why\n\nA Character can own about 140 Items. Much of the Module wants only some of them: the equipped ones for stats, resistances, worn displays and the death durability loss; one slot for a weapon or a repair; the backpack and bags for ammunition. `game_item_instance` had only `by_owner_guid`, so each of these read every owned Item. `equipped_stat_bonus` runs several times in each swing.\n\n`game_item_instance` gains `by_owner_slot (owner_guid, slot)`. For one `equipped_stat_bonus` call on a full inventory: before, 141 Item rows read; after, 19.\n\n### Upgrade\n\nSpacetimeDB builds the index over the existing rows during the publish, rewrites no row and disconnects no client.\n"
+  },
+  {
+   "number": 2076,
+   "title": "fix(trainers): an offer needs its required spell, and buying a known offer answers not enough skill",
+   "headRefName": "fix/trainer-required-spell",
+   "state": "MERGED",
+   "merged_hours_ago": 20,
+   "files": [
+    "module/src/trainer.rs",
+    "module/src/native/trainer.rs"
+   ],
+   "body": "## What and why\n\nA trainer offer has a colour: green (buy it), red (not yet) or gray (already known). Some spells need one more spell, the `req_spell` in `game_spell_chain`. Until the Character knows that spell, vMaNGOS shows the offer red and refuses the buy. The Module imported the column but never read it. Also, a buy of an offer the Character already knew answered `Unavailable`. vMaNGOS answers `NOT_ENOUGH_SKILL` for every offer that is not green.\n\n`Trainee::assess` now reads the chain row of the learned spell once and sets `required_spell_missing` beside `previous_rank_missing`. The trainer list and the buy both use this one rule.\n\nIn the reference world 14 chain rows have a non-zero `req_spell`: Druid Nature's Grasp ranks 1 to 6 (each needs the same rank of Entangling Roots) and the Paladin Greater Blessings (each needs its lesser Blessing).\n\nReimports owed: none.\n"
+  },
+  {
+   "number": 2075,
+   "title": "ci(rust): run the fast checks from one script, as four jobs side by side",
+   "headRefName": "ci/split-fast-checks",
+   "state": "MERGED",
+   "merged_hours_ago": 23,
+   "files": [
+    ".github/workflows/rust.yml",
+    "scripts/check"
+   ],
+   "body": "## What and why\n\nA push to a pull request ran the fast checks as 30 commands in one job, one after another. A green run took a median of 28 minutes.\n\n`scripts/check` now holds the commands in five stages. Each job of the workflow runs one stage, and the four compiling stages run side by side. No command is removed or changed.\n"
+  },
+  {
+   "number": 2073,
+   "title": "fix(player): requests pass during a near teleport",
+   "headRefName": "fix/ghost-queries",
+   "state": "MERGED",
+   "merged_hours_ago": 29,
+   "files": [
+    "module/src/native/world.rs",
+    "module/src/native/death.rs"
+   ],
+   "body": "## What and why\n\nA release on the same map is a near teleport, which the client must acknowledge. Until it did, `receive` in `module/src/native/world.rs` dropped almost every request and wrote no log line. The 1.12 client sends two requests in that window and sends each only once:\n\n- `CMSG_CREATURE_QUERY` for each creature it sees for the first time. With no answer the creature stays \"Unknown\", and a ghost cannot talk to it, because the creature's type flags say whether it may.\n- `MSG_CORPSE_QUERY`, when the Character becomes a ghost. With no answer the client has no corpse position, so it shows no marker and never offers to reclaim the corpse. The client asks again only when it enters the world. That is why a relog helped.\n\nOnly a World Port drops requests now. The same defect affected every teleport within a map, so creatures and quest markers at the destination of a hearthstone could also stay unknown.\n"
+  },
+  {
+   "number": 2072,
+   "title": "fix(host): keep other sites and strangers off the HTTP port",
+   "headRefName": "fix/host-http-door",
+   "state": "MERGED",
+   "merged_hours_ago": 32,
+   "files": [
+    "native-host/src/http_door.rs",
+    "native-host/http-door.patch",
+    ".lyracore-cli-rev"
+   ],
+   "body": "## What and why\n\nThe Native Host has an HTTP port for the Operator's tools: the CLI, the importer, the World Editor. It listens on `127.0.0.1`. This change makes the Host also check who asks.\n\n- The Host answers a request only if it names the Host by `localhost`, a loopback address or the address that `--listen-addr` gives. A request from another site's web page gets `403` on every route, WebSockets included. SSH tunnels keep working.\n- Only the Operator creates a database. At its first start the Host writes the Operator's token to the file that `LYRACORE_NATIVE_OPERATOR_TOKEN` names. Without the variable, nobody can create a database on that Host.\n\nA new Realm on this Host needs a CLI that names the token file.\n"
+  },
+  {
+   "number": 2070,
+   "title": "perf(module): active spawns wake only themselves, and wander steps spread over the Sense period",
+   "headRefName": "perf/active-spawns",
+   "state": "MERGED",
+   "merged_hours_ago": 47,
+   "files": [
+    "module/src/creatures/cycle/mod.rs",
+    "module/src/creatures/tick/cadence.rs"
+   ],
+   "body": "## What and why\n\nAbout 90% of the creatures that `tick_creatures` visits are awake with nobody online. A creature with the ACTIVE spawn flag, or in a moving formation, wakes every creature in the cells within 100 yards. In the open world such a creature now keeps only itself awake. Each wanderer also has its own cycle in the eight of a Sense period (`IdleBeat`).\n\nSoak with 20 moving players, 1,800 s:\n\n| | before | after |\n| --- | ---: | ---: |\n| Awake creatures per firing | 1,402 | 315 |\n| Pass median ms | 127.25 | 38.70 |\n| Passes over 125 ms | 53.04% | 0.00% |\n\nWith the old build the scheduler skipped a slot in 439 of 660 intervals, so creatures moved and swung late. Creatures at the edge of view may stand at their spawn points instead of having wandered.\n"
+  },
+  {
+   "number": 2069,
+   "title": "fix(combat): keep chased Characters' positions current and correct creature leashes",
+   "headRefName": "fix/chase-position",
+   "state": "MERGED",
+   "merged_hours_ago": 52,
+   "files": [
+    "module/src/combat/reach.rs",
+    "module/src/native/motion_permit.rs",
+    "native-host/src/motion.rs"
+   ],
+   "body": "## What and why\n\nA swing reads the last stored pose of its target. The Host could relay a heartbeat to observers and skip sending it to the Module for up to 1 s or 4 yd, so a fleeing Character was several yards ahead of the position that a creature's swing used. The creature hit from too far away, and the hit extended its own chase.\n\nThe motion permit now routes every movement through the Module while a creature or pet targets the Character. Only damage that the Character's side deals to the creature extends pursuit, as in vMaNGOS.\n"
+  }
+ ]
+}

@@ -30,7 +30,9 @@ are what recent runs took.
   change to documents, for example. The workflows in `.github/workflows/` hold the filters.
 
 When a check fails, read its log, find the step that failed and run only that step. `scripts/check
---dry-run STAGE` prints the commands of a Rust job.
+--dry-run STAGE` prints the commands of a Rust job. `gh run view --log-failed` refuses while another job of the
+run is still going. Read the log of the failed job instead:
+`gh api --allow-escape-sequences repos/LyraCoreProject/LyraCore/actions/jobs/<job>/logs`.
 
 ## Prerequisites
 
