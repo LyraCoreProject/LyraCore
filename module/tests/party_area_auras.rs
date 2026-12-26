@@ -158,6 +158,127 @@ fn a_party_member_holds_the_aura_in_range_and_loses_it_out_of_range() {
         auras(&shard, member).is_empty(),
         "a member past the radius loses the copy"
     );
+
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET x = {x} WHERE guid = {member}"
+    ));
+    pass(&shard);
+    assert_eq!(auras(&shard, member).len(), 1);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_copy_goes_when_its_holder_dies_and_returns_with_life() {
+    let shard = stage("party-aura-death");
+    let member = character(&shard, "Member", 5.0);
+    group(&shard, &[CHARACTER, member]);
+    cast(&shard, CHARACTER, PARTY_AURA);
+    pass(&shard);
+    let copy = vec![(PARTY_AURA, CHARACTER, PARTY_AURA_POINTS)];
+    assert_eq!(auras(&shard, member), copy);
+
+    shard.assert_call("debug_set_health", &[&member.to_string(), "0"]);
+    assert!(auras(&shard, member).is_empty(), "death ends the copy");
+    pass(&shard);
+    assert!(
+        auras(&shard, member).is_empty(),
+        "a dead member gets no copy"
+    );
+
+    shard.assert_call("debug_set_health", &[&member.to_string(), "1"]);
+    pass(&shard);
+    assert_eq!(auras(&shard, member), copy);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_member_who_changes_subgroup_loses_the_aura() {
+    let shard = stage("party-aura-subgroup");
+    let member = character(&shard, "Member", 5.0);
+    group(&shard, &[CHARACTER, member]);
+    cast(&shard, CHARACTER, PARTY_AURA);
+    for (subgroup, copies) in [(0, 1), (1, 0), (0, 1)] {
+        shard.assert_sql(&format!(
+            "UPDATE game_group_member SET raid_slot = {subgroup} WHERE character_guid = {member}"
+        ));
+        pass(&shard);
+        assert_eq!(auras(&shard, member).len(), copies, "subgroup {subgroup}");
+    }
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_holder_takes_the_higher_rank_that_a_new_level_allows() {
+    let shard = stage("party-aura-level-up");
+    let member = character(&shard, "Member", 5.0);
+    group(&shard, &[CHARACTER, member]);
+    cast(&shard, CHARACTER, HIGH_RANK);
+    for (level, rank, points) in [
+        (10, LOW_RANK, LOW_RANK_POINTS),
+        (HIGH_RANK_LEVEL - 10, HIGH_RANK, HIGH_RANK_POINTS),
+    ] {
+        shard.assert_sql(&format!(
+            "UPDATE game_world_entity SET level = {level} WHERE guid = {member}"
+        ));
+        pass(&shard);
+        assert_eq!(
+            auras(&shard, member),
+            vec![(rank, CHARACTER, points)],
+            "level {level}"
+        );
+    }
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_stronger_aura_that_arrives_later_replaces_a_held_copy() {
+    let shard = stage("party-aura-stronger");
+    // The stronger Aura does not reach the weaker caster, whose own Aura would else take the copy
+    // with it.
+    let shaman = character(&shard, "Shaman", 50.0);
+    let mate = character(&shard, "Mate", 25.0);
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET level = 60 WHERE guid = {shaman}"
+    ));
+    group(&shard, &[CHARACTER, shaman, mate]);
+    cast(&shard, CHARACTER, WEAK_TOTEM_AURA);
+    pass(&shard);
+    assert_eq!(
+        auras(&shard, mate),
+        vec![(WEAK_TOTEM_AURA, CHARACTER, WEAK_TOTEM_POINTS)]
+    );
+
+    cast(&shard, shaman, STRONG_TOTEM_AURA);
+    pass(&shard);
+    assert_eq!(
+        auras(&shard, mate),
+        vec![(STRONG_TOTEM_AURA, shaman, STRONG_TOTEM_POINTS)]
+    );
+    assert_eq!(
+        auras(&shard, CHARACTER),
+        vec![(WEAK_TOTEM_AURA, CHARACTER, WEAK_TOTEM_POINTS)]
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_pet_called_beside_a_holder_gets_its_own_copy() {
+    let shard = stage("party-aura-late-pet");
+    let member = character(&shard, "Member", 5.0);
+    group(&shard, &[CHARACTER, member]);
+    cast(&shard, CHARACTER, PARTY_AURA);
+    pass(&shard);
+    assert_eq!(auras(&shard, member).len(), 1);
+
+    for owner in [CHARACTER, member] {
+        let pet = creature(&shard, pet_guid(owner), owner, 6.0);
+        pass(&shard);
+        assert_eq!(
+            auras(&shard, pet),
+            vec![(PARTY_AURA, CHARACTER, PARTY_AURA_POINTS)],
+            "the pet of {owner}, who holds the Aura already"
+        );
+    }
 }
 
 #[test]
