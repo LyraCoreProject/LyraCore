@@ -86,6 +86,11 @@ the repository, and a checkout of that branch.
 
 3. **Test the archive** that the run made. This is the file that players get. Also check the list of
    third-party versions in its `licenses/` folder for security advisories, before each release.
+   Then use a Realm that you can throw away, with an imported world and a played Character. Follow [What
+   to back up](./quickstart-release.md#what-to-back-up), change the Character, and follow [Restore a
+   backup](./quickstart-release.md#restore-a-backup). Level, items, money and position must be as before
+   the change. Delete the project folder and restore it from the same archive once more. Do this once with
+   `lyracore start` and once with the systemd service.
 4. **Do a dry run** with the id of that run:
 
    ```sh
