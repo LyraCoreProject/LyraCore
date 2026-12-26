@@ -2875,19 +2875,21 @@ fn idle_gait_for(walking: Option<AuthoredWalkingMode>, always_run: bool, default
     }
 }
 
+pub(in crate::creatures) fn runs_when_idle(ctx: &ReducerContext, unit: &WorldEntity) -> bool {
+    idle_gait_for(
+        eventai::movement::intent_of(ctx, unit).map(|row| row.walking),
+        unit.has_trait(constants::creature_traits::ALWAYS_RUN),
+        Gait::Walk,
+    ) == Gait::Run
+}
+
 // Unit::SetWalk changes the default gait independently of an individual spline.
 pub(in crate::creatures) fn set_chase_mode(ctx: &ReducerContext, guid: u64, chasing: bool) {
     use lyracore_shared::movement_flags::WALK_MODE;
     let Some(mut unit) = ctx.db.game_world_entity().guid().find(guid) else {
         return;
     };
-    let walking = !chasing
-        && unit.owner_guid == 0
-        && idle_gait_for(
-            eventai::movement::intent_of(ctx, &unit).map(|row| row.walking),
-            unit.has_trait(constants::creature_traits::ALWAYS_RUN),
-            Gait::Walk,
-        ) == Gait::Walk;
+    let walking = !chasing && unit.owner_guid == 0 && !runs_when_idle(ctx, &unit);
     if (unit.movement_flags & WALK_MODE != 0) != walking {
         unit.movement_flags ^= WALK_MODE;
         unit.update(ctx);

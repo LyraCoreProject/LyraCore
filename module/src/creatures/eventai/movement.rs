@@ -92,6 +92,16 @@ pub struct SuspendedIdle {
 }
 
 impl CreatureAiMovementIntent {
+    /// Whether the creature moves as its spawn says, with no order left to carry out.
+    pub(in crate::creatures) fn follows_its_spawn(&self) -> bool {
+        !self.idle_active
+            && self.script_origin == 0
+            && !self.patrol_paused
+            && !self.follow_movement_active
+            && !self.immobilized
+            && !self.facing_pending
+    }
+
     fn restore(&mut self, base: SuspendedIdle) {
         self.idle = base.idle;
         self.idle_active = base.idle != AuthoredIdleMovement::InheritSpawn;
@@ -831,6 +841,20 @@ pub(crate) fn apply_relay_walking(
     )
     .then_some(())
     .ok_or_else(|| format!("relay movement subject {creature_guid} refused walking mode"))
+}
+
+pub(in crate::creatures) fn set_idle_gait(ctx: &ReducerContext, creature_guid: u64, runs: bool) {
+    let mode = if runs {
+        WalkingMode::RunByDefault
+    } else {
+        WalkingMode::WalkByDefault
+    };
+    apply(
+        ctx,
+        creature_guid,
+        super::current_definition_revision(ctx, creature_guid),
+        MovementOperation::SetWalking(mode),
+    );
 }
 
 pub(crate) fn apply_relay_patrol_pause(
