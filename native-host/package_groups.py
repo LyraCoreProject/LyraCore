@@ -40,6 +40,14 @@ def package_character(host, world, name, package='companions'):
     return guid
 
 
+def character_rows(host, world, guid, tables):
+    """The rows of the Character in each (table, key), without `hidden_energy`, which fills on a timer."""
+    return [[{name: value for (name, _), value in zip(host.columns(table, world), row, strict=True)
+              if name != 'hidden_energy'}
+             for row in host.rows(f'SELECT * FROM {table} WHERE {key} = {guid}', world)]
+            for table, key in tables]
+
+
 def enter(host, world, guid):
     """Puts a Package Character into the world, as its Package has to after a restart."""
     host.call('debug_spawn_player_entity', [guid], database=world)
