@@ -71,7 +71,8 @@ the repository, and a checkout of that branch.
    python3 importer/scripts/check-snapshot-expiry.py --days 60
    ```
 
-   Bring the [release notes](./release-notes-0.1.md) up to date. Merge all of it into `release/<version>`.
+   Bring the [release notes](./release-notes-0.1.md) up to date. If an Operator must do something for this
+   version, add a section to [Updating a Realm](./updating.md). Merge all of it into `release/<version>`.
    The URLs work once step 5 has pushed the tag.
 2. **Build.** Run the workflow on the branch, then check that all jobs pass. `lyracore build` writes
    the archive's `licenses/` folder. With `--editor`, which the workflow uses, it then unpacks the

@@ -1,0 +1,54 @@
+# Updating a Realm
+
+This page has the steps that one version needs and another does not. [Update the
+Realm](./quickstart-release.md#update-the-realm) explains `lyracore update` itself.
+
+If you skip versions, read each section between your version and the new one. `lyracore --version` in the
+project folder shows the version that the Realm runs.
+
+## From 0.1.0 to 0.1.1
+
+Accounts, Characters, Packages, World Editor edits and the imported world stay.
+
+1. [Install 0.1.1](./quickstart-release.md#1-install). The Realm can stay up.
+2. If a systemd service runs the Realm, follow [Replace the service from
+   0.1.0](./quickstart-release.md#replace-the-service-from-010) and go to step 4. The old service still
+   works, but it does not restart a Realm that crashes.
+3. In the project folder, run:
+
+   ```bash
+   lyracore update
+   ```
+
+4. Log in and check your Characters.
+
+### Only if this applies to you
+
+- **An escort does not start.** In Wailing Caverns or Gnomeregan, you talk to the creature of the last
+  escort and nothing happens. [Import the world
+  again](./importing-the-world.md#an-escort-in-wailing-caverns-or-gnomeregan-does-not-start).
+- **A script sets passwords with `lyracore account create`.** That command now refuses a name that exists.
+  Use `lyracore account password NAME`.
+- **You want the newest vMaNGOS snapshot.** `lyracore import` now takes a tested snapshot. Add `--latest`
+  for the newest one.
+
+### Optional: import again
+
+The old world data still works. A new import gives you two things:
+
+- The collision data is about 690 MB smaller. The Host keeps this data in memory.
+- Creatures plan their routes around the true position of leaning trees, rocks and buildings.
+
+**A new import removes World Editor edits** to spawns, patrols, objects and imported creatures, items and
+spells. Read [What it replaces](./importing-the-world.md#what-it-replaces) first. Then:
+
+1. [Turn collision off](./importing-the-world.md#importing-again-or-refreshing).
+2. Run `lyracore import`.
+3. Turn collision on again, with the command that the import prints. If your Realm uses Navigation
+   Coverage, also run the commands that the import prints for it.
+4. If you use Packages that change imported spells, run `lyracore packages apply`.
+
+### Going back
+
+The update keeps a copy of the data from before it. To return to 0.1.0, you must [restore that
+copy](./native-operations.md#going-back-to-010). Everything that players did after the update is then lost.

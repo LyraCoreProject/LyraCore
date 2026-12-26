@@ -186,6 +186,22 @@ the old token, you cannot start this Realm again: you have to make a new Realm a
 
 Back up `native-owner-token` and `native-jwt/` together with the Realm's data.
 
+## Patrols and wandering creatures stand still
+
+On 0.1.0, this can happen after 10 January 2027, 14:28 UTC. A clock counter in the server then starts
+again from zero, and the server can think that a creature is still on its last walk. Restart the Realm
+once after that time:
+
+```bash
+lyracore stop
+lyracore start
+```
+
+If a service runs the Realm, run `systemctl --user restart lyracore` instead. Characters and the imported
+world stay. [Update to 0.1.1](./updating.md#from-010-to-011) to prevent this.
+
+If you see this on 0.1.1 or later, restart the Realm too, and [report it](../SUPPORT.md).
+
 ## The Realm stalls for a moment at each snapshot
 
 Check whether the machine has moved Native Host memory to swap. Free enough RAM to keep the
