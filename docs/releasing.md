@@ -52,7 +52,7 @@ The archive is the run's artifact. The workflow publishes no GitHub Release.
 
 ## Ship a release
 
-The 0.1 releases ship from the branch `release/0.1`. You need `gh`, logged in with write access to
+A release ships from its own branch, such as `release/0.1.1`. You need `gh`, logged in with write access to
 the repository, and a checkout of that branch.
 
 1. **Set the version.** Put the new version in five places:
@@ -71,7 +71,7 @@ the repository, and a checkout of that branch.
    python3 importer/scripts/check-snapshot-expiry.py --days 60
    ```
 
-   Bring the [release notes](./release-notes-0.1.md) up to date. Merge all of it into `release/0.1`.
+   Bring the [release notes](./release-notes-0.1.md) up to date. Merge all of it into `release/<version>`.
    The URLs work once step 5 has pushed the tag.
 2. **Build.** Run the workflow on the branch, then check that all jobs pass. `lyracore build` writes
    the archive's `licenses/` folder. With `--editor`, which the workflow uses, it then unpacks the
@@ -80,8 +80,8 @@ the repository, and a checkout of that branch.
    this.
 
    ```sh
-   gh workflow run release.yml --ref release/0.1 -f version=<version>
-   gh run list --workflow release.yml --branch release/0.1
+   gh workflow run release.yml --ref release/<version> -f version=<version>
+   gh run list --workflow release.yml --branch release/<version>
    ```
 
 3. **Test the archive** that the run made. This is the file that players get. Also check the list of

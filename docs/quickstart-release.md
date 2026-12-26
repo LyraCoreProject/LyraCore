@@ -35,7 +35,7 @@ files: you need your own 1.12.1 client.
 1. Download the installer. You can read it before you run it.
 
    ```bash
-   curl -sSfLO https://raw.githubusercontent.com/LyraCoreProject/LyraCore/v0.1.0/install.sh
+   curl -sSfLO https://raw.githubusercontent.com/LyraCoreProject/LyraCore/v0.1.1/install.sh
    ```
 
 2. Run it:
