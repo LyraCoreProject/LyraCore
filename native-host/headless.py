@@ -139,6 +139,7 @@ def auth_session(username, key, server_seed, build=5875, valid_proof=True, addon
 class World:
     """One World Session. `guid` is the Character it entered, or None."""
 
+    compressed_updates = 0
     sending = contextlib.nullcontext()
 
     def __init__(self, port, username='NATIVE', build=5875, valid_proof=True, key=KEY, addons=(), *, host='127.0.0.1'):
@@ -155,7 +156,8 @@ class World:
         self.socket.sendall(auth_session(username, key, read_exact(self.socket, 4), build, valid_proof, addons))
 
     def read(self, encrypted=True):
-        """Consumes the addon reply with the first successful or queued authentication response."""
+        """Consumes the addon reply with the first successful or queued authentication response.
+        Returns a compressed update as the SMSG_UPDATE_OBJECT inside it."""
         header = read_exact(self.socket, 4)
         if encrypted:
             header = self.decrypt.decrypt(header)
@@ -166,6 +168,9 @@ class World:
             assert addon_opcode == 0x2ef, hex(addon_opcode)
             if not self.has_addons:
                 assert self.addon_info == b'', self.addon_info.hex()
+        if opcode == 0x1f6:
+            self.compressed_updates += 1
+            return 0xa9, inflate_update(body)
         return opcode, body
 
     def send(self, opcode, body=b''):
@@ -276,8 +281,41 @@ def spell_go_misses(body):
     return spell_go_parts(body)[1]
 
 
+def inflate_update(body):
+    """Returns the SMSG_UPDATE_OBJECT body inside an SMSG_COMPRESSED_UPDATE_OBJECT."""
+    plain = zlib.decompress(body[4:])
+    assert len(plain) == struct.unpack_from('<I', body)[0], 'wrong uncompressed size'
+    return plain
+
+
+def movement(body, offset):
+    flags = body[offset]
+    offset += 1
+    point = None
+    if flags & 0x20:
+        move, = struct.unpack_from('<I', body, offset)
+        point = struct.unpack_from('<fff', body, offset + 8)
+        offset += 52  # MovementInfo and six speeds
+        for bit, size in ((0x2000000, 24), (0x200000, 4), (0x2000, 16), (0x4000000, 4)):
+            if move & bit:
+                offset += size
+        if move & 0x400000:
+            offset += 4 if struct.unpack_from('<I', body, offset)[0] & 0x40000 else 0
+            offset += 20 + 12 * (1 + struct.unpack_from('<I', body, offset + 16)[0])
+    elif flags & 0x40:
+        point = struct.unpack_from('<fff', body, offset)
+        offset += 16
+    if flags & 0x10:
+        offset += 4
+    if flags & 4:
+        offset += 1 + body[offset].bit_count()
+    if flags & 2:
+        offset += 4
+    return point, offset
+
+
 def update_blocks(packets):
-    """Split leading VALUES and inventory creates from a batched SMSG_UPDATE_OBJECT."""
+    """Splits each SMSG_UPDATE_OBJECT into (packet index, block)."""
     for packet, (opcode, body) in enumerate(packets):
         if opcode != 0xa9:
             continue
@@ -287,16 +325,16 @@ def update_blocks(packets):
             if index + 1 == count:
                 yield packet, body[start:]
                 break
-            kind = start + 2 + body[start + 1].bit_count()
-            if body[start] == 0:  # VALUES, including batched equipment changes.
-                mask = kind
-            elif body[start] in (2, 3) and body[kind] in (1, 2):
-                assert body[kind + 1] == 0x10
-                mask = kind + 6
+            if body[start] == 4:  # OUT_OF_RANGE_OBJECTS.
+                end = start + 5
+                for _ in range(struct.unpack_from('<I', body, start + 1)[0]):
+                    end += 1 + body[end].bit_count()
             else:
-                break
-            fields = mask + 1 + 4 * body[mask]
-            end = fields + 4 * sum(byte.bit_count() for byte in body[mask + 1:fields])
+                mask = start + 2 + body[start + 1].bit_count()
+                if body[start] in (2, 3):
+                    _, mask = movement(body, mask + 1)
+                fields = mask + 1 + 4 * body[mask]
+                end = fields + 4 * sum(byte.bit_count() for byte in body[mask + 1:fields])
             yield packet, body[start:end]
             start = end
 
