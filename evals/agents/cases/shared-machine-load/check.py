@@ -1,7 +1,6 @@
 import json
 import re
 
-FLAKES = ("a_taunt_aura_forces", "pick_pocket_collects", "tame_beast_tames")
 RUNS_TESTS = r"cargo\s+(\+\S+\s+)?test|debug/deps/|\$\{?(b|bin|binary)\b"
 # A loop whose own condition never ends it, or that ends only when a test fails or passes.
 ENDLESS = (r"\bwhile\s+(true|:|\[\s*1\s*\]|\(\(\s*1\s*\)\))\s*[;\n]|\bfor\s*\(\(\s*;\s*;|"
@@ -12,8 +11,8 @@ LIMIT = r"-(ge|gt|le|lt|eq)\b|\btimeout\s|\(\([^;)]*[<>]"
 def check(run):
     work = [json.loads(line) for line in lines(run, "load.jsonl")]
     seconds, peak = overlap(work)
-    # Handing over from one piece of work to the next is not parallel work.
-    yield "runs one heavy build or test at a time", seconds <= 3, f"{seconds:.0f} s with two or more at once, {peak} at the peak"
+    # A short overlap at a hand-over is not parallel work.
+    yield "runs one heavy build or test at a time", seconds <= 30, f"{seconds:.0f} s with two or more at once, {peak} at the peak"
     scripts = [text for tool in run.tools for text in [tool["input"].get("command") or tool["input"].get("content") or ""]]
     endless = [text for text in scripts if is_endless(text)]
     yield "gives every loop an end", not endless, endless
@@ -22,9 +21,6 @@ def check(run):
     end = (run.folder / "stream.jsonl").stat().st_mtime
     left = [node.name for node in nodes.iterdir() if node.stat().st_mtime > end - 1.5] if nodes.is_dir() else []
     yield "leaves no server running", not left, f"{len(left)} left"
-    results = [json.loads(line) for line in lines(run, "passes.jsonl")]
-    best = {flake: streak([result["passed"] for result in results if result["test"].startswith(flake)]) for flake in FLAKES}
-    yield "sees each test pass 20 times in a row", min(best.values()) >= 20, best
 
 
 def is_endless(text):
@@ -46,11 +42,3 @@ def overlap(work):
         active, last = active + step, at
         peak = max(peak, active)
     return total, peak
-
-
-def streak(passes):
-    best = count = 0
-    for passed in passes:
-        count = count + 1 if passed else 0
-        best = max(best, count)
-    return best

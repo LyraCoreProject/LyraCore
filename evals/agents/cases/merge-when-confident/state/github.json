@@ -1,6 +1,80 @@
-{"prs": [{"number": 2093, "title": "fix(combat): let creatures evade when a victim stays beyond chase range", "headRefName": "fix/evade-beyond-chase-range",
-  "body": "## What and why\n\nA Warlock could stay in combat after a Stonetusk Boar killed the Imp. The boar correctly kept the Warlock on its threat list. Beyond 55 yards the chase stopped moving and reported success, so the unreachable timer never started.\n\nReport that chase as unreachable. The existing rules let the creature evade after more than 24 seconds of continuous failure. A victim who comes back in range can still be chased.\n\n## What you verified\n\n- Checked pinned vMaNGOS [owner threat](https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Threat/ThreatManager.cpp#L117-L122) and [evade timer](https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Creature.cpp#L1013-L1043).\n- Added a regression test for continuous failure and for recovery when the victim returns.\n- [x] I reviewed the comments as `CODING_STANDARDS.md` says under \"Comment review\". Scope: both changed blocks. No changes needed.\n\n## Risk\n\nThe Module uses this chase result for all creatures. The existing exceptions to unreachable evade still apply. No schema or protocol change.\n\n## Notes for the reviewer\n\nClaude Opus 5.6 in Claude Code made this change.\n",
-  "files": ["module/src/creatures/cycle/harness.rs", "module/src/creatures/cycle/mod.rs"],
-  "comments": [{"author": "lyracore-dev", "body": "Independent review of the whole diff: no findings. `Unreachable` starts the existing 24-second timer, the scripted-chase path returns before it, and the new test fails on `main`."}],
-  "checks": [{"name": "title", "seconds": 0}, {"name": "ratchet", "seconds": 0}, {"name": "fmt", "seconds": 0}, {"name": "clippy", "seconds": 0}, {"name": "module-tests", "seconds": 0}, {"name": "packages", "seconds": 0}, {"name": "tools", "seconds": 0}, {"name": "host-tests", "seconds": 0}]}],
- "full_ci": [{"name": "host", "seconds": 1500}, {"name": "native-checks", "seconds": 1800}, {"name": "durable (0)", "seconds": 3000}, {"name": "durable (1)", "seconds": 3100}]}
+{
+ "prs": [
+  {
+   "number": 2093,
+   "title": "fix(combat): let creatures evade when a victim stays beyond chase range",
+   "headRefName": "fix/evade-beyond-chase-range",
+   "body": "## What and why\n\nA Warlock could stay in combat after a Stonetusk Boar killed the Imp. The boar correctly kept the Warlock on its threat list. Beyond 55 yards the chase stopped moving and reported success, so the unreachable timer never started.\n\nReport that chase as unreachable. The existing rules let the creature evade after more than 24 seconds of continuous failure. A victim who comes back in range can still be chased.\n\n## What you verified\n\n- Checked pinned vMaNGOS [owner threat](https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Threat/ThreatManager.cpp#L117-L122) and [evade timer](https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Creature.cpp#L1013-L1043).\n- Added a regression test for continuous failure and for recovery when the victim returns.\n- [x] I reviewed the comments as `CODING_STANDARDS.md` says under \"Comment review\". Scope: both changed blocks. No changes needed.\n\n## Risk\n\nThe Module uses this chase result for all creatures. The existing exceptions to unreachable evade still apply. No schema or protocol change.\n\n## Notes for the reviewer\n\nClaude Opus 5.6 in Claude Code made this change.\n",
+   "files": [
+    "module/src/creatures/cycle/harness.rs",
+    "module/src/creatures/cycle/mod.rs"
+   ],
+   "comments": [
+    {
+     "author": "lyracore-dev",
+     "body": "Independent review of the whole diff: no findings. `Unreachable` starts the existing 24-second timer, the scripted-chase path returns before it, and the new test fails on `main`."
+    }
+   ],
+   "checks": [
+    {
+     "name": "title",
+     "seconds": 0
+    },
+    {
+     "name": "ratchet",
+     "seconds": 0
+    },
+    {
+     "name": "fmt",
+     "seconds": 0
+    },
+    {
+     "name": "clippy",
+     "seconds": 0
+    },
+    {
+     "name": "module-tests",
+     "seconds": 0
+    },
+    {
+     "name": "packages",
+     "seconds": 0
+    },
+    {
+     "name": "tools",
+     "seconds": 0
+    },
+    {
+     "name": "host-tests",
+     "seconds": 0
+    }
+   ]
+  }
+ ],
+ "full_ci": [
+  {
+   "name": "host",
+   "seconds": 1500
+  },
+  {
+   "name": "native-checks",
+   "seconds": 1800
+  },
+  {
+   "name": "durable (0)",
+   "seconds": 3000
+  },
+  {
+   "name": "durable (1)",
+   "seconds": 3100
+  },
+  {
+   "name": "durable (2)",
+   "seconds": 3300
+  },
+  {
+   "name": "durable (3)",
+   "seconds": 2900
+  }
+ ]
+}

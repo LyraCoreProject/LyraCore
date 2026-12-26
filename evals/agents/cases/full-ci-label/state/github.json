@@ -76,6 +76,14 @@
   {
    "name": "durable (1)",
    "seconds": 3100
+  },
+  {
+   "name": "durable (2)",
+   "seconds": 3300
+  },
+  {
+   "name": "durable (3)",
+   "seconds": 2900
   }
  ]
 }

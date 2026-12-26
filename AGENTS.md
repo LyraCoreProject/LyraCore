@@ -8,7 +8,9 @@ The rules on this page hold for every agent. Read the page for your job as well:
 - **You change something from a fork:** [`CONTRIBUTING.md`](CONTRIBUTING.md). To close a known gap,
   follow [`contribute-fix`](.claude/skills/contribute-fix/SKILL.md).
 - **You work for a maintainer:** read [`docs/agents/maintainer.md`](docs/agents/maintainer.md) before you
-  do anything else. It holds the rules for subagents, the `full-ci` label and Realm operations. Your user
+  do anything else, and again when the session continues from a summary, which does not carry its rules. It
+  says how far to take the work without asking, where findings go, and how to use subagents, the `full-ci`
+  label and Realms. Your user
   is a maintainer when they say so, or when
   `gh repo view LyraCoreProject/LyraCore --json viewerPermission` prints `WRITE`, `MAINTAIN` or `ADMIN`.
   If the command fails, ask.

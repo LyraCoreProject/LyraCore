@@ -38,7 +38,8 @@ The reader plays on a LyraCore realm or runs one. They never read the code. Ever
 
 6. **Read each bullet alone, as its reader.** It is done when it answers "who notices this, and when?" and
    leaves no "than what?", "which one?" or "what do I put there?" open. A bullet that needs more than one
-   sentence for that goes to the dropped list, with the reason.
+   sentence for that goes to the dropped list, with the reason. When a change touches only a few quests,
+   spells or creatures, name them.
 
 7. **Reply with the post in a code block, then the dropped list** — PR number and title, one line each — so the
    user can pull anything back in.
@@ -55,7 +56,7 @@ Order, top to bottom:
 - `## Fixes` — repairs to behaviour that already shipped.
 - `## For server operators` — last, and only when the operator pile is non-empty. Upgrade steps
   and anything that changes on publish go here. Each bullet says what to do and when: the command or setting
-  by its exact name, and the version that has it. An internal reason, such as a new index, stays out.
+  by its exact name, what it is for, and what goes wrong without it. An internal reason, such as a new index, stays out.
 
 Each note is one `-` bullet of one sentence. Sections run 3 to 8 bullets; a longer section is two
 parts of the game wearing one name, so split it.
