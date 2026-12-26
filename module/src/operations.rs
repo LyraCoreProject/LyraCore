@@ -39,6 +39,7 @@ pub fn debug_repair_after_publish(ctx: &ReducerContext) -> Result<(), String> {
     let schedules = crate::seed::arm_interval_schedules(ctx);
     let (auction_mail, _unmapped_auction_mail) = crate::auction::repair_legacy_auction_mail(ctx);
     let auction_expiries = arm_missing_auction_expiries(ctx);
+    let auction_receipts = crate::auction::order_stored_receipts(ctx);
     let mail_timers = crate::mail_timer::arm_missing(ctx);
     let proc_profiles = refreeze_proc_profiles(ctx);
     let opened_chests = crate::gameobject::stamp_opened_chests(ctx);
@@ -60,6 +61,7 @@ pub fn debug_repair_after_publish(ctx: &ReducerContext) -> Result<(), String> {
         + schedules
         + auction_mail
         + auction_expiries
+        + auction_receipts
         + mail_timers
         + proc_profiles
         + opened_chests
@@ -76,7 +78,8 @@ pub fn debug_repair_after_publish(ctx: &ReducerContext) -> Result<(), String> {
          {absent_unit_auras} Aura(s) of absent units, {form_sets} spell \
          Form Set(s), {gm_levels} GM level(s), {lesser_heal_target} Lesser Heal \
          target(s), {weather_climate} weather row(s), {schedules} schedule(s), {auction_mail} \
-         Auction mail, {auction_expiries} Auction expiry(ies), {mail_timers} Mail Timer(s), \
+         Auction mail, {auction_expiries} Auction expiry(ies), {auction_receipts} Auction \
+         receipt(s), {mail_timers} Mail Timer(s), \
          {proc_profiles} Proc profile(s), {opened_chests} opened chest(s), \
          {summoned_copies} summoned Instance copy(ies), \
          {area_aura_sources} area Aura source(s), {ground_area_effects} Ground Area effect(s), \

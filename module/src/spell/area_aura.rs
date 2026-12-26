@@ -6,11 +6,11 @@ use spacetimedb::{table, ReducerContext, Table};
 use crate::combat::reach::bounding_radius;
 use crate::creatures::tick::AwakeCells;
 use crate::spell::cast::{aura_points, place_aura, AuraPlacement};
-use crate::spell::tables::SPELL_ATTR_EX3_ONLY_ON_PLAYER;
+use crate::spell::tables::{game_ground_area_schedule, SPELL_ATTR_EX3_ONLY_ON_PLAYER};
 use crate::spell::SPELL_ATTR_PASSIVE;
 use crate::{
     game_aura, game_spell, game_spell_chain, game_spell_effect, game_world_entity, Aura, Spell,
-    WorldEntity,
+    SpellEffect, WorldEntity,
 };
 
 #[table(accessor = game_area_aura_source)]
@@ -163,12 +163,23 @@ pub(crate) fn record_existing_sources(ctx: &ReducerContext) -> u64 {
     ctx.db.game_area_aura_source().count() - before
 }
 
-pub(super) fn has_sources(ctx: &ReducerContext) -> bool {
-    ctx.db.game_area_aura_source().count() != 0
+/// Whether a pass has a source to follow, for an area Aura pass that stopped while all were asleep.
+pub(super) fn any_awake(ctx: &ReducerContext, awake: impl Fn(&WorldEntity) -> bool) -> bool {
+    if ctx.db.game_ground_area_schedule().count() != 0 {
+        return false;
+    }
+    let auras = ctx.db.game_aura();
+    ctx.db.game_area_aura_source().iter().any(|source| {
+        auras
+            .id()
+            .find(source.aura_id)
+            .is_none_or(|source| awake_part(ctx, &source, &awake).is_some())
+    })
 }
 
 /// One vmangos `AreaAura::Update` pass over every source, then over copies whose source is gone.
-pub(crate) fn spread(ctx: &ReducerContext) {
+/// Returns whether any source is awake.
+pub(crate) fn spread(ctx: &ReducerContext) -> bool {
     let sources: Vec<u64> = ctx
         .db
         .game_area_aura_source()
@@ -177,9 +188,10 @@ pub(crate) fn spread(ctx: &ReducerContext) {
         .collect();
     let cells = std::cell::LazyCell::new(|| AwakeCells::read(ctx));
     let awake = |unit: &WorldEntity| cells.contains(ctx, unit);
+    let mut any_awake = false;
     for aura_id in sources {
         match ctx.db.game_aura().id().find(aura_id) {
-            Some(source) => keep_in_step(ctx, &source, awake),
+            Some(source) => any_awake |= keep_in_step(ctx, &source, awake),
             None => {
                 ctx.db.game_area_aura_source().aura_id().delete(aura_id);
             }
@@ -206,6 +218,7 @@ pub(crate) fn spread(ctx: &ReducerContext) {
             }
         }
     }
+    any_awake
 }
 
 struct Area {
@@ -262,13 +275,18 @@ pub(super) fn synchronize(source: &Aura, copy: &mut Aura) -> bool {
     before != (copy.expires_at, copy.next_tick_micros)
 }
 
-// A source whose caster left the world stops being one until the caster enters it again.
-fn keep_in_step(ctx: &ReducerContext, source: &Aura, awake: impl Fn(&WorldEntity) -> bool) {
+/// The caster of a source, whether it is asleep, and the copies to check. `None` when the caster and
+/// every unit that holds a copy are asleep.
+fn awake_part(
+    ctx: &ReducerContext,
+    source: &Aura,
+    awake: impl Fn(&WorldEntity) -> bool,
+) -> Option<(Option<WorldEntity>, bool, Vec<Aura>)> {
     let entities = ctx.db.game_world_entity();
     let caster = entities.guid().find(source.caster_guid);
     let asleep = caster
         .as_ref()
-        .is_some_and(|caster| reaches_creature_group(ctx, caster) && !awake(caster));
+        .is_some_and(|caster| no_character_owns(ctx, caster) && !awake(caster));
     let mut copies = copies_of(ctx, source.id);
     if asleep {
         // A holder can leave a sleeping caster behind, as by a teleport.
@@ -279,9 +297,17 @@ fn keep_in_step(ctx: &ReducerContext, source: &Aura, awake: impl Fn(&WorldEntity
                 .is_none_or(|holder| awake(&holder))
         });
         if copies.is_empty() {
-            return;
+            return None;
         }
     }
+    Some((caster, asleep, copies))
+}
+
+// A source whose caster left the world stops being one until the caster enters it again.
+fn keep_in_step(ctx: &ReducerContext, source: &Aura, awake: impl Fn(&WorldEntity) -> bool) -> bool {
+    let Some((caster, asleep, copies)) = awake_part(ctx, source, awake) else {
+        return false;
+    };
     let spell = ctx.db.game_spell().spell_id().find(source.spell_id);
     let reach = spell.as_ref().and_then(reach_of);
     let effect = ctx.db.game_spell_effect().id().find(source.effect_id);
@@ -289,7 +315,7 @@ fn keep_in_step(ctx: &ReducerContext, source: &Aura, awake: impl Fn(&WorldEntity
     else {
         ctx.db.game_area_aura_source().aura_id().delete(source.id);
         crate::spell::shed_auras(ctx, copies_of(ctx, source.id));
-        return;
+        return true;
     };
     let area = Area {
         caster_at: crate::world::position(ctx, &caster),
@@ -312,18 +338,41 @@ fn keep_in_step(ctx: &ReducerContext, source: &Aura, awake: impl Fn(&WorldEntity
         }
     }
     if asleep {
-        return;
+        return true;
     }
     // vmangos passes over a unit only when it holds the rank its level takes now, so a member
-    // who levels past its copy's rank gets the higher one.
-    for unit in gains(ctx, &area) {
-        let rank_held = holders.get(&unit.guid).is_some_and(|&held| {
-            rank_for(ctx, &spell, reach, &unit).is_none_or(|rank| rank.spell_id == held)
-        });
-        if !rank_held {
-            give_copy(ctx, source, &spell, reach, &unit);
-        }
+    // who levels past its copy's rank gets the higher one. The caster holds the source itself.
+    let settled = |unit: &WorldEntity| {
+        unit.guid == source.target_guid
+            || holders.get(&unit.guid).is_some_and(|&held| {
+                rank_for(ctx, &spell, reach, unit).is_none_or(|rank| rank.spell_id == held)
+            })
+    };
+    let gaining = gains(ctx, &area, settled);
+    #[cfg(feature = "conformance_test_fixture")]
+    audit_gains(ctx, source, &spell, &area, &gaining);
+    for unit in gaining {
+        give_copy(ctx, source, &spell, reach, &unit);
     }
+    true
+}
+
+/// Fixture builds check every unit in reach, and compare who takes a copy.
+#[cfg(feature = "conformance_test_fixture")]
+fn audit_gains(
+    ctx: &ReducerContext,
+    source: &Aura,
+    spell: &Spell,
+    area: &Area,
+    gaining: &[WorldEntity],
+) {
+    let takers = |units: &[WorldEntity]| -> Vec<u64> {
+        let takes =
+            |unit: &&WorldEntity| rank_to_give(ctx, source, spell, area.reach, unit).is_some();
+        units.iter().filter(takes).map(|unit| unit.guid).collect()
+    };
+    let every = gains(ctx, area, |_| false);
+    assert_eq!(takers(gaining), takers(&every), "area Aura {}", source.id);
 }
 
 /// The rank of `spell` a unit takes: vmangos `SelectAuraRankForLevel` for a party Aura.
@@ -373,7 +422,12 @@ fn subgroup_of(ctx: &ReducerContext, character_guid: u64) -> Option<(u64, u8)> {
     })
 }
 
-fn gains(ctx: &ReducerContext, area: &Area) -> Vec<WorldEntity> {
+/// The units in reach that vmangos gives a copy, without the `settled` ones.
+fn gains(
+    ctx: &ReducerContext,
+    area: &Area,
+    settled: impl Fn(&WorldEntity) -> bool,
+) -> Vec<WorldEntity> {
     let caster = &area.caster;
     // vmangos `GetCharmerOrOwner`, else the caster itself.
     let owner = Some(caster.owner_guid)
@@ -402,11 +456,13 @@ fn gains(ctx: &ReducerContext, area: &Area) -> Vec<WorldEntity> {
         {
             Some(members) => members
                 .into_iter()
-                .filter(|member| member_gains(ctx, area, owner_guid, member))
-                .flat_map(|member| {
+                .filter_map(|member| {
                     let pet = crate::creatures::pet_of(ctx, member.guid);
-                    std::iter::once(member).chain(pet)
+                    let wanted = !settled(&member) || pet.as_ref().is_some_and(|pet| !settled(pet));
+                    (wanted && member_gains(ctx, area, owner_guid, &member))
+                        .then(|| std::iter::once(member).chain(pet))
                 })
+                .flatten()
                 .collect(),
             None => owner
                 .into_iter()
@@ -415,7 +471,10 @@ fn gains(ctx: &ReducerContext, area: &Area) -> Vec<WorldEntity> {
         },
     };
     units.retain(|unit| {
-        !unit.dead && area.within(ctx, unit) && crate::combat::flags_allow_help(ctx, caster, unit)
+        !settled(unit)
+            && !unit.dead
+            && area.within(ctx, unit)
+            && crate::combat::flags_allow_help(ctx, caster, unit)
     });
     units
 }
@@ -475,11 +534,11 @@ fn a_grouped_creatures_party_aura_uses_membership_even_across_factions() {
 }
 
 /// vmangos `AREA_AURA_CREATURE_GROUP`: a party area Aura whose caster no Character owns.
-fn reaches_creature_group(ctx: &ReducerContext, caster: &WorldEntity) -> bool {
-    Some(caster.owner_guid)
+pub(super) fn no_character_owns(ctx: &ReducerContext, unit: &WorldEntity) -> bool {
+    Some(unit.owner_guid)
         .filter(|&guid| guid != 0)
         .and_then(|guid| ctx.db.game_world_entity().guid().find(guid))
-        .map_or(!caster.is_player(), |owner| !owner.is_player())
+        .map_or(!unit.is_player(), |owner| !owner.is_player())
 }
 
 /// The grouped Character's Subgroup on this Shard.
@@ -515,7 +574,7 @@ fn keeps_copy(ctx: &ReducerContext, area: &Area, target_guid: u64) -> bool {
     if !area.within(ctx, &target) || !crate::combat::flags_allow_help(ctx, caster, &target) {
         return false;
     }
-    if matches!(area.reach, Reach::Party) && reaches_creature_group(ctx, caster) {
+    if matches!(area.reach, Reach::Party) && no_character_owns(ctx, caster) {
         use crate::creatures::patrol::group_leader;
         return caster.owner_guid == target.guid
             || target.owner_guid == caster.guid
@@ -538,12 +597,17 @@ fn keeps_copy(ctx: &ReducerContext, area: &Area, target_guid: u64) -> bool {
     }
 }
 
-fn give_copy(ctx: &ReducerContext, source: &Aura, spell: &Spell, reach: Reach, unit: &WorldEntity) {
-    let Some(rank) = rank_for(ctx, spell, reach, unit) else {
-        return;
-    };
+/// The rank and effect that `unit` takes from `source`, and its weaker Auras that make way.
+fn rank_to_give(
+    ctx: &ReducerContext,
+    source: &Aura,
+    spell: &Spell,
+    reach: Reach,
+    unit: &WorldEntity,
+) -> Option<(Spell, SpellEffect, Vec<Aura>)> {
+    let rank = rank_for(ctx, spell, reach, unit)?;
     if rank.attributes_ex_3 & SPELL_ATTR_EX3_ONLY_ON_PLAYER != 0 && !unit.is_player() {
-        return;
+        return None;
     }
     let index = effect_index(source.effect_id);
     let held = family_on(ctx, unit.guid, &rank, index);
@@ -551,13 +615,21 @@ fn give_copy(ctx: &ReducerContext, source: &Aura, spell: &Spell, reach: Reach, u
     // vmangos `RemoveNoStackAurasDueToAuraHolder` keeps a rank at least as high, the unit's own
     // included, and removes a lower one, the unit's own too.
     if held.iter().any(|(_, strength)| *strength >= incoming) {
-        return;
+        return None;
     }
     let id = lyracore_package_delta::packed_spell_effect_id(rank.spell_id, index);
-    let Some(effect) = ctx.db.game_spell_effect().id().find(id) else {
+    let effect = ctx.db.game_spell_effect().id().find(id)?;
+    Some((
+        rank,
+        effect,
+        held.into_iter().map(|(aura, _)| aura).collect(),
+    ))
+}
+
+fn give_copy(ctx: &ReducerContext, source: &Aura, spell: &Spell, reach: Reach, unit: &WorldEntity) {
+    let Some((rank, effect, weaker)) = rank_to_give(ctx, source, spell, reach, unit) else {
         return;
     };
-    let weaker = held.into_iter().map(|(aura, _)| aura).collect();
     crate::spell::shed_auras(ctx, weaker);
     // vmangos recalculates a lower rank's base points; a totem's own Aura holds none to pass on.
     let points = if rank.spell_id == spell.spell_id && !holds_inert(ctx, spell, source.caster_guid)

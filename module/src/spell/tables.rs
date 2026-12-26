@@ -755,7 +755,8 @@ pub struct Aura {
     pub amount_remaining: i32,
     #[default(0)]
     pub stacks: u8,
-    // Unix microseconds; zero means no pending tick.
+    // Unix microseconds; zero means no pending tick. Negative: held at this time in a sleeping
+    // cell, docs/schema.md#sleeping-auras.
     #[default(0i64)]
     pub next_tick_micros: i64,
     // Cast target for channels; missile target for periodic triggers.
@@ -1059,6 +1060,7 @@ impl Aura {
     pub(crate) fn insert_from_item(self, ctx: &ReducerContext, item_guid: u64) -> Self {
         let aura = ctx.db.game_aura().insert(self);
         crate::pass::forget_auras(aura.target_guid);
+        crate::aoi::held::touched(ctx, aura.target_guid, None);
         crate::encounter::blackrock_depths::exploding_heart::applied(ctx, &aura);
         super::periodic_tick::arm_for(ctx, &aura);
         super::delayed_script::watch_heartbeat(ctx, &aura, true);
@@ -1122,11 +1124,12 @@ impl Aura {
     }
 
     fn changes_sight(&self) -> bool {
-        // Stealth, invisibility, Hunter's Mark and stealth level.
-        matches!(
-            super::control::source_aura(self.eff_kind, self.eff_p1),
-            Some(16 | 18 | 68 | 154)
-        ) || self.spell_id == crate::npc_interaction::CREATURE_GHOST_AURA
+        // Hunter's Mark and stealth level.
+        self.veils()
+            || matches!(
+                super::control::source_aura(self.eff_kind, self.eff_p1),
+                Some(68 | 154)
+            )
     }
 
     fn changes_detection(&self) -> bool {
@@ -1176,8 +1179,10 @@ impl Aura {
         let aura = auras.id().update(self);
         if let Some(old) = &previous {
             crate::pass::forget_auras(old.target_guid);
+            crate::aoi::held::touched(ctx, old.target_guid, None);
         }
         crate::pass::forget_auras(aura.target_guid);
+        crate::aoi::held::touched(ctx, aura.target_guid, None);
         if previous.as_ref().is_none_or(|old| {
             old.next_tick_micros != aura.next_tick_micros || old.expires_at != aura.expires_at
         }) {
@@ -1219,6 +1224,7 @@ impl Aura {
         if let Some(aura) = &previous {
             crate::encounter::blackrock_depths::exploding_heart::removed(ctx, aura);
             crate::pass::forget_auras(aura.target_guid);
+            crate::aoi::held::touched(ctx, aura.target_guid, None);
         }
         super::stacking::dr_window_on_removal(ctx, id);
         ctx.db.game_paused_aura().aura_id().delete(id);

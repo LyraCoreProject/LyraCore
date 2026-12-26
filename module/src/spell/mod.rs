@@ -43,6 +43,7 @@ pub(crate) use scripted_aura::temporary_health;
 mod self_resurrect;
 pub(crate) mod send_event;
 mod shaman;
+mod sleep;
 pub(crate) mod source_behavior;
 mod spell_modifier;
 pub(crate) mod spellbook;
@@ -100,7 +101,7 @@ pub(crate) use control::{hidden_by_auras, hidden_without_detection};
 pub use control::{BuffStatus, BuffUnavailableReason, ControlReadError, UnitControl};
 pub(crate) use dispel::{check_dispel_target, dispel_target};
 pub(crate) use effects::{
-    absorb_incoming, arm_spell_retaliation, recompute_sheet, recompute_vitals,
+    absorb_incoming, arm_spell_retaliation, recompute_sheet, recompute_sheet_once, recompute_vitals,
 };
 #[cfg(test)]
 pub(crate) use formulas::absorb_draw;
@@ -119,8 +120,8 @@ pub(crate) use rolls::magic_miss_bp;
 pub(crate) use rolls::{can_crit, has_crit_effect, integer_roll};
 pub(crate) use scheduler::is_due_for_expiry;
 pub(crate) use scheduler::{
-    apply_cast_spell_at, do_cancel_aura, do_cancel_cast, do_cast_spell, do_resurrect_response,
-    fire_pending_cast, interrupt_non_melee_spells,
+    apply_cast_spell_at, aura_pass, do_cancel_aura, do_cancel_cast, do_cast_spell,
+    do_resurrect_response, fire_pending_cast, interrupt_non_melee_spells,
 };
 pub use scheduler::{fire_spell_impact, tick_auras, tick_ground_areas};
 pub(crate) use school_immunity::{

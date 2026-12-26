@@ -1,3 +1,5 @@
+use std::ops::RangeInclusive;
+
 // Cell indices count down from +MAP_COORD_MAX.
 pub const MAP_COORD_MAX: f32 = 32.0 * crate::terrain::ADT_SIZE;
 
@@ -17,13 +19,29 @@ pub fn grid_cell(x: f32, y: f32) -> (i32, i32) {
     (gx, gy)
 }
 
-// SpacetimeDB 2.14.0 needs one equality query per packed cell for indexed AOI reads.
 pub fn grid_cell_id(gx: i32, gy: i32) -> i64 {
     ((gx as i64) << 32) | (gy as u32 as i64)
 }
 
 pub fn grid_cell_of_id(id: i64) -> (i32, i32) {
     ((id >> 32) as i32, (id as u32) as i32)
+}
+
+/// The point in the middle of a packed cell.
+pub fn cell_center(cell: i64) -> (f32, f32) {
+    let (gx, gy) = grid_cell_of_id(cell);
+    let center = |g: i32| MAP_COORD_MAX - (g as f32 + 0.5) * GRID_CELL_SIZE;
+    (center(gx), center(gy))
+}
+
+/// In index order: negative rows sort last, so a column that crosses row 0 has two ranges.
+pub fn column_ranges(gx: i32, gy0: i32, gy1: i32) -> impl Iterator<Item = RangeInclusive<i64>> {
+    let split = gy0 < 0 && gy1 >= 0;
+    let first = (gy0 <= gy1).then_some(if split { (0, gy1) } else { (gy0, gy1) });
+    first
+        .into_iter()
+        .chain(split.then_some((gy0, -1)))
+        .map(move |(low, high)| grid_cell_id(gx, low)..=grid_cell_id(gx, high))
 }
 
 /// Whether (x, y) lies inside `cell` widened by `margin` yards on every side.
@@ -47,6 +65,31 @@ pub fn covering_cell_box(x: f32, y: f32, radius: f32) -> (i32, i32, i32, i32) {
     let (gx0, gy0) = grid_cell(x + r, y + r);
     let (gx1, gy1) = grid_cell(x - r, y - r);
     (gx0, gx1, gy0, gy1)
+}
+
+/// Each grid column a disc touches, with its first and last row: `(gx, gy0, gy1)`.
+pub fn covering_cell_disc(x: f32, y: f32, radius: f32) -> impl Iterator<Item = (i32, i32, i32)> {
+    // Coordinates near the map edge keep about a millimetre.
+    const ROUNDING_YD: f32 = 0.01;
+    let (gx0, gx1, _, _) = covering_cell_box(x, y, radius);
+    (gx0..=gx1).map(move |gx| {
+        let high = MAP_COORD_MAX - gx as f32 * GRID_CELL_SIZE;
+        let low = high - GRID_CELL_SIZE;
+        let dx = ((low - x).max(x - high) - ROUNDING_YD).max(0.0);
+        let half = (radius * radius - dx * dx).max(0.0).sqrt() + ROUNDING_YD;
+        let (_, _, gy0, gy1) = covering_cell_box(x, y, half);
+        (gx, gy0, gy1)
+    })
+}
+
+/// The distance to the farthest corner of `cell` widened by `margin` yards on every side.
+pub fn farthest_in_cell(cell: i64, x: f32, y: f32, margin: f32) -> f32 {
+    let (gx, gy) = grid_cell_of_id(cell);
+    let farthest = |coord: f32, g: i32| {
+        let middle = MAP_COORD_MAX - (g as f32 + 0.5) * GRID_CELL_SIZE;
+        (coord - middle).abs() + GRID_CELL_SIZE / 2.0 + margin
+    };
+    farthest(x, gx).hypot(farthest(y, gy))
 }
 
 #[cfg(test)]
@@ -128,6 +171,52 @@ mod tests {
                 (i64::from(gx) << 32) | i64::from(gy as u32)
             );
         }
+    }
+
+    #[test]
+    fn covering_cell_disc_holds_every_cell_with_a_point_of_the_disc() {
+        for (x, y, radius) in [
+            (0.0, 0.0, 111.4),
+            (-8949.9, -132.4, 161.4),
+            (16_999.0, -16_990.0, 230.7),
+            (25.0, 50.0, 50.0),
+        ] {
+            let disc: std::collections::HashSet<_> = covering_cell_disc(x, y, radius)
+                .flat_map(|(gx, low, high)| (low..=high).map(move |gy| (gx, gy)))
+                .collect();
+            for ring in 0..=20 {
+                for step in 0..720 {
+                    let (sin, cos) = (step as f32 / 720.0 * std::f32::consts::TAU).sin_cos();
+                    let r = radius * ring as f32 / 20.0;
+                    assert!(disc.contains(&grid_cell(x + r * cos, y + r * sin)));
+                }
+            }
+            let (gx0, gx1, gy0, gy1) = covering_cell_box(x, y, radius);
+            assert!(disc.len() <= ((gx1 - gx0 + 1) * (gy1 - gy0 + 1)) as usize);
+        }
+        assert_eq!(
+            covering_cell_disc(0.0, 0.0, 161.4)
+                .map(|(_, low, high)| high - low + 1)
+                .sum::<i32>(),
+            45
+        );
+    }
+
+    #[test]
+    fn farthest_in_cell_bounds_every_point_of_the_widened_cell() {
+        let cell = cell_id_at(-8920.0, -180.0);
+        let (gx, gy) = grid_cell_of_id(cell);
+        let (x, y) = (-8950.0, -132.0);
+        let bound = farthest_in_cell(cell, x, y, 10.0);
+        let mut farthest = 0.0f32;
+        for i in 0..=70 {
+            for j in 0..=70 {
+                let px = MAP_COORD_MAX - gx as f32 * GRID_CELL_SIZE + 10.0 - i as f32;
+                let py = MAP_COORD_MAX - gy as f32 * GRID_CELL_SIZE + 10.0 - j as f32;
+                farthest = farthest.max((px - x).hypot(py - y));
+            }
+        }
+        assert!((bound - farthest).abs() < 0.01, "{bound} {farthest}");
     }
 
     #[test]

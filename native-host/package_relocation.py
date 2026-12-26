@@ -1,4 +1,4 @@
-from package_groups import package_character, shards
+from package_groups import character_rows, package_character, shards
 
 
 def check(host):
@@ -9,10 +9,10 @@ def check(host):
     host.sql(f"INSERT INTO game_areatrigger_teleport (trigger_id,target_map,x,y,z,o,name) VALUES ({trigger},1,10,10,0,0,'Package relocation')", east)
 
     def state():
-        return [host.rows(f'SELECT * FROM {table} WHERE {key} = {guid}', east) for table, key in (
+        return character_rows(host, east, guid, (
             ('game_character', 'guid'), ('game_world_entity', 'guid'),
             ('game_character_relocation', 'character_guid'), ('game_bot_transfer_intent', 'bot_guid'),
-            ('game_instance_binding', 'character_guid'))]
+            ('game_instance_binding', 'character_guid')))
 
     def refused(reducer, args):
         before = state()

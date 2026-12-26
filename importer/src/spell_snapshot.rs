@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::sync::Mutex;
 
 use lyracore_package_delta::{packed_spell_effect_id, FieldValue, Table};
 
@@ -11,8 +12,18 @@ pub(crate) use crate::spell_rows::{GameSpell, GameSpellEffect};
 /// `p0`, which SpacetimeDB 2.14 publishes as `p_0`.
 fn named_row(columns: Vec<(&'static str, FieldValue)>) -> Row {
     columns.into_iter().fold(Row::new(), |row, (name, value)| {
-        row.with(canonical(name), field_value(value))
+        row.with(published_name(name), field_value(value))
     })
+}
+
+// Leaks one published name per snapshot column, so the many rows share it.
+fn published_name(name: &'static str) -> &'static str {
+    static NAMES: Mutex<BTreeMap<&'static str, &'static str>> = Mutex::new(BTreeMap::new());
+    NAMES
+        .lock()
+        .expect("naming a column does not panic")
+        .entry(name)
+        .or_insert_with(|| canonical(name).leak())
 }
 
 fn field_value(value: FieldValue) -> Value {

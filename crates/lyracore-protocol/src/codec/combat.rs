@@ -219,12 +219,6 @@ pub mod cast_failure {
     pub const WRONG_PET_FOOD: u8 = 0x7D;
 }
 
-pub fn build_cast_requires_area(spell_id: u32, area_id: u32) -> Vec<u8> {
-    let mut body = build_cast_result_failed(spell_id, cast_failure::REQUIRES_AREA);
-    body.extend_from_slice(&area_id.to_le_bytes());
-    body
-}
-
 /// Send OK after COOLDOWN and before GO to release the client's current spell.
 pub fn build_cast_result_ok(spell_id: u32) -> Vec<u8> {
     let mut v = Vec::with_capacity(5);
@@ -307,17 +301,6 @@ pub fn with_destination(mut targets: SpellCastTargets, dest: (f32, f32, f32)) ->
         },
     );
     targets
-}
-
-pub fn build_spell_start_dest(
-    caster_guid: u64,
-    spell_id: u32,
-    dest: (f32, f32, f32),
-) -> SMSG_SPELL_START {
-    SMSG_SPELL_START {
-        targets: with_destination(SpellCastTargets::default(), dest),
-        ..build_spell_start(caster_guid, spell_id, 0, 0, None)
-    }
 }
 
 pub fn build_spell_go_dest(
@@ -732,17 +715,10 @@ pub fn build_attacker_state_update(
     damage: u32,
     outcome: u8,
     blocked_amount: u32,
-    spell_id: u32,
     swing: WhiteSwing,
 ) -> crate::world::Packet {
-    let mut message = attacker_state_update(
-        attacker_guid,
-        target_guid,
-        damage,
-        outcome,
-        blocked_amount,
-        spell_id,
-    );
+    let mut message =
+        attacker_state_update(attacker_guid, target_guid, damage, outcome, blocked_amount);
     for entry in &mut message.damages {
         entry.spell_school_mask = u32::from(swing.school);
         entry.resist = swing.resisted;
@@ -786,7 +762,6 @@ fn attacker_state_update(
     damage: u32,
     hit_info: u8,
     blocked_amount: u32,
-    spell_id: u32,
 ) -> SMSG_ATTACKERSTATEUPDATE {
     let (hit_info, damage_state) = match hit_info {
         1 => (HitInfo::CriticalHit, u32::from(VICTIMSTATE_NORMAL)),
@@ -821,7 +796,7 @@ fn attacker_state_update(
         }],
         damage_state,
         unknown1: 0,
-        spell_id,
+        spell_id: 0,
         blocked_amount,
     }
 }
@@ -1138,6 +1113,8 @@ mod tests {
             build_spell_go(caster, 133, 0, None).hits,
             vec![Guid::new(caster)]
         );
+        let self_cast = build_spell_go(caster, 133, 0, None);
+        assert!(self_cast.targets.target_flags.get_unit().is_none());
     }
 
     #[test]
@@ -1164,18 +1141,6 @@ mod tests {
         );
         let unit = go.targets.target_flags.get_unit().expect("UNIT flag set");
         assert_eq!(unit.unit_target, Guid::new(target));
-    }
-
-    #[test]
-    fn spell_go_targets_carry_unit_for_the_missile_trajectory() {
-        // Missile animation requires TARGET_FLAG_UNIT; hits[] alone is insufficient.
-        let caster = 0xF130_0000_0000_0001u64;
-        let target = 0xF130_0000_0000_00AAu64;
-        let go = build_spell_go(caster, 686, target, None);
-        let unit = go.targets.target_flags.get_unit().expect("UNIT flag set");
-        assert_eq!(unit.unit_target, Guid::new(target));
-        let self_go = build_spell_go(caster, 686, 0, None);
-        assert!(self_go.targets.target_flags.get_unit().is_none());
     }
 
     #[test]
@@ -1285,7 +1250,6 @@ mod tests {
                     damage,
                     outcome,
                     0,
-                    0,
                     WhiteSwing {
                         offhand,
                         ..Default::default()
@@ -1299,36 +1263,11 @@ mod tests {
     }
 
     #[test]
-    fn attacker_state_update_is_one_physical_normal_swing() {
-        let character = 1u64;
-        let chicken = lyracore_shared::guid::creature(620, 1);
-        let swing = melee_packet(build_attacker_state_update(
-            character,
-            chicken,
-            7,
-            0,
-            0,
-            0,
-            WhiteSwing::default(),
-        ));
-        assert_eq!(swing.attacker, character);
-        assert_eq!(swing.victim, chicken);
-        assert_eq!(swing.hit_info, 0x2);
-        assert_eq!(swing.victim_state, 1);
-        assert_eq!(swing.damage, 7);
-        assert_eq!(swing.school, 0);
-        assert_eq!(swing.absorb, 0);
-        assert_eq!(swing.resist, 0);
-        assert_eq!(swing.blocked, 0);
-    }
-
-    #[test]
     fn a_magic_swing_names_its_school_and_the_resisted_part() {
         let swing = melee_packet(build_attacker_state_update(
             1,
             2,
             9,
-            0,
             0,
             0,
             WhiteSwing {
@@ -1357,15 +1296,8 @@ mod tests {
             (8, 0, 0, 0, 7),
             (9, 0, 0, 0x8_0010, 6),
         ] {
-            let packet = build_attacker_state_update(
-                1,
-                2,
-                damage,
-                outcome,
-                blocked,
-                0,
-                WhiteSwing::default(),
-            );
+            let packet =
+                build_attacker_state_update(1, 2, damage, outcome, blocked, WhiteSwing::default());
             assert_eq!(packet.opcode, 0x14a);
             assert_eq!(
                 u32::from_le_bytes(packet.body[..4].try_into().unwrap()),
@@ -1381,22 +1313,12 @@ mod tests {
                 state
             );
             let swing = melee_packet(packet);
+            assert_eq!((swing.attacker, swing.victim), (1, 2));
             assert_eq!(swing.damage, damage);
             assert_eq!(swing.hit_info, flags);
             assert_eq!(swing.victim_state, state);
             assert_eq!(swing.blocked, blocked);
         }
-        let ranged = melee_packet(build_attacker_state_update(
-            1,
-            2,
-            9,
-            0,
-            0,
-            75,
-            WhiteSwing::default(),
-        ));
-        assert_eq!(ranged.melee_spell_id, 75);
-        assert_eq!(ranged.damage, 9);
     }
 
     fn heroic_strike(outcome: u8, damage: u32, blocked: u32) -> QueuedStrikeSwing {
@@ -1458,7 +1380,7 @@ mod tests {
             avoided: 21,
             ..Default::default()
         };
-        let packet = build_attacker_state_update(1, 2, 0, 3, 0, 0, white);
+        let packet = build_attacker_state_update(1, 2, 0, 3, 0, white);
         assert_eq!(melee_packet(packet).hit_info & 0x42300, 0x42100);
         assert_eq!(context.flags(0, 19, 1, 0), 0x40300);
         assert_eq!(
@@ -1498,14 +1420,6 @@ mod tests {
             ..heroic_strike(3, 0, 0)
         }));
         assert_eq!((dodged.hit_info, dodged.damage), (0x11000, 0));
-    }
-
-    #[test]
-    fn qiraji_crystal_failure_names_the_required_zone() {
-        assert_eq!(
-            build_cast_requires_area(25953, 3428),
-            [0x61, 0x65, 0, 0, 2, 0x5D, 0x64, 0x0D, 0, 0]
-        );
     }
 
     #[test]

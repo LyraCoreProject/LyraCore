@@ -556,11 +556,11 @@ fn a_casters_flat_attack_power_offsets_a_negative_base() {
     };
 
     // vmangos: a Mage's base AP is Strength 5 - 10 = -5, so the total clamps at 0 and the
-    // unarmed swing is 1-3.
-    assert_eq!(range(&shard), ("1".into(), "3".into()), "before the bonus");
+    // unarmed swing is 1-2.
+    assert_eq!(range(&shard), ("1".into(), "2".into()), "before the bonus");
     // -5 + 232 = 227 AP adds 227 / 14 * 2.0 = 32; clamping the base first would add 33.
     shard.assert_call("debug_force_cast", &["1", &FLAT_ATTACK_POWER.to_string()]);
-    assert_eq!(range(&shard), ("33".into(), "35".into()), "with +232 AP");
+    assert_eq!(range(&shard), ("33".into(), "34".into()), "with +232 AP");
 }
 
 #[test]
@@ -794,17 +794,17 @@ fn attack_power_percent_auras_multiply_and_scale_the_swing() {
     // vmangos: -5 + 232 = 227 AP scaled by 1.5 * 1.2 = 1.8 is 408.6, which adds 408.6 / 14 * 2.0.
     shard.assert_call("debug_force_cast", &["1", &FLAT.to_string()]);
     shard.assert_call("debug_force_cast", &["1", &PERCENT_50.to_string()]);
-    assert_eq!(range(&shard), ("49".into(), "51".into()), "227 AP * 1.5");
+    assert_eq!(range(&shard), ("49".into(), "50".into()), "227 AP * 1.5");
     assert!((multiplier(&shard) - 0.5).abs() < 1e-6);
     shard.assert_call("debug_force_cast", &["1", &PERCENT_20.to_string()]);
-    assert_eq!(range(&shard), ("59".into(), "61".into()), "227 AP * 1.8");
+    assert_eq!(range(&shard), ("59".into(), "60".into()), "227 AP * 1.8");
     assert!(
         (multiplier(&shard) - 0.8).abs() < 1e-6,
         "the Auras multiply"
     );
     shard.assert_call("debug_shed_spell_auras", &["1", &PERCENT_50.to_string()]);
     shard.assert_call("debug_shed_spell_auras", &["1", &PERCENT_20.to_string()]);
-    assert_eq!(range(&shard), ("33".into(), "35".into()), "227 AP");
+    assert_eq!(range(&shard), ("33".into(), "34".into()), "227 AP");
     assert_eq!(multiplier(&shard), 0.0);
 }
 

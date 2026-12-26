@@ -1307,6 +1307,7 @@ impl MotionSink for CtxWorld<'_> {
     }
     fn drop_leg(&mut self, guid: u64) {
         self.ctx.db.game_creature_spline().guid().delete(guid);
+        crate::aoi::held::touched(self.ctx, guid, None);
         if let Some(owner) = crate::spell::charm::possessor_of(self.ctx, guid) {
             crate::native::motion_permit::refresh_character(self.ctx, owner);
         }
@@ -1918,6 +1919,12 @@ impl IdleSink for CtxWorld<'_> {
         let entities = self.ctx.db.game_world_entity();
         if let Some(mut e) = entities.guid().find(guid) {
             e.wp_target = waypoint_id;
+            e.update(self.ctx);
+        }
+    }
+    fn hold_idle(&mut self, guid: u64, hold_ms: u32) {
+        if let Some(mut e) = self.ctx.db.game_world_entity().guid().find(guid) {
+            e.leg_ends_ms = crate::time::now_ms_u32(self.ctx).wrapping_add(hold_ms);
             e.update(self.ctx);
         }
     }
@@ -2868,19 +2875,21 @@ fn idle_gait_for(walking: Option<AuthoredWalkingMode>, always_run: bool, default
     }
 }
 
+pub(in crate::creatures) fn runs_when_idle(ctx: &ReducerContext, unit: &WorldEntity) -> bool {
+    idle_gait_for(
+        eventai::movement::intent_of(ctx, unit).map(|row| row.walking),
+        unit.has_trait(constants::creature_traits::ALWAYS_RUN),
+        Gait::Walk,
+    ) == Gait::Run
+}
+
 // Unit::SetWalk changes the default gait independently of an individual spline.
 pub(in crate::creatures) fn set_chase_mode(ctx: &ReducerContext, guid: u64, chasing: bool) {
     use lyracore_shared::movement_flags::WALK_MODE;
     let Some(mut unit) = ctx.db.game_world_entity().guid().find(guid) else {
         return;
     };
-    let walking = !chasing
-        && unit.owner_guid == 0
-        && idle_gait_for(
-            eventai::movement::intent_of(ctx, &unit).map(|row| row.walking),
-            unit.has_trait(constants::creature_traits::ALWAYS_RUN),
-            Gait::Walk,
-        ) == Gait::Walk;
+    let walking = !chasing && unit.owner_guid == 0 && !runs_when_idle(ctx, &unit);
     if (unit.movement_flags & WALK_MODE != 0) != walking {
         unit.movement_flags ^= WALK_MODE;
         unit.update(ctx);

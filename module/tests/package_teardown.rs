@@ -3,6 +3,7 @@ mod support;
 use support::Standalone;
 
 const PACKAGE: &str = "test_fixture";
+const PACKAGE_WITH_HYPHEN: &str = "test-fixture";
 
 fn arg(value: &str) -> String {
     serde_json::to_string(value).expect("a string encodes as JSON")
@@ -70,7 +71,7 @@ fn teardown_leaves_a_package_character_dormant_and_forgets_the_package_config() 
         count(&shard, "SELECT id FROM game_package_character_request"),
         1
     );
-    shard.assert_call("teardown_package", &[&arg(PACKAGE)]);
+    shard.assert_call("teardown_package", &[&arg(PACKAGE_WITH_HYPHEN)]);
     assert_eq!(
         count(&shard, "SELECT id FROM game_package_character_request"),
         0

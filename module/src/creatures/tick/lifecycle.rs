@@ -196,6 +196,8 @@ pub(crate) fn corpse_remaining_ms(ctx: &ReducerContext, guid: u64) -> u32 {
 pub(crate) fn despawn_creature_entity(ctx: &ReducerContext, guid: u64) {
     use crate::areatrigger::named::timed::game_murloc_wave;
     use crate::encounter::dungeons::uldaman::game_uldaman_timer;
+    // Waking writes the rows of a life, so it comes before the code that clears them.
+    crate::creatures::patrol_sleep::awake_unit(ctx, guid);
     ctx.db.game_murloc_wave().creature_guid().delete(guid);
     ctx.db.game_uldaman_timer().actor().delete(guid);
     crate::creatures::aq_actors::corpse_removed(ctx, guid);
@@ -495,6 +497,10 @@ pub(crate) fn pass_respawn(ctx: &ReducerContext) -> usize {
         .filter(|spawn| crate::creatures::linking::can_spawn(ctx, spawn))
         .take(MAX_RESPAWNS_PER_TICK)
         .collect();
+    if due.len() == MAX_RESPAWNS_PER_TICK {
+        // More creatures wait, as after an import. A dozing Shard would bring them up too slowly.
+        crate::doze::wake(ctx);
+    }
     let mut next_waypoint_id = None;
     for spawn in due {
         let Some(spawn) = respawn(ctx, spawn, &mut next_waypoint_id, false) else {
@@ -621,7 +627,8 @@ pub(crate) fn place_all(ctx: &ReducerContext) -> usize {
             crate::creatures::eventai::with_definition_cache(|| {
                 places
                     .into_iter()
-                    .filter(|&(_, _, guid)| place(ctx, guid))
+                    // The readers of the new unit share one read of its row, as in a tick.
+                    .filter(|&(_, _, guid)| crate::pass::run(ctx, || place(ctx, guid)))
                     .count()
             })
         })

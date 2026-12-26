@@ -511,6 +511,24 @@ impl Standalone {
         ));
     }
 
+    /// Moves an entered Character by SQL. Its cell and viewer row follow, as they do in the Module.
+    pub fn move_viewer(&self, guid: u64, columns: &str) {
+        self.assert_sql(&format!(
+            "UPDATE game_world_entity SET {columns} WHERE guid = {guid}"
+        ));
+        let at = &self.query_rows(&format!(
+            "SELECT x, y FROM game_world_entity WHERE guid = {guid}"
+        ))[0];
+        let at = |axis: &str| at[axis].parse().expect("a unit has a position");
+        let (grid_x, grid_y) = lyracore_shared::spatial::grid_cell(at("x"), at("y"));
+        self.assert_sql(&format!(
+            "UPDATE game_world_entity SET grid_x = {grid_x}, grid_y = {grid_y}, cell = {} \
+             WHERE guid = {guid}",
+            lyracore_shared::spatial::grid_cell_id(grid_x, grid_y)
+        ));
+        self.assert_call("debug_register_aoi_viewer", &[&guid.to_string()]);
+    }
+
     pub fn assert_sql(&self, query: &str) {
         self.assert_sql_database(&self.database, query);
     }
@@ -524,6 +542,16 @@ impl Standalone {
         .unwrap_or_else(|error| panic!("{error}: {query}"));
         if let Err(error) = self.sql(database, &query, Some(&self.owner_token)) {
             panic!("SQL failed: {error}\n{query}\n{}", self.log_tail());
+        }
+        // The Module does not see an edit by SQL, so it drops what it holds of the units.
+        const FORGET: &str = "debug_forget_sight";
+        let schema = self.published_schema(database);
+        if schema.reducers.contains_key(FORGET) {
+            let forgotten = self.call_database(database, FORGET, &[]);
+            // Nobody has entered the World before the claim, so the Module holds nothing.
+            if !String::from_utf8_lossy(&forgotten.stderr).contains("operator not claimed") {
+                self.assert_ok(&forgotten);
+            }
         }
     }
 

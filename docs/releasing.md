@@ -28,7 +28,7 @@ archive digests in `SHASUMS256.txt` beside each release.
 
 [`.github/workflows/release.yml`](../.github/workflows/release.yml) makes the
 [Official Release](../CONTEXT.md#releases) for Linux x86_64. It runs on a `v*` tag, on a
-manual run with a version, and on a pull request that changes the workflow.
+manual run with a version, and on a pull request that changes the workflow or the update check.
 
 1. `meld` builds the World Editor from the commit in `.lyracore-editor-rev`, on Ubuntu 22.04.
 2. `build` runs `./lyracore build --editor` on a clean checkout on Ubuntu 22.04, so the Release runs
@@ -38,6 +38,13 @@ manual run with a version, and on a pull request that changes the workflow.
    It checks the digest, makes a project folder, runs `start` and `account create`, checks that the
    world listener sends a 1.12.1 authentication challenge, checks that `dev up` is refused, installs
    WebKitGTK 4.1, starts the bundled World Editor, and stops the Realm.
+5. `update` moves a Realm from the first Release of the line to this one with `lyracore update`, after an
+   update that fails. [`packaging/first-release.sha256`](../packaging/first-release.sha256) names that
+   first Release. Replace the line in it when a new line, such as 0.2, has its first Release. The check
+   needs ports 3724 and 8085. To run it by hand on two archives, each with its `.sha256` beside it:
+   `python3 native-host/release_update.py NEW.tar.gz --from OLD.tar.gz`. It has no imported world, so
+   before you publish a patch, also update a copy of a 0.1.0 project folder that has a full world and a
+   played Character, then run `lyracore import check` in it.
 
 The archive is the run's artifact. The workflow publishes no GitHub Release.
 
@@ -56,6 +63,14 @@ the repository, and a checkout of that branch.
    - the `--version` command in
      [Troubleshooting](./troubleshooting.md#the-installer-cannot-list-the-releases)
 
+   Check how long GitHub keeps the world snapshot that this release imports. Its end date must be in the
+   release notes. If the command fails,
+   [lock a newer one or accept the date](#lock-a-newer-world-snapshot):
+
+   ```sh
+   python3 importer/scripts/check-snapshot-expiry.py --days 60
+   ```
+
    Bring the [release notes](./release-notes-0.1.md) up to date. Merge all of it into `release/0.1`.
    The URLs work once step 5 has pushed the tag.
 2. **Build.** Run the workflow on the branch, then check that all jobs pass. `lyracore build` writes
@@ -71,6 +86,11 @@ the repository, and a checkout of that branch.
 
 3. **Test the archive** that the run made. This is the file that players get. Also check the list of
    third-party versions in its `licenses/` folder for security advisories, before each release.
+   Then use a Realm that you can throw away, with an imported world and a played Character. Follow [What
+   to back up](./quickstart-release.md#what-to-back-up), change the Character, and follow [Restore a
+   backup](./quickstart-release.md#restore-a-backup). Level, items, money and position must be as before
+   the change. Delete the project folder and restore it from the same archive once more. Do this once with
+   `lyracore start` and once with the systemd service.
 4. **Do a dry run** with the id of that run:
 
    ```sh
@@ -110,4 +130,46 @@ The tag starts the workflow again. Its archive is not the one you published, so 
 a command fails after the tag is pushed, the script prints the commands that are left. Run those by
 hand, because the script refuses the tag from then on.
 
-A release has no update path yet. A new release needs a new project folder and a new `lyracore import`.
+## After a release
+
+`lyracore update` in a project folder finds the newest full release of its line in the list of GitHub
+Releases. It downloads the archive and its `.sha256` from there, so keep both under their names and never
+replace an archive. A Realm moves only to a later release with the same first two version numbers. A
+version with a suffix is a prerelease, and only `lyracore update --prerelease` or `--version` selects
+it.
+
+## Lock a newer world snapshot
+
+`lyracore import` uses the vMaNGOS snapshot in
+[`vmangos.lock`](../importer/scripts/vmangos.lock). It is a GitHub Actions artifact, and GitHub deletes
+it 90 days after vMaNGOS built it. A weekly workflow, `world-snapshot-expiry.yml`, fails when fewer than
+30 days are left and nobody accepted the end date.
+
+1. List the newest artifacts, with their id, commit, SHA-256 digest and end date:
+
+   ```sh
+   gh api 'repos/vmangos/core/actions/artifacts?name=development-sqlite-dump&per_page=20' \
+     --jq '.artifacts[] | [.id, .workflow_run.head_sha, .digest, .expires_at] | @tsv'
+   ```
+
+2. Download one from `https://nightly.link/vmangos/core/actions/artifacts/<id>.zip`. Compute the SHA-256
+   digests of the zip file and of `mangos.sqlite` inside it, and read the highest id and the row count of
+   its `migrations` table. Put all values in `vmangos.lock` together.
+3. Read what vMaNGOS changed since the old commit. A reworked dungeon or escort can lose a script that
+   LyraCore depends on, and the importer does not always report that.
+4. Run a full import on a test Realm, then `lyracore import check`. Compare the `World Source findings`
+   with those of the old snapshot, and play the content that changed.
+5. Update `commit` and `locked_rows` in
+   [`vmangos-4641790.json`](../importer/manifests/vmangos-4641790.json), and the commit and dates in
+   [Importing the world](./importing-the-world.md#which-snapshot-it-uses) and the release notes.
+
+If no newer snapshot works with this version, keep the lock and accept its end date. Add this to
+`vmangos.lock`, with the end date in UTC, and give the date in the release notes:
+
+```json
+"accepted_end": { "date": "2027-02-24", "reason": "why no newer snapshot works" }
+```
+
+The weekly workflow and the check before a release then pass until fewer than 14 days are left. They fail
+again for the last two weeks, or when the lock names an artifact with another end date. Remove
+`accepted_end` when you lock a newer snapshot.

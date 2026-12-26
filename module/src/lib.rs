@@ -167,6 +167,7 @@ mod exploration;
 #[cfg(feature = "debug_reducers")]
 mod debug;
 
+mod doze;
 mod drunk;
 mod duel;
 mod encounter;
@@ -250,6 +251,7 @@ mod quest;
 mod raid_lockout;
 mod realm_chat;
 mod realm_core;
+mod record_cleanup;
 mod refusal;
 mod remote_bindings;
 pub(crate) use refusal::Refusal;

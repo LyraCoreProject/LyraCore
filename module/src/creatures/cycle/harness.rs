@@ -210,6 +210,7 @@ struct Scenario {
     rolls: RefCell<VecDeque<u32>>,
     ground: Cell<Option<f32>>,
     detours: RefCell<HashMap<u64, (f32, f32)>>,
+    searches: RefCell<Vec<u64>>,
     effects: RefCell<Vec<MoveEffect>>,
     last_carrier: RefCell<HashMap<u64, (u64, MoveEffect)>>,
     players: RefCell<Vec<AggroTarget>>,
@@ -1230,6 +1231,7 @@ impl Scenario {
             sense_secs: crate::creatures::MOVE_TICK_SECS
                 * crate::creatures::SENSE_EVERY_N_TICKS as f32,
             beat: None,
+            dozing: false,
             scope,
         }
     }
@@ -1243,6 +1245,7 @@ impl Scenario {
             cadence: TickCadence::for_interval(now_micros as i64, interval_micros),
             sense_secs: crate::creatures::sense_period_secs_for_interval(interval_micros),
             beat: None,
+            dozing: false,
             scope,
         }
     }
@@ -3746,6 +3749,7 @@ impl IdleSink for Scenario {
         }
     }
     fn navigate(&self, guid: u64, to: (f32, f32), max_step: f32, stop_dist: f32) -> (f32, f32) {
+        self.searches.borrow_mut().push(guid);
         let from = self.drawn(guid);
         match self.detours.borrow().get(&guid) {
             Some(corner) => chase_step(from.x, from.y, corner.0, corner.1, max_step, 0.0),
@@ -3766,6 +3770,12 @@ impl IdleSink for Scenario {
             c.wp_target = waypoint_id;
         }
     }
+    fn hold_idle(&mut self, guid: u64, hold_ms: u32) {
+        let now_ms = (self.now_micros.get() / 1000) as u32;
+        if let Some(c) = self.creatures.borrow_mut().get_mut(&guid) {
+            c.leg_ends_ms = now_ms.wrapping_add(hold_ms);
+        }
+    }
     fn patrol_progress(&self, guid: u64) -> PatrolProgress {
         self.patrols
             .borrow()
@@ -3778,7 +3788,7 @@ impl IdleSink for Scenario {
         if let Some(c) = self.creatures.borrow_mut().get_mut(&guid) {
             c.wp_target = step.cursor;
             if step.hold_ms != 0 {
-                c.leg_ends_ms = now_ms.wrapping_add(step.hold_ms);
+                c.leg_ends_ms = crate::creatures::ai::wait_ends_ms(now_ms, step.hold_ms);
             }
         }
         if let Some(facing) = step.facing {
@@ -3923,7 +3933,7 @@ impl IdleSink for Scenario {
             c.orientation = (dest.y - from.at.y).atan2(dest.x - from.at.x);
         }
         if leg.hold_until_landed {
-            c.leg_ends_ms = now_ms + leg.dur_ms;
+            c.leg_ends_ms = now_ms.wrapping_add(leg.dur_ms);
         }
     }
 }
@@ -5211,6 +5221,50 @@ fn a_formation_rotates_with_the_leader_and_arrives_on_its_clock() {
     assert_eq!(w.at(PACK_MATE).wp_target, 0);
 }
 
+/// A leader on a leg of `leader_yd`, with a member that finds no route from where it stands.
+fn stuck_formation_member(leader_yd: f32) -> Scenario {
+    formation_patrol()
+        .route(
+            WOLF,
+            &[(1, p(0.0, 0.0, 10.0)), (2, p(0.0, leader_yd, 10.0))],
+        )
+        .detour(PACK_MATE, (-3.0, 0.0))
+}
+
+fn member_searches_after(w: &mut Scenario, micros: u64) -> usize {
+    w.advance_clock(micros);
+    w.searches.borrow_mut().clear();
+    let tick = w.tick(true, catch_all());
+    run_cycle(w, tick);
+    let searches = w.searches.borrow();
+    searches.iter().filter(|&&guid| guid == PACK_MATE).count()
+}
+
+#[test]
+fn a_formation_member_without_a_route_searches_every_three_seconds_and_then_rejoins() {
+    let mut w = stuck_formation_member(40.0);
+    let firings: Vec<usize> = (0..13)
+        .map(|n| member_searches_after(&mut w, if n == 0 { 0 } else { 500_000 }))
+        .collect();
+    assert_eq!(firings, [1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1]);
+    assert!(!w.has_leg(PACK_MATE));
+
+    w.detours.borrow_mut().remove(&PACK_MATE);
+    assert_eq!(member_searches_after(&mut w, 2_999_000), 0);
+    assert_eq!(member_searches_after(&mut w, 1_000), 1);
+    assert!(w.has_leg(PACK_MATE));
+}
+
+#[test]
+fn a_formation_member_without_a_route_searches_again_when_its_leader_starts_a_new_leg() {
+    let mut w = stuck_formation_member(5.0);
+    assert_eq!(member_searches_after(&mut w, 0), 1);
+    assert_eq!(member_searches_after(&mut w, 1_999_000), 0);
+    w.detours.borrow_mut().remove(&PACK_MATE);
+    assert_eq!(member_searches_after(&mut w, 1_000), 1);
+    assert!(w.has_leg(PACK_MATE));
+}
+
 #[test]
 fn formation_catch_up_measures_three_dimensions_to_the_drawn_leader() {
     for (height, teleport) in [(110.0, true), (109.99, false)] {
@@ -5671,6 +5725,27 @@ fn a_ground_wanderer_rests_after_landing_then_takes_short_steps() {
 }
 
 #[test]
+fn a_dozing_pass_ends_a_leg_and_sets_no_creature_off() {
+    let mut w = idle_wolf(p(0.0, 0.0, 10.0), true)
+        .wander_distance(WOLF, WANDER_RADIUS)
+        .rolls([0, u32::MAX, 0, 2, 0, 0]);
+    fire(&mut w, 0);
+    assert!(w.has_leg(WOLF));
+    for _ in 0..3 {
+        w.now_micros.set(w.now_micros.get() + 4_000_000);
+        let tick = TickContext {
+            dozing: true,
+            ..w.tick(true, catch_all())
+        };
+        run_cycle(&mut w, tick);
+    }
+    assert!(!w.has_leg(WOLF));
+    assert_eq!(w.effects().len(), 1);
+    fire(&mut w, 0);
+    assert_eq!(w.effects().len(), 2, "the first pass after the doze");
+}
+
+#[test]
 fn a_random_spawn_walks_at_one_second_without_waiting_for_sense() {
     let mut w = idle_wolf(p(0.0, 0.0, 10.0), true)
         .mid_leg(WOLF, (HALF_WAY / 1000) as u32 + 1000)
@@ -5811,6 +5886,61 @@ fn a_creature_with_a_leg_still_in_flight_starts_no_new_leg() {
         patroller.effects().is_empty() && loiterer.effects().is_empty(),
         "a leg still animating is not re-thrown"
     );
+}
+
+/// The Realm time, in microseconds, at which the 32-bit millisecond clock starts from zero again.
+const CLOCK_WRAP: u64 = 419 * (1 << 32) * 1000;
+const DAY: u64 = 86_400_000_000;
+
+#[test]
+fn a_creature_with_a_finished_leg_moves_again_after_the_clock_wraps() {
+    let route = [(1, p(0.0, 0.0, 10.0)), (2, p(10.0, 0.0, 10.0))];
+    let ended = CLOCK_WRAP - 5_000_000;
+    // Zero is no leg, also when the clock is a moment before zero.
+    let cases = [
+        ((ended / 1000) as u32, CLOCK_WRAP),
+        ((ended / 1000) as u32, CLOCK_WRAP + 1_000_000),
+        ((ended / 1000) as u32, ended + 25 * DAY),
+        ((ended / 1000) as u32, ended + 49 * DAY),
+        (0, ended),
+        (0, CLOCK_WRAP + 1_000_000),
+        (0, CLOCK_WRAP + 25 * DAY),
+    ];
+    for (leg_ends_ms, now) in cases {
+        let mut patroller = Scenario::new(now)
+            .creature(WOLF, p(0.0, 0.0, 10.0))
+            .awake([WOLF])
+            .route(WOLF, &route)
+            .walking_to(WOLF, 1)
+            .mid_leg(WOLF, leg_ends_ms);
+        let tick = patroller.tick(true, catch_all());
+        run_cycle(&mut patroller, tick);
+        assert_eq!(
+            patroller.effects().len(),
+            1,
+            "an end of {leg_ends_ms} holds a patroller at {now}"
+        );
+    }
+}
+
+#[test]
+fn a_patrol_leg_runs_across_the_clock_wrap() {
+    let route = [(1, p(0.0, 0.0, 10.0)), (2, p(10.0, 0.0, 10.0))];
+    let mut w = Scenario::new(CLOCK_WRAP - 1_000_000)
+        .creature(WOLF, p(0.0, 0.0, 10.0))
+        .awake([WOLF])
+        .route(WOLF, &route)
+        .walking_to(WOLF, 1);
+    fire(&mut w, 0);
+    let travel = u64::from(w.effects()[0].dur_ms) * 1000;
+    assert!(travel > 2_000_000, "the leg lands after the wrap");
+
+    fire(&mut w, 500_000);
+    fire(&mut w, 500_000);
+    fire(&mut w, travel - 1_001_000);
+    assert_eq!(w.effects().len(), 1, "it finishes the leg first");
+    fire(&mut w, 1_000);
+    assert_eq!(w.effects().len(), 2, "then it takes the next one");
 }
 
 #[test]

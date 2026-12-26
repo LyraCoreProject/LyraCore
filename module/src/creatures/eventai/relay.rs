@@ -1156,6 +1156,28 @@ impl RelayDefinition {
     }
 }
 
+/// Whether a script of the creature still runs.
+pub(super) fn runs_script(ctx: &ReducerContext, guid: u64) -> bool {
+    let runs = ctx.db.game_creature_ai_relay_run();
+    let arrivals = ctx.db.game_creature_ai_relay_arrival();
+    runs.by_source().filter(guid).next().is_some()
+        || arrivals.by_source().filter(guid).next().is_some()
+}
+
+/// The steps a new run of the relay takes.
+pub(in crate::creatures) fn current_steps(
+    ctx: &ReducerContext,
+    relay_id: u32,
+) -> Option<Vec<RelayStep>> {
+    ctx.db
+        .game_creature_ai_relay_definition()
+        .by_relay()
+        .filter(&relay_id)
+        .find(|definition| definition.current)?
+        .execution_steps()
+        .ok()
+}
+
 #[table(
     accessor = game_creature_ai_relay_run,
     name = "volatile_game_creature_ai_relay_run",
@@ -1277,6 +1299,7 @@ fn load_definition_catalogue(ctx: &ReducerContext, packed: &str) -> Result<(), S
         table.insert(definition);
     }
     reap_unused_definitions(ctx);
+    crate::creatures::patrol_sleep::forget_imported();
     Ok(())
 }
 
@@ -1343,6 +1366,141 @@ pub(crate) fn stage_script_failure_policies_for_debug(
         start_imported_relay(ctx, 90_102, second, 0, seed, version)?;
     }
     Ok(())
+}
+
+/// Refuses unless a definition of an old catalogue outlives the runs of the current one and goes
+/// with the last run of its own.
+#[cfg(feature = "debug_reducers")]
+pub(crate) fn verify_catalogue_reap_for_debug(
+    ctx: &ReducerContext,
+    source_guid: u64,
+) -> Result<(), String> {
+    const AT_ONCE: u32 = 90_106;
+    const WAITING: u32 = 90_107;
+    const TERMINATED: u32 = 90_108;
+    const REPLACED: u32 = 90_109;
+    let definitions = ctx.db.game_creature_ai_relay_definition();
+    let load = |stand_state: u8| {
+        let stand = format!("set-stand-state:{stand_state}");
+        let packed = [
+            (AT_ONCE, "parallel", 0, stand.as_str()),
+            (WAITING, "parallel", 60_000, stand.as_str()),
+            (
+                TERMINATED,
+                "parallel",
+                60_000,
+                "terminate-if-present:source",
+            ),
+            (REPLACED, "replace", 60_000, stand.as_str()),
+        ]
+        .map(|(id, concurrency, offset_ms, instruction)| {
+            let steps = format!("{offset_ms},0,0,source>source,{instruction}");
+            let version =
+                encoded_definition_version(&id.to_string(), concurrency, "map-or-instance", &steps);
+            format!("{id}@{version}@{concurrency}@map-or-instance@{steps}")
+        })
+        .join("\n");
+        load_definition_catalogue(ctx, &packed)?;
+        current_catalogue_version(ctx).ok_or("the fixture catalogue is empty".to_string())
+    };
+    let expect = |what: &str, version: u64, present: bool| {
+        if catalogue_contains(ctx, version, AT_ONCE) == present {
+            return Ok(());
+        }
+        Err(format!("{what}: expected present = {present}"))
+    };
+    let runs = ctx.db.game_creature_ai_relay_run();
+    let run_when_due = |run_id: u64| {
+        let mut run = runs.id().find(run_id).ok_or("the waiting run is gone")?;
+        run.started_at = Timestamp::UNIX_EPOCH;
+        runs.id().update(run);
+        advance_run(ctx, run_id)
+    };
+
+    let old = load(1)?;
+    let old_run = start_imported_relay(ctx, WAITING, source_guid, 0, 1, old)?;
+    let new = load(3)?;
+    expect("the catalogue of a waiting run", old, true)?;
+
+    // Nothing uses this version, so any scan deletes it.
+    const UNUSED: u64 = 1;
+    let mut unused = definitions
+        .by_relay()
+        .filter(&AT_ONCE)
+        .find(|row| row.current)
+        .ok_or("the fixture relay is missing")?;
+    unused.id = 0;
+    unused.catalogue_version = UNUSED;
+    unused.current = false;
+    definitions.insert(unused);
+    start_imported_relay(ctx, AT_ONCE, source_guid, 0, 1, new)?;
+    expect(
+        "an unused version after a run of the current one",
+        UNUSED,
+        true,
+    )?;
+
+    run_when_due(old_run)?;
+    expect("the old catalogue after its last run", old, false)?;
+    expect("an unused version after a scan", UNUSED, false)?;
+    expect("the current catalogue", new, true)?;
+
+    let old = new;
+    let terminated = start_imported_relay(ctx, TERMINATED, source_guid, 0, 1, old)?;
+    let new = load(4)?;
+    expect("the catalogue of a run to terminate", old, true)?;
+    run_when_due(terminated)?;
+    expect("the old catalogue after a terminated run", old, false)?;
+
+    let old = new;
+    let source = ctx
+        .db
+        .game_world_entity()
+        .guid()
+        .find(source_guid)
+        .ok_or("the fixture source is missing")?;
+    let (x, y, z) = crate::world::position(ctx, &source).point();
+    let arrival = ctx
+        .db
+        .game_creature_ai_relay_arrival()
+        .insert(RelayArrival {
+            scheduled_id: 0,
+            scheduled_at: crate::time::schedule_time(
+                ctx,
+                crate::time::now(ctx) + std::time::Duration::from_secs(60),
+            ),
+            map_id: source.map_id,
+            instance_id: source.instance_id,
+            source_guid,
+            selected_guid: 0,
+            parent_run_id: 0,
+            relay_id: AT_ONCE,
+            catalogue_version: old,
+            lifetime: RelayLifetime::MapOrInstance,
+            saved_random_state: 1,
+            spline_id: 0,
+            x,
+            y,
+            z,
+        });
+    let new = load(5)?;
+    expect("the catalogue of a waiting arrival", old, true)?;
+    // As at the Host, the fired row is still in its table.
+    run_relay_arrival(ctx, arrival);
+    expect("the old catalogue after its last arrival", old, false)?;
+
+    let old = new;
+    start_imported_relay(ctx, REPLACED, source_guid, 0, 1, old)?;
+    let new = load(6)?;
+    start_imported_relay(ctx, REPLACED, source_guid, 0, 2, old)?;
+    expect("the catalogue of a replacement run", old, true)?;
+    start_imported_relay(ctx, REPLACED, source_guid, 0, 3, new)?;
+    expect(
+        "the old catalogue after its last run is replaced",
+        old,
+        false,
+    )?;
+    expect("the current catalogue at the end", new, true)
 }
 
 /// Replaces the catalogue. A line is `table,script_id;steps`; `table` indexes `ScriptTable::ALL`.
@@ -2678,6 +2836,7 @@ pub(crate) fn start_script(
     let Some(relay_id) = table.relay_id(script_id) else {
         return;
     };
+    crate::creatures::patrol_sleep::awake_unit(ctx, source_guid);
     let source_starts = ctx
         .db
         .game_world_entity()
@@ -2799,7 +2958,9 @@ fn start_relay(
     };
     if let Err(error) = advance_run(ctx, run_id) {
         cancel_run_tree(ctx, run_id);
-        reap_unused_definitions(ctx);
+        if let Some(version) = pinned_catalogue_version {
+            reap_after_use(ctx, [(relay_id, version)]);
+        }
         return Err(error);
     }
     Ok(run_id)
@@ -2847,15 +3008,17 @@ fn open_run(
         .filter(|run| {
             run.relay_id == relay_id && (run.map_id, run.instance_id) == (map_id, instance_id)
         })
-        .map(|run| run.id)
         .collect::<Vec<_>>();
-    match start_disposition(definition.concurrency, matching) {
+    let mut replaced = Vec::new();
+    let matching_ids = matching.iter().map(|run| run.id).collect();
+    match start_disposition(definition.concurrency, matching_ids) {
         RelayStartDisposition::Start => {}
         RelayStartDisposition::Existing(run_id) => return Ok(OpenedRun::Running(run_id)),
         RelayStartDisposition::Replace(run_ids) => {
             for run_id in run_ids {
                 cancel_run_tree(ctx, run_id);
             }
+            replaced = matching.iter().map(RelayRun::catalogue_use).collect();
         }
     }
     let run = ctx.db.game_creature_ai_relay_run().insert(RelayRun {
@@ -2878,6 +3041,8 @@ fn open_run(
         source_life_seq: crate::creatures::current_life_seq(ctx, source_guid),
         failure_policy: None,
     });
+    // Only now does the new run hold the catalogue that it may share with a replaced one.
+    reap_after_use(ctx, replaced);
     Ok(OpenedRun::New(run.id))
 }
 
@@ -2896,7 +3061,7 @@ fn run_due_steps(ctx: &ReducerContext, run_id: u64) -> Result<(), String> {
         && !static_source(ctx, run.source_guid)
     {
         cancel_run_tree(ctx, run_id);
-        reap_unused_definitions(ctx);
+        reap_after_use(ctx, [run.catalogue_use()]);
         return Ok(());
     }
     let definition = ctx
@@ -2982,7 +3147,7 @@ fn run_due_steps(ctx: &ReducerContext, run_id: u64) -> Result<(), String> {
                     let terminate_now = termination_matches(terminate.when, present);
                     if terminate_now {
                         cancel_run_tree(ctx, run_id);
-                        return Ok(());
+                        reap_after_use(ctx, [fresh.catalogue_use()]);
                     }
                     Ok(())
                 }
@@ -3059,7 +3224,7 @@ fn run_due_steps(ctx: &ReducerContext, run_id: u64) -> Result<(), String> {
         run = fresh;
     }
     remove_run(ctx, run_id);
-    reap_unused_definitions(ctx);
+    reap_after_use(ctx, [run.catalogue_use()]);
     Ok(())
 }
 
@@ -4438,8 +4603,13 @@ pub fn resume_relay_arrival(ctx: &ReducerContext, arrival: RelayArrival) {
 }
 
 pub(crate) fn run_relay_arrival(ctx: &ReducerContext, arrival: RelayArrival) {
+    // The Host deletes a fired row after the reducer, too late for the reap below.
+    ctx.db
+        .game_creature_ai_relay_arrival()
+        .scheduled_id()
+        .delete(arrival.scheduled_id);
     let Some(mut source) = ctx.db.game_world_entity().guid().find(arrival.source_guid) else {
-        reap_unused_definitions(ctx);
+        reap_after_use(ctx, [arrival.catalogue_use()]);
         return;
     };
     let spline = ctx
@@ -4454,7 +4624,7 @@ pub(crate) fn run_relay_arrival(ctx: &ReducerContext, arrival: RelayArrival) {
         crate::time::now_micros(ctx),
     ) {
         ArrivalCheck::Stale => {
-            reap_unused_definitions(ctx);
+            reap_after_use(ctx, [arrival.catalogue_use()]);
             return;
         }
         ArrivalCheck::OnDestination => {}
@@ -4490,7 +4660,7 @@ pub(crate) fn run_relay_arrival(ctx: &ReducerContext, arrival: RelayArrival) {
     ) {
         spacetimedb::log::error!("relay arrival failed: {error}");
     }
-    reap_unused_definitions(ctx);
+    reap_after_use(ctx, [arrival.catalogue_use()]);
 }
 
 fn choose<T: Copy>(choices: &[T], state: &mut u64) -> T {
@@ -4686,6 +4856,7 @@ fn resolve_subject(
         }
         RelaySubject::CreatureGuid(guid) => {
             let local = local_creature(ctx, (run.map_id, run.instance_id), guid);
+            crate::creatures::patrol_sleep::awake_unit(ctx, local);
             script_unit_in_run(ctx, run, local).map(|_| vec![local])
         }
         RelaySubject::GameObjectGuid(guid) => {
@@ -5251,7 +5422,7 @@ fn remove_run(ctx: &ReducerContext, run_id: u64) {
 }
 
 fn abort_script_runs(ctx: &ReducerContext, failed: &RelayRun) {
-    let ids = ctx
+    let ended = ctx
         .db
         .game_creature_ai_relay_run()
         .by_source()
@@ -5261,12 +5432,11 @@ fn abort_script_runs(ctx: &ReducerContext, failed: &RelayRun) {
                 && run.selected_guid == failed.selected_guid
                 && (run.map_id, run.instance_id) == (failed.map_id, failed.instance_id)
         })
-        .map(|run| run.id)
         .collect::<Vec<_>>();
-    for id in ids {
-        remove_run(ctx, id);
+    for run in &ended {
+        remove_run(ctx, run.id);
     }
-    reap_unused_definitions(ctx);
+    reap_after_use(ctx, ended.iter().map(RelayRun::catalogue_use));
 }
 
 fn cancel_run_tree(ctx: &ReducerContext, run_id: u64) {
@@ -5307,15 +5477,16 @@ pub(crate) fn cancel_relay_runs_for_instance(ctx: &ReducerContext, instance_id: 
             .creature_guid()
             .delete(timer.creature_guid);
     }
-    let run_ids = ctx
+    let mut ended = Vec::new();
+    for run in ctx
         .db
         .game_creature_ai_relay_run()
         .by_instance()
         .filter(&instance_id)
-        .map(|run| run.id)
-        .collect::<Vec<_>>();
-    for run_id in run_ids {
-        cancel_run_tree(ctx, run_id);
+        .collect::<Vec<_>>()
+    {
+        ended.push(run.catalogue_use());
+        cancel_run_tree(ctx, run.id);
     }
     let arrivals = ctx.db.game_creature_ai_relay_arrival();
     for row in arrivals
@@ -5323,28 +5494,28 @@ pub(crate) fn cancel_relay_runs_for_instance(ctx: &ReducerContext, instance_id: 
         .filter(&instance_id)
         .collect::<Vec<_>>()
     {
+        ended.push(row.catalogue_use());
         arrivals.scheduled_id().delete(row.scheduled_id);
     }
     crate::gameobject::clear_relay_trap_cooldowns_for_instance(ctx, instance_id);
     crate::creatures::clear_gossip_menu_overrides_for_instance(ctx, instance_id);
     crate::world::clear_relay_world_states_for_instance(ctx, instance_id);
-    reap_unused_definitions(ctx);
+    reap_after_use(ctx, ended);
 }
 
 /// A replacement life cancels its previous movement, while scripts retain the map guid.
 pub(crate) fn cancel_relay_arrivals(ctx: &ReducerContext, source_guid: u64) {
     let arrivals = ctx.db.game_creature_ai_relay_arrival();
-    let mut removed_reference = false;
+    let mut ended = Vec::new();
     for row in arrivals
         .by_source()
         .filter(&source_guid)
         .collect::<Vec<_>>()
     {
-        removed_reference |= arrivals.scheduled_id().delete(row.scheduled_id);
+        ended.push(row.catalogue_use());
+        arrivals.scheduled_id().delete(row.scheduled_id);
     }
-    if removed_reference {
-        reap_unused_definitions(ctx);
-    }
+    reap_after_use(ctx, ended);
 }
 
 pub(crate) fn cancel_relay_runs_for_source(ctx: &ReducerContext, source_guid: u64) {
@@ -5355,32 +5526,65 @@ pub(crate) fn cancel_relay_runs_for_source(ctx: &ReducerContext, source_guid: u6
         return;
     }
     let arrivals = ctx.db.game_creature_ai_relay_arrival();
-    let mut removed_reference = false;
+    let mut ended = Vec::new();
     for row in arrivals
         .by_source()
         .filter(&source_guid)
         .filter(|row| source_lifetime_ends(row.lifetime))
         .collect::<Vec<_>>()
     {
-        removed_reference |= arrivals.scheduled_id().delete(row.scheduled_id);
+        ended.push(row.catalogue_use());
+        arrivals.scheduled_id().delete(row.scheduled_id);
     }
-    let run_ids = ctx
+    for run in ctx
         .db
         .game_creature_ai_relay_run()
         .by_source()
         .filter(&source_guid)
         .filter(|run| source_lifetime_ends(run.lifetime))
-        .map(|run| run.id)
-        .collect::<Vec<_>>();
-    removed_reference |= !run_ids.is_empty();
-    for run_id in run_ids {
-        cancel_run_tree(ctx, run_id);
+        .collect::<Vec<_>>()
+    {
+        ended.push(run.catalogue_use());
+        cancel_run_tree(ctx, run.id);
     }
-    if removed_reference {
+    reap_after_use(ctx, ended);
+}
+
+/// The relay and the catalogue version that a run or an arrival kept in use.
+type CatalogueUse = (u32, u64);
+
+impl RelayRun {
+    fn catalogue_use(&self) -> CatalogueUse {
+        (self.relay_id, self.catalogue_version)
+    }
+}
+
+impl RelayArrival {
+    fn catalogue_use(&self) -> CatalogueUse {
+        (self.relay_id, self.catalogue_version)
+    }
+}
+
+/// Call after the runs or arrivals behind `ended` are deleted. The end of a use of the current
+/// catalogue leaves no definition unused, so only an older one needs the reap.
+fn reap_after_use(ctx: &ReducerContext, ended: impl IntoIterator<Item = CatalogueUse>) {
+    let definitions = ctx.db.game_creature_ai_relay_definition();
+    let outdated = |(relay_id, version): CatalogueUse| {
+        !in_current_catalogue(definitions.by_relay().filter(&relay_id), version)
+    };
+    if ended.into_iter().any(outdated) {
         reap_unused_definitions(ctx);
     }
 }
 
+fn in_current_catalogue(
+    mut relay_definitions: impl Iterator<Item = RelayDefinition>,
+    version: u64,
+) -> bool {
+    relay_definitions.any(|row| row.current && row.catalogue_version == version)
+}
+
+/// Deletes each definition outside the current catalogue whose version nothing uses.
 pub(crate) fn reap_unused_definitions(ctx: &ReducerContext) {
     let definitions = ctx.db.game_creature_ai_relay_definition();
     let mut active_catalogues = std::collections::HashSet::new();
@@ -5513,6 +5717,20 @@ mod tests {
         for invalid in ["emberseer:2", "rajaxx:3", "andorov:4", "avatar:0"] {
             assert!(parse_instruction(&format!("instance-encounter:{invalid}")).is_err());
         }
+    }
+
+    #[test]
+    fn only_a_version_whose_definition_is_current_is_in_the_current_catalogue() {
+        let rows = || {
+            let old = RelayDefinition {
+                current: false,
+                ..definition(1, 10, 100)
+            };
+            [old, definition(1, 11, 200)].into_iter()
+        };
+        assert!(in_current_catalogue(rows(), 200));
+        assert!(!in_current_catalogue(rows(), 100));
+        assert!(!in_current_catalogue(std::iter::empty(), 200));
     }
 
     #[test]

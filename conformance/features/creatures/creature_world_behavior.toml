@@ -39,6 +39,12 @@ reason = "vmangos WaypointMovementGenerator::GetResetPosition reads a last reach
 source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/MotionGenerators/WaypointMovementGenerator.cpp"
 
 [[deliberate_deviations]]
+id = "sleeping_creatures_hold_their_harmful_pulses"
+result = "A creature that casts a harmful spell around itself at an interval, such as Fire Shield or Disease Cloud, stops while its cell is asleep: no player, player's companion or remote camera is near. An active creature stops its pulses there too, although it moves and fights on. It goes on within a second of waking, on the beat it had, and deals no missed pulse. Creatures of another faction beside it take no harm from it while nobody is near. The Reference Server also stops in an inactive cell, but not for an active creature, and deals one overdue pulse as soon as the cell wakes."
+reason = "Nobody can see the pulses or the creatures they hit. A player wakes a creature from about as far away as they normally see it, much further than a pulse reaches. A pulse that changes the creature itself, such as Phasing Stealth, goes on, because a player could find the creature changed. On a full world with nobody online, about 290 such creatures cast about 96 times a second."
+source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Maps/Map.cpp"
+
+[[deliberate_deviations]]
 id = "active_spawns_wake_only_themselves"
 result = "In the open world, a creature that its spawn flag or its moving formation makes an active object is updated without a player nearby, but the creatures around it are not. They do not wander, run timed out-of-combat scripts or notice a passing patrol until a player, a player's companion, an active GameObject or a creature that a script activated comes near. They still answer an attack. The Reference Server updates every creature in the cells around each active object. Dungeons, battlegrounds, Cork Gizelton and Grunt Gargal follow the Reference Server."
 reason = "A player wakes creatures about as far away as they normally see them, so few differences can be seen: a creature may stand at its spawn point instead of having wandered, and one that is visible from further away stands still until the player comes nearer. On a full world 692 such creatures kept about 5,300 awake with nobody online, about 90 percent of all creatures that each update visited, and with 20 players the updates ran at little more than half their rate."
@@ -51,10 +57,22 @@ reason = "A player cannot see a hidden object, and the scene that shows it wakes
 source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Maps/Map.cpp"
 
 [[deliberate_deviations]]
+id = "an_empty_shard_dozes"
+result = "When no Character has been in a Shard for 60 seconds, its creatures end the walk they are on and then stand still until a Character enters. They do not patrol, fight or run their combat AI. A respawn, a corpse's decay, a GameObject's reset or the end of an Aura comes up to 4 seconds late. The Reference Server keeps updating the areas that active objects hold loaded, and it does not update any other area."
+reason = "Nobody is there to see it. The transaction that places a Character starts everything again, and the first creature pass follows within 125 milliseconds, before the client has shown the world. A patrol goes on from where it stood."
+source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Maps/Map.cpp"
+
+[[deliberate_deviations]]
 id = "pool_replacement_comes_up_at_once"
 result = "A creature that takes a pool place comes up as soon as the place is its to fill: at once from a member a Game Event hides, at once into an empty place as an event stop returns it, and from a dead member at that member's respawn time. The Reference Server does so where a Character has the area loaded; elsewhere it saves a replacement a respawn time one respawn delay away. The place of a dead member is rolled as its corpse goes, not as it respawns, so a member an event returns between the two cannot win that roll. It is also rolled where no Character is near, while the Reference Server, if the area unloads first, brings the dead member itself back when it loads again."
 reason = "The Module has no unloaded areas, so a replacement has one timing: the one a Character who is there sees."
 source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Maps/Pool/PoolManager.cpp"
+
+[[deliberate_deviations]]
+id = "unseen_patrols_sleep"
+result = "In the open world, a creature that its spawn flag or its moving formation makes an active object is not updated while no player, player's companion or camera is within about 150 yards of its group. A patrol goes on by a timetable that its waypoints, waits and gaits give, and stands where the timetable says when a player comes. While nobody is near it starts no fight with another creature, and its speech, gestures, sounds and spells on itself are skipped. The Reference Server updates it all the time. A group whose scripts do more than that stays awake: an escort's quest giver that stands or wanders, a yell or a zone sound, a summon, a wander at a waypoint, a spell on another. A Character that a Package controls keeps no patrol awake after it has stood still for 30 seconds out of combat, so a patrol that passes it asleep does not attack it."
+reason = "A player cannot see or hear what is skipped, and a woken patrol walks on, waits and turns as one that never slept. What a player can notice: two patrols that would have fought out of sight are both alive. On a full world with nobody online this left 118 of 715 such creatures awake."
+source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Maps/Map.cpp"
 
 [[tests]]
 path = "module/src/creatures/spell_list.rs"
@@ -3593,6 +3611,71 @@ function = "formation_options_apply_to_retained_members_on_the_leaders_map"
 rung = "unit"
 
 [[tests]]
+path = "module/tests/patrol_sleep.rs"
+function = "a_sleeping_patrol_wakes_where_an_awake_one_walks"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/patrol_sleep.rs"
+function = "a_character_that_enters_beside_a_sleeping_patrol_sees_it_at_once"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/patrol_sleep.rs"
+function = "a_kill_wakes_the_group_until_the_member_lives_again"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/patrol_sleep.rs"
+function = "a_patrol_goes_home_from_a_fight_before_it_sleeps"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/patrol_sleep.rs"
+function = "a_restart_and_an_import_start_a_sleeping_patrol_over"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/patrol_sleep.rs"
+function = "a_patrol_that_is_heard_from_afar_never_sleeps"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/patrol_sleep.rs"
+function = "a_camera_keeps_a_patrol_awake_far_from_its_character"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/patrol_sleep.rs"
+function = "a_script_moves_a_sleeping_patrol_from_where_its_timetable_puts_it"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/patrol_sleep.rs"
+function = "a_write_to_a_sleeping_unit_wakes_its_group_first"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/patrol_sleep.rs"
+function = "a_member_that_comes_up_wakes_its_sleeping_leader"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/patrol_sleep.rs"
+function = "a_follower_that_comes_up_as_another_entry_sleeps_with_its_leader"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/patrol_sleep.rs"
+function = "a_patrol_ends_its_script_before_it_sleeps"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/patrol_sleep.rs"
+function = "a_patrol_that_another_module_instance_put_to_sleep_wakes"
+rung = "durable_module"
+
+[[tests]]
 path = "module/src/creatures/patrol.rs"
 function = "a_shared_evade_counts_as_the_leaders_only_when_the_leader_can_evade"
 rung = "unit"
@@ -4255,6 +4338,11 @@ function = "a_wounded_humanoid_under_judgement_of_justice_fights_on_until_the_ju
 rung = "durable_module"
 
 [[tests]]
+path = "module/tests/sleeping_auras.rs"
+function = "a_creatures_pulse_waits_while_it_sleeps_and_keeps_its_beat"
+rung = "durable_module"
+
+[[tests]]
 path = "module/src/gameobject.rs"
 function = "only_resident_active_placements_in_this_tick_scope_wake_creatures"
 rung = "unit"
@@ -4268,3 +4356,38 @@ rung = "unit"
 path = "module/tests/guardians.rs"
 function = "a_guardian_without_a_lifetime_runs_no_timer_and_leaves_an_owner_out_of_range"
 rung = "durable_module"
+
+[[tests]]
+path = "module/tests/doze.rs"
+function = "a_shard_dozes_a_minute_after_its_last_character"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/doze.rs"
+function = "a_failed_world_entry_leaves_every_timer_of_a_dozing_shard_running"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/doze.rs"
+function = "a_dozing_shard_survives_a_restart_and_a_repair_wakes_it"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/doze.rs"
+function = "a_letter_an_auction_and_a_respawn_come_due_in_a_dozing_shard"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/doze.rs"
+function = "a_dozing_shard_wakes_to_bring_up_a_full_batch_of_creatures"
+rung = "durable_module"
+
+[[tests]]
+path = "module/src/doze.rs"
+function = "a_shard_dozes_60_to_61_seconds_after_its_last_character"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/harness.rs"
+function = "a_dozing_pass_ends_a_leg_and_sets_no_creature_off"
+rung = "unit"

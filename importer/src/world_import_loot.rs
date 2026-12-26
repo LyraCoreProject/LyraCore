@@ -33,17 +33,18 @@ impl LootDrop {
             condition,
             equal_chance,
         } = *self;
-        crate::load::Row::new()
-            .with("id", id)
-            .with(key_column, key)
-            .with("item_entry", item)
-            .with("chance_bp", chance_bp)
-            .with("count", max_count)
-            .with("group_id", group_id)
-            .with("quest_only", quest_only)
-            .with("min_count", min_count)
-            .with("condition_id", condition)
-            .with("equal_chance", equal_chance)
+        crate::load::Row::from([
+            ("id", id.into()),
+            (key_column, key.into()),
+            ("item_entry", item.into()),
+            ("chance_bp", chance_bp.into()),
+            ("count", max_count.into()),
+            ("group_id", group_id.into()),
+            ("quest_only", quest_only.into()),
+            ("min_count", min_count.into()),
+            ("condition_id", condition.into()),
+            ("equal_chance", equal_chance.into()),
+        ])
     }
 }
 

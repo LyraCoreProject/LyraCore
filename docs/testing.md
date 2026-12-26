@@ -19,6 +19,7 @@ are what recent runs took.
 | Native Host, job `host-tests` | Each push, unless the pull request is a draft or changes none of the files the Host builds from | Up to 20 minutes |
 | Module durable tests | The `full-ci` label | 45 to 70 minutes |
 | Native Host, the other jobs | The `full-ci` label | About 30 minutes |
+| Release, with the [update check](./releasing.md#the-official-release) | A change to `release.yml` or to the update check | About 30 minutes |
 
 - **Only a maintainer can add the `full-ci` label.** They add it after review, once. Later pushes do not
   start these checks again.
@@ -177,6 +178,9 @@ builds the Host with `python3 native-host/prepare-host.py --checkout .lyracore/n
 and the Module as the workflow's `module` job does, then runs
 `python3 native-host/check.py --host <binary> [CHECK...]`.
 
+The Host build uses link-time optimisation. While you edit Host code, set
+`CARGO_PROFILE_RELEASE_LTO=false` for a faster rebuild. Do not measure performance on that Host.
+
 `check.py` runs named checks. Without names it runs every shared check on one seeded Disposable
 Host; `--list` prints the names. Checks run in the order of the registry, not the order of the
 names. After each shared check, the runner ends its World Sessions, deletes the Characters it
@@ -184,8 +188,11 @@ created and writes back the rows the check recorded with `host.restore()`. Creat
 spawns stay in the world. The shared checks must pass in the registry order, in the reverse order
 and one at a time. Checks that are not shared (`reload`, `retention`, `volatile-tables`,
 `shard-start`, `shard-stop`, `split-shard-stop`, `crash`, `recovery`, `admission-wait`,
-`slow-readers`, `restart`, `accept-recovery` and the Shard checks) get their own Host; the workflow
-groups them.
+`connections`, `split-crowd`, `slow-readers`, `restart`, `accept-recovery` and the Shard checks) get their
+own Host; the workflow groups them.
+
+`python3 native-host/full_disk.py --host <binary>` runs a Disposable Host on a volume of 1 GiB and fills
+it. It needs Linux with user namespaces and no root access. The workflow does not run it.
 
 Each Disposable Host compiles the Module on its first publish unless it shares a compile cache. Set
 `LYRACORE_CHECK_WASM_CACHE` to an empty directory and run `check.py --warm-cache` once; every later
@@ -300,6 +307,7 @@ presentation or world capacity.
 | Build and schema | `./lyracore preflight` | The publish feature set and offline schema extraction |
 | Native protocol | `native-host/check.py --host <binary>` | TCP authentication, requests, committed state and emitted packets |
 | Login Queue | Add `admission-wait` | Admission Gates and a waiting client kept connected past 90 seconds |
+| World Sessions | Add `connections` and `split-crowd` | 50 clients entering at once, on one Shard and on a split Realm, and the end of a World Session whose client went silent |
 | Crash recovery | Add `recovery` | Restart with durable Character and inventory state, connection cleanup and fresh AOI |
 | Slow readers | Add `slow-readers` | A blocked output connection closes while another client stays responsive |
 | Movement load | `native-host/load.py` | Throughput, latency and final observer positions for the stated fixture |
