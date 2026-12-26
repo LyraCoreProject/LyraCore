@@ -34,10 +34,12 @@ Accounts, Characters, Packages, World Editor edits and the imported world stay.
 
 ### Optional: import again
 
-The old world data still works. A new import gives you two things:
+The old world data still works. After a new import, creatures plan their routes around the true position
+of leaning trees, rocks and buildings.
 
-- The collision data is about 690 MB smaller. The Host keeps this data in memory.
-- Creatures plan their routes around the true position of leaning trees, rocks and buildings.
+The collision data also gets about 690 MB smaller, but do not import again only to save memory. In our
+test the Host used 2.7 GB before a second import and 2.6 GB after it, also after two restarts. A Realm that
+0.1.1 imported first used 1.9 GB.
 
 **A new import removes World Editor edits** to spawns, patrols, objects and imported creatures, items and
 spells. Read [What it replaces](./importing-the-world.md#what-it-replaces) first. Then:

@@ -546,9 +546,10 @@ them up.
 - The importer needs less memory. Its peak fell from 3,399 MB to 1,840 MB in the content stage of a full
   import, which took 61 s instead of 55 to 56 s.
   ([#1957](https://github.com/LyraCoreProject/LyraCore/pull/1957))
-- The collision data of a full world is about 690 MB smaller: 243 MB of row data instead of 932 MB. The
-  server keeps this data in memory. **Action:** this needs a new import. If your Realm uses Navigation
-  Coverage, also run the commands that the import prints.
+- The collision data of a full world is about 690 MB smaller: 243 MB of row data instead of 932 MB. On a
+  Realm that 0.1.1 imports first, the Host used 1.9 GB of memory. On a Realm from 0.1.0 it used 2.7 GB, and
+  2.6 GB after a new import. **Action:** the smaller data needs a new import, which is optional. If your
+  Realm uses Navigation Coverage, also run the commands that the import prints.
   ([#2126](https://github.com/LyraCoreProject/LyraCore/pull/2126))
 - If an earlier collision import did not finish, the importer names it and prints the command that
   discards it. ([#2126](https://github.com/LyraCoreProject/LyraCore/pull/2126))
