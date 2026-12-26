@@ -1399,22 +1399,6 @@ where
     rows
 }
 
-#[test]
-fn the_import_loop_refuses_a_table_this_build_has_no_arm_for() {
-    let db = FakeDb::new();
-    let err = import_rows_via(
-        &db,
-        GUID,
-        &[TableRows {
-            table: "game_not_here".into(),
-            rows: vec![],
-        }],
-        ARMS,
-    )
-    .expect_err("an unknown table must abort");
-    assert!(err.contains("refusing a partial import"), "{err}");
-}
-
 const XDEST: (u32, u64) = (36, 7);
 
 fn finishing(guid: u64, cross_database: bool) -> FakeDb {

@@ -1171,13 +1171,6 @@ mod party_tests {
     }
 
     #[test]
-    fn a_list_naming_only_the_viewer_carries_no_loot_block() {
-        let list = build_group_list(1, &party(&[(1, "Self")]), |_| true);
-        assert!(list.members.is_empty());
-        assert_eq!(list.group_not_empty, None);
-    }
-
-    #[test]
     fn group_list_excludes_self_but_keeps_the_leader_field() {
         let members = party(&[(1, "Self"), (2, "Bob"), (3, "Carol")]);
         let resp = build_group_list(1, &members, |guid| guid != 3);

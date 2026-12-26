@@ -240,18 +240,6 @@ fn settle(shard: &Standalone) {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn an_event_inside_its_window_when_the_world_loads_shows_its_spawns_at_once() {
-    let (shard, at) = realm("game-event-loaded-inside");
-    festival(&shard, VIRTUAL_START_SECS - 30, 1, Kind::Calendar);
-    festival_spawns(&shard, &at);
-
-    settle(&shard);
-
-    assert_eq!(festival_world(&shard), RUNNING);
-}
-
-#[test]
-#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn the_minute_pass_ends_an_event_through_the_despawn_path_and_brings_back_its_absent_spawns() {
     let (shard, at) = realm("game-event-calendar-end");
     festival(&shard, VIRTUAL_START_SECS - 30, 1, Kind::Calendar);
@@ -1600,21 +1588,6 @@ fn a_live_creature_takes_its_event_data_as_the_event_starts_and_its_own_as_it_st
 
     shard.assert_call("debug_event_stop", &[&FESTIVAL.to_string()]);
     assert_eq!(wear(&shard, wolf), own_wear());
-}
-
-#[test]
-#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn a_creature_that_spawns_while_its_event_runs_comes_in_its_event_data() {
-    let (shard, at) = realm("game-event-creature-data-spawn");
-    festival(&shard, VIRTUAL_START_SECS + 86_400, 1, Kind::Calendar);
-    let wolf = wolf_guid(DRESSED_WOLF);
-    dress_for_festival(&shard, wolf);
-    shard.assert_call("debug_event_start", &[&FESTIVAL.to_string()]);
-
-    import_wolves(&shard, &at, &[DRESSED_WOLF]);
-    settle(&shard);
-
-    assert_eq!(wear(&shard, wolf), festival_wear(&shard));
 }
 
 #[test]

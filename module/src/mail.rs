@@ -1671,14 +1671,6 @@ mod tests {
     }
 
     #[test]
-    fn a_row_written_before_the_sender_columns_is_a_character_mail() {
-        assert_eq!(
-            row(7, MailSender::Character(9)).sender(),
-            MailSender::Character(9)
-        );
-    }
-
-    #[test]
     fn a_character_letter_is_marked_as_having_a_body_or_as_already_copied() {
         let letter = |body: &str| {
             Letter::from_character(

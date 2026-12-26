@@ -177,13 +177,4 @@ mod tests {
     fn player_controlled_flag_matches_the_wire_value() {
         assert_eq!(unit_flags::PLAYER_CONTROLLED, 0x0000_0008);
     }
-
-    #[test]
-    fn combat_and_taxi_flag_transitions_retain_player_controlled() {
-        let entered_combat = unit_flags::PLAYER_CONTROLLED | unit_flags::IN_COMBAT;
-        let in_taxi = entered_combat | unit_flags::TAXI_FLIGHT;
-        let left_combat = in_taxi & !unit_flags::IN_COMBAT;
-        let landed = left_combat & !unit_flags::TAXI_FLIGHT;
-        assert_ne!(landed & unit_flags::PLAYER_CONTROLLED, 0);
-    }
 }

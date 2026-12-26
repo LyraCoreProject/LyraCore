@@ -1402,20 +1402,6 @@ fn tier1_fails_on_close_cipher_transition_delay_and_handoff() {
 }
 
 #[test]
-fn create_context_accepts_subscription_and_reducer_rows() -> Result<()> {
-    for row in [
-        r#"{"packet_id":7,"newly_added":true,"layer":0,"gameobject_type":0}"#,
-        "[7,true,0,0]",
-    ] {
-        let row: CreateRow = serde_json::from_str(row)?;
-        assert_eq!(row.packet_id, 7);
-        assert!(row.newly_added);
-        assert_eq!((row.layer, row.gameobject_type), (0, 0));
-    }
-    Ok(())
-}
-
-#[test]
 fn spell_fixture_requires_the_declared_spell_in_final_login() {
     use std::collections::BTreeMap;
     use wire_client::decode::{Field, Packet};

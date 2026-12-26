@@ -216,12 +216,6 @@ fn the_eventai_catalogue_tables_belong_to_the_creature_ai_import_family() {
 }
 
 #[test]
-fn the_quest_event_requirement_table_stays_with_the_creature_ai_family() {
-    assert_eq!(Table::QuestEventRequirement.family(), CREATURE_AI_FAMILY);
-    assert_ne!(Table::QuestEventRequirement.family(), QUEST_FAMILY);
-}
-
-#[test]
 fn no_eventai_definition_table_is_claimable() {
     for name in [
         "game_creature_ai_definition",

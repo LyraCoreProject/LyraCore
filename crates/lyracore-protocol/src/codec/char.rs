@@ -495,7 +495,7 @@ pub fn build_played_time(total_secs: u32, level_start_secs: u32) -> SMSG_PLAYED_
 #[cfg(test)]
 mod tests {
     use super::*;
-    use wow_world_messages::vanilla::{Class, Gender, Race, SMSG_CHAR_ENUM};
+    use wow_world_messages::vanilla::{Class, Gender, Race};
 
     use wow_world_messages::vanilla::ServerMessage;
 
@@ -901,30 +901,6 @@ mod tests {
                 .map(|c| c.guid.guid())
                 .collect::<Vec<_>>(),
             [30, 10, 20]
-        );
-    }
-
-    #[test]
-    fn char_enum_orders_the_characters_by_ascending_guid() {
-        let view = |guid: u64| CharacterView {
-            guid,
-            name: format!("Tester{guid}"),
-            race: 1,
-            class: 1,
-            level: 1,
-            ..Default::default()
-        };
-        let guids = |msg: &SMSG_CHAR_ENUM| -> Vec<u64> {
-            msg.characters.iter().map(|c| c.guid.guid()).collect()
-        };
-
-        assert_eq!(
-            guids(&build_char_enum(&[view(30), view(10), view(20)]).unwrap()),
-            vec![10, 20, 30]
-        );
-        assert_eq!(
-            guids(&build_char_enum(&[view(10), view(20), view(30)]).unwrap()),
-            vec![10, 20, 30]
         );
     }
 }

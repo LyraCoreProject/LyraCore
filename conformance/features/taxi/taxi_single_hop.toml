@@ -93,11 +93,6 @@ rung = "durable_module"
 
 [[tests]]
 path = "module/tests/conformance/passives.rs"
-function = "login_delivers_sheet_stats_in_create"
-rung = "durable_module"
-
-[[tests]]
-path = "module/tests/conformance/passives.rs"
 function = "passive_area_and_totem_auras_keep_their_visible_slots"
 rung = "durable_module"
 

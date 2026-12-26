@@ -552,7 +552,6 @@ fn scoreboard_json(data: &ScoreboardData<'_>) -> Result<Value> {
             "tier1": state_json(&state(tier1.map(|(_, report)| report), behavior, tier1_head, revision, Some(*measured))?),
             "audit": state_json(&state(audit.map(|(_, report)| report), behavior, audit_head, revision, None)?),
             "real_client": real_client, "claimed_opcodes": claimed.len(),
-            "unavailable": claimed.intersection(&counts.unavailable).count(),
             "known_gaps": behavior.known_gaps.len(),
         }));
     }
@@ -567,7 +566,6 @@ fn scoreboard_json(data: &ScoreboardData<'_>) -> Result<Value> {
             "audit_pass": entries.iter().map(|behavior| &behaviors[&behavior.id]["audit"]["state"]).filter(|state| **state == "match").count(),
             "real_client_waiting": entries.iter().filter(|behavior| matches!(behavior.real_client, RealClient::Unverified {})).count(),
             "claimed_opcodes": claimed.len(),
-            "unavailable": claimed.intersection(&counts.unavailable).count(),
         }));
     }
     let all: Vec<_> = ledger.behaviors().iter().collect();
@@ -585,8 +583,6 @@ fn scoreboard_json(data: &ScoreboardData<'_>) -> Result<Value> {
             "unclaimed_opcodes": unclaimed.iter().map(|opcode| format!("0x{opcode:04X}")).collect::<Vec<_>>(),
             "total": counts.variants.len(),
             "outside_enum": claimed.difference(&counts.enum_variants).count(),
-            "unavailable_total": counts.unavailable.len(),
-            "unavailable_claimed": claimed.intersection(&counts.unavailable).count(),
         },
         "systems": system_rows, "behaviors": behaviors, "trainable_spells": spells,
         "open_work": work,
@@ -856,12 +852,7 @@ fn print_text(data: &ScoreboardData<'_>) -> Result<()> {
     let claimed = requests(&all)?;
     let unclaimed = unclaimed_requests(ledger, counts)?;
     println!("\nClient requests: {} claimed by a Behavior, {} out of scope, {} unclaimed, {} total; {} claims outside ClientOpcodeMessage.", claimed.intersection(&counts.variants).count(), counts.out_of_scope.len(), unclaimed.len(), counts.variants.len(), claimed.difference(&counts.enum_variants).count());
-    println!(
-        "Unavailable requests: {} total, {} claimed by the ledger.",
-        counts.unavailable.len(),
-        claimed.intersection(&counts.unavailable).count()
-    );
-    println!("\n| System | Behaviors | With scenario | Without scenario | Tier 1 pass | Audit pass | Real client waiting | Claimed opcodes | Unavailable |\n| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |");
+    println!("\n| System | Behaviors | With scenario | Without scenario | Tier 1 pass | Audit pass | Real client waiting | Claimed opcodes |\n| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |");
     for (system, behaviors) in &systems {
         let claimed = requests(behaviors)?;
         let tier1_pass = behaviors
@@ -883,7 +874,7 @@ fn print_text(data: &ScoreboardData<'_>) -> Result<()> {
             .filter(|behavior| matches!(behavior.real_client, RealClient::Unverified {}))
             .count();
         println!(
-            "| {system} | {} | {} | {} | {tier1_pass} | {audit_pass} | {waiting} | {} | {} |",
+            "| {system} | {} | {} | {} | {tier1_pass} | {audit_pass} | {waiting} | {} |",
             behaviors.len(),
             behaviors
                 .iter()
@@ -893,11 +884,10 @@ fn print_text(data: &ScoreboardData<'_>) -> Result<()> {
                 .iter()
                 .filter(|behavior| behavior.scenarios.is_empty())
                 .count(),
-            claimed.len(),
-            claimed.intersection(&counts.unavailable).count()
+            claimed.len()
         );
     }
-    println!("\n| System / Behavior | Tier 1 | Audit | Real client | Claimed opcodes | Unavailable | Known gaps |\n| --- | --- | --- | --- | ---: | ---: | ---: |");
+    println!("\n| System / Behavior | Tier 1 | Audit | Real client | Claimed opcodes | Known gaps |\n| --- | --- | --- | --- | ---: | ---: |");
     for (system, behaviors) in systems {
         for behavior in behaviors {
             let claimed = requests(&[behavior])?;
@@ -906,12 +896,11 @@ fn print_text(data: &ScoreboardData<'_>) -> Result<()> {
                 RealClient::Verified { date, .. } => format!("verified {date}"),
             };
             println!(
-                "| {system} / {} | {} | {} | {real_client} | {} | {} | {} |",
+                "| {system} / {} | {} | {} | {real_client} | {} | {} |",
                 behavior.id,
                 state(tier1, behavior, tier1_head, revision, Some(*measured))?,
                 state(audit, behavior, audit_head, revision, None)?,
                 claimed.len(),
-                claimed.intersection(&counts.unavailable).count(),
                 behavior.known_gaps.len()
             );
         }
@@ -959,7 +948,6 @@ fn protocol_coverage_exposes_unclaimed_requests_and_rejects_overlap() -> Result<
     let mut counts = counts::Counts {
         variants: [0x0050, 0x01dc, 0x0036, 0x0002].into(),
         enum_variants: [0x0050, 0x01dc, 0x0036, 0x0002].into(),
-        unavailable: BTreeSet::new(),
         out_of_scope: [0x0002].into(),
     };
     assert_eq!(unclaimed_requests(&ledger, &counts)?, [0x0036].into());
@@ -1296,7 +1284,6 @@ fn json_reports_behavior_evidence_and_scenario_coverage() -> Result<()> {
     let counts = counts::Counts {
         variants: [0x0050, 0x01dc].into(),
         enum_variants: [0x0050, 0x01dc].into(),
-        unavailable: [0x0050].into(),
         out_of_scope: BTreeSet::new(),
     };
     let spells = spells::SpellCounts {
@@ -1478,7 +1465,6 @@ fn json_keeps_committed_audit_evidence() -> Result<()> {
     let counts = counts::Counts {
         variants: requests(&all)?,
         enum_variants: BTreeSet::new(),
-        unavailable: BTreeSet::new(),
         out_of_scope: BTreeSet::new(),
     };
     let spells = spells::SpellCounts {

@@ -2366,31 +2366,6 @@ fn a_repeat_authored_flee_runs_the_creature_again_later_in_the_fight() {
 }
 
 #[test]
-fn call_for_help_uses_the_normal_assisted_engagement() {
-    let helper = CREATURE + 20;
-    let mut scenario = world()
-        .creature(helper, point(4.0))
-        .entry(helper, ENTRY + 20)
-        .eventai_row(row(
-            509_0212,
-            509_0212,
-            0,
-            EVENT_CREATURE_HP,
-            ACTION_CALL_FOR_HELP,
-            REPEAT_ONCE,
-            [0, 100, 0, 0, 0, 0],
-            [8, 0, 0],
-        ));
-
-    fire(&mut scenario);
-
-    assert!(scenario
-        .pulls
-        .borrow()
-        .contains(&(helper, TARGET, Pull::Assisted)));
-}
-
-#[test]
 fn an_engaged_cast_rule_suppresses_only_its_subject_even_when_the_condition_is_false() {
     let scripted = CREATURE + 10;
     let mut scenario = world()

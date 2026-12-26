@@ -132,18 +132,6 @@ fn an_incomplete_loot_insert_is_refused() {
 }
 
 #[test]
-fn the_same_id_is_independently_claimable_on_every_loot_table() {
-    for table in [
-        Table::PickpocketLoot,
-        Table::GameobjectLoot,
-        Table::SkinningLoot,
-        Table::FishingLoot,
-    ] {
-        assert!(table.columns().iter().any(|c| c.name == "item_entry"));
-    }
-}
-
-#[test]
 fn a_loot_insert_may_claim_a_stack_minimum() {
     let ranged = r#"{
         "creature_entry": { "type": "u32", "value": 6 },

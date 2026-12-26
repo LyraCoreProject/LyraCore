@@ -419,7 +419,7 @@ rung = "unit"
 
 [[tests]]
 path = "importer/src/spell.rs"
-function = "equip_review_unholy_aura_grants_ordinary_run_speed"
+function = "equip_review_the_source_aura_census_enables_only_audited_consumers"
 rung = "unit"
 
 [[tests]]

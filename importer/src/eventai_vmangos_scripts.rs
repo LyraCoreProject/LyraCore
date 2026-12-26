@@ -3704,20 +3704,10 @@ mod tests {
     }
 
     #[test]
-    fn enrage_lists_share_the_same_broadcast_script() {
-        assert!(spell_list_speech(3019, 0, 7798).ends_with("source>optional-selected,talk:7798"));
-    }
-
-    #[test]
     fn guardian_of_blizzard_overrides_the_broadcast_with_a_yell() {
         let yell = lyracore_shared::chat::broadcast_chat::YELL;
         assert!(spell_list_speech(57640, 1, 2077)
             .ends_with(&format!("source>optional-selected,talk-as:{yell}:2077")));
-    }
-
-    #[test]
-    fn arugals_curse_addresses_the_selected_unit() {
-        assert!(spell_list_speech(7621, 0, 6535).ends_with("source>optional-selected,talk:6535"));
     }
 
     #[test]

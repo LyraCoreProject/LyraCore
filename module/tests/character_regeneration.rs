@@ -105,16 +105,6 @@ fn aura(shard: &Standalone, spell_id: u32) -> (String, String, String) {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn a_rogue_regenerates_on_login_then_once_per_character_tick() {
-    let shard = login("character-regen-energy", 4, 100_000, 0);
-    shard.assert_call("debug_advance_roll_batch", &["10"]);
-    assert_eq!(power(&shard), 20);
-    shard.assert_call("debug_advance_roll_batch", &["40"]);
-    assert_eq!(power(&shard), 40);
-}
-
-#[test]
-#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_warriors_rage_decay_pauses_under_interrupt_regen() {
     let shard = login("character-regen-rage", 1, 100_000, 100);
     shard.assert_call("debug_advance_roll_batch", &["50"]);

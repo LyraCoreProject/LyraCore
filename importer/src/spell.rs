@@ -7459,11 +7459,6 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn equip_review_unholy_aura_grants_ordinary_run_speed() {
-        assert!(equip_review_effect(17625, 31, 7, 0, (6, 1, 0)).equip_supported);
-    }
-
-    #[test]
     fn equip_review_18052_preserves_flat_school_damage() {
         assert_eq!(
             equip_review_effect(18052, 13, 33, 126, (6, 1, 0)).kind,

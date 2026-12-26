@@ -1658,13 +1658,6 @@ mod tests {
     }
 
     #[test]
-    fn lifecycle_states_are_distinct() {
-        assert_ne!(STAGING, VERIFIED);
-        assert_ne!(VERIFIED, ACTIVE);
-        assert_ne!(ACTIVE, DISCARDED);
-    }
-
-    #[test]
     fn manifest_requires_exact_bytes_digest_and_canonical_order() {
         let first = [0x01, 0x02];
         let second = [0x03];

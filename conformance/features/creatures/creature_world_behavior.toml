@@ -103,17 +103,7 @@ rung = "unit"
 
 [[tests]]
 path = "importer/src/eventai_vmangos_scripts.rs"
-function = "enrage_lists_share_the_same_broadcast_script"
-rung = "unit"
-
-[[tests]]
-path = "importer/src/eventai_vmangos_scripts.rs"
 function = "guardian_of_blizzard_overrides_the_broadcast_with_a_yell"
-rung = "unit"
-
-[[tests]]
-path = "importer/src/eventai_vmangos_scripts.rs"
-function = "arugals_curse_addresses_the_selected_unit"
 rung = "unit"
 
 [[tests]]

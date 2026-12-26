@@ -52,15 +52,6 @@ fn ordinary_item_counters_keep_the_reference_high_word_without_aliasing_wide_ran
 }
 
 #[test]
-fn copied_letters_use_the_classic_item_high_word_without_aliasing_legacy_items() {
-    let letter = item_guid(42);
-    assert_eq!(letter, 0x4000_0000_0000_002a);
-    let legacy = ITEM_PREFIX | (1 << 47) | 42;
-    assert_ne!(letter, legacy);
-    assert_ne!(letter, item_guid((1 << 32) + 42));
-}
-
-#[test]
 fn a_new_guild_charter_create_uses_the_ordinary_item_high_word() {
     use lyracore_protocol::codec;
     let charter = codec::build_item_create_object(&codec::ItemInstanceView {

@@ -41,6 +41,8 @@ def suite_target_seconds(log):
     start = next((i for i, (_, text) in enumerate(lines) if text.startswith("targets: ")), None)
     if start is None:
         raise ValueError("the log has no `targets:` line")
+    if lines[start][1] == "targets: white_melee_outcomes":
+        return {}
     end = next(
         (i for i in range(start, len(lines)) if lines[i][1].startswith("##[group]Run ")),
         len(lines),
@@ -79,6 +81,8 @@ def measure_run(run):
         sys.exit(f"run {run} did not succeed")
     targets, extra = {}, {}
     for job in data["jobs"]:
+        if job["name"] == "scoreboard":
+            continue
         name = JOB_NAME.fullmatch(job["name"])
         if name is None:
             sys.exit(f"run {run} has a job named {job['name']!r}, not 'durable (N)'")

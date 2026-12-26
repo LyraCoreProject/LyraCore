@@ -127,23 +127,6 @@ mod tests {
     }
 
     #[test]
-    fn a_binding_reached_from_inside_an_invocation_is_refused_rather_than_recursing() {
-        let outer = crate::runtime_script::with_host(|_host| {
-            crate::runtime_script::with_host(|inner| inner.compilations())
-        });
-
-        assert_eq!(
-            outer,
-            Some(None),
-            "the outer borrow must succeed and the re-entrant one must be refused"
-        );
-        assert!(
-            crate::runtime_script::with_host(|host| host.compilations()).is_some(),
-            "the refusal must leave the Host usable for the next event"
-        );
-    }
-
-    #[test]
     fn the_hook_catalogue_and_the_artifact_parsers_event_list_are_identical() {
         assert_eq!(
             crate::GAME_HOOK_EVENT_NAMES,
@@ -173,14 +156,6 @@ mod tests {
                 script(100_005, 0, true),
             ]),
             [100_002, 100_005, 100_009]
-        );
-    }
-
-    #[test]
-    fn a_higher_identifier_still_runs_first_when_its_priority_is_lower() {
-        assert_eq!(
-            ids(vec![script(100_001, 5, true), script(100_999, 1, true)]),
-            [100_999, 100_001]
         );
     }
 

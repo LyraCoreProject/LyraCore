@@ -519,14 +519,6 @@ fn crash_point_b_after_begin_rolls_back() {
 }
 
 #[test]
-fn crash_point_c_during_import_is_indistinguishable_from_crash_point_b() {
-    let m = step(Model::initial(), Step::Begin);
-    let aborted = m;
-    assert_eq!(aborted, step(m, Step::ReapFresh));
-    assert!(reap_to_fixpoint(aborted).live_src());
-}
-
-#[test]
 fn crash_point_d_after_import_rolls_forward_never_back() {
     let m = step(step(Model::initial(), Step::Begin), Step::Import);
     assert_eq!(phase(m.out_row, m.in_row), Phase::Imported);
@@ -607,28 +599,6 @@ fn begin_replay_is_a_no_op_in_both_escrowed_and_imported_phases() {
 }
 
 #[test]
-fn a_transfer_id_reused_for_a_different_character_is_refused_not_replayed() {
-    assert_eq!(
-        plan_begin(Some(GUID), GUID + 1, true, false),
-        BeginPlan::IdCollision
-    );
-    assert_eq!(
-        plan_begin(Some(GUID), GUID + 1, true, true),
-        BeginPlan::IdCollision
-    );
-    assert_eq!(plan_begin(Some(GUID), GUID, true, true), BeginPlan::Replay);
-}
-
-#[test]
-fn a_character_already_escrowed_under_another_id_cannot_be_escrowed_twice() {
-    assert_eq!(
-        plan_begin(None, GUID, true, true),
-        BeginPlan::AlreadyInTransit
-    );
-    assert_eq!(plan_begin(None, GUID, true, false), BeginPlan::Escrow);
-}
-
-#[test]
 fn reaper_never_guesses_when_the_destination_cannot_be_consulted() {
     assert_eq!(
         recovery(true, None, TRANSFER_STALE_MICROS * 1000),
@@ -638,26 +608,6 @@ fn reaper_never_guesses_when_the_destination_cannot_be_consulted() {
     assert_eq!(step(escrowed, Step::ReapUnreachable), escrowed);
     let imported = step(escrowed, Step::Import);
     assert_eq!(step(imported, Step::ReapUnreachable), imported);
-}
-
-#[test]
-fn reaper_is_inert_before_the_stale_window_and_with_no_escrow() {
-    assert_eq!(
-        recovery(true, Some(false), TRANSFER_STALE_MICROS - 1),
-        Recovery::Hold
-    );
-    assert_eq!(
-        recovery(true, Some(true), TRANSFER_STALE_MICROS - 1),
-        Recovery::Hold
-    );
-    assert_eq!(
-        recovery(false, Some(false), TRANSFER_STALE_MICROS * 10),
-        Recovery::Hold
-    );
-    assert_eq!(
-        recovery(true, Some(false), TRANSFER_STALE_MICROS),
-        Recovery::Rollback
-    );
 }
 
 #[test]

@@ -15,7 +15,7 @@ tests = [
     { path = "module/tests/conformance/item_equip.rs", function = "trade_and_mail_keep_effects_with_equipment_and_not_with_carried_items", rung = "durable_module" },
     { path = "module/src/items/exchange.rs", function = "restoring_an_attachment_checks_bank_and_carried_copies_before_merging", rung = "unit" },
     { path = "crates/lyracore-protocol/src/codec/mail.rs", function = "taking_a_duplicate_unique_attachment_reports_the_inventory_limit", rung = "codec" },
-    { path = "module/src/items/guids.rs", function = "copied_letters_use_the_classic_item_high_word_without_aliasing_legacy_items", rung = "unit" },
+    { path = "module/src/items/guids.rs", function = "ordinary_item_counters_keep_the_reference_high_word_without_aliasing_wide_ranges", rung = "unit" },
     { path = "module/src/native/realm_mail.rs", function = "the_remote_mailbox_limit_precedes_team_and_attachment_errors", rung = "unit" },
     { path = "module/src/native/realm_mail.rs", function = "excessive_cod_reaches_other_worlds_without_echoing_to_local_staff", rung = "unit" },
     { path = "module/src/native/realm_mail.rs", function = "an_offline_alt_on_another_world_suppresses_the_cod_tag_at_the_threshold", rung = "unit" },
