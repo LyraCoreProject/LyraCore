@@ -20,7 +20,7 @@ files, and players connect with an unmodified client.
 You need a World of Warcraft 1.12.1 client, build 5875. None is distributed here.
 
 ```bash
-curl -sSfLO https://raw.githubusercontent.com/LyraCoreProject/LyraCore/v0.1.0/install.sh
+curl -sSfLO https://raw.githubusercontent.com/LyraCoreProject/LyraCore/v0.1.1/install.sh
 ```
 
 This downloads the installer and runs nothing. You can read it first. Then choose one of the two

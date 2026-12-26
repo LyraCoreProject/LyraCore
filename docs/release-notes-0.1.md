@@ -15,6 +15,74 @@ LyraCore is not affiliated with, endorsed by or sponsored by Blizzard Entertainm
 Warcraft is a trademark of Blizzard Entertainment, Inc. LyraCore ships no game client and no game
 files: you need your own 1.12.1 client.
 
+## What is new in 0.1.1
+
+**Update before 10 January 2027.** On that day at 14:28 UTC a clock counter in the server starts again
+from zero. On 0.1.0, patrols and wandering creatures can then stand still until you restart the Realm.
+0.1.1 fixes this.
+
+To move a Realm from 0.1.0, [install 0.1.1](./quickstart-release.md#1-install) and run `lyracore update` in
+the project folder. Accounts, Characters and the imported world stay. The update first makes a copy of the
+data. Restoring that copy is [the only way back](./native-operations.md#going-back-to-010) to 0.1.0.
+
+### Running a Realm
+
+- `lyracore update` moves a Realm to a later 0.1 release, and puts the data back if that fails.
+- Each project folder keeps the Release that it was made with. A newly installed Release no longer stops
+  your other Realms from starting.
+- With the new [systemd service](./quickstart-release.md#replace-the-service-from-010), a Realm starts again
+  after a crash. An existing service needs one change by hand.
+- `lyracore status` and the log warn before the disk is full. The Host deletes old Module logs and
+  unfinished snapshots itself. The [disk policy](./operations/disk-policy.md) has the steps to recover.
+- Old auction receipts are deleted after 30 days. You can also set how many days to
+  [keep the logs](./native-operations.md#limit-the-age-of-transaction-logs) of auctions, mail and trades.
+- `lyracore account create` refuses a name that exists. In 0.1.0 it replaced the password without a warning.
+- A start keeps the name, type and time zone that you gave the Realm. In 0.1.0 each start set them back.
+- After a change of the time zone or a reboot, the CLI still recognises its own Realm.
+- The log names Characters that move in a way the game does not allow, once a minute for each. The Realm
+  does not refuse the movement.
+- The [LAN guide](./lan-play.md#battlegrounds-with-a-small-group) says how a few players can start a
+  battleground.
+
+### Speed
+
+Measured on an 8-core server with the full world. The figures are the processor time that the Host uses
+in each second.
+
+| Players | 0.1.0 | 0.1.1 |
+| --- | --- | --- |
+| Nobody online | 387 ms | 5.5 ms |
+| One player who stands still | 448 ms | 81 ms |
+| 20 players who move | 546 ms | 163 ms |
+
+With nobody online, patrols and other creatures stand still. They continue when a player comes near.
+
+- When 50 players reconnect at once, the longest wait of a player who stayed fell from about 1.5 s to
+  0.05 s.
+- A level 60 Character with 3,000 finished quests enters the world in 15 ms instead of 31 ms.
+- A start of the Realm places all creatures in 8 s instead of 10 s.
+
+Collision data takes about 690 MB less memory after a new `lyracore import`. An update alone does not
+change it. A new import removes most edits that you made with the World Editor.
+
+### Fixes in the game
+
+- `lyracore import` uses a tested world snapshot, so the last escorts in Wailing Caverns and Gnomeregan
+  work again. A Realm with the broken snapshot needs
+  [a new import](./importing-the-world.md#an-escort-in-wailing-caverns-or-gnomeregan-does-not-start).
+- In Gnomeregan, Blastmaster Emi Shortfuse no longer dies in their own explosion.
+- Unarmed hits do the damage that the character sheet shows.
+- Totems no longer dodge, parry or block.
+- Lady Sylvanas keeps her distance for five seconds after Fade.
+- After the Ring of Law in Blackrock Depths, the Arena Spoils chest stays for one minute instead of five
+  seconds.
+- A guild or party message sent just before a logout reaches the other members.
+- A player whose connection dies leaves the world within 90 seconds.
+
+### Packages
+
+- A Package can change which spells trigger an imported proc.
+
 ## What you need
 
 - Linux x86_64 with glibc 2.35 or newer, such as Ubuntu 22.04 or Debian 12. There is no macOS or
