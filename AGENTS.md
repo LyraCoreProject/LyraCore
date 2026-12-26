@@ -45,6 +45,8 @@ The rules on this page hold for every agent. Read the page for your job as well:
 - Write for a reader who has seen none of the work: not your summary, not the logs, not the reports of your
   child agents. When you first name a check, a script, a run or a measurement, say what it tells about the game
   or the server. For each open point, say what a player or an Operator would notice before you give a number.
+- Asked for status, open with the goal that the user set: how many of its steps are done, what is left, and
+  what you need from the user. Defects, pull requests and checks come after that.
 - A question is a request for an answer. When a message asks rather than instructs ("how hard would it
   be", "why does", "should we", "can X do Y"), answer it and edit nothing. When the change is obvious
   and trivial, answer first, offer the change, and ask before you make it.
