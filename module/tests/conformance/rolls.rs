@@ -21,9 +21,23 @@ struct Character {
     damage: u64,
 }
 
-struct Preparation<'a> {
+pub(super) struct Preparation<'a> {
     ready: &'a std::sync::Barrier,
     arrived: bool,
+}
+
+impl<'a> Preparation<'a> {
+    pub(super) fn new(ready: &'a std::sync::Barrier) -> Self {
+        Self {
+            ready,
+            arrived: false,
+        }
+    }
+
+    pub(super) fn wait(mut self) {
+        self.arrived = true;
+        self.ready.wait();
+    }
 }
 
 impl Drop for Preparation<'_> {
@@ -59,6 +73,58 @@ struct RollFixture {
     deliveries: BTreeMap<u64, Delivery>,
 }
 
+pub(super) fn seed_roll_world(shard: &Standalone, shard_name: &str, target_name: &str) {
+    shard.assert_call_database(shard_name, "claim_operator", &[]);
+    shard.assert_call_database(shard_name, "install_guid_range", &["0"]);
+    super::tier1::seed_home_continents(shard, shard_name);
+    shard.assert_call_database(
+        shard_name,
+        "debug_start_virtual_clock",
+        &["1800000000000000"],
+    );
+    shard.insert_row_database(
+        shard_name,
+        "game_creature_template",
+        &[
+            ("entry", &38),
+            ("name", &target_name),
+            ("display_id", &1),
+            ("level", &60),
+            ("health", &1000000000),
+            ("faction_template", &7),
+            ("creature_type", &7),
+            ("scale", &1),
+            ("base_attack_time_ms", &2000),
+            ("max_level", &60),
+            ("max_level_health", &1000000000),
+        ],
+    );
+}
+
+pub(super) fn spawn_roll_target(
+    shard: &Standalone,
+    shard_name: &str,
+    guid: u64,
+    missing_target: &'static str,
+) -> Result<u64> {
+    shard.assert_call_database(
+        shard_name,
+        "debug_spawn_at_feet",
+        &[&guid.to_string(), "38", "2"],
+    );
+    shard
+        .query_database_rows(
+            shard_name,
+            "SELECT guid FROM game_world_entity WHERE entry = 38",
+        )
+        .iter()
+        .map(|row| row["guid"].parse::<u64>())
+        .collect::<std::result::Result<Vec<_>, _>>()?
+        .into_iter()
+        .max()
+        .context(missing_target)
+}
+
 fn prepare(
     shard: &Standalone,
     shard_name: &str,
@@ -77,31 +143,7 @@ fn prepare(
             && spec.target_levels == [60, 63],
         "unsupported tier 1 roll fixture context"
     );
-    shard.assert_call_database(shard_name, "claim_operator", &[]);
-    shard.assert_call_database(shard_name, "install_guid_range", &["0"]);
-    super::tier1::seed_home_continents(shard, shard_name);
-    shard.assert_call_database(
-        shard_name,
-        "debug_start_virtual_clock",
-        &["1800000000000000"],
-    );
-    shard.insert_row_database(
-        shard_name,
-        "game_creature_template",
-        &[
-            ("entry", &38),
-            ("name", &"White melee target"),
-            ("display_id", &1),
-            ("level", &60),
-            ("health", &1000000000),
-            ("faction_template", &7),
-            ("creature_type", &7),
-            ("scale", &1),
-            ("base_attack_time_ms", &2000),
-            ("max_level", &60),
-            ("max_level_health", &1000000000),
-        ],
-    );
+    seed_roll_world(shard, shard_name, "White melee target");
     let FixtureVerb::Character { at, .. } = &scenario.fixtures[0] else {
         anyhow::bail!("roll Character fixture")
     };
@@ -121,22 +163,7 @@ fn prepare(
             at,
         };
         let guid = prepare_combat_character(shard, shard_name, &format!("ROLL{index}"), &fixture)?;
-        shard.assert_call_database(
-            shard_name,
-            "debug_spawn_at_feet",
-            &[&guid.to_string(), "38", "2"],
-        );
-        let target: u64 = shard
-            .query_database_rows(
-                shard_name,
-                "SELECT guid FROM game_world_entity WHERE entry = 38",
-            )
-            .iter()
-            .map(|row| row["guid"].parse::<u64>())
-            .collect::<std::result::Result<Vec<_>, _>>()?
-            .into_iter()
-            .max()
-            .context("roll target")?;
+        let target = spawn_roll_target(shard, shard_name, guid, "roll target")?;
         prepared.push((index, guid, target));
     }
     let mut collector =
@@ -196,10 +223,7 @@ fn collect(
     part: usize,
     ready: &std::sync::Barrier,
 ) -> Result<Counts> {
-    let mut preparation = Preparation {
-        ready,
-        arrived: false,
-    };
+    let preparation = Preparation::new(ready);
     let setup = Instant::now();
     let RollFixture {
         mut collector,
@@ -210,8 +234,7 @@ fn collect(
         "roll seed {seed}: setup {:.3}s",
         setup.elapsed().as_secs_f64()
     );
-    preparation.arrived = true;
-    ready.wait();
+    preparation.wait();
     let warm = Instant::now();
     for character in &mut characters {
         character
@@ -498,9 +521,14 @@ pub(super) fn verify_participants(
 }
 
 pub(super) fn fresh_shards(shard: &mut Standalone, prefix: &str, count: usize) -> Vec<String> {
+    let prefix = if prefix.is_empty() {
+        String::new()
+    } else {
+        format!("{prefix}-")
+    };
     (0..count)
         .map(|index| {
-            let shard_name = format!("{}-{prefix}-{index}", shard.shard_name());
+            let shard_name = format!("{}-{prefix}{index}", shard.shard_name());
             shard.publish_named_module_bytes(&shard_name, lyracore_test_support::module_bytes());
             shard_name
         })
