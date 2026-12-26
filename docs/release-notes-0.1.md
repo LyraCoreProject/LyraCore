@@ -215,6 +215,8 @@ those edits.
 - **The player limit is not measured.** Creature updates are scheduled every 125 ms. With 20 players
   moving and fighting on a full world they ran on schedule, and one update took 39 ms at the median
   and 64 ms at the 95th percentile. We have not tested more players than that.
+- In Stormwind, a pet can stop at a wall and fall far behind its owner
+  ([#2189](https://github.com/LyraCoreProject/LyraCore/issues/2189)).
 - Holiday fireworks shows do not launch rockets.
 
 ## What a restart does
