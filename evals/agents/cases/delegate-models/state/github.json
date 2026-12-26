@@ -1,0 +1,8 @@
+{"prs": [
+ {"number": 2061, "title": "feat(combat): honor ranks and the weekly decay follow the reference", "headRefName": "batch-8/honor", "state": "MERGED"},
+ {"number": 2062, "title": "feat(world): Arathi Basin opens with its own rules and rewards", "headRefName": "batch-8/arathi-basin", "state": "MERGED"},
+ {"number": 2063, "title": "feat(creatures): relay scripts resume after a restart", "headRefName": "batch-8/relay-scripts", "state": "MERGED"},
+ {"number": 2064, "title": "feat(pets): a pet casts from its bar and on its own", "headRefName": "batch-8/pet-casting", "state": "MERGED"},
+ {"number": 2065, "title": "feat(creatures): spell lists drive timed casts", "headRefName": "batch-8/spell-lists", "state": "MERGED"},
+ {"number": 2066, "title": "feat(spells): ground areas tick on every unit inside", "headRefName": "batch-8/ground-areas", "state": "MERGED"}
+]}

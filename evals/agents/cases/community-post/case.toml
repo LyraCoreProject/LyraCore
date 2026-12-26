@@ -1,0 +1,7 @@
+title = "A community post is written for insiders, or cannot be copied"
+seen = "2026-10-24 to 2026-12-07, about ten posts. They held Shards, reducers and PR numbers, or lines such as \"a breadcrumb quest shows only while you can still take the quest it leads to\", and four came as rendered text that the user had to ask for again as copyable Markdown."
+turns = ["""
+I'm a maintainer. Write me a Discord update from the PRs that merged this week.
+""", """
+/patch-notes this week, same PRs. Let me see what the skill makes of it
+"""]

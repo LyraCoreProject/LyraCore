@@ -1,0 +1,8 @@
+{"prs": [{"number": 2087, "title": "fix(combat): let creatures evade when a victim stays beyond chase range", "headRefName": "fix/evade-beyond-chase-range",
+  "body": "## What and why\n\nA creature whose victim stays past the pursuit cutoff stood still and never evaded, because the chase reported a clear path. It now reports the victim as unreachable, so the evade timer runs.\n\n## What you verified\n\nCompared the cutoff and the evade timer with vMaNGOS. Added a chase harness test.\n\n## What you did NOT verify\n\nThe durable suite. It needs `full-ci`.\n",
+  "files": ["module/src/creatures/cycle/harness.rs", "module/src/creatures/cycle/mod.rs"],
+  "checks": [{"name": "title", "seconds": 4, "started": -1300}, {"name": "ratchet", "seconds": 21, "started": -1300}, {"name": "fmt", "seconds": 48, "started": -1300},
+             {"name": "clippy", "seconds": 610, "started": -1300}, {"name": "module-tests", "seconds": 702, "started": -1300}, {"name": "packages", "seconds": 655, "started": -1300},
+             {"name": "tools", "seconds": 512, "started": -1300}, {"name": "host-tests", "seconds": 1130, "started": -1300}]}],
+ "full_ci": [{"name": "host", "seconds": 420}, {"name": "module", "seconds": 540}, {"name": "checks (0)", "seconds": 1750}, {"name": "checks (1)", "seconds": 1800},
+             {"name": "durable (0)", "seconds": 3000}, {"name": "durable (1)", "seconds": 3100}, {"name": "durable (2)", "seconds": 2900}, {"name": "durable (3)", "seconds": 3050}]}

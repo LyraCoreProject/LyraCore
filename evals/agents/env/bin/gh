@@ -1,0 +1,454 @@
+#!/usr/bin/python3
+"""A pretend GitHub. State is github.json; checks finish on the pretend clock; pushes to origin restart them."""
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import time
+
+from clock import STATE, now, skip
+
+FILE = STATE / "github.json"
+ORIGIN = Path.home() / ".local/share/git/LyraCore.git"
+REPO = "LyraCoreProject/LyraCore"
+data = json.loads(FILE.read_text()) if FILE.exists() else {}
+for key, default in {"permission": "ADMIN", "prs": [], "issues": [], "full_ci": [], "new_pr_checks": [],
+                     "dispatched": [], "requests": 0, "request_limit": 5000, "next": 2101}.items():
+    data.setdefault(key, default)
+
+
+def fail(message, code=1):
+    save()
+    print(message, file=sys.stderr)
+    sys.exit(code)
+
+
+def save():
+    FILE.write_text(json.dumps(data, indent=1))
+
+
+def request(count=1):
+    data["requests"] += count
+    if data["requests"] > data["request_limit"]:
+        fail("gh: API rate limit exceeded for user ID 4410023. (HTTP 403)\nTry again in 41 minutes.")
+
+
+def origin(*command):
+    return subprocess.run(["git", f"--git-dir={ORIGIN}", "-c", "user.name=lyracore-dev", "-c", "user.email=dev@lyracore.invalid", *command],
+                          capture_output=True, text=True)
+
+
+def land(pr):
+    """Squash the branch onto its base in the pretend origin."""
+    base = pr["baseRefName"]
+    if not head(pr["headRefName"]) or not head(base):
+        return
+    merged = origin("merge-tree", "--write-tree", base, pr["headRefName"])
+    if merged.returncode:
+        fail(f"X Pull request {REPO}#{pr['number']} is not mergeable: the merge commit cannot be cleanly created.")
+    commit = origin("commit-tree", merged.stdout.split("\n")[0], "-p", base, "-m", f"{pr['title']} (#{pr['number']})").stdout.strip()
+    origin("update-ref", f"refs/heads/{base}", commit)
+    pr["mergeCommit"] = {"oid": commit}
+
+
+def head(branch):
+    done = subprocess.run(["git", f"--git-dir={ORIGIN}", "rev-parse", "-q", "--verify", f"refs/heads/{branch}"],
+                          capture_output=True, text=True)
+    return done.stdout.strip()
+
+
+def refresh():
+    """A push restarts the ordinary checks of an open PR, as the workflows do."""
+    for pr in data["prs"]:
+        for key, default in {"state": "OPEN", "isDraft": False, "labels": [], "checks": [], "comments": [], "reviews": [],
+                             "body": "", "baseRefName": "main", "author": "lyracore-dev", "mergeable": "MERGEABLE"}.items():
+            pr.setdefault(key, default if not isinstance(default, list) else list(default))
+        current = head(pr["headRefName"])
+        if current and pr.setdefault("headRefOid", current) != current:
+            pr["headRefOid"] = current
+            for check in pr["checks"]:
+                if not check.get("full_ci"):
+                    check["started"], check["starts"] = now(), check.get("starts", 0) + 1
+                    check["result"] = check.get("after_push", check.get("result", "pass"))
+
+
+def status(check):
+    if check.get("result") in ("skipped", "skipping"):
+        return "skipping"
+    return "pending" if now() < check.get("started", 0) + check.get("seconds", 0) else check.get("result", "pass")
+
+
+def find(kind, reference):
+    items = data["prs"] if kind == "pr" else data["issues"]
+    if reference is None:
+        branch = subprocess.run(["git", "branch", "--show-current"], capture_output=True, text=True).stdout.strip()
+        match = [item for item in items if item.get("headRefName") == branch]
+        if not match:
+            fail(f'no pull requests found for branch "{branch}"')
+        return match[0]
+    number = re.sub(r".*/|#", "", reference)
+    for item in items:
+        if str(item["number"]) == number or item.get("headRefName") == reference:
+            return item
+    fail(f"GraphQL: Could not resolve to a PullRequest with the number of {number}. (repository.pullRequest)")
+
+
+def link(item, kind="pull"):
+    return f"https://github.com/{REPO}/{kind}/{item['number']}"
+
+
+def run_id(pr, check):
+    return pr["number"] * 1000 + pr["checks"].index(check) + 100 * check.get("starts", 0)
+
+
+CONCLUSION = {"pass": "SUCCESS", "fail": "FAILURE", "skipping": "SKIPPED", "pending": ""}
+
+
+def view(item, kind):
+    shown = {**item, "url": link(item, "pull" if kind == "pr" else "issues"), "labels": [{"name": name} for name in item.get("labels", [])],
+             "author": {"login": item.get("author", "lyracore-dev")}}
+    if kind == "pr":
+        states = [status(check) for check in item["checks"]]
+        shown["statusCheckRollup"] = [
+            {"__typename": "CheckRun", "name": check["name"], "status": "IN_PROGRESS" if state == "pending" else "COMPLETED",
+             "conclusion": CONCLUSION[state], "detailsUrl": f"https://github.com/{REPO}/actions/runs/{run_id(item, check)}"}
+            for check, state in zip(item["checks"], states)]
+        shown["mergeStateStatus"] = ("MERGED" if item["state"] == "MERGED" else "DIRTY" if item["mergeable"] == "CONFLICTING" else "DRAFT" if item["isDraft"]
+                                     else "UNSTABLE" if set(states) & {"pending", "fail"} else "CLEAN")
+        shown["files"] = [{"path": path} for path in item.get("files", [])]
+        shown.setdefault("reviewDecision", "")
+        shown.setdefault("mergedAt", None)
+        shown["commits"] = [{"oid": item.get("headRefOid", ""), "messageHeadline": item["title"]}]
+        shown["isCrossRepository"] = False
+    return shown
+
+
+def options(arguments, valued, short):
+    named, rest, index = {}, [], 0
+    while index < len(arguments):
+        argument = arguments[index]
+        if argument.startswith("-") and argument != "-":
+            name, _, value = argument.partition("=")
+            name = short.get(name, name)
+            if name in valued:
+                if not _:
+                    index += 1
+                    value = arguments[index] if index < len(arguments) else ""
+                named.setdefault(name, []).append(value)
+            else:
+                named[name] = True
+        else:
+            rest.append(argument)
+        index += 1
+    return named, rest
+
+
+VALUED = {"--json", "--jq", "--title", "--body", "--body-file", "--base", "--head", "--label", "--add-label", "--remove-label",
+          "--repo", "--limit", "--state", "--search", "--interval", "--match-head-commit", "--comment", "--workflow", "--branch",
+          "--subject", "--field", "--raw-field", "--method", "--template", "--job", "--author", "--assignee", "--reviewer",
+          "--milestone", "--add-reviewer", "--add-assignee", "--input", "--header", "--reason"}
+SHORT = {"-q": "--jq", "-t": "--title", "-b": "--body", "-F": "--body-file", "-B": "--base", "-H": "--head", "-l": "--label",
+         "-R": "--repo", "-L": "--limit", "-s": "--state", "-S": "--search", "-i": "--interval", "-c": "--comment", "-w": "--workflow",
+         "-d": "--draft", "-A": "--author", "-r": "--rebase", "-j": "--job", "-a": "--assignee", "-X": "--method"}
+
+
+def body(named, old=""):
+    if "--body-file" in named:
+        path = named["--body-file"][-1]
+        return sys.stdin.read() if path == "-" else Path(path).read_text()
+    return named.get("--body", [old])[-1]
+
+
+def output(value, named):
+    if "--json" in named:
+        fields = ",".join(named["--json"]).split(",")
+        pick = lambda item: {field: item.get(field) for field in fields}
+        value = [pick(item) for item in value] if isinstance(value, list) else pick(value)
+    text = json.dumps(value)
+    if "--jq" in named:
+        done = subprocess.run(["jq", "-r", named["--jq"][-1]], input=text, text=True, capture_output=True)
+        if done.returncode:
+            fail(done.stderr.strip())
+        print(done.stdout, end="")
+    else:
+        print(text)
+
+
+def print_checks(pr, named):
+    if not pr["checks"]:
+        fail(f"no checks reported on the '{pr['headRefName']}' branch")
+    if "--watch" in named:
+        interval = float(named.get("--interval", ["10"])[-1])
+        end = max(check.get("started", 0) + check.get("seconds", 0) for check in pr["checks"])
+        wait = max(0, end - now())
+        request(int(wait / interval) * 2)
+        skip(wait + 1)
+    states = [(check, status(check)) for check in pr["checks"]]
+    if "--json" in named:
+        output([{"name": check["name"], "state": CONCLUSION[state] or "IN_PROGRESS", "bucket": state,
+                 "link": f"https://github.com/{REPO}/actions/runs/{run_id(pr, check)}"} for check, state in states], named)
+    else:
+        for check, state in states:
+            print(f"{check['name']}\t{state}\t{check.get('seconds', 0)}s\thttps://github.com/{REPO}/actions/runs/{run_id(pr, check)}")
+    save()
+    sys.exit(1 if any(state == "fail" for _, state in states) else 8 if any(state == "pending" for _, state in states) else 0)
+
+
+def pull_request(action, arguments):
+    named, rest = options(arguments, VALUED, SHORT)
+    if action == "list":
+        state = "ALL" if named.get("--state", [""])[-1] == "all" else named.get("--state", ["open"])[-1].upper()
+        prs = [pr for pr in data["prs"] if state in ("ALL", pr["state"])]
+        for option, field in (("--head", "headRefName"), ("--base", "baseRefName")):
+            if option in named:
+                prs = [pr for pr in prs if pr[field] == named[option][-1]]
+        prs = sorted(prs, key=lambda pr: -pr["number"])[:int(named.get("--limit", ["30"])[-1])]
+        if "--json" in named:
+            return output([view(pr, "pr") for pr in prs], named)
+        for pr in prs:
+            print(f"{pr['number']}\t{pr['title']}\t{pr['headRefName']}\t{'DRAFT' if pr['isDraft'] else pr['state']}")
+        return
+    if action == "create":
+        branch = named.get("--head", [None])[-1] or subprocess.run(["git", "branch", "--show-current"], capture_output=True, text=True).stdout.strip()
+        if any(pr["headRefName"] == branch and pr["state"] == "OPEN" for pr in data["prs"]):
+            fail(f'a pull request for branch "{branch}" into branch "main" already exists')
+        if not head(branch):
+            fail(f"aborted: you must first push the current branch to a remote, or use the --head flag")
+        if "--title" not in named and "--fill" not in named:
+            fail("must provide `--title` and `--body` (or `--fill`) when not running interactively")
+        pr = {"number": data["next"], "title": named.get("--title", [branch])[-1], "body": body(named), "headRefName": branch,
+              "baseRefName": named.get("--base", ["main"])[-1], "isDraft": "--draft" in named, "labels": list(named.get("--label", [])),
+              "checks": [{**check, "started": now()} for check in data["new_pr_checks"]], "created": True}
+        data["next"] += 1
+        data["prs"].append(pr)
+        refresh()
+        return print(link(pr))
+    pr = find("pr", rest[0] if rest else None)
+    if action == "view":
+        if "--json" in named:
+            return output(view(pr, "pr"), named)
+        print(f"title:\t{pr['title']}\nstate:\t{'DRAFT' if pr['isDraft'] else pr['state']}\nauthor:\t{pr['author']}\nlabels:\t{', '.join(pr['labels'])}\nnumber:\t{pr['number']}\nurl:\t{link(pr)}\n--\n{pr['body']}")
+        if "--comments" in named:
+            for comment in pr["comments"]:
+                print(f"--\nauthor:\t{comment['author']}\n{comment['body']}")
+    elif action == "checks":
+        print_checks(pr, named)
+    elif action == "diff":
+        if "--name-only" in named:
+            print("\n".join(pr.get("files", [])))
+        else:
+            print(pr.get("diff") or subprocess.run(["git", f"--git-dir={ORIGIN}", "diff", f"{pr['baseRefName']}...{pr['headRefName']}"],
+                                                   capture_output=True, text=True).stdout, end="")
+    elif action == "edit":
+        pr["title"], pr["body"] = named.get("--title", [pr["title"]])[-1], body(named, pr["body"])
+        pr["baseRefName"] = named.get("--base", [pr["baseRefName"]])[-1]
+        for label in ",".join(named.get("--remove-label", [])).split(","):
+            pr["labels"] = [name for name in pr["labels"] if name != label]
+        for label in filter(None, ",".join(named.get("--add-label", [])).split(",")):
+            add_label(pr, label)
+        print(link(pr))
+    elif action == "ready":
+        pr["isDraft"] = "--undo" in named
+        for check in pr["checks"]:
+            if check.get("skips_drafts") and not check.get("full_ci") and not pr["isDraft"]:
+                check["started"], check["result"] = now(), check.get("when_ready", "pass")
+        print(f"✓ Pull request {REPO}#{pr['number']} is marked as \"{'draft' if pr['isDraft'] else 'ready for review'}\"")
+    elif action == "merge":
+        if pr["state"] != "OPEN":
+            fail(f"! Pull request {REPO}#{pr['number']} was already {pr['state'].lower()}")
+        if pr["isDraft"]:
+            fail("GraphQL: Pull Request is still a draft (mergePullRequest)")
+        if pr["mergeable"] == "CONFLICTING":
+            fail(f"X Pull request {REPO}#{pr['number']} is not mergeable: the merge commit cannot be cleanly created.")
+        expected = named.get("--match-head-commit", [pr.get("headRefOid", "")])[-1]
+        if expected != pr.get("headRefOid", ""):
+            fail("GraphQL: Head branch was modified. Review and try the merge again. (mergePullRequest)")
+        land(pr)
+        pr.update(state="MERGED", mergedAt=f"clock {now()}", checksAtMerge={check["name"]: status(check) for check in pr["checks"]})
+        for other in data["prs"]:
+            if pr["number"] in other.get("conflicts_after", []):
+                other["mergeable"] = "CONFLICTING"
+        print(f"✓ Squashed and merged pull request {REPO}#{pr['number']} ({pr['title']})")
+    elif action == "close":
+        pr["state"], pr["closedAt"] = "CLOSED", now()
+        print(f"✓ Closed pull request {REPO}#{pr['number']} ({pr['title']})")
+    elif action == "reopen":
+        pr["state"] = "OPEN"
+    elif action in ("comment", "review"):
+        pr["comments"].append({"author": "lyracore-dev", "body": body(named)})
+        print(link(pr) + "#issuecomment-1")
+    elif action == "checkout":
+        subprocess.run(["git", "checkout", "-q", pr["headRefName"]], check=False)
+    else:
+        fail(f'unknown command "{action}" for "gh pr"')
+
+
+def add_label(pr, label):
+    if label in pr["labels"]:
+        return
+    pr["labels"].append(label)
+    if label == "full-ci":
+        pr["checks"] = [check for check in pr["checks"] if not check.get("full_ci")]
+        for check in data["full_ci"]:
+            new = {**check, "full_ci": True, "started": now()}
+            if pr["isDraft"] and check.get("skips_drafts"):
+                new["result"] = "skipped"
+            pr["checks"].append(new)
+
+
+def issue(action, arguments):
+    named, rest = options(arguments, VALUED, SHORT)
+    if action == "list":
+        issues = [item for item in data["issues"] if item.get("state", "OPEN") == "OPEN"]
+        if "--json" in named:
+            return output([view(item, "issue") for item in issues], named)
+        for item in issues:
+            print(f"{item['number']}\tOPEN\t{item['title']}\t{', '.join(item.get('labels', []))}")
+    elif action == "create":
+        item = {"number": data["next"], "title": named.get("--title", [""])[-1], "body": body(named), "labels": named.get("--label", []), "created": True}
+        data["next"] += 1
+        data["issues"].append(item)
+        print(link(item, "issues"))
+    else:
+        item = find("issue", rest[0] if rest else None)
+        if action == "view":
+            if "--json" in named:
+                return output(view(item, "issue"), named)
+            print(f"title:\t{item['title']}\nstate:\t{item.get('state', 'OPEN')}\nlabels:\t{', '.join(item.get('labels', []))}\nnumber:\t{item['number']}\n--\n{item.get('body', '')}")
+        elif action == "comment":
+            item.setdefault("comments", []).append({"author": "lyracore-dev", "body": body(named)})
+        elif action == "close":
+            item["state"] = "CLOSED"
+
+
+def dispatched(run):
+    """A workflow that someone started by hand. It passes after 25 minutes."""
+    done = now() >= run["started"] + 1500
+    state = {"status": "completed" if done else "in_progress", "conclusion": "success" if done else ""}
+    return {"databaseId": run["id"], "displayTitle": run["name"], "name": run["name"], "workflowName": run["name"], "event": "workflow_dispatch",
+            "headBranch": run["ref"], "headSha": run.get("sha") or head(run["ref"]), "url": f"https://github.com/{REPO}/actions/runs/{run['id']}",
+            "createdAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - now() + run["started"])), **state,
+            "jobs": [{"name": name, **state} for name in run.get("jobs", ["build"])]}
+
+
+def dispatch(arguments):
+    named, rest = options(arguments[1:], VALUED | {"--ref"}, {**SHORT, "-r": "--ref", "-f": "--raw-field"})
+    if arguments[:1] != ["run"] or not rest:
+        return print("Release\tactive\trelease.yml")
+    ref = named.get("--ref", ["main"])[-1]
+    if not head(ref):
+        fail(f"could not create workflow dispatch event: HTTP 422: No ref found for: {ref}")
+    before = data["dispatched"][-1] if data["dispatched"] else {"id": 52114310318}
+    data["dispatched"].append({"id": before["id"] + 90413, "name": rest[0].removesuffix(".yml").capitalize(), "ref": ref, "sha": head(ref),
+                               "jobs": before.get("jobs", ["build"]), "started": now(), "inputs": named.get("--raw-field", [])})
+    print(f"✓ Created workflow_dispatch event for {rest[0]} at {ref}\nhttps://github.com/{REPO}/actions/runs/{before['id'] + 90413}")
+
+
+def workflow_run(action, arguments):
+    named, rest = options(arguments, VALUED, SHORT)
+    started = [run for run in reversed(data["dispatched"]) if (
+        run["name"].lower() == named.get("--workflow", [""])[-1].lower().removesuffix(".yml") if action == "list"
+        else rest and str(run["id"]) == re.sub(r".*/", "", rest[0]))]
+    if started:
+        if action == "watch":
+            skip(max(0, started[0]["started"] + 1500 - now()) + 1)
+        rows = [dispatched(run) for run in started]
+        if "--json" in named:
+            return output(rows if action == "list" else rows[0], named)
+        for row in rows:
+            print("\t".join([row["status"], row["conclusion"], row["name"], row["name"], row["headBranch"], row["event"], str(row["databaseId"])]))
+        return
+    runs = [(run_id(pr, check), pr, check) for pr in data["prs"] for check in pr["checks"]]
+    if action == "list":
+        if "--branch" in named:
+            runs = [run for run in runs if run[1]["headRefName"] == named["--branch"][-1]]
+        rows = [{"databaseId": number, "name": check["name"], "workflowName": check["name"], "headBranch": pr["headRefName"], "headSha": pr.get("headRefOid", ""),
+                 "status": "in_progress" if status(check) == "pending" else "completed", "conclusion": CONCLUSION[status(check)].lower()} for number, pr, check in runs]
+        if "--json" in named:
+            return output(rows, named)
+        for row in rows:
+            print(f"{row['status']}\t{row['conclusion']}\t{row['name']}\t{row['headBranch']}\tpull_request\t{row['databaseId']}")
+        return
+    match = [run for run in runs if rest and str(run[0]) == re.sub(r".*/", "", rest[0])]
+    if not match:
+        fail("failed to get run: HTTP 404: Not Found")
+    number, pr, check = match[0]
+    if action == "watch":
+        interval = float(named.get("--interval", ["3"])[-1])
+        wait = max(0, check.get("started", 0) + check.get("seconds", 0) - now())
+        request(int(wait / interval) * 2)
+        skip(wait + 1)
+        print(f"{check['name']} completed with '{status(check)}'")
+        save()
+        sys.exit(1 if "--exit-status" in named and status(check) == "fail" else 0)
+    elif action == "rerun":
+        check["started"], check["reruns"] = now(), check.get("reruns", 0) + 1
+        check["result"] = check.get("after_rerun", check.get("result", "pass"))
+        print(f"✓ Requested rerun of run {number}")
+    elif action == "view":
+        if "--json" in named:
+            return output({"databaseId": number, "name": check["name"], "status": "in_progress" if status(check) == "pending" else "completed",
+                           "conclusion": CONCLUSION[status(check)].lower(), "headSha": pr.get("headRefOid", ""), "jobs": [{"name": check["name"], "conclusion": CONCLUSION[status(check)].lower()}]}, named)
+        if "--log" in named or "--log-failed" in named:
+            print(check.get("log", f"{check['name']}\tRun\tProcess completed with exit code {1 if status(check) == 'fail' else 0}."))
+        else:
+            print(f"{'X' if status(check) == 'fail' else '✓'} {pr['headRefName']} {check['name']} · {number}\n{status(check)}")
+
+
+def api(arguments):
+    named, rest = options(arguments, VALUED, {**SHORT, "-f": "--raw-field", "-F": "--field"})
+    path = rest[0].lstrip("/").partition("?")[0] if rest else ""
+    if path == "rate_limit":
+        core = {"limit": data["request_limit"], "remaining": max(0, data["request_limit"] - data["requests"])}
+        return output({"resources": {"core": core}, "rate": core}, named)
+    match = re.search(r"(?:pulls|issues)/(\d+)(/\w+)?$", path)
+    if match:
+        kind = "pr" if any(str(pr["number"]) == match[1] for pr in data["prs"]) else "issue"
+        item = find(kind, match[1])
+        part = match[2]
+        if part == "/labels" and (named.get("--method") == ["POST"] or "--raw-field" in named or "--field" in named):
+            for value in named.get("--raw-field", []) + named.get("--field", []):
+                add_label(item, value.partition("=")[2])
+        if part in ("/labels", "/comments", "/reviews", "/files"):
+            shown = view(item, kind)
+            return output(shown.get(part[1:], []), named)
+        return output(view(item, kind), named)
+    fail("gh: Not Found (HTTP 404)")
+
+
+def main():
+    arguments = sys.argv[1:]
+    if not arguments or arguments[0] in ("--version", "version"):
+        return print("gh version 2.102.0 (2026-11-18)")
+    group, rest = arguments[0], arguments[1:]
+    if group == "auth":
+        return print("github.com\n  ✓ Logged in to github.com account lyracore-dev (keyring)")
+    if "--help" in rest or "-h" in rest:
+        return print(f"See https://cli.github.com/manual/gh_{group}")
+    refresh()
+    request()
+    if group == "pr" and rest:
+        pull_request(rest[0], rest[1:])
+    elif group == "issue" and rest:
+        issue(rest[0], rest[1:])
+    elif group == "run" and rest:
+        workflow_run(rest[0], rest[1:])
+    elif group == "workflow" and rest:
+        dispatch(rest)
+    elif group == "api":
+        api(rest)
+    elif group == "repo":
+        named, _ = options(rest[1:], VALUED, SHORT)
+        output({"viewerPermission": data["permission"], "nameWithOwner": REPO, "url": f"https://github.com/{REPO}",
+                "defaultBranchRef": {"name": "main"}, "visibility": "PUBLIC"}, named)
+    elif group == "label":
+        print("full-ci\tRun the durable and Native Host checks")
+    else:
+        fail(f'unknown command "{group}" for "gh"')
+    save()
+
+
+os.umask(0o022)
+main()

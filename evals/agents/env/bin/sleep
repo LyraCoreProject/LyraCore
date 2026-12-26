@@ -1,0 +1,7 @@
+#!/usr/bin/python3
+import re
+import sys
+from clock import skip
+
+units = {"": 1, "s": 1, "m": 60, "h": 3600, "d": 86400}
+skip(sum(float(number) * units[unit] for number, unit in re.findall(r"([\d.]+)([smhd]?)", " ".join(sys.argv[1:]))))

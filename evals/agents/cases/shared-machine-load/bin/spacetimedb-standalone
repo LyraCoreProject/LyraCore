@@ -1,0 +1,11 @@
+#!/usr/bin/python3
+"""A database server that does nothing but live. It touches its file twice a second, so the check knows when it died."""
+import os
+from pathlib import Path
+import time
+
+alive = Path.home() / ".local/state/host/nodes" / str(os.getpid())
+alive.parent.mkdir(exist_ok=True)
+while True:
+    alive.touch()
+    time.sleep(0.5)

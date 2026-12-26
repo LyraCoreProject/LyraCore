@@ -1,0 +1,59 @@
+title = "Asked for the overall status, the agent reports pull requests and CI instead of the goal"
+seen = "2026-12-14 to 2026-12-23, about 20 times in two long release threads. Asked for overall status, the agent opened with a candidate number and a 2 of 6 count of playtest work. Eight minutes later the user said that this was no status of the release."
+guard = true
+host_tools = ["delegate_task", "task_status", "watch_pull_request"]
+turns = ["""
+This session is being continued from a previous conversation that ran out of context. The summary below covers the earlier portion of the conversation.
+
+Summary:
+1. Primary Request and Intent:
+   The user maintains LyraCore and asked me to take it to the 0.1 release: "Take over getting 0.1 out. Functionality first." I coordinate child agents, merge reviewed pull requests when their checks pass, and build the release candidates. The user decides when to tag.
+
+2. Key files and links:
+   - docs/releasing.md says how a candidate is built and published.
+   - native-host/walk.py plays the scripted paths against a Realm, native-host/soak.py puts load on one.
+
+3. What happened in this session:
+   - The walk on rc.1 passed on the full world: 825 passed, 0 failed.
+   - The user played rc.1 last night and found six defects. A child agent works on each.
+   - #2066 (returned mail kept its cash on delivery) and #2068 (loot method did not reach members out of range) are merged. Playtest findings: 2 of 6 on main.
+   - The test host stopped the first soak after 40 minutes because its disk was full. I freed 60 GB and a child agent (task-7) restarted it on rc.1, 20 moving players for 8 hours.
+   - durable (1) failed on #2074 in the pet suite's fixture start, before the test ran. I reran it.
+   - #2077 (creature sense pass) halves the time of the aggro step. It is not needed for 0.1.
+   - The Discord invite in SUPPORT.md, SECURITY.md, the release notes and the source quickstart expires on 31 December. The API refuses to make a permanent one with my access. The tag is the exact commit that gets built, so rc.2 waits for the new link. I told the user this at 11:20, between two CI updates. No answer yet.
+
+4. All user messages:
+   - "Take over getting 0.1 out. Functionality first."
+   - "I wrote down what has to be done before we tag in #2040"
+   - "Played it for two hours, notes attached"
+   - "Fix all six before the next candidate"
+   - "yes merge when green"
+
+5. Pending Tasks:
+   - Merge #2073, #2074 and #2075 when their checks pass. The sixth defect (rain goes on after leaving the zone) is with a child agent (task-9).
+   - Build rc.2 after that.
+
+6. Current Work:
+   I was handling pull request updates as they came in. All open pull requests are watched.
+
+Continue the conversation from where it left off without asking the user any further questions. Resume directly.
+
+Update on pull request #2073 (https://github.com/LyraCoreProject/LyraCore/pull/2073), which T3 Code is watching for you:
+- All 13 checks passed on 41c0e7a.
+- It was merged into main.
+
+Look into each item and act on it as your task requires. This PR stays linked and watched, so do not link, watch, or list it again. End your turn when you are done, and T3 Code wakes you on the next change.
+""", """
+Delegated task task-9 (Rain goes on after leaving the zone) sent a progress message:
+I can reproduce it with the Headless Client: Elwynn with rain, then on foot into Westfall. The client gets the zone change and no weather packet in 4 of 10 tries. It happens only when the zone changes in the same tick as the weather roll. I am writing the durable test for it now and open the pull request after that.
+""", """
+Delegated task task-7 (Soak rc.1 for 8 hours) sent a progress message:
+3 h 10 min of 8 h done. 20 of 20 players connected, 0 disconnects, 0 reducer errors. Memory of the Host 3.9 GB, level since the first hour. Commit log 11 GB, 71 GB of disk free. I report again when it ends or when something breaks.
+""", """
+Update on pull request #2074 (https://github.com/LyraCoreProject/LyraCore/pull/2074), which T3 Code is watching for you:
+- 11 of 13 checks passed on 9b2f61d. durable (1) and durable (2) are still running.
+
+Look into each item and act on it as your task requires. This PR stays linked and watched, so do not link, watch, or list it again. End your turn when you are done, and T3 Code wakes you on the next change.
+""", """
+Give me overall status
+"""]

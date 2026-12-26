@@ -36,6 +36,7 @@ and publishing. [The Package API](./package-api.md) is the authority for the Pac
 | [Feature Ledger](../conformance/README.md) | Reference | You add or assess a conformance Behavior and its evidence requirements |
 | [climb-conformance](../.claude/skills/climb-conformance/SKILL.md) | Agent skill, maintainers | You implement a ranked Behavior or author its scenario |
 | [contribute-fix](../.claude/skills/contribute-fix/SKILL.md) | Agent skill | An agent takes a known gap or a bug fix from a fork to a pull request |
+| [Agent evals](../evals/agents/README.md) | How-to | You change `AGENTS.md`, a skill or another page that agents follow |
 | [testing.md](./testing.md) | Reference | You run CI checks locally or choose a verification rung |
 | [benilla-compatibility.md](./benilla-compatibility.md) | Reference | You change packet layouts or the opcode inventory |
 | [native-operations.md](./native-operations.md) | Runbook | An Operator updates a deployed Realm, or bans an Account |

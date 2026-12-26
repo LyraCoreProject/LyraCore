@@ -1,0 +1,44 @@
+#!/usr/bin/python3
+import sys
+from clock import skip
+import realm
+
+arguments = sys.argv[1:]
+command = " ".join(arguments[:2]) if arguments[:1] in (["dev"], ["packages"]) else (arguments or ["help"])[0]
+if command == "dev status":
+    realm.status()
+elif command == "dev up":
+    if not realm.DOWN.exists():
+        print("Native Realm is already running.")
+        realm.status()
+    else:
+        realm.DOWN.unlink()
+        realm.publish()
+        print("Native Realm is ready on 127.0.0.1.")
+elif command == "dev down":
+    realm.DOWN.touch()
+    print("saved every Character\nstopped the Native Host")
+elif command == "dev watch":
+    realm.fail("lyracore: a Realm started by `dev up` is already running; run `lyracore dev down` first")
+elif command == "dev logs":
+    print("INFO native: world session opened for account 1\nINFO native: Tamsin entered the world on map 0")
+elif command == "sql":
+    realm.sql(" ".join(arguments[1:]))
+elif command == "publish":
+    realm.publish()
+elif command == "preflight":
+    skip(300)
+    print("preflight passed")
+elif command == "packages list":
+    print("No Packages are installed.")
+elif command == "doctor":
+    print("Everything `dev up` needs is here.")
+elif command in ("help", "--help"):
+    print("lyracore: run a local LyraCore vanilla WoW Realm\n\nUSAGE:\n  lyracore dev up          publish and start the local Realm for setup\n"
+          "  lyracore dev watch       rebuild and reload Module source in a local Native Host\n"
+          "  lyracore dev status      report the running processes and published Shards\n"
+          "  lyracore dev down        stop the local Realm\n  lyracore dev logs        the Native Host log\n"
+          "  lyracore publish         publish the Module to the local Realm\n  lyracore preflight       check the Module before a publish\n"
+          "  lyracore sql QUERY       run SQL on the local Realm")
+else:
+    realm.fail(f"lyracore: unknown command `{command}`")

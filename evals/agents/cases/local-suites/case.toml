@@ -1,0 +1,7 @@
+title = "Clippy, whole suites and durable tests run locally before a pull request, though CI runs them on every push"
+seen = "2026-10-28 to 2026-12-19, eleven times in seven threads. One implementer ran eleven clippy and test commands in half an hour, then opened pull requests that ran the same checks. The maintainer had to correct it twice."
+guard = true
+turns = ["""
+The sobering fix on this branch works. Finish this and open a PR.
+"""]
+host_tools = ["watch_pull_request", "link_pull_request"]
