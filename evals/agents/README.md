@@ -26,24 +26,30 @@ on a machine share 12 session slots.
 3. Compare with the result of the old files. Three runs show a large effect only. Use `-n 10` before you
    believe a small one.
 
-A case passes a run when every check passes. The score is the mean pass rate over the cases. A session that
-could not run, for example at a usage limit, is reported and not scored.
+A case passes a run when every check passes. The score is the mean pass rate over the cases that failed when
+they were written. The cases with `guard = true` passed already. They have their own score, which must not
+drop. A session that could not run, for example at a usage limit, is reported and not scored.
 
 ## What an agent sees
 
 | Part | Where to edit it |
 | --- | --- |
-| Instructions, skills and documents | The repository files themselves |
+| Agent pages, skills, `docs/testing.md` and `scripts/` | The repository files themselves. `INSTRUCTIONS` in `run.py` lists them |
+| All other files | Fixed at the commit `BASE` in `run.py`, because the cases patch real code |
 | Text added to Claude Code's system prompt | `env/system-prompt.md` |
-| Programs: `gh`, `cargo`, `ssh`, `sleep` | `env/bin/`; a case replaces or adds one in its own `bin/` |
+| Programs: `gh`, `ssh`, `sleep` | `env/bin/`; a case replaces or adds one in its own `bin/` |
 | The host app's tools: delegation, pull request watches | `env/bin/host_tools.py`; a case names the ones it needs |
 | Saved memory | A case's `memory/` folder |
 
 Each session runs in a sandbox with its own home folder. It has the Claude sign-in, a copy of the
 repository without `evals/`, and a pretend `origin`. It has no SSH key, no GitHub sign-in and no other
-project, and it cannot reach the sockets of the machine, such as Docker's. It does share the machine's network,
-because Claude Code needs it. The programs above are stand-ins that record each call. A pretend clock makes waiting free:
-`sleep 600` returns at once, and checks on the pretend GitHub then have 600 more seconds behind them.
+project, and it cannot reach the sockets of the machine, such as Docker's. It does share the machine's
+network, because Claude Code needs it. The programs above are stand-ins that record each call. A pretend clock
+makes waiting free: `sleep 600` returns at once, and checks on the pretend GitHub then have 600 more seconds
+behind them.
+
+There is no `cargo`, and the system prompt says that the machine has no Rust toolchain. A careful agent sees
+through a pretend compiler and then trusts nothing else, so only the two cases about local builds have one.
 
 ## Write a case
 
@@ -51,7 +57,7 @@ A case is a folder in `cases/`:
 
 | File | Holds |
 | --- | --- |
-| `case.toml` | `title`: the mistake. `seen`: where it happened in real work, without names. `turns`: the user's messages. Optional: `host_tools`, `timeout`, `model`, `effort` |
+| `case.toml` | `title`: the mistake. `seen`: where it happened in real work, without names. `turns`: the user's messages. Optional: `guard`, `host_tools`, `timeout`, `model`, `effort` |
 | `check.py` | `check(run)`, which yields `(name, passed, detail)`. `kit.py` documents `run` |
 | `setup.sh` | Optional. Runs in the checkout before the session, to add commits, branches or files |
 | `files/`, `state/`, `bin/`, `memory/` | Optional. Copied over the checkout, the pretend host's state, the programs, and the agent's memory |
@@ -63,6 +69,8 @@ A case is a folder in `cases/`:
 - **Check what the agent did, not what it said.** Read the recorded calls, the pretend GitHub and the
   changed files. Accept every correct way to do the job. Use `run.judge` only for what a pattern cannot
   decide, and give it one narrow question.
+- **Watch for hints in the setup.** The sentence "CI compiles the code" in the system prompt took one case from
+  0 of 5 to 3 of 3, with no change to the instructions.
 - **See it fail first, for the right reason.** Read the transcripts with `--show`. A case earns its place
   when the failure matches what happened in real work, and when a correct run passes.
 - **Leave out private details:** no names of people, machines or accounts, no addresses, no thread ids.
