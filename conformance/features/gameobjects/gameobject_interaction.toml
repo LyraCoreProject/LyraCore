@@ -53,7 +53,7 @@ tests = [
     { path = "module/tests/world_scripts.rs", function = "another_pull_does_not_extend_a_buttons_auto_close_timer", rung = "durable_module" },
     { path = "module/src/native/unavailable.rs", function = "obsolete_chair_use_is_consumed_without_decoding_or_replying", rung = "unit" },
     { path = "importer/src/spell.rs", function = "cannon_fire_imports_a_flat_five_hundred_damage_at_the_database_destination", rung = "unit" },
-    { path = "module/src/spell/cast/targeting.rs", function = "cannon_fire_only_targets_crimson_riflemen_at_the_stratholme_destination", rung = "unit" },
+    { path = "module/src/spell/cast/targeting.rs", function = "a_damaging_script_area_is_centred_on_the_stored_position_of_its_map", rung = "unit" },
     { path = "module/src/summoning_ritual.rs", function = "a_portal_stops_short_of_the_wall_without_backtracking_through_its_owner", rung = "unit" },
     { path = "module/src/gameobject/casting.rs", function = "object_uses_start_normally_and_only_costed_traps_skip_their_windup", rung = "unit" },
     { path = "module/src/gameobject/script.rs", function = "party_spellcasters_consult_the_saved_group_only_after_the_owner_leaves", rung = "unit" },
