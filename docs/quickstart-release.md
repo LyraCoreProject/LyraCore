@@ -357,6 +357,7 @@ restart a Realm that crashes. To replace it:
 
 An update moves a Realm to a later Release with the same first two version numbers, such as from 0.1.1
 to 0.1.2. It keeps your Accounts, Characters, imported world, Packages and World Editor edits.
+[Updating a Realm](./updating.md) says what else your version needs.
 
 **If your Realm runs 0.1.0,** install the newest Release first, with the commands in
 [step 1](#1-install). 0.1.0 cannot download an update itself. You need not stop the Realm for the
