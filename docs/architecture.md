@@ -221,6 +221,8 @@ keeps the Host up when one of them does not start.
 [`mixed-row-encoding.patch`](../native-host/mixed-row-encoding.patch) copies the columns of a fixed
 length in one go when the Module reads a row, also when other columns vary in length, as an `Option` or
 a string does. The bytes are the same.
+[`idle-wakeups.patch`](../native-host/idle-wakeups.patch) lets the Host's own tasks sleep while they
+have nothing to do.
 Local measurements and their limits are in
 [`development-reload-speed.json`](../native-host/results/development-reload-speed.json),
 [`development-reload-speed-2026-12.json`](../native-host/results/development-reload-speed-2026-12.json),

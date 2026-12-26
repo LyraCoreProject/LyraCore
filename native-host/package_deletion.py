@@ -1,7 +1,7 @@
 import struct
 
 from headless import creates
-from package_groups import package_character, shards
+from package_groups import character_rows, package_character, shards
 
 
 def gm_create_guild(host, world, leader):
@@ -46,8 +46,8 @@ def check(host):
                                for shard in (None, *worlds)), 'guild did not project')
 
     def state(guid, shard):
-        return [host.rows(f'SELECT * FROM {table} WHERE {key} = {guid}', shard) for table, key in (
-            ('game_character', 'guid'), ('game_world_entity', 'guid'), ('game_item_instance', 'owner_guid'))]
+        return character_rows(host, shard, guid, (
+            ('game_character', 'guid'), ('game_world_entity', 'guid'), ('game_item_instance', 'owner_guid')))
 
     def refused(package, guid, shard, reason):
         before = state(guid, shard)
