@@ -1156,6 +1156,28 @@ impl RelayDefinition {
     }
 }
 
+/// Whether a script of the creature still runs.
+pub(super) fn runs_script(ctx: &ReducerContext, guid: u64) -> bool {
+    let runs = ctx.db.game_creature_ai_relay_run();
+    let arrivals = ctx.db.game_creature_ai_relay_arrival();
+    runs.by_source().filter(guid).next().is_some()
+        || arrivals.by_source().filter(guid).next().is_some()
+}
+
+/// The steps a new run of the relay takes.
+pub(in crate::creatures) fn current_steps(
+    ctx: &ReducerContext,
+    relay_id: u32,
+) -> Option<Vec<RelayStep>> {
+    ctx.db
+        .game_creature_ai_relay_definition()
+        .by_relay()
+        .filter(&relay_id)
+        .find(|definition| definition.current)?
+        .execution_steps()
+        .ok()
+}
+
 #[table(
     accessor = game_creature_ai_relay_run,
     name = "volatile_game_creature_ai_relay_run",
@@ -1277,6 +1299,7 @@ fn load_definition_catalogue(ctx: &ReducerContext, packed: &str) -> Result<(), S
         table.insert(definition);
     }
     reap_unused_definitions(ctx);
+    crate::creatures::patrol_sleep::forget_imported();
     Ok(())
 }
 
@@ -2813,6 +2836,7 @@ pub(crate) fn start_script(
     let Some(relay_id) = table.relay_id(script_id) else {
         return;
     };
+    crate::creatures::patrol_sleep::awake_unit(ctx, source_guid);
     let source_starts = ctx
         .db
         .game_world_entity()
@@ -4832,6 +4856,7 @@ fn resolve_subject(
         }
         RelaySubject::CreatureGuid(guid) => {
             let local = local_creature(ctx, (run.map_id, run.instance_id), guid);
+            crate::creatures::patrol_sleep::awake_unit(ctx, local);
             script_unit_in_run(ctx, run, local).map(|_| vec![local])
         }
         RelaySubject::GameObjectGuid(guid) => {

@@ -2301,9 +2301,11 @@ pub(crate) mod grid_address_writes {
     use crate::source_scan::code_only;
     use crate::test_scan::line_of;
 
-    /// Each function derives grid and cell from its row's position, or cell from its grid.
+    /// Each function derives grid and cell from its row's position, or cell from its grid. A sleeping
+    /// patrol is in no cell.
     const PLACEMENT_OPERATIONS: &[(&str, &str)] = &[
         ("module/src/world/placement.rs", "place"),
+        ("module/src/world/placement.rs", "sleep_in"),
         ("module/src/corpse.rs", "insert"),
         ("module/src/corpse.rs", "update"),
         ("module/src/spell/tables.rs", "insert"),
@@ -3626,6 +3628,7 @@ mod stored_position_tripwire {
         ("module/src/creatures/cycle/ctx/instance_target.rs", 1, "the guardian slot belongs to the room of its spawn"),
         ("module/src/creatures/cycle/ctx.rs", 6, "player extrapolation, grid origins, missing tangents, stationary peers and stale navigation use the recorded pose"),
         ("module/src/creatures/leg.rs", 1, "the leg writer moves its mover's stored position to where each leg starts"),
+        ("module/src/creatures/patrol_sleep.rs", 2, "a sleeping patrol without a timetable stands where it fell asleep"),
         ("module/src/creatures/spawn.rs", 1, "a spawn places the row it inserts"),
         ("module/src/creatures/tick/mod.rs", 1, "cells wake by the stored positions of Characters"),
         ("module/src/debug/mod.rs", 1, "debug reducers report and stage stored rows"),

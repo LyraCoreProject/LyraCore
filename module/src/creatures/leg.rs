@@ -56,25 +56,7 @@ impl Course {
         if super::alterac_troops::rider(mover) {
             return Self::straight((to.0, to.1, z_fallback), duration_ms, true);
         }
-        let z = if mover.movement_flags & lyracore_shared::movement_flags::ON_TRANSPORT != 0 {
-            z_fallback
-        } else {
-            crate::terrain::snap_z(ctx, mover.map_id, mover.instance_id, to.0, to.1, z_fallback)
-        };
-        if mover.movement_flags & lyracore_shared::movement_flags::ON_TRANSPORT == 0
-            && mover.unit_flags & 0x8000 != 0
-            && super::habitat::swims(super::habitat::of(ctx, mover))
-        {
-            if let Some(surface) = crate::terrain::liquid_level_at(ctx, mover.map_id, to.0, to.1)
-                .filter(|&level| crate::terrain::swimmable(z, level, None))
-            {
-                return Self::straight(
-                    (to.0, to.1, z_fallback.clamp(z, surface)),
-                    duration_ms,
-                    run,
-                );
-            }
-        }
+        let z = height_at(ctx, mover, to, z_fallback);
         Self::straight((to.0, to.1, z), duration_ms, run)
     }
 
@@ -108,6 +90,27 @@ impl Course {
         self.back_off_from = victim;
         self
     }
+}
+
+/// The height at which the mover stands or swims at `to`, near `z_fallback`.
+pub(super) fn height_at(
+    ctx: &ReducerContext,
+    mover: &WorldEntity,
+    to: (f32, f32),
+    z_fallback: f32,
+) -> f32 {
+    if mover.movement_flags & lyracore_shared::movement_flags::ON_TRANSPORT != 0 {
+        return z_fallback;
+    }
+    let z = crate::terrain::snap_z(ctx, mover.map_id, mover.instance_id, to.0, to.1, z_fallback);
+    if mover.unit_flags & 0x8000 != 0 && super::habitat::swims(super::habitat::of(ctx, mover)) {
+        if let Some(surface) = crate::terrain::liquid_level_at(ctx, mover.map_id, to.0, to.1)
+            .filter(|&level| crate::terrain::swimmable(z, level, None))
+        {
+            return z_fallback.clamp(z, surface);
+        }
+    }
+    z
 }
 
 /// Sends the mover on `course` from where the client draws it and writes the mover, unless the
@@ -820,10 +823,16 @@ pub(crate) fn drop_finished(ctx: &ReducerContext, mover: &WorldEntity) {
 }
 
 /// Moves the mover to where the client draws it on its current leg, and stamps its move time when
-/// that leg is still in flight. Only a travel leg needs a stop packet.
+/// that leg is still in flight. Only a travel leg needs a stop packet. A sleeper wakes first.
 /// A stored facing, park or halt already stands at the stored position.
 pub(crate) fn place_where_rendered(ctx: &ReducerContext, mover: &mut WorldEntity) -> bool {
     let Some(leg) = ctx.db.game_creature_spline().guid().find(mover.guid) else {
+        if mover.sleeps() {
+            super::patrol_sleep::awake_unit(ctx, mover.guid);
+            if let Some(woken) = crate::pass::unit(ctx, mover.guid) {
+                mover.stand_where(&woken);
+            }
+        }
         return false;
     };
     place_on_leg(ctx, mover, leg)
