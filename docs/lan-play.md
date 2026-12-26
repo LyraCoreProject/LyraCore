@@ -99,6 +99,46 @@ Requirements and limits:
   [Windows guide](./windows.md#the-client-says-unable-to-connect) shows the setting. We have not
   tested this.
 
+## Battlegrounds with a small group
+
+A match starts only when each side has a minimum number of players in the queue. The import takes
+these numbers from vMaNGOS:
+
+| Battleground | `kind` | Minimum per side | Maximum per side | Levels |
+| --- | --- | --- | --- | --- |
+| Alterac Valley | 1 | 20 | 40 | 51 to 60 |
+| Warsong Gulch | 2 | 4 | 10 | 10 to 60 |
+| Arathi Basin | 3 | 6 | 15 | 20 to 60 |
+
+To start a match with fewer players, lower the minimum. This command sets Warsong Gulch to one
+player per side. For another battleground, use its `kind`. Run it in the project folder, or with
+`./lyracore` in a Source Checkout:
+
+```bash
+lyracore sql "UPDATE game_battleground_template SET min_players_per_team = 1 WHERE kind = 2"
+```
+
+The Realm needs no restart. The queue looks for a match when a player joins or leaves it. If enough
+players already wait, one of them must leave the queue and join it again. The next `lyracore import`
+sets the minimum back, so run the command again after it.
+
+The same number also controls the early end of a running match. In Warsong Gulch and Arathi Basin,
+if a side stays below the minimum for five minutes, the match ends.
+
+These rules still apply:
+
+- **Both factions.** At least one Alliance and one Horde Character must join the queue.
+- **Same level range.** Players in different ranges never meet. The ranges hold ten levels, counted
+  from the lowest level of the battleground: 10 to 19 and 20 to 29 in Warsong Gulch, for example. In
+  Warsong Gulch and Arathi Basin, level 60 is a range of its own. Alterac Valley has one range. A
+  player with GM commands can set a level with [`.level`](./commands.md#gm-level-1-and-above).
+- **Close sides.** If one side has many more players, some of them wait. If a Group makes its side
+  larger than the other by three or more players, no match starts.
+- **Deserter.** A player who leaves a match before it ends gets the Deserter debuff and cannot join
+  a queue while it lasts.
+- **Full world.** Use the default `full-world` import. `alliance-single` does not include the
+  battleground maps.
+
 ## Security
 
 A LAN Realm is for people you trust. Never expose ports 3000, 3724 or 8085 to the internet, and never
