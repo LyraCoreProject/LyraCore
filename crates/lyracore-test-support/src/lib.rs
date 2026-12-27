@@ -217,9 +217,7 @@ impl Standalone {
         let address = format!("127.0.0.1:{port}");
         let server = format!("http://{address}");
         let child = spawn_node(
-            native_host.as_ref(),
-            &spacetime,
-            &cli_config,
+            node_command(native_host.as_ref(), &spacetime, &cli_config, &data_dir),
             &address,
             &data_dir,
             &log_path,
@@ -706,9 +704,12 @@ impl Standalone {
     fn restart(&mut self) {
         let _ = self.child.wait();
         self.child = spawn_node(
-            self.native_host.as_ref(),
-            &self.spacetime,
-            &self.cli_config,
+            node_command(
+                self.native_host.as_ref(),
+                &self.spacetime,
+                &self.cli_config,
+                &self.data_dir,
+            ),
             &self.address,
             &self.data_dir,
             &self.log_path,
@@ -796,23 +797,13 @@ fn native_host() -> Option<OsString> {
 /// The file in a data directory where a Native Host leaves the Operator's token.
 const OPERATOR_TOKEN: &str = "operator-token";
 
-fn spawn_node(
+fn node_command(
     native_host: Option<&OsString>,
     spacetime: &OsString,
     cli_config: &Path,
-    address: &str,
     data_dir: &Path,
-    log_path: &Path,
-    signing_key_dir: &Path,
-    storage: Storage,
-) -> Child {
-    let log = OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(log_path)
-        .expect("failed to open the standalone log");
-    let log_err = log.try_clone().expect("failed to share the standalone log");
-    let mut command = match native_host {
+) -> Command {
+    match native_host {
         Some(host) => {
             let mut command = Command::new(host);
             // Development reload loads a published Module once, where upstream loads it four times.
@@ -827,7 +818,23 @@ fn spawn_node(
             command.args(["--config-path", cli_config.to_str().unwrap()]);
             command
         }
-    };
+    }
+}
+
+fn spawn_node(
+    mut command: Command,
+    address: &str,
+    data_dir: &Path,
+    log_path: &Path,
+    signing_key_dir: &Path,
+    storage: Storage,
+) -> Child {
+    let log = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(log_path)
+        .expect("failed to open the standalone log");
+    let log_err = log.try_clone().expect("failed to share the standalone log");
     command.args([
         "start",
         "--listen-addr",
