@@ -131,9 +131,7 @@ those edits.
   in.
 - **Debug commands are compiled in.** They can change Characters and the world, and each one requires
   the Operator's identity. The HTTP port they use, 3000 unless you chose another one, listens on your
-  own machine only. It refuses web pages on other sites, and only the Operator can create a database
-  through it. Other users of the same machine can still connect to it, so do not run a Realm on a
-  machine you share with people you do not trust.
+  own machine only. It refuses web pages on other sites, and every request without the Operator's token.
 - **A new Account can use `.speed` and `.tele` unless you turn that off.** These Alpha Test Tools let
   any player run faster and teleport to a fixed list of outdoor places. A Realm setting, on at first,
   decides whether a new Account gets them. To create Accounts without them, run this in the project
@@ -291,6 +289,22 @@ Report a security problem in a private message to a maintainer on the
 [`SECURITY.md`](../SECURITY.md) says what counts as one.
 [Getting help](../SUPPORT.md) says what we support. LyraCore is maintained by a few people in their
 spare time, so an answer can take a while.
+
+## All changes in 0.1.2
+
+This list has every change from 0.1.1 that a player, an Operator or a Package author can notice. Entries
+marked **Action** need a step from you. [Updating a Realm](./updating.md#from-011-to-012) has those
+steps.
+
+### Running a Realm
+
+- The HTTP port answers only the Operator. In 0.1.1, programs and other users on the same machine could
+  read Characters, mail and nearby chat through it. **Action:** a program of your own that uses the port
+  must [send the Operator's token](./troubleshooting.md#a-command-says-only-the-operator-may-use-this-port).
+  ([#2202](https://github.com/LyraCoreProject/LyraCore/pull/2202))
+- **Action:** if you run the Host from your own service, [give it the Operator's token
+  first](./updating.md#you-run-the-host-from-your-own-service). Otherwise it refuses everyone.
+  ([#2202](https://github.com/LyraCoreProject/LyraCore/pull/2202))
 
 ## All changes in 0.1.1
 
@@ -512,6 +526,10 @@ them up.
 
 #### Watching the Realm
 
+- `lyracore` commands that use the Realm, such as `sql`, `account` and `import`, refuse a program on the
+  HTTP port that is not the project's own Host. On Linux they also accept [a Host that a service of your
+  own runs](./native-operations.md#establish-the-target), if it runs as your user.
+  ([cli#152](https://github.com/LyraCoreProject/lyracore-cli/pull/152))
 - The Module log names each Character whose movement is not possible in the game, with the kind, the
   count and the place. It writes at most one line a minute for each Character and kind. The Realm does
   not refuse the movement, and [a line alone does not prove

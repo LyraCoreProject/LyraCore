@@ -18,7 +18,10 @@ const FIRING_SLACK_MS: f32 = 250.0;
 const PAST_EDGE_YD: f32 = 4.0;
 
 fn fixture(name: &str) -> (Standalone, String) {
-    let mut shard = Standalone::start(name);
+    fixture_on(Standalone::start(name))
+}
+
+fn fixture_on(mut shard: Standalone) -> (Standalone, String) {
     shard.publish_module();
     shard.assert_call("claim_operator", &[]);
     shard.assert_call("install_guid_range", &["0"]);
@@ -234,7 +237,7 @@ fn a_walking_creature_enters_and_leaves_a_viewers_aoi_in_the_firing_after_it_cro
 #[test]
 #[ignore = "requires the SpacetimeDB CLI and Wasm toolchain"]
 fn anonymous_call_cannot_replace_a_viewers_grant() {
-    let (shard, wolf) = fixture("aoi-regrant-authority");
+    let (shard, wolf) = fixture_on(Standalone::start_for_strangers("aoi-regrant-authority"));
     let before = number::<u64>(&grants(&shard, &wolf, 0)[0], "id");
     let result = shard.call_anonymous("debug_regrant_unit", &[&wolf, "false", "0", "0"]);
     assert!(!result.status.success());

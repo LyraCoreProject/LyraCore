@@ -6,6 +6,30 @@ Realm](./quickstart-release.md#update-the-realm) explains `lyracore update` itse
 If you skip versions, read each section between your version and the new one. `lyracore --version` in the
 project folder shows the version that the Realm runs.
 
+## From 0.1.1 to 0.1.2
+
+Accounts, Characters, Packages, World Editor edits and the imported world stay. Follow [Update the
+Realm](./quickstart-release.md#update-the-realm).
+
+The HTTP port now answers only the Operator. `lyracore` commands send the Operator's token themselves. If a
+program of your own uses the port, it must
+[send the token too](./troubleshooting.md#a-command-says-only-the-operator-may-use-this-port).
+
+### You run the Host from your own service
+
+This concerns you only if your service starts the Host itself, and not `lyracore start`. In 0.1.0 and 0.1.1
+the Host also ran without `LYRACORE_NATIVE_OPERATOR_TOKEN`. Now such a Host refuses everyone on the HTTP
+port, you included. Before you start the new Host:
+
+1. Put the token that published the Realm in a file that only the Host's user can read. It is the value of
+   `spacetimedb_token` in your publisher configuration, such as `.lyracore/native-cli.toml`, without the
+   quotes. If the variable is already set, check that its file holds this token.
+2. Set `LYRACORE_NATIVE_OPERATOR_TOKEN` to the full path of that file in the service.
+
+**Write the file first.** If the variable names a file that does not exist, the Host makes a new Operator,
+who does not own the Realm, and refuses your token. If that happened, stop the Host, put the right token in
+the file and start the Host again.
+
 ## From 0.1.0 to 0.1.1
 
 Accounts, Characters, Packages, World Editor edits and the imported world stay.

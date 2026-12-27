@@ -8,7 +8,10 @@ const FIRST: u32 = 5_200_500;
 const CHICKEN: u64 = guid::creature(620, 1);
 
 fn realm(name: &str) -> Standalone {
-    let mut shard = Standalone::start(name);
+    realm_on(Standalone::start(name))
+}
+
+fn realm_on(mut shard: Standalone) -> Standalone {
     shard.publish_module();
     shard.assert_call("claim_operator", &[]);
     shard.insert_row("game_faction_template", &[("id", &50909)]);
@@ -102,7 +105,9 @@ fn loot() -> Value {
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn only_the_operator_can_edit_creatures_even_in_an_empty_batch() {
-    let shard = realm("operator-creatures-authority");
+    let shard = realm_on(Standalone::start_for_strangers(
+        "operator-creatures-authority",
+    ));
     assert!(!shard
         .call_anonymous("operator_apply_creature_edits", &["[]"])
         .status

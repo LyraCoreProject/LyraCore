@@ -138,6 +138,9 @@ about a third less time. It also does a Shard Start of its own when a test resta
 that `native-host.yml` last built from the same inputs, and upstream when there is none. A test must pass
 on both.
 
+The Native Host refuses a caller without the Operator's token before the Module sees the call. A test of
+what the Module refuses such a caller uses `Standalone::start_for_strangers`, which always runs upstream.
+
 CI builds the Module first, so a build failure shows before any fixture starts. To run a whole target the
 same way:
 

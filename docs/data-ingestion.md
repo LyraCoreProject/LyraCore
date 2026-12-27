@@ -237,6 +237,7 @@ so it does not reapply Package Deltas, and the world import warns once per famil
 ```sh
 WORLD_PROFILE=full-world DBC=/path/to/client/Data \
   DB=local-full-world SPACETIME_SERVER=http://127.0.0.1:3000 \
+  LYRACORE_SPACETIME_CONFIG_PATH=.lyracore/native-cli.toml \
   bash importer/scripts/import-world.sh
 ```
 

@@ -7,7 +7,10 @@ use support::{actor, number, Standalone};
 const CHARACTER: &str = "1";
 
 fn start(name: &str) -> Standalone {
-    let mut shard = Standalone::start(name);
+    start_on(Standalone::start(name))
+}
+
+fn start_on(mut shard: Standalone) -> Standalone {
     shard.publish_module();
     shard.assert_call("claim_operator", &[]);
     shard.assert_call("install_guid_range", &["0"]);
@@ -100,7 +103,7 @@ fn selecting_and_clearing_preserve_standing_and_at_war_state() {
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn watched_selection_requires_operator_current_actor_and_live_character() {
-    let shard = start("watched-faction-gates");
+    let shard = start_on(Standalone::start_for_strangers("watched-faction-gates"));
     select(&shard, 19);
     assert_refusal(
         shard.call_anonymous("gw_set_watched_faction", &[&actor(CHARACTER), "0"]),

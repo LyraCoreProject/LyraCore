@@ -24,7 +24,10 @@ const SMSG_GMTICKET_SYSTEMSTATUS: u16 = 0x021B;
 type Packets = Vec<(u16, Vec<u8>)>;
 
 fn realm(name: &str, guid_base: &str) -> Standalone {
-    let mut shard = Standalone::start(name);
+    realm_on(Standalone::start(name), guid_base)
+}
+
+fn realm_on(mut shard: Standalone, guid_base: &str) -> Standalone {
     shard.publish_module();
     shard.assert_call("claim_operator", &[]);
     shard.assert_call("install_guid_range", &[guid_base]);
@@ -303,7 +306,7 @@ fn a_closed_queue_a_low_level_and_an_unknown_category_take_no_ticket() {
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn an_operator_completes_or_closes_a_ticket_and_the_character_is_told() {
-    let shard = realm("gm-ticket-operator", "0");
+    let shard = realm_on(Standalone::start_for_strangers("gm-ticket-operator"), "0");
     // Start 50 ms before a clock second so two short advances straddle its boundary.
     shard.assert_call("debug_start_virtual_clock", &["1800000000950000"]);
     let account = account(&shard, "PLAYER");
@@ -423,7 +426,7 @@ fn a_bad_replacement_closes_the_answer_only_when_the_queue_is_enabled() {
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn only_an_enabled_online_game_master_receives_ticket_events() {
-    let shard = realm("gm-ticket-events", "0");
+    let shard = realm_on(Standalone::start_for_strangers("gm-ticket-events"), "0");
     let asker = character(&shard, &account(&shard, "PLAYER"), "Asker");
     let staff_account = account(&shard, "STAFF");
     let staff = character(&shard, &staff_account, "Helper");

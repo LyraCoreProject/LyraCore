@@ -17,7 +17,7 @@ const GATE_REFUSALS: &[&str] = &[
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn every_operator_reducer_refuses_an_anonymous_caller() {
-    let mut shard = Standalone::start("operator-gates");
+    let mut shard = Standalone::start_for_strangers("operator-gates");
     shard.publish_module();
     shard.assert_call("claim_operator", &[]);
     shard.assert_call("install_guid_range", &["0"]);
@@ -82,7 +82,7 @@ fn every_operator_reducer_refuses_an_anonymous_caller() {
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn only_the_database_itself_starts_or_stops_a_shard() {
-    let mut shard = Standalone::start_persistent("shard-start-gate");
+    let mut shard = Standalone::start_persistent_for_strangers("shard-start-gate");
     shard.publish_module();
     shard.assert_call("claim_operator", &[]);
     shard.assert_call("install_guid_range", &["0"]);

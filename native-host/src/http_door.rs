@@ -1,44 +1,66 @@
-//! Who may use the HTTP port. Web pages of other sites may not, and only the Operator creates a database.
+//! Who may use the HTTP port: the Operator, and no web page of another site.
 
-use crate::auth::SpacetimeAuth;
+use crate::auth::{AuthorizationRejection, SpacetimeAuth, SpacetimeAuthHeader, SpacetimeCreds};
 use crate::{ControlStateDelegate, NodeDelegate};
 use anyhow::{anyhow, Context, Result};
-use axum::extract::{Request, State};
-use axum::middleware::Next;
-use axum::response::{ErrorResponse, IntoResponse, Response};
+use axum::body::Body;
+use axum::extract::{FromRequestParts, MatchedPath, Request, State};
+use axum::middleware::{from_fn_with_state, Next};
+use axum::response::{IntoResponse, Response};
+use axum::Router;
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
+use futures::StreamExt;
 use http::uri::Authority;
-use http::{header, HeaderName, StatusCode, Uri};
+use http::{header, HeaderName, Method, StatusCode, Uri};
 use serde::Deserialize;
 use spacetimedb::identity::Identity;
 use std::fs::{read_to_string, OpenOptions};
 use std::io::{ErrorKind, Write};
 use std::net::{IpAddr, Ipv4Addr};
 use std::os::unix::fs::OpenOptionsExt;
+use std::path::Path;
 use std::sync::OnceLock;
+use std::time::Duration;
+use tokio::time::timeout;
 
 /// Names the file that holds the Operator's token.
 const TOKEN_FILE: &str = "LYRACORE_NATIVE_OPERATOR_TOKEN";
 
+const NOT_THE_OPERATOR: &str = "Only the Operator may use this port, and this request does not \
+carry their token. LYRACORE_NATIVE_OPERATOR_TOKEN names the file that holds it, which is \
+.lyracore/native-owner-token by default. Pass --config-path .lyracore/native-cli.toml to `spacetime`.";
+
+const PEER_CALL: &str = "/v1/database/:name_or_identity/call-from-database/:reducer";
+
+const REFUSED_BODY_BYTES: usize = 64 << 20;
+const REFUSED_BODY_TIME: Duration = Duration::from_secs(10);
+
 static OPERATOR: OnceLock<Identity> = OnceLock::new();
 
-/// Learns who the Operator is from the token file. The first start makes the token, which only the
-/// user that runs the Host can read. Call this before the port opens.
+/// Learns who the Operator is from the file that the environment names. Call this before the port opens.
 pub async fn know_operator(
     ctx: &(impl NodeDelegate + ControlStateDelegate + ?Sized),
 ) -> Result<()> {
     let Some(path) = std::env::var_os(TOKEN_FILE) else {
-        log::warn!("{TOKEN_FILE} is not set, so nobody can create a database on this Host");
+        log::warn!("{TOKEN_FILE} is not set, so nobody can use the HTTP port of this Host");
         return Ok(());
     };
+    read_operator(ctx, Path::new(&path)).await
+}
+
+/// If the file is missing, this writes the token of a new Operator, who owns no existing Realm.
+pub async fn read_operator(
+    ctx: &(impl NodeDelegate + ControlStateDelegate + ?Sized),
+    path: &Path,
+) -> Result<()> {
     let shown = path.display();
-    let token = match read_to_string(&path) {
+    let token = match read_to_string(path) {
         Err(error) if error.kind() == ErrorKind::NotFound => {
             let operator = SpacetimeAuth::alloc(ctx).await;
             let operator = operator.map_err(|_| anyhow!("cannot sign a token for the Operator"))?;
             let token = operator.creds.token();
             let mut options = OpenOptions::new();
-            let file = options.write(true).create_new(true).mode(0o600).open(&path);
+            let file = options.write(true).create_new(true).mode(0o600).open(path);
             file.and_then(|mut file| file.write_all(token.as_bytes()))
                 .with_context(|| format!("cannot write the Operator's token to {shown}"))?;
             token.to_owned()
@@ -51,7 +73,7 @@ pub async fn know_operator(
     Ok(())
 }
 
-/// Whose token this is. The port checks the signature when somebody uses the token.
+/// Whose token this claims to be. `refuse_strangers` checks the signature.
 fn identity(token: &str) -> Option<Identity> {
     #[derive(Deserialize)]
     struct Claims {
@@ -63,19 +85,84 @@ fn identity(token: &str) -> Option<Identity> {
     Some(Identity::from_claims(&iss, &sub))
 }
 
-pub(crate) fn allow_creation(auth: &SpacetimeAuth) -> Result<(), ErrorResponse> {
-    if OPERATOR.get() == Some(&auth.claims.identity) {
-        return Ok(());
-    }
-    let refusal = format!(
-        "Only the Operator may create a database. {TOKEN_FILE} names the file with their token."
-    );
-    Err((StatusCode::FORBIDDEN, refusal).into())
+/// Puts both rules in front of every route of the finished `router`. `listen` is the address that the
+/// port listens on.
+pub fn guard<S>(router: Router, ctx: S, listen: IpAddr) -> Router
+where
+    S: NodeDelegate + Clone + 'static,
+{
+    router
+        .layer(from_fn_with_state(ctx, refuse_strangers::<S>))
+        .layer(from_fn_with_state(listen, refuse_other_sites))
 }
 
-/// Middleware that refuses what a page of another site can make a browser send. Its state is the
-/// address that the port listens on.
-pub async fn refuse_other_sites(
+async fn refuse_strangers<S: NodeDelegate>(
+    State(ctx): State<S>,
+    request: Request,
+    next: Next,
+) -> Response {
+    let route = request.extensions().get().map(MatchedPath::as_str);
+    let route = route.unwrap_or_default();
+    // A Peer Shard calls with a token of its own, which this route checks with the key of this Host.
+    if request.method() == Method::POST && route == PEER_CALL {
+        return next.run(request).await;
+    }
+    let open = open_to_strangers(request.method(), route);
+    let (mut parts, body) = request.into_parts();
+    let admitted = match SpacetimeCreds::from_request_parts(&parts) {
+        Ok(None) => open,
+        Ok(Some(creds)) => {
+            let claimed = identity(creds.token());
+            claimed.is_some() && claimed.as_ref() == OPERATOR.get()
+        }
+        Err(error) => return refuse(AuthorizationRejection::from(error), body).await,
+    };
+    if !admitted {
+        return refuse((StatusCode::FORBIDDEN, NOT_THE_OPERATOR), body).await;
+    }
+    // The comparison comes first, so that this Host asks only the issuer of its own Operator about a
+    // signature.
+    if let Err(rejection) = SpacetimeAuthHeader::from_request_parts(&mut parts, &ctx).await {
+        return refuse(rejection, body).await;
+    }
+    next.run(Request::from_parts(parts, body)).await
+}
+
+/// Reads what the caller still sends, because most programs report a broken pipe instead of the
+/// refusal when the port closes while they send. A Module of a refused publish fits in the limit.
+async fn refuse(refusal: impl IntoResponse, body: Body) -> Response {
+    let mut left = REFUSED_BODY_BYTES;
+    let mut chunks = body.into_data_stream();
+    let read = async {
+        while let Some(Ok(chunk)) = chunks.next().await {
+            let Some(rest) = left.checked_sub(chunk.len()) else {
+                break;
+            };
+            left = rest;
+        }
+    };
+    let _ = timeout(REFUSED_BODY_TIME, read).await;
+    refusal.into_response()
+}
+
+/// Whether a request may come without a token. None of these answers with rows of a Shard.
+fn open_to_strangers(method: &Method, route: &str) -> bool {
+    // A browser asks with OPTIONS, and without the token, before a local page may send it.
+    if method == Method::OPTIONS {
+        return true;
+    }
+    match route {
+        "/v1/ping" => true,
+        // The `spacetime` CLI looks up a Shard's name and identity without its token.
+        "/v1/database/:name_or_identity/identity" | "/v1/database/:name_or_identity/names" => {
+            method == Method::GET
+        }
+        _ => false,
+    }
+}
+
+/// Refuses what a page of another site can make a browser send.
+async fn refuse_other_sites(
     State(listen): State<IpAddr>,
     request: Request,
     next: Next,

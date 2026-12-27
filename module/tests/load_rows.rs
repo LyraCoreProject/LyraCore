@@ -63,7 +63,10 @@ fn loot_ids(shard: &Standalone) -> Vec<String> {
 }
 
 fn shard_with_loot(name: &str) -> Standalone {
-    let mut shard = Standalone::start(name);
+    shard_with_loot_on(Standalone::start(name))
+}
+
+fn shard_with_loot_on(mut shard: Standalone) -> Standalone {
     shard.publish_module();
     shard.assert_call("claim_operator", &[]);
     shard.assert_sql("DELETE FROM game_creature_loot");
@@ -164,7 +167,7 @@ fn a_refused_batch_leaves_the_table_as_it_was() {
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn only_the_operator_loads_rows() {
-    let shard = shard_with_loot("load-rows-operator");
+    let shard = shard_with_loot_on(Standalone::start_for_strangers("load-rows-operator"));
     let rows = bsatn::to_vec(&vec![loot(10, 100, 26)]).unwrap();
     let args = args("items", "game_creature_loot", "clear", &rows);
 
