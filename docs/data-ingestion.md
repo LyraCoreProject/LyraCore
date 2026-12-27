@@ -510,11 +510,7 @@ the original cells and the extended format. Publish the matching Module before r
 `--nav` again to populate steep polygons. Transport deck data is unchanged.
 
 The walk grid holds one height for each point. It is the terrain, or the model floor that continues
-from it. A raised city stands far above a flat plate of terrain that nobody can reach. In a cell where
-the terrain is flat and every model floor is more than 10 yards above it, the lowest model floor is the
-ground. Over water, the ground is the highest floor within 10 yards of the surface, so a bridge
-carries the route and the canal bed does not. A Realm gets a change to this rule only from a new
-navigation import.
+from it, except in a raised city.
 
 For each map in the World Import Scope, the importer:
 
@@ -567,6 +563,26 @@ before Geometry Generations holds. After a generation activates, the importer de
 legacy rows of its kind: 64 `remove_legacy_terrain` calls of 16 columns, or 256
 `remove_legacy_navigation` calls of 4 columns. [Legacy terrain](danger-zones.md#legacy-terrain)
 and [legacy navigation](danger-zones.md#legacy-navigation) have the removal plans.
+
+### Raised cities
+
+A raised city stands far above terrain that nobody can reach. One decision for each cell picks the
+ground for walking and for sight. A cell is raised when all of this is true:
+
+- No model comes within 10 yards above the terrain. A model that does shows that the terrain is in use.
+- Model floors cover at least a fifth of the cell. Less is a lone platform.
+- The terrain is a flat plate, or the cell is connected to a flat raised cell through cells that meet
+  the first two conditions. Uneven terrain alone proves nothing: a mountain can also hang over a road.
+
+The ground of a raised cell is the lowest model floor at each point, with two exceptions. A floor gives
+way to one within 10 yards above it that connects to more floor in the cell, so a street wins over its
+cellar. A floor under water gives way to one within 10 yards above the water, so a bridge wins over the
+canal bed. A floor without standing room is an underside and never counts. Steep terrain and terrain
+holes do not block a raised cell. Where no floor covers a point, the terrain stays the ground.
+
+A Realm gets a change to this rule from a new navigation import, and from a new Navigation Coverage.
+Coverage derives each cell alone, so it raises flat plates only. A cell without terrain heights is
+never raised.
 
 ### Navigation Coverage
 

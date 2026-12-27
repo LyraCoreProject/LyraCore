@@ -2,6 +2,7 @@ pub mod polygon;
 use crate::spatial::MAP_COORD_MAX;
 use crate::terrain::{interpolate, CELL_SIZE};
 use crate::vmap::{TriClass, VmapTri};
+use std::collections::{HashMap, HashSet};
 
 // 64 walk cells per terrain-cell axis, about 0.5208 yards each.
 pub const WALK_DIM: usize = 64;
@@ -1319,10 +1320,12 @@ const OBS_GAP: f32 = 0.75;
 // Transformed coplanar floors may differ by this many yards.
 const FLOOR_EPSILON_YD: f32 = 0.01;
 
-// Taller than the ceilings and bridges that stand over terrain in use.
+// Terrain with no model this close above it can lie buried under a raised city.
 const BURIED_DEPTH_YD: f32 = 10.0;
-// A walkable surface higher than this over water is a roof, not a bridge deck.
-const BRIDGE_HEIGHT_YD: f32 = 10.0;
+// A smaller part of the cell than one in this many is a lone platform, not a city.
+const RAISED_SHARE: usize = 5;
+// A cellar gives way to a street this far above it, and a bed to a bridge this far over its water.
+const YIELD_HEIGHT_YD: f32 = 10.0;
 
 struct WorldTri {
     lo: [f32; 3],
@@ -1362,6 +1365,10 @@ impl WorldTri {
             n,
             d,
         }
+    }
+
+    fn is_floor(&self) -> bool {
+        self.is_wmo && crate::vmap::supports_walking(self.n, [0.0, 0.0, 1.0])
     }
 
     fn z_at(&self, x: f32, y: f32, margin: f32) -> Option<(f32, f32)> {
@@ -1418,14 +1425,205 @@ fn clamp_axis(lo_c: f32, hi_c: f32, cell_i: u16, dim: usize) -> Option<(usize, u
     Some((index(lo_local), index(hi_local)))
 }
 
-/// Terrain that is a flat plate far under every model floor of the cell is out of reach.
-fn buried_under_model(terrain: &[f32], floor: &[f32]) -> bool {
-    let (low, high) = terrain
+fn node_center(cell: u16, i: usize, dim: usize) -> f32 {
+    let resolution = CELL_SIZE / dim as f32;
+    match i {
+        0 => sub_center(cell, 0, dim) + resolution,
+        i if i > dim => sub_center(cell, dim - 1, dim) - resolution,
+        i => sub_center(cell, i - 1, dim),
+    }
+}
+
+/// Calls `visit` with the node index and height of each triangle over a node.
+fn for_each_height<'a>(
+    cell_x: u16,
+    cell_y: u16,
+    dim: usize,
+    triangles: impl Iterator<Item = &'a WorldTri>,
+    mut visit: impl FnMut(usize, f32),
+) {
+    let side = dim + 2;
+    for t in triangles {
+        for ny in 0..side {
+            let y = node_center(cell_y, ny, dim);
+            if y < t.lo[1] || y > t.hi[1] {
+                continue;
+            }
+            for nx in 0..side {
+                let x = node_center(cell_x, nx, dim);
+                if x < t.lo[0] || x > t.hi[0] {
+                    continue;
+                }
+                if let Some((z, _)) = t.z_at(x, y, 0.0) {
+                    visit(ny * side + nx, z);
+                }
+            }
+        }
+    }
+}
+
+fn neighbors(index: usize, side: usize) -> impl Iterator<Item = usize> {
+    let (x, y) = (index % side, index / side);
+    [(1isize, 0isize), (-1, 0), (0, 1), (0, -1)]
+        .into_iter()
+        .filter_map(move |(dx, dy)| {
+            let nx = x.checked_add_signed(dx).filter(|x| *x < side)?;
+            let ny = y.checked_add_signed(dy).filter(|y| *y < side)?;
+            Some(ny * side + nx)
+        })
+}
+
+struct Floor {
+    z: f32,
+    /// How many floors a walker reaches from this one without a jump.
+    extent: usize,
+}
+
+fn measure_extents(floors: &mut [Vec<Floor>], side: usize) {
+    for node in 0..floors.len() {
+        for layer in 0..floors[node].len() {
+            if floors[node][layer].extent > 0 {
+                continue;
+            }
+            floors[node][layer].extent = 1;
+            let mut surface = vec![(node, layer)];
+            let mut next = 0;
+            while let Some(&(node, layer)) = surface.get(next) {
+                next += 1;
+                let z = floors[node][layer].z;
+                for neighbor in neighbors(node, side) {
+                    for (layer, floor) in floors[neighbor].iter_mut().enumerate() {
+                        if floor.extent == 0 && (floor.z - z).abs() <= WALK_STEP_UP {
+                            floor.extent = 1;
+                            surface.push((neighbor, layer));
+                        }
+                    }
+                }
+            }
+            for &(node, layer) in &surface {
+                floors[node][layer].extent = surface.len();
+            }
+        }
+    }
+}
+
+/// How the terrain of a cell can lie buried under a raised city.
+/// See "Raised cities" in docs/data-ingestion.md.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Burial {
+    /// A flat plate, which is raised on its own.
+    Plate,
+    /// Uneven terrain, which is raised only beside another raised cell.
+    Slope,
+}
+
+/// `None` means that the terrain is in use, or that no floor lies far above it.
+pub fn burial(cell_x: u16, cell_y: u16, heights: &[f32], tris: &[VmapTri]) -> Option<Burial> {
+    if tris.is_empty() || heights.len() != 145 {
+        return None;
+    }
+    let (liquids, triangles) = split_liquids(tris);
+    raised_floors(cell_x, cell_y, heights, &triangles, &liquids)?;
+    let (low, high) = height_range(heights);
+    Some(if high - low <= FLOOR_EPSILON_YD {
+        Burial::Plate
+    } else {
+        Burial::Slope
+    })
+}
+
+/// The cells that stand on a raised floor: each plate, and each slope that a plate reaches.
+pub fn raised_cells(burials: &HashMap<(u16, u16), Burial>) -> HashSet<(u16, u16)> {
+    let mut pending: Vec<_> = burials
+        .iter()
+        .filter(|(_, burial)| **burial == Burial::Plate)
+        .map(|(cell, _)| *cell)
+        .collect();
+    let mut raised: HashSet<_> = pending.iter().copied().collect();
+    while let Some((x, y)) = pending.pop() {
+        for nx in x.saturating_sub(1)..=x.saturating_add(1) {
+            for ny in y.saturating_sub(1)..=y.saturating_add(1) {
+                if burials.contains_key(&(nx, ny)) && raised.insert((nx, ny)) {
+                    pending.push((nx, ny));
+                }
+            }
+        }
+    }
+    raised
+}
+
+fn split_liquids(tris: &[VmapTri]) -> (Vec<WorldTri>, Vec<WorldTri>) {
+    tris.iter().map(WorldTri::new).partition(|t| t.is_liquid)
+}
+
+fn height_range(heights: &[f32]) -> (f32, f32) {
+    heights
         .iter()
         .fold((f32::MAX, f32::MIN), |(low, high), &z| {
             (low.min(z), high.max(z))
+        })
+}
+
+/// The model floor at each walk node of a cell whose terrain lies far below its models.
+fn raised_floors(
+    cell_x: u16,
+    cell_y: u16,
+    heights: &[f32],
+    triangles: &[WorldTri],
+    liquids: &[WorldTri],
+) -> Option<Vec<Option<f32>>> {
+    let (low, high) = height_range(heights);
+    let near_terrain = |t: &WorldTri| {
+        t.hi[2] >= low
+            && t.lo[2] <= high + BURIED_DEPTH_YD
+            && clamp_axis(t.lo[0], t.hi[0], cell_x, WALK_DIM).is_some()
+            && clamp_axis(t.lo[1], t.hi[1], cell_y, WALK_DIM).is_some()
+    };
+    if triangles.iter().any(near_terrain) {
+        return None;
+    }
+    let side = WALK_DIM + 2;
+    let mut floors: Vec<Vec<Floor>> = (0..side * side).map(|_| Vec::new()).collect();
+    let walkable = triangles.iter().filter(|t| t.is_floor());
+    for_each_height(cell_x, cell_y, WALK_DIM, walkable, |index, z| {
+        if z > high {
+            floors[index].push(Floor { z, extent: 0 });
+        }
+    });
+    for floors in &mut floors {
+        floors.sort_unstable_by(|a, b| b.z.total_cmp(&a.z));
+        // A floor without standing room is the underside of the next one.
+        let mut above = f32::INFINITY;
+        floors.retain(|floor| {
+            let room = above - floor.z;
+            above = floor.z;
+            room >= WALK_HEIGHT
         });
-    high - low <= FLOOR_EPSILON_YD && floor.iter().all(|&z| z > high + BURIED_DEPTH_YD)
+        floors.reverse();
+    }
+    measure_extents(&mut floors, side);
+    let mut water = vec![f32::NEG_INFINITY; side * side];
+    for_each_height(cell_x, cell_y, WALK_DIM, liquids.iter(), |index, z| {
+        water[index] = water[index].max(z);
+    });
+    // The lowest floor, unless it is a cellar under a street or a bed under a bridge.
+    let ground: Vec<_> = floors
+        .into_iter()
+        .zip(water)
+        .map(|(floors, water)| {
+            let floor = floors.into_iter().reduce(|low, high| {
+                let submerged = water > low.z + WALK_HEIGHT;
+                let near = high.z <= low.z.max(water) + YIELD_HEIGHT_YD;
+                if near && (submerged || high.extent > low.extent) {
+                    high
+                } else {
+                    low
+                }
+            });
+            floor.map(|floor| floor.z)
+        })
+        .collect();
+    (ground.iter().flatten().count() * RAISED_SHARE >= ground.len()).then_some(ground)
 }
 
 fn standing_heights(
@@ -1434,69 +1632,26 @@ fn standing_heights(
     dim: usize,
     terrain: &impl Fn(f32, f32) -> f32,
     triangles: &[WorldTri],
-    liquids: &[WorldTri],
 ) -> Vec<f32> {
     let side = dim + 2;
-    let resolution = CELL_SIZE / dim as f32;
-    let center = |cell, i: usize| match i {
-        0 => sub_center(cell, 0, dim) + resolution,
-        i if i > dim => sub_center(cell, dim - 1, dim) - resolution,
-        i => sub_center(cell, i - 1, dim),
-    };
     // Continue terrain into the collar; binned geometry already includes the body radius.
     let mut ground: Vec<_> = (0..side)
         .flat_map(|ny| {
             (0..side).map(move |nx| {
                 terrain(
-                    center(cell_x, nx.clamp(1, dim)),
-                    center(cell_y, ny.clamp(1, dim)),
+                    node_center(cell_x, nx.clamp(1, dim), dim),
+                    node_center(cell_y, ny.clamp(1, dim), dim),
                 )
             })
         })
         .collect();
     let mut floor = vec![f32::INFINITY; side * side];
-    let mut deck = vec![f32::NEG_INFINITY; side * side];
-    let mut water = vec![f32::NEG_INFINITY; side * side];
-    for t in liquids.iter().chain(triangles) {
-        if !t.is_liquid && (!t.is_wmo || !crate::vmap::supports_walking(t.n, [0.0, 0.0, 1.0])) {
-            continue;
+    let walkable = triangles.iter().filter(|t| t.is_floor());
+    for_each_height(cell_x, cell_y, dim, walkable, |index, z| {
+        if z >= ground[index] {
+            floor[index] = floor[index].min(z);
         }
-        for ny in 0..side {
-            let y = center(cell_y, ny);
-            if y < t.lo[1] || y > t.hi[1] {
-                continue;
-            }
-            for nx in 0..side {
-                let x = center(cell_x, nx);
-                if x < t.lo[0] || x > t.hi[0] {
-                    continue;
-                }
-                let index = ny * side + nx;
-                let Some((z, _)) = t.z_at(x, y, 0.0) else {
-                    continue;
-                };
-                if t.is_liquid {
-                    water[index] = water[index].max(z);
-                } else if z >= ground[index] {
-                    floor[index] = floor[index].min(z);
-                    if z > water[index] && z <= water[index] + BRIDGE_HEIGHT_YD {
-                        deck[index] = deck[index].max(z);
-                    }
-                }
-            }
-        }
-    }
-    if buried_under_model(&ground, &floor) {
-        // A bridge carries the route across a canal, not the bed under the water.
-        for index in 0..ground.len() {
-            if floor[index] < water[index] && deck[index].is_finite() {
-                ground[index] = deck[index];
-            } else if floor[index].is_finite() {
-                ground[index] = floor[index];
-            }
-        }
-        return ground;
-    }
+    });
     // The lowest surface above terrain prevents a low ceiling from becoming the floor.
     let mut pending = Vec::new();
     for index in 0..ground.len() {
@@ -1508,16 +1663,7 @@ fn standing_heights(
     }
     // Continue connected ramps beyond the terrain-relative selection band.
     while let Some(index) = pending.pop() {
-        let x = index % side;
-        let y = index / side;
-        for (dx, dy) in [(1isize, 0isize), (-1, 0), (0, 1), (0, -1)] {
-            let Some(nx) = x.checked_add_signed(dx).filter(|x| *x < side) else {
-                continue;
-            };
-            let Some(ny) = y.checked_add_signed(dy).filter(|y| *y < side) else {
-                continue;
-            };
-            let neighbor = ny * side + nx;
+        for neighbor in neighbors(index, side) {
             if floor[neighbor].is_finite()
                 && (floor[neighbor] - ground[index]).abs() <= WALK_STEP_UP
             {
@@ -1536,6 +1682,18 @@ pub fn derive_cell(
     heights: Option<&[f32]>,
     tris: &[VmapTri],
 ) -> Option<NavCellData> {
+    let plate = heights.and_then(|h| burial(cell_x, cell_y, h, tris)) == Some(Burial::Plate);
+    derive_cell_on(cell_x, cell_y, heights, tris, plate)
+}
+
+/// [`derive_cell`] for a caller that took `raised` from [`raised_cells`].
+pub fn derive_cell_on(
+    cell_x: u16,
+    cell_y: u16,
+    heights: Option<&[f32]>,
+    tris: &[VmapTri],
+    raised: bool,
+) -> Option<NavCellData> {
     if tris.is_empty() {
         return None;
     }
@@ -1553,10 +1711,36 @@ pub fn derive_cell(
             .unwrap_or(base_z)
     };
 
-    let (liquids, triangles): (Vec<_>, Vec<_>) =
-        tris.iter().map(WorldTri::new).partition(|t| t.is_liquid);
-    let walk_ground = standing_heights(cell_x, cell_y, WALK_DIM, &ground, &triangles, &liquids);
-    let obs_ground = standing_heights(cell_x, cell_y, OBS_DIM, &ground, &triangles, &liquids);
+    let (liquids, triangles) = split_liquids(tris);
+    let raised = heights
+        .filter(|h| raised && h.len() == 145)
+        .and_then(|h| raised_floors(cell_x, cell_y, h, &triangles, &liquids));
+    // Obstruction tops reach only 127 yards above `base_z`, so it follows a raised floor.
+    let (base_z, walk_ground, obs_ground) = if let Some(floors) = raised {
+        let floor = floors.iter().flatten().copied().fold(f32::MAX, f32::min);
+        let (side, obs_side) = (WALK_DIM + 2, OBS_DIM + 2);
+        let terrain = |i: usize| {
+            ground(
+                node_center(cell_x, (i % side).clamp(1, WALK_DIM), WALK_DIM),
+                node_center(cell_y, (i / side).clamp(1, WALK_DIM), WALK_DIM),
+            )
+        };
+        let walk_ground: Vec<_> = (floors.iter().enumerate())
+            .map(|(i, z)| z.unwrap_or_else(|| terrain(i)))
+            .collect();
+        // Each obstruction column takes the floor of a walk node inside it.
+        let node = |i: usize| (2 * i).saturating_sub(1);
+        let obs_ground = (0..obs_side * obs_side)
+            .map(|i| walk_ground[node(i / obs_side) * side + node(i % obs_side)])
+            .collect();
+        (floor, walk_ground, obs_ground)
+    } else {
+        (
+            base_z,
+            standing_heights(cell_x, cell_y, WALK_DIM, &ground, &triangles),
+            standing_heights(cell_x, cell_y, OBS_DIM, &ground, &triangles),
+        )
+    };
 
     let mut walk = vec![0xFFu8; WALK_BYTES];
     let mut obs = vec![OBS_NONE; OBS_BYTES];
