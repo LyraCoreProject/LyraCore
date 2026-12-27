@@ -1863,7 +1863,7 @@ pub(crate) fn aura_apply(
         level,
         amount,
         source_item,
-        false,
+        (false, false),
         None,
     );
 }
@@ -1880,7 +1880,7 @@ pub(crate) fn aura_apply_amount(
     level: u8,
     amount: i32,
     source_item: u64,
-    triggered: bool,
+    (triggered, aura_triggered): (bool, bool),
     dr: Option<stacking::DrHit>,
 ) {
     let points = crate::spell::area_aura::own_points(ctx, hdr, caster_guid, target_guid, amount);
@@ -1913,6 +1913,7 @@ pub(crate) fn aura_apply_amount(
         expires,
         relays_overflow: true,
         triggered,
+        aura_triggered,
     };
     place_aura_with_dr(ctx, e, hdr, &placement, dr, false);
 }
@@ -2038,6 +2039,7 @@ pub(crate) struct AuraPlacement {
     // vmangos drops an area Aura copy quietly when the unit's slots are full.
     pub(crate) relays_overflow: bool,
     pub(crate) triggered: bool,
+    pub(crate) aura_triggered: bool,
 }
 
 /// vmangos `Spell::GetChannelTarget`: a channel whose first effect aims at the caster's pet is
@@ -2192,6 +2194,7 @@ pub(crate) fn apply_set_effect(
         expires,
         relays_overflow: true,
         triggered: false,
+        aura_triggered: false,
     };
     place_aura_with_dr(ctx, e, hdr, &placement, None, hdr.equip_passive());
 }
@@ -2266,6 +2269,7 @@ fn insert_aura_with_dr(
         expires,
         relays_overflow,
         triggered,
+        aura_triggered,
     } = placement;
     let now = crate::time::now(ctx);
     // Channels without periodic effects still need the indexed cadence for range checks.
@@ -2682,21 +2686,24 @@ fn insert_aura_with_dr(
         crate::spell::scripted_aura::health_gained(ctx, target_guid, hdr.spell_id, points);
     }
 
-    if hdr.negative() && hdr.allows_initial_threat() {
+    if hdr.negative()
+        && super::resolve::spell_starts_combat(hdr, crate::spell::CAST_MISS_NONE, aura_triggered)
+        && !crate::spell::charm::is_charm_effect(e)
+    {
         let entities = ctx.db.game_world_entity();
-        let caster_is_player = entities
-            .guid()
-            .find(caster_guid)
-            .map(|c| c.is_player())
-            .unwrap_or(false);
-        let target_is_creature = entities
-            .guid()
-            .find(target_guid)
-            .map(|t| !t.is_player())
-            .unwrap_or(false);
-        // vmangos AddThreat(caster) on a harmful hit lists the caster with no threat of its own.
-        if caster_is_player && target_is_creature && !crate::spell::charm::is_charm_effect(e) {
-            crate::threat::add_threat(ctx, target_guid, caster_guid, 0);
+        if let (Some(caster), Some(target)) = (
+            entities.guid().find(caster_guid),
+            entities.guid().find(target_guid),
+        ) {
+            if crate::combat::answers_attack(ctx, &caster, &target)
+                && !crate::combat::is_friendly_to(ctx, &caster, &target)
+            {
+                if !caster.is_player() {
+                    crate::spell::arm_spell_retaliation(ctx, caster_guid, target_guid);
+                }
+                // vmangos `AddThreat(caster)` lists the caster without threat of its own.
+                crate::threat::add_threat(ctx, target_guid, caster_guid, 0);
+            }
         }
     }
     true
@@ -2717,7 +2724,7 @@ pub(crate) fn apply_effect(
     level: u8,
     points: i32,
     dest: Option<(f32, f32, f32)>,
-    (triggered, can_trigger): (bool, bool),
+    (triggered, can_trigger, aura_triggered): (bool, bool, bool),
     dr: &mut stacking::DrHits,
     weapon_crit: Option<bool>,
     item_target: Option<u64>,
@@ -2790,7 +2797,7 @@ pub(crate) fn apply_effect(
                 level,
                 points,
                 cast_item,
-                triggered,
+                (triggered, aura_triggered),
                 dr,
             );
         }
@@ -3171,7 +3178,7 @@ pub(crate) fn apply_effect(
             level,
             points,
             cast_item,
-            triggered,
+            (triggered, aura_triggered),
             dr,
         ),
     }
@@ -3188,7 +3195,7 @@ fn apply_aura_effect(
     level: u8,
     points: i32,
     cast_item: Option<u64>,
-    triggered: bool,
+    origin: (bool, bool),
     dr: &mut stacking::DrHits,
 ) -> EffectHit {
     let hit = dr.on_aura(ctx, caster_guid, target_guid);
@@ -3208,7 +3215,7 @@ fn apply_aura_effect(
                     || lyracore_shared::guid::high(target_guid) == lyracore_shared::guid::PET
             })
             .unwrap_or(0),
-        triggered,
+        origin,
         hit,
     );
     // Check action blocking after placement so the new control aura participates.

@@ -146,6 +146,11 @@ pub(crate) fn reaction_to(ctx: &ReducerContext, from: &WorldEntity, to: &WorldEn
     reaction(ctx, (from, by), (to, of), rivals(ctx, by, of))
 }
 
+/// vmangos `WorldObject::IsFriendlyTo`.
+pub(crate) fn is_friendly_to(ctx: &ReducerContext, from: &WorldEntity, to: &WorldEntity) -> bool {
+    reaction_to(ctx, from, to) >= REP_FRIENDLY
+}
+
 /// Two Characters a started Duel or an arena area makes hostile.
 fn rivals(ctx: &ReducerContext, by: Option<Combatant>, of: Option<Combatant>) -> bool {
     matches!(
