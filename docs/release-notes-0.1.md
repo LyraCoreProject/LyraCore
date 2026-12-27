@@ -306,9 +306,16 @@ steps.
   import, which is optional. After it, Charge can say "No path" at a target against a city wall, [as it
   already does in smaller towns](https://github.com/LyraCoreProject/LyraCore/issues/2210).
   ([#2196](https://github.com/LyraCoreProject/LyraCore/pull/2196))
+- A creature that another creature attacks fights back, unless it is passive. In 0.1.1 it stood still,
+  so creatures that you escort were safer than they should be.
+  ([#2201](https://github.com/LyraCoreProject/LyraCore/pull/2201))
 
 ### Running a Realm
 
+- `lyracore triage` prints what a coding agent or a bug report needs to find a problem: versions, the
+  machine, Packages, status and logs. It only reads and sends nothing. It hides addresses, tokens and
+  home folders, but not the names of Accounts and Characters.
+  ([lyracore-cli#136](https://github.com/LyraCoreProject/lyracore-cli/pull/136))
 - The HTTP port answers only the Operator. In 0.1.1, programs and other users on the same machine could
   read Characters, mail and nearby chat through it. **Action:** a program of your own that uses the port
   must [send the Operator's token](./troubleshooting.md#a-command-says-only-the-operator-may-use-this-port).

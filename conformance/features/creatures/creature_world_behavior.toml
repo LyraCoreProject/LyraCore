@@ -12,6 +12,12 @@ required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["creature_world_behavior"]
 prerequisites = []
 
+[[known_gaps]]
+description = "A creature that chases a target against a wall gets no route when the contact point beside the target is not walkable, so it stands still. The reference ends the path at the nearest walkable point. Issue 2210."
+path = "module/src/creatures/cycle/ctx.rs"
+symbol = "chase_path"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Maps/PathFinder.cpp#L209"
+
 [vmangos]
 commit = "464179081673cfd240f7ffe7f0daf96bca0b5a70"
 path = "src/game/Objects/Creature.cpp"

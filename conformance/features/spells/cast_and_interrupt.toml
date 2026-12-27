@@ -1805,6 +1805,12 @@ path = "module/src/spell/cast/resolve.rs"
 symbol = "whole_refusals"
 evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/Spell.cpp#L411-L428"
 
+[[known_gaps]]
+description = "Charge at a target that stands against a wall is refused with No path, because the path search needs the target's own point to be walkable. The reference ends the path at the nearest walkable point and refuses only when that is more than 7 yards away. Issue 2210."
+path = "module/src/spell/cast/rules.rs"
+symbol = "check_charge"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/Spell.cpp#L5899-L5937"
+
 [vmangos]
 commit = "d9173eca3ea08dd985c52dabbcc826898d1d0b77"
 path = "src/game/Handlers/SpellHandler.cpp"
