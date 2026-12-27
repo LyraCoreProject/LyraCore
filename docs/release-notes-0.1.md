@@ -310,6 +310,12 @@ steps.
   so creatures that you escort were safer than they should be.
   ([#2201](https://github.com/LyraCoreProject/LyraCore/pull/2201))
 
+### Connections
+
+- Entering the world on a slow line is faster, because the Host now compresses what it sends about the
+  objects around you. At 50 kbit/s, entering Stormwind takes about 2.4 seconds instead of 5.7. On a fast
+  line you notice no difference. ([#1976](https://github.com/LyraCoreProject/LyraCore/pull/1976))
+
 ### Running a Realm
 
 - `lyracore triage` prints what a coding agent or a bug report needs to find a problem: versions, the
