@@ -3,15 +3,18 @@ mod support;
 use lyracore_package_delta::fixture_ids::TEST_WOLF_ENTRY;
 use lyracore_package_delta::packed_spell_effect_id;
 use lyracore_shared::spell::taxonomy::{
-    A_ABSORB, A_INERT, CAST_FLAG_ALWAYS_HIT, E_DAMAGE, TOTEM_TYPE, T_AREA_ENEMY_AT_CASTER,
-    T_TARGET_ANY, T_TARGET_ENEMY,
+    A_ABSORB, A_INERT, A_PERIODIC_TRIGGER, CAST_FLAG_ALWAYS_HIT, E_DAMAGE, E_WEAPON_STRIKE, P_RAW,
+    SPELL_ATTR_USES_RANGED_SLOT, TOTEM_TYPE, T_AREA_ENEMY_AT_CASTER, T_SELF, T_TARGET_ANY,
+    T_TARGET_ENEMY,
 };
-use support::{number, wolves_beside, Standalone};
+use support::{number, wolves_beside, Field, Standalone};
 
 const CHARACTER: &str = "1";
 const AGGRESSOR_FACTION: u32 = 9_201;
 const VICTIM_FACTION: u32 = 9_202;
+const CHARACTER_FACTION: u32 = 9_203;
 const VICTIM_GROUP: u32 = 0x10;
+const AGGRESSOR_GROUP: u32 = 0x20;
 const PASSIVE: u8 = 0;
 const DEFENSIVE: u8 = 1;
 const FULL_HEALTH: u32 = 100_000;
@@ -20,6 +23,8 @@ const SPELL_IMPACT: &str = "1";
 const SEVERAL_SWINGS: &str = "300";
 const FIRST_SWING: &str = "4";
 const SPELL: u32 = 5_160_001;
+const PERIODIC: u32 = 5_160_002;
+const PHYSICAL: u8 = 1;
 
 struct Fight {
     shard: Standalone,
@@ -40,7 +45,7 @@ impl Fight {
             "UPDATE game_world_entity SET godmode = true WHERE guid = {CHARACTER}"
         ));
         for (id, group, enemy_group) in [
-            (AGGRESSOR_FACTION, 0, VICTIM_GROUP),
+            (AGGRESSOR_FACTION, AGGRESSOR_GROUP, VICTIM_GROUP),
             (VICTIM_FACTION, VICTIM_GROUP, 0),
         ] {
             shard.insert_row(
@@ -97,40 +102,68 @@ impl Fight {
 
     /// The aggressor casts a harmful Spell that always hits, and any flight ends.
     fn harmful_cast(&self, effect: u8, target: u8, speed_yps: f32) {
-        self.shard.insert_row(
-            "game_spell",
-            &[
-                ("spell_id", &SPELL),
-                ("name", &"Harmful fixture"),
-                ("range_yd", &30),
-                ("duration_ms", &60_000),
-                ("is_negative", &true),
-                ("cast_flags", &CAST_FLAG_ALWAYS_HIT),
-                ("speed_yps", &speed_yps),
-            ],
-        );
-        self.shard.insert_row(
-            "game_spell_effect",
-            &[
-                ("id", &packed_spell_effect_id(SPELL, 0)),
-                ("spell_id", &SPELL),
-                ("effect_index", &0),
-                ("kind", &effect),
-                ("target", &target),
-                ("base_points", &10),
-                ("radius_yd", &10),
-            ],
-        );
+        self.insert_harmful_spell(effect, target, speed_yps);
         let aimed_at = if target == T_AREA_ENEMY_AT_CASTER {
             &self.aggressor
         } else {
             &self.victim
         };
-        self.shard.assert_call(
-            "debug_force_cast_at",
-            &[&self.aggressor, &SPELL.to_string(), aimed_at],
+        self.cast(&self.aggressor, SPELL, aimed_at);
+    }
+
+    fn insert_harmful_spell(&self, effect: u8, target: u8, speed_yps: f32) {
+        self.insert_spell(
+            SPELL,
+            &[
+                ("is_negative", &true),
+                ("cast_flags", &CAST_FLAG_ALWAYS_HIT),
+                ("speed_yps", &speed_yps),
+                ("school_mask", &PHYSICAL),
+            ],
+            &[
+                ("kind", &effect),
+                ("target", &target),
+                ("base_points", &10),
+                ("p_0", &100),
+                ("p_0_kind", &P_RAW),
+                ("radius_yd", &10),
+            ],
         );
+    }
+
+    fn insert_spell(&self, spell: u32, header: &[Field], effect: &[Field]) {
+        let mut row: Vec<Field> = vec![
+            ("spell_id", &spell),
+            ("name", &"Fixture"),
+            ("range_yd", &30),
+            ("duration_ms", &60_000),
+        ];
+        row.extend_from_slice(header);
+        self.shard.insert_row("game_spell", &row);
+        let id = packed_spell_effect_id(spell, 0);
+        let mut row: Vec<Field> = vec![("id", &id), ("spell_id", &spell), ("effect_index", &0)];
+        row.extend_from_slice(effect);
+        self.shard.insert_row("game_spell_effect", &row);
+    }
+
+    fn cast(&self, caster: &str, spell: u32, target: &str) {
+        self.shard
+            .assert_call("debug_force_cast_at", &[caster, &spell.to_string(), target]);
         self.advance("20");
+    }
+
+    fn give_aggressor_to_character(&self) {
+        self.shard.assert_sql(&format!(
+            "UPDATE game_world_entity SET owner_guid = {CHARACTER} WHERE guid = {}",
+            self.aggressor
+        ));
+    }
+
+    fn befriend(&self, faction: u32, friend_group: u32) {
+        self.shard.assert_sql(&format!(
+            "UPDATE game_faction_template SET enemy_group = 0, friend_group = {friend_group} \
+             WHERE id = {faction}"
+        ));
     }
 
     fn victim_holds_debuff(&self) -> bool {
@@ -292,43 +325,148 @@ fn a_creature_fights_back_when_another_creatures_debuff_lands_without_damage() {
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_creature_fights_back_when_a_shield_absorbs_another_creatures_whole_spell() {
-    let fight = Fight::stage("absorbed-spell", DEFENSIVE);
-    fight.shard.assert_call(
-        "debug_fill_aura_slots",
-        &[&fight.victim, &fight.victim, "false", "1"],
-    );
-    fight.shard.assert_sql(&format!(
-        "UPDATE game_aura SET eff_kind = {A_ABSORB}, eff_p0 = 127, amount_remaining = 1000 \
-         WHERE target_guid = {}",
-        fight.victim
-    ));
-    fight.harmful_cast(E_DAMAGE, T_TARGET_ENEMY, 0.0);
+    for (name, effect, attributes, speed_yps) in [
+        ("absorbed-spell", E_DAMAGE, 0, 0.0),
+        (
+            "absorbed-shot",
+            E_WEAPON_STRIKE,
+            SPELL_ATTR_USES_RANGED_SLOT,
+            20.0,
+        ),
+    ] {
+        let fight = Fight::stage(name, DEFENSIVE);
+        fight.shard.assert_call(
+            "debug_fill_aura_slots",
+            &[&fight.victim, &fight.victim, "false", "1"],
+        );
+        fight.shard.assert_sql(&format!(
+            "UPDATE game_aura SET eff_kind = {A_ABSORB}, eff_p0 = 127, amount_remaining = 1000 \
+             WHERE target_guid = {}",
+            fight.victim
+        ));
+        fight.insert_harmful_spell(effect, T_TARGET_ENEMY, speed_yps);
+        fight.shard.assert_sql(&format!(
+            "UPDATE game_spell SET attributes = {attributes} WHERE spell_id = {SPELL}"
+        ));
+        fight.cast(&fight.aggressor, SPELL, &fight.victim);
 
-    assert_eq!(fight.health(&fight.victim), FULL_HEALTH);
-    let shield = fight.shard.query_rows(&format!(
-        "SELECT amount_remaining FROM game_aura WHERE target_guid = {}",
-        fight.victim
-    ));
-    assert_eq!(number::<i32>(&shield[0], "amount_remaining"), 990);
-    assert_eq!(
-        fight.target_of(&fight.victim).as_ref(),
-        Some(&fight.aggressor)
-    );
+        assert_eq!(fight.health(&fight.victim), FULL_HEALTH);
+        let shield = fight.shard.query_rows(&format!(
+            "SELECT amount_remaining FROM game_aura WHERE target_guid = {}",
+            fight.victim
+        ));
+        let left: i32 = number(&shield[0], "amount_remaining");
+        if effect == E_DAMAGE {
+            assert_eq!(left, 990, "{name}");
+        } else {
+            assert!(left < 1000, "{name}");
+        }
+        assert_eq!(
+            fight.target_of(&fight.victim).as_ref(),
+            Some(&fight.aggressor)
+        );
+    }
 }
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn a_debuff_from_a_friendly_creature_starts_no_fight() {
-    let fight = Fight::stage("friendly-debuff", DEFENSIVE);
-    fight.shard.assert_sql(&format!(
-        "UPDATE game_faction_template SET enemy_group = 0, friend_group = {VICTIM_GROUP} \
-         WHERE id = {AGGRESSOR_FACTION}"
-    ));
-    fight.harmful_cast(A_INERT, T_TARGET_ANY, 0.0);
+fn a_debuff_between_friendly_creatures_starts_no_fight() {
+    for (name, faction, friend_group) in [
+        ("friendly-aggressor", AGGRESSOR_FACTION, VICTIM_GROUP),
+        ("friendly-victim", VICTIM_FACTION, AGGRESSOR_GROUP),
+    ] {
+        let fight = Fight::stage(name, DEFENSIVE);
+        fight.befriend(AGGRESSOR_FACTION, 0);
+        fight.befriend(faction, friend_group);
+        fight.harmful_cast(A_INERT, T_TARGET_ANY, 0.0);
 
-    assert!(fight.victim_holds_debuff());
-    assert_eq!(fight.target_of(&fight.victim), None);
-    assert_eq!(fight.victims_threat(&fight.aggressor), None);
+        assert!(fight.victim_holds_debuff(), "{name}");
+        assert_eq!(fight.target_of(&fight.victim), None, "{name}");
+        assert_eq!(fight.victims_threat(&fight.aggressor), None, "{name}");
+    }
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_characters_debuff_lists_it_on_a_neutral_creature_but_not_on_a_friendly_one() {
+    for (name, friend_group, threat) in [
+        ("character-debuffs-neutral", 0, Some(0)),
+        ("character-debuffs-friend", VICTIM_GROUP, None),
+    ] {
+        let fight = Fight::stage(name, PASSIVE);
+        fight.shard.insert_row(
+            "game_faction_template",
+            &[
+                ("id", &CHARACTER_FACTION),
+                ("faction", &CHARACTER_FACTION),
+                ("friend_group", &friend_group),
+            ],
+        );
+        fight.shard.assert_sql(&format!(
+            "UPDATE game_world_entity SET faction_template = {CHARACTER_FACTION} \
+             WHERE guid = {CHARACTER}"
+        ));
+        fight.insert_harmful_spell(A_INERT, T_TARGET_ANY, 0.0);
+        fight.cast(CHARACTER, SPELL, &fight.victim);
+
+        assert!(fight.victim_holds_debuff(), "{name}");
+        assert_eq!(fight.target_of(&fight.victim), None, "{name}");
+        assert_eq!(fight.victims_threat(CHARACTER), threat, "{name}");
+    }
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_debuff_that_an_aura_triggers_starts_a_fight_only_when_it_flies() {
+    for (name, owned, speed_yps) in [
+        ("owned-aura-debuff", true, 0.0),
+        ("aura-debuff", false, 0.0),
+        ("flying-aura-debuff", false, 20.0),
+    ] {
+        let fight = Fight::stage(name, DEFENSIVE);
+        if owned {
+            fight.give_aggressor_to_character();
+        }
+        fight.insert_harmful_spell(A_INERT, T_AREA_ENEMY_AT_CASTER, speed_yps);
+        fight.insert_spell(
+            PERIODIC,
+            &[],
+            &[
+                ("kind", &A_PERIODIC_TRIGGER),
+                ("target", &T_SELF),
+                ("period_ms", &500),
+                ("trigger_spell", &SPELL),
+            ],
+        );
+        fight.cast(&fight.aggressor, PERIODIC, &fight.aggressor);
+
+        assert!(fight.victim_holds_debuff(), "{name}");
+        if speed_yps > 0.0 {
+            fight.assert_victim_fights_the_aggressor();
+        } else {
+            assert_eq!(fight.target_of(&fight.victim), None, "{name}");
+            assert_eq!(fight.victims_threat(&fight.aggressor), None, "{name}");
+            assert_eq!(fight.victims_threat(CHARACTER), None, "{name}");
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_creature_fights_back_when_it_is_immune_to_another_creatures_area_spell() {
+    let fight = Fight::stage("immune-to-area", DEFENSIVE);
+    fight.shard.assert_sql(&format!(
+        "UPDATE game_creature_template SET school_immune_mask = {PHYSICAL} \
+         WHERE entry = {TEST_WOLF_ENTRY}"
+    ));
+    fight.insert_harmful_spell(A_INERT, T_AREA_ENEMY_AT_CASTER, 0.0);
+    fight.shard.assert_call(
+        "debug_force_cast_at",
+        &[&fight.aggressor, &SPELL.to_string(), &fight.aggressor],
+    );
+
+    assert!(!fight.victim_holds_debuff());
+    fight.assert_victim_fights_the_aggressor();
 }
 
 #[test]
@@ -352,9 +490,7 @@ fn the_first_swing_of_a_characters_creature_turns_its_target_even_when_it_misses
     for (name, victim_level, lands) in [("owned-hit", 1, true), ("owned-miss", 60, false)] {
         let fight = Fight::stage(name, DEFENSIVE);
         let aggressor = &fight.aggressor;
-        fight.shard.assert_sql(&format!(
-            "UPDATE game_world_entity SET owner_guid = {CHARACTER} WHERE guid = {aggressor}"
-        ));
+        fight.give_aggressor_to_character();
         fight.shard.assert_sql(&format!(
             "UPDATE game_world_entity SET level = {victim_level} WHERE guid = {}",
             fight.victim

@@ -1319,9 +1319,10 @@ fn raise_trap_activation_on_landing(
 
 // vmangos checks NO_INITIAL_THREAT and THREAT_ONLY_ON_MISS on hit only (DoSpellHitOnUnit).
 // A refusal of every effect (IMMUNE2) and an evade never provoke a counterattack.
-fn spell_starts_combat(hdr: &Spell, miss: u8, aura_triggered: bool) -> bool {
+pub(super) fn spell_starts_combat(hdr: &Spell, miss: u8, aura_triggered: bool) -> bool {
+    let answered = !aura_triggered || hdr.speed_yps > 0.0;
     match miss {
-        crate::spell::CAST_MISS_NONE => hdr.allows_initial_threat(),
+        crate::spell::CAST_MISS_NONE => answered && hdr.allows_initial_threat(),
         crate::spell::CAST_MISS_MISS
         | crate::spell::CAST_MISS_RESIST
         | crate::spell::CAST_MISS_DODGE
@@ -1329,8 +1330,7 @@ fn spell_starts_combat(hdr: &Spell, miss: u8, aura_triggered: bool) -> bool {
         | crate::spell::CAST_MISS_BLOCK
         | crate::spell::CAST_MISS_IMMUNE => {
             hdr.attributes_ex & SPELL_ATTR_EX_FAILURE_BREAKS_STEALTH != 0
-                || (hdr.attributes_ex & SPELL_ATTR_EX_NO_THREAT == 0
-                    && (!aura_triggered || hdr.speed_yps > 0.0))
+                || (answered && hdr.attributes_ex & SPELL_ATTR_EX_NO_THREAT == 0)
         }
         _ => false,
     }
@@ -1444,6 +1444,9 @@ pub(super) fn engage_refusing_unit(
         crate::combat::enter_combat_with(ctx, caster_guid, unit_guid);
         crate::combat::enter_combat(ctx, unit_guid);
     } else {
+        if !caster.is_player() {
+            crate::spell::effects::arm_spell_retaliation(ctx, caster_guid, unit_guid);
+        }
         crate::threat::engage_without_threat(ctx, unit_guid, caster_guid);
     }
 }
@@ -2850,7 +2853,7 @@ fn run_spell_effects(
                         level,
                         points,
                         dest,
-                        (triggered, can_trigger),
+                        (triggered, can_trigger, aura_triggered),
                         &mut dr,
                         crit,
                         request.item_target,
@@ -8227,7 +8230,7 @@ fn place_loaded_auras(
                     level,
                     amount,
                     0,
-                    false,
+                    (false, false),
                     None,
                 ),
                 None => aura_apply(
@@ -8445,7 +8448,7 @@ mod cast_miss_tests {
     use super::*;
 
     #[test]
-    fn initial_threat_flags_apply_only_on_hit_and_aura_refusals_need_speed() {
+    fn initial_threat_flags_apply_only_on_hit_and_aura_casts_need_speed() {
         use crate::spell::{CAST_MISS_IMMUNE, CAST_MISS_NONE};
         let direct = false;
         let aura = true;
@@ -8467,6 +8470,12 @@ mod cast_miss_tests {
         pick.attributes_ex = 0x0022_1020;
         assert!(!spell_starts_combat(&pick, CAST_MISS_NONE, direct));
         assert!(spell_starts_combat(&pick, CAST_MISS_IMMUNE, direct));
+
+        let mut debuff = Spell::blank(1, "Fixture");
+        assert!(spell_starts_combat(&debuff, CAST_MISS_NONE, direct));
+        assert!(!spell_starts_combat(&debuff, CAST_MISS_NONE, aura));
+        debuff.speed_yps = 5.0;
+        assert!(spell_starts_combat(&debuff, CAST_MISS_NONE, aura));
     }
 
     fn refunding(power_type: u8, cost: u32) -> Spell {

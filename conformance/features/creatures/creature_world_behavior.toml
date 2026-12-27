@@ -4329,7 +4329,22 @@ rung = "durable_module"
 
 [[tests]]
 path = "module/tests/creature_fights_back.rs"
-function = "a_debuff_from_a_friendly_creature_starts_no_fight"
+function = "a_debuff_between_friendly_creatures_starts_no_fight"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/creature_fights_back.rs"
+function = "a_characters_debuff_lists_it_on_a_neutral_creature_but_not_on_a_friendly_one"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/creature_fights_back.rs"
+function = "a_debuff_that_an_aura_triggers_starts_a_fight_only_when_it_flies"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/creature_fights_back.rs"
+function = "a_creature_fights_back_when_it_is_immune_to_another_creatures_area_spell"
 rung = "durable_module"
 
 [[tests]]

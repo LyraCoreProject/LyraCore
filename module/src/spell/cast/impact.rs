@@ -713,7 +713,7 @@ fn apply_impact_effects(
             impact.level,
             points,
             None,
-            (impact.triggered, impact.can_trigger),
+            (impact.triggered, impact.can_trigger, impact.aura_triggered),
             &mut dr,
             match e.kind {
                 E_WEAPON_STRIKE | E_FINISHER_DAMAGE => Some(impact.is_crit),
