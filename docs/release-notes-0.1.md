@@ -511,6 +511,10 @@ them up.
 
 #### Watching the Realm
 
+- `lyracore` commands that use the Realm, such as `sql`, `account` and `import`, refuse a program on the
+  HTTP port that is not the project's own Host. On Linux they also accept [a Host that a service of your
+  own runs](./native-operations.md#establish-the-target), if it runs as your user.
+  ([cli#152](https://github.com/LyraCoreProject/lyracore-cli/pull/152))
 - The Module log names each Character whose movement is not possible in the game, with the kind, the
   count and the place. It writes at most one line a minute for each Character and kind. The Realm does
   not refuse the movement, and [a line alone does not prove
