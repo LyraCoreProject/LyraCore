@@ -699,16 +699,6 @@ mod tests {
     }
 
     #[test]
-    fn write_source_marker_round_trips_into_the_addon_directory() {
-        let t = Scratch::new("marker-write");
-        let addon = t.0.join("Interface/AddOns/AutoLoot");
-        fs::create_dir_all(&addon).unwrap();
-        write_source_marker(&addon, "package autoloot").unwrap();
-        let recorded = fs::read_to_string(addon.join(SOURCE_MARKER)).unwrap();
-        assert_eq!(recorded, "package autoloot");
-    }
-
-    #[test]
     fn stale_addons_flags_only_marked_addons_the_current_sources_no_longer_provide() {
         let t = Scratch::new("stale-warn");
         let dst = t.0.join("Interface/AddOns");

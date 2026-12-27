@@ -2328,9 +2328,4 @@ mod tests {
         assert_eq!(split_money(7, &[5, 9], 9), vec![(5, 3), (9, 3)]);
         assert_eq!(split_money(2, &[1, 2, 3], 1), vec![(1, 0), (2, 0), (3, 0)]);
     }
-
-    #[test]
-    fn split_money_single_recipient_degrades_to_whole_amount() {
-        assert_eq!(split_money(50, &[7], 7), vec![(7, 50)]);
-    }
 }

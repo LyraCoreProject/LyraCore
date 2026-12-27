@@ -768,15 +768,10 @@ mod tests {
     }
 
     #[test]
-    fn eventai_source_profile_is_no_longer_a_flag() {
+    fn an_unknown_flag_is_refused_by_name() {
         assert_eq!(
-            refusal(&[
-                "--dump",
-                "source.sqlite",
-                "--eventai-profile",
-                "vmangos-4641790"
-            ]),
-            "unknown arg: --eventai-profile"
+            refusal(&["--dump", "source.sqlite", "--no-such-flag", "value"]),
+            "unknown arg: --no-such-flag"
         );
     }
 

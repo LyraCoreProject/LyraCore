@@ -131,9 +131,7 @@ those edits.
   in.
 - **Debug commands are compiled in.** They can change Characters and the world, and each one requires
   the Operator's identity. The HTTP port they use, 3000 unless you chose another one, listens on your
-  own machine only. It refuses web pages on other sites, and only the Operator can create a database
-  through it. Other users of the same machine can still connect to it, so do not run a Realm on a
-  machine you share with people you do not trust.
+  own machine only. It refuses web pages on other sites, and every request without the Operator's token.
 - **A new Account can use `.speed` and `.tele` unless you turn that off.** These Alpha Test Tools let
   any player run faster and teleport to a fixed list of outdoor places. A Realm setting, on at first,
   decides whether a new Account gets them. To create Accounts without them, run this in the project
@@ -273,7 +271,8 @@ source, which stays under Apache 2.0 with the LLVM exception.
 
 ## Report a problem
 
-Look in [Troubleshooting](./troubleshooting.md) first. Then open a
+Look in [Troubleshooting](./troubleshooting.md) first. If you use a coding agent, it can
+[look for the cause and draft the report](../SUPPORT.md#let-your-coding-agent-look-into-it). Otherwise open a
 [GitHub issue](https://github.com/LyraCoreProject/LyraCore/issues) with:
 
 - the Release version, which is part of the folder name under `~/.local/share/lyracore/releases/`;
@@ -302,6 +301,16 @@ steps.
 - Pets keep up with their owners in Stormwind, Orgrimmar and other cities that stand on a model above
   the terrain. In 0.1.1 they ran into walls and fell far behind. **Action:** most of this needs a new
   import, which is optional. ([#2196](https://github.com/LyraCoreProject/LyraCore/pull/2196))
+
+### Running a Realm
+
+- The HTTP port answers only the Operator. In 0.1.1, programs and other users on the same machine could
+  read Characters, mail and nearby chat through it. **Action:** a program of your own that uses the port
+  must [send the Operator's token](./troubleshooting.md#a-command-says-only-the-operator-may-use-this-port).
+  ([#2202](https://github.com/LyraCoreProject/LyraCore/pull/2202))
+- **Action:** if you run the Host from your own service, [give it the Operator's token
+  first](./updating.md#you-run-the-host-from-your-own-service). Otherwise it refuses everyone.
+  ([#2202](https://github.com/LyraCoreProject/LyraCore/pull/2202))
 
 ## All changes in 0.1.1
 
@@ -523,6 +532,10 @@ them up.
 
 #### Watching the Realm
 
+- `lyracore` commands that use the Realm, such as `sql`, `account` and `import`, refuse a program on the
+  HTTP port that is not the project's own Host. On Linux they also accept [a Host that a service of your
+  own runs](./native-operations.md#establish-the-target), if it runs as your user.
+  ([cli#152](https://github.com/LyraCoreProject/lyracore-cli/pull/152))
 - The Module log names each Character whose movement is not possible in the game, with the kind, the
   count and the place. It writes at most one line a minute for each Character and kind. The Realm does
   not refuse the movement, and [a line alone does not prove

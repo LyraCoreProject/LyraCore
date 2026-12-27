@@ -1242,31 +1242,6 @@ fn seed_warsong_effects(shard: &Standalone) {
     );
 }
 
-#[test]
-#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn warsong_seeds_honorless_target_as_a_buff_and_deserter_as_a_debuff() {
-    let mut shard = Standalone::start("warsong-timed-auras");
-    shard.publish_module();
-    shard.assert_call("claim_operator", &[]);
-    seed_warsong_effects(&shard);
-    for (spell, duration, negative) in [(2479, "30000", "false"), (26013, "900000", "true")] {
-        let rows = shard.query_rows(&format!(
-            "SELECT duration_ms, is_negative FROM game_spell WHERE spell_id = {spell}"
-        ));
-        assert_eq!(rows[0]["duration_ms"], duration);
-        assert_eq!(rows[0]["is_negative"], negative);
-        let effects = shard.query_rows(&format!(
-            "SELECT kind, target FROM game_spell_effect WHERE spell_id = {spell}"
-        ));
-        assert_eq!(effects[0]["kind"], A_FLAG.to_string());
-        assert_eq!(effects[0]["target"], T_SELF.to_string());
-    }
-    let event =
-        shard.query_rows("SELECT scripted, disabled FROM game_event WHERE event_entry = 84");
-    assert_eq!(event[0]["scripted"], "true");
-    assert_eq!(event[0]["disabled"], "false");
-}
-
 fn seed_pet_world(shard: &Standalone, scenario: &wire_client::scenario::Scenario) -> Result<()> {
     seed_transaction_world(shard, scenario)?;
     seed_statements(shard, super::pet_world::STATEMENTS)

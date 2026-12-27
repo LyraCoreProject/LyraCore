@@ -809,7 +809,7 @@ SELECT id, money, cod, item_entry FROM game_mail WHERE recipient_guid = N;
 ```
 
 ```
-spacetime call <shard> operator_delete_oldest_mail 'N' <count> false
+spacetime --config-path .lyracore/native-cli.toml call -s http://127.0.0.1:3000 <shard> operator_delete_oldest_mail 'N' <count> false
 ```
 
 With `false` it deletes only plain letters, oldest first, each with its Mail Timer and Item Text,
@@ -2265,6 +2265,10 @@ sudo systemctl status spacetimedb-standalone
 sudo journalctl -u spacetimedb-standalone --no-pager -n 100
 sudo tail -n 100 /var/log/lyracore/spacetimedb-standalone.log
 ```
+
+`lyracore` commands that use the Realm, such as `sql`, `account` and `import`, refuse a node that runs as
+another user, and this unit runs as `lyracore`.
+[Publish and restart](native-operations.md#publish-and-restart) says what to use instead.
 
 After you replace the binary, restart the unit and repeat those checks. Never delete
 `/var/lib/lyracore/spacetimedb` during an upgrade: it is the node's database state. The unit binds

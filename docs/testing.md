@@ -138,6 +138,9 @@ about a third less time. It also does a Shard Start of its own when a test resta
 that `native-host.yml` last built from the same inputs, and upstream when there is none. A test must pass
 on both.
 
+The Native Host refuses a caller without the Operator's token before the Module sees the call. A test of
+what the Module refuses such a caller uses `Standalone::start_for_strangers`, which always runs upstream.
+
 CI builds the Module first, so a build failure shows before any fixture starts. To run a whole target the
 same way:
 
@@ -149,7 +152,8 @@ cargo test -p lyracore-module --test weather -- --ignored
 The Deadmines targets need the separately installed dungeons Package, so CI skips them.
 `scripts/durable-test-targets.py` assigns targets to the CI jobs by the durations in
 `.github/durable-test-seconds.json`; refresh them with `scripts/durable-test-seconds.py RUN_ID...`; its
-`--help` says how. One job owns `native_conformance`, whose weight is set by hand in that file.
+`--help` says how. The last job runs only the white melee rolls of `native_conformance`, one test of 15 to
+25 minutes; the other jobs skip it. On `main`, a `scoreboard` job joins the tier 1 evidence of both.
 The workflow builds the fixture Module in one job. The other jobs read it from
 `LYRACORE_TEST_FIXTURE_MODULE`; without that variable a test builds the Module itself.
 `native_debug_gate` always builds the Module, with other features, and this replaces the fixture in

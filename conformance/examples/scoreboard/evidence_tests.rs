@@ -527,8 +527,18 @@ fn changed_harnesses_or_scenario_hashes_cannot_claim_fixes_or_regressions() {
     }
 }
 
+// The audit example's own tests replay the whole catalogue; two Behaviors keep these fast.
 fn replay_fixture(path: &Path) -> Result<(FeatureLedger, Report)> {
-    let (ledger, _) = audit_example();
+    let ledger = FeatureLedger::from_sources([
+        (
+            "connection/connection_identity.toml",
+            include_str!("../../features/connection/connection_identity.toml"),
+        ),
+        (
+            "taxi/taxi_single_hop.toml",
+            include_str!("../../features/taxi/taxi_single_hop.toml"),
+        ),
+    ])?;
     replay_fixture_for(path, ledger)
 }
 
@@ -597,18 +607,8 @@ fn replay_fixture_for(path: &Path, ledger: FeatureLedger) -> Result<(FeatureLedg
 fn audit_of_listed_scenarios_passes_when_the_catalogue_holds_more() -> Result<()> {
     let directory = scratch::Scratch::new("listed-replay-test")?;
     let path = directory.join("current.json");
-    let ledger = FeatureLedger::from_sources([
-        (
-            "connection/connection_identity.toml",
-            include_str!("../../features/connection/connection_identity.toml"),
-        ),
-        (
-            "taxi/taxi_single_hop.toml",
-            include_str!("../../features/taxi/taxi_single_hop.toml"),
-        ),
-    ])?;
+    let (ledger, report) = replay_fixture(&path)?;
     assert!(ledger.scenario_ids().len() < wire_client::catalogue::ENTRIES.len());
-    let (ledger, report) = replay_fixture_for(&path, ledger)?;
     std::fs::write(&path, serde_json::to_vec(&report)?)?;
     std::fs::write(path.with_extension("md"), markdown(&report, "current")?)?;
     Report::load(&path, "conformance_audit", &ledger)?.verify_capture(&path)?;

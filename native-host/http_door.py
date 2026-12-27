@@ -1,5 +1,5 @@
-"""Checks that the HTTP port refuses web pages of other sites, and that only the Operator creates a
-database. Every Host that a check starts proves that the Operator can."""
+"""Checks that the HTTP port refuses web pages of other sites and everyone but the Operator. Every other
+check proves that the Operator gets an answer, and the Shard checks that Peer Shards reach each other."""
 
 from http.client import HTTPConnection
 import json
@@ -38,19 +38,31 @@ def check_other_sites(host):
 def check_strangers(host):
     mode = stat.S_IMODE(host.operator_token.stat().st_mode)
     assert mode == 0o600, f'the file with the token of the Operator has mode {mode:o}'
-    module = host.module.read_bytes()
     used = f'/v1/database/{host.database}'
     new = f'{used}-stranger'
-    issued = json.loads(host.request('/v1/identity', b'', 'POST', authenticated=False))['token']
+    issued = json.loads(host.request('/v1/identity', b'', 'POST'))['token']
     for token in (None, issued):
-        for method, path, reason in [
-            ('PUT', new, 'Only the Operator'),
-            ('POST', '/v1/database', 'Only the Operator'),
-            ('PUT', used, 'not authorized'),
-            ('PUT', f'{used}?clear=true', 'not authorized'),
+        for method, path, headers, body in [
+            ('GET', f'{used}/subscribe?compression=None', WEBSOCKET, b''),
+            ('POST', f'{used}/sql', {}, b'SELECT * FROM game_character'),
+            ('POST', f'{used}/call/claim_operator', {}, b'[]'),
+            ('GET', f'{used}/schema?version=10', {}, b''),
+            ('GET', '/v1/metrics', {}, b''),
+            ('POST', '/v1/identity', {}, b''),
+            ('PUT', new, {}, b'\0asm'),
+            ('POST', '/v1/database', {}, b'\0asm'),
+            ('PUT', used, {}, b'\0asm'),
+            ('PUT', f'{used}?clear=true', {}, b'\0asm'),
         ]:
-            status, answer = send(host, method, path, token, module)
-            assert status == 403 and reason in answer, (method, path, status, answer)
+            status, answer = send(host, method, path, token, body, headers)
+            assert status == 403 and 'Only the Operator' in answer, (method, path, status, answer)
+    # The `spacetime` CLI sends no token with these, and a browser none with its preflight request.
+    for method, path in [('GET', '/v1/ping'), ('GET', f'{used}/identity'), ('GET', f'{used}/names'),
+                         ('OPTIONS', f'{used}/sql')]:
+        status, answer = send(host, method, path)
+        assert status == 200, (method, path, status, answer)
+    status, answer = send(host, 'POST', f'{used}/call-from-database/claim_operator', issued)
+    assert status == 401, f'a stranger called as a Peer Shard: {status} {answer}'
     status, answer = send(host, 'GET', f'{new}/identity')
     assert status == 404, f'a refused publish kept its name: {status} {answer}'
 

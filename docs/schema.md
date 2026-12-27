@@ -1108,10 +1108,11 @@ Each Shard has its own queue. The Operator reads it and answers on the Shard tha
 Character:
 
 ```sh
-spacetime sql <shard> 'SELECT character_guid, ticket_number, category, message, answer FROM game_gm_ticket'
-spacetime call <shard> complete_gm_ticket '"<name>"' '"<answer>"'
-spacetime call <shard> close_gm_ticket '"<name>"'
-spacetime call <shard> set_gm_ticket_system <enabled> <min level>
+spacetime --config-path .lyracore/native-cli.toml sql -s http://127.0.0.1:3000 <shard> \
+  'SELECT character_guid, ticket_number, category, message, answer FROM game_gm_ticket'
+spacetime --config-path .lyracore/native-cli.toml call -s http://127.0.0.1:3000 <shard> complete_gm_ticket '"<name>"' '"<answer>"'
+spacetime --config-path .lyracore/native-cli.toml call -s http://127.0.0.1:3000 <shard> close_gm_ticket '"<name>"'
+spacetime --config-path .lyracore/native-cli.toml call -s http://127.0.0.1:3000 <shard> set_gm_ticket_system <enabled> <min level>
 ```
 
 `complete_gm_ticket` leaves the ticket in the Character's ticket window with the answer, which can

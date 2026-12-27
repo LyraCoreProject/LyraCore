@@ -93,6 +93,7 @@ def main():
         'compile_cache': 'crates/core/src/host/wasmtime/compile_cache.rs',
         'dev_modules': 'crates/core/src/host/wasmtime/dev_modules.rs',
         'http_door': 'crates/client-api/src/http_door.rs',
+        'http_door_tests': 'crates/standalone/src/native_http_door_tests.rs',
         'mod': 'crates/standalone/src/native_world.rs',
         'feed': 'crates/standalone/src/native_feed.rs',
         'stop': 'crates/standalone/src/native_stop.rs',

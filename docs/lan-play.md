@@ -155,16 +155,14 @@ The HTTP port is for the Operator. Game clients never use it.
 - It refuses a request that the browser marks as coming from a web page on another site.
 - It refuses a request that is not addressed to `localhost`, a loopback address or the address it
   listens on.
-- Browsers do not mark a plain `GET`, such as a request for an image. The port answers such a request,
-  but the web page cannot read the answer.
-- Only the Operator can create a database through it.
+- It refuses every program and user on the same machine that does not send the Operator's token. Without
+  the token it answers only a health check (`/v1/ping`), the name and identity of the Realm's database,
+  a browser's question about which requests a page may send, and a call from one Shard to another, which
+  must carry a token that this Host signed.
 - Debug commands are still compiled into every 0.1 Release. They can change Characters and the world, and
   each one requires the Operator's identity.
 - A Package that contains Rust can add commands of its own. Core does not check those commands, so read
   them before you run a Source Checkout, or build a Custom Release, with such a Package.
-- Other programs and users on the same machine can still connect to the port. They can read
-  Characters, mail and nearby chat without a password. Run the Realm on a machine whose users you
-  trust.
 
 ### Operator credentials
 

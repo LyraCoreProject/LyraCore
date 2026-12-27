@@ -9,7 +9,7 @@ use support::{poll_until, Standalone};
 #[test]
 #[ignore = "requires SpacetimeDB 2.14.0 and the Wasm toolchain"]
 fn logon_renews_expired_sessions_and_the_scheduler_reaps_only_expired_rows() {
-    let mut standalone = Standalone::start("session-expiry");
+    let mut standalone = Standalone::start_for_strangers("session-expiry");
     standalone.publish_module();
     standalone.assert_call("claim_operator", &[]);
     standalone.assert_call("install_guid_range", &["0"]);
