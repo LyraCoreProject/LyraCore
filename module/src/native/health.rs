@@ -207,7 +207,7 @@ pub(super) fn special_info(
     unit: &WorldEntity,
 ) -> codec::update_mask::UpdateMaskValues {
     let main = if unit.is_player() {
-        crate::combat::main_hand_sheet(ctx, unit)
+        crate::combat::main_hand_damage(ctx, unit, false)
     } else {
         let (low, high) = crate::combat::swing_range_ctx(ctx, unit);
         [low as f32, high as f32]
