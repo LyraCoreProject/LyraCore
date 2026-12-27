@@ -227,7 +227,8 @@ Such an issue holds everything you need to build it. There may be none.
 The same rules hold for both:
 
 - Open a draft pull request that says `Closes #N` within 24 hours, or the claim ends.
-- You can hold two claims at a time.
+- You can hold five unfinished claims at a time. A claim stops counting when your pull request that says
+  `Closes #N` is marked ready for review. It counts again if the pull request returns to draft.
 - Comment `/release` on the issue to give it up.
 
 A pull request that closes a gap also removes the gap's `[[known_gaps]]` entry.
