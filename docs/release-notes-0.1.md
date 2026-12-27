@@ -15,18 +15,6 @@ LyraCore is not affiliated with, endorsed by or sponsored by Blizzard Entertainm
 Warcraft is a trademark of Blizzard Entertainment, Inc. LyraCore ships no game client and no game
 files: you need your own 1.12.1 client.
 
-## What is new in 0.1.2
-
-To move a Realm from 0.1.1, follow [Updating a Realm](./updating.md#from-011-to-012).
-
-- The HTTP port answers only the Operator. In 0.1.1, programs and other users on the same machine could
-  read Characters, mail and nearby chat through it. **Action:** a program of your own that uses the port
-  must [send the Operator's token](./troubleshooting.md#a-command-says-only-the-operator-may-use-this-port).
-  ([#2202](https://github.com/LyraCoreProject/LyraCore/pull/2202))
-- **Action:** if you run the Host from your own service, [give it the Operator's token
-  first](./updating.md#you-run-the-host-from-your-own-service). Otherwise it refuses everyone.
-  ([#2202](https://github.com/LyraCoreProject/LyraCore/pull/2202))
-
 ## What is new in 0.1.1
 
 To move a Realm from 0.1.0, follow [Updating a Realm](./updating.md#from-010-to-011). Accounts,
@@ -301,6 +289,22 @@ Report a security problem in a private message to a maintainer on the
 [`SECURITY.md`](../SECURITY.md) says what counts as one.
 [Getting help](../SUPPORT.md) says what we support. LyraCore is maintained by a few people in their
 spare time, so an answer can take a while.
+
+## All changes in 0.1.2
+
+This list has every change from 0.1.1 that a player, an Operator or a Package author can notice. Entries
+marked **Action** need a step from you. [Updating a Realm](./updating.md#from-011-to-012) has those
+steps.
+
+### Running a Realm
+
+- The HTTP port answers only the Operator. In 0.1.1, programs and other users on the same machine could
+  read Characters, mail and nearby chat through it. **Action:** a program of your own that uses the port
+  must [send the Operator's token](./troubleshooting.md#a-command-says-only-the-operator-may-use-this-port).
+  ([#2202](https://github.com/LyraCoreProject/LyraCore/pull/2202))
+- **Action:** if you run the Host from your own service, [give it the Operator's token
+  first](./updating.md#you-run-the-host-from-your-own-service). Otherwise it refuses everyone.
+  ([#2202](https://github.com/LyraCoreProject/LyraCore/pull/2202))
 
 ## All changes in 0.1.1
 
