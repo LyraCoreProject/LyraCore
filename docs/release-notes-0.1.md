@@ -15,6 +15,18 @@ LyraCore is not affiliated with, endorsed by or sponsored by Blizzard Entertainm
 Warcraft is a trademark of Blizzard Entertainment, Inc. LyraCore ships no game client and no game
 files: you need your own 1.12.1 client.
 
+## What is new in 0.1.2
+
+To move a Realm from 0.1.1, follow [Updating a Realm](./updating.md#from-011-to-012).
+
+- The HTTP port answers only the Operator. In 0.1.1, programs and other users on the same machine could
+  read Characters, mail and nearby chat through it. **Action:** a program of your own that uses the port
+  must [send the Operator's token](./troubleshooting.md#a-command-says-only-the-operator-may-use-this-port).
+  ([#2202](https://github.com/LyraCoreProject/LyraCore/pull/2202))
+- **Action:** if you run the Host from your own service, [give it the Operator's token
+  first](./updating.md#you-run-the-host-from-your-own-service). Otherwise it refuses everyone.
+  ([#2202](https://github.com/LyraCoreProject/LyraCore/pull/2202))
+
 ## What is new in 0.1.1
 
 To move a Realm from 0.1.0, follow [Updating a Realm](./updating.md#from-010-to-011). Accounts,
@@ -509,13 +521,10 @@ them up.
 
 #### Watching the Realm
 
-- The HTTP port answers only the Operator, also for programs and users on the same machine. **Action:** a
-  program of your own that uses the port must
-  [send the Operator's token](./troubleshooting.md#a-command-says-only-the-operator-may-use-this-port).
-  ([#2101](https://github.com/LyraCoreProject/LyraCore/issues/2101))
-- `lyracore` commands that use the Realm, such as `sql`, `account` and `import`, work only with a Host that
-  `lyracore start` or `dev up` started in the same project. [For another Host](./native-operations.md#publish-and-restart),
-  use `spacetime --config-path`. ([#2101](https://github.com/LyraCoreProject/LyraCore/issues/2101))
+- `lyracore` commands that use the Realm, such as `sql`, `account` and `import`, refuse a program on the
+  HTTP port that is not the project's own Host. On Linux they also accept [a Host that a service of your
+  own runs](./native-operations.md#establish-the-target), if it runs as your user.
+  ([cli#152](https://github.com/LyraCoreProject/lyracore-cli/pull/152))
 - The Module log names each Character whose movement is not possible in the game, with the kind, the
   count and the place. It writes at most one line a minute for each Character and kind. The Realm does
   not refuse the movement, and [a line alone does not prove

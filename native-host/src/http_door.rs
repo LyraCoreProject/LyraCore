@@ -48,7 +48,7 @@ pub async fn know_operator(
     read_operator(ctx, Path::new(&path)).await
 }
 
-/// The first start makes the token, which only the user that runs the Host can read.
+/// If the file is missing, this writes the token of a new Operator, who owns no existing Realm.
 pub async fn read_operator(
     ctx: &(impl NodeDelegate + ControlStateDelegate + ?Sized),
     path: &Path,

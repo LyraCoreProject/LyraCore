@@ -31,7 +31,9 @@ Record these facts before a write:
 - `LYRACORE_NATIVE_DATABASE`, `LYRACORE_NATIVE_LOGON_ADDR` and `LYRACORE_NATIVE_WORLD_ADDR`.
 - `LYRACORE_NATIVE_OPERATOR_TOKEN`, the path of the file with the Operator's token. The Host writes
   the file at its first start if there is none. Only the owner of that token can use the HTTP port, so
-  nobody can publish to a Host without this variable or read from it.
+  nobody can publish to a Host without this variable or read from it. For a Realm that exists, the file
+  must hold the token that published it before the Host starts. Otherwise the Host makes a new Operator,
+  who does not own the Realm.
 - Published `game_realm.address`, the private publisher configuration path and file permissions.
 - Any other Realm on the machine, so its processes, ports and data stay outside the operation.
 
