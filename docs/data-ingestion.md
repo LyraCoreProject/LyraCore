@@ -580,14 +580,16 @@ At each point of a raised cell, the ground is the floor on the largest surface: 
 walker reaches the most floor in the whole city without a jump. So a street wins over the tunnel under
 it, and neighbouring cells agree. If two floors at a point belong to the same surface, the lower one is
 the ground: a street stays open under its overpass, but a cellar with stairs cuts the floor over it. A
-canal bed under water joins no street, so a bridge wins over it. A face that looks down, or a floor
+canal bed under water joins no street, and it is the ground only where no larger surface lies over it. A
+roof that is level with a neighbouring terrace joins that terrace. A face that looks down, or a floor
 without standing room, is never the ground.
 
 Steep terrain and terrain holes do not block a point that has a raised floor. Where no floor covers a
 point, the terrain stays the ground and blocks as usual.
 
-A Realm gets a change to this rule only from a new navigation import. Navigation Coverage derives each
-cell alone and never raises one.
+A Realm gets a change to this rule only from a new navigation import. The result depends on the import
+slice, because `--box` can cut a city and make its surfaces smaller. Navigation Coverage derives each
+cell alone and never raises one, so where it is enabled it can block a raised street.
 
 ### Navigation Coverage
 

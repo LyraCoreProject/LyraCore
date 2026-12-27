@@ -1532,17 +1532,23 @@ pub fn high_floors(
             let index = collar_index(node % WALK_DIM + 1, node / WALK_DIM + 1);
             let levels = &mut levels[index];
             levels.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
-            let above = levels.iter().skip(1).map(|level| level.0);
-            levels
+            let mut floors: Vec<_> = levels
                 .iter()
-                .zip(above.chain([f32::INFINITY]))
-                .filter(|((z, faces_up), above)| *faces_up && above - z >= WALK_HEIGHT)
-                .map(|(&(z, _), _)| HighFloor {
+                .enumerate()
+                .filter(|&(i, &(z, faces_up))| {
+                    // The back of a two-sided floor takes no standing room from it.
+                    let blocks =
+                        |above: &f32| *above > z + FLOOR_EPSILON_YD && *above < z + WALK_HEIGHT;
+                    faces_up && !levels[i + 1..].iter().any(|(above, _)| blocks(above))
+                })
+                .map(|(_, &(z, _))| HighFloor {
                     z,
                     submerged: water[index] > z + WALK_HEIGHT,
                     extent: 0,
                 })
-                .collect()
+                .collect();
+            floors.dedup_by(|a, b| a.z - b.z <= FLOOR_EPSILON_YD);
+            floors
         })
         .collect();
     let covered = nodes.iter().filter(|floors| !floors.is_empty()).count();
@@ -1763,6 +1769,9 @@ pub fn derive_cell_on(
     };
 
     let (_, triangles) = split_liquids(tris);
+    if raised.is_none() && triangles.is_empty() {
+        return None;
+    }
     // Obstruction tops reach only 127 yards above `base_z`, so it follows a raised floor.
     let (base_z, walk_ground, obs_ground) = if let Some(floors) = raised {
         let floor = floors.iter().flatten().copied().fold(f32::MAX, f32::min);

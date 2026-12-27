@@ -71,10 +71,11 @@ fn floors_in(cell: (u16, u16), heights: &[f32], triangles: &[VmapTri]) -> Option
     high_floors(cell.0, cell.1, heights, triangles)
 }
 
-fn shifted(triangles: &[VmapTri], cells: i8) -> Vec<VmapTri> {
+fn shifted(triangles: &[VmapTri], (cells_x, cells_y): (u16, u16)) -> Vec<VmapTri> {
     let mut triangles = triangles.to_vec();
     for vertex in triangles.iter_mut().flat_map(|t| &mut t.verts) {
-        vertex[0] -= f32::from(cells) * CELL_SIZE;
+        vertex[0] -= f32::from(cells_x) * CELL_SIZE;
+        vertex[1] -= f32::from(cells_y) * CELL_SIZE;
     }
     triangles
 }
@@ -91,7 +92,7 @@ fn ground_beside(next: &[VmapTri], heights: &[f32], triangles: &[VmapTri]) -> Op
 fn derive(heights: &[f32], triangles: &[VmapTri]) -> Option<NavCellData> {
     let (cx, cy) = cell();
     let far_above = level((0, 0), (EDGE, EDGE), PLATE_Z + 300.0, WMO);
-    let ground = ground_beside(&shifted(&far_above, 1), heights, triangles);
+    let ground = ground_beside(&shifted(&far_above, (1, 0)), heights, triangles);
     derive_cell_on(cx, cy, Some(heights), triangles, ground.as_ref())
 }
 
@@ -281,7 +282,7 @@ fn a_street_runs_straight_over_a_cellar_or_tunnel() {
 fn a_street_that_is_wide_only_in_the_next_cell_is_the_ground() {
     let street = level((0, 0), (EDGE, EDGE), STREET_Z, WMO);
     let end = level((0, 0), (15, EDGE), STREET_Z, WMO);
-    let next_street = shifted(&street, 1);
+    let next_street = shifted(&street, (1, 0));
     let to_next = level((16, 20), (EDGE, 30), STREET_Z, WMO);
     let yard = level((0, 0), (EDGE, EDGE), STREET_Z - 12.0, WMO);
     let ground = ground_beside(
@@ -293,6 +294,7 @@ fn a_street_that_is_wide_only_in_the_next_cell_is_the_ground() {
     let height = |x: usize, y: usize| ground[(y + 1) * (WALK_DIM + 2) + x + 1].unwrap();
     assert!((height(40, 25) - STREET_Z).abs() < 0.01);
     assert!((height(40, 50) - (STREET_Z - 12.0)).abs() < 0.01);
+    assert!((height(WALK_DIM, 50) - STREET_Z).abs() < 0.01, "the collar");
 }
 
 #[test]
@@ -336,7 +338,7 @@ fn a_street_over_a_buried_slope_is_the_ground_beside_a_plate_of_two_cells() {
         let floors = floors_in((cx, cy), &slope, &street).expect("the slope can be buried");
         let mut cells = HashMap::from([((cx, cy), floors)]);
         for i in 1..=flat_cells {
-            let tris = shifted(&street, i as i8);
+            let tris = shifted(&street, (i, 0));
             let floors = floors_in((cx + i, cy), &[PLATE_Z; 145], &tris).expect("a plate");
             cells.insert((cx + i, cy), floors);
         }
@@ -351,4 +353,79 @@ fn a_street_over_a_buried_slope_is_the_ground_beside_a_plate_of_two_cells() {
 fn a_cell_on_its_own_keeps_the_terrain_as_the_ground() {
     let (cx, cy) = cell();
     assert!(derive_cell(cx, cy, Some(&[PLATE_Z; 145]), &walled_floor(35.0)).is_none());
+}
+
+#[test]
+fn a_two_sided_floor_is_open_in_either_triangle_order() {
+    let street = level((0, 0), (EDGE, EDGE), STREET_Z, WMO);
+    let reversed = underside((0, 0), (EDGE, EDGE), STREET_Z);
+    let next = shifted(&street, (1, 0));
+    for triangles in [[street, reversed], [reversed, street]] {
+        let ground = ground_beside(&next, &[PLATE_Z; 145], &triangles.concat());
+        let ground = ground.expect("the street is a floor");
+        assert!(ground
+            .iter()
+            .all(|z| z.is_some_and(|z| (z - STREET_Z).abs() < 0.01)));
+    }
+}
+
+#[test]
+fn a_two_sided_deck_carries_the_route_across_a_canal() {
+    let deck = level((20, 26), (43, 38), STREET_Z + 0.3, WMO);
+    let reversed = underside((20, 26), (43, 38), STREET_Z + 0.3);
+    for bridge in [[deck, reversed], [reversed, deck]] {
+        assert!(route(&canal(&bridge.concat()), (10, 32), (54, 32)).is_some());
+    }
+}
+
+#[test]
+fn a_doubled_yard_is_not_wider_than_the_street() {
+    let street = level((0, 0), (EDGE, EDGE), STREET_Z, WMO);
+    let yard = level((0, 0), (EDGE, 45), STREET_Z - 12.0, WMO);
+    let far_above = shifted(&level((0, 0), (EDGE, EDGE), PLATE_Z + 300.0, WMO), (1, 0));
+    let triangles = [street, yard, yard].concat();
+    let ground = ground_beside(&far_above, &[PLATE_Z; 145], &triangles).expect("a raised cell");
+    let height = ground[21 * (WALK_DIM + 2) + 21].expect("a floor");
+    assert!((height - STREET_Z).abs() < 0.01);
+}
+
+#[test]
+fn a_street_that_goes_on_along_y_is_the_ground_up_to_the_collar() {
+    let (cx, cy) = cell();
+    let street = level((0, 0), (EDGE, EDGE), STREET_Z, WMO);
+    let yard = level((0, 0), (EDGE, EDGE), STREET_Z - 12.0, WMO);
+    let end = level((20, 32), (30, EDGE), STREET_Z, WMO);
+    let floors = |cell, triangles: &[VmapTri]| {
+        floors_in(cell, &[PLATE_Z; 145], triangles).expect("a cell of the plate")
+    };
+    let mut grounds = raised_grounds(HashMap::from([
+        ((cx, cy), floors((cx, cy), &[end, yard].concat())),
+        (
+            (cx, cy + 1),
+            floors((cx, cy + 1), &shifted(&street, (0, 1))),
+        ),
+    ]));
+    let ground = grounds.remove(&(cx, cy)).expect("the cell is raised");
+    let next = grounds
+        .remove(&(cx, cy + 1))
+        .expect("the next cell is raised");
+    // Index 0 and WALK_DIM + 1 are the collar.
+    let height = |ground: &RaisedGround, x: usize, y: usize| {
+        let z = ground[y * (WALK_DIM + 2) + x].expect("a floor");
+        (z - STREET_Z).round() as i32
+    };
+    assert_eq!(height(&ground, 25, WALK_DIM), 0, "the street");
+    assert_eq!(height(&ground, 50, WALK_DIM), -12, "the yard");
+    assert_eq!(height(&ground, 50, WALK_DIM + 1), 0, "the next cell");
+    assert_eq!(height(&next, 25, 0), 0, "the street in the first cell");
+    assert_eq!(height(&next, 50, 0), -12, "the yard in the first cell");
+    assert_eq!(height(&ground, 50, 0), -12, "no raised cell on this side");
+}
+
+#[test]
+fn liquid_alone_leaves_a_steep_cell_to_the_terrain() {
+    let (cx, cy) = cell();
+    let cliff: [f32; 145] = std::array::from_fn(|i| if i < 72 { PLATE_Z } else { STREET_Z });
+    let water = level((0, 0), (EDGE, EDGE), WATER_Z, WATER);
+    assert!(derive_cell(cx, cy, Some(&cliff), &water).is_none());
 }
