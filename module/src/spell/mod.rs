@@ -109,7 +109,7 @@ pub(crate) use formulas::{
     add_flat_pool_bonus, apply_damage_pct, apply_signed_spell_mod, apply_spell_crit,
     apply_spell_mod, cost_gate_blocks, cost_refusal_reason, damaged_value, drain_shields,
     effect_amount, energized_value, healed_value, level_gate_blocks, rederive_pool, school_index,
-    should_arm_spell_retaliation, DISPEL_MAGIC, DISPEL_POISON,
+    DISPEL_MAGIC, DISPEL_POISON,
 };
 #[cfg(feature = "debug_reducers")]
 pub(crate) use power::spell_crit_bp;

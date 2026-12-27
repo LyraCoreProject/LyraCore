@@ -54,7 +54,7 @@ pub(crate) use area_target::{
 };
 pub use engage::AttackStart;
 pub(crate) use engage::{
-    answer_creature_assistance, answer_creature_help, apply_start_attack,
+    answer_creature_assistance, answer_creature_help, answers_attack, apply_start_attack,
     apply_start_ranged_attack, arm_creature_engagement, break_own_attacks, disarm_changed,
     disengage, disengage_keeping_tag, engage_passive_creature, enter_combat, enter_combat_with,
     is_engaged, is_hostile_target, may_harm, may_help, refresh_leash, relation, request_attack,

@@ -4,12 +4,10 @@ use spacetimedb::ReducerContext;
 
 use crate::game_world_entity;
 
-use crate::game_melee_attack;
-
 use super::formulas::{drain_mana_shields, ManaShield};
 use super::{
-    add_flat_pool_bonus, bonuses, drain_shields, rederive_pool, shed_auras,
-    should_arm_spell_retaliation, A_ABSORB, COMBAT_ATTACK_POWER,
+    add_flat_pool_bonus, bonuses, drain_shields, rederive_pool, shed_auras, A_ABSORB,
+    COMBAT_ATTACK_POWER,
 };
 use crate::{game_aura, game_spell, Aura};
 use lyracore_shared::packing::power_type;
@@ -29,9 +27,7 @@ pub(crate) fn arm_spell_retaliation(ctx: &ReducerContext, caster_guid: u64, targ
         return;
     }
     crate::combat::engage_passive_creature(ctx, target_guid, caster_guid);
-    let melee = ctx.db.game_melee_attack();
-    let already_engaged = melee.attacker_guid().find(target_guid).is_some();
-    if should_arm_spell_retaliation(caster.is_player(), target.is_player(), already_engaged) {
+    if crate::combat::answers_attack(ctx, &caster, &target) {
         crate::combat::arm_creature_engagement(ctx, target_guid, caster_guid, false);
     }
 }

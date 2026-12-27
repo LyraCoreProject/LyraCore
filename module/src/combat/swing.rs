@@ -282,8 +282,7 @@ fn within_moving_reach(ctx: &ReducerContext, attacker: &WorldEntity, target: &Wo
 // Unit::AttackerStateUpdate calls AttackedBy even on a miss. Waiting for
 // the next melee tick lets proximity aggro choose a bystander first.
 fn retaliate_to_swing(ctx: &ReducerContext, attacker: &WorldEntity, target: &WorldEntity) {
-    if attacker.is_player()
-        && !target.is_player()
+    if answers_attack(ctx, attacker, target)
         && ctx
             .db
             .game_melee_attack()
@@ -2213,7 +2212,6 @@ pub fn ranged_impact(ctx: &ReducerContext, shot: RangedImpactSchedule) {
     }
     let outcome = damage.land(ctx, shot.attacker_guid, shot.target_guid, hit);
     if strike
-        && attacker.is_player()
         && !outcome.killed
         && ranged_spell.is_some_and(|spell| spell.speed_yps > 0.0 && spell.allows_initial_threat())
     {

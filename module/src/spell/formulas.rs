@@ -69,14 +69,6 @@ pub(crate) fn apply_spell_crit(dmg: i32, is_crit: bool) -> i32 {
     }
 }
 
-pub(crate) fn should_arm_spell_retaliation(
-    caster_is_player: bool,
-    target_is_player: bool,
-    target_already_engaged: bool,
-) -> bool {
-    caster_is_player && !target_is_player && !target_already_engaged
-}
-
 // Damage logs carry one school index, so a multi-school mask uses its lowest bit.
 pub(crate) fn school_index(school_mask: u8) -> u8 {
     if school_mask == 0 {

@@ -4293,6 +4293,31 @@ function = "damage_adds_threat_but_only_nonpassive_creatures_retaliate"
 rung = "durable_module"
 
 [[tests]]
+path = "module/tests/creature_fights_back.rs"
+function = "a_creature_hit_in_melee_by_another_creature_hits_back_without_a_loot_tag"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/creature_fights_back.rs"
+function = "a_creature_hit_by_another_creatures_spell_hits_back_without_a_loot_tag"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/creature_fights_back.rs"
+function = "a_passive_creature_hit_by_another_creature_gains_threat_but_does_not_attack"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/creature_fights_back.rs"
+function = "a_creature_already_fighting_keeps_its_victim_when_another_creature_hits_it"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/creature_fights_back.rs"
+function = "a_characters_creature_keeps_no_threat_list_against_another_creature"
+rung = "durable_module"
+
+[[tests]]
 path = "module/tests/creature_reaction.rs"
 function = "natural_escape_from_passive_combat_restores_mounting_and_logout"
 rung = "durable_module"
