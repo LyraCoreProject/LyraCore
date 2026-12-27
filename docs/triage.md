@@ -68,7 +68,7 @@ Work from evidence. In rough order of value:
   enough. The file is `.lyracore/logs/spacetime.log`; it holds the Native Host and Module output.
 - The source. Map each error message and log line to code with `git grep`. A claim about cause
   needs a file and line.
-- Shard state through `spacetime sql` with `SELECT` statements only.
+- Shard state through `lyracore sql` with `SELECT` statements only.
 - The CLI source, when the failure is inside `./lyracore`. Clone it at the pin:
   `git clone --filter=blob:none https://github.com/LyraCoreProject/lyracore-cli .lyracore/triage/lyracore-cli`,
   then check out the SHA in `.lyracore-cli-rev`. Reuse the clone on later runs.
