@@ -470,14 +470,18 @@ pub fn number<T: std::str::FromStr>(row: &Row, column: &str) -> T {
         .unwrap_or_else(|_| panic!("{column} is not a number in {row:?}"))
 }
 
-#[track_caller]
-pub fn refused(shard: &Standalone, reducer: &str, args: &[&str], tag: &str) {
-    let output = shard.call(reducer, args);
-    let text = format!(
+pub fn output_text(output: &std::process::Output) -> String {
+    format!(
         "{}{}",
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
-    );
+    )
+}
+
+#[track_caller]
+pub fn refused(shard: &Standalone, reducer: &str, args: &[&str], tag: &str) {
+    let output = shard.call(reducer, args);
+    let text = output_text(&output);
     assert!(
         !output.status.success() && text.contains(tag),
         "{reducer} should refuse with {tag}: {text}"
@@ -888,4 +892,100 @@ pub fn give_active_mana(shard: &Standalone, guid: u64, mana: u32) {
         "UPDATE game_world_entity SET unit_bytes_0 = {}, power = {mana}, max_power = {mana} WHERE guid = {guid}",
         bytes & 0x00ff_ffff
     ));
+}
+
+/// A split Realm: a Realm Shard and two World Shards on one Host.
+pub struct SplitRealm {
+    pub shard: Standalone,
+    pub realm: String,
+    /// The default World Shard.
+    pub first: String,
+    pub second: String,
+}
+
+impl SplitRealm {
+    /// Publishes the three Shards and claims each one's Operator; none lists another yet.
+    pub fn publish(name: &str) -> Self {
+        let mut shard = Standalone::start_persistent(name);
+        shard.publish_module();
+        let realm = shard.shard_name().to_owned();
+        let first = format!("{realm}-first");
+        let second = format!("{realm}-second");
+        for world in [&first, &second] {
+            shard.publish_named_module_bytes(world, module_bytes());
+        }
+        let split = Self {
+            shard,
+            realm,
+            first,
+            second,
+        };
+        for database in [&split.realm, &split.first, &split.second] {
+            split.call(database, "claim_operator", &[]);
+        }
+        split
+    }
+
+    /// World Shards with the same Characters refuse each other's profiles and never report names.
+    pub fn delete_starting_characters(&self) {
+        for world in [&self.first, &self.second] {
+            for row in self
+                .shard
+                .query_database_rows(world, "SELECT guid FROM game_character")
+            {
+                self.call(world, "debug_delete_character", &[&row["guid"]]);
+            }
+        }
+    }
+
+    /// Lists both World Shards on the Realm Shard and gives it the Realm role.
+    pub fn list_worlds(&self) {
+        for world in [&self.first, &self.second] {
+            self.list_peer(&self.realm, world, "world");
+        }
+        self.set_role(&self.realm, "realm", &self.first);
+    }
+
+    /// Joins both World Shards to the Realm Shard; the second owns map 1.
+    pub fn join_worlds(&self) {
+        self.list_worlds();
+        self.call(
+            &self.realm,
+            "operator_set_map_owner",
+            &["1", &self.id(&self.second)],
+        );
+        for world in [&self.first, &self.second] {
+            self.list_peer(world, &self.realm, "realm");
+            self.set_role(world, "world", &self.realm);
+        }
+    }
+
+    pub fn list_peer(&self, database: &str, peer: &str, name: &str) {
+        self.call(
+            database,
+            "operator_add_peer_shard",
+            &[&self.id(peer), &format!("{name:?}")],
+        );
+    }
+
+    /// `role` is `realm` or `world`; `peer` must already be listed on `database`.
+    pub fn set_role(&self, database: &str, role: &str, peer: &str) {
+        self.call(
+            database,
+            "operator_set_shard_role",
+            &[&format!(r#"{{"some":{{"{role}":{}}}}}"#, self.id(peer))],
+        );
+    }
+
+    pub fn id(&self, database: &str) -> String {
+        database_identity(&self.shard, database)
+    }
+
+    pub fn call(&self, database: &str, reducer: &str, args: &[&str]) {
+        self.shard.assert_call_database(database, reducer, args);
+    }
+
+    pub fn count(&self, database: &str, query: &str) -> usize {
+        self.shard.query_database_rows(database, query).len()
+    }
 }
