@@ -149,13 +149,7 @@ async fn ask(port: SocketAddr, method: &str, path: &str, token: Option<&str>) ->
     send(port, method, path, token, b"").await
 }
 
-async fn send(
-    port: SocketAddr,
-    method: &str,
-    path: &str,
-    token: Option<&str>,
-    body: &[u8],
-) -> u16 {
+async fn send(port: SocketAddr, method: &str, path: &str, token: Option<&str>, body: &[u8]) -> u16 {
     let length = body.len();
     let token = token.map_or(String::new(), |token| {
         format!("Authorization: Bearer {token}\r\n")
