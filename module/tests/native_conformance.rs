@@ -711,7 +711,7 @@ fn packet(packet: &NativePacket, connection_id: u128, opcode: u16) -> wire_clien
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn operator_connection_enters_world_and_receives_pong() {
-    let (shard, guid, _) = fixture("native-conformance");
+    let (shard, guid, _) = fixture_in(Standalone::start_for_strangers("native-conformance"));
     let accounts = shard.query_rows("SELECT * FROM game_account");
     let mut anonymous = shard.connect_reducers_anonymous(&[]);
     let refused = anonymous

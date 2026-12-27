@@ -34,6 +34,10 @@ INCLUDE_CREATURES="${INCLUDE_CREATURES-}"
 DB="${DB:-lyracore}"
 # Bare spacetime commands can inherit a different node from the CLI configuration.
 SPACETIME_SERVER="${SPACETIME_SERVER:-http://127.0.0.1:3000}"
+# The importer reads the Operator's token from this file too.
+spacetime() {
+  command spacetime ${LYRACORE_SPACETIME_CONFIG_PATH:+--config-path "$LYRACORE_SPACETIME_CONFIG_PATH"} "$@"
+}
 q() { spacetime sql --server "$SPACETIME_SERVER" "$DB" "$1"; }
 call_q() { spacetime call --server "$SPACETIME_SERVER" "$DB" "$@"; }
 # CHECKED IMPORT HELPERS BEGIN
@@ -452,10 +456,12 @@ if ! command -v python3 >/dev/null 2>&1; then
   echo "        script to check which NPCs offer services. The import can continue without this check."
 else
 COV=$(python3 - "$DB" "$SPACETIME_SERVER" <<'PYEOF'
-import subprocess, sys
+import os, subprocess, sys
 db, server = sys.argv[1], sys.argv[2]
+path = os.environ.get("LYRACORE_SPACETIME_CONFIG_PATH")
+config = ["--config-path", path] if path else []
 def rows(q):
-    out = subprocess.run(["spacetime","sql","--server",server,db,q],capture_output=True,text=True).stdout
+    out = subprocess.run(["spacetime",*config,"sql","--server",server,db,q],capture_output=True,text=True).stdout
     return [l.strip().strip('|').split('|') for l in out.splitlines() if l.startswith(' ')]
 tmpl = {}
 for r in rows("SELECT entry, npc_flags, name FROM game_creature_template"):

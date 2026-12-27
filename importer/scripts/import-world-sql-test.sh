@@ -135,6 +135,7 @@ run_import() {
             STUB_SCOPE_MAPS="${STUB_SCOPE_MAPS:-0}" \
             STUB_SCOPE_MODE="${STUB_SCOPE_MODE:-succeed}" \
             SPACETIME_SERVER="${SPACETIME_SERVER:-}" \
+            LYRACORE_SPACETIME_CONFIG_PATH="${LYRACORE_SPACETIME_CONFIG_PATH:-}" \
             WORLD_PROFILE="${WORLD_PROFILE:-}" \
             ALLOW_MAP_SWITCH="${ALLOW_MAP_SWITCH:-}" \
             bash "$under_test"
@@ -188,6 +189,16 @@ echo "import-world.sh — SPACETIME_SERVER is overridable (the by-hand advanced 
 STUB_MODE=succeed SPACETIME_SERVER="http://example.invalid:9000" run_import
 check "an overridden SPACETIME_SERVER reaches spacetime verbatim" \
     grep -q -- '--server http://example.invalid:9000' "$stub_log"
+
+echo
+echo "import-world.sh — LYRACORE_SPACETIME_CONFIG_PATH names the Operator's configuration"
+: >"$stub_log"
+LYRACORE_SPACETIME_CONFIG_PATH="/realm/native cli.toml" run_import
+check "spacetime runs with that configuration" \
+    grep -q -- '^spacetime --config-path /realm/native cli.toml sql ' "$stub_log"
+check "and so does the service audit" \
+    grep -q -- '--config-path /realm/native cli.toml sql .*npc_flags, name' "$stub_log"
+check "and never without it" not_contains "$stub_log" 'spacetime sql'
 
 echo
 echo "import-world.sh — canonical profile argument"

@@ -2,7 +2,11 @@ use lyracore_test_support::Standalone;
 use serde_json::json;
 
 fn fixture(name: &str) -> (Standalone, u64) {
-    let (shard, guid, _) = super::fixture(name);
+    fixture_in(Standalone::start(name))
+}
+
+fn fixture_in(shard: Standalone) -> (Standalone, u64) {
+    let (shard, guid, _) = super::fixture_in(shard);
     shard.insert_row(
         "game_taxi_node",
         &[
@@ -17,7 +21,7 @@ fn fixture(name: &str) -> (Standalone, u64) {
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn learning_a_taxi_node_requires_the_operator() {
-    let (shard, guid) = fixture("taxi-learn-operator");
+    let (shard, guid) = fixture_in(Standalone::start_for_strangers("taxi-learn-operator"));
     let mut anonymous = shard.connect_reducers_anonymous(&[]);
     let refusal = anonymous
         .call("debug_learn_taxi_node", json!([guid, 5090099]))

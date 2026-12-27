@@ -53,12 +53,11 @@ fn identity_bytes(hex: &str) -> Vec<u8> {
 
 /// A World Shard of a Realm Shard that never answers, which lists the test's identity as a Peer.
 fn world(name: &str) -> Standalone {
-    world_after(name, |_| ())
+    world_after(Standalone::start(name), |_| ())
 }
 
 /// As `world`, running `before_role` while the Shard still holds the whole Realm.
-fn world_after(name: &str, before_role: impl FnOnce(&Standalone)) -> Standalone {
-    let mut shard = Standalone::start(name);
+fn world_after(mut shard: Standalone, before_role: impl FnOnce(&Standalone)) -> Standalone {
     shard.publish_module();
     shard.assert_call("claim_operator", &[]);
     shard.assert_call("install_guid_range", &["0"]);
@@ -372,7 +371,7 @@ fn count(shard: &Standalone, query: &str) -> usize {
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn the_source_settles_its_fence_by_its_targets_answer() {
-    let shard = world_after("transfer-resolve-source", |shard| {
+    let shard = world_after(Standalone::start("transfer-resolve-source"), |shard| {
         package_character(shard);
     });
     let guid = mover(&shard);
@@ -440,7 +439,10 @@ fn the_source_settles_its_fence_by_its_targets_answer() {
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_result_from_anything_but_the_host_is_refused() {
-    let shard = world("transfer-result-forged");
+    let shard = world_after(
+        Standalone::start_for_strangers("transfer-result-forged"),
+        |_| (),
+    );
     let realm = identity_json(&realm_hex());
     let call = format!(
         r#"{{"id":1,"database":{realm},"realm":{realm},"transfer_id":5,"connection":0,"server_seed":0,"account":[],"session":[],"client_seed":0,"client_proof":[],"character_guid":9,"teleport_counter":0,"blob":[],"revision":0,"origin":[],"world_port":true}}"#
@@ -999,7 +1001,7 @@ fn a_package_character_arriving_in_an_enemy_capital_gets_honorless_target() {
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_refused_package_relocation_keeps_the_running_pvp_countdown() {
-    let shard = world_after("transfer-package-countdown", |shard| {
+    let shard = world_after(Standalone::start("transfer-package-countdown"), |shard| {
         offline_package_character(shard);
     });
     let guid = mover(&shard);
@@ -1021,7 +1023,7 @@ fn a_refused_package_relocation_keeps_the_running_pvp_countdown() {
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_refused_relocation_puts_a_package_character_back_in_an_enemy_capital_with_honorless_target() {
-    let shard = world_after("transfer-package-honorless", |shard| {
+    let shard = world_after(Standalone::start("transfer-package-honorless"), |shard| {
         package_character(shard);
     });
     let guid = mover(&shard);

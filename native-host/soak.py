@@ -10,7 +10,7 @@ from statistics import mean, median
 from struct import pack
 import threading
 import time
-from urllib.request import ProxyHandler, build_opener
+from urllib.request import ProxyHandler, Request, build_opener
 
 from paths.first_level import CAMP_ROAD, vermin
 from paths.race_starts import STARTS, attack, visible
@@ -126,10 +126,12 @@ def scheduler_rows(pairs):
     return rows
 
 
-def metrics(endpoint):
+def metrics(realm, endpoint):
     url = f'http://{endpoint.host}:{endpoint.http_port}/v1/metrics'
     try:
-        with build_opener(ProxyHandler({})).open(url, timeout=10) as response:
+        token = (realm/'.lyracore/native-owner-token').read_text().strip()
+        request = Request(url, headers={'Authorization': f'Bearer {token}'})
+        with build_opener(ProxyHandler({})).open(request, timeout=10) as response:
             return parse_metrics(response.read().decode())
     except (OSError, ValueError):
         return {}
@@ -207,7 +209,7 @@ def measure(realm, cli, endpoint, players, minutes, pid):
     prior = positions(cli, players)
     check(len(prior) == len(players), 'incomplete login')
     missing = set()
-    counters = metrics(endpoint)
+    counters = metrics(realm, endpoint)
     before = segment_sizes(replica)
     path = host_log(realm)
     with path.open('rb') as log:
@@ -240,7 +242,7 @@ def measure(realm, cli, endpoint, players, minutes, pid):
             rate = growth(before, segment_sizes(replica)) / elapsed / 1000
             check(path.samefile(f'/proc/self/fd/{log.fileno()}') and log.tell() <= path.stat().st_size,
                   'Host log rotated or truncated')
-            executor = executor_rows(counters, metrics(endpoint))
+            executor = executor_rows(counters, metrics(realm, endpoint))
             errors, panics = host_errors(log)
         finally:
             stop.set()

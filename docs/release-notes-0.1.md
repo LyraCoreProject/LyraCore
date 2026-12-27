@@ -131,9 +131,7 @@ those edits.
   in.
 - **Debug commands are compiled in.** They can change Characters and the world, and each one requires
   the Operator's identity. The HTTP port they use, 3000 unless you chose another one, listens on your
-  own machine only. It refuses web pages on other sites, and only the Operator can create a database
-  through it. Other users of the same machine can still connect to it, so do not run a Realm on a
-  machine you share with people you do not trust.
+  own machine only. It refuses web pages on other sites, and every request without the Operator's token.
 - **A new Account can use `.speed` and `.tele` unless you turn that off.** These Alpha Test Tools let
   any player run faster and teleport to a fixed list of outdoor places. A Realm setting, on at first,
   decides whether a new Account gets them. To create Accounts without them, run this in the project
@@ -502,6 +500,13 @@ them up.
 
 #### Watching the Realm
 
+- The HTTP port answers only the Operator, also for programs and users on the same machine. **Action:** a
+  program of your own that uses the port must
+  [send the Operator's token](./troubleshooting.md#a-command-says-only-the-operator-may-use-this-port).
+  ([#2101](https://github.com/LyraCoreProject/LyraCore/issues/2101))
+- `lyracore` commands that use the Realm, such as `sql`, `account` and `import`, work only with a Host that
+  `lyracore start` or `dev up` started in the same project. [For another Host](./native-operations.md#publish-and-restart),
+  use `spacetime --config-path`. ([#2101](https://github.com/LyraCoreProject/LyraCore/issues/2101))
 - The Module log names each Character whose movement is not possible in the game, with the kind, the
   count and the place. It writes at most one line a minute for each Character and kind. The Realm does
   not refuse the movement, and [a line alone does not prove

@@ -187,9 +187,9 @@ class Host:
         self.log.flush()
         return self.log_path.read_text()
 
-    def request(self, path, body=None, method='GET', content_type='application/json', authenticated=True, timeout=120):
+    def request(self, path, body=None, method='GET', content_type='application/json', timeout=120):
         headers = {'Content-Type': content_type}
-        if self.token and authenticated:
+        if self.token:
             headers['Authorization'] = 'Bearer ' + self.token
         request = urllib.request.Request(f'http://127.0.0.1:{self.http_port}{path}', body, headers, method=method)
         try:
@@ -235,10 +235,10 @@ class Host:
         identity = self.request(f'/v1/database/{database or self.database}/identity').decode().strip('"')
         return {'__identity__': '0x' + identity.removeprefix('0x')}
 
-    def call(self, reducer, args=(), operator=True, database=None):
-        """Calls a reducer as the Operator, or anonymously. Raises RuntimeError when the call fails."""
+    def call(self, reducer, args=(), database=None):
+        """Calls a reducer as the Operator. Raises RuntimeError when the call fails."""
         return self.request(f'/v1/database/{database or self.database}/call/{reducer}',
-            json.dumps(list(args)).encode(), 'POST', authenticated=operator)
+            json.dumps(list(args)).encode(), 'POST')
 
     def sql(self, query, database=None):
         database = database or self.database

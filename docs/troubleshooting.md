@@ -186,6 +186,20 @@ the old token, you cannot start this Realm again: you have to make a new Realm a
 
 Back up `native-owner-token` and `native-jwt/` together with the Realm's data.
 
+## A command says `Only the Operator may use this port`
+
+Some `spacetime` commands, such as `sql` and `call`, print only `HTTP status client error (403 Forbidden)`.
+
+The HTTP port answers only requests with the Operator's token. The `spacetime` command sends the token of
+its own login unless you name the Realm's configuration:
+
+```bash
+spacetime --config-path .lyracore/native-cli.toml sql -s http://127.0.0.1:3000 lyracore "SELECT id FROM game_account"
+```
+
+A program of your own must send the token from `.lyracore/native-owner-token` in the header
+`Authorization: Bearer <token>`. Whoever has the token controls the Realm, so do not share it.
+
 ## Patrols and wandering creatures stand still
 
 On 0.1.0, this can happen after 10 January 2027, 14:28 UTC. A clock counter in the server then starts
