@@ -147,8 +147,9 @@ Requirements and limits:
 - **The HTTP endpoint does not move.** It stays on `127.0.0.1` in every mode, on port 3000 unless you
   chose another port with `lyracore init --http-port`.
 - **WSL2.** `--lan` needs mirrored networking, so that Ubuntu has the PC's own LAN address. The
-  [Windows guide](./windows.md#the-client-says-unable-to-connect) shows the setting. We have not
-  tested this.
+  [Windows guide](./windows.md#the-client-says-unable-to-connect) shows the setting. A VPN address must
+  also exist inside Ubuntu: run the VPN in Ubuntu, or use mirrored networking. Check it with `ip addr` in
+  Ubuntu. We have not tested any of this.
 
 ## Battlegrounds with a small group
 
