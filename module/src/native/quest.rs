@@ -316,6 +316,7 @@ fn details(ctx: &ReducerContext, giver: u64, quest: u32, guid: u64) -> Vec<Packe
         .collect()
 }
 
+// vmangos 2e863f99e opens the follow-up only when `Player::CanTakeQuest` passes.
 fn next_in_chain(ctx: &ReducerContext, giver: u64, guid: u64, quest: u32) -> Option<u32> {
     let next = ctx
         .db
@@ -324,11 +325,13 @@ fn next_in_chain(ctx: &ReducerContext, giver: u64, guid: u64, quest: u32) -> Opt
         .find(quest)?
         .next_quest_id;
     let actor = ctx.db.game_world_entity().guid().find(guid)?;
-    giver_relations(ctx, giver, &actor)?
-        .contains(&QuestRelation {
-            quest_entry: next,
-            role: quest_role::START,
-        })
+    let starts = giver_relations(ctx, giver, &actor)?
+        .into_iter()
+        .filter(|relation| relation.quest_entry == next && relation.role == quest_role::START)
+        .collect();
+    evaluate_relations(ctx, &actor, starts)
+        .iter()
+        .any(|quest| quest.startable)
         .then_some(next)
 }
 
