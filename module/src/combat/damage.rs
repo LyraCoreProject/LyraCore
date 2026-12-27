@@ -737,7 +737,11 @@ pub(crate) fn apply_hit(
             duel_completed: false,
         };
     }
-    let accrues_threat = !target_is_player && reward_source.is_some();
+    let accrues_threat = !target_is_player
+        && (reward_source.is_some()
+            || attacker
+                .as_ref()
+                .is_some_and(|unit| !unit.dead && answers_attack(ctx, unit, &target)));
     if target_is_player && reward_source.is_none() {
         if let Some(attacker) = &attacker {
             crate::spell::proc::practice_attack(ctx, attacker, &target, &hit);

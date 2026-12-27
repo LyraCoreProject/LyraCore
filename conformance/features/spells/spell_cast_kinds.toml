@@ -1576,7 +1576,7 @@ rung = "durable_module"
 
 [[tests]]
 path = "module/src/spell/cast/resolve.rs"
-function = "initial_threat_flags_apply_only_on_hit_and_aura_refusals_need_speed"
+function = "initial_threat_flags_apply_only_on_hit_and_aura_casts_need_speed"
 rung = "unit"
 
 [[tests]]

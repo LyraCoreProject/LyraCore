@@ -660,6 +660,7 @@ impl Reach {
                 expires: aura_end(now, area.expires_at, spell.duration_ms, spell.channelled()),
                 relays_overflow: false,
                 triggered: false,
+                aura_triggered: false,
             },
         );
         let given = ctx

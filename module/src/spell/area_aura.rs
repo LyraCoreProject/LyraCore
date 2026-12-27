@@ -665,6 +665,7 @@ fn give_copy(ctx: &ReducerContext, source: &Aura, spell: &Spell, reach: Reach, u
             expires: source.expires_at,
             relays_overflow: false,
             triggered: false,
+            aura_triggered: false,
         },
     );
     let copy = ctx
