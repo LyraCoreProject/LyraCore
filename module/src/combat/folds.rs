@@ -1059,7 +1059,7 @@ impl MeleeRange {
     }
 }
 
-/// Unit.cpp:2288-2330,1364-1367: frand on the sheet range, then rand_dither. `dither` is 0..10,000.
+/// Unit.cpp:2288-2330,1364-1367. vmangos rounds a weapon Spell later. `dither` is 0..10,000.
 fn sample_fractional([a, b]: [f32; 2], weapon: u32, dither: u32) -> u32 {
     let min = a.min(b).max(0.0);
     let max = if a.max(b) <= 0.0 { 5.0 } else { a.max(b) };
