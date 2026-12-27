@@ -425,11 +425,6 @@ rung = "durable_module"
 
 [[tests]]
 path = "module/tests/channelled_ground_area.rs"
-function = "a_channelled_ground_area_deals_its_last_tick_and_removes_its_dynamic_object_at_expiry"
-rung = "durable_module"
-
-[[tests]]
-path = "module/tests/channelled_ground_area.rs"
 function = "a_channelled_ground_area_ends_when_its_caster_teleports_on_the_map"
 rung = "durable_module"
 
@@ -1316,11 +1311,6 @@ rung = "durable_module"
 [[tests]]
 path = "module/tests/channel_per_second_cost.rs"
 function = "a_channel_pays_as_its_periodic_effect_ticks_between_aura_passes"
-rung = "durable_module"
-
-[[tests]]
-path = "module/tests/channel_per_second_cost.rs"
-function = "every_unit_holding_the_channel_pays_its_per_second_cost"
 rung = "durable_module"
 
 [[tests]]

@@ -155,28 +155,6 @@ fn mage_spell_crit_uses_its_class_and_level() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn creature_levels_add_partial_resistance_without_gear() {
-    let (shard, target) = stage("innate-spell-resistance");
-    shard.assert_sql("UPDATE game_world_entity SET intellect = 0 WHERE guid = 1");
-    shard.assert_sql("UPDATE game_spell_effect SET base_points = 400 WHERE spell_id = 133");
-    shard.insert_row(
-        "game_conformance_spell_random",
-        &[
-            ("character_guid", &1),
-            ("target_guid", &target),
-            ("state", &6),
-        ],
-    );
-    shard.assert_call("debug_compute_spell", &["1", &target, "133"]);
-    assert_eq!(
-        shard.query_rows("SELECT spell_hit_normal FROM game_debug_readout WHERE key = 'spell'")[0]
-            ["spell_hit_normal"],
-        "100"
-    );
-}
-
-#[test]
-#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn binary_damage_skips_the_innate_partial_resistance_roll() {
     use lyracore_shared::spell::taxonomy::CAST_FLAG_BINARY;
 

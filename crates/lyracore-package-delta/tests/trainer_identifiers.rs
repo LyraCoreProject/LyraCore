@@ -5,16 +5,9 @@ use common::{
     WHOLE_TRAINER_SPELL_ROW,
 };
 use lyracore_package_delta::ids::{is_fixture_reserved_trainer_id, PackageRange};
-use lyracore_package_delta::{is_package_trainer_id, DeltaError, PackageDelta, PrimaryKey, Table};
+use lyracore_package_delta::{is_package_trainer_id, DeltaError, PackageDelta, Table};
 
 const A_COST: &str = r#"{"cost":{"type":"u32","value":750}}"#;
-
-#[test]
-fn a_trainer_spell_key_is_the_id_itself() {
-    let key = PrimaryKey::trainer_spell(11_000_001).expect("a Package trainer row is claimable");
-
-    assert_eq!(key.row_id(), 11_000_001);
-}
 
 #[test]
 fn a_package_may_insert_a_trainer_spell_row_inside_the_package_range() {

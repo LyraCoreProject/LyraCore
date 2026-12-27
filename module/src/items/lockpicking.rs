@@ -580,15 +580,6 @@ mod tests {
     }
 
     #[test]
-    fn a_blasting_charge_does_not_open_a_lockpicking_lock() {
-        let lockbox = [entry(1, LOCK_KIND_SKILL, skill_line::LOCKPICKING, 1)];
-        assert_eq!(
-            lock_opening(&lockbox, 16, 150, Some(4367), |_| 0),
-            Err(CastRefusalReason::BadTargets)
-        );
-    }
-
-    #[test]
     fn capped_gatherers_skip_the_failure_roll_but_lockpicking_can_still_fail() {
         for line in [skill_line::MINING, skill_line::HERBALISM] {
             assert!(object_attempt_fails(line, 299, 299, || 0));

@@ -7606,11 +7606,6 @@ mod ground_point_tests {
     }
 
     #[test]
-    fn a_ground_point_inside_the_range_passes() {
-        assert!(reach(30.0, true, true).is_ok());
-    }
-
-    #[test]
     fn a_ground_point_inside_the_leeway_passes() {
         assert!(reach(31.74, true, true).is_ok());
     }

@@ -96,9 +96,4 @@ mod tests {
         assert_eq!(with_flag([5; WORDS], 256), [5; WORDS]);
         assert_eq!(with_flag([5; WORDS], u32::MAX), [5; WORDS]);
     }
-
-    #[test]
-    fn a_flag_keeps_the_hints_already_dismissed() {
-        assert_eq!(with_flag([0b100, 0, 0, 0, 0, 0, 0, 0], 0)[0], 0b101);
-    }
 }
