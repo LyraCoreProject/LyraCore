@@ -2266,9 +2266,9 @@ sudo journalctl -u spacetimedb-standalone --no-pager -n 100
 sudo tail -n 100 /var/log/lyracore/spacetimedb-standalone.log
 ```
 
-`lyracore` commands that use the Realm, such as `sql`, `account` and `import`, refuse a node that this unit
-started, because the project's own CLI did not start it.
-[Publish and restart](native-operations.md#publish-and-restart) lists them and says what to use instead.
+`lyracore` commands that use the Realm, such as `sql`, `account` and `import`, refuse a node that runs as
+another user, and this unit runs as `lyracore`.
+[Publish and restart](native-operations.md#publish-and-restart) says what to use instead.
 
 After you replace the binary, restart the unit and repeat those checks. Never delete
 `/var/lib/lyracore/spacetimedb` during an upgrade: it is the node's database state. The unit binds
