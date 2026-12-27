@@ -251,16 +251,6 @@ pub(crate) fn arm_pool_copy(
     Ok(true)
 }
 
-const GO_COPY_TYPES: [u8; 7] = [
-    lyracore_shared::constants::go_type::QUESTGIVER,
-    crate::gameobject::SPELL_FOCUS,
-    lyracore_shared::constants::go_type::DOOR,
-    lyracore_shared::constants::go_type::BUTTON,
-    lyracore_shared::constants::go_type::CHEST,
-    lyracore_shared::constants::go_type::TRAP,
-    lyracore_shared::constants::go_type::GOOBER,
-];
-
 #[table(
     accessor = game_instance,
     index(accessor = by_party, btree(columns = [party_id])),
@@ -1673,8 +1663,7 @@ fn populate_instance(
         .max()
         .unwrap_or(0)
         + 1;
-    // A battleground's rules need its flags, buffs and gates, whatever their type.
-    let copies_every_object = lyracore_shared::instance::BATTLEGROUND_MAPS.contains(&map_id);
+    let templates = ctx.db.game_gameobject_template();
     let sources: Vec<crate::gameobject::GameObject> = gos
         .iter()
         .filter(|g| {
@@ -1683,17 +1672,7 @@ fn populate_instance(
                 && g.guid & crate::gameobject::POOL_TAG == 0
                 && g.guid & GO_COPY_BAND == 0
                 && !crate::gameobject::script::is_summon(g.guid)
-                && (crate::gameobject::starts_hidden(ctx, g.guid)
-                    || crate::areatrigger::darkmoon_chest(map_id, g.template_entry)
-                    || molten_core::is_rune_object(map_id, g.template_entry)
-                    || crate::encounter::dungeons::naxxramas::is_fissure(g)
-                    || ctx
-                        .db
-                        .game_gameobject_template()
-                        .entry()
-                        .find(g.template_entry)
-                        .map(|t| GO_COPY_TYPES.contains(&t.type_id) || copies_every_object)
-                        .unwrap_or(false))
+                && templates.entry().find(g.template_entry).is_some()
         })
         .collect();
     let mut copied = 0u32;
