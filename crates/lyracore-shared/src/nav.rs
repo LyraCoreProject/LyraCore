@@ -1319,10 +1319,16 @@ const OBS_GAP: f32 = 0.75;
 // Transformed coplanar floors may differ by this many yards.
 const FLOOR_EPSILON_YD: f32 = 0.01;
 
+// Taller than the ceilings and bridges that stand over terrain in use.
+const BURIED_DEPTH_YD: f32 = 10.0;
+// A walkable surface higher than this over water is a roof, not a bridge deck.
+const BRIDGE_HEIGHT_YD: f32 = 10.0;
+
 struct WorldTri {
     lo: [f32; 3],
     hi: [f32; 3],
     is_wmo: bool,
+    is_liquid: bool,
     v: [[f32; 3]; 3],
     // Plane equation n.p = d; near-vertical planes use the full z range.
     n: [f32; 3],
@@ -1351,6 +1357,7 @@ impl WorldTri {
             lo,
             hi,
             is_wmo: matches!(t.class, TriClass::Wmo { .. }),
+            is_liquid: matches!(t.class, TriClass::Liquid { .. }),
             v,
             n,
             d,
@@ -1411,12 +1418,23 @@ fn clamp_axis(lo_c: f32, hi_c: f32, cell_i: u16, dim: usize) -> Option<(usize, u
     Some((index(lo_local), index(hi_local)))
 }
 
+/// Terrain that is a flat plate far under every model floor of the cell is out of reach.
+fn buried_under_model(terrain: &[f32], floor: &[f32]) -> bool {
+    let (low, high) = terrain
+        .iter()
+        .fold((f32::MAX, f32::MIN), |(low, high), &z| {
+            (low.min(z), high.max(z))
+        });
+    high - low <= FLOOR_EPSILON_YD && floor.iter().all(|&z| z > high + BURIED_DEPTH_YD)
+}
+
 fn standing_heights(
     cell_x: u16,
     cell_y: u16,
     dim: usize,
     terrain: &impl Fn(f32, f32) -> f32,
     triangles: &[WorldTri],
+    liquids: &[WorldTri],
 ) -> Vec<f32> {
     let side = dim + 2;
     let resolution = CELL_SIZE / dim as f32;
@@ -1437,8 +1455,10 @@ fn standing_heights(
         })
         .collect();
     let mut floor = vec![f32::INFINITY; side * side];
-    for t in triangles {
-        if !t.is_wmo || !crate::vmap::supports_walking(t.n, [0.0, 0.0, 1.0]) {
+    let mut deck = vec![f32::NEG_INFINITY; side * side];
+    let mut water = vec![f32::NEG_INFINITY; side * side];
+    for t in liquids.iter().chain(triangles) {
+        if !t.is_liquid && (!t.is_wmo || !crate::vmap::supports_walking(t.n, [0.0, 0.0, 1.0])) {
             continue;
         }
         for ny in 0..side {
@@ -1455,11 +1475,27 @@ fn standing_heights(
                 let Some((z, _)) = t.z_at(x, y, 0.0) else {
                     continue;
                 };
-                if z >= ground[index] {
+                if t.is_liquid {
+                    water[index] = water[index].max(z);
+                } else if z >= ground[index] {
                     floor[index] = floor[index].min(z);
+                    if z > water[index] && z <= water[index] + BRIDGE_HEIGHT_YD {
+                        deck[index] = deck[index].max(z);
+                    }
                 }
             }
         }
+    }
+    if buried_under_model(&ground, &floor) {
+        // A bridge carries the route across a canal, not the bed under the water.
+        for index in 0..ground.len() {
+            if floor[index] < water[index] && deck[index].is_finite() {
+                ground[index] = deck[index];
+            } else if floor[index].is_finite() {
+                ground[index] = floor[index];
+            }
+        }
+        return ground;
     }
     // The lowest surface above terrain prevents a low ceiling from becoming the floor.
     let mut pending = Vec::new();
@@ -1517,13 +1553,10 @@ pub fn derive_cell(
             .unwrap_or(base_z)
     };
 
-    let triangles: Vec<_> = tris
-        .iter()
-        .filter(|t| !matches!(t.class, TriClass::Liquid { .. }))
-        .map(WorldTri::new)
-        .collect();
-    let walk_ground = standing_heights(cell_x, cell_y, WALK_DIM, &ground, &triangles);
-    let obs_ground = standing_heights(cell_x, cell_y, OBS_DIM, &ground, &triangles);
+    let (liquids, triangles): (Vec<_>, Vec<_>) =
+        tris.iter().map(WorldTri::new).partition(|t| t.is_liquid);
+    let walk_ground = standing_heights(cell_x, cell_y, WALK_DIM, &ground, &triangles, &liquids);
+    let obs_ground = standing_heights(cell_x, cell_y, OBS_DIM, &ground, &triangles, &liquids);
 
     let mut walk = vec![0xFFu8; WALK_BYTES];
     let mut obs = vec![OBS_NONE; OBS_BYTES];

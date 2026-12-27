@@ -1011,15 +1011,19 @@ fn rasterize_slice(
         let transform =
             |t: &Tri| -> Tri { t.map(|v| apply_full(conv, p.rotation, p.scale, pos_w, v)) };
         match &meshes[&p.name] {
-            Mesh::Wmo(rows) => {
-                world_tris.extend(rows.iter().filter(|w| w.liquid.is_none()).map(|w| VmapTri {
-                    verts: transform(&w.tri),
-                    class: TriClass::Wmo {
+            Mesh::Wmo(rows) => world_tris.extend(rows.iter().map(|w| VmapTri {
+                verts: transform(&w.tri),
+                class: match w.liquid {
+                    Some(magma) => TriClass::Liquid {
+                        group_id: w.group_id,
+                        magma,
+                    },
+                    None => TriClass::Wmo {
                         group_id: w.group_id,
                         mogp_flags: w.mogp_flags,
                     },
-                }))
-            }
+                },
+            })),
             Mesh::M2(rows) => world_tris.extend(rows.iter().map(|t| VmapTri {
                 verts: transform(t),
                 class: TriClass::M2,

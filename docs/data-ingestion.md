@@ -509,6 +509,13 @@ Random walks and attack rays skip the steep section of each cell. The Module rea
 the original cells and the extended format. Publish the matching Module before running
 `--nav` again to populate steep polygons. Transport deck data is unchanged.
 
+The walk grid holds one height for each point. It is the terrain, or the model floor that continues
+from it. A raised city stands far above a flat plate of terrain that nobody can reach. In a cell where
+the terrain is flat and every model floor is more than 10 yards above it, the lowest model floor is the
+ground. Over water, the ground is the highest floor within 10 yards of the surface, so a bridge
+carries the route and the canal bed does not. A Realm gets a change to this rule only from a new
+navigation import.
+
 For each map in the World Import Scope, the importer:
 
 1. Derives the generation id from a blake3 digest of the kind, the map, the source identity
