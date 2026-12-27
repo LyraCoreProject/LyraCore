@@ -90,9 +90,18 @@ index a38c80f..a4d187e 100644
  pub mod sql;
  pub mod update;
 diff --git a/crates/engine/src/persistence.rs b/crates/engine/src/persistence.rs
-index de152b0..4f84875 100644
+index de152b0..c6d7498 100644
 --- a/crates/engine/src/persistence.rs
 +++ b/crates/engine/src/persistence.rs
+@@ -12,7 +12,7 @@ use spacetimedb_snapshot::DynSnapshotRepo;
+
+ use crate::util::asyncify;
+ use spacetimedb_lib::Identity;
+-use spacetimedb_runtime::Handle;
++use spacetimedb_runtime::{sync::watch, Handle};
+
+ use super::{
+     relational_db::{self, Txdata},
 @@ -195,12 +195,7 @@ pub trait PersistenceProvider: Send + Sync {
  /// The standard [PersistenceProvider] for non-replicated databases.
  ///
@@ -107,8 +116,11 @@ index de152b0..4f84875 100644
  pub struct LocalPersistenceProvider {
      data_dir: Arc<ServerDataDir>,
      durability: DurabilityConfig,
-@@ -228,26 +223,43 @@ impl PersistenceProvider for LocalPersistenceProvider {
+@@ -226,26 +221,61 @@ impl PersistenceProvider for LocalPersistenceProvider {
+         let database_identity = database.database_identity;
+         let replica_dir = self.data_dir.replica(replica_id);
          let snapshot_dir = replica_dir.snapshots();
++        let module_logs = replica_dir.clone().module_logs();
          let runtime = Handle::tokio_current();
 
 -        let snapshot_worker = asyncify(&runtime, move || {
@@ -131,11 +143,16 @@ index de152b0..4f84875 100644
 -            self.durability.into_options(),
 -        )
          .await?;
++        if !full_history {
++            let repo = repo.clone();
++            asyncify(&runtime, move || crate::retention::remove_unfinished_snapshots(&repo)).await;
++        }
 +        let snapshot_worker = SnapshotWorker::new(repo.clone(), compression, runtime.clone());
 +        let mut options = self.durability.into_options();
 +        if development {
 +            options.commitlog.max_segment_size = options.commitlog.max_segment_size.min(256 * 1024 * 1024);
 +        }
++        let segment_size = options.commitlog.max_segment_size;
 +        let (durability, disk_size) =
 +            relational_db::local_durability_with_options(replica_dir, runtime.clone(), Some(&snapshot_worker), options)
 +                .await?;
@@ -145,16 +162,17 @@ index de152b0..4f84875 100644
 -            None,
 -            None,
 -            durability.clone(),
--            runtime.clone(),
--        ));
-+        if !full_history {
++        let history_changed = if !full_history {
++            let (cleaned, history_changed) = watch::channel(None);
 +            runtime.spawn(crate::retention::run(
 +                snapshot_worker.subscribe(),
-+                repo,
++                repo.clone(),
 +                replica_id,
 +                durability.clone(),
++                cleaned,
 +                runtime.clone(),
 +            ));
++            history_changed
 +        } else {
 +            runtime.spawn(relational_db::snapshot_watching_commitlog_compressor(
 +                snapshot_worker.subscribe(),
@@ -163,10 +181,43 @@ index de152b0..4f84875 100644
 +                durability.clone(),
 +                runtime.clone(),
 +            ));
-+        }
++            snapshot_worker.subscribe()
++        };
++        runtime.spawn(crate::retention::watch_disk(
++            history_changed,
++            repo,
++            replica_id,
++            module_logs,
++            segment_size,
+             runtime.clone(),
+         ));
 
-         Ok(Persistence {
-             durability,
+diff --git a/crates/fs-utils/src/lib.rs b/crates/fs-utils/src/lib.rs
+index c4d1a6b..31802ad 100644
+--- a/crates/fs-utils/src/lib.rs
++++ b/crates/fs-utils/src/lib.rs
+@@ -5,6 +5,8 @@ pub mod compression;
+ pub mod dir_trie;
+ pub mod lockfile;
+
++pub use fs2::available_space;
++
+ pub fn create_parent_dir(file: &Path) -> Result<(), std::io::Error> {
+     // If the path doesn't have a parent,
+     // i.e. is a single-component path with just a root or is empty,
+diff --git a/crates/paths/src/server.rs b/crates/paths/src/server.rs
+index 9f2c8ab..ad6263c 100644
+--- a/crates/paths/src/server.rs
++++ b/crates/paths/src/server.rs
+@@ -1,7 +1,7 @@
+ use std::{fs, io};
+
+ use crate::utils::{path_type, PathBufExt};
+-use chrono::NaiveDate;
++pub use chrono::NaiveDate;
+
+ path_type! {
+     /// The data-dir, where all database data is stored for a spacetime server process.
 diff --git a/crates/snapshot/src/lib.rs b/crates/snapshot/src/lib.rs
 index a92b287..7584ea6 100644
 --- a/crates/snapshot/src/lib.rs

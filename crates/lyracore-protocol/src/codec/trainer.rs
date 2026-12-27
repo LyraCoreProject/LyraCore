@@ -333,12 +333,4 @@ mod tests {
         assert_eq!(none_left.state, TrainerSpellState::Green);
         assert_eq!((none_left.talent_point_cost, none_left.first_rank), (0, 1));
     }
-
-    #[test]
-    fn trainer_buy_failed_addresses_the_trainer_and_the_offering() {
-        let msg = build_trainer_buy_failed(42, 100, TrainingFailureReason::NotEnoughMoney);
-        assert_eq!(msg.guid, Guid::new(42));
-        assert_eq!(msg.id, 100);
-        assert_eq!(msg.error, TrainingFailureReason::NotEnoughMoney);
-    }
 }

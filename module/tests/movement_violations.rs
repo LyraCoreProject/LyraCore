@@ -16,6 +16,10 @@ const MOVE_VIOLATION_TELEPORT: u8 = 2;
 const MOVE_VIOLATION_FALL: u8 = 3;
 const MOVE_VIOLATION_GRAVITY_FLAG: u8 = 4;
 
+// Where the tests that use the virtual clock start it.
+const START: i64 = 1_800_000_000_000_000;
+const UNKNOWN_TRANSPORT: u64 = 42;
+
 const FEATHER_FALL: u32 = 5_091_001;
 // vmangos AuraType SPELL_AURA_FEATHER_FALL, kept in an A_FLAG effect's p1.
 const AURA_FEATHER_FALL: i32 = 105;
@@ -69,6 +73,26 @@ fn violations(shard: &Standalone) -> Vec<u8> {
         .collect()
 }
 
+// Sets the virtual clock this long after `START` and runs the reaper once.
+fn reap_after(shard: &Standalone, seconds: i64) {
+    shard.assert_sql(&format!(
+        "UPDATE game_conformance_clock SET now_micros = {} WHERE id = 0",
+        START + seconds * 1_000_000
+    ));
+    shard.assert_call(
+        "reap_movement_events",
+        &[r#"{"scheduled_id":0,"scheduled_at":{"Interval":{"__time_duration_micros__":1000000}}}"#],
+    );
+}
+
+fn log_lines(shard: &Standalone) -> Vec<String> {
+    String::from_utf8_lossy(&shard.module_logs(1_000).stdout)
+        .lines()
+        .filter(|line| line.contains("movement violation:"))
+        .map(str::to_string)
+        .collect()
+}
+
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_zero_client_time_does_not_turn_the_teleport_check_off() {
@@ -77,6 +101,100 @@ fn a_zero_client_time_does_not_turn_the_teleport_check_off() {
     send_move(&shard, START_FORWARD, FORWARD, [x + 1.0, y, z], 0);
     send_move(&shard, HEARTBEAT, FORWARD, [x + 100.0, y, z], 1_500);
     assert_eq!(violations(&shard), vec![MOVE_VIOLATION_TELEPORT]);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_minute_of_teleports_gives_one_log_line_and_a_gm_character_gives_none() {
+    let (shard, [x, y, z]) = fixture("movement-violation-log");
+    shard.assert_call("debug_start_virtual_clock", &[&START.to_string()]);
+
+    send_move(&shard, START_FORWARD, FORWARD, [x, y, z], 1_000);
+    send_move(&shard, HEARTBEAT, FORWARD, [x + 100.0, y, z], 1_500);
+    send_move(&shard, HEARTBEAT, FORWARD, [x + 250.0, y, z], 2_000);
+    send_move(&shard, HEARTBEAT, FORWARD, [x + 330.0, y, z], 2_500);
+    assert_eq!(violations(&shard), vec![MOVE_VIOLATION_TELEPORT; 3]);
+    reap_after(&shard, 59);
+    assert!(log_lines(&shard).is_empty());
+    reap_after(&shard, 60);
+    reap_after(&shard, 200);
+    let logged = log_lines(&shard);
+    assert_eq!(logged.len(), 1, "{logged:?}");
+    let name = &shard.query_rows("SELECT name FROM game_character WHERE guid = 1")[0]["name"];
+    for part in [
+        format!("Character {name} (1), teleport, 3 time(s) in a minute"),
+        "largest 150.0 yd".to_string(),
+    ] {
+        assert!(logged[0].contains(&part), "{part}: {logged:?}");
+    }
+
+    shard.assert_sql("UPDATE game_account SET gm_level = 1 WHERE username = 'TEST'");
+    send_move(&shard, HEARTBEAT, FORWARD, [x + 500.0, y, z], 3_000);
+    reap_after(&shard, 300);
+    assert_eq!(log_lines(&shard), logged);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_flight_path_a_transport_and_a_knock_back_give_no_log_line() {
+    let (shard, [x, y, z]) = fixture("movement-violation-log-exceptions");
+    shard.assert_call("debug_start_virtual_clock", &[&START.to_string()]);
+    send_move(&shard, START_FORWARD, FORWARD, [x, y, z], 1_000);
+
+    shard.insert_row(
+        "game_active_taxi_flight",
+        &[
+            ("character_guid", &1u64),
+            ("path_id", &1),
+            ("source_node_id", &1),
+            ("destination_node_id", &2),
+        ],
+    );
+    send_move(&shard, HEARTBEAT, FORWARD, [x + 100.0, y, z], 1_500);
+    assert_eq!(violations(&shard), Vec::<u8>::new(), "a flight path");
+    shard.assert_sql("DELETE FROM game_active_taxi_flight WHERE character_guid = 1");
+
+    // A Transport that the Module does not carry riders on.
+    let mut aboard = lyracore_shared::movement_flags::ON_TRANSPORT
+        .to_le_bytes()
+        .to_vec();
+    aboard.resize(24, 0);
+    let ship =
+        lyracore_shared::guid::compose(lyracore_shared::guid::MO_TRANSPORT, UNKNOWN_TRANSPORT);
+    aboard.extend(ship.to_le_bytes());
+    // The offset on the deck, its facing and the fall time.
+    aboard.extend([0u8; 20]);
+    let aboard = format!("{aboard:?}");
+    send_move(&shard, HEARTBEAT, &aboard, [x + 100.0, y, z], 2_000);
+    send_move(&shard, HEARTBEAT, &aboard, [x + 200.0, y, z], 2_500);
+    send_move(&shard, HEARTBEAT, FORWARD, [x + 300.0, y, z], 3_000);
+    assert_eq!(violations(&shard), Vec::<u8>::new(), "a transport");
+
+    shard.insert_row(
+        "game_knock_back_flight",
+        &[
+            ("character_guid", &1u64),
+            ("until_micros", &(START + 10_000_000)),
+            ("climb_ms", &0u32),
+        ],
+    );
+    send_move(&shard, HEARTBEAT, FORWARD, [x + 320.0, y, z], 3_500);
+    let landing = landing_body(800);
+    send_move(&shard, FALL_LAND, &landing, [x + 330.0, y, z], 3_800);
+    assert_eq!(violations(&shard), Vec::<u8>::new(), "a knock back");
+
+    reap_after(&shard, 60);
+    assert_eq!(log_lines(&shard), Vec::<String>::new());
+
+    // The speed of the knock back, now without one.
+    send_move(&shard, HEARTBEAT, FORWARD, [x + 350.0, y, z], 4_300);
+    reap_after(&shard, 120);
+    let logged = log_lines(&shard);
+    assert_eq!(logged.len(), 1, "{logged:?}");
+    assert!(
+        logged[0].contains("speed, 1 time(s) in a minute"),
+        "{logged:?}"
+    );
 }
 
 #[test]

@@ -1,4 +1,4 @@
-use spacetimedb::{reducer, table, ReducerContext, ScheduleAt, Table};
+use spacetimedb::{reducer, table, ReducerContext, ScheduleAt, Table, TimeDuration};
 
 use crate::gameobject::script::game_script_object_client;
 use crate::spell::{CastGateRefusal, CastRefusalReason};
@@ -95,6 +95,20 @@ pub struct DuelSchedule {
     #[auto_inc]
     pub scheduled_id: u64,
     pub scheduled_at: ScheduleAt,
+}
+
+/// Starts the Duel tick; `tick_duels` stops it once no Duel is left.
+pub(crate) fn arm_tick(ctx: &ReducerContext) {
+    let schedules = ctx.db.game_duel_schedule();
+    if schedules.count() == 0 {
+        schedules.insert(DuelSchedule {
+            scheduled_id: 0,
+            scheduled_at: crate::time::schedule_interval(
+                ctx,
+                TimeDuration::from_micros(DUEL_TICK_MICROS),
+            ),
+        });
+    }
 }
 
 crate::character_owned!(delete, fn sweep_delete_game_duel(ctx, character_guid) {
@@ -439,6 +453,7 @@ pub(crate) fn request_duel(
     }
     duel.flag_guid = flag_guid;
     let duel = ctx.db.game_duel().id().update(duel);
+    arm_tick(ctx);
     // Flags bypass AOI grants. Only the two participants receive the initial CREATE.
     #[cfg(feature = "conformance_test_fixture")]
     crate::native::debug::record_birth_for(
@@ -885,7 +900,7 @@ pub(crate) fn cancel_duel(ctx: &ReducerContext, actor_guid: u64, _flag_guid: u64
 }
 
 #[reducer]
-pub fn tick_duels(ctx: &ReducerContext, _schedule: DuelSchedule) {
+pub fn tick_duels(ctx: &ReducerContext, schedule: DuelSchedule) {
     if !crate::time::scheduler_authorized(ctx) {
         return;
     }
@@ -927,6 +942,12 @@ pub fn tick_duels(ctx: &ReducerContext, _schedule: DuelSchedule) {
             challenged.as_ref().expect("participant checked above"),
             now,
         );
+    }
+    if !has_duels(ctx) {
+        ctx.db
+            .game_duel_schedule()
+            .scheduled_id()
+            .delete(schedule.scheduled_id);
     }
 }
 

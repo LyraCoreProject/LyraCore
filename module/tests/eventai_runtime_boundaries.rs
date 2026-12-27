@@ -15,6 +15,23 @@ fn empty_relay_catalogue_and_spell_guardian_cleanup_apply_through_real_reducers(
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_old_script_catalogue_goes_with_its_last_run_or_at_a_shard_start() {
+    let mut standalone = Standalone::start("eventai-catalogue-reap");
+    standalone.publish_module();
+    standalone.assert_call("claim_operator", &[]);
+    standalone.assert_call("debug_verify_relay_catalogue_reap", &[]);
+
+    let left = "SELECT id FROM game_creature_ai_relay_definition WHERE relay_id = 90106";
+    assert_eq!(standalone.query_rows(left).len(), 1);
+    standalone.assert_sql(
+        "UPDATE game_creature_ai_relay_definition SET current = false WHERE relay_id = 90106",
+    );
+    standalone.start_shard_again();
+    assert!(standalone.query_rows(left).is_empty());
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn obsolete_callbacks_leave_replacement_summons_and_living_summons_expire_naturally() {
     let mut standalone = Standalone::start("eventai-summon-expiry-boundaries");
     standalone.publish_module();

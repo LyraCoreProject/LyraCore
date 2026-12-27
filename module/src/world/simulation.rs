@@ -14,6 +14,8 @@ impl WorldEntity {
 
     /// A character rebuild checks for a partition change after reinsertion.
     pub(crate) fn remove_from_world(ctx: &ReducerContext, guid: u64) -> bool {
+        // Its group cannot sleep on without it.
+        crate::creatures::patrol_sleep::awake_unit(ctx, guid);
         // Before the row goes, so an interrupted ritual cast is addressed at its caster.
         crate::summoning_ritual::character_left(ctx, guid);
         crate::gameobject::script::remove_owned(ctx, guid);
@@ -30,17 +32,20 @@ impl WorldEntity {
         }
         let removed = ctx.db.game_world_entity().guid().delete(guid);
         crate::pass::forget_unit(guid);
+        crate::aoi::held::touched(ctx, guid, None);
         if removed {
             ctx.db
                 .game_creature_tick_cell()
                 .creature_guid()
                 .delete(guid);
         }
-        crate::items::equip::clear(ctx, guid);
-        crate::breath::clear(ctx, guid);
-        crate::fatigue::clear(ctx, guid);
-        crate::combo::forget(ctx, guid);
-        crate::transport::leave(ctx, guid);
+        crate::aoi::leave_cell(guid, || {
+            crate::items::equip::clear(ctx, guid);
+            crate::breath::clear(ctx, guid);
+            crate::fatigue::clear(ctx, guid);
+            crate::combo::forget(ctx, guid);
+            crate::transport::leave(ctx, guid);
+        });
         crate::aoi::entity_removed(ctx, guid);
         if removed {
             crate::native::realm_party::package::presence(ctx, guid);
@@ -110,8 +115,12 @@ impl WorldEntity {
         self.world_entry_micros = crate::time::now(ctx).to_micros_since_unix_epoch();
         self.stamp_simulation();
         let entity = ctx.db.game_world_entity().insert(self);
+        if entity.is_player() {
+            crate::doze::wake(ctx);
+        }
         crate::pass::forget_unit(entity.guid);
         CreatureTickCell::sync(ctx, None, &entity);
+        crate::aoi::held::touched(ctx, entity.guid, Some(&entity));
         #[cfg(feature = "conformance_test_fixture")]
         crate::native::debug::record_birth(
             ctx,
@@ -151,9 +160,22 @@ impl WorldEntity {
         self.write(ctx, false)
     }
 
-    fn write(self, ctx: &ReducerContext, show: bool) -> Self {
+    /// Puts a sleeping patrol's unit back in the world. Every other write wakes its unit first.
+    pub(crate) fn wake(self, ctx: &ReducerContext) -> Self {
+        let old = ctx.db.game_world_entity().guid().find(self.guid);
+        self.apply(ctx, old, true)
+    }
+
+    fn write(mut self, ctx: &ReducerContext, show: bool) -> Self {
         let entities = ctx.db.game_world_entity();
-        let old = entities.guid().find(self.guid);
+        let mut old = entities.guid().find(self.guid);
+        if old.as_ref().is_some_and(Self::sleeps) {
+            crate::creatures::patrol_sleep::awake_unit(ctx, self.guid);
+            old = entities.guid().find(self.guid);
+            if let Some(woken) = old.as_ref().filter(|_| self.sleeps()) {
+                self.stand_where(woken);
+            }
+        }
         let owns_other = self.is_player()
             && old
                 .as_ref()
@@ -183,6 +205,7 @@ impl WorldEntity {
         let entity = ctx.db.game_world_entity().guid().update(self);
         crate::pass::forget_unit(entity.guid);
         CreatureTickCell::sync(ctx, old.as_ref(), &entity);
+        crate::aoi::held::touched(ctx, entity.guid, Some(&entity));
         crate::aoi::entity_changed(ctx, old.as_ref(), &entity);
         if let Some(old) = old {
             if !entity.is_player()

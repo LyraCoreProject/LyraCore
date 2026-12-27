@@ -11,7 +11,7 @@ use lyracore_shared::game_event::{
     DARKMOON_FAIRE_MULGORE,
 };
 use lyracore_shared::guid::gameobject_pool_point;
-use lyracore_shared::spell::taxonomy::{A_MOD_HEALTH_REGEN_PCT, T_SELF};
+use lyracore_shared::spell::taxonomy::{A_MOD_HEALTH_REGEN_PCT, E_DAMAGE, T_SELF};
 use support::{
     load_placements, load_spawns, number, refused, wolves_beside, world_placement, world_spawn,
     Standalone,
@@ -1269,6 +1269,54 @@ fn scourge_zone_events_resume_saved_counts_and_stop_with_the_campaign() {
             .count()
     };
     assert_eq!((count("start"), count("periodic"), count("end")), (6, 6, 1));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_third_zap_destroys_a_necropolis_that_the_damage_left_alive() {
+    const HEALTH: u32 = 16421;
+    const ZAP: u32 = 28386;
+    let (shard, at) = realm("game-event-necropolis-zaps");
+    invasion_template(&shard, HEALTH);
+    shard.insert_row(
+        "game_spell",
+        &[
+            ("spell_id", &ZAP),
+            ("name", &"Zap Necropolis"),
+            ("school_mask", &1),
+            ("gcd_ms", &0),
+        ],
+    );
+    shard.insert_row(
+        "game_spell_effect",
+        &[
+            ("id", &packed_spell_effect_id(ZAP, 0)),
+            ("spell_id", &ZAP),
+            ("effect_index", &0),
+            ("kind", &E_DAMAGE),
+            ("base_points", &10),
+            ("target", &T_SELF),
+        ],
+    );
+    let health = packed_creature_spawn_guid(HEALTH, 1);
+    let spawn = world_spawn(health, HEALTH, at.map_id, at.position(), 0, 3600);
+    load_spawns(&shard, "insert", &[spawn]);
+    settle(&shard);
+
+    let alive_after: Vec<bool> = (0..3)
+        .map(|_| {
+            shard.assert_call("debug_force_cast", &[&health.to_string(), &ZAP.to_string()]);
+            shard.assert_call("debug_advance_roll_batch", &["20"]);
+            shard
+                .query_rows(&format!(
+                    "SELECT dead FROM game_world_entity WHERE guid = {health}"
+                ))
+                .iter()
+                .any(|row| row["dead"] == "false")
+        })
+        .collect();
+
+    assert_eq!(alive_after, [true, true, false]);
 }
 
 #[test]

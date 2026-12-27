@@ -109,6 +109,7 @@ fn stage_duel(name: &str, state: u8) -> StagedDuel {
             ("created_at_micros", &i64::MAX),
         ],
     );
+    standalone.assert_call("debug_arm_duel_tick", &[]);
     wire.drain_packets();
     StagedDuel {
         standalone,
@@ -483,6 +484,22 @@ fn a_duel_ending_removes_the_negative_auras_each_duelist_cast_on_the_other_after
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn the_duel_tick_stops_once_no_duel_is_left() {
+    let staged = stage_duel("duel-tick-stops", ACTIVE);
+    let shard = &staged.standalone;
+    let ticks = || {
+        shard
+            .query_rows("SELECT scheduled_id FROM game_duel_schedule")
+            .len()
+    };
+    std::thread::sleep(Duration::from_secs(1));
+    assert_eq!(ticks(), 1, "the tick runs while the Duel does");
+    shard.assert_sql("DELETE FROM game_duel");
+    assert!(support::poll_until(PACKET_WAIT, || ticks() == 0));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_restart_ends_a_duel() {
     let staged = stage_duel("duel-restart", ACTIVE);
     staged.standalone.start_shard_again();
@@ -674,10 +691,7 @@ fn an_unanswered_challenge_warns_and_ends_in_flight_after_ten_seconds() {
     shard.assert_call("debug_start_virtual_clock", &[&CLOCK_START.to_string()]);
     let flag = shard.query_rows("SELECT flag_x FROM game_duel");
     let x = number::<f32>(&flag[0], "flag_x");
-    shard.assert_sql(&format!(
-        "UPDATE game_world_entity SET x = {} WHERE guid = {PLAYER}",
-        x + 80.0
-    ));
+    shard.move_viewer(PLAYER, &format!("x = {}", x + 80.0));
     shard.assert_call("debug_advance_roll_batch", &["5"]);
     let warnings = wait_for_packet(&mut staged.wire, |p| {
         p.opcode == Some(SMSG_DUEL_OUTOFBOUNDS)

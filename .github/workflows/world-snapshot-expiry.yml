@@ -1,0 +1,35 @@
+name: World snapshot expiry
+
+# GitHub deletes the vmangos snapshot in vmangos.lock 90 days after it was built.
+# This fails when fewer than 30 days are left. docs/releasing.md says how to lock a newer one.
+
+on:
+  schedule:
+    - cron: "23 6 * * 1"
+  pull_request:
+    paths:
+      - importer/scripts/vmangos.lock
+      - importer/scripts/check-snapshot-expiry.py
+      - .github/workflows/world-snapshot-expiry.yml
+  workflow_dispatch:
+    inputs:
+      today:
+        description: Check as if today were this date (YYYY-MM-DD)
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  expiry:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check how long GitHub keeps the tested snapshot
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TODAY: ${{ inputs.today }}
+        run: python3 importer/scripts/check-snapshot-expiry.py --days 30 ${TODAY:+--today "$TODAY"}

@@ -11,10 +11,7 @@ use lyracore_shared::constants::MAX_HUNTER_PET_HAPPINESS;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HunterPetProtocolView {
     pub pet_id: u64,
-    pub owner_guid: u64,
     pub live_pet_guid: u64,
-    pub creature_entry: u32,
-    pub name: String,
     pub name_timestamp: u32,
     pub level: u32,
     pub pet_xp: u32,
@@ -304,10 +301,7 @@ mod tests {
     fn hunter_pet() -> HunterPetProtocolView {
         HunterPetProtocolView {
             pet_id: 0x1234,
-            owner_guid: 7,
             live_pet_guid: 0xF130_0000_0000_0007,
-            creature_entry: 3098,
-            name: "Mottled Boar".into(),
             name_timestamp: 1_700_000_000,
             level: 8,
             pet_xp: 321,
@@ -322,7 +316,7 @@ mod tests {
         let pet = hunter_pet();
         let view = crate::codec::EntityView {
             guid: pet.live_pet_guid,
-            entry: pet.creature_entry,
+            entry: 3098,
             type_mask: 9,
             health: 40,
             max_health: 50,
@@ -391,7 +385,6 @@ mod tests {
     fn a_changed_pet_sends_only_the_fields_it_changed() {
         let before = hunter_pet();
         let renamed = HunterPetProtocolView {
-            name: "Bramblefang".into(),
             name_timestamp: 1_700_000_100,
             ..hunter_pet()
         };

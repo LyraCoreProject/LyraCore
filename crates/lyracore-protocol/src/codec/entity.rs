@@ -535,27 +535,6 @@ pub fn build_self_create_object(
     learned_skills: &[SkillView],
     quests: &[update_mask::QuestLogSlot],
 ) -> Result<ObjectCreate> {
-    let slots = skill_slot_layout(learned_skills);
-    build_self_create_with_slots(
-        entity,
-        defence,
-        unspent_talent_points,
-        inventory,
-        learned_skills,
-        &slots,
-        quests,
-    )
-}
-
-pub(super) fn build_self_create_with_slots(
-    entity: &EntityView,
-    defence: &DefenceView,
-    unspent_talent_points: u32,
-    inventory: &[ItemInstanceView],
-    learned_skills: &[SkillView],
-    slots: &[SkillSlot],
-    quests: &[update_mask::QuestLogSlot],
-) -> Result<ObjectCreate> {
     anyhow::ensure!(
         quests
             .iter()
@@ -565,7 +544,7 @@ pub(super) fn build_self_create_with_slots(
     let mut create = build_unit_create_object(entity, true, inventory, learned_skills)?;
     let fields = create.fields_mut();
     if entity.type_mask & lyracore_shared::constants::type_mask::PLAYER_BIT != 0 {
-        for (slot, skill) in (0..).zip(slots) {
+        for (slot, skill) in (0..).zip(skill_slot_layout(learned_skills)) {
             let Some(field) = skill_field(slot) else {
                 break;
             };

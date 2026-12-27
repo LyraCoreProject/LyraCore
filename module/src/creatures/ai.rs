@@ -186,8 +186,19 @@ pub(crate) fn wander_point(
     (home_x + r * angle.cos(), home_y + r * angle.sin())
 }
 
+/// The longest leg or wait. The World Source has waits of up to an hour. An end that nobody cleared
+/// looks unfinished again for this long at the close of each 49.7-day clock turn.
+pub(crate) const LONGEST_LEG_MS: u32 = 12 * 60 * 60 * 1000;
+
+/// Whether a leg or wait still runs. The clock wraps, so an end that is too far ahead lies in the
+/// past, and zero is no leg.
 pub(crate) fn leg_in_flight(now_ms: u32, leg_ends_ms: u32) -> bool {
-    now_ms < leg_ends_ms
+    leg_ends_ms != 0 && (1..=LONGEST_LEG_MS).contains(&leg_ends_ms.wrapping_sub(now_ms))
+}
+
+/// The end of a wait whose length comes from content, never zero.
+pub(crate) fn wait_ends_ms(now_ms: u32, wait_ms: u32) -> u32 {
+    now_ms.wrapping_add(wait_ms.min(LONGEST_LEG_MS)).max(1)
 }
 
 fn leg_duration_ms(from: (f32, f32), to: (f32, f32), speed: f32) -> u32 {
@@ -453,6 +464,36 @@ mod tests {
         assert!(rout_window_open(start, end));
         assert!(!rout_window_open(start, ROUT_SPENT_MS));
         assert!(!rout_window_open(end, end));
+    }
+
+    #[test]
+    fn a_leg_ends_once_on_the_wrapping_clock() {
+        const DAY_MS: u32 = 86_400_000;
+        let end = u32::MAX - 5_000;
+        assert!(leg_in_flight(end - 1, end));
+        for since_ms in [0, 1, 5_000, 5_001, 25 * DAY_MS, 49 * DAY_MS] {
+            assert!(
+                !leg_in_flight(end.wrapping_add(since_ms), end),
+                "{since_ms}"
+            );
+        }
+
+        let (start, across) = (u32::MAX - 999, 2_000);
+        for now in [start, u32::MAX, 0, across - 1] {
+            assert!(leg_in_flight(now, across), "{now}");
+        }
+        assert!(!leg_in_flight(across, across));
+
+        for now in [0, 1, 1 << 31, u32::MAX - 5_000, u32::MAX] {
+            assert!(!leg_in_flight(now, 0), "zero is no leg at {now}");
+        }
+    }
+
+    #[test]
+    fn a_wait_ends_inside_the_window_and_never_at_zero() {
+        assert_eq!(wait_ends_ms(1_000, 3_597_000), 3_598_000);
+        assert_eq!(wait_ends_ms(u32::MAX - 999, 1_000), 1);
+        assert!(leg_in_flight(7, wait_ends_ms(7, u32::MAX)));
     }
 
     #[test]

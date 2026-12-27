@@ -254,8 +254,10 @@ Use durable SplitMix64 state per attacking Character, with specified stream ids 
 outcome, weapon, block, each the low 32 bits of the next SplitMix64 output. Stream ids are
 0..15, eight per level, starting from seed XOR (stream * 0xd1b54a32d192ed03), with wrapping
 64-bit multiplication. Each of two fresh Shards per level holds four Characters. Keep production draws
-and modulo range reduction unchanged. Seed setup is Operator-only and resets in each disposable
-Shard. Exclude other random effects that can change this context.
+unchanged. A Character's weapon draw picks a decimal in the sheet's damage range, and the block draw
+rounds a white swing by chance; a queued strike rounds with its weapon draw. A creature's main hand
+keeps modulo range reduction. Seed setup is Operator-only and resets in each disposable Shard. Exclude
+other random effects that can change this context.
 
 Prove identical counts in two fresh Shards with the same seed and input, different counts for a
 different seed, comparator sensitivity and actual gameplay-rate sensitivity through packets.

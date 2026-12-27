@@ -65,6 +65,7 @@ pub(crate) fn start(ctx: &ReducerContext) -> Result<(), String> {
     let _all = LogStopwatch::new("shard start");
     // First, so that no later step can read a row that a restart of the Host would have lost.
     timed("volatile tables", || listed().try_for_each(clear))?;
+    crate::aoi::held::forget(ctx);
     ctx.db
         .game_creature_tick_cursor()
         .insert(CreatureTickCursor { id: 0, tick: 0 });
@@ -90,6 +91,8 @@ pub(crate) fn start(ctx: &ReducerContext) -> Result<(), String> {
         crate::encounter::sweep_encounter_state(ctx, 0);
         unloaded
     });
+    // The runs that held an old script catalogue ended with their Volatile Tables.
+    crate::creatures::eventai::relay::reap_unused_definitions(ctx);
     timed("events", || crate::game_events::restart(ctx));
     let placed = timed("creatures", || crate::creatures::place_all(ctx));
     timed("services", || start_services(ctx));

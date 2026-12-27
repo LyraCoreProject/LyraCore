@@ -75,11 +75,37 @@ jobs:
           path: spacetimedb-standalone
           if-no-files-found: error
 
-  host-tests:
+  # A pull request that changes none of the files host-tests compiles from skips that job. Name the same
+  # files here and in the job's pass marker.
+  host-inputs:
     if: >-
       github.event_name == 'push' ||
       (github.event_name == 'pull_request' && !github.event.pull_request.draft &&
       (github.event.action != 'labeled' || github.event.label.name == 'full-ci'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      changed: ${{ steps.diff.outputs.changed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      # A pull request checks out its merge commit, whose first parent is the base branch.
+      - id: diff
+        run: |
+          changed=true
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] && git diff --quiet HEAD^1 HEAD -- \
+            .github/workflows/native-host.yml native-host/prepare-host.py native-host/rust-toolchain.toml \
+            'native-host/*.patch' native-host/src crates/lyracore-shared/src/movement_flags.rs
+          then
+            changed=false
+          fi
+          echo "changed=$changed" >> "$GITHUB_OUTPUT"
+
+  host-tests:
+    needs: host-inputs
+    if: needs.host-inputs.outputs.changed == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -101,18 +127,14 @@ jobs:
         run: rustfmt +"$HOST_TOOLCHAIN" --edition 2021 --config skip_children=true --check native-host/src/*.rs
       - if: steps.passed.outputs.cache-hit != 'true'
         run: python3 native-host/prepare-host.py --checkout "$HOST_CHECKOUT"
-      - if: steps.passed.outputs.cache-hit != 'true'
-        uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
-        with:
-          workspaces: .lyracore/native-host/SpacetimeDB -> target
       # One command, because each package selection resolves different features and rebuilds.
-      - name: Check cached compilation, the reload contract, recovery history retention, Volatile Tables, the HTTP port, delivery routing, motion relay and the Module row layouts
+      - name: Check cached compilation, the reload contract, timers, subscriptions, transaction metrics, recovery history retention, Volatile Tables, start schemas, the HTTP port, delivery routing, motion relay, the Module row layouts and row encoding
         if: steps.passed.outputs.cache-hit != 'true'
         working-directory: ${{ env.HOST_CHECKOUT }}
         run: |
           cargo +"$HOST_TOOLCHAIN" test --release --locked \
-            -p spacetimedb-client-api -p spacetimedb-core -p spacetimedb-datastore -p spacetimedb-engine -p spacetimedb-schema -p spacetimedb-standalone --lib \
-            -- host::wasmtime::compile_cache::tests development_reload retention::tests volatile_tests:: ephemeral_tests:: http_door:: native_world::
+            -p spacetimedb-client-api -p spacetimedb-core -p spacetimedb-datastore -p spacetimedb-engine -p spacetimedb-schema -p spacetimedb-standalone -p spacetimedb-table -p wasmtime-internal-cranelift --lib \
+            -- host::wasmtime::compile_cache::tests body_cache::tests development_reload host::instance_env::test::a_timer host::scheduler::tests subscription::module_subscription_ the_metrics_recorder retention::tests volatile_tests:: ephemeral_tests:: column_aliases http_door:: native_world:: static_layout::
       - if: steps.passed.outputs.cache-hit != 'true'
         run: touch .native-host-tests-passed
 
@@ -164,10 +186,37 @@ jobs:
           importer: target/debug/lyracore-importer
           meld: ${{ inputs.meld }}
 
-  editor-command:
+  # editor-command builds its own Host and Module, half an hour of work. The `editor` and `checks` jobs
+  # already run this commit's Host and Module, so a pull request needs it only for a change to the command,
+  # the Host's build or the editor.
+  editor-inputs:
     if: >-
       github.event_name == 'push' ||
       (github.event.action == 'labeled' && github.event.label.name == 'full-ci')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      changed: ${{ steps.diff.outputs.changed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      # A pull request checks out its merge commit, whose first parent is the base branch.
+      - id: diff
+        run: |
+          changed=true
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] && git diff --quiet HEAD^1 HEAD -- \
+            .github/workflows/native-host.yml .github/actions .lyracore-cli-rev .lyracore-editor-rev \
+            lyracore native-host deploy Cargo.toml rust-toolchain.toml .cargo
+          then
+            changed=false
+          fi
+          echo "changed=$changed" >> "$GITHUB_OUTPUT"
+
+  editor-command:
+    needs: editor-inputs
+    if: needs.editor-inputs.outputs.changed == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
@@ -248,12 +297,17 @@ jobs:
       - name: Run the native checks
         run: |
           chmod +x "$RUNNER_TEMP/host/spacetimedb-standalone"
+          # Every Host of this run takes the Module's compiled code from one cache, so one Host compiles it
+          # before the groups start. Checks that need their own empty cache keep one.
+          export LYRACORE_CHECK_WASM_CACHE="$RUNNER_TEMP/wasmtime-cache"
+          python3 native-host/check.py --host "$RUNNER_TEMP/host/spacetimedb-standalone" \
+            --module "$RUNNER_TEMP/module/lyracore_module.wasm" --warm-cache
           groups=(
             "shared checks|"
-            "Login Queue and development reload|admission-wait reload"
+            "Login Queue and development reload|admission-wait connections reload"
             "recovery|retention volatile-tables shard-start shard-stop split-shard-stop crash recovery slow-readers"
             "restart|restart"
-            "Handoff|handoff realm-shard"
+            "Handoff|handoff realm-shard split-crowd"
             "continent Shards|continent-shards realm-communication instance-shard instance-allocation character-names package-creation package-deletion package-groups package-guilds package-relocation package-transfer transfer-recovery"
           )
           pids=()

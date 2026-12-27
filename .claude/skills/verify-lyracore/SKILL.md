@@ -30,8 +30,8 @@ separate service. A login can replace an existing World Session, so use named te
 create dedicated fixtures within the authorized scope. Keep host access details and passwords out
 of tracked files and published evidence.
 
-Provision a dedicated Account through `./lyracore account create NAME --password-stdin`. Creating
-an existing Account resets its password. Use a new name unless that reset is intended. A new Realm
+Provision a dedicated Account through `./lyracore account create NAME --password-stdin`. It
+refuses a name that exists; `account password NAME` sets a new password. A new Realm
 has no Account and no Character, so create both; the examples below use the Account `TEST` and its
 Character `Tester`. Grant GM only if the specific check needs it. The content check must pass before
 treating a Realm as a populated world. Report incompatible installed Packages rather than silently replacing them.

@@ -1959,9 +1959,7 @@ fn only_the_home_collector_consumes_silithyst_and_awards_victory_once() {
     let mut stage = stage("silithyst-collector");
     let shard = &stage.shard;
     let guid = stage.character;
-    shard.assert_sql(&format!(
-        "UPDATE game_world_entity SET map_id = 1, zone_id = 1377 WHERE guid = {guid}"
-    ));
+    shard.move_viewer(guid, "map_id = 1, zone_id = 1377");
     shard.assert_sql(&format!(
         "UPDATE game_native_player SET zone_id = 1377 WHERE character_guid = {guid}"
     ));

@@ -712,10 +712,7 @@ pub(crate) fn pet_refused(ctx: &ReducerContext, owner: u64, refusal: PetSummonRe
 fn view(row: &HunterPetProtocol) -> codec::HunterPetProtocolView {
     codec::HunterPetProtocolView {
         pet_id: row.pet_id,
-        owner_guid: row.owner_guid,
         live_pet_guid: row.live_pet_guid,
-        creature_entry: row.creature_entry,
-        name: row.name.clone(),
         name_timestamp: row.name_timestamp,
         level: row.level,
         pet_xp: row.pet_xp,
