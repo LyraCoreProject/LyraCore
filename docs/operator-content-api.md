@@ -355,7 +355,7 @@ none. The log is the only record of the previous values. Use it to find and undo
 edit on a live realm:
 
 ```bash
-spacetime logs <db> | grep 'operator .* spawn'
+spacetime --config-path .lyracore/native-cli.toml logs -s http://127.0.0.1:3000 <db> | grep 'operator .* spawn'
 ```
 
 ## Spawn durability

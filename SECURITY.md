@@ -19,6 +19,15 @@ A public Realm is not safe for three reasons:
 - Traffic is not encrypted beyond the client's own packet headers. Others on the network can read
   chat and mail.
 
+The HTTP port listens on your own machine and answers only the Operator. Other programs and users on that
+machine cannot read Characters, mail or chat through it, and cannot change the Realm. We still do not
+support a machine whose other users you do not trust:
+
+- They can connect to the game ports, and they can slow the Realm and the whole machine.
+- Whoever can read the files in `.lyracore`, such as an administrator, has the Operator's token and
+  controls the Realm.
+- While the Realm is stopped, they can put a program of their own on its ports.
+
 [Security on a LAN](./docs/lan-play.md#security) says what each port does and refuses.
 
 Fixes go into the next release. We do not patch older ones.

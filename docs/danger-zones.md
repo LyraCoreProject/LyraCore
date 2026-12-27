@@ -809,7 +809,7 @@ SELECT id, money, cod, item_entry FROM game_mail WHERE recipient_guid = N;
 ```
 
 ```
-spacetime call <shard> operator_delete_oldest_mail 'N' <count> false
+spacetime --config-path .lyracore/native-cli.toml call -s http://127.0.0.1:3000 <shard> operator_delete_oldest_mail 'N' <count> false
 ```
 
 With `false` it deletes only plain letters, oldest first, each with its Mail Timer and Item Text,

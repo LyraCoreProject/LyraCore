@@ -110,8 +110,8 @@ The HTTP port refuses:
 - requests that are not addressed to `localhost`, a loopback address or the Host's own address
 
 `./lyracore` sends the token itself. For the `spacetime` command, pass
-`--config-path .lyracore/native-cli.toml`; its own login gets [a
-refusal](./troubleshooting.md#a-command-says-only-the-operator-may-use-this-port).
+`--config-path .lyracore/native-cli.toml` and the Host's address with `-s http://127.0.0.1:3000`; its own
+login gets [a refusal](./troubleshooting.md#a-command-says-only-the-operator-may-use-this-port).
 
 ### Publishing to another port
 
