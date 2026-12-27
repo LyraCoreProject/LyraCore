@@ -517,6 +517,10 @@ pub(crate) trait IdleSink {
     fn engaged(&self, guid: u64) -> bool;
     fn speed_of(&self, guid: u64, gait: Gait) -> f32;
     fn navigate(&self, guid: u64, to: (f32, f32), max_step: f32, stop_dist: f32) -> (f32, f32);
+    /// `spot`, or a point nearer the owner when the ground between them is blocked.
+    fn follow_spot(&self, _owner: &PetOwner, spot: (f32, f32)) -> (f32, f32) {
+        spot
+    }
     /// The complete route, or None when this tick's search budget is spent.
     fn chase_path(&self, guid: u64, from: Point, to: Point) -> Option<Vec<(f32, f32, f32)>> {
         // A detour can be longer than the straight line to contact.
@@ -2056,16 +2060,16 @@ fn follow<W: IdleSink>(w: &W, sense_secs: f32, pet: &Pet, owner: &PetOwner) -> O
     }
     let (aim, z_fallback) = match pet.command {
         PetOrder::Stay(at) => ((at.x, at.y), at.z),
-        PetOrder::Follow => (
-            follow_aim(
+        PetOrder::Follow => {
+            let spot = follow_aim(
                 pet.at,
                 owner.follow_at,
                 owner.orientation,
                 owner.deck_radius.unwrap_or(owner.combined_radii),
                 owner.either_moving,
-            )?,
-            owner.follow_at.z,
-        ),
+            )?;
+            (w.follow_spot(owner, spot), owner.follow_at.z)
+        }
     };
     if aim == (pet.at.x, pet.at.y) {
         return None;

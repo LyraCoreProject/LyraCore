@@ -513,11 +513,11 @@ pub(crate) fn start_pet_chase(ctx: &ReducerContext, pet: &WorldEntity, target: u
 
 /// Start Follow when the command arrives, without waiting for another sense tick.
 pub(crate) fn start_follow(ctx: &ReducerContext, guid: u64, instance_id: u64) {
-    update_follow(ctx, guid, instance_id, true);
+    crate::nav::with_cell_cache(|| update_follow(ctx, guid, instance_id, true));
 }
 
 pub(crate) fn refresh_follow(ctx: &ReducerContext, guid: u64, instance_id: u64) {
-    update_follow(ctx, guid, instance_id, false);
+    crate::nav::with_cell_cache(|| update_follow(ctx, guid, instance_id, false));
 }
 
 fn update_follow(ctx: &ReducerContext, guid: u64, instance_id: u64, commanded: bool) {
@@ -540,14 +540,17 @@ fn update_follow(ctx: &ReducerContext, guid: u64, instance_id: u64, commanded: b
     // Avoid a new path search while the current leg still heads to this offset.
     if !commanded {
         if let Some(spline) = ctx.db.game_creature_spline().guid().find(guid) {
-            let (x, y) = super::pet_follow_point(
+            let spot = super::pet_follow_point(
                 owner.follow_at.x,
                 owner.follow_at.y,
                 owner.orientation,
                 owner.deck_radius.unwrap_or(owner.combined_radii),
             );
+            let heads_to =
+                |(x, y): (f32, f32)| (spline.dx - x).powi(2) + (spline.dy - y).powi(2) < 0.25;
             if spline.inform_point.is_some()
-                || (spline.dx - x).powi(2) + (spline.dy - y).powi(2) < 0.25
+                || heads_to(spot)
+                || heads_to(world.follow_spot(&owner, spot))
             {
                 return;
             }
@@ -1889,6 +1892,23 @@ impl IdleSink for CtxWorld<'_> {
             }
         }
         Some(path.points)
+    }
+    // vmangos Map::GetWalkHitPosition pulls the spot back unless the followed unit swims.
+    fn follow_spot(&self, owner: &PetOwner, spot: (f32, f32)) -> (f32, f32) {
+        use lyracore_shared::movement_flags::SWIMMING;
+        if owner.deck_radius.is_some() {
+            return spot;
+        }
+        let from = (owner.at.x, owner.at.y);
+        let reached = crate::nav::walkable_toward(self.ctx, owner.map_id, from, spot);
+        let swims = || {
+            crate::pass::unit(self.ctx, owner.guid)
+                .is_some_and(|unit| unit.movement_flags & SWIMMING != 0)
+        };
+        if reached != spot && swims() {
+            return spot;
+        }
+        reached
     }
     fn navigate(&self, guid: u64, to: (f32, f32), max_step: f32, stop_dist: f32) -> (f32, f32) {
         crate::pass::unit(self.ctx, guid).map_or(to, |c| {

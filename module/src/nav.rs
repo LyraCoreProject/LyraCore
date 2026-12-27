@@ -155,6 +155,19 @@ pub(crate) fn walkable(ctx: &ReducerContext, map_id: u32, x: f32, y: f32) -> Opt
     Some(nav::walk_get(&chunk.walk, nx, ny))
 }
 
+/// `to`, or a point short of it that a walker reaches from `from` in a straight line.
+pub(crate) fn walkable_toward(
+    ctx: &ReducerContext,
+    map_id: u32,
+    from: (f32, f32),
+    to: (f32, f32),
+) -> (f32, f32) {
+    if !nav_enabled(ctx) {
+        return to;
+    }
+    nav::walkable_prefix(&mut fetcher(ctx, map_id), from, to)
+}
+
 #[cfg(feature = "debug_reducers")]
 pub(crate) fn obstruction_top(ctx: &ReducerContext, map_id: u32, x: f32, y: f32) -> Option<f32> {
     let (cx, cy) = (cell_index(x)?, cell_index(y)?);
