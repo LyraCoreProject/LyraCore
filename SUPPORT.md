@@ -34,9 +34,18 @@ In a Source Checkout, run:
 `doctor` finds a wrong toolchain version or a port held by another process. `dev status` finds a
 running stack whose node has no published Module.
 
-If you use a coding agent with a Source Checkout, start it there and ask it to read and follow
-[`docs/triage.md`](./docs/triage.md). It diagnoses the problem on your machine, searches existing
-issues, and drafts a report for you to approve.
+### Let your coding agent look into it
+
+If you use a coding agent, such as Claude Code or Codex, start it in your project folder or checkout and
+paste this:
+
+```text
+Download https://raw.githubusercontent.com/LyraCoreProject/LyraCore/main/docs/triage.md with curl, read all of it and follow it.
+```
+
+It asks what went wrong, looks for the cause on your machine and checks whether we already know the
+problem. Then it offers a fix or drafts a report. It changes and posts nothing without your approval.
+[`docs/triage.md`](./docs/triage.md) is the page that it follows. This works with every Release.
 
 ## Where to ask
 
