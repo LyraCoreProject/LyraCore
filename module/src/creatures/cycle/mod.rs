@@ -517,7 +517,7 @@ pub(crate) trait IdleSink {
     fn engaged(&self, guid: u64) -> bool;
     fn speed_of(&self, guid: u64, gait: Gait) -> f32;
     fn navigate(&self, guid: u64, to: (f32, f32), max_step: f32, stop_dist: f32) -> (f32, f32);
-    /// `spot`, or a point nearer the owner when the ground between them is blocked.
+    /// `spot`, or walkable ground nearer the owner when the way between them is blocked.
     fn follow_spot(&self, _owner: &PetOwner, spot: (f32, f32)) -> (f32, f32) {
         spot
     }

@@ -43,6 +43,11 @@ function = "a_following_pet_reaches_an_owner_whose_side_is_blocked"
 rung = "durable_module"
 
 [[tests]]
+path = "module/tests/pet_spells.rs"
+function = "a_following_pet_keeps_up_with_an_owner_running_beside_a_wall"
+rung = "durable_module"
+
+[[tests]]
 path = "module/src/creatures/pet_spell.rs"
 function = "autocast_deadlines_are_independent_of_creature_slices"
 rung = "unit"

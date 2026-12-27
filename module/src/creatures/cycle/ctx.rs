@@ -1893,19 +1893,16 @@ impl IdleSink for CtxWorld<'_> {
         }
         Some(path.points)
     }
-    // vmangos Map::GetWalkHitPosition pulls the spot back unless the followed unit swims.
+    // vmangos Map::GetWalkHitPosition, skipped for a swimmer; the grid holds no transport deck.
     fn follow_spot(&self, owner: &PetOwner, spot: (f32, f32)) -> (f32, f32) {
-        use lyracore_shared::movement_flags::SWIMMING;
-        if owner.deck_radius.is_some() {
-            return spot;
-        }
+        use lyracore_shared::movement_flags::{ON_TRANSPORT, SWIMMING};
         let from = (owner.at.x, owner.at.y);
-        let reached = crate::nav::walkable_toward(self.ctx, owner.map_id, from, spot);
-        let swims = || {
+        let reached = crate::nav::walkable_spot(self.ctx, owner.map_id, from, spot);
+        let off_ground = || {
             crate::pass::unit(self.ctx, owner.guid)
-                .is_some_and(|unit| unit.movement_flags & SWIMMING != 0)
+                .is_some_and(|unit| unit.movement_flags & (SWIMMING | ON_TRANSPORT) != 0)
         };
-        if reached != spot && swims() {
+        if reached != spot && off_ground() {
             return spot;
         }
         reached

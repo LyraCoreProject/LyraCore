@@ -155,8 +155,8 @@ pub(crate) fn walkable(ctx: &ReducerContext, map_id: u32, x: f32, y: f32) -> Opt
     Some(nav::walk_get(&chunk.walk, nx, ny))
 }
 
-/// `to`, or a point short of it that a walker reaches from `from` in a straight line.
-pub(crate) fn walkable_toward(
+/// See `nav::walkable_spot`; without navigation, `to`.
+pub(crate) fn walkable_spot(
     ctx: &ReducerContext,
     map_id: u32,
     from: (f32, f32),
@@ -165,7 +165,7 @@ pub(crate) fn walkable_toward(
     if !nav_enabled(ctx) {
         return to;
     }
-    nav::walkable_prefix(&mut fetcher(ctx, map_id), from, to)
+    nav::walkable_spot(&mut fetcher(ctx, map_id), from, to)
 }
 
 #[cfg(feature = "debug_reducers")]

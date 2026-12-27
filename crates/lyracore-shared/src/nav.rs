@@ -430,6 +430,24 @@ pub fn walkable_prefix(
     from
 }
 
+/// The end of `walkable_prefix`, or the walkable node nearest it when that end is blocked ground.
+pub fn walkable_spot(
+    fetch: &mut impl FnMut(u16, u16) -> Option<NavCellData>,
+    from: (f32, f32),
+    attempted: (f32, f32),
+) -> (f32, f32) {
+    let end = walkable_prefix(fetch, from, attempted);
+    let (Some(x), Some(y)) = (grid_coord(end.0), grid_coord(end.1)) else {
+        return end;
+    };
+    let mut cache = Cache::new(fetch);
+    if grid_walkable(&mut cache, x, y) {
+        return end;
+    }
+    nearest_walkable(&mut cache, (x, y), end, APPROACH_SEARCH_YD)
+        .map_or(end, |(x, y)| (grid_to_world(x), grid_to_world(y)))
+}
+
 /// Returns (waypoints, expansions, reached_goal); `None` means no usable leg.
 #[allow(clippy::type_complexity)]
 pub fn find_leg_ex(
@@ -1199,6 +1217,31 @@ mod runtime_tests {
         let search = find_leg_in_range_ex(&mut fetch, at(5, 38), at(33, 38), 0.0, 4096);
         assert_eq!(search.outcome, LegOutcome::Blocked);
         assert_eq!(search.expansions, 0);
+    }
+
+    #[test]
+    fn a_walkable_spot_leaves_a_blocked_start_for_the_nearest_walkable_node() {
+        let ((cx, cy), mut cell) = walled_cell();
+        cell.walk.fill(0);
+        for nx in 0..WALK_DIM {
+            for ny in 36..=40 {
+                walk_set(&mut cell.walk, nx, ny, true);
+            }
+        }
+        let mut fetch = |x, y| (x == cx && y == cy).then(|| cell.clone());
+        for (from, to, expected) in [
+            (at(20, 38), at(24, 38), at(24, 38)),
+            (at(20, 42), at(20, 47), at(20, 40)),
+        ] {
+            let spot = walkable_spot(&mut fetch, from, to);
+            assert!((spot.0 - expected.0).hypot(spot.1 - expected.1) < 0.01);
+        }
+
+        cell.walk.fill(0);
+        let mut sealed = |_, _| Some(cell.clone());
+        let (from, to) = (at(20, 42), at(20, 47));
+        let spot = walkable_spot(&mut sealed, from, to);
+        assert!((spot.0 - from.0).hypot(spot.1 - from.1) < NAV_RES);
     }
 
     #[test]

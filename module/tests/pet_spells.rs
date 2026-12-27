@@ -1406,34 +1406,92 @@ fn walled_cells(
     json!(cells)
 }
 
-#[test]
-#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn a_following_pet_reaches_an_owner_whose_side_is_blocked() {
-    let mut hunter = owner("pet-follow-blocked-side");
+/// Half the width of a corridor, and how far off its middle an owner stands in the wall's margin.
+const CORRIDOR_HALF: f32 = 1.5;
+const IN_WALL_MARGIN: f32 = CORRIDOR_HALF + 0.8;
+
+/// A Hunter whose pet follows and has come to rest, and where the pet stands.
+fn followed_owner(name: &str) -> (Owner, (f32, f32, f32)) {
+    let mut hunter = owner(name);
     hunter.tame();
     hunter
         .press(button(COMMAND_FOLLOW, ACT_COMMAND), 0)
         .unwrap();
     hunter.advance_seconds(8);
     let pet = hunter.stored_position(hunter.pet());
-    let stand = (pet.0 + 12.0, pet.1 + 10.0, pet.2);
-    // Two corridors meet at a corner, and the owner's left side faces a wall.
-    let cells = walled_cells(pet, |x, y, margin| {
-        let (dx, dy, half) = (x - pet.0, y - pet.1, 1.5 + margin);
-        let first = dx.abs() <= half && (-half..=10.0 + half).contains(&dy);
-        let second = (dy - 10.0).abs() <= half && (-half..=16.0 + half).contains(&dx);
-        first || second
-    });
-    hunter
-        .shard
-        .assert_call("debug_put_navigation_cells", &["0", &cells.to_string()]);
-    hunter.shard.move_viewer(
-        hunter.guid,
-        &format!("x = {}, y = {}, orientation = 0", stand.0, stand.1),
-    );
-    hunter.advance_seconds(20);
-    let gap = distance(hunter.stored_position(hunter.pet()), stand);
-    assert!(gap < 4.0, "the pet stopped {gap} yd from its owner");
+    (hunter, pet)
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_following_pet_reaches_an_owner_whose_side_is_blocked() {
+    for (name, off_middle) in [("side-blocked", 0.0), ("in-wall-margin", IN_WALL_MARGIN)] {
+        let (hunter, pet) = followed_owner(name);
+        let stand = (pet.0 + 12.0, pet.1 + 10.0 + off_middle, pet.2);
+        // Two corridors meet at a corner, and the owner's left side faces a wall.
+        let cells = walled_cells(pet, |x, y, margin| {
+            let (dx, dy, half) = (x - pet.0, y - pet.1, CORRIDOR_HALF + margin);
+            let first = dx.abs() <= half && (-half..=10.0 + half).contains(&dy);
+            let second = (dy - 10.0).abs() <= half && (-half..=16.0 + half).contains(&dx);
+            first || second
+        });
+        hunter
+            .shard
+            .assert_call("debug_put_navigation_cells", &["0", &cells.to_string()]);
+        hunter.shard.move_viewer(
+            hunter.guid,
+            &format!("x = {}, y = {}, orientation = 0", stand.0, stand.1),
+        );
+        hunter.advance_seconds(20);
+        let gap = distance(hunter.stored_position(hunter.pet()), stand);
+        assert!(gap < 4.0, "{name}: the pet stopped {gap} yd from its owner");
+    }
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_following_pet_keeps_up_with_an_owner_running_beside_a_wall() {
+    use lyracore_shared::opcodes::movement::{MSG_MOVE_HEARTBEAT, MSG_MOVE_START_FORWARD};
+    for (name, off_middle) in [("run-mid-corridor", 0.0), ("run-in-margin", IN_WALL_MARGIN)] {
+        let (mut hunter, pet) = followed_owner(name);
+        let cells = walled_cells(pet, |x, y, margin| {
+            let half = CORRIDOR_HALF + margin;
+            (y - pet.1).abs() <= half && (-half..=32.0).contains(&(x - pet.0))
+        });
+        hunter
+            .shard
+            .assert_call("debug_put_navigation_cells", &["0", &cells.to_string()]);
+        let start = (pet.0 + 2.0, pet.1 + off_middle, pet.2);
+        hunter.shard.move_viewer(
+            hunter.guid,
+            &format!("x = {}, y = {}, orientation = 0", start.0, start.1),
+        );
+        for step in 0..=8u32 {
+            // Half a second at 7 yd/s.
+            let at = (start.0 + 3.5 * step as f32, start.1, start.2);
+            let opcode = if step == 0 {
+                MSG_MOVE_START_FORWARD
+            } else {
+                MSG_MOVE_HEARTBEAT
+            };
+            let mut info = Vec::new();
+            info.extend(lyracore_shared::movement_flags::FORWARD.to_le_bytes());
+            info.extend((1_000 + 500 * step).to_le_bytes());
+            for value in [at.0, at.1, at.2, 0.0] {
+                info.extend(value.to_le_bytes());
+            }
+            info.extend(0u32.to_le_bytes());
+            hunter.send(opcode, info).unwrap();
+            hunter
+                .shard
+                .assert_call("debug_advance_roll_batch", &["10"]);
+            let gap = distance(hunter.pet_destination(), at);
+            assert!(
+                gap < 8.0,
+                "{name}: at step {step} the pet heads {gap} yd from its owner"
+            );
+        }
+    }
 }
 
 #[test]
