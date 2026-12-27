@@ -517,6 +517,14 @@ pub(crate) trait IdleSink {
     fn engaged(&self, guid: u64) -> bool;
     fn speed_of(&self, guid: u64, gait: Gait) -> f32;
     fn navigate(&self, guid: u64, to: (f32, f32), max_step: f32, stop_dist: f32) -> (f32, f32);
+    /// `spot`, or walkable ground nearer the owner when the way between them is blocked.
+    fn follow_spot(&self, _owner: &PetOwner, spot: (f32, f32)) -> (f32, f32) {
+        spot
+    }
+    /// `navigate` to the spot itself, with a smaller search budget because Follow repeats so often.
+    fn follow_step(&self, guid: u64, to: (f32, f32), max_step: f32) -> (f32, f32) {
+        self.navigate(guid, to, max_step, 0.0)
+    }
     /// The complete route, or None when this tick's search budget is spent.
     fn chase_path(&self, guid: u64, from: Point, to: Point) -> Option<Vec<(f32, f32, f32)>> {
         // A detour can be longer than the straight line to contact.
@@ -1914,7 +1922,7 @@ fn pet_behavior<W: PetSink + IdleSink>(w: &mut W, tick: &TickContext, candidates
             actions.push((pet.guid, PetAction::Engage(victim)));
             continue;
         }
-        if let Some(action) = follow(w, tick.sense_secs, pet, &owner) {
+        if let Some(action) = follow(w, tick.sense_secs, pet, &owner, None) {
             actions.push((pet.guid, action));
         }
     }
@@ -2039,7 +2047,14 @@ pub(super) fn pet_follow_point(
     (x - distance * sin, y + distance * cos)
 }
 
-fn follow<W: IdleSink>(w: &W, sense_secs: f32, pet: &Pet, owner: &PetOwner) -> Option<PetAction> {
+/// `walkable` is the owner's `follow_spot` when the caller already knows it.
+fn follow<W: IdleSink>(
+    w: &W,
+    sense_secs: f32,
+    pet: &Pet,
+    owner: &PetOwner,
+    walkable: Option<(f32, f32)>,
+) -> Option<PetAction> {
     if pet.map_id != owner.map_id || pet.instance_id != owner.instance_id {
         return Some(PetAction::Restage {
             at: owner.at,
@@ -2056,16 +2071,17 @@ fn follow<W: IdleSink>(w: &W, sense_secs: f32, pet: &Pet, owner: &PetOwner) -> O
     }
     let (aim, z_fallback) = match pet.command {
         PetOrder::Stay(at) => ((at.x, at.y), at.z),
-        PetOrder::Follow => (
-            follow_aim(
+        PetOrder::Follow => {
+            let spot = follow_aim(
                 pet.at,
                 owner.follow_at,
                 owner.orientation,
                 owner.deck_radius.unwrap_or(owner.combined_radii),
                 owner.either_moving,
-            )?,
-            owner.follow_at.z,
-        ),
+            )?;
+            let aim = walkable.unwrap_or_else(|| w.follow_spot(owner, spot));
+            (aim, owner.follow_at.z)
+        }
     };
     if aim == (pet.at.x, pet.at.y) {
         return None;
@@ -2076,10 +2092,13 @@ fn follow<W: IdleSink>(w: &W, sense_secs: f32, pet: &Pet, owner: &PetOwner) -> O
         pet.guid
     };
     let run = w.speed_of(runner, Gait::Run);
+    let max_step = run * sense_secs;
     let step = if owner.deck_radius.is_some() {
         aim
+    } else if pet.command == PetOrder::Follow {
+        w.follow_step(pet.guid, aim, max_step)
     } else {
-        w.navigate(pet.guid, aim, run * sense_secs, 0.0)
+        w.navigate(pet.guid, aim, max_step, 0.0)
     };
     let (x, y, dur_ms) = leg_toward((pet.at.x, pet.at.y), step, run)?;
     Some(PetAction::Follow(Leg {

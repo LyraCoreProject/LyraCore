@@ -171,8 +171,10 @@ those edits.
 - **The player limit is not measured.** Creature updates are scheduled every 125 ms. With 20 players
   moving and fighting on a full world they ran on schedule, and one update took 39 ms at the median
   and 64 ms at the 95th percentile. We have not tested more players than that.
-- In Stormwind, a pet can stop at a wall and fall far behind its owner
-  ([#2189](https://github.com/LyraCoreProject/LyraCore/issues/2189)).
+- In Orgrimmar, a pet can lose its owner where a walkway crosses a street
+  ([#2211](https://github.com/LyraCoreProject/LyraCore/issues/2211)).
+- Charge says "No path" at most targets that stand against a wall, and a creature may not reach them
+  ([#2210](https://github.com/LyraCoreProject/LyraCore/issues/2210)).
 - Pets that follow running owners cost much server time, above all in Stormwind
   ([#2051](https://github.com/LyraCoreProject/LyraCore/issues/2051)). 0.1.1 does not improve this.
 - Party and raid Auras in a full raid take a noticeable part of one processor core
@@ -296,8 +298,24 @@ This list has every change from 0.1.1 that a player, an Operator or a Package au
 marked **Action** need a step from you. [Updating a Realm](./updating.md#from-011-to-012) has those
 steps.
 
+### Game fixes
+
+- Pets keep up with their owners in Stormwind. In 0.1.1 they ran into walls and fell far behind. In
+  Orgrimmar they keep up on more streets than before, but [not on
+  all](https://github.com/LyraCoreProject/LyraCore/issues/2211). **Action:** most of this needs a new
+  import, which is optional. After it, Charge can say "No path" at a target against a city wall, [as it
+  already does in smaller towns](https://github.com/LyraCoreProject/LyraCore/issues/2210).
+  ([#2196](https://github.com/LyraCoreProject/LyraCore/pull/2196))
+- A creature that another creature attacks fights back, unless it is passive. In 0.1.1 it stood still,
+  so creatures that you escort were safer than they should be.
+  ([#2201](https://github.com/LyraCoreProject/LyraCore/pull/2201))
+
 ### Running a Realm
 
+- `lyracore triage` prints what a coding agent or a bug report needs to find a problem: versions, the
+  machine, Packages, status and logs. It only reads and sends nothing. It hides addresses, tokens and
+  home folders, but not the names of Accounts and Characters.
+  ([lyracore-cli#136](https://github.com/LyraCoreProject/lyracore-cli/pull/136))
 - The HTTP port answers only the Operator. In 0.1.1, programs and other users on the same machine could
   read Characters, mail and nearby chat through it. **Action:** a program of your own that uses the port
   must [send the Operator's token](./troubleshooting.md#a-command-says-only-the-operator-may-use-this-port).

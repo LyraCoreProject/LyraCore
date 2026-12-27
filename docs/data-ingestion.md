@@ -510,6 +510,9 @@ Random walks and attack rays skip the steep section of each cell. The Module rea
 the original cells and the extended format. Publish the matching Module before running
 `--nav` again to populate steep polygons. Transport deck data is unchanged.
 
+The walk grid holds one height for each point. It is the terrain, or the model floor that continues
+from it, except in a raised city.
+
 For each map in the World Import Scope, the importer:
 
 1. Derives the generation id from a blake3 digest of the kind, the map, the source identity
@@ -561,6 +564,33 @@ before Geometry Generations holds. After a generation activates, the importer de
 legacy rows of its kind: 64 `remove_legacy_terrain` calls of 16 columns, or 256
 `remove_legacy_navigation` calls of 4 columns. [Legacy terrain](danger-zones.md#legacy-terrain)
 and [legacy navigation](danger-zones.md#legacy-navigation) have the removal plans.
+
+### Raised cities
+
+A raised city stands far above terrain that nobody can reach. The navigation import decides for each
+cell whether it is raised, and uses one ground for walking and for sight. A cell is raised when all of
+this is true:
+
+- No model comes within 10 yards above the terrain. A model that does shows that the terrain is in use.
+- Model floors cover at least a fifth of the cell. Less is a lone platform.
+- The cell belongs to a group of touching cells that meet the first two conditions, and at least two of
+  them have flat terrain. Uneven terrain alone proves nothing: a mountain can also hang over a road.
+  One flat cell can be a beach.
+
+At each point of a raised cell, the ground is the floor on the largest surface: the one from which a
+walker reaches the most floor in the whole city without a jump. So a street wins over the tunnel under
+it, and neighbouring cells agree. If two floors at a point belong to the same surface, the lower one is
+the ground: a street stays open under its overpass, but a cellar with stairs cuts the floor over it. A
+canal bed under water joins no street, and it is the ground only where no larger surface lies over it. A
+roof that is level with a neighbouring terrace joins that terrace. A face that looks down, or a floor
+without standing room, is never the ground.
+
+Steep terrain and terrain holes do not block a point that has a raised floor. Where no floor covers a
+point, the terrain stays the ground and blocks as usual.
+
+A Realm gets a change to this rule only from a new navigation import. The result depends on the import
+slice, because `--box` can cut a city and make its surfaces smaller. Navigation Coverage derives each
+cell alone and never raises one, so where it is enabled it can block a raised street.
 
 ### Navigation Coverage
 
