@@ -23,6 +23,8 @@ mod http_door_tests;
 mod motion;
 #[path = "native_stop.rs"]
 mod stop;
+#[path = "native_update_object.rs"]
+mod update_object;
 #[path = "native_wire.rs"]
 mod wire;
 

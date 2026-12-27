@@ -2,7 +2,7 @@
 
 from struct import unpack_from
 
-from headless import packed_guid
+from headless import movement, packed_guid
 
 OPCODES = {
     0x3a: 'CHAR_CREATE', 0x3b: 'CHAR_ENUM', 0x41: 'CHARACTER_LOGIN_FAILED',
@@ -53,32 +53,6 @@ def characters(body):
         race, job, level, area, world, *point = unpack_from('<BB6xBIIfff', body, offset)
         yield name, (guid, race, job, level, area, world, tuple(point))
         offset += 150
-
-
-def movement(body, offset):
-    flags = body[offset]
-    offset += 1
-    point = None
-    if flags & 0x20:
-        move = u32(body, offset)
-        point = unpack_from('<fff', body, offset + 8)
-        offset += 52  # MovementInfo and six speeds
-        for bit, size in ((0x2000000, 24), (0x200000, 4), (0x2000, 16), (0x4000000, 4)):
-            if move & bit:
-                offset += size
-        if move & 0x400000:
-            offset += 4 if u32(body, offset) & 0x40000 else 0
-            offset += 20 + 12 * (1 + u32(body, offset + 16))
-    elif flags & 0x40:
-        point = unpack_from('<fff', body, offset)
-        offset += 16
-    if flags & 0x10:
-        offset += 4
-    if flags & 4:
-        offset += 1 + body[offset].bit_count()
-    if flags & 2:
-        offset += 4
-    return point, offset
 
 
 def updates(body):

@@ -1,9 +1,11 @@
 use anyhow::{ensure, Context, Result};
+use std::sync::Arc;
 use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use wow_srp::vanilla_header::{DecrypterHalf, EncrypterHalf};
 
 use super::feed::{Delivery, Packet};
+use super::update_object;
 
 pub(super) async fn read_logon(reader: &mut (impl AsyncRead + Unpin)) -> Result<Vec<u8>> {
     let opcode = reader.read_u8().await?;
@@ -108,20 +110,34 @@ pub(super) async fn write_plain(
 pub(super) async fn write_encrypted(
     writer: &mut (impl AsyncWrite + Unpin),
     cipher: &mut EncrypterHalf,
-    packets: Vec<std::sync::Arc<Packet>>,
+    packets: Vec<Arc<Packet>>,
 ) -> Result<()> {
     write_packets(writer, Some(cipher), packets).await
 }
 
 async fn write_packets(
     writer: &mut (impl AsyncWrite + Unpin),
-    mut cipher: Option<&mut EncrypterHalf>,
-    packets: Vec<std::sync::Arc<Packet>>,
+    cipher: Option<&mut EncrypterHalf>,
+    packets: Vec<Arc<Packet>>,
 ) -> Result<()> {
-    let mut bytes = Vec::new();
+    let (bytes, close) = frame_packets(cipher, packets)?;
+    // The deadline bounds each chunk's progress, so a joined Delivery gets no shorter allowance.
+    for chunk in bytes.chunks(64 * 1024) {
+        tokio::time::timeout(Duration::from_secs(2), writer.write_all(chunk)).await??;
+    }
+    ensure!(!close, "Module closed the native connection");
+    Ok(())
+}
+
+/// Returns the bytes to write and whether the connection closes after them.
+fn frame_packets(
+    mut cipher: Option<&mut EncrypterHalf>,
+    packets: Vec<Arc<Packet>>,
+) -> Result<(Vec<u8>, bool)> {
     let mut close = false;
+    let mut sent = Vec::with_capacity(packets.len());
     // A Delivery can join several transactions; output after a close is not sent.
-    for packet in packets {
+    for packet in &packets {
         if close {
             break;
         }
@@ -133,7 +149,11 @@ async fn write_packets(
             );
             continue;
         };
-        let size = u16::try_from(packet.body.len() + 2).context("oversized world response")?;
+        sent.push((opcode, &packet.body[..]));
+    }
+    let mut bytes = Vec::new();
+    for (opcode, body) in update_object::compress(&sent) {
+        let size = u16::try_from(body.len() + 2).context("oversized world response")?;
         match cipher.as_deref_mut() {
             Some(cipher) => bytes.extend_from_slice(&cipher.encrypt_server_header(size, opcode)),
             None => {
@@ -141,12 +161,7 @@ async fn write_packets(
                 bytes.extend_from_slice(&opcode.to_le_bytes());
             }
         }
-        bytes.extend_from_slice(&packet.body);
+        bytes.extend_from_slice(&body);
     }
-    // The deadline bounds each chunk's progress, so a joined Delivery gets no shorter allowance.
-    for chunk in bytes.chunks(64 * 1024) {
-        tokio::time::timeout(Duration::from_secs(2), writer.write_all(chunk)).await??;
-    }
-    ensure!(!close, "Module closed the native connection");
-    Ok(())
+    Ok((bytes, close))
 }
