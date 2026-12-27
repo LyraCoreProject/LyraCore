@@ -1,5 +1,5 @@
 use lyracore_shared::terrain::cell_key;
-use lyracore_shared::vmap::{decode, RayFlavor, VmapTri};
+use lyracore_shared::vmap::{decode, triangle_count, RayFlavor, VmapTri};
 use spacetimedb::{reducer, table, ReducerContext, Table};
 use std::{cell::RefCell, collections::BTreeMap, rc::Rc};
 
@@ -1013,16 +1013,32 @@ pub(crate) fn imported_geometry(ctx: &ReducerContext, map_id: u32, whole: bool) 
             &active.selection_identity,
             active.expected_chunks,
             active.expected_bytes,
+            || {
+                ctx.db
+                    .game_vmap_generation_chunk()
+                    .by_generation()
+                    .filter(&active.id)
+                    .map(|chunk| triangle_count(&chunk.blob).unwrap_or(0))
+                    .sum()
+            },
         )
 }
 
-fn whole_instance_ready(map_id: u32, selection: &str, chunks: u32, bytes: u64) -> bool {
+// The Host reads the whole index range before the first row, so count rows only when few bytes hold them.
+fn whole_instance_ready(
+    map_id: u32,
+    selection: &str,
+    chunks: u32,
+    bytes: u64,
+    count_triangles: impl FnOnce() -> usize,
+) -> bool {
     use lyracore_shared::vmap::{
-        whole_instance_selection, HEADER_BYTES, MIN_INSTANCE_TRIANGLES, TRI_BYTES,
+        whole_instance_selection, MAX_HEADER_BYTES, MAX_TRI_BYTES, MIN_INSTANCE_TRIANGLES,
     };
-    let header_bytes = u64::from(chunks) * HEADER_BYTES as u64;
+    let enough_bytes = u64::from(chunks) * MAX_HEADER_BYTES as u64
+        + (MIN_INSTANCE_TRIANGLES * MAX_TRI_BYTES) as u64;
     selection == whole_instance_selection(map_id)
-        && bytes >= header_bytes + (MIN_INSTANCE_TRIANGLES * TRI_BYTES) as u64
+        && (bytes >= enough_bytes || count_triangles() >= MIN_INSTANCE_TRIANGLES)
 }
 
 pub(crate) fn active_generation_id(ctx: &ReducerContext, map_id: u32) -> Option<u64> {
@@ -1476,14 +1492,18 @@ mod tests {
     #[test]
     fn whole_instance_readiness_rejects_an_entrance_slice_wrong_map_and_tiny_generation() {
         let selection = "map=36;whole-instance";
-        assert!(whole_instance_ready(36, selection, 1, 4505));
-        assert!(!whole_instance_ready(36, selection, 2, 4465));
-        assert!(!whole_instance_ready(33, selection, 1, 4505));
+        let unread = || panic!("enough bytes need no row read");
+        assert!(whole_instance_ready(36, selection, 2, 5_018, unread));
+        assert!(whole_instance_ready(36, selection, 2, 5_017, || 100));
+        assert!(whole_instance_ready(36, selection, 1, 1_300, || 100));
+        assert!(!whole_instance_ready(36, selection, 2, 4_465, || 99));
+        assert!(!whole_instance_ready(33, selection, 1, 180_000, unread));
         assert!(!whole_instance_ready(
             36,
             "map=36;instance-slice=deadmines-entry-exit",
             9,
-            180000
+            180_000,
+            unread
         ));
     }
 

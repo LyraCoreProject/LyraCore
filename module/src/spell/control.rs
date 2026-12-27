@@ -1183,6 +1183,14 @@ impl Aura {
     pub(super) fn grants_stealth(&self) -> bool {
         source_aura(self.eff_kind, self.eff_p1) == Some(AURA_MOD_STEALTH)
     }
+
+    /// Whether the Aura can hide its unit from a viewer in range.
+    pub(crate) fn veils(&self) -> bool {
+        matches!(
+            source_aura(self.eff_kind, self.eff_p1),
+            Some(AURA_MOD_STEALTH | AURA_MOD_INVISIBILITY)
+        ) || self.spell_id == crate::npc_interaction::CREATURE_GHOST_AURA
+    }
 }
 
 // vmangos SPELL_ATTR_EX_ALLOW_WHILE_STEALTHED, kept in `attributes_ex`.

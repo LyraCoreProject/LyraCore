@@ -23,10 +23,11 @@ if ! command -v cargo >/dev/null 2>&1; then
     fail "cargo is required — install Rust from https://rustup.rs/"
 fi
 
-# Publishing requires unique table field names after snake_case normalization.
+# Publishing requires unique table field names after snake_case normalization. The test reads the
+# Module's source as text, so it runs in the small scan crate and never builds the Module.
 case ${1-} in
     preflight | publish)
-        cargo test --quiet -p lyracore-module --lib module_tables_have_unique_published_column_names \
+        cargo test --quiet -p lyracore-source-scan --lib module_tables_have_unique_published_column_names \
             || fail "table field names collide after snake_case normalization"
         ;;
 esac

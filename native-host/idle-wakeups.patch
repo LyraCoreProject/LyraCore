@@ -1,0 +1,105 @@
+diff --git a/crates/core/src/host/wasmtime/mod.rs b/crates/core/src/host/wasmtime/mod.rs
+index d6ff8ea..9b8448c 100644
+--- a/crates/core/src/host/wasmtime/mod.rs
++++ b/crates/core/src/host/wasmtime/mod.rs
+@@ -31,7 +31,8 @@ pub struct WasmtimeRuntime {
+     dev_modules: Option<std::sync::Arc<dev_modules::DevModules>>,
+ }
+ 
+-const EPOCH_TICK_LENGTH: Duration = Duration::from_millis(10);
++// The ticks only time the warning about a long call; fuel stops a runaway call.
++const EPOCH_TICK_LENGTH: Duration = Duration::from_millis(250);
+ 
+ pub(crate) const EPOCH_TICKS_PER_SECOND: u64 = ticks_in_duration(Duration::from_secs(1));
+ 
+diff --git a/crates/core/src/subscription/module_subscription_manager.rs b/crates/core/src/subscription/module_subscription_manager.rs
+index 433af84..ececacf 100644
+--- a/crates/core/src/subscription/module_subscription_manager.rs
++++ b/crates/core/src/subscription/module_subscription_manager.rs
+@@ -1371,6 +1371,11 @@ impl SubscriptionManager {
+         };
+         metrics.merge(metrics_v2);
+ 
++        // Most scheduled calls change nothing that a client watches, so leave the worker asleep.
++        if caller.is_none() && updates.is_empty() && errs.is_empty() && v2_updates.is_empty() && v2_errs.is_empty() {
++            return (metrics, Vec::new());
++        }
++
+         let failed_v2_subscriptions: HashSet<SubscriptionIdV2> = v2_errs.iter().map(|(id, _)| *id).collect();
+         let queries = ComputedQueries {
+             updates,
+diff --git a/crates/engine/src/lib.rs b/crates/engine/src/lib.rs
+index 83c4c80..9189079 100644
+--- a/crates/engine/src/lib.rs
++++ b/crates/engine/src/lib.rs
+@@ -113,8 +113,8 @@ fn record_metrics(
+ /// would incur the overhead of waking the task.
+ ///
+ /// To mitigate this, we now record metrics, for potentially many transactions, periodically
+-/// every 5ms.
+-const TX_METRICS_RECORDING_INTERVAL: std::time::Duration = std::time::Duration::from_millis(5);
++/// every 100ms, and wait for the next transaction while there are none.
++const TX_METRICS_RECORDING_INTERVAL: std::time::Duration = std::time::Duration::from_millis(100);
+ 
+ /// Spawns a task for recording transaction metrics.
+ /// Returns the handle for pushing metrics to the recorder.
+@@ -125,7 +125,8 @@ pub fn spawn_tx_metrics_recorder(
+     let (tx, mut rx) = spacetimedb_runtime::sync::mpsc::unbounded_channel();
+     let abort_handle = handle
+         .spawn(async move {
+-            loop {
++            while let Some(metrics) = rx.recv().await {
++                record_metrics(metrics);
+                 handle_clone.sleep(TX_METRICS_RECORDING_INTERVAL).await;
+                 loop {
+                     match rx.try_recv() {
+@@ -143,3 +144,27 @@ pub fn spawn_tx_metrics_recorder(
+         .abort_handle();
+     (MetricsRecorderQueue { tx }, abort_handle)
+ }
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[tokio::test]
++    async fn the_metrics_recorder_wakes_after_a_quiet_time_and_ends_with_its_senders() {
++        let recorders = || tokio::runtime::Handle::current().metrics().num_alive_tasks();
++        let counters = Arc::new(EnumMap::from_fn(|workload| {
++            ExecutionCounters::new(&workload, &Identity::ZERO)
++        }));
++        let (queue, _) = spawn_tx_metrics_recorder(&spacetimedb_runtime::Handle::tokio_current());
++        for _ in 0..2 {
++            queue.send_metrics(None, None, None, None, counters.clone());
++            tokio::time::sleep(TX_METRICS_RECORDING_INTERVAL * 3).await;
++            // The recorder took the message and dropped its counters.
++            assert_eq!(Arc::strong_count(&counters), 1);
++        }
++        assert_eq!(recorders(), 1);
++        drop(queue);
++        tokio::time::sleep(TX_METRICS_RECORDING_INTERVAL).await;
++        assert_eq!(recorders(), 0);
++    }
++}
+diff --git a/crates/standalone/src/control_db.rs b/crates/standalone/src/control_db.rs
+index 0c9e467..5ff2d42 100644
+--- a/crates/standalone/src/control_db.rs
++++ b/crates/standalone/src/control_db.rs
+@@ -71,7 +71,8 @@ impl ControlDb {
+     pub fn new(path: &ControlDbDir) -> Result<Self> {
+         let config = sled::Config::default()
+             .path(path)
+-            .flush_every_ms(Some(50))
++            // Each write below flushes itself.
++            .flush_every_ms(Some(1000))
+             .mode(sled::Mode::HighThroughput);
+         let db = config.open()?;
+         Ok(Self { db })
+@@ -401,6 +402,7 @@ impl ControlDb {
+         let tree = self.db.open_tree("database_locks")?;
+         let key = database_identity.to_be_byte_array();
+         tree.insert(key, &[locked as u8])?;
++        tree.flush()?;
+         Ok(())
+     }
+ 

@@ -434,8 +434,9 @@ The sheet values stay stored, since they are what the client is sent, and they c
 folds as combat.
 
 **How 6a and 6b read each unit once.** A *pass* is one run of `tick_melee`, `tick_creatures`,
-`resolve_loaded_cast`, `fire_spell_impact`, `recompute_sheet` or `recompute_vitals`; passes open
-only at those six entries, and one opened inside another shares its maps (`pass.rs`).
+`resolve_loaded_cast`, `fire_spell_impact`, `recompute_sheet` or `recompute_vitals`, or the placing
+of one creature at a Shard start (`place_all`); passes open only at those seven entries, and one
+opened inside another shares its maps (`pass.rs`).
 `tick_creatures` joined with the unit-row memo of §11. Inside a pass the first fold
 that needs a unit's equipped Items reads them into a *summary*: the Items with their templates and
 enchantment effects (`items/equipped.rs`). The first fold that needs a unit's Auras reads its

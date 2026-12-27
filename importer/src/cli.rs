@@ -768,6 +768,14 @@ mod tests {
     }
 
     #[test]
+    fn an_unknown_flag_is_refused_by_name() {
+        assert_eq!(
+            refusal(&["--dump", "source.sqlite", "--no-such-flag", "value"]),
+            "unknown arg: --no-such-flag"
+        );
+    }
+
+    #[test]
     fn apply_requires_the_actual_source_commit() {
         let base = ["--dump", "source.sqlite", "--family", "creature-ai"];
         assert_eq!(

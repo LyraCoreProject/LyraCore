@@ -494,7 +494,7 @@ pub(crate) fn insert_letter_with_guid(
     deliver_or_route(ctx, &mail);
     Ok(mail.id)
 }
-fn store_letter(ctx: &ReducerContext, mut mail: Mail) -> Mail {
+pub(crate) fn store_letter(ctx: &ReducerContext, mut mail: Mail) -> Mail {
     use crate::mail_text::game_item_text;
     loop {
         mail.id = 0;

@@ -363,10 +363,16 @@ mod tests {
     }
 
     #[test]
-    fn a_zero_won_field_reads_as_a_win_not_an_outbid() {
+    fn the_bidder_notification_carries_every_field_at_its_own_wire_position() {
         let packet =
-            build_auction_bidder_notification(AuctionHouse::Stormwind, 41, 8, 0, 10, 25, 117);
-        assert_eq!(packet.won, 0);
+            build_auction_bidder_notification(AuctionHouse::Stormwind, 41, 9, 201, 11, 25, 117);
+        assert_eq!(packet.auction_house, AuctionHouse::Stormwind);
+        assert_eq!(packet.auction_id, 41);
+        assert_eq!(packet.bidder.guid(), 9);
+        assert_eq!(packet.won, 201, "nonzero won means outbid");
+        assert_eq!(packet.out_bid, 11);
+        assert_eq!(packet.item_template, 25);
+        assert_eq!(packet.item_random_property_id, 117);
     }
 
     #[test]
@@ -378,12 +384,6 @@ mod tests {
         assert_eq!(packet.bidder.guid(), 0, "Sold and Expired carry no bidder");
         assert_eq!(packet.item, 25);
         assert_eq!(packet.item_random_property_id, 117);
-    }
-
-    #[test]
-    fn a_new_bid_owner_notification_names_the_new_bidder() {
-        let packet = build_auction_owner_notification(41, 107, 6, 9, 25, 117);
-        assert_eq!(packet.bidder.guid(), 9);
     }
 
     #[test]

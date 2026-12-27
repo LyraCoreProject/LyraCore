@@ -1745,7 +1745,7 @@ fn the_six_step_sequence_moves_a_populated_character_between_two_databases() {
         );
     });
     assert!(
-        src.gear_of(NEIGHBOUR).is_empty() || !src.has_character(NEIGHBOUR),
+        !src.gear_of(NEIGHBOUR).is_empty() && !src.quests_of(NEIGHBOUR).is_empty(),
         "a bystander's rows must not have been swept by the hop"
     );
 }

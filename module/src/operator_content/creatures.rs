@@ -719,6 +719,7 @@ fn replace_displays(
     }
     let new_model = (template.display_id, template.scale);
     ctx.db.game_creature_template().entry().update(template);
+    crate::aoi::held::forget(ctx);
     for row in &old {
         table.id().delete(row.id);
     }

@@ -53,7 +53,7 @@ class DurableTargetTests(unittest.TestCase):
     def test_the_white_melee_rolls_run_in_their_own_job_and_no_other(self):
         workflow = WORKFLOW.read_text()
         name = f"tier1::{selector.ROLLS}_matches_its_golden_trace"
-        self.assertIn(f"{selector.ROLLS})", workflow)
+        self.assertIn(f'[ "$target" = {selector.ROLLS} ]', workflow)
         self.assertIn(f"libtest+=(--exact {name})", workflow)
         self.assertIn(f"libtest+=(--skip {name})", workflow)
         self.assertIn(f"fn {selector.ROLLS}_matches_its_golden_trace(", (ROOT / "module/tests/conformance/tier1.rs").read_text())
@@ -63,20 +63,11 @@ class DurableTargetTests(unittest.TestCase):
         self.assertTrue(pinned)
         self.assertLess(max(pinned), len(JOB_SECONDS))
 
-    def test_the_workflow_runs_the_gate_after_every_other_target(self):
+    def test_the_shards_test_the_module_that_one_job_builds(self):
         workflow = WORKFLOW.read_text()
-        self.assertLess(
-            workflow.index('cargo test -p lyracore-module "${args[@]}" --no-fail-fast -- '),
-            workflow.index('cargo test -p lyracore-module "${gate[@]}" --no-fail-fast -- '),
-        )
-
-    def test_a_failed_target_fails_the_step_after_the_gate_has_run(self):
-        workflow = WORKFLOW.read_text()
-        self.assertEqual(workflow.count('-- "${libtest[@]}" || status=1'), 2)
-        self.assertLess(
-            workflow.index('cargo test -p lyracore-module "${gate[@]}" --no-fail-fast -- '),
-            workflow.index('exit "$status"'),
-        )
+        self.assertEqual(workflow.count("cargo build --release --target wasm32-unknown-unknown"), 1)
+        self.assertIn("    needs: module\n", workflow)
+        self.assertIn("LYRACORE_TEST_FIXTURE_MODULE:", workflow)
 
     def test_new_targets_are_included_and_deleted_targets_are_not(self):
         jobs, _ = selector.partition(
@@ -141,8 +132,9 @@ class RefreshTests(unittest.TestCase):
         )
         self.assertEqual(refresher.suite_target_seconds(log), {})
 
-    def test_a_run_is_measured_without_its_scoreboard_job(self):
+    def test_a_run_is_measured_without_the_jobs_that_run_no_durable_test(self):
         jobs = [
+            {"name": "module", "databaseId": 3, "steps": []},
             {"name": "durable (0)", "databaseId": 1, "steps": []},
             {"name": "scoreboard", "databaseId": 2, "steps": []},
         ]

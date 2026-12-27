@@ -80,8 +80,12 @@ pub(super) fn prepare(ctx: &ReducerContext, unit: &mut WorldEntity) {
     }
 }
 
-pub(crate) fn hidden(ctx: &ReducerContext, unit: &WorldEntity) -> bool {
+pub(crate) fn may_hide(unit: &WorldEntity) -> bool {
     unit.entry == ENTRY
+}
+
+pub(crate) fn hidden(ctx: &ReducerContext, unit: &WorldEntity) -> bool {
+    may_hide(unit)
         && ctx
             .db
             .game_malfurion()

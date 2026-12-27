@@ -47,4 +47,5 @@ pub fn reap_movement_events(ctx: &ReducerContext, _schedule: EventReaperSchedule
     crate::spell::stacking::sweep_dr_state(ctx);
     crate::loot::sweep_loot_rolls(ctx);
     crate::corpse::sweep_corpse_expiry(ctx);
+    crate::record_cleanup::sweep(ctx);
 }

@@ -133,7 +133,8 @@ def check(host):
         held, owner = one_copy(host, shards, guid)
         assert held[kalimdor] == (True, True) and owner == eastern, held
         time.sleep(0.02)
-    assert resending(host, eastern, 13), 'the refused move was not kept'
+    # The second resend falls due at the end of this loop, and its row is gone until the refusal returns.
+    host.wait_until(lambda: resending(host, eastern, 13), 'the refused move was not kept')
     host.call('operator_add_peer_shard', [host.identity(kalimdor), 'kalimdor'])
     watch(host, shards, guid, lambda held, owner: held[kalimdor] == (True, False) and owner == kalimdor,
           'the resent move never settled', timeout=60)

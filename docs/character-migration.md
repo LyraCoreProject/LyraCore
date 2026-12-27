@@ -179,4 +179,5 @@ with other `--account` names does not join. The guild event log does not migrate
 
 Health starts full and power starts at its class default at the first world entry. The Character
 does not see the opening cinematic. GM levels, Auras, cooldowns, Instance bindings, Raid Lockouts,
-temporary enchantments, item charges and GM tickets do not migrate.
+temporary enchantments and item charges do not migrate. A vmangos Character brings its oldest open
+GM ticket. Closed tickets and all cmangos tickets stay behind.

@@ -2,9 +2,7 @@ use lyracore_shared::spell::taxonomy::SPELLMOD_OP_CRITICAL_CHANCE;
 use spacetimedb::ReducerContext;
 
 use crate::conformance_rolls::{draw, RollStream};
-use crate::{
-    game_creature_template, game_spell, game_spell_effect, Spell, SpellEffect, WorldEntity,
-};
+use crate::{game_spell, game_spell_effect, Spell, SpellEffect, WorldEntity};
 
 use super::folds::{
     effective_crit_percent, effective_ranged_crit_percent, equipped_shield_block,
@@ -716,16 +714,7 @@ fn defense_chances(ctx: &ReducerContext, target: &WorldEntity) -> (u32, u32, u32
     use lyracore_shared::spell::taxonomy::{E_BLOCK, E_PARRY};
 
     let target_is_character = target.is_player();
-    let totem = !target_is_character
-        && ctx
-            .db
-            .game_creature_template()
-            .entry()
-            .find(target.entry)
-            .is_some_and(|template| {
-                template.creature_type == lyracore_shared::spell::taxonomy::TOTEM_TYPE
-            });
-    if totem
+    if super::area_target::is_totem(ctx, target)
         || crate::spell::is_stunned(ctx, target.guid)
         || crate::spell::is_non_melee_spell_casting(ctx, target.guid)
     {

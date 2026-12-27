@@ -81,7 +81,7 @@ def measure_run(run):
         sys.exit(f"run {run} did not succeed")
     targets, extra = {}, {}
     for job in data["jobs"]:
-        if job["name"] == "scoreboard":
+        if job["name"] in ("module", "scoreboard"):
             continue
         name = JOB_NAME.fullmatch(job["name"])
         if name is None:

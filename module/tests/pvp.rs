@@ -1046,8 +1046,18 @@ fn a_duel_challenge_refuses_with_the_vmangos_cast_result() {
     assert_eq!(duels(&shard), 0);
 
     shard.assert_sql("UPDATE game_area SET flags = 376 WHERE id = 1519");
+    assert!(shard
+        .query_rows("SELECT scheduled_id FROM game_duel_schedule")
+        .is_empty());
     challenge(&mut connection, rival).expect("AREA_FLAG_DUEL allows the Duel");
     assert_eq!(duels(&shard), 1);
+    assert_eq!(
+        shard
+            .query_rows("SELECT scheduled_id FROM game_duel_schedule")
+            .len(),
+        1,
+        "the challenge starts the Duel tick"
+    );
     challenge(&mut connection, third).expect("a free opponent replaces the pending challenge");
     let pending = shard.query_rows("SELECT initiator_guid, challenged_guid, state FROM game_duel");
     assert_eq!(pending.len(), 1);

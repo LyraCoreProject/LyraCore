@@ -191,11 +191,7 @@ fn invalid_indexes_and_out_of_range_clicks_leave_the_displayed_menu_open() {
     let x = shard.query_rows("SELECT x FROM game_world_entity WHERE guid = 1")[0]["x"]
         .parse::<f32>()
         .unwrap();
-    let move_to = |at: f32| {
-        shard.assert_sql(&format!(
-            "UPDATE game_world_entity SET x = {at} WHERE guid = 1"
-        ));
-    };
+    let move_to = |at: f32| shard.move_viewer(1, &format!("x = {at}"));
     move_to(x + 30.0);
     assert!(choose_first(&mut wire, npc).is_empty());
     move_to(x);
@@ -953,14 +949,9 @@ fn object_gossip_filters_services_and_reverses_script_parties_on_selection() {
     let x = shard.query_rows("SELECT x FROM game_world_entity WHERE guid = 1")[0]["x"]
         .parse::<f32>()
         .unwrap();
-    shard.assert_sql(&format!(
-        "UPDATE game_world_entity SET x = {} WHERE guid = 1",
-        x + 30.0
-    ));
+    shard.move_viewer(1, &format!("x = {}", x + 30.0));
     assert!(choose_first(&mut wire, tablet).is_empty());
-    shard.assert_sql(&format!(
-        "UPDATE game_world_entity SET x = {x} WHERE guid = 1"
-    ));
+    shard.move_viewer(1, &format!("x = {x}"));
     assert_eq!(first_label(&choose_first(&mut wire, tablet)), "Done");
     assert_eq!(opcodes(&choose_first(&mut wire, tablet)), [GOSSIP_COMPLETE]);
     assert!(choose_first(&mut wire, tablet).is_empty());

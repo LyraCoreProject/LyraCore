@@ -205,7 +205,7 @@ World Editor changes with it (step 9). Without it the two DTOs stay.
    A failed terrain import then leaves the old terrain active instead of a half-cleared table.
 
 Calls for a full-world import, from the code and the
-[port census](../../conformance/vmangos-port-census/README.md) plan counts:
+[port census](https://github.com/LyraCoreProject/LyraCore/blob/c267656731ef94d2553cd42fe69f7e7dafbd090a/conformance/vmangos-port-census/README.md) plan counts:
 
 | Stream | Rows | Before | After |
 | --- | ---: | --- | --- |

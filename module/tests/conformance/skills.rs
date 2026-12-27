@@ -664,9 +664,7 @@ fn fishing_equipment_can_turn_a_guaranteed_miss_into_a_catch() {
     use super::buy_in_slot::{grant, request, stage};
     const NODE: u32 = 5_152_108;
     let (shard, mut connection, guid, _) = stage("equipment-fishing-bonus");
-    shard.assert_sql(&format!(
-        "UPDATE game_world_entity SET map_id = 0, x = 100, y = 100, z = 100 WHERE guid = {guid}"
-    ));
+    shard.move_viewer(guid, "map_id = 0, x = 100, y = 100, z = 100");
     shard.assert_call("debug_set_skill", &[&guid.to_string(), "356", "1"]);
     let cell = lyracore_shared::terrain::cell_index(100.0).unwrap();
     let terrain = serde_json::json!([{

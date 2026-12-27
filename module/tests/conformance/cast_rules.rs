@@ -65,13 +65,9 @@ fn preparation_strength_and_location_refusals_precede_launch_and_leave_the_first
     };
     assert!(cast(strong).iter().any(|p| p.0 == 0x132));
     assert_eq!(cast(weak), refused(weak, 7));
-    assert_eq!(
-        cast(area),
-        [(
-            0x130,
-            lyracore_protocol::codec::build_cast_requires_area(area, 3358)
-        )]
-    );
+    let mut wrong_area = refused(area, 93);
+    wrong_area[0].1.extend_from_slice(&3358u32.to_le_bytes());
+    assert_eq!(cast(area), wrong_area);
     assert_eq!(cast(bg), refused(bg, 135));
     assert!(cast(timed).iter().any(|p| p.0 == 0x131));
     assert_eq!(cast(weak), refused(weak, 97));

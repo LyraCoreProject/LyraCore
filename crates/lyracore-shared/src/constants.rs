@@ -370,14 +370,9 @@ pub mod taxi_protocol {
     pub const ACTIVATE_NO_SUCH_PATH: u8 = 2;
     pub const ACTIVATE_NOT_ENOUGH_MONEY: u8 = 3;
     pub const ACTIVATE_TOO_FAR_AWAY: u8 = 4;
-    pub const ACTIVATE_NO_VENDOR_NEARBY: u8 = 5;
-    pub const ACTIVATE_NOT_VISITED: u8 = 6;
     pub const ACTIVATE_PLAYER_BUSY: u8 = 7;
     pub const ACTIVATE_PLAYER_ALREADY_MOUNTED: u8 = 8;
     pub const ACTIVATE_PLAYER_SHAPE_SHIFTED: u8 = 9;
-    pub const ACTIVATE_PLAYER_MOVING: u8 = 10;
-    pub const ACTIVATE_SAME_NODE: u8 = 11;
-    pub const ACTIVATE_NOT_STANDING: u8 = 12;
 }
 
 // Reserved storage ids survive DBC import; client ids must fit the vanilla taxi mask.

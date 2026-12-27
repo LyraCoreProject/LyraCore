@@ -1,3 +1,6 @@
+use lyracore_test_support::{
+    module_bytes_with_features, schema_section, MigrationPolicy, Standalone,
+};
 use syn::{Expr, Item, Lit, Meta};
 
 fn debug_module_is_gated(source: &str) -> bool {
@@ -50,11 +53,9 @@ fn the_architecture_check_detects_a_missing_or_ineffective_feature_gate() {
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn debug_reducers_build_does_not_export_conformance_entry() {
-    use lyracore_test_support::{module_bytes_with_features, schema_section, Standalone};
-
     let wasm = module_bytes_with_features("debug_reducers");
     let mut shard = Standalone::start("native-debug-gate");
-    shard.publish_module_bytes(&wasm);
+    shard.publish_module_bytes(wasm);
     let schema = shard.describe();
     let reducers = schema_section(&schema, "Reducers")
         .as_array()
@@ -121,10 +122,8 @@ fn debug_reducers_build_does_not_export_conformance_entry() {
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_realm_from_a_release_starts_without_fixtures() {
-    use lyracore_test_support::{module_bytes_with_features, Standalone};
-
     let mut shard = Standalone::start("release-seed");
-    shard.publish_module_bytes(&module_bytes_with_features("debug_reducers"));
+    shard.publish_module_bytes(module_bytes_with_features("debug_reducers"));
     for table in [
         "game_account",
         "game_character",
@@ -160,11 +159,9 @@ fn a_realm_from_a_release_starts_without_fixtures() {
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn default_build_does_not_export_taxi_discovery() {
-    use lyracore_test_support::{module_bytes_with_features, schema_section, Standalone};
-
     let wasm = module_bytes_with_features("");
     let mut shard = Standalone::start("taxi-debug-gate");
-    shard.publish_module_bytes(&wasm);
+    shard.publish_module_bytes(wasm);
     let schema = shard.describe();
     let reducers = schema_section(&schema, "Reducers")
         .as_array()
@@ -172,4 +169,66 @@ fn default_build_does_not_export_taxi_discovery() {
     assert!(!reducers
         .iter()
         .any(|reducer| reducer["source_name"] == "debug_learn_taxi_node"));
+}
+
+const EMPTY: &str = "game_table_removal_empty";
+const HELD: &str = "game_table_removal_held";
+const SCHEDULE: &str = "game_table_removal_schedule";
+
+fn tables(shard: &Standalone) -> Vec<String> {
+    schema_section(&shard.describe(), "Tables")
+        .as_array()
+        .expect("Module tables")
+        .iter()
+        .map(|table| {
+            table["source_name"]
+                .as_str()
+                .expect("table name")
+                .to_owned()
+        })
+        .collect()
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI"]
+fn only_a_client_breaking_publish_drops_undeclared_tables_and_only_while_they_are_empty() {
+    let declaring = module_bytes_with_features("debug_reducers,table_removal_fixture");
+    let undeclaring = module_bytes_with_features("debug_reducers");
+    let mut shard = Standalone::start("table-removal");
+    shard.publish_module_bytes(declaring);
+    shard.assert_call("claim_operator", &[]);
+    let operator = shard.query_rows("SELECT * FROM game_operator");
+    let schema = shard.describe();
+
+    let refusal = shard
+        .try_publish_module_bytes(undeclaring, MigrationPolicy::Compatible)
+        .expect_err("dropping a table disconnects every client, which Compatible refuses");
+    assert!(refusal.contains("client-breaking change"), "{refusal}");
+    assert_eq!(
+        shard.describe(),
+        schema,
+        "a refused publish changes nothing"
+    );
+
+    shard.insert_row(HELD, &[("id", &7)]);
+    let held = shard.query_rows(&format!("SELECT * FROM {HELD}"));
+    let refusal = shard
+        .try_publish_module_bytes(undeclaring, MigrationPolicy::BreakClients)
+        .expect_err("a removed table that holds a row must abort the publish");
+    assert!(refusal.contains("table contains data"), "{refusal}");
+    assert_eq!(
+        shard.describe(),
+        schema,
+        "an aborted publish changes nothing"
+    );
+    assert_eq!(shard.query_rows(&format!("SELECT * FROM {HELD}")), held);
+    assert_eq!(shard.query_rows("SELECT * FROM game_operator"), operator);
+
+    shard.assert_sql(&format!("DELETE FROM {HELD} WHERE id = 7"));
+    shard.publish_module_bytes(undeclaring);
+    let remaining = tables(&shard);
+    for removed in [EMPTY, HELD, SCHEDULE] {
+        assert!(!remaining.iter().any(|name| name == removed), "{removed}");
+    }
+    assert_eq!(shard.query_rows("SELECT * FROM game_operator"), operator);
 }

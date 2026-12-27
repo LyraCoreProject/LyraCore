@@ -797,7 +797,7 @@ fn mind_exhaustion(hold: Hold, entry: u32) -> bool {
 }
 
 fn lift(ctx: &ReducerContext, charm: &Charm, turns_on_charmer: bool) {
-    free(ctx, charm, turns_on_charmer);
+    crate::aoi::leave_cell(charm.charmer_guid, || free(ctx, charm, turns_on_charmer));
     // vmangos `Player::UnsummonPossessedMinion`: the pet that made way for the minion comes back.
     if creating_spell(charm).is_some() {
         crate::creatures::restore_hunter_pet(ctx, charm.charmer_guid);

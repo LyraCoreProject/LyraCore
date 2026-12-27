@@ -1,0 +1,576 @@
+diff --git a/crates/table/src/static_layout.rs b/crates/table/src/static_layout.rs
+index de633e2..b3bb6b5 100644
+--- a/crates/table/src/static_layout.rs
++++ b/crates/table/src/static_layout.rs
+@@ -20,16 +20,24 @@
+ //! This module will make 2 `memcpy`s (or actually, `<[u8]>::copy_from_slice`s):
+ //! one of 20 bytes to copy the leading `(u64, u64, u32)`, which contains no padding,
+ //! and then one of 8 bytes to copy the trailing `u64`, skipping over 4 bytes of padding in between.
++//!
++//! A row type which has some variable-length columns gets a [`MixedLayout`] instead,
++//! which uses the fast path for the columns between them.
+ 
+ use super::{
+-    indexes::{Byte, Bytes},
++    bflatn_from::serialize_value,
++    blob_store::BlobStore,
++    indexes::{Byte, Bytes, PageOffset},
++    page::Page,
+     util::range_move,
+ };
++use core::cell::Cell;
+ use core::mem::MaybeUninit;
+ use core::ptr;
+ use smallvec::SmallVec;
+ use spacetimedb_data_structures::slim_slice::SlimSmallSliceBox;
+-use spacetimedb_sats::bsatn::BufReservedFill;
++use spacetimedb_sats::bsatn::{BufReservedFill, EncodeError, Serializer};
++use spacetimedb_sats::buffer::BufWriter;
+ use spacetimedb_sats::layout::{
+     AlgebraicTypeLayout, HasLayout, PrimitiveType, ProductTypeElementLayout, ProductTypeLayoutView, RowTypeLayout,
+     SumTypeLayout, SumTypeVariantLayout,
+@@ -167,6 +175,106 @@ impl StaticLayout {
+     }
+ }
+ 
++/// A precomputed layout for a row type without a [`StaticLayout`],
++/// enabling fast BFLATN -> BSATN conversion of the columns that do have a constant BSATN length.
++///
++/// Encodes to exactly the same bytes as [`crate::bflatn_from::serialize_row_from_page`].
++#[derive(PartialEq, Eq, Debug)]
++pub struct MixedLayout {
++    /// The segments of the row, in column order. Together they cover every column once.
++    segments: Box<[Segment]>,
++}
++
++/// A part of a [`MixedLayout`].
++#[derive(PartialEq, Eq, Debug)]
++enum Segment {
++    /// A run of neighbouring columns, each of a constant BSATN length.
++    ///
++    /// The BFLATN offsets are relative to the row and the BSATN offsets to the run.
++    Static(StaticLayout),
++    /// The index of a column whose BSATN length depends on its value.
++    Dynamic(u16),
++}
++
++impl MemoryUsage for MixedLayout {
++    fn heap_usage(&self) -> usize {
++        self.segments.heap_usage()
++    }
++}
++
++impl MemoryUsage for Segment {
++    fn heap_usage(&self) -> usize {
++        match self {
++            Self::Static(layout) => layout.heap_usage(),
++            Self::Dynamic(col) => col.heap_usage(),
++        }
++    }
++}
++
++impl MixedLayout {
++    /// Serialize the row in `page` at `fixed_offset` from BFLATN to BSATN, appending the BSATN to `buf`.
++    ///
++    /// # Safety
++    ///
++    /// 1. `self` must have been computed for `ty`.
++    /// 2. the `fixed_offset` must point at a row in `page` lasting `ty.size()` bytes.
++    /// 3. the row must be a valid `ty`.
++    /// 4. for any `vlr: VarLenRef` stored in the row,
++    ///    `vlr.first_offset` must either be `NULL` or point to a valid granule in `page`.
++    pub(crate) unsafe fn serialize_row_extend(
++        &self,
++        buf: &mut (impl BufWriter + BufReservedFill),
++        page: &Page,
++        blob_store: &dyn BlobStore,
++        fixed_offset: PageOffset,
++        ty: &RowTypeLayout,
++    ) -> Result<(), EncodeError> {
++        let row = page.get_row_data(fixed_offset, ty.size());
++        for segment in &*self.segments {
++            match segment {
++                // SAFETY: Per 1., 2., and 3., `row` is valid for the columns `layout` was computed for,
++                // so every field of `layout` is in-bounds of `row` and initialized.
++                Segment::Static(layout) => unsafe { layout.serialize_row_extend(buf, row) },
++                Segment::Dynamic(col) => {
++                    let elt = &ty.elements[*col as usize];
++                    let offset = Cell::new(elt.offset as usize);
++                    // SAFETY:
++                    // - Per 2. and 3., the column at `elt.offset` is valid at, and aligned for, `elt.ty`.
++                    // - Per 4., its `VarLenRef`s aren't dangling.
++                    unsafe { serialize_value(Serializer::new(buf), row, page, blob_store, &offset, &elt.ty) }?;
++                }
++            }
++        }
++        Ok(())
++    }
++
++    /// Construct a `MixedLayout` for converting BFLATN rows of `row_type` -> BSATN.
++    ///
++    /// Returns `None` if no column of `row_type` has a constant length in BSATN.
++    pub fn for_row_type(row_type: &RowTypeLayout) -> Option<Self> {
++        let mut segments = Vec::new();
++        let mut run: Option<LayoutBuilder> = None;
++        for (col, elt) in row_type.elements.iter().enumerate() {
++            // Try the column on its own first, as a failed visit leaves a partial column in the builder.
++            if LayoutBuilder::new_builder().visit_value(&elt.ty).is_some() {
++                run.get_or_insert_with(LayoutBuilder::new_builder)
++                    .visit_product_element(elt, 0)?;
++            } else {
++                segments.extend(run.take().map(|run| Segment::Static(run.build())));
++                segments.push(Segment::Dynamic(col as u16));
++            }
++        }
++        segments.extend(run.map(|run| Segment::Static(run.build())));
++
++        segments
++            .iter()
++            .any(|segment| matches!(segment, Segment::Static(_)))
++            .then(|| Self {
++                segments: segments.into(),
++            })
++    }
++}
++
+ /// An identifier for a series of bytes within a BFLATN row
+ /// which can be directly copied into an output BSATN buffer
+ /// with a known length and offset or vice versa.
+@@ -424,9 +532,21 @@ impl LayoutBuilder {
+ #[cfg(test)]
+ mod test {
+     use super::*;
+-    use crate::{blob_store::HashMapBlobStore, page_pool::PagePool};
+-    use proptest::prelude::*;
+-    use spacetimedb_sats::{bsatn, proptest::generate_typed_row, AlgebraicType, ProductType};
++    use crate::{
++        blob_store::HashMapBlobStore,
++        indexes::SquashedOffset,
++        page_pool::PagePool,
++        table::{RowRef, Table},
++        var_len::VarLenGranule,
++    };
++    use proptest::{collection::vec, prelude::*, sample::Index};
++    use spacetimedb_sats::bsatn::{self, ToBsatn as _};
++    use spacetimedb_sats::proptest::{
++        gen_with, generate_algebraic_type, generate_primitive_algebraic_type, generate_product_value,
++        generate_typed_row,
++    };
++    use spacetimedb_sats::{product, AlgebraicType, AlgebraicValue, ArrayValue, ProductType, ProductValue, SumValue};
++    use spacetimedb_schema::schema::TableSchema;
+ 
+     fn assert_expected_layout(ty: ProductType, bsatn_length: u16, fields: &[(u16, u16, u16)]) {
+         let expected_layout = StaticLayout {
+@@ -691,4 +811,196 @@ mod test {
+             assert_eq!(slow_path, fast_path);
+         }
+     }
++
++    /// Generates row types of up to 64 columns, most of which have a constant BSATN length.
++    fn generate_mixed_row_type() -> impl Strategy<Value = ProductType> {
++        let col = prop_oneof![
++            8 => generate_primitive_algebraic_type(),
++            2 => generate_primitive_algebraic_type().prop_map(AlgebraicType::option),
++            1 => Just(AlgebraicType::unit()),
++            1 => Just(AlgebraicType::String),
++            1 => Just(AlgebraicType::bytes()),
++            3 => generate_algebraic_type(),
++        ];
++        vec(col.prop_map_into(), 0..=if cfg!(miri) { 12 } else { 64 })
++            .prop_map(Vec::into_boxed_slice)
++            .prop_map_into()
++    }
++
++    /// Lengths of var-len objects around the granule boundary and the limit to the blob store.
++    fn generate_var_len() -> impl Strategy<Value = usize> {
++        let granule = VarLenGranule::DATA_SIZE;
++        let blob = VarLenGranule::OBJECT_SIZE_BLOB_THRESHOLD;
++        prop_oneof![0..=2 * granule, blob - granule..=blob + granule, Just(4 * blob)]
++    }
++
++    /// Resizes the strings and byte arrays among the columns of `row` to `lens`.
++    fn resize_var_len_columns(row: &mut ProductValue, lens: &[usize]) {
++        for (col, len) in row.elements.iter_mut().zip(lens.iter().copied().cycle()) {
++            match col {
++                AlgebraicValue::String(str) => *str = "aæ".chars().cycle().take(len / 2).collect::<String>().into(),
++                AlgebraicValue::Array(ArrayValue::U8(bytes)) => *bytes = (0..len).map(|i| i as u8).collect(),
++                _ => {}
++            }
++        }
++    }
++
++    /// Asserts that every way to encode `row` leads to the bytes of the general serializer and of `val`.
++    fn assert_encodes_same(row: RowRef<'_>, val: &ProductValue) {
++        let expected = bsatn::to_vec(&row).unwrap();
++        assert_eq!(expected, bsatn::to_vec(val).unwrap());
++        assert_eq!(expected.len(), bsatn::to_len(&row).unwrap());
++
++        assert_eq!(expected, row.to_bsatn_vec().unwrap());
++
++        let mut appended = vec![7; 3];
++        row.to_bsatn_extend(&mut appended).unwrap();
++        assert_eq!(appended[..3], [7; 3]);
++        assert_eq!(expected, appended[3..]);
++    }
++
++    proptest! {
++        #![proptest_config(ProptestConfig::with_cases(if cfg!(miri) { 24 } else { 4096 }))]
++
++        #[test]
++        fn row_encodes_same_as_bflatn_from(
++            (ty, mut vals) in gen_with(generate_mixed_row_type(), |ty| vec(generate_product_value(ty), 1..4)),
++            lens in vec(generate_var_len(), 1..8),
++            stale in 1..=u8::MAX,
++        ) {
++            let pool = PagePool::new_for_test();
++            let mut blob_store = HashMapBlobStore::default();
++            let row_type = RowTypeLayout::from(ty.clone());
++            let mut table = crate::table::test::table(ty);
++
++            for val in &mut vals {
++                resize_var_len_columns(val, &lens);
++
++                // Fill the place of the next row with stale bytes, so that its padding isn't zero.
++                // The first two bytes of a free place are its link in the free list.
++                let ptr = table.insert(&pool, &mut blob_store, val).unwrap().1.pointer();
++                table.delete(&mut blob_store, ptr, |_| ()).unwrap();
++                let page = table.pages_mut().get_mut(ptr.page_index()).unwrap();
++                page.split_fixed_var_mut().0.get_row_mut(ptr.page_offset(), row_type.size())[2..].fill(stale);
++
++                let (_, row) = table.insert(&pool, &mut blob_store, val).unwrap();
++                prop_assert_eq!(row.pointer(), ptr);
++                assert_encodes_same(row, val);
++                table.delete(&mut blob_store, ptr, |_| ()).unwrap();
++            }
++        }
++
++        #[test]
++        fn mixed_layout_covers_every_column_once(ty in generate_mixed_row_type(), cut in any::<Index>()) {
++            let row_type = RowTypeLayout::from(ty);
++            let is_static = |elt: &ProductTypeElementLayout| {
++                StaticLayout::for_row_type(&ProductType::from([elt.ty.algebraic_type()]).into()).is_some()
++            };
++            let any_static = row_type.elements.iter().any(is_static);
++            let Some(layout) = MixedLayout::for_row_type(&row_type) else {
++                prop_assert!(!any_static);
++                return Ok(());
++            };
++            prop_assert!(any_static);
++
++            // Two runs in sequence would have been one.
++            let neighbours = layout.segments.windows(2).collect::<Vec<_>>();
++            prop_assert!(!neighbours.iter().any(|w| matches!(w, [Segment::Static(_), Segment::Static(_)])));
++
++            let dynamic = |col: usize| layout.segments.contains(&Segment::Dynamic(col as u16));
++            if !row_type.elements.is_empty() {
++                let col = cut.index(row_type.elements.len());
++                prop_assert_eq!(dynamic(col), !is_static(&row_type.elements[col]));
++            }
++        }
++    }
++
++    #[test]
++    fn mixed_layout_joins_neighbouring_static_columns() {
++        let ty = ProductType::from([
++            AlgebraicType::U8,
++            AlgebraicType::U64,
++            AlgebraicType::U32,
++            AlgebraicType::option(AlgebraicType::U16),
++            AlgebraicType::Bool,
++            AlgebraicType::String,
++            AlgebraicType::option(AlgebraicType::U8),
++        ]);
++        let layout = MixedLayout::for_row_type(&ty.into()).unwrap();
++        let run = |bsatn_length, fields: &[_]| {
++            Segment::Static(StaticLayout {
++                bsatn_length,
++                fields: fields
++                    .iter()
++                    .map(|&(bflatn_offset, bsatn_offset, length)| MemcpyField {
++                        bflatn_offset,
++                        bsatn_offset,
++                        length,
++                    })
++                    .collect::<SmallVec<_>>()
++                    .into(),
++            })
++        };
++        let expected = [
++            run(13, &[(0, 0, 1), (8, 1, 12)]),
++            Segment::Dynamic(3),
++            run(1, &[(24, 0, 1)]),
++            Segment::Dynamic(5),
++            Segment::Dynamic(6),
++        ];
++        assert_eq!(*layout.segments, expected);
++    }
++
++    #[test]
++    fn mixed_layout_needs_a_static_column() {
++        for ty in [
++            ProductType::unit(),
++            ProductType::from([AlgebraicType::String, AlgebraicType::option(AlgebraicType::U8)]),
++        ] {
++            assert_eq!(MixedLayout::for_row_type(&ty.into()), None);
++        }
++    }
++
++    #[test]
++    fn mixed_layout_follows_the_columns_of_the_table() {
++        // The string keeps the row type without a `StaticLayout`, so each layout here is a `MixedLayout`.
++        let row_type = |sum| ProductType::from([AlgebraicType::U8, sum, AlgebraicType::U64, AlgebraicType::String]);
++        let old = row_type(AlgebraicType::sum([AlgebraicType::U32, AlgebraicType::I32]));
++        let new = row_type(AlgebraicType::sum([
++            AlgebraicType::U32,
++            AlgebraicType::I32,
++            AlgebraicType::unit(),
++        ]));
++        let layout_of = |ty: &ProductType| MixedLayout::for_row_type(&ty.clone().into()).unwrap();
++        let (old_layout, new_layout) = (layout_of(&old), layout_of(&new));
++        assert_ne!(old_layout, new_layout);
++
++        let pool = PagePool::new_for_test();
++        let mut blob_store = HashMapBlobStore::default();
++        let old_val = product![1u8, SumValue::new(1, 2i32), 3u64, "four"];
++        let mut changed: Table = crate::table::test::table(old);
++        let mut committed = changed.clone_structure(SquashedOffset::COMMITTED_STATE);
++        let [changed_ptr, committed_ptr] = [&mut changed, &mut committed].map(|table| {
++            assert_eq!(table.mixed_layout(), Some(&old_layout));
++            table.insert(&pool, &mut blob_store, &old_val).unwrap().1.pointer()
++        });
++
++        // A new variant without a payload ends the constant BSATN length of the column.
++        changed
++            .change_columns_to(TableSchema::from_product_type(new).columns.clone())
++            .unwrap();
++        // SAFETY: `committed` has the columns that `changed` had, and those could change to the new ones.
++        unsafe { committed.set_layout_and_schema_to(&changed) };
++        for (table, ptr) in [(&changed, changed_ptr), (&committed, committed_ptr)] {
++            assert_encodes_same(table.get_row_ref(&blob_store, ptr).unwrap(), &old_val);
++        }
++
++        let new_val = product![1u8, SumValue::new(2, ProductValue::from([])), 3u64, "four"];
++        let cloned = changed.clone_structure(SquashedOffset::COMMITTED_STATE);
++        for mut table in [changed, committed, cloned] {
++            assert_eq!(table.mixed_layout(), Some(&new_layout));
++            let (_, row) = table.insert(&pool, &mut blob_store, &new_val).unwrap();
++            assert_encodes_same(row, &new_val);
++        }
++    }
+ }
+diff --git a/crates/table/src/table.rs b/crates/table/src/table.rs
+index ebcf015..679cdd8 100644
+--- a/crates/table/src/table.rs
++++ b/crates/table/src/table.rs
+@@ -14,7 +14,7 @@ use super::{
+     row_type_visitor::{row_type_visitor, VarLenVisitorProgram},
+     static_assert_size,
+     static_bsatn_validator::{static_bsatn_validator, validate_bsatn, StaticBsatnValidator},
+-    static_layout::StaticLayout,
++    static_layout::{MixedLayout, StaticLayout},
+     table_index::{IndexCannotSeekRange, IndexKey, IndexKind, TableIndex, TableIndexPointIter, TableIndexRangeIter},
+     var_len::VarLenMembers,
+ };
+@@ -127,6 +127,9 @@ pub(crate) struct TableInner {
+     /// A [`StaticBsatnValidator`] is also included.
+     /// It's used to validate BSATN-encoded rows before converting to BFLATN.
+     static_layout: StaticLayoutInTable,
++    /// A [`MixedLayout`] for faster BFLATN -> BSATN conversion,
++    /// if there is no `static_layout` but some columns have a static BSATN length.
++    mixed_layout: Option<Arc<MixedLayout>>,
+     /// The visitor program for `row_layout`.
+     ///
+     /// Must be in the `TableInner` so that [`RowRef::blob_store_bytes`] can use it.
+@@ -204,7 +207,7 @@ impl TableInner {
+     }
+ }
+ 
+-static_assert_size!(Table, 288);
++static_assert_size!(Table, 296);
+ 
+ impl MemoryUsage for Table {
+     fn heap_usage(&self) -> usize {
+@@ -236,10 +239,15 @@ impl MemoryUsage for TableInner {
+         let Self {
+             row_layout,
+             static_layout,
++            mixed_layout,
+             visitor_prog,
+             pages,
+         } = self;
+-        row_layout.heap_usage() + static_layout.heap_usage() + visitor_prog.heap_usage() + pages.heap_usage()
++        row_layout.heap_usage()
++            + static_layout.heap_usage()
++            + mixed_layout.heap_usage()
++            + visitor_prog.heap_usage()
++            + pages.heap_usage()
+     }
+ }
+ 
+@@ -341,12 +349,23 @@ pub enum AddColumnsErrorReason {
+ }
+ 
+ /// Computes the parts of a table definition, that are row type dependent, from the row type.
+-fn table_row_type_dependents(row_type: ProductType) -> (RowTypeLayout, StaticLayoutInTable, VarLenVisitorProgram) {
++fn table_row_type_dependents(
++    row_type: ProductType,
++) -> (
++    RowTypeLayout,
++    StaticLayoutInTable,
++    Option<Arc<MixedLayout>>,
++    VarLenVisitorProgram,
++) {
+     let row_layout: RowTypeLayout = row_type.into();
+     let static_layout = StaticLayout::for_row_type(&row_layout).map(|sl| (sl, static_bsatn_validator(&row_layout)));
++    let mixed_layout = match static_layout {
++        Some(_) => None,
++        None => MixedLayout::for_row_type(&row_layout).map(Arc::new),
++    };
+     let visitor_prog = row_type_visitor(&row_layout);
+ 
+-    (row_layout, static_layout, visitor_prog)
++    (row_layout, static_layout, mixed_layout, visitor_prog)
+ }
+ 
+ #[derive(Error, Debug)]
+@@ -357,12 +376,21 @@ pub struct TableNotEmptyError;
+ impl Table {
+     /// Creates a new empty table with the given `schema` and `squashed_offset`.
+     pub fn new(schema: Arc<TableSchema>, squashed_offset: SquashedOffset) -> Self {
+-        let (row_layout, static_layout, visitor_prog) = table_row_type_dependents(schema.get_row_type().clone());
++        let (row_layout, static_layout, mixed_layout, visitor_prog) =
++            table_row_type_dependents(schema.get_row_type().clone());
+ 
+         // By default, we start off with an empty pointer map,
+         // which is removed when the first unique index is added.
+         let pm = Some(PointerMap::default());
+-        Self::new_raw(schema, row_layout, static_layout, visitor_prog, squashed_offset, pm)
++        Self::new_raw(
++            schema,
++            row_layout,
++            static_layout,
++            mixed_layout,
++            visitor_prog,
++            squashed_offset,
++            pm,
++        )
+     }
+ 
+     /// Change the columns of `self` to those in `column_schemas`
+@@ -518,13 +546,15 @@ impl Table {
+     ) -> Result<Vec<ColumnSchema>, E> {
+         // Compute the new row type, layout, and related stuff.
+         let new_row_type: ProductType = columns_to_row_type(&column_schemas);
+-        let (new_row_layout, new_static_layout, new_visitor_prog) = table_row_type_dependents(new_row_type.clone());
++        let (new_row_layout, new_static_layout, new_mixed_layout, new_visitor_prog) =
++            table_row_type_dependents(new_row_type.clone());
+ 
+         validate(self, &new_row_layout, &column_schemas)?;
+ 
+         // Set the new layout and friends.
+         self.inner.row_layout = new_row_layout;
+         self.inner.static_layout = new_static_layout;
++        self.inner.mixed_layout = new_mixed_layout;
+         self.inner.visitor_prog = new_visitor_prog;
+ 
+         // Update the schema.
+@@ -550,6 +580,7 @@ impl Table {
+     pub unsafe fn set_layout_and_schema_to(&mut self, other: &Table) {
+         self.inner.row_layout = other.inner.row_layout.clone();
+         self.inner.static_layout = other.inner.static_layout.clone();
++        self.inner.mixed_layout = other.inner.mixed_layout.clone();
+         self.inner.visitor_prog = other.inner.visitor_prog.clone();
+ 
+         self.use_schema_of(other);
+@@ -1671,13 +1702,14 @@ impl Table {
+         let schema = self.schema.clone();
+         let layout = self.row_layout().clone();
+         let sbl = self.inner.static_layout.clone();
++        let mixed_layout = self.inner.mixed_layout.clone();
+         let visitor = self.inner.visitor_prog.clone();
+ 
+         // If we had a pointer map, we'll have one in the cloned one as well, but empty.
+         let pm = self.pointer_map.as_ref().map(|_| PointerMap::default());
+ 
+         // Make the new table.
+-        let mut new = Table::new_raw(schema, layout, sbl, visitor, squashed_offset, pm);
++        let mut new = Table::new_raw(schema, layout, sbl, mixed_layout, visitor, squashed_offset, pm);
+ 
+         // Clone the index structure. The table is empty, so no need to `build_from_rows`.
+         for (&index_id, index) in self.indexes.iter() {
+@@ -2072,7 +2104,7 @@ impl Serialize for RowRef<'_> {
+ impl ToBsatn for RowRef<'_> {
+     /// BSATN-encode the row referred to by `self` into a freshly-allocated `Vec<u8>`.
+     ///
+-    /// This method will use a [`StaticLayout`] if one is available,
++    /// This method will use a [`StaticLayout`] or a [`MixedLayout`] if one is available,
+     /// and may therefore be faster than calling [`bsatn::to_vec`].
+     fn to_bsatn_vec(&self) -> Result<Vec<u8>, BsatnError> {
+         if let Some(static_layout) = self.static_layout() {
+@@ -2083,14 +2115,16 @@ impl ToBsatn for RowRef<'_> {
+             //   of row's validity and type information's correctness.
+             Ok(unsafe { static_layout.serialize_row_into_vec(row) })
+         } else {
+-            bsatn::to_vec(self)
++            let mut buf = Vec::new();
++            self.to_bsatn_extend(&mut buf)?;
++            Ok(buf)
+         }
+     }
+ 
+     /// BSATN-encode the row referred to by `self` into `buf`,
+     /// pushing `self`'s bytes onto the end of `buf`, similar to [`Vec::extend`].
+     ///
+-    /// This method will use a [`StaticLayout`] if one is available,
++    /// This method will use a [`StaticLayout`] or a [`MixedLayout`] if one is available,
+     /// and may therefore be faster than calling [`bsatn::to_writer`].
+     fn to_bsatn_extend(&self, buf: &mut (impl BufWriter + BufReservedFill)) -> Result<(), BsatnError> {
+         if let Some(static_layout) = self.static_layout() {
+@@ -2103,6 +2137,14 @@ impl ToBsatn for RowRef<'_> {
+                 static_layout.serialize_row_extend(buf, row);
+             }
+             Ok(())
++        } else if let Some(mixed_layout) = &self.table.mixed_layout {
++            // Use the fast path for the columns of a static BSATN length.
++            let (page, offset) = self.page_and_offset();
++            // SAFETY:
++            // 1. `mixed_layout` is always derived from the `row_layout` in the same `TableInner`.
++            // 2.-4. We have a `RowRef`, so `offset` points at a row in `page` valid for `row_layout`,
++            //       and its `VarLenRef`s aren't dangling.
++            unsafe { mixed_layout.serialize_row_extend(buf, page, self.blob_store, offset, &self.table.row_layout) }
+         } else {
+             // Use the slower, but more general, `bsatn_from` serializer to write the row.
+             bsatn::to_writer(buf, self)
+@@ -2443,6 +2485,7 @@ impl Table {
+         schema: Arc<TableSchema>,
+         row_layout: RowTypeLayout,
+         static_layout: Option<(StaticLayout, StaticBsatnValidator)>,
++        mixed_layout: Option<Arc<MixedLayout>>,
+         visitor_prog: VarLenVisitorProgram,
+         squashed_offset: SquashedOffset,
+         pointer_map: Option<PointerMap>,
+@@ -2451,6 +2494,7 @@ impl Table {
+             inner: TableInner {
+                 row_layout,
+                 static_layout,
++                mixed_layout,
+                 visitor_prog,
+                 pages: Pages::default(),
+             },
+@@ -2504,10 +2548,15 @@ impl Table {
+     }
+ 
+     #[cfg(test)]
+-    fn pages_mut(&mut self) -> &mut Pages {
++    pub(crate) fn pages_mut(&mut self) -> &mut Pages {
+         &mut self.inner.pages
+     }
+ 
++    #[cfg(test)]
++    pub(crate) fn mixed_layout(&self) -> Option<&MixedLayout> {
++        self.inner.mixed_layout.as_deref()
++    }
++
+     pub fn snapshot_pages(&self) -> Vec<Option<super::pages::SharedPage>> {
+         self.pages().to_vec()
+     }

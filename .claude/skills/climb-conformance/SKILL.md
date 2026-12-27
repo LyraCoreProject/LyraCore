@@ -29,8 +29,8 @@ When setup cannot be repaired or no fix matches the Reference Server, stop and h
 ## Data importer
 
 1. Run `./conformance/scoreboard --json`. Take the first `kind = "data_import"` item. Read the
-   Behavior's importer gaps and `summary.data_coverage.systems` for their source paths and archived
-   port census counts. Run its `next_command` to locate Compatibility Manifest findings.
+   Behavior's importer gaps and `summary.data_coverage.systems` for their source paths. Run its
+   `next_command` to locate Compatibility Manifest findings.
 2. Fix World Source translation or imported representation in core. Use the gap's evidence to
    reproduce the finding with a local import plan; follow [data ingestion](../../../docs/data-ingestion.md).
    Keep source rows local. A maintainer handles any apply to a live Realm.

@@ -5,9 +5,11 @@ mod support;
 use lyracore_package_delta::{
     packed_class_level_id, packed_race_class_level_id, packed_spell_effect_id,
 };
-use lyracore_shared::spell::taxonomy::{A_INERT, SPELL_ATTR_PASSIVE, T_SELF};
+use lyracore_shared::spell::taxonomy::{
+    A_INERT, A_MOD_HEALTH_POWER, A_MOD_STAT, SPELL_ATTR_PASSIVE, STAT_STA, T_SELF,
+};
 use serde_json::json;
-use support::{number, ReducerConnection, Standalone};
+use support::{number, ReducerConnection, Row, Standalone};
 
 const PLAYER: u64 = 1;
 const KEPT: u32 = 5_125_001;
@@ -44,6 +46,31 @@ fn seed_spell(shard: &Standalone, spell: u32, attributes: u32, base_points: i32)
             ("kind", &A_INERT),
             ("base_points", &base_points),
             ("target", &T_SELF),
+        ],
+    );
+}
+
+/// A passive whose one effect has the columns in `effect`.
+fn seed_passive(shard: &Standalone, spell: u32, points: i32, effect: &str) {
+    seed_spell(shard, spell, SPELL_ATTR_PASSIVE, points);
+    shard.assert_sql(&format!(
+        "UPDATE game_spell_effect SET {effect} WHERE spell_id = {spell}"
+    ));
+}
+
+fn stamina_effect() -> String {
+    format!("kind = {A_MOD_STAT}, p_0 = {STAT_STA}")
+}
+
+/// A talent outside every tab, which stacks the spell with its own id once per rank.
+fn seed_talent(shard: &Standalone, talent: u32, max_rank: u8) {
+    shard.insert_row(
+        "game_talent",
+        &[
+            ("talent_id", &talent),
+            ("name", &"Talent fixture"),
+            ("max_rank", &max_rank),
+            ("spell_id", &talent),
         ],
     );
 }
@@ -98,11 +125,9 @@ fn aura_count(shard: &Standalone, spell: u32) -> usize {
     aura_amounts(shard, spell).len()
 }
 
-#[test]
-#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn endurance_grants_full_health_on_entry_and_preserves_the_injured_fraction_when_removed() {
-    const ENDURANCE: u32 = 20550;
-    let shard = fresh_shard("starting-endurance");
+/// A level 20 Tauren Warrior with 469 health before any bonus, who has not entered the world.
+fn tauren_warrior(name: &str) -> Standalone {
+    let shard = fresh_shard(name);
     shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
     // Keep the seeded home valid after changing race. Only Humans have a fallback start here.
     shard.insert_row(
@@ -133,6 +158,14 @@ fn endurance_grants_full_health_on_entry_and_preserves_the_injured_fraction_when
             ("stamina", &45),
         ],
     );
+    shard
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn endurance_grants_full_health_on_entry_and_preserves_the_injured_fraction_when_removed() {
+    const ENDURANCE: u32 = 20550;
+    let shard = tauren_warrior("starting-endurance");
     seed_spell(&shard, ENDURANCE, SPELL_ATTR_PASSIVE, 5);
     shard.insert_row(
         "game_createinfo_spell",
@@ -254,6 +287,86 @@ fn a_talent_rank_keeps_its_own_aura_through_world_entry() {
     );
 }
 
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn world_entry_keeps_the_health_and_the_whole_sheet_that_talents_give() {
+    const HEALTH_TALENT: u32 = 5_125_008;
+    const STAMINA_TALENT: u32 = 5_125_009;
+    const MOD_INCREASE_HEALTH: u32 = 34;
+    let shard = tauren_warrior("talent-health-entry");
+    let health_effect = format!("kind = {A_MOD_HEALTH_POWER}, p_1 = {MOD_INCREASE_HEALTH}");
+    seed_passive(&shard, HEALTH_TALENT, 100, &health_effect);
+    seed_passive(&shard, STAMINA_TALENT, 10, &stamina_effect());
+    seed_talent(&shard, HEALTH_TALENT, 2);
+    seed_talent(&shard, STAMINA_TALENT, 1);
+    let unit = || {
+        shard
+            .query_rows("SELECT * FROM game_world_entity WHERE guid = 1")
+            .remove(0)
+    };
+    let health =
+        |unit: &Row| -> (u32, u32) { (number(unit, "health"), number(unit, "max_health")) };
+    let sheet = |unit: &Row| -> Row {
+        let columns = unit.iter().filter(|(name, _)| name.starts_with("sheet_"));
+        columns.map(|(n, v)| (n.clone(), v.clone())).collect()
+    };
+
+    let wire = enter_world(&shard);
+    assert_eq!(health(&unit()), (469, 469));
+    for talent in [HEALTH_TALENT, HEALTH_TALENT, STAMINA_TALENT] {
+        shard.assert_call("debug_learn_talent", &["1", &talent.to_string()]);
+    }
+    shard.assert_call("debug_set_health", &["1", "769"]);
+    let learned = unit();
+    assert_eq!(health(&learned), (769, 769));
+    assert_eq!(number::<i32>(&learned, "sheet_sta_bonus"), 10);
+
+    drop(wire);
+    let _wire = enter_world(&shard);
+    let entered = unit();
+    assert_eq!(health(&entered), (769, 769));
+    assert_eq!(sheet(&entered), sheet(&learned));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn world_entry_computes_the_sheet_once_for_all_talents_and_known_passives() {
+    const TALENTS: [u32; 2] = [5_125_010, 5_125_011];
+    const PASSIVES: [u32; 2] = [5_125_012, 5_125_013];
+    let shard = stage("entry-sheet-count");
+    shard.assert_call("debug_set_level", &["1", "60"]);
+    let computed = || -> u32 {
+        shard.assert_call("debug_count_entry_sheets", &["1"]);
+        let logs = String::from_utf8_lossy(&shard.module_logs(20).stdout).into_owned();
+        let (_, count) = logs
+            .rsplit_once("sheet computations: ")
+            .expect("the entry logs its count");
+        let digits: String = count.chars().take_while(char::is_ascii_digit).collect();
+        digits.parse().unwrap()
+    };
+    // The first entry also grants the skills of the level.
+    computed();
+    let bare = computed();
+
+    for spell in TALENTS.into_iter().chain(PASSIVES) {
+        seed_passive(&shard, spell, 10, &stamina_effect());
+    }
+    for talent in TALENTS {
+        seed_talent(&shard, talent, 1);
+        shard.assert_call("debug_learn_talent", &["1", &talent.to_string()]);
+    }
+    for passive in PASSIVES {
+        learn(&shard, passive);
+    }
+    for spell in TALENTS.into_iter().chain(PASSIVES) {
+        shed(&shard, spell);
+    }
+    assert_eq!(computed(), bare + 1);
+    for spell in TALENTS.into_iter().chain(PASSIVES) {
+        assert_eq!(aura_amounts(&shard, spell), [10]);
+    }
+}
+
 // The vanilla CMSG_LEARN_TALENT decoder requires a Talent enum member.
 const ACTIVE_TALENT: u32 = 158;
 
@@ -343,7 +456,6 @@ fn a_paid_reset_removes_the_triggered_aura_but_keeps_its_independent_spell() {
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn player_pool_auras_scale_the_flat_bonus_and_preserve_the_injured_fraction() {
-    use lyracore_shared::spell::taxonomy::A_MOD_HEALTH_POWER;
     let shard = stage("player-pool-auras");
     shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
     shard.insert_row(

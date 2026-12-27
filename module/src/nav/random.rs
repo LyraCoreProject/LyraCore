@@ -92,6 +92,14 @@ impl Slopes {
     }
 }
 
+thread_local! {
+    /// Whether each generation holds a mesh, and the navigation revision that was read at. The probe costs
+    /// up to 1,024 index reads. An active generation accepts no cells, and every activation changes the
+    /// revision, so the answer outlives a reducer call.
+    static MESHED: std::cell::RefCell<(Option<u64>, std::collections::HashMap<u64, bool>)> =
+        std::cell::RefCell::default();
+}
+
 fn local_mesh(
     ctx: &ReducerContext,
     map: u32,
@@ -120,15 +128,16 @@ fn local_mesh(
                 })
                 .is_some_and(|row| row.polygons.is_some())
         };
-        let loaded = CELL_CACHE.with(|cache| {
-            let mut cache = cache.borrow_mut();
-            match cache.as_mut() {
-                Some(cache) => *cache.polygons.entry(generation).or_insert_with(|| {
-                    let _timer = crate::creatures::cycle::profile::span("idle.mesh_availability");
-                    has_polygons()
-                }),
-                None => has_polygons(),
+        let revision = super::imported_revision(ctx);
+        let loaded = MESHED.with_borrow_mut(|(read_at, meshed)| {
+            if *read_at != revision {
+                *read_at = revision;
+                meshed.clear();
             }
+            *meshed.entry(generation).or_insert_with(|| {
+                let _timer = crate::creatures::cycle::profile::span("idle.mesh_availability");
+                has_polygons()
+            })
         });
         if loaded {
             let mut mesh = Mesh::new();

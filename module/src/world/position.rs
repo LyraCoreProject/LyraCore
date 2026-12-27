@@ -94,9 +94,13 @@ impl Position {
     }
 }
 
-/// Where `unit` is at the transaction's time: its Leg Position on a leg, else its stored position.
+/// Where `unit` is at the transaction's time: its Leg Position on a leg, its timetable's place as a
+/// sleeping patrol, else its stored position.
 /// One primary-key seek on `game_creature_spline`.
 pub(crate) fn position(ctx: &ReducerContext, unit: &WorldEntity) -> Position {
+    if unit.sleeps() {
+        return crate::creatures::patrol_sleep::sleeping_position(ctx, unit);
+    }
     let leg = ctx.db.game_creature_spline().guid().find(unit.guid);
     position_on_leg(unit, leg.as_ref(), crate::time::now_micros(ctx))
 }

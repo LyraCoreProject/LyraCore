@@ -2,7 +2,7 @@ mod support;
 
 use std::time::Duration;
 
-use support::{database_identity, module_bytes, poll_until, Standalone};
+use support::{poll_until, SplitRealm as Realm};
 
 // Fixture Characters: Alpha and Gamma play on the first World Shard, Beta on the second.
 const ALPHA: u64 = 9_900;
@@ -18,94 +18,16 @@ const COMMON: u32 = 7;
 // The Deadmines, a Meeting Stone area.
 const DEADMINES: u32 = 1581;
 
-struct Realm {
-    shard: Standalone,
-    realm: String,
-    first: String,
-    second: String,
-}
-
 impl Realm {
     fn start(name: &str) -> Self {
-        let mut shard = Standalone::start_persistent(name);
-        shard.publish_module();
-        let realm = shard.shard_name().to_owned();
-        let first = format!("{realm}-first");
-        let second = format!("{realm}-second");
-        for world in [&first, &second] {
-            shard.publish_named_module_bytes(world, module_bytes());
-        }
-        let realm = Self {
-            shard,
-            realm,
-            first,
-            second,
-        };
-        for database in [&realm.realm, &realm.first, &realm.second] {
-            realm.call(database, "claim_operator", &[]);
-        }
-        // A new Module holds the Characters every Shard starts with; two World Shards holding the
-        // same ones would refuse each other's profiles for good.
-        for world in [&realm.first, &realm.second] {
-            for row in realm
-                .shard
-                .query_database_rows(world, "SELECT guid FROM game_character")
-            {
-                realm.call(world, "debug_delete_character", &[&row["guid"]]);
-            }
-        }
-        for world in [&realm.first, &realm.second] {
-            realm.call(
-                &realm.realm,
-                "operator_add_peer_shard",
-                &[&realm.id(world), r#""world""#],
-            );
-        }
-        realm.call(
-            &realm.realm,
-            "operator_set_shard_role",
-            &[&format!(
-                r#"{{"some":{{"realm":{}}}}}"#,
-                realm.id(&realm.first)
-            )],
-        );
-        realm.call(
-            &realm.realm,
-            "operator_set_map_owner",
-            &["1", &realm.id(&realm.second)],
-        );
-        for world in [&realm.first, &realm.second] {
-            realm.call(
-                world,
-                "operator_add_peer_shard",
-                &[&realm.id(&realm.realm), r#""realm""#],
-            );
-            realm.call(
-                world,
-                "operator_set_shard_role",
-                &[&format!(
-                    r#"{{"some":{{"world":{}}}}}"#,
-                    realm.id(&realm.realm)
-                )],
-            );
-        }
+        let realm = Self::publish(name);
+        realm.delete_starting_characters();
+        realm.join_worlds();
         let (first, second) = (realm.first.clone(), realm.second.clone());
         realm.resident(ALPHA, "Alpha", &first);
         realm.resident(BETA, "Beta", &second);
         realm.resident(GAMMA, "Gamma", &first);
         realm
-    }
-
-    fn id(&self, database: &str) -> String {
-        database_identity(&self.shard, database)
-    }
-
-    fn call(&self, database: &str, reducer: &str, args: &[&str]) {
-        self.shard.assert_call_database(database, reducer, args);
-    }
-
-    fn count(&self, database: &str, query: &str) -> usize {
-        self.shard.query_database_rows(database, query).len()
     }
 
     // A human Character `guid` lives on `world`, online there for the Realm Shard.

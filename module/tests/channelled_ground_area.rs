@@ -25,7 +25,6 @@ const FROST_AREA: u32 = 5_123_409;
 const FROST_WARD_POOL: i32 = 1_000;
 const CHANNELLED_AREA: u32 = 5_123_401;
 const PLAIN_AREA: u32 = 5_123_402;
-const SHORT_CHANNELLED_AREA: u32 = 5_123_403;
 const TIMED_AREA: u32 = 5_123_405;
 const TIMED_CAST_MS: u32 = 10_000;
 const OTHER_MAP: &str = "1";
@@ -38,7 +37,6 @@ const BLIZZARD_RANGE_YD: u32 = 30;
 const AREA_RADIUS_YD: f32 = 10.0;
 const OUTSIDE_YD: f32 = 2.0 * AREA_RADIUS_YD;
 const AREA_DURATION_MS: u32 = 6_000;
-const SHORT_DURATION_MS: u32 = 3_000;
 const PERIOD_MS: u32 = 1_000;
 const TICK_DAMAGE: i32 = 10;
 // 50 ms scheduler ticks: past one period, past three periods.
@@ -1479,12 +1477,6 @@ fn stage(name: &str) -> (Standalone, u64) {
             ("period_ms", &PERIOD_MS),
             ("radius_yd", &10.0),
         ],
-    );
-    insert_area_spell(
-        &shard,
-        SHORT_CHANNELLED_AREA,
-        SHORT_DURATION_MS,
-        CAST_FLAG_CHANNELED,
     );
     insert_spell(
         &shard,

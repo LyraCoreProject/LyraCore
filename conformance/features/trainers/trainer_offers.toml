@@ -13,7 +13,7 @@ deliberate_deviations = [
 ]
 prerequisites = []
 tests = [
-    { path = "crates/lyracore-protocol/src/codec/combat.rs", function = "qiraji_crystal_failure_names_the_required_zone", rung = "unit" },
+    { path = "module/tests/conformance/cast_rules.rs", function = "preparation_strength_and_location_refusals_precede_launch_and_leave_the_first_cast_intact", rung = "durable_module" },
     { path = "importer/src/world_import_spellmeta.rs", function = "spell_areas_keep_mount_zones_and_alternative_aura_locations", rung = "unit" },
     { path = "module/src/mount.rs", function = "temple_mounts_match_area_or_parent_zone_but_not_the_ruins", rung = "unit" },
     { path = "module/src/spell/spellbook.rs", function = "forgetting_pet_hardiness_restores_only_a_surviving_book_predecessor", rung = "unit" },

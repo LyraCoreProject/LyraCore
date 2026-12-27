@@ -824,11 +824,14 @@ fn blackwing_progress_survives_restart_until_raid_reset() {
     walk_out(&shard, 1);
 
     shard.restart_persistent();
+    shard.start_shard_again();
     shard.assert_call("debug_spawn_player_entity", &["1"]);
     enter(&shard, 1, TO_BLACKWING_LAIR);
     assert_eq!(standing(&shard, 1), (BLACKWING_LAIR, run));
     assert_eq!(blackwing_done(&shard, run), 199);
-    assert_eq!(blackwing_states(&shard, run), [1, 1, 1, 0, 1, 1]);
+    // The start builds the raid again. Lashlayer's door is gone, both of Chromaggus's doors are
+    // open, and Nefarian's door is closed again.
+    assert_eq!(blackwing_states(&shard, run), [1, 1, 0, 1, 1, 0]);
 
     shard.assert_call("debug_advance_roll_batch", &["20"]);
     assert!(shard

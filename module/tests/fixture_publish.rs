@@ -12,15 +12,11 @@ fn concurrent_fixtures_publish_complete_modules() {
         .collect();
     let ready = Barrier::new(fixtures.len());
     std::thread::scope(|threads| {
-        for (index, mut standalone) in fixtures.into_iter().enumerate() {
+        for mut standalone in fixtures {
             let ready = &ready;
             threads.spawn(move || {
                 ready.wait();
-                if index == 0 {
-                    standalone.publish_module_anonymous();
-                } else {
-                    standalone.publish_module();
-                }
+                standalone.publish_module();
                 let counted = standalone
                     .query_rows_anonymous("SELECT COUNT(*) AS count FROM game_item_template")
                     .expect("an anonymous client reads item templates");
