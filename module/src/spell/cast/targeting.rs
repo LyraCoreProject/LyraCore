@@ -2682,21 +2682,21 @@ fn insert_aura_with_dr(
         crate::spell::scripted_aura::health_gained(ctx, target_guid, hdr.spell_id, points);
     }
 
-    if hdr.negative() && hdr.allows_initial_threat() {
+    if hdr.negative() && hdr.allows_initial_threat() && !crate::spell::charm::is_charm_effect(e) {
         let entities = ctx.db.game_world_entity();
-        let caster_is_player = entities
-            .guid()
-            .find(caster_guid)
-            .map(|c| c.is_player())
-            .unwrap_or(false);
-        let target_is_creature = entities
-            .guid()
-            .find(target_guid)
-            .map(|t| !t.is_player())
-            .unwrap_or(false);
-        // vmangos AddThreat(caster) on a harmful hit lists the caster with no threat of its own.
-        if caster_is_player && target_is_creature && !crate::spell::charm::is_charm_effect(e) {
-            crate::threat::add_threat(ctx, target_guid, caster_guid, 0);
+        if let (Some(caster), Some(target)) = (
+            entities.guid().find(caster_guid),
+            entities.guid().find(target_guid),
+        ) {
+            if crate::combat::answers_attack(ctx, &caster, &target)
+                && crate::combat::may_harm(ctx, &caster, &target)
+            {
+                if !caster.is_player() {
+                    crate::spell::arm_spell_retaliation(ctx, caster_guid, target_guid);
+                }
+                // vmangos AddThreat(caster) on a harmful hit lists the caster with no threat of its own.
+                crate::threat::add_threat(ctx, target_guid, caster_guid, 0);
+            }
         }
     }
     true

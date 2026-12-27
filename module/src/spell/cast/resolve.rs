@@ -485,8 +485,7 @@ fn resolve_in_pass(
     let target_miss = launched.row.miss_info;
     // Spell::DoSpellHitOnUnit calls AttackedBy before applying even a lethal hit.
     // Batched hits and missiles run this step on arrival instead.
-    let immediate_hit = player_cast
-        && !delayed_effects(hdr.speed_yps, launched.batching)
+    let immediate_hit = !delayed_effects(hdr.speed_yps, launched.batching)
         && target_miss == crate::spell::CAST_MISS_NONE;
     if immediate_hit {
         retaliate_on_arrival(ctx, spell, caster_guid, target_guid, target_miss);
@@ -531,7 +530,7 @@ fn resolve_in_pass(
     let strike_pending = is_ranged_weapon_strike(hdr, effects)
         && hdr.speed_yps > 0.0
         && target_miss == crate::spell::CAST_MISS_NONE;
-    if player_cast && !immediate_hit && !impact_pending && !strike_pending {
+    if !immediate_hit && !impact_pending && !strike_pending {
         retaliate_on_arrival(ctx, spell, caster_guid, target_guid, target_miss);
     }
 

@@ -1,5 +1,11 @@
 mod support;
 
+use lyracore_package_delta::fixture_ids::TEST_WOLF_ENTRY;
+use lyracore_package_delta::packed_spell_effect_id;
+use lyracore_shared::spell::taxonomy::{
+    A_ABSORB, A_INERT, CAST_FLAG_ALWAYS_HIT, E_DAMAGE, TOTEM_TYPE, T_AREA_ENEMY_AT_CASTER,
+    T_TARGET_ANY, T_TARGET_ENEMY,
+};
 use support::{number, wolves_beside, Standalone};
 
 const CHARACTER: &str = "1";
@@ -12,6 +18,8 @@ const FULL_HEALTH: u32 = 100_000;
 // 50 ms scheduler ticks.
 const SPELL_IMPACT: &str = "1";
 const SEVERAL_SWINGS: &str = "300";
+const FIRST_SWING: &str = "4";
+const SPELL: u32 = 5_160_001;
 
 struct Fight {
     shard: Standalone,
@@ -85,6 +93,57 @@ impl Fight {
             &[caster, &self.victim, "10", "50000"],
         );
         self.advance(SPELL_IMPACT);
+    }
+
+    /// The aggressor casts a harmful Spell that always hits, and any flight ends.
+    fn harmful_cast(&self, effect: u8, target: u8, speed_yps: f32) {
+        self.shard.insert_row(
+            "game_spell",
+            &[
+                ("spell_id", &SPELL),
+                ("name", &"Harmful fixture"),
+                ("range_yd", &30),
+                ("duration_ms", &60_000),
+                ("is_negative", &true),
+                ("cast_flags", &CAST_FLAG_ALWAYS_HIT),
+                ("speed_yps", &speed_yps),
+            ],
+        );
+        self.shard.insert_row(
+            "game_spell_effect",
+            &[
+                ("id", &packed_spell_effect_id(SPELL, 0)),
+                ("spell_id", &SPELL),
+                ("effect_index", &0),
+                ("kind", &effect),
+                ("target", &target),
+                ("base_points", &10),
+                ("radius_yd", &10),
+            ],
+        );
+        let aimed_at = if target == T_AREA_ENEMY_AT_CASTER {
+            &self.aggressor
+        } else {
+            &self.victim
+        };
+        self.shard.assert_call(
+            "debug_force_cast_at",
+            &[&self.aggressor, &SPELL.to_string(), aimed_at],
+        );
+        self.advance("20");
+    }
+
+    fn victim_holds_debuff(&self) -> bool {
+        let held = format!(
+            "SELECT id FROM game_aura WHERE target_guid = {} AND spell_id = {SPELL}",
+            self.victim
+        );
+        !self.shard.query_rows(&held).is_empty()
+    }
+
+    fn assert_victim_fights_the_aggressor(&self) {
+        assert_eq!(self.target_of(&self.victim).as_ref(), Some(&self.aggressor));
+        assert!(self.victims_threat(&self.aggressor).is_some());
     }
 
     // Threat makes a creature attack its source.
@@ -209,4 +268,112 @@ fn a_characters_creature_keeps_no_threat_list_against_another_creature() {
 
     assert_eq!(fight.health(&fight.victim), FULL_HEALTH - 10);
     assert_eq!(fight.victims_threat(&fight.aggressor), None);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_creature_fights_back_when_another_creatures_debuff_lands_without_damage() {
+    for (name, target, speed_yps) in [
+        ("instant-debuff", T_TARGET_ENEMY, 0.0),
+        ("flying-debuff", T_TARGET_ENEMY, 20.0),
+        ("area-debuff", T_AREA_ENEMY_AT_CASTER, 0.0),
+        ("any-target-debuff", T_TARGET_ANY, 0.0),
+    ] {
+        let fight = Fight::stage(name, DEFENSIVE);
+        fight.harmful_cast(A_INERT, target, speed_yps);
+
+        assert!(fight.victim_holds_debuff(), "{name}");
+        assert_eq!(fight.health(&fight.victim), FULL_HEALTH, "{name}");
+        fight.assert_victim_fights_the_aggressor();
+        assert_eq!(fight.loot_tag(), None, "{name}");
+    }
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_creature_fights_back_when_a_shield_absorbs_another_creatures_whole_spell() {
+    let fight = Fight::stage("absorbed-spell", DEFENSIVE);
+    fight.shard.assert_call(
+        "debug_fill_aura_slots",
+        &[&fight.victim, &fight.victim, "false", "1"],
+    );
+    fight.shard.assert_sql(&format!(
+        "UPDATE game_aura SET eff_kind = {A_ABSORB}, eff_p0 = 127, amount_remaining = 1000 \
+         WHERE target_guid = {}",
+        fight.victim
+    ));
+    fight.harmful_cast(E_DAMAGE, T_TARGET_ENEMY, 0.0);
+
+    assert_eq!(fight.health(&fight.victim), FULL_HEALTH);
+    let shield = fight.shard.query_rows(&format!(
+        "SELECT amount_remaining FROM game_aura WHERE target_guid = {}",
+        fight.victim
+    ));
+    assert_eq!(number::<i32>(&shield[0], "amount_remaining"), 990);
+    assert_eq!(
+        fight.target_of(&fight.victim).as_ref(),
+        Some(&fight.aggressor)
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_debuff_from_a_friendly_creature_starts_no_fight() {
+    let fight = Fight::stage("friendly-debuff", DEFENSIVE);
+    fight.shard.assert_sql(&format!(
+        "UPDATE game_faction_template SET enemy_group = 0, friend_group = {VICTIM_GROUP} \
+         WHERE id = {AGGRESSOR_FACTION}"
+    ));
+    fight.harmful_cast(A_INERT, T_TARGET_ANY, 0.0);
+
+    assert!(fight.victim_holds_debuff());
+    assert_eq!(fight.target_of(&fight.victim), None);
+    assert_eq!(fight.victims_threat(&fight.aggressor), None);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_totem_does_not_answer_another_creatures_attack() {
+    let fight = Fight::stage("totem-under-creature-attack", DEFENSIVE);
+    fight.shard.assert_sql(&format!(
+        "UPDATE game_creature_template SET creature_type = {TOTEM_TYPE} \
+         WHERE entry = {TEST_WOLF_ENTRY}"
+    ));
+    fight.spell_hit(&fight.aggressor);
+
+    assert_eq!(fight.health(&fight.victim), FULL_HEALTH - 10);
+    assert_eq!(fight.target_of(&fight.victim), None);
+    assert_eq!(fight.victims_threat(&fight.aggressor), None);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn the_first_swing_of_a_characters_creature_turns_its_target_even_when_it_misses() {
+    for (name, victim_level, lands) in [("owned-hit", 1, true), ("owned-miss", 60, false)] {
+        let fight = Fight::stage(name, DEFENSIVE);
+        let aggressor = &fight.aggressor;
+        fight.shard.assert_sql(&format!(
+            "UPDATE game_world_entity SET owner_guid = {CHARACTER} WHERE guid = {aggressor}"
+        ));
+        fight.shard.assert_sql(&format!(
+            "UPDATE game_world_entity SET level = {victim_level} WHERE guid = {}",
+            fight.victim
+        ));
+        fight.shard.insert_row(
+            "game_conformance_swing_random",
+            &[("character_guid", aggressor), ("state", &1)],
+        );
+        fight
+            .shard
+            .assert_call("debug_engage", &[aggressor, &fight.victim]);
+        fight.shard.force_melee_swing(aggressor.parse().unwrap());
+        fight.advance(FIRST_SWING);
+
+        assert_eq!(fight.health(&fight.victim) < FULL_HEALTH, lands, "{name}");
+        assert_eq!(
+            fight.target_of(&fight.victim).as_ref(),
+            Some(aggressor),
+            "{name}"
+        );
+    }
 }
