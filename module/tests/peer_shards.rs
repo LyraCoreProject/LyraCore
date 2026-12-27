@@ -2,7 +2,7 @@ mod support;
 
 use std::time::{Duration, Instant};
 
-use support::{module_bytes, poll_until, Standalone};
+use support::{module_bytes, output_text as text, poll_until, Standalone};
 
 // `st_module` stores the database identity as a u256, which SQL prints in decimal.
 fn identity_hex(shard: &Standalone, database: &str) -> String {
@@ -91,21 +91,7 @@ fn count(shard: &Standalone, database: &str, table: &str) -> usize {
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_package_guild_retry_stops_when_its_target_leaves_the_peer_shards() {
-    let mut shard = Standalone::start_persistent("package-guild-retry-peer");
-    shard.publish_module();
-    let first = shard.shard_name().to_owned();
-    let second = format!("{first}-second");
-    shard.publish_named_module_bytes(&second, module_bytes());
-    for database in [&first, &second] {
-        shard.assert_call_database(database, "claim_operator", &[]);
-    }
-    // Only the first Shard lists the second, so the second refuses everything the first sends.
-    shard.assert_call_database(
-        &first,
-        "operator_add_peer_shard",
-        &[&identity(&shard, &second), r#""second""#],
-    );
-
+    let (shard, first, second) = shard_listing_a_refusing_peer("package-guild-retry-peer");
     shard.assert_call_database(
         &first,
         "debug_queue_package_guild_invitation",
@@ -137,21 +123,7 @@ fn a_package_guild_retry_stops_when_its_target_leaves_the_peer_shards() {
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_package_creation_retry_stops_and_settles_when_its_target_leaves_the_peer_shards() {
-    let mut shard = Standalone::start_persistent("package-creation-retry-peer");
-    shard.publish_module();
-    let first = shard.shard_name().to_owned();
-    let second = format!("{first}-second");
-    shard.publish_named_module_bytes(&second, module_bytes());
-    for database in [&first, &second] {
-        shard.assert_call_database(database, "claim_operator", &[]);
-    }
-    // Only the first Shard lists the second, so the second refuses everything the first sends.
-    shard.assert_call_database(
-        &first,
-        "operator_add_peer_shard",
-        &[&identity(&shard, &second), r#""second""#],
-    );
-
+    let (shard, first, second) = shard_listing_a_refusing_peer("package-creation-retry-peer");
     shard.assert_call_database(
         &first,
         "debug_queue_package_creation_result",
@@ -188,14 +160,6 @@ fn a_package_creation_retry_stops_and_settles_when_its_target_leaves_the_peer_sh
         "the retry kept sending to a Shard that is no longer a Peer Shard"
     );
     stays_idle(&shard, &first, "the dropped retry was queued again");
-}
-
-fn text(output: &std::process::Output) -> String {
-    format!(
-        "{}{}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    )
 }
 
 // Publishes two Shards where only the first lists the second, so the second refuses what the
@@ -1089,11 +1053,7 @@ fn a_teleport_too_large_for_its_destination_shard_is_refused_before_anything_cha
     );
     let refused = shard.call_database(&first, "debug_teleport", &toward_second);
 
-    let text = format!(
-        "{}{}",
-        String::from_utf8_lossy(&refused.stdout),
-        String::from_utf8_lossy(&refused.stderr)
-    );
+    let text = text(&refused);
     assert!(
         !refused.status.success() && text.contains("too large to move"),
         "the teleport should be refused for its size: {text}"
