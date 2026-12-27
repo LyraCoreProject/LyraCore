@@ -72,13 +72,15 @@ pub(crate) use folds::{
     login_ranged_time, main_hand_damage, melee_attack_power, melee_attack_power_multiplier,
     melee_swing_interval, ranged_attack_power_multiplier, ranged_projectile, ranged_swing_interval,
     ranged_values, react_window_active, roll_ranged_swing, roll_swing, seal_holy_on_swing,
-    spend_ranged_ammo, swing_range_ctx, visible_ranged_swing_time, visible_swing_times,
-    weapon_strike_spell_damage, ReactKind, WeaponStrike,
+    spend_ranged_ammo, visible_ranged_swing_time, visible_swing_times, weapon_strike_spell_damage,
+    ReactKind, WeaponStrike,
 };
 
 pub(crate) use energy::regenerate_energy;
 pub(crate) use wear::wear_for_environmental_damage;
 
+#[cfg(feature = "debug_reducers")]
+pub(crate) use folds::swing_range_ctx;
 #[cfg(feature = "debug_reducers")]
 pub(crate) use swing::offhand_swing_range;
 pub(crate) use swing::{

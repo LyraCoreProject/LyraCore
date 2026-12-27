@@ -39,9 +39,9 @@ fn egg_explosion_uses_combat_distance_and_stops_falling_at_twenty_five_yards() {
 
 #[test]
 fn deep_wounds_scales_the_average_before_dividing_into_four_ticks() {
-    assert_eq!(wound_tick(1, (90, 131)), 5);
-    assert_eq!(wound_tick(2, (90, 131)), 11);
-    assert_eq!(wound_tick(3, (90, 131)), 16);
+    assert_eq!(wound_tick(1, [90.0, 131.0]), 5);
+    assert_eq!(wound_tick(2, [90.0, 131.0]), 11);
+    assert_eq!(wound_tick(3, [90.0, 131.0]), 16);
 }
 
 #[test]

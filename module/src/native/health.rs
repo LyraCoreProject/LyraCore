@@ -206,14 +206,8 @@ pub(super) fn special_info(
     ctx: &ReducerContext,
     unit: &WorldEntity,
 ) -> codec::update_mask::UpdateMaskValues {
-    let main = if unit.is_player() {
-        crate::combat::main_hand_damage(ctx, unit, false)
-    } else {
-        let (low, high) = crate::combat::swing_range_ctx(ctx, unit);
-        [low as f32, high as f32]
-    };
     codec::empathy_fields(
-        main,
+        crate::combat::main_hand_damage(ctx, unit, false),
         super::view::offhand_damage(ctx, unit),
         &super::view::defence(ctx, unit),
     )

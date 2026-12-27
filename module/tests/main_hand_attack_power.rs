@@ -3,7 +3,8 @@ mod support;
 use lyracore_package_delta::fixture_ids::{FIXTURE_BLADE, TEST_WOLF_ENTRY};
 use lyracore_package_delta::packed_spell_effect_id;
 use lyracore_shared::spell::taxonomy::{
-    CAST_FLAG_ALWAYS_HIT, E_NEXT_SWING, E_WEAPON_STRIKE, T_TARGET_ENEMY,
+    A_PERIODIC_DAMAGE, CAST_FLAG_ALWAYS_HIT, E_NEXT_SWING, E_SCRIPTED, E_WEAPON_STRIKE,
+    T_TARGET_ENEMY,
 };
 use support::{event_rows, fence_subscription, subscribe_with_fence, Standalone};
 
@@ -12,6 +13,8 @@ const NORMAL_HIT: u32 = 9_999;
 const QUEUED_STRIKE: u32 = 5_099_801;
 const WEAPON_STRIKE: u32 = 5_099_802;
 const STRIKE_BONUS: u32 = 11;
+const DEEP_WOUNDS_RANK_3: u32 = 12868;
+const DEEP_WOUNDS_BLEED: u32 = 12721;
 // vmangos SpellDamageClass.
 const DAMAGE_CLASS_MELEE: u8 = 2;
 
@@ -74,6 +77,35 @@ fn a_cast_weapon_strike_rolls_the_fraction_of_its_attack_power_bonus() {
         before - wolf_health(&shard, wolf) == 45 + STRIKE_BONUS
     });
     assert!(rounded_up, "no strike dealt 45 + {STRIKE_BONUS}");
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn deep_wounds_bleeds_for_the_average_with_the_fraction_of_the_attack_power_bonus() {
+    let mut shard = Standalone::start("main-hand-fraction-deep-wounds");
+    let wolf = level_one_warrior_beside_a_wolf(&mut shard);
+    stage_spell(&shard, DEEP_WOUNDS_RANK_3, E_SCRIPTED);
+    stage_spell(&shard, DEEP_WOUNDS_BLEED, A_PERIODIC_DAMAGE);
+    shard.assert_sql(&format!(
+        "UPDATE game_spell SET duration_ms = 12000 WHERE spell_id = {DEEP_WOUNDS_BLEED}"
+    ));
+    shard.assert_sql(&format!(
+        "UPDATE game_spell_effect SET period_ms = 3000 WHERE spell_id = {DEEP_WOUNDS_BLEED}"
+    ));
+    equip_blade(&shard, 42, 42, 2000);
+
+    shard.assert_call(
+        "debug_force_cast_at",
+        &["1", &DEEP_WOUNDS_RANK_3.to_string(), &wolf.to_string()],
+    );
+
+    // vmangos SpellEffects.cpp case 12868: 42 + 33 / 14 * 2.0 is 46.714, and 60% of it in four
+    // ticks is 7.007. A whole 46 would give 6.9.
+    let bleed = shard.query_rows(&format!(
+        "SELECT amount FROM game_aura WHERE target_guid = {wolf} AND spell_id = {DEEP_WOUNDS_BLEED}"
+    ));
+    assert_eq!(bleed.len(), 1, "{bleed:?}");
+    assert_eq!(support::number::<i32>(&bleed[0], "amount"), 7);
 }
 
 /// Level 1 with 25 Strength: 1 * 3 + 25 * 2 - 20 = 33 attack power, and nothing in either hand.

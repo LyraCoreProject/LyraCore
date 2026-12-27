@@ -181,6 +181,12 @@ fn strength_elixir_keeps_the_fractional_main_hand_damage() {
     assert_eq!(range.map(f32::to_bits), [1086369675, 1090541510]);
 }
 
+/// The whole points of a damage range. The f32 sum can fall just short of a whole number.
+pub(super) fn whole_points(range: [f32; 2]) -> (u32, u32) {
+    let [min, max] = range.map(|damage| (damage + 0.001) as u32);
+    (min, max)
+}
+
 fn ranged_attack_power_for(class: u8, profile: CombatProfile, agility: u32, level: u32) -> i32 {
     if class == CLASS_DRUID && profile.is_natural() {
         return 0;
@@ -592,6 +598,7 @@ mod tests {
 
     #[test]
     fn attack_power_damage_does_not_lose_a_point_to_rounding() {
+        // Each case is a whole number of damage that the f32 sheet range can undershoot.
         for (ap, delay_ms, expected) in [
             (120.0, 2800, 24),
             (15.0, 2800, 3),
@@ -601,17 +608,16 @@ mod tests {
             (100.0, 3500, 25),
             (21.0, 2000, 3),
         ] {
-            let expected = expected as f32;
-            for (weapon, base) in [(Some((0, 0, delay_ms)), [0.0, 0.0]), (None, [1.0, 2.0])] {
-                let range = weapon_sheet_range(ap, weapon, delay_ms);
-                for (damage, base) in range.into_iter().zip(base) {
-                    assert!(
-                        (damage - base - expected).abs() < 1e-4,
-                        "{ap} AP over {delay_ms} ms: {damage}"
-                    );
-                }
+            for (weapon, [min, max]) in [(Some((0, 0, delay_ms)), [0, 0]), (None, [1, 2])] {
+                assert_eq!(
+                    whole_points(weapon_sheet_range(ap, weapon, delay_ms)),
+                    (min + expected, max + expected),
+                    "{ap} AP over {delay_ms} ms"
+                );
             }
         }
+        let below_a_point = weapon_sheet_range(408.6, Some((0, 0, 2000)), 0);
+        assert_eq!(whole_points(below_a_point), (58, 58));
     }
 
     #[test]

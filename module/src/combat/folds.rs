@@ -483,12 +483,16 @@ fn removing_a_weapon_clears_base_damage_but_disarm_uses_the_default() {
     );
 }
 
-/// A Character's main hand damage; `normalized` adds the attack power at the fixed weapon type speed.
+/// Main hand damage; `normalized` adds a Character's attack power at its weapon type's fixed speed.
 pub(crate) fn main_hand_damage(
     ctx: &ReducerContext,
     unit: &WorldEntity,
     normalized: bool,
 ) -> [f32; 2] {
+    if !unit.is_player() {
+        let (min, max) = with_main_hand_bonuses(ctx, unit, creature_range(ctx, unit, false));
+        return [min as f32, max as f32];
+    }
     let profile = crate::form::combat_profile(ctx, unit.guid);
     let ap = melee_attack_power_in(ctx, unit, profile);
     let mainhand = crate::items::equip_slot::MAINHAND;
@@ -517,13 +521,9 @@ pub(crate) fn main_hand_damage(
     range.map(|base| crate::spell::bonuses::weapon_damage(ctx, unit, mainhand, base))
 }
 
-/// The main hand range in whole points; a Character's hits roll `main_hand_damage` instead.
+/// `main_hand_damage` in whole points, for a creature's rolls and the debug readout.
 pub(crate) fn swing_range_ctx(ctx: &ReducerContext, attacker: &WorldEntity) -> (u32, u32) {
-    if attacker.is_player() {
-        let [min, max] = main_hand_damage(ctx, attacker, false);
-        return (min as u32, max as u32);
-    }
-    with_main_hand_bonuses(ctx, attacker, creature_range(ctx, attacker, false))
+    super::tables::whole_points(main_hand_damage(ctx, attacker, false))
 }
 
 fn with_main_hand_bonuses(
