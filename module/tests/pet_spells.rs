@@ -1450,6 +1450,32 @@ fn a_following_pet_reaches_an_owner_whose_side_is_blocked() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_pet_keeps_its_plain_offset_from_an_owner_on_a_transport_over_blocked_ground() {
+    use lyracore_shared::movement_flags::ON_TRANSPORT;
+    for (name, flags, plain) in [("ashore", 0, false), ("aboard", ON_TRANSPORT, true)] {
+        let (hunter, pet) = followed_owner(name);
+        // Blocked ground without a wall, so a straight step reaches a blocked spot.
+        let mut cells = walled_cells(pet, |_, y, _| (y - pet.1).abs() <= CORRIDOR_HALF);
+        for cell in cells.as_array_mut().unwrap() {
+            cell["obs"] = json!([]);
+        }
+        hunter
+            .shard
+            .assert_call("debug_put_navigation_cells", &["0", &cells.to_string()]);
+        let columns = format!(
+            "x = {}, y = {}, orientation = 0, movement_flags = {flags}",
+            pet.0 + 12.0,
+            pet.1
+        );
+        hunter.shard.move_viewer(hunter.guid, &columns);
+        hunter.advance_seconds(8);
+        let to_the_left = hunter.stored_position(hunter.pet()).1 - pet.1;
+        assert_eq!(to_the_left > 2.0, plain, "{name}: {to_the_left} yd");
+    }
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_following_pet_keeps_up_with_an_owner_running_beside_a_wall() {
     use lyracore_shared::opcodes::movement::{MSG_MOVE_HEARTBEAT, MSG_MOVE_START_FORWARD};
     for (name, off_middle) in [("run-mid-corridor", 0.0), ("run-in-margin", IN_WALL_MARGIN)] {

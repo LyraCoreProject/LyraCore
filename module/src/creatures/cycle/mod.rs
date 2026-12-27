@@ -521,6 +521,10 @@ pub(crate) trait IdleSink {
     fn follow_spot(&self, _owner: &PetOwner, spot: (f32, f32)) -> (f32, f32) {
         spot
     }
+    /// `navigate` to the spot itself, with a smaller search budget because Follow repeats so often.
+    fn follow_step(&self, guid: u64, to: (f32, f32), max_step: f32) -> (f32, f32) {
+        self.navigate(guid, to, max_step, 0.0)
+    }
     /// The complete route, or None when this tick's search budget is spent.
     fn chase_path(&self, guid: u64, from: Point, to: Point) -> Option<Vec<(f32, f32, f32)>> {
         // A detour can be longer than the straight line to contact.
@@ -2083,7 +2087,7 @@ fn follow<W: IdleSink>(w: &W, sense_secs: f32, pet: &Pet, owner: &PetOwner) -> O
     let step = if owner.deck_radius.is_some() {
         aim
     } else {
-        w.navigate(pet.guid, aim, run * sense_secs, 0.0)
+        w.follow_step(pet.guid, aim, run * sense_secs)
     };
     let (x, y, dur_ms) = leg_toward((pet.at.x, pet.at.y), step, run)?;
     Some(PetAction::Follow(Leg {

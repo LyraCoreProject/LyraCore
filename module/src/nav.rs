@@ -155,17 +155,31 @@ pub(crate) fn walkable(ctx: &ReducerContext, map_id: u32, x: f32, y: f32) -> Opt
     Some(nav::walk_get(&chunk.walk, nx, ny))
 }
 
-/// See `nav::walkable_spot`; without navigation, `to`.
+/// See `nav::walkable_spot`; `clear` means that no wall stands between `from` and the node.
 pub(crate) fn walkable_spot(
     ctx: &ReducerContext,
     map_id: u32,
-    from: (f32, f32),
+    instance_id: u64,
+    from: (f32, f32, f32),
     to: (f32, f32),
+    radius: f32,
 ) -> (f32, f32) {
     if !nav_enabled(ctx) {
         return to;
     }
-    nav::walkable_spot(&mut fetcher(ctx, map_id), from, to)
+    let clear = |(x, y)| {
+        let probe_z = from.2 + nav::WALK_STEP_UP;
+        let (a, b) = ([from.0, from.1, probe_z], [x, y, probe_z]);
+        crate::vmap::collision_ray(ctx, map_id, instance_id, a, b).is_none()
+            && grid_los(ctx, map_id, from, (x, y, from.2))
+    };
+    nav::walkable_spot(
+        &mut fetcher(ctx, map_id),
+        (from.0, from.1),
+        to,
+        radius,
+        clear,
+    )
 }
 
 #[cfg(feature = "debug_reducers")]

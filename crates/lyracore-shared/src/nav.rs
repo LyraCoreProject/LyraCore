@@ -238,6 +238,8 @@ pub fn step_hit(
 pub const NAV_RES: f32 = CELL_SIZE / WALK_DIM as f32;
 // How far from a target off walkable ground a range search looks for a point to approach.
 const APPROACH_SEARCH_YD: f32 = 20.0;
+// Beside one wall the nearest node is on the walker's own side, so few collision checks suffice.
+const MAX_CLEAR_CHECKS: usize = 16;
 
 // Classify before f32 rounding can move the coordinate across a cell edge.
 fn grid_coord(coord: f32) -> Option<u32> {
@@ -430,11 +432,13 @@ pub fn walkable_prefix(
     from
 }
 
-/// The end of `walkable_prefix`, or the walkable node nearest it when that end is blocked ground.
+/// The end of `walkable_prefix`, or from blocked ground the nearest `clear` node within `radius`.
 pub fn walkable_spot(
     fetch: &mut impl FnMut(u16, u16) -> Option<NavCellData>,
     from: (f32, f32),
     attempted: (f32, f32),
+    radius: f32,
+    mut clear: impl FnMut((f32, f32)) -> bool,
 ) -> (f32, f32) {
     let end = walkable_prefix(fetch, from, attempted);
     let (Some(x), Some(y)) = (grid_coord(end.0), grid_coord(end.1)) else {
@@ -444,8 +448,24 @@ pub fn walkable_spot(
     if grid_walkable(&mut cache, x, y) {
         return end;
     }
-    nearest_walkable(&mut cache, (x, y), end, APPROACH_SEARCH_YD)
-        .map_or(end, |(x, y)| (grid_to_world(x), grid_to_world(y)))
+    let reach = (radius / NAV_RES).ceil() as u32 + 1;
+    let mut nodes: Vec<(f32, (f32, f32))> = Vec::new();
+    for ny in y.saturating_sub(reach)..=y + reach {
+        for nx in x.saturating_sub(reach)..=x + reach {
+            let node = (grid_to_world(nx), grid_to_world(ny));
+            let distance = (node.0 - from.0).hypot(node.1 - from.1);
+            if distance <= radius && grid_walkable(&mut cache, nx, ny) {
+                nodes.push((distance, node));
+            }
+        }
+    }
+    nodes.sort_by(|a, b| a.0.total_cmp(&b.0));
+    nodes
+        .into_iter()
+        .take(MAX_CLEAR_CHECKS)
+        .map(|(_, node)| node)
+        .find(|&node| clear(node))
+        .unwrap_or(end)
 }
 
 /// Returns (waypoints, expansions, reached_goal); `None` means no usable leg.
@@ -1233,15 +1253,15 @@ mod runtime_tests {
             (at(20, 38), at(24, 38), at(24, 38)),
             (at(20, 42), at(20, 47), at(20, 40)),
         ] {
-            let spot = walkable_spot(&mut fetch, from, to);
+            let spot = walkable_spot(&mut fetch, from, to, 4.0, |_| true);
             assert!((spot.0 - expected.0).hypot(spot.1 - expected.1) < 0.01);
         }
 
-        cell.walk.fill(0);
-        let mut sealed = |_, _| Some(cell.clone());
         let (from, to) = (at(20, 42), at(20, 47));
-        let spot = walkable_spot(&mut sealed, from, to);
-        assert!((spot.0 - from.0).hypot(spot.1 - from.1) < NAV_RES);
+        for (radius, clear) in [(4.0, false), (NAV_RES, true)] {
+            let spot = walkable_spot(&mut fetch, from, to, radius, |_| clear);
+            assert!((spot.0 - from.0).hypot(spot.1 - from.1) < NAV_RES);
+        }
     }
 
     #[test]
@@ -2075,6 +2095,57 @@ mod derive_tests {
         assert!(obs_top(&cell.obs, cell.base_z, 16, 16).is_some());
         assert!(obs_top(&cell.obs, cell.base_z, 15, 16).is_none());
         assert!(obs_top(&cell.obs, cell.base_z, 17, 16).is_none());
+    }
+
+    /// Two parallel walls 1.4 yd apart and 0.4 yd thick that run the length of the cell.
+    fn narrow_corridor(cx: u16, cy: u16, middle: f32) -> (NavCellData, Vec<VmapTri>) {
+        let (y0, y1) = (sub_center(cy, 0, WALK_DIM), sub_center(cy, 63, WALK_DIM));
+        let (lo, hi) = (GROUND_Z - 1.0, GROUND_Z + 10.0);
+        let tris: Vec<VmapTri> = [-1.1, -0.7, 0.7, 1.1]
+            .into_iter()
+            .flat_map(|side| {
+                let x = middle + side;
+                [
+                    [[x, y0, lo], [x, y1, lo], [x, y1, hi]],
+                    [[x, y0, lo], [x, y1, hi], [x, y0, hi]],
+                ]
+            })
+            .map(|verts| VmapTri {
+                verts,
+                class: wmo(),
+            })
+            .collect();
+        let cell = derive_cell(cx, cy, Some(&flat_heights()), &tris).expect("walls block");
+        (cell, tris)
+    }
+
+    #[test]
+    fn a_walkable_spot_in_a_narrow_corridor_is_never_in_the_room_behind_its_wall() {
+        let (cx, cy) = test_cell();
+        for step in 0..21 {
+            let owner = (at(32, 32).0 + step as f32 * 0.05, at(32, 32).1);
+            let (cell, tris) = narrow_corridor(cx, cy, owner.0);
+            let mut fetch = |x, y| (x == cx && y == cy).then(|| cell.clone());
+            let mut grid = |x, y| (x == cx && y == cy).then(|| cell.clone());
+            let from = (owner.0, owner.1, GROUND_Z);
+            for side in [-3.0, 3.0] {
+                let to = (owner.0 + side, owner.1);
+                let by_grid = walkable_spot(&mut fetch, owner, to, 4.0, |node| {
+                    has_los(&mut grid, from, (node.0, node.1, GROUND_Z))
+                });
+                let by_ray = walkable_spot(&mut fetch, owner, to, 4.0, |node| {
+                    let z = GROUND_Z + WALK_STEP_UP;
+                    let (a, b) = ([owner.0, owner.1, z], [node.0, node.1, z]);
+                    cast_ray(&mut |_, _| Some(&tris), a, b, RayFlavor::Collision).is_none()
+                });
+                for spot in [by_grid, by_ray] {
+                    assert!(
+                        (spot.0 - owner.0).abs() < 0.7,
+                        "step {step}: {owner:?} -> {spot:?}"
+                    );
+                }
+            }
+        }
     }
 
     #[test]

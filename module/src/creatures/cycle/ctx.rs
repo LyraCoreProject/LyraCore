@@ -40,7 +40,7 @@ use crate::{
     MeleeAttack, WorldEntity,
 };
 
-// Path-search nodes for one chase search and for all of one tick's chase searches.
+// Path-search nodes for one chase or follow search and for all of one tick's chase searches.
 const CHASE_SEARCH_EXPANSIONS: u32 = 4_096;
 const CHASE_TICK_EXPANSIONS: u32 = 32_768;
 
@@ -565,6 +565,35 @@ fn update_follow(ctx: &ReducerContext, guid: u64, instance_id: u64, commanded: b
 }
 
 impl<'a> CtxWorld<'a> {
+    fn navigate_within(
+        &self,
+        guid: u64,
+        to: (f32, f32),
+        (max_step, stop_dist): (f32, f32),
+        max_expansions: u32,
+    ) -> (f32, f32) {
+        crate::pass::unit(self.ctx, guid).map_or(to, |c| {
+            let from = self.position_of(&c);
+            if c.movement_flags & lyracore_shared::movement_flags::ON_TRANSPORT != 0 {
+                return lyracore_shared::movement_path::chase_step(
+                    from.x, from.y, to.0, to.1, max_step, stop_dist,
+                );
+            }
+            let (step, _) = crate::nav::nav_step_within(
+                self.ctx,
+                c.map_id,
+                c.instance_id,
+                (from.x, from.y),
+                to,
+                (max_step, stop_dist),
+                from.z,
+                max_expansions,
+            );
+            let _timer = super::profile::span("idle.step_habitat");
+            crate::creatures::habitat::step(self.ctx, &c, (from.x, from.y), step)
+        })
+    }
+
     fn spread_pending(&self, c: &Pursuit) -> bool {
         let spreads = self.ctx.db.game_creature_spread();
         spreads.creature_guid().find(c.guid).is_some_and(|s| {
@@ -1893,41 +1922,29 @@ impl IdleSink for CtxWorld<'_> {
         }
         Some(path.points)
     }
-    // vmangos Map::GetWalkHitPosition, skipped for a swimmer; the grid holds no transport deck.
     fn follow_spot(&self, owner: &PetOwner, spot: (f32, f32)) -> (f32, f32) {
         use lyracore_shared::movement_flags::{ON_TRANSPORT, SWIMMING};
-        let from = (owner.at.x, owner.at.y);
-        let reached = crate::nav::walkable_spot(self.ctx, owner.map_id, from, spot);
-        let off_ground = || {
-            crate::pass::unit(self.ctx, owner.guid)
-                .is_some_and(|unit| unit.movement_flags & (SWIMMING | ON_TRANSPORT) != 0)
-        };
-        if reached != spot && off_ground() {
+        // vmangos skips a wading unit too, but this grid counts a shallow bed as walkable ground.
+        if crate::pass::unit(self.ctx, owner.guid)
+            .is_some_and(|unit| unit.movement_flags & (SWIMMING | ON_TRANSPORT) != 0)
+        {
             return spot;
         }
-        reached
+        crate::nav::walkable_spot(
+            self.ctx,
+            owner.map_id,
+            owner.instance_id,
+            (owner.at.x, owner.at.y, owner.at.z),
+            spot,
+            super::follow_hold_sq(owner.combined_radii).sqrt(),
+        )
+    }
+    fn follow_step(&self, guid: u64, to: (f32, f32), max_step: f32) -> (f32, f32) {
+        self.navigate_within(guid, to, (max_step, 0.0), CHASE_SEARCH_EXPANSIONS)
     }
     fn navigate(&self, guid: u64, to: (f32, f32), max_step: f32, stop_dist: f32) -> (f32, f32) {
-        crate::pass::unit(self.ctx, guid).map_or(to, |c| {
-            let from = self.position_of(&c);
-            if c.movement_flags & lyracore_shared::movement_flags::ON_TRANSPORT != 0 {
-                return lyracore_shared::movement_path::chase_step(
-                    from.x, from.y, to.0, to.1, max_step, stop_dist,
-                );
-            }
-            let step = crate::nav::nav_step(
-                self.ctx,
-                c.map_id,
-                c.instance_id,
-                (from.x, from.y),
-                to,
-                max_step,
-                stop_dist,
-                from.z,
-            );
-            let _timer = super::profile::span("idle.step_habitat");
-            crate::creatures::habitat::step(self.ctx, &c, (from.x, from.y), step)
-        })
+        let budget = crate::nav::LEG_MAX_EXPANSIONS;
+        self.navigate_within(guid, to, (max_step, stop_dist), budget)
     }
     fn roll(&self) -> u32 {
         self.ctx.random()
