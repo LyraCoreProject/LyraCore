@@ -4304,6 +4304,11 @@ rung = "durable_module"
 
 [[tests]]
 path = "module/tests/creature_fights_back.rs"
+function = "a_creature_that_fought_back_leaves_combat_when_the_other_creature_dies"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/creature_fights_back.rs"
 function = "a_passive_creature_hit_by_another_creature_gains_threat_but_does_not_attack"
 rung = "durable_module"
 

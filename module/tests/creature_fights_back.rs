@@ -2,6 +2,7 @@ mod support;
 
 use lyracore_package_delta::fixture_ids::TEST_WOLF_ENTRY;
 use lyracore_package_delta::packed_spell_effect_id;
+use lyracore_shared::constants::unit_flags;
 use lyracore_shared::spell::taxonomy::{
     A_ABSORB, A_INERT, A_PERIODIC_TRIGGER, CAST_FLAG_ALWAYS_HIT, E_DAMAGE, E_WEAPON_STRIKE, P_RAW,
     SPELL_ATTR_USES_RANGED_SLOT, TOTEM_TYPE, T_AREA_ENEMY_AT_CASTER, T_SELF, T_TARGET_ANY,
@@ -201,6 +202,16 @@ impl Fight {
             .map(|row| row["target_guid"].clone())
     }
 
+    fn in_combat(&self, guid: &str) -> bool {
+        let flags: u32 = number(
+            &self.shard.query_rows(&format!(
+                "SELECT unit_flags FROM game_world_entity WHERE guid = {guid}"
+            ))[0],
+            "unit_flags",
+        );
+        flags & unit_flags::IN_COMBAT != 0
+    }
+
     fn victims_threat(&self, source: &str) -> Option<i64> {
         self.shard
             .query_rows(&format!(
@@ -264,6 +275,25 @@ fn a_creature_hit_by_another_creatures_spell_hits_back_without_a_loot_tag() {
 
     fight.spell_hit(CHARACTER);
     assert_eq!(fight.loot_tag().as_deref(), Some(CHARACTER));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_creature_that_fought_back_leaves_combat_when_the_other_creature_dies() {
+    let fight = Fight::stage("fights-back-until-death", DEFENSIVE);
+    fight.melee();
+    fight.assert_victim_fights_the_aggressor();
+    assert!(fight.in_combat(&fight.victim));
+
+    fight
+        .shard
+        .assert_call("debug_kill_creature", &[&fight.victim, &fight.aggressor]);
+    fight.advance(SEVERAL_SWINGS);
+
+    assert_eq!(fight.target_of(&fight.victim), None);
+    assert_eq!(fight.victims_threat(&fight.aggressor), None);
+    assert!(!fight.in_combat(&fight.victim));
+    assert_eq!(fight.loot_tag(), None);
 }
 
 #[test]

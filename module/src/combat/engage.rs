@@ -291,7 +291,8 @@ fn interrupt_non_combat_cast(ctx: &ReducerContext, guid: u64) {
     }
 }
 
-/// vmangos `Unit::AttackedBy`; `pet::attacked_by` and the pet pass answer for a Character's creature.
+/// vmangos `Unit::AttackedBy`. A Character's attack always counts. Against another creature's,
+/// `pet::attacked_by` and the pet pass answer for a Character's creature.
 pub(crate) fn answers_attack(
     ctx: &ReducerContext,
     attacker: &WorldEntity,

@@ -2701,7 +2701,7 @@ fn insert_aura_with_dr(
                 if !caster.is_player() {
                     crate::spell::arm_spell_retaliation(ctx, caster_guid, target_guid);
                 }
-                // vmangos AddThreat(caster) on a harmful hit lists the caster with no threat of its own.
+                // vmangos `AddThreat(caster)` lists the caster without threat of its own.
                 crate::threat::add_threat(ctx, target_guid, caster_guid, 0);
             }
         }
