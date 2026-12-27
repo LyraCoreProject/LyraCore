@@ -45,7 +45,7 @@ fn a_queued_strike_rolls_the_fraction_of_its_attack_power_bonus() {
     shard.assert_call("debug_engage", &["1", &wolf.to_string()]);
 
     // 5.714-6.714 + 11; the last draw stays above the partial block chance.
-    for (weapon, expected) in [(0, 5 + STRIKE_BONUS), (9_999, 6 + STRIKE_BONUS)] {
+    for (weapon, expected) in [(0, 5 + STRIKE_BONUS), (9_998, 6 + STRIKE_BONUS)] {
         shard.assert_call(
             "debug_cast_at",
             &["1", &QUEUED_STRIKE.to_string(), &wolf.to_string()],
@@ -93,11 +93,14 @@ fn level_one_warrior_beside_a_wolf(shard: &mut Standalone) -> u64 {
         "debug_spawn_at_feet",
         &["1", &TEST_WOLF_ENTRY.to_string(), "1.0"],
     );
-    let wolf = shard.query_rows(&format!(
-        "SELECT guid FROM game_world_entity WHERE entry = {TEST_WOLF_ENTRY}"
-    ))[0]["guid"]
-        .parse()
-        .unwrap();
+    let wolf = shard
+        .query_rows(&format!(
+            "SELECT guid FROM game_world_entity WHERE entry = {TEST_WOLF_ENTRY}"
+        ))
+        .iter()
+        .map(|row| support::number(row, "guid"))
+        .max()
+        .expect("the spawned wolf must exist");
     shard.assert_sql(&format!(
         "UPDATE game_world_entity SET simulation_indexed = false, armor = 0, level = 1, \
          health = {WOLF_HEALTH}, max_health = {WOLF_HEALTH} WHERE guid = {wolf}"
