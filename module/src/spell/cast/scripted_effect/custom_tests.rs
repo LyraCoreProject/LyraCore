@@ -39,9 +39,16 @@ fn egg_explosion_uses_combat_distance_and_stops_falling_at_twenty_five_yards() {
 
 #[test]
 fn deep_wounds_scales_the_average_before_dividing_into_four_ticks() {
-    assert_eq!(wound_tick(1, (90, 131)), 5);
-    assert_eq!(wound_tick(2, (90, 131)), 11);
-    assert_eq!(wound_tick(3, (90, 131)), 16);
+    assert_eq!(wound_tick(1, [90.0, 131.0]), 5);
+    assert_eq!(wound_tick(2, [90.0, 131.0]), 11);
+    assert_eq!(wound_tick(3, [90.0, 131.0]), 16);
+}
+
+#[test]
+fn deep_wounds_averages_the_decimal_off_hand_range() {
+    // A 50-52 off hand at 1.4 s with 22 attack power: (50 + 2.2) / 2 to (52 + 2.2) / 2.
+    // 60% of the 26.6 average is 3.99 a tick; the whole points 26-28 would give 4.05.
+    assert_eq!(wound_tick(3, [26.1, 27.1]), 3);
 }
 
 #[test]

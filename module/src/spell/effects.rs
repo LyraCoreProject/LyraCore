@@ -201,7 +201,7 @@ fn write_sheet(ctx: &ReducerContext, unit_guid: u64) {
 
     let ap_base = crate::combat::base_melee_attack_power(ctx, &e, eff_str, eff_agi) as u32;
     let ap_mods = crate::modifiers::combat_field_bonus(ctx, unit_guid, COMBAT_ATTACK_POWER);
-    let [dmg_min, dmg_max] = crate::combat::main_hand_sheet(ctx, &e);
+    let [dmg_min, dmg_max] = crate::combat::main_hand_damage(ctx, &e, false);
     let min_fraction = dmg_min.fract();
     let max_fraction = dmg_max.fract();
     let (dmg_min, dmg_max) = (dmg_min as u32, dmg_max as u32);

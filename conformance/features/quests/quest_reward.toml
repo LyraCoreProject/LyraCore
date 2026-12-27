@@ -66,6 +66,26 @@ function = "durable_choice_turn_in_grants_the_selected_item_with_all_other_rewar
 rung = "durable_module"
 
 [[tests]]
+path = "module/tests/quest_follow_up.rs"
+function = "a_character_below_the_follow_ups_minimum_level_gets_no_details"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/quest_follow_up.rs"
+function = "a_character_at_the_follow_ups_minimum_level_gets_its_details"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/quest_follow_up.rs"
+function = "a_chain_without_a_level_gap_opens_its_follow_up"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/quest_follow_up.rs"
+function = "a_disabled_follow_up_gets_no_details"
+rung = "durable_module"
+
+[[tests]]
 path = "module/tests/conformance/quest_turn_in.rs"
 function = "the_second_choice_is_the_only_choice_reward_and_its_push_hides_from_chat"
 rung = "durable_module"

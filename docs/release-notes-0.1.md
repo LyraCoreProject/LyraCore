@@ -307,6 +307,13 @@ steps.
 - A Character without a weapon hits for the base damage that its character sheet uses. In 0.1.0 unarmed
   hits did about half a point more on average.
   ([#2087](https://github.com/LyraCoreProject/LyraCore/pull/2087))
+- Main hand hits of a Character keep the fraction of the attack power bonus. In 0.1.0 they did up to one
+  point less than the character sheet shows. Strikes with a percentage, such as Backstab, and hits on
+  armored targets [still average slightly low](https://github.com/LyraCoreProject/LyraCore/issues/2204).
+  ([#2199](https://github.com/LyraCoreProject/LyraCore/pull/2199))
+- After a turn-in, the quest giver opens the next quest only if the Character can take it. In 0.1.0 the
+  window could open for a Character below the minimum level, and the server then refused Accept.
+  ([#2197](https://github.com/LyraCoreProject/LyraCore/pull/2197))
 - A totem that a spell summons has no base chance to dodge, parry or block. In 0.1.0 some totems had the
   5% of a normal creature. ([#2086](https://github.com/LyraCoreProject/LyraCore/pull/2086))
 - Lady Sylvanas keeps her distance for five seconds after Fade. In 0.1.0 she went back to melee almost at
@@ -432,6 +439,8 @@ them up.
 - From 0.1.1, `lyracore update` also downloads the newest 0.1 Release and checks its SHA-256. `--check`
   shows the steps and changes nothing. `--version` selects a Release.
   ([cli#145](https://github.com/LyraCoreProject/lyracore-cli/pull/145))
+- `lyracore update --check` also says how much free disk the update needs, and fails if the disk has less.
+  ([cli#151](https://github.com/LyraCoreProject/lyracore-cli/pull/151))
 - `lyracore update` refuses to run as a user who does not own the project folder, such as root.
   ([cli#148](https://github.com/LyraCoreProject/lyracore-cli/pull/148))
 - Each project folder runs with its own Release until you update that folder. In 0.1.0 the installation

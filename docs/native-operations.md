@@ -41,6 +41,10 @@ target machine. `.lyracore/native-cli.toml` must contain the identity that owns 
 mode 0600. The CLI stores it during native startup. A managed deployment must retain that same
 identity; an ambient `spacetime login` is not a substitute.
 
+`./lyracore import`, `sql`, `account` and `character` accept a Host that a service manager runs only on
+Linux, and only if it runs as the same user as the CLI. If they still refuse it after an earlier
+`./lyracore dev up` in this checkout, run `./lyracore dev down` to clear that record.
+
 Check the unit, executable, process start time and actual listening sockets. Query the explicit
 node with the private configuration:
 
