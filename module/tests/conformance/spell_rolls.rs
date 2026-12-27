@@ -12,6 +12,7 @@ use wire_client::scenario::{FixtureVerb, Scenario};
 use wire_client::spell_rolls::{self, Collector, Counts};
 use wire_client::trace::RecordedField;
 
+use super::rolls::{fresh_shards, seed_roll_world, spawn_roll_target, Preparation, NAMES};
 use super::transport::{prepare_character, Delivery};
 
 struct Character {
@@ -49,19 +50,6 @@ fn total_counts(characters: &[Character]) -> Counts {
     counts
 }
 
-struct Preparation<'a> {
-    ready: &'a std::sync::Barrier,
-    arrived: bool,
-}
-
-impl Drop for Preparation<'_> {
-    fn drop(&mut self) {
-        if !self.arrived {
-            self.ready.wait();
-        }
-    }
-}
-
 fn prepare(
     shard: &Standalone,
     shard_name: &str,
@@ -82,54 +70,12 @@ fn prepare(
             && spec.target_levels == [60, 63],
         "unsupported spell roll context"
     );
-    shard.assert_call_database(shard_name, "claim_operator", &[]);
-    shard.assert_call_database(shard_name, "install_guid_range", &["0"]);
-    super::tier1::seed_home_continents(shard, shard_name);
-    shard.assert_call_database(
-        shard_name,
-        "debug_start_virtual_clock",
-        &["1800000000000000"],
-    );
-    shard.insert_row_database(
-        shard_name,
-        "game_creature_template",
-        &[
-            ("entry", &38),
-            ("name", &"Fixture spell target"),
-            ("display_id", &1),
-            ("level", &60),
-            ("health", &1000000000),
-            ("faction_template", &7),
-            ("creature_type", &7),
-            ("scale", &1),
-            ("base_attack_time_ms", &2000),
-            ("max_level", &60),
-            ("max_level_health", &1000000000),
-        ],
-    );
+    seed_roll_world(shard, shard_name, "Fixture spell target");
     let FixtureVerb::Character { at, .. } = &scenario.fixtures[0] else {
         anyhow::bail!("spell Character fixture")
     };
-    let names = [
-        "Rollalpha",
-        "Rollbeta",
-        "Rollgamma",
-        "Rolldelta",
-        "Rollepsilon",
-        "Rollzeta",
-        "Rolleta",
-        "Rolltheta",
-        "Rolliota",
-        "Rollkappa",
-        "Rolambda",
-        "Rollmu",
-        "Rollnu",
-        "Rollxi",
-        "Rollomicron",
-        "Rollpi",
-    ];
     let mut participants = Vec::new();
-    for (index, name) in names
+    for (index, name) in NAMES
         .iter()
         .enumerate()
         .filter(|(index, _)| index / 8 == level_index && index % 8 / 4 == part)
@@ -144,22 +90,7 @@ fn prepare(
             at,
         };
         let guid = prepare_character(shard, shard_name, &format!("SPELL{index}"), &fixture)?;
-        shard.assert_call_database(
-            shard_name,
-            "debug_spawn_at_feet",
-            &[&guid.to_string(), "38", "2"],
-        );
-        let target = shard
-            .query_database_rows(
-                shard_name,
-                "SELECT guid FROM game_world_entity WHERE entry = 38",
-            )
-            .iter()
-            .map(|row| row["guid"].parse::<u64>())
-            .collect::<std::result::Result<Vec<_>, _>>()?
-            .into_iter()
-            .max()
-            .context("spell target")?;
+        let target = spawn_roll_target(shard, shard_name, guid, "spell target")?;
         participants.push((index, guid, target));
     }
     let mut receiver =
@@ -321,10 +252,7 @@ fn collect(
     part: usize,
     ready: &std::sync::Barrier,
 ) -> Result<Sample> {
-    let mut preparation = Preparation {
-        ready,
-        arrived: false,
-    };
+    let preparation = Preparation::new(ready);
     let setup = Instant::now();
     let (mut receiver, mut characters) =
         prepare(shard, shard_name, scenario, seed, level_index, part)?;
@@ -332,8 +260,7 @@ fn collect(
         "spell {shard_name}: setup {:.3}s",
         setup.elapsed().as_secs_f64()
     );
-    preparation.arrived = true;
-    ready.wait();
+    preparation.wait();
     let warm = Instant::now();
     let per_character = scenario.spell_rolls.as_ref().unwrap().samples_per_level / 8;
     for trial in 0..per_character {
@@ -419,13 +346,7 @@ fn collect(
 
 fn measure(seed: u64, scenario: &Scenario, prefix: &str) -> Result<[Sample; 2]> {
     let mut shard = Standalone::start_persistent(prefix);
-    let names: Vec<_> = (0..4)
-        .map(|index| {
-            let name = format!("{}-{index}", shard.shard_name());
-            shard.publish_named_module_bytes(&name, lyracore_test_support::module_bytes());
-            name
-        })
-        .collect();
+    let names = fresh_shards(&mut shard, "", 4);
     let ready = std::sync::Barrier::new(4);
     let parts = std::thread::scope(|scope| -> Result<Vec<Sample>> {
         let mut jobs = Vec::new();
