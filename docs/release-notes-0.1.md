@@ -461,6 +461,10 @@ them up.
 - `lyracore stop` and `lyracore status` recognise the Realm in a terminal with another time zone or
   language. After a reboot, a reused process number no longer blocks `lyracore start`.
   ([cli#138](https://github.com/LyraCoreProject/lyracore-cli/pull/138))
+- `lyracore start --vpn ADDRESS` runs a Realm on a VPN address in `100.64.0.0/10`, such as Tailscale's.
+  `--lan` still refuses that range. An address that the machine does not have now gives a clear error. See
+  [Play over a VPN](./lan-play.md#play-over-a-vpn).
+  ([#2102](https://github.com/LyraCoreProject/LyraCore/issues/2102))
 - The five previous console logs are kept, as `spacetime.log.1` to `spacetime.log.5`. 0.1.0 kept one.
   ([cli#142](https://github.com/LyraCoreProject/lyracore-cli/pull/142))
 - A rare fault could stop one of the Realm's repeating timers until the next restart. This is fixed.

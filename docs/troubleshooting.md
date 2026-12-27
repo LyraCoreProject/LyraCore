@@ -51,8 +51,8 @@ Check these in order:
    Checkout. The game ports answer only after the Realm has built its world, so after a start, wait
    until the command that starts the Realm (`lyracore start` or `lyracore dev up`) says
    `Native Realm is ready`.
-3. If the client runs on another machine, the Realm was started with `--lan`. Without `--lan`, both
-   game ports listen on `127.0.0.1` only. See [Playing from another machine](./lan-play.md).
+3. If the client runs on another machine, the Realm was started with `--lan` or `--vpn`. Without
+   them, both game ports listen on `127.0.0.1` only. See [Playing from another machine](./lan-play.md).
 4. Port 3724 is open between the client and the Realm.
 5. The client is build 5875.
 
@@ -69,12 +69,14 @@ clients changed by a patch or a launcher.
 The client reached the logon port but not the world port. Open port 8085 between the two machines,
 not only port 3724.
 
-The same happens when the Realm was started without `--lan`. Its realm list advertises `127.0.0.1`,
-so a client on another machine dials itself. Stop the Realm, then start it with the private address
-of the machine that runs it:
+The same happens when the Realm was started without `--lan` or `--vpn`. Its realm list
+advertises `127.0.0.1`, so a client on another machine dials itself. Stop the Realm, then start it with
+the private address of the machine that runs it:
 
 - In a project folder: `lyracore start --lan <this machine's private address>`
 - In a Source Checkout: `lyracore dev up --lan <this machine's private address>`
+
+[Over a VPN](./lan-play.md#play-over-a-vpn), the option can be `--vpn`.
 
 Both machines must be on the same private network. Do not forward these ports on your router:
 [a Realm on the internet is not safe](./lan-play.md#security).

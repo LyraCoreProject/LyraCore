@@ -19,7 +19,7 @@ Your first message asks the person to describe the problem in their own words. A
 - the command they ran or the thing they did in the client, and what they expected;
 - the exact error text, pasted, and any screenshots;
 - whether they run the seeded world or their own content import;
-- loopback (`./lyracore dev up`) or LAN (`--lan`), and the client build if a client was involved.
+- loopback (`./lyracore dev up`) or LAN or VPN (`--lan`, `--vpn`), and the client build if a client was involved.
 
 Ask follow-up questions until the description is specific. Done when you can state the symptom in
 one sentence and name the action that shows it.
