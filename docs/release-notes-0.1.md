@@ -173,8 +173,8 @@ those edits.
 - **The player limit is not measured.** Creature updates are scheduled every 125 ms. With 20 players
   moving and fighting on a full world they ran on schedule, and one update took 39 ms at the median
   and 64 ms at the 95th percentile. We have not tested more players than that.
-- In Stormwind, a pet can stop at a wall and fall far behind its owner
-  ([#2189](https://github.com/LyraCoreProject/LyraCore/issues/2189)).
+- Near one street in Stormwind, a pet can stand still for some seconds until its owner walks on
+  ([#2196](https://github.com/LyraCoreProject/LyraCore/pull/2196)).
 - Pets that follow running owners cost much server time, above all in Stormwind
   ([#2051](https://github.com/LyraCoreProject/LyraCore/issues/2051)). 0.1.1 does not improve this.
 - Party and raid Auras in a full raid take a noticeable part of one processor core
@@ -290,6 +290,18 @@ Report a security problem in a private message to a maintainer on the
 [`SECURITY.md`](../SECURITY.md) says what counts as one.
 [Getting help](../SUPPORT.md) says what we support. LyraCore is maintained by a few people in their
 spare time, so an answer can take a while.
+
+## All changes in 0.1.2
+
+This list has every change from 0.1.1 that a player, an Operator or a Package author can notice. Entries
+marked **Action** need a step from you. [Updating a Realm](./updating.md#from-011-to-012) has those
+steps.
+
+### Game fixes
+
+- Pets keep up with their owners in Stormwind, Orgrimmar and other cities that stand on a model above
+  the terrain. In 0.1.1 they ran into walls and fell far behind. **Action:** most of this needs a new
+  import, which is optional. ([#2196](https://github.com/LyraCoreProject/LyraCore/pull/2196))
 
 ## All changes in 0.1.1
 

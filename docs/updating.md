@@ -6,6 +6,17 @@ Realm](./quickstart-release.md#update-the-realm) explains `lyracore update` itse
 If you skip versions, read each section between your version and the new one. `lyracore --version` in the
 project folder shows the version that the Realm runs.
 
+## From 0.1.1 to 0.1.2
+
+Accounts, Characters, Packages, World Editor edits and the imported world stay. Follow [Update the
+Realm](./quickstart-release.md#update-the-realm).
+
+### Optional: import again for pets in cities
+
+In Stormwind, Orgrimmar and some other places, pets and creatures plan their routes on the streets only
+after a new import. The old world data still works, and pets then run into walls as before. The steps, and
+what a new import removes, are the same as [for 0.1.1](#optional-import-again).
+
 ## From 0.1.0 to 0.1.1
 
 Accounts, Characters, Packages, World Editor edits and the imported world stay.
