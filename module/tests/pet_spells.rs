@@ -1450,6 +1450,30 @@ fn a_following_pet_reaches_an_owner_whose_side_is_blocked() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_staying_pet_returns_to_its_point_by_a_long_detour() {
+    let (mut hunter, stay) = followed_owner("stay-detour");
+    hunter.press(button(COMMAND_STAY, ACT_COMMAND), 0).unwrap();
+    // A wall with one opening 28 yd away divides a closed yard between the pet and its point.
+    let cells = walled_cells(stay, |x, y, margin| {
+        let (dx, dy) = (x - stay.0, y - stay.1);
+        let in_wall = (1.5 + margin..=6.5 - margin).contains(&dx) && dy < 28.0 - margin;
+        dx.abs().max(dy.abs()) <= 31.0 + margin && !in_wall
+    });
+    hunter
+        .shard
+        .assert_call("debug_put_navigation_cells", &["0", &cells.to_string()]);
+    hunter.shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET x = {} WHERE guid = {}",
+        stay.0 + 8.0,
+        hunter.pet()
+    ));
+    hunter.advance_seconds(30);
+    let gap = distance(hunter.stored_position(hunter.pet()), stay);
+    assert!(gap < 0.1, "the pet stopped {gap} yd from its Stay point");
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_pet_keeps_its_plain_offset_from_an_owner_on_a_transport_over_blocked_ground() {
     use lyracore_shared::movement_flags::ON_TRANSPORT;
     for (name, flags, plain) in [("ashore", 0, false), ("aboard", ON_TRANSPORT, true)] {

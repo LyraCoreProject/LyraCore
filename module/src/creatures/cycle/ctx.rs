@@ -513,14 +513,20 @@ pub(crate) fn start_pet_chase(ctx: &ReducerContext, pet: &WorldEntity, target: u
 
 /// Start Follow when the command arrives, without waiting for another sense tick.
 pub(crate) fn start_follow(ctx: &ReducerContext, guid: u64, instance_id: u64) {
-    crate::nav::with_cell_cache(|| update_follow(ctx, guid, instance_id, true));
+    update_follow(ctx, guid, instance_id, true);
 }
 
 pub(crate) fn refresh_follow(ctx: &ReducerContext, guid: u64, instance_id: u64) {
-    crate::nav::with_cell_cache(|| update_follow(ctx, guid, instance_id, false));
+    update_follow(ctx, guid, instance_id, false);
 }
 
 fn update_follow(ctx: &ReducerContext, guid: u64, instance_id: u64, commanded: bool) {
+    crate::vmap::with_query_cache(|| {
+        crate::nav::with_cell_cache(|| follow_now(ctx, guid, instance_id, commanded))
+    });
+}
+
+fn follow_now(ctx: &ReducerContext, guid: u64, instance_id: u64, commanded: bool) {
     let mut world = CtxWorld::between_ticks(ctx);
     let Some(pet) = world.pets(&TickScope::Only(instance_id), &[guid]).pop() else {
         return;
@@ -537,6 +543,7 @@ fn update_follow(ctx: &ReducerContext, guid: u64, instance_id: u64, commanded: b
     if pet.dead || pet.suppressed || pet.casting {
         return;
     }
+    let mut walkable = None;
     // Avoid a new path search while the current leg still heads to this offset.
     if !commanded {
         if let Some(spline) = ctx.db.game_creature_spline().guid().find(guid) {
@@ -548,16 +555,18 @@ fn update_follow(ctx: &ReducerContext, guid: u64, instance_id: u64, commanded: b
             );
             let heads_to =
                 |(x, y): (f32, f32)| (spline.dx - x).powi(2) + (spline.dy - y).powi(2) < 0.25;
-            if spline.inform_point.is_some()
-                || heads_to(spot)
-                || heads_to(world.follow_spot(&owner, spot))
-            {
+            if spline.inform_point.is_some() || heads_to(spot) {
                 return;
             }
+            let beside = world.follow_spot(&owner, spot);
+            if heads_to(beside) {
+                return;
+            }
+            walkable = Some(beside);
         }
     }
     let seconds = super::MOVE_TICK_SECS * super::SENSE_EVERY_N_TICKS as f32;
-    match super::follow(&world, seconds, &pet, &owner) {
+    match super::follow(&world, seconds, &pet, &owner, walkable) {
         Some(super::PetAction::Follow(leg)) => world.commit_leg(guid, leg),
         Some(super::PetAction::Transfer(target)) => world.transfer_follower(guid, target),
         _ => {}

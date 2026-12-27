@@ -1922,7 +1922,7 @@ fn pet_behavior<W: PetSink + IdleSink>(w: &mut W, tick: &TickContext, candidates
             actions.push((pet.guid, PetAction::Engage(victim)));
             continue;
         }
-        if let Some(action) = follow(w, tick.sense_secs, pet, &owner) {
+        if let Some(action) = follow(w, tick.sense_secs, pet, &owner, None) {
             actions.push((pet.guid, action));
         }
     }
@@ -2047,7 +2047,14 @@ pub(super) fn pet_follow_point(
     (x - distance * sin, y + distance * cos)
 }
 
-fn follow<W: IdleSink>(w: &W, sense_secs: f32, pet: &Pet, owner: &PetOwner) -> Option<PetAction> {
+/// `walkable` is the owner's `follow_spot` when the caller already knows it.
+fn follow<W: IdleSink>(
+    w: &W,
+    sense_secs: f32,
+    pet: &Pet,
+    owner: &PetOwner,
+    walkable: Option<(f32, f32)>,
+) -> Option<PetAction> {
     if pet.map_id != owner.map_id || pet.instance_id != owner.instance_id {
         return Some(PetAction::Restage {
             at: owner.at,
@@ -2072,7 +2079,8 @@ fn follow<W: IdleSink>(w: &W, sense_secs: f32, pet: &Pet, owner: &PetOwner) -> O
                 owner.deck_radius.unwrap_or(owner.combined_radii),
                 owner.either_moving,
             )?;
-            (w.follow_spot(owner, spot), owner.follow_at.z)
+            let aim = walkable.unwrap_or_else(|| w.follow_spot(owner, spot));
+            (aim, owner.follow_at.z)
         }
     };
     if aim == (pet.at.x, pet.at.y) {
@@ -2084,10 +2092,13 @@ fn follow<W: IdleSink>(w: &W, sense_secs: f32, pet: &Pet, owner: &PetOwner) -> O
         pet.guid
     };
     let run = w.speed_of(runner, Gait::Run);
+    let max_step = run * sense_secs;
     let step = if owner.deck_radius.is_some() {
         aim
+    } else if pet.command == PetOrder::Follow {
+        w.follow_step(pet.guid, aim, max_step)
     } else {
-        w.follow_step(pet.guid, aim, run * sense_secs)
+        w.navigate(pet.guid, aim, max_step, 0.0)
     };
     let (x, y, dur_ms) = leg_toward((pet.at.x, pet.at.y), step, run)?;
     Some(PetAction::Follow(Leg {

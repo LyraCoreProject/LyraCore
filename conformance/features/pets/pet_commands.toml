@@ -53,6 +53,11 @@ function = "a_pet_keeps_its_plain_offset_from_an_owner_on_a_transport_over_block
 rung = "durable_module"
 
 [[tests]]
+path = "module/tests/pet_spells.rs"
+function = "a_staying_pet_returns_to_its_point_by_a_long_detour"
+rung = "durable_module"
+
+[[tests]]
 path = "module/src/creatures/pet_spell.rs"
 function = "autocast_deadlines_are_independent_of_creature_slices"
 rung = "unit"
