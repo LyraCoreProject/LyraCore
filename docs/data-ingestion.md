@@ -566,23 +566,28 @@ and [legacy navigation](danger-zones.md#legacy-navigation) have the removal plan
 
 ### Raised cities
 
-A raised city stands far above terrain that nobody can reach. One decision for each cell picks the
-ground for walking and for sight. A cell is raised when all of this is true:
+A raised city stands far above terrain that nobody can reach. The navigation import decides for each
+cell whether it is raised, and uses one ground for walking and for sight. A cell is raised when all of
+this is true:
 
 - No model comes within 10 yards above the terrain. A model that does shows that the terrain is in use.
 - Model floors cover at least a fifth of the cell. Less is a lone platform.
-- The terrain is a flat plate, or the cell is connected to a flat raised cell through cells that meet
-  the first two conditions. Uneven terrain alone proves nothing: a mountain can also hang over a road.
+- The cell belongs to a group of touching cells that meet the first two conditions, and at least two of
+  them have flat terrain. Uneven terrain alone proves nothing: a mountain can also hang over a road.
+  One flat cell can be a beach.
 
-The ground of a raised cell is the lowest model floor at each point, with two exceptions. A floor gives
-way to one within 10 yards above it that connects to more floor in the cell, so a street wins over its
-cellar. A floor under water gives way to one within 10 yards above the water, so a bridge wins over the
-canal bed. A floor without standing room is an underside and never counts. Steep terrain and terrain
-holes do not block a raised cell. Where no floor covers a point, the terrain stays the ground.
+At each point of a raised cell, the ground is the floor on the largest surface: the one from which a
+walker reaches the most floor in the whole city without a jump. So a street wins over the tunnel under
+it, and neighbouring cells agree. If two floors at a point belong to the same surface, the lower one is
+the ground: a street stays open under its overpass, but a cellar with stairs cuts the floor over it. A
+canal bed under water joins no street, so a bridge wins over it. A face that looks down, or a floor
+without standing room, is never the ground.
 
-A Realm gets a change to this rule from a new navigation import, and from a new Navigation Coverage.
-Coverage derives each cell alone, so it raises flat plates only. A cell without terrain heights is
-never raised.
+Steep terrain and terrain holes do not block a point that has a raised floor. Where no floor covers a
+point, the terrain stays the ground and blocks as usual.
+
+A Realm gets a change to this rule only from a new navigation import. Navigation Coverage derives each
+cell alone and never raises one.
 
 ### Navigation Coverage
 

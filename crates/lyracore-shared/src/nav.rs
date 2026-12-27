@@ -1324,8 +1324,8 @@ const FLOOR_EPSILON_YD: f32 = 0.01;
 const BURIED_DEPTH_YD: f32 = 10.0;
 // A smaller part of the cell than one in this many is a lone platform, not a city.
 const RAISED_SHARE: usize = 5;
-// A cellar gives way to a street this far above it, and a bed to a bridge this far over its water.
-const YIELD_HEIGHT_YD: f32 = 10.0;
+// One flat cell can be a beach; the plate under a city has more.
+const MIN_PLATE_CELLS: usize = 2;
 
 struct WorldTri {
     lo: [f32; 3],
@@ -1473,106 +1473,36 @@ fn neighbors(index: usize, side: usize) -> impl Iterator<Item = usize> {
         })
 }
 
-struct Floor {
+struct HighFloor {
     z: f32,
-    /// How many floors a walker reaches from this one without a jump.
+    submerged: bool,
+    /// The number of floors in the city that a walker reaches from this one without a jump.
     extent: usize,
 }
 
-fn measure_extents(floors: &mut [Vec<Floor>], side: usize) {
-    for node in 0..floors.len() {
-        for layer in 0..floors[node].len() {
-            if floors[node][layer].extent > 0 {
-                continue;
-            }
-            floors[node][layer].extent = 1;
-            let mut surface = vec![(node, layer)];
-            let mut next = 0;
-            while let Some(&(node, layer)) = surface.get(next) {
-                next += 1;
-                let z = floors[node][layer].z;
-                for neighbor in neighbors(node, side) {
-                    for (layer, floor) in floors[neighbor].iter_mut().enumerate() {
-                        if floor.extent == 0 && (floor.z - z).abs() <= WALK_STEP_UP {
-                            floor.extent = 1;
-                            surface.push((neighbor, layer));
-                        }
-                    }
-                }
-            }
-            for &(node, layer) in &surface {
-                floors[node][layer].extent = surface.len();
-            }
-        }
-    }
+/// The model floors of a cell whose terrain can lie buried under a raised city, lowest first at
+/// each walk node. See "Raised cities" in docs/data-ingestion.md.
+pub struct HighFloors {
+    flat_terrain: bool,
+    nodes: Vec<Vec<HighFloor>>,
 }
 
-/// How the terrain of a cell can lie buried under a raised city.
-/// See "Raised cities" in docs/data-ingestion.md.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Burial {
-    /// A flat plate, which is raised on its own.
-    Plate,
-    /// Uneven terrain, which is raised only beside another raised cell.
-    Slope,
-}
+/// The model floor under each walk node of a raised cell, with a one-node collar.
+pub type RaisedGround = Vec<Option<f32>>;
 
-/// `None` means that the terrain is in use, or that no floor lies far above it.
-pub fn burial(cell_x: u16, cell_y: u16, heights: &[f32], tris: &[VmapTri]) -> Option<Burial> {
-    if tris.is_empty() || heights.len() != 145 {
-        return None;
-    }
-    let (liquids, triangles) = split_liquids(tris);
-    raised_floors(cell_x, cell_y, heights, &triangles, &liquids)?;
-    let (low, high) = height_range(heights);
-    Some(if high - low <= FLOOR_EPSILON_YD {
-        Burial::Plate
-    } else {
-        Burial::Slope
-    })
-}
-
-/// The cells that stand on a raised floor: each plate, and each slope that a plate reaches.
-pub fn raised_cells(burials: &HashMap<(u16, u16), Burial>) -> HashSet<(u16, u16)> {
-    let mut pending: Vec<_> = burials
-        .iter()
-        .filter(|(_, burial)| **burial == Burial::Plate)
-        .map(|(cell, _)| *cell)
-        .collect();
-    let mut raised: HashSet<_> = pending.iter().copied().collect();
-    while let Some((x, y)) = pending.pop() {
-        for nx in x.saturating_sub(1)..=x.saturating_add(1) {
-            for ny in y.saturating_sub(1)..=y.saturating_add(1) {
-                if burials.contains_key(&(nx, ny)) && raised.insert((nx, ny)) {
-                    pending.push((nx, ny));
-                }
-            }
-        }
-    }
-    raised
-}
-
-fn split_liquids(tris: &[VmapTri]) -> (Vec<WorldTri>, Vec<WorldTri>) {
-    tris.iter().map(WorldTri::new).partition(|t| t.is_liquid)
-}
-
-fn height_range(heights: &[f32]) -> (f32, f32) {
-    heights
-        .iter()
-        .fold((f32::MAX, f32::MIN), |(low, high), &z| {
-            (low.min(z), high.max(z))
-        })
-}
-
-/// The model floor at each walk node of a cell whose terrain lies far below its models.
-fn raised_floors(
+/// `None` means that the terrain is in use, or that the floors above it are too small.
+pub fn high_floors(
     cell_x: u16,
     cell_y: u16,
     heights: &[f32],
-    triangles: &[WorldTri],
-    liquids: &[WorldTri],
-) -> Option<Vec<Option<f32>>> {
-    let (low, high) = height_range(heights);
+    tris: &[VmapTri],
+) -> Option<HighFloors> {
+    if tris.is_empty() || heights.len() != 145 {
+        return None;
+    }
+    let low = heights.iter().copied().fold(f32::MAX, f32::min);
+    let high = heights.iter().copied().fold(f32::MIN, f32::max);
+    let (liquids, triangles) = split_liquids(tris);
     let near_terrain = |t: &WorldTri| {
         t.hi[2] >= low
             && t.lo[2] <= high + BURIED_DEPTH_YD
@@ -1583,47 +1513,169 @@ fn raised_floors(
         return None;
     }
     let side = WALK_DIM + 2;
-    let mut floors: Vec<Vec<Floor>> = (0..side * side).map(|_| Vec::new()).collect();
-    let walkable = triangles.iter().filter(|t| t.is_floor());
-    for_each_height(cell_x, cell_y, WALK_DIM, walkable, |index, z| {
-        if z > high {
-            floors[index].push(Floor { z, extent: 0 });
-        }
-    });
-    for floors in &mut floors {
-        floors.sort_unstable_by(|a, b| b.z.total_cmp(&a.z));
-        // A floor without standing room is the underside of the next one.
-        let mut above = f32::INFINITY;
-        floors.retain(|floor| {
-            let room = above - floor.z;
-            above = floor.z;
-            room >= WALK_HEIGHT
-        });
-        floors.reverse();
-    }
-    measure_extents(&mut floors, side);
     let mut water = vec![f32::NEG_INFINITY; side * side];
     for_each_height(cell_x, cell_y, WALK_DIM, liquids.iter(), |index, z| {
         water[index] = water[index].max(z);
     });
-    // The lowest floor, unless it is a cellar under a street or a bed under a bridge.
-    let ground: Vec<_> = floors
-        .into_iter()
-        .zip(water)
-        .map(|(floors, water)| {
-            let floor = floors.into_iter().reduce(|low, high| {
-                let submerged = water > low.z + WALK_HEIGHT;
-                let near = high.z <= low.z.max(water) + YIELD_HEIGHT_YD;
-                if near && (submerged || high.extent > low.extent) {
-                    high
-                } else {
-                    low
-                }
-            });
-            floor.map(|floor| floor.z)
+    let mut levels = vec![Vec::new(); side * side];
+    for t in triangles.iter().filter(|t| t.is_floor()) {
+        // A face that looks down is a ceiling or the underside of a floor.
+        let faces_up = t.n[2] > 0.0;
+        for_each_height(cell_x, cell_y, WALK_DIM, std::iter::once(t), |index, z| {
+            if z > high {
+                levels[index].push((z, faces_up));
+            }
+        });
+    }
+    let nodes: Vec<Vec<HighFloor>> = (0..WALK_DIM * WALK_DIM)
+        .map(|node| {
+            let index = collar_index(node % WALK_DIM + 1, node / WALK_DIM + 1);
+            let levels = &mut levels[index];
+            levels.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
+            let above = levels.iter().skip(1).map(|level| level.0);
+            levels
+                .iter()
+                .zip(above.chain([f32::INFINITY]))
+                .filter(|((z, faces_up), above)| *faces_up && above - z >= WALK_HEIGHT)
+                .map(|(&(z, _), _)| HighFloor {
+                    z,
+                    submerged: water[index] > z + WALK_HEIGHT,
+                    extent: 0,
+                })
+                .collect()
         })
         .collect();
-    (ground.iter().flatten().count() * RAISED_SHARE >= ground.len()).then_some(ground)
+    let covered = nodes.iter().filter(|floors| !floors.is_empty()).count();
+    (covered * RAISED_SHARE >= nodes.len()).then_some(HighFloors {
+        flat_terrain: high - low <= FLOOR_EPSILON_YD,
+        nodes,
+    })
+}
+
+/// Chooses the ground of every raised cell of a map from its high floors.
+pub fn raised_grounds(
+    mut cells: HashMap<(u16, u16), HighFloors>,
+) -> HashMap<(u16, u16), RaisedGround> {
+    retain_cities(&mut cells);
+    let (keys, mut cells): (Vec<_>, Vec<_>) = cells.into_iter().unzip();
+    let index: HashMap<_, _> = keys.iter().enumerate().map(|(i, key)| (*key, i)).collect();
+    // The node beside `node` of a cell, if that lies in a raised cell.
+    let beside = |cell: usize, node: usize, (dx, dy): (i32, i32)| {
+        let (dim, (cell_x, cell_y)) = (WALK_DIM as i32, keys[cell]);
+        let x = i32::from(cell_x) * dim + (node % WALK_DIM) as i32 + dx;
+        let y = i32::from(cell_y) * dim + (node / WALK_DIM) as i32 + dy;
+        let key = (
+            u16::try_from(x.div_euclid(dim)).ok()?,
+            u16::try_from(y.div_euclid(dim)).ok()?,
+        );
+        let node = y.rem_euclid(dim) * dim + x.rem_euclid(dim);
+        Some((*index.get(&key)?, node as usize))
+    };
+    measure_extents(&mut cells, beside);
+    let ground: Vec<Vec<Option<f32>>> = cells
+        .iter()
+        .map(|cell| cell.nodes.iter().map(|floors| widest(floors)).collect())
+        .collect();
+    let with_collar = |cell: usize| {
+        (0..(WALK_DIM + 2) * (WALK_DIM + 2))
+            .map(|i| {
+                let (x, y) = (i % (WALK_DIM + 2), i / (WALK_DIM + 2));
+                let (edge_x, edge_y) = (x.clamp(1, WALK_DIM), y.clamp(1, WALK_DIM));
+                let node = (edge_y - 1) * WALK_DIM + edge_x - 1;
+                let step = (x as i32 - edge_x as i32, y as i32 - edge_y as i32);
+                beside(cell, node, step)
+                    .map_or(ground[cell][node], |(cell, node)| ground[cell][node])
+            })
+            .collect()
+    };
+    keys.iter()
+        .enumerate()
+        .map(|(cell, key)| (*key, with_collar(cell)))
+        .collect()
+}
+
+/// Keeps each group of touching cells that holds the flat plate of a city.
+fn retain_cities(cells: &mut HashMap<(u16, u16), HighFloors>) {
+    let mut seen = HashSet::new();
+    let mut cities = HashSet::new();
+    for &start in cells.keys() {
+        if !seen.insert(start) {
+            continue;
+        }
+        let mut group = vec![start];
+        let mut next = 0;
+        while let Some(&(x, y)) = group.get(next) {
+            next += 1;
+            for nx in x.saturating_sub(1)..=x.saturating_add(1) {
+                for ny in y.saturating_sub(1)..=y.saturating_add(1) {
+                    if cells.contains_key(&(nx, ny)) && seen.insert((nx, ny)) {
+                        group.push((nx, ny));
+                    }
+                }
+            }
+        }
+        let flat = group.iter().filter(|cell| cells[cell].flat_terrain).count();
+        if flat >= MIN_PLATE_CELLS {
+            cities.extend(group);
+        }
+    }
+    cells.retain(|cell, _| cities.contains(cell));
+}
+
+fn measure_extents(
+    cells: &mut [HighFloors],
+    beside: impl Fn(usize, usize, (i32, i32)) -> Option<(usize, usize)>,
+) {
+    for cell in 0..cells.len() {
+        for node in 0..cells[cell].nodes.len() {
+            for layer in 0..cells[cell].nodes[node].len() {
+                if cells[cell].nodes[node][layer].extent > 0 {
+                    continue;
+                }
+                cells[cell].nodes[node][layer].extent = 1;
+                let mut surface = vec![(cell, node, layer)];
+                let mut next = 0;
+                while let Some(&(cell, node, layer)) = surface.get(next) {
+                    next += 1;
+                    let HighFloor { z, submerged, .. } = cells[cell].nodes[node][layer];
+                    for step in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                        let Some((cell, node)) = beside(cell, node, step) else {
+                            continue;
+                        };
+                        for (layer, floor) in cells[cell].nodes[node].iter_mut().enumerate() {
+                            // A canal bed belongs to no street.
+                            if floor.extent == 0
+                                && floor.submerged == submerged
+                                && (floor.z - z).abs() <= WALK_STEP_UP
+                            {
+                                floor.extent = 1;
+                                surface.push((cell, node, layer));
+                            }
+                        }
+                    }
+                }
+                for &(cell, node, layer) in &surface {
+                    cells[cell].nodes[node][layer].extent = surface.len();
+                }
+            }
+        }
+    }
+}
+
+/// The floor on the largest surface; the lowest of equals keeps a street under its overpass.
+fn widest(floors: &[HighFloor]) -> Option<f32> {
+    floors
+        .iter()
+        .reduce(|low, high| if high.extent > low.extent { high } else { low })
+        .map(|floor| floor.z)
+}
+
+fn split_liquids(tris: &[VmapTri]) -> (Vec<WorldTri>, Vec<WorldTri>) {
+    tris.iter().map(WorldTri::new).partition(|t| t.is_liquid)
+}
+
+fn collar_index(x: usize, y: usize) -> usize {
+    y * (WALK_DIM + 2) + x
 }
 
 fn standing_heights(
@@ -1682,17 +1734,16 @@ pub fn derive_cell(
     heights: Option<&[f32]>,
     tris: &[VmapTri],
 ) -> Option<NavCellData> {
-    let plate = heights.and_then(|h| burial(cell_x, cell_y, h, tris)) == Some(Burial::Plate);
-    derive_cell_on(cell_x, cell_y, heights, tris, plate)
+    derive_cell_on(cell_x, cell_y, heights, tris, None)
 }
 
-/// [`derive_cell`] for a caller that took `raised` from [`raised_cells`].
+/// [`derive_cell`] with the ground that [`raised_grounds`] chose for the cell.
 pub fn derive_cell_on(
     cell_x: u16,
     cell_y: u16,
     heights: Option<&[f32]>,
     tris: &[VmapTri],
-    raised: bool,
+    raised: Option<&RaisedGround>,
 ) -> Option<NavCellData> {
     if tris.is_empty() {
         return None;
@@ -1711,10 +1762,7 @@ pub fn derive_cell_on(
             .unwrap_or(base_z)
     };
 
-    let (liquids, triangles) = split_liquids(tris);
-    let raised = heights
-        .filter(|h| raised && h.len() == 145)
-        .and_then(|h| raised_floors(cell_x, cell_y, h, &triangles, &liquids));
+    let (_, triangles) = split_liquids(tris);
     // Obstruction tops reach only 127 yards above `base_z`, so it follows a raised floor.
     let (base_z, walk_ground, obs_ground) = if let Some(floors) = raised {
         let floor = floors.iter().flatten().copied().fold(f32::MAX, f32::min);
