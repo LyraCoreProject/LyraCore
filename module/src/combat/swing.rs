@@ -476,8 +476,7 @@ pub(crate) fn offhand_damage(
     weapon: (u32, u32, u32),
 ) -> [f32; 2] {
     if !attacker.is_player() {
-        let (min, max) = swing_range_ctx(ctx, attacker);
-        return [min, max].map(|base| base as f32 * 0.5);
+        return main_hand_damage(ctx, attacker, false).map(|base| base * 0.5);
     }
     super::tables::offhand_range(weapon, melee_attack_power(ctx, attacker), |base| {
         crate::spell::bonuses::weapon_damage(ctx, attacker, crate::items::equip_slot::OFFHAND, base)
@@ -488,6 +487,7 @@ fn integer_bounds([min, max]: [f32; 2]) -> (u32, u32) {
     (min as u32, max.ceil() as u32)
 }
 
+#[cfg(feature = "debug_reducers")]
 pub(crate) fn offhand_swing_range(
     ctx: &ReducerContext,
     attacker: &WorldEntity,
