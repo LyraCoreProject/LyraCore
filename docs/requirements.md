@@ -30,6 +30,8 @@ Go and Bun, and on Linux also pkg-config and the GTK 3 and WebKitGTK 4.1 develop
 `lyracore editor` checks for them on its first run.
 
 For a Realm with the full world, 8 GiB of memory is enough, also during the import.
+Keep about 3 GB of RAM free for the Native Host while the Realm runs. If the machine moves Host
+memory to swap, the Realm can stall for a moment at each snapshot.
 [Time, memory and disk](./importing-the-world.md#time-memory-and-disk) says how much disk space to
 leave free.
 
@@ -129,7 +131,7 @@ Use the tag of the Release you want. For development, clone without `--branch` a
 [Updating the checkout](./local-realm.md#updating-the-checkout).
 
 ```bash
-git clone --branch v0.1.0 https://github.com/LyraCoreProject/LyraCore.git LyraCore
+git clone --branch v0.1.1 https://github.com/LyraCoreProject/LyraCore.git LyraCore
 cd LyraCore
 ./lyracore doctor
 ```

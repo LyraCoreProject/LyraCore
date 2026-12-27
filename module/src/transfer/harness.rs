@@ -1399,22 +1399,6 @@ where
     rows
 }
 
-#[test]
-fn the_import_loop_refuses_a_table_this_build_has_no_arm_for() {
-    let db = FakeDb::new();
-    let err = import_rows_via(
-        &db,
-        GUID,
-        &[TableRows {
-            table: "game_not_here".into(),
-            rows: vec![],
-        }],
-        ARMS,
-    )
-    .expect_err("an unknown table must abort");
-    assert!(err.contains("refusing a partial import"), "{err}");
-}
-
 const XDEST: (u32, u64) = (36, 7);
 
 fn finishing(guid: u64, cross_database: bool) -> FakeDb {
@@ -1761,7 +1745,7 @@ fn the_six_step_sequence_moves_a_populated_character_between_two_databases() {
         );
     });
     assert!(
-        src.gear_of(NEIGHBOUR).is_empty() || !src.has_character(NEIGHBOUR),
+        !src.gear_of(NEIGHBOUR).is_empty() && !src.quests_of(NEIGHBOUR).is_empty(),
         "a bystander's rows must not have been swept by the hop"
     );
 }

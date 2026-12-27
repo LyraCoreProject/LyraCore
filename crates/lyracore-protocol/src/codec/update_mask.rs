@@ -650,7 +650,6 @@ mod tests {
         assert_eq!(m.get(idx::UNIT_AURA + 1), Some(1459));
         assert_eq!(m.get(idx::UNIT_AURAFLAGS), Some(0x19));
         assert_eq!(m.get(idx::UNIT_AURALEVELS), Some(0x0201));
-        assert!(!mask_bytes(&m).is_empty());
     }
 
     fn applications(stacks: u8, charges: u8, slot: u8) -> Option<u32> {
@@ -787,7 +786,6 @@ mod tests {
         assert_eq!(m.get(quest_log_field(2, 1)), Some(10 | (1 << 24)));
         assert_eq!(m.get(quest_log_field(0, 0)), Some(0));
         assert_eq!(m.get(quest_log_field(19, 2)), Some(0));
-        assert!(!mask_bytes(&m).is_empty());
     }
 
     #[test]

@@ -236,10 +236,7 @@ fn a_member_on_the_map_is_asked_and_confirming_takes_the_quest() {
     escort_item(&realm);
     quest(&realm, ESCORT, QUEST_FLAG_PARTY_ACCEPT, ESCORT_ITEM);
     // Far beyond the 14 yards of a Quest Share push: only the map matters here.
-    realm.assert_sql(&format!(
-        "UPDATE game_world_entity SET x = -8749.95 WHERE guid = {}",
-        member.guid
-    ));
+    realm.move_viewer(member.guid, "x = -8749.95");
     member.windows();
 
     accept_escort(&realm, &mut starter);
@@ -267,10 +264,7 @@ fn a_member_who_cannot_take_it_or_is_on_another_map_is_not_asked() {
         "debug_grant_quest",
         &[&holder.guid.to_string(), &ESCORT.to_string()],
     );
-    realm.assert_sql(&format!(
-        "UPDATE game_world_entity SET map_id = 1 WHERE guid = {}",
-        away.guid
-    ));
+    realm.move_viewer(away.guid, "map_id = 1");
     holder.windows();
     away.windows();
 

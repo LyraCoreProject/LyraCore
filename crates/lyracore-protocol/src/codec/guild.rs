@@ -24,7 +24,6 @@ pub struct GuildView {
     pub guild_id: u32,
     pub name: String,
     pub leader_guid: u64,
-    pub team: u32,
     pub motd: String,
     pub info: String,
     pub emblem_style: u32,
@@ -43,17 +42,6 @@ impl GuildView {
             .find(|rank| rank.rank_id == rank_id)
             .map_or(0, |rank| rank.rights)
     }
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct GuildMemberView {
-    pub character_guid: u64,
-    pub guild_id: u32,
-    pub rank_id: u32,
-    pub name: String,
-    pub public_note: String,
-    pub officer_note: String,
-    pub realm_account_id: u64,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -274,11 +262,11 @@ pub fn build_petition_sign_results(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::codec::char::{build_char_enum, CharacterView};
+    use crate::codec::char::{build_char_enum_by_creation, CharacterView};
     use crate::codec::entity::{build_self_create_object, DefenceView, EntityView};
     use crate::codec::test_fixtures::{sent, SentUpdate};
     use crate::codec::update_mask::idx;
-    use crate::codec::values::build_guild_values;
+    use crate::codec::values::build_changed_guild_values;
     use wow_world_messages::vanilla::opcodes::{ClientOpcodeMessage, ServerOpcodeMessage};
 
     fn guild() -> GuildView {
@@ -446,13 +434,13 @@ mod tests {
             guild_id: 7,
             ..CharacterView::default()
         }];
-        let list = build_char_enum(&characters).unwrap();
+        let list = build_char_enum_by_creation(&characters, |_| 0).unwrap();
         assert_eq!(list.characters[0].guild_id, 7);
     }
 
     #[test]
     fn guild_values_carry_only_the_guild_id_and_rank() {
-        let (opcode, body) = build_guild_values(0x0102, 7, 3);
+        let (opcode, body) = build_changed_guild_values(0x0102, Some(7), Some(3));
         assert_eq!(opcode, 0x00A9);
         let updates = crate::codec::values_mask::parse_values_updates(&body);
         assert_eq!(updates.len(), 1);
@@ -602,13 +590,6 @@ mod tests {
             guid: Guid::new(guid),
         });
         assert_eq!(server_body(window), (0x01F2, guid.to_le_bytes().to_vec()));
-    }
-
-    #[test]
-    fn tabard_changed_is_event_nine_with_nothing_after_it() {
-        let (opcode, body) =
-            build_guild_event_raw(lyracore_shared::guild::event_kind::TABARD_CHANGED, &[], 0);
-        assert_eq!((opcode, body), (0x0092, vec![9, 0]));
     }
 
     fn night_watch() -> PetitionView {

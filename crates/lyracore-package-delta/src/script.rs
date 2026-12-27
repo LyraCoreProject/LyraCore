@@ -265,7 +265,9 @@ impl ScriptArtifact {
         })?;
         if version != SCRIPT_VERSION {
             return Err(DeltaError::UnsupportedVersion {
+                artifact: ArtifactKind::Script,
                 found: version.to_string(),
+                supported: SCRIPT_VERSION,
             });
         }
 

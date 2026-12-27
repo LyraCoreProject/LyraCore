@@ -302,7 +302,7 @@ index 7584ea6..fd256b1 100644
      ) -> Result<Self::Pending, SnapshotError> {
          Ok(Box::new(SnapshotRepository::create_snapshot(
 diff --git a/crates/table/src/blob_store.rs b/crates/table/src/blob_store.rs
-index ba0665b..f310190 100644
+index ba0665b..349f169 100644
 --- a/crates/table/src/blob_store.rs
 +++ b/crates/table/src/blob_store.rs
 @@ -16,6 +16,7 @@ use core::mem;
@@ -331,22 +331,42 @@ index ba0665b..f310190 100644
  struct BlobObject {
      /// Reference count of the blob.
      uses: usize,
-     /// The blob data.
+-    /// The blob data.
 -    blob: Box<[u8]>,
-+    blob: Arc<[u8]>,
++    // Keep the Arc counts separate so capture can clone handles without paging in blob data.
++    blob: Arc<Box<[u8]>>,
  }
 
  impl MemoryUsage for BlobObject {
-@@ -232,7 +233,7 @@ impl BlobStore for HashMapBlobStore {
+@@ -218,7 +219,7 @@ impl BlobStore for HashMapBlobStore {
+             Entry::Vacant(entry) => {
+                 self.physical_blob_payload_bytes += bytes.len() as u64;
+                 entry.insert(BlobObject {
+-                    blob: bytes.into(),
++                    blob: Arc::new(bytes.into()),
+                     uses: 1,
+                 });
+             }
+@@ -232,13 +233,16 @@ impl BlobStore for HashMapBlobStore {
              Entry::Occupied(mut entry) => entry.get_mut().uses += uses,
              Entry::Vacant(entry) => {
                  self.physical_blob_payload_bytes += bytes.len() as u64;
 -                entry.insert(BlobObject { blob: bytes, uses });
-+                entry.insert(BlobObject { blob: bytes.into(), uses });
++                entry.insert(BlobObject {
++                    blob: Arc::new(bytes),
++                    uses,
++                });
              }
          }
      }
-@@ -263,6 +264,10 @@ impl BlobStore for HashMapBlobStore {
+
+     fn retrieve_blob(&self, hash: &BlobHash) -> Result<&[u8], NoSuchBlobError> {
+-        self.map.get(hash).map(|obj| &*obj.blob).ok_or(NoSuchBlobError)
++        self.map.get(hash).map(|obj| &obj.blob[..]).ok_or(NoSuchBlobError)
+     }
+
+     fn free_blob(&mut self, hash: &BlobHash) -> Result<(), NoSuchBlobError> {
+@@ -263,6 +267,10 @@ impl BlobStore for HashMapBlobStore {
  }
 
  impl HashMapBlobStore {

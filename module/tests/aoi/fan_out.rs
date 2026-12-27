@@ -446,7 +446,7 @@ fn sorted(packets: &[NativePacket]) -> Vec<NativePacket> {
     packets
 }
 
-fn character(shard: &Standalone, name: &str, race: u8, class: u8, x: i32) -> u64 {
+pub(super) fn character(shard: &Standalone, name: &str, race: u8, class: u8, x: i32) -> u64 {
     let credentials = serde_json::to_string(&vec![0u8; 32]).unwrap();
     let account_name = name.to_uppercase();
     shard.assert_call(

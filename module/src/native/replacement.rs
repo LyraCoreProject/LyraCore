@@ -9,6 +9,7 @@ use spacetimedb::{
 
 use super::directory;
 use super::handoff::{self, game_native_handoff};
+use super::preference_sync;
 use super::realm_shard::{self, game_native_away, NativeAway};
 use super::{game_native_world_connection, NativeActive, NativeWorldState};
 use crate::peer::{is_peer, realm_shard as realm, require_sender, world_shard};
@@ -490,17 +491,19 @@ enum End {
     Disconnect { report: bool },
     /// Abandon its Handoff, which reports it.
     Abandon,
-    /// A Character Transfer still fences its Handoff; refuse, and the Realm Shard resends.
+    /// Refuse, and the Realm Shard resends: a Character Transfer still fences its Handoff, or its
+    /// close waits for its last call to be answered and is reported then.
     Refuse,
     /// Nothing of it is here; accept, and the Realm Shard drops what it records for that send.
     Absent,
 }
 
 /// `open` is the state of the connection on this Shard, `handoff` the Account of its Handoff and
-/// whether a Character Transfer fences it.
+/// whether a Character Transfer fences it. `closing` is whether its close is still to be reported.
 fn world_session_end(
     open: Option<&NativeWorldState>,
     handoff: Option<(u64, bool)>,
+    closing: bool,
     account_id: u64,
 ) -> End {
     if let Some(state) = open.filter(|state| state.account_id() == Some(account_id)) {
@@ -511,6 +514,7 @@ fn world_session_end(
     match handoff {
         Some((handoff_account, true)) if handoff_account == account_id => End::Refuse,
         Some((handoff_account, false)) if handoff_account == account_id => End::Abandon,
+        _ if closing => End::Refuse,
         _ => End::Absent,
     }
 }
@@ -539,7 +543,8 @@ pub fn idc_end_world_session(
         .connection_id()
         .find(connection_id)
         .map(|handoff| (handoff.account_id, handoff::fenced(ctx, &handoff)));
-    match world_session_end(open.as_ref(), handoff, account_id) {
+    let closing = preference_sync::close_deferred(ctx, connection_id);
+    match world_session_end(open.as_ref(), handoff, closing, account_id) {
         End::Disconnect { report } => {
             super::disconnect(ctx, connection_id);
             if report {
@@ -547,7 +552,11 @@ pub fn idc_end_world_session(
             }
         }
         End::Abandon => handoff::abandon(ctx, connection_id),
-        End::Refuse => return Err("a Character Transfer still fences this World Session".into()),
+        End::Refuse => {
+            return Err(
+                "a Character Transfer or an unanswered call holds this World Session".into(),
+            )
+        }
         End::Absent => {}
     }
     Ok(())
@@ -636,7 +645,7 @@ mod tests {
             character_guid: 9,
         });
         assert_eq!(
-            world_session_end(Some(&in_world), None, ACCOUNT),
+            world_session_end(Some(&in_world), None, false, ACCOUNT),
             End::Disconnect { report: false }
         );
         let other = NativeWorldState::InWorld(NativeActive {
@@ -644,7 +653,7 @@ mod tests {
             character_guid: 9,
         });
         assert_eq!(
-            world_session_end(Some(&other), Some((ACCOUNT + 1, false)), ACCOUNT),
+            world_session_end(Some(&other), Some((ACCOUNT + 1, false)), false, ACCOUNT),
             End::Absent
         );
     }
@@ -655,11 +664,11 @@ mod tests {
             account_id: ACCOUNT,
         };
         assert_eq!(
-            world_session_end(Some(&selection), None, ACCOUNT),
+            world_session_end(Some(&selection), None, false, ACCOUNT),
             End::Disconnect { report: true }
         );
         assert_eq!(
-            world_session_end(None, Some((ACCOUNT, false)), ACCOUNT),
+            world_session_end(None, Some((ACCOUNT, false)), false, ACCOUNT),
             End::Abandon
         );
     }
@@ -667,8 +676,14 @@ mod tests {
     #[test]
     fn an_end_waits_for_a_transfer_that_fences_the_handoff() {
         assert_eq!(
-            world_session_end(None, Some((ACCOUNT, true)), ACCOUNT),
+            world_session_end(None, Some((ACCOUNT, true)), false, ACCOUNT),
             End::Refuse
         );
+    }
+
+    #[test]
+    fn an_end_waits_for_a_close_that_is_still_to_be_reported() {
+        assert_eq!(world_session_end(None, None, true, ACCOUNT), End::Refuse);
+        assert_eq!(world_session_end(None, None, false, ACCOUNT), End::Absent);
     }
 }

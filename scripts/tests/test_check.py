@@ -80,7 +80,7 @@ class Run(unittest.TestCase):
         env['LYRACORE_OFFICIAL_PACKAGES'] = self.official('dungeons', 'playerbots')
         result = check('packages', cwd=self.directory, env=env)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(self.seen.read_text().split(), ['dungeons', 'playerbots'] * 4)
+        self.assertEqual(self.seen.read_text().split(), ['dungeons', 'playerbots'] * 3)
         self.assertEqual(os.listdir(self.directory / 'packages'), [])
 
     def test_packages_are_unlinked_after_a_failure(self):

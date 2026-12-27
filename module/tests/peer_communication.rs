@@ -2,84 +2,16 @@ mod support;
 
 use std::time::Duration;
 
-use support::{database_identity, module_bytes, poll_until, Standalone};
+use support::{poll_until, SplitRealm as Realm};
 
 // The fixture Character who asks; it is online on the first World Shard.
 const ACTOR: u64 = 9_300;
 
-struct Realm {
-    shard: Standalone,
-    realm: String,
-    // The default World Shard, where the actor plays.
-    first: String,
-    // A second World Shard, which owns map 1.
-    second: String,
-}
-
 impl Realm {
     fn start(name: &str) -> Self {
-        let mut shard = Standalone::start_persistent(name);
-        shard.publish_module();
-        let realm = shard.shard_name().to_owned();
-        let first = format!("{realm}-first");
-        let second = format!("{realm}-second");
-        for world in [&first, &second] {
-            shard.publish_named_module_bytes(world, module_bytes());
-        }
-        let realm = Self {
-            shard,
-            realm,
-            first,
-            second,
-        };
-        for database in [&realm.realm, &realm.first, &realm.second] {
-            realm.call(database, "claim_operator", &[]);
-        }
-        // A new Module holds the Characters every Shard starts with; two World Shards holding the
-        // same ones would never both report their names.
-        for world in [&realm.first, &realm.second] {
-            for row in realm
-                .shard
-                .query_database_rows(world, "SELECT guid FROM game_character")
-            {
-                realm.call(world, "debug_delete_character", &[&row["guid"]]);
-            }
-        }
-        for world in [&realm.first, &realm.second] {
-            realm.call(
-                &realm.realm,
-                "operator_add_peer_shard",
-                &[&realm.id(world), r#""world""#],
-            );
-        }
-        realm.call(
-            &realm.realm,
-            "operator_set_shard_role",
-            &[&format!(
-                r#"{{"some":{{"realm":{}}}}}"#,
-                realm.id(&realm.first)
-            )],
-        );
-        realm.call(
-            &realm.realm,
-            "operator_set_map_owner",
-            &["1", &realm.id(&realm.second)],
-        );
-        for world in [&realm.first, &realm.second] {
-            realm.call(
-                world,
-                "operator_add_peer_shard",
-                &[&realm.id(&realm.realm), r#""realm""#],
-            );
-            realm.call(
-                world,
-                "operator_set_shard_role",
-                &[&format!(
-                    r#"{{"some":{{"world":{}}}}}"#,
-                    realm.id(&realm.realm)
-                )],
-            );
-        }
+        let realm = Self::publish(name);
+        realm.delete_starting_characters();
+        realm.join_worlds();
         realm.seat(ACTOR, 1, &realm.first.clone());
         assert!(
             poll_until(Duration::from_secs(30), || realm
@@ -90,14 +22,6 @@ impl Realm {
             "the World Shards did not both report their names"
         );
         realm
-    }
-
-    fn id(&self, database: &str) -> String {
-        database_identity(&self.shard, database)
-    }
-
-    fn call(&self, database: &str, reducer: &str, args: &[&str]) {
-        self.shard.assert_call_database(database, reducer, args);
     }
 
     // Fixture Characters `first..first + count` are online on `world` for the Realm Shard.
@@ -228,11 +152,7 @@ fn a_who_lists_the_world_shards_that_answer_when_one_cannot_run_it() {
     realm.crowd(&realm.first.clone(), 9_400, 10);
     realm.crowd(&realm.second.clone(), 9_500, 5);
     realm.outage(&realm.second);
-    realm.call(
-        &realm.first,
-        "debug_submit_who",
-        &[&ACTOR.to_string(), "false"],
-    );
+    realm.who();
     realm.settles(("who", 10, 10));
 }
 

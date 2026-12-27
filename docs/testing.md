@@ -16,9 +16,10 @@ are what recent runs took.
 | Runtime Scripts | Each push | 1 minute |
 | Contribution check | Each push and description edit, for an author who cannot write to this repository | Under a minute |
 | Conformance ratchet | Each push | Under a minute |
-| Native Host, job `host-tests` | Each push while the pull request is not a draft | Up to 20 minutes |
+| Native Host, job `host-tests` | Each push, unless the pull request is a draft or changes none of the files the Host builds from | Up to 20 minutes |
 | Module durable tests | The `full-ci` label | 45 to 70 minutes |
 | Native Host, the other jobs | The `full-ci` label | About 30 minutes |
+| Release, with the [update check](./releasing.md#the-official-release) | A change to `release.yml` or to the update check | About 30 minutes |
 
 - **Only a maintainer can add the `full-ci` label.** They add it after review, once. Later pushes do not
   start these checks again.
@@ -96,8 +97,9 @@ that fails. No SpacetimeDB node runs. The wasm check builds the feature set `lyr
 keep `--features=debug_reducers` on it.
 
 `scans` runs the Architecture Tests in `crates/lyracore-source-scan`. They read the source as text and build
-nothing of the Module, so the stage takes seconds after its first build. Run `scripts/check fmt scans`
-before every push.
+nothing of the Module, so the stage takes seconds after its first build. Run
+`scripts/check fmt scans` before every push. The `lyracore` launcher runs the column-name test from this
+crate before `preflight` and `publish`, so that check does not build the Module.
 
 ### The `packages` stage
 
@@ -130,6 +132,12 @@ Upstream SpacetimeDB has no [Shard Start](../CONTEXT.md#realm-topology) and keep
 Tables on disk. The fixture build therefore starts its Shard at the end of `init`. A test that needs a
 second start calls `Standalone::start_shard_again`.
 
+`LYRACORE_TEST_NATIVE_HOST` names a [Native Host](#native-protocol-tier) binary that runs the fixtures in
+place of upstream. It loads a published Module once, where upstream loads it four times, so the tests take
+about a third less time. It also does a Shard Start of its own when a test restarts it. CI uses the binary
+that `native-host.yml` last built from the same inputs, and upstream when there is none. A test must pass
+on both.
+
 CI builds the Module first, so a build failure shows before any fixture starts. To run a whole target the
 same way:
 
@@ -142,9 +150,10 @@ The Deadmines targets need the separately installed dungeons Package, so CI skip
 `scripts/durable-test-targets.py` assigns targets to the CI jobs by the durations in
 `.github/durable-test-seconds.json`; refresh them with `scripts/durable-test-seconds.py RUN_ID...`; its
 `--help` says how. One job owns `native_conformance`, whose weight is set by hand in that file.
-`native_debug_gate` builds the Module with other features, and this replaces the fixture build, so
-the workflow runs it in the last group and no other target rebuilds the fixture. Keep a step that
-needs the fixture build out of that group, or expect about 100 seconds more.
+The workflow builds the fixture Module in one job. The other jobs read it from
+`LYRACORE_TEST_FIXTURE_MODULE`; without that variable a test builds the Module itself.
+`native_debug_gate` always builds the Module, with other features, and this replaces the fixture in
+`target`. After it, a local run without the variable builds the fixture again.
 
 The `debug_accelerate_session_reaper` control is for disposable test instances; its shorter interval
 persists if used on an existing Shard.
@@ -169,6 +178,9 @@ builds the Host with `python3 native-host/prepare-host.py --checkout .lyracore/n
 and the Module as the workflow's `module` job does, then runs
 `python3 native-host/check.py --host <binary> [CHECK...]`.
 
+The Host build uses link-time optimisation. While you edit Host code, set
+`CARGO_PROFILE_RELEASE_LTO=false` for a faster rebuild. Do not measure performance on that Host.
+
 `check.py` runs named checks. Without names it runs every shared check on one seeded Disposable
 Host; `--list` prints the names. Checks run in the order of the registry, not the order of the
 names. After each shared check, the runner ends its World Sessions, deletes the Characters it
@@ -176,8 +188,18 @@ created and writes back the rows the check recorded with `host.restore()`. Creat
 spawns stay in the world. The shared checks must pass in the registry order, in the reverse order
 and one at a time. Checks that are not shared (`reload`, `retention`, `volatile-tables`,
 `shard-start`, `shard-stop`, `split-shard-stop`, `crash`, `recovery`, `admission-wait`,
-`slow-readers`, `restart`, `accept-recovery` and the Shard checks) get their own Host; the workflow
-groups them.
+`connections`, `split-crowd`, `slow-readers`, `restart`, `accept-recovery` and the Shard checks) get their
+own Host; the workflow groups them.
+
+`python3 native-host/full_disk.py --host <binary>` runs a Disposable Host on a volume of 1 GiB and fills
+it. It needs Linux with user namespaces and no root access. The workflow does not run it.
+
+Each Disposable Host compiles the Module on its first publish unless it shares a compile cache. Set
+`LYRACORE_CHECK_WASM_CACHE` to an empty directory and run `check.py --warm-cache` once; every later
+Host of the run then takes the compiled code from it, as the workflow does. A development Host (`reload`,
+`retention`) and the Hosts of `shard-stop` and `split-shard-stop`, which delete the cache to stop the Host
+while it compiles, pass `own_cache` or `dev` and keep an empty cache of their own. Use a new directory for
+each run.
 
 `native-host/check.py` retains Host and transport properties: TCP, the Login Queue, crash recovery,
 slow readers and World Session replacement. Move gameplay checks into recorded conformance
@@ -285,6 +307,7 @@ presentation or world capacity.
 | Build and schema | `./lyracore preflight` | The publish feature set and offline schema extraction |
 | Native protocol | `native-host/check.py --host <binary>` | TCP authentication, requests, committed state and emitted packets |
 | Login Queue | Add `admission-wait` | Admission Gates and a waiting client kept connected past 90 seconds |
+| World Sessions | Add `connections` and `split-crowd` | 50 clients entering at once, on one Shard and on a split Realm, and the end of a World Session whose client went silent |
 | Crash recovery | Add `recovery` | Restart with durable Character and inventory state, connection cleanup and fresh AOI |
 | Slow readers | Add `slow-readers` | A blocked output connection closes while another client stays responsive |
 | Movement load | `native-host/load.py` | Throughput, latency and final observer positions for the stated fixture |

@@ -134,7 +134,7 @@ The command asks for a password at a hidden prompt.
 - The client uppercases the name and the password. As a result, `admin` becomes `ADMIN` and the
   password is not case-sensitive.
 - Use ASCII only.
-- To set a new password, run the command again for the same name.
+- The command refuses a name that exists. To set a new password, run `lyracore account password admin`.
 
 For a script, pass the password on stdin. The command never accepts a password as an argument.
 

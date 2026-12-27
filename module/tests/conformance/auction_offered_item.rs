@@ -184,6 +184,93 @@ fn temporary_enchantment_pauses_until_a_cancelled_listing_is_collected() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_repeated_sell_request_never_sells_twice_before_or_after_its_receipt_is_deleted() {
+    const START: i64 = 1_800_000_000_000_000;
+    const DAY: i64 = 86_400_000_000;
+    let (shard, guid, _, auctioneer) = auction_fixture("auction-repeated-sale");
+    shard.assert_call("debug_start_virtual_clock", &[&START.to_string()]);
+    let mut connection = enter(&shard, guid);
+    shard.assert_sql(&format!(
+        "DELETE FROM game_item_instance WHERE owner_guid = {guid}"
+    ));
+    let item = super::buyback::grant(&shard, guid, FIXTURE_BLADE, 1);
+    let set_time = |micros: i64| {
+        shard.assert_sql(&format!(
+            "UPDATE game_conformance_clock SET now_micros = {micros} WHERE id = 0"
+        ));
+    };
+    // `record_cleanup::sweep` walks one table in each of the first seconds of a minute.
+    let clean_after = |days: i64| {
+        for second in 0..5 {
+            set_time(START + days * DAY + second * 1_000_000);
+            shard.assert_call(
+                "reap_movement_events",
+                &[r#"{"scheduled_id":0,"scheduled_at":{"Interval":{"__time_duration_micros__":1000000}}}"#],
+            );
+        }
+        set_time(START);
+    };
+    let receipts = || {
+        shard
+            .query_rows("SELECT operation_id FROM game_auction_operation_receipt")
+            .len()
+    };
+    let listings = || shard.query_rows("SELECT id FROM game_auction");
+
+    let sell = |connection: &mut _| {
+        request(
+            connection,
+            CMSG_AUCTION_SELL_ITEM,
+            sell_item_body(auctioneer, item),
+        )
+    };
+    sell(&mut connection);
+    let listed = listings();
+    assert_eq!(listed.len(), 1);
+    let listing: u32 = listed[0]["id"].parse().unwrap();
+    let purse = money(&shard, guid);
+
+    let mut accepted = listing.to_le_bytes().to_vec();
+    accepted.extend([0; 8]);
+    let repeated = sell(&mut connection);
+    assert!(
+        repeated.contains(&(SMSG_AUCTION_COMMAND_RESULT, accepted)),
+        "the receipt answers with the same Listing: {repeated:?}"
+    );
+    assert_eq!(listings(), listed);
+    assert_eq!(money(&shard, guid), purse);
+
+    clean_after(40);
+    assert_eq!(receipts(), 1, "settlement of an open Listing needs it");
+
+    let mut cancel = auctioneer.to_le_bytes().to_vec();
+    cancel.extend(listing.to_le_bytes());
+    request(&mut connection, CMSG_AUCTION_REMOVE_ITEM, cancel);
+    assert!(listings().is_empty());
+    // The Listing ran for two hours, so its thirty days are not over.
+    clean_after(30);
+    assert_eq!(receipts(), 1);
+    let refused = sell(&mut connection);
+    assert!(
+        refused.contains(&(SMSG_AUCTION_COMMAND_RESULT, NOT_TRADEABLE_REPLY.to_vec())),
+        "{refused:?}"
+    );
+
+    clean_after(31);
+    assert_eq!(receipts(), 0);
+    assert!(shard
+        .query_rows("SELECT id FROM game_auction_receipt_order")
+        .is_empty());
+    let refused = sell(&mut connection);
+    assert!(
+        refused.contains(&(SMSG_AUCTION_COMMAND_RESULT, NOT_TRADEABLE_REPLY.to_vec())),
+        "{refused:?}"
+    );
+    assert!(listings().is_empty());
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn an_item_offered_in_a_trade_cannot_be_listed_until_the_trade_ends() {
     let (shard, guid, account, auctioneer) = auction_fixture("auction-offered-item");
     shard.assert_call(

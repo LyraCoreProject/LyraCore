@@ -536,7 +536,8 @@ A batch may respawn at most **2,000 creatures**, summed across its affected entr
 Refusal names the edit index, the entry that crossed the limit and the cap. A batch over the cap
 is refused in full before any despawn. Repeating an entry in the batch counts its creatures once.
 `pass_respawn` still rebuilds at most 256 creatures per 500 ms creature tick, so a full batch
-needs at least eight ticks, about four seconds. Other due spawns may delay the new lives.
+needs at least eight ticks, about four seconds. In a [dozing Shard](schema.md#a-dozing-shard) the
+first batch can come up to four seconds later. Other due spawns may delay the new lives.
 The cap is a count limit, not a time limit. It covers the largest vmangos source count for one entry, 1,129 positions.
 
 Creature level-stat rows stay unchanged. The catalogue uses stored stats only while their

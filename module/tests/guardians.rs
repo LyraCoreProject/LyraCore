@@ -139,6 +139,40 @@ fn guardians_attack_players_survive_owner_death_and_expire_in_combat() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_guardian_without_a_lifetime_runs_no_timer_and_leaves_an_owner_out_of_range() {
+    let (shard, owner) = stage(0);
+    let timers = || {
+        let mut ids: Vec<u64> = shard
+            .query_rows("SELECT scheduled_id FROM game_creature_ai_summon_expiry")
+            .iter()
+            .map(|row| support::number(row, "scheduled_id"))
+            .collect();
+        ids.sort_unstable();
+        ids
+    };
+    std::thread::sleep(Duration::from_secs(1));
+    let armed = timers();
+    assert_eq!(armed.len(), 2);
+    std::thread::sleep(Duration::from_secs(2));
+    assert_eq!(timers(), armed, "a guardian's timer waits for a real end");
+
+    let at = &shard.query_rows(&format!(
+        "SELECT x FROM game_world_entity WHERE guid = {owner}"
+    ))[0];
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET simulation_indexed = false, x = {} WHERE guid = {owner}",
+        support::number::<f32>(at, "x") + 150.0
+    ));
+    assert!(poll_until(Duration::from_secs(5), || shard
+        .query_rows(&format!(
+            "SELECT guid FROM game_world_entity WHERE owner_guid = {owner}"
+        ))
+        .is_empty()));
+    assert!(timers().is_empty());
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn fifteen_guardians_allow_a_full_cast_and_more_than_fifteen_prevent_another() {
     for (amount, total) in [(1, 16), (2, 17)] {
         let (shard, owner) = stage(0);

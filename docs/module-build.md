@@ -3,8 +3,9 @@
 `module/build.rs` discovers Package modules and the markers in `module/src/` and each installed
 `packages/<name>/src/`, and generates registration arrays in `$OUT_DIR`. It fails the build on a
 malformed marker, a missing table or primary key, or a Package table that sets its own `name`
-(Package Teardown addresses tables by accessor); `module/tests/build_script.rs` covers these. Core
-ships no enabled Packages. Read `build.rs` for the markers and the generated files.
+(Package Teardown addresses tables by accessor);
+`crates/lyracore-source-scan/tests/package_api_lint.rs` runs the tests of these. Core ships no enabled
+Packages. Read `build.rs` for the markers and the generated files.
 
 A delete marker must use `sweep_delete_<table_accessor>` and a transport marker
 `sweep_transfer_<table_accessor>`; prefix stripping derives the table names. The

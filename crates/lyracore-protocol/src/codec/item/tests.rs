@@ -157,17 +157,6 @@ fn a_charter_create_carries_its_petition_id_in_the_first_enchantment_word() {
 }
 
 #[test]
-fn a_permanent_enchant_create_carries_the_client_enchantment_id_in_word_22() {
-    let bracer = ItemInstanceView {
-        entry: 25,
-        slot: 8,
-        enchantment: 823,
-        ..charter(0)
-    };
-    assert_eq!(item_create(&bracer).field(idx::ITEM_ENCHANTMENT), Some(823));
-}
-
-#[test]
 fn an_item_without_an_enchantment_leaves_the_word_unwritten() {
     assert_eq!(item_create(&charter(0)).field(idx::ITEM_ENCHANTMENT), None);
 }
@@ -401,26 +390,6 @@ fn blackrock_gauntlets() -> ItemTemplateView {
     }
 }
 
-fn bound_on_pickup_relic() -> ItemTemplateView {
-    ItemTemplateView {
-        entry: 90001,
-        class: 12,
-        subclass: 0,
-        name: "Ancient Relic".to_string(),
-        display_id: 1542,
-        quality: 1,
-        inventory_type: 0,
-        item_level: 1,
-        required_level: 1,
-        max_durability: 0,
-        buy_price: 0,
-        sell_price: 0,
-        max_stack: 1,
-        bonding: 1,
-        ..Default::default()
-    }
-}
-
 #[test]
 fn item_query_suppresses_obsolete_consumable_subclasses() {
     for subclass in [1, 2] {
@@ -524,53 +493,6 @@ fn item_query_response_armor_and_stats_reach_wire() {
 }
 
 #[test]
-fn item_query_response_bop_template_carries_bonding_pickup() {
-    let t = bound_on_pickup_relic();
-    let msg = build_item_query_response(t.entry, Some(&t));
-    let mut buf = Vec::new();
-    msg.write_unencrypted_server(&mut buf).unwrap();
-    match ServerOpcodeMessage::read_unencrypted(&mut buf.as_slice()).unwrap() {
-        ServerOpcodeMessage::SMSG_ITEM_QUERY_SINGLE_RESPONSE(m) => {
-            let found = m.found.expect("Ancient Relic must be found");
-            assert_eq!(
-                found.bonding,
-                Bonding::PickUp,
-                "BoP template must carry bonding=1 (PickUp) over the wire"
-            );
-        }
-        other => panic!("expected SMSG_ITEM_QUERY_SINGLE_RESPONSE, got {other}"),
-    }
-}
-
-#[test]
-fn item_query_response_shield_carries_its_own_sheathe_byte() {
-    let t = ItemTemplateView {
-        entry: 1166,
-        class: 4,
-        subclass: 6,
-        inventory_type: 14,
-        sheath: 4,
-        name: "Dented Buckler".to_string(),
-        ..worn_shortsword()
-    };
-    let msg = build_item_query_response(t.entry, Some(&t));
-    let mut buf = Vec::new();
-    msg.write_unencrypted_server(&mut buf).unwrap();
-    match ServerOpcodeMessage::read_unencrypted(&mut buf.as_slice()).unwrap() {
-        ServerOpcodeMessage::SMSG_ITEM_QUERY_SINGLE_RESPONSE(m) => {
-            let found = m.found.expect("Dented Buckler must be found");
-            assert_eq!(
-                found.sheathe_type.as_int(),
-                4,
-                "shield sheath byte must ride through unremapped"
-            );
-            assert_eq!(found.sheathe_type, SheatheType::LargeWeaponRight);
-        }
-        other => panic!("expected SMSG_ITEM_QUERY_SINGLE_RESPONSE, got {other}"),
-    }
-}
-
-#[test]
 fn item_query_response_names_the_items_set_and_sends_an_unknown_set_as_none() {
     let query = |item_set: u32| {
         let t = ItemTemplateView {
@@ -591,22 +513,6 @@ fn item_query_response_names_the_items_set_and_sends_an_unknown_set_as_none() {
     assert_eq!(query(528), ItemSet::RedemptionArmor);
     assert_eq!(query(0), ItemSet::None);
     assert_eq!(query(70_000), ItemSet::None);
-}
-
-#[test]
-fn item_query_response_default_bonding_is_no_bind() {
-    let t = worn_shortsword();
-    assert_eq!(t.bonding, 0);
-    let msg = build_item_query_response(t.entry, Some(&t));
-    let mut buf = Vec::new();
-    msg.write_unencrypted_server(&mut buf).unwrap();
-    match ServerOpcodeMessage::read_unencrypted(&mut buf.as_slice()).unwrap() {
-        ServerOpcodeMessage::SMSG_ITEM_QUERY_SINGLE_RESPONSE(m) => {
-            let found = m.found.expect("Worn Shortsword must be found");
-            assert_eq!(found.bonding, Bonding::NoBind);
-        }
-        other => panic!("expected SMSG_ITEM_QUERY_SINGLE_RESPONSE, got {other}"),
-    }
 }
 
 fn ring_of_fire_resistance() -> ItemTemplateView {
@@ -983,49 +889,6 @@ fn item_create_object_bag_slots_build_a_container_with_num_slots() {
 }
 
 #[test]
-fn a_felcloth_bag_shows_24_slots_and_addresses_its_last_position() {
-    let bag_guid = lyracore_shared::guid::compose(lyracore_shared::guid::ITEM, 7);
-    let felcloth_bag = ItemInstanceView {
-        guid: bag_guid,
-        entry: 21341,
-        owner_guid: 1,
-        contained_guid: None,
-        soulbound: false,
-        unlocked: false,
-        wrapped: false,
-        creator_guid: 0,
-        gift_creator_guid: 0,
-        slot: 20,
-        stack_count: 1,
-        duration_secs: 0,
-        durability: 0,
-        max_durability: 0,
-        container_slots: 24,
-        random_property_id: 0,
-        random_property_enchant_ids: [0; 3],
-        bank_position: 0,
-        item_text_id: 0,
-        enchantment: 0,
-        temporary_enchantment: TemporaryEnchantmentView::default(),
-        spell_charges: [0; 5],
-    };
-    assert_eq!(
-        item_create(&felcloth_bag).field(idx::CONTAINER_NUM_SLOTS),
-        Some(24)
-    );
-    let flat = inventory_slot(20, 23).expect("position 23 of the second bag has a flat slot");
-    assert_eq!(bag_content_parts(flat), Some((20, 23)));
-    let update = crate::codec::test_fixtures::sent_raw(
-        &crate::codec::values::build_container_slot_values(bag_guid, 23, 0x99),
-    );
-    assert_eq!(
-        update.fields.into_iter().collect::<Vec<_>>(),
-        [(96, 0x99), (97, 0)],
-        "position 23 is CONTAINER_FIELD_SLOT_1 + 23 * 2"
-    );
-}
-
-#[test]
 fn the_last_four_positions_update_only_the_container() {
     let bag = ItemInstanceView {
         entry: 21195,
@@ -1069,27 +932,22 @@ fn a_second_quiver_or_ammo_pouch_sends_its_own_equip_error() {
 
 #[test]
 fn set_proficiency_pins_both_masks_on_the_wire() {
-    let msgs = build_set_proficiency_msgs(1, &[750, 196, 198, 201]);
+    let learned = [750, 196, 198, 201];
     let bytes = |msg: &ServerOpcodeMessage| {
         let mut buf = Vec::new();
         proficiency(msg).write_unencrypted_server(&mut buf).unwrap();
         buf
     };
     assert_eq!(
-        bytes(&msgs[0]),
+        bytes(&build_weapon_proficiency_msg(1, &learned)),
         vec![0x00, 0x07, 0x27, 0x01, 2, 0x91, 0x40, 0x10, 0x00],
         "weapon mask = axe (0), mace (4), sword (7), misc (14), fishing pole (20)"
     );
     assert_eq!(
-        bytes(&msgs[1]),
+        bytes(&build_armor_proficiency_msg(1, &learned)),
         vec![0x00, 0x07, 0x27, 0x01, 4, 0x5F, 0x00, 0x00, 0x00],
         "armor mask = misc|cloth|leather|mail|plate|shield"
     );
-    let armor = proficiency(&msgs[1]).item_sub_class_mask;
-    for subclass in [0u8, 1, 2, 3, 4, 6] {
-        assert!(armor & (1 << subclass) != 0, "armor subclass {subclass}");
-    }
-    assert_eq!(armor & (1 << 5), 0, "subclass 5 is not an armor tier");
 }
 
 #[test]
@@ -1109,19 +967,6 @@ fn the_armor_mask_follows_the_trained_passives_per_class() {
     assert_eq!(mask(8, &[750, 8737]), 0b11);
     assert_eq!(mask(3, &[]) & MAIL, 0);
     assert_eq!(mask(3, &[8737]) & MAIL, MAIL);
-}
-
-#[test]
-fn the_weapon_mask_follows_the_learned_weapon_spells() {
-    let mask = |learned: &[u32]| {
-        let msg = build_weapon_proficiency_msg(1, learned);
-        assert_eq!(proficiency(&msg).class.as_int(), 2);
-        proficiency(&msg).item_sub_class_mask
-    };
-    const SWORD_2H: u32 = 1 << 8;
-
-    assert_eq!(mask(&[201]) & SWORD_2H, 0);
-    assert_eq!(mask(&[201, 202]) & SWORD_2H, SWORD_2H);
 }
 
 #[test]

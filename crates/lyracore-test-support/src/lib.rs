@@ -230,7 +230,11 @@ impl Standalone {
         };
         standalone.wait_for_server();
         drop(startup);
-        (_, standalone.owner_token) = standalone.issue_identity();
+        standalone.owner_token = match native_host() {
+            Some(_) => fs::read_to_string(standalone.data_dir.join(OPERATOR_TOKEN))
+                .expect("the Native Host wrote no Operator token"),
+            None => standalone.issue_identity().1,
+        };
         standalone
     }
 
@@ -329,7 +333,7 @@ impl Standalone {
 
     pub fn publish_module_bytes(&mut self, wasm: &[u8]) {
         let database = self.database.clone();
-        self.publish(&database, wasm, true);
+        self.publish(&database, wasm);
     }
 
     /// `Err` holds the node's refusal; under `BreakClients` a node that plans no migration panics.
@@ -339,13 +343,7 @@ impl Standalone {
         policy: MigrationPolicy,
     ) -> Result<(), String> {
         let database = self.database.clone();
-        self.try_publish(&database, wasm, true, policy)
-    }
-
-    /// Publishes without a token, so the Shard's owner is an identity nobody holds.
-    pub fn publish_module_anonymous(&mut self) {
-        let database = self.database.clone();
-        self.publish(&database, module_bytes(), false);
+        self.try_publish(&database, wasm, policy)
     }
 
     pub fn publish_named_module_bytes(&mut self, database: &str, wasm: &[u8]) {
@@ -353,7 +351,7 @@ impl Standalone {
             self.storage == Storage::Disk,
             "named databases need durable storage"
         );
-        self.publish(database, wasm, true);
+        self.publish(database, wasm);
     }
 
     pub fn describe(&self) -> serde_json::Value {
@@ -513,6 +511,24 @@ impl Standalone {
         ));
     }
 
+    /// Moves an entered Character by SQL. Its cell and viewer row follow, as they do in the Module.
+    pub fn move_viewer(&self, guid: u64, columns: &str) {
+        self.assert_sql(&format!(
+            "UPDATE game_world_entity SET {columns} WHERE guid = {guid}"
+        ));
+        let at = &self.query_rows(&format!(
+            "SELECT x, y FROM game_world_entity WHERE guid = {guid}"
+        ))[0];
+        let at = |axis: &str| at[axis].parse().expect("a unit has a position");
+        let (grid_x, grid_y) = lyracore_shared::spatial::grid_cell(at("x"), at("y"));
+        self.assert_sql(&format!(
+            "UPDATE game_world_entity SET grid_x = {grid_x}, grid_y = {grid_y}, cell = {} \
+             WHERE guid = {guid}",
+            lyracore_shared::spatial::grid_cell_id(grid_x, grid_y)
+        ));
+        self.assert_call("debug_register_aoi_viewer", &[&guid.to_string()]);
+    }
+
     pub fn assert_sql(&self, query: &str) {
         self.assert_sql_database(&self.database, query);
     }
@@ -526,6 +542,16 @@ impl Standalone {
         .unwrap_or_else(|error| panic!("{error}: {query}"));
         if let Err(error) = self.sql(database, &query, Some(&self.owner_token)) {
             panic!("SQL failed: {error}\n{query}\n{}", self.log_tail());
+        }
+        // The Module does not see an edit by SQL, so it drops what it holds of the units.
+        const FORGET: &str = "debug_forget_sight";
+        let schema = self.published_schema(database);
+        if schema.reducers.contains_key(FORGET) {
+            let forgotten = self.call_database(database, FORGET, &[]);
+            // Nobody has entered the World before the claim, so the Module holds nothing.
+            if !String::from_utf8_lossy(&forgotten.stderr).contains("operator not claimed") {
+                self.assert_ok(&forgotten);
+            }
         }
     }
 
@@ -586,9 +612,8 @@ impl Standalone {
         );
     }
 
-    fn publish(&mut self, database: &str, wasm: &[u8], owned: bool) {
-        if let Err(refusal) = self.try_publish(database, wasm, owned, MigrationPolicy::BreakClients)
-        {
+    fn publish(&mut self, database: &str, wasm: &[u8]) {
+        if let Err(refusal) = self.try_publish(database, wasm, MigrationPolicy::BreakClients) {
             panic!("{refusal}\n{}", self.log_tail());
         }
     }
@@ -597,10 +622,9 @@ impl Standalone {
         &mut self,
         database: &str,
         wasm: &[u8],
-        owned: bool,
         policy: MigrationPolicy,
     ) -> Result<(), String> {
-        let token = owned.then_some(self.owner_token.as_str());
+        let token = Some(self.owner_token.as_str());
         let node = |method: &str, path: &str, body: &[u8]| {
             lyracore_http::request(&self.address, method, path, token, None, body).unwrap_or_else(
                 |error| {
@@ -750,6 +774,14 @@ impl Drop for Standalone {
     }
 }
 
+/// The Native Host that runs the fixtures in place of the upstream standalone, if one is named.
+fn native_host() -> Option<OsString> {
+    std::env::var_os("LYRACORE_TEST_NATIVE_HOST").filter(|path| !path.is_empty())
+}
+
+/// The file in a data directory where a Native Host leaves the Operator's token.
+const OPERATOR_TOKEN: &str = "operator-token";
+
 fn spawn_node(
     spacetime: &OsString,
     cli_config: &Path,
@@ -765,19 +797,32 @@ fn spawn_node(
         .open(log_path)
         .expect("failed to open the standalone log");
     let log_err = log.try_clone().expect("failed to share the standalone log");
-    let mut command = Command::new(spacetime);
-    command
-        .args(["--config-path", cli_config.to_str().unwrap()])
-        .args([
-            "start",
-            "--listen-addr",
-            address,
-            "--data-dir",
-            data_dir.to_str().unwrap(),
-            "--jwt-key-dir",
-            signing_key_dir.to_str().unwrap(),
-            "--non-interactive",
-        ]);
+    let mut command = match native_host() {
+        Some(host) => {
+            let mut command = Command::new(host);
+            // Development reload loads a published Module once, where upstream loads it four times.
+            command.env("LYRACORE_NATIVE_DEV", "1").env(
+                "LYRACORE_NATIVE_OPERATOR_TOKEN",
+                data_dir.join(OPERATOR_TOKEN),
+            );
+            command
+        }
+        None => {
+            let mut command = Command::new(spacetime);
+            command.args(["--config-path", cli_config.to_str().unwrap()]);
+            command
+        }
+    };
+    command.args([
+        "start",
+        "--listen-addr",
+        address,
+        "--data-dir",
+        data_dir.to_str().unwrap(),
+        "--jwt-key-dir",
+        signing_key_dir.to_str().unwrap(),
+        "--non-interactive",
+    ]);
     if storage == Storage::Memory {
         command.arg("--in-memory");
     }

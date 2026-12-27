@@ -50,8 +50,10 @@ implemented. Source code is read as a reference and never copied.
 
 The port preserves supported behavior where vmangos supplies equivalent data. Accepted omissions
 include creatures whose behavior lives in C++ AI, absent source rules and refused translations.
-The generated per-creature ledger records causes and marks playable content. Additional unsupported
-source behavior appears in the Compatibility Manifest and the unsupported behavior ledger.
+The generated
+[per-creature ledger](https://github.com/LyraCoreProject/LyraCore/blob/886389d829c073eec7ad14cb6aa2da1dec6e3b45/conformance/unsupported-vmangos.md)
+recorded causes and marked playable content. Additional unsupported source behavior appears
+in the Compatibility Manifest and the unsupported behavior ledger.
 
 A source event flag adds a quest requirement only when the scoped import emits working EventAI or
 script credit. Otherwise normal objectives retain their completion path. Previously script-gated

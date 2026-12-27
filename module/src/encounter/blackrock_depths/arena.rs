@@ -22,10 +22,12 @@ const GATES: [u32; 4] = [161525, 161522, 161524, 161523];
 const CROWD: [u32; 7] = [8916, 8896, 8902, 8904, 8893, 8894, 8895];
 const MONSTERS: [u32; 6] = [8925, 8926, 8927, 8928, 8933, 8932];
 
+pub(crate) fn may_hide(u: &WorldEntity) -> bool {
+    u.entry == GRIMSTONE && u.map_id == MAP
+}
+
 pub(crate) fn hidden(ctx: &ReducerContext, u: &WorldEntity) -> bool {
-    u.entry == GRIMSTONE
-        && u.map_id == MAP
-        && get_encounter_state(ctx, u.instance_id, BRD | 249) == ENCOUNTER_IN_PROGRESS
+    may_hide(u) && get_encounter_state(ctx, u.instance_id, BRD | 249) == ENCOUNTER_IN_PROGRESS
 }
 
 fn spectator(entry: u32, x: f32, y: f32, z: f32) -> bool {
@@ -196,11 +198,12 @@ fn finish(ctx: &ReducerContext, i: u64) {
         {
             crate::quest::credit_kill(ctx, p.guid, 16166, 0);
         }
+        // ScriptedInstance::DoRespawnGameObject defaults to one minute.
         let _ = crate::gameobject::summon_from_relay(
             ctx,
             (MAP, i),
             packed_gameobject_spawn_guid(399068),
-            0,
+            60,
         );
     }
 }

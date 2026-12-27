@@ -74,9 +74,8 @@ pub(crate) fn accept_listing(
     let mut listing = listing_from_receipt(receipt).listing;
     listing.snapshot.dynflags = dynflags;
     let id = insert_active_auction(ctx, &listing);
-    ctx.db
-        .game_auction_operation_receipt()
-        .insert(receipt_from_listing(listing, id));
+    store_receipt(ctx, receipt_from_listing(listing, id))
+        .expect("the Realm Shard accepts a Listing operation once");
     id
 }
 

@@ -121,6 +121,12 @@ pub(crate) fn members(ctx: &ReducerContext, instance: u64, leader: u64) -> Vec<C
     rows
 }
 
+/// Whether a script changed the group of this creature.
+pub(super) fn changed(ctx: &ReducerContext, guid: u64) -> bool {
+    let changes = ctx.db.game_patrol_member();
+    changes.creature_guid().find(guid).is_some()
+}
+
 fn store(ctx: &ReducerContext, instance_id: u64, row: CreatureFormation) {
     let Some(creature_guid) = local(ctx, instance_id, row.source_guid) else {
         return;

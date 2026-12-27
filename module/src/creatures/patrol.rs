@@ -187,7 +187,14 @@ fn a_shared_evade_counts_as_the_leaders_only_when_the_leader_can_evade() {
 
 fn summoned_squad(ctx: &ReducerContext, guid: u64) -> Option<(CreatureFormation, Vec<u64>)> {
     let unit = crate::pass::unit(ctx, guid)?;
-    let entry = unit.entry;
+    summoned_squad_of(ctx, &unit)
+}
+
+fn summoned_squad_of(
+    ctx: &ReducerContext,
+    unit: &crate::WorldEntity,
+) -> Option<(CreatureFormation, Vec<u64>)> {
+    let (guid, entry) = (unit.guid, unit.entry);
     match entry {
         thunderbrew::HURLEY | thunderbrew::CRONY => thunderbrew::squad(ctx, guid, unit.instance_id),
         super::demetria::DEMETRIA | super::demetria::TROOPER => {
@@ -205,6 +212,13 @@ fn summoned_squad(ctx: &ReducerContext, guid: u64) -> Option<(CreatureFormation,
 pub(crate) fn group_leader(ctx: &ReducerContext, guid: u64) -> Option<u64> {
     slot(ctx, guid)
         .or_else(|| summoned_squad(ctx, guid).map(|(member, _)| member))
+        .map(|member| member.leader_guid)
+}
+
+/// `group_leader` for a unit whose row the caller holds.
+pub(crate) fn group_leader_of(ctx: &ReducerContext, unit: &crate::WorldEntity) -> Option<u64> {
+    slot(ctx, unit.guid)
+        .or_else(|| summoned_squad_of(ctx, unit).map(|(member, _)| member))
         .map(|member| member.leader_guid)
 }
 
@@ -297,6 +311,19 @@ pub(crate) fn living_peer(
         })
 }
 
+/// The unit that an authored spawn of the open world is now. A population can bring it up as a copy
+/// with another entry.
+pub(super) fn unit_of(ctx: &ReducerContext, source: u64) -> Option<u64> {
+    let copies = ctx.db.game_creature_spawn().by_source_guid().filter(source);
+    std::iter::once(source)
+        .chain(
+            copies
+                .filter(|spawn| spawn.instance_id == 0)
+                .map(|spawn| spawn.guid),
+        )
+        .find(|&guid| crate::pass::unit(ctx, guid).is_some())
+}
+
 pub(crate) fn group_dead(ctx: &ReducerContext, member: &crate::WorldEntity, leader: u64) -> bool {
     !members(ctx, member.instance_id, leader)
         .into_iter()
@@ -344,7 +371,7 @@ pub(super) fn apply_step(ctx: &ReducerContext, mut creature: crate::WorldEntity,
     let creature_guid = creature.guid;
     creature.wp_target = step.cursor;
     if step.hold_ms != 0 {
-        creature.leg_ends_ms = crate::time::now_ms_u32(ctx).wrapping_add(step.hold_ms);
+        creature.leg_ends_ms = super::ai::wait_ends_ms(crate::time::now_ms_u32(ctx), step.hold_ms);
     }
     if let Some(facing) = step.facing {
         super::leg::face(ctx, &mut creature, facing);
