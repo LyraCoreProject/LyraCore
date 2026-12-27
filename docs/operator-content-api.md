@@ -255,9 +255,7 @@ makes the creature.
 
 On a map with Instance populations (dungeons and battlegrounds), the spawn row at instance zero stays
 dormant. Each new Instance copies it when the Instance is created. A running Instance keeps its old
-copies until it resets, except after a delete. An Instance copies only doors, buttons, chests and
-goobers among gameobjects, so another gameobject type created on such a map never shows in an
-Instance.
+copies until it resets, except after a delete. An Instance copies gameobjects of every type.
 
 **Gameobject update.** The Module removes the old object the way a Relay despawn does
 (`despawn_from_relay`): its loot, open Loot Windows, unlock state, trap cooldown, collider and row.
