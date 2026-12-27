@@ -277,8 +277,9 @@ and say why you need it.
 
 Open an issue with the bug template: what you did, what you saw, and your Release version, or the commit
 and `./lyracore doctor` output of a Source Checkout. If you know what 1.12.1 does instead, say so.
-[`SUPPORT.md`](SUPPORT.md) says what is in scope. A coding agent in a Source Checkout can follow
-[`docs/triage.md`](docs/triage.md) to find the cause and draft the report.
+[`SUPPORT.md`](SUPPORT.md) says what is in scope. A coding agent can
+[find the cause and draft the report](SUPPORT.md#let-your-coding-agent-look-into-it), for a Release or a
+Source Checkout.
 
 Never report a security problem in a public issue. [`SECURITY.md`](SECURITY.md) says how to report one.
 
