@@ -45,6 +45,13 @@ fn deep_wounds_scales_the_average_before_dividing_into_four_ticks() {
 }
 
 #[test]
+fn deep_wounds_averages_the_decimal_off_hand_range() {
+    // A 50-52 off hand at 1.4 s with 22 attack power: (50 + 2.2) / 2 to (52 + 2.2) / 2.
+    // 60% of the 26.6 average is 3.99 a tick; the whole points 26-28 would give 4.05.
+    assert_eq!(wound_tick(3, [26.1, 27.1]), 3);
+}
+
+#[test]
 fn swing_time_uses_the_interval_at_the_last_swing_and_handles_clock_wrap() {
     let remaining = |now, last_ms, interval_ms, current| {
         empty_clock().wait_ms(

@@ -616,8 +616,8 @@ mod tests {
                 );
             }
         }
-        let below_a_point = weapon_sheet_range(408.6, Some((0, 0, 2000)), 0);
-        assert_eq!(whole_points(below_a_point), (58, 58));
+        let fractional = weapon_sheet_range(408.6, Some((0, 0, 2000)), 0);
+        assert_eq!(whole_points(fractional), (58, 58));
     }
 
     #[test]
