@@ -56,6 +56,9 @@ player:
 lyracore account create NAME
 ```
 
+The command refuses a name that exists. To set a new password for a player, run
+`lyracore account password NAME`.
+
 You set each player's password, so ask them for one that they use nowhere else.
 
 ## Configure the clients
@@ -96,6 +99,46 @@ Requirements and limits:
   [Windows guide](./windows.md#the-client-says-unable-to-connect) shows the setting. We have not
   tested this.
 
+## Battlegrounds with a small group
+
+A match starts only when each side has a minimum number of players in the queue. The import takes
+these numbers from vMaNGOS:
+
+| Battleground | `kind` | Minimum per side | Maximum per side | Levels |
+| --- | --- | --- | --- | --- |
+| Alterac Valley | 1 | 20 | 40 | 51 to 60 |
+| Warsong Gulch | 2 | 4 | 10 | 10 to 60 |
+| Arathi Basin | 3 | 6 | 15 | 20 to 60 |
+
+To start a match with fewer players, lower the minimum. This command sets Warsong Gulch to one
+player per side. For another battleground, use its `kind`. Run it in the project folder, or with
+`./lyracore` in a Source Checkout:
+
+```bash
+lyracore sql "UPDATE game_battleground_template SET min_players_per_team = 1 WHERE kind = 2"
+```
+
+The Realm needs no restart. The queue looks for a match when a player joins or leaves it. If enough
+players already wait, one of them must leave the queue and join it again. The next `lyracore import`
+sets the minimum back, so run the command again after it.
+
+The same number also controls the early end of a running match. In Warsong Gulch and Arathi Basin,
+if a side stays below the minimum for five minutes, the match ends.
+
+These rules still apply:
+
+- **Both factions.** At least one Alliance and one Horde Character must join the queue.
+- **Same level range.** Players in different ranges never meet. The ranges hold ten levels, counted
+  from the lowest level of the battleground: 10 to 19 and 20 to 29 in Warsong Gulch, for example. In
+  Warsong Gulch and Arathi Basin, level 60 is a range of its own. Alterac Valley has one range. A
+  player with GM commands can set a level with [`.level`](./commands.md#gm-level-1-and-above).
+- **Close sides.** If one side has many more players, some of them wait. If a Group makes its side
+  larger than the other by three or more players, no match starts.
+- **Deserter.** A player who leaves a match before it ends gets the Deserter debuff and cannot join
+  a queue while it lasts.
+- **Full world.** Use the default `full-world` import. `alliance-single` does not include the
+  battleground maps.
+
 ## Security
 
 A LAN Realm is for people you trust. Never expose ports 3000, 3724 or 8085 to the internet, and never
@@ -112,16 +155,14 @@ The HTTP port is for the Operator. Game clients never use it.
 - It refuses a request that the browser marks as coming from a web page on another site.
 - It refuses a request that is not addressed to `localhost`, a loopback address or the address it
   listens on.
-- Browsers do not mark a plain `GET`, such as a request for an image. The port answers such a request,
-  but the web page cannot read the answer.
-- Only the Operator can create a database through it.
+- It refuses every program and user on the same machine that does not send the Operator's token. Without
+  the token it answers only a health check (`/v1/ping`), the name and identity of the Realm's database,
+  a browser's question about which requests a page may send, and a call from one Shard to another, which
+  must carry a token that this Host signed.
 - Debug commands are still compiled into every 0.1 Release. They can change Characters and the world, and
   each one requires the Operator's identity.
 - A Package that contains Rust can add commands of its own. Core does not check those commands, so read
   them before you run a Source Checkout, or build a Custom Release, with such a Package.
-- Other programs and users on the same machine can still connect to the port. They can read
-  Characters, mail and nearby chat without a password. Run the Realm on a machine whose users you
-  trust.
 
 ### Operator credentials
 

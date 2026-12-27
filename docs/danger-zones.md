@@ -809,7 +809,7 @@ SELECT id, money, cod, item_entry FROM game_mail WHERE recipient_guid = N;
 ```
 
 ```
-spacetime call <shard> operator_delete_oldest_mail 'N' <count> false
+spacetime --config-path .lyracore/native-cli.toml call -s http://127.0.0.1:3000 <shard> operator_delete_oldest_mail 'N' <count> false
 ```
 
 With `false` it deletes only plain letters, oldest first, each with its Mail Timer and Item Text,
@@ -1824,9 +1824,9 @@ the wait to the next due tick.
 The row stays an interval because SpacetimeDB 2.14 deletes a fired one-shot row even when the
 reducer traps, which would leave the flyer hanging in the air until it logs in again. A trapped
 firing rolls back its rewrite, so the interval row keeps its old wait and fires again after it. A
-rewritten row has a new hash, so the scheduler queues only the new wait. A firing rewrites the row
-as its last write: the scheduler takes a rewrite's queue entry before the transaction commits, and a
-trap after the rewrite can leave that stale entry in place of the retry.
+rewritten row has a new hash, so the scheduler queues only the new wait. An unpatched Host queues
+the new wait during the call, and a rollback then stops the timer.
+[`timer-rollback.patch`](../native-host/timer-rollback.patch) queues it only if the call commits.
 
 ### Trainer learn target migration
 
@@ -2164,6 +2164,10 @@ table changes, so World Sessions stay connected.
 - **`spacetime sql`:** no `ORDER BY`, no `IN` or subqueries, no `Timestamp` or `Identity`
   literal. On 2.5 a range filter on a single column could wrongly return 0 rows; use a histogram
   or `COUNT`. To load a `Timestamp` column, go through a reducer that stamps `ctx.timestamp`.
+- **A raw SQL edit of a unit, a leg or an Aura shows late.** The Module holds what a sight check asks
+  of the units near players (`module/src/aoi/held.rs`) and does not see the edit. It reads the rows
+  again within 10 seconds, and shows the change at the next move of a player or the unit. Tests that
+  edit these rows call `debug_forget_sight`; `Standalone::assert_sql` and `Host.sql` do so.
 - **`spacetime sql` prints whole floats without a decimal point.** A regex that reads a coordinate
   back needs `-?[0-9]+(\.[0-9]+)?`, or a Character parked at exactly `x=-8890.0` fails every
   "did it arrive" poll.
@@ -2261,6 +2265,10 @@ sudo systemctl status spacetimedb-standalone
 sudo journalctl -u spacetimedb-standalone --no-pager -n 100
 sudo tail -n 100 /var/log/lyracore/spacetimedb-standalone.log
 ```
+
+`lyracore` commands that use the Realm, such as `sql`, `account` and `import`, refuse a node that runs as
+another user, and this unit runs as `lyracore`.
+[Publish and restart](native-operations.md#publish-and-restart) says what to use instead.
 
 After you replace the binary, restart the unit and repeat those checks. Never delete
 `/var/lib/lyracore/spacetimedb` during an upgrade: it is the node's database state. The unit binds

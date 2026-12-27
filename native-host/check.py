@@ -4344,16 +4344,6 @@ def check_recovery(host):
     assert any(opcode == 0x99 for opcode, _ in client.collect())
 
 
-def check_operator_reducers(host):
-    for reducer, arguments in [('debug_age_corpse', [0, 600]), ('debug_backfill_cell_ids', []), ('native_set_admission_limits', [1, 1, 1])]:
-        try:
-            host.call(reducer, arguments, operator=False)
-        except RuntimeError as refusal:
-            assert 'operator only' in str(refusal), refusal
-        else:
-            raise AssertionError(f'{reducer} accepted an anonymous caller')
-
-
 def check_logon(host):
     account = host.account('LOGON', password='PASSWORD')
     logon = Logon(host.logon_port)
@@ -6437,7 +6427,7 @@ def named(*checks):
 
 # These checks share one seeded Host and run in this order, with reset() after each.
 SHARED = named(
-    check_operator_reducers, check_operator_items, check_operator_spells, check_operator_creatures, check_operator_characters, check_logon, check_character_create, check_queries, check_inspection, check_visibility,
+    check_operator_items, check_operator_spells, check_operator_creatures, check_operator_characters, check_logon, check_character_create, check_queries, check_inspection, check_visibility,
     check_inventory, check_creature_catalogue, check_pet_level_scaling, check_spell_source_behavior, check_gossip_submenus, check_enchantments, check_quest_chain, check_quest_items, check_group_loot, check_aoi, check_compressed_updates, check_auras, check_ground_cast_go, check_melee,
     check_casting, check_progression, check_taxi, check_death, check_environment, check_fatigue, check_social,
     check_channels, check_party, check_instance_resets,

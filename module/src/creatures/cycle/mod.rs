@@ -5,7 +5,7 @@ use spacetimedb::log;
 use super::ai::{
     aggro_radius, feared_flee_step, finite_point, flee_step, hp_pct_below, is_aggro_candidate,
     leg_in_flight, leg_toward, nearest_waypoint_idx, next_waypoint_idx, spline_t, stealth_response,
-    wander_point, StealthResponse, CHASE_LEASH_SQ, FLEE_LEG_YD, WANDER_RADIUS,
+    wait_ends_ms, wander_point, StealthResponse, CHASE_LEASH_SQ, FLEE_LEG_YD, WANDER_RADIUS,
 };
 use super::cast_condition;
 use super::eventai::{EventAiRequest, MovementInform};
@@ -37,7 +37,9 @@ pub(crate) use ctx::{
     start_follow, start_pet_chase, stealth_relocated, stop_on_stored_leg, unforced_cast_refused,
     visit_autocaster,
 };
-pub(in crate::creatures) use ctx::{selectable_for_attack, set_chase_mode, temporary_arrived};
+pub(in crate::creatures) use ctx::{
+    runs_when_idle, selectable_for_attack, set_chase_mode, temporary_arrived,
+};
 pub(crate) use pet_autocast::PetAutocastSink;
 pub(crate) use spell_list::{ListCaster, ListSlot, ListTimers, ListUnit, SpellListSink, Stance};
 
@@ -277,6 +279,8 @@ pub(crate) struct TickContext {
     pub sense_secs: f32,
     /// `None` on a pass that is not sliced. Its idle creatures set off in the Sense firing.
     pub beat: Option<IdleBeat>,
+    /// Only due work runs: nobody is in the Shard to see a creature act.
+    pub dozing: bool,
     pub scope: TickScope,
 }
 
@@ -1045,6 +1049,9 @@ fn timed<W: CreatureWorld, T>(w: &mut W, pass: &'static str, f: impl FnOnce(&mut
 }
 
 pub(crate) fn run_cycle<W: CreatureWorld>(w: &mut W, tick: TickContext) -> CycleOutcome {
+    if tick.dozing {
+        return run_due_work(w, &tick);
+    }
     let TickSweep {
         active,
         pets,
@@ -1163,6 +1170,18 @@ pub(crate) fn run_cycle<W: CreatureWorld>(w: &mut W, tick: TickContext) -> Cycle
     }
 }
 
+/// Creatures end the leg they are on and then stand still.
+fn run_due_work<W: CreatureWorld>(w: &mut W, tick: &TickContext) -> CycleOutcome {
+    let mut rows = vec![("advance", advance_legs(w, tick) as u64)];
+    rows.extend(w.run_due_world_maintenance());
+    rows.push(("regen*", regenerate(w, &[]) as u64));
+    w.run_package_passes();
+    CycleOutcome {
+        awake: 0,
+        rows_visited: rows,
+    }
+}
+
 fn advance_legs<W: MotionSink>(w: &mut W, tick: &TickContext) -> usize {
     let mut visited = 0usize;
     let mut arrivals = Vec::new();
@@ -1219,7 +1238,7 @@ fn advance_legs<W: MotionSink>(w: &mut W, tick: &TickContext) -> usize {
 // The client refuses zero-length legs below the waypoint arrival threshold.
 const WAYPOINT_ARRIVE_YD: f32 = 0.5;
 
-const PATROL_DISPLACED_SQ: f32 = 1600.0;
+pub(super) const PATROL_DISPLACED_YD: f32 = 40.0;
 
 // Wander legs span the sense cadence, rather than one movement firing.
 const WANDER_HOP_SECS: f32 = MOVE_TICK_SECS * SENSE_EVERY_N_TICKS as f32;
@@ -1337,7 +1356,7 @@ fn patrol_destination<W: IdleSink + MotionSink>(
             facing: here.facing,
             progress: PatrolProgress {
                 reached: here.id,
-                wander_ends_ms: wanders.then(|| tick.now_ms.wrapping_add(here.wait_ms)),
+                wander_ends_ms: wanders.then(|| wait_ends_ms(tick.now_ms, here.wait_ms)),
                 wander_steps: 0,
             },
             script_id: here.script_id,
@@ -1445,7 +1464,7 @@ fn walk_toward_waypoint<W: IdleSink>(w: &mut W, tick: &TickContext, c: &IdleCrea
     }
     let gait = w.idle_gait(c.guid, Gait::Walk);
     let speed = w.speed_of(c.guid, gait);
-    let leg = if dist_sq <= PATROL_DISPLACED_SQ {
+    let leg = if dist_sq <= PATROL_DISPLACED_YD * PATROL_DISPLACED_YD {
         Leg {
             to: (to.x, to.y),
             z_fallback: to.z,

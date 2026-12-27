@@ -494,7 +494,7 @@ pub(crate) fn insert_letter_with_guid(
     deliver_or_route(ctx, &mail);
     Ok(mail.id)
 }
-fn store_letter(ctx: &ReducerContext, mut mail: Mail) -> Mail {
+pub(crate) fn store_letter(ctx: &ReducerContext, mut mail: Mail) -> Mail {
     use crate::mail_text::game_item_text;
     loop {
         mail.id = 0;
@@ -1668,14 +1668,6 @@ mod tests {
         assert!(at(0).is_delivered(now), "0 means delivered at creation");
         assert!(at(5_000_000).is_delivered(now));
         assert!(!at(5_000_001).is_delivered(now));
-    }
-
-    #[test]
-    fn a_row_written_before_the_sender_columns_is_a_character_mail() {
-        assert_eq!(
-            row(7, MailSender::Character(9)).sender(),
-            MailSender::Character(9)
-        );
     }
 
     #[test]

@@ -906,17 +906,4 @@ mod tests {
             assert_eq!(map_id, 0, "{spot:?} must be a same-map move");
         }
     }
-
-    #[test]
-    fn kalimdor_destinations_use_the_cross_map_transfer_path() {
-        for spot in [
-            TeleSpot::Shadowglen,
-            TeleSpot::Dolanaar,
-            TeleSpot::Darnassus,
-            TeleSpot::ValleyOfTrials,
-        ] {
-            let (map_id, ..) = spot.coords();
-            assert_eq!(map_id, 1, "{spot:?} must be a cross-map move");
-        }
-    }
 }

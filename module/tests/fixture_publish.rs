@@ -17,9 +17,8 @@ fn concurrent_fixtures_publish_complete_modules() {
             threads.spawn(move || {
                 ready.wait();
                 standalone.publish_module();
-                let counted = standalone
-                    .query_rows_anonymous("SELECT COUNT(*) AS count FROM game_item_template")
-                    .expect("an anonymous client reads item templates");
+                let counted =
+                    standalone.query_rows("SELECT COUNT(*) AS count FROM game_item_template");
                 assert_eq!(
                     counted[0]["count"], "10",
                     "init seeds six core and four fixture item templates: {counted:?}"

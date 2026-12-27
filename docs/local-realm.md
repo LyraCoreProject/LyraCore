@@ -102,10 +102,16 @@ and deleting the files does not reset the Realm's ownership.
 
 ### Access to the Host
 
-Only the Operator's token can create a database on this Host. The HTTP port refuses:
+The HTTP port refuses:
 
+- requests without the Operator's token, except `/v1/ping`, a lookup of the Shard's name or
+  identity, and a Peer Call with a token that this Host signed
 - requests that a browser marks as coming from a page on another site
 - requests that are not addressed to `localhost`, a loopback address or the Host's own address
+
+`./lyracore` sends the token itself. For the `spacetime` command, pass
+`--config-path .lyracore/native-cli.toml` and the Host's address with `-s http://127.0.0.1:3000`; its own
+login gets [a refusal](./troubleshooting.md#a-command-says-only-the-operator-may-use-this-port).
 
 ### Publishing to another port
 
@@ -159,7 +165,7 @@ its own.
 To update without `lyracore update`:
 
 ```bash
-tag=v0.1.0 # replace with the published Release tag you want
+tag=v0.1.1 # replace with the published Release tag you want
 git fetch origin tag "$tag"
 git checkout --no-overwrite-ignore --detach "refs/tags/$tag"
 ./lyracore dev down && ./lyracore dev up

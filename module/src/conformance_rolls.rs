@@ -785,7 +785,7 @@ mod fixture {
             .find(character_guid)
             .ok_or("roll Character missing")?;
         // Stage a fresh unarmed Unit. Removing the starter sword on a live
-        // Unit clears its base damage, and 50 ms of AP alone rounds to zero.
+        // Unit clears its base damage, and 50 ms of AP alone can round to zero.
         character.main_hand_base_cleared = false;
         character.agility = 100;
         character.health = 1_000_000_000;

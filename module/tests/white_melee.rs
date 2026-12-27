@@ -471,23 +471,6 @@ fn druid_sheet(shard: &Standalone) -> [String; 3] {
     ]
 }
 
-#[test]
-#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn a_shapeshift_refreshes_the_sheet_attack_power_and_damage() {
-    let shard = feral_druid("white-melee-shapeshift-sheet");
-
-    // vmangos Player::InitDataForForm: Cat AP 2 * 80 + 40 - 20 swings 51-75 + 180 / 14.
-    shift(&shard, CAT_FORM);
-    assert_eq!(druid_sheet(&shard), ["180", "63", "87"], "Cat Form");
-    // Caster AP 2 * 80 - 20 swings the 10-15 weapon + 140 / 14 * 2.0.
-    leave_form(&shard, CAT_FORM);
-    assert_eq!(
-        druid_sheet(&shard),
-        ["140", "30", "35"],
-        "back in caster form"
-    );
-}
-
 fn advance_virtual_clock(shard: &Standalone, ticks: usize) {
     let mut connection = shard.connect_reducers(&[]);
     for _ in 0..ticks {

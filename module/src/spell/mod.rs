@@ -43,6 +43,7 @@ pub(crate) use scripted_aura::temporary_health;
 mod self_resurrect;
 pub(crate) mod send_event;
 mod shaman;
+mod sleep;
 pub(crate) mod source_behavior;
 mod spell_modifier;
 pub(crate) mod spellbook;
@@ -108,7 +109,7 @@ pub(crate) use formulas::{
     add_flat_pool_bonus, apply_damage_pct, apply_signed_spell_mod, apply_spell_crit,
     apply_spell_mod, cost_gate_blocks, cost_refusal_reason, damaged_value, drain_shields,
     effect_amount, energized_value, healed_value, level_gate_blocks, rederive_pool, school_index,
-    should_arm_spell_retaliation, DISPEL_MAGIC, DISPEL_POISON,
+    DISPEL_MAGIC, DISPEL_POISON,
 };
 #[cfg(feature = "debug_reducers")]
 pub(crate) use power::spell_crit_bp;
@@ -119,8 +120,8 @@ pub(crate) use rolls::magic_miss_bp;
 pub(crate) use rolls::{can_crit, has_crit_effect, integer_roll};
 pub(crate) use scheduler::is_due_for_expiry;
 pub(crate) use scheduler::{
-    apply_cast_spell_at, do_cancel_aura, do_cancel_cast, do_cast_spell, do_resurrect_response,
-    fire_pending_cast, interrupt_non_melee_spells,
+    apply_cast_spell_at, aura_pass, do_cancel_aura, do_cancel_cast, do_cast_spell,
+    do_resurrect_response, fire_pending_cast, interrupt_non_melee_spells,
 };
 pub use scheduler::{fire_spell_impact, tick_auras, tick_ground_areas};
 pub(crate) use school_immunity::{

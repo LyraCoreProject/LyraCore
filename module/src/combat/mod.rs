@@ -49,12 +49,12 @@ pub(crate) use tables::PURSUIT_WINDOW_MS;
 
 pub(crate) use area_target::{
     area_may_harm, area_may_help, faction_reaction, flags_allow_harm, flags_allow_help,
-    immune_to_area, is_totem, object_may_help, reaction_to, spell_targetable, targetable_by,
-    valid_attack_target,
+    immune_to_area, is_friendly_to, is_totem, object_may_help, reaction_to, spell_targetable,
+    targetable_by, valid_attack_target,
 };
 pub use engage::AttackStart;
 pub(crate) use engage::{
-    answer_creature_assistance, answer_creature_help, apply_start_attack,
+    answer_creature_assistance, answer_creature_help, answers_attack, apply_start_attack,
     apply_start_ranged_attack, arm_creature_engagement, break_own_attacks, disarm_changed,
     disengage, disengage_keeping_tag, engage_passive_creature, enter_combat, enter_combat_with,
     is_engaged, is_hostile_target, may_harm, may_help, refresh_leash, relation, request_attack,
@@ -69,16 +69,18 @@ pub(crate) use folds::{
     arm_react, attack_power_modifiers, attack_time, base_melee_attack_power, block_cast_spell,
     deal_blocked_spell_damage, default_ammo, effective_crit_percent, effective_ranged_crit_percent,
     effective_swing_time, equipped_offhand_weapon_damage, equipped_ranged_weapon, find_ammo,
-    login_ranged_time, main_hand_sheet, melee_attack_power, melee_attack_power_multiplier,
+    login_ranged_time, main_hand_damage, melee_attack_power, melee_attack_power_multiplier,
     melee_swing_interval, ranged_attack_power_multiplier, ranged_projectile, ranged_swing_interval,
     ranged_values, react_window_active, roll_ranged_swing, roll_swing, seal_holy_on_swing,
-    spend_ranged_ammo, swing_range_ctx, visible_ranged_swing_time, visible_swing_times,
-    weapon_strike_spell_damage, ReactKind, WeaponStrike,
+    spend_ranged_ammo, visible_ranged_swing_time, visible_swing_times, weapon_strike_spell_damage,
+    ReactKind, WeaponStrike,
 };
 
 pub(crate) use energy::regenerate_energy;
 pub(crate) use wear::wear_for_environmental_damage;
 
+#[cfg(feature = "debug_reducers")]
+pub(crate) use folds::swing_range_ctx;
 #[cfg(feature = "debug_reducers")]
 pub(crate) use swing::offhand_swing_range;
 pub(crate) use swing::{
@@ -88,11 +90,10 @@ pub(crate) use swing::{
 pub use swing::{ranged_impact, tick_melee};
 pub(crate) use tables::{
     armor_mitigated, base_melee_attack_power_for, is_rage_user, is_translating, is_wand_user,
-    natural_swing_range_ap, player_swing_range_ap, rage_from_damage, ranged_sheet_values,
-    regen_creature_mana, regen_entity_health, regen_entity_health_in_combat, regen_entity_power,
-    scale_swing_for_rank, swing_time_with_auras, total_attack_power, weapon_swing_range_ap,
-    CreatureManaRegen, RegenWindow, CLASS_DRUID, CREATURE_MELEE_MAX, CREATURE_MELEE_MIN, CRIT_MULT,
-    MELEE_RANGE_SQ, RANGED_INITIAL_SHOT_MS, RANGED_RANGE_SQ,
+    rage_from_damage, ranged_sheet_values, regen_creature_mana, regen_entity_health,
+    regen_entity_health_in_combat, regen_entity_power, scale_swing_for_rank, swing_time_with_auras,
+    total_attack_power, CreatureManaRegen, RegenWindow, CLASS_DRUID, CREATURE_MELEE_MAX,
+    CREATURE_MELEE_MIN, CRIT_MULT, MELEE_RANGE_SQ, RANGED_INITIAL_SHOT_MS, RANGED_RANGE_SQ,
 };
 #[cfg(feature = "debug_reducers")]
 pub(crate) use tables::{regen_health_in_combat, swing_profile};

@@ -167,6 +167,7 @@ mod exploration;
 #[cfg(feature = "debug_reducers")]
 mod debug;
 
+mod doze;
 mod drunk;
 mod duel;
 mod encounter;

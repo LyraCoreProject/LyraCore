@@ -15,6 +15,7 @@ and publishing. [The Package API](./package-api.md) is the authority for the Pac
 | [CONTRIBUTING.md](../CONTRIBUTING.md) | Reference | You file an issue or open a pull request (issue shape, what gets in) |
 | [quickstart.md](./quickstart.md) | How-to | You choose between the Official Release and the source |
 | [quickstart-release.md](./quickstart-release.md) | How-to | You run a Realm from the Official Release and connect a client |
+| [updating.md](./updating.md) | How-to | You move a Realm to a later release, and want the steps for your version |
 | [release-notes-0.1.md](./release-notes-0.1.md) | Reference | You decide whether to run 0.1, or want its known limits |
 | [commands.md](./commands.md) | Reference | You want to know which chat commands work in 0.1 and who can use them |
 | [quickstart-source.md](./quickstart-source.md) | How-to | You set up a Source Checkout, run a local Realm and connect a client |
@@ -26,7 +27,8 @@ and publishing. [The Package API](./package-api.md) is the authority for the Pac
 | [local-realm.md](./local-realm.md) | Reference | You run, update or check a local Realm, or need its files and Operator identity |
 | [troubleshooting.md](./troubleshooting.md) | Runbook | `doctor` fails, or the client does not connect or log in |
 | [windows.md](./windows.md) | How-to | You run the Realm in WSL2 on Windows |
-| [triage.md](./triage.md) | Runbook | An agent helps a user diagnose a local problem |
+| [triage.md](./triage.md) | Runbook | An agent helps someone with a problem: it finds the cause and drafts a report |
+| [agents/triage-cases.md](./agents/triage-cases.md) | Verification | You change the triage playbook and check that agents still follow it |
 | [danger-zones.md](./danger-zones.md) | Reference, authority | You change a schema, publish, or touch a §1 trap |
 | [architecture.md](./architecture.md) | Reference | You need to know where a responsibility lives |
 | [schema.md](./schema.md) | Reference | You add or change a table |

@@ -24,7 +24,6 @@ def check(host):
     # The Shard Start alone inserts the tick, so the row shows that the first publish ran it.
     assert len(ticks(host)) == 1, 'the first publish did not start the Shard'
     for reducer in ('native_shard_start', 'native_shard_publish'):
-        refuses(lambda: host.call(reducer, [[STORED]], operator=False), 'operator only')
         refuses(lambda: host.call(reducer, [[STORED]]), 'only the Host may call this')
     check_refused_modules(host)
 

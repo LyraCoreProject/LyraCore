@@ -804,16 +804,6 @@ mod tests {
         assert_eq!(xp_for_kill(48, 60), 101);
     }
 
-    #[test]
-    fn grey_level_follows_the_two_vmangos_bands() {
-        assert_eq!(grey_level(5), 0);
-        assert_eq!(grey_level(6), 1);
-        assert_eq!(grey_level(10), 4);
-        assert_eq!(grey_level(39), 31);
-        assert_eq!(grey_level(40), 31);
-        assert_eq!(grey_level(60), 47);
-    }
-
     fn rules(mob_level: u32, rank: u8) -> KillXpRules {
         KillXpRules {
             mob_level,

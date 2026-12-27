@@ -246,7 +246,7 @@ pub(crate) fn place(
     }
 }
 
-fn focus(ctx: &ReducerContext, guid: u64) -> Option<GroundArea> {
+pub(crate) fn focus(ctx: &ReducerContext, guid: u64) -> Option<GroundArea> {
     ctx.db
         .game_ground_area()
         .by_caster()
@@ -660,6 +660,7 @@ impl Reach {
                 expires: aura_end(now, area.expires_at, spell.duration_ms, spell.channelled()),
                 relays_overflow: false,
                 triggered: false,
+                aura_triggered: false,
             },
         );
         let given = ctx

@@ -1858,6 +1858,46 @@ pub fn debug_disarm_instance_tick(ctx: &ReducerContext, instance_id: u64) -> Res
     Ok(())
 }
 
+/// Makes the Shard doze now. With a Character in it, the next creature pass wakes it again.
+#[reducer]
+pub fn debug_doze(ctx: &ReducerContext) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
+    crate::doze::doze(ctx);
+    Ok(())
+}
+
+/// Adds `count` copies of a creature's spawn that are due now, as an import into an empty world does.
+#[reducer]
+pub fn debug_queue_respawns(
+    ctx: &ReducerContext,
+    creature_guid: u64,
+    count: u32,
+) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
+    let spawns = ctx.db.game_creature_spawn();
+    let source = spawns
+        .guid()
+        .find(creature_guid)
+        .ok_or_else(|| format!("creature {creature_guid} has no spawn"))?;
+    for copy in 1..=u64::from(count) {
+        spawns.insert(crate::CreatureSpawn {
+            guid: creature_guid + copy,
+            source_guid: creature_guid,
+            respawn_at: crate::time::now(ctx),
+            ..source.clone()
+        });
+    }
+    Ok(())
+}
+
+/// Places the Character's body and then fails, as a refused world entry does.
+#[reducer]
+pub fn debug_fail_player_entity(ctx: &ReducerContext, character_guid: u64) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
+    debug_spawn_player_entity(ctx, character_guid)?;
+    Err("the world entry fails".into())
+}
+
 // SpacetimeDB 2.14 refuses SQL writes to scheduled tables, so durable tests stop schedules here.
 #[reducer]
 pub fn debug_clear_schedule(ctx: &ReducerContext, table: String) -> Result<(), String> {

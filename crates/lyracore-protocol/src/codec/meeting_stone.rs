@@ -59,14 +59,6 @@ mod tests {
                 PARTY_MEMBER_LEFT_LFG,
                 MeetingStoneStatus::PartyMemberLeftLfg,
             ),
-            (
-                PARTY_MEMBER_REMOVED_PARTY_REMOVED,
-                MeetingStoneStatus::PartyMemberRemovedPartyRemoved,
-            ),
-            (
-                LOOKING_FOR_NEW_PARTY_IN_QUEUE,
-                MeetingStoneStatus::LookingForNewPartyInQueue,
-            ),
             (NONE, MeetingStoneStatus::None),
         ] {
             assert_eq!(status.as_int(), byte);

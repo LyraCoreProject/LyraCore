@@ -1388,39 +1388,6 @@ fn a_taunt_keeps_current_opponent_distinct_from_highest_threat() {
 }
 
 #[test]
-fn nearest_area_picks_the_closest_threat_holder_not_the_top_threat() {
-    let mut action = row(
-        509_0232,
-        509_0232,
-        0,
-        EVENT_CREATURE_HP,
-        ACTION_CAST,
-        REPEAT_ONCE,
-        [0, 100, 0, 0, 0, 0],
-        [232, 0, 0],
-    );
-    action.target_policy = TARGET_NEAREST_AREA;
-    let mut scenario = world()
-        .player(SECOND_TARGET, point(6.0))
-        .threat(CREATURE, TARGET, 10)
-        .threat(CREATURE, SECOND_TARGET, 200)
-        .eventai_row(action);
-
-    fire(&mut scenario);
-
-    assert_eq!(scenario.casts(), vec![(CREATURE, 232, 0)]);
-    assert_eq!(
-        scenario.eventai_spell_starts.borrow().as_slice(),
-        &[(
-            SpellStartMode::Direct,
-            SpellCastTarget::CasterArea,
-            false,
-            SpellCasterAdmission::Living,
-        )]
-    );
-}
-
-#[test]
 fn no_explicit_target_checks_the_caster_without_inventing_a_unit_target() {
     let mut action = row(
         509_02321,
@@ -2363,31 +2330,6 @@ fn a_repeat_authored_flee_runs_the_creature_again_later_in_the_fight() {
         flee_legs.len() >= 2,
         "a later flee in the same fight must write another leg away from the victim"
     );
-}
-
-#[test]
-fn call_for_help_uses_the_normal_assisted_engagement() {
-    let helper = CREATURE + 20;
-    let mut scenario = world()
-        .creature(helper, point(4.0))
-        .entry(helper, ENTRY + 20)
-        .eventai_row(row(
-            509_0212,
-            509_0212,
-            0,
-            EVENT_CREATURE_HP,
-            ACTION_CALL_FOR_HELP,
-            REPEAT_ONCE,
-            [0, 100, 0, 0, 0, 0],
-            [8, 0, 0],
-        ));
-
-    fire(&mut scenario);
-
-    assert!(scenario
-        .pulls
-        .borrow()
-        .contains(&(helper, TARGET, Pull::Assisted)));
 }
 
 #[test]

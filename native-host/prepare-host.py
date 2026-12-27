@@ -25,7 +25,7 @@ def host_toolchain():
 PATCHES = ('host-lock.patch', 'dev-reload.patch', 'compile-cache.patch', 'cranelift-exception-tables.patch',
     'retention.patch', 'independent-snapshots.patch', 'dev-reload-speed.patch', 'dev-reload-bodies.patch',
     'dev-reload-patch.patch', 'volatile-tables.patch', 'shard-stop.patch', 'open-shards.patch',
-    'http-door.patch', 'parallel-snapshot-reads.patch', 'start-schemas.patch')
+    'http-door.patch', 'parallel-snapshot-reads.patch', 'start-schemas.patch', 'mixed-row-encoding.patch', 'idle-wakeups.patch', 'timer-rollback.patch')
 # Registry crates the patches change. Each is copied to `.lyracore-patched/` at its locked version.
 PATCHED_CRATES = {'cranelift-codegen': '0.126.1', 'wasmtime-internal-cranelift': '39.0.1'}
 
@@ -93,6 +93,7 @@ def main():
         'compile_cache': 'crates/core/src/host/wasmtime/compile_cache.rs',
         'dev_modules': 'crates/core/src/host/wasmtime/dev_modules.rs',
         'http_door': 'crates/client-api/src/http_door.rs',
+        'http_door_tests': 'crates/standalone/src/native_http_door_tests.rs',
         'mod': 'crates/standalone/src/native_world.rs',
         'feed': 'crates/standalone/src/native_feed.rs',
         'stop': 'crates/standalone/src/native_stop.rs',
@@ -110,7 +111,7 @@ def main():
             shutil.copyfile(source, target)
     if args.build:
         env = dict(os.environ, CARGO_BUILD_JOBS=os.environ.get('CARGO_BUILD_JOBS', '3'),
-            CARGO_PROFILE_RELEASE_DEBUG='0', CARGO_PROFILE_RELEASE_LTO='false')
+            CARGO_PROFILE_RELEASE_DEBUG='0')
         subprocess.run(['cargo', f'+{host_toolchain()}', 'build', '--release', '--locked', '-p', 'spacetimedb-standalone'], cwd=checkout, env=env, check=True)
     print(checkout / 'target/release/spacetimedb-standalone')
 

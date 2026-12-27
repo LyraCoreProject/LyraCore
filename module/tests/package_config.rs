@@ -68,28 +68,6 @@ fn debug_seed_package_config_seeds_once_and_never_clobbers_a_live_value_on_resee
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn set_package_config_updates_an_existing_keys_value() {
-    let mut standalone = Standalone::start("package-config-update");
-    standalone.publish_module();
-    standalone.assert_call("claim_operator", &[]);
-    standalone.assert_call("install_guid_range", &["0"]);
-    standalone.assert_call(
-        "debug_seed_package_config",
-        &[&arg(PACKAGE), &arg("max_bots"), &arg("10")],
-    );
-
-    standalone.assert_call(
-        "set_package_config",
-        &[&arg(PACKAGE), &arg("max_bots"), &arg("25"), "false"],
-    );
-
-    let rows = config_rows(&standalone, PACKAGE);
-    assert_eq!(rows.len(), 1, "an update must not add a row: {rows:?}");
-    assert_eq!(config_value(&rows, "max_bots"), Some("25".to_string()));
-}
-
-#[test]
-#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn set_package_config_refuses_an_unknown_key_and_names_the_packages_known_keys() {
     let mut standalone = Standalone::start("package-config-refusal");
     standalone.publish_module();

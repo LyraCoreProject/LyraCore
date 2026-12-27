@@ -19,6 +19,15 @@ A public Realm is not safe for three reasons:
 - Traffic is not encrypted beyond the client's own packet headers. Others on the network can read
   chat and mail.
 
+The HTTP port listens on your own machine and answers only the Operator. Other programs and users on that
+machine cannot read Characters, mail or chat through it, and cannot change the Realm. We still do not
+support a machine whose other users you do not trust:
+
+- They can connect to the game ports, and they can slow the Realm and the whole machine.
+- Whoever can read the files in `.lyracore`, such as an administrator, has the Operator's token and
+  controls the Realm.
+- While the Realm is stopped, they can put a program of their own on its ports.
+
 [Security on a LAN](./docs/lan-play.md#security) says what each port does and refuses.
 
 Fixes go into the next release. We do not patch older ones.
@@ -43,10 +52,12 @@ We treat these as vulnerabilities, in an early release too:
 
 - a web page, or a player on the LAN, can change another player's Character, Items, money or mail;
 - a player gets GM commands or other Operator rights without a grant;
-- someone who is not the Operator can change the Realm through the HTTP port;
+- someone who is not the Operator can change the Realm, or read Characters, mail or chat, through the
+  HTTP port;
 - someone can log on to an Account without its password, or read its verifier or Session key;
 - a player or a stranger can stop the Realm or damage its data with a few messages, rather than with
   a flood of traffic;
+- a player can crash the Realm, or duplicate Items or money, with steps that work again and again;
 - a client, a web page or an imported file can run code on the Operator's machine.
 
 We know about these, and they are documented. Do not report them as vulnerabilities:
@@ -54,8 +65,6 @@ We know about these, and they are documented. Do not report them as vulnerabilit
 - movement cheats with a modified client;
 - a player or a stranger who slows or fills a Realm with traffic;
 - chat and mail that can be read on the network;
-- programs and users on the same machine that can read Characters, mail and nearby chat through the
-  HTTP port;
 - `.speed` and `.tele`, which every new Account has in 0.1;
 - anything that needs the Operator's own files or credentials.
 

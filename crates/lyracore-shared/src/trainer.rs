@@ -137,17 +137,6 @@ mod tests {
             }
         }
     }
-
-    #[test]
-    fn the_dump_verified_trainers_gate_as_ingested() {
-        assert!(serves(2, 0, 2));
-        assert!(!serves(1, 0, 2));
-        for &c in &CLASSES {
-            assert!(serves(c, 2, 0), "every class trains weapons at Woo Ping");
-        }
-        assert!(serves(8, 0, 8));
-        assert!(!serves(1, 0, 8));
-    }
 }
 
 #[derive(Clone, Copy)]

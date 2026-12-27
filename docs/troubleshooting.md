@@ -6,7 +6,7 @@ Windows, read the [Windows guide](./windows.md) as well.
 ## The installer cannot list the Releases
 
 `install.sh` says that GitHub could not list LyraCore Releases. If GitHub limits anonymous requests,
-run `sh install.sh --release --version 0.1.0` to skip the Release lookup.
+run `sh install.sh --release --version 0.1.1` to skip the Release lookup.
 
 ## `doctor` says a version is wrong
 
@@ -83,11 +83,11 @@ Both machines must be on the same private network. Do not forward these ports on
 
 ## Login rejected, or wrong password
 
-Run `lyracore account create <NAME>` again. For an existing account, this sets a new password. The
-name is uppercased, and the password is at most 16 bytes.
+Run `lyracore account password <NAME>` to set a new password. The name is uppercased, and the password
+is at most 16 bytes.
 
-`account create` needs a running Realm and the Operator credential that the Realm was published
-with.
+`account create` and `account password` need a running Realm and the Operator credential that the
+Realm was published with.
 
 After ten failed logins from one address in a minute, the Realm refuses that address until the
 minute is over. Wait a minute, then try again.
@@ -186,6 +186,36 @@ the old token, you cannot start this Realm again: you have to make a new Realm a
 
 Back up `native-owner-token` and `native-jwt/` together with the Realm's data.
 
+## A command says `Only the Operator may use this port`
+
+Some `spacetime` commands, such as `sql` and `call`, print only `HTTP status client error (403 Forbidden)`.
+
+The HTTP port answers only requests with the Operator's token. The `spacetime` command sends the token of
+its own login unless you name the Realm's configuration:
+
+```bash
+spacetime --config-path .lyracore/native-cli.toml sql -s http://127.0.0.1:3000 lyracore "SELECT id FROM game_account"
+```
+
+A program of your own must send the token from `.lyracore/native-owner-token` in the header
+`Authorization: Bearer <token>`. Whoever has the token controls the Realm, so do not share it.
+
+## Patrols and wandering creatures stand still
+
+On 0.1.0, this can happen after 10 January 2027, 14:28 UTC. A clock counter in the server then starts
+again from zero, and the server can think that a creature is still on its last walk. Restart the Realm
+once after that time:
+
+```bash
+lyracore stop
+lyracore start
+```
+
+If a service runs the Realm, run `systemctl --user restart lyracore` instead. Characters and the imported
+world stay. [Update to 0.1.1](./updating.md#from-010-to-011) to prevent this.
+
+If you see this on 0.1.1 or later, restart the Realm too, and [report it](../SUPPORT.md).
+
 ## The Realm stalls for a moment at each snapshot
 
 Check whether the machine has moved Native Host memory to swap. Free enough RAM to keep the
@@ -193,5 +223,6 @@ Host in memory. A full world needs about 3 GB for the Host.
 
 ## Still stuck
 
-[`SUPPORT.md`](../SUPPORT.md) says where to ask. [triage.md](./triage.md) is the runbook that an
-agent follows to diagnose a local problem.
+[`SUPPORT.md`](../SUPPORT.md) says where to ask, and has a sentence that you can
+[give to your coding agent](../SUPPORT.md#let-your-coding-agent-look-into-it). The agent then looks for the
+cause on your machine and drafts a report.

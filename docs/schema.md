@@ -550,7 +550,11 @@ index lets resident active placements wake nearby creatures without a player. In
 hidden placement wakes them only while a scene shows it.
 `game_creature_ai_state.active_object` keeps a creature itself awake. Only with `wakes_cells` does it
 also wake the creatures around it. A script's activation sets both, a spawn in the open world only
-the first.
+the first. A group whose own acts only show leaves the flag while no player is near. Its members then
+sleep: a route's leader keeps the cell `i64::MIN` and its followers `i64::MIN + 1`, so no lookup by
+cell finds them. `world::position` places them by the leader's timetable, from `wp_target`, the next
+waypoint, and `leg_ends_ms`, the time it leaves the one before. A writer of a unit it found by guid
+wakes the group first, which `WorldEntity::update` does by itself.
 The update skips placements outside the current instance scope. Disabled objects wait for a script load. Random respawn multiplies the delay by 90 to 110
 percent before dynamic respawn scales it down above 2,500 active sessions.
 `game_gameobject.respawn_min_secs` and `respawn_max_secs` hold a
@@ -1104,10 +1108,11 @@ Each Shard has its own queue. The Operator reads it and answers on the Shard tha
 Character:
 
 ```sh
-spacetime sql <shard> 'SELECT character_guid, ticket_number, category, message, answer FROM game_gm_ticket'
-spacetime call <shard> complete_gm_ticket '"<name>"' '"<answer>"'
-spacetime call <shard> close_gm_ticket '"<name>"'
-spacetime call <shard> set_gm_ticket_system <enabled> <min level>
+spacetime --config-path .lyracore/native-cli.toml sql -s http://127.0.0.1:3000 <shard> \
+  'SELECT character_guid, ticket_number, category, message, answer FROM game_gm_ticket'
+spacetime --config-path .lyracore/native-cli.toml call -s http://127.0.0.1:3000 <shard> complete_gm_ticket '"<name>"' '"<answer>"'
+spacetime --config-path .lyracore/native-cli.toml call -s http://127.0.0.1:3000 <shard> close_gm_ticket '"<name>"'
+spacetime --config-path .lyracore/native-cli.toml call -s http://127.0.0.1:3000 <shard> set_gm_ticket_system <enabled> <min level>
 ```
 
 `complete_gm_ticket` leaves the ticket in the Character's ticket window with the answer, which can
@@ -1586,8 +1591,8 @@ visible slots. Repair applies the same rule to stored cast auras.
 The caster's own Aura of such a spell is the source. Two private tables in
 `module/src/spell/area_aura.rs` hold the links: `game_area_aura_source` lists the source Aura ids
 and `game_area_aura_copy` maps each copy to its source. The Aura insert and delete paths keep both
-current. Each area Aura pass, `tick_ground_areas` ten times a second while a source or a Ground Area
-exists, follows vmangos `AreaAura::Update`:
+current. Each area Aura pass, `tick_ground_areas` ten times a second while a source is awake or a
+Ground Area exists, follows vmangos `AreaAura::Update`:
 
 - A party Aura reaches the living members of the owner's Subgroup within the effect radius, and
   their pets. It skips a dead member, a member in a Duel with someone else, an unfriendly one, and
@@ -1615,7 +1620,8 @@ exists, follows vmangos `AreaAura::Update`:
 - A source whose caster no Character owns gives out no copies while the creature tick leaves the
   caster asleep, as vmangos updates no unit in an inactive cell. Its copies stay on sleeping units,
   and the pass still checks a copy on an awake one. The first pass after the caster wakes brings all
-  copies up to date.
+  copies up to date. When every source is asleep the pass stops, and
+  [Sleeping Auras](#sleeping-auras) starts it again.
 - A totem's own party Aura holds no amount, as vmangos gives it `SPELL_AURA_NONE`; its copies take
   the effect's base points.
 
@@ -2369,6 +2375,27 @@ The Aura pass, `game_aura_schedule` once a second, sheds expired Auras, runs
 channel range checks and charm heartbeats, and deals any periodic tick still overdue, as after the
 publish that adds the wake. A Ground Area's Auras tick in the Ground Area pass.
 
+### Sleeping Auras
+
+Once a second the Aura pass compares the cell of each creature that has a ticking Aura of its own
+with the awake cells: those that the creature tick runs, and those that a Character sees through a
+remote camera (`module/src/spell/sleep.rs`). An active object in a sleeping cell runs on, but its
+pulses are held, because nobody sees them.
+
+- **Held:** in a sleeping cell, `game_aura.next_tick_micros` becomes the negative of the due
+  time. No timer reads it, and the Aura still ends on time.
+- **Resumed:** in an awake cell the tick returns on its old beat, up to one second after the cell
+  woke. Missed ticks are not dealt.
+- **What is held:** an Aura that a creature without a Character owner cast on itself, if the spell it
+  casts at each tick has only effects that strike enemies, or if its ticks do nothing, as on a
+  channel at itself. A pulse that changes the creature itself, such as Phasing Stealth, goes on.
+- **Area Auras:** the same pass starts the area Aura pass again when a source's caster, or a unit
+  that holds a copy, is awake.
+
+An older Module leaves a held tick alone. After a publish back to one without a Host restart, such a
+creature does not pulse until it respawns. A timed Aura that casts a spell at each tick, and was held,
+does not end before the respawn or the restart either.
+
 ### Channel per-second cost
 
 Each payment adds `cost_per_second_per_level` times the caster’s current level to
@@ -2773,6 +2800,21 @@ remain; `remove_discarded_vmap_generation` and `discard_vmap_generation` delete 
 batches, and a call that finds no other row left deletes the generation row
 ([superseded generations](./operations/vmap-rollout.md#superseded-generations)).
 
+### `game_vmap_generation_chunk` (`module/src/vmap.rs`)
+
+One row holds up to 444 triangles of one cell of a vmap generation. `shard_ordinal` orders the rows of
+a cell. The first byte of `blob` is its format and the next four are the triangle count. Values are
+little-endian. A class is a tag `u8` (0 WMO, 1 M2, 2 model liquid), a group id `u32` and the MOGP flags
+`u32`, and a corner is three `f32`. `lyracore_shared::vmap::decode` reads both formats and gives the
+same triangles, in the same order and with the same bits.
+
+- Format 1, full corners: each triangle is a class and its three corners. The importer of 0.1.0 wrote it,
+  and `game_go_model` still uses it.
+- Format 2, shared corners: a `u32` corner count, the list of corners, each once and in the order of first
+  use, then runs of triangles with one class. A run is the class, a `u16` triangle count and one code `u8`
+  for each corner. Code 0 takes the next unused corner of the list. Codes 1 to 254 name a used corner,
+  counted back from the next unused one. Code 255 is followed by a `u16` index into the list.
+
 ### Terrain and navigation (`module/src/geometry_generation.rs`, `module/src/terrain.rs`, `module/src/nav.rs`)
 
 `game_geometry_generation` holds one row per terrain or navigation Geometry Generation of a map:
@@ -2867,7 +2909,39 @@ In a conformance build the virtual clock drives every scheduled table that is no
 
 Packages get a periodic hook without a table of their own: `game_tick_pass!` runs at the end of
 each catch-all `tick_creatures` firing of slice 0, every 500 ms, after all core passes, and must
-quantize itself for a slower cadence.
+quantize itself for a slower cadence. In a [dozing Shard](#a-dozing-shard) it runs every 4 seconds.
+
+<a id="a-dozing-shard"></a>
+### A dozing Shard
+
+A Shard dozes when no Character body has been in it for 60 seconds. A bot and a Character whose
+connection dropped have a body, so they keep it awake.
+
+In a dozing Shard the catch-all row of `game_creature_move_schedule` fires every 4 seconds, and
+`game_melee_schedule` and `game_aura_schedule` have no row. The slow creature pass does only this:
+
+- It ends the legs that are under way. After that, creatures stand still and do not fight.
+- It runs the scripts that Core steps in this pass, so a scene plays on and leaves no backlog.
+- It runs due work: respawns, corpse decay, regeneration, GameObject timers and scripts, and the
+  Aura pass.
+- It runs the Package tick passes.
+- It asks again whether a Character is here, so a missed wake lasts at most 4 seconds.
+
+So a respawn, a corpse's decay or a GameObject's reset can come up to 4 seconds late. Every other
+timer keeps its pace: Mail, Auctions, Game Events, transports, raid resets, Instance removal, honor,
+weather, item lifetimes, summon ends, relay scripts, Peer Calls and Character Transfer.
+
+`module/src/doze.rs` holds the rule. `WorldEntity::register` ends the doze in the transaction that
+places the Character, and the first creature pass follows within 125 ms.
+`debug_repair_after_publish` ends it too. So does a respawn pass that fills its batch of 256, as after
+an import into an empty world; spawns that something else blocks do not count. An empty Shard dozes
+again 60 seconds later. At full pace a Shard looks for a Character once a second, so the doze starts 60
+to 61 seconds after the last one left.
+
+A change of pace deletes the timer row and inserts it with a new `scheduled_id`. **Never update a
+repeating timer in place in a transaction that can fail:** after the rollback the timer stays silent
+until a restart. A Shard whose creature pass has another interval, or that runs on the virtual clock of
+a conformance build, never dozes.
 
 ## 6. Descriptor field indices
 

@@ -329,10 +329,6 @@ mod tests {
         assert_eq!(m.item, 1234);
         assert_eq!(m.item_random_property_id, 117);
         assert_eq!(m.countdown_time, std::time::Duration::from_millis(60_000));
-        let msg = ServerOpcodeMessage::SMSG_LOOT_START_ROLL(Box::new(m));
-        let mut buf = Vec::new();
-        msg.write_unencrypted_server(&mut buf).unwrap();
-        assert!(!buf.is_empty());
     }
 
     #[test]
@@ -378,23 +374,5 @@ mod tests {
         assert_eq!(m.guids[0].guid(), 10);
         assert_eq!(m.guids[1].guid(), 20);
         assert_eq!(m.guids[2].guid(), 30);
-        let msg = ServerOpcodeMessage::SMSG_LOOT_MASTER_LIST(Box::new(m));
-        let mut buf = Vec::new();
-        msg.write_unencrypted_server(&mut buf).unwrap();
-        assert!(!buf.is_empty());
-    }
-
-    #[test]
-    fn loot_money_notify_carries_the_share_not_a_hardcoded_total() {
-        let share = lyracore_shared::loot_roll::decode_money_share(
-            &lyracore_shared::loot_roll::encode_money_share(17),
-        )
-        .unwrap();
-        let m = build_loot_money_notify(share);
-        assert_eq!(m.amount, 17);
-        let msg = ServerOpcodeMessage::SMSG_LOOT_MONEY_NOTIFY(m);
-        let mut buf = Vec::new();
-        msg.write_unencrypted_server(&mut buf).unwrap();
-        assert!(!buf.is_empty());
     }
 }

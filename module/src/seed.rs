@@ -817,6 +817,25 @@ fn arm<T: Table>(table: T, arming: Arming, row: impl FnOnce() -> T::Row) -> u64 
     1
 }
 
+/// Arms the passes that a dozing Shard stops, where they are missing.
+pub(crate) fn arm_melee_and_aura_passes(ctx: &ReducerContext) -> u64 {
+    let every =
+        |micros: i64| crate::time::schedule_interval(ctx, TimeDuration::from_micros(micros));
+    let melee = arm(ctx.db.game_melee_schedule(), Arming::Ensure, || {
+        MeleeSchedule {
+            scheduled_id: 0,
+            scheduled_at: every((crate::combat::regeneration::PLAYER_UPDATE_MS * 1000) as i64),
+        }
+    });
+    let auras = arm(ctx.db.game_aura_schedule(), Arming::Ensure, || {
+        AuraSchedule {
+            scheduled_id: 0,
+            scheduled_at: every(1_000_000),
+        }
+    });
+    melee + auras
+}
+
 /// The interval schedules `init` and the post-publish repair arm; returns the rows it inserted.
 pub(crate) fn arm_interval_schedules(ctx: &ReducerContext) -> u64 {
     use Arming::{Ensure, Rearm};
@@ -835,17 +854,10 @@ pub(crate) fn arm_interval_schedules(ctx: &ReducerContext) -> u64 {
             scheduled_at: every(crate::instance::INSTANCE_REAPER_INTERVAL_MICROS),
         }
     });
-    armed += arm(ctx.db.game_melee_schedule(), Ensure, || MeleeSchedule {
-        scheduled_id: 0,
-        scheduled_at: every((crate::combat::regeneration::PLAYER_UPDATE_MS * 1000) as i64),
-    });
+    armed += arm_melee_and_aura_passes(ctx);
     armed += arm(ctx.db.game_pet_care_schedule(), Rearm, || PetCareSchedule {
         scheduled_id: 0,
         scheduled_at: every(crate::creatures::CARE_INTERVAL_MICROS),
-    });
-    armed += arm(ctx.db.game_aura_schedule(), Ensure, || AuraSchedule {
-        scheduled_id: 0,
-        scheduled_at: every(1_000_000),
     });
     armed += arm(ctx.db.game_breath_schedule(), Ensure, || BreathSchedule {
         scheduled_id: 0,

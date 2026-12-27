@@ -291,6 +291,18 @@ fn interrupt_non_combat_cast(ctx: &ReducerContext, guid: u64) {
     }
 }
 
+/// vmangos `Unit::AttackedBy`. A Character's attack always counts. Against another creature's,
+/// `pet::attacked_by` and the pet pass answer for a Character's creature.
+pub(crate) fn answers_attack(
+    ctx: &ReducerContext,
+    attacker: &WorldEntity,
+    victim: &WorldEntity,
+) -> bool {
+    !victim.is_player()
+        && victim.guid != attacker.guid
+        && (attacker.is_player() || !victim.has_character_owner() && !is_totem(ctx, victim))
+}
+
 pub(crate) fn arm_creature_engagement(
     ctx: &ReducerContext,
     creature_guid: u64,

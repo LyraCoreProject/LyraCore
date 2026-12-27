@@ -16,6 +16,9 @@ use wow_srp::vanilla_header::ProofSeed;
 
 #[path = "native_feed.rs"]
 mod feed;
+#[cfg(test)]
+#[path = "native_http_door_tests.rs"]
+mod http_door_tests;
 #[path = "native_motion.rs"]
 mod motion;
 #[path = "native_stop.rs"]

@@ -109,8 +109,12 @@ fn portal(entry: u32) -> Option<(u32, u32)> {
     }
 }
 
+pub(crate) fn may_hide(unit: &WorldEntity) -> bool {
+    temple(unit) && matches!(unit.entry, CLAW | GIANT_CLAW | SMALL_PORTAL | GIANT_PORTAL)
+}
+
 pub(crate) fn hidden(ctx: &ReducerContext, unit: &WorldEntity) -> bool {
-    if !temple(unit) || !matches!(unit.entry, CLAW | GIANT_CLAW | SMALL_PORTAL | GIANT_PORTAL) {
+    if !may_hide(unit) {
         return false;
     }
     let rows = ctx.db.game_aq_actor();

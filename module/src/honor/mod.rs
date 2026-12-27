@@ -911,7 +911,6 @@ pub fn roll_honor(ctx: &ReducerContext, due: HonorRollSchedule) {
         crate::native::realm_honor::request(ctx, day, config, false);
     }
     refresh(ctx, day);
-    // The last write: docs/danger-zones.md "Taxi route clock migration" says why a trap needs it.
     schedule.scheduled_id().update(HonorRollSchedule {
         scheduled_at: roll_interval(ctx),
         rolled_day: day,

@@ -30,8 +30,10 @@ Record these facts before a write:
 - Explicit loopback HTTP URI and the one Shard name.
 - `LYRACORE_NATIVE_DATABASE`, `LYRACORE_NATIVE_LOGON_ADDR` and `LYRACORE_NATIVE_WORLD_ADDR`.
 - `LYRACORE_NATIVE_OPERATOR_TOKEN`, the path of the file with the Operator's token. The Host writes
-  the file at its first start if there is none. Only the owner of that token can create a database,
-  so a Host without this variable can only update the databases it has.
+  the file at its first start if there is none. Only the owner of that token can use the HTTP port, so
+  nobody can publish to a Host without this variable or read from it. For a Realm that exists, the file
+  must hold the token that published it before the Host starts. Otherwise the Host makes a new Operator,
+  who does not own the Realm.
 - Published `game_realm.address`, the private publisher configuration path and file permissions.
 - Any other Realm on the machine, so its processes, ports and data stay outside the operation.
 
@@ -40,6 +42,10 @@ print the publisher token, private key, Account verifiers or Session keys. Keep 
 target machine. `.lyracore/native-cli.toml` must contain the identity that owns this Shard and have
 mode 0600. The CLI stores it during native startup. A managed deployment must retain that same
 identity; an ambient `spacetime login` is not a substitute.
+
+`./lyracore import`, `sql`, `account` and `character` accept a Host that a service manager runs only on
+Linux, and only if it runs as the same user as the CLI. If they still refuse it after an earlier
+`./lyracore dev up` in this checkout, run `./lyracore dev down` to clear that record.
 
 Check the unit, executable, process start time and actual listening sockets. Query the explicit
 node with the private configuration:
@@ -116,8 +122,13 @@ Deploy through the pinned wrapper with the exact loopback node and Shard:
 
 The native wrapper uses `.lyracore/native-cli.toml`. Port 3000 also requires the live Native Host
 recorded by this checkout. A managed deployment on another port supplies its explicit approved
-URI. The wrapper accepts no clear-publish path. Keep the successful publication log and the
-published Module hash.
+URI. `packages apply`, `dev watch` and `editor` always require the recorded Host. `sql`, `account`,
+`character`, `import`, `dev check`, `dev smoke`, `packages config` and `packages disable` of a compiled
+Package also accept [a Host that a service manager runs](#establish-the-target). For another Host, call SQL
+and reducers with
+`spacetime --config-path <native-cli.toml> sql|call --server <http-uri> <shard>`, and give the
+importer the same file in `LYRACORE_SPACETIME_CONFIG_PATH`. The wrapper accepts no clear-publish path.
+Keep the successful publication log and the published Module hash.
 
 Read the change's migration requirements before reopening clients. For the AOI index migration,
 call `debug_backfill_cell_ids` with the same publisher and node. Call `debug_repair_after_publish`
@@ -140,8 +151,34 @@ The Host opens every Shard when it starts, and its game ports accept players whe
 started. If one does not start, the Host stays up and logs `the game ports refuse every player until
 these Shards are open`, with their names. A restart does not help, because the same Module fails on the
 same rows. Publish a Module that starts; the ports admit players at once, without a restart. Until then
-the Shard answers no SQL and no reducer, but `GET /v1/database/<name>/logs` returns its log and
-`/v1/ping` shows the Host is up.
+the Shard answers no SQL and no reducer, but `/v1/ping` shows that the Host is up, and this command
+prints the Shard's log with the Operator's token:
+
+```bash
+spacetime --config-path .lyracore/native-cli.toml logs --server http://127.0.0.1:3000 lyracore
+```
+
+### Going back to 0.1.0
+
+**To go back, restore a copy from before the update.** Everything that players did since then is lost.
+Do not publish the 0.1.0 Module over the data of a later 0.1 Release. That Release has tables that
+0.1.0 does not have, and SpacetimeDB refuses to drop a table that holds rows, so the publish fails.
+
+- **After a successful `lyracore update` of a project folder,** the copy is in
+  `.lyracore/backups/previous/`. It holds `native-data`, `native-jwt`, `native-owner-token` and
+  `project.json`. It holds no Packages and no other files of the folder. The next successful update
+  replaces it. To go back, stop the Realm, replace these four parts in `.lyracore/` with those of the
+  copy, and start the Realm with the 0.1.0 Release, which must be installed.
+- **If the update fails,** it puts the copy back itself. For an update that stopped halfway, follow
+  [Return to the copy](https://github.com/LyraCoreProject/lyracore-cli/blob/main/docs/commands.md#return-to-the-copy).
+- **With a backup of your own,** follow [Restore a backup](quickstart-release.md#restore-a-backup) for a
+  project folder, or [Prove recovery before publication](#prove-recovery-before-publication) for a
+  deployment.
+
+An Operator who builds an older Module that accepts the current schema can publish it over the data.
+Then call `debug_repair_after_publish` on every Shard, which arms the creature, melee and Aura timers
+that a [dozing Shard](schema.md#a-dozing-shard) had slowed or removed. After that, restart the Native
+Host once. Until the restart, sleeping patrols are missing and some creatures do not pulse their Auras.
 
 ### What a restart ends
 
@@ -203,6 +240,12 @@ those Character records. The unsupported behavior ledger lists the accepted ques
    placement and behavior on the restored copy before repeating the procedure on the target.
 6. Recreate Instances through fresh entry and verify Character reconnect, quests, inventory,
    credits and the imported content census. Reopen clients only after those checks pass.
+
+## Edit a creature or Character in the World with SQL
+
+A raw SQL edit of `game_world_entity`, `game_creature_spline` or `game_aura` can take up to 10
+seconds to change who sees the unit. Even then, players see the change only when they or the unit
+next move. Edits through the commands and the World Editor have no such delay.
 
 ## Find impossible movement
 

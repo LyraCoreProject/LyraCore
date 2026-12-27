@@ -59,7 +59,8 @@ Version 5 drops the `game_world_entity` indexes `by_map`, `by_grid`, `by_cell_en
 - a partition with `by_cell().filter((map_id, instance_id))`;
 - a cell with `by_cell().filter((map_id, instance_id, cell))`.
 
-It filters by `entry` in memory.
+It filters by `entry` in memory. A search by cell does not find a
+[sleeping patrol](#sleeping-patrols).
 
 ### Sessionless bodies at a Shard Start
 
@@ -112,6 +113,12 @@ entries:
 - `game_package_characters!`
 
 Write each exactly as its `macro_rules!` in `module/src/lib.rs` shows.
+
+A `game_tick_pass!` runs every 500 ms. In a World Shard that no Character has been in for 60 seconds, it
+runs every 4 seconds until a Character enters. So measure time with the clock, and never count passes.
+Creatures stand still in such a Shard: a pass can place or remove one, but its movement and combat AI
+wait for a Character. A Character that the Package itself places also counts.
+[A dozing Shard](./schema.md#a-dozing-shard) has the full rule.
 
 A Package table that is keyed by `character_guid` needs a `delete` marker and a transport arm. Without
 them, a deleted Character leaves rows behind, and a Transfer does not carry its rows.
@@ -525,16 +532,35 @@ with `x`, `y`, `z` and `orientation`. `point()` gives `(x, y, z)`. `dist_sq(&oth
 
 - A unit on a leg, a creature or a Package Character, is at its Leg Position: the point the client draws
   on that leg.
+- A unit of a [sleeping patrol](#sleeping-patrols) is where the timetable of its patrol puts it.
 - Any other unit is at its stored position.
 
 Use it wherever a Package means where a unit is: range, facing, a movement goal or progress along a leg.
-The stored columns of a unit on a leg hold where the unit was last written:
+The stored columns of a sleeping unit hold where it fell asleep. Those of a unit on a leg hold where the
+unit was last written:
 
 - for a creature, the leg's start, the last cell it entered or the last point where it came into or left
   a Character's sight;
 - for a Character, the previous advance firing.
 
-The call costs one primary-key seek.
+The call costs one primary-key seek, and a few more for a sleeping unit.
+
+#### Sleeping patrols
+
+In the open world, a patrol and its followers sleep while no Character, companion or camera is near
+([schema](schema.md)). They are in no cell of the map, so a search by cell does not find them.
+
+- A Package that knows the guid finds the row by guid and reads `actor::position`. The unit sleeps on.
+- A Package that looks for creatures around a Character searches by cell. A Character that moves or
+  fights wakes each patrol that comes within about 150 yards, so the search finds it.
+- A Package that needs every creature of a map reads the partition with
+  `by_cell().filter((map_id, instance_id))`, which returns sleeping units too, and asks
+  `actor::position` for each. This reads the whole map, so do it rarely.
+- A write through an operation of `actor` or through `WorldEntity::update` wakes the patrol first.
+
+A Character that a Package controls wakes no patrol after it has stood still for 30 seconds out of
+combat. A patrol then passes it asleep and does not attack it. If the Package wants that encounter, it
+moves the Character.
 
 #### Movement planning
 

@@ -150,6 +150,12 @@ pub fn debug_verify_eventai_summon_expiry(ctx: &ReducerContext) -> Result<(), St
 }
 
 #[reducer]
+pub fn debug_verify_relay_catalogue_reap(ctx: &ReducerContext) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
+    crate::creatures::verify_catalogue_reap_for_debug(ctx, FIXTURE_OWNER_GUID)
+}
+
+#[reducer]
 pub fn debug_start_relay_move(
     ctx: &ReducerContext,
     source_guid: u64,
@@ -173,10 +179,6 @@ pub fn debug_verify_relay_arrival_placement(
         .iter()
         .find(|arrival| arrival.source_guid == source_guid)
         .ok_or_else(|| "the relay scheduled no arrival".to_string())?;
-    ctx.db
-        .game_creature_ai_relay_arrival()
-        .scheduled_id()
-        .delete(arrival.scheduled_id);
     let destination = (arrival.x, arrival.y, arrival.z);
     crate::creatures::run_relay_arrival(ctx, arrival);
 

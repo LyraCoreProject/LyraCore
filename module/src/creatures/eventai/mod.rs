@@ -38,6 +38,8 @@ pub(crate) fn has_encounter_notification(
 pub(crate) use combat::{authored_combat, current_definition_revision, with_definition_cache};
 #[cfg(test)]
 pub(crate) use combat::{beneficiary_guid, condition, AuthoredCombat};
+#[cfg(test)]
+pub(crate) use edges::evaluate_spawn;
 pub(crate) use edges::reset_creature_lifecycle;
 pub(crate) use edges::{
     begin_death_dispatch, creature_ai_on_aggro, creature_ai_on_creature_death,
@@ -120,7 +122,7 @@ pub(crate) use relay::{
 #[cfg(feature = "debug_reducers")]
 pub(crate) use relay::{
     replace_relay_catalogue_for_debug, replace_relays_for_debug, replace_scripts_for_debug,
-    replace_single_relay_for_debug,
+    replace_single_relay_for_debug, verify_catalogue_reap_for_debug,
 };
 
 use spacetimedb::ReducerContext;

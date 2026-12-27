@@ -7,7 +7,10 @@ const FIRST_ITEM: u32 = 5_200_500;
 const VENDOR: u32 = 620;
 
 fn realm(name: &str) -> Standalone {
-    let mut shard = Standalone::start(name);
+    realm_on(Standalone::start(name))
+}
+
+fn realm_on(mut shard: Standalone) -> Standalone {
     shard.publish_module();
     shard.assert_call("claim_operator", &[]);
     shard
@@ -74,7 +77,7 @@ fn refusal(shard: &Standalone, edits: Value, expected: &str) {
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn only_the_operator_can_edit_items_even_in_an_empty_batch() {
-    let shard = realm("operator-items-authority");
+    let shard = realm_on(Standalone::start_for_strangers("operator-items-authority"));
     let output = shard.call_anonymous("operator_apply_item_edits", &["[]"]);
     assert!(!output.status.success());
     apply(&shard, json!([]));

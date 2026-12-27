@@ -86,7 +86,9 @@ The default log settings show this warning. If `[logs]` in `config.toml` has you
 A failed write to the commit log or to a Module log ends the Host. Its log then shows a panic with the operating system's
 "No space left on device" error.
 
-1. Stop the Realm, so that nothing restarts the Host while you work.
+1. Stop the Realm, so that nothing restarts the Host while you work. If it runs as a service, stop the
+   service. `lyracore stop` needs a little space itself. On a disk with no space left it can fail with the
+   same error after the Host ended. Then free space and run it again.
 2. Free space outside `replicas/` first, or make the volume larger. Free at least the limit above.
 3. If that is not enough, three kinds of files under `replicas/` hold no recovery history that the Host
    uses. Touch them only while the Realm is stopped:
@@ -100,7 +102,9 @@ A failed write to the commit log or to a Module log ends the Host. Its log then 
 
    Keep everything under `clog/` and every `.snapshot_dir` folder that has its `.snapshot_bsatn` file.
 4. Start the Realm. The Host opens the newest readable snapshot and replays the log after it.
-5. Look in the Host log for the low disk space warning and for unfinished snapshots that it kept.
+5. Run `lyracore status`. It shows the low disk space warning while there is too little space. Then look in
+   the Host log for unfinished snapshots that it kept. A Release writes that log to
+   `.lyracore/logs/realm/host.<date>.log`.
 
 `python3 native-host/full_disk.py --host <binary>` fills a small volume under a Disposable Host and starts
 it again. It does not test the deletion of files by hand.

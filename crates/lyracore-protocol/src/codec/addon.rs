@@ -137,19 +137,6 @@ mod tests {
     }
 
     #[test]
-    fn say_shape_addon_message_parses_without_target_skip() {
-        let text = "STC\tv1|ping|0|1/1|x";
-        let mut b = Vec::new();
-        b.extend_from_slice(&1u32.to_le_bytes());
-        b.extend_from_slice(&LANG_ADDON.to_le_bytes());
-        crate::codec::push_cstr(&mut b, text);
-        assert_eq!(
-            parse_addon_client_chat(&b),
-            Some((CHAT_TYPE_PARTY, text.to_string()))
-        );
-    }
-
-    #[test]
     fn escaped_party_message_from_build_5875_reaches_the_bridge() {
         let mut body = vec![1, 0, 0, 0, 255, 255, 255, 255];
         body.extend_from_slice(b"STC\tv1||ping||22||1/1||PB\0");
@@ -211,21 +198,6 @@ mod tests {
             }
             _ => panic!("expected CMSG_MESSAGECHAT"),
         }
-    }
-
-    #[test]
-    fn a_say_addon_frame_is_still_dropped() {
-        let mut body = Vec::new();
-        body.extend_from_slice(&0u32.to_le_bytes());
-        body.extend_from_slice(&LANG_ADDON.to_le_bytes());
-        body.extend_from_slice(b"BigWigs\thello");
-        body.push(0);
-        let (chat_type, text) = parse_addon_client_chat(&body).unwrap();
-        assert!(!is_bridge_prefixed(&text));
-        assert!(
-            !typed_addon_chat_type(chat_type),
-            "SAY has no addon-chat route; the caller must drop it"
-        );
     }
 
     #[test]

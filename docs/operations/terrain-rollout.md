@@ -3,7 +3,8 @@
 Run this checklist on a Realm that upgrades to terrain or navigation Geometry Generations, and for
 every later terrain or navigation import. [Geometry Generations](../data-ingestion.md#geometry-generations)
 describes the lifecycle and its costs. [Navigation](#navigation) lists what differs for
-navigation.
+navigation. The commands need the Realm's Operator token, in the form that
+[Printed commands](./vmap-rollout.md#printed-commands) shows.
 
 ## Upgrade
 

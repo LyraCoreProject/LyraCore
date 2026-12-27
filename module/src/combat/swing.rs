@@ -282,8 +282,7 @@ fn within_moving_reach(ctx: &ReducerContext, attacker: &WorldEntity, target: &Wo
 // Unit::AttackerStateUpdate calls AttackedBy even on a miss. Waiting for
 // the next melee tick lets proximity aggro choose a bystander first.
 fn retaliate_to_swing(ctx: &ReducerContext, attacker: &WorldEntity, target: &WorldEntity) {
-    if attacker.is_player()
-        && !target.is_player()
+    if answers_attack(ctx, attacker, target)
         && ctx
             .db
             .game_melee_attack()
@@ -476,8 +475,7 @@ pub(crate) fn offhand_damage(
     weapon: (u32, u32, u32),
 ) -> [f32; 2] {
     if !attacker.is_player() {
-        let (min, max) = swing_range_ctx(ctx, attacker);
-        return [min, max].map(|base| base as f32 * 0.5);
+        return main_hand_damage(ctx, attacker, false).map(|base| base * 0.5);
     }
     super::tables::offhand_range(weapon, melee_attack_power(ctx, attacker), |base| {
         crate::spell::bonuses::weapon_damage(ctx, attacker, crate::items::equip_slot::OFFHAND, base)
@@ -488,6 +486,7 @@ fn integer_bounds([min, max]: [f32; 2]) -> (u32, u32) {
     (min as u32, max.ceil() as u32)
 }
 
+#[cfg(feature = "debug_reducers")]
 pub(crate) fn offhand_swing_range(
     ctx: &ReducerContext,
     attacker: &WorldEntity,
@@ -2213,7 +2212,6 @@ pub fn ranged_impact(ctx: &ReducerContext, shot: RangedImpactSchedule) {
     }
     let outcome = damage.land(ctx, shot.attacker_guid, shot.target_guid, hit);
     if strike
-        && attacker.is_player()
         && !outcome.killed
         && ranged_spell.is_some_and(|spell| spell.speed_yps > 0.0 && spell.allows_initial_threat())
     {

@@ -255,6 +255,45 @@ mod operator_claim_tests {
 }
 
 #[reducer]
+pub fn create_account(
+    ctx: &ReducerContext,
+    username: String,
+    salt: Vec<u8>,
+    verifier: Vec<u8>,
+) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
+    let username = realm_account_name(&username);
+    // The CLI matches this text and the one in `set_account_password`.
+    if ctx.db.game_account().username().find(&username).is_some() {
+        return Err("an Account with this name exists".into());
+    }
+    insert_provisioned_account(ctx, username, salt, verifier, false);
+    Ok(())
+}
+
+#[reducer]
+pub fn set_account_password(
+    ctx: &ReducerContext,
+    username: String,
+    salt: Vec<u8>,
+    verifier: Vec<u8>,
+) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
+    let accounts = ctx.db.game_account();
+    let account = accounts
+        .username()
+        .find(realm_account_name(&username))
+        .ok_or("no Account has this name")?;
+    accounts.id().update(Account {
+        salt,
+        verifier,
+        ..account
+    });
+    Ok(())
+}
+
+/// Creates the Account or replaces its password. CLI 0.1.0 and the tests call it.
+#[reducer]
 pub fn provision_account(
     ctx: &ReducerContext,
     username: String,

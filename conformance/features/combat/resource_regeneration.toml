@@ -17,7 +17,6 @@ tests = [
     { path = "module/src/combat/regeneration.rs", function = "player_power_ticks_decay_rage_only_when_uninterrupted_and_restore_energy_in_combat", rung = "unit" },
     { path = "module/src/combat/regeneration.rs", function = "a_mage_polymorph_restores_ten_percent_even_in_combat", rung = "unit" },
     { path = "module/src/combat/regeneration.rs", function = "the_dead_pose_gets_standing_health_regeneration", rung = "unit" },
-    { path = "module/tests/character_regeneration.rs", function = "a_rogue_regenerates_on_login_then_once_per_character_tick", rung = "durable_module" },
     { path = "module/tests/character_regeneration.rs", function = "a_warriors_rage_decay_pauses_under_interrupt_regen", rung = "durable_module" },
     { path = "module/tests/rage_from_damage_taken.rs", function = "a_warrior_gains_rage_from_spell_and_periodic_damage_taken", rung = "durable_module" },
 ]

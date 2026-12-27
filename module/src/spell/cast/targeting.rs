@@ -19,7 +19,7 @@ use crate::game_item_instance;
 use crate::{game_character, game_world_entity, WorldEntity};
 
 use crate::spell::tables::{
-    game_spell_cone, game_spell_target_position, SPELL_ATTR_DO_NOT_DISPLAY,
+    game_spell_cone, game_spell_target_position, SpellTargetPosition, SPELL_ATTR_DO_NOT_DISPLAY,
     SPELL_ATTR_EX2_IGNORE_LINE_OF_SIGHT, SPELL_ATTR_EX3_IGNORE_CASTER_MODIFIERS,
     SPELL_ATTR_EX3_ONLY_ON_PLAYER,
 };
@@ -620,11 +620,19 @@ pub(super) fn area_reach(ctx: &ReducerContext, unit: &WorldEntity, radius: f32) 
     }
 }
 
-fn cannon_destination(
+/// vmangos centres a damaging script area (targets 17 and 8) on the Spell's `spell_target_position`.
+/// The import keeps only the 8. Spell 24593 has a position too, but its area is not at target 17
+/// and does no damage.
+fn stored_center(
+    mode: u8,
+    kind: u8,
     map: u32,
-    destination: Option<crate::spell::tables::SpellTargetPosition>,
+    stored: impl FnOnce() -> Option<SpellTargetPosition>,
 ) -> Option<(f32, f32, f32)> {
-    destination
+    if mode == 7 || !matches!(kind, E_DAMAGE | E_INSTAKILL) {
+        return None;
+    }
+    stored()
         .filter(|at| at.map_id == map)
         .map(|at| (at.x, at.y, at.z))
 }
@@ -696,17 +704,13 @@ pub(crate) fn select_targets(
             .filter(|_| selection.sight_from_dest)
             .unwrap_or(source.point());
         let mut center = source;
-        (center.x, center.y, center.z) = if e.spell_id == 17278 {
-            // Cannon Fire uses TARGET_LOCATION_DATABASE with a scripted area (17, 8).
-            let Some(point) = cannon_destination(
-                caster.map_id,
-                ctx.db
-                    .game_spell_target_position()
-                    .spell_id()
-                    .find(e.spell_id),
-            ) else {
-                return Vec::new();
-            };
+        let stored = stored_center(mode, e.kind, caster.map_id, || {
+            ctx.db
+                .game_spell_target_position()
+                .spell_id()
+                .find(e.spell_id)
+        });
+        (center.x, center.y, center.z) = if let Some(point) = stored {
             point
         } else if mode == 8 {
             dest.or_else(|| {
@@ -955,11 +959,8 @@ pub(crate) fn select_targets(
                     let visible = e.target != T_CHAIN_ENEMY
                         || (c.detectable_at(crate::time::now_ms(ctx))
                             && !crate::aoi::hidden_from_viewers(ctx, c)
-                            && crate::aoi::AoiViewer::of(ctx, &caster).sees_entity(
-                                ctx,
-                                c,
-                                crate::aoi::Concealment::of(ctx, c),
-                            ));
+                            && crate::aoi::AoiViewer::of(ctx, &caster)
+                                .sees_entity(ctx, &crate::aoi::Subject::of(c)));
                     (
                         visible && crate::combat::area_may_harm(ctx, &caster, c),
                         false,
@@ -1862,7 +1863,7 @@ pub(crate) fn aura_apply(
         level,
         amount,
         source_item,
-        false,
+        (false, false),
         None,
     );
 }
@@ -1879,7 +1880,7 @@ pub(crate) fn aura_apply_amount(
     level: u8,
     amount: i32,
     source_item: u64,
-    triggered: bool,
+    (triggered, aura_triggered): (bool, bool),
     dr: Option<stacking::DrHit>,
 ) {
     let points = crate::spell::area_aura::own_points(ctx, hdr, caster_guid, target_guid, amount);
@@ -1912,6 +1913,7 @@ pub(crate) fn aura_apply_amount(
         expires,
         relays_overflow: true,
         triggered,
+        aura_triggered,
     };
     place_aura_with_dr(ctx, e, hdr, &placement, dr, false);
 }
@@ -2037,6 +2039,7 @@ pub(crate) struct AuraPlacement {
     // vmangos drops an area Aura copy quietly when the unit's slots are full.
     pub(crate) relays_overflow: bool,
     pub(crate) triggered: bool,
+    pub(crate) aura_triggered: bool,
 }
 
 /// vmangos `Spell::GetChannelTarget`: a channel whose first effect aims at the caster's pet is
@@ -2191,6 +2194,7 @@ pub(crate) fn apply_set_effect(
         expires,
         relays_overflow: true,
         triggered: false,
+        aura_triggered: false,
     };
     place_aura_with_dr(ctx, e, hdr, &placement, None, hdr.equip_passive());
 }
@@ -2265,6 +2269,7 @@ fn insert_aura_with_dr(
         expires,
         relays_overflow,
         triggered,
+        aura_triggered,
     } = placement;
     let now = crate::time::now(ctx);
     // Channels without periodic effects still need the indexed cadence for range checks.
@@ -2681,21 +2686,24 @@ fn insert_aura_with_dr(
         crate::spell::scripted_aura::health_gained(ctx, target_guid, hdr.spell_id, points);
     }
 
-    if hdr.negative() && hdr.allows_initial_threat() {
+    if hdr.negative()
+        && super::resolve::spell_starts_combat(hdr, crate::spell::CAST_MISS_NONE, aura_triggered)
+        && !crate::spell::charm::is_charm_effect(e)
+    {
         let entities = ctx.db.game_world_entity();
-        let caster_is_player = entities
-            .guid()
-            .find(caster_guid)
-            .map(|c| c.is_player())
-            .unwrap_or(false);
-        let target_is_creature = entities
-            .guid()
-            .find(target_guid)
-            .map(|t| !t.is_player())
-            .unwrap_or(false);
-        // vmangos AddThreat(caster) on a harmful hit lists the caster with no threat of its own.
-        if caster_is_player && target_is_creature && !crate::spell::charm::is_charm_effect(e) {
-            crate::threat::add_threat(ctx, target_guid, caster_guid, 0);
+        if let (Some(caster), Some(target)) = (
+            entities.guid().find(caster_guid),
+            entities.guid().find(target_guid),
+        ) {
+            if crate::combat::answers_attack(ctx, &caster, &target)
+                && !crate::combat::is_friendly_to(ctx, &caster, &target)
+            {
+                if !caster.is_player() {
+                    crate::spell::arm_spell_retaliation(ctx, caster_guid, target_guid);
+                }
+                // vmangos `AddThreat(caster)` lists the caster without threat of its own.
+                crate::threat::add_threat(ctx, target_guid, caster_guid, 0);
+            }
         }
     }
     true
@@ -2716,7 +2724,7 @@ pub(crate) fn apply_effect(
     level: u8,
     points: i32,
     dest: Option<(f32, f32, f32)>,
-    (triggered, can_trigger): (bool, bool),
+    (triggered, can_trigger, aura_triggered): (bool, bool, bool),
     dr: &mut stacking::DrHits,
     weapon_crit: Option<bool>,
     item_target: Option<u64>,
@@ -2789,7 +2797,7 @@ pub(crate) fn apply_effect(
                 level,
                 points,
                 cast_item,
-                triggered,
+                (triggered, aura_triggered),
                 dr,
             );
         }
@@ -3170,7 +3178,7 @@ pub(crate) fn apply_effect(
             level,
             points,
             cast_item,
-            triggered,
+            (triggered, aura_triggered),
             dr,
         ),
     }
@@ -3187,7 +3195,7 @@ fn apply_aura_effect(
     level: u8,
     points: i32,
     cast_item: Option<u64>,
-    triggered: bool,
+    origin: (bool, bool),
     dr: &mut stacking::DrHits,
 ) -> EffectHit {
     let hit = dr.on_aura(ctx, caster_guid, target_guid);
@@ -3207,7 +3215,7 @@ fn apply_aura_effect(
                     || lyracore_shared::guid::high(target_guid) == lyracore_shared::guid::PET
             })
             .unwrap_or(0),
-        triggered,
+        origin,
         hit,
     );
     // Check action blocking after placement so the new control aura participates.
@@ -4958,23 +4966,28 @@ pub(crate) fn resurrection_percent(target: &WorldEntity, points: i32) -> (u32, u
 #[cfg(test)]
 mod effect_handler_tests {
     #[test]
-    fn cannon_fire_only_targets_crimson_riflemen_at_the_stratholme_destination() {
-        let at = || {
-            Some(crate::spell::tables::SpellTargetPosition {
-                spell_id: 17278,
-                map_id: 329,
-                x: 3538.09,
-                y: -2963.12,
-                z: 125.001,
-                orientation: 0.0,
+    fn a_damaging_script_area_is_centred_on_the_stored_position_of_its_map() {
+        use crate::spell::tables::SpellTargetPosition;
+        use lyracore_shared::spell::taxonomy::{E_DAMAGE, E_INSTAKILL, E_SCRIPTED};
+        let center = |mode, kind, map| {
+            super::stored_center(mode, kind, map, || {
+                Some(SpellTargetPosition {
+                    spell_id: 12159,
+                    map_id: 90,
+                    x: -562.7,
+                    y: -121.674,
+                    z: -150.862,
+                    orientation: 0.0,
+                })
             })
         };
-        assert_eq!(
-            super::cannon_destination(329, at()),
-            Some((3538.09, -2963.12, 125.001))
-        );
-        assert_eq!(super::cannon_destination(0, at()), None);
-        assert_eq!(super::cannon_destination(329, None), None);
+        let tunnel = Some((-562.7, -121.674, -150.862));
+        assert_eq!(center(8, E_INSTAKILL, 90), tunnel);
+        assert_eq!(center(8, E_DAMAGE, 90), tunnel);
+        assert_eq!(center(8, E_INSTAKILL, 0), None);
+        assert_eq!(center(8, E_SCRIPTED, 90), None);
+        assert_eq!(center(7, E_DAMAGE, 90), None);
+        assert_eq!(super::stored_center(8, E_DAMAGE, 90, || None), None);
         assert_eq!(
             super::super::scripted_effect::source_area(17278, 0),
             Some([11054].as_slice())

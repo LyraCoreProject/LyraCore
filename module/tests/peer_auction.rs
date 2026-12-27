@@ -2,7 +2,7 @@ mod support;
 
 use std::time::Duration;
 
-use support::{actor, database_identity, module_bytes, poll_until, Standalone};
+use support::{actor, output_text, poll_until, SplitRealm as Realm};
 
 // The fixture Characters; each starts with 1,000 copper.
 const BUYER: u64 = 9_800;
@@ -15,97 +15,17 @@ const START: u64 = 1_000;
 const SWORD: u32 = 25;
 const DEPOSIT: u64 = 15;
 
-struct Realm {
-    shard: Standalone,
-    realm: String,
-    // The default World Shard, where the buyer plays.
-    first: String,
-    // The World Shard where the seller plays.
-    second: String,
-}
-
 impl Realm {
     fn start(name: &str) -> Self {
-        let mut shard = Standalone::start_persistent(name);
-        shard.publish_module();
-        let realm = shard.shard_name().to_owned();
-        let first = format!("{realm}-first");
-        let second = format!("{realm}-second");
-        for world in [&first, &second] {
-            shard.publish_named_module_bytes(world, module_bytes());
-        }
-        let realm = Self {
-            shard,
-            realm,
-            first,
-            second,
-        };
-        for database in [&realm.realm, &realm.first, &realm.second] {
-            realm.call(database, "claim_operator", &[]);
-        }
+        let realm = Self::publish(name);
         // Auction operations take their ids from the World Shard's GUID range.
         realm.call(&realm.first, "install_guid_range", &["1000000000"]);
         realm.call(&realm.second, "install_guid_range", &["2000000000"]);
-        // A new Module holds the Characters every Shard starts with; two World Shards holding the
-        // same ones would refuse each other's profiles for good.
-        for world in [&realm.first, &realm.second] {
-            for row in realm
-                .shard
-                .query_database_rows(world, "SELECT guid FROM game_character")
-            {
-                realm.call(world, "debug_delete_character", &[&row["guid"]]);
-            }
-        }
-        for world in [&realm.first, &realm.second] {
-            realm.call(
-                &realm.realm,
-                "operator_add_peer_shard",
-                &[&realm.id(world), r#""world""#],
-            );
-        }
-        realm.call(
-            &realm.realm,
-            "operator_set_shard_role",
-            &[&format!(
-                r#"{{"some":{{"realm":{}}}}}"#,
-                realm.id(&realm.first)
-            )],
-        );
-        realm.call(
-            &realm.realm,
-            "operator_set_map_owner",
-            &["1", &realm.id(&realm.second)],
-        );
-        for world in [&realm.first, &realm.second] {
-            realm.call(
-                world,
-                "operator_add_peer_shard",
-                &[&realm.id(&realm.realm), r#""realm""#],
-            );
-            realm.call(
-                world,
-                "operator_set_shard_role",
-                &[&format!(
-                    r#"{{"some":{{"world":{}}}}}"#,
-                    realm.id(&realm.realm)
-                )],
-            );
-        }
+        realm.delete_starting_characters();
+        realm.join_worlds();
         realm.resident(BUYER, "Buyer", &realm.first.clone());
         realm.resident(SELLER, "Seller", &realm.second.clone());
         realm
-    }
-
-    fn id(&self, database: &str) -> String {
-        database_identity(&self.shard, database)
-    }
-
-    fn call(&self, database: &str, reducer: &str, args: &[&str]) {
-        self.shard.assert_call_database(database, reducer, args);
-    }
-
-    fn count(&self, database: &str, query: &str) -> usize {
-        self.shard.query_database_rows(database, query).len()
     }
 
     fn value(&self, database: &str, query: &str, column: &str) -> Option<String> {
@@ -340,11 +260,7 @@ impl Realm {
         let output = self
             .shard
             .call_database(database, "operator_remove_peer_shard", &[removed]);
-        let text = format!(
-            "{}{}",
-            String::from_utf8_lossy(&output.stdout),
-            String::from_utf8_lossy(&output.stderr)
-        );
+        let text = output_text(&output);
         assert!(
             !output.status.success() && text.contains("auction transaction(s) or answer(s)"),
             "removal did not wait for auction work: {text}"
@@ -369,11 +285,7 @@ fn a_bid_the_realm_shard_cannot_run_refunds_exactly_once() {
         "the bid was not refunded once"
     );
     assert_eq!(
-        realm.value(
-            &realm.realm,
-            "SELECT highest_bid FROM game_auction",
-            "highest_bid"
-        ),
+        realm.highest_bid(),
         Some("0".into()),
         "the Realm Shard took a bid it never ran"
     );
@@ -778,14 +690,7 @@ fn an_answer_the_world_shard_cannot_run_resends_settles_once_and_a_duplicate_cha
         START - 150,
         "a duplicate answer charged again"
     );
-    assert_eq!(
-        realm.value(
-            &realm.realm,
-            "SELECT highest_bid FROM game_auction",
-            "highest_bid"
-        ),
-        Some("150".into())
-    );
+    assert_eq!(realm.highest_bid(), Some("150".into()));
 }
 
 #[test]
@@ -997,14 +902,7 @@ fn an_answer_the_world_shard_refuses_resends_and_settles_once_it_lists_the_realm
     realm.outage(&first, false);
     std::thread::sleep(Duration::from_secs(3));
     assert_eq!(realm.open(&first), 1, "the refused answer settled the bid");
-    // The answer moves between the two tables, and two reads are not one snapshot: an answer
-    // refused between them is in the retry table by the third read.
-    let resending = realm.count(&realm.realm, "SELECT id FROM game_peer_call_retry") > 0
-        || realm.count(
-            &realm.realm,
-            "SELECT id FROM game_peer_call WHERE kind = 10",
-        ) > 0
-        || realm.count(&realm.realm, "SELECT id FROM game_peer_call_retry") > 0;
+    let resending = !realm.quiet(&realm.realm, 10);
     assert!(
         resending,
         "the Realm Shard stopped resending a refused answer"

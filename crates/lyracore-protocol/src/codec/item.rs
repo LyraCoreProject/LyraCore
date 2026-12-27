@@ -372,14 +372,6 @@ pub fn build_item_query_response(
     }
 }
 
-pub fn build_inventory_change_failure() -> SMSG_INVENTORY_CHANGE_FAILURE {
-    SMSG_INVENTORY_CHANGE_FAILURE::ItemCantBeEquipped {
-        item1: Guid::new(0),
-        item2: Guid::new(0),
-        bag_type_subclass: 0,
-    }
-}
-
 // The client unlocks item1 and item2; a zero guid leaves a locked item grey until relog.
 pub fn build_inventory_refusal(
     refusal: ItemRefusal,
@@ -701,13 +693,6 @@ pub(super) fn login_proficiencies(learned: &[u32]) -> Vec<ServerOpcodeMessage> {
         }
     }
     messages
-}
-
-pub fn build_set_proficiency_msgs(player_class: u8, learned: &[u32]) -> [ServerOpcodeMessage; 2] {
-    [
-        build_weapon_proficiency_msg(player_class, learned),
-        build_armor_proficiency_msg(player_class, learned),
-    ]
 }
 
 pub fn build_weapon_proficiency_msg(player_class: u8, learned: &[u32]) -> ServerOpcodeMessage {

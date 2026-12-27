@@ -594,7 +594,6 @@ pub(crate) fn land_spell_impact(ctx: &ReducerContext, mut impact: PendingSpellIm
             && !target.dead
             && impact.cast_target_guid == target.guid
             && !target.is_flying()
-            && caster.as_ref().is_some_and(|unit| unit.is_player())
         {
             super::resolve::retaliate_on_arrival(
                 ctx,
@@ -714,7 +713,7 @@ fn apply_impact_effects(
             impact.level,
             points,
             None,
-            (impact.triggered, impact.can_trigger),
+            (impact.triggered, impact.can_trigger, impact.aura_triggered),
             &mut dr,
             match e.kind {
                 E_WEAPON_STRIKE | E_FINISHER_DAMAGE => Some(impact.is_crit),

@@ -139,6 +139,7 @@ pub struct Standalone {
     log_path: PathBuf,
     published: bool,
     spacetime: OsString,
+    native_host: Option<OsString>,
     server: String,
     database: String,
     storage: Storage,
@@ -166,14 +167,25 @@ fn finished(code: i32, stdout: String, stderr: String) -> Output {
 
 impl Standalone {
     pub fn start(test_name: &str) -> Self {
-        Self::start_with_storage(test_name, Storage::Memory)
+        Self::start_node(test_name, Storage::Memory, native_host())
     }
 
     pub fn start_persistent(test_name: &str) -> Self {
-        Self::start_with_storage(test_name, Storage::Disk)
+        Self::start_node(test_name, Storage::Disk, native_host())
     }
 
-    fn start_with_storage(test_name: &str, storage: Storage) -> Self {
+    /// As `start`, on a node that lets a caller without the Operator's token reach the Module.
+    /// The Native Host refuses such a caller itself, so this one is always upstream.
+    pub fn start_for_strangers(test_name: &str) -> Self {
+        Self::start_node(test_name, Storage::Memory, None)
+    }
+
+    /// As `start_persistent`, on the node of `start_for_strangers`.
+    pub fn start_persistent_for_strangers(test_name: &str) -> Self {
+        Self::start_node(test_name, Storage::Disk, None)
+    }
+
+    fn start_node(test_name: &str, storage: Storage, native_host: Option<OsString>) -> Self {
         // Tests of one file share a name and a process, and two can start in the same nanosecond.
         static STARTED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let nonce = SystemTime::now()
@@ -205,8 +217,7 @@ impl Standalone {
         let address = format!("127.0.0.1:{port}");
         let server = format!("http://{address}");
         let child = spawn_node(
-            &spacetime,
-            &cli_config,
+            node_command(native_host.as_ref(), &spacetime, &cli_config, &data_dir),
             &address,
             &data_dir,
             &log_path,
@@ -222,6 +233,7 @@ impl Standalone {
             log_path,
             published: false,
             spacetime,
+            native_host,
             server,
             database: name,
             storage,
@@ -230,7 +242,7 @@ impl Standalone {
         };
         standalone.wait_for_server();
         drop(startup);
-        standalone.owner_token = match native_host() {
+        standalone.owner_token = match standalone.native_host {
             Some(_) => fs::read_to_string(standalone.data_dir.join(OPERATOR_TOKEN))
                 .expect("the Native Host wrote no Operator token"),
             None => standalone.issue_identity().1,
@@ -423,6 +435,7 @@ impl Standalone {
             .expect("failed to connect to fixture as Operator")
     }
 
+    /// Needs `start_for_strangers`.
     pub fn connect_reducers_anonymous(&self, queries: &[&str]) -> ReducerConnection {
         ReducerConnection::connect(&self.address, &self.database, None, queries)
             .expect("failed to connect anonymously to fixture")
@@ -484,16 +497,13 @@ impl Standalone {
         self.assert_ok(&self.call_database(database, reducer, args));
     }
 
+    /// Needs `start_for_strangers`.
     pub fn call_anonymous(&self, reducer: &str, args: &[&str]) -> Output {
         self.call_as(&self.database, reducer, args, None)
     }
 
     pub fn call_with_token(&self, token: &str, reducer: &str, args: &[&str]) -> Output {
         self.call_as(&self.database, reducer, args, Some(token))
-    }
-
-    pub fn assert_call_anonymous(&self, reducer: &str, args: &[&str]) {
-        self.assert_ok(&self.call_anonymous(reducer, args));
     }
 
     pub fn clear_schedule(&self, table: &str) {
@@ -511,6 +521,24 @@ impl Standalone {
         ));
     }
 
+    /// Moves an entered Character by SQL. Its cell and viewer row follow, as they do in the Module.
+    pub fn move_viewer(&self, guid: u64, columns: &str) {
+        self.assert_sql(&format!(
+            "UPDATE game_world_entity SET {columns} WHERE guid = {guid}"
+        ));
+        let at = &self.query_rows(&format!(
+            "SELECT x, y FROM game_world_entity WHERE guid = {guid}"
+        ))[0];
+        let at = |axis: &str| at[axis].parse().expect("a unit has a position");
+        let (grid_x, grid_y) = lyracore_shared::spatial::grid_cell(at("x"), at("y"));
+        self.assert_sql(&format!(
+            "UPDATE game_world_entity SET grid_x = {grid_x}, grid_y = {grid_y}, cell = {} \
+             WHERE guid = {guid}",
+            lyracore_shared::spatial::grid_cell_id(grid_x, grid_y)
+        ));
+        self.assert_call("debug_register_aoi_viewer", &[&guid.to_string()]);
+    }
+
     pub fn assert_sql(&self, query: &str) {
         self.assert_sql_database(&self.database, query);
     }
@@ -524,6 +552,16 @@ impl Standalone {
         .unwrap_or_else(|error| panic!("{error}: {query}"));
         if let Err(error) = self.sql(database, &query, Some(&self.owner_token)) {
             panic!("SQL failed: {error}\n{query}\n{}", self.log_tail());
+        }
+        // The Module does not see an edit by SQL, so it drops what it holds of the units.
+        const FORGET: &str = "debug_forget_sight";
+        let schema = self.published_schema(database);
+        if schema.reducers.contains_key(FORGET) {
+            let forgotten = self.call_database(database, FORGET, &[]);
+            // Nobody has entered the World before the claim, so the Module holds nothing.
+            if !String::from_utf8_lossy(&forgotten.stderr).contains("operator not claimed") {
+                self.assert_ok(&forgotten);
+            }
         }
     }
 
@@ -540,7 +578,8 @@ impl Standalone {
             .unwrap_or_else(|error| panic!("SQL failed: {error}\n{query}\n{}", self.log_tail()))
     }
 
-    /// Reads as a client that presents no token; `Err` holds the node's error text.
+    /// Reads as a client that presents no token; `Err` holds the node's error text. Needs
+    /// `start_for_strangers`.
     pub fn query_rows_anonymous(
         &self,
         query: &str,
@@ -665,8 +704,12 @@ impl Standalone {
     fn restart(&mut self) {
         let _ = self.child.wait();
         self.child = spawn_node(
-            &self.spacetime,
-            &self.cli_config,
+            node_command(
+                self.native_host.as_ref(),
+                &self.spacetime,
+                &self.cli_config,
+                &self.data_dir,
+            ),
             &self.address,
             &self.data_dir,
             &self.log_path,
@@ -754,22 +797,13 @@ fn native_host() -> Option<OsString> {
 /// The file in a data directory where a Native Host leaves the Operator's token.
 const OPERATOR_TOKEN: &str = "operator-token";
 
-fn spawn_node(
+fn node_command(
+    native_host: Option<&OsString>,
     spacetime: &OsString,
     cli_config: &Path,
-    address: &str,
     data_dir: &Path,
-    log_path: &Path,
-    signing_key_dir: &Path,
-    storage: Storage,
-) -> Child {
-    let log = OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(log_path)
-        .expect("failed to open the standalone log");
-    let log_err = log.try_clone().expect("failed to share the standalone log");
-    let mut command = match native_host() {
+) -> Command {
+    match native_host {
         Some(host) => {
             let mut command = Command::new(host);
             // Development reload loads a published Module once, where upstream loads it four times.
@@ -784,7 +818,23 @@ fn spawn_node(
             command.args(["--config-path", cli_config.to_str().unwrap()]);
             command
         }
-    };
+    }
+}
+
+fn spawn_node(
+    mut command: Command,
+    address: &str,
+    data_dir: &Path,
+    log_path: &Path,
+    signing_key_dir: &Path,
+    storage: Storage,
+) -> Child {
+    let log = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(log_path)
+        .expect("failed to open the standalone log");
+    let log_err = log.try_clone().expect("failed to share the standalone log");
     command.args([
         "start",
         "--listen-addr",
