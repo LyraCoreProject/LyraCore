@@ -20,6 +20,12 @@ symbol = "Creature::Update"
 [real_client]
 status = "unverified"
 
+[[known_gaps]]
+description = "A creature may not reach a player who stands against a wall. At two of eight spots in Northshire and Goldshire a wolf that starts 12 yards away along the wall stays where it is. At one it stands in a wall niche whose walkable cells form a closed pocket. At the other the way round is about 186 yards long, and its search needs more nodes than a chase may use. The Reference Server finds a way at both spots."
+path = "module/src/nav.rs"
+symbol = "pursuit_path"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Maps/PathFinder.cpp#L128-L155"
+
 [[deliberate_deviations]]
 id = "spell_list_injured_friend"
 result = "A Spell List slot aimed at an injured friend (target types 17 and 18) casts on the friend that lacks the largest share of its health, the lowest guid first among equals. The Reference Server casts on the first qualifying unit in its victim's hostile reference list, which is the qualifying friend that took the victim most recently, whatever health it lacks."
