@@ -27,5 +27,5 @@ symbol = "WorldSession::HandleGroupSetLeaderOpcode"
 [real_client]
 status = "verified"
 date = "2026-12-28"
-checked_by = "script in the original client"
-evidence = "conformance/reports/2026-12-28-original-client.md"
+checked_by = "reviewed script in the original client"
+evidence = "group.py on LyraCore b82d3b3657e1b7fba5cec614c39dc944f283fe31: conformance/reports/2026-12-28-original-client.md"
