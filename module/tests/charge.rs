@@ -351,8 +351,9 @@ fn a_hostile_charge_starts_melee_on_landing_only_if_the_victim_is_still_selected
             shard.assert_sql("UPDATE game_world_entity SET target_guid = 0 WHERE guid = 1");
         }
         if reported {
-            let past_landing = (number::<i64>(&leg, "dur_ms") + 10) * 1_000;
-            shard.assert_call("debug_advance_virtual_clock", &[&past_landing.to_string()]);
+            for _ in 0..=number::<i64>(&leg, "dur_ms") * 1_000 / STEP_MICROS {
+                shard.assert_call("debug_advance_virtual_clock", &[&STEP_MICROS.to_string()]);
+            }
             assert!(on_leg(&shard, PLAYER) && attack(&shard).is_none());
             report_stop_at_landing(&shard, &leg);
         }
