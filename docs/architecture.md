@@ -79,8 +79,10 @@ checks them before a request reaches the Module. It reads the next packet of a W
 has handled the last one, so a wait slows down that client alone and its unread packets stay in the
 socket. Movement has its own budget, but keeps its order among the other requests. The third budget counts
 the Module's execution time, so it also covers requests that cost more than others. The budgets belong
-to the Account, and a new World Session takes them over. A logon connection has a small request budget of
-its own. The Host does not limit the connections of loopback, which load tests use.
+to the Account, and a new World Session takes them over. That time is elapsed time, so one request costs at
+most the whole burst: a wait stays near 8 seconds, below the silence limit, also after the machine
+stalled. A logon connection has a small request budget of its own, which writes no log line. The Host
+does not limit the connections of loopback, which load tests use.
 
 Admission policy runs in the Module. The Operator calls `native_set_admission_limits`; zero turns a
 limit off, and limits persist across restarts. Lowering a limit keeps admitted World Sessions

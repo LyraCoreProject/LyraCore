@@ -147,8 +147,10 @@ impl Allowance {
         slowdown
     }
 
+    /// One request costs at most the burst: `time` is elapsed time, which a stalled machine makes long.
     pub(super) fn used_module(&mut self, time: Duration, now: Instant) {
-        self.module_time.charge(time * MODULE_TIME_PARTS, now);
+        let cost = time.min(MODULE_TIME_BURST) * MODULE_TIME_PARTS;
+        self.module_time.charge(cost, now);
     }
 
     fn unused(&self, now: Instant) -> bool {
@@ -305,6 +307,17 @@ mod tests {
                 report: vec![Limit::ModuleTime]
             }
         );
+    }
+
+    #[test]
+    fn one_very_long_request_does_not_silence_a_player() {
+        let now = Instant::now();
+        let mut allowance = Allowance::world(now);
+        allowance.used_module(MODULE_TIME_BURST, now);
+        allowance.used_module(Duration::from_secs(3_600), now);
+        let wait = allowance.receive(false, now).wait;
+        assert_eq!(wait, Duration::from_secs(8));
+        assert!(wait < crate::native_world::SILENCE_LIMIT);
     }
 
     #[test]

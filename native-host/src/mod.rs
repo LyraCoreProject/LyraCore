@@ -721,8 +721,8 @@ async fn serve_logon(
         let exchange = async {
             let frame = wire::read_logon(&mut socket);
             let frame = stop::unless_begun(&mut stopping, frame).await?;
-            let slowdown = allowance.receive(false, Instant::now());
-            stop::unless_begun(&mut stopping, tokio::time::sleep(slowdown.wait)).await;
+            let wait = allowance.receive(false, Instant::now()).wait;
+            stop::unless_begun(&mut stopping, tokio::time::sleep(wait)).await;
             if !authenticated {
                 admit(ctx).await?;
             }
