@@ -1,5 +1,8 @@
 //! vmangos `AreaAura::Update` for party and pet area Auras: see docs/schema.md#area-auras.
 
+use std::collections::HashMap;
+
+use lyracore_shared::group::RAID_SUBGROUPS;
 use lyracore_shared::spell::taxonomy::{CAST_FLAG_AREA_AURA, CAST_FLAG_PET_AREA_AURA};
 use spacetimedb::{table, ReducerContext, Table};
 
@@ -189,9 +192,10 @@ pub(crate) fn spread(ctx: &ReducerContext) -> bool {
     let cells = std::cell::LazyCell::new(|| AwakeCells::read(ctx));
     let awake = |unit: &WorldEntity| cells.contains(ctx, unit);
     let mut any_awake = false;
+    let mut rosters = PartyRosters::default();
     for aura_id in sources {
         match ctx.db.game_aura().id().find(aura_id) {
-            Some(source) => any_awake |= keep_in_step(ctx, &source, awake),
+            Some(source) => any_awake |= keep_in_step(ctx, &source, awake, &mut rosters),
             None => {
                 ctx.db.game_area_aura_source().aura_id().delete(aura_id);
             }
@@ -304,7 +308,12 @@ fn awake_part(
 }
 
 // A source whose caster left the world stops being one until the caster enters it again.
-fn keep_in_step(ctx: &ReducerContext, source: &Aura, awake: impl Fn(&WorldEntity) -> bool) -> bool {
+fn keep_in_step(
+    ctx: &ReducerContext,
+    source: &Aura,
+    awake: impl Fn(&WorldEntity) -> bool,
+    rosters: &mut PartyRosters,
+) -> bool {
     let Some((caster, asleep, copies)) = awake_part(ctx, source, awake) else {
         return false;
     };
@@ -348,7 +357,7 @@ fn keep_in_step(ctx: &ReducerContext, source: &Aura, awake: impl Fn(&WorldEntity
                 rank_for(ctx, &spell, reach, unit).is_none_or(|rank| rank.spell_id == held)
             })
     };
-    let gaining = gains(ctx, &area, settled);
+    let gaining = gains(ctx, &area, settled, Some(rosters));
     #[cfg(feature = "conformance_test_fixture")]
     audit_gains(ctx, source, &spell, &area, &gaining);
     for unit in gaining {
@@ -371,7 +380,7 @@ fn audit_gains(
             |unit: &&WorldEntity| rank_to_give(ctx, source, spell, area.reach, unit).is_some();
         units.iter().filter(takes).map(|unit| unit.guid).collect()
     };
-    let every = gains(ctx, area, |_| false);
+    let every = gains(ctx, area, |_| false, None);
     assert_eq!(takers(gaining), takers(&every), "area Aura {}", source.id);
 }
 
@@ -427,6 +436,7 @@ fn gains(
     ctx: &ReducerContext,
     area: &Area,
     settled: impl Fn(&WorldEntity) -> bool,
+    rosters: Option<&mut PartyRosters>,
 ) -> Vec<WorldEntity> {
     let caster = &area.caster;
     // vmangos `GetCharmerOrOwner`, else the caster itself.
@@ -450,10 +460,7 @@ fn gains(
             units.extend(extra);
             units
         }
-        Reach::Party => match owner_is_player
-            .then(|| party_members(ctx, owner_guid))
-            .flatten()
-        {
+        Reach::Party => match party_members(ctx, owner_guid, rosters) {
             Some(members) => members
                 .into_iter()
                 .filter_map(|member| {
@@ -541,17 +548,42 @@ pub(super) fn no_character_owns(ctx: &ReducerContext, unit: &WorldEntity) -> boo
         .map_or(!unit.is_player(), |owner| !owner.is_player())
 }
 
-/// The grouped Character's Subgroup on this Shard.
-fn party_members(ctx: &ReducerContext, character_guid: u64) -> Option<Vec<WorldEntity>> {
-    let (group_id, subgroup) = subgroup_of(ctx, character_guid)?;
+type SubgroupRoster = [Vec<u64>; RAID_SUBGROUPS as usize];
+type PartyRosters = HashMap<u64, SubgroupRoster>;
+
+fn party_members(
+    ctx: &ReducerContext,
+    character_guid: u64,
+    rosters: Option<&mut PartyRosters>,
+) -> Option<Vec<WorldEntity>> {
+    let battleground = crate::battleground::raid::member(ctx, character_guid);
+    let in_battleground = battleground.is_some();
+    let member = battleground.or_else(|| crate::group::group_of(ctx, character_guid))?;
+    let group_id = member.group_id;
+    let subgroup = crate::group::raid_slot_of(&member).subgroup();
     let entities = ctx.db.game_world_entity();
-    Some(
+    // A teleport from an Aura hook can change Battleground raid membership during the pass.
+    let units = if let Some(rosters) = rosters.filter(|_| !in_battleground) {
+        let roster = rosters.entry(group_id).or_insert_with(|| {
+            let mut roster = SubgroupRoster::default();
+            for member in crate::group::members_of(ctx, group_id) {
+                let subgroup = crate::group::raid_slot_of(&member).subgroup();
+                roster[usize::from(subgroup)].push(member.character_guid);
+            }
+            roster
+        });
+        roster[usize::from(subgroup)]
+            .iter()
+            .filter_map(|&guid| entities.guid().find(guid))
+            .collect()
+    } else {
         crate::group::members_of(ctx, group_id)
             .into_iter()
             .filter(|member| crate::group::raid_slot_of(member).subgroup() == subgroup)
             .filter_map(|member| entities.guid().find(member.character_guid))
-            .collect(),
-    )
+            .collect()
+    };
+    Some(units)
 }
 
 /// vmangos skips a dead, duelling or unfriendly member, and a flagged one under an unflagged caster.

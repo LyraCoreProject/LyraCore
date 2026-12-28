@@ -208,6 +208,30 @@ fn a_member_who_changes_subgroup_loses_the_aura() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_member_who_changes_subgroup_takes_the_new_subgroups_aura() {
+    let shard = stage("party-aura-shared-roster");
+    let other = character(&shard, "Other", 5.0);
+    let member = character(&shard, "Member", 6.0);
+    group(&shard, &[CHARACTER, other, member]);
+    shard.assert_sql(&format!(
+        "UPDATE game_group_member SET raid_slot = 1 WHERE character_guid = {other}"
+    ));
+    cast(&shard, CHARACTER, PARTY_AURA);
+    cast(&shard, other, TIMED_AURA);
+
+    let first = (PARTY_AURA, CHARACTER, PARTY_AURA_POINTS);
+    let second = (TIMED_AURA, other, PARTY_AURA_POINTS);
+    for (subgroup, copy) in [(0, first), (1, second), (0, first)] {
+        shard.assert_sql(&format!(
+            "UPDATE game_group_member SET raid_slot = {subgroup} WHERE character_guid = {member}"
+        ));
+        pass(&shard);
+        assert_eq!(auras(&shard, member), vec![copy], "subgroup {subgroup}");
+    }
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_holder_takes_the_higher_rank_that_a_new_level_allows() {
     let shard = stage("party-aura-level-up");
     let member = character(&shard, "Member", 5.0);
