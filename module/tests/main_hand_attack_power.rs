@@ -3,8 +3,8 @@ mod support;
 use lyracore_package_delta::fixture_ids::{FIXTURE_BLADE, TEST_WOLF_ENTRY};
 use lyracore_package_delta::packed_spell_effect_id;
 use lyracore_shared::spell::taxonomy::{
-    A_PERIODIC_DAMAGE, CAST_FLAG_ALWAYS_HIT, E_NEXT_SWING, E_SCRIPTED, E_WEAPON_STRIKE,
-    T_TARGET_ENEMY,
+    A_PERIODIC_DAMAGE, CAST_FLAG_ALWAYS_HIT, CAST_FLAG_CANNOT_CRIT, E_NEXT_SWING, E_SCRIPTED,
+    E_WEAPON_STRIKE, T_TARGET_ENEMY,
 };
 use support::{event_rows, fence_subscription, subscribe_with_fence, Standalone};
 
@@ -13,6 +13,7 @@ const NORMAL_HIT: u32 = 9_999;
 const QUEUED_STRIKE: u32 = 5_099_801;
 const WEAPON_STRIKE: u32 = 5_099_802;
 const STRIKE_BONUS: u32 = 11;
+const SPELL_ATTR_NO_ACTIVE_DEFENSE: u32 = 0x0020_0000;
 const DEEP_WOUNDS_RANK_3: u32 = 12868;
 const DEEP_WOUNDS_BLEED: u32 = 12721;
 // vmangos SpellDamageClass.
@@ -59,24 +60,28 @@ fn a_queued_strike_rolls_the_fraction_of_its_attack_power_bonus() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn a_cast_weapon_strike_rolls_the_fraction_of_its_attack_power_bonus() {
+fn a_cast_weapon_strike_scales_its_fractional_attack_power_bonus_before_armor() {
     let mut shard = Standalone::start("main-hand-fraction-cast");
     let wolf = level_one_warrior_beside_a_wolf(&mut shard);
     stage_spell(&shard, WEAPON_STRIKE, E_WEAPON_STRIKE);
     equip_blade(&shard, 40, 40, 2000);
+    shard.assert_sql(&format!(
+        "UPDATE game_spell_effect SET p_0 = 150 WHERE spell_id = {WEAPON_STRIKE}"
+    ));
+    shard.assert_sql(&format!(
+        "UPDATE game_spell SET cast_flags = {}, attributes = {SPELL_ATTR_NO_ACTIVE_DEFENSE}
+         WHERE spell_id = {WEAPON_STRIKE}",
+        CAST_FLAG_ALWAYS_HIT | CAST_FLAG_CANNOT_CRIT,
+    ));
 
-    // 40 + 33 / 14 * 2.0 is 44.714, so a hit deals 44 or 45 and then the 11. All 40 casts miss
-    // the 45 with a chance below 1 in 10^12, even when some are blocked or critical.
-    let rounded_up = (0..40).any(|_| {
-        let before = wolf_health(&shard, wolf);
-        shard.assert_call(
-            "debug_cast_at",
-            &["1", &WEAPON_STRIKE.to_string(), &wolf.to_string()],
-        );
-        shard.assert_call("debug_advance_roll_batch", &["1"]);
-        before - wolf_health(&shard, wolf) == 45 + STRIKE_BONUS
-    });
-    assert!(rounded_up, "no strike dealt 45 + {STRIKE_BONUS}");
+    let before = wolf_health(&shard, wolf);
+    shard.assert_call(
+        "debug_cast_at",
+        &["1", &WEAPON_STRIKE.to_string(), &wolf.to_string()],
+    );
+    shard.assert_call("debug_advance_roll_batch", &["1"]);
+    // (40 + 33 / 14 * 2.0 + 11) * 1.5 is 83.571 before the zero-armor cut.
+    assert_eq!(before - wolf_health(&shard, wolf), 83);
 }
 
 #[test]

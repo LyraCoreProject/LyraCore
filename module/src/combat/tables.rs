@@ -12,7 +12,6 @@ pub const DEFAULT_ATTACK_TIME_MS: u32 = 2000;
 
 pub(crate) const CREATURE_MELEE_MIN: u32 = 1;
 pub(crate) const CREATURE_MELEE_MAX: u32 = 3;
-pub(crate) const CRIT_MULT: u32 = 2;
 
 pub(super) const PARRY_BP: u32 = 500;
 pub(super) const BLOCK_BP: u32 = 500;
@@ -281,10 +280,9 @@ pub(crate) fn rank_damage_multiplier_permille(rank: u8) -> u32 {
     }
 }
 
-pub(crate) fn scale_swing_for_rank(min: u32, max: u32, rank: u8) -> (u32, u32) {
-    let permille = rank_damage_multiplier_permille(rank);
-    let scale = |d: u32| ((d as u64 * permille as u64) / 1000) as u32;
-    (scale(min), scale(max))
+pub(crate) fn scale_swing_for_rank(min: u32, max: u32, rank: u8) -> [f32; 2] {
+    let scale = rank_damage_multiplier_permille(rank) as f32 / 1000.0;
+    [min as f32 * scale, max as f32 * scale]
 }
 
 /// vmangos `Creature::UpdateAttackPowerAndDamage` counts only stat changes above or below
@@ -303,27 +301,23 @@ pub(super) fn creature_stat_attack_power(
 }
 
 pub(super) fn creature_attack_power_range(
-    (min, max): (u32, u32),
+    range: [f32; 2],
     database: u32,
     bonus: i32,
     multiplier: f32,
-) -> (u32, u32) {
+) -> [f32; 2] {
     if database == 0 {
-        return scale_swing_for_attack_power_multiplier((min, max), multiplier);
+        return scale_swing_for_attack_power_multiplier(range, multiplier);
     }
     let now = total_attack_power(database as i32, bonus, multiplier);
     let scale = 0.7 + 0.3 * now / database as f32;
-    ((min as f32 * scale) as u32, (max as f32 * scale) as u32)
+    range.map(|damage| damage * scale)
 }
 
 /// Authored templates and old imports without class-level AP can only apply percent Auras.
-pub(crate) fn scale_swing_for_attack_power_multiplier(
-    (min, max): (u32, u32),
-    multiplier: f32,
-) -> (u32, u32) {
+fn scale_swing_for_attack_power_multiplier(range: [f32; 2], multiplier: f32) -> [f32; 2] {
     let scale = 1.0 + 0.3 * f64::from(multiplier);
-    let apply = |damage: u32| (f64::from(damage) * scale) as u32;
-    (apply(min), apply(max))
+    range.map(|damage| (f64::from(damage) * scale) as f32)
 }
 
 /// SpellCaster::CalcArmorReducedDamage keeps the fractional rate through subtraction.
@@ -941,10 +935,10 @@ mod tests {
 
         assert_eq!(
             scale_swing_for_rank(CREATURE_MELEE_MIN, CREATURE_MELEE_MAX, 0),
-            (CREATURE_MELEE_MIN, CREATURE_MELEE_MAX)
+            [CREATURE_MELEE_MIN as f32, CREATURE_MELEE_MAX as f32]
         );
-        assert_eq!(scale_swing_for_rank(1, 3, 1), (1, 4));
-        assert_eq!(scale_swing_for_rank(10, 20, 3), (25, 50));
+        assert_eq!(scale_swing_for_rank(1, 3, 1), [1.4, 4.2]);
+        assert_eq!(scale_swing_for_rank(10, 20, 3), [25.0, 50.0]);
     }
 
     #[test]
@@ -957,13 +951,13 @@ mod tests {
         assert_eq!(delta(CLASS_ROGUE, false), 25);
         assert_eq!(delta(CLASS_ROGUE, true), 15);
         assert_eq!(delta(CLASS_MAGE, false), 10);
-        let swing = |bonus, pct| creature_attack_power_range((100, 200), 100, bonus, pct);
-        assert_eq!(swing(delta(CLASS_WARRIOR, false) - 70, 0.0), (85, 170));
-        assert_eq!(swing(-200, 0.0), (70, 140));
-        assert_eq!(swing(-50, 1.0), (100, 200));
+        let swing = |bonus, pct| creature_attack_power_range([100.0, 200.0], 100, bonus, pct);
+        assert_eq!(swing(delta(CLASS_WARRIOR, false) - 70, 0.0), [85.0, 170.0]);
+        assert_eq!(swing(-200, 0.0), [70.0, 140.0]);
+        assert_eq!(swing(-50, 1.0), [100.0, 200.0]);
         assert_eq!(
-            creature_attack_power_range((100, 200), 0, -50, 0.0),
-            (100, 200)
+            creature_attack_power_range([100.0, 200.0], 0, -50, 0.0),
+            [100.0, 200.0]
         );
     }
 
@@ -971,20 +965,20 @@ mod tests {
     fn a_percent_attack_power_aura_scales_creature_damage_by_three_tenths_of_the_multiplier() {
         // vmangos: +100% attack power doubles the ratio, so 0.7 + 0.3 * 2 = 1.3.
         assert_eq!(
-            scale_swing_for_attack_power_multiplier((100, 200), 1.0),
-            (130, 260)
+            scale_swing_for_attack_power_multiplier([100.0, 200.0], 1.0),
+            [130.0, 260.0]
         );
         assert_eq!(
-            scale_swing_for_attack_power_multiplier((100, 200), 3.0),
-            (190, 380)
+            scale_swing_for_attack_power_multiplier([100.0, 200.0], 3.0),
+            [190.0, 380.0]
         );
         assert_eq!(
-            scale_swing_for_attack_power_multiplier((100, 200), -0.5),
-            (85, 170)
+            scale_swing_for_attack_power_multiplier([100.0, 200.0], -0.5),
+            [85.0, 170.0]
         );
         assert_eq!(
-            scale_swing_for_attack_power_multiplier((100, 200), 0.0),
-            (100, 200)
+            scale_swing_for_attack_power_multiplier([100.0, 200.0], 0.0),
+            [100.0, 200.0]
         );
     }
 
