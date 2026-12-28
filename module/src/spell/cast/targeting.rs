@@ -4909,8 +4909,7 @@ pub(super) fn charge_to_target(
         return;
     }
     // The attack clock uses the current gap. Only the route leads a moving player.
-    let mut to = to;
-    if target.is_player()
+    let projected = if target.is_player()
         && target.movement_flags & lyracore_shared::movement_flags::MASK_MOVING != 0
     {
         let latency = crate::native::world_session(ctx, target_guid).map_or(0, |p| p.latency_ms);
@@ -4924,22 +4923,13 @@ pub(super) fn charge_to_target(
         } else {
             0
         };
-        let projected = crate::creatures::cycle::charge_projection(
-            ctx,
-            &target,
-            to,
-            latency.saturating_add(batch),
-        );
-        if projected != to {
-            let (x, y, z) = projected;
-            to = (
-                x,
-                y,
-                crate::terrain::snap_z(ctx, caster.map_id, caster.instance_id, x, y, z),
-            );
-        }
-    }
-    let mut route = crate::nav::charge_path(ctx, caster.map_id, caster.instance_id, from, to);
+        crate::creatures::cycle::charge_projection(ctx, &target, to, latency.saturating_add(batch))
+    } else {
+        to
+    };
+    let (to, mut route) = crate::nav::charge_movement(to, projected, |aim| {
+        crate::nav::charge_path(ctx, caster.map_id, caster.instance_id, from, aim)
+    });
     if route.points.is_empty() || route.step.status == crate::nav::RouteStatus::Blocked {
         return;
     }
