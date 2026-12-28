@@ -103,11 +103,6 @@ fn section(entry: u32, spawn: u64) -> Option<usize> {
     }
 }
 
-pub(crate) fn is_fissure(go: &GameObject) -> bool {
-    let spawn = lyracore_shared::guid::low(go.guid);
-    go.map_id == MAP && section(go.template_entry, spawn).is_some()
-}
-
 const PATCHES: [&[[f32; 3]]; 4] = [
     &[
         [2799.5, -3691.0, 273.62],

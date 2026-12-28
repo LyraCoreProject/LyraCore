@@ -364,6 +364,10 @@ steps.
   ([#2088](https://github.com/LyraCoreProject/LyraCore/pull/2088))
 - After the Ring of Law in Blackrock Depths, the Arena Spoils chest stays for one minute. In 0.1.0 it
   disappeared after five seconds. ([#2085](https://github.com/LyraCoreProject/LyraCore/pull/2085))
+- A new run of a dungeon or raid has every object of the imported world. In 0.1.0, chairs, books, lifts, altars
+  and signs were missing, and Mr. Smite in the Deadmines had no chest to run to. A run that exists during
+  the update gets them after its next reset. Nobody has used the lifts, altars and fishing places in play yet.
+  ([#2208](https://github.com/LyraCoreProject/LyraCore/pull/2208))
 - When the server refuses a master loot award from a chest, the reply now names the chest by the ID that
   the client knows. In 0.1.0 the client could not match the reply to the chest.
   ([#2131](https://github.com/LyraCoreProject/LyraCore/pull/2131))

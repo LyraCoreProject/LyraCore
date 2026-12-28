@@ -76,10 +76,6 @@ fn index(entry: u32, first: u32) -> Option<u32> {
         .filter(|&i| i < RUNE_BOSSES.len() as u32)
 }
 
-pub(crate) fn is_rune_object(map: u32, entry: u32) -> bool {
-    is_rune(map, entry) || (map == MAP && index(entry, FIRST_FIRE).is_some())
-}
-
 pub(crate) fn restore(ctx: &ReducerContext, object: &mut GameObject) {
     if object.map_id != MAP || object.instance_id == 0 {
         return;
@@ -337,9 +333,6 @@ mod tests {
             assert!(activate(&mut progress, i as u32));
         }
         assert_eq!(progress & (ALL_RUNES | DOMO_SPAWNED), ALL_RUNES);
-        assert!(!is_rune_object(469, 178187));
-        assert!(is_rune_object(409, 178193));
-        assert!(!is_rune_object(409, 178194));
     }
 
     #[test]
