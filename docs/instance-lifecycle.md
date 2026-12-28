@@ -407,6 +407,11 @@ vmangos does at `RESET_EVENT_INFORM_LAST`, it deletes the map's lockouts and sav
 for reset and sends the Characters inside home. `CMSG_REQUEST_RAID_INFO` and the welcome on
 entering a raid report the seconds to the reset itself.
 
+The row stores its wait as an interval, which SpacetimeDB counts from its beginning again after a
+restart. Shard Start and the repair after a publish therefore set each wait to what is left of it. A
+reset that passed while the Realm was down runs at once, as vmangos does in
+`DungeonResetScheduler::LoadResetTimes`.
+
 On a split Realm each Shard resets its own runs on the same schedule. Lockouts travel with Transfer
 and lapse on read once their reset has passed. The Instance Shard admission runs before they
 arrive, so a lockout does not route a remote entry; the Character takes a lockout when it enters

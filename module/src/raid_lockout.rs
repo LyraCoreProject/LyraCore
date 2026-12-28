@@ -269,7 +269,8 @@ pub(crate) fn ensure_raid_reset(ctx: &ReducerContext, map: u32) -> bool {
     true
 }
 
-/// Arms the Raid Reset of every imported raid map; `init` and the post-publish repair call it.
+/// Arms the Raid Reset of every imported raid map. The Host counts a stored interval from its
+/// beginning again when it opens the Shard, so this also sets each stored wait to what is left of it.
 pub(crate) fn arm_reset_schedules(ctx: &ReducerContext) -> u64 {
     let maps: Vec<(u32, u32)> = ctx
         .db
@@ -277,10 +278,13 @@ pub(crate) fn arm_reset_schedules(ctx: &ReducerContext) -> u64 {
         .iter()
         .filter_map(|map| Some((map.id, period_of(&map)?)))
         .collect();
+    let now = now_micros(ctx);
     let mut armed = 0;
     for (map_id, days) in maps {
         let schedules = ctx.db.game_raid_reset_schedule();
-        if schedules.scheduled_id().find(u64::from(map_id)).is_none() {
+        if let Some(row) = schedules.scheduled_id().find(u64::from(map_id)) {
+            arm(ctx, row, now);
+        } else {
             ensure_schedule(ctx, map_id, days);
             armed += 1;
         }

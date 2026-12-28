@@ -2,6 +2,8 @@
 // Player::SendRaidInfo and DungeonMap::CanEnter.
 mod support;
 
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
 use support::named_test_account as account;
 
 use support::instance::enter_trigger as enter;
@@ -9,7 +11,7 @@ use support::instance::enter_trigger as enter;
 use lyracore_package_delta::fixture_ids::{FIXTURE_JERKY, TEST_WOLF_ENTRY};
 use lyracore_shared::constants::creature_traits;
 use serde_json::json;
-use support::{group_op, number, refused, NativePacket, ReducerConnection, Standalone};
+use support::{group_op, number, poll_until, refused, NativePacket, ReducerConnection, Standalone};
 
 const BLACKWING_LAIR: u32 = 469;
 const TO_BLACKWING_LAIR: u32 = 5_340_003;
@@ -36,6 +38,11 @@ const SMSG_RAID_INSTANCE_MESSAGE: u16 = 0x02FA;
 const SMSG_TRANSFER_ABORTED: u16 = 0x0040;
 const RAID_INSTANCE_WARNING_HOURS: u32 = 1;
 const TRANSFER_ABORT_MAX_PLAYERS: u8 = 1;
+
+fn unix_micros() -> i64 {
+    let since_epoch = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+    since_epoch.as_micros() as i64
+}
 
 fn realm(name: &str) -> Standalone {
     setup(Standalone::start(name))
@@ -471,6 +478,63 @@ fn the_raid_reset_frees_the_locked_sends_the_raid_home_and_a_fresh_run_follows()
     assert_eq!(map, MOLTEN_CORE);
     assert_ne!(fresh, run, "a fresh run follows the reset");
     check_chests(&shard, fresh, false);
+}
+
+fn next_reset(shard: &Standalone) -> i64 {
+    let rows = shard.query_rows(&format!(
+        "SELECT reset_at_micros FROM game_raid_reset_schedule WHERE map_id = {MOLTEN_CORE}"
+    ));
+    number(&rows[0], "reset_at_micros")
+}
+
+/// Saves a raid whose reset then passes, while the stored wait stays as it was.
+fn miss_a_reset(shard: &Standalone) -> u64 {
+    enter(shard, 1, TO_MOLTEN_CORE);
+    let (_, run) = standing(shard, 1);
+    kill_boss(shard, 1);
+    assert_eq!(
+        lockouts(shard),
+        [(1, MOLTEN_CORE, run, next_reset(shard))],
+        "a boss kill saves the raid until the next reset"
+    );
+    walk_out(shard, 1);
+    let missed = unix_micros() - 3_600 * SECOND;
+    shard.assert_call(
+        "debug_move_raid_reset",
+        &[&MOLTEN_CORE.to_string(), &missed.to_string()],
+    );
+    run
+}
+
+fn assert_the_missed_reset_runs(shard: &Standalone) {
+    assert!(
+        poll_until(Duration::from_secs(20), || next_reset(shard)
+            > unix_micros()),
+        "the missed reset runs and the next one is scheduled"
+    );
+    assert!(lockouts(shard).is_empty(), "the reset frees the locked");
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_missed_raid_reset_runs_at_the_start_and_at_the_repair_after_a_publish() {
+    // The virtual clock keeps due times, so only the real clock shows a wait that starts over.
+    let mut shard = setup(Standalone::start_persistent("raid-reset-restart"));
+    let raider = create_character(&shard, "1", "Raider");
+    join(&shard, 1, raider);
+    group_op(&shard, RAID_CONVERT, 1, 0, 0);
+    let run = miss_a_reset(&shard);
+
+    shard.restart_persistent();
+    shard.start_shard_again();
+    assert_the_missed_reset_runs(&shard);
+
+    shard.assert_call("debug_spawn_player_entity", &["1"]);
+    let fresh = miss_a_reset(&shard);
+    assert_ne!(fresh, run, "a fresh run follows the reset");
+
+    shard.assert_call("debug_repair_after_publish", &[]);
+    assert_the_missed_reset_runs(&shard);
 }
 
 #[test]

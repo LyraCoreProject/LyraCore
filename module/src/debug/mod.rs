@@ -1946,6 +1946,28 @@ pub fn debug_clear_schedule(ctx: &ReducerContext, table: String) -> Result<(), S
     Ok(())
 }
 
+/// Moves a map's Raid Reset and keeps the stored wait, as time without a running Host does.
+#[reducer]
+pub fn debug_move_raid_reset(
+    ctx: &ReducerContext,
+    map_id: u32,
+    reset_at_micros: i64,
+) -> Result<(), String> {
+    use crate::raid_lockout::{game_raid_reset_schedule, RaidResetSchedule};
+    crate::helpers::require_operator(ctx)?;
+    let schedules = ctx.db.game_raid_reset_schedule();
+    let row = schedules
+        .scheduled_id()
+        .find(u64::from(map_id))
+        .ok_or_else(|| format!("map {map_id} has no Raid Reset"))?;
+    schedules.scheduled_id().update(RaidResetSchedule {
+        reset_at_micros,
+        notice_micros: reset_at_micros,
+        ..row
+    });
+    Ok(())
+}
+
 /// A Duel row that a test writes by SQL starts no tick.
 #[reducer]
 pub fn debug_arm_duel_tick(ctx: &ReducerContext) -> Result<(), String> {
