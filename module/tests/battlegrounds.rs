@@ -825,11 +825,7 @@ fn a_group_queues_as_one_entry_and_a_member_cannot_queue_twice() {
     assert_eq!(seats[1]["queue_slot"], "0");
 
     let again = shard.call("debug_queue_for_battleground", &[&leader, "489", "true"]);
-    let text = format!(
-        "{}{}",
-        String::from_utf8_lossy(&again.stdout),
-        String::from_utf8_lossy(&again.stderr)
-    );
+    let text = support::output_text(&again);
     assert!(!again.status.success(), "queued twice: {text}");
     assert!(text.contains("GroupMemberQueued"), "{text}");
 }
@@ -1538,11 +1534,7 @@ fn a_character_inside_a_battleground_cannot_summon() {
         "debug_force_cast_at",
         &[&leader, &SUMMON_FIXTURE.to_string(), &MEMBER.to_string()],
     );
-    let text = format!(
-        "{}{}",
-        String::from_utf8_lossy(&summon.stdout),
-        String::from_utf8_lossy(&summon.stderr)
-    );
+    let text = support::output_text(&summon);
     assert!(!summon.status.success(), "a summon inside is refused");
     assert!(text.contains("cannot summon"), "{text}");
     assert!(shard
@@ -1572,11 +1564,7 @@ fn a_gate_opens_only_when_its_battleground_opens_it() {
         "debug_use_gameobject",
         &[&FILLED.to_string(), &gate["guid"]],
     );
-    let text = format!(
-        "{}{}",
-        String::from_utf8_lossy(&used.stdout),
-        String::from_utf8_lossy(&used.stderr)
-    );
+    let text = support::output_text(&used);
     assert!(text.contains("its battleground opens it"), "{text}");
     assert_eq!(state(&shard), "0", "the gate stays shut in the preparation");
 
@@ -1592,41 +1580,8 @@ fn a_gate_opens_only_when_its_battleground_opens_it() {
 /// A new human warrior in the world with a World Session, and that session's connection.
 fn world_session(shard: &Standalone) -> (ReducerConnection, u64) {
     shard.assert_call("install_guid_range", &["0"]);
-    named_session(shard, "WARSONG", "Silverwing")
-}
-
-fn named_session(shard: &Standalone, username: &str, name: &str) -> (ReducerConnection, u64) {
-    let credentials = serde_json::to_string(&vec![0u8; 32]).unwrap();
-    shard.assert_call(
-        "provision_account",
-        &[&format!("\"{username}\""), &credentials, &credentials],
-    );
-    let account = shard.query_rows(&format!(
-        "SELECT id FROM game_account WHERE username = '{username}'"
-    ))[0]["id"]
-        .clone();
-    shard.assert_call(
-        "create_character",
-        &[
-            &account,
-            &format!("\"{name}\""),
-            "1",
-            "1",
-            "0",
-            "0",
-            "0",
-            "0",
-            "0",
-            "0",
-        ],
-    );
-    let guid: u64 = number(
-        &shard.query_rows(&format!(
-            "SELECT guid FROM game_character WHERE name = '{name}'"
-        ))[0],
-        "guid",
-    );
-    (login(shard, guid), guid)
+    let (guid, connection) = support::enter_viewer(shard, "Silverwing");
+    (connection, guid)
 }
 
 fn login(shard: &Standalone, guid: u64) -> ReducerConnection {
@@ -1736,18 +1691,8 @@ fn a_world_port_into_a_battleground_and_back_plays_the_login_effect_without_a_ra
     deserter_spell(&shard);
     let (mut connection, guid) = world_session(&shard);
     fill_at_level(&shard, 0, 1, 1);
-    connection
-        .call(
-            "debug_queue_for_battleground",
-            json!([guid, WARSONG_GULCH, false]),
-        )
-        .unwrap();
-    connection
-        .call(
-            "native_world_receive",
-            json!([CMSG_BATTLEFIELD_PORT, enter_request()]),
-        )
-        .unwrap();
+    queue(&mut connection, guid, WARSONG_GULCH);
+    receive(&mut connection, CMSG_BATTLEFIELD_PORT, &enter_request());
     let port = |connection: &mut ReducerConnection| {
         connection
             .call("native_world_receive", json!([MSG_MOVE_WORLDPORT_ACK, []]))
@@ -1772,12 +1717,11 @@ fn a_world_port_into_a_battleground_and_back_plays_the_login_effect_without_a_ra
     assert!(!arrival.contains(&None), "arrival starts no countdown");
     assert!(login_effect(&arrival), "arrival plays the login effect");
     assert_eq!(map_of(&shard, guid), WARSONG_GULCH);
-    connection
-        .call(
-            "native_world_receive",
-            json!([CMSG_LEAVE_BATTLEFIELD, WARSONG_GULCH.to_le_bytes()]),
-        )
-        .unwrap();
+    receive(
+        &mut connection,
+        CMSG_LEAVE_BATTLEFIELD,
+        &WARSONG_GULCH.to_le_bytes(),
+    );
     let back = port(&mut connection);
     assert!(!back.contains(&None), "the return starts none either");
     assert!(login_effect(&back), "the return plays it again");
@@ -1818,19 +1762,9 @@ fn a_battleground_enforces_pvp_on_a_normal_realm() {
     };
     assert!(!flagged(&shard), "a Normal Realm flags nobody at home");
     fill_at_level(&shard, 0, 1, 1);
-    connection
-        .call(
-            "debug_queue_for_battleground",
-            json!([guid, WARSONG_GULCH, false]),
-        )
-        .unwrap();
+    queue(&mut connection, guid, WARSONG_GULCH);
 
-    connection
-        .call(
-            "native_world_receive",
-            json!([CMSG_BATTLEFIELD_PORT, enter_request()]),
-        )
-        .unwrap();
+    receive(&mut connection, CMSG_BATTLEFIELD_PORT, &enter_request());
     let acknowledge = |connection: &mut ReducerConnection| {
         const SMSG_UPDATE_AURA_DURATION: u16 = 0x0137;
         let reply = connection
@@ -1850,12 +1784,11 @@ fn a_battleground_enforces_pvp_on_a_normal_realm() {
 
     // Home has no AreaTable row, so UpdateZone leaves the last enforcement
     // state in effect. Refresh Honorless Target without replaying Deserter.
-    connection
-        .call(
-            "native_world_receive",
-            json!([CMSG_LEAVE_BATTLEFIELD, WARSONG_GULCH.to_le_bytes()]),
-        )
-        .unwrap();
+    receive(
+        &mut connection,
+        CMSG_LEAVE_BATTLEFIELD,
+        &WARSONG_GULCH.to_le_bytes(),
+    );
     acknowledge(&mut connection);
     assert_ne!(map_of(&shard, guid), WARSONG_GULCH);
 }
@@ -1918,9 +1851,7 @@ fn a_world_session_sees_each_queue_state_and_leaving_a_running_battleground_make
         ),
         [IN_PROGRESS]
     );
-    connection
-        .call("native_world_receive", json!([MSG_MOVE_WORLDPORT_ACK, []]))
-        .unwrap();
+    receive(&mut connection, MSG_MOVE_WORLDPORT_ACK, &[]);
     assert_eq!(player(&shard, guid).unwrap()["entered"], "true");
     // 100 rank points are the first Honor Rank, 5.
     shard.assert_call("debug_set_honor", &[&guid.to_string(), "100", "0", "0"]);
@@ -1977,9 +1908,7 @@ fn a_world_session_sees_each_queue_state_and_leaving_a_running_battleground_make
         "it returns to the map it queued on"
     );
 
-    connection
-        .call("native_world_receive", json!([MSG_MOVE_WORLDPORT_ACK, []]))
-        .unwrap();
+    receive(&mut connection, MSG_MOVE_WORLDPORT_ACK, &[]);
     let refused = shard.call(
         "debug_queue_for_battleground",
         &[&guid.to_string(), "489", "false"],
@@ -2058,21 +1987,9 @@ fn a_pet_leaves_the_battleground_with_its_owner_when_the_match_ends() {
     let (mut connection, guid) = world_session(&shard);
     // A new Character is level 1, so its opponent queues in the same bracket.
     fill_at_level(&shard, 0, 1, 1);
-    connection
-        .call(
-            "debug_queue_for_battleground",
-            json!([guid, WARSONG_GULCH, false]),
-        )
-        .unwrap();
-    connection
-        .call(
-            "native_world_receive",
-            json!([CMSG_BATTLEFIELD_PORT, enter_request()]),
-        )
-        .unwrap();
-    connection
-        .call("native_world_receive", json!([MSG_MOVE_WORLDPORT_ACK, []]))
-        .unwrap();
+    queue(&mut connection, guid, WARSONG_GULCH);
+    receive(&mut connection, CMSG_BATTLEFIELD_PORT, &enter_request());
+    receive(&mut connection, MSG_MOVE_WORLDPORT_ACK, &[]);
     shard.assert_call("debug_accept_battleground_invitations", &[]);
     let instance_id = instance(&shard);
     for owner in [guid, FILLED] {
@@ -2099,9 +2016,7 @@ fn a_pet_leaves_the_battleground_with_its_owner_when_the_match_ends() {
         "the world port no longer holds the Instance"
     );
 
-    connection
-        .call("native_world_receive", json!([MSG_MOVE_WORLDPORT_ACK, []]))
-        .unwrap();
+    receive(&mut connection, MSG_MOVE_WORLDPORT_ACK, &[]);
     assert_pet_beside(&shard, guid);
 }
 
@@ -2302,13 +2217,14 @@ fn invited_session(shard: &Standalone) -> (ReducerConnection, u64) {
     let (mut connection, guid) = world_session(shard);
     // A new Character is level 1, so its opponent queues in the same bracket.
     fill_at_level(shard, 0, 1, 1);
-    connection
-        .call(
-            "debug_queue_for_battleground",
-            json!([guid, WARSONG_GULCH, false]),
-        )
-        .unwrap();
+    queue(&mut connection, guid, WARSONG_GULCH);
     (connection, guid)
+}
+
+fn queue(connection: &mut ReducerConnection, guid: u64, map: u32) {
+    connection
+        .call("debug_queue_for_battleground", json!([guid, map, false]))
+        .unwrap();
 }
 
 fn receive(connection: &mut ReducerConnection, opcode: u32, body: &[u8]) {
@@ -2646,13 +2562,8 @@ fn disconnecting_while_loading_into_a_battleground_makes_a_deserter() {
     let shard = warsong("battleground-loading-disconnect", 1);
     deserter_spell(&shard);
     let (mut connection, guid) = invited_session(&shard);
-    let (mut observer, mate) = named_session(&shard, "SENTINEL", "Sentinel");
-    observer
-        .call(
-            "debug_queue_for_battleground",
-            json!([mate, WARSONG_GULCH, false]),
-        )
-        .unwrap();
+    let (mate, mut observer) = support::enter_viewer(&shard, "Sentinel");
+    queue(&mut observer, mate, WARSONG_GULCH);
     receive(&mut observer, CMSG_BATTLEFIELD_PORT, &enter_request());
     receive(&mut observer, MSG_MOVE_WORLDPORT_ACK, &[]);
     assert_eq!(map_of(&shard, mate), WARSONG_GULCH);
@@ -2789,12 +2700,7 @@ fn uninvite_after_arrival(name: &str, leads_on_arrival: bool) {
     fill_at_level(&shard, 1, 1, 1);
     shard.assert_call("debug_accept_battleground_invitations", &[]);
     advance(&shard, 1);
-    connection
-        .call(
-            "debug_queue_for_battleground",
-            json!([guid, WARSONG_GULCH, false]),
-        )
-        .unwrap();
+    queue(&mut connection, guid, WARSONG_GULCH);
     stage(&shard, MEMBER, 1);
     if leads_on_arrival {
         stage_group(&shard, guid, &[MEMBER]);
@@ -2843,13 +2749,8 @@ fn uninvite_after_arrival(name: &str, leads_on_arrival: bool) {
 fn raid_warnings_follow_the_battleground_raid_and_its_assistants() {
     let shard = warsong("battle-raid-warning", 1);
     let (mut leader, _) = invited_session(&shard);
-    let (mut member, guid) = named_session(&shard, "SENTINEL", "Sentinel");
-    member
-        .call(
-            "debug_queue_for_battleground",
-            json!([guid, WARSONG_GULCH, false]),
-        )
-        .unwrap();
+    let (guid, mut member) = support::enter_viewer(&shard, "Sentinel");
+    queue(&mut member, guid, WARSONG_GULCH);
     for connection in [&mut leader, &mut member] {
         receive(connection, CMSG_BATTLEFIELD_PORT, &enter_request());
         receive(connection, MSG_MOVE_WORLDPORT_ACK, &[]);
@@ -2882,13 +2783,8 @@ fn raid_warnings_follow_the_battleground_raid_and_its_assistants() {
 fn a_quest_push_reaches_the_active_battleground_raid_without_a_saved_party() {
     let shard = warsong("battle-raid-quest", 1);
     let (mut leader, sender) = invited_session(&shard);
-    let (mut member, guid) = named_session(&shard, "SENTINEL", "Sentinel");
-    member
-        .call(
-            "debug_queue_for_battleground",
-            json!([guid, WARSONG_GULCH, false]),
-        )
-        .unwrap();
+    let (guid, mut member) = support::enter_viewer(&shard, "Sentinel");
+    queue(&mut member, guid, WARSONG_GULCH);
     for connection in [&mut leader, &mut member] {
         receive(connection, CMSG_BATTLEFIELD_PORT, &enter_request());
         receive(connection, MSG_MOVE_WORLDPORT_ACK, &[]);
