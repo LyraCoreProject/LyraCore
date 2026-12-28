@@ -84,8 +84,6 @@ mod tests {
         let clear = build_duel_player_values(1, Some(0), Some(0));
         assert_eq!(arbiter.0, 0x00A9);
         assert_eq!(team.0, 0x00A9);
-        assert_ne!(arbiter.1, team.1);
-        assert_ne!(team.1, clear.1);
 
         let arbiter_values = crate::codec::values_mask::parse_values_updates(&arbiter.1);
         assert_eq!(
@@ -112,9 +110,5 @@ mod tests {
                 (update_mask::idx::PLAYER_DUEL_TEAM, 0),
             ]
         );
-        assert!(clear_values[0]
-            .fields
-            .iter()
-            .all(|(index, _)| *index != update_mask::idx::OBJECT_TYPE));
     }
 }

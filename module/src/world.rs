@@ -23,7 +23,7 @@ mod simulation;
 
 pub(crate) use character_entity::{build_player_entity, character_faction, restore_vitals};
 pub(crate) use near_point::near_point;
-pub(crate) use placement::MoveClock;
+pub(crate) use placement::{MoveClock, SLEEPING_FOLLOWER, SLEEPING_LEADER};
 pub(crate) use plausibility::{
     score_and_log_movement, MovementDelta, AURA_FEATHER_FALL, AURA_HOVER,
 };
@@ -1592,6 +1592,7 @@ pub(crate) fn stand_up_on_damage(ctx: &ReducerContext, target_guid: u64) {
 
 pub(crate) fn sweep_expired(ctx: &ReducerContext) {
     crate::gc::reap_expired!(ctx, game_movement_violation, crate::EVENT_TTL_MICROS);
+    plausibility::log_violations(ctx);
     let cutoff = crate::time::now(ctx).to_micros_since_unix_epoch() - crate::EVENT_TTL_MICROS;
     let teleports = ctx.db.game_teleport_event();
     let stale: Vec<u64> = teleports

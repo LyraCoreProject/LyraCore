@@ -374,14 +374,21 @@ fn a_new_instance_rolls_its_own_pool_objects() {
         "UPDATE game_gameobject SET respawn_min_secs = 2, respawn_max_secs = 2 WHERE template_entry = {TIMED_CHEST}"
     ));
 
-    // Ordinary and script-hidden traps both need a local placement. The
-    // latter also matches the summoned-spawn predicate, but is copied once.
+    // Every type needs a local placement, a script-hidden one included. That one also
+    // matches the summoned-spawn predicate, but is copied once.
     use lyracore_shared::constants::go_type;
     let placements = [
         (5_288_007u32, go_type::TRAP, false),
         (5_288_008, go_type::TRAP, true),
         (5_288_009, go_type::QUESTGIVER, false),
         (5_288_010, 8, false), // Spell focus
+        (5_288_011, go_type::GENERIC, false),
+        (5_288_012, go_type::CHAIR, false),
+        (5_288_013, go_type::TEXT, false),
+        (5_288_014, go_type::ELEVATOR, false),
+        (5_288_015, go_type::SUMMONING_RITUAL, false),
+        (5_288_016, go_type::FISHING_HOLE, false),
+        (5_288_017, 19, false), // Mailbox
     ];
     for (entry, kind, hidden) in placements {
         shard.insert_row(

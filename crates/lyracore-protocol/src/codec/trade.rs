@@ -45,11 +45,6 @@ pub fn build_trade_event(kind: u8, other_guid: u64, payload: &str) -> Option<Ser
             ))
         }
         kind::GOLD_FAIL_SELF => return Some(notification("You do not have enough gold.")),
-        kind::GOLD_FAIL_PARTNER => {
-            return Some(notification(
-                "Your trade partner does not have enough gold.",
-            ))
-        }
         _ => None,
     }?;
     Some(ServerOpcodeMessage::SMSG_TRADE_STATUS(Box::new(status)))

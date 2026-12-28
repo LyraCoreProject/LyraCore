@@ -1115,7 +1115,7 @@ if #roster > 0 then grant_xp(event.actor, 25) end
 
     #[test]
     fn a_truncated_diagnostic_message_stays_valid_utf8() {
-        let long = "é".repeat(DIAGNOSTIC_MESSAGE_CAP);
+        let long = format!("x{}", "é".repeat(DIAGNOSTIC_MESSAGE_CAP));
         let cut = bounded(&long, DIAGNOSTIC_MESSAGE_CAP);
         assert!(cut.len() <= DIAGNOSTIC_MESSAGE_CAP);
         assert!(cut.ends_with(TRUNCATION_MARK));
@@ -1123,7 +1123,7 @@ if #roster > 0 then grant_xp(event.actor, 25) end
 
     #[test]
     fn diagnostic_labels_are_bounded_and_stay_valid_utf8() {
-        let label = "é".repeat(DIAGNOSTIC_LABEL_CAP);
+        let label = format!("x{}", "é".repeat(DIAGNOSTIC_LABEL_CAP));
         let diagnostic =
             ScriptDiagnostic::new(&label, &label, FailureKind::Runtime, "failed".to_string());
         assert!(diagnostic.script.len() <= DIAGNOSTIC_LABEL_CAP);

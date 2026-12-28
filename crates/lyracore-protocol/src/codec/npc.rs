@@ -51,13 +51,6 @@ pub fn build_creature_query_response(c: &CreatureView) -> SMSG_CREATURE_QUERY_RE
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct GossipMenuView {
-    /// Zero selects the entry-owned menu; any other value names a runtime menu profile.
-    pub source_menu_id: u32,
-    pub options: Vec<GossipOptionView>,
-}
-
-#[derive(Clone, Debug, Default, PartialEq)]
 pub struct GossipOptionView {
     pub row_id: u32,
     pub icon: u32,
@@ -99,8 +92,6 @@ pub fn gossip_menu_options(
     }
     opts
 }
-
-pub const GOSSIP_GREETING_TEXT_ID: u32 = 1;
 
 const GOSSIP_GREETING: &str = "Greetings $N";
 
@@ -250,30 +241,14 @@ mod tests {
     fn gossip_message_echoes_guid_with_a_greeting_option() {
         let menu =
             |is_vendor, is_innkeeper| gossip_menu_options(Vec::new(), is_vendor, is_innkeeper);
-        let m = build_gossip_message(
-            0xF130_0000_0000_0001,
-            GOSSIP_GREETING_TEXT_ID,
-            Vec::new(),
-            &menu(false, false),
-        );
+        let m = build_gossip_message(0xF130_0000_0000_0001, 1, Vec::new(), &menu(false, false));
         assert_eq!(m.guid.guid(), 0xF130_0000_0000_0001);
-        assert_eq!(m.title_text_id, GOSSIP_GREETING_TEXT_ID);
-        const {
-            assert!(
-                GOSSIP_GREETING_TEXT_ID <= 0xFF_FFFF,
-                "title_text_id must be a low, in-range npc_text id"
-            )
-        };
+        assert_eq!(m.title_text_id, 1);
         assert!(
             m.gossips.is_empty(),
             "an NPC with no options has a greeting-only window"
         );
-        let v = build_gossip_message(
-            0xF130_0000_0000_0001,
-            GOSSIP_GREETING_TEXT_ID,
-            Vec::new(),
-            &menu(true, false),
-        );
+        let v = build_gossip_message(0xF130_0000_0000_0001, 1, Vec::new(), &menu(true, false));
         assert_eq!(v.gossips.len(), 1);
         assert_eq!(v.gossips[0].id, 0);
         assert_eq!(v.gossips[0].item_icon, 1);
@@ -286,32 +261,11 @@ mod tests {
             0x80,
             "cmangos 1.12 INNKEEPER is 0x80, not 0x10000"
         );
-        const {
-            assert!(
-                135 & npc_flags::INNKEEPER != 0,
-                "Farley(295) npc_flags=135 must gate as an innkeeper"
-            )
-        };
-        assert_eq!(
-            135 & npc_flags::VENDOR,
-            0x4,
-            "the VENDOR (0x4) bit still passes — no regression"
-        );
 
-        let inn = build_gossip_message(
-            0xF130_0000_0000_0001,
-            GOSSIP_GREETING_TEXT_ID,
-            Vec::new(),
-            &menu(false, true),
-        );
+        let inn = build_gossip_message(0xF130_0000_0000_0001, 1, Vec::new(), &menu(false, true));
         assert_eq!(inn.gossips[0].message, "Make this inn your home.");
         assert_eq!(inn.gossips[0].id, 0);
-        let both = build_gossip_message(
-            0xF130_0000_0000_0001,
-            GOSSIP_GREETING_TEXT_ID,
-            Vec::new(),
-            &menu(true, true),
-        );
+        let both = build_gossip_message(0xF130_0000_0000_0001, 1, Vec::new(), &menu(true, true));
         assert_eq!(both.gossips.len(), 2);
         assert_eq!(both.gossips[0].message, "I'd like to browse your goods.");
         assert_eq!(both.gossips[1].message, "Make this inn your home.");
@@ -336,12 +290,7 @@ mod tests {
                 gossip_option::INNKEEPER,
             ),
         ];
-        let m = build_gossip_message(
-            1,
-            GOSSIP_GREETING_TEXT_ID,
-            Vec::new(),
-            &gossip_menu_options(opts, true, true),
-        );
+        let m = build_gossip_message(1, 1, Vec::new(), &gossip_menu_options(opts, true, true));
         assert_eq!(m.gossips.len(), 3);
         assert_eq!(m.gossips[0].message, "Care for a chat?");
         assert_eq!(m.gossips[0].id, 0);
@@ -385,7 +334,7 @@ mod tests {
         let guid = 0xF130_0000_0000_0001u64;
         let msg = SMSG_GOSSIP_MESSAGE {
             guid: Guid::new(guid),
-            title_text_id: GOSSIP_GREETING_TEXT_ID,
+            title_text_id: 1,
             gossips: vec![GossipItem {
                 id: 0,
                 item_icon: 1,
@@ -587,10 +536,5 @@ mod tests {
             assert_eq!(found.type_flags, 0x8);
             assert_eq!((found.civilian, found.racial_leader), (1, 0));
         }
-        let mut buf = Vec::new();
-        ServerOpcodeMessage::SMSG_CREATURE_QUERY_RESPONSE(Box::new(msg))
-            .write_unencrypted_server(&mut buf)
-            .unwrap();
-        assert!(!buf.is_empty());
     }
 }

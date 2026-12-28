@@ -1756,6 +1756,15 @@ pub(crate) fn summon_lifetime_after(
     (remaining != 0).then_some(remaining)
 }
 
+// Zero is a guardian without a lifetime.
+fn guardian_delay_ms(remaining_ms: u32) -> u32 {
+    if remaining_ms == 0 {
+        u32::MAX
+    } else {
+        remaining_ms
+    }
+}
+
 fn schedule_after(ctx: &ReducerContext, delay_ms: u32) -> ScheduleAt {
     let fire_at = crate::time::now(ctx)
         .checked_add(TimeDuration::from_micros(i64::from(delay_ms) * 1_000))
@@ -1769,6 +1778,40 @@ fn rearm(ctx: &ReducerContext, mut expiry: CreatureAiSummonExpiry, delay_ms: u32
     expiry.scheduled_id = 0;
     expiry.scheduled_at = schedule_after(ctx, delay_ms.max(1));
     table.insert(expiry);
+}
+
+pub(crate) fn restart_guardian_timer(
+    ctx: &ReducerContext,
+    mut expiry: CreatureAiSummonExpiry,
+    remaining_ms: u32,
+) {
+    expiry.remaining_ms = remaining_ms;
+    expiry.last_checked_ms = crate::time::now_ms(ctx);
+    rearm(ctx, expiry, guardian_delay_ms(remaining_ms));
+}
+
+/// Removes each guardian whose owner is gone or more than 120 yd away.
+pub(crate) fn dismiss_lost_guardians(ctx: &ReducerContext, covers: impl Fn(u64) -> bool) {
+    let units = ctx.db.game_world_entity();
+    let lost: Vec<_> = ctx
+        .db
+        .game_creature_ai_summon_expiry()
+        .iter()
+        .filter(|row| row.guardian_faction.is_some() && row.waiting.is_none())
+        .filter_map(|row| units.guid().find(row.creature_guid))
+        .filter(|guardian| {
+            covers(guardian.instance_id)
+                && units.guid().find(guardian.owner_guid).is_none_or(|owner| {
+                    owner.map_id != guardian.map_id
+                        || owner.instance_id != guardian.instance_id
+                        || crate::world::distance_sq(ctx, &owner, guardian) > 120.0 * 120.0
+                })
+        })
+        .map(|guardian| guardian.guid)
+        .collect();
+    for guid in lost {
+        despawn_temporary_summon(ctx, guid);
+    }
 }
 
 fn temporary_timer(ctx: &ReducerContext, guid: u64) -> Option<CreatureAiSummonExpiry> {
@@ -1969,25 +2012,15 @@ fn apply_summon_expiry(ctx: &ReducerContext, expiry: CreatureAiSummonExpiry) {
         return;
     };
     let totem = expiry.totem_slot.is_some();
-    if (totem || expiry.guardian_faction.is_some())
+    if totem
         && ctx
             .db
             .game_world_entity()
             .guid()
             .find(creature.owner_guid)
-            .is_none_or(|owner| {
-                if totem {
-                    !crate::creatures::totem::owner_in_view(ctx, &creature, &owner)
-                } else {
-                    owner.map_id != creature.map_id
-                        || owner.instance_id != creature.instance_id
-                        || crate::world::distance_sq(ctx, &owner, &creature) > 120.0 * 120.0
-                }
-            })
+            .is_none_or(|owner| !crate::creatures::totem::owner_in_view(ctx, &creature, &owner))
     {
-        if totem {
-            crate::native::object::totem_despawn_anim(ctx, expiry.creature_guid);
-        }
+        crate::native::object::totem_despawn_anim(ctx, expiry.creature_guid);
         despawn_temporary_summon(ctx, expiry.creature_guid);
         return;
     }
@@ -2051,15 +2084,11 @@ fn apply_summon_expiry(ctx: &ReducerContext, expiry: CreatureAiSummonExpiry) {
         return;
     }
     // Death, looting, combat and charm transitions rearm the next deadline.
-    // Only pets and totems poll for owner loss and changes in distance.
+    // Only totems poll here; the creature pass looks for guardians that lost their owner.
     let mut delay_ms = if totem {
         remaining_ms.clamp(1, TOTEM_CHECK_MS)
     } else if expiry.guardian_faction.is_some() {
-        if remaining_ms == 0 {
-            SUMMON_CHECK_MS
-        } else {
-            next_check_ms(remaining_ms)
-        }
+        guardian_delay_ms(remaining_ms)
     } else if expiry.paused
         || remaining_ms == 0
         || (!creature.dead

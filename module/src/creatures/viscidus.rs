@@ -144,7 +144,7 @@ pub(super) fn reset(ctx: &ReducerContext, unit: &WorldEntity) {
     }
 }
 
-fn boss(unit: &WorldEntity) -> bool {
+pub(crate) fn boss(unit: &WorldEntity) -> bool {
     unit.entry == BOSS && unit.map_id == TEMPLE && unit.instance_id != 0 && !unit.dead
 }
 

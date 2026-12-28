@@ -106,6 +106,7 @@ fn load_definition_batch(ctx: &ReducerContext, packed: &str, replace: bool) -> R
         });
     }
     super::relay::reap_unused_definitions(ctx);
+    crate::creatures::patrol_sleep::forget_imported();
     Ok(())
 }
 

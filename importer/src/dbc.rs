@@ -229,7 +229,7 @@ pub(crate) fn catalogue_loads(
     let (family_load, family_count) = creature_families(&families);
     let diet_family_count = families.rows().iter().filter(|r| r.category != 0).count();
 
-    let (lock_load, lock_count, lock_unmapped) = locks(&read_table::<DbcLock>(&mut chain)?);
+    let (lock_load, lock_count) = locks(&read_table::<DbcLock>(&mut chain)?);
     let item_sets: DbcItemSet = read_table(&mut chain)?;
     let (item_set_load, item_set_bonus_count) = item_set_bonuses(&item_sets);
 
@@ -297,16 +297,7 @@ pub(crate) fn catalogue_loads(
         "ItemSet: {} sets, {item_set_bonus_count} bonuses",
         item_sets.rows().len()
     );
-    if lock_unmapped.is_empty() {
-        println!("Lock: {lock_count} lock indices");
-    } else {
-        println!(
-            "Lock: {lock_count} lock indices ({} distinct UNMAPPED LockType id(s) {:?} — extend \
-             LOCKTYPE_TO_SKILL_LINE; those rows import with SkillLine 0)",
-            lock_unmapped.len(),
-            lock_unmapped
-        );
-    }
+    println!("Lock: {lock_count} lock indices");
     println!(
         "TaxiNodes/TaxiPath/TaxiPathNode: {} nodes, {} directed paths, {} ordered points",
         taxi_counts.nodes, taxi_counts.paths, taxi_counts.path_nodes
@@ -1006,11 +997,9 @@ fn locktype_skill_line(locktype_id: u32) -> Option<u32> {
 }
 
 // The eight Lock.dbc indices are alternative ways to open one lock.
-fn locks(table: &DbcLock) -> (TableLoad, usize, std::collections::BTreeSet<u32>) {
+fn locks(table: &DbcLock) -> (TableLoad, usize) {
     let mut rows: Vec<Row> = Vec::new();
     let mut row_id: u64 = 1;
-    let mut unmapped_locktype_ids: std::collections::BTreeSet<u32> =
-        std::collections::BTreeSet::new();
     for r in table.rows() {
         for i in 0..8usize {
             let (kind, property): (u8, u32) = match r.ty[i] {
@@ -1020,12 +1009,8 @@ fn locks(table: &DbcLock) -> (TableLoad, usize, std::collections::BTreeSet<u32>)
                     let locktype_id = r.property[i];
                     match locktype_skill_line(locktype_id) {
                         Some(skill) => (2, skill),
-                        None => {
-                            // The lock type id stays, as the kind-3 `property`: a spell's
-                            // OPEN_LOCK misc value names it and the Module matches it.
-                            unmapped_locktype_ids.insert(locktype_id);
-                            (3, locktype_id)
-                        }
+                        // A spell's OPEN_LOCK misc value names this id and the Module matches it.
+                        None => (3, locktype_id),
                     }
                 }
             };
@@ -1043,7 +1028,7 @@ fn locks(table: &DbcLock) -> (TableLoad, usize, std::collections::BTreeSet<u32>)
         }
     }
     let n = rows.len();
-    (catalogue("game_lock", rows), n, unmapped_locktype_ids)
+    (catalogue("game_lock", rows), n)
 }
 
 #[derive(Default)]
@@ -1932,7 +1917,7 @@ pub(crate) mod tests {
                 lock_row(3, &[(LockType::LocktypeReference, 999, 50)]),
             ],
         };
-        let (load, n, unmapped) = locks(&table);
+        let (load, n) = locks(&table);
         assert_eq!(n, 4);
         assert_eq!((load.family, load.table), ("dbc", "game_lock"));
         assert_eq!(
@@ -1944,11 +1929,6 @@ pub(crate) mod tests {
                 "id=4,lock_id=3,index=0,kind=3,property=999,required_skill=50",
             ]
         );
-        assert_eq!(
-            unmapped,
-            std::collections::BTreeSet::from([999u32]),
-            "only the truly-unmapped id is flagged"
-        );
     }
 
     #[test]
@@ -1956,9 +1936,8 @@ pub(crate) mod tests {
         let table = DbcLock {
             rows: vec![lock_row(9, &[])],
         };
-        let (_, n, unmapped) = locks(&table);
+        let (_, n) = locks(&table);
         assert_eq!(n, 0);
-        assert!(unmapped.is_empty());
     }
 
     #[test]

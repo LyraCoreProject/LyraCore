@@ -137,8 +137,8 @@ fn egg_damage(distance: f32) -> f32 {
     100.0 + (25.0 - distance.clamp(0.0, 25.0)) / 25.0 * 400.0
 }
 
-fn wound_tick(rank: u8, (min, max): (u32, u32)) -> i32 {
-    let average = (min as f32 + max as f32) / 2.0;
+fn wound_tick(rank: u8, [min, max]: [f32; 2]) -> i32 {
+    let average = (min + max) / 2.0;
     (average * (f32::from(rank) * 0.2) / 4.0) as i32
 }
 
@@ -153,8 +153,8 @@ fn wound_uses_offhand(
         > clock.wait_ms(Hand::Off, off, || unit.off_hand_swing_time_ms, now)
 }
 
-fn weapon_range(ctx: &ReducerContext, unit: &WorldEntity) -> (u32, u32) {
-    let main = || combat::swing_range_ctx(ctx, unit);
+fn weapon_range(ctx: &ReducerContext, unit: &WorldEntity) -> [f32; 2] {
+    let main = || combat::main_hand_damage(ctx, unit, false);
     let Some(off) = combat::equipped_offhand_weapon_damage(ctx, unit.guid) else {
         return main();
     };
@@ -177,7 +177,7 @@ fn weapon_range(ctx: &ReducerContext, unit: &WorldEntity) -> (u32, u32) {
             .unwrap_or_default(),
         unit,
     ) {
-        combat::swing::offhand_swing_range(ctx, unit, off)
+        combat::swing::offhand_damage(ctx, unit, off)
     } else {
         main()
     }

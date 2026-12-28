@@ -1,4 +1,7 @@
-const VMAP_VERSION: u8 = 1;
+use std::collections::HashMap;
+
+const FULL_CORNERS_VERSION: u8 = 1;
+const SHARED_CORNERS_VERSION: u8 = 2;
 
 // Maps with imported WMO instance slices; importer/manifests/world-profiles.json lists them.
 pub const INSTANCE_SLICE_MAPS: &[u32] = &[36];
@@ -28,88 +31,213 @@ pub struct VmapTri {
     pub class: TriClass,
 }
 
-// Triangle layout: class u8, group id u32, MOGP flags u32, nine f32 coordinates.
-pub const TRI_BYTES: usize = 1 + 4 + 4 + 36;
+// Class layout: tag u8, group id u32, MOGP flags u32.
+const CLASS_BYTES: usize = 1 + 4 + 4;
+const CORNER_BYTES: usize = 3 * 4;
+// Full corners triangle layout: class, nine f32 coordinates.
+pub const TRI_BYTES: usize = CLASS_BYTES + 3 * CORNER_BYTES;
+// The most a triangle takes in either format: a run of its own and three new corners.
+pub const MAX_TRI_BYTES: usize = CLASS_BYTES + 2 + 3 * (1 + CORNER_BYTES);
 // Header layout: version u8, triangle count u32 little-endian.
 pub const HEADER_BYTES: usize = 5;
+// Shared corners add a corner count u32.
+pub const MAX_HEADER_BYTES: usize = HEADER_BYTES + 4;
 
 const CLASS_WMO: u8 = 0;
 const CLASS_M2: u8 = 1;
 const CLASS_LIQUID: u8 = 2;
+
+// Shared corners codes; any other code is the distance back from the next unused corner.
+const NEXT_CORNER: u8 = 0;
+const FAR_CORNER: u8 = u8::MAX;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum DecodeError {
     Truncated,
     VersionMismatch(u8),
     BadClassTag(u8),
+    BadRunLength(u16),
+    UnknownCorner(usize),
 }
 
-pub fn encode(tris: &[VmapTri]) -> Vec<u8> {
-    let mut buf = Vec::with_capacity(HEADER_BYTES + tris.len() * TRI_BYTES);
-    buf.push(VMAP_VERSION);
+fn header(version: u8, tris: &[VmapTri]) -> Vec<u8> {
+    let mut buf = vec![version];
     buf.extend_from_slice(&(tris.len() as u32).to_le_bytes());
+    buf
+}
+
+fn push_class(buf: &mut Vec<u8>, class: TriClass) {
+    let (tag, group_id, mogp_flags) = match class {
+        TriClass::Wmo {
+            group_id,
+            mogp_flags,
+        } => (CLASS_WMO, group_id, mogp_flags),
+        TriClass::M2 => (CLASS_M2, 0, 0),
+        TriClass::Liquid { group_id, magma } => (CLASS_LIQUID, group_id, u32::from(magma)),
+    };
+    buf.push(tag);
+    buf.extend_from_slice(&group_id.to_le_bytes());
+    buf.extend_from_slice(&mogp_flags.to_le_bytes());
+}
+
+fn push_corner(buf: &mut Vec<u8>, corner: [f32; 3]) {
+    for c in corner {
+        buf.extend_from_slice(&c.to_le_bytes());
+    }
+}
+
+/// Stores the three corners of every triangle in full.
+pub fn encode(tris: &[VmapTri]) -> Vec<u8> {
+    let mut buf = header(FULL_CORNERS_VERSION, tris);
+    buf.reserve(tris.len() * TRI_BYTES);
     for t in tris {
-        let (tag, group_id, mogp_flags) = match t.class {
-            TriClass::Wmo {
-                group_id,
-                mogp_flags,
-            } => (CLASS_WMO, group_id, mogp_flags),
-            TriClass::M2 => (CLASS_M2, 0, 0),
-            TriClass::Liquid { group_id, magma } => (CLASS_LIQUID, group_id, u32::from(magma)),
-        };
-        buf.push(tag);
-        buf.extend_from_slice(&group_id.to_le_bytes());
-        buf.extend_from_slice(&mogp_flags.to_le_bytes());
-        for v in &t.verts {
-            for c in v {
-                buf.extend_from_slice(&c.to_le_bytes());
-            }
+        push_class(&mut buf, t.class);
+        for v in t.verts {
+            push_corner(&mut buf, v);
         }
     }
     buf
 }
 
-pub fn decode(blob: &[u8]) -> Result<Vec<VmapTri>, DecodeError> {
-    if blob.len() < HEADER_BYTES {
-        return Err(DecodeError::Truncated);
+/// Stores each corner and each run of one class once, in the same order and with the same bits.
+/// docs/schema.md#game_vmap_generation_chunk-modulesrcvmaprs holds the layout.
+pub fn encode_shared_corners(tris: &[VmapTri]) -> Vec<u8> {
+    let mut places = HashMap::<[u32; 3], usize>::new();
+    let mut count = 0;
+    let mut corners = Vec::new();
+    let mut runs = Vec::new();
+    for run in tris
+        .chunk_by(|a, b| a.class == b.class)
+        .flat_map(|run| run.chunks(usize::from(u16::MAX)))
+    {
+        push_class(&mut runs, run[0].class);
+        runs.extend_from_slice(&(run.len() as u16).to_le_bytes());
+        for corner in run.iter().flat_map(|t| t.verts) {
+            let place = places.entry(corner.map(f32::to_bits)).or_insert(count);
+            let back = count - *place;
+            if (1..usize::from(FAR_CORNER)).contains(&back) {
+                runs.push(back as u8);
+            } else if let Some(far) = u16::try_from(*place).ok().filter(|_| back != 0) {
+                runs.push(FAR_CORNER);
+                runs.extend_from_slice(&far.to_le_bytes());
+            } else {
+                runs.push(NEXT_CORNER);
+                push_corner(&mut corners, corner);
+                *place = count;
+                count += 1;
+            }
+        }
     }
-    let version = blob[0];
-    if version != VMAP_VERSION {
+    let mut buf = header(SHARED_CORNERS_VERSION, tris);
+    buf.extend_from_slice(&(count as u32).to_le_bytes());
+    buf.extend(corners);
+    buf.extend(runs);
+    buf
+}
+
+fn take<'a, const N: usize>(input: &mut &'a [u8]) -> Result<&'a [u8; N], DecodeError> {
+    let (bytes, rest) = input.split_first_chunk().ok_or(DecodeError::Truncated)?;
+    *input = rest;
+    Ok(bytes)
+}
+
+fn read_word(bytes: &[u8], at: usize) -> [u8; 4] {
+    bytes[at..at + 4].try_into().unwrap()
+}
+
+fn read_class(bytes: &[u8; CLASS_BYTES]) -> Result<TriClass, DecodeError> {
+    let group_id = u32::from_le_bytes(read_word(bytes, 1));
+    let mogp_flags = u32::from_le_bytes(read_word(bytes, 5));
+    Ok(match bytes[0] {
+        CLASS_WMO => TriClass::Wmo {
+            group_id,
+            mogp_flags,
+        },
+        CLASS_M2 => TriClass::M2,
+        CLASS_LIQUID => TriClass::Liquid {
+            group_id,
+            magma: mogp_flags != 0,
+        },
+        other => return Err(DecodeError::BadClassTag(other)),
+    })
+}
+
+fn read_corner(bytes: &[u8; CORNER_BYTES]) -> [f32; 3] {
+    [0, 4, 8].map(|at| f32::from_le_bytes(read_word(bytes, at)))
+}
+
+/// The version and the triangle count of a blob that either encoder wrote.
+fn read_header(input: &mut &[u8]) -> Result<(u8, usize), DecodeError> {
+    let [version] = *take(input)?;
+    if !matches!(version, FULL_CORNERS_VERSION | SHARED_CORNERS_VERSION) {
         return Err(DecodeError::VersionMismatch(version));
     }
-    let count = u32::from_le_bytes([blob[1], blob[2], blob[3], blob[4]]) as usize;
-    let need = HEADER_BYTES + count * TRI_BYTES;
-    if blob.len() < need {
+    Ok((version, u32::from_le_bytes(*take(input)?) as usize))
+}
+
+/// How many triangles a blob holds, without a decode of the triangles.
+pub fn triangle_count(mut blob: &[u8]) -> Result<usize, DecodeError> {
+    read_header(&mut blob).map(|(_, count)| count)
+}
+
+pub fn decode(mut blob: &[u8]) -> Result<Vec<VmapTri>, DecodeError> {
+    match read_header(&mut blob)? {
+        (FULL_CORNERS_VERSION, count) => decode_full_corners(blob, count),
+        (_, count) => decode_shared_corners(blob, count),
+    }
+}
+
+fn decode_full_corners(input: &[u8], count: usize) -> Result<Vec<VmapTri>, DecodeError> {
+    let (records, _) = input.as_chunks::<TRI_BYTES>();
+    let records = records.get(..count).ok_or(DecodeError::Truncated)?;
+    let mut out = Vec::with_capacity(count);
+    for record in records {
+        let (class, corners) = record.split_at(CLASS_BYTES);
+        let class = read_class(class.try_into().unwrap())?;
+        let mut verts = [[0.0; 3]; 3];
+        for (corner, bytes) in verts.iter_mut().zip(corners.as_chunks().0) {
+            *corner = read_corner(bytes);
+        }
+        out.push(VmapTri { verts, class });
+    }
+    Ok(out)
+}
+
+fn decode_shared_corners(mut input: &[u8], count: usize) -> Result<Vec<VmapTri>, DecodeError> {
+    let corner_count = u32::from_le_bytes(*take(&mut input)?) as usize;
+    let (corners, _) = input.as_chunks::<CORNER_BYTES>();
+    let corners = corners.get(..corner_count).ok_or(DecodeError::Truncated)?;
+    input = &input[corner_count * CORNER_BYTES..];
+    // A triangle takes at least its three corner codes.
+    if input.len() / 3 < count {
         return Err(DecodeError::Truncated);
     }
     let mut out = Vec::with_capacity(count);
-    let mut off = HEADER_BYTES;
-    for _ in 0..count {
-        let tag = blob[off];
-        let group_id = u32::from_le_bytes(blob[off + 1..off + 5].try_into().unwrap());
-        let mogp_flags = u32::from_le_bytes(blob[off + 5..off + 9].try_into().unwrap());
-        let class = match tag {
-            CLASS_WMO => TriClass::Wmo {
-                group_id,
-                mogp_flags,
-            },
-            CLASS_M2 => TriClass::M2,
-            CLASS_LIQUID => TriClass::Liquid {
-                group_id,
-                magma: mogp_flags != 0,
-            },
-            other => return Err(DecodeError::BadClassTag(other)),
-        };
-        let mut verts = [[0.0f32; 3]; 3];
-        let mut vo = off + 9;
-        for v in &mut verts {
-            for c in v.iter_mut() {
-                *c = f32::from_le_bytes(blob[vo..vo + 4].try_into().unwrap());
-                vo += 4;
-            }
+    let mut next = 0usize;
+    while out.len() < count {
+        let class = read_class(take(&mut input)?)?;
+        let run = u16::from_le_bytes(*take(&mut input)?);
+        if run == 0 || usize::from(run) > count - out.len() {
+            return Err(DecodeError::BadRunLength(run));
         }
-        out.push(VmapTri { verts, class });
-        off += TRI_BYTES;
+        for _ in 0..run {
+            let mut verts = [[0.0; 3]; 3];
+            for corner in &mut verts {
+                let [code] = *take(&mut input)?;
+                let place = if code == FAR_CORNER {
+                    usize::from(u16::from_le_bytes(*take(&mut input)?))
+                } else {
+                    next.wrapping_sub(usize::from(code))
+                };
+                next += usize::from(code == NEXT_CORNER);
+                *corner = read_corner(
+                    corners
+                        .get(place)
+                        .ok_or(DecodeError::UnknownCorner(place))?,
+                );
+            }
+            out.push(VmapTri { verts, class });
+        }
     }
     Ok(out)
 }
@@ -433,6 +561,119 @@ mod tests {
     }
 
     #[test]
+    fn full_corners_keep_the_bytes_that_0_1_0_wrote() {
+        let tris = [
+            VmapTri {
+                verts: [[1.0, 2.0, 0.5], [-1.0, 0.0, 0.5], [1.0, -2.0, -0.5]],
+                class: TriClass::Wmo {
+                    group_id: 0x0001_0203,
+                    mogp_flags: 0x2008,
+                },
+            },
+            tri(1.0, TriClass::M2),
+            tri(
+                2.0,
+                TriClass::Liquid {
+                    group_id: 7,
+                    magma: true,
+                },
+            ),
+        ];
+        #[rustfmt::skip]
+        let blob = [
+            1, 3, 0, 0, 0,
+            0, 3, 2, 1, 0, 8, 0x20, 0, 0,
+            0, 0, 0x80, 0x3f, 0, 0, 0, 0x40, 0, 0, 0, 0x3f,
+            0, 0, 0x80, 0xbf, 0, 0, 0, 0, 0, 0, 0, 0x3f,
+            0, 0, 0x80, 0x3f, 0, 0, 0, 0xc0, 0, 0, 0, 0xbf,
+            1, 0, 0, 0, 0, 0, 0, 0, 0,
+            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x80, 0x3f,
+            0, 0, 0x80, 0x3f, 0, 0, 0, 0, 0, 0, 0x80, 0x3f,
+            0, 0, 0, 0, 0, 0, 0x80, 0x3f, 0, 0, 0x80, 0x3f,
+            2, 7, 0, 0, 0, 1, 0, 0, 0,
+            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x40,
+            0, 0, 0x80, 0x3f, 0, 0, 0, 0, 0, 0, 0, 0x40,
+            0, 0, 0, 0, 0, 0, 0x80, 0x3f, 0, 0, 0, 0x40,
+        ];
+        assert_eq!(encode(&tris), blob);
+        assert_eq!(decode(&blob).unwrap(), tris);
+        assert_eq!(decode(&[&blob[..], &[0xaa, 0xbb]].concat()).unwrap(), tris);
+    }
+
+    #[test]
+    fn shared_corners_keep_their_bytes() {
+        let magma = TriClass::Liquid {
+            group_id: 7,
+            magma: true,
+        };
+        let wmo = TriClass::Wmo {
+            group_id: 0x0001_0203,
+            mogp_flags: 0x2008,
+        };
+        let [a, b, c] = tri(1.0, wmo).verts;
+        let tris = [
+            tri(1.0, wmo),
+            VmapTri {
+                verts: [c, b, [1.0, 1.0, 1.0]],
+                class: wmo,
+            },
+            VmapTri {
+                verts: [a, b, c],
+                class: TriClass::M2,
+            },
+            tri(2.0, magma),
+        ];
+        #[rustfmt::skip]
+        let blob = [
+            2, 4, 0, 0, 0,
+            7, 0, 0, 0,
+            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x80, 0x3f,
+            0, 0, 0x80, 0x3f, 0, 0, 0, 0, 0, 0, 0x80, 0x3f,
+            0, 0, 0, 0, 0, 0, 0x80, 0x3f, 0, 0, 0x80, 0x3f,
+            0, 0, 0x80, 0x3f, 0, 0, 0x80, 0x3f, 0, 0, 0x80, 0x3f,
+            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x40,
+            0, 0, 0x80, 0x3f, 0, 0, 0, 0, 0, 0, 0, 0x40,
+            0, 0, 0, 0, 0, 0, 0x80, 0x3f, 0, 0, 0, 0x40,
+            0, 3, 2, 1, 0, 8, 0x20, 0, 0, 2, 0,
+            0, 0, 0, 1, 2, 0,
+            1, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0,
+            4, 3, 2,
+            2, 7, 0, 0, 0, 1, 0, 0, 0, 1, 0,
+            0, 0, 0,
+        ];
+        assert_eq!(encode_shared_corners(&tris), blob);
+        assert_eq!(decode(&blob).unwrap(), tris);
+        assert_eq!(decode(&[&blob[..], &[0xaa, 0xbb]].concat()).unwrap(), tris);
+    }
+
+    #[test]
+    fn a_shared_corner_too_far_back_for_a_code_is_stored_by_its_place() {
+        let corner = |place: usize| [place as f32, 0.0, 0.0];
+        let mut tris: Vec<VmapTri> = (0..86)
+            .map(|t| VmapTri {
+                verts: [corner(3 * t), corner(3 * t + 1), corner(3 * t + 2)],
+                class: TriClass::M2,
+            })
+            .collect();
+        tris.push(VmapTri {
+            verts: [corner(3), corner(4), corner(258)],
+            class: TriClass::M2,
+        });
+
+        let mut blob = vec![2, 87, 0, 0, 0, 3, 1, 0, 0];
+        for place in 0..259 {
+            blob.extend((place as f32).to_le_bytes());
+            blob.extend([0; 8]);
+        }
+        blob.extend([1, 0, 0, 0, 0, 0, 0, 0, 0, 87, 0]);
+        blob.extend([0; 3 * 86]);
+        // 255 back is the first distance that needs a place, 254 the last that has a code.
+        blob.extend([255, 3, 0, 254, 0]);
+        assert_eq!(encode_shared_corners(&tris), blob);
+        assert_eq!(decode(&blob).unwrap(), tris);
+    }
+
+    #[test]
     fn model_water_requires_a_matching_floor_and_never_blocks_movement() {
         let floor = tri(
             2.0,
@@ -555,18 +796,236 @@ mod tests {
     #[test]
     fn rejects_a_version_mismatch() {
         let mut blob = encode(&[tri(1.0, TriClass::M2)]);
-        blob[0] = VMAP_VERSION + 1;
+        blob[0] = SHARED_CORNERS_VERSION + 1;
         assert_eq!(
             decode(&blob),
-            Err(DecodeError::VersionMismatch(VMAP_VERSION + 1))
+            Err(DecodeError::VersionMismatch(SHARED_CORNERS_VERSION + 1))
         );
     }
 
     #[test]
-    fn rejects_a_truncated_blob() {
-        let blob = encode(&[tri(1.0, TriClass::M2), tri(2.0, TriClass::M2)]);
-        assert_eq!(decode(&blob[..blob.len() - 3]), Err(DecodeError::Truncated));
-        assert_eq!(decode(&blob[..2]), Err(DecodeError::Truncated));
+    fn rejects_every_truncation_of_both_formats() {
+        let tris = [tri(1.0, TriClass::M2), tri(1.0, TriClass::M2)];
+        for blob in [encode(&tris), encode_shared_corners(&tris)] {
+            for len in 0..blob.len() {
+                assert_eq!(decode(&blob[..len]), Err(DecodeError::Truncated), "{len}");
+            }
+            assert_eq!(triangle_count(&blob), Ok(2));
+        }
+    }
+
+    #[test]
+    fn rejects_damaged_shared_corners() {
+        let runs = MAX_HEADER_BYTES + 3 * CORNER_BYTES;
+        let run = runs + CLASS_BYTES;
+        let blob = encode_shared_corners(&[tri(1.0, TriClass::M2), tri(1.0, TriClass::M2)]);
+        let damaged = |at: usize, value: u8| {
+            let mut blob = blob.clone();
+            blob[at] = value;
+            decode(&blob)
+        };
+        assert_eq!(damaged(runs, 9), Err(DecodeError::BadClassTag(9)));
+        assert_eq!(damaged(run, 0), Err(DecodeError::BadRunLength(0)));
+        assert_eq!(damaged(run, 3), Err(DecodeError::BadRunLength(3)));
+        assert!(matches!(
+            damaged(run + 2, 1),
+            Err(DecodeError::UnknownCorner(_))
+        ));
+        let mut huge = blob.clone();
+        huge[1..HEADER_BYTES].fill(u8::MAX);
+        assert_eq!(decode(&huge), Err(DecodeError::Truncated));
+    }
+
+    #[test]
+    fn shared_corners_store_a_repeated_corner_and_class_once() {
+        let quad = [
+            tri(1.0, TriClass::M2),
+            VmapTri {
+                verts: [[1.0, 0.0, 1.0], [1.0, 1.0, 1.0], [0.0, 1.0, 1.0]],
+                class: TriClass::M2,
+            },
+        ];
+        let blob = encode_shared_corners(&quad);
+        assert_eq!(
+            blob.len(),
+            MAX_HEADER_BYTES + 4 * CORNER_BYTES + CLASS_BYTES + 2 + 6
+        );
+        assert_eq!(decode(&blob).unwrap(), quad);
+        assert_eq!(encode_shared_corners(&[]).len(), MAX_HEADER_BYTES);
+        assert_eq!(decode(&encode_shared_corners(&[])).unwrap(), []);
+    }
+
+    #[test]
+    fn a_triangle_that_shares_nothing_takes_the_most_bytes() {
+        let tris: Vec<VmapTri> = (0..100u32)
+            .map(|group_id| {
+                tri(
+                    group_id as f32,
+                    TriClass::Liquid {
+                        group_id,
+                        magma: false,
+                    },
+                )
+            })
+            .collect();
+        let most = MAX_HEADER_BYTES + tris.len() * MAX_TRI_BYTES;
+        assert_eq!(encode_shared_corners(&tris).len(), most);
+        assert!(encode(&tris).len() < most);
+    }
+
+    fn assert_formats_agree(tris: &[VmapTri]) {
+        let bits = |tris: &[VmapTri]| {
+            tris.iter()
+                .map(|t| (t.verts.map(|v| v.map(f32::to_bits)), t.class))
+                .collect::<Vec<_>>()
+        };
+        let full = decode(&encode(tris)).unwrap();
+        let shared = decode(&encode_shared_corners(tris)).unwrap();
+        assert!(bits(&full) == bits(tris) && bits(&shared) == bits(tris));
+    }
+
+    // A fixed xorshift sequence keeps the random meshes reproducible.
+    fn random(state: &mut u64) -> u64 {
+        *state ^= *state << 13;
+        *state ^= *state >> 7;
+        *state ^= *state << 17;
+        *state
+    }
+
+    fn random_class(state: &mut u64) -> TriClass {
+        let id = random(state) as u32;
+        match random(state) % 3 {
+            0 => TriClass::M2,
+            1 => TriClass::Wmo {
+                group_id: id,
+                mogp_flags: random(state) as u32,
+            },
+            _ => TriClass::Liquid {
+                group_id: id,
+                magma: id.is_multiple_of(2),
+            },
+        }
+    }
+
+    #[test]
+    fn both_formats_give_the_same_bits_for_random_meshes() {
+        let mut state = 0x9e37_79b9_7f4a_7c15;
+        for pool in [3u64, 8, 200, 254, 255, 256, 300, 5_000] {
+            for count in [1usize, 2, 100, 444, 3_000] {
+                // Any bit pattern, so NaN payloads, infinities and both zeros occur.
+                let mut corners: Vec<[f32; 3]> = (0..pool)
+                    .map(|_| std::array::from_fn(|_| f32::from_bits(random(&mut state) as u32)))
+                    .collect();
+                corners[0] = [0.0, -0.0, f32::NAN];
+                corners[1] = [-0.0, 0.0, -f32::NAN];
+                let mut class = TriClass::M2;
+                let tris: Vec<VmapTri> = (0..count)
+                    .map(|_| {
+                        if random(&mut state).is_multiple_of(20) {
+                            class = random_class(&mut state);
+                        }
+                        VmapTri {
+                            verts: std::array::from_fn(|_| {
+                                corners[(random(&mut state) % pool) as usize]
+                            }),
+                            class,
+                        }
+                    })
+                    .collect();
+                assert_formats_agree(&tris);
+            }
+        }
+    }
+
+    #[test]
+    fn corners_and_runs_past_sixteen_bits_keep_the_same_bits() {
+        let mut tris: Vec<VmapTri> = (0..70_000).map(|i| tri(i as f32, TriClass::M2)).collect();
+        // The first corners stay in reach; the last ones are too far to name.
+        tris.extend([tri(0.0, TriClass::M2), tri(60_000.0, TriClass::M2)]);
+        tris.push(tri(60_000.0, TriClass::M2));
+        assert_formats_agree(&tris);
+    }
+
+    // A closed building of about `faces` triangles that mimics how a WMO shares its corners.
+    fn building(faces: usize) -> Vec<VmapTri> {
+        let side = ((faces / 2) as f32).sqrt() as usize;
+        let at = |i: usize, j: usize| {
+            let (u, v) = (i as f32 / side as f32, j as f32 / side as f32);
+            let (sin, cos) = (u * std::f32::consts::TAU).sin_cos();
+            [1216.0 + 9.0 * cos, 1216.0 + 9.0 * sin, 40.0 + 20.0 * v]
+        };
+        let class = TriClass::Wmo {
+            group_id: 3,
+            mogp_flags: 0,
+        };
+        (0..side)
+            .flat_map(|j| (0..side).map(move |i| (i, j)))
+            .flat_map(|(i, j)| {
+                let next = (i + 1) % side;
+                let (a, b, c, d) = (at(i, j), at(next, j), at(next, j + 1), at(i, j + 1));
+                [[a, b, c], [a, c, d]].map(|verts| VmapTri { verts, class })
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_closed_building_is_less_than_half_the_size_and_stops_the_same_rays() {
+        let tris = building(444);
+        assert_formats_agree(&tris);
+        let (full, shared) = (encode(&tris), encode_shared_corners(&tris));
+        assert!(shared.len() * 2 < full.len());
+        let cells = [full, shared].map(|blob| decode(&blob).unwrap());
+        for step in 0..64 {
+            let (sin, cos) = (step as f32 * 0.1).sin_cos();
+            let to = [1216.0 + 15.0 * cos, 1216.0 + 15.0 * sin, 50.0];
+            let [a, b] = [&cells[0], &cells[1]].map(|tris| {
+                let from = [1216.0, 1216.0, 45.0];
+                cast_ray(&mut |_, _| Some(tris), from, to, RayFlavor::Los)
+            });
+            assert!(a.is_some());
+            assert_eq!(a, b);
+        }
+    }
+
+    #[test]
+    #[ignore = "a benchmark; docs/operations/vmap-rollout.md#query-time has the command"]
+    fn collision_query_time() {
+        use std::hint::black_box;
+        use std::time::Instant;
+        for faces in [100usize, 444, 4_000] {
+            let tris = building(faces);
+            let shards = |encode: fn(&[VmapTri]) -> Vec<u8>| -> Vec<Vec<u8>> {
+                tris.chunks(444).map(encode).collect()
+            };
+            for (name, blobs) in [
+                ("full corners", shards(encode)),
+                ("shared corners", shards(encode_shared_corners)),
+            ] {
+                let rounds = 2_000_000 / tris.len();
+                let start = Instant::now();
+                for _ in 0..rounds {
+                    // Copy the bytes first, as a row read does.
+                    black_box(cast_ray(
+                        &mut |_, _| {
+                            let mut cell = Vec::new();
+                            for blob in &blobs {
+                                cell.append(&mut decode(&black_box(blob).clone()).unwrap());
+                            }
+                            Some(cell)
+                        },
+                        [1216.0, 1216.0, 45.0],
+                        [1217.0, 1216.0, 45.0],
+                        RayFlavor::Los,
+                    ));
+                }
+                println!(
+                    "{name}: {} triangles, {} bytes, {:.2} us per query",
+                    tris.len(),
+                    blobs.iter().map(Vec::len).sum::<usize>(),
+                    start.elapsed().as_secs_f64() * 1e6 / rounds as f64
+                );
+            }
+        }
     }
 
     fn wall_cell(class: TriClass) -> (u16, u16, Vec<VmapTri>) {

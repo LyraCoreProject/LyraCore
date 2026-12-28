@@ -61,6 +61,7 @@ pub(crate) mod omarion;
 pub(crate) mod onyxia;
 pub(crate) mod ouro;
 pub(crate) mod patrol;
+pub(crate) mod patrol_sleep;
 pub(crate) mod pet;
 pub(crate) mod pet_care;
 pub(crate) mod pet_power;
@@ -190,7 +191,8 @@ pub(crate) use tick::cadence::{MOVE_TICK_SECS, SENSE_EVERY_N_TICKS};
 pub(crate) use eventai::{
     mark_summon_origin_for_debug, remove_guardians, replace_definition_for_debug,
     replace_relay_catalogue_for_debug, replace_relays_for_debug, replace_scripts_for_debug,
-    replace_single_relay_for_debug, verify_summon_expiry_boundaries_for_debug,
+    replace_single_relay_for_debug, verify_catalogue_reap_for_debug,
+    verify_summon_expiry_boundaries_for_debug,
 };
 pub(crate) use hostile_summon::{check_hostile_summon, spell_focus_near, summon_hostile};
 pub use hunter_pet::PetKind;

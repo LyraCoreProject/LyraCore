@@ -378,7 +378,12 @@ impl Router {
 }
 
 #[derive(Default)]
-pub(super) struct Feed(Mutex<State>);
+pub(super) struct Feed(
+    Mutex<State>,
+    tokio::sync::Mutex<()>,
+    /// Wakes `send_relays`: the first relay is queued, or the `Feed` closed.
+    tokio::sync::Notify,
+);
 
 pub(super) struct Registration {
     feed: Arc<Feed>,
@@ -386,6 +391,15 @@ pub(super) struct Registration {
 }
 
 impl Registration {
+    /// Hold it while a Character enters the Shard's world. The Shard runs other requests in between.
+    /// After `limit` the Character enters without a turn.
+    pub(super) async fn entry_turn(
+        &self,
+        limit: Duration,
+    ) -> Option<tokio::sync::MutexGuard<'_, ()>> {
+        tokio::time::timeout(limit, self.feed.1.lock()).await.ok()
+    }
+
     pub(super) fn permitted_mover(&self) -> Option<u64> {
         self.feed
             .0
@@ -440,6 +454,9 @@ impl Registration {
         match replaced {
             Some(index) => state.relays[index] = relay,
             None => {
+                if state.relays.is_empty() {
+                    self.feed.2.notify_one();
+                }
                 state
                     .last_relay
                     .insert(self.connection_id, state.relays.len());
@@ -482,11 +499,20 @@ impl Drop for FeedLifetime {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         state.closed = true;
         state.clients.clear();
+        self.0 .2.notify_one();
+    }
+}
+
+/// Sends a relay at once, or `RELAY_FLUSH` after the last ones, so one write carries many movers.
+async fn send_relays(feed: Arc<Feed>) {
+    while !feed.closed() {
+        feed.2.notified().await;
+        feed.flush_relays();
+        tokio::time::sleep(RELAY_FLUSH).await;
     }
 }
 
 impl Feed {
-    // Routes queued Host relays together, so one write carries many movers.
     fn flush_relays(&self) {
         self.0
             .lock()
@@ -748,18 +774,7 @@ async fn create(ctx: Arc<StandaloneEnv>, database: Identity, owner: Identity) ->
         .await?;
     ready_rx.await?;
     ensure!(keep.send(()).is_ok(), "native output subscription stopped");
-    let flushing = Arc::downgrade(&feed);
-    tokio::spawn(async move {
-        let mut interval = tokio::time::interval(RELAY_FLUSH);
-        interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-        loop {
-            interval.tick().await;
-            let Some(feed) = flushing.upgrade() else {
-                return;
-            };
-            feed.flush_relays();
-        }
-    });
+    tokio::spawn(send_relays(feed.clone()));
     Ok(feed)
 }
 
@@ -1082,6 +1097,47 @@ mod tests {
         assert_eq!(heartbeat(0.5), [1, 1]);
     }
 
+    #[tokio::test]
+    async fn a_relay_goes_out_at_once_and_the_next_one_waits_for_the_interval() {
+        let (feed, _viewer, deliveries) = granted_feed(&[SUBJECT]);
+        let (mover, _mover_deliveries) = feed.register(OTHER_VIEWER).unwrap();
+        permit(&feed, OTHER_VIEWER, SUBJECT, true);
+        let lifetime = FeedLifetime(feed.clone());
+        let sending = tokio::spawn(send_relays(feed.clone()));
+        assert!(mover.relay(0x0ee, &[1]));
+        tokio::task::yield_now().await;
+        assert_eq!(take(&deliveries).unwrap().packets.len(), 1);
+        assert!(mover.relay(0x0ee, &[2]));
+        tokio::task::yield_now().await;
+        assert!(take(&deliveries).is_none());
+        // Then `send_relays` has nothing to do, so only the end of the feed can wake it.
+        tokio::time::sleep(RELAY_FLUSH * 4).await;
+        assert_eq!(take(&deliveries).unwrap().packets[0].body[2], 2);
+        drop(lifetime);
+        tokio::time::timeout(Duration::from_secs(5), sending)
+            .await
+            .unwrap()
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_relay_goes_out_after_a_permit_change_sent_the_queued_ones() {
+        let (feed, _viewer, deliveries) = granted_feed(&[SUBJECT]);
+        let (mover, _mover_deliveries) = feed.register(OTHER_VIEWER).unwrap();
+        permit(&feed, OTHER_VIEWER, SUBJECT, true);
+        let sending = tokio::spawn(send_relays(feed.clone()));
+        assert!(mover.relay(0x0ee, &[1]));
+        permit(&feed, OTHER_VIEWER, SUBJECT, true);
+        assert_eq!(take(&deliveries).unwrap().packets[0].body[2], 1);
+        // `send_relays` wakes for the first relay and finds an empty queue.
+        tokio::time::sleep(RELAY_FLUSH * 4).await;
+        assert!(take(&deliveries).is_none());
+        assert!(mover.relay(0x0ee, &[2]));
+        tokio::task::yield_now().await;
+        assert_eq!(take(&deliveries).unwrap().packets[0].body[2], 2);
+        sending.abort();
+    }
+
     #[test]
     fn queued_transactions_arrive_together_in_id_order() {
         let feed = Arc::new(Feed::default());
@@ -1397,6 +1453,44 @@ mod tests {
             assert_eq!(bsatn::from_slice::<Packet>(fixture).unwrap(), expected);
             assert_eq!(bsatn::to_vec(&expected).unwrap(), fixture);
         }
+    }
+
+    #[tokio::test]
+    async fn world_entries_run_one_at_a_time_and_one_that_gives_up_holds_up_nobody() {
+        const LIMIT: Duration = Duration::from_secs(60);
+        async fn waits(entry: std::pin::Pin<&mut impl std::future::Future>) -> bool {
+            tokio::select! {
+                biased;
+                _ = entry => false,
+                _ = std::future::ready(()) => true,
+            }
+        }
+        let feed = Arc::new(Feed::default());
+        let [first, second, third, fourth] =
+            [1, 2, 3, 4].map(|id| feed.register(ConnectionId::from_u128(id)).unwrap().0);
+        let entering = first.entry_turn(LIMIT).await;
+        let mut gave_up = Box::pin(second.entry_turn(LIMIT));
+        let mut next = Box::pin(third.entry_turn(LIMIT));
+        let mut last = Box::pin(fourth.entry_turn(LIMIT));
+        assert!(waits(gave_up.as_mut()).await);
+        assert!(waits(next.as_mut()).await);
+        assert!(waits(last.as_mut()).await);
+        drop(gave_up);
+        drop(entering);
+        assert!(waits(last.as_mut()).await);
+        let entering = next.await;
+        assert!(waits(last.as_mut()).await);
+        drop(entering);
+        assert!(!waits(last.as_mut()).await);
+    }
+
+    #[tokio::test]
+    async fn a_world_entry_that_never_ends_holds_up_the_next_one_only_for_the_limit() {
+        let feed = Arc::new(Feed::default());
+        let [first, second] =
+            [1, 2].map(|id| feed.register(ConnectionId::from_u128(id)).unwrap().0);
+        let _entering = first.entry_turn(Duration::from_secs(60)).await.unwrap();
+        assert!(second.entry_turn(Duration::from_millis(1)).await.is_none());
     }
 
     fn shard(byte: u8) -> Identity {

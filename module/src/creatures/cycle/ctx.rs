@@ -1307,6 +1307,7 @@ impl MotionSink for CtxWorld<'_> {
     }
     fn drop_leg(&mut self, guid: u64) {
         self.ctx.db.game_creature_spline().guid().delete(guid);
+        crate::aoi::held::touched(self.ctx, guid, None);
         if let Some(owner) = crate::spell::charm::possessor_of(self.ctx, guid) {
             crate::native::motion_permit::refresh_character(self.ctx, owner);
         }
@@ -1483,14 +1484,14 @@ impl IdleSink for CtxWorld<'_> {
             .filter(|c| c.entry != 11492 || !crate::creatures::u2_d::channeling(self.ctx, c.guid))
             .map(|c| {
                 let authored = eventai::movement::intent_of(self.ctx, &c);
-                let spawn_patrol = waypoints.by_creature().filter(&c.guid).next().is_some();
-                let patrols = authored.as_ref().map_or(spawn_patrol, |intent| {
-                    if !intent.idle_active {
-                        spawn_patrol
-                    } else {
+                // The Host reads a creature's whole route to answer this, so ask only when it decides.
+                let spawn_patrol = || waypoints.by_creature().filter(&c.guid).next().is_some();
+                let patrols = match &authored {
+                    Some(intent) if intent.idle_active => {
                         intent.idle == AuthoredIdleMovement::Patrol
                     }
-                });
+                    _ => spawn_patrol(),
+                };
                 IdleCreature {
                     guid: c.guid,
                     at: self.point_of(&c),
@@ -1918,6 +1919,12 @@ impl IdleSink for CtxWorld<'_> {
         let entities = self.ctx.db.game_world_entity();
         if let Some(mut e) = entities.guid().find(guid) {
             e.wp_target = waypoint_id;
+            e.update(self.ctx);
+        }
+    }
+    fn hold_idle(&mut self, guid: u64, hold_ms: u32) {
+        if let Some(mut e) = self.ctx.db.game_world_entity().guid().find(guid) {
+            e.leg_ends_ms = crate::time::now_ms_u32(self.ctx).wrapping_add(hold_ms);
             e.update(self.ctx);
         }
     }
@@ -2868,19 +2875,21 @@ fn idle_gait_for(walking: Option<AuthoredWalkingMode>, always_run: bool, default
     }
 }
 
+pub(in crate::creatures) fn runs_when_idle(ctx: &ReducerContext, unit: &WorldEntity) -> bool {
+    idle_gait_for(
+        eventai::movement::intent_of(ctx, unit).map(|row| row.walking),
+        unit.has_trait(constants::creature_traits::ALWAYS_RUN),
+        Gait::Walk,
+    ) == Gait::Run
+}
+
 // Unit::SetWalk changes the default gait independently of an individual spline.
 pub(in crate::creatures) fn set_chase_mode(ctx: &ReducerContext, guid: u64, chasing: bool) {
     use lyracore_shared::movement_flags::WALK_MODE;
     let Some(mut unit) = ctx.db.game_world_entity().guid().find(guid) else {
         return;
     };
-    let walking = !chasing
-        && unit.owner_guid == 0
-        && idle_gait_for(
-            eventai::movement::intent_of(ctx, &unit).map(|row| row.walking),
-            unit.has_trait(constants::creature_traits::ALWAYS_RUN),
-            Gait::Walk,
-        ) == Gait::Walk;
+    let walking = !chasing && unit.owner_guid == 0 && !runs_when_idle(ctx, &unit);
     if (unit.movement_flags & WALK_MODE != 0) != walking {
         unit.movement_flags ^= WALK_MODE;
         unit.update(ctx);
@@ -5130,6 +5139,10 @@ impl PetAutocastSink for CtxWorld<'_> {
 impl CreatureWorld for CtxWorld<'_> {
     fn awake_creatures(&self, scope: &TickScope, sense: bool) -> TickSweep {
         tick::active_cell_creatures(self.ctx, scope, sense)
+    }
+    fn run_relocation_scripts(&mut self, awake: &HashSet<u64>) {
+        self.combat_rows.forget();
+        crate::creatures::cauldron::update(self.ctx, awake);
     }
     fn run_due_world_maintenance(&mut self) -> Vec<(&'static str, u64)> {
         self.combat_rows.forget();

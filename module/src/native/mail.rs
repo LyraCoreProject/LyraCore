@@ -491,7 +491,6 @@ fn view(ctx: &ReducerContext, mail: mail::Mail) -> codec::MailView {
         item_spell_charges: template.as_ref().map_or(0, |t| t.spellcharges_1),
         max_durability: template.map_or(0, |t| t.max_durability),
         item_enchant_id: mail.item_enchant_id,
-        item_soulbound: mail.item_soulbound,
         money: mail.money,
         cod: mail.cod,
         was_read: mail.was_read,

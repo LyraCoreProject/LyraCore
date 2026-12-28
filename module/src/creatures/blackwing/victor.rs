@@ -105,9 +105,12 @@ pub(crate) fn clear(ctx: &ReducerContext, instance: u64) {
         .delete(instance);
 }
 
+pub(crate) fn may_hide(unit: &WorldEntity) -> bool {
+    unit.entry == VICTOR && unit.map_id == MAP
+}
+
 pub(crate) fn hidden(ctx: &ReducerContext, unit: &WorldEntity) -> bool {
-    unit.entry == VICTOR
-        && unit.map_id == MAP
+    may_hide(unit)
         && ctx
             .db
             .game_blackwing_victor()

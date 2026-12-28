@@ -36,6 +36,7 @@ const UNCOMMON: u32 = 2;
 const JERKY_ROW: u64 = 900_001;
 const FREE_ROW: u64 = 900_005;
 const ROLL: u64 = 917_100;
+const CHEST: u32 = 917_101;
 
 pub(super) fn group_with(stage: &Stage, members: &[u64]) -> String {
     stage.shard.assert_call(
@@ -129,7 +130,6 @@ fn stage_roll(shard: &Standalone, corpse: u64, group: &str, voters: &[(u64, Opti
 
 /// A chest with jerky at the feet of the Character.
 fn spawn_chest(stage: &Stage) -> u64 {
-    const CHEST: u32 = 917_101;
     stage.shard.insert_row(
         "game_gameobject_template",
         &[
@@ -1038,6 +1038,20 @@ fn a_master_give_requires_an_open_source_a_valid_recipient_and_reward_reach() {
         x + 100.0
     ));
     refused(&mut stage, second, 4);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_refused_master_give_names_a_chest_by_the_id_that_the_client_sent() {
+    let mut stage = stage("group-loot-master-chest");
+    let (second, _other) = stage.second_looter();
+    master_loot_by(&mut stage, &[second]);
+    let chest = spawn_chest(&stage);
+    let sent = chest | (u64::from(CHEST) << 24);
+
+    let replies = master_give(&mut stage.connection, sent, second);
+
+    assert_loot_error(&replies, sent, LOOT_ERROR_DIDNT_KILL);
 }
 
 #[test]

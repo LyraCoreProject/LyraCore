@@ -20,7 +20,7 @@ files, and players connect with an unmodified client.
 You need a World of Warcraft 1.12.1 client, build 5875. None is distributed here.
 
 ```bash
-curl -sSfLO https://raw.githubusercontent.com/LyraCoreProject/LyraCore/v0.1.0/install.sh
+curl -sSfLO https://raw.githubusercontent.com/LyraCoreProject/LyraCore/v0.1.1/install.sh
 ```
 
 This downloads the installer and runs nothing. You can read it first. Then choose one of the two
@@ -50,7 +50,7 @@ lyracore account create admin                                # a login for your 
 - `lyracore start` requires OpenSSL 3 or newer and `ps` (package `procps` on Debian and Ubuntu,
   `procps-ng` on Fedora). `lyracore import` requires Python 3. The installer warns if these are
   missing.
-- Each new Release needs a fresh Realm and a fresh import.
+- A Realm moves to a later 0.1 Release with `lyracore update`. It cannot move to 0.2.
 
 If your shell does not find `lyracore`, run `export PATH="$HOME/.local/bin:$PATH"` and add that line
 to your shell profile.

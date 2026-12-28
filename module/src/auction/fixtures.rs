@@ -166,6 +166,7 @@ pub fn debug_stage_auction_expiry_fixture(ctx: &ReducerContext) -> Result<(), St
                 crate::helpers::character_by_guid(ctx, 1).ok_or("missing seeded Character")?;
             recipient.guid = recipient_guid;
             recipient.name = format!("AuctionFixture{recipient_guid}");
+            crate::character::index_character_name(ctx, recipient_guid, &recipient.name);
             characters.insert(recipient);
         }
         let stale_mail: Vec<u64> = mails

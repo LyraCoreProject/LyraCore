@@ -476,19 +476,18 @@ fn build_reputation_spillover(dump: &(impl TableRows + ?Sized)) -> Result<TableL
         let faction = source.number::<u32>("faction")?;
         let mut row = Row::new().with("faction", faction);
         let mut known = factions.contains(&faction);
-        for slot in 1..=4 {
+        for (slot, faction_column, rate_column, rank_column) in [
+            (1, "faction_1", "rate_1", "max_rank_1"),
+            (2, "faction_2", "rate_2", "max_rank_2"),
+            (3, "faction_3", "rate_3", "max_rank_3"),
+            (4, "faction_4", "rate_4", "max_rank_4"),
+        ] {
             let related = source.number::<u32>(&format!("faction{slot}"))?;
             known &= related == 0 || factions.contains(&related);
             row = row
-                .with(format!("faction_{slot}"), related)
-                .with(
-                    format!("rate_{slot}"),
-                    source.number::<f32>(&format!("rate_{slot}"))?,
-                )
-                .with(
-                    format!("max_rank_{slot}"),
-                    source.number::<u8>(&format!("rank_{slot}"))?,
-                );
+                .with(faction_column, related)
+                .with(rate_column, source.number::<f32>(rate_column)?)
+                .with(rank_column, source.number::<u8>(&format!("rank_{slot}"))?);
         }
         if known {
             rows.push((faction, row));

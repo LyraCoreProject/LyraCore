@@ -78,6 +78,8 @@ and why:
 
 - `game_spell.max_duration_ms` and `game_spell_effect.points_per_combo`: the combo-point scaling
   of finishers is kept out of the Package API, and the Datascript field types leave both out.
+- `game_spell_proc_event.effect_masks`, `mask_0`, `mask_1` and `mask_2`: the family mask of each
+  effect of an imported spell. A claim on `family_flags` replaces them for every effect.
 - `game_creature_spawn.respawn_at`, `despawn_at` and `life_seq`: a spawn's lifetime belongs to the
   running Shard. `instance_id` and `source_guid` mark the copy of a spawn an Instance makes.
 - `game_gameobject.created_at`, `respawn_at_micros` and `despawned`: the running state of a

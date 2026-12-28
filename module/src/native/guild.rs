@@ -533,7 +533,6 @@ pub(super) fn view(ctx: &ReducerContext, id: u32) -> Option<codec::GuildView> {
         guild_id: id,
         name: guild.name,
         leader_guid: guild.leader_guid,
-        team: guild.team,
         motd: guild.motd,
         info: guild.info,
         emblem_style: guild.emblem_style,

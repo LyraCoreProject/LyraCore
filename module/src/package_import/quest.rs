@@ -220,6 +220,7 @@ fn in_package_range(row: &TracedRow) -> bool {
 }
 
 fn clear_package_range(ctx: &ReducerContext) {
+    crate::quest::reward_casts::forget();
     let templates = ctx.db.game_quest_template();
     let stale_templates: Vec<u32> = templates
         .iter()

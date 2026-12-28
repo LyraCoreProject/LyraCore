@@ -19,20 +19,6 @@ pub struct TaxiMapView {
     pub available_client_node_ids: Vec<u32>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct TaxiActivationResult {
-    pub result_code: u8,
-}
-
-impl Default for TaxiActivationResult {
-    fn default() -> Self {
-        Self {
-            result_code:
-                lyracore_shared::constants::taxi_protocol::ACTIVATE_UNSPECIFIED_SERVER_ERROR,
-        }
-    }
-}
-
 pub fn activate_taxi_reply(result_code: u8) -> ActivateTaxiReply {
     use lyracore_shared::constants::taxi_protocol as result;
     match result_code {
@@ -40,21 +26,16 @@ pub fn activate_taxi_reply(result_code: u8) -> ActivateTaxiReply {
         result::ACTIVATE_NO_SUCH_PATH => ActivateTaxiReply::NoSuchPath,
         result::ACTIVATE_NOT_ENOUGH_MONEY => ActivateTaxiReply::NotEnoughMoney,
         result::ACTIVATE_TOO_FAR_AWAY => ActivateTaxiReply::TooFarAway,
-        result::ACTIVATE_NO_VENDOR_NEARBY => ActivateTaxiReply::NoVendorNearby,
-        result::ACTIVATE_NOT_VISITED => ActivateTaxiReply::NotVisited,
         result::ACTIVATE_PLAYER_BUSY => ActivateTaxiReply::PlayerBusy,
         result::ACTIVATE_PLAYER_ALREADY_MOUNTED => ActivateTaxiReply::PlayerAlreadyMounted,
         result::ACTIVATE_PLAYER_SHAPE_SHIFTED => ActivateTaxiReply::PlayerShapeShifted,
-        result::ACTIVATE_PLAYER_MOVING => ActivateTaxiReply::PlayerMoving,
-        result::ACTIVATE_SAME_NODE => ActivateTaxiReply::SameNode,
-        result::ACTIVATE_NOT_STANDING => ActivateTaxiReply::NotStanding,
         _ => ActivateTaxiReply::UnspecifiedServerError,
     }
 }
 
-pub fn build_activate_taxi_reply(result: TaxiActivationResult) -> SMSG_ACTIVATETAXIREPLY {
+pub fn build_activate_taxi_reply(result_code: u8) -> SMSG_ACTIVATETAXIREPLY {
     SMSG_ACTIVATETAXIREPLY {
-        reply: activate_taxi_reply(result.result_code),
+        reply: activate_taxi_reply(result_code),
     }
 }
 
@@ -93,8 +74,6 @@ pub fn build_show_taxi_nodes(view: &TaxiMapView) -> SMSG_SHOWTAXINODES {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use wow_world_messages::vanilla::opcodes::ServerOpcodeMessage;
-    use wow_world_messages::vanilla::ServerMessage;
 
     #[test]
     fn one_based_node_ids_cross_word_boundaries_correctly() {
@@ -104,20 +83,6 @@ mod tests {
         assert_eq!(mask[1], 0x0000_0001);
         assert_eq!(mask[6], 0);
         assert_eq!(mask[7], 0xC000_0000);
-    }
-
-    #[test]
-    fn status_reply_round_trips_npc_and_known_bit() {
-        let message = build_taxi_node_status(TaxiNodeStatusView {
-            npc_guid: 0xF130_0000_0000_0042,
-            known: true,
-        });
-        let mut framed = Vec::new();
-        message.write_unencrypted_server(&mut framed).unwrap();
-        match ServerOpcodeMessage::read_unencrypted(&mut framed.as_slice()).unwrap() {
-            ServerOpcodeMessage::SMSG_TAXINODE_STATUS(decoded) => assert_eq!(*decoded, message),
-            other => panic!("expected SMSG_TAXINODE_STATUS, got {other}"),
-        }
     }
 
     #[test]
@@ -131,13 +96,6 @@ mod tests {
         assert_eq!(message.nearest_node, 255);
         assert_eq!(message.nodes.len(), 8);
         assert_eq!(message.nodes[7], 0xC000_0000);
-
-        let mut framed = Vec::new();
-        message.write_unencrypted_server(&mut framed).unwrap();
-        match ServerOpcodeMessage::read_unencrypted(&mut framed.as_slice()).unwrap() {
-            ServerOpcodeMessage::SMSG_SHOWTAXINODES(decoded) => assert_eq!(*decoded, message),
-            other => panic!("expected SMSG_SHOWTAXINODES, got {other}"),
-        }
     }
 
     #[test]
@@ -155,11 +113,6 @@ mod tests {
                 ActivateTaxiReply::NotEnoughMoney,
             ),
             (result::ACTIVATE_TOO_FAR_AWAY, ActivateTaxiReply::TooFarAway),
-            (
-                result::ACTIVATE_NO_VENDOR_NEARBY,
-                ActivateTaxiReply::NoVendorNearby,
-            ),
-            (result::ACTIVATE_NOT_VISITED, ActivateTaxiReply::NotVisited),
             (result::ACTIVATE_PLAYER_BUSY, ActivateTaxiReply::PlayerBusy),
             (
                 result::ACTIVATE_PLAYER_ALREADY_MOUNTED,
@@ -169,15 +122,6 @@ mod tests {
                 result::ACTIVATE_PLAYER_SHAPE_SHIFTED,
                 ActivateTaxiReply::PlayerShapeShifted,
             ),
-            (
-                result::ACTIVATE_PLAYER_MOVING,
-                ActivateTaxiReply::PlayerMoving,
-            ),
-            (result::ACTIVATE_SAME_NODE, ActivateTaxiReply::SameNode),
-            (
-                result::ACTIVATE_NOT_STANDING,
-                ActivateTaxiReply::NotStanding,
-            ),
         ];
         for (code, expected) in cases {
             assert_eq!(activate_taxi_reply(code), expected, "code {code}");
@@ -186,21 +130,5 @@ mod tests {
             activate_taxi_reply(u8::MAX),
             ActivateTaxiReply::UnspecifiedServerError
         );
-    }
-
-    #[test]
-    fn activation_reply_round_trips_the_vanilla_result() {
-        let message = build_activate_taxi_reply(TaxiActivationResult {
-            result_code: lyracore_shared::constants::taxi_protocol::ACTIVATE_NOT_ENOUGH_MONEY,
-        });
-        let mut framed = Vec::new();
-        message.write_unencrypted_server(&mut framed).unwrap();
-        match ServerOpcodeMessage::read_unencrypted(&mut framed.as_slice()).unwrap() {
-            ServerOpcodeMessage::SMSG_ACTIVATETAXIREPLY(decoded) => {
-                assert_eq!(decoded, message);
-                assert_eq!(decoded.reply, ActivateTaxiReply::NotEnoughMoney);
-            }
-            other => panic!("expected SMSG_ACTIVATETAXIREPLY, got {other}"),
-        }
     }
 }

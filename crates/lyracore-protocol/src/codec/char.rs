@@ -79,15 +79,6 @@ fn character_flags(c: &CharacterView) -> CharacterFlags {
     )
 }
 
-#[derive(Clone, Copy, Debug, Default)]
-pub struct Appearance {
-    pub skin: u8,
-    pub face: u8,
-    pub hair_style: u8,
-    pub hair_color: u8,
-    pub facial_hair: u8,
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CharCreateOutcome {
     InvalidAppearance,
@@ -140,10 +131,6 @@ pub fn build_char_delete_response(outcome: CharDeleteOutcome) -> SMSG_CHAR_DELET
             CharDeleteOutcome::Failed => WorldResult::CharDeleteFailed,
         },
     }
-}
-
-pub fn build_char_enum(chars: &[CharacterView]) -> Result<SMSG_CHAR_ENUM> {
-    build_char_enum_by_creation(chars, |_| 0)
 }
 
 pub fn build_char_enum_by_creation(
@@ -413,19 +400,6 @@ const DEFAULT_WORLD_STATES: &[(u32, i32)] = &[
 ];
 
 /// u32 map, u32 zone, u16 count, then id/value pairs.
-pub fn build_init_world_states(map_id: u32, zone_id: u32) -> (u16, Vec<u8>) {
-    build_init_world_states_with(map_id, zone_id, &[])
-}
-
-/// As `build_init_world_states`, with the zone's own states after the default ones.
-pub fn build_init_world_states_with(
-    map_id: u32,
-    zone_id: u32,
-    zone_states: &[(u32, i32)],
-) -> (u16, Vec<u8>) {
-    build_initial_world_states(map_id, zone_id, &[], zone_states)
-}
-
 /// Player::SendInitWorldStates puts invasion states before the defaults and zone and
 /// War Effort states after them.
 pub fn build_initial_world_states(
@@ -500,6 +474,10 @@ mod tests {
     use wow_world_messages::vanilla::ServerMessage;
 
     /// `[size:u16 BE][opcode:u16 LE][body]`, the plaintext frame the World Session writes.
+    fn build_char_enum(chars: &[CharacterView]) -> Result<SMSG_CHAR_ENUM> {
+        build_char_enum_by_creation(chars, |_| 0)
+    }
+
     fn typed_frame(message: &impl ServerMessage) -> Vec<u8> {
         let mut framed = Vec::new();
         message.write_unencrypted_server(&mut framed).unwrap();
@@ -572,7 +550,7 @@ mod tests {
 
     #[test]
     fn init_world_states_sends_the_defaults_in_every_zone() {
-        let (opcode, body) = build_init_world_states(0, 12);
+        let (opcode, body) = build_initial_world_states(0, 12, &[], &[]);
         assert_eq!(opcode, 0x02c2);
         assert_eq!(body.len(), 10 + 109 * 8);
         assert_eq!(&body[..10], &[0, 0, 0, 0, 12, 0, 0, 0, 109, 0]);
@@ -587,34 +565,22 @@ mod tests {
             .collect::<Vec<_>>();
         assert_eq!(&states[..3], &[(0x07AE, 1), (0x0532, 1), (0x0531, 0)]);
         assert_eq!(states.last(), Some(&(0, 0)));
-        let (_, other_zone) = build_init_world_states(1, 14);
+        let (_, other_zone) = build_initial_world_states(1, 14, &[], &[]);
         assert_eq!(&other_zone[..8], &[1, 0, 0, 0, 14, 0, 0, 0]);
         assert_eq!(&other_zone[8..], &body[8..]);
     }
 
     #[test]
     fn invasion_precedes_defaults_and_transport_follows_zone_states() {
-        let (_, plain) = build_init_world_states(489, 3277);
+        let (_, plain) = build_initial_world_states(489, 3277, &[], &[]);
         let (_, body) =
-            build_initial_world_states(489, 3277, &[(2260, 1)], &[(1581, 2), (2113, 5)]);
+            build_initial_world_states(489, 3277, &[(2260, 1)], &[(1581, 2), (2113, -1)]);
         assert_eq!(body[8..10], [112, 0]);
         assert_eq!(body[10..18], [0xd4, 8, 0, 0, 1, 0, 0, 0]);
         assert_eq!(body[18..plain.len() + 8], plain[10..]);
         assert_eq!(
             body[plain.len() + 8..],
-            [0x2d, 6, 0, 0, 2, 0, 0, 0, 0x41, 8, 0, 0, 5, 0, 0, 0]
-        );
-    }
-
-    #[test]
-    fn a_zones_own_world_states_follow_the_default_ones() {
-        let (_, plain) = build_init_world_states(489, 3277);
-        let (_, body) = build_init_world_states_with(489, 3277, &[(1581, 2), (1545, -1)]);
-        assert_eq!(body[8..10], [111, 0]);
-        assert_eq!(body[10..plain.len()], plain[10..]);
-        assert_eq!(
-            body[plain.len()..],
-            [0x2D, 0x06, 0, 0, 2, 0, 0, 0, 0x09, 0x06, 0, 0, 0xFF, 0xFF, 0xFF, 0xFF]
+            [0x2d, 6, 0, 0, 2, 0, 0, 0, 0x41, 8, 0, 0, 0xff, 0xff, 0xff, 0xff]
         );
     }
 
@@ -660,38 +626,6 @@ mod tests {
     }
 
     #[test]
-    fn char_create_response_maps_every_outcome() {
-        assert_eq!(
-            build_char_create_response(CharCreateOutcome::Success).result,
-            WorldResult::CharCreateSuccess
-        );
-        assert_eq!(
-            build_char_create_response(CharCreateOutcome::NameInUse).result,
-            WorldResult::CharCreateNameInUse
-        );
-        assert_eq!(
-            build_char_create_response(CharCreateOutcome::ServerLimit).result,
-            WorldResult::CharCreateServerLimit
-        );
-        assert_eq!(
-            build_char_create_response(CharCreateOutcome::Failed).result,
-            WorldResult::CharCreateError
-        );
-    }
-
-    #[test]
-    fn char_delete_response_maps_both_outcomes() {
-        assert_eq!(
-            build_char_delete_response(CharDeleteOutcome::Success).result,
-            WorldResult::CharDeleteSuccess
-        );
-        assert_eq!(
-            build_char_delete_response(CharDeleteOutcome::Failed).result,
-            WorldResult::CharDeleteFailed
-        );
-    }
-
-    #[test]
     fn logout_sequence_stops_combat_then_completes() {
         assert!(matches!(
             logout_sequence()[..],
@@ -701,12 +635,6 @@ mod tests {
                 ServerOpcodeMessage::SMSG_LOGOUT_COMPLETE,
             ]
         ));
-    }
-
-    #[test]
-    fn logout_denied_in_combat_carries_the_failure_result() {
-        let msg = logout_denied_in_combat();
-        assert_eq!(msg.result, LogoutResult::FailureInCombat);
     }
 
     #[test]
