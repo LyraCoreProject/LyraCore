@@ -204,8 +204,18 @@ fn charge_lands_in_reach_of_a_target_in_a_wall_margin() {
 fn a_creature_chases_past_a_blocked_contact_point_to_the_victims_side() {
     let (shard, wolf) = stage("chase-wall-margin", Advance::On);
     let (x, y, z) = stand_beside_wall(&shard, PLAYER);
+    // Creatures ignore a Character in god mode.
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET godmode = false WHERE guid = {PLAYER}"
+    ));
     shard.assert_call("debug_engage", &[&wolf.to_string(), &PLAYER.to_string()]);
-    shard.assert_call("debug_advance_virtual_clock", &[&STEP_MICROS.to_string()]);
+    // Each creature takes its turn in a pass that spans half a second.
+    for _ in 0..60 {
+        if on_leg(&shard, wolf) {
+            break;
+        }
+        shard.assert_call("debug_advance_virtual_clock", &[&STEP_MICROS.to_string()]);
+    }
     let leg = leg(&shard, &wolf.to_string());
     let [dx, dy, dz] = ["dx", "dy", "dz"].map(|axis| number::<f32>(&leg, axis));
     assert!((x - dx).hypot(y - dy) < 5. && dy < y);
@@ -230,10 +240,10 @@ fn near(a: (f32, f32), b: (f32, f32)) -> bool {
     (a.0 - b.0).abs() < 0.05 && (a.1 - b.1).abs() < 0.05
 }
 
-fn on_leg(shard: &Standalone) -> bool {
+fn on_leg(shard: &Standalone, guid: u64) -> bool {
     !shard
         .query_rows(&format!(
-            "SELECT guid FROM game_creature_spline WHERE guid = {PLAYER}"
+            "SELECT guid FROM game_creature_spline WHERE guid = {guid}"
         ))
         .is_empty()
 }
@@ -245,7 +255,7 @@ fn a_charging_character_is_stored_where_its_leg_draws_it_at_each_firing_and_at_i
     let leg = charge(&shard, wolf);
     let mut stored = vec![stored_and_drawn(&shard, &leg)];
     for _ in 0..60 {
-        if !on_leg(&shard) {
+        if !on_leg(&shard, PLAYER) {
             break;
         }
         shard.assert_call("debug_advance_virtual_clock", &[&STEP_MICROS.to_string()]);
@@ -254,7 +264,10 @@ fn a_charging_character_is_stored_where_its_leg_draws_it_at_each_firing_and_at_i
             stored.push(now);
         }
     }
-    assert!(!on_leg(&shard), "the Charge leg lands and its row goes");
+    assert!(
+        !on_leg(&shard, PLAYER),
+        "the Charge leg lands and its row goes"
+    );
     let (landing, walk) = stored.split_last().unwrap();
     let destination = (number::<f32>(&leg, "dx"), number::<f32>(&leg, "dy"));
     assert!(
@@ -289,7 +302,7 @@ fn a_character_that_logs_out_mid_charge_is_saved_where_its_leg_last_drew_it() {
         }
     }
     let (stored, drawn) = written.expect("a firing writes the charging Character mid-leg");
-    assert!(on_leg(&shard), "the Charge has not landed yet");
+    assert!(on_leg(&shard, PLAYER), "the Charge has not landed yet");
     shard.assert_call("debug_logout_character", &[&PLAYER.to_string()]);
 
     let saved = shard
@@ -331,12 +344,12 @@ fn a_hostile_charge_starts_melee_on_landing_only_if_the_victim_is_still_selected
             shard.assert_sql("UPDATE game_world_entity SET target_guid = 0 WHERE guid = 1");
         }
         for _ in 0..60 {
-            if !on_leg(&shard) {
+            if !on_leg(&shard, PLAYER) {
                 break;
             }
             shard.assert_call("debug_advance_virtual_clock", &[&STEP_MICROS.to_string()]);
         }
-        assert!(!on_leg(&shard));
+        assert!(!on_leg(&shard, PLAYER));
         assert_eq!(attack(&shard).is_some(), keep);
     }
 }
