@@ -17,7 +17,10 @@ path = "src/game/Handlers/MiscHandler.cpp"
 symbol = "WorldSession::HandleWhoOpcode"
 
 [real_client]
-status = "unverified"
+status = "verified"
+date = "2026-12-28"
+checked_by = "script in the original client"
+evidence = "conformance/reports/2026-12-28-original-client.md"
 
 [[tests]]
 path = "module/src/native/realm_communication.rs"

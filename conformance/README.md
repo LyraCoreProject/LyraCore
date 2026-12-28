@@ -39,9 +39,16 @@ The fields are the serde structs in `conformance/src/schema.rs`; they refuse unk
 - A required rung is an obligation, not a result. The `tests` array names Rust source evidence from
   the first three rungs (`unit`, `codec`, `durable_module`). Harness scenarios supply tier 1 and
   audit evidence.
-- Until a person checks the Behavior in a build-5875 client, write `status = "unverified"` in
-  `[real_client]`. After the check, use `status = "verified"` with `date`, `checked_by` and
-  `evidence`. Audits never update this table.
+- `[real_client]` starts with `status = "unverified"`. Write `status = "verified"` with `date`, `checked_by`
+  and `evidence` when one of these checks has passed:
+  - A person checked the Behavior in a build-5875 client.
+  - A script checked the whole scope in an unchanged build-5875 client, with the same steps on the
+    Reference Server and on LyraCore. `evidence` gives the steps, both server versions and the number of runs.
+  - The code of the build-5875 client shows that it never sends the requests of the Behavior.
+
+  A run in Benilla leaves this table alone, and so does a script that covers only part of the scope.
+  Benilla shows that LyraCore still works. Only the original client shows what 1.12.1 does. Audits
+  never update this table. Repeat the check when the Behavior's packets change.
 - A missing implementation is a gap, not a Deliberate Deviation. That field records a result
   LyraCore has chosen to keep different.
 

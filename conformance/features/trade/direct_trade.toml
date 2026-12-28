@@ -58,7 +58,10 @@ path = "src/game/Handlers/TradeHandler.cpp"
 symbol = "WorldSession::HandleInitiateTradeOpcode"
 
 [real_client]
-status = "unverified"
+status = "verified"
+date = "2026-12-28"
+checked_by = "script in the original client"
+evidence = "conformance/reports/2026-12-28-original-client.md"
 
 [[deliberate_deviations]]
 id = "offered_item_stays_in_the_trade"

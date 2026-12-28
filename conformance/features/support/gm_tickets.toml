@@ -46,4 +46,7 @@ path = "src/game/Handlers/GMTicketHandler.cpp"
 symbol = "WorldSession::HandleGMTicketCreateOpcode"
 
 [real_client]
-status = "unverified"
+status = "verified"
+date = "2026-12-28"
+checked_by = "script in the original client"
+evidence = "conformance/reports/2026-12-28-original-client.md"
