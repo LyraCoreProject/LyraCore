@@ -3,7 +3,7 @@ mod support;
 use lyracore_package_delta::fixture_ids::TEST_WOLF_ENTRY;
 use lyracore_package_delta::packed_spell_effect_id;
 use lyracore_shared::spell::taxonomy::{E_CHARGE, T_TARGET_ENEMY};
-use support::{leg, leg_point, number, Row, Standalone};
+use support::{actor, leg, leg_point, number, Row, Standalone};
 
 const PLAYER: u64 = 1;
 const CHARGE: u32 = 5_140_001;
@@ -333,15 +333,28 @@ fn attack(shard: &Standalone) -> Option<Row> {
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_hostile_charge_starts_melee_on_landing_only_if_the_victim_is_still_selected() {
-    for (name, keep) in [("charge-selected", true), ("charge-cleared", false)] {
-        let (shard, wolf) = stage(name, Advance::On);
+    for (name, keep, reported) in [
+        ("charge-selected", true, false),
+        ("charge-cleared", false, false),
+        ("charge-reported", true, true),
+        ("charge-reported-cleared", false, true),
+    ] {
+        // With the creature tick off, only the client's report can end the leg.
+        let advance = if reported { Advance::Off } else { Advance::On };
+        let (shard, wolf) = stage(name, advance);
         shard.assert_sql(&format!(
             "UPDATE game_world_entity SET target_guid = {wolf} WHERE guid = {PLAYER}"
         ));
-        charge(&shard, wolf);
+        let leg = charge(&shard, wolf);
         assert!(attack(&shard).is_none());
         if !keep {
             shard.assert_sql("UPDATE game_world_entity SET target_guid = 0 WHERE guid = 1");
+        }
+        if reported {
+            let past_landing = (number::<i64>(&leg, "dur_ms") + 10) * 1_000;
+            shard.assert_call("debug_advance_virtual_clock", &[&past_landing.to_string()]);
+            assert!(on_leg(&shard, PLAYER) && attack(&shard).is_none());
+            report_stop_at_landing(&shard, &leg);
         }
         for _ in 0..60 {
             if !on_leg(&shard, PLAYER) {
@@ -350,6 +363,30 @@ fn a_hostile_charge_starts_melee_on_landing_only_if_the_victim_is_still_selected
             shard.assert_call("debug_advance_virtual_clock", &[&STEP_MICROS.to_string()]);
         }
         assert!(!on_leg(&shard, PLAYER));
-        assert_eq!(attack(&shard).is_some(), keep);
+        assert_eq!(attack(&shard).is_some(), keep, "{name}");
     }
+}
+
+fn report_stop_at_landing(shard: &Standalone, leg: &Row) {
+    let row = shard
+        .query_rows(&format!(
+            "SELECT last_move_ms FROM game_world_entity WHERE guid = {PLAYER}"
+        ))
+        .remove(0);
+    let time_ms = number::<u32>(&row, "last_move_ms").wrapping_add(1_000);
+    let stop = lyracore_shared::opcodes::movement::MSG_MOVE_STOP;
+    let still = "[0,0,0,0]";
+    shard.assert_call(
+        "gw_movement_update",
+        &[
+            &actor(&PLAYER.to_string()),
+            &stop.to_string(),
+            still,
+            &leg["dx"],
+            &leg["dy"],
+            &leg["dz"],
+            "0",
+            &time_ms.to_string(),
+        ],
+    );
 }

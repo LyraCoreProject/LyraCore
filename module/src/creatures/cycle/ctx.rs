@@ -1298,17 +1298,8 @@ impl MotionSink for CtxWorld<'_> {
             let heading = leg.sample_heading(sample);
             let placed = self.place(leg.guid, at, Some(moved_ms), heading);
             if landed {
-                // ChargeMovementGenerator::Finalize honors a changed player selection.
-                if leg.charge_victim != 0
-                    && placed.as_ref().is_some_and(|mover| {
-                        !mover.is_player() || mover.target_guid == leg.charge_victim
-                    })
-                {
-                    let _ = crate::combat::engage::start_melee_attack(
-                        self.ctx,
-                        leg.guid,
-                        leg.charge_victim,
-                    );
+                if let Some(mover) = &placed {
+                    leg::charge_landed(self.ctx, mover, leg.charge_victim);
                 }
                 if let Some(pet) = placed.filter(crate::creatures::pet_power::is_character_pet) {
                     pet::arrived(self.ctx, &pet);
