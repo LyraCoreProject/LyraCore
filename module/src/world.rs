@@ -1305,6 +1305,7 @@ fn apply_movement(
     let [x, y, z, o] = carried.unwrap_or(reported);
     let crossing = mover.place(x, y, z, clock);
     mover.movement_received_micros = crate::time::now_micros(ctx);
+    let turned = mover.orientation != o;
     mover.orientation = o;
     mover.movement_flags = movement_flags::corrected(movement.flags());
     crate::native::movement_orders::remember(
@@ -1441,8 +1442,10 @@ fn apply_movement(
         crate::creatures::cycle::stealth_relocated(ctx, &mover, old_flags);
     }
 
-    if mover.is_player() && (moved || old_flags != mover.movement_flags) {
-        crate::creatures::pet::owner_moved(ctx, mover.guid);
+    let changed_course = old_flags != mover.movement_flags
+        || (turned && mover.movement_flags & movement_flags::MASK_MOVING != 0);
+    if mover.is_player() && (moved || changed_course) {
+        crate::creatures::pet::owner_moved(ctx, mover.guid, changed_course);
     }
     if let Some(relay_body) = relay_body {
         crate::native::visibility::motion(ctx, mover_guid, opcode, &relay_body);

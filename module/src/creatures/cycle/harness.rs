@@ -9340,6 +9340,63 @@ fn an_attack_order_wins_over_the_owners_fight_and_a_stale_one_is_dropped() {
 }
 
 #[test]
+fn pet_follow_keeps_pace_with_fewer_searches_on_a_straight_run() {
+    for speed in [7.0, 14.0] {
+        let mut w = warlock_and_imp(p(0.0, 3.0, 10.0));
+        w.run_speeds.insert(HUNTER, speed);
+        let mut elapsed = 100;
+        while elapsed <= 4000 {
+            let pet = w.pets(&catch_all(), &[IMP]).pop().unwrap();
+            let mut owner = pet.owner.unwrap();
+            owner.at.x = speed * elapsed as f32 / 1000.0;
+            owner.follow_at.x = owner.at.x + speed * 0.5;
+            owner.either_moving = true;
+            let Some(PetAction::Follow(leg)) = follow(&w, 4.0, &pet, &owner, None) else {
+                panic!("the pet stopped during the run");
+            };
+            let delay = crate::creatures::pet::follow_delay_ms(FORWARD, leg.dur_ms);
+            assert!(delay < leg.dur_ms);
+            w.commit_leg(IMP, leg);
+            w.advance_clock(u64::from(delay) * 1000);
+            elapsed += delay;
+            assert!((w.drawn(IMP).x - speed * elapsed as f32 / 1000.0).abs() < 1.5);
+        }
+        assert!(w.searches.borrow().len() <= 12);
+        assert!(w.effects().len() <= 12);
+    }
+}
+
+#[test]
+fn pet_follow_turns_and_stops_beside_the_owner_without_a_jump() {
+    let mut w = warlock_and_imp(p(0.0, 3.0, 10.0));
+    let mut owner = w.pet_owner(HUNTER).unwrap();
+    owner.either_moving = true;
+    owner.follow_at.x = 3.5;
+    let replan = |w: &mut Scenario, owner: &PetOwner| {
+        let pet = w.pets(&catch_all(), &[IMP]).pop().unwrap();
+        let Some(PetAction::Follow(leg)) = follow(w, 4.0, &pet, owner, None) else {
+            panic!("expected a follow leg");
+        };
+        w.commit_leg(IMP, leg);
+        assert_eq!(w.effects().last().unwrap().start, pet.at);
+        leg
+    };
+    replan(&mut w, &owner);
+    w.advance_clock(100_000);
+    owner.orientation = std::f32::consts::FRAC_PI_2;
+    owner.at = p(0.7, 0.0, 10.0);
+    owner.follow_at = p(0.7, 3.5, 10.0);
+    let turn = replan(&mut w, &owner);
+    assert!(turn.to.0 < 0.0 && turn.to.1 > 3.0);
+    w.advance_clock(100_000);
+    owner.at.y = 0.7;
+    owner.follow_at = owner.at;
+    let stop = replan(&mut w, &owner);
+    w.advance_clock(u64::from(stop.dur_ms) * 1000);
+    assert!(dist_sq(w.drawn(IMP), p(-2.3, 0.7, 10.0)) < 0.0001);
+}
+
+#[test]
 fn pet_follow_leads_straight_movement_but_never_projects_a_deck_position() {
     use lyracore_shared::movement_flags as mv;
 
