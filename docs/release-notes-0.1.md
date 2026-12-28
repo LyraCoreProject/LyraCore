@@ -327,6 +327,9 @@ steps.
 - A creature that another creature attacks fights back, unless it is passive. In 0.1.1 it stood still,
   so creatures that you escort were safer than they should be.
   ([#2201](https://github.com/LyraCoreProject/LyraCore/pull/2201))
+- Raids reset on time after a restart of the Realm. In 0.1.1 each restart postponed the reset, and a boss
+  kill after the missed time showed no saved raid. If a reset is overdue, the first start of 0.1.2 runs
+  it. ([#2240](https://github.com/LyraCoreProject/LyraCore/pull/2240))
 
 ### Speed
 

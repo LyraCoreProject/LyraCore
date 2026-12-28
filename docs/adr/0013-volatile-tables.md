@@ -147,8 +147,8 @@ It does the following, in this order:
 7. Run the Game Event calendar, which decides which creatures and GameObjects show.
 8. Place the creatures of the open world (§5).
 9. Start what else counts from a restart: the Realm list and its statistics, the ticket queue, the
-   ranks of Guilds, the absence of Group leaders, mail in transit and world PvP. Until stage 3 the
-   reducer `native_vendor_stock_runtime` did a part of this when the first player connected.
+   ranks of Guilds, the absence of Group leaders, mail in transit, raid resets and world PvP. Until
+   stage 3 the reducer `native_vendor_stock_runtime` did a part of this when the first player connected.
 10. Call the Package hook `on_shard_start`, where a Package settles its own references.
 
 **`init` writes no live state.** It writes the spawn rows of its creatures, and Shard Start places

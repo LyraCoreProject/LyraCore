@@ -140,6 +140,7 @@ fn start_services(ctx: &ReducerContext) {
     crate::guild::recover_ranks(ctx);
     crate::group::restart_leader_absences(ctx);
     crate::mail_timer::recover_on_startup(ctx);
+    crate::raid_lockout::arm_reset_schedules(ctx);
     crate::pvp::silithyst::reset(ctx);
     crate::pvp::plaguelands::restart(ctx);
 }
