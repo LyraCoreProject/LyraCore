@@ -561,6 +561,7 @@ fn insert_with_start(
     );
     crate::skill::create_skills(ctx, next_guid, race, class, level);
     crate::action_bar::grant_createinfo_actions(ctx, next_guid, race, class);
+    crate::taxi::grant_starting_nodes(ctx, next_guid, race);
 
     crate::items::grant_starter_item(ctx, next_guid)?;
     crate::native::directory::changed(ctx, account_id, next_guid, true);
@@ -1005,6 +1006,7 @@ pub(crate) fn apply_player_login(
     restore_home_and_battleground(ctx, &mut character, entry)?;
     let refused = restore_reaped_instance(ctx, &mut character, entry);
     if entry == WorldEntry::Login {
+        crate::taxi::grant_starting_nodes(ctx, character_guid, character.race);
         crate::taxi::restore_at_login(ctx, &mut character);
         crate::transport::resume(ctx, &mut character);
     }
