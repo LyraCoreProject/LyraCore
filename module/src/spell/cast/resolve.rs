@@ -2438,7 +2438,14 @@ fn launch_cast<'a>(
         .iter()
         .any(|effect| effect.kind == crate::spell::E_CHARGE)
     {
-        super::targeting::charge_to_target(ctx, request.caster_guid, target_guid, hdr, batching);
+        super::targeting::charge_to_target(
+            ctx,
+            request.caster_guid,
+            target_guid,
+            hdr,
+            &spell.effects,
+            batching,
+        );
     }
     Launched {
         last_thrown,

@@ -4877,6 +4877,7 @@ pub(super) fn charge_to_target(
     caster_guid: u64,
     target_guid: u64,
     spell: &Spell,
+    effects: &[SpellEffect],
     batching: bool,
 ) {
     use crate::combat::reach::{self, MeleeBody};
@@ -4898,7 +4899,7 @@ pub(super) fn charge_to_target(
         crate::combat::swing_clock::delay_charge(ctx, &caster, gap);
     }
     let attack = target_guid != caster_guid
-        && spell.negative()
+        && crate::spell::spell_is_harmful(spell, effects)
         && spell.attributes & CANCELS_AUTO_ATTACK_COMBAT == 0;
     let a = MeleeBody::of(ctx, &caster);
     let b = MeleeBody::of(ctx, &target);

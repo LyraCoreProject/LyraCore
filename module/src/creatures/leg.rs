@@ -813,12 +813,22 @@ pub(crate) fn park_facing(ctx: &ReducerContext, mover: &WorldEntity, orientation
 pub(crate) fn drop_finished(ctx: &ReducerContext, mover: &WorldEntity) {
     let splines = ctx.db.game_creature_spline();
     let now_micros = crate::time::now_micros(ctx);
-    if splines
+    let finished = splines
         .guid()
         .find(mover.guid)
-        .is_some_and(|leg| !crate::world::leg_in_flight(mover, Some(&leg), now_micros))
-    {
+        .filter(|leg| !crate::world::leg_in_flight(mover, Some(leg), now_micros));
+    if let Some(leg) = finished {
         splines.guid().delete(mover.guid);
+        charge_landed(ctx, mover, leg.charge_victim);
+    }
+}
+
+/// Starts the attack that a Charge leads into. The creature tick or the client's report can end
+/// the leg first, and only the one that ends it calls this.
+pub(crate) fn charge_landed(ctx: &ReducerContext, mover: &WorldEntity, victim: u64) {
+    // ChargeMovementGenerator::Finalize honors a changed player selection.
+    if victim != 0 && (!mover.is_player() || mover.target_guid == victim) {
+        let _ = crate::combat::engage::start_melee_attack(ctx, mover.guid, victim);
     }
 }
 
