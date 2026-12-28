@@ -379,7 +379,7 @@ fn report_stop_at_landing(shard: &Standalone, leg: &Row) {
     shard.assert_call(
         "gw_movement_update",
         &[
-            &actor(&PLAYER.to_string()),
+            &actor(PLAYER.to_string()),
             &stop.to_string(),
             still,
             &leg["dx"],
