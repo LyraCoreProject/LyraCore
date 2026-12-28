@@ -396,7 +396,11 @@ impl CreatureBonus {
     }
 
     pub(crate) fn apply(&self, damage: u32) -> u32 {
-        ((damage as f32 + self.flat) * self.multiplier) as u32
+        self.apply_fractional(damage as f32) as u32
+    }
+
+    pub(crate) fn apply_fractional(&self, damage: f32) -> f32 {
+        ((damage + self.flat) * self.multiplier).max(0.0)
     }
 
     fn spell_flat(&self, melee: bool, coefficient: f32) -> f32 {
@@ -945,9 +949,9 @@ pub(crate) fn weapon_spell_damage_taken(
     ctx: &ReducerContext,
     spell: &Spell,
     target: u64,
-    damage: u32,
-) -> u32 {
-    if damage == 0 || spell.attributes_ex_4 & 0x100 != 0 {
+    damage: f32,
+) -> f32 {
+    if damage == 0.0 || spell.attributes_ex_4 & 0x100 != 0 {
         return damage;
     }
     let flat: i32 = auras_on(ctx, target)
@@ -957,10 +961,16 @@ pub(crate) fn weapon_spell_damage_taken(
         })
         .map(|aura| amount(&aura))
         .sum();
-    AttackDamageTaken::of(ctx, target, spell.damage_class == DAMAGE_CLASS_RANGED).scale(
-        damage as f32 + flat as f32,
-        damage_taken_multiplier(ctx, target, spell.school_mask),
-    ) as u32
+    AttackDamageTaken::of(ctx, target, spell.damage_class == DAMAGE_CLASS_RANGED)
+        .scale(
+            damage + flat as f32,
+            damage_taken_multiplier(ctx, target, spell.school_mask),
+        )
+        .max(0.0)
+}
+
+pub(crate) fn weapon_spell_damage_mod(damage: f32, (flat, pct): (i32, i32)) -> f32 {
+    ((damage + flat as f32) * (1.0 + pct as f32 / 100.0)).max(0.0)
 }
 
 pub(crate) fn round_damage(ctx: &ReducerContext, target: u64, damage: f32) -> i32 {

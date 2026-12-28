@@ -55,7 +55,9 @@ tests = [
     { path = "module/src/combat/folds.rs", function = "a_queued_strikes_block_roll_leaves_its_damage_rounding_alone", rung = "unit" },
     { path = "module/tests/main_hand_attack_power.rs", function = "a_white_main_hand_hit_rolls_the_fraction_of_its_attack_power_bonus", rung = "durable_module" },
     { path = "module/tests/main_hand_attack_power.rs", function = "a_queued_strike_rolls_the_fraction_of_its_attack_power_bonus", rung = "durable_module" },
-    { path = "module/tests/main_hand_attack_power.rs", function = "a_cast_weapon_strike_rolls_the_fraction_of_its_attack_power_bonus", rung = "durable_module" },
+    { path = "module/tests/main_hand_attack_power.rs", function = "a_cast_weapon_strike_scales_its_fractional_attack_power_bonus_before_armor", rung = "durable_module" },
+    { path = "module/src/combat/folds.rs", function = "a_weapon_spell_that_skips_armor_preserves_average_damage", rung = "unit" },
+    { path = "module/src/combat/folds.rs", function = "a_physical_weapon_spell_cuts_at_crit_and_armor", rung = "unit" },
     { path = "module/tests/main_hand_attack_power.rs", function = "deep_wounds_bleeds_for_the_average_with_the_fraction_of_the_attack_power_bonus", rung = "durable_module" },
     { path = "module/src/combat/attack_table.rs", function = "rear_offhand_rolls_keep_dual_wield_miss_and_skip_parry_and_block", rung = "unit" },
     { path = "crates/lyracore-protocol/src/codec/combat.rs", function = "swing_flags_follow_reached_defenses_and_player_damage_above_one_fifth", rung = "unit" },
@@ -136,6 +138,18 @@ tests = [
     { path = "module/src/combat/folds.rs", function = "attacker_attack_power_adds_its_fourteenth_per_second_of_weapon_speed", rung = "unit" },
     { path = "importer/src/spell.rs", function = "hunters_mark_attacker_bonus_imports_as_a_flag_aura_the_ranged_swing_reads", rung = "unit" },
 ]
+
+[[known_gaps]]
+description = "Queued strikes round the weapon roll and cut the damage bonuses early. The reference keeps damage fractional through the bonuses, then cuts it at the crit or armor step before glancing or crushing damage."
+path = "module/src/combat/folds.rs"
+symbol = "resolve_swing"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/Spell.cpp#L1382-L1415"
+
+[[known_gaps]]
+description = "A Character's shield block value cuts the fraction in Strength divided by 20 before applying a percentage modifier. The reference keeps it through the modifier and cuts the final block value."
+path = "module/src/combat/folds.rs"
+symbol = "effective_block_value"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp#L5137-L5144"
 
 [vmangos]
 commit = "d9173eca3ea08dd985c52dabbcc826898d1d0b77"
