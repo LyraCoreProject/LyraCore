@@ -6,7 +6,6 @@ use serde_json::json;
 use support::{number, Standalone};
 
 const MAP: u32 = 43;
-const INSTANCE: u64 = 1;
 const DISCIPLE: u32 = 3678;
 const NARALEX: u32 = 3679;
 const VIPER: u32 = 5755;
@@ -20,15 +19,17 @@ fn a_viper_in_combat_without_a_victim_attacks_the_disciple() {
     shard.assert_call("claim_operator", &[]);
     shard.assert_call("install_guid_range", &["0"]);
     shard.assert_call("debug_start_virtual_clock", &[&START_MICROS.to_string()]);
-    shard.insert_row(
-        "game_instance",
-        &[("instance_id", &INSTANCE), ("map_id", &MAP)],
-    );
     shard.assert_call("debug_spawn_player_entity", &["1"]);
     shard.assert_sql(&format!(
-        "UPDATE game_world_entity SET map_id = {MAP}, instance_id = {INSTANCE}, \
-         x = -52.9, y = 269.8, z = -92.8 WHERE guid = 1"
+        "UPDATE game_world_entity SET map_id = {MAP}, x = -52.9, y = 269.8, z = -92.8 \
+         WHERE guid = 1"
     ));
+    shard.assert_call("debug_create_fixture_instance", &["1"]);
+    let instance: u64 = number(
+        &shard.query_rows("SELECT instance_id FROM game_world_entity WHERE guid = 1")[0],
+        "instance_id",
+    );
+    assert_ne!(instance, 0);
     for entry in [DISCIPLE, NARALEX, VIPER] {
         shard.insert_row(
             "game_creature_template",
@@ -56,7 +57,7 @@ fn a_viper_in_combat_without_a_victim_attacks_the_disciple() {
     shard.insert_row(
         "game_encounter_state",
         &[
-            ("instance_id", &INSTANCE),
+            ("instance_id", &instance),
             ("encounter_id", &(0x8100_0000 | MAP << 8 | 4)),
             ("payload", &4),
         ],
@@ -103,7 +104,7 @@ fn a_viper_in_combat_without_a_victim_attacks_the_disciple() {
         let args = json!({
             "scheduled_id": number::<u64>(row, "scheduled_id"),
             "scheduled_at": {"Time": {"__timestamp_micros_since_unix_epoch__": START_MICROS}},
-            "instance": INSTANCE,
+            "instance": instance,
             "actor": disciple,
             "life": number::<u64>(row, "life"),
             "starter": 1,
