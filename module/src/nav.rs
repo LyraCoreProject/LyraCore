@@ -184,7 +184,7 @@ fn contact_spot(
     mut clear: impl FnMut(PathPoint, PathPoint) -> bool,
 ) -> Option<PathPoint> {
     // We sample out from the victim. The mover can stop below a ledge without climbing it.
-    const MAX_LEDGE_HEIGHT: f32 = 1.0;
+    const MAX_LEDGE_HEIGHT: f32 = 1.1;
     let target = (target.0, target.1, floor(target)?);
     nav::nearby_walkable(fetch, (target.0, target.1), 4.0, |(x, y)| {
         let z = floor_along(target, (x, y, target.2), MAX_LEDGE_HEIGHT, &mut floor)?;
@@ -2039,7 +2039,7 @@ mod tests {
             contact_spot(&mut fetch, target, floor, |_, _| clear)
         };
         assert_eq!(contact(1., true).map(|p| p.2), Some(8.));
-        assert_eq!(contact(1.01, true), None);
+        assert_eq!(contact(1.2, true), None);
         assert_eq!(contact(-1., true), None);
         assert_eq!(contact(1., false), None);
     }
