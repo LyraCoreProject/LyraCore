@@ -25,7 +25,7 @@ use crate::creatures::eventai::edges::game_creature_ai_returning_home;
 use crate::creatures::eventai::movement::{AuthoredIdleMovement, AuthoredWalkingMode};
 use crate::creatures::eventai::{self, EventAiRequest};
 use crate::creatures::leg;
-use crate::creatures::pet::{self, game_pet_follow_check, is_pet};
+use crate::creatures::pet::{self, is_pet};
 use crate::creatures::pet_spell::{self, AutocastState, Autocasts};
 use crate::creatures::spell_list::{self, game_creature_spell_list_state, CreatureSpellListState};
 use crate::creatures::tick::critter::game_critter_escape;
@@ -4957,27 +4957,7 @@ impl PetSink for CtxWorld<'_> {
                         row.resume_follow,
                     )
                 };
-                let player_pet = crate::creatures::pet_power::is_character_pet(&p);
-                // Only the tick has an advance pass. Direct commands must bypass a pending check.
-                let follow_pending = player_pet
-                    && pet_moving
-                    && command == PetOrder::Follow
-                    && victim.is_none()
-                    && attack_target == 0
-                    && self
-                        .legs
-                        .borrow()
-                        .as_ref()
-                        .is_some_and(|legs| legs.on_leg.contains(&p.guid))
-                    && self
-                        .ctx
-                        .db
-                        .game_pet_follow_check()
-                        .pet_guid()
-                        .find(p.guid)
-                        .is_some();
                 Pet {
-                    follow_pending,
                     guid: p.guid,
                     at: pet_at,
                     map_id: p.map_id,
@@ -5021,11 +5001,11 @@ impl PetSink for CtxWorld<'_> {
                                 return None;
                             }
                             use lyracore_shared::movement_flags as mv;
+                            let player_pet = crate::creatures::pet_power::is_character_pet(&p);
                             let deck_radius = (player_pet
                                 && p.movement_flags & o.movement_flags & mv::ON_TRANSPORT != 0)
                                 .then(|| crate::combat::reach::bounding_radius(self.ctx, &o));
                             let (follow_at, orientation) = if player_pet
-                                && !follow_pending
                                 && moving
                                 && o.last_move_ms != 0
                                 && o.movement_flags & mv::ON_TRANSPORT == 0
@@ -5069,7 +5049,7 @@ impl PetSink for CtxWorld<'_> {
                     attack_target,
                     command_follow,
                     resume_follow,
-                    player_pet,
+                    player_pet: crate::creatures::pet_power::is_character_pet(&p),
                     in_combat: p.unit_flags & constants::unit_flags::IN_COMBAT != 0,
                     react,
                     victim,

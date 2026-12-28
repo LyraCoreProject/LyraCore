@@ -958,7 +958,6 @@ pub(crate) struct Pet {
     pub attack_target: u64,
     pub player_pet: bool,
     pub in_combat: bool,
-    pub follow_pending: bool,
     pub command_follow: bool,
     pub resume_follow: bool,
     pub react: PetReact,
@@ -2079,9 +2078,6 @@ fn follow<W: IdleSink>(
     let (aim, z_fallback) = match pet.command {
         PetOrder::Stay(at) => ((at.x, at.y), at.z),
         PetOrder::Follow => {
-            if pet.follow_pending {
-                return None;
-            }
             let spot = follow_aim(
                 pet.at,
                 owner.follow_at,
