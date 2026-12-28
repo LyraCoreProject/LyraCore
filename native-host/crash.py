@@ -154,19 +154,10 @@ def fill(host, guid, room):
 
 def enter(host, guids):
     world = {name: host.log_in(guid) for name, guid in guids.items()}
-    world['giver'] = put_beside(host, 'debug_spawn_at_feet', world['errander'], QUESTGIVER)
-    world['vendor'] = put_beside(host, 'debug_spawn_at_feet', world['shopper'], VENDOR)
+    world['giver'] = host.spawn(world['errander'].guid, QUESTGIVER, 2)
+    world['vendor'] = host.spawn(world['shopper'].guid, VENDOR, 2)
     host.sql(f"UPDATE game_world_entity SET npc_flags = 261 WHERE guid = {world['vendor']}")  # A banker too.
     return world
-
-
-def put_beside(host, reducer, client, entry):
-    """Calls a debug reducer that puts a creature beside the Character. Returns the creature's guid."""
-    query = f'SELECT guid FROM game_world_entity WHERE entry = {entry}'
-    before = host.rows(query)
-    host.call(reducer, [client.guid, entry, 2])
-    [[guid]] = [row for row in host.rows(query) if row not in before]
-    return guid
 
 
 def play_until_killed(host, world, seconds, committed, turns):
@@ -247,7 +238,7 @@ def turn_in(host, world):
 
 def hunt(host, world):
     client = world['hunter']
-    wolf = put_beside(host, 'debug_spawn_corpse_at_feet', client, WOLF)
+    wolf = host.spawn(client.guid, WOLF, 2, reducer='debug_spawn_corpse_at_feet')
     client.send(0x15d, struct.pack('<Q', wolf))
     client.send(0x15e)
     client.send(0x108, bytes([0]))
@@ -258,7 +249,7 @@ def hunt(host, world):
 
 def roll(host, world):
     winner, passer = world['winner'], world['passer']
-    elder = put_beside(host, 'debug_spawn_corpse_at_feet', winner, ELDER)
+    elder = host.spawn(winner.guid, ELDER, 2, reducer='debug_spawn_corpse_at_feet')
     for client, vote in ((passer, 0), (winner, 1)):
         client.send(0x2a0, struct.pack('<QIB', elder, 0, vote))
         assert 0x2a1 in opcodes(client.collect()), 'the blade was not rolled for'
