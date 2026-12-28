@@ -525,7 +525,7 @@ pub(crate) trait IdleSink {
     fn follow_step(&self, guid: u64, to: (f32, f32), max_step: f32) -> (f32, f32) {
         self.navigate(guid, to, max_step, 0.0)
     }
-    /// The complete route, or None when this tick's search budget is spent.
+    /// Only melee may substitute ground near its victim. None defers the chase to a later tick.
     fn chase_path(
         &self,
         guid: u64,

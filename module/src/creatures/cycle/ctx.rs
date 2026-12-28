@@ -1906,7 +1906,7 @@ impl IdleSink for CtxWorld<'_> {
         if c.movement_flags & lyracore_shared::movement_flags::ON_TRANSPORT != 0 {
             return Some(vec![(to.x, to.y, to.z)]);
         }
-        let mut path = crate::nav::pursuit_path(
+        let (mut path, _) = crate::nav::pursuit_path(
             self.ctx,
             c.map_id,
             c.instance_id,

@@ -1,7 +1,7 @@
 mod random;
 mod search;
 use crate::geometry_generation::{self, GeometryKind};
-use lyracore_shared::movement_path::chase_step;
+use lyracore_shared::movement_path::{chase_step, Point as PathPoint};
 #[cfg(feature = "debug_reducers")]
 use lyracore_shared::nav::OBS_DIM;
 use lyracore_shared::nav::{self, OBS_BYTES, WALK_BYTES, WALK_DIM};
@@ -157,10 +157,10 @@ pub(crate) fn walkable(ctx: &ReducerContext, map_id: u32, x: f32, y: f32) -> Opt
 
 fn contact_spot(
     fetch: &mut impl FnMut(u16, u16) -> Option<NavCellData>,
-    target: (f32, f32, f32),
+    target: PathPoint,
     mut floor: impl FnMut(f32, f32) -> Option<f32>,
-    mut clear: impl FnMut((f32, f32, f32)) -> bool,
-) -> Option<(f32, f32, f32)> {
+    mut clear: impl FnMut(PathPoint) -> bool,
+) -> Option<PathPoint> {
     nav::nearby_walkable(fetch, (target.0, target.1), 4.0, |(x, y)| {
         let (dx, dy) = (x - target.0, y - target.1);
         let steps = (dx.hypot(dy) / nav::NAV_RES).ceil().max(1.) as u32;
@@ -180,10 +180,10 @@ pub(crate) fn charge_path(
     ctx: &ReducerContext,
     map_id: u32,
     instance_id: u64,
-    start: (f32, f32, f32),
-    target: (f32, f32, f32),
+    start: PathPoint,
+    target: PathPoint,
 ) -> RoutePath {
-    pursuit_path(
+    let (mut path, goal) = pursuit_path(
         ctx,
         map_id,
         instance_id,
@@ -191,23 +191,30 @@ pub(crate) fn charge_path(
         target,
         Some(target),
         LEG_MAX_EXPANSIONS,
-    )
+    );
+    // A complete grid plan can lose its end during collision, floor or wire sampling.
+    if !path.reaches(goal) {
+        path.step.status = RouteStatus::Blocked;
+    }
+    path
 }
 
 pub(crate) fn pursuit_path(
     ctx: &ReducerContext,
     map_id: u32,
     instance_id: u64,
-    start: (f32, f32, f32),
-    aim: (f32, f32, f32),
-    victim: Option<(f32, f32, f32)>,
+    start: PathPoint,
+    aim: PathPoint,
+    victim: Option<PathPoint>,
     budget: u32,
-) -> RoutePath {
+) -> (RoutePath, PathPoint) {
     let route = |to| route_path_with_budget(ctx, map_id, instance_id, start, to, 0., budget);
     let mut exact = route(aim);
-    let Some(target) = victim else { return exact };
+    let Some(target) = victim else {
+        return (exact, aim);
+    };
     if exact.step.status != RouteStatus::Blocked || exact.step.expansions != 0 {
-        return exact;
+        return (exact, aim);
     }
     let spot = contact_spot(
         &mut fetcher(ctx, map_id),
@@ -218,21 +225,23 @@ pub(crate) fn pursuit_path(
         },
         |node| clear_contact(ctx, map_id, instance_id, target, node),
     );
-    let Some(spot) = spot else { return exact };
+    let Some(spot) = spot else {
+        return (exact, aim);
+    };
     let fallback = route(spot);
     if !fallback.reaches(spot) {
         exact.step.expansions = fallback.step.expansions;
-        return exact;
+        return (exact, aim);
     }
-    fallback
+    (fallback, spot)
 }
 
-fn clear_contact(
+pub(crate) fn clear_contact(
     ctx: &ReducerContext,
     map_id: u32,
     instance_id: u64,
-    from: (f32, f32, f32),
-    to: (f32, f32, f32),
+    from: PathPoint,
+    to: PathPoint,
 ) -> bool {
     let a = [from.0, from.1, from.2 + nav::WALK_STEP_UP];
     let b = [to.0, to.1, to.2 + nav::WALK_STEP_UP];
@@ -884,7 +893,7 @@ pub struct RoutePath {
 }
 
 impl RoutePath {
-    fn reaches(&self, goal: (f32, f32, f32)) -> bool {
+    fn reaches(&self, goal: PathPoint) -> bool {
         matches!(
             self.step.status,
             RouteStatus::Complete | RouteStatus::Direct
