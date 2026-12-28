@@ -1,15 +1,18 @@
 use std::time::Instant;
 
-use anyhow::{ensure, Context, Result};
+use anyhow::{ensure, Result};
 use lyracore_test_support::{NativePacket, ReducerConnection, Standalone};
 use serde_json::json;
 use wire_client::compare::Difference;
 use wire_client::decode::{decode, Field, Packet};
 use wire_client::rolls::PUBLIC_SEEDS;
-use wire_client::scenario::{FixtureVerb, Scenario};
+use wire_client::scenario::Scenario;
 
 use super::queued_strike_spec::{self as spec, Counts};
-use super::strike_collector::{cast_request, Measurement, Preparation, Sample, CMSG_CAST_SPELL};
+use super::strike_collector::{
+    advance_and_drain, cast_at, prepare_strike_sessions, Measurement, Preparation, Sample,
+    StrikeFixture,
+};
 use super::strike_rolls::{SAMPLES_PER_LEVEL, TARGET_LEVELS};
 use super::transport::{prepare_combat_character, Delivery};
 
@@ -28,16 +31,7 @@ struct Character {
 }
 
 fn queue_strike(character: &mut Character) -> std::result::Result<(), String> {
-    character
-        .connection
-        .call(
-            "native_world_receive",
-            json!([
-                CMSG_CAST_SPELL,
-                cast_request(spec::SPELL_ID, character.target)
-            ]),
-        )
-        .map(|_| ())
+    cast_at(&mut character.connection, spec::SPELL_ID, character.target)
 }
 
 fn own_packets(character: &mut Character, rows: &[NativePacket]) -> Result<Vec<Packet>> {
@@ -86,10 +80,7 @@ fn ready_strikes(
             )
             .map_err(anyhow::Error::msg)?;
     }
-    receiver
-        .call("debug_advance_roll_batch", json!([TICKS_PER_SWING]))
-        .map_err(anyhow::Error::msg)?;
-    let rows = receiver.drain_packets();
+    let rows = advance_and_drain(receiver, TICKS_PER_SWING)?;
     for character in characters.iter_mut() {
         own_packets(character, &rows)?;
     }
@@ -103,10 +94,7 @@ fn ready_strikes(
                 .all(|spell| *spell == spec::SPELL_ID.to_string()),
             "Heroic Strike was not queued"
         );
-        receiver
-            .call("debug_advance_roll_batch", json!([TICKS_PER_SWING]))
-            .map_err(anyhow::Error::msg)?;
-        let rows = receiver.drain_packets();
+        let rows = advance_and_drain(receiver, TICKS_PER_SWING)?;
         for character in characters.iter_mut() {
             let guid = Field::Guid(character.guid);
             let packets = own_packets(character, &rows)?;
@@ -140,103 +128,32 @@ fn prepare(
     level_index: usize,
     part: usize,
 ) -> Result<(ReducerConnection, Vec<Character>)> {
-    shard.assert_call_database(shard_name, "claim_operator", &[]);
-    shard.assert_call_database(shard_name, "install_guid_range", &["0"]);
-    super::tier1::seed_home_continents(shard, shard_name);
-    shard.assert_call_database(
+    let (mut receiver, sessions) = prepare_strike_sessions(
+        shard,
         shard_name,
-        "debug_start_virtual_clock",
-        &["1800000000000000"],
-    );
-    shard.insert_row_database(
-        shard_name,
-        "game_creature_template",
-        &[
-            ("entry", &38),
-            ("name", &"Queued strike target"),
-            ("display_id", &1),
-            ("level", &60),
-            ("health", &1000000000),
-            ("faction_template", &7),
-            ("creature_type", &7),
-            ("scale", &1),
-            ("base_attack_time_ms", &2000),
-            ("max_level", &60),
-            ("max_level_health", &1000000000),
-        ],
-    );
-    let FixtureVerb::Character { at, .. } = &scenario.fixtures[0] else {
-        anyhow::bail!("queued strike Character fixture")
-    };
-    let mut participants = Vec::new();
-    for (index, name) in super::rolls::NAMES
-        .iter()
-        .enumerate()
-        .filter(|(index, _)| index / 8 == level_index && index % 8 / 4 == part)
-    {
-        let mut at = at.clone();
-        at.y -= index as f32 * 200.0;
-        let fixture = FixtureVerb::Character {
-            name: (*name).into(),
-            race: "human".into(),
-            class: "warrior".into(),
-            level: 60,
-            at,
-        };
-        let guid =
-            prepare_combat_character(shard, shard_name, &format!("STRIKE{index}"), &fixture)?;
-        shard.assert_call_database(
-            shard_name,
-            "debug_spawn_at_feet",
-            &[&guid.to_string(), "38", "2"],
-        );
-        let target = shard
-            .query_database_rows(
-                shard_name,
-                "SELECT guid FROM game_world_entity WHERE entry = 38",
-            )
-            .iter()
-            .map(|row| row["guid"].parse::<u64>())
-            .collect::<std::result::Result<Vec<_>, _>>()?
-            .into_iter()
-            .max()
-            .context("queued strike target")?;
-        participants.push((index, guid, target));
-    }
-    let mut receiver =
-        shard.connect_shard_reducers(shard_name, &["SELECT * FROM game_native_packet"]);
+        scenario,
+        (seed, level_index, part),
+        StrikeFixture {
+            label: "queued strike",
+            target_name: "Queued strike target",
+            account: "STRIKE",
+            class: "warrior",
+            distance: 2.0,
+            create_character: prepare_combat_character,
+            prepare_reducer: "debug_prepare_queued_strike_character",
+        },
+    )?;
     let mut characters = Vec::new();
-    for (index, guid, target) in participants {
-        let mut connection = shard.connect_shard_reducers(shard_name, &[]);
-        connection
-            .call("native_world_open", json!([42]))
-            .map_err(anyhow::Error::msg)?;
-        connection
-            .call("debug_native_enter_world", json!([guid]))
-            .map_err(anyhow::Error::msg)?;
-        shard.assert_call_database(
-            shard_name,
-            "debug_prepare_queued_strike_character",
-            &[
-                &guid.to_string(),
-                &target.to_string(),
-                &TARGET_LEVELS[level_index].to_string(),
-                &seed.to_string(),
-                &(index as u64).to_string(),
-            ],
-        );
+    for session in sessions {
         characters.push(Character {
-            delivery: Delivery::new(connection.connection_id()),
-            connection,
-            guid,
-            target,
+            delivery: session.delivery,
+            connection: session.connection,
+            guid: session.guid,
+            target: session.target,
             counts: Counts::default(),
         });
     }
-    receiver
-        .call("debug_advance_roll_batch", json!([1]))
-        .map_err(anyhow::Error::msg)?;
-    let opening = receiver.drain_packets();
+    let opening = advance_and_drain(&mut receiver, 1)?;
     for character in &mut characters {
         character.delivery.route_rows(&opening)?;
     }
@@ -318,10 +235,7 @@ fn collect(
                 });
             }
         }
-        receiver
-            .call("debug_advance_roll_batch", json!([TICKS_PER_SWING]))
-            .map_err(anyhow::Error::msg)?;
-        let rows = receiver.drain_packets();
+        let rows = advance_and_drain(&mut receiver, TICKS_PER_SWING)?;
         for character in &mut characters {
             let packets = own_packets(character, &rows)?;
             if let Err(gap) = character
@@ -397,10 +311,7 @@ fn forced_strike(test_name: &str, draws: [u32; 3]) -> Result<Vec<ForcedStrike>> 
             .map_err(anyhow::Error::msg)?;
         queue_strike(character).map_err(anyhow::Error::msg)?;
     }
-    receiver
-        .call("debug_advance_roll_batch", json!([TICKS_PER_SWING]))
-        .map_err(anyhow::Error::msg)?;
-    let rows = receiver.drain_packets();
+    let rows = advance_and_drain(&mut receiver, TICKS_PER_SWING)?;
     characters
         .into_iter()
         .map(|mut character| -> Result<ForcedStrike> {
@@ -524,10 +435,7 @@ fn a_queued_strike_starts_once_before_the_swing_sends_go() -> Result<()> {
     for character in &mut characters {
         queue_strike(character).map_err(anyhow::Error::msg)?;
     }
-    receiver
-        .call("debug_advance_roll_batch", json!([TICKS_PER_SWING]))
-        .map_err(anyhow::Error::msg)?;
-    let rows = receiver.drain_packets();
+    let rows = advance_and_drain(&mut receiver, TICKS_PER_SWING)?;
     for character in &mut characters {
         let mut sequence = Vec::new();
         for packet in character.delivery.route_rows(&rows)? {
