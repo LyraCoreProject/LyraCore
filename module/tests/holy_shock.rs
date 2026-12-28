@@ -1,5 +1,7 @@
 mod support;
 
+use support::entity_health as health;
+
 use lyracore_package_delta::fixture_ids::{FIXTURE_BLADE, TEST_WOLF_ENTRY};
 use lyracore_package_delta::{packed_race_class_id, packed_spell_effect_id};
 use lyracore_shared::constants::start_human_warrior as start;
@@ -135,7 +137,7 @@ fn an_unflagged_character_of_the_other_faction_behind_the_caster_refuses_holy_sh
         "UPDATE game_spell SET cost = {COST}, cooldown_ms = {COOLDOWN_MS} \
          WHERE spell_id = {HOLY_SHOCK}"
     ));
-    use_mana(&standalone);
+    support::give_active_mana(&standalone, PLAYER, MANA);
     set_health(&standalone, orc, 1);
 
     support::refused(
@@ -195,26 +197,15 @@ fn stage(standalone: &mut Standalone) -> u64 {
         "UPDATE game_world_entity SET health = {PLAYER_HEALTH}, max_health = {PLAYER_HEALTH}, \
          orientation = 0 WHERE guid = {PLAYER}"
     ));
-    standalone.assert_call(
-        "debug_spawn_at_feet",
-        &["1", &TEST_WOLF_ENTRY.to_string(), "1.0"],
-    );
-    let wolf = standalone
-        .query_rows(&format!(
-            "SELECT guid FROM game_world_entity WHERE entry = {TEST_WOLF_ENTRY}"
-        ))
-        .iter()
-        .filter_map(|row| row["guid"].parse::<u64>().ok())
-        .max()
-        .expect("the spawned wolf must exist");
+    let wolf = support::spawn_at_feet(standalone, 1, TEST_WOLF_ENTRY, "1.0");
     standalone.assert_sql(&format!(
         "UPDATE game_world_entity SET simulation_indexed = false, armor = 0, level = 1, \
          health = {WOLF_HEALTH}, max_health = {WOLF_HEALTH} WHERE guid = {wolf}"
     ));
     standalone.assert_call("debug_equip_weapon", &["1", &FIXTURE_BLADE.to_string()]);
     factions(standalone);
-    set_faction(standalone, PLAYER, ALLIED_FACTION);
-    set_faction(standalone, wolf, WOLF_FACTION);
+    support::set_entity_faction(standalone, PLAYER, ALLIED_FACTION);
+    support::set_entity_faction(standalone, wolf, WOLF_FACTION);
     holy_shock(standalone);
     place_beside_caster(standalone, wolf, SEPARATION_YD);
     wolf
@@ -237,12 +228,6 @@ fn factions(standalone: &Standalone) {
             ],
         );
     }
-}
-
-fn set_faction(standalone: &Standalone, guid: u64, faction: u32) {
-    standalone.assert_sql(&format!(
-        "UPDATE game_world_entity SET faction_template = {faction} WHERE guid = {guid}"
-    ));
 }
 
 fn holy_shock(standalone: &Standalone) {
@@ -379,24 +364,9 @@ fn spawn_character(
         .parse()
         .unwrap();
     standalone.assert_call("debug_spawn_player_entity", &[&guid.to_string()]);
-    set_faction(standalone, guid, faction);
+    support::set_entity_faction(standalone, guid, faction);
     place_beside_caster(standalone, guid, SEPARATION_YD);
     guid
-}
-
-fn use_mana(standalone: &Standalone) {
-    let bytes: u32 = standalone
-        .query_rows(&format!(
-            "SELECT unit_bytes_0 FROM game_world_entity WHERE guid = {PLAYER}"
-        ))
-        .remove(0)["unit_bytes_0"]
-        .parse()
-        .expect("unit_bytes_0 is a number");
-    standalone.assert_sql(&format!(
-        "UPDATE game_world_entity SET unit_bytes_0 = {}, power = {MANA}, max_power = {MANA} \
-         WHERE guid = {PLAYER}",
-        bytes & 0x00FF_FFFF
-    ));
 }
 
 fn mana(standalone: &Standalone) -> u32 {
@@ -429,14 +399,6 @@ fn set_health(standalone: &Standalone, guid: u64, health: u32) {
     standalone.assert_sql(&format!(
         "UPDATE game_world_entity SET health = {health} WHERE guid = {guid}"
     ));
-}
-
-fn health(standalone: &Standalone, guid: u64) -> u32 {
-    standalone.query_rows(&format!(
-        "SELECT health FROM game_world_entity WHERE guid = {guid}"
-    ))[0]["health"]
-        .parse()
-        .expect("health is a number")
 }
 
 fn charges(standalone: &Standalone) -> Option<u8> {

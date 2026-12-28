@@ -1,5 +1,9 @@
 mod support;
 
+use support::entity_health as health;
+
+use support::{create_warrior, enter_test_character};
+
 use std::io::Cursor;
 
 use lyracore_package_delta::fixture_ids::TEST_WOLF_ENTRY;
@@ -63,8 +67,8 @@ const ARENA_PARTY: u64 = 5_091_416;
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_missile_still_damages_a_hostile_character_whose_pvp_flag_dropped() {
     let (shard, account) = realm("pvp-missile-in-flight");
-    let mage = character(&shard, &account, "Mage", HUMAN);
-    let rival = character(&shard, &account, "Rival", HUMAN);
+    let mage = create_warrior(&shard, &account, "Mage", HUMAN);
+    let rival = create_warrior(&shard, &account, "Rival", HUMAN);
     for guid in [mage, rival] {
         shard.assert_call("debug_spawn_player_entity", &[&guid.to_string()]);
     }
@@ -88,8 +92,8 @@ fn a_missile_still_damages_a_hostile_character_whose_pvp_flag_dropped() {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn an_area_spell_hits_an_enemy_character_only_when_both_characters_are_flagged() {
     let (shard, account) = realm("pvp-area-spell");
-    let mage = character(&shard, &account, "Mage", HUMAN);
-    let rival = character(&shard, &account, "Rival", HUMAN);
+    let mage = create_warrior(&shard, &account, "Mage", HUMAN);
+    let rival = create_warrior(&shard, &account, "Rival", HUMAN);
     for guid in [mage, rival] {
         shard.assert_call("debug_spawn_player_entity", &[&guid.to_string()]);
     }
@@ -322,8 +326,8 @@ fn two_characters_of_one_group_stay_friends_in_an_arena_area() {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_spell_with_a_cost_on_a_flagged_enemy_flags_its_caster() {
     let (shard, account) = realm("pvp-cost-spell");
-    let warrior = character(&shard, &account, "Warrior", HUMAN);
-    let rival = character(&shard, &account, "Rival", HUMAN);
+    let warrior = create_warrior(&shard, &account, "Warrior", HUMAN);
+    let rival = create_warrior(&shard, &account, "Rival", HUMAN);
     for guid in [warrior, rival] {
         shard.assert_call("debug_spawn_player_entity", &[&guid.to_string()]);
     }
@@ -366,8 +370,8 @@ fn a_spell_with_a_cost_on_a_flagged_enemy_flags_its_caster() {
 fn a_swing_the_flagged_target_absorbs_still_flags_the_attacker() {
     let (shard, account) = realm("pvp-absorbed-swing");
     shard.clear_schedule("game_creature_move_schedule");
-    let warrior = character(&shard, &account, "Warrior", HUMAN);
-    let rival = character(&shard, &account, "Shielded", HUMAN);
+    let warrior = create_warrior(&shard, &account, "Warrior", HUMAN);
+    let rival = create_warrior(&shard, &account, "Shielded", HUMAN);
     for guid in [warrior, rival] {
         shard.assert_call("debug_spawn_player_entity", &[&guid.to_string()]);
     }
@@ -423,9 +427,9 @@ fn neither_a_character_nor_its_pet_may_attack_an_unflagged_enemy_character() {
     let (shard, account) = realm("pvp-unflagged-melee");
     shard.clear_schedule("game_creature_move_schedule");
     shard.assert_call("debug_seed_scenario_fixtures", &[]);
-    let hunter = character(&shard, &account, "Hunter", HUMAN);
-    let rival = character(&shard, &account, "Rival", HUMAN);
-    let mut connection = enter(&shard, hunter);
+    let hunter = create_warrior(&shard, &account, "Hunter", HUMAN);
+    let rival = create_warrior(&shard, &account, "Rival", HUMAN);
+    let mut connection = enter_test_character(&shard, hunter);
     shard.assert_call("debug_spawn_player_entity", &[&rival.to_string()]);
     hostile_factions(&shard, hunter, rival);
 
@@ -466,7 +470,7 @@ fn neither_a_character_nor_its_pet_may_attack_an_unflagged_enemy_character() {
 fn an_enemy_capital_holds_the_flag_and_it_drops_300_s_after_leaving() {
     let (shard, account) = realm("pvp-enforced-zone");
     shard.clear_schedule("game_creature_move_schedule");
-    let raider = character(&shard, &account, "Raider", ORC);
+    let raider = create_warrior(&shard, &account, "Raider", ORC);
     shard.assert_call("debug_spawn_player_entity", &[&raider.to_string()]);
     stormwind(&shard, 0.0, 0.0, 312);
     let unflagged = flags(&shard, raider).0;
@@ -522,8 +526,8 @@ fn an_enemy_capital_holds_the_flag_and_it_drops_300_s_after_leaving() {
 fn toggling_pvp_flags_at_once_and_the_flag_drops_five_minutes_after_desire_clears() {
     let (shard, account) = realm("pvp-toggle");
     shard.clear_schedule("game_creature_move_schedule");
-    let guid = character(&shard, &account, "Toggler", HUMAN);
-    let mut connection = enter(&shard, guid);
+    let guid = create_warrior(&shard, &account, "Toggler", HUMAN);
+    let mut connection = enter_test_character(&shard, guid);
     let (unit_flags_before, player_flags_before) = flags(&shard, guid);
     shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
     let flagged = (
@@ -563,8 +567,8 @@ fn a_flag_effect_freezes_only_the_remaining_pvp_countdown() {
     const FLAG: u32 = 5_091_417;
     let (shard, account) = realm("pvp-carrier");
     shard.clear_schedule("game_creature_move_schedule");
-    let guid = character(&shard, &account, "Carrier", HUMAN);
-    let mut connection = enter(&shard, guid);
+    let guid = create_warrior(&shard, &account, "Carrier", HUMAN);
+    let mut connection = enter_test_character(&shard, guid);
     shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
     shard.insert_row(
         "game_spell",
@@ -608,8 +612,8 @@ fn a_flag_effect_freezes_only_the_remaining_pvp_countdown() {
 fn silithus_flag_click_marks_the_recipient_contested_without_starting_combat() {
     use lyracore_shared::spell::taxonomy::{A_FLAG, E_SCRIPTED};
     let (shard, account) = realm("pvp-silithus");
-    let caster = character(&shard, &account, "Caster", HUMAN);
-    let target = character(&shard, &account, "Carrier", HUMAN);
+    let caster = create_warrior(&shard, &account, "Caster", HUMAN);
+    let target = create_warrior(&shard, &account, "Carrier", HUMAN);
     for guid in [caster, target] {
         shard.assert_call("debug_spawn_player_entity", &[&guid.to_string()]);
     }
@@ -658,8 +662,8 @@ fn the_pvp_flag_and_pvp_desired_survive_logout_and_login_restarts_the_countdown(
         &[r#""Welcome to LyraCore.""#, "false", "1", "false"],
     );
     shard.clear_schedule("game_creature_move_schedule");
-    let guid = character(&shard, &account, "Relogger", HUMAN);
-    let mut connection = enter(&shard, guid);
+    let guid = create_warrior(&shard, &account, "Relogger", HUMAN);
+    let mut connection = enter_test_character(&shard, guid);
     let (unit_flags_before, player_flags_before) = flags(&shard, guid);
     shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
     let desired = (
@@ -732,8 +736,8 @@ fn a_near_teleport_stops_both_attacks_without_erasing_creature_threat() {
 fn a_far_teleport_pauses_the_countdown_until_the_loading_screen_ends() {
     let (shard, account) = realm("pvp-far-teleport");
     shard.clear_schedule("game_creature_move_schedule");
-    let guid = character(&shard, &account, "Traveller", HUMAN);
-    let mut connection = enter(&shard, guid);
+    let guid = create_warrior(&shard, &account, "Traveller", HUMAN);
+    let mut connection = enter_test_character(&shard, guid);
     let (unit_flags_before, player_flags_before) = flags(&shard, guid);
     shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
     toggle(&mut connection, &[]);
@@ -900,9 +904,9 @@ fn a_pet_helping_its_flagged_owner_renews_the_owner_countdown() {
     let (shard, account) = realm("pvp-pet-heals-owner");
     shard.clear_schedule("game_creature_move_schedule");
     shard.assert_call("debug_seed_scenario_fixtures", &[]);
-    let hunter = character(&shard, &account, "Hunter", HUMAN);
-    let bystander = character(&shard, &account, "Bystander", HUMAN);
-    let mut connection = enter(&shard, hunter);
+    let hunter = create_warrior(&shard, &account, "Hunter", HUMAN);
+    let bystander = create_warrior(&shard, &account, "Bystander", HUMAN);
+    let mut connection = enter_test_character(&shard, hunter);
     shard.assert_call("debug_spawn_player_entity", &[&bystander.to_string()]);
     hostile_factions(&shard, hunter, bystander);
     shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
@@ -942,8 +946,8 @@ fn a_summoned_pet_takes_its_owner_flag_and_follows_every_change() {
     let (shard, account) = realm("pvp-pet-flag");
     shard.clear_schedule("game_creature_move_schedule");
     shard.assert_call("debug_seed_scenario_fixtures", &[]);
-    let hunter = character(&shard, &account, "Hunter", HUMAN);
-    let mut connection = enter(&shard, hunter);
+    let hunter = create_warrior(&shard, &account, "Hunter", HUMAN);
+    let mut connection = enter_test_character(&shard, hunter);
     shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
     summon_spell(&shard);
     let summon = || {
@@ -987,14 +991,14 @@ fn a_summoned_pet_takes_its_owner_flag_and_follows_every_change() {
 fn a_duel_challenge_refuses_with_the_vmangos_cast_result() {
     let (shard, account) = realm("duel-challenge");
     shard.clear_schedule("game_duel_schedule");
-    let challenger = character(&shard, &account, "Challenger", HUMAN);
-    let rival = character(&shard, &account, "Rival", HUMAN);
-    let third = character(&shard, &account, "Third", HUMAN);
+    let challenger = create_warrior(&shard, &account, "Challenger", HUMAN);
+    let rival = create_warrior(&shard, &account, "Rival", HUMAN);
+    let third = create_warrior(&shard, &account, "Third", HUMAN);
     for guid in [rival, third] {
         shard.assert_call("debug_spawn_player_entity", &[&guid.to_string()]);
     }
     duel_spell(&shard);
-    let mut connection = enter(&shard, challenger);
+    let mut connection = enter_test_character(&shard, challenger);
     shard.assert_call(
         "debug_learn_spell",
         &[&challenger.to_string(), &DUEL_CHALLENGE.to_string()],
@@ -1071,9 +1075,9 @@ fn a_duel_challenge_refuses_with_the_vmangos_cast_result() {
 fn a_third_character_cannot_heal_a_duelist_once_the_duel_starts() {
     let (shard, account) = realm("duel-outside-heal");
     shard.clear_schedule("game_duel_schedule");
-    let duelist = character(&shard, &account, "Duelist", HUMAN);
-    let opponent = character(&shard, &account, "Opponent", HUMAN);
-    let healer = character(&shard, &account, "Healer", HUMAN);
+    let duelist = create_warrior(&shard, &account, "Duelist", HUMAN);
+    let opponent = create_warrior(&shard, &account, "Opponent", HUMAN);
+    let healer = create_warrior(&shard, &account, "Healer", HUMAN);
     for guid in [duelist, opponent, healer] {
         shard.assert_call("debug_spawn_player_entity", &[&guid.to_string()]);
     }
@@ -1089,11 +1093,7 @@ fn a_third_character_cannot_heal_a_duelist_once_the_duel_starts() {
             &duelist.to_string(),
         ],
     );
-    let text = format!(
-        "{}{}",
-        String::from_utf8_lossy(&refused.stdout),
-        String::from_utf8_lossy(&refused.stderr)
-    );
+    let text = support::output_text(&refused);
     assert!(!refused.status.success(), "vmangos IsValidHelpfulTarget");
     assert!(text.contains("targets allies"), "{text}");
     assert_eq!(health(&shard, duelist), 1);
@@ -1128,39 +1128,6 @@ fn realm(name: &str) -> (Standalone, String) {
     (shard, account)
 }
 
-fn character(shard: &Standalone, account: &str, name: &str, race: &str) -> u64 {
-    shard.assert_call(
-        "create_character",
-        &[
-            account,
-            &format!("\"{name}\""),
-            race,
-            "1",
-            "0",
-            "0",
-            "0",
-            "0",
-            "0",
-            "0",
-        ],
-    );
-    number(
-        &shard.query_rows(&format!(
-            "SELECT guid FROM game_character WHERE name = '{name}'"
-        ))[0],
-        "guid",
-    )
-}
-
-fn enter(shard: &Standalone, guid: u64) -> ReducerConnection {
-    let mut connection = shard.connect_reducers(&["SELECT * FROM game_native_packet"]);
-    connection.call("native_world_open", json!([42])).unwrap();
-    connection
-        .call("debug_native_enter_world", json!([guid]))
-        .unwrap();
-    connection
-}
-
 /// Closes the World Session, which logs the Character out, and enters the world again.
 fn relog(shard: &Standalone, connection: ReducerConnection, guid: u64) -> ReducerConnection {
     drop(connection);
@@ -1172,7 +1139,7 @@ fn relog(shard: &Standalone, connection: ReducerConnection, guid: u64) -> Reduce
             .is_empty()),
         "the closed World Session logs the Character out"
     );
-    enter(shard, guid)
+    enter_test_character(shard, guid)
 }
 
 /// Stormwind City (area 1519, an Alliance capital) under the terrain cell holding `x`, `y`.
@@ -1198,8 +1165,8 @@ fn stormwind(shard: &Standalone, x: f32, y: f32, flags: u32) {
 /// Two Human Characters in the world, and Battle Ring under the terrain cell holding 0, 0.
 fn arena_pair(name: &str) -> (Standalone, u64, u64) {
     let (shard, account) = realm(name);
-    let fighter = character(&shard, &account, "Fighter", HUMAN);
-    let rival = character(&shard, &account, "Rival", HUMAN);
+    let fighter = create_warrior(&shard, &account, "Fighter", HUMAN);
+    let rival = create_warrior(&shard, &account, "Rival", HUMAN);
     for guid in [fighter, rival] {
         shard.assert_call("debug_spawn_player_entity", &[&guid.to_string()]);
     }
@@ -1256,30 +1223,7 @@ fn strike(shard: &Standalone, by: u64, target: u64) -> bool {
 }
 
 fn hostile_factions(shard: &Standalone, alliance: u64, horde: u64) {
-    shard.insert_rows(
-        "game_faction_template",
-        &[
-            &[
-                ("id", &ALLIANCE_FACTION),
-                ("faction", &ALLIANCE_FACTION),
-                ("faction_group", &1),
-                ("friend_group", &1),
-                ("enemy_group", &2),
-            ],
-            &[
-                ("id", &HORDE_FACTION),
-                ("faction", &HORDE_FACTION),
-                ("faction_group", &2),
-                ("friend_group", &2),
-                ("enemy_group", &1),
-            ],
-        ],
-    );
-    for (guid, faction) in [(alliance, ALLIANCE_FACTION), (horde, HORDE_FACTION)] {
-        shard.assert_sql(&format!(
-            "UPDATE game_world_entity SET faction_template = {faction} WHERE guid = {guid}"
-        ));
-    }
+    support::assign_hostile_factions(shard, (alliance, ALLIANCE_FACTION), (horde, HORDE_FACTION));
 }
 
 fn set_flagged(shard: &Standalone, guid: u64) {
@@ -1384,8 +1328,8 @@ fn heal_spell(shard: &Standalone) {
 /// A flagged Alliance `ally` in combat beside an unflagged Alliance `helper`.
 fn flagged_ally_in_combat(name: &str) -> (Standalone, u64, u64) {
     let (shard, account) = realm(name);
-    let helper = character(&shard, &account, "Helper", HUMAN);
-    let ally = character(&shard, &account, "Ally", HUMAN);
+    let helper = create_warrior(&shard, &account, "Helper", HUMAN);
+    let ally = create_warrior(&shard, &account, "Ally", HUMAN);
     for guid in [helper, ally] {
         shard.assert_call("debug_spawn_player_entity", &[&guid.to_string()]);
     }
@@ -1563,15 +1507,6 @@ fn power(shard: &Standalone, guid: u64) -> u32 {
             "SELECT power FROM game_world_entity WHERE guid = {guid}"
         ))[0],
         "power",
-    )
-}
-
-fn health(shard: &Standalone, guid: u64) -> u32 {
-    number(
-        &shard.query_rows(&format!(
-            "SELECT health FROM game_world_entity WHERE guid = {guid}"
-        ))[0],
-        "health",
     )
 }
 

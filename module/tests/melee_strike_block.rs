@@ -1,5 +1,7 @@
 mod support;
 
+use support::entity_health as health;
+
 use lyracore_package_delta::fixture_ids::{FIXTURE_BLADE, TEST_WOLF_ENTRY};
 use lyracore_package_delta::packed_spell_effect_id;
 use lyracore_shared::spell::taxonomy::{
@@ -47,8 +49,8 @@ fn a_cast_melee_strike_is_partly_blocked_by_a_facing_creature_and_reports_it() {
     let mut standalone = Standalone::start("melee-strike-block");
     let wolf = stage(&mut standalone);
     stage_strike(&standalone, 40, STRIKE_ATTRIBUTES);
-    face_each_other(&standalone, wolf);
-    seed_caster(&standalone, wolf, BLOCKING_CASTER_STATE);
+    support::face_each_other(&standalone, PLAYER, wolf, 15.0);
+    support::seed_caster(&standalone, PLAYER, wolf, BLOCKING_CASTER_STATE);
     let events = subscribe_with_fence(&standalone, &[GO_EVENTS]);
 
     assert_eq!(revenge_until_ms(&standalone, wolf), 0);
@@ -57,7 +59,7 @@ fn a_cast_melee_strike_is_partly_blocked_by_a_facing_creature_and_reports_it() {
         revenge_until_ms(&standalone, wolf) > 0,
         "vmangos arms Revenge on the target of a blocked melee ability"
     );
-    reseed_caster(&standalone, CLEAR_CASTER_STATE);
+    support::reseed_caster(&standalone, PLAYER, CLEAR_CASTER_STATE);
     strike(&standalone, wolf);
     fence_subscription(&standalone, &events);
 
@@ -92,8 +94,8 @@ fn a_cast_melee_strike_with_no_active_defense_is_never_blocked() {
         40,
         STRIKE_ATTRIBUTES | SPELL_ATTR_NO_ACTIVE_DEFENSE,
     );
-    face_each_other(&standalone, wolf);
-    seed_caster(&standalone, wolf, BLOCKING_CASTER_STATE);
+    support::face_each_other(&standalone, PLAYER, wolf, 15.0);
+    support::seed_caster(&standalone, PLAYER, wolf, BLOCKING_CASTER_STATE);
     let events = subscribe_with_fence(&standalone, &[GO_EVENTS]);
 
     strike(&standalone, wolf);
@@ -127,9 +129,9 @@ fn a_completely_blocked_strike_that_rolls_a_block_takes_none_of_its_effects() {
         "UPDATE game_spell SET attributes_ex_3 = {SPELL_ATTR_EX3_COMPLETELY_BLOCKED} \
          WHERE spell_id = {STRIKE}"
     ));
-    face_each_other(&standalone, wolf);
+    support::face_each_other(&standalone, PLAYER, wolf, 15.0);
     stage_proc_watch(&standalone, wolf, Some(PROC_EX_BLOCK));
-    seed_caster(&standalone, wolf, BLOCK_BAND_CASTER_STATE);
+    support::seed_caster(&standalone, PLAYER, wolf, BLOCK_BAND_CASTER_STATE);
     let events = subscribe_with_fence(&standalone, &[GO_EVENTS]);
     standalone.assert_call("debug_advance_roll_batch", &[ONE_TICK]);
 
@@ -160,9 +162,9 @@ fn assert_full_block_charges(name: &str, proc_ex: Option<u32>) {
     let mut standalone = Standalone::start(name);
     let wolf = stage(&mut standalone);
     stage_strike(&standalone, 5, STRIKE_ATTRIBUTES);
-    face_each_other(&standalone, wolf);
+    support::face_each_other(&standalone, PLAYER, wolf, 15.0);
     stage_proc_watch(&standalone, wolf, proc_ex);
-    seed_caster(&standalone, wolf, BLOCKING_CASTER_STATE);
+    support::seed_caster(&standalone, PLAYER, wolf, BLOCKING_CASTER_STATE);
     let events = subscribe_with_fence(&standalone, &[GO_EVENTS]);
     assert_eq!(watch_charges(&standalone, wolf), Some(WATCH_CHARGES));
     standalone.assert_call("debug_advance_roll_batch", &[ONE_TICK]);
@@ -227,23 +229,6 @@ fn stage(standalone: &mut Standalone) -> u64 {
     );
     standalone.assert_call("debug_equip_weapon", &["1", &FIXTURE_BLADE.to_string()]);
     wolf
-}
-
-// The caster stands 15 yards east of the wolf, and both face each other.
-fn face_each_other(standalone: &Standalone, wolf: u64) {
-    let wolf_row = standalone.query_rows(&format!(
-        "SELECT x, y FROM game_world_entity WHERE guid = {wolf}"
-    ));
-    let wolf_x: f32 = wolf_row[0]["x"].parse().unwrap();
-    let wolf_y: f32 = wolf_row[0]["y"].parse().unwrap();
-    standalone.assert_sql(&format!(
-        "UPDATE game_world_entity SET orientation = 0 WHERE guid = {wolf}"
-    ));
-    standalone.assert_sql(&format!(
-        "UPDATE game_world_entity SET x = {}, y = {wolf_y}, orientation = {} WHERE guid = {PLAYER}",
-        wolf_x + 15.0,
-        std::f32::consts::PI
-    ));
 }
 
 fn stage_strike(standalone: &Standalone, weapon_damage: u32, attributes: u32) {
@@ -337,23 +322,6 @@ fn watch_charges(standalone: &Standalone, wolf: u64) -> Option<u8> {
         .map(|row| row["proc_charges"].parse().unwrap())
 }
 
-fn seed_caster(standalone: &Standalone, wolf: u64, state: u64) {
-    standalone.insert_row(
-        "game_conformance_spell_random",
-        &[
-            ("character_guid", &PLAYER),
-            ("target_guid", &wolf),
-            ("state", &state),
-        ],
-    );
-}
-
-fn reseed_caster(standalone: &Standalone, state: u64) {
-    standalone.assert_sql(&format!(
-        "UPDATE game_conformance_spell_random SET state = {state} WHERE character_guid = {PLAYER}"
-    ));
-}
-
 fn strike(standalone: &Standalone, wolf: u64) {
     standalone.assert_call(
         "debug_cast_at",
@@ -365,14 +333,6 @@ fn revenge_until_ms(standalone: &Standalone, guid: u64) -> u64 {
     standalone.query_rows(&format!(
         "SELECT revenge_until_ms FROM game_world_entity WHERE guid = {guid}"
     ))[0]["revenge_until_ms"]
-        .parse()
-        .unwrap()
-}
-
-fn health(standalone: &Standalone, guid: u64) -> u32 {
-    standalone.query_rows(&format!(
-        "SELECT health FROM game_world_entity WHERE guid = {guid}"
-    ))[0]["health"]
         .parse()
         .unwrap()
 }

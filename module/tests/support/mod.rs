@@ -599,27 +599,7 @@ fn enter_viewer_at(
         "SELECT id FROM game_account WHERE username = '{username}'"
     ))[0]["id"]
         .clone();
-    shard.assert_call(
-        "create_character",
-        &[
-            &account,
-            &format!("\"{name}\""),
-            "1",
-            "1",
-            "0",
-            "0",
-            "0",
-            "0",
-            "0",
-            "0",
-        ],
-    );
-    let guid: u64 = number(
-        &shard.query_rows(&format!(
-            "SELECT guid FROM game_character WHERE name = '{name}'"
-        ))[0],
-        "guid",
-    );
+    let guid = create_warrior(shard, &account, name, "1");
     if let Some(beside) = beside {
         let at = &shard.query_rows(&format!(
             "SELECT map_id, x, y, z FROM game_world_entity WHERE guid = {beside}"
@@ -629,21 +609,17 @@ fn enter_viewer_at(
             at["map_id"], at["x"], at["y"], at["z"]
         ));
     }
-    let mut connection = shard.connect_reducers(&["SELECT * FROM game_native_packet"]);
-    connection.call("native_world_open", json!([42])).unwrap();
-    connection
-        .call("debug_native_enter_world", json!([guid]))
-        .unwrap();
+    let connection = enter_test_character(shard, guid);
     (guid, connection)
 }
 
-pub fn create_human_warrior(shard: &Standalone, account: &str, name: &str) -> u64 {
+pub fn create_warrior(shard: &Standalone, account: &str, name: &str, race: &str) -> u64 {
     shard.assert_call(
         "create_character",
         &[
             account,
             &format!("\"{name}\""),
-            "1",
+            race,
             "1",
             "0",
             "0",
@@ -659,6 +635,152 @@ pub fn create_human_warrior(shard: &Standalone, account: &str, name: &str) -> u6
         ))[0],
         "guid",
     )
+}
+
+pub fn enter_test_character(shard: &Standalone, guid: u64) -> ReducerConnection {
+    let mut connection = shard.connect_reducers(&["SELECT * FROM game_native_packet"]);
+    connection.call("native_world_open", json!([42])).unwrap();
+    connection
+        .call("debug_native_enter_world", json!([guid]))
+        .unwrap();
+    connection
+}
+
+pub fn entity_position(shard: &Standalone, guid: u64) -> (u32, f32, f32, f32) {
+    let row = shard
+        .query_rows(&format!(
+            "SELECT map_id, x, y, z FROM game_world_entity WHERE guid = {guid}"
+        ))
+        .remove(0);
+    (
+        number(&row, "map_id"),
+        number(&row, "x"),
+        number(&row, "y"),
+        number(&row, "z"),
+    )
+}
+
+pub fn spawn_character_beside(shard: &Standalone, guid: u64, anchor: u64, offset: f32) {
+    let (map_id, x, y, z) = entity_position(shard, anchor);
+    shard.assert_sql(&format!(
+        "UPDATE game_character SET map_id = {map_id}, x = {}, y = {y}, z = {z} WHERE guid = {guid}",
+        x + offset
+    ));
+    shard.assert_call("debug_spawn_player_entity", &[&guid.to_string()]);
+}
+
+pub fn insert_test_group(shard: &Standalone, group: u64, members: &[u64]) {
+    shard.insert_row(
+        "game_group",
+        &[("group_id", &group), ("leader_guid", &members[0])],
+    );
+    let no_identity = format!("0x{}", "00".repeat(32));
+    for (id, character_guid) in (group * 1_000..).zip(members) {
+        shard.insert_row(
+            "game_group_member",
+            &[
+                ("id", &id),
+                ("group_id", &group),
+                ("character_guid", character_guid),
+                ("owner_identity", &no_identity),
+            ],
+        );
+    }
+}
+
+pub fn kill_wolf(shard: &Standalone, killer: u64) {
+    shard.assert_call(
+        "debug_kill_nearest",
+        &[&killer.to_string(), &TEST_WOLF_ENTRY.to_string()],
+    );
+}
+
+pub fn insert_hostile_faction_templates(shard: &Standalone, first: u32, second: u32) {
+    shard.insert_rows(
+        "game_faction_template",
+        &[
+            &[
+                ("id", &first),
+                ("faction", &first),
+                ("faction_group", &1),
+                ("friend_group", &1),
+                ("enemy_group", &2),
+            ],
+            &[
+                ("id", &second),
+                ("faction", &second),
+                ("faction_group", &2),
+                ("friend_group", &2),
+                ("enemy_group", &1),
+            ],
+        ],
+    );
+}
+
+pub fn assign_hostile_factions(shard: &Standalone, first: (u64, u32), second: (u64, u32)) {
+    insert_hostile_faction_templates(shard, first.1, second.1);
+    for (guid, faction) in [first, second] {
+        set_entity_faction(shard, guid, faction);
+    }
+}
+
+pub fn set_entity_faction(shard: &Standalone, guid: u64, faction: u32) {
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET faction_template = {faction} WHERE guid = {guid}"
+    ));
+}
+
+pub fn entity_health(shard: &Standalone, guid: u64) -> u32 {
+    number(
+        &shard.query_rows(&format!(
+            "SELECT health FROM game_world_entity WHERE guid = {guid}"
+        ))[0],
+        "health",
+    )
+}
+
+pub fn face_each_other(standalone: &Standalone, caster: u64, target: u64, distance_yd: f32) {
+    let target_row = standalone.query_rows(&format!(
+        "SELECT x, y FROM game_world_entity WHERE guid = {target}"
+    ));
+    let target_x: f32 = target_row[0]["x"].parse().unwrap();
+    let target_y: f32 = target_row[0]["y"].parse().unwrap();
+    standalone.assert_sql(&format!(
+        "UPDATE game_world_entity SET orientation = 0 WHERE guid = {target}"
+    ));
+    standalone.assert_sql(&format!(
+        "UPDATE game_world_entity SET x = {}, y = {target_y}, orientation = {} WHERE guid = {caster}",
+        target_x + distance_yd,
+        std::f32::consts::PI
+    ));
+}
+
+pub fn seed_caster(standalone: &Standalone, caster: u64, target: u64, state: u64) {
+    standalone.insert_row(
+        "game_conformance_spell_random",
+        &[
+            ("character_guid", &caster),
+            ("target_guid", &target),
+            ("state", &state),
+        ],
+    );
+}
+
+pub fn reseed_caster(standalone: &Standalone, caster: u64, state: u64) {
+    standalone.assert_sql(&format!(
+        "UPDATE game_conformance_spell_random SET state = {state} WHERE character_guid = {caster}"
+    ));
+}
+
+pub fn newest_creature(shard: &Standalone, entry: u32) -> u64 {
+    shard
+        .query_rows(&format!(
+            "SELECT guid FROM game_world_entity WHERE entry = {entry}"
+        ))
+        .iter()
+        .map(|row| number(row, "guid"))
+        .max()
+        .expect("the spawned creature must exist")
 }
 
 const SMSG_UPDATE_OBJECT: u16 = 0x00a9;
@@ -785,14 +907,7 @@ pub fn spawn_at_feet(shard: &Standalone, character: u64, entry: u32, distance: &
         "debug_spawn_at_feet",
         &[&character.to_string(), &entry.to_string(), distance],
     );
-    shard
-        .query_rows(&format!(
-            "SELECT guid FROM game_world_entity WHERE entry = {entry}"
-        ))
-        .iter()
-        .map(|row| number(row, "guid"))
-        .max()
-        .unwrap()
+    newest_creature(shard, entry)
 }
 
 pub fn lone_wolf(shard: &mut Standalone) -> Row {

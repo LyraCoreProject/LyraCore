@@ -56,7 +56,7 @@ fn third_looter(stage: &Stage) -> u64 {
         .shard
         .query_rows("SELECT id FROM game_account WHERE username = 'SECOND'")[0]["id"]
         .clone();
-    let third = crate::support::create_human_warrior(&stage.shard, &account, "Third");
+    let third = crate::support::create_warrior(&stage.shard, &account, "Third", "1");
     stage
         .shard
         .assert_call("debug_spawn_player_entity", &[&third.to_string()]);

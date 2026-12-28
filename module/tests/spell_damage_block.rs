@@ -1,5 +1,7 @@
 mod support;
 
+use support::entity_health as health;
+
 use lyracore_package_delta::fixture_ids::{FIXTURE_BLADE, TEST_WOLF_ENTRY};
 use lyracore_package_delta::packed_spell_effect_id;
 use lyracore_shared::spell::taxonomy::{
@@ -54,8 +56,8 @@ fn a_melee_damage_spell_is_partly_blocked_by_a_facing_creature_and_reports_it() 
         (MELEE_RANGE_YD, NO_SPEED),
         ABILITY_ATTRIBUTES,
     );
-    face_each_other(&standalone, wolf, APART_YD);
-    seed_caster(&standalone, wolf, BLOCKING_CASTER_STATE);
+    support::face_each_other(&standalone, PLAYER, wolf, APART_YD);
+    support::seed_caster(&standalone, PLAYER, wolf, BLOCKING_CASTER_STATE);
     let events = subscribe_with_fence(&standalone, &[GO_EVENTS]);
 
     assert_eq!(revenge_until_ms(&standalone, wolf), 0);
@@ -64,7 +66,7 @@ fn a_melee_damage_spell_is_partly_blocked_by_a_facing_creature_and_reports_it() 
         revenge_until_ms(&standalone, wolf) > 0,
         "vmangos arms Revenge on the target of a blocked melee ability"
     );
-    reseed_caster(&standalone, CLEAR_CASTER_STATE);
+    support::reseed_caster(&standalone, PLAYER, CLEAR_CASTER_STATE);
     cast(&standalone, MELEE_SPELL, wolf);
     fence_subscription(&standalone, &events);
 
@@ -85,8 +87,8 @@ fn a_travelling_ranged_damage_spell_reports_its_block_when_it_lands() {
         (RANGED_RANGE_YD, RANGED_SPEED_YPS),
         ABILITY_ATTRIBUTES,
     );
-    face_each_other(&standalone, wolf, APART_YD);
-    seed_caster(&standalone, wolf, BLOCKING_CASTER_STATE);
+    support::face_each_other(&standalone, PLAYER, wolf, APART_YD);
+    support::seed_caster(&standalone, PLAYER, wolf, BLOCKING_CASTER_STATE);
     let events = subscribe_with_fence(&standalone, &[IMPACT_EVENTS]);
 
     cast(&standalone, RANGED_SPELL, wolf);
@@ -97,7 +99,7 @@ fn a_travelling_ranged_damage_spell_reports_its_block_when_it_lands() {
     );
     standalone.assert_call("debug_advance_roll_batch", &[FLIGHT_TICKS]);
     assert!(revenge_until_ms(&standalone, wolf) > 0);
-    reseed_caster(&standalone, CLEAR_CASTER_STATE);
+    support::reseed_caster(&standalone, PLAYER, CLEAR_CASTER_STATE);
     cast(&standalone, RANGED_SPELL, wolf);
     standalone.assert_call("debug_advance_roll_batch", &[FLIGHT_TICKS]);
     fence_subscription(&standalone, &events);
@@ -119,8 +121,8 @@ fn a_melee_damage_spell_with_no_active_defense_is_never_blocked() {
         (MELEE_RANGE_YD, NO_SPEED),
         ABILITY_ATTRIBUTES | SPELL_ATTR_NO_ACTIVE_DEFENSE,
     );
-    face_each_other(&standalone, wolf, APART_YD);
-    seed_caster(&standalone, wolf, BLOCKING_CASTER_STATE);
+    support::face_each_other(&standalone, PLAYER, wolf, APART_YD);
+    support::seed_caster(&standalone, PLAYER, wolf, BLOCKING_CASTER_STATE);
     let events = subscribe_with_fence(&standalone, &[GO_EVENTS]);
 
     cast(&standalone, MELEE_SPELL, wolf);
@@ -145,8 +147,8 @@ fn a_melee_damage_spell_with_a_range_and_no_speed_lands_in_its_cast() {
         (MELEE_ABILITY_RANGE_YD, NO_SPEED),
         ABILITY_ATTRIBUTES,
     );
-    face_each_other(&standalone, wolf, MELEE_APART_YD);
-    seed_caster(&standalone, wolf, CLEAR_CASTER_STATE);
+    support::face_each_other(&standalone, PLAYER, wolf, MELEE_APART_YD);
+    support::seed_caster(&standalone, PLAYER, wolf, CLEAR_CASTER_STATE);
     let events = subscribe_with_fence(&standalone, &[GO_EVENTS]);
 
     cast(&standalone, MELEE_SPELL, wolf);
@@ -197,18 +199,7 @@ fn stage(standalone: &mut Standalone) -> u64 {
     standalone.assert_call("install_guid_range", &["0"]);
     standalone.assert_call("debug_spawn_player_entity", &["1"]);
     standalone.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
-    standalone.assert_call(
-        "debug_spawn_at_feet",
-        &["1", &TEST_WOLF_ENTRY.to_string(), "1.0"],
-    );
-    let wolf = standalone
-        .query_rows(&format!(
-            "SELECT guid FROM game_world_entity WHERE entry = {TEST_WOLF_ENTRY}"
-        ))
-        .iter()
-        .filter_map(|row| row["guid"].parse::<u64>().ok())
-        .max()
-        .expect("the spawned wolf must exist");
+    let wolf = support::spawn_at_feet(standalone, 1, TEST_WOLF_ENTRY, "1.0");
     standalone.assert_sql(&format!(
         "UPDATE game_world_entity SET simulation_indexed = false, armor = 0, level = {WOLF_LEVEL}, \
          health = {WOLF_HEALTH}, max_health = {WOLF_HEALTH} WHERE guid = {wolf}"
@@ -227,23 +218,6 @@ fn stage(standalone: &mut Standalone) -> u64 {
     );
     standalone.assert_call("debug_equip_weapon", &["1", &FIXTURE_BLADE.to_string()]);
     wolf
-}
-
-// The caster stands `distance_yd` east of the wolf, and both face each other.
-fn face_each_other(standalone: &Standalone, wolf: u64, distance_yd: f32) {
-    let wolf_row = standalone.query_rows(&format!(
-        "SELECT x, y FROM game_world_entity WHERE guid = {wolf}"
-    ));
-    let wolf_x: f32 = wolf_row[0]["x"].parse().unwrap();
-    let wolf_y: f32 = wolf_row[0]["y"].parse().unwrap();
-    standalone.assert_sql(&format!(
-        "UPDATE game_world_entity SET orientation = 0 WHERE guid = {wolf}"
-    ));
-    standalone.assert_sql(&format!(
-        "UPDATE game_world_entity SET x = {}, y = {wolf_y}, orientation = {} WHERE guid = {PLAYER}",
-        wolf_x + distance_yd,
-        std::f32::consts::PI
-    ));
 }
 
 fn stage_spell(
@@ -282,23 +256,6 @@ fn stage_spell(
     );
 }
 
-fn seed_caster(standalone: &Standalone, wolf: u64, state: u64) {
-    standalone.insert_row(
-        "game_conformance_spell_random",
-        &[
-            ("character_guid", &PLAYER),
-            ("target_guid", &wolf),
-            ("state", &state),
-        ],
-    );
-}
-
-fn reseed_caster(standalone: &Standalone, state: u64) {
-    standalone.assert_sql(&format!(
-        "UPDATE game_conformance_spell_random SET state = {state} WHERE character_guid = {PLAYER}"
-    ));
-}
-
 fn cast(standalone: &Standalone, spell: u32, wolf: u64) {
     standalone.assert_call(
         "debug_cast_at",
@@ -310,14 +267,6 @@ fn revenge_until_ms(standalone: &Standalone, guid: u64) -> u64 {
     standalone.query_rows(&format!(
         "SELECT revenge_until_ms FROM game_world_entity WHERE guid = {guid}"
     ))[0]["revenge_until_ms"]
-        .parse()
-        .unwrap()
-}
-
-fn health(standalone: &Standalone, guid: u64) -> u32 {
-    standalone.query_rows(&format!(
-        "SELECT health FROM game_world_entity WHERE guid = {guid}"
-    ))[0]["health"]
         .parse()
         .unwrap()
 }

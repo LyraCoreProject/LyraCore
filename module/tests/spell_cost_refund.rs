@@ -1,5 +1,7 @@
 mod support;
 
+use support::entity_health as health;
+
 use lyracore_package_delta::fixture_ids::{FIXTURE_BLADE, TEST_WOLF_ENTRY};
 use lyracore_package_delta::packed_spell_effect_id;
 use lyracore_shared::packing::power_type::{ENERGY, RAGE};
@@ -30,7 +32,7 @@ fn a_missed_energy_strike_gives_back_82_percent_of_its_cost() {
     let mut standalone = Standalone::start("spell-cost-refund-energy");
     let wolf = stage(&mut standalone, ROGUE_CLASS, ENERGY, 100);
     stage_strike(&standalone, ENERGY, SINISTER_STRIKE_COST, 0);
-    seed_caster(&standalone, wolf);
+    support::seed_caster(&standalone, PLAYER, wolf, AVOIDED_STATE);
 
     strike(&standalone, wolf);
 
@@ -48,7 +50,7 @@ fn a_rage_strike_gives_back_82_percent_of_its_cost_when_dodged_and_none_when_mis
     let mut standalone = Standalone::start("spell-cost-refund-rage");
     let wolf = stage(&mut standalone, WARRIOR_CLASS, RAGE, 1000);
     stage_strike(&standalone, RAGE, HAMSTRING_COST, CAST_FLAG_ALWAYS_HIT);
-    seed_caster(&standalone, wolf);
+    support::seed_caster(&standalone, PLAYER, wolf, AVOIDED_STATE);
 
     strike(&standalone, wolf);
     assert_eq!(
@@ -61,7 +63,7 @@ fn a_rage_strike_gives_back_82_percent_of_its_cost_when_dodged_and_none_when_mis
         "UPDATE game_spell SET cast_flags = {} WHERE spell_id = {STRIKE}",
         CAST_FLAG_DISCOUNT_POWER_ON_MISS | CAST_FLAG_CANNOT_CRIT
     ));
-    reseed_caster(&standalone);
+    support::reseed_caster(&standalone, PLAYER, AVOIDED_STATE);
     strike(&standalone, wolf);
     assert_eq!(
         power(&standalone),
@@ -79,18 +81,7 @@ fn stage(standalone: &mut Standalone, class: u32, power_type: u8, power: u32) ->
     standalone.assert_call("install_guid_range", &["0"]);
     standalone.assert_call("debug_spawn_player_entity", &["1"]);
     standalone.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
-    standalone.assert_call(
-        "debug_spawn_at_feet",
-        &["1", &TEST_WOLF_ENTRY.to_string(), "1.0"],
-    );
-    let wolf = standalone
-        .query_rows(&format!(
-            "SELECT guid FROM game_world_entity WHERE entry = {TEST_WOLF_ENTRY}"
-        ))
-        .iter()
-        .filter_map(|row| row["guid"].parse::<u64>().ok())
-        .max()
-        .expect("the spawned wolf must exist");
+    let wolf = support::spawn_at_feet(standalone, 1, TEST_WOLF_ENTRY, "1.0");
     let wolf_row = standalone.query_rows(&format!(
         "SELECT x, y FROM game_world_entity WHERE guid = {wolf}"
     ));
@@ -157,24 +148,6 @@ fn stage_strike(standalone: &Standalone, power_type: u8, cost: u32, extra_cast_f
     );
 }
 
-fn seed_caster(standalone: &Standalone, wolf: u64) {
-    standalone.insert_row(
-        "game_conformance_spell_random",
-        &[
-            ("character_guid", &PLAYER),
-            ("target_guid", &wolf),
-            ("state", &AVOIDED_STATE),
-        ],
-    );
-}
-
-fn reseed_caster(standalone: &Standalone) {
-    standalone.assert_sql(&format!(
-        "UPDATE game_conformance_spell_random SET state = {AVOIDED_STATE} \
-         WHERE character_guid = {PLAYER}"
-    ));
-}
-
 fn strike(standalone: &Standalone, wolf: u64) {
     standalone.assert_call(
         "debug_cast_at",
@@ -188,14 +161,5 @@ fn power(standalone: &Standalone) -> u32 {
             "SELECT power FROM game_world_entity WHERE guid = {PLAYER}"
         ))[0],
         "power",
-    )
-}
-
-fn health(standalone: &Standalone, guid: u64) -> u32 {
-    number(
-        &standalone.query_rows(&format!(
-            "SELECT health FROM game_world_entity WHERE guid = {guid}"
-        ))[0],
-        "health",
     )
 }

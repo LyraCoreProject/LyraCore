@@ -1,5 +1,10 @@
 mod support;
 
+use support::{
+    create_warrior, enter_test_character, entity_position, insert_test_group, kill_wolf,
+    spawn_character_beside,
+};
+
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
@@ -41,10 +46,10 @@ const LONE_KILL_HONOR: u32 = 22;
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn killing_an_enemy_character_is_an_honorable_kill_with_pvp_credit() {
     let (shard, account) = realm("honor-kill");
-    let killer = character(&shard, &account, "Killer", HUMAN);
-    let victim = character(&shard, &account, "Victim", ORC);
-    let mut wire = enter(&shard, killer);
-    spawn_beside(&shard, victim, killer, 2.0);
+    let killer = create_warrior(&shard, &account, "Killer", HUMAN);
+    let victim = create_warrior(&shard, &account, "Victim", ORC);
+    let mut wire = enter_test_character(&shard, killer);
+    spawn_character_beside(&shard, victim, killer, 2.0);
     rivals(&shard, &[killer], &[victim]);
     wire.drain_packets();
 
@@ -91,17 +96,17 @@ fn killing_an_enemy_character_is_an_honorable_kill_with_pvp_credit() {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_group_shares_a_kill_among_its_members_in_reward_range() {
     let (shard, account) = realm("honor-group");
-    let killer = character(&shard, &account, "Killer", HUMAN);
-    let ally = character(&shard, &account, "Ally", HUMAN);
-    let straggler = character(&shard, &account, "Straggler", HUMAN);
-    let victim = character(&shard, &account, "Victim", ORC);
+    let killer = create_warrior(&shard, &account, "Killer", HUMAN);
+    let ally = create_warrior(&shard, &account, "Ally", HUMAN);
+    let straggler = create_warrior(&shard, &account, "Straggler", HUMAN);
+    let victim = create_warrior(&shard, &account, "Victim", ORC);
     spawn(&shard, killer);
-    spawn_beside(&shard, victim, killer, 2.0);
+    spawn_character_beside(&shard, victim, killer, 2.0);
     // IsWithinLootXPDist adds both default radii (0.389 each) to 74 yards.
-    spawn_beside(&shard, ally, victim, 74.5);
-    spawn_beside(&shard, straggler, victim, 74.8);
+    spawn_character_beside(&shard, ally, victim, 74.5);
+    spawn_character_beside(&shard, straggler, victim, 74.8);
     rivals(&shard, &[killer, ally, straggler], &[victim]);
-    group(&shard, &[killer, ally, straggler]);
+    insert_test_group(&shard, GROUP, &[killer, ally, straggler]);
 
     kill(&shard, killer, victim);
 
@@ -121,10 +126,10 @@ fn a_group_shares_a_kill_among_its_members_in_reward_range() {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn logging_out_clears_only_the_victims_honor_damage_history() {
     let (shard, account) = realm("honor-logout");
-    let attacker = character(&shard, &account, "Attacker", HUMAN);
-    let victim = character(&shard, &account, "Victim", ORC);
+    let attacker = create_warrior(&shard, &account, "Attacker", HUMAN);
+    let victim = create_warrior(&shard, &account, "Victim", ORC);
     spawn(&shard, attacker);
-    spawn_beside(&shard, victim, attacker, 2.0);
+    spawn_character_beside(&shard, victim, attacker, 2.0);
     rivals(&shard, &[attacker], &[victim]);
     flag(&shard, attacker);
 
@@ -153,10 +158,10 @@ fn logging_out_clears_only_the_victims_honor_damage_history() {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_second_kill_of_one_victim_on_one_day_is_worth_a_tenth_less() {
     let (shard, account) = realm("honor-repeat");
-    let killer = character(&shard, &account, "Killer", HUMAN);
-    let victim = character(&shard, &account, "Victim", ORC);
+    let killer = create_warrior(&shard, &account, "Killer", HUMAN);
+    let victim = create_warrior(&shard, &account, "Victim", ORC);
     spawn(&shard, killer);
-    spawn_beside(&shard, victim, killer, 2.0);
+    spawn_character_beside(&shard, victim, killer, 2.0);
     rivals(&shard, &[killer], &[victim]);
 
     kill(&shard, killer, victim);
@@ -174,10 +179,10 @@ fn a_second_kill_of_one_victim_on_one_day_is_worth_a_tenth_less() {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_kill_by_the_tick_of_a_ground_areas_aura_is_an_honorable_kill() {
     let (shard, account) = realm("honor-ground-area-tick");
-    let killer = character(&shard, &account, "Killer", HUMAN);
-    let victim = character(&shard, &account, "Victim", ORC);
+    let killer = create_warrior(&shard, &account, "Killer", HUMAN);
+    let victim = create_warrior(&shard, &account, "Victim", ORC);
     spawn(&shard, killer);
-    spawn_beside(&shard, victim, killer, 2.0);
+    spawn_character_beside(&shard, victim, killer, 2.0);
     rivals(&shard, &[killer], &[victim]);
     // Only a flagged Character's harmful area reaches another Character.
     flag(&shard, killer);
@@ -200,10 +205,10 @@ fn a_kill_by_the_tick_of_a_ground_areas_aura_is_an_honorable_kill() {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_grey_victim_is_no_honorable_kill() {
     let (shard, account) = realm("honor-grey");
-    let killer = character(&shard, &account, "Killer", HUMAN);
-    let victim = character(&shard, &account, "Victim", ORC);
+    let killer = create_warrior(&shard, &account, "Killer", HUMAN);
+    let victim = create_warrior(&shard, &account, "Victim", ORC);
     spawn(&shard, killer);
-    spawn_beside(&shard, victim, killer, 2.0);
+    spawn_character_beside(&shard, victim, killer, 2.0);
     shard.assert_call("debug_set_level", &[&killer.to_string(), "60"]);
     rivals(&shard, &[killer], &[victim]);
 
@@ -219,10 +224,10 @@ fn a_grey_victim_is_no_honorable_kill() {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_victim_with_honorless_target_is_no_honorable_kill() {
     let (shard, account) = realm("honor-honorless");
-    let killer = character(&shard, &account, "Killer", HUMAN);
-    let victim = character(&shard, &account, "Victim", ORC);
+    let killer = create_warrior(&shard, &account, "Killer", HUMAN);
+    let victim = create_warrior(&shard, &account, "Victim", ORC);
     spawn(&shard, killer);
-    spawn_beside(&shard, victim, killer, 2.0);
+    spawn_character_beside(&shard, victim, killer, 2.0);
     rivals(&shard, &[killer], &[victim]);
     support::honorless_target_spell(&shard, shard.shard_name());
     shard.assert_call(
@@ -247,13 +252,13 @@ fn a_victim_with_honorless_target_is_no_honorable_kill() {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_teleport_to_another_map_into_an_enemy_capital_casts_honorless_target() {
     let (shard, account) = realm("honor-teleport");
-    let raider = character(&shard, &account, "Raider", ORC);
+    let raider = create_warrior(&shard, &account, "Raider", ORC);
     shard.assert_sql(&format!(
         "UPDATE game_character SET map_id = 1, x = 300.0, y = 300.0, z = 30.0 WHERE guid = {raider}"
     ));
     support::honorless_target_spell(&shard, shard.shard_name());
     stormwind(&shard, 0.0, 0.0);
-    let mut wire = enter(&shard, raider);
+    let mut wire = enter_test_character(&shard, raider);
     assert!(
         !support::holds_honorless_target(&shard, shard.shard_name(), raider),
         "a login casts nothing"
@@ -276,13 +281,13 @@ fn a_teleport_to_another_map_into_an_enemy_capital_casts_honorless_target() {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_teleport_on_one_map_casts_honorless_target_on_the_living_only() {
     let (shard, account) = realm("honor-near-teleport");
-    let raider = character(&shard, &account, "Raider", ORC);
+    let raider = create_warrior(&shard, &account, "Raider", ORC);
     shard.assert_sql(&format!(
         "UPDATE game_character SET map_id = 0, x = 500.0, y = 500.0, z = 30.0 WHERE guid = {raider}"
     ));
     support::honorless_target_spell(&shard, shard.shard_name());
     stormwind(&shard, 10.0, 10.0);
-    let _wire = enter(&shard, raider);
+    let _wire = enter_test_character(&shard, raider);
 
     // vmangos Unit::AddSpellAuraHolder drops the Aura on a ghost.
     shard.assert_sql(&format!(
@@ -310,7 +315,7 @@ fn a_teleport_on_one_map_casts_honorless_target_on_the_living_only() {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_spell_leap_inside_an_enemy_capital_casts_no_honorless_target() {
     let (shard, account) = realm("honor-leap");
-    let raider = character(&shard, &account, "Raider", ORC);
+    let raider = create_warrior(&shard, &account, "Raider", ORC);
     shard.assert_sql(&format!(
         "UPDATE game_character SET map_id = 0, x = 10.0, y = 10.0, z = 0.0, orientation = 0.0 \
          WHERE guid = {raider}"
@@ -318,14 +323,17 @@ fn a_spell_leap_inside_an_enemy_capital_casts_no_honorless_target() {
     support::honorless_target_spell(&shard, shard.shard_name());
     leap_spell(&shard);
     stormwind(&shard, 10.0, 10.0);
-    let _wire = enter(&shard, raider);
+    let _wire = enter_test_character(&shard, raider);
 
     shard.assert_call(
         "debug_force_cast",
         &[&raider.to_string(), &LEAP.to_string()],
     );
 
-    assert!((position(&shard, raider).1 - 15.0).abs() < 0.1, "it leapt");
+    assert!(
+        (entity_position(&shard, raider).1 - 15.0).abs() < 0.1,
+        "it leapt"
+    );
     assert!(
         !support::holds_honorless_target(&shard, shard.shard_name(), raider),
         "vmangos Unit::NearTeleportTo keeps combat and casts nothing"
@@ -336,13 +344,13 @@ fn a_spell_leap_inside_an_enemy_capital_casts_no_honorless_target() {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_resurrection_from_a_player_in_an_enemy_capital_casts_honorless_target() {
     let (shard, account) = realm("honor-resurrection");
-    let raider = character(&shard, &account, "Raider", ORC);
-    let healer = character(&shard, &account, "Healer", ORC);
+    let raider = create_warrior(&shard, &account, "Raider", ORC);
+    let healer = create_warrior(&shard, &account, "Healer", ORC);
     shard.assert_sql(&format!(
         "UPDATE game_character SET map_id = 0, x = 10.0, y = 10.0, z = 0.0 WHERE guid = {raider}"
     ));
     spawn(&shard, raider);
-    spawn_beside(&shard, healer, raider, 1.0);
+    spawn_character_beside(&shard, healer, raider, 1.0);
     support::honorless_target_spell(&shard, shard.shard_name());
     resurrection_spell(&shard);
     stormwind(&shard, 10.0, 10.0);
@@ -372,7 +380,7 @@ fn a_resurrection_from_a_player_in_an_enemy_capital_casts_honorless_target() {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_civilian_with_no_experience_multiplier_is_a_dishonorable_kill() {
     let (shard, account) = realm("honor-civilian-zero-xp");
-    let killer = character(&shard, &account, "Killer", HUMAN);
+    let killer = create_warrior(&shard, &account, "Killer", HUMAN);
     spawn(&shard, killer);
     shard.assert_sql(&format!(
         "UPDATE game_creature_template SET civilian = true, traits = {} \
@@ -395,13 +403,13 @@ fn a_civilian_with_no_experience_multiplier_is_a_dishonorable_kill() {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_lone_tagger_gets_a_racial_leaders_honor_dead_and_out_of_reward_range() {
     let (shard, account) = realm("honor-lone-tagger");
-    let killer = character(&shard, &account, "Killer", HUMAN);
+    let killer = create_warrior(&shard, &account, "Killer", HUMAN);
     spawn(&shard, killer);
     shard.assert_sql(&format!(
         "UPDATE game_creature_template SET racial_leader = true WHERE entry = {TEST_WOLF_ENTRY}"
     ));
     tagged_wolf(&shard, killer);
-    let (_, x, _, _) = position(&shard, killer);
+    let (_, x, _, _) = entity_position(&shard, killer);
     shard.assert_sql(&format!(
         "UPDATE game_world_entity SET x = {}, dead = true WHERE guid = {killer}",
         x + 500.0
@@ -417,15 +425,15 @@ fn a_lone_tagger_gets_a_racial_leaders_honor_dead_and_out_of_reward_range() {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_tagger_that_has_since_joined_a_group_gets_no_honor_out_of_reward_range() {
     let (shard, account) = realm("honor-late-group");
-    let killer = character(&shard, &account, "Killer", HUMAN);
-    let friend = character(&shard, &account, "Friend", HUMAN);
+    let killer = create_warrior(&shard, &account, "Killer", HUMAN);
+    let friend = create_warrior(&shard, &account, "Friend", HUMAN);
     spawn(&shard, killer);
     shard.assert_sql(&format!(
         "UPDATE game_creature_template SET racial_leader = true WHERE entry = {TEST_WOLF_ENTRY}"
     ));
     tagged_wolf(&shard, killer);
-    group(&shard, &[killer, friend]);
-    let (_, x, _, _) = position(&shard, killer);
+    insert_test_group(&shard, GROUP, &[killer, friend]);
+    let (_, x, _, _) = entity_position(&shard, killer);
     shard.assert_sql(&format!(
         "UPDATE game_world_entity SET x = {} WHERE guid = {killer}",
         x + 500.0
@@ -443,8 +451,8 @@ fn a_tagger_that_has_since_joined_a_group_gets_no_honor_out_of_reward_range() {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn world_defense_takes_a_line_from_honor_rank_15_and_names_the_speakers_rank() {
     let (shard, account) = realm("honor-world-defense");
-    let officer = character(&shard, &account, "Officer", HUMAN);
-    let mut wire = enter(&shard, officer);
+    let officer = create_warrior(&shard, &account, "Officer", HUMAN);
+    let mut wire = enter_test_character(&shard, officer);
     let join = json!({
         "channel_name": "WorldDefense",
         "password": "",
@@ -501,9 +509,9 @@ fn world_defense_takes_a_line_from_honor_rank_15_and_names_the_speakers_rank() {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn the_character_list_marks_a_character_that_has_held_an_honor_rank() {
     let (shard, account) = realm("honor-character-list");
-    let ranked = character(&shard, &account, "Ranked", HUMAN);
-    character(&shard, &account, "Unranked", HUMAN);
-    let mut wire = enter(&shard, ranked);
+    let ranked = create_warrior(&shard, &account, "Ranked", HUMAN);
+    create_warrior(&shard, &account, "Unranked", HUMAN);
+    let mut wire = enter_test_character(&shard, ranked);
     set_honor(&shard, ranked, "2050.0", 0, 0);
     set_honor(&shard, ranked, "0.0", 0, 0);
     // Resting, the logout is instant.
@@ -547,8 +555,8 @@ fn the_character_list_marks_a_character_that_has_held_an_honor_rank() {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn killing_a_grey_civilian_is_a_dishonorable_kill_that_costs_rank_points() {
     let (shard, account) = realm("honor-civilian");
-    let killer = character(&shard, &account, "Killer", HUMAN);
-    let mut wire = enter(&shard, killer);
+    let killer = create_warrior(&shard, &account, "Killer", HUMAN);
+    let mut wire = enter_test_character(&shard, killer);
     shard.assert_call("debug_set_level", &[&killer.to_string(), "60"]);
     // 2050 rank points are the second rank, byte 6; a level 60 killer loses 100 of them.
     set_honor(&shard, killer, "2050.0", 0, 0);
@@ -583,7 +591,7 @@ fn killing_a_grey_civilian_is_a_dishonorable_kill_that_costs_rank_points() {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_civilian_that_yields_experience_is_no_dishonorable_kill() {
     let (shard, account) = realm("honor-civilian-xp");
-    let killer = character(&shard, &account, "Killer", HUMAN);
+    let killer = create_warrior(&shard, &account, "Killer", HUMAN);
     spawn(&shard, killer);
     shard.assert_sql(&format!(
         "UPDATE game_creature_template SET civilian = true WHERE entry = {TEST_WOLF_ENTRY}"
@@ -602,8 +610,8 @@ fn a_civilian_that_yields_experience_is_no_dishonorable_kill() {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn killing_a_racial_leader_is_an_honorable_kill_worth_488() {
     let (shard, account) = realm("honor-leader");
-    let killer = character(&shard, &account, "Killer", HUMAN);
-    let mut wire = enter(&shard, killer);
+    let killer = create_warrior(&shard, &account, "Killer", HUMAN);
+    let mut wire = enter_test_character(&shard, killer);
     shard.assert_sql(&format!(
         "UPDATE game_creature_template SET racial_leader = true WHERE entry = {TEST_WOLF_ENTRY}"
     ));
@@ -624,8 +632,8 @@ fn killing_a_racial_leader_is_an_honorable_kill_worth_488() {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_rank_shows_to_viewers_at_world_entry_and_honor_answers_a_friends_inspect() {
     let (shard, account) = realm("honor-inspect");
-    let ranked = character(&shard, &account, "Ranked", HUMAN);
-    let friend = character(&shard, &account, "Friend", HUMAN);
+    let ranked = create_warrior(&shard, &account, "Ranked", HUMAN);
+    let friend = create_warrior(&shard, &account, "Friend", HUMAN);
     // 5200 rank points are the third rank, byte 7, 200 of 5000 points into it: bar 10.
     set_honor(&shard, ranked, "5200.0", 20, 3000);
     shard.assert_sql(&format!(
@@ -637,7 +645,7 @@ fn a_rank_shows_to_viewers_at_world_entry_and_honor_answers_a_friends_inspect() 
         7,
         "world entry stamps the rank byte before viewers build the CREATE"
     );
-    let mut wire = enter(&shard, friend);
+    let mut wire = enter_test_character(&shard, friend);
     wire.drain_packets();
 
     wire.call(
@@ -666,10 +674,10 @@ fn a_rank_shows_to_viewers_at_world_entry_and_honor_answers_a_friends_inspect() 
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_day_roll_moves_todays_kills_and_honor_to_yesterday() {
     let (shard, account) = realm("honor-day");
-    let killer = character(&shard, &account, "Killer", HUMAN);
-    let victim = character(&shard, &account, "Victim", ORC);
+    let killer = create_warrior(&shard, &account, "Killer", HUMAN);
+    let victim = create_warrior(&shard, &account, "Victim", ORC);
     spawn(&shard, killer);
-    spawn_beside(&shard, victim, killer, 2.0);
+    spawn_character_beside(&shard, victim, killer, 2.0);
     rivals(&shard, &[killer], &[victim]);
     kill(&shard, killer, victim);
 
@@ -696,10 +704,10 @@ fn a_day_roll_moves_todays_kills_and_honor_to_yesterday() {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn the_weekly_pass_ranks_each_team_and_turns_standings_into_rank_points() {
     let (shard, account) = realm("honor-week");
-    let first = character(&shard, &account, "First", HUMAN);
-    let second = character(&shard, &account, "Second", HUMAN);
-    let idle = character(&shard, &account, "Idle", HUMAN);
-    let horde = character(&shard, &account, "Horde", ORC);
+    let first = create_warrior(&shard, &account, "First", HUMAN);
+    let second = create_warrior(&shard, &account, "Second", HUMAN);
+    let idle = create_warrior(&shard, &account, "Idle", HUMAN);
+    let horde = create_warrior(&shard, &account, "Horde", ORC);
     spawn(&shard, first);
     set_honor(&shard, first, "0.0", 20, 1000);
     set_honor(&shard, second, "0.0", 20, 400);
@@ -744,8 +752,8 @@ fn the_weekly_pass_ranks_each_team_and_turns_standings_into_rank_points() {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn the_operator_can_set_the_weekly_kill_minimum_decay_and_faction_pool() {
     let (shard, account) = realm("honor-settings");
-    let ranked = character(&shard, &account, "Ranked", HUMAN);
-    let idle = character(&shard, &account, "Idle", HUMAN);
+    let ranked = create_warrior(&shard, &account, "Ranked", HUMAN);
+    let idle = create_warrior(&shard, &account, "Idle", HUMAN);
     shard.assert_call("set_honor_config", &["0", "2", "5", "0.1", "2", "false"]);
     set_honor(&shard, ranked, "0.0", 5, 1000);
     set_honor(&shard, idle, "10000.0", 4, 2000);
@@ -770,9 +778,9 @@ fn the_operator_can_set_the_weekly_kill_minimum_decay_and_faction_pool() {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn city_protector_uses_the_best_stored_standing_per_race_before_the_weekly_flush() {
     let (shard, account) = realm("honor-title");
-    let first = character(&shard, &account, "First", HUMAN);
-    let second = character(&shard, &account, "Second", HUMAN);
-    let orc = character(&shard, &account, "Orcish", ORC);
+    let first = create_warrior(&shard, &account, "First", HUMAN);
+    let second = create_warrior(&shard, &account, "Second", HUMAN);
+    let orc = create_warrior(&shard, &account, "Orcish", ORC);
     spawn(&shard, first);
     spawn(&shard, second);
     let title = |guid| {
@@ -902,65 +910,8 @@ fn realm(name: &str) -> (Standalone, String) {
     (shard, account)
 }
 
-fn character(shard: &Standalone, account: &str, name: &str, race: &str) -> u64 {
-    shard.assert_call(
-        "create_character",
-        &[
-            account,
-            &format!("\"{name}\""),
-            race,
-            "1",
-            "0",
-            "0",
-            "0",
-            "0",
-            "0",
-            "0",
-        ],
-    );
-    number(
-        &shard.query_rows(&format!(
-            "SELECT guid FROM game_character WHERE name = '{name}'"
-        ))[0],
-        "guid",
-    )
-}
-
-fn enter(shard: &Standalone, guid: u64) -> ReducerConnection {
-    let mut connection = shard.connect_reducers(&["SELECT * FROM game_native_packet"]);
-    connection.call("native_world_open", json!([42])).unwrap();
-    connection
-        .call("debug_native_enter_world", json!([guid]))
-        .unwrap();
-    connection
-}
-
 fn spawn(shard: &Standalone, guid: u64) {
     shard.assert_call("debug_spawn_player_entity", &[&guid.to_string()]);
-}
-
-fn position(shard: &Standalone, guid: u64) -> (u32, f32, f32, f32) {
-    let row = shard
-        .query_rows(&format!(
-            "SELECT map_id, x, y, z FROM game_world_entity WHERE guid = {guid}"
-        ))
-        .remove(0);
-    (
-        number(&row, "map_id"),
-        number(&row, "x"),
-        number(&row, "y"),
-        number(&row, "z"),
-    )
-}
-
-/// Brings `guid` into the world `offset` yards along +x from `anchor`, whatever its race's start.
-fn spawn_beside(shard: &Standalone, guid: u64, anchor: u64, offset: f32) {
-    let (map_id, x, y, z) = position(shard, anchor);
-    shard.assert_sql(&format!(
-        "UPDATE game_character SET map_id = {map_id}, x = {}, y = {y}, z = {z} WHERE guid = {guid}",
-        x + offset
-    ));
-    spawn(shard, guid);
 }
 
 /// Makes the two sides hostile and flags the Horde side, so the Alliance side may attack it.
@@ -1007,25 +958,6 @@ fn flag(shard: &Standalone, guid: u64) {
         "UPDATE game_world_entity SET unit_flags = {} WHERE guid = {guid}",
         flags | unit_flags::PVP
     ));
-}
-
-fn group(shard: &Standalone, members: &[u64]) {
-    shard.insert_row(
-        "game_group",
-        &[("group_id", &GROUP), ("leader_guid", &members[0])],
-    );
-    let no_identity = format!("0x{}", "00".repeat(32));
-    for (id, character_guid) in (GROUP * 1_000..).zip(members) {
-        shard.insert_row(
-            "game_group_member",
-            &[
-                ("id", &id),
-                ("group_id", &GROUP),
-                ("character_guid", character_guid),
-                ("owner_identity", &no_identity),
-            ],
-        );
-    }
 }
 
 /// A damage spell that kills a level 1 Character in a cast or two.
@@ -1200,13 +1132,6 @@ fn tagged_wolf(shard: &Standalone, killer: u64) -> u64 {
     wolf
 }
 
-fn kill_wolf(shard: &Standalone, killer: u64) {
-    shard.assert_call(
-        "debug_kill_nearest",
-        &[&killer.to_string(), &TEST_WOLF_ENTRY.to_string()],
-    );
-}
-
 fn set_honor(shard: &Standalone, guid: u64, rank_points: &str, week_kills: u32, week_honor: u32) {
     shard.assert_call(
         "debug_set_honor",
@@ -1266,7 +1191,7 @@ fn packets_until(wire: &mut ReducerConnection, wanted: &(u16, Vec<u8>)) -> Vec<(
 fn vendor_stage(name: &str) -> (Standalone, u64, u64) {
     let (shard, account) = realm(name);
     shard.assert_call("debug_seed_scenario_fixtures", &[]);
-    let buyer = character(&shard, &account, "Buyer", HUMAN);
+    let buyer = create_warrior(&shard, &account, "Buyer", HUMAN);
     spawn(&shard, buyer);
     shard.assert_call(
         "debug_spawn_at_feet",

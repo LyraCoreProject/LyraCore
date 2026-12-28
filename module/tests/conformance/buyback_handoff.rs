@@ -1,6 +1,6 @@
 use super::*;
 use crate::support::{
-    authenticate_conformance_account, create_human_warrior, database_identity, spawn_at_feet,
+    authenticate_conformance_account, create_warrior, database_identity, spawn_at_feet,
     CONFORMANCE_PROOF,
 };
 use lyracore_package_delta::fixture_ids::{FIXTURE_BLADE, FIXTURE_JERKY, SCENARIO_VENDOR_ENTRY};
@@ -686,7 +686,7 @@ fn refuse_conflicting_buyback(location: &str) {
             "UPDATE game_item_instance SET guid = {item} WHERE guid = {duplicate}"
         ));
     } else {
-        let other = create_human_warrior(&destination, "1", "Other");
+        let other = create_warrior(&destination, "1", "Other", "1");
         destination.assert_call("debug_spawn_player_entity", &[&other.to_string()]);
         let duplicate = grant(&destination, other, FIXTURE_BLADE, 1);
         destination.assert_sql(&format!(
@@ -763,7 +763,7 @@ fn incoming_buyback_guid_conflicts_with_payload() {
 fn transported_buyback_text_is_remapped_and_each_reference_is_released_once() {
     let (source, mut source_connection, guid, vendor) = stage("buyback-text-source");
     let item = grant(&source, guid, FIXTURE_BLADE, 1);
-    let other = create_human_warrior(&source, "1", "Other");
+    let other = create_warrior(&source, "1", "Other", "1");
     source.assert_call("debug_spawn_player_entity", &[&other.to_string()]);
     let kept = grant(&source, other, FIXTURE_BLADE, 1);
     source.insert_row(

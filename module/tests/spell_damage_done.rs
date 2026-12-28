@@ -1,5 +1,7 @@
 mod support;
 
+use support::entity_health as unit_health;
+
 use lyracore_package_delta::fixture_ids::TEST_WOLF_ENTRY;
 use lyracore_package_delta::packed_spell_effect_id;
 use lyracore_shared::spell::taxonomy::{
@@ -58,18 +60,7 @@ fn stage() -> (Standalone, u64) {
     shard.assert_sql(&format!(
         "UPDATE game_world_entity SET godmode = true WHERE guid = {PLAYER}"
     ));
-    shard.assert_call(
-        "debug_spawn_at_feet",
-        &["1", &TEST_WOLF_ENTRY.to_string(), "1.0"],
-    );
-    let wolf = shard
-        .query_rows(&format!(
-            "SELECT guid FROM game_world_entity WHERE entry = {TEST_WOLF_ENTRY}"
-        ))
-        .iter()
-        .filter_map(|row| row["guid"].parse::<u64>().ok())
-        .max()
-        .expect("the spawned wolf must exist");
+    let wolf = support::spawn_at_feet(&shard, 1, TEST_WOLF_ENTRY, "1.0");
     let unit_bytes_0: u32 = shard.query_rows(&format!(
         "SELECT unit_bytes_0 FROM game_world_entity WHERE guid = {wolf}"
     ))[0]["unit_bytes_0"]
@@ -659,15 +650,6 @@ fn flag(shard: &Standalone, source: i32, misc: i32, points: i32) -> u32 {
 
 fn apply_flag(shard: &Standalone, unit: u64, spell: u32) {
     shard.assert_call("debug_force_cast", &[&unit.to_string(), &spell.to_string()]);
-}
-
-fn unit_health(shard: &Standalone, unit: u64) -> u32 {
-    support::number(
-        &shard.query_rows(&format!(
-            "SELECT health FROM game_world_entity WHERE guid = {unit}"
-        ))[0],
-        "health",
-    )
 }
 
 #[test]

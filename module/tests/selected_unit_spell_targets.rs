@@ -1,5 +1,7 @@
 mod support;
 
+use support::entity_health as health;
+
 use lyracore_package_delta::fixture_ids::TEST_WOLF_ENTRY;
 use lyracore_package_delta::packed_spell_effect_id;
 use lyracore_shared::constants::type_mask;
@@ -191,7 +193,7 @@ fn stage(name: &str) -> Standalone {
             ("enemy_group", &2),
         ],
     );
-    set_faction(&shard, CHARACTER, CHARACTER_FACTION);
+    support::set_entity_faction(&shard, CHARACTER, CHARACTER_FACTION);
     insert_heal(&shard, SUBGROUP_HEAL, T_TARGET_SUBGROUP, 0, RADIUS_YD, 0);
     insert_heal(
         &shard,
@@ -228,13 +230,13 @@ fn character(shard: &Standalone, name: &str, class: u8, offset: f32) -> u64 {
         ))[0],
         "guid",
     );
-    let (map_id, x, y, z) = caster_position(shard);
+    let (map_id, x, y, z) = support::entity_position(shard, CHARACTER);
     shard.assert_sql(&format!(
         "UPDATE game_character SET map_id = {map_id}, x = {}, y = {y}, z = {z} WHERE guid = {guid}",
         x + offset
     ));
     shard.assert_call("debug_spawn_player_entity", &[&guid.to_string()]);
-    set_faction(shard, guid, CHARACTER_FACTION);
+    support::set_entity_faction(shard, guid, CHARACTER_FACTION);
     wound(shard, guid, MAX_HEALTH / 2);
     guid
 }
@@ -242,7 +244,7 @@ fn character(shard: &Standalone, name: &str, class: u8, offset: f32) -> u64 {
 /// A wounded pet of `owner`, as `pet_guid_for` names a player's pet.
 fn pet(shard: &Standalone, owner: u64, offset: f32) -> u64 {
     let pet = guid::character_pet(owner);
-    let (map_id, x, y, z) = caster_position(shard);
+    let (map_id, x, y, z) = support::entity_position(shard, CHARACTER);
     let no_identity = format!("0x{}", "00".repeat(32));
     shard.insert_row(
         "game_world_entity",
@@ -316,28 +318,8 @@ fn spawn_wolf(shard: &Standalone, offset: f32) -> u64 {
     shard.assert_sql(&format!(
         "UPDATE game_world_entity SET simulation_indexed = false, level = 60 WHERE guid = {wolf}"
     ));
-    set_faction(shard, wolf, CHARACTER_FACTION);
+    support::set_entity_faction(shard, wolf, CHARACTER_FACTION);
     wolf
-}
-
-fn caster_position(shard: &Standalone) -> (u32, f32, f32, f32) {
-    let row = shard
-        .query_rows(&format!(
-            "SELECT map_id, x, y, z FROM game_world_entity WHERE guid = {CHARACTER}"
-        ))
-        .remove(0);
-    (
-        number(&row, "map_id"),
-        number(&row, "x"),
-        number(&row, "y"),
-        number(&row, "z"),
-    )
-}
-
-fn set_faction(shard: &Standalone, guid: u64, faction: u32) {
-    shard.assert_sql(&format!(
-        "UPDATE game_world_entity SET faction_template = {faction} WHERE guid = {guid}"
-    ));
 }
 
 fn wound(shard: &Standalone, guid: u64, missing: u32) {
@@ -392,17 +374,6 @@ fn cast_at(shard: &Standalone, spell_id: u32, target: u64) {
             &target.to_string(),
         ],
     );
-}
-
-fn health(shard: &Standalone, guid: u64) -> u32 {
-    number(
-        &shard
-            .query_rows(&format!(
-                "SELECT health FROM game_world_entity WHERE guid = {guid}"
-            ))
-            .remove(0),
-        "health",
-    )
 }
 
 /// Casts `spell_id` at `target` and reports which of `watched` it healed.
