@@ -17,6 +17,8 @@ const DEEP_WOUNDS_RANK_3: u32 = 12868;
 const DEEP_WOUNDS_BLEED: u32 = 12721;
 // vmangos SpellDamageClass.
 const DAMAGE_CLASS_MELEE: u8 = 2;
+// vmangos SPELL_ATTR_NO_ACTIVE_DEFENSE: the target cannot dodge, parry or block it.
+const NO_ACTIVE_DEFENSE: u32 = 0x0020_0000;
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
@@ -86,6 +88,10 @@ fn deep_wounds_bleeds_for_the_average_with_the_fraction_of_the_attack_power_bonu
     let wolf = level_one_warrior_beside_a_wolf(&mut shard);
     stage_spell(&shard, DEEP_WOUNDS_RANK_3, E_SCRIPTED);
     stage_spell(&shard, DEEP_WOUNDS_BLEED, A_PERIODIC_DAMAGE);
+    shard.assert_sql(&format!(
+        "UPDATE game_spell SET attributes = {NO_ACTIVE_DEFENSE} \
+         WHERE spell_id = {DEEP_WOUNDS_RANK_3} OR spell_id = {DEEP_WOUNDS_BLEED}"
+    ));
     shard.assert_sql(&format!(
         "UPDATE game_spell SET duration_ms = 12000 WHERE spell_id = {DEEP_WOUNDS_BLEED}"
     ));
