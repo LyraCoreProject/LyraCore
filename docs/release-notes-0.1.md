@@ -172,10 +172,11 @@ those edits.
   and 64 ms at the 95th percentile. We have not tested more players than that.
 - In Orgrimmar, a pet can lose its owner where a walkway crosses a street
   ([#2211](https://github.com/LyraCoreProject/LyraCore/issues/2211)).
-- Charge still says "No path" at some targets that stand against a wall, and a creature may not reach them
-  ([#2210](https://github.com/LyraCoreProject/LyraCore/issues/2210)).
+- A creature that stands in a niche of a wall, or has to run a long way round, may not reach a player who
+  stands against that wall. It then stays where it is.
 - Pets that follow running owners cost much server time, above all in Stormwind
-  ([#2051](https://github.com/LyraCoreProject/LyraCore/issues/2051)). 0.1.1 does not improve this.
+  ([#2051](https://github.com/LyraCoreProject/LyraCore/issues/2051)). 0.1.2 improves this in open country,
+  and only a little in Stormwind.
 - Party and raid Auras in a full raid take a noticeable part of one processor core
   ([#2053](https://github.com/LyraCoreProject/LyraCore/issues/2053)).
 - Holiday fireworks shows do not launch rockets.
@@ -302,13 +303,15 @@ steps.
 - Pets keep up with their owners in Stormwind. In 0.1.1 they ran into walls and fell far behind. In
   Orgrimmar they keep up on more streets than before, but [not on
   all](https://github.com/LyraCoreProject/LyraCore/issues/2211). **Action:** most of this needs a new
-  import, which is optional. After it, Charge can say "No path" at some targets against a city wall, [as
-  in smaller towns](https://github.com/LyraCoreProject/LyraCore/issues/2210).
+  import, which is optional. After it, Charge found a path at all eight city walls that we tried.
   ([#2196](https://github.com/LyraCoreProject/LyraCore/pull/2196))
-- Warriors can Charge most targets that stand beside a wall, and creatures reach a player there more often.
-  In 0.1.1 Charge said "No path" at most of them. At [some
-  places](https://github.com/LyraCoreProject/LyraCore/issues/2210) it still does.
-  ([#2223](https://github.com/LyraCoreProject/LyraCore/pull/2223))
+- Warriors can Charge targets that stand beside a wall or on a low ledge, and creatures reach a player there
+  more often. In 0.1.1 Charge said "No path" at most of them.
+  ([#2223](https://github.com/LyraCoreProject/LyraCore/pull/2223),
+  [#2231](https://github.com/LyraCoreProject/LyraCore/pull/2231))
+- Charge, Intercept and Feral Charge start the attack when you arrive, if you still have the target
+  selected. In 0.1.1 you had to start it yourself.
+  ([#2239](https://github.com/LyraCoreProject/LyraCore/pull/2239))
 - A Character knows the flight points of its race's capital from the start. A Character that already exists
   gets the missing ones at its next login. In 0.1.1 you had to visit each flight master first.
   ([#2222](https://github.com/LyraCoreProject/LyraCore/pull/2222))
@@ -323,6 +326,12 @@ steps.
 - A creature that another creature attacks fights back, unless it is passive. In 0.1.1 it stood still,
   so creatures that you escort were safer than they should be.
   ([#2201](https://github.com/LyraCoreProject/LyraCore/pull/2201))
+
+### Speed
+
+- Pets that follow running players cost less server time. With 20 pets, the follow checks take about half
+  the time in Elwynn Forest and 8% less in Stormwind. The clients near them receive fewer movement packets.
+  ([#2238](https://github.com/LyraCoreProject/LyraCore/pull/2238))
 
 ### Connections
 

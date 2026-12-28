@@ -33,8 +33,7 @@ the file and start the Host again.
 ### Optional: import again for pets in cities
 
 In Stormwind, Orgrimmar and some other places, pets and creatures plan their routes on the streets only
-after a new import. The old world data still works, and pets then run into walls as before. After the new
-import, Charge can say "No path" at some targets that stand against a city wall. The steps, and
+after a new import. The old world data still works, and pets then run into walls as before. The steps, and
 what a new import removes, are the same as [for 0.1.1](#optional-import-again).
 
 ## From 0.1.0 to 0.1.1
