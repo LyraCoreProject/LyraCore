@@ -1,3 +1,4 @@
+from check_setup import expect_refusal
 from package_groups import character_rows, package_character, shards
 
 
@@ -16,12 +17,8 @@ def check(host):
 
     def refused(reducer, args):
         before = state()
-        try:
+        with expect_refusal('OtherPartition', f'{reducer} reported success for a destination on another World'):
             host.call(reducer, args, database=east)
-        except RuntimeError as error:
-            assert 'OtherPartition' in str(error), str(error)
-        else:
-            raise AssertionError(f'{reducer} reported success for a destination on another World')
         assert state() == before, 'refused relocation changed Character state'
         assert not host.rows(f'SELECT guid FROM game_character WHERE guid = {guid}', west)
 

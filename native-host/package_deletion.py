@@ -1,24 +1,13 @@
 import struct
 
-from headless import creates
+from check_setup import enter_east_character, expect_refusal, set_sessionless_consent
 from package_groups import character_rows, package_character, shards
 
 
 def gm_create_guild(host, world, leader):
     account = host.account('GUILDMAKER')
     host.sql(f'UPDATE game_account SET gm_level = 1 WHERE id = {account.id}')
-    client = host.connect(account.username)
-    assert client.read()[0] == 0x1ee
-    host.call('operator_set_character_start_map', [1, 1, 0])
-    client.send(0x36, b'Guildmaker\0' + bytes([1, 1, 0, 0, 0, 0, 0, 0, 0]))
-    assert client.read() == (0x3a, b'\x2e')
-    guid = host.rows("SELECT guid FROM game_character WHERE name = 'Guildmaker'", world)[0][0]
-    host.sql(f'UPDATE game_character SET x = 0, y = 0, z = 0 WHERE guid = {guid}', world)
-    client.send(0x3d, struct.pack('<Q', guid))
-    packets = []
-    while guid not in creates(packets):
-        packets.append(client.read())
-    client.collect()
+    client, guid = enter_east_character(host, account, world, 'Guildmaker')
     client.send(0x95, struct.pack('<II', 0, 7) + f'.guild create {leader} "Retirement Guild"'.encode() + b'\0')
     host.wait_until(lambda: host.rows("SELECT guild_id FROM game_guild WHERE name = 'Retirement Guild'"),
                     'guild creation did not reach the Realm')
@@ -51,18 +40,13 @@ def check(host):
 
     def refused(package, guid, shard, reason):
         before = state(guid, shard)
-        try:
+        with expect_refusal(reason, 'Package deletion was accepted'):
             host.call('debug_delete_package_character', [package, guid], database=shard)
-            raise AssertionError('Package deletion was accepted')
-        except RuntimeError as error:
-            assert reason in str(error), str(error)
         assert state(guid, shard) == before, 'refused deletion changed the Character'
 
     refused('other', beta, west, 'another Package')
     refused('companions', alpha, east, 'Guild Leader')
-    host.call('debug_set_sessionless_action_consent', [beta, False], database=west)
-    host.wait_until(lambda: host.rows(f'SELECT active FROM game_package_party_authority WHERE guid = {beta}') == [[False]],
-                    'revoked consent did not settle')
+    set_sessionless_consent(host, west, beta, False, 'revoked consent did not settle')
     host.call('operator_remove_peer_shard', [host.identity(west)])
     host.call('debug_delete_package_character', ['companions', beta], database=west)
     assert state(beta, west) == [[], [], []]

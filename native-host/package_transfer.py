@@ -1,3 +1,4 @@
+from check_setup import expect_refusal, set_sessionless_consent
 from package_groups import enter, package_character, shards
 
 
@@ -65,14 +66,10 @@ def check(host):
         assert all(not host.rows('SELECT connection_id FROM game_native_player', shard) for shard in worlds)
 
     host.call('debug_set_sessionless_action_consent', [alpha, False], database=east)
-    try:
+    with expect_refusal('disabled', 'revoked consent allowed relocation'):
         request(east, alpha, forward)
-        raise AssertionError('revoked consent allowed relocation')
-    except RuntimeError as error:
-        assert 'disabled' in str(error)
     assert not host.rows('SELECT id FROM game_package_relocation', east)
-    host.call('debug_set_sessionless_action_consent', [alpha, True], database=east)
-    host.wait_until(lambda: host.rows(f'SELECT active FROM game_package_party_authority WHERE guid = {alpha}') == [[True]], 'consent did not arrive')
+    set_sessionless_consent(host, east, alpha, True, 'consent did not arrive')
     host.call('provision_account', ['CONFLICT', [0] * 32, [1] * 32], database=west)
     conflict = host.rows("SELECT id FROM game_account WHERE username = 'CONFLICT'", west)[0][0]
     host.sql(f'UPDATE game_account SET id = {owner} WHERE id = {conflict}', west)
@@ -83,31 +80,22 @@ def check(host):
     host.sql(f'DELETE FROM game_account WHERE id = {owner}', west)
     take(east, refused)
     for shard in (None, *worlds):
-        try:
+        with expect_refusal('Peer Shard', 'non-Peer relocation was accepted'):
             host.call('idc_package_relocation', [[]], database=shard)
-            raise AssertionError('non-Peer relocation was accepted')
-        except RuntimeError as error:
-            assert 'Peer Shard' in str(error)
     host.call('operator_remove_peer_shard', [host.identity(west)])
     crossing = request(east, alpha, forward)
     host.wait_until(lambda: not host.rows(f'SELECT guid FROM game_character WHERE guid = {alpha}', east),
                     'import did not commit before directory settlement', timeout=20)
     assert host.rows(f'SELECT character_guid FROM game_transfer_in WHERE character_guid = {alpha}', west) == [[alpha]]
     assert not host.rows(f'SELECT guid FROM game_world_entity WHERE guid = {alpha}', west)
-    try:
+    with expect_refusal('Character unavailable', 'deletion removed an imported Character before release'):
         host.call('debug_delete_package_character', ['test_fixture', alpha], database=west)
-        raise AssertionError('deletion removed an imported Character before release')
-    except RuntimeError as error:
-        assert 'Character unavailable' in str(error), str(error)
     assert host.rows(f'SELECT guid FROM game_character WHERE guid = {alpha}', west) == [[alpha]]
     assert host.rows(f'SELECT character_guid FROM game_transfer_in WHERE character_guid = {alpha}', west) == [[alpha]]
     host.call('debug_take_package_relocation', ['test_fixture', crossing], database=east)
     assert host.rows(f'SELECT result FROM game_package_relocation WHERE id = {crossing}', east)[0][0][0] == 0
-    try:
+    with expect_refusal('relocation is pending', 'teardown discarded a pending relocation'):
         host.call('teardown_package', ['test_fixture'], database=east)
-        raise AssertionError('teardown discarded a pending relocation')
-    except RuntimeError as error:
-        assert 'relocation is pending' in str(error)
     host.restart()
     for world in worlds:
         host.rows('SELECT guid FROM game_character', world)
@@ -115,11 +103,8 @@ def check(host):
     assert not host.rows(f'SELECT guid FROM game_world_entity WHERE guid = {alpha}', west)
     host.call('operator_add_peer_shard', [host.identity(west), west])
     arrived(east, west, alpha, crossing)
-    try:
+    with expect_refusal('another Package', 'another Package consumed the relocation result'):
         host.call('debug_take_package_relocation', ['other', crossing], database=east)
-        raise AssertionError('another Package consumed the relocation result')
-    except RuntimeError as error:
-        assert 'another Package' in str(error)
     assert sorted(host.rows(f'SELECT guid, entry, slot, stack_count FROM game_item_instance WHERE owner_guid = {alpha}', west)) == sorted(inventory)
     assert host.rows(f'SELECT package_name FROM game_package_account WHERE account_id = {owner}', west) == [['test_fixture']]
     host.restart()
