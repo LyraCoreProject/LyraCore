@@ -158,8 +158,10 @@ pub(crate) fn walkable(ctx: &ReducerContext, map_id: u32, x: f32, y: f32) -> Opt
 fn floor_along(
     from: PathPoint,
     to: PathPoint,
+    max_drop: f32,
     mut floor: impl FnMut(PathPoint) -> Option<f32>,
 ) -> Option<f32> {
+    let allowed = -max_drop..=nav::WALK_STEP_UP;
     let (dx, dy, dz) = (to.0 - from.0, to.1 - from.1, to.2 - from.2);
     let steps = (dx.hypot(dy) / nav::NAV_RES).ceil().max(1.) as u32;
     let mut z = from.2;
@@ -167,7 +169,7 @@ fn floor_along(
         let t = i as f32 / steps as f32;
         let sample = floor((from.0 + dx * t, from.1 + dy * t, z))?;
         let expected = from.2 + dz * t;
-        if (sample - z).abs() > nav::WALK_STEP_UP || (sample - expected).abs() > nav::WALK_STEP_UP {
+        if !allowed.contains(&(sample - z)) || !allowed.contains(&(sample - expected)) {
             return None;
         }
         z = sample;
@@ -181,9 +183,11 @@ fn contact_spot(
     mut floor: impl FnMut(PathPoint) -> Option<f32>,
     mut clear: impl FnMut(PathPoint, PathPoint) -> bool,
 ) -> Option<PathPoint> {
+    // We sample out from the victim. The mover can stop below a ledge without climbing it.
+    const MAX_LEDGE_HEIGHT: f32 = 1.1;
     let target = (target.0, target.1, floor(target)?);
     nav::nearby_walkable(fetch, (target.0, target.1), 4.0, |(x, y)| {
-        let z = floor_along(target, (x, y, target.2), &mut floor)?;
+        let z = floor_along(target, (x, y, target.2), MAX_LEDGE_HEIGHT, &mut floor)?;
         clear(target, (x, y, z)).then_some((x, y, z))
     })
 }
@@ -943,7 +947,7 @@ impl RoutePath {
         };
         if clear(goal, end)
             && ((end.2 - goal.2).abs() <= nav::WALK_STEP_UP
-                || floor_along(goal, end, floor).is_some())
+                || floor_along(goal, end, nav::WALK_STEP_UP, floor).is_some())
         {
             RouteStatus::Partial
         } else {
@@ -2020,6 +2024,24 @@ mod tests {
         assert!(route.reaches((20., 0., 7.5)));
         assert!(!route.reaches((20., 0., 42.5)));
         assert!(!route.reaches((25., 0., 7.5)));
+    }
+
+    #[test]
+    fn contact_can_stop_below_a_one_yard_ledge() {
+        let at = |i| nav::sub_center(510, i, WALK_DIM);
+        let mut cell = open(8.);
+        cell.walk.fill(0);
+        walk_set(&mut cell.walk, 33, 30, true);
+        let mut fetch = |_, _| Some(cell.clone());
+        let mut contact = |height: f32, clear| {
+            let target = (at(30), at(30), 8. + height);
+            let floor = |(x, _, _)| Some(if x > at(31) { target.2 } else { 8. });
+            contact_spot(&mut fetch, target, floor, |_, _| clear)
+        };
+        assert_eq!(contact(1., true).map(|p| p.2), Some(8.));
+        assert_eq!(contact(1.2, true), None);
+        assert_eq!(contact(-1., true), None);
+        assert_eq!(contact(1., false), None);
     }
 
     #[test]
