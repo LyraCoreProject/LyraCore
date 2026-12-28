@@ -261,6 +261,7 @@ struct Scenario {
     threat: RefCell<HashMap<(u64, u64), i64>>,
     standings: RefCell<HashMap<u64, SourceStanding>>,
     taunts: RefCell<HashMap<u64, u64>>,
+    pending_follow: Option<u64>,
     pet_owners: RefCell<HashMap<u64, u64>>,
     eventai_charmers: HashMap<u64, u64>,
     eventai_totems: HashSet<u64>,
@@ -4777,6 +4778,7 @@ impl PetSink for Scenario {
                     0,
                 ));
                 scope.covers(c.instance_id).then_some(Pet {
+                    follow_pending: self.pending_follow == Some(*guid) && self.has_leg(*guid),
                     guid: *guid,
                     at: self.drawn_of(*guid, c),
                     map_id: c.map_id,
@@ -9337,6 +9339,22 @@ fn an_attack_order_wins_over_the_owners_fight_and_a_stale_one_is_dropped() {
         [PetEffect::OrderCleared(HUNTER), PetEffect::Took(IMP, WOLF)],
         "an order whose foe died is dropped"
     );
+}
+
+#[test]
+fn pet_follow_does_not_search_twice_while_a_check_is_pending() {
+    let mut w = warlock_and_imp(p(-14.0, 3.0, 10.0));
+    let tick = w.tick(true, catch_all());
+    pet_behavior(&mut w, &tick, &[IMP]);
+    w.pending_follow = Some(IMP);
+    w.advance_clock(200_000);
+    let tick = w.tick(true, catch_all());
+    pet_behavior(&mut w, &tick, &[IMP]);
+    assert_eq!(w.searches.borrow().len(), 1);
+    assert_eq!(w.effects().len(), 1);
+    w.pending_follow = None;
+    pet_behavior(&mut w, &tick, &[IMP]);
+    assert_eq!(w.searches.borrow().len(), 2);
 }
 
 #[test]
