@@ -155,6 +155,91 @@ pub(crate) fn walkable(ctx: &ReducerContext, map_id: u32, x: f32, y: f32) -> Opt
     Some(nav::walk_get(&chunk.walk, nx, ny))
 }
 
+fn contact_spot(
+    fetch: &mut impl FnMut(u16, u16) -> Option<NavCellData>,
+    target: (f32, f32, f32),
+    mut floor: impl FnMut(f32, f32) -> Option<f32>,
+    mut clear: impl FnMut((f32, f32, f32)) -> bool,
+) -> Option<(f32, f32, f32)> {
+    nav::nearby_walkable(fetch, (target.0, target.1), 4.0, |(x, y)| {
+        let (dx, dy) = (x - target.0, y - target.1);
+        let steps = (dx.hypot(dy) / nav::NAV_RES).ceil().max(1.) as u32;
+        let mut z = target.2;
+        for i in 1..=steps {
+            let t = i as f32 / steps as f32;
+            z = floor(target.0 + dx * t, target.1 + dy * t)?;
+            if (z - target.2).abs() > nav::WALK_STEP_UP {
+                return None;
+            }
+        }
+        clear((x, y, z)).then_some((x, y, z))
+    })
+}
+
+pub(crate) fn charge_path(
+    ctx: &ReducerContext,
+    map_id: u32,
+    instance_id: u64,
+    start: (f32, f32, f32),
+    target: (f32, f32, f32),
+) -> RoutePath {
+    pursuit_path(
+        ctx,
+        map_id,
+        instance_id,
+        start,
+        target,
+        Some(target),
+        LEG_MAX_EXPANSIONS,
+    )
+}
+
+pub(crate) fn pursuit_path(
+    ctx: &ReducerContext,
+    map_id: u32,
+    instance_id: u64,
+    start: (f32, f32, f32),
+    aim: (f32, f32, f32),
+    victim: Option<(f32, f32, f32)>,
+    budget: u32,
+) -> RoutePath {
+    let route = |to| route_path_with_budget(ctx, map_id, instance_id, start, to, 0., budget);
+    let mut exact = route(aim);
+    let Some(target) = victim else { return exact };
+    if exact.step.status != RouteStatus::Blocked || exact.step.expansions != 0 {
+        return exact;
+    }
+    let spot = contact_spot(
+        &mut fetcher(ctx, map_id),
+        target,
+        |x, y| {
+            let z = crate::terrain::walking_z(ctx, map_id, instance_id, x, y, target.2, f32::NAN);
+            z.is_finite().then_some(z)
+        },
+        |node| clear_contact(ctx, map_id, instance_id, target, node),
+    );
+    let Some(spot) = spot else { return exact };
+    let fallback = route(spot);
+    if !fallback.reaches(spot) {
+        exact.step.expansions = fallback.step.expansions;
+        return exact;
+    }
+    fallback
+}
+
+fn clear_contact(
+    ctx: &ReducerContext,
+    map_id: u32,
+    instance_id: u64,
+    from: (f32, f32, f32),
+    to: (f32, f32, f32),
+) -> bool {
+    let a = [from.0, from.1, from.2 + nav::WALK_STEP_UP];
+    let b = [to.0, to.1, to.2 + nav::WALK_STEP_UP];
+    crate::vmap::collision_ray(ctx, map_id, instance_id, a, b).is_none()
+        && grid_los(ctx, map_id, from, to)
+}
+
 /// See `nav::walkable_spot`; `clear` means that no wall stands between `from` and the node.
 pub(crate) fn walkable_spot(
     ctx: &ReducerContext,
@@ -167,12 +252,7 @@ pub(crate) fn walkable_spot(
     if !nav_enabled(ctx) {
         return to;
     }
-    let clear = |(x, y)| {
-        let probe_z = from.2 + nav::WALK_STEP_UP;
-        let (a, b) = ([from.0, from.1, probe_z], [x, y, probe_z]);
-        crate::vmap::collision_ray(ctx, map_id, instance_id, a, b).is_none()
-            && grid_los(ctx, map_id, from, (x, y, from.2))
-    };
+    let clear = |(x, y)| clear_contact(ctx, map_id, instance_id, from, (x, y, from.2));
     nav::walkable_spot(
         &mut fetcher(ctx, map_id),
         (from.0, from.1),
@@ -801,6 +881,18 @@ pub struct RouteStep {
 pub struct RoutePath {
     pub step: RouteStep,
     pub points: Vec<(f32, f32, f32)>,
+}
+
+impl RoutePath {
+    fn reaches(&self, goal: (f32, f32, f32)) -> bool {
+        matches!(
+            self.step.status,
+            RouteStatus::Complete | RouteStatus::Direct
+        ) && self.step.clipping.is_none()
+            && self.points.last().is_some_and(|&(x, y, z)| {
+                (x - goal.0).hypot(y - goal.1) < 0.01 && (z - goal.2).abs() <= nav::WALK_STEP_UP
+            })
+    }
 }
 
 impl RouteStep {
@@ -1783,6 +1875,41 @@ mod tests {
             walk: vec![0xFF; WALK_BYTES],
             obs: vec![OBS_NONE; OBS_BYTES],
         }
+    }
+
+    #[test]
+    fn a_complete_grid_route_can_stop_short_or_on_another_floor() {
+        let mut route = RoutePath {
+            step: RouteStep::unmoved((0., 0.)),
+            points: vec![(20., 0., 7.5)],
+        };
+        route.step.status = RouteStatus::Complete;
+        assert!(route.reaches((20., 0., 7.5)));
+        assert!(!route.reaches((20., 0., 42.5)));
+        assert!(!route.reaches((25., 0., 7.5)));
+    }
+
+    #[test]
+    fn contact_stays_on_the_victims_floor_and_side_of_a_wall() {
+        let at = |i| nav::sub_center(510, i, WALK_DIM);
+        let target = (at(30), at(30), 8.);
+        let mut cell = open(8.);
+        cell.walk.fill(0);
+        for (x, y) in [(29, 30), (30, 32), (33, 30), (34, 30)] {
+            walk_set(&mut cell.walk, x, y, true);
+        }
+        let mut fetch = |_, _| Some(cell.clone());
+        let near_side = |(x, _, _)| x < target.0 + 0.1;
+        let floor = |_, y| Some(if y < at(31) { -20. } else { 8. });
+        let (x, y, z) = contact_spot(&mut fetch, target, floor, near_side).unwrap();
+        assert!((x - at(33)).hypot(y - at(30)) < 0.01);
+        assert_eq!(z, 8.);
+        assert_eq!(contact_spot(&mut fetch, target, floor, |_| false), None);
+        let gap = |x: f32, _| ((x - at(31)).abs() > 0.3).then_some(8.);
+        assert_eq!(
+            contact_spot(&mut fetch, target, gap, |(x, _, _)| x < at(32)),
+            None
+        );
     }
 
     #[test]

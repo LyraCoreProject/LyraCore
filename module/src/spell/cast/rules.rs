@@ -280,25 +280,14 @@ fn check_charge(
     {
         return Ok(());
     }
-    let route = crate::nav::route_path(
-        ctx,
-        caster.map_id,
-        caster.instance_id,
-        at.point(),
-        crate::world::position(ctx, target).point(),
-        0.0,
-    );
+    let to = crate::world::position(ctx, target).point();
+    let route = crate::nav::charge_path(ctx, caster.map_id, caster.instance_id, at.point(), to);
     let incomplete = matches!(
         route.step.status,
         crate::nav::RouteStatus::Partial | crate::nav::RouteStatus::Blocked
     );
     let ground = crate::terrain::snap_z(ctx, caster.map_id, caster.instance_id, at.x, at.y, at.z);
-    let mut last = at.point();
-    let mut length = 0.0;
-    for (x, y, z) in route.points {
-        length += ((x - last.0).powi(2) + (y - last.1).powi(2) + (z - last.2).powi(2)).sqrt();
-        last = (x, y, z);
-    }
+    let length = lyracore_shared::movement_path::length(at.point(), &route.points);
     if charge_path_refused(ground - at.z, incomplete, length, range) {
         return Err(CastGateRefusal::other(
             R::NoPath,

@@ -16,6 +16,11 @@ deliberate_deviations = [
 ]
 prerequisites = []
 [[tests]]
+path = "module/tests/charge.rs"
+function = "charge_lands_in_reach_of_a_target_in_a_wall_margin"
+rung = "durable_module"
+
+[[tests]]
 path = "module/src/spell/cast/resolve.rs"
 function = "combat_spell_range_has_a_strict_horizontal_edge_and_no_retry_allowance"
 rung = "unit"
@@ -1804,12 +1809,6 @@ description = "S08 For a nonempty target list with only immune misses, vMaNGOS f
 path = "module/src/spell/cast/resolve.rs"
 symbol = "whole_refusals"
 evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/Spell.cpp#L411-L428"
-
-[[known_gaps]]
-description = "Charge at a target that stands against a wall is refused with No path, because the path search needs the target's own point to be walkable. The reference ends the path at the nearest walkable point and refuses only when that is more than 7 yards away. Issue 2210."
-path = "module/src/spell/cast/rules.rs"
-symbol = "check_charge"
-evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/Spell.cpp#L5899-L5937"
 
 [vmangos]
 commit = "d9173eca3ea08dd985c52dabbcc826898d1d0b77"

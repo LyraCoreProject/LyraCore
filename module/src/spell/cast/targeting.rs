@@ -4929,7 +4929,7 @@ pub(super) fn charge_to_target(
             );
         }
     }
-    let mut route = crate::nav::route_path(ctx, caster.map_id, caster.instance_id, from, to, 0.0);
+    let mut route = crate::nav::charge_path(ctx, caster.map_id, caster.instance_id, from, to);
     if route.points.is_empty() || route.step.status == crate::nav::RouteStatus::Blocked {
         return;
     }

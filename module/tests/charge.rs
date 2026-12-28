@@ -148,6 +148,70 @@ fn charge(shard: &Standalone, wolf: u64) -> Row {
     leg(shard, &PLAYER.to_string())
 }
 
+fn stand_beside_wall(shard: &Standalone, guid: u64) -> (f32, f32, f32) {
+    use lyracore_shared::nav::{sub_center, walk_set, WALK_BYTES, WALK_DIM};
+    use lyracore_shared::terrain::cell_index;
+    use serde_json::json;
+
+    let row = shard
+        .query_rows(&format!(
+            "SELECT x, y, z FROM game_world_entity WHERE guid = {guid}"
+        ))
+        .remove(0);
+    let [x, y, z] = ["x", "y", "z"].map(|axis| number::<f32>(&row, axis));
+    let [cx, cy] = [x, y].map(|v| cell_index(v).unwrap());
+    let mut cells = Vec::new();
+    let mut ground = Vec::new();
+    for cell_x in cx - 1..=cx + 1 {
+        for cell_y in cy - 1..=cy + 1 {
+            ground.push(support::flat_terrain_cell(cell_x, cell_y, z, 0));
+            let mut walk = vec![255; WALK_BYTES];
+            for nx in 0..WALK_DIM {
+                for ny in 0..WALK_DIM {
+                    let dx = sub_center(cell_x, nx, WALK_DIM) - x;
+                    let dy = sub_center(cell_y, ny, WALK_DIM) - y;
+                    if dx.abs() < 6. && dy > -1. {
+                        walk_set(&mut walk, nx, ny, false);
+                    }
+                }
+            }
+            cells.push(json!({
+                "cell_x": cell_x, "cell_y": cell_y, "base_z": z, "walk": walk, "obs": [],
+            }));
+        }
+    }
+    support::put_terrain_cells(shard, 0, &ground);
+    shard.assert_call(
+        "debug_put_navigation_cells",
+        &["0", &json!(cells).to_string()],
+    );
+    (x, y, z)
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn charge_lands_in_reach_of_a_target_in_a_wall_margin() {
+    let (shard, wolf) = stage("charge-wall-margin", Advance::Off);
+    let (x, y, z) = stand_beside_wall(&shard, wolf);
+    let leg = charge(&shard, wolf);
+    let [dx, dy, dz] = ["dx", "dy", "dz"].map(|axis| number::<f32>(&leg, axis));
+    assert!((x - dx).hypot(y - dy) < 5.);
+    assert!((dz - z).abs() < 0.01);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_creature_chases_past_a_blocked_contact_point_to_the_victims_side() {
+    let (shard, wolf) = stage("chase-wall-margin", Advance::On);
+    let (x, y, z) = stand_beside_wall(&shard, PLAYER);
+    shard.assert_call("debug_engage", &[&wolf.to_string(), &PLAYER.to_string()]);
+    shard.assert_call("debug_advance_virtual_clock", &[&STEP_MICROS.to_string()]);
+    let leg = leg(&shard, &wolf.to_string());
+    let [dx, dy, dz] = ["dx", "dy", "dz"].map(|axis| number::<f32>(&leg, axis));
+    assert!((x - dx).hypot(y - dy) < 5. && dy < y);
+    assert!((dz - z).abs() < 0.01);
+}
+
 /// The Character's stored point, and where its Charge leg drew it when that point was written.
 fn stored_and_drawn(shard: &Standalone, leg: &Row) -> ((f32, f32), (f32, f32)) {
     let row = shard
