@@ -60,7 +60,16 @@ def run(host):
         client, peer = clients
         guid = guids[0]
         assert guids[1] in creates(client.collect())
-        connections = host.rows('SELECT connection_id, character_guid FROM game_native_player')
+        def connected():
+            rows = host.rows('SELECT connection_id, character_guid FROM game_native_player')
+            return {guid: connection for connection, guid in rows}
+
+        connections = connected()
+
+        def assert_still_connected():
+            current = connected()
+            assert current == connections, (current, connections)
+
         items = host.rows(f'SELECT guid, entry, stack_count FROM game_item_instance WHERE owner_guid = {guid}')
         assert items
         host.call('debug_set_money', [guid, 123456])
@@ -116,7 +125,7 @@ def run(host):
             current_hash = host.rows('SELECT program_hash FROM st_module')
             assert current_hash != previous_hash, 'publish did not replace the Module'
             previous_hash = current_hash
-            assert host.rows('SELECT connection_id, character_guid FROM game_native_player') == connections
+            assert_still_connected()
             state = host.rows(f'SELECT x, money FROM game_world_entity WHERE guid = {guid}')
             assert state == [[iteration, 123456]], (iteration, state)
             assert sorted(host.rows(f'SELECT guid, entry, stack_count FROM game_item_instance WHERE owner_guid = {guid}')) == sorted(items)
@@ -143,7 +152,7 @@ def run(host):
         assert previous_hash != replaced, 'publish did not replace the Module'
         host.call('debug_set_monei', [guid, 654321])
         assert host.rows(f'SELECT money FROM game_world_entity WHERE guid = {guid}') == [[654321]]
-        assert host.rows('SELECT connection_id, character_guid FROM game_native_player') == connections
+        assert_still_connected()
         time.sleep(max(0, last_line + 1.1 - time.monotonic()))
         speaker, listener = clients
         speaker.send(0x95, struct.pack('<II', 0, 7) + b'Reload schema\0')
@@ -158,7 +167,7 @@ def run(host):
         assert host.rows('SELECT program_hash FROM st_module') == previous_hash
         for client in clients:
             client.collect()
-        assert host.rows('SELECT connection_id, character_guid FROM game_native_player') == connections
+        assert_still_connected()
         print(f'{sequence} movement requests ({sequence / traffic_seconds:.1f}/s) during 20 development reloads')
         print(f'Reload storage: WASM {len(wasm)} bytes; commit log grew {commitlog_bytes(host) - before} bytes')
     finally:
